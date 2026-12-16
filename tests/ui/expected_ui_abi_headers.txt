@@ -6,6 +6,7 @@ headers:
   libliui/ui/export.h
   libliui/ui/i18n.h
   libliui/ui/layout.h
+  libliui/ui/slider.h
   libliui/ui/theme.h
   libliui/ui/toggle.h
 header libliui/ui/button.h
@@ -183,6 +184,24 @@ header libliui/ui/layout.h
   function libliui_ui_layout_place_floating : libliui_result (libliui_rect, libliui_ui_size, libliui_rect, float, _Bool, libliui_rect *)
   function libliui_ui_layout_snap_to_pixel : libliui_result (libliui_rect, float, libliui_rect *)
   function libliui_ui_layout_width_class : libliui_result (float, const libliui_ui_breakpoints *, libliui_ui_width_class *)
+header libliui/ui/slider.h
+  enum libliui_ui_slider_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SLIDER_STATE_NONE = 0
+    LIBLIUI_UI_SLIDER_STATE_HOVERED = 1
+    LIBLIUI_UI_SLIDER_STATE_PRESSED = 2
+    LIBLIUI_UI_SLIDER_STATE_FOCUSED = 4
+    LIBLIUI_UI_SLIDER_STATE_DISABLED = 8
+  struct libliui_ui_slider_desc size=24 align=4
+    field struct_size : uint32_t @byte=0
+    field value : float @byte=4
+    field width : float @byte=8
+    field height : float @byte=12
+    field state : uint32_t @byte=16
+    field accent : _Bool @byte=20
+  typedef libliui_ui_slider_desc = struct libliui_ui_slider_desc
+  typedef libliui_ui_slider_state = enum libliui_ui_slider_state
+  function libliui_ui_slider_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_slider_desc *, libliui_rect)
+  function libliui_ui_slider_measure : libliui_result (const libliui_ui_slider_desc *, float *, float *)
 header libliui/ui/theme.h
   enum libliui_ui_theme_color_token underlying=unsigned int size=4 align=4
     LIBLIUI_UI_THEME_COLOR_BG = 0

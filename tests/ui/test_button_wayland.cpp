@@ -7,6 +7,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/slider.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/ui/toggle.hpp"
 
@@ -19,6 +20,7 @@ struct Results {
     bool invalid_height = false;
     bool invalid_rect = false;
     bool toggle_drawn = false;
+    bool slider_drawn = false;
 };
 
 } // namespace
@@ -114,6 +116,19 @@ int main(int argc, char **argv) {
                                            .state =
                                                ui::ToggleState::disabled})
                 .has_value();
+        results.slider_drawn =
+            ui::draw_slider(canvas, core::Rect{240.0f, 136.0f, 160.0f, 28.0f},
+                            ui::SliderDesc{.value = 0.65f,
+                                           .accent = true,
+                                           .state =
+                                               ui::SliderState::focused})
+                .has_value() &&
+            ui::draw_slider(canvas, core::Rect{240.0f, 184.0f, 160.0f, 28.0f},
+                            ui::SliderDesc{.value = 0.25f,
+                                           .accent = false,
+                                           .state =
+                                               ui::SliderState::disabled})
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -159,6 +174,10 @@ int main(int argc, char **argv) {
     }
     if (!results.toggle_drawn) {
         std::fprintf(stderr, "FAIL: toggle draw\n");
+        ++failures;
+    }
+    if (!results.slider_drawn) {
+        std::fprintf(stderr, "FAIL: slider draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

@@ -236,13 +236,15 @@
   支持 kind/state/icon/disabled/focus；core Canvas 增加文本度量；
 - [x] 公开 UI Toggle 子集：`libliui_ui_toggle_*`/`ToggleDesc` 测量绘制，
   支持 on/off 与 hover/pressed/focus/disabled；
+- [x] 公开 UI Slider 子集：`libliui_ui_slider_*`/`SliderDesc` 测量绘制，
+  支持归一化 value、accent/普通填充、状态与轨道/旋钮；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；
 - [x] 公开 `libliui_ui` 主题 token C ABI/C++26 封装与
   `libliui_ui_public_demo`（公开 core Canvas + 主题/本地化，点击切换主题）；
 - [x] `LIBLIUI_BUILD_STATIC=ON` 同时构建 `libliui_ui_static`，安装
-  `libliui::ui_static` 与 `libliui_ui_static.pc`，C/C++ 静态 i18n/theme/layout/canvas 测试通过；
+  `libliui::ui_static` 与 `libliui_ui_static.pc`，C/C++ 静态 i18n/theme/layout/canvas/button/toggle/slider 测试通过；
 - [x] 通用快捷键解析/录制/匹配；
 - [x] UI 文案翻译钩子：`Ui::set_translator`/`translate`，内置 More/Close/
   Cancel 接入，空译与异常回退；

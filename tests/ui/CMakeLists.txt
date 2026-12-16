@@ -105,6 +105,16 @@ target_link_libraries(libliui_ui_toggle_test PRIVATE libliui_ui)
 add_test(NAME ui.toggle_cpp COMMAND libliui_ui_toggle_test)
 set_tests_properties(ui.toggle_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_slider_c_test test_slider_c.c)
+target_link_libraries(libliui_ui_slider_c_test PRIVATE libliui_ui)
+add_test(NAME ui.slider_c COMMAND libliui_ui_slider_c_test)
+set_tests_properties(ui.slider_c PROPERTIES TIMEOUT 15)
+
+add_executable(libliui_ui_slider_test test_slider.cpp)
+target_link_libraries(libliui_ui_slider_test PRIVATE libliui_ui)
+add_test(NAME ui.slider_cpp COMMAND libliui_ui_slider_test)
+set_tests_properties(ui.slider_cpp PROPERTIES TIMEOUT 15)
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_ui_static_i18n_c_test test_i18n_c.c)
     target_link_libraries(libliui_ui_static_i18n_c_test PRIVATE libliui_ui_static)
@@ -167,6 +177,17 @@ if(LIBLIUI_BUILD_STATIC)
     target_link_libraries(libliui_ui_static_toggle_test PRIVATE libliui_ui_static)
     add_test(NAME ui.static_toggle_cpp COMMAND libliui_ui_static_toggle_test)
     set_tests_properties(ui.static_toggle_cpp PROPERTIES TIMEOUT 15)
+
+    add_executable(libliui_ui_static_slider_c_test test_slider_c.c)
+    target_link_libraries(libliui_ui_static_slider_c_test PRIVATE libliui_ui_static)
+    set_target_properties(libliui_ui_static_slider_c_test PROPERTIES LINKER_LANGUAGE CXX)
+    add_test(NAME ui.static_slider_c COMMAND libliui_ui_static_slider_c_test)
+    set_tests_properties(ui.static_slider_c PROPERTIES TIMEOUT 15)
+
+    add_executable(libliui_ui_static_slider_test test_slider.cpp)
+    target_link_libraries(libliui_ui_static_slider_test PRIVATE libliui_ui_static)
+    add_test(NAME ui.static_slider_cpp COMMAND libliui_ui_static_slider_test)
+    set_tests_properties(ui.static_slider_cpp PROPERTIES TIMEOUT 15)
 endif()
 
 add_test(NAME ui.abi_symbols
