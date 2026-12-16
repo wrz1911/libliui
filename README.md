@@ -66,7 +66,9 @@
   `copy_text_primary` / `request_paste_text_primary`，paste 事件带 source；
 - Canvas：在帧回调内有效的 `get_size`、`fill_rect`/`stroke_rect`/
   `fill_rect_gradient`、旋转填充/描边（`*_rect_rotated`）、横向渐变
-  （`fill_rect_gradient_horizontal`）、`draw_hairline`/`draw_arc`、`draw_text`/
+  （`fill_rect_gradient_horizontal`）、任意角度渐变
+  （`fill_rect_gradient_angled`）、shimmer 高光带（`draw_shimmer`）、
+  `draw_hairline`/`draw_arc`、`draw_text`/
   `measure_text`/`text_metrics`、`draw_icon`、`draw_shadow`、
   `push_clip`/`pop_clip`；
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，

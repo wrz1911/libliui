@@ -25,6 +25,8 @@ struct Results {
     bool rotated_stroke = false;
     bool gradient = false;
     bool hgradient = false;
+    bool angled_gradient = false;
+    bool shimmer = false;
     bool hairline = false;
     bool arc = false;
     bool shadow = false;
@@ -87,6 +89,16 @@ int main(int argc, char **argv) {
             canvas.fill_rect_gradient_horizontal(
                       {180.0f, 120.0f, 140.0f, 60.0f}, color,
                       Color{0.1f, 0.2f, 0.4f, 1.0f}, 6.0f)
+                .has_value();
+        results.angled_gradient =
+            canvas.fill_rect_gradient_angled(
+                      {20.0f, 360.0f, 140.0f, 56.0f}, color,
+                      Color{0.1f, 0.2f, 0.4f, 1.0f}, 6.0f, 0.5f)
+                .has_value();
+        results.shimmer =
+            canvas.draw_shimmer({200.0f, 200.0f, 140.0f, 48.0f}, color,
+                                Color{1.0f, 1.0f, 1.0f, 0.5f}, 8.0f, 1.0f,
+                                0.0f, 20.0f, 18.0f)
                 .has_value();
         results.hairline = canvas.draw_hairline({20.0f, 200.0f, 140.0f, 1.0f}, color).has_value();
         results.arc = canvas.draw_arc({200.0f, 20.0f, 80.0f, 80.0f}, 4.0f, 0.0f, 3.0f, color)
@@ -154,6 +166,8 @@ int main(int argc, char **argv) {
     CHECK(results.rotated_stroke);
     CHECK(results.gradient);
     CHECK(results.hgradient);
+    CHECK(results.angled_gradient);
+    CHECK(results.shimmer);
     CHECK(results.hairline);
     CHECK(results.arc);
     CHECK(results.shadow);

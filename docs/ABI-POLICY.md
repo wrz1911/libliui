@@ -278,6 +278,8 @@ libliui_core_canvas_draw_icon
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 核心 Canvas 追加旋转填充/描边与横向渐变；旋转角为绕矩形中心顺时针弧度，
   参数必须有限，错误码沿用 Canvas 的 INVALID_STATE/INVALID_ARGUMENT；
+- 核心 Canvas 角度渐变与 shimmer：`libliui_core_canvas_fill_rect_gradient_angled`
+  使用顺时针弧度，`libliui_core_shimmer` 以 `struct_size` 版本化；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
   C++26 封装为

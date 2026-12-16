@@ -1025,6 +1025,10 @@
   同步 HTTP(S) JSON `tracks` 搜索、percent-encoded `q`、headers、回调
   轨道、malformed/非 2xx 错误；共享/静态 target、pkg-config、ABI 头/符号
   基线与媒体预设；无账号存储或重试。
+- 2026-12-17：公开 core Canvas 角度渐变与 shimmer：新增
+  `libliui_core_canvas_fill_rect_gradient_angled`/`draw_shimmer` 与
+  `libliui_core_shimmer`，C++26 `Canvas` 同步封装；角度渐变为绕矩形中心
+  顺时针弧度；扩展 Canvas 测试与 core ABI 基线。
 - 2026-12-17：公开 core Canvas 旋转矩形与横向渐变：新增
   `libliui_core_canvas_fill_rect_rotated`/`stroke_rect_rotated`/
   `fill_rect_gradient_horizontal`，C++26 `Canvas` 同步封装；旋转角为

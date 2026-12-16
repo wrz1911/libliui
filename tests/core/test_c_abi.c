@@ -85,6 +85,15 @@ int main(void) {
     CHECK(libliui_core_canvas_stroke_rect_rotated(
               NULL, canvas_rect, canvas_color, 0.0f, 1.0f, 0.5f) ==
           LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_fill_rect_gradient_angled(
+              NULL, canvas_rect, canvas_color, canvas_color, 0.0f, 0.5f) ==
+          LIBLIUI_RESULT_INVALID_STATE);
+    libliui_core_shimmer shimmer = {0};
+    shimmer.struct_size = sizeof(shimmer);
+    shimmer.half_width = 1.0f;
+    CHECK(libliui_core_canvas_draw_shimmer(
+              NULL, canvas_rect, canvas_color, canvas_color, 0.0f,
+              &shimmer) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_draw_hairline(NULL, canvas_rect, canvas_color) ==
           LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_draw_arc(NULL, canvas_rect, 1.0f, 0.0f, 1.0f, canvas_color) ==

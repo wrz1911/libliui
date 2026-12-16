@@ -250,6 +250,73 @@ libliui_core_canvas_fill_rect_gradient_horizontal(
 }
 
 extern "C" libliui_result
+libliui_core_canvas_fill_rect_gradient_angled(
+    libliui_core_canvas *canvas,
+    libliui_rect rect,
+    libliui_color start,
+    libliui_color end,
+    float radius,
+    float angle) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(start) || !valid_color(end) ||
+        !std::isfinite(radius) || radius < 0.0f ||
+        !std::isfinite(angle)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        canvas->painter->gradient(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{start.r, start.g, start.b, start.a},
+            libliui::ui::Color{end.r, end.g, end.b, end.a}, radius, angle);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_draw_shimmer(libliui_core_canvas *canvas,
+                                 libliui_rect rect,
+                                 libliui_color base,
+                                 libliui_color highlight,
+                                 float radius,
+                                 const libliui_core_shimmer *band) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(base) ||
+        !valid_color(highlight) || !std::isfinite(radius) ||
+        radius < 0.0f || band == nullptr ||
+        band->struct_size < sizeof(*band) || !std::isfinite(band->dx) ||
+        !std::isfinite(band->dy) || !std::isfinite(band->at) ||
+        !std::isfinite(band->half_width) || band->half_width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        libliui::ui::Shimmer shimmer{};
+        shimmer.dx = band->dx;
+        shimmer.dy = band->dy;
+        shimmer.at = band->at;
+        shimmer.half_width = band->half_width;
+        canvas->painter->shimmer(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{base.r, base.g, base.b, base.a},
+            libliui::ui::Color{highlight.r, highlight.g, highlight.b,
+                               highlight.a},
+            radius, shimmer);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
 libliui_core_canvas_draw_hairline(libliui_core_canvas *canvas,
                                   libliui_rect rect,
                                   libliui_color color) {

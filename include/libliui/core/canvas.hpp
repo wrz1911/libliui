@@ -121,6 +121,35 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    fill_rect_gradient_angled(Rect rect, Color start, Color end, float radius,
+                              float angle) const {
+        return to_expected(
+            libliui_core_canvas_fill_rect_gradient_angled(
+                handle_,
+                libliui_rect{rect.x, rect.y, rect.width, rect.height},
+                libliui_color{start.r, start.g, start.b, start.a},
+                libliui_color{end.r, end.g, end.b, end.a}, radius, angle));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    draw_shimmer(Rect rect, Color base, Color highlight, float radius,
+                 float dx, float dy, float at, float half_width) const {
+        libliui_core_shimmer band{};
+        band.struct_size = sizeof(band);
+        band.dx = dx;
+        band.dy = dy;
+        band.at = at;
+        band.half_width = half_width;
+        return to_expected(libliui_core_canvas_draw_shimmer(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{base.r, base.g, base.b, base.a},
+            libliui_color{highlight.r, highlight.g, highlight.b,
+                          highlight.a},
+            radius, &band));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     draw_hairline(Rect rect, Color color) const {
         return to_expected(libliui_core_canvas_draw_hairline(
             handle_,

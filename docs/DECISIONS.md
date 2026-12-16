@@ -226,6 +226,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-182 | 公开 UI RangeSlider 绘制子集：`libliui_ui_range_slider_measure`/`draw` 与 C++26 `RangeSliderDesc`；low/high、min/max、LINE/ACCENT 轨道、双滑块、hover/focus/disabled、width 默认 240px 与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成范围滑块绘制/测量；无拖拽/键盘处理/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-183 | 公开 core Canvas 旋转矩形与横向渐变：`libliui_core_canvas_fill_rect_rotated`/`stroke_rect_rotated`/`fill_rect_gradient_horizontal` 与 C++26 封装；扩展 Canvas 测试、core ABI 符号/头快照 | 补强公开 Canvas 原语；无路径/三角/图像等其余原语；A-22/B-17、B-134 |
 | B-184 | 公开 UI MenuButton 绘制子集：`libliui_ui_menu_button_measure`/`draw` 与 C++26 `MenuButtonDesc`；Button + 尾部 chevron、label/icon、kind/state、hover/pressed/focus/disabled；扩展 KWin 控件测试与 ABI 基线 | 完成菜单触发按钮绘制/测量；无菜单打开/选择/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-185 | 公开 core Canvas 角度渐变与 shimmer：`libliui_core_canvas_fill_rect_gradient_angled`/`draw_shimmer`、`libliui_core_shimmer` 与 C++26 封装；扩展 Canvas 测试与 ABI 基线 | 补强公开 Canvas 原语；无路径/三角/图像/其余 shader 效果；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

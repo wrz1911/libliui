@@ -113,6 +113,33 @@ libliui_core_canvas_fill_rect_gradient_horizontal(
     libliui_color right,
     float radius);
 
+/* Gradient rotated by angle clockwise radians about the rect centre. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_fill_rect_gradient_angled(
+    libliui_core_canvas *canvas,
+    libliui_rect rect,
+    libliui_color start,
+    libliui_color end,
+    float radius,
+    float angle);
+
+/* A sheen band in window coordinates projected along unit axis (dx, dy). */
+typedef struct libliui_core_shimmer {
+    uint32_t struct_size; /* sizeof(libliui_core_shimmer) */
+    float dx;
+    float dy;
+    float at;
+    float half_width;
+} libliui_core_shimmer;
+
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_shimmer(libliui_core_canvas *canvas,
+                                 libliui_rect rect,
+                                 libliui_color base,
+                                 libliui_color highlight,
+                                 float radius,
+                                 const libliui_core_shimmer *band);
+
 /*
  * One-physical-pixel rule inside rect: horizontal when width >= height,
  * otherwise vertical. The long axis follows rect.
