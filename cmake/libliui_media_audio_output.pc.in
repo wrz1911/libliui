@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_audio_output
+Description: libliui optional PipeWire audio output module
+Version: @PROJECT_VERSION@
+Requires.private: libpipewire-0.3
+Libs: -L${libdir} -llibliui_media_audio_output
+Cflags: -I${includedir}

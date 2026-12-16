@@ -25,7 +25,7 @@
 | `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |
 | `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_decode` | 音频文件解码（当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
-| `libliui_media_audio_output` | 音频输出 | Linux 第一版使用 PipeWire |
+| `libliui_media_audio_output` | 拉取回调式 float32 音频输出 | 依赖系统 PipeWire；支持静态归档 |
 | `libliui_media_player` | 队列/当前项/进度/repeat 状态机（无音频输出） | 依赖 media_core；支持静态归档 |
 | `libliui_media_net` | HTTP、账号和网络基础 | 可选；不进入 core |
 | `libliui_media_providers` | 音乐平台 provider 适配 | 依赖 media_net/media_core；保留在可选模块 |
@@ -51,6 +51,7 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF)
 option(LIBLIUI_BUILD_MEDIA_LOCAL "Build optional TagLib local media scanner module" OFF)
+option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build optional PipeWire audio output module" OFF)
 ```
 
 更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
@@ -65,8 +66,8 @@ option(LIBLIUI_BUILD_MEDIA_LOCAL "Build optional TagLib local media scanner modu
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -222,3 +223,20 @@ option(LIBLIUI_BUILD_MEDIA_LOCAL "Build optional TagLib local media scanner modu
   许可证副本见 `licenses/taglib-COPYING.*.txt`；不含解码/播放；
 - 测试：`media.local`/`media.static_local`、
   `media.local.abi_symbols`/`media.local.abi_headers`。
+
+### 5.8 `libliui_media_audio_output`（PipeWire 音频输出）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT`（默认 `OFF`）；目标
+  `libliui_media_audio_output`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_media_audio_output_static`；
+- 公共边界：`include/libliui/media/audio_output.h`/`audio_output.hpp`，C ABI
+  `libliui_media_audio_output_*` 与 C++26 `AudioOutput`/
+  `AudioOutputState`；
+- 语义：PipeWire playback stream，sample rate 8000..192000、channels 1..8；
+  fill 回调在 PipeWire 线程拉取交错 float32 帧（返回已填帧数，剩余由模块
+  补零）；`start`/`stop` 控制 stream active；不做重采样/混音/队列；
+- 依赖：系统 `libpipewire-0.3 >= 1.0`（动态链接，MIT）；许可证副本见
+  `licenses/pipewire-MIT.txt`；
+- 测试：`media.audio_output`/`media.static_audio_output`、
+  `media.audio_output.abi_symbols`/`media.audio_output.abi_headers`；无
+  PipeWire 会话时测试打印 SKIP，不作为失败。

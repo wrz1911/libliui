@@ -423,8 +423,9 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [x] 可选本地媒体扫描模块：`libliui_media_local` 使用 TagLib 扫描目录并
   回调 path/URI/title/artist/时长，C ABI/C++26 封装与静态归档；
   `media`/`media-static` 预设包含该模块；
-- [ ] 音频输出/provider/UI 等其余媒体模块按 target 拆分，各自声明是否支持
-  静态；
+- [x] 可选音频输出模块：`libliui_media_audio_output` 基于 PipeWire 拉取
+  float32 交错帧，start/stop/state 与 C ABI/C++26 封装，静态归档；
+- [ ] provider/媒体 UI 等其余媒体模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea 子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area 测试

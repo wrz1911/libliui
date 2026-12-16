@@ -114,6 +114,13 @@ float32 PCM；libsndfile 保持动态链接，许可证为 LGPL-2.1-or-later，�
 [`licenses/taglib-COPYING.MPL.txt`](licenses/taglib-COPYING.MPL.txt)。
 模块本身是新实现，不从 Lyren 导入应用媒体库。
 
+## 可选音频输出模块
+
+`libliui_media_audio_output` 使用系统 PipeWire 的 stream API 输出
+浮点 PCM；PipeWire 保持动态链接，许可证为 MIT，副本见
+[`licenses/pipewire-MIT.txt`](licenses/pipewire-MIT.txt)。
+模块本身是新实现，不从 Lyren 导入音频输出或应用媒体库。
+
 ## 当前构建/运行依赖（截至 2026-12-17）
 
 内部实现链接以下系统库（未静态复制其源码）：
@@ -134,6 +141,7 @@ float32 PCM；libsndfile 保持动态链接，许可证为 LGPL-2.1-or-later，�
 | libcurl | `curl`（可选 `libliui_net`） | curl（见 [`licenses/curl.txt`](licenses/curl.txt)） |
 | libsndfile | `libsndfile`（可选 `libliui_media_audio_decode`） | LGPL-2.1-or-later（见 [`licenses/libsndfile-COPYING.txt`](licenses/libsndfile-COPYING.txt)） |
 | TagLib | `taglib`（可选 `libliui_media_local`） | LGPL-2.1-only、MPL-1.1（见 [`licenses/taglib-COPYING.LGPL.txt`](licenses/taglib-COPYING.LGPL.txt)、[`licenses/taglib-COPYING.MPL.txt`](licenses/taglib-COPYING.MPL.txt)） |
+| PipeWire | `libpipewire`（可选 `libliui_media_audio_output`） | MIT（见 [`licenses/pipewire-MIT.txt`](licenses/pipewire-MIT.txt)） |
 | libstdc++ | `libstdc++` | GPL-3.0-or-later WITH GCC-exception-3.1、GFDL-1.3-or-later |
 | libc | `glibc` | GPL-2.0-or-later、LGPL-2.1-or-later |
 

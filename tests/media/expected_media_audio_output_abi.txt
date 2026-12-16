@@ -1,0 +1,6 @@
+libliui_media_audio_output_create
+libliui_media_audio_output_destroy
+libliui_media_audio_output_get_state
+libliui_media_audio_output_result_message
+libliui_media_audio_output_start
+libliui_media_audio_output_stop

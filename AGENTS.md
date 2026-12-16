@@ -949,6 +949,11 @@
   TagLib 扫描目录并回调 path/URI/title/artist/时长；C ABI/C++26 封装、ABI
   基线与测试；`media`/`media-static` 预设加入 local，计数变为 44/44 与
   63/63；新增 TagLib 许可证登记。
+- 2026-12-17：可选 PipeWire 音频输出模块：新增
+  `LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT` 与
+  `libliui_media_audio_output`/`_static` target；拉取回调式交错 float32
+  输出、start/stop/state、C ABI/C++26 封装与测试；`media`/`media-static`
+  预设加入 audio_output，计数变为 47/47 与 67/67；新增 PipeWire MIT 登记。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1688,6 +1693,19 @@
   - 测试写 8kHz/单声道/1s WAV（8000 帧、16000 字节数据）与 txt、嵌套文件，验证递归/非
     递归、元数据、URI 编码、C ABI；`media`/`media-static` 现在包含
     media_core、audio_decode、player、local。
+- 补充（Round 118，PipeWire 音频输出调研）：
+  - PipeWire 1.6.12 使用 `pw_thread_loop` + `pw_stream_new_simple`；
+    创建 thread loop/context/core 后在 lock 内 `pw_stream_connect`
+    （`AUTOCONNECT | MAP_BUFFERS | INACTIVE`）并启动 thread loop；
+    `start/stop` 通过 `pw_stream_set_active`；state_changed 映射为
+    STOPPED/STREAMING/ERROR。process 回调按 F32 交错布局填缓冲，fill 返回
+    帧数，剩余帧补零。参考示例：
+    <https://docs.pipewire.org/devel/audio-src-ring2_8c-example.html>。
+  - 输出模块不做重采样/混音/队列；fill 回调运行在 PipeWire 线程，必须快且
+    线程安全。测试在无 PipeWire 会话/sink 时 SKIP；当前环境设置
+    `XDG_RUNTIME_DIR=/run/user/$(id -u)` 手动验证共享/静态测试均输出
+    `audio output: streaming and stopped`。PipeWire 许可证为 MIT，已登记
+    `licenses/pipewire-MIT.txt`。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

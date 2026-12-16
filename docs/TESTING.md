@@ -302,9 +302,9 @@
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
   （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
-- 可选 media 模块用 `--preset media`（44 项）或 `--preset media-static`
-  （63 项，含 media_core、audio_decode、player、local 共享/静态与静态消费
-  测试）；详见第 29、30、31、32 节；
+- 可选 media 模块用 `--preset media`（47 项）或 `--preset media-static`
+  （67 项，含 media_core、audio_decode、player、local、audio_output 共享/
+  静态与静态消费测试）；详见第 29–33 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -893,11 +893,11 @@ ctest --preset icons-static       # 51/51
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media              # 44/44
+ctest --preset media              # 47/47
 
 cmake --preset media-static
 cmake --build --preset media-static
-ctest --preset media-static       # 63/63
+ctest --preset media-static       # 67/67
 ```
 
 - `media.core`/`media.static_core`：创建 session，验证空状态 play/pause/
@@ -914,7 +914,7 @@ ctest --preset media-static       # 63/63
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_decode'   # 包含于 44/44
+ctest --preset media -R '^media\.audio_decode'   # 包含于 47/47
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -929,14 +929,14 @@ ctest --preset media-static -R '^media\.(audio_decode|static_audio_decode)'
   头快照；
 - 依赖系统 libsndfile（动态链接，LGPL-2.1-or-later）；模块限制为文件解码、
   最多 64Mi 样本，不提供流式/重采样/音频输出；`media`/`media-static` 预设
-  目前同时开启 media_core、audio_decode、player 与 local。
+  目前同时开启 media_core、audio_decode、player、local 与 audio_output。
 
 ## 31. 可选播放器模块（2026-12-17）
 
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.player'         # 包含于 44/44
+ctest --preset media -R '^media\.player'         # 包含于 47/47
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -957,7 +957,7 @@ ctest --preset media-static -R '^media\.(player|static_player)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.local'          # 包含于 44/44
+ctest --preset media -R '^media\.local'          # 包含于 47/47
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -972,3 +972,25 @@ ctest --preset media-static -R '^media\.(local|static_local)'
   `libliui_media_local` 导出符号与 `include/libliui/media/*.h` 头快照；
 - 依赖系统 TagLib（动态链接，LGPL-2.1-only 与 MPL-1.1）；只做扫描与元数据，
   不提供解码/播放；预设 `media`/`media-static` 同时开启 local。
+
+## 33. 可选 PipeWire 音频输出模块（2026-12-17）
+
+```sh
+cmake --preset media
+cmake --build --preset media
+ctest --preset media -R '^media\.audio_output'   # 包含于 47/47
+
+cmake --preset media-static
+cmake --build --preset media-static
+ctest --preset media-static -R '^media\.(audio_output|static_audio_output)'
+```
+
+- `media.audio_output`/`media.static_audio_output`：创建 48kHz/双声道输出，
+  fill 回调补零并计数，启动后等待 state=STREAMING 与回调调用，再 stop 验证
+  STOPPED；无 PipeWire 会话或 sink 时打印 SKIP；
+- 当前环境手动以 `XDG_RUNTIME_DIR=/run/user/$(id -u)` 运行共享/静态测试，
+  输出 `audio output: streaming and stopped`；
+- `media.audio_output.abi_symbols`/`media.audio_output.abi_headers`：比较
+  `libliui_media_audio_output` 导出符号与 `include/libliui/media/*.h` 头快照；
+- 依赖系统 PipeWire（动态链接，MIT）；只做拉取回调式输出，不做重采样/混音/
+  队列；预设 `media`/`media-static` 同时开启 audio_output。

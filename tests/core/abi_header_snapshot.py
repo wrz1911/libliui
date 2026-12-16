@@ -79,7 +79,8 @@ def main() -> int:
                         "LIBLIUI_ICONS_API", "LIBLIUI_MEDIA_CORE_API",
                         "LIBLIUI_MEDIA_AUDIO_DECODE_API",
                         "LIBLIUI_MEDIA_PLAYER_API",
-                        "LIBLIUI_MEDIA_LOCAL_API"}:
+                        "LIBLIUI_MEDIA_LOCAL_API",
+                        "LIBLIUI_MEDIA_AUDIO_OUTPUT_API"}:
                 continue
             found.append((name, " ".join(value.split())))
         macros[relative] = sorted(found)
