@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -1025,6 +1025,11 @@
   同步 HTTP(S) JSON `tracks` 搜索、percent-encoded `q`、headers、回调
   轨道、malformed/非 2xx 错误；共享/静态 target、pkg-config、ABI 头/符号
   基线与媒体预设；无账号存储或重试。
+- 2026-12-17：公开 UI RangeSlider 绘制子集：新增
+  `include/libliui/ui/range_slider.h`/`.hpp`，C ABI
+  `libliui_ui_range_slider_measure`/`draw` 与 C++26 `RangeSliderDesc`；
+  low/high、min/max、LINE/ACCENT 轨道、双滑块、hover/focused/disabled 与
+  焦点环；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI TreeView 绘制子集：新增
   `include/libliui/ui/tree_view.h`/`.hpp`，C ABI
   `libliui_ui_tree_view_measure`/`draw` 与 C++26 `TreeViewDesc`；

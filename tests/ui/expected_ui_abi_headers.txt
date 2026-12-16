@@ -32,6 +32,7 @@ headers:
   libliui/ui/progress.h
   libliui/ui/progress_ring.h
   libliui/ui/radio.h
+  libliui/ui/range_slider.h
   libliui/ui/rating.h
   libliui/ui/scrollbar.h
   libliui/ui/segmented.h
@@ -756,6 +757,24 @@ header libliui/ui/radio.h
   typedef libliui_ui_radio_state = enum libliui_ui_radio_state
   function libliui_ui_radio_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_radio_desc *, libliui_rect)
   function libliui_ui_radio_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_radio_desc *, float *, float *)
+header libliui/ui/range_slider.h
+  enum libliui_ui_range_slider_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_RANGE_SLIDER_STATE_NONE = 0
+    LIBLIUI_UI_RANGE_SLIDER_STATE_HOVERED = 1
+    LIBLIUI_UI_RANGE_SLIDER_STATE_FOCUSED = 2
+    LIBLIUI_UI_RANGE_SLIDER_STATE_DISABLED = 4
+  struct libliui_ui_range_slider_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field low : double @byte=8
+    field high : double @byte=16
+    field minimum : double @byte=24
+    field maximum : double @byte=32
+    field state : uint32_t @byte=40
+    field width : float @byte=44
+  typedef libliui_ui_range_slider_desc = struct libliui_ui_range_slider_desc
+  typedef libliui_ui_range_slider_state = enum libliui_ui_range_slider_state
+  function libliui_ui_range_slider_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_range_slider_desc *, libliui_rect)
+  function libliui_ui_range_slider_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_range_slider_desc *, float *, float *)
 header libliui/ui/rating.h
   enum libliui_ui_rating_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_RATING_STATE_NONE = 0

@@ -310,6 +310,8 @@
   圆点与测量；不含事件；
 - [x] 公开 UI TreeView 子集：depth 缩进、chevron、detail/icon、状态行与
   测量；不含折叠/事件；
+- [x] 公开 UI RangeSlider 子集：双滑块、区间高亮、hover/focus/disabled；
+  不含拖拽/事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/

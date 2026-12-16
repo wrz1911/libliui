@@ -39,6 +39,7 @@
 #include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/select.hpp"
 #include "libliui/ui/radio.hpp"
+#include "libliui/ui/range_slider.hpp"
 #include "libliui/ui/rating.hpp"
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
@@ -146,6 +147,8 @@ struct Results {
     bool timeline_drawn = false;
     bool tree_view_measured = false;
     bool tree_view_drawn = false;
+    bool range_slider_measured = false;
+    bool range_slider_drawn = false;
 };
 
 } // namespace
@@ -943,6 +946,26 @@ int main(int argc, char **argv) {
                     tree_view)
                     .has_value();
         }
+        const ui::RangeSliderDesc range_slider{
+            .low = 25.0,
+            .high = 75.0,
+            .minimum = 0.0,
+            .maximum = 100.0,
+            .state = ui::RangeSliderState::focused |
+                     ui::RangeSliderState::hovered,
+            .width = 240.0f,
+        };
+        auto measured_range_slider =
+            ui::measure_range_slider(canvas, range_slider);
+        results.range_slider_measured =
+            measured_range_slider.has_value() &&
+            measured_range_slider->width == 240.0f &&
+            measured_range_slider->height == 32.0f;
+        results.range_slider_drawn =
+            ui::draw_range_slider(
+                canvas, core::Rect{560.0f, 880.0f, 240.0f, 32.0f},
+                range_slider)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -1320,6 +1343,14 @@ int main(int argc, char **argv) {
     }
     if (!results.tree_view_drawn) {
         std::fprintf(stderr, "FAIL: tree view draw\n");
+        ++failures;
+    }
+    if (!results.range_slider_measured) {
+        std::fprintf(stderr, "FAIL: range slider measure\n");
+        ++failures;
+    }
+    if (!results.range_slider_drawn) {
+        std::fprintf(stderr, "FAIL: range slider draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
