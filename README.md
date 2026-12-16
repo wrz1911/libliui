@@ -146,7 +146,8 @@
   tabs/segmented 使用单一 Tab 停靠点的 roving focus；base 层支持默认/取消
   按钮与焦点激活优先；
 - 系统辅助功能：启动时读取 XDG portal 的 `reduced-motion`/`contrast`，
-  映射到 `Theme::motion=0` 或高对比度主题；内部预览已应用；
+  并通过 `AppearanceWatcher` 订阅 SettingChanged 运行时热切换；映射到
+  `Theme::motion=0` 或高对比度主题；内部预览已应用；
 - 多行文本块 `Ui::label_block`：按矩形宽高/最大行数限制可见行，末行溢出
   显示省略号，并返回可见行数与截断标志；
 - popover 可启用焦点陷阱：`set_popover(..., focus_trap=true)` 后浮层内控件

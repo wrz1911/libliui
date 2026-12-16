@@ -183,17 +183,25 @@ int main(int argc, char **argv) {
         Painter painter{atlas, shaper, fonts};
         Ui ui;
         FrameInput input;
-        const auto system_appearance = libliui::system::read_appearance();
-        Theme dark = Theme::dark_theme();
-        Theme light = Theme::light();
-        if (system_appearance && system_appearance->high_contrast) {
-            dark = ui::high_contrast_theme(dark);
-            light = ui::high_contrast_theme(light);
-        }
-        if (system_appearance && system_appearance->reduced_motion) {
-            dark.motion = 0.0f;
-            light.motion = 0.0f;
-        }
+        const system::Appearance appearance =
+            system::read_appearance().value_or(system::Appearance{});
+        const Theme dark_base = Theme::dark_theme();
+        const Theme light_base = Theme::light();
+        Theme dark = dark_base;
+        Theme light = light_base;
+        const auto apply_appearance = [&](system::Appearance value) {
+            dark = dark_base;
+            light = light_base;
+            if (value.high_contrast) {
+                dark = ui::high_contrast_theme(dark);
+                light = ui::high_contrast_theme(light);
+            }
+            if (value.reduced_motion) {
+                dark.motion = 0.0f;
+                light.motion = 0.0f;
+            }
+        };
+        apply_appearance(appearance);
         PanelState left_state{.name = "", .notes = "天地玄黄，宇宙洪荒。\n日月盈昃，辰宿列张。"};
         PanelState right_state{.name = "奇门", .notes = "先画图，发现缺口，再补库级能力。", .value = 0.65f, .enabled = false, .tab = 1, .search = "动画"};
         const auto epoch = std::chrono::steady_clock::now();
@@ -321,6 +329,14 @@ int main(int argc, char **argv) {
                 render_frame();
             });
         };
+
+        std::unique_ptr<system::AppearanceWatcher> appearance_watcher =
+            system::AppearanceWatcher::create(
+                loop, appearance, [&](system::Appearance next) {
+                    apply_appearance(next);
+                    dirty = true;
+                    schedule_render();
+                });
 
         if (quit_after_ms > 0) {
             loop.after(std::chrono::milliseconds(quit_after_ms), [&] {

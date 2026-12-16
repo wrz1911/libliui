@@ -64,6 +64,8 @@
 - [x] 部分裁剪控件的焦点环按绘制时 clip 裁剪；
 - [x] 系统减弱动效/高对比度：XDG portal Settings 读取并映射到主题，
   预览启动时应用；
+- [x] portal SettingChanged 运行时订阅：AppearanceWatcher 挂接 sd-event，
+  只对 appearance 两键的变化回调；预览重建主题并重绘；
 - [x] slider 键盘操作：Tab 聚焦、方向键/Shift 细调/Home/End；
 - [x] 滚动焦点联动：滚动区内容进入焦点链，聚焦时自动滚入视口（含嵌套滚动
   逐层）；

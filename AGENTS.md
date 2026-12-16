@@ -301,6 +301,17 @@
   短轴取 1/max(1,scale) 逻辑像素并经现有像素吸附，在 1x/1.25x/1.5x/2x 均
   生成 1 物理像素；菜单分隔线改用它。ui.measure 补横/竖线四档缩放用例。
   ctest 11/11。
+- 2026-12-16：portal SettingChanged 运行时订阅：新增
+  system::AppearanceWatcher，用 sd_bus_open_user + sd_bus_attach_event +
+  sd_bus_match_signal 挂到现有 Loop；解析 ssv 的 appearance namespace，
+  只对 reduced-motion/contrast 的变化回调；无用户总线时 create 返回空。
+  调研结论：sd_bus_open_user 已建立连接，再调用 sd_bus_start 返回 -1（实测），
+  Loop 运行后 sd-bus 源与 Wayland 源一起被 dispatch。来源：
+  https://man7.org/linux/man-pages/man3/sd_bus_start.3.html 与
+  https://www.freedesktop.org/software/systemd/man/latest/sd_bus_attach_event.html
+  。模拟 portal 烟测：发 contrast/reduced-motion 变化 + 重复值 + 无关 namespace，
+  core.system_appearance --watch 最终 changes=2 且退出 0；KWin 预览收到信号
+  重建主题并退出 0。ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

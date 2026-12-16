@@ -1,8 +1,12 @@
 #include "core/system_appearance.hpp"
 
 #include <cstdint>
+#include <cstring>
 
+#include <systemd/sd-event.h>
 #include <systemd/sd-bus.h>
+
+#include "core/loop.hpp"
 
 namespace libliui::system {
 
@@ -65,6 +69,109 @@ std::optional<Appearance> read_appearance() {
     appearance.reduced_motion = got_reduced_motion && reduced_motion == 1;
     appearance.high_contrast = got_contrast && contrast == 1;
     return appearance;
+}
+
+struct AppearanceWatcher::Impl {
+    sd_bus *bus = nullptr;
+    sd_bus_slot *slot = nullptr;
+    Appearance current{};
+    AppearanceWatcher::Callback callback;
+};
+
+AppearanceWatcher::AppearanceWatcher(std::unique_ptr<Impl> impl) noexcept
+    : impl_(std::move(impl)) {}
+
+AppearanceWatcher::~AppearanceWatcher() {
+    if (!impl_) {
+        return;
+    }
+    if (impl_->slot != nullptr) {
+        sd_bus_slot_unref(impl_->slot);
+        impl_->slot = nullptr;
+    }
+    if (impl_->bus != nullptr) {
+        (void)sd_bus_detach_event(impl_->bus);
+        sd_bus_flush_close_unref(impl_->bus);
+        impl_->bus = nullptr;
+    }
+}
+
+std::unique_ptr<AppearanceWatcher>
+AppearanceWatcher::create(Loop &loop, Appearance initial, Callback callback) {
+    auto watcher = std::unique_ptr<AppearanceWatcher>(new AppearanceWatcher(std::make_unique<Impl>()));
+    Impl &impl = *watcher->impl_;
+    impl.current = initial;
+    impl.callback = std::move(callback);
+
+    if (sd_bus_open_user(&impl.bus) < 0) {
+        impl.bus = nullptr;
+        return nullptr;
+    }
+    (void)sd_bus_set_method_call_timeout(impl.bus, 1'000'000);
+    const auto cleanup = [&] {
+        if (impl.slot != nullptr) {
+            sd_bus_slot_unref(impl.slot);
+            impl.slot = nullptr;
+        }
+        if (impl.bus != nullptr) {
+            (void)sd_bus_detach_event(impl.bus);
+            sd_bus_flush_close_unref(impl.bus);
+            impl.bus = nullptr;
+        }
+    };
+    if (sd_bus_attach_event(impl.bus, loop.native_handle(), SD_EVENT_PRIORITY_NORMAL) < 0 ||
+        sd_bus_match_signal(impl.bus, &impl.slot, portal_service, portal_path,
+                            settings_interface, "SettingChanged",
+                            &AppearanceWatcher::on_setting_changed, watcher.get()) < 0) {
+        cleanup();
+        return nullptr;
+    }
+    return watcher;
+}
+
+Appearance AppearanceWatcher::current() const {
+    return impl_ ? impl_->current : Appearance{};
+}
+
+int AppearanceWatcher::on_setting_changed(sd_bus_message *message, void *userdata,
+                                          sd_bus_error *) {
+    auto *watcher = static_cast<AppearanceWatcher *>(userdata);
+    if (watcher == nullptr || !watcher->impl_) {
+        return 0;
+    }
+    Impl &impl = *watcher->impl_;
+    const char *ns = nullptr;
+    const char *key = nullptr;
+    if (sd_bus_message_read(message, "ss", &ns, &key) < 0 || ns == nullptr ||
+        key == nullptr || std::strcmp(ns, appearance_namespace) != 0) {
+        return 0;
+    }
+    bool *field = nullptr;
+    if (std::strcmp(key, "reduced-motion") == 0) {
+        field = &impl.current.reduced_motion;
+    } else if (std::strcmp(key, "contrast") == 0) {
+        field = &impl.current.high_contrast;
+    } else {
+        return 0;
+    }
+    if (sd_bus_message_enter_container(message, 'v', nullptr) <= 0) {
+        return 0;
+    }
+    std::uint32_t value = 0;
+    const bool read = sd_bus_message_read(message, "u", &value) > 0;
+    sd_bus_message_exit_container(message);
+    if (!read) {
+        return 0;
+    }
+    const bool next = value == 1;
+    if (*field == next) {
+        return 0;
+    }
+    *field = next;
+    if (impl.callback) {
+        impl.callback(impl.current);
+    }
+    return 0;
 }
 
 } // namespace libliui::system

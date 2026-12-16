@@ -98,7 +98,9 @@
   `--require-wayland` 时必须真实运行；
 - `core.system_appearance`：调用 XDG portal Settings 读取 reduced-motion 与
   contrast；无 portal 时打印 SKIP 并成功返回，带 `--require-portal` 时要求
-  真实读取成功；
+  真实读取成功；`--watch` 在 Loop 上建立 AppearanceWatcher，可用
+  `--wait-ms`、`--expect-reduced-motion`、`--expect-contrast`、
+  `--expect-changes` 配合模拟 portal 的 SettingChanged 做自动断言；
 - `core.abi_symbols`：用 `nm -D --defined-only` 读取共享核心导出符号，与
   `tests/core/expected_core_abi.txt` 的排序基线精确比较；新增、缺失或意外
   导出都会失败；
@@ -272,3 +274,12 @@ set_size/set_min_size/toggle_maximize 成功。
 `reduced-motion=1 contrast=1` 并退出 0。无 portal 的普通 CTest 中打印 SKIP
 并成功返回；另用仅实现旧 `Read` 的模拟服务验证双层 variant 回退路径；同一
 模拟 portal 环境下预览应用启动并退出码 0。
+
+运行时订阅烟测：模拟服务在 1s 发 `contrast=0`、1.4s 发
+`reduced-motion=0`、1.8s 重复发 `contrast=0`、2.2s 发其它 namespace 的
+SettingChanged；执行
+`core.system_appearance --watch --wait-ms 3000 --expect-reduced-motion 0
+--expect-contrast 0 --expect-changes 2`，输出两次 `changed`，最终
+`final reduced-motion=0 contrast=0 changes=2` 并退出 0；重复值与无关 key
+未触发回调。同一模拟 portal 与 KWin 虚拟会话中运行预览，收到信号后重建
+主题并退出码 0。

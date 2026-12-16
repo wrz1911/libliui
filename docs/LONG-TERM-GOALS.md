@@ -48,7 +48,10 @@
 - [x] 系统减弱动效、高对比度：启动时读取 XDG portal Settings 的
   `reduced-motion` / `contrast`（ReadOne，回退 Read），映射为
   `Theme::motion=0` 与 `high_contrast_theme`；
-- [ ] portal SettingChanged 的运行时订阅与主题热切换；
+- [x] portal SettingChanged 运行时订阅与主题热切换：`AppearanceWatcher` 把
+  sd-bus 连接到现有 Loop，匹配 portal 的 `SettingChanged`（ssv），仅对
+  `org.freedesktop.appearance` 的 reduced-motion/contrast 变化回调；预览回调
+  重建明暗主题并请求重绘；重复值与无关 key 被忽略；
 - [ ] 屏幕阅读器/AT-SPI 桥接（当前未覆盖）。
 
 ## 3. 输入状态

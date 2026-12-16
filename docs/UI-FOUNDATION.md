@@ -86,6 +86,11 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   `reduced-motion` / `contrast`（ReadOne，Read 回退，1s 超时）；前者把主题
   `motion` 置 0，后者用 `high_contrast_theme` 增强次级文字、边框、焦点环、
   hover/press 与细线 alpha；读取失败保持默认；内部预览已应用。
+- `system::AppearanceWatcher` 在现有 sd-event Loop 上附加 sd-bus，匹配
+  `org.freedesktop.portal.Settings.SettingChanged`，只对
+  `org.freedesktop.appearance` 的 `reduced-motion` / `contrast` 变化回调；
+  值未变化或其它 key/namespace 被忽略；用户总线不可用时 `create()` 返回空；
+  预览把回调映射为重建明暗主题并请求重绘。
 - popover 可开启焦点陷阱（`set_popover` / 锚点重载的 `focus_trap=true`）：
   浮层内的可聚焦控件登记为 popup layer 停靠点；打开时保存并移到首个停靠点，
   Tab/Shift-Tab 与方向键只在浮层内导航，Enter/Space 可激活，关闭时恢复打开
@@ -296,10 +301,11 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    指针事件按相同阈值派生。
 4. **动画与减弱动效**：保留 spring/cubic-bezier；主题 `motion=0` 让动画
    立即完成；`core/system_appearance` 读取 XDG portal `reduced-motion`，
-   内部预览启动时映射到主题。
+   `AppearanceWatcher` 订阅 SettingChanged，内部预览启动时和运行时都映射到
+   主题。
 5. **对比度与状态**：hover/press/focus/disabled 状态在 Paper/Obsidian 两套
    主题中可区分；`high_contrast_theme` 增强次级文字、边框、焦点环和细线
-   alpha，portal `contrast=1` 时由预览应用。
+   alpha，portal `contrast=1` 时由预览启动读取与 SettingChanged 热切换应用。
 6. **文本与国际化**：CJK 换行、省略号、裁剪与键盘编辑；布局不以假定的
    字符宽度定位。
 7. **确定性测试**：逻辑布局无 GPU、可在 headless 下运行；真实 Wayland/

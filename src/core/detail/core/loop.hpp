@@ -58,6 +58,11 @@ public:
     void set_poll_hook(PollHook hook);
     void set_poll_hook_write(bool want_write);
 
+    // Internal: attach other sd-event users (for example sd-bus) to this loop.
+    sd_event *native_handle() const noexcept {
+        return event_;
+    }
+
     void run();
     void quit();
 
