@@ -55,13 +55,15 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 已接入 button、icon_button、chip、link、toggle、tabs、segmented、text_box、
   text_area；`ui.focus` 测试覆盖 Tab/Shift-Tab、方向键、Enter/Space、静态
   不可激活停靠点和指针聚焦。
+- 模态打开时保存 base 焦点，关闭模态时恢复；默认 `dismiss_overlays()` 清除
+  焦点而不恢复；完全被 clip 裁剪的停靠点不会登记进焦点链。
 
 仍缺：
 
-- 模态/菜单/浮层的焦点陷阱、打开前焦点保存和关闭后恢复；目前这些层使用
-  自己的焦点逻辑；
+- 菜单/浮层与模态的自定义焦点逻辑尚未统一，popover 关闭后的焦点恢复待补；
 - slider 的键盘控制、radiogroup/roving focus、默认按钮与取消语义；
-- 滚动/裁剪后的离屏项不应成为焦点项；焦点停靠点失效后的清理；
+- 被滚动裁剪的焦点项当前直接跳过，Tab 不会自动滚动到它；焦点停靠点失效后
+  的持久清理与自动滚动待补；
 - 自定义绘制控件读取 `focus-visible` 状态、焦点环样式 token、系统减弱动效/
   高对比度下的表现。
 
@@ -203,8 +205,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 1. **最小命中目标与可达性**：布局提供 `with_min_hit_target`，保证约束后的
    控件不小于设定下限；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
 2. **焦点导航**：`layout::focus_move` 提供几何导航，Ui 已接入基础 Tab/方向
-   导航、Enter/Space 激活、指针聚焦与焦点环；浮层焦点陷阱、slider 键盘控制
-   和离屏项清理仍待补。
+   导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复与裁剪项过滤；
+   浮层焦点陷阱、自动滚动到焦点项和 slider 键盘控制仍待补。
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
    坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 统一派生。
 4. **动画与减弱动效**：保留 spring/cubic-bezier；遵循主题的 `motion=0` 或

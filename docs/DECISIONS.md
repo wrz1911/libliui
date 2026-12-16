@@ -67,6 +67,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-24 | 文本 grapheme 第一版：引入系统 libunibreak 7（zlib/libpng）实现 UAX #29 grapheme cluster 边界，TextEdit 移动/删除按 grapheme；鼠标吸附、完整 UAX #14/bidi 和缓存后续补 | 修复组合/emoji 被码点拆开的问题，并保留许可证记录 |
 | B-25 | grapheme 命中/选词扩展：点击位置吸附最近 grapheme 边界、select_word 扩展完整 grapheme；未处理 bidi 行断、三击与分段缓存 | 让 grapheme 基础贯穿编辑输入路径 |
 | B-26 | 公共 Window 生命周期第一批：state 快照/回调、get_state、set_min_size、set_size、最小化/最大化/全屏；回调表状态字段只追加；移除窗口默认 720×480 最小尺寸 | 让 runtime DPI/窗口变化成为公开契约；具体 UI 重排后续接 |
+| B-27 | 焦点系统收尾：模态打开保存/关闭恢复 base 焦点；完全 clip 裁剪的停靠点不进入焦点链；自动滚动到焦点项与浮层陷阱后续补 | 避免焦点落入不可见控件并保持模态关闭后的键盘连续性 |
 
 ## 3. 继承自 Lyren
 

@@ -115,9 +115,28 @@ int main() {
         .x = 10.0f, .y = 10.0f, .button = BTN_LEFT, .press = true,
     });
     begin();
-    (void)ui.interact(1, first, true, true);
     register_stops();
+    ui.push_clip(Rect{0, 0, 50, 50});
+    (void)ui.interact(4, Rect{100, 100, 100, 100}, true, true);
+    ui.pop_clip();
     check(ui.focus == 1, "pointer press focuses the control");
+    ui.end();
+
+    input = FrameInput{};
+    input.keys.push_back(key(XKB_KEY_Tab));
+    begin();
+    check(ui.focus == 2, "tab skips fully clipped focus stop");
+    check(input.keys.empty(), "tab key consumed after clipped stop");
+    register_stops();
+    ui.end();
+
+    input = FrameInput{};
+    begin();
+    ui.open_modal(100.0f, 100.0f, [](Ui &, Rect) {});
+    check(ui.focus == 0, "modal open saves and clears focus");
+    ui.close_modal();
+    check(ui.focus == 2, "modal close restores focus");
+    register_stops();
     ui.end();
 
     if (failures != 0) {

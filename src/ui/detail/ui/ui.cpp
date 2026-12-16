@@ -376,11 +376,12 @@ namespace libliui::ui {
         if (disabled) {
             return it;
         }
-        const bool base_focusable = focusable && layer_ == Layer::base;
+        Rect hit = intersect(r, clip());
+        const bool base_focusable =
+            focusable && layer_ == Layer::base && hit.w > 0.0f && hit.h > 0.0f;
         if (base_focusable) {
             focusables_.push_back(Focusable{id, r, activatable, ring});
         }
-        Rect hit = intersect(r, clip());
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
         it.px = it.drag_x = in_->x, it.py = it.drag_y = in_->y;
         for (auto &a : in_->actions) {
@@ -864,6 +865,10 @@ namespace libliui::ui {
     }
 
     void Ui::open_modal(float w, float h, std::move_only_function<void(Ui &, Rect)> body, bool bare) {
+        if (!modal_open()) {
+            focus_before_modal_ = focus;
+            focus_visible_before_modal_ = focus_visible_;
+        }
         if (auto cb = std::exchange(modal_on_close_, nullptr)) {
             cb();
         }

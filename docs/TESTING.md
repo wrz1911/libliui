@@ -103,7 +103,8 @@
   显式换行、按钮/芯片/图标按钮尺寸、文本域按显式行/换行/CJK 的测量、
   主题行高与 padding token；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
-  Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径；
+  Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
+  完全裁剪项跳过、模态打开清焦点与关闭恢复；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除与平台显式 `double_click` 保留；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；

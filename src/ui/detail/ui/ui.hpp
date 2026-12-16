@@ -372,7 +372,12 @@ namespace libliui::ui {
         }
         void close_modal() {
             if (modal_closed_ < 0) {
-                modal_closed_ = now, focus = 0, redraw_ = true;
+                modal_closed_ = now;
+                focus = focus_before_modal_;
+                focus_visible_ = focus_visible_before_modal_ && focus != 0;
+                focus_before_modal_ = 0;
+                focus_visible_before_modal_ = false;
+                redraw_ = true;
                 if (auto cb = std::exchange(modal_on_close_, nullptr)) {
                     cb();
                 }
@@ -387,6 +392,9 @@ namespace libliui::ui {
         // Immediately clears keyboard focus and dismisses any open modal, context menu, or popover.
         void dismiss_overlays() {
             focus = 0;
+            focus_visible_ = false;
+            focus_before_modal_ = 0;
+            focus_visible_before_modal_ = false;
             if (!modal_running_) {
                 modal_ = nullptr;
                 modal_closed_ = -1;
@@ -507,6 +515,8 @@ namespace libliui::ui {
         std::vector<Focusable> prev_focusables_;
         bool focus_visible_ = false;
         bool activate_pending_ = false;
+        Id focus_before_modal_ = 0;
+        bool focus_visible_before_modal_ = false;
         void focus_keys();
         void draw_focus_ring();
         bool had_press_ = false, consumed_ = false;

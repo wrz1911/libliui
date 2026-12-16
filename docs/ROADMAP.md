@@ -49,6 +49,7 @@
 - [x] 焦点导航几何辅助 `layout::focus_move` 与 CJK 编辑边界测试；
 - [x] 第一批基础焦点系统：焦点登记、Tab/方向导航、Enter/Space 激活、
   指针聚焦、通用焦点环；
+- [x] 焦点系统收尾：模态焦点保存/恢复、完全裁剪停靠点过滤；
 - [x] 输入状态第一批：Ui 左键双击检测，文本框双击选词可达；
 - [x] 文本语义第一批：libunibreak UAX #29 grapheme 边界接入 TextEdit 移动/删除；
 - [x] grapheme 命中与选择：鼠标命中吸附最近边界，选词扩展到完整 grapheme；
@@ -59,7 +60,7 @@
 - [x] 公共 Window 生命周期：state 回调、get_state、set_min_size/set_size、
   最小化/最大化/全屏；KWin 1x/1.5x 验证；
 - [ ] 公开 core 的 UI Canvas 能力；
-- [ ] 浮层焦点陷阱/恢复、滑块键盘、离屏焦点清理、最小命中目标全量接入、
+- [ ] 浮层焦点陷阱/自动滚动到焦点项、滑块键盘、最小命中目标全量接入、
   文本溢出/省略号、布局调试等 UI 基础后续项；
 - [ ] click count/triple click、指针捕获/拖拽越界、触控与拖放等输入后续项；
 - [ ] 完整 UAX #14/bidi 行断双向编辑、grapheme 缓存；
