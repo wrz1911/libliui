@@ -33,6 +33,7 @@
 #include "libliui/ui/popover.hpp"
 #include "libliui/ui/segmented.hpp"
 #include "libliui/ui/progress.hpp"
+#include "libliui/ui/progress_ring.hpp"
 #include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/select.hpp"
 #include "libliui/ui/radio.hpp"
@@ -128,6 +129,8 @@ struct Results {
     bool number_input_drawn = false;
     bool stepper_measured = false;
     bool stepper_drawn = false;
+    bool progress_ring_measured = false;
+    bool progress_ring_drawn = false;
 };
 
 } // namespace
@@ -799,6 +802,19 @@ int main(int argc, char **argv) {
                     stepper)
                     .has_value();
         }
+        const ui::ProgressRingDesc progress_ring{
+            .value = 0.5f, .size = 64.0f, .thickness = 4.0f};
+        auto measured_progress_ring =
+            ui::measure_progress_ring(canvas, progress_ring);
+        results.progress_ring_measured =
+            measured_progress_ring.has_value() &&
+            measured_progress_ring->width == 64.0f &&
+            measured_progress_ring->height == 64.0f;
+        results.progress_ring_drawn =
+            ui::draw_progress_ring(
+                canvas, core::Rect{760.0f, 820.0f, 64.0f, 64.0f},
+                progress_ring)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -1128,6 +1144,14 @@ int main(int argc, char **argv) {
     }
     if (!results.stepper_drawn) {
         std::fprintf(stderr, "FAIL: stepper draw\n");
+        ++failures;
+    }
+    if (!results.progress_ring_measured) {
+        std::fprintf(stderr, "FAIL: progress ring measure\n");
+        ++failures;
+    }
+    if (!results.progress_ring_drawn) {
+        std::fprintf(stderr, "FAIL: progress ring draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

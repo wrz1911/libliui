@@ -389,6 +389,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/icon.cpp
     src/ui/public/icon_button.cpp
     src/ui/public/progress.cpp
+    src/ui/public/progress_ring.cpp
     src/ui/public/radio.cpp
     src/ui/public/layout.cpp
     src/ui/public/link.cpp

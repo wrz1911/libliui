@@ -116,3 +116,5 @@ libliui_ui_number_input_draw
 libliui_ui_number_input_measure
 libliui_ui_stepper_draw
 libliui_ui_stepper_measure
+libliui_ui_progress_ring_draw
+libliui_ui_progress_ring_measure

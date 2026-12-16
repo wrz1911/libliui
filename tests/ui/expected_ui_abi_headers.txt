@@ -28,6 +28,7 @@ headers:
   libliui/ui/pillar_strip.h
   libliui/ui/popover.h
   libliui/ui/progress.h
+  libliui/ui/progress_ring.h
   libliui/ui/radio.h
   libliui/ui/scrollbar.h
   libliui/ui/segmented.h
@@ -687,6 +688,20 @@ header libliui/ui/progress.h
   typedef libliui_ui_progress_state = enum libliui_ui_progress_state
   function libliui_ui_progress_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_progress_desc *, libliui_rect)
   function libliui_ui_progress_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_progress_desc *, float *, float *)
+header libliui/ui/progress_ring.h
+  enum libliui_ui_progress_ring_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_PROGRESS_RING_STATE_NONE = 0
+    LIBLIUI_UI_PROGRESS_RING_STATE_DISABLED = 1
+  struct libliui_ui_progress_ring_desc size=20 align=4
+    field struct_size : uint32_t @byte=0
+    field value : float @byte=4
+    field size : float @byte=8
+    field thickness : float @byte=12
+    field state : uint32_t @byte=16
+  typedef libliui_ui_progress_ring_desc = struct libliui_ui_progress_ring_desc
+  typedef libliui_ui_progress_ring_state = enum libliui_ui_progress_ring_state
+  function libliui_ui_progress_ring_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_progress_ring_desc *, libliui_rect)
+  function libliui_ui_progress_ring_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_progress_ring_desc *, float *, float *)
 header libliui/ui/radio.h
   enum libliui_ui_radio_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_RADIO_STATE_NONE = 0
