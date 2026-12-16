@@ -23,6 +23,7 @@ headers:
   libliui/ui/link.h
   libliui/ui/list.h
   libliui/ui/menu.h
+  libliui/ui/number_input.h
   libliui/ui/pagination.h
   libliui/ui/pillar_strip.h
   libliui/ui/popover.h
@@ -611,6 +612,29 @@ header libliui/ui/menu.h
   typedef libliui_ui_menu_item_flag = enum libliui_ui_menu_item_flag
   function libliui_ui_menu_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, libliui_rect)
   function libliui_ui_menu_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, float *, float *)
+header libliui/ui/number_input.h
+  enum libliui_ui_number_input_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_NUMBER_INPUT_STATE_NONE = 0
+    LIBLIUI_UI_NUMBER_INPUT_STATE_HOVERED = 1
+    LIBLIUI_UI_NUMBER_INPUT_STATE_FOCUSED = 2
+    LIBLIUI_UI_NUMBER_INPUT_STATE_DISABLED = 4
+  struct libliui_ui_number_input_desc size=80 align=8
+    field struct_size : uint32_t @byte=0
+    field value : double @byte=8
+    field minimum : double @byte=16
+    field maximum : double @byte=24
+    field step : double @byte=32
+    field decimals : uint32_t @byte=40
+    field suffix : const char * @byte=48
+    field suffix_length : uint32_t @byte=56
+    field state : uint32_t @byte=60
+    field hovered_button : int32_t @byte=64
+    field focused_button : int32_t @byte=68
+    field width : float @byte=72
+  typedef libliui_ui_number_input_desc = struct libliui_ui_number_input_desc
+  typedef libliui_ui_number_input_state = enum libliui_ui_number_input_state
+  function libliui_ui_number_input_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_number_input_desc *, libliui_rect)
+  function libliui_ui_number_input_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_number_input_desc *, float *, float *)
 header libliui/ui/pagination.h
   struct libliui_ui_pagination_desc size=20 align=4
     field struct_size : uint32_t @byte=0

@@ -216,7 +216,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput 接口与
   `C++26` 封装；
 - `libliui_ui_calendar` 使用版本脚本只导出 `libliui_ui_calendar_*` 符号；
   `ui_calendar.abi_symbols` 比较
@@ -305,7 +305,8 @@ libliui_core_canvas_draw_icon
   `TableDesc`、`TableSize`、`BreadcrumbDesc`、`BreadcrumbSize`、
   `PaginationDesc`、`PaginationSize`、`AccordionSection`、
   `AccordionSectionFlag`、`AccordionDesc`、`AccordionSize`、`PopoverDesc`、
-  `PopoverSize`、`IconButtonDesc`、`IconButtonState`、`IconButtonSize`，
+  `PopoverSize`、`IconButtonDesc`、`IconButtonState`、`IconButtonSize`、
+  `NumberInputDesc`、`NumberInputState`、`NumberInputSize`，
   以及可选
   media_core 的
   `Session`、`Track`、`PlaybackState`，
@@ -418,6 +419,10 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_icon_button_desc` 以 `struct_size` 版本化；icon 非空，
   state 为 hovered/pressed/focused/disabled 位掩码，active 为选中强调，
   size<=0 用 36px、icon_size<=0 用 18px；IconButton 只做绘制/测量；
+- `libliui_ui_number_input_desc` 以 `struct_size` 版本化；value/min/max/
+  step 有限、min<=value<=max、decimals 0..9、step>0；state 为 hovered/
+  focused/disabled 位掩码，hovered_button/focused_button 为 -1/0/1；
+  NumberInput 只做绘制/测量；
 - `libliui_ui_calendar_datetime`/`lunar`/`bazi_chart`/`almanac_day` 及
   `extra_*` 以 `struct_size` 版本化；字符串为固定 UTF-8 缓冲区；黄历列表
   固定容量并在超限时置 `lists_truncated`；`compute_extra` 的 provider 为

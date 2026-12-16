@@ -112,3 +112,5 @@ libliui_ui_popover_draw
 libliui_ui_popover_measure
 libliui_ui_icon_button_draw
 libliui_ui_icon_button_measure
+libliui_ui_number_input_draw
+libliui_ui_number_input_measure

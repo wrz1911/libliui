@@ -296,6 +296,8 @@
   交互；
 - [x] 公开 UI IconButton 子集：active/hover/pressed/focus/disabled、
   icon_size 与默认 36px 尺寸；不含事件；
+- [x] 公开 UI NumberInput 子集：数值格式化、减/加按钮、单位后缀与边界
+  禁用；不含编辑事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/

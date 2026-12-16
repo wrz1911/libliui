@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -1014,6 +1014,11 @@
   `include/libliui/ui/icon.h`/`icon.hpp`，C ABI
   `libliui_ui_icon_measure`/`draw` 与 C++26 `IconDesc`；name/size/theme
   color、默认 20px；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开 UI NumberInput 绘制子集：新增
+  `include/libliui/ui/number_input.h`/`.hpp`，C ABI
+  `libliui_ui_number_input_measure`/`draw` 与 C++26 `NumberInputDesc`；
+  减/加按钮、value/min/max/step/decimals/suffix、hover/focused/disabled
+  与边界禁用；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI IconButton 绘制子集：新增
   `include/libliui/ui/icon_button.h`/`.hpp`，C ABI
   `libliui_ui_icon_button_measure`/`draw` 与 C++26 `IconButtonDesc`；

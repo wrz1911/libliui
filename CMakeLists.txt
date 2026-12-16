@@ -384,6 +384,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/date_time_picker.cpp
     src/ui/public/i18n.cpp
     src/ui/public/label.cpp
+    src/ui/public/number_input.cpp
     src/ui/public/list.cpp
     src/ui/public/icon.cpp
     src/ui/public/icon_button.cpp

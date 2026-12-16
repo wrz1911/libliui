@@ -24,6 +24,7 @@
 #include "libliui/ui/icon.hpp"
 #include "libliui/ui/icon_button.hpp"
 #include "libliui/ui/label.hpp"
+#include "libliui/ui/number_input.hpp"
 #include "libliui/ui/list.hpp"
 #include "libliui/ui/table.hpp"
 #include "libliui/ui/menu.hpp"
@@ -122,6 +123,8 @@ struct Results {
     bool popover_drawn = false;
     bool icon_button_measured = false;
     bool icon_button_drawn = false;
+    bool number_input_measured = false;
+    bool number_input_drawn = false;
 };
 
 } // namespace
@@ -753,6 +756,28 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{760.0f, 920.0f, 40.0f, 40.0f},
                 icon_button)
                 .has_value();
+        const ui::NumberInputDesc number_input{
+            .value = 2.5,
+            .minimum = 0.0,
+            .maximum = 10.0,
+            .step = 0.5,
+            .decimals = 1,
+            .suffix = "ms",
+            .state = ui::NumberInputState::focused,
+            .hovered_button = 0,
+            .focused_button = 1,
+        };
+        auto measured_number_input =
+            ui::measure_number_input(canvas, number_input);
+        results.number_input_measured =
+            measured_number_input.has_value() &&
+            measured_number_input->width == 160.0f &&
+            measured_number_input->height == 40.0f;
+        results.number_input_drawn =
+            ui::draw_number_input(
+                canvas, core::Rect{480.0f, 820.0f, 160.0f, 40.0f},
+                number_input)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -1066,6 +1091,14 @@ int main(int argc, char **argv) {
     }
     if (!results.icon_button_drawn) {
         std::fprintf(stderr, "FAIL: icon button draw\n");
+        ++failures;
+    }
+    if (!results.number_input_measured) {
+        std::fprintf(stderr, "FAIL: number input measure\n");
+        ++failures;
+    }
+    if (!results.number_input_drawn) {
+        std::fprintf(stderr, "FAIL: number input draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
