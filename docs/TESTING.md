@@ -1,6 +1,6 @@
 # 测试
 
-> 状态：设计草案。当前没有实现，因此也没有可运行测试。
+> 状态：测试计划实施中。当前已实现 `libliui_core` 的基础测试，见第 7 节。
 
 ## 1. 基线
 
@@ -73,4 +73,15 @@
 ## 6. 初始执行方式
 
 实现阶段先提供可手工运行的 CMake/CTest 命令；是否建立 CI、CI 使用什么运行器，
-在实现阶段决定。当前文档不声称已有 CI 或已通过测试。
+在实现阶段决定。当前文档不声称已有 CI；本地产物见下一节。
+
+## 7. 当前已实现测试（2026-12-16）
+
+- `core.c_abi`：用 C11 编译公共 C 头，检查版本、错误字符串、headless
+  Application 的参数校验、Wayland 未实现错误、`post` → `run` → `stop` 流程和
+  重复 run/完成后的错误；
+- `core.cpp_application`：C++26 封装、`std::expected` 错误路径、跨线程 post
+  唤醒、完成后 post 返回无效状态；
+- 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
+  `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；
+- 导出符号通过链接器版本脚本限制为 `libliui_core_*`；尚未实现自动 ABI diff。

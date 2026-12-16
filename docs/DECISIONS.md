@@ -48,6 +48,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-07 | Vulkan 1.3 的具体基线沿用 Lyren 已验证的现代特性（dynamic rendering、synchronization2、descriptor indexing、BDA 等）；1.4 特性以后仅作为可选增强 | 对应 A-09 |
 | B-08 | 首个实现阶段只用 Linux；Windows 仅在文档中定义基线，等 Linux 完成后再立项实现和测试 | 对应 A-02、A-11 |
 | B-09 | 公开 API/ABI 的具体函数清单、错误码、字符串生命周期、回调线程模型等由 Agent 按本文档规则在头文件冻结时决定并记录，不阻塞当前设计 | 用户已授权 |
+| B-10 | 第一版已实现公共 API 取 `libliui_core_*`：版本、错误字符串、headless `Application` 的 create/destroy/run/stop/post；C++26 封装为 `libliui::core::Application`；共享库符号白名单只导出 `libliui_core_*`；Wayland 枚举保留但当前返回不支持 | 初版实现，后续按 ABI 规则只追加 |
 
 ## 3. 继承自 Lyren
 

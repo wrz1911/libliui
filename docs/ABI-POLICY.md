@@ -122,3 +122,26 @@ libliui_core_window_create(libliui_core_app *app,
 
 Lyren 是 GUI 实现的来源，不是一个已冻结的公共 ABI。`libliui` 的 C ABI、
 版本化策略和接口组织是本项目的新设计，不继承 Lyren 的内部 C++ 签名。
+
+## 9. 当前实现基线（0.1.0）
+
+截至 2026-12-16，`libliui_core` 的已导出 C ABI：
+
+```text
+libliui_core_get_version
+libliui_core_result_message
+libliui_core_application_create
+libliui_core_application_destroy
+libliui_core_application_run
+libliui_core_application_stop
+libliui_core_application_post
+```
+
+- Linux 共享库使用版本脚本只导出 `libliui_core_*` 符号；
+- `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
+- `libliui_result` 在编译期固定为 32 位；
+- headless 后端使用 `sd-event`；Wayland 枚举已预留，但当前返回
+  `LIBLIUI_RESULT_UNSUPPORTED`；
+- C++26 封装是头文件，不承诺 C++ 二进制 ABI；
+- 当前 ABI 基线为 0.1.0，正式 1.0 前仍按本文件的兼容性规则处理，删除/重排
+  已有 ABI 需要提升 major 并提供迁移说明。

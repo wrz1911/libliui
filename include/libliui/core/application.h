@@ -1,0 +1,60 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/core/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum libliui_core_backend {
+    LIBLIUI_CORE_BACKEND_HEADLESS = 1,
+    LIBLIUI_CORE_BACKEND_WAYLAND = 2
+} libliui_core_backend;
+
+/* Callback invoked once on the event-loop thread. It must not throw or block. */
+typedef void (LIBLIUI_CALL *libliui_core_task_fn)(void *userdata);
+
+typedef struct libliui_core_application libliui_core_application;
+
+typedef struct libliui_core_application_desc {
+    /* Set to sizeof(libliui_core_application_desc); larger future structs are accepted. */
+    uint32_t struct_size;
+    uint32_t backend;
+} libliui_core_application_desc;
+
+/*
+ * Creates an application and its event loop. `out` is set to NULL on failure.
+ * Currently only LIBLIUI_CORE_BACKEND_HEADLESS is implemented; the Wayland value
+ * is reserved and returns LIBLIUI_RESULT_UNSUPPORTED.
+ */
+LIBLIUI_API libliui_result
+libliui_core_application_create(const libliui_core_application_desc *desc,
+                                libliui_core_application **out);
+
+/* The application must not be running. Passing NULL is a no-op. */
+LIBLIUI_API void libliui_core_application_destroy(libliui_core_application *app);
+
+/*
+ * Runs the event loop until stop() is requested. Must be called once, from the
+ * thread that created the application. Callbacks run on this thread.
+ */
+LIBLIUI_API libliui_result libliui_core_application_run(libliui_core_application *app);
+
+/* Thread-safe. Idempotent; wakes the event loop if it is running. */
+LIBLIUI_API libliui_result libliui_core_application_stop(libliui_core_application *app);
+
+/*
+ * Thread-safe. If the loop is not running yet, the task is queued for the next
+ * run. Returns INVALID_STATE after run() has returned.
+ */
+LIBLIUI_API libliui_result
+libliui_core_application_post(libliui_core_application *app,
+                              libliui_core_task_fn task,
+                              void *userdata);
+
+#ifdef __cplusplus
+}
+#endif

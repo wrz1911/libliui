@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_core_*;
+    local:
+        *;
+};

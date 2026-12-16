@@ -30,3 +30,15 @@ Lyren 的源代码**。Lyren 的版权和许可证始终归原作者所有；后
 
 当前仓库没有复制任何第三方代码或依赖。实现阶段引入的每个第三方库、字体、
 图像/音频解码器等，都必须补充来源、许可证文本和分发义务。
+
+## 当前实现链接的运行库（截至 2026-12-16）
+
+`libliui_core` 动态链接系统提供的运行库，未静态复制第三方源码：
+
+- `libsystemd`（Arch 包 `systemd-libs 262.2-1`，包声明
+  `LGPL-2.1-or-later`、`CC0-1.0`、`GPL-2.0-or-later WITH Linux-syscall-note`）；
+- `libstdc++`（Arch 包 `libstdc++ 16.2.1+...`，包声明
+  `GPL-3.0-or-later WITH GCC-exception-3.1`、`GFDL-1.3-or-later`）。
+
+这里仅记录当前链接事实和包元数据；正式分发前仍需复核并随包提供相应许可文本
+与通知。当前没有把 Lyren 源码复制到这个仓库。

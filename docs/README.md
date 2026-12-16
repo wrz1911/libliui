@@ -1,6 +1,7 @@
 # libliui 文档
 
-本目录是 `libliui` 的设计基线。当前处于设计阶段，没有实现代码；文档中的
+本目录是 `libliui` 的设计基线。当前阶段 0 已完成，阶段 1 库层实现进行中；
+文档中的
 “用户决定”“Agent 决定”“继承自 Lyren”分别标明来源，实现阶段仍需补齐的
 细节进入 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。
 
@@ -16,6 +17,8 @@
 8. [`TESTING.md`](TESTING.md)：验证与验收方式；
 9. [`ROADMAP.md`](ROADMAP.md)：实施顺序；
 10. [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：实现阶段仍需补齐的事项。
+
+当前实现和构建命令见仓库根目录 [`README.md`](../README.md)。
 
 ## 文风与来源标记
 

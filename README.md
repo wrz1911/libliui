@@ -1,9 +1,11 @@
 # libliui（离为火）
 
-> **状态：设计阶段，尚无实现代码。**
+> **状态：Linux 库层实现中。**
 >
 > libliui 是从 Lyren（弦间）的自研 GUI 架构中提炼、重新设计公共边界的原生
-> C++26 GUI 库。本仓库目前只包含设计文档、决策记录和原作者归属说明。
+> C++26 GUI 库。当前已完成 `libliui_core` 的版本/错误、headless
+> `Application`、sd-event 运行时和 C ABI/C++26 封装测试；Wayland/Vulkan
+> 后端与 UI 层尚未实现。
 
 ## 定位
 
@@ -28,6 +30,31 @@
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
 | 可选模块 | image、icons、media、player、network 等，可按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
+
+## 当前实现（0.1.0）
+
+- `libliui_core` 共享库，C ABI + 头文件式 C++26 封装；
+- 已公开：`libliui_core_get_version`、`libliui_core_result_message`、
+  `libliui_core_application_create/destroy/run/stop/post`；
+- headless 后端使用 systemd `sd-event` + eventfd，支持从任意线程 post/stop；
+  Wayland 枚举已保留，当前返回 `UNSUPPORTED`；
+- 共享库只导出 `libliui_core_*` 符号；C ABI 头用 C11 编译测试，C++26 封装
+  用 Clang 测试；
+- 安装导出 `libliui::core`，可供外部 CMake 项目消费；
+- 尚未实现：Wayland/Vulkan 后端、文本/Canvas、`libliui_ui`、可选模块及 Windows。
+
+构建与测试：
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
+```
+
+当前唯一验收环境是 Arch Linux rolling + Clang 23+ + C++26 + libstdc++ +
+x86-64-v3 + libsystemd 262+。`dev` preset 已固定使用 Clang/Clang++ 与 Ninja；
+CMake 会拒绝非 Linux、非 Clang、非 x86-64-v3、非 C++26/libstdc++ 或不满足
+systemd 版本的配置。
 
 ## 边界
 
@@ -69,5 +96,6 @@
 
 ## 当前阶段
 
-先冻结公共边界、ABI 规则、平台基线和文档；在本文件与
-`docs/OPEN-QUESTIONS.md` 中的关键项定稿前，不开始写实现代码。
+阶段 0（设计与归属）已完成；阶段 1（库层骨架）进行中。本轮已完成 CMake/
+ABI 基础、sd-event 事件循环、headless 后端及测试。下一步接入原生 Wayland
+窗口与 Vulkan 渲染，再补文本、Canvas 和最小示例。

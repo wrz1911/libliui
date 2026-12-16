@@ -1,17 +1,18 @@
 # 路线图
 
-> 状态：设计阶段。按依赖关系推进，不设时间表。
+> 状态：阶段 0 完成，阶段 1 进行中。按依赖关系推进，不设时间表。
 
-## 阶段 0：设计与归属（当前）
+## 阶段 0：设计与归属（完成）
 
 - 写清目标、非目标、决策和 Lyren 原作者决定的引用；
 - 冻结公共 API/ABI 的基线、命名、模块边界和平台约束；
 - 补齐 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 中启动实现前必须确认的项。
 
-## 阶段 1：库层骨架
+## 阶段 1：库层骨架（进行中）
 
-- 建立 CMake/Clang 23/C++26 构建；
-- 实现 `libliui_core` 的最小 base、事件循环、headless 后端；
+- [x] 建立 CMake/Clang 23/C++26 构建，强制 Linux/x86-64-v3/libstdc++；
+- [x] 实现 `libliui_core` 的版本/错误 C ABI、sd-event 运行时、headless 后端、
+  C++26 RAII 封装、符号白名单、C ABI/C++ 测试与安装导出；
 - Linux Wayland 后端：窗口、输入、IME、剪贴板、显示器/缩放；
 - Vulkan：表面、交换链、基础 2D 渲染；
 - HarfBuzz/FreeType 文本、Canvas、错误/版本/ABI 门禁；
