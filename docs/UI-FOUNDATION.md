@@ -529,3 +529,6 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   clip；不含延迟/淡入淡出、动作按钮、堆叠/定时或无障碍语义。
 - 公开 Dialog 只做绘制：400px 固定宽度测量、标题、显式换行 detail、primary
   action/ghost cancel 按钮、阴影与 clip；detail 不自动换行，不含事件/焦点。
+- 公开 TextArea 只做绘制：显式换行多行文本、placeholder、hover/focus/
+  disabled、fixed width/行数高度测量、文本 clip 与焦点环；不含自动换行、
+  光标/选择/编辑/IME。

@@ -20,6 +20,7 @@
 #include "libliui/ui/spinner.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
+#include "libliui/ui/text_area.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/ui/toast.hpp"
 #include "libliui/ui/toggle.hpp"
@@ -61,6 +62,8 @@ struct Results {
     bool canvas_effects_drawn = false;
     bool dialog_measured = false;
     bool dialog_drawn = false;
+    bool text_area_measured = false;
+    bool text_area_drawn = false;
 };
 
 } // namespace
@@ -372,11 +375,24 @@ int main(int argc, char **argv) {
                             core::Rect{40.0f, 800.0f, 400.0f, 190.0f},
                             dialog)
                 .has_value();
+        const ui::TextAreaDesc text_area{.value = "Line one\nLine two",
+                                         .state = ui::TextAreaState::focused,
+                                         .width = 300.0f};
+        auto measured_text_area = ui::measure_text_area(canvas, text_area);
+        results.text_area_measured =
+            measured_text_area.has_value() &&
+            measured_text_area->width == 300.0f &&
+            measured_text_area->height > 0.0f;
+        results.text_area_drawn =
+            ui::draw_text_area(
+                canvas, core::Rect{480.0f, 800.0f, 220.0f, 90.0f},
+                text_area)
+                .has_value();
     };
 
     auto window = core::Window::create(
         *application,
-        core::Window::Options{.width = 600, .height = 1000,
+        core::Window::Options{.width = 1000, .height = 1000,
                               .title = "button test"},
         std::move(callbacks));
     if (!window) {
@@ -525,6 +541,14 @@ int main(int argc, char **argv) {
     }
     if (!results.dialog_drawn) {
         std::fprintf(stderr, "FAIL: dialog draw\n");
+        ++failures;
+    }
+    if (!results.text_area_measured) {
+        std::fprintf(stderr, "FAIL: text area measure\n");
+        ++failures;
+    }
+    if (!results.text_area_drawn) {
+        std::fprintf(stderr, "FAIL: text area draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

@@ -185,6 +185,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-141 | HDR 输出颜色查询：公开 `libliui_core_application_output_count`/`output_name`/`query_output_color` 与 C++26 `Application` 封装；解析 output image description 的 primaries/transfer/luminances/target/ICC 字段，KWin Virtual-0 返回 fields=0x1f7 | 完成输出图像描述查询；ICC/参数化创建、preferred feedback 与真实 HDR 显示输出仍待；A-22/B-17、B-133 |
 | B-142 | HDR/宽色域 Display P3：记录 manager named primaries/transfer 位掩码；新增 parametric Display P3（display_p3 + gamma22）窗口 color mode 与 `ColorMode::display_p3`；KWin mode=3 applied | 补齐非 sRGB/宽色域内容描述；sRGB explicit transfer/ICC/preferred feedback/真实 HDR 输出仍待；A-22/B-17、B-133、B-141 |
 | B-143 | 公开 UI Dialog 绘制子集：`libliui_ui_dialog_measure`/`draw` 与 C++26 `DialogDesc`，固定 400px 宽、标题、显式换行 detail、primary action/ghost cancel 按钮、阴影与 clip；扩展 Wayland 控件测试与 ABI 基线 | 完成确认对话框绘制/测量；detail 不自动换行、无事件/焦点/按钮状态语义；其余公开控件仍待；A-22/B-17、B-138 |
+| B-144 | 公开 UI TextArea 绘制子集：`libliui_ui_text_area_measure`/`draw` 与 C++26 `TextAreaDesc`；显式换行多行文本、placeholder、hover/focus/disabled、固定测量宽度/行数高度、文本 clip 与焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成多行文本绘制/测量；不自动换行、无光标/选择/编辑/IME 语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

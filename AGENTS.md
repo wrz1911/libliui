@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -923,6 +923,11 @@
   `libliui_ui_dialog_measure`/`draw` 与 C++26 `DialogDesc`；固定 400px 宽、
   标题、显式换行 detail、primary action/ghost cancel 按钮、两层阴影与 clip；
   扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开 UI TextArea 绘制子集：新增
+  `include/libliui/ui/text_area.h`/`text_area.hpp`，C ABI
+  `libliui_ui_text_area_measure`/`draw` 与 C++26 `TextAreaDesc`；显式换行
+  多行文本、placeholder、hover/focus/disabled、固定测量宽度、行数高度、
+  文本 clip 与焦点环；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1610,6 +1615,13 @@
     `libliui_ui_button_measure` 获取；右下角对齐，action 在 cancel 右侧。
     背景与两层 shadow 复用公开 UI Canvas 效果入口，整个 dialog push clip；
     不包含事件、焦点和按钮 hover 状态。
+- 补充（Round 113，公开 TextArea 经验）：
+  - TextArea 复用了 field_pad_x 作为内外边距，文本用 body 角色与
+    `\n` 分行；测量宽度由 desc.width 指定（<=0 用 240px），高度为
+    `padding*2 + 行数*行高`，空值也按一行高度；placeholder 使用 faint 色，
+    disabled 同样 faint；文本在 inner rect 内 clip，focus 时绘制 outer
+    focus ring。与内部 TextArea 不同，本子集不做 UAX#14/grapheme 折行、
+    光标/选择/编辑/IME。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

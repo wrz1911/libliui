@@ -16,6 +16,7 @@ headers:
   libliui/ui/slider.h
   libliui/ui/spinner.h
   libliui/ui/tabs.h
+  libliui/ui/text_area.h
   libliui/ui/text_field.h
   libliui/ui/theme.h
   libliui/ui/toast.h
@@ -361,6 +362,24 @@ header libliui/ui/tabs.h
   typedef libliui_ui_tabs_state = enum libliui_ui_tabs_state
   function libliui_ui_tabs_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_tabs_desc *, libliui_rect)
   function libliui_ui_tabs_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_tabs_desc *, float *, float *)
+header libliui/ui/text_area.h
+  enum libliui_ui_text_area_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TEXT_AREA_STATE_NONE = 0
+    LIBLIUI_UI_TEXT_AREA_STATE_HOVERED = 1
+    LIBLIUI_UI_TEXT_AREA_STATE_FOCUSED = 2
+    LIBLIUI_UI_TEXT_AREA_STATE_DISABLED = 4
+  struct libliui_ui_text_area_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field value : const char * @byte=8
+    field value_length : uint32_t @byte=16
+    field placeholder : const char * @byte=24
+    field placeholder_length : uint32_t @byte=32
+    field state : uint32_t @byte=36
+    field width : float @byte=40
+  typedef libliui_ui_text_area_desc = struct libliui_ui_text_area_desc
+  typedef libliui_ui_text_area_state = enum libliui_ui_text_area_state
+  function libliui_ui_text_area_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_area_desc *, libliui_rect)
+  function libliui_ui_text_area_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_area_desc *, float *, float *)
 header libliui/ui/text_field.h
   enum libliui_ui_text_field_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TEXT_FIELD_STATE_NONE = 0
