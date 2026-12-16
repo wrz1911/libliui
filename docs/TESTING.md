@@ -116,6 +116,8 @@
   SVG 栅格化、grapheme 边界（组合音标/ZWJ/旗帜/CRLF）与按 grapheme 的
   TextEdit 光标/删除、floor/ceil、选词与逻辑段落选择、同长度不同内容的
   grapheme 缓存失效；
+  另有 70 KiB 文本重用/同长度 CRLF 变化失效、300 KiB 超过边界上限时仍正确
+  分段的用例；
 - `ui.layout`：流式布局换行、窄/宽容器自适应、grow/shrink、约束、padding、
   溢出、列方向、grow 后换行、交叉轴对齐、主轴 justify start/center/end/
   space_between（含列方向）、自适应/固定网格、行高、碰撞检测、

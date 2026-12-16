@@ -330,6 +330,10 @@
   来源 https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9956.patch 。
   core.input_wayland 通过真实 Input 入口验证一次取消 release 且空按钮 leave
   不新增取消；KWin --require-wayland 退出码 0。ctest 12/12。
+- 2026-12-16：超长文本 grapheme 缓存：≤64 KiB 保持精确内容缓存；>64 KiB
+  改用 128 位双 FNV 指纹 + 长度验证，最多缓存 256K 个边界（单线程内存
+  有界）；超出边界上限时不缓存并重新分段。ui.core_state 补 70 KiB 文本
+  同长度 CRLF 失效、300 KiB 退化为重算仍正确的用例。ctest 12/12。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

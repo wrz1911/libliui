@@ -131,6 +131,18 @@ int main() {
           "grapheme cache invalidates on same-length content change");
     check(libliui::text::grapheme::next(cache_combining, 0) == cache_combining.size(),
           "grapheme cache handles switching text content");
+    std::string large_cache(70 * 1024, 'a');
+    check(libliui::text::grapheme::next(large_cache, 0) == 1,
+          "large text grapheme cache boundaries");
+    large_cache[100] = '\r';
+    large_cache[101] = '\n';
+    check(libliui::text::grapheme::next(large_cache, 100) == 102 &&
+              libliui::text::grapheme::prev(large_cache, 102) == 100,
+          "large text grapheme cache invalidates on same-length change");
+    std::string huge_cache(300 * 1024, 'b');
+    check(libliui::text::grapheme::next(huge_cache, 0) == 1 &&
+              libliui::text::grapheme::prev(huge_cache, huge_cache.size()) == huge_cache.size() - 1,
+          "uncached huge text grapheme boundaries stay correct");
     std::string word_text = "a\xCC\x81" " b";
     TextEdit word_edit;
     word_edit.select_word(word_text, 0);

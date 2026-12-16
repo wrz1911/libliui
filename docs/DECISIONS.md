@@ -105,6 +105,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-61 | 滚动调试：Ui::debug_scroll 遍历当前帧滚动容器，绘制 view 轮廓/填充、当前与目标偏移线及滚轮目标高亮；按 frame 过滤，遵守当前 clip，不消费输入 | 提供滚动/嵌套滚动可视化工具；A-22/B-17 滚动基础 |
 | B-62 | 公开 Canvas 扩展：libliui_core_canvas 提供描边/渐变/hairline/arc/文本测量与 push_clip/pop_clip；clip 深度由句柄跟踪，额外 pop 返回 INVALID_STATE；C++26 Canvas 同步；ABI 基线更新 | 完成公开 core 的矢量/文本/裁剪绘制接口；B-12 公共边界 |
 | B-63 | 指针焦点丢失取消：Input 跟踪按下按钮；pointer_leave 合成每个按下按钮的 release 并标记 cancelled，随后 leave；公共指针事件末尾追加 cancelled；detach 清理；显式指针捕获/跨窗口拖拽仍待 Wayland 平台能力 | 防止活动状态在焦点丢失后滞留；A-22/B-17 输入基础 |
+| B-64 | grapheme 大文本缓存：≤64 KiB 精确内容比较；>64 KiB 用 128 位双 FNV 指纹 + 长度验证，边界数上限 256K；更长的文本/边界超限时不缓存；内容变化失效 | 解除 64 KiB 上限同时限制单线程缓存内存；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 
