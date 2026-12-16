@@ -175,6 +175,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-131 | KWin 跨窗口拖拽端到端：扩展 fake-input 注入器支持 `drag` press/absolute/release，新增 `libliui_drag_e2e_test` 与 `tests/integration/drag_wayland.sh`；A 内 press 后拖到全屏 B 上方，验证 A 的越界 motion/release/leave 与随后 B enter、拖拽期间 B 无 pointer 事件 | 验证 Wayland 隐式 grab 下的跨窗口/越界普通拖拽 compositor 路径；物理硬件仍待；fake-input 协议不进产品库、不计入 CTest；A-22/B-17、B-130 |
 | B-132 | 公开 UI Segmented 子集：`libliui_ui_segmented_measure`/`draw` 与 C++26 `SegmentedDesc`/`measure_segmented`/`draw_segmented`，并行 labels/label_lengths、equal/proportional 布局、selected/hovered、focus/disabled、selected 滑块、clip 与 selected cell 焦点环 | 完成公开分段选择器绘制/测量；不包含 roving 键盘/点击/动画与无障碍语义；其余公开控件仍待后续；A-22/B-17、B-128 |
 | B-133 | HDR/宽色域窗口图像描述子集：绑定 `wp_color_manager_v1` v3 与 feature 位掩码；公开 `libliui_core_window_set_color_mode`（DEFAULT/scRGB linear/BT.2100 PQ）、`ColorEvent` 回调；预定义 Windows 图像描述 ready2/failed 异步设置 surface image description；KWin 虚拟输出两种模式 applied | 完成窗口内容 HDR/宽色域图像描述基础；输出颜色查询、ICC/参数化创建、preferred feedback、tone mapping 与真实 HDR 显示器验证仍待；A-22/B-17、B-119 |
+| B-134 | 公开 UI Spinner/Skeleton 加载指示绘制：新增 UI Canvas 主题色 `draw_arc`、Spinner phase 圆弧与 Skeleton 静态主题色填充，C ABI/C++26 封装；扩展 KWin 控件测试与 UI ABI 基线 | 补全加载指示绘制子集；内部时间/shader 动画、无障碍语义与其余公开控件仍待；A-22/B-17、B-132 |
 
 ## 3. 继承自 Lyren
 

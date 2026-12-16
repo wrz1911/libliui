@@ -105,6 +105,14 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    draw_arc(core::Rect rect, float thickness, float start_angle,
+             float sweep_angle, ThemeColor color) const {
+        return to_expected(libliui_ui_canvas_draw_arc(
+            &view_, to_rect(rect), thickness, start_angle, sweep_angle,
+            static_cast<libliui_ui_theme_color_token>(color)));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     draw_focus_ring(core::Rect rect) const {
         return to_expected(
             libliui_ui_canvas_draw_focus_ring(&view_, to_rect(rect)));

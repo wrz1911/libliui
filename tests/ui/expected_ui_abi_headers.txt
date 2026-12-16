@@ -10,7 +10,9 @@ headers:
   libliui/ui/layout.h
   libliui/ui/link.h
   libliui/ui/segmented.h
+  libliui/ui/skeleton.h
   libliui/ui/slider.h
+  libliui/ui/spinner.h
   libliui/ui/tabs.h
   libliui/ui/text_field.h
   libliui/ui/theme.h
@@ -57,6 +59,7 @@ header libliui/ui/canvas.h
     field theme : const libliui_ui_theme * @byte=16
   typedef libliui_ui_canvas = struct libliui_ui_canvas
   typedef libliui_ui_text_role = enum libliui_ui_text_role
+  function libliui_ui_canvas_draw_arc : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, float, libliui_ui_theme_color_token)
   function libliui_ui_canvas_draw_focus_ring : libliui_result (const libliui_ui_canvas *, libliui_rect)
   function libliui_ui_canvas_draw_icon : libliui_result (const libliui_ui_canvas *, const char *, uint32_t, libliui_rect, libliui_ui_theme_color_token)
   function libliui_ui_canvas_draw_separator : libliui_result (const libliui_ui_canvas *, libliui_rect)
@@ -266,6 +269,13 @@ header libliui/ui/segmented.h
   typedef libliui_ui_segmented_state = enum libliui_ui_segmented_state
   function libliui_ui_segmented_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_segmented_desc *, libliui_rect)
   function libliui_ui_segmented_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_segmented_desc *, float *, float *)
+header libliui/ui/skeleton.h
+  struct libliui_ui_skeleton_desc size=12 align=4
+    field struct_size : uint32_t @byte=0
+    field color : uint32_t @byte=4
+    field radius : float @byte=8
+  typedef libliui_ui_skeleton_desc = struct libliui_ui_skeleton_desc
+  function libliui_ui_skeleton_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_skeleton_desc *, libliui_rect)
 header libliui/ui/slider.h
   enum libliui_ui_slider_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SLIDER_STATE_NONE = 0
@@ -284,6 +294,14 @@ header libliui/ui/slider.h
   typedef libliui_ui_slider_state = enum libliui_ui_slider_state
   function libliui_ui_slider_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_slider_desc *, libliui_rect)
   function libliui_ui_slider_measure : libliui_result (const libliui_ui_slider_desc *, float *, float *)
+header libliui/ui/spinner.h
+  struct libliui_ui_spinner_desc size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field color : uint32_t @byte=4
+    field thickness : float @byte=8
+    field phase : float @byte=12
+  typedef libliui_ui_spinner_desc = struct libliui_ui_spinner_desc
+  function libliui_ui_spinner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_spinner_desc *, libliui_rect)
 header libliui/ui/tabs.h
   enum libliui_ui_tabs_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TABS_STATE_NONE = 0

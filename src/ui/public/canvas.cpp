@@ -177,6 +177,29 @@ libliui_ui_canvas_stroke(const libliui_ui_canvas *canvas,
 }
 
 extern "C" libliui_result
+libliui_ui_canvas_draw_arc(const libliui_ui_canvas *canvas,
+                           libliui_rect rect,
+                           float thickness,
+                           float start_angle,
+                           float sweep_angle,
+                           libliui_ui_theme_color_token color) {
+    if (!valid_canvas(canvas) || !valid_rect(rect) || thickness <= 0.0f ||
+        !std::isfinite(start_angle) || !std::isfinite(sweep_angle) ||
+        !valid_color(color)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_color color_value{};
+    const libliui_result color_result =
+        libliui_ui_theme_color(canvas->theme, color, &color_value);
+    if (color_result != LIBLIUI_RESULT_OK) {
+        return color_result;
+    }
+    return libliui_core_canvas_draw_arc(canvas->core, rect, thickness,
+                                        start_angle, sweep_angle,
+                                        color_value);
+}
+
+extern "C" libliui_result
 libliui_ui_canvas_draw_focus_ring(const libliui_ui_canvas *canvas,
                                   libliui_rect rect) {
     if (!valid_canvas(canvas) || !valid_rect(rect)) {

@@ -346,7 +346,9 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/layout.cpp
     src/ui/public/link.cpp
     src/ui/public/segmented.cpp
+    src/ui/public/skeleton.cpp
     src/ui/public/slider.cpp
+    src/ui/public/spinner.cpp
     src/ui/public/tabs.cpp
     src/ui/public/text_field.cpp
     src/ui/public/theme.cpp

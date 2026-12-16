@@ -12,7 +12,9 @@
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/segmented.hpp"
+#include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
+#include "libliui/ui/spinner.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
 #include "libliui/ui/theme.hpp"
@@ -43,6 +45,8 @@ struct Results {
     bool tabs_drawn = false;
     bool segmented_measured = false;
     bool segmented_drawn = false;
+    bool spinner_drawn = false;
+    bool skeleton_drawn = false;
 };
 
 } // namespace
@@ -281,6 +285,19 @@ int main(int argc, char **argv) {
             ui::draw_segmented(
                 canvas, core::Rect{40.0f, 536.0f, 320.0f, 34.0f}, segmented)
                 .has_value();
+        results.spinner_drawn =
+            ui::draw_spinner(canvas,
+                             core::Rect{380.0f, 536.0f, 24.0f, 24.0f},
+                             ui::SpinnerDesc{.color = ui::ThemeColor::accent,
+                                             .thickness = 2.0f,
+                                             .phase = 0.25f})
+                .has_value();
+        results.skeleton_drawn =
+            ui::draw_skeleton(canvas,
+                              core::Rect{420.0f, 540.0f, 120.0f, 12.0f},
+                              ui::SkeletonDesc{.color = ui::ThemeColor::fill,
+                                               .radius = 4.0f})
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -390,6 +407,14 @@ int main(int argc, char **argv) {
     }
     if (!results.segmented_drawn) {
         std::fprintf(stderr, "FAIL: segmented draw\n");
+        ++failures;
+    }
+    if (!results.spinner_drawn) {
+        std::fprintf(stderr, "FAIL: spinner draw\n");
+        ++failures;
+    }
+    if (!results.skeleton_drawn) {
+        std::fprintf(stderr, "FAIL: skeleton draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

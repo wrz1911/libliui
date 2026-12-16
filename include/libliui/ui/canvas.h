@@ -80,6 +80,14 @@ libliui_ui_canvas_stroke(const libliui_ui_canvas *canvas,
                          libliui_ui_theme_color_token color);
 
 LIBLIUI_UI_API libliui_result
+libliui_ui_canvas_draw_arc(const libliui_ui_canvas *canvas,
+                           libliui_rect rect,
+                           float thickness,
+                           float start_angle,
+                           float sweep_angle,
+                           libliui_ui_theme_color_token color);
+
+LIBLIUI_UI_API libliui_result
 libliui_ui_canvas_draw_focus_ring(const libliui_ui_canvas *canvas,
                                   libliui_rect rect);
 

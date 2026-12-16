@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -867,6 +867,11 @@
   `tests/integration/color_wayland.sh`，KWin 6.8.4 虚拟会话两种模式均
   applied。新增 `docs/COLOR-MANAGEMENT.md`；核心 ABI 头部快照更新，CTest
   计数不变。
+- 2026-12-17：公开 UI Spinner/Skeleton 与 UI Canvas arc：新增
+  `libliui_ui_canvas_draw_arc`、`libliui_ui_spinner_draw`/
+  `libliui_ui_skeleton_draw` 与 C++26 `SpinnerDesc`/`SkeletonDesc`；Spinner
+  用 theme token 圆弧与 phase，Skeleton 用静态主题色填充；扩展 KWin
+  控件测试与 UI ABI 基线。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1452,6 +1457,16 @@
     （BT.2100）。这验证的是 compositor 接受内容图像描述；没有查询输出
     颜色描述、没有 ICC/参数化创建、没有 physical HDR 显示器/tone-mapping
     端到端验证。协议 XML 由系统 wayland-protocols staging 提供。
+- 补充（Round 103，Spinner/Skeleton 与 UI Canvas arc）：
+  - 公开 UI Canvas 之前没有主题色 arc 包装；新增
+    `libliui_ui_canvas_draw_arc`，先通过 `libliui_ui_theme_color` 解析颜色
+    token，再调用公开 core `libliui_core_canvas_draw_arc`。Spinner 的 phase
+    取小数部分映射到 0..2π，固定 sweep 为 2π×0.25，不引入内部时间驱动/
+    shader 动画。
+  - 内部 Skeleton 使用 shader sheen 动效；公开子集只提供静态主题色填充
+    (`libliui_ui_skeleton_draw`)，避免为了绘制占位符暴露内部时间/动画状态。
+    两者都没有测量函数，调用方用 rect 指定尺寸，和公开 Canvas 绘制原语
+    一致。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、
