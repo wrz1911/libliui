@@ -373,6 +373,7 @@ libliui_core_canvas_draw_icon
   `OAuthLoopbackResult`、`generate_state`、`open_browser`、`state_equal`，
   `OAuthOpenBrowserCallback`、`OAuthFlowRequest`、`run_oauth_flow`，
   `token_to_json`、`token_from_json`、
+  `refresh_due`、`token_refresh_due`、
   `bind_oauth_account`、`oauth_token_from_account`，
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
@@ -583,6 +584,8 @@ libliui_core_canvas_draw_icon
   `INVALID_STATE`，等待超时返回 `PLATFORM`；
   `token_to_json` 返回模块分配的 JSON（由 `json_destroy` 释放）；
   `token_from_json` 接受同一形状并拒绝 malformed JSON；
+  token 末尾追加 `expires_at`/`has_expires_at`（Unix 秒），JSON 保留该字段；
+  `token_refresh_due` 在已知 expires_at 且不超过 now+skew 时返回 true；
 - `libliui_media_oauth_accounts_bind` 把 token JSON 写入账号 token 字段，
   identity 的 token 被忽略；`token` 按账号 id 读回并解析，账号缺失/坏 JSON
   返回错误；

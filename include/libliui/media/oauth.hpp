@@ -149,6 +149,8 @@ struct OAuthToken {
     std::string id_token;
     std::uint32_t expires_in = 0;
     bool has_expires_in = false;
+    std::int64_t expires_at = 0;
+    bool has_expires_at = false;
 };
 
 namespace detail {
@@ -174,6 +176,8 @@ inline OAuthToken oauth_token_from_public(
     }
     out.expires_in = token.expires_in;
     out.has_expires_in = token.has_expires_in;
+    out.expires_at = token.expires_at;
+    out.has_expires_at = token.has_expires_at;
     return out;
 }
 } // namespace detail
@@ -542,6 +546,8 @@ oauth_token_to_public(const OAuthToken &token) {
         static_cast<std::uint32_t>(token.id_token.size());
     out.expires_in = token.expires_in;
     out.has_expires_in = token.has_expires_in;
+    out.expires_at = token.expires_at;
+    out.has_expires_at = token.has_expires_at;
     return out;
 }
 } // namespace detail
@@ -582,6 +588,13 @@ token_from_json(std::string_view json) {
     OAuthToken output = detail::oauth_token_from_public(public_token);
     libliui_media_oauth_token_destroy(&public_token);
     return output;
+}
+
+inline bool refresh_due(const OAuthToken &token,
+                        std::uint32_t skew_seconds = 0) {
+    const auto public_token = detail::oauth_token_to_public(token);
+    return libliui_media_oauth_token_refresh_due(&public_token,
+                                                 skew_seconds);
 }
 
 } // namespace libliui::media

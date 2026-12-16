@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <limits>
 #include <optional>
 #include <new>
@@ -260,6 +261,8 @@ struct TokenFields {
     std::string id_token;
     std::uint32_t expires_in = 0;
     bool has_expires_in = false;
+    std::int64_t expires_at = 0;
+    bool has_expires_at = false;
 };
 
 void append_utf8(std::string &out, std::uint32_t code) {
@@ -354,6 +357,11 @@ public:
                     return false;
                 }
                 out.has_expires_in = true;
+            } else if (key == "expires_at") {
+                if (!parse_i64(out.expires_at)) {
+                    return false;
+                }
+                out.has_expires_at = true;
             } else if (!skip_value(0)) {
                 return false;
             }
@@ -502,6 +510,27 @@ private:
         return true;
     }
 
+    bool parse_i64(std::int64_t &out) {
+        if (pos_ < input_.size() && input_[pos_] == '"') {
+            std::string text;
+            if (!parse_string(text)) {
+                return false;
+            }
+            const auto result = std::from_chars(
+                text.data(), text.data() + text.size(), out);
+            return result.ec == std::errc{} &&
+                   result.ptr == text.data() + text.size();
+        }
+        const char *start = input_.data() + pos_;
+        const char *end = input_.data() + input_.size();
+        const auto result = std::from_chars(start, end, out);
+        if (result.ec != std::errc{} || result.ptr == start) {
+            return false;
+        }
+        pos_ = static_cast<std::size_t>(result.ptr - input_.data());
+        return true;
+    }
+
     bool skip_value(int depth) {
         if (depth > 32) {
             return false;
@@ -641,6 +670,8 @@ libliui_result fill_token(const TokenFields &fields,
         static_cast<std::uint32_t>(fields.id_token.size());
     token.expires_in = fields.expires_in;
     token.has_expires_in = fields.has_expires_in;
+    token.expires_at = fields.expires_at;
+    token.has_expires_at = fields.has_expires_at;
     if ((!fields.access_token.empty() && token.access_token == nullptr) ||
         (!fields.token_type.empty() && token.token_type == nullptr) ||
         (!fields.refresh_token.empty() && token.refresh_token == nullptr) ||
@@ -693,6 +724,14 @@ libliui_result perform_token_request(std::string endpoint,
     if (!Json(response_body).parse_token(fields)) {
         libliui_net_response_destroy(&response);
         return LIBLIUI_RESULT_PLATFORM;
+    }
+    if (fields.has_expires_in && !fields.has_expires_at) {
+        const std::time_t now = std::time(nullptr);
+        if (now >= 0) {
+            fields.expires_at =
+                static_cast<std::int64_t>(now) + fields.expires_in;
+            fields.has_expires_at = true;
+        }
     }
     result = fill_token(fields, out_token);
     libliui_net_response_destroy(&response);
@@ -1717,6 +1756,10 @@ libliui_media_oauth_token_to_json(
             json += ",\"expires_in\":";
             json += std::to_string(token->expires_in);
         }
+        if (token->has_expires_at) {
+            json += ",\"expires_at\":";
+            json += std::to_string(token->expires_at);
+        }
         json.push_back('}');
         if (json.size() > max_uint32) {
             return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -1764,4 +1807,20 @@ libliui_media_oauth_token_from_json(
 extern "C" void
 libliui_media_oauth_json_destroy(char *json) {
     std::free(json);
+}
+
+extern "C" bool
+libliui_media_oauth_token_refresh_due(
+    const libliui_media_oauth_token *token, std::uint32_t skew_seconds) {
+    if (token == nullptr || token->struct_size < sizeof(*token) ||
+        !token->has_expires_at) {
+        return false;
+    }
+    const std::time_t now = std::time(nullptr);
+    if (now < 0) {
+        return false;
+    }
+    return token->expires_at <=
+           static_cast<std::int64_t>(now) +
+               static_cast<std::int64_t>(skew_seconds);
 }

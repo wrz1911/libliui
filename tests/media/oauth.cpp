@@ -355,8 +355,17 @@ int main() {
                   token->token_type == "Bearer" &&
                   token->refresh_token == "refresh-1" &&
                   token->scope == "read" && token->expires_in == 3600 &&
-                  token->has_expires_in,
+                  token->has_expires_in && token->has_expires_at &&
+                  token->expires_at > 0,
               "token fields");
+        auto expired = *token;
+        expired.expires_at = 1;
+        check(libliui::media::refresh_due(expired, 0),
+              "expired token refresh due");
+        auto fresh = *token;
+        fresh.expires_at = 4102444800;
+        check(!libliui::media::refresh_due(fresh, 60),
+              "fresh token not refresh due");
     }
     if (token) {
         const auto json = libliui::media::token_to_json(*token);
@@ -365,14 +374,17 @@ int main() {
             check(json->find("\"access_token\":\"access-1\"") !=
                           std::string::npos &&
                       json->find("\"expires_in\":3600") !=
-                          std::string::npos,
+                          std::string::npos &&
+                      json->find("\"expires_at\":") != std::string::npos,
                   "token json fields");
             const auto parsed = libliui::media::token_from_json(*json);
             check(parsed.has_value() &&
                       parsed->access_token == "access-1" &&
                       parsed->refresh_token == "refresh-1" &&
                       parsed->expires_in == 3600 &&
-                      parsed->has_expires_in,
+                      parsed->has_expires_in &&
+                      parsed->expires_at == token->expires_at &&
+                      parsed->has_expires_at,
                   "token json round trip");
         }
         check(!libliui::media::token_from_json("{").has_value(),

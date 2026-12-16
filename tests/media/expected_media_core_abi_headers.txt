@@ -221,7 +221,7 @@ header libliui/media/oauth.h
     field extra_parameters : const char * @byte=88
     field extra_parameters_length : uint32_t @byte=96
     field timeout_ms : uint32_t @byte=100
-  struct libliui_media_oauth_token size=96 align=8
+  struct libliui_media_oauth_token size=112 align=8
     field struct_size : uint32_t @byte=0
     field access_token : char * @byte=8
     field access_token_length : uint32_t @byte=16
@@ -235,6 +235,8 @@ header libliui/media/oauth.h
     field id_token_length : uint32_t @byte=80
     field expires_in : uint32_t @byte=84
     field has_expires_in : _Bool @byte=88
+    field expires_at : int64_t @byte=96
+    field has_expires_at : _Bool @byte=104
   typedef libliui_media_oauth_authorize_request = struct libliui_media_oauth_authorize_request
   typedef libliui_media_oauth_code_request = struct libliui_media_oauth_code_request
   typedef libliui_media_oauth_flow_request = struct libliui_media_oauth_flow_request
@@ -261,6 +263,7 @@ header libliui/media/oauth.h
   function libliui_media_oauth_state_generate : libliui_result (char *)
   function libliui_media_oauth_token_destroy : void (libliui_media_oauth_token *)
   function libliui_media_oauth_token_from_json : libliui_result (const char *, uint32_t, libliui_media_oauth_token *)
+  function libliui_media_oauth_token_refresh_due : _Bool (const libliui_media_oauth_token *, uint32_t)
   function libliui_media_oauth_token_to_json : libliui_result (const libliui_media_oauth_token *, char **, uint32_t *)
   function libliui_media_oauth_url_destroy : void (char *)
 header libliui/media/oauth_accounts.h

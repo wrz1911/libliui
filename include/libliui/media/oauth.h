@@ -109,6 +109,8 @@ typedef struct libliui_media_oauth_token {
     uint32_t id_token_length;
     uint32_t expires_in;
     bool has_expires_in;
+    int64_t expires_at; /* Unix seconds when known */
+    bool has_expires_at;
 } libliui_media_oauth_token;
 
 LIBLIUI_MEDIA_OAUTH_API libliui_result
@@ -229,6 +231,10 @@ libliui_media_oauth_token_from_json(
 
 LIBLIUI_MEDIA_OAUTH_API void
 libliui_media_oauth_json_destroy(char *json);
+
+LIBLIUI_MEDIA_OAUTH_API bool
+libliui_media_oauth_token_refresh_due(const libliui_media_oauth_token *token,
+                                      uint32_t skew_seconds);
 
 #ifdef __cplusplus
 }

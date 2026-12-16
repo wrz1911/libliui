@@ -1216,7 +1216,8 @@ ctest --preset media-static -R '^media\.(oauth|static_oauth)'
   通过临时 PATH 注入伪 `xdg-open` 校验浏览器 URL 传递，state_equal 等值/
   不等值；
   完整流程编排用注入的 open_browser 回调模拟浏览器回跳，校验换码请求与
-  state 不匹配拒绝；token JSON 往返与非法 JSON 拒绝；
+  state 不匹配拒绝；token JSON 往返、非法 JSON 拒绝、expires_at 保留与
+  refresh_due 到期/未到期判断；
 - `media.oauth.abi_symbols`/`.abi_headers`：比较导出符号与
   `include/libliui/media/*.h` 头快照（共享快照包含新头）；
 - 语义：S256 PKCE、authorization URL、授权码交换、refresh token、127.0.0.1:0

@@ -269,7 +269,7 @@
   authorization URL、授权码交换与 refresh token（经 libliui_net）；不做
   令牌存储；提供 127.0.0.1:0 loopback 回调监听、state 生成/常量时间比较与
   xdg-open 浏览器启动，以及完整授权码流程编排；token JSON 序列化/反序列化
-  便于写入账号注册表/keyring；
+  便于写入账号注册表/keyring；token 含 expires_at 与 refresh_due 判断；
 - 可选 `libliui_media_oauth_accounts`：把 OAuth token JSON 绑定到账号注册表
   的 token 字段，按 id 取回；与 keyring 模块组合可持久化；
 - 尚未完成：OAuth 自动刷新/discovery 与其余可选模块、公开 UI

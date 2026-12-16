@@ -412,7 +412,8 @@
 - [x] 可选 OAuth 2.0 PKCE 模块 `libliui_media_oauth`：S256 PKCE、authorization
   URL、授权码交换与 refresh token；本机 loopback 回调监听与 state 生成；
   xdg-open 浏览器启动与常量时间 state 比较；完整授权码流程编排；不做
-  自动刷新策略；token JSON 序列化/反序列化；
+  自动刷新执行；token JSON 序列化/反序列化；token expires_at 与
+  refresh_due；
 - [x] 可选 OAuth 账号绑定模块 `libliui_media_oauth_accounts`：token JSON
   写入 accounts token、按 id 取回、共享/静态归档；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
