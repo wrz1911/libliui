@@ -8,6 +8,7 @@
 
 #include "cursor-shape-v1-client.h"
 #include "fractional-scale-v1-client.h"
+#include "primary-selection-unstable-v1-client.h"
 #include "text-input-unstable-v3-client.h"
 #include "viewporter-client.h"
 #include "xdg-activation-v1-client.h"

@@ -61,7 +61,10 @@
   按钮合成 release 并标记 `cancelled`；公开 C/C++ 指针事件透传；
 - [ ] 显式指针捕获与跨窗口/越界拖拽（Wayland 无显式 grab，受 compositor
   隐式收集行为约束）；
-- [ ] 触控、数位板/tablet、拖放、主选区；
+- [x] 主选区：绑定 `zwp_primary_selection_device_manager_v1`，提供
+  `copy_text_primary` / `request_paste_text_primary`；paste 事件追加 source
+  区分 regular/primary；剪贴板独立维护主选区 offer/source；
+- [ ] 触控、数位板/tablet、拖放；
 - [x] click count 暴露到公共输入事件：`libliui_core_pointer_event` 与 C++
   `PointerEvent` 追加 `click_count`（左键连续按下 1–4）和 `double_click`；
   仅 press 事件填充，其它事件为 0/false；

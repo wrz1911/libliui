@@ -60,6 +60,7 @@ namespace libliui::wl {
         xdg_toplevel_icon_manager_v1 *toplevel_icon = nullptr;
         zwlr_layer_shell_v1 *layer_shell = nullptr;
         wl_data_device_manager *data_device_manager = nullptr;
+        zwp_primary_selection_device_manager_v1 *primary_selection = nullptr;
 
         std::unique_ptr<Input> input;
         std::unique_ptr<Clipboard> clipboard;

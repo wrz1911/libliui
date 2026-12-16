@@ -120,10 +120,16 @@ typedef struct libliui_core_text_input_event {
  * text is the clipboard UTF-8 text, or NULL/0 when it holds no text. The event
  * and text are valid only during the callback.
  */
+typedef enum libliui_core_paste_source {
+    LIBLIUI_CORE_PASTE_REGULAR = 0,
+    LIBLIUI_CORE_PASTE_PRIMARY
+} libliui_core_paste_source;
+
 typedef struct libliui_core_paste_event {
     uint32_t struct_size; /* sizeof(libliui_core_paste_event) */
     const char *text;
     uint32_t text_length;
+    uint32_t source; /* libliui_core_paste_source; appended */
 } libliui_core_paste_event;
 
 /*

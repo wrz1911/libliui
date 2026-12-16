@@ -101,6 +101,10 @@
   的 release 带 `cancelled` 且空按钮 leave 不产生额外取消；无 Wayland 会话时
   打印 SKIP 并返回成功，带
   `--require-wayland` 时必须真实运行；
+- `core.primary_selection`：KWin 会话中读取外部 `wl-copy --primary` 写入的
+  主选区文本，再通过公开 `copy_text_primary` 写入新文本并自读验证，paste 事件
+  source 必须为 primary；无 Wayland 时打印 SKIP，真实运行需 `--require-wayland`
+  且外部 primary selection 已存在；
 - `core.system_appearance`：调用 XDG portal Settings 读取 reduced-motion 与
   contrast；无 portal 时打印 SKIP 并成功返回，带 `--require-portal` 时要求
   真实读取成功；`--watch` 在 Loop 上建立 AppearanceWatcher，可用
@@ -149,9 +153,9 @@
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（12 项）；静态选项用
+  `ctest --preset dev`（13 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（14 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（15 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`，并由 `core.abi_symbols`
   自动对比基线；完整头文件/结构体布局 diff 尚未实现。
@@ -252,7 +256,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 14/14 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 15/15 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 

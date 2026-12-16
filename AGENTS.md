@@ -334,6 +334,14 @@
   改用 128 位双 FNV 指纹 + 长度验证，最多缓存 256K 个边界（单线程内存
   有界）；超出边界上限时不缓存并重新分段。ui.core_state 补 70 KiB 文本
   同长度 CRLF 失效、300 KiB 退化为重算仍正确的用例。ctest 12/12。
+- 2026-12-16：主选区：绑定 zwp_primary_selection_device_manager_v1；
+  Clipboard 独立跟踪 primary device/source/offers/mimes，支持异步
+  get_primary_text；公开 copy_text_primary / request_paste_text_primary，
+  paste 事件末尾追加 source 区分 regular/primary。协议调研：selection 只发给
+  键盘焦点客户端，set_selection 需要输入 serial；来源
+  https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/unstable/primary-selection/primary-selection-unstable-v1.xml 。
+  新增 core.primary_selection：KWin 中读取外部 wl-copy -p 的文本，再用公开 API
+  写入并自读验证，--require-wayland 退出码 0；ctest 13 项、static 15 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

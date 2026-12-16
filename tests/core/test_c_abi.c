@@ -87,7 +87,11 @@ int main(void) {
     CHECK(libliui_core_window_set_text_input(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_cursor(NULL, LIBLIUI_CORE_CURSOR_ARROW) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_copy_text(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_copy_text_primary(NULL, NULL, 0) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_request_paste_text(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_request_paste_text_primary(NULL) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
     libliui_core_window_state window_state = {.struct_size = sizeof(window_state)};
     CHECK(libliui_core_window_get_state(NULL, &window_state) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_get_state(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);

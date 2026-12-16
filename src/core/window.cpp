@@ -158,6 +158,27 @@ void schedule_after_input(libliui_core_application *app, std::uint64_t id) noexc
     }
 }
 
+void deliver_paste(libliui_core_application *app, std::uint64_t id, std::string text,
+                   libliui_core_paste_source source) noexcept {
+    libliui_core_window *target = find_window(app, id);
+    if (target == nullptr) {
+        return;
+    }
+    if (target->callbacks.paste != nullptr) {
+        libliui_core_paste_event event{};
+        event.struct_size = sizeof(event);
+        event.text = text.empty() ? nullptr : text.data();
+        event.text_length = static_cast<std::uint32_t>(text.size());
+        event.source = static_cast<std::uint32_t>(source);
+        try {
+            target->callbacks.paste(target, &event, target->callbacks.paste_userdata);
+        } catch (...) {
+            // C callbacks must not propagate exceptions across the ABI.
+        }
+    }
+    schedule_after_input(app, id);
+}
+
 void fill_window_state(const libliui_core_window &window, libliui_core_window_state &state) noexcept {
     state.flags = 0;
     state.scale = 1.0f;
@@ -990,28 +1011,90 @@ libliui_core_window_request_paste_text(libliui_core_window *window) {
     try {
         const std::uint64_t id = window->id;
         app->wayland->display.clipboard->get_text([app, id](std::string text) {
-            libliui_core_window *target = find_window(app, id);
-            if (target == nullptr) {
-                return;
-            }
-            if (target->callbacks.paste != nullptr) {
-                libliui_core_paste_event event{};
-                event.struct_size = sizeof(event);
-                event.text = text.empty() ? nullptr : text.data();
-                event.text_length = static_cast<std::uint32_t>(text.size());
-                try {
-                    target->callbacks.paste(target, &event, target->callbacks.paste_userdata);
-                } catch (...) {
-                    // C callbacks must not propagate exceptions across the ABI.
-                }
-            }
-            schedule_after_input(app, id);
+            deliver_paste(app, id, std::move(text), LIBLIUI_CORE_PASTE_REGULAR);
         });
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     } catch (const std::exception &error) {
         libliui::log::error("libliui_core_window_request_paste_text: {}", error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_window_copy_text_primary(libliui_core_window *window,
+                                      const char *utf8,
+                                      std::uint32_t utf8_length) {
+    if (window == nullptr || window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (utf8 == nullptr && utf8_length != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready || app->wayland == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (app->wayland->display.clipboard == nullptr || app->wayland->display.input == nullptr ||
+        app->wayland->display.primary_selection == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    const std::uint32_t serial = app->wayland->display.input->serial();
+    if (serial == 0) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+
+    try {
+        const std::string text = utf8 != nullptr ? std::string(utf8, utf8_length) : std::string{};
+        return app->wayland->display.clipboard->set_primary_text(text, serial)
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_PLATFORM;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_window_copy_text_primary: {}", error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_window_request_paste_text_primary(libliui_core_window *window) {
+    if (window == nullptr || window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready || app->wayland == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->callbacks.paste == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (app->wayland->display.clipboard == nullptr ||
+        app->wayland->display.primary_selection == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+
+    try {
+        const std::uint64_t id = window->id;
+        app->wayland->display.clipboard->get_primary_text([app, id](std::string text) {
+            deliver_paste(app, id, std::move(text), LIBLIUI_CORE_PASTE_PRIMARY);
+        });
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_window_request_paste_text_primary: {}", error.what());
         return LIBLIUI_RESULT_PLATFORM;
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;

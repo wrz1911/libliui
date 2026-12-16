@@ -83,6 +83,9 @@ namespace libliui::wl {
             bind(reg, name, &zwlr_layer_shell_v1_interface, ver, 4, d->layer_shell);
         } else if (is(wl_data_device_manager_interface) && !d->data_device_manager) {
             bind(reg, name, &wl_data_device_manager_interface, ver, 3, d->data_device_manager);
+        } else if (is(zwp_primary_selection_device_manager_v1_interface) && !d->primary_selection) {
+            bind(reg, name, &zwp_primary_selection_device_manager_v1_interface, ver, 1,
+                 d->primary_selection);
         } else if (is(wl_output_interface)) {
             d->add_output(name, ver);
         }
@@ -256,6 +259,7 @@ namespace libliui::wl {
         release(cursor_shape);
         release(fractional_scale);
         release(viewporter);
+        release(primary_selection);
         release(data_device_manager);
         release(seat);
         release(wm_base);

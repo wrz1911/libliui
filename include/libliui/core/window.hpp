@@ -250,6 +250,19 @@ public:
         return to_expected(libliui_core_window_request_paste_text(handle_));
     }
 
+    [[nodiscard]] std::expected<void, Error> copy_text_primary(std::string_view text) const {
+        if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_window_copy_text_primary(
+            handle_, text.empty() ? nullptr : text.data(),
+            static_cast<std::uint32_t>(text.size())));
+    }
+
+    [[nodiscard]] std::expected<void, Error> request_paste_text_primary() const {
+        return to_expected(libliui_core_window_request_paste_text_primary(handle_));
+    }
+
     [[nodiscard]] libliui_core_window *native_handle() const noexcept {
         return handle_;
     }
@@ -383,6 +396,7 @@ private:
             if (event->text != nullptr && event->text_length != 0) {
                 e.text = std::string_view(event->text, event->text_length);
             }
+            e.source = static_cast<PasteSource>(event->source);
             state->callbacks.paste(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.

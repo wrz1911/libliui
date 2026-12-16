@@ -89,8 +89,14 @@ struct TextInputState {
     std::int32_t anchor = 0;
 };
 
+enum class PasteSource : std::uint32_t {
+    regular = LIBLIUI_CORE_PASTE_REGULAR,
+    primary = LIBLIUI_CORE_PASTE_PRIMARY,
+};
+
 struct PasteEvent {
     std::string_view text;
+    PasteSource source = PasteSource::regular;
 };
 
 } // namespace libliui::core

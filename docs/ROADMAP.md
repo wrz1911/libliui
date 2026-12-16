@@ -75,6 +75,8 @@
 - [x] 公共指针事件暴露 click_count 与 double_click（左键 press，1–4）；
 - [x] 指针焦点丢失取消：leave 时合成带 cancelled 标记的 release，清理按下
   状态；
+- [x] 主选区：公开 copy/request primary API，paste 事件 source 区分；
+  Clipboard 独立维护 primary selection source/offer；
 - [x] 拖拽阈值：记录按下位置与最大位移，超过阈值时 `dragged` 且不合成点击；
 - [x] 嵌套滚动滚轮/触控板路由：按层与深度选目标，边界向父容器冒泡；
 - [x] 浮层定位辅助与 tooltip/popover 视口约束：翻转、平移、clamp、收缩；
@@ -113,7 +115,7 @@
 - [x] 滚动调试覆盖层：debug_scroll 绘制可见区/当前与目标偏移/滚轮目标；
 - [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
 - [ ] 菜单/popover/模态内部焦点导航模型统一等 UI 基础后续项；
-- [ ] 显式指针捕获/跨窗口拖拽、触控/数位板、主选区与拖放等输入后续项；
+- [ ] 显式指针捕获/跨窗口拖拽、触控/数位板与拖放等输入后续项；
 - [ ] bidi 双向编辑；
 - [ ] 运行时 scale 动态变化、多输出 DPI、像素图标与 CSD 外观控制；
 - [ ] grid 行高约束传播与更完整的安排链路；

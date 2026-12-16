@@ -264,6 +264,22 @@ libliui_core_window_copy_text(libliui_core_window *window,
 LIBLIUI_API libliui_result
 libliui_core_window_request_paste_text(libliui_core_window *window);
 
+/*
+ * Replaces the primary selection text (middle-click selection). Requires an
+ * existing input serial and zwp_primary_selection_device_manager_v1.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_copy_text_primary(libliui_core_window *window,
+                                      const char *utf8,
+                                      uint32_t utf8_length);
+
+/*
+ * Requests the primary selection text asynchronously. The result is delivered
+ * through the window's paste callback with source PASTE_PRIMARY.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_request_paste_text_primary(libliui_core_window *window);
+
 #ifdef __cplusplus
 }
 #endif

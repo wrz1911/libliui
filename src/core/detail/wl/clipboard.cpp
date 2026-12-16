@@ -90,14 +90,49 @@ namespace libliui::wl {
         .action = [](void *, wl_data_source *, uint32_t) {},
     };
 
+    static const zwp_primary_selection_device_v1_listener primary_device_listener{
+        .data_offer =
+            [](void *d, zwp_primary_selection_device_v1 *, zwp_primary_selection_offer_v1 *o) {
+                self(d)->primary_data_offer(o);
+            },
+        .selection =
+            [](void *d, zwp_primary_selection_device_v1 *, zwp_primary_selection_offer_v1 *o) {
+                self(d)->new_primary_selection(o);
+            },
+    };
+
+    static const zwp_primary_selection_offer_v1_listener primary_offer_listener{
+        .offer =
+            [](void *d, zwp_primary_selection_offer_v1 *o, const char *mime) {
+                self(d)->primary_offer_mime(o, mime);
+            },
+    };
+
+    static const zwp_primary_selection_source_v1_listener primary_source_listener{
+        .send =
+            [](void *d, zwp_primary_selection_source_v1 *, const char *, int32_t fd) {
+                self(d)->primary_send(fd);
+            },
+        .cancelled =
+            [](void *d, zwp_primary_selection_source_v1 *) {
+                self(d)->primary_cancelled();
+            },
+    };
+
     Clipboard::Clipboard(Display &display)
     : display_(display) {
         signal(SIGPIPE, SIG_IGN);
-        if (!display_.data_device_manager) {
-            return;
+        if (display_.data_device_manager) {
+            device_ = wl_data_device_manager_get_data_device(display_.data_device_manager,
+                                                            display_.seat);
+            wl_data_device_add_listener(device_, &device_listener, this);
         }
-        device_ = wl_data_device_manager_get_data_device(display_.data_device_manager, display_.seat);
-        wl_data_device_add_listener(device_, &device_listener, this);
+        if (display_.primary_selection && display_.seat) {
+            primary_device_ = zwp_primary_selection_device_manager_v1_get_device(
+                display_.primary_selection, display_.seat);
+            zwp_primary_selection_device_v1_add_listener(primary_device_, &primary_device_listener,
+                                                         this);
+        }
     }
 
     Clipboard::~Clipboard() {
@@ -132,6 +167,19 @@ namespace libliui::wl {
         uri_offers_.clear();
         if (device_) {
             wl_data_device_release(device_);
+        }
+        if (primary_source_) {
+            zwp_primary_selection_source_v1_destroy(primary_source_);
+        }
+        for (auto &[offer, mime] : primary_mimes_) {
+            zwp_primary_selection_offer_v1_destroy(offer);
+        }
+        if (primary_selection_ && !primary_mimes_.contains(primary_selection_)) {
+            zwp_primary_selection_offer_v1_destroy(primary_selection_);
+        }
+        primary_mimes_.clear();
+        if (primary_device_) {
+            zwp_primary_selection_device_v1_destroy(primary_device_);
         }
     }
 
@@ -181,6 +229,46 @@ namespace libliui::wl {
         }
         selection_ = offer;
         destroy_orphan_offers(offer);
+    }
+
+    void Clipboard::primary_data_offer(zwp_primary_selection_offer_v1 *offer) {
+        zwp_primary_selection_offer_v1_add_listener(offer, &primary_offer_listener, this);
+        primary_mimes_.try_emplace(offer);
+    }
+
+    void Clipboard::primary_offer_mime(zwp_primary_selection_offer_v1 *offer, const char *mime) {
+        if (!mime) {
+            return;
+        }
+        auto &best = primary_mimes_[offer];
+        for (const char *t : text_types) {
+            if (best == t) {
+                return;
+            }
+            if (std::string_view(mime) == t) {
+                best = t;
+                return;
+            }
+        }
+    }
+
+    void Clipboard::new_primary_selection(zwp_primary_selection_offer_v1 *offer) {
+        if (primary_selection_ && primary_selection_ != offer) {
+            primary_mimes_.erase(primary_selection_);
+            zwp_primary_selection_offer_v1_destroy(primary_selection_);
+        }
+        primary_selection_ = offer;
+        if (offer) {
+            primary_mimes_.try_emplace(offer);
+        }
+        for (auto it = primary_mimes_.begin(); it != primary_mimes_.end();) {
+            if (it->first != offer) {
+                zwp_primary_selection_offer_v1_destroy(it->first);
+                it = primary_mimes_.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     void Clipboard::drag_enter(wl_data_offer *offer, uint32_t serial) {
@@ -246,6 +334,24 @@ namespace libliui::wl {
         return set_data(std::move(data), types, serial);
     }
 
+    bool Clipboard::set_primary_text(std::string text, uint32_t serial) {
+        if (!primary_device_ || !display_.primary_selection || !serial) {
+            return false;
+        }
+        if (primary_source_) {
+            zwp_primary_selection_source_v1_destroy(primary_source_);
+        }
+        primary_data_ = std::make_shared<const std::string>(std::move(text));
+        primary_source_ = zwp_primary_selection_device_manager_v1_create_source(
+            display_.primary_selection);
+        zwp_primary_selection_source_v1_add_listener(primary_source_, &primary_source_listener, this);
+        for (const char *type : text_types) {
+            zwp_primary_selection_source_v1_offer(primary_source_, type);
+        }
+        zwp_primary_selection_device_v1_set_selection(primary_device_, primary_source_, serial);
+        return wl_display_flush(display_.display) >= 0 || errno == EAGAIN;
+    }
+
     bool Clipboard::set_data(std::string data, std::span<const char *const> types, uint32_t serial) {
         if (!device_ || !serial) {
             return false;
@@ -288,13 +394,17 @@ namespace libliui::wl {
         close(fd);
     }
 
-    void Clipboard::send(int fd) {
+    void Clipboard::start_send(int fd, std::shared_ptr<const std::string> bytes) {
+        if (!bytes) {
+            close(fd);
+            return;
+        }
         const int flags = fcntl(fd, F_GETFL, 0);
         if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
             close(fd);
             return;
         }
-        Outgoing out{data_};
+        Outgoing out{std::move(bytes)};
         if (!out.pending(fd)) {
             close(fd);
             return;
@@ -312,10 +422,27 @@ namespace libliui::wl {
         });
     }
 
+    void Clipboard::send(int fd) {
+        start_send(fd, data_);
+    }
+
+    void Clipboard::primary_send(int fd) {
+        start_send(fd, primary_data_);
+    }
+
     void Clipboard::cancelled() {
         wl_data_source_destroy(source_);
         source_ = nullptr;
         data_.reset();
+    }
+
+    void Clipboard::primary_cancelled() {
+        if (primary_source_ == nullptr) {
+            return;
+        }
+        zwp_primary_selection_source_v1_destroy(primary_source_);
+        primary_source_ = nullptr;
+        primary_data_.reset();
     }
 
     void Clipboard::get_text(std::move_only_function<void(std::string)> fn) {
@@ -325,6 +452,16 @@ namespace libliui::wl {
             return;
         }
         read_offer(selection_, mime->second.c_str(), std::move(fn));
+    }
+
+    void Clipboard::get_primary_text(std::move_only_function<void(std::string)> fn) {
+        auto mime = primary_selection_ ? primary_mimes_.find(primary_selection_)
+                                       : primary_mimes_.end();
+        if (mime == primary_mimes_.end() || mime->second.empty()) {
+            fn({});
+            return;
+        }
+        read_primary_offer(primary_selection_, mime->second.c_str(), std::move(fn));
     }
 
     void Clipboard::finish_read(int fd, bool deliver) {
@@ -349,7 +486,9 @@ namespace libliui::wl {
         }
     }
 
-    bool Clipboard::read_offer(wl_data_offer *offer, const char *mime, std::move_only_function<void(std::string)> fn, wl_data_offer *owned_dnd_offer) {
+    bool Clipboard::start_read(std::move_only_function<void(int)> request,
+                               std::move_only_function<void(std::string)> fn,
+                               wl_data_offer *owned_dnd_offer) {
         std::array<int, 2> fds;
         if (pipe2(fds.data(), O_CLOEXEC | O_NONBLOCK) < 0) {
             if (owned_dnd_offer) {
@@ -361,7 +500,7 @@ namespace libliui::wl {
             }
             return false;
         }
-        wl_data_offer_receive(offer, mime, fds[1]);
+        request(fds[1]);
         close(fds[1]);
         wl_display_flush(display_.display);
         // The owner may be this very process, so read from the loop instead of blocking.
@@ -401,6 +540,27 @@ namespace libliui::wl {
             finish_read(rfd, true);
         });
         return true;
+    }
+
+    bool Clipboard::read_offer(wl_data_offer *offer, const char *mime,
+                               std::move_only_function<void(std::string)> fn,
+                               wl_data_offer *owned_dnd_offer) {
+        const std::string requested = mime;
+        return start_read(
+            [offer, requested](int fd) {
+                wl_data_offer_receive(offer, requested.c_str(), fd);
+            },
+            std::move(fn), owned_dnd_offer);
+    }
+
+    bool Clipboard::read_primary_offer(zwp_primary_selection_offer_v1 *offer, const char *mime,
+                                       std::move_only_function<void(std::string)> fn) {
+        const std::string requested = mime;
+        return start_read(
+            [offer, requested](int fd) {
+                zwp_primary_selection_offer_v1_receive(offer, requested.c_str(), fd);
+            },
+            std::move(fn));
     }
 
 } // namespace libliui::wl

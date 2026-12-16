@@ -48,6 +48,18 @@ target_compile_options(libliui_core_canvas_wayland_test PRIVATE
 add_test(NAME core.canvas_wayland COMMAND libliui_core_canvas_wayland_test)
 set_tests_properties(core.canvas_wayland PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_core_primary_selection_test test_primary_selection.cpp)
+target_link_libraries(libliui_core_primary_selection_test PRIVATE libliui_core libliui_core_internal)
+target_include_directories(libliui_core_primary_selection_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_core_primary_selection_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.primary_selection COMMAND libliui_core_primary_selection_test)
+set_tests_properties(core.primary_selection PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_core_system_appearance_test test_system_appearance.cpp)
 target_link_libraries(libliui_core_system_appearance_test PRIVATE libliui_core_internal)
 target_include_directories(libliui_core_system_appearance_test PRIVATE

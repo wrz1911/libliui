@@ -162,7 +162,9 @@ libliui_core_window_request_activation
 libliui_core_window_set_text_input
 libliui_core_window_set_cursor
 libliui_core_window_copy_text
+libliui_core_window_copy_text_primary
 libliui_core_window_request_paste_text
+libliui_core_window_request_paste_text_primary
 libliui_core_window_get_state
 libliui_core_window_set_min_size
 libliui_core_window_set_size
@@ -205,7 +207,8 @@ libliui_core_canvas_draw_icon
   `struct_size` 版本化；输入事件和其字符串只在回调期间有效，指针坐标相对
   窗口内容区；公开指针事件末尾追加 `click_count`/`double_click`，旧调用方
   忽略未知尾部字段即可；指针焦点丢失时的合成 release 在末尾追加
-  `cancelled` 标记，正常事件为 false；
+  `cancelled` 标记，正常事件为 false；paste 事件末尾追加 `source` 区分
+  regular/primary，旧调用方忽略；
 - 剪贴板 paste 结果通过窗口的 `paste` 回调异步交付；窗口销毁后不再交付；
   copy 需要有效的输入 serial 和 Wayland data device；
 - 图标注册表是进程级状态，线程安全；注册名覆盖内置通用图标，注销未知名字是
