@@ -29,6 +29,7 @@ headers:
   libliui/ui/skeleton.h
   libliui/ui/slider.h
   libliui/ui/spinner.h
+  libliui/ui/table.h
   libliui/ui/tabs.h
   libliui/ui/text_area.h
   libliui/ui/text_field.h
@@ -692,6 +693,22 @@ header libliui/ui/spinner.h
     field phase : float @byte=12
   typedef libliui_ui_spinner_desc = struct libliui_ui_spinner_desc
   function libliui_ui_spinner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_spinner_desc *, libliui_rect)
+header libliui/ui/table.h
+  struct libliui_ui_table_desc size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field headers : const char *const * @byte=8
+    field header_lengths : const uint32_t * @byte=16
+    field column_count : uint32_t @byte=24
+    field column_widths : const float * @byte=32
+    field cells : const char *const * @byte=40
+    field cell_lengths : const uint32_t * @byte=48
+    field row_count : uint32_t @byte=56
+    field hovered_row : int32_t @byte=60
+    field focused_row : int32_t @byte=64
+    field selected_row : int32_t @byte=68
+  typedef libliui_ui_table_desc = struct libliui_ui_table_desc
+  function libliui_ui_table_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_table_desc *, libliui_rect)
+  function libliui_ui_table_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_table_desc *, float *, float *)
 header libliui/ui/tabs.h
   enum libliui_ui_tabs_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TABS_STATE_NONE = 0

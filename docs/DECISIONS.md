@@ -209,6 +209,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-165 | 公开主题追加 wood/fire/earth/metal/water 五行文字色 token；PillarStrip 每柱可选逐字 token，旧 struct_size 回退 text；颜色校验上界改 WATER | 传统历法/黄历的五行显示进入公开主题；不替代语义色；ABI 枚举追加与可选字段兼容旧结构；A-22/B-17、B-133、B-134 |
 | B-166 | 公开 `examples/ui-calendar` 黄历/四柱 demo：月网格点击、上月/下月、四/五柱切换、日期时间选择器、五行色柱条与黄历卡片组合；KWin 虚拟会话运行验证 | 给 Agent 提供可运行组合模板；不进入 CTest；不迁入应用专属盘面；A-22/B-17、B-133、B-134 |
 | B-167 | 公开 UI List 绘制子集：`libliui_ui_list_measure`/`draw` 与 C++26 `ListDesc`；label/detail/icon、selected/disabled、hovered/focused、48px 行高与卡片测量；扩展 KWin 控件测试与 ABI 基线 | 完成列表绘制/测量；无选择/滚动/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-168 | 公开 UI Table 绘制子集：`libliui_ui_table_measure`/`draw` 与 C++26 `TableDesc`；headers/column widths/row-major cells、hovered/focused/selected 行、32px 表头 + 36px 行高与列内 clip；扩展 KWin 控件测试与 ABI 基线 | 完成表格绘制/测量；无排序/编辑/滚动/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

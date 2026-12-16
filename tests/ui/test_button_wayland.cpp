@@ -22,6 +22,7 @@
 #include "libliui/ui/icon.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/list.hpp"
+#include "libliui/ui/table.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/pillar_strip.hpp"
 #include "libliui/ui/segmented.hpp"
@@ -104,6 +105,8 @@ struct Results {
     bool date_time_picker_drawn = false;
     bool list_measured = false;
     bool list_drawn = false;
+    bool table_measured = false;
+    bool table_drawn = false;
 };
 
 } // namespace
@@ -622,6 +625,30 @@ int main(int argc, char **argv) {
             ui::draw_list(
                 canvas, core::Rect{40.0f, 700.0f, 240.0f, 160.0f}, list)
                 .has_value();
+        const std::array<ui::TableColumn, 2> table_columns{
+            ui::TableColumn{.label = "Name", .width = 160.0f},
+            ui::TableColumn{.label = "Value", .width = 100.0f},
+        };
+        const std::array<std::string_view, 2> table_row_a{"Year", "2026"};
+        const std::array<std::string_view, 2> table_row_b{"Theme", "Light"};
+        const std::array<ui::TableRow, 2> table_rows{
+            ui::TableRow{.cells = table_row_a},
+            ui::TableRow{.cells = table_row_b},
+        };
+        const ui::TableDesc table{.columns = table_columns,
+                                  .rows = table_rows,
+                                  .hovered = 0,
+                                  .focused = 1,
+                                  .selected = 1};
+        auto measured_table = ui::measure_table(canvas, table);
+        results.table_measured =
+            measured_table.has_value() &&
+            measured_table->width == 276.0f &&
+            measured_table->height == 120.0f;
+        results.table_drawn =
+            ui::draw_table(
+                canvas, core::Rect{40.0f, 180.0f, 276.0f, 156.0f}, table)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -887,6 +914,14 @@ int main(int argc, char **argv) {
     }
     if (!results.list_drawn) {
         std::fprintf(stderr, "FAIL: list draw\n");
+        ++failures;
+    }
+    if (!results.table_measured) {
+        std::fprintf(stderr, "FAIL: table measure\n");
+        ++failures;
+    }
+    if (!results.table_drawn) {
+        std::fprintf(stderr, "FAIL: table draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
