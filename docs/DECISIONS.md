@@ -73,6 +73,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-29 | focus/activation 补 slider 键盘：Tab 聚焦、方向键调整、Shift 细调、Home/End 端点；后续补 radiogroup/roving focus 与浮层陷阱 | 补齐通用控件的键盘可达性 |
 | B-30 | 焦点与滚动联动：滚动容器内离屏停靠点保留在焦点链，焦点进入时按视口调整滚动偏移；非滚动完全裁剪停靠点仍过滤；嵌套滚动和持久清理后续补 | 让键盘焦点能到达滚动内容并自动可见 |
 | B-31 | 核心可选静态链接：`LIBLIUI_BUILD_STATIC` 默认关闭；内部核心改为对象库，共享与静态 core 复用对象；静态归档自包含项目代码，系统库保持动态；安装 `libliui::core_static` 与 `libliui_core_static.pc`，包配置重建 pkg-config 依赖；C 消费方需 C++ 链接器/运行时；同进程禁止混用静态与共享核心 | 对应用户 A-23；详见 [`STATIC-LINKING.md`](STATIC-LINKING.md) |
+| B-32 | 嵌套滚动焦点自动滚动：Focusable 记录完整滚动栈；聚焦时从最内层到最外层逐层调整偏移，并同步更新焦点项在祖先滚动容器中的位置；滚轮/触摸在嵌套容器间的传播另行验证 | 让键盘焦点能到达嵌套滚动内容；A-22/B-17 基础项 |
 
 ## 3. 继承自 Lyren
 

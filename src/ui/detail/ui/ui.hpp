@@ -513,7 +513,7 @@ namespace libliui::ui {
             Rect rect;
             bool activatable = false;
             bool ring = true;
-            Id scroll = 0;
+            std::vector<Id> scrolls; // active scroll stack, outermost to innermost
         };
         std::vector<Focusable> focusables_;
         std::vector<Focusable> prev_focusables_;

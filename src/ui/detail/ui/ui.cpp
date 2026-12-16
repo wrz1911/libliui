@@ -147,37 +147,43 @@ namespace libliui::ui {
             return;
         }
         for (const Focusable &entry : prev_focusables_) {
-            if (entry.id != focus || entry.scroll == 0) {
+            if (entry.id != focus || entry.scrolls.empty()) {
                 continue;
             }
-            const auto it = scrolls_.find(entry.scroll);
-            if (it == scrolls_.end()) {
-                return;
+            double top = entry.rect.y;
+            const double height = entry.rect.h;
+            for (auto id = entry.scrolls.rbegin(); id != entry.scrolls.rend(); ++id) {
+                auto it = scrolls_.find(*id);
+                if (it == scrolls_.end()) {
+                    return;
+                }
+                Scroll &scroll = it->second;
+                if (scroll.content <= scroll.view.h) {
+                    continue;
+                }
+                double target = scroll.motion.value;
+                if (top < scroll.view.y) {
+                    target += top - scroll.view.y;
+                } else if (top + height > scroll.view.bottom()) {
+                    target += top + height - scroll.view.bottom();
+                } else {
+                    continue;
+                }
+                target = std::clamp(target, 0.0, static_cast<double>(max_offset(scroll)));
+                const double delta = target - scroll.motion.value;
+                if (delta == 0.0) {
+                    continue;
+                }
+                scroll.target = target;
+                scroll.motion.value = target;
+                scroll.motion.velocity = 0;
+                scroll.smooth = false;
+                scroll.coasting = false;
+                scroll.last_frame = now;
+                scroll.last_move = now;
+                top -= delta;
+                redraw_ = true;
             }
-            Scroll &scroll = it->second;
-            if (scroll.content <= scroll.view.h) {
-                return;
-            }
-            double target = scroll.motion.value;
-            if (entry.rect.y < scroll.view.y) {
-                target += entry.rect.y - scroll.view.y;
-            } else if (entry.rect.bottom() > scroll.view.bottom()) {
-                target += entry.rect.bottom() - scroll.view.bottom();
-            } else {
-                return;
-            }
-            target = std::clamp(target, 0.0, static_cast<double>(max_offset(scroll)));
-            if (target == scroll.motion.value) {
-                return;
-            }
-            scroll.target = target;
-            scroll.motion.value = target;
-            scroll.motion.velocity = 0;
-            scroll.smooth = false;
-            scroll.coasting = false;
-            scroll.last_frame = now;
-            scroll.last_move = now;
-            redraw_ = true;
             return;
         }
     }
@@ -433,7 +439,7 @@ namespace libliui::ui {
         const bool base_focusable =
             focusable && layer_ == Layer::base && ((hit.w > 0.0f && hit.h > 0.0f) || in_scroll);
         if (base_focusable) {
-            focusables_.push_back(Focusable{id, r, activatable, ring, in_scroll ? scroll_stack_.back() : 0});
+            focusables_.push_back(Focusable{id, r, activatable, ring, scroll_stack_});
         }
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
         it.px = it.drag_x = in_->x, it.py = it.drag_y = in_->y;

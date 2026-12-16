@@ -210,6 +210,42 @@ int main() {
     scroll_ui.end_scroll();
     scroll_ui.end();
 
+    Ui nested_ui;
+    FrameInput nested_input;
+    auto nested_frame_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        nested_ui.begin(painter, theme, 400.0f, 300.0f, now, nested_input);
+    };
+    auto nested_content = [&] {
+        (void)nested_ui.begin_scroll(21, Rect{0, 0, 200, 100}, 600.0f);
+        (void)nested_ui.interact(30, Rect{0, 0, 100, 30}, true, true);
+        (void)nested_ui.begin_scroll(22, Rect{0, 200, 200, 100}, 330.0f);
+        (void)nested_ui.interact(31, Rect{0, 480, 100, 30}, true, true);
+        nested_ui.end_scroll();
+        nested_ui.end_scroll();
+    };
+
+    nested_input = FrameInput{};
+    nested_frame_begin(0.0);
+    nested_content();
+    nested_ui.end();
+
+    nested_input = FrameInput{};
+    nested_input.keys.push_back(key(XKB_KEY_Tab));
+    nested_frame_begin(0.1);
+    check(nested_ui.focus == 30, "tab focuses outer scroll content");
+    nested_content();
+    nested_ui.end();
+
+    nested_input = FrameInput{};
+    nested_input.keys.push_back(key(XKB_KEY_Tab));
+    nested_frame_begin(0.2);
+    check(nested_ui.focus == 31, "tab reaches inner nested scroll content");
+    check(near(nested_ui.scroll_offset(22), 210.0f), "inner scroll moves focus into its view");
+    check(near(nested_ui.scroll_offset(21), 200.0f), "outer scroll also moves nested content into view");
+    nested_content();
+    nested_ui.end();
+
     if (failures != 0) {
         return 1;
     }
