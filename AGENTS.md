@@ -286,6 +286,11 @@
   close_menu 在 ESC/外部点击/动作选择路径恢复；模态与 focus_trap popover
   的关闭恢复语义与之统一，内部导航/选择仍各自实现。ui.focus 补菜单打开后
   焦点被清零、ESC 关闭恢复焦点与焦点的可见性用例。ctest 11/11。
+- 2026-12-16：断点/容器宽度分类：layout 新增 Breakpoints/WidthClass/
+  width_class（compact < compact_max、medium < expanded_min、否则
+  expanded；非有限宽度按 compact），阈值可配置；grid 的 min_cell_width
+  自动列数与预览堆叠判断使用容器宽度语义。ui.layout 补默认/自定义阈值与
+  非有限宽度用例。ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

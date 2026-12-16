@@ -511,6 +511,23 @@ Result grid_measured(Rect bounds, std::span<MeasuredItem> inputs, const GridOpti
     return grid(bounds, resolved, options);
 }
 
+WidthClass width_class(float width, const Breakpoints &breakpoints) noexcept {
+    if (!std::isfinite(width)) {
+        return WidthClass::compact;
+    }
+    const float compact_max =
+        std::isfinite(breakpoints.compact_max) ? breakpoints.compact_max : 0.0f;
+    const float expanded_min =
+        std::isfinite(breakpoints.expanded_min) ? breakpoints.expanded_min : compact_max;
+    if (width < compact_max) {
+        return WidthClass::compact;
+    }
+    if (width < expanded_min) {
+        return WidthClass::medium;
+    }
+    return WidthClass::expanded;
+}
+
 Rect place_floating(Rect anchor, Size desired, Rect bounds, float gap, bool prefer_below) {
     const float bounds_width = non_negative(bounds.w);
     const float bounds_height = non_negative(bounds.h);

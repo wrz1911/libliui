@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <vector>
 
 #include "ui/layout.hpp"
@@ -447,6 +448,19 @@ int main() {
     check(near(floater_clamped.x, 10.0f) && near(floater_clamped.y, 20.0f) &&
               near(floater_clamped.w, 100.0f) && near(floater_clamped.h, 80.0f),
           "floating placement shrinks and clamps to bounds");
+
+    check(width_class(0.0f) == WidthClass::compact && width_class(599.9f) == WidthClass::compact,
+          "compact width class");
+    check(width_class(600.0f) == WidthClass::medium && width_class(959.9f) == WidthClass::medium,
+          "medium width class");
+    check(width_class(960.0f) == WidthClass::expanded, "expanded width class");
+    const Breakpoints custom_breakpoints{.compact_max = 400.0f, .expanded_min = 800.0f};
+    check(width_class(399.0f, custom_breakpoints) == WidthClass::compact &&
+              width_class(400.0f, custom_breakpoints) == WidthClass::medium &&
+              width_class(800.0f, custom_breakpoints) == WidthClass::expanded,
+          "custom breakpoints");
+    check(width_class(std::numeric_limits<float>::quiet_NaN()) == WidthClass::compact,
+          "non-finite width is compact");
 
     check(overlaps(Rect{0, 0, 10, 10}, Rect{9, 9, 10, 10}), "overlap detection");
     check(!overlaps(Rect{0, 0, 10, 10}, Rect{10, 0, 10, 10}), "touching edges are not overlap");

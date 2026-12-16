@@ -124,6 +124,8 @@
   `with_hit_target` 标记交互项后由 `flow`/`grid` 自动强制；
 - 浮层定位 `layout::place_floating`：优先下方/上方翻转、跨轴平移、视口 clamp
   与超大尺寸收缩；tooltip 和锚点式 popover 使用；
+- 容器宽度分类 `layout::width_class`：compact/medium/expanded 断点，阈值
+  可配置；预览据此选择堆叠或并排布局；
 - 内容测量基础 `Ui::measure_text` / `measure_wrapped_text` / `measure_button`：
   文本宽度、行盒、换行尺寸和按钮尺寸；预览按钮宽度已由测量驱动；
 - 按钮、芯片、图标按钮和文本域测量；文本域行高/padding 已使用主题 token；

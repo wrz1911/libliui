@@ -99,6 +99,8 @@
 - [x] 像素窗口图标：公开 set_icon_pixels，wl_shm ARGB8888 缓冲 +
   xdg-toplevel-icon add_buffer；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比对共享核心导出符号；
+- [x] 断点与容器宽度分类：`Breakpoints`/`width_class` 与自适应网格、
+  预览堆叠布局联动；
 - [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 菜单/popover/模态内部焦点导航模型统一、布局调试等 UI 基础后续项；
 - [ ] 指针捕获/拖拽越界与取消、触控与拖放等输入后续项；

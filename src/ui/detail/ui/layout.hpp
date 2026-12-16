@@ -40,6 +40,18 @@ enum class Justify : std::uint8_t {
     space_between
 };
 
+// Width classes for breakpoint/container-query style layout decisions.
+enum class WidthClass : std::uint8_t {
+    compact,
+    medium,
+    expanded
+};
+
+struct Breakpoints {
+    float compact_max = 600.0f;
+    float expanded_min = 960.0f;
+};
+
 enum class FocusMove : std::uint8_t {
     next,
     previous,
@@ -179,6 +191,14 @@ Result grid(Rect bounds, std::span<const Item> items, const GridOptions &options
  * Per-item widths from measurement are ignored by the equal-width grid.
  */
 Result grid_measured(Rect bounds, std::span<MeasuredItem> items, const GridOptions &options = {});
+
+/*
+ * Classifies the available content-box width of a container:
+ * width < compact_max -> compact, then < expanded_min -> medium, otherwise
+ * expanded. Pass the container's content width after padding, not the window
+ * width, for container-query semantics. Non-finite widths are compact.
+ */
+WidthClass width_class(float width, const Breakpoints &breakpoints = {}) noexcept;
 
 /*
  * Places a floating box next to an anchor. Prefers below/above, flips to the

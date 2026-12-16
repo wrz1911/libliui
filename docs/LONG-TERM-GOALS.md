@@ -19,7 +19,9 @@
   `with_hit_target` 标记后由 flow/grid 及测量版本并入 28×28 最小约束，
   非交互内容不受影响；
 - [x] 主轴 `justify`/`space-between`（行/列，逐行处理，溢出时不分配剩余空间）；
-- [ ] 断点与容器查询语义；
+- [x] 断点/容器宽度分类：`layout::Breakpoints` + `width_class` 按容器内容
+  宽度分 compact/medium/expanded，阈值可配置；grid 自适应列数与预览堆叠
+  判断使用该语义；
 - [x] 文本省略与多行高度：`Ui::label_block` 按 rect 可用宽度/高度与
   `max_lines` 决定可见行，溢出时在最后一行追加省略号并返回可见行数/截断
   标志；确认模态详情使用它并按行数调整高度；

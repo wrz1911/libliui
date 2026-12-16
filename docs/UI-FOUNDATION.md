@@ -239,6 +239,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   间距，单项与 start 相同；每行/列独立处理，溢出时没有剩余空间可分配；
 - `layout::grid`：固定列数或按 `min_cell_width` 自动决定列数，等宽单元、
   行高自适应/固定下限，行内单元不重叠；
+- `layout::Breakpoints` / `WidthClass` / `width_class`：按容器内容宽度划分
+  compact（< compact_max）、medium、expanded（>= expanded_min），阈值可
+  配置；grid 的自动列数与预览的堆叠/并排判断使用该容器宽度语义；
 - 排版结果按构造方式保证**不重叠**；单项超过可用空间时仍不重叠，并设置
   `Result::overflow`；
 - `layout::overlaps` 和 `layout::find_overlap` 可独立做碰撞检测；
@@ -257,7 +260,6 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 后续仍需补：
 
-- 容器查询/breakpoint 语义；
 - 触发式 44×44 命中目标等更宽触控策略尚未参数化；焦点环/键盘导航接入控件层；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
@@ -265,7 +267,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 当前通过 `wrap` + min/max + grow/shrink 实现容器宽度/高度变化时的自动重排，
 测试覆盖多个容器宽度下从单行变为多行、换行后重新分配增长空间，且始终保持
-不重叠并给出溢出标志。后续按奇门/issue 需求增加断点、网格和容器查询，
+不重叠并给出溢出标志。`layout::Breakpoints`/`width_class` 提供容器宽度
+分类，grid 按 `min_cell_width` 自动选列，预览用断点切换堆叠/并排；后续按
+奇门/issue 需求扩展更细的容器查询语义，
 不预先冻结公开 API 形状。
 
 内部预览已改为自适应布局：窗口宽度足够时两个主题面板并排，`--width 900`

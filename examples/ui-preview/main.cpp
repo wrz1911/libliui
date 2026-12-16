@@ -235,7 +235,10 @@ int main(int argc, char **argv) {
         };
 
         const float available_width = static_cast<float>(window_width) - preview_margin * 2.0f;
-        const bool stacked = available_width < preview_min_panel_width * 2.0f + preview_gap;
+        layout::Breakpoints preview_breakpoints;
+        preview_breakpoints.compact_max = preview_min_panel_width * 2.0f + preview_gap;
+        const bool stacked =
+            layout::width_class(available_width, preview_breakpoints) == layout::WidthClass::compact;
         const float window_height = stacked
                                         ? preview_top + preview_panel_height * 2.0f + preview_gap + preview_margin
                                         : preview_top + preview_panel_height + preview_margin;
