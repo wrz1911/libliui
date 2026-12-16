@@ -9,6 +9,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/avatar.hpp"
 #include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
@@ -82,6 +83,8 @@ struct Results {
     bool badge_drawn = false;
     bool radio_measured = false;
     bool radio_drawn = false;
+    bool avatar_measured = false;
+    bool avatar_drawn = false;
 };
 
 } // namespace
@@ -480,6 +483,18 @@ int main(int argc, char **argv) {
             ui::draw_radio(
                 canvas, core::Rect{480.0f, 920.0f, 200.0f, 28.0f}, radio)
                 .has_value();
+        const ui::AvatarDesc avatar{.label = "AB",
+                                     .tone = ui::AvatarTone::accent,
+                                     .size = 40.0f};
+        auto measured_avatar = ui::measure_avatar(canvas, avatar);
+        results.avatar_measured =
+            measured_avatar.has_value() &&
+            measured_avatar->width == 40.0f &&
+            measured_avatar->height == 40.0f;
+        results.avatar_drawn =
+            ui::draw_avatar(
+                canvas, core::Rect{760.0f, 700.0f, 40.0f, 40.0f}, avatar)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -689,6 +704,14 @@ int main(int argc, char **argv) {
     }
     if (!results.radio_drawn) {
         std::fprintf(stderr, "FAIL: radio draw\n");
+        ++failures;
+    }
+    if (!results.avatar_measured) {
+        std::fprintf(stderr, "FAIL: avatar measure\n");
+        ++failures;
+    }
+    if (!results.avatar_drawn) {
+        std::fprintf(stderr, "FAIL: avatar draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

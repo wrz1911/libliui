@@ -547,3 +547,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   与 clip；不含图标、交互或无障碍语义。
 - 公开 Radio 只做绘制：18px 圆形、checked 内点、hover/pressed/focus/
   disabled、label 与 focus ring；不含组互斥/键盘选择或无障碍语义。
+- 公开 Avatar 只做绘制：圆形背景、短 label 居中、neutral/accent/danger
+  tone、默认 32px；不含图片/在线状态/无障碍语义。
