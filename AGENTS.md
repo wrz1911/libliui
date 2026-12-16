@@ -833,6 +833,13 @@
   accent 下划线、out-of-rect clip 与 selected tab 焦点环；扩展
   `ui.button_wayland` 的 measure/draw 覆盖并增大测试窗口，更新 UI ABI
   符号/头快照。CTest 计数不变。
+- 2026-12-17：KWin 触控端到端：新增 test-only
+  `protocols/fake-input.xml`（KDE Plasma Wayland Protocols，
+  LGPL-2.1-or-later）、`libliui_fake_input_injector` 与
+  `libliui_touch_e2e_test`，以及 `tests/integration/touch_wayland.sh`；
+  在 KWin 6.8.4 虚拟会话中通过 `org_kde_kwin_fake_input` 注入 touch
+  down/motion/up，公开 core 全屏窗口收到事件并退出 0。协议/许可证登记见
+  NOTICE；测试目标仅 BUILD_TESTING 构建，不加入 CTest 计数。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1349,6 +1356,19 @@
     bar push clip，并在选中 tab 底部绘制 2px accent 下划线。
   - 公开 Tabs 不做内部 tabs 的溢出省略菜单/弹性动画/键盘 roving；focus
     只画 selected tab 的焦点环，交互仍由应用/后续控件层负责。
+- 补充（Round 98，KWin 触控端到端调研）：
+  - KWin 上游从 `f9bf0ee6b1e65cf9bad5a3d38ea417d264a33b55`（“Skip announcing
+    restricted interfaces only to sandboxed clients”）起不再按
+    `X-KDE-Wayland-Interfaces` 隐藏伪输入接口；KWin 6.8.4 中
+    `org_kde_kwin_fake_input` 对非 sandbox 客户端可见，`authenticate` 直接
+    接受，fake input 设备同时声明 pointer 与 touch。来源：
+    <https://invent.kde.org/plasma/kwin/-/commit/f9bf0ee6b1e65cf9bad5a3d38ea417d264a33b55>、
+    <https://invent.kde.org/libraries/plasma-wayland-protocols/-/blob/master/src/protocols/fake-input.xml>。
+  - 实测 `tests/integration/touch_wayland.sh build` 通过：注入器先 bind +
+    authenticate + registry roundtrip，再给 KWin 500ms 发布新输入设备，
+    随后发送 down/motion/up + frame；公开 `libliui::core::Window` 收到
+    `wl_touch` down/up 后正常退出。该路径是 compositor 路由验证，不是物理
+    触控设备的硬件验证；fake-input 协议仅用于 tests/integration，不进产品库。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

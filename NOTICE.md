@@ -58,6 +58,17 @@ Drew DeVault（2017），其许可文本副本见
 [`licenses/wlr-layer-shell-unstable-v1.txt`](licenses/wlr-layer-shell-unstable-v1.txt)。
 该文件当前仅用于生成 Wayland 协议绑定，不启用桌面歌词/浮层功能。
 
+## KWin fake-input 测试协议
+
+`protocols/fake-input.xml` 来自 KDE Plasma Wayland Protocols
+（`https://invent.kde.org/libraries/plasma-wayland-protocols`，提交
+`81f22d75443d225e50d797f3888e2a6a3c308331`），其内嵌 `<copyright>` 归
+Martin Gräßlin（2015），SPDX 标识为 LGPL-2.1-or-later，许可文本副本见
+[`licenses/LGPL-2.1-or-later.txt`](licenses/LGPL-2.1-or-later.txt)。
+该文件仅用于 `tests/integration` 的 KWin 触控端到端测试与协议注入器构建，
+不链接进 `libliui_core`、`libliui_ui`、`libliui_image` 或 `libliui_net`
+产品库，也不作为公开依赖。
+
 ## 本项目
 
 本仓库原创文档、`core/loop.*`、公开 C ABI 实现、演示和后续原创实现由地天泰以

@@ -207,8 +207,9 @@
   模态/菜单打开取消活动按压；docs/INPUT-STATE.md；
 - [x] 显式指针约束：pointer-constraints-v1 lock/confine、
   relative-pointer-v1 相对运动与公开回调；
-- [ ] 真实 pointer lock/confine、跨窗口/越界普通拖拽端到端；真实触控设备/
-  compositor 端到端；
+- [ ] 真实 pointer lock/confine、跨窗口/越界普通拖拽端到端；
+- [x] KWin 虚拟 compositor 触控端到端（`org_kde_kwin_fake_input` 注入
+  down/motion/up，公开 core 窗口接收）；物理触控设备手动验证仍待；
 - [x] 拖放接收：data_device 拖放目标路由到窗口，公开 drag 回调提供
   enter/motion/leave/drop、坐标、serial、MIME 与原始 payload；
 - [x] 拖放源：start_drag 使用当前指针按压 serial，单 MIME 数据源，

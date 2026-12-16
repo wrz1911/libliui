@@ -747,3 +747,25 @@ ctest --preset net-static         # 51/51
 - 依赖系统 libcurl（动态链接），每个请求使用独立 easy handle，全局初始化和
   `CURLOPT_NOSIGNAL` 按 libcurl 线程安全要求处理；`LIBLIUI_BUILD_NET` 默认
   关闭，普通 dev/static 测试计数不受影响。
+
+## 24. KWin 虚拟 compositor 触控端到端（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+tests/integration/touch_wayland.sh build
+```
+
+- `tests/integration/touch_wayland.sh` 启动 `dbus-run-session` +
+  `kwin_wayland --virtual`，由 `libliui_touch_e2e_test` 创建公开 core 窗口并
+  全屏，由 `libliui_fake_input_injector` 通过 `org_kde_kwin_fake_input`
+  发送 touch down/motion/up；窗口收到 down/up 后退出 0；
+- 注入器与测试窗口只在 `BUILD_TESTING` 下构建，不加入 CTest 计数；
+  KWin 6.8+ 对非沙箱客户端允许该接口（上游提交
+  `f9bf0ee6b1e65cf9bad5a3d38ea417d264a33b55`）；
+- 协议文件 [`protocols/fake-input.xml`](../protocols/fake-input.xml) 为
+  test-only 的 LGPL-2.1-or-later 协议来源，许可登记见
+  [`NOTICE.md`](../NOTICE.md) 与
+  [`licenses/LGPL-2.1-or-later.txt`](../licenses/LGPL-2.1-or-later.txt)；
+- 该测试验证的是 KWin compositor 的触控路由，不等于物理触控设备的手动
+  验证。
