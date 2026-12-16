@@ -10,6 +10,8 @@
 #include <numbers>
 #include <ranges>
 
+#include <xkbcommon/xkbcommon-keysyms.h>
+
 #include "ui/ui.hpp"
 
 namespace libliui::ui {
@@ -162,7 +164,7 @@ namespace libliui::ui {
 
     bool Ui::slider(Id id, Rect r, float &value, bool accent) {
         const Theme &t = *theme_;
-        auto it = interact(id, r);
+        auto it = interact(id, r, true, false);
         if (it.hovered || it.held) {
             cursor = wl::Cursor::pointer;
         }
@@ -171,6 +173,50 @@ namespace libliui::ui {
             const float v = std::clamp((it.drag_x - r.x) / r.w, 0.f, 1.f);
             changed = v != value;
             value = v;
+        }
+        if (!disabled && focus == id) {
+            for (auto k = in_->keys.begin(); k != in_->keys.end();) {
+                if (k->mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) {
+                    ++k;
+                    continue;
+                }
+                const float before = value;
+                const float step = (k->mods & wl::mod_shift) ? 0.01f : 0.05f;
+                bool handled = true;
+                switch (k->keysym) {
+                    case XKB_KEY_Left:
+                    case XKB_KEY_KP_Left:
+                    case XKB_KEY_Down:
+                    case XKB_KEY_KP_Down:
+                        value = std::clamp(value - step, 0.f, 1.f);
+                        break;
+                    case XKB_KEY_Right:
+                    case XKB_KEY_KP_Right:
+                    case XKB_KEY_Up:
+                    case XKB_KEY_KP_Up:
+                        value = std::clamp(value + step, 0.f, 1.f);
+                        break;
+                    case XKB_KEY_Home:
+                    case XKB_KEY_KP_Home:
+                        value = 0.f;
+                        break;
+                    case XKB_KEY_End:
+                    case XKB_KEY_KP_End:
+                        value = 1.f;
+                        break;
+                    default:
+                        handled = false;
+                        break;
+                }
+                if (!handled) {
+                    ++k;
+                    continue;
+                }
+                changed |= value != before;
+                focus_visible_ = true;
+                redraw_ = consumed_ = true;
+                k = in_->keys.erase(k);
+            }
         }
         const float hot = spring_zero(sub_id(id, 0x51), it.hovered || it.held ? 1.f : 0.f, 180, 0.25f);
         const float press = spring_zero(sub_id(id, 0x52), it.held ? 1.f : 0.f, 160, 0.34f);

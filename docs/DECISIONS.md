@@ -69,6 +69,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-26 | 公共 Window 生命周期第一批：state 快照/回调、get_state、set_min_size、set_size、最小化/最大化/全屏；回调表状态字段只追加；移除窗口默认 720×480 最小尺寸 | 让 runtime DPI/窗口变化成为公开契约；具体 UI 重排后续接 |
 | B-27 | 焦点系统收尾：模态打开保存/关闭恢复 base 焦点；完全 clip 裁剪的停靠点不进入焦点链；自动滚动到焦点项与浮层陷阱后续补 | 避免焦点落入不可见控件并保持模态关闭后的键盘连续性 |
 | B-28 | 多击输入第二批：Ui 生成 1–3 click count，三击在单行全选、多行选当前显示行；保留平台提供计数；指针捕获/触控后续补 | 让文本选择具备桌面常见的多击语义 |
+| B-29 | focus/activation 补 slider 键盘：Tab 聚焦、方向键调整、Shift 细调、Home/End 端点；后续补 radiogroup/roving focus 与浮层陷阱 | 补齐通用控件的键盘可达性 |
 
 ## 3. 继承自 Lyren
 

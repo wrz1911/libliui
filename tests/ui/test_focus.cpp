@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 
 #include <linux/input-event-codes.h>
@@ -16,6 +17,10 @@ void check(bool condition, const char *message) {
         ++failures;
         std::fprintf(stderr, "FAIL: %s\n", message);
     }
+}
+
+bool near(float a, float b) {
+    return std::abs(a - b) < 0.001f;
 }
 
 } // namespace
@@ -138,6 +143,40 @@ int main() {
     check(ui.focus == 2, "modal close restores focus");
     register_stops();
     ui.end();
+
+    Ui slider_ui;
+    FrameInput slider_input;
+    const Rect slider_rect{0, 0, 200, 30};
+    float slider_value = 0.5f;
+    auto slider_frame = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        slider_ui.begin(painter, theme, 400.0f, 300.0f, now, slider_input);
+        (void)slider_ui.slider(5, slider_rect, slider_value);
+        slider_ui.end();
+    };
+    slider_input = FrameInput{};
+    slider_frame(0.0);
+    slider_input = FrameInput{};
+    slider_input.keys.push_back(key(XKB_KEY_Tab));
+    slider_frame(0.1);
+    check(slider_ui.focus == 5, "tab reaches slider");
+    slider_input = FrameInput{};
+    slider_input.keys.push_back(key(XKB_KEY_Right));
+    slider_frame(0.2);
+    check(near(slider_value, 0.55f), "right adjusts focused slider");
+    check(slider_input.keys.empty(), "slider consumes its arrow key");
+    slider_input = FrameInput{};
+    slider_input.keys.push_back(key(XKB_KEY_Left, libliui::wl::mod_shift));
+    slider_frame(0.3);
+    check(near(slider_value, 0.54f), "shift-left takes a fine step");
+    slider_input = FrameInput{};
+    slider_input.keys.push_back(key(XKB_KEY_Home));
+    slider_frame(0.4);
+    check(slider_value == 0.0f, "home sets slider to zero");
+    slider_input = FrameInput{};
+    slider_input.keys.push_back(key(XKB_KEY_End));
+    slider_frame(0.5);
+    check(slider_value == 1.0f, "end sets slider to one");
 
     if (failures != 0) {
         return 1;

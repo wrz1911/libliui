@@ -117,7 +117,7 @@
   自适应网格；
 - 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
   Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；模态焦点
-  关闭后恢复，完全裁剪项不进入焦点链；
+  关闭后恢复，完全裁剪项不进入焦点链；slider 支持键盘增减/Home/End；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–3，文本框三击全选/选行；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），

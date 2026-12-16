@@ -134,6 +134,8 @@
 - 2026-12-16：焦点系统收尾：模态打开保存 base 焦点、关闭恢复（dismiss_
   overlays 不恢复）；完全被 clip 裁剪的停靠点不登记；ui.focus 补用例。
   仍缺自动滚动到焦点项、浮层焦点陷阱与 slider 键盘。
+- 2026-12-16：slider 接入通用焦点链；方向键 5%、Shift 细调 1%、Home/End
+  端点，按键消费并触发 redraw；ui.focus 补 keyboard slider 用例。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与
