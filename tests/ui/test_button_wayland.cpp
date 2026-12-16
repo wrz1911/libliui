@@ -11,6 +11,7 @@
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/link.hpp"
+#include "libliui/ui/menu.hpp"
 #include "libliui/ui/segmented.hpp"
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
@@ -47,6 +48,8 @@ struct Results {
     bool segmented_drawn = false;
     bool spinner_drawn = false;
     bool skeleton_drawn = false;
+    bool menu_measured = false;
+    bool menu_drawn = false;
 };
 
 } // namespace
@@ -298,11 +301,29 @@ int main(int argc, char **argv) {
                               ui::SkeletonDesc{.color = ui::ThemeColor::fill,
                                                .radius = 4.0f})
                 .has_value();
+        const std::array<ui::MenuItem, 3> menu_items{
+            ui::MenuItem{.label = "Search", .icon = "search",
+                         .flags = ui::MenuItemFlag::checked},
+            ui::MenuItem{.flags = ui::MenuItemFlag::separator},
+            ui::MenuItem{.label = "Delete", .icon = "circle-x",
+                         .flags = ui::MenuItemFlag::danger},
+        };
+        const ui::MenuDesc menu{.items = menu_items,
+                                .hovered = 0,
+                                .focused = 2};
+        auto measured_menu = ui::measure_menu(canvas, menu);
+        results.menu_measured =
+            measured_menu.has_value() && measured_menu->width > 0.0f &&
+            measured_menu->height == 89.0f;
+        results.menu_drawn =
+            ui::draw_menu(canvas, core::Rect{40.0f, 580.0f, 200.0f, 89.0f},
+                          menu)
+                .has_value();
     };
 
     auto window = core::Window::create(
         *application,
-        core::Window::Options{.width = 600, .height = 600,
+        core::Window::Options{.width = 600, .height = 720,
                               .title = "button test"},
         std::move(callbacks));
     if (!window) {
@@ -415,6 +436,14 @@ int main(int argc, char **argv) {
     }
     if (!results.skeleton_drawn) {
         std::fprintf(stderr, "FAIL: skeleton draw\n");
+        ++failures;
+    }
+    if (!results.menu_measured) {
+        std::fprintf(stderr, "FAIL: menu measure\n");
+        ++failures;
+    }
+    if (!results.menu_drawn) {
+        std::fprintf(stderr, "FAIL: menu draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

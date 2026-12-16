@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -884,6 +884,12 @@
   position/duration/has_track 与 C++26 `Session`/`Track`；新增
   `media`/`media-static` 预设、ABI 基线、安装 pc/CMake target 与测试。
   不包含解码器、音频输出或队列；普通 dev/static 计数不变。
+- 2026-12-17：公开 UI Menu 绘制子集：新增
+  `include/libliui/ui/menu.h`/`menu.hpp`，C ABI
+  `libliui_ui_menu_measure`/`draw`，C++26 `MenuDesc`/`MenuItem`/
+  `measure_menu`/`draw_menu`；label/icon 并行数组、disabled/checked/
+  danger/separator、hover/focused 行高亮、check 图标、焦点环与菜单/标签
+  clip；扩展 KWin 控件测试与 UI ABI 基线。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1498,6 +1504,16 @@
     进入 PAUSED（seek 后通常继续播放），ENDED 上 play 从 0 重新开始；这些
     转换由 `media.core`/`media.static_core` 覆盖，保证后续 player 层有明确
     的基础状态机可复用。
+- 补充（Round 106，公开 Menu 经验）：
+  - 菜单公开 API 使用 labels/icons/label_lengths/icon_lengths/flags 五组
+    并行数组，避免 C ABI 中嵌套可变长 item 结构；hovered/focused 为 item
+    索引（-1 可空），separator 由 flag 标识并忽略 label/icon。measure 高度
+    为 padding*2 + 34*item + 9*separator，宽度按内部菜单公式
+    `max_content + (has_icons ? 64 : 40)` 并 clamp 到 136..320。
+  - draw 使用 ELEVATED 背景与 SURFACE_EDGE 边框、hover/focused 行 HOVER
+    高亮、danger 文本/图标色、disabled faint、checked 使用 accent check
+    图标；label 区域 push core clip 防止覆盖 check/chevron 区域。只做绘制，
+    不包含弹出定位、键盘/子菜单/溢出与无障碍语义。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

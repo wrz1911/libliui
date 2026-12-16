@@ -213,7 +213,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -250,8 +250,8 @@ libliui_core_canvas_draw_icon
   `TextFieldDesc`、`TextFieldState`、`TextFieldSize`、`LinkDesc`、
   `LinkState`、`LinkSize`、`TabsDesc`、`TabsState`、`TabsSize`，以及可选
   net 的 `Request`/`Response`，以及 `SegmentedDesc`、`SegmentedState`、
-  `SegmentedSize`、`SpinnerDesc`、`SkeletonDesc`，以及可选 icons 的
-  `Raster`；
+  `SegmentedSize`、`SpinnerDesc`、`SkeletonDesc`、`MenuItem`、
+  `MenuItemFlag`、`MenuDesc`、`MenuSize`，以及可选 icons 的 `Raster`；
   以及可选 media_core 的 `Session`、`Track`、`PlaybackState`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
@@ -286,6 +286,9 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_spinner_desc`/`libliui_ui_skeleton_desc` 以 `struct_size`
   版本化；Spinner 的 phase 由调用方驱动，Skeleton 是静态主题色填充；二者
   只负责绘制；
+- `libliui_ui_menu_desc` 以 `struct_size` 版本化；labels/icons/label_lengths/
+  icon_lengths/flags 是并行调用方数组，hovered/focused 允许 -1；Menu 只做
+  绘制，不处理弹出或键盘语义；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

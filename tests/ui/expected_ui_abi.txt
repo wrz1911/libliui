@@ -34,6 +34,8 @@ libliui_ui_layout_overlaps
 libliui_ui_layout_place_floating
 libliui_ui_layout_snap_to_pixel
 libliui_ui_layout_width_class
+libliui_ui_menu_draw
+libliui_ui_menu_measure
 libliui_ui_link_draw
 libliui_ui_link_measure
 libliui_ui_locale_destroy

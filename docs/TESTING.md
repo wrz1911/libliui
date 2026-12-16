@@ -260,11 +260,11 @@
   disabled、TextField 的 value/placeholder/icon/shortcut/secret 与非法高度；
   同时测量绘制 Link 的普通/hover+focus 状态与 Tabs 的 label 数组/selected/
   hovered/focus、Segmented 的 proportional 测量与 focused 绘制、Spinner
-  圆弧与 Skeleton 静态占位绘制；真实 KWin 会话可用 `--require-wayland`
-  强制验证；
+  圆弧、Skeleton 静态占位与 Menu 的 checked/danger/separator 绘制；真实
+  KWin 会话可用 `--require-wayland` 强制验证；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton 绘制）链接
+  Spinner/Skeleton/Menu 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；
