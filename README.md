@@ -68,7 +68,7 @@
   `fill_rect_gradient`、旋转填充/描边（`*_rect_rotated`）、横向渐变
   （`fill_rect_gradient_horizontal`）、任意角度渐变
   （`fill_rect_gradient_angled`）、shimmer 高光带（`draw_shimmer`）、
-  `draw_hairline`/`draw_arc`、`draw_text`/
+  wave 波形进度（`draw_wave`）、`draw_hairline`/`draw_arc`、`draw_text`/
   `measure_text`/`text_metrics`、`draw_icon`、`draw_shadow`、
   `push_clip`/`pop_clip`；
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，

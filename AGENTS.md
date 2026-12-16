@@ -1025,6 +1025,10 @@
   同步 HTTP(S) JSON `tracks` 搜索、percent-encoded `q`、headers、回调
   轨道、malformed/非 2xx 错误；共享/静态 target、pkg-config、ABI 头/符号
   基线与媒体预设；无账号存储或重试。
+- 2026-12-17：公开 core Canvas wave 原语：新增
+  `libliui_core_canvas_draw_wave`，C++26 `Canvas::draw_wave`；filled 为
+  左侧逻辑像素并钳制，amplitude/wavelength/phase 与双色 foreground/rest；
+  扩展 Canvas 测试与 core ABI 基线。
 - 2026-12-17：公开 core Canvas 角度渐变与 shimmer：新增
   `libliui_core_canvas_fill_rect_gradient_angled`/`draw_shimmer` 与
   `libliui_core_shimmer`，C++26 `Canvas` 同步封装；角度渐变为绕矩形中心

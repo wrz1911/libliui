@@ -280,6 +280,8 @@ libliui_core_canvas_draw_icon
   参数必须有限，错误码沿用 Canvas 的 INVALID_STATE/INVALID_ARGUMENT；
 - 核心 Canvas 角度渐变与 shimmer：`libliui_core_canvas_fill_rect_gradient_angled`
   使用顺时针弧度，`libliui_core_shimmer` 以 `struct_size` 版本化；
+- 核心 Canvas wave：`libliui_core_canvas_draw_wave` 的 filled 为从左起
+  逻辑像素并钳制到宽度，amplitude>=0、wavelength>0、phase 为弧度；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
   C++26 封装为

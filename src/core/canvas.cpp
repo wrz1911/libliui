@@ -1,5 +1,6 @@
 #include "internal.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <new>
 #include <string_view>
@@ -308,6 +309,38 @@ libliui_core_canvas_draw_shimmer(libliui_core_canvas *canvas,
             libliui::ui::Color{highlight.r, highlight.g, highlight.b,
                                highlight.a},
             radius, shimmer);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_draw_wave(libliui_core_canvas *canvas,
+                              libliui_rect rect,
+                              float filled,
+                              float amplitude,
+                              float wavelength,
+                              float phase,
+                              libliui_color color,
+                              libliui_color rest) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color) || !valid_color(rest) ||
+        !std::isfinite(filled) || !std::isfinite(amplitude) ||
+        amplitude < 0.0f || !std::isfinite(wavelength) ||
+        wavelength <= 0.0f || !std::isfinite(phase)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        canvas->painter->wave(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            std::clamp(filled, 0.0f, rect.width), amplitude, wavelength,
+            phase, libliui::ui::Color{color.r, color.g, color.b, color.a},
+            libliui::ui::Color{rest.r, rest.g, rest.b, rest.a});
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

@@ -150,6 +150,17 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    draw_wave(Rect rect, float filled, float amplitude, float wavelength,
+              float phase, Color color, Color rest) const {
+        return to_expected(libliui_core_canvas_draw_wave(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height}, filled,
+            amplitude, wavelength, phase,
+            libliui_color{color.r, color.g, color.b, color.a},
+            libliui_color{rest.r, rest.g, rest.b, rest.a}));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     draw_hairline(Rect rect, Color color) const {
         return to_expected(libliui_core_canvas_draw_hairline(
             handle_,

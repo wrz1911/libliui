@@ -141,6 +141,21 @@ libliui_core_canvas_draw_shimmer(libliui_core_canvas *canvas,
                                  const libliui_core_shimmer *band);
 
 /*
+ * One progress waveform inside rect: filled logical pixels from the left use
+ * color, the remainder uses rest. amplitude >= 0, wavelength > 0; phase is
+ * radians.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_wave(libliui_core_canvas *canvas,
+                              libliui_rect rect,
+                              float filled,
+                              float amplitude,
+                              float wavelength,
+                              float phase,
+                              libliui_color color,
+                              libliui_color rest);
+
+/*
  * One-physical-pixel rule inside rect: horizontal when width >= height,
  * otherwise vertical. The long axis follows rect.
  */
