@@ -100,7 +100,7 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：菜单/popover/模态内部焦点导航模型统一、自动图形回归、
+- 尚未完成：菜单/popover/模态内部焦点导航模型统一、
   `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
@@ -207,6 +207,15 @@ ctest --preset static
 
 ```sh
 tests/integration/runtime_scale.sh build 1.5
+```
+
+图形回归测试（离屏 Vulkan 固定 UI 场景 + 分块签名基线；`ui.graphics` 无
+Wayland 时在 CTest 中跳过）：
+
+```sh
+tests/integration/graphic_regression.sh build
+# 有意改变渲染/场景时更新基线：
+tests/integration/graphic_regression.sh build --update
 ```
 
 安装后可链接 `libliui::core_static`；也可以用

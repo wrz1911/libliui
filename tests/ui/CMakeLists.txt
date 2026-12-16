@@ -40,6 +40,17 @@ target_compile_options(libliui_ui_input_test PRIVATE
 add_test(NAME ui.input COMMAND libliui_ui_input_test)
 set_tests_properties(ui.input PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_ui_graphic_regression_test test_graphic_regression.cpp)
+target_link_libraries(libliui_ui_graphic_regression_test PRIVATE libliui_ui_internal)
+target_compile_options(libliui_ui_graphic_regression_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME ui.graphics
+    COMMAND libliui_ui_graphic_regression_test
+        --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_graphic_signature.txt)
+set_tests_properties(ui.graphics PROPERTIES TIMEOUT 30)
+
 # Wayland/KWin integration test: run tests/integration/runtime_scale.sh with a
 # KWin virtual session and an external kscreen-doctor scale change. It is not
 # registered in CTest because it requires that external change.

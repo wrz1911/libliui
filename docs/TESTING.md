@@ -168,11 +168,14 @@
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留、连续点击计数 1–4、拖拽阈值
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
+- `ui.graphics`（Wayland + Vulkan）：离屏渲染固定 640×360 UI 场景（控件、
+  文本、图标、渐变、裁剪、圆弧、阴影、卡片），生成 32×18 分块平均 RGB
+  签名并与基线比较；无 Wayland 时打印 SKIP；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（14 项）；静态选项用
+  `ctest --preset dev`（15 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（16 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（17 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`，并由 `core.abi_symbols`
   自动对比基线；公共 C 头声明与结构体布局由 `core.abi_headers` 对比。
@@ -273,7 +276,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 16/16 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 17/17 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 
@@ -333,4 +336,27 @@ SettingChanged；执行
 实测输出：`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 ->
 800, columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本退出 0。该测试没有
 注册进 CTest，因为需要 KWin 虚拟会话和外部 scale 变更；普通 CTest 仍保持
-14/16 项。
+15/17 项。
+
+## 16. 自动图形回归（2026-12-16）
+
+`libliui_ui_graphic_regression_test` 在真实 Wayland 会话中创建离屏 Vulkan
+目标，使用 Fonts/Shaper/Atlas/Painter 和 Ui 控件绘制固定 640×360 画面，
+读出 RGBA 后计算 32×18 个 20×20 像素块的平均 RGB。签名基线为
+[`expected_graphic_signature.txt`](../tests/ui/expected_graphic_signature.txt)，
+逐通道允许 3 级误差；画面参考图见
+[`images/stage2-ui-graphic-regression.png`](images/stage2-ui-graphic-regression.png)。
+固定场景覆盖文字、图标、圆角卡片、渐变、裁剪、圆弧、阴影、按钮、chip、
+toggle、slider、text_box 与 tabs。无 Wayland 的 CTest 会打印 SKIP。
+
+在 KWin 虚拟会话中运行：
+
+```sh
+tests/integration/graphic_regression.sh build
+# 有意修改场景或渲染后更新基线
+tests/integration/graphic_regression.sh build --update
+```
+
+实测输出：`graphic regression passed: max per-cell channel delta 0 (tolerance 3)`。
+基线随 Arch 字体/渲染栈标定；升级字体、GPU 驱动或有意改变场景后应人工确认
+画面并重新生成基线，而不是盲目覆盖。

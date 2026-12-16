@@ -41,8 +41,8 @@
   `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 均在 KWin 虚拟 Wayland 会话中显示 960×600
   窗口并渲染中文文本，退出码 0；安装后的 C 项目可消费 `libliui::core`。
-- 尚未实现：自动图形回归；可选模块和
-  Windows 尚未开始。
+- 尚未实现：公开 `libliui_ui` API/ABI、通用本地化、可选模块和 Windows；
+  内部 UI 焦点导航统一、无障碍等基础项继续推进。
 - 2026-12-16：已把 Lyren 的即时模式 `Ui`、控件、文本编辑、cubic-bezier/
   spring 动画、`Frames` 帧调度、通用主题与通用图标迁入内部
   `libliui_ui_internal`（`src/ui/detail`）；Paper/Obsidian 两套内置主题，
@@ -419,6 +419,14 @@
   C++ 封装头不进入二进制 ABI 快照；需要 Python3 与 Arch clang-libs 自带
   的 Python 绑定。负例（基线追加一行）验证返回 1 并输出 unified diff。
   CTest 现在 dev 14 项、static 16 项。
+- 2026-12-16：自动图形回归：新增 tests/ui/test_graphic_regression.cpp，
+  在真实 Wayland/Vulkan 后端用 Fonts/Shaper/Atlas/Painter 与 Ui 控件离屏
+  渲染固定 640×360 场景，读取 RGBA 后计算 32×18 个 20×20 像素块的平均
+  RGB；基线 tests/ui/expected_graphic_signature.txt，逐通道容差 3。
+  测试目标 ui.graphics 无 Wayland 时 SKIP，KWin 虚拟会话中实测最大 delta 0；
+  参考图 docs/images/stage2-ui-graphic-regression.png；新增
+  tests/integration/graphic_regression.sh（支持 --update）。CTest 现在
+  dev 15 项、static 17 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

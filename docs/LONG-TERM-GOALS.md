@@ -148,7 +148,10 @@
 - [x] 公共 C 头 ABI 快照：libclang 提取函数签名、typedef、枚举值、版本宏
   以及结构体 size/align/字段类型与偏移；`core.abi_headers` 与
   `expected_core_abi_headers.txt` 逐行比较；
-- [ ] 自动图形回归；
+- [x] 自动图形回归：Wayland/Vulkan 后端离屏渲染固定 640×360 UI 场景，
+  以 32×18 分块 RGB 签名对比 `expected_graphic_signature.txt`（每通道
+  容差 3）；`ui.graphics` 无 Wayland 时跳过，支持 PPM 导出与
+  `tests/integration/graphic_regression.sh --update`；
 - [ ] 通用本地化基础；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [ ] 静态链接扩展到未来公开的 UI target（仍按 target 可选，不强制全部静态）。
