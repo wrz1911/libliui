@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_metadata_static
+Description: libliui optional TagLib metadata reader static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core_static
+Libs: ${libdir}/liblibliui_media_metadata.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

@@ -1,0 +1,2 @@
+libliui_media_metadata_destroy
+libliui_media_metadata_read

@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可选媒体元数据模块：`libliui_media_metadata`（read/destroy），
+  TagLib 读取 title/artist/album/genre/year/track 与 duration/bitrate/
+  sample_rate/channels；缺失标签为空、缺失属性为 0；C ABI/C++26、
+  共享/静态 target；不做封面提取/标签写入。
 - 2026-12-17：公开 UI Image 控件：新增
   `libliui_ui_image_measure`/`draw` 与 C++26 `ImageDesc`；使用 core 纹理，
   width/height<=0 取纹理尺寸，零 tint 作为白色，支持圆角；无解码/源矩形/

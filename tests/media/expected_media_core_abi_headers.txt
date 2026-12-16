@@ -11,6 +11,7 @@ headers:
   libliui/media/library.h
   libliui/media/local.h
   libliui/media/lyrics.h
+  libliui/media/metadata.h
   libliui/media/net.h
   libliui/media/oauth.h
   libliui/media/oauth_accounts.h
@@ -133,6 +134,9 @@ header libliui/media/export.h
   macro LIBLIUI_MEDIA_LYRICS_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_LYRICS_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_LYRICS_API = __declspec(dllimport)
+  macro LIBLIUI_MEDIA_METADATA_API = __attribute__((visibility("default")))
+  macro LIBLIUI_MEDIA_METADATA_API = __declspec(dllexport)
+  macro LIBLIUI_MEDIA_METADATA_API = __declspec(dllimport)
   macro LIBLIUI_MEDIA_NET_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllimport)
@@ -195,6 +199,26 @@ header libliui/media/lyrics.h
   function libliui_media_lyrics_destroy : void (libliui_media_lyrics *)
   function libliui_media_lyrics_line_at : libliui_result (const libliui_media_lyrics *, int64_t, uint32_t *)
   function libliui_media_lyrics_parse : libliui_result (const char *, uint32_t, libliui_media_lyrics *)
+header libliui/media/metadata.h
+  struct libliui_media_metadata size=96 align=8
+    field struct_size : uint32_t @byte=0
+    field title : char * @byte=8
+    field title_length : uint32_t @byte=16
+    field artist : char * @byte=24
+    field artist_length : uint32_t @byte=32
+    field album : char * @byte=40
+    field album_length : uint32_t @byte=48
+    field genre : char * @byte=56
+    field genre_length : uint32_t @byte=64
+    field year : uint32_t @byte=68
+    field track : uint32_t @byte=72
+    field duration_ms : uint32_t @byte=76
+    field bitrate_kbps : uint32_t @byte=80
+    field sample_rate : uint32_t @byte=84
+    field channels : uint32_t @byte=88
+  typedef libliui_media_metadata = struct libliui_media_metadata
+  function libliui_media_metadata_destroy : void (libliui_media_metadata *)
+  function libliui_media_metadata_read : libliui_result (const char *, uint32_t, libliui_media_metadata *)
 header libliui/media/net.h
   struct libliui_media_net_query size=64 align=8
     field struct_size : uint32_t @byte=0

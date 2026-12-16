@@ -27,18 +27,18 @@ include/libliui/net/*.h       可选 net 模块稳定 C ABI
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library 模块稳定 C ABI
-include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library 模块 C++26 封装
+include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块稳定 C ABI
+include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover`/`libliui_media_library` 的 C ABI
+`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover`/`libliui_media_library`/`libliui_media_metadata` 的 C ABI
 前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
 `libliui_net_`、`libliui_icons_`、`libliui_media_core_`、
 `libliui_media_audio_decode_`、`libliui_media_player_` 和
 `libliui_media_local_`、`libliui_media_audio_output_` 和
 `libliui_media_ui_`、`libliui_media_providers_`、`libliui_media_net_` 和
-`libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`、`libliui_media_oauth_accounts_`、`libliui_media_lyrics_`、`libliui_media_playlist_`、`libliui_media_cover_`、`libliui_media_library_`；共享基础类型使用
+`libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`、`libliui_media_oauth_accounts_`、`libliui_media_lyrics_`、`libliui_media_playlist_`、`libliui_media_cover_`、`libliui_media_library_`、`libliui_media_metadata_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
@@ -310,6 +310,10 @@ libliui_core_canvas_draw_icon
   `media.library.abi_symbols`/`.abi_headers` 比较
   [`tests/media/expected_media_library_abi.txt`](../tests/media/expected_media_library_abi.txt)
   与共享头快照；
+- `libliui_media_metadata` 只导出 `libliui_media_metadata_*`；
+  `media.metadata.abi_symbols`/`.abi_headers` 比较
+  [`tests/media/expected_media_metadata_abi.txt`](../tests/media/expected_media_metadata_abi.txt)
+  与共享头快照；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 核心 Canvas 追加旋转填充/描边与横向渐变；旋转角为绕矩形中心顺时针弧度，
@@ -405,6 +409,7 @@ libliui_core_canvas_draw_icon
   `Playlist`, `PlaylistEntry`, `parse_playlist`, `format_playlist`,
   `CoverArt`, `load_cover`,
   `Library`, `LibraryEntry`,
+  `MediaMetadata`, `read_metadata`,
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -634,6 +639,8 @@ libliui_core_canvas_draw_icon
   释放；data 为原始图片字节，不做解码/缩放；无封面返回 INVALID_STATE；
 - `libliui_media_library` 的 get/find/search 输出借用内部字符串至下一次变更/
   销毁；search 空 query 匹配全部；`remove`/`find` 缺失返回 INVALID_STATE；
+- `libliui_media_metadata` 的字符串由模块分配并随 `destroy` 释放；缺失标签
+  为空字符串，缺失音频属性为 0；只读，不写标签；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

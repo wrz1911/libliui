@@ -472,6 +472,43 @@ if(LIBLIUI_BUILD_MEDIA_LIBRARY)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_METADATA)
+    add_executable(libliui_media_metadata_test metadata.cpp)
+    target_link_libraries(libliui_media_metadata_test PRIVATE
+        libliui_media_metadata PkgConfig::TAGLIB_METADATA)
+    add_test(NAME media.metadata COMMAND libliui_media_metadata_test)
+    set_tests_properties(media.metadata PROPERTIES TIMEOUT 30)
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_executable(libliui_media_metadata_static_test metadata.cpp)
+        target_link_libraries(libliui_media_metadata_static_test PRIVATE
+            libliui_media_metadata_static PkgConfig::TAGLIB_METADATA)
+        add_test(NAME media.static_metadata
+            COMMAND libliui_media_metadata_static_test)
+        set_tests_properties(media.static_metadata PROPERTIES TIMEOUT 30)
+    endif()
+
+    add_test(NAME media.metadata.abi_symbols
+        COMMAND ${CMAKE_COMMAND}
+            -DNM=${CMAKE_NM}
+            -DLIBRARY=$<TARGET_FILE:libliui_media_metadata>
+            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_media_metadata_abi.txt
+            -P ${PROJECT_SOURCE_DIR}/tests/core/check_abi_symbols.cmake)
+    set_tests_properties(media.metadata.abi_symbols PROPERTIES TIMEOUT 10)
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME media.metadata.abi_headers
+            COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tests/core/abi_header_snapshot.py
+                --root ${PROJECT_SOURCE_DIR}
+                --clang ${CMAKE_C_COMPILER}
+                --surface media
+                --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi_headers.txt)
+        set_tests_properties(media.metadata.abi_headers PROPERTIES TIMEOUT 20)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_PLAYER)
     add_executable(libliui_media_player_test player.cpp)
     target_link_libraries(libliui_media_player_test PRIVATE
