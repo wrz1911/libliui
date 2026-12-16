@@ -80,7 +80,7 @@
   线性、Windows-BT.2100 PQ 与 Display P3，异步 color 回调；支持输出枚举与输出图像描述
   查询（primaries/transfer/luminances/target/ICC 字段）与窗口 preferred
   color feedback；支持 named primaries/transfer + 可选 luminances 的自定义
-  参数化描述与 ICC profile API（当前 KWin 未广告 ICC feature，成功路径未验证），详见
+  参数化描述与 ICC profile API（KWin 尚未支持，Weston 15.0.1 成功路径已验证），详见
   [`docs/COLOR-MANAGEMENT.md`](docs/COLOR-MANAGEMENT.md)；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
@@ -508,6 +508,14 @@ ctest --preset media-static
 ```sh
 tests/integration/runtime_scale.sh build 1.5
 ```
+
+自动回归（10 个核心/可选/静态预设 + 文档链接）：
+
+```sh
+bash scripts/ci.sh
+```
+
+当前 CI 范围与限制见 [`docs/CI.md`](docs/CI.md)。
 
 多输出 DPI 测试（两个 KWin 虚拟输出，1.0x → 1.5x，脚本移动跨输出窗口）：
 

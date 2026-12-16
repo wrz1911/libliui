@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Build and test the repository with the preset matrix.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+presets=${LIBLIUI_CI_PRESETS:-"dev static image image-static net net-static icons icons-static media media-static"}
+jobs=${LIBLIUI_CI_JOBS:-$(nproc)}
+
+for preset in $presets; do
+    echo "== preset: $preset =="
+    cmake --preset "$preset"
+    cmake --build --preset "$preset" -j "$jobs"
+    ctest --preset "$preset" --output-on-failure
+done
+
+echo "== docs and whitespace =="
+python3 scripts/check_docs_links.py
+if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git diff --check
+fi

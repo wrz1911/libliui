@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arch-linux-regression:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --user root
+    timeout-minutes: 90
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel clang cmake ninja pkgconf git python \
+            icu systemd-libs wayland wayland-protocols libxkbcommon \
+            freetype2 harfbuzz libunibreak fribidi fontconfig \
+            vulkan-headers vulkan-icd-loader vulkan-validation-layers \
+            libpng curl libsndfile taglib libpipewire libsecret mesa
+
+      - uses: actions/checkout@v4
+
+      - name: Run regression
+        run: bash scripts/ci.sh
