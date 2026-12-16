@@ -98,6 +98,24 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     release.time = 1244;
     window.on_pointer(release);
 
+    auto click_press = [&](std::uint32_t serial, std::uint32_t time, float x_offset) {
+        auto extra_press = press;
+        extra_press.serial = serial;
+        extra_press.time = time;
+        extra_press.x = margin + 100.0f + x_offset;
+        window.on_pointer(extra_press);
+        auto extra_release = release;
+        extra_release.serial = serial + 1;
+        extra_release.time = time + 10;
+        extra_release.x = extra_press.x;
+        window.on_pointer(extra_release);
+    };
+    click_press(100, 1300, 0.0f);
+    click_press(102, 1400, 0.0f);
+    click_press(104, 1500, 0.0f);
+    click_press(106, 2000, 0.0f);
+    click_press(108, 2100, 7.0f);
+
     libliui::wl::KeyEvent key{};
     key.keysym = XKB_KEY_a;
     key.text = "a";
@@ -257,6 +275,21 @@ int main(int argc, char **argv) {
     CHECK(contains_pointer(captured, PointerEventType::enter, PointerButton::none, 100.0f, 80.0f));
     CHECK(contains_pointer(captured, PointerEventType::press, PointerButton::left, 100.0f, 80.0f));
     CHECK(contains_pointer(captured, PointerEventType::release, PointerButton::left, 100.0f, 80.0f));
+    std::vector<std::uint32_t> press_counts;
+    bool saw_double_click = false;
+    bool non_press_clean = true;
+    for (const auto &event : captured.pointers) {
+        if (event.type == PointerEventType::press && event.button == PointerButton::left) {
+            press_counts.push_back(event.click_count);
+            saw_double_click |= event.click_count >= 2 && event.double_click;
+        } else if (event.click_count != 0 || event.double_click) {
+            non_press_clean = false;
+        }
+    }
+    const std::vector<std::uint32_t> expected_press_counts{1, 2, 3, 4, 1, 1};
+    CHECK(press_counts == expected_press_counts);
+    CHECK(saw_double_click);
+    CHECK(non_press_clean);
     CHECK(context.text_input_result == 1);
     CHECK(context.cursor_valid == 1);
     CHECK(context.cursor_invalid_code == LIBLIUI_RESULT_INVALID_ARGUMENT);

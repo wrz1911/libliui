@@ -1,5 +1,6 @@
 #include "internal.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -259,6 +260,29 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     public_event.time = event.time;
                     public_event.wheel = event.wheel;
                     public_event.stop = event.stop;
+                    if (event.type == libliui::wl::PointerEvent::press) {
+                        if (event.button == BTN_LEFT) {
+                            constexpr std::uint32_t click_interval_ms = 400;
+                            constexpr float click_distance = 6.0f;
+                            const float dx = public_event.x - window->last_click_x;
+                            const float dy = public_event.y - window->last_click_y;
+                            const bool in_time =
+                                window->last_click_count != 0 &&
+                                static_cast<std::uint32_t>(event.time - window->last_click_time) <=
+                                    click_interval_ms;
+                            const bool near =
+                                dx * dx + dy * dy <= click_distance * click_distance;
+                            window->last_click_count =
+                                in_time && near ? std::min(4u, window->last_click_count + 1) : 1;
+                            window->last_click_time = event.time;
+                            window->last_click_x = public_event.x;
+                            window->last_click_y = public_event.y;
+                            public_event.click_count = window->last_click_count;
+                            public_event.double_click = public_event.click_count >= 2;
+                        } else {
+                            window->last_click_count = 0;
+                        }
+                    }
                     try {
                         window->callbacks.pointer(window, &public_event, window->callbacks.pointer_userdata);
                     } catch (...) {

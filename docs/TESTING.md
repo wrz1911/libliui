@@ -93,8 +93,9 @@
   无 Wayland 时打印 SKIP 并成功返回；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
-  兼容、`set_text_input`、cursor API 和异步 paste；无 Wayland 会话时打印
-  SKIP 并返回成功，带 `--require-wayland` 时必须真实运行；
+  兼容、公开指针 click_count/double_click 序列、`set_text_input`、cursor API
+  和异步 paste；无 Wayland 会话时打印 SKIP 并返回成功，带
+  `--require-wayland` 时必须真实运行；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -198,7 +199,9 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 验证结果：退出码 0；公开 C++ 回调收到 pointer、key、focus、IME 事件，旧大小
 的回调表仍能创建窗口；注入的事件坐标按窗口内容区换算；cursor 非法值被拒绝；
 paste 回调收到异步结果（本次为空剪贴板）。该测试使用内部窗口注入事件，不经过
-真实合成器的鼠标/键盘设备；真实设备测试仍待公共 UI demo 完成后补充。
+真实合成器的鼠标/键盘设备；注入的连续左键按下依次产生 click_count
+1/2/3/4/1/1，double_click 与计数一致；真实设备测试仍待公共 UI demo 完成后
+补充。
 
 同一白盒输入测试在 KWin 虚拟输出配置 `scale=1.5` 下以 `--require-wayland`
 运行，退出码 0；窗口和注入事件的逻辑坐标路径未因分数缩放改变。

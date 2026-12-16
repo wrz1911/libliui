@@ -98,6 +98,9 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - `PointerAction.click_count`/`Interaction.click_count` 记录连续左键点击数
   （1–4，超时/位移后重置），`double_clicked` 在计数 ≥2 时为 true；平台提供的
   click count 保留；
+- 公开 `libliui_core_pointer_event` 与 C++ `PointerEvent` 追加
+  `click_count`/`double_click`：左键 press 的连续点击按 0.4s/6 逻辑像素判定，
+  上限 4；非 press 或非左键 press 为 0/false；
 - 文本框已有的双击选词路径因此变为可达，无需每个控件自己维护时间戳；
 - 单行文本框三击全选；多行文本域三击选择当前显示行，四击及以上选择逻辑段落
   （以换行边界划分，不含行尾换行）；
@@ -112,7 +115,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 - 点击阈值系统设置；
 - 窗口/浮层之间的指针捕获、拖拽越界/取消、触控/数位板、主选区与拖放；
-- 点击、焦点、指针模态之间的完整状态表和公开输入事件中的 click count。
+- 点击、焦点、指针模态之间的完整状态表。
 
 ## 5. 文本语义（第一批）
 
@@ -260,7 +263,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤、
    滚动内容自动滚动与 tabs/segmented roving focus；浮层焦点陷阱仍待补。
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
-   坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 统一派生。
+   坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 与公共 core
+   指针事件按相同阈值派生。
 4. **动画与减弱动效**：保留 spring/cubic-bezier；遵循主题的 `motion=0` 或
    系统减弱动效设置，布局与焦点在无动画时保持一致。
 5. **对比度与状态**：hover/press/focus/disabled 状态在 Paper/Obsidian 两套

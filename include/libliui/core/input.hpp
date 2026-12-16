@@ -56,6 +56,8 @@ struct PointerEvent {
     std::uint32_t time = 0;
     bool wheel = false;
     bool stop = false;
+    std::uint32_t click_count = 0;
+    bool double_click = false;
 };
 
 struct KeyEvent {

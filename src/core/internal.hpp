@@ -57,6 +57,10 @@ struct libliui_core_window {
     bool dirty = true;
     bool render_scheduled = false;
     bool ready = false;
+    std::uint32_t last_click_count = 0;
+    std::uint32_t last_click_time = 0;
+    float last_click_x = 0;
+    float last_click_y = 0;
 
     ~libliui_core_window();
 };

@@ -91,6 +91,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-47 | 浮层定位：新增 place_floating，优先侧放不下时翻到对侧，沿交叉轴平移并夹在 bounds 内，超出 bounds 时收缩；tooltip 与 set_popover(anchor, desired) 使用，安全边距 8px；关闭后的焦点恢复仍随后统一 | 统一视口约束与定位，同时保留已有显式 rect popover；A-22/B-17 浮层基础 |
 | B-48 | 窗口图标：绑定 xdg_toplevel_icon_manager_v1，公开 set_icon_name（按 XDG 图标主题名）；空串清除，icon 对象在 set_icon 后销毁；缺少 manager 返回 UNSUPPORTED；像素图标与 CSD 外观控制后续 | 补齐窗口图标名称入口，保留可选协议降级；A-22/B-17 窗口基础 |
 | B-49 | 焦点环裁剪：Focusable 保存控件绘制时的 clip，通用焦点环按该 clip 绘制；完全裁剪项在滚动上下文中仍登记以支持滚动到可见区 | 精确处理部分裁剪控件的焦点环显示；A-22/B-17 焦点/裁剪基础 |
+| B-50 | 公共指针事件追加 click_count/double_click：左键 press 按 0.4s/6 逻辑像素连续判定、封顶 4，仅 press 填充；C++26 封装透传，旧调用方忽略尾部字段 | 让公共输入层也提供连续点击语义；A-22/B-17 输入基础 |
 
 ## 3. 继承自 Lyren
 

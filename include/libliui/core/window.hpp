@@ -289,6 +289,8 @@ private:
             e.time = event->time;
             e.wheel = event->wheel;
             e.stop = event->stop;
+            e.click_count = event->click_count;
+            e.double_click = event->double_click;
             state->callbacks.pointer(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.

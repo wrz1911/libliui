@@ -236,6 +236,11 @@
   用该 clip 绘制通用焦点环，部分裁剪控件不会在裁剪区外显示环；完全裁剪的
   滚动内容仍保留停靠点。ui.focus 通过图元 clip 字段验证部分裁剪环。
   ctest 9/9。
+- 2026-12-16：公共指针 click count：libliui_core_pointer_event 与 C++
+  PointerEvent 追加 click_count/double_click；左键 press 按 0.4s/6 逻辑像素
+  连续判定并封顶 4，其余事件为 0/false。core.input_wayland 注入连续左键
+  序列验证 1/2/3/4/1/1 与 double_click 一致（KWin 虚拟会话
+  --require-wayland 通过）。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

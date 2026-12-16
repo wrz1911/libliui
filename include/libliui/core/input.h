@@ -67,6 +67,13 @@ typedef struct libliui_core_pointer_event {
     uint32_t time;        /* compositor timestamp in milliseconds */
     bool wheel;
     bool stop;            /* touchpad fingers lifted */
+    /*
+     * Set on press events only: consecutive left-button presses ending at
+     * this press (1..4), detecting clicks within 0.4s and 6 logical pixels.
+     * Non-left presses and other event types report 0.
+     */
+    uint32_t click_count;
+    bool double_click;    /* true when a press event's click_count is at least 2 */
 } libliui_core_pointer_event;
 
 /*
