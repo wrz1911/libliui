@@ -410,7 +410,8 @@
 - [x] 可选账号 keyring 模块 `libliui_media_accounts_keyring`：libsecret
   默认集合保存/加载、token 不入文件/日志、共享/静态归档；
 - [x] 可选 OAuth 2.0 PKCE 模块 `libliui_media_oauth`：S256 PKCE、authorization
-  URL、授权码交换与 refresh token；不做浏览器/loopback 回调；
+  URL、授权码交换与 refresh token；本机 loopback 回调监听与 state 生成；
+  不做浏览器启动/state 校验；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。

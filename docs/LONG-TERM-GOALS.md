@@ -538,9 +538,9 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   不做 OAuth；
 - [x] 可选 OAuth 2.0 PKCE 辅助模块：`libliui_media_oauth` 生成 S256
   verifier/challenge、构造 authorization URL、交换授权码与 refresh token；
-  共享/静态归档；不做浏览器/loopback 回调或令牌存储；
-- [ ] OAuth 浏览器/loopback 完整流程与其余媒体模块按 target 拆分，各自
-  声明是否支持静态；
+  loopback 回调监听与 state 生成；共享/静态归档；
+- [ ] OAuth 浏览器启动/state 校验/令牌绑定等完整流程与其余媒体模块按 target
+  拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea 子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area/select/label/scrollbar/progress/badge/radio/avatar/banner/icon 测试

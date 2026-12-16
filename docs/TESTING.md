@@ -1209,10 +1209,12 @@ ctest --preset media-static -R '^media\.(oauth|static_oauth)'
   `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`；随机 PKCE 的 verifier/
   challenge 一致性；authorization URL 的百分号编码与 response_type/
   code_challenge_method；本地 HTTP token endpoint 的授权码交换与 refresh
-  请求体；非法 endpoint 拒绝；
+  请求体；非法 endpoint 拒绝；loopback 监听器的 redirect URI、成功回调
+  （code/state 百分号解码）、error 回调与 state 生成；
 - `media.oauth.abi_symbols`/`.abi_headers`：比较导出符号与
   `include/libliui/media/*.h` 头快照（共享快照包含新头）；
-- 语义：S256 PKCE、authorization URL、授权码交换、refresh token；不做
-  浏览器/loopback 回调、state 校验、令牌存储或 OAuth discovery；
+- 语义：S256 PKCE、authorization URL、授权码交换、refresh token、127.0.0.1:0
+  loopback 回调监听与 state 生成；不做浏览器启动、state 校验、令牌存储或
+  OAuth discovery；
 - 依赖 `libliui_media_core` 与 `libliui_net`；`media`/`media-static` 预设
   同时开启 oauth 模块。

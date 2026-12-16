@@ -124,6 +124,53 @@ libliui_media_oauth_refresh(
 LIBLIUI_MEDIA_OAUTH_API void
 libliui_media_oauth_token_destroy(libliui_media_oauth_token *token);
 
+/*
+ * Loopback redirect listener for native-app authorization (RFC 8252). Bind
+ * 127.0.0.1:0, use the returned redirect URI in the authorization request, and
+ * call wait() once to receive /callback?code=... or /callback?error=...
+ * Other requests are answered and ignored. wait() timeout_ms 0 means 300000;
+ * timeout returns PLATFORM. Browser launch and state validation are caller
+ * responsibilities.
+ */
+typedef struct libliui_media_oauth_loopback libliui_media_oauth_loopback;
+
+typedef struct libliui_media_oauth_loopback_result {
+    uint32_t struct_size; /* sizeof(libliui_media_oauth_loopback_result) */
+    bool success;
+    char *code;
+    uint32_t code_length;
+    char *state;
+    uint32_t state_length;
+    char *error;
+    uint32_t error_length;
+    char *error_description;
+    uint32_t error_description_length;
+} libliui_media_oauth_loopback_result;
+
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_state_generate(char out_state[64]);
+
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_loopback_create(
+    libliui_media_oauth_loopback **out_loopback);
+
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_loopback_redirect_uri(
+    const libliui_media_oauth_loopback *loopback, char **out_uri,
+    uint32_t *out_length);
+
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_loopback_wait(
+    libliui_media_oauth_loopback *loopback, uint32_t timeout_ms,
+    libliui_media_oauth_loopback_result *out_result);
+
+LIBLIUI_MEDIA_OAUTH_API void
+libliui_media_oauth_loopback_result_destroy(
+    libliui_media_oauth_loopback_result *result);
+
+LIBLIUI_MEDIA_OAUTH_API void
+libliui_media_oauth_loopback_destroy(libliui_media_oauth_loopback *loopback);
+
 #ifdef __cplusplus
 }
 #endif

@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cerrno>
+#include <cctype>
 #include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <new>
 #include <string>
 #include <string_view>
@@ -15,10 +18,21 @@
 #include <utility>
 #include <vector>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <sys/random.h>
+#include <sys/socket.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #include "libliui/net/http.h"
+
+struct libliui_media_oauth_loopback {
+    int fd = -1;
+    std::uint16_t port = 0;
+    bool used = false;
+};
 
 namespace {
 
@@ -682,6 +696,161 @@ libliui_result perform_token_request(std::string endpoint,
     return result;
 }
 
+int hex_value(char ch) noexcept {
+    if (ch >= '0' && ch <= '9') {
+        return ch - '0';
+    }
+    if (ch >= 'a' && ch <= 'f') {
+        return ch - 'a' + 10;
+    }
+    if (ch >= 'A' && ch <= 'F') {
+        return ch - 'A' + 10;
+    }
+    return -1;
+}
+
+std::string percent_decode(std::string_view input) {
+    std::string out;
+    out.reserve(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const char ch = input[i];
+        if (ch == '+' ) {
+            out.push_back(' ');
+        } else if (ch == '%' && i + 2 < input.size()) {
+            const int high = hex_value(input[i + 1]);
+            const int low = hex_value(input[i + 2]);
+            if (high >= 0 && low >= 0) {
+                out.push_back(static_cast<char>((high << 4) | low));
+                i += 2;
+            } else {
+                out.push_back(ch);
+            }
+        } else {
+            out.push_back(ch);
+        }
+    }
+    return out;
+}
+
+struct CallbackQuery {
+    std::string code;
+    std::string state;
+    std::string error;
+    std::string error_description;
+    bool has_code = false;
+    bool has_error = false;
+};
+
+void parse_callback_query(std::string_view query, CallbackQuery &out) {
+    std::size_t start = 0;
+    while (start <= query.size()) {
+        const std::size_t end = query.find('&', start);
+        const std::string_view pair =
+            end == std::string_view::npos
+                ? query.substr(start)
+                : query.substr(start, end - start);
+        if (!pair.empty()) {
+            const std::size_t equals = pair.find('=');
+            const std::string_view key =
+                equals == std::string_view::npos
+                    ? pair
+                    : pair.substr(0, equals);
+            const std::string_view value =
+                equals == std::string_view::npos ? std::string_view{}
+                                                 : pair.substr(equals + 1);
+            const std::string decoded_key = percent_decode(key);
+            const std::string decoded_value = percent_decode(value);
+            if (decoded_key == "code") {
+                out.code = decoded_value;
+                out.has_code = true;
+            } else if (decoded_key == "state") {
+                out.state = decoded_value;
+            } else if (decoded_key == "error") {
+                out.error = decoded_value;
+                out.has_error = true;
+            } else if (decoded_key == "error_description") {
+                out.error_description = decoded_value;
+            }
+        }
+        if (end == std::string_view::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+}
+
+int remaining_ms(std::chrono::steady_clock::time_point deadline) noexcept {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) {
+        return 0;
+    }
+    const auto ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now)
+            .count();
+    if (ms > std::numeric_limits<int>::max()) {
+        return std::numeric_limits<int>::max();
+    }
+    return static_cast<int>(ms);
+}
+
+bool read_http_request(
+    int client, std::string &request,
+    std::chrono::steady_clock::time_point deadline) {
+    while (request.find("\r\n\r\n") == std::string::npos &&
+           request.size() < 65536) {
+        const int timeout = remaining_ms(deadline);
+        if (timeout <= 0) {
+            return false;
+        }
+        pollfd event{client, POLLIN, 0};
+        const int ready = ::poll(&event, 1, timeout);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        if (ready <= 0) {
+            return false;
+        }
+        char buffer[4096];
+        const ssize_t got = ::recv(client, buffer, sizeof(buffer), 0);
+        if (got <= 0) {
+            return false;
+        }
+        request.append(buffer, static_cast<std::size_t>(got));
+    }
+    return request.find("\r\n\r\n") != std::string::npos;
+}
+
+void send_http_response(int client, int status, std::string_view reason,
+                        std::string_view body) {
+    const std::string response =
+        "HTTP/1.1 " + std::to_string(status) + " " +
+        std::string(reason) +
+        "\r\nContent-Type: text/html; charset=utf-8\r\n"
+        "Content-Length: " +
+        std::to_string(body.size()) +
+        "\r\nConnection: close\r\n\r\n" + std::string(body);
+    std::size_t sent = 0;
+    while (sent < response.size()) {
+        const ssize_t count =
+            ::send(client, response.data() + sent, response.size() - sent,
+                   MSG_NOSIGNAL);
+        if (count <= 0) {
+            break;
+        }
+        sent += static_cast<std::size_t>(count);
+    }
+}
+
+void clear_loopback_result(
+    libliui_media_oauth_loopback_result &result) noexcept {
+    std::free(result.code);
+    std::free(result.state);
+    std::free(result.error);
+    std::free(result.error_description);
+    result = libliui_media_oauth_loopback_result{};
+    result.struct_size = sizeof(result);
+}
+
 } // namespace
 
 extern "C" libliui_result
@@ -987,4 +1156,232 @@ libliui_media_oauth_token_destroy(libliui_media_oauth_token *token) {
         return;
     }
     clear_token(*token);
+}
+
+extern "C" libliui_result
+libliui_media_oauth_state_generate(char out_state[64]) {
+    if (out_state == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::array<std::uint8_t, 32> random{};
+    if (!random_bytes(random.data(), random.size())) {
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    const std::string state = base64url(random.data(), random.size());
+    if (state.size() + 1 > 64) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    std::memset(out_state, 0, 64);
+    std::memcpy(out_state, state.data(), state.size());
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_media_oauth_loopback_create(
+    libliui_media_oauth_loopback **out_loopback) {
+    if (out_loopback == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_loopback = nullptr;
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    const int yes = 1;
+    (void)::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    if (::bind(fd, reinterpret_cast<const sockaddr *>(&address),
+               sizeof(address)) != 0) {
+        (void)::close(fd);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    socklen_t length = sizeof(address);
+    if (::getsockname(fd, reinterpret_cast<sockaddr *>(&address),
+                      &length) != 0) {
+        (void)::close(fd);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    if (::listen(fd, 8) != 0) {
+        (void)::close(fd);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    auto *loopback = new (std::nothrow) libliui_media_oauth_loopback{};
+    if (loopback == nullptr) {
+        (void)::close(fd);
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    loopback->fd = fd;
+    loopback->port = ntohs(address.sin_port);
+    *out_loopback = loopback;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_media_oauth_loopback_redirect_uri(
+    const libliui_media_oauth_loopback *loopback, char **out_uri,
+    std::uint32_t *out_length) {
+    if (loopback == nullptr || out_uri == nullptr ||
+        out_length == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_uri = nullptr;
+    *out_length = 0;
+    const std::string uri = "http://127.0.0.1:" +
+                            std::to_string(loopback->port) + "/callback";
+    auto *buffer = static_cast<char *>(std::malloc(uri.size() + 1));
+    if (buffer == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    std::memcpy(buffer, uri.data(), uri.size());
+    buffer[uri.size()] = '\0';
+    *out_uri = buffer;
+    *out_length = static_cast<std::uint32_t>(uri.size());
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_media_oauth_loopback_wait(
+    libliui_media_oauth_loopback *loopback, std::uint32_t timeout_ms,
+    libliui_media_oauth_loopback_result *out_result) {
+    if (loopback == nullptr || out_result == nullptr ||
+        out_result->struct_size < sizeof(*out_result)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    clear_loopback_result(*out_result);
+    if (loopback->used) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const std::uint32_t wait_ms =
+        timeout_ms == 0 ? 300000u : timeout_ms;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+    while (true) {
+        const int timeout = remaining_ms(deadline);
+        if (timeout <= 0) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        pollfd event{loopback->fd, POLLIN, 0};
+        const int ready = ::poll(&event, 1, timeout);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        if (ready <= 0) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        const int client = ::accept(loopback->fd, nullptr, nullptr);
+        if (client < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            continue;
+        }
+        std::string request;
+        if (!read_http_request(client, request, deadline)) {
+            (void)::close(client);
+            continue;
+        }
+        const std::size_t line_end = request.find("\r\n");
+        if (line_end == std::string::npos) {
+            send_http_response(client, 400, "Bad Request", "Bad request");
+            (void)::close(client);
+            continue;
+        }
+        const std::string_view line(request.data(), line_end);
+        const std::size_t method_end = line.find(' ');
+        const std::size_t target_end =
+            method_end == std::string_view::npos
+                ? std::string_view::npos
+                : line.find(' ', method_end + 1);
+        if (method_end == std::string_view::npos ||
+            target_end == std::string_view::npos ||
+            line.substr(0, method_end) != "GET") {
+            send_http_response(client, 405, "Method Not Allowed",
+                               "Use GET");
+            (void)::close(client);
+            continue;
+        }
+        const std::string_view target =
+            line.substr(method_end + 1, target_end - method_end - 1);
+        const std::size_t question = target.find('?');
+        const std::string_view path =
+            question == std::string_view::npos
+                ? target
+                : target.substr(0, question);
+        if (path != "/callback") {
+            send_http_response(client, 404, "Not Found", "Not found");
+            (void)::close(client);
+            continue;
+        }
+        CallbackQuery query;
+        if (question != std::string_view::npos) {
+            parse_callback_query(target.substr(question + 1), query);
+        }
+        libliui_media_oauth_loopback_result result{};
+        result.struct_size = sizeof(result);
+        if (query.has_error) {
+            result.success = false;
+            result.error = duplicate(query.error);
+            result.error_length =
+                static_cast<std::uint32_t>(query.error.size());
+            result.error_description = duplicate(query.error_description);
+            result.error_description_length =
+                static_cast<std::uint32_t>(
+                    query.error_description.size());
+        } else if (query.has_code && !query.code.empty()) {
+            result.success = true;
+            result.code = duplicate(query.code);
+            result.code_length =
+                static_cast<std::uint32_t>(query.code.size());
+            result.state = duplicate(query.state);
+            result.state_length =
+                static_cast<std::uint32_t>(query.state.size());
+        } else {
+            send_http_response(client, 400, "Bad Request",
+                               "Missing code");
+            (void)::close(client);
+            continue;
+        }
+        if ((!query.has_error && result.code == nullptr) ||
+            (query.has_error && !query.error.empty() &&
+             result.error == nullptr) ||
+            (!query.error_description.empty() &&
+             result.error_description == nullptr)) {
+            clear_loopback_result(result);
+            send_http_response(client, 500, "Internal Server Error",
+                               "Out of memory");
+            (void)::close(client);
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        send_http_response(client, 200, "OK",
+                           query.has_error
+                               ? "Authorization failed. You may close this window."
+                               : "Authorization complete. You may close this window.");
+        (void)::close(client);
+        *out_result = result;
+        loopback->used = true;
+        return LIBLIUI_RESULT_OK;
+    }
+}
+
+extern "C" void
+libliui_media_oauth_loopback_result_destroy(
+    libliui_media_oauth_loopback_result *result) {
+    if (result != nullptr) {
+        clear_loopback_result(*result);
+    }
+}
+
+extern "C" void
+libliui_media_oauth_loopback_destroy(
+    libliui_media_oauth_loopback *loopback) {
+    if (loopback == nullptr) {
+        return;
+    }
+    if (loopback->fd >= 0) {
+        (void)::close(loopback->fd);
+    }
+    delete loopback;
 }

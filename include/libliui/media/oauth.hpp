@@ -5,6 +5,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "libliui/media/core.hpp"
 #include "libliui/media/oauth.h"
@@ -281,6 +282,113 @@ refresh_token(const OAuthRefreshRequest &request) {
     OAuthToken out = detail::oauth_token_from_public(token);
     libliui_media_oauth_token_destroy(&token);
     return out;
+}
+
+struct OAuthLoopbackResult {
+    bool success = false;
+    std::string code;
+    std::string state;
+    std::string error;
+    std::string error_description;
+};
+
+class OAuthLoopback {
+public:
+    [[nodiscard]] static std::expected<OAuthLoopback, Error> create() {
+        libliui_media_oauth_loopback *loopback = nullptr;
+        const libliui_result result =
+            libliui_media_oauth_loopback_create(&loopback);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return OAuthLoopback{loopback};
+    }
+
+    OAuthLoopback(const OAuthLoopback &) = delete;
+    OAuthLoopback &operator=(const OAuthLoopback &) = delete;
+
+    OAuthLoopback(OAuthLoopback &&other) noexcept
+        : loopback_(std::exchange(other.loopback_, nullptr)) {}
+
+    OAuthLoopback &operator=(OAuthLoopback &&other) noexcept {
+        if (this != &other) {
+            if (loopback_ != nullptr) {
+                libliui_media_oauth_loopback_destroy(loopback_);
+            }
+            loopback_ = std::exchange(other.loopback_, nullptr);
+        }
+        return *this;
+    }
+
+    ~OAuthLoopback() {
+        if (loopback_ != nullptr) {
+            libliui_media_oauth_loopback_destroy(loopback_);
+        }
+    }
+
+    [[nodiscard]] std::expected<std::string, Error>
+    redirect_uri() const {
+        char *uri = nullptr;
+        std::uint32_t length = 0;
+        const libliui_result result =
+            libliui_media_oauth_loopback_redirect_uri(loopback_, &uri,
+                                                      &length);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        std::string output;
+        if (uri != nullptr && length != 0) {
+            output.assign(uri, length);
+        }
+        libliui_media_oauth_url_destroy(uri);
+        return output;
+    }
+
+    [[nodiscard]] std::expected<OAuthLoopbackResult, Error>
+    wait(std::uint32_t timeout_ms = 0) {
+        libliui_media_oauth_loopback_result result{};
+        result.struct_size = sizeof(result);
+        const libliui_result code =
+            libliui_media_oauth_loopback_wait(loopback_, timeout_ms,
+                                              &result);
+        if (code != LIBLIUI_RESULT_OK) {
+            libliui_media_oauth_loopback_result_destroy(&result);
+            return std::unexpected(make_error(code));
+        }
+        OAuthLoopbackResult output;
+        output.success = result.success;
+        if (result.code != nullptr) {
+            output.code.assign(result.code, result.code_length);
+        }
+        if (result.state != nullptr) {
+            output.state.assign(result.state, result.state_length);
+        }
+        if (result.error != nullptr) {
+            output.error.assign(result.error, result.error_length);
+        }
+        if (result.error_description != nullptr) {
+            output.error_description.assign(result.error_description,
+                                             result.error_description_length);
+        }
+        libliui_media_oauth_loopback_result_destroy(&result);
+        return output;
+    }
+
+private:
+    explicit OAuthLoopback(libliui_media_oauth_loopback *loopback) noexcept
+        : loopback_(loopback) {}
+
+    libliui_media_oauth_loopback *loopback_ = nullptr;
+};
+
+inline std::expected<std::string, Error> generate_state() {
+    char state[64]{};
+    const libliui_result result =
+        libliui_media_oauth_state_generate(state);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return std::string(state);
 }
 
 } // namespace libliui::media

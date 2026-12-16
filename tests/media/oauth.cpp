@@ -188,6 +188,47 @@ private:
     std::jthread thread_;
 };
 
+void send_callback(const std::string &redirect_uri,
+                   std::string_view query) {
+    const std::string prefix = "http://127.0.0.1:";
+    if (!redirect_uri.starts_with(prefix)) {
+        check(false, "callback uri prefix");
+        return;
+    }
+    const std::size_t slash = redirect_uri.find('/', prefix.size());
+    const int port = std::stoi(
+        redirect_uri.substr(prefix.size(), slash - prefix.size()));
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        check(false, "callback socket");
+        return;
+    }
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(static_cast<std::uint16_t>(port));
+    if (::connect(fd, reinterpret_cast<const sockaddr *>(&address),
+                  sizeof(address)) != 0) {
+        check(false, "callback connect");
+        (void)::close(fd);
+        return;
+    }
+    const std::string request =
+        "GET /callback?" + std::string(query) +
+        " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    std::size_t sent = 0;
+    while (sent < request.size()) {
+        const ssize_t count =
+            ::send(fd, request.data() + sent, request.size() - sent,
+                   MSG_NOSIGNAL);
+        if (count <= 0) {
+            break;
+        }
+        sent += static_cast<std::size_t>(count);
+    }
+    (void)::close(fd);
+}
+
 } // namespace
 
 int main() {
@@ -287,5 +328,38 @@ int main() {
                     "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"})
                .has_value(),
           "invalid endpoint rejected");
+
+    const auto state = libliui::media::generate_state();
+    check(state.has_value() && state->size() == 43,
+          "state generation");
+    auto loopback = libliui::media::OAuthLoopback::create();
+    check(loopback.has_value(), "loopback create");
+    if (loopback) {
+        const auto redirect_uri = loopback->redirect_uri();
+        check(redirect_uri.has_value() &&
+                  redirect_uri->starts_with("http://127.0.0.1:") &&
+                  redirect_uri->ends_with("/callback"),
+              "loopback redirect uri");
+        if (redirect_uri) {
+            send_callback(*redirect_uri, "code=a%20b&state=x%2Fy");
+            const auto result = loopback->wait(2000);
+            check(result.has_value() && result->success &&
+                      result->code == "a b" && result->state == "x/y",
+                  "loopback success callback");
+        }
+    }
+    auto failed_loopback = libliui::media::OAuthLoopback::create();
+    if (failed_loopback) {
+        const auto redirect_uri = failed_loopback->redirect_uri();
+        if (redirect_uri) {
+            send_callback(*redirect_uri,
+                          "error=access_denied&error_description=User%20denied");
+            const auto result = failed_loopback->wait(2000);
+            check(result.has_value() && !result->success &&
+                      result->error == "access_denied" &&
+                      result->error_description == "User denied",
+                  "loopback error callback");
+        }
+    }
     return failures == 0 ? 0 : 1;
 }

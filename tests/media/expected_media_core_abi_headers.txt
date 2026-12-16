@@ -166,6 +166,18 @@ header libliui/media/oauth.h
     field extra_parameters : const char * @byte=120
     field extra_parameters_length : uint32_t @byte=128
     field timeout_ms : uint32_t @byte=132
+  struct libliui_media_oauth_loopback incomplete
+  struct libliui_media_oauth_loopback_result size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field success : _Bool @byte=4
+    field code : char * @byte=8
+    field code_length : uint32_t @byte=16
+    field state : char * @byte=24
+    field state_length : uint32_t @byte=32
+    field error : char * @byte=40
+    field error_length : uint32_t @byte=48
+    field error_description : char * @byte=56
+    field error_description_length : uint32_t @byte=64
   struct libliui_media_oauth_pkce size=200 align=4
     field struct_size : uint32_t @byte=0
     field verifier : char[129] @byte=4
@@ -201,14 +213,22 @@ header libliui/media/oauth.h
     field has_expires_in : _Bool @byte=88
   typedef libliui_media_oauth_authorize_request = struct libliui_media_oauth_authorize_request
   typedef libliui_media_oauth_code_request = struct libliui_media_oauth_code_request
+  typedef libliui_media_oauth_loopback = struct libliui_media_oauth_loopback
+  typedef libliui_media_oauth_loopback_result = struct libliui_media_oauth_loopback_result
   typedef libliui_media_oauth_pkce = struct libliui_media_oauth_pkce
   typedef libliui_media_oauth_refresh_request = struct libliui_media_oauth_refresh_request
   typedef libliui_media_oauth_token = struct libliui_media_oauth_token
   function libliui_media_oauth_authorize_url : libliui_result (const libliui_media_oauth_authorize_request *, char **, uint32_t *)
   function libliui_media_oauth_exchange_code : libliui_result (const libliui_media_oauth_code_request *, libliui_media_oauth_token *)
+  function libliui_media_oauth_loopback_create : libliui_result (libliui_media_oauth_loopback **)
+  function libliui_media_oauth_loopback_destroy : void (libliui_media_oauth_loopback *)
+  function libliui_media_oauth_loopback_redirect_uri : libliui_result (const libliui_media_oauth_loopback *, char **, uint32_t *)
+  function libliui_media_oauth_loopback_result_destroy : void (libliui_media_oauth_loopback_result *)
+  function libliui_media_oauth_loopback_wait : libliui_result (libliui_media_oauth_loopback *, uint32_t, libliui_media_oauth_loopback_result *)
   function libliui_media_oauth_pkce_challenge : libliui_result (const char *, uint32_t, char *)
   function libliui_media_oauth_pkce_generate : libliui_result (libliui_media_oauth_pkce *)
   function libliui_media_oauth_refresh : libliui_result (const libliui_media_oauth_refresh_request *, libliui_media_oauth_token *)
+  function libliui_media_oauth_state_generate : libliui_result (char *)
   function libliui_media_oauth_token_destroy : void (libliui_media_oauth_token *)
   function libliui_media_oauth_url_destroy : void (char *)
 header libliui/media/player.h

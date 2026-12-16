@@ -245,6 +245,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-201 | 可选账号 keyring 模块：`libliui_media_accounts_keyring` 基于 libsecret 默认集合与 `org.libliui.MediaAccount` schema 做 save/load；token 作为 keyring secret；共享/静态 target、ABI 与头快照；预设 media 开启；测试默认跳过 | 完成账号持久化与 target 拆分；OAuth/刷新仍无；不做日志/token 输出；A-22/B-17、B-134 |
 | B-202 | 公开控件里程碑：当前内部 `Ui` 控件均有 draw-only 公开 C ABI/C++26 子集；长期目标“其余控件公开封装”标记完成；画廊示例加入 ScrollArea 内容回调并说明交互/无障碍语义仍为后续边界 | 公开控件 API 封装完成；交互/无障碍语义、OAuth、真实设备验证仍待；A-22/B-17、B-134 |
 | B-203 | 可选 OAuth 2.0 PKCE 辅助模块：`libliui_media_oauth` 生成 S256 verifier/challenge、authorization URL、授权码交换与 refresh token；共享/静态 target、ABI 与测试；媒体预设开启 | 完成 PKCE 辅助；浏览器/loopback 回调、state 校验、令牌存储与 discovery 由调用方负责；A-22/B-17、B-134 |
+| B-204 | OAuth loopback/state：`libliui_media_oauth` 增加 loopback 回调监听、结果对象与 state 生成；一次 wait 消费一个回调；C++26 `OAuthLoopback` 与本地 socket 测试 | 完成本机回调接收与 state 生成；浏览器启动、state 校验、令牌存储与 discovery 仍由调用方负责；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

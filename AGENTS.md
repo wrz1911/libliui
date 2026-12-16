@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：OAuth loopback/state：扩展 `libliui_media_oauth` 增加
+  127.0.0.1:0 回调监听（`/callback`，code/state 或 error/error_description）、
+  loopback result 生命周期与 state 生成；一次 wait 消费一个回调，超时返回
+  PLATFORM；仍不启动浏览器、不校验 state；C++26 `OAuthLoopback` 封装与
+  本地 socket 测试。
 - 2026-12-17：可选 OAuth 2.0 PKCE 辅助模块：新增
   `libliui_media_oauth`（S256 verifier/challenge、authorization URL、
   授权码交换、refresh token；经 libliui_net；共享/静态 target）；

@@ -364,7 +364,8 @@ libliui_core_canvas_draw_icon
   `save_accounts_keyring`、`load_accounts_keyring`，以及可选 media_oauth 的
   `Pkce`、`OAuthAuthorizationRequest`、`OAuthCodeRequest`、
   `OAuthRefreshRequest`、`OAuthToken`、`generate_pkce`、`pkce_challenge`、
-  `authorization_url`、`exchange_code`、`refresh_token`，以及可选 ui_calendar 的
+  `authorization_url`、`exchange_code`、`refresh_token`、`OAuthLoopback`、
+  `OAuthLoopbackResult`、`generate_state`，以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
   `ExtraProvider`；
@@ -563,6 +564,10 @@ libliui_core_canvas_draw_icon
 - `libliui_media_accounts_account` 以 `struct_size` 版本化；id/provider/
   label/token 非空、id 唯一；get/find 返回借用字符串至下一次变更或销毁；
   不做持久化/OAuth，token 在替换/删除/销毁时尽力擦除；
+- `libliui_media_oauth_*` 的字符串参数由调用方持有；token 与 loopback 结果
+  字符串由模块分配并分别以 `token_destroy`/`loopback_result_destroy` 释放；
+  PKCE verifier/challenge/state 写入固定缓冲区；loopback 监听 127.0.0.1:0
+  且一次 wait 消费一个回调，超时返回 `LIBLIUI_RESULT_PLATFORM`；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；
