@@ -12,6 +12,7 @@
 #include <cmath>
 #include <ranges>
 
+#include "ui/layout.hpp"
 
 namespace libliui::ui {
 
@@ -26,6 +27,117 @@ namespace libliui::ui {
         }
         keys.erase(it);
         return true;
+    }
+
+    void Ui::focus_keys() {
+        if (prev_focusables_.empty()) {
+            return;
+        }
+        auto current_index = [&]() -> std::optional<std::size_t> {
+            for (std::size_t i = 0; i < prev_focusables_.size(); ++i) {
+                if (prev_focusables_[i].id == focus) {
+                    return i;
+                }
+            }
+            return std::nullopt;
+        };
+        for (auto k = in_->keys.begin(); k != in_->keys.end();) {
+            if (k->mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) {
+                ++k;
+                continue;
+            }
+            const bool tab = k->keysym == XKB_KEY_Tab || k->keysym == XKB_KEY_ISO_Left_Tab ||
+                             k->keysym == XKB_KEY_KP_Tab;
+            if (tab) {
+                const bool backward = (k->mods & wl::mod_shift) != 0 || k->keysym == XKB_KEY_ISO_Left_Tab;
+                const auto index = current_index();
+                const std::size_t target =
+                    index ? (*index + (backward ? prev_focusables_.size() - 1 : 1)) % prev_focusables_.size()
+                          : (backward ? prev_focusables_.size() - 1 : 0);
+                focus = prev_focusables_[target].id;
+                focus_visible_ = true;
+                activate_pending_ = false;
+                redraw_ = consumed_ = true;
+                k = in_->keys.erase(k);
+                continue;
+            }
+            const bool activation = k->keysym == XKB_KEY_Return || k->keysym == XKB_KEY_KP_Enter ||
+                                    k->keysym == XKB_KEY_space;
+            if (activation) {
+                const auto index = current_index();
+                if (index && prev_focusables_[*index].activatable) {
+                    activate_pending_ = true;
+                    focus_visible_ = true;
+                    redraw_ = consumed_ = true;
+                    k = in_->keys.erase(k);
+                    continue;
+                }
+                ++k;
+                continue;
+            }
+            std::optional<layout::FocusMove> direction;
+            switch (k->keysym) {
+                case XKB_KEY_Left:
+                case XKB_KEY_KP_Left:
+                    direction = layout::FocusMove::left;
+                    break;
+                case XKB_KEY_Right:
+                case XKB_KEY_KP_Right:
+                    direction = layout::FocusMove::right;
+                    break;
+                case XKB_KEY_Up:
+                case XKB_KEY_KP_Up:
+                    direction = layout::FocusMove::up;
+                    break;
+                case XKB_KEY_Down:
+                case XKB_KEY_KP_Down:
+                    direction = layout::FocusMove::down;
+                    break;
+                default:
+                    break;
+            }
+            if (direction) {
+                const auto index = current_index();
+                if (!index || !prev_focusables_[*index].activatable) {
+                    ++k;
+                    continue;
+                }
+                std::vector<Rect> rects;
+                rects.reserve(prev_focusables_.size());
+                for (const Focusable &focusable : prev_focusables_) {
+                    rects.push_back(focusable.rect);
+                }
+                const auto target = layout::focus_move(rects, *index, *direction);
+                if (!target) {
+                    ++k;
+                    continue;
+                }
+                focus = prev_focusables_[*target].id;
+                focus_visible_ = true;
+                activate_pending_ = false;
+                redraw_ = consumed_ = true;
+                k = in_->keys.erase(k);
+                continue;
+            }
+            ++k;
+        }
+    }
+
+    void Ui::draw_focus_ring() {
+        if (!focus_visible_ || focus == 0 || modal_open() || menu_open() || layer_ != Layer::base) {
+            return;
+        }
+        for (const Focusable &entry : focusables_) {
+            if (entry.id != focus) {
+                continue;
+            }
+            if (!entry.ring) {
+                return;
+            }
+            const float radius = theme_->round(entry.rect.h) + 3.0f;
+            p_->rect(entry.rect.inset(-3.0f), Color{}, radius, theme_->accent.with_alpha(0.85f), 1.5f);
+            return;
+        }
     }
 
     Id Ui::id(std::string_view s) const {
@@ -56,10 +168,16 @@ namespace libliui::ui {
         animating_ = redraw_ = consumed_ = wheel_taken_ = false;
         wake_ = std::numeric_limits<double>::infinity();
         prev_focus_ = focus;
+        prev_focusables_ = std::move(focusables_);
+        focusables_.clear();
+        activate_pending_ = false;
         pressed_id_ = 0;
         had_press_ = std::ranges::any_of(in_->actions, [](const PointerAction &a) {
             return a.press && a.button == BTN_LEFT;
         });
+        if (had_press_) {
+            focus_visible_ = false;
+        }
         // A press says the widget needs no explaining: its tip stays away until the pointer has left and come back.
         tip_asked_ = false;
         if (tip_.id && std::ranges::any_of(in_->actions, &PointerAction::press)) {
@@ -150,10 +268,14 @@ namespace libliui::ui {
                 }
             }
         }
+        if (!disabled && layer_ == Layer::base && !modal_open() && !menu_open()) {
+            focus_keys();
+        }
         pointer_layer_ = layer_at(in_->x, in_->y);
     }
 
     void Ui::end() {
+        draw_focus_ring();
         draw_modal();
         if (modal_open() && take_escape(in_->keys)) {
             close_modal();
@@ -176,6 +298,7 @@ namespace libliui::ui {
         draw_tip();
         if (had_press_ && focus != 0 && focus == prev_focus_ && pressed_id_ != focus) {
             focus = 0;
+            focus_visible_ = false;
         }
         if (!in_->left_down && active_ != 0) {
             active_ = 0;
@@ -229,10 +352,14 @@ namespace libliui::ui {
         return in_->inside && layer_ == pointer_layer_ && intersect(r, clip()).contains(in_->x, in_->y);
     }
 
-    Interaction Ui::interact(Id id, Rect r) {
+    Interaction Ui::interact(Id id, Rect r, bool focusable, bool activatable, bool ring) {
         Interaction it;
         if (disabled) {
             return it;
+        }
+        const bool base_focusable = focusable && layer_ == Layer::base;
+        if (base_focusable) {
+            focusables_.push_back(Focusable{id, r, activatable, ring});
         }
         Rect hit = intersect(r, clip());
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
@@ -265,6 +392,17 @@ namespace libliui::ui {
             }
         }
         it.held = active_ == id && in_->left_down;
+        if (base_focusable && it.pressed) {
+            focus = id;
+            focus_visible_ = false;
+        }
+        if (base_focusable && activatable && activate_pending_ && focus == id) {
+            it.pressed = true;
+            it.released = true;
+            it.clicked = true;
+            activate_pending_ = false;
+            consumed_ = redraw_ = true;
+        }
         return it;
     }
 

@@ -7,7 +7,7 @@
 > Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
 > 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
-> 验证、内容测量基础已加入；`libliui_ui` 公开 API 尚未实现。
+> 验证、内容测量与基础焦点/激活已加入；`libliui_ui` 公开 API 尚未实现。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
 的使用缺口继续开发；用例进入核心前必须通用化。见
@@ -73,7 +73,8 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：最小命中目标/焦点导航落地、完整 Canvas 绘制接口、自动图形回归、
+- 尚未完成：焦点陷阱/滑块键盘支持、最小命中目标在全部控件层的自动落地、
+  完整 Canvas 绘制接口、自动图形回归、
   `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
@@ -109,7 +110,8 @@
 - 按钮、芯片、图标按钮和文本域测量；文本域行高/padding 已使用主题 token；
 - `layout::flow_measured` / `grid_measured`：把内容测量回调接入行列布局与
   自适应网格；
-- `layout::focus_move` 焦点导航几何辅助（Tab/方向键；控件层接入待做）；
+- 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
+  Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

@@ -106,6 +106,12 @@
   绘制改用 token；新增 `measure::chip`、`measure::icon_button`、
   `Ui::measure_chip/measure_icon_button/measure_text_area`，`chip_width` 复用
   统一测量；`ui.measure` 补芯片/图标按钮/文本域/主题 token 测试。
+- 2026-12-16：新增基础焦点系统：`Ui::interact` 支持 focusable/activatable/
+  ring 标志，base layer 登记焦点项；Tab/Shift-Tab 循环、方向键按
+  `layout::focus_move`、Enter/Space 合成 clicked、指针聚焦、通用焦点环；
+  button/icon_button/chip/link/toggle/tabs/segmented/text_box/text_area 接入。
+  模态/浮层焦点陷阱、slider 键盘和离屏焦点清理仍待补；`ui.focus` 测试通过，
+  ctest 7/7。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

@@ -18,7 +18,7 @@ namespace libliui::ui {
 
     bool Ui::button(Id id, Rect r, std::string_view label, ButtonKind kind, std::string_view icon, std::string_view tip) {
         const Theme &t = *theme_;
-        auto it = interact(id, r);
+        auto it = interact(id, r, true, true);
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }
@@ -90,7 +90,7 @@ namespace libliui::ui {
 
     bool Ui::icon_button(Id id, Rect r, std::string_view icon, float icon_size, bool active, std::string_view tip) {
         const Theme &t = *theme_;
-        auto it = interact(id, r);
+        auto it = interact(id, r, true, true);
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }
@@ -116,7 +116,7 @@ namespace libliui::ui {
 
     bool Ui::chip(Id id, Rect r, std::string_view label, bool selected, std::string_view icon, std::string_view lead) {
         const Theme &t = *theme_;
-        auto it = interact(id, r);
+        auto it = interact(id, r, true, true);
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }
@@ -145,7 +145,7 @@ namespace libliui::ui {
         const Theme &t = *theme_;
         const auto &sh = p_->shape(s, style);
         r.w = std::min(std::ceil(sh.width * style.size) + 1, r.w);
-        auto it = interact(id, r);
+        auto it = interact(id, r, true, true);
         const float hot = anim_zero(id, it.hovered ? 1 : 0, pace::quick);
         TextStyle st = style;
         st.color = style.color.mix(t.text, 0.6f * hot);
@@ -281,7 +281,8 @@ namespace libliui::ui {
             const float raw_w = widths[idx];
             const float w = shown.size() == 1 ? std::min(raw_w, avail) : raw_w;
             const Rect c{x, r.y, w, r.h};
-            auto it = interact(sub_id(id, 0x100 + idx), intersect(c.inset(-gap / 2, 0), hit_bounds));
+            auto it = interact(sub_id(id, 0x100 + idx), intersect(c.inset(-gap / 2, 0), hit_bounds),
+                               true, true);
             if (it.hovered) {
                 cursor = wl::Cursor::pointer;
             }
@@ -330,7 +331,7 @@ namespace libliui::ui {
 
     bool Ui::toggle(Id id, Rect r, bool &on) {
         const Theme &t = *theme_;
-        auto it = interact(id, r);
+        auto it = interact(id, r, true, true);
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }
@@ -397,7 +398,7 @@ namespace libliui::ui {
         for (size_t i = 0; i < n; ++i) {
             const Rect cell{r.x + seg_x(i), r.y, seg_w(i), r.h};
             const Id cid = sub_id(id, 0x100 + i);
-            auto it = interact(cid, cell);
+            auto it = interact(cid, cell, true, true);
             if (it.hovered) {
                 cursor = wl::Cursor::pointer;
             }

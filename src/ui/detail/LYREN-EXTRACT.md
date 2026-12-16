@@ -59,6 +59,8 @@ libliui 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pa
 - `ui/measure.hpp/.cpp`：本项目新增的文本/控件内容测量基础；
 - `ui/size.hpp` 与 `layout::MeasuredItem`/测量回调：本项目新增的测量-布局
   公共内部基础；
+- `Ui` 的基础焦点登记、键盘导航/激活与通用焦点环是本项目在 Lyren 原有
+  `focus` 字段和模态焦点逻辑之外新增的通用基础；
 - `ui.layout` 测试与 HiDPI 基础测试也是本项目新增。
 
 ## 未提取/后续事项

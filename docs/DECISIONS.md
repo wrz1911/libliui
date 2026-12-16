@@ -62,6 +62,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-19 | 新增内容测量基础（`ui::Size`、`measure::text/wrapped_text/button`、`Ui::measure_*`）；布局从调用方硬编码尺寸逐步转向控件测量尺寸。先实现单行/换行文本与按钮的第一批测量，完整约束感知 Measure/Arrange 后续补 | 用户确认只关注最基础能力；测量是自适应/命中目标/文本溢出的根 |
 | B-20 | 测量回调接入布局：`layout::MeasuredItem`、`flow_measured`、`grid_measured`；flow 传 padding 后内容盒，grid 传 cell 宽高；无回调时保持静态 `Item` 语义。当前只做一次性测量，remeasure/完整约束传播后续补 | 把内容测量与已有非重叠布局连成一条基础链路 |
 | B-21 | 控件测量扩展：芯片/图标按钮/文本域；文本域按宽度换行测高；文本框/文本域的行高比例与 padding 进入 Theme token，绘制与测量共用 | 控件尺寸从硬编码走向内容和主题共同决定 |
+| B-22 | 焦点基础第一版：base layer 焦点登记；Tab/Shift-Tab 顺序循环、方向键几何导航、Enter/Space 合成激活、指针聚焦和通用焦点环；文本控件保留自定义焦点环，模态/浮层仍走自己的焦点逻辑 | 先让通用控件可键盘操作，再补焦点陷阱/滑块/离屏清理 |
 
 ## 3. 继承自 Lyren
 

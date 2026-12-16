@@ -196,7 +196,11 @@ namespace libliui::ui {
 
         // Hover and clicks for r. A press goes to the first widget that asks for it, so a nested child must call
         // interact before its parent; parents can draw their hover state with hovering() first.
-        Interaction interact(Id id, Rect r);
+        // Hover/pointer interactions for r. focusable registers a base-layer
+        // focus stop; activatable lets Enter/Space synthesize a click; ring
+        // draws the generic focus ring when keyboard focus is visible.
+        Interaction interact(Id id, Rect r, bool focusable = false, bool activatable = false,
+                             bool ring = true);
         bool hovering(Rect r) const;
         // The pointer is over r, even while a widget is held: for a surface that has to stay put while its buttons are
         // pressed.
@@ -491,6 +495,18 @@ namespace libliui::ui {
         Layer layer_ = Layer::base, pointer_layer_ = Layer::base;
         std::vector<std::pair<Layer, Rect>> layer_rects_, prev_layer_rects_;
         Id active_ = 0, pressed_id_ = 0, prev_focus_ = 0;
+        struct Focusable {
+            Id id = 0;
+            Rect rect;
+            bool activatable = false;
+            bool ring = true;
+        };
+        std::vector<Focusable> focusables_;
+        std::vector<Focusable> prev_focusables_;
+        bool focus_visible_ = false;
+        bool activate_pending_ = false;
+        void focus_keys();
+        void draw_focus_ring();
         bool had_press_ = false, consumed_ = false;
         uint64_t frame_ = 0;
         bool animating_ = false, redraw_ = false;

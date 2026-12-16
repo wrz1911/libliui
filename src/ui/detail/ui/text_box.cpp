@@ -348,7 +348,7 @@ namespace libliui::ui {
 
         // The clear button sits inside the field, so it asks for presses first.
         Interaction clear = has_clear ? interact(sub_id(id, 0xc1), clear_r) : Interaction{};
-        Interaction it = interact(id, r);
+        Interaction it = interact(id, r, true, false, false);
         if (clear.hovered) {
             cursor = wl::Cursor::pointer;
         } else if (it.hovered) {
@@ -500,7 +500,7 @@ namespace libliui::ui {
         TextStyle st = t.style(type::body, t.text);
         const float line_h = std::round(st.size * t.area_line_ratio);
         Rect inner = framed ? r.inset(t.area_pad) : r;
-        auto it = interact(id, r);
+        auto it = interact(id, r, true, false, false);
         if (it.hovered) {
             cursor = wl::Cursor::text;
         }
