@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：公开 UI Image 控件：新增
+  `libliui_ui_image_measure`/`draw` 与 C++26 `ImageDesc`；使用 core 纹理，
+  width/height<=0 取纹理尺寸，零 tint 作为白色，支持圆角；无解码/源矩形/
+  命中测试；core 追加 `libliui_core_texture_get_size`/`Texture::size`；
+  KWin 控件测试创建 2×2 纹理并绘制 64×64 Image。
 - 2026-12-17：公开 Canvas 纹理：新增
   `libliui_core_canvas_create_texture`/`draw_texture`/
   `libliui_core_texture_destroy` 与 C++26 `Texture`；从预乘 RGBA8 像素

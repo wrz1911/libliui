@@ -637,6 +637,19 @@ libliui_core_texture_destroy(libliui_core_texture *texture) {
 }
 
 extern "C" libliui_result
+libliui_core_texture_get_size(const libliui_core_texture *texture,
+                              std::uint32_t *out_width,
+                              std::uint32_t *out_height) {
+    if (texture == nullptr || out_width == nullptr ||
+        out_height == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_width = texture->width;
+    *out_height = texture->height;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_core_canvas_draw_icon(libliui_core_canvas *canvas,
                               const char *name,
                               std::uint32_t name_length,

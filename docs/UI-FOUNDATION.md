@@ -592,6 +592,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   hover/focused/disabled 与焦点描边；不含编辑/清除事件；
 - 公开 ScrollArea 只做绘制：内容回调、viewport 裁切、纵横 scrollbar 与
   偏移钳制；不含滚轮/拖拽/焦点事件；
+- 公开 Image 只做绘制：core 纹理、默认纹理尺寸、圆角与着色；不含解码/
+  源矩形/命中测试；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；

@@ -227,6 +227,10 @@ libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
                                  libliui_rect rect, libliui_color tint,
                                  float radius, float angle);
 
+LIBLIUI_API libliui_result
+libliui_core_texture_get_size(const libliui_core_texture *texture,
+                              uint32_t *out_width, uint32_t *out_height);
+
 LIBLIUI_API void
 libliui_core_texture_destroy(libliui_core_texture *texture);
 

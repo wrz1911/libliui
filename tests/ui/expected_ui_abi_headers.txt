@@ -22,6 +22,7 @@ headers:
   libliui/ui/i18n.h
   libliui/ui/icon.h
   libliui/ui/icon_button.h
+  libliui/ui/image.h
   libliui/ui/label.h
   libliui/ui/layout.h
   libliui/ui/link.h
@@ -537,6 +538,17 @@ header libliui/ui/icon_button.h
   typedef libliui_ui_icon_button_state = enum libliui_ui_icon_button_state
   function libliui_ui_icon_button_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_icon_button_desc *, libliui_rect)
   function libliui_ui_icon_button_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_icon_button_desc *, float *, float *)
+header libliui/ui/image.h
+  struct libliui_ui_image_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field texture : const libliui_core_texture * @byte=8
+    field width : float @byte=16
+    field height : float @byte=20
+    field radius : float @byte=24
+    field tint : libliui_color @byte=28
+  typedef libliui_ui_image_desc = struct libliui_ui_image_desc
+  function libliui_ui_image_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_image_desc *, libliui_rect)
+  function libliui_ui_image_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_image_desc *, float *, float *)
 header libliui/ui/label.h
   enum libliui_ui_label_align underlying=unsigned int size=4 align=4
     LIBLIUI_UI_LABEL_ALIGN_LEFT = 0

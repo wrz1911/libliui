@@ -88,6 +88,7 @@ header libliui/core/canvas.h
   function libliui_core_canvas_text_metrics : libliui_result (libliui_core_canvas *, const libliui_text_style *, libliui_core_text_metrics *)
   function libliui_core_register_icon : libliui_result (const char *, uint32_t, const char *, uint32_t)
   function libliui_core_texture_destroy : void (libliui_core_texture *)
+  function libliui_core_texture_get_size : libliui_result (const libliui_core_texture *, uint32_t *, uint32_t *)
   function libliui_core_unregister_icon : libliui_result (const char *, uint32_t)
 header libliui/core/color.h
   enum libliui_core_color_primaries underlying=unsigned int size=4 align=4

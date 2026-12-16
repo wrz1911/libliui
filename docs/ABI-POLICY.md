@@ -324,6 +324,9 @@ libliui_core_canvas_draw_icon
   像素与 pitch（0 表示 width*4），返回不透明纹理句柄；纹理必须在其所属
   core 应用销毁前以 `libliui_core_texture_destroy` 释放；`draw_texture`
   支持 rect、tint、圆角与旋转；
+- 公开 UI Image：`libliui_ui_image_desc` 以 `struct_size` 版本化；
+  width/height<=0 使用纹理尺寸，全零 tint 视为不透明白色；只做纹理绘制，
+  不含解码/源矩形/命中测试；
 - 核心 Canvas 阴影变体：`draw_shadow_rotated` 使用绕中心顺时针弧度，
   `draw_shadow_cutout` 遮罩圆角矩形内部；blur 必须 >0；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
@@ -374,7 +377,7 @@ libliui_core_canvas_draw_icon
   `MenuBarDesc`、`MenuBarSize`、`SplitButtonDesc`、`SplitButtonSize`、
   `StatusBarDesc`、`StatusBarSize`、`AppBarDesc`、`AppBarSize`，
   `SearchFieldDesc`、`SearchFieldState`、`SearchFieldSize`，
-  `ScrollAreaDesc`、`ScrollAreaSize`，
+  `ScrollAreaDesc`、`ScrollAreaSize`，`ImageDesc`、`ImageSize`，
   以及可选
   media_core 的
   `Session`、`Track`、`PlaybackState`，

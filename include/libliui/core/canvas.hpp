@@ -41,6 +41,11 @@ struct TextMetrics {
 
 class Texture {
 public:
+    struct Size {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+    };
+
     Texture() = default;
     ~Texture() {
         if (handle_ != nullptr) {
@@ -66,6 +71,17 @@ public:
 
     [[nodiscard]] libliui_core_texture *native_handle() const noexcept {
         return handle_;
+    }
+
+    [[nodiscard]] std::expected<Size, Error> size() const {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        const libliui_result result = libliui_core_texture_get_size(
+            handle_, &width, &height);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Size{width, height};
     }
 
 private:

@@ -34,6 +34,7 @@ libliui_core_get_version
 libliui_core_register_icon
 libliui_core_result_message
 libliui_core_texture_destroy
+libliui_core_texture_get_size
 libliui_core_unregister_icon
 libliui_core_window_copy_text
 libliui_core_window_copy_text_primary

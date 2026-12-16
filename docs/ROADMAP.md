@@ -327,6 +327,7 @@
 - [x] 公开 UI SearchField 子集：搜索/清除图标、value/placeholder 与状态；
   不含编辑/事件；
 - [x] 公开 UI ScrollArea 子集：内容回调、裁切、scrollbar 与偏移；
+- [x] 公开 UI Image 子集：core 纹理、默认尺寸、圆角与着色；
 - [x] 公开 UI 控件画廊示例 `examples/ui-gallery`：组合展示公开控件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；

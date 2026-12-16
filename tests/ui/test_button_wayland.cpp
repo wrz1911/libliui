@@ -6,6 +6,8 @@
 #include <string_view>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
@@ -27,6 +29,7 @@
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/icon.hpp"
 #include "libliui/ui/icon_button.hpp"
+#include "libliui/ui/image.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/number_input.hpp"
 #include "libliui/ui/list.hpp"
@@ -171,6 +174,8 @@ struct Results {
     bool app_bar_drawn = false;
     bool search_field_measured = false;
     bool search_field_drawn = false;
+    bool image_measured = false;
+    bool image_drawn = false;
     bool scroll_area_measured = false;
     bool scroll_area_drawn = false;
     int scroll_area_content_calls = 0;
@@ -204,6 +209,7 @@ int main(int argc, char **argv) {
     }
 
     Results results;
+    std::optional<libliui::core::Texture> ui_image_texture;
     core::Window::Callbacks callbacks;
     callbacks.frame = [&](core::Canvas &core_canvas) {
         if (results.frame) {
@@ -1140,6 +1146,29 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{700.0f, 520.0f, 240.0f, 40.0f},
                 search_field)
                 .has_value();
+        const std::vector<std::uint8_t> image_pixels{
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 255, 255};
+        auto image_texture = canvas.base().create_texture(2, 2, image_pixels);
+        if (image_texture) {
+            ui_image_texture.emplace(std::move(*image_texture));
+            const ui::ImageDesc image{
+                .texture = &*ui_image_texture,
+                .width = 64.0f,
+                .height = 64.0f,
+                .radius = 4.0f,
+                .tint = core::Color{1.0f, 1.0f, 1.0f, 1.0f},
+            };
+            auto measured_image = ui::measure_image(canvas, image);
+            results.image_measured =
+                measured_image.has_value() &&
+                measured_image->width == 64.0f &&
+                measured_image->height == 64.0f;
+            results.image_drawn =
+                ui::draw_image(
+                    canvas, core::Rect{760.0f, 300.0f, 64.0f, 64.0f}, image)
+                    .has_value();
+        }
         const ui::ScrollAreaDesc scroll_area{
             .content_width = 400.0f,
             .content_height = 300.0f,
@@ -1185,6 +1214,7 @@ int main(int argc, char **argv) {
         (void)application->stop();
     });
     const auto run = application->run();
+    ui_image_texture.reset();
     quit_thread->join();
     if (!run) {
         std::fprintf(stderr, "application run failed\n");
@@ -1609,6 +1639,14 @@ int main(int argc, char **argv) {
     }
     if (!results.search_field_drawn) {
         std::fprintf(stderr, "FAIL: search field draw\n");
+        ++failures;
+    }
+    if (!results.image_measured) {
+        std::fprintf(stderr, "FAIL: image measure\n");
+        ++failures;
+    }
+    if (!results.image_drawn) {
+        std::fprintf(stderr, "FAIL: image draw\n");
         ++failures;
     }
     if (!results.scroll_area_measured) {
