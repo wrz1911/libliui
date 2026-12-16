@@ -602,6 +602,7 @@ int main() {
     Ui menu_nav_ui;
     FrameInput menu_nav_input;
     bool menu_nav_chosen = false;
+    bool menu_nav_disabled_action = false;
     auto menu_nav_begin = [&](double now) {
         painter.begin(1.0f, 0.0f, 0.0f);
         menu_nav_ui.begin(painter, theme, 400.0f, 300.0f, now, menu_nav_input);
@@ -609,18 +610,30 @@ int main() {
     auto menu_nav_base = [&] {
         (void)menu_nav_ui.interact(41, Rect{0, 0, 80, 30}, true, true);
     };
-    menu_nav_input = FrameInput{};
-    menu_nav_begin(0.0);
-    menu_nav_base();
-    menu_nav_ui.end();
+    auto menu_nav_frame = [&](double now, std::uint32_t keysym = 0) {
+        menu_nav_input = FrameInput{};
+        if (keysym != 0) {
+            menu_nav_input.keys.push_back(key(keysym));
+        }
+        menu_nav_begin(now);
+        menu_nav_base();
+        menu_nav_ui.end();
+    };
+    menu_nav_frame(0.0);
     menu_nav_input = FrameInput{};
     menu_nav_begin(0.1);
     menu_nav_base();
     const Id menu_nav_first = menu_nav_ui.id(0x6d656e75ull);
-    const Id menu_nav_last = menu_nav_ui.id(0x6d656e75ull + 2);
+    const Id menu_nav_disabled = menu_nav_ui.id(0x6d656e75ull + 1);
+    const Id menu_nav_last = menu_nav_ui.id(0x6d656e75ull + 3);
     std::vector<MenuItem> menu_nav_items;
     menu_nav_items.push_back(MenuItem{.label = "One", .action = [] {}});
-    menu_nav_items.push_back(MenuItem{.label = "Disabled"});
+    menu_nav_items.push_back(MenuItem{.label = "Disabled",
+                                      .action = [&menu_nav_disabled_action] {
+                                          menu_nav_disabled_action = true;
+                                      },
+                                      .disabled = true});
+    menu_nav_items.push_back(MenuItem{.label = "Section"});
     menu_nav_items.push_back(MenuItem{.label = "Three", .action = [&menu_nav_chosen] {
                                           menu_nav_chosen = true;
                                       }});
@@ -628,52 +641,73 @@ int main() {
     menu_nav_ui.end();
     check(menu_nav_ui.menu_open(), "menu navigation setup opens");
     check(menu_nav_ui.focus == menu_nav_first,
-          "menu open focuses first actionable item");
-    menu_nav_input = FrameInput{};
-    menu_nav_input.keys.push_back(key(XKB_KEY_Down));
-    menu_nav_begin(0.2);
-    menu_nav_base();
+          "menu open focuses first item");
+    menu_nav_frame(0.2, XKB_KEY_Down);
+    check(menu_nav_ui.focus == menu_nav_disabled,
+          "menu Down reaches disabled focusable item");
+    menu_nav_frame(0.3, XKB_KEY_Return);
+    check(!menu_nav_disabled_action && menu_nav_ui.menu_open(),
+          "menu Enter cannot activate disabled item");
+    menu_nav_frame(0.4, XKB_KEY_Down);
     check(menu_nav_ui.focus == menu_nav_last,
-          "menu Down moves to next actionable item");
-    menu_nav_ui.end();
-    menu_nav_input = FrameInput{};
-    menu_nav_input.keys.push_back(key(XKB_KEY_Down));
-    menu_nav_begin(0.3);
-    menu_nav_base();
-    check(menu_nav_ui.focus == menu_nav_first,
-          "menu Down wraps past actionless items");
-    menu_nav_ui.end();
-    menu_nav_input = FrameInput{};
-    menu_nav_input.keys.push_back(key(XKB_KEY_Up));
-    menu_nav_begin(0.4);
-    menu_nav_base();
-    check(menu_nav_ui.focus == menu_nav_last, "menu Up moves to previous actionable item");
-    menu_nav_ui.end();
-    menu_nav_input = FrameInput{};
-    menu_nav_input.keys.push_back(key(XKB_KEY_End));
-    menu_nav_begin(0.5);
-    menu_nav_base();
-    check(menu_nav_ui.focus == menu_nav_last, "menu End focuses last actionable item");
-    menu_nav_ui.end();
-    menu_nav_input = FrameInput{};
-    menu_nav_input.keys.push_back(key(XKB_KEY_Home));
-    menu_nav_begin(0.6);
-    menu_nav_base();
-    check(menu_nav_ui.focus == menu_nav_first, "menu Home focuses first actionable item");
-    menu_nav_ui.end();
-    menu_nav_input = FrameInput{};
-    menu_nav_input.keys.push_back(key(XKB_KEY_Down));
-    menu_nav_begin(0.7);
-    menu_nav_base();
-    check(menu_nav_ui.focus == menu_nav_last, "menu focus can return to last item");
-    menu_nav_ui.end();
-    menu_nav_input = FrameInput{};
-    menu_nav_input.keys.push_back(key(XKB_KEY_Return));
-    menu_nav_begin(0.8);
-    menu_nav_base();
-    menu_nav_ui.end();
+          "menu Down skips label-only item");
+    menu_nav_frame(0.5, XKB_KEY_Up);
+    check(menu_nav_ui.focus == menu_nav_disabled,
+          "menu Up returns to disabled focusable item");
+    menu_nav_frame(0.6, XKB_KEY_Up);
+    check(menu_nav_ui.focus == menu_nav_first, "menu Up returns to first item");
+    menu_nav_frame(0.7, XKB_KEY_End);
+    check(menu_nav_ui.focus == menu_nav_last, "menu End focuses last item");
+    menu_nav_frame(0.8, XKB_KEY_Home);
+    check(menu_nav_ui.focus == menu_nav_first, "menu Home focuses first item");
+    menu_nav_frame(0.9, XKB_KEY_Down);
+    menu_nav_frame(1.0, XKB_KEY_Down);
+    check(menu_nav_ui.focus == menu_nav_last, "menu navigation returns to last item");
+    menu_nav_frame(1.1, XKB_KEY_Return);
     check(menu_nav_chosen && !menu_nav_ui.menu_open(),
-          "menu Enter activates focused actionable item");
+          "menu Enter activates enabled item");
+
+    Ui menu_type_ui;
+    FrameInput menu_type_input;
+    auto menu_type_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_type_ui.begin(painter, theme, 400.0f, 300.0f, now, menu_type_input);
+    };
+    auto menu_type_frame = [&](double now, libliui::wl::KeyEvent event) {
+        menu_type_input = FrameInput{};
+        menu_type_input.keys.push_back(std::move(event));
+        menu_type_begin(now);
+        menu_type_ui.end();
+    };
+    menu_type_input = FrameInput{};
+    menu_type_begin(0.0);
+    menu_type_ui.end();
+    menu_type_input = FrameInput{};
+    menu_type_begin(0.1);
+    const Id menu_type_alpha = menu_type_ui.id(0x6d656e75ull);
+    const Id menu_type_beta = menu_type_ui.id(0x6d656e75ull + 1);
+    const Id menu_type_bravo = menu_type_ui.id(0x6d656e75ull + 2);
+    std::vector<MenuItem> menu_type_items;
+    menu_type_items.push_back(MenuItem{.label = "Alpha", .action = [] {}});
+    menu_type_items.push_back(MenuItem{.label = "Beta", .action = [] {}});
+    menu_type_items.push_back(MenuItem{.label = "Bravo", .action = [] {}});
+    menu_type_ui.open_menu(100.0f, 100.0f, std::move(menu_type_items));
+    menu_type_ui.end();
+    check(menu_type_ui.focus == menu_type_alpha,
+          "menu typeahead setup focuses first item");
+    auto menu_text_key = [](std::uint32_t keysym, const char *text) {
+        return libliui::wl::KeyEvent{.keysym = keysym, .text = text, .pressed = true};
+    };
+    menu_type_frame(0.2, menu_text_key(XKB_KEY_b, "B"));
+    check(menu_type_ui.focus == menu_type_beta,
+          "menu typeahead matches case-insensitively");
+    menu_type_frame(0.3, menu_text_key(XKB_KEY_b, "b"));
+    check(menu_type_ui.focus == menu_type_bravo,
+          "menu typeahead moves to next matching item");
+    menu_type_frame(0.4, menu_text_key(XKB_KEY_b, "b"));
+    check(menu_type_ui.focus == menu_type_beta, "menu typeahead wraps");
+    menu_type_frame(0.5, menu_text_key(XKB_KEY_a, "a"));
+    check(menu_type_ui.focus == menu_type_alpha, "menu typeahead wraps to first");
 
     Ui menu_scroll_ui;
     FrameInput menu_scroll_input;

@@ -96,10 +96,12 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   Tab/Shift-Tab 与方向键只在浮层内导航，Enter/Space 可激活，关闭时恢复打开
   前的焦点与焦点可见性；打开/关闭状态仍由调用方决定。
 - 菜单项接入 Ui 的 popup 焦点停靠点（`menu_focus_scope_`）：打开时聚焦
-  首个带 action 的菜单项，Up/Down 线性循环并跳过无 action 项，Home/End
+  首个可聚焦菜单项，Up/Down 线性循环（跳过 label-only 项），Home/End
   到首尾，Enter/Space 走统一激活路径；Tab 关闭菜单并把焦点交回 base 的
   Tab 导航，Escape/外部点击/动作选择关闭；关闭恢复打开前焦点与可见性；
-  无 action 项当前不进入焦点链。
+  `MenuItem::disabled` 项仍在焦点链内但不可激活；无 action 且未标 disabled
+  的 label-only 项不进入焦点链；文本键优先按 label 前缀循环移动焦点
+  （ASCII 大小写不敏感，UTF-8 字节前缀精确）。
 - 模态焦点作用域：modal 层可聚焦控件登记为停靠点；打开时聚焦首个 body
   控制（没有 body 控制时聚焦关闭按钮），confirm 初始聚焦默认 OK；Tab/
   Shift-Tab 在模态停靠点内循环，方向键几何导航、Enter/Space 走统一激活，
@@ -108,9 +110,8 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 仍缺：
 
-- 菜单暂无 action 项不入焦点链（尚未区分禁用项与分组标签），子菜单
-  Left/Right 与 printable typeahead 未实现；菜单/popover/模态已共用 Ui
-  焦点停靠点与作用域机制。
+- 菜单尚无子菜单 Left/Right 与嵌套菜单；菜单/popover/模态已共用 Ui
+  焦点停靠点与作用域机制，disabled/label-only/typeahead 已区分。
 
 ## 4. 输入状态（第一批）
 

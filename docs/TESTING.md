@@ -168,9 +168,11 @@
   消失时清理焦点、tabs/segmented roving focus 与鼠标点击聚焦、默认/取消按钮
   与焦点激活优先、文本框消费 Enter 优先、锚点式 popover 的视口内定位、
   focus_trap popover 的首焦点/循环 Tab/Enter 激活/关闭恢复、菜单关闭恢复
-  焦点与焦点可见性、菜单打开聚焦首个 action 项、菜单 Up/Down 线性循环
-  跳过无 action 项与回绕、Home/End、Enter 激活、Tab 关闭菜单并把焦点交回
-  base Tab 导航、菜单焦点项自动滚入可见区、布局调试覆盖层遵守当前裁剪
+  焦点与焦点可见性、菜单打开聚焦首个可聚焦项、菜单 Up/Down 线性循环
+  跳过 label-only 项与回绕、disabled 项可聚焦但 Enter 不激活、Home/End、
+  Enter 激活、文本键 label 前缀循环 typeahead（ASCII 大小写不敏感）、Tab
+  关闭菜单并把焦点交回 base Tab 导航、菜单焦点项自动滚入可见区、
+  布局调试覆盖层遵守当前裁剪
   并产生绘制图元、滚动调试覆盖层产生绘制图元；另验证 modal/menu 打开时
   取消活动按压（`has_active()` 与 held 状态），底层控件在覆盖层关闭后
   不会接收残留释放；模态焦点测试覆盖 generic modal 打开聚焦首个 body

@@ -32,6 +32,38 @@ namespace libliui::ui {
         return true;
     }
 
+    static bool menu_separator(const MenuItem &item) {
+        return item.label.empty() && !item.action;
+    }
+
+    static bool menu_focusable(const MenuItem &item) {
+        return !menu_separator(item) && (item.disabled || item.action != nullptr);
+    }
+
+    static bool menu_activatable(const MenuItem &item) {
+        return !item.disabled && item.action != nullptr;
+    }
+
+    static bool ascii_prefix(std::string_view label, std::string_view prefix) {
+        if (prefix.empty() || prefix.size() > label.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < prefix.size(); ++i) {
+            unsigned char a = static_cast<unsigned char>(label[i]);
+            unsigned char b = static_cast<unsigned char>(prefix[i]);
+            if (a >= 'A' && a <= 'Z') {
+                a = static_cast<unsigned char>(a + ('a' - 'A'));
+            }
+            if (b >= 'A' && b <= 'Z') {
+                b = static_cast<unsigned char>(b + ('a' - 'A'));
+            }
+            if (a != b) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void Ui::focus_keys() {
         std::vector<Focusable> scoped_stops;
         const std::vector<Focusable> *stops = &prev_focusables_;
@@ -193,6 +225,35 @@ namespace libliui::ui {
                 redraw_ = consumed_ = true;
                 k = in_->keys.erase(k);
                 continue;
+            }
+            if (menu_focus_scope_ && !k->text.empty()) {
+                const auto focus_index = current_index();
+                const std::size_t total = stops->size();
+                const std::size_t start =
+                    focus_index ? (*focus_index + 1) % total : 0;
+                bool matched = false;
+                for (std::size_t step = 0; step < total && !matched; ++step) {
+                    const Id candidate =
+                        (*stops)[(start + step) % total].id;
+                    for (std::size_t i = 0; i < menu_.size(); ++i) {
+                        if (!menu_focusable(menu_[i]) ||
+                            id(0x6d656e75ull + i) != candidate) {
+                            continue;
+                        }
+                        if (ascii_prefix(menu_[i].label, k->text)) {
+                            focus = candidate;
+                            focus_visible_ = true;
+                            activate_pending_ = false;
+                            redraw_ = consumed_ = true;
+                            matched = true;
+                        }
+                        break;
+                    }
+                }
+                if (matched) {
+                    k = in_->keys.erase(k);
+                    continue;
+                }
             }
             ++k;
         }
@@ -1127,9 +1188,6 @@ namespace libliui::ui {
         const Theme &t = *theme_;
         const TextStyle st = t.style(type::label, t.text);
         constexpr float item_h = 34, sep_h = 9, pad = 6;
-        auto is_sep = [](const MenuItem &m) {
-            return m.label.empty() && !m.action;
-        };
         const bool has_icons = std::ranges::any_of(menu_, [](const MenuItem &m) {
             return !m.icon.empty();
         });
@@ -1137,7 +1195,7 @@ namespace libliui::ui {
         float w = 0, h = pad * 2;
         for (auto &m : menu_) {
             w = std::max(w, p_->measure(m.label, st) + (m.submenu || m.checked ? 18.f : 0.f));
-            h += is_sep(m) ? sep_h : item_h;
+            h += menu_separator(m) ? sep_h : item_h;
         }
         const float max_h = std::max(item_h + pad * 2, height - 8.f);
         const bool scrollable = h > max_h;
@@ -1171,7 +1229,7 @@ namespace libliui::ui {
             float off = scrollable ? begin_scroll(scroll_id, view, h - pad * 2) : 0.f;
             if (open) {
                 for (size_t i = 0; i < menu_.size(); ++i) {
-                    if (menu_[i].action && id(0x6d656e75ull + i) == focus) {
+                    if (menu_focusable(menu_[i]) && id(0x6d656e75ull + i) == focus) {
                         focus_in_menu = true;
                         break;
                     }
@@ -1182,19 +1240,20 @@ namespace libliui::ui {
             float iy = view.y - off;
             for (size_t i = 0; i < menu_.size(); ++i) {
                 auto &m = menu_[i];
-                if (is_sep(m)) {
+                if (menu_separator(m)) {
                     p_->hairline({r.x + 10, iy + 4, r.w - 20 - (scrollable ? 6.f : 0.f), 1}, t.line());
                     iy += sep_h;
                     continue;
                 }
                 Rect row{r.x + pad, iy, r.w - pad - right_inset, item_h};
                 const Id item = id(0x6d656e75ull + i);
-                const bool actionable = open && m.action != nullptr;
-                auto it = interact(item, row, actionable, actionable, false);
-                if (it.hovered) {
+                const bool focusable = open && menu_focusable(m);
+                const bool actionable = open && menu_activatable(m);
+                auto it = interact(item, row, focusable, actionable, false);
+                if (it.hovered && actionable) {
                     cursor = wl::Cursor::pointer;
                 }
-                if (actionable) {
+                if (focusable) {
                     any_menu_stop = true;
                     if (first_menu_stop == 0) {
                         first_menu_stop = item;
@@ -1202,13 +1261,16 @@ namespace libliui::ui {
                 }
                 const bool kb_sel = open && focus == item && focus_visible_;
                 const float hot =
-                    kb_mode ? 0.f : anim_zero(item, it.hovered ? 1.f : 0.f, pace::snap);
+                    (kb_mode || m.disabled)
+                        ? 0.f
+                        : anim_zero(item, it.hovered ? 1.f : 0.f, pace::snap);
                 if (kb_sel || hot > 0) {
                     p_->rect(row, (m.danger ? t.danger.with_alpha(0.12f) : t.fill(1.35f)).with_alpha(kb_sel ? 1.f : hot), t.radius_s());
                 }
-                Color fg = m.danger ? t.danger : t.text;
+                Color fg = m.danger ? t.danger : m.disabled ? t.faint() : t.text;
                 if (!m.icon.empty()) {
-                    p_->icon(m.icon, {row.x + 10, row.y + (row.h - 16) / 2, 16, 16}, m.danger ? t.danger : t.text_dim);
+                    p_->icon(m.icon, {row.x + 10, row.y + (row.h - 16) / 2, 16, 16},
+                             m.disabled ? t.faint() : m.danger ? t.danger : t.text_dim);
                 }
                 const float trail = m.submenu || m.checked ? 26.f : 12.f;
                 p_->text_in({row.x + text_x, row.y, std::max(0.f, row.w - text_x - trail), row.h}, m.label, {.size = st.size, .color = fg});
@@ -1218,7 +1280,9 @@ namespace libliui::ui {
                     p_->icon("check", {row.right() - 24, row.y + (row.h - 16) / 2, 16, 16}, t.accent);
                 }
                 if (it.clicked) {
-                    chosen = std::move(m.action);
+                    if (actionable) {
+                        chosen = std::move(m.action);
+                    }
                 }
                 iy += item_h;
             }

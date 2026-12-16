@@ -500,6 +500,15 @@
   （https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/ ）：打开时焦点进入
   模态内、Tab/Shift+Tab 在模态内循环、Escape 关闭；确认对话框可初始聚焦 OK。
   本实现对齐这些行为；尚无 AT-SPI 桥接。CTest 仍 dev 16 项、static 18 项。
+- 2026-12-16：菜单 ARIA 细节：MenuItem 增加 disabled；label-only 且未标
+  disabled 的菜单项不进入焦点链，disabled 项登记为可聚焦但不可激活的停靠点，
+  初始焦点与 Up/Down/Home/End/typeahead 可到达，Enter/Space 与鼠标点击都
+  不执行 action；菜单文本键按 label 前缀从当前焦点之后循环匹配（ASCII
+  大小写不敏感，UTF-8 字节前缀精确）；菜单项绘制对 disabled 降权且不显示
+  hover 高亮。旧的有 action 才入焦点链/只跳过无 action 项逻辑被替换。
+  ui.focus 覆盖 disabled 聚焦不可激活、label-only 跳过、typeahead 大小写
+  与循环。剩余菜单子菜单 Left/Right 与嵌套菜单；CTest 仍 dev 16 项、
+  static 18 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

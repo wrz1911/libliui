@@ -36,8 +36,9 @@
   打开时聚焦首个停靠点，关闭后恢复原焦点与焦点可见性；
 - [x] 菜单、popover、模态关闭后的焦点恢复语义：打开时保存焦点与可见性，
   关闭时恢复；
-- [x] 菜单焦点模型接入 Ui popup 焦点停靠点：打开时聚焦首个带 action 的
-  菜单项，Up/Down 线性循环并跳过无 action 项，Home/End 到首尾，
+- [x] 菜单焦点模型接入 Ui popup 焦点停靠点：打开时聚焦首个可聚焦菜单项，
+  Up/Down 线性循环（跳过无 action 且未标 disabled 的 label-only 项），
+  Home/End 到首尾，
   Enter/Space 走统一激活路径；Tab 关闭菜单并把焦点交回 base 继续，
   Escape/外部点击/动作选择关闭并恢复打开前的焦点与可见性；
 - [x] 模态焦点作用域：modal 层焦点停靠点形成作用域，打开聚焦首个 body
@@ -45,8 +46,10 @@
   Shift-Tab 在模态停靠点内循环，方向键几何导航、Enter/Space 走统一激活，
   通用焦点环按 focus-visible 绘制；Escape、背景点击或关闭按钮关闭并恢复
   打开前焦点与可见性；
-- [ ] 菜单 ARIA 细节：disabled 项可聚焦不可激活、子菜单 Left/Right 与
-  printable typeahead；
+- [x] 菜单 ARIA 细节：`MenuItem::disabled` 项进入焦点链但不可激活，label-only
+  项不进入焦点链；可打印文本键按 label 前缀循环匹配（ASCII 大小写不敏感，
+  UTF-8 字节前缀精确）；
+- [ ] 菜单子菜单 Left/Right 与嵌套菜单；
 - [x] radiogroup/roving focus：tabs/segmented 单一 Tab 停靠点、方向键/Home/End、
   鼠标点击聚焦；
 - [x] 默认按钮、取消语义与 Enter/Escape：base 层 `default_button` / `cancel_button`；

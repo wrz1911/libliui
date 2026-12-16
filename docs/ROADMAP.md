@@ -126,12 +126,13 @@
 - [x] 物理像素 hairline：Painter::hairline 1x–2x 单物理像素，菜单分隔器接入；
 - [x] 滚动调试覆盖层：debug_scroll 绘制可见区/当前与目标偏移/滚轮目标；
 - [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
-- [x] 菜单焦点模型接入 Ui popup 焦点停靠点：打开聚焦首个带 action 项、
+- [x] 菜单焦点模型接入 Ui popup 焦点停靠点：打开聚焦首个可聚焦项、
   Up/Down 线性循环、Home/End、Enter/Space 激活、Tab 关闭并移出焦点；
 - [x] 模态焦点作用域：打开聚焦首个 body 控制、confirm 默认聚焦 OK、
   Tab/方向键/Enter/Space 在同层停靠点内、通用模态焦点环、关闭恢复；
-- [ ] 菜单 disabled 项可聚焦不可激活、子菜单与 printable typeahead 等
-  ARIA 细节；
+- [x] 菜单 ARIA 细节：disabled 项可聚焦不可激活、label-only 项不进入焦点
+  链、文本键 label 前缀循环 typeahead；
+- [ ] 菜单子菜单 Left/Right 与嵌套菜单；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，

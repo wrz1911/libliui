@@ -153,10 +153,11 @@ namespace libliui::ui {
     struct MenuItem {
         std::string icon;
         std::string label;
-        std::move_only_function<void()> action; // empty = separator
+        std::move_only_function<void()> action; // empty + empty label = separator
         bool danger = false;
         bool submenu = false;
         bool checked = false; // a trailing check marks the current choice, so the icon keeps saying what the item is
+        bool disabled = false; // focusable in the menu, but cannot be activated
     };
 
     // Immediate-mode UI: widgets are functions called every frame; per-widget state lives in maps keyed by Id.
