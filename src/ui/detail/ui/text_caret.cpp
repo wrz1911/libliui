@@ -47,9 +47,18 @@ struct Layout {
     text::bidi::VisualLine line;
     std::vector<Range> ranges;
 
-    std::size_t target_run(std::size_t byte) const {
+    std::size_t target_run(std::size_t byte, CaretAffinity affinity) const {
         if (line.runs.empty()) {
             return 0;
+        }
+        if (affinity == CaretAffinity::previous && byte > 0) {
+            const std::size_t previous = byte - 1;
+            for (std::size_t i = 0; i < line.runs.size(); ++i) {
+                if (previous < line.runs[i].end) {
+                    return i;
+                }
+            }
+            return line.runs.size() - 1;
         }
         if (byte >= line.runs.back().end) {
             return line.runs.size() - 1;
@@ -164,34 +173,47 @@ struct Layout {
         return start;
     }
 
-    float boundary_x(std::size_t byte) const {
+    float boundary_x(std::size_t byte, CaretAffinity affinity) const {
         if (line.runs.empty()) {
             return 0.0f;
         }
-        return x_in_run(target_run(byte), byte);
+        return x_in_run(target_run(byte, affinity), byte);
     }
 };
 
 } // namespace
 
-float x_at(const text::Shaped &shaped, std::string_view text, std::size_t byte) {
+float x_at(const text::Shaped &shaped, std::string_view text, std::size_t byte,
+           CaretAffinity affinity) {
     const Layout layout(shaped, text);
-    return layout.boundary_x(byte);
+    return layout.boundary_x(byte, affinity);
 }
 
-std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x) {
+std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x,
+                      CaretAffinity *affinity) {
     if (text.empty()) {
+        if (affinity != nullptr) {
+            *affinity = CaretAffinity::next;
+        }
         return 0;
     }
     const Layout layout(shaped, text);
     std::size_t best = 0;
+    CaretAffinity best_affinity = CaretAffinity::next;
     float best_distance = std::numeric_limits<float>::infinity();
-    for (std::size_t byte = 0;;) {
-        const float boundary = layout.boundary_x(byte);
+    auto consider = [&](std::size_t byte, CaretAffinity candidate) {
+        const float boundary = layout.boundary_x(byte, candidate);
         const float distance = std::abs(boundary - x);
         if (distance < best_distance) {
             best = byte;
+            best_affinity = candidate;
             best_distance = distance;
+        }
+    };
+    for (std::size_t byte = 0;;) {
+        consider(byte, CaretAffinity::next);
+        if (byte > 0) {
+            consider(byte, CaretAffinity::previous);
         }
         if (byte >= text.size()) {
             break;
@@ -201,6 +223,9 @@ std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x
             break;
         }
         byte = next;
+    }
+    if (affinity != nullptr) {
+        *affinity = best_affinity;
     }
     return best;
 }

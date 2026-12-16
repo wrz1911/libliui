@@ -94,10 +94,20 @@ int main() {
         }
         bool okay = true;
         for (const std::size_t boundary : boundaries) {
-            const float x = libliui::ui::text_caret::x_at(shaped, text, boundary);
-            const std::size_t hit = libliui::ui::text_caret::offset_at(shaped, text, x);
-            if (!near(libliui::ui::text_caret::x_at(shaped, text, hit), x, 0.001f)) {
-                okay = false;
+            for (const auto affinity : {libliui::ui::CaretAffinity::next,
+                                        libliui::ui::CaretAffinity::previous}) {
+                if (affinity == libliui::ui::CaretAffinity::previous && boundary == 0) {
+                    continue;
+                }
+                const float x =
+                    libliui::ui::text_caret::x_at(shaped, text, boundary, affinity);
+                libliui::ui::CaretAffinity hit_affinity = libliui::ui::CaretAffinity::next;
+                const std::size_t hit =
+                    libliui::ui::text_caret::offset_at(shaped, text, x, &hit_affinity);
+                if (!near(libliui::ui::text_caret::x_at(shaped, text, hit, hit_affinity), x,
+                          0.001f)) {
+                    okay = false;
+                }
             }
         }
         return okay;
@@ -105,6 +115,48 @@ int main() {
     check(caret_roundtrips("abc") && caret_roundtrips("\xD7\x90\xD7\x91\xD7\x92") &&
               caret_roundtrips(bidi_mixed) && caret_roundtrips(bidi_rtl),
           "bidi caret visual boundary roundtrip");
+    const auto &bidi_rtl_shaped = shaper.shape(bidi_rtl);
+    const float rtl_previous =
+        libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl, 3,
+                                      libliui::ui::CaretAffinity::previous);
+    const float rtl_next =
+        libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl, 3,
+                                      libliui::ui::CaretAffinity::next);
+    const float rtl_previous_end =
+        libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl, 6,
+                                      libliui::ui::CaretAffinity::previous);
+    const float rtl_next_end =
+        libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl, 6,
+                                      libliui::ui::CaretAffinity::next);
+    check(rtl_previous > rtl_next && near(rtl_previous, rtl_previous_end, 0.001f) &&
+              near(rtl_next, rtl_next_end, 0.001f),
+          "bidi caret affinity selects previous or next visual run");
+    libliui::ui::CaretAffinity rtl_hit_affinity = libliui::ui::CaretAffinity::next;
+    const std::size_t rtl_hit_previous =
+        libliui::ui::text_caret::offset_at(bidi_rtl_shaped, bidi_rtl, rtl_previous,
+                                           &rtl_hit_affinity);
+    check(rtl_hit_previous == 3 &&
+              rtl_hit_affinity == libliui::ui::CaretAffinity::previous,
+          "bidi caret hit reports previous-run affinity");
+    rtl_hit_affinity = libliui::ui::CaretAffinity::previous;
+    const std::size_t rtl_hit_next =
+        libliui::ui::text_caret::offset_at(bidi_rtl_shaped, bidi_rtl, rtl_next,
+                                           &rtl_hit_affinity);
+    check(rtl_hit_next == 3 && rtl_hit_affinity == libliui::ui::CaretAffinity::next,
+          "bidi caret hit reports next-run affinity");
+    check(near(libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl, 0,
+                                             libliui::ui::CaretAffinity::previous),
+               libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl, 0,
+                                             libliui::ui::CaretAffinity::next),
+               0.001f) &&
+              near(libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl,
+                                                 bidi_rtl.size(),
+                                                 libliui::ui::CaretAffinity::previous),
+                   libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl,
+                                                 bidi_rtl.size(),
+                                                 libliui::ui::CaretAffinity::next),
+                   0.001f),
+          "bidi caret affinity falls back at text edges");
     check(caret_roundtrips("a\xCC\x81") &&
               caret_roundtrips(
                   "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D"

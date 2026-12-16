@@ -128,8 +128,8 @@
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键、CJK 文本插入/选择/删除与词边界、运行时图标注册后的
   SVG 栅格化、grapheme 边界（组合音标/ZWJ/旗帜/CRLF）与按 grapheme 的
-  TextEdit 光标/删除、floor/ceil、选词与逻辑段落选择、同长度不同内容的
-  grapheme 缓存失效；
+  TextEdit 光标/删除、floor/ceil、选词与逻辑段落选择、TextEdit 光标/锚点
+  亲和保存与插入/全选更新、同长度不同内容的 grapheme 缓存失效；
   另有 70 KiB 文本重用/同长度 CRLF 变化失效、300 KiB 超过边界上限时仍正确
   分段的用例；bidi 覆盖 ASCII、希伯来、拉丁/希伯来/数字混合的 run 与视觉
   顺序、中性文本默认 LTR、强制基方向与空行；
@@ -151,7 +151,8 @@
   `ui.measure` 还比较混合/希伯来文本的 Shaper glyph run 顺序与 bidi 视觉
   run 顺序；
   `ui.measure` 的 bidi 光标测试覆盖纯 LTR/RTL 与混合文本的 grapheme 边界
-  视觉往返、跨 run 光标顺序、整行选区合并与跨视觉 run 选区拆分；
+  视觉往返、previous/next 亲和映射与命中输出、端点回退、跨 run 光标顺序、
+  整行选区合并与跨视觉 run 选区拆分；
   还用合成单字形 LTR/RTL ligature 验证 shaping cluster 内插值，以及真实
   组合音标（a + combining acute）和 ZWJ 家庭 emoji 的光标边界往返；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、

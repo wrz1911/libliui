@@ -97,6 +97,8 @@ namespace libliui::ui {
         }
         anchor = libliui::text::grapheme::floor(text, a);
         cursor = libliui::text::grapheme::ceil(text, b);
+        anchor_affinity = CaretAffinity::next;
+        cursor_affinity = CaretAffinity::previous;
     }
 
     void TextEdit::select_paragraph(std::string_view text, size_t at) {
@@ -111,6 +113,8 @@ namespace libliui::ui {
         }
         anchor = start;
         cursor = end;
+        anchor_affinity = CaretAffinity::next;
+        cursor_affinity = CaretAffinity::previous;
     }
 
     void TextEdit::insert(std::string &text, std::string_view s, bool multiline) {
@@ -129,11 +133,13 @@ namespace libliui::ui {
         size_t at = lo();
         text.replace(at, hi() - at, clean);
         cursor = anchor = at + clean.size();
+        cursor_affinity = anchor_affinity = CaretAffinity::previous;
     }
 
     void TextEdit::erase(std::string &text, size_t from, size_t to) {
         text.erase(from, to - from);
         cursor = anchor = from;
+        cursor_affinity = anchor_affinity = CaretAffinity::next;
     }
 
     TextEdit::Key TextEdit::apply(std::string &text, const wl::KeyEvent &k, std::string &copied, bool multiline) {

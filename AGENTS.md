@@ -448,6 +448,14 @@
   应用传入的 action/title 不自动翻译。新增 ui.localization 测试覆盖回退、
   异常、clear、tabs/confirm 请求键；locale、消息目录、复数/格式化与公开
   UI 暴露留待完整本地化基础。CTest 现在 dev 16 项、static 18 项。
+- 2026-12-16：bidi 光标亲和：新增 CaretAffinity（previous/next）；
+  text_caret::x_at 默认按下一字符 run、previous 按前一字符 run 取视觉 x，
+  端点回退可用侧；offset_at 同时评估两种亲和并输出命中的亲和。TextEdit
+  保存 cursor/anchor 亲和，insert（previous）、全选/选词/段落（首 next、
+  尾 previous）、上下行命中与文本框点击/拖拽同步；caret/IME 位置使用光标
+  亲和（preedit/secret 用 next）。方向键仍按逻辑移动。ui.measure 覆盖混合
+  RTL run 边界的 prev>next、两边界同 x、命中亲和与端点回退；ui.core_state
+  覆盖 TextEdit 亲和保存/扩展/插入/全选。CTest 仍 dev 16 项、static 18 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

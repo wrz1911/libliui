@@ -168,12 +168,13 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - `text::Shaper` 现在按 bidi level 与字体分段，为每个分段设置 HarfBuzz 方向，
   最后按视觉 run 顺序组装 glyph；同一 level run 内的多个 face 段按方向排列；
   `ui.measure` 比较混合/希伯来文本的 glyph run 顺序与 bidi 视觉顺序；
-- `text_caret` 将逻辑 UTF-8 边界映射到视觉 x：光标落在包含下一个字符的
-  bidi run（文本末尾落在最后一个 run），命中测试选择最近的 grapheme 边界，
-  选区按 visual run 返回多个矩形并合并相邻区段；文本框的插入光标、上下行
-  preferred x、点击命中、选区和 preedit 下划线均改用该映射；
-  在两个方向相反的 run 的视觉边界上，两个逻辑边界可能共享同一视觉 x；
-  当前命中平局取较小逻辑字节，显式 caret affinity 与方向键视觉移动待补；
+- `text_caret` 将逻辑 UTF-8 边界映射到视觉 x：`CaretAffinity::next`
+  （默认）落在包含下一个字符的 bidi run，`previous` 落在前一个字符所在
+  run，端点自动回退可用侧；命中测试同时评估两种亲和并选最近 grapheme
+  边界，选区按 visual run 返回多个矩形并合并相邻区段；文本框的插入光标、
+  上下行 preferred x、点击命中、选区和 preedit 下划线均改用该映射；
+  `TextEdit` 保存 cursor/anchor 亲和，插入/选区/上下行移动同步；方向键
+  仍按逻辑移动，视觉方向键待补；
 - 当一个 shaping cluster 覆盖多个逻辑 grapheme 边界时，`text_caret` 在
   该字形组的视觉跨度内按逻辑 UTF-8 字节比例插值；LTR 从组左端向右，RTL
   从组右端向左。这是没有字体 ligature caret 数据时的近似；`ui.measure`
@@ -188,7 +189,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - 使用字体 ligature caret 数据精确放置复杂 grapheme 内光标；
-- bidi 视觉亲和/方向键移动与更完整的逐行视觉重排；
+- bidi 方向键视觉移动与更完整的逐行视觉重排；
 
 ## 6. 窗口状态与运行时缩放（第一批）
 

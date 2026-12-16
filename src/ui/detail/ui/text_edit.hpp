@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "wl/input.hpp"
+#include "ui/caret_affinity.hpp"
 
 namespace libliui::ui {
 
@@ -23,6 +24,8 @@ namespace libliui::ui {
     // Cursor and selection, as byte offsets on code point boundaries.
     struct TextEdit {
         size_t cursor = 0, anchor = 0;
+        CaretAffinity cursor_affinity = CaretAffinity::next;
+        CaretAffinity anchor_affinity = CaretAffinity::next;
 
         size_t lo() const {
             return cursor < anchor ? cursor : anchor;
@@ -39,14 +42,18 @@ namespace libliui::ui {
 
         // Keeps both ends inside text after it changed underneath.
         void clamp(std::string_view text);
-        void move(size_t to, bool extend) {
+        void move(size_t to, bool extend, CaretAffinity affinity = CaretAffinity::next) {
             cursor = to;
+            cursor_affinity = affinity;
             if (!extend) {
                 anchor = to;
+                anchor_affinity = affinity;
             }
         }
         void select_all(std::string_view text) {
             anchor = 0, cursor = text.size();
+            anchor_affinity = CaretAffinity::next;
+            cursor_affinity = CaretAffinity::previous;
         }
         void select_word(std::string_view text, size_t at);
         // Selects the logical paragraph containing at (between '\n' boundaries),

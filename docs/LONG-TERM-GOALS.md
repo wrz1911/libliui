@@ -89,7 +89,10 @@
 - [x] bidi 编辑映射：按 bidi run 计算光标视觉 x、最近 grapheme 命中与跨 run
   选区高亮；插入光标、上下行 preferred x、鼠标点击与 preedit 下划线均改用
   视觉 run 映射；
-- [ ] bidi 视觉亲和/方向键移动与更完整的逐行视觉重排；
+- [x] bidi 光标亲和：`CaretAffinity::previous/next` 在 run 边界选择前一或
+  后一字符所在 run 的视觉位置，端点回退可用侧；点击命中同时考虑两种亲和，
+  `TextEdit` 保存 cursor/anchor 亲和，插入/选区/上下行移动同步；
+- [ ] bidi 方向键视觉移动与更完整的逐行视觉重排；
 - [x] grapheme 边界缓存：≤64 KiB 使用精确内容缓存；超过 64 KiB 时用
   128 位内容指纹 + 长度缓存边界（单线程边界上限 256K）；文本更大或边界
   超限时退化为重新分段；内容变化自动失效；

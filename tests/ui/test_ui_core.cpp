@@ -84,6 +84,28 @@ int main() {
     check(edit.selection(text) == "abc,", "text edit selection");
     edit.erase(text, edit.lo(), edit.hi());
     check(text == " def", "text edit erase");
+    TextEdit affinity_edit;
+    affinity_edit.move(3, false, CaretAffinity::previous);
+    check(affinity_edit.cursor == 3 &&
+              affinity_edit.cursor_affinity == CaretAffinity::previous &&
+              affinity_edit.anchor_affinity == CaretAffinity::previous,
+          "text edit move stores caret affinity");
+    affinity_edit.move(4, true, CaretAffinity::next);
+    check(affinity_edit.anchor == 3 && affinity_edit.anchor_affinity == CaretAffinity::previous &&
+              affinity_edit.cursor == 4 && affinity_edit.cursor_affinity == CaretAffinity::next,
+          "text edit extend keeps anchor affinity");
+    std::string affinity_text = "abc";
+    affinity_edit.move(1, false, CaretAffinity::next);
+    affinity_edit.insert(affinity_text, "X");
+    check(affinity_text == "aXbc" && affinity_edit.cursor == 2 &&
+              affinity_edit.cursor_affinity == CaretAffinity::previous &&
+              affinity_edit.anchor_affinity == CaretAffinity::previous,
+          "insert anchors caret to previous text");
+    affinity_edit.select_all(affinity_text);
+    check(affinity_edit.anchor == 0 && affinity_edit.cursor == affinity_text.size() &&
+              affinity_edit.anchor_affinity == CaretAffinity::next &&
+              affinity_edit.cursor_affinity == CaretAffinity::previous,
+          "select all uses edge affinities");
     check(word_left("abc def", 4) == 0, "word boundary left");
     check(word_right("abc def", 1) == 4, "word boundary right");
     check(char_boundary("a\xE4\xB8\xAD", 2) == 1, "utf8 char boundary");

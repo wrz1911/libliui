@@ -120,6 +120,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-76 | 指针/焦点/模态状态表：模态与菜单 open/close 取消 active 按压；菜单/模态/弹层/禁用的指针键盘路由与焦点保存恢复集中记录到 docs/INPUT-STATE.md，ui.focus 补取消按压断言 | 关闭“点击、焦点、指针模态状态表”待办，避免覆盖层切换后残留按压；A-22/B-17 输入基础 |
 | B-77 | 多输出 DPI 集成测试：KWin `--output-count 2` + 每输出 scale，KWin scripting API 的 `workspace.sendClientToScreen` 把全屏窗口移动到另一 DPI 输出；验证 scale/逻辑宽度/布局列数/图集高度更新 | 验证跨输出 DPI 的窗口状态与重新渲染链路；A-22/B-17 HiDPI 基础 |
 | B-78 | UI 文案翻译钩子：Ui 可注入 translator；translate 对无翻译器/空译/异常回退原键；内置 More/Close/Cancel 接入，应用 action/title 不自动翻译；locale/catalog/plural/format 留待公开 UI | 提供不依赖隐式 locale 的本地化基础，同时不提前冻结公开 UI API；A-22/B-17 工程基础 |
+| B-79 | bidi 光标亲和：CaretAffinity::previous/next 在 run 边界按前后字符所在 run 定位；命中同时评估两种亲和并返回；TextEdit 保存端点亲和，文本框点击/拖拽/上下行使用；方向键视觉移动仍未实现 | 解决混合方向文本 run 边界的根光标位置歧义，并避免命中跳错视觉位置；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 
