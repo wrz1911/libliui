@@ -143,6 +143,25 @@ public:
             handle_, title.data(), static_cast<std::uint32_t>(title.size())));
     }
 
+    [[nodiscard]] std::expected<void, Error> set_app_id(std::string_view app_id) const {
+        if (app_id.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_window_set_app_id(
+            handle_, app_id.empty() ? nullptr : app_id.data(),
+            static_cast<std::uint32_t>(app_id.size())));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    request_activation(std::string_view token = {}) const {
+        if (token.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_window_request_activation(
+            handle_, token.empty() ? nullptr : token.data(),
+            static_cast<std::uint32_t>(token.size())));
+    }
+
     [[nodiscard]] std::expected<WindowState, Error> state() const {
         libliui_core_window_state c_state{};
         c_state.struct_size = sizeof(c_state);

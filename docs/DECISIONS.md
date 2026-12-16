@@ -87,6 +87,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-43 | 嵌套滚动滚轮/触控板路由：按上一帧滚动容器的层、深度、父链选择最内层可滚动目标，到达边界后向父容器冒泡；触控屏滚动仍待输入层支持 | 让嵌套滚动输入符合层级，A-22/B-17 输入/滚动基础 |
 | B-44 | 多击与段落选择：自动 click count 上限扩至 4；单行三击以上全选；多行三击选当前显示行、四击及以上用 TextEdit::select_paragraph 选逻辑段落（按 '\n' 划分，不含行尾换行） | 补全多击层级与段落选择语义；A-22/B-17 文本/输入基础 |
 | B-45 | 最小命中目标：Item::hit_target 与 with_hit_target 标记交互项，flow/grid 及测量版本把目标并入最小宽高；网格测量使用提升后的 cell 宽度；非交互内容不标记 | 让交互项在布局约束下自动保持最小命中目标；A-22/B-17 布局/可达性基础 |
+| B-46 | 公开窗口 app id/激活：新增 set_app_id 与 request_activation；app id 经 xdg_toplevel 在映射后也可更新，激活支持已有 token 或按最近输入 serial 申请，缺少协议返回 UNSUPPORTED；不扩展 window desc 结构 | 补齐公共窗口身份/激活入口并保持既有 C ABI 布局；A-22/B-17 窗口基础 |
 
 ## 3. 继承自 Lyren
 

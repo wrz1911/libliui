@@ -75,6 +75,11 @@ namespace libliui::wl {
         }
 
         void set_title(const std::string &title);
+        // Application id advertised through xdg_toplevel.set_app_id; may be
+        // changed after mapping (reverse-DNS desktop-entry id recommended).
+        void set_app_id(const std::string &app_id);
+        // Whether the compositor advertised xdg_activation_v1.
+        bool activation_supported() const;
         // Minimum content size (logical px); zero on both axes removes the constraint.
         void set_min_size(int width, int height);
         // Shadow margin and the band outside the geometry that still resizes (logical px); only used with CSD.

@@ -154,6 +154,27 @@ libliui_core_window_set_title(libliui_core_window *window,
                                uint32_t utf8_length);
 
 /*
+ * Replaces the xdg_toplevel application id. Reverse-DNS desktop-entry ids are
+ * recommended. xdg-shell allows updating it after the window is mapped.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_app_id(libliui_core_window *window,
+                               const char *utf8,
+                               uint32_t utf8_length);
+
+/*
+ * Requests activation through xdg_activation_v1. When token/token_length are
+ * empty, the library asks the compositor for a token using the latest input
+ * serial; otherwise the supplied token is passed to the activate request.
+ * Returns LIBLIUI_RESULT_UNSUPPORTED when the compositor lacks xdg_activation.
+ * Must run on the event-loop thread.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_request_activation(libliui_core_window *window,
+                                       const char *token,
+                                       uint32_t token_length);
+
+/*
  * Queries the current compositor state. out->struct_size must be set to
  * sizeof(libliui_core_window_state); fields beyond the caller's struct_size
  * are not written. Must run on the application's event-loop thread.

@@ -72,6 +72,8 @@ int main(void) {
     libliui_core_window_state window_state = {.struct_size = sizeof(window_state)};
     CHECK(libliui_core_window_get_state(NULL, &window_state) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_get_state(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_app_id(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_request_activation(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_min_size(NULL, 0, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_size(NULL, 320, 240) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_minimize(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);

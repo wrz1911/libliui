@@ -93,6 +93,14 @@ namespace libliui::wl {
         xdg_toplevel_set_title(toplevel_, title.c_str());
     }
 
+    void Window::set_app_id(const std::string &app_id) {
+        xdg_toplevel_set_app_id(toplevel_, app_id.c_str());
+    }
+
+    bool Window::activation_supported() const {
+        return display_.activation != nullptr;
+    }
+
     void Window::set_min_size(int width, int height) {
         xdg_toplevel_set_min_size(toplevel_, std::max(0, width), std::max(0, height));
     }

@@ -145,16 +145,25 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   `toggle_maximize`、`set_fullscreen` 提供公共操作入口；
 - 移除了内部窗口构造时硬编码的 720×480 最小尺寸，默认不设最小尺寸；
 - C++26 封装推出 `WindowState`、`Window::Callbacks::state` 和对应方法。
+- 公共 C API 与 C++26 封装新增 `set_app_id`：更新 xdg_toplevel 的应用标识，
+  建议使用反向 DNS 桌面条目 id；xdg-shell 允许窗口映射后更新；
+- 新增 `request_activation`：可传入已有 activation token，或留空由库用最近
+  输入 serial 向 compositor 申请 token；compositor 未提供 xdg_activation 时
+  返回 `LIBLIUI_RESULT_UNSUPPORTED`；启动时读取 `XDG_ACTIVATION_TOKEN` 的
+  行为保留。
 
 实测：KWin 虚拟会话中 `core.window_state --require-wayland` 的 1x 和
 `--expect-scale 1.5` 均退出码 0；state 回调收到初始 configure，scale 与
 compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_state 返回
 请求的逻辑尺寸。无 Wayland 的普通 CTest 中该测试打印 SKIP 并成功返回。
+同一测试在 KWin 虚拟会话设置 app id 并请求激活；`WAYLAND_DEBUG` 确认出现
+`xdg_toplevel.set_app_id("org.libliui.core.window-state-test")` 和
+`xdg_activation_v1.activate("kwin-1", wl_surface...)` 请求。
 
 仍缺：
 
 - 运行时 scale 变化的动态自动化验证和多输出不同 DPI；
-- app id、激活 token、窗口图标、CSD 外观控制；
+- 窗口图标、CSD 外观控制；
 - tiled 状态和最大化/全屏恢复的完整行为测试；
 - 应用级 re-layout/重新栅格化策略仍由上层实现。
 

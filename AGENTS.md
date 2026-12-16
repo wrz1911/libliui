@@ -203,6 +203,16 @@
   宽度）；预览按钮行改用新标记，手动开关/滑块尺寸调整到 28。核实行高 token
   已覆盖 field/area 并关闭对应清单项。ui.layout 补 flow/grid/measured 自动
   命中目标测试。ctest 9/9。
+- 2026-12-16：公开窗口 app id/激活接口：新增 `set_app_id` 与
+  `request_activation`（C ABI + C++26）；app id 经 xdg_toplevel 更新，激活可用
+  已有 token 或用最近输入 serial 申请。调研结论：xdg-shell 允许映射后更新
+  app_id（反向 DNS 约定），xdg-activation 的 token 可用最近输入 serial/seat
+  或由调用方传入；无 xdg_activation 时返回 UNSUPPORTED。来源：
+  https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/protocols/xdg-shell.xml
+  与
+  https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/xdg-activation/xdg-activation-v1.xml
+  。KWin 虚拟会话用 WAYLAND_DEBUG 确认新 app id 的 xdg_toplevel.set_app_id
+  与 xdg_activation_v1.activate 请求；C ABI 补非法参数检查。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

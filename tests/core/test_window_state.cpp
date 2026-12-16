@@ -24,6 +24,8 @@ struct Results {
     bool min_size = false;
     bool set_size = false;
     bool toggle_maximize = false;
+    bool app_id = false;
+    bool activation = false;
     std::optional<WindowState> state;
 };
 
@@ -71,6 +73,11 @@ int main(int argc, char **argv) {
         results.min_size = window_ptr->set_min_size(256, 160).has_value();
         results.set_size = window_ptr->set_size(420, 260).has_value();
         results.toggle_maximize = window_ptr->toggle_maximize().has_value();
+        results.app_id = window_ptr->set_app_id("org.libliui.core.window-state-test").has_value();
+        const auto activation = window_ptr->request_activation();
+        results.activation = activation.has_value() ||
+                             (!activation.has_value() &&
+                              activation.error().code == LIBLIUI_RESULT_UNSUPPORTED);
         const auto state = window_ptr->state();
         if (state) {
             results.state = *state;
@@ -99,6 +106,8 @@ int main(int argc, char **argv) {
     CHECK(results.min_size);
     CHECK(results.set_size);
     CHECK(results.toggle_maximize);
+    CHECK(results.app_id);
+    CHECK(results.activation);
     CHECK(results.state.has_value());
     if (results.state) {
         CHECK(results.state->width == 420);
