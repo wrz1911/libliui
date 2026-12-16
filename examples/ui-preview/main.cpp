@@ -26,6 +26,8 @@
 #include "text/shaper.hpp"
 #include "ui/layout.hpp"
 #include "ui/painter.hpp"
+#include "ui/pointer_input.hpp"
+#include "ui/tablet_pointer.hpp"
 #include "ui/theme.hpp"
 #include "ui/touch_pointer.hpp"
 #include "ui/ui.hpp"
@@ -191,6 +193,8 @@ int main(int argc, char **argv) {
         Painter painter{atlas, shaper, fonts};
         Ui ui;
         ui::TouchPointer touch_pointer;
+        ui::PointerInput pointer_input;
+        ui::TabletPointer tablet_pointer;
         std::unique_ptr<ui::a11y::AtspiBridge> atspi;
         if (atspi_requested) {
             ui.set_accessibility_enabled(true);
@@ -251,7 +255,20 @@ int main(int argc, char **argv) {
                         schedule_render();
                     }
                 },
-            .pointer = [&](const wl::PointerEvent &) {},
+            .pointer =
+                [&](const wl::PointerEvent &event) {
+                    wl::PointerEvent local = event;
+                    if (window) {
+                        const float margin = static_cast<float>(window->margin());
+                        local.x -= margin;
+                        local.y -= margin;
+                    }
+                    pointer_input.on_pointer(local);
+                    dirty = true;
+                    if (window && schedule_render) {
+                        schedule_render();
+                    }
+                },
             .key =
                 [&](const wl::KeyEvent &event) {
                     if (event.pressed && event.keysym == XKB_KEY_Escape) {
@@ -269,6 +286,20 @@ int main(int argc, char **argv) {
                         local.y -= margin;
                     }
                     touch_pointer.on_touch(local);
+                    dirty = true;
+                    if (window && schedule_render) {
+                        schedule_render();
+                    }
+                },
+            .tablet =
+                [&](const wl::TabletEvent &event) {
+                    wl::TabletEvent local = event;
+                    if (window) {
+                        const float margin = static_cast<float>(window->margin());
+                        local.x -= margin;
+                        local.y -= margin;
+                    }
+                    tablet_pointer.on_tablet(local);
                     dirty = true;
                     if (window && schedule_render) {
                         schedule_render();
@@ -334,8 +365,10 @@ int main(int argc, char **argv) {
             painter.rect(right, light.surface, light.radius_window(0.0f), light.line(1.2f), 1.0f);
 
             input.actions.clear();
-            input.mods = 0;
+            input.mods = display.input ? display.input->mods() : 0;
             touch_pointer.apply(input);
+            pointer_input.apply(input);
+            tablet_pointer.apply(input);
             ui.begin(painter, dark, w, h, std::chrono::duration<double>(std::chrono::steady_clock::now() - epoch).count(), input);
             draw_panel(ui, dark, left, ui.id("left"), left_state, "Dark · Obsidian", true);
             draw_panel(ui, light, right, ui.id("right"), right_state, "Light · Paper", false);

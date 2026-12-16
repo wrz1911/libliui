@@ -158,7 +158,12 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   `libliui_core_window_callbacks.tablet` 与 C++ `Callbacks::tablet`；事件含
   tool id/type、serial、窗口内容坐标、压力/距离/倾斜/旋转/slider/wheel/
   button；若 compositor 在已有 focus 时直接发 proximity_in，先向旧 focus
-  补 proximity_out。pad（ring/strip/dial）与 UI 层笔输入映射待补；
+  补 proximity_out。pad（ring/strip/dial）待补；
+- UI 指针/数位板适配器：`ui::PointerInput` 将 enter/leave、按放、滚轮与
+  动作为 `FrameInput` 字段/动作；取消的 release 会放弃待处理 press 并
+  清除 left_down，不合成点击；`ui::TabletPointer` 将 proximity、tip、
+  motion、pressure 映射为 hover、左键按压/释放和 `FrameInput::pressure`；
+  预览的 `Callbacks::pointer`/`tablet` 已减去 CSD 边距并接入适配器；
 - 嵌套滚动容器的滚轮/触控板输入按层优先、深度优先选择最内层，内层到达
   滚动边界时冒泡给父容器；弹层/模态下的底层滚动不会被误选；
 - `Ui::debug_scroll` 对当前帧有布局的滚动容器绘制 view 轮廓、当前偏移线、

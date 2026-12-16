@@ -88,14 +88,28 @@ proximity 事件先进入该 tool 的 pending 队列，收到
 Linux 按钮代码，压力/距离、倾斜/旋转、slider、wheel 作为独立轴事件到达。
 当已有 focus 的工具又收到新的 `proximity_in` 时，Input 先向旧 focus 补发
 `proximity_out`；surface 销毁会清除对应 tool 的 focus 与 pending 事件。
-UI 层尚未把这些事件映射为控件交互，pad（ring/strip/dial）也未实现。
+`ui::TabletPointer` 到 `FrameInput` 的映射见下一节；pad（ring/strip/dial）
+尚未实现。
 
-## 5. 明确不在本表内
+## 6. UI 指针与数位板适配器
+
+`ui::PointerInput` 把窗口内容坐标的 `wl::PointerEvent` 转换为
+`FrameInput`：enter/leave 维护 `inside`，左/右键按放追加
+`PointerAction`，左键状态写入 `left_down`，滚轮/触控板增量写入
+`scroll_x/scroll_y/wheel/scroll_stop`。当 release 带 core 的
+`cancelled` 标记（指针焦点丢失）时，适配器不追加 release 动作，移除同一帧
+尚未生效的对应 press，并清除 `left_down`，因此不会把焦点丢失误判为点击。
+`ui::TabletPointer` 把 proximity 映射为 hover、tip down/up 映射为左键
+press/release、motion 更新坐标、pressure 写入 `FrameInput::pressure`；
+proximity-out 会取消尚未生效的 tip press。工具侧按钮与 pad 仍通过 core
+事件/后续接口处理。
+
+## 7. 明确不在本表内
 
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，
   受 compositor 隐式收集约束；
 - 真实触控设备/compositor 路径的端到端验证；
-- 数位板/tablet、拖放；
+- 数位板 pad（ring/strip/dial）、拖放（tool 输入与 UI 笔/指针映射已在本表）；
 - 屏幕阅读器/AT-SPI 事件（见无障碍相关文档）。
 
 这些能力分别由输入状态后续项和公开 UI 边界跟踪；本表覆盖的是当前

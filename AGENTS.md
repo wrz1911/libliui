@@ -722,6 +722,14 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：UI 指针/数位板输入适配器：新增 `ui::PointerInput`
+  （enter/leave→inside、左右键按放→PointerAction、滚轮累计、cancel
+  release 丢弃同帧 press 且不点击）与 `ui::TabletPointer`
+  （proximity→hover、tip→左键、motion、pressure→FrameInput::pressure，
+  proximity-out 丢待处理 tip press）；FrameInput 增加 pressure 字段；
+  预览的 pointer/tablet 回调减去 CSD 边距并接入适配器，键盘 mods 从
+  display.input 同步。`ui.input` 增加两组适配器测试。CTest 仍 dev 17 项、
+  static 19 项。
 - 2026-12-17：数位板 tool 输入（tablet-v2）：Display 绑定
   `zwp_tablet_manager_v2`，Input 创建 tablet seat 并跟踪 tablet/tool；
   tool 事件按 tool 缓冲到 `zwp_tablet_tool_v2.frame`，统一填入 frame
@@ -947,6 +955,19 @@
     为后续若引入 subsurface 时的注意点。
   - tablet-v2 协议规定 tool/tablet 的 `removed` 事件后客户端必须销毁对象；
     本项目在 removed 回调中完成销毁，并在析构时清理仍然存活的代理。
+- 补充（Round 75，隐式 grab 与 leave 的客户端经验）：
+  - GTK 的修复/评审记录说明：隐式 grab 期间 pointer focus 仍可能离开
+    surface（例如 compositor 抢走输入或同客户端 surface 切换），客户端应
+    把先前的 active 状态视为失效：
+    [gtk!9956](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9956)、
+    [Debian #1151600](https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1151600&pow_referer=#1)；
+    本项目的 core Input 会先发带 cancelled 的合成 release 再发 leave，
+    `PointerInput` 据此不产生点击并清除 left_down/待处理 press。
+  - KWin 的拖拽结束记录指出 drag 结束时可能没有 pointer up：
+    [KWin!3592](https://invent.kde.org/plasma/kwin/-/merge_requests/3592/diffs#1)；
+    因此 UI 适配器依赖 leave/cancel 清理活动按压，而不是等待 release。
+  - 结论：这些是合法 compositor 行为，跨窗口显式捕获仍不能仅靠客户端 API
+    实现；真正跨窗口拖放需要后续基于 `wl_data_device`/DnD 的源与目标链路。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

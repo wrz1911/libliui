@@ -81,6 +81,7 @@ namespace libliui::ui {
         float x = -1, y = -1;
         bool inside = false; // pointer over the window geometry
         bool left_down = false;
+        float pressure = 0; // pen pressure when the source reports it; 0 otherwise
         uint32_t mods = 0;
         std::vector<PointerAction> actions;
         float scroll_x = 0, scroll_y = 0;

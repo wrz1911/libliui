@@ -193,7 +193,10 @@
   右键排除、平台显式 `double_click` 保留、连续点击计数 1–4、拖拽阈值
   （越界回返仍不点击）、小位移点击、嵌套滚动滚轮路由/边界冒泡，以及
   `ui::TouchPointer` 的单指 tap/drag/cancel（取消不点击）、同帧 tap、
-  第二指取消活动按压与双指质心滚动；
+  第二指取消活动按压与双指质心滚动；另覆盖 `ui::PointerInput` 的
+  enter/leave、press/motion/release 拖拽、滚轮、取消 release 不点击，以及
+  `ui::TabletPointer` 的 proximity/tip/motion/pressure 与 proximity-out
+  取消待处理 tip press；
 - `ui.graphics`（Wayland + Vulkan）：离屏渲染固定 640×360 UI 场景（控件、
   文本、图标、渐变、裁剪、圆弧、阴影、卡片），生成 32×18 分块平均 RGB
   签名并与基线比较；无 Wayland 时打印 SKIP；

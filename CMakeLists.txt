@@ -300,7 +300,9 @@ add_library(libliui_ui_internal STATIC
     src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/measure.cpp
     src/ui/detail/ui/motion.cpp
+    src/ui/detail/ui/pointer_input.cpp
     src/ui/detail/ui/shortcuts.cpp
+    src/ui/detail/ui/tablet_pointer.cpp
     src/ui/detail/ui/text_caret.cpp
     src/ui/detail/ui/text_box.cpp
     src/ui/detail/ui/text_edit.cpp

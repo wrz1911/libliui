@@ -6,12 +6,16 @@
 
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
+#include "ui/pointer_input.hpp"
+#include "ui/tablet_pointer.hpp"
 #include "ui/touch_pointer.hpp"
 #include "ui/ui.hpp"
 
 namespace {
 
 using libliui::wl::TouchEvent;
+using libliui::wl::PointerEvent;
+using libliui::wl::TabletEvent;
 
 int failures = 0;
 
@@ -240,6 +244,148 @@ int main() {
                              touch_event(TouchEvent::up, 12, 120.0f, 30.0f)});
     check(touch_scroll_ui.scroll_offset(2) > 0.0f,
           "touch scroll offset survives finger release");
+
+    Ui pointer_ui;
+    PointerInput pointer_input;
+    auto pointer_frame = [&](double now, std::initializer_list<PointerEvent> events) {
+        for (const PointerEvent &event : events) {
+            pointer_input.on_pointer(event);
+        }
+        FrameInput input;
+        pointer_input.apply(input);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        pointer_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        const auto result = pointer_ui.interact(1, touch_target);
+        pointer_ui.end();
+        return result;
+    };
+
+    const auto pointer_hover = pointer_frame(0.0, {
+        PointerEvent{.type = PointerEvent::enter, .x = 10.0f, .y = 10.0f},
+    });
+    check(pointer_hover.hovered, "pointer enter enters hover state");
+    const auto pointer_pressed = pointer_frame(0.1, {
+        PointerEvent{.type = PointerEvent::press, .x = 10.0f, .y = 10.0f,
+                     .button = BTN_LEFT},
+    });
+    check(pointer_pressed.pressed, "pointer press maps to a left press action");
+    const auto pointer_dragged = pointer_frame(0.2, {
+        PointerEvent{.type = PointerEvent::motion, .x = 100.0f, .y = 100.0f},
+    });
+    check(pointer_dragged.held && pointer_dragged.dragged,
+          "pointer motion while pressed drags");
+    const auto pointer_released = pointer_frame(0.3, {
+        PointerEvent{.type = PointerEvent::release, .x = 100.0f, .y = 100.0f,
+                     .button = BTN_LEFT},
+    });
+    check(pointer_released.released && pointer_released.dragged &&
+              !pointer_released.clicked,
+          "pointer release after a drag does not click");
+    (void)pointer_frame(0.4, {
+        PointerEvent{.type = PointerEvent::press, .x = 10.0f, .y = 10.0f,
+                     .button = BTN_LEFT},
+    });
+    const auto pointer_cancelled = pointer_frame(0.5, {
+        PointerEvent{.type = PointerEvent::release, .x = 10.0f, .y = 10.0f,
+                     .button = BTN_LEFT, .cancelled = true},
+        PointerEvent{.type = PointerEvent::leave},
+    });
+    check(!pointer_cancelled.released && !pointer_cancelled.clicked,
+          "cancelled pointer release clears the press without clicking");
+    const auto pointer_cancelled_same_frame = pointer_frame(0.6, {
+        PointerEvent{.type = PointerEvent::enter, .x = 10.0f, .y = 10.0f},
+        PointerEvent{.type = PointerEvent::press, .x = 10.0f, .y = 10.0f,
+                     .button = BTN_LEFT},
+        PointerEvent{.type = PointerEvent::release, .x = 10.0f, .y = 10.0f,
+                     .button = BTN_LEFT, .cancelled = true},
+    });
+    check(!pointer_cancelled_same_frame.pressed &&
+              !pointer_cancelled_same_frame.released &&
+              !pointer_cancelled_same_frame.clicked,
+          "cancelled release drops a same-frame pending press");
+
+    Ui pointer_scroll_ui;
+    PointerInput pointer_scroll;
+    auto pointer_scroll_frame = [&](double now, std::initializer_list<PointerEvent> events) {
+        for (const PointerEvent &event : events) {
+            pointer_scroll.on_pointer(event);
+        }
+        FrameInput input;
+        pointer_scroll.apply(input);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        pointer_scroll_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        (void)pointer_scroll_ui.begin_scroll(1, touch_target, 1000.0f);
+        pointer_scroll_ui.end_scroll();
+        pointer_scroll_ui.end();
+    };
+    pointer_scroll_frame(0.0, {
+        PointerEvent{.type = PointerEvent::enter, .x = 50.0f, .y = 50.0f},
+    });
+    pointer_scroll_frame(0.1, {
+        PointerEvent{.type = PointerEvent::scroll, .x = 50.0f, .y = 50.0f,
+                     .dy = 20.0f, .wheel = true},
+    });
+    check(pointer_scroll_ui.scroll_offset(1) > 0.0f,
+          "pointer wheel events scroll the hovered container");
+
+    Ui tablet_ui;
+    TabletPointer tablet_input;
+    auto tablet_frame = [&](double now, std::initializer_list<TabletEvent> events) {
+        for (const TabletEvent &event : events) {
+            tablet_input.on_tablet(event);
+        }
+        FrameInput input;
+        tablet_input.apply(input);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        tablet_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        const auto result = tablet_ui.interact(1, touch_target);
+        tablet_ui.end();
+        return result;
+    };
+    const auto tablet_hover = tablet_frame(0.0, {
+        TabletEvent{.type = TabletEvent::Type::proximity_in, .tool = 7,
+                    .x = 10.0f, .y = 10.0f},
+        TabletEvent{.type = TabletEvent::Type::motion, .tool = 7,
+                    .x = 10.0f, .y = 10.0f},
+    });
+    check(tablet_hover.hovered, "tablet proximity enters hover state");
+    const auto tablet_pressed = tablet_frame(0.1, {
+        TabletEvent{.type = TabletEvent::Type::down, .tool = 7,
+                    .x = 10.0f, .y = 10.0f},
+    });
+    check(tablet_pressed.pressed, "tablet tip contact presses");
+    const auto tablet_dragged = tablet_frame(0.2, {
+        TabletEvent{.type = TabletEvent::Type::motion, .tool = 7,
+                    .x = 100.0f, .y = 100.0f},
+    });
+    check(tablet_dragged.held && tablet_dragged.dragged,
+          "tablet motion while pressed drags");
+    const auto tablet_released = tablet_frame(0.3, {
+        TabletEvent{.type = TabletEvent::Type::up, .tool = 7,
+                    .x = 100.0f, .y = 100.0f},
+    });
+    check(tablet_released.released && tablet_released.dragged &&
+              !tablet_released.clicked,
+          "tablet tip release after a drag does not click");
+    const auto tablet_cancelled = tablet_frame(0.4, {
+        TabletEvent{.type = TabletEvent::Type::down, .tool = 7,
+                    .x = 10.0f, .y = 10.0f},
+        TabletEvent{.type = TabletEvent::Type::proximity_out, .tool = 7},
+    });
+    check(!tablet_cancelled.pressed && !tablet_cancelled.released,
+          "tablet proximity out cancels a pending tip press");
+
+    FrameInput pressure_input;
+    TabletPointer pressure_pointer;
+    pressure_pointer.on_tablet(TabletEvent{.type = TabletEvent::Type::proximity_in,
+                                           .tool = 8, .x = 20.0f, .y = 30.0f});
+    pressure_pointer.on_tablet(TabletEvent{.type = TabletEvent::Type::pressure,
+                                           .tool = 8, .pressure = 0.75f});
+    pressure_pointer.apply(pressure_input);
+    check(pressure_input.inside && near(pressure_input.x, 20.0f) &&
+              near(pressure_input.y, 30.0f) &&
+              near(pressure_input.pressure, 0.75f),
+          "tablet pressure and hover coordinates are forwarded");
 
     if (failures != 0) {
         return 1;

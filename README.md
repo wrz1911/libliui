@@ -193,6 +193,9 @@
 - UI 触控映射：`ui::TouchPointer` 将单指触摸映射为左键按下/拖动/释放，
   触摸取消不合成点击；第二指中止指针按压并进入双指滚动，全部抬起后恢复
   指针；预览已接入；
+- UI 输入适配器：`ui::PointerInput` 与 `ui::TabletPointer` 把指针/数位板
+  事件转换为 FrameInput；取消 release 不点击，数位板压力进入
+  `FrameInput.pressure`；预览已接入鼠标和数位板回调；
 - 数位板：绑定 `tablet-v2`，按 tool 的 frame 缓冲并统一时间戳，公开 C/C++
   回调携带 tool、压力/距离/倾斜/旋转/slider/wheel/button；pad 与 UI 笔
   输入映射待补；
