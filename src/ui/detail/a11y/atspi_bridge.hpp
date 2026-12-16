@@ -25,6 +25,9 @@ struct BridgeEvent {
         state_changed,
         children_changed,
         property_changed,
+        cache_added,
+        cache_removed,
+        cache_ready,
     };
 
     Kind kind = Kind::focus;
@@ -36,6 +39,9 @@ struct BridgeEvent {
     std::string text_value;
     std::uint32_t uint_value = 0;
     double double_value = 0.0;
+    // Cache AddAccessible events carry a snapshot reference and node index.
+    std::shared_ptr<const BridgeSnapshot> cache_snapshot;
+    std::size_t cache_index = 0;
 };
 
 struct ValueRequest {
@@ -52,7 +58,8 @@ struct TextSelectionRequest {
 // Publishes an accessibility snapshot on the AT-SPI accessibility bus.
 // The D-Bus event loop runs on a private thread; update() may be called from
 // the UI thread with the latest flat node snapshot. The bridge exposes the
-// Accessible/Application/Socket interfaces, node Component and Action
+// Accessible/Application/Socket interfaces, the application Cache interface,
+// node Component and Action
 // interfaces, Value for nodes with numeric semantics, and Text for nodes with
 // textual semantics (queries plus queued caret/selection requests). It emits focus,
 // state-changed, children-changed, and property-change signals.
@@ -132,6 +139,7 @@ private:
     std::vector<ValueRequest> pending_values_;
     std::mutex text_selection_mutex_;
     std::vector<TextSelectionRequest> pending_text_selections_;
+    bool cache_ready_sent_ = false;
 };
 
 } // namespace libliui::ui::a11y

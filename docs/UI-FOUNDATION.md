@@ -414,7 +414,11 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   GetNSelections/GetSelection 与空属性；Text 光标/选区修改经
   text_selection_fd 队列交给 `Ui::request_text_selection`，下一帧应用到
   文本框/文本域，ScrollSubstring* 返回 false；几何按节点矩形近似；
-  Text 精确几何与屏幕阅读器端到端仍待补。
+  应用还导出 `/org/a11y/atspi/cache`（version 2）：GetItems 批量返回节点项，
+  快照增删发 AddAccessible/RemoveAccessible，首次快照发 Ready；
+  Accessible.GetState 与 Cache 项状态使用两个 uint32 位掩码字；libatspi
+  GObject 客户端可枚举 desktop/应用并遍历树；Text 精确几何与真实屏幕阅读器
+  （Orca 等）端到端仍待补。
 
 ## 11. 当前边界
 

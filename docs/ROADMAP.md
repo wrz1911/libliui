@@ -171,7 +171,11 @@
 - [x] AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/
   RemoveSelection 经 text_selection_fd → `Ui::request_text_selection`
   在下一帧应用到文本框/文本域；单选区语义对齐 GTK entry；
-- [ ] AT-SPI Text 精确字符几何与屏幕阅读器端到端验证；
+- [x] AT-SPI Cache 与状态编码：应用导出 `/org/a11y/atspi/cache`，GetItems、
+  AddAccessible/RemoveAccessible、Ready（version 2）；GetState 与 Cache
+  状态使用两个 uint32 位掩码字；libatspi GObject 客户端可枚举并遍历树；
+- [ ] AT-SPI Text 精确字符几何；
+- [ ] 真实屏幕阅读器（Orca 等）端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] UI 触控映射：`ui::TouchPointer` 单指指针按压/拖拽/释放与取消不点击，

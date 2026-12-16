@@ -682,6 +682,17 @@
   依次 SetCaretOffset(1)/AddSelection(0,1)/SetSelection(0,0,2)/
   RemoveSelection(0)，确认返回 true、下一帧快照光标 0→1、选区
   (0,1)→(0,2)、移除后 caret=2，链路贯通。
+- 2026-12-17：AT-SPI Cache 与状态编码：桥接导出
+  `/org/a11y/atspi/cache`，version=2，GetItems 批量返回节点缓存项；
+  快照增删产生 Cache AddAccessible/RemoveAccessible 信号，首次快照产生
+  Ready；GetState 与 Cache 状态数组改为两个 uint32 位掩码字。修复
+  libatspi 的 `expected 2 values in states array` 警告。`test_atspi_bridge`
+  增加 Cache.version=2、GetItems 的 5 个初始节点与 label 路径/名称/角色断言、
+  首帧 Ready/5 个 AddAccessible、后续 AddAccessible/RemoveAccessible 路径
+  断言及 GetState 两字形状断言。另在
+  KWin 虚拟会话用 GObject `Atspi` 客户端验证 desktop 1 个应用、首帧后
+  app 38 个子节点、无 GetItems 未知对象与状态数组警告。真实屏幕阅读器
+  （Orca 等）仍未验证。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
@@ -838,6 +849,16 @@
   且已有选区；`set_caret_offset` 调用 `gtk_editable_set_position`。
   本项目按此实现单选区请求队列，`SetCaretOffset` 折叠选区到新光标，
   `RemoveSelection` 折叠到选区末端；ScrollSubstring* 仍未实现。
+- 补充（Round 69）：Cache 接口与状态协议来源为 at-spi2-core 2.62.2 的
+  [Cache.xml](https://github.com/GNOME/at-spi2-core/blob/2.62.2/xml/Cache.xml)、
+  [cache-adaptor.c](https://github.com/GNOME/at-spi2-core/blob/2.62.2/atk-adaptor/adaptors/cache-adaptor.c)
+  和 [atspi-misc.c](https://github.com/GNOME/at-spi2-core/blob/2.62.2/atspi/atspi-misc.c)。
+  Cache 项签名 `a((so)(so)(so)iiassusau)`，GetItems 在应用
+  `/org/a11y/atspi/cache` 路径调用；libatspi 对 UnknownMethod 的 GetItems 会
+  静默降级。状态数组必须是恰好两个 uint32 位掩码字（AT-SPI 状态 id 按位
+  打包），不是状态 id 列表；本项目此前 GetState 与 Cache 项发的是 id 列表，
+  已修正。Ready(version 2)、AddAccessible、RemoveAccessible 由 libatspi
+  统一订阅；本项目仅在快照路径增删时发增量项。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "a11y/atspi_bridge.hpp"
@@ -18,6 +19,7 @@ namespace {
 
 constexpr const char *kRootPath = "/org/a11y/atspi/accessible/root";
 constexpr const char *kPrefix = "/org/a11y/atspi/accessible/";
+constexpr const char *kCachePath = "/org/a11y/atspi/cache";
 
 int failures = 0;
 
@@ -121,6 +123,21 @@ std::int32_t property_int(sd_bus *bus, const char *destination, const char *path
     std::int32_t value = 0;
     const int r = sd_bus_get_property_trivial(bus, destination, path, interface,
                                               property, &error, 'i', &value);
+    sd_bus_error_free(&error);
+    if (ok != nullptr) {
+        *ok = r >= 0;
+    }
+    return value;
+}
+
+std::uint32_t property_u32(sd_bus *bus, const char *destination, const char *path,
+                           const char *interface, const char *property,
+                           bool *ok) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    std::uint32_t value = 0;
+    const int r =
+        sd_bus_get_property_trivial(bus, destination, path, interface, property,
+                                    &error, 'u', &value);
     sd_bus_error_free(&error);
     if (ok != nullptr) {
         *ok = r >= 0;
@@ -338,7 +355,8 @@ std::vector<ChildRef> children(sd_bus *bus, const char *destination, const char 
     return result;
 }
 
-std::vector<std::uint32_t> states(sd_bus *bus, const char *destination, const char *path) {
+std::vector<std::uint32_t> state_words(sd_bus *bus, const char *destination,
+                                       const char *path) {
     std::vector<std::uint32_t> result;
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message *reply = nullptr;
@@ -363,6 +381,70 @@ std::vector<std::uint32_t> states(sd_bus *bus, const char *destination, const ch
     return result;
 }
 
+std::vector<std::uint32_t> states(sd_bus *bus, const char *destination,
+                                  const char *path) {
+    const std::vector<std::uint32_t> words =
+        state_words(bus, destination, path);
+    std::vector<std::uint32_t> result;
+    for (std::size_t index = 0; index < words.size(); ++index) {
+        for (unsigned bit = 0; bit < 32; ++bit) {
+            if ((words[index] & (1u << bit)) != 0) {
+                result.push_back(
+                    static_cast<std::uint32_t>(index * 32 + bit));
+            }
+        }
+    }
+    return result;
+}
+
+struct CacheItem {
+    std::string path;
+    std::string name;
+    std::uint32_t role = 0;
+};
+
+std::vector<CacheItem> cache_items(sd_bus *bus, const char *destination) {
+    std::vector<CacheItem> items;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, kCachePath, "org.a11y.atspi.Cache", "GetItems",
+        &error, &reply, nullptr);
+    if (r >= 0 &&
+        sd_bus_message_enter_container(
+            reply, 'a', "((so)(so)(so)iiassusau)") > 0) {
+        while (sd_bus_message_enter_container(reply, 'r', nullptr) > 0) {
+            CacheItem item;
+            if (sd_bus_message_enter_container(reply, 'r', nullptr) > 0) {
+                const char *service = nullptr;
+                const char *path = nullptr;
+                if (sd_bus_message_read(reply, "so", &service, &path) >= 0 &&
+                    path != nullptr) {
+                    item.path = path;
+                }
+                sd_bus_message_exit_container(reply);
+            }
+            if (sd_bus_message_skip(reply, "(so)(so)iias") >= 0) {
+                const char *name = nullptr;
+                std::uint32_t role = 0;
+                if (sd_bus_message_read(reply, "su", &name, &role) >= 0) {
+                    item.name = name != nullptr ? name : "";
+                    item.role = role;
+                }
+                (void)sd_bus_message_skip(reply, "sau");
+            }
+            sd_bus_message_exit_container(reply);
+            items.push_back(std::move(item));
+        }
+        sd_bus_message_exit_container(reply);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return items;
+}
+
 struct CapturedEvent {
     std::string path;
     std::string interface;
@@ -377,8 +459,14 @@ struct CapturedEvent {
     double double_value = 0.0;
 };
 
+struct CacheCapturedEvent {
+    std::string member;
+    std::string path;
+};
+
 struct EventCapture {
     std::vector<CapturedEvent> events;
+    std::vector<CacheCapturedEvent> cache_events;
 };
 
 struct ComponentRect {
@@ -622,6 +710,40 @@ int capture_filter(sd_bus_message *message, void *userdata, sd_bus_error *) {
         return 0;
     }
     const std::string interface_string(interface);
+    if (interface_string == "org.a11y.atspi.Cache") {
+        CacheCapturedEvent event;
+        event.member = member;
+        event.path = path;
+        if (std::string(member) == "AddAccessible") {
+            if (sd_bus_message_enter_container(message, 'r', nullptr) > 0) {
+                if (sd_bus_message_enter_container(message, 'r', nullptr) > 0) {
+                    const char *bus_name = nullptr;
+                    const char *object_path = nullptr;
+                    if (sd_bus_message_read(message, "so", &bus_name,
+                                            &object_path) >= 0 &&
+                        object_path != nullptr) {
+                        event.path = object_path;
+                    }
+                    sd_bus_message_exit_container(message);
+                }
+                sd_bus_message_exit_container(message);
+            }
+        } else if (std::string(member) == "RemoveAccessible") {
+            if (sd_bus_message_enter_container(message, 'r', nullptr) > 0) {
+                const char *bus_name = nullptr;
+                const char *object_path = nullptr;
+                if (sd_bus_message_read(message, "so", &bus_name,
+                                        &object_path) >= 0 &&
+                    object_path != nullptr) {
+                    event.path = object_path;
+                }
+                sd_bus_message_exit_container(message);
+            }
+        }
+        static_cast<EventCapture *>(userdata)->cache_events.push_back(
+            std::move(event));
+        return 0;
+    }
     if (interface_string.rfind("org.a11y.atspi.Event.", 0) != 0) {
         return 0;
     }
@@ -743,6 +865,40 @@ bool pump_events(sd_bus *bus, EventCapture &capture, std::size_t wanted,
         }
     }
     return true;
+}
+
+bool pump_cache_events(sd_bus *bus, EventCapture &capture, std::size_t wanted,
+                       std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (capture.cache_events.size() < wanted) {
+        const int r = sd_bus_process(bus, nullptr);
+        if (r < 0) {
+            return false;
+        }
+        if (r > 0) {
+            continue;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            return false;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::microseconds>(deadline - now)
+                .count();
+        if (sd_bus_wait(bus, static_cast<std::uint64_t>(remaining)) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool has_cache_event(const EventCapture &capture, const char *member,
+                     const std::string &path) {
+    return std::any_of(capture.cache_events.begin(),
+                       capture.cache_events.end(),
+                       [&](const CacheCapturedEvent &event) {
+                           return event.member == member && event.path == path;
+                       });
 }
 
 bool has_state_event(const EventCapture &capture, const std::string &path,
@@ -896,11 +1052,42 @@ int main() {
         std::fprintf(stderr, "atspi bridge start failed: %s\n", error.c_str());
         return 1;
     }
+    sd_bus *cache_bus = open_bus(bridge.bus_address(), true);
+    EventCapture cache_capture;
+    sd_bus_slot *cache_slot = nullptr;
+    check(cache_bus != nullptr,
+          "cache test client connects to the accessibility bus");
+    if (cache_bus != nullptr) {
+        check(sd_bus_add_filter(cache_bus, &cache_slot, capture_filter,
+                                &cache_capture) >= 0,
+              "cache test client installs a signal filter");
+        check(add_signal_match(cache_bus, bridge.bus_name()),
+              "cache test client installs the app signal match");
+    }
     bridge.update(nodes);
     for (int i = 0; i < 300 && !bridge.registered(); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     check(bridge.registered(), "bridge registers with the AT-SPI registry");
+    if (cache_bus != nullptr) {
+        check(pump_cache_events(cache_bus, cache_capture, 6,
+                                std::chrono::milliseconds(2000)),
+              "initial snapshot emits Cache Ready and AddAccessible signals");
+        const auto added = std::count_if(
+            cache_capture.cache_events.begin(),
+            cache_capture.cache_events.end(),
+            [](const CacheCapturedEvent &event) {
+                return event.member == "AddAccessible";
+            });
+        check(added == 5 &&
+                  has_cache_event(cache_capture, "Ready", kCachePath),
+              "initial cache signals cover five nodes and Ready");
+        if (cache_slot != nullptr) {
+            sd_bus_slot_unref(cache_slot);
+        }
+        sd_bus_flush_close_unref(cache_bus);
+        cache_bus = nullptr;
+    }
 
     sd_bus *client = open_bus(bridge.bus_address(), true);
     check(client != nullptr, "test client connects to the accessibility bus");
@@ -915,6 +1102,12 @@ int main() {
         check(call_u32(client, destination, kRootPath,
                        "org.a11y.atspi.Accessible", "GetRole") == 75,
               "application root reports application role id");
+        const auto root_state_words =
+            state_words(client, destination, kRootPath);
+        check(root_state_words.size() == 2 &&
+                  (root_state_words[0] & (1u << 8u)) != 0 &&
+                  (root_state_words[0] & (1u << 30u)) != 0,
+              "application root GetState returns two state words with enabled and visible bits");
         const std::string dialog_path = node_path_for_id(100);
         const std::string ok_path = node_path_for_id(101);
         const std::string save_path = node_path_for_id(102);
@@ -978,6 +1171,21 @@ int main() {
                                   "SetCaretOffset", "i", 1),
                   "label rejects Text caret changes");
         }
+        bool cache_version_ok = false;
+        check(property_u32(client, destination, kCachePath,
+                           "org.a11y.atspi.Cache", "version",
+                           &cache_version_ok) == 2 &&
+                  cache_version_ok,
+              "Cache.version reports the ready-signal version");
+        const std::vector<CacheItem> cache = cache_items(client, destination);
+        check(cache.size() == 5,
+              "Cache.GetItems returns all initial accessible nodes");
+        check(std::any_of(cache.begin(), cache.end(),
+                          [&](const CacheItem &item) {
+                              return item.path == label_path &&
+                                     item.name == "Hello" && item.role == 29;
+                          }),
+              "Cache.GetItems includes label path, name, and role");
         const auto dialog_children =
             children(client, destination, dialog_path.c_str());
         check(dialog_children.size() == 1 &&
@@ -993,6 +1201,10 @@ int main() {
                               "org.a11y.atspi.Accessible", "Name") == "OK",
               "button node exposes its name");
         const auto ok_states = states(client, destination, ok_path.c_str());
+        const auto ok_state_words =
+            state_words(client, destination, ok_path.c_str());
+        check(ok_state_words.size() == 2,
+              "GetState returns two 32-bit state words");
         check(std::find(ok_states.begin(), ok_states.end(), 11u) != ok_states.end() &&
                   std::find(ok_states.begin(), ok_states.end(), 12u) == ok_states.end(),
               "button node reports focusable but not focused initially");
@@ -1153,6 +1365,11 @@ int main() {
                   "update 2 emits exactly four events");
             check(has_children_event(capture, kRootPath, "add", 4, new_path),
                   "ChildrenChanged add reports the new root child");
+            check(pump_cache_events(events_bus, capture, 1,
+                                    std::chrono::milliseconds(2000)),
+                  "update 2 emits a Cache AddAccessible signal");
+            check(has_cache_event(capture, "AddAccessible", new_path),
+                  "Cache AddAccessible carries the new node path");
             check(has_state_event(capture, save_path, "focused", 1),
                   "StateChanged reports Save focus");
             check(has_state_event(capture, switch_path, "checked", 1),
@@ -1194,6 +1411,11 @@ int main() {
                   "update 3 emits exactly four events");
             check(has_children_event(capture, kRootPath, "remove", 2, save_path),
                   "ChildrenChanged remove reports the removed root child");
+            check(pump_cache_events(events_bus, capture, 2,
+                                    std::chrono::milliseconds(2000)),
+                  "update 3 emits a Cache RemoveAccessible signal");
+            check(has_cache_event(capture, "RemoveAccessible", save_path),
+                  "Cache RemoveAccessible carries the removed node path");
             check(has_state_event(capture, switch_path, "checked", 0),
                   "StateChanged reports switch unchecked");
             check(has_state_event(capture, ok_path, "focused", 1),

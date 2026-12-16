@@ -35,6 +35,7 @@ constexpr const char *kAccessiblePrefix = "/org/a11y/atspi/accessible/";
 constexpr const char *kFallbackPrefix = "/org/a11y/atspi/accessible";
 constexpr const char *kRootPath = "/org/a11y/atspi/accessible/root";
 constexpr const char *kNullPath = "/org/a11y/atspi/null";
+constexpr const char *kCachePath = "/org/a11y/atspi/cache";
 
 constexpr std::uint32_t kStateChecked = 4;
 constexpr std::uint32_t kStateEditable = 7;
@@ -253,17 +254,22 @@ int append_children(sd_bus_message *message, const std::string &bus_name,
 }
 
 int append_states(sd_bus_message *message, const std::vector<std::uint32_t> &states) {
+    // AT-SPI encodes the state set as two 32-bit words, not a list of state ids.
+    std::uint32_t words[2] = {0, 0};
+    for (const std::uint32_t state : states) {
+        if (state < 64) {
+            words[state / 32] |= 1u << (state % 32);
+        }
+    }
     int r = sd_bus_message_open_container(message, 'a', "u");
     if (r < 0) {
         return r;
     }
-    for (const std::uint32_t state : states) {
-        r = sd_bus_message_append(message, "u", state);
-        if (r < 0) {
-            return r;
-        }
+    r = sd_bus_message_append(message, "u", words[0]);
+    if (r >= 0) {
+        r = sd_bus_message_append(message, "u", words[1]);
     }
-    return sd_bus_message_close_container(message);
+    return r >= 0 ? sd_bus_message_close_container(message) : r;
 }
 
 int append_strings(sd_bus_message *message,
@@ -297,7 +303,40 @@ int append_empty_attributes(sd_bus_message *message) {
     return sd_bus_message_close_container(message);
 }
 
+int append_cache_item(sd_bus_message *message, const BridgeSnapshot &snapshot,
+                      std::size_t index, const std::string &bus_name);
+
 int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &event) {
+    if (event.kind == BridgeEvent::Kind::cache_added ||
+        event.kind == BridgeEvent::Kind::cache_removed ||
+        event.kind == BridgeEvent::Kind::cache_ready) {
+        const char *member = event.kind == BridgeEvent::Kind::cache_added
+                                 ? "AddAccessible"
+                                 : event.kind == BridgeEvent::Kind::cache_removed
+                                       ? "RemoveAccessible"
+                                       : "Ready";
+        sd_bus_message *message = nullptr;
+        int r = sd_bus_message_new_signal(
+            bus, &message, kCachePath, "org.a11y.atspi.Cache", member);
+        if (r < 0) {
+            return r;
+        }
+        if (event.kind == BridgeEvent::Kind::cache_added) {
+            if (!event.cache_snapshot) {
+                sd_bus_message_unref(message);
+                return -EINVAL;
+            }
+            r = append_cache_item(message, *event.cache_snapshot,
+                                  event.cache_index, bus_name);
+        } else if (event.kind == BridgeEvent::Kind::cache_removed) {
+            r = append_ref(message, bus_name, event.path);
+        }
+        if (r >= 0) {
+            r = sd_bus_send(bus, message, nullptr);
+        }
+        sd_bus_message_unref(message);
+        return r;
+    }
     const char *interface = nullptr;
     const char *member = nullptr;
     switch (event.kind) {
@@ -317,6 +356,8 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
             interface = "org.a11y.atspi.Event.Object";
             member = "PropertyChange";
             break;
+        default:
+            return -EINVAL;
     }
     sd_bus_message *message = nullptr;
     int r = sd_bus_message_new_signal(bus, &message, event.path.c_str(), interface,
@@ -354,6 +395,9 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
             case BridgeEvent::Kind::focus:
             case BridgeEvent::Kind::state_changed:
                 r = sd_bus_message_append(message, "v", "i", 0);
+                break;
+            default:
+                r = -EINVAL;
                 break;
         }
     }
@@ -687,6 +731,67 @@ std::uint32_t action_count(const AccessibleNode &node) {
     return action_name(node) == nullptr ? 0u : 1u;
 }
 
+int append_node_interfaces(sd_bus_message *message,
+                           const AccessibleNode &node) {
+    int r = sd_bus_message_open_container(message, 'a', "s");
+    if (r < 0) {
+        return r;
+    }
+    r = sd_bus_message_append(message, "s", "org.a11y.atspi.Accessible");
+    if (r >= 0) {
+        r = sd_bus_message_append(message, "s", "org.a11y.atspi.Component");
+    }
+    if (r >= 0 && node.has_numeric) {
+        r = sd_bus_message_append(message, "s", "org.a11y.atspi.Value");
+    }
+    if (r >= 0 && node.has_text) {
+        r = sd_bus_message_append(message, "s", "org.a11y.atspi.Text");
+    }
+    if (r >= 0 && action_count(node) > 0) {
+        r = sd_bus_message_append(message, "s", "org.a11y.atspi.Action");
+    }
+    return r >= 0 ? sd_bus_message_close_container(message) : r;
+}
+
+int append_cache_item(sd_bus_message *message, const BridgeSnapshot &snapshot,
+                      std::size_t index, const std::string &bus_name) {
+    const AccessibleNode &node = snapshot.nodes[index];
+    int r = sd_bus_message_open_container(message, 'r',
+                                          "(so)(so)(so)iiassusau");
+    if (r < 0) {
+        return r;
+    }
+    r = append_ref(message, bus_name, snapshot.paths[index]);
+    if (r >= 0) {
+        r = append_ref(message, bus_name, kRootPath);
+    }
+    if (r >= 0) {
+        r = append_ref(message, bus_name, parent_path(snapshot, index));
+    }
+    const std::int32_t parent_index =
+        static_cast<std::int32_t>(index_in_parent(snapshot, index));
+    const std::vector<std::size_t> *children = node_children(snapshot, index);
+    const std::int32_t child_count =
+        children != nullptr ? static_cast<std::int32_t>(children->size()) : 0;
+    if (r >= 0) {
+        r = sd_bus_message_append(message, "ii", parent_index, child_count);
+    }
+    if (r >= 0) {
+        r = append_node_interfaces(message, node);
+    }
+    if (r >= 0) {
+        r = sd_bus_message_append(message, "su", node.name.c_str(),
+                                  atspi_role_id(node.role));
+    }
+    if (r >= 0) {
+        r = sd_bus_message_append(message, "s", node.description.c_str());
+    }
+    if (r >= 0) {
+        r = append_states(message, node_states(node));
+    }
+    return r >= 0 ? sd_bus_message_close_container(message) : r;
+}
+
 std::optional<std::size_t> descendant_at_point(const BridgeSnapshot &snapshot,
                                                std::size_t index, float x, float y) {
     struct Candidate {
@@ -913,6 +1018,38 @@ std::vector<BridgeEvent> make_events(const BridgeSnapshot &old_snapshot,
             event.path = new_snapshot.paths[new_index];
             events.push_back(std::move(event));
         }
+    }
+    return events;
+}
+
+std::vector<BridgeEvent> make_cache_events(
+    const BridgeSnapshot *old_snapshot,
+    const std::shared_ptr<const BridgeSnapshot> &new_snapshot) {
+    std::vector<BridgeEvent> events;
+    if (old_snapshot != nullptr) {
+        for (const std::string &path : old_snapshot->paths) {
+            if (new_snapshot->path_index.find(path) ==
+                new_snapshot->path_index.end()) {
+                BridgeEvent event;
+                event.kind = BridgeEvent::Kind::cache_removed;
+                event.path = path;
+                events.push_back(std::move(event));
+            }
+        }
+    }
+    for (std::size_t index = 0; index < new_snapshot->nodes.size(); ++index) {
+        const std::string &path = new_snapshot->paths[index];
+        if (old_snapshot != nullptr &&
+            old_snapshot->path_index.find(path) !=
+                old_snapshot->path_index.end()) {
+            continue;
+        }
+        BridgeEvent event;
+        event.kind = BridgeEvent::Kind::cache_added;
+        event.path = path;
+        event.cache_snapshot = new_snapshot;
+        event.cache_index = index;
+        events.push_back(std::move(event));
     }
     return events;
 }
@@ -2409,6 +2546,36 @@ struct AtspiBridgeOps {
         return reply_bool(call, false);
     }
 
+    static int cache_version(sd_bus *, const char *, const char *, const char *,
+                             sd_bus_message *reply, void *, sd_bus_error *) {
+        return sd_bus_message_append(reply, "u", 2u);
+    }
+
+    static int cache_get_items(sd_bus_message *call, void *userdata,
+                               sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        const std::shared_ptr<const BridgeSnapshot> snapshot =
+            current_snapshot(*bridge);
+        return send_reply(call, [&](sd_bus_message *reply) {
+            int r = sd_bus_message_open_container(
+                reply, 'a', "((so)(so)(so)iiassusau)");
+            if (r < 0) {
+                return r;
+            }
+            if (snapshot) {
+                for (std::size_t index = 0; index < snapshot->nodes.size();
+                     ++index) {
+                    r = append_cache_item(reply, *snapshot, index,
+                                          bridge->bus_name_);
+                    if (r < 0) {
+                        break;
+                    }
+                }
+            }
+            return r >= 0 ? sd_bus_message_close_container(reply) : r;
+        });
+    }
+
     static int get_toolkit_name(sd_bus *, const char *, const char *, const char *,
                                 sd_bus_message *reply, void *, sd_bus_error *) {
         return sd_bus_message_append(reply, "s", "libliui");
@@ -2686,6 +2853,17 @@ const sd_bus_vtable text_vtable[] = {
     SD_BUS_VTABLE_END,
 };
 
+const sd_bus_vtable cache_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("version", "u", AtspiBridgeOps::cache_version, 0, 0),
+    SD_BUS_METHOD("GetItems", "", "a((so)(so)(so)iiassusau)",
+                  AtspiBridgeOps::cache_get_items, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_SIGNAL("AddAccessible", "((so)(so)(so)iiassusau)", 0),
+    SD_BUS_SIGNAL("RemoveAccessible", "(so)", 0),
+    SD_BUS_SIGNAL("Ready", "", 0),
+    SD_BUS_VTABLE_END,
+};
+
 const sd_bus_vtable socket_vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("Embedded", "s", "", AtspiBridgeOps::embedded,
@@ -2726,8 +2904,22 @@ void AtspiBridge::update(const std::vector<AccessibleNode> &nodes) {
     std::vector<BridgeEvent> events;
     {
         std::lock_guard lock(snapshot_mutex_);
-        if (running_.load() && snapshot_) {
-            events = make_events(*snapshot_, *snapshot);
+        if (running_.load()) {
+            const std::shared_ptr<const BridgeSnapshot> new_snapshot = snapshot;
+            if (snapshot_) {
+                events = make_events(*snapshot_, *snapshot);
+            }
+            std::vector<BridgeEvent> cache_events =
+                make_cache_events(snapshot_.get(), new_snapshot);
+            for (BridgeEvent &event : cache_events) {
+                events.push_back(std::move(event));
+            }
+            if (!cache_ready_sent_) {
+                BridgeEvent ready;
+                ready.kind = BridgeEvent::Kind::cache_ready;
+                events.push_back(std::move(ready));
+                cache_ready_sent_ = true;
+            }
         }
         snapshot_ = std::move(snapshot);
     }
@@ -2777,6 +2969,7 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         std::lock_guard lock(text_selection_mutex_);
         pending_text_selections_.clear();
     }
+    cache_ready_sent_ = false;
     auto fail = [&](const std::string &message) {
         if (error != nullptr) {
             *error = message;
@@ -2874,6 +3067,12 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
                                       "org.a11y.atspi.Socket",
                                       socket_vtable, this)) < 0) {
         return fail("cannot export root socket: " + std::to_string(r));
+    }
+    if ((r = sd_bus_add_object_vtable(bus_, nullptr, kCachePath,
+                                      "org.a11y.atspi.Cache",
+                                      cache_vtable, this)) < 0) {
+        return fail("cannot export accessibility cache: " +
+                    std::to_string(r));
     }
     if ((r = sd_bus_add_fallback_vtable(
              bus_, nullptr, kFallbackPrefix, "org.a11y.atspi.Accessible",
@@ -2976,6 +3175,7 @@ void AtspiBridge::stop() {
         std::lock_guard lock(text_selection_mutex_);
         pending_text_selections_.clear();
     }
+    cache_ready_sent_ = false;
     wake_source_ = nullptr;
     if (bus_ != nullptr) {
         sd_bus_flush_close_unref(bus_);

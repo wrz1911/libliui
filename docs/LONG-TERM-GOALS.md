@@ -123,7 +123,13 @@
   进入 `Ui::request_text_selection`，下一帧写入文本框/文本域的 caret/anchor；
   遵循 GTK 式单选区语义（AddSelection 需无选区，SetSelection 需已有选区，
   RemoveSelection 折叠到选区末端）；
-- [ ] AT-SPI Text 精确字符几何与屏幕阅读器端到端验证。
+- [x] AT-SPI Cache 与状态编码：应用导出 `/org/a11y/atspi/cache`，version=2；
+  GetItems 批量返回节点引用、索引、子节点数、接口、名称、角色、描述和状态；
+  节点增删发 AddAccessible/RemoveAccessible，首次快照发 Ready；
+  Accessible.GetState 与 Cache 项状态改为两个 uint32 位掩码字（修正原先的
+  状态 ID 列表编码）；libatspi GObject 客户端可枚举 desktop/应用并遍历树；
+- [ ] AT-SPI Text 精确字符几何。
+- [ ] 真实屏幕阅读器（Orca 等）端到端验证。
 
 ## 3. 输入状态
 

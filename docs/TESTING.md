@@ -467,6 +467,10 @@ accessible-role（uint32 variant 88）两个事件；随后把该节点移动到
 add（index 1）与 accessible-parent（`(so)` variant 指向 dialog 路径）
 三个事件。
 
+状态编码测试断言 `GetState`（root 与节点）恰好返回两个 uint32 状态字，
+测试辅助函数再把位掩码展开为状态 id 集合，用于检查 focusable/checked/
+selected 等状态；Cache 项复用同一两字编码。
+
 Value 测试在 dialog 下加入 slider 节点：`GetInterfaces` 声明 Value；读取
 MinimumValue=0、MaximumValue=100、MinimumIncrement=1、CurrentValue=50、
 Text="50%"；写入 CurrentValue=25 后 `take_value_requests()` 得到
@@ -498,6 +502,16 @@ Gio D-Bus 客户端经 registry 遍历找到文本为“奇门”的 entry，依
 `Ui::request_text_selection` → 下一帧语义快照的链路贯通。该探针依赖预览
 与 KWin 会话，不注册进 CTest。
 
+Cache 测试调用 `/org/a11y/atspi/cache` 的 `GetItems`，验证 version=2、初始
+5 个节点全部返回，并解析其中 label 的路径、名称与角色；事件客户端还要求
+首帧产生 Ready 与 5 个 AddAccessible，update 2 产生 AddAccessible（新节点
+路径），update 3 产生 RemoveAccessible（被移除的 Save 路径），以验证快照
+增量同步。另做 libatspi 手工端到端验证：
+在 KWin 虚拟会话中运行预览 `--atspi`，用 GObject `Atspi` 客户端获取
+desktop 并等待应用首帧，读到 1 个应用、38 个子节点，且不再出现
+`GetItems` 未知对象或 `expected 2 values in states array` 警告；该验证
+依赖系统 libatspi 与 KWin，不注册进 CTest。
+
 另做 Value 手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用独立
 D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属性（本次运行
 初始 CurrentValue 约 35、Text="35%"），写入 CurrentValue=75；约 0.8s 后
@@ -515,12 +529,14 @@ D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
 17/19 项。另在 KWin 虚拟会话中运行
 `libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
-覆盖预览接入与启动，尚不包含屏幕阅读器端到端验证。当前桥接提供
+覆盖预览接入与启动；libatspi 客户端枚举已做手工验证，真实屏幕阅读器
+（Orca 等）端到端仍待验证。当前桥接提供
 Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
-Application `Id` 写入、稳定对象路径和
+Application `Id` 写入、稳定对象路径、`Cache` 接口（GetItems 与
+AddAccessible/RemoveAccessible/Ready）和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
-矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value）、
-Value 接口和 Action 接口（DoAction 队列到 Ui 激活请求）；尚未实现
-Text 精确几何与屏幕阅读器端到端验证。结构事件当前覆盖
+矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value/
+description/help-text）、Value/Text/Action 接口；尚未实现 Text 精确几何与
+真实屏幕阅读器端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。
