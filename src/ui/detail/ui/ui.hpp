@@ -457,6 +457,7 @@ namespace libliui::ui {
                 focus_visible_ = focus_visible_before_modal_ && focus != 0;
                 focus_before_modal_ = 0;
                 focus_visible_before_modal_ = false;
+                modal_focus_scope_ = false;
                 redraw_ = true;
                 if (auto cb = std::exchange(modal_on_close_, nullptr)) {
                     cb();
@@ -475,6 +476,7 @@ namespace libliui::ui {
             focus_visible_ = false;
             focus_before_modal_ = 0;
             focus_visible_before_modal_ = false;
+            modal_focus_scope_ = modal_focus_drawing_ = false;
             if (!modal_running_) {
                 modal_ = nullptr;
                 modal_closed_ = -1;
@@ -651,6 +653,8 @@ namespace libliui::ui {
         float modal_w_ = 0, modal_h_ = 0;
         double modal_time_ = 0, modal_closed_ = -1;
         bool modal_bare_ = false, modal_running_ = false;
+        bool modal_focus_scope_ = false;
+        bool modal_focus_drawing_ = false;
         std::vector<Toast> toasts_;
         uint64_t toast_serial_ = 0;
         Tip tip_, tip_shown_; // the one asked for this frame, and the one on show (which may be fading out)

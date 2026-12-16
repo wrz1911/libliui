@@ -173,7 +173,10 @@
   base Tab 导航、菜单焦点项自动滚入可见区、布局调试覆盖层遵守当前裁剪
   并产生绘制图元、滚动调试覆盖层产生绘制图元；另验证 modal/menu 打开时
   取消活动按压（`has_active()` 与 held 状态），底层控件在覆盖层关闭后
-  不会接收残留释放；
+  不会接收残留释放；模态焦点测试覆盖 generic modal 打开聚焦首个 body
+  控制、confirm 初始聚焦 OK、Enter 激活默认、Shift-Tab 到 Cancel、
+  在 Cancel 上 Enter 关闭但不执行确认，以及 modal Tab 在 modal 停靠点内
+  循环（含关闭按钮）；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留、连续点击计数 1–4、拖拽阈值
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；

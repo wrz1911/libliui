@@ -35,15 +35,21 @@ namespace libliui::ui {
     void Ui::focus_keys() {
         std::vector<Focusable> scoped_stops;
         const std::vector<Focusable> *stops = &prev_focusables_;
-        if (menu_focus_scope_ || popover_focus_scope_) {
+        if (menu_focus_scope_ || popover_focus_scope_ || modal_focus_scope_) {
             scoped_stops.reserve(prev_focusables_.size());
             for (const Focusable &entry : prev_focusables_) {
-                if (entry.layer != Layer::popup) {
+                bool keep = false;
+                if (menu_focus_scope_) {
+                    keep = entry.layer == Layer::popup && entry.menu;
+                } else if (popover_focus_scope_) {
+                    keep = entry.layer == Layer::popup && !entry.menu;
+                } else {
+                    keep = entry.layer == Layer::modal;
+                }
+                if (!keep) {
                     continue;
                 }
-                if (menu_focus_scope_ ? entry.menu : !entry.menu) {
-                    scoped_stops.push_back(entry);
-                }
+                scoped_stops.push_back(entry);
             }
             if (scoped_stops.empty()) {
                 return;
@@ -311,7 +317,14 @@ namespace libliui::ui {
     }
 
     void Ui::draw_focus_ring(Layer layer) {
-        if (!focus_visible_ || focus == 0 || modal_open() || menu_open()) {
+        if (!focus_visible_ || focus == 0) {
+            return;
+        }
+        if (layer == Layer::modal) {
+            if (!modal_open() || menu_open()) {
+                return;
+            }
+        } else if (modal_open() || menu_open()) {
             return;
         }
         for (const Focusable &entry : focusables_) {
@@ -487,6 +500,11 @@ namespace libliui::ui {
             }
         }
         if (!disabled && layer_ == Layer::base && menu_open() && menu_focus_scope_) {
+            focus_keys();
+            focus_scroll_into_view();
+        }
+        if (!disabled && layer_ == Layer::base && !menu_open() && modal_open() &&
+            (modal_focus_scope_ || popover_focus_scope_)) {
             focus_keys();
             focus_scroll_into_view();
         }
@@ -674,7 +692,10 @@ namespace libliui::ui {
         const bool popup_focusable =
             focusable && layer_ == Layer::popup &&
             (popover_focus_drawing_ || menu_focus_drawing_) && focusable_visible;
-        const bool focus_stop = base_focusable || popup_focusable;
+        const bool modal_focusable =
+            focusable && layer_ == Layer::modal && modal_focus_drawing_ &&
+            focusable_visible;
+        const bool focus_stop = base_focusable || popup_focusable || modal_focusable;
         if (focus_stop) {
             focusables_.push_back(Focusable{id, r, activatable, ring, menu_focus_drawing_,
                                             scroll_stack_, clip(), layer_});
@@ -1240,12 +1261,14 @@ namespace libliui::ui {
         modal_bare_ = bare;
         modal_w_ = w, modal_h_ = h, modal_time_ = now;
         modal_closed_ = -1;
+        modal_focus_scope_ = false;
         focus = prev_focus_ = 0;
         redraw_ = true;
     }
 
     void Ui::draw_modal() {
         if (!modal_) {
+            modal_focus_scope_ = modal_focus_drawing_ = false;
             return;
         }
         const Theme &t = *theme_;
@@ -1254,6 +1277,7 @@ namespace libliui::ui {
         if (modal_closed_ >= 0 && shown <= 0) {
             modal_ = nullptr;
             modal_closed_ = -1;
+            modal_focus_scope_ = modal_focus_drawing_ = false;
             redraw_ = true;
             return;
         }
@@ -1269,9 +1293,13 @@ namespace libliui::ui {
         panel.y += (1 - shown) * 10;
         auto body = std::move(modal_); // the body may replace the modal while it runs
         modal_running_ = true;
+        const bool previous_modal_drawing = modal_focus_drawing_;
+        modal_focus_drawing_ = modal_open();
+        std::size_t body_start = focusables_.size();
         {
             Enabled live(*this, modal_closed_ < 0, 1.f);
             if (modal_bare_) {
+                body_start = focusables_.size();
                 body(*this, panel);
             } else {
                 const Rect inner = panel.inset(28, 24);
@@ -1281,9 +1309,11 @@ namespace libliui::ui {
                 if (icon_button(id("modal-close"), {inner.right() - 30, inner.y, 30, 30}, "x", 16, false, translate("Close"))) {
                     close_modal();
                 }
+                body_start = focusables_.size();
                 body(*this, inner);
             }
         }
+        modal_focus_drawing_ = previous_modal_drawing;
         modal_running_ = false;
         if (!modal_) {
             modal_ = std::move(body);
@@ -1294,6 +1324,37 @@ namespace libliui::ui {
                 close_modal();
             }
         }
+        Id first_modal = 0;
+        Id first_body = 0;
+        bool focus_is_modal = false;
+        std::size_t index = 0;
+        for (const Focusable &entry : focusables_) {
+            if (entry.layer == Layer::modal) {
+                if (first_modal == 0) {
+                    first_modal = entry.id;
+                }
+                if (index >= body_start && first_body == 0) {
+                    first_body = entry.id;
+                }
+                if (entry.id == focus) {
+                    focus_is_modal = true;
+                }
+            }
+            ++index;
+        }
+        if (modal_open() && first_modal != 0) {
+            const bool overlay_holds_focus = menu_open() || popover_focus_scope_;
+            if (!focus_is_modal && !overlay_holds_focus) {
+                focus = first_body != 0 ? first_body : first_modal;
+                redraw_ = true;
+            }
+            modal_focus_scope_ = true;
+            if (focus_visible_) {
+                draw_focus_ring(Layer::modal);
+            }
+        } else {
+            modal_focus_scope_ = false;
+        }
         p_->set_alpha(1);
         layer_ = Layer::base;
     }
@@ -1301,41 +1362,12 @@ namespace libliui::ui {
     void Ui::confirm(std::string title, std::string detail, std::string action, std::string icon, std::move_only_function<void()> on_confirm) {
         open_modal(400, 220,
                    [title = std::move(title), detail = std::move(detail), action = std::move(action), icon = std::move(icon), on_confirm = std::move(on_confirm),
-                    focused_btn = 1, focus_visible = false](Ui &u, Rect r) mutable {
+                    initial = true](Ui &u, Rect r) mutable {
                        const Theme &t = u.theme();
-                       if (u.had_press_) {
-                           focus_visible = false;
-                       }
-                       bool activate = false;
-                       if (u.modal_open() && !u.menu_open()) {
-                           auto &keys = u.input().keys;
-                           for (auto k = keys.begin(); k != keys.end();) {
-                               if (k->mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) {
-                                   ++k;
-                                   continue;
-                               }
-                               const bool tab = k->keysym == XKB_KEY_Tab || k->keysym == XKB_KEY_ISO_Left_Tab || k->keysym == XKB_KEY_KP_Tab;
-                               const bool left = k->keysym == XKB_KEY_Left || k->keysym == XKB_KEY_KP_Left;
-                               const bool right = k->keysym == XKB_KEY_Right || k->keysym == XKB_KEY_KP_Right;
-                               const bool enter = k->keysym == XKB_KEY_Return || k->keysym == XKB_KEY_KP_Enter;
-                               if (!tab && !left && !right && !enter) {
-                                   ++k;
-                                   continue;
-                               }
-                               const bool shift = (k->mods & wl::mod_shift) != 0 || k->keysym == XKB_KEY_ISO_Left_Tab;
-                               k = keys.erase(k);
-                               u.consumed_ = true;
-                               if (enter) {
-                                   activate = true;
-                                   break;
-                               }
-                               if (!focus_visible) {
-                                   focused_btn = (right || (tab && shift)) ? 1 : 0;
-                                   focus_visible = true;
-                               } else {
-                                   focused_btn = 1 - focused_btn;
-                               }
-                           }
+                       if (initial) {
+                           initial = false;
+                           u.focus = u.id("confirm-ok");
+                           u.focus_visible_ = false;
                        }
                        u.label({r.x, r.y, r.w - 40, 30}, title, t.style(type::title, t.text, text::semibold));
                        const TextStyle body = t.style(type::label, t.text_dim);
@@ -1351,16 +1383,9 @@ namespace libliui::ui {
                        const Rect cancel{ok.x - cancel_w - 8, ok.y, cancel_w, ok.h};
                        const bool cancel_clicked = u.button(u.id("confirm-cancel"), cancel, cancel_label, ButtonKind::ghost);
                        const bool ok_clicked = u.button(u.id("confirm-ok"), ok, action, ButtonKind::danger, icon);
-                       if (focus_visible && t.focus_ring_width > 0.0f) {
-                           const Rect target = focused_btn == 0 ? cancel : ok;
-                           const float offset = std::max(0.0f, t.focus_ring_offset);
-                           const Color ring = focused_btn == 1 ? t.danger.with_alpha(t.focus_ring.a) : t.focus_ring;
-                           u.painter().rect(target.inset(-offset), {}, t.round(target.h) + offset,
-                                            ring, t.focus_ring_width);
-                       }
-                       if (cancel_clicked || (activate && focused_btn == 0)) {
+                       if (cancel_clicked) {
                            u.close_modal();
-                       } else if (ok_clicked || (activate && focused_btn == 1)) {
+                       } else if (ok_clicked) {
                            u.close_modal();
                            if (auto fn = std::exchange(on_confirm, nullptr)) {
                                fn();

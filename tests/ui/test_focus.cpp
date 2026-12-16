@@ -806,6 +806,78 @@ int main() {
           "base control stays un-held under a menu");
     menu_pointer_ui.end();
 
+    Ui confirm_ui;
+    FrameInput confirm_input;
+    bool confirmed = false;
+    auto confirm_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        confirm_ui.begin(painter, theme, 400.0f, 300.0f, now, confirm_input);
+    };
+    confirm_ui.confirm("Title", "Detail", "Confirm", "", [&confirmed] {
+        confirmed = true;
+    });
+    confirm_input = FrameInput{};
+    confirm_begin(0.0);
+    confirm_ui.end();
+    const Id confirm_ok_id = confirm_ui.id("confirm-ok");
+    check(confirm_ui.modal_open() && confirm_ui.focus == confirm_ok_id,
+          "confirm initially focuses its default action");
+    confirm_input = FrameInput{};
+    confirm_input.keys.push_back(key(XKB_KEY_Return));
+    confirm_begin(0.1);
+    confirm_ui.end();
+    check(confirmed && !confirm_ui.modal_open(),
+          "confirm Enter activates the initially focused default action");
+
+    Ui confirm_cancel_ui;
+    FrameInput confirm_cancel_input;
+    bool cancel_confirmed = false;
+    auto confirm_cancel_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        confirm_cancel_ui.begin(painter, theme, 400.0f, 300.0f, now, confirm_cancel_input);
+    };
+    confirm_cancel_ui.confirm("Title", "Detail", "Confirm", "", [&cancel_confirmed] {
+        cancel_confirmed = true;
+    });
+    confirm_cancel_input = FrameInput{};
+    confirm_cancel_begin(0.0);
+    confirm_cancel_ui.end();
+    confirm_cancel_input = FrameInput{};
+    confirm_cancel_input.keys.push_back(key(XKB_KEY_Tab, libliui::wl::mod_shift));
+    confirm_cancel_begin(0.1);
+    confirm_cancel_ui.end();
+    check(confirm_cancel_ui.focus == confirm_cancel_ui.id("confirm-cancel"),
+          "confirm Shift-Tab reaches cancel");
+    confirm_cancel_input = FrameInput{};
+    confirm_cancel_input.keys.push_back(key(XKB_KEY_Return));
+    confirm_cancel_begin(0.2);
+    confirm_cancel_ui.end();
+    check(!cancel_confirmed && !confirm_cancel_ui.modal_open(),
+          "confirm Enter on cancel closes without confirming");
+
+    Ui modal_focus_ui;
+    FrameInput modal_focus_input;
+    Id modal_first = 0;
+    auto modal_focus_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        modal_focus_ui.begin(painter, theme, 400.0f, 300.0f, now, modal_focus_input);
+    };
+    modal_focus_ui.open_modal(300.0f, 180.0f, [&modal_first](Ui &u, Rect r) {
+        modal_first = u.id("modal-first");
+        (void)u.button(modal_first, {r.x, r.y, 120, 36}, "First");
+    });
+    modal_focus_input = FrameInput{};
+    modal_focus_begin(0.0);
+    modal_focus_ui.end();
+    check(modal_focus_ui.focus == modal_first,
+          "generic modal focuses its first body control");
+    modal_focus_input = FrameInput{};
+    modal_focus_input.keys.push_back(key(XKB_KEY_Tab));
+    modal_focus_begin(0.1);
+    modal_focus_ui.end();
+    check(modal_focus_ui.focus == modal_focus_ui.id("modal-close"),
+          "modal Tab cycles within modal stops");
+
     Ui debug_ui;
     FrameInput debug_input;
     painter.begin(1.0f, 0.0f, 0.0f);

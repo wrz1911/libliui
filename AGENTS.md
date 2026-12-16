@@ -484,6 +484,22 @@
   disabled 项仍可聚焦（当前无 action 项不进入焦点链）、子菜单 Left/Right
   与 printable typeahead。模态仍使用自有导航模型。CTest 仍 dev 16 项、
   static 18 项。
+- 2026-12-16：模态焦点作用域：interact 在 modal_focus_drawing_ 期间登记
+  modal 层焦点停靠点，focus_keys 作用域过滤优先级为 menu > popover >
+  modal > base；begin 在无菜单且 modal 打开时对 modal/popover 作用域调用
+  focus_keys 与 focus_scroll_into_view。draw_modal 打开时聚焦首个 body
+  停靠点（无 body 控制则回退首个停靠点/关闭按钮），confirm 通过初始标记
+  聚焦 OK 并保持初始 focus-visible=false；关闭恢复打开前焦点/可见性。
+  confirm 的自定义 Tab/Left/Right/Enter 选择与手绘 danger 焦点环移除，
+  改用通用焦点键、modal 停靠点与 draw_focus_ring(Layer::modal)；模态焦点环
+  在 modal_open 且无菜单时绘制；menu/popover 焦点作用域激活时 draw_modal
+  不抢焦点。ui.focus 新增 generic modal 首 body 焦点、modal Tab 循环到关闭
+  按钮、confirm 初始 OK/Enter 激活、Shift-Tab 到 Cancel、Cancel 上 Enter
+  不确认。
+  调研 WAI-ARIA APG Dialog (Modal) Pattern
+  （https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/ ）：打开时焦点进入
+  模态内、Tab/Shift+Tab 在模态内循环、Escape 关闭；确认对话框可初始聚焦 OK。
+  本实现对齐这些行为；尚无 AT-SPI 桥接。CTest 仍 dev 16 项、static 18 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

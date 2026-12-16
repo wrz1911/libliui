@@ -128,7 +128,10 @@
 - [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
 - [x] 菜单焦点模型接入 Ui popup 焦点停靠点：打开聚焦首个带 action 项、
   Up/Down 线性循环、Home/End、Enter/Space 激活、Tab 关闭并移出焦点；
-- [ ] 模态内部焦点导航模型统一等 UI 基础后续项；
+- [x] 模态焦点作用域：打开聚焦首个 body 控制、confirm 默认聚焦 OK、
+  Tab/方向键/Enter/Space 在同层停靠点内、通用模态焦点环、关闭恢复；
+- [ ] 菜单 disabled 项可聚焦不可激活、子菜单与 printable typeahead 等
+  ARIA 细节；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，
