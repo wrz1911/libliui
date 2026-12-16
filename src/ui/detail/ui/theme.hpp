@@ -71,6 +71,9 @@ struct Theme {
     float area_line_ratio = 1.55f;
     float field_pad_x = 14.0f;
     float area_pad = 10.0f;
+    // Traditional five-element text colors; kept alongside semantic colors
+    // so calendar/almanac controls use the public theme tokens.
+    Color wood, fire, earth, metal, water;
 
     float fs(float base14) const {
         return base14 * font_size * (1.0f / 14.0f);

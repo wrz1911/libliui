@@ -11,7 +11,7 @@ bool valid_canvas(const libliui_ui_canvas *canvas) noexcept {
 }
 
 bool valid_color(std::uint32_t color) noexcept {
-    return color <= LIBLIUI_UI_THEME_COLOR_FILL;
+    return color <= LIBLIUI_UI_THEME_COLOR_WATER;
 }
 
 } // namespace

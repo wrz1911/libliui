@@ -21,7 +21,7 @@ bool valid_rect(libliui_rect rect) noexcept {
 bool valid_desc(const libliui_ui_icon_desc *desc) noexcept {
     return desc != nullptr && desc->struct_size >= sizeof(*desc) &&
            desc->name != nullptr && desc->name_length != 0 &&
-           desc->color <= LIBLIUI_UI_THEME_COLOR_FILL &&
+           desc->color <= LIBLIUI_UI_THEME_COLOR_WATER &&
            std::isfinite(desc->size) && desc->size >= 0.0f;
 }
 

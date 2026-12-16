@@ -13,7 +13,7 @@ bool valid_text_role(libliui_ui_text_role role) noexcept {
 
 bool valid_color(libliui_ui_theme_color_token color) noexcept {
     return color >= LIBLIUI_UI_THEME_COLOR_BG &&
-           color <= LIBLIUI_UI_THEME_COLOR_FILL;
+           color <= LIBLIUI_UI_THEME_COLOR_WATER;
 }
 
 bool valid_rect(libliui_rect rect) noexcept {

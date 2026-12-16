@@ -238,7 +238,8 @@
   `libliui::ui_static` 的链接接口；
 - `ui.theme_c`/`ui.theme_cpp`（无需 GPU）：公开 `libliui_ui` 主题 C ABI 与
   C++26 `Theme`，验证 light/dark 标志、背景颜色差异、默认 radius/font_size、
-  high_contrast 新句柄/boost、派生颜色、非法 token 与 move-only RAII；
+  high_contrast 新句柄/boost、派生颜色、wood/fire 五行色、非法 token 与
+  move-only RAII；
 - `ui.static_theme_c`/`ui.static_theme_cpp`（仅 `LIBLIUI_BUILD_STATIC=ON`）：
   同一主题测试分别链接 `libliui_ui_static`；
 - `ui.layout_c`/`ui.layout_cpp`（无需 GPU）：公开 C ABI 与 C++26 布局 API，

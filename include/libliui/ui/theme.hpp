@@ -33,6 +33,11 @@ enum class ThemeColor : std::uint32_t {
     line = LIBLIUI_UI_THEME_COLOR_LINE,
     surface_edge = LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE,
     fill = LIBLIUI_UI_THEME_COLOR_FILL,
+    wood = LIBLIUI_UI_THEME_COLOR_WOOD,
+    fire = LIBLIUI_UI_THEME_COLOR_FIRE,
+    earth = LIBLIUI_UI_THEME_COLOR_EARTH,
+    metal = LIBLIUI_UI_THEME_COLOR_METAL,
+    water = LIBLIUI_UI_THEME_COLOR_WATER,
 };
 
 enum class ThemeMetric : std::uint32_t {

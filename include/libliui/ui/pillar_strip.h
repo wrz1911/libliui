@@ -18,6 +18,12 @@ typedef struct libliui_ui_pillar {
     uint32_t struct_size; /* sizeof(libliui_ui_pillar) */
     char label[16];
     char characters[32];
+    /*
+     * Optional appended fields: theme color tokens per character; 0 = default
+     * text. Older structs with struct_size before colors still draw with the
+     * default text color.
+     */
+    uint32_t colors[2];
 } libliui_ui_pillar;
 
 /*

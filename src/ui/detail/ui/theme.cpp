@@ -87,6 +87,11 @@ Theme Theme::light() {
     theme.radius = 10.0f;
     theme.motion = 1.0f;
     theme.focus_ring = theme.accent.with_alpha(0.85f);
+    theme.wood = rgb(0x2e7d4f);
+    theme.fire = rgb(0xb32a20);
+    theme.earth = rgb(0x7a4420);
+    theme.metal = rgb(0x8a6a00);
+    theme.water = rgb(0x245a9c);
     return theme;
 }
 
@@ -108,6 +113,11 @@ Theme Theme::dark_theme() {
     theme.radius = 10.0f;
     theme.motion = 1.0f;
     theme.focus_ring = theme.accent.with_alpha(0.85f);
+    theme.wood = rgb(0x6ee7a0);
+    theme.fire = rgb(0xfca5a5);
+    theme.earth = rgb(0xe8b58e);
+    theme.metal = rgb(0xfde047);
+    theme.water = rgb(0x93c5fd);
     return theme;
 }
 
@@ -122,6 +132,11 @@ Theme high_contrast_theme(Theme theme) {
     theme.hover = theme.text.with_alpha(theme.dark ? 0.12f : 0.08f);
     theme.press = theme.text.with_alpha(theme.dark ? 0.20f : 0.14f);
     theme.focus_ring.a = 1.0f;
+    theme.wood = theme.wood.mix(theme.text, 0.18f);
+    theme.fire = theme.fire.mix(theme.text, 0.18f);
+    theme.earth = theme.earth.mix(theme.text, 0.18f);
+    theme.metal = theme.metal.mix(theme.text, 0.18f);
+    theme.water = theme.water.mix(theme.text, 0.18f);
     theme.focus_ring_width = std::max(theme.focus_ring_width, 2.5f);
     return theme;
 }
@@ -135,7 +150,9 @@ Theme Theme::mix(const Theme &other, float k) const {
     }
     Theme theme = *this;
     for (auto member : {&Theme::bg, &Theme::surface, &Theme::elevated, &Theme::border,
-                        &Theme::text, &Theme::text_dim, &Theme::accent, &Theme::danger}) {
+                        &Theme::text, &Theme::text_dim, &Theme::accent, &Theme::danger,
+                        &Theme::wood, &Theme::fire, &Theme::earth, &Theme::metal,
+                        &Theme::water}) {
         theme.*member = (this->*member).mix_oklab(other.*member, k);
     }
     for (auto member : {&Theme::hover, &Theme::press, &Theme::shadow, &Theme::focus_ring}) {

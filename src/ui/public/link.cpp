@@ -28,7 +28,7 @@ bool valid_role(std::uint32_t role) noexcept {
 }
 
 bool valid_color(std::uint32_t color) noexcept {
-    return color <= LIBLIUI_UI_THEME_COLOR_FILL;
+    return color <= LIBLIUI_UI_THEME_COLOR_WATER;
 }
 
 bool valid_desc(const libliui_ui_link_desc *desc) noexcept {

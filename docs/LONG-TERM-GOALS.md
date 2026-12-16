@@ -405,6 +405,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   公历 42 格月历与独立农历月网格、四柱/五柱（含刻柱）、年上取月/日上取时/
   时上取刻候选、日级黄历数据与黄历卡片、九宫八卦扩展计算钩子；预设
   `calendar`/`calendar-static`（需要 tyme）；
+- [x] 公开主题五行文字色 token：WOOD/FIRE/EARTH/METAL/WATER 追加在 FILL
+  之后；PillarStrip 每柱可选逐字 token（旧 struct_size 回退 text）；
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套

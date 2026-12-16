@@ -26,7 +26,7 @@ bool valid_desc(const libliui_ui_label_desc *desc) noexcept {
     return desc != nullptr && desc->struct_size >= sizeof(*desc) &&
            valid_text(desc->text, desc->text_length) &&
            desc->role <= LIBLIUI_UI_TEXT_MICRO &&
-           desc->color <= LIBLIUI_UI_THEME_COLOR_FILL &&
+           desc->color <= LIBLIUI_UI_THEME_COLOR_WATER &&
            desc->align <= LIBLIUI_UI_LABEL_ALIGN_RIGHT;
 }
 

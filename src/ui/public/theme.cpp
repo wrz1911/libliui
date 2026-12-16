@@ -19,7 +19,7 @@ libliui::ui::Theme make_theme(libliui_ui_theme_kind kind) {
 
 bool valid_color_token(libliui_ui_theme_color_token token) noexcept {
     return token >= LIBLIUI_UI_THEME_COLOR_BG &&
-           token <= LIBLIUI_UI_THEME_COLOR_FILL;
+           token <= LIBLIUI_UI_THEME_COLOR_WATER;
 }
 
 bool valid_metric_token(libliui_ui_theme_metric_token token) noexcept {
@@ -150,6 +150,21 @@ libliui_ui_theme_color(const libliui_ui_theme *theme,
             return LIBLIUI_RESULT_OK;
         case LIBLIUI_UI_THEME_COLOR_FILL:
             *out_color = public_color(value.fill());
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_WOOD:
+            *out_color = public_color(value.wood);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_FIRE:
+            *out_color = public_color(value.fire);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_EARTH:
+            *out_color = public_color(value.earth);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_METAL:
+            *out_color = public_color(value.metal);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_WATER:
+            *out_color = public_color(value.water);
             return LIBLIUI_RESULT_OK;
     }
     return LIBLIUI_RESULT_INVALID_ARGUMENT;

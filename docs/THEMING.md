@@ -67,6 +67,25 @@ disabled）、成功/警告色、scrim 和 shadow 等派生 token，在实现时
 完整 token 名、派生颜色值和透明度在实现前冻结，并集中记录在主题头文件和
 文档中。控件只能通过语义 token 取色，不直接写死十六进制颜色。
 
+### 五行色 token（传统历法）
+
+公开主题在通用语义 token 之外追加了五个传统五行文字色：
+`wood`/`fire`/`earth`/`metal`/`water`（C ABI
+`LIBLIUI_UI_THEME_COLOR_WOOD`...`WATER`）。它们用于四柱、黄历等传统界面的
+天干/地支/五行文字，不替代 `text`、`accent` 或 `danger` 等语义色：
+
+| token | Light | Dark |
+|---|---|---|
+| `wood` | `#2e7d4f` | `#6ee7a0` |
+| `fire` | `#b32a20` | `#fca5a5` |
+| `earth` | `#7a4420` | `#e8b58e` |
+| `metal` | `#8a6a00` | `#fde047` |
+| `water` | `#245a9c` | `#93c5fd` |
+
+高对比度主题会把这五个颜色向正文色混合以强化对比；`Theme::mix` 也会混合
+它们。取值参考自前身 `yinpanqimen-qt` 的可读文本五行配色；本项目只吸收
+通用色值/语义，不吸收应用盘面或主题加载器。
+
 ## 4. 自定义主题
 
 核心只随附 Light/Dark；用户以后可以基于公共 token API 定义自己的主题：

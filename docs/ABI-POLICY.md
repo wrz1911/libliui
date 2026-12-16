@@ -398,6 +398,10 @@ libliui_core_canvas_draw_icon
   `libliui_ui_calendar_lunar_month_cells` 固定返回 42 格；
   `libliui_ui_calendar_bazi`/`almanac` 接受 datetime 并返回固定大小的
   字符串/候选结构；所有字符串缓冲区由调用方提供或由模块填充；
+- 公开 `ThemeColor`/`LIBLIUI_UI_THEME_COLOR_*` 在 `FILL` 后追加
+  WOOD/FIRE/EARTH/METAL/WATER 五个 token；`libliui_ui_pillar` 在
+  characters 后追加可选 `colors[2]`，旧 struct_size 仍使用默认 text 色；
+  头快照随枚举值/布局更新；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

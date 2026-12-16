@@ -308,7 +308,8 @@
 - 拖放源：窗口 `start_drag` 使用当前指针按压 serial，公开 C/C++ 回调
   报告 drop_performed/finished/cancelled；
 - 公开 UI 主题：light/dark、high_contrast、颜色与度量 token 的 C ABI 及
-  C++26 `Theme` 封装；`libliui_ui_public_demo` 在 Wayland 中展示主题/本地化；
+  C++26 `Theme` 封装；追加 wood/fire/earth/metal/water 五行文字色 token；
+  `libliui_ui_public_demo` 在 Wayland 中展示主题/本地化；
 - 公开 UI 布局：`flow`/`grid` 纯几何布局、宽度分类、浮层定位、像素吸附和
   重叠判定；C ABI/C++26 封装不依赖 GPU 或字体测量；
 - 指针约束：绑定 `pointer-constraints-v1`/`relative-pointer-v1`，公开

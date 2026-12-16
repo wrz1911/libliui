@@ -33,6 +33,10 @@ int main() {
     check(radius && *radius == 10.0f, "theme radius");
     const auto on_accent = dark->color(ThemeColor::on_accent);
     check(on_accent.has_value(), "derived on-accent color");
+    const auto wood = light->color(ThemeColor::wood);
+    const auto fire = dark->color(ThemeColor::fire);
+    check(wood && fire && wood->g > wood->r && fire->r > fire->g,
+          "five-element colors");
 
     auto contrast = dark->high_contrast();
     check(contrast.has_value() && contrast->is_high_contrast(),
@@ -41,6 +45,8 @@ int main() {
     if (contrast) {
         const auto boost = contrast->metric(ThemeMetric::contrast_boost);
         check(boost && *boost > 1.5f, "contrast boost metric");
+        check(contrast->color(ThemeColor::wood).has_value(),
+              "high-contrast five-element color");
     }
 
     check(!light->color(static_cast<ThemeColor>(999)).has_value(),

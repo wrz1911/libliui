@@ -561,7 +561,9 @@ int main(int argc, char **argv) {
                 calendar_grid)
                 .has_value();
         const std::array<ui::Pillar, 5> pillars{
-            ui::Pillar{.label = "年柱", .characters = "丙寅"},
+            ui::Pillar{.label = "年柱", .characters = "丙寅",
+                        .first_color = ui::ThemeColor::fire,
+                        .second_color = ui::ThemeColor::wood},
             ui::Pillar{.label = "月柱", .characters = "癸巳"},
             ui::Pillar{.label = "日柱", .characters = "癸酉"},
             ui::Pillar{.label = "时柱", .characters = "戊午"},

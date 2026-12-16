@@ -299,6 +299,8 @@
 - [x] 可选 `libliui_ui_calendar`：tyme 桥接、农历/四柱/刻柱/先天候选、
   公历/独立农历月网格、黄历日数据与卡片、九宫八卦扩展计算钩子；
   `calendar`/`calendar-static` 预设（需要 tyme）；
+- [x] 公开主题五行文字色 token（wood/fire/earth/metal/water）与 PillarStrip
+  逐字颜色；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；

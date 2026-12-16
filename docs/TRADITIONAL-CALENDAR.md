@@ -107,7 +107,9 @@ fork，保留上游 `6tail/tyme4cpp` 的 MIT 署名与 ERFA BSD-3-Clause 记录�
 - 1..5 柱，每柱 `label[16]` 与 `characters[32]`；
 - 柱标题 caption，天干/地支按 UTF-8 首字符竖排，测量宽度
   `max(160, 柱数×48)`、高 84；
-- 只有显示，不含五行色 token、交互或无障碍语义。
+- 每柱可选 `colors[2]`（公开五行/主题色 token；0 使用默认 text）；旧
+  `struct_size` 仍兼容并回退为默认色；
+- 只有显示，不含交互或无障碍语义。
 
 ### DateTimePicker
 
@@ -195,8 +197,8 @@ ctest --preset calendar-static --output-on-failure
 - **未验证**：九宫/八卦内置算法（目前仅
   `libliui_ui_calendar_compute_extra` 回调钩子，无 provider 返回
   UNSUPPORTED）；
-- 未加入五行颜色 token；Qt 的五行配色仍在应用层，后续可作为主题 token
-  或日历模块调色板讨论；
+- 五行颜色已进入公开主题 token（见 `THEMING.md`）；PillarStrip 可选择
+  逐字五行色；黄历卡片仍以语义色展示，不强制每一字段染五行色；
 - 黄历卡片是固定布局的展示组合，不提供可折叠分区、表格、打印或导出；
 - 未验证真实设备上的时间选择器手势/键盘交互；当前控件是绘制/测量子集；
 - 不迁移奇门应用专属盘面、神煞文本、局数和宫位详情；这些应保留在应用层；

@@ -556,6 +556,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；
+- 公开主题追加 wood/fire/earth/metal/water 五行文字色 token；PillarStrip
+  每柱可选两个字符颜色 token，旧 struct_size 仍回退为 text 色；
 - 公开 DateTimePicker 只做绘制：年/月/日/时/分五段 select 样式、单字段
   焦点与 disabled；不含弹出编辑/事件；
 - 可选 `libliui_ui_calendar`（tyme 桥接）：公历/农历、月网格数据、四柱/

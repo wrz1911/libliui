@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "libliui/ui/label.h"
 
@@ -40,13 +42,29 @@ bool valid_desc(const libliui_ui_pillar_strip_desc *desc) noexcept {
     }
     for (std::uint32_t i = 0; i < desc->pillar_count; ++i) {
         const libliui_ui_pillar &pillar = desc->pillars[i];
-        if (pillar.struct_size < sizeof(pillar) ||
+        if (pillar.struct_size <
+                offsetof(libliui_ui_pillar, colors) ||
             !valid_text(pillar.label, sizeof(pillar.label)) ||
             !valid_text(pillar.characters, sizeof(pillar.characters))) {
             return false;
         }
+        if (pillar.struct_size >= sizeof(pillar) &&
+            ((pillar.colors[0] != 0 &&
+              pillar.colors[0] > LIBLIUI_UI_THEME_COLOR_WATER) ||
+             (pillar.colors[1] != 0 &&
+              pillar.colors[1] > LIBLIUI_UI_THEME_COLOR_WATER))) {
+            return false;
+        }
     }
     return true;
+}
+
+std::uint32_t pillar_color(const libliui_ui_pillar &pillar,
+                           std::size_t index) noexcept {
+    if (pillar.struct_size < sizeof(pillar) || index >= 2) {
+        return 0;
+    }
+    return pillar.colors[index];
 }
 
 std::size_t first_utf8_length(std::string_view text) noexcept {
@@ -65,24 +83,18 @@ std::size_t first_utf8_length(std::string_view text) noexcept {
     return std::min(length, text.size());
 }
 
-std::string stacked_characters(std::string_view text) {
-    if (text.empty()) {
-        return {};
+std::vector<std::string_view> utf8_glyphs(std::string_view text) {
+    std::vector<std::string_view> glyphs;
+    while (!text.empty()) {
+        const std::size_t length = first_utf8_length(text);
+        glyphs.push_back(text.substr(0, length));
+        text.remove_prefix(length);
     }
-    const std::size_t first = first_utf8_length(text);
-    if (first >= text.size()) {
-        return std::string(text);
-    }
-    std::string result;
-    result.reserve(text.size() + 1);
-    result.append(text.substr(0, first));
-    result.push_back('\n');
-    result.append(text.substr(first));
-    return result;
+    return glyphs;
 }
 
 libliui_result measure_label(const libliui_ui_canvas *canvas,
-                             const std::string &text, std::uint32_t role,
+                             std::string_view text, std::uint32_t role,
                              std::uint32_t color, float *out_height) {
     if (text.empty()) {
         *out_height = 0.0f;
@@ -126,14 +138,17 @@ libliui_ui_pillar_strip_draw(const libliui_ui_canvas *canvas,
     const float column = rect.width / static_cast<float>(desc->pillar_count);
     float max_body_height = 0.0f;
     for (std::uint32_t i = 0; i < desc->pillar_count; ++i) {
-        const std::string body =
-            stacked_characters(desc->pillars[i].characters);
         float body_height = 0.0f;
-        const libliui_result result = measure_label(
-            canvas, body, LIBLIUI_UI_TEXT_TITLE,
-            LIBLIUI_UI_THEME_COLOR_TEXT, &body_height);
-        if (result != LIBLIUI_RESULT_OK) {
-            return result;
+        for (const std::string_view glyph :
+             utf8_glyphs(desc->pillars[i].characters)) {
+            float glyph_height = 0.0f;
+            const libliui_result result = measure_label(
+                canvas, glyph, LIBLIUI_UI_TEXT_TITLE,
+                LIBLIUI_UI_THEME_COLOR_TEXT, &glyph_height);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            body_height += glyph_height;
         }
         max_body_height = std::max(max_body_height, body_height);
     }
@@ -158,22 +173,51 @@ libliui_ui_pillar_strip_draw(const libliui_ui_canvas *canvas,
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        const std::string body =
-            stacked_characters(pillar.characters);
-        if (body.empty()) {
-            continue;
+        const std::vector<std::string_view> glyphs =
+            utf8_glyphs(pillar.characters);
+        float body_height = 0.0f;
+        for (const std::string_view glyph : glyphs) {
+            float glyph_height = 0.0f;
+            const libliui_result glyph_result = measure_label(
+                canvas, glyph, LIBLIUI_UI_TEXT_TITLE,
+                LIBLIUI_UI_THEME_COLOR_TEXT, &glyph_height);
+            if (glyph_result != LIBLIUI_RESULT_OK) {
+                return glyph_result;
+            }
+            body_height += glyph_height;
         }
-        label.text = body.data();
-        label.text_length =
-            static_cast<std::uint32_t>(body.size());
-        label.role = LIBLIUI_UI_TEXT_TITLE;
-        label.color = LIBLIUI_UI_THEME_COLOR_TEXT;
-        result = libliui_ui_label_draw(
-            canvas, &label,
-            libliui_rect{x, start_y + header_height + header_gap,
-                         column, max_body_height});
-        if (result != LIBLIUI_RESULT_OK) {
-            return result;
+        float y = start_y + header_height + header_gap +
+                  std::max(0.0f, (max_body_height - body_height) * 0.5f);
+        for (std::size_t glyph_index = 0;
+             glyph_index < glyphs.size(); ++glyph_index) {
+            const std::string_view glyph = glyphs[glyph_index];
+            float glyph_height = 0.0f;
+            result = measure_label(canvas, glyph, LIBLIUI_UI_TEXT_TITLE,
+                                   LIBLIUI_UI_THEME_COLOR_TEXT,
+                                   &glyph_height);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            const std::uint32_t color_index =
+                glyph_index == 0 ? 0u : 1u;
+            const std::uint32_t requested_color =
+                pillar_color(pillar, color_index);
+            const std::uint32_t color =
+                requested_color == 0
+                    ? LIBLIUI_UI_THEME_COLOR_TEXT
+                    : requested_color;
+            label.text = glyph.data();
+            label.text_length =
+                static_cast<std::uint32_t>(glyph.size());
+            label.role = LIBLIUI_UI_TEXT_TITLE;
+            label.color = color;
+            result = libliui_ui_label_draw(
+                canvas, &label,
+                libliui_rect{x, y, column, glyph_height});
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            y += glyph_height;
         }
     }
     return LIBLIUI_RESULT_OK;

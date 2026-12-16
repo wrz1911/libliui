@@ -1014,6 +1014,12 @@
   `include/libliui/ui/icon.h`/`icon.hpp`，C ABI
   `libliui_ui_icon_measure`/`draw` 与 C++26 `IconDesc`；name/size/theme
   color、默认 20px；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开主题五行文字色与柱条逐字颜色：`ThemeColor`/
+  `LIBLIUI_UI_THEME_COLOR_*` 在 FILL 后追加 WOOD/FIRE/EARTH/METAL/WATER；
+  公开 UI 颜色校验改为 WATER 上界；PillarStrip 的 `libliui_ui_pillar`
+  追加可选 `colors[2]`（0 使用 text，旧 struct_size 仍兼容）；Light/Dark
+  用传统可读文字色，high_contrast 向 text 混合；主题/控件测试与 ABI 头
+  快照更新。
 - 2026-12-17：独立农历月网格：`libliui_ui_calendar_lunar_month_cells`
   按农历年/月/闰月与周起始日返回 42 格，主标签为农历日名、副标签为
   公历日期、跨月清 IN_MONTH；非法闰月返回 INVALID_ARGUMENT；C++26
@@ -1881,6 +1887,12 @@
     与输入 signed month 比较判定 IN_MONTH。2024 正月首日 2024-02-10
     （周日索引 6），29 天到 2024-03-09；非法闰月由 `LunarDay::from_ymd`
     抛出后转 INVALID_ARGUMENT。
+  - 五行色：公开 token 为 wood/fire/earth/metal/water，Light 采用 Qt 程序
+    可读文本色 `#2e7d4f/#b32a20/#7a4420/#8a6a00/#245a9c`，Dark 采用
+    `#6ee7a0/#fca5a5/#e8b58e/#fde047/#93c5fd`；high_contrast 向 text 混合
+    18%。这些是文字色，不替代语义 accent/danger。PillarStrip 的 colors
+    追加在 characters 之后，旧 struct_size 用默认 text；校验上界必须从
+    FILL 改到 WATER，否则新 token 会被所有 Label/Canvas 等控件拒绝。
   - 坑：C 结构体名与 C 函数名不能同名（`libliui_ui_calendar_bazi` 类型
     改为 `libliui_ui_calendar_bazi_chart`）；tyme `Week::get_name()` 只返回
     “六”，本模块公开 `weekday` 统一加“星期”；冲煞用日支的

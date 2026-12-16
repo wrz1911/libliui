@@ -533,10 +533,11 @@ header libliui/ui/menu.h
   function libliui_ui_menu_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, libliui_rect)
   function libliui_ui_menu_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, float *, float *)
 header libliui/ui/pillar_strip.h
-  struct libliui_ui_pillar size=52 align=4
+  struct libliui_ui_pillar size=60 align=4
     field struct_size : uint32_t @byte=0
     field label : char[16] @byte=4
     field characters : char[32] @byte=20
+    field colors : uint32_t[2] @byte=52
   struct libliui_ui_pillar_strip_desc size=24 align=8
     field struct_size : uint32_t @byte=0
     field pillars : const libliui_ui_pillar * @byte=8
@@ -747,6 +748,11 @@ header libliui/ui/theme.h
     LIBLIUI_UI_THEME_COLOR_LINE = 14
     LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE = 15
     LIBLIUI_UI_THEME_COLOR_FILL = 16
+    LIBLIUI_UI_THEME_COLOR_WOOD = 17
+    LIBLIUI_UI_THEME_COLOR_FIRE = 18
+    LIBLIUI_UI_THEME_COLOR_EARTH = 19
+    LIBLIUI_UI_THEME_COLOR_METAL = 20
+    LIBLIUI_UI_THEME_COLOR_WATER = 21
   enum libliui_ui_theme_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_THEME_LIGHT = 0
     LIBLIUI_UI_THEME_DARK = 1
