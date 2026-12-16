@@ -19,6 +19,7 @@ namespace libliui::ui {
     constexpr uint64_t fnv_prime = 0x100000001b3ull;
     constexpr double double_click_interval = 0.4;
     constexpr float double_click_distance = 6.0f;
+    constexpr float drag_threshold = 6.0f;
 
     static bool take_escape(std::vector<wl::KeyEvent> &keys) {
         auto it = std::ranges::find_if(keys, [](const wl::KeyEvent &k) {
@@ -285,6 +286,11 @@ namespace libliui::ui {
         had_press_ = std::ranges::any_of(in_->actions, [](const PointerAction &a) {
             return a.press && a.button == BTN_LEFT;
         });
+        if (active_ != 0 && in_->left_down && in_->inside) {
+            const float dx = in_->x - press_x_;
+            const float dy = in_->y - press_y_;
+            press_dragged_ |= dx * dx + dy * dy > drag_threshold * drag_threshold;
+        }
         if (had_press_) {
             focus_visible_ = false;
         }
@@ -533,6 +539,9 @@ namespace libliui::ui {
                     it.double_clicked |= a.double_click;
                     it.click_count = std::max(it.click_count, a.click_count > 0 ? a.click_count : 1u);
                     active_ = pressed_id_ = id;
+                    press_x_ = a.x;
+                    press_y_ = a.y;
+                    press_dragged_ = false;
                 } else if (a.button == BTN_RIGHT) {
                     it.right_clicked = true;
                 }
@@ -540,11 +549,22 @@ namespace libliui::ui {
                 a.consumed = consumed_ = true;
                 it.released = true;
                 it.drag_x = a.x, it.drag_y = a.y;
-                it.clicked |= over;
+                const float dx = a.x - press_x_;
+                const float dy = a.y - press_y_;
+                press_dragged_ |= dx * dx + dy * dy > drag_threshold * drag_threshold;
+                it.dragged = press_dragged_;
+                it.clicked |= over && !press_dragged_;
+                if (press_dragged_) {
+                    last_click_count_ = 0;
+                }
                 active_ = 0;
+                press_dragged_ = false;
             }
         }
         it.held = active_ == id && in_->left_down;
+        if (active_ == id) {
+            it.dragged |= press_dragged_;
+        }
         if (base_focusable && it.pressed) {
             focus = id;
             focus_visible_ = false;

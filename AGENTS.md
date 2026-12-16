@@ -178,6 +178,9 @@
   text_box` 与对应 `Ui::measure_*`；默认高度按 control::small/medium/large，
   text_box 覆盖图标、清空按钮、快捷键徽标和 secret 遮蔽；标签/链接复用
   measure_text。ui.measure 补全部用例。ctest 9/9。
+- 2026-12-16：输入拖拽阈值：Ui 记录按下坐标和按住期间的最大位移，超过 6
+  逻辑像素时 `Interaction::dragged` 为 true 且释放不合成 clicked；拖拽后清
+  双击计数。ui.input 覆盖越界回返、按住态 dragged 与小位移点击。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

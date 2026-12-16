@@ -123,6 +123,7 @@ namespace libliui::ui {
         bool held = false;     // left button still down after pressing it
         bool released = false; // released after pressing it, even outside its bounds
         bool clicked = false;  // released over it
+        bool dragged = false;  // maximum press-to-pointer travel exceeded the drag threshold
         bool double_clicked = false;
         uint32_t click_count = 0; // number of consecutive left clicks ending at this press
         bool right_clicked = false;
@@ -524,6 +525,8 @@ namespace libliui::ui {
         double last_click_time_ = -std::numeric_limits<double>::infinity();
         float last_click_x_ = 0, last_click_y_ = 0;
         uint32_t last_click_count_ = 0;
+        float press_x_ = 0, press_y_ = 0;
+        bool press_dragged_ = false;
         struct Focusable {
             Id id = 0;
             Rect rect;
