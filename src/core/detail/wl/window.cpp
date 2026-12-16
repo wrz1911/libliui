@@ -58,7 +58,6 @@ namespace libliui::wl {
         toplevel_ = xdg_surface_get_toplevel(xdg_surface_);
         xdg_toplevel_add_listener(toplevel_, &toplevel_listener, this);
         xdg_toplevel_set_app_id(toplevel_, "libliui");
-        xdg_toplevel_set_min_size(toplevel_, 720, 480);
         if (display_.decoration) {
             decoration_ = zxdg_decoration_manager_v1_get_toplevel_decoration(display_.decoration, toplevel_);
             zxdg_toplevel_decoration_v1_add_listener(decoration_, &decoration_listener, this);
@@ -92,6 +91,10 @@ namespace libliui::wl {
 
     void Window::set_title(const std::string &title) {
         xdg_toplevel_set_title(toplevel_, title.c_str());
+    }
+
+    void Window::set_min_size(int width, int height) {
+        xdg_toplevel_set_min_size(toplevel_, std::max(0, width), std::max(0, height));
     }
 
     void Window::set_shadow(int margin, int resize_border) {

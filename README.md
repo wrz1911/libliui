@@ -7,8 +7,8 @@
 > Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
 > 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
-> 验证、内容测量、基础焦点/激活与输入状态已加入；`libliui_ui` 公开 API
-> 尚未实现。
+> 验证、内容测量、基础焦点/激活、输入状态与窗口生命周期 API 已加入；
+> `libliui_ui` 公开 API 尚未实现。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
 的使用缺口继续开发；用例进入核心前必须通用化。见
@@ -45,16 +45,18 @@
 - 共享库，C ABI + 头文件式 C++26 封装；
 - Application：`create/destroy/run/stop/post`；后端支持 `Headless` 与
   `Wayland`，内部由 systemd `sd-event` 统一驱动，支持跨线程 post 和 stop；
-- Window：`create/destroy/request_frame/set_title`，带帧回调和关闭回调；
+- Window：`create/destroy/request_frame/set_title`；`get_state`、状态回调
+  （configure/scale）、`set_min_size`、`set_size`、最小化、最大化、全屏；
+  带帧回调和关闭回调；
 - Input：指针、键盘、焦点、text-input-v3 IME 回调；`set_text_input` 设置
   光标/周围文本状态；`set_cursor`；copy text 与异步 request paste text。
   事件及其字符串只在回调期间有效，指针坐标为窗口内容逻辑坐标；
 - Canvas：在帧回调内有效的 `get_size`、`fill_rect`、`draw_text`；
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
   以及帧回调内的 `draw_icon`；
-- C++26 封装：`Application`、`Window`、`Canvas`、`PointerEvent`/`KeyEvent`/
-  `TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、`register_icon`/
-  `unregister_icon` 以及
+- C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
+  `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
+  `register_icon`/`unregister_icon` 以及
   `Error`/`std::expected`；
 - 共享库只导出 `libliui_core_*` 符号；C ABI 头用 C11 编译测试，C++26 封装
   用 Clang 测试；安装导出 `libliui::core`。

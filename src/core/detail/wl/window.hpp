@@ -66,12 +66,17 @@ namespace libliui::wl {
         bool activated() const {
             return activated_;
         }
+        bool tiled() const {
+            return tiled_;
+        }
         // A configure arrived that the next presented frame must acknowledge.
         bool configure_pending() const {
             return needs_ack_ || geometry_dirty_;
         }
 
         void set_title(const std::string &title);
+        // Minimum content size (logical px); zero on both axes removes the constraint.
+        void set_min_size(int width, int height);
         // Shadow margin and the band outside the geometry that still resizes (logical px); only used with CSD.
         void set_shadow(int margin, int resize_border);
 

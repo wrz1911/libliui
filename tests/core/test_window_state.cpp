@@ -1,0 +1,126 @@
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "internal.hpp"
+#include "libliui/core/application.hpp"
+#include "libliui/core/window.hpp"
+
+namespace {
+
+using libliui::core::Application;
+using libliui::core::Backend;
+using libliui::core::Window;
+using libliui::core::WindowState;
+
+struct Results {
+    bool min_size = false;
+    bool set_size = false;
+    bool toggle_maximize = false;
+    std::optional<WindowState> state;
+};
+
+} // namespace
+
+int main(int argc, char **argv) {
+    bool require_wayland = false;
+    std::optional<float> expected_scale;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--require-wayland") {
+            require_wayland = true;
+        } else if (arg == "--expect-scale" && i + 1 < argc) {
+            expected_scale = std::strtof(argv[++i], nullptr);
+        }
+    }
+
+    auto application = Application::create(Backend::Wayland);
+    if (!application) {
+        if (require_wayland) {
+            std::fprintf(stderr, "window state test requires a Wayland session\n");
+            return 1;
+        }
+        std::printf("SKIP: no Wayland session\n");
+        return 0;
+    }
+
+    std::vector<WindowState> states;
+    Window::Callbacks callbacks;
+    callbacks.state = [&](const WindowState &state) {
+        states.push_back(state);
+    };
+    auto window = Window::create(
+        *application, Window::Options{.width = 320, .height = 200, .title = "state test"},
+        std::move(callbacks));
+    if (!window) {
+        std::fprintf(stderr, "window creation failed: %s\n", window.error().message.data());
+        return 1;
+    }
+
+    Results results;
+    libliui_core_application *raw = application->native_handle();
+    Window *window_ptr = &*window;
+    raw->loop->after(std::chrono::milliseconds(250), [window_ptr, &results] {
+        results.min_size = window_ptr->set_min_size(256, 160).has_value();
+        results.set_size = window_ptr->set_size(420, 260).has_value();
+        results.toggle_maximize = window_ptr->toggle_maximize().has_value();
+        const auto state = window_ptr->state();
+        if (state) {
+            results.state = *state;
+        }
+    });
+    raw->loop->after(std::chrono::milliseconds(1200), [raw] {
+        (void)libliui_core_application_stop(raw);
+    });
+
+    const auto run_result = application->run();
+    if (!run_result) {
+        std::fprintf(stderr, "application run failed\n");
+        return 1;
+    }
+
+    int failures = 0;
+#define CHECK(condition)                                                                           \
+    do {                                                                                           \
+        if (!(condition)) {                                                                        \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);              \
+            ++failures;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+    CHECK(!states.empty());
+    CHECK(results.min_size);
+    CHECK(results.set_size);
+    CHECK(results.toggle_maximize);
+    CHECK(results.state.has_value());
+    if (results.state) {
+        CHECK(results.state->width == 420);
+        CHECK(results.state->height == 260);
+        CHECK(results.state->scale > 0.0f);
+        if (expected_scale) {
+            CHECK(std::abs(results.state->scale - *expected_scale) < 0.01f);
+        }
+    }
+    const bool saw_scale = std::ranges::any_of(states, [&](const WindowState &state) {
+        return state.scale > 0.0f && state.width > 0 && state.height > 0;
+    });
+    CHECK(saw_scale);
+    CHECK(std::ranges::any_of(states, [](const WindowState &state) {
+        return state.maximized;
+    }));
+    if (expected_scale) {
+        CHECK(std::ranges::any_of(states, [&](const WindowState &state) {
+            return std::abs(state.scale - *expected_scale) < 0.01f;
+        }));
+    }
+
+#undef CHECK
+    return failures == 0 ? 0 : 1;
+}

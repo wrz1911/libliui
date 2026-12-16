@@ -75,6 +75,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
         dst.paste = src->paste;
         dst.paste_userdata = src->paste_userdata;
     }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(state_userdata)) {
+        dst.state = src->state;
+        dst.state_userdata = src->state_userdata;
+    }
 }
 
 #undef LIBLIUI_CALLBACK_FIELD_END
@@ -153,6 +157,46 @@ void schedule_after_input(libliui_core_application *app, std::uint64_t id) noexc
     }
 }
 
+void fill_window_state(const libliui_core_window &window, libliui_core_window_state &state) noexcept {
+    state.flags = 0;
+    state.scale = 1.0f;
+    state.width = 0;
+    state.height = 0;
+    if (window.native == nullptr) {
+        return;
+    }
+    const libliui::wl::Window &native = *window.native;
+    if (native.maximized()) {
+        state.flags |= LIBLIUI_CORE_WINDOW_STATE_MAXIMIZED;
+    }
+    if (native.fullscreen()) {
+        state.flags |= LIBLIUI_CORE_WINDOW_STATE_FULLSCREEN;
+    }
+    if (native.activated()) {
+        state.flags |= LIBLIUI_CORE_WINDOW_STATE_ACTIVATED;
+    }
+    if (native.tiled()) {
+        state.flags |= LIBLIUI_CORE_WINDOW_STATE_TILED;
+    }
+    state.scale = static_cast<float>(native.scale());
+    state.width = static_cast<std::uint32_t>(native.width());
+    state.height = static_cast<std::uint32_t>(native.height());
+}
+
+void notify_window_state(libliui_core_window *window) noexcept {
+    if (window == nullptr || window->native == nullptr || window->callbacks.state == nullptr) {
+        return;
+    }
+    libliui_core_window_state state{};
+    state.struct_size = sizeof(state);
+    fill_window_state(*window, state);
+    try {
+        window->callbacks.state(window, &state, window->callbacks.state_userdata);
+    } catch (...) {
+        // C callbacks must not propagate exceptions across the ABI.
+    }
+}
+
 libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, std::uint64_t id) {
     return libliui::wl::Window::Callbacks{
         .configure =
@@ -162,6 +206,7 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     if (window->ready) {
                         schedule_window_render(app, id);
                     }
+                    notify_window_state(window);
                 }
             },
         .close =
@@ -540,6 +585,111 @@ libliui_core_window_set_title(libliui_core_window *window,
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+extern "C" libliui_result
+libliui_core_window_get_state(libliui_core_window *window, libliui_core_window_state *out) {
+    if (window == nullptr || out == nullptr || out->struct_size < sizeof(*out)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    fill_window_state(*window, *out);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_min_size(libliui_core_window *window, std::uint32_t width, std::uint32_t height) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (width > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+        height > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->set_min_size(static_cast<int>(width), static_cast<int>(height));
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_size(libliui_core_window *window, std::uint32_t width, std::uint32_t height) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (width == 0 || height == 0 ||
+        width > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+        height > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->set_size(static_cast<int>(width), static_cast<int>(height));
+    window->dirty = true;
+    schedule_window_render(app, window->id);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result libliui_core_window_minimize(libliui_core_window *window) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->minimize();
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result libliui_core_window_toggle_maximize(libliui_core_window *window) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->toggle_maximize();
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_fullscreen(libliui_core_window *window, bool fullscreen) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->set_fullscreen(fullscreen);
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result

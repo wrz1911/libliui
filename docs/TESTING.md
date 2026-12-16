@@ -83,6 +83,8 @@
   icon 注册/注销与参数校验；
 - `core.cpp_application`：C++26 `Application`/`Window` 封装、`std::expected`
   错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
+- `core.window_state`：KWin 真实会话下验证 state 回调、get_state、set_min_size、
+  set_size、toggle_maximize 与 scale 状态；无 Wayland 时打印 SKIP 并成功返回；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
   兼容、`set_text_input`、cursor API 和异步 paste；无 Wayland 会话时打印
@@ -200,3 +202,9 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 2x 输出配置复测：`Virtual-0 scale=2`、虚拟输出 2400×1600，预览退出码 0；
 逻辑窗口 1120×680，截图 2400×1600，窗口边界实测 2240×1360，控件与文本无
 重叠。
+
+## 12. 公共窗口状态烟测（手工，2026-12-16）
+
+`core.window_state --require-wayland` 在 KWin 1x 与带 `--expect-scale 1.5`
+的 1.5x 输出配置下均通过：state 回调收到初始 configure，scale 与输出一致，
+set_size/set_min_size/toggle_maximize 成功。

@@ -104,7 +104,31 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   和标点近似规则；
 - 大文本的 grapheme 边界缓存；当前每次移动会重算分段。
 
-## 6. HiDPI / 分数缩放
+## 6. 窗口状态与运行时缩放（第一批）
+
+公共 `libliui_core` 的 Window 现在暴露原生生命周期信息：
+
+- `libliui_core_window_state` 包含 flags（maximized/fullscreen/activated/tiled）、
+  scale、逻辑内容宽度/高度；
+- 窗口回调表末尾追加 state 回调，在 compositor configure 和 scale 变化时触发；
+- `get_state` 查询当前快照；`set_min_size`、`set_size`、`minimize`、
+  `toggle_maximize`、`set_fullscreen` 提供公共操作入口；
+- 移除了内部窗口构造时硬编码的 720×480 最小尺寸，默认不设最小尺寸；
+- C++26 封装推出 `WindowState`、`Window::Callbacks::state` 和对应方法。
+
+实测：KWin 虚拟会话中 `core.window_state --require-wayland` 的 1x 和
+`--expect-scale 1.5` 均退出码 0；state 回调收到初始 configure，scale 与
+compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_state 返回
+请求的逻辑尺寸。无 Wayland 的普通 CTest 中该测试打印 SKIP 并成功返回。
+
+仍缺：
+
+- 运行时 scale 变化的动态自动化验证和多输出不同 DPI；
+- app id、激活 token、窗口图标、CSD 外观控制；
+- tiled 状态和最大化/全屏恢复的完整行为测试；
+- 应用级 re-layout/重新栅格化策略仍由上层实现。
+
+## 7. HiDPI / 分数缩放
 
 已具备的基础：
 
@@ -133,7 +157,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 1 物理像素 hairline 策略；
 - HDR / 非 sRGB 色彩空间和宽色域。
 
-## 7. 布局、碰撞检测与溢出
+## 8. 布局、碰撞检测与溢出
 
 已实现 `src/ui/detail/ui/layout.*`：
 
@@ -162,7 +186,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 文本省略、CJK 换行和内容自适应尺寸与布局联动；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
-## 8. 自适应 / 响应式
+## 9. 自适应 / 响应式
 
 当前通过 `wrap` + min/max + grow/shrink 实现容器宽度/高度变化时的自动重排，
 测试覆盖多个容器宽度下从单行变为多行、换行后重新分配增长空间，且始终保持
@@ -174,7 +198,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 0，窗口物理边界 900×1262，控件与文本无重叠。截图见
 [`images/stage2-ui-adaptive-narrow.png`](images/stage2-ui-adaptive-narrow.png)。
 
-## 9. Agent 补充的基础项
+## 10. Agent 补充的基础项
 
 1. **最小命中目标与可达性**：布局提供 `with_min_hit_target`，保证约束后的
    控件不小于设定下限；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
@@ -193,7 +217,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
    HiDPI/输入测试可重复。
 8. **调试能力**：重叠/溢出检测、可选布局调试覆盖层、可记录的渲染统计。
 
-## 10. 当前边界
+## 11. 当前边界
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
 - 公开 `libliui_ui` ABI 尚未冻结（见 DECISIONS A-22、B-17）；

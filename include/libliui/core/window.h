@@ -55,6 +55,35 @@ typedef void (LIBLIUI_CALL *libliui_core_window_paste_fn)(
     const libliui_core_paste_event *event,
     void *userdata);
 
+/*
+ * Window state flags returned by libliui_core_window_get_state and the state
+ * callback. Bits not understood by the caller must be ignored.
+ */
+typedef enum libliui_core_window_state_flag {
+    LIBLIUI_CORE_WINDOW_STATE_MAXIMIZED = 1u << 0,
+    LIBLIUI_CORE_WINDOW_STATE_FULLSCREEN = 1u << 1,
+    LIBLIUI_CORE_WINDOW_STATE_ACTIVATED = 1u << 2,
+    LIBLIUI_CORE_WINDOW_STATE_TILED = 1u << 3
+} libliui_core_window_state_flag;
+
+/*
+ * Compositor window state. width and height are logical content-area pixels;
+ * scale is the current buffer scale. The state callback receives the current
+ * values on configure and scale changes; a state is valid only for the call.
+ */
+typedef struct libliui_core_window_state {
+    uint32_t struct_size; /* caller fills sizeof(...) */
+    uint32_t flags;       /* libliui_core_window_state_flag bits */
+    float scale;
+    uint32_t width;
+    uint32_t height;
+} libliui_core_window_state;
+
+typedef void (LIBLIUI_CALL *libliui_core_window_state_fn)(
+    libliui_core_window *window,
+    const libliui_core_window_state *state,
+    void *userdata);
+
 typedef struct libliui_core_window_desc {
     uint32_t struct_size; /* sizeof(libliui_core_window_desc) */
     uint32_t width;       /* logical pixels, > 0 */
@@ -89,6 +118,9 @@ typedef struct libliui_core_window_callbacks {
     void *text_input_userdata;
     libliui_core_window_paste_fn paste;
     void *paste_userdata;
+    /* Appended in window lifecycle support; older callers may omit these. */
+    libliui_core_window_state_fn state;
+    void *state_userdata;
 } libliui_core_window_callbacks;
 
 /*
@@ -120,6 +152,39 @@ LIBLIUI_API libliui_result
 libliui_core_window_set_title(libliui_core_window *window,
                                const char *utf8,
                                uint32_t utf8_length);
+
+/*
+ * Queries the current compositor state. out->struct_size must be set to
+ * sizeof(libliui_core_window_state); fields beyond the caller's struct_size
+ * are not written. Must run on the application's event-loop thread.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_get_state(libliui_core_window *window,
+                              libliui_core_window_state *out);
+
+/*
+ * Sets the minimum content size in logical pixels. Zero on an axis removes
+ * the minimum on that axis. The default is no minimum.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_min_size(libliui_core_window *window,
+                                 uint32_t width,
+                                 uint32_t height);
+
+/*
+ * Requests a new content size for a floating window. The compositor may
+ * adjust it; width and height must be greater than zero.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_size(libliui_core_window *window,
+                             uint32_t width,
+                             uint32_t height);
+
+/* Window actions. Must run on the application's event-loop thread. */
+LIBLIUI_API libliui_result libliui_core_window_minimize(libliui_core_window *window);
+LIBLIUI_API libliui_result libliui_core_window_toggle_maximize(libliui_core_window *window);
+LIBLIUI_API libliui_result
+libliui_core_window_set_fullscreen(libliui_core_window *window, bool fullscreen);
 
 /*
  * Sets the text-input/IME caret and surrounding-text state for a window.

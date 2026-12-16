@@ -143,6 +143,12 @@ libliui_core_window_set_text_input
 libliui_core_window_set_cursor
 libliui_core_window_copy_text
 libliui_core_window_request_paste_text
+libliui_core_window_get_state
+libliui_core_window_set_min_size
+libliui_core_window_set_size
+libliui_core_window_minimize
+libliui_core_window_toggle_maximize
+libliui_core_window_set_fullscreen
 libliui_core_register_icon
 libliui_core_unregister_icon
 libliui_core_canvas_get_size
@@ -157,9 +163,12 @@ libliui_core_canvas_draw_icon
   `struct_size`）；Window/Canvas/输入事件的 C++26 封装为
   `libliui::core::Window`、`Canvas`、`PointerEvent`、`KeyEvent`、
   `TextInputEvent`、`PasteEvent`、`Cursor`，底层仍调用 C ABI；
-- `libliui_core_window_callbacks` 的帧/关闭回调是最小公共前缀，输入回调字段
-  只追加在后；库根据调用方的 `struct_size` 只读取已经存在的字段，旧调用方
+- `libliui_core_window_callbacks` 的帧/关闭回调是最小公共前缀，输入/状态回调
+  字段只追加在后；库根据调用方的 `struct_size` 只读取已经存在的字段，旧调用方
   使用原大小仍然有效；
+- `libliui_core_window_state` 以 `struct_size` 版本化；`get_state` 要求调用方
+  填写 `struct_size`，state 回调在 configure/scale 变化时收到当前快照；
+  `set_min_size`/`set_size`/窗口动作只允许在事件循环线程、窗口存活时调用；
 - `libliui_core_pointer_event`、`libliui_core_key_event`、
   `libliui_core_text_input_event`、`libliui_core_text_input_state`、
   `libliui_core_paste_event` 均以

@@ -17,6 +17,16 @@
 
 namespace libliui::core {
 
+struct WindowState {
+    bool maximized = false;
+    bool fullscreen = false;
+    bool activated = false;
+    bool tiled = false;
+    float scale = 1.0f;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
 class Window {
 public:
     struct Options {
@@ -34,6 +44,8 @@ public:
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
         std::function<void(const PasteEvent &)> paste;
+        // Fires on compositor configure and scale changes.
+        std::function<void(const WindowState &)> state;
     };
 
     [[nodiscard]] static std::expected<Window, Error>
@@ -74,6 +86,10 @@ public:
         if (state->callbacks.paste) {
             c_callbacks.paste = &Window::on_paste;
             c_callbacks.paste_userdata = state.get();
+        }
+        if (state->callbacks.state) {
+            c_callbacks.state = &Window::on_state;
+            c_callbacks.state_userdata = state.get();
         }
 
         libliui_core_window_desc desc{};
@@ -125,6 +141,36 @@ public:
         }
         return to_expected(libliui_core_window_set_title(
             handle_, title.data(), static_cast<std::uint32_t>(title.size())));
+    }
+
+    [[nodiscard]] std::expected<WindowState, Error> state() const {
+        libliui_core_window_state c_state{};
+        c_state.struct_size = sizeof(c_state);
+        const libliui_result result = libliui_core_window_get_state(handle_, &c_state);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Window::window_state(c_state);
+    }
+
+    [[nodiscard]] std::expected<void, Error> set_min_size(std::uint32_t width, std::uint32_t height) const {
+        return to_expected(libliui_core_window_set_min_size(handle_, width, height));
+    }
+
+    [[nodiscard]] std::expected<void, Error> set_size(std::uint32_t width, std::uint32_t height) const {
+        return to_expected(libliui_core_window_set_size(handle_, width, height));
+    }
+
+    [[nodiscard]] std::expected<void, Error> minimize() const {
+        return to_expected(libliui_core_window_minimize(handle_));
+    }
+
+    [[nodiscard]] std::expected<void, Error> toggle_maximize() const {
+        return to_expected(libliui_core_window_toggle_maximize(handle_));
+    }
+
+    [[nodiscard]] std::expected<void, Error> set_fullscreen(bool fullscreen) const {
+        return to_expected(libliui_core_window_set_fullscreen(handle_, fullscreen));
     }
 
     [[nodiscard]] std::expected<void, Error> set_text_input(const TextInputState &state) const {
@@ -293,6 +339,32 @@ private:
                 e.text = std::string_view(event->text, event->text_length);
             }
             state->callbacks.paste(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static WindowState window_state(const libliui_core_window_state &state) {
+        WindowState result;
+        result.maximized = (state.flags & LIBLIUI_CORE_WINDOW_STATE_MAXIMIZED) != 0;
+        result.fullscreen = (state.flags & LIBLIUI_CORE_WINDOW_STATE_FULLSCREEN) != 0;
+        result.activated = (state.flags & LIBLIUI_CORE_WINDOW_STATE_ACTIVATED) != 0;
+        result.tiled = (state.flags & LIBLIUI_CORE_WINDOW_STATE_TILED) != 0;
+        result.scale = state.scale;
+        result.width = state.width;
+        result.height = state.height;
+        return result;
+    }
+
+    static void LIBLIUI_CALL on_state(libliui_core_window *,
+                                      const libliui_core_window_state *state,
+                                      void *userdata) {
+        auto *source = static_cast<State *>(userdata);
+        if (source == nullptr || state == nullptr || !source->callbacks.state) {
+            return;
+        }
+        try {
+            source->callbacks.state(Window::window_state(*state));
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

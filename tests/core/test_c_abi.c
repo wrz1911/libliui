@@ -69,6 +69,14 @@ int main(void) {
     CHECK(libliui_core_window_set_cursor(NULL, LIBLIUI_CORE_CURSOR_ARROW) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_copy_text(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_request_paste_text(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    libliui_core_window_state window_state = {.struct_size = sizeof(window_state)};
+    CHECK(libliui_core_window_get_state(NULL, &window_state) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_get_state(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_min_size(NULL, 0, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_size(NULL, 320, 240) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_minimize(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_toggle_maximize(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_fullscreen(NULL, false) == LIBLIUI_RESULT_INVALID_ARGUMENT);
 
     const char *icon_svg =
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">"

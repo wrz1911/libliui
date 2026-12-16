@@ -147,6 +147,7 @@ int main(int argc, char **argv) {
             .focus = {},
             .text_input = {},
             .paste = {},
+            .state = {},
         };
         auto created = libliui::core::Window::create(
             *application,

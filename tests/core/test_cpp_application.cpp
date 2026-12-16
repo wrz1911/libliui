@@ -47,6 +47,9 @@ int main() {
     if (!headless_window.has_value()) {
         CHECK(headless_window.error().code == LIBLIUI_RESULT_UNSUPPORTED);
     }
+    Window::Callbacks callbacks;
+    callbacks.state = [](const libliui::core::WindowState &) {};
+    (void)callbacks;
 
     libliui_core_application *raw = application->native_handle();
     std::thread poster([raw] {

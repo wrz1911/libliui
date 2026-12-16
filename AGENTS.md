@@ -123,6 +123,11 @@
 - 2026-12-16：grapheme 语义扩展到命中与选择：新增 floor/ceil，文本框点击
   位置按 shaping 后 x 选择最近 grapheme 边界，select_word 扩展完整 grapheme；
   ui.core_state 补 floor/ceil 与选词用例。ctest 8/8。
+- 2026-12-16：公共 Window 增加状态/生命周期 API：`get_state`、state 回调、
+  set_min_size/set_size/minimize/toggle_maximize/set_fullscreen；移除内部硬编码
+  720×480 最小尺寸。`core.window_state` 在 KWin 1x/1.5x 手动验证通过；
+  CTest 9/9（该测试无 Wayland 时 SKIP）。C++ 封装新增 WindowState 与
+  Callbacks::state。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与
