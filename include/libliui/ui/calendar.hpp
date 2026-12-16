@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -129,6 +131,77 @@ make_calendar_datetime(const SolarDateTime &datetime) {
     public_datetime.minute = datetime.minute;
     public_datetime.second = datetime.second;
     return public_datetime;
+}
+
+inline AlmanacDay almanac_from_public(
+    const libliui_ui_calendar_almanac_day &public_almanac) {
+    AlmanacDay day;
+    day.datetime = SolarDateTime{
+        .year = public_almanac.datetime.year,
+        .month = public_almanac.datetime.month,
+        .day = public_almanac.datetime.day,
+        .hour = public_almanac.datetime.hour,
+        .minute = public_almanac.datetime.minute,
+        .second = public_almanac.datetime.second,
+    };
+    day.solar_text = public_almanac.solar_text;
+    day.lunar_text = public_almanac.lunar_text;
+    day.weekday = public_almanac.weekday;
+    day.year_ganzhi = public_almanac.year_ganzhi;
+    day.month_ganzhi = public_almanac.month_ganzhi;
+    day.day_ganzhi = public_almanac.day_ganzhi;
+    day.hour_ganzhi = public_almanac.hour_ganzhi;
+    day.zodiac = public_almanac.zodiac;
+    day.day_zodiac = public_almanac.day_zodiac;
+    day.constellation = public_almanac.constellation;
+    day.solar_term = public_almanac.solar_term;
+    day.solar_term_day = public_almanac.solar_term_day;
+    day.lunar_festival = public_almanac.lunar_festival;
+    day.solar_festival = public_almanac.solar_festival;
+    day.dog_day = public_almanac.dog_day;
+    day.nine_day = public_almanac.nine_day;
+    day.duty = public_almanac.duty;
+    day.twelve_star = public_almanac.twelve_star;
+    day.ecliptic = public_almanac.ecliptic;
+    day.nine_star = public_almanac.nine_star;
+    day.nine_star_color = public_almanac.nine_star_color;
+    day.nine_star_element = public_almanac.nine_star_element;
+    day.jupiter_direction = public_almanac.jupiter_direction;
+    day.fetus = public_almanac.fetus;
+    day.six_star = public_almanac.six_star;
+    day.twenty_eight_star = public_almanac.twenty_eight_star;
+    day.phase = public_almanac.phase;
+    day.minor_ren = public_almanac.minor_ren;
+    day.clash = public_almanac.clash;
+    day.pengzu = public_almanac.pengzu;
+    for (std::uint32_t i = 0; i < public_almanac.good_god_count; ++i) {
+        day.good_gods.emplace_back(public_almanac.good_gods[i]);
+    }
+    for (std::uint32_t i = 0; i < public_almanac.bad_god_count; ++i) {
+        day.bad_gods.emplace_back(public_almanac.bad_gods[i]);
+    }
+    for (std::uint32_t i = 0; i < public_almanac.recommend_count; ++i) {
+        day.recommends.emplace_back(public_almanac.recommends[i]);
+    }
+    for (std::uint32_t i = 0; i < public_almanac.avoid_count; ++i) {
+        day.avoids.emplace_back(public_almanac.avoids[i]);
+    }
+    day.lists_truncated = public_almanac.lists_truncated;
+    return day;
+}
+
+struct AlmanacSearchState {
+    const std::function<void(const AlmanacDay &)> *callback = nullptr;
+};
+
+inline void LIBLIUI_CALL almanac_search_bridge(
+    void *userdata, const libliui_ui_calendar_almanac_day *almanac) {
+    auto *state = static_cast<AlmanacSearchState *>(userdata);
+    if (state == nullptr || state->callback == nullptr ||
+        almanac == nullptr) {
+        return;
+    }
+    (*state->callback)(almanac_from_public(*almanac));
 }
 } // namespace detail
 
@@ -375,6 +448,38 @@ almanac_json(const SolarDateTime &datetime) {
     }
     libliui_ui_calendar_almanac_json_destroy(json);
     return text;
+}
+
+struct SearchQuery {
+    SolarDateTime start;
+    SolarDateTime end;
+    std::string_view query;
+};
+
+inline std::expected<std::uint32_t, Error>
+search_almanac(const SearchQuery &query,
+               std::function<void(const AlmanacDay &)> callback) {
+    if (query.query.empty() || !callback ||
+        query.query.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    libliui_ui_calendar_search_query public_query{};
+    public_query.struct_size = sizeof(public_query);
+    public_query.start = detail::make_calendar_datetime(query.start);
+    public_query.end = detail::make_calendar_datetime(query.end);
+    public_query.query = query.query.data();
+    public_query.query_length =
+        static_cast<std::uint32_t>(query.query.size());
+    detail::AlmanacSearchState state{.callback = &callback};
+    std::uint32_t matches = 0;
+    const libliui_result result = libliui_ui_calendar_search(
+        &public_query, &detail::almanac_search_bridge, &state, &matches);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return matches;
 }
 
 inline std::expected<ExtraResult, Error>

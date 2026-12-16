@@ -11,6 +11,7 @@
 #include <limits>
 #include <new>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -436,6 +437,95 @@ std::string build_almanac_json(
                            almanac.lists_truncated);
     out.push_back('}');
     return out;
+}
+
+char ascii_lower(char c) noexcept {
+    return c >= 'A' && c <= 'Z'
+               ? static_cast<char>(c - 'A' + 'a')
+               : c;
+}
+
+bool contains_ci(std::string_view haystack, std::string_view needle) noexcept {
+    if (needle.empty()) {
+        return true;
+    }
+    if (needle.size() > haystack.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
+        bool equal = true;
+        for (std::size_t j = 0; j < needle.size(); ++j) {
+            if (ascii_lower(haystack[i + j]) != ascii_lower(needle[j])) {
+                equal = false;
+                break;
+            }
+        }
+        if (equal) {
+            return true;
+        }
+    }
+    return false;
+}
+
+template <std::size_t N>
+bool field_matches(const char (&field)[N], std::string_view query) {
+    return contains_ci(std::string_view(field, field_length(field)), query);
+}
+
+template <std::size_t N, std::size_t M>
+bool list_matches(const char (&values)[N][M], std::uint32_t count,
+                  std::string_view query) {
+    const std::uint32_t actual =
+        std::min<std::uint32_t>(count, static_cast<std::uint32_t>(N));
+    for (std::uint32_t i = 0; i < actual; ++i) {
+        if (field_matches(values[i], query)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool almanac_matches(const libliui_ui_calendar_almanac_day &almanac,
+                     std::string_view query) {
+    return field_matches(almanac.solar_text, query) ||
+           field_matches(almanac.lunar_text, query) ||
+           field_matches(almanac.weekday, query) ||
+           field_matches(almanac.year_ganzhi, query) ||
+           field_matches(almanac.month_ganzhi, query) ||
+           field_matches(almanac.day_ganzhi, query) ||
+           field_matches(almanac.hour_ganzhi, query) ||
+           field_matches(almanac.zodiac, query) ||
+           field_matches(almanac.day_zodiac, query) ||
+           field_matches(almanac.constellation, query) ||
+           field_matches(almanac.solar_term, query) ||
+           field_matches(almanac.lunar_festival, query) ||
+           field_matches(almanac.solar_festival, query) ||
+           field_matches(almanac.dog_day, query) ||
+           field_matches(almanac.nine_day, query) ||
+           field_matches(almanac.duty, query) ||
+           field_matches(almanac.twelve_star, query) ||
+           field_matches(almanac.ecliptic, query) ||
+           field_matches(almanac.nine_star, query) ||
+           field_matches(almanac.six_star, query) ||
+           field_matches(almanac.twenty_eight_star, query) ||
+           field_matches(almanac.phase, query) ||
+           field_matches(almanac.minor_ren, query) ||
+           field_matches(almanac.clash, query) ||
+           field_matches(almanac.pengzu, query) ||
+           list_matches(almanac.good_gods, almanac.good_god_count, query) ||
+           list_matches(almanac.bad_gods, almanac.bad_god_count, query) ||
+           list_matches(almanac.recommends, almanac.recommend_count, query) ||
+           list_matches(almanac.avoids, almanac.avoid_count, query);
+}
+
+bool date_before(const tyme::SolarDay &a, const tyme::SolarDay &b) noexcept {
+    if (a.get_year() != b.get_year()) {
+        return a.get_year() < b.get_year();
+    }
+    if (a.get_month() != b.get_month()) {
+        return a.get_month() < b.get_month();
+    }
+    return a.get_day() < b.get_day();
 }
 
 } // namespace
@@ -1099,4 +1189,76 @@ libliui_ui_calendar_almanac_json(
 extern "C" void
 libliui_ui_calendar_almanac_json_destroy(char *json) {
     std::free(json);
+}
+
+extern "C" libliui_result
+libliui_ui_calendar_search(
+    const libliui_ui_calendar_search_query *query,
+    libliui_ui_calendar_search_fn callback, void *userdata,
+    std::uint32_t *out_matches) {
+    if (out_matches != nullptr) {
+        *out_matches = 0;
+    }
+    if (query == nullptr || query->struct_size < sizeof(*query) ||
+        !valid_datetime(&query->start) || !valid_datetime(&query->end) ||
+        query->query == nullptr || query->query_length == 0 ||
+        std::memchr(query->query, '\0', query->query_length) != nullptr ||
+        callback == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (query->start.year > query->end.year ||
+        (query->start.year == query->end.year &&
+         (query->start.month > query->end.month ||
+          (query->start.month == query->end.month &&
+           query->start.day > query->end.day)))) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const std::string_view needle(query->query, query->query_length);
+        const tyme::SolarDay first = tyme::SolarDay::from_ymd(
+            query->start.year, static_cast<int>(query->start.month),
+            static_cast<int>(query->start.day));
+        const tyme::SolarDay last = tyme::SolarDay::from_ymd(
+            query->end.year, static_cast<int>(query->end.month),
+            static_cast<int>(query->end.day));
+        std::uint32_t matches = 0;
+        for (std::uint32_t offset = 0;; ++offset) {
+            if (offset >= 36600) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const tyme::SolarDay day = first.next(static_cast<int>(offset));
+            if (date_before(last, day)) {
+                break;
+            }
+            libliui_ui_calendar_datetime datetime{};
+            datetime.struct_size = sizeof(datetime);
+            datetime.year = day.get_year();
+            datetime.month = static_cast<std::uint32_t>(day.get_month());
+            datetime.day = static_cast<std::uint32_t>(day.get_day());
+            libliui_ui_calendar_almanac_day almanac{};
+            almanac.struct_size = sizeof(almanac);
+            const libliui_result result =
+                libliui_ui_calendar_almanac(&datetime, &almanac);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            if (almanac_matches(almanac, needle)) {
+                callback(userdata, &almanac);
+                ++matches;
+            }
+            if (day.get_year() == last.get_year() &&
+                day.get_month() == last.get_month() &&
+                day.get_day() == last.get_day()) {
+                break;
+            }
+        }
+        if (out_matches != nullptr) {
+            *out_matches = matches;
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
 }

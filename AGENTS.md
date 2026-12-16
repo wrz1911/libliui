@@ -1049,6 +1049,10 @@
   `libliui_media_accounts_*` 与 C++26 `Account`/`Accounts`；内存账号表、
   id 唯一替换、set/remove/count/get/find、token 尽力擦除；共享/静态
   target、pkg-config、ABI 基线与媒体预设；不做持久化/OS keyring/OAuth。
+- 2026-12-17：黄历日期范围搜索：新增
+  `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
+  对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
+  扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
 - 2026-12-17：黄历 JSON 导出：新增
   `libliui_ui_calendar_almanac_json`/`_destroy` 与 C++26 `almanac_json`；
   输出 datetime、黄历字符串/布尔字段、神煞/宜忌数组与 lists_truncated；

@@ -1,5 +1,7 @@
 #include <cstdio>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "libliui/ui/calendar.hpp"
 
@@ -270,6 +272,63 @@ int main() {
                raw_json != nullptr && raw_length > 0,
            "almanac json C ABI");
     libliui_ui_calendar_almanac_json_destroy(raw_json);
+
+    std::vector<AlmanacDay> matches;
+    const auto searched = search_almanac(
+        SearchQuery{.start = SolarDateTime{.year = 2024, .month = 2, .day = 1},
+                    .end = SolarDateTime{.year = 2024, .month = 2, .day = 15},
+                    .query = "春节"},
+        [&](const AlmanacDay &day) { matches.push_back(day); });
+    expect(searched.has_value() && *searched == 1, "almanac search count");
+    if (matches.size() == 1) {
+        expect(matches[0].solar_text.starts_with("2024-02-10") &&
+                   matches[0].lunar_festival == "春节",
+               "almanac search match");
+    }
+    expect(!search_almanac(
+                SearchQuery{
+                    .start = SolarDateTime{.year = 2024, .month = 2, .day = 10},
+                    .end = SolarDateTime{.year = 2024, .month = 2, .day = 1},
+                    .query = "春节"},
+                [](const AlmanacDay &) {})
+                .has_value(),
+           "almanac search reversed range");
+    expect(!search_almanac(
+                SearchQuery{
+                    .start = SolarDateTime{.year = 2024, .month = 2, .day = 1},
+                    .end = SolarDateTime{.year = 2024, .month = 2, .day = 2},
+                    .query = ""},
+                [](const AlmanacDay &) {})
+                .has_value(),
+           "almanac search empty query");
+
+    libliui_ui_calendar_search_query raw_search{};
+    raw_search.struct_size = sizeof(raw_search);
+    raw_search.start.struct_size = sizeof(raw_search.start);
+    raw_search.start.year = 2024;
+    raw_search.start.month = 2;
+    raw_search.start.day = 1;
+    raw_search.end.struct_size = sizeof(raw_search.end);
+    raw_search.end.year = 2024;
+    raw_search.end.month = 2;
+    raw_search.end.day = 15;
+    raw_search.query = "2024-02-10";
+    raw_search.query_length = 10;
+    std::uint32_t raw_matches = 0;
+    int raw_callbacks = 0;
+    expect(libliui_ui_calendar_search(
+               &raw_search,
+               [](void *userdata,
+                  const libliui_ui_calendar_almanac_day *almanac) {
+                   if (almanac != nullptr &&
+                       std::string_view(almanac->solar_text)
+                               .starts_with("2024-02-10")) {
+                       ++*static_cast<int *>(userdata);
+                   }
+               },
+               &raw_callbacks, &raw_matches) == LIBLIUI_RESULT_OK &&
+               raw_matches == 1 && raw_callbacks == 1,
+           "almanac search C ABI");
 
     expect(!month_cells(2024, 13, 0).has_value(),
            "invalid month rejected");

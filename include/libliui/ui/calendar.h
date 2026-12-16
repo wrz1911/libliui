@@ -194,6 +194,31 @@ LIBLIUI_UI_CALENDAR_API void
 libliui_ui_calendar_almanac_json_destroy(char *json);
 
 /*
+ * Search inclusive [start, end] calendar dates at 00:00:00. query is a
+ * non-empty UTF-8 substring matched ASCII-case-insensitively against the
+ * almanac's calendar fields, stars, gods and recommend/avoid lists. The
+ * callback receives a borrowed almanac valid for the callback duration;
+ * out_matches may be NULL and is otherwise set to the number of callbacks.
+ * Ranges wider than 36600 days are rejected.
+ */
+typedef struct libliui_ui_calendar_search_query {
+    uint32_t struct_size; /* sizeof(libliui_ui_calendar_search_query) */
+    libliui_ui_calendar_datetime start;
+    libliui_ui_calendar_datetime end;
+    const char *query;
+    uint32_t query_length;
+} libliui_ui_calendar_search_query;
+
+typedef void (LIBLIUI_CALL *libliui_ui_calendar_search_fn)(
+    void *userdata, const libliui_ui_calendar_almanac_day *almanac);
+
+LIBLIUI_UI_CALENDAR_API libliui_result
+libliui_ui_calendar_search(
+    const libliui_ui_calendar_search_query *query,
+    libliui_ui_calendar_search_fn callback, void *userdata,
+    uint32_t *out_matches);
+
+/*
  * Reserved extension hook for traditional calculations that are not part of
  * the core calendar bridge (for example 九宫/八卦). A provider is supplied by
  * the caller; when no provider is present, compute_extra returns UNSUPPORTED.

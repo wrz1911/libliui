@@ -89,6 +89,9 @@ fork，保留上游 `6tail/tyme4cpp` 的 MIT 署名与 ERFA BSD-3-Clause 记录�
 `libliui_ui_calendar_almanac_json` 把同一日数据序列化为 UTF-8 JSON，
 便于应用层打印/导出/存档；C++ 封装为 `almanac_json`。
 
+`libliui_ui_calendar_search` 在闭区间日期范围内逐日计算黄历，对关联字段
+（含神煞/宜忌）做 ASCII 不区分大小写子串匹配；C++ 封装为 `search_almanac`。
+
 `libliui_ui_calendar_almanac_measure` / `_draw` 是基于这些数据的现成黄历日
 卡片：标题、农历、四柱、生肖/星座、节气/建除/黄黑道、九星、胎神、六曜、
 二十八宿、月相、小六壬、冲煞、节日、三伏/数九、彭祖百忌，以及分行的
