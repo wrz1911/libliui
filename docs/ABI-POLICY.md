@@ -215,7 +215,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -277,7 +277,8 @@ libliui_core_canvas_draw_icon
   `ToastDesc`、`ToastSize`、`DialogDesc`、`DialogSize`、`TextAreaDesc`、
   `TextAreaState`、`TextAreaSize`、`SelectDesc`、`SelectState`、
   `SelectSize`、`LabelDesc`、`LabelAlign`、`LabelSize`，以及可选 icons 的
-  `Raster`；
+  `Raster`、`ScrollbarDesc`、`ScrollbarOrientation`、`ScrollbarState`、
+  `ScrollbarSize`；
   以及可选 media_core 的 `Session`、`Track`、`PlaybackState`，可选
   audio_decode 的 `AudioBuffer`、`AudioDecodeError`，可选 player 的
   `Player`、`RepeatMode`，可选 local 的 `LocalTrack`，以及可选
@@ -333,6 +334,9 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_label_desc` 以 `struct_size` 版本化；text 使用显式换行、
   不自动 wrap/截断，role/color 为公开文本角色/主题颜色枚举，align 为
   左/中/右；Label 只做绘制/测量；
+- `libliui_ui_scrollbar_desc` 以 `struct_size` 版本化；orientation 为
+  垂直/水平，state 为 hovered/dragging/disabled 位掩码，value/extent 为
+  [0,1] 比例（extent 钳制 [0.05,1]）；Scrollbar 只做绘制/测量；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

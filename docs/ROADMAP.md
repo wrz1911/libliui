@@ -278,6 +278,8 @@
   测量/焦点环；不含弹出列表/选择；
 - [x] 公开 UI Label 绘制子集：role/color/对齐、显式换行、测量与 clip；
   不含自动换行/截断；
+- [x] 公开 UI Scrollbar 绘制子集：垂直/水平、value/extent、状态与轨道/
+  滑块几何；不含交互事件；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；

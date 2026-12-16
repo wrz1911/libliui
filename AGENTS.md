@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -965,6 +965,11 @@
   `libliui_ui_label_measure`/`draw` 与 C++26 `LabelDesc`；text role/theme
   color、左/中/右对齐、显式换行、测量与 clip；扩展 KWin 控件测试与 UI
   ABI 基线，CTest 计数不变。
+- 2026-12-17：公开 UI Scrollbar 绘制子集：新增
+  `include/libliui/ui/scrollbar.h`/`scrollbar.hpp`，C ABI
+  `libliui_ui_scrollbar_measure`/`draw` 与 C++26 `ScrollbarDesc`；垂直/
+  水平、value/extent、hover/dragging/disabled、轨道/滑块几何；扩展 KWin
+  控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1730,6 +1735,13 @@
     INVALID_ARGUMENT。文本在 rect 内 clip，按行计算 baseline 与水平对齐。
   - 与 TextArea 一样只按 `\n` 分行，不做 UAX#14/grapheme 自动换行、截断
     或无障碍语义。测试覆盖 heading 角色、居中两行文本 measure/draw。
+- 补充（Round 121，公开 Scrollbar 经验）：
+  - Scrollbar 测量长度/厚度默认 200/12，垂直返回 (thickness,length)、
+    水平返回 (length,thickness)；value/extent 在绘制时 clamp，extent
+    最小 0.05，滑块最小 24px。轨道用 LINE，滑块按 disabled 为 FAINT、
+    dragging 为 ACCENT、hovered 为 TEXT、否则 TEXT_DIM，滑块内缩 2px。
+  - 本子集只做绘制/测量，不包含 wheel/drag 输入、滚动容器、键盘或
+    无障碍语义；测试覆盖垂直 200×12 measure、hover 绘制与 KWin 控件帧。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

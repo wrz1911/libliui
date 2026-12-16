@@ -16,6 +16,7 @@
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/segmented.hpp"
+#include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/select.hpp"
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
@@ -70,6 +71,8 @@ struct Results {
     bool select_drawn = false;
     bool label_measured = false;
     bool label_drawn = false;
+    bool scrollbar_measured = false;
+    bool scrollbar_drawn = false;
 };
 
 } // namespace
@@ -418,6 +421,22 @@ int main(int argc, char **argv) {
             ui::draw_label(
                 canvas, core::Rect{760.0f, 860.0f, 180.0f, 50.0f}, label)
                 .has_value();
+        const ui::ScrollbarDesc scrollbar{
+            .length = 200.0f,
+            .thickness = 12.0f,
+            .value = 0.4f,
+            .extent = 0.3f,
+            .state = ui::ScrollbarState::hovered};
+        auto measured_scrollbar = ui::measure_scrollbar(canvas, scrollbar);
+        results.scrollbar_measured =
+            measured_scrollbar.has_value() &&
+            measured_scrollbar->width == 12.0f &&
+            measured_scrollbar->height == 200.0f;
+        results.scrollbar_drawn =
+            ui::draw_scrollbar(
+                canvas, core::Rect{920.0f, 700.0f, 12.0f, 200.0f},
+                scrollbar)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -595,6 +614,14 @@ int main(int argc, char **argv) {
     }
     if (!results.label_drawn) {
         std::fprintf(stderr, "FAIL: label draw\n");
+        ++failures;
+    }
+    if (!results.scrollbar_measured) {
+        std::fprintf(stderr, "FAIL: scrollbar measure\n");
+        ++failures;
+    }
+    if (!results.scrollbar_drawn) {
+        std::fprintf(stderr, "FAIL: scrollbar draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

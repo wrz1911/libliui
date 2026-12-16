@@ -12,6 +12,7 @@ headers:
   libliui/ui/layout.h
   libliui/ui/link.h
   libliui/ui/menu.h
+  libliui/ui/scrollbar.h
   libliui/ui/segmented.h
   libliui/ui/select.h
   libliui/ui/skeleton.h
@@ -310,6 +311,28 @@ header libliui/ui/menu.h
   typedef libliui_ui_menu_item_flag = enum libliui_ui_menu_item_flag
   function libliui_ui_menu_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, libliui_rect)
   function libliui_ui_menu_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, float *, float *)
+header libliui/ui/scrollbar.h
+  enum libliui_ui_scrollbar_orientation underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SCROLLBAR_VERTICAL = 0
+    LIBLIUI_UI_SCROLLBAR_HORIZONTAL = 1
+  enum libliui_ui_scrollbar_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SCROLLBAR_STATE_NONE = 0
+    LIBLIUI_UI_SCROLLBAR_STATE_HOVERED = 1
+    LIBLIUI_UI_SCROLLBAR_STATE_DRAGGING = 2
+    LIBLIUI_UI_SCROLLBAR_STATE_DISABLED = 4
+  struct libliui_ui_scrollbar_desc size=28 align=4
+    field struct_size : uint32_t @byte=0
+    field orientation : uint32_t @byte=4
+    field state : uint32_t @byte=8
+    field length : float @byte=12
+    field thickness : float @byte=16
+    field value : float @byte=20
+    field extent : float @byte=24
+  typedef libliui_ui_scrollbar_desc = struct libliui_ui_scrollbar_desc
+  typedef libliui_ui_scrollbar_orientation = enum libliui_ui_scrollbar_orientation
+  typedef libliui_ui_scrollbar_state = enum libliui_ui_scrollbar_state
+  function libliui_ui_scrollbar_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_scrollbar_desc *, libliui_rect)
+  function libliui_ui_scrollbar_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_scrollbar_desc *, float *, float *)
 header libliui/ui/segmented.h
   enum libliui_ui_segmented_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SEGMENTED_STATE_NONE = 0
