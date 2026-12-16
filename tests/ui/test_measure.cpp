@@ -2,8 +2,11 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "text/fonts.hpp"
 #include "text/bidi.hpp"
@@ -157,6 +160,83 @@ int main() {
                                                  libliui::ui::CaretAffinity::next),
                    0.001f),
           "bidi caret affinity falls back at text edges");
+    const auto ltr_right =
+        libliui::ui::text_caret::step_visual("abc", 0, libliui::ui::CaretAffinity::next,
+                                             libliui::ui::CaretMove::right);
+    check(ltr_right && ltr_right->byte == 1 &&
+              ltr_right->affinity == libliui::ui::CaretAffinity::previous,
+          "visual right movement crosses ltr grapheme");
+    const auto ltr_left =
+        libliui::ui::text_caret::step_visual("abc", 1, libliui::ui::CaretAffinity::previous,
+                                             libliui::ui::CaretMove::left);
+    check(ltr_left && ltr_left->byte == 0 &&
+              ltr_left->affinity == libliui::ui::CaretAffinity::next,
+          "visual left movement crosses ltr grapheme");
+    check(!libliui::ui::text_caret::step_visual("abc", 0, libliui::ui::CaretAffinity::next,
+                                                libliui::ui::CaretMove::left) &&
+              !libliui::ui::text_caret::step_visual("abc", 3,
+                                                   libliui::ui::CaretAffinity::previous,
+                                                   libliui::ui::CaretMove::right),
+          "visual movement stops at ltr text edges");
+    const std::string rtl_three_letters = "\xD7\x90\xD7\x91\xD7\x92";
+    const auto rtl_left =
+        libliui::ui::text_caret::step_visual(rtl_three_letters, 0,
+                                             libliui::ui::CaretAffinity::next,
+                                             libliui::ui::CaretMove::left);
+    check(rtl_left && rtl_left->byte == 2 &&
+              rtl_left->affinity == libliui::ui::CaretAffinity::previous,
+          "visual left movement crosses rtl grapheme");
+    const auto rtl_right =
+        libliui::ui::text_caret::step_visual(rtl_three_letters, rtl_three_letters.size(),
+                                             libliui::ui::CaretAffinity::previous,
+                                             libliui::ui::CaretMove::right);
+    check(rtl_right && rtl_right->byte == 4 &&
+              rtl_right->affinity == libliui::ui::CaretAffinity::next,
+          "visual right movement crosses rtl grapheme");
+    std::optional<libliui::ui::text_caret::VisualStep> visual_step =
+        libliui::ui::text_caret::step_visual(bidi_rtl, 0, libliui::ui::CaretAffinity::next,
+                                             libliui::ui::CaretMove::left);
+    check(visual_step && visual_step->byte == 2 &&
+              visual_step->affinity == libliui::ui::CaretAffinity::previous,
+          "mixed bidi visual left enters rtl run");
+    visual_step = libliui::ui::text_caret::step_visual(
+        bidi_rtl, visual_step->byte, visual_step->affinity, libliui::ui::CaretMove::left);
+    check(visual_step && visual_step->byte == 3 &&
+              visual_step->affinity == libliui::ui::CaretAffinity::previous,
+          "mixed bidi visual left crosses rtl space");
+    visual_step = libliui::ui::text_caret::step_visual(
+        bidi_rtl, visual_step->byte, visual_step->affinity, libliui::ui::CaretMove::left);
+    check(visual_step && visual_step->byte == 5 &&
+              visual_step->affinity == libliui::ui::CaretAffinity::next,
+          "mixed bidi visual left enters ltr digits");
+    for (const std::size_t expected : {std::size_t{4}, std::size_t{3}}) {
+        visual_step = libliui::ui::text_caret::step_visual(
+            bidi_rtl, visual_step->byte, visual_step->affinity,
+            libliui::ui::CaretMove::left);
+        check(visual_step && visual_step->byte == expected,
+              "mixed bidi visual left crosses ltr digit run");
+    }
+    visual_step = libliui::ui::text_caret::step_visual(
+        bidi_rtl, visual_step->byte, visual_step->affinity, libliui::ui::CaretMove::left);
+    check(visual_step && visual_step->byte == 7 &&
+              visual_step->affinity == libliui::ui::CaretAffinity::previous,
+          "mixed bidi visual left returns to trailing rtl run");
+    visual_step = libliui::ui::text_caret::step_visual(
+        bidi_rtl, visual_step->byte, visual_step->affinity, libliui::ui::CaretMove::left);
+    check(visual_step && visual_step->byte == 9 &&
+              visual_step->affinity == libliui::ui::CaretAffinity::previous,
+          "mixed bidi visual left crosses trailing rtl grapheme");
+    check(!libliui::ui::text_caret::step_visual(bidi_rtl, 9,
+                                                libliui::ui::CaretAffinity::previous,
+                                                libliui::ui::CaretMove::left),
+          "mixed bidi visual movement stops at rtl edge");
+    const auto mixed_right =
+        libliui::ui::text_caret::step_visual(rtl_three_letters, 2,
+                                             libliui::ui::CaretAffinity::previous,
+                                             libliui::ui::CaretMove::right);
+    check(mixed_right && mixed_right->byte == 0 &&
+              mixed_right->affinity == libliui::ui::CaretAffinity::next,
+          "visual right movement across rtl returns to logical start");
     check(caret_roundtrips("a\xCC\x81") &&
               caret_roundtrips(
                   "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D"
@@ -346,6 +426,73 @@ int main() {
                   near(painter.prims()[0].rect[2], 1.0f),
               "vertical hairline is one physical pixel");
     }
+
+    Ui visual_text_ui;
+    FrameInput visual_text_input;
+    std::string visual_text = bidi_rtl;
+    const Id visual_text_id = visual_text_ui.id("bidi-visual-textbox");
+    visual_text_ui.focus = visual_text_id;
+    auto visual_text_frame = [&] {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        visual_text_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, visual_text_input);
+        (void)visual_text_ui.text_box(visual_text_id, Rect{0, 0, 400, 40}, visual_text,
+                                      "", "", "", false);
+        visual_text_ui.end();
+        visual_text_input.keys.clear();
+    };
+    visual_text_frame();
+    check(visual_text_ui.text_input.cursor == 0,
+          "focused bidi text box starts at logical start");
+    auto visual_left = [&] {
+        visual_text_input.keys.push_back(libliui::wl::KeyEvent{
+            .keysym = XKB_KEY_Left, .mods = 0, .pressed = true});
+        visual_text_frame();
+    };
+    for (const std::size_t expected : {std::size_t{2}, std::size_t{3}, std::size_t{5},
+                                       std::size_t{4}, std::size_t{3}, std::size_t{7},
+                                       std::size_t{9}, std::size_t{9}}) {
+        visual_left();
+        check(static_cast<std::size_t>(visual_text_ui.text_input.cursor) == expected,
+              "text box visual left key follows bidi visual order");
+    }
+    visual_text_input.keys.push_back(libliui::wl::KeyEvent{
+        .keysym = XKB_KEY_Home, .mods = 0, .pressed = true});
+    visual_text_frame();
+    check(visual_text_ui.text_input.cursor == 0,
+          "home returns bidi text box to logical start");
+    visual_text_input.keys.push_back(libliui::wl::KeyEvent{
+        .keysym = XKB_KEY_Left, .mods = libliui::wl::mod_shift, .pressed = true});
+    visual_text_frame();
+    check(visual_text_ui.text_input.cursor == 2 &&
+              visual_text_ui.text_input.anchor == 0,
+          "shift-visual left extends selection without moving the anchor");
+
+    Ui area_ui;
+    FrameInput area_input;
+    std::string area_text = "ab\ncd";
+    const Id area_id = area_ui.id("ltr-lines-area");
+    area_ui.focus = area_id;
+    auto area_frame = [&] {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        area_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, area_input);
+        (void)area_ui.text_area(area_id, Rect{0, 0, 400, 100}, area_text, "", false);
+        area_ui.end();
+        area_input.keys.clear();
+    };
+    auto area_key = [&](std::uint32_t keysym, std::uint32_t mods = 0) {
+        area_input.keys.push_back(libliui::wl::KeyEvent{
+            .keysym = keysym, .mods = mods, .pressed = true});
+        area_frame();
+    };
+    area_frame();
+    area_key(XKB_KEY_End);
+    check(area_ui.text_input.cursor == 2, "end reaches ltr line end");
+    area_key(XKB_KEY_Right);
+    check(area_ui.text_input.cursor == 3,
+          "ltr multiline visual right falls back to next line");
+    area_key(XKB_KEY_Left);
+    check(area_ui.text_input.cursor == 2,
+          "ltr multiline visual left falls back to previous line end");
 
     if (failures != 0) {
         return 1;

@@ -8,6 +8,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "core/utf8.hpp"
+#include "text/bidi.hpp"
 #include "text/grapheme.hpp"
 #include "ui/text_caret.hpp"
 #include "ui/ui.hpp"
@@ -235,7 +236,59 @@ namespace libliui::ui {
             bool down = k->keysym == XKB_KEY_Down || k->keysym == XKB_KEY_KP_Down;
             bool home = k->keysym == XKB_KEY_Home || k->keysym == XKB_KEY_KP_Home;
             bool end = k->keysym == XKB_KEY_End || k->keysym == XKB_KEY_KP_End;
-            if (multiline && (up || down || ((home || end) && !(k->mods & wl::mod_ctrl)))) {
+            bool left = k->keysym == XKB_KEY_Left || k->keysym == XKB_KEY_KP_Left;
+            bool right = k->keysym == XKB_KEY_Right || k->keysym == XKB_KEY_KP_Right;
+            bool shift = (k->mods & wl::mod_shift) != 0;
+            bool visual = false;
+            if ((left || right) && !secret && box.preedit.empty() &&
+                (k->mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) == 0 &&
+                (!e.has_selection() || shift)) {
+                std::string_view line = text;
+                size_t base = 0;
+                bool wrapped = false;
+                if (multiline) {
+                    const float size = theme_->fs(type::body);
+                    const auto &lines = edit_lines(box, text, size, multiline_width);
+                    const size_t row = edit_row(lines, e.cursor, box.line_end);
+                    line = std::string_view(text).substr(lines[row].from,
+                                                         lines[row].to - lines[row].from);
+                    base = lines[row].from;
+                    wrapped = true;
+                }
+                const auto step = text_caret::step_visual(
+                    line, e.cursor - base, e.cursor_affinity,
+                    left ? CaretMove::left : CaretMove::right);
+                if (step) {
+                    e.move(base + step->byte, shift, step->affinity);
+                    box.preferred_x = -1;
+                    box.line_end = step->byte == line.size();
+                    r = TextEdit::Key::moved;
+                    visual = true;
+                } else if (!wrapped) {
+                    r = TextEdit::Key::moved;
+                    visual = true;
+                } else {
+                    bool ltr_only = true;
+                    if (const auto analyzed = libliui::text::bidi::analyze_line(line)) {
+                        ltr_only =
+                            analyzed->base == libliui::text::bidi::Direction::ltr;
+                        for (const auto &run : analyzed->runs) {
+                            if ((run.level & 1) != 0) {
+                                ltr_only = false;
+                                break;
+                            }
+                        }
+                    } else {
+                        ltr_only = false;
+                    }
+                    if (!ltr_only) {
+                        r = TextEdit::Key::moved;
+                        visual = true;
+                    }
+                }
+            }
+            if (!visual && multiline &&
+                (up || down || ((home || end) && !(k->mods & wl::mod_ctrl)))) {
                 float size = theme_->fs(type::body);
                 const auto &lines = edit_lines(box, text, size, multiline_width);
                 size_t row = edit_row(lines, e.cursor, box.line_end);
@@ -260,12 +313,12 @@ namespace libliui::ui {
                 e.move(at, k->mods & wl::mod_shift, affinity);
                 box.line_end = at == lines[row].to;
                 r = TextEdit::Key::moved;
-            } else {
+            } else if (!visual) {
                 auto before = e;
                 r = e.apply(text, *k, copied, multiline);
                 if (r == TextEdit::Key::edited || e.cursor != before.cursor || e.anchor != before.anchor) {
                     box.preferred_x = -1;
-                    box.line_end = k->keysym == XKB_KEY_Left || k->keysym == XKB_KEY_KP_Left;
+                    box.line_end = left;
                 }
             }
             if (r == TextEdit::Key::ignored) {

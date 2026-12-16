@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -19,6 +20,16 @@ float x_at(const text::Shaped &shaped, std::string_view text, std::size_t byte,
 // Nearest logical grapheme boundary to a visual x (em).
 std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x,
                       CaretAffinity *affinity = nullptr);
+
+struct VisualStep {
+    std::size_t byte = 0;
+    CaretAffinity affinity = CaretAffinity::next;
+};
+
+// Advances one visual grapheme, crossing a bidi run boundary in visual rather
+// than logical order. Returns nullopt at the visual edge of the text.
+std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
+                                      CaretAffinity affinity, CaretMove move);
 
 // Visual x ranges (em, sorted left-to-right) covering [from, to) logical bytes.
 // A selection crossing mixed-direction runs yields multiple ranges.

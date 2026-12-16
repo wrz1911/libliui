@@ -173,8 +173,11 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   run，端点自动回退可用侧；命中测试同时评估两种亲和并选最近 grapheme
   边界，选区按 visual run 返回多个矩形并合并相邻区段；文本框的插入光标、
   上下行 preferred x、点击命中、选区和 preedit 下划线均改用该映射；
-  `TextEdit` 保存 cursor/anchor 亲和，插入/选区/上下行移动同步；方向键
-  仍按逻辑移动，视觉方向键待补；
+  `TextEdit` 保存 cursor/anchor 亲和，插入/选区/上下行移动同步；
+  `text_caret::step_visual` 提供视觉 grapheme 步进：无 Ctrl 的 Left/Right
+  跨字符按视觉顺序移动并携带命中侧亲和，Shift 扩展选区，文本框拦截该
+  路径；纯 LTR 多行在行边沿回退逻辑换行，混合 bidi 行在视觉边沿停止；
+  Ctrl 单词移动、无 Shift 的选区折叠仍走逻辑语义；
 - 当一个 shaping cluster 覆盖多个逻辑 grapheme 边界时，`text_caret` 在
   该字形组的视觉跨度内按逻辑 UTF-8 字节比例插值；LTR 从组左端向右，RTL
   从组右端向左。这是没有字体 ligature caret 数据时的近似；`ui.measure`
@@ -189,7 +192,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - 使用字体 ligature caret 数据精确放置复杂 grapheme 内光标；
-- bidi 方向键视觉移动与更完整的逐行视觉重排；
+- 更完整的逐行视觉重排（混合 bidi 行边沿的跨行视觉移动）；
 
 ## 6. 窗口状态与运行时缩放（第一批）
 

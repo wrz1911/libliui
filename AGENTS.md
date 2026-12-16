@@ -456,6 +456,19 @@
   亲和（preedit/secret 用 next）。方向键仍按逻辑移动。ui.measure 覆盖混合
   RTL run 边界的 prev>next、两边界同 x、命中亲和与端点回退；ui.core_state
   覆盖 TextEdit 亲和保存/扩展/插入/全选。CTest 仍 dev 16 项、static 18 项。
+- 2026-12-16：bidi 视觉方向键：text_caret 新增 step_visual，用 bidi run 的
+  visual_order 与视觉 grapheme 顺序构造边界槽位，Right/Left 跨一个视觉
+  grapheme 并取该字符右/左缘的亲和；端点返回 nullopt。文本框无 Ctrl 的
+  Left/Right 使用该步进（Shift 扩展选区，无 Shift 且存在选区时仍折叠；
+  secret/preedit/Ctrl/Alt/Super 回退逻辑）；纯 LTR 多行在视觉行边沿回退
+  逻辑换行，混合 bidi 行在视觉边沿停止。ui.measure 覆盖 LTR/RTL/混合
+  step_visual 序列与端点，以及聚焦 text_box 的 Left 序列 IME cursor 变化。
+  调研记录：Qt QTextLayout 的 visualCursorMovement 与 Chromium
+  AdjacentCharSelectionModel 都保留 caret affinity 并按视觉相邻字符移动
+  （https://github.com/qt/qtbase/blob/dev/src/gui/text/qtextlayout.cpp ，
+  https://chromium.googlesource.com/chromium/src.git/+/a6cfcd6a44d567ee5b5675b0334c6ce49f98cb1a/ui/gfx/render_text_harfbuzz.cc ）；
+  本实现与之一致，混合 bidi 跨行视觉移动仍未实现。CTest 仍 dev 16 项、
+  static 18 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

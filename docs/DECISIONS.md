@@ -121,6 +121,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-77 | 多输出 DPI 集成测试：KWin `--output-count 2` + 每输出 scale，KWin scripting API 的 `workspace.sendClientToScreen` 把全屏窗口移动到另一 DPI 输出；验证 scale/逻辑宽度/布局列数/图集高度更新 | 验证跨输出 DPI 的窗口状态与重新渲染链路；A-22/B-17 HiDPI 基础 |
 | B-78 | UI 文案翻译钩子：Ui 可注入 translator；translate 对无翻译器/空译/异常回退原键；内置 More/Close/Cancel 接入，应用 action/title 不自动翻译；locale/catalog/plural/format 留待公开 UI | 提供不依赖隐式 locale 的本地化基础，同时不提前冻结公开 UI API；A-22/B-17 工程基础 |
 | B-79 | bidi 光标亲和：CaretAffinity::previous/next 在 run 边界按前后字符所在 run 定位；命中同时评估两种亲和并返回；TextEdit 保存端点亲和，文本框点击/拖拽/上下行使用；方向键视觉移动仍未实现 | 解决混合方向文本 run 边界的根光标位置歧义，并避免命中跳错视觉位置；A-22/B-17 文本基础 |
+| B-80 | bidi 视觉方向键：step_visual 按 visual run 与视觉 grapheme 顺序跨字符，目标取字符左/右缘亲和；文本框无 Ctrl、非 secret/preedit 的 Left/Right 接入，Shift 扩展；纯 LTR 多行边沿回退逻辑换行，混合 bidi 行边沿停止；Ctrl 单词移动与选区折叠保持逻辑 | 用与光标亲和一致的最小模型提供方向键视觉移动，同时不改变单词移动与普通选区折叠；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 

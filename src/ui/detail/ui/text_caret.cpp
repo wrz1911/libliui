@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 #include "text/bidi.hpp"
 #include "text/grapheme.hpp"
@@ -228,6 +229,145 @@ std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x
         *affinity = best_affinity;
     }
     return best;
+}
+
+std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
+                                      CaretAffinity affinity, CaretMove move) {
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    const auto analyzed = text::bidi::analyze_line(text);
+    text::bidi::VisualLine line;
+    if (analyzed && !analyzed->runs.empty()) {
+        line = *analyzed;
+    } else {
+        line.runs.push_back(text::bidi::Run{0, text.size(), 0});
+        line.visual_order.push_back(0);
+    }
+    struct Grapheme {
+        std::size_t begin = 0;
+        std::size_t end = 0;
+        std::uint8_t level = 0;
+        std::size_t run = 0;
+        std::size_t visual = 0;
+    };
+    auto run_of = [&](std::size_t at) {
+        for (std::size_t run = 0; run < line.runs.size(); ++run) {
+            if (at < line.runs[run].end) {
+                return run;
+            }
+        }
+        return line.runs.size() - 1;
+    };
+    std::vector<Grapheme> graphemes;
+    for (std::size_t at = 0; at < text.size();) {
+        std::size_t next = text::grapheme::next(text, at);
+        if (next <= at) {
+            next = text.size();
+        }
+        const std::size_t run = run_of(at);
+        graphemes.push_back(
+            {at, next, line.runs[run].level, run, 0});
+        at = next;
+    }
+    std::vector<std::vector<std::size_t>> by_run(line.runs.size());
+    for (std::size_t i = 0; i < graphemes.size(); ++i) {
+        by_run[graphemes[i].run].push_back(i);
+    }
+    std::vector<std::size_t> visual;
+    visual.reserve(graphemes.size());
+    for (const std::size_t run : line.visual_order) {
+        if (run >= by_run.size()) {
+            continue;
+        }
+        const auto &ids = by_run[run];
+        if ((line.runs[run].level & 1) != 0) {
+            for (auto it = ids.rbegin(); it != ids.rend(); ++it) {
+                visual.push_back(*it);
+            }
+        } else {
+            for (const std::size_t id : ids) {
+                visual.push_back(id);
+            }
+        }
+    }
+    if (visual.size() != graphemes.size()) {
+        return std::nullopt;
+    }
+    for (std::size_t v = 0; v < visual.size(); ++v) {
+        graphemes[visual[v]].visual = v;
+    }
+    auto find_begin = [&](std::size_t at) -> std::optional<std::size_t> {
+        for (std::size_t i = 0; i < graphemes.size(); ++i) {
+            if (graphemes[i].begin == at) {
+                return i;
+            }
+        }
+        return std::nullopt;
+    };
+    auto find_end = [&](std::size_t at) -> std::optional<std::size_t> {
+        for (std::size_t i = 0; i < graphemes.size(); ++i) {
+            if (graphemes[i].end == at) {
+                return i;
+            }
+        }
+        return std::nullopt;
+    };
+    auto next_slot = [&](std::size_t grapheme) {
+        return (graphemes[grapheme].level & 1) != 0
+                   ? graphemes[grapheme].visual + 1
+                   : graphemes[grapheme].visual;
+    };
+    auto previous_slot = [&](std::size_t grapheme) {
+        return (graphemes[grapheme].level & 1) != 0
+                   ? graphemes[grapheme].visual
+                   : graphemes[grapheme].visual + 1;
+    };
+    std::optional<std::size_t> slot;
+    if (affinity == CaretAffinity::next) {
+        if (byte < text.size()) {
+            if (const auto grapheme = find_begin(byte)) {
+                slot = next_slot(*grapheme);
+            }
+        }
+        if (!slot && byte > 0) {
+            if (const auto grapheme = find_end(byte)) {
+                slot = previous_slot(*grapheme);
+            }
+        }
+    } else {
+        if (byte > 0) {
+            if (const auto grapheme = find_end(byte)) {
+                slot = previous_slot(*grapheme);
+            }
+        }
+        if (!slot && byte < text.size()) {
+            if (const auto grapheme = find_begin(byte)) {
+                slot = next_slot(*grapheme);
+            }
+        }
+    }
+    if (!slot) {
+        return std::nullopt;
+    }
+    if (move == CaretMove::right) {
+        if (*slot >= visual.size()) {
+            return std::nullopt;
+        }
+        const Grapheme &grapheme = graphemes[visual[*slot]];
+        if ((grapheme.level & 1) == 0) {
+            return VisualStep{grapheme.end, CaretAffinity::previous};
+        }
+        return VisualStep{grapheme.begin, CaretAffinity::next};
+    }
+    if (*slot == 0) {
+        return std::nullopt;
+    }
+    const Grapheme &grapheme = graphemes[visual[*slot - 1]];
+    if ((grapheme.level & 1) == 0) {
+        return VisualStep{grapheme.begin, CaretAffinity::next};
+    }
+    return VisualStep{grapheme.end, CaretAffinity::previous};
 }
 
 std::vector<std::pair<float, float>> selection_ranges(const text::Shaped &shaped,
