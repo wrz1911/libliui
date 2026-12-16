@@ -274,7 +274,13 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented 子集�
   tests/integration/multi_output_dpi.sh；
 - [x] 1 物理像素 hairline：`Painter::hairline` 按矩形方向取横/竖线，短轴
   约束为恰好 1 个物理像素；菜单分隔线使用，1x/1.25x/1.5x/2x 测试覆盖；
-- [ ] HDR/非 sRGB/宽色域；
+- [x] HDR/宽色域窗口图像描述子集：公开
+  `libliui_core_window_set_color_mode` 与异步 color 回调，支持 DEFAULT、
+  Windows-scRGB 线性、Windows-BT.2100 PQ；基于 `wp_color_manager_v1` v3、
+  `windows_scrgb`/`windows_bt2100` 特性、`wp_image_description_v1` ready2/
+  failed 与 surface image description；KWin 虚拟输出两种 HDR 模式均 applied；
+- [ ] 输出颜色描述查询、ICC/参数化 image description、preferred feedback
+  与真实 HDR/宽色域显示器输出端到端验证；
 - [x] app id 与激活 token 的公开接口：`set_app_id` 更新 xdg_toplevel app id
   （反向 DNS 约定），`request_activation` 支持传入 token 或用最近输入 serial
   请求 token，缺少 xdg_activation 时返回 UNSUPPORTED；

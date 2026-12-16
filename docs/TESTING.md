@@ -813,3 +813,22 @@ tests/integration/drag_wayland.sh build
 - 该测试验证 Wayland 隐式 grab 下跨窗口拖拽的 compositor 路由，不改变
   libliui 的指针捕获 API；注入器/测试窗口仅 `BUILD_TESTING` 构建，不加入
   CTest 计数。
+
+## 27. KWin 虚拟 compositor HDR 图像描述端到端（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+tests/integration/color_wayland.sh build
+```
+
+- `color_wayland.sh` 在 KWin 6.8.4 虚拟会话中依次运行
+  `libliui_color_e2e_test --mode scrgb` 与 `--mode bt2100`；
+- 公开窗口通过 `set_color_mode` 请求 Windows-scRGB 线性或 Windows-BT.2100
+  PQ 图像描述，等待 `ColorEvent::applied`；实测日志为
+  `color mode=1 type=0 cause=0` 与 `color mode=2 type=0 cause=0`；
+- KWin 的 `wp_color_manager_v1` v3 广告 `windows_scrgb` 与
+  `windows_bt2100`；测试只验证 compositor 接受并 ready 图像描述，不验证
+  物理 HDR 显示器输出、tone mapping 或输出颜色查询；
+- 测试目标仅 `BUILD_TESTING` 构建，不加入 CTest 计数；协议来源与范围见
+  [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)。

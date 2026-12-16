@@ -313,6 +313,13 @@ header libliui/core/version.h
   typedef libliui_version = struct libliui_version
   function libliui_core_get_version : libliui_version (void)
 header libliui/core/window.h
+  enum libliui_core_color_event_type underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_COLOR_EVENT_APPLIED = 0
+    LIBLIUI_CORE_COLOR_EVENT_FAILED = 1
+  enum libliui_core_color_mode underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_COLOR_MODE_DEFAULT = 0
+    LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR = 1
+    LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2
   enum libliui_core_decoration_mode underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0
     LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
@@ -322,8 +329,13 @@ header libliui/core/window.h
     LIBLIUI_CORE_WINDOW_STATE_ACTIVATED = 4
     LIBLIUI_CORE_WINDOW_STATE_TILED = 8
     LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS = 16
+  struct libliui_core_color_event size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field mode : uint32_t @byte=4
+    field type : uint32_t @byte=8
+    field cause : uint32_t @byte=12
   struct libliui_core_window incomplete
-  struct libliui_core_window_callbacks size=232 align=8
+  struct libliui_core_window_callbacks size=248 align=8
     field struct_size : uint32_t @byte=0
     field frame : libliui_core_window_frame_fn @byte=8
     field frame_userdata : void * @byte=16
@@ -353,6 +365,8 @@ header libliui/core/window.h
     field drag_source_userdata : void * @byte=208
     field pointer_constraint : libliui_core_window_pointer_constraint_fn @byte=216
     field pointer_constraint_userdata : void * @byte=224
+    field color : libliui_core_window_color_fn @byte=232
+    field color_userdata : void * @byte=240
   struct libliui_core_window_desc size=32 align=8
     field struct_size : uint32_t @byte=0
     field width : uint32_t @byte=4
@@ -365,10 +379,14 @@ header libliui/core/window.h
     field scale : float @byte=8
     field width : uint32_t @byte=12
     field height : uint32_t @byte=16
+  typedef libliui_core_color_event = struct libliui_core_color_event
+  typedef libliui_core_color_event_type = enum libliui_core_color_event_type
+  typedef libliui_core_color_mode = enum libliui_core_color_mode
   typedef libliui_core_decoration_mode = enum libliui_core_decoration_mode
   typedef libliui_core_window = struct libliui_core_window
   typedef libliui_core_window_callbacks = struct libliui_core_window_callbacks
   typedef libliui_core_window_close_fn = void (*)(void *)
+  typedef libliui_core_window_color_fn = void (*)(libliui_core_window *, const libliui_core_color_event *, void *)
   typedef libliui_core_window_desc = struct libliui_core_window_desc
   typedef libliui_core_window_drag_fn = void (*)(libliui_core_window *, const libliui_core_drag_event *, void *)
   typedef libliui_core_window_drag_source_fn = void (*)(libliui_core_window *, const libliui_core_drag_source_event *, void *)
@@ -396,6 +414,7 @@ header libliui/core/window.h
   function libliui_core_window_request_paste_text : libliui_result (libliui_core_window *)
   function libliui_core_window_request_paste_text_primary : libliui_result (libliui_core_window *)
   function libliui_core_window_set_app_id : libliui_result (libliui_core_window *, const char *, uint32_t)
+  function libliui_core_window_set_color_mode : libliui_result (libliui_core_window *, libliui_core_color_mode)
   function libliui_core_window_set_cursor : libliui_result (libliui_core_window *, libliui_core_cursor)
   function libliui_core_window_set_decoration_mode : libliui_result (libliui_core_window *, libliui_core_decoration_mode)
   function libliui_core_window_set_fullscreen : libliui_result (libliui_core_window *, _Bool)

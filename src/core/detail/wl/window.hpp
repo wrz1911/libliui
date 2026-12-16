@@ -17,6 +17,17 @@ namespace libliui::wl {
     // shadow margin on each side; the margin disappears when maximized, tiled or fullscreen.
     class Window : public Surface {
     public:
+        enum class ColorMode : uint32_t {
+            default_mode = 0,
+            scrgb_linear = 1,
+            bt2100_pq = 2,
+        };
+        struct ColorEvent {
+            ColorMode mode = ColorMode::default_mode;
+            bool applied = false;
+            uint32_t cause = 0;
+        };
+
         struct Callbacks {
             std::move_only_function<void(std::optional<bool> fullscreen)> configure; // compositor state, or nullopt for a scale change
             std::move_only_function<void()> close;
@@ -33,6 +44,7 @@ namespace libliui::wl {
                 drag_source;
             std::move_only_function<void(const PointerConstraintEvent &)>
                 pointer_constraint;
+            std::move_only_function<void(const ColorEvent &)> color;
             bool accepts_drop = false;
         };
 
@@ -99,6 +111,10 @@ namespace libliui::wl {
         // compositor may activate it later; state changes arrive through the
         // pointer_constraint callback.
         bool set_pointer_constraint(PointerConstraint mode);
+        bool color_mode_supported(ColorMode mode) const;
+        // Requests HDR content encoding; image description creation is
+        // asynchronous and reports through the color callback.
+        bool set_color_mode(ColorMode mode);
         bool icon_pixels_supported() const;
         // Requests client-side or server-side decorations; false when the
         // compositor did not advertise xdg-decoration.
@@ -192,6 +208,11 @@ namespace libliui::wl {
         void on_frame_done() override;
         void update_margin();
         void clear_pointer_constraint();
+        void clear_pending_color();
+        void on_color_ready(wp_image_description_v1 *description);
+        void on_color_failed(wp_image_description_v1 *description,
+                             uint32_t cause);
+        static const wp_image_description_v1_listener color_image_listener_;
 
         Callbacks cb_;
         xdg_surface *xdg_surface_ = nullptr;
@@ -202,6 +223,10 @@ namespace libliui::wl {
         wl_buffer *pixel_icon_buffer_ = nullptr;
         zwp_locked_pointer_v1 *locked_pointer_ = nullptr;
         zwp_confined_pointer_v1 *confined_pointer_ = nullptr;
+        wp_color_management_surface_v1 *color_surface_ = nullptr;
+        wp_image_description_v1 *pending_color_description_ = nullptr;
+        ColorMode pending_color_mode_ = ColorMode::default_mode;
+        ColorMode color_mode_ = ColorMode::default_mode;
 
         int width_, height_;
         int normal_w_, normal_h_;

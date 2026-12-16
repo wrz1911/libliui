@@ -74,6 +74,19 @@ namespace libliui::wl {
             },
     };
 
+    const wp_image_description_v1_listener Window::color_image_listener_{
+        .failed =
+            [](void *d, wp_image_description_v1 *description, uint32_t cause,
+               const char *) {
+                self(d)->on_color_failed(description, cause);
+            },
+        .ready2 =
+            [](void *d, wp_image_description_v1 *description, uint32_t,
+               uint32_t) {
+                self(d)->on_color_ready(description);
+            },
+    };
+
     Window::Window(Display &display, Callbacks cb, int width, int height)
     : Surface(display),
       cb_(std::move(cb)),
@@ -108,6 +121,11 @@ namespace libliui::wl {
 
     Window::~Window() {
         clear_pointer_constraint();
+        clear_pending_color();
+        if (color_surface_ != nullptr) {
+            wp_color_management_surface_v1_destroy(color_surface_);
+            color_surface_ = nullptr;
+        }
         if (pixel_icon_ != nullptr && display_.toplevel_icon != nullptr) {
             xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, nullptr);
         }
@@ -245,6 +263,95 @@ namespace libliui::wl {
         zwp_confined_pointer_v1_add_listener(
             confined_pointer_, &confined_pointer_listener, this);
         return true;
+    }
+
+    bool Window::color_mode_supported(ColorMode mode) const {
+        if (mode == ColorMode::default_mode) {
+            return true;
+        }
+        if (display_.color_manager == nullptr) {
+            return false;
+        }
+        const uint32_t feature =
+            mode == ColorMode::scrgb_linear
+                ? WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_SCRGB
+                : WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_BT2100;
+        return (display_.color_features & (1u << feature)) != 0;
+    }
+
+    void Window::clear_pending_color() {
+        if (pending_color_description_ != nullptr) {
+            wp_image_description_v1_destroy(pending_color_description_);
+            pending_color_description_ = nullptr;
+        }
+    }
+
+    bool Window::set_color_mode(ColorMode mode) {
+        clear_pending_color();
+        if (mode == ColorMode::default_mode) {
+            if (color_surface_ != nullptr) {
+                wp_color_management_surface_v1_unset_image_description(
+                    color_surface_);
+            }
+            color_mode_ = mode;
+            if (cb_.color) {
+                cb_.color(ColorEvent{.mode = mode, .applied = true, .cause = 0});
+            }
+            return true;
+        }
+        if (!color_mode_supported(mode)) {
+            return false;
+        }
+        if (color_surface_ == nullptr) {
+            color_surface_ = wp_color_manager_v1_get_surface(
+                display_.color_manager, surface());
+            if (color_surface_ == nullptr) {
+                return false;
+            }
+        }
+        wp_image_description_v1 *description =
+            mode == ColorMode::scrgb_linear
+                ? wp_color_manager_v1_create_windows_scrgb(
+                      display_.color_manager)
+                : wp_color_manager_v1_create_windows_bt2100(
+                      display_.color_manager);
+        if (description == nullptr) {
+            return false;
+        }
+        pending_color_description_ = description;
+        pending_color_mode_ = mode;
+        wp_image_description_v1_add_listener(description,
+                                             &color_image_listener_, this);
+        return true;
+    }
+
+    void Window::on_color_ready(wp_image_description_v1 *description) {
+        if (description != pending_color_description_) {
+            return;
+        }
+        const ColorMode mode = pending_color_mode_;
+        wp_color_management_surface_v1_set_image_description(
+            color_surface_, description,
+            WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL);
+        color_mode_ = mode;
+        pending_color_description_ = nullptr;
+        wp_image_description_v1_destroy(description);
+        if (cb_.color) {
+            cb_.color(ColorEvent{.mode = mode, .applied = true, .cause = 0});
+        }
+    }
+
+    void Window::on_color_failed(wp_image_description_v1 *description,
+                                 uint32_t cause) {
+        if (description != pending_color_description_) {
+            return;
+        }
+        const ColorMode mode = pending_color_mode_;
+        pending_color_description_ = nullptr;
+        wp_image_description_v1_destroy(description);
+        if (cb_.color) {
+            cb_.color(ColorEvent{.mode = mode, .applied = false, .cause = cause});
+        }
     }
 
     void Window::release_pixel_icon() {

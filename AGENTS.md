@@ -859,6 +859,14 @@
   布局、selected/hovered（-1 可空）、focus/disabled、34px 默认高度、FILL
   背景、ELEVATED selected 滑块、选中/悬停文本色、clip 与 selected cell
   焦点环；扩展 `ui.button_wayland` 并更新 UI ABI 基线。CTest 计数不变。
+- 2026-12-17：HDR/宽色域窗口图像描述子集：新增 `wp_color_manager_v1` v3
+  绑定与 feature 位掩码、公开 `libliui_core_window_set_color_mode`
+  （DEFAULT/Windows-scRGB 线性/Windows-BT.2100 PQ）、`ColorEvent` 回调；
+  `create_windows_scrgb`/`create_windows_bt2100` 的 ready2/failed 异步状态，
+  ready 后设置 surface image description；新增 `color_e2e` 与
+  `tests/integration/color_wayland.sh`，KWin 6.8.4 虚拟会话两种模式均
+  applied。新增 `docs/COLOR-MANAGEMENT.md`；核心 ABI 头部快照更新，CTest
+  计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1424,6 +1432,26 @@
   - 文本颜色使用 selected/hovered → text、其他 → text_dim、disabled →
     faint，整块 push clip，焦点环只围绕 selected cell；不包含内部
     roving/点击/滑块弹簧动画，与公开 Tabs 的绘制子集边界一致。
+- 补充（Round 102，HDR/color-management 调研）：
+  - KWin 6.8.4 虚拟输出广告 `wp_color_manager_v1` v3；实测 manager
+    supported_feature 为 1、2、4、5、6、7、8（parametric、set_primaries、
+    set_luminances、set_mastering_display_primaries、extended_target_volume、
+    windows_scrgb、windows_bt2100）；`wp_color_management_output_v1`
+    获取的 output image description 可以 ready，`create_windows_bt2100`
+    也 ready。协议文档：
+    <https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml>。
+  - 实现只使用预定义的 Windows-scRGB 与 Windows-BT.2100 图像描述：manager
+    feature 不可用时 `set_color_mode` 返回 UNSUPPORTED；创建对象后监听
+    `ready2`，ready 时调用
+    `wp_color_management_surface_v1.set_image_description(perceptual)`，
+    再交回公开 APPLIED 事件；`failed` 转 FAILED 并带上 protocol cause。
+    image description 设置是双缓冲状态，下一次 window present 生效，core
+    在 APPLIED 时安排 render。
+  - 实测 `tests/integration/color_wayland.sh build` 通过，日志为
+    `color mode=1 type=0 cause=0`（scRGB）与 `color mode=2 type=0 cause=0`
+    （BT.2100）。这验证的是 compositor 接受内容图像描述；没有查询输出
+    颜色描述、没有 ICC/参数化创建、没有 physical HDR 显示器/tone-mapping
+    端到端验证。协议 XML 由系统 wayland-protocols staging 提供。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

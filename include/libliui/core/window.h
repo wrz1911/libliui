@@ -86,6 +86,34 @@ typedef void (LIBLIUI_CALL *libliui_core_window_pointer_constraint_fn)(
     void *userdata);
 
 /*
+ * Color-management image-description modes. DEFAULT removes the explicit
+ * description; SCRGB_LINEAR selects Windows-scRGB (extended linear sRGB);
+ * BT2100_PQ selects Windows-BT.2100 (BT.2020 primaries + ST.2084 PQ).
+ */
+typedef enum libliui_core_color_mode {
+    LIBLIUI_CORE_COLOR_MODE_DEFAULT = 0,
+    LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR = 1,
+    LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2
+} libliui_core_color_mode;
+
+typedef enum libliui_core_color_event_type {
+    LIBLIUI_CORE_COLOR_EVENT_APPLIED = 0,
+    LIBLIUI_CORE_COLOR_EVENT_FAILED = 1
+} libliui_core_color_event_type;
+
+typedef struct libliui_core_color_event {
+    uint32_t struct_size; /* sizeof(libliui_core_color_event) */
+    uint32_t mode;        /* libliui_core_color_mode */
+    uint32_t type;        /* libliui_core_color_event_type */
+    uint32_t cause;       /* image description failed cause (0 otherwise) */
+} libliui_core_color_event;
+
+typedef void (LIBLIUI_CALL *libliui_core_window_color_fn)(
+    libliui_core_window *window,
+    const libliui_core_color_event *event,
+    void *userdata);
+
+/*
  * Window state flags returned by libliui_core_window_get_state and the state
  * callback. Bits not understood by the caller must be ignored.
  */
@@ -171,6 +199,9 @@ typedef struct libliui_core_window_callbacks {
     /* Appended for pointer constraint state; older callers may omit these. */
     libliui_core_window_pointer_constraint_fn pointer_constraint;
     void *pointer_constraint_userdata;
+    /* Appended for HDR/color-management state; older callers may omit these. */
+    libliui_core_window_color_fn color;
+    void *color_userdata;
 } libliui_core_window_callbacks;
 
 /*
@@ -332,6 +363,17 @@ LIBLIUI_API libliui_result
 libliui_core_window_set_pointer_constraint(
     libliui_core_window *window,
     libliui_core_pointer_constraint constraint);
+
+/*
+ * Requests an image description for the window contents. Image description
+ * creation is asynchronous; the color callback receives APPLIED after the
+ * description is ready and set on the surface, or FAILED. DEFAULT unsets the
+ * description and reports APPLIED. Returns UNSUPPORTED when the compositor
+ * lacks the required color-management features.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_color_mode(libliui_core_window *window,
+                                   libliui_core_color_mode mode);
 
 /*
  * Replaces the regular clipboard text. Requires an existing input serial and

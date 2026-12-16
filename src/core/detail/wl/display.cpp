@@ -43,6 +43,21 @@ namespace libliui::wl {
             },
     };
 
+    static const wp_color_manager_v1_listener color_manager_listener{
+        .supported_intent = [](void *, wp_color_manager_v1 *, uint32_t) {},
+        .supported_feature =
+            [](void *data, wp_color_manager_v1 *, uint32_t feature) {
+                if (feature < 32u) {
+                    static_cast<Display *>(data)->color_features |=
+                        1u << feature;
+                }
+            },
+        .supported_tf_named = [](void *, wp_color_manager_v1 *, uint32_t) {},
+        .supported_primaries_named =
+            [](void *, wp_color_manager_v1 *, uint32_t) {},
+        .done = [](void *, wp_color_manager_v1 *) {},
+    };
+
     static void on_global(void *data, wl_registry *reg, uint32_t name, const char *iface, uint32_t ver) {
         auto *d = static_cast<Display *>(data);
         auto is = [&](const wl_interface &i) {
@@ -68,6 +83,11 @@ namespace libliui::wl {
             bind(reg, name, &wp_fractional_scale_manager_v1_interface, ver, 1, d->fractional_scale);
         } else if (is(wp_cursor_shape_manager_v1_interface) && !d->cursor_shape) {
             bind(reg, name, &wp_cursor_shape_manager_v1_interface, ver, 1, d->cursor_shape);
+        } else if (is(wp_color_manager_v1_interface) && !d->color_manager) {
+            bind(reg, name, &wp_color_manager_v1_interface, ver, 3,
+                 d->color_manager);
+            wp_color_manager_v1_add_listener(d->color_manager,
+                                             &color_manager_listener, d);
         } else if (is(zxdg_decoration_manager_v1_interface) && !d->decoration) {
             bind(reg, name, &zxdg_decoration_manager_v1_interface, ver, 1, d->decoration);
         } else if (is(zwp_text_input_manager_v3_interface) && !d->text_input) {
@@ -265,6 +285,7 @@ namespace libliui::wl {
         release(text_input);
         release(decoration);
         release(cursor_shape);
+        release(color_manager);
         release(fractional_scale);
         release(viewporter);
         release(primary_selection);

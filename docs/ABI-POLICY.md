@@ -225,7 +225,8 @@ libliui_core_canvas_draw_icon
   `libliui::core::Window`、`Canvas`、`PointerEvent`、`KeyEvent`、
   `TouchEvent`、`TabletEvent`、`TabletPadEvent`、`DragEvent`、
   `DragSourceEvent`、`PointerConstraintEvent`、`TextInputEvent`、
-  `PasteEvent`、`Cursor`，以及公开 UI 的 `Locale`、`Catalog`、
+  `PasteEvent`、`Cursor`、`ColorMode`、`ColorEventType`、`ColorEvent`，
+  以及公开 UI 的 `Locale`、`Catalog`、
   `MessageArgument`、`Theme`，以及布局 `LayoutSize`、`LayoutInsets`、
   `LayoutItem`、`LayoutFlowOptions`、`LayoutGridOptions`、`LayoutBreakpoints`、
   `LayoutResult` 与对应枚举、`Canvas` 与 `TextRole`，以及可选 image 的
@@ -279,6 +280,7 @@ libliui_core_canvas_draw_icon
   拖放 `drag`/`drag_userdata` 再追加其后；
   拖放源 `drag_source`/`drag_source_userdata` 再追加其后；
   指针约束 `pointer_constraint`/`pointer_constraint_userdata` 再追加其后；
+  颜色管理 `color`/`color_userdata` 再追加其后；
 - `libliui_core_window_state` 以 `struct_size` 版本化；`get_state` 要求调用方
   填写 `struct_size`，state 回调在 configure/scale/有效装饰模式变化时收到
   当前快照；flags 末尾新增 `CLIENT_SIDE_DECORATIONS` 位；
@@ -295,6 +297,9 @@ libliui_core_canvas_draw_icon
   `cancelled` 标记，正常事件为 false；paste 事件末尾追加 `source` 区分
   regular/primary；指针事件末尾追加 `relative_x`/`relative_y`（仅
   `RELATIVE_MOVE` 非零），旧调用方忽略；
+- `libliui_core_color_event` 以 `struct_size` 版本化；`mode` 是
+  `libliui_core_color_mode`，`type` 是 APPLIED/FAILED，`cause` 在 FAILED 时
+  携带协议 cause；`libliui_core_window_set_color_mode` 只接受公开枚举值；
 - 剪贴板 paste 结果通过窗口的 `paste` 回调异步交付；窗口销毁后不再交付；
   copy 需要有效的输入 serial 和 Wayland data device；
 - 图标注册表是进程级状态，线程安全；注册名覆盖内置通用图标，注销未知名字是

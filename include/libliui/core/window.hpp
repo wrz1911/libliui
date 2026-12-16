@@ -29,6 +29,23 @@ struct WindowState {
     std::uint32_t height = 0;
 };
 
+enum class ColorMode : std::uint32_t {
+    default_mode = LIBLIUI_CORE_COLOR_MODE_DEFAULT,
+    scrgb_linear = LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR,
+    bt2100_pq = LIBLIUI_CORE_COLOR_MODE_BT2100_PQ,
+};
+
+enum class ColorEventType : std::uint32_t {
+    applied = LIBLIUI_CORE_COLOR_EVENT_APPLIED,
+    failed = LIBLIUI_CORE_COLOR_EVENT_FAILED,
+};
+
+struct ColorEvent {
+    ColorMode mode = ColorMode::default_mode;
+    ColorEventType type = ColorEventType::applied;
+    std::uint32_t cause = 0;
+};
+
 enum class DecorationMode : std::uint32_t {
     client_side = LIBLIUI_CORE_DECORATION_CLIENT_SIDE,
     server_side = LIBLIUI_CORE_DECORATION_SERVER_SIDE,
@@ -54,6 +71,7 @@ public:
         std::function<void(const DragSourceEvent &)> drag_source;
         std::function<void(const PointerConstraintEvent &)>
             pointer_constraint;
+        std::function<void(const ColorEvent &)> color;
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
@@ -108,6 +126,10 @@ public:
         if (state->callbacks.pointer_constraint) {
             c_callbacks.pointer_constraint = &Window::on_pointer_constraint;
             c_callbacks.pointer_constraint_userdata = state.get();
+        }
+        if (state->callbacks.color) {
+            c_callbacks.color = &Window::on_color;
+            c_callbacks.color_userdata = state.get();
         }
         if (state->callbacks.key) {
             c_callbacks.key = &Window::on_key;
@@ -289,6 +311,12 @@ public:
     set_pointer_constraint(PointerConstraint constraint) const {
         return to_expected(libliui_core_window_set_pointer_constraint(
             handle_, static_cast<libliui_core_pointer_constraint>(constraint)));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_color_mode(ColorMode mode) const {
+        return to_expected(libliui_core_window_set_color_mode(
+            handle_, static_cast<libliui_core_color_mode>(mode)));
     }
 
     [[nodiscard]] std::expected<void, Error> copy_text(std::string_view text) const {
@@ -554,6 +582,24 @@ private:
                 e.text = std::string_view(event->text, event->text_length);
             }
             state->callbacks.key(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_color(libliui_core_window *,
+                                      const libliui_core_color_event *event,
+                                      void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.color) {
+            return;
+        }
+        try {
+            ColorEvent e;
+            e.mode = static_cast<ColorMode>(event->mode);
+            e.type = static_cast<ColorEventType>(event->type);
+            e.cause = event->cause;
+            state->callbacks.color(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

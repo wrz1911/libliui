@@ -105,6 +105,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
         dst.pointer_constraint = src->pointer_constraint;
         dst.pointer_constraint_userdata = src->pointer_constraint_userdata;
     }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(color_userdata)) {
+        dst.color = src->color;
+        dst.color_userdata = src->color_userdata;
+    }
 }
 
 #undef LIBLIUI_CALLBACK_FIELD_END
@@ -685,6 +689,33 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     }
                 }
                 schedule_after_input(app, id);
+            },
+        .color =
+            [app, id](const libliui::wl::Window::ColorEvent &event) {
+                libliui_core_window *window = find_window(app, id);
+                if (window == nullptr) {
+                    return;
+                }
+                if (event.applied) {
+                    schedule_window_render(app, id);
+                }
+                if (window->callbacks.color != nullptr) {
+                    libliui_core_color_event public_event{};
+                    public_event.struct_size = sizeof(public_event);
+                    public_event.mode = static_cast<std::uint32_t>(event.mode);
+                    public_event.type =
+                        event.applied
+                            ? LIBLIUI_CORE_COLOR_EVENT_APPLIED
+                            : LIBLIUI_CORE_COLOR_EVENT_FAILED;
+                    public_event.cause = event.cause;
+                    try {
+                        window->callbacks.color(
+                            window, &public_event,
+                            window->callbacks.color_userdata);
+                    } catch (...) {
+                        // C callbacks must not propagate exceptions across the ABI.
+                    }
+                }
             },
         .accepts_drop = accepts_drop,
     };
@@ -1341,6 +1372,40 @@ libliui_core_window_set_pointer_constraint(
             ? libliui::wl::PointerConstraint::locked
             : libliui::wl::PointerConstraint::confined;
     return window->native->set_pointer_constraint(internal)
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_PLATFORM;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_color_mode(libliui_core_window *window,
+                                   libliui_core_color_mode mode) {
+    if (window == nullptr || window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (mode != LIBLIUI_CORE_COLOR_MODE_DEFAULT &&
+        mode != LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR &&
+        mode != LIBLIUI_CORE_COLOR_MODE_BT2100_PQ) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready ||
+        app->wayland == nullptr || window->native == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const auto internal =
+        mode == LIBLIUI_CORE_COLOR_MODE_DEFAULT
+            ? libliui::wl::Window::ColorMode::default_mode
+        : mode == LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR
+            ? libliui::wl::Window::ColorMode::scrgb_linear
+            : libliui::wl::Window::ColorMode::bt2100_pq;
+    if (internal != libliui::wl::Window::ColorMode::default_mode &&
+        !window->native->color_mode_supported(internal)) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    return window->native->set_color_mode(internal)
                ? LIBLIUI_RESULT_OK
                : LIBLIUI_RESULT_PLATFORM;
 }

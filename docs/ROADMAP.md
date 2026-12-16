@@ -231,6 +231,10 @@
   与字形图集栅格高度变化；
 - [x] 多输出 DPI：KWin 双虚拟输出不同 scale，KWin 脚本移动跨输出窗口并
   验证 scale/逻辑尺寸/布局列数/图集高度变化；
+- [x] HDR/宽色域窗口图像描述子集：公开 `set_color_mode`，支持 DEFAULT、
+  Windows-scRGB 线性与 Windows-BT.2100 PQ；wp_color_manager_v1 v3、
+  ready2/failed 异步状态与 KWin 虚拟输出 applied 验证；输出颜色查询/ICC/
+  真实 HDR 输出仍待；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [x] 公开 UI 纯几何布局 API：flow/grid/宽度分类/浮层定位/像素吸附/
   重叠判定，C ABI + C++26 封装及共享/静态测试；

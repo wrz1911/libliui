@@ -7,6 +7,7 @@
 #include <wayland-client.h>
 
 #include "cursor-shape-v1-client.h"
+#include "color-management-v1-client.h"
 #include "fractional-scale-v1-client.h"
 #include "pointer-constraints-unstable-v1-client.h"
 #include "primary-selection-unstable-v1-client.h"
