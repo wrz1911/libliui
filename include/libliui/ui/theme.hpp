@@ -1,0 +1,142 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <utility>
+
+#include "libliui/core/canvas.hpp"
+#include "libliui/ui/error.hpp"
+#include "libliui/ui/theme.h"
+
+namespace libliui::ui {
+
+enum class ThemeKind : std::uint32_t {
+    light = LIBLIUI_UI_THEME_LIGHT,
+    dark = LIBLIUI_UI_THEME_DARK,
+};
+
+enum class ThemeColor : std::uint32_t {
+    bg = LIBLIUI_UI_THEME_COLOR_BG,
+    surface = LIBLIUI_UI_THEME_COLOR_SURFACE,
+    elevated = LIBLIUI_UI_THEME_COLOR_ELEVATED,
+    border = LIBLIUI_UI_THEME_COLOR_BORDER,
+    text = LIBLIUI_UI_THEME_COLOR_TEXT,
+    text_dim = LIBLIUI_UI_THEME_COLOR_TEXT_DIM,
+    accent = LIBLIUI_UI_THEME_COLOR_ACCENT,
+    danger = LIBLIUI_UI_THEME_COLOR_DANGER,
+    hover = LIBLIUI_UI_THEME_COLOR_HOVER,
+    press = LIBLIUI_UI_THEME_COLOR_PRESS,
+    shadow = LIBLIUI_UI_THEME_COLOR_SHADOW,
+    focus_ring = LIBLIUI_UI_THEME_COLOR_FOCUS_RING,
+    on_accent = LIBLIUI_UI_THEME_COLOR_ON_ACCENT,
+    faint = LIBLIUI_UI_THEME_COLOR_FAINT,
+    line = LIBLIUI_UI_THEME_COLOR_LINE,
+    surface_edge = LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE,
+    fill = LIBLIUI_UI_THEME_COLOR_FILL,
+};
+
+enum class ThemeMetric : std::uint32_t {
+    font_size = LIBLIUI_UI_THEME_METRIC_FONT_SIZE,
+    radius = LIBLIUI_UI_THEME_METRIC_RADIUS,
+    motion = LIBLIUI_UI_THEME_METRIC_MOTION,
+    focus_ring_width = LIBLIUI_UI_THEME_METRIC_FOCUS_RING_WIDTH,
+    focus_ring_offset = LIBLIUI_UI_THEME_METRIC_FOCUS_RING_OFFSET,
+    contrast_boost = LIBLIUI_UI_THEME_METRIC_CONTRAST_BOOST,
+    field_line_ratio = LIBLIUI_UI_THEME_METRIC_FIELD_LINE_RATIO,
+    area_line_ratio = LIBLIUI_UI_THEME_METRIC_AREA_LINE_RATIO,
+    field_pad_x = LIBLIUI_UI_THEME_METRIC_FIELD_PAD_X,
+    area_pad = LIBLIUI_UI_THEME_METRIC_AREA_PAD,
+};
+
+class Theme {
+public:
+    Theme(Theme &&other) noexcept
+    : handle_(std::exchange(other.handle_, nullptr)) {}
+
+    Theme &operator=(Theme &&other) noexcept {
+        if (this != &other) {
+            if (handle_ != nullptr) {
+                libliui_ui_theme_destroy(handle_);
+            }
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+
+    Theme(const Theme &) = delete;
+    Theme &operator=(const Theme &) = delete;
+
+    ~Theme() {
+        if (handle_ != nullptr) {
+            libliui_ui_theme_destroy(handle_);
+        }
+    }
+
+    static std::expected<Theme, Error> create(ThemeKind kind) {
+        libliui_ui_theme *handle = nullptr;
+        const libliui_result result = libliui_ui_theme_create(
+            static_cast<libliui_ui_theme_kind>(kind), &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (handle == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        return Theme(handle);
+    }
+
+    std::expected<Theme, Error> high_contrast() const {
+        libliui_ui_theme *handle = nullptr;
+        const libliui_result result =
+            libliui_ui_theme_high_contrast(handle_, &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (handle == nullptr) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        return Theme(handle);
+    }
+
+    bool is_dark() const noexcept {
+        return libliui_ui_theme_is_dark(handle_);
+    }
+
+    bool is_high_contrast() const noexcept {
+        return libliui_ui_theme_is_high_contrast(handle_);
+    }
+
+    std::expected<core::Color, Error> color(ThemeColor token) const {
+        libliui_color color{};
+        const libliui_result result = libliui_ui_theme_color(
+            handle_, static_cast<libliui_ui_theme_color_token>(token),
+            &color);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return core::Color{color.r, color.g, color.b, color.a};
+    }
+
+    std::expected<float, Error> metric(ThemeMetric token) const {
+        float value = 0.0f;
+        const libliui_result result = libliui_ui_theme_metric(
+            handle_, static_cast<libliui_ui_theme_metric_token>(token),
+            &value);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return value;
+    }
+
+    libliui_ui_theme *native_handle() const noexcept {
+        return handle_;
+    }
+
+private:
+    explicit Theme(libliui_ui_theme *handle) noexcept
+    : handle_(handle) {}
+
+    libliui_ui_theme *handle_ = nullptr;
+};
+
+} // namespace libliui::ui

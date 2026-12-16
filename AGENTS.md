@@ -722,6 +722,15 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
+  `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
+  high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
+  源增加内部 `theme.cpp`/`types.cpp`；新增 `libliui_ui_public_demo`，只用
+  `libliui_core` Canvas 和公开 UI Theme/Locale 绘制面板，点击按钮切换亮暗
+  （不触碰内部 `libliui_ui_internal` 控件）。新增 `ui.theme_c`/`ui.theme_cpp`
+  与静态 `ui.static_theme_c`/`ui.static_theme_cpp`；KWin 虚拟会话中
+  `libliui_ui_public_demo --quit-after-ms 800` 退出码 0；KWin 虚拟输出无
+  screencopy，未截图。CTest dev 23、static 29。
 - 2026-12-17：显式指针约束：绑定 `zwp_pointer_constraints_v1`/
   `zwp_relative_pointer_manager_v1`；Input 为 pointer 创建 relative pointer，
   公开 `RELATIVE_MOVE` 指针事件与 `relative_x/y`；窗口保存持久化
@@ -1111,6 +1120,13 @@
     因此本项目按窗口保存单一约束对象、使用 persistent lifetime，并为锁定
     模式增加独立相对运动事件；KWin 虚拟 seat 没有 pointer capability，
     不能在该会话验证真实激活。
+- 补充（Round 84，公开主题 token API 经验）：
+  - 主题 token 访问采用闭合枚举 + getter，返回不透明句柄，避免把内部
+    `Theme` 结构布局变成公共 ABI；Blender 的界面主题也是按 `colorid` 查表/
+    取色（`UI_GetThemeColor...`），而不是公开主题内部结构
+    [Blender resources.cc](https://projects.blender.org/blender/blender/src/commit/7331c5f080d367ecc4529a27a7c62daa0c7ebe8f/source/blender/editors/interface/resources.cc#3)。
+    本项目据此以 `libliui_ui_theme_color`/`metric` token 访问器暴露主题；
+    公开 demo 只用已公开的 core Canvas 与 UI Theme/Locale，不引入内部控件。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

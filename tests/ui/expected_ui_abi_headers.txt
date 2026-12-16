@@ -3,6 +3,7 @@
 headers:
   libliui/ui/export.h
   libliui/ui/i18n.h
+  libliui/ui/theme.h
 header libliui/ui/i18n.h
   enum libliui_ui_message_argument_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_MESSAGE_ARGUMENT_TEXT = 0
@@ -39,3 +40,48 @@ header libliui/ui/i18n.h
   function libliui_ui_locale_parse : libliui_result (const char *, uint32_t, libliui_ui_locale **)
   function libliui_ui_locale_tag : const char *(const libliui_ui_locale *)
   function libliui_ui_locale_tag_length : uint32_t (const libliui_ui_locale *)
+header libliui/ui/theme.h
+  enum libliui_ui_theme_color_token underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_THEME_COLOR_BG = 0
+    LIBLIUI_UI_THEME_COLOR_SURFACE = 1
+    LIBLIUI_UI_THEME_COLOR_ELEVATED = 2
+    LIBLIUI_UI_THEME_COLOR_BORDER = 3
+    LIBLIUI_UI_THEME_COLOR_TEXT = 4
+    LIBLIUI_UI_THEME_COLOR_TEXT_DIM = 5
+    LIBLIUI_UI_THEME_COLOR_ACCENT = 6
+    LIBLIUI_UI_THEME_COLOR_DANGER = 7
+    LIBLIUI_UI_THEME_COLOR_HOVER = 8
+    LIBLIUI_UI_THEME_COLOR_PRESS = 9
+    LIBLIUI_UI_THEME_COLOR_SHADOW = 10
+    LIBLIUI_UI_THEME_COLOR_FOCUS_RING = 11
+    LIBLIUI_UI_THEME_COLOR_ON_ACCENT = 12
+    LIBLIUI_UI_THEME_COLOR_FAINT = 13
+    LIBLIUI_UI_THEME_COLOR_LINE = 14
+    LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE = 15
+    LIBLIUI_UI_THEME_COLOR_FILL = 16
+  enum libliui_ui_theme_kind underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_THEME_LIGHT = 0
+    LIBLIUI_UI_THEME_DARK = 1
+  enum libliui_ui_theme_metric_token underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_THEME_METRIC_FONT_SIZE = 0
+    LIBLIUI_UI_THEME_METRIC_RADIUS = 1
+    LIBLIUI_UI_THEME_METRIC_MOTION = 2
+    LIBLIUI_UI_THEME_METRIC_FOCUS_RING_WIDTH = 3
+    LIBLIUI_UI_THEME_METRIC_FOCUS_RING_OFFSET = 4
+    LIBLIUI_UI_THEME_METRIC_CONTRAST_BOOST = 5
+    LIBLIUI_UI_THEME_METRIC_FIELD_LINE_RATIO = 6
+    LIBLIUI_UI_THEME_METRIC_AREA_LINE_RATIO = 7
+    LIBLIUI_UI_THEME_METRIC_FIELD_PAD_X = 8
+    LIBLIUI_UI_THEME_METRIC_AREA_PAD = 9
+  struct libliui_ui_theme incomplete
+  typedef libliui_ui_theme = struct libliui_ui_theme
+  typedef libliui_ui_theme_color_token = enum libliui_ui_theme_color_token
+  typedef libliui_ui_theme_kind = enum libliui_ui_theme_kind
+  typedef libliui_ui_theme_metric_token = enum libliui_ui_theme_metric_token
+  function libliui_ui_theme_color : libliui_result (const libliui_ui_theme *, libliui_ui_theme_color_token, libliui_color *)
+  function libliui_ui_theme_create : libliui_result (libliui_ui_theme_kind, libliui_ui_theme **)
+  function libliui_ui_theme_destroy : void (libliui_ui_theme *)
+  function libliui_ui_theme_high_contrast : libliui_result (const libliui_ui_theme *, libliui_ui_theme **)
+  function libliui_ui_theme_is_dark : _Bool (const libliui_ui_theme *)
+  function libliui_ui_theme_is_high_contrast : _Bool (const libliui_ui_theme *)
+  function libliui_ui_theme_metric : libliui_result (const libliui_ui_theme *, libliui_ui_theme_metric_token, float *)

@@ -1,0 +1,87 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "libliui/core/canvas.h"
+#include "libliui/core/error.h"
+#include "libliui/ui/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct libliui_ui_theme libliui_ui_theme;
+
+typedef enum libliui_ui_theme_kind {
+    LIBLIUI_UI_THEME_LIGHT = 0,
+    LIBLIUI_UI_THEME_DARK
+} libliui_ui_theme_kind;
+
+typedef enum libliui_ui_theme_color_token {
+    LIBLIUI_UI_THEME_COLOR_BG = 0,
+    LIBLIUI_UI_THEME_COLOR_SURFACE,
+    LIBLIUI_UI_THEME_COLOR_ELEVATED,
+    LIBLIUI_UI_THEME_COLOR_BORDER,
+    LIBLIUI_UI_THEME_COLOR_TEXT,
+    LIBLIUI_UI_THEME_COLOR_TEXT_DIM,
+    LIBLIUI_UI_THEME_COLOR_ACCENT,
+    LIBLIUI_UI_THEME_COLOR_DANGER,
+    LIBLIUI_UI_THEME_COLOR_HOVER,
+    LIBLIUI_UI_THEME_COLOR_PRESS,
+    LIBLIUI_UI_THEME_COLOR_SHADOW,
+    LIBLIUI_UI_THEME_COLOR_FOCUS_RING,
+    LIBLIUI_UI_THEME_COLOR_ON_ACCENT,
+    LIBLIUI_UI_THEME_COLOR_FAINT,
+    LIBLIUI_UI_THEME_COLOR_LINE,
+    LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE,
+    LIBLIUI_UI_THEME_COLOR_FILL
+} libliui_ui_theme_color_token;
+
+typedef enum libliui_ui_theme_metric_token {
+    LIBLIUI_UI_THEME_METRIC_FONT_SIZE = 0,
+    LIBLIUI_UI_THEME_METRIC_RADIUS,
+    LIBLIUI_UI_THEME_METRIC_MOTION,
+    LIBLIUI_UI_THEME_METRIC_FOCUS_RING_WIDTH,
+    LIBLIUI_UI_THEME_METRIC_FOCUS_RING_OFFSET,
+    LIBLIUI_UI_THEME_METRIC_CONTRAST_BOOST,
+    LIBLIUI_UI_THEME_METRIC_FIELD_LINE_RATIO,
+    LIBLIUI_UI_THEME_METRIC_AREA_LINE_RATIO,
+    LIBLIUI_UI_THEME_METRIC_FIELD_PAD_X,
+    LIBLIUI_UI_THEME_METRIC_AREA_PAD
+} libliui_ui_theme_metric_token;
+
+/*
+ * Theme handles are immutable value objects owned by the caller. Light is
+ * Paper and Dark is Obsidian. high_contrast returns a new handle; destroy both
+ * handles with libliui_ui_theme_destroy.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_create(libliui_ui_theme_kind kind,
+                        libliui_ui_theme **out_theme);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_high_contrast(const libliui_ui_theme *theme,
+                               libliui_ui_theme **out_theme);
+
+LIBLIUI_UI_API void libliui_ui_theme_destroy(libliui_ui_theme *theme);
+
+LIBLIUI_UI_API bool
+libliui_ui_theme_is_dark(const libliui_ui_theme *theme);
+
+LIBLIUI_UI_API bool
+libliui_ui_theme_is_high_contrast(const libliui_ui_theme *theme);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_color(const libliui_ui_theme *theme,
+                       libliui_ui_theme_color_token token,
+                       libliui_color *out_color);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_theme_metric(const libliui_ui_theme *theme,
+                        libliui_ui_theme_metric_token token,
+                        float *out_value);
+
+#ifdef __cplusplus
+}
+#endif

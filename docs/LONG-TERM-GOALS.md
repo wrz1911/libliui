@@ -5,8 +5,8 @@
 
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
 `libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
-[`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化子集，
-其余 UI API 仍随基础项推进。
+[`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题
+子集，其余 UI API 仍随基础项推进。
 
 ## 1. 测量、布局与控件尺寸
 
@@ -283,8 +283,11 @@
 - [x] 建立公开 `libliui_ui` 共享库、安装导出与 pkg-config；首批提供 C ABI
   与 C++26 本地化封装（locale/catalog、ICU MessageFormat、数字/日期格式），
   使用不透明句柄、结果码与 `libliui_ui_free` 释放约定；
-- [ ] 封装公开 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行公开
-  UI demo；
+- [x] 公开 `libliui_ui` 主题与公开 Wayland demo：主题 C ABI（light/dark、
+  high_contrast、颜色/度量 token）与 C++26 `Theme` 封装；新增
+  `libliui_ui_public_demo`，只用公开 core Canvas 与公开 UI Theme/Locale
+  绘制并支持点击切换主题；
+- [ ] 封装公开 `libliui_ui` 控件/布局 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套
   clip 栈；C++26 `Canvas` 同步封装；
@@ -313,8 +316,8 @@
   封装以 `std::expected` 返回结果；`Ui` 后续可直接接入同一 catalog；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
-  `libliui_ui_static`（当前本地化子集），链接 `libliui_core_static`/系统
-  ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n 测试
+  `libliui_ui_static`（当前本地化/主题子集），链接 `libliui_core_static`/
+  系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme 测试
   覆盖；
 
 ## 建议顺序

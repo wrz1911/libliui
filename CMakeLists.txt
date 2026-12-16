@@ -330,7 +330,10 @@ target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
 set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/i18n.cpp
-    src/ui/detail/i18n/catalog.cpp)
+    src/ui/public/theme.cpp
+    src/ui/detail/i18n/catalog.cpp
+    src/ui/detail/ui/theme.cpp
+    src/core/detail/ui/types.cpp)
 add_library(libliui_ui SHARED ${LIBLIUI_UI_PUBLIC_SOURCES})
 add_library(libliui::ui ALIAS libliui_ui)
 set_target_properties(libliui_ui PROPERTIES
@@ -347,7 +350,8 @@ target_include_directories(libliui_ui
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
 target_compile_options(libliui_ui PRIVATE
     -Wno-missing-field-initializers
     -Wno-keyword-macro)
@@ -375,7 +379,8 @@ if(LIBLIUI_BUILD_STATIC)
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
         PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail)
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_compile_options(libliui_ui_static PRIVATE
         -Wno-missing-field-initializers
         -Wno-keyword-macro)
@@ -413,6 +418,10 @@ target_link_libraries(libliui_wayland_text_public_demo PRIVATE libliui_core Thre
 
 add_executable(libliui_wayland_text_cpp_demo examples/wayland-text-cpp/main.cpp)
 target_link_libraries(libliui_wayland_text_cpp_demo PRIVATE libliui_core Threads::Threads)
+
+add_executable(libliui_ui_public_demo examples/ui-public/main.cpp)
+target_link_libraries(libliui_ui_public_demo PRIVATE
+    libliui_ui libliui_core Threads::Threads)
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui)
 if(LIBLIUI_BUILD_STATIC)

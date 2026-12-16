@@ -1,0 +1,200 @@
+#include "libliui/ui/theme.h"
+
+#include <new>
+#include <utility>
+
+#include "ui/theme.hpp"
+
+struct libliui_ui_theme {
+    libliui::ui::Theme theme;
+};
+
+namespace {
+
+libliui::ui::Theme make_theme(libliui_ui_theme_kind kind) {
+    return kind == LIBLIUI_UI_THEME_DARK
+               ? libliui::ui::Theme::dark_theme()
+               : libliui::ui::Theme::light();
+}
+
+bool valid_color_token(libliui_ui_theme_color_token token) noexcept {
+    return token >= LIBLIUI_UI_THEME_COLOR_BG &&
+           token <= LIBLIUI_UI_THEME_COLOR_FILL;
+}
+
+bool valid_metric_token(libliui_ui_theme_metric_token token) noexcept {
+    return token >= LIBLIUI_UI_THEME_METRIC_FONT_SIZE &&
+           token <= LIBLIUI_UI_THEME_METRIC_AREA_PAD;
+}
+
+libliui_color public_color(const libliui::ui::Color &color) noexcept {
+    return libliui_color{color.r, color.g, color.b, color.a};
+}
+
+bool make_handle(libliui::ui::Theme theme, libliui_ui_theme **out) noexcept {
+    auto *handle = new (std::nothrow) libliui_ui_theme{std::move(theme)};
+    if (handle == nullptr) {
+        return false;
+    }
+    *out = handle;
+    return true;
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_ui_theme_create(libliui_ui_theme_kind kind,
+                        libliui_ui_theme **out_theme) {
+    if (out_theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_theme = nullptr;
+    if (kind != LIBLIUI_UI_THEME_LIGHT &&
+        kind != LIBLIUI_UI_THEME_DARK) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (!make_handle(make_theme(kind), out_theme)) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_theme_high_contrast(const libliui_ui_theme *theme,
+                               libliui_ui_theme **out_theme) {
+    if (out_theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_theme = nullptr;
+    if (theme == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (!make_handle(libliui::ui::high_contrast_theme(theme->theme),
+                     out_theme)) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" void libliui_ui_theme_destroy(libliui_ui_theme *theme) {
+    delete theme;
+}
+
+extern "C" bool
+libliui_ui_theme_is_dark(const libliui_ui_theme *theme) {
+    return theme != nullptr && theme->theme.dark;
+}
+
+extern "C" bool
+libliui_ui_theme_is_high_contrast(const libliui_ui_theme *theme) {
+    return theme != nullptr && theme->theme.high_contrast;
+}
+
+extern "C" libliui_result
+libliui_ui_theme_color(const libliui_ui_theme *theme,
+                       libliui_ui_theme_color_token token,
+                       libliui_color *out_color) {
+    if (theme == nullptr || out_color == nullptr ||
+        !valid_color_token(token)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui::ui::Theme &value = theme->theme;
+    switch (token) {
+        case LIBLIUI_UI_THEME_COLOR_BG:
+            *out_color = public_color(value.bg);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_SURFACE:
+            *out_color = public_color(value.surface);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_ELEVATED:
+            *out_color = public_color(value.elevated);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_BORDER:
+            *out_color = public_color(value.border);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_TEXT:
+            *out_color = public_color(value.text);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_TEXT_DIM:
+            *out_color = public_color(value.text_dim);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_ACCENT:
+            *out_color = public_color(value.accent);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_DANGER:
+            *out_color = public_color(value.danger);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_HOVER:
+            *out_color = public_color(value.hover);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_PRESS:
+            *out_color = public_color(value.press);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_SHADOW:
+            *out_color = public_color(value.shadow);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_FOCUS_RING:
+            *out_color = public_color(value.focus_ring);
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_ON_ACCENT:
+            *out_color = public_color(value.on_accent());
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_FAINT:
+            *out_color = public_color(value.faint());
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_LINE:
+            *out_color = public_color(value.line());
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE:
+            *out_color = public_color(value.surface_edge());
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_COLOR_FILL:
+            *out_color = public_color(value.fill());
+            return LIBLIUI_RESULT_OK;
+    }
+    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+}
+
+extern "C" libliui_result
+libliui_ui_theme_metric(const libliui_ui_theme *theme,
+                        libliui_ui_theme_metric_token token,
+                        float *out_value) {
+    if (theme == nullptr || out_value == nullptr ||
+        !valid_metric_token(token)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui::ui::Theme &value = theme->theme;
+    switch (token) {
+        case LIBLIUI_UI_THEME_METRIC_FONT_SIZE:
+            *out_value = value.font_size;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_RADIUS:
+            *out_value = value.radius;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_MOTION:
+            *out_value = value.motion;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_FOCUS_RING_WIDTH:
+            *out_value = value.focus_ring_width;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_FOCUS_RING_OFFSET:
+            *out_value = value.focus_ring_offset;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_CONTRAST_BOOST:
+            *out_value = value.contrast_boost;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_FIELD_LINE_RATIO:
+            *out_value = value.field_line_ratio;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_AREA_LINE_RATIO:
+            *out_value = value.area_line_ratio;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_FIELD_PAD_X:
+            *out_value = value.field_pad_x;
+            return LIBLIUI_RESULT_OK;
+        case LIBLIUI_UI_THEME_METRIC_AREA_PAD:
+            *out_value = value.area_pad;
+            return LIBLIUI_RESULT_OK;
+    }
+    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+}

@@ -201,14 +201,15 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前首批公开内容为 C ABI 本地化接口与 `C++26` 封装；
+  比较；当前首批公开内容为 C ABI 本地化/主题接口与 `C++26` 封装；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
   `struct_size`）；Window/Canvas/输入事件的 C++26 封装为
   `libliui::core::Window`、`Canvas`、`PointerEvent`、`KeyEvent`、
   `TouchEvent`、`TabletEvent`、`TabletPadEvent`、`DragEvent`、
   `DragSourceEvent`、`PointerConstraintEvent`、`TextInputEvent`、
-  `PasteEvent`、`Cursor`，
+  `PasteEvent`、`Cursor`，以及公开 UI 的 `Locale`、`Catalog`、
+  `MessageArgument`、`Theme`，
   底层仍调用 C ABI；
 - `libliui_core_window_callbacks` 的帧/关闭回调是最小公共前缀，输入/状态回调
   字段只追加在后；库根据调用方的 `struct_size` 只读取已经存在的字段，旧调用方
@@ -243,6 +244,9 @@ libliui_core_canvas_draw_icon
   `libliui_ui_locale_destroy`/`libliui_ui_catalog_destroy` 销毁；返回文本由
   `libliui_ui_free` 释放；`libliui_ui_message_argument` 以 `struct_size`
   版本化；C++26 封装以 `std::expected` 返回 `libliui::ui::Error`；
+- `libliui_ui_theme` 同样是不透明值对象：light/dark/high_contrast 创建后由
+  `libliui_ui_theme_destroy` 销毁；颜色/度量通过 token 枚举访问，C++26
+  `Theme` 封装为 move-only RAII；
 - 公开层的 headless 与 Wayland 后端均已接入，`sd-event` 是内部事件循环；
   无 Wayland 会话时创建应用返回 `LIBLIUI_RESULT_PLATFORM`；
 - Window 和 Canvas 句柄在对应回调生命期内有效；Canvas 只能在帧回调内使用；

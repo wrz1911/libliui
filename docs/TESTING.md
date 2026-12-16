@@ -235,6 +235,11 @@
 - `ui.static_i18n_c`/`ui.static_i18n_cpp`（仅 `LIBLIUI_BUILD_STATIC=ON`）：
   同一 C/C++ i18n 测试分别链接 `libliui_ui_static`，验证静态归档与
   `libliui::ui_static` 的链接接口；
+- `ui.theme_c`/`ui.theme_cpp`（无需 GPU）：公开 `libliui_ui` 主题 C ABI 与
+  C++26 `Theme`，验证 light/dark 标志、背景颜色差异、默认 radius/font_size、
+  high_contrast 新句柄/boost、派生颜色、非法 token 与 move-only RAII；
+- `ui.static_theme_c`/`ui.static_theme_cpp`（仅 `LIBLIUI_BUILD_STATIC=ON`）：
+  同一主题测试分别链接 `libliui_ui_static`；
 - `ui.accessibility`（无需 GPU）：默认不采集节点；启用后覆盖按钮与图标按钮
   名称/焦点、标签文本、text_box 的 placeholder/value 与 secret 不暴露值、
   text_area 值、toggle 的 checked、slider 百分比值与 numeric 范围/步长/
@@ -250,9 +255,9 @@
   文本域带 has_text，secret 文本框不带 Text 语义；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（21 项）；静态选项用
+  `ctest --preset dev`（23 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（25 项，多出 4 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（29 项，多出 6 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
@@ -354,9 +359,9 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 25/25 测试；`core.static_c_abi` 与
-`core.static_cpp_application`、`ui.static_i18n_c` 与 `ui.static_i18n_cpp`
-链接静态归档，`ldd` 不再出现
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 29/29 测试；`core.static_c_abi` 与
+`core.static_cpp_application`、`ui.static_i18n_c`、`ui.static_i18n_cpp`、
+`ui.static_theme_c` 与 `ui.static_theme_cpp` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`/`liblibliui_ui.so`，而 libsystemd/Wayland/文本栈/
 Vulkan/ICU 仍为动态依赖。
 
@@ -417,7 +422,7 @@ SettingChanged；执行
 实测输出：`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 ->
 800, columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本退出 0。该测试没有
 注册进 CTest，因为需要 KWin 虚拟会话和外部 scale 变更；普通 CTest 仍保持
-21/25 项。
+23/29 项。
 
 ## 16. 自动图形回归（2026-12-16）
 
@@ -602,7 +607,7 @@ D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属
 实测输出 `AT-SPI bridge test passed`，退出码 0。该测试需要
 `dbus-run-session` 与 at-spi2-core 的 `org.a11y.Bus`、
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
-21/25 项。另在 KWin 虚拟会话中运行
+23/29 项。另在 KWin 虚拟会话中运行
 `libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
 覆盖预览接入与启动；libatspi 客户端枚举已做手工验证，真实屏幕阅读器
 （Orca 等）端到端仍待验证。当前桥接提供
@@ -615,3 +620,25 @@ description/help-text）、Value/Text/Action 接口；尚未实现真实屏幕�
 端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。
+
+## 20. 公开 UI 主题/本地化 demo 烟测（2026-12-17）
+
+`libliui_ui_public_demo` 只链接公开 `libliui_ui` 与 `libliui_core`，在窗口帧
+回调中通过公开 `libliui_core_canvas` 绘制主题化面板和文本，并用公开
+`libliui_ui::Theme`、`Locale`、`Catalog` 选择颜色、度量与本地化文案；
+指针释放落在主题切换按钮内时切换 dark/light 并请求下一帧。KWin 虚拟会话：
+
+```sh
+dbus-run-session -- env XDG_RUNTIME_DIR="$tmp/run" \
+  XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" \
+  XDG_STATE_HOME="$tmp/state" \
+  kwin_wayland --virtual --socket "libliui-ui-demo-$$" \
+  --width 1200 --height 900 --no-lockscreen --no-global-shortcuts \
+  --no-kactivities \
+  --exit-with-session /path/to/libliui_ui_public_demo
+```
+
+本次以 `--quit-after-ms 800` 运行退出码 0。该 demo 不使用内部
+`libliui_ui_internal` 控件；它验证当前已公开的 UI 主题/本地化子集与 core
+Canvas 的跨库配合。KWin 虚拟输出没有 screencopy，未生成截图；不注册进
+CTest。

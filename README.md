@@ -8,8 +8,8 @@
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
 > 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
 > 验证、内容测量、基础焦点/激活、输入状态与窗口生命周期 API 已加入；
-> 核心与公开 UI 本地化子集支持可选的静态归档（系统依赖保持动态）；`libliui_ui` 公开 API
-> 已建立并首先公开本地化 C ABI/C++26 封装，其余 UI API 进行中。
+> 核心与公开 UI 本地化/主题子集支持可选的静态归档（系统依赖保持动态）；`libliui_ui` 公开 API
+> 已建立并公开本地化/主题 C ABI/C++26 封装与公开 UI demo，其余 UI API 进行中。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
 的使用缺口继续开发；用例进入核心前必须通用化。见
@@ -39,7 +39,7 @@
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*` 与 `ui.abi_*`） |
-| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化子集 `liblibliui_ui.a`，系统依赖仍动态 |
+| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
 | 可选模块 | image、icons、media、player、network 等，可按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
@@ -106,7 +106,9 @@
   MessageFormat、数字/日期格式）与 `ui.abi_symbols`/`ui.abi_headers`
   基线；工具链导出 `libliui_ui` 共享库与 pkg-config；`LIBLIUI_BUILD_STATIC=ON`
   还提供 `libliui_ui_static`；
-- 尚未完成：`libliui_ui` 其余公开 UI API/ABI、Wayland UI demo、真实屏幕
+- 公开 `libliui_ui` 主题 token C ABI/C++26 封装与 `libliui_ui_public_demo`：
+  仅用公开 core Canvas 与公开 UI Theme/Locale 绘制，点击按钮切换亮暗主题；
+- 尚未完成：`libliui_ui` 其余控件/布局公开 API/ABI、真实屏幕
   阅读器端到端验证、
   可选模块、Windows。
 
@@ -214,6 +216,8 @@
   payload；
 - 拖放源：窗口 `start_drag` 使用当前指针按压 serial，公开 C/C++ 回调
   报告 drop_performed/finished/cancelled；
+- 公开 UI 主题：light/dark、high_contrast、颜色与度量 token 的 C ABI 及
+  C++26 `Theme` 封装；`libliui_ui_public_demo` 在 Wayland 中展示主题/本地化；
 - 指针约束：绑定 `pointer-constraints-v1`/`relative-pointer-v1`，公开
   lock/confine 与状态回调、`RELATIVE_MOVE` 指针事件；真实 lock/confine
   端到端仍待有 pointer capability 的会话；
@@ -283,6 +287,7 @@ C++ 运行时和链接器语言。完整边界、许可证判断和消费方式�
 ```sh
 ./build/libliui_wayland_text_public_demo --quit-after-ms 5000
 ./build/libliui_wayland_text_cpp_demo --quit-after-ms 5000
+./build/libliui_ui_public_demo --quit-after-ms 5000  # 公开 UI 主题/本地化 demo
 ./build/libliui_ui_preview_demo --quit-after-ms 5000  # 内部 UI 栈预览
 ./build/libliui_ui_preview_demo --atspi --quit-after-ms 5000  # 同时注册 AT-SPI 语义树
 ```

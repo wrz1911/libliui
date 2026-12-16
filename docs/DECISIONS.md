@@ -156,6 +156,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-112 | 公开 `libliui_ui` 初始边界：独立共享库、安装/pc 导出与版本脚本只导出 `libliui_ui_*`；首批只冻结本地化 C ABI（不透明 locale/catalog、结果码、`libliui_ui_free` 与 `struct_size` 参数）和 C++26 `Locale`/`Catalog`/`MessageArgument`（`std::expected`）；新增 `ui.abi_symbols`/`ui.abi_headers` 基线 | 避免过早冻结控件/布局 API；其余公开 UI API、Wayland UI demo 与静态 UI target 仍待后续；A-22/B-17 |
 | B-113 | 公开 UI 静态 target：`LIBLIUI_BUILD_STATIC=ON` 同时构建 `libliui_ui_static`，链接 `libliui_core_static` 与 ICU，安装 CMake 导出和 `libliui_ui_static.pc`；包配置静态分支 `find_dependency(ICU)`；新增 `ui.static_i18n_c`/`ui.static_i18n_cpp` | 补齐当前公开 UI 本地化子集的静态链接；完整控件/布局 API 与可选模块静态 target 仍待后续；A-22/B-17、B-112 |
 | B-114 | 显式指针约束：绑定 `zwp_pointer_constraints_v1`/`zwp_relative_pointer_manager_v1`；公开 `set_pointer_constraint`（NONE/CONFINED/LOCKED）、locked/unlocked/confined/unconfined 回调与 `RELATIVE_MOVE` 指针事件/`relative_x/y`；窗口保存持久化约束对象并在销毁时清理；KWin 虚拟 seat 无 pointer capability 时返回 INVALID_STATE；跨窗口数据拖拽由 DnD 源/目标覆盖 | 补齐显式指针约束基础；真实 pointer lock/confine、普通越界跨窗口拖拽端到端与屏幕阅读器等仍待后续；A-22/B-17 |
+| B-115 | 公开 UI 主题与 demo：`libliui_ui_theme` 不透明值对象（light/dark/high_contrast）+颜色/度量 token 访问器，C++26 move-only `Theme`；新增 `libliui_ui_public_demo`，只用公开 core Canvas 与公开 UI Theme/Locale 绘制，点击切换主题 | 公开 UI 主题子集可复用，demo 验证跨库组合；控件/布局 C ABI、公开 UI Canvas 与内部 UI 完整公开化仍待后续；A-22/B-17、B-112 |
 
 ## 3. 继承自 Lyren
 

@@ -14,3 +14,10 @@ libliui_ui_locale_from_environment
 libliui_ui_locale_parse
 libliui_ui_locale_tag
 libliui_ui_locale_tag_length
+libliui_ui_theme_color
+libliui_ui_theme_create
+libliui_ui_theme_destroy
+libliui_ui_theme_high_contrast
+libliui_ui_theme_is_dark
+libliui_ui_theme_is_high_contrast
+libliui_ui_theme_metric

@@ -1,0 +1,90 @@
+#include <stdio.h>
+
+#include "libliui/ui/theme.h"
+
+static int failures = 0;
+
+static void check(int condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+int main(void) {
+    libliui_ui_theme *light = NULL;
+    libliui_ui_theme *dark = NULL;
+    check(libliui_ui_theme_create(LIBLIUI_UI_THEME_LIGHT, &light) ==
+              LIBLIUI_RESULT_OK,
+          "create light theme");
+    check(libliui_ui_theme_create(LIBLIUI_UI_THEME_DARK, &dark) ==
+              LIBLIUI_RESULT_OK,
+          "create dark theme");
+    check(!libliui_ui_theme_is_dark(light), "light theme flag");
+    check(libliui_ui_theme_is_dark(dark), "dark theme flag");
+    check(!libliui_ui_theme_is_high_contrast(light),
+          "light theme is not high contrast");
+
+    libliui_color light_bg = {0};
+    libliui_color dark_bg = {0};
+    check(libliui_ui_theme_color(light, LIBLIUI_UI_THEME_COLOR_BG,
+                                  &light_bg) == LIBLIUI_RESULT_OK,
+          "light background color");
+    check(libliui_ui_theme_color(dark, LIBLIUI_UI_THEME_COLOR_BG,
+                                  &dark_bg) == LIBLIUI_RESULT_OK,
+          "dark background color");
+    check(light_bg.r > dark_bg.r, "light and dark backgrounds differ");
+
+    float radius = 0.0f;
+    float font_size = 0.0f;
+    check(libliui_ui_theme_metric(light, LIBLIUI_UI_THEME_METRIC_RADIUS,
+                                  &radius) == LIBLIUI_RESULT_OK &&
+              radius > 9.99f && radius < 10.01f,
+          "default radius");
+    check(libliui_ui_theme_metric(light, LIBLIUI_UI_THEME_METRIC_FONT_SIZE,
+                                  &font_size) == LIBLIUI_RESULT_OK &&
+              font_size > 13.99f && font_size < 14.01f,
+          "default font size");
+
+    libliui_ui_theme *contrast = NULL;
+    check(libliui_ui_theme_high_contrast(dark, &contrast) ==
+              LIBLIUI_RESULT_OK &&
+              contrast != NULL,
+          "create high contrast theme");
+    check(libliui_ui_theme_is_high_contrast(contrast),
+          "high contrast flag");
+    check(!libliui_ui_theme_is_high_contrast(dark),
+          "source theme remains unchanged");
+    float boost = 0.0f;
+    check(libliui_ui_theme_metric(contrast,
+                                  LIBLIUI_UI_THEME_METRIC_CONTRAST_BOOST,
+                                  &boost) == LIBLIUI_RESULT_OK &&
+              boost > 1.5f,
+          "high contrast boosts contrast");
+
+    libliui_color text_color = {0};
+    check(libliui_ui_theme_color(dark, LIBLIUI_UI_THEME_COLOR_TEXT,
+                                  &text_color) == LIBLIUI_RESULT_OK,
+          "text color lookup");
+    check(libliui_ui_theme_color(dark, (libliui_ui_theme_color_token)999,
+                                  &text_color) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "invalid color token");
+    check(libliui_ui_theme_metric(dark, (libliui_ui_theme_metric_token)999,
+                                  &radius) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "invalid metric token");
+    libliui_ui_theme *invalid = NULL;
+    check(libliui_ui_theme_create((libliui_ui_theme_kind)999, &invalid) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "invalid theme kind");
+    check(libliui_ui_theme_high_contrast(NULL, &contrast) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "high contrast rejects null theme");
+
+    libliui_ui_theme_destroy(contrast);
+    libliui_ui_theme_destroy(light);
+    libliui_ui_theme_destroy(dark);
+    libliui_ui_theme_destroy(NULL);
+    return failures == 0 ? 0 : 1;
+}

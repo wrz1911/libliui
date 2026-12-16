@@ -472,7 +472,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 ## 11. 当前边界
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
-- 公开 `libliui_ui` 目标已建立但只冻结本地化子集（见 DECISIONS A-22、B-17、
-  B-112）；其余 UI 控件/布局 API 尚未冻结；
+- 公开 `libliui_ui` 目标已建立并冻结本地化、主题 token 子集（见 DECISIONS
+  A-22、B-17、B-112、B-115）；其余 UI 控件/布局 API 尚未冻结；公开
+  `libliui_ui_public_demo` 仅使用 core Canvas 与公开 UI Theme/Locale；
 - 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
-  接口，以及 `libliui_ui` 的本地化 API。
+  接口，以及 `libliui_ui` 的本地化与主题 API。

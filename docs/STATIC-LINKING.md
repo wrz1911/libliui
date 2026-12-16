@@ -8,8 +8,8 @@
 
 - `libliui_core` 的公共 C ABI 封装、Lyren 提取的内部实现、图标和文本基础
   打进自包含归档 `liblibliui_core.a`；
-- `libliui_ui` 首批公开的本地化 C ABI/C++26 封装打进 `liblibliui_ui.a`，
-  并依赖 `liblibliui_core.a`；
+- `libliui_ui` 首批公开的本地化/主题 C ABI/C++26 封装打进
+  `liblibliui_ui.a`，并依赖 `liblibliui_core.a`；
 - libsystemd、Wayland、xkbcommon、FreeType、HarfBuzz、Fontconfig、
   libunibreak、ICU、Vulkan loader、libstdc++ 和 glibc 仍在运行时使用系统版本；
 - 不把 glibc、libsystemd、Vulkan loader 等系统依赖静态合入最终程序。
@@ -62,7 +62,7 @@ add_executable(app main.cpp)
 target_link_libraries(app PRIVATE libliui::core_static)
 ```
 
-公开 UI 的本地化子集可同样链接 `libliui::ui_static`；它同时拉入
+公开 UI 的本地化/主题子集可同样链接 `libliui::ui_static`；它同时拉入
 `libliui::core_static` 与 ICU 的导入目标。
 
 `libliuiConfig.cmake` 会在静态 target 存在时通过 pkg-config 重新寻找系统
@@ -123,9 +123,9 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 
 静态支持是**每个 target 自己的属性**，不是整个仓库的强制模式：
 
-- 公共 `libliui_core` 与 `libliui_ui` 本地化子集提供静态归档；内部
+- 公共 `libliui_core` 与 `libliui_ui` 本地化/主题子集提供静态归档；内部
   `libliui_ui_internal` 不安装；
-- 公共 `libliui_ui` 的首批本地化子集已提供 `libliui_ui_static`；后续 UI
+- 公共 `libliui_ui` 的首批本地化/主题子集已提供 `libliui_ui_static`；后续 UI
   控件/布局 API 扩展时沿用同一模式；
 - 图标、图片、媒体、网络等可选模块分别声明是否支持静态，不要求全部支持；
 - 带 GPL、专有编解码器或系统服务依赖的模块不应静态并入核心归档；
@@ -143,18 +143,19 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 ## 8. 已验证
 
 - `core.static_c_abi` 与 `core.static_cpp_application` 在 `static` 构建中通过；
-  `ui.static_i18n_c`/`ui.static_i18n_cpp` 也链接 `libliui_ui_static`；静态构建
-  配置测试为 25/25；
+  `ui.static_i18n_c`/`ui.static_i18n_cpp` 与
+  `ui.static_theme_c`/`ui.static_theme_cpp` 也链接 `libliui_ui_static`；
+  静态构建配置测试为 29/29；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
 - pkg-config 的静态/共享消费命令均通过；
 - 用 `libliui_core_static.pc` 直接编译公开 C 演示并由 `ldd` 确认不依赖
   `liblibliui_core.so`，在 KWin 虚拟 Wayland 会话中运行退出码 0；
-- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 21 项共享测试通过；
+- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 23 项共享测试通过；
 - 安装到临时前缀后，独立 CMake 消费工程链接 `libliui::ui_static` 通过，
   `ldd` 不出现 `liblibliui_ui.so`/`liblibliui_core.so`；
-- 公开 `libliui_ui` 当前仅本地化子集有静态 target；完整控件/布局 API 与
+- 公开 `libliui_ui` 当前仅本地化/主题子集有静态 target；完整控件/布局 API 与
   可选模块的静态 target 仍待后续。
 
 ## 9. 限制
@@ -163,7 +164,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 纯 C 且不启用 C++ 链接器的 CMake 工程需要额外配置，见第 3 节；
 - 静态归档不支持“升级共享库即生效”，需要重新链接；
 - 公开 UI 完整控件/布局层和可选模块的静态 target 尚未建立；当前
-  `libliui_ui_static` 只包含已公开的本地化 API。
+  `libliui_ui_static` 只包含已公开的本地化/主题 API。
 
 ## 参考
 
