@@ -115,6 +115,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-71 | 复杂 shaping cluster 基础光标插值：cluster 内多个逻辑边界按 UTF-8 字节比例在字形视觉跨度内插值（RTL 反向）；没有字体 ligature caret 数据时作为近似方案 | 让连字/组合序列内部的光标和命中不再挤到 cluster 一端；A-22/B-17 文本基础 |
 | B-72 | 运行时 scale 集成测试：测试程序用真实 Wayland 窗口/Vulkan/Painter 在 KWin 虚拟输出中全屏渲染，外部 kscreen-doctor 从 1x 切到 1.5x，断言逻辑宽度、宽度分类、网格列数和字形图集栅格高度都改变；不加入 CTest | 验证运行时缩放、重布局和图集重新栅格化的完整路径；A-22/B-17 HiDPI 基础 |
 | B-73 | 触控核心事件：绑定 wl_touch，按触点跟踪焦点，公开向下/移动/抬起/逐点 cancel；取消为每个活动触点发出 CANCEL；事件回调追加到公共结构末尾 | 将触控纳入 core 输入状态；真实 touch 设备验证与 UI 手势映射后续；A-22/B-17 输入基础 |
+| B-74 | 公共 C 头 ABI 快照：libclang 生成函数签名、typedef、枚举值、版本宏、结构体布局并逐行对比基线；C++ 封装头不纳入；测试依赖 Python3 + Clang Python 绑定 | 补齐 B-52 留下的完整头/结构体 ABI diff；A-22/B-17 工程基础 |
 
 ## 3. 继承自 Lyren
 

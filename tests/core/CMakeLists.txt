@@ -76,6 +76,19 @@ add_test(NAME core.abi_symbols
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
 set_tests_properties(core.abi_symbols PROPERTIES TIMEOUT 10)
 
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME core.abi_headers
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/abi_header_snapshot.py
+            --root ${PROJECT_SOURCE_DIR}
+            --clang ${CMAKE_C_COMPILER}
+            --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_core_abi_headers.txt)
+    set_tests_properties(core.abi_headers PROPERTIES TIMEOUT 20)
+else()
+    message(STATUS "Python3 not found; core.abi_headers snapshot test disabled")
+endif()
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_core_static_c_abi_test test_c_abi.c)
     target_link_libraries(libliui_core_static_c_abi_test PRIVATE libliui_core_static)

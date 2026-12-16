@@ -41,7 +41,7 @@
   `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 均在 KWin 虚拟 Wayland 会话中显示 960×600
   窗口并渲染中文文本，退出码 0；安装后的 C 项目可消费 `libliui::core`。
-- 尚未实现：完整 Canvas 接口、自动图形/ABI 回归；可选模块和
+- 尚未实现：自动图形回归；可选模块和
   Windows 尚未开始。
 - 2026-12-16：已把 Lyren 的即时模式 `Ui`、控件、文本编辑、cubic-bezier/
   spring 动画、`Frames` 帧调度、通用主题与通用图标迁入内部
@@ -412,6 +412,13 @@
   margin。core.input_wayland 通过内部 Input 注入序列验证公开回调、内容
   坐标与 cancel；KWin 虚拟 seat 不提供真实 touch 设备，wl_touch 协议监听
   路径与 UI 手势映射留待后续。
+- 2026-12-16：公共 C 头 ABI 快照：新增 tests/core/abi_header_snapshot.py
+  （Python libclang）读取 include/libliui/core/*.h，输出函数签名、typedef、
+  枚举值、版本宏和结构体 size/align/字段类型与偏移的规范清单；基线为
+  tests/core/expected_core_abi_headers.txt，CTest 项 core.abi_headers。
+  C++ 封装头不进入二进制 ABI 快照；需要 Python3 与 Arch clang-libs 自带
+  的 Python 绑定。负例（基线追加一行）验证返回 1 并输出 unified diff。
+  CTest 现在 dev 14 项、static 16 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

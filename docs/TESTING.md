@@ -119,6 +119,10 @@
 - `core.abi_symbols`：用 `nm -D --defined-only` 读取共享核心导出符号，与
   `tests/core/expected_core_abi.txt` 的排序基线精确比较；新增、缺失或意外
   导出都会失败；
+- `core.abi_headers`：用 Python libclang 解析全部公共 C 头，生成函数签名、
+  typedef、枚举值、版本宏和结构体字段/偏移/大小/对齐快照，与
+  `tests/core/expected_core_abi_headers.txt` 精确比较；需要 Python3 与
+  Clang 的 Python 绑定；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -166,12 +170,12 @@
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（13 项）；静态选项用
+  `ctest --preset dev`（14 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（15 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（16 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`，并由 `core.abi_symbols`
-  自动对比基线；完整头文件/结构体布局 diff 尚未实现。
+  自动对比基线；公共 C 头声明与结构体布局由 `core.abi_headers` 对比。
 
 ## 8. Wayland 图形烟测（手工，2026-12-16）
 
@@ -269,7 +273,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 15/15 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 16/16 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 
@@ -329,4 +333,4 @@ SettingChanged；执行
 实测输出：`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 ->
 800, columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本退出 0。该测试没有
 注册进 CTest，因为需要 KWin 虚拟会话和外部 scale 变更；普通 CTest 仍保持
-13/15 项。
+14/16 项。

@@ -145,7 +145,10 @@
 - [ ] 公开 UI 层自定义绘制/Canvas API（随 `libliui_ui` 公开边界）；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比较 `libliui_core` 的
   共享库导出符号；
-- [ ] 自动图形回归与完整头文件/结构体 ABI diff；
+- [x] 公共 C 头 ABI 快照：libclang 提取函数签名、typedef、枚举值、版本宏
+  以及结构体 size/align/字段类型与偏移；`core.abi_headers` 与
+  `expected_core_abi_headers.txt` 逐行比较；
+- [ ] 自动图形回归；
 - [ ] 通用本地化基础；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [ ] 静态链接扩展到未来公开的 UI target（仍按 target 可选，不强制全部静态）。

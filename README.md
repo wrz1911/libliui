@@ -38,6 +38,7 @@
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
+| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_symbols` / `core.abi_headers`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装自包含 `liblibliui_core.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
 | 可选模块 | image、icons、media、player、network 等，可按需编译 |
@@ -73,6 +74,8 @@
   `Error`/`std::expected`；
 - 共享库只导出 `libliui_core_*` 符号，并与
   `tests/core/expected_core_abi.txt` 的排序基线自动比较（`core.abi_symbols`）；
+  公共 C 头另由 `core.abi_headers` 比较函数签名、typedef、枚举值、版本宏和
+  结构体布局快照；
   C ABI 头用 C11 编译测试，C++26 封装用 Clang 测试；安装导出
   `libliui::core`，启用静态选项时还导出 `libliui::core_static` 与
   `liblibliui_core.a`。

@@ -33,7 +33,7 @@
 - [x] 公开 cursor、剪贴板写入与异步 paste 事件；
 - [x] 完整 Canvas 绘制接口：公开描边圆角矩形、纵向渐变、单物理像素
   hairline、圆弧、文本测量与可嵌套裁剪栈；
-- [ ] 自动图形/ABI 回归。
+- [ ] 自动图形回归。
 
 **退出条件**：Linux Wayland 会话中能显示窗口并渲染中文文本；headless 与 ABI
 检查通过；不引入 X11、旧框架或未登记依赖。
@@ -117,6 +117,8 @@
 - [x] CSD 外观控制：decoration mode + 有效模式状态位、set_shadow 边距/
   缩放带、Canvas draw_shadow；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比对共享核心导出符号；
+- [x] 公共 C 头 ABI 快照：`core.abi_headers` 比较函数签名、typedef、枚举值、
+  版本宏与结构体字段布局；
 - [x] 断点与容器宽度分类：`Breakpoints`/`width_class` 与自适应网格、
   预览堆叠布局联动；
 - [x] 布局调试覆盖层与黄金布局快照：项/重叠/裁剪/溢出可视化，flow/grid
