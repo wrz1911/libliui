@@ -70,6 +70,7 @@ option(LIBLIUI_BUILD_MEDIA_ACCOUNTS "Build the optional media account registry m
 option(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING "Build the optional libsecret media account keyring module" OFF)
 option(LIBLIUI_BUILD_MEDIA_OAUTH "Build the optional OAuth 2.0 PKCE helper module" OFF)
 option(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS "Build the optional OAuth token/account binding module" OFF)
+option(LIBLIUI_BUILD_MEDIA_LYRICS "Build the optional LRC lyrics parser module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
 add_compile_options(
@@ -147,6 +148,9 @@ if(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS AND NOT LIBLIUI_BUILD_MEDIA_OAUTH)
 endif()
 if(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS AND NOT LIBLIUI_BUILD_MEDIA_ACCOUNTS)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS requires LIBLIUI_BUILD_MEDIA_ACCOUNTS")
+endif()
+if(LIBLIUI_BUILD_MEDIA_LYRICS AND NOT LIBLIUI_BUILD_MEDIA)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_LYRICS requires LIBLIUI_BUILD_MEDIA")
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     find_package(tyme CONFIG REQUIRED)
@@ -1184,6 +1188,52 @@ if(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_LYRICS)
+    add_library(libliui_media_lyrics SHARED src/media/lyrics.cpp)
+    add_library(libliui::media_lyrics ALIAS libliui_media_lyrics)
+    set_target_properties(libliui_media_lyrics PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_lyrics
+        OUTPUT_NAME libliui_media_lyrics
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_lyrics PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_lyrics PRIVATE
+        LIBLIUI_MEDIA_LYRICS_BUILD=1)
+    target_include_directories(libliui_media_lyrics
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_lyrics
+        PUBLIC libliui::media_core)
+    target_link_options(libliui_media_lyrics PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_lyrics.map")
+    set_property(TARGET libliui_media_lyrics APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_lyrics.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_lyrics_static STATIC src/media/lyrics.cpp)
+        add_library(libliui::media_lyrics_static ALIAS
+            libliui_media_lyrics_static)
+        set_target_properties(libliui_media_lyrics_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_lyrics_static
+            OUTPUT_NAME libliui_media_lyrics
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_lyrics_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_media_lyrics_static PRIVATE
+            LIBLIUI_MEDIA_LYRICS_BUILD=1)
+        target_include_directories(libliui_media_lyrics_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_lyrics_static
+            PUBLIC libliui::media_core_static)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -1398,6 +1448,12 @@ if(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS)
             libliui_media_oauth_accounts_static)
     endif()
 endif()
+if(LIBLIUI_BUILD_MEDIA_LYRICS)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_lyrics)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_lyrics_static)
+    endif()
+endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_calendar)
     if(LIBLIUI_BUILD_STATIC)
@@ -1609,6 +1665,16 @@ if(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_oauth_accounts_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_oauth_accounts_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_oauth_accounts_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_LYRICS)
+    configure_file(cmake/libliui_media_lyrics.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_lyrics.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_lyrics.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_lyrics_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_lyrics_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_lyrics_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

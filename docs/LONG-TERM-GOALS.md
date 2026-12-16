@@ -552,6 +552,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   刷新后合并旧字段并把新 token JSON 写回原账号；
 - [x] OAuth discovery：`libliui_media_oauth_discover` 按 RFC 8414 请求
   `/.well-known/oauth-authorization-server`，校验 issuer 并解析端点；
+- [x] 可选 LRC 歌词模块：`libliui_media_lyrics` 解析时间标签、ti/ar/al/
+  offset 元数据、多时间标签、按时间定位当前句；共享/静态归档；
 - [ ] 其余媒体模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea 子集），链接 `libliui_core_static`/

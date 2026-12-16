@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_lyrics
+Description: libliui optional LRC lyrics parser module
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core
+Libs: -L${libdir} -llibliui_media_lyrics
+Cflags: -I${includedir}

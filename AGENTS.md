@@ -1053,6 +1053,13 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可选 LRC 歌词模块：`libliui_media_lyrics`
+  （parse/destroy/line_at），支持 `[mm:ss]`/`.xx`/`.xxx`、多时间标签展开、
+  ti/ar/al/offset 元数据与二分当前句；offset 按社区语义正值提前
+  （time -= offset，下限 0），依据：
+  https://pypi.org/project/lemony-lrc-parser/0.4.1/
+  https://github.com/ningmenglemon/lemony-lrc-parser/blob/d94d00cc4355c0deb020ec59a9c538872ebbfdab/docs/research/offset.md
+  不做逐字增强时间戳/翻译/下载。
 - 2026-12-17：OAuth discovery：新增
   `libliui_media_oauth_discover`/`metadata_destroy` 与 C++26 `discover`；
   按 RFC 8414 构造 `/.well-known/oauth-authorization-server`（issuer 带路径时

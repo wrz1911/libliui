@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_media_lyrics_*;
+    local:
+        *;
+};

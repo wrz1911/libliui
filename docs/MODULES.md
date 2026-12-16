@@ -32,6 +32,7 @@
 | `libliui_media_accounts_keyring` | 基于 libsecret 的账号 keyring 持久化 | 依赖 media_core、media_accounts 与 libsecret-1；可选；支持静态归档 |
 | `libliui_media_oauth` | OAuth 2.0 PKCE S256 辅助（URL/换码/刷新） | 依赖 media_core 与 net；可选；支持静态归档 |
 | `libliui_media_oauth_accounts` | OAuth token JSON 与账号注册表绑定 | 依赖 media_core、media_oauth 与 media_accounts；可选；支持静态归档 |
+| `libliui_media_lyrics` | LRC 歌词解析与按时间定位 | 依赖 media_core；可选；支持静态归档 |
 | `libliui_media_providers` | 本地 provider 搜索（基于 media_local） | 依赖 media_core/media_local；保留在可选模块；支持静态归档 |
 | `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
 | `libliui_media_ui` | NowPlaying 卡片（公开 UI Label/Progress/Canvas） | 依赖 `libliui_ui`；不进入 GUI 核心；支持静态归档 |
@@ -76,8 +77,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net` + `libliui_media_accounts` + `libliui_media_accounts_keyring` + `libliui_media_oauth` + `libliui_media_oauth_accounts`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring`、`media_oauth`、`media_oauth_accounts` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net` + `libliui_media_accounts` + `libliui_media_accounts_keyring` + `libliui_media_oauth` + `libliui_media_oauth_accounts` + `libliui_media_lyrics`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring`、`media_oauth`、`media_oauth_accounts`、`media_lyrics` |
 | `calendar` | `libliui_core` + `libliui_ui` + `libliui_ui_calendar`（共享；需要 tyme CMake 包） |
 | `calendar-static` | `calendar` 预设并同时构建共享/静态 `core`、`ui`、`ui_calendar` |
 | `everything` | 全部可选模块 |
@@ -400,3 +401,20 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 测试：`media.oauth_accounts`/`media.static_oauth_accounts`、
   `media.oauth_accounts.abi_symbols`/`.abi_headers`；预设 `media`/
   `media-static` 同时开启该模块。
+
+### 5.17 `libliui_media_lyrics`（LRC 歌词解析）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_LYRICS`（默认 `OFF`，要求 media）；
+  目标 `libliui_media_lyrics`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_media_lyrics_static`；
+- 公共边界：`include/libliui/media/lyrics.h`/`.hpp`，C ABI
+  `libliui_media_lyrics_parse`/`destroy`/`line_at` 与 C++26
+  `Lyrics`/`LyricsLine`/`parse_lyrics`；
+- 语义：解析 `[mm:ss]`、`[mm:ss.xx]`、`[mm:ss.xxx]` 时间标签，一行多个
+  时间标签展开为多行；解析 ti/ar/al/offset 元数据；offset 按社区语义
+  正值提前（`time -= offset`，钳制到 0）；按时间排序并可二分 `line_at`；
+  不做增强型逐字时间戳、翻译或自动下载；
+- 依赖：`libliui_media_core`；共享与静态 target；
+- 测试：`media.lyrics`/`media.static_lyrics`、
+  `media.lyrics.abi_symbols`/`.abi_headers`；预设 `media`/`media-static`
+  同时开启 lyrics。

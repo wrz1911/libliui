@@ -1,0 +1,3 @@
+libliui_media_lyrics_destroy
+libliui_media_lyrics_line_at
+libliui_media_lyrics_parse

@@ -8,6 +8,7 @@ headers:
   libliui/media/core.h
   libliui/media/export.h
   libliui/media/local.h
+  libliui/media/lyrics.h
   libliui/media/net.h
   libliui/media/oauth.h
   libliui/media/oauth_accounts.h
@@ -106,6 +107,9 @@ header libliui/media/export.h
   macro LIBLIUI_MEDIA_ACCOUNTS_KEYRING_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_ACCOUNTS_KEYRING_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_ACCOUNTS_KEYRING_API = __declspec(dllimport)
+  macro LIBLIUI_MEDIA_LYRICS_API = __attribute__((visibility("default")))
+  macro LIBLIUI_MEDIA_LYRICS_API = __declspec(dllexport)
+  macro LIBLIUI_MEDIA_LYRICS_API = __declspec(dllimport)
   macro LIBLIUI_MEDIA_NET_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllimport)
@@ -119,6 +123,27 @@ header libliui/media/local.h
   typedef libliui_media_local_track_fn = void (*)(void *, const char *, uint32_t, const libliui_media_core_track *)
   function libliui_media_local_result_message : const char *(libliui_result)
   function libliui_media_local_scan : libliui_result (const char *, uint32_t, _Bool, libliui_media_local_track_fn, void *)
+header libliui/media/lyrics.h
+  struct libliui_media_lyrics size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field title : char * @byte=8
+    field title_length : uint32_t @byte=16
+    field artist : char * @byte=24
+    field artist_length : uint32_t @byte=32
+    field album : char * @byte=40
+    field album_length : uint32_t @byte=48
+    field offset_ms : int32_t @byte=52
+    field lines : libliui_media_lyrics_line * @byte=56
+    field line_count : uint32_t @byte=64
+  struct libliui_media_lyrics_line size=24 align=8
+    field time_ms : int64_t @byte=0
+    field text : char * @byte=8
+    field text_length : uint32_t @byte=16
+  typedef libliui_media_lyrics = struct libliui_media_lyrics
+  typedef libliui_media_lyrics_line = struct libliui_media_lyrics_line
+  function libliui_media_lyrics_destroy : void (libliui_media_lyrics *)
+  function libliui_media_lyrics_line_at : libliui_result (const libliui_media_lyrics *, int64_t, uint32_t *)
+  function libliui_media_lyrics_parse : libliui_result (const char *, uint32_t, libliui_media_lyrics *)
 header libliui/media/net.h
   struct libliui_media_net_query size=64 align=8
     field struct_size : uint32_t @byte=0
