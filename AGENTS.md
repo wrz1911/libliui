@@ -78,6 +78,10 @@
 - 2026-12-16：布局基础继续补 `layout::grid`（固定或按最小单元宽度自动列数、
   等宽单元、行高自适应/固定下限）和 `CrossAlign` start/center/end；测试覆盖
   网格自适应列数、行高、溢出和吸附不重叠。公开 UI ABI 仍按 B-17/A-22 后置。
+- 2026-12-16：内部预览的两面板改用 `layout::grid`，新增 `--width` 参数；
+  默认 1120 宽为并排，`--width 900` 时自动变为上下两行，窗口高度自动变为
+  1262。KWin 虚拟会话验证默认窗口 1120×680、窄窗口 900×1262，均退出码 0；
+  截图 `docs/images/stage2-ui-adaptive-narrow.png`。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

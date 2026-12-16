@@ -146,6 +146,11 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 [`images/stage2-ui-preview.png`](images/stage2-ui-preview.png)。该演示仍使用
 内部 `libliui_ui` 实现，不代表公共 UI API 已经稳定。
 
+自适应面板验证：以 `libliui_ui_preview_demo --width 900 --quit-after-ms 7000`
+运行时，两个主题面板由并排变为上下两行，窗口高度自动为 1262；退出码 0，
+截图窗口边界 900×1262，控件无重叠。截图保存在
+[`images/stage2-ui-adaptive-narrow.png`](images/stage2-ui-adaptive-narrow.png)。
+
 ## 10. 公共输入事件烟测（2026-12-16）
 
 在虚拟 KWin 会话中使用 `--require-wayland` 运行白盒测试：

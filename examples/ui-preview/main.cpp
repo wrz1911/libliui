@@ -43,6 +43,12 @@ using ui::Ui;
 
 namespace layout = libliui::ui::layout;
 
+constexpr float preview_margin = 24.0f;
+constexpr float preview_top = 94.0f;
+constexpr float preview_gap = 20.0f;
+constexpr float preview_panel_height = 562.0f;
+constexpr float preview_min_panel_width = 460.0f;
+
 struct PanelState {
     std::string name;
     std::string notes;
@@ -134,6 +140,7 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
 
 int main(int argc, char **argv) {
     unsigned quit_after_ms = 0;
+    unsigned window_width = 1120;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--quit-after-ms" && i + 1 < argc) {
@@ -146,7 +153,17 @@ int main(int argc, char **argv) {
             quit_after_ms = static_cast<unsigned>(value);
             continue;
         }
-        std::fprintf(stderr, "usage: %s [--quit-after-ms N]\n", argv[0]);
+        if (arg == "--width" && i + 1 < argc) {
+            char *end = nullptr;
+            const unsigned long value = std::strtoul(argv[++i], &end, 10);
+            if (end == argv[i] || *end != '\0' || value < 720ul || value > 1800ul) {
+                std::fprintf(stderr, "invalid --width value (720..1800)\n");
+                return 2;
+            }
+            window_width = static_cast<unsigned>(value);
+            continue;
+        }
+        std::fprintf(stderr, "usage: %s [--quit-after-ms N] [--width N]\n", argv[0]);
         return 2;
     }
 
@@ -204,7 +221,13 @@ int main(int argc, char **argv) {
             .text_input = [&](const wl::TextInputEvent &) {},
         };
 
-        window = std::make_unique<wl::Window>(display, std::move(callbacks), 1120, 680);
+        const float available_width = static_cast<float>(window_width) - preview_margin * 2.0f;
+        const bool stacked = available_width < preview_min_panel_width * 2.0f + preview_gap;
+        const float window_height = stacked
+                                        ? preview_top + preview_panel_height * 2.0f + preview_gap + preview_margin
+                                        : preview_top + preview_panel_height + preview_margin;
+        window = std::make_unique<wl::Window>(display, std::move(callbacks), static_cast<int>(window_width),
+                                              static_cast<int>(window_height));
         window->set_title("libliui_ui · 通用控件预览");
         target = renderer.create_target(display.display, window->surface());
 
@@ -231,13 +254,24 @@ int main(int argc, char **argv) {
             painter.text(28.0f, 48.0f, "libliui_ui", dark.style(ui::type::display, dark.text));
             painter.text(28.0f, 74.0f, "即时模式 · 动画 · 控件 · 文本编辑 · 只保留通用能力", dark.style(ui::type::caption, dark.text_dim));
 
-            const float margin = 24.0f;
-            const float gap = 20.0f;
-            const float top = 94.0f;
-            const float panel_w = (w - margin * 2.0f - gap) * 0.5f;
-            const float panel_h = h - top - margin;
-            const Rect left{margin, top, panel_w, panel_h};
-            const Rect right{margin + panel_w + gap, top, panel_w, panel_h};
+            const Rect panel_area{preview_margin,
+                                  preview_top,
+                                  w - preview_margin * 2.0f,
+                                  h - preview_top - preview_margin};
+            const std::array<layout::Item, 2> panel_items{{
+                {.height = preview_panel_height},
+                {.height = preview_panel_height},
+            }};
+            layout::GridOptions panel_options;
+            panel_options.min_cell_width = preview_min_panel_width;
+            panel_options.gap = preview_gap;
+            panel_options.row_gap = preview_gap;
+            const layout::Result panels = layout::grid(panel_area, panel_items, panel_options);
+            if (panels.rects.size() != 2) {
+                return;
+            }
+            const Rect &left = panels.rects[0];
+            const Rect &right = panels.rects[1];
             painter.rect(left, dark.surface, dark.radius_window(0.0f), dark.line(1.2f), 1.0f);
             painter.rect(right, light.surface, light.radius_window(0.0f), light.line(1.2f), 1.0f);
 
