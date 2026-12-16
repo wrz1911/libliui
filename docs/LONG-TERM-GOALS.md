@@ -83,8 +83,11 @@
   Socket 握手方法），覆盖名称/角色/状态与父子关系；预览 `--atspi` 逐帧发布
   `Ui::accessibility()`；`tests/integration/atspi_bridge.sh` 在
   `dbus-run-session` 下验证注册、树、属性与角色/状态；
-- [ ] AT-SPI 结构/焦点事件、Component/Action 接口、稳定对象路径与屏幕
-  阅读器端到端验证。
+- [x] AT-SPI 稳定对象路径与结构/焦点/状态事件：非零 id 的节点稳定为
+  `i<hex>`，id 0 节点按角色、父、名称和值派生 `l<hex>` 路径；`update` 对比
+  前后快照并发出 `ChildrenChanged`（add/remove）、`StateChanged` 与
+  `Focus` 事件；集成测试验证事件接口、参数、子节点引用与标签路径稳定性；
+- [ ] AT-SPI Component/Action 接口、属性变更事件与屏幕阅读器端到端验证。
 
 ## 3. 输入状态
 

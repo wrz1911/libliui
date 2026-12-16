@@ -18,13 +18,28 @@ namespace libliui::ui::a11y {
 
 struct AtspiBridgeOps;
 struct BridgeSnapshot;
+struct BridgeEvent {
+    enum class Kind {
+        focus,
+        state_changed,
+        children_changed,
+    };
+
+    Kind kind = Kind::focus;
+    std::string path;
+    std::string minor;
+    std::int32_t detail1 = 0;
+    std::int32_t detail2 = 0;
+    std::string child_path;
+};
 
 // Publishes an accessibility snapshot on the AT-SPI accessibility bus.
 // The D-Bus event loop runs on a private thread; update() may be called from
 // the UI thread with the latest flat node snapshot. The current slice
-// exposes Accessible/Application queries only; Component/Action and
-// structure/focus change events are not emitted yet, and node object paths
-// are relative to the current snapshot.
+// exposes Accessible/Application queries and emits focus, state and
+// children-changed signals; Component/Action are not implemented yet.
+// Non-zero node ids use stable i<hex> object paths; id-0 nodes use
+// content-derived l<hex> paths.
 class AtspiBridge {
 public:
     AtspiBridge();
@@ -62,12 +77,15 @@ private:
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> registered_{false};
+    std::atomic<bool> stopping_{false};
     std::string bus_name_;
     std::string bus_address_;
     std::string application_name_;
     int application_id_ = 0;
     mutable std::mutex snapshot_mutex_;
     std::shared_ptr<const BridgeSnapshot> snapshot_;
+    std::mutex event_mutex_;
+    std::vector<BridgeEvent> pending_events_;
 };
 
 } // namespace libliui::ui::a11y

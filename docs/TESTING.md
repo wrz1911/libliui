@@ -422,14 +422,26 @@ KWin scripting 接口；不注册进 CTest。
 等待 `org.a11y.atspi.Registry` 接受 `Embed`，发布包含根级 label、dialog、
 dialog 内按钮、根级按钮和 switch 的语义树，再用独立 sd-bus 客户端查询根
 `Name`/角色、`GetChildren`、节点角色/名称、`focused`/`focusable`/`checked`
-状态、`Parent` 属性与 Application `Id` 的写入/读取。
+状态、`Parent` 属性与 Application `Id` 的写入/读取。测试还验证非零 id
+节点稳定在 `i<hex>` 路径、id 0 label 使用内容派生路径，并在后续增删根级
+子节点后保持 label 路径稳定。
+
+事件测试通过单独的 sd-bus 客户端安装 app sender match 与 filter，触发两次
+快照更新并检查事件流：第一次给 Save 加焦点、勾选 switch 并新增根级按钮，
+等待 `ChildrenChanged` add（index 4、子引用 `(so)`）、`StateChanged`
+focused=true、`StateChanged` checked=true 和 `Focus`；第二次移除 Save、
+把焦点移到 OK 并取消 switch 勾选，等待 `ChildrenChanged` remove（index 2）、
+`StateChanged` checked=false、focused=true 和 `Focus`。每次更新要求恰好
+四个事件，并验证 label 路径在增删后仍指向同一节点。
 
 实测输出 `AT-SPI bridge test passed`，退出码 0。该测试需要
 `dbus-run-session` 与 at-spi2-core 的 `org.a11y.Bus`、
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
 17/19 项。另在 KWin 虚拟会话中运行
 `libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
-覆盖预览接入与启动，尚不包含屏幕阅读器端到端验证。当前桥接只提供
-Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法和
-Application `Id` 写入，未实现 Component/Action、结构/焦点事件或稳定对象
-路径。
+覆盖预览接入与启动，尚不包含屏幕阅读器端到端验证。当前桥接提供
+Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
+Application `Id` 写入、稳定对象路径和
+`ChildrenChanged`/`StateChanged`/`Focus` 事件；尚未实现 Component/Action、
+属性变更事件与屏幕阅读器端到端验证。结构事件当前覆盖子节点增删；仅改变
+子节点顺序不单独发送事件。

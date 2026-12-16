@@ -11,6 +11,7 @@
 #include <charconv>
 #include <cerrno>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -44,31 +45,65 @@ constexpr std::uint32_t kStateShowing = 25;
 constexpr std::uint32_t kStateVisible = 30;
 constexpr std::uint32_t kStateCheckable = 41;
 
-std::string node_path(std::size_t index) {
-    return std::string(kAccessiblePrefix) + "n" + std::to_string(index);
+const char *state_name(std::uint32_t state) {
+    switch (state) {
+        case kStateChecked:
+            return "checked";
+        case kStateEditable:
+            return "editable";
+        case kStateEnabled:
+            return "enabled";
+        case kStateFocusable:
+            return "focusable";
+        case kStateFocused:
+            return "focused";
+        case kStateSelectable:
+            return "selectable";
+        case kStateSelected:
+            return "selected";
+        case kStateSensitive:
+            return "sensitive";
+        case kStateShowing:
+            return "showing";
+        case kStateVisible:
+            return "visible";
+        case kStateCheckable:
+            return "checkable";
+        default:
+            return nullptr;
+    }
 }
 
 bool is_root_path(std::string_view path) {
     return path == kRootPath;
 }
 
-std::optional<std::size_t> parse_node_path(std::string_view path, std::size_t count) {
-    const std::string_view prefix{kAccessiblePrefix};
-    if (!path.starts_with(prefix)) {
-        return std::nullopt;
+std::string hex_u64(std::uint64_t value) {
+    char buffer[17];
+    const auto [ptr, error] = std::to_chars(buffer, buffer + sizeof(buffer), value, 16);
+    (void)error;
+    return std::string(buffer, ptr);
+}
+
+std::string stable_node_key(const AccessibleNode &node) {
+    if (node.id != 0) {
+        return "i" + hex_u64(node.id);
     }
-    const std::string_view rest = path.substr(prefix.size());
-    if (rest.size() < 2 || rest[0] != 'n') {
-        return std::nullopt;
-    }
-    std::size_t value = 0;
-    const char *begin = rest.data() + 1;
-    const char *end = rest.data() + rest.size();
-    const auto [ptr, error] = std::from_chars(begin, end, value);
-    if (error != std::errc{} || ptr != end || value >= count) {
-        return std::nullopt;
-    }
-    return value;
+    std::string material;
+    material += std::to_string(static_cast<unsigned>(node.role));
+    material.push_back('\0');
+    material += std::to_string(node.parent);
+    material.push_back('\0');
+    material += node.name;
+    material.push_back('\0');
+    material += node.value;
+    const std::uint64_t hash =
+        static_cast<std::uint64_t>(std::hash<std::string>{}(material));
+    return "l" + hex_u64(hash);
+}
+
+std::string node_path_from_key(const std::string &key) {
+    return std::string(kAccessiblePrefix) + key;
 }
 
 std::uint32_t atspi_role_id(AccessibleRole role) {
@@ -196,15 +231,15 @@ int append_null_ref(sd_bus_message *message) {
 }
 
 int append_children(sd_bus_message *message, const std::string &bus_name,
-                    const std::vector<std::size_t> *children) {
+                    const std::vector<std::size_t> *children,
+                    const std::vector<std::string> *paths) {
     int r = sd_bus_message_open_container(message, 'a', "(so)");
     if (r < 0) {
         return r;
     }
-    if (children != nullptr) {
+    if (children != nullptr && paths != nullptr) {
         for (const std::size_t index : *children) {
-            const std::string path = node_path(index);
-            r = append_ref(message, bus_name, path);
+            r = append_ref(message, bus_name, (*paths)[index]);
             if (r < 0) {
                 return r;
             }
@@ -258,12 +293,60 @@ int append_empty_attributes(sd_bus_message *message) {
     return sd_bus_message_close_container(message);
 }
 
+int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &event) {
+    const char *interface = nullptr;
+    const char *member = nullptr;
+    switch (event.kind) {
+        case BridgeEvent::Kind::focus:
+            interface = "org.a11y.atspi.Event.Focus";
+            member = "Focus";
+            break;
+        case BridgeEvent::Kind::state_changed:
+            interface = "org.a11y.atspi.Event.Object";
+            member = "StateChanged";
+            break;
+        case BridgeEvent::Kind::children_changed:
+            interface = "org.a11y.atspi.Event.Object";
+            member = "ChildrenChanged";
+            break;
+    }
+    sd_bus_message *message = nullptr;
+    int r = sd_bus_message_new_signal(bus, &message, event.path.c_str(), interface,
+                                      member);
+    if (r < 0) {
+        return r;
+    }
+    r = sd_bus_message_append(message, "sii", event.minor.c_str(), event.detail1,
+                              event.detail2);
+    if (r >= 0) {
+        if (event.kind == BridgeEvent::Kind::children_changed) {
+            r = sd_bus_message_append(message, "v", "(so)", bus_name.c_str(),
+                                      event.child_path.c_str());
+        } else {
+            r = sd_bus_message_append(message, "v", "i", 0);
+        }
+    }
+    if (r >= 0) {
+        r = sd_bus_message_open_container(message, 'a', "{sv}");
+    }
+    if (r >= 0) {
+        r = sd_bus_message_close_container(message);
+    }
+    if (r >= 0) {
+        r = sd_bus_send(bus, message, nullptr);
+    }
+    sd_bus_message_unref(message);
+    return r;
+}
+
 } // namespace
 
 struct BridgeSnapshot {
     std::vector<AccessibleNode> nodes;
+    std::vector<std::string> paths;
     std::unordered_map<std::uint64_t, std::vector<std::size_t>> children;
     std::unordered_map<std::uint64_t, std::size_t> id_index;
+    std::unordered_map<std::string, std::size_t> path_index;
 
     const std::vector<std::size_t> *children_of(std::uint64_t id) const {
         const auto it = children.find(id);
@@ -308,6 +391,136 @@ int index_in_parent(const BridgeSnapshot &snapshot, std::size_t index) {
                : static_cast<int>(it - siblings->begin());
 }
 
+bool contains_path(const std::vector<std::string> &paths, const std::string &path) {
+    return std::find(paths.begin(), paths.end(), path) != paths.end();
+}
+
+void collect_child_paths(
+    const BridgeSnapshot &snapshot,
+    std::unordered_map<std::string, std::vector<std::string>> &out) {
+    std::vector<std::string> root;
+    if (const auto *children = root_children(snapshot)) {
+        root.reserve(children->size());
+        for (const std::size_t index : *children) {
+            root.push_back(snapshot.paths[index]);
+        }
+    }
+    out.emplace(kRootPath, std::move(root));
+    for (std::size_t i = 0; i < snapshot.nodes.size(); ++i) {
+        std::vector<std::string> children;
+        if (const auto *list = node_children(snapshot, i)) {
+            children.reserve(list->size());
+            for (const std::size_t index : *list) {
+                children.push_back(snapshot.paths[index]);
+            }
+        }
+        out[snapshot.paths[i]] = std::move(children);
+    }
+}
+
+// Diff two snapshots into AT-SPI event descriptions. Paths are stable node
+// identities, so membership, state and focus changes can be compared directly.
+std::vector<BridgeEvent> make_events(const BridgeSnapshot &old_snapshot,
+                                     const BridgeSnapshot &new_snapshot) {
+    std::vector<BridgeEvent> events;
+
+    std::unordered_map<std::string, std::vector<std::string>> old_children;
+    std::unordered_map<std::string, std::vector<std::string>> new_children;
+    collect_child_paths(old_snapshot, old_children);
+    collect_child_paths(new_snapshot, new_children);
+    for (const auto &[parent, old_children_paths] : old_children) {
+        const auto it = new_children.find(parent);
+        if (it == new_children.end()) {
+            continue;
+        }
+        const auto &new_children_paths = it->second;
+        if (old_children_paths == new_children_paths) {
+            continue;
+        }
+        for (std::size_t i = old_children_paths.size(); i > 0; --i) {
+            const std::size_t position = i - 1;
+            if (!contains_path(new_children_paths, old_children_paths[position])) {
+                BridgeEvent event;
+                event.kind = BridgeEvent::Kind::children_changed;
+                event.path = parent;
+                event.minor = "remove";
+                event.detail1 = static_cast<std::int32_t>(position);
+                event.child_path = old_children_paths[position];
+                events.push_back(std::move(event));
+            }
+        }
+        for (std::size_t i = 0; i < new_children_paths.size(); ++i) {
+            if (!contains_path(old_children_paths, new_children_paths[i])) {
+                BridgeEvent event;
+                event.kind = BridgeEvent::Kind::children_changed;
+                event.path = parent;
+                event.minor = "add";
+                event.detail1 = static_cast<std::int32_t>(i);
+                event.child_path = new_children_paths[i];
+                events.push_back(std::move(event));
+            }
+        }
+    }
+
+    for (std::size_t new_index = 0; new_index < new_snapshot.nodes.size(); ++new_index) {
+        const std::string &path = new_snapshot.paths[new_index];
+        const auto old_it = old_snapshot.path_index.find(path);
+        if (old_it == old_snapshot.path_index.end()) {
+            continue;
+        }
+        const std::size_t old_index = old_it->second;
+        const std::vector<std::uint32_t> old_states =
+            node_states(old_snapshot.nodes[old_index]);
+        const std::vector<std::uint32_t> new_states =
+            node_states(new_snapshot.nodes[new_index]);
+        for (const std::uint32_t state : new_states) {
+            if (std::find(old_states.begin(), old_states.end(), state) == old_states.end()) {
+                const char *name = state_name(state);
+                if (name == nullptr) {
+                    continue;
+                }
+                BridgeEvent event;
+                event.kind = BridgeEvent::Kind::state_changed;
+                event.path = path;
+                event.minor = name;
+                event.detail1 = 1;
+                events.push_back(std::move(event));
+            }
+        }
+        for (const std::uint32_t state : old_states) {
+            if (std::find(new_states.begin(), new_states.end(), state) == new_states.end()) {
+                const char *name = state_name(state);
+                if (name == nullptr) {
+                    continue;
+                }
+                BridgeEvent event;
+                event.kind = BridgeEvent::Kind::state_changed;
+                event.path = path;
+                event.minor = name;
+                event.detail1 = 0;
+                events.push_back(std::move(event));
+            }
+        }
+    }
+
+    for (std::size_t new_index = 0; new_index < new_snapshot.nodes.size(); ++new_index) {
+        if (!new_snapshot.nodes[new_index].focused) {
+            continue;
+        }
+        const auto old_it = old_snapshot.path_index.find(new_snapshot.paths[new_index]);
+        const bool was_focused =
+            old_it != old_snapshot.path_index.end() &&
+            old_snapshot.nodes[old_it->second].focused;
+        if (!was_focused) {
+            BridgeEvent event;
+            event.kind = BridgeEvent::Kind::focus;
+            event.path = new_snapshot.paths[new_index];
+            events.push_back(std::move(event));
+        }
+    }
+    return events;
+}
+
 } // namespace
 
 struct AtspiBridgeOps {
@@ -323,7 +536,10 @@ struct AtspiBridgeOps {
         if (!out) {
             return std::nullopt;
         }
-        return parse_node_path(path, out->nodes.size());
+        const auto it = out->path_index.find(path);
+        return it == out->path_index.end()
+                   ? std::nullopt
+                   : std::optional<std::size_t>{it->second};
     }
 
     static int find_node(sd_bus *, const char *path, const char *, void *userdata,
@@ -350,7 +566,18 @@ struct AtspiBridgeOps {
         std::uint64_t value = 0;
         (void)::read(fd, &value, sizeof(value));
         auto *bridge = static_cast<AtspiBridge *>(userdata);
-        sd_event_exit(bridge->event_, 0);
+        if (bridge->stopping_.load()) {
+            sd_event_exit(bridge->event_, 0);
+            return 0;
+        }
+        std::vector<BridgeEvent> events;
+        {
+            std::lock_guard lock(bridge->event_mutex_);
+            events.swap(bridge->pending_events_);
+        }
+        for (const BridgeEvent &event : events) {
+            (void)emit_event(bridge->bus_, bridge->bus_name_, event);
+        }
         return 0;
     }
 
@@ -394,7 +621,7 @@ struct AtspiBridgeOps {
         if (!parent) {
             return append_ref(reply, bridge->bus_name_, kRootPath);
         }
-        return append_ref(reply, bridge->bus_name_, node_path(*parent));
+        return append_ref(reply, bridge->bus_name_, snapshot->paths[*parent]);
     }
 
     static int get_child_count(sd_bus *, const char *path, const char *, const char *,
@@ -432,7 +659,7 @@ struct AtspiBridgeOps {
         if (!index) {
             return -ENOENT;
         }
-        const std::string id = "n" + std::to_string(*index);
+        const std::string &id = snapshot->paths[*index];
         return sd_bus_message_append(reply, "s", id.c_str());
     }
 
@@ -467,8 +694,9 @@ struct AtspiBridgeOps {
                 static_cast<std::size_t>(wanted) >= children->size()) {
                 return append_null_ref(reply);
             }
-            return append_ref(reply, bridge->bus_name_,
-                              node_path((*children)[static_cast<std::size_t>(wanted)]));
+            return append_ref(
+                reply, bridge->bus_name_,
+                snapshot->paths[(*children)[static_cast<std::size_t>(wanted)]]);
         });
     }
 
@@ -489,7 +717,8 @@ struct AtspiBridgeOps {
             children = node_children(*snapshot, *index);
         }
         return send_reply(call, [&](sd_bus_message *reply) {
-            return append_children(reply, bridge->bus_name_, children);
+            return append_children(reply, bridge->bus_name_, children,
+                                   snapshot ? &snapshot->paths : nullptr);
         });
     }
 
@@ -763,14 +992,43 @@ AtspiBridge::~AtspiBridge() {
 void AtspiBridge::update(const std::vector<AccessibleNode> &nodes) {
     auto snapshot = std::make_shared<BridgeSnapshot>();
     snapshot->nodes = nodes;
+    snapshot->paths.reserve(nodes.size());
+    std::unordered_map<std::string, std::size_t> occurrences;
     for (std::size_t i = 0; i < nodes.size(); ++i) {
+        std::string key = stable_node_key(nodes[i]);
+        auto &count = occurrences[key];
+        if (count > 0) {
+            key += "_" + std::to_string(count);
+        }
+        ++count;
+        snapshot->paths.push_back(node_path_from_key(key));
+        snapshot->path_index.emplace(snapshot->paths.back(), i);
         snapshot->children[nodes[i].parent].push_back(i);
         if (nodes[i].id != 0) {
             snapshot->id_index.try_emplace(nodes[i].id, i);
         }
     }
-    std::lock_guard lock(snapshot_mutex_);
-    snapshot_ = std::move(snapshot);
+
+    std::vector<BridgeEvent> events;
+    {
+        std::lock_guard lock(snapshot_mutex_);
+        if (running_.load() && snapshot_) {
+            events = make_events(*snapshot_, *snapshot);
+        }
+        snapshot_ = std::move(snapshot);
+    }
+    if (!events.empty()) {
+        {
+            std::lock_guard lock(event_mutex_);
+            for (BridgeEvent &event : events) {
+                pending_events_.push_back(std::move(event));
+            }
+        }
+        if (!stopping_.load() && wake_fd_ >= 0) {
+            const std::uint64_t one = 1;
+            (void)::write(wake_fd_, &one, sizeof(one));
+        }
+    }
 }
 
 void AtspiBridge::thread_main(AtspiBridge *bridge) {
@@ -784,6 +1042,15 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         return true;
     }
     stop();
+    stopping_ = false;
+    {
+        std::lock_guard lock(snapshot_mutex_);
+        snapshot_.reset();
+    }
+    {
+        std::lock_guard lock(event_mutex_);
+        pending_events_.clear();
+    }
     auto fail = [&](const std::string &message) {
         if (error != nullptr) {
             *error = message;
@@ -902,12 +1169,18 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
     sd_bus_message_unref(embed);
 
     running_ = true;
-    thread_ = std::thread(&AtspiBridge::thread_main, this);
+    try {
+        thread_ = std::thread(&AtspiBridge::thread_main, this);
+    } catch (const std::system_error &) {
+        running_ = false;
+        return fail("cannot start accessibility thread");
+    }
     return true;
 }
 
 void AtspiBridge::stop() {
     if (thread_.joinable()) {
+        stopping_ = true;
         if (wake_fd_ >= 0) {
             const std::uint64_t one = 1;
             (void)::write(wake_fd_, &one, sizeof(one));
@@ -916,6 +1189,11 @@ void AtspiBridge::stop() {
     }
     running_ = false;
     registered_ = false;
+    stopping_ = false;
+    {
+        std::lock_guard lock(event_mutex_);
+        pending_events_.clear();
+    }
     wake_source_ = nullptr;
     if (bus_ != nullptr) {
         sd_bus_flush_close_unref(bus_);

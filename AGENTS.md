@@ -568,6 +568,17 @@
   `--atspi --quit-after-ms 800` 退出码 0。CTest 仍 dev 17 项、static 19 项。
   当前未实现 Component/Action、结构/焦点事件、稳定对象路径与屏幕阅读器
   端到端验证；D-Bus 线程只服务内部桥接对象。
+- 2026-12-16：AT-SPI 稳定路径与事件：节点路径从快照索引改为稳定身份：
+  非零 id 为 `i<hex>`，id 0 节点按 role/parent/name/value 哈希为 `l<hex>`
+  （重复键加序号）；AccessibleId 返回稳定路径。`update` 对比旧新快照，
+  生成 `ChildrenChanged`（add/remove、索引、`(so)` 子引用）、
+  `StateChanged`（状态名/布尔）与 `Focus`，通过 eventfd 唤醒私有 D-Bus
+  线程发送；增加事件队列与停止标志，stop 丢弃未发送事件。集成测试安装
+  app sender match/filter，验证两次更新各产生恰好四个事件、事件参数、
+  ChildrenChanged 索引与子引用、StateChanged 布尔、Focus 及标签路径在增删
+  后的稳定性。dev/static 均输出 `AT-SPI bridge test passed`；CTest 仍
+  dev 17 项、static 19 项。仍未实现 Component/Action、属性变更事件、纯
+  重排结构事件与屏幕阅读器端到端验证。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -657,7 +668,8 @@
   不能假设 Id 大于 0。焦点事件在焦点对象的路径上发
   `org.a11y.atspi.Event.Focus` / `Focus`，签名 `siiva{sv}`；状态变化事件是
   `org.a11y.atspi.Event.Object` / `StateChanged`，minor 为状态名、detail1
-  为新布尔值（来源：atk-adaptor/event.c；本项目的桥接尚未实现事件）。
+  为新布尔值（来源：atk-adaptor/event.c；本项目在 Round 58 已实现，见下方
+  补充）。
 - sd-bus 具体约束：方法回调签名是
   `(sd_bus_message *, void *, sd_bus_error *)`，没有 `sd_bus *`；
   read-only 属性不能带 `SD_BUS_VTABLE_UNPRIVILEGED`（否则注册返回
@@ -665,6 +677,11 @@
 - 对本项目：已按上述约束完成 Accessible/Application 基础查询桥接；下一步可
   继续 Component/Action、焦点/状态事件与稳定对象路径，尚未实现前不要声称
   屏幕阅读器可完整使用。
+- 补充（Round 58）：`org.a11y.atspi.Event.Object` / `ChildrenChanged` 的
+  minor 为 `add` 或 `remove`，detail1 为子索引，variant 为 `(so)` 子引用；
+  事件签名统一为 `siiva{sv}`（末尾属性字典）。本项目已实现 Focus、
+  StateChanged 与 ChildrenChanged(add/remove)，并为非零 id 节点与 id 0
+  节点建立稳定对象路径；Component/Action 与重排事件仍未实现。
 
 ## 构建方式（初步）
 
