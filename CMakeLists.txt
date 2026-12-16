@@ -354,8 +354,10 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/spinner.cpp
     src/ui/public/tabs.cpp
     src/ui/public/text_field.cpp
+    src/ui/public/toast.cpp
     src/ui/public/theme.cpp
     src/ui/public/toggle.cpp
+    src/ui/public/tooltip.cpp
     src/ui/detail/i18n/catalog.cpp
     src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/theme.cpp

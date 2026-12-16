@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -890,6 +890,12 @@
   `measure_menu`/`draw_menu`；label/icon 并行数组、disabled/checked/
   danger/separator、hover/focused 行高亮、check 图标、焦点环与菜单/标签
   clip；扩展 KWin 控件测试与 UI ABI 基线。CTest 计数不变。
+- 2026-12-17：公开 UI Tooltip/Toast 绘制子集：新增
+  `include/libliui/ui/tooltip.h`/`tooltip.hpp` 与
+  `toast.h`/`toast.hpp`，C ABI `libliui_ui_tooltip_measure`/`draw`、
+  `libliui_ui_toast_measure`/`draw` 与 C++26 `TooltipDesc`/`ToastDesc`；
+  Tooltip 为 caption 文本气泡，Toast 为图标+文本通知卡片并支持 error 色；
+  扩展 KWin 控件测试与 UI ABI 基线。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1514,6 +1520,15 @@
     高亮、danger 文本/图标色、disabled faint、checked 使用 accent check
     图标；label 区域 push core clip 防止覆盖 check/chevron 区域。只做绘制，
     不包含弹出定位、键盘/子菜单/溢出与无障碍语义。
+- 补充（Round 107，公开 Tooltip/Toast 经验）：
+  - 公开 Tooltip 采用内部 caption 角色与 28px 高度，测量宽度为
+    `ceil(caption_width)+20`；绘制 ELEVATED 背景、SURFACE_EDGE 边框并居中
+    caption。内部 tooltip 的 anchor/安全区放置、延迟/淡入淡出/动画不公开，
+    调用方可配合公开 layout::place_floating 使用。
+  - 公开 Toast 采用内部 label 角色与 40px 高度，测量宽度为
+    `max(96, ceil(label_width)+56)`；icon 为空时回退 `info`，error 时图标
+    使用 danger 色，否则 accent；文本在 x+40 起的裁剪区绘制。动作按钮、
+    定时/堆叠/淡出/焦点语义不公开。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -19,7 +19,9 @@
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
 #include "libliui/ui/theme.hpp"
+#include "libliui/ui/toast.hpp"
 #include "libliui/ui/toggle.hpp"
+#include "libliui/ui/tooltip.hpp"
 
 namespace {
 
@@ -50,6 +52,10 @@ struct Results {
     bool skeleton_drawn = false;
     bool menu_measured = false;
     bool menu_drawn = false;
+    bool tooltip_measured = false;
+    bool tooltip_drawn = false;
+    bool toast_measured = false;
+    bool toast_drawn = false;
 };
 
 } // namespace
@@ -319,11 +325,31 @@ int main(int argc, char **argv) {
             ui::draw_menu(canvas, core::Rect{40.0f, 580.0f, 200.0f, 89.0f},
                           menu)
                 .has_value();
+        const ui::TooltipDesc tooltip{.text = "Hint"};
+        auto measured_tooltip = ui::measure_tooltip(canvas, tooltip);
+        results.tooltip_measured =
+            measured_tooltip.has_value() &&
+            measured_tooltip->width > 0.0f &&
+            measured_tooltip->height == 28.0f;
+        results.tooltip_drawn =
+            ui::draw_tooltip(canvas,
+                             core::Rect{40.0f, 676.0f, 180.0f, 28.0f},
+                             tooltip)
+                .has_value();
+        const ui::ToastDesc toast{.text = "Saved", .icon = "info"};
+        auto measured_toast = ui::measure_toast(canvas, toast);
+        results.toast_measured =
+            measured_toast.has_value() && measured_toast->width >= 96.0f &&
+            measured_toast->height == 40.0f;
+        results.toast_drawn =
+            ui::draw_toast(canvas,
+                           core::Rect{40.0f, 720.0f, 220.0f, 40.0f}, toast)
+                .has_value();
     };
 
     auto window = core::Window::create(
         *application,
-        core::Window::Options{.width = 600, .height = 720,
+        core::Window::Options{.width = 600, .height = 780,
                               .title = "button test"},
         std::move(callbacks));
     if (!window) {
@@ -444,6 +470,22 @@ int main(int argc, char **argv) {
     }
     if (!results.menu_drawn) {
         std::fprintf(stderr, "FAIL: menu draw\n");
+        ++failures;
+    }
+    if (!results.tooltip_measured) {
+        std::fprintf(stderr, "FAIL: tooltip measure\n");
+        ++failures;
+    }
+    if (!results.tooltip_drawn) {
+        std::fprintf(stderr, "FAIL: tooltip draw\n");
+        ++failures;
+    }
+    if (!results.toast_measured) {
+        std::fprintf(stderr, "FAIL: toast measure\n");
+        ++failures;
+    }
+    if (!results.toast_drawn) {
+        std::fprintf(stderr, "FAIL: toast draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
