@@ -47,6 +47,7 @@
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
 #include "libliui/ui/timeline.hpp"
+#include "libliui/ui/tree_view.hpp"
 #include "libliui/ui/text_area.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/ui/toast.hpp"
@@ -143,6 +144,8 @@ struct Results {
     bool card_drawn = false;
     bool timeline_measured = false;
     bool timeline_drawn = false;
+    bool tree_view_measured = false;
+    bool tree_view_drawn = false;
 };
 
 } // namespace
@@ -905,6 +908,41 @@ int main(int argc, char **argv) {
                     timeline)
                     .has_value();
         }
+        const std::array<ui::TreeItem, 3> tree_items{
+            ui::TreeItem{.label = "Root",
+                         .detail = "2 items",
+                         .icon = "info",
+                         .depth = 0,
+                         .flags = ui::TreeItemFlag::has_children |
+                                  ui::TreeItemFlag::expanded},
+            ui::TreeItem{.label = "Child",
+                         .detail = "Selected",
+                         .icon = "star-fill",
+                         .depth = 1,
+                         .flags = ui::TreeItemFlag::selected},
+            ui::TreeItem{.label = "Other",
+                         .detail = "Disabled",
+                         .icon = "star",
+                         .depth = 1,
+                         .flags = ui::TreeItemFlag::disabled},
+        };
+        const ui::TreeViewDesc tree_view{.items = tree_items,
+                                         .hovered = 1,
+                                         .focused = 0};
+        auto measured_tree_view = ui::measure_tree_view(canvas, tree_view);
+        results.tree_view_measured =
+            measured_tree_view.has_value() &&
+            measured_tree_view->width > 0.0f &&
+            measured_tree_view->height == 136.0f;
+        if (measured_tree_view) {
+            results.tree_view_drawn =
+                ui::draw_tree_view(
+                    canvas,
+                    core::Rect{420.0f, 100.0f, measured_tree_view->width,
+                               measured_tree_view->height},
+                    tree_view)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1274,6 +1312,14 @@ int main(int argc, char **argv) {
     }
     if (!results.timeline_drawn) {
         std::fprintf(stderr, "FAIL: timeline draw\n");
+        ++failures;
+    }
+    if (!results.tree_view_measured) {
+        std::fprintf(stderr, "FAIL: tree view measure\n");
+        ++failures;
+    }
+    if (!results.tree_view_drawn) {
+        std::fprintf(stderr, "FAIL: tree view draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

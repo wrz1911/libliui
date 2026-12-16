@@ -126,3 +126,5 @@ libliui_ui_card_draw
 libliui_ui_card_measure
 libliui_ui_timeline_draw
 libliui_ui_timeline_measure
+libliui_ui_tree_view_draw
+libliui_ui_tree_view_measure

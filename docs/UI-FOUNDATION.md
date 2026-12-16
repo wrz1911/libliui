@@ -569,6 +569,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   ELEVATED 内联卡片；不含定位/操作/点击语义；
 - 公开 Timeline 只做绘制：time/title/body、active/disabled、连接线/圆点；
   不含交互/无障碍语义；
+- 公开 TreeView 只做绘制：depth 缩进、has-children/expanded chevron、
+  label/detail/icon、selected/disabled、hover/focused 与 40px 行高；
+  不含折叠/事件/无障碍语义；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；

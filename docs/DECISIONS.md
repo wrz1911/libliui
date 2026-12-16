@@ -221,6 +221,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-177 | 公开 UI ColorSwatch 绘制子集：`libliui_ui_color_swatch_measure`/`draw` 与 C++26 `ColorSwatchDesc`；sRGB 填充、selected/hover/focus/disabled、圆角色块与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成色块绘制/测量；无取色/点击/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-178 | 公开 UI Card 绘制子集：`libliui_ui_card_measure`/`draw` 与 C++26 `CardDesc`；title/message/footer/icon、显式换行、width<=0 用 320px、ELEVATED 内联卡片；扩展 KWin 控件测试与 ABI 基线 | 完成内联卡片绘制/测量；无定位/操作/点击/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-179 | 公开 UI Timeline 绘制子集：`libliui_ui_timeline_measure`/`draw` 与 C++26 `TimelineDesc`；time/title/body、active/disabled、连接线/圆点、width<=0 用 360px；扩展 KWin 控件测试与 ABI 基线 | 完成时间线绘制/测量；无交互/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-180 | 公开 UI TreeView 绘制子集：`libliui_ui_tree_view_measure`/`draw` 与 C++26 `TreeViewDesc`；depth 0..8、has-children/expanded chevron、label/detail/icon/selected/disabled/hover/focused、40px 行高与卡片测量；扩展 KWin 控件测试与 ABI 基线 | 完成扁平树绘制/测量；无折叠/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

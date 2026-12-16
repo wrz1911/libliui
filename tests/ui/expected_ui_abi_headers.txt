@@ -49,6 +49,7 @@ headers:
   libliui/ui/toast.h
   libliui/ui/toggle.h
   libliui/ui/tooltip.h
+  libliui/ui/tree_view.h
 header libliui/ui/accordion.h
   enum libliui_ui_accordion_section_flag underlying=unsigned int size=4 align=4
     LIBLIUI_UI_ACCORDION_SECTION_NONE = 0
@@ -1053,3 +1054,27 @@ header libliui/ui/tooltip.h
   typedef libliui_ui_tooltip_desc = struct libliui_ui_tooltip_desc
   function libliui_ui_tooltip_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_tooltip_desc *, libliui_rect)
   function libliui_ui_tooltip_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_tooltip_desc *, float *, float *)
+header libliui/ui/tree_view.h
+  enum libliui_ui_tree_item_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TREE_ITEM_NONE = 0
+    LIBLIUI_UI_TREE_ITEM_SELECTED = 1
+    LIBLIUI_UI_TREE_ITEM_DISABLED = 2
+    LIBLIUI_UI_TREE_ITEM_HAS_CHILDREN = 4
+    LIBLIUI_UI_TREE_ITEM_EXPANDED = 8
+  struct libliui_ui_tree_view_desc size=88 align=8
+    field struct_size : uint32_t @byte=0
+    field labels : const char *const * @byte=8
+    field label_lengths : const uint32_t * @byte=16
+    field details : const char *const * @byte=24
+    field detail_lengths : const uint32_t * @byte=32
+    field icons : const char *const * @byte=40
+    field icon_lengths : const uint32_t * @byte=48
+    field depths : const uint32_t * @byte=56
+    field flags : const uint32_t * @byte=64
+    field item_count : uint32_t @byte=72
+    field hovered : int32_t @byte=76
+    field focused : int32_t @byte=80
+  typedef libliui_ui_tree_item_flag = enum libliui_ui_tree_item_flag
+  typedef libliui_ui_tree_view_desc = struct libliui_ui_tree_view_desc
+  function libliui_ui_tree_view_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_tree_view_desc *, libliui_rect)
+  function libliui_ui_tree_view_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_tree_view_desc *, float *, float *)
