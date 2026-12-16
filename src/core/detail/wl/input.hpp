@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "wl/protocols.hpp"
+#include "wl/drag.hpp"
 
 namespace libliui::wl {
 
@@ -152,6 +153,10 @@ namespace libliui::wl {
         virtual void on_touch(const TouchEvent &) {}
         virtual void on_tablet(const TabletEvent &) {}
         virtual void on_tablet_pad(const TabletPadEvent &) {}
+        virtual bool accepts_drop() const {
+            return false;
+        }
+        virtual void on_drag(const DragEvent &) {}
         virtual void on_key(const KeyEvent &) {}
         virtual void on_keyboard_focus(bool) {}
         virtual void on_text_input(const TextInputEvent &) {}

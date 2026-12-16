@@ -18,20 +18,11 @@
 #include "core/loop.hpp"
 #include "core/string_map.hpp"
 #include "wl/display.hpp"
+#include "wl/input.hpp"
 
 namespace libliui::wl {
 
     namespace {
-        std::vector<std::string> parse_uri_list(std::string_view text) {
-            std::vector<std::string> out;
-            for (auto row : text | std::views::split('\n')) {
-                const auto line = trim(std::string_view(row));
-                if (!line.empty() && !line.starts_with('#')) {
-                    out.emplace_back(line);
-                }
-            }
-            return out;
-        }
     } // namespace
 
     static Clipboard *self(void *data) {
@@ -54,16 +45,22 @@ namespace libliui::wl {
                 self(d)->data_offer(o);
             },
         .enter =
-            [](void *d, wl_data_device *, uint32_t serial, wl_surface *, wl_fixed_t, wl_fixed_t, wl_data_offer *o) {
-                self(d)->drag_enter(o, serial);
+            [](void *d, wl_data_device *, uint32_t serial, wl_surface *surface,
+               wl_fixed_t x, wl_fixed_t y, wl_data_offer *o) {
+                self(d)->drag_enter(o, serial, surface,
+                                    static_cast<float>(wl_fixed_to_double(x)),
+                                    static_cast<float>(wl_fixed_to_double(y)));
             },
         .leave =
             [](void *d, wl_data_device *) {
                 self(d)->drag_leave();
             },
         .motion =
-            [](void *d, wl_data_device *, uint32_t, wl_fixed_t, wl_fixed_t) {
-                self(d)->drag_motion();
+            [](void *d, wl_data_device *, uint32_t, wl_fixed_t x,
+               wl_fixed_t y) {
+                self(d)->drag_motion(
+                    static_cast<float>(wl_fixed_to_double(x)),
+                    static_cast<float>(wl_fixed_to_double(y)));
             },
         .drop =
             [](void *d, wl_data_device *) {
@@ -271,51 +268,134 @@ namespace libliui::wl {
         }
     }
 
-    void Clipboard::drag_enter(wl_data_offer *offer, uint32_t serial) {
-        drag_leave();
-        drag_ = offer;
-        destroy_orphan_offers(offer);
-        drag_serial_ = serial;
-        drag_motion();
+    const char *Clipboard::accepted_drag_mime() const {
+        if (!drag_ || drag_target_ == nullptr ||
+            !drag_target_->accepts_drop()) {
+            return nullptr;
+        }
+        if (uri_offers_.contains(drag_)) {
+            return "text/uri-list";
+        }
+        const auto mime = mimes_.find(drag_);
+        if (mime != mimes_.end() && !mime->second.empty()) {
+            return mime->second.c_str();
+        }
+        return nullptr;
     }
 
-    void Clipboard::drag_motion() {
+    void Clipboard::accept_drag() {
         if (!drag_) {
             return;
         }
-        const bool accepts = on_drop && uri_offers_.contains(drag_);
-        wl_data_offer_accept(drag_, drag_serial_, accepts ? "text/uri-list" : nullptr);
-        if (accepts && wl_proxy_get_version(reinterpret_cast<wl_proxy *>(drag_)) >= 3) {
-            wl_data_offer_set_actions(drag_, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+        const char *mime = accepted_drag_mime();
+        wl_data_offer_accept(drag_, drag_serial_, mime);
+        if (mime != nullptr &&
+            wl_proxy_get_version(reinterpret_cast<wl_proxy *>(drag_)) >= 3) {
+            wl_data_offer_set_actions(
+                drag_, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
+                WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
         }
     }
 
+    void Clipboard::drag_enter(wl_data_offer *offer, uint32_t serial,
+                               wl_surface *surface, float x, float y) {
+        drag_leave();
+        if (offer == nullptr) {
+            return;
+        }
+        drag_ = offer;
+        destroy_orphan_offers(offer);
+        drag_serial_ = serial;
+        drag_surface_ = surface;
+        drag_target_ = surface != nullptr
+                           ? static_cast<SurfaceSink *>(
+                                 wl_surface_get_user_data(surface))
+                           : nullptr;
+        drag_x_ = x;
+        drag_y_ = y;
+        drag_notified_ = false;
+        accept_drag();
+        const char *mime = accepted_drag_mime();
+        if (drag_target_ != nullptr && mime != nullptr) {
+            DragEvent event;
+            event.type = DragEvent::Type::enter;
+            event.x = x;
+            event.y = y;
+            event.serial = serial;
+            event.mime = mime;
+            drag_target_->on_drag(event);
+            drag_notified_ = true;
+        }
+    }
+
+    void Clipboard::drag_motion(float x, float y) {
+        if (!drag_) {
+            return;
+        }
+        drag_x_ = x;
+        drag_y_ = y;
+        accept_drag();
+        if (!drag_notified_ || drag_target_ == nullptr) {
+            return;
+        }
+        const char *mime = accepted_drag_mime();
+        if (mime == nullptr) {
+            return;
+        }
+        DragEvent event;
+        event.type = DragEvent::Type::motion;
+        event.x = x;
+        event.y = y;
+        event.mime = mime;
+        drag_target_->on_drag(event);
+    }
+
     void Clipboard::drag_drop() {
+        const char *accepted = accepted_drag_mime();
+        const std::string mime = accepted != nullptr ? accepted : std::string{};
+        SurfaceSink *target = drag_target_;
+        const bool notified = drag_notified_;
+        const float x = drag_x_;
+        const float y = drag_y_;
         wl_data_offer *offer = std::exchange(drag_, nullptr);
         if (!offer) {
             return;
         }
-        const bool accepts = on_drop && uri_offers_.contains(offer);
+
+        drag_target_ = nullptr;
+        drag_surface_ = nullptr;
+        drag_notified_ = false;
         mimes_.erase(offer);
         uri_offers_.erase(offer);
-        if (!accepts) {
+        if (target == nullptr || !notified || mime.empty()) {
             wl_data_offer_destroy(offer);
             return;
         }
         read_offer(
-            offer, "text/uri-list",
-            [this](std::string payload) {
-                if (on_drop) {
-                    auto uris = parse_uri_list(payload);
-                    if (!uris.empty()) {
-                        on_drop(std::move(uris));
-                    }
-                }
+            offer, mime.c_str(),
+            [target, x, y, mime](std::string payload) {
+                DragEvent event;
+                event.type = DragEvent::Type::drop;
+                event.x = x;
+                event.y = y;
+                event.mime = mime;
+                event.text = std::move(payload);
+                target->on_drag(event);
             },
-            offer);
+            offer, target);
     }
 
     void Clipboard::drag_leave() {
+        if (drag_target_ != nullptr && drag_notified_) {
+            DragEvent event;
+            event.type = DragEvent::Type::leave;
+            event.x = drag_x_;
+            event.y = drag_y_;
+            drag_target_->on_drag(event);
+        }
+        drag_target_ = nullptr;
+        drag_surface_ = nullptr;
+        drag_notified_ = false;
         if (!drag_) {
             return;
         }
@@ -323,6 +403,21 @@ namespace libliui::wl {
         uri_offers_.erase(drag_);
         wl_data_offer_destroy(drag_);
         drag_ = nullptr;
+    }
+
+    void Clipboard::detach(const SurfaceSink *sink) {
+        if (drag_target_ == sink) {
+            drag_target_ = nullptr;
+            drag_surface_ = nullptr;
+            drag_notified_ = false;
+        }
+        for (auto &[fd, incoming] : reading_) {
+            (void)fd;
+            if (incoming.target == sink) {
+                incoming.target = nullptr;
+                incoming.done = {};
+            }
+        }
     }
 
     bool Clipboard::set_text(std::string text, uint32_t serial) {
@@ -488,7 +583,8 @@ namespace libliui::wl {
 
     bool Clipboard::start_read(std::move_only_function<void(int)> request,
                                std::move_only_function<void(std::string)> fn,
-                               wl_data_offer *owned_dnd_offer) {
+                               wl_data_offer *owned_dnd_offer,
+                               SurfaceSink *target) {
         std::array<int, 2> fds;
         if (pipe2(fds.data(), O_CLOEXEC | O_NONBLOCK) < 0) {
             if (owned_dnd_offer) {
@@ -508,7 +604,7 @@ namespace libliui::wl {
         auto timer = display_.loop.after(10s, [this, rfd] {
             finish_read(rfd, false);
         });
-        reading_[rfd] = {{}, std::move(fn), owned_dnd_offer, timer};
+        reading_[rfd] = {{}, std::move(fn), owned_dnd_offer, timer, target};
         display_.loop.watch(rfd, EPOLLIN, [this, rfd](uint32_t) {
             static constexpr size_t max_paste_bytes = 4u << 20;
             auto it = reading_.find(rfd);
@@ -544,13 +640,14 @@ namespace libliui::wl {
 
     bool Clipboard::read_offer(wl_data_offer *offer, const char *mime,
                                std::move_only_function<void(std::string)> fn,
-                               wl_data_offer *owned_dnd_offer) {
+                               wl_data_offer *owned_dnd_offer,
+                               SurfaceSink *target) {
         const std::string requested = mime;
         return start_read(
             [offer, requested](int fd) {
                 wl_data_offer_receive(offer, requested.c_str(), fd);
             },
-            std::move(fn), owned_dnd_offer);
+            std::move(fn), owned_dnd_offer, target);
     }
 
     bool Clipboard::read_primary_offer(zwp_primary_selection_offer_v1 *offer, const char *mime,

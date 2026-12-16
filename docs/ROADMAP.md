@@ -205,7 +205,9 @@
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，
   模态/菜单打开取消活动按压；docs/INPUT-STATE.md；
 - [ ] 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端；
-- [ ] 拖放；
+- [x] 拖放接收：data_device 拖放目标路由到窗口，公开 drag 回调提供
+  enter/motion/leave/drop、坐标、serial、MIME 与原始 payload；
+- [ ] 拖放源（start_drag/数据源生命周期）；
 - [x] bidi 光标亲和：previous/next run 映射、命中双亲和、TextEdit 端点
   亲和保存；
 - [x] bidi 方向键视觉移动：`step_visual` 按视觉 grapheme 序列步进并携带

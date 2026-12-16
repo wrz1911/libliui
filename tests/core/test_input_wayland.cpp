@@ -22,6 +22,8 @@ namespace {
 using libliui::core::Application;
 using libliui::core::Backend;
 using libliui::core::Cursor;
+using libliui::core::DragEvent;
+using libliui::core::DragEventType;
 using libliui::core::KeyEvent;
 using libliui::core::PasteEvent;
 using libliui::core::PointerButton;
@@ -54,11 +56,21 @@ struct TextInputRecord {
     std::uint32_t delete_after = 0;
 };
 
+struct DragRecord {
+    DragEventType type = DragEventType::enter;
+    float x = 0;
+    float y = 0;
+    std::uint32_t serial = 0;
+    std::string mime;
+    std::string text;
+};
+
 struct Captured {
     std::vector<PointerEvent> pointers;
     std::vector<TouchEvent> touches;
     std::vector<TabletEvent> tablets;
     std::vector<TabletPadEvent> tablet_pads;
+    std::vector<DragRecord> drags;
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
     std::vector<bool> focus;
@@ -193,6 +205,23 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     pad.mode = 2;
     window.on_tablet_pad(pad);
 
+    libliui::wl::DragEvent drag{};
+    drag.type = libliui::wl::DragEvent::Type::enter;
+    drag.x = margin + 150.0f;
+    drag.y = margin + 90.0f;
+    drag.serial = 900;
+    drag.mime = "text/uri-list";
+    window.on_drag(drag);
+    drag.type = libliui::wl::DragEvent::Type::motion;
+    drag.x = margin + 160.0f;
+    drag.y = margin + 100.0f;
+    window.on_drag(drag);
+    drag.type = libliui::wl::DragEvent::Type::drop;
+    drag.text = "file:///tmp/example\n";
+    window.on_drag(drag);
+    drag.type = libliui::wl::DragEvent::Type::leave;
+    window.on_drag(drag);
+
     if (context->cpp_window != nullptr) {
         TextInputState state;
         state.enabled = true;
@@ -266,6 +295,16 @@ int main(int argc, char **argv) {
     };
     callbacks.tablet_pad = [&](const TabletPadEvent &event) {
         captured.tablet_pads.push_back(event);
+    };
+    callbacks.drag = [&](const DragEvent &event) {
+        captured.drags.push_back(DragRecord{
+            .type = event.type,
+            .x = event.x,
+            .y = event.y,
+            .serial = event.serial,
+            .mime = std::string(event.mime),
+            .text = std::string(event.text),
+        });
     };
     callbacks.key = [&](const KeyEvent &event) {
         captured.keys.push_back(KeyRecord{
@@ -465,6 +504,25 @@ int main(int argc, char **argv) {
         CHECK(mode.type == TabletPadEventType::mode_switch &&
               mode.pad == 9 && mode.time == 4602 && mode.serial == 801 &&
               mode.mode == 2);
+    }
+
+    CHECK(captured.drags.size() == 4);
+    if (captured.drags.size() == 4) {
+        const auto &enter = captured.drags[0];
+        CHECK(enter.type == DragEventType::enter &&
+              std::abs(enter.x - 150.0f) < 0.01f &&
+              std::abs(enter.y - 90.0f) < 0.01f && enter.serial == 900 &&
+              enter.mime == "text/uri-list");
+        const auto &motion = captured.drags[1];
+        CHECK(motion.type == DragEventType::motion &&
+              std::abs(motion.x - 160.0f) < 0.01f &&
+              std::abs(motion.y - 100.0f) < 0.01f &&
+              motion.mime == "text/uri-list");
+        const auto &drop = captured.drags[2];
+        CHECK(drop.type == DragEventType::drop &&
+              drop.mime == "text/uri-list" &&
+              drop.text == "file:///tmp/example\n");
+        CHECK(captured.drags[3].type == DragEventType::leave);
     }
 
 #undef CHECK

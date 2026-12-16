@@ -100,6 +100,15 @@ mode。事件带稳定的 pad id、零起始 group/control 索引、mode、sourc
 ring 角度、strip 归一位置、dial value120 与 stop 标志。pad removed 时先
 销毁子对象。
 
+## 5.2 拖放接收
+
+`Clipboard` 的 `wl_data_device` 监听把 drag enter/motion/leave/drop 路由到
+目标 surface 的 `SurfaceSink`；窗口注册 drag 回调后，接受的 MIME 优先为
+`text/uri-list`，否则为 offer 提供的最佳文本类型。enter/motion 带窗口内容
+坐标、enter serial 与接受 MIME；drop 异步读取 offer，读到原始 payload 后
+交付，并调用 `wl_data_offer.finish`；surface 销毁会清除目标并丢弃未完成
+交付。拖放源（`start_drag`）尚未实现。
+
 ## 6. UI 指针与数位板适配器
 
 `ui::PointerInput` 把窗口内容坐标的 `wl::PointerEvent` 转换为
@@ -118,7 +127,7 @@ proximity-out 会取消尚未生效的 tip press。工具侧按钮仍通过 core
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，
   受 compositor 隐式收集约束；
 - 真实触控设备/compositor 路径的端到端验证；
-- 拖放（tool/pad 输入与 UI 笔/指针映射已在本表）；
+- 拖放源（tool/pad 输入、UI 笔/指针映射与拖放接收已在本表）；
 - 屏幕阅读器/AT-SPI 事件（见无障碍相关文档）。
 
 这些能力分别由输入状态后续项和公开 UI 边界跟踪；本表覆盖的是当前

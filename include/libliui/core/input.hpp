@@ -148,6 +148,22 @@ struct TabletPadEvent {
     bool stop = false;
 };
 
+enum class DragEventType : std::uint32_t {
+    enter = LIBLIUI_CORE_DRAG_ENTER,
+    motion = LIBLIUI_CORE_DRAG_MOTION,
+    leave = LIBLIUI_CORE_DRAG_LEAVE,
+    drop = LIBLIUI_CORE_DRAG_DROP,
+};
+
+struct DragEvent {
+    DragEventType type = DragEventType::enter;
+    float x = 0;
+    float y = 0;
+    std::uint32_t serial = 0;
+    std::string_view mime;
+    std::string_view text;
+};
+
 struct KeyEvent {
     std::uint32_t keysym = 0;
     std::uint32_t mods = 0;

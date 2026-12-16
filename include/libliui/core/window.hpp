@@ -50,6 +50,7 @@ public:
         std::function<void(const TouchEvent &)> touch;
         std::function<void(const TabletEvent &)> tablet;
         std::function<void(const TabletPadEvent &)> tablet_pad;
+        std::function<void(const DragEvent &)> drag;
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
@@ -92,6 +93,10 @@ public:
         if (state->callbacks.tablet_pad) {
             c_callbacks.tablet_pad = &Window::on_tablet_pad;
             c_callbacks.tablet_pad_userdata = state.get();
+        }
+        if (state->callbacks.drag) {
+            c_callbacks.drag = &Window::on_drag;
+            c_callbacks.drag_userdata = state.get();
         }
         if (state->callbacks.key) {
             c_callbacks.key = &Window::on_key;
@@ -433,6 +438,31 @@ private:
             e.value120 = event->value120;
             e.stop = event->stop;
             state->callbacks.tablet_pad(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_drag(libliui_core_window *,
+                                     const libliui_core_drag_event *event,
+                                     void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.drag) {
+            return;
+        }
+        try {
+            DragEvent e;
+            e.type = static_cast<DragEventType>(event->type);
+            e.x = event->x;
+            e.y = event->y;
+            e.serial = event->serial;
+            if (event->mime != nullptr && event->mime_length != 0) {
+                e.mime = std::string_view(event->mime, event->mime_length);
+            }
+            if (event->text != nullptr && event->text_length != 0) {
+                e.text = std::string_view(event->text, event->text_length);
+            }
+            state->callbacks.drag(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

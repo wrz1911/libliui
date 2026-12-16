@@ -180,7 +180,11 @@
   公开 C/C++ 回调携带 pad/group/control 索引、按钮、mode、source、ring
   角度、strip 归一位置、dial delta 与 stop；pad removed 时按协议先销毁
   子对象；
-- [ ] 拖放；
+- [x] 拖放接收：Clipboard 的 data_device 拖放目标路由到窗口，公开 C/C++
+  `drag` 回调提供 enter/motion/leave/drop、窗口内容坐标、enter serial、
+  接受的 MIME 与 drop 原始 payload；注册回调即接受 text/uri-list 或文本
+  类型，异步读取完成后交付；surface 销毁会取消未完成的交付；
+- [ ] 拖放源（start_drag/数据源生命周期）；
 - [x] click count 暴露到公共输入事件：`libliui_core_pointer_event` 与 C++
   `PointerEvent` 追加 `click_count`（左键连续按下 1–4）和 `double_click`；
   仅 press 事件填充，其它事件为 0/false；

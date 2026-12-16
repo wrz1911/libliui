@@ -202,6 +202,33 @@ typedef struct libliui_core_tablet_pad_event {
     bool stop;
 } libliui_core_tablet_pad_event;
 
+typedef enum libliui_core_drag_event_type {
+    LIBLIUI_CORE_DRAG_ENTER = 0,
+    LIBLIUI_CORE_DRAG_MOTION,
+    LIBLIUI_CORE_DRAG_LEAVE,
+    LIBLIUI_CORE_DRAG_DROP
+} libliui_core_drag_event_type;
+
+/*
+ * Drag-and-drop target event. x/y are logical pixels relative to the window
+ * content area, with y growing downward. A window that registers drag accepts
+ * text/uri-list offers, or text/plain offers when no URI list is available.
+ * ENTER/MOTION carry the accepted mime type; DROP carries the selected mime
+ * type and the raw payload (for example a URI list). LEAVE terminates the drag.
+ * mime/text are valid only during the callback.
+ */
+typedef struct libliui_core_drag_event {
+    uint32_t struct_size; /* sizeof(libliui_core_drag_event) */
+    uint32_t type;        /* libliui_core_drag_event_type */
+    float x;
+    float y;
+    uint32_t serial;      /* ENTER serial */
+    const char *mime;
+    uint32_t mime_length;
+    const char *text;
+    uint32_t text_length;
+} libliui_core_drag_event;
+
 /*
  * Key event. keysym is an xkbcommon keysym value. text is the UTF-8 text the
  * key produces, or NULL/0 for control keys. The event and text are valid only

@@ -4,6 +4,7 @@
 
 #include "wl/surface.hpp"
 
+#include "wl/clipboard.hpp"
 #include "wl/display.hpp"
 
 namespace libliui::wl {
@@ -36,6 +37,9 @@ namespace libliui::wl {
     }
 
     Surface::~Surface() {
+        if (display_.clipboard) {
+            display_.clipboard->detach(this);
+        }
         if (display_.input) {
             display_.input->detach(this);
         }

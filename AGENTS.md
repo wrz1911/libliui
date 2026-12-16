@@ -722,6 +722,13 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：拖放接收：Clipboard 的 data_device 拖放目标按 surface 路由到
+  `SurfaceSink`；窗口接受 MIME 优先级为 text/uri-list 再文本，enter/motion
+  带坐标/serial/MIME，drop 异步读 payload 并 finish；surface 销毁调用
+  Clipboard::detach 清目标与未完成交付；新增公开 C/C++ `drag` 回调、
+  窗口回调字段与 ABI 快照；`core.input_wayland` 注入
+  enter/motion/drop/leave 验证转换。拖放源（start_drag）与真实 DnD 端到端
+  仍待后续。CTest 仍 dev 17 项、static 19 项。
 - 2026-12-17：数位板 pad（tablet-v2）：Input 绑定 pad/group/ring/strip/dial
   生命周期；pad enter/leave 选择 route surface；button 按 group 的 buttons
   表归组；group mode_switch 更新当前 mode；ring/strip/dial 在各自 frame
@@ -1024,6 +1031,16 @@
     strip、group，再销毁 pad 自身：
     [tablet-v2.xml](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blame/9ac1a0977eea1b2f525e375089131f7d696a74ee/stable/tablet/tablet-v2.xml?page=2#1)；
     本项目按该顺序清理代理。
+- 补充（Round 79，DnD 目标经验）：
+  - Wayland DnD 目标必须在 enter 事件给出的 serial 上调用
+    `wl_data_offer.accept`，drop 时对选中的 MIME 调用 receive，读完再
+    finish 并销毁 offer；协议参考
+    [wayland.xml](https://browse.dgit.debian.org/libsdl2.git/tree/wayland-protocols/wayland.xml)；
+    Blender 的 Wayland 客户端实现也按“accept serial → drop 读 pipe →
+    finish”的顺序处理
+    [GHOST Wayland](https://projects.blender.org/angavrilov/blender/blame/commit/f1d191120f4f1d762369b19bdbf8d9be29000d77/intern/ghost/intern/GHOST_SystemWayland.cpp#3)。
+    本项目沿用现有 Clipboard 的 accept/finish 实现，并在 surface 销毁时
+    detach 取消未完成的 drop 交付。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

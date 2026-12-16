@@ -165,6 +165,11 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   `libliui_core_window_callbacks.tablet_pad` 与 C++ `Callbacks::tablet_pad`
   暴露 pad/group/control 索引与各控制值；pad removed 按协议先销毁
   ring/strip/dial/group 再销毁 pad；
+- 拖放接收：`Clipboard` 的 data_device 监听把 drag enter/motion/leave/drop
+  路由到目标 surface 的 `SurfaceSink`；窗口注册 drag 回调后接受
+  `text/uri-list`（优先）或文本类型，enter/motion 带接受 MIME 与坐标，
+  drop 异步读取原始 payload 后交付；surface 销毁时清除目标并取消未完成
+  交付；拖放源（start_drag）仍待补；
 - UI 指针/数位板适配器：`ui::PointerInput` 将 enter/leave、按放、滚轮与
   动作为 `FrameInput` 字段/动作；取消的 release 会放弃待处理 press 并
   清除 left_down，不合成点击；`ui::TabletPointer` 将 proximity、tip、
@@ -182,7 +187,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 - 点击阈值系统设置；
 - 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 与数位板硬件端到端
-  验证、拖放；
+  验证、拖放源；
 
 ## 5. 文本语义（第一批）
 

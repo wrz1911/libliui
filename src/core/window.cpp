@@ -92,6 +92,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
         dst.tablet_pad = src->tablet_pad;
         dst.tablet_pad_userdata = src->tablet_pad_userdata;
     }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(drag_userdata)) {
+        dst.drag = src->drag;
+        dst.drag_userdata = src->drag_userdata;
+    }
 }
 
 #undef LIBLIUI_CALLBACK_FIELD_END
@@ -173,6 +177,20 @@ std::uint32_t public_tablet_pad_type(
             return LIBLIUI_CORE_TABLET_PAD_MODE_SWITCH;
     }
     return LIBLIUI_CORE_TABLET_PAD_BUTTON;
+}
+
+std::uint32_t public_drag_type(libliui::wl::DragEvent::Type type) noexcept {
+    switch (type) {
+        case libliui::wl::DragEvent::Type::enter:
+            return LIBLIUI_CORE_DRAG_ENTER;
+        case libliui::wl::DragEvent::Type::motion:
+            return LIBLIUI_CORE_DRAG_MOTION;
+        case libliui::wl::DragEvent::Type::leave:
+            return LIBLIUI_CORE_DRAG_LEAVE;
+        case libliui::wl::DragEvent::Type::drop:
+            return LIBLIUI_CORE_DRAG_DROP;
+    }
+    return LIBLIUI_CORE_DRAG_ENTER;
 }
 
 std::uint32_t public_pointer_button(std::uint32_t button) noexcept {
@@ -296,6 +314,9 @@ void notify_window_state(libliui_core_window *window) noexcept {
 }
 
 libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, std::uint64_t id) {
+    const libliui_core_window *registered = find_window(app, id);
+    const bool accepts_drop =
+        registered != nullptr && registered->callbacks.drag != nullptr;
     return libliui::wl::Window::Callbacks{
         .configure =
             [app, id](std::optional<bool>) {
@@ -550,6 +571,40 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                 }
                 schedule_after_input(app, id);
             },
+        .drag =
+            [app, id](const libliui::wl::DragEvent &event) {
+                libliui_core_window *window = find_window(app, id);
+                if (window == nullptr) {
+                    return;
+                }
+                if (window->callbacks.drag != nullptr) {
+                    libliui_core_drag_event public_event{};
+                    public_event.struct_size = sizeof(public_event);
+                    public_event.type = public_drag_type(event.type);
+                    const float margin = window->native != nullptr
+                                             ? static_cast<float>(window->native->margin())
+                                             : 0.0f;
+                    public_event.x = event.x - margin;
+                    public_event.y = event.y - margin;
+                    public_event.serial = event.serial;
+                    public_event.mime =
+                        event.mime.empty() ? nullptr : event.mime.data();
+                    public_event.mime_length =
+                        static_cast<std::uint32_t>(event.mime.size());
+                    public_event.text =
+                        event.text.empty() ? nullptr : event.text.data();
+                    public_event.text_length =
+                        static_cast<std::uint32_t>(event.text.size());
+                    try {
+                        window->callbacks.drag(window, &public_event,
+                                               window->callbacks.drag_userdata);
+                    } catch (...) {
+                        // C callbacks must not propagate exceptions across the ABI.
+                    }
+                }
+                schedule_after_input(app, id);
+            },
+        .accepts_drop = accepts_drop,
     };
 }
 

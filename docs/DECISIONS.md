@@ -151,6 +151,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-107 | UI 内部本地化基础：引入系统 ICU（Unicode-3.0，动态）；`i18n::Locale` 从 `LC_ALL/LC_MESSAGES/LANG` 选择、按 BCP 47 归一并生成子标签回退；`i18n::Catalog` 载入 `[locale]` 段消息目录（转义、错误行号、合并），用 ICU MessageFormat 处理文本/复数/数字/日期参数，另提供 `format_number`/`format_date`；catalog 可包装为 `Ui::Translator` | 补齐内部 locale/消息目录/复数/格式化并保留公开 UI 边界；公开 UI API 暴露 locale/catalog 仍待后续；A-22/B-17、B-78 |
 | B-108 | AT-SPI Text ScrollSubstringTo/ToPoint：桥接把字符偏移换成 UTF-8 字节范围并经 text_scroll_fd 队列交给 `Ui::request_text_scroll`；text_box 按 selection_ranges 调整水平滚动、text_area 按行调整垂直滚动，ToPoint 目标点支持 window/parent 坐标（parent 经父矩形换算），screen 坐标返回 false；预览接入滚动 eventfd | 补齐 Text 滚动方法并保持 Ui 线程所有权；仅滚文本控件内部、不滚外层容器，真实屏幕阅读器端到端仍待后续；A-22/B-17、B-99、B-104 |
 | B-109 | 数位板 pad 输入：绑定 pad/group/ring/strip/dial 生命周期；pad enter/leave 决定 surface，button 按 group 的按钮表归组，group modes/mode_switch 跟踪当前模式，ring/strip/dial 在各自 frame 统一时间戳后分发；公开 C/C++ `tablet_pad` 回调携带 pad/group/control、button、mode、source、ring 角度、strip 归一位置、dial value120 与 stop；pad removed 按协议先销毁子对象再销毁 pad | 补齐 tablet-v2 pad 输入边界；真实 pad 硬件端到端、拖放与真实屏幕阅读器仍待后续；A-22/B-17、B-105 |
+| B-110 | 拖放接收：Clipboard 的 data_device 拖放目标按 surface 路由到 `SurfaceSink`；窗口注册 drag 回调时接受 `text/uri-list`（优先）或文本 MIME；enter/motion 带内容坐标、serial、接受 MIME，drop 异步读取原始 payload 后交付并 finish，surface detach 清目标/取消未完成交付；公开 C/C++ `drag` 回调 | 补齐拖放接收基础；拖放源（start_drag/数据源）、真实 DnD 端到端与屏幕阅读器仍待后续；A-22/B-17、B-65 |
 
 ## 3. 继承自 Lyren
 

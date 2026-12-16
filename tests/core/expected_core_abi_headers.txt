@@ -86,6 +86,11 @@ header libliui/core/input.h
     LIBLIUI_CORE_CURSOR_NW_RESIZE = 10
     LIBLIUI_CORE_CURSOR_SE_RESIZE = 11
     LIBLIUI_CORE_CURSOR_SW_RESIZE = 12
+  enum libliui_core_drag_event_type underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_DRAG_ENTER = 0
+    LIBLIUI_CORE_DRAG_MOTION = 1
+    LIBLIUI_CORE_DRAG_LEAVE = 2
+    LIBLIUI_CORE_DRAG_DROP = 3
   enum libliui_core_modifier underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_MODIFIER_SHIFT = 1
     LIBLIUI_CORE_MODIFIER_CTRL = 2
@@ -141,6 +146,16 @@ header libliui/core/input.h
     LIBLIUI_CORE_TOUCH_MOVE = 1
     LIBLIUI_CORE_TOUCH_UP = 2
     LIBLIUI_CORE_TOUCH_CANCEL = 3
+  struct libliui_core_drag_event size=56 align=8
+    field struct_size : uint32_t @byte=0
+    field type : uint32_t @byte=4
+    field x : float @byte=8
+    field y : float @byte=12
+    field serial : uint32_t @byte=16
+    field mime : const char * @byte=24
+    field mime_length : uint32_t @byte=32
+    field text : const char * @byte=40
+    field text_length : uint32_t @byte=48
   struct libliui_core_key_event size=40 align=8
     field struct_size : uint32_t @byte=0
     field keysym : uint32_t @byte=4
@@ -233,6 +248,8 @@ header libliui/core/input.h
     field serial : uint32_t @byte=20
     field time : uint32_t @byte=24
   typedef libliui_core_cursor = enum libliui_core_cursor
+  typedef libliui_core_drag_event = struct libliui_core_drag_event
+  typedef libliui_core_drag_event_type = enum libliui_core_drag_event_type
   typedef libliui_core_key_event = struct libliui_core_key_event
   typedef libliui_core_modifier = enum libliui_core_modifier
   typedef libliui_core_paste_event = struct libliui_core_paste_event
@@ -272,7 +289,7 @@ header libliui/core/window.h
     LIBLIUI_CORE_WINDOW_STATE_TILED = 8
     LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS = 16
   struct libliui_core_window incomplete
-  struct libliui_core_window_callbacks size=184 align=8
+  struct libliui_core_window_callbacks size=200 align=8
     field struct_size : uint32_t @byte=0
     field frame : libliui_core_window_frame_fn @byte=8
     field frame_userdata : void * @byte=16
@@ -296,6 +313,8 @@ header libliui/core/window.h
     field tablet_userdata : void * @byte=160
     field tablet_pad : libliui_core_window_tablet_pad_fn @byte=168
     field tablet_pad_userdata : void * @byte=176
+    field drag : libliui_core_window_drag_fn @byte=184
+    field drag_userdata : void * @byte=192
   struct libliui_core_window_desc size=32 align=8
     field struct_size : uint32_t @byte=0
     field width : uint32_t @byte=4
@@ -313,6 +332,7 @@ header libliui/core/window.h
   typedef libliui_core_window_callbacks = struct libliui_core_window_callbacks
   typedef libliui_core_window_close_fn = void (*)(void *)
   typedef libliui_core_window_desc = struct libliui_core_window_desc
+  typedef libliui_core_window_drag_fn = void (*)(libliui_core_window *, const libliui_core_drag_event *, void *)
   typedef libliui_core_window_focus_fn = void (*)(libliui_core_window *, _Bool, void *)
   typedef libliui_core_window_frame_fn = void (*)(libliui_core_window *, libliui_core_canvas *, void *)
   typedef libliui_core_window_key_fn = void (*)(libliui_core_window *, const libliui_core_key_event *, void *)
