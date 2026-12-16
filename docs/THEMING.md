@@ -1,6 +1,6 @@
 # 主题
 
-> 状态：设计草案。
+> 状态：两套内置主题和初始配色已确定；派生 token 在实现阶段补齐。
 
 ## 1. 仅两套内置主题
 
@@ -12,9 +12,35 @@
 两套主题各自提供完全一致的语义 token 集合。它们不是两套不同布局或两套控件
 实现，只改变颜色、边框、阴影、透明度和必要的视觉常量。
 
-Lyren 现有配色中较完善的亮色和暗色可以作为初始取值来源（例如 Paper / Ivory
-一类亮色，Obsidian / Mocha 一类暗色），但核心只选取并固定一套 Light 和一套
-Dark；六套色板、TOML 主题文件、封面取色和歌词/舞台专用颜色不进入核心。
+内置主题直接使用 Lyren 的默认主题配置：Lyren 启动默认暗色方案是
+`Obsidian`，默认亮色方案是 `Paper`。因此：
+
+- **Dark = Obsidian**
+- **Light = Paper**
+
+只保留这两个名字和两套配色；Lyren 的另外四套色板、TOML 主题文件、封面动态
+取色和歌词/舞台专用颜色不进入核心。
+
+### 初始色值
+
+以下原始色值引用自 Lyren 2026 的 MIT 源码（默认配置与 `ui/theme` 内置色板）；
+引用来源见 [`PROVENANCE.md`](PROVENANCE.md)。语义 token 名称为 libliui 草案。
+
+| libliui 语义 token（草案） | Lyren `ColorScheme` 字段 | Dark（Obsidian） | Light（Paper） |
+|---|---|---|---|
+| `window_background` | `bg` | `#08080a` | `#ededf2` |
+| `surface` | `surface` | `#111114` | `#fafafc` |
+| `surface_raised` | `elevated` | `#1a1a1f` | `#ffffff` |
+| `border` | `border` | `#26262e` | `#dfdfe8` |
+| `text` | `text` | `#f5f5f7` | `#141419` |
+| `text_muted` | `text_dim` | `#8e8e98` | `#666674` |
+| `danger` | `danger` | `#ef5b60` | `#d1293d` |
+| `accent` | `accent` | `#e4e4ea` | `#c4323b` |
+
+Lyren 默认配置的 accent 为自动跟随封面；`libliui` 核心不包含封面取色逻辑，
+内置主题使用色板中的 accent 值。控件交互态（hover、pressed、focus、selection、
+disabled）、成功/警告色、scrim 和 shadow 等派生 token，在实现时从这组基础色
+确定并记录，不改变 Light/Dark 两种模式的含义。
 
 ## 2. Auto 不是第三套主题
 
@@ -38,8 +64,8 @@ Dark；六套色板、TOML 主题文件、封面取色和歌词/舞台专用颜�
 | 控件 | `control_fill`、`control_hover`、`control_pressed`、`control_disabled` |
 | 浮层 | `scrim`、`shadow` |
 
-具体 token 名、初始颜色值和灰阶/透明度在实现前冻结，并集中记录在主题头文件
-和文档中。控件只能通过语义 token 取色，不直接写死十六进制颜色。
+完整 token 名、派生颜色值和透明度在实现前冻结，并集中记录在主题头文件和
+文档中。控件只能通过语义 token 取色，不直接写死十六进制颜色。
 
 ## 4. 自定义主题
 
@@ -62,6 +88,6 @@ Dark；六套色板、TOML 主题文件、封面取色和歌词/舞台专用颜�
 ## 6. 与 Lyren 的关系
 
 Lyren 的 `ui/theme` 中与音乐播放器相关的字段（封面取色、歌词/桌面歌词配色、
-TOML 配置、多套命名主题）不进入 `libliui` 核心。Lyren 的原配色可作为
-Light/Dark 的初始色值来源；具体采用哪些颜色见
-[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。
+TOML 配置、多套命名主题）不进入 `libliui` 核心。Dark = Obsidian、Light = Paper
+的初始色值来源与许可证归属已记录在 [`PROVENANCE.md`](PROVENANCE.md) 和
+[`NOTICE.md`](../NOTICE.md)。

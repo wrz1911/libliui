@@ -18,6 +18,14 @@
 提交，并记录该提交号。`libliui` 未获得 Lyren 原作者的官方背书，也不是上游的
 官方继任项目或分支。
 
+目前本仓库**没有复制或私下使用 Lyren 的源代码**；已引用的内容只有公开的
+架构决定和默认主题配色数值（Paper/Obsidian，见
+[`THEMING.md`](THEMING.md)）。配色数值来自 Lyren 的
+[`src/sys/config.hpp`](https://github.com/huxint/lyren/blob/main/src/sys/config.hpp)
+和
+[`src/ui/theme.cpp`](https://github.com/huxint/lyren/blob/main/src/ui/theme.cpp)，
+按 MIT 许可保留原作者归属。后续每次导入代码都会单独记录来源提交和修改内容。
+
 ## 2. 沿用自 Lyren 原作者的架构决定
 
 以下决定在 Lyren 中已经由原作者采用，`libliui` 计划沿用；引用位置用于审计

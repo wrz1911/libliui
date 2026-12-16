@@ -1,7 +1,8 @@
 # libliui 文档
 
 本目录是 `libliui` 的设计基线。当前处于设计阶段，没有实现代码；文档中的
-“已定”“继承”“草案”分别标明来源和确定程度。
+“用户决定”“Agent 决定”“继承自 Lyren”分别标明来源，实现阶段仍需补齐的
+细节进入 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。
 
 建议阅读顺序：
 
@@ -14,13 +15,13 @@
 7. [`THEMING.md`](THEMING.md)：仅 Light / Dark 的主题模型；
 8. [`TESTING.md`](TESTING.md)：验证与验收方式；
 9. [`ROADMAP.md`](ROADMAP.md)：实施顺序；
-10. [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：实现前仍需补齐的事项。
+10. [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：实现阶段仍需补齐的事项。
 
 ## 文风与来源标记
 
-- **已定**：用户已经明确的项目约束；
-- **继承**：Lyren 原作者已经采用的架构决定，`libliui` 沿用时必须标注来源；
-- **草案**：本项目为了公共库可维护性提出的设计，可在冻结前确认。
+- **用户决定**：用户已经明确的项目约束；
+- **Agent 决定**：用户授权 Agent 按清晰、可维护、可扩展的原则决定；
+- **继承**：Lyren 原作者已经采用的架构决定，`libliui` 沿用时必须标注来源。
 
 引用 Lyren 的位置、许可证和“不作为核心继承”的应用专用内容统一放在
 [`PROVENANCE.md`](PROVENANCE.md)，避免在各文档里混写归属。

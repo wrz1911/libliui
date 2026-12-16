@@ -48,8 +48,8 @@
 ## 阶段 5：Windows（后续，当前不承诺）
 
 - 只有 Linux 核心/UI/ABI 稳定后才启动；
-- 未来基线：Windows 11 26H2、Windows SDK 26H2、Clang `clang-cl`、LLD、
-  Win32、Vulkan、TSF、DirectWrite；
+- 未来基线：Windows 11 26H2、Windows SDK 26H2、Clang + libstdc++、
+  Win32、Vulkan、TSF、DirectWrite；具体 target/ABI 路线在 Windows 立项时确定；
 - 只增加 `platform/win32` 等后端，公共 ABI 和两层结构不变；
 - 在真实 Windows 11 环境中构建和验证之前，文档不声称支持 Windows。
 

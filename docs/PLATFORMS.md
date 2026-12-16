@@ -11,10 +11,12 @@ Linux 目标不是“尽量兼容各种旧桌面”，而是直接采用当前 W
 
 | 项 | 当前基线 |
 |---|---|
-| 系统 | Arch Linux rolling |
+| 系统 | Arch Linux rolling（唯一验证基线；非滚动发行版不支持） |
 | systemd | 262+（本机 systemd 262.2-1-arch，libsystemd 262） |
 | Wayland | wayland-client 1.26.0+、wayland-protocols 1.50+ |
 | 编译器 | Clang 23+（本机 23.1.7） |
+| C++ 标准库 | libstdc++ |
+| CPU | x86-64-v3（AVX2/FMA/BMI2 等基线；更老 CPU 不支持） |
 | 标准 | C++26，强制 |
 | 构建 | CMake 4.x、Ninja、LLD |
 | 渲染 | Vulkan |
@@ -22,7 +24,23 @@ Linux 目标不是“尽量兼容各种旧桌面”，而是直接采用当前 W
 系统不保留旧发行版、旧 glibc 或旧编译器的兼容承诺。GCC 不是支持的编译基线；
 MSVC 不是任何平台的基线。
 
-### 1.2 运行要求
+Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling。非滚动发行版
+不在支持或测试范围内。
+
+### 1.2 CPU 基线
+
+- 目标架构为 x86-64；最低微架构等级为 **x86-64-v3**；
+- 核心代码可以直接使用 x86-64-v3 基线能力（AVX2、FMA、BMI1/BMI2 等），
+  不为更早 CPU 保留运行时降级分支；
+- 更高的 CPU 特性可以通过显式的构建选项或运行时分派利用，但不作为最低运行
+  前提；
+- 低于 x86-64-v3 的 CPU 直接放弃支持；
+- 当前不把 ARM64 等其它架构列为支持目标。
+
+代码实现应优先利用 x86-64-v3 提供的现代指令和向量能力，而不是继续沿用为
+极老 CPU 设计的保守写法。
+
+### 1.3 运行要求
 
 - **Wayland**：唯一支持的显示协议；不支持 X11、XWayland 或其它窗口系统；
 - **systemd**：Linux 平台后端使用 `sd-event` 管理事件循环，使用 `sd-bus` 管理
@@ -32,7 +50,7 @@ MSVC 不是任何平台的基线。
   光标形态；
 - 不引入 SDL、GLFW、Qt、GTK、GLib、ImGui 等 UI/窗口框架。
 
-### 1.3 Wayland 协议目标
+### 1.4 Wayland 协议目标
 
 核心支持范围：
 
@@ -44,12 +62,14 @@ MSVC 不是任何平台的基线。
 - `cursor-shape`：系统光标形状；
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
 - `wl_data_device` / 剪贴板及拖放；
-- `xdg-output` 或等价的显示器信息接口。
+
+协议基线以本机 Arch rolling 的 `wayland-protocols 1.50` 和 Lyren 当前使用的
+协议列表为准；不为了旧发行版增加旧协议路径或替代实现。
 
 可选扩展：
 
 - `wlr-layer-shell`（桌面歌词、浮层等）；
-- `tablet-v2`、指针约束、相对指针等。
+- `tablet-v2`、`xdg-output`、指针约束、相对指针等。
 
 协议缺失时的规则：
 
@@ -57,7 +77,7 @@ MSVC 不是任何平台的基线。
 - 可选扩展缺失：只禁用对应扩展能力；
 - 不把任何平台能力伪装成“跨平台通用行为”。
 
-### 1.4 Linux 媒体/桌面模块
+### 1.5 Linux 媒体/桌面模块
 
 音频输出、媒体解码、网络 provider、托盘等均是可选模块，不属于 GUI core。
 Linux 第一版可选媒体播放器可使用 PipeWire；相关模块可以关闭而不影响 core/ui。
@@ -69,21 +89,21 @@ Windows 当前不在实现和验证范围内，也不做兼容性声明。保留
 
 | 项 | 未来基线 |
 |---|---|
-| 系统 | Windows 11 26H2+（具体运行时边界在实施时复核） |
+| 系统 | Windows 11 26H2+；更低版本不支持、不测试 |
 | SDK | Windows SDK 26H2（只允许该基线；旧 SDK 不支持） |
-| 编译器 | Clang 23+，`clang-cl`，x86_64-pc-windows-msvc |
-| 链接器 | LLD |
+| 编译器 | Clang 23+；C++ 标准库 libstdc++；Windows target/ABI 路线在实施 Windows 前确定 |
+| 链接器 | 计划使用 LLD（与 target/ABI 路线一起确定） |
 | 后端 | Win32 窗口 + 输入；TSF IME；DirectWrite 字体枚举；DWM/DPI |
 | 渲染 | Vulkan |
-| 不支持 | MSVC 编译器、Windows 10 及更早版本、WinUI/XAML/GDI 渲染路径 |
+| 不支持 | MSVC 编译器、Windows 11 26H2 以下版本、WinUI/XAML/GDI 渲染路径 |
+
+当前只定义 Windows 最低支持，不做实现，也不开始兼容性验证；Linux 完成前不处理
+Windows。
 
 将来加入 Windows 时，只增加平台后端，不修改 core/ui 公共头或 C ABI 的基本
-模型。C++ 标准库差异由 C ABI 边界隔离；Windows 仍需要 Windows SDK、UCRT 和
-一个兼容的 C++ 标准库实现（通常为 `clang-cl` 搭配最新系统工具链）。
-
-需要区分：Windows SDK 包含 Win32 头文件/库和 UCRT，但不单独提供 C++ 标准库。
-`clang-cl` 常规仍搭配 MSVC STL（不使用 `cl.exe`）；如果要求连 MSVC STL 也排除，
-需要转入 Clang + libc++ 的 Windows 构建路线，这增加了构建与验证成本，需单独立项。
+模型。用户要求使用 Clang + libstdc++；在 Windows 上这通常指向 MinGW-w64/GNU
+ABI 路线，而不是 `clang-cl` + MSVC STL。如何与 Windows SDK 26H2 组合需要在
+开始 Windows 后端前确定，不阻塞当前 Linux 实现。
 
 ## 3. macOS（以后评估）
 
@@ -98,16 +118,16 @@ macOS 不进入当前范围。未来通过 Cocoa 窗口后端和 MoltenVK（`VK_
 ## 5. 明确不支持
 
 - X11 / Xlib / XCB / XWayland；
-- Windows 10 及更早版本；
-- 32 位目标（草案：64 位是唯一目标）；
+- Windows 11 26H2 以下版本；
+- x86-64-v3 以下的 CPU、非 64 位目标；
+- 非滚动 Linux 发行版；
 - GCC/MSVC 作为验证基线；
 - Qt、GTK、GLib、SDL、GLFW、ImGui 等框架或兼容层；
 - 旧式 OpenGL/D3D 渲染回退。
 
 ## 6. Vulkan 基线
 
-Lyren 当前要求 Vulkan 1.3 的现代特性，至少包括 dynamic rendering、
-synchronization2、descriptor indexing、buffer device address 等。`libliui`
-先以此作为能力基线；是否把最低 API 版本提高到 1.4，见
-[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。无论版本如何确定，都不保留旧式
-渲染路径。
+**Vulkan 最低版本确定为 1.3**，沿用 Lyren 的现代特性基线，至少包括
+dynamic rendering、synchronization2、descriptor indexing、buffer device
+address 等。不要求 1.4；1.4 特性以后可以作为可选能力使用，但不作为最低前提，
+也不保留旧式渲染路径。

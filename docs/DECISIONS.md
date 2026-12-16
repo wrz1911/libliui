@@ -1,36 +1,55 @@
 # 决策记录
 
-本文件把决定按来源和确定程度分开：
+本文件记录已经确定的高层决定。来源分为：
 
-- **已定**：用户已经明确的项目约束，按当前目标执行；
-- **继承**：Lyren 原作者已经采用的架构决定，`libliui` 沿用并标注来源；
-- **草案**：为公共库可维护性提出的设计建议，冻结前可以讨论。
+- **用户**：用户明确给出的项目约束；
+- **Agent（用户授权）**：用户授权 Agent 按“清晰、可读、可维护、可扩展”的原则决定；
+- **继承**：Lyren 原作者已经采用的架构决定，`libliui` 沿用并保留归属。
 
-Lyren 来源的完整依据见 [`PROVENANCE.md`](PROVENANCE.md)。未决的技术细节在
-[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 跟踪。
+Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需在实现阶段
+补齐的细节见 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。本文件不再把已确定的
+事项列成待确认问题。
 
-## 已定
+## 1. 用户决定
 
 | ID | 决定 | 来源 |
 |---|---|---|
-| A-01 | 项目名 `libliui`（离为火），作为独立的通用 GUI 库，不是某个应用的内部模块 | 用户 |
-| A-02 | Linux 是第一平台；当前只承诺 Linux，Windows 以后补齐 | 用户 |
-| A-03 | Linux 只支持原生 Wayland，完全不要 X11；不保留 X11/XWayland 回退 | 用户 |
-| A-04 | Linux 直接绑定最新 Wayland + systemd + Vulkan 基线，不做旧框架兼容；systemd 作为 Linux 平台基线的一部分 | 用户 |
-| A-05 | C++26 是强制语言基线；不维护 C++20/23 回退 | 用户 |
-| A-06 | 编译器基线统一为 Clang 23+：Linux 用 `clang++`，Windows 未来用 `clang-cl`；不以 GCC/MSVC 编译器为基线 | 用户 |
-| A-07 | Windows 当前不保证兼容，待 Linux 基础完成后再补；未来基线为 Windows 11 26H2、Windows SDK 26H2、Win32、Vulkan；运行时下限实施时复核 | 用户 |
-| A-08 | macOS 暂不做，只预留平台后端接口 | 用户 |
-| A-09 | 框架分为库层 `libliui_core` 与 UI 层 `libliui_ui`；依赖只能从 UI 指向库 | 用户 |
-| A-10 | UI 采用即时模式；只对应用、窗口、事件循环等资源使用保留对象 | 用户 + Lyren 既有方向 |
-| A-11 | 内置主题只保留 Light、Dark 两套；自定义主题由用户以后扩展 | 用户 |
-| A-12 | 模块化从一开始成立：媒体、播放器、网络等作为可选模块，可编译也可不编译 | 用户 |
-| A-13 | 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 等外部 UI/窗口框架；不保留旧框架支持 | 用户 |
-| A-14 | 渲染统一使用 Vulkan；不保留旧渲染路径 | 用户 |
-| A-15 | 先写文档并写清对 Lyren 原作者决定的引用，再开始实现 | 用户 |
-| A-16 | 奇门 App 作为该库的第一个实验性应用；Lyren 为参考来源和可选媒体模块来源 | 用户 |
+| A-01 | 项目名 `libliui`（离为火），是独立的通用 GUI 库，不是某个应用的内部模块 | 用户 |
+| A-02 | Linux 是当前唯一的一等平台；Linux 完成前不实现、不验证 Windows 后端；Windows 只先定义最低支持 | 用户 |
+| A-03 | Linux 支持范围仅为滚动发行版，当前唯一验收基线为 Arch Linux rolling；非滚动发行版不支持 | 用户 |
+| A-04 | Linux 只支持原生 Wayland；完全不要 X11，不提供 X11/XWayland 或其它窗口系统回退 | 用户 |
+| A-05 | Linux 直接采用本机当前基线的最新 Wayland、systemd、Vulkan 技术；不回退旧框架、旧系统组件或旧事件循环 | 用户 |
+| A-06 | C++26 是强制语言基线；不维护 C++20/23 回退 | 用户 |
+| A-07 | 编译器唯一基线为 Clang 23+：Linux 用 `clang++`；Windows 将来也用 Clang；不以 GCC/MSVC 编译器为基线 | 用户 |
+| A-08 | C++ 标准库使用 libstdc++（Linux 当前使用；Windows 未来也按 libstdc++ 方向） | 用户 |
+| A-09 | Vulkan 最低版本为 1.3，沿用现代特性基线；不保留旧式渲染路径，不要求 1.4 | 用户 |
+| A-10 | CPU 基线为 x86-64-v3；低于该微架构的 CPU 直接放弃支持。实现时应充分利用 x86-64-v3 及更高可用特性，不保留旧 CPU 的运行时回退 | 用户 |
+| A-11 | Windows 最低支持定义为 Windows 11 26H2、Windows SDK 26H2；低于 26H2 不支持、不测试。Windows 当前不实现，只把最低支持写清楚 | 用户 |
+| A-12 | macOS 暂不做，只预留平台后端接口 | 用户 |
+| A-13 | 框架分为库层 `libliui_core` 与 UI 层 `libliui_ui`；依赖只能从 UI 指向库 | 用户 |
+| A-14 | UI 采用即时模式；只有应用、窗口、事件循环等资源使用保留对象 | 用户 + Lyren 既有方向 |
+| A-15 | 内置主题只保留 Light、Dark 两套；Light 取 Lyren 默认亮色 Paper，Dark 取 Lyren 默认暗色 Obsidian；不内置其它配色 | 用户（配色对由 Agent 选取） |
+| A-16 | 从开始就模块化：媒体、播放器、网络等作为可选模块，可编译也可不编译 | 用户 |
+| A-17 | 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 等外部 UI/窗口框架；不保留旧框架支持 | 用户 |
+| A-18 | 先写文档并写清对 Lyren 原作者决定的引用；目前没有私自使用或复制 Lyren 源码，后续每次引用/导入都记录来源、版权和许可证 | 用户 |
+| A-19 | 许可证采用 MIT；Lyren 原作者的版权和许可证继续保留 | 用户 |
+| A-20 | 未来的奇门原生 App 是该库的第一个实验性应用；Lyren 是架构参考和可选媒体模块来源 | 用户 |
 
-## 继承自 Lyren
+## 2. Agent 决定（用户已授权）
+
+| ID | 决定 | 说明 |
+|---|---|---|
+| B-01 | 公共二进制边界采用稳定 C ABI，C++26 封装作为主要调用方式；两个公共层分别导出 `libliui_core_*` / `libliui_ui_*` C ABI，命名空间为 `libliui::core` / `libliui::ui` | 细节见 [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md) |
+| B-02 | 公共 ABI 使用不透明句柄、`struct_size`/版本化结构体、回调 + `user_data`、UTF-8 `(指针, 长度)`、固定宽度类型和只追加扩展；不把 STL 类型或虚表放进 C ABI | 细节见 ABI 策略 |
+| B-03 | Linux 事件循环由 libliui 自己持有 systemd `sd-event`，D-Bus 使用 `sd-bus`；v0.1 不提供调用方注入外部事件循环，后续如需嵌入作为扩展接口追加 | 不阻塞扩展性；简单实现优先 |
+| B-04 | 主题模型使用语义 token，Light/Dark 的原始色值分别取 Paper/Obsidian；不把封面取色、歌词/舞台配色或 TOML 主题加载放进 core；其余派生 token 在实现时补齐 | 见 [`THEMING.md`](THEMING.md) |
+| B-05 | 工具链和构建基线：Clang 23+、C++26、CMake 4.x、Ninja、LLD；默认编译目标为 x86-64-v3 | 仅作为开发基线，不增加旧编译器路径 |
+| B-06 | 模块 target/选项/预设采用 [`MODULES.md`](MODULES.md) 中的结构；UI 默认构建，可选模块默认关闭；v0.1 不做动态插件 ABI | 模块边界可扩展 |
+| B-07 | Vulkan 1.3 的具体基线沿用 Lyren 已验证的现代特性（dynamic rendering、synchronization2、descriptor indexing、BDA 等）；1.4 特性以后仅作为可选增强 | 对应 A-09 |
+| B-08 | 首个实现阶段只用 Linux；Windows 仅在文档中定义基线，等 Linux 完成后再立项实现和测试 | 对应 A-02、A-11 |
+| B-09 | 公开 API/ABI 的具体函数清单、错误码、字符串生命周期、回调线程模型等由 Agent 按本文档规则在头文件冻结时决定并记录，不阻塞当前设计 | 用户已授权 |
+
+## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |
 |---|---|---|
@@ -40,17 +59,6 @@ Lyren 来源的完整依据见 [`PROVENANCE.md`](PROVENANCE.md)。未决的技�
 | I-04 | 支持文本输入法、剪贴板、分数缩放和客户端装饰，不退回 X11 | [src/wl](https://github.com/huxint/lyren/tree/main/src/wl) |
 | I-05 | 以 `lyren_ui` 作为可复用 UI 代码的初步边界 | [CMakeLists.txt](https://github.com/huxint/lyren/blob/main/CMakeLists.txt) |
 
-## 草案
-
-| ID | 设计提案 | 说明 |
-|---|---|---|
-| P-01 | 公共二进制边界采用稳定 C ABI，主要 C++ 使用 C++26 封装 | 跨编译器/跨语言与长期 ABI 稳定性；细节见 [`ABI-POLICY.md`](ABI-POLICY.md) |
-| P-02 | CMake package 以 `libliui_core` / `libliui_ui` 导出，模块独立 target | 目标名和选项在 [`MODULES.md`](MODULES.md) |
-| P-03 | 结构体带 `struct_size` / `abi_version`，字段只追加；对象使用不透明句柄 | 未来扩展需要 |
-| P-04 | Linux 事件循环使用 systemd `sd-event`，D-Bus 使用 `sd-bus`，不回退 GLib/libdbus | 对齐 systemd 原生基线 |
-| P-05 | 以 Lyren 已验证的 Vulkan 1.3 现代特性集作为起点，不保留旧式渲染路径 | 是否把最低版本抬到 1.4 见待确认清单 |
-| P-06 | 主题语义 token 使用可追加的 token 标识；未来允许用户自建主题，但核心只随附 Light/Dark | 用户主题是扩展能力，不是内置预设 |
-| P-07 | 文档先行；公共头、ABI 规则和决策记录随实现同步维护 | 用户要求 |
-| P-08 | 先用 headless 后端和真实 Linux Wayland 会话验收，再接奇门 App | 降低 UI/平台耦合风险 |
-
-后续新增或更改决定时追加新条目并写明原因，不修改已有决定的来源归属。
+Lyren 自研事件循环不沿用：根据用户要求，Linux 改用 systemd `sd-event`/`sd-bus`
+（见 B-03）。Lyren 没有公共 C ABI、跨平台后端或两层公共库设计，这些是本项目的
+新工作，不归为原作者决定。
