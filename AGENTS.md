@@ -1049,6 +1049,10 @@
   `libliui_media_accounts_*` 与 C++26 `Account`/`Accounts`；内存账号表、
   id 唯一替换、set/remove/count/get/find、token 尽力擦除；共享/静态
   target、pkg-config、ABI 基线与媒体预设；不做持久化/OS keyring/OAuth。
+- 2026-12-17：黄历 JSON 导出：新增
+  `libliui_ui_calendar_almanac_json`/`_destroy` 与 C++26 `almanac_json`；
+  输出 datetime、黄历字符串/布尔字段、神煞/宜忌数组与 lists_truncated；
+  扩展 UI 日历 ABI 符号与头快照、日历模块测试及文档。
 - 2026-12-17：公开 UI StatusBar 绘制子集：新增
   `include/libliui/ui/status_bar.h`/`.hpp`，C ABI
   `libliui_ui_status_bar_measure`/`draw` 与 C++26 `StatusBarDesc`；

@@ -265,6 +265,8 @@ header libliui/ui/calendar.h
   typedef libliui_ui_calendar_pillar = struct libliui_ui_calendar_pillar
   function libliui_ui_calendar_almanac : libliui_result (const libliui_ui_calendar_datetime *, libliui_ui_calendar_almanac_day *)
   function libliui_ui_calendar_almanac_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_calendar_datetime *, libliui_rect)
+  function libliui_ui_calendar_almanac_json : libliui_result (const libliui_ui_calendar_datetime *, char **, uint32_t *)
+  function libliui_ui_calendar_almanac_json_destroy : void (char *)
   function libliui_ui_calendar_almanac_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_calendar_datetime *, float *, float *)
   function libliui_ui_calendar_bazi : libliui_result (const libliui_ui_calendar_datetime *, _Bool, libliui_ui_calendar_bazi_chart *)
   function libliui_ui_calendar_compute_extra : libliui_result (const libliui_ui_calendar_extra_provider *, const libliui_ui_calendar_extra_request *, libliui_ui_calendar_extra_result *)

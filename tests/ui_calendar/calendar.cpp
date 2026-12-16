@@ -237,6 +237,39 @@ int main() {
         expect(!almanac_day->recommends.empty(), "almanac recommends");
         expect(!almanac_day->avoids.empty(), "almanac avoids");
     }
+    const auto json = almanac_json(
+        SolarDateTime{.year = 2024, .month = 2, .day = 10,
+                      .hour = 0, .minute = 0, .second = 0});
+    expect(json.has_value(), "almanac json succeeds");
+    if (json) {
+        expect(json->starts_with("{\"datetime\":{\"year\":2024,"),
+               "almanac json datetime");
+        expect(json->find("\"lunar\":\"正月初一\"") != std::string::npos,
+               "almanac json lunar");
+        expect(json->find("\"solar_term\":\"立春\"") !=
+                   std::string::npos,
+               "almanac json solar term");
+        expect(json->find("\"solar_term_day\":false") !=
+                   std::string::npos,
+               "almanac json bool");
+        expect(json->find("\"recommends\":[") != std::string::npos,
+               "almanac json recommends array");
+        expect(json->find("\"lists_truncated\":") != std::string::npos,
+               "almanac json truncation flag");
+    }
+    libliui_ui_calendar_datetime raw_datetime{};
+    raw_datetime.struct_size = sizeof(raw_datetime);
+    raw_datetime.year = 2024;
+    raw_datetime.month = 2;
+    raw_datetime.day = 10;
+    char *raw_json = nullptr;
+    std::uint32_t raw_length = 0;
+    expect(libliui_ui_calendar_almanac_json(
+               &raw_datetime, &raw_json, &raw_length) ==
+               LIBLIUI_RESULT_OK &&
+               raw_json != nullptr && raw_length > 0,
+           "almanac json C ABI");
+    libliui_ui_calendar_almanac_json_destroy(raw_json);
 
     expect(!month_cells(2024, 13, 0).has_value(),
            "invalid month rejected");

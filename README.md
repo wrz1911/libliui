@@ -219,7 +219,8 @@
   ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责；
 - 可选 `libliui_ui_calendar`：tyme4cpp 桥接，公历/农历互转、42 格月历数据、
   独立农历月网格、四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选表、
-  日级黄历数据与 420px 黄历卡片，以及九宫八卦扩展计算钩子；预设
+  日级黄历数据与 420px 黄历卡片、黄历 JSON 导出，以及九宫八卦扩展计算
+  钩子；预设
   `calendar`/`calendar-static`（需要 tyme）；
 - 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；

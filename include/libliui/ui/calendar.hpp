@@ -357,6 +357,26 @@ draw_almanac_card(const Canvas &canvas, core::Rect rect,
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+inline std::expected<std::string, Error>
+almanac_json(const SolarDateTime &datetime) {
+    const libliui_ui_calendar_datetime public_datetime =
+        detail::make_calendar_datetime(datetime);
+    char *json = nullptr;
+    std::uint32_t length = 0;
+    const libliui_result result = libliui_ui_calendar_almanac_json(
+        &public_datetime, &json, &length);
+    if (result != LIBLIUI_RESULT_OK) {
+        libliui_ui_calendar_almanac_json_destroy(json);
+        return std::unexpected(make_error(result));
+    }
+    std::string text;
+    if (json != nullptr && length != 0) {
+        text.assign(json, length);
+    }
+    libliui_ui_calendar_almanac_json_destroy(json);
+    return text;
+}
+
 inline std::expected<ExtraResult, Error>
 compute_extra(const ExtraProvider &provider, const ExtraRequest &request) {
     libliui_ui_calendar_extra_provider public_provider{};

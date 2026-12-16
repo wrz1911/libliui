@@ -5,8 +5,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <limits>
+#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -261,6 +264,178 @@ libliui_result measure_label_height(const libliui_ui_canvas *canvas,
     label.align = LIBLIUI_UI_LABEL_ALIGN_LEFT;
     float width = 0.0f;
     return libliui_ui_label_measure(canvas, &label, &width, out_height);
+}
+
+template <std::size_t N>
+std::size_t field_length(const char (&value)[N]) noexcept {
+    std::size_t length = 0;
+    while (length < N && value[length] != '\0') {
+        ++length;
+    }
+    return length;
+}
+
+void append_json_string(std::string &out, const char *value,
+                        std::size_t length) {
+    static constexpr char hex[] = "0123456789abcdef";
+    out.push_back('"');
+    for (std::size_t i = 0; i < length; ++i) {
+        const unsigned char c =
+            static_cast<unsigned char>(value[i]);
+        switch (c) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\b':
+                out += "\\b";
+                break;
+            case '\f':
+                out += "\\f";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (c < 0x20u) {
+                    out += "\\u00";
+                    out.push_back(hex[c >> 4]);
+                    out.push_back(hex[c & 0x0Fu]);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+}
+
+void append_json_key(std::string &out, bool &first, const char *key) {
+    if (!first) {
+        out.push_back(',');
+    }
+    first = false;
+    out.push_back('"');
+    out += key;
+    out += "\":";
+}
+
+void append_json_string_field(std::string &out, bool &first,
+                              const char *key, const char *value,
+                              std::size_t length) {
+    append_json_key(out, first, key);
+    append_json_string(out, value, length);
+}
+
+void append_json_bool_field(std::string &out, bool &first,
+                            const char *key, bool value) {
+    append_json_key(out, first, key);
+    out += value ? "true" : "false";
+}
+
+template <std::size_t N, std::size_t M>
+void append_json_array_field(std::string &out, bool &first,
+                             const char *key,
+                             const char (&values)[N][M],
+                             std::uint32_t count) {
+    append_json_key(out, first, key);
+    out.push_back('[');
+    const std::uint32_t actual =
+        std::min<std::uint32_t>(count, static_cast<std::uint32_t>(N));
+    for (std::uint32_t i = 0; i < actual; ++i) {
+        if (i != 0) {
+            out.push_back(',');
+        }
+        append_json_string(out, values[i], field_length(values[i]));
+    }
+    out.push_back(']');
+}
+
+template <std::size_t N>
+void append_json_text_field(std::string &out, bool &first,
+                            const char *key, const char (&value)[N]) {
+    append_json_string_field(out, first, key, value,
+                             field_length(value));
+}
+
+std::string build_almanac_json(
+    const libliui_ui_calendar_almanac_day &almanac) {
+    std::string out;
+    out.reserve(2048);
+    out.push_back('{');
+    bool first = true;
+    append_json_key(out, first, "datetime");
+    out += "{\"year\":";
+    out += std::to_string(almanac.datetime.year);
+    out += ",\"month\":";
+    out += std::to_string(almanac.datetime.month);
+    out += ",\"day\":";
+    out += std::to_string(almanac.datetime.day);
+    out += ",\"hour\":";
+    out += std::to_string(almanac.datetime.hour);
+    out += ",\"minute\":";
+    out += std::to_string(almanac.datetime.minute);
+    out += ",\"second\":";
+    out += std::to_string(almanac.datetime.second);
+    out += '}';
+    append_json_text_field(out, first, "solar", almanac.solar_text);
+    append_json_text_field(out, first, "lunar", almanac.lunar_text);
+    append_json_text_field(out, first, "weekday", almanac.weekday);
+    append_json_text_field(out, first, "year_ganzhi", almanac.year_ganzhi);
+    append_json_text_field(out, first, "month_ganzhi", almanac.month_ganzhi);
+    append_json_text_field(out, first, "day_ganzhi", almanac.day_ganzhi);
+    append_json_text_field(out, first, "hour_ganzhi", almanac.hour_ganzhi);
+    append_json_text_field(out, first, "zodiac", almanac.zodiac);
+    append_json_text_field(out, first, "day_zodiac", almanac.day_zodiac);
+    append_json_text_field(out, first, "constellation",
+                           almanac.constellation);
+    append_json_text_field(out, first, "solar_term", almanac.solar_term);
+    append_json_bool_field(out, first, "solar_term_day",
+                           almanac.solar_term_day);
+    append_json_text_field(out, first, "lunar_festival",
+                           almanac.lunar_festival);
+    append_json_text_field(out, first, "solar_festival",
+                           almanac.solar_festival);
+    append_json_text_field(out, first, "dog_day", almanac.dog_day);
+    append_json_text_field(out, first, "nine_day", almanac.nine_day);
+    append_json_text_field(out, first, "duty", almanac.duty);
+    append_json_text_field(out, first, "twelve_star", almanac.twelve_star);
+    append_json_text_field(out, first, "ecliptic", almanac.ecliptic);
+    append_json_text_field(out, first, "nine_star", almanac.nine_star);
+    append_json_text_field(out, first, "nine_star_color",
+                           almanac.nine_star_color);
+    append_json_text_field(out, first, "nine_star_element",
+                           almanac.nine_star_element);
+    append_json_text_field(out, first, "jupiter_direction",
+                           almanac.jupiter_direction);
+    append_json_text_field(out, first, "fetus", almanac.fetus);
+    append_json_text_field(out, first, "six_star", almanac.six_star);
+    append_json_text_field(out, first, "twenty_eight_star",
+                           almanac.twenty_eight_star);
+    append_json_text_field(out, first, "phase", almanac.phase);
+    append_json_text_field(out, first, "minor_ren", almanac.minor_ren);
+    append_json_text_field(out, first, "clash", almanac.clash);
+    append_json_text_field(out, first, "pengzu", almanac.pengzu);
+    append_json_array_field(out, first, "good_gods", almanac.good_gods,
+                            almanac.good_god_count);
+    append_json_array_field(out, first, "bad_gods", almanac.bad_gods,
+                            almanac.bad_god_count);
+    append_json_array_field(out, first, "recommends",
+                            almanac.recommends, almanac.recommend_count);
+    append_json_array_field(out, first, "avoids", almanac.avoids,
+                            almanac.avoid_count);
+    append_json_bool_field(out, first, "lists_truncated",
+                           almanac.lists_truncated);
+    out.push_back('}');
+    return out;
 }
 
 } // namespace
@@ -880,4 +1055,48 @@ libliui_ui_calendar_compute_extra(
         result->detail[sizeof(result->detail) - 1] = '\0';
     }
     return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_calendar_almanac_json(
+    const libliui_ui_calendar_datetime *datetime, char **out_json,
+    std::uint32_t *out_length) {
+    if (!valid_datetime(datetime) || out_json == nullptr ||
+        out_length == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_json = nullptr;
+    *out_length = 0;
+    try {
+        libliui_ui_calendar_almanac_day almanac{};
+        almanac.struct_size = sizeof(almanac);
+        const libliui_result result =
+            libliui_ui_calendar_almanac(datetime, &almanac);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        const std::string text = build_almanac_json(almanac);
+        if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        auto *buffer =
+            static_cast<char *>(std::malloc(text.size() + 1));
+        if (buffer == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        std::memcpy(buffer, text.data(), text.size());
+        buffer[text.size()] = '\0';
+        *out_json = buffer;
+        *out_length = static_cast<std::uint32_t>(text.size());
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_ui_calendar_almanac_json_destroy(char *json) {
+    std::free(json);
 }

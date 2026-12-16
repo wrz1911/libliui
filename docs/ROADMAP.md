@@ -339,6 +339,7 @@
   逐字颜色；
 - [x] `examples/ui-calendar` 公开黄历/四柱 Wayland demo（月网格点击、
   上月/下月、四/五柱切换、日期时间选择器与黄历卡片组合）；
+- [x] 黄历 JSON 导出：`almanac_json` 输出日级字段、列表与截断标志；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；

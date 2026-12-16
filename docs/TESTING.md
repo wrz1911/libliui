@@ -1138,6 +1138,7 @@ ctest --preset calendar-static --output-on-failure   # 53/53
   主/副标签、跨月标志、非法闰月拒绝）；2024-02-10 黄历字段（农历/星期/
   干支/生肖/节气/建除/黄黑道/
   九星/胎神/六曜/二十八宿/月相/小六壬/冲煞/彭祖/宜忌/吉神凶神）；
+  `almanac_json`/C ABI 输出 datetime、字段、推荐列表与截断标志；
   `compute_extra` provider 调用与无 provider 的 UNSUPPORTED；
 - `ui_calendar.wayland`/`ui_calendar.static_wayland`：Wayland 窗口中组合
   月网格、五柱条、日期时间选择器与黄历卡片并绘制；无 Wayland 时 SKIP；

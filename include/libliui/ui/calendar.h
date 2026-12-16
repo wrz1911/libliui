@@ -180,6 +180,20 @@ libliui_ui_calendar_almanac_draw(
     libliui_rect rect);
 
 /*
+ * Serialize one day's almanac as UTF-8 JSON. out_json is allocated by the
+ * module and must be released with libliui_ui_calendar_almanac_json_destroy.
+ * Field names are stable ASCII keys (solar, lunar, weekday, pillars, lists,
+ * lists_truncated); no locale or printing layer is implied.
+ */
+LIBLIUI_UI_CALENDAR_API libliui_result
+libliui_ui_calendar_almanac_json(
+    const libliui_ui_calendar_datetime *datetime,
+    char **out_json, uint32_t *out_length);
+
+LIBLIUI_UI_CALENDAR_API void
+libliui_ui_calendar_almanac_json_destroy(char *json);
+
+/*
  * Reserved extension hook for traditional calculations that are not part of
  * the core calendar bridge (for example 九宫/八卦). A provider is supplied by
  * the caller; when no provider is present, compute_extra returns UNSUPPORTED.

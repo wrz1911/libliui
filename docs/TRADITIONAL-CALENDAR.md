@@ -86,6 +86,9 @@ fork，保留上游 `6tail/tyme4cpp` 的 MIT 署名与 ERFA BSD-3-Clause 记录�
 太岁方位、胎神、六曜、二十八宿、月相、小六壬、冲煞、彭祖百忌，以及
 吉神/凶神与宜/忌列表（固定容量，超限置 `lists_truncated`）。
 
+`libliui_ui_calendar_almanac_json` 把同一日数据序列化为 UTF-8 JSON，
+便于应用层打印/导出/存档；C++ 封装为 `almanac_json`。
+
 `libliui_ui_calendar_almanac_measure` / `_draw` 是基于这些数据的现成黄历日
 卡片：标题、农历、四柱、生肖/星座、节气/建除/黄黑道、九星、胎神、六曜、
 二十八宿、月相、小六壬、冲煞、节日、三伏/数九、彭祖百忌，以及分行的
@@ -215,7 +218,8 @@ ctest --preset calendar-static --output-on-failure
   UNSUPPORTED）；
 - 五行颜色已进入公开主题 token（见 `THEMING.md`）；PillarStrip 可选择
   逐字五行色；黄历卡片仍以语义色展示，不强制每一字段染五行色；
-- 黄历卡片是固定布局的展示组合，不提供可折叠分区、表格、打印或导出；
+- 黄历卡片是固定布局的展示组合，不提供可折叠分区或表格；JSON 导出由
+  `libliui_ui_calendar_almanac_json` 提供，打印排版仍由应用层决定；
 - demo 只演示单月导航、日期选择、四/五柱切换和卡片组合；完整产品级黄历
   程序的设置/搜索/打印/导出等仍在应用层；
 - 未验证真实设备上的时间选择器手势/键盘交互；当前控件是绘制/测量子集；

@@ -446,6 +446,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   公历 42 格月历与独立农历月网格、四柱/五柱（含刻柱）、年上取月/日上取时/
   时上取刻候选、日级黄历数据与黄历卡片、九宫八卦扩展计算钩子；预设
   `calendar`/`calendar-static`（需要 tyme）；
+- [x] 黄历 JSON 导出：`libliui_ui_calendar_almanac_json` 与 C++26
+  `almanac_json` 输出 datetime/黄历字段/列表，C ABI 分配并由 destroy 释放；
 - [x] 公开主题五行文字色 token：WOOD/FIRE/EARTH/METAL/WATER 追加在 FILL
   之后；PillarStrip 每柱可选逐字 token（旧 struct_size 回退 text）；
 - [x] 公开 `examples/ui-calendar` 黄历/四柱 Wayland demo：月网格点击、
