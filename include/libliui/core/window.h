@@ -65,6 +65,11 @@ typedef void (LIBLIUI_CALL *libliui_core_window_tablet_fn)(
     const libliui_core_tablet_event *event,
     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_core_window_tablet_pad_fn)(
+    libliui_core_window *window,
+    const libliui_core_tablet_pad_event *event,
+    void *userdata);
+
 /*
  * Window state flags returned by libliui_core_window_get_state and the state
  * callback. Bits not understood by the caller must be ignored.
@@ -139,6 +144,9 @@ typedef struct libliui_core_window_callbacks {
     /* Appended for graphics-tablet tool input; older callers may omit these. */
     libliui_core_window_tablet_fn tablet;
     void *tablet_userdata;
+    /* Appended for graphics-tablet pad input; older callers may omit these. */
+    libliui_core_window_tablet_pad_fn tablet_pad;
+    void *tablet_pad_userdata;
 } libliui_core_window_callbacks;
 
 /*

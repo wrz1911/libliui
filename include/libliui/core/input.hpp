@@ -124,6 +124,30 @@ struct TabletEvent {
     bool pressed = false;
 };
 
+enum class TabletPadEventType : std::uint32_t {
+    button = LIBLIUI_CORE_TABLET_PAD_BUTTON,
+    ring = LIBLIUI_CORE_TABLET_PAD_RING,
+    strip = LIBLIUI_CORE_TABLET_PAD_STRIP,
+    dial = LIBLIUI_CORE_TABLET_PAD_DIAL,
+    mode_switch = LIBLIUI_CORE_TABLET_PAD_MODE_SWITCH,
+};
+
+struct TabletPadEvent {
+    TabletPadEventType type = TabletPadEventType::button;
+    std::uint64_t pad = 0;
+    std::uint32_t group = 0;
+    std::uint32_t control = 0;
+    std::uint32_t time = 0;
+    std::uint32_t serial = 0;
+    std::uint32_t button = 0;
+    bool pressed = false;
+    std::uint32_t mode = 0;
+    std::uint32_t source = 0;
+    float value = 0;
+    std::int32_t value120 = 0;
+    bool stop = false;
+};
+
 struct KeyEvent {
     std::uint32_t keysym = 0;
     std::uint32_t mods = 0;

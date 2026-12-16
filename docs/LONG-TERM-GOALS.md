@@ -175,7 +175,12 @@
   tool 事件按 frame 缓冲并统一时间戳，公开 C/C++ 回调携带 tool id/type、
   serial、内容坐标、压力/距离/倾斜/旋转/slider/wheel/button 与鼠标按钮代码；
   对非标准 proximity_in 先向旧 focus 合成 proximity_out；
-- [ ] 数位板 pad（ring/strip/dial）与拖放；
+- [x] 数位板 pad（tablet-v2）：绑定 pad/group/ring/strip/dial，按 pad
+  enter/leave 路由到窗口；ring/strip/dial 按 frame 缓冲并共享时间戳，
+  公开 C/C++ 回调携带 pad/group/control 索引、按钮、mode、source、ring
+  角度、strip 归一位置、dial delta 与 stop；pad removed 时按协议先销毁
+  子对象；
+- [ ] 拖放；
 - [x] click count 暴露到公共输入事件：`libliui_core_pointer_event` 与 C++
   `PointerEvent` 追加 `click_count`（左键连续按下 1–4）和 `double_click`；
   仅 press 事件填充，其它事件为 0/false；

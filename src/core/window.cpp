@@ -88,6 +88,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
         dst.tablet = src->tablet;
         dst.tablet_userdata = src->tablet_userdata;
     }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(tablet_pad_userdata)) {
+        dst.tablet_pad = src->tablet_pad;
+        dst.tablet_pad_userdata = src->tablet_pad_userdata;
+    }
 }
 
 #undef LIBLIUI_CALLBACK_FIELD_END
@@ -152,6 +156,23 @@ std::uint32_t public_tablet_type(libliui::wl::TabletEvent::Type type) noexcept {
             return LIBLIUI_CORE_TABLET_BUTTON;
     }
     return LIBLIUI_CORE_TABLET_MOTION;
+}
+
+std::uint32_t public_tablet_pad_type(
+    libliui::wl::TabletPadEvent::Type type) noexcept {
+    switch (type) {
+        case libliui::wl::TabletPadEvent::Type::button:
+            return LIBLIUI_CORE_TABLET_PAD_BUTTON;
+        case libliui::wl::TabletPadEvent::Type::ring:
+            return LIBLIUI_CORE_TABLET_PAD_RING;
+        case libliui::wl::TabletPadEvent::Type::strip:
+            return LIBLIUI_CORE_TABLET_PAD_STRIP;
+        case libliui::wl::TabletPadEvent::Type::dial:
+            return LIBLIUI_CORE_TABLET_PAD_DIAL;
+        case libliui::wl::TabletPadEvent::Type::mode_switch:
+            return LIBLIUI_CORE_TABLET_PAD_MODE_SWITCH;
+    }
+    return LIBLIUI_CORE_TABLET_PAD_BUTTON;
 }
 
 std::uint32_t public_pointer_button(std::uint32_t button) noexcept {
@@ -491,6 +512,38 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     try {
                         window->callbacks.tablet(window, &public_event,
                                                  window->callbacks.tablet_userdata);
+                    } catch (...) {
+                        // C callbacks must not propagate exceptions across the ABI.
+                    }
+                }
+                schedule_after_input(app, id);
+            },
+        .tablet_pad =
+            [app, id](const libliui::wl::TabletPadEvent &event) {
+                libliui_core_window *window = find_window(app, id);
+                if (window == nullptr) {
+                    return;
+                }
+                if (window->callbacks.tablet_pad != nullptr) {
+                    libliui_core_tablet_pad_event public_event{};
+                    public_event.struct_size = sizeof(public_event);
+                    public_event.type = public_tablet_pad_type(event.type);
+                    public_event.pad = event.pad;
+                    public_event.group = event.group;
+                    public_event.control = event.control;
+                    public_event.time = event.time;
+                    public_event.serial = event.serial;
+                    public_event.button = event.button;
+                    public_event.pressed = event.pressed;
+                    public_event.mode = event.mode;
+                    public_event.source = event.source;
+                    public_event.value = event.value;
+                    public_event.value120 = event.value120;
+                    public_event.stop = event.stop;
+                    try {
+                        window->callbacks.tablet_pad(
+                            window, &public_event,
+                            window->callbacks.tablet_pad_userdata);
                     } catch (...) {
                         // C callbacks must not propagate exceptions across the ABI.
                     }

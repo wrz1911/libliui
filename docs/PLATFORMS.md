@@ -76,7 +76,7 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `cursor-shape`：系统光标形状；
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
 - `tablet-v2`：数位板工具事件、压力/距离/倾斜/旋转/slider/wheel/button；
-  pad（ring/strip/dial）与真实硬件端到端仍待补；
+  pad/group/ring/strip/dial 事件与 mode_switch；真实硬件端到端仍待补；
 - `wl_data_device` / 剪贴板及拖放；
 
 协议基线以本机 Arch rolling 的 `wayland-protocols 1.50` 和 Lyren 当前使用的

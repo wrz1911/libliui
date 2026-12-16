@@ -27,6 +27,7 @@ namespace libliui::wl {
             std::move_only_function<void(const TextInputEvent &)> text_input;
             std::move_only_function<void(const TouchEvent &)> touch;
             std::move_only_function<void(const TabletEvent &)> tablet;
+            std::move_only_function<void(const TabletPadEvent &)> tablet_pad;
         };
 
         Window(Display &display, Callbacks cb, int width, int height);
@@ -130,6 +131,11 @@ namespace libliui::wl {
         void on_tablet(const TabletEvent &e) override {
             if (cb_.tablet) {
                 cb_.tablet(e);
+            }
+        }
+        void on_tablet_pad(const TabletPadEvent &e) override {
+            if (cb_.tablet_pad) {
+                cb_.tablet_pad(e);
             }
         }
         void on_key(const KeyEvent &e) override {

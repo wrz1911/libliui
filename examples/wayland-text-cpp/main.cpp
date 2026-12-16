@@ -140,6 +140,7 @@ int main(int argc, char **argv) {
             .pointer = {},
             .touch = {},
             .tablet = {},
+            .tablet_pad = {},
             .key =
                 [&application](const libliui::core::KeyEvent &event) {
                     if (event.pressed && event.keysym == XKB_KEY_Escape) {

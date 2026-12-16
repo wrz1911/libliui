@@ -49,6 +49,7 @@ public:
         std::function<void(const PointerEvent &)> pointer;
         std::function<void(const TouchEvent &)> touch;
         std::function<void(const TabletEvent &)> tablet;
+        std::function<void(const TabletPadEvent &)> tablet_pad;
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
@@ -87,6 +88,10 @@ public:
         if (state->callbacks.tablet) {
             c_callbacks.tablet = &Window::on_tablet;
             c_callbacks.tablet_userdata = state.get();
+        }
+        if (state->callbacks.tablet_pad) {
+            c_callbacks.tablet_pad = &Window::on_tablet_pad;
+            c_callbacks.tablet_pad_userdata = state.get();
         }
         if (state->callbacks.key) {
             c_callbacks.key = &Window::on_key;
@@ -399,6 +404,35 @@ private:
             e.button = event->button;
             e.pressed = event->pressed;
             state->callbacks.tablet(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_tablet_pad(
+        libliui_core_window *,
+        const libliui_core_tablet_pad_event *event, void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr ||
+            !state->callbacks.tablet_pad) {
+            return;
+        }
+        try {
+            TabletPadEvent e;
+            e.type = static_cast<TabletPadEventType>(event->type);
+            e.pad = event->pad;
+            e.group = event->group;
+            e.control = event->control;
+            e.time = event->time;
+            e.serial = event->serial;
+            e.button = event->button;
+            e.pressed = event->pressed;
+            e.mode = event->mode;
+            e.source = event->source;
+            e.value = event->value;
+            e.value120 = event->value120;
+            e.stop = event->stop;
+            state->callbacks.tablet_pad(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

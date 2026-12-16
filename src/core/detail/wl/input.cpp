@@ -5,6 +5,7 @@
 #include "wl/input.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 #include <sys/mman.h>
 #include <unistd.h>
@@ -191,6 +192,118 @@ namespace libliui::wl {
             },
     };
 
+    static const zwp_tablet_pad_v2_listener tablet_pad_listener{
+        .group =
+            [](void *d, zwp_tablet_pad_v2 *pad,
+               zwp_tablet_pad_group_v2 *group) {
+                self(d)->tablet_pad_group(pad, group);
+            },
+        .path = [](void *, zwp_tablet_pad_v2 *, const char *) {},
+        .buttons = [](void *, zwp_tablet_pad_v2 *, uint32_t) {},
+        .done = [](void *, zwp_tablet_pad_v2 *) {},
+        .button =
+            [](void *d, zwp_tablet_pad_v2 *pad, uint32_t time,
+               uint32_t button, uint32_t state) {
+                self(d)->tablet_pad_button(
+                    pad, time, button,
+                    state == ZWP_TABLET_PAD_V2_BUTTON_STATE_PRESSED);
+            },
+        .enter =
+            [](void *d, zwp_tablet_pad_v2 *pad, uint32_t, zwp_tablet_v2 *,
+               wl_surface *surface) {
+                self(d)->tablet_pad_enter(pad, surface);
+            },
+        .leave =
+            [](void *d, zwp_tablet_pad_v2 *pad, uint32_t,
+               wl_surface *surface) {
+                self(d)->tablet_pad_leave(pad, surface);
+            },
+        .removed =
+            [](void *d, zwp_tablet_pad_v2 *pad) {
+                self(d)->tablet_pad_removed(pad);
+            },
+    };
+
+    static const zwp_tablet_pad_group_v2_listener tablet_pad_group_listener{
+        .buttons =
+            [](void *d, zwp_tablet_pad_group_v2 *group,
+               struct wl_array *buttons) {
+                self(d)->tablet_pad_group_buttons(group, buttons);
+            },
+        .ring =
+            [](void *d, zwp_tablet_pad_group_v2 *group,
+               zwp_tablet_pad_ring_v2 *ring) {
+                self(d)->tablet_pad_group_ring(group, ring);
+            },
+        .strip =
+            [](void *d, zwp_tablet_pad_group_v2 *group,
+               zwp_tablet_pad_strip_v2 *strip) {
+                self(d)->tablet_pad_group_strip(group, strip);
+            },
+        .modes = [](void *, zwp_tablet_pad_group_v2 *, uint32_t) {},
+        .done = [](void *, zwp_tablet_pad_group_v2 *) {},
+        .mode_switch =
+            [](void *d, zwp_tablet_pad_group_v2 *group, uint32_t time,
+               uint32_t serial, uint32_t mode) {
+                self(d)->tablet_pad_group_mode_switch(group, time, serial,
+                                                     mode);
+            },
+        .dial =
+            [](void *d, zwp_tablet_pad_group_v2 *group,
+               zwp_tablet_pad_dial_v2 *dial) {
+                self(d)->tablet_pad_group_dial(group, dial);
+            },
+    };
+
+    static const zwp_tablet_pad_ring_v2_listener tablet_pad_ring_listener{
+        .source =
+            [](void *d, zwp_tablet_pad_ring_v2 *ring, uint32_t source) {
+                self(d)->tablet_pad_ring_source(ring, source);
+            },
+        .angle =
+            [](void *d, zwp_tablet_pad_ring_v2 *ring, wl_fixed_t degrees) {
+                self(d)->tablet_pad_ring_angle(ring, fx(degrees));
+            },
+        .stop =
+            [](void *d, zwp_tablet_pad_ring_v2 *ring) {
+                self(d)->tablet_pad_ring_stop(ring);
+            },
+        .frame =
+            [](void *d, zwp_tablet_pad_ring_v2 *ring, uint32_t time) {
+                self(d)->tablet_pad_ring_frame(ring, time);
+            },
+    };
+
+    static const zwp_tablet_pad_strip_v2_listener tablet_pad_strip_listener{
+        .source =
+            [](void *d, zwp_tablet_pad_strip_v2 *strip, uint32_t source) {
+                self(d)->tablet_pad_strip_source(strip, source);
+            },
+        .position =
+            [](void *d, zwp_tablet_pad_strip_v2 *strip, uint32_t position) {
+                self(d)->tablet_pad_strip_position(strip, position);
+            },
+        .stop =
+            [](void *d, zwp_tablet_pad_strip_v2 *strip) {
+                self(d)->tablet_pad_strip_stop(strip);
+            },
+        .frame =
+            [](void *d, zwp_tablet_pad_strip_v2 *strip, uint32_t time) {
+                self(d)->tablet_pad_strip_frame(strip, time);
+            },
+    };
+
+    static const zwp_tablet_pad_dial_v2_listener tablet_pad_dial_listener{
+        .delta =
+            [](void *d, zwp_tablet_pad_dial_v2 *dial, int32_t value120) {
+                self(d)->tablet_pad_dial_delta(dial, value120);
+            },
+        .frame =
+            [](void *d, zwp_tablet_pad_dial_v2 *dial, uint32_t time) {
+                self(d)->tablet_pad_dial_frame(dial, time);
+            },
+    };
+
     static const wl_keyboard_listener keyboard_listener{
         .keymap =
             [](void *d, wl_keyboard *, uint32_t, int32_t fd, uint32_t size) {
@@ -279,6 +392,7 @@ namespace libliui::wl {
 
     Input::~Input() {
         stop_repeat();
+        destroy_tablet_pads();
         for (auto &[tool, state] : tablet_tools_) {
             (void)state;
             zwp_tablet_tool_v2_destroy(tool);
@@ -374,6 +488,13 @@ namespace libliui::wl {
             std::erase_if(state.pending, [s](const TabletTool::Pending &entry) {
                 return entry.focus == s;
             });
+        }
+        for (auto &[pad, state] : tablet_pads_) {
+            (void)pad;
+            if (state.focus == s) {
+                state.focus = nullptr;
+                state.surface = nullptr;
+            }
         }
     }
 
@@ -837,8 +958,391 @@ namespace libliui::wl {
     }
 
     void Input::tablet_pad_added(zwp_tablet_pad_v2 *pad) {
-        if (pad != nullptr) {
-            zwp_tablet_pad_v2_destroy(pad);
+        if (pad == nullptr) {
+            return;
+        }
+        TabletPadState state;
+        state.id = next_tablet_pad_id_++;
+        if (tablet_pads_.try_emplace(pad, state).second) {
+            zwp_tablet_pad_v2_add_listener(pad, &tablet_pad_listener, this);
+        }
+    }
+
+    void Input::tablet_pad_removed(zwp_tablet_pad_v2 *pad) {
+        const auto pad_it = tablet_pads_.find(pad);
+        if (pad_it == tablet_pads_.end()) {
+            return;
+        }
+        for (auto it = tablet_pad_rings_.begin(); it != tablet_pad_rings_.end();) {
+            const auto group = tablet_pad_groups_.find(it->second.group);
+            if (group != tablet_pad_groups_.end() &&
+                group->second.pad == pad) {
+                zwp_tablet_pad_ring_v2_destroy(it->first);
+                it = tablet_pad_rings_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = tablet_pad_strips_.begin();
+             it != tablet_pad_strips_.end();) {
+            const auto group = tablet_pad_groups_.find(it->second.group);
+            if (group != tablet_pad_groups_.end() &&
+                group->second.pad == pad) {
+                zwp_tablet_pad_strip_v2_destroy(it->first);
+                it = tablet_pad_strips_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = tablet_pad_dials_.begin();
+             it != tablet_pad_dials_.end();) {
+            const auto group = tablet_pad_groups_.find(it->second.group);
+            if (group != tablet_pad_groups_.end() &&
+                group->second.pad == pad) {
+                zwp_tablet_pad_dial_v2_destroy(it->first);
+                it = tablet_pad_dials_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = tablet_pad_groups_.begin();
+             it != tablet_pad_groups_.end();) {
+            if (it->second.pad == pad) {
+                zwp_tablet_pad_group_v2_destroy(it->first);
+                it = tablet_pad_groups_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        tablet_pads_.erase(pad_it);
+        zwp_tablet_pad_v2_destroy(pad);
+    }
+
+    void Input::tablet_pad_group(zwp_tablet_pad_v2 *pad,
+                                 zwp_tablet_pad_group_v2 *group) {
+        if (group == nullptr) {
+            return;
+        }
+        const auto pad_it = tablet_pads_.find(pad);
+        if (pad_it == tablet_pads_.end()) {
+            zwp_tablet_pad_group_v2_destroy(group);
+            return;
+        }
+        TabletPadGroupState state;
+        state.pad = pad;
+        state.index = pad_it->second.next_group++;
+        if (tablet_pad_groups_.try_emplace(group, state).second) {
+            zwp_tablet_pad_group_v2_add_listener(
+                group, &tablet_pad_group_listener, this);
+        }
+    }
+
+    void Input::tablet_pad_button(zwp_tablet_pad_v2 *pad, uint32_t time,
+                                  uint32_t button, bool pressed) {
+        if (tablet_pads_.find(pad) == tablet_pads_.end()) {
+            return;
+        }
+        uint32_t group_index = 0;
+        uint32_t mode = 0;
+        for (const auto &[proxy, group] : tablet_pad_groups_) {
+            (void)proxy;
+            if (group.pad != pad) {
+                continue;
+            }
+            if (std::ranges::find(group.buttons, button) !=
+                group.buttons.end()) {
+                group_index = group.index;
+                mode = group.mode;
+                break;
+            }
+        }
+        TabletPadEvent event;
+        event.type = TabletPadEvent::Type::button;
+        event.group = group_index;
+        event.time = time;
+        event.button = button;
+        event.pressed = pressed;
+        event.mode = mode;
+        emit_tablet_pad(pad, event);
+    }
+
+    void Input::tablet_pad_enter(zwp_tablet_pad_v2 *pad, wl_surface *surface) {
+        const auto it = tablet_pads_.find(pad);
+        if (it == tablet_pads_.end()) {
+            return;
+        }
+        it->second.surface = surface;
+        it->second.focus = sink(surface);
+    }
+
+    void Input::tablet_pad_leave(zwp_tablet_pad_v2 *pad, wl_surface *surface) {
+        const auto it = tablet_pads_.find(pad);
+        if (it == tablet_pads_.end()) {
+            return;
+        }
+        if (it->second.surface == surface || surface == nullptr) {
+            it->second.surface = nullptr;
+            it->second.focus = nullptr;
+        }
+    }
+
+    void Input::tablet_pad_group_buttons(zwp_tablet_pad_group_v2 *group,
+                                         const wl_array *buttons) {
+        const auto it = tablet_pad_groups_.find(group);
+        if (it == tablet_pad_groups_.end() || buttons == nullptr ||
+            buttons->data == nullptr) {
+            return;
+        }
+        it->second.buttons.clear();
+        for (std::size_t offset = 0;
+             offset + sizeof(uint32_t) <= buttons->size;
+             offset += sizeof(uint32_t)) {
+            uint32_t value = 0;
+            std::memcpy(&value,
+                        static_cast<const char *>(buttons->data) + offset,
+                        sizeof(value));
+            it->second.buttons.push_back(value);
+        }
+    }
+
+    void Input::tablet_pad_group_mode_switch(zwp_tablet_pad_group_v2 *group,
+                                             uint32_t time, uint32_t serial,
+                                             uint32_t mode) {
+        const auto it = tablet_pad_groups_.find(group);
+        if (it == tablet_pad_groups_.end()) {
+            return;
+        }
+        it->second.mode = mode;
+        TabletPadEvent event;
+        event.type = TabletPadEvent::Type::mode_switch;
+        event.group = it->second.index;
+        event.time = time;
+        event.serial = serial;
+        event.mode = mode;
+        emit_tablet_pad(it->second.pad, event);
+    }
+
+    void Input::tablet_pad_group_ring(zwp_tablet_pad_group_v2 *group,
+                                      zwp_tablet_pad_ring_v2 *ring) {
+        if (ring == nullptr) {
+            return;
+        }
+        const auto it = tablet_pad_groups_.find(group);
+        if (it == tablet_pad_groups_.end()) {
+            zwp_tablet_pad_ring_v2_destroy(ring);
+            return;
+        }
+        TabletPadRingState state;
+        state.group = group;
+        state.control = it->second.next_ring++;
+        if (tablet_pad_rings_.try_emplace(ring, state).second) {
+            zwp_tablet_pad_ring_v2_add_listener(
+                ring, &tablet_pad_ring_listener, this);
+        }
+    }
+
+    void Input::tablet_pad_group_strip(zwp_tablet_pad_group_v2 *group,
+                                       zwp_tablet_pad_strip_v2 *strip) {
+        if (strip == nullptr) {
+            return;
+        }
+        const auto it = tablet_pad_groups_.find(group);
+        if (it == tablet_pad_groups_.end()) {
+            zwp_tablet_pad_strip_v2_destroy(strip);
+            return;
+        }
+        TabletPadStripState state;
+        state.group = group;
+        state.control = it->second.next_strip++;
+        if (tablet_pad_strips_.try_emplace(strip, state).second) {
+            zwp_tablet_pad_strip_v2_add_listener(
+                strip, &tablet_pad_strip_listener, this);
+        }
+    }
+
+    void Input::tablet_pad_group_dial(zwp_tablet_pad_group_v2 *group,
+                                      zwp_tablet_pad_dial_v2 *dial) {
+        if (dial == nullptr) {
+            return;
+        }
+        const auto it = tablet_pad_groups_.find(group);
+        if (it == tablet_pad_groups_.end()) {
+            zwp_tablet_pad_dial_v2_destroy(dial);
+            return;
+        }
+        TabletPadDialState state;
+        state.group = group;
+        state.control = it->second.next_dial++;
+        if (tablet_pad_dials_.try_emplace(dial, state).second) {
+            zwp_tablet_pad_dial_v2_add_listener(
+                dial, &tablet_pad_dial_listener, this);
+        }
+    }
+
+    void Input::tablet_pad_ring_source(zwp_tablet_pad_ring_v2 *ring,
+                                       uint32_t source) {
+        const auto it = tablet_pad_rings_.find(ring);
+        if (it == tablet_pad_rings_.end()) {
+            return;
+        }
+        it->second.source = source;
+        it->second.dirty = true;
+    }
+
+    void Input::tablet_pad_ring_angle(zwp_tablet_pad_ring_v2 *ring,
+                                      float degrees) {
+        const auto it = tablet_pad_rings_.find(ring);
+        if (it == tablet_pad_rings_.end()) {
+            return;
+        }
+        it->second.angle = degrees;
+        it->second.dirty = true;
+    }
+
+    void Input::tablet_pad_ring_stop(zwp_tablet_pad_ring_v2 *ring) {
+        const auto it = tablet_pad_rings_.find(ring);
+        if (it == tablet_pad_rings_.end()) {
+            return;
+        }
+        it->second.stop = true;
+        it->second.dirty = true;
+    }
+
+    void Input::tablet_pad_ring_frame(zwp_tablet_pad_ring_v2 *ring,
+                                      uint32_t time) {
+        const auto it = tablet_pad_rings_.find(ring);
+        if (it == tablet_pad_rings_.end()) {
+            return;
+        }
+        const auto group = tablet_pad_groups_.find(it->second.group);
+        if (!it->second.dirty || group == tablet_pad_groups_.end()) {
+            it->second.dirty = false;
+            it->second.stop = false;
+            return;
+        }
+        TabletPadEvent event;
+        event.type = TabletPadEvent::Type::ring;
+        event.group = group->second.index;
+        event.control = it->second.control;
+        event.time = time;
+        event.mode = group->second.mode;
+        event.source = it->second.source;
+        event.value = it->second.angle;
+        event.stop = it->second.stop;
+        emit_tablet_pad(group->second.pad, event);
+        it->second.dirty = false;
+        it->second.stop = false;
+    }
+
+    void Input::tablet_pad_strip_source(zwp_tablet_pad_strip_v2 *strip,
+                                        uint32_t source) {
+        const auto it = tablet_pad_strips_.find(strip);
+        if (it == tablet_pad_strips_.end()) {
+            return;
+        }
+        it->second.source = source;
+        it->second.dirty = true;
+    }
+
+    void Input::tablet_pad_strip_position(zwp_tablet_pad_strip_v2 *strip,
+                                          uint32_t position) {
+        const auto it = tablet_pad_strips_.find(strip);
+        if (it == tablet_pad_strips_.end()) {
+            return;
+        }
+        it->second.position =
+            std::clamp(static_cast<float>(position) / 65535.0f, 0.0f, 1.0f);
+        it->second.dirty = true;
+    }
+
+    void Input::tablet_pad_strip_stop(zwp_tablet_pad_strip_v2 *strip) {
+        const auto it = tablet_pad_strips_.find(strip);
+        if (it == tablet_pad_strips_.end()) {
+            return;
+        }
+        it->second.stop = true;
+        it->second.dirty = true;
+    }
+
+    void Input::tablet_pad_strip_frame(zwp_tablet_pad_strip_v2 *strip,
+                                       uint32_t time) {
+        const auto it = tablet_pad_strips_.find(strip);
+        if (it == tablet_pad_strips_.end()) {
+            return;
+        }
+        const auto group = tablet_pad_groups_.find(it->second.group);
+        if (!it->second.dirty || group == tablet_pad_groups_.end()) {
+            it->second.dirty = false;
+            it->second.stop = false;
+            return;
+        }
+        TabletPadEvent event;
+        event.type = TabletPadEvent::Type::strip;
+        event.group = group->second.index;
+        event.control = it->second.control;
+        event.time = time;
+        event.mode = group->second.mode;
+        event.source = it->second.source;
+        event.value = it->second.position;
+        event.stop = it->second.stop;
+        emit_tablet_pad(group->second.pad, event);
+        it->second.dirty = false;
+        it->second.stop = false;
+    }
+
+    void Input::tablet_pad_dial_delta(zwp_tablet_pad_dial_v2 *dial,
+                                      int32_t value120) {
+        const auto it = tablet_pad_dials_.find(dial);
+        if (it == tablet_pad_dials_.end()) {
+            return;
+        }
+        it->second.value120 += value120;
+        it->second.dirty = true;
+    }
+
+    void Input::tablet_pad_dial_frame(zwp_tablet_pad_dial_v2 *dial,
+                                      uint32_t time) {
+        const auto it = tablet_pad_dials_.find(dial);
+        if (it == tablet_pad_dials_.end()) {
+            return;
+        }
+        const auto group = tablet_pad_groups_.find(it->second.group);
+        if (!it->second.dirty || group == tablet_pad_groups_.end()) {
+            it->second.dirty = false;
+            it->second.value120 = 0;
+            return;
+        }
+        TabletPadEvent event;
+        event.type = TabletPadEvent::Type::dial;
+        event.group = group->second.index;
+        event.control = it->second.control;
+        event.time = time;
+        event.mode = group->second.mode;
+        event.value120 = it->second.value120;
+        emit_tablet_pad(group->second.pad, event);
+        it->second.dirty = false;
+        it->second.value120 = 0;
+    }
+
+    void Input::emit_tablet_pad(zwp_tablet_pad_v2 *pad,
+                                TabletPadEvent event) {
+        const auto it = tablet_pads_.find(pad);
+        if (it == tablet_pads_.end() || it->second.focus == nullptr) {
+            return;
+        }
+        event.pad = it->second.id;
+        it->second.focus->on_tablet_pad(event);
+    }
+
+    void Input::destroy_tablet_pads() {
+        std::vector<zwp_tablet_pad_v2 *> pads;
+        pads.reserve(tablet_pads_.size());
+        for (const auto &[pad, state] : tablet_pads_) {
+            (void)state;
+            pads.push_back(pad);
+        }
+        for (zwp_tablet_pad_v2 *pad : pads) {
+            tablet_pad_removed(pad);
         }
     }
 

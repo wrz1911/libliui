@@ -105,7 +105,10 @@
   逐点 cancel 与扣除 CSD margin 后的内容坐标；
   平板注入通过 `wl::Window::on_tablet` 发送 proximity_in 与 pressure，
   验证 C++ `TabletEvent` 的 tool id/type、serial、帧时间戳、压力/距离与
-  CSD margin 转换；真实 tablet-v2 协议路径、真实硬件与 pad 仍未端到端验证；
+  CSD margin 转换；另注入 `wl::Window::on_tablet_pad` 的
+  button/ring/mode_switch，验证 C++ `TabletPadEvent` 的
+  pad/group/control、mode/serial、source、角度与 stop；真实 tablet-v2
+  协议路径、真实硬件与真实 pad 设备仍未端到端验证；
   另在 KWin 虚拟会话中以 `WAYLAND_DEBUG=client` 确认客户端绑定
   `zwp_tablet_manager_v2`、创建 `zwp_tablet_seat_v2` 并在退出时销毁；
   通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成
@@ -294,9 +297,9 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 验证结果：退出码 0；公开 C++ 回调收到 pointer、key、focus、IME 事件，旧大小
 的回调表仍能创建窗口；注入的事件坐标按窗口内容区换算；cursor 非法值被拒绝；
 paste 回调收到异步结果（本次为空剪贴板）。该测试使用内部窗口注入事件，不经过
-真实合成器的鼠标/键盘设备；注入的连续左键按下依次产生 click_count
-1/2/3/4/1/1，double_click 与计数一致；真实设备测试仍待公共 UI demo 完成后
-补充。
+真实合成器的鼠标/键盘设备（另含 tablet pad 公共回调注入）；注入的连续左键
+按下依次产生 click_count 1/2/3/4/1/1，double_click 与计数一致；真实设备
+测试仍待公共 UI demo 完成后补充。
 
 同一白盒输入测试在 KWin 虚拟输出配置 `scale=1.5` 下以 `--require-wayland`
 运行，退出码 0；窗口和注入事件的逻辑坐标路径未因分数缩放改变。

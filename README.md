@@ -202,9 +202,9 @@
 - UI 输入适配器：`ui::PointerInput` 与 `ui::TabletPointer` 把指针/数位板
   事件转换为 FrameInput；取消 release 不点击，数位板压力进入
   `FrameInput.pressure`；预览已接入鼠标和数位板回调；
-- 数位板：绑定 `tablet-v2`，按 tool 的 frame 缓冲并统一时间戳，公开 C/C++
-  回调携带 tool、压力/距离/倾斜/旋转/slider/wheel/button；pad 与 UI 笔
-  输入映射待补；
+- 数位板：绑定 `tablet-v2`，tool 按 frame 缓冲、pad/group/ring/strip/dial
+  按各自 frame 缓冲；公开 C/C++ 回调携带 tool 压力和 pad 按钮/mode/
+  ring/strip/dial 值；UI 笔输入映射已接入；
 - 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
   鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；

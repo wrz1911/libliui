@@ -194,6 +194,8 @@
 - [x] 数位板 tool 输入（tablet-v2）：绑定 manager/seat，跟踪 tablet/tool，
   事件按 tool frame 缓冲并共享时间戳，公开 C/C++ 回调携带压力/距离/倾斜/
   旋转/slider/wheel/button 与 tool id/type；
+- [x] 数位板 pad 输入（tablet-v2）：pad/group/ring/strip/dial 生命周期与
+  公开 C/C++ 回调，ring/strip/dial frame 缓冲，pad removed 清理子对象；
 - [x] UI 触控映射：`ui::TouchPointer` 单指指针按压/拖拽/释放与取消不点击，
   第二指切换双指滚动并在全部抬起后恢复指针；`ui.input` 覆盖 tap/drag/
   cancel/双指滚动；
@@ -203,7 +205,7 @@
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，
   模态/菜单打开取消活动按压；docs/INPUT-STATE.md；
 - [ ] 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端；
-- [ ] 数位板 pad 与拖放；
+- [ ] 拖放；
 - [x] bidi 光标亲和：previous/next run 映射、命中双亲和、TextEdit 端点
   亲和保存；
 - [x] bidi 方向键视觉移动：`step_visual` 按视觉 grapheme 序列步进并携带

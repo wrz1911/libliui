@@ -722,6 +722,15 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：数位板 pad（tablet-v2）：Input 绑定 pad/group/ring/strip/dial
+  生命周期；pad enter/leave 选择 route surface；button 按 group 的 buttons
+  表归组；group mode_switch 更新当前 mode；ring/strip/dial 在各自 frame
+  统一时间戳后分发；公开 C/C++ `tablet_pad` 回调与 ABI 快照追加
+  pad/group/control、button、mode、source、ring 角度、strip 归一位置、
+  dial value120 与 stop；pad removed 先销毁 ring/strip/dial/group 再销毁
+  pad。`core.input_wayland` 注入 button/ring/mode_switch 验证公开转换；
+  `--require-wayland` 在 KWin 虚拟会话通过。真实 pad 硬件与协议端到端尚
+  未验证。CTest 仍 dev 17 项、static 19 项。
 - 2026-12-17：AT-SPI Text ScrollSubstringTo/ToPoint：桥接新增
   `text_scroll_fd`/`TextScrollRequest`，校验 text_field/text_area、转换 UTF-8
   字节范围，ToPoint 用 window/parent 坐标（screen 返回 false），队列交给
@@ -1005,6 +1014,16 @@
   - AT-SPI 文档确认 ToPoint 的坐标类型可以是 screen/window/parent：
     [Atspi.Text.scroll_substring_to_point](https://valadoc.org/atspi-2/Atspi.Text.scroll_substring_to_point.html#1)；
     本项目保留 parent 换算，不承诺 screen。
+- 补充（Round 78，tablet pad 客户端经验）：
+  - KWin 的
+    [pad groups/modes 修正记录](https://invent.kde.org/plasma/kwin/-/commit/7abbddd5e3fa70a31e9736c24cba1a784e35e55e)
+    指出一个 pad 可有多个 group，每个 group 是按钮/ring/strip 的子集并有
+    多个 mode；本项目不能只跟踪首组，因此按 pad/group/control 索引保存
+    button 表与当前 mode，并在事件中携带它们。
+  - tablet-v2 协议规定 pad 的 removed 事件后客户端必须销毁所有 ring、
+    strip、group，再销毁 pad 自身：
+    [tablet-v2.xml](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blame/9ac1a0977eea1b2f525e375089131f7d696a74ee/stable/tablet/tablet-v2.xml?page=2#1)；
+    本项目按该顺序清理代理。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

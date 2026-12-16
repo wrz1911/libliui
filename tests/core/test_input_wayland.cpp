@@ -29,6 +29,8 @@ using libliui::core::PointerEvent;
 using libliui::core::PointerEventType;
 using libliui::core::TabletEvent;
 using libliui::core::TabletEventType;
+using libliui::core::TabletPadEvent;
+using libliui::core::TabletPadEventType;
 using libliui::core::TabletToolType;
 using libliui::core::TextInputEvent;
 using libliui::core::TextInputState;
@@ -56,6 +58,7 @@ struct Captured {
     std::vector<PointerEvent> pointers;
     std::vector<TouchEvent> touches;
     std::vector<TabletEvent> tablets;
+    std::vector<TabletPadEvent> tablet_pads;
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
     std::vector<bool> focus;
@@ -167,6 +170,29 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     tablet.distance = 0.25f;
     window.on_tablet(tablet);
 
+    libliui::wl::TabletPadEvent pad{};
+    pad.type = libliui::wl::TabletPadEvent::Type::button;
+    pad.pad = 9;
+    pad.group = 1;
+    pad.control = 2;
+    pad.time = 4600;
+    pad.button = 3;
+    pad.pressed = true;
+    pad.mode = 1;
+    window.on_tablet_pad(pad);
+    pad.type = libliui::wl::TabletPadEvent::Type::ring;
+    pad.time = 4601;
+    pad.control = 0;
+    pad.source = 1;
+    pad.value = 45.0f;
+    pad.stop = true;
+    window.on_tablet_pad(pad);
+    pad.type = libliui::wl::TabletPadEvent::Type::mode_switch;
+    pad.time = 4602;
+    pad.serial = 801;
+    pad.mode = 2;
+    window.on_tablet_pad(pad);
+
     if (context->cpp_window != nullptr) {
         TextInputState state;
         state.enabled = true;
@@ -237,6 +263,9 @@ int main(int argc, char **argv) {
     };
     callbacks.tablet = [&](const TabletEvent &event) {
         captured.tablets.push_back(event);
+    };
+    callbacks.tablet_pad = [&](const TabletPadEvent &event) {
+        captured.tablet_pads.push_back(event);
     };
     callbacks.key = [&](const KeyEvent &event) {
         captured.keys.push_back(KeyRecord{
@@ -419,6 +448,23 @@ int main(int argc, char **argv) {
               pressure.tool == 42 && pressure.time == 4500 &&
               std::abs(pressure.pressure - 0.5f) < 0.01f &&
               std::abs(pressure.distance - 0.25f) < 0.01f);
+    }
+
+    CHECK(captured.tablet_pads.size() == 3);
+    if (captured.tablet_pads.size() == 3) {
+        const auto &button = captured.tablet_pads[0];
+        CHECK(button.type == TabletPadEventType::button && button.pad == 9 &&
+              button.group == 1 && button.control == 2 &&
+              button.time == 4600 && button.button == 3 &&
+              button.pressed && button.mode == 1);
+        const auto &ring = captured.tablet_pads[1];
+        CHECK(ring.type == TabletPadEventType::ring && ring.pad == 9 &&
+              ring.time == 4601 && ring.control == 0 && ring.source == 1 &&
+              std::abs(ring.value - 45.0f) < 0.01f && ring.stop);
+        const auto &mode = captured.tablet_pads[2];
+        CHECK(mode.type == TabletPadEventType::mode_switch &&
+              mode.pad == 9 && mode.time == 4602 && mode.serial == 801 &&
+              mode.mode == 2);
     }
 
 #undef CHECK

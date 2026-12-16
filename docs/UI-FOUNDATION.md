@@ -158,7 +158,13 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   `libliui_core_window_callbacks.tablet` 与 C++ `Callbacks::tablet`；事件含
   tool id/type、serial、窗口内容坐标、压力/距离/倾斜/旋转/slider/wheel/
   button；若 compositor 在已有 focus 时直接发 proximity_in，先向旧 focus
-  补 proximity_out。pad（ring/strip/dial）待补；
+  补 proximity_out；
+- 数位板 pad：绑定 pad/group/ring/strip/dial；pad enter/leave 决定事件
+  路由的 surface；ring/strip/dial 的轴与 stop 事件在各自 frame 统一时间
+  戳后分发，mode_switch 携带 mode/serial，button 找所属 group；公开
+  `libliui_core_window_callbacks.tablet_pad` 与 C++ `Callbacks::tablet_pad`
+  暴露 pad/group/control 索引与各控制值；pad removed 按协议先销毁
+  ring/strip/dial/group 再销毁 pad；
 - UI 指针/数位板适配器：`ui::PointerInput` 将 enter/leave、按放、滚轮与
   动作为 `FrameInput` 字段/动作；取消的 release 会放弃待处理 press 并
   清除 left_down，不合成点击；`ui::TabletPointer` 将 proximity、tip、
@@ -175,8 +181,8 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - 点击阈值系统设置；
-- 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端验证、数位板与
-  拖放；
+- 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 与数位板硬件端到端
+  验证、拖放；
 
 ## 5. 文本语义（第一批）
 

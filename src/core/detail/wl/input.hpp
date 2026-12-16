@@ -95,6 +95,28 @@ namespace libliui::wl {
         bool pressed = false;
     };
 
+    struct TabletPadEvent {
+        enum class Type {
+            button,
+            ring,
+            strip,
+            dial,
+            mode_switch,
+        } type = Type::button;
+        uint64_t pad = 0;
+        uint32_t group = 0;
+        uint32_t control = 0;
+        uint32_t time = 0;
+        uint32_t serial = 0;
+        uint32_t button = 0;
+        bool pressed = false;
+        uint32_t mode = 0;
+        uint32_t source = 0;
+        float value = 0;
+        int32_t value120 = 0;
+        bool stop = false;
+    };
+
     struct KeyEvent {
         uint32_t keysym = 0;
         std::string text; // UTF-8 the key produces; empty for control keys
@@ -129,6 +151,7 @@ namespace libliui::wl {
         virtual void on_pointer(const PointerEvent &) = 0;
         virtual void on_touch(const TouchEvent &) {}
         virtual void on_tablet(const TabletEvent &) {}
+        virtual void on_tablet_pad(const TabletPadEvent &) {}
         virtual void on_key(const KeyEvent &) {}
         virtual void on_keyboard_focus(bool) {}
         virtual void on_text_input(const TextInputEvent &) {}
@@ -200,6 +223,41 @@ namespace libliui::wl {
                                 uint32_t button, bool pressed);
         void tablet_tool_frame(zwp_tablet_tool_v2 *tool, uint32_t time);
         void tablet_pad_added(zwp_tablet_pad_v2 *pad);
+        void tablet_pad_removed(zwp_tablet_pad_v2 *pad);
+        void tablet_pad_group(zwp_tablet_pad_v2 *pad,
+                              zwp_tablet_pad_group_v2 *group);
+        void tablet_pad_button(zwp_tablet_pad_v2 *pad, uint32_t time,
+                               uint32_t button, bool pressed);
+        void tablet_pad_enter(zwp_tablet_pad_v2 *pad, wl_surface *surface);
+        void tablet_pad_leave(zwp_tablet_pad_v2 *pad, wl_surface *surface);
+        void tablet_pad_group_buttons(zwp_tablet_pad_group_v2 *group,
+                                      const wl_array *buttons);
+        void tablet_pad_group_mode_switch(zwp_tablet_pad_group_v2 *group,
+                                          uint32_t time, uint32_t serial,
+                                          uint32_t mode);
+        void tablet_pad_group_ring(zwp_tablet_pad_group_v2 *group,
+                                   zwp_tablet_pad_ring_v2 *ring);
+        void tablet_pad_group_strip(zwp_tablet_pad_group_v2 *group,
+                                    zwp_tablet_pad_strip_v2 *strip);
+        void tablet_pad_group_dial(zwp_tablet_pad_group_v2 *group,
+                                   zwp_tablet_pad_dial_v2 *dial);
+        void tablet_pad_ring_source(zwp_tablet_pad_ring_v2 *ring,
+                                    uint32_t source);
+        void tablet_pad_ring_angle(zwp_tablet_pad_ring_v2 *ring,
+                                   float degrees);
+        void tablet_pad_ring_stop(zwp_tablet_pad_ring_v2 *ring);
+        void tablet_pad_ring_frame(zwp_tablet_pad_ring_v2 *ring, uint32_t time);
+        void tablet_pad_strip_source(zwp_tablet_pad_strip_v2 *strip,
+                                     uint32_t source);
+        void tablet_pad_strip_position(zwp_tablet_pad_strip_v2 *strip,
+                                       uint32_t position);
+        void tablet_pad_strip_stop(zwp_tablet_pad_strip_v2 *strip);
+        void tablet_pad_strip_frame(zwp_tablet_pad_strip_v2 *strip,
+                                    uint32_t time);
+        void tablet_pad_dial_delta(zwp_tablet_pad_dial_v2 *dial,
+                                   int32_t value120);
+        void tablet_pad_dial_frame(zwp_tablet_pad_dial_v2 *dial,
+                                   uint32_t time);
         void keymap(int fd, uint32_t size);
         void key_enter(wl_surface *s, uint32_t serial);
         void key_leave();
@@ -258,6 +316,51 @@ namespace libliui::wl {
         std::map<zwp_tablet_tool_v2 *, TabletTool> tablet_tools_;
         std::map<zwp_tablet_v2 *, bool> tablets_;
         uint64_t next_tablet_tool_id_ = 1;
+        struct TabletPadState {
+            uint64_t id = 0;
+            wl_surface *surface = nullptr;
+            SurfaceSink *focus = nullptr;
+            uint32_t next_group = 0;
+        };
+        struct TabletPadGroupState {
+            zwp_tablet_pad_v2 *pad = nullptr;
+            uint32_t index = 0;
+            uint32_t mode = 0;
+            std::vector<uint32_t> buttons;
+            uint32_t next_ring = 0;
+            uint32_t next_strip = 0;
+            uint32_t next_dial = 0;
+        };
+        struct TabletPadRingState {
+            zwp_tablet_pad_group_v2 *group = nullptr;
+            uint32_t control = 0;
+            uint32_t source = 0;
+            float angle = 0;
+            bool stop = false;
+            bool dirty = false;
+        };
+        struct TabletPadStripState {
+            zwp_tablet_pad_group_v2 *group = nullptr;
+            uint32_t control = 0;
+            uint32_t source = 0;
+            float position = 0;
+            bool stop = false;
+            bool dirty = false;
+        };
+        struct TabletPadDialState {
+            zwp_tablet_pad_group_v2 *group = nullptr;
+            uint32_t control = 0;
+            int32_t value120 = 0;
+            bool dirty = false;
+        };
+        void emit_tablet_pad(zwp_tablet_pad_v2 *pad, TabletPadEvent event);
+        void destroy_tablet_pads();
+        std::map<zwp_tablet_pad_v2 *, TabletPadState> tablet_pads_;
+        std::map<zwp_tablet_pad_group_v2 *, TabletPadGroupState> tablet_pad_groups_;
+        std::map<zwp_tablet_pad_ring_v2 *, TabletPadRingState> tablet_pad_rings_;
+        std::map<zwp_tablet_pad_strip_v2 *, TabletPadStripState> tablet_pad_strips_;
+        std::map<zwp_tablet_pad_dial_v2 *, TabletPadDialState> tablet_pad_dials_;
+        uint64_t next_tablet_pad_id_ = 1;
         std::array<float, 2> axis_{};
         std::array<int, 2> axis120_{};
         std::array<int, 2> axis_discrete_{};

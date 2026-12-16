@@ -167,6 +167,41 @@ typedef struct libliui_core_tablet_event {
     bool pressed;
 } libliui_core_tablet_event;
 
+typedef enum libliui_core_tablet_pad_event_type {
+    LIBLIUI_CORE_TABLET_PAD_BUTTON = 0,
+    LIBLIUI_CORE_TABLET_PAD_RING,
+    LIBLIUI_CORE_TABLET_PAD_STRIP,
+    LIBLIUI_CORE_TABLET_PAD_DIAL,
+    LIBLIUI_CORE_TABLET_PAD_MODE_SWITCH
+} libliui_core_tablet_pad_event_type;
+
+/*
+ * Graphics-tablet pad event (zwp_tablet_pad_v2 and its groups/rings/strips/
+ * dials). pad is a stable id; group/control are zero-based indices assigned in
+ * event order. BUTTON uses button as the zero-based pad button index.
+ * MODE_SWITCH carries serial and the new mode; all group events carry the
+ * current group mode. Ring uses value as degrees, strip uses value normalized
+ * to 0..1, and dial uses value120 as the delta; source is the raw tablet-v2
+ * source enum. stop is set for ring/strip stop events. The event is valid only
+ * during the callback.
+ */
+typedef struct libliui_core_tablet_pad_event {
+    uint32_t struct_size; /* sizeof(libliui_core_tablet_pad_event) */
+    uint32_t type;        /* libliui_core_tablet_pad_event_type */
+    uint64_t pad;         /* stable pad id */
+    uint32_t group;
+    uint32_t control;
+    uint32_t time;
+    uint32_t serial;      /* MODE_SWITCH */
+    uint32_t button;      /* BUTTON: zero-based pad button index */
+    bool pressed;
+    uint32_t mode;
+    uint32_t source;
+    float value;
+    int32_t value120;
+    bool stop;
+} libliui_core_tablet_pad_event;
+
 /*
  * Key event. keysym is an xkbcommon keysym value. text is the UTF-8 text the
  * key produces, or NULL/0 for control keys. The event and text are valid only
