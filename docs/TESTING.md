@@ -78,10 +78,10 @@
 ## 7. 当前已实现测试（2026-12-16）
 
 - `core.c_abi`：用 C11 编译公共 C 头，检查版本、错误字符串、headless
-  Application 的参数校验、Wayland 未实现错误、`post` → `run` → `stop` 流程和
-  重复 run/完成后的错误；
-- `core.cpp_application`：C++26 封装、`std::expected` 错误路径、跨线程 post
-  唤醒、完成后 post 返回无效状态；
+  Application 的参数校验、无 Wayland 会话时返回平台错误、headless 下创建窗口
+  返回不支持、`post` → `run` → `stop` 流程和重复 run/完成后的错误；
+- `core.cpp_application`：C++26 `Application`/`Window` 封装、`std::expected`
+  错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`；尚未实现自动 ABI diff。
@@ -97,7 +97,7 @@ chmod 700 "$tmp/run"
 cat > "$tmp/session.sh" <<'EOF'
 #!/bin/sh
 set -u
-/path/to/build/libliui_wayland_text_demo --quit-after-ms 7000 --capture /tmp/shot.ppm
+/path/to/build/libliui_wayland_text_public_demo --quit-after-ms 7000
 EOF
 chmod +x "$tmp/session.sh"
 dbus-run-session -- env XDG_RUNTIME_DIR="$tmp/run" \
@@ -108,8 +108,14 @@ dbus-run-session -- env XDG_RUNTIME_DIR="$tmp/run" \
   --exit-with-session "$tmp/session.sh"
 ```
 
-验证结果：演示退出码 0；会话内 `spectacle` 截图确认窗口真实显示；Vulkan 交换链
-回读得到 960×600 图像，含 Obsidian/Paper 两个面板和中文文本。截图保存在
+验证结果：公开 C ABI 演示与 C++26 封装演示均退出码 0；会话内 `spectacle`
+截图确认窗口真实显示，渲染 Obsidian/Paper 两个面板和中文文本。截图保存在
 [`images/stage1-wayland-window.png`](images/stage1-wayland-window.png)。
 KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wayland 会话中
 可直接运行演示程序。该烟测尚未接入 CTest。
+
+同一会话可用 C++26 封装演示做同样验证：
+
+```sh
+/path/to/build/libliui_wayland_text_cpp_demo --quit-after-ms 7000
+```

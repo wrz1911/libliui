@@ -2,6 +2,7 @@
 #include <thread>
 
 #include "libliui/core/application.hpp"
+#include "libliui/core/window.hpp"
 
 namespace {
 
@@ -24,17 +25,27 @@ void stop_task(void *userdata) {
 int main() {
     using libliui::core::Application;
     using libliui::core::Backend;
+    using libliui::core::Window;
 
-    auto unsupported = Application::create(Backend::Wayland);
-    CHECK(!unsupported.has_value());
-    if (!unsupported.has_value()) {
-        CHECK(unsupported.error().code == LIBLIUI_RESULT_UNSUPPORTED);
+    auto wayland = Application::create(Backend::Wayland);
+    CHECK(!wayland.has_value());
+    if (!wayland.has_value()) {
+        CHECK(wayland.error().code == LIBLIUI_RESULT_PLATFORM);
     }
 
     auto application = Application::create(Backend::Headless);
     CHECK(application.has_value());
     if (!application.has_value()) {
         return 1;
+    }
+
+    auto headless_window = Window::create(
+        *application,
+        Window::Options{.width = 640, .height = 480, .title = "test"},
+        {});
+    CHECK(!headless_window.has_value());
+    if (!headless_window.has_value()) {
+        CHECK(headless_window.error().code == LIBLIUI_RESULT_UNSUPPORTED);
     }
 
     libliui_core_application *raw = application->native_handle();

@@ -3,6 +3,7 @@
 
 #include "libliui/core/application.h"
 #include "libliui/core/version.h"
+#include "libliui/core/window.h"
 
 static int failures;
 
@@ -47,7 +48,7 @@ int main(void) {
     desc.backend = 999;
     CHECK(libliui_core_application_create(&desc, &app) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     desc.backend = LIBLIUI_CORE_BACKEND_WAYLAND;
-    CHECK(libliui_core_application_create(&desc, &app) == LIBLIUI_RESULT_UNSUPPORTED);
+    CHECK(libliui_core_application_create(&desc, &app) == LIBLIUI_RESULT_PLATFORM);
     CHECK(app == NULL);
 
     desc.backend = LIBLIUI_CORE_BACKEND_HEADLESS;
@@ -56,6 +57,14 @@ int main(void) {
     if (app == NULL) {
         return 1;
     }
+
+    libliui_core_window *window = NULL;
+    libliui_core_window_desc window_desc = {0};
+    window_desc.struct_size = sizeof(window_desc);
+    window_desc.width = 640;
+    window_desc.height = 480;
+    CHECK(libliui_core_window_create(app, &window_desc, NULL, &window) == LIBLIUI_RESULT_UNSUPPORTED);
+    CHECK(window == NULL);
 
     marked = 0;
     CHECK(libliui_core_application_post(app, mark_task, &marked) == LIBLIUI_RESULT_OK);

@@ -1,6 +1,7 @@
 # 路线图
 
-> 状态：阶段 0 完成，阶段 1 进行中。按依赖关系推进，不设时间表。
+> 状态：阶段 0 完成；阶段 1 退出条件已满足。公开输入/IME/剪贴板 ABI 和自动
+> 图形回归作为阶段 2 前置项继续补齐。按依赖关系推进，不设时间表。
 
 ## 阶段 0：设计与归属（完成）
 
@@ -8,7 +9,7 @@
 - 冻结公共 API/ABI 的基线、命名、模块边界和平台约束；
 - 补齐 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 中启动实现前必须确认的项。
 
-## 阶段 1：库层骨架（进行中）
+## 阶段 1：库层骨架（退出条件已满足）
 
 - [x] 建立 CMake/Clang 23/C++26 构建，强制 Linux/x86-64-v3/libstdc++；
 - [x] 实现 `libliui_core` 的版本/错误 C ABI、sd-event 运行时、headless 后端、
@@ -16,8 +17,12 @@
 - [x] 内部实现从 Lyren 固定提交提取 Wayland 窗口、Vulkan 1.3 渲染、
   HarfBuzz/FreeType/Fontconfig 文本和 Painter，并用自研 sd-event Loop 驱动；
 - [x] 原生窗口演示在 KWin 虚拟 Wayland 会话中显示并渲染中文文本（见截图）；
-- [ ] 将内部 Window、Canvas、Input、文本编辑接口封装为公共 `libliui_core` C ABI；
-- [ ] 用公开 ABI 提供最小 demo，并补上自动图形/ABI 回归。
+- [x] 将窗口与 Canvas 基础封装为公共 `libliui_core` C ABI，并补 C++26
+  `Application`/`Window`/`Canvas` 封装；
+- [x] 提供只链接公开 `libliui::core` 的 C 演示和 C++ 演示，在 KWin 虚拟会话中
+  验证窗口显示和中文文本；
+- [ ] 公开输入/IME/剪贴板回调、完整 Canvas 绘制接口；
+- [ ] 自动图形/ABI 回归。
 
 **退出条件**：Linux Wayland 会话中能显示窗口并渲染中文文本；headless 与 ABI
 检查通过；不引入 X11、旧框架或未登记依赖。

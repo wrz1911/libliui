@@ -135,13 +135,24 @@ libliui_core_application_destroy
 libliui_core_application_run
 libliui_core_application_stop
 libliui_core_application_post
+libliui_core_window_create
+libliui_core_window_destroy
+libliui_core_window_request_frame
+libliui_core_window_set_title
+libliui_core_canvas_get_size
+libliui_core_canvas_fill_rect
+libliui_core_canvas_draw_text
 ```
 
 - Linux 共享库使用版本脚本只导出 `libliui_core_*` 符号；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
+- 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
+  `struct_size`）；Window/Canvas 的 C++26 封装为 `libliui::core::Window` 与
+  `libliui::core::Canvas`，底层仍调用 C ABI；
 - `libliui_result` 在编译期固定为 32 位；
-- headless 后端使用 `sd-event`；Wayland 枚举已预留，但当前返回
-  `LIBLIUI_RESULT_UNSUPPORTED`；
+- 公开层的 headless 与 Wayland 后端均已接入，`sd-event` 是内部事件循环；
+  无 Wayland 会话时创建应用返回 `LIBLIUI_RESULT_PLATFORM`；
+- Window 和 Canvas 句柄在对应回调生命期内有效；Canvas 只能在帧回调内使用；
 - C++26 封装是头文件，不承诺 C++ 二进制 ABI；
 - 当前 ABI 基线为 0.1.0，正式 1.0 前仍按本文件的兼容性规则处理，删除/重排
   已有 ABI 需要提升 major 并提供迁移说明。

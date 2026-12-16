@@ -1,11 +1,11 @@
 # libliui（离为火）
 
-> **状态：阶段 1 内部实现已验证，公开窗口 ABI 仍待封装。**
+> **状态：阶段 1 库层退出条件已满足。**
 >
 > libliui 是从 Lyren（弦间）的自研 GUI 架构中提炼、重新设计公共边界的原生
-> C++26 GUI 库。当前已完成 `libliui_core` 的版本/错误、headless
-> `Application`、sd-event 运行时，以及内部的 Wayland/Vulkan/文本栈和原生窗口
-> 演示；`libliui_ui` 和公开 Window/Canvas ABI 尚未实现。
+> C++26 GUI 库。当前 `libliui_core` 已有 headless 与 Wayland 后端、公开
+> Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
+> 渲染；公开输入/IME/剪贴板回调和 `libliui_ui` 尚未实现。
 
 ## 定位
 
@@ -36,22 +36,25 @@
 **公开库 `libliui_core`**
 
 - 共享库，C ABI + 头文件式 C++26 封装；
-- 已公开：`libliui_core_get_version`、`libliui_core_result_message`、
-  `libliui_core_application_create/destroy/run/stop/post`；
-- headless 后端使用 systemd `sd-event` + eventfd，支持从任意线程 post/stop；
-  `Backend::Wayland` 已保留，但公开 `Application` 的 Wayland 分支尚未接入；
+- Application：`create/destroy/run/stop/post`；后端支持 `Headless` 与
+  `Wayland`，内部由 systemd `sd-event` 统一驱动，支持跨线程 post 和 stop；
+- Window：`create/destroy/request_frame/set_title`，带帧回调和关闭回调；
+- Canvas：在帧回调内有效的 `get_size`、`fill_rect`、`draw_text`；
+- C++26 封装：`Application`、`Window`、`Canvas` 以及 `Error`/`std::expected`；
 - 共享库只导出 `libliui_core_*` 符号；C ABI 头用 C11 编译测试，C++26 封装
   用 Clang 测试；安装导出 `libliui::core`。
 
-**内部实现 `libliui_core_internal`（尚不安装、不属于公共 ABI）**
+**内部实现 `libliui_core_internal`（静态库，不单独安装）**
 
 - 从 Lyren 固定提交提取的 Wayland、Vulkan、HarfBuzz/FreeType/Fontconfig 文本
   和 Painter，清单见
   [`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)；
 - 本项目用 systemd `sd-event` 重写的事件循环；
-- 原生窗口演示程序 `libliui_wayland_text_demo`，已在 KWin 虚拟 Wayland 会话中
+- 链接进公开 `libliui_core`，不导出内部符号；
+- C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
+  `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：把内部 Window/Canvas/Input/文本接口稳定地封装成公共 C ABI，
+- 尚未完成：公开输入/IME/剪贴板回调、完整 Canvas 绘制接口、自动图形回归，
   以及 `libliui_ui`、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
@@ -67,10 +70,11 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-在现有 Wayland 会话中运行演示（窗口打开后可用 Escape 退出）：
+在现有 Wayland 会话中运行公开 API 演示：
 
 ```sh
-./build/libliui_wayland_text_demo --quit-after-ms 5000
+./build/libliui_wayland_text_public_demo --quit-after-ms 5000
+./build/libliui_wayland_text_cpp_demo --quit-after-ms 5000
 ```
 
 当前唯一验收环境是 Arch Linux rolling + Clang 23+ + C++26 + libstdc++ +

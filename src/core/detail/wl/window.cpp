@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <span>
+#include <stdexcept>
 
 #include "core/log.hpp"
 #include "wl/display.hpp"
@@ -73,7 +74,7 @@ namespace libliui::wl {
         while (!needs_ack_) {
             if (wl_display_dispatch(display_.display) < 0) {
                 log::error("Wayland connection lost");
-                std::exit(1);
+                throw std::runtime_error("libliui: Wayland connection lost while creating window");
             }
         }
     }

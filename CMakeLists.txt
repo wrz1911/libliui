@@ -159,11 +159,23 @@ add_wayland_protocols(libliui_core_internal
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
 add_shaders(libliui_core_internal shaders/ui.vert shaders/ui.frag)
 
-add_executable(libliui_wayland_text_demo examples/wayland-text/main.cpp)
-target_link_libraries(libliui_wayland_text_demo PRIVATE libliui_core_internal)
-target_compile_options(libliui_wayland_text_demo PRIVATE
+# Public library: the C ABI wrappers use the extracted internal implementation.
+target_sources(libliui_core PRIVATE
+    src/core/window.cpp
+    src/core/canvas.cpp)
+target_include_directories(libliui_core PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+target_link_libraries(libliui_core PRIVATE libliui_core_internal)
+target_compile_options(libliui_core PRIVATE
     -Wno-missing-field-initializers
-    -Wno-keyword-macro)
+    -Wno-keyword-macro
+    -Wno-c23-extensions)
+
+add_executable(libliui_wayland_text_public_demo examples/wayland-text-public/main.c)
+target_link_libraries(libliui_wayland_text_public_demo PRIVATE libliui_core Threads::Threads)
+
+add_executable(libliui_wayland_text_cpp_demo examples/wayland-text-cpp/main.cpp)
+target_link_libraries(libliui_wayland_text_cpp_demo PRIVATE libliui_core Threads::Threads)
 
 install(TARGETS libliui_core
     EXPORT libliuiTargets

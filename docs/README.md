@@ -1,6 +1,6 @@
 # libliui 文档
 
-本目录是 `libliui` 的设计基线。当前阶段 0 已完成，阶段 1 库层实现进行中；
+本目录是 `libliui` 的设计基线。当前阶段 0 已完成，阶段 1 退出条件已满足；
 文档中的
 “用户决定”“Agent 决定”“继承自 Lyren”分别标明来源，实现阶段仍需补齐的
 细节进入 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。

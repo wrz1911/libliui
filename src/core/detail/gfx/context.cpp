@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdlib>
 #include <fstream>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -158,7 +159,7 @@ namespace libliui::gfx {
         }
         if (!physical) {
             log::error("no Vulkan 1.3 device can present to this Wayland display with dynamic rendering, shader demote, buffer device address and descriptor indexing");
-            std::exit(1);
+            throw std::runtime_error("libliui: no suitable Vulkan 1.3 device");
         }
         vkGetPhysicalDeviceMemoryProperties(physical, &mem_props_);
 

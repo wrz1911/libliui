@@ -1,0 +1,74 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <thread>
+#include <unordered_map>
+
+#include "core/loop.hpp"
+#include "gfx/context.hpp"
+#include "gfx/renderer.hpp"
+#include "text/atlas.hpp"
+#include "text/fonts.hpp"
+#include "text/shaper.hpp"
+#include "wl/display.hpp"
+#include "wl/window.hpp"
+
+#include "libliui/core/application.h"
+#include "libliui/core/canvas.h"
+#include "libliui/core/window.h"
+
+namespace libliui::ui {
+class Painter;
+}
+
+struct WaylandState {
+    libliui::wl::Display display;
+    libliui::gfx::Context gpu;
+    libliui::gfx::Renderer renderer;
+    libliui::text::Fonts fonts;
+    libliui::text::Shaper shaper;
+    libliui::text::Atlas atlas;
+
+    explicit WaylandState(libliui::Loop &loop)
+    : display(loop),
+      gpu(display.display),
+      renderer(gpu),
+      fonts(libliui::text::FontSpec{}),
+      shaper(fonts),
+      atlas(renderer, fonts) {}
+};
+
+struct libliui_core_canvas {
+    libliui::ui::Painter *painter = nullptr;
+    float width = 0;
+    float height = 0;
+    float scale = 1;
+    bool active = false;
+};
+
+struct libliui_core_window {
+    libliui_core_application *app = nullptr;
+    std::uint64_t id = 0;
+    std::unique_ptr<libliui::wl::Window> native;
+    libliui::gfx::Target *target = nullptr;
+    libliui_core_window_callbacks callbacks{};
+    bool dirty = true;
+    bool render_scheduled = false;
+    bool ready = false;
+
+    ~libliui_core_window();
+};
+
+struct libliui_core_application {
+    std::unique_ptr<libliui::Loop> loop;
+    std::unique_ptr<WaylandState> wayland;
+    std::unordered_map<std::uint64_t, std::unique_ptr<libliui_core_window>> windows;
+    std::uint64_t next_window_id = 1;
+    std::thread::id owner;
+    std::atomic<bool> started{false};
+    std::atomic<bool> finished{false};
+    std::atomic<bool> stop_requested{false};
+    std::atomic<bool> faulted{false};
+};

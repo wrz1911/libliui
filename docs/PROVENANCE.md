@@ -2,7 +2,8 @@
 
 本文件记录 `libliui` 引用了谁的设计、导入了哪些源码，以及哪些内容是本项目新
 确定的。目前仓库已经从 Lyren 导入了部分 MIT 源码用于内部实现；公开 C ABI
-尚未把这些模块全部包装成稳定接口。
+现在已包装 Wayland/Vulkan 窗口、Canvas 绘制与中文文本基础，输入/IME/剪贴板
+等接口仍待后续扩展。
 
 ## 1. 原始项目
 
@@ -40,6 +41,8 @@
 - `lyren` 命名空间/注释改为 `libliui`，保持内部 include 路径；
 - 去掉图标资源、nanosvg、图片编解码器、音乐主题、控件层和应用外壳的耦合；
 - `wl::Window` 的 `app_id` 改为 `libliui`；
+- `Display`/`Window` 构造失败、Wayland 连接丢失、无可用字体或 Vulkan 设备等
+  原来会 `std::exit` 的内部路径改为抛异常，由公开 C ABI/`Application` 捕获；
 - `gfx::Context` 不再依赖 Lyren 的 `sys/config.hpp`；环境变量改为
   `LIBLIUI_VALIDATION`，应用名改为 `libliui`；
 - 移除 `Atlas::icon`/`Painter::icon`；`gfx/image_support.cpp` 是本项目编写的

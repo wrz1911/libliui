@@ -1,5 +1,6 @@
 #pragma once
 
+#include <expected>
 #include <string_view>
 
 #include "libliui/core/error.h"
@@ -13,6 +14,13 @@ struct Error {
 
 [[nodiscard]] inline Error make_error(libliui_result code) noexcept {
     return Error{code, std::string_view{libliui_core_result_message(code)}};
+}
+
+[[nodiscard]] inline std::expected<void, Error> to_expected(libliui_result code) {
+    if (code == LIBLIUI_RESULT_OK) {
+        return {};
+    }
+    return std::unexpected(make_error(code));
 }
 
 } // namespace libliui::core

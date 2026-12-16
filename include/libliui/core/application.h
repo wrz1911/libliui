@@ -27,8 +27,10 @@ typedef struct libliui_core_application_desc {
 
 /*
  * Creates an application and its event loop. `out` is set to NULL on failure.
- * Currently only LIBLIUI_CORE_BACKEND_HEADLESS is implemented; the Wayland value
- * is reserved and returns LIBLIUI_RESULT_UNSUPPORTED.
+ * LIBLIUI_CORE_BACKEND_HEADLESS is usable for tests and non-visual tasks.
+ * LIBLIUI_CORE_BACKEND_WAYLAND requires a running Wayland compositor and the
+ * Linux implementation; environment failures are reported as
+ * LIBLIUI_RESULT_PLATFORM instead of terminating the process.
  */
 LIBLIUI_API libliui_result
 libliui_core_application_create(const libliui_core_application_desc *desc,

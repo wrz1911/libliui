@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <stdexcept>
 #include <cstdlib>
 #include <string_view>
 
@@ -88,14 +89,14 @@ namespace libliui::wl {
         display = wl_display_connect(nullptr);
         if (!display) {
             log::error("cannot connect to a Wayland compositor");
-            std::exit(1);
+            throw std::runtime_error("libliui: cannot connect to a Wayland compositor");
         }
         registry = wl_display_get_registry(display);
         wl_registry_add_listener(registry, &registry_listener, this);
         wl_display_roundtrip(display);
         if (!compositor || !wm_base || !seat || !viewporter || !fractional_scale) {
             log::error("compositor lacks required globals (wl_compositor 6, xdg_wm_base, wl_seat, wp_viewporter, wp_fractional_scale)");
-            std::exit(1);
+            throw std::runtime_error("libliui: compositor lacks required Wayland globals");
         }
         xdg_wm_base_add_listener(wm_base, &wm_listener, this);
         input = std::make_unique<Input>(*this);
@@ -121,7 +122,7 @@ namespace libliui::wl {
                     }
                     if (wl_display_dispatch_pending(display) < 0) {
                         log::error("Wayland connection lost");
-                        std::exit(1);
+                        throw std::runtime_error("libliui: Wayland connection lost");
                     }
                 },
         });

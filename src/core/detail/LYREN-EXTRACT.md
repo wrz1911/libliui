@@ -31,7 +31,9 @@
 - `wl/protocols.hpp`
 
 未提取 `wl/layer.cpp/.hpp`；本阶段不做桌面歌词/浮层表面。窗口的 `app_id` 改为
-`libliui`。
+`libliui`。`Display` 和 `Window` 的构造/连接失败路径从 `std::exit` 改为抛出
+`std::runtime_error`，由公开 C ABI 捕获并返回错误；丢失连接的回调路径抛异常，
+由公开 `Application::run` 捕获，而不是直接退出进程。
 
 ### Vulkan 图形（`gfx/`）
 
@@ -43,6 +45,7 @@
 
 - 去掉对 Lyren `sys/config.hpp` 的依赖，`GpuChoice` 改为本层定义；
 - `LIBLIUI_VALIDATION` 替代 `LYREN_VALIDATION`，应用名改为 `libliui`；
+- 无可用 Vulkan 1.3 设备时抛异常而不是 `std::exit`；
 - 图像编解码实现不提取；`gfx/image_support.cpp` 是本项目按 `gfx::Image` 接口
   写的纯缩放实现，供字形图集使用。
 
@@ -59,6 +62,7 @@
 - `Atlas::icon` 和 `Painter::icon` 不再提供；
 - `Fonts::face_for` 中依赖 `this` 的 `static_assert` 改成 `sizeof` 断言，以兼容
   本机 Clang 23.1.7。
+- 找不到可用字体时抛异常而不是 `std::exit`。
 
 ### 2D 绘制（`ui/`）
 
@@ -86,6 +90,9 @@
   Lyren 的自研 epoll `Loop`；
 - `gfx/image_support.cpp`：仅实现字形缩放所需的 `downscale`；
 - `ui/theme.hpp`：最小颜色/文本样式类型。
+- `src/core/application.cpp`、`src/core/window.cpp`、`src/core/canvas.cpp`、
+  `include/libliui/core/{window,canvas}.{h,hpp}`、C++26 `Window`/`Canvas`
+  封装：本项目的公开 C ABI 与封装层。
 
 ## 未提取内容
 

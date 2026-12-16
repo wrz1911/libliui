@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <ranges>
+#include <stdexcept>
 #include <string_view>
 
 #include "core/log.hpp"
@@ -294,7 +295,7 @@ namespace libliui::text {
         }
         if (chains_[0].empty()) {
             log::error("fontconfig found no font for '{}'", libliui::trim(spec.latin));
-            std::exit(1);
+            throw std::runtime_error("libliui: fontconfig found no usable font");
         }
         for (size_t w = 1; w < weights; ++w) {
             if (chains_[w].empty()) {
