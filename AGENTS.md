@@ -543,6 +543,13 @@
   page tab 与 More 按钮。ui.accessibility 增加 base parent=0、tab parent、
   menu 容器/菜单项 parent、dialog 名称与 body 控件 parent 断言。CTest 仍
   dev 17 项、static 19 项；仍无 AT-SPI D-Bus 桥接、segmented/滚动容器语义。
+- 2026-12-16：无障碍语义补全：AccessibleRole 增加 grouping/scroll_pane；
+  segmented 注册 grouping 容器，子项为 radio_button（selected），内部文本
+  改用 p_->text_in 以避免重复 label 节点；begin_scroll 注册 scroll_pane
+  节点并用 accessible_scroll_parents_ 保存旧 parent，滚动内容归入
+  scroll_pane，end_scroll 在早退前恢复 parent。ui.accessibility 新增
+  segmented 父子/selected、scroll_pane 与滚动按钮 parent 断言。CTest 仍
+  dev 17 项、static 19 项；剩余 AT-SPI D-Bus 桥接。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

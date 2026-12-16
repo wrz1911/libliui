@@ -85,6 +85,8 @@ int main() {
     float amount = 0.5f;
     std::array<std::string_view, 3> tabs_labels{"One", "Two", "Three"};
     int selected_tab = 1;
+    std::array<std::string_view, 2> segment_labels{"Left", "Right"};
+    int selected_segment = 0;
     Id save_id = 0;
     Id close_id = 0;
     Id text_id = 0;
@@ -95,6 +97,7 @@ int main() {
     Id link_id = 0;
     Id tabs_id = 0;
     Id area_id = 0;
+    Id segment_id = 0;
     painter.begin(1.0f, 0.0f, 0.0f);
     ui.begin(painter, theme, 480.0f, 360.0f, 0.0, input);
     save_id = ui.id("a11y-save");
@@ -107,6 +110,7 @@ int main() {
     link_id = ui.id("a11y-link");
     tabs_id = ui.id("a11y-tabs");
     area_id = ui.id("a11y-area");
+    segment_id = ui.id("a11y-segments");
     ui.focus = save_id;
     (void)ui.button(save_id, Rect{0, 0, 120, 36}, "Save");
     (void)ui.icon_button(close_id, Rect{140, 0, 36, 36}, "x", 16, false, "Close");
@@ -120,6 +124,8 @@ int main() {
     (void)ui.chip(chip_id, Rect{240, 208, 110, 32}, "Filter", true);
     (void)ui.link(link_id, Rect{0, 240, 100, 24}, "Docs", style);
     (void)ui.tabs(tabs_id, Rect{0, 272, 300, 38}, tabs_labels, selected_tab);
+    (void)ui.segmented(segment_id, Rect{0, 316, 200, 32}, segment_labels,
+                       selected_segment);
     ui.end();
 
     const auto &nodes = ui.accessibility();
@@ -159,6 +165,16 @@ int main() {
     check(tab_list != nullptr && tab_two != nullptr && tab_one != nullptr &&
               tab_two->selected && !tab_one->selected && tab_two->parent == tabs_id,
           "tabs expose list and selected tab semantics");
+    const auto *segment_group =
+        node_by_id(nodes, segment_id, AccessibleRole::grouping);
+    const auto *segment_left =
+        node_by_name(nodes, "Left", AccessibleRole::radio_button);
+    const auto *segment_right =
+        node_by_name(nodes, "Right", AccessibleRole::radio_button);
+    check(segment_group != nullptr && segment_left != nullptr &&
+              segment_right != nullptr && segment_left->selected &&
+              !segment_right->selected && segment_left->parent == segment_id,
+          "segmented exposes a grouping with radio buttons");
     check(std::string_view{accessible_role_name(AccessibleRole::button)} ==
               "push button" &&
               std::string_view{accessible_role_name(AccessibleRole::switch_control)} ==
@@ -166,8 +182,39 @@ int main() {
               std::string_view{accessible_role_name(AccessibleRole::text_field)} ==
                   "entry" &&
               std::string_view{accessible_role_name(AccessibleRole::text_area)} ==
-                  "text",
+                  "text" &&
+              std::string_view{accessible_role_name(AccessibleRole::scroll_pane)} ==
+                  "scroll pane",
           "role names map to AT-SPI-style role names");
+
+    Ui scroll_ui;
+    FrameInput scroll_input;
+    scroll_ui.set_accessibility_enabled(true);
+    Id scroll_id = 0;
+    Id scroll_button = 0;
+    Id outside_button = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    scroll_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, scroll_input);
+    scroll_id = scroll_ui.id("a11y-scroll");
+    const float scroll_offset =
+        scroll_ui.begin_scroll(scroll_id, Rect{0, 0, 240, 80}, 200.0f);
+    scroll_button = scroll_ui.id("a11y-scroll-button");
+    (void)scroll_ui.button(scroll_button, Rect{0, -scroll_offset, 120, 36}, "Inside");
+    scroll_ui.end_scroll();
+    outside_button = scroll_ui.id("a11y-outside-scroll");
+    (void)scroll_ui.button(outside_button, Rect{0, 100, 120, 36}, "Outside");
+    scroll_ui.end();
+    const auto &scroll_nodes = scroll_ui.accessibility();
+    const auto *scroll_pane =
+        node_by_id(scroll_nodes, scroll_id, AccessibleRole::scroll_pane);
+    const auto *scroll_inside =
+        node_by_id(scroll_nodes, scroll_button, AccessibleRole::button);
+    const auto *scroll_outside =
+        node_by_id(scroll_nodes, outside_button, AccessibleRole::button);
+    check(scroll_pane != nullptr && scroll_inside != nullptr &&
+              scroll_inside->parent == scroll_id && scroll_outside != nullptr &&
+              scroll_outside->parent == 0,
+          "scroll content inherits the scroll pane parent");
 
     Ui menu_ui;
     FrameInput menu_input;

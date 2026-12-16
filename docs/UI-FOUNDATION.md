@@ -385,7 +385,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    按钮/图标按钮/标签/文本块/chip/link/toggle/slider/text_box/text_area/
    tabs 与菜单；secret 文本不暴露值；dialog（confirm 标题可作名称）包含
    关闭/body 子节点，菜单容器包含菜单项，tab list 包含 page tab；当前未接
-   AT-SPI 桥接，segmented 与滚动容器等语义尚未接入。
+   AT-SPI 桥接；segmented 暴露 grouping/radio_button，scroll 容器暴露
+   scroll_pane 并包含滚动内容。
 
 ## 11. 当前边界
 

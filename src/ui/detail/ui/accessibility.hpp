@@ -22,6 +22,8 @@ enum class AccessibleRole : std::uint8_t {
     page_tab_list,
     page_tab,
     radio_button,
+    grouping,
+    scroll_pane,
     menu,
     menu_item,
     dialog,

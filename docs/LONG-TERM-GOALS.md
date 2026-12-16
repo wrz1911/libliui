@@ -74,8 +74,10 @@
 - [x] 无障碍语义层级：`AccessibleNode` 增加 parent；draw_modal 注册可命名的
   dialog 节点（open_modal/confirm 传入名称），关闭按钮与 body 子节点归入
   dialog；菜单容器包裹菜单项；tab list 包裹 page tab 与其溢出按钮；
-- [ ] AT-SPI D-Bus 桥接与结构/焦点事件；segmented、滚动容器等语义尚未
-  接入（当前未覆盖）。
+- [x] 无障碍语义补全：segmented 暴露 grouping 容器与 radio_button
+  （selected）；begin_scroll/end_scroll 注册 scroll_pane，滚动内容归入其
+  parent；
+- [ ] AT-SPI D-Bus 桥接与结构/焦点事件（当前未覆盖）。
 
 ## 3. 输入状态
 

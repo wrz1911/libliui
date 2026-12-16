@@ -51,6 +51,10 @@ namespace libliui::ui {
                 return "page tab";
             case AccessibleRole::radio_button:
                 return "radio button";
+            case AccessibleRole::grouping:
+                return "grouping";
+            case AccessibleRole::scroll_pane:
+                return "scroll pane";
             case AccessibleRole::menu:
                 return "menu";
             case AccessibleRole::menu_item:
@@ -554,6 +558,7 @@ namespace libliui::ui {
         ids_.resize(1);
         accessible_nodes_.clear();
         accessible_parent_ = 0;
+        accessible_scroll_parents_.clear();
         clips_.assign(1, {0, 0, w, h});
         prev_layer_rects_.swap(layer_rects_);
         layer_rects_.clear();
@@ -1039,6 +1044,10 @@ namespace libliui::ui {
         s.depth = static_cast<int>(scroll_stack_.size());
         s.frame = frame_;
         scroll_stack_.push_back(id);
+        const Id previous_accessible_parent = accessible_parent_;
+        accessibility_node(id, view, AccessibleRole::scroll_pane, {});
+        accessible_scroll_parents_.push_back(previous_accessible_parent);
+        accessible_parent_ = id;
         const double max = max_offset(s);
 
         bool input = in_->scroll_y != 0 || in_->scroll_stop;
@@ -1129,6 +1138,10 @@ namespace libliui::ui {
         pop_clip();
         Id id = scroll_stack_.back();
         scroll_stack_.pop_back();
+        if (!accessible_scroll_parents_.empty()) {
+            accessible_parent_ = accessible_scroll_parents_.back();
+            accessible_scroll_parents_.pop_back();
+        }
         Scroll &s = scrolls_[id];
         if (s.content <= s.view.h) {
             return;

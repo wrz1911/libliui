@@ -631,6 +631,7 @@ namespace libliui::ui {
         std::vector<Focusable> prev_focusables_;
         std::vector<AccessibleNode> accessible_nodes_;
         Id accessible_parent_ = 0;
+        std::vector<Id> accessible_scroll_parents_;
         bool accessibility_enabled_ = false;
         bool focus_visible_ = false;
         bool activate_pending_ = false;

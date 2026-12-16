@@ -462,6 +462,9 @@ namespace libliui::ui {
         const size_t n = labels.size();
         bool changed = roving_keys(id, selected, static_cast<int>(n), 0, true);
         p_->rect(r, t.text.with_alpha(t.dark ? 0.07f : 0.055f), t.round(r.h));
+        accessibility_node(id, r, AccessibleRole::grouping, {});
+        const Id previous_accessible_parent = accessible_parent_;
+        accessible_parent_ = id;
         const float shown = anim(sub_id(id, 2), selected >= 0 ? 1 : 0, 150);
 
         std::array<float, 16> widths{};
@@ -510,6 +513,8 @@ namespace libliui::ui {
             const Id cid = sub_id(id, 0x100 + i);
             const bool is_selected = static_cast<int>(i) == registered_sel;
             auto it = interact(cid, cell, is_selected, false);
+            accessibility_node(cid, cell, AccessibleRole::radio_button, labels[i], {},
+                              false, is_selected);
             if (it.hovered) {
                 cursor = wl::Cursor::pointer;
             }
@@ -523,7 +528,11 @@ namespace libliui::ui {
             const float hot = anim_zero(cid, it.hovered ? 1 : 0, 120);
             const bool on = selected == static_cast<int>(i);
             const float on_k = anim(sub_id(id, 0x200 + i), on ? 1.f : 0.f, pace::quick);
-            label(cell, labels[i], t.style(type::label, t.text_dim.mix(t.text, std::max(on_k, 0.5f * hot)), on ? text::medium : 0), Align::center);
+            p_->text_in(cell, labels[i],
+                        t.style(type::label,
+                                t.text_dim.mix(t.text, std::max(on_k, 0.5f * hot)),
+                                on ? text::medium : 0),
+                        Align::center);
         }
         if (clicked_focus != 0) {
             const Id old_focus = sub_id(id, 0x100 + static_cast<uint64_t>(registered_sel));
@@ -537,6 +546,7 @@ namespace libliui::ui {
             focus = clicked_focus;
             focus_visible_ = false;
         }
+        accessible_parent_ = previous_accessible_parent;
         return changed;
     }
 
