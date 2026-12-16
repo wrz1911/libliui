@@ -21,7 +21,7 @@ jobs:
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel clang lld cmake ninja pkgconf git python \
+            base-devel clang lld shaderc cmake ninja pkgconf git python \
             icu systemd-libs wayland wayland-protocols libxkbcommon \
             freetype2 harfbuzz libunibreak fribidi fontconfig \
             vulkan-headers vulkan-icd-loader vulkan-validation-layers \
