@@ -170,6 +170,9 @@
 - 2026-12-16：聚焦项失效清理：Ui::end 检查 focus 是否仍在本帧焦点停靠点中；
   若已在页面切换/隐藏中消失则清除 focus 与 focus-visible。ui.focus 补清除
   用例；ctest 9/9。
+- 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
+  每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
+  溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

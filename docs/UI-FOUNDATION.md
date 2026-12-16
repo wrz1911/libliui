@@ -178,6 +178,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - `layout::flow`：行/列方向，支持 padding、gap、cross gap、自动换行；
 - 每项支持 preferred size、min/max、grow/shrink、交叉轴 stretch；
 - 交叉轴支持 start/center/end 对齐；
+- 主轴支持 `Justify` start/center/end/space_between；`space_between` 只改变
+  间距，单项与 start 相同；每行/列独立处理，溢出时没有剩余空间可分配；
 - `layout::grid`：固定列数或按 `min_cell_width` 自动决定列数，等宽单元、
   行高自适应/固定下限，行内单元不重叠；
 - 排版结果按构造方式保证**不重叠**；单项超过可用空间时仍不重叠，并设置
@@ -194,7 +196,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 后续仍需补：
 
-- 主轴的 justify/space-between、容器查询/breakpoint 语义；
+- 容器查询/breakpoint 语义；
 - 所有控件通过布局约束自动强制最小命中目标（当前提供布局辅助，UI 控件尚未
   全部接入；触控可另设 44×44 逻辑像素）；焦点环/键盘导航接入控件层；
 - 文本省略、CJK 换行和内容自适应尺寸与布局联动；

@@ -77,6 +77,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-33 | flow 完整二次测量：grow/shrink/换行后的最终主轴尺寸传回纯测量回调重算交叉轴（行传宽度、列传高度）；grid 仍按 cell 宽度测量一次，行高约束传播后续补 | 解决单行压缩文本高度不更新的约束断点；A-22/B-17 基础项 |
 | B-34 | 焦点可见性与焦点环 token：Ui 暴露 focus_visible()/focus_visible(id)；Theme 增加 focus_ring、focus_ring_width、focus_ring_offset，通用焦点环使用 token；部分裁剪细节仍留待滚动/浮层处理 | 让自定义绘制控件能响应键盘焦点可见性；A-22/B-17 无障碍基础 |
 | B-35 | 失效焦点清理：帧结束时若 focus 不在当前登记的焦点停靠点中则清空 focus/focus-visible；模态/菜单打开期间保留现有逻辑 | 避免页面切换或隐藏控件后焦点指向不存在的停靠点；A-22/B-17 无障碍基础 |
+| B-36 | 主轴 Justify：flow 支持 start/center/end/space_between，逐行/列分配剩余主轴空间；space_between 只扩间距，单项等同 start；容器查询/断点后续 | 补布局主轴对齐基础；不改变现有 start 默认行为 |
 
 ## 3. 继承自 Lyren
 

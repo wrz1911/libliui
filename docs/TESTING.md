@@ -100,7 +100,8 @@
   SVG 栅格化、grapheme 边界（组合音标/ZWJ/旗帜/CRLF）与按 grapheme 的
   TextEdit 光标/删除、floor/ceil 与选词扩展；
 - `ui.layout`：流式布局换行、窄/宽容器自适应、grow/shrink、约束、padding、
-  溢出、列方向、grow 后换行、交叉轴对齐、自适应/固定网格、行高、碰撞检测、
+  溢出、列方向、grow 后换行、交叉轴对齐、主轴 justify start/center/end/
+  space_between（含列方向）、自适应/固定网格、行高、碰撞检测、
   1x/1.25x/1.5x/2x 物理像素吸附与不重叠，`with_min_hit_target` 的
   12×12 → 28×28 提级，next/previous/方向键焦点导航，以及 `flow_measured`/
   `grid_measured` 的测量上下文、结果和静态回退，flow 压缩后二次测量与行/列

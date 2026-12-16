@@ -108,7 +108,8 @@
 已加入原生 UI 基础：
 
 - `layout::flow`：行/列、自动换行、padding/gap、min/max、grow/shrink、溢出
-  标记；布局结果按构造保证不重叠，另有 `overlaps`/`find_overlap` 碰撞检测；
+  标记、主轴 justify/space-between；布局结果按构造保证不重叠，另有
+  `overlaps`/`find_overlap` 碰撞检测；
 - `layout::grid`：按容器宽度自动决定列数的等宽网格、行高自适应/固定下限，
   以及交叉轴 start/center/end 对齐；
 - 自适应面板演示：窄窗口（`--width 900`）下两套主题面板从并排自动变为上下

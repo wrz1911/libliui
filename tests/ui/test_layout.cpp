@@ -309,6 +309,39 @@ int main() {
     const Result bottomed = flow(Rect{0, 0, 300, 100}, stretch_items, align_options);
     check(near(bottomed.rects[0].y, 20.0f), "end cross alignment");
 
+    const std::vector<Item> justify_items{fixed(80, 20), fixed(80, 20)};
+    FlowOptions justify_options;
+    justify_options.gap = 8.0f;
+    justify_options.wrap = false;
+    const Result justified_start = flow(Rect{0, 0, 300, 100}, justify_items, justify_options);
+    check(near(justified_start.rects[0].x, 0.0f) && near(justified_start.rects[1].x, 88.0f),
+          "justify start keeps main axis at origin");
+    justify_options.justify = Justify::center;
+    const Result justified_center = flow(Rect{0, 0, 300, 100}, justify_items, justify_options);
+    check(near(justified_center.rects[0].x, 66.0f) && near(justified_center.rects[1].x, 154.0f),
+          "justify center centers the main-axis content");
+    justify_options.justify = Justify::end;
+    const Result justified_end = flow(Rect{0, 0, 300, 100}, justify_items, justify_options);
+    check(near(justified_end.rects[0].x, 132.0f) && near(justified_end.rects[1].x, 220.0f),
+          "justify end pushes the main-axis content to the end");
+    justify_options.justify = Justify::space_between;
+    const Result justified_between = flow(Rect{0, 0, 300, 100}, justify_items, justify_options);
+    check(near(justified_between.rects[0].x, 0.0f) &&
+              near(justified_between.rects[1].x, 220.0f) && no_overlap(justified_between),
+          "justify space-between distributes spare main-axis space");
+
+    FlowOptions column_justify;
+    column_justify.direction = Direction::column;
+    column_justify.gap = 10.0f;
+    column_justify.wrap = false;
+    column_justify.justify = Justify::space_between;
+    const std::vector<Item> column_justify_items{fixed(30, 50), fixed(30, 50)};
+    const Result justified_column =
+        flow(Rect{0, 0, 100, 200}, column_justify_items, column_justify);
+    check(near(justified_column.rects[0].y, 0.0f) &&
+              near(justified_column.rects[1].y, 150.0f) && no_overlap(justified_column),
+          "column justify space-between distributes spare height");
+
     FlowOptions padded_options;
     padded_options.padding = Insets{5, 10, 5, 10};
     const Result padded = flow(bounds, std::span{&buttons[0], 1}, padded_options);

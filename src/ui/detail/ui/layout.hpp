@@ -33,6 +33,13 @@ enum class CrossAlign : std::uint8_t {
     end
 };
 
+enum class Justify : std::uint8_t {
+    start,
+    center,
+    end,
+    space_between
+};
+
 enum class FocusMove : std::uint8_t {
     next,
     previous,
@@ -73,6 +80,9 @@ constexpr Item with_min_hit_target(Item item, float target = minimum_hit_target)
 struct FlowOptions {
     Direction direction = Direction::row;
     bool wrap = true;
+    // Distributes spare main-axis space within each line. space_between only
+    // changes gaps; with a single item it behaves like start.
+    Justify justify = Justify::start;
     // Stretch items on the cross axis to the line's cross size, clamped by their constraints.
     bool stretch = false;
     CrossAlign align = CrossAlign::start;

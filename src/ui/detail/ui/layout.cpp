@@ -295,11 +295,29 @@ Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &option
             cross_cursor += cross_gap;
         }
 
-        float main_cursor = origin_main;
+        const float extra_main = std::max(0.0f, available_main - line_main);
+        float justify_offset = 0.0f;
+        float extra_gap = 0.0f;
+        switch (options.justify) {
+            case Justify::center:
+                justify_offset = extra_main * 0.5f;
+                break;
+            case Justify::end:
+                justify_offset = extra_main;
+                break;
+            case Justify::space_between:
+                if (line.items.size() > 1) {
+                    extra_gap = extra_main / static_cast<float>(line.items.size() - 1);
+                }
+                break;
+            case Justify::start:
+                break;
+        }
+        float main_cursor = origin_main + justify_offset;
         for (std::size_t i = 0; i < line.items.size(); ++i) {
             AxisItem &item = line.items[i];
             if (i != 0) {
-                main_cursor += gap;
+                main_cursor += gap + extra_gap;
             }
             Rect rect{};
             const float cross_offset = (line_cross - item.cross) * align_factor;

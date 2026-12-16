@@ -69,6 +69,8 @@
   `grid_measured`，预览按钮行已改用；
 - [x] flow 二次测量：grow/shrink/换行分配后按最终主轴尺寸重算交叉轴，行/列
   方向均覆盖压缩后的文本高度/宽度；
+- [x] 主轴 `Justify`：start/center/end/space_between，支持行/列逐行分配剩余
+  空间；
 - [x] 控件测量扩展：按钮/芯片/图标按钮/文本域、主题行高与 padding token；
 - [x] 公共 Window 生命周期：state 回调、get_state、set_min_size/set_size、
   最小化/最大化/全屏；KWin 1x/1.5x 验证；
