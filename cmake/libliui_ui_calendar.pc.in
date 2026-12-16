@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_ui_calendar
+Description: libliui optional traditional calendar UI bridge module
+Version: @PROJECT_VERSION@
+Requires: libliui_ui
+Libs: -L${libdir} -llibliui_ui_calendar
+Cflags: -I${includedir}

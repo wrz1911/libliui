@@ -150,6 +150,33 @@
         "LIBLIUI_BUILD_MEDIA_PROVIDERS": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
+    },
+    {
+      "name": "calendar",
+      "displayName": "libliui development with optional traditional calendar module (requires tyme; Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-calendar",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_UI_CALENDAR": "ON"
+      }
+    },
+    {
+      "name": "calendar-static",
+      "displayName": "libliui development with traditional calendar module and optional static archives (requires tyme; Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-calendar-static",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_UI_CALENDAR": "ON",
+        "LIBLIUI_BUILD_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -192,6 +219,14 @@
     {
       "name": "media-static",
       "configurePreset": "media-static"
+    },
+    {
+      "name": "calendar",
+      "configurePreset": "calendar"
+    },
+    {
+      "name": "calendar-static",
+      "configurePreset": "calendar-static"
     }
   ],
   "testPresets": [
@@ -261,6 +296,20 @@
     {
       "name": "media-static",
       "configurePreset": "media-static",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "calendar",
+      "configurePreset": "calendar",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "calendar-static",
+      "configurePreset": "calendar-static",
       "output": {
         "outputOnFailure": true
       }

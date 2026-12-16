@@ -8,6 +8,8 @@ build-icons/
 build-icons-static/
 build-media/
 build-media-static/
+build-calendar/
+build-calendar-static/
 cmake-build-*/
 compile_commands.json
 .cache/

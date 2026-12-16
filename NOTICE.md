@@ -121,6 +121,22 @@ float32 PCM；libsndfile 保持动态链接，许可证为 LGPL-2.1-or-later，�
 [`licenses/pipewire-MIT.txt`](licenses/pipewire-MIT.txt)。
 模块本身是新实现，不从 Lyren 导入音频输出或应用媒体库。
 
+## 可选传统历法模块（tyme4cpp）
+
+`libliui_ui_calendar` 链接独立的 C++26 历法库
+[tyme4cpp](https://github.com/wrz1911/tyme4cpp)（公共 CMake 包
+`tyme::tyme`），使用其公历/农历、节气、八字四柱与黄历日数据，不复制或修改
+其源码。tyme4cpp 是 `6tail/tyme4cpp` 的独立 fork，许可证为 MIT
+（Copyright (c) 2025 6tail），IAU 2000B 章动部分改编自 ERFA
+（BSD-3-Clause）。副本见
+[`licenses/tyme4cpp-MIT.txt`](licenses/tyme4cpp-MIT.txt)、
+[`licenses/tyme4cpp-erfa-BSD-3-Clause.txt`](licenses/tyme4cpp-erfa-BSD-3-Clause.txt)
+与 [`licenses/tyme4cpp-NOTICE.md`](licenses/tyme4cpp-NOTICE.md)。
+第五柱“刻”与年上取月/日上取时/时上取刻候选由本项目基于 tyme 规则与
+`yinpanqimen-qt` 已有刻柱公式实现，未迁入奇门应用专属界面、盘面或神煞
+文本。模块只在 `LIBLIUI_BUILD_UI_CALENDAR=ON` 时构建；关闭时基础
+`libliui_ui` 不依赖 tyme。
+
 ## 当前构建/运行依赖（截至 2026-12-17）
 
 内部实现链接以下系统库（未静态复制其源码）：
@@ -142,6 +158,7 @@ float32 PCM；libsndfile 保持动态链接，许可证为 LGPL-2.1-or-later，�
 | libsndfile | `libsndfile`（可选 `libliui_media_audio_decode`） | LGPL-2.1-or-later（见 [`licenses/libsndfile-COPYING.txt`](licenses/libsndfile-COPYING.txt)） |
 | TagLib | `taglib`（可选 `libliui_media_local`） | LGPL-2.1-only、MPL-1.1（见 [`licenses/taglib-COPYING.LGPL.txt`](licenses/taglib-COPYING.LGPL.txt)、[`licenses/taglib-COPYING.MPL.txt`](licenses/taglib-COPYING.MPL.txt)） |
 | PipeWire | `libpipewire`（可选 `libliui_media_audio_output`） | MIT（见 [`licenses/pipewire-MIT.txt`](licenses/pipewire-MIT.txt)） |
+| tyme4cpp | 独立 CMake 包 `tyme::tyme`（可选 `libliui_ui_calendar`） | MIT + ERFA BSD-3-Clause（见 `licenses/tyme4cpp-*`） |
 | libstdc++ | `libstdc++` | GPL-3.0-or-later WITH GCC-exception-3.1、GFDL-1.3-or-later |
 | libc | `glibc` | GPL-2.0-or-later、LGPL-2.1-or-later |
 

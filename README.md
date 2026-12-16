@@ -8,7 +8,7 @@
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
 > 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
 > 验证、内容测量、基础焦点/激活、输入状态与窗口生命周期 API 已加入；
-> 核心与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集支持可选的静态归档（系统依赖保持动态）；
+> 核心与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 子集支持可选的静态归档（系统依赖保持动态）；
 > `libliui_ui` 公开 API 已建立并公开本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog C ABI/C++26 封装与公开
 > UI demo，其余 UI API 进行中。
 
@@ -40,9 +40,9 @@
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`） |
-| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集 `liblibliui_ui.a`，系统依赖仍动态 |
+| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）已提供；远端 provider/账号按需编译 |
+| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）已提供；远端 provider/账号按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
 
 ## 当前实现（0.1.0）
@@ -165,6 +165,16 @@
 - 公开 UI Banner 绘制：可选 title/message/icon、tone、显式换行与 360px
   宽卡片；
 - 公开 UI Icon 绘制：name/size/theme color、默认 20px；
+- 公开 UI CalendarGrid 绘制：7 列月网格、公历/农历双行标签、today/selected/
+  disabled、周起始日、336×288 测量；
+- 公开 UI PillarStrip 绘制：1..5 柱（年/月/日/时/刻）、标题与两字竖排，
+  对应四柱/五柱显示；
+- 公开 UI DateTimePicker 绘制：年-月-日 时:分 五段选择器、focus/disabled、
+  372×40 测量；
+- 可选 `libliui_ui_calendar`：tyme4cpp 桥接，公历/农历互转、42 格月历数据、
+  四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选表、日级黄历数据与
+  420px 黄历卡片，以及九宫八卦扩展计算钩子；预设 `calendar`/
+  `calendar-static`（需要 tyme）；
 - 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
 - 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、
@@ -374,6 +384,20 @@ cmake --build --preset icons-static
 ctest --preset icons-static
 ```
 
+可选传统历法 UI 模块（默认关闭；需要可用的 tyme CMake 包，`tyme4cpp`
+本机构建时需启用 PIC 以链接共享模块；`calendar-static` 同时检验共享/静态
+归档）：
+
+```sh
+CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar
+cmake --build --preset calendar
+ctest --preset calendar
+
+CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar-static
+cmake --build --preset calendar-static
+ctest --preset calendar-static
+```
+
 可选媒体模块（默认关闭；包含 media core、libsndfile 音频解码、media player、
 TagLib 本地扫描、PipeWire 音频输出、media UI 与本地 provider 搜索，
 `media-static` 同时检验共享/静态归档）：
@@ -471,14 +495,16 @@ systemd 版本的配置。
 - [待补充与实现清单](docs/OPEN-QUESTIONS.md)
 - [开发方式：事件驱动、需求型](docs/DEVELOPMENT.md)
 - [原生 UI 基础：HiDPI、布局与碰撞检测](docs/UI-FOUNDATION.md)
+- [传统历法：农历、四柱/刻柱与先天规则](docs/TRADITIONAL-CALENDAR.md)
 - [输入、焦点与覆盖层状态表](docs/INPUT-STATE.md)
 
 ## 与现有项目的关系
 
 - **Lyren**：原始架构来源和可选媒体模块来源；媒体、播放器、网络等模块可作为
   可选组件保留。见 `docs/PROVENANCE.md`。
-- **libqimen / tyme**：独立的领域库，不依赖 `libliui`；未来的奇门原生 App
-  将组合它们。
+- **libqimen / tyme**：独立的领域库，不依赖 `libliui`；可选
+  `libliui_ui_calendar` 模块通过 tyme4cpp 的公共 CMake 包组合其历法数据，
+  未来奇门原生 App 继续在应用层组合其余领域能力。
 - **yinpanqimen-qt**：现有 Qt 实现保留为参照，不因本库的设计而改动。
 
 ## 当前阶段

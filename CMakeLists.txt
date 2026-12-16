@@ -65,6 +65,7 @@ option(LIBLIUI_BUILD_MEDIA_LOCAL "Build the optional TagLib local media scanner 
 option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build the optional PipeWire audio output module" OFF)
 option(LIBLIUI_BUILD_MEDIA_UI "Build the optional media UI components module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PROVIDERS "Build the optional local media provider module" OFF)
+option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -114,6 +115,9 @@ if(LIBLIUI_BUILD_MEDIA_LOCAL AND NOT LIBLIUI_BUILD_MEDIA)
 endif()
 if(LIBLIUI_BUILD_MEDIA_PROVIDERS AND NOT LIBLIUI_BUILD_MEDIA_LOCAL)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_PROVIDERS requires LIBLIUI_BUILD_MEDIA_LOCAL")
+endif()
+if(LIBLIUI_BUILD_UI_CALENDAR)
+    find_package(tyme CONFIG REQUIRED)
 endif()
 
 include(cmake/WaylandProtocols.cmake)
@@ -367,6 +371,7 @@ target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
 set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/button.cpp
+    src/ui/public/calendar_grid.cpp
     src/ui/public/canvas.cpp
     src/ui/public/checkbox.cpp
     src/ui/public/chip.cpp
@@ -374,6 +379,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/banner.cpp
     src/ui/public/avatar.cpp
     src/ui/public/dialog.cpp
+    src/ui/public/date_time_picker.cpp
     src/ui/public/i18n.cpp
     src/ui/public/label.cpp
     src/ui/public/icon.cpp
@@ -382,6 +388,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/layout.cpp
     src/ui/public/link.cpp
     src/ui/public/menu.cpp
+    src/ui/public/pillar_strip.cpp
     src/ui/public/segmented.cpp
     src/ui/public/scrollbar.cpp
     src/ui/public/select.cpp
@@ -922,6 +929,53 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_UI_CALENDAR)
+    add_library(libliui_ui_calendar SHARED src/ui/calendar.cpp)
+    add_library(libliui::ui_calendar ALIAS libliui_ui_calendar)
+    set_target_properties(libliui_ui_calendar PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME ui_calendar
+        OUTPUT_NAME libliui_ui_calendar
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_ui_calendar PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_ui_calendar PRIVATE
+        LIBLIUI_UI_CALENDAR_BUILD=1)
+    target_include_directories(libliui_ui_calendar
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_ui_calendar
+        PUBLIC libliui_ui
+        PRIVATE tyme::tyme)
+    target_link_options(libliui_ui_calendar PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ui/libliui_ui_calendar.map")
+    set_property(TARGET libliui_ui_calendar APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/libliui_ui_calendar.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_ui_calendar_static STATIC src/ui/calendar.cpp)
+        add_library(libliui::ui_calendar_static ALIAS
+            libliui_ui_calendar_static)
+        set_target_properties(libliui_ui_calendar_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME ui_calendar_static
+            OUTPUT_NAME libliui_ui_calendar
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_ui_calendar_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_ui_calendar_static PRIVATE
+            LIBLIUI_UI_CALENDAR_BUILD=1)
+        target_include_directories(libliui_ui_calendar_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_ui_calendar_static
+            PUBLIC libliui_ui_static tyme::tyme)
+    endif()
+endif()
+
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
     libliui_ui_internal libliui_ui_atspi Threads::Threads)
@@ -999,6 +1053,12 @@ if(LIBLIUI_BUILD_MEDIA_PROVIDERS)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_providers)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_providers_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_UI_CALENDAR)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_calendar)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_calendar_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
@@ -1156,6 +1216,16 @@ if(LIBLIUI_BUILD_MEDIA_PROVIDERS)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_providers_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_providers_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_providers_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_UI_CALENDAR)
+    configure_file(cmake/libliui_ui_calendar.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_calendar.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_calendar.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_ui_calendar_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_calendar_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_calendar_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

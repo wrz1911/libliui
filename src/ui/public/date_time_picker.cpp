@@ -1,0 +1,144 @@
+#include "libliui/ui/date_time_picker.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+#include "libliui/ui/select.h"
+
+namespace {
+
+constexpr float year_width = 84.0f;
+constexpr float field_width = 64.0f;
+constexpr float separator_width = 8.0f;
+constexpr float picker_height = 40.0f;
+constexpr std::uint32_t field_count = 5;
+
+bool valid_canvas(const libliui_ui_canvas *canvas) noexcept {
+    return canvas != nullptr && canvas->struct_size >= sizeof(*canvas) &&
+           canvas->core != nullptr && canvas->theme != nullptr;
+}
+
+bool valid_rect(libliui_rect rect) noexcept {
+    return std::isfinite(rect.x) && std::isfinite(rect.y) &&
+           std::isfinite(rect.width) && std::isfinite(rect.height) &&
+           rect.width > 0.0f && rect.height > 0.0f;
+}
+
+bool valid_desc(const libliui_ui_date_time_picker_desc *desc) noexcept {
+    return desc != nullptr && desc->struct_size >= sizeof(*desc) &&
+           desc->year >= 1 && desc->year <= 9999 &&
+           desc->month >= 1 && desc->month <= 12 &&
+           desc->day >= 1 && desc->day <= 31 &&
+           desc->hour <= 23 && desc->minute <= 59 &&
+           (desc->state &
+            ~(LIBLIUI_UI_DATE_TIME_PICKER_STATE_FOCUSED |
+              LIBLIUI_UI_DATE_TIME_PICKER_STATE_DISABLED)) == 0 &&
+           desc->focus_field <= field_count;
+}
+
+float picker_width() noexcept {
+    return year_width + field_width * 4.0f + separator_width * 4.0f;
+}
+
+std::string two_digits(std::uint32_t value) {
+    char buffer[8]{};
+    std::snprintf(buffer, sizeof(buffer), "%02u", value);
+    return buffer;
+}
+
+libliui_result draw_separator(const libliui_ui_canvas *canvas,
+                              libliui_rect area, const char *text) {
+    if (text == nullptr || text[0] == '\0') {
+        return LIBLIUI_RESULT_OK;
+    }
+    libliui_text_style style{};
+    libliui_result result = libliui_ui_canvas_text_style(
+        canvas->theme, LIBLIUI_UI_TEXT_LABEL,
+        LIBLIUI_UI_THEME_COLOR_TEXT_DIM, &style);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    libliui_core_text_metrics metrics{};
+    metrics.struct_size = sizeof(metrics);
+    result = libliui_core_canvas_text_metrics(canvas->core, &style,
+                                              &metrics);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    const float baseline =
+        area.y + (area.height - metrics.line_height) * 0.5f +
+        (metrics.line_height - metrics.ascent - metrics.descent) * 0.5f +
+        metrics.ascent;
+    return libliui_ui_canvas_draw_text(
+        canvas, area.x + (area.width - 8.0f) * 0.5f, baseline, text, 1,
+        LIBLIUI_UI_TEXT_LABEL, LIBLIUI_UI_THEME_COLOR_TEXT_DIM);
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_ui_date_time_picker_measure(
+    const libliui_ui_canvas *canvas,
+    const libliui_ui_date_time_picker_desc *desc,
+    float *out_width, float *out_height) {
+    if (!valid_canvas(canvas) || !valid_desc(desc) ||
+        out_width == nullptr || out_height == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_width = picker_width();
+    *out_height = picker_height;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_date_time_picker_draw(
+    const libliui_ui_canvas *canvas,
+    const libliui_ui_date_time_picker_desc *desc, libliui_rect rect) {
+    if (!valid_canvas(canvas) || !valid_desc(desc) || !valid_rect(rect)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::string values[field_count] = {
+        std::to_string(desc->year), two_digits(desc->month),
+        two_digits(desc->day), two_digits(desc->hour),
+        two_digits(desc->minute)};
+    const bool disabled =
+        (desc->state & LIBLIUI_UI_DATE_TIME_PICKER_STATE_DISABLED) != 0;
+    const bool focused =
+        (desc->state & LIBLIUI_UI_DATE_TIME_PICKER_STATE_FOCUSED) != 0;
+    constexpr const char *separators[4] = {"-", "-", "", ":"};
+    float x = rect.x;
+    for (std::uint32_t field = 0; field < field_count; ++field) {
+        const float width = field == 0 ? year_width : field_width;
+        libliui_ui_select_desc select{};
+        select.struct_size = sizeof(select);
+        select.value = values[field].data();
+        select.value_length =
+            static_cast<std::uint32_t>(values[field].size());
+        select.state =
+            disabled ? LIBLIUI_UI_SELECT_STATE_DISABLED : 0;
+        if (!disabled && focused && desc->focus_field == field) {
+            select.state |= LIBLIUI_UI_SELECT_STATE_FOCUSED;
+        }
+        select.width = width;
+        const libliui_result result = libliui_ui_select_draw(
+            canvas, &select, libliui_rect{x, rect.y, width, rect.height});
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        x += width;
+        if (field + 1 < field_count) {
+            const libliui_result separator =
+                draw_separator(canvas,
+                               libliui_rect{x, rect.y, separator_width,
+                                            rect.height},
+                               separators[field]);
+            if (separator != LIBLIUI_RESULT_OK) {
+                return separator;
+            }
+            x += separator_width;
+        }
+    }
+    return LIBLIUI_RESULT_OK;
+}

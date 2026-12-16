@@ -216,8 +216,14 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 接口与
   `C++26` 封装；
+- `libliui_ui_calendar` 使用版本脚本只导出 `libliui_ui_calendar_*` 符号；
+  `ui_calendar.abi_symbols` 比较
+  [`tests/ui_calendar/expected_ui_calendar_abi.txt`](../tests/ui_calendar/expected_ui_calendar_abi.txt)，
+  `ui_calendar.abi_headers` 复用 `include/libliui/ui/*.h` 头快照
+  [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)；
+  日历头文件在模块关闭时仍安装，但对应 target 不构建、不保证符号；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
   [`tests/image/expected_image_abi.txt`](../tests/image/expected_image_abi.txt)
@@ -291,14 +297,20 @@ libliui_core_canvas_draw_icon
   `ScrollbarSize`、`ProgressDesc`、`ProgressState`、`ProgressSize`；
   `BadgeDesc`、`BadgeTone`、`BadgeSize`、`RadioDesc`、`RadioState`、
   `RadioSize`、`AvatarDesc`、`AvatarTone`、`AvatarSize`、`BannerDesc`、
-  `BannerTone`、`BannerSize`、`IconDesc`、`IconSize`，以及可选 media_core 的 `Session`、`Track`、
-  `PlaybackState`，
+  `BannerTone`、`BannerSize`、`IconDesc`、`IconSize`、`CalendarCell`、
+  `CalendarCellFlag`、`CalendarGridDesc`、`CalendarGridSize`、`Pillar`、
+  `PillarStripDesc`、`PillarStripSize`、`DateTimePickerDesc`、
+  `DateTimePickerSize`、`DateTimePickerState`，以及可选 media_core 的
+  `Session`、`Track`、`PlaybackState`，
   可选
   audio_decode 的 `AudioBuffer`、`AudioDecodeError`，可选 player 的
   `Player`、`RepeatMode`，可选 local 的 `LocalTrack`，以及可选
   audio_output 的 `AudioOutput`、`AudioOutputState`，以及可选 media_ui 的
   `NowPlayingDesc`、`NowPlayingSize`，以及可选 providers 的
-  `LocalProviderQuery`、`ProviderTrack`；
+  `LocalProviderQuery`、`ProviderTrack`，以及可选 ui_calendar 的
+  `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
+  `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
+  `ExtraProvider`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
@@ -368,6 +380,20 @@ libliui_core_canvas_draw_icon
   neutral/accent/danger；Banner 只做绘制/测量；
 - `libliui_ui_icon_desc` 以 `struct_size` 版本化；name 非空、size<=0 用
   20px、color 为公开主题色 token；Icon 只做绘制/测量；
+- `libliui_ui_calendar_cell` 以 `struct_size` 版本化；flags 为 in_month/
+  today/selected/disabled 位掩码，primary[16]/secondary[64] 为固定 UTF-8
+  缓冲区；`libliui_ui_calendar_grid_desc` 要求 cell_count 为 7 的正整数倍
+  且不超过 42；CalendarGrid 只做绘制/测量；
+- `libliui_ui_pillar_strip_desc` 以 `struct_size` 版本化；pillar_count 为
+  1..5，每柱 label[16]/characters[32] 为固定 UTF-8 缓冲区；PillarStrip
+  只做绘制/测量；
+- `libliui_ui_date_time_picker_desc` 以 `struct_size` 版本化；year 1..9999、
+  month 1..12、day 1..31、hour<=23、minute<=59；state 为 focused/disabled
+  位掩码，focus_field 0..4 或 5；DateTimePicker 只做绘制/测量；
+- `libliui_ui_calendar_datetime`/`lunar`/`bazi_chart`/`almanac_day` 及
+  `extra_*` 以 `struct_size` 版本化；字符串为固定 UTF-8 缓冲区；黄历列表
+  固定容量并在超限时置 `lists_truncated`；`compute_extra` 的 provider 为
+  调用方回调，缺失返回 UNSUPPORTED，不定义内置九宫八卦算法；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

@@ -33,6 +33,9 @@
 - 可选 `libliui_media_providers` 的 provider C ABI/C++26 封装打进
   `liblibliui_media_providers.a`，依赖 media_core/media_local，静态归档链接
   对应 `_static` target；
+- 可选 `libliui_ui_calendar` 的传统历法 C ABI/C++26 封装打进
+  `liblibliui_ui_calendar.a`，依赖 `libliui_ui` 与 tyme 静态库，静态归档
+  链接 `libliui_ui_static` 与 `tyme::tyme`；
 - libsystemd、Wayland、xkbcommon、FreeType、HarfBuzz、Fontconfig、
   libunibreak、ICU、libpng、libcurl、libsndfile、TagLib、PipeWire、Vulkan loader、libstdc++ 和 glibc 仍在运行时
   使用系统版本；
@@ -86,7 +89,7 @@ add_executable(app main.cpp)
 target_link_libraries(app PRIVATE libliui::core_static)
 ```
 
-公开 UI 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集可同样链接 `libliui::ui_static`；它同时拉入
+公开 UI 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 子集可同样链接 `libliui::ui_static`；它同时拉入
 `libliui::core_static` 与 ICU 的导入目标。
 
 可选图片模块使用 `libliui::image_static`，其链接接口带上 libpng 导入目标：
@@ -169,8 +172,17 @@ add_executable(app main.c)
 target_link_libraries(app PRIVATE libliui::media_providers_static)
 ```
 
+可选传统历法模块使用 `libliui::ui_calendar_static`（同时需要 tyme CMake 包）：
+
+```cmake
+find_package(libliui REQUIRED)
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE libliui::ui_calendar_static)
+```
+
 `libliuiConfig.cmake` 会在静态 target 存在时通过 pkg-config 重新寻找系统
-依赖，并经 `find_dependency` 查找 Threads 与 ICU。静态 target 的链接接口已经带上
+依赖，并经 `find_dependency` 查找 Threads 与 ICU；开启 `calendar` 时还会
+查找 tyme CMake 包。静态 target 的链接接口已经带上
 C/C++ 语言信息，消费者启用 CXX 语言后 CMake 会为 C 目标选择 C++ 链接器。
 
 因此，只要安装包包含静态 target，`find_package(libliui)` 就会查找这些系统
@@ -206,6 +218,7 @@ pkg-config --cflags --libs libliui_media_local_static
 pkg-config --cflags --libs libliui_media_audio_output_static
 pkg-config --cflags --libs libliui_media_ui_static
 pkg-config --cflags --libs libliui_media_providers_static
+pkg-config --cflags --libs libliui_ui_calendar_static
 ```
 
 `libliui_core_static.pc` 会把 `${libdir}/liblibliui_core.a`、系统依赖以及
@@ -239,7 +252,7 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 
 静态支持是**每个 target 自己的属性**，不是整个仓库的强制模式：
 
-- 公共 `libliui_core` 与 `libliui_ui` 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集提供静态归档；内部
+- 公共 `libliui_core` 与 `libliui_ui` 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 子集提供静态归档；内部
   `libliui_ui_internal` 不安装；
 - `libliui_image` 也提供静态归档 `libliui_image_static`，只包含模块自身对象；
 - `libliui_net` 也提供静态归档 `libliui_net_static`，只包含模块自身对象；
@@ -247,8 +260,10 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 - `libliui_media_core` 也提供静态归档 `libliui_media_core_static`，只包含模块自身对象；
 - `libliui_media_audio_decode` 也提供静态归档
   `libliui_media_audio_decode_static`，只包含模块自身对象；
-- 公共 `libliui_ui` 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集已提供 `libliui_ui_static`；后续 UI
+- 公共 `libliui_ui` 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 子集已提供 `libliui_ui_static`；后续 UI
   控件 API 扩展时沿用同一模式；
+- `libliui_ui_calendar` 也提供静态归档 `libliui_ui_calendar_static`，静态
+  归档依赖 `libliui_ui_static` 与 tyme；共享模块需要 tyme 静态库带 PIC；
 - 图片、网络、图标、媒体基础、音频解码、播放器、本地扫描和音频输出模块已声明支持
   静态；其余可选模块分别声明是否支持
   静态，不要求全部支持；
@@ -296,6 +311,10 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   预设包含该媒体 UI 模块；
 - `media.static_providers` 链接 `libliui_media_providers_static`；`media`
   预设包含该本地 provider 模块；
+- `ui_calendar.static_core`/`ui_calendar.static_wayland` 链接
+  `libliui_ui_calendar_static`；`calendar` 预设通过 36/36、
+  `calendar-static` 预设通过 53/53 测试（需要 tyme）；Wayland 测试无会话时
+  SKIP，KWin 虚拟会话手动运行为 `calendar ui: drawn`；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
@@ -305,8 +324,9 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 32 项共享测试通过；
 - 安装到临时前缀后，独立 CMake 消费工程链接 `libliui::ui_static` 通过，
   `ldd` 不出现 `liblibliui_ui.so`/`liblibliui_core.so`；
-- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集与 `libliui_image` 有静态 target；
-  完整控件 API 与其余可选模块的静态 target 仍待后续。
+- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 子集与 `libliui_image` 有静态 target；
+  完整控件 API 与其余可选模块的静态 target 仍待后续；`libliui_ui_calendar_static`
+  的静态 pkg-config 仍要求 tyme 归档位于链接器默认搜索路径或在命令行补充 `-L`。
 
 ## 9. 限制
 
@@ -316,9 +336,9 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 公开 UI 完整控件层和除 `libliui_image`/`libliui_net`/`libliui_icons`/
   `libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/
   `libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`
-  /`libliui_media_providers` 外的可选模块的静态
+  /`libliui_media_providers`/`libliui_ui_calendar` 外的可选模块的静态
   target 尚未建立；
-  当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon API。
+  当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker API。
 
 ## 参考
 

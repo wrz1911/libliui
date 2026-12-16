@@ -553,3 +553,12 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   360px 宽 ELEVATED/SURFACE_EDGE 卡片；不含动作按钮、关闭或事件语义。
 - 公开 Icon 只做绘制：内置图标 name、size（默认 20px）、theme color；
   不含状态/交互或无障碍语义。
+- 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
+  today/selected/disabled、周起始日；不含月份切换/选择事件；
+- 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；
+- 公开 DateTimePicker 只做绘制：年/月/日/时/分五段 select 样式、单字段
+  焦点与 disabled；不含弹出编辑/事件；
+- 可选 `libliui_ui_calendar`（tyme 桥接）：公历/农历、月网格数据、四柱/
+  五柱（含刻柱）、年上取月/日上取时/时上取刻候选、日级黄历数据、黄历
+  卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时基础 UI 不受影响。
+  详细设计与未验证项见 [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)。

@@ -268,9 +268,11 @@
   Progress 的 200×6 测量与 value 绘制，Badge 的 20px 高/accent 绘制，
   Radio 的 checked/focus 绘制，Avatar 的 40px 圆形/initials 绘制，Banner
   的 danger title/message/icon 卡片绘制，Icon 的 20px search 绘制；
+  CalendarGrid 的 336×288 测量/selected/today 绘制，PillarStrip 的 5 柱
+  240×84 测量/竖排绘制，DateTimePicker 的 372×40 测量/focused 字段绘制；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 绘制）链接
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；
@@ -1050,3 +1052,31 @@ ctest --preset media-static -R '^media\.(providers|static_providers)'
   `libliui_media_providers` 导出符号与 `include/libliui/media/*.h` 头快照；
 - 依赖 media_core + media_local；只做本地搜索，不含网络/账号/远端 provider；
   预设 `media`/`media-static` 同时开启 providers。
+
+## 36. 可选传统历法/黄历模块（2026-12-17）
+
+```sh
+CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar
+cmake --build --preset calendar
+ctest --preset calendar --output-on-failure   # 36/36
+
+CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar-static
+cmake --build --preset calendar-static
+ctest --preset calendar-static --output-on-failure   # 53/53
+```
+
+- `ui_calendar.core`/`ui_calendar.static_core`：1986-05-29 公历↔农历、
+  2024-02 月网格的周日起始/周一起始与立春/春节/元宵标签；1986-05-29
+  12:00 四柱“丙寅 癸巳 癸酉 戊午”+ 刻柱“戊午”；2024-02-10 00:00
+  四柱“甲辰 丙寅 甲辰 甲子”+ 刻柱“庚午”；年上取月/日上取时/时上取刻
+  候选表；2024-02-10 黄历字段（农历/星期/干支/生肖/节气/建除/黄黑道/
+  九星/胎神/六曜/二十八宿/月相/小六壬/冲煞/彭祖/宜忌/吉神凶神）；
+  `compute_extra` provider 调用与无 provider 的 UNSUPPORTED；
+- `ui_calendar.wayland`/`ui_calendar.static_wayland`：Wayland 窗口中组合
+  月网格、五柱条、日期时间选择器与黄历卡片并绘制；无 Wayland 时 SKIP；
+  KWin 虚拟会话手动运行输出 `calendar ui: drawn`；
+- `ui_calendar.abi_symbols`/`ui_calendar.abi_headers`：比较
+  `libliui_ui_calendar` 导出符号与 `include/libliui/ui/*.h` 头快照；
+- 依赖独立 tyme4cpp CMake 包；`calendar`/`calendar-static` 预设需要设置
+  `CMAKE_PREFIX_PATH`；共享模块要求 tyme 静态库带 PIC；许可记录见
+  `licenses/tyme4cpp-*`。控件与黄历卡片只做展示，不迁入奇门应用盘面。

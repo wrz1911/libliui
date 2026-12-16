@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -1014,6 +1014,15 @@
   `include/libliui/ui/icon.h`/`icon.hpp`，C ABI
   `libliui_ui_icon_measure`/`draw` 与 C++26 `IconDesc`；name/size/theme
   color、默认 20px；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开 UI 日历/时间/柱条与可选传统历法模块：新增
+  `calendar_grid`/`pillar_strip`/`date_time_picker` 公开控件，以及
+  `LIBLIUI_BUILD_UI_CALENDAR` 的 `libliui_ui_calendar`/`_static`；基于
+  tyme4cpp 实现公历/农历互转、42 格月历数据、四柱/五柱（刻柱）、年上取月/
+  日上取时/时上取刻候选、日级黄历数据与 420px 黄历卡片、九宫八卦 provider
+  扩展钩子；新增 `calendar`/`calendar-static` 预设（需 tyme），共享/静态
+  计数 36/36、53/53；新增 tyme MIT/ERFA BSD 许可登记与
+  `docs/TRADITIONAL-CALENDAR.md`。本轮应用户 2026-12-17 的黄历/先天规则
+  要求，未迁入奇门应用盘面/神煞文本/界面。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1843,6 +1852,36 @@
   `SKIP: compositor does not advertise icc_v2_v4 (ICC success path
   unverified)`；成功路径标记未验证，待支持 ICC 的 compositor（按用户
   2026-12-17 指示，物理/硬件验证项可先提供 API 并标记未验证）。
+- 补充（2026-12-17，传统历法/黄历调研）：
+  - 来源：独立 `tyme4cpp`（MIT，上游 6tail，ERFA BSD-3-Clause）提供公历/
+    农历/节气/节日与四柱（`SolarTime::get_lunar_hour().get_eight_char()`），
+    以及 `SixtyCycleDay`/`LunarDay` 的建除、黄黑道、九星、胎神、六曜、
+    二十八宿、月相、小六壬、吉神/凶神、宜/忌、彭祖百忌等日级黄历数据；
+    它没有刻柱公共 API。`yinpanqimen-qt` 的 `chart_engine.cpp`/`chuanren.cpp`
+    给出刻柱公式：`ke_g = hour_index % 10; if (ke_g > 4) ke_g -= 5;
+    ke_index = ke_g*12 + ((hour%2==0 ? 60+minute : minute)/10)`；刻柱为
+    `SixtyCycle::from_index(ke_index)`，与 QT 的 `app/panels/pillar_strip.*`
+    的年/月/日/时/刻柱显示和 `time_selector.*` 的五段选择器对应。
+  - 设计：基础 `libliui_ui` 只放不依赖 tyme 的 CalendarGrid/PillarStrip/
+    DateTimePicker；可选 `libliui_ui_calendar` 负责 tyme 桥接与黄历数据/卡片。
+    年上取月用五虎遁首月 `(year_stem%5)*2+2`，日上取时用五鼠遁首时
+    `(day_stem%5)*2`，时上取刻输出 12 桶。九宫八卦不内置算法，仅
+    `libliui_ui_calendar_compute_extra` provider 钩子；无 provider 返回
+    UNSUPPORTED。测试比对固定期望，并覆盖公历/农历、四柱、候选与黄历
+    字段；`ui_calendar` 共享/静态预设需 tyme CMake 包，共享目标要求 tyme
+    带 PIC。
+  - 坑：C 结构体名与 C 函数名不能同名（`libliui_ui_calendar_bazi` 类型
+    改为 `libliui_ui_calendar_bazi_chart`）；tyme `Week::get_name()` 只返回
+    “六”，本模块公开 `weekday` 统一加“星期”；冲煞用日支的
+    `get_opposite().get_zodiac()` 与 `get_ominous()`（如 2024-02-10 为
+    “冲狗煞南”），不是当日生肖本身。
+  - 未验证：独立农历月网格、九宫八卦内置算法、真实设备时间选择器交互、
+    黄历卡片之外的应用布局/打印/导出；基础控件只做绘制/测量。
+- 补充（Round 130，公开 Icon 经验）：
+  - Icon 只是公开 Canvas draw_icon 的测量/颜色 token 包装：measure 返回
+    size×size（size<=0 用 20），draw 直接按 rect 调 draw_icon；name 非空、
+    color 为公开主题色枚举。没有状态/交互/无障碍语义；测试覆盖 20px
+    search icon 与 KWin 控件帧。
 - 补充（Round 130，公开 Icon 经验）：
   - Icon 只是公开 Canvas draw_icon 的测量/颜色 token 包装：measure 返回
     size×size（size<=0 用 20），draw 直接按 rect 调 draw_icon；name 非空、
@@ -1913,6 +1952,11 @@ ctest --preset dev
 cmake --preset static
 cmake --build --preset static
 ctest --preset static
+
+# 可选传统历法模块需要 tyme CMake 包；共享目标要求 tyme 带 PIC
+CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar
+cmake --build --preset calendar
+ctest --preset calendar
 ```
 
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的

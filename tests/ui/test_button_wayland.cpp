@@ -4,21 +4,25 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <string>
 #include <thread>
 
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/banner.hpp"
+#include "libliui/ui/calendar_grid.hpp"
 #include "libliui/ui/avatar.hpp"
 #include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/dialog.hpp"
+#include "libliui/ui/date_time_picker.hpp"
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/icon.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/menu.hpp"
+#include "libliui/ui/pillar_strip.hpp"
 #include "libliui/ui/segmented.hpp"
 #include "libliui/ui/progress.hpp"
 #include "libliui/ui/scrollbar.hpp"
@@ -91,6 +95,12 @@ struct Results {
     bool banner_drawn = false;
     bool icon_measured = false;
     bool icon_drawn = false;
+    bool calendar_grid_measured = false;
+    bool calendar_grid_drawn = false;
+    bool pillar_strip_measured = false;
+    bool pillar_strip_drawn = false;
+    bool date_time_picker_measured = false;
+    bool date_time_picker_drawn = false;
 };
 
 } // namespace
@@ -525,6 +535,66 @@ int main(int argc, char **argv) {
             ui::draw_icon(
                 canvas, core::Rect{960.0f, 700.0f, 20.0f, 20.0f}, icon)
                 .has_value();
+        std::array<ui::CalendarCell, 42> calendar_cells{};
+        for (std::size_t i = 0; i < calendar_cells.size(); ++i) {
+            calendar_cells[i].flags =
+                i >= 4 && i < 33
+                    ? (ui::CalendarCellFlag::in_month |
+                       ui::CalendarCellFlag::today)
+                    : static_cast<ui::CalendarCellFlag>(0);
+            calendar_cells[i].primary = std::to_string(i % 31 + 1);
+            calendar_cells[i].secondary = "初一";
+        }
+        calendar_cells[10].flags = ui::CalendarCellFlag::in_month |
+                                   ui::CalendarCellFlag::selected;
+        const ui::CalendarGridDesc calendar_grid{
+            .week_start = 1, .cells = calendar_cells};
+        auto measured_calendar = ui::measure_calendar_grid(
+            canvas, calendar_grid);
+        results.calendar_grid_measured =
+            measured_calendar.has_value() &&
+            measured_calendar->width == 336.0f &&
+            measured_calendar->height == 288.0f;
+        results.calendar_grid_drawn =
+            ui::draw_calendar_grid(
+                canvas, core::Rect{40.0f, 600.0f, 336.0f, 288.0f},
+                calendar_grid)
+                .has_value();
+        const std::array<ui::Pillar, 5> pillars{
+            ui::Pillar{.label = "年柱", .characters = "丙寅"},
+            ui::Pillar{.label = "月柱", .characters = "癸巳"},
+            ui::Pillar{.label = "日柱", .characters = "癸酉"},
+            ui::Pillar{.label = "时柱", .characters = "戊午"},
+            ui::Pillar{.label = "刻柱", .characters = "戊午"},
+        };
+        const ui::PillarStripDesc pillar_strip{.pillars = pillars};
+        auto measured_pillars =
+            ui::measure_pillar_strip(canvas, pillar_strip);
+        results.pillar_strip_measured =
+            measured_pillars.has_value() &&
+            measured_pillars->width == 240.0f &&
+            measured_pillars->height == 84.0f;
+        results.pillar_strip_drawn =
+            ui::draw_pillar_strip(
+                canvas, core::Rect{520.0f, 600.0f, 240.0f, 84.0f},
+                pillar_strip)
+                .has_value();
+        const ui::DateTimePickerDesc picker{
+            .year = 1986, .month = 5, .day = 29, .hour = 12,
+            .minute = 0,
+            .state = ui::DateTimePickerState::focused,
+            .focus_field = 0,
+        };
+        auto measured_picker = ui::measure_date_time_picker(canvas, picker);
+        results.date_time_picker_measured =
+            measured_picker.has_value() &&
+            measured_picker->width == 372.0f &&
+            measured_picker->height == 40.0f;
+        results.date_time_picker_drawn =
+            ui::draw_date_time_picker(
+                canvas, core::Rect{40.0f, 900.0f, 372.0f, 40.0f},
+                picker)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -758,6 +828,30 @@ int main(int argc, char **argv) {
     }
     if (!results.icon_drawn) {
         std::fprintf(stderr, "FAIL: icon draw\n");
+        ++failures;
+    }
+    if (!results.calendar_grid_measured) {
+        std::fprintf(stderr, "FAIL: calendar grid measure\n");
+        ++failures;
+    }
+    if (!results.calendar_grid_drawn) {
+        std::fprintf(stderr, "FAIL: calendar grid draw\n");
+        ++failures;
+    }
+    if (!results.pillar_strip_measured) {
+        std::fprintf(stderr, "FAIL: pillar strip measure\n");
+        ++failures;
+    }
+    if (!results.pillar_strip_drawn) {
+        std::fprintf(stderr, "FAIL: pillar strip draw\n");
+        ++failures;
+    }
+    if (!results.date_time_picker_measured) {
+        std::fprintf(stderr, "FAIL: date time picker measure\n");
+        ++failures;
+    }
+    if (!results.date_time_picker_drawn) {
+        std::fprintf(stderr, "FAIL: date time picker draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

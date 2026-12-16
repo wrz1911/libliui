@@ -5,9 +5,12 @@ headers:
   libliui/ui/badge.h
   libliui/ui/banner.h
   libliui/ui/button.h
+  libliui/ui/calendar.h
+  libliui/ui/calendar_grid.h
   libliui/ui/canvas.h
   libliui/ui/checkbox.h
   libliui/ui/chip.h
+  libliui/ui/date_time_picker.h
   libliui/ui/dialog.h
   libliui/ui/export.h
   libliui/ui/i18n.h
@@ -16,6 +19,7 @@ headers:
   libliui/ui/layout.h
   libliui/ui/link.h
   libliui/ui/menu.h
+  libliui/ui/pillar_strip.h
   libliui/ui/progress.h
   libliui/ui/radio.h
   libliui/ui/scrollbar.h
@@ -103,6 +107,141 @@ header libliui/ui/button.h
   typedef libliui_ui_button_state = enum libliui_ui_button_state
   function libliui_ui_button_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_button_desc *, libliui_rect)
   function libliui_ui_button_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_button_desc *, float *, float *)
+header libliui/ui/calendar.h
+  enum libliui_ui_calendar_extra_kind underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_CALENDAR_EXTRA_BAGUA = 0
+    LIBLIUI_UI_CALENDAR_EXTRA_NINE_PALACE = 1
+  struct libliui_ui_calendar_almanac_day size=4008 align=4
+    field struct_size : uint32_t @byte=0
+    field datetime : libliui_ui_calendar_datetime @byte=4
+    field solar_text : char[64] @byte=32
+    field lunar_text : char[64] @byte=96
+    field weekday : char[16] @byte=160
+    field year_ganzhi : char[16] @byte=176
+    field month_ganzhi : char[16] @byte=192
+    field day_ganzhi : char[16] @byte=208
+    field hour_ganzhi : char[16] @byte=224
+    field zodiac : char[16] @byte=240
+    field day_zodiac : char[16] @byte=256
+    field constellation : char[16] @byte=272
+    field solar_term : char[32] @byte=288
+    field solar_term_day : _Bool @byte=320
+    field lunar_festival : char[32] @byte=321
+    field solar_festival : char[32] @byte=353
+    field dog_day : char[32] @byte=385
+    field nine_day : char[32] @byte=417
+    field duty : char[16] @byte=449
+    field twelve_star : char[16] @byte=465
+    field ecliptic : char[16] @byte=481
+    field nine_star : char[16] @byte=497
+    field nine_star_color : char[16] @byte=513
+    field nine_star_element : char[16] @byte=529
+    field jupiter_direction : char[16] @byte=545
+    field fetus : char[64] @byte=561
+    field six_star : char[16] @byte=625
+    field twenty_eight_star : char[32] @byte=641
+    field phase : char[32] @byte=673
+    field minor_ren : char[16] @byte=705
+    field clash : char[64] @byte=721
+    field pengzu : char[128] @byte=785
+    field good_god_count : uint32_t @byte=916
+    field good_gods : char[16][32] @byte=920
+    field bad_god_count : uint32_t @byte=1432
+    field bad_gods : char[16][32] @byte=1436
+    field recommend_count : uint32_t @byte=1948
+    field recommends : char[32][32] @byte=1952
+    field avoid_count : uint32_t @byte=2976
+    field avoids : char[32][32] @byte=2980
+    field lists_truncated : _Bool @byte=4004
+  struct libliui_ui_calendar_bazi_chart size=992 align=4
+    field struct_size : uint32_t @byte=0
+    field pillar_count : uint32_t @byte=4
+    field has_ke : _Bool @byte=8
+    field pillars : libliui_ui_calendar_pillar[5] @byte=12
+    field lunar_text : char[64] @byte=272
+    field solar_text : char[64] @byte=336
+    field ke_pillar : char[16] @byte=400
+    field year_month_candidates : char[12][16] @byte=416
+    field day_hour_candidates : char[12][16] @byte=608
+    field hour_ke_candidates : char[12][16] @byte=800
+  struct libliui_ui_calendar_datetime size=28 align=4
+    field struct_size : uint32_t @byte=0
+    field year : int32_t @byte=4
+    field month : uint32_t @byte=8
+    field day : uint32_t @byte=12
+    field hour : uint32_t @byte=16
+    field minute : uint32_t @byte=20
+    field second : uint32_t @byte=24
+  struct libliui_ui_calendar_extra_provider size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field userdata : void * @byte=8
+    field compute : libliui_ui_calendar_extra_fn @byte=16
+  struct libliui_ui_calendar_extra_request size=40 align=4
+    field struct_size : uint32_t @byte=0
+    field kind : uint32_t @byte=4
+    field datetime : libliui_ui_calendar_datetime @byte=8
+    field include_ke : _Bool @byte=36
+  struct libliui_ui_calendar_extra_result size=328 align=4
+    field struct_size : uint32_t @byte=0
+    field kind : uint32_t @byte=4
+    field title : char[64] @byte=8
+    field detail : char[256] @byte=72
+  struct libliui_ui_calendar_lunar size=52 align=4
+    field struct_size : uint32_t @byte=0
+    field year : int32_t @byte=4
+    field month : uint32_t @byte=8
+    field day : uint32_t @byte=12
+    field leap : _Bool @byte=16
+    field month_name : char[16] @byte=17
+    field day_name : char[16] @byte=33
+  struct libliui_ui_calendar_pillar size=52 align=4
+    field struct_size : uint32_t @byte=0
+    field label : char[16] @byte=4
+    field ganzhi : char[16] @byte=20
+    field stem : char[8] @byte=36
+    field branch : char[8] @byte=44
+  typedef libliui_ui_calendar_almanac_day = struct libliui_ui_calendar_almanac_day
+  typedef libliui_ui_calendar_bazi_chart = struct libliui_ui_calendar_bazi_chart
+  typedef libliui_ui_calendar_datetime = struct libliui_ui_calendar_datetime
+  typedef libliui_ui_calendar_extra_fn = libliui_result (*)(void *, const libliui_ui_calendar_extra_request *, libliui_ui_calendar_extra_result *)
+  typedef libliui_ui_calendar_extra_kind = enum libliui_ui_calendar_extra_kind
+  typedef libliui_ui_calendar_extra_provider = struct libliui_ui_calendar_extra_provider
+  typedef libliui_ui_calendar_extra_request = struct libliui_ui_calendar_extra_request
+  typedef libliui_ui_calendar_extra_result = struct libliui_ui_calendar_extra_result
+  typedef libliui_ui_calendar_lunar = struct libliui_ui_calendar_lunar
+  typedef libliui_ui_calendar_pillar = struct libliui_ui_calendar_pillar
+  function libliui_ui_calendar_almanac : libliui_result (const libliui_ui_calendar_datetime *, libliui_ui_calendar_almanac_day *)
+  function libliui_ui_calendar_almanac_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_calendar_datetime *, libliui_rect)
+  function libliui_ui_calendar_almanac_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_calendar_datetime *, float *, float *)
+  function libliui_ui_calendar_bazi : libliui_result (const libliui_ui_calendar_datetime *, _Bool, libliui_ui_calendar_bazi_chart *)
+  function libliui_ui_calendar_compute_extra : libliui_result (const libliui_ui_calendar_extra_provider *, const libliui_ui_calendar_extra_request *, libliui_ui_calendar_extra_result *)
+  function libliui_ui_calendar_lunar_to_solar : libliui_result (const libliui_ui_calendar_lunar *, libliui_ui_calendar_datetime *)
+  function libliui_ui_calendar_month_cells : libliui_result (int32_t, uint32_t, uint32_t, libliui_ui_calendar_cell *, uint32_t, uint32_t *)
+  function libliui_ui_calendar_solar_to_lunar : libliui_result (const libliui_ui_calendar_datetime *, libliui_ui_calendar_lunar *)
+header libliui/ui/calendar_grid.h
+  enum libliui_ui_calendar_cell_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_CALENDAR_CELL_IN_MONTH = 1
+    LIBLIUI_UI_CALENDAR_CELL_TODAY = 2
+    LIBLIUI_UI_CALENDAR_CELL_SELECTED = 4
+    LIBLIUI_UI_CALENDAR_CELL_DISABLED = 8
+  struct libliui_ui_calendar_cell size=100 align=4
+    field struct_size : uint32_t @byte=0
+    field flags : uint32_t @byte=4
+    field year : int32_t @byte=8
+    field month : uint32_t @byte=12
+    field day : uint32_t @byte=16
+    field primary : char[16] @byte=20
+    field secondary : char[64] @byte=36
+  struct libliui_ui_calendar_grid_desc size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field week_start : uint32_t @byte=4
+    field cells : const libliui_ui_calendar_cell * @byte=8
+    field cell_count : uint32_t @byte=16
+  typedef libliui_ui_calendar_cell = struct libliui_ui_calendar_cell
+  typedef libliui_ui_calendar_cell_flag = enum libliui_ui_calendar_cell_flag
+  typedef libliui_ui_calendar_grid_desc = struct libliui_ui_calendar_grid_desc
+  function libliui_ui_calendar_grid_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_calendar_grid_desc *, libliui_rect)
+  function libliui_ui_calendar_grid_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_calendar_grid_desc *, float *, float *)
 header libliui/ui/canvas.h
   enum libliui_ui_text_role underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TEXT_NUMERAL = 0
@@ -172,6 +311,24 @@ header libliui/ui/chip.h
   typedef libliui_ui_chip_state = enum libliui_ui_chip_state
   function libliui_ui_chip_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, libliui_rect)
   function libliui_ui_chip_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, float *, float *)
+header libliui/ui/date_time_picker.h
+  enum libliui_ui_date_time_picker_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_DATE_TIME_PICKER_STATE_NONE = 0
+    LIBLIUI_UI_DATE_TIME_PICKER_STATE_FOCUSED = 1
+    LIBLIUI_UI_DATE_TIME_PICKER_STATE_DISABLED = 2
+  struct libliui_ui_date_time_picker_desc size=32 align=4
+    field struct_size : uint32_t @byte=0
+    field year : int32_t @byte=4
+    field month : uint32_t @byte=8
+    field day : uint32_t @byte=12
+    field hour : uint32_t @byte=16
+    field minute : uint32_t @byte=20
+    field state : uint32_t @byte=24
+    field focus_field : uint32_t @byte=28
+  typedef libliui_ui_date_time_picker_desc = struct libliui_ui_date_time_picker_desc
+  typedef libliui_ui_date_time_picker_state = enum libliui_ui_date_time_picker_state
+  function libliui_ui_date_time_picker_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_date_time_picker_desc *, libliui_rect)
+  function libliui_ui_date_time_picker_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_date_time_picker_desc *, float *, float *)
 header libliui/ui/dialog.h
   struct libliui_ui_dialog_desc size=72 align=8
     field struct_size : uint32_t @byte=0
@@ -374,6 +531,19 @@ header libliui/ui/menu.h
   typedef libliui_ui_menu_item_flag = enum libliui_ui_menu_item_flag
   function libliui_ui_menu_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, libliui_rect)
   function libliui_ui_menu_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, float *, float *)
+header libliui/ui/pillar_strip.h
+  struct libliui_ui_pillar size=52 align=4
+    field struct_size : uint32_t @byte=0
+    field label : char[16] @byte=4
+    field characters : char[32] @byte=20
+  struct libliui_ui_pillar_strip_desc size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field pillars : const libliui_ui_pillar * @byte=8
+    field pillar_count : uint32_t @byte=16
+  typedef libliui_ui_pillar = struct libliui_ui_pillar
+  typedef libliui_ui_pillar_strip_desc = struct libliui_ui_pillar_strip_desc
+  function libliui_ui_pillar_strip_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_pillar_strip_desc *, libliui_rect)
+  function libliui_ui_pillar_strip_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_pillar_strip_desc *, float *, float *)
 header libliui/ui/progress.h
   enum libliui_ui_progress_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_PROGRESS_STATE_NONE = 0

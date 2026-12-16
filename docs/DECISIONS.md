@@ -203,6 +203,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-159 | 公开 UI Banner 绘制子集：`libliui_ui_banner_measure`/`draw` 与 C++26 `BannerDesc`；可选 title/message/icon、tone、显式换行、360px 宽卡片；扩展 Wayland 控件测试与 ABI 基线 | 完成内联通知卡片绘制/测量；无动作按钮/关闭/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-160 | ICC image description API：`LIBLIUI_CORE_COLOR_MODE_ICC`、`libliui_core_window_set_color_icc` 与 C++26 `Window::set_color_icc`；检查 `icc_v2_v4`、memfd profile、ICC creator；KWin 未广告 feature，返回 UNSUPPORTED，成功路径未验证 | 完成 ICC 创建公开 API；成功/失败回调路径未验证，待支持 ICC 的 compositor；真实 HDR 仍待；A-22/B-17、B-133、B-147 |
 | B-161 | 公开 UI Icon 绘制子集：`libliui_ui_icon_measure`/`draw` 与 C++26 `IconDesc`；name/size/theme color、默认 20px；扩展 Wayland 控件测试与 ABI 基线 | 完成图标绘制/测量，不含状态/交互/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-162 | 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱条、年-月-日 时:分选择器；不依赖历法库 | 通用绘制/测量控件；不含交互/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-163 | 可选 `libliui_ui_calendar`：tyme4cpp 桥接公历/农历、四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选、日级黄历数据与 420px 卡片、九宫八卦 provider 钩子；新增 `calendar`/`calendar-static` 预设与 tyme 许可登记 | 按用户 2026-12-17 的传统历法/黄历要求；基础 UI 仍不依赖 tyme；未迁入奇门应用盘面/神煞文本；九宫八卦无内置算法；共享目标要求 tyme PIC；A-22/B-17、B-134、B-133 |
 
 ## 3. 继承自 Lyren
 
