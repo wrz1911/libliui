@@ -6,6 +6,8 @@ build-net/
 build-net-static/
 build-icons/
 build-icons-static/
+build-media/
+build-media-static/
 cmake-build-*/
 compile_commands.json
 .cache/

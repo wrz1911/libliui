@@ -300,6 +300,8 @@
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
   （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
+- 可选 media 模块用 `--preset media`（35 项）或 `--preset media-static`
+  （51 项，含 media_core 共享/静态与静态消费测试）；详见第 29 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -856,3 +858,24 @@ ctest --preset icons-static       # 51/51
   `icons.abi_headers`：用 libclang 快照 `include/libliui/icons/*.h`；
 - 复用已 vendored 的 nanosvg（zlib 风格许可）；`LIBLIUI_BUILD_ICONS` 默认
   关闭，普通 dev/static 测试计数不受影响。
+
+## 29. 可选媒体基础模块（2026-12-17）
+
+```sh
+cmake --preset media
+cmake --build --preset media
+ctest --preset media              # 35/35
+
+cmake --preset media-static
+cmake --build --preset media-static
+ctest --preset media-static       # 51/51
+```
+
+- `media.core`/`media.static_core`：创建 session，验证空状态 play/pause/
+  finish 拒绝、set_track 拷贝元数据、duration/position、play/pause/resume、
+  seek clamp、ENDED 状态、ENDED 上 seek 进入 PAUSED、ENDED 上 play 从头、
+  stop、clear 与 C ABI 创建/销毁；
+- `media.abi_symbols`：精确比较 `libliui_media_core` 的 C 导出符号；
+  `media.abi_headers`：用 libclang 快照 `include/libliui/media/*.h`；
+- 模块无解码器/音频输出/队列或外部依赖；`LIBLIUI_BUILD_MEDIA` 默认关闭，
+  普通 dev/static 测试计数不受影响。

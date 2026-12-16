@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_media_core_*;
+    local:
+        *;
+};

@@ -111,6 +111,33 @@
         "LIBLIUI_BUILD_ICONS": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
+    },
+    {
+      "name": "media",
+      "displayName": "libliui development with optional media core module (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-media",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_MEDIA": "ON"
+      }
+    },
+    {
+      "name": "media-static",
+      "displayName": "libliui development with media core module and optional static archives (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-media-static",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_MEDIA": "ON",
+        "LIBLIUI_BUILD_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -145,6 +172,14 @@
     {
       "name": "icons-static",
       "configurePreset": "icons-static"
+    },
+    {
+      "name": "media",
+      "configurePreset": "media"
+    },
+    {
+      "name": "media-static",
+      "configurePreset": "media-static"
     }
   ],
   "testPresets": [
@@ -200,6 +235,20 @@
     {
       "name": "icons-static",
       "configurePreset": "icons-static",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "media",
+      "configurePreset": "media",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "media-static",
+      "configurePreset": "media-static",
       "output": {
         "outputOnFailure": true
       }

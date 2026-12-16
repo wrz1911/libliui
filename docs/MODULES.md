@@ -23,7 +23,7 @@
 | `libliui_net` | 同步 HTTP(S) 基础（当前 libcurl easy API） | 独立 libcurl 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
 | `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |
-| `libliui_media_core` | 媒体数据类型、播放状态基础 | 可选媒体模块的公共底层 |
+| `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_decode` | 音频解码器 | 编解码库按需引入；许可证待逐项核对 |
 | `libliui_media_audio_output` | 音频输出 | Linux 第一版使用 PipeWire |
 | `libliui_media_player` | 播放引擎、队列、进度控制 | 依赖 media_core 与解码/输出模块 |
@@ -47,7 +47,7 @@ option(LIBLIUI_BUILD_IMAGE "Build optional PNG image module" OFF)
 option(LIBLIUI_BUILD_NET "Build optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_ICONS "Build optional icon support" OFF)
 option(LIBLIUI_BUILD_PORTAL "Build optional Linux portal integration" OFF)
-option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
+option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
 ```
 
 更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
@@ -62,7 +62,8 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | 加媒体核心、解码、输出、播放器 |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -152,3 +153,20 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
   image 引用；不依赖 `libliui_core`/`libliui_ui`；
 - 测试：`icons.svg`/`icons.static_svg`、`icons.abi_symbols`/
   `icons.abi_headers`；预设 `icons` 与 `icons-static`。
+
+### 5.4 `libliui_media_core`（媒体元数据/播放状态）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA`（默认 `OFF`）；目标
+  `libliui_media_core`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_media_core_static`；
+- 公共边界：`include/libliui/media/core.h`/`core.hpp`，C ABI
+  `libliui_media_core_session_*` 与 C++26 `Session`/`Track`/
+  `PlaybackState`；
+- 语义：单曲目 URI/title/artist/duration 拷贝与播放状态机
+  STOPPED/PLAYING/PAUSED/ENDED；支持 play/pause/stop/finish/seek、
+  position 与 duration 查询；seek 钳制到 duration，ENDED 上 seek 到中间
+  位置进入 PAUSED，ENDED 上 play 从头开始；
+- 依赖：无外部依赖、无解码器、无音频输出、无队列；为后续
+  `libliui_media_player`/解码/输出模块提供基础；
+- 测试：`media.core`/`media.static_core`、`media.abi_symbols`/
+  `media.abi_headers`；预设 `media` 与 `media-static`。

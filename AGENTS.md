@@ -877,6 +877,13 @@
   `include/libliui/icons/svg.h`/`svg.hpp`；复用已 vendored nanosvg 做
   SVG 按比例居中栅格化，输出预乘 RGBA8；新增 `icons`/`icons-static`
   预设、ABI 基线、安装 pc/CMake target 与测试；普通 dev/static 计数不变。
+- 2026-12-17：可选媒体基础模块：新增 `LIBLIUI_BUILD_MEDIA` 与
+  `libliui_media_core`/`libliui_media_core_static` 独立 target，公开
+  `include/libliui/media/core.h`/`core.hpp`；单曲目元数据拷贝、
+  STOPPED/PLAYING/PAUSED/ENDED 状态机、play/pause/stop/finish/seek、
+  position/duration/has_track 与 C++26 `Session`/`Track`；新增
+  `media`/`media-static` 预设、ABI 基线、安装 pc/CMake target 与测试。
+  不包含解码器、音频输出或队列；普通 dev/static 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1481,6 +1488,16 @@
     作为 PRIVATE 依赖，CMake 会要求它出现在导出集合中；由于 nanosvg 是
     头文件实现且编译进模块对象，改为给 icons 目标私有 include 目录即可，
     这样 `libliui_icons_static` 没有未导出的传递 target，0 外部依赖。
+- 补充（Round 105，可选 media_core 调研）：
+  - 常见媒体播放器（mpv/HTMLMediaElement 类）通常区分 idle/loading/
+    playing/paused/completed；本项目当前 `libliui_media_core` 只实现无 I/O 的
+    单曲目状态机，故意不引入 loading/idle 网络状态（留给后续 player/
+    decoder 层），也不提供队列（计划由 `libliui_media_player` 提供）。来源
+    参考：<https://mpv.io/manual/master/> 的 playback state/`core-idle` 语义。
+  - `finish` 显式把位置设为 duration 并进入 ENDED；ENDED 上 seek 到中间位置
+    进入 PAUSED（seek 后通常继续播放），ENDED 上 play 从 0 重新开始；这些
+    转换由 `media.core`/`media.static_core` 覆盖，保证后续 player 层有明确
+    的基础状态机可复用。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

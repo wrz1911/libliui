@@ -58,6 +58,7 @@ option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" 
 option(LIBLIUI_BUILD_IMAGE "Build the optional PNG image module" OFF)
 option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_ICONS "Build the optional SVG icon rasterization module" OFF)
+option(LIBLIUI_BUILD_MEDIA "Build the optional media core module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -556,6 +557,47 @@ if(LIBLIUI_BUILD_ICONS)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA)
+    add_library(libliui_media_core SHARED src/media/core.cpp)
+    add_library(libliui::media_core ALIAS libliui_media_core)
+    set_target_properties(libliui_media_core PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_core
+        OUTPUT_NAME libliui_media_core
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_core PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_core PRIVATE
+        LIBLIUI_MEDIA_CORE_BUILD=1)
+    target_include_directories(libliui_media_core
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_options(libliui_media_core PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_core.map")
+    set_property(TARGET libliui_media_core APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_core.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_core_static STATIC src/media/core.cpp)
+        add_library(libliui::media_core_static ALIAS libliui_media_core_static)
+        set_target_properties(libliui_media_core_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_core_static
+            OUTPUT_NAME libliui_media_core
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_core_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_media_core_static PRIVATE
+            LIBLIUI_MEDIA_CORE_BUILD=1)
+        target_include_directories(libliui_media_core_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    endif()
+endif()
+
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
     libliui_ui_internal libliui_ui_atspi Threads::Threads)
@@ -591,6 +633,12 @@ if(LIBLIUI_BUILD_ICONS)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_icons)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_icons_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_core)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_core_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
@@ -678,6 +726,16 @@ if(LIBLIUI_BUILD_ICONS)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_icons_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA)
+    configure_file(cmake/libliui_media_core.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_core.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_core.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_core_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_core_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()
