@@ -21,6 +21,7 @@ namespace libliui::wl {
             default_mode = 0,
             scrgb_linear = 1,
             bt2100_pq = 2,
+            display_p3 = 3,
         };
         struct ColorEvent {
             ColorMode mode = ColorMode::default_mode;

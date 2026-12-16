@@ -33,6 +33,7 @@ enum class ColorMode : std::uint32_t {
     default_mode = LIBLIUI_CORE_COLOR_MODE_DEFAULT,
     scrgb_linear = LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR,
     bt2100_pq = LIBLIUI_CORE_COLOR_MODE_BT2100_PQ,
+    display_p3 = LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3,
 };
 
 enum class ColorEventType : std::uint32_t {

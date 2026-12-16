@@ -272,6 +272,14 @@ namespace libliui::wl {
         if (display_.color_manager == nullptr) {
             return false;
         }
+        if (mode == ColorMode::display_p3) {
+            return (display_.color_features &
+                    (1u << WP_COLOR_MANAGER_V1_FEATURE_PARAMETRIC)) != 0 &&
+                   (display_.color_primaries &
+                    (1u << WP_COLOR_MANAGER_V1_PRIMARIES_DISPLAY_P3)) != 0 &&
+                   (display_.color_transfers &
+                    (1u << WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22)) != 0;
+        }
         const uint32_t feature =
             mode == ColorMode::scrgb_linear
                 ? WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_SCRGB
@@ -309,12 +317,27 @@ namespace libliui::wl {
                 return false;
             }
         }
-        wp_image_description_v1 *description =
-            mode == ColorMode::scrgb_linear
-                ? wp_color_manager_v1_create_windows_scrgb(
-                      display_.color_manager)
-                : wp_color_manager_v1_create_windows_bt2100(
-                      display_.color_manager);
+        wp_image_description_v1 *description = nullptr;
+        if (mode == ColorMode::display_p3) {
+            wp_image_description_creator_params_v1 *creator =
+                wp_color_manager_v1_create_parametric_creator(
+                    display_.color_manager);
+            if (creator == nullptr) {
+                return false;
+            }
+            wp_image_description_creator_params_v1_set_primaries_named(
+                creator, WP_COLOR_MANAGER_V1_PRIMARIES_DISPLAY_P3);
+            wp_image_description_creator_params_v1_set_tf_named(
+                creator, WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22);
+            description = wp_image_description_creator_params_v1_create(creator);
+        } else {
+            description =
+                mode == ColorMode::scrgb_linear
+                    ? wp_color_manager_v1_create_windows_scrgb(
+                          display_.color_manager)
+                    : wp_color_manager_v1_create_windows_bt2100(
+                          display_.color_manager);
+        }
         if (description == nullptr) {
             return false;
         }

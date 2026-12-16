@@ -52,9 +52,19 @@ namespace libliui::wl {
                         1u << feature;
                 }
             },
-        .supported_tf_named = [](void *, wp_color_manager_v1 *, uint32_t) {},
+        .supported_tf_named =
+            [](void *data, wp_color_manager_v1 *, uint32_t tf) {
+                if (tf < 32u) {
+                    static_cast<Display *>(data)->color_transfers |= 1u << tf;
+                }
+            },
         .supported_primaries_named =
-            [](void *, wp_color_manager_v1 *, uint32_t) {},
+            [](void *data, wp_color_manager_v1 *, uint32_t primaries) {
+                if (primaries < 32u) {
+                    static_cast<Display *>(data)->color_primaries |=
+                        1u << primaries;
+                }
+            },
         .done = [](void *, wp_color_manager_v1 *) {},
     };
 

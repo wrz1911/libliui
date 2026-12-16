@@ -1384,7 +1384,8 @@ libliui_core_window_set_color_mode(libliui_core_window *window,
     }
     if (mode != LIBLIUI_CORE_COLOR_MODE_DEFAULT &&
         mode != LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR &&
-        mode != LIBLIUI_CORE_COLOR_MODE_BT2100_PQ) {
+        mode != LIBLIUI_CORE_COLOR_MODE_BT2100_PQ &&
+        mode != LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     libliui_core_application *app = window->app;
@@ -1400,7 +1401,9 @@ libliui_core_window_set_color_mode(libliui_core_window *window,
             ? libliui::wl::Window::ColorMode::default_mode
         : mode == LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR
             ? libliui::wl::Window::ColorMode::scrgb_linear
-            : libliui::wl::Window::ColorMode::bt2100_pq;
+        : mode == LIBLIUI_CORE_COLOR_MODE_BT2100_PQ
+            ? libliui::wl::Window::ColorMode::bt2100_pq
+            : libliui::wl::Window::ColorMode::display_p3;
     if (internal != libliui::wl::Window::ColorMode::default_mode &&
         !window->native->color_mode_supported(internal)) {
         return LIBLIUI_RESULT_UNSUPPORTED;

@@ -276,9 +276,11 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   约束为恰好 1 个物理像素；菜单分隔线使用，1x/1.25x/1.5x/2x 测试覆盖；
 - [x] HDR/宽色域窗口图像描述子集：公开
   `libliui_core_window_set_color_mode` 与异步 color 回调，支持 DEFAULT、
-  Windows-scRGB 线性、Windows-BT.2100 PQ；基于 `wp_color_manager_v1` v3、
+  Windows-scRGB 线性、Windows-BT.2100 PQ 与 Display P3（parametric
+  primaries + gamma22）；基于 `wp_color_manager_v1` v3、
   `windows_scrgb`/`windows_bt2100` 特性、`wp_image_description_v1` ready2/
-  failed 与 surface image description；KWin 虚拟输出两种 HDR 模式均 applied；
+  failed 与 surface image description；KWin 虚拟输出三种内容图像描述模式
+  均 applied；
 - [x] 输出颜色描述查询：公开 `libliui_core_application_output_count`/
   `output_name`/`query_output_color` 与 C++26 `Application` 封装；解析
   primaries/transfer/luminances/target/ICC 字段并回调；KWin 虚拟输出

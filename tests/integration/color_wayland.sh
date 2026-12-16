@@ -26,6 +26,7 @@ cat >"$tmp/session.sh" <<'EOF'
 set -e
 "$TEST_APP" --mode scrgb --require-wayland
 "$TEST_APP" --mode bt2100 --require-wayland
+"$TEST_APP" --mode display-p3 --require-wayland
 EOF
 chmod +x "$tmp/session.sh"
 

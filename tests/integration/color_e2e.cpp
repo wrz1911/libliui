@@ -22,12 +22,14 @@ int main(int argc, char **argv) {
                 target = libliui::core::ColorMode::scrgb_linear;
             } else if (mode == "bt2100") {
                 target = libliui::core::ColorMode::bt2100_pq;
+            } else if (mode == "display-p3") {
+                target = libliui::core::ColorMode::display_p3;
             }
         }
     }
     if (!target) {
         std::fprintf(stderr,
-                     "usage: %s --mode scrgb|bt2100 [--require-wayland]\n",
+                     "usage: %s --mode scrgb|bt2100|display-p3 [--require-wayland]\n",
                      argv[0]);
         return 2;
     }

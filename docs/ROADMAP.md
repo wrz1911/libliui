@@ -232,7 +232,7 @@
 - [x] 多输出 DPI：KWin 双虚拟输出不同 scale，KWin 脚本移动跨输出窗口并
   验证 scale/逻辑尺寸/布局列数/图集高度变化；
 - [x] HDR/宽色域窗口图像描述子集：公开 `set_color_mode`，支持 DEFAULT、
-  Windows-scRGB 线性与 Windows-BT.2100 PQ；wp_color_manager_v1 v3、
+  Windows-scRGB 线性、Windows-BT.2100 PQ 与 Display P3；wp_color_manager_v1 v3、
   ready2/failed 异步状态与 KWin 虚拟输出 applied 验证；
 - [x] 输出颜色描述查询：`Application::output_count`/`output_name`/
   `query_output_color`，解析 image description info；ICC/参数化/preferred

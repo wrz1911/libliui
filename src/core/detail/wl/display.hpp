@@ -56,6 +56,8 @@ namespace libliui::wl {
         wp_cursor_shape_manager_v1 *cursor_shape = nullptr;
         wp_color_manager_v1 *color_manager = nullptr;
         uint32_t color_features = 0;
+        uint32_t color_primaries = 0;
+        uint32_t color_transfers = 0;
         zxdg_decoration_manager_v1 *decoration = nullptr;
         zwp_text_input_manager_v3 *text_input = nullptr;
         xdg_activation_v1 *activation = nullptr;

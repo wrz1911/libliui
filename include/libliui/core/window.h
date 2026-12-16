@@ -93,7 +93,8 @@ typedef void (LIBLIUI_CALL *libliui_core_window_pointer_constraint_fn)(
 typedef enum libliui_core_color_mode {
     LIBLIUI_CORE_COLOR_MODE_DEFAULT = 0,
     LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR = 1,
-    LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2
+    LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2,
+    LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3 = 3
 } libliui_core_color_mode;
 
 typedef enum libliui_core_color_event_type {

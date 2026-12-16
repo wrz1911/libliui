@@ -831,10 +831,11 @@ tests/integration/color_wayland.sh build
 ```
 
 - `color_wayland.sh` 在 KWin 6.8.4 虚拟会话中依次运行
-  `libliui_color_e2e_test --mode scrgb` 与 `--mode bt2100`；
-- 公开窗口通过 `set_color_mode` 请求 Windows-scRGB 线性或 Windows-BT.2100
-  PQ 图像描述，等待 `ColorEvent::applied`；实测日志为
-  `color mode=1 type=0 cause=0` 与 `color mode=2 type=0 cause=0`；
+  `libliui_color_e2e_test --mode scrgb`、`--mode bt2100` 与
+  `--mode display-p3`；
+- 公开窗口通过 `set_color_mode` 请求 Windows-scRGB 线性、Windows-BT.2100
+  PQ 或 Display P3 图像描述，等待 `ColorEvent::applied`；实测日志为
+  `color mode=1/2/3 type=0 cause=0`；
 - KWin 的 `wp_color_manager_v1` v3 广告 `windows_scrgb` 与
   `windows_bt2100`；测试只验证 compositor 接受并 ready 图像描述，不验证
   物理 HDR 显示器输出或 tone mapping；

@@ -914,6 +914,10 @@
   primaries/transfer/luminances/target/ICC 字段；新增 KWin
   `color_output_wayland.sh` 集成测试，Virtual-0 返回 fields=0x1f7。
   core ABI 符号/头快照更新，CTest 计数不变。
+- 2026-12-17：HDR/宽色域 Display P3 模式：记录 KWin color manager 的
+  named primaries/transfer 位掩码，新增 `Display P3 + gamma22` 的
+  parametric image description（`LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3`），
+  扩展 `color_wayland` 模式 e2e；mode=3 applied，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1581,6 +1585,17 @@
     luminance/CLL/FALL；named primaries=srgb、transfer=gamma22）。测试通过
     `Application::query_output_color` 等待 READY；每个 application 同时只
     允许一个 pending 查询，输出名只在回调期间有效。
+- 补充（Round 111，Display P3 parametric 调研）：
+  - KWin 6.8.4 支持 parametric creator 与 named primaries 1..10；named
+    transfer 列表为 2/11/5/1/13/14（gamma22、st2084_pq、ext_linear、
+    bt1886、hlg、compound_power_2_4），**不**广告 srgb/ext_srgb named
+    transfer。因此 Display P3 使用 primaries=9 (display_p3) +
+    tf=2 (gamma22)，不伪造 sRGB transfer；未显式设置 luminances，由
+    compositor 使用默认值。
+  - 新增 `LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3`/`ColorMode::display_p3`；
+    创建前检查 manager `parametric` feature、named primaries/transfer
+    位掩码，避免触发协议错误。`color_wayland` 三次运行分别得到
+    `color mode=1/2/3 type=0 cause=0`（mode 3 = Display P3）。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -11,6 +11,7 @@
 | `LIBLIUI_CORE_COLOR_MODE_DEFAULT` | 清除显式图像描述，由 compositor 按默认 sRGB 语义处理 |
 | `LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR` | Windows-scRGB：sRGB primaries/white、extended-linear；1.0 约对应 80 cd/m²，最大 125 约对应 10k cd/m² |
 | `LIBLIUI_CORE_COLOR_MODE_BT2100_PQ` | Windows-BT.2100：BT.2020 primaries/white、ST.2084 PQ |
+| `LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3` | Display P3 primaries/white、gamma 2.2（parametric image description） |
 
 公开入口：
 
@@ -27,11 +28,15 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
 
 ## 2. 协议与异步语义
 
-- 依赖 `wp_color_manager_v1` v3；只接受 compositor 广告的
-  `windows_scrgb` / `windows_bt2100` 特性。缺少 manager 或特性时
-  `set_color_mode` 返回 `LIBLIUI_RESULT_UNSUPPORTED`，不创建非法协议对象；
-- 通过 `create_windows_scrgb` / `create_windows_bt2100` 创建
-  `wp_image_description_v1`；监听 `ready2` 与 `failed`，ready 后调用
+- 依赖 `wp_color_manager_v1` v3；SCRGB/BT.2100 需要 compositor 广告的
+  `windows_scrgb`/`windows_bt2100` 特性；Display P3 需要 `parametric` 特性、
+  `display_p3` named primaries 与 `gamma22` named transfer。缺少 manager 或
+  所需特性时 `set_color_mode` 返回 `LIBLIUI_RESULT_UNSUPPORTED`，不创建非法
+  协议对象；
+- 通过 `create_windows_scrgb` / `create_windows_bt2100` 或
+  `create_parametric_creator`（Display P3，set_primaries_named 与
+  set_tf_named）创建 `wp_image_description_v1`；监听 `ready2` 与 `failed`，
+  ready 后调用
   `wp_color_management_surface_v1.set_image_description(..., perceptual)`；
 - `set_image_description` 与 render intent 是双缓冲状态，下一次 surface commit
   （窗口呈现）生效；core 在 `APPLIED` 事件时安排一次窗口呈现；
@@ -60,12 +65,16 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
 ## 4. 验证
 
 `tests/integration/color_wayland.sh build` 在 KWin 6.8.4 虚拟会话中依次运行
-`--mode scrgb` 与 `--mode bt2100`：
+`--mode scrgb`、`--mode bt2100` 与 `--mode display-p3`：
 
-- 观察结果：`color mode=1 type=0 cause=0`、`color mode=2 type=0 cause=0`，
-  即 Windows-scRGB 与 Windows-BT.2100 图像描述都 ready 并回报 `APPLIED`；
+- 观察结果：`color mode=1 type=0 cause=0`、`color mode=2 type=0 cause=0`、
+  `color mode=3 type=0 cause=0`，即 Windows-scRGB、Windows-BT.2100 与
+  Display P3 图像描述都 ready 并回报 `APPLIED`；
 - KWin 虚拟会话的 `wp_color_manager_v1` 版本为 3，广告特性包括
   parametric、set_primaries、set_luminances、windows_scrgb、windows_bt2100；
+- KWin 6.8.4 的 named primaries 为 1..10、named transfer 为 2/11/5/1/13/14；
+  Display P3 使用 named primaries 9 + gamma22 (2)，没有使用未广告的 sRGB
+  transfer；
 - 该测试不注册进 CTest，也不会改变 CTest 计数。
 
 `tests/integration/color_output_wayland.sh build` 验证输出查询：KWin 虚拟

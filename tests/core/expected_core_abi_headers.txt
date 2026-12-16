@@ -394,6 +394,7 @@ header libliui/core/window.h
     LIBLIUI_CORE_COLOR_MODE_DEFAULT = 0
     LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR = 1
     LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2
+    LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3 = 3
   enum libliui_core_decoration_mode underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0
     LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
