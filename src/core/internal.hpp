@@ -46,6 +46,7 @@ struct libliui_core_canvas {
     float height = 0;
     float scale = 1;
     bool active = false;
+    std::uint32_t clip_depth = 0;
 };
 
 struct libliui_core_window {

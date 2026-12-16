@@ -113,7 +113,10 @@
 
 - [ ] 封装公开 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行公开
   UI demo；
-- [ ] 公开 UI Canvas 的完整绘制能力；
+- [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
+  矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套
+  clip 栈；C++26 `Canvas` 同步封装；
+- [ ] 公开 UI 层自定义绘制/Canvas API（随 `libliui_ui` 公开边界）；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比较 `libliui_core` 的
   共享库导出符号；
 - [ ] 自动图形回归与完整头文件/结构体 ABI diff；

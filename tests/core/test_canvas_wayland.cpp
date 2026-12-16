@@ -1,0 +1,134 @@
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <string_view>
+
+#include "internal.hpp"
+#include "libliui/core/application.hpp"
+#include "libliui/core/canvas.hpp"
+#include "libliui/core/window.hpp"
+
+namespace {
+
+using libliui::core::Application;
+using libliui::core::Backend;
+using libliui::core::Canvas;
+using libliui::core::Color;
+using libliui::core::Rect;
+using libliui::core::TextStyle;
+using libliui::core::Window;
+
+struct Results {
+    bool frame = false;
+    bool stroke = false;
+    bool gradient = false;
+    bool hairline = false;
+    bool arc = false;
+    bool clip = false;
+    bool measure = false;
+    int bad_stroke = -1;
+    int bad_arc = -1;
+    int bad_clip = -1;
+    int double_pop = -1;
+    float measured = 0.0f;
+};
+
+} // namespace
+
+int main(int argc, char **argv) {
+    bool require_wayland = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--require-wayland") {
+            require_wayland = true;
+        }
+    }
+
+    auto application = Application::create(Backend::Wayland);
+    if (!application) {
+        if (require_wayland) {
+            std::fprintf(stderr, "canvas test requires a Wayland session\n");
+            return 1;
+        }
+        std::printf("SKIP: no Wayland session\n");
+        return 0;
+    }
+
+    Results results;
+    Window::Callbacks callbacks;
+    callbacks.frame = [&](Canvas &canvas) {
+        if (results.frame) {
+            return;
+        }
+        results.frame = true;
+        const Rect rect{20.0f, 20.0f, 140.0f, 80.0f};
+        const Color color{0.8f, 0.3f, 0.2f, 1.0f};
+        results.stroke = canvas.stroke_rect(rect, color, 8.0f, 2.0f).has_value();
+        results.gradient =
+            canvas.fill_rect_gradient({20.0f, 120.0f, 140.0f, 60.0f}, color,
+                                      Color{0.1f, 0.2f, 0.4f, 1.0f}, 6.0f)
+                .has_value();
+        results.hairline = canvas.draw_hairline({20.0f, 200.0f, 140.0f, 1.0f}, color).has_value();
+        results.arc = canvas.draw_arc({200.0f, 20.0f, 80.0f, 80.0f}, 4.0f, 0.0f, 3.0f, color)
+                          .has_value();
+        results.clip = canvas.push_clip({10.0f, 10.0f, 200.0f, 200.0f}).has_value();
+        (void)canvas.fill_rect({0.0f, 0.0f, 300.0f, 300.0f}, color, 0.0f);
+        results.clip = results.clip && canvas.pop_clip().has_value();
+
+        const auto bad_stroke = canvas.stroke_rect(rect, color, 0.0f, 0.0f);
+        results.bad_stroke =
+            !bad_stroke && bad_stroke.error().code == LIBLIUI_RESULT_INVALID_ARGUMENT;
+        const auto bad_arc = canvas.draw_arc(rect, 0.0f, 0.0f, 1.0f, color);
+        results.bad_arc = !bad_arc && bad_arc.error().code == LIBLIUI_RESULT_INVALID_ARGUMENT;
+        const auto bad_clip = canvas.push_clip({0.0f, 0.0f, 0.0f, 10.0f});
+        results.bad_clip = !bad_clip && bad_clip.error().code == LIBLIUI_RESULT_INVALID_ARGUMENT;
+        const auto double_pop = canvas.pop_clip();
+        results.double_pop =
+            !double_pop && double_pop.error().code == LIBLIUI_RESULT_INVALID_STATE;
+
+        const auto measured =
+            canvas.measure_text("libliui", TextStyle{.size = 16.0f, .color = color});
+        results.measure = measured.has_value();
+        results.measured = measured.value_or(-1.0f);
+    };
+
+    auto window = Window::create(
+        *application, Window::Options{.width = 400, .height = 300, .title = "canvas test"},
+        std::move(callbacks));
+    if (!window) {
+        std::fprintf(stderr, "window creation failed: %s\n", window.error().message.data());
+        return 1;
+    }
+
+    libliui_core_application *raw = application->native_handle();
+    raw->loop->after(std::chrono::milliseconds(1000), [raw] {
+        (void)libliui_core_application_stop(raw);
+    });
+    const auto run = application->run();
+    if (!run) {
+        std::fprintf(stderr, "application run failed\n");
+        return 1;
+    }
+
+    int failures = 0;
+#define CHECK(condition)                                                                           \
+    do {                                                                                           \
+        if (!(condition)) {                                                                        \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);              \
+            ++failures;                                                                            \
+        }                                                                                          \
+    } while (0)
+    CHECK(results.frame);
+    CHECK(results.stroke);
+    CHECK(results.gradient);
+    CHECK(results.hairline);
+    CHECK(results.arc);
+    CHECK(results.clip);
+    CHECK(results.measure);
+    CHECK(results.bad_stroke);
+    CHECK(results.bad_arc);
+    CHECK(results.bad_clip);
+    CHECK(results.double_pop);
+    CHECK(std::isfinite(results.measured) && results.measured > 0.0f);
+#undef CHECK
+    return failures == 0 ? 0 : 1;
+}

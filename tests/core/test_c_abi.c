@@ -65,6 +65,25 @@ int main(void) {
     window_desc.height = 480;
     CHECK(libliui_core_window_create(app, &window_desc, NULL, &window) == LIBLIUI_RESULT_UNSUPPORTED);
     CHECK(window == NULL);
+    const libliui_rect canvas_rect = {0.0f, 0.0f, 10.0f, 10.0f};
+    const libliui_color canvas_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    libliui_text_style canvas_style = {0};
+    canvas_style.struct_size = sizeof(canvas_style);
+    canvas_style.size = 12.0f;
+    canvas_style.color = canvas_color;
+    float measured = 0.0f;
+    CHECK(libliui_core_canvas_stroke_rect(NULL, canvas_rect, canvas_color, 0.0f, 1.0f) ==
+          LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_fill_rect_gradient(NULL, canvas_rect, canvas_color, canvas_color,
+                                                 0.0f) == LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_draw_hairline(NULL, canvas_rect, canvas_color) ==
+          LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_draw_arc(NULL, canvas_rect, 1.0f, 0.0f, 1.0f, canvas_color) ==
+          LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_push_clip(NULL, canvas_rect) == LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_pop_clip(NULL) == LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_measure_text(NULL, "a", 1, &canvas_style, &measured) ==
+          LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_window_set_text_input(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_cursor(NULL, LIBLIUI_CORE_CURSOR_ARROW) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_copy_text(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);

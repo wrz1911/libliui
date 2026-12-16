@@ -64,6 +64,49 @@ libliui_core_canvas_fill_rect(libliui_core_canvas *canvas,
                               libliui_color color,
                               float radius);
 
+/* Stroked rounded rectangle; width must be > 0 and is in logical pixels. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_stroke_rect(libliui_core_canvas *canvas,
+                                libliui_rect rect,
+                                libliui_color color,
+                                float radius,
+                                float width);
+
+/* Vertical gradient from top to bottom inside a rounded rectangle. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_fill_rect_gradient(libliui_core_canvas *canvas,
+                                       libliui_rect rect,
+                                       libliui_color top,
+                                       libliui_color bottom,
+                                       float radius);
+
+/*
+ * One-physical-pixel rule inside rect: horizontal when width >= height,
+ * otherwise vertical. The long axis follows rect.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_hairline(libliui_core_canvas *canvas,
+                                  libliui_rect rect,
+                                  libliui_color color);
+
+/*
+ * Ring arc inscribed in rect; thickness must be > 0. Angles are in radians,
+ * clockwise from 12 o'clock.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_arc(libliui_core_canvas *canvas,
+                             libliui_rect rect,
+                             float thickness,
+                             float start_angle,
+                             float sweep_angle,
+                             libliui_color color);
+
+/* Intersects the current clip with rect; every push must be matched by pop_clip. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_push_clip(libliui_core_canvas *canvas, libliui_rect rect);
+LIBLIUI_API libliui_result
+libliui_core_canvas_pop_clip(libliui_core_canvas *canvas);
+
 /* One line of UTF-8 text with its baseline at y; no automatic wrapping. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
@@ -72,6 +115,14 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
                               const char *utf8,
                               uint32_t utf8_length,
                               const libliui_text_style *style);
+
+/* Measures one line of UTF-8 text in logical pixels without drawing it. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_measure_text(libliui_core_canvas *canvas,
+                                 const char *utf8,
+                                 uint32_t utf8_length,
+                                 const libliui_text_style *style,
+                                 float *out_width);
 
 /*
  * Draws a built-in or registered SVG icon centered in rect. Unknown icon names

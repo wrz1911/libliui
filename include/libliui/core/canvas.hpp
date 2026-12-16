@@ -56,6 +56,55 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    stroke_rect(Rect rect, Color color, float radius = 0.0f, float width = 1.0f) const {
+        return to_expected(libliui_core_canvas_stroke_rect(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a},
+            radius,
+            width));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    fill_rect_gradient(Rect rect, Color top, Color bottom, float radius = 0.0f) const {
+        return to_expected(libliui_core_canvas_fill_rect_gradient(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{top.r, top.g, top.b, top.a},
+            libliui_color{bottom.r, bottom.g, bottom.b, bottom.a},
+            radius));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    draw_hairline(Rect rect, Color color) const {
+        return to_expected(libliui_core_canvas_draw_hairline(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a}));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    draw_arc(Rect rect, float thickness, float start_angle, float sweep_angle, Color color) const {
+        return to_expected(libliui_core_canvas_draw_arc(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            thickness,
+            start_angle,
+            sweep_angle,
+            libliui_color{color.r, color.g, color.b, color.a}));
+    }
+
+    [[nodiscard]] std::expected<void, Error> push_clip(Rect rect) const {
+        return to_expected(libliui_core_canvas_push_clip(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height}));
+    }
+
+    [[nodiscard]] std::expected<void, Error> pop_clip() const {
+        return to_expected(libliui_core_canvas_pop_clip(handle_));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     draw_text(float x, float baseline, std::string_view text, TextStyle style) const {
         if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
@@ -71,6 +120,28 @@ public:
             text.data(),
             static_cast<std::uint32_t>(text.size()),
             &c_style));
+    }
+
+    [[nodiscard]] std::expected<float, Error>
+    measure_text(std::string_view text, TextStyle style) const {
+        if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_text_style c_style{};
+        c_style.struct_size = sizeof(c_style);
+        c_style.size = style.size;
+        c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
+        float width = 0.0f;
+        const libliui_result result = libliui_core_canvas_measure_text(
+            handle_,
+            text.data(),
+            static_cast<std::uint32_t>(text.size()),
+            &c_style,
+            &width);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return width;
     }
 
     [[nodiscard]] std::expected<void, Error>

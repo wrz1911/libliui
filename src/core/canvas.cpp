@@ -25,6 +25,11 @@ bool valid_color(libliui_color color) noexcept {
            std::isfinite(color.b) && std::isfinite(color.a);
 }
 
+bool valid_text_style(const libliui_text_style *style) noexcept {
+    return style != nullptr && style->struct_size >= sizeof(*style) && style->flags == 0 &&
+           std::isfinite(style->size) && style->size > 0.0f && valid_color(style->color);
+}
+
 } // namespace
 
 extern "C" libliui_result
@@ -105,6 +110,149 @@ libliui_core_canvas_fill_rect(libliui_core_canvas *canvas,
 }
 
 extern "C" libliui_result
+libliui_core_canvas_stroke_rect(libliui_core_canvas *canvas,
+                                libliui_rect rect,
+                                libliui_color color,
+                                float radius,
+                                float width) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color) || !std::isfinite(radius) || radius < 0.0f ||
+        !std::isfinite(width) || width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        canvas->painter->rect(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{0.0f, 0.0f, 0.0f, 0.0f},
+            radius,
+            libliui::ui::Color{color.r, color.g, color.b, color.a},
+            width);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_fill_rect_gradient(libliui_core_canvas *canvas,
+                                       libliui_rect rect,
+                                       libliui_color top,
+                                       libliui_color bottom,
+                                       float radius) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(top) || !valid_color(bottom) ||
+        !std::isfinite(radius) || radius < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        canvas->painter->gradient(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{top.r, top.g, top.b, top.a},
+            libliui::ui::Color{bottom.r, bottom.g, bottom.b, bottom.a},
+            radius);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_draw_hairline(libliui_core_canvas *canvas,
+                                  libliui_rect rect,
+                                  libliui_color color) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        canvas->painter->hairline(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{color.r, color.g, color.b, color.a});
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_draw_arc(libliui_core_canvas *canvas,
+                             libliui_rect rect,
+                             float thickness,
+                             float start_angle,
+                             float sweep_angle,
+                             libliui_color color) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color) || !std::isfinite(thickness) ||
+        thickness <= 0.0f || !std::isfinite(start_angle) || !std::isfinite(sweep_angle)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        canvas->painter->arc(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            thickness,
+            start_angle,
+            sweep_angle,
+            libliui::ui::Color{color.r, color.g, color.b, color.a});
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_push_clip(libliui_core_canvas *canvas, libliui_rect rect) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        canvas->painter->push_clip(libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height});
+        ++canvas->clip_depth;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_pop_clip(libliui_core_canvas *canvas) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (canvas->clip_depth == 0) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    canvas->painter->pop_clip();
+    --canvas->clip_depth;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_core_canvas_draw_icon(libliui_core_canvas *canvas,
                               const char *name,
                               std::uint32_t name_length,
@@ -140,14 +288,10 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
     if (!valid_canvas(canvas)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
-    if (style == nullptr || style->struct_size < sizeof(*style)) {
+    if (!valid_text_style(style)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (style->flags != 0 || !std::isfinite(style->size) || style->size <= 0.0f ||
-        !std::isfinite(x) || !std::isfinite(baseline)) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    if (!valid_color(style->color)) {
+    if (!std::isfinite(x) || !std::isfinite(baseline)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     if (utf8 == nullptr && utf8_length != 0) {
@@ -164,6 +308,40 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
         };
         const std::string_view text = utf8 == nullptr ? std::string_view{} : std::string_view(utf8, utf8_length);
         canvas->painter->text(x, baseline, text, text_style);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_measure_text(libliui_core_canvas *canvas,
+                                 const char *utf8,
+                                 std::uint32_t utf8_length,
+                                 const libliui_text_style *style,
+                                 float *out_width) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (out_width == nullptr || !valid_text_style(style)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (utf8 == nullptr && utf8_length != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        const libliui::ui::TextStyle text_style{
+            .size = style->size,
+            .color = libliui::ui::Color{style->color.r, style->color.g, style->color.b, style->color.a},
+            .features = 0,
+            .silhouette = false,
+            .face = libliui::text::no_face,
+        };
+        const std::string_view text = utf8 == nullptr ? std::string_view{} : std::string_view(utf8, utf8_length);
+        *out_width = canvas->painter->measure(text, text_style);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

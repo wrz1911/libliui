@@ -57,7 +57,9 @@
 - Input：指针、键盘、焦点、text-input-v3 IME 回调；`set_text_input` 设置
   光标/周围文本状态；`set_cursor`；copy text 与异步 request paste text。
   事件及其字符串只在回调期间有效，指针坐标为窗口内容逻辑坐标；
-- Canvas：在帧回调内有效的 `get_size`、`fill_rect`、`draw_text`；
+- Canvas：在帧回调内有效的 `get_size`、`fill_rect`/`stroke_rect`/
+  `fill_rect_gradient`、`draw_hairline`/`draw_arc`、`draw_text`/
+  `measure_text`、`draw_icon`、`push_clip`/`pop_clip`；
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
   以及帧回调内的 `draw_icon`；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
@@ -88,8 +90,7 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：菜单/popover/模态内部焦点导航模型统一、完整 Canvas 绘制接口、
-  自动图形回归、
+- 尚未完成：菜单/popover/模态内部焦点导航模型统一、自动图形回归、
   `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)

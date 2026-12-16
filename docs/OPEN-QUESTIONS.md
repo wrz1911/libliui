@@ -8,8 +8,8 @@
 决定，并在对应头文件、设计文档和提交里记录：
 
 - 第一批公共函数/结构体/句柄的完整清单和头文件命名（版本、错误、Application、
-  Window、Canvas、输入事件、文本输入状态、cursor 和剪贴板已有初版；完整
-  Canvas 接口和 `libliui_ui` 公共 API/ABI 仍待实现）；
+  Window、Canvas、输入事件、文本输入状态、cursor 和剪贴板已有初版；
+  `libliui_ui` 公共 API/ABI 仍待实现）；
 - C ABI 错误码、错误字符串生命周期、回调注册/注销语义和线程约束；
 - 公共结构体字段的最终大小、版本宏和兼容性测试方式；
 - 由 Paper/Obsidian 基础色派生出的交互态、焦点、选中、阴影、scrim 和
@@ -20,8 +20,8 @@
 - 可选模块的实现顺序、CMake target/选项/预设；首批内部提取提交已固定在
   `LYREN-EXTRACT.md`，后续导入继续按模块登记；
 - OSS 许可清单、第三方依赖清单、ABI baseline、离屏/真实 Wayland 测试和发布流程。
-- 完整 Canvas 绘制接口；渲染器初始化路径中仍有部分
-  `gfx::check` 会中止进程，后续逐步显式返回 Vulkan 错误。
+- 渲染器初始化路径中仍有部分 `gfx::check` 会中止进程，后续逐步显式返回
+  Vulkan 错误。
 - `libliui_ui` 公共 API 的具体固化程度、通用本地化与 UI 层 Wayland 运行时测试。
 
 ## 2. 未来平台工作（不阻塞 Linux）

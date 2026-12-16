@@ -31,7 +31,8 @@
   验证窗口显示和中文文本；
 - [x] 公开指针/键盘/焦点/text-input-v3 IME 事件和文本输入状态；
 - [x] 公开 cursor、剪贴板写入与异步 paste 事件；
-- [ ] 完整 Canvas 绘制接口；
+- [x] 完整 Canvas 绘制接口：公开描边圆角矩形、纵向渐变、单物理像素
+  hairline、圆弧、文本测量与可嵌套裁剪栈；
 - [ ] 自动图形/ABI 回归。
 
 **退出条件**：Linux Wayland 会话中能显示窗口并渲染中文文本；headless 与 ABI
@@ -107,7 +108,7 @@
   完整结果快照；
 - [x] 物理像素 hairline：Painter::hairline 1x–2x 单物理像素，菜单分隔器接入；
 - [x] 滚动调试覆盖层：debug_scroll 绘制可见区/当前与目标偏移/滚轮目标；
-- [ ] 公开 core 的 UI Canvas 能力；
+- [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
 - [ ] 菜单/popover/模态内部焦点导航模型统一等 UI 基础后续项；
 - [ ] 指针捕获/拖拽越界与取消、触控与拖放等输入后续项；
 - [ ] bidi 双向编辑、超长文本 grapheme 缓存；

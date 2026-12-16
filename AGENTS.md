@@ -316,6 +316,12 @@
   view 填充/轮廓、当前与目标偏移 hairline，并用目标色标出滚轮目标；不消费
   输入、遵守当前裁剪。ui.focus 补 begin_scroll/end_scroll/scroll_to 后
   debug_scroll 产生图元的用例。ctest 11/11。
+- 2026-12-16：公开 core Canvas 绘制接口扩展：新增 stroke_rect、
+  fill_rect_gradient、draw_hairline、draw_arc、measure_text、push_clip/
+  pop_clip（clip_depth 跟踪，额外 pop 返回 INVALID_STATE）及 C++26 封装。
+  新增 core.canvas_wayland：KWin 会话中在公开窗口帧回调内调用全部新接口并
+  断言错误码。ABI 基线/ABI 文档同步。ctest 12 项、static 14 项全通过；
+  KWin --require-wayland 下 core.canvas_wayland 退出码 0。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

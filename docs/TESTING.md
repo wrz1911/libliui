@@ -91,6 +91,9 @@
   set_size、toggle_maximize、set_app_id、set_icon_name、set_icon_pixels、
   request_activation 与 scale 状态；
   无 Wayland 时打印 SKIP 并成功返回；
+- `core.canvas_wayland`：KWin 真实会话中创建公开窗口，在帧回调内调用新增的
+  Canvas 描边矩形、渐变、hairline、圆弧、裁剪栈和文本测量接口，并验证
+  非法参数/额外 pop_clip 的错误码；无 Wayland 时打印 SKIP；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
   兼容、公开指针 click_count/double_click 序列、`set_text_input`、cursor API
@@ -142,9 +145,9 @@
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（11 项）；静态选项用
+  `ctest --preset dev`（12 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（13 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（14 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`，并由 `core.abi_symbols`
   自动对比基线；完整头文件/结构体布局 diff 尚未实现。
@@ -245,7 +248,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 13/13 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 14/14 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 
