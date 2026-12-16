@@ -9,6 +9,7 @@ headers:
   libliui/ui/i18n.h
   libliui/ui/layout.h
   libliui/ui/slider.h
+  libliui/ui/text_field.h
   libliui/ui/theme.h
   libliui/ui/toggle.h
 header libliui/ui/button.h
@@ -244,6 +245,29 @@ header libliui/ui/slider.h
   typedef libliui_ui_slider_state = enum libliui_ui_slider_state
   function libliui_ui_slider_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_slider_desc *, libliui_rect)
   function libliui_ui_slider_measure : libliui_result (const libliui_ui_slider_desc *, float *, float *)
+header libliui/ui/text_field.h
+  enum libliui_ui_text_field_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TEXT_FIELD_STATE_NONE = 0
+    LIBLIUI_UI_TEXT_FIELD_STATE_HOVERED = 1
+    LIBLIUI_UI_TEXT_FIELD_STATE_FOCUSED = 2
+    LIBLIUI_UI_TEXT_FIELD_STATE_DISABLED = 4
+  struct libliui_ui_text_field_desc size=80 align=8
+    field struct_size : uint32_t @byte=0
+    field value : const char * @byte=8
+    field value_length : uint32_t @byte=16
+    field placeholder : const char * @byte=24
+    field placeholder_length : uint32_t @byte=32
+    field icon : const char * @byte=40
+    field icon_length : uint32_t @byte=48
+    field shortcut : const char * @byte=56
+    field shortcut_length : uint32_t @byte=64
+    field state : uint32_t @byte=68
+    field secret : _Bool @byte=72
+    field height : float @byte=76
+  typedef libliui_ui_text_field_desc = struct libliui_ui_text_field_desc
+  typedef libliui_ui_text_field_state = enum libliui_ui_text_field_state
+  function libliui_ui_text_field_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_field_desc *, libliui_rect)
+  function libliui_ui_text_field_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_field_desc *, float *, float *)
 header libliui/ui/theme.h
   enum libliui_ui_theme_color_token underlying=unsigned int size=4 align=4
     LIBLIUI_UI_THEME_COLOR_BG = 0

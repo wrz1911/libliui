@@ -10,6 +10,7 @@
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/slider.hpp"
+#include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/ui/toggle.hpp"
 
@@ -29,6 +30,9 @@ struct Results {
     bool checkbox_measured = false;
     bool checkbox_drawn = false;
     bool checkbox_invalid_height = false;
+    bool text_field_measured = false;
+    bool text_field_drawn = false;
+    bool text_field_invalid_height = false;
 };
 
 } // namespace
@@ -186,11 +190,43 @@ int main(int argc, char **argv) {
         bad_checkbox.height = -1.0f;
         results.checkbox_invalid_height =
             !ui::measure_checkbox(canvas, bad_checkbox).has_value();
+        const ui::TextFieldDesc field{
+            .value = "Ada",
+            .placeholder = "Name",
+            .icon = "search",
+            .shortcut = "Ctrl K",
+            .state = ui::TextFieldState::focused,
+        };
+        auto measured_field = ui::measure_text_field(canvas, field);
+        results.text_field_measured =
+            measured_field.has_value() && measured_field->width > 0.0f &&
+            measured_field->height == 40.0f;
+        results.text_field_drawn =
+            ui::draw_text_field(
+                canvas, core::Rect{40.0f, 320.0f, 260.0f, 40.0f}, field)
+                .has_value() &&
+            ui::draw_text_field(
+                canvas, core::Rect{40.0f, 376.0f, 260.0f, 40.0f},
+                ui::TextFieldDesc{.placeholder = "Search",
+                                  .icon = "search",
+                                  .shortcut = "Ctrl K",
+                                  .state = ui::TextFieldState::hovered})
+                .has_value() &&
+            ui::draw_text_field(
+                canvas, core::Rect{320.0f, 320.0f, 220.0f, 40.0f},
+                ui::TextFieldDesc{.value = "secret",
+                                  .secret = true,
+                                  .state = ui::TextFieldState::disabled})
+                .has_value();
+        auto bad_field = field;
+        bad_field.height = -1.0f;
+        results.text_field_invalid_height =
+            !ui::measure_text_field(canvas, bad_field).has_value();
     };
 
     auto window = core::Window::create(
         *application,
-        core::Window::Options{.width = 400, .height = 300,
+        core::Window::Options{.width = 600, .height = 460,
                               .title = "button test"},
         std::move(callbacks));
     if (!window) {
@@ -259,6 +295,18 @@ int main(int argc, char **argv) {
     }
     if (!results.checkbox_invalid_height) {
         std::fprintf(stderr, "FAIL: checkbox invalid height\n");
+        ++failures;
+    }
+    if (!results.text_field_measured) {
+        std::fprintf(stderr, "FAIL: text field measure\n");
+        ++failures;
+    }
+    if (!results.text_field_drawn) {
+        std::fprintf(stderr, "FAIL: text field draw\n");
+        ++failures;
+    }
+    if (!results.text_field_invalid_height) {
+        std::fprintf(stderr, "FAIL: text field invalid height\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

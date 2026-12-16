@@ -344,6 +344,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/i18n.cpp
     src/ui/public/layout.cpp
     src/ui/public/slider.cpp
+    src/ui/public/text_field.cpp
     src/ui/public/theme.cpp
     src/ui/public/toggle.cpp
     src/ui/detail/i18n/catalog.cpp

@@ -242,13 +242,15 @@
   label/lead/trail 图标、selected 与状态/焦点环；
 - [x] 公开 UI Checkbox 子集：`libliui_ui_checkbox_*`/`CheckboxDesc` 测量
   绘制，支持 label、checked、check 图标与状态/焦点环；
+- [x] 公开 UI TextField 子集：`libliui_ui_text_field_*`/`TextFieldDesc`
+  测量绘制，支持 value/placeholder/icon/shortcut/secret 与焦点状态；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；
 - [x] 公开 `libliui_ui` 主题 token C ABI/C++26 封装与
   `libliui_ui_public_demo`（公开 core Canvas + 主题/本地化，点击切换主题）；
 - [x] `LIBLIUI_BUILD_STATIC=ON` 同时构建 `libliui_ui_static`，安装
-  `libliui::ui_static` 与 `libliui_ui_static.pc`，C/C++ 静态 i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox 测试通过；
+  `libliui::ui_static` 与 `libliui_ui_static.pc`，C/C++ 静态 i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field 测试通过；
 - [x] 通用快捷键解析/录制/匹配；
 - [x] UI 文案翻译钩子：`Ui::set_translator`/`translate`，内置 More/Close/
   Cancel 接入，空译与异常回退；
