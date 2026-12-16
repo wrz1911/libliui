@@ -90,7 +90,8 @@
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键、CJK 文本插入/选择/删除与词边界、运行时图标注册后的
-  SVG 栅格化；
+  SVG 栅格化、grapheme 边界（组合音标/ZWJ/旗帜/CRLF）与按 grapheme 的
+  TextEdit 光标/删除；
 - `ui.layout`：流式布局换行、窄/宽容器自适应、grow/shrink、约束、padding、
   溢出、列方向、grow 后换行、交叉轴对齐、自适应/固定网格、行高、碰撞检测、
   1x/1.25x/1.5x/2x 物理像素吸附与不重叠，`with_min_hit_target` 的

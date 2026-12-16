@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "core/utf8.hpp"
+#include "text/grapheme.hpp"
 
 namespace libliui::ui {
 
@@ -128,7 +129,7 @@ namespace libliui::ui {
                 if (has_selection() && !shift) {
                     move(lo(), false);
                 } else {
-                    move(ctrl ? word_left(text, cursor) : utf8::prev(text, cursor), shift);
+                    move(ctrl ? word_left(text, cursor) : libliui::text::grapheme::prev(text, cursor), shift);
                 }
                 return Key::moved;
             case XKB_KEY_Right:
@@ -136,7 +137,7 @@ namespace libliui::ui {
                 if (has_selection() && !shift) {
                     move(hi(), false);
                 } else {
-                    move(ctrl ? word_right(text, cursor) : utf8::next(text, cursor), shift);
+                    move(ctrl ? word_right(text, cursor) : libliui::text::grapheme::next(text, cursor), shift);
                 }
                 return Key::moved;
             case XKB_KEY_Home:
@@ -151,7 +152,8 @@ namespace libliui::ui {
                 if (has_selection()) {
                     erase(text, lo(), hi());
                 } else if (cursor > 0) {
-                    erase(text, ctrl ? word_left(text, cursor) : utf8::prev(text, cursor), cursor);
+                    erase(text, ctrl ? word_left(text, cursor) : libliui::text::grapheme::prev(text, cursor),
+                          cursor);
                 }
                 return Key::edited;
             case XKB_KEY_Delete:
@@ -159,7 +161,7 @@ namespace libliui::ui {
                 if (has_selection()) {
                     erase(text, lo(), hi());
                 } else if (cursor < text.size()) {
-                    erase(text, cursor, ctrl ? word_right(text, cursor) : utf8::next(text, cursor));
+                    erase(text, cursor, ctrl ? word_right(text, cursor) : libliui::text::grapheme::next(text, cursor));
                 }
                 return Key::edited;
             case XKB_KEY_Return:

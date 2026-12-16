@@ -74,6 +74,7 @@ pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+pkg_check_modules(UNIBREAK REQUIRED IMPORTED_TARGET libunibreak>=7.0)
 pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(VULKAN REQUIRED IMPORTED_TARGET vulkan)
 
@@ -153,6 +154,7 @@ add_library(libliui_core_internal STATIC
     src/core/detail/gfx/renderer.cpp
     src/core/detail/text/atlas.cpp
     src/core/detail/text/fonts.cpp
+    src/core/detail/text/grapheme.cpp
     src/core/detail/text/icons.cpp
     src/core/detail/text/shaper.cpp
     src/core/detail/ui/types.cpp
@@ -180,6 +182,7 @@ target_link_libraries(libliui_core_internal
         PkgConfig::XKBCOMMON
         PkgConfig::FREETYPE
         PkgConfig::HARFBUZZ
+        PkgConfig::UNIBREAK
         PkgConfig::FONTCONFIG
         PkgConfig::VULKAN
         libliui_nanosvg

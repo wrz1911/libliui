@@ -72,6 +72,7 @@ MIT 许可而改变。
 | libxkbcommon | `libxkbcommon` | MIT |
 | libfreetype | `freetype2` | FTL OR GPL-2.0-or-later |
 | libharfbuzz | `harfbuzz` | MIT |
+| libunibreak | `libunibreak` | custom:zlib/libpng（见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)） |
 | libfontconfig | `fontconfig` | HPND AND Unicode-DFS-2016 |
 | libvulkan | `vulkan-icd-loader` | Apache-2.0 |
 | libsystemd | `systemd-libs` | LGPL-2.1-or-later、CC0-1.0、GPL-2.0-or-later WITH Linux-syscall-note |

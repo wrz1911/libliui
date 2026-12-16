@@ -13,6 +13,7 @@
 #include "ui/text_edit.hpp"
 #include "ui/theme.hpp"
 #include "text/icons.hpp"
+#include "text/grapheme.hpp"
 
 namespace {
 
@@ -81,6 +82,56 @@ int main() {
     check(char_boundary("天地", 1) == 0, "cjk continuation byte boundary");
     check(word_right("天地玄黄", 0) == 12, "cjk word right");
     check(word_left("天地玄黄", 12) == 0, "cjk word left");
+
+    const std::string_view combining = "a\xCC\x81" "b";
+    check(libliui::text::grapheme::next(combining, 0) == 3, "grapheme next combining");
+    check(libliui::text::grapheme::next(combining, 3) == 4, "grapheme next after combining");
+    check(libliui::text::grapheme::prev(combining, 4) == 3, "grapheme prev");
+    check(libliui::text::grapheme::prev(combining, 3) == 0, "grapheme prev combining");
+    const std::string_view family =
+        "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7";
+    check(libliui::text::grapheme::next(family, 0) == family.size(), "grapheme zwj family");
+    check(libliui::text::grapheme::prev(family, family.size()) == 0, "grapheme zwj prev");
+    const std::string_view flag = "\xF0\x9F\x87\xA8\xF0\x9F\x87\xB3";
+    check(libliui::text::grapheme::next(flag, 0) == flag.size(), "grapheme regional indicator");
+    const std::string_view crlf = "\r\nx";
+    check(libliui::text::grapheme::next(crlf, 0) == 2, "grapheme crlf");
+    check(libliui::text::grapheme::prev(crlf, 3) == 2, "grapheme crlf prev");
+
+    auto key = [](std::uint32_t keysym) {
+        return libliui::wl::KeyEvent{
+            .keysym = keysym,
+            .text = {},
+            .mods = 0,
+            .pressed = true,
+            .repeat = false,
+            .serial = 0,
+        };
+    };
+    std::string grapheme_edit_text = "a\xCC\x81" "b";
+    TextEdit grapheme_edit;
+    std::string copied_edit;
+    check(grapheme_edit.apply(grapheme_edit_text, key(XKB_KEY_Right), copied_edit) == TextEdit::Key::moved,
+          "text edit grapheme right result");
+    check(grapheme_edit.cursor == 3, "text edit right moves a grapheme");
+    check(grapheme_edit.apply(grapheme_edit_text, key(XKB_KEY_Left), copied_edit) == TextEdit::Key::moved,
+          "text edit grapheme left result");
+    check(grapheme_edit.cursor == 0, "text edit left moves a grapheme");
+    grapheme_edit.cursor = 3;
+    grapheme_edit.anchor = 3;
+    check(grapheme_edit.apply(grapheme_edit_text, key(XKB_KEY_BackSpace), copied_edit) == TextEdit::Key::edited,
+          "text edit grapheme backspace result");
+    check(grapheme_edit_text == "b" && grapheme_edit.cursor == 0, "backspace deletes a grapheme");
+    std::string emoji_edit_text{family};
+    TextEdit emoji_edit;
+    check(emoji_edit.apply(emoji_edit_text, key(XKB_KEY_Right), copied_edit) == TextEdit::Key::moved,
+          "emoji right result");
+    check(emoji_edit.cursor == family.size(), "emoji right moves one grapheme");
+    std::string delete_text{combining};
+    TextEdit delete_edit;
+    check(delete_edit.apply(delete_text, key(XKB_KEY_Delete), copied_edit) == TextEdit::Key::edited,
+          "grapheme delete result");
+    check(delete_text == "b", "delete removes first grapheme");
 
     const auto ctrl_left = parse_shortcut("Ctrl+Left");
     check(ctrl_left.has_value(), "parse shortcut");

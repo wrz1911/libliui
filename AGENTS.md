@@ -116,6 +116,10 @@
   文本控件双击选词路径变为可达；`ui.input` 测试覆盖点击时间/位置与右键。
   仍缺 click count/triple click、指针捕获/拖拽越界、触控、公开输入 click
   count；ctest 8/8。
+- 2026-12-16：接入 libunibreak 7（zlib/libpng）的 UAX #29 grapheme 分段；
+  新增 `text::grapheme::next/prev`，TextEdit 左右/Backspace/Delete 按 grapheme
+  边界；测试覆盖组合音标、ZWJ 家庭、区域指示符、CRLF。依赖已登记 CMake/
+  NOTICE/PLATFORMS/licenses；README 与 UI-FOUNDATION 同步。ctest 8/8。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与
@@ -123,7 +127,7 @@
   等奇门 App/issue/PR 的真实需求出现后再按追加规则公开。
   当前 UI 功能完整存在于内部通用实现中，已由预览和测试验证。
 - 本机检查到：Clang 23.1.7、CMake 4.5.1、systemd 262、Wayland 1.26.0、
-  wayland-protocols 1.50、Vulkan 1.4 loader、LLD 23.1.7；
+  wayland-protocols 1.50、Vulkan 1.4 loader、libunibreak 7.0、LLD 23.1.7；
   KWin/glslc/wayland-scanner 可用。
 - 当前 agent shell 没有 `WAYLAND_DISPLAY`；后续 Wayland 集成测试可使用
   `kwin_wayland --virtual`，但必须确认它不是 X11 回退。

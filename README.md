@@ -64,6 +64,8 @@
 - 从 Lyren 固定提交提取的 Wayland、Vulkan、HarfBuzz/FreeType/Fontconfig 文本
   和 Painter，清单见
   [`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)；
+- 文本 grapheme 分段使用系统 libunibreak 7（UAX #29，zlib/libpng 许可，
+  见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)）；
 - 本项目用 systemd `sd-event` 重写的事件循环；
 - 链接进公开 `libliui_core`，不导出内部符号；
 - 即时模式 UI 栈（`src/ui/detail`）已作为内部静态目标 `libliui_ui_internal`
@@ -114,6 +116,7 @@
 - 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
   Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
+- 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29）；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

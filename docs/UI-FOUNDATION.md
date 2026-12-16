@@ -82,7 +82,28 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 窗口/浮层之间的指针捕获、拖拽越界、触控/数位板、主选区与拖放；
 - 点击、焦点、指针模态之间的完整状态表和公开输入事件中的 click count。
 
-## 5. HiDPI / 分数缩放
+## 5. 文本语义（第一批）
+
+已实现：
+
+- 新增 `libliui::text::grapheme::next/prev`，通过 libunibreak 7 的 UAX #29
+  扩展 grapheme cluster 分段；
+- TextEdit 的左右移动、Backspace、Delete 改为按 grapheme cluster 边界，
+  不再按码点拆开组合音标、ZWJ emoji、旗帜或 CRLF；
+- `ui.core_state` 测试覆盖组合音标、ZWJ 家庭、区域指示符旗帜、CRLF，以及
+  TextEdit 的左右移动/删除；
+- libunibreak 的版本、Arch 包与 zlib/libpng 许可证已登记到 CMake、NOTICE、
+  平台基线文档和 `licenses/unibreak-zlib.txt`。
+
+仍缺：
+
+- 鼠标点击位置尚未吸附到 grapheme 边界，`select_word` 仍按码点字符类切分；
+- 三击行/段选择、光标视觉位置在复杂 grapheme 内的处理；
+- 完整 UAX #14 行断、bidi 段落/双向编辑；当前 Painter 断行只覆盖空白/CJK
+  和标点近似规则；
+- 大文本的 grapheme 边界缓存；当前每次移动会重算分段。
+
+## 6. HiDPI / 分数缩放
 
 已具备的基础：
 
@@ -111,7 +132,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 1 物理像素 hairline 策略；
 - HDR / 非 sRGB 色彩空间和宽色域。
 
-## 6. 布局、碰撞检测与溢出
+## 7. 布局、碰撞检测与溢出
 
 已实现 `src/ui/detail/ui/layout.*`：
 
@@ -140,7 +161,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 文本省略、CJK 换行和内容自适应尺寸与布局联动；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
-## 7. 自适应 / 响应式
+## 8. 自适应 / 响应式
 
 当前通过 `wrap` + min/max + grow/shrink 实现容器宽度/高度变化时的自动重排，
 测试覆盖多个容器宽度下从单行变为多行、换行后重新分配增长空间，且始终保持
@@ -152,7 +173,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 0，窗口物理边界 900×1262，控件与文本无重叠。截图见
 [`images/stage2-ui-adaptive-narrow.png`](images/stage2-ui-adaptive-narrow.png)。
 
-## 8. Agent 补充的基础项
+## 9. Agent 补充的基础项
 
 1. **最小命中目标与可达性**：布局提供 `with_min_hit_target`，保证约束后的
    控件不小于设定下限；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
@@ -171,7 +192,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
    HiDPI/输入测试可重复。
 8. **调试能力**：重叠/溢出检测、可选布局调试覆盖层、可记录的渲染统计。
 
-## 9. 当前边界
+## 10. 当前边界
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
 - 公开 `libliui_ui` ABI 尚未冻结（见 DECISIONS A-22、B-17）；
