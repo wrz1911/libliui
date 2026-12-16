@@ -3,6 +3,7 @@
 headers:
   libliui/core/application.h
   libliui/core/canvas.h
+  libliui/core/color.h
   libliui/core/error.h
   libliui/core/export.h
   libliui/core/input.h
@@ -67,6 +68,79 @@ header libliui/core/canvas.h
   function libliui_core_canvas_text_metrics : libliui_result (libliui_core_canvas *, const libliui_text_style *, libliui_core_text_metrics *)
   function libliui_core_register_icon : libliui_result (const char *, uint32_t, const char *, uint32_t)
   function libliui_core_unregister_icon : libliui_result (const char *, uint32_t)
+header libliui/core/color.h
+  enum libliui_core_color_primaries underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_COLOR_PRIMARIES_UNKNOWN = 0
+    LIBLIUI_CORE_COLOR_PRIMARIES_SRGB = 1
+    LIBLIUI_CORE_COLOR_PRIMARIES_PAL_M = 2
+    LIBLIUI_CORE_COLOR_PRIMARIES_PAL = 3
+    LIBLIUI_CORE_COLOR_PRIMARIES_NTSC = 4
+    LIBLIUI_CORE_COLOR_PRIMARIES_GENERIC_FILM = 5
+    LIBLIUI_CORE_COLOR_PRIMARIES_BT2020 = 6
+    LIBLIUI_CORE_COLOR_PRIMARIES_CIE1931_XYZ = 7
+    LIBLIUI_CORE_COLOR_PRIMARIES_DCI_P3 = 8
+    LIBLIUI_CORE_COLOR_PRIMARIES_DISPLAY_P3 = 9
+    LIBLIUI_CORE_COLOR_PRIMARIES_ADOBE_RGB = 10
+  enum libliui_core_color_transfer_function underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_COLOR_TRANSFER_UNKNOWN = 0
+    LIBLIUI_CORE_COLOR_TRANSFER_BT1886 = 1
+    LIBLIUI_CORE_COLOR_TRANSFER_GAMMA22 = 2
+    LIBLIUI_CORE_COLOR_TRANSFER_GAMMA28 = 3
+    LIBLIUI_CORE_COLOR_TRANSFER_ST240 = 4
+    LIBLIUI_CORE_COLOR_TRANSFER_EXT_LINEAR = 5
+    LIBLIUI_CORE_COLOR_TRANSFER_LOG100 = 6
+    LIBLIUI_CORE_COLOR_TRANSFER_LOG316 = 7
+    LIBLIUI_CORE_COLOR_TRANSFER_XVYCC = 8
+    LIBLIUI_CORE_COLOR_TRANSFER_SRGB = 9
+    LIBLIUI_CORE_COLOR_TRANSFER_EXT_SRGB = 10
+    LIBLIUI_CORE_COLOR_TRANSFER_ST2084_PQ = 11
+    LIBLIUI_CORE_COLOR_TRANSFER_ST428 = 12
+    LIBLIUI_CORE_COLOR_TRANSFER_HLG = 13
+    LIBLIUI_CORE_COLOR_TRANSFER_COMPOUND_POWER_2_4 = 14
+  enum libliui_core_output_color_event_type underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_OUTPUT_COLOR_READY = 0
+    LIBLIUI_CORE_OUTPUT_COLOR_FAILED = 1
+  enum libliui_core_output_color_field underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_PRIMARIES_NAMED = 1
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_PRIMARIES_XY = 2
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_TRANSFER_NAMED = 4
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_TRANSFER_POWER = 8
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_LUMINANCES = 16
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_TARGET_PRIMARIES = 32
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_TARGET_LUMINANCE = 64
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_TARGET_MAX_CLL = 128
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_TARGET_MAX_FALL = 256
+    LIBLIUI_CORE_OUTPUT_COLOR_FIELD_ICC = 512
+  struct libliui_core_output_color_event size=144 align=8
+    field struct_size : uint32_t @byte=0
+    field output_index : uint32_t @byte=4
+    field type : uint32_t @byte=8
+    field cause : uint32_t @byte=12
+    field output_name : const char * @byte=16
+    field output_name_length : uint32_t @byte=24
+    field fields : uint32_t @byte=28
+    field primaries_named : uint32_t @byte=32
+    field primaries : int32_t[8] @byte=36
+    field transfer_named : uint32_t @byte=68
+    field transfer_power_x10000 : uint32_t @byte=72
+    field min_luminance_x10000 : uint32_t @byte=76
+    field max_luminance : uint32_t @byte=80
+    field reference_luminance : uint32_t @byte=84
+    field target_primaries : int32_t[8] @byte=88
+    field target_min_luminance_x10000 : uint32_t @byte=120
+    field target_max_luminance : uint32_t @byte=124
+    field target_max_cll : uint32_t @byte=128
+    field target_max_fall : uint32_t @byte=132
+    field icc_size : uint32_t @byte=136
+  typedef libliui_core_color_primaries = enum libliui_core_color_primaries
+  typedef libliui_core_color_transfer_function = enum libliui_core_color_transfer_function
+  typedef libliui_core_output_color_event = struct libliui_core_output_color_event
+  typedef libliui_core_output_color_event_type = enum libliui_core_output_color_event_type
+  typedef libliui_core_output_color_field = enum libliui_core_output_color_field
+  typedef libliui_core_output_color_fn = void (*)(libliui_core_application *, const libliui_core_output_color_event *, void *)
+  function libliui_core_application_output_count : libliui_result (libliui_core_application *, uint32_t *)
+  function libliui_core_application_output_name : libliui_result (libliui_core_application *, uint32_t, const char **, uint32_t *)
+  function libliui_core_application_query_output_color : libliui_result (libliui_core_application *, uint32_t, libliui_core_output_color_fn, void *)
 header libliui/core/error.h
   enum libliui_result underlying=unsigned int size=4 align=4
     LIBLIUI_RESULT_OK = 0

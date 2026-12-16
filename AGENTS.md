@@ -907,6 +907,13 @@
   `include/libliui/media/audio_decode.h`/`audio_decode.hpp`、C ABI/C++26
   封装与 ABI 基线；`media`/`media-static` 预设加入解码模块，计数变为
   38/38 与 55/55；新增 libsndfile 许可证登记。
+- 2026-12-17：HDR 输出颜色查询：新增 public `include/libliui/core/color.h`/
+  `color.hpp` 与 C++26 `Application::output_count`/`output_name`/
+  `query_output_color`；C ABI 枚举输出、查询
+  `wp_color_management_output_v1` image description 并收集
+  primaries/transfer/luminances/target/ICC 字段；新增 KWin
+  `color_output_wayland.sh` 集成测试，Virtual-0 返回 fields=0x1f7。
+  core ABI 符号/头快照更新，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1563,6 +1570,17 @@
     /`media.static_audio_decode` 与 `media.audio_decode.abi_*`；没有
     `media-decode` 独立预设，单独只构建解码模块可用
     `-DLIBLIUI_BUILD_MEDIA_AUDIO_DECODE=ON`。
+- 补充（Round 110，HDR 输出颜色查询调研）：
+  - `wp_color_management_output_v1.get_image_description` 创建的
+    image description 在 ready2 后可通过 `get_information` 取到
+    primaries/primaries_named/tf_power/tf_named/luminances/target_*；
+    ICC 事件携带 fd，必须关闭；模块把 fd 关闭并只记录 icc_size。
+  - KWin 6.8.4 虚拟输出 `Virtual-0` 的实际结果：
+    `output color ready=1 cause=0 fields=0x1f7 primaries=1 transfer=2`
+    （named/xy primaries、named transfer、luminances、target primaries/
+    luminance/CLL/FALL；named primaries=srgb、transfer=gamma22）。测试通过
+    `Application::query_output_color` 等待 READY；每个 application 同时只
+    允许一个 pending 查询，输出名只在回调期间有效。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

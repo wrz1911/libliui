@@ -256,6 +256,7 @@ target_link_libraries(libliui_core_internal
 
 # Public library: the C ABI wrappers use the extracted internal implementation.
 target_sources(libliui_core PRIVATE
+    src/core/color.cpp
     src/core/window.cpp
     src/core/canvas.cpp)
 target_include_directories(libliui_core PRIVATE
@@ -271,6 +272,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/version.cpp
         src/core/error.cpp
         src/core/application.cpp
+        src/core/color.cpp
         src/core/window.cpp
         src/core/canvas.cpp
         $<TARGET_OBJECTS:libliui_core_internal_objects>)

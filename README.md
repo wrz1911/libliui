@@ -71,7 +71,8 @@
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
   以及帧回调内的 `draw_icon`；
 - HDR/宽色域窗口图像描述：`set_color_mode` 支持 DEFAULT、Windows-scRGB
-  线性与 Windows-BT.2100 PQ，异步 color 回调，详见
+  线性与 Windows-BT.2100 PQ，异步 color 回调；支持输出枚举与输出图像描述
+  查询（primaries/transfer/luminances/target/ICC 字段），详见
   [`docs/COLOR-MANAGEMENT.md`](docs/COLOR-MANAGEMENT.md)；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、

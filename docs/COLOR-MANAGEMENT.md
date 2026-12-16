@@ -40,7 +40,24 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
 - `DEFAULT` 清除图像描述并同步回报 `APPLIED`；HDR 模式为异步回报。
   `FAILED` 的 `cause` 来自 `wp_image_description_v1.failed`。
 
-## 3. 验证
+## 3. 输出图像描述查询
+
+`libliui_core_application_output_count` / `output_name` 提供输出枚举；
+`libliui_core_application_query_output_color` 异步查询指定索引输出的当前
+`wp_color_management_output_v1` image description：
+
+- 获取 image description 后监听 `ready2`/`failed`，ready 时调用
+  `wp_image_description_v1.get_information`，收集 `primaries`/
+  `primaries_named`/`tf_power`/`tf_named`/`luminances`/`target_*`/`icc_file`
+  并回调 `libliui_core_output_color_event`；
+- `fields` 位标明可用字段；`primaries`/`target_primaries` 为 R/G/B/W 的
+  CIE 1931 xy ×1e6；transfer/luminance 单位按字段名记录；
+- 每个 application 同一时间只允许一个 pending output color query；
+  `output_name` 仅在对应 callback 期间有效；callback 在事件循环线程执行；
+- C++26 封装为 `Application::output_count`/`output_name`/
+  `query_output_color`，`OutputColorEvent` 的 `output_name` 为拥有字符串。
+
+## 4. 验证
 
 `tests/integration/color_wayland.sh build` 在 KWin 6.8.4 虚拟会话中依次运行
 `--mode scrgb` 与 `--mode bt2100`：
@@ -51,12 +68,17 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
   parametric、set_primaries、set_luminances、windows_scrgb、windows_bt2100；
 - 该测试不注册进 CTest，也不会改变 CTest 计数。
 
-## 4. 未覆盖
+`tests/integration/color_output_wayland.sh build` 验证输出查询：KWin 虚拟
+输出 `Virtual-0` 返回 `output color ready=1 cause=0 fields=0x1f7
+primaries=1 transfer=2`，即 READY 且含 named primaries、xy primaries、
+transfer named、luminances 与 target 字段。
 
-- 查询输出当前的图像描述、亮度与尺寸；
+## 5. 未覆盖
+
 - ICC 与参数化 image description 创建、输出/窗口 preferred feedback；
 - 色调映射、输出 HDR 信号、真实 HDR/宽色域显示器的端到端验证；
 - 非 sRGB 纹理/GPU 色彩空间与 color-representation 扩展集成。
 
-因此长期目标中的 HDR 项只完成了“窗口内容图像描述与 compositor 接受”子集，
-真实 HDR 输出与输出颜色查询仍开放。
+因此长期目标中的 HDR 项完成了“窗口内容图像描述与 compositor 接受”以及
+“输出图像描述查询”子集；真实 HDR 输出、ICC/参数化创建与 preferred feedback
+仍开放。

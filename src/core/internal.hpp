@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <thread>
 #include <unordered_map>
 
@@ -17,6 +18,7 @@
 
 #include "libliui/core/application.h"
 #include "libliui/core/canvas.h"
+#include "libliui/core/color.h"
 #include "libliui/core/window.h"
 
 namespace libliui::ui {
@@ -66,6 +68,21 @@ struct libliui_core_window {
     ~libliui_core_window();
 };
 
+struct OutputColorQuery {
+    libliui_core_application *app = nullptr;
+    std::uint32_t output_index = 0;
+    std::string output_name;
+    libliui_core_output_color_fn callback = nullptr;
+    void *userdata = nullptr;
+    wp_color_management_output_v1 *color_output = nullptr;
+    wp_image_description_v1 *description = nullptr;
+    wp_image_description_info_v1 *info = nullptr;
+    libliui_core_output_color_event event{};
+    bool completed = false;
+
+    ~OutputColorQuery();
+};
+
 struct libliui_core_application {
     std::unique_ptr<libliui::Loop> loop;
     std::unique_ptr<WaylandState> wayland;
@@ -76,4 +93,5 @@ struct libliui_core_application {
     std::atomic<bool> finished{false};
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> faulted{false};
+    std::unique_ptr<OutputColorQuery> output_color_query;
 };
