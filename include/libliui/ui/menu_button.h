@@ -1,0 +1,44 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/ui/button.h"
+#include "libliui/ui/canvas.h"
+#include "libliui/ui/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Draw-only menu trigger button: a public Button with a trailing chevron.
+ * label must be non-empty; icon is optional. kind/state use
+ * libliui_ui_button_kind/libliui_ui_button_state. height <= 0 uses 40 px.
+ * No menu opening or selection handling.
+ */
+typedef struct libliui_ui_menu_button_desc {
+    uint32_t struct_size; /* sizeof(libliui_ui_menu_button_desc) */
+    const char *label;
+    uint32_t label_length;
+    const char *icon;
+    uint32_t icon_length;
+    uint32_t kind;  /* libliui_ui_button_kind */
+    uint32_t state; /* bitmask of libliui_ui_button_state */
+    float height;
+} libliui_ui_menu_button_desc;
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_menu_button_measure(const libliui_ui_canvas *canvas,
+                               const libliui_ui_menu_button_desc *desc,
+                               float *out_width,
+                               float *out_height);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_menu_button_draw(const libliui_ui_canvas *canvas,
+                            const libliui_ui_menu_button_desc *desc,
+                            libliui_rect rect);
+
+#ifdef __cplusplus
+}
+#endif

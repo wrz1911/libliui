@@ -405,6 +405,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/layout.cpp
     src/ui/public/link.cpp
     src/ui/public/menu.cpp
+    src/ui/public/menu_button.cpp
     src/ui/public/pillar_strip.cpp
     src/ui/public/pagination.cpp
     src/ui/public/popover.cpp

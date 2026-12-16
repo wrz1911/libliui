@@ -30,6 +30,7 @@
 #include "libliui/ui/list.hpp"
 #include "libliui/ui/table.hpp"
 #include "libliui/ui/menu.hpp"
+#include "libliui/ui/menu_button.hpp"
 #include "libliui/ui/pillar_strip.hpp"
 #include "libliui/ui/pagination.hpp"
 #include "libliui/ui/popover.hpp"
@@ -149,6 +150,8 @@ struct Results {
     bool tree_view_drawn = false;
     bool range_slider_measured = false;
     bool range_slider_drawn = false;
+    bool menu_button_measured = false;
+    bool menu_button_drawn = false;
 };
 
 } // namespace
@@ -966,6 +969,28 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{560.0f, 880.0f, 240.0f, 32.0f},
                 range_slider)
                 .has_value();
+        const ui::MenuButtonDesc menu_button{
+            .label = "Actions",
+            .icon = "info",
+            .kind = ui::ButtonKind::secondary,
+            .state = ui::ButtonState::hovered | ui::ButtonState::focused,
+            .height = 40.0f,
+        };
+        auto measured_menu_button =
+            ui::measure_menu_button(canvas, menu_button);
+        results.menu_button_measured =
+            measured_menu_button.has_value() &&
+            measured_menu_button->width > 0.0f &&
+            measured_menu_button->height == 40.0f;
+        if (measured_menu_button) {
+            results.menu_button_drawn =
+                ui::draw_menu_button(
+                    canvas,
+                    core::Rect{700.0f, 600.0f, measured_menu_button->width,
+                               measured_menu_button->height},
+                    menu_button)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1351,6 +1376,14 @@ int main(int argc, char **argv) {
     }
     if (!results.range_slider_drawn) {
         std::fprintf(stderr, "FAIL: range slider draw\n");
+        ++failures;
+    }
+    if (!results.menu_button_measured) {
+        std::fprintf(stderr, "FAIL: menu button measure\n");
+        ++failures;
+    }
+    if (!results.menu_button_drawn) {
+        std::fprintf(stderr, "FAIL: menu button draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

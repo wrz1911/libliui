@@ -574,6 +574,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   不含折叠/事件/无障碍语义；
 - 公开 RangeSlider 只做绘制：low/high、min/max、区间高亮、双滑块、
   hover/focused/disabled 与焦点环；不含拖拽/键盘处理；
+- 公开 MenuButton 只做绘制：Button + 尾部 chevron、label/icon、
+  kind/state、hover/pressed/focus/disabled；不含菜单打开/选择事件；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；
