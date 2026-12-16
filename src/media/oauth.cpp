@@ -1452,3 +1452,180 @@ libliui_media_oauth_state_equal(const char *expected,
     }
     return difference == 0;
 }
+
+extern "C" libliui_result
+libliui_media_oauth_run_flow(
+    const libliui_media_oauth_flow_request *request,
+    libliui_media_oauth_token *out_token) {
+    if (request == nullptr || out_token == nullptr ||
+        request->struct_size < sizeof(*request) ||
+        out_token->struct_size < sizeof(*out_token)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    clear_token(*out_token);
+    const std::string_view authorization_endpoint = text_view(
+        request->authorization_endpoint,
+        request->authorization_endpoint_length);
+    const std::string_view token_endpoint =
+        text_view(request->token_endpoint, request->token_endpoint_length);
+    const std::string_view client_id =
+        text_view(request->client_id, request->client_id_length);
+    const std::string_view client_secret =
+        text_view(request->client_secret, request->client_secret_length);
+    const std::string_view scope =
+        text_view(request->scope, request->scope_length);
+    const std::string_view extra_authorize = text_view(
+        request->extra_authorize_parameters,
+        request->extra_authorize_parameters_length);
+    const std::string_view extra_token = text_view(
+        request->extra_token_parameters,
+        request->extra_token_parameters_length);
+    if (!valid_http_url(authorization_endpoint) ||
+        !valid_http_url(token_endpoint) || !valid_string(client_id) ||
+        !valid_text(request->client_secret,
+                    request->client_secret_length) ||
+        !valid_text(request->scope, request->scope_length) ||
+        !valid_text(request->extra_authorize_parameters,
+                    request->extra_authorize_parameters_length) ||
+        !valid_text(request->extra_token_parameters,
+                    request->extra_token_parameters_length) ||
+        has_nul(request->authorization_endpoint,
+                request->authorization_endpoint_length) ||
+        has_nul(request->token_endpoint, request->token_endpoint_length) ||
+        has_nul(request->client_id, request->client_id_length) ||
+        has_nul(request->client_secret, request->client_secret_length) ||
+        has_nul(request->scope, request->scope_length) ||
+        has_nul(request->extra_authorize_parameters,
+                request->extra_authorize_parameters_length) ||
+        has_nul(request->extra_token_parameters,
+                request->extra_token_parameters_length)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_media_oauth_loopback *loopback = nullptr;
+    char *url = nullptr;
+    char *redirect_uri = nullptr;
+    std::uint32_t url_length = 0;
+    std::uint32_t redirect_length = 0;
+    libliui_media_oauth_loopback_result callback{};
+    callback.struct_size = sizeof(callback);
+    libliui_media_oauth_pkce pkce{};
+    pkce.struct_size = sizeof(pkce);
+    char state[64]{};
+    const auto cleanup = [&] {
+        std::free(url);
+        url = nullptr;
+        libliui_media_oauth_url_destroy(redirect_uri);
+        redirect_uri = nullptr;
+        libliui_media_oauth_loopback_result_destroy(&callback);
+        libliui_media_oauth_loopback_destroy(loopback);
+        loopback = nullptr;
+    };
+    const auto fail = [&](libliui_result code) {
+        cleanup();
+        return code;
+    };
+    try {
+        libliui_result result = libliui_media_oauth_pkce_generate(&pkce);
+        if (result != LIBLIUI_RESULT_OK) {
+            return fail(result);
+        }
+        result = libliui_media_oauth_state_generate(state);
+        if (result != LIBLIUI_RESULT_OK) {
+            return fail(result);
+        }
+        result = libliui_media_oauth_loopback_create(&loopback);
+        if (result != LIBLIUI_RESULT_OK) {
+            return fail(result);
+        }
+        result = libliui_media_oauth_loopback_redirect_uri(
+            loopback, &redirect_uri, &redirect_length);
+        if (result != LIBLIUI_RESULT_OK) {
+            return fail(result);
+        }
+        libliui_media_oauth_authorize_request authorize{};
+        authorize.struct_size = sizeof(authorize);
+        authorize.authorization_endpoint = authorization_endpoint.data();
+        authorize.authorization_endpoint_length =
+            static_cast<std::uint32_t>(authorization_endpoint.size());
+        authorize.client_id = client_id.data();
+        authorize.client_id_length =
+            static_cast<std::uint32_t>(client_id.size());
+        authorize.redirect_uri = redirect_uri;
+        authorize.redirect_uri_length = redirect_length;
+        authorize.scope =
+            scope.empty() ? nullptr : scope.data();
+        authorize.scope_length =
+            static_cast<std::uint32_t>(scope.size());
+        authorize.state = state;
+        authorize.state_length = static_cast<std::uint32_t>(std::strlen(state));
+        authorize.code_challenge = pkce.challenge;
+        authorize.code_challenge_length =
+            static_cast<std::uint32_t>(std::strlen(pkce.challenge));
+        authorize.extra_parameters =
+            extra_authorize.empty() ? nullptr : extra_authorize.data();
+        authorize.extra_parameters_length =
+            static_cast<std::uint32_t>(extra_authorize.size());
+        result = libliui_media_oauth_authorize_url(&authorize, &url,
+                                                   &url_length);
+        if (result != LIBLIUI_RESULT_OK) {
+            return fail(result);
+        }
+        if (request->open_browser != nullptr) {
+            result = request->open_browser(request->userdata, url,
+                                           url_length);
+        } else {
+            result = libliui_media_oauth_open_browser(url, url_length);
+        }
+        if (result != LIBLIUI_RESULT_OK) {
+            return fail(result);
+        }
+        result = libliui_media_oauth_loopback_wait(
+            loopback, request->callback_timeout_ms, &callback);
+        if (result != LIBLIUI_RESULT_OK) {
+            return fail(result);
+        }
+        if (!callback.success) {
+            return fail(LIBLIUI_RESULT_INVALID_STATE);
+        }
+        if (!libliui_media_oauth_state_equal(
+                state, static_cast<std::uint32_t>(std::strlen(state)),
+                callback.state, callback.state_length)) {
+            return fail(LIBLIUI_RESULT_INVALID_STATE);
+        }
+        libliui_media_oauth_code_request code_request{};
+        code_request.struct_size = sizeof(code_request);
+        code_request.token_endpoint = token_endpoint.data();
+        code_request.token_endpoint_length =
+            static_cast<std::uint32_t>(token_endpoint.size());
+        code_request.client_id = client_id.data();
+        code_request.client_id_length =
+            static_cast<std::uint32_t>(client_id.size());
+        code_request.client_secret =
+            client_secret.empty() ? nullptr : client_secret.data();
+        code_request.client_secret_length =
+            static_cast<std::uint32_t>(client_secret.size());
+        code_request.redirect_uri = redirect_uri;
+        code_request.redirect_uri_length = redirect_length;
+        code_request.code = callback.code;
+        code_request.code_length = callback.code_length;
+        code_request.code_verifier = pkce.verifier;
+        code_request.code_verifier_length =
+            static_cast<std::uint32_t>(std::strlen(pkce.verifier));
+        code_request.scope =
+            scope.empty() ? nullptr : scope.data();
+        code_request.scope_length =
+            static_cast<std::uint32_t>(scope.size());
+        code_request.extra_parameters =
+            extra_token.empty() ? nullptr : extra_token.data();
+        code_request.extra_parameters_length =
+            static_cast<std::uint32_t>(extra_token.size());
+        code_request.timeout_ms = request->http_timeout_ms;
+        result = libliui_media_oauth_exchange_code(&code_request, out_token);
+        cleanup();
+        return result;
+    } catch (const std::bad_alloc &) {
+        return fail(LIBLIUI_RESULT_OUT_OF_MEMORY);
+    } catch (...) {
+        return fail(LIBLIUI_RESULT_INTERNAL);
+    }
+}

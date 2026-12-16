@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -409,6 +410,105 @@ inline bool state_equal(std::string_view expected,
     return libliui_media_oauth_state_equal(
         expected.data(), static_cast<std::uint32_t>(expected.size()),
         actual.data(), static_cast<std::uint32_t>(actual.size()));
+}
+
+using OAuthOpenBrowserCallback =
+    std::function<libliui_result(std::string_view)>;
+
+struct OAuthFlowRequest {
+    std::string_view authorization_endpoint;
+    std::string_view token_endpoint;
+    std::string_view client_id;
+    std::string_view client_secret;
+    std::string_view scope;
+    std::string_view extra_authorize_parameters;
+    std::string_view extra_token_parameters;
+    std::uint32_t callback_timeout_ms = 0;
+    std::uint32_t http_timeout_ms = 0;
+    OAuthOpenBrowserCallback open_browser;
+};
+
+namespace detail {
+struct OAuthFlowState {
+    const OAuthOpenBrowserCallback *callback = nullptr;
+};
+
+inline libliui_result LIBLIUI_CALL oauth_flow_open_bridge(
+    void *userdata, const char *url, std::uint32_t url_length) {
+    auto *state = static_cast<OAuthFlowState *>(userdata);
+    if (state == nullptr || state->callback == nullptr ||
+        !*state->callback) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return (*state->callback)(std::string_view(url, url_length));
+}
+} // namespace detail
+
+inline std::expected<OAuthToken, Error>
+run_oauth_flow(const OAuthFlowRequest &request) {
+    auto check = [](std::string_view value) {
+        return value.size() <= std::numeric_limits<std::uint32_t>::max();
+    };
+    if (!check(request.authorization_endpoint) ||
+        !check(request.token_endpoint) || !check(request.client_id) ||
+        !check(request.client_secret) || !check(request.scope) ||
+        !check(request.extra_authorize_parameters) ||
+        !check(request.extra_token_parameters)) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    libliui_media_oauth_flow_request public_request{};
+    public_request.struct_size = sizeof(public_request);
+    public_request.authorization_endpoint =
+        request.authorization_endpoint.data();
+    public_request.authorization_endpoint_length = static_cast<std::uint32_t>(
+        request.authorization_endpoint.size());
+    public_request.token_endpoint = request.token_endpoint.data();
+    public_request.token_endpoint_length =
+        static_cast<std::uint32_t>(request.token_endpoint.size());
+    public_request.client_id = request.client_id.data();
+    public_request.client_id_length =
+        static_cast<std::uint32_t>(request.client_id.size());
+    public_request.client_secret = request.client_secret.empty()
+                                       ? nullptr
+                                       : request.client_secret.data();
+    public_request.client_secret_length =
+        static_cast<std::uint32_t>(request.client_secret.size());
+    public_request.scope =
+        request.scope.empty() ? nullptr : request.scope.data();
+    public_request.scope_length =
+        static_cast<std::uint32_t>(request.scope.size());
+    public_request.extra_authorize_parameters =
+        request.extra_authorize_parameters.empty()
+            ? nullptr
+            : request.extra_authorize_parameters.data();
+    public_request.extra_authorize_parameters_length =
+        static_cast<std::uint32_t>(
+            request.extra_authorize_parameters.size());
+    public_request.extra_token_parameters =
+        request.extra_token_parameters.empty()
+            ? nullptr
+            : request.extra_token_parameters.data();
+    public_request.extra_token_parameters_length = static_cast<std::uint32_t>(
+        request.extra_token_parameters.size());
+    public_request.callback_timeout_ms = request.callback_timeout_ms;
+    public_request.http_timeout_ms = request.http_timeout_ms;
+    detail::OAuthFlowState state{.callback = &request.open_browser};
+    if (request.open_browser) {
+        public_request.open_browser = &detail::oauth_flow_open_bridge;
+        public_request.userdata = &state;
+    }
+    libliui_media_oauth_token token{};
+    token.struct_size = sizeof(token);
+    const libliui_result result =
+        libliui_media_oauth_run_flow(&public_request, &token);
+    if (result != LIBLIUI_RESULT_OK) {
+        libliui_media_oauth_token_destroy(&token);
+        return std::unexpected(make_error(result));
+    }
+    OAuthToken out = detail::oauth_token_from_public(token);
+    libliui_media_oauth_token_destroy(&token);
+    return out;
 }
 
 } // namespace libliui::media

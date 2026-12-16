@@ -233,6 +233,61 @@ void send_callback(const std::string &redirect_uri,
     (void)::close(fd);
 }
 
+std::string percent_decode(std::string_view input) {
+    std::string out;
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '%' && i + 2 < input.size()) {
+            const auto hex = [](char ch) -> int {
+                if (ch >= '0' && ch <= '9') {
+                    return ch - '0';
+                }
+                if (ch >= 'a' && ch <= 'f') {
+                    return ch - 'a' + 10;
+                }
+                if (ch >= 'A' && ch <= 'F') {
+                    return ch - 'A' + 10;
+                }
+                return -1;
+            };
+            const int high = hex(input[i + 1]);
+            const int low = hex(input[i + 2]);
+            if (high >= 0 && low >= 0) {
+                out.push_back(static_cast<char>((high << 4) | low));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+std::string query_parameter(std::string_view url, std::string_view name) {
+    const std::size_t question = url.find('?');
+    if (question == std::string_view::npos) {
+        return {};
+    }
+    std::string_view query = url.substr(question + 1);
+    while (!query.empty()) {
+        const std::size_t amp = query.find('&');
+        const std::string_view pair =
+            amp == std::string_view::npos ? query : query.substr(0, amp);
+        const std::size_t equals = pair.find('=');
+        const std::string_view key =
+            equals == std::string_view::npos ? pair : pair.substr(0, equals);
+        if (key == name) {
+            return equals == std::string_view::npos
+                       ? std::string{}
+                       : percent_decode(pair.substr(equals + 1));
+        }
+        if (amp == std::string_view::npos) {
+            break;
+        }
+        query.remove_prefix(amp + 1);
+    }
+    return {};
+}
+
 } // namespace
 
 int main() {
@@ -396,5 +451,47 @@ int main() {
         (void)::setenv("PATH", saved_path.c_str(), 1);
         std::filesystem::remove_all(dir);
     }
+    const auto flow_token = libliui::media::run_oauth_flow(
+        {.authorization_endpoint = "https://example.com/auth",
+         .token_endpoint = endpoint,
+         .client_id = "flow-client",
+         .scope = "read",
+         .callback_timeout_ms = 3000,
+         .http_timeout_ms = 3000,
+         .open_browser =
+             [](std::string_view url) {
+                 const std::string redirect =
+                     query_parameter(url, "redirect_uri");
+                 const std::string state = query_parameter(url, "state");
+                 check(!redirect.empty() && !state.empty(),
+                       "flow authorize parameters");
+                 send_callback(redirect, "code=flow-code&state=" + state);
+                 return LIBLIUI_RESULT_OK;
+             }});
+    check(flow_token.has_value() &&
+              flow_token->access_token == "access-1",
+          "complete oauth flow");
+    request = server.last_request();
+    check(request.find("grant_type=authorization_code") !=
+                  std::string::npos &&
+              request.find("code=flow-code") != std::string::npos &&
+              request.find("client_id=flow-client") != std::string::npos,
+          "flow token request");
+    const auto rejected = libliui::media::run_oauth_flow(
+        {.authorization_endpoint = "https://example.com/auth",
+         .token_endpoint = endpoint,
+         .client_id = "flow-client",
+         .callback_timeout_ms = 3000,
+         .http_timeout_ms = 3000,
+         .open_browser =
+             [](std::string_view url) {
+                 const std::string redirect =
+                     query_parameter(url, "redirect_uri");
+                 send_callback(redirect, "code=flow-code&state=wrong");
+                 return LIBLIUI_RESULT_OK;
+             }});
+    check(!rejected.has_value() &&
+              rejected.error().code == LIBLIUI_RESULT_INVALID_STATE,
+          "flow state mismatch rejected");
     return failures == 0 ? 0 : 1;
 }

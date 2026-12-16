@@ -247,6 +247,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-203 | 可选 OAuth 2.0 PKCE 辅助模块：`libliui_media_oauth` 生成 S256 verifier/challenge、authorization URL、授权码交换与 refresh token；共享/静态 target、ABI 与测试；媒体预设开启 | 完成 PKCE 辅助；浏览器/loopback 回调、state 校验、令牌存储与 discovery 由调用方负责；A-22/B-17、B-134 |
 | B-204 | OAuth loopback/state：`libliui_media_oauth` 增加 loopback 回调监听、结果对象与 state 生成；一次 wait 消费一个回调；C++26 `OAuthLoopback` 与本地 socket 测试 | 完成本机回调接收与 state 生成；浏览器启动、state 校验、令牌存储与 discovery 仍由调用方负责；A-22/B-17、B-134 |
 | B-205 | OAuth 浏览器/state：`libliui_media_oauth` 增加 `open_browser`（xdg-open，缺失返回 UNSUPPORTED）与 `state_equal`（常量时间）；C++26 封装与伪 xdg-open 测试 | 完成浏览器启动与 state 比较辅助；完整流程编排、令牌绑定与 discovery 仍待；A-22/B-17、B-134 |
+| B-206 | OAuth 完整流程编排：`libliui_media_oauth_run_flow`/C++26 `run_oauth_flow` 串起 PKCE/state、loopback、授权 URL、open 回调、state 校验与换码；回调错误/state 不匹配 INVALID_STATE、超时 PLATFORM；注入 open 回调测试 | 完成原生授权码流程编排；令牌绑定/刷新策略与 discovery 仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -268,7 +268,7 @@
 - 可选 `libliui_media_oauth`：OAuth 2.0 PKCE S256 verifier/challenge、
   authorization URL、授权码交换与 refresh token（经 libliui_net）；不做
   令牌存储；提供 127.0.0.1:0 loopback 回调监听、state 生成/常量时间比较与
-  xdg-open 浏览器启动；
+  xdg-open 浏览器启动，以及完整授权码流程编排；
 - 尚未完成：OAuth 浏览器/loopback 完整流程与其余可选模块、公开 UI
   交互/无障碍语义与 Windows。
 

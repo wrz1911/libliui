@@ -366,6 +366,7 @@ libliui_core_canvas_draw_icon
   `OAuthRefreshRequest`、`OAuthToken`、`generate_pkce`、`pkce_challenge`、
   `authorization_url`、`exchange_code`、`refresh_token`、`OAuthLoopback`、
   `OAuthLoopbackResult`、`generate_state`、`open_browser`、`state_equal`，
+  `OAuthOpenBrowserCallback`、`OAuthFlowRequest`、`run_oauth_flow`，
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -571,6 +572,8 @@ libliui_core_canvas_draw_icon
   且一次 wait 消费一个回调，超时返回 `LIBLIUI_RESULT_PLATFORM`；
   `open_browser` 通过 `posix_spawnp("xdg-open")` 启动 URL，找不到命令返回
   `LIBLIUI_RESULT_UNSUPPORTED`；`state_equal` 对等长字节做常量时间比较；
+  `run_flow` 接收可注入的 open 回调，回调拒绝/授权错误或 state 不匹配返回
+  `INVALID_STATE`，等待超时返回 `PLATFORM`；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

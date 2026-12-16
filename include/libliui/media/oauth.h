@@ -179,6 +179,44 @@ libliui_media_oauth_state_equal(const char *expected,
                                 uint32_t expected_length,
                                 const char *actual, uint32_t actual_length);
 
+typedef libliui_result (LIBLIUI_CALL *libliui_media_oauth_open_fn)(
+    void *userdata, const char *url, uint32_t url_length);
+
+/*
+ * Complete native-app authorization-code flow: generate PKCE + state, start a
+ * loopback listener, build and open the authorization URL, wait for the
+ * callback, verify state, and exchange the code. open_browser NULL uses
+ * libliui_media_oauth_open_browser (xdg-open). Callback error/denial and state
+ * mismatch return INVALID_STATE; callback timeout returns PLATFORM. Token
+ * storage and refresh policy remain the caller's responsibility.
+ */
+typedef struct libliui_media_oauth_flow_request {
+    uint32_t struct_size; /* sizeof(libliui_media_oauth_flow_request) */
+    const char *authorization_endpoint;
+    uint32_t authorization_endpoint_length;
+    const char *token_endpoint;
+    uint32_t token_endpoint_length;
+    const char *client_id;
+    uint32_t client_id_length;
+    const char *client_secret; /* optional; avoid for public clients */
+    uint32_t client_secret_length;
+    const char *scope;
+    uint32_t scope_length;
+    const char *extra_authorize_parameters; /* pre-encoded query suffix */
+    uint32_t extra_authorize_parameters_length;
+    const char *extra_token_parameters; /* pre-encoded form suffix */
+    uint32_t extra_token_parameters_length;
+    uint32_t callback_timeout_ms;
+    uint32_t http_timeout_ms;
+    libliui_media_oauth_open_fn open_browser;
+    void *userdata;
+} libliui_media_oauth_flow_request;
+
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_run_flow(
+    const libliui_media_oauth_flow_request *request,
+    libliui_media_oauth_token *out_token);
+
 #ifdef __cplusplus
 }
 #endif

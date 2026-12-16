@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：OAuth 完整流程编排：新增
+  `libliui_media_oauth_run_flow`/C++26 `run_oauth_flow`；串起 PKCE/state、
+  loopback、授权 URL、浏览器回调（可注入或 xdg-open）、state 校验与换码；
+  回调错误/state 不匹配返回 INVALID_STATE，等待超时返回 PLATFORM；测试
+  用注入 open 回调模拟浏览器回跳；令牌存储/刷新策略仍由调用方负责。
 - 2026-12-17：OAuth 浏览器/state：扩展 `libliui_media_oauth` 增加
   `open_browser`（`posix_spawnp("xdg-open")`，缺失命令返回 UNSUPPORTED）与
   `state_equal`（等长常量时间比较）；C++26 `open_browser`/`state_equal`；

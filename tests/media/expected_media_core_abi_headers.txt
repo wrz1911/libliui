@@ -166,6 +166,26 @@ header libliui/media/oauth.h
     field extra_parameters : const char * @byte=120
     field extra_parameters_length : uint32_t @byte=128
     field timeout_ms : uint32_t @byte=132
+  struct libliui_media_oauth_flow_request size=144 align=8
+    field struct_size : uint32_t @byte=0
+    field authorization_endpoint : const char * @byte=8
+    field authorization_endpoint_length : uint32_t @byte=16
+    field token_endpoint : const char * @byte=24
+    field token_endpoint_length : uint32_t @byte=32
+    field client_id : const char * @byte=40
+    field client_id_length : uint32_t @byte=48
+    field client_secret : const char * @byte=56
+    field client_secret_length : uint32_t @byte=64
+    field scope : const char * @byte=72
+    field scope_length : uint32_t @byte=80
+    field extra_authorize_parameters : const char * @byte=88
+    field extra_authorize_parameters_length : uint32_t @byte=96
+    field extra_token_parameters : const char * @byte=104
+    field extra_token_parameters_length : uint32_t @byte=112
+    field callback_timeout_ms : uint32_t @byte=116
+    field http_timeout_ms : uint32_t @byte=120
+    field open_browser : libliui_media_oauth_open_fn @byte=128
+    field userdata : void * @byte=136
   struct libliui_media_oauth_loopback incomplete
   struct libliui_media_oauth_loopback_result size=72 align=8
     field struct_size : uint32_t @byte=0
@@ -213,8 +233,10 @@ header libliui/media/oauth.h
     field has_expires_in : _Bool @byte=88
   typedef libliui_media_oauth_authorize_request = struct libliui_media_oauth_authorize_request
   typedef libliui_media_oauth_code_request = struct libliui_media_oauth_code_request
+  typedef libliui_media_oauth_flow_request = struct libliui_media_oauth_flow_request
   typedef libliui_media_oauth_loopback = struct libliui_media_oauth_loopback
   typedef libliui_media_oauth_loopback_result = struct libliui_media_oauth_loopback_result
+  typedef libliui_media_oauth_open_fn = libliui_result (*)(void *, const char *, uint32_t)
   typedef libliui_media_oauth_pkce = struct libliui_media_oauth_pkce
   typedef libliui_media_oauth_refresh_request = struct libliui_media_oauth_refresh_request
   typedef libliui_media_oauth_token = struct libliui_media_oauth_token
@@ -229,6 +251,7 @@ header libliui/media/oauth.h
   function libliui_media_oauth_pkce_challenge : libliui_result (const char *, uint32_t, char *)
   function libliui_media_oauth_pkce_generate : libliui_result (libliui_media_oauth_pkce *)
   function libliui_media_oauth_refresh : libliui_result (const libliui_media_oauth_refresh_request *, libliui_media_oauth_token *)
+  function libliui_media_oauth_run_flow : libliui_result (const libliui_media_oauth_flow_request *, libliui_media_oauth_token *)
   function libliui_media_oauth_state_equal : _Bool (const char *, uint32_t, const char *, uint32_t)
   function libliui_media_oauth_state_generate : libliui_result (char *)
   function libliui_media_oauth_token_destroy : void (libliui_media_oauth_token *)
