@@ -36,7 +36,8 @@
   单行/多行文本编辑、`Frames` 帧调度、Paper/Obsidian 通用主题和通用图标；
 - [ ] 公开 core 的输入/IME/剪贴板与 UI 所需的 Canvas 能力；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
-- [ ] 通用 shortcut、通用本地化基础（按应用需求补）；
+- [x] 通用快捷键解析/录制/匹配；
+- [ ] 通用本地化基础（按应用需求补）；
 - [x] 内部 UI 预览在 KWin 虚拟 Wayland 会话中验证（两套主题 + 控件/图标）。
 - `Ui`、基础布局、按钮、输入框、标签页、文本编辑、滚动、菜单和模态框；
 - Light/Dark 两套主题和可扩展 token 模型；

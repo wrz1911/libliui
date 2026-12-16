@@ -83,7 +83,8 @@
 - `core.cpp_application`：C++26 `Application`/`Window` 封装、`std::expected`
   错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
-  `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界；
+  `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
+  录制/匹配与保留快捷键；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；

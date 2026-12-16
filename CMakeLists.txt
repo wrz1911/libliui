@@ -214,6 +214,7 @@ target_compile_options(libliui_core PRIVATE
 add_library(libliui_ui_internal STATIC
     src/ui/detail/ui/frames.cpp
     src/ui/detail/ui/motion.cpp
+    src/ui/detail/ui/shortcuts.cpp
     src/ui/detail/ui/text_box.cpp
     src/ui/detail/ui/text_edit.cpp
     src/ui/detail/ui/theme.cpp

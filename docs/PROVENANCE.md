@@ -32,7 +32,8 @@
 - `src/ui` 的 Painter；
 - `src/ui` 的即时模式 `Ui`、控件（按钮/输入框/菜单/模态/提示/滑块/标签页/
   开关/tooltip/toast/滚动等）、单行/多行文本编辑、cubic-bezier 与 spring
-  动画、`Frames` 帧调度，以及通用化重写的 `Theme`；
+  动画、`Frames` 帧调度、通用快捷键解析/录制/匹配，以及通用化重写的
+  `Theme`；
 - 通用图标集（Lyren `assets/icons` 的 ISC 子集）、`text/icons` 和 vendored
   `nanosvg`（zlib 风格许可）；
 - `shaders/ui.vert`、`ui.frag`、`prim.glsl`；

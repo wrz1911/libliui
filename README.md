@@ -58,14 +58,14 @@
 - 链接进公开 `libliui_core`，不导出内部符号；
 - 即时模式 UI 栈（`src/ui/detail`）已作为内部静态目标 `libliui_ui_internal`
   迁移：`Ui`、按钮/输入框/菜单/模态/提示/滑块/标签页/开关/滚动、单行/多行
-  文本编辑、cubic-bezier/spring 动画、`Frames` 帧调度、Paper/Obsidian 通用
-  主题与 85 个通用图标；清单见
+  文本编辑、cubic-bezier/spring 动画、`Frames` 帧调度、通用快捷键解析/录制/
+  匹配、Paper/Obsidian 通用主题与 85 个通用图标；清单见
   [`src/ui/detail/LYREN-EXTRACT.md`](src/ui/detail/LYREN-EXTRACT.md)；
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
 - 尚未完成：公开输入/IME/剪贴板回调、完整 Canvas 绘制接口、自动图形回归、
-  `libliui_ui` 公开 API/ABI、通用 shortcut/i18n 基础、可选模块、Windows。
+  `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 

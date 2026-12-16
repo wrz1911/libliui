@@ -3,7 +3,10 @@
 #include <string>
 #include <string_view>
 
+#include <xkbcommon/xkbcommon-keysyms.h>
+
 #include "ui/motion.hpp"
+#include "ui/shortcuts.hpp"
 #include "ui/text_edit.hpp"
 #include "ui/theme.hpp"
 
@@ -59,6 +62,29 @@ int main() {
     check(word_left("abc def", 4) == 0, "word boundary left");
     check(word_right("abc def", 1) == 4, "word boundary right");
     check(char_boundary("a\xE4\xB8\xAD", 2) == 1, "utf8 char boundary");
+
+    const auto ctrl_left = parse_shortcut("Ctrl+Left");
+    check(ctrl_left.has_value(), "parse shortcut");
+    if (ctrl_left) {
+        check(format_shortcut(*ctrl_left) == "Ctrl+Left", "format shortcut");
+        check(format_shortcut(*ctrl_left, true) == "Ctrl+←", "format shortcut display");
+        check(is_reserved_shortcut(*ctrl_left) == false, "plain shortcut not reserved");
+        check(is_single_key(Shortcut{.keysym = XKB_KEY_slash, .mods = 0}), "single key");
+        const libliui::wl::KeyEvent key{
+            .keysym = XKB_KEY_Left,
+            .text = {},
+            .mods = libliui::wl::mod_ctrl,
+            .pressed = true,
+            .repeat = false,
+            .serial = 0,
+        };
+        check(matches_shortcut(*ctrl_left, key, true), "match shortcut");
+        check(capture_shortcut(key) == ctrl_left, "capture shortcut");
+    }
+    check(is_reserved_shortcut(Shortcut{.keysym = XKB_KEY_a, .mods = libliui::wl::mod_ctrl}), "reserved shortcut");
+    const auto question = parse_shortcut("?");
+    check(question.has_value() && format_shortcut(*question) == "?", "symbol shortcut");
+    check(!parse_shortcut("Ctrl+Shift"), "modifier-only shortcut rejected");
 
     if (failures != 0) {
         return 1;

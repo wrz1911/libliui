@@ -47,6 +47,7 @@
   core 输入/IME/剪贴板接口和 UI Wayland demo 仍待完成。
   内部预览 `libliui_ui_preview_demo` 已在 KWin 虚拟会话中渲染 Paper/Obsidian
   两套主题与控件（退出码 0），截图见 `docs/images/stage2-ui-preview.png`。
+  通用快捷键解析/录制/匹配 API 已迁移并测试；播放器动作表仍留在 Lyren。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；后续先补公开输入/IME/剪贴板 ABI，再进入 `libliui_ui`。
 - 本机检查到：Clang 23.1.7、CMake 4.5.1、systemd 262、Wayland 1.26.0、

@@ -21,6 +21,8 @@
 - `ui/text_edit.hpp`、`ui/text_edit.cpp`
 - `ui/motion.hpp`、`ui/motion.cpp`
 - `ui/frames.hpp`、`ui/frames.cpp`
+- `ui/shortcuts.hpp`、`ui/shortcuts.cpp`（仅通用快捷键解析/录制/匹配，去掉
+  `ShortcutAction` 播放器动作表和 `Config` 绑定；应用动作表由应用自己维护）
 
 这些文件只做命名空间清理和通用化：控件、布局/裁剪、焦点、菜单、模态、
 tooltip、toast、滚动、滑块、标签页、开关、文本框/多行文本编辑、cubic-bezier
@@ -49,8 +51,8 @@ Light=Paper / Dark=Obsidian 两套内置主题。
 
 ## 未提取/后续事项
 
-- Lyren 的 `ui/shortcuts.*` 应用动作表与快捷键录制器尚未迁移；后续如需通用
-  快捷键基础，会去掉 `ShortcutAction`/`Config` 耦合后单独移植；
+- Lyren 的 `ui/shortcuts.*` 播放器动作表、可配置动作展示和搜索别名表没有
+  迁移；通用解析/录制/匹配工具已迁移；
 - Lyren 的 `core/i18n.*` 和完整 `zh.json` 应用词库没有导入。三个控件内置
   标签当前分别为中性的 `More`、`Close`、`Cancel` 英文文本；通用本地化 API
   按需求增加；
