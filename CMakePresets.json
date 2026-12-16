@@ -84,6 +84,33 @@
         "LIBLIUI_BUILD_NET": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
+    },
+    {
+      "name": "icons",
+      "displayName": "libliui development with optional SVG icons module (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-icons",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_ICONS": "ON"
+      }
+    },
+    {
+      "name": "icons-static",
+      "displayName": "libliui development with SVG icons module and optional static archives (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-icons-static",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_ICONS": "ON",
+        "LIBLIUI_BUILD_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -110,6 +137,14 @@
     {
       "name": "net-static",
       "configurePreset": "net-static"
+    },
+    {
+      "name": "icons",
+      "configurePreset": "icons"
+    },
+    {
+      "name": "icons-static",
+      "configurePreset": "icons-static"
     }
   ],
   "testPresets": [
@@ -151,6 +186,20 @@
     {
       "name": "net-static",
       "configurePreset": "net-static",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "icons",
+      "configurePreset": "icons",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "icons-static",
+      "configurePreset": "icons-static",
       "output": {
         "outputOnFailure": true
       }

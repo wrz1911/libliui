@@ -1,0 +1,3 @@
+libliui_icons_raster_destroy
+libliui_icons_rasterize_svg
+libliui_icons_result_message

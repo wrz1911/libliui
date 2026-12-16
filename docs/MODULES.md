@@ -21,7 +21,7 @@
 |---|---|---|
 | `libliui_image` | 图片解码/编码（当前 PNG；JPEG/WebP/GIF 待后续） | 独立 libpng 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_net` | 同步 HTTP(S) 基础（当前 libcurl easy API） | 独立 libcurl 依赖；core/ui 不依赖；支持静态归档 |
-| `libliui_icons` | SVG 图标栅格化 | 需要 nanosvg 或替代实现；可关闭 |
+| `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
 | `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |
 | `libliui_media_core` | 媒体数据类型、播放状态基础 | 可选媒体模块的公共底层 |
 | `libliui_media_audio_decode` | 音频解码器 | 编解码库按需引入；许可证待逐项核对 |
@@ -60,6 +60,8 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
 | `image-static` | `image` 预设并同时构建共享/静态 `core`、`ui`、`image` |
 | `net` | `libliui_core` + `libliui_ui` + `libliui_net`（共享） |
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
+| `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
+| `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
 | `media` | 加媒体核心、解码、输出、播放器 |
 | `everything` | 全部可选模块 |
 
@@ -134,3 +136,19 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
 - 限制：不提供异步事件循环、cookie 持久化、账号、重试或媒体 provider；
 - 测试：`net.http`/`net.static_http`、`net.abi_symbols`/
   `net.abi_headers`；预设 `net` 与 `net-static`。
+
+### 5.3 `libliui_icons`（SVG 栅格化）
+
+- 构建开关：`LIBLIUI_BUILD_ICONS`（默认 `OFF`）；目标 `libliui_icons`，开启
+  `LIBLIUI_BUILD_STATIC` 时同时提供 `libliui_icons_static`；
+- 公共边界：`include/libliui/icons/svg.h`/`svg.hpp`，C ABI
+  `libliui_icons_rasterize_svg`/`raster_destroy`/`result_message` 与
+  C++26 `Raster`/`rasterize_svg`；
+- 语义：SVG 按比例缩放并居中到调用方给定宽高，输出预乘 RGBA8；单边
+  不超过 8192、总像素不超过 32Mi；不解析外部资源；
+- 依赖/来源：复用已 vendored 的 `third_party/nanosvg`（zlib 风格许可，
+  登记见 [`NOTICE.md`](../NOTICE.md)）；模块不从 Lyren 导入额外源码；
+- 限制：当前只做栅格化，不绑定内置图标注册表，不做 SVG 动画/字体/外部
+  image 引用；不依赖 `libliui_core`/`libliui_ui`；
+- 测试：`icons.svg`/`icons.static_svg`、`icons.abi_symbols`/
+  `icons.abi_headers`；预设 `icons` 与 `icons-static`。

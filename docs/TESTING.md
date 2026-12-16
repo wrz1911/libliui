@@ -298,6 +298,8 @@
   （53 项，含 image 共享/静态与静态消费测试）；详见第 22 节；
 - 可选 net 模块用 `--preset net`（35 项）或 `--preset net-static`
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
+- 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
+  （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -834,3 +836,23 @@ tests/integration/color_wayland.sh build
   物理 HDR 显示器输出、tone mapping 或输出颜色查询；
 - 测试目标仅 `BUILD_TESTING` 构建，不加入 CTest 计数；协议来源与范围见
   [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)。
+
+## 28. 可选 SVG 图标模块（2026-12-17）
+
+```sh
+cmake --preset icons
+cmake --build --preset icons
+ctest --preset icons              # 35/35
+
+cmake --preset icons-static
+cmake --build --preset icons-static
+ctest --preset icons-static       # 51/51
+```
+
+- `icons.svg`/`icons.static_svg`：栅格化内联红方块 SVG 到 8×4，验证按比例
+  居中、输出预乘 RGBA8、letterbox 透明、C ABI 直接调用、零宽度与畸形 SVG
+  错误、buffer 释放；
+- `icons.abi_symbols`：精确比较 `libliui_icons` 的 C 导出符号；
+  `icons.abi_headers`：用 libclang 快照 `include/libliui/icons/*.h`；
+- 复用已 vendored 的 nanosvg（zlib 风格许可）；`LIBLIUI_BUILD_ICONS` 默认
+  关闭，普通 dev/static 测试计数不受影响。

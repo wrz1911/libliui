@@ -57,6 +57,7 @@ endif()
 option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" OFF)
 option(LIBLIUI_BUILD_IMAGE "Build the optional PNG image module" OFF)
 option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
+option(LIBLIUI_BUILD_ICONS "Build the optional SVG icon rasterization module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -512,6 +513,49 @@ if(LIBLIUI_BUILD_NET)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_ICONS)
+    add_library(libliui_icons SHARED src/icons/svg.cpp)
+    add_library(libliui::icons ALIAS libliui_icons)
+    set_target_properties(libliui_icons PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME icons
+        OUTPUT_NAME libliui_icons
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_icons PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_icons PRIVATE LIBLIUI_ICONS_BUILD=1)
+    target_include_directories(libliui_icons
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nanosvg)
+    target_link_options(libliui_icons PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/icons/libliui_icons.map")
+    set_property(TARGET libliui_icons APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/icons/libliui_icons.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_icons_static STATIC src/icons/svg.cpp)
+        add_library(libliui::icons_static ALIAS libliui_icons_static)
+        set_target_properties(libliui_icons_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME icons_static
+            OUTPUT_NAME libliui_icons
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_icons_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_icons_static PRIVATE LIBLIUI_ICONS_BUILD=1)
+        target_include_directories(libliui_icons_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nanosvg)
+    endif()
+endif()
+
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
     libliui_ui_internal libliui_ui_atspi Threads::Threads)
@@ -541,6 +585,12 @@ if(LIBLIUI_BUILD_NET)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_net)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_net_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_ICONS)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_icons)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_icons_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
@@ -618,6 +668,16 @@ if(LIBLIUI_BUILD_NET)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_net_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_net_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_net_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_ICONS)
+    configure_file(cmake/libliui_icons.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_icons_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

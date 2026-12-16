@@ -872,6 +872,11 @@
   `libliui_ui_skeleton_draw` 与 C++26 `SpinnerDesc`/`SkeletonDesc`；Spinner
   用 theme token 圆弧与 phase，Skeleton 用静态主题色填充；扩展 KWin
   控件测试与 UI ABI 基线。CTest 计数不变。
+- 2026-12-17：可选 icons 模块：新增 `LIBLIUI_BUILD_ICONS` 与
+  `libliui_icons`/`libliui_icons_static` 独立 target，公开
+  `include/libliui/icons/svg.h`/`svg.hpp`；复用已 vendored nanosvg 做
+  SVG 按比例居中栅格化，输出预乘 RGBA8；新增 `icons`/`icons-static`
+  预设、ABI 基线、安装 pc/CMake target 与测试；普通 dev/static 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1467,6 +1472,15 @@
     (`libliui_ui_skeleton_draw`)，避免为了绘制占位符暴露内部时间/动画状态。
     两者都没有测量函数，调用方用 rect 指定尺寸，和公开 Canvas 绘制原语
     一致。
+- 补充（Round 104，可选 icons 模块经验）：
+  - nanosvg 的 `nsvgRasterize` 输出非预乘 RGBA；模块在拷出前统一做
+    premultiply，与 `libliui_image` 的预乘 RGBA8 约定一致。SVG 按
+    `min(width/img_w, height/img_h)` 缩放并居中，letterbox 像素保持透明；
+    模块不解析外部 image/字体资源。
+  - 静态归档导出时，如果把以 interface target 提供的 `libliui_nanosvg`
+    作为 PRIVATE 依赖，CMake 会要求它出现在导出集合中；由于 nanosvg 是
+    头文件实现且编译进模块对象，改为给 icons 目标私有 include 目录即可，
+    这样 `libliui_icons_static` 没有未导出的传递 target，0 外部依赖。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

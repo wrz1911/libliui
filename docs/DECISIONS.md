@@ -176,6 +176,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-132 | 公开 UI Segmented 子集：`libliui_ui_segmented_measure`/`draw` 与 C++26 `SegmentedDesc`/`measure_segmented`/`draw_segmented`，并行 labels/label_lengths、equal/proportional 布局、selected/hovered、focus/disabled、selected 滑块、clip 与 selected cell 焦点环 | 完成公开分段选择器绘制/测量；不包含 roving 键盘/点击/动画与无障碍语义；其余公开控件仍待后续；A-22/B-17、B-128 |
 | B-133 | HDR/宽色域窗口图像描述子集：绑定 `wp_color_manager_v1` v3 与 feature 位掩码；公开 `libliui_core_window_set_color_mode`（DEFAULT/scRGB linear/BT.2100 PQ）、`ColorEvent` 回调；预定义 Windows 图像描述 ready2/failed 异步设置 surface image description；KWin 虚拟输出两种模式 applied | 完成窗口内容 HDR/宽色域图像描述基础；输出颜色查询、ICC/参数化创建、preferred feedback、tone mapping 与真实 HDR 显示器验证仍待；A-22/B-17、B-119 |
 | B-134 | 公开 UI Spinner/Skeleton 加载指示绘制：新增 UI Canvas 主题色 `draw_arc`、Spinner phase 圆弧与 Skeleton 静态主题色填充，C ABI/C++26 封装；扩展 KWin 控件测试与 UI ABI 基线 | 补全加载指示绘制子集；内部时间/shader 动画、无障碍语义与其余公开控件仍待；A-22/B-17、B-132 |
+| B-135 | 可选 icons 模块：`LIBLIUI_BUILD_ICONS`（默认关闭）与独立 `libliui_icons`/`libliui_icons_static` target，复用 vendored nanosvg 做 SVG 按比例居中栅格化、预乘 RGBA8 输出、C ABI/C++26 封装；`icons`/`icons-static` 预设、ABI 基线、安装 pc/CMake target 与测试 | 建立第三个可选模块与静态支持；内置图标注册表/字体/外部 image 引用与媒体模块仍待；A-22/B-17、B-118、B-125 |
 
 ## 3. 继承自 Lyren
 

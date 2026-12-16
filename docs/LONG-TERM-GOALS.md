@@ -379,7 +379,10 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [x] 可选网络模块：`libliui_net` 独立 target 提供同步 HTTP(S) 请求、
   状态码/响应头/响应体与 C ABI/C++26 封装；libcurl easy API、独立 handle、
   `CURLOPT_NOSIGNAL`；`net`/`net-static` 预设覆盖共享与静态；
-- [ ] 图标/媒体等其余可选模块按 target 拆分，各自声明是否支持静态；
+- [x] 可选图标模块：`libliui_icons` 独立 target 提供 SVG 栅格化与预乘
+  RGBA8 输出、C ABI/C++26 封装；复用已 vendored nanosvg；
+  `icons`/`icons-static` 预设覆盖共享与静态；
+- [ ] 媒体等其余可选模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton 子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton 测试

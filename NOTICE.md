@@ -51,6 +51,9 @@ Wayland/Vulkan/文本/即时模式 UI 实现：
 - 许可证副本：[`third_party/nanosvg/LICENSE.txt`](third_party/nanosvg/LICENSE.txt)、
   [`licenses/nanosvg-zlib.txt`](licenses/nanosvg-zlib.txt)。
 
+可选 `libliui_icons` 模块也复用同一份 nanosvg 头文件做 SVG 栅格化；它不导入
+额外图标资产或 Lyren 应用图标。
+
 ## wlr-layer-shell 协议
 
 `protocols/wlr-layer-shell-unstable-v1.xml` 内嵌的 `<copyright>` 块归

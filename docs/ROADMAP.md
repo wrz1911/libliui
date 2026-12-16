@@ -297,6 +297,8 @@
   C++26 封装、ABI 基线与来源/许可证登记；
 - [x] 可选网络模块 `libliui_net`：同步 HTTP(S)、C ABI/C++26 封装、共享/
   静态 target、libcurl 依赖与 ABI/本地回环测试；
+- [x] 可选图标模块 `libliui_icons`：nanosvg SVG 栅格化、预乘 RGBA8 输出、
+  共享/静态 target、ABI 基线；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。
