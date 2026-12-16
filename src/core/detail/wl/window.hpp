@@ -31,6 +31,8 @@ namespace libliui::wl {
             std::move_only_function<void(const DragEvent &)> drag;
             std::move_only_function<void(const DragSourceEvent &)>
                 drag_source;
+            std::move_only_function<void(const PointerConstraintEvent &)>
+                pointer_constraint;
             bool accepts_drop = false;
         };
 
@@ -92,6 +94,11 @@ namespace libliui::wl {
         // the icon manager or wl_shm is unavailable or the size is invalid.
         bool set_icon_pixels(std::uint32_t width, std::uint32_t height,
                              const std::uint32_t *pixels);
+        bool pointer_constraint_supported() const;
+        // Requests a persistent pointer lock/confine or clears it. The
+        // compositor may activate it later; state changes arrive through the
+        // pointer_constraint callback.
+        bool set_pointer_constraint(PointerConstraint mode);
         bool icon_pixels_supported() const;
         // Requests client-side or server-side decorations; false when the
         // compositor did not advertise xdg-decoration.
@@ -126,6 +133,11 @@ namespace libliui::wl {
 
         void on_pointer(const PointerEvent &e) override {
             cb_.pointer(e);
+        }
+        void on_pointer_constraint(const PointerConstraintEvent &e) override {
+            if (cb_.pointer_constraint) {
+                cb_.pointer_constraint(e);
+            }
         }
         void on_touch(const TouchEvent &e) override {
             if (cb_.touch) {
@@ -179,6 +191,7 @@ namespace libliui::wl {
         void on_scale_changed() override;
         void on_frame_done() override;
         void update_margin();
+        void clear_pointer_constraint();
 
         Callbacks cb_;
         xdg_surface *xdg_surface_ = nullptr;
@@ -187,6 +200,8 @@ namespace libliui::wl {
         xdg_activation_token_v1 *activation_token_ = nullptr;
         xdg_toplevel_icon_v1 *pixel_icon_ = nullptr;
         wl_buffer *pixel_icon_buffer_ = nullptr;
+        zwp_locked_pointer_v1 *locked_pointer_ = nullptr;
+        zwp_confined_pointer_v1 *confined_pointer_ = nullptr;
 
         int width_, height_;
         int normal_w_, normal_h_;

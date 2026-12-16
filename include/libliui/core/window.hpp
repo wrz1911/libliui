@@ -52,6 +52,8 @@ public:
         std::function<void(const TabletPadEvent &)> tablet_pad;
         std::function<void(const DragEvent &)> drag;
         std::function<void(const DragSourceEvent &)> drag_source;
+        std::function<void(const PointerConstraintEvent &)>
+            pointer_constraint;
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
@@ -102,6 +104,10 @@ public:
         if (state->callbacks.drag_source) {
             c_callbacks.drag_source = &Window::on_drag_source;
             c_callbacks.drag_source_userdata = state.get();
+        }
+        if (state->callbacks.pointer_constraint) {
+            c_callbacks.pointer_constraint = &Window::on_pointer_constraint;
+            c_callbacks.pointer_constraint_userdata = state.get();
         }
         if (state->callbacks.key) {
             c_callbacks.key = &Window::on_key;
@@ -279,6 +285,12 @@ public:
             libliui_core_window_set_cursor(handle_, static_cast<libliui_core_cursor>(cursor)));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    set_pointer_constraint(PointerConstraint constraint) const {
+        return to_expected(libliui_core_window_set_pointer_constraint(
+            handle_, static_cast<libliui_core_pointer_constraint>(constraint)));
+    }
+
     [[nodiscard]] std::expected<void, Error> copy_text(std::string_view text) const {
         if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
@@ -373,6 +385,8 @@ private:
             e.click_count = event->click_count;
             e.double_click = event->double_click;
             e.cancelled = event->cancelled;
+            e.relative_x = event->relative_x;
+            e.relative_y = event->relative_y;
             state->callbacks.pointer(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
@@ -498,6 +512,25 @@ private:
             DragSourceEvent e;
             e.type = static_cast<DragSourceEventType>(event->type);
             state->callbacks.drag_source(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_pointer_constraint(
+        libliui_core_window *,
+        const libliui_core_pointer_constraint_event *event,
+        void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr ||
+            !state->callbacks.pointer_constraint) {
+            return;
+        }
+        try {
+            PointerConstraintEvent e;
+            e.type =
+                static_cast<PointerConstraintEventType>(event->type);
+            state->callbacks.pointer_constraint(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

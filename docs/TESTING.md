@@ -114,6 +114,12 @@
   `wl::Window::on_drag_source` 的 drop_performed/finished/cancelled，
   验证 C++ `DragSourceEvent`，并验证无指针按压时 `start_drag` 返回
   INVALID_STATE；真实 data_device DnD 源/目标链路仍未端到端验证；
+  另注入 `wl::Window::on_pointer` 的 relative_motion，验证公开
+  `PointerEventType::relative_motion` 与 `relative_x/y`；注入
+  locked/unlocked/confined/unconfined 验证 C++ 回调转换；KWin 虚拟 seat
+  只有 keyboard capability，`set_pointer_constraint` 在该会话返回
+  INVALID_STATE（`wayland-info` 确认 pointer-constraints 与 relative-pointer
+  全局存在），真实 pointer lock/confine 仍未端到端验证；
   另在 KWin 虚拟会话中以 `WAYLAND_DEBUG=client` 确认客户端绑定
   `zwp_tablet_manager_v2`、创建 `zwp_tablet_seat_v2` 并在退出时销毁；
   通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成

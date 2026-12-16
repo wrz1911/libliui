@@ -77,6 +77,9 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
 - `tablet-v2`：数位板工具事件、压力/距离/倾斜/旋转/slider/wheel/button；
   pad/group/ring/strip/dial 事件与 mode_switch；真实硬件端到端仍待补；
+- `pointer-constraints-v1`/`relative-pointer-v1`：显式 pointer lock/confine
+  与相对运动；KWin 虚拟 seat 无 pointer capability 时公开 API 返回
+  INVALID_STATE；
 - `wl_data_device`：剪贴板、主选区、拖放接收（text/uri-list/文本）与
   拖放源（start_drag）；真实 DnD 端到端待补；
 

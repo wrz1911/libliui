@@ -101,6 +101,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
         dst.drag_source = src->drag_source;
         dst.drag_source_userdata = src->drag_source_userdata;
     }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(pointer_constraint_userdata)) {
+        dst.pointer_constraint = src->pointer_constraint;
+        dst.pointer_constraint_userdata = src->pointer_constraint_userdata;
+    }
 }
 
 #undef LIBLIUI_CALLBACK_FIELD_END
@@ -119,6 +123,8 @@ std::uint32_t public_pointer_type(libliui::wl::PointerEvent::Type type) noexcept
             return LIBLIUI_CORE_POINTER_RELEASE;
         case libliui::wl::PointerEvent::scroll:
             return LIBLIUI_CORE_POINTER_SCROLL;
+        case libliui::wl::PointerEvent::relative_motion:
+            return LIBLIUI_CORE_POINTER_RELATIVE_MOVE;
     }
     return LIBLIUI_CORE_POINTER_MOVE;
 }
@@ -209,6 +215,21 @@ std::uint32_t public_drag_source_type(
             return LIBLIUI_CORE_DRAG_SOURCE_CANCELLED;
     }
     return LIBLIUI_CORE_DRAG_SOURCE_FINISHED;
+}
+
+std::uint32_t public_pointer_constraint_type(
+    libliui::wl::PointerConstraintEvent::Type type) noexcept {
+    switch (type) {
+        case libliui::wl::PointerConstraintEvent::Type::locked:
+            return LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_LOCKED;
+        case libliui::wl::PointerConstraintEvent::Type::unlocked:
+            return LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNLOCKED;
+        case libliui::wl::PointerConstraintEvent::Type::confined:
+            return LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_CONFINED;
+        case libliui::wl::PointerConstraintEvent::Type::unconfined:
+            return LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNCONFINED;
+    }
+    return LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNLOCKED;
 }
 
 std::uint32_t public_pointer_button(std::uint32_t button) noexcept {
@@ -397,6 +418,8 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     public_event.wheel = event.wheel;
                     public_event.stop = event.stop;
                     public_event.cancelled = event.cancelled;
+                    public_event.relative_x = event.relative_x;
+                    public_event.relative_y = event.relative_y;
                     if (event.type == libliui::wl::PointerEvent::press) {
                         if (event.button == BTN_LEFT) {
                             constexpr std::uint32_t click_interval_ms = 400;
@@ -636,6 +659,27 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                         window->callbacks.drag_source(
                             window, &public_event,
                             window->callbacks.drag_source_userdata);
+                    } catch (...) {
+                        // C callbacks must not propagate exceptions across the ABI.
+                    }
+                }
+                schedule_after_input(app, id);
+            },
+        .pointer_constraint =
+            [app, id](const libliui::wl::PointerConstraintEvent &event) {
+                libliui_core_window *window = find_window(app, id);
+                if (window == nullptr) {
+                    return;
+                }
+                if (window->callbacks.pointer_constraint != nullptr) {
+                    libliui_core_pointer_constraint_event public_event{};
+                    public_event.struct_size = sizeof(public_event);
+                    public_event.type =
+                        public_pointer_constraint_type(event.type);
+                    try {
+                        window->callbacks.pointer_constraint(
+                            window, &public_event,
+                            window->callbacks.pointer_constraint_userdata);
                     } catch (...) {
                         // C callbacks must not propagate exceptions across the ABI.
                     }
@@ -1258,6 +1302,47 @@ libliui_core_window_set_cursor(libliui_core_window *window, libliui_core_cursor 
         input.set_cursor(*internal);
     }
     return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_pointer_constraint(
+    libliui_core_window *window,
+    libliui_core_pointer_constraint constraint) {
+    if (window == nullptr || window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (constraint != LIBLIUI_CORE_POINTER_CONSTRAINT_NONE &&
+        constraint != LIBLIUI_CORE_POINTER_CONSTRAINT_CONFINED &&
+        constraint != LIBLIUI_CORE_POINTER_CONSTRAINT_LOCKED) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready ||
+        app->wayland == nullptr || window->native == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (constraint == LIBLIUI_CORE_POINTER_CONSTRAINT_NONE) {
+        window->native->set_pointer_constraint(
+            libliui::wl::PointerConstraint::none);
+        return LIBLIUI_RESULT_OK;
+    }
+    if (app->wayland->display.pointer_constraints == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (app->wayland->display.input == nullptr ||
+        app->wayland->display.input->pointer() == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const auto internal =
+        constraint == LIBLIUI_CORE_POINTER_CONSTRAINT_LOCKED
+            ? libliui::wl::PointerConstraint::locked
+            : libliui::wl::PointerConstraint::confined;
+    return window->native->set_pointer_constraint(internal)
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_PLATFORM;
 }
 
 extern "C" libliui_result

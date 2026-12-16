@@ -66,6 +66,19 @@ namespace libliui::wl {
         .axis_relative_direction = [](void *, wl_pointer *, uint32_t, uint32_t) {},
     };
 
+    static const zwp_relative_pointer_v1_listener relative_pointer_listener{
+        .relative_motion =
+            [](void *d, zwp_relative_pointer_v1 *, uint32_t utime_hi,
+               uint32_t utime_lo, wl_fixed_t dx, wl_fixed_t dy,
+               wl_fixed_t, wl_fixed_t) {
+                const uint64_t microseconds =
+                    (static_cast<uint64_t>(utime_hi) << 32) | utime_lo;
+                self(d)->relative_motion(
+                    static_cast<uint32_t>(microseconds / 1000), fx(dx),
+                    fx(dy));
+            },
+    };
+
     static const wl_touch_listener touch_listener{
         .down =
             [](void *d, wl_touch *, uint32_t serial, uint32_t time, wl_surface *s, int32_t id,
@@ -414,6 +427,10 @@ namespace libliui::wl {
             wp_cursor_shape_device_v1_destroy(cursor_device_);
         }
         if (pointer_) {
+            if (relative_pointer_) {
+                zwp_relative_pointer_v1_destroy(relative_pointer_);
+                relative_pointer_ = nullptr;
+            }
             wl_pointer_release(pointer_);
         }
         if (touch_) {
@@ -434,6 +451,15 @@ namespace libliui::wl {
             if (display_.cursor_shape) {
                 cursor_device_ = wp_cursor_shape_manager_v1_get_pointer(display_.cursor_shape, pointer_);
             }
+            if (display_.relative_pointer_manager && !relative_pointer_) {
+                relative_pointer_ =
+                    zwp_relative_pointer_manager_v1_get_relative_pointer(
+                        display_.relative_pointer_manager, pointer_);
+                if (relative_pointer_) {
+                    zwp_relative_pointer_v1_add_listener(
+                        relative_pointer_, &relative_pointer_listener, this);
+                }
+            }
         } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && pointer_) {
             if (pointer_focus_) {
                 pointer_focus_->on_pointer({.type = PointerEvent::leave, .x = px_, .y = py_});
@@ -442,6 +468,10 @@ namespace libliui::wl {
             if (cursor_device_) {
                 wp_cursor_shape_device_v1_destroy(cursor_device_);
                 cursor_device_ = nullptr;
+            }
+            if (relative_pointer_) {
+                zwp_relative_pointer_v1_destroy(relative_pointer_);
+                relative_pointer_ = nullptr;
             }
             wl_pointer_release(pointer_);
             pointer_ = nullptr;
@@ -608,6 +638,20 @@ namespace libliui::wl {
         if (pointer_focus_) {
             pointer_focus_->on_pointer({.type = PointerEvent::motion, .x = x, .y = y, .time = time});
         }
+    }
+
+    void Input::relative_motion(uint32_t time, float dx, float dy) {
+        if (pointer_focus_ == nullptr) {
+            return;
+        }
+        pointer_focus_->on_pointer({
+            .type = PointerEvent::relative_motion,
+            .x = px_,
+            .y = py_,
+            .time = time,
+            .relative_x = dx,
+            .relative_y = dy,
+        });
     }
 
     void Input::pointer_button(uint32_t serial, uint32_t time, uint32_t button, bool pressed) {

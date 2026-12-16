@@ -722,6 +722,14 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：显式指针约束：绑定 `zwp_pointer_constraints_v1`/
+  `zwp_relative_pointer_manager_v1`；Input 为 pointer 创建 relative pointer，
+  公开 `RELATIVE_MOVE` 指针事件与 `relative_x/y`；窗口保存持久化
+  CONFINED/LOCKED 对象，公开 `set_pointer_constraint` 和
+  locked/unlocked/confined/unconfined 回调，销毁窗口清理约束。KWin 虚拟
+  seat 只有 keyboard capability，`set_pointer_constraint` 在该会话验证
+  INVALID_STATE；`wayland-info` 确认两个全局存在，真实 lock/confine 与
+  跨窗口/越界普通拖拽端到端仍待有 pointer 的会话。CTest dev 21、static 25。
 - 2026-12-17：公开 UI 静态 target：`LIBLIUI_BUILD_STATIC=ON` 增加
   `libliui_ui_static`（源同公开本地化库），PUBLIC 链接
   `libliui_core_static`、PRIVATE 链接 ICU，安装 `libliui::ui_static` 与
@@ -1093,6 +1101,16 @@
   - pkg-config 对应写 `Requires: libliui_core_static, icu-uc, icu-i18n`，
     静态归档用 `${libdir}/liblibliui_ui.a` 加 `-lstdc++` 路径，保证纯 C
     链接器需要时能带入运行时。
+- 补充（Round 83，指针约束协议经验）：
+  - `zwp_pointer_constraints_v1` 同一 surface 只能有一个 lock/confine；持久化
+    lifetime 在激活/去激活后仍可复用，锁定时 `wl_pointer.motion` 停止但
+    `wp_relative_pointer_v1.relative_motion` 继续发送：
+    [pointer-constraints-unstable-v1.xml](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml)
+    与
+    [relative-pointer-unstable-v1.xml](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/unstable/relative-pointer/relative-pointer-unstable-v1.xml)。
+    因此本项目按窗口保存单一约束对象、使用 persistent lifetime，并为锁定
+    模式增加独立相对运动事件；KWin 虚拟 seat 没有 pointer capability，
+    不能在该会话验证真实激活。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -31,6 +31,17 @@
 同一帧内，活动按压只归 `active_` 指向的控件；其他控件不会收到同一释放
 事件。`Ui::has_active()` 暴露当前是否有活动按压，供测试与上层调度判断。
 
+## 1.1 指针约束
+
+窗口通过 `set_pointer_constraint` 请求持久化 `CONFINED` 或 `LOCKED`，`NONE`
+清除；`zwp_pointer_constraints_v1` 对象按窗口保存，compositor 的
+locked/unlocked/confined/unconfined 经公开回调报告。锁定时
+`wl_pointer.motion` 停止，`wp_relative_pointer_v1.relative_motion` 以独立
+`RELATIVE_MOVE` 事件和 `relative_x/y` 增量交付。请求不要求 pointer focus，
+但实际激活由 compositor 决定；KWin 虚拟会话的 seat 只有 keyboard
+capability，公开 API 在该会话返回 INVALID_STATE，真实锁/约束端到端需有
+pointer 的会话。
+
 ## 2. 焦点
 
 | 事件/条件 | 焦点效果 | 实现与证据 |

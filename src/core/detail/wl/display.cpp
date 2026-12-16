@@ -88,6 +88,12 @@ namespace libliui::wl {
         } else if (is(zwp_primary_selection_device_manager_v1_interface) && !d->primary_selection) {
             bind(reg, name, &zwp_primary_selection_device_manager_v1_interface, ver, 1,
                  d->primary_selection);
+        } else if (is(zwp_pointer_constraints_v1_interface) && !d->pointer_constraints) {
+            bind(reg, name, &zwp_pointer_constraints_v1_interface, ver, 1,
+                 d->pointer_constraints);
+        } else if (is(zwp_relative_pointer_manager_v1_interface) && !d->relative_pointer_manager) {
+            bind(reg, name, &zwp_relative_pointer_manager_v1_interface, ver, 1,
+                 d->relative_pointer_manager);
         } else if (is(wl_output_interface)) {
             d->add_output(name, ver);
         }
@@ -263,6 +269,8 @@ namespace libliui::wl {
         release(viewporter);
         release(primary_selection);
         release(tablet_manager);
+        release(pointer_constraints);
+        release(relative_pointer_manager);
         release(data_device_manager);
         release(seat);
         release(wm_base);

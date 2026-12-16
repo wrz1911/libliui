@@ -135,6 +135,14 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 焦点丢失取消：`wl::Input` 跟踪按下按钮；收到 `pointer_leave` 时先为每个
   仍按下的按钮合成 release，公共 C/C++ 指针事件带 `cancelled=true`，随后
   发送 leave；调用方应清除按下状态并取消拖拽，避免活动状态滞留；
+- 指针约束：绑定 `zwp_pointer_constraints_v1` 与
+  `zwp_relative_pointer_manager_v1`；窗口可请求持久化 CONFINED/LOCKED、
+  NONE 清除，compositor 激活/去激活经公开 C/C++ 回调报告；relative-pointer
+  的 `relative_motion` 交付为独立公共指针事件类型和 `relative_x/y` 增量；
+- 渲染层不修改鼠标位置；锁定时 `wl_pointer.motion` 停止、相对运动继续，
+  应用可通过 `pointer_constraint` 回调与相对运动事件实现自定义拖拽；KWin
+  虚拟会话没有 pointer capability，因此该会话只验证参数/状态错误路径与
+  事件转换，真实锁/约束端到端仍待有 pointer 的会话；
 - 模态/菜单打开（以及关闭）时取消当前活动指针按压，覆盖层关闭后不会把
   残留按压释放为底层控件点击；状态转换表见
   [`INPUT-STATE.md`](INPUT-STATE.md)；
@@ -190,8 +198,8 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - 点击阈值系统设置；
-- 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 与数位板硬件端到端
-  验证、真实拖放端到端验证；
+- 真实 pointer lock/confine 与跨窗口/越界普通拖拽端到端、真实触控设备/
+  compositor 与数位板硬件端到端验证、真实拖放端到端验证；
 
 ## 5. 文本语义（第一批）
 

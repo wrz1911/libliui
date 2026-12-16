@@ -155,8 +155,13 @@
 - [x] 拖拽阈值：按下后最大位移超过 6 逻辑像素视为拖拽，释放不合成 clicked；
 - [x] 指针焦点丢失取消：Input 跟踪按下按钮，`pointer_leave` 时为每个仍按下的
   按钮合成 release 并标记 `cancelled`；公开 C/C++ 指针事件透传；
-- [ ] 显式指针捕获与跨窗口/越界拖拽（Wayland 无显式 grab，受 compositor
-  隐式收集行为约束）；
+- [x] 显式指针约束基础：绑定 `zwp_pointer_constraints_v1` 与
+  `zwp_relative_pointer_manager_v1`；公开 `set_pointer_constraint`
+  （NONE/CONFINED/LOCKED）、locked/unlocked/confined/unconfined 回调和
+  `relative_motion` 指针事件；跨窗口数据拖拽由 DnD 源/目标覆盖；
+- [ ] 真实 pointer lock/confine 与跨窗口/越界普通拖拽端到端验证（KWin
+  虚拟会话没有 pointer capability；Wayland 无显式客户端 grab，普通越界
+  拖拽仍受 compositor 隐式收集行为约束）；
 - [x] 主选区：绑定 `zwp_primary_selection_device_manager_v1`，提供
   `copy_text_primary` / `request_paste_text_primary`；paste 事件追加 source
   区分 regular/primary；剪贴板独立维护主选区 offer/source；

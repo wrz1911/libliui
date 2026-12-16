@@ -214,6 +214,9 @@
   payload；
 - 拖放源：窗口 `start_drag` 使用当前指针按压 serial，公开 C/C++ 回调
   报告 drop_performed/finished/cancelled；
+- 指针约束：绑定 `pointer-constraints-v1`/`relative-pointer-v1`，公开
+  lock/confine 与状态回调、`RELATIVE_MOVE` 指针事件；真实 lock/confine
+  端到端仍待有 pointer capability 的会话；
 - 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
   鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；

@@ -35,6 +35,10 @@ void PointerInput::on_pointer(const wl::PointerEvent &event) {
             x_ = event.x;
             y_ = event.y;
             break;
+        case wl::PointerEvent::relative_motion:
+            // Relative motion is delivered separately; locked-pointer
+            // consumers can use the public pointer callback.
+            break;
         case wl::PointerEvent::press:
         case wl::PointerEvent::release: {
             x_ = event.x;

@@ -43,7 +43,8 @@ namespace libliui::wl {
             motion,
             press,
             release,
-            scroll
+            scroll,
+            relative_motion
         } type;
         float x = 0, y = 0; // surface-local logical coordinates
         uint32_t button = 0;
@@ -53,6 +54,22 @@ namespace libliui::wl {
         bool wheel = false;   // mouse wheel notches rather than touchpad motion
         bool stop = false;    // touchpad fingers lifted
         bool cancelled = false; // synthetic release when pointer focus was lost
+        float relative_x = 0, relative_y = 0; // relative-pointer deltas
+    };
+
+    enum class PointerConstraint {
+        none,
+        confined,
+        locked,
+    };
+
+    struct PointerConstraintEvent {
+        enum class Type {
+            locked,
+            unlocked,
+            confined,
+            unconfined,
+        } type = Type::unlocked;
     };
 
     struct TouchEvent {
@@ -150,6 +167,7 @@ namespace libliui::wl {
     public:
         virtual ~SurfaceSink() = default;
         virtual void on_pointer(const PointerEvent &) = 0;
+        virtual void on_pointer_constraint(const PointerConstraintEvent &) {}
         virtual void on_touch(const TouchEvent &) {}
         virtual void on_tablet(const TabletEvent &) {}
         virtual void on_tablet_pad(const TabletPadEvent &) {}
@@ -181,6 +199,9 @@ namespace libliui::wl {
         const SurfaceSink *pointer_focus() const {
             return pointer_focus_;
         }
+        wl_pointer *pointer() const {
+            return pointer_;
+        }
         uint32_t mods() const {
             return mods_;
         }
@@ -194,6 +215,7 @@ namespace libliui::wl {
         void pointer_enter(uint32_t serial, wl_surface *s, float x, float y);
         void pointer_leave(wl_surface *s);
         void pointer_motion(uint32_t time, float x, float y);
+        void relative_motion(uint32_t time, float dx, float dy);
         void pointer_button(uint32_t serial, uint32_t time, uint32_t button, bool pressed);
         void pointer_axis(uint32_t axis, float value);
         void pointer_axis120(uint32_t axis, int v120);
@@ -292,6 +314,7 @@ namespace libliui::wl {
 
         Display &display_;
         wl_pointer *pointer_ = nullptr;
+        zwp_relative_pointer_v1 *relative_pointer_ = nullptr;
         wl_keyboard *keyboard_ = nullptr;
         wp_cursor_shape_device_v1 *cursor_device_ = nullptr;
         SurfaceSink *pointer_focus_ = nullptr;

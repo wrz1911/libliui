@@ -49,6 +49,30 @@ namespace libliui::wl {
                 self(d)->decoration_configure(mode);
             },
     };
+    static const zwp_locked_pointer_v1_listener locked_pointer_listener{
+        .locked =
+            [](void *d, zwp_locked_pointer_v1 *) {
+                self(d)->on_pointer_constraint(
+                    {.type = PointerConstraintEvent::Type::locked});
+            },
+        .unlocked =
+            [](void *d, zwp_locked_pointer_v1 *) {
+                self(d)->on_pointer_constraint(
+                    {.type = PointerConstraintEvent::Type::unlocked});
+            },
+    };
+    static const zwp_confined_pointer_v1_listener confined_pointer_listener{
+        .confined =
+            [](void *d, zwp_confined_pointer_v1 *) {
+                self(d)->on_pointer_constraint(
+                    {.type = PointerConstraintEvent::Type::confined});
+            },
+        .unconfined =
+            [](void *d, zwp_confined_pointer_v1 *) {
+                self(d)->on_pointer_constraint(
+                    {.type = PointerConstraintEvent::Type::unconfined});
+            },
+    };
 
     Window::Window(Display &display, Callbacks cb, int width, int height)
     : Surface(display),
@@ -83,6 +107,7 @@ namespace libliui::wl {
     }
 
     Window::~Window() {
+        clear_pointer_constraint();
         if (pixel_icon_ != nullptr && display_.toplevel_icon != nullptr) {
             xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, nullptr);
         }
@@ -170,6 +195,55 @@ namespace libliui::wl {
         release_pixel_icon();
         pixel_icon_ = icon;
         pixel_icon_buffer_ = buffer;
+        return true;
+    }
+
+    bool Window::pointer_constraint_supported() const {
+        return display_.pointer_constraints != nullptr &&
+               display_.input != nullptr &&
+               display_.input->pointer() != nullptr;
+    }
+
+    void Window::clear_pointer_constraint() {
+        if (locked_pointer_) {
+            zwp_locked_pointer_v1_destroy(locked_pointer_);
+            locked_pointer_ = nullptr;
+        }
+        if (confined_pointer_) {
+            zwp_confined_pointer_v1_destroy(confined_pointer_);
+            confined_pointer_ = nullptr;
+        }
+    }
+
+    bool Window::set_pointer_constraint(PointerConstraint mode) {
+        if (mode == PointerConstraint::none) {
+            clear_pointer_constraint();
+            return true;
+        }
+        if (!pointer_constraint_supported()) {
+            return false;
+        }
+        clear_pointer_constraint();
+        wl_pointer *pointer = display_.input->pointer();
+        if (mode == PointerConstraint::locked) {
+            locked_pointer_ = zwp_pointer_constraints_v1_lock_pointer(
+                display_.pointer_constraints, surface(), pointer, nullptr,
+                ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+            if (locked_pointer_ == nullptr) {
+                return false;
+            }
+            zwp_locked_pointer_v1_add_listener(
+                locked_pointer_, &locked_pointer_listener, this);
+            return true;
+        }
+        confined_pointer_ = zwp_pointer_constraints_v1_confine_pointer(
+            display_.pointer_constraints, surface(), pointer, nullptr,
+            ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+        if (confined_pointer_ == nullptr) {
+            return false;
+        }
+        zwp_confined_pointer_v1_add_listener(
+            confined_pointer_, &confined_pointer_listener, this);
         return true;
     }
 

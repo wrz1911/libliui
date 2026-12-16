@@ -31,6 +31,9 @@ using libliui::core::PasteEvent;
 using libliui::core::PointerButton;
 using libliui::core::PointerEvent;
 using libliui::core::PointerEventType;
+using libliui::core::PointerConstraint;
+using libliui::core::PointerConstraintEvent;
+using libliui::core::PointerConstraintEventType;
 using libliui::core::TabletEvent;
 using libliui::core::TabletEventType;
 using libliui::core::TabletPadEvent;
@@ -78,6 +81,7 @@ struct Captured {
     std::vector<TabletPadEvent> tablet_pads;
     std::vector<DragRecord> drags;
     std::vector<DragSourceRecord> drag_sources;
+    std::vector<PointerConstraintEventType> pointer_constraints;
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
     std::vector<bool> focus;
@@ -94,6 +98,7 @@ struct InjectionContext {
     int cursor_invalid_code = -1;
     int paste_requested = -1;
     int start_drag_without_press = -1;
+    int pointer_constraint_result = -1;
 };
 
 void LIBLIUI_CALL inject_events(void *userdata) {
@@ -106,6 +111,15 @@ void LIBLIUI_CALL inject_events(void *userdata) {
             context->cpp_window->start_drag("text/plain", "not-dragging");
         context->start_drag_without_press =
             result ? 0 : static_cast<int>(result.error().code);
+        const auto constraint =
+            context->cpp_window->set_pointer_constraint(
+                PointerConstraint::confined);
+        context->pointer_constraint_result =
+            constraint ? 0 : static_cast<int>(constraint.error().code);
+        if (constraint) {
+            (void)context->cpp_window->set_pointer_constraint(
+                PointerConstraint::none);
+        }
     }
     libliui::wl::Window &window = *context->window->native;
     const float margin = static_cast<float>(window.margin());
@@ -133,6 +147,15 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     release.serial = 8;
     release.time = 1244;
     window.on_pointer(release);
+
+    libliui::wl::PointerEvent relative{};
+    relative.type = libliui::wl::PointerEvent::relative_motion;
+    relative.x = margin + 180.0f;
+    relative.y = margin + 95.0f;
+    relative.time = 2300;
+    relative.relative_x = 4.5f;
+    relative.relative_y = -2.0f;
+    window.on_pointer(relative);
 
     auto click_press = [&](std::uint32_t serial, std::uint32_t time, float x_offset) {
         auto extra_press = press;
@@ -244,6 +267,16 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     source.type = libliui::wl::DragSourceEvent::Type::cancelled;
     window.on_drag_source(source);
 
+    libliui::wl::PointerConstraintEvent constraint{};
+    constraint.type = libliui::wl::PointerConstraintEvent::Type::locked;
+    window.on_pointer_constraint(constraint);
+    constraint.type = libliui::wl::PointerConstraintEvent::Type::unlocked;
+    window.on_pointer_constraint(constraint);
+    constraint.type = libliui::wl::PointerConstraintEvent::Type::confined;
+    window.on_pointer_constraint(constraint);
+    constraint.type = libliui::wl::PointerConstraintEvent::Type::unconfined;
+    window.on_pointer_constraint(constraint);
+
     if (context->cpp_window != nullptr) {
         TextInputState state;
         state.enabled = true;
@@ -331,6 +364,9 @@ int main(int argc, char **argv) {
     callbacks.drag_source = [&](const DragSourceEvent &event) {
         captured.drag_sources.push_back(
             DragSourceRecord{.type = event.type});
+    };
+    callbacks.pointer_constraint = [&](const PointerConstraintEvent &event) {
+        captured.pointer_constraints.push_back(event.type);
     };
     callbacks.key = [&](const KeyEvent &event) {
         captured.keys.push_back(KeyRecord{
@@ -443,12 +479,41 @@ int main(int argc, char **argv) {
                event.cancelled;
     });
     CHECK(cancelled_releases == 1);
+    const auto relative = std::ranges::find_if(
+        captured.pointers, [](const PointerEvent &event) {
+            return event.type == PointerEventType::relative_motion;
+        });
+    CHECK(relative != captured.pointers.end());
+    if (relative != captured.pointers.end()) {
+        CHECK(std::abs(relative->x - 180.0f) < 0.01f &&
+              std::abs(relative->y - 95.0f) < 0.01f &&
+              relative->time == 2300 &&
+              std::abs(relative->relative_x - 4.5f) < 0.01f &&
+              std::abs(relative->relative_y + 2.0f) < 0.01f);
+    }
     CHECK(context.text_input_result == 1);
     CHECK(context.cursor_valid == 1);
     CHECK(context.cursor_invalid_code == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(context.paste_requested == 1);
     CHECK(!captured.pastes.empty());
     CHECK(context.start_drag_without_press == LIBLIUI_RESULT_INVALID_STATE);
+    int expected_constraint = LIBLIUI_RESULT_UNSUPPORTED;
+    if (context.application != nullptr && context.application->wayland != nullptr) {
+        const auto &display = context.application->wayland->display;
+        if (display.pointer_constraints != nullptr) {
+            expected_constraint =
+                display.input != nullptr && display.input->pointer() != nullptr
+                    ? LIBLIUI_RESULT_OK
+                    : LIBLIUI_RESULT_INVALID_STATE;
+        }
+    }
+    CHECK(context.pointer_constraint_result == expected_constraint);
+    const std::vector<PointerConstraintEventType> expected_constraints{
+        PointerConstraintEventType::locked,
+        PointerConstraintEventType::unlocked,
+        PointerConstraintEventType::confined,
+        PointerConstraintEventType::unconfined};
+    CHECK(captured.pointer_constraints == expected_constraints);
 
     const auto key = std::ranges::find_if(captured.keys, [](const KeyRecord &record) {
         return record.keysym == XKB_KEY_a && record.pressed;

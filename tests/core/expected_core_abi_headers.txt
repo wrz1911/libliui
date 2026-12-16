@@ -109,6 +109,15 @@ header libliui/core/input.h
     LIBLIUI_CORE_POINTER_BUTTON_RIGHT = 2
     LIBLIUI_CORE_POINTER_BUTTON_MIDDLE = 3
     LIBLIUI_CORE_POINTER_BUTTON_OTHER = 4
+  enum libliui_core_pointer_constraint underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_POINTER_CONSTRAINT_NONE = 0
+    LIBLIUI_CORE_POINTER_CONSTRAINT_CONFINED = 1
+    LIBLIUI_CORE_POINTER_CONSTRAINT_LOCKED = 2
+  enum libliui_core_pointer_constraint_event_type underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_LOCKED = 0
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNLOCKED = 1
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_CONFINED = 2
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNCONFINED = 3
   enum libliui_core_pointer_event_type underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_POINTER_MOVE = 0
     LIBLIUI_CORE_POINTER_ENTER = 1
@@ -116,6 +125,7 @@ header libliui/core/input.h
     LIBLIUI_CORE_POINTER_PRESS = 3
     LIBLIUI_CORE_POINTER_RELEASE = 4
     LIBLIUI_CORE_POINTER_SCROLL = 5
+    LIBLIUI_CORE_POINTER_RELATIVE_MOVE = 6
   enum libliui_core_tablet_event_type underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_TABLET_PROXIMITY_IN = 0
     LIBLIUI_CORE_TABLET_PROXIMITY_OUT = 1
@@ -177,7 +187,10 @@ header libliui/core/input.h
     field text : const char * @byte=8
     field text_length : uint32_t @byte=16
     field source : uint32_t @byte=20
-  struct libliui_core_pointer_event size=48 align=4
+  struct libliui_core_pointer_constraint_event size=8 align=4
+    field struct_size : uint32_t @byte=0
+    field type : uint32_t @byte=4
+  struct libliui_core_pointer_event size=56 align=4
     field struct_size : uint32_t @byte=0
     field type : uint32_t @byte=4
     field button : uint32_t @byte=8
@@ -192,6 +205,8 @@ header libliui/core/input.h
     field click_count : uint32_t @byte=40
     field double_click : _Bool @byte=44
     field cancelled : _Bool @byte=45
+    field relative_x : float @byte=48
+    field relative_y : float @byte=52
   struct libliui_core_tablet_event size=80 align=8
     field struct_size : uint32_t @byte=0
     field type : uint32_t @byte=4
@@ -264,6 +279,9 @@ header libliui/core/input.h
   typedef libliui_core_paste_event = struct libliui_core_paste_event
   typedef libliui_core_paste_source = enum libliui_core_paste_source
   typedef libliui_core_pointer_button = enum libliui_core_pointer_button
+  typedef libliui_core_pointer_constraint = enum libliui_core_pointer_constraint
+  typedef libliui_core_pointer_constraint_event = struct libliui_core_pointer_constraint_event
+  typedef libliui_core_pointer_constraint_event_type = enum libliui_core_pointer_constraint_event_type
   typedef libliui_core_pointer_event = struct libliui_core_pointer_event
   typedef libliui_core_pointer_event_type = enum libliui_core_pointer_event_type
   typedef libliui_core_tablet_event = struct libliui_core_tablet_event
@@ -298,7 +316,7 @@ header libliui/core/window.h
     LIBLIUI_CORE_WINDOW_STATE_TILED = 8
     LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS = 16
   struct libliui_core_window incomplete
-  struct libliui_core_window_callbacks size=216 align=8
+  struct libliui_core_window_callbacks size=232 align=8
     field struct_size : uint32_t @byte=0
     field frame : libliui_core_window_frame_fn @byte=8
     field frame_userdata : void * @byte=16
@@ -326,6 +344,8 @@ header libliui/core/window.h
     field drag_userdata : void * @byte=192
     field drag_source : libliui_core_window_drag_source_fn @byte=200
     field drag_source_userdata : void * @byte=208
+    field pointer_constraint : libliui_core_window_pointer_constraint_fn @byte=216
+    field pointer_constraint_userdata : void * @byte=224
   struct libliui_core_window_desc size=32 align=8
     field struct_size : uint32_t @byte=0
     field width : uint32_t @byte=4
@@ -349,6 +369,7 @@ header libliui/core/window.h
   typedef libliui_core_window_frame_fn = void (*)(libliui_core_window *, libliui_core_canvas *, void *)
   typedef libliui_core_window_key_fn = void (*)(libliui_core_window *, const libliui_core_key_event *, void *)
   typedef libliui_core_window_paste_fn = void (*)(libliui_core_window *, const libliui_core_paste_event *, void *)
+  typedef libliui_core_window_pointer_constraint_fn = void (*)(libliui_core_window *, const libliui_core_pointer_constraint_event *, void *)
   typedef libliui_core_window_pointer_fn = void (*)(libliui_core_window *, const libliui_core_pointer_event *, void *)
   typedef libliui_core_window_state = struct libliui_core_window_state
   typedef libliui_core_window_state_flag = enum libliui_core_window_state_flag
@@ -374,6 +395,7 @@ header libliui/core/window.h
   function libliui_core_window_set_icon_name : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_set_icon_pixels : libliui_result (libliui_core_window *, uint32_t, uint32_t, const uint32_t *, uint32_t)
   function libliui_core_window_set_min_size : libliui_result (libliui_core_window *, uint32_t, uint32_t)
+  function libliui_core_window_set_pointer_constraint : libliui_result (libliui_core_window *, libliui_core_pointer_constraint)
   function libliui_core_window_set_shadow : libliui_result (libliui_core_window *, uint32_t, uint32_t)
   function libliui_core_window_set_size : libliui_result (libliui_core_window *, uint32_t, uint32_t)
   function libliui_core_window_set_text_input : libliui_result (libliui_core_window *, const libliui_core_text_input_state *)

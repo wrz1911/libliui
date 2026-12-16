@@ -212,6 +212,8 @@ add_wayland_protocols(libliui_core_internal_objects
     ${WP_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
     ${WP_DIR}/unstable/text-input/text-input-unstable-v3.xml
     ${WP_DIR}/unstable/primary-selection/primary-selection-unstable-v1.xml
+    ${WP_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
+    ${WP_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
 add_shaders(libliui_core_internal_objects shaders/ui.vert shaders/ui.frag)
 

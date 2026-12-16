@@ -21,7 +21,8 @@ typedef enum libliui_core_pointer_event_type {
     LIBLIUI_CORE_POINTER_LEAVE,
     LIBLIUI_CORE_POINTER_PRESS,
     LIBLIUI_CORE_POINTER_RELEASE,
-    LIBLIUI_CORE_POINTER_SCROLL
+    LIBLIUI_CORE_POINTER_SCROLL,
+    LIBLIUI_CORE_POINTER_RELATIVE_MOVE
 } libliui_core_pointer_event_type;
 
 /* A pointer button. NONE is used for events other than press/release. */
@@ -80,7 +81,28 @@ typedef struct libliui_core_pointer_event {
      * events report false.
      */
     bool cancelled;
+    /* Relative-pointer deltas for RELATIVE_MOVE; zero for other events. */
+    float relative_x;
+    float relative_y;
 } libliui_core_pointer_event;
+
+typedef enum libliui_core_pointer_constraint {
+    LIBLIUI_CORE_POINTER_CONSTRAINT_NONE = 0,
+    LIBLIUI_CORE_POINTER_CONSTRAINT_CONFINED,
+    LIBLIUI_CORE_POINTER_CONSTRAINT_LOCKED
+} libliui_core_pointer_constraint;
+
+typedef enum libliui_core_pointer_constraint_event_type {
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_LOCKED = 0,
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNLOCKED,
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_CONFINED,
+    LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNCONFINED
+} libliui_core_pointer_constraint_event_type;
+
+typedef struct libliui_core_pointer_constraint_event {
+    uint32_t struct_size; /* sizeof(libliui_core_pointer_constraint_event) */
+    uint32_t type;        /* libliui_core_pointer_constraint_event_type */
+} libliui_core_pointer_constraint_event;
 
 typedef enum libliui_core_touch_event_type {
     LIBLIUI_CORE_TOUCH_DOWN = 0,

@@ -14,6 +14,7 @@ enum class PointerEventType : std::uint32_t {
     press = LIBLIUI_CORE_POINTER_PRESS,
     release = LIBLIUI_CORE_POINTER_RELEASE,
     scroll = LIBLIUI_CORE_POINTER_SCROLL,
+    relative_motion = LIBLIUI_CORE_POINTER_RELATIVE_MOVE,
 };
 
 enum class PointerButton : std::uint32_t {
@@ -59,6 +60,25 @@ struct PointerEvent {
     std::uint32_t click_count = 0;
     bool double_click = false;
     bool cancelled = false; // synthetic release after pointer focus loss
+    float relative_x = 0;
+    float relative_y = 0;
+};
+
+enum class PointerConstraint : std::uint32_t {
+    none = LIBLIUI_CORE_POINTER_CONSTRAINT_NONE,
+    confined = LIBLIUI_CORE_POINTER_CONSTRAINT_CONFINED,
+    locked = LIBLIUI_CORE_POINTER_CONSTRAINT_LOCKED,
+};
+
+enum class PointerConstraintEventType : std::uint32_t {
+    locked = LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_LOCKED,
+    unlocked = LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNLOCKED,
+    confined = LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_CONFINED,
+    unconfined = LIBLIUI_CORE_POINTER_CONSTRAINT_EVENT_UNCONFINED,
+};
+
+struct PointerConstraintEvent {
+    PointerConstraintEventType type = PointerConstraintEventType::unlocked;
 };
 
 enum class TouchEventType : std::uint32_t {

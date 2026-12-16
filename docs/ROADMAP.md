@@ -204,7 +204,10 @@
   不点击；预览接入鼠标与数位板；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，
   模态/菜单打开取消活动按压；docs/INPUT-STATE.md；
-- [ ] 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端；
+- [x] 显式指针约束：pointer-constraints-v1 lock/confine、
+  relative-pointer-v1 相对运动与公开回调；
+- [ ] 真实 pointer lock/confine、跨窗口/越界普通拖拽端到端；真实触控设备/
+  compositor 端到端；
 - [x] 拖放接收：data_device 拖放目标路由到窗口，公开 drag 回调提供
   enter/motion/leave/drop、坐标、serial、MIME 与原始 payload；
 - [x] 拖放源：start_drag 使用当前指针按压 serial，单 MIME 数据源，

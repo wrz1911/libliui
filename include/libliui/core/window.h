@@ -80,6 +80,11 @@ typedef void (LIBLIUI_CALL *libliui_core_window_drag_source_fn)(
     const libliui_core_drag_source_event *event,
     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_core_window_pointer_constraint_fn)(
+    libliui_core_window *window,
+    const libliui_core_pointer_constraint_event *event,
+    void *userdata);
+
 /*
  * Window state flags returned by libliui_core_window_get_state and the state
  * callback. Bits not understood by the caller must be ignored.
@@ -163,6 +168,9 @@ typedef struct libliui_core_window_callbacks {
     /* Appended for outbound drag lifecycle; older callers may omit these. */
     libliui_core_window_drag_source_fn drag_source;
     void *drag_source_userdata;
+    /* Appended for pointer constraint state; older callers may omit these. */
+    libliui_core_window_pointer_constraint_fn pointer_constraint;
+    void *pointer_constraint_userdata;
 } libliui_core_window_callbacks;
 
 /*
@@ -313,6 +321,17 @@ libliui_core_window_set_text_input(libliui_core_window *window,
 LIBLIUI_API libliui_result
 libliui_core_window_set_cursor(libliui_core_window *window,
                                libliui_core_cursor cursor);
+
+/*
+ * Requests a persistent pointer constraint on the window surface. NONE clears
+ * the request. The compositor may activate lock/confine later; state changes
+ * arrive through the pointer_constraint callback. Returns UNSUPPORTED when
+ * zwp_pointer_constraints_v1 is not advertised.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_pointer_constraint(
+    libliui_core_window *window,
+    libliui_core_pointer_constraint constraint);
 
 /*
  * Replaces the regular clipboard text. Requires an existing input serial and
