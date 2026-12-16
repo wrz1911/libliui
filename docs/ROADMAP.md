@@ -68,6 +68,7 @@
 - [x] 拖拽阈值：记录按下位置与最大位移，超过阈值时 `dragged` 且不合成点击；
 - [x] 文本语义第一批：libunibreak UAX #29 grapheme 边界接入 TextEdit 移动/删除；
 - [x] grapheme 命中与选择：鼠标命中吸附最近边界，选词扩展到完整 grapheme；
+- [x] grapheme 边界缓存：线程局部单条内容缓存（≤64 KiB），内容变化自动失效；
 - [x] 内容测量第一批：text/multi-line/button 尺寸，预览按钮接入；
 - [x] 测量回调接入布局：`layout::MeasuredItem`、`flow_measured`、
   `grid_measured`，预览按钮行已改用；
@@ -83,7 +84,7 @@
 - [ ] 浮层焦点陷阱、最小命中目标全量接入、
   文本溢出/省略号、布局调试等 UI 基础后续项；
 - [ ] 指针捕获/拖拽越界与取消、触控与拖放、三击以上/段落选择等输入后续项；
-- [ ] 完整 UAX #14/bidi 行断双向编辑、grapheme 缓存；
+- [ ] 完整 UAX #14/bidi 行断双向编辑、超长文本 grapheme 缓存；
 - [ ] 运行时 scale 动态变化、多输出 DPI、app id/激活 token 与窗口外观控制；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；

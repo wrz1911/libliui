@@ -185,6 +185,9 @@
   字段；Enter 在无焦点激活动作和文本编辑消费时合成默认按钮 clicked，Escape
   在无菜单/模态接管时命中取消按钮；焦点激活优先。ui.focus 覆盖无焦点默认/
   取消、焦点按钮优先和文本框 Enter 优先。ctest 9/9。
+- 2026-12-16：grapheme 边界缓存：线程局部单条内容缓存（≤64 KiB），内容比较
+  命中则复用边界，同长度内容变化会失效；超长文本不保留副本。ui.core_state
+  补组合文本、同长度不同文本切换的缓存用例。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

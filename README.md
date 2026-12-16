@@ -135,7 +135,7 @@
 - 多击状态：`Interaction.click_count` 1–3，文本框三击全选/选行；
 - 拖拽阈值：按下后最大位移超过 6 逻辑像素产生 `dragged`，释放不再合成点击；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
-  鼠标命中与选词扩展到完整 grapheme；
+  鼠标命中与选词扩展到完整 grapheme；线程局部单条 grapheme 缓存（≤64 KiB）；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

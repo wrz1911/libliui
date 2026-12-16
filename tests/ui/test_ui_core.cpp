@@ -105,6 +105,15 @@ int main() {
     check(libliui::text::grapheme::floor(family, 7) == 0 &&
               libliui::text::grapheme::ceil(family, 7) == family.size(),
           "grapheme floor/ceil zwj");
+    const std::string cache_combining = "a\xCC\x81";
+    const std::string cache_plain = "abc";
+    check(libliui::text::grapheme::next(cache_combining, 0) == cache_combining.size(),
+          "grapheme cache combining boundaries");
+    check(libliui::text::grapheme::next(cache_plain, 0) == 1 &&
+              libliui::text::grapheme::next(cache_plain, 1) == 2,
+          "grapheme cache invalidates on same-length content change");
+    check(libliui::text::grapheme::next(cache_combining, 0) == cache_combining.size(),
+          "grapheme cache handles switching text content");
     std::string word_text = "a\xCC\x81" " b";
     TextEdit word_edit;
     word_edit.select_word(word_text, 0);
