@@ -290,9 +290,10 @@
   focus/disabled 行绘制；
   RangeSlider 的 240×32 测量/low=25/high=75 双滑块/区间+focus 绘制；
   MenuButton 的 label+icon+尾部 chevron/hover+focus 按钮绘制；
+  ColorPalette 的 6 色/3 列/84×54 测量与 selected+hover+focus 网格绘制；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton 绘制）链接
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；

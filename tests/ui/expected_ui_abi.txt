@@ -122,6 +122,8 @@ libliui_ui_rating_draw
 libliui_ui_rating_measure
 libliui_ui_color_swatch_draw
 libliui_ui_color_swatch_measure
+libliui_ui_color_palette_draw
+libliui_ui_color_palette_measure
 libliui_ui_card_draw
 libliui_ui_card_measure
 libliui_ui_timeline_draw

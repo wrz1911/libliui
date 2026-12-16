@@ -19,6 +19,7 @@
 #include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/color_swatch.hpp"
+#include "libliui/ui/color_palette.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/dialog.hpp"
 #include "libliui/ui/date_time_picker.hpp"
@@ -142,6 +143,8 @@ struct Results {
     bool rating_drawn = false;
     bool color_swatch_measured = false;
     bool color_swatch_drawn = false;
+    bool color_palette_measured = false;
+    bool color_palette_drawn = false;
     bool card_measured = false;
     bool card_drawn = false;
     bool timeline_measured = false;
@@ -868,6 +871,32 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{820.0f, 700.0f, 32.0f, 32.0f},
                 color_swatch)
                 .has_value();
+        const std::array<core::Color, 6> palette_colors{
+            core::Color{1.0f, 0.0f, 0.0f, 1.0f},
+            core::Color{0.0f, 1.0f, 0.0f, 1.0f},
+            core::Color{0.0f, 0.0f, 1.0f, 1.0f},
+            core::Color{1.0f, 1.0f, 0.0f, 1.0f},
+            core::Color{0.0f, 1.0f, 1.0f, 1.0f},
+            core::Color{1.0f, 0.0f, 1.0f, 1.0f},
+        };
+        const ui::ColorPaletteDesc color_palette{
+            .colors = palette_colors,
+            .columns = 3,
+            .selected = 1,
+            .hovered = 2,
+            .focused = 2,
+            .swatch_size = 24.0f};
+        auto measured_color_palette =
+            ui::measure_color_palette(canvas, color_palette);
+        results.color_palette_measured =
+            measured_color_palette.has_value() &&
+            measured_color_palette->width == 84.0f &&
+            measured_color_palette->height == 54.0f;
+        results.color_palette_drawn =
+            ui::draw_color_palette(
+                canvas, core::Rect{700.0f, 700.0f, 84.0f, 54.0f},
+                color_palette)
+                .has_value();
         const ui::CardDesc card{.title = "Details",
                                 .message = "Line one\nLine two",
                                 .footer = "Updated now",
@@ -1344,6 +1373,14 @@ int main(int argc, char **argv) {
     }
     if (!results.color_swatch_drawn) {
         std::fprintf(stderr, "FAIL: color swatch draw\n");
+        ++failures;
+    }
+    if (!results.color_palette_measured) {
+        std::fprintf(stderr, "FAIL: color palette measure\n");
+        ++failures;
+    }
+    if (!results.color_palette_drawn) {
+        std::fprintf(stderr, "FAIL: color palette draw\n");
         ++failures;
     }
     if (!results.card_measured) {

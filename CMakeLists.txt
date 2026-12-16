@@ -385,6 +385,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/canvas.cpp
     src/ui/public/checkbox.cpp
     src/ui/public/color_swatch.cpp
+    src/ui/public/color_palette.cpp
     src/ui/public/chip.cpp
     src/ui/public/badge.cpp
     src/ui/public/banner.cpp
