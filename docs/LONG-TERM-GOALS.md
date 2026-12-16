@@ -407,6 +407,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   `calendar`/`calendar-static`（需要 tyme）；
 - [x] 公开主题五行文字色 token：WOOD/FIRE/EARTH/METAL/WATER 追加在 FILL
   之后；PillarStrip 每柱可选逐字 token（旧 struct_size 回退 text）；
+- [x] 公开 `examples/ui-calendar` 黄历/四柱 Wayland demo：月网格点击、
+  上月/下月、四/五柱切换、五行色柱条、日期时间选择器与 420px 黄历卡片；
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套

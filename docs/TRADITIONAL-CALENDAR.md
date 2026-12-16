@@ -140,6 +140,22 @@ fork，保留上游 `6tail/tyme4cpp` 的 MIT 署名与 ERFA BSD-3-Clause 记录�
 这样 Agent 无需重新实现农历、节气、干支、刻柱、黄历字段和列表数据，只需
 写窗口、事件和布局代码。
 
+### 3.5 示例程序
+
+`examples/ui-calendar/main.cpp` 是公开 API 的可运行模板：左侧为公历月网格和
+“上月/下月”按钮，右侧为四/五柱条（五行色逐字着色）、四/五柱切换按钮、五段
+日期时间选择器和完整黄历卡片；点击日期切换选中日，点击上月/下月按钮会
+重新生成月历和选中日。它只使用公开 UI/日历 API，不访问内部头或 tyme。
+
+```sh
+CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar
+cmake --build --preset calendar
+./build-calendar/libliui_ui_calendar_demo --quit-after-ms 5000
+```
+
+该 demo 已用 KWin 虚拟会话运行退出码 0 验证；它是应用级组合模板，不含打印、
+搜索、设置持久化或完整生产 UI。
+
 ## 4. 月网格、农历标签与尾注
 
 `libliui_ui_calendar_month_cells` 返回 42 格，`secondary` 优先级为：
@@ -200,6 +216,8 @@ ctest --preset calendar-static --output-on-failure
 - 五行颜色已进入公开主题 token（见 `THEMING.md`）；PillarStrip 可选择
   逐字五行色；黄历卡片仍以语义色展示，不强制每一字段染五行色；
 - 黄历卡片是固定布局的展示组合，不提供可折叠分区、表格、打印或导出；
+- demo 只演示单月导航、日期选择、四/五柱切换和卡片组合；完整产品级黄历
+  程序的设置/搜索/打印/导出等仍在应用层；
 - 未验证真实设备上的时间选择器手势/键盘交互；当前控件是绘制/测量子集；
 - 不迁移奇门应用专属盘面、神煞文本、局数和宫位详情；这些应保留在应用层；
 - 依赖 tyme 的构建需要安装其 CMake 包；共享 `libliui_ui_calendar` 需要

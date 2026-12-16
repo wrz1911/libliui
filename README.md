@@ -446,6 +446,7 @@ C++ 运行时和链接器语言。完整边界、许可证判断和消费方式�
 ./build/libliui_wayland_text_public_demo --quit-after-ms 5000
 ./build/libliui_wayland_text_cpp_demo --quit-after-ms 5000
 ./build/libliui_ui_public_demo --quit-after-ms 5000  # 公开 UI 主题/本地化 demo
+./build-calendar/libliui_ui_calendar_demo --quit-after-ms 5000  # 黄历/四柱 demo（需 calendar 构建）
 ./build/libliui_ui_preview_demo --quit-after-ms 5000  # 内部 UI 栈预览
 ./build/libliui_ui_preview_demo --atspi --quit-after-ms 5000  # 同时注册 AT-SPI 语义树
 ```

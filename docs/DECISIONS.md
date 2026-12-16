@@ -207,6 +207,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-163 | 可选 `libliui_ui_calendar`：tyme4cpp 桥接公历/农历、四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选、日级黄历数据与 420px 卡片、九宫八卦 provider 钩子；新增 `calendar`/`calendar-static` 预设与 tyme 许可登记 | 按用户 2026-12-17 的传统历法/黄历要求；基础 UI 仍不依赖 tyme；未迁入奇门应用盘面/神煞文本；九宫八卦无内置算法；共享目标要求 tyme PIC；A-22/B-17、B-134、B-133 |
 | B-164 | 独立农历月网格：`libliui_ui_calendar_lunar_month_cells` 返回 42 格（农历日名主标签/公历日期副标签，跨月标志，闰月校验）；C++26 `lunar_month_cells` | 与公历月网格同级；不交互；农历/黄历应用可由调用方组合；A-22/B-17、B-133、B-134 |
 | B-165 | 公开主题追加 wood/fire/earth/metal/water 五行文字色 token；PillarStrip 每柱可选逐字 token，旧 struct_size 回退 text；颜色校验上界改 WATER | 传统历法/黄历的五行显示进入公开主题；不替代语义色；ABI 枚举追加与可选字段兼容旧结构；A-22/B-17、B-133、B-134 |
+| B-166 | 公开 `examples/ui-calendar` 黄历/四柱 demo：月网格点击、上月/下月、四/五柱切换、日期时间选择器、五行色柱条与黄历卡片组合；KWin 虚拟会话运行验证 | 给 Agent 提供可运行组合模板；不进入 CTest；不迁入应用专属盘面；A-22/B-17、B-133、B-134 |
 
 ## 3. 继承自 Lyren
 

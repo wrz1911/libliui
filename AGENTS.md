@@ -1014,6 +1014,11 @@
   `include/libliui/ui/icon.h`/`icon.hpp`，C ABI
   `libliui_ui_icon_measure`/`draw` 与 C++26 `IconDesc`；name/size/theme
   color、默认 20px；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开黄历/四柱 Wayland demo：新增
+  `examples/ui-calendar/main.cpp` 与 `libliui_ui_calendar_demo`（仅
+  `LIBLIUI_BUILD_UI_CALENDAR` 构建）；月网格点击选日、上月/下月、四/五柱
+  切换、日期时间选择器、五行色柱条、420px 黄历卡片；KWin 虚拟会话
+  `--quit-after-ms 1500` 退出码 0；不新增 CTest 计数。
 - 2026-12-17：公开主题五行文字色与柱条逐字颜色：`ThemeColor`/
   `LIBLIUI_UI_THEME_COLOR_*` 在 FILL 后追加 WOOD/FIRE/EARTH/METAL/WATER；
   公开 UI 颜色校验改为 WATER 上界；PillarStrip 的 `libliui_ui_pillar`

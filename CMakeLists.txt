@@ -994,6 +994,12 @@ add_executable(libliui_ui_public_demo examples/ui-public/main.cpp)
 target_link_libraries(libliui_ui_public_demo PRIVATE
     libliui_ui libliui_core Threads::Threads)
 
+if(LIBLIUI_BUILD_UI_CALENDAR)
+    add_executable(libliui_ui_calendar_demo examples/ui-calendar/main.cpp)
+    target_link_libraries(libliui_ui_calendar_demo PRIVATE
+        libliui_ui_calendar Threads::Threads)
+endif()
+
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui)
 if(LIBLIUI_BUILD_IMAGE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)

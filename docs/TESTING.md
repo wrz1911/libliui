@@ -1083,3 +1083,12 @@ ctest --preset calendar-static --output-on-failure   # 53/53
 - 依赖独立 tyme4cpp CMake 包；`calendar`/`calendar-static` 预设需要设置
   `CMAKE_PREFIX_PATH`；共享模块要求 tyme 静态库带 PIC；许可记录见
   `licenses/tyme4cpp-*`。控件与黄历卡片只做展示，不迁入奇门应用盘面。
+
+示例程序：
+
+```sh
+./build-calendar/libliui_ui_calendar_demo --quit-after-ms 1500
+```
+
+在 KWin 虚拟会话中运行退出码 0；包含月网格点击、上月/下月、四/五柱切换、
+日期时间选择器与黄历卡片组合。
