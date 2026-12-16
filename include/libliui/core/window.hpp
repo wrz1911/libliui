@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -173,7 +174,9 @@ public:
     Window &operator=(const Window &) = delete;
 
     Window(Window &&other) noexcept
-    : handle_(std::exchange(other.handle_, nullptr)), state_(std::move(other.state_)) {}
+    : handle_(std::exchange(other.handle_, nullptr)),
+      state_(std::move(other.state_)),
+      preferred_state_(std::move(other.preferred_state_)) {}
 
     Window &operator=(Window &&other) noexcept {
         if (this != &other) {
@@ -182,6 +185,7 @@ public:
             }
             handle_ = std::exchange(other.handle_, nullptr);
             state_ = std::move(other.state_);
+            preferred_state_ = std::move(other.preferred_state_);
         }
         return *this;
     }
@@ -320,6 +324,25 @@ public:
             handle_, static_cast<libliui_core_color_mode>(mode)));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    query_preferred_color(
+        std::function<void(const PreferredColorEvent &)> callback) {
+        if (!callback) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        auto state = std::make_unique<PreferredCallbackState>();
+        state->callback = std::move(callback);
+        const libliui_result result =
+            libliui_core_window_query_preferred_color(
+                handle_, &Window::on_preferred_color, state.get());
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        preferred_state_ = std::move(state);
+        return {};
+    }
+
     [[nodiscard]] std::expected<void, Error> copy_text(std::string_view text) const {
         if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
@@ -366,6 +389,44 @@ private:
     struct State {
         Callbacks callbacks;
     };
+
+    struct PreferredCallbackState {
+        std::function<void(const PreferredColorEvent &)> callback;
+    };
+
+    static void LIBLIUI_CALL on_preferred_color(
+        libliui_core_window *,
+        const libliui_core_preferred_color_event *event, void *userdata) {
+        auto *state = static_cast<PreferredCallbackState *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callback) {
+            return;
+        }
+        try {
+            PreferredColorEvent output;
+            output.ready = event->type == LIBLIUI_CORE_OUTPUT_COLOR_READY;
+            output.cause = event->cause;
+            output.fields = event->fields;
+            output.primaries_named = event->primaries_named;
+            for (std::size_t i = 0; i < output.primaries.size(); ++i) {
+                output.primaries[i] = event->primaries[i];
+                output.target_primaries[i] = event->target_primaries[i];
+            }
+            output.transfer_named = event->transfer_named;
+            output.transfer_power_x10000 = event->transfer_power_x10000;
+            output.min_luminance_x10000 = event->min_luminance_x10000;
+            output.max_luminance = event->max_luminance;
+            output.reference_luminance = event->reference_luminance;
+            output.target_min_luminance_x10000 =
+                event->target_min_luminance_x10000;
+            output.target_max_luminance = event->target_max_luminance;
+            output.target_max_cll = event->target_max_cll;
+            output.target_max_fall = event->target_max_fall;
+            output.icc_size = event->icc_size;
+            state->callback(output);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
 
     static void LIBLIUI_CALL on_frame(libliui_core_window *, libliui_core_canvas *canvas, void *userdata) {
         auto *state = static_cast<State *>(userdata);
@@ -694,6 +755,7 @@ private:
 
     libliui_core_window *handle_ = nullptr;
     std::unique_ptr<State> state_;
+    std::unique_ptr<PreferredCallbackState> preferred_state_;
 };
 
 } // namespace libliui::core

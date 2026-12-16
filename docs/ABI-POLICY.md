@@ -250,7 +250,7 @@ libliui_core_canvas_draw_icon
   `TouchEvent`、`TabletEvent`、`TabletPadEvent`、`DragEvent`、
   `DragSourceEvent`、`PointerConstraintEvent`、`TextInputEvent`、
   `PasteEvent`、`Cursor`、`ColorMode`、`ColorEventType`、`ColorEvent`、
-  `OutputColorEvent`，以及公开 UI 的 `Locale`、`Catalog`、
+  `OutputColorEvent`、`PreferredColorEvent`，以及公开 UI 的 `Locale`、`Catalog`、
   `MessageArgument`、`Theme`，以及布局 `LayoutSize`、`LayoutInsets`、
   `LayoutItem`、`LayoutFlowOptions`、`LayoutGridOptions`、`LayoutBreakpoints`、
   `LayoutResult` 与对应枚举、`Canvas` 与 `TextRole`，以及可选 image 的
@@ -360,6 +360,9 @@ libliui_core_canvas_draw_icon
 - `libliui_core_output_color_event` 以 `struct_size` 版本化；`fields` 标明
   primaries/transfer/luminances/target/ICC 可用字段，`output_name` 只在回调
   期间有效；每个 application 同时只允许一个 pending 输出颜色查询；
+- `libliui_core_preferred_color_event` 以 `struct_size` 版本化，字段与输出
+  事件相同但不含 output_index/output_name；每个窗口同时只允许一个 pending
+  preferred 查询，窗口销毁时取消；
 - 剪贴板 paste 结果通过窗口的 `paste` 回调异步交付；窗口销毁后不再交付；
   copy 需要有效的输入 serial 和 Wayland data device；
 - 图标注册表是进程级状态，线程安全；注册名覆盖内置通用图标，注销未知名字是

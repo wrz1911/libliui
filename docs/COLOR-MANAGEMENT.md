@@ -62,7 +62,21 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
 - C++26 封装为 `Application::output_count`/`output_name`/
   `query_output_color`，`OutputColorEvent` 的 `output_name` 为拥有字符串。
 
-## 4. 验证
+## 4. Preferred color feedback
+
+`libliui_core_window_query_preferred_color` 查询窗口 surface 的 compositor
+preferred image description：
+
+- 通过 `wp_color_manager_v1.get_surface_feedback` 创建
+  `wp_color_management_surface_feedback_v1`，调用 `get_preferred`，监听
+  image description `ready2`/`failed` 并解析 `get_information` 字段；
+- 回调 `libliui_core_preferred_color_event`（字段与 output color event
+  相同，但不含 output_index/output_name）；每个窗口同时只允许一个 pending
+  query；window 销毁时取消，不交付回调；
+- C++26 封装为 `Window::query_preferred_color` 与
+  `PreferredColorEvent`；回调在事件循环线程执行，事件对象只在回调期间有效。
+
+## 5. 验证
 
 `tests/integration/color_wayland.sh build` 在 KWin 6.8.4 虚拟会话中依次运行
 `--mode scrgb`、`--mode bt2100` 与 `--mode display-p3`：
@@ -82,12 +96,16 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
 primaries=1 transfer=2`，即 READY 且含 named primaries、xy primaries、
 transfer named、luminances 与 target 字段。
 
-## 5. 未覆盖
+`tests/integration/color_preferred_wayland.sh build` 验证 preferred
+feedback：KWin 窗口返回 `preferred color ready=1 cause=0 fields=0x1f7
+primaries=1 transfer=2`。
 
-- ICC 与参数化 image description 创建、输出/窗口 preferred feedback；
+## 6. 未覆盖
+
+- ICC 与自定义参数化 image description 创建；
 - 色调映射、输出 HDR 信号、真实 HDR/宽色域显示器的端到端验证；
 - 非 sRGB 纹理/GPU 色彩空间与 color-representation 扩展集成。
 
 因此长期目标中的 HDR 项完成了“窗口内容图像描述与 compositor 接受”以及
-“输出图像描述查询”子集；真实 HDR 输出、ICC/参数化创建与 preferred feedback
-仍开放。
+“输出图像描述查询/窗口 preferred feedback”子集；真实 HDR 输出与 ICC/
+自定义参数化 image description 创建仍开放。

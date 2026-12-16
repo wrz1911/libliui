@@ -51,6 +51,38 @@ struct libliui_core_canvas {
     std::uint32_t clip_depth = 0;
 };
 
+struct ColorInfoData {
+    std::uint32_t type = 0;
+    std::uint32_t cause = 0;
+    std::uint32_t fields = 0;
+    std::uint32_t primaries_named = 0;
+    std::int32_t primaries[8]{};
+    std::uint32_t transfer_named = 0;
+    std::uint32_t transfer_power_x10000 = 0;
+    std::uint32_t min_luminance_x10000 = 0;
+    std::uint32_t max_luminance = 0;
+    std::uint32_t reference_luminance = 0;
+    std::int32_t target_primaries[8]{};
+    std::uint32_t target_min_luminance_x10000 = 0;
+    std::uint32_t target_max_luminance = 0;
+    std::uint32_t target_max_cll = 0;
+    std::uint32_t target_max_fall = 0;
+    std::uint32_t icc_size = 0;
+};
+
+struct ColorInfoQuery {
+    ColorInfoData data;
+    wp_image_description_v1 *description = nullptr;
+    wp_image_description_info_v1 *info = nullptr;
+    bool completed = false;
+    void *owner = nullptr;
+    void (*on_done)(void *owner, const ColorInfoData &data) = nullptr;
+
+    ~ColorInfoQuery();
+};
+
+struct PreferredColorQuery;
+
 struct libliui_core_window {
     libliui_core_application *app = nullptr;
     std::uint64_t id = 0;
@@ -64,6 +96,7 @@ struct libliui_core_window {
     std::uint32_t last_click_time = 0;
     float last_click_x = 0;
     float last_click_y = 0;
+    std::unique_ptr<PreferredColorQuery> preferred_color_query;
 
     ~libliui_core_window();
 };
@@ -75,12 +108,21 @@ struct OutputColorQuery {
     libliui_core_output_color_fn callback = nullptr;
     void *userdata = nullptr;
     wp_color_management_output_v1 *color_output = nullptr;
-    wp_image_description_v1 *description = nullptr;
-    wp_image_description_info_v1 *info = nullptr;
+    ColorInfoQuery info_query;
     libliui_core_output_color_event event{};
-    bool completed = false;
 
     ~OutputColorQuery();
+};
+
+struct PreferredColorQuery {
+    libliui_core_window *window = nullptr;
+    libliui_core_preferred_color_fn callback = nullptr;
+    void *userdata = nullptr;
+    wp_color_management_surface_feedback_v1 *feedback = nullptr;
+    ColorInfoQuery info_query;
+    libliui_core_preferred_color_event event{};
+
+    ~PreferredColorQuery();
 };
 
 struct libliui_core_application {

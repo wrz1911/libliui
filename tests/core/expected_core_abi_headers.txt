@@ -132,15 +132,36 @@ header libliui/core/color.h
     field target_max_cll : uint32_t @byte=128
     field target_max_fall : uint32_t @byte=132
     field icc_size : uint32_t @byte=136
+  struct libliui_core_preferred_color_event size=124 align=4
+    field struct_size : uint32_t @byte=0
+    field type : uint32_t @byte=4
+    field cause : uint32_t @byte=8
+    field fields : uint32_t @byte=12
+    field primaries_named : uint32_t @byte=16
+    field primaries : int32_t[8] @byte=20
+    field transfer_named : uint32_t @byte=52
+    field transfer_power_x10000 : uint32_t @byte=56
+    field min_luminance_x10000 : uint32_t @byte=60
+    field max_luminance : uint32_t @byte=64
+    field reference_luminance : uint32_t @byte=68
+    field target_primaries : int32_t[8] @byte=72
+    field target_min_luminance_x10000 : uint32_t @byte=104
+    field target_max_luminance : uint32_t @byte=108
+    field target_max_cll : uint32_t @byte=112
+    field target_max_fall : uint32_t @byte=116
+    field icc_size : uint32_t @byte=120
   typedef libliui_core_color_primaries = enum libliui_core_color_primaries
   typedef libliui_core_color_transfer_function = enum libliui_core_color_transfer_function
   typedef libliui_core_output_color_event = struct libliui_core_output_color_event
   typedef libliui_core_output_color_event_type = enum libliui_core_output_color_event_type
   typedef libliui_core_output_color_field = enum libliui_core_output_color_field
   typedef libliui_core_output_color_fn = void (*)(libliui_core_application *, const libliui_core_output_color_event *, void *)
+  typedef libliui_core_preferred_color_event = struct libliui_core_preferred_color_event
+  typedef libliui_core_preferred_color_fn = void (*)(libliui_core_window *, const libliui_core_preferred_color_event *, void *)
   function libliui_core_application_output_count : libliui_result (libliui_core_application *, uint32_t *)
   function libliui_core_application_output_name : libliui_result (libliui_core_application *, uint32_t, const char **, uint32_t *)
   function libliui_core_application_query_output_color : libliui_result (libliui_core_application *, uint32_t, libliui_core_output_color_fn, void *)
+  function libliui_core_window_query_preferred_color : libliui_result (libliui_core_window *, libliui_core_preferred_color_fn, void *)
 header libliui/core/error.h
   enum libliui_result underlying=unsigned int size=4 align=4
     LIBLIUI_RESULT_OK = 0

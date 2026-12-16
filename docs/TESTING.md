@@ -855,6 +855,18 @@ tests/integration/color_output_wayland.sh build
 - `fields=0x1f7` 表示 named/xy primaries、named transfer、luminances 与
   target primaries/luminance/max CLL/max FALL 字段已解析；测试不加入 CTest。
 
+preferred feedback：
+
+```sh
+tests/integration/color_preferred_wayland.sh build
+```
+
+- `libliui_preferred_color_e2e_test` 创建窗口并调用
+  `Window::query_preferred_color`；KWin 返回
+  `preferred color ready=1 cause=0 fields=0x1f7 primaries=1 transfer=2`；
+- 每个窗口只允许一个 pending 查询；window 销毁取消未完成查询；测试不加入
+  CTest。
+
 ## 28. 可选 SVG 图标模块（2026-12-17）
 
 ```sh

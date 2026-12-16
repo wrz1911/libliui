@@ -934,6 +934,11 @@
   play_index/play/pause/stop/finish/seek/next/previous；C ABI/C++26 封装、
   ABI 基线与测试；`media`/`media-static` 预设加入 player，计数变为
   41/41 与 59/59。
+- 2026-12-17：HDR preferred color feedback：新增
+  `libliui_core_window_query_preferred_color` 与 C++26
+  `Window::query_preferred_color`/`PreferredColorEvent`；将 output/preferred
+  共用的 image description info 解析抽到 `ColorInfoQuery`；KWin 窗口返回
+  fields=0x1f7；CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1639,6 +1644,16 @@
   - `set_queue` 先完整拷贝校验，再 `session_clear` 并替换队列、清除当前项；
     `clear` 同时清 session/队列/当前项。`media`/`media-static` 预设现在
     包含 media_core、audio_decode、media_player。
+- 补充（Round 115，preferred color feedback 调研）：
+  - `wp_color_management_surface_feedback_v1.get_preferred` 返回的 image
+    description 与 output image description 一样支持 `get_information`；KWin
+    6.8.4 窗口实测 `preferred color ready=1 cause=0 fields=0x1f7
+    primaries=1 transfer=2`，与输出查询相同。
+  - 内部把 image description/info listener 和字段解析抽成 `ColorInfoQuery`，
+    output query 与 preferred query 各自持有并映射到公开事件；每个窗口
+    同时只允许一个 pending preferred query，窗口销毁时直接销毁 query/feedback，
+    不调用回调。C++ Window 用独立 callback state 保留 std::function，移动
+    Window 后地址不变。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

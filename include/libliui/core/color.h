@@ -5,6 +5,7 @@
 #include "libliui/core/application.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/window.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -89,9 +90,34 @@ typedef struct libliui_core_output_color_event {
     uint32_t icc_size;
 } libliui_core_output_color_event;
 
+typedef struct libliui_core_preferred_color_event {
+    uint32_t struct_size; /* sizeof(libliui_core_preferred_color_event) */
+    uint32_t type;  /* libliui_core_output_color_event_type */
+    uint32_t cause; /* image-description failed cause */
+    uint32_t fields; /* libliui_core_output_color_field bits */
+    uint32_t primaries_named;
+    int32_t primaries[8];
+    uint32_t transfer_named;
+    uint32_t transfer_power_x10000;
+    uint32_t min_luminance_x10000;
+    uint32_t max_luminance;
+    uint32_t reference_luminance;
+    int32_t target_primaries[8];
+    uint32_t target_min_luminance_x10000;
+    uint32_t target_max_luminance;
+    uint32_t target_max_cll;
+    uint32_t target_max_fall;
+    uint32_t icc_size;
+} libliui_core_preferred_color_event;
+
 typedef void (LIBLIUI_CALL *libliui_core_output_color_fn)(
     libliui_core_application *application,
     const libliui_core_output_color_event *event,
+    void *userdata);
+
+typedef void (LIBLIUI_CALL *libliui_core_preferred_color_fn)(
+    libliui_core_window *window,
+    const libliui_core_preferred_color_event *event,
     void *userdata);
 
 LIBLIUI_API libliui_result
@@ -118,6 +144,18 @@ libliui_core_application_query_output_color(
     libliui_core_application *application,
     uint32_t index,
     libliui_core_output_color_fn callback,
+    void *userdata);
+
+/*
+ * Queries the compositor's preferred image description for the window
+ * surface. Only one preferred query may be pending per window; the callback
+ * is delivered on the event-loop thread. The window must remain alive until
+ * the query completes or is canceled by window destruction.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_query_preferred_color(
+    libliui_core_window *window,
+    libliui_core_preferred_color_fn callback,
     void *userdata);
 
 #ifdef __cplusplus
