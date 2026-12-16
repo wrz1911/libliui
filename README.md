@@ -108,8 +108,7 @@
   还提供 `libliui_ui_static`；
 - 公开 `libliui_ui` 主题 token C ABI/C++26 封装与 `libliui_ui_public_demo`：
   仅用公开 core Canvas 与公开 UI Theme/Locale 绘制，点击按钮切换亮暗主题；
-- 尚未完成：`libliui_ui` 其余控件/布局公开 API/ABI、真实屏幕
-  阅读器端到端验证、
+- 尚未完成：`libliui_ui` 其余控件/布局公开 API/ABI、
   可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
@@ -195,7 +194,8 @@
   AddAccessible/RemoveAccessible、Ready，状态为两个 uint32 位掩码字），
   libatspi 客户端可枚举并遍历树；Text 字符/范围/点几何使用实际排版矩形；
   GetBoundedRanges 使用相同几何；隐藏/截断和 IME preedit 几何均已映射到
-  真实排版；真实屏幕阅读器端到端仍待补；
+  真实排版；Orca 51.2 真实进程已验证 active window 识别与 flat-review
+  SayAll 读取；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
   选择逻辑段落；

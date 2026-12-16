@@ -370,6 +370,8 @@ int main(int argc, char **argv) {
             pointer_input.apply(input);
             tablet_pointer.apply(input);
             ui.begin(painter, dark, w, h, std::chrono::duration<double>(std::chrono::steady_clock::now() - epoch).count(), input);
+            ui.accessibility_window(ui.id("preview-window"), {0, 0, w, h},
+                                    "libliui_ui · 通用控件预览");
             draw_panel(ui, dark, left, ui.id("left"), left_state, "Dark · Obsidian", true);
             draw_panel(ui, light, right, ui.id("right"), right_state, "Light · Paper", false);
             ui.end();

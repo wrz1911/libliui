@@ -148,7 +148,11 @@
   `Ui::request_text_scroll`；text_box 按 start/end 字符范围调整内部水平
   滚动，text_area 调整内部垂直滚动；ToPoint 使用窗口/父节点坐标换算后的
   目标点（screen 坐标返回 false）；只滚动文本控件内部，不滚外层容器；
-- [ ] 真实屏幕阅读器（Orca 等）端到端验证。
+- [x] 真实屏幕阅读器端到端：Orca 51.2 在 KWin 虚拟会话中识别
+  `libliui preview` 应用；语义树提供 `role=window` + ACTIVE/SHOWING 状态，
+  application root 的父引用为 `org.a11y.atspi.Registry` 桌面根；Orca
+  `PresentTitle` 与 flat-review `SayAll` 生成窗口标题、按钮、输入框值和正文
+  文本的 `SPEECH OUTPUT`；入口 `tests/integration/orca_screen_reader.sh`；
 
 ## 3. 输入状态
 

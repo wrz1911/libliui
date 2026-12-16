@@ -435,7 +435,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    `AccessibleNode` 列表（id、parent、AT-SPI 风格角色名、名称、值、矩形、
    focused/focus-visible、disabled、focusable、checked/selected、numeric、
    description/help_text、has_text/text_editable/text_caret/text_anchor/
-   text_rects），覆盖
+   text_rects），`Ui::accessibility_window` 生成窗口节点（role window +
+   active 状态）并把本帧控件挂为其子节点；覆盖
   按钮/图标按钮/标签/文本块/chip/link/toggle/slider/text_box/text_area/
    tabs 与菜单；secret 文本不暴露值；dialog（confirm 标题可作名称）包含
    关闭/body 子节点，菜单容器包含菜单项，tab list 包含 page tab；
@@ -466,8 +467,10 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   GetOffsetAtPoint 优先使用实际排版盒；GetBoundedRanges 使用这些盒子和
   NONE/MIN/MAX/BOTH 裁剪类型；label/label_block 的隐藏和截断字符会清空
   对应 text_rects，桥接几何查询此时返回空盒而不回退；text_box/text_area
-  在有 IME preedit 时用 rendered 文本排版并映射回节点文本码点。真实屏幕
-  阅读器（Orca 等）端到端仍待补。
+  在有 IME preedit 时用 rendered 文本排版并映射回节点文本码点。真实 Orca
+  51.2 已验证：识别 active window，`PresentTitle` 和 flat-review `SayAll`
+  读取窗口标题、按钮、输入框值和正文；入口
+  `tests/integration/orca_screen_reader.sh`。
 
 ## 11. 当前边界
 

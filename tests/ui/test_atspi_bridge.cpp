@@ -357,7 +357,7 @@ bool text_call_scroll_to_point(sd_bus *bus, const char *destination,
 }
 
 std::string property_parent(sd_bus *bus, const char *destination, const char *path,
-                            bool *ok) {
+                            bool *ok, std::string *bus_name = nullptr) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message *reply = nullptr;
     const int r = sd_bus_get_property(bus, destination, path,
@@ -369,6 +369,9 @@ std::string property_parent(sd_bus *bus, const char *destination, const char *pa
         const char *parent_path = nullptr;
         if (sd_bus_message_read(reply, "(so)", &parent_bus, &parent_path) >= 0) {
             result = parent_path != nullptr ? parent_path : "";
+            if (bus_name != nullptr) {
+                *bus_name = parent_bus != nullptr ? parent_bus : "";
+            }
         }
     }
     if (reply != nullptr) {
@@ -1267,6 +1270,13 @@ int main() {
         check(call_u32(client, destination, kRootPath,
                        "org.a11y.atspi.Accessible", "GetRole") == 75,
               "application root reports application role id");
+        std::string root_parent_bus;
+        const std::string root_parent_path =
+            property_parent(client, destination, kRootPath, nullptr,
+                            &root_parent_bus);
+        check(root_parent_path == kRootPath &&
+                  root_parent_bus == "org.a11y.atspi.Registry",
+              "application root's parent is the registry desktop accessible");
         const auto root_state_words =
             state_words(client, destination, kRootPath);
         check(root_state_words.size() == 2 &&

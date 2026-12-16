@@ -188,7 +188,8 @@
 - [x] AT-SPI Text ScrollSubstringTo/ToPoint：text_scroll_fd 队列到
   `Ui::request_text_scroll`，text_box 水平、text_area 垂直滚动；ToPoint
   换算目标点，仅滚文本控件内部；
-- [ ] 真实屏幕阅读器（Orca 等）端到端验证；
+- [x] 真实屏幕阅读器端到端：Orca 51.2 识别 active window 并经 AT-SPI
+  `PresentTitle`/flat-review `SayAll` 读取 libliui 语义树内容；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 数位板 tool 输入（tablet-v2）：绑定 manager/seat，跟踪 tablet/tool，

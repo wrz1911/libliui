@@ -157,6 +157,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-113 | 公开 UI 静态 target：`LIBLIUI_BUILD_STATIC=ON` 同时构建 `libliui_ui_static`，链接 `libliui_core_static` 与 ICU，安装 CMake 导出和 `libliui_ui_static.pc`；包配置静态分支 `find_dependency(ICU)`；新增 `ui.static_i18n_c`/`ui.static_i18n_cpp` | 补齐当前公开 UI 本地化子集的静态链接；完整控件/布局 API 与可选模块静态 target 仍待后续；A-22/B-17、B-112 |
 | B-114 | 显式指针约束：绑定 `zwp_pointer_constraints_v1`/`zwp_relative_pointer_manager_v1`；公开 `set_pointer_constraint`（NONE/CONFINED/LOCKED）、locked/unlocked/confined/unconfined 回调与 `RELATIVE_MOVE` 指针事件/`relative_x/y`；窗口保存持久化约束对象并在销毁时清理；KWin 虚拟 seat 无 pointer capability 时返回 INVALID_STATE；跨窗口数据拖拽由 DnD 源/目标覆盖 | 补齐显式指针约束基础；真实 pointer lock/confine、普通越界跨窗口拖拽端到端与屏幕阅读器等仍待后续；A-22/B-17 |
 | B-115 | 公开 UI 主题与 demo：`libliui_ui_theme` 不透明值对象（light/dark/high_contrast）+颜色/度量 token 访问器，C++26 move-only `Theme`；新增 `libliui_ui_public_demo`，只用公开 core Canvas 与公开 UI Theme/Locale 绘制，点击切换主题 | 公开 UI 主题子集可复用，demo 验证跨库组合；控件/布局 C ABI、公开 UI Canvas 与内部 UI 完整公开化仍待后续；A-22/B-17、B-112 |
+| B-116 | 真实屏幕阅读器端到端：语义树新增 `AccessibleRole::window` + active 状态，`Ui::accessibility_window` 生成窗口节点并作为本帧控件 parent；AT-SPI application root 的 `GetParent` 指向 `org.a11y.atspi.Registry` 的 desktop 根；预览声明窗口节点；Orca 51.2 的 `PresentTitle`/flat-review `SayAll` 验证并新增 `tests/integration/orca_screen_reader.sh` | 补齐真实 Orca 读取链路；headless 会话无 speech-dispatcher 音频输出，验证的是 Orca 生成的语音输出文本与 AT-SPI 读取；A-22/B-17 |
 
 ## 3. 继承自 Lyren
 

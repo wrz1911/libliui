@@ -39,6 +39,7 @@ constexpr const char *kNullPath = "/org/a11y/atspi/null";
 constexpr const char *kCachePath = "/org/a11y/atspi/cache";
 
 constexpr std::uint32_t kStateChecked = 4;
+constexpr std::uint32_t kStateActive = 1;
 constexpr std::uint32_t kStateEditable = 7;
 constexpr std::uint32_t kStateEnabled = 8;
 constexpr std::uint32_t kStateFocusable = 11;
@@ -55,6 +56,8 @@ const char *state_name(std::uint32_t state) {
     switch (state) {
         case kStateChecked:
             return "checked";
+        case kStateActive:
+            return "active";
         case kStateEditable:
             return "editable";
         case kStateEnabled:
@@ -115,6 +118,8 @@ std::string node_path_from_key(const std::string &key) {
 std::uint32_t atspi_role_id(AccessibleRole role) {
     // Values from at-spi2-core's append-only AtspiRole enum.
     switch (role) {
+        case AccessibleRole::window:
+            return 69; // ATSPI_ROLE_WINDOW
         case AccessibleRole::label:
             return 29;
         case AccessibleRole::button:
@@ -171,6 +176,9 @@ std::vector<std::uint32_t> root_states() {
 
 std::vector<std::uint32_t> node_states(const AccessibleNode &node) {
     std::vector<std::uint32_t> states;
+    if (node.active) {
+        add_state(states, kStateActive);
+    }
     if (!node.disabled) {
         add_state(states, kStateEnabled);
         add_state(states, kStateSensitive);
@@ -705,6 +713,7 @@ bool text_boundary_granularity(std::uint32_t type, std::uint32_t &granularity) {
 
 std::uint32_t component_layer(AccessibleRole role) {
     switch (role) {
+        case AccessibleRole::window:
         case AccessibleRole::dialog:
             return 7; // ATSPI_LAYER_WINDOW
         case AccessibleRole::menu:
@@ -1174,7 +1183,10 @@ struct AtspiBridgeOps {
                           sd_bus_message *reply, void *userdata, sd_bus_error *) {
         auto *bridge = static_cast<AtspiBridge *>(userdata);
         if (is_root_path(path)) {
-            return append_null_ref(reply);
+            // The application root is a child of the AT-SPI registry's desktop
+            // accessible. Screen readers use this relationship to recognize the
+            // application as known to the desktop.
+            return append_ref(reply, "org.a11y.atspi.Registry", kRootPath);
         }
         std::shared_ptr<const BridgeSnapshot> snapshot;
         const auto index = node_index(*bridge, path, snapshot);

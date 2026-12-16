@@ -249,10 +249,11 @@
   父子关系、带名称 dialog 的 body 子控件 parent，以及 confirm 标题作为
   dialog 名称；segmented 的 grouping/radio_button 与 selected，以及
   scroll_pane 包裹滚动内容；嵌套菜单验证 root menu、父菜单项、子菜单 node
-  与子菜单项的 parent 链；另验证 `Ui::request_value` 在下一帧应用到滑块
+ 与子菜单项的 parent 链；另验证 `Ui::request_value` 在下一帧应用到滑块
   并更新 numeric 语义；带 label 和 tip 的按钮把 tip 暴露为节点 description，
   带 shortcut 的文本框把 shortcut 暴露为节点 help text；标签、文本框与
-  文本域带 has_text，secret 文本框不带 Text 语义；
+  文本域带 has_text，secret 文本框不带 Text 语义；窗口节点验证
+  role=window、active 状态与控件 parent 指向窗口；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`（23 项）；静态选项用
@@ -609,15 +610,14 @@ D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
 23/29 项。另在 KWin 虚拟会话中运行
 `libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
-覆盖预览接入与启动；libatspi 客户端枚举已做手工验证，真实屏幕阅读器
-（Orca 等）端到端仍待验证。当前桥接提供
+覆盖预览接入与启动；libatspi 客户端枚举已做手工验证，真实 Orca 51.2
+端到端见第 21 节。当前桥接提供
 Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
 Application `Id` 写入、稳定对象路径、`Cache` 接口（GetItems 与
 AddAccessible/RemoveAccessible/Ready）和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
 矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value/
-description/help-text）、Value/Text/Action 接口；尚未实现真实屏幕阅读器
-端到端验证。结构事件当前覆盖
+description/help-text）、Value/Text/Action 接口。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。
 
@@ -642,3 +642,31 @@ dbus-run-session -- env XDG_RUNTIME_DIR="$tmp/run" \
 `libliui_ui_internal` 控件；它验证当前已公开的 UI 主题/本地化子集与 core
 Canvas 的跨库配合。KWin 虚拟输出没有 screencopy，未生成截图；不注册进
 CTest。
+
+## 21. 真实 Orca 屏幕阅读器端到端（2026-12-17）
+
+入口：
+
+```sh
+tests/integration/orca_screen_reader.sh build
+```
+
+脚本在 KWin 虚拟会话中先启动 `libliui_ui_preview_demo --atspi`，再启动真实
+Orca（本次验证版本 51.2），等待其注册到 accessibility bus 后，通过
+`org.gnome.Orca1.FlatReviewPresenter.SayAll` 读取当前窗口，并检查 Orca
+日志中的 `Active window is [window: 'libliui_ui · 通用控件预览']` 与
+`SPEECH OUTPUT` 文本。本次还验证了：
+
+- 语义树顶层 `window` 节点有 `ATSPI_STATE_ACTIVE`，子控件 parent 指向窗口；
+- application root 的 `GetParent` 返回
+  `org.a11y.atspi.Registry` 的 desktop 根，而非空引用；
+- Orca 的 `PresentTitle` 和 `SayAll` 输出窗口标题、`保存/取消/...` 按钮、
+  `输入名称` 输入框值与 `天地玄黄，宇宙洪荒。` 正文；
+- 本 headless 会话没有可用的 speech-dispatcher 音频输出，验证的是
+  Orca 实际生成的 `SPEECH OUTPUT`/语音请求文本；Orca 进程本身、AT-SPI 读取与
+  焦点/窗口选择链路都是真实运行的。
+
+脚本不注册进 CTest（需要 `orca`、`kwin_wayland`、`gdbus` 和
+`dbus-run-session`）；`ui.accessibility` 和
+`libliui_ui_atspi_bridge_test`（由 `tests/integration/atspi_bridge.sh` 运行）
+分别覆盖窗口节点与根父引用回归。

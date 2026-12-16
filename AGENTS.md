@@ -722,6 +722,17 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：真实 Orca 端到端：把 Orca 51.2 包与缺失依赖解包到临时前缀
+  实际运行。初次 Orca 能枚举 `libliui preview` 与子控件，但日志报
+  “Unable to find active window/lacks active state/is from app unknown to
+  AT-SPI2”。修复：`AccessibleRole::window` + `AccessibleNode.active` +
+  `Ui::accessibility_window`（窗口节点为本帧控件 parent），`ATSPI_STATE_ACTIVE`/
+  `ATSPI_ROLE_WINDOW` 映射，root `GetParent` 返回
+  `org.a11y.atspi.Registry` desktop 根；预览声明窗口节点。验证：Orca
+  `Active window is [window: 'libliui_ui · 通用控件预览']`，`PresentTitle`
+  与 flat-review `SayAll` 日志生成标题、按钮/输入框/正文的 `SPEECH OUTPUT`；
+  新增 `tests/integration/orca_screen_reader.sh`（依赖 PATH 中的 `orca`）。
+  headless 会话无 speech-dispatcher 音频输出。CTest 仍 dev 23、static 29。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1127,6 +1138,16 @@
     [Blender resources.cc](https://projects.blender.org/blender/blender/src/commit/7331c5f080d367ecc4529a27a7c62daa0c7ebe8f/source/blender/editors/interface/resources.cc#3)。
     本项目据此以 `libliui_ui_theme_color`/`metric` token 访问器暴露主题；
     公开 demo 只用已公开的 core Canvas 与 UI Theme/Locale，不引入内部控件。
+- 补充（Round 85，Orca 真实屏幕阅读器经验）：
+  - Orca 的活跃窗口查找要求 application 中存在 `role=window` 的子节点，且该
+    节点带 ACTIVE + SHOWING 状态；同时 application root 的 `GetParent` 必须
+    等于 desktop 的 accessible（可用 `org.a11y.atspi.Registry` + root path
+    引用），否则会报“application unknown to AT-SPI2”。依据本地 Orca 51.2 的
+    `ax_utilities.py` 的 `find_active_window`/`can_be_active_window` 与
+    `ax_utilities_role.py` 的 `is_window`
+    （[Orca upstream](https://gitlab.gnome.org/GNOME/orca/-/blob/main/src/orca/ax_utilities.py)）。
+    本项目增加 window role/active 状态并修正 root parent 后，Orca 能设置
+    active script 并 SayAll 读取内部 UI 的完整语义树。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

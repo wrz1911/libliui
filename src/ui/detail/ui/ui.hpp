@@ -210,6 +210,10 @@ namespace libliui::ui {
                                 std::string_view name, std::string_view value = {},
                                 bool checked = false, bool selected = false,
                                 bool disabled_override = false);
+        // Declares the top-level window node. Subsequent nodes in this frame
+        // become its children; AT-SPI exposes role=window and active state.
+        void accessibility_window(Id id, Rect rect, std::string_view name,
+                                  bool active = true);
         void accessibility_numeric(double current, double minimum, double maximum,
                                    double increment);
         void accessibility_description(std::string_view description);

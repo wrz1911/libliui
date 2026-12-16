@@ -78,6 +78,33 @@ int main() {
               "accessibility nodes are opt-in and collected only when enabled");
     }
 
+    {
+        Ui window_ui;
+        FrameInput window_input;
+        window_ui.set_accessibility_enabled(true);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        window_ui.begin(painter, theme, 320.0f, 240.0f, 0.0, window_input);
+        const Id window_id = window_ui.id("a11y-window");
+        window_ui.accessibility_window(window_id, {0, 0, 320, 240},
+                                       "Window title");
+        const Id window_button_id = window_ui.id("a11y-window-button");
+        (void)window_ui.button(window_button_id, Rect{0, 0, 120, 36},
+                               "Window button");
+        window_ui.end();
+        const auto &window_nodes = window_ui.accessibility();
+        const auto *window_node =
+            node_by_id(window_nodes, window_id, AccessibleRole::window);
+        check(window_node != nullptr && window_node->name == "Window title" &&
+                  window_node->active && window_node->parent == 0,
+              "window node exposes role, name, active state, and root parent");
+        const auto *window_button =
+            node_by_id(window_nodes, window_button_id,
+                       AccessibleRole::button);
+        check(window_button != nullptr &&
+                  window_button->parent == window_id,
+              "top-level controls become children of the window node");
+    }
+
     Ui ui;
     FrameInput input;
     ui.set_accessibility_enabled(true);

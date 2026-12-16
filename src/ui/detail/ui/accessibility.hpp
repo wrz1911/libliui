@@ -11,6 +11,7 @@ namespace libliui::ui {
 
 enum class AccessibleRole : std::uint8_t {
     generic,
+    window,
     label,
     button,
     link,
@@ -57,6 +58,8 @@ struct AccessibleNode {
     std::size_t text_anchor = 0;
     // One window-coordinate box per Unicode code point of the node text.
     std::vector<Rect> text_rects;
+    // Window nodes only: the top-level window currently claims active focus.
+    bool active = false;
 };
 
 const char *accessible_role_name(AccessibleRole role);

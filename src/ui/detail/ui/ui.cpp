@@ -28,6 +28,8 @@ namespace libliui::ui {
         switch (role) {
             case AccessibleRole::generic:
                 return "generic";
+            case AccessibleRole::window:
+                return "window";
             case AccessibleRole::label:
                 return "label";
             case AccessibleRole::button:
@@ -111,6 +113,19 @@ namespace libliui::ui {
             node.has_text = true;
         }
         accessible_nodes_.push_back(std::move(node));
+    }
+
+    void Ui::accessibility_window(Id id, Rect rect, std::string_view name,
+                                  bool active) {
+        if (!accessibility_enabled_) {
+            return;
+        }
+        accessible_parent_ = 0;
+        accessibility_node(id, rect, AccessibleRole::window, name);
+        if (!accessible_nodes_.empty()) {
+            accessible_nodes_.back().active = active;
+        }
+        accessible_parent_ = id;
     }
 
     void Ui::accessibility_numeric(double current, double minimum, double maximum,
