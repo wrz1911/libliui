@@ -208,7 +208,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -233,8 +233,8 @@ libliui_core_canvas_draw_icon
   `ButtonState`、`ButtonSize`、`ToggleDesc`、`ToggleState`、`ToggleSize`、
   `SliderDesc`、`SliderState`、`SliderSize`、`ChipDesc`、`ChipState` 与
   `ChipSize`、`CheckboxDesc`、`CheckboxState`、`CheckboxSize`、
-  `TextFieldDesc`、`TextFieldState`、`TextFieldSize`，以及可选 net 的
-  `Request`/`Response`；
+  `TextFieldDesc`、`TextFieldState`、`TextFieldSize`、`LinkDesc`、
+  `LinkState`、`LinkSize`，以及可选 net 的 `Request`/`Response`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
@@ -256,6 +256,8 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_text_field_desc` 以 `struct_size` 版本化；value/placeholder/
   icon/shortcut 使用调用方持有的 UTF-8 指针与长度，secret 只在绘制时遮蔽
   值；TextField 只做测量/绘制，不处理编辑；
+- `libliui_ui_link_desc` 以 `struct_size` 版本化；label 非空且由调用方持有，
+  role/color 使用公开 UI 文本角色与主题颜色 token；Link 只做测量/绘制；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

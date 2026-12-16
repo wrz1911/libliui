@@ -9,6 +9,7 @@
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
+#include "libliui/ui/link.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
@@ -33,6 +34,8 @@ struct Results {
     bool text_field_measured = false;
     bool text_field_drawn = false;
     bool text_field_invalid_height = false;
+    bool link_measured = false;
+    bool link_drawn = false;
 };
 
 } // namespace
@@ -222,6 +225,21 @@ int main(int argc, char **argv) {
         bad_field.height = -1.0f;
         results.text_field_invalid_height =
             !ui::measure_text_field(canvas, bad_field).has_value();
+        const ui::LinkDesc link{.label = "Documentation"};
+        auto measured_link = ui::measure_link(canvas, link);
+        results.link_measured =
+            measured_link.has_value() && measured_link->width > 0.0f &&
+            measured_link->height > 0.0f;
+        results.link_drawn =
+            ui::draw_link(
+                canvas, core::Rect{40.0f, 432.0f, 160.0f, 20.0f}, link)
+                .has_value() &&
+            ui::draw_link(
+                canvas, core::Rect{240.0f, 432.0f, 160.0f, 20.0f},
+                ui::LinkDesc{.label = "Hover link",
+                             .state = ui::LinkState::hovered |
+                                      ui::LinkState::focused})
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -307,6 +325,14 @@ int main(int argc, char **argv) {
     }
     if (!results.text_field_invalid_height) {
         std::fprintf(stderr, "FAIL: text field invalid height\n");
+        ++failures;
+    }
+    if (!results.link_measured) {
+        std::fprintf(stderr, "FAIL: link measure\n");
+        ++failures;
+    }
+    if (!results.link_drawn) {
+        std::fprintf(stderr, "FAIL: link draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

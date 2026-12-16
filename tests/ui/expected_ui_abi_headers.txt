@@ -8,6 +8,7 @@ headers:
   libliui/ui/export.h
   libliui/ui/i18n.h
   libliui/ui/layout.h
+  libliui/ui/link.h
   libliui/ui/slider.h
   libliui/ui/text_field.h
   libliui/ui/theme.h
@@ -227,6 +228,23 @@ header libliui/ui/layout.h
   function libliui_ui_layout_place_floating : libliui_result (libliui_rect, libliui_ui_size, libliui_rect, float, _Bool, libliui_rect *)
   function libliui_ui_layout_snap_to_pixel : libliui_result (libliui_rect, float, libliui_rect *)
   function libliui_ui_layout_width_class : libliui_result (float, const libliui_ui_breakpoints *, libliui_ui_width_class *)
+header libliui/ui/link.h
+  enum libliui_ui_link_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_LINK_STATE_NONE = 0
+    LIBLIUI_UI_LINK_STATE_HOVERED = 1
+    LIBLIUI_UI_LINK_STATE_FOCUSED = 2
+    LIBLIUI_UI_LINK_STATE_DISABLED = 4
+  struct libliui_ui_link_desc size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field label : const char * @byte=8
+    field label_length : uint32_t @byte=16
+    field role : uint32_t @byte=20
+    field color : uint32_t @byte=24
+    field state : uint32_t @byte=28
+  typedef libliui_ui_link_desc = struct libliui_ui_link_desc
+  typedef libliui_ui_link_state = enum libliui_ui_link_state
+  function libliui_ui_link_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_link_desc *, libliui_rect)
+  function libliui_ui_link_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_link_desc *, float *, float *)
 header libliui/ui/slider.h
   enum libliui_ui_slider_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SLIDER_STATE_NONE = 0

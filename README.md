@@ -8,8 +8,8 @@
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
 > 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
 > 验证、内容测量、基础焦点/激活、输入状态与窗口生命周期 API 已加入；
-> 核心与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField 子集支持可选的静态归档（系统依赖保持动态）；
-> `libliui_ui` 公开 API 已建立并公开本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField C ABI/C++26 封装与公开
+> 核心与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link 子集支持可选的静态归档（系统依赖保持动态）；
+> `libliui_ui` 公开 API 已建立并公开本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link C ABI/C++26 封装与公开
 > UI demo，其余 UI API 进行中。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
@@ -40,7 +40,7 @@
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*` 与 `image.abi_*`） |
-| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField 子集 `liblibliui_ui.a`，系统依赖仍动态 |
+| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
 | 可选模块 | image（PNG）、net（同步 HTTP(S)）已提供；icons、media、player 等可按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
@@ -127,6 +127,8 @@
 - 公开 UI TextField 子集：`libliui_ui_text_field_measure`/`draw` 与 C++26
   `measure_text_field`/`draw_text_field`，支持 value/placeholder/icon/shortcut/
   secret 与焦点/裁剪；
+- 公开 UI Link 子集：`libliui_ui_link_measure`/`draw` 与 C++26
+  `measure_link`/`draw_link`，支持 text role/color、hover 下划线与 focus；
 - 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
 - 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、

@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -820,6 +820,12 @@
   遮蔽；扩展 `ui.button_wayland` 的 measure/draw 与非法高度覆盖并增大测试
   窗口，更新 UI ABI 符号/头快照。CTest 计数不变：dev 32、static 47、
   image 36、image-static 53、net 35、net-static 51。
+- 2026-12-17：公开 UI Link 子集：新增 `include/libliui/ui/link.h`/
+  `link.hpp`，C ABI `libliui_ui_link_measure`/`draw`，C++26
+  `LinkDesc`/`measure_link`/`draw_link`；label 非空，支持 text role/主题颜色
+  token、hover 时改用 text 颜色并绘制下划线、focus 焦点环、disabled faint；
+  高度取文本行高；扩展 `ui.button_wayland` 的 measure/draw 覆盖，更新 UI
+  ABI 符号/头快照。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1322,6 +1328,13 @@
   - 绘制将 value 放入 core Canvas clip 中；placeholder 用 faint、value 用
     text、icon 用 text_dim/text、focus 用 accent 描边，shortcut 仅在空值且
     未聚焦时显示；只冻结测量/绘制，不暴露编辑/光标/IME 状态。
+- 补充（Round 96，公开 Link 经验）：
+  - Link 的高度由文本 `text_metrics` 的行高决定，而不是固定控件高度；
+    measure 返回 `ceil(text_width)+1`，绘制用行高中线计算基线，与内部 link
+    的 `r.w = ceil(width)+1` / 文本行盒语义一致。
+  - hover 时使用公开 text token 并画一条 `style.color` alpha 0.55 的 1px
+    下划线（core Canvas fill），focus 用公开焦点环，disabled 用 faint；不
+    包含点击/激活状态机与无障碍语义。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

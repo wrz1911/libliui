@@ -476,13 +476,13 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
 - 公开 `libliui_ui` 目标已建立并冻结本地化、主题 token、纯几何布局、Canvas
-  与 Button/Toggle/Slider/Chip/Checkbox/TextField 子集（见 DECISIONS A-22、
-  B-17、B-112、B-115、B-117、B-119、B-120、B-121、B-122、B-123、B-124、
-  B-125、B-126）；其余 UI 控件 API 尚未冻结；公开
+  与 Button/Toggle/Slider/Chip/Checkbox/TextField/Link 子集（见 DECISIONS
+  A-22、B-17、B-112、B-115、B-117、B-119、B-120、B-121、B-122、B-123、
+  B-124、B-125、B-126、B-127）；其余 UI 控件 API 尚未冻结；公开
   `libliui_ui_public_demo` 使用公开 UI Canvas/Button/Theme/Locale；
 - 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
   接口，以及 `libliui_ui` 的本地化、主题、布局、Canvas 与
-  Button/Toggle/Slider/Chip/Checkbox/TextField API。
+  Button/Toggle/Slider/Chip/Checkbox/TextField/Link API。
 - 公开布局子集仅包含不依赖 GPU/文字测量的纯几何算法：flow、grid、宽度
   分类、浮层定位、像素吸附、重叠判定与最小命中目标；`hit_target` 沿用
   28 逻辑像素默认值，带测量回调的 `flow_measured`/`grid_measured` 仍在
@@ -508,3 +508,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 TextField 绘制/测量子集使用 value/placeholder/icon/shortcut/secret，
   label 角色文本、faint 占位符/快捷键、focus 时 accent 描边与焦点环，并对
   value 做 clip；仅绘制/测量，不包含文本编辑/光标/输入法语义。
+- 公开 Link 绘制/测量子集使用 label + 可选 text role/color token，hover 时
+  改用 text 颜色并绘制下划线、focus 时焦点环；高度取文本行高，禁用用 faint。
