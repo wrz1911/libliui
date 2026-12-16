@@ -42,6 +42,9 @@ tooltip、toast、滚动、滑块、标签页、开关、文本框/多行文本�
 六套主题、TOML 主题加载和 `Config` 依赖。此前 A-15 已确定只保留
 Light=Paper / Dark=Obsidian 两套内置主题。
 
+libliui 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pad`
+四个主题几何 token，供文本控件绘制与测量共用。
+
 ### 依赖
 
 - `text/icons.hpp/.cpp`、通用 SVG 图标集与 nanosvg 位于

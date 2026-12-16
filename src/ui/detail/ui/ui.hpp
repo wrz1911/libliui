@@ -281,6 +281,11 @@ namespace libliui::ui {
         Size measure_text(std::string_view text, const TextStyle &style);
         Size measure_wrapped_text(std::string_view text, const TextStyle &style, float max_width, float line_height = 0);
         Size measure_button(std::string_view label, bool icon = false, float height = control::large);
+        Size measure_chip(std::string_view label, bool icon = false, bool lead = false,
+                          float height = control::medium);
+        Size measure_icon_button(float icon_size = 18.0f, float height = control::large);
+        // Multiline editor content height for an outer field width.
+        Size measure_text_area(std::string_view text, float width, bool framed = true);
         // tip names what the button does, for when its icon alone does not.
         bool icon_button(Id id, Rect r, std::string_view icon, float icon_size = 18, bool active = false, std::string_view tip = {});
         // A pill that filters or picks: lit while selected.

@@ -58,6 +58,12 @@ struct Theme {
     float radius = 10;
     float motion = 1;
     bool dark = true;
+    // Measurement/geometry policy for text controls, kept with the theme so
+    // measurement helpers and drawing use the same values.
+    float field_line_ratio = 1.4f;
+    float area_line_ratio = 1.55f;
+    float field_pad_x = 14.0f;
+    float area_pad = 10.0f;
 
     float fs(float base14) const {
         return base14 * font_size * (1.0f / 14.0f);

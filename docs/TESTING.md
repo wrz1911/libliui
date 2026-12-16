@@ -97,7 +97,8 @@
   12×12 → 28×28 提级，next/previous/方向键焦点导航，以及 `flow_measured`/
   `grid_measured` 的测量上下文、结果和静态回退；
 - `ui.measure`（无需 GPU）：空文本、字号缩放、CJK 可测量、换行行数与高度、
-  显式换行、按钮内容宽度/图标 allowance/默认高度/纯图标按钮；
+  显式换行、按钮/芯片/图标按钮尺寸、文本域按显式行/换行/CJK 的测量、
+  主题行高与 padding token；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；

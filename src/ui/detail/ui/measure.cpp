@@ -44,4 +44,18 @@ Size button(Painter &painter, const Theme &theme, std::string_view label, bool h
     return Size{std::max(0.0f, width), std::max(0.0f, height)};
 }
 
+Size chip(Painter &painter, const Theme &theme, std::string_view label, bool has_icon, bool has_lead,
+          float height) {
+    const TextStyle style = theme.style(type::label, theme.text);
+    const float label_width = label.empty() ? 0.0f : painter.measure(label, style);
+    const float width = std::ceil(label_width) + 28.0f + (has_icon ? 18.0f : 0.0f) +
+                        (has_lead ? 22.0f : 0.0f);
+    return Size{std::max(0.0f, width), std::max(0.0f, height)};
+}
+
+Size icon_button(float icon_size, float height) {
+    const float side = std::max({0.0f, icon_size, height});
+    return Size{side, side};
+}
+
 } // namespace libliui::ui::measure

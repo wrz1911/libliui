@@ -50,6 +50,7 @@
 - [x] 内容测量第一批：text/multi-line/button 尺寸，预览按钮接入；
 - [x] 测量回调接入布局：`layout::MeasuredItem`、`flow_measured`、
   `grid_measured`，预览按钮行已改用；
+- [x] 控件测量扩展：按钮/芯片/图标按钮/文本域、主题行高与 padding token；
 - [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 最小命中目标/焦点环在控件层接入、文本溢出/省略号、布局调试等 UI 基础
   后续项；

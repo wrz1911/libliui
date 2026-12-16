@@ -5,6 +5,7 @@
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
 #include "ui/measure.hpp"
+#include "ui/ui.hpp"
 
 namespace {
 
@@ -73,6 +74,30 @@ int main() {
     const Size lines3 = measure::wrapped_text(painter, "a\nb\nc", body, 0.0f, 18.0f);
     check(near(lines3.height, 54.0f), "explicit newlines");
     check(measure::wrapped_text(painter, "", body, 80.0f).height == 0, "empty wrapped text");
+
+    const Size chip = measure::chip(painter, theme, "已选中", true, false, 34.0f);
+    const float chip_label = std::ceil(painter.measure("已选中", theme.style(type::label, theme.text)));
+    check(near(chip.width, chip_label + 28.0f + 18.0f), "chip width");
+    check(chip.height == 34.0f, "chip height");
+    check(measure::icon_button(18.0f, 40.0f).width == 40.0f &&
+              measure::icon_button(18.0f, 40.0f).height == 40.0f,
+          "icon button default square");
+    check(measure::icon_button(48.0f, 40.0f).width == 48.0f, "icon button fits icon");
+    check(theme.area_line_ratio == 1.55f && theme.area_pad == 10.0f, "theme text metrics");
+
+    Ui ui;
+    FrameInput input;
+    ui.begin(painter, theme, 400.0f, 300.0f, 0.0, input);
+    const float area_line = std::round(body.size * theme.area_line_ratio);
+    const float area_pad = theme.area_pad;
+    const Size area_lines = ui.measure_text_area("a\nb\nc", 200.0f, true);
+    check(near(area_lines.height, 3.0f * area_line + 2.0f * area_pad), "text area explicit lines");
+    check(near(area_lines.width, 200.0f), "text area measured width");
+    const Size area_unframed = ui.measure_text_area("a\nb", 200.0f, false);
+    check(near(area_unframed.height, 2.0f * area_line), "unframed text area height");
+    const Size area_cjk = ui.measure_text_area("天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。", 90.0f, true);
+    check(area_cjk.height > 1.0f * area_line + 2.0f * area_pad, "wrapped text area height");
+    check(near(ui.measure_chip("已选中", true, false, 34.0f).width, chip.width), "ui chip measurement");
 
     if (failures != 0) {
         return 1;

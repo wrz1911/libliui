@@ -338,13 +338,13 @@ namespace libliui::ui {
         box.seen = frame_;
         box.edit.clamp(text);
         TextStyle st = t.style(type::label, t.text);
-        constexpr float pad = 14;
+        const float pad = t.field_pad_x;
         bool has_clear = !text.empty();
         Rect clear_r{r.right() - r.h, r.y, r.h, r.h};
         const TextStyle key_st = t.style(type::micro, t.faint(), text::medium);
         const float key_w = !shortcut.empty() && text.empty() && focus != id ? std::max(18.f, std::ceil(p_->measure(shortcut, key_st)) + 10) : 0;
         Rect inner{r.x + pad + (icon.empty() ? 0 : 24), r.y, 0, r.h};
-        inner.w = (has_clear ? clear_r.x : r.right() - (key_w > 0 ? key_w + 14 : pad)) - inner.x;
+        inner.w = (has_clear ? clear_r.x : r.right() - (key_w > 0 ? key_w + pad : pad)) - inner.x;
 
         // The clear button sits inside the field, so it asks for presses first.
         Interaction clear = has_clear ? interact(sub_id(id, 0xc1), clear_r) : Interaction{};
@@ -437,7 +437,7 @@ namespace libliui::ui {
         float ox = inner.x - box.scroll_x;
         float a = p_->ascent(st.size), d = p_->descent(st.size);
         float baseline = std::round(r.y + (r.h - a - d) / 2 + a);
-        float line_h = std::round(st.size * 1.4f), line_y = r.y + (r.h - line_h) / 2;
+        float line_h = std::round(st.size * t.field_line_ratio), line_y = r.y + (r.h - line_h) / 2;
         push_clip({inner.x - 2, r.y, inner.w + 4, r.h});
         if (shown.empty()) {
             p_->text(inner.x, baseline, placeholder, {.size = st.size, .color = t.faint()}, inner.w);
@@ -498,8 +498,8 @@ namespace libliui::ui {
         box.seen = frame_;
         box.edit.clamp(text);
         TextStyle st = t.style(type::body, t.text);
-        const float line_h = std::round(st.size * 1.55f);
-        Rect inner = framed ? r.inset(10) : r;
+        const float line_h = std::round(st.size * t.area_line_ratio);
+        Rect inner = framed ? r.inset(t.area_pad) : r;
         auto it = interact(id, r);
         if (it.hovered) {
             cursor = wl::Cursor::text;
@@ -622,6 +622,18 @@ namespace libliui::ui {
             fill_surrounding(text_input, text, e.cursor, e.anchor);
         }
         pop_clip();
+    }
+
+    Size Ui::measure_text_area(std::string_view text_value, float outer_width, bool framed) {
+        const Theme &t = *theme_;
+        const TextStyle st = t.style(type::body, t.text);
+        const float line_h = std::round(st.size * t.area_line_ratio);
+        const float pad = framed ? t.area_pad : 0.0f;
+        const float inner_width = std::max(0.0f, outer_width - pad * 2.0f);
+        EditBox box;
+        const auto &lines = edit_lines(box, text_value, st.size, inner_width);
+        return Size{std::max(0.0f, outer_width),
+                    static_cast<float>(lines.size()) * line_h + pad * 2.0f};
     }
 
 } // namespace libliui::ui

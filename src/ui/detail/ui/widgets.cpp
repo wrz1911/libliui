@@ -80,6 +80,14 @@ namespace libliui::ui {
         return measure::button(*p_, *theme_, label, icon, height);
     }
 
+    Size Ui::measure_chip(std::string_view label, bool icon, bool lead, float height) {
+        return measure::chip(*p_, *theme_, label, icon, lead, height);
+    }
+
+    Size Ui::measure_icon_button(float icon_size, float height) {
+        return measure::icon_button(icon_size, height);
+    }
+
     bool Ui::icon_button(Id id, Rect r, std::string_view icon, float icon_size, bool active, std::string_view tip) {
         const Theme &t = *theme_;
         auto it = interact(id, r);
@@ -103,7 +111,7 @@ namespace libliui::ui {
     }
 
     float Ui::chip_width(std::string_view label, bool icon, bool lead) {
-        return std::ceil(p_->measure(label, theme_->style(type::label, {}))) + 28 + (icon ? 18 : 0) + (lead ? 22 : 0);
+        return measure::chip(*p_, *theme_, label, icon, lead).width;
     }
 
     bool Ui::chip(Id id, Rect r, std::string_view label, bool selected, std::string_view icon, std::string_view lead) {

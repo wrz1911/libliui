@@ -106,6 +106,7 @@
 - `layout::with_min_hit_target` 最小命中目标辅助（默认 28 逻辑像素）；
 - 内容测量基础 `Ui::measure_text` / `measure_wrapped_text` / `measure_button`：
   文本宽度、行盒、换行尺寸和按钮尺寸；预览按钮宽度已由测量驱动；
+- 按钮、芯片、图标按钮和文本域测量；文本域行高/padding 已使用主题 token；
 - `layout::flow_measured` / `grid_measured`：把内容测量回调接入行列布局与
   自适应网格；
 - `layout::focus_move` 焦点导航几何辅助（Tab/方向键；控件层接入待做）；

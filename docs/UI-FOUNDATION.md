@@ -16,9 +16,12 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 已实现内部测量基础：
 
 - `ui::Size`（逻辑像素）与 `ui::measure::line_box`、`text`、`wrapped_text`、
-  `button`；
-- `Ui::measure_text`、`measure_wrapped_text`、`measure_button` 可在 `begin()`
-  后调用；`Ui::button_width` 已改为复用同一按钮测量公式；
+  `button`、`chip`、`icon_button`；
+- `Ui::measure_text`、`measure_wrapped_text`、`measure_button`、`measure_chip`、
+  `measure_icon_button`、`measure_text_area` 可在 `begin()` 后调用；
+  `Ui::button_width`/`chip_width` 已改为复用同一测量公式；
+- Theme 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pad`，
+  单行文本框/多行文本域的绘制与测量共用这些 token；
 - 文本宽度和单行行盒来自 HarfBuzz/FreeType 查询；换行复用 Painter 的断行
   （支持 CJK/标点，并新增 TextStyle face 透传到换行 shaping）；
 - `layout::MeasuredItem`、`flow_measured`、`grid_measured`：测量回调接收内容盒
@@ -32,7 +35,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 目前是一次测量：flow 回调拿到整块内容盒，grid 回调拿到 cell 尺寸；grow/
   shrink 后不会重新测量，单行内被压缩的文本高度不会重算。完整的约束传递/
   remeasure 仍需补；
-- 文本框、标签、图标按钮等尚未全部迁移到统一测量和默认尺寸；
+- 单行文本框、标签、图标按钮等尚未全部迁移到统一测量和默认尺寸；
 - 行高尚未成为统一的 theme token（现有控件里仍有 1.4/1.55 等系数）；
 - 测量结果尚未自动生成最小命中目标；下一步需要把内容测量、theme 约束、
   最小命中目标和 `layout::Item` 串成完整链路，并让控件拥有自己的默认尺寸。

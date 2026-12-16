@@ -29,6 +29,14 @@ Size wrapped_text(Painter &painter, std::string_view text, const TextStyle &styl
 Size button(Painter &painter, const Theme &theme, std::string_view label, bool has_icon = false,
             float height = control::large);
 
+// Chip content size: measured label, optional lead and trailing icon allowances.
+Size chip(Painter &painter, const Theme &theme, std::string_view label, bool has_icon = false,
+          bool has_lead = false, float height = control::medium);
+
+// Square icon-button default. Width and height both follow the larger of the
+// requested control height and the icon size.
+Size icon_button(float icon_size = 18.0f, float height = control::large);
+
 } // namespace measure
 
 } // namespace libliui::ui
