@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_accounts_keyring
+Description: libliui optional OS keyring account persistence module
+Version: @PROJECT_VERSION@
+Requires: libliui_media_accounts libsecret-1
+Libs: -L${libdir} -llibliui_media_accounts_keyring
+Cflags: -I${includedir}

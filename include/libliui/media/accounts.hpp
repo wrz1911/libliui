@@ -147,6 +147,16 @@ public:
         return copy_account(public_account);
     }
 
+    [[nodiscard]] libliui_media_accounts_manager *
+    native_handle() noexcept {
+        return manager_;
+    }
+
+    [[nodiscard]] const libliui_media_accounts_manager *
+    native_handle() const noexcept {
+        return manager_;
+    }
+
 private:
     explicit Accounts(libliui_media_accounts_manager *manager) noexcept
         : manager_(manager) {}

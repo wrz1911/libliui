@@ -203,6 +203,48 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
+    add_executable(libliui_media_accounts_keyring_test accounts_keyring.cpp)
+    target_link_libraries(libliui_media_accounts_keyring_test PRIVATE
+        libliui_media_accounts_keyring)
+    add_test(NAME media.accounts_keyring
+        COMMAND libliui_media_accounts_keyring_test)
+    set_tests_properties(media.accounts_keyring PROPERTIES TIMEOUT 30)
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_executable(libliui_media_accounts_keyring_static_test
+            accounts_keyring.cpp)
+        target_link_libraries(libliui_media_accounts_keyring_static_test
+            PRIVATE libliui_media_accounts_keyring_static)
+        add_test(NAME media.static_accounts_keyring
+            COMMAND libliui_media_accounts_keyring_static_test)
+        set_tests_properties(media.static_accounts_keyring PROPERTIES
+            TIMEOUT 30)
+    endif()
+
+    add_test(NAME media.accounts_keyring.abi_symbols
+        COMMAND ${CMAKE_COMMAND}
+            -DNM=${CMAKE_NM}
+            -DLIBRARY=$<TARGET_FILE:libliui_media_accounts_keyring>
+            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_media_accounts_keyring_abi.txt
+            -P ${PROJECT_SOURCE_DIR}/tests/core/check_abi_symbols.cmake)
+    set_tests_properties(media.accounts_keyring.abi_symbols PROPERTIES
+        TIMEOUT 10)
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME media.accounts_keyring.abi_headers
+            COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tests/core/abi_header_snapshot.py
+                --root ${PROJECT_SOURCE_DIR}
+                --clang ${CMAKE_C_COMPILER}
+                --surface media
+                --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi_headers.txt)
+        set_tests_properties(media.accounts_keyring.abi_headers PROPERTIES
+            TIMEOUT 20)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_PLAYER)
     add_executable(libliui_media_player_test player.cpp)
     target_link_libraries(libliui_media_player_test PRIVATE

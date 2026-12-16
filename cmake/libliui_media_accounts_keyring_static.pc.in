@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_accounts_keyring_static
+Description: libliui optional OS keyring account persistence static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_media_accounts_static libsecret-1
+Libs: ${libdir}/liblibliui_media_accounts_keyring.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

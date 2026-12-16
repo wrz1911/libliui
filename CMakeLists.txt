@@ -67,6 +67,7 @@ option(LIBLIUI_BUILD_MEDIA_UI "Build the optional media UI components module" OF
 option(LIBLIUI_BUILD_MEDIA_PROVIDERS "Build the optional local media provider module" OFF)
 option(LIBLIUI_BUILD_MEDIA_NET "Build the optional remote media provider module" OFF)
 option(LIBLIUI_BUILD_MEDIA_ACCOUNTS "Build the optional media account registry module" OFF)
+option(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING "Build the optional libsecret media account keyring module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
 add_compile_options(
@@ -109,6 +110,9 @@ endif()
 if(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT)
     pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 endif()
+if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
+    pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1>=0.20)
+endif()
 if(LIBLIUI_BUILD_MEDIA_PLAYER AND NOT LIBLIUI_BUILD_MEDIA)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_PLAYER requires LIBLIUI_BUILD_MEDIA")
 endif()
@@ -126,6 +130,9 @@ if(LIBLIUI_BUILD_MEDIA_NET AND NOT LIBLIUI_BUILD_NET)
 endif()
 if(LIBLIUI_BUILD_MEDIA_ACCOUNTS AND NOT LIBLIUI_BUILD_MEDIA)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_ACCOUNTS requires LIBLIUI_BUILD_MEDIA")
+endif()
+if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING AND NOT LIBLIUI_BUILD_MEDIA_ACCOUNTS)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING requires LIBLIUI_BUILD_MEDIA_ACCOUNTS")
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     find_package(tyme CONFIG REQUIRED)
@@ -1011,6 +1018,59 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
+    add_library(libliui_media_accounts_keyring SHARED
+        src/media/accounts_keyring.cpp)
+    add_library(libliui::media_accounts_keyring ALIAS
+        libliui_media_accounts_keyring)
+    set_target_properties(libliui_media_accounts_keyring PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_accounts_keyring
+        OUTPUT_NAME libliui_media_accounts_keyring
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_accounts_keyring PUBLIC
+        cxx_std_26)
+    target_compile_definitions(libliui_media_accounts_keyring PRIVATE
+        LIBLIUI_MEDIA_ACCOUNTS_KEYRING_BUILD=1)
+    target_include_directories(libliui_media_accounts_keyring
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_accounts_keyring
+        PUBLIC libliui::media_core libliui::media_accounts
+               PkgConfig::LIBSECRET)
+    target_link_options(libliui_media_accounts_keyring PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_accounts_keyring.map")
+    set_property(TARGET libliui_media_accounts_keyring APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_accounts_keyring.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_accounts_keyring_static STATIC
+            src/media/accounts_keyring.cpp)
+        add_library(libliui::media_accounts_keyring_static ALIAS
+            libliui_media_accounts_keyring_static)
+        set_target_properties(libliui_media_accounts_keyring_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_accounts_keyring_static
+            OUTPUT_NAME libliui_media_accounts_keyring
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_accounts_keyring_static PUBLIC
+            cxx_std_26)
+        target_compile_definitions(libliui_media_accounts_keyring_static
+            PRIVATE LIBLIUI_MEDIA_ACCOUNTS_KEYRING_BUILD=1)
+        target_include_directories(libliui_media_accounts_keyring_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_accounts_keyring_static
+            PUBLIC libliui::media_core_static
+                   libliui::media_accounts_static PkgConfig::LIBSECRET)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -1205,6 +1265,13 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_accounts_static)
     endif()
 endif()
+if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_accounts_keyring)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS
+            libliui_media_accounts_keyring_static)
+    endif()
+endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_calendar)
     if(LIBLIUI_BUILD_STATIC)
@@ -1386,6 +1453,16 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_accounts_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
+    configure_file(cmake/libliui_media_accounts_keyring.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_keyring.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_keyring.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_accounts_keyring_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_keyring_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_keyring_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

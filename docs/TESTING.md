@@ -335,9 +335,10 @@
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
   （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
-- 可选 media 模块用 `--preset media`（62 项）或 `--preset media-static`
-  （87 项，含 net、media_core、audio_decode、player、local、audio_output、
-  media_ui、providers、media_net、accounts 共享/静态与静态消费测试）；详见第 29–37 节；
+- 可选 media 模块用 `--preset media`（65 项）或 `--preset media-static`
+  （91 项，含 net、media_core、audio_decode、player、local、audio_output、
+  media_ui、providers、media_net、accounts、accounts_keyring 共享/静态与
+  静态消费测试）；详见第 29–39 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -938,11 +939,11 @@ ctest --preset icons-static       # 51/51
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media              # 62/62
+ctest --preset media              # 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
-ctest --preset media-static       # 87/87
+ctest --preset media-static       # 91/91
 ```
 
 - `media.core`/`media.static_core`：创建 session，验证空状态 play/pause/
@@ -959,7 +960,7 @@ ctest --preset media-static       # 87/87
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_decode'   # 包含于 62/62
+ctest --preset media -R '^media\.audio_decode'   # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -981,7 +982,7 @@ ctest --preset media-static -R '^media\.(audio_decode|static_audio_decode)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.player'         # 包含于 62/62
+ctest --preset media -R '^media\.player'         # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1002,7 +1003,7 @@ ctest --preset media-static -R '^media\.(player|static_player)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.local'          # 包含于 62/62
+ctest --preset media -R '^media\.local'          # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1023,7 +1024,7 @@ ctest --preset media-static -R '^media\.(local|static_local)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_output'   # 包含于 62/62
+ctest --preset media -R '^media\.audio_output'   # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1045,7 +1046,7 @@ ctest --preset media-static -R '^media\.(audio_output|static_audio_output)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media_ui\.'            # 包含于 62/62
+ctest --preset media -R '^media_ui\.'            # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1065,7 +1066,7 @@ ctest --preset media-static -R '^media_ui\.(now_playing|static_now_playing)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.providers'      # 包含于 62/62
+ctest --preset media -R '^media\.providers'      # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1085,7 +1086,7 @@ ctest --preset media-static -R '^media\.(providers|static_providers)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.net'            # 包含于 62/62
+ctest --preset media -R '^media\.net'            # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1105,7 +1106,7 @@ ctest --preset media-static -R '^media\.(net|static_net)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.accounts'    # 包含于 62/62
+ctest --preset media -R '^media\.accounts'    # 包含于 65/65
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1164,3 +1165,29 @@ ctest --preset calendar-static --output-on-failure   # 53/53
 日期时间选择器与黄历卡片组合。
 控件画廊示例 `build/libliui_ui_gallery` 可手工在 Wayland 会话中启动
 （`--quit-after-ms N` 自动退出），组合渲染公开控件子集；不注册进 CTest。
+
+## 39. 可选账号 keyring 持久化模块（2026-12-17）
+
+```sh
+cmake --preset media
+cmake --build --preset media
+ctest --preset media -R '^media\.(accounts_keyring|static_accounts_keyring)'  # 默认 SKIP（无 LIBLIUI_TEST_KEYRING=1）
+
+cmake --preset media-static
+cmake --build --preset media-static
+LIBLIUI_TEST_KEYRING=1 ctest --preset media-static -R '^media\.static_accounts_keyring$'
+```
+
+- 构建开关 `LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING`，要求 accounts 与 media；
+  目标 `libliui_media_accounts_keyring`，静态构建时提供
+  `libliui_media_accounts_keyring_static`；依赖 libsecret-1、GLib/GIO；
+- `media.accounts_keyring`/`media.static_accounts_keyring`：默认无
+  `LIBLIUI_TEST_KEYRING=1` 时跳过，避免清理真实用户的默认 keyring；设置后
+  保存两个账号、加载到新表并校验字段，最后用空表清理自身条目；
+- `media.accounts_keyring.abi_symbols`/`.abi_headers`：比较导出符号与
+  `include/libliui/media/*.h` 头快照（共享快照包含新头）；
+- 语义：使用 `org.libliui.MediaAccount` schema 与 libsecret 默认集合；
+  save 先清理本 schema 条目再逐条写入，load 按 id 合并；token 作为 secret
+  存储；不做 OAuth、令牌刷新或输出；
+- 依赖 `libliui_media_core`、`libliui_media_accounts` 与 libsecret-1；
+  `media`/`media-static` 预设同时开启 keyring 模块。

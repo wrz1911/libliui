@@ -1053,6 +1053,12 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可选账号 keyring 持久化模块：新增
+  `libliui_media_accounts_keyring`（libsecret 默认集合、
+  `org.libliui.MediaAccount` schema），`save` 清理本 schema 后写入全部账号，
+  `load` 按 id 合并；C ABI/C++26、共享/静态归档、`media` 预设开启；
+  测试默认跳过，`LIBLIUI_TEST_KEYRING=1` 才触碰真实 keyring；
+  不做 OAuth、刷新、日志或 token 输出。
 - 2026-12-17：黄历中文文本导出：新增
   `libliui_ui_calendar_almanac_text`/`_destroy` 与 C++26 `almanac_text`；
   输出公历/农历/四柱/生肖/节气/九星/神煞/宜忌等中文标签多行文本；扩展

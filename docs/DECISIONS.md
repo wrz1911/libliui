@@ -242,6 +242,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-198 | 公开 UI 控件画廊示例 `examples/ui-gallery`：组合公开控件子集并新增 `libliui_ui_gallery` target；KWin 虚拟会话验证 | 仅展示/视觉检查，无交互/测试注册；公开控件其余交互/无障碍语义仍待；A-22/B-17、B-134 |
 | B-199 | 公开 UI ScrollArea 绘制子集：`libliui_ui_scroll_area_measure`/`draw` 与 C++26 `ScrollAreaDesc`；内容回调、viewport 裁切、纵横 scrollbar、偏移钳制与嵌套使用；扩展 KWin 控件测试与 ABI 基线 | 完成滚动视口绘制/测量；无滚轮/拖拽/焦点/无障碍事件；其余公开控件仍待；A-22/B-17、B-134 |
 | B-200 | 黄历中文文本导出：`libliui_ui_calendar_almanac_text`/`_destroy` 与 C++26 `almanac_text`；中文标签多行文本覆盖日期/四柱/神煞/宜忌；扩展 ui_calendar ABI 与测试 | 完成可打印文本导出；无打印排版/设置；九宫八卦内置算法仍无；A-22/B-17、B-134 |
+| B-201 | 可选账号 keyring 模块：`libliui_media_accounts_keyring` 基于 libsecret 默认集合与 `org.libliui.MediaAccount` schema 做 save/load；token 作为 keyring secret；共享/静态 target、ABI 与头快照；预设 media 开启；测试默认跳过 | 完成账号持久化与 target 拆分；OAuth/刷新仍无；不做日志/token 输出；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 
