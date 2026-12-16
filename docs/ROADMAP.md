@@ -315,6 +315,9 @@
   provider/local/UI 模块仍待；
 - [x] 可选音频解码模块 `libliui_media_audio_decode`：libsndfile 文件解码、
   float32 PCM 输出、共享/静态 target 与 ABI 基线；
+- [x] 可选播放器模块 `libliui_media_player`：队列/当前项/repeat 状态机、
+  play_index/play/pause/stop/finish/seek/next/previous、共享/静态 target、
+  ABI 基线；无音频输出/计时；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。

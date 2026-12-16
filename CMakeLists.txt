@@ -60,6 +60,7 @@ option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_ICONS "Build the optional SVG icon rasterization module" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build the optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build the optional libsndfile audio decoder module" OFF)
+option(LIBLIUI_BUILD_MEDIA_PLAYER "Build the optional media queue/player module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -94,6 +95,9 @@ if(LIBLIUI_BUILD_NET)
 endif()
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile>=1.2)
+endif()
+if(LIBLIUI_BUILD_MEDIA_PLAYER AND NOT LIBLIUI_BUILD_MEDIA)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_PLAYER requires LIBLIUI_BUILD_MEDIA")
 endif()
 
 include(cmake/WaylandProtocols.cmake)
@@ -609,6 +613,53 @@ if(LIBLIUI_BUILD_MEDIA)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_PLAYER)
+    add_library(libliui_media_player SHARED src/media/player.cpp)
+    add_library(libliui::media_player ALIAS libliui_media_player)
+    set_target_properties(libliui_media_player PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_player
+        OUTPUT_NAME libliui_media_player
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_player PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_player PRIVATE
+        LIBLIUI_MEDIA_PLAYER_BUILD=1)
+    target_include_directories(libliui_media_player
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_player PUBLIC libliui_media_core)
+    target_link_options(libliui_media_player PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_player.map")
+    set_property(TARGET libliui_media_player APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_player.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_player_static STATIC
+            src/media/player.cpp)
+        add_library(libliui::media_player_static ALIAS
+            libliui_media_player_static)
+        set_target_properties(libliui_media_player_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_player_static
+            OUTPUT_NAME libliui_media_player
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_player_static PUBLIC
+            cxx_std_26)
+        target_compile_definitions(libliui_media_player_static PRIVATE
+            LIBLIUI_MEDIA_PLAYER_BUILD=1)
+        target_include_directories(libliui_media_player_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_player_static
+            PUBLIC libliui::media_core_static)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -703,6 +754,12 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_audio_decode)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_audio_decode_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_PLAYER)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_player)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_player_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
@@ -810,6 +867,16 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_audio_decode_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_audio_decode_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_audio_decode_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_PLAYER)
+    configure_file(cmake/libliui_media_player.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_player.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_player.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_player_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_player_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_player_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

@@ -409,8 +409,12 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [x] 可选音频解码模块：`libliui_media_audio_decode` 独立 target 使用
   libsndfile 把音频文件同步解码为交错 float32 PCM，C ABI/C++26 封装与
   静态归档；`media`/`media-static` 预设包含该模块；
-- [ ] 音频输出/播放器/provider/本地库/UI 等其余媒体模块按 target 拆分，
-  各自声明是否支持静态；
+- [x] 可选播放器模块：`libliui_media_player` 在 media_core 之上维护队列、
+  当前索引、repeat(off/all/one)、play_index/play/pause/stop/finish/seek/
+  next/previous，C ABI/C++26 封装与静态归档；`media`/`media-static` 预设
+  包含该模块；
+- [ ] 音频输出/provider/本地库/UI 等其余媒体模块按 target 拆分，各自声明
+  是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea 子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area 测试

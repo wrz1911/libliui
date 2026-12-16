@@ -4,6 +4,7 @@ headers:
   libliui/media/audio_decode.h
   libliui/media/core.h
   libliui/media/export.h
+  libliui/media/player.h
 header libliui/media/audio_decode.h
   struct libliui_media_audio_decode_buffer size=40 align=8
     field struct_size : uint32_t @byte=0
@@ -49,3 +50,31 @@ header libliui/media/core.h
   function libliui_media_core_session_seek : libliui_result (libliui_media_core_session *, uint32_t)
   function libliui_media_core_session_set_track : libliui_result (libliui_media_core_session *, const libliui_media_core_track *)
   function libliui_media_core_session_stop : libliui_result (libliui_media_core_session *)
+header libliui/media/player.h
+  enum libliui_media_player_repeat underlying=unsigned int size=4 align=4
+    LIBLIUI_MEDIA_PLAYER_REPEAT_OFF = 0
+    LIBLIUI_MEDIA_PLAYER_REPEAT_ALL = 1
+    LIBLIUI_MEDIA_PLAYER_REPEAT_ONE = 2
+  struct libliui_media_player incomplete
+  typedef libliui_media_player = struct libliui_media_player
+  typedef libliui_media_player_repeat = enum libliui_media_player_repeat
+  function libliui_media_player_clear : libliui_result (libliui_media_player *)
+  function libliui_media_player_create : libliui_result (libliui_media_player **)
+  function libliui_media_player_destroy : void (libliui_media_player *)
+  function libliui_media_player_finish : libliui_result (libliui_media_player *)
+  function libliui_media_player_get_current_index : libliui_result (const libliui_media_player *, uint32_t *, _Bool *)
+  function libliui_media_player_get_duration : libliui_result (const libliui_media_player *, uint32_t *)
+  function libliui_media_player_get_position : libliui_result (const libliui_media_player *, uint32_t *)
+  function libliui_media_player_get_queue_count : libliui_result (const libliui_media_player *, uint32_t *)
+  function libliui_media_player_get_repeat : libliui_result (const libliui_media_player *, uint32_t *)
+  function libliui_media_player_get_state : libliui_result (const libliui_media_player *, uint32_t *)
+  function libliui_media_player_next : libliui_result (libliui_media_player *)
+  function libliui_media_player_pause : libliui_result (libliui_media_player *)
+  function libliui_media_player_play : libliui_result (libliui_media_player *)
+  function libliui_media_player_play_index : libliui_result (libliui_media_player *, uint32_t)
+  function libliui_media_player_previous : libliui_result (libliui_media_player *)
+  function libliui_media_player_result_message : const char *(libliui_result)
+  function libliui_media_player_seek : libliui_result (libliui_media_player *, uint32_t)
+  function libliui_media_player_set_queue : libliui_result (libliui_media_player *, const libliui_media_core_track *, uint32_t)
+  function libliui_media_player_set_repeat : libliui_result (libliui_media_player *, uint32_t)
+  function libliui_media_player_stop : libliui_result (libliui_media_player *)

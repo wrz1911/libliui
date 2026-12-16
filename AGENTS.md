@@ -928,6 +928,12 @@
   `libliui_ui_text_area_measure`/`draw` 与 C++26 `TextAreaDesc`；显式换行
   多行文本、placeholder、hover/focus/disabled、固定测量宽度、行数高度、
   文本 clip 与焦点环；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：可选媒体播放器模块：新增 `LIBLIUI_BUILD_MEDIA_PLAYER`
+  （要求 media_core）与 `libliui_media_player`/`_static` target，在
+  media_core 之上维护队列拷贝/当前索引/repeat(off/all/one) 与
+  play_index/play/pause/stop/finish/seek/next/previous；C ABI/C++26 封装、
+  ABI 基线与测试；`media`/`media-static` 预设加入 player，计数变为
+  41/41 与 59/59。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1622,6 +1628,17 @@
     disabled 同样 faint；文本在 inner rect 内 clip，focus 时绘制 outer
     focus ring。与内部 TextArea 不同，本子集不做 UAX#14/grapheme 折行、
     光标/选择/编辑/IME。
+- 补充（Round 114，media player 语义）：
+  - player 仅在内部拷贝 track 字符串并委托 media_core session；没有解码/
+    音频输出，也没有自动计时推进。`play_index` = set_track + play；
+    `play` 在无当前项且有队列时从索引 0 开始；空队列 play/next/previous
+    返回 INVALID_STATE。
+  - `finish` 在 media_core 进入 ENDED 后按 repeat 处理：ONE 重播当前项、
+    ALL 前进并环绕、OFF 保持 ENDED。`next`/`previous` 在边界只有 ALL
+    才环绕，否则 no-op；repeat mode 非法值返回 INVALID_ARGUMENT。
+  - `set_queue` 先完整拷贝校验，再 `session_clear` 并替换队列、清除当前项；
+    `clear` 同时清 session/队列/当前项。`media`/`media-static` 预设现在
+    包含 media_core、audio_decode、media_player。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

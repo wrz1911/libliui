@@ -186,6 +186,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-142 | HDR/宽色域 Display P3：记录 manager named primaries/transfer 位掩码；新增 parametric Display P3（display_p3 + gamma22）窗口 color mode 与 `ColorMode::display_p3`；KWin mode=3 applied | 补齐非 sRGB/宽色域内容描述；sRGB explicit transfer/ICC/preferred feedback/真实 HDR 输出仍待；A-22/B-17、B-133、B-141 |
 | B-143 | 公开 UI Dialog 绘制子集：`libliui_ui_dialog_measure`/`draw` 与 C++26 `DialogDesc`，固定 400px 宽、标题、显式换行 detail、primary action/ghost cancel 按钮、阴影与 clip；扩展 Wayland 控件测试与 ABI 基线 | 完成确认对话框绘制/测量；detail 不自动换行、无事件/焦点/按钮状态语义；其余公开控件仍待；A-22/B-17、B-138 |
 | B-144 | 公开 UI TextArea 绘制子集：`libliui_ui_text_area_measure`/`draw` 与 C++26 `TextAreaDesc`；显式换行多行文本、placeholder、hover/focus/disabled、固定测量宽度/行数高度、文本 clip 与焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成多行文本绘制/测量；不自动换行、无光标/选择/编辑/IME 语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-145 | 可选媒体播放器模块：`LIBLIUI_BUILD_MEDIA_PLAYER`（需 media_core）与 `libliui_media_player`/`_static` target；队列拷贝/当前项/repeat 状态机与 play_index/play/pause/stop/finish/seek/next/previous，C ABI/C++26 封装；`media`/`media-static` 预设包含 player，ABI/安装/测试 | 完成队列/播放状态机；无真实音频输出、自动计时、解码集成；音频输出/provider/local/UI 仍待；A-22/B-17、B-136、B-140 |
 
 ## 3. 继承自 Lyren
 

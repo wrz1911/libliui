@@ -26,7 +26,7 @@
 | `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_decode` | 音频文件解码（当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_output` | 音频输出 | Linux 第一版使用 PipeWire |
-| `libliui_media_player` | 播放引擎、队列、进度控制 | 依赖 media_core 与解码/输出模块 |
+| `libliui_media_player` | 队列/当前项/进度/repeat 状态机（无音频输出） | 依赖 media_core；支持静态归档 |
 | `libliui_media_net` | HTTP、账号和网络基础 | 可选；不进入 core |
 | `libliui_media_providers` | 音乐平台 provider 适配 | 依赖 media_net/media_core；保留在可选模块 |
 | `libliui_media_local` | 本地媒体库、TagLib、扫描 | 可选 |
@@ -49,6 +49,7 @@ option(LIBLIUI_BUILD_ICONS "Build optional icon support" OFF)
 option(LIBLIUI_BUILD_PORTAL "Build optional Linux portal integration" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder module" OFF)
+option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF)
 ```
 
 更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
@@ -63,8 +64,8 @@ option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -167,8 +168,8 @@ option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder
   STOPPED/PLAYING/PAUSED/ENDED；支持 play/pause/stop/finish/seek、
   position 与 duration 查询；seek 钳制到 duration，ENDED 上 seek 到中间
   位置进入 PAUSED，ENDED 上 play 从头开始；
-- 依赖：无外部依赖、无解码器、无音频输出、无队列；为后续
-  `libliui_media_player`/解码/输出模块提供基础；
+- 依赖：无外部依赖、无解码器、无音频输出、无队列；已被
+  `libliui_media_player` 使用，并为后续输出模块提供基础；
 - 测试：`media.core`/`media.static_core`、`media.abi_symbols`/
   `media.abi_headers`；预设 `media` 与 `media-static`。
 
@@ -188,3 +189,19 @@ option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder
   `media`/`media-static` 预设同时开启本模块。
 - 测试：`media.audio_decode`/`media.static_audio_decode`、
   `media.audio_decode.abi_symbols`/`media.audio_decode.abi_headers`。
+
+### 5.6 `libliui_media_player`（队列/播放状态机）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_PLAYER`（默认 `OFF`，要求
+  `LIBLIUI_BUILD_MEDIA=ON`）；目标 `libliui_media_player`，开启
+  `LIBLIUI_BUILD_STATIC` 时同时提供 `libliui_media_player_static`；
+- 公共边界：`include/libliui/media/player.h`/`player.hpp`，C ABI
+  `libliui_media_player_*` 与 C++26 `Player`/`RepeatMode`；
+- 语义：在 media_core session 之上维护 track 队列拷贝、当前索引与
+  repeat(off/all/one)；支持 set_queue/clear/play_index/play/pause/stop/
+  finish/seek/next/previous；`finish` 按 repeat 模式推进或重播当前项；
+  `next`/`previous` 在边界按 all 环绕，否则 no-op；
+- 依赖：只依赖 `libliui_media_core`，无解码/输出/网络外部依赖；不提供真实
+  音频输出或自动计时推进；
+- 测试：`media.player`/`media.static_player`、
+  `media.player.abi_symbols`/`media.player.abi_headers`。

@@ -20,6 +20,9 @@
   `liblibliui_media_core.a`，不依赖 core/ui，无外部依赖；
 - 可选 `libliui_media_audio_decode` 的音频解码 C ABI/C++26 封装打进
   `liblibliui_media_audio_decode.a`，不依赖 core/ui，系统 libsndfile 保持动态；
+- 可选 `libliui_media_player` 的队列/状态机 C ABI/C++26 封装打进
+  `liblibliui_media_player.a`，不依赖 core/ui，静态归档链接
+  `libliui_media_core_static`；
 - libsystemd、Wayland、xkbcommon、FreeType、HarfBuzz、Fontconfig、
   libunibreak、ICU、libpng、libcurl、libsndfile、Vulkan loader、libstdc++ 和 glibc 仍在运行时
   使用系统版本；
@@ -116,6 +119,14 @@ add_executable(app main.c)
 target_link_libraries(app PRIVATE libliui::media_audio_decode_static)
 ```
 
+可选播放器模块使用 `libliui::media_player_static`：
+
+```cmake
+find_package(libliui REQUIRED)
+add_executable(app main.c)
+target_link_libraries(app PRIVATE libliui::media_player_static)
+```
+
 `libliuiConfig.cmake` 会在静态 target 存在时通过 pkg-config 重新寻找系统
 依赖，并经 `find_dependency` 查找 Threads 与 ICU。静态 target 的链接接口已经带上
 C/C++ 语言信息，消费者启用 CXX 语言后 CMake 会为 C 目标选择 C++ 链接器。
@@ -148,6 +159,7 @@ pkg-config --cflags --libs libliui_net_static
 pkg-config --cflags --libs libliui_icons_static
 pkg-config --cflags --libs libliui_media_core_static
 pkg-config --cflags --libs libliui_media_audio_decode_static
+pkg-config --cflags --libs libliui_media_player_static
 ```
 
 `libliui_core_static.pc` 会把 `${libdir}/liblibliui_core.a`、系统依赖以及
@@ -223,10 +235,12 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - `icons.static_svg` 链接 `libliui_icons_static`；开启 `LIBLIUI_BUILD_ICONS`
   后 `icons` 预设通过 35/35、`icons-static` 预设通过 51/51 测试；
 - `media.static_core` 链接 `libliui_media_core_static`；开启
-  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 38/38、`media-static` 预设
-  通过 55/55 测试；
+  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 41/41、`media-static` 预设
+  通过 59/59 测试；
 - `media.static_audio_decode` 链接 `libliui_media_audio_decode_static`；
   `media` 预设包含该解码模块；
+- `media.static_player` 链接 `libliui_media_player_static`；`media` 预设
+  包含该播放器模块；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
@@ -245,7 +259,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 纯 C 且不启用 C++ 链接器的 CMake 工程需要额外配置，见第 3 节；
 - 静态归档不支持“升级共享库即生效”，需要重新链接；
 - 公开 UI 完整控件层和除 `libliui_image`/`libliui_net`/`libliui_icons`/
-  `libliui_media_core`/`libliui_media_audio_decode` 外的可选模块的静态
+  `libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`
+  外的可选模块的静态
   target 尚未建立；
   当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea API。
 
