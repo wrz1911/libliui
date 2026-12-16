@@ -427,6 +427,11 @@
   参考图 docs/images/stage2-ui-graphic-regression.png；新增
   tests/integration/graphic_regression.sh（支持 --update）。CTest 现在
   dev 15 项、static 17 项。
+- 2026-12-16：指针/焦点/模态状态表：新增 docs/INPUT-STATE.md，记录 active
+  按压→拖拽→点击/取消、焦点导航与 focus-visible、modal/menu/popover
+  覆盖层路由；模态/菜单的 open/close 现在取消活动按压（cancel_pointer_press），
+  避免覆盖层关闭后残留按压命中底层。ui.focus 新增 modal/menu 打开取消按压、
+  覆盖层下 base 控件不 held 的用例；CTest 仍 dev 15 项、static 17 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

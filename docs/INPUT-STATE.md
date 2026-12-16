@@ -1,0 +1,68 @@
+# 输入、焦点与覆盖层状态表
+
+适用版本：2026-12-16 的 `libliui_ui_internal` 帧模型。本文记录已实现的
+指针按压、点击、键盘焦点与覆盖层（菜单/模态/popover）之间的状态转换，
+并标出对应实现与测试。坐标均为窗口内容逻辑坐标。
+
+## 1. 指针按压状态
+
+```text
+ idle
+   │ press（命中启用控件）
+   ▼
+ pressed（active_ = 控件 id）
+   ├─ 位移超过 6 逻辑像素 ─────────────► dragged
+   ├─ 同控件释放且未达到拖拽阈值 ───────► clicked ──► idle
+   ├─ 其他位置释放 ────────────────────► canceled ─► idle
+   ├─ modal / menu 打开 ───────────────► canceled ─► idle
+   └─ 输入层失去指针焦点 ──────────────► cancelled release（应用侧清除按压）
+```
+
+| 事件/条件 | 状态效果 | 实现与证据 |
+|---|---|---|
+| 启用控件命中左键按下 | `active_ = pressed_id_ = id`，记录按下点与点击计数（1–4），开始拖拽计时 | `Ui::interact`；`ui.focus` 指针聚焦、`ui.input` 点击计数 |
+| 指针移动但仍在控件上 | 位移超过 6 逻辑像素后 `press_dragged_ = true` | `Ui::begin`/`interact`；`ui.input` 拖拽阈值、越界回返不点击 |
+| 释放到同一控件且未拖拽 | `released=true`、`clicked=true`，清除 active | `Ui::interact`；`ui.focus`、`ui.input` |
+| 拖拽后释放或释放到其他控件 | 不合成 clicked，最终清除 active | `ui.input` |
+| 模态或菜单打开 | 立即取消当前活动按压，后续释放不会命中底层控件 | `open_modal`/`open_menu`/`close_modal`/`close_menu`；`ui.focus` 的 modal/menu pointer-press 用例 |
+| `wl_pointer.leave`（按钮仍按下） | core `Input` 为每个按下按钮合成带 `cancelled=true` 的 release，然后发 leave | `core.input_wayland`；应用层应据此清除按压 |
+| 控件被禁用 | `disabled=true` 时 `interact` 直接返回空 Interaction，不抢占 active | `Ui::interact` |
+
+同一帧内，活动按压只归 `active_` 指向的控件；其他控件不会收到同一释放
+事件。`Ui::has_active()` 暴露当前是否有活动按压，供测试与上层调度判断。
+
+## 2. 焦点
+
+| 事件/条件 | 焦点效果 | 实现与证据 |
+|---|---|---|
+| Tab / Shift-Tab | 在可见焦点项间循环，跳过完全裁剪项与不可用项；设置 `focus_visible_=true` | `Ui::focus_keys`；`ui.focus` |
+| 方向键 | 依据上一帧焦点项几何做 `focus_move` | `ui.focus` |
+| Enter / Space | 可激活焦点项产生一次点击；文本框消费 Enter 优先 | `ui.focus`、`ui.core_state` 文本消费 |
+| 指针按在可聚焦控件 | 焦点切到该控件，`focus_visible_=false` | `Ui::interact`；`ui.focus` |
+| 指针按下但焦点不在按压目标上 | 本帧结束时清除旧焦点与 focus-visible | `Ui::begin` 尾部清理；`ui.focus` 焦点项消失清理 |
+| 焦点项本帧没有绘制 | 清除悬空焦点，不保留不可见 stop | `Ui::begin` 尾部；`ui.focus` |
+| 模态打开/关闭 | 打开时保存并清空焦点，关闭时恢复焦点与 focus-visible | `open_modal`/`close_modal`；`ui.focus` |
+| 菜单打开/关闭 | 保留并恢复菜单展开前的焦点与可见性；菜单展开期间默认/取消按钮不走 base | `open_menu`/`close_menu`；`ui.focus` |
+| popover 焦点陷阱 | 保存打开前焦点，焦点限制在 popup stop，关闭/取消后恢复 | `set_popover(..., focus_trap=true)`；`ui.focus` |
+| 默认/取消按钮 | 无控件消费时 Enter 激活 default，Escape 激活 cancel；模式按钮与文本编辑优先 | `Ui::begin`；`ui.focus` |
+
+## 3. 覆盖层与指针模态
+
+| 状态 | 指针/键盘路由 | 退出条件 | 证据 |
+|---|---|---|---|
+| base | 只命中 base 层当前可见交点；文字编辑可持有焦点与文本输入 | 打开 menu/modal/popover | `ui.input`、`ui.focus` |
+| menu | 指针只在 popup 区域命中菜单项；菜单外左键按下关闭并消费；base 不接收焦点键 | Escape、外部左键、选中动作 | `Ui::begin`/`draw_menu`；`ui.focus` |
+| modal | 打开时保存焦点、清空焦点并取消活动按压；所有指针/键盘命中 modal 层，base 不接收 | 关闭按钮、背景点击、Escape；关闭恢复焦点 | `open_modal`/`draw_modal`/`close_modal`；`ui.focus` |
+| popover | popup 层；`focus_trap` 打开时焦点限制在 popup stop，否则不形成键盘模态 | 关闭 popover 或触发动作 | `Ui::end` popover 收尾；`ui.focus` |
+| disabled | `Ui::disabled` 期间控件忽略指针与键盘交互 | 上层清除 disabled | `Ui::interact`、`Ui::focus_keys` |
+
+## 4. 明确不在本表内
+
+- 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，
+  受 compositor 隐式收集约束；
+- 触控触点转换为指针手势、UI 层点击/滚动映射；
+- 数位板/tablet、拖放；
+- 屏幕阅读器/AT-SPI。
+
+这些能力分别由输入状态后续项和公开 UI 边界跟踪；本表覆盖的是当前
+`FrameInput` 与 `Ui` 已实现的状态转换。

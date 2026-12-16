@@ -1062,6 +1062,7 @@ namespace libliui::ui {
     // Menu, modal and toasts.
 
     void Ui::open_menu(float x, float y, std::vector<MenuItem> items) {
+        cancel_pointer_press();
         if (!menu_open()) {
             focus_before_menu_ = focus;
             focus_visible_before_menu_ = focus_visible_;
@@ -1077,6 +1078,7 @@ namespace libliui::ui {
 
     void Ui::close_menu() {
         if (!menu_.empty() && menu_closed_ < 0) {
+            cancel_pointer_press();
             menu_closed_ = now;
             menu_sel_ = -1;
             menu_scroll_to_sel_ = menu_activate_ = false;
@@ -1219,6 +1221,7 @@ namespace libliui::ui {
     }
 
     void Ui::open_modal(float w, float h, std::move_only_function<void(Ui &, Rect)> body, bool bare) {
+        cancel_pointer_press();
         if (!modal_open()) {
             focus_before_modal_ = focus;
             focus_visible_before_modal_ = focus_visible_;

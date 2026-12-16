@@ -428,6 +428,7 @@ namespace libliui::ui {
         }
         void close_modal() {
             if (modal_closed_ < 0) {
+                cancel_pointer_press();
                 modal_closed_ = now;
                 focus = focus_before_modal_;
                 focus_visible_ = focus_visible_before_modal_ && focus != 0;
@@ -550,6 +551,11 @@ namespace libliui::ui {
         const std::vector<EditLine> &edit_lines(EditBox &box, std::string_view text, float size, float width);
         void edit_input(Id id, EditBox &box, std::string &text, bool &submitted, float multiline_width = 0, bool secret = false);
         void close_menu();
+        void cancel_pointer_press() {
+            active_ = 0;
+            pressed_id_ = 0;
+            press_dragged_ = false;
+        }
         void draw_menu();
         void draw_modal();
         void draw_toasts();

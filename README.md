@@ -271,6 +271,7 @@ systemd 版本的配置。
 - [待补充与实现清单](docs/OPEN-QUESTIONS.md)
 - [开发方式：事件驱动、需求型](docs/DEVELOPMENT.md)
 - [原生 UI 基础：HiDPI、布局与碰撞检测](docs/UI-FOUNDATION.md)
+- [输入、焦点与覆盖层状态表](docs/INPUT-STATE.md)
 
 ## 与现有项目的关系
 

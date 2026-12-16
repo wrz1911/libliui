@@ -599,6 +599,76 @@ int main() {
     check(!menu_ui.menu_open() && menu_ui.focus == 31 && menu_ui.focus_visible(31),
           "closing a menu restores focus and focus-visible");
 
+    Ui modal_pointer_ui;
+    FrameInput modal_pointer_input;
+    auto modal_pointer_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        modal_pointer_ui.begin(painter, theme, 400.0f, 300.0f, now, modal_pointer_input);
+    };
+    modal_pointer_input = FrameInput{};
+    modal_pointer_input.inside = true;
+    modal_pointer_input.left_down = true;
+    modal_pointer_input.x = 20.0f;
+    modal_pointer_input.y = 15.0f;
+    modal_pointer_input.actions.push_back(
+        PointerAction{.x = 20.0f, .y = 15.0f, .button = BTN_LEFT, .press = true});
+    modal_pointer_begin(0.0);
+    const auto modal_press =
+        modal_pointer_ui.interact(71, Rect{0, 0, 80, 30}, true, true);
+    check(modal_press.pressed && modal_pointer_ui.has_active(),
+          "pointer press arms an active control");
+    modal_pointer_ui.end();
+    modal_pointer_ui.open_modal(100.0f, 80.0f, [](Ui &, Rect) {});
+    check(!modal_pointer_ui.has_active(),
+          "opening a modal cancels an active pointer press");
+    modal_pointer_input = FrameInput{};
+    modal_pointer_input.inside = true;
+    modal_pointer_input.left_down = true;
+    modal_pointer_input.x = 20.0f;
+    modal_pointer_input.y = 15.0f;
+    modal_pointer_begin(0.1);
+    const auto modal_held =
+        modal_pointer_ui.interact(71, Rect{0, 0, 80, 30}, true, true);
+    check(!modal_held.held && !modal_pointer_ui.has_active(),
+          "base control stays un-held under a modal");
+    modal_pointer_ui.end();
+
+    Ui menu_pointer_ui;
+    FrameInput menu_pointer_input;
+    auto menu_pointer_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_pointer_ui.begin(painter, theme, 400.0f, 300.0f, now, menu_pointer_input);
+    };
+    menu_pointer_input = FrameInput{};
+    menu_pointer_input.inside = true;
+    menu_pointer_input.left_down = true;
+    menu_pointer_input.x = 20.0f;
+    menu_pointer_input.y = 15.0f;
+    menu_pointer_input.actions.push_back(
+        PointerAction{.x = 20.0f, .y = 15.0f, .button = BTN_LEFT, .press = true});
+    menu_pointer_begin(0.0);
+    const auto menu_press =
+        menu_pointer_ui.interact(72, Rect{0, 0, 80, 30}, true, true);
+    check(menu_press.pressed && menu_pointer_ui.has_active(),
+          "menu test press arms an active control");
+    menu_pointer_ui.end();
+    std::vector<MenuItem> pointer_menu_items;
+    pointer_menu_items.push_back(MenuItem{.label = "One", .action = [] {}});
+    menu_pointer_ui.open_menu(100.0f, 100.0f, std::move(pointer_menu_items));
+    check(!menu_pointer_ui.has_active(),
+          "opening a menu cancels an active pointer press");
+    menu_pointer_input = FrameInput{};
+    menu_pointer_input.inside = true;
+    menu_pointer_input.left_down = true;
+    menu_pointer_input.x = 20.0f;
+    menu_pointer_input.y = 15.0f;
+    menu_pointer_begin(0.1);
+    const auto menu_held =
+        menu_pointer_ui.interact(72, Rect{0, 0, 80, 30}, true, true);
+    check(!menu_held.held && !menu_pointer_ui.has_active(),
+          "base control stays un-held under a menu");
+    menu_pointer_ui.end();
+
     Ui debug_ui;
     FrameInput debug_input;
     painter.begin(1.0f, 0.0f, 0.0f);

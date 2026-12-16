@@ -124,6 +124,9 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 焦点丢失取消：`wl::Input` 跟踪按下按钮；收到 `pointer_leave` 时先为每个
   仍按下的按钮合成 release，公共 C/C++ 指针事件带 `cancelled=true`，随后
   发送 leave；调用方应清除按下状态并取消拖拽，避免活动状态滞留；
+- 模态/菜单打开（以及关闭）时取消当前活动指针按压，覆盖层关闭后不会把
+  残留按压释放为底层控件点击；状态转换表见
+  [`INPUT-STATE.md`](INPUT-STATE.md)；
 - 主选区：绑定 `zwp_primary_selection_device_manager_v1`，公开
   `copy_text_primary` / `request_paste_text_primary`；paste 事件追加 source
   区分 regular/primary；Clipboard 独立维护主选区 offer、source 和异步读取；
@@ -143,7 +146,6 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 - 点击阈值系统设置；
 - 显式指针捕获/跨窗口拖拽、真实触控设备/UI 手势映射、数位板与拖放；
-- 点击、焦点、指针模态之间的完整状态表。
 
 ## 5. 文本语义（第一批）
 
