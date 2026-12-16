@@ -6,6 +6,7 @@
 > 开发方式为
 > 事件驱动、需求型（见 [`DEVELOPMENT.md`](DEVELOPMENT.md)）。按依赖关系推进，
 > 不设时间表。
+> 剩余基础 UI 长期目标汇总见 [`LONG-TERM-GOALS.md`](LONG-TERM-GOALS.md)。
 
 ## 阶段 0：设计与归属（完成）
 

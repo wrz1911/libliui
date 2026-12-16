@@ -15,6 +15,9 @@
 的使用缺口继续开发；用例进入核心前必须通用化。见
 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)。
 
+剩余基础 UI 的长期目标和每轮收尾规则见
+[`docs/LONG-TERM-GOALS.md`](docs/LONG-TERM-GOALS.md)。
+
 ## 定位
 
 `libliui` 是一个原生即时模式 GUI 库，面向需要直接控制窗口、输入、渲染和

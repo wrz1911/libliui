@@ -2,6 +2,11 @@
 
 ## 目标与硬约束
 
+- GitHub 远端为 `wrz1911/libliui`（`origin`，分支 `main`）。用户授权
+  **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
+  文档并保证不是半成品。剩余基础 UI 长期目标见
+  `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进，公开 `libliui_ui` API
+  仍排在基础之后。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
 - 当前只做 Linux；Linux 完成后才处理 Windows。Windows 仅定义最低支持：
