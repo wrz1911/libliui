@@ -422,8 +422,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   GObject 客户端可枚举 desktop/应用并遍历树；label、label_block、text_box
   与 text_area 还会写入 `text_rects`，GetCharacterExtents/GetRangeExtents/
   GetOffsetAtPoint 优先使用实际排版盒；GetBoundedRanges 使用这些盒子和
-  NONE/MIN/MAX/BOTH 裁剪类型；隐藏/截断文本与真实屏幕阅读器（Orca 等）
-  端到端仍待补。
+  NONE/MIN/MAX/BOTH 裁剪类型；label/label_block 的隐藏和截断字符会清空
+  对应 text_rects，桥接几何查询此时返回空盒而不回退；预编辑几何与真实
+  屏幕阅读器（Orca 等）端到端仍待补。
 
 ## 11. 当前边界
 

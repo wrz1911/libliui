@@ -187,6 +187,44 @@ int main() {
         node_by_name(nodes, "A\xF0\x9F\x98\x80", AccessibleRole::label);
     check(emoji_label != nullptr && emoji_label->text_rects.size() == 2,
           "label geometry maps UTF-8 code points");
+
+    Ui clipped_ui;
+    FrameInput clipped_input;
+    clipped_ui.set_accessibility_enabled(true);
+    painter.begin(1.0f, 0.0f, 0.0f);
+    clipped_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, clipped_input);
+    (void)clipped_ui.label({0, 0, 60, 24}, "Hello world", style);
+    (void)clipped_ui.label_block({0, 40, 200, 20}, "First line\nSecond line",
+                                 style, {.max_lines = 1, .line_height = 20.0f});
+    clipped_ui.end();
+    const auto &clipped_nodes = clipped_ui.accessibility();
+    const auto *clipped_label =
+        node_by_name(clipped_nodes, "Hello world", AccessibleRole::label);
+    std::size_t visible_rects = 0;
+    if (clipped_label != nullptr) {
+        for (const Rect &r : clipped_label->text_rects) {
+            if (r.w > 0.0f || r.h > 0.0f) {
+                ++visible_rects;
+            }
+        }
+    }
+    check(clipped_label != nullptr && clipped_label->text_rects.size() == 11 &&
+              visible_rects > 0 && visible_rects < 11,
+          "truncated label geometry clears hidden code points");
+    const auto *clipped_block = node_by_name(
+        clipped_nodes, "First line\nSecond line", AccessibleRole::label);
+    visible_rects = 0;
+    if (clipped_block != nullptr) {
+        for (const Rect &r : clipped_block->text_rects) {
+            if (r.w > 0.0f || r.h > 0.0f) {
+                ++visible_rects;
+            }
+        }
+    }
+    check(clipped_block != nullptr && clipped_block->text_rects.size() == 22 &&
+              visible_rects == 10,
+          "label_block geometry only includes visible lines");
+
     const auto *tab_list = node_by_id(nodes, tabs_id, AccessibleRole::page_tab_list);
     const auto *tab_two = node_by_name(nodes, "Two", AccessibleRole::page_tab);
     const auto *tab_one = node_by_name(nodes, "One", AccessibleRole::page_tab);

@@ -200,6 +200,8 @@ namespace libliui::ui {
             float x = 0, y = 0, height = 0;
             float max_width = 0;
             Align align = Align::left;
+            bool truncate = false;
+            bool appended_ellipsis = false;
         };
         void accessibility_text_geometry(std::string_view text,
                                          const TextStyle &style,

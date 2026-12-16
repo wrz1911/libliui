@@ -2190,15 +2190,13 @@ struct AtspiBridgeOps {
         if (rects != nullptr && offset >= 0 &&
             static_cast<std::size_t>(offset) < rects->size()) {
             const Rect &source = (*rects)[static_cast<std::size_t>(offset)];
-            if (source.w > 0.0f || source.h > 0.0f) {
-                const IntRect included =
-                    rect_for_coord(*snapshot, *node, source, coord_type);
-                return send_reply(call, [&](sd_bus_message *reply) {
-                    return sd_bus_message_append(reply, "iiii", included.x,
-                                                 included.y, included.width,
-                                                 included.height);
-                });
-            }
+            const IntRect included =
+                rect_for_coord(*snapshot, *node, source, coord_type);
+            return send_reply(call, [&](sd_bus_message *reply) {
+                return sd_bus_message_append(reply, "iiii", included.x,
+                                             included.y, included.width,
+                                             included.height);
+            });
         }
         const IntRect base = component_rect(*snapshot, *node, coord_type);
         std::int32_t x = base.x;
@@ -2278,15 +2276,17 @@ struct AtspiBridgeOps {
                     bottom = std::max(bottom, rect.y + rect.h);
                 }
             }
-            if (have_rect) {
-                const IntRect exact = rect_for_coord(
-                    *snapshot, *node, Rect{left, top, right - left, bottom - top},
-                    coord_type);
-                return send_reply(call, [&](sd_bus_message *reply) {
-                    return sd_bus_message_append(reply, "iiii", exact.x, exact.y,
-                                                 exact.width, exact.height);
-                });
-            }
+            const IntRect exact =
+                have_rect
+                    ? rect_for_coord(
+                          *snapshot, *node,
+                          Rect{left, top, right - left, bottom - top},
+                          coord_type)
+                    : IntRect{};
+            return send_reply(call, [&](sd_bus_message *reply) {
+                return sd_bus_message_append(reply, "iiii", exact.x, exact.y,
+                                             exact.width, exact.height);
+            });
         }
         const std::int32_t x =
             base.x + static_cast<std::int32_t>(
@@ -2359,6 +2359,9 @@ struct AtspiBridgeOps {
                         return sd_bus_message_append(reply, "i", best);
                     });
                 }
+                return send_reply(call, [&](sd_bus_message *reply) {
+                    return sd_bus_message_append(reply, "i", -1);
+                });
             }
         }
         const std::size_t count =

@@ -499,8 +499,12 @@ label "Static label"、text_box "Ada"、text_area "Line one" 与 label_block
 首个字符盒的尺寸与 LTR x 递增。Text 字符/范围/点几何测试同时验证
 GetCharacterExtents、GetRangeExtents 与 GetOffsetAtPoint；GetBoundedRanges
 另用 label 的 5 个合成盒验证 NONE 裁剪返回字符 1..3（"ell"）、BOTH 裁剪
-只保留完全位于框内的字符 2（"l"），并断言 variant 为 dummy int 0。
-隐藏/截断文本与预编辑几何仍未精确定位。
+只保留完全位于框内的字符 2（"l"），并断言 variant 为 dummy int 0；第 5 个
+合成盒为空，验证 GetCharacterExtents(4) 与 GetRangeExtents(4,5) 返回空盒
+而不是回退到整块近似。
+`ui.accessibility` 另验证截断 label "Hello world" 的 11 个码点盒中只有
+可见前缀非空；单行 label_block "First line\nSecond line" 只写第一行 10 个
+码点盒，隐藏行保持空盒。预编辑几何仍未精确定位。
 
 另做 Text 几何手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用
 原始 Gio D-Bus 客户端找到文本为“奇门”的 entry；本次运行
@@ -553,7 +557,7 @@ Application `Id` 写入、稳定对象路径、`Cache` 接口（GetItems 与
 AddAccessible/RemoveAccessible/Ready）和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
 矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value/
-description/help-text）、Value/Text/Action 接口；尚未实现隐藏/截断文本几何与
-真实屏幕阅读器端到端验证。结构事件当前覆盖
+description/help-text）、Value/Text/Action 接口；尚未实现预编辑几何与真实
+屏幕阅读器端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。

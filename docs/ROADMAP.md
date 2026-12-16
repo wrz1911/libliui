@@ -180,7 +180,10 @@
   GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 使用精确盒子；
 - [x] AT-SPI Text GetBoundedRanges：基于 text_rects 与
   NONE/MIN/MAX/BOTH 裁剪返回连续范围，variant 使用 dummy int 0；
-- [ ] AT-SPI Text 隐藏/截断文本与预编辑几何；
+- [x] AT-SPI Text 隐藏/截断几何：label 跟随 text_shaped 的省略号与
+  cluster 截断点清除隐藏字符盒；label_block 只写可见行并计入末行省略号；
+  隐藏字符的 extents 返回空盒，不回退整块近似；
+- [ ] AT-SPI Text 预编辑几何；
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；

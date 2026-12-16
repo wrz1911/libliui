@@ -1119,7 +1119,7 @@ int main() {
             Rect{10, 0, 10, 20},
             Rect{20, 0, 10, 20},
             Rect{30, 0, 10, 20},
-            Rect{40, 0, 10, 20},
+            Rect{},
         },
     });
     nodes.push_back(AccessibleNode{
@@ -1311,6 +1311,18 @@ int main() {
                       both_ranges[0].end == 3 &&
                       both_ranges[0].content == "l",
                   "GetBoundedRanges with BOTH clipping retains fully contained characters");
+            ComponentRect hidden_char;
+            check(text_character_extents(client, destination, label_path.c_str(),
+                                         4, 0, hidden_char) &&
+                      hidden_char.x == 0 && hidden_char.y == 0 &&
+                      hidden_char.width == 0 && hidden_char.height == 0,
+                  "hidden characters have empty extents without fallback");
+            ComponentRect hidden_range;
+            check(text_range_extents(client, destination, label_path.c_str(),
+                                     4, 5, 0, hidden_range) &&
+                      hidden_range.width == 0 &&
+                      hidden_range.height == 0,
+                  "ranges of only hidden characters have empty extents");
         }
         bool cache_version_ok = false;
         check(property_u32(client, destination, kCachePath,

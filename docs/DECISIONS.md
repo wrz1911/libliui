@@ -144,6 +144,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-100 | AT-SPI Cache 与状态编码：应用导出 `/org/a11y/atspi/cache`（version 2）；GetItems 批量返回节点项；快照增删发 AddAccessible/RemoveAccessible，首次快照发 Ready；Accessible.GetState 与 Cache 项状态改为两个 uint32 位掩码字（修正原先的状态 ID 列表编码）；libatspi GObject 客户端枚举/树遍历验证通过 | 让 AT 客户端批量同步树并修正状态协议格式；真实屏幕阅读器（Orca 等）与 Text 精确几何仍待后续；A-22/B-17、B-90、B-98 |
 | B-101 | AT-SPI Text 字符几何：`AccessibleNode` 增加 `text_rects`（每个码点的窗口坐标盒）；`text_caret::x_positions` 批量返回每行码点边界 x；label/label_block/text_box/text_area 写入实际 shaping、换行与滚动几何；GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 优先使用盒子，节点没有几何时回退到矩形近似 | 让 AT 客户端获得实际字符位置；GetBoundedRanges、隐藏/截断文本、预编辑几何与真实屏幕阅读器端到端仍待后续；A-22/B-17、B-98、B-100 |
 | B-102 | AT-SPI Text GetBoundedRanges：基于每码点 `text_rects` 与输入窗口矩形求交，按 NONE/MIN/MAX/BOTH 处理 x/y 裁剪，连续字符合并为 (start,end,content,variant) 范围，variant 发送 dummy int 0；无 `text_rects` 时返回空数组 | 补齐 Text 范围几何查询并兼容 atk-adaptor 输出格式；隐藏/截断文本、预编辑几何与真实屏幕阅读器端到端仍待后续；A-22/B-17、B-101 |
+| B-103 | AT-SPI Text 隐藏/截断几何：geometry 行增加 truncate/appended_ellipsis；label/label_block 复刻 `text_shaped` 的省略号预留、Glyph cluster 截断点并清空隐藏码点盒；label_block 只写可见行，截断末行把追加省略号计入有效宽度；text_rects 存在但字符盒为空时 GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 不回退近似 | 让 text_rects 不把省略号遮挡的字符报告为可见；预编辑几何与真实屏幕阅读器端到端仍待后续；A-22/B-17、B-101、B-102 |
 
 ## 3. 继承自 Lyren
 

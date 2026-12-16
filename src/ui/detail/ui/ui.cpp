@@ -206,15 +206,60 @@ namespace libliui::ui {
             if (positions.size() != line_cps + 1) {
                 continue;
             }
-            float base = line.x;
             const float measured = shaped.width * style.size;
-            if (line.align != Align::left && measured <= line.max_width) {
+            float dots_width = 0.0f;
+            bool dots_measured = false;
+            auto ellipsis_width = [&]() {
+                if (!dots_measured) {
+                    TextStyle dots_style = style;
+                    dots_style.features &=
+                        (text::medium | text::semibold | text::lyrics);
+                    dots_width =
+                        p_->shape("…", dots_style).width * style.size;
+                    dots_measured = true;
+                }
+                return dots_width;
+            };
+            const float display_measured =
+                measured +
+                (line.appended_ellipsis ? ellipsis_width() : 0.0f);
+            float base = line.x;
+            if (line.align != Align::left &&
+                display_measured <= line.max_width) {
                 base += line.align == Align::center
-                            ? (line.max_width - measured) * 0.5f
-                            : line.max_width - measured;
+                            ? (line.max_width - display_measured) * 0.5f
+                            : line.max_width - display_measured;
+            }
+            std::size_t cutoff = line.text.size();
+            if (line.truncate && display_measured > line.max_width) {
+                const float limit =
+                    (line.max_width - ellipsis_width()) / style.size;
+                std::size_t glyph_count = 0;
+                while (glyph_count < shaped.glyphs.size()) {
+                    const float end =
+                        glyph_count + 1 < shaped.glyphs.size()
+                            ? shaped.glyphs[glyph_count + 1].x
+                            : shaped.width;
+                    if (end > limit) {
+                        break;
+                    }
+                    ++glyph_count;
+                }
+                while (glyph_count > 0 &&
+                       glyph_count < shaped.glyphs.size() &&
+                       shaped.glyphs[glyph_count].cluster ==
+                           shaped.glyphs[glyph_count - 1].cluster) {
+                    --glyph_count;
+                }
+                cutoff = glyph_count < shaped.glyphs.size()
+                             ? shaped.glyphs[glyph_count].cluster
+                             : line.text.size();
             }
             for (std::size_t i = 0;
                  i < line_cps && first_cp + i < node.text_rects.size(); ++i) {
+                if (boundaries[first_cp + i] - line.start >= cutoff) {
+                    continue;
+                }
                 const float left = base + positions[i] * style.size;
                 const float right = base + positions[i + 1] * style.size;
                 node.text_rects[first_cp + i] =

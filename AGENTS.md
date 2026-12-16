@@ -713,6 +713,15 @@
   发送 dummy int 0；没有 text_rects 时返回空数组。`test_atspi_bridge`
   用 label 的 5 个合成盒验证 NONE 返回字符 1..3（"ell"）、BOTH 只保留
   完全在框内的字符 2（"l"）及 variant=0。隐藏/截断文本与预编辑几何仍待补。
+- 2026-12-17：AT-SPI Text 隐藏/截断几何：`TextGeometryLine` 增加
+  truncate/appended_ellipsis；geometry builder 按 `Painter::text_shaped`
+  的省略号宽度预留与 glyph cluster 回溯逻辑求出 cutoff，清空被省略的码点
+  盒；label/label_block 开启 truncate，label_block 只写可见行并把截断末行
+  的追加省略号计入有效宽度。`ui.accessibility` 验证超宽 label
+  "Hello world" 只有可见前缀非空，单行 label_block "First line\nSecond
+  line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
+  GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
+  dev 17 项、static 19 项。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
@@ -896,6 +905,13 @@
   AtspiTextClipType 文档：NONE 保留相交字符，MIN 丢弃越过最小边界的字符，
   MAX 丢弃越出最大边界的字符，BOTH 仅保留完全位于框内的字符。本项目
   按轴独立应用；text_rects 缺失时返回空范围。
+- 补充（Round 72）：截断几何以内部
+  [painter.cpp](src/core/detail/ui/painter.cpp) 的 `text_shaped` 为基准：
+  先以 `max_width - ellipsis.width * size` 求 limit，逐 glyph 找首个越过
+  limit 的 end，再回溯到同 cluster 的首个 glyph，最后把该 glyph 的 cluster
+  作为隐藏起点。label_block 的截断末行会先在文本末尾追加一个省略号，
+  因此在几何判定中把该省略号宽度计入 measured；label_block 只给
+  result.lines 内的行生成几何，隐藏行保持空盒。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

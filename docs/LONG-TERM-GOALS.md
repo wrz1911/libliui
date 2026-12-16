@@ -136,7 +136,11 @@
 - [x] AT-SPI Text GetBoundedRanges：基于 `text_rects` 与
   NONE/MIN/MAX/BOTH 裁剪类型返回连续的 (start,end,content,variant=0)
   范围；无几何或空盒时跳过字符；
-- [ ] AT-SPI Text 隐藏/截断文本与预编辑几何。
+- [x] AT-SPI Text 隐藏/截断几何：label 超宽时按 text_shaped 的省略号
+  预留与 cluster 截断点清空隐藏码点盒；label_block 只写可见行，截断末行
+  计入其追加省略号宽度后再裁剪；几何存在但字符盒为空时，
+  GetCharacterExtents/GetRangeExtents 返回空盒而不是回退到整块近似；
+- [ ] AT-SPI Text 预编辑几何。
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证。
 
 ## 3. 输入状态

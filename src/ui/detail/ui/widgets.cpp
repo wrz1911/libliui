@@ -610,7 +610,8 @@ namespace libliui::ui {
         accessibility_node(0, r, AccessibleRole::label, s);
         const std::array<TextGeometryLine, 1> geometry{
             TextGeometryLine{.text = s, .start = 0, .x = r.x, .y = r.y,
-                             .height = r.h, .max_width = r.w, .align = align}};
+                             .height = r.h, .max_width = r.w, .align = align,
+                             .truncate = true}};
         accessibility_text_geometry(s, style, geometry);
         p_->text_in(r, s, style, align);
     }
@@ -667,6 +668,9 @@ namespace libliui::ui {
                 .height = line_height,
                 .max_width = r.w,
                 .align = options.align,
+                .truncate = true,
+                .appended_ellipsis = result.truncated &&
+                                     i + 1 == result.lines,
             });
         }
         accessibility_text_geometry(s, style, geometry);
