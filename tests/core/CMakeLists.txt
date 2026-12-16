@@ -35,3 +35,20 @@ target_compile_options(libliui_core_window_state_test PRIVATE
     -Wno-keyword-macro)
 add_test(NAME core.window_state COMMAND libliui_core_window_state_test)
 set_tests_properties(core.window_state PROPERTIES TIMEOUT 30)
+
+if(LIBLIUI_BUILD_STATIC)
+    add_executable(libliui_core_static_c_abi_test test_c_abi.c)
+    target_link_libraries(libliui_core_static_c_abi_test PRIVATE libliui_core_static)
+    set_target_properties(libliui_core_static_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
+    add_test(NAME core.static_c_abi COMMAND libliui_core_static_c_abi_test)
+    set_tests_properties(core.static_c_abi PROPERTIES TIMEOUT 15)
+    set_tests_properties(core.static_c_abi PROPERTIES ENVIRONMENT
+        "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+
+    add_executable(libliui_core_static_cpp_test test_cpp_application.cpp)
+    target_link_libraries(libliui_core_static_cpp_test PRIVATE libliui_core_static Threads::Threads)
+    add_test(NAME core.static_cpp_application COMMAND libliui_core_static_cpp_test)
+    set_tests_properties(core.static_cpp_application PROPERTIES TIMEOUT 15)
+    set_tests_properties(core.static_cpp_application PROPERTIES ENVIRONMENT
+        "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+endif()

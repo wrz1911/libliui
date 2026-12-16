@@ -1,0 +1,154 @@
+# 静态链接
+
+> 状态：可选功能，已实现并验证。默认关闭；不提供完全静态可执行文件。
+
+## 1. 范围
+
+`libliui` 自身代码可以静态链接，系统组件保持动态链接：
+
+- `libliui_core` 的公共 C ABI 封装、Lyren 提取的内部实现、图标和文本基础
+  打进自包含归档 `liblibliui_core.a`；
+- libsystemd、Wayland、xkbcommon、FreeType、HarfBuzz、Fontconfig、
+  libunibreak、Vulkan loader、libstdc++ 和 glibc 仍在运行时使用系统版本；
+- 不把 glibc、libsystemd、Vulkan loader 等系统依赖静态合入最终程序。
+
+这与“完全静态可执行文件”是两件事。完整静态化会引入 LGPL 再链接义务、glibc
+和系统服务的运行时限制、Vulkan ICD 运行时加载以及安全更新无法跟随系统等问题，
+不作为当前 Linux 基线的支持目标。
+
+## 2. 构建
+
+静态支持由 `LIBLIUI_BUILD_STATIC` 控制，默认 `OFF`。开启后同时构建共享库和
+静态归档，并安装对应的 CMake target / pkg-config 文件：
+
+```sh
+cmake --preset static
+cmake --build --preset static
+ctest --preset static
+```
+
+或：
+
+```sh
+cmake -S . -B build-static -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DLIBLIUI_BUILD_STATIC=ON
+cmake --build build-static
+```
+
+安装产物：
+
+```text
+lib/liblibliui_core.a
+lib/cmake/libliui/libliuiTargets.cmake   # libliui::core / libliui::core_static
+lib/pkgconfig/libliui_core.pc             # 共享
+lib/pkgconfig/libliui_core_static.pc      # 仅静态选项开启时安装
+```
+
+静态归档只包含项目自身对象，不包含系统库；它不能替代系统依赖。
+
+## 3. CMake 消费
+
+```cmake
+find_package(libliui CONFIG REQUIRED)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE libliui::core_static)
+```
+
+`libliuiConfig.cmake` 会在静态 target 存在时通过 pkg-config 重新寻找系统
+依赖，并经 `find_dependency` 查找 Threads。静态 target 的链接接口已经带上
+C/C++ 语言信息，消费者启用 CXX 语言后 CMake 会为 C 目标选择 C++ 链接器。
+
+因此，只要安装包包含静态 target，`find_package(libliui)` 就会查找这些系统
+开发包，即使消费方本次只使用 `libliui::core`。这是共享与静态放进同一包配置的
+代价；只分发共享版时保持 `LIBLIUI_BUILD_STATIC=OFF` 即可避免这项要求。
+
+**C 调用方的注意点**：公共 API 是 C ABI，但归档内部是 C++ 实现。只启用 C
+语言、又不使用 C++ 链接器的 CMake 工程，在拉入实际 C++ 实现时会缺少
+libstdc++/异常运行时符号；需要至少启用 `CXX` 语言，或显式用 C++ 驱动链接。
+项目内的静态 C ABI 测试即把 `LINKER_LANGUAGE` 设为 `CXX`。纯 C 头文件编译
+仍是 C11 测试的一部分。
+
+## 4. pkg-config 消费
+
+共享库：
+
+```sh
+pkg-config --cflags --libs libliui_core
+```
+
+静态归档：
+
+```sh
+pkg-config --cflags --libs libliui_core_static
+```
+
+`libliui_core_static.pc` 会把 `${libdir}/liblibliui_core.a`、系统依赖以及
+C 调用方需要的 C++ 运行时参数放入链接命令行，因此 `CC` 也可以链接静态
+归档。该文件只在 `LIBLIUI_BUILD_STATIC=ON` 的安装中存在；`libliui_core.pc`
+只描述共享库。
+
+## 5. 依赖与许可证
+
+静态兼容性按代码来源区分：
+
+| 代码/依赖 | 处理 |
+|---|---|
+| libliui 自身、Lyren 提取代码 | MIT；保留版权和 MIT 文本，可静态 |
+| 通用图标、nanosvg | ISC / zlib；保留通知，可静态 |
+| libunibreak | zlib/libpng；保留许可与署名，可静态 |
+| libsystemd、glibc | LGPL 体系；**保持动态** |
+| Vulkan loader | 保持动态；运行时仍需要加载 Vulkan ICD |
+| FreeType、Fontconfig、HarfBuzz、xkbcommon、Wayland | 默认跟随系统动态链接；许可证允许静态时应逐项保留通知 |
+| 未来媒体/编解码模块 | 按各自许可证处理，不合入 MIT 核心静态归档 |
+
+LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料，或者使用满足要求的
+共享库机制；这是不把 glibc/systemd 静态合并的主要法律与工程原因。相关链接见
+本节末尾。
+
+## 6. 可选模块
+
+静态支持是**每个 target 自己的属性**，不是整个仓库的强制模式：
+
+- 当前只有公共 `libliui_core` 提供静态归档；内部 `libliui_ui_internal` 不安装；
+- 未来公开 `libliui_ui` 时沿用同样的对象库/静态 target 模式；
+- 图标、图片、媒体、网络等可选模块分别声明是否支持静态，不要求全部支持；
+- 带 GPL、专有编解码器或系统服务依赖的模块不应静态并入核心归档；
+- 可选模块不能各自嵌入一份 `libliui_core` 实现。
+
+## 7. 运行时约束
+
+核心包含进程级状态，例如图标注册表、文本/图集缓存和 Vulkan 状态。同一个进程
+里不要同时链接静态版和共享版的 `libliui_core`；否则会得到两个独立的注册表和
+两套状态。插件必须使用宿主实际链接的那一份核心。
+
+静态链接的版本在升级时必须重新链接；没有共享库 SONAME 可以自动升级。公共 C
+ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，但不替代重新构建。
+
+## 8. 已验证
+
+- `core.static_c_abi` 与 `core.static_cpp_application` 在 `static` 构建中通过；
+  静态构建配置测试为 11/11；
+- 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
+- 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
+  `libliui::core_static` 并通过；
+- pkg-config 的静态/共享消费命令均通过；
+- 用 `libliui_core_static.pc` 直接编译公开 C 演示并由 `ldd` 确认不依赖
+  `liblibliui_core.so`，在 KWin 虚拟 Wayland 会话中运行退出码 0；
+- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 9 项共享测试通过。
+
+## 9. 限制
+
+- 不支持完全静态可执行文件；
+- 纯 C 且不启用 C++ 链接器的 CMake 工程需要额外配置，见第 3 节；
+- 静态归档不支持“升级共享库即生效”，需要重新链接；
+- 公开 UI 层和可选模块的静态 target 尚未建立。
+
+## 参考
+
+- [CMakeFindDependencyMacro](https://cmake.org/cmake/help/latest/module/CMakeFindDependencyMacro.html)：静态库导出的依赖需由包配置在加载 target 前重新查找。
+- [IMPORTED_LINK_INTERFACE_LANGUAGES](https://cmake.org/cmake/help/latest/prop_tgt/IMPORTED_LINK_INTERFACE_LANGUAGES.html)：C 可执行文件链接导入的 C++ 静态库时，CMake 会据此选择 C++ 链接器。
+- [CMake 邮件列表：静态库私有依赖与导出 target](https://cmake.org/pipermail/cmake/2016-August/064055.html)：导入 target 需要在 config 中通过 `find_dependency` 解析。
+- [GNU LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)：第 6 条关于静态组合作品的再链接要求。

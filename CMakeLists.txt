@@ -54,6 +54,8 @@ if(NOT LIBLIUI_CPP26_LIBSTDCXX)
     message(FATAL_ERROR "libliui requires C++26 with libstdc++.")
 endif()
 
+option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" OFF)
+
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
     $<$<COMPILE_LANGUAGE:CXX>:-march=x86-64-v3>
@@ -144,8 +146,9 @@ set_property(TARGET libliui_core APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/libliui_core.map")
 
 # Internal Linux implementation being extracted from Lyren. It is not a public
-# target yet; the public C ABI will wrap it once the window/text API is ready.
-add_library(libliui_core_internal STATIC
+# target; the public C ABI wraps it. The object library is shared by the normal
+# shared wrapper and the optional self-contained static core archive.
+set(LIBLIUI_CORE_INTERNAL_SOURCES
     src/core/detail/core/loop.cpp
     src/core/detail/core/log.cpp
     src/core/detail/core/utf8.cpp
@@ -165,16 +168,54 @@ add_library(libliui_core_internal STATIC
     src/core/detail/wl/surface.cpp
     src/core/detail/wl/window.cpp
     ${LIBLIUI_ICON_DATA})
-set_target_properties(libliui_core_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(libliui_core_internal PUBLIC
+
+add_library(libliui_core_internal_objects OBJECT ${LIBLIUI_CORE_INTERNAL_SOURCES})
+set_target_properties(libliui_core_internal_objects PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+target_include_directories(libliui_core_internal_objects PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
-target_compile_features(libliui_core_internal PUBLIC cxx_std_26)
-target_compile_options(libliui_core_internal PRIVATE
+target_compile_features(libliui_core_internal_objects PUBLIC cxx_std_26)
+target_compile_options(libliui_core_internal_objects PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro
     -Wno-c23-extensions
     --embed-dir=${CMAKE_CURRENT_SOURCE_DIR}/assets)
+target_link_libraries(libliui_core_internal_objects
+    PUBLIC
+        PkgConfig::SYSTEMD
+        PkgConfig::WAYLAND_CLIENT
+        PkgConfig::XKBCOMMON
+        PkgConfig::FREETYPE
+        PkgConfig::HARFBUZZ
+        PkgConfig::UNIBREAK
+        PkgConfig::FONTCONFIG
+        PkgConfig::VULKAN
+        libliui_nanosvg
+        Threads::Threads)
+
+add_wayland_protocols(libliui_core_internal_objects
+    ${WP_DIR}/stable/xdg-shell/xdg-shell.xml
+    ${WP_DIR}/stable/viewporter/viewporter.xml
+    ${WP_DIR}/stable/tablet/tablet-v2.xml
+    ${WP_DIR}/staging/cursor-shape/cursor-shape-v1.xml
+    ${WP_DIR}/staging/fractional-scale/fractional-scale-v1.xml
+    ${WP_DIR}/staging/xdg-activation/xdg-activation-v1.xml
+    ${WP_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+    ${WP_DIR}/unstable/text-input/text-input-unstable-v3.xml
+    ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
+add_shaders(libliui_core_internal_objects shaders/ui.vert shaders/ui.frag)
+
+# Internal static archive used by the shared core and by the in-tree UI layer.
+add_library(libliui_core_internal STATIC
+    $<TARGET_OBJECTS:libliui_core_internal_objects>)
+set_target_properties(libliui_core_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(libliui_core_internal PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
+    ${PROTOCOL_OUT})
+target_compile_features(libliui_core_internal PUBLIC cxx_std_26)
 target_link_libraries(libliui_core_internal
     PUBLIC
         PkgConfig::SYSTEMD
@@ -188,18 +229,6 @@ target_link_libraries(libliui_core_internal
         libliui_nanosvg
         Threads::Threads)
 
-add_wayland_protocols(libliui_core_internal
-    ${WP_DIR}/stable/xdg-shell/xdg-shell.xml
-    ${WP_DIR}/stable/viewporter/viewporter.xml
-    ${WP_DIR}/stable/tablet/tablet-v2.xml
-    ${WP_DIR}/staging/cursor-shape/cursor-shape-v1.xml
-    ${WP_DIR}/staging/fractional-scale/fractional-scale-v1.xml
-    ${WP_DIR}/staging/xdg-activation/xdg-activation-v1.xml
-    ${WP_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
-    ${WP_DIR}/unstable/text-input/text-input-unstable-v3.xml
-    ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
-add_shaders(libliui_core_internal shaders/ui.vert shaders/ui.frag)
-
 # Public library: the C ABI wrappers use the extracted internal implementation.
 target_sources(libliui_core PRIVATE
     src/core/window.cpp
@@ -211,6 +240,50 @@ target_compile_options(libliui_core PRIVATE
     -Wno-missing-field-initializers
     -Wno-keyword-macro
     -Wno-c23-extensions)
+
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_core_static STATIC
+        src/core/version.cpp
+        src/core/error.cpp
+        src/core/application.cpp
+        src/core/window.cpp
+        src/core/canvas.cpp
+        $<TARGET_OBJECTS:libliui_core_internal_objects>)
+    add_library(libliui::core_static ALIAS libliui_core_static)
+
+    set_target_properties(libliui_core_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME core_static
+        OUTPUT_NAME libliui_core
+        POSITION_INDEPENDENT_CODE ON)
+
+    target_compile_features(libliui_core_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_core_static PRIVATE LIBLIUI_CORE_BUILD=1)
+    target_include_directories(libliui_core_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail
+            ${PROTOCOL_OUT}
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nanosvg)
+    target_compile_options(libliui_core_static PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-keyword-macro
+        -Wno-c23-extensions)
+    target_link_libraries(libliui_core_static
+        PRIVATE
+            PkgConfig::SYSTEMD
+            PkgConfig::WAYLAND_CLIENT
+            PkgConfig::XKBCOMMON
+            PkgConfig::FREETYPE
+            PkgConfig::HARFBUZZ
+            PkgConfig::UNIBREAK
+            PkgConfig::FONTCONFIG
+            PkgConfig::VULKAN
+            Threads::Threads)
+endif()
 
 # Internal immediate-mode UI layer being migrated from Lyren. The public
 # libliui_ui target/ABI will wrap this once the generic API is settled.
@@ -251,7 +324,11 @@ target_link_libraries(libliui_wayland_text_public_demo PRIVATE libliui_core Thre
 add_executable(libliui_wayland_text_cpp_demo examples/wayland-text-cpp/main.cpp)
 target_link_libraries(libliui_wayland_text_cpp_demo PRIVATE libliui_core Threads::Threads)
 
-install(TARGETS libliui_core
+set(LIBLIUI_INSTALL_TARGETS libliui_core)
+if(LIBLIUI_BUILD_STATIC)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_core_static)
+endif()
+install(TARGETS ${LIBLIUI_INSTALL_TARGETS}
     EXPORT libliuiTargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -275,6 +352,31 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/libliuiConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/libliuiConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/libliui)
+
+if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+    set(LIBLIUI_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+    set(LIBLIUI_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
+else()
+    file(RELATIVE_PATH LIBLIUI_PC_PREFIX_FROM_PCDIR
+        "/libliui-prefix/${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+        "/libliui-prefix")
+    string(REGEX REPLACE "/+$" "" LIBLIUI_PC_PREFIX_FROM_PCDIR "${LIBLIUI_PC_PREFIX_FROM_PCDIR}")
+    set(LIBLIUI_PC_PREFIX "\${pcfiledir}/${LIBLIUI_PC_PREFIX_FROM_PCDIR}")
+    set(LIBLIUI_PC_LIBDIR "\${prefix}/${CMAKE_INSTALL_LIBDIR}")
+endif()
+if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+    set(LIBLIUI_PC_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
+else()
+    set(LIBLIUI_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+endif()
+configure_file(cmake/libliui_core.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_core.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+if(LIBLIUI_BUILD_STATIC)
+    configure_file(cmake/libliui_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

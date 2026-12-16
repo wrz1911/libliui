@@ -118,6 +118,22 @@ libliui_core_window_create(libliui_core_app *app,
 - Windows 后端未来加入时仍遵循同一 C ABI 规则；平台差异只影响后端实现和
   平台导出约定，不改变公共接口语义。
 
+## 8. 静态链接
+
+- 静态链接支持是 `libliui_core` 的可选构建产物：`LIBLIUI_BUILD_STATIC=ON`
+  额外生成 `liblibliui_core.a`，安装 target 为 `libliui::core_static`；
+- 静态归档自包含项目自身对象，但系统依赖（libsystemd、Wayland、xkbcommon、
+  FreeType、HarfBuzz、Fontconfig、libunibreak、Vulkan loader、libstdc++/glibc）
+  保持动态；不承诺完全静态可执行文件；
+- 静态版本仍遵守同一套 C ABI 字段追加和 `struct_size` 规则；内部符号用
+  hidden visibility 编译，公共封装由 `LIBLIUI_API` 标记。静态链接不经过共享库
+  版本脚本，也不提供共享库 SONAME 的自动升级；
+- 同一进程不得混用静态版与共享版的 `libliui_core`（图标注册表、缓存和 Vulkan
+  状态为进程级）；可选模块必须使用宿主实际链接的核心实例；
+- 静态支持只给适合的 target；带 GPL/专有编解码器或系统服务依赖的可选模块
+  保持独立共享库或可选构建，不把其许可证义务扩散到 MIT 核心归档；
+- 完整政策、许可证判断和消费方式见 [`STATIC-LINKING.md`](STATIC-LINKING.md)。
+
 ## 8. 与 Lyren 的关系
 
 Lyren 是 GUI 实现的来源，不是一个已冻结的公共 ABI。`libliui` 的 C ABI、

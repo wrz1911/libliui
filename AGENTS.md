@@ -139,6 +139,16 @@
 - 2026-12-16：滚动焦点联动：滚动容器内的焦点项即使被 clip 也登记；
   focus_scroll_into_view 在获得焦点时按视口/内容高度滚动到可见区（最内层
   滚动容器）；ui.focus 补滚动用例。仍缺嵌套滚动逐层滚动。
+- 2026-12-16：核心可选静态链接落地。`LIBLIUI_BUILD_STATIC`（默认 OFF）打开后
+  额外生成自包含 `liblibliui_core.a`，安装 `libliui::core_static` /
+  `libliui_core_static.pc`。内部核心改为 `libliui_core_internal_objects` 对象库，
+  共享 core 与静态 core 复用；系统依赖保持动态。CMake 包配置在加载 target 前
+  重建 PkgConfig 依赖；pkg-config 提供共享/静态独立文件。默认构建 9/9，static
+  preset 11/11（多出 C/C++ 静态消费测试）；安装后独立 CMake 与 pkg-config
+  C/C++ 消费均通过，静态公开 C 演示在 KWin 虚拟 Wayland 会话退出码 0，
+  静态可执行文件不依赖 `liblibliui_core.so`。C 调用的静态
+  消费方必须启用 CXX 或使用 C++ 链接器；同进程禁止混用静态/共享核心。
+  平台/许可证边界见 `docs/STATIC-LINKING.md`。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与
@@ -195,12 +205,34 @@
   和 part 派生；动画状态存在 `Ui` 的 Id 表中。移植与新增控件时必须保持同一控件
   跨帧 Id 稳定，标签不作为 Id 来源；公开 API 的 Id 由应用负责稳定生成。
 
+### 静态库、CMake 导出与 LGPL
+
+- 来源：[CMakeFindDependencyMacro](https://cmake.org/cmake/help/latest/module/CMakeFindDependencyMacro.html)、
+  [IMPORTED_LINK_INTERFACE_LANGUAGES](https://cmake.org/cmake/help/latest/prop_tgt/IMPORTED_LINK_INTERFACE_LANGUAGES.html)、
+  [CMake 邮件列表：静态库私有依赖导出](https://cmake.org/pipermail/cmake/2016-August/064055.html)、
+  [GNU LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)。
+- 结论：静态库的私有依赖会进入导出 target 的
+  `INTERFACE_LINK_LIBRARIES`（通常是 `$<LINK_ONLY:...>`），因此导入 target
+  （如 `PkgConfig::SYSTEMD`）必须由包配置先通过 `find_dependency` 重新寻找；
+  否则消费方 target 无法解析依赖。CMake 的导入 C++ 静态库需要
+  `IMPORTED_LINK_INTERFACE_LANGUAGES` 才能让 C 可执行文件选择 C++ 链接器；
+  纯 C 工程还需要启用 CXX 语言。LGPL 2.1 第 6 条在静态链接时要求提供可再链接
+  的对应对象/源码材料，因此 systemd/glibc 保持动态，不承诺完全静态。
+- 对本项目：静态核心由对象库提供自包含对象；系统依赖仍动态，包配置按
+  `CMakeFindDependencyMacro` 重建 PkgConfig target；C 静态测试显式使用
+  C++ 链接器；非滚动发行版/完全静态不纳入基线。实现细节和验证见
+  `docs/STATIC-LINKING.md`。
+
 ## 构建方式（初步）
 
 ```sh
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
+
+cmake --preset static
+cmake --build --preset static
+ctest --preset static
 ```
 
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的

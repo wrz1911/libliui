@@ -1,0 +1,10 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_core
+Description: libliui native GUI core (stable C ABI, C++26 headers)
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -llibliui_core
+Cflags: -I${includedir}

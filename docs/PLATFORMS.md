@@ -51,7 +51,18 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
   光标形态；
 - 不引入 SDL、GLFW、Qt、GTK、GLib、ImGui 等 UI/窗口框架。
 
-### 1.4 Wayland 协议目标
+### 1.4 链接模型
+
+- 默认构建共享库；`LIBLIUI_BUILD_STATIC=ON` 额外生成自包含的
+  `liblibliui_core.a`，并安装 `libliui::core_static` 与静态 pkg-config 元数据；
+- 静态归档只包含 libliui 自身对象；libsystemd、glibc、Wayland、Vulkan loader、
+  文本栈等系统依赖保持动态链接；
+- 不把完全静态可执行文件作为 Linux 基线的要求；LGPL 静态再链接义务和
+  Vulkan ICD 运行时加载是直接原因；
+- 同一进程禁止混用静态版和共享版核心。细节见
+  [`STATIC-LINKING.md`](STATIC-LINKING.md)。
+
+### 1.5 Wayland 协议目标
 
 核心支持范围：
 

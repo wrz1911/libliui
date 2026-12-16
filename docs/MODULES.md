@@ -9,7 +9,7 @@
 
 | 目标 | 类型 | 依赖 | 说明 |
 |---|---|---|---|
-| `libliui_core` | 必需 | Linux 平台库、Vulkan、文本库 | 库层 |
+| `libliui_core` | 必需 | Linux 平台库、Vulkan、文本库 | 库层；可选静态归档 |
 | `libliui_ui` | 默认构建 | `libliui_core` | UI 层 |
 
 其他全部是可选模块。核心和 UI 层不能依赖这些模块，也不能因为关闭模块而改变
@@ -40,6 +40,7 @@ Lyren 的音频、解码、网络和 provider 代码可以作为这些模块的�
 
 ```cmake
 option(LIBLIUI_BUILD_UI "Build the immediate-mode UI layer" ON)
+option(LIBLIUI_BUILD_STATIC "Build optional static libliui_core archive" OFF)
 
 option(LIBLIUI_BUILD_IMAGE "Build optional image support" OFF)
 option(LIBLIUI_BUILD_ICONS "Build optional icon support" OFF)
@@ -64,6 +65,12 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
 - 模块依赖缺失时，只有该模块无法配置，错误信息指出缺少的依赖；
 - `libliui_ui` 可关闭，只使用 `libliui_core` 的应用仍然成立；
 - 可选模块之间只通过公共头连接，不能绕过接口去访问其他模块的内部实现。
+- 静态链接是每个 target 的可选属性：目前只提供 `libliui_core` 的静态归档；
+  可选模块分别声明是否支持静态，不要求全部支持；
+- 静态归档只包含自身对象，系统依赖保持动态；带 GPL/专有编解码器或系统服务
+  依赖的模块不合入 MIT 核心静态归档；
+- 任何模块都不能自带一份 `libliui_core` 实现；同一进程不能混用核心的静态版
+  与共享版。完整规则见 [`STATIC-LINKING.md`](STATIC-LINKING.md)。
 
 ## 4. 模块 ABI
 

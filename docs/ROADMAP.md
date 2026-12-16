@@ -18,6 +18,9 @@
 - [x] 建立 CMake/Clang 23/C++26 构建，强制 Linux/x86-64-v3/libstdc++；
 - [x] 实现 `libliui_core` 的版本/错误 C ABI、sd-event 运行时、headless 后端、
   C++26 RAII 封装、符号白名单、C ABI/C++ 测试与安装导出；
+- [x] 可选静态链接：`LIBLIUI_BUILD_STATIC=ON` 构建自包含
+  `liblibliui_core.a`，安装 `libliui::core_static` 与静态 pkg-config 元数据；
+  系统依赖保持动态；
 - [x] 内部实现从 Lyren 固定提交提取 Wayland 窗口、Vulkan 1.3 渲染、
   HarfBuzz/FreeType/Fontconfig 文本和 Painter，并用自研 sd-event Loop 驱动；
 - [x] 原生窗口演示在 KWin 虚拟 Wayland 会话中显示并渲染中文文本（见截图）；
