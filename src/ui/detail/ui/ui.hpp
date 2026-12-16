@@ -298,6 +298,14 @@ namespace libliui::ui {
         Size measure_chip(std::string_view label, bool icon = false, bool lead = false,
                           float height = control::medium);
         Size measure_icon_button(float icon_size = 18.0f, float height = control::large);
+        Size measure_toggle(float height = control::small);
+        Size measure_slider(float width = control::large * 4.0f, float height = control::small);
+        Size measure_tabs(std::span<const std::string_view> labels, float height = control::large);
+        Size measure_segmented(std::span<const std::string_view> labels, float height = control::medium,
+                               bool proportional = false);
+        Size measure_text_box(std::string_view text, std::string_view placeholder,
+                              std::string_view icon = {}, std::string_view shortcut = {},
+                              bool secret = false, float height = control::large);
         // Multiline editor content height for an outer field width.
         Size measure_text_area(std::string_view text, float width, bool framed = true);
         // tip names what the button does, for when its icon alone does not.

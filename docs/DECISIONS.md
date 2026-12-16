@@ -79,6 +79,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-35 | 失效焦点清理：帧结束时若 focus 不在当前登记的焦点停靠点中则清空 focus/focus-visible；模态/菜单打开期间保留现有逻辑 | 避免页面切换或隐藏控件后焦点指向不存在的停靠点；A-22/B-17 无障碍基础 |
 | B-36 | 主轴 Justify：flow 支持 start/center/end/space_between，逐行/列分配剩余主轴空间；space_between 只扩间距，单项等同 start；容器查询/断点后续 | 补布局主轴对齐基础；不改变现有 start 默认行为 |
 | B-37 | tabs/segmented roving focus：组内只有选中项是 Tab 停靠点，方向键/Home/End 更新选中和焦点，鼠标点击项也可聚焦；roving_keys 只处理方向键，Tab 仍由通用焦点导航处理 | 补 radiogroup/roving focus 基础与键盘可达性 |
+| B-38 | 交互控件测量统一：新增 measure::toggle/slider/tabs/segmented/text_box 与 Ui wrappers；默认高度使用 control::small/medium/large；text_box 测量含图标、清空、快捷键和 secret 遮蔽；label/link 复用 measure_text | 补齐控件默认尺寸与布局测量入口；A-22/B-17 基础项 |
 
 ## 3. 继承自 Lyren
 

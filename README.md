@@ -120,6 +120,8 @@
 - 内容测量基础 `Ui::measure_text` / `measure_wrapped_text` / `measure_button`：
   文本宽度、行盒、换行尺寸和按钮尺寸；预览按钮宽度已由测量驱动；
 - 按钮、芯片、图标按钮和文本域测量；文本域行高/padding 已使用主题 token；
+- 交互控件测量补齐 toggle、slider、tabs、segmented、text_box，并提供各自
+  默认高度；文本框测量覆盖图标、清空按钮、快捷键与 secret；
 - `layout::flow_measured` / `grid_measured`：把内容测量回调接入行列布局与
   自适应网格；flow 在 grow/shrink 后按最终主轴尺寸二次测量交叉轴；
 - 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，

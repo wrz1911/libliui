@@ -11,7 +11,8 @@
 
 - [x] 完整约束传播与 remeasure：flow 在 grow/shrink/换行分配后把最终主轴尺寸
   再次传给测量回调，重算交叉轴尺寸（单行压缩文本高度）；行/列方向均覆盖；
-- [ ] 所有控件迁移到统一测量与默认尺寸（单行文本框、标签、图标按钮等）；
+- [x] 所有交互控件提供统一测量与默认尺寸：button/chip/icon button/toggle/
+  slider/tabs/segmented/text_box/text_area；label/link 复用 measure_text；
 - [ ] 行高全部进入 theme token，去掉控件里的 1.4/1.55 等散落系数；
 - [ ] 所有控件通过布局约束自动强制最小命中目标（当前主要是布局辅助）；
 - [x] 主轴 `justify`/`space-between`（行/列，逐行处理，溢出时不分配剩余空间）；

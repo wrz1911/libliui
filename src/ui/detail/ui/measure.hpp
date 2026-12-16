@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <span>
 #include <string_view>
 
 #include "ui/painter.hpp"
@@ -36,6 +37,30 @@ Size chip(Painter &painter, const Theme &theme, std::string_view label, bool has
 // Square icon-button default. Width and height both follow the larger of the
 // requested control height and the icon size.
 Size icon_button(float icon_size = 18.0f, float height = control::large);
+
+// Standard toggle track. The height is the hit/visual height; the track is
+// 1.75x that height so the knob has room to travel.
+Size toggle(float height = control::small);
+
+// Horizontal slider default. Callers normally stretch width with layout grow.
+Size slider(float width = control::large * 4.0f, float height = control::small);
+
+// Preferred width for all shown tab labels and the preferred gap; height is
+// the caller's control height (default matches a large control).
+Size tabs(Painter &painter, const Theme &theme, std::span<const std::string_view> labels,
+          float height = control::large);
+
+// Preferred width for all segment labels plus 24 px per segment, or
+// proportional label widths when requested.
+Size segmented(Painter &painter, const Theme &theme, std::span<const std::string_view> labels,
+               float height = control::medium, bool proportional = false);
+
+// Preferred single-line field size. Includes the icon allowance, clear-button
+// area when text is present, or shortcut badge area when the field is empty.
+// Secret text is measured as one bullet per code point.
+Size text_box(Painter &painter, const Theme &theme, std::string_view text,
+              std::string_view placeholder, std::string_view icon, std::string_view shortcut,
+              bool secret = false, float height = control::large);
 
 } // namespace measure
 

@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -85,6 +87,62 @@ int main() {
     check(measure::icon_button(48.0f, 40.0f).width == 48.0f, "icon button fits icon");
     check(theme.area_line_ratio == 1.55f && theme.area_pad == 10.0f, "theme text metrics");
 
+    const Size toggle_default = measure::toggle();
+    check(toggle_default.height == control::small &&
+              near(toggle_default.width, std::round(control::small * 1.75f)),
+          "toggle default size");
+    check(near(measure::toggle(40.0f).width, 70.0f), "toggle width follows height");
+    const Size slider_default = measure::slider();
+    check(slider_default.width == control::large * 4.0f && slider_default.height == control::small,
+          "slider default size");
+
+    constexpr std::array<std::string_view, 3> tab_labels{"概览", "动画", "输入"};
+    const TextStyle tab_style = theme.style(type::lead, theme.text, libliui::text::medium);
+    float tab_width = 28.0f * 2.0f;
+    for (std::string_view label : tab_labels) {
+        tab_width += painter.measure(label, tab_style);
+    }
+    const Size tabs_size = measure::tabs(painter, theme, tab_labels, 38.0f);
+    check(near(tabs_size.width, tab_width) && tabs_size.height == 38.0f, "tabs preferred size");
+
+    const TextStyle segment_style = theme.style(type::label, theme.text, libliui::text::medium);
+    float widest_segment = 0.0f;
+    float proportional_segments = 0.0f;
+    for (std::string_view label : tab_labels) {
+        const float width = painter.measure(label, segment_style);
+        widest_segment = std::max(widest_segment, width);
+        proportional_segments += std::ceil(width) + 24.0f;
+    }
+    const Size equal_segments = measure::segmented(painter, theme, tab_labels, 34.0f, false);
+    const Size proportional = measure::segmented(painter, theme, tab_labels, 34.0f, true);
+    check(near(equal_segments.width, (std::ceil(widest_segment) + 24.0f) * 3.0f) &&
+              equal_segments.height == 34.0f,
+          "equal segmented preferred size");
+    check(near(proportional.width, proportional_segments) && proportional.height == 34.0f,
+          "proportional segmented preferred size");
+
+    const Size empty_field = measure::text_box(painter, theme, "", "", "", "", false, 40.0f);
+    check(near(empty_field.width, theme.field_pad_x * 2.0f) && empty_field.height == 40.0f,
+          "empty text box preferred size");
+    const Size text_field = measure::text_box(painter, theme, "Hello", "", "", "", false, 40.0f);
+    const float field_style = painter.measure("Hello", theme.style(type::label, theme.text));
+    check(near(text_field.width, theme.field_pad_x + field_style + 40.0f),
+          "text box content and clear allowance");
+    const Size icon_field =
+        measure::text_box(painter, theme, "Hello", "", "search", "", false, 40.0f);
+    check(near(icon_field.width, text_field.width + 24.0f), "text box icon allowance");
+    const Size secret_field =
+        measure::text_box(painter, theme, "Hello", "", "", "", true, 40.0f);
+    const float masked_width = painter.measure("•••••", theme.style(type::label, theme.text));
+    check(near(secret_field.width, theme.field_pad_x + masked_width + 40.0f),
+          "secret text box measured as bullets");
+    const TextStyle key_style = theme.style(type::micro, theme.faint(), libliui::text::medium);
+    const float key_width = std::max(18.0f, std::ceil(painter.measure("Ctrl K", key_style)) + 10.0f);
+    const Size shortcut_field =
+        measure::text_box(painter, theme, "", "", "", "Ctrl K", false, 40.0f);
+    check(near(shortcut_field.width, theme.field_pad_x * 2.0f + key_width),
+          "empty text box includes shortcut allowance");
+
     Ui ui;
     FrameInput input;
     ui.begin(painter, theme, 400.0f, 300.0f, 0.0, input);
@@ -98,6 +156,12 @@ int main() {
     const Size area_cjk = ui.measure_text_area("天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。", 90.0f, true);
     check(area_cjk.height > 1.0f * area_line + 2.0f * area_pad, "wrapped text area height");
     check(near(ui.measure_chip("已选中", true, false, 34.0f).width, chip.width), "ui chip measurement");
+    check(near(ui.measure_toggle().height, toggle_default.height) &&
+              near(ui.measure_slider().width, slider_default.width) &&
+              near(ui.measure_tabs(tab_labels, 38.0f).width, tabs_size.width) &&
+              near(ui.measure_segmented(tab_labels, 34.0f, true).width, proportional.width) &&
+              near(ui.measure_text_box("Hello", "", "", "", false, 40.0f).width, text_field.width),
+          "ui control measurement wrappers");
 
     if (failures != 0) {
         return 1;

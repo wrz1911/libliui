@@ -174,6 +174,10 @@
   方向键/Home/End 更新选中与焦点，鼠标点击后替换焦点停靠点并聚焦点击项。
   `roving_keys` 作为内部通用 helper；ui.focus 补 tabs 键盘、segmented 键盘与
   鼠标聚焦用例。ctest 9/9。
+- 2026-12-16：补齐交互控件测量：`measure::toggle/slider/tabs/segmented/
+  text_box` 与对应 `Ui::measure_*`；默认高度按 control::small/medium/large，
+  text_box 覆盖图标、清空按钮、快捷键徽标和 secret 遮蔽；标签/链接复用
+  measure_text。ui.measure 补全部用例。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

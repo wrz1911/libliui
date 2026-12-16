@@ -74,6 +74,7 @@
 - [x] 主轴 `Justify`：start/center/end/space_between，支持行/列逐行分配剩余
   空间；
 - [x] 控件测量扩展：按钮/芯片/图标按钮/文本域、主题行高与 padding token；
+- [x] 交互控件测量补齐 toggle/slider/tabs/segmented/text_box，并提供默认尺寸；
 - [x] 公共 Window 生命周期：state 回调、get_state、set_min_size/set_size、
   最小化/最大化/全屏；KWin 1x/1.5x 验证；
 - [ ] 公开 core 的 UI Canvas 能力；
@@ -82,7 +83,7 @@
 - [ ] 指针捕获/拖拽越界、触控与拖放、三击以上/段落选择等输入后续项；
 - [ ] 完整 UAX #14/bidi 行断双向编辑、grapheme 缓存；
 - [ ] 运行时 scale 动态变化、多输出 DPI、app id/激活 token 与窗口外观控制；
-- [ ] 控件默认尺寸、grid 行高约束传播与更完整的安排链路；
+- [ ] grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；
 - [ ] 通用本地化基础（按应用需求补）；

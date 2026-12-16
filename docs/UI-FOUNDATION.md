@@ -16,10 +16,16 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 已实现内部测量基础：
 
 - `ui::Size`（逻辑像素）与 `ui::measure::line_box`、`text`、`wrapped_text`、
-  `button`、`chip`、`icon_button`；
+  `button`、`chip`、`icon_button`、`toggle`、`slider`、`tabs`、`segmented`、
+  `text_box`；
 - `Ui::measure_text`、`measure_wrapped_text`、`measure_button`、`measure_chip`、
-  `measure_icon_button`、`measure_text_area` 可在 `begin()` 后调用；
+  `measure_icon_button`、`measure_text_area`、`measure_toggle`、`measure_slider`、
+  `measure_tabs`、`measure_segmented`、`measure_text_box` 可在 `begin()` 后调用；
   `Ui::button_width`/`chip_width` 已改为复用同一测量公式；
+- 交互控件均有测量入口和默认高度（toggle/slider 用 `control::small`，segmented
+  用 `control::medium`，tabs/text_box 默认 `control::large`，text_area 按内容
+  高度测量）；标签/链接复用 `measure_text`；文本框测量覆盖图标、清空按钮、
+  快捷键徽标与 secret 遮蔽；
 - Theme 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pad`，
   单行文本框/多行文本域的绘制与测量共用这些 token；
 - 文本宽度和单行行盒来自 HarfBuzz/FreeType 查询；换行复用 Painter 的断行
@@ -36,10 +42,9 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - `grid_measured` 仍只按 cell 宽度测量一次；行高约束的进一步测量传播尚未做；
-- 单行文本框、标签、图标按钮等尚未全部迁移到统一测量和默认尺寸；
 - 行高尚未成为统一的 theme token（现有控件里仍有 1.4/1.55 等系数）；
 - 测量结果尚未自动生成最小命中目标；下一步需要把内容测量、theme 约束、
-  最小命中目标和 `layout::Item` 串成完整链路，并让控件拥有自己的默认尺寸。
+  最小命中目标和 `layout::Item` 串成完整链路（默认尺寸已提供）。
 
 ## 3. 焦点与键盘激活（第一批）
 

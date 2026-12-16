@@ -90,6 +90,30 @@ namespace libliui::ui {
         return measure::icon_button(icon_size, height);
     }
 
+    Size Ui::measure_toggle(float height) {
+        return measure::toggle(height);
+    }
+
+    Size Ui::measure_slider(float width, float height) {
+        return measure::slider(width, height);
+    }
+
+    Size Ui::measure_tabs(std::span<const std::string_view> labels, float height) {
+        return measure::tabs(*p_, *theme_, labels, height);
+    }
+
+    Size Ui::measure_segmented(std::span<const std::string_view> labels, float height,
+                               bool proportional) {
+        return measure::segmented(*p_, *theme_, labels, height, proportional);
+    }
+
+    Size Ui::measure_text_box(std::string_view text_value, std::string_view placeholder,
+                              std::string_view icon, std::string_view shortcut, bool secret,
+                              float height) {
+        return measure::text_box(*p_, *theme_, text_value, placeholder, icon, shortcut, secret,
+                                 height);
+    }
+
     bool Ui::icon_button(Id id, Rect r, std::string_view icon, float icon_size, bool active, std::string_view tip) {
         const Theme &t = *theme_;
         auto it = interact(id, r, true, true);
