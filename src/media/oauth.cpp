@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <cerrno>
+#include <fcntl.h>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
@@ -21,9 +22,11 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <spawn.h>
 #include <sys/random.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "libliui/net/http.h"
@@ -1384,4 +1387,68 @@ libliui_media_oauth_loopback_destroy(
         (void)::close(loopback->fd);
     }
     delete loopback;
+}
+
+extern "C" libliui_result
+libliui_media_oauth_open_browser(const char *url, std::uint32_t url_length) {
+    if (url == nullptr || url_length == 0 ||
+        std::memchr(url, '\0', url_length) != nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        std::string target(url, url_length);
+        char *argv[] = {const_cast<char *>("xdg-open"), target.data(),
+                        nullptr};
+        posix_spawn_file_actions_t actions;
+        if (::posix_spawn_file_actions_init(&actions) != 0) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        (void)::posix_spawn_file_actions_addopen(
+            &actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        (void)::posix_spawn_file_actions_addopen(
+            &actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        pid_t pid = 0;
+        const int spawn_result = ::posix_spawnp(
+            &pid, "xdg-open", &actions, nullptr, argv, environ);
+        (void)::posix_spawn_file_actions_destroy(&actions);
+        if (spawn_result != 0) {
+            return spawn_result == ENOENT ? LIBLIUI_RESULT_UNSUPPORTED
+                                          : LIBLIUI_RESULT_PLATFORM;
+        }
+        int status = 0;
+        while (::waitpid(pid, &status, 0) < 0) {
+            if (errno != EINTR) {
+                return LIBLIUI_RESULT_PLATFORM;
+            }
+        }
+        return WIFEXITED(status) && WEXITSTATUS(status) == 0
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_PLATFORM;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" bool
+libliui_media_oauth_state_equal(const char *expected,
+                                std::uint32_t expected_length,
+                                const char *actual,
+                                std::uint32_t actual_length) {
+    if (expected_length != actual_length) {
+        return false;
+    }
+    if (expected_length == 0) {
+        return true;
+    }
+    if (expected == nullptr || actual == nullptr) {
+        return false;
+    }
+    unsigned char difference = 0;
+    for (std::uint32_t i = 0; i < expected_length; ++i) {
+        difference |= static_cast<unsigned char>(expected[i]) ^
+                      static_cast<unsigned char>(actual[i]);
+    }
+    return difference == 0;
 }

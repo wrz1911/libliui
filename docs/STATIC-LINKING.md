@@ -44,7 +44,8 @@
   静态归档链接对应 `_static` target；libsecret/GLib 保持系统动态；
 - 可选 `libliui_media_oauth` 的 OAuth PKCE 辅助 C ABI/C++26 封装打进
   `liblibliui_media_oauth.a`，依赖 media_core/net，静态归档链接对应
-  `_static` target；含 loopback 监听与 state 生成；libcurl 保持系统动态；
+  `_static` target；含 loopback 监听、state 生成/比较与 xdg-open 启动；
+  libcurl 保持系统动态；
 - 可选 `libliui_ui_calendar` 的传统历法 C ABI/C++26 封装打进
   `liblibliui_ui_calendar.a`，依赖 `libliui_ui` 与 tyme 静态库，静态归档
   链接 `libliui_ui_static` 与 `tyme::tyme`；

@@ -364,12 +364,14 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `libliui_media_oauth_static`；
 - 公共边界：`include/libliui/media/oauth.h`/`.hpp`，C ABI
   `libliui_media_oauth_*` 与 C++26 `Pkce`/`OAuthAuthorizationRequest`/
-  `OAuthCodeRequest`/`OAuthRefreshRequest`/`OAuthToken`；
+  `OAuthCodeRequest`/`OAuthRefreshRequest`/`OAuthToken`/
+  `OAuthLoopback`/`OAuthLoopbackResult`；
 - 语义：S256 PKCE verifier/challenge、authorization URL、授权码交换与
   refresh token；使用 `libliui_net` 发送 form POST；提供 127.0.0.1:0
-  loopback 回调监听与 state 生成；不启动浏览器、不校验 state、不保存令牌、
-  不做 OAuth discovery；
-- 安全边界：浏览器启动与 state 校验由调用方负责；公共客户端
+  loopback 回调监听与 state 生成；`open_browser` 通过 `xdg-open` 启动 URL，
+  `state_equal` 做常量时间比较；不做完整流程编排、不保存令牌或 OAuth
+  discovery；
+- 安全边界：state 校验时机与流程编排由调用方负责；公共客户端
   不应嵌入 client_secret；PKCE S256 强制；
 - 依赖：`libliui_media_core`、`libliui_net`（libcurl）；共享与静态 target；
 - 测试：`media.oauth`/`media.static_oauth`、`media.oauth.abi_symbols`/

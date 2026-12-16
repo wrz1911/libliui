@@ -365,7 +365,8 @@ libliui_core_canvas_draw_icon
   `Pkce`、`OAuthAuthorizationRequest`、`OAuthCodeRequest`、
   `OAuthRefreshRequest`、`OAuthToken`、`generate_pkce`、`pkce_challenge`、
   `authorization_url`、`exchange_code`、`refresh_token`、`OAuthLoopback`、
-  `OAuthLoopbackResult`、`generate_state`，以及可选 ui_calendar 的
+  `OAuthLoopbackResult`、`generate_state`、`open_browser`、`state_equal`，
+  以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
   `ExtraProvider`；
@@ -568,6 +569,8 @@ libliui_core_canvas_draw_icon
   字符串由模块分配并分别以 `token_destroy`/`loopback_result_destroy` 释放；
   PKCE verifier/challenge/state 写入固定缓冲区；loopback 监听 127.0.0.1:0
   且一次 wait 消费一个回调，超时返回 `LIBLIUI_RESULT_PLATFORM`；
+  `open_browser` 通过 `posix_spawnp("xdg-open")` 启动 URL，找不到命令返回
+  `LIBLIUI_RESULT_UNSUPPORTED`；`state_equal` 对等长字节做常量时间比较；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

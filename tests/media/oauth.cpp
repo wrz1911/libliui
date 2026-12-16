@@ -2,13 +2,17 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -360,6 +364,37 @@ int main() {
                       result->error_description == "User denied",
                   "loopback error callback");
         }
+    }
+    check(libliui::media::state_equal("state-1", "state-1"),
+          "state equal");
+    check(!libliui::media::state_equal("state-1", "state-2"),
+          "state different");
+    char directory[] = "/tmp/libliui-oauth-open-XXXXXX";
+    const char *created = ::mkdtemp(directory);
+    check(created != nullptr, "browser temp dir");
+    if (created != nullptr) {
+        const std::string dir(directory);
+        const std::string script = dir + "/xdg-open";
+        const std::string capture = dir + "/capture";
+        {
+            std::ofstream out(script);
+            out << "#!/bin/sh\n"
+                   "printf '%s' \"$1\" > \"$LIBLIUI_TEST_OPEN_CAPTURE\"\n";
+        }
+        (void)::chmod(script.c_str(), 0755);
+        const char *old_path = std::getenv("PATH");
+        const std::string saved_path = old_path != nullptr ? old_path : "";
+        (void)::setenv("PATH", dir.c_str(), 1);
+        (void)::setenv("LIBLIUI_TEST_OPEN_CAPTURE", capture.c_str(), 1);
+        const std::string target = "https://example.com/auth?a=1&b=2";
+        const auto opened = libliui::media::open_browser(target);
+        check(opened.has_value(), "open browser");
+        std::ifstream in(capture);
+        std::string captured;
+        std::getline(in, captured, '\0');
+        check(captured == target, "open browser target");
+        (void)::setenv("PATH", saved_path.c_str(), 1);
+        std::filesystem::remove_all(dir);
     }
     return failures == 0 ? 0 : 1;
 }

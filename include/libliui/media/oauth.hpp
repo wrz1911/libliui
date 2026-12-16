@@ -391,4 +391,24 @@ inline std::expected<std::string, Error> generate_state() {
     return std::string(state);
 }
 
+inline std::expected<void, Error> open_browser(std::string_view url) {
+    if (url.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    const libliui_result result = libliui_media_oauth_open_browser(
+        url.data(), static_cast<std::uint32_t>(url.size()));
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return {};
+}
+
+inline bool state_equal(std::string_view expected,
+                        std::string_view actual) noexcept {
+    return libliui_media_oauth_state_equal(
+        expected.data(), static_cast<std::uint32_t>(expected.size()),
+        actual.data(), static_cast<std::uint32_t>(actual.size()));
+}
+
 } // namespace libliui::media

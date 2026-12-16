@@ -171,6 +171,14 @@ libliui_media_oauth_loopback_result_destroy(
 LIBLIUI_MEDIA_OAUTH_API void
 libliui_media_oauth_loopback_destroy(libliui_media_oauth_loopback *loopback);
 
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_open_browser(const char *url, uint32_t url_length);
+
+LIBLIUI_MEDIA_OAUTH_API bool
+libliui_media_oauth_state_equal(const char *expected,
+                                uint32_t expected_length,
+                                const char *actual, uint32_t actual_length);
+
 #ifdef __cplusplus
 }
 #endif
