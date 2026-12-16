@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：playlist/library → media_core_track 转换：
+  `libliui_media_playlist_to_tracks`/`libliui_media_library_to_tracks` 生成
+  模块分配字符串的 track 数组，可直接交给 player set_queue；未知/负时长转
+  0，空路径拒绝；C++26 `to_tracks`；更新 ABI/头快照与测试。
 - 2026-12-17：可选媒体元数据模块：`libliui_media_metadata`（read/destroy），
   TagLib 读取 title/artist/album/genre/year/track 与 duration/bitrate/
   sample_rate/channels；缺失标签为空、缺失属性为 0；C ABI/C++26、

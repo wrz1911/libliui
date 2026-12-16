@@ -271,3 +271,91 @@ extern "C" void
 libliui_media_playlist_text_destroy(char *text) {
     std::free(text);
 }
+
+extern "C" libliui_result
+libliui_media_playlist_to_tracks(const libliui_media_playlist *playlist,
+                                 libliui_media_core_track **out_tracks,
+                                 std::uint32_t *out_count) {
+    if (playlist == nullptr || out_tracks == nullptr ||
+        out_count == nullptr ||
+        playlist->struct_size < sizeof(*playlist) ||
+        (playlist->entry_count != 0 && playlist->entries == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_tracks = nullptr;
+    *out_count = 0;
+    if (playlist->entry_count == 0) {
+        return LIBLIUI_RESULT_OK;
+    }
+    auto *tracks = static_cast<libliui_media_core_track *>(
+        std::calloc(playlist->entry_count, sizeof(libliui_media_core_track)));
+    if (tracks == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    for (std::uint32_t i = 0; i < playlist->entry_count; ++i) {
+        const auto &entry = playlist->entries[i];
+        if (entry.path == nullptr || entry.path_length == 0 ||
+            std::memchr(entry.path, '\0', entry.path_length) != nullptr ||
+            (entry.title != nullptr &&
+             std::memchr(entry.title, '\0', entry.title_length) != nullptr)) {
+            for (std::uint32_t j = 0; j < i; ++j) {
+                std::free(const_cast<char *>(tracks[j].uri));
+                std::free(const_cast<char *>(tracks[j].title));
+            }
+            std::free(tracks);
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        tracks[i].struct_size = sizeof(tracks[i]);
+        tracks[i].uri = static_cast<const char *>(
+            std::malloc(entry.path_length + 1));
+        if (tracks[i].uri == nullptr) {
+            for (std::uint32_t j = 0; j < i; ++j) {
+                std::free(const_cast<char *>(tracks[j].uri));
+                std::free(const_cast<char *>(tracks[j].title));
+            }
+            std::free(tracks);
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        auto *uri = const_cast<char *>(tracks[i].uri);
+        std::memcpy(uri, entry.path, entry.path_length);
+        uri[entry.path_length] = '\0';
+        if (entry.title != nullptr && entry.title_length != 0) {
+            tracks[i].title = static_cast<const char *>(
+                std::malloc(entry.title_length + 1));
+            if (tracks[i].title == nullptr) {
+                for (std::uint32_t j = 0; j <= i; ++j) {
+                    std::free(const_cast<char *>(tracks[j].uri));
+                    std::free(const_cast<char *>(tracks[j].title));
+                }
+                std::free(tracks);
+                return LIBLIUI_RESULT_OUT_OF_MEMORY;
+            }
+            auto *title = const_cast<char *>(tracks[i].title);
+            std::memcpy(title, entry.title, entry.title_length);
+            title[entry.title_length] = '\0';
+        }
+        tracks[i].duration_ms =
+            entry.duration_ms > 0
+                ? static_cast<std::uint32_t>(std::min<std::int64_t>(
+                      entry.duration_ms,
+                      std::numeric_limits<std::uint32_t>::max()))
+                : 0u;
+    }
+    *out_tracks = tracks;
+    *out_count = playlist->entry_count;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" void
+libliui_media_playlist_tracks_destroy(libliui_media_core_track *tracks,
+                                      std::uint32_t count) {
+    if (tracks == nullptr) {
+        return;
+    }
+    for (std::uint32_t i = 0; i < count; ++i) {
+        std::free(const_cast<char *>(tracks[i].uri));
+        std::free(const_cast<char *>(tracks[i].title));
+        std::free(const_cast<char *>(tracks[i].artist));
+    }
+    std::free(tracks);
+}

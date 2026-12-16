@@ -1328,6 +1328,7 @@ ctest --preset media-static -R '^media\.(library|static_library)'
 - `media.library`/`media.static_library`：insert/replace/count/get/find/remove
   by uri；标题 "Morning Beat" 的大小写不敏感搜索；专辑 "album two" 搜索；
   空 uri 拒绝与缺失条目 INVALID_STATE；C ABI create/destroy；
+- 另验证 C++/C ABI 的 library→tracks 转换；
 - `media.library.abi_symbols`/`.abi_headers`：比较导出符号与
   `include/libliui/media/*.h` 头快照（共享快照包含新头）；
 - 语义：内存媒体目录与搜索；不做持久化/文件系统扫描；
@@ -1349,6 +1350,7 @@ ctest --preset media-static -R '^media\.(playlist|static_playlist)'
   `#EXTINF:180,Artist - Song`、`#EXTINF:-1,Stream`、注释与普通路径；
   校验 duration_ms、path、title；格式化后重新解析往返；小数秒 12.5；
   C ABI parse/format；
+- 另验证 C++/C ABI 的 playlist→tracks 转换（时长/标题/未知时长）；
 - `media.playlist.abi_symbols`/`.abi_headers`：比较导出符号与
   `include/libliui/media/*.h` 头快照（共享快照包含新头）；
 - 语义：M3U/M3U8 EXTINF 时长/标题与路径；不做相对路径解析/HLS 分段；

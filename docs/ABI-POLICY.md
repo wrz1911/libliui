@@ -410,6 +410,7 @@ libliui_core_canvas_draw_icon
   `CoverArt`, `load_cover`,
   `Library`, `LibraryEntry`,
   `MediaMetadata`, `read_metadata`,
+  `to_tracks`,
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -635,6 +636,9 @@ libliui_core_canvas_draw_icon
 - `libliui_media_playlist` 的 entries 数组与字符串由模块分配并随 `destroy`
   释放；`format` 返回的文本由 `text_destroy` 释放；EXTINF 秒数换算毫秒，
   duration_ms=-1 表示未知；
+- `libliui_media_playlist_to_tracks`/`libliui_media_playlist_tracks_destroy`
+  与 `libliui_media_library_to_tracks`/`tracks_destroy` 生成由模块分配字符串
+  的 `libliui_media_core_track` 数组；未知时长转 0，空路径拒绝；
 - `libliui_media_cover` 的 data/MIME/描述/图片类型由模块分配并随 `destroy`
   释放；data 为原始图片字节，不做解码/缩放；无封面返回 INVALID_STATE；
 - `libliui_media_library` 的 get/find/search 输出借用内部字符串至下一次变更/

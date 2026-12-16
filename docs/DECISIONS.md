@@ -260,6 +260,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-216 | 公开 Canvas 纹理：`libliui_core_canvas_create_texture`/`draw_texture`/`libliui_core_texture_destroy` 与 C++26 `Texture`；预乘 RGBA8 像素、圆角/着色/旋转绘制；纹理须在应用销毁前释放 | 完成公开图像纹理绘制；路径/多边形/解码集成仍待；A-22/B-17、B-134 |
 | B-217 | 公开 UI Image 控件：`libliui_ui_image_measure`/`draw` 与 C++26 `ImageDesc`；core 纹理、默认尺寸、零 tint 白色、圆角；core 追加纹理尺寸查询 | 完成纹理 Image 绘制；解码/源矩形/命中测试仍待；A-22/B-17、B-134 |
 | B-218 | 可选媒体元数据模块：`libliui_media_metadata` 用 TagLib 读取标签与音频属性；共享/静态 target、ABI 与测试 | 完成元数据读取；封面提取/标签写入等仍待；A-22/B-17、B-134 |
+| B-219 | playlist/library → media_core track 转换：`to_tracks`/`tracks_destroy`；未知时长转 0、空路径拒绝 | 完成播放队列转换；播放器联动/持久化仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

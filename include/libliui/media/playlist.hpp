@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <expected>
 #include <limits>
@@ -105,6 +106,29 @@ format_playlist(const Playlist &playlist) {
     }
     libliui_media_playlist_text_destroy(text);
     return output;
+}
+
+inline std::expected<std::vector<Track>, Error>
+to_tracks(const Playlist &playlist) {
+    std::vector<Track> tracks;
+    tracks.reserve(playlist.entries.size());
+    for (const auto &entry : playlist.entries) {
+        if (entry.path.empty()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        Track track;
+        track.uri = entry.path;
+        track.title = entry.title;
+        track.duration_ms =
+            entry.duration_ms > 0
+                ? static_cast<std::uint32_t>(std::min<std::int64_t>(
+                      entry.duration_ms,
+                      std::numeric_limits<std::uint32_t>::max()))
+                : 0u;
+        tracks.push_back(std::move(track));
+    }
+    return tracks;
 }
 
 } // namespace libliui::media

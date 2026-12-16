@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "libliui/media/core.hpp"
 #include "libliui/media/library.h"
@@ -157,6 +158,33 @@ public:
             return std::unexpected(make_error(result));
         }
         return {};
+    }
+
+    [[nodiscard]] std::expected<std::vector<Track>, Error>
+    to_tracks() const {
+        auto count_result = count();
+        if (!count_result) {
+            return std::unexpected(count_result.error());
+        }
+        std::vector<Track> tracks;
+        tracks.reserve(*count_result);
+        for (std::uint32_t i = 0; i < *count_result; ++i) {
+            auto entry = get(i);
+            if (!entry) {
+                return std::unexpected(entry.error());
+            }
+            if (entry->uri.empty()) {
+                return std::unexpected(
+                    make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+            }
+            Track track;
+            track.uri = entry->uri;
+            track.title = entry->title;
+            track.artist = entry->artist;
+            track.duration_ms = entry->duration_ms;
+            tracks.push_back(std::move(track));
+        }
+        return tracks;
     }
 
 private:

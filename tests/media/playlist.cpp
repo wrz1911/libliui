@@ -62,6 +62,14 @@ int main() {
                       roundtrip->entries[1].title == "Stream",
                   "playlist roundtrip");
         }
+        const auto tracks = libliui::media::to_tracks(*parsed);
+        check(tracks.has_value() && tracks->size() == 3 &&
+                  (*tracks)[0].uri == "music/song.flac" &&
+                  (*tracks)[0].title == "Artist - Song" &&
+                  (*tracks)[0].duration_ms == 180000 &&
+                  (*tracks)[1].duration_ms == 0 &&
+                  (*tracks)[2].title.empty(),
+              "playlist to tracks");
     }
     const auto fractional =
         libliui::media::parse_playlist("#EXTINF:12.5,Short\nshort.mp3\n");
@@ -82,6 +90,16 @@ int main() {
               text != nullptr && length > 0,
           "C ABI format");
     libliui_media_playlist_text_destroy(text);
+    libliui_media_core_track *tracks = nullptr;
+    std::uint32_t track_count = 0;
+    check(libliui_media_playlist_to_tracks(&raw, &tracks, &track_count) ==
+                  LIBLIUI_RESULT_OK &&
+              tracks != nullptr && track_count == 3 &&
+              tracks[0].uri != nullptr &&
+              std::string(tracks[0].uri) == "music/song.flac" &&
+              tracks[0].duration_ms == 180000,
+          "C ABI playlist to tracks");
+    libliui_media_playlist_tracks_destroy(tracks, track_count);
     libliui_media_playlist_destroy(&raw);
     return failures == 0 ? 0 : 1;
 }

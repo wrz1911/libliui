@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "libliui/core/error.h"
+#include "libliui/media/core.h"
 #include "libliui/media/export.h"
 
 #ifdef __cplusplus
@@ -70,6 +71,15 @@ libliui_media_library_search(const libliui_media_library_manager *manager,
                              const char *query, uint32_t query_length,
                              libliui_media_library_entry_fn callback,
                              void *userdata);
+
+LIBLIUI_MEDIA_LIBRARY_API libliui_result
+libliui_media_library_to_tracks(
+    const libliui_media_library_manager *manager,
+    libliui_media_core_track **out_tracks, uint32_t *out_count);
+
+LIBLIUI_MEDIA_LIBRARY_API void
+libliui_media_library_tracks_destroy(libliui_media_core_track *tracks,
+                                     uint32_t count);
 
 #ifdef __cplusplus
 }

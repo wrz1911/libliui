@@ -438,6 +438,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 测试：`media.playlist`/`media.static_playlist`、
   `media.playlist.abi_symbols`/`.abi_headers`；预设 `media`/`media-static`
   同时开启 playlist。
+- 转换：`libliui_media_playlist_to_tracks` 生成 media_core track 数组；
+  duration_ms<=0 转 0，空路径拒绝；
 
 ### 5.19 `libliui_media_cover`（内嵌封面提取）
 
@@ -469,6 +471,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 测试：`media.library`/`media.static_library`、
   `media.library.abi_symbols`/`.abi_headers`；预设 `media`/`media-static`
   同时开启 library。
+- 转换：`libliui_media_library_to_tracks` 生成 media_core track 数组，
+  可直接传给 player 的 set_queue；未知时长原样，空路径拒绝；
 
 ### 5.21 `libliui_media_metadata`（TagLib 元数据读取）
 

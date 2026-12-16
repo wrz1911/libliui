@@ -6,4 +6,6 @@ libliui_media_library_get
 libliui_media_library_remove
 libliui_media_library_result_message
 libliui_media_library_search
+libliui_media_library_to_tracks
+libliui_media_library_tracks_destroy
 libliui_media_library_set

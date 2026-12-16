@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "libliui/core/error.h"
+#include "libliui/media/core.h"
 #include "libliui/media/export.h"
 
 #ifdef __cplusplus
@@ -44,6 +45,20 @@ libliui_media_playlist_format(const libliui_media_playlist *playlist,
 
 LIBLIUI_MEDIA_PLAYLIST_API void
 libliui_media_playlist_text_destroy(char *text);
+
+/*
+ * Convert entries to media_core tracks. Empty paths are rejected; title may be
+ * empty; unknown duration (-1) becomes 0. The caller releases the result with
+ * libliui_media_playlist_tracks_destroy.
+ */
+LIBLIUI_MEDIA_PLAYLIST_API libliui_result
+libliui_media_playlist_to_tracks(const libliui_media_playlist *playlist,
+                                 libliui_media_core_track **out_tracks,
+                                 uint32_t *out_count);
+
+LIBLIUI_MEDIA_PLAYLIST_API void
+libliui_media_playlist_tracks_destroy(libliui_media_core_track *tracks,
+                                      uint32_t count);
 
 #ifdef __cplusplus
 }
