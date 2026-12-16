@@ -49,6 +49,15 @@ target_compile_options(libliui_ui_localization_test PRIVATE
 add_test(NAME ui.localization COMMAND libliui_ui_localization_test)
 set_tests_properties(ui.localization PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_ui_accessibility_test test_accessibility.cpp)
+target_link_libraries(libliui_ui_accessibility_test PRIVATE libliui_ui_internal)
+target_compile_options(libliui_ui_accessibility_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME ui.accessibility COMMAND libliui_ui_accessibility_test)
+set_tests_properties(ui.accessibility PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_ui_graphic_regression_test test_graphic_regression.cpp)
 target_link_libraries(libliui_ui_graphic_regression_test PRIVATE libliui_ui_internal)
 target_compile_options(libliui_ui_graphic_regression_test PRIVATE

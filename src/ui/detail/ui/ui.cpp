@@ -21,6 +21,87 @@ namespace libliui::ui {
     constexpr float double_click_distance = 6.0f;
     constexpr float drag_threshold = 6.0f;
 
+    const char *accessible_role_name(AccessibleRole role) {
+        switch (role) {
+            case AccessibleRole::generic:
+                return "generic";
+            case AccessibleRole::label:
+                return "label";
+            case AccessibleRole::button:
+                return "push button";
+            case AccessibleRole::link:
+                return "link";
+            case AccessibleRole::toggle_button:
+                return "toggle button";
+            case AccessibleRole::check_box:
+                return "check box";
+            case AccessibleRole::switch_control:
+                return "toggle button";
+            case AccessibleRole::slider:
+                return "slider";
+            case AccessibleRole::text_field:
+                return "entry";
+            case AccessibleRole::text_area:
+                return "text";
+            case AccessibleRole::password_text:
+                return "password text";
+            case AccessibleRole::page_tab_list:
+                return "page tab list";
+            case AccessibleRole::page_tab:
+                return "page tab";
+            case AccessibleRole::radio_button:
+                return "radio button";
+            case AccessibleRole::menu:
+                return "menu";
+            case AccessibleRole::menu_item:
+                return "menu item";
+            case AccessibleRole::dialog:
+                return "dialog";
+        }
+        return "generic";
+    }
+
+    static bool accessible_role_focusable(AccessibleRole role) {
+        switch (role) {
+            case AccessibleRole::button:
+            case AccessibleRole::link:
+            case AccessibleRole::toggle_button:
+            case AccessibleRole::check_box:
+            case AccessibleRole::switch_control:
+            case AccessibleRole::slider:
+            case AccessibleRole::text_field:
+            case AccessibleRole::text_area:
+            case AccessibleRole::password_text:
+            case AccessibleRole::page_tab:
+            case AccessibleRole::radio_button:
+            case AccessibleRole::menu_item:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void Ui::accessibility_node(Id id, Rect rect, AccessibleRole role,
+                                std::string_view name, std::string_view value,
+                                bool checked, bool selected, bool disabled_override) {
+        if (!accessibility_enabled_) {
+            return;
+        }
+        AccessibleNode node;
+        node.id = id;
+        node.role = role;
+        node.name.assign(name);
+        node.value.assign(value);
+        node.rect = rect;
+        node.focused = id != 0 && focus == id;
+        node.focus_visible = node.focused && focus_visible_;
+        node.disabled = disabled || disabled_override;
+        node.focusable = accessible_role_focusable(role);
+        node.checked = checked;
+        node.selected = selected;
+        accessible_nodes_.push_back(std::move(node));
+    }
+
     static bool take_escape(std::vector<wl::KeyEvent> &keys) {
         auto it = std::ranges::find_if(keys, [](const wl::KeyEvent &k) {
             return k.keysym == XKB_KEY_Escape;
@@ -470,6 +551,7 @@ namespace libliui::ui {
         width = w, height = h, now = now_s;
         ++frame_;
         ids_.resize(1);
+        accessible_nodes_.clear();
         clips_.assign(1, {0, 0, w, h});
         prev_layer_rects_.swap(layer_rects_);
         layer_rects_.clear();
@@ -1223,6 +1305,9 @@ namespace libliui::ui {
         Id first_menu_stop = 0;
         const bool previous_menu_drawing = menu_focus_drawing_;
         menu_focus_drawing_ = open;
+        if (open) {
+            accessibility_node(id("menu"), r, AccessibleRole::menu, {});
+        }
         {
             Enabled live(*this, open, 1.f);
             const Id scroll_id = id("menu-scroll");
@@ -1250,6 +1335,14 @@ namespace libliui::ui {
                 const bool focusable = open && menu_focusable(m);
                 const bool actionable = open && menu_activatable(m);
                 auto it = interact(item, row, focusable, actionable, false);
+                if (open) {
+                    if (focusable) {
+                        accessibility_node(item, row, AccessibleRole::menu_item, m.label,
+                                          {}, m.checked, false, m.disabled);
+                    } else {
+                        accessibility_node(item, row, AccessibleRole::label, m.label);
+                    }
+                }
                 if (it.hovered && actionable) {
                     cursor = wl::Cursor::pointer;
                 }

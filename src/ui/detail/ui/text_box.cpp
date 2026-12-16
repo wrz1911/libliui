@@ -528,6 +528,11 @@ namespace libliui::ui {
             const Rect cap{r.right() - 8 - bw, r.y + (r.h - 18) / 2, bw, 18};
             label(cap, shortcut, {.size = key_st.size, .color = t.faint().with_alpha(ka), .features = key_st.features}, Align::center);
         }
+        accessibility_node(id, r,
+                          secret ? AccessibleRole::password_text
+                                 : AccessibleRole::text_field,
+                          placeholder,
+                          secret ? std::string_view{} : std::string_view(text));
         return submitted;
     }
 
@@ -686,6 +691,7 @@ namespace libliui::ui {
             fill_surrounding(text_input, text, e.cursor, e.anchor);
         }
         pop_clip();
+        accessibility_node(id, r, AccessibleRole::text_area, placeholder, text);
     }
 
     Size Ui::measure_text_area(std::string_view text_value, float outer_width, bool framed) {

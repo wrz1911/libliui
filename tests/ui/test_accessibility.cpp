@@ -1,0 +1,185 @@
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "text/fonts.hpp"
+#include "text/shaper.hpp"
+#include "ui/ui.hpp"
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+const libliui::ui::AccessibleNode *node_by_id(
+    const std::vector<libliui::ui::AccessibleNode> &nodes, std::uint64_t id,
+    libliui::ui::AccessibleRole role) {
+    for (const auto &node : nodes) {
+        if (node.id == id && node.role == role) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
+const libliui::ui::AccessibleNode *node_by_name(
+    const std::vector<libliui::ui::AccessibleNode> &nodes,
+    std::string_view name, libliui::ui::AccessibleRole role) {
+    for (const auto &node : nodes) {
+        if (node.name == name && node.role == role) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+int main() {
+    using namespace libliui::ui;
+
+    libliui::text::Fonts fonts{};
+    libliui::text::Shaper shaper{fonts};
+    Painter painter{shaper, fonts};
+    const Theme theme = Theme::light();
+    const TextStyle style = theme.style(type::label, theme.text);
+
+    {
+        Ui plain_ui;
+        FrameInput plain_input;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        plain_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, plain_input);
+        (void)plain_ui.button(plain_ui.id("plain-button"), Rect{0, 0, 120, 36}, "Plain");
+        plain_ui.end();
+        check(plain_ui.accessibility().empty(),
+              "accessibility nodes are opt-in and collected only when enabled");
+    }
+
+    Ui ui;
+    FrameInput input;
+    ui.set_accessibility_enabled(true);
+    std::string name = "Ada";
+    std::string password = "s3cret";
+    std::string note = "Line one";
+    bool enabled = true;
+    float amount = 0.5f;
+    std::array<std::string_view, 3> tabs_labels{"One", "Two", "Three"};
+    int selected_tab = 1;
+    Id save_id = 0;
+    Id close_id = 0;
+    Id text_id = 0;
+    Id secret_id = 0;
+    Id toggle_id = 0;
+    Id slider_id = 0;
+    Id chip_id = 0;
+    Id link_id = 0;
+    Id tabs_id = 0;
+    Id area_id = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    ui.begin(painter, theme, 480.0f, 360.0f, 0.0, input);
+    save_id = ui.id("a11y-save");
+    close_id = ui.id("a11y-close");
+    text_id = ui.id("a11y-name");
+    secret_id = ui.id("a11y-password");
+    toggle_id = ui.id("a11y-toggle");
+    slider_id = ui.id("a11y-slider");
+    chip_id = ui.id("a11y-chip");
+    link_id = ui.id("a11y-link");
+    tabs_id = ui.id("a11y-tabs");
+    area_id = ui.id("a11y-area");
+    ui.focus = save_id;
+    (void)ui.button(save_id, Rect{0, 0, 120, 36}, "Save");
+    (void)ui.icon_button(close_id, Rect{140, 0, 36, 36}, "x", 16, false, "Close");
+    (void)ui.label({0, 48, 200, 24}, "Static label", style);
+    (void)ui.text_box(text_id, Rect{0, 80, 220, 40}, name, "Name");
+    (void)ui.text_box(secret_id, Rect{240, 80, 220, 40}, password, "Password",
+                      "", "", true);
+    (void)ui.text_area(area_id, Rect{0, 132, 220, 80}, note, "Note", false);
+    (void)ui.toggle(toggle_id, Rect{240, 132, 46, 26}, enabled);
+    (void)ui.slider(slider_id, Rect{240, 176, 180, 24}, amount);
+    (void)ui.chip(chip_id, Rect{240, 208, 110, 32}, "Filter", true);
+    (void)ui.link(link_id, Rect{0, 240, 100, 24}, "Docs", style);
+    (void)ui.tabs(tabs_id, Rect{0, 272, 300, 38}, tabs_labels, selected_tab);
+    ui.end();
+
+    const auto &nodes = ui.accessibility();
+    const auto *save = node_by_id(nodes, save_id, AccessibleRole::button);
+    check(save != nullptr && save->name == "Save" && save->focused &&
+              save->focusable && !save->focus_visible,
+          "button exposes role, name, and focus state");
+    const auto *close = node_by_id(nodes, close_id, AccessibleRole::button);
+    check(close != nullptr && close->name == "Close",
+          "icon button exposes its tooltip as accessible name");
+    const auto *text = node_by_id(nodes, text_id, AccessibleRole::text_field);
+    check(text != nullptr && text->name == "Name" && text->value == "Ada" &&
+              text->focusable,
+          "text box exposes placeholder name and value");
+    const auto *secret = node_by_id(nodes, secret_id, AccessibleRole::password_text);
+    check(secret != nullptr && secret->name == "Password" && secret->value.empty(),
+          "secret text box does not expose its value");
+    const auto *area = node_by_id(nodes, area_id, AccessibleRole::text_area);
+    check(area != nullptr && area->name == "Note" && area->value == "Line one",
+          "text area exposes name and value");
+    const auto *toggle = node_by_id(nodes, toggle_id, AccessibleRole::switch_control);
+    check(toggle != nullptr && toggle->checked,
+          "toggle exposes switch checked state");
+    const auto *slider = node_by_id(nodes, slider_id, AccessibleRole::slider);
+    check(slider != nullptr && slider->value == "50%",
+          "slider exposes a percentage value");
+    const auto *chip = node_by_id(nodes, chip_id, AccessibleRole::toggle_button);
+    check(chip != nullptr && chip->name == "Filter" && chip->checked,
+          "chip exposes toggle name and checked state");
+    const auto *link = node_by_id(nodes, link_id, AccessibleRole::link);
+    check(link != nullptr && link->name == "Docs", "link exposes its name");
+    const auto *label = node_by_name(nodes, "Static label", AccessibleRole::label);
+    check(label != nullptr && !label->focusable, "label exposes text without focus");
+    const auto *tab_list = node_by_id(nodes, tabs_id, AccessibleRole::page_tab_list);
+    const auto *tab_two = node_by_name(nodes, "Two", AccessibleRole::page_tab);
+    const auto *tab_one = node_by_name(nodes, "One", AccessibleRole::page_tab);
+    check(tab_list != nullptr && tab_two != nullptr && tab_one != nullptr &&
+              tab_two->selected && !tab_one->selected,
+          "tabs expose list and selected tab semantics");
+    check(std::string_view{accessible_role_name(AccessibleRole::button)} ==
+              "push button" &&
+              std::string_view{accessible_role_name(AccessibleRole::switch_control)} ==
+                  "toggle button" &&
+              std::string_view{accessible_role_name(AccessibleRole::text_field)} ==
+                  "entry" &&
+              std::string_view{accessible_role_name(AccessibleRole::text_area)} ==
+                  "text",
+          "role names map to AT-SPI-style role names");
+
+    Ui menu_ui;
+    FrameInput menu_input;
+    menu_ui.set_accessibility_enabled(true);
+    std::vector<MenuItem> menu_items;
+    menu_items.push_back(MenuItem{.label = "Open", .action = [] {}});
+    menu_items.push_back(MenuItem{.label = "Locked", .action = [] {}, .disabled = true});
+    menu_items.push_back(MenuItem{.label = "Section"});
+    painter.begin(1.0f, 0.0f, 0.0f);
+    menu_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, menu_input);
+    menu_ui.open_menu(100.0f, 100.0f, std::move(menu_items));
+    menu_ui.end();
+    const auto &menu_nodes = menu_ui.accessibility();
+    check(node_by_name(menu_nodes, "Open", AccessibleRole::menu_item) != nullptr &&
+              node_by_name(menu_nodes, "Locked", AccessibleRole::menu_item) != nullptr &&
+              node_by_name(menu_nodes, "Locked", AccessibleRole::menu_item)->disabled,
+          "menu items expose names and disabled state");
+    check(node_by_name(menu_nodes, "Section", AccessibleRole::label) != nullptr,
+          "label-only menu item remains a label");
+
+    if (failures != 0) {
+        return 1;
+    }
+    std::printf("UI accessibility test passed\n");
+    return 0;
+}

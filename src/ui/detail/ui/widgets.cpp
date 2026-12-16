@@ -23,6 +23,7 @@ namespace libliui::ui {
     bool Ui::button(Id id, Rect r, std::string_view label, ButtonKind kind, std::string_view icon, std::string_view tip) {
         const Theme &t = *theme_;
         auto it = interact(id, r, true, true);
+        accessibility_node(id, r, AccessibleRole::button, label.empty() ? tip : label);
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }
@@ -119,6 +120,7 @@ namespace libliui::ui {
     bool Ui::icon_button(Id id, Rect r, std::string_view icon, float icon_size, bool active, std::string_view tip) {
         const Theme &t = *theme_;
         auto it = interact(id, r, true, true);
+        accessibility_node(id, r, AccessibleRole::button, tip.empty() ? icon : tip);
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }
@@ -145,6 +147,7 @@ namespace libliui::ui {
     bool Ui::chip(Id id, Rect r, std::string_view label, bool selected, std::string_view icon, std::string_view lead) {
         const Theme &t = *theme_;
         auto it = interact(id, r, true, true);
+        accessibility_node(id, r, AccessibleRole::toggle_button, label, {}, selected);
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }
@@ -174,6 +177,7 @@ namespace libliui::ui {
         const auto &sh = p_->shape(s, style);
         r.w = std::min(std::ceil(sh.width * style.size) + 1, r.w);
         auto it = interact(id, r, true, true);
+        accessibility_node(id, r, AccessibleRole::link, s);
         const float hot = anim_zero(id, it.hovered ? 1 : 0, pace::quick);
         TextStyle st = style;
         st.color = style.color.mix(t.text, 0.6f * hot);
@@ -260,6 +264,9 @@ namespace libliui::ui {
             p_->shadow(k, knob / 2, 8, t.shadow.with_alpha(hot_clamped));
             p_->rect(k, white, knob / 2, t.dark ? Color{} : t.line(1.2f), t.dark ? 0.f : 1.f);
         }
+        accessibility_node(
+            id, r, AccessibleRole::slider, {},
+            std::to_string(static_cast<int>(std::lround(value * 100.0f))) + "%");
         return changed;
     }
 
@@ -341,6 +348,7 @@ namespace libliui::ui {
         const float more_x = has_more ? std::max(r.x, std::min(r.x + std::max(0.f, cur_x - gap) + more_gap, r.right() - more_w)) : r.right();
         const float tabs_right = has_more ? more_x : r.right();
         const Rect hit_bounds{r.x, r.y, std::max(0.f, tabs_right - r.x), r.h};
+        accessibility_node(id, r, AccessibleRole::page_tab_list, {});
 
         // The indicator springs within the bar, so it stays under its tab while the bar itself moves. Its leading edge
         // sets off first and the trailing one follows, so it stretches towards the new tab and contracts as it lands.
@@ -360,6 +368,8 @@ namespace libliui::ui {
             const bool is_selected = static_cast<int>(idx) == sel;
             auto it = interact(sub_id(id, 0x100 + idx), intersect(c.inset(-gap / 2, 0), hit_bounds),
                                is_selected, false);
+            accessibility_node(sub_id(id, 0x100 + idx), c, AccessibleRole::page_tab,
+                              labels[idx], {}, false, is_selected);
             if (it.hovered) {
                 cursor = wl::Cursor::pointer;
             }
@@ -431,6 +441,7 @@ namespace libliui::ui {
         if (it.clicked) {
             on = !on;
         }
+        accessibility_node(id, r, AccessibleRole::switch_control, {}, {}, on);
         const float k = std::clamp(spring(id, on ? 1 : 0, 220, 0.12f), 0.f, 1.f);
         const auto [hot, down] = feel(sub_id(id, 1), it);
         p_->rect(r, t.text.with_alpha(0.16f + 0.06f * hot).mix(t.accent, k), t.round(r.h));
@@ -567,6 +578,7 @@ namespace libliui::ui {
     }
 
     void Ui::label(Rect r, std::string_view s, const TextStyle &style, Align align) {
+        accessibility_node(0, r, AccessibleRole::label, s);
         p_->text_in(r, s, style, align);
     }
 
@@ -606,6 +618,7 @@ namespace libliui::ui {
             p_->text_in({r.x, r.y + static_cast<float>(i) * line_height, r.w, line_height}, text,
                         style, options.align);
         }
+        accessibility_node(0, r, AccessibleRole::label, s);
         return result;
     }
 

@@ -18,6 +18,7 @@
 #include "ui/motion.hpp"
 #include "ui/measure.hpp"
 #include "ui/painter.hpp"
+#include "ui/accessibility.hpp"
 #include "ui/text_edit.hpp"
 #include "ui/theme.hpp"
 #include "wl/input.hpp"
@@ -169,6 +170,22 @@ namespace libliui::ui {
         const Theme &theme() const {
             return *theme_;
         }
+        void set_accessibility_enabled(bool enabled) {
+            accessibility_enabled_ = enabled;
+            if (!enabled) {
+                accessible_nodes_.clear();
+            }
+        }
+        bool accessibility_enabled() const {
+            return accessibility_enabled_;
+        }
+        const std::vector<AccessibleNode> &accessibility() const {
+            return accessible_nodes_;
+        }
+        void accessibility_node(Id id, Rect rect, AccessibleRole role,
+                                std::string_view name, std::string_view value = {},
+                                bool checked = false, bool selected = false,
+                                bool disabled_override = false);
         // Widgets drawn until it is set back use t (the stage lit by the cover); returns the theme to restore.
         const Theme &use_theme(const Theme &t) {
             const Theme &old = *theme_;
@@ -611,6 +628,8 @@ namespace libliui::ui {
         };
         std::vector<Focusable> focusables_;
         std::vector<Focusable> prev_focusables_;
+        std::vector<AccessibleNode> accessible_nodes_;
+        bool accessibility_enabled_ = false;
         bool focus_visible_ = false;
         bool activate_pending_ = false;
         Id activate_by_id_ = 0;

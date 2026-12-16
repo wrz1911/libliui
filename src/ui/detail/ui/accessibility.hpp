@@ -1,0 +1,46 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "ui/painter.hpp"
+
+namespace libliui::ui {
+
+enum class AccessibleRole : std::uint8_t {
+    generic,
+    label,
+    button,
+    link,
+    toggle_button,
+    check_box,
+    switch_control,
+    slider,
+    text_field,
+    text_area,
+    password_text,
+    page_tab_list,
+    page_tab,
+    radio_button,
+    menu,
+    menu_item,
+    dialog,
+};
+
+struct AccessibleNode {
+    std::uint64_t id = 0;
+    AccessibleRole role = AccessibleRole::generic;
+    std::string name;
+    std::string value;
+    Rect rect;
+    bool focused = false;
+    bool focus_visible = false;
+    bool disabled = false;
+    bool focusable = false;
+    bool checked = false;
+    bool selected = false;
+};
+
+const char *accessible_role_name(AccessibleRole role);
+
+} // namespace libliui::ui

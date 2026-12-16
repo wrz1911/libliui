@@ -65,7 +65,14 @@
   sd-bus 连接到现有 Loop，匹配 portal 的 `SettingChanged`（ssv），仅对
   `org.freedesktop.appearance` 的 reduced-motion/contrast 变化回调；预览回调
   重建明暗主题并请求重绘；重复值与无关 key 被忽略；
-- [ ] 屏幕阅读器/AT-SPI 桥接（当前未覆盖）。
+- [x] 无障碍语义节点基础：`Ui::set_accessibility_enabled` 启用逐帧
+  `AccessibleNode`（id、角色、名称、值、矩形、focused/focus-visible、
+  disabled、focusable、checked/selected），角色名按 AT-SPI 风格映射；
+  覆盖 button/icon_button/label/label_block/chip/link/toggle/slider/
+  text_box/text_area/tabs（tab list + tab）/menu 容器与菜单项，secret
+  文本不暴露 value；
+- [ ] AT-SPI D-Bus 桥接与结构/焦点事件；当前节点为平坦列表，segmented
+  与对话框容器等语义尚未接入（当前未覆盖）。
 
 ## 3. 输入状态
 

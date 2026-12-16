@@ -100,8 +100,8 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：`libliui_ui` 公开 API/ABI、完整本地化基础（locale/消息目录/复数/格式化）、
-  可选模块、Windows。
+- 尚未完成：`libliui_ui` 公开 API/ABI、AT-SPI 桥接、完整本地化基础
+  （locale/消息目录/复数/格式化）、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 
@@ -165,6 +165,8 @@
 - popover 可启用焦点陷阱：`set_popover(..., focus_trap=true)` 后浮层内控件
   进入键盘焦点链，Tab 循环、Enter/Space 激活，关闭时恢复原焦点；
 - 菜单、popover、模态关闭后均恢复打开前焦点与焦点可见性；
+- 内部无障碍语义：可选的逐帧语义节点（按钮、标签、输入、开关、滑块、
+  chip、link、tabs 与菜单项的角色、名称、值、焦点与状态）；AT-SPI 桥接待补；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
   选择逻辑段落；

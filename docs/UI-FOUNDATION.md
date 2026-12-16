@@ -379,6 +379,12 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    HiDPI/输入测试可重复。
 8. **调试能力**：重叠/溢出检测、`Ui::debug_layout`/`Ui::debug_scroll`
    调试覆盖层、可记录的渲染统计。
+9. **无障碍语义节点**：`Ui::set_accessibility_enabled(true)` 后每帧生成
+   `AccessibleNode` 平坦列表（id、AT-SPI 风格角色名、名称、值、矩形、
+   focused/focus-visible、disabled、focusable、checked/selected），覆盖
+   按钮/图标按钮/标签/文本块/chip/link/toggle/slider/text_box/text_area/
+   tabs 与菜单；secret 文本不暴露值；当前未接 AT-SPI 桥接、层级或
+   segmented/对话框容器等语义。
 
 ## 11. 当前边界
 

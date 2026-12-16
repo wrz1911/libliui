@@ -518,6 +518,23 @@
   ui.measure 覆盖 visual_edge LTR/RTL/混合/空文本，以及
   聚焦文本域中 base RTL 混合行与 RTL 行之间的 Right/Left 跨行 IME cursor
   字节；纯 LTR 多行测试继续通过。CTest 仍 dev 16 项、static 18 项。
+- 2026-12-16：无障碍语义节点基础：新增 accessibility.hpp
+  （AccessibleRole/AccessibleNode/accessible_role_name）；Ui 提供
+  set_accessibility_enabled/accessibility 与 accessibility_node。启用后
+  begin 清空节点，widget 调用注册 id、角色、名称、值、矩形与
+  focused/focus-visible/disabled/focusable/checked/selected 状态。接入
+  button/icon_button/chip/link/toggle/slider/text_box（secret 用
+  password_text 且不暴露 value）/text_area/label/label_block/tabs
+  （page tab list + 显示的 page tab）/menu 容器与菜单项（label-only 作为
+  label）。角色名按 AT-SPI 风格（push button、toggle button、entry、
+  text、password text、page tab list、menu item 等）。新增
+  tests/ui/test_accessibility.cpp 与 ui.accessibility target，覆盖 opt-in、
+  各控件名称/值/状态、secret 值隐藏与角色名映射；CTest 改为 dev 17 项、
+  static 19 项。当前为平坦节点表，无父子层级、segmented 与对话框容器语义，
+  尚未接 AT-SPI D-Bus。调研记录：Core AAM 与 at-spi2-core 的角色映射
+  （switch→toggle button、单行文本 entry、多行文本 text、password text）
+  （https://www.w3.org/TR/core-aam-1.2/ ，
+  https://www.w3.org/TR/2022/WD-core-aam-1.2-20220517/#6 ）。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
