@@ -216,6 +216,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   在排版时自动应用；布局测试验证 12×12 条目会提升为 28×28；
 - `layout::focus_move` 提供几何焦点导航：next/previous 按结果顺序循环，方向键
   选择方向上最近的矩形并优先交叉轴重叠者；
+- `layout::place_floating` 提供浮层定位：优先下方、空间不足时翻到上方、沿
+  交叉轴平移并夹在 bounds 内，期望尺寸超过 bounds 时收缩；tooltip 和新的
+  锚点式 `Ui::set_popover(anchor, desired, ...)` 使用它，窗口安全边距为 8px；
 - 测试覆盖：换行、窄宽容器、grow/shrink、约束、padding、溢出、列方向、
   grow 后换行、交叉轴对齐、自适应网格/固定列数/行高、碰撞检测和
   1x/1.25x/1.5x/2x 吸附、最小命中目标与焦点导航几何。

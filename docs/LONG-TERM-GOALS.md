@@ -62,7 +62,10 @@
 - [x] 嵌套滚动对滚轮/触控板的逐层传播：按层与深度选择最内层可滚动容器，
   到达边界后向父容器冒泡（触控屏滚动仍属输入待办）；
 - [ ] 部分被裁剪焦点环/控件的精确处理；
-- [ ] popover/tooltip 的视口约束、定位与关闭恢复统一；
+- [x] popover/tooltip 的视口约束与定位：共享 `layout::place_floating`
+  （preferred flip、跨轴平移、边界 clamp、超出时收缩）；tooltip 与
+  `Ui::set_popover(anchor, desired, ...)` 使用；
+- [ ] popover/menu 关闭后的焦点恢复统一；
 - [ ] 浮层焦点陷阱与滚动调试工具。
 
 ## 6. 窗口与 HiDPI

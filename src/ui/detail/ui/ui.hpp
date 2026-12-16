@@ -373,6 +373,11 @@ namespace libliui::ui {
             popover_ = std::move(body);
             popover_interactive_ = interactive;
         }
+        // Places the popover next to anchor using layout::place_floating (flip,
+        // slide and clamp inside the window with an 8px safe margin).
+        void set_popover(Rect anchor, Size desired,
+                         std::move_only_function<void(Ui &, Rect)> body,
+                         bool interactive = true, float gap = 8.0f);
         // Keeps keyboard focus on id even when another widget inside an associated popover was pressed this frame.
         void keep_focus(Id id) {
             focus = id;

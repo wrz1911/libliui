@@ -68,6 +68,7 @@
 - [x] 多击状态：click count 1–4、三击全选/当前显示行、四击逻辑段落；
 - [x] 拖拽阈值：记录按下位置与最大位移，超过阈值时 `dragged` 且不合成点击；
 - [x] 嵌套滚动滚轮/触控板路由：按层与深度选目标，边界向父容器冒泡；
+- [x] 浮层定位辅助与 tooltip/popover 视口约束：翻转、平移、clamp、收缩；
 - [x] 文本语义第一批：libunibreak UAX #29 grapheme 边界接入 TextEdit 移动/删除；
 - [x] grapheme 命中与选择：鼠标命中吸附最近边界，选词扩展到完整 grapheme；
 - [x] grapheme 边界缓存：线程局部单条内容缓存（≤64 KiB），内容变化自动失效；

@@ -427,6 +427,27 @@ int main() {
               near(auto_hit_grid_measured_result.rects[0].h, 28.0f),
           "measured grid enforces automatic hit target");
 
+    const Rect floater =
+        place_floating(Rect{150, 100, 100, 30}, Size{120, 40}, Rect{0, 0, 400, 300});
+    check(near(floater.x, 140.0f) && near(floater.y, 138.0f) &&
+              near(floater.w, 120.0f) && near(floater.h, 40.0f),
+          "floating placement prefers below");
+    const Rect floater_flipped =
+        place_floating(Rect{150, 260, 100, 30}, Size{120, 40}, Rect{0, 0, 400, 300});
+    check(near(floater_flipped.y, 212.0f), "floating placement flips above");
+    const Rect floater_above =
+        place_floating(Rect{150, 10, 100, 30}, Size{120, 40}, Rect{0, 0, 400, 300}, 8.0f, false);
+    check(near(floater_above.y, 48.0f), "floating placement flips below");
+    const Rect floater_shifted =
+        place_floating(Rect{0, 100, 20, 20}, Size{100, 30}, Rect{0, 0, 400, 300});
+    check(near(floater_shifted.x, 0.0f) && near(floater_shifted.w, 100.0f),
+          "floating placement slides inside bounds");
+    const Rect floater_clamped =
+        place_floating(Rect{0, 0, 20, 20}, Size{500, 400}, Rect{10, 20, 100, 80}, 8.0f, true);
+    check(near(floater_clamped.x, 10.0f) && near(floater_clamped.y, 20.0f) &&
+              near(floater_clamped.w, 100.0f) && near(floater_clamped.h, 80.0f),
+          "floating placement shrinks and clamps to bounds");
+
     check(overlaps(Rect{0, 0, 10, 10}, Rect{9, 9, 10, 10}), "overlap detection");
     check(!overlaps(Rect{0, 0, 10, 10}, Rect{10, 0, 10, 10}), "touching edges are not overlap");
     const std::vector<Rect> colliding{Rect{0, 0, 10, 10}, Rect{20, 0, 10, 10}, Rect{5, 5, 10, 10}};

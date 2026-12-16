@@ -455,6 +455,24 @@ int main() {
           "text box consumes Enter before default button");
     typing_ui.end();
 
+    Ui floating_ui;
+    FrameInput floating_input;
+    Rect placed_popover{};
+    bool popover_seen = false;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    floating_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, floating_input);
+    floating_ui.set_popover(
+        Rect{180, 260, 40, 30}, Size{100, 60},
+        [&](Ui &, Rect r) {
+            placed_popover = r;
+            popover_seen = true;
+        });
+    floating_ui.end();
+    check(popover_seen && near(placed_popover.x, 150.0f) &&
+              near(placed_popover.y, 192.0f) && near(placed_popover.w, 100.0f) &&
+              near(placed_popover.h, 60.0f),
+          "anchor popover uses viewport placement");
+
     if (failures != 0) {
         return 1;
     }

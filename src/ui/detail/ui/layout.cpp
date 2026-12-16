@@ -511,6 +511,34 @@ Result grid_measured(Rect bounds, std::span<MeasuredItem> inputs, const GridOpti
     return grid(bounds, resolved, options);
 }
 
+Rect place_floating(Rect anchor, Size desired, Rect bounds, float gap, bool prefer_below) {
+    const float bounds_width = non_negative(bounds.w);
+    const float bounds_height = non_negative(bounds.h);
+    const Rect area{bounds.x, bounds.y, bounds_width, bounds_height};
+    const float width = std::min(non_negative(desired.width), bounds_width);
+    const float height = std::min(non_negative(desired.height), bounds_height);
+    const float spacing = non_negative(gap);
+    const float x = std::clamp(anchor.x + (anchor.w - width) * 0.5f, area.x,
+                               area.x + bounds_width - width);
+    const float below = anchor.bottom() + spacing;
+    const float above = anchor.y - spacing - height;
+    const bool below_fits = below >= area.y && below + height <= area.bottom() + epsilon;
+    const bool above_fits = above >= area.y - epsilon && above + height <= area.bottom() + epsilon;
+
+    float y = 0.0f;
+    if (prefer_below ? below_fits : above_fits) {
+        y = prefer_below ? below : above;
+    } else if (prefer_below ? above_fits : below_fits) {
+        y = prefer_below ? above : below;
+    } else {
+        const float below_room = area.bottom() - anchor.bottom() - spacing;
+        const float above_room = anchor.y - area.y - spacing;
+        y = below_room >= above_room ? below : above;
+        y = std::clamp(y, area.y, area.bottom() - height);
+    }
+    return Rect{x, y, width, height};
+}
+
 bool overlaps(Rect a, Rect b, float epsilon_value) {
     const float tol = non_negative(epsilon_value);
     return std::min(a.right(), b.right()) - std::max(a.x, b.x) > tol &&

@@ -213,6 +213,15 @@
   https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/xdg-activation/xdg-activation-v1.xml
   。KWin 虚拟会话用 WAYLAND_DEBUG 确认新 app id 的 xdg_toplevel.set_app_id
   与 xdg_activation_v1.activate 请求；C ABI 补非法参数检查。ctest 9/9。
+- 2026-12-16：浮层定位：`layout::place_floating` 优先下方/上方、失败翻转、
+  跨轴平移、视口 clamp、超大收缩；tooltip 与锚点式 `Ui::set_popover` 使用。
+  调研结论：tooltip/popover 常用策略是先放首选侧，放不下翻转，再沿交叉轴
+  滑入视口并保留边距；Wayland xdg_positioner 也采用 flip/slide/resize。
+  来源：
+  https://developer.chrome.com/docs/modern-web-guidance/guides/ui-atoms/position-aware-tooltips
+  与 xdg_positioner 文档
+  https://wayland.app/protocols/xdg-shell#xdg_positioner。ui.layout 补下方/
+  翻转/平移/收缩测试，ui.focus 补锚点 popover 定位测试。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

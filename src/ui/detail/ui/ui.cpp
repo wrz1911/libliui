@@ -235,6 +235,15 @@ namespace libliui::ui {
         wheel_target_ = target;
     }
 
+    void Ui::set_popover(Rect anchor, Size desired,
+                         std::move_only_function<void(Ui &, Rect)> body,
+                         bool interactive, float gap) {
+        const Rect bounds{8.0f, 8.0f, std::max(0.0f, width - 16.0f),
+                          std::max(0.0f, height - 16.0f)};
+        set_popover(layout::place_floating(anchor, desired, bounds, gap, true),
+                    std::move(body), interactive);
+    }
+
     void Ui::draw_focus_ring() {
         if (!focus_visible_ || focus == 0 || modal_open() || menu_open() || layer_ != Layer::base) {
             return;
@@ -1400,17 +1409,22 @@ namespace libliui::ui {
         tip_seen_ = now;
         const Theme &t = *theme_;
         const TextStyle st = t.style(type::caption, t.text);
-        const float target_w = std::ceil(p_->measure(tip_shown_.text, st)) + 20, h = 28;
+        const float desired_w = std::ceil(p_->measure(tip_shown_.text, st)) + 20;
         const Rect &a = tip_shown_.anchor;
-        const bool below = a.bottom() + 8 + h <= height - 8;
-        const float target_x = std::clamp(a.x + (a.w - target_w) / 2, 8.f, std::max(8.f, width - 8 - target_w));
-        const float target_y = below ? a.bottom() + 8 : a.y - 8 - h;
+        const Rect safe{8.0f, 8.0f, std::max(0.0f, width - 16.0f),
+                        std::max(0.0f, height - 16.0f)};
+        const Rect placed =
+            layout::place_floating(a, Size{desired_w, 28.0f}, safe, 8.0f, true);
+        const bool below = placed.y >= a.bottom();
         const float glide_ms = tip_was_shown_ ? 140.f : 0.f;
-        const float w = spring(id("tip-w"), target_w, glide_ms);
-        const float x = std::clamp(spring(id("tip-x"), target_x, glide_ms), 8.f, std::max(8.f, width - 8 - w));
-        const float y = spring(id("tip-y"), target_y, glide_ms) + (below ? -4.f : 4.f) * (1 - shown);
+        const float w = spring(id("tip-w"), placed.w, glide_ms);
+        const float x = std::clamp(spring(id("tip-x"), placed.x, glide_ms), 8.f,
+                                   std::max(8.f, width - 8 - w));
+        const float y = std::clamp(spring(id("tip-y"), placed.y, glide_ms) +
+                                       (below ? -4.f : 4.f) * (1 - shown),
+                                   8.f, std::max(8.f, height - 8 - placed.h));
         tip_was_shown_ = true;
-        const Rect r{std::round(x), std::round(y), std::round(w), h};
+        const Rect r{std::round(x), std::round(y), std::round(w), placed.h};
         p_->set_alpha(shown);
         p_->shadow({r.x, r.y + 3, r.w, r.h}, t.radius_s(), 12, t.shadow.with_alpha(0.6f));
         p_->shadow({r.x, r.y + 1, r.w, r.h}, t.radius_s(), 4, t.shadow.with_alpha(0.35f));

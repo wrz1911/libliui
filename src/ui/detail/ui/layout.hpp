@@ -180,6 +180,15 @@ Result grid(Rect bounds, std::span<const Item> items, const GridOptions &options
  */
 Result grid_measured(Rect bounds, std::span<MeasuredItem> items, const GridOptions &options = {});
 
+/*
+ * Places a floating box next to an anchor. Prefers below/above, flips to the
+ * opposite side when the preferred side does not fit, shrinks to the bounds if
+ * oversized, and slides/clamps inside the bounds. Pass an already-inset bounds
+ * rect when a viewport margin is wanted.
+ */
+Rect place_floating(Rect anchor, Size desired, Rect bounds, float gap = 8.0f,
+                    bool prefer_below = true);
+
 bool overlaps(Rect a, Rect b, float epsilon = 0.0001f);
 std::optional<std::pair<std::size_t, std::size_t>>
 find_overlap(std::span<const Rect> rects, float epsilon = 0.0001f);
