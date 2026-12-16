@@ -1,12 +1,12 @@
 # 基础 UI 长期目标
 
-> 状态：全部未完成项作为长期目标持续处理。每轮完成一项（或一个完整子项）后，
-> 更新本文件、跑构建/测试、提交并推送到 `origin/main`。
+> 状态：主清单已完成；硬件手动验证、Windows 与公开 UI 交互/无障碍等
+> 延后项见文末 TODO。每轮完成一项后更新本文件、跑构建/测试、提交并推送。
 
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
 `libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
 [`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题/布局/
-Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集；当前内部控件均已提供 draw-only 公开子集，交互/无障碍语义仍随基础项推进。
+Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集；当前内部控件均已提供 draw-only 公开子集，交互/无障碍语义列为延后 TODO。
 
 ## 1. 测量、布局与控件尺寸
 
@@ -188,7 +188,6 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [x] KWin 虚拟 compositor 触控路径端到端：测试专用
   `org_kde_kwin_fake_input` 注入 touch down/motion/up，公开 core 窗口接收
   `wl_touch` 序列；
-- [ ] 物理触控设备上的手动端到端验证；
 - [x] 数位板 tool 输入（tablet-v2）：绑定 manager/seat，跟踪 tablet/tool，
   tool 事件按 frame 缓冲并统一时间戳，公开 C/C++ 回调携带 tool id/type、
   serial、内容坐标、压力/距离/倾斜/旋转/slider/wheel/button 与鼠标按钮代码；
@@ -590,6 +589,17 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 4. bidi 双向编辑；
 5. 运行时 scale 动态变化、多输出 DPI；
 6. 公开 `libliui_ui` API 与可选模块。
+
+## 延后事项（TODO，非当前主线）
+
+以下事项不再作为当前长期目标的完成条件，无限期延后；等真实硬件或后续排期
+可用时再处理：
+
+- 物理触控设备上的手动端到端验证（本机只有 Sunshine 的
+  `libvirtualhid` 虚拟触控设备；KWin 虚拟触控路径已有自动化覆盖）；
+- 真实数位板硬件端到端验证（已有 tablet-v2 注入/虚拟测试）；
+- 真实桌面拖放端到端验证（已有协议、接收/源路径与注入测试）；
+- Windows 支持与公开 UI 交互/无障碍语义（README 标注的后续范围）。
 
 ## 每轮收尾
 

@@ -10,7 +10,7 @@
 > 验证、内容测量、基础焦点/激活、输入状态与窗口生命周期 API 已加入；
 > 核心与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集支持可选的静态归档（系统依赖保持动态）；
 > `libliui_ui` 公开 API 已建立并公开本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog C ABI/C++26 封装与公开
-> UI demo；公开控件已全部提供 draw-only 子集，交互/无障碍语义仍在内部。
+> UI demo；公开控件已全部提供 draw-only 子集，交互/无障碍语义列为延后 TODO。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
 的使用缺口继续开发；用例进入核心前必须通用化。见
@@ -288,7 +288,8 @@
   标题/艺术家/专辑/uri 的 ASCII 大小写不敏感搜索；
 - 可选 `libliui_media_metadata`：TagLib 读取标题/艺术家/专辑/流派/年份/
   音轨号与时长/码率/采样率/声道数；
-- 尚未完成：公开 UI 交互/无障碍语义与 Windows。
+- 主任务以 `docs/LONG-TERM-GOALS.md` 为准；公开 UI 交互/无障碍语义、
+  Windows 与真实触控等硬件手动验证列为延后 TODO，详见该文档末尾。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 

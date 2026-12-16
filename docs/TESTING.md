@@ -814,7 +814,7 @@ tests/integration/touch_wayland.sh build
   [`NOTICE.md`](../NOTICE.md) 与
   [`licenses/LGPL-2.1-or-later.txt`](../licenses/LGPL-2.1-or-later.txt)；
 - 该测试验证的是 KWin compositor 的触控路由，不等于物理触控设备的手动
-  验证。
+  验证；物理触控手动验证现列为无限期延后 TODO。
 
 ## 25. KWin 虚拟 compositor pointer lock/confine 端到端（2026-12-17）
 

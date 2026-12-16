@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：用户要求把物理触控等硬件手动验证只列为 TODO、无限期延后，
+  不作为主要任务；已从 `docs/LONG-TERM-GOALS.md` 主清单移出并在末尾
+  “延后事项（TODO，非当前主线）”列出物理触控/真实数位板/DnD/Windows/
+  公开 UI 交互无障碍；长期目标主清单清零，goal 标记完成，触控不再排期。
 - 2026-12-17：ICC 成功路径与 compositor 兼容：Weston 15.0.1（Wayland
   嵌套 + GL/lcms + color-management=true）以有效 sRGB ICC profile 通过
   `set_color_icc`，回调 `color mode=5 applied`。为通过严格 compositor：
