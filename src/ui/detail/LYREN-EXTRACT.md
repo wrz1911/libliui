@@ -49,6 +49,12 @@ Light=Paper / Dark=Obsidian 两套内置主题。
 - 目标 `libliui_ui_internal` 链接 `libliui_core_internal`，链接进
   `libliui_core_internal` 的图标系统已恢复。
 
+### libliui 新增的 UI 基础
+
+- `ui/layout.hpp/.cpp`：本项目新增的通用流式布局/约束/碰撞检测/像素吸附，
+  不属于 Lyren 提取代码；
+- `ui.layout` 测试与 HiDPI 基础测试也是本项目新增。
+
 ## 未提取/后续事项
 
 - Lyren 的 `ui/shortcuts.*` 播放器动作表、可配置动作展示和搜索别名表没有

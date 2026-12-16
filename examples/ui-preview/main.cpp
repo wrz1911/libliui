@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -19,6 +20,7 @@
 #include "text/atlas.hpp"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
+#include "ui/layout.hpp"
 #include "ui/painter.hpp"
 #include "ui/theme.hpp"
 #include "ui/ui.hpp"
@@ -39,6 +41,8 @@ using ui::TextStyle;
 using ui::Theme;
 using ui::Ui;
 
+namespace layout = libliui::ui::layout;
+
 struct PanelState {
     std::string name;
     std::string notes;
@@ -57,7 +61,6 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
     ui.label({panel.x + 24, panel.y + 50, panel.w - 48, 38}, "通用控件", theme.style(ui::type::display, theme.accent));
 
     Rect r{panel.x + 24, panel.y + 100, panel.w - 48, panel.h - 124};
-    Rect buttons = ui::cut_top(r, 40);
     struct ButtonSpec {
         const char *label;
         ButtonKind kind;
@@ -68,11 +71,20 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
         {"重置", ButtonKind::ghost},
         {"应用", ButtonKind::tonal},
     };
-    for (const auto &spec : button_specs) {
-        const Rect button = ui::cut_left(buttons, 88.0f);
-        (void)ui.button(ui.id(spec.label), button, spec.label, spec.kind);
-        buttons.x += 8.0f;
-        buttons.w = std::max(0.0f, buttons.w - 8.0f);
+    const Rect buttons_area = ui::cut_top(r, 40);
+    const std::array<layout::Item, std::size(button_specs)> button_items{{
+        {.width = 88.0f, .height = 40.0f},
+        {.width = 88.0f, .height = 40.0f},
+        {.width = 88.0f, .height = 40.0f},
+        {.width = 88.0f, .height = 40.0f},
+    }};
+    const layout::Result button_row = layout::flow(
+        buttons_area,
+        button_items,
+        layout::FlowOptions{.wrap = true, .gap = 8.0f, .cross_gap = 8.0f});
+    for (std::size_t i = 0; i < std::size(button_specs); ++i) {
+        (void)ui.button(ui.id(button_specs[i].label), button_row.rects[i], button_specs[i].label,
+                        button_specs[i].kind);
     }
 
     Rect row = ui::cut_top(r, 42);

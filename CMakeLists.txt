@@ -213,6 +213,7 @@ target_compile_options(libliui_core PRIVATE
 # libliui_ui target/ABI will wrap this once the generic API is settled.
 add_library(libliui_ui_internal STATIC
     src/ui/detail/ui/frames.cpp
+    src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/motion.cpp
     src/ui/detail/ui/shortcuts.cpp
     src/ui/detail/ui/text_box.cpp

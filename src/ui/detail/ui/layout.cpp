@@ -1,0 +1,312 @@
+#include "ui/layout.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace libliui::ui::layout {
+
+namespace {
+
+constexpr float epsilon = 1e-4f;
+
+float non_negative(float value) noexcept {
+    return std::isfinite(value) && value > 0.0f ? value : 0.0f;
+}
+
+float bounded_min(float value) noexcept {
+    return non_negative(value);
+}
+
+float bounded_max(float value) noexcept {
+    if (std::isnan(value) || value == unbounded) {
+        return unbounded;
+    }
+    return non_negative(value);
+}
+
+float clamp_size(float preferred, float minimum, float maximum) noexcept {
+    preferred = non_negative(preferred);
+    minimum = bounded_min(minimum);
+    maximum = bounded_max(maximum);
+    if (maximum < minimum) {
+        maximum = minimum;
+    }
+    return std::clamp(preferred, minimum, maximum);
+}
+
+struct AxisItem {
+    std::size_t index = 0;
+    float main = 0;
+    float cross = 0;
+    float min_main = 0;
+    float max_main = unbounded;
+    float min_cross = 0;
+    float max_cross = unbounded;
+    float grow = 0;
+    float shrink = 0;
+};
+
+struct Line {
+    std::vector<AxisItem> items;
+    float main = 0;
+};
+
+std::vector<Line> build_lines(std::span<const AxisItem> items,
+                              float available_main,
+                              float gap,
+                              bool wrap) {
+    std::vector<Line> lines;
+    Line current;
+    float current_main = 0;
+
+    for (const AxisItem &item : items) {
+        const float needed =
+            current.items.empty() ? item.main : current_main + gap + item.main;
+        if (wrap && !current.items.empty() && needed > available_main + epsilon) {
+            lines.push_back(std::move(current));
+            current = {};
+            current_main = 0;
+        }
+        if (!current.items.empty()) {
+            current_main += gap;
+        }
+        current_main += item.main;
+        current.items.push_back(item);
+    }
+    if (!current.items.empty()) {
+        lines.push_back(std::move(current));
+    }
+
+    for (Line &line : lines) {
+        line.main = 0;
+        for (std::size_t i = 0; i < line.items.size(); ++i) {
+            if (i != 0) {
+                line.main += gap;
+            }
+            line.main += line.items[i].main;
+        }
+    }
+    return lines;
+}
+
+void reduce_to_fit(std::vector<AxisItem> &items, float &total, float available, float gap) {
+    while (total > available + epsilon) {
+        float weight_sum = 0;
+        for (const AxisItem &item : items) {
+            if (item.shrink > 0 && item.main > item.min_main + epsilon) {
+                weight_sum += item.shrink;
+            }
+        }
+        if (weight_sum <= 0) {
+            break;
+        }
+        const float deficit = total - available;
+        float removed = 0;
+        for (AxisItem &item : items) {
+            if (item.shrink <= 0 || item.main <= item.min_main + epsilon) {
+                continue;
+            }
+            const float capacity = item.main - item.min_main;
+            const float take = std::min(capacity, deficit * (item.shrink / weight_sum));
+            item.main -= take;
+            removed += take;
+        }
+        if (removed <= epsilon) {
+            break;
+        }
+        total = 0;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (i != 0) {
+                total += gap;
+            }
+            total += items[i].main;
+        }
+    }
+}
+
+void grow_to_fill(std::vector<AxisItem> &items, float &total, float available, float gap) {
+    while (total < available - epsilon) {
+        float weight_sum = 0;
+        for (const AxisItem &item : items) {
+            if (item.grow > 0 && item.main < item.max_main - epsilon) {
+                weight_sum += item.grow;
+            }
+        }
+        if (weight_sum <= 0) {
+            break;
+        }
+        const float extra = available - total;
+        float added = 0;
+        for (AxisItem &item : items) {
+            if (item.grow <= 0 || item.main >= item.max_main - epsilon) {
+                continue;
+            }
+            const float capacity = item.max_main - item.main;
+            const float share = extra * (item.grow / weight_sum);
+            const float take = std::min(capacity, share);
+            item.main += take;
+            added += take;
+        }
+        if (added <= epsilon) {
+            break;
+        }
+        total = 0;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (i != 0) {
+                total += gap;
+            }
+            total += items[i].main;
+        }
+    }
+}
+
+float finite_padding(float value) noexcept {
+    return non_negative(value);
+}
+
+} // namespace
+
+Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &options) {
+    Result result;
+    result.rects.resize(inputs.size());
+
+    const Insets padding{
+        finite_padding(options.padding.left),
+        finite_padding(options.padding.top),
+        finite_padding(options.padding.right),
+        finite_padding(options.padding.bottom),
+    };
+    const float width = non_negative(bounds.w);
+    const float height = non_negative(bounds.h);
+    const bool row = options.direction == Direction::row;
+    const float available_main = row ? std::max(0.0f, width - padding.left - padding.right)
+                                     : std::max(0.0f, height - padding.top - padding.bottom);
+    const float available_cross = row ? std::max(0.0f, height - padding.top - padding.bottom)
+                                      : std::max(0.0f, width - padding.left - padding.right);
+    const float gap = non_negative(options.gap);
+    const float cross_gap = non_negative(options.cross_gap);
+    const float origin_main = row ? bounds.x + padding.left : bounds.y + padding.top;
+    const float origin_cross = row ? bounds.y + padding.top : bounds.x + padding.left;
+
+    std::vector<AxisItem> items;
+    items.reserve(inputs.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        const Item &source = inputs[i];
+        const float preferred_main = row ? source.width : source.height;
+        const float preferred_cross = row ? source.height : source.width;
+        const float min_main = row ? source.min_width : source.min_height;
+        const float max_main = row ? source.max_width : source.max_height;
+        const float min_cross = row ? source.min_height : source.min_width;
+        const float max_cross = row ? source.max_height : source.max_width;
+        items.push_back(AxisItem{
+            .index = i,
+            .main = clamp_size(preferred_main, min_main, max_main),
+            .cross = clamp_size(preferred_cross, min_cross, max_cross),
+            .min_main = bounded_min(min_main),
+            .max_main = bounded_max(max_main),
+            .min_cross = bounded_min(min_cross),
+            .max_cross = bounded_max(max_cross),
+            .grow = non_negative(source.grow),
+            .shrink = non_negative(source.shrink),
+        });
+    }
+
+    std::vector<Line> lines = build_lines(items, available_main, gap, options.wrap);
+    float cross_cursor = origin_cross;
+    float content_main = 0;
+    float content_cross = 0;
+
+    for (std::size_t line_index = 0; line_index < lines.size(); ++line_index) {
+        Line &line = lines[line_index];
+        float line_main = line.main;
+        reduce_to_fit(line.items, line_main, available_main, gap);
+        grow_to_fill(line.items, line_main, available_main, gap);
+        if (line_main > available_main + epsilon) {
+            result.overflow = true;
+        }
+        content_main = std::max(content_main, line_main);
+
+        float line_cross = 0;
+        for (const AxisItem &item : line.items) {
+            line_cross = std::max(line_cross, item.cross);
+        }
+        if (options.stretch) {
+            for (AxisItem &item : line.items) {
+                item.cross = std::min(line_cross, item.max_cross);
+                item.cross = std::max(item.cross, item.min_cross);
+            }
+        }
+
+        if (line_index != 0) {
+            cross_cursor += cross_gap;
+        }
+
+        float main_cursor = origin_main;
+        for (std::size_t i = 0; i < line.items.size(); ++i) {
+            AxisItem &item = line.items[i];
+            if (i != 0) {
+                main_cursor += gap;
+            }
+            Rect rect{};
+            if (row) {
+                rect = Rect{main_cursor, cross_cursor, item.main, item.cross};
+            } else {
+                rect = Rect{cross_cursor, main_cursor, item.cross, item.main};
+            }
+            result.rects[item.index] = rect;
+            main_cursor += item.main;
+        }
+        content_cross += line_cross;
+        cross_cursor += line_cross;
+    }
+
+    if (content_cross > available_cross + epsilon) {
+        result.overflow = true;
+    }
+    if (row) {
+        result.content_width = content_main;
+        result.content_height = content_cross;
+    } else {
+        result.content_width = content_cross;
+        result.content_height = content_main;
+    }
+
+    if (options.pixel_scale > 0 && std::isfinite(options.pixel_scale)) {
+        for (Rect &rect : result.rects) {
+            rect = snap_to_pixel(rect, options.pixel_scale);
+        }
+    }
+    return result;
+}
+
+bool overlaps(Rect a, Rect b, float epsilon_value) {
+    const float tol = non_negative(epsilon_value);
+    return std::min(a.right(), b.right()) - std::max(a.x, b.x) > tol &&
+           std::min(a.bottom(), b.bottom()) - std::max(a.y, b.y) > tol;
+}
+
+std::optional<std::pair<std::size_t, std::size_t>>
+find_overlap(std::span<const Rect> rects, float epsilon_value) {
+    for (std::size_t i = 0; i < rects.size(); ++i) {
+        for (std::size_t j = i + 1; j < rects.size(); ++j) {
+            if (overlaps(rects[i], rects[j], epsilon_value)) {
+                return std::pair{i, j};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+Rect snap_to_pixel(Rect rect, float scale) {
+    if (!(scale > 0) || !std::isfinite(scale)) {
+        return rect;
+    }
+    const float x0 = std::round(rect.x * scale) / scale;
+    const float y0 = std::round(rect.y * scale) / scale;
+    const float x1 = std::round((rect.x + rect.w) * scale) / scale;
+    const float y1 = std::round((rect.y + rect.h) * scale) / scale;
+    return Rect{x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+}
+
+} // namespace libliui::ui::layout

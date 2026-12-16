@@ -1,0 +1,89 @@
+# 原生 UI 基础（进行中）
+
+按用户 2026-12-16 的要求，在公开 UI API 变复杂之前，先把原生 GUI 基础做稳：
+HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局，并保证控件不会
+随意挤在一起。下面同时列出 Agent 补充的工程基础项。
+
+## 1. 原生基线
+
+- Wayland 客户端协议、xdg-shell、fractional-scale、viewporter、text-input-v3；
+- Vulkan 1.3 渲染、HarfBuzz + FreeType + Fontconfig 文本；
+- systemd `sd-event` 事件循环；
+- 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 或旧渲染回退。
+
+## 2. HiDPI / 分数缩放
+
+已具备的基础：
+
+- 所有布局坐标使用逻辑像素，渲染缓冲按 compositor 给出的 scale 放大；
+- 支持 `wl_surface.preferred_buffer_scale` 与 `wp_fractional_scale_v1`
+  （scale 以 1/120 为单位，如 1.5x 对应 `preferred_scale(180)`）；
+- 文本、字体图集和图标按物理像素栅格化，`Painter` 在物理坐标下绘制；
+- `layout::snap_to_pixel` 可按物理像素网格对齐矩形边缘；布局测试验证相邻
+  矩形吸附后不重叠；
+- 输入事件统一为窗口内容的逻辑坐标，和布局坐标一致。
+
+本轮实测（KWin 虚拟输出，`Virtual-0` 配置 `scale=1.5`）：
+
+- compositor 下发 `preferred_scale(180)`；
+- 逻辑窗口 1120×680，物理窗口 1680×1020；
+- 截图 1800×1200，窗口边界实测 1680×1020，字体、图标与圆角清晰，无布局重叠。
+
+后续仍需补：
+
+- 运行时 scale 变化时保持布局稳定并重新请求图标/图集缓存；
+- 每输出 DPI 不同的多输出场景；
+- 1 物理像素 hairline 策略；
+- HDR / 非 sRGB 色彩空间和宽色域。
+
+## 3. 布局、碰撞检测与溢出
+
+已实现 `src/ui/detail/ui/layout.*`：
+
+- `layout::flow`：行/列方向，支持 padding、gap、cross gap、自动换行；
+- 每项支持 preferred size、min/max、grow/shrink、交叉轴 stretch；
+- 排版结果按构造方式保证**不重叠**；单项超过可用空间时仍不重叠，并设置
+  `Result::overflow`；
+- `layout::overlaps` 和 `layout::find_overlap` 可独立做碰撞检测；
+- `layout::snap_to_pixel` 做物理像素边界对齐；
+- 测试覆盖：换行、窄宽容器、grow/shrink、约束、padding、溢出、列方向、
+  grow 后换行、碰撞检测和 1x/1.25x/1.5x/2x 吸附。
+
+后续仍需补：
+
+- 网格、对齐/分布、容器查询/breakpoint 语义；
+- 最小命中目标在控件层强制执行（建议桌面 28×28 逻辑像素，触控可选 44×44）；
+- 文本省略、CJK 换行和内容自适应尺寸与布局联动；
+- 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
+
+## 4. 自适应 / 响应式
+
+当前通过 `wrap` + min/max + grow/shrink 实现容器宽度/高度变化时的自动重排，
+测试覆盖多个容器宽度下从单行变为多行、换行后重新分配增长空间，且始终保持
+不重叠并给出溢出标志。后续按奇门/issue 需求增加断点、网格和容器查询，
+不预先冻结公开 API 形状。
+
+## 5. Agent 补充的基础项
+
+1. **最小命中目标与可达性**：控件布局约束至少保证可点击区域不小于设定下限；
+   指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
+2. **焦点导航**：明确的 Tab/Shift-Tab 顺序、焦点可视化、焦点变化不破坏布局
+   和 Id 稳定性。
+3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
+   坐标系；scale 变化后无需重写事件路径。
+4. **动画与减弱动效**：保留 spring/cubic-bezier；遵循主题的 `motion=0` 或
+   系统减弱动效设置，布局与焦点在无动画时保持一致。
+5. **对比度与状态**：hover/press/focus/disabled 状态在 Paper/Obsidian 两套
+   主题中可区分，并提供可扩展 token。
+6. **文本与国际化**：CJK 换行、省略号、裁剪与键盘编辑；布局不以假定的
+   字符宽度定位。
+7. **确定性测试**：逻辑布局无 GPU、可在 headless 下运行；真实 Wayland/
+   HiDPI/输入测试可重复。
+8. **调试能力**：重叠/溢出检测、可选布局调试覆盖层、可记录的渲染统计。
+
+## 6. 当前边界
+
+- 这些能力先落在内部通用实现中，并通过测试/预览验证；
+- 公开 `libliui_ui` ABI 尚未冻结（见 DECISIONS A-22、B-17）；
+- 当前公开稳定边界仍是 core 的窗口、Canvas、输入/IME、cursor、剪贴板和图标
+  接口。

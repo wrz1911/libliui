@@ -1,0 +1,176 @@
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+#include "ui/layout.hpp"
+
+namespace {
+
+using libliui::ui::Rect;
+using namespace libliui::ui::layout;
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+bool near(float a, float b, float epsilon = 0.01f) {
+    return std::abs(a - b) <= epsilon;
+}
+
+bool no_overlap(const Result &result) {
+    return !find_overlap(result.rects).has_value();
+}
+
+Item fixed(float width, float height) {
+    return Item{.width = width, .height = height};
+}
+
+} // namespace
+
+int main() {
+    const Rect bounds{10.0f, 20.0f, 300.0f, 200.0f};
+    const std::vector<Item> buttons{
+        fixed(100, 40), fixed(100, 40), fixed(100, 40), fixed(100, 40),
+    };
+
+    FlowOptions wrap_options;
+    wrap_options.gap = 8.0f;
+    wrap_options.cross_gap = 10.0f;
+    const Result wrapped = flow(bounds, buttons, wrap_options);
+    check(wrapped.rects.size() == buttons.size(), "row wrap returns all items");
+    check(no_overlap(wrapped), "wrapped rows never overlap");
+    check(!wrapped.overflow, "wrapped rows fit the bounds");
+    check(near(wrapped.rects[0].x, 10.0f) && near(wrapped.rects[0].y, 20.0f), "first row position");
+    check(near(wrapped.rects[1].x, 118.0f), "row gap");
+    check(near(wrapped.rects[2].x, 10.0f) && near(wrapped.rects[2].y, 70.0f), "wrap to the next row");
+    check(near(wrapped.rects[3].x, 118.0f), "second row gap");
+
+    // A narrower container produces more rows, still without overlaps.
+    FlowOptions narrow_options = wrap_options;
+    Result narrow;
+    for (float width : {180.0f, 240.0f, 300.0f, 420.0f}) {
+        narrow = flow(Rect{10.0f, 20.0f, width, 400.0f}, buttons, narrow_options);
+        check(no_overlap(narrow), "narrow container has no overlaps");
+    }
+    const Result wide = flow(Rect{10.0f, 20.0f, 520.0f, 400.0f}, buttons, narrow_options);
+    check(near(wide.rects[3].y, wide.rects[0].y), "wide container keeps one row");
+    const Result stacked = flow(Rect{10.0f, 20.0f, 180.0f, 400.0f}, buttons, narrow_options);
+    check(stacked.rects[1].y > stacked.rects[0].y, "narrow container stacks items");
+
+    FlowOptions grow_options;
+    grow_options.gap = 8.0f;
+    const std::vector<Item> grow_items{
+        Item{.width = 100, .height = 40, .grow = 1},
+        Item{.width = 100, .height = 40, .grow = 1},
+    };
+    const Result grown = flow(Rect{0, 0, 500, 100}, grow_items, grow_options);
+    check(no_overlap(grown), "grow layout keeps gaps");
+    check(near(grown.rects[0].w, 246.0f), "first grow share");
+    check(near(grown.rects[1].w, 246.0f), "second grow share");
+    check(near(grown.rects[1].x, 254.0f), "grow layout position");
+
+    FlowOptions shrink_options;
+    shrink_options.gap = 8.0f;
+    shrink_options.wrap = false;
+    const std::vector<Item> shrink_items{
+        Item{.width = 200, .height = 40, .shrink = 1, .min_width = 80},
+        Item{.width = 200, .height = 40, .shrink = 1, .min_width = 80},
+    };
+    const Result shrunk = flow(Rect{0, 0, 250, 100}, shrink_items, shrink_options);
+    check(no_overlap(shrunk), "shrink layout keeps gaps");
+    check(!shrunk.overflow, "shrink reaches the available width");
+    check(near(shrunk.rects[0].w, 121.0f) && near(shrunk.rects[1].w, 121.0f), "shrink shares");
+    check(near(shrunk.rects[1].x, 129.0f), "shrink position");
+
+    FlowOptions grow_wrap_options;
+    grow_wrap_options.gap = 8.0f;
+    const std::vector<Item> grow_wrap_items{
+        Item{.width = 260, .height = 40, .grow = 1},
+        Item{.width = 260, .height = 40, .grow = 1},
+    };
+    const Result grow_wrapped = flow(Rect{0, 0, 400, 200}, grow_wrap_items, grow_wrap_options);
+    check(no_overlap(grow_wrapped), "grown wrapped rows do not overlap");
+    check(near(grow_wrapped.rects[0].w, 400.0f) && near(grow_wrapped.rects[1].w, 400.0f),
+          "wrapped grow items fill their own rows");
+    check(grow_wrapped.rects[1].y > grow_wrapped.rects[0].y, "grow items wrapped vertically");
+
+    FlowOptions stretch_options;
+    stretch_options.stretch = true;
+    const std::vector<Item> stretch_items{fixed(80, 30), fixed(80, 50)};
+    const Result stretched = flow(Rect{0, 0, 300, 100}, stretch_items, stretch_options);
+    check(near(stretched.rects[0].h, 50.0f) && near(stretched.rects[1].h, 50.0f),
+          "stretch cross axis");
+    const Result unstretched = flow(Rect{0, 0, 300, 100}, stretch_items, FlowOptions{});
+    check(near(unstretched.rects[0].h, 30.0f) && near(unstretched.rects[1].h, 50.0f),
+          "stretch off keeps item heights");
+
+    FlowOptions padded_options;
+    padded_options.padding = Insets{5, 10, 5, 10};
+    const Result padded = flow(bounds, std::span{&buttons[0], 1}, padded_options);
+    check(near(padded.rects[0].x, 15.0f) && near(padded.rects[0].y, 30.0f),
+          "padding offsets content");
+
+    const std::vector<Item> oversized{fixed(200, 40)};
+    FlowOptions overflow_options;
+    overflow_options.gap = 0;
+    const Result overflowed = flow(Rect{0, 0, 100, 100}, oversized, overflow_options);
+    check(overflowed.overflow, "oversized item flags overflow");
+    check(near(overflowed.rects[0].w, 200.0f), "oversized item keeps its size");
+
+    const std::vector<Item> column_items{fixed(30, 50), fixed(30, 50), fixed(30, 50)};
+    FlowOptions column_options;
+    column_options.direction = Direction::column;
+    column_options.gap = 10.0f;
+    column_options.cross_gap = 8.0f;
+    const Result columns = flow(Rect{0, 0, 150, 100}, column_items, column_options);
+    check(no_overlap(columns), "column wrap keeps columns apart");
+    check(!columns.overflow, "column wrap fits");
+    check(near(columns.rects[0].x, 0.0f) && near(columns.rects[1].x, 38.0f),
+          "column wrap positions");
+
+    const std::vector<Item> limited{
+        Item{.width = 100, .height = 40, .grow = 1, .max_width = 120},
+    };
+    const Result limited_result = flow(Rect{0, 0, 500, 100}, limited, FlowOptions{});
+    check(near(limited_result.rects[0].w, 120.0f), "grow stops at max width");
+
+    check(overlaps(Rect{0, 0, 10, 10}, Rect{9, 9, 10, 10}), "overlap detection");
+    check(!overlaps(Rect{0, 0, 10, 10}, Rect{10, 0, 10, 10}), "touching edges are not overlap");
+    const std::vector<Rect> colliding{Rect{0, 0, 10, 10}, Rect{20, 0, 10, 10}, Rect{5, 5, 10, 10}};
+    const auto collision = find_overlap(colliding);
+    check(collision.has_value() && collision->first == 0 && collision->second == 2, "find first overlap");
+
+    for (float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+        FlowOptions scaled_options = wrap_options;
+        scaled_options.pixel_scale = scale;
+        const std::vector<Item> fractional{
+            fixed(93.3f, 31.7f), fixed(59.4f, 31.7f), fixed(77.8f, 31.7f),
+            fixed(44.1f, 31.7f), fixed(88.8f, 31.7f),
+        };
+        const Result scaled = flow(Rect{13.3f, 17.2f, 277.7f, 300.0f}, fractional, scaled_options);
+        check(no_overlap(scaled), "snapped layout never overlaps");
+        for (const Rect &rect : scaled.rects) {
+            check(near(rect.x * scale, std::round(rect.x * scale), 0.002f), "snapped x edge");
+            check(near(rect.y * scale, std::round(rect.y * scale), 0.002f), "snapped y edge");
+            check(near(rect.right() * scale, std::round(rect.right() * scale), 0.002f),
+                  "snapped right edge");
+            check(near(rect.bottom() * scale, std::round(rect.bottom() * scale), 0.002f),
+                  "snapped bottom edge");
+        }
+    }
+
+    const Result empty = flow(Rect{0, 0, 100, 100}, std::span<const Item>{});
+    check(empty.rects.empty() && !empty.overflow, "empty layout");
+
+    if (failures != 0) {
+        return 1;
+    }
+    std::printf("UI layout test passed\n");
+    return 0;
+}

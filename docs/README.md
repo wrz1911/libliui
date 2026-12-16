@@ -19,6 +19,8 @@
 9. [`ROADMAP.md`](ROADMAP.md)：实施顺序；
 10. [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：实现阶段仍需补齐的事项。
 11. [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发原则与扩展现有流程。
+12. [`UI-FOUNDATION.md`](UI-FOUNDATION.md)：原生、HiDPI、非重叠布局、碰撞检测
+    与自适应 UI 基础。
 
 当前实现和构建命令见仓库根目录 [`README.md`](../README.md)。
 

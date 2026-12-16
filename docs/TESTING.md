@@ -90,6 +90,9 @@
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键、运行时图标注册后的 SVG 栅格化；
+- `ui.layout`：流式布局换行、窄/宽容器自适应、grow/shrink、约束、padding、
+  溢出、列方向、grow 后换行、碰撞检测、1x/1.25x/1.5x/2x 物理像素吸附与
+  不重叠；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；
@@ -155,3 +158,22 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 的回调表仍能创建窗口；注入的事件坐标按窗口内容区换算；cursor 非法值被拒绝；
 paste 回调收到异步结果（本次为空剪贴板）。该测试使用内部窗口注入事件，不经过
 真实合成器的鼠标/键盘设备；真实设备测试仍待公共 UI demo 完成后补充。
+
+## 11. HiDPI 分数缩放烟测（手工，2026-12-16）
+
+KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置设置缩放。本次在
+隔离的 `XDG_CONFIG_HOME` 中放置 `kwinoutputconfig.json`，把 `Virtual-0` 的
+`scale` 设为 `1.5`，再以 `kwin_wayland --virtual --width 1800 --height 1200`
+运行内部 UI 预览。
+
+验证结果：
+
+- compositor 下发 `wp_fractional_scale_v1.preferred_scale(180)`；
+- 客户端逻辑窗口 1120×680，`wp_viewport.set_destination(1120, 680)`，物理窗口
+  实测 1680×1020；
+- `spectacle` 截图 1800×1200，窗口边界 1680×1020，文字、图标、圆角和控件
+  间距清晰且无重叠；
+- 截图保存在 [`images/stage2-ui-hidpi-1.5x.png`](images/stage2-ui-hidpi-1.5x.png)。
+
+该结果验证了分数缩放路径与布局在 1.5x 下的渲染；运行时 scale 变化、多输出
+不同 DPI、1 物理像素 hairline 等仍待后续基础项。

@@ -3,3 +3,12 @@ target_link_libraries(libliui_ui_core_test PRIVATE libliui_ui_internal)
 target_compile_options(libliui_ui_core_test PRIVATE -Wno-keyword-macro)
 add_test(NAME ui.core_state COMMAND libliui_ui_core_test)
 set_tests_properties(ui.core_state PROPERTIES TIMEOUT 15)
+
+add_executable(libliui_ui_layout_test test_layout.cpp)
+target_link_libraries(libliui_ui_layout_test PRIVATE libliui_ui_internal)
+target_compile_options(libliui_ui_layout_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME ui.layout COMMAND libliui_ui_layout_test)
+set_tests_properties(ui.layout PROPERTIES TIMEOUT 15)

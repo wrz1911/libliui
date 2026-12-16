@@ -64,8 +64,23 @@
   `unregister_icon`、`Canvas::draw_icon`；内部图标表增加线程安全运行时注册，
   注册名覆盖编译内置图标。`core.c_abi` 覆盖无效/有效注册和注销；`ui.core_state`
   覆盖注册图标的 SVG 栅格化；公开 C++ demo 在 KWin 实际绘制了自定义图标。
+- 用户（2026-12-16）要求：在公开 UI API 复杂化之前先把原生 GUI 基础做稳，
+  支持 HiDPI、碰撞检测、控件不拥挤、自适应等；Agent 补充尺寸约束/溢出、
+  最小命中目标、焦点/输入一致性、CJK 文本与调试能力。见 A-22 与
+  `docs/UI-FOUNDATION.md`。
+- 2026-12-16：新增内部布局基础 `src/ui/detail/ui/layout.*`（`layout::flow`、
+  `overlaps`/`find_overlap`、`snap_to_pixel`）。`ui.layout` 测试覆盖换行、
+  grow/shrink、约束、溢出、列方向、碰撞和 1x–2x 像素吸附；全部 `ctest`
+  5/5 通过。KWin 虚拟输出 `Virtual-0 scale=1.5` 实测收到
+  `preferred_scale(180)`，窗口逻辑 1120×680 → 物理 1680×1020，截图 1800×1200，
+  无重叠；截图 `docs/images/stage2-ui-hidpi-1.5x.png`。KWin 的 `--scale`
+  只对窗口模式生效，虚拟输出需改 `kwinoutputconfig.json`。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
+- 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与
+  `docs/DEVELOPMENT.md`，先把 HiDPI、非重叠/碰撞、自适应布局等基础补齐；
+  等奇门 App/issue/PR 的真实需求出现后再按追加规则公开。
+  当前 UI 功能完整存在于内部通用实现中，已由预览和测试验证。
 - 本机检查到：Clang 23.1.7、CMake 4.5.1、systemd 262、Wayland 1.26.0、
   wayland-protocols 1.50、Vulkan 1.4 loader、LLD 23.1.7；
   KWin/glslc/wayland-scanner 可用。

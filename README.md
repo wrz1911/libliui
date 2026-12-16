@@ -1,13 +1,13 @@
 # libliui（离为火）
 
-> **状态：阶段 1 库层退出条件已满足；阶段 2 UI 层迁移进行中。**
+> **状态：阶段 1 库层退出条件已满足；阶段 2 UI 层迁移与原生基础加固进行中。**
 >
 > libliui 是从 Lyren（弦间）的自研 GUI 架构中提炼、重新设计公共边界的原生
 > C++26 GUI 库。当前 `libliui_core` 已有 headless 与 Wayland 后端、公开
 > Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
-> 动画、文本编辑、帧调度、通用主题）已迁移并编译；`libliui_ui` 公开 API
-> 尚未实现。
+> 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
+> 验证已加入；`libliui_ui` 公开 API 尚未实现。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
 的使用缺口继续开发；用例进入核心前必须通用化。见
@@ -73,8 +73,8 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：完整 Canvas 绘制接口、自动图形回归、`libliui_ui` 公开 API/ABI、
-  通用本地化基础、可选模块、Windows。
+- 尚未完成：最小命中目标/焦点导航落地、完整 Canvas 绘制接口、自动图形回归、
+  `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 
@@ -88,6 +88,22 @@
 上图在 KWin 虚拟 Wayland 会话中由内部 UI 栈绘制：两套内置主题、按钮、开关、
 滑块、标签页、分段控件、文本框、文本域、通用图标、spinner 和骨架屏均已
 正常渲染。程序退出码 0；该演示不使用公开 `libliui_ui` API。
+
+**UI 基础（进行中）**
+
+![1.5x HiDPI UI 预览](docs/images/stage2-ui-hidpi-1.5x.png)
+
+已加入原生 UI 基础：
+
+- `layout::flow`：行/列、自动换行、padding/gap、min/max、grow/shrink、溢出
+  标记；布局结果按构造保证不重叠，另有 `overlaps`/`find_overlap` 碰撞检测；
+- `layout::snap_to_pixel` 物理像素吸附，测试覆盖 1x/1.25x/1.5x/2x 且吸附后无
+  重叠；
+- KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
+  `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
+  1800×1200，字体/图标清晰且无重叠。
+
+详见 [`docs/UI-FOUNDATION.md`](docs/UI-FOUNDATION.md)。
 
 构建与测试：
 
@@ -143,6 +159,7 @@ systemd 版本的配置。
 - [路线图](docs/ROADMAP.md)
 - [待补充与实现清单](docs/OPEN-QUESTIONS.md)
 - [开发方式：事件驱动、需求型](docs/DEVELOPMENT.md)
+- [原生 UI 基础：HiDPI、布局与碰撞检测](docs/UI-FOUNDATION.md)
 
 ## 与现有项目的关系
 
