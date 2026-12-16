@@ -192,6 +192,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-148 | 可选本地媒体扫描模块：`LIBLIUI_BUILD_MEDIA_LOCAL`（需 media_core）与 `libliui_media_local`/`_static` target，基于系统 TagLib 的目录扫描与回调 path/URI/title/artist/时长、扩展名过滤、静态支持；`media`/`media-static` 预设包含 local，ABI/安装/许可/测试 | 完成本地文件枚举与元数据；无解码/播放、无索引缓存/平台 provider/UI；音频输出/provider/UI 仍待；A-22/B-17、B-136、B-145 |
 | B-149 | 可选 PipeWire 音频输出模块：`LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT`（默认关闭）与 `libliui_media_audio_output`/`_static` target；拉取回调式 F32 交错输出、start/stop/streaming 状态、`media.audio_output`/静态/ABI 测试；`media`/`media-static` 预设包含 audio_output，PipeWire MIT 登记 | 完成基础音频输出；无重采样/混音/队列/设备选择，真实扬声器人工验证仍待；provider/媒体 UI 仍待；A-22/B-17、B-145、B-148 |
 | B-150 | 公开 UI Select 触发按钮绘制子集：`libliui_ui_select_measure`/`draw` 与 C++26 `SelectDesc`；value/placeholder、hover/focus/disabled、chevron-down、测量、clip 与焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成触发按钮绘制/测量；不含 popup/选择事件/键盘 roving；其余公开控件仍待；A-22/B-17、B-144 |
+| B-151 | 公开 UI Label 多行绘制子集：`libliui_ui_label_measure`/`draw` 与 C++26 `LabelDesc`；text role/theme color、左/中/右对齐、显式换行、测量与 clip；扩展 Wayland 控件测试与 ABI 基线 | 完成基础文本标签绘制/测量；不自动换行/截断、无无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -8,6 +8,7 @@ headers:
   libliui/ui/dialog.h
   libliui/ui/export.h
   libliui/ui/i18n.h
+  libliui/ui/label.h
   libliui/ui/layout.h
   libliui/ui/link.h
   libliui/ui/menu.h
@@ -167,6 +168,22 @@ header libliui/ui/i18n.h
   function libliui_ui_locale_parse : libliui_result (const char *, uint32_t, libliui_ui_locale **)
   function libliui_ui_locale_tag : const char *(const libliui_ui_locale *)
   function libliui_ui_locale_tag_length : uint32_t (const libliui_ui_locale *)
+header libliui/ui/label.h
+  enum libliui_ui_label_align underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_LABEL_ALIGN_LEFT = 0
+    LIBLIUI_UI_LABEL_ALIGN_CENTER = 1
+    LIBLIUI_UI_LABEL_ALIGN_RIGHT = 2
+  struct libliui_ui_label_desc size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field text : const char * @byte=8
+    field text_length : uint32_t @byte=16
+    field role : uint32_t @byte=20
+    field color : uint32_t @byte=24
+    field align : uint32_t @byte=28
+  typedef libliui_ui_label_align = enum libliui_ui_label_align
+  typedef libliui_ui_label_desc = struct libliui_ui_label_desc
+  function libliui_ui_label_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_label_desc *, libliui_rect)
+  function libliui_ui_label_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_label_desc *, float *, float *)
 header libliui/ui/layout.h
   enum libliui_ui_layout_cross_align underlying=unsigned int size=4 align=4
     LIBLIUI_UI_LAYOUT_ALIGN_START = 0

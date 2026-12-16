@@ -276,6 +276,8 @@
   固定测量宽度与焦点环；不含自动换行/编辑；
 - [x] 公开 UI Select 绘制子集：value/placeholder、状态、chevron-down、
   测量/焦点环；不含弹出列表/选择；
+- [x] 公开 UI Label 绘制子集：role/color/对齐、显式换行、测量与 clip；
+  不含自动换行/截断；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；

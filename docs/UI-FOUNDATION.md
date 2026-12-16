@@ -535,3 +535,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 Select 只做触发按钮绘制：value/placeholder、hover/focus/disabled、
   chevron-down、测量、文本 clip 与焦点环；不含弹出列表、选择事件或键盘
   roving 语义。
+- 公开 Label 只做文本绘制：role/theme color、左/中/右对齐、显式换行、
+  测量与 clip；不含自动换行、截断或无障碍语义。

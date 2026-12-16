@@ -13,6 +13,7 @@
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/dialog.hpp"
 #include "libliui/ui/link.hpp"
+#include "libliui/ui/label.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/segmented.hpp"
 #include "libliui/ui/select.hpp"
@@ -67,6 +68,8 @@ struct Results {
     bool text_area_drawn = false;
     bool select_measured = false;
     bool select_drawn = false;
+    bool label_measured = false;
+    bool label_drawn = false;
 };
 
 } // namespace
@@ -403,6 +406,18 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{700.0f, 920.0f, 220.0f, 40.0f},
                 select)
                 .has_value();
+        const ui::LabelDesc label{.text = "Hello\nWorld",
+                                   .role = ui::TextRole::heading,
+                                   .color = ui::ThemeColor::text,
+                                   .align = ui::LabelAlign::center};
+        auto measured_label = ui::measure_label(canvas, label);
+        results.label_measured =
+            measured_label.has_value() && measured_label->width > 0.0f &&
+            measured_label->height > 0.0f;
+        results.label_drawn =
+            ui::draw_label(
+                canvas, core::Rect{760.0f, 860.0f, 180.0f, 50.0f}, label)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -572,6 +587,14 @@ int main(int argc, char **argv) {
     }
     if (!results.select_drawn) {
         std::fprintf(stderr, "FAIL: select draw\n");
+        ++failures;
+    }
+    if (!results.label_measured) {
+        std::fprintf(stderr, "FAIL: label measure\n");
+        ++failures;
+    }
+    if (!results.label_drawn) {
+        std::fprintf(stderr, "FAIL: label draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
