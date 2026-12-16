@@ -262,6 +262,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-218 | 可选媒体元数据模块：`libliui_media_metadata` 用 TagLib 读取标签与音频属性；共享/静态 target、ABI 与测试 | 完成元数据读取；封面提取/标签写入等仍待；A-22/B-17、B-134 |
 | B-219 | playlist/library → media_core track 转换：`to_tracks`/`tracks_destroy`；未知时长转 0、空路径拒绝 | 完成播放队列转换；播放器联动/持久化仍待；A-22/B-17、B-134 |
 | B-220 | 播放列表文件 IO：`libliui_media_playlist_load_file`/`save_file` 读写 M3U 文本；C++26 文件封装 | 完成 M3U 文件读写；相对路径解析/HLS 等仍待；A-22/B-17、B-134 |
+| B-221 | 媒体模块 target/静态审计：17 个现有可选 `libliui_media_*` 均提供共享与 `_static` 目标；media-static 119/119 | 关闭长目标“其余媒体模块按 target 拆分/声明静态”；仅物理触控与真实 HDR 手动验证保持开放；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

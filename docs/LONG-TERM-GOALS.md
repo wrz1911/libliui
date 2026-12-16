@@ -566,7 +566,11 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   标题/艺术家/专辑/uri 搜索；共享/静态归档；
 - [x] 可选媒体元数据模块：`libliui_media_metadata` 用 TagLib 读取标签与
   音频属性；共享/静态归档；
-- [ ] 其余媒体模块按 target 拆分，各自声明是否支持静态；
+- [x] 媒体模块按 target 拆分并声明静态支持：现有 17 个可选
+  `libliui_media_*` target（core/audio_decode/player/local/audio_output/
+  media_ui/providers/net/accounts/accounts_keyring/oauth/oauth_accounts/
+  lyrics/playlist/cover/library/metadata）均提供共享与 `_static` 目标；
+  `media-static` 预设 119/119 通过；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area/select/label/scrollbar/progress/badge/radio/avatar/banner/icon 测试

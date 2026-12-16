@@ -288,7 +288,7 @@
   标题/艺术家/专辑/uri 的 ASCII 大小写不敏感搜索；
 - 可选 `libliui_media_metadata`：TagLib 读取标题/艺术家/专辑/流派/年份/
   音轨号与时长/码率/采样率/声道数；
-- 尚未完成：其余可选模块、公开 UI 交互/无障碍语义与 Windows。
+- 尚未完成：公开 UI 交互/无障碍语义与 Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 

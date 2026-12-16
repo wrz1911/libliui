@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：媒体模块 target/静态审计：17 个可选 `libliui_media_*`
+  （core/audio_decode/player/local/audio_output/media_ui/providers/net/
+  accounts/accounts_keyring/oauth/oauth_accounts/lyrics/playlist/cover/
+  library/metadata）均有共享与 `_static` 目标；media-static 119/119；
+  长目标“其余媒体模块按 target 拆分”关闭；剩余仅物理触控/HDR 手动验证。
 - 2026-12-17：播放列表文件 IO：`libliui_media_playlist_load_file`/
   `save_file` 读取/写入 M3U 文本并复用 parse/format；C++26
   `load_playlist_file`/`save_playlist_file`；错误返回 PLATFORM；更新

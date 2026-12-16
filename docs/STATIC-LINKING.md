@@ -65,6 +65,8 @@
 - 可选 `libliui_media_metadata` 的元数据读取 C ABI/C++26 封装打进
   `liblibliui_media_metadata.a`，依赖 media_core 与 TagLib，静态归档链接
   对应 `_static` target；
+- 审计：当前 17 个可选 `libliui_media_*` target 全部同时提供共享目标与
+  `_static` 归档；`media-static` 预设 119/119 通过；
 - 可选 `libliui_ui_calendar` 的传统历法 C ABI/C++26 封装打进
   `liblibliui_ui_calendar.a`，依赖 `libliui_ui` 与 tyme 静态库，静态归档
   链接 `libliui_ui_static` 与 `tyme::tyme`；
