@@ -13,10 +13,11 @@
 - [x] 建立 CMake/Clang 23/C++26 构建，强制 Linux/x86-64-v3/libstdc++；
 - [x] 实现 `libliui_core` 的版本/错误 C ABI、sd-event 运行时、headless 后端、
   C++26 RAII 封装、符号白名单、C ABI/C++ 测试与安装导出；
-- Linux Wayland 后端：窗口、输入、IME、剪贴板、显示器/缩放；
-- Vulkan：表面、交换链、基础 2D 渲染；
-- HarfBuzz/FreeType 文本、Canvas、错误/版本/ABI 门禁；
-- 提供最小 demo 和核心测试。
+- [x] 内部实现从 Lyren 固定提交提取 Wayland 窗口、Vulkan 1.3 渲染、
+  HarfBuzz/FreeType/Fontconfig 文本和 Painter，并用自研 sd-event Loop 驱动；
+- [x] 原生窗口演示在 KWin 虚拟 Wayland 会话中显示并渲染中文文本（见截图）；
+- [ ] 将内部 Window、Canvas、Input、文本编辑接口封装为公共 `libliui_core` C ABI；
+- [ ] 用公开 ABI 提供最小 demo，并补上自动图形/ABI 回归。
 
 **退出条件**：Linux Wayland 会话中能显示窗口并渲染中文文本；headless 与 ABI
 检查通过；不引入 X11、旧框架或未登记依赖。

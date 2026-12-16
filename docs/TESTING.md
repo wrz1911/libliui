@@ -85,3 +85,31 @@
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`；尚未实现自动 ABI diff。
+
+## 8. Wayland 图形烟测（手工，2026-12-16）
+
+在 Arch rolling 上以虚拟 KWin 会话验证：
+
+```sh
+tmp=$(mktemp -d /tmp/libliui-wayland-XXXXXX)
+mkdir -p "$tmp/config" "$tmp/cache" "$tmp/state" "$tmp/run"
+chmod 700 "$tmp/run"
+cat > "$tmp/session.sh" <<'EOF'
+#!/bin/sh
+set -u
+/path/to/build/libliui_wayland_text_demo --quit-after-ms 7000 --capture /tmp/shot.ppm
+EOF
+chmod +x "$tmp/session.sh"
+dbus-run-session -- env XDG_RUNTIME_DIR="$tmp/run" \
+  XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" \
+  XDG_STATE_HOME="$tmp/state" \
+  kwin_wayland --virtual --socket "libliui-test-$$" --width 1200 --height 900 \
+  --no-lockscreen --no-global-shortcuts --no-kactivities \
+  --exit-with-session "$tmp/session.sh"
+```
+
+验证结果：演示退出码 0；会话内 `spectacle` 截图确认窗口真实显示；Vulkan 交换链
+回读得到 960×600 图像，含 Obsidian/Paper 两个面板和中文文本。截图保存在
+[`images/stage1-wayland-window.png`](images/stage1-wayland-window.png)。
+KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wayland 会话中
+可直接运行演示程序。该烟测尚未接入 CTest。

@@ -31,7 +31,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | A-15 | 内置主题只保留 Light、Dark 两套；Light 取 Lyren 默认亮色 Paper，Dark 取 Lyren 默认暗色 Obsidian；不内置其它配色 | 用户（配色对由 Agent 选取） |
 | A-16 | 从开始就模块化：媒体、播放器、网络等作为可选模块，可编译也可不编译 | 用户 |
 | A-17 | 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 等外部 UI/窗口框架；不保留旧框架支持 | 用户 |
-| A-18 | 先写文档并写清对 Lyren 原作者决定的引用；目前没有私自使用或复制 Lyren 源码，后续每次引用/导入都记录来源、版权和许可证 | 用户 |
+| A-18 | 先写文档并写清对 Lyren 原作者决定的引用；后续每次引用/导入都记录来源、版权和许可证，不私下使用。现已按已记录的提交导入部分源码（见 B-11） | 用户 |
 | A-19 | 许可证采用 MIT；Lyren 原作者的版权和许可证继续保留 | 用户 |
 | A-20 | 未来的奇门原生 App 是该库的第一个实验性应用；Lyren 是架构参考和可选媒体模块来源 | 用户 |
 
@@ -49,6 +49,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-08 | 首个实现阶段只用 Linux；Windows 仅在文档中定义基线，等 Linux 完成后再立项实现和测试 | 对应 A-02、A-11 |
 | B-09 | 公开 API/ABI 的具体函数清单、错误码、字符串生命周期、回调线程模型等由 Agent 按本文档规则在头文件冻结时决定并记录，不阻塞当前设计 | 用户已授权 |
 | B-10 | 第一版已实现公共 API 取 `libliui_core_*`：版本、错误字符串、headless `Application` 的 create/destroy/run/stop/post；C++26 封装为 `libliui::core::Application`；共享库符号白名单只导出 `libliui_core_*`；Wayland 枚举保留但当前返回不支持 | 初版实现，后续按 ABI 规则只追加 |
+| B-11 | 阶段 1 内部实现固定从 Lyren 提交 `f1760fbb8da774f95e0cb39ff081160d7a2abad6` 提取 wl/gfx/text/painter；事件循环不沿用原实现，改用本项目 sd-event `Loop`；所有提取文件保留版权/来源头，清单进入 `LYREN-EXTRACT.md` 和 `NOTICE.md` | 内部实现已验证窗口和中文文本；公共 ABI 尚未包装 |
 
 ## 3. 继承自 Lyren
 

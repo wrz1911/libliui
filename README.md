@@ -1,11 +1,11 @@
 # libliui（离为火）
 
-> **状态：Linux 库层实现中。**
+> **状态：阶段 1 内部实现已验证，公开窗口 ABI 仍待封装。**
 >
 > libliui 是从 Lyren（弦间）的自研 GUI 架构中提炼、重新设计公共边界的原生
 > C++26 GUI 库。当前已完成 `libliui_core` 的版本/错误、headless
-> `Application`、sd-event 运行时和 C ABI/C++26 封装测试；Wayland/Vulkan
-> 后端与 UI 层尚未实现。
+> `Application`、sd-event 运行时，以及内部的 Wayland/Vulkan/文本栈和原生窗口
+> 演示；`libliui_ui` 和公开 Window/Canvas ABI 尚未实现。
 
 ## 定位
 
@@ -33,15 +33,31 @@
 
 ## 当前实现（0.1.0）
 
-- `libliui_core` 共享库，C ABI + 头文件式 C++26 封装；
+**公开库 `libliui_core`**
+
+- 共享库，C ABI + 头文件式 C++26 封装；
 - 已公开：`libliui_core_get_version`、`libliui_core_result_message`、
   `libliui_core_application_create/destroy/run/stop/post`；
 - headless 后端使用 systemd `sd-event` + eventfd，支持从任意线程 post/stop；
-  Wayland 枚举已保留，当前返回 `UNSUPPORTED`；
+  `Backend::Wayland` 已保留，但公开 `Application` 的 Wayland 分支尚未接入；
 - 共享库只导出 `libliui_core_*` 符号；C ABI 头用 C11 编译测试，C++26 封装
-  用 Clang 测试；
-- 安装导出 `libliui::core`，可供外部 CMake 项目消费；
-- 尚未实现：Wayland/Vulkan 后端、文本/Canvas、`libliui_ui`、可选模块及 Windows。
+  用 Clang 测试；安装导出 `libliui::core`。
+
+**内部实现 `libliui_core_internal`（尚不安装、不属于公共 ABI）**
+
+- 从 Lyren 固定提交提取的 Wayland、Vulkan、HarfBuzz/FreeType/Fontconfig 文本
+  和 Painter，清单见
+  [`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)；
+- 本项目用 systemd `sd-event` 重写的事件循环；
+- 原生窗口演示程序 `libliui_wayland_text_demo`，已在 KWin 虚拟 Wayland 会话中
+  显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
+- 尚未完成：把内部 Window/Canvas/Input/文本接口稳定地封装成公共 C ABI，
+  以及 `libliui_ui`、可选模块、Windows。
+
+![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
+
+上图是 KWin 虚拟 Wayland 会话中的实际窗口截图；深色面板为 Obsidian 色值，
+浅色面板为 Paper 色值，中文由 HarfBuzz/FreeType/Fontconfig 渲染。
 
 构建与测试：
 
@@ -49,6 +65,12 @@
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
+```
+
+在现有 Wayland 会话中运行演示（窗口打开后可用 Escape 退出）：
+
+```sh
+./build/libliui_wayland_text_demo --quit-after-ms 5000
 ```
 
 当前唯一验收环境是 Arch Linux rolling + Clang 23+ + C++26 + libstdc++ +
@@ -70,6 +92,9 @@ systemd 版本的配置。
 `libliui` 不是 Lyren 的官方分支，也不代表 Lyren 原作者对本项目背书。两者的
 来源关系、继承的架构决定和许可义务见
 [`docs/PROVENANCE.md`](docs/PROVENANCE.md) 与 [`NOTICE.md`](NOTICE.md)。
+目前已提取的 Lyren 源码来自提交
+`f1760fbb8da774f95e0cb39ff081160d7a2abad6`，MIT 许可和 huxint 版权已随源码
+保留；不是原作者背书。
 
 ## 文档
 

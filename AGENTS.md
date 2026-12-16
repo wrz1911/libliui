@@ -13,9 +13,9 @@
   C ABI，C++26 封装是主要调用方式。细节以 `docs/DECISIONS.md`、
   `docs/ABI-POLICY.md`、`docs/PLATFORMS.md` 为准。
 - 内置主题只有 Light=Paper、Dark=Obsidian。
-- 许可证 MIT。Lyren（huxint，MIT）是架构参考；**目前没有复制或私下使用
-  Lyren 源码**。每次导入代码必须同时更新 `NOTICE.md`、`docs/PROVENANCE.md`
-  并保留版权/许可证。
+- 许可证 MIT。Lyren（huxint，MIT）是架构参考和部分源码来源；已按固定提交导入
+  的代码及其修改记录在 `src/core/detail/LYREN-EXTRACT.md`。之后再导入代码必须
+  同时更新 `NOTICE.md`、`docs/PROVENANCE.md`，并保留版权/许可证。
 
 ## 当前实现基线
 
@@ -23,13 +23,23 @@
   版本/错误、headless `Application`、sd-event + eventfd 事件循环、C++26
   RAII 封装、C ABI 符号白名单、C11/C++26 测试、安装导出（`libliui::core`）。
   外部 CMake 消费项目已验证；库目前只导出 `libliui_core_*`。
-- 尚未实现：Wayland/Vulkan 后端、文本、Canvas、`libliui_ui` 和可选模块。
-  Wayland 后端实现时必须按下面的调研结论处理 Wayland fd 与 sd-event 的顺序。
+- 2026-12-16：已从本地 Lyren 提交 `f1760fbb8da774f95e0cb39ff081160d7a2abad6`
+  提取 wl/gfx/text/painter 到 `src/core/detail`，用本项目自己的 sd-event
+  `Loop` 驱动；`libliui_core_internal` + `libliui_wayland_text_demo` 在 KWin
+  虚拟 Wayland 会话中验证了 960×600 原生窗口、Obsidian/Paper 面板和中文文本。
+  提取清单与版权说明见 `src/core/detail/LYREN-EXTRACT.md`；Lyren 代码不能脱离
+  `NOTICE.md`、源文件头和 MIT 许可证单独搬运。
+- 尚未实现：把内部 Wayland/Vulkan/文本能力封装成公共 `libliui_core` Window/
+  Canvas/Input ABI；`libliui_ui`、可选模块和 Windows 尚未开始。
 - 本机检查到：Clang 23.1.7、CMake 4.5.1、systemd 262、Wayland 1.26.0、
   wayland-protocols 1.50、Vulkan 1.4 loader、LLD 23.1.7；
   KWin/glslc/wayland-scanner 可用。
 - 当前 agent shell 没有 `WAYLAND_DISPLAY`；后续 Wayland 集成测试可使用
   `kwin_wayland --virtual`，但必须确认它不是 X11 回退。
+- KWin 嵌套会话需要显式创建 `XDG_RUNTIME_DIR`；本次验证用
+  `dbus-run-session` + `kwin_wayland --virtual --width 1200 --height 900`。
+  KWin 虚拟输出不支持 `grim` 的 screencopy，改用会话内 `spectacle -b -n -o`
+  截图；演示自带的 `--capture FILE.ppm` 通过 Vulkan 交换链回读，已验证 960×600。
 - Clang 23 + `-std=c++26` + libstdc++ + `-march=x86-64-v3` 的本机探针可编译
   并运行 `std::expected`。
 

@@ -70,6 +70,16 @@ find_package(Threads REQUIRED)
 find_program(LIBLIUI_LLD ld.lld REQUIRED)
 add_link_options(-fuse-ld=lld)
 
+pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
+pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
+pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
+pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+pkg_check_modules(VULKAN REQUIRED IMPORTED_TARGET vulkan)
+
+include(cmake/WaylandProtocols.cmake)
+include(cmake/Shaders.cmake)
+
 add_library(libliui_core SHARED
     src/core/version.cpp
     src/core/error.cpp
@@ -98,6 +108,62 @@ target_link_options(libliui_core PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/core/libliui_core.map")
 set_property(TARGET libliui_core APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/libliui_core.map")
+
+# Internal Linux implementation being extracted from Lyren. It is not a public
+# target yet; the public C ABI will wrap it once the window/text API is ready.
+add_library(libliui_core_internal STATIC
+    src/core/detail/core/loop.cpp
+    src/core/detail/core/log.cpp
+    src/core/detail/core/utf8.cpp
+    src/core/detail/gfx/context.cpp
+    src/core/detail/gfx/image_support.cpp
+    src/core/detail/gfx/renderer.cpp
+    src/core/detail/text/atlas.cpp
+    src/core/detail/text/fonts.cpp
+    src/core/detail/text/shaper.cpp
+    src/core/detail/ui/painter.cpp
+    src/core/detail/wl/clipboard.cpp
+    src/core/detail/wl/display.cpp
+    src/core/detail/wl/input.cpp
+    src/core/detail/wl/surface.cpp
+    src/core/detail/wl/window.cpp)
+set_target_properties(libliui_core_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(libliui_core_internal PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+target_compile_features(libliui_core_internal PUBLIC cxx_std_26)
+target_compile_options(libliui_core_internal PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro
+    -Wno-c23-extensions)
+target_link_libraries(libliui_core_internal
+    PUBLIC
+        PkgConfig::SYSTEMD
+        PkgConfig::WAYLAND_CLIENT
+        PkgConfig::XKBCOMMON
+        PkgConfig::FREETYPE
+        PkgConfig::HARFBUZZ
+        PkgConfig::FONTCONFIG
+        PkgConfig::VULKAN
+        Threads::Threads)
+
+add_wayland_protocols(libliui_core_internal
+    ${WP_DIR}/stable/xdg-shell/xdg-shell.xml
+    ${WP_DIR}/stable/viewporter/viewporter.xml
+    ${WP_DIR}/stable/tablet/tablet-v2.xml
+    ${WP_DIR}/staging/cursor-shape/cursor-shape-v1.xml
+    ${WP_DIR}/staging/fractional-scale/fractional-scale-v1.xml
+    ${WP_DIR}/staging/xdg-activation/xdg-activation-v1.xml
+    ${WP_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+    ${WP_DIR}/unstable/text-input/text-input-unstable-v3.xml
+    ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
+add_shaders(libliui_core_internal shaders/ui.vert shaders/ui.frag)
+
+add_executable(libliui_wayland_text_demo examples/wayland-text/main.cpp)
+target_link_libraries(libliui_wayland_text_demo PRIVATE libliui_core_internal)
+target_compile_options(libliui_wayland_text_demo PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-keyword-macro)
 
 install(TARGETS libliui_core
     EXPORT libliuiTargets
