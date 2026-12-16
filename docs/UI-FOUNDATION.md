@@ -42,16 +42,20 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 - `layout::flow`：行/列方向，支持 padding、gap、cross gap、自动换行；
 - 每项支持 preferred size、min/max、grow/shrink、交叉轴 stretch；
+- 交叉轴支持 start/center/end 对齐；
+- `layout::grid`：固定列数或按 `min_cell_width` 自动决定列数，等宽单元、
+  行高自适应/固定下限，行内单元不重叠；
 - 排版结果按构造方式保证**不重叠**；单项超过可用空间时仍不重叠，并设置
   `Result::overflow`；
 - `layout::overlaps` 和 `layout::find_overlap` 可独立做碰撞检测；
 - `layout::snap_to_pixel` 做物理像素边界对齐；
 - 测试覆盖：换行、窄宽容器、grow/shrink、约束、padding、溢出、列方向、
-  grow 后换行、碰撞检测和 1x/1.25x/1.5x/2x 吸附。
+  grow 后换行、交叉轴对齐、自适应网格/固定列数/行高、碰撞检测和
+  1x/1.25x/1.5x/2x 吸附。
 
 后续仍需补：
 
-- 网格、对齐/分布、容器查询/breakpoint 语义；
+- 主轴的 justify/space-between、容器查询/breakpoint 语义；
 - 最小命中目标在控件层强制执行（建议桌面 28×28 逻辑像素，触控可选 44×44）；
 - 文本省略、CJK 换行和内容自适应尺寸与布局联动；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。

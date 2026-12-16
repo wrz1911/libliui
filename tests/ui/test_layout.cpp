@@ -100,6 +100,45 @@ int main() {
           "wrapped grow items fill their own rows");
     check(grow_wrapped.rects[1].y > grow_wrapped.rects[0].y, "grow items wrapped vertically");
 
+    const std::vector<Item> grid_items{
+        fixed(10, 30), fixed(10, 80), fixed(10, 50), fixed(10, 40), fixed(10, 60),
+    };
+    GridOptions grid_options;
+    grid_options.min_cell_width = 150.0f;
+    grid_options.gap = 10.0f;
+    grid_options.row_gap = 10.0f;
+    const Result grid = libliui::ui::layout::grid(Rect{0, 0, 500, 500}, grid_items, grid_options);
+    check(grid.rects.size() == grid_items.size(), "grid returns all items");
+    check(no_overlap(grid), "grid cells never overlap");
+    check(near(grid.rects[0].w, 160.0f), "grid cell width");
+    check(near(grid.rects[2].x, 340.0f), "grid third column");
+    check(near(grid.rects[3].y, 90.0f), "grid next row");
+    check(near(grid.content_height, 150.0f), "grid content height");
+
+    GridOptions wide_grid_options = grid_options;
+    const Result wide_grid = libliui::ui::layout::grid(Rect{0, 0, 1000, 500}, grid_items, wide_grid_options);
+    check(near(wide_grid.rects[0].w, 192.0f), "wide grid uses all five columns");
+    check(near(wide_grid.rects[4].y, 0.0f), "wide grid fits one row");
+
+    GridOptions narrow_grid_options = grid_options;
+    const Result narrow_grid =
+        libliui::ui::layout::grid(Rect{0, 0, 200, 250}, grid_items, narrow_grid_options);
+    check(near(narrow_grid.rects[1].y, 40.0f), "narrow grid wraps rows");
+    check(narrow_grid.overflow, "narrow grid detects vertical overflow");
+
+    GridOptions fixed_rows = grid_options;
+    fixed_rows.row_height = 80.0f;
+    const std::vector<Item> row_items{fixed(10, 30), fixed(10, 50)};
+    const Result fixed_grid = libliui::ui::layout::grid(Rect{0, 0, 500, 500}, row_items, fixed_rows);
+    check(near(fixed_grid.content_height, 80.0f), "grid row height minimum");
+    check(near(fixed_grid.rects[0].h, 80.0f), "grid stretches cells to row height");
+
+    GridOptions snapping_grid = grid_options;
+    snapping_grid.pixel_scale = 1.5f;
+    const Result snapped_grid =
+        libliui::ui::layout::grid(Rect{11.3f, 17.4f, 333.7f, 400.0f}, grid_items, snapping_grid);
+    check(no_overlap(snapped_grid), "snapped grid never overlaps");
+
     FlowOptions stretch_options;
     stretch_options.stretch = true;
     const std::vector<Item> stretch_items{fixed(80, 30), fixed(80, 50)};
@@ -109,6 +148,16 @@ int main() {
     const Result unstretched = flow(Rect{0, 0, 300, 100}, stretch_items, FlowOptions{});
     check(near(unstretched.rects[0].h, 30.0f) && near(unstretched.rects[1].h, 50.0f),
           "stretch off keeps item heights");
+
+    FlowOptions align_options;
+    align_options.gap = 0.0f;
+    align_options.align = CrossAlign::center;
+    const Result centered = flow(Rect{0, 0, 300, 100}, stretch_items, align_options);
+    check(near(centered.rects[0].y, 10.0f) && near(centered.rects[1].y, 0.0f),
+          "center cross alignment");
+    align_options.align = CrossAlign::end;
+    const Result bottomed = flow(Rect{0, 0, 300, 100}, stretch_items, align_options);
+    check(near(bottomed.rects[0].y, 20.0f), "end cross alignment");
 
     FlowOptions padded_options;
     padded_options.padding = Insets{5, 10, 5, 10};

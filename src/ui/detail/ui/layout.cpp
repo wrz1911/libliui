@@ -237,6 +237,9 @@ Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &option
                 item.cross = std::max(item.cross, item.min_cross);
             }
         }
+        const float align_factor = options.align == CrossAlign::center
+                                       ? 0.5f
+                                       : (options.align == CrossAlign::end ? 1.0f : 0.0f);
 
         if (line_index != 0) {
             cross_cursor += cross_gap;
@@ -249,10 +252,11 @@ Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &option
                 main_cursor += gap;
             }
             Rect rect{};
+            const float cross_offset = (line_cross - item.cross) * align_factor;
             if (row) {
-                rect = Rect{main_cursor, cross_cursor, item.main, item.cross};
+                rect = Rect{main_cursor, cross_cursor + cross_offset, item.main, item.cross};
             } else {
-                rect = Rect{cross_cursor, main_cursor, item.cross, item.main};
+                rect = Rect{cross_cursor + cross_offset, main_cursor, item.cross, item.main};
             }
             result.rects[item.index] = rect;
             main_cursor += item.main;
@@ -277,6 +281,98 @@ Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &option
             rect = snap_to_pixel(rect, options.pixel_scale);
         }
     }
+    return result;
+}
+
+Result grid(Rect bounds, std::span<const Item> inputs, const GridOptions &options) {
+    Result result;
+    if (inputs.empty()) {
+        return result;
+    }
+    result.rects.resize(inputs.size());
+
+    const Insets padding{
+        finite_padding(options.padding.left),
+        finite_padding(options.padding.top),
+        finite_padding(options.padding.right),
+        finite_padding(options.padding.bottom),
+    };
+    const float width = non_negative(bounds.w);
+    const float height = non_negative(bounds.h);
+    const float available_width = std::max(0.0f, width - padding.left - padding.right);
+    const float available_height = std::max(0.0f, height - padding.top - padding.bottom);
+    const float gap = non_negative(options.gap);
+    const float row_gap = non_negative(options.row_gap);
+    const float min_cell_width = non_negative(options.min_cell_width);
+    const float origin_x = bounds.x + padding.left;
+    const float origin_y = bounds.y + padding.top;
+
+    std::size_t columns = options.columns;
+    if (columns == 0) {
+        if (min_cell_width > 0) {
+            const float fit = (available_width + gap) / (min_cell_width + gap);
+            columns = fit >= 1.0f ? static_cast<std::size_t>(std::floor(fit)) : 1;
+        } else {
+            columns = 1;
+        }
+        columns = std::min(columns, inputs.size());
+    }
+    if (columns == 0) {
+        return result;
+    }
+
+    float cell_width = (available_width - gap * static_cast<float>(columns - 1)) /
+                       static_cast<float>(columns);
+    if (cell_width < 0.0f) {
+        cell_width = 0.0f;
+    }
+    if (min_cell_width > 0 && cell_width + epsilon < min_cell_width) {
+        result.overflow = true;
+    }
+
+    const std::size_t rows = (inputs.size() + columns - 1) / columns;
+    float y = origin_y;
+    float used_height = 0;
+    float used_width = 0;
+    for (std::size_t row = 0; row < rows; ++row) {
+        const std::size_t first = row * columns;
+        const std::size_t last = std::min(inputs.size(), first + columns);
+        float row_height = non_negative(options.row_height);
+        for (std::size_t i = first; i < last; ++i) {
+            const Item &item = inputs[i];
+            row_height = std::max(row_height, clamp_size(item.height, item.min_height, item.max_height));
+        }
+
+        for (std::size_t i = first; i < last; ++i) {
+            const Item &item = inputs[i];
+            const std::size_t column = i - first;
+            const float item_height = clamp_size(row_height, item.min_height, item.max_height);
+            const float x = origin_x + static_cast<float>(column) * (cell_width + gap);
+            result.rects[i] = Rect{x, y, cell_width, item_height};
+        }
+        used_width = std::max(used_width, std::min(columns, last - first) * cell_width +
+                                               static_cast<float>(std::min(columns, last - first) - 1) * gap);
+        used_height += row_height;
+        y += row_height;
+        if (row + 1 < rows) {
+            used_height += row_gap;
+            y += row_gap;
+        }
+    }
+
+    if (used_height > available_height + epsilon) {
+        result.overflow = true;
+    }
+    if (used_width > available_width + epsilon) {
+        result.overflow = true;
+    }
+    if (options.pixel_scale > 0 && std::isfinite(options.pixel_scale)) {
+        for (Rect &rect : result.rects) {
+            rect = snap_to_pixel(rect, options.pixel_scale);
+        }
+    }
+    result.content_width = used_width;
+    result.content_height = used_height;
     return result;
 }
 

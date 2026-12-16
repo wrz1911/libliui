@@ -97,6 +97,8 @@
 
 - `layout::flow`：行/列、自动换行、padding/gap、min/max、grow/shrink、溢出
   标记；布局结果按构造保证不重叠，另有 `overlaps`/`find_overlap` 碰撞检测；
+- `layout::grid`：按容器宽度自动决定列数的等宽网格、行高自适应/固定下限，
+  以及交叉轴 start/center/end 对齐；
 - `layout::snap_to_pixel` 物理像素吸附，测试覆盖 1x/1.25x/1.5x/2x 且吸附后无
   重叠；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送

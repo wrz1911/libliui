@@ -91,8 +91,8 @@
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键、运行时图标注册后的 SVG 栅格化；
 - `ui.layout`：流式布局换行、窄/宽容器自适应、grow/shrink、约束、padding、
-  溢出、列方向、grow 后换行、碰撞检测、1x/1.25x/1.5x/2x 物理像素吸附与
-  不重叠；
+  溢出、列方向、grow 后换行、交叉轴对齐、自适应/固定网格、行高、碰撞检测、
+  1x/1.25x/1.5x/2x 物理像素吸附与不重叠；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；

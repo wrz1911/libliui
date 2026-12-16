@@ -23,6 +23,12 @@ enum class Direction : std::uint8_t {
     column
 };
 
+enum class CrossAlign : std::uint8_t {
+    start,
+    center,
+    end
+};
+
 /*
  * Preferred size with min/max bounds and optional main-axis flex weights.
  * All sizes are logical pixels. A zero weight means "do not grow/shrink".
@@ -43,10 +49,23 @@ struct FlowOptions {
     bool wrap = true;
     // Stretch items on the cross axis to the line's cross size, clamped by their constraints.
     bool stretch = false;
+    CrossAlign align = CrossAlign::start;
     float gap = 8;
     float cross_gap = 8;
     Insets padding{};
     // Positive values snap every result rectangle's edges to physical pixels.
+    float pixel_scale = 0;
+};
+
+struct GridOptions {
+    // Zero selects columns from min_cell_width; otherwise this is the column count.
+    std::size_t columns = 0;
+    float min_cell_width = 0;
+    float gap = 8;
+    float row_gap = 8;
+    // Zero uses the tallest item in each row; a positive value is a minimum row height.
+    float row_height = 0;
+    Insets padding{};
     float pixel_scale = 0;
 };
 
@@ -65,6 +84,14 @@ struct Result {
  * not overlap and Result::overflow is set.
  */
 Result flow(Rect bounds, std::span<const Item> items, const FlowOptions &options = {});
+
+/*
+ * Equal-width adaptive grid. Columns come from GridOptions::columns or the
+ * widest count that keeps cells at least min_cell_width. Cell widths are
+ * uniform; per-item height constraints and item heights are honoured, and all
+ * cells in a row share a row height. Grid never overlaps cells.
+ */
+Result grid(Rect bounds, std::span<const Item> items, const GridOptions &options = {});
 
 bool overlaps(Rect a, Rect b, float epsilon = 0.0001f);
 std::optional<std::pair<std::size_t, std::size_t>>

@@ -75,6 +75,9 @@
   `preferred_scale(180)`，窗口逻辑 1120×680 → 物理 1680×1020，截图 1800×1200，
   无重叠；截图 `docs/images/stage2-ui-hidpi-1.5x.png`。KWin 的 `--scale`
   只对窗口模式生效，虚拟输出需改 `kwinoutputconfig.json`。
+- 2026-12-16：布局基础继续补 `layout::grid`（固定或按最小单元宽度自动列数、
+  等宽单元、行高自适应/固定下限）和 `CrossAlign` start/center/end；测试覆盖
+  网格自适应列数、行高、溢出和吸附不重叠。公开 UI ABI 仍按 B-17/A-22 后置。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与
