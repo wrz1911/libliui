@@ -90,7 +90,8 @@
 
 - [ ] 运行时 scale 动态变化的自动化验证、重新布局与图集重新栅格化；
 - [ ] 多输出不同 DPI；
-- [ ] 1 物理像素 hairline 策略；
+- [x] 1 物理像素 hairline：`Painter::hairline` 按矩形方向取横/竖线，短轴
+  约束为恰好 1 个物理像素；菜单分隔线使用，1x/1.25x/1.5x/2x 测试覆盖；
 - [ ] HDR/非 sRGB/宽色域；
 - [x] app id 与激活 token 的公开接口：`set_app_id` 更新 xdg_toplevel app id
   （反向 DNS 约定），`request_activation` 支持传入 token 或用最近输入 serial

@@ -123,7 +123,7 @@
   显式换行、按钮/芯片/图标按钮尺寸、文本域按显式行/换行/CJK 的测量、
   toggle/slider/tabs/segmented 默认尺寸、text_box 内容/图标/清空/快捷键/
   secret 宽度、UAX #14 连字符断行、多行 label 的可见行/省略号/高度截断、
-  主题行高与 padding token；
+  主题行高与 padding token、1x/1.25x/1.5x/2x 下的横/竖 hairline 物理像素；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
   完全裁剪项跳过、部分裁剪焦点环的 clip 规则、模态打开清焦点与关闭恢复、
@@ -234,7 +234,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 - 截图保存在 [`images/stage2-ui-hidpi-1.5x.png`](images/stage2-ui-hidpi-1.5x.png)。
 
 该结果验证了分数缩放路径与布局在 1.5x 下的渲染；运行时 scale 变化、多输出
-不同 DPI、1 物理像素 hairline 等仍待后续基础项。
+不同 DPI 等仍待后续基础项。
 
 2x 输出配置复测：`Virtual-0 scale=2`、虚拟输出 2400×1600，预览退出码 0；
 逻辑窗口 1120×680，截图 2400×1600，窗口边界实测 2240×1360，控件与文本无

@@ -209,6 +209,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 文本、字体图集和图标按物理像素栅格化，`Painter` 在物理坐标下绘制；
 - `layout::snap_to_pixel` 可按物理像素网格对齐矩形边缘；布局测试验证相邻
   矩形吸附后不重叠；
+- `Painter::hairline` 把横向或竖向细线在短轴方向约束为恰好 1 物理像素
+  （`r.w >= r.h` 为横线），在 1x/1.25x/1.5x/2x 下保持 1 像素；菜单分隔线
+  使用它，边框描边继续使用 `max(1 物理像素, 逻辑宽度 × scale)` 规则；
 - 输入事件统一为窗口内容的逻辑坐标，和布局坐标一致。
 
 本轮实测（KWin 虚拟输出，`Virtual-0` 配置 `scale=1.5`）：
@@ -225,7 +228,6 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 - 运行时 scale 变化时保持布局稳定并重新请求图标/图集缓存；
 - 每输出 DPI 不同的多输出场景；
-- 1 物理像素 hairline 策略；
 - HDR / 非 sRGB 色彩空间和宽色域。
 
 ## 8. 布局、碰撞检测与溢出

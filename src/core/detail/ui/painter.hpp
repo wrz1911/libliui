@@ -81,6 +81,9 @@ namespace libliui::ui {
         void rect(Rect r, Color fill, float radius = 0);
         void rect(Rect r, Color fill, float radius, Color border, float border_width, float angle = 0);
         void rect(Rect r, Color fill, const std::array<float, 4> &radii);
+        // One-physical-pixel rule: horizontal when r.w >= r.h, otherwise vertical,
+        // centred in r's thickness. Works at fractional display scales.
+        void hairline(Rect r, Color color);
         void gradient(Rect r, Color top, Color bottom, float radius = 0, float angle = 0);
         void hgradient(Rect r, Color left, Color right, float radius = 0);
         void shimmer(Rect r, Color base, Color highlight, float radius, Shimmer band);

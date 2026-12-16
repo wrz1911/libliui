@@ -297,6 +297,10 @@
   断言。快照发现 flow 的 content_cross 未计 cross_gap（content_height 与
   溢出判断少算），已修复。ui.focus 补覆盖层遵守当前裁剪的图元测试。
   ctest 11/11。
+- 2026-12-16：物理像素 hairline：Painter::hairline 按 r.w>=r.h 选横/竖线，
+  短轴取 1/max(1,scale) 逻辑像素并经现有像素吸附，在 1x/1.25x/1.5x/2x 均
+  生成 1 物理像素；菜单分隔线改用它。ui.measure 补横/竖线四档缩放用例。
+  ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

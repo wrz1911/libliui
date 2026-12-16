@@ -187,6 +187,19 @@ int main() {
         text_block_ui.label_block(Rect{0, 0, 120, 41}, long_text, body, {.line_height = 20.0f});
     check(height_block.lines == 2 && height_block.truncated, "label block clamps to height");
 
+    for (float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+        painter.begin(scale, 0.0f, 0.0f);
+        painter.hairline(Rect{0.0f, 0.0f, 100.0f, 4.0f}, theme.text);
+        check(painter.prims().size() == 1 &&
+                  near(painter.prims()[0].rect[3], 1.0f),
+              "horizontal hairline is one physical pixel");
+        painter.begin(scale, 0.0f, 0.0f);
+        painter.hairline(Rect{0.0f, 0.0f, 4.0f, 100.0f}, theme.text);
+        check(painter.prims().size() == 1 &&
+                  near(painter.prims()[0].rect[2], 1.0f),
+              "vertical hairline is one physical pixel");
+    }
+
     if (failures != 0) {
         return 1;
     }

@@ -100,6 +100,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-56 | 菜单焦点恢复：open_menu 保存当前焦点/可见性，close_menu 统一恢复；模态与 focus_trap popover 沿用同一恢复语义，三者内部导航/选择模型仍各自实现 | 统一浮层关闭后的焦点恢复约定；A-22/B-17 焦点基础 |
 | B-57 | 断点/容器宽度分类：Breakpoints(compact_max/expanded_min) 与 width_class 返回 compact/medium/expanded；按容器内容宽度而非窗口宽度判断；grid 自动列数、预览堆叠布局使用；更细的声明式容器查询按需扩展 | 为响应式布局提供稳定语义；A-22/B-17 布局基础 |
 | B-58 | 布局调试与黄金布局：Ui::debug_layout 高亮项、重叠、裁剪/越界、当前 clip 与 overflow bounds；ui.layout 对典型 flow/grid 结果做完整矩形/内容尺寸/overflow 黄金快照；同时修复 flow content_cross 未计 cross_gap | 提供布局验收与回归工具；A-22/B-17 布局基础 |
+| B-59 | 物理像素 hairline：Painter::hairline 按矩形长短边选横/竖线，短轴取 1/max(1, scale) 逻辑像素并经像素吸附得到恰好 1 物理像素；菜单分隔线使用；边框最短 1 物理像素的现有规则保留 | 统一高 DPI 下细线渲染策略；A-22/B-17 渲染基础 |
 
 ## 3. 继承自 Lyren
 

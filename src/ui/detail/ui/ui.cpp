@@ -1143,7 +1143,7 @@ namespace libliui::ui {
             for (size_t i = 0; i < menu_.size(); ++i) {
                 auto &m = menu_[i];
                 if (is_sep(m)) {
-                    p_->rect({r.x + 10, iy + 4, r.w - 20 - (scrollable ? 6.f : 0.f), 1}, t.line());
+                    p_->hairline({r.x + 10, iy + 4, r.w - 20 - (scrollable ? 6.f : 0.f), 1}, t.line());
                     iy += sep_h;
                     continue;
                 }

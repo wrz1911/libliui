@@ -183,6 +183,18 @@ namespace libliui::ui {
         emit_gradient(r, top, bottom, radius, gfx::flag_gradient, angle);
     }
 
+    void Painter::hairline(Rect r, Color color) {
+        if (r.w <= 0.0f || r.h <= 0.0f) {
+            return;
+        }
+        const float thickness = 1.0f / std::max(1.0f, scale_);
+        if (r.w >= r.h) {
+            rect({r.x, r.y + (r.h - thickness) * 0.5f, r.w, thickness}, color, 0);
+        } else {
+            rect({r.x + (r.w - thickness) * 0.5f, r.y, thickness, r.h}, color, 0);
+        }
+    }
+
     void Painter::hgradient(Rect r, Color left, Color right, float radius) {
         emit_gradient(r, left, right, radius, gfx::flag_hgradient);
     }
