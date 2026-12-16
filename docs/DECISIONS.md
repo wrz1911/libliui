@@ -154,6 +154,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-110 | 拖放接收：Clipboard 的 data_device 拖放目标按 surface 路由到 `SurfaceSink`；窗口注册 drag 回调时接受 `text/uri-list`（优先）或文本 MIME；enter/motion 带内容坐标、serial、接受 MIME，drop 异步读取原始 payload 后交付并 finish，surface detach 清目标/取消未完成交付；公开 C/C++ `drag` 回调 | 补齐拖放接收基础；拖放源（start_drag/数据源）、真实 DnD 端到端与屏幕阅读器仍待后续；A-22/B-17、B-65 |
 | B-111 | 拖放源：Input 单独记录当前指针按压 serial；窗口 `start_drag` 校验指针焦点/按压/已有源与 MIME，创建单 MIME `wl_data_source` 并按 implicit-grab serial 启动；send 复用异步写管道，cancelled/drop_performed/finished 经 SurfaceSink 转公开 C/C++ `drag_source` 回调；origin surface 销毁会销毁数据源并取消会话 | 补齐拖放源基础；真实 DnD 端到端、真实屏幕阅读器与其他长期项仍待后续；A-22/B-17、B-110 |
 | B-112 | 公开 `libliui_ui` 初始边界：独立共享库、安装/pc 导出与版本脚本只导出 `libliui_ui_*`；首批只冻结本地化 C ABI（不透明 locale/catalog、结果码、`libliui_ui_free` 与 `struct_size` 参数）和 C++26 `Locale`/`Catalog`/`MessageArgument`（`std::expected`）；新增 `ui.abi_symbols`/`ui.abi_headers` 基线 | 避免过早冻结控件/布局 API；其余公开 UI API、Wayland UI demo 与静态 UI target 仍待后续；A-22/B-17 |
+| B-113 | 公开 UI 静态 target：`LIBLIUI_BUILD_STATIC=ON` 同时构建 `libliui_ui_static`，链接 `libliui_core_static` 与 ICU，安装 CMake 导出和 `libliui_ui_static.pc`；包配置静态分支 `find_dependency(ICU)`；新增 `ui.static_i18n_c`/`ui.static_i18n_cpp` | 补齐当前公开 UI 本地化子集的静态链接；完整控件/布局 API 与可选模块静态 target 仍待后续；A-22/B-17、B-112 |
 
 ## 3. 继承自 Lyren
 

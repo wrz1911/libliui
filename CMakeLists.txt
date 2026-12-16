@@ -326,9 +326,10 @@ target_compile_options(libliui_ui_internal PRIVATE
 target_link_libraries(libliui_ui_internal PUBLIC libliui_core_internal)
 target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
-add_library(libliui_ui SHARED
+set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/i18n.cpp
     src/ui/detail/i18n/catalog.cpp)
+add_library(libliui_ui SHARED ${LIBLIUI_UI_PUBLIC_SOURCES})
 add_library(libliui::ui ALIAS libliui_ui)
 set_target_properties(libliui_ui PROPERTIES
     CXX_VISIBILITY_PRESET hidden
@@ -355,6 +356,31 @@ target_link_options(libliui_ui PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ui/libliui_ui.map")
 set_property(TARGET libliui_ui APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/libliui_ui.map")
+
+if(LIBLIUI_BUILD_STATIC)
+    add_library(libliui_ui_static STATIC ${LIBLIUI_UI_PUBLIC_SOURCES})
+    add_library(libliui::ui_static ALIAS libliui_ui_static)
+    set_target_properties(libliui_ui_static PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME ui_static
+        OUTPUT_NAME libliui_ui
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(libliui_ui_static PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_ui_static PRIVATE LIBLIUI_UI_BUILD=1)
+    target_include_directories(libliui_ui_static
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail)
+    target_compile_options(libliui_ui_static PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-keyword-macro)
+    target_link_libraries(libliui_ui_static
+        PUBLIC libliui_core_static
+        PRIVATE ICU::uc ICU::i18n)
+endif()
 
 add_library(libliui_ui_atspi STATIC
     src/ui/detail/a11y/atspi_bridge.cpp)
@@ -388,7 +414,7 @@ target_link_libraries(libliui_wayland_text_cpp_demo PRIVATE libliui_core Threads
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui)
 if(LIBLIUI_BUILD_STATIC)
-    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_core_static)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_core_static libliui_ui_static)
 endif()
 install(TARGETS ${LIBLIUI_INSTALL_TARGETS}
     EXPORT libliuiTargets
@@ -440,6 +466,9 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui.pc
 if(LIBLIUI_BUILD_STATIC)
     configure_file(cmake/libliui_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    configure_file(cmake/libliui_ui_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_static.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_static.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 endif()
 

@@ -5,7 +5,8 @@
 
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
 `libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
-[`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` API 仍排在基础之后。
+[`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化子集，
+其余 UI API 仍随基础项推进。
 
 ## 1. 测量、布局与控件尺寸
 
@@ -306,7 +307,10 @@
   格式化、结果码与分配字符串释放；C++26 `Locale`/`Catalog`/MessageArgument
   封装以 `std::expected` 返回结果；`Ui` 后续可直接接入同一 catalog；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
-- [ ] 静态链接扩展到未来公开的 UI target（仍按 target 可选，不强制全部静态）。
+- [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
+  `libliui_ui_static`（当前本地化子集），链接 `libliui_core_static`/系统
+  ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n 测试
+  覆盖；
 
 ## 建议顺序
 

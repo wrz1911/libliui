@@ -227,6 +227,8 @@
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；
+- [x] `LIBLIUI_BUILD_STATIC=ON` 同时构建 `libliui_ui_static`，安装
+  `libliui::ui_static` 与 `libliui_ui_static.pc`，C/C++ 静态 i18n 测试通过；
 - [x] 通用快捷键解析/录制/匹配；
 - [x] UI 文案翻译钩子：`Ui::set_translator`/`translate`，内置 More/Close/
   Cancel 接入，空译与异常回退；

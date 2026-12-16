@@ -722,6 +722,14 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：公开 UI 静态 target：`LIBLIUI_BUILD_STATIC=ON` 增加
+  `libliui_ui_static`（源同公开本地化库），PUBLIC 链接
+  `libliui_core_static`、PRIVATE 链接 ICU，安装 `libliui::ui_static` 与
+  `libliui_ui_static.pc`；`libliuiConfig.cmake` 静态分支增加
+  `find_dependency(ICU)`；新增 `ui.static_i18n_c`/`ui.static_i18n_cpp`。
+  安装到临时前缀后外部 CMake 消费 `libliui::ui_static` 成功，`ldd` 无
+  libliui 共享库；`pkg-config --libs libliui_ui_static` 正确列 ICU 与核心
+  静态归档。CTest dev 21 项、static 25 项。
 - 2026-12-17：公开 `libliui_ui` 初始边界：新增 `libliui_ui` 共享目标、
   `libliui::ui` 别名、安装/pc 文件与版本脚本（只导出 `libliui_ui_*`）；
   公开 C ABI `include/libliui/ui/i18n.h` 提供不透明 locale/catalog、
@@ -1076,6 +1084,15 @@
     猜测分配器（[malloc 字符串 ownership 讨论](https://stackoverflow.com/feeds/question/22971847#1)）。
     本项目统一使用 `libliui_ui_free`，句柄用对应 `_destroy`，文本输出参数
     在错误时清零并返回 `libliui_result`。
+- 补充（Round 82，CMake 静态 UI 依赖经验）：
+  - CMake 静态库的 PRIVATE 依赖仍会以 `$<LINK_ONLY:...>` 进入
+    `INTERFACE_LINK_LIBRARIES`，因此导出的 `libliui::ui_static` 会引用
+    ICU 导入目标；包配置必须在加载 target 前 `find_dependency(ICU)`：
+    [CMP0099](https://cmake.org/cmake/help/latest/policy/CMP0099.html)。
+    本项目在 `libliuiConfig.cmake` 的静态分支增加 ICU 查找。
+  - pkg-config 对应写 `Requires: libliui_core_static, icu-uc, icu-i18n`，
+    静态归档用 `${libdir}/liblibliui_ui.a` 加 `-lstdc++` 路径，保证纯 C
+    链接器需要时能带入运行时。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

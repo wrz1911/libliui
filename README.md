@@ -8,7 +8,7 @@
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
 > 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
 > 验证、内容测量、基础焦点/激活、输入状态与窗口生命周期 API 已加入；
-> 核心支持可选的静态归档（系统依赖保持动态）；`libliui_ui` 公开 API
+> 核心与公开 UI 本地化子集支持可选的静态归档（系统依赖保持动态）；`libliui_ui` 公开 API
 > 已建立并首先公开本地化 C ABI/C++26 封装，其余 UI API 进行中。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
@@ -39,7 +39,7 @@
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*` 与 `ui.abi_*`） |
-| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装自包含 `liblibliui_core.a`，系统依赖仍动态 |
+| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
 | 可选模块 | image、icons、media、player、network 等，可按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
@@ -104,7 +104,8 @@
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
 - 公开 `libliui_ui` 本地化 C ABI/C++26 封装（locale/catalog、ICU
   MessageFormat、数字/日期格式）与 `ui.abi_symbols`/`ui.abi_headers`
-  基线；工具链导出 `libliui_ui` 共享库与 pkg-config；
+  基线；工具链导出 `libliui_ui` 共享库与 pkg-config；`LIBLIUI_BUILD_STATIC=ON`
+  还提供 `libliui_ui_static`；
 - 尚未完成：`libliui_ui` 其余公开 UI API/ABI、Wayland UI demo、真实屏幕
   阅读器端到端验证、
   可选模块、Windows。
