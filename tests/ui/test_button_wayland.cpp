@@ -37,6 +37,7 @@
 #include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/select.hpp"
 #include "libliui/ui/radio.hpp"
+#include "libliui/ui/rating.hpp"
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/spinner.hpp"
@@ -131,6 +132,8 @@ struct Results {
     bool stepper_drawn = false;
     bool progress_ring_measured = false;
     bool progress_ring_drawn = false;
+    bool rating_measured = false;
+    bool rating_drawn = false;
 };
 
 } // namespace
@@ -815,6 +818,21 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{760.0f, 820.0f, 64.0f, 64.0f},
                 progress_ring)
                 .has_value();
+        const ui::RatingDesc rating{
+            .value = 3,
+            .maximum = 5,
+            .size = 24.0f,
+            .state = ui::RatingState::focused,
+        };
+        auto measured_rating = ui::measure_rating(canvas, rating);
+        results.rating_measured =
+            measured_rating.has_value() &&
+            measured_rating->width == 136.0f &&
+            measured_rating->height == 24.0f;
+        results.rating_drawn =
+            ui::draw_rating(
+                canvas, core::Rect{760.0f, 760.0f, 136.0f, 24.0f}, rating)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -1152,6 +1170,14 @@ int main(int argc, char **argv) {
     }
     if (!results.progress_ring_drawn) {
         std::fprintf(stderr, "FAIL: progress ring draw\n");
+        ++failures;
+    }
+    if (!results.rating_measured) {
+        std::fprintf(stderr, "FAIL: rating measure\n");
+        ++failures;
+    }
+    if (!results.rating_drawn) {
+        std::fprintf(stderr, "FAIL: rating draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

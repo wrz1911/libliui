@@ -216,7 +216,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating 接口与
   `C++26` 封装；
 - `libliui_ui_calendar` 使用版本脚本只导出 `libliui_ui_calendar_*` 符号；
   `ui_calendar.abi_symbols` 比较
@@ -308,7 +308,7 @@ libliui_core_canvas_draw_icon
   `PopoverSize`、`IconButtonDesc`、`IconButtonState`、`IconButtonSize`、
   `NumberInputDesc`、`NumberInputState`、`NumberInputSize`，
   `StepperDesc`、`StepperSize`、`ProgressRingDesc`、`ProgressRingState`、
-  `ProgressRingSize`，
+  `ProgressRingSize`、`RatingDesc`、`RatingState`、`RatingSize`，
   以及可选
   media_core 的
   `Session`、`Track`、`PlaybackState`，
@@ -430,6 +430,9 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_progress_ring_desc` 以 `struct_size` 版本化；value 绘制时
   钳制 [0,1]，size<=0 用 64px、thickness<=0 用 4px 且不超过半径；
   ProgressRing 只做确定值绘制/测量；
+- `libliui_ui_rating_desc` 以 `struct_size` 版本化；maximum 1..10、value
+  绘制时钳制到 maximum、size<=0 用 24px；state 为 hovered/focused/
+  disabled 位掩码；Rating 只做绘制/测量；
 - `libliui_ui_calendar_datetime`/`lunar`/`bazi_chart`/`almanac_day` 及
   `extra_*` 以 `struct_size` 版本化；字符串为固定 UTF-8 缓冲区；黄历列表
   固定容量并在超限时置 `lists_truncated`；`compute_extra` 的 provider 为

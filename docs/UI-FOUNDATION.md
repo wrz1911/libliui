@@ -561,6 +561,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   不含事件/无障碍语义；
 - 公开 ProgressRing 只做确定值绘制：value 钳制、默认 64px/4px、LINE
   轨道、ACCENT/FAINT 前景；不含不确定动画；
+- 公开 Rating 只做绘制：star-fill/star、value/maximum、ACCENT/TEXT_DIM/
+  FAINT、hover/focused/disabled 与焦点环；不含点击/键盘处理；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；

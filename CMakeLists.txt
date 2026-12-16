@@ -391,6 +391,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/progress.cpp
     src/ui/public/progress_ring.cpp
     src/ui/public/radio.cpp
+    src/ui/public/rating.cpp
     src/ui/public/layout.cpp
     src/ui/public/link.cpp
     src/ui/public/menu.cpp
