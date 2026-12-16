@@ -82,6 +82,31 @@ typedef struct libliui_core_pointer_event {
     bool cancelled;
 } libliui_core_pointer_event;
 
+typedef enum libliui_core_touch_event_type {
+    LIBLIUI_CORE_TOUCH_DOWN = 0,
+    LIBLIUI_CORE_TOUCH_MOVE,
+    LIBLIUI_CORE_TOUCH_UP,
+    LIBLIUI_CORE_TOUCH_CANCEL
+} libliui_core_touch_event_type;
+
+/*
+ * Touch event. x/y are logical pixels relative to the window content area,
+ * with y growing downward. DOWN carries the compositor serial; MOVE, UP and
+ * per-point CANCEL reuse the touch point id. A wl_touch cancel is delivered as
+ * one CANCEL event for every active point, so callers can finalize that id;
+ * CANCEL has last known coordinates and serial 0. The event is valid only
+ * during the callback.
+ */
+typedef struct libliui_core_touch_event {
+    uint32_t struct_size; /* sizeof(libliui_core_touch_event) */
+    uint32_t type;        /* libliui_core_touch_event_type */
+    uint32_t id;          /* touch point id */
+    float x;
+    float y;
+    uint32_t serial;      /* DOWN/UP serial; 0 for MOVE/CANCEL */
+    uint32_t time;        /* compositor timestamp in milliseconds */
+} libliui_core_touch_event;
+
 /*
  * Key event. keysym is an xkbcommon keysym value. text is the UTF-8 text the
  * key produces, or NULL/0 for control keys. The event and text are valid only

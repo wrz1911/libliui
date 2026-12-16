@@ -100,7 +100,10 @@
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
   兼容、公开指针 click_count/double_click 序列、`set_text_input`、cursor API
-  和异步 paste；通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成
+  和异步 paste；新增触控注入序列（id 3 与 id 4 并发 down/move，id 3 up，
+  随后 cancel 剩余 id 4），验证公开 TouchEvent 的类型、id、serial/time、
+  逐点 cancel 与扣除 CSD margin 后的内容坐标；
+  通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成
   的 release 带 `cancelled` 且空按钮 leave 不产生额外取消；无 Wayland 会话时
   打印 SKIP 并返回成功，带
   `--require-wayland` 时必须真实运行；

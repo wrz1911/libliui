@@ -404,6 +404,14 @@
   从 1x 切到 1.5x。实测：窗口逻辑宽度 1200→800、宽度分类 expanded→medium、
   网格列 2→1、字形图集高度 14→21 像素。脚本退出 0；该测试因需要外部
   scale 变更而不加入 CTest，普通 CTest 保持 13/15 项。
+- 2026-12-16：触控核心输入：Input 绑定 wl_touch 与 seat touch capability，
+  按触点 id 跟踪 SurfaceSink/最后坐标/时间；down/move/up 逐个路由，cancel
+  为每个活动点发出 CANCEL，capability 移除时也取消；public C ABI 追加
+  libliui_core_touch_event/touch 回调，并追加到 window_callbacks 末尾以保持
+  前缀兼容；C++ 封装补 TouchEvent/Callbacks::touch；窗口桥接扣除 CSD
+  margin。core.input_wayland 通过内部 Input 注入序列验证公开回调、内容
+  坐标与 cancel；KWin 虚拟 seat 不提供真实 touch 设备，wl_touch 协议监听
+  路径与 UI 手势映射留待后续。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

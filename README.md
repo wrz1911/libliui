@@ -56,8 +56,9 @@
   `set_decoration_mode`、`set_shadow`；
   maximize/fullscreen 恢复与 tiled 状态有 KWin 行为测试；
   带帧回调和关闭回调；
-- Input：指针、键盘、焦点、text-input-v3 IME 回调；`set_text_input` 设置
-  光标/周围文本状态；`set_cursor`；copy text 与异步 request paste text。
+- Input：指针、触控（down/move/up/cancel）、键盘、焦点、text-input-v3 IME
+  回调；`set_text_input` 设置光标/周围文本状态；`set_cursor`；copy text
+  与异步 request paste text。
   指针焦点丢失时会合成带 `cancelled` 的 release；事件及其字符串只在回调
   期间有效，指针坐标为窗口内容逻辑坐标；主选区（middle-click）另有
   `copy_text_primary` / `request_paste_text_primary`，paste 事件带 source；

@@ -29,6 +29,8 @@ using libliui::core::PointerEvent;
 using libliui::core::PointerEventType;
 using libliui::core::TextInputEvent;
 using libliui::core::TextInputState;
+using libliui::core::TouchEvent;
+using libliui::core::TouchEventType;
 using libliui::core::Window;
 
 struct KeyRecord {
@@ -49,6 +51,7 @@ struct TextInputRecord {
 
 struct Captured {
     std::vector<PointerEvent> pointers;
+    std::vector<TouchEvent> touches;
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
     std::vector<bool> focus;
@@ -134,6 +137,18 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     text_input.delete_after = 0;
     window.on_text_input(text_input);
 
+    if (context->application != nullptr && context->application->wayland != nullptr &&
+        context->window != nullptr && context->window->native != nullptr) {
+        libliui::wl::Input &input = *context->application->wayland->display.input;
+        wl_surface *surface = context->window->native->surface();
+        input.touch_down(700, 4000, surface, 3, margin + 40.0f, margin + 30.0f);
+        input.touch_motion(4001, 3, margin + 50.0f, margin + 35.0f);
+        input.touch_down(702, 4002, surface, 4, margin + 60.0f, margin + 20.0f);
+        input.touch_motion(4003, 4, margin + 65.0f, margin + 25.0f);
+        input.touch_up(701, 4004, 3);
+        input.touch_cancel();
+    }
+
     if (context->cpp_window != nullptr) {
         TextInputState state;
         state.enabled = true;
@@ -199,6 +214,9 @@ int main(int argc, char **argv) {
     callbacks.pointer = [&](const PointerEvent &event) {
         captured.pointers.push_back(event);
     };
+    callbacks.touch = [&](const TouchEvent &event) {
+        captured.touches.push_back(event);
+    };
     callbacks.key = [&](const KeyEvent &event) {
         captured.keys.push_back(KeyRecord{
             .keysym = event.keysym,
@@ -230,6 +248,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "window creation failed: %s\n", window.error().message.data());
         return 1;
     }
+    (void)window->set_shadow(12, 8);
 
     // Callers compiled against the pre-input ABI only pass the original prefix
     // of the callbacks table. The library must accept that smaller struct.
@@ -337,6 +356,32 @@ int main(int argc, char **argv) {
         CHECK(text_input->preedit == "ni");
         CHECK(text_input->preedit_cursor == 2);
         CHECK(text_input->delete_before == 1);
+    }
+
+    CHECK(captured.touches.size() == 6);
+    if (captured.touches.size() == 6) {
+        const auto &down = captured.touches[0];
+        CHECK(down.type == TouchEventType::down && down.id == 3 &&
+              down.x == 40.0f && down.y == 30.0f && down.serial == 700 && down.time == 4000);
+        const auto &motion = captured.touches[1];
+        CHECK(motion.type == TouchEventType::move && motion.id == 3 &&
+              motion.x == 50.0f && motion.y == 35.0f && motion.serial == 0 &&
+              motion.time == 4001);
+        const auto &second_down = captured.touches[2];
+        CHECK(second_down.type == TouchEventType::down && second_down.id == 4 &&
+              second_down.x == 60.0f && second_down.y == 20.0f &&
+              second_down.serial == 702 && second_down.time == 4002);
+        const auto &second_motion = captured.touches[3];
+        CHECK(second_motion.type == TouchEventType::move && second_motion.id == 4 &&
+              second_motion.x == 65.0f && second_motion.y == 25.0f &&
+              second_motion.serial == 0 && second_motion.time == 4003);
+        const auto &up = captured.touches[4];
+        CHECK(up.type == TouchEventType::up && up.id == 3 && up.x == 50.0f &&
+              up.y == 35.0f && up.serial == 701 && up.time == 4004);
+        const auto &cancel = captured.touches[5];
+        CHECK(cancel.type == TouchEventType::cancel && cancel.id == 4 &&
+              cancel.x == 65.0f && cancel.y == 25.0f && cancel.serial == 0 &&
+              cancel.time == 4003);
     }
 
 #undef CHECK

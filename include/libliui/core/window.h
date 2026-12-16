@@ -55,6 +55,11 @@ typedef void (LIBLIUI_CALL *libliui_core_window_paste_fn)(
     const libliui_core_paste_event *event,
     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_core_window_touch_fn)(
+    libliui_core_window *window,
+    const libliui_core_touch_event *event,
+    void *userdata);
+
 /*
  * Window state flags returned by libliui_core_window_get_state and the state
  * callback. Bits not understood by the caller must be ignored.
@@ -123,6 +128,9 @@ typedef struct libliui_core_window_callbacks {
     /* Appended in window lifecycle support; older callers may omit these. */
     libliui_core_window_state_fn state;
     void *state_userdata;
+    /* Appended for touch input; older callers may omit these. */
+    libliui_core_window_touch_fn touch;
+    void *touch_userdata;
 } libliui_core_window_callbacks;
 
 /*

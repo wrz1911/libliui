@@ -25,6 +25,7 @@ namespace libliui::wl {
             std::move_only_function<void(const KeyEvent &)> key;
             std::move_only_function<void(bool)> focus;
             std::move_only_function<void(const TextInputEvent &)> text_input;
+            std::move_only_function<void(const TouchEvent &)> touch;
         };
 
         Window(Display &display, Callbacks cb, int width, int height);
@@ -119,6 +120,11 @@ namespace libliui::wl {
 
         void on_pointer(const PointerEvent &e) override {
             cb_.pointer(e);
+        }
+        void on_touch(const TouchEvent &e) override {
+            if (cb_.touch) {
+                cb_.touch(e);
+            }
         }
         void on_key(const KeyEvent &e) override {
             cb_.key(e);

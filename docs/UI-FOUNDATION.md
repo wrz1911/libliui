@@ -127,6 +127,11 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 主选区：绑定 `zwp_primary_selection_device_manager_v1`，公开
   `copy_text_primary` / `request_paste_text_primary`；paste 事件追加 source
   区分 regular/primary；Clipboard 独立维护主选区 offer、source 和异步读取；
+- 触控：绑定 `wl_touch` 与 seat touch capability，按触点 id 跟踪焦点与最后
+  坐标；down/move/up 以及 compositor cancel（为每个活动触点发出 CANCEL）
+  路由到公开 `libliui_core_window_callbacks.touch` 与 C++ `Callbacks::touch`；
+  `libliui_core_touch_event` 使用窗口内容逻辑坐标，取消事件带最后坐标和
+  serial 0；surface 销毁或 seat 失去 touch capability 时清理活动触点；
 - 嵌套滚动容器的滚轮/触控板输入按层优先、深度优先选择最内层，内层到达
   滚动边界时冒泡给父容器；弹层/模态下的底层滚动不会被误选；
 - `Ui::debug_scroll` 对当前帧有布局的滚动容器绘制 view 轮廓、当前偏移线、
@@ -137,7 +142,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - 点击阈值系统设置；
-- 显式指针捕获/跨窗口拖拽、触控/数位板与拖放；
+- 显式指针捕获/跨窗口拖拽、真实触控设备/UI 手势映射、数位板与拖放；
 - 点击、焦点、指针模态之间的完整状态表。
 
 ## 5. 文本语义（第一批）

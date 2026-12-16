@@ -125,7 +125,9 @@
 - [x] 滚动调试覆盖层：debug_scroll 绘制可见区/当前与目标偏移/滚轮目标；
 - [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
 - [ ] 菜单/popover/模态内部焦点导航模型统一等 UI 基础后续项；
-- [ ] 显式指针捕获/跨窗口拖拽、触控/数位板与拖放等输入后续项；
+- [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
+  公开 C/C++ 回调与内容坐标转换；
+- [ ] 显式指针捕获/跨窗口拖拽、真实触控设备与 UI 手势映射、数位板与拖放；
 - [ ] bidi 视觉亲和/方向键移动、字体 ligature caret 精确位置与逐行视觉
   重排细节；
 - [x] 运行时 scale 动态变化集成测试：1.0→1.5 后验证逻辑宽度、布局列数

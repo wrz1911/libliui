@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,19 @@ namespace libliui::wl {
         bool cancelled = false; // synthetic release when pointer focus was lost
     };
 
+    struct TouchEvent {
+        enum Type {
+            down,
+            move,
+            up,
+            cancel
+        } type;
+        uint32_t id = 0;
+        float x = 0, y = 0; // surface-local logical coordinates
+        uint32_t serial = 0;
+        uint32_t time = 0;
+    };
+
     struct KeyEvent {
         uint32_t keysym = 0;
         std::string text; // UTF-8 the key produces; empty for control keys
@@ -85,6 +99,7 @@ namespace libliui::wl {
     public:
         virtual ~SurfaceSink() = default;
         virtual void on_pointer(const PointerEvent &) = 0;
+        virtual void on_touch(const TouchEvent &) {}
         virtual void on_key(const KeyEvent &) {}
         virtual void on_keyboard_focus(bool) {}
         virtual void on_text_input(const TextInputEvent &) {}
@@ -129,6 +144,11 @@ namespace libliui::wl {
             }
         }
         void pointer_frame();
+        void touch_down(uint32_t serial, uint32_t time, wl_surface *s, int32_t id,
+                        float x, float y);
+        void touch_motion(uint32_t time, int32_t id, float x, float y);
+        void touch_up(uint32_t serial, uint32_t time, int32_t id);
+        void touch_cancel();
         void keymap(int fd, uint32_t size);
         void key_enter(wl_surface *s, uint32_t serial);
         void key_leave();
@@ -161,6 +181,13 @@ namespace libliui::wl {
         float px_ = 0, py_ = 0;
         uint32_t pointer_time_ = 0;
         std::vector<uint32_t> pressed_buttons_;
+        struct TouchPoint {
+            SurfaceSink *focus = nullptr;
+            float x = 0, y = 0;
+            uint32_t time = 0;
+        };
+        std::map<uint32_t, TouchPoint> touch_points_;
+        wl_touch *touch_ = nullptr;
         std::array<float, 2> axis_{};
         std::array<int, 2> axis120_{};
         std::array<int, 2> axis_discrete_{};

@@ -61,6 +61,22 @@ struct PointerEvent {
     bool cancelled = false; // synthetic release after pointer focus loss
 };
 
+enum class TouchEventType : std::uint32_t {
+    down = LIBLIUI_CORE_TOUCH_DOWN,
+    move = LIBLIUI_CORE_TOUCH_MOVE,
+    up = LIBLIUI_CORE_TOUCH_UP,
+    cancel = LIBLIUI_CORE_TOUCH_CANCEL,
+};
+
+struct TouchEvent {
+    TouchEventType type = TouchEventType::move;
+    std::uint32_t id = 0;
+    float x = 0;
+    float y = 0;
+    std::uint32_t serial = 0;
+    std::uint32_t time = 0;
+};
+
 struct KeyEvent {
     std::uint32_t keysym = 0;
     std::uint32_t mods = 0;

@@ -47,6 +47,7 @@ public:
         std::function<void()> close;
         // Event objects and their string views are valid only during the call.
         std::function<void(const PointerEvent &)> pointer;
+        std::function<void(const TouchEvent &)> touch;
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
@@ -77,6 +78,10 @@ public:
         if (state->callbacks.pointer) {
             c_callbacks.pointer = &Window::on_pointer;
             c_callbacks.pointer_userdata = state.get();
+        }
+        if (state->callbacks.touch) {
+            c_callbacks.touch = &Window::on_touch;
+            c_callbacks.touch_userdata = state.get();
         }
         if (state->callbacks.key) {
             c_callbacks.key = &Window::on_key;
@@ -336,6 +341,27 @@ private:
             e.double_click = event->double_click;
             e.cancelled = event->cancelled;
             state->callbacks.pointer(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_touch(libliui_core_window *,
+                                      const libliui_core_touch_event *event,
+                                      void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.touch) {
+            return;
+        }
+        try {
+            TouchEvent e;
+            e.type = static_cast<TouchEventType>(event->type);
+            e.id = event->id;
+            e.x = event->x;
+            e.y = event->y;
+            e.serial = event->serial;
+            e.time = event->time;
+            state->callbacks.touch(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

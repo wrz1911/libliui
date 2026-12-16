@@ -65,6 +65,29 @@ namespace libliui::wl {
         .axis_relative_direction = [](void *, wl_pointer *, uint32_t, uint32_t) {},
     };
 
+    static const wl_touch_listener touch_listener{
+        .down =
+            [](void *d, wl_touch *, uint32_t serial, uint32_t time, wl_surface *s, int32_t id,
+               wl_fixed_t x, wl_fixed_t y) {
+                self(d)->touch_down(serial, time, s, id, fx(x), fx(y));
+            },
+        .up =
+            [](void *d, wl_touch *, uint32_t serial, uint32_t time, int32_t id) {
+                self(d)->touch_up(serial, time, id);
+            },
+        .motion =
+            [](void *d, wl_touch *, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+                self(d)->touch_motion(time, id, fx(x), fx(y));
+            },
+        .frame = [](void *, wl_touch *) {},
+        .cancel =
+            [](void *d, wl_touch *) {
+                self(d)->touch_cancel();
+            },
+        .shape = [](void *, wl_touch *, int32_t, wl_fixed_t, wl_fixed_t) {},
+        .orientation = [](void *, wl_touch *, int32_t, wl_fixed_t) {},
+    };
+
     static const wl_keyboard_listener keyboard_listener{
         .keymap =
             [](void *d, wl_keyboard *, uint32_t, int32_t fd, uint32_t size) {
@@ -154,6 +177,9 @@ namespace libliui::wl {
         if (pointer_) {
             wl_pointer_release(pointer_);
         }
+        if (touch_) {
+            wl_touch_release(touch_);
+        }
         if (keyboard_) {
             wl_keyboard_release(keyboard_);
         }
@@ -189,6 +215,14 @@ namespace libliui::wl {
             wl_keyboard_release(keyboard_);
             keyboard_ = nullptr;
         }
+        if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !touch_) {
+            touch_ = wl_seat_get_touch(display_.seat);
+            wl_touch_add_listener(touch_, &touch_listener, this);
+        } else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && touch_) {
+            touch_cancel();
+            wl_touch_release(touch_);
+            touch_ = nullptr;
+        }
     }
 
     void Input::detach(const SurfaceSink *s) {
@@ -204,6 +238,9 @@ namespace libliui::wl {
             text_focus_ = nullptr;
             ti_sent_ = {};
         }
+        std::erase_if(touch_points_, [s](const auto &entry) {
+            return entry.second.focus == s;
+        });
     }
 
     void Input::set_text_input(const TextInputState &s) {
@@ -364,6 +401,62 @@ namespace libliui::wl {
         axis_discrete_[0] = axis_discrete_[1] = 0;
         axis_source_ = 0;
         axis_stop_ = has_axis_ = has_axis120_ = false;
+    }
+
+    void Input::touch_down(uint32_t serial, uint32_t time, wl_surface *surface, int32_t id,
+                           float x, float y) {
+        SurfaceSink *focus = sink(surface);
+        if (focus == nullptr) {
+            return;
+        }
+        const uint32_t point = static_cast<uint32_t>(id);
+        touch_points_[point] = TouchPoint{focus, x, y, time};
+        focus->on_touch(TouchEvent{.type = TouchEvent::down, .id = point, .x = x, .y = y,
+                                   .serial = serial, .time = time});
+    }
+
+    void Input::touch_motion(uint32_t time, int32_t id, float x, float y) {
+        const uint32_t point = static_cast<uint32_t>(id);
+        const auto it = touch_points_.find(point);
+        if (it == touch_points_.end()) {
+            return;
+        }
+        TouchPoint &state = it->second;
+        state.x = x, state.y = y, state.time = time;
+        if (state.focus != nullptr) {
+            state.focus->on_touch(TouchEvent{.type = TouchEvent::move, .id = point, .x = x,
+                                             .y = y, .time = time});
+        }
+    }
+
+    void Input::touch_up(uint32_t serial, uint32_t time, int32_t id) {
+        const uint32_t point = static_cast<uint32_t>(id);
+        const auto it = touch_points_.find(point);
+        if (it == touch_points_.end()) {
+            return;
+        }
+        const TouchPoint state = it->second;
+        touch_points_.erase(it);
+        if (state.focus != nullptr) {
+            state.focus->on_touch(TouchEvent{.type = TouchEvent::up, .id = point, .x = state.x,
+                                             .y = state.y, .serial = serial, .time = time});
+        }
+    }
+
+    void Input::touch_cancel() {
+        std::vector<std::pair<SurfaceSink *, TouchEvent>> pending;
+        pending.reserve(touch_points_.size());
+        for (const auto &[id, state] : touch_points_) {
+            TouchEvent event{.type = TouchEvent::cancel, .id = id, .x = state.x, .y = state.y,
+                             .time = state.time};
+            pending.emplace_back(state.focus, event);
+        }
+        touch_points_.clear();
+        for (const auto &[focus, event] : pending) {
+            if (focus != nullptr) {
+                focus->on_touch(event);
+            }
+        }
     }
 
     void Input::keymap(int fd, uint32_t size) {
