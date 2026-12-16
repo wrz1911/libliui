@@ -250,6 +250,29 @@ int main() {
     nested_content();
     nested_ui.end();
 
+    Ui cleanup_ui;
+    FrameInput cleanup_input;
+    auto cleanup_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        cleanup_ui.begin(painter, theme, 400.0f, 300.0f, now, cleanup_input);
+    };
+    cleanup_input = FrameInput{};
+    cleanup_begin(0.0);
+    (void)cleanup_ui.interact(40, Rect{0, 0, 100, 30}, true, true);
+    cleanup_ui.end();
+    cleanup_input = FrameInput{};
+    cleanup_input.keys.push_back(key(XKB_KEY_Tab));
+    cleanup_begin(0.1);
+    check(cleanup_ui.focus == 40, "focus reaches a registered stop");
+    (void)cleanup_ui.interact(40, Rect{0, 0, 100, 30}, true, true);
+    cleanup_ui.end();
+    cleanup_input = FrameInput{};
+    cleanup_begin(0.2);
+    (void)cleanup_ui.interact(41, Rect{0, 0, 100, 30}, true, true);
+    cleanup_ui.end();
+    check(cleanup_ui.focus == 0 && !cleanup_ui.focus_visible(),
+          "focus is cleared when the focused stop disappears");
+
     if (failures != 0) {
         return 1;
     }

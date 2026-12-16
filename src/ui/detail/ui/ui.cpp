@@ -377,6 +377,17 @@ namespace libliui::ui {
         draw_menu();
         draw_toasts();
         draw_tip();
+        if (focus != 0 && !modal_open() && !menu_open() &&
+            !std::ranges::any_of(focusables_, [&](const Focusable &entry) {
+                return entry.id == focus;
+            })) {
+            // The focused control was not drawn this frame: its focus stop no
+            // longer exists, so do not leave focus pointing at a stale id.
+            focus = 0;
+            focus_visible_ = false;
+            activate_pending_ = false;
+            redraw_ = true;
+        }
         if (had_press_ && focus != 0 && focus == prev_focus_ && pressed_id_ != focus) {
             focus = 0;
             focus_visible_ = false;

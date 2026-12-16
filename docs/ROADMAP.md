@@ -54,6 +54,7 @@
 - [x] 第一批基础焦点系统：焦点登记、Tab/方向导航、Enter/Space 激活、
   指针聚焦、通用焦点环；
 - [x] 焦点系统收尾：模态焦点保存/恢复、完全裁剪停靠点过滤；
+- [x] 聚焦控件不再登记时在帧结束清理焦点与 focus-visible；
 - [x] 自定义绘制控件可查询 `focus-visible`；焦点环颜色/宽度/偏移进入 Theme
   token；
 - [x] slider 键盘操作：Tab 聚焦、方向键/Shift 细调/Home/End；
