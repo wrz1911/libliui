@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -826,6 +826,13 @@
   token、hover 时改用 text 颜色并绘制下划线、focus 焦点环、disabled faint；
   高度取文本行高；扩展 `ui.button_wayland` 的 measure/draw 覆盖，更新 UI
   ABI 符号/头快照。CTest 计数不变。
+- 2026-12-17：公开 UI Tabs 子集：新增 `include/libliui/ui/tabs.h`/
+  `tabs.hpp`，C ABI `libliui_ui_tabs_measure`/`draw`，C++26
+  `TabsDesc`/`measure_tabs`/`draw_tabs`；label/label_lengths 并行数组、
+  selected/hovered（-1 可空）、focus/disabled、固定 16px gap、选中 2px
+  accent 下划线、out-of-rect clip 与 selected tab 焦点环；扩展
+  `ui.button_wayland` 的 measure/draw 覆盖并增大测试窗口，更新 UI ABI
+  符号/头快照。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1335,6 +1342,13 @@
   - hover 时使用公开 text token 并画一条 `style.color` alpha 0.55 的 1px
     下划线（core Canvas fill），focus 用公开焦点环，disabled 用 faint；不
     包含点击/激活状态机与无障碍语义。
+- 补充（Round 97，公开 Tabs 经验）：
+  - Tabs 使用 `const char *const *labels` + `const uint32_t *label_lengths`
+    并行数组避免公开可变长结构体；C++ 包装在调用期间维持指针/长度向量。
+    measure 为各 label lead 角色宽度之和 + 固定 16px gap，draw 对整条 tab
+    bar push clip，并在选中 tab 底部绘制 2px accent 下划线。
+  - 公开 Tabs 不做内部 tabs 的溢出省略菜单/弹性动画/键盘 roving；focus
+    只画 selected tab 的焦点环，交互仍由应用/后续控件层负责。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

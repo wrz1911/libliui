@@ -10,6 +10,7 @@ headers:
   libliui/ui/layout.h
   libliui/ui/link.h
   libliui/ui/slider.h
+  libliui/ui/tabs.h
   libliui/ui/text_field.h
   libliui/ui/theme.h
   libliui/ui/toggle.h
@@ -263,6 +264,24 @@ header libliui/ui/slider.h
   typedef libliui_ui_slider_state = enum libliui_ui_slider_state
   function libliui_ui_slider_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_slider_desc *, libliui_rect)
   function libliui_ui_slider_measure : libliui_result (const libliui_ui_slider_desc *, float *, float *)
+header libliui/ui/tabs.h
+  enum libliui_ui_tabs_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TABS_STATE_NONE = 0
+    LIBLIUI_UI_TABS_STATE_FOCUSED = 1
+    LIBLIUI_UI_TABS_STATE_DISABLED = 2
+  struct libliui_ui_tabs_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field labels : const char *const * @byte=8
+    field label_lengths : const uint32_t * @byte=16
+    field tab_count : uint32_t @byte=24
+    field selected : int32_t @byte=28
+    field hovered : int32_t @byte=32
+    field state : uint32_t @byte=36
+    field height : float @byte=40
+  typedef libliui_ui_tabs_desc = struct libliui_ui_tabs_desc
+  typedef libliui_ui_tabs_state = enum libliui_ui_tabs_state
+  function libliui_ui_tabs_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_tabs_desc *, libliui_rect)
+  function libliui_ui_tabs_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_tabs_desc *, float *, float *)
 header libliui/ui/text_field.h
   enum libliui_ui_text_field_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TEXT_FIELD_STATE_NONE = 0

@@ -169,6 +169,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-125 | 可选网络模块：`LIBLIUI_BUILD_NET`（默认关闭）与独立 `libliui_net`/`libliui_net_static` target，基于系统 libcurl easy API 的同步 HTTP(S) 请求；C ABI `libliui_net_http_perform`/`response_destroy`/`result_message`，C++26 `Request`/`Response`/`perform`/`get`/`post`；默认 GET、换行分隔 headers、timeout 默认 30s、仅 http/https、响应状态/头/体；每个请求独立 handle，`curl_global_init` 一次初始化、`CURLOPT_NOSIGNAL`；新增 `net`/`net-static` 预设、loopback 测试与 `net.abi_*` 基线 | 建立第二个可选模块与静态支持；异步事件循环集成、cookie 持久化、账号/media provider 与响应大小上限仍待后续；A-22/B-17、B-118 |
 | B-126 | 公开 UI TextField 子集：`libliui_ui_text_field_measure`/`draw` 与 C++26 `TextFieldDesc`/`measure_text_field`/`draw_text_field`，支持 value/placeholder/icon/shortcut/secret、focus/hover/disabled、40px 默认高度、label 文本度量、faint 占位符/快捷键、focus accent 描边与焦点环、value clip/secret 遮蔽；扩展 Wayland 控件测试与 ABI 基线 | 完成公开单行文本框绘制/测量；不包含编辑、光标、选区、IME 与无障碍语义，其余公开控件仍待后续；A-22/B-17、B-124 |
 | B-127 | 公开 UI Link 子集：`libliui_ui_link_measure`/`draw` 与 C++26 `LinkDesc`/`measure_link`/`draw_link`，label 非空、text role/color token、hover 下划线、focus/disabled、行高作为控件高度；扩展 Wayland 控件测试与 ABI 基线 | 完成公开链接绘制/测量，不包含点击状态机或无障碍语义；其余公开控件仍待后续；A-22/B-17、B-126 |
+| B-128 | 公开 UI Tabs 子集：`libliui_ui_tabs_measure`/`draw` 与 C++26 `TabsDesc`/`measure_tabs`/`draw_tabs`，并行 labels/label_lengths 数组、selected/hovered/-1、focus/disabled、固定 gap、选中 accent 下划线、clip 与 selected tab 焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成公开 tab bar 绘制/测量，不包含溢出菜单/动画/键盘导航与无障碍语义；其余公开控件仍待后续；A-22/B-17、B-127 |
 
 ## 3. 继承自 Lyren
 

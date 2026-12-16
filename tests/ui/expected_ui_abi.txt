@@ -51,6 +51,8 @@ libliui_ui_theme_is_high_contrast
 libliui_ui_theme_metric
 libliui_ui_text_field_draw
 libliui_ui_text_field_measure
+libliui_ui_tabs_draw
+libliui_ui_tabs_measure
 libliui_ui_slider_draw
 libliui_ui_slider_measure
 libliui_ui_toggle_draw

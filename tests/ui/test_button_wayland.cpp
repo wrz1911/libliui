@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cstdio>
+#include <array>
 #include <optional>
 #include <string_view>
 #include <thread>
@@ -12,6 +13,7 @@
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/text_field.hpp"
+#include "libliui/ui/tabs.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/ui/toggle.hpp"
 
@@ -36,6 +38,8 @@ struct Results {
     bool text_field_invalid_height = false;
     bool link_measured = false;
     bool link_drawn = false;
+    bool tabs_measured = false;
+    bool tabs_drawn = false;
 };
 
 } // namespace
@@ -240,11 +244,27 @@ int main(int argc, char **argv) {
                              .state = ui::LinkState::hovered |
                                       ui::LinkState::focused})
                 .has_value();
+        const std::array<std::string_view, 3> tabs_labels{
+            "One", "Two", "Three"};
+        const ui::TabsDesc tabs{
+            .labels = tabs_labels,
+            .selected = 1,
+            .hovered = 0,
+            .state = ui::TabsState::focused,
+        };
+        auto measured_tabs = ui::measure_tabs(canvas, tabs);
+        results.tabs_measured =
+            measured_tabs.has_value() && measured_tabs->width > 0.0f &&
+            measured_tabs->height == 40.0f;
+        results.tabs_drawn =
+            ui::draw_tabs(canvas, core::Rect{40.0f, 480.0f, 300.0f, 40.0f},
+                          tabs)
+                .has_value();
     };
 
     auto window = core::Window::create(
         *application,
-        core::Window::Options{.width = 600, .height = 460,
+        core::Window::Options{.width = 600, .height = 540,
                               .title = "button test"},
         std::move(callbacks));
     if (!window) {
@@ -333,6 +353,14 @@ int main(int argc, char **argv) {
     }
     if (!results.link_drawn) {
         std::fprintf(stderr, "FAIL: link draw\n");
+        ++failures;
+    }
+    if (!results.tabs_measured) {
+        std::fprintf(stderr, "FAIL: tabs measure\n");
+        ++failures;
+    }
+    if (!results.tabs_drawn) {
+        std::fprintf(stderr, "FAIL: tabs draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
