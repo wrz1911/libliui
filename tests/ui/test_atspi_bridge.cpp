@@ -148,6 +148,102 @@ bool set_property_double(sd_bus *bus, const char *destination, const char *path,
     return r >= 0;
 }
 
+std::string text_call_string(sd_bus *bus, const char *destination, const char *path,
+                             const char *method, std::int32_t first,
+                             std::int32_t last) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(bus, destination, path, "org.a11y.atspi.Text",
+                                     method, &error, &reply, "ii", first, last);
+    std::string result;
+    if (r >= 0) {
+        const char *value = nullptr;
+        if (sd_bus_message_read(reply, "s", &value) >= 0 && value != nullptr) {
+            result = value;
+        }
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return result;
+}
+
+std::string text_at_offset(sd_bus *bus, const char *destination, const char *path,
+                           const char *method, std::int32_t offset,
+                           std::uint32_t type, std::int32_t &start,
+                           std::int32_t &end) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(bus, destination, path, "org.a11y.atspi.Text",
+                                     method, &error, &reply, "iu", offset, type);
+    std::string result;
+    if (r >= 0) {
+        const char *value = nullptr;
+        if (sd_bus_message_read(reply, "sii", &value, &start, &end) >= 0 &&
+            value != nullptr) {
+            result = value;
+        }
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return result;
+}
+
+std::int32_t text_character_at(sd_bus *bus, const char *destination, const char *path,
+                               std::int32_t offset, bool &ok) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(bus, destination, path, "org.a11y.atspi.Text",
+                                     "GetCharacterAtOffset", &error, &reply, "i",
+                                     offset);
+    std::int32_t value = 0;
+    ok = r >= 0 && sd_bus_message_read(reply, "i", &value) >= 0;
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return value;
+}
+
+std::int32_t text_n_selections(sd_bus *bus, const char *destination,
+                               const char *path) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(bus, destination, path, "org.a11y.atspi.Text",
+                                     "GetNSelections", &error, &reply, nullptr);
+    std::int32_t value = 0;
+    if (r >= 0) {
+        if (sd_bus_message_read(reply, "i", &value) < 0) {
+            value = 0;
+        }
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return value;
+}
+
+bool text_selection(sd_bus *bus, const char *destination, const char *path,
+                    std::int32_t index, std::int32_t &start, std::int32_t &end) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(bus, destination, path, "org.a11y.atspi.Text",
+                                     "GetSelection", &error, &reply, "i", index);
+    bool ok = r >= 0;
+    if (ok) {
+        ok = sd_bus_message_read(reply, "ii", &start, &end) >= 0;
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return ok;
+}
+
 std::string property_parent(sd_bus *bus, const char *destination, const char *path,
                             bool *ok) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
@@ -722,6 +818,7 @@ int main() {
         .role = AccessibleRole::label,
         .name = "Hello",
         .rect = {0, 0, 80, 20},
+        .has_text = true,
     });
     nodes.push_back(AccessibleNode{
         .id = 100,
@@ -801,9 +898,44 @@ int main() {
         }
         check(!label_path.empty(), "id-0 label is reachable through the root");
         if (!label_path.empty()) {
+            std::int32_t text_start = 0;
+            std::int32_t text_end = 0;
             check(call_string(client, destination, label_path.c_str(),
                               "org.a11y.atspi.Accessible", "GetRoleName") == "label",
                   "label node reports label role");
+            check(has_interface(client, destination, label_path.c_str(),
+                                "org.a11y.atspi.Text"),
+                  "label advertises the AT-SPI Text interface");
+            bool text_ok = false;
+            check(property_int(client, destination, label_path.c_str(),
+                               "org.a11y.atspi.Text", "CharacterCount",
+                               &text_ok) == 5 &&
+                      text_ok &&
+                      property_int(client, destination, label_path.c_str(),
+                                   "org.a11y.atspi.Text", "CaretOffset",
+                                   &text_ok) == 0 &&
+                      text_ok,
+                  "label Text exposes character count and caret offset");
+            check(text_call_string(client, destination, label_path.c_str(), "GetText",
+                                   0, 5) == "Hello",
+                  "label GetText returns its text");
+            check(text_at_offset(client, destination, label_path.c_str(),
+                                 "GetStringAtOffset", 0, 3, text_start,
+                                 text_end) == "Hello" &&
+                      text_start == 0 && text_end == 5,
+                  "GetStringAtOffset line granularity returns the whole label");
+            check(text_at_offset(client, destination, label_path.c_str(),
+                                 "GetTextAtOffset", 0, 5, text_start,
+                                 text_end) == "Hello" &&
+                      text_start == 0 && text_end == 5,
+                  "GetTextAtOffset line boundary returns the whole label");
+            bool character_ok = false;
+            check(text_character_at(client, destination, label_path.c_str(), 1,
+                                    character_ok) == 'e' &&
+                      character_ok,
+                  "GetCharacterAtOffset returns the requested character");
+            check(text_n_selections(client, destination, label_path.c_str()) == 0,
+                  "label has no text selections");
         }
         const auto dialog_children =
             children(client, destination, dialog_path.c_str());
@@ -1190,6 +1322,60 @@ int main() {
                                               "accessible-help-text",
                                               "Arrow keys change the volume"),
                   "PropertyChange reports description and help text");
+
+            const std::size_t text_base = capture.events.size();
+            const std::string text_path = node_path_for_id(106);
+            auto nodes9 = nodes8;
+            nodes9.push_back(AccessibleNode{
+                .id = 106,
+                .parent = 100,
+                .role = AccessibleRole::text_field,
+                .name = "Emoji",
+                .value = "A\xF0\x9F\x98\x80",
+                .rect = {40, 230, 160, 28},
+                .focusable = true,
+                .has_text = true,
+                .text_caret = 5,
+                .text_anchor = 1,
+            });
+            bridge.update(nodes9);
+            check(pump_events(events_bus, capture, text_base + 1,
+                              std::chrono::milliseconds(2000)),
+                  "update 9 emits the text field structure event");
+            check(capture.events.size() == text_base + 1,
+                  "update 9 emits exactly one event");
+            check(has_children_event(capture, dialog_path.c_str(), "add", 3,
+                                     text_path),
+                  "text field is added under the dialog");
+            check(has_interface(client, destination, text_path.c_str(),
+                                "org.a11y.atspi.Text"),
+                  "text field advertises the AT-SPI Text interface");
+            bool text_ok = false;
+            check(property_int(client, destination, text_path.c_str(),
+                               "org.a11y.atspi.Text", "CharacterCount",
+                               &text_ok) == 2 &&
+                      text_ok &&
+                      property_int(client, destination, text_path.c_str(),
+                                   "org.a11y.atspi.Text", "CaretOffset",
+                                   &text_ok) == 2 &&
+                      text_ok,
+                  "text field Text uses UTF-8 character offsets");
+            check(text_call_string(client, destination, text_path.c_str(), "GetText",
+                                   0, 2) == "A\xF0\x9F\x98\x80",
+                  "text field GetText slices by character offset");
+            bool character_ok = false;
+            check(text_character_at(client, destination, text_path.c_str(), 1,
+                                    character_ok) == 0x1F600 &&
+                      character_ok,
+                  "text field returns the emoji code point");
+            check(text_n_selections(client, destination, text_path.c_str()) == 1,
+                  "text field reports one selection");
+            std::int32_t selection_start = -1;
+            std::int32_t selection_end = -1;
+            check(text_selection(client, destination, text_path.c_str(), 0,
+                                 selection_start, selection_end) &&
+                      selection_start == 1 && selection_end == 2,
+                  "text field selection uses character offsets");
             if (event_slot != nullptr) {
                 sd_bus_slot_unref(event_slot);
             }

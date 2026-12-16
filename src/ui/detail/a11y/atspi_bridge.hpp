@@ -46,7 +46,8 @@ struct ValueRequest {
 // The D-Bus event loop runs on a private thread; update() may be called from
 // the UI thread with the latest flat node snapshot. The bridge exposes the
 // Accessible/Application/Socket interfaces, node Component and Action
-// interfaces, and Value for nodes with numeric semantics. It emits focus,
+// interfaces, Value for nodes with numeric semantics, and read-only Text for
+// nodes with textual semantics. It emits focus,
 // state-changed, children-changed, and property-change signals.
 // Non-zero node ids use stable i<hex> object paths; id-0 nodes use
 // content-derived l<hex> paths.

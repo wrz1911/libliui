@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -49,6 +50,9 @@ struct AccessibleNode {
     double numeric_increment = 0.01;
     std::string description;
     std::string help_text;
+    bool has_text = false;
+    std::size_t text_caret = 0;
+    std::size_t text_anchor = 0;
 };
 
 const char *accessible_role_name(AccessibleRole role);

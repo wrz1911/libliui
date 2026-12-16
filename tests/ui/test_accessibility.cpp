@@ -150,14 +150,17 @@ int main() {
           "icon button exposes its tooltip as accessible name");
     const auto *text = node_by_id(nodes, text_id, AccessibleRole::text_field);
     check(text != nullptr && text->name == "Name" && text->value == "Ada" &&
-              text->focusable && text->help_text == "Ctrl K",
-          "text box exposes placeholder name, value, and shortcut help text");
+              text->focusable && text->help_text == "Ctrl K" && text->has_text &&
+              text->text_caret == 0 && text->text_anchor == 0,
+          "text box exposes placeholder name, value, caret, and shortcut help text");
     const auto *secret = node_by_id(nodes, secret_id, AccessibleRole::password_text);
-    check(secret != nullptr && secret->name == "Password" && secret->value.empty(),
-          "secret text box does not expose its value");
+    check(secret != nullptr && secret->name == "Password" && secret->value.empty() &&
+              !secret->has_text,
+          "secret text box does not expose its value or Text interface");
     const auto *area = node_by_id(nodes, area_id, AccessibleRole::text_area);
-    check(area != nullptr && area->name == "Note" && area->value == "Line one",
-          "text area exposes name and value");
+    check(area != nullptr && area->name == "Note" && area->value == "Line one" &&
+              area->has_text,
+          "text area exposes name, value, and text semantics");
     const auto *toggle = node_by_id(nodes, toggle_id, AccessibleRole::switch_control);
     check(toggle != nullptr && toggle->checked,
           "toggle exposes switch checked state");
@@ -172,7 +175,8 @@ int main() {
     const auto *link = node_by_id(nodes, link_id, AccessibleRole::link);
     check(link != nullptr && link->name == "Docs", "link exposes its name");
     const auto *label = node_by_name(nodes, "Static label", AccessibleRole::label);
-    check(label != nullptr && !label->focusable, "label exposes text without focus");
+    check(label != nullptr && !label->focusable && label->has_text,
+          "label exposes text without focus");
     const auto *tab_list = node_by_id(nodes, tabs_id, AccessibleRole::page_tab_list);
     const auto *tab_two = node_by_name(nodes, "Two", AccessibleRole::page_tab);
     const auto *tab_one = node_by_name(nodes, "One", AccessibleRole::page_tab);

@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/utf8.hpp"
+
 namespace libliui::ui::a11y {
 
 namespace {
@@ -470,6 +472,171 @@ std::pair<std::int32_t, std::int32_t> point_in_window(
         return {x + origin.first, y + origin.second};
     }
     return {x, y};
+}
+
+std::string_view accessible_text(const AccessibleNode &node) {
+    if (node.role == AccessibleRole::label) {
+        return node.value.empty() ? std::string_view{node.name}
+                                  : std::string_view{node.value};
+    }
+    return node.value;
+}
+
+struct TextCodePoints {
+    std::vector<char32_t> cps;
+    std::vector<std::size_t> bytes;
+};
+
+TextCodePoints decode_text(std::string_view text) {
+    TextCodePoints decoded;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        decoded.bytes.push_back(at);
+        decoded.cps.push_back(utf8::decode(text, at));
+    }
+    decoded.bytes.push_back(text.size());
+    return decoded;
+}
+
+std::size_t cp_for_byte(const TextCodePoints &text, std::size_t byte) {
+    if (text.cps.empty()) {
+        return 0;
+    }
+    const auto it =
+        std::upper_bound(text.bytes.begin(), text.bytes.end(), byte);
+    const std::size_t index =
+        static_cast<std::size_t>(std::distance(text.bytes.begin(), it));
+    return index > 0 ? index - 1 : 0;
+}
+
+std::size_t byte_for_cp(const TextCodePoints &text, std::size_t cp) {
+    return text.bytes[std::min(cp, text.cps.size())];
+}
+
+std::string text_between(std::string_view source, const TextCodePoints &text,
+                         std::size_t first, std::size_t last) {
+    first = std::min(first, text.cps.size());
+    last = std::min(last, text.cps.size());
+    if (first >= last) {
+        return {};
+    }
+    return std::string(source.substr(byte_for_cp(text, first),
+                                     byte_for_cp(text, last) -
+                                         byte_for_cp(text, first)));
+}
+
+bool is_space_cp(char32_t cp) {
+    return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' ||
+           cp == '\f' || cp == '\v' || cp == 0x00A0 || cp == 0x3000 ||
+           (cp >= 0x2000 && cp <= 0x200B);
+}
+
+bool is_word_cp(char32_t cp) {
+    if (cp < 0x80) {
+        return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') ||
+               (cp >= '0' && cp <= '9') || cp == '_';
+    }
+    if (is_space_cp(cp)) {
+        return false;
+    }
+    if ((cp >= 0x2000 && cp <= 0x206F) ||
+        (cp >= 0x3000 && cp <= 0x303F) ||
+        (cp >= 0xFF00 && cp <= 0xFF0F)) {
+        return false;
+    }
+    return true;
+}
+
+bool is_sentence_end_cp(char32_t cp) {
+    return cp == '.' || cp == '!' || cp == '?' || cp == '\n' ||
+           cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F;
+}
+
+std::vector<std::size_t> text_unit_starts(const std::vector<char32_t> &cps,
+                                          std::uint32_t granularity) {
+    std::vector<std::size_t> starts;
+    if (cps.empty()) {
+        return starts;
+    }
+    starts.push_back(0);
+    if (granularity == 1) {
+        for (std::size_t i = 1; i < cps.size(); ++i) {
+            if (is_word_cp(cps[i]) && !is_word_cp(cps[i - 1])) {
+                starts.push_back(i);
+            }
+        }
+    } else if (granularity == 2) {
+        for (std::size_t i = 0; i < cps.size(); ++i) {
+            if (!is_sentence_end_cp(cps[i])) {
+                continue;
+            }
+            std::size_t next = i + 1;
+            while (next < cps.size() &&
+                   (is_space_cp(cps[next]) || is_sentence_end_cp(cps[next]))) {
+                ++next;
+            }
+            if (next < cps.size()) {
+                starts.push_back(next);
+            }
+            i = next > 0 ? next - 1 : i;
+        }
+    } else if (granularity == 3 || granularity == 4) {
+        for (std::size_t i = 0; i + 1 < cps.size(); ++i) {
+            if (cps[i] == '\n') {
+                starts.push_back(i + 1);
+            }
+        }
+    }
+    std::sort(starts.begin(), starts.end());
+    starts.erase(std::unique(starts.begin(), starts.end()), starts.end());
+    return starts;
+}
+
+struct TextUnit {
+    std::size_t start = 0;
+    std::size_t end = 0;
+};
+
+TextUnit text_unit_for_offset(const TextCodePoints &text,
+                              const std::vector<std::size_t> &starts,
+                              std::size_t offset) {
+    if (text.cps.empty()) {
+        return {};
+    }
+    if (starts.empty()) {
+        return {0, text.cps.size()};
+    }
+    offset = std::min(offset, text.cps.size());
+    const auto it =
+        std::upper_bound(starts.begin(), starts.end(), offset);
+    const std::size_t index =
+        it == starts.begin()
+            ? 0
+            : static_cast<std::size_t>(it - starts.begin() - 1);
+    return {starts[index],
+            index + 1 < starts.size() ? starts[index + 1] : text.cps.size()};
+}
+
+bool text_boundary_granularity(std::uint32_t type, std::uint32_t &granularity) {
+    switch (type) {
+        case 0:
+            granularity = 0;
+            return true;
+        case 1:
+        case 2:
+            granularity = 1;
+            return true;
+        case 3:
+        case 4:
+            granularity = 2;
+            return true;
+        case 5:
+        case 6:
+            granularity = 3;
+            return true;
+        default:
+            return false;
+    }
 }
 
 std::uint32_t component_layer(AccessibleRole role) {
@@ -1091,6 +1258,7 @@ struct AtspiBridgeOps {
         }
         const bool has_action = action_count(snapshot->nodes[*index]) > 0;
         const bool has_value = snapshot->nodes[*index].has_numeric;
+        const bool has_text = snapshot->nodes[*index].has_text;
         return send_reply(call, [&](sd_bus_message *reply) {
             int r = sd_bus_message_open_container(reply, 'a', "s");
             if (r < 0) {
@@ -1102,6 +1270,9 @@ struct AtspiBridgeOps {
             }
             if (r >= 0 && has_value) {
                 r = sd_bus_message_append(reply, "s", "org.a11y.atspi.Value");
+            }
+            if (r >= 0 && has_text) {
+                r = sd_bus_message_append(reply, "s", "org.a11y.atspi.Text");
             }
             if (r >= 0 && has_action) {
                 r = sd_bus_message_append(reply, "s", "org.a11y.atspi.Action");
@@ -1547,6 +1718,618 @@ struct AtspiBridgeOps {
         return 0;
     }
 
+    static std::optional<std::size_t> text_node(
+        AtspiBridge &bridge, const char *path,
+        std::shared_ptr<const BridgeSnapshot> &snapshot) {
+        const auto node = node_index(bridge, path, snapshot);
+        if (!node || !snapshot->nodes[*node].has_text) {
+            return std::nullopt;
+        }
+        return node;
+    }
+
+    static std::optional<std::size_t> text_node(
+        AtspiBridge &bridge, sd_bus_message *call,
+        std::shared_ptr<const BridgeSnapshot> &snapshot) {
+        const auto node = call_node(bridge, call, snapshot);
+        if (!node || !snapshot->nodes[*node].has_text) {
+            return std::nullopt;
+        }
+        return node;
+    }
+
+    static int reply_text_unit(sd_bus_message *call, std::string_view source,
+                               const TextCodePoints &text, const TextUnit &unit) {
+        const std::string value = text_between(source, text, unit.start, unit.end);
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(
+                reply, "sii", value.c_str(), static_cast<std::int32_t>(unit.start),
+                static_cast<std::int32_t>(unit.end));
+        });
+    }
+
+    static int text_version(sd_bus *, const char *, const char *, const char *,
+                            sd_bus_message *reply, void *, sd_bus_error *) {
+        return sd_bus_message_append(reply, "u", 1u);
+    }
+
+    static int text_character_count(sd_bus *, const char *path, const char *,
+                                    const char *, sd_bus_message *reply,
+                                    void *userdata, sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, path, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const std::int32_t count = static_cast<std::int32_t>(
+            utf8::count(accessible_text(snapshot->nodes[*node])));
+        return sd_bus_message_append(reply, "i", count);
+    }
+
+    static int text_caret_offset(sd_bus *, const char *path, const char *,
+                                 const char *, sd_bus_message *reply,
+                                 void *userdata, sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, path, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        const TextCodePoints text = decode_text(accessible_text(entry));
+        const std::int32_t caret =
+            static_cast<std::int32_t>(cp_for_byte(text, entry.text_caret));
+        return sd_bus_message_append(reply, "i", caret);
+    }
+
+    static int text_get_text(sd_bus_message *call, void *userdata,
+                             sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t start = 0;
+        std::int32_t end = 0;
+        int r = sd_bus_message_read(call, "ii", &start, &end);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const std::string_view source = accessible_text(snapshot->nodes[*node]);
+        const TextCodePoints text = decode_text(source);
+        std::size_t first = start <= 0 ? 0 : static_cast<std::size_t>(start);
+        std::size_t last = end <= 0 ? 0 : static_cast<std::size_t>(end);
+        if (first > last) {
+            std::swap(first, last);
+        }
+        const std::string value = text_between(source, text, first, last);
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "s", value.c_str());
+        });
+    }
+
+    static int text_get_string_at_offset(sd_bus_message *call, void *userdata,
+                                         sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t offset = 0;
+        std::uint32_t granularity = 0;
+        int r = sd_bus_message_read(call, "iu", &offset, &granularity);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const std::string_view source = accessible_text(snapshot->nodes[*node]);
+        const TextCodePoints text = decode_text(source);
+        const std::size_t at =
+            offset <= 0 ? 0 : std::min(static_cast<std::size_t>(offset),
+                                      text.cps.size());
+        TextUnit unit;
+        if (granularity == 0) {
+            if (at < text.cps.size()) {
+                unit = {at, at + 1};
+            } else {
+                unit = {text.cps.size(), text.cps.size()};
+            }
+        } else if (granularity <= 4) {
+            unit = text_unit_for_offset(
+                text, text_unit_starts(text.cps, granularity), at);
+        } else {
+            unit = {at, at};
+        }
+        return reply_text_unit(call, source, text, unit);
+    }
+
+    enum class TextOffsetMode {
+        before,
+        at,
+        after,
+    };
+
+    static int text_offset_method(sd_bus_message *call, void *userdata,
+                                  TextOffsetMode mode) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t offset = 0;
+        std::uint32_t type = 0;
+        int r = sd_bus_message_read(call, "iu", &offset, &type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const std::string_view source = accessible_text(snapshot->nodes[*node]);
+        const TextCodePoints text = decode_text(source);
+        const std::size_t at =
+            offset <= 0 ? 0 : std::min(static_cast<std::size_t>(offset),
+                                      text.cps.size());
+        TextUnit unit{text.cps.size(), text.cps.size()};
+        if (type == 0) {
+            if (mode == TextOffsetMode::before) {
+                if (at > 0) {
+                    const std::size_t index = at - 1;
+                    unit = {index, std::min(index + 1, text.cps.size())};
+                }
+            } else if (mode == TextOffsetMode::at) {
+                if (at < text.cps.size()) {
+                    unit = {at, at + 1};
+                }
+            } else if (at + 1 < text.cps.size()) {
+                unit = {at + 1, at + 2};
+            }
+        } else {
+            std::uint32_t granularity = 0;
+            if (!text_boundary_granularity(type, granularity)) {
+                return reply_text_unit(call, source, text, unit);
+            }
+            const std::vector<std::size_t> starts =
+                text_unit_starts(text.cps, granularity);
+            if (!starts.empty()) {
+                TextUnit containing = text_unit_for_offset(text, starts, at);
+                std::size_t index = 0;
+                while (index + 1 < starts.size() &&
+                       starts[index + 1] <= containing.start) {
+                    ++index;
+                }
+                if (mode == TextOffsetMode::before) {
+                    if (index > 0) {
+                        --index;
+                        unit = {starts[index],
+                                index + 1 < starts.size() ? starts[index + 1]
+                                                          : text.cps.size()};
+                    }
+                } else if (mode == TextOffsetMode::at) {
+                    unit = containing;
+                } else if (index + 1 < starts.size()) {
+                    ++index;
+                    unit = {starts[index],
+                            index + 1 < starts.size() ? starts[index + 1]
+                                                      : text.cps.size()};
+                }
+            }
+        }
+        return reply_text_unit(call, source, text, unit);
+    }
+
+    static int text_get_text_before(sd_bus_message *call, void *userdata,
+                                    sd_bus_error *error) {
+        (void)error;
+        return text_offset_method(call, userdata, TextOffsetMode::before);
+    }
+
+    static int text_get_text_at(sd_bus_message *call, void *userdata,
+                                sd_bus_error *error) {
+        (void)error;
+        return text_offset_method(call, userdata, TextOffsetMode::at);
+    }
+
+    static int text_get_text_after(sd_bus_message *call, void *userdata,
+                                   sd_bus_error *error) {
+        (void)error;
+        return text_offset_method(call, userdata, TextOffsetMode::after);
+    }
+
+    static int text_get_character_at_offset(sd_bus_message *call, void *userdata,
+                                            sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t offset = 0;
+        int r = sd_bus_message_read(call, "i", &offset);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const TextCodePoints text =
+            decode_text(accessible_text(snapshot->nodes[*node]));
+        std::int32_t value = -1;
+        if (offset >= 0 && static_cast<std::size_t>(offset) < text.cps.size()) {
+            value = static_cast<std::int32_t>(
+                text.cps[static_cast<std::size_t>(offset)]);
+        }
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "i", value);
+        });
+    }
+
+    static int text_get_attribute_value(sd_bus_message *call, void *,
+                                        sd_bus_error *) {
+        std::int32_t offset = 0;
+        const char *name = nullptr;
+        int r = sd_bus_message_read(call, "is", &offset, &name);
+        if (r < 0) {
+            return r;
+        }
+        (void)offset;
+        (void)name;
+        return send_reply(call, [](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "s", "");
+        });
+    }
+
+    static int text_get_attributes(sd_bus_message *call, void *userdata,
+                                   sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t offset = 0;
+        int r = sd_bus_message_read(call, "i", &offset);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const std::size_t count =
+            decode_text(accessible_text(snapshot->nodes[*node])).cps.size();
+        const std::int32_t at = offset <= 0
+                                    ? 0
+                                    : static_cast<std::int32_t>(
+                                          std::min(static_cast<std::size_t>(offset),
+                                                   count));
+        return send_reply(call, [&](sd_bus_message *reply) {
+            int result = append_empty_attributes(reply);
+            if (result >= 0) {
+                result = sd_bus_message_append(reply, "ii", at, at);
+            }
+            return result;
+        });
+    }
+
+    static int text_get_default_attributes(sd_bus_message *call, void *,
+                                           sd_bus_error *) {
+        return send_reply(call, [](sd_bus_message *reply) {
+            return append_empty_attributes(reply);
+        });
+    }
+
+    static int text_get_character_extents(sd_bus_message *call, void *userdata,
+                                          sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t offset = 0;
+        std::uint32_t coord_type = 0;
+        int r = sd_bus_message_read(call, "iu", &offset, &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const IntRect base = component_rect(*snapshot, *node, coord_type);
+        const std::size_t count =
+            decode_text(accessible_text(snapshot->nodes[*node])).cps.size();
+        std::int32_t x = base.x;
+        std::int32_t width = 0;
+        std::int32_t height = base.height;
+        if (count > 0) {
+            const double char_width =
+                static_cast<double>(base.width) / static_cast<double>(count);
+            const std::size_t index =
+                offset < 0 ? 0
+                           : std::min(static_cast<std::size_t>(offset), count);
+            x = base.x + static_cast<std::int32_t>(
+                             std::lround(index * char_width));
+            width = std::max(
+                1, static_cast<std::int32_t>(std::lround(char_width)));
+            if (index >= count) {
+                width = 0;
+            }
+        }
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "iiii", x, base.y, width, height);
+        });
+    }
+
+    static int text_get_range_extents(sd_bus_message *call, void *userdata,
+                                      sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t start = 0;
+        std::int32_t end = 0;
+        std::uint32_t coord_type = 0;
+        int r = sd_bus_message_read(call, "iiu", &start, &end, &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const IntRect base = component_rect(*snapshot, *node, coord_type);
+        const std::size_t count =
+            decode_text(accessible_text(snapshot->nodes[*node])).cps.size();
+        const std::size_t first =
+            start < 0 ? 0
+                      : std::min(static_cast<std::size_t>(start), count);
+        const std::size_t last =
+            end < 0 ? 0
+                    : std::min(static_cast<std::size_t>(end), count);
+        const double char_width =
+            count > 0 ? static_cast<double>(base.width) /
+                            static_cast<double>(count)
+                      : 0.0;
+        const std::size_t begin = std::min(first, last);
+        const std::size_t finish = std::max(first, last);
+        const std::int32_t x =
+            base.x + static_cast<std::int32_t>(
+                         std::lround(begin * char_width));
+        std::int32_t width =
+            static_cast<std::int32_t>(std::lround(
+                (finish - begin) * char_width));
+        if (count > 0 && width == 0) {
+            width = std::max(
+                1, static_cast<std::int32_t>(std::lround(char_width)));
+        }
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "iiii", x, base.y, width,
+                                         base.height);
+        });
+    }
+
+    static int text_get_offset_at_point(sd_bus_message *call, void *userdata,
+                                        sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::uint32_t coord_type = 0;
+        int r = sd_bus_message_read(call, "iiu", &x, &y, &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const auto point = point_in_window(*snapshot, *node, x, y, coord_type);
+        const IntRect rect = rounded_rect(snapshot->nodes[*node].rect);
+        const std::size_t count =
+            decode_text(accessible_text(snapshot->nodes[*node])).cps.size();
+        std::int32_t offset = -1;
+        if (rect.width > 0 && point.first >= rect.x &&
+            point.first < rect.x + rect.width && point.second >= rect.y &&
+            point.second < rect.y + rect.height) {
+            if (count == 0) {
+                offset = 0;
+            } else {
+                const double ratio =
+                    static_cast<double>(point.first - rect.x) /
+                    static_cast<double>(rect.width);
+                offset = static_cast<std::int32_t>(
+                    std::floor(std::clamp(ratio, 0.0, 1.0) * count));
+            }
+        }
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "i", offset);
+        });
+    }
+
+    static int text_get_n_selections(sd_bus_message *call, void *userdata,
+                                     sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        const std::int32_t count =
+            entry.text_caret == entry.text_anchor ? 0 : 1;
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "i", count);
+        });
+    }
+
+    static int text_get_selection(sd_bus_message *call, void *userdata,
+                                  sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t index = 0;
+        int r = sd_bus_message_read(call, "i", &index);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        std::int32_t start = -1;
+        std::int32_t end = -1;
+        if (index == 0 && entry.text_caret != entry.text_anchor) {
+            const TextCodePoints text = decode_text(accessible_text(entry));
+            const std::size_t caret = cp_for_byte(text, entry.text_caret);
+            const std::size_t anchor = cp_for_byte(text, entry.text_anchor);
+            start = static_cast<std::int32_t>(std::min(caret, anchor));
+            end = static_cast<std::int32_t>(std::max(caret, anchor));
+        }
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "ii", start, end);
+        });
+    }
+
+    static int text_add_selection(sd_bus_message *call, void *userdata,
+                                  sd_bus_error *error) {
+        std::int32_t start = 0;
+        std::int32_t end = 0;
+        int r = sd_bus_message_read(call, "ii", &start, &end);
+        if (r < 0) {
+            return r;
+        }
+        (void)userdata;
+        (void)error;
+        (void)start;
+        (void)end;
+        return reply_bool(call, false);
+    }
+
+    static int text_remove_selection(sd_bus_message *call, void *,
+                                     sd_bus_error *) {
+        std::int32_t index = 0;
+        int r = sd_bus_message_read(call, "i", &index);
+        if (r < 0) {
+            return r;
+        }
+        (void)index;
+        return reply_bool(call, false);
+    }
+
+    static int text_set_selection(sd_bus_message *call, void *,
+                                  sd_bus_error *) {
+        std::int32_t index = 0;
+        std::int32_t start = 0;
+        std::int32_t end = 0;
+        int r = sd_bus_message_read(call, "iii", &index, &start, &end);
+        if (r < 0) {
+            return r;
+        }
+        (void)index;
+        (void)start;
+        (void)end;
+        return reply_bool(call, false);
+    }
+
+    static int text_set_caret_offset(sd_bus_message *call, void *,
+                                     sd_bus_error *) {
+        std::int32_t offset = 0;
+        int r = sd_bus_message_read(call, "i", &offset);
+        if (r < 0) {
+            return r;
+        }
+        (void)offset;
+        return reply_bool(call, false);
+    }
+
+    static int text_get_bounded_ranges(sd_bus_message *call, void *,
+                                       sd_bus_error *) {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::uint32_t coord_type = 0;
+        std::uint32_t x_clip = 0;
+        std::uint32_t y_clip = 0;
+        int r = sd_bus_message_read(call, "iiiiuuu", &x, &y, &width, &height,
+                                    &coord_type, &x_clip, &y_clip);
+        if (r < 0) {
+            return r;
+        }
+        (void)x;
+        (void)y;
+        (void)width;
+        (void)height;
+        (void)coord_type;
+        (void)x_clip;
+        (void)y_clip;
+        return send_reply(call, [](sd_bus_message *reply) {
+            int result = sd_bus_message_open_container(reply, 'a', "(iisv)");
+            if (result < 0) {
+                return result;
+            }
+            return sd_bus_message_close_container(reply);
+        });
+    }
+
+    static int text_get_attribute_run(sd_bus_message *call, void *userdata,
+                                      sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t offset = 0;
+        int include_defaults = 0;
+        int r = sd_bus_message_read(call, "ib", &offset, &include_defaults);
+        if (r < 0) {
+            return r;
+        }
+        (void)offset;
+        (void)include_defaults;
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const std::int32_t count = static_cast<std::int32_t>(
+            decode_text(accessible_text(snapshot->nodes[*node])).cps.size());
+        return send_reply(call, [&](sd_bus_message *reply) {
+            int result = append_empty_attributes(reply);
+            if (result >= 0) {
+                result = sd_bus_message_append(reply, "ii", 0, count);
+            }
+            return result;
+        });
+    }
+
+    static int text_get_default_attribute_set(sd_bus_message *call, void *,
+                                              sd_bus_error *) {
+        return send_reply(call, [](sd_bus_message *reply) {
+            return append_empty_attributes(reply);
+        });
+    }
+
+    static int text_scroll_substring_to(sd_bus_message *call, void *,
+                                        sd_bus_error *) {
+        std::int32_t start = 0;
+        std::int32_t end = 0;
+        std::uint32_t type = 0;
+        int r = sd_bus_message_read(call, "iiu", &start, &end, &type);
+        if (r < 0) {
+            return r;
+        }
+        (void)start;
+        (void)end;
+        (void)type;
+        return reply_bool(call, false);
+    }
+
+    static int text_scroll_substring_to_point(sd_bus_message *call, void *,
+                                              sd_bus_error *) {
+        std::int32_t start = 0;
+        std::int32_t end = 0;
+        std::uint32_t coord_type = 0;
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        int r = sd_bus_message_read(call, "iiuii", &start, &end, &coord_type, &x,
+                                    &y);
+        if (r < 0) {
+            return r;
+        }
+        (void)start;
+        (void)end;
+        (void)coord_type;
+        (void)x;
+        (void)y;
+        return reply_bool(call, false);
+    }
+
     static int get_toolkit_name(sd_bus *, const char *, const char *, const char *,
                                 sd_bus_message *reply, void *, sd_bus_error *) {
         return sd_bus_message_append(reply, "s", "libliui");
@@ -1756,6 +2539,74 @@ const sd_bus_vtable value_vtable[] = {
     SD_BUS_VTABLE_END,
 };
 
+const sd_bus_vtable text_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("version", "u", AtspiBridgeOps::text_version, 0, 0),
+    SD_BUS_PROPERTY("CharacterCount", "i", AtspiBridgeOps::text_character_count, 0, 0),
+    SD_BUS_PROPERTY("CaretOffset", "i", AtspiBridgeOps::text_caret_offset, 0, 0),
+    SD_BUS_METHOD("GetStringAtOffset", "iu", "sii",
+                  AtspiBridgeOps::text_get_string_at_offset,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetText", "ii", "s", AtspiBridgeOps::text_get_text,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetCaretOffset", "i", "b",
+                  AtspiBridgeOps::text_set_caret_offset, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetTextBeforeOffset", "iu", "sii",
+                  AtspiBridgeOps::text_get_text_before, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetTextAtOffset", "iu", "sii",
+                  AtspiBridgeOps::text_get_text_at, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetTextAfterOffset", "iu", "sii",
+                  AtspiBridgeOps::text_get_text_after, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetCharacterAtOffset", "i", "i",
+                  AtspiBridgeOps::text_get_character_at_offset,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetAttributeValue", "is", "s",
+                  AtspiBridgeOps::text_get_attribute_value,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetAttributes", "i", "a{ss}ii",
+                  AtspiBridgeOps::text_get_attributes, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetDefaultAttributes", "", "a{ss}",
+                  AtspiBridgeOps::text_get_default_attributes,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetCharacterExtents", "iu", "iiii",
+                  AtspiBridgeOps::text_get_character_extents,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetOffsetAtPoint", "iiu", "i",
+                  AtspiBridgeOps::text_get_offset_at_point,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetNSelections", "", "i",
+                  AtspiBridgeOps::text_get_n_selections,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetSelection", "i", "ii",
+                  AtspiBridgeOps::text_get_selection, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("AddSelection", "ii", "b",
+                  AtspiBridgeOps::text_add_selection, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("RemoveSelection", "i", "b",
+                  AtspiBridgeOps::text_remove_selection,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetSelection", "iii", "b",
+                  AtspiBridgeOps::text_set_selection, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetRangeExtents", "iiu", "iiii",
+                  AtspiBridgeOps::text_get_range_extents,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetBoundedRanges", "iiiiuuu", "a(iisv)",
+                  AtspiBridgeOps::text_get_bounded_ranges,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetAttributeRun", "ib", "a{ss}ii",
+                  AtspiBridgeOps::text_get_attribute_run,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetDefaultAttributeSet", "", "a{ss}",
+                  AtspiBridgeOps::text_get_default_attribute_set,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ScrollSubstringTo", "iiu", "b",
+                  AtspiBridgeOps::text_scroll_substring_to,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ScrollSubstringToPoint", "iiuii", "b",
+                  AtspiBridgeOps::text_scroll_substring_to_point,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_VTABLE_END,
+};
+
 const sd_bus_vtable socket_vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("Embedded", "s", "", AtspiBridgeOps::embedded,
@@ -1956,6 +2807,11 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
              bus_, nullptr, kFallbackPrefix, "org.a11y.atspi.Value",
              value_vtable, &AtspiBridgeOps::find_node, this)) < 0) {
         return fail("cannot export node value: " + std::to_string(r));
+    }
+    if ((r = sd_bus_add_fallback_vtable(
+             bus_, nullptr, kFallbackPrefix, "org.a11y.atspi.Text",
+             text_vtable, &AtspiBridgeOps::find_node, this)) < 0) {
+        return fail("cannot export node text: " + std::to_string(r));
     }
 
     if ((r = sd_event_new(&event_)) < 0 ||

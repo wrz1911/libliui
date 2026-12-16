@@ -113,7 +113,12 @@
   accessible-description / accessible-help-text（string）PropertyChange；
   同时有 label 与 tooltip 的按钮把 tooltip 作为描述，文本框把 shortcut 作为
   help text；
-- [ ] AT-SPI Text 接口与屏幕阅读器端到端验证。
+- [x] AT-SPI Text 只读查询接口：标签、非 secret 文本框/文本域声明 Text；
+  提供 CharacterCount/CaretOffset、GetText、GetCharacterAtOffset、
+  GetStringAtOffset、GetTextBefore/At/AfterOffset、GetNSelections/
+  GetSelection 与空属性查询；Text 修改/滚动方法返回 false；几何按节点矩形
+  和字符数近似，未反映多行布局；
+- [ ] AT-SPI Text 编辑方法、精确字符几何与屏幕阅读器端到端验证。
 
 ## 3. 输入状态
 

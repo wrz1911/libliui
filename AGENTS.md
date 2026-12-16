@@ -656,6 +656,17 @@
   `test_atspi_bridge` 增加两属性读取、事件与精确事件数断言；
   `test_accessibility` 增加按钮 tooltip description 断言。CTest 仍
   dev 17 项、static 19 项；Text 接口与屏幕阅读器端到端仍待后续。
+- 2026-12-16：AT-SPI Text 只读查询：AccessibleNode 增加
+  has_text/text_caret/text_anchor；标签自动 has_text，text_box/text_area
+  非 secret 节点从 EditBox 写入 caret/anchor 字节偏移；桥接注册 Text
+  vtable，GetInterfaces 声明 Text；实现 CharacterCount/CaretOffset、
+  GetText、GetCharacterAtOffset、GetStringAtOffset、GetTextBefore/At/
+  AfterOffset、空属性、GetNSelections/GetSelection、按节点矩形近似的
+  CharacterExtents/RangeExtents/OffsetAtPoint 和空 GetBoundedRanges；
+  SetCaretOffset/SetSelection/AddSelection/RemoveSelection/ScrollSubstring*
+  返回 false。`test_atspi_bridge` 增加 label 与含 emoji 的 text_field 的
+  Text 接口、字符偏移/选区断言；`test_accessibility` 增加 has_text 检查。
+  CTest 仍 dev 17 项、static 19 项。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
@@ -795,6 +806,15 @@
   `atk_object_get_help_text`，两者都用 `DBUS_TYPE_STRING` 发送；空指针不
   发送。本项目节点始终有字符串字段，变化时发 string variant。按钮的
   tooltip 在同时存在 label 时作为 description 暴露。
+- 补充（Round 67）：Text 接口签名以 at-spi2-core 2.62.2 的
+  [Text.xml](https://github.com/GNOME/at-spi2-core/blob/2.62.2/xml/Text.xml)
+  和本机 Atspi GIR 为准：CharacterCount/CaretOffset 是字符数（UTF-8 码点，
+  非字节）；GetStringAtOffset 的 word/sentence/line/paragraph 返回“前一个
+  单元起点到下一个单元起点”，GetBoundedRanges 输入 `iiiiuuu`、输出
+  `a(iisv)`。本项目只读查询按码点切片；word/sentence/line/paragraph 用
+  简单码点规则分段，end 边界类型复用同一单元；字符几何按节点矩形与字符数
+  近似（未反映多行/滚动），修改/滚动方法返回 false。标签文本取 name；
+  文本控件文本取 value，secret 控件不声明 Text。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

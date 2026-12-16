@@ -100,7 +100,7 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：`libliui_ui` 公开 API/ABI、AT-SPI Text 接口与
+- 尚未完成：`libliui_ui` 公开 API/ABI、AT-SPI Text 编辑/精确几何与
   屏幕阅读器端到端验证、完整本地化基础（locale/消息目录/复数/格式化）、
   可选模块、Windows。
 
@@ -178,7 +178,8 @@
   （DoAction 转为 Ui 激活请求）；滑块节点声明 Value 接口，CurrentValue
   写入经 value_fd 队列到 `Ui::request_value`；Description/HelpText 属性与
   accessible-description/help-text 事件已接入，按钮 tip 可作为描述、文本框
-  shortcut 可作为帮助文本；Text 接口与屏幕阅读器端到端仍待补；
+  shortcut 可作为帮助文本；Text 只读查询接口已接入（编辑/滚动返回 false、
+  几何近似），Text 编辑与屏幕阅读器端到端仍待补；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
   选择逻辑段落；

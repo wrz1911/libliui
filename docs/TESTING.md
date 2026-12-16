@@ -206,7 +206,8 @@
   scroll_pane 包裹滚动内容；嵌套菜单验证 root menu、父菜单项、子菜单 node
   与子菜单项的 parent 链；另验证 `Ui::request_value` 在下一帧应用到滑块
   并更新 numeric 语义；带 label 和 tip 的按钮把 tip 暴露为节点 description，
-  带 shortcut 的文本框把 shortcut 暴露为节点 help text；
+  带 shortcut 的文本框把 shortcut 暴露为节点 help text；标签、文本框与
+  文本域带 has_text，secret 文本框不带 Text 语义；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`（17 项）；静态选项用
@@ -477,6 +478,13 @@ Description/HelpText 测试给 slider 节点设置 description/help_text，读�
 Accessible `Description` / `HelpText` 属性；随后修改两字段，要求恰好产生
 accessible-description 与 accessible-help-text 两个 string PropertyChange。
 
+Text 测试给根级 label（`has_text`）验证 CharacterCount=5、CaretOffset=0、
+GetText、GetStringAtOffset line 粒度、GetTextAtOffset line 边界、
+GetCharacterAtOffset 与 GetNSelections=0；随后加入含 emoji 的 text_field，
+验证 UTF-8 字符偏移下 CharacterCount=2、CaretOffset=2、GetText、emoji
+code point、GetNSelections=1 与 GetSelection 的字符范围。Text 修改方法当前
+返回 false，几何按节点矩形近似。
+
 另做 Value 手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用独立
 D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属性（本次运行
 初始 CurrentValue 约 35、Text="35%"），写入 CurrentValue=75；约 0.8s 后
@@ -500,6 +508,6 @@ Application `Id` 写入、稳定对象路径和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
 矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value）、
 Value 接口和 Action 接口（DoAction 队列到 Ui 激活请求）；尚未实现
-Text 接口与屏幕阅读器端到端验证。结构事件当前覆盖
+Text 编辑/精确几何与屏幕阅读器端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。

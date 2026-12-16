@@ -105,6 +105,9 @@ namespace libliui::ui {
         node.focusable = accessible_role_focusable(role);
         node.checked = checked;
         node.selected = selected;
+        if (role == AccessibleRole::label) {
+            node.has_text = true;
+        }
         accessible_nodes_.push_back(std::move(node));
     }
 
@@ -130,6 +133,15 @@ namespace libliui::ui {
     void Ui::accessibility_help_text(std::string_view help_text) {
         if (accessibility_enabled_ && !accessible_nodes_.empty()) {
             accessible_nodes_.back().help_text.assign(help_text);
+        }
+    }
+
+    void Ui::accessibility_text(std::size_t caret, std::size_t anchor) {
+        if (accessibility_enabled_ && !accessible_nodes_.empty()) {
+            AccessibleNode &node = accessible_nodes_.back();
+            node.has_text = true;
+            node.text_caret = caret;
+            node.text_anchor = anchor;
         }
     }
 

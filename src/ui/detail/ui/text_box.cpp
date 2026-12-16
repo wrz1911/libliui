@@ -536,6 +536,9 @@ namespace libliui::ui {
                                  : AccessibleRole::text_field,
                           placeholder,
                           secret ? std::string_view{} : std::string_view(text));
+        if (!secret) {
+            accessibility_text(box.edit.cursor, box.edit.anchor);
+        }
         if (!shortcut.empty()) {
             accessibility_help_text(shortcut);
         }
@@ -700,6 +703,7 @@ namespace libliui::ui {
         }
         pop_clip();
         accessibility_node(id, r, AccessibleRole::text_area, placeholder, text);
+        accessibility_text(box.edit.cursor, box.edit.anchor);
     }
 
     Size Ui::measure_text_area(std::string_view text_value, float outer_width, bool framed) {

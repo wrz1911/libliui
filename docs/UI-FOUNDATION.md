@@ -395,7 +395,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 9. **无障碍语义节点**：`Ui::set_accessibility_enabled(true)` 后每帧生成
    `AccessibleNode` 列表（id、parent、AT-SPI 风格角色名、名称、值、矩形、
    focused/focus-visible、disabled、focusable、checked/selected、numeric、
-   description/help_text），覆盖
+   description/help_text、has_text/text_caret/text_anchor），覆盖
   按钮/图标按钮/标签/文本块/chip/link/toggle/slider/text_box/text_area/
    tabs 与菜单；secret 文本不暴露值；dialog（confirm 标题可作名称）包含
    关闭/body 子节点，菜单容器包含菜单项，tab list 包含 page tab；
@@ -408,8 +408,11 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    Action 接口（DoAction 转为 Ui 激活请求）；滑块节点还带 numeric 语义
    （0–100、步长 1）并声明 Value，CurrentValue 写入经 value_fd 队列交给
    `Ui::request_value`；节点 Description/HelpText 可由 helper 写入，按钮在
-   label 与 tip 同时存在时把 tip 作为描述，文本框把 shortcut 作为 help text；
-   Text 接口与屏幕阅读器端到端仍待补。
+  label 与 tip 同时存在时把 tip 作为描述，文本框把 shortcut 作为 help text；
+   Text 只读查询接口提供 CharacterCount/CaretOffset、GetText、
+  GetCharacterAtOffset、GetStringAtOffset、GetTextBefore/At/AfterOffset、
+  GetNSelections/GetSelection 与空属性；Text 修改/滚动方法返回 false，
+  几何按节点矩形近似；Text 编辑/精确几何与屏幕阅读器端到端仍待补。
 
 ## 11. 当前边界
 
