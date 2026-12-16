@@ -181,6 +181,10 @@
 - 2026-12-16：输入拖拽阈值：Ui 记录按下坐标和按住期间的最大位移，超过 6
   逻辑像素时 `Interaction::dragged` 为 true 且释放不合成 clicked；拖拽后清
   双击计数。ui.input 覆盖越界回返、按住态 dragged 与小位移点击。ctest 9/9。
+- 2026-12-16：base 默认/取消按钮：Ui 暴露 `default_button`/`cancel_button`
+  字段；Enter 在无焦点激活动作和文本编辑消费时合成默认按钮 clicked，Escape
+  在无菜单/模态接管时命中取消按钮；焦点激活优先。ui.focus 覆盖无焦点默认/
+  取消、焦点按钮优先和文本框 Enter 优先。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

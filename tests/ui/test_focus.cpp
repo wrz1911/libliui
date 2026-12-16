@@ -1,6 +1,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <string_view>
 
 #include <linux/input-event-codes.h>
@@ -368,6 +369,91 @@ int main() {
     segments_ui.end();
     check(segments_ui.focus == sub_id(70, 0x102),
           "pointer-focused segment survives stale-focus cleanup");
+
+    Ui defaults_ui;
+    FrameInput defaults_input;
+    const Rect normal_button{0, 0, 80, 30};
+    const Rect default_button{100, 0, 80, 30};
+    const Rect cancel_button{200, 0, 80, 30};
+    defaults_ui.default_button = 2;
+    defaults_ui.cancel_button = 3;
+    bool normal_clicked = false;
+    bool default_clicked = false;
+    bool cancel_clicked = false;
+    auto defaults_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        defaults_ui.begin(painter, theme, 400.0f, 300.0f, now, defaults_input);
+    };
+    auto defaults_draw = [&] {
+        normal_clicked = defaults_ui.interact(1, normal_button, true, true).clicked;
+        default_clicked = defaults_ui.interact(2, default_button, true, true).clicked;
+        cancel_clicked = defaults_ui.interact(3, cancel_button, true, true).clicked;
+    };
+    defaults_input = FrameInput{};
+    defaults_begin(0.0);
+    defaults_draw();
+    defaults_ui.end();
+    defaults_input = FrameInput{};
+    defaults_input.keys.push_back(key(XKB_KEY_Tab));
+    defaults_begin(0.1);
+    check(defaults_ui.focus == 1, "tab reaches normal button");
+    defaults_draw();
+    defaults_ui.end();
+    defaults_input = FrameInput{};
+    defaults_input.keys.push_back(key(XKB_KEY_Return));
+    defaults_begin(0.2);
+    defaults_draw();
+    check(normal_clicked && !default_clicked && !cancel_clicked,
+          "focused activatable button takes Enter before default");
+    defaults_ui.end();
+    defaults_ui.focus = 0;
+    defaults_input = FrameInput{};
+    defaults_input.keys.push_back(key(XKB_KEY_Return));
+    defaults_begin(0.3);
+    defaults_draw();
+    check(default_clicked && !normal_clicked && !cancel_clicked,
+          "Enter activates the default button without focus");
+    defaults_ui.end();
+    defaults_input = FrameInput{};
+    defaults_input.keys.push_back(key(XKB_KEY_Escape));
+    defaults_begin(0.4);
+    defaults_draw();
+    check(cancel_clicked && !normal_clicked && !default_clicked,
+          "Escape activates the cancel button without focus");
+    defaults_ui.end();
+
+    Ui typing_ui;
+    FrameInput typing_input;
+    std::string typing_text = "name";
+    bool typing_submitted = false;
+    bool typing_default_clicked = false;
+    typing_ui.default_button = 2;
+    auto typing_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        typing_ui.begin(painter, theme, 400.0f, 300.0f, now, typing_input);
+    };
+    auto typing_draw = [&] {
+        typing_submitted =
+            typing_ui.text_box(10, Rect{0, 0, 200, 40}, typing_text, "Type");
+        typing_default_clicked = typing_ui.interact(2, Rect{0, 50, 80, 30}, true, true).clicked;
+    };
+    typing_input = FrameInput{};
+    typing_begin(0.0);
+    typing_draw();
+    typing_ui.end();
+    typing_input = FrameInput{};
+    typing_input.keys.push_back(key(XKB_KEY_Tab));
+    typing_begin(0.1);
+    typing_draw();
+    check(typing_ui.focus == 10, "tab reaches text box");
+    typing_ui.end();
+    typing_input = FrameInput{};
+    typing_input.keys.push_back(key(XKB_KEY_Return));
+    typing_begin(0.2);
+    typing_draw();
+    check(typing_submitted && !typing_default_clicked,
+          "text box consumes Enter before default button");
+    typing_ui.end();
 
     if (failures != 0) {
         return 1;

@@ -25,7 +25,8 @@
 - [ ] 菜单、popover、模态的焦点逻辑统一；popover/menu 关闭后的焦点恢复；
 - [x] radiogroup/roving focus：tabs/segmented 单一 Tab 停靠点、方向键/Home/End、
   鼠标点击聚焦；
-- [ ] 默认按钮、取消语义与 Enter/Escape 的统一约定；
+- [x] 默认按钮、取消语义与 Enter/Escape：base 层 `default_button` / `cancel_button`；
+  焦点激活动作优先，文本框内 Enter 留给编辑，Escape 在无菜单/模态接管时触发取消；
 - [x] 嵌套滚动容器逐层自动滚动（焦点进入时按完整滚动链调整各层偏移）；
 - [x] 已失效焦点停靠点的持久清理：聚焦控件不再登记时，帧结束清除
   focus/focus-visible；

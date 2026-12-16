@@ -129,7 +129,8 @@
   关闭后恢复，完全裁剪项不进入焦点链；slider 支持键盘增减/Home/End；滚动区
   内焦点项（含嵌套滚动）自动逐层滚入视口；自定义绘制控件可查询
   `focus-visible`，焦点环样式使用 Theme token；聚焦项消失后焦点自动清理；
-  tabs/segmented 使用单一 Tab 停靠点的 roving focus；
+  tabs/segmented 使用单一 Tab 停靠点的 roving focus；base 层支持默认/取消
+  按钮与焦点激活优先；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–3，文本框三击全选/选行；
 - 拖拽阈值：按下后最大位移超过 6 逻辑像素产生 `dragged`，释放不再合成点击；

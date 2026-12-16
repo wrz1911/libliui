@@ -81,6 +81,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-37 | tabs/segmented roving focus：组内只有选中项是 Tab 停靠点，方向键/Home/End 更新选中和焦点，鼠标点击项也可聚焦；roving_keys 只处理方向键，Tab 仍由通用焦点导航处理 | 补 radiogroup/roving focus 基础与键盘可达性 |
 | B-38 | 交互控件测量统一：新增 measure::toggle/slider/tabs/segmented/text_box 与 Ui wrappers；默认高度使用 control::small/medium/large；text_box 测量含图标、清空、快捷键和 secret 遮蔽；label/link 复用 measure_text | 补齐控件默认尺寸与布局测量入口；A-22/B-17 基础项 |
 | B-39 | 输入拖拽阈值：按下位置与按住期间最大位移均参与判断，超过 6 逻辑像素时 Interaction::dragged 为 true、释放不合成 clicked，并重置连续点击计数；跨窗口指针捕获与拖拽取消后续 | 区分点击与拖拽；A-22/B-17 输入基础 |
+| B-40 | base 默认/取消按钮：Ui 暴露 default_button/cancel_button；Enter 仅在无焦点激活动作、无文本编辑消费时合成默认按钮 clicked，Escape 仅在无菜单/模态接管时合成取消按钮 clicked；模态自身的焦点逻辑保留 | 补 Enter/Escape 基础约定与键盘可达性；A-22/B-17 基础项 |
 
 ## 3. 继承自 Lyren
 

@@ -282,6 +282,7 @@ namespace libliui::ui {
         prev_focusables_ = std::move(focusables_);
         focusables_.clear();
         activate_pending_ = false;
+        activate_by_id_ = 0;
         pressed_id_ = 0;
         had_press_ = std::ranges::any_of(in_->actions, [](const PointerAction &a) {
             return a.press && a.button == BTN_LEFT;
@@ -415,6 +416,27 @@ namespace libliui::ui {
         if (!disabled && layer_ == Layer::base && !modal_open() && !menu_open()) {
             focus_keys();
             focus_scroll_into_view();
+            for (auto k = in_->keys.begin(); k != in_->keys.end();) {
+                if (k->mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) {
+                    ++k;
+                    continue;
+                }
+                const bool enter = k->keysym == XKB_KEY_Return || k->keysym == XKB_KEY_KP_Enter;
+                const bool escape = k->keysym == XKB_KEY_Escape;
+                Id target = 0;
+                if (enter && default_button != 0 && !edits_.contains(focus)) {
+                    target = default_button;
+                } else if (escape && cancel_button != 0) {
+                    target = cancel_button;
+                }
+                if (target != 0) {
+                    activate_by_id_ = target;
+                    consumed_ = redraw_ = true;
+                    k = in_->keys.erase(k);
+                    continue;
+                }
+                ++k;
+            }
         }
         pointer_layer_ = layer_at(in_->x, in_->y);
     }
@@ -569,12 +591,15 @@ namespace libliui::ui {
             focus = id;
             focus_visible_ = false;
         }
-        if (base_focusable && activatable && activate_pending_ && focus == id) {
+        const bool default_activate = activate_by_id_ == id;
+        if (base_focusable && activatable &&
+            ((activate_pending_ && focus == id) || default_activate)) {
             it.pressed = true;
             it.released = true;
             it.clicked = true;
             it.click_count = 1;
             activate_pending_ = false;
+            activate_by_id_ = 0;
             consumed_ = redraw_ = true;
         }
         return it;

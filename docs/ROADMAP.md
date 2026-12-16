@@ -57,6 +57,7 @@
 - [x] 聚焦控件不再登记时在帧结束清理焦点与 focus-visible；
 - [x] tabs/segmented roving focus：组内单一 Tab 停靠点，方向键/Home/End 移动
   选中与焦点，鼠标点击仍聚焦；
+- [x] base 层默认/取消按钮：Enter/Escape 路由，焦点激活与文本编辑优先；
 - [x] 自定义绘制控件可查询 `focus-visible`；焦点环颜色/宽度/偏移进入 Theme
   token；
 - [x] slider 键盘操作：Tab 聚焦、方向键/Shift 细调/Home/End；

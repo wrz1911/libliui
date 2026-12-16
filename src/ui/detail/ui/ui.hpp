@@ -220,6 +220,12 @@ namespace libliui::ui {
 
         Id focus = 0;          // keyboard focus
         bool disabled = false; // while set, widgets ignore the pointer; the caller draws them dimmed
+        // Optional base-layer default/cancel button ids. Enter activates the
+        // default only when no focused activatable control or text editor has
+        // consumed the key; Escape activates cancel only when no menu/modal
+        // handles it. Set while the dialog/actions are visible.
+        Id default_button = 0;
+        Id cancel_button = 0;
         // Keyboard focus ring visibility: true after keyboard navigation, false
         // after pointer focus. Custom-drawn widgets can style themselves with it.
         bool focus_visible() const {
@@ -538,6 +544,7 @@ namespace libliui::ui {
         std::vector<Focusable> prev_focusables_;
         bool focus_visible_ = false;
         bool activate_pending_ = false;
+        Id activate_by_id_ = 0;
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();
