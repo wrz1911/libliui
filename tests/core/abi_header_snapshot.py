@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate or check a canonical snapshot of libliui's public C headers.
 
-Only declarations whose source file is include/libliui/core/*.h are included.
+Only declarations whose source file is include/libliui/<surface>/*.h are included.
 The snapshot covers function prototypes, typedefs, enum values and record
 layout (size, alignment, field types and offsets). It deliberately excludes
 include/export macros and C++ wrapper headers, whose ABI is source-only.
@@ -23,6 +23,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--clang", default="clang")
+    parser.add_argument("--surface", default="core", choices=["core", "ui"],
+                        help="public include surface to snapshot")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", type=Path, help="write the snapshot to this path")
     mode.add_argument("--check", type=Path, help="compare the snapshot with this baseline")
@@ -33,7 +35,7 @@ def main() -> int:
     args = parse_args()
     root = args.root.resolve()
     include_root = root / "include"
-    header_root = include_root / "libliui" / "core"
+    header_root = include_root / "libliui" / args.surface
     headers = sorted(header_root.glob("*.h"), key=lambda path: path.name)
     if not headers:
         print(f"error: no public headers under {header_root}", file=sys.stderr)
@@ -57,7 +59,9 @@ def main() -> int:
         print(f"error: cannot query clang resource dir: {error.stderr}", file=sys.stderr)
         return 2
 
-    includes = "\n".join(f'#include "libliui/core/{header.name}"' for header in headers)
+    includes = "\n".join(
+        f'#include "libliui/{args.surface}/{header.name}"' for header in headers
+    )
     macros: dict[str, list[tuple[str, str]]] = {}
     for header in headers:
         relative = header.relative_to(include_root).as_posix()
@@ -68,7 +72,7 @@ def main() -> int:
             re.MULTILINE,
         ):
             name, value = match.group(1), match.group(2)
-            if name in {"LIBLIUI_API", "LIBLIUI_CALL"}:
+            if name in {"LIBLIUI_API", "LIBLIUI_CALL", "LIBLIUI_UI_API"}:
                 continue
             found.append((name, " ".join(value.split())))
         macros[relative] = sorted(found)

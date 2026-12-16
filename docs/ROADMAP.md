@@ -225,12 +225,15 @@
   验证 scale/逻辑尺寸/布局列数/图集高度变化；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
+- [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
+  `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；
 - [x] 通用快捷键解析/录制/匹配；
 - [x] UI 文案翻译钩子：`Ui::set_translator`/`translate`，内置 More/Close/
   Cancel 接入，空译与异常回退；
 - [x] UI 内部本地化基础：locale 归一/环境优先级、消息目录文件、ICU
   MessageFormat 复数/数字/日期格式化，catalog 可接入 `Ui::translate`；
-- [ ] 本地化基础随公开 UI API 暴露；
+- [x] 本地化基础随公开 UI API 暴露：`libliui_ui` locale/catalog C ABI 与
+  C++26 封装，ICU MessageFormat 复数/数字/日期；
 - [x] 内部 UI 预览在 KWin 虚拟 Wayland 会话中验证（两套主题 + 控件/图标）。
 - `Ui`、基础布局、按钮、输入框、标签页、文本编辑、滚动、菜单和模态框；
 - Light/Dark 两套主题和可扩展 token 模型；

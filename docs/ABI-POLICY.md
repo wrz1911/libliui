@@ -189,7 +189,7 @@ libliui_core_canvas_measure_text
 libliui_core_canvas_draw_icon
 ```
 
-- Linux 共享库使用版本脚本只导出 `libliui_core_*` 符号；
+- Linux 共享库使用版本脚本只导出各自前缀符号（`libliui_core_*`/`libliui_ui_*`）；
 - `core.abi_symbols` 将共享库动态导出符号与
   [`tests/core/expected_core_abi.txt`](../tests/core/expected_core_abi.txt)
   排序基线精确比较；增删公共符号必须同步更新该基线并在本文件登记；
@@ -197,6 +197,11 @@ libliui_core_canvas_draw_icon
   生成函数签名、typedef、枚举值与结构体 size/align/字段偏移的排序清单，
   与 [`tests/core/expected_core_abi_headers.txt`](../tests/core/expected_core_abi_headers.txt)
   逐行比较；C++ 封装头不在此二进制 ABI 基线内；
+- `libliui_ui` 使用版本脚本只导出 `libliui_ui_*` 符号；`ui.abi_symbols` 与
+  [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
+  `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
+  与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
+  比较；当前首批公开内容为 C ABI 本地化接口与 `C++26` 封装；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
   `struct_size`）；Window/Canvas/输入事件的 C++26 封装为
@@ -230,6 +235,10 @@ libliui_core_canvas_draw_icon
 - 图标注册表是进程级状态，线程安全；注册名覆盖内置通用图标，注销未知名字是
   no-op；已按尺寸栅格化的图标不会自动失效，需在首次使用前注册/替换；
 - `libliui_result` 在编译期固定为 32 位；
+- `libliui_ui` 的本地化句柄是不透明指针：locale/catalog 由库分配并通过
+  `libliui_ui_locale_destroy`/`libliui_ui_catalog_destroy` 销毁；返回文本由
+  `libliui_ui_free` 释放；`libliui_ui_message_argument` 以 `struct_size`
+  版本化；C++26 封装以 `std::expected` 返回 `libliui::ui::Error`；
 - 公开层的 headless 与 Wayland 后端均已接入，`sd-event` 是内部事件循环；
   无 Wayland 会话时创建应用返回 `LIBLIUI_RESULT_PLATFORM`；
 - Window 和 Canvas 句柄在对应回调生命期内有效；Canvas 只能在帧回调内使用；

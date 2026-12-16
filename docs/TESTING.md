@@ -136,6 +136,10 @@
   typedef、枚举值、版本宏和结构体字段/偏移/大小/对齐快照，与
   `tests/core/expected_core_abi_headers.txt` 精确比较；需要 Python3 与
   Clang 的 Python 绑定；
+- `ui.abi_symbols`：用 `nm -D --defined-only` 读取 `libliui_ui` 导出符号，
+  与 `tests/ui/expected_ui_abi.txt` 精确比较；
+- `ui.abi_headers`：用同一 libclang 工具和 `--surface ui` 快照
+  `include/libliui/ui/*.h`，与 `tests/ui/expected_ui_abi_headers.txt` 精确比较；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -216,6 +220,12 @@
   内存条目与文件载入（转义、locale fallback、错误行号）、ICU MessageFormat
   文本/复数/数字/日期参数、`format_number`/`format_date`，以及 catalog
   接入 `Ui::translate`；
+- `ui.i18n_c`（无需 GPU）：C11 调用公开 `libliui_ui` 本地化 C ABI，验证
+  locale 归一/长度/fallback、catalog add/translate、MessageFormat 文本参数、
+  缺失键回退、de-DE 数字与日期格式化、错误输出清理及 `libliui_ui_free`；
+- `ui.i18n_cpp`（无需 GPU）：C++26 `Locale`/`Catalog`/`MessageArgument`，
+  验证 `std::expected`、locale fallback、翻译/复数格式化、数字/日期与
+  缺失目录文件错误；
 - `ui.accessibility`（无需 GPU）：默认不采集节点；启用后覆盖按钮与图标按钮
   名称/焦点、标签文本、text_box 的 placeholder/value 与 secret 不暴露值、
   text_area 值、toggle 的 checked、slider 百分比值与 numeric 范围/步长/
@@ -231,12 +241,13 @@
   文本域带 has_text，secret 文本框不带 Text 语义；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（17 项）；静态选项用
+  `ctest --preset dev`（21 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（19 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（23 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
-- 导出符号通过链接器版本脚本限制为 `libliui_core_*`，并由 `core.abi_symbols`
-  自动对比基线；公共 C 头声明与结构体布局由 `core.abi_headers` 对比。
+- 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
+  `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
+  布局由 `core.abi_headers`/`ui.abi_headers` 对比。
 
 ## 8. Wayland 图形烟测（手工，2026-12-16）
 
@@ -334,7 +345,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 19/19 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 23/23 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 
@@ -394,7 +405,7 @@ SettingChanged；执行
 实测输出：`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 ->
 800, columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本退出 0。该测试没有
 注册进 CTest，因为需要 KWin 虚拟会话和外部 scale 变更；普通 CTest 仍保持
-17/19 项。
+21/23 项。
 
 ## 16. 自动图形回归（2026-12-16）
 
@@ -444,8 +455,9 @@ KWin scripting 接口；不注册进 CTest。
 异常时回退原键；`clear_translator` 后恢复回退。测试还记录内置文案请求：
 窄宽溢出 tabs 会通过翻译器请求 `More`，确认模态通过翻译器请求 `Close` 与
 `Cancel`，而应用传入的 action label（例如 `Confirm`）不会自动翻译。应用
-仍负责 locale 选择、消息目录加载、复数与格式化；这些与公开 UI API 的暴露
-留作完整本地化基础。
+仍负责调用公开 `libliui_ui` 的 locale/catalog API 完成 locale 选择、消息
+目录加载、复数与格式化；C ABI/C++26 封装由 `ui.i18n_c`/`ui.i18n_cpp`
+覆盖，并受 `ui.abi_symbols`/`ui.abi_headers` 基线保护。
 
 ## 19. AT-SPI 桥接测试（2026-12-16）
 
@@ -578,7 +590,7 @@ D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属
 实测输出 `AT-SPI bridge test passed`，退出码 0。该测试需要
 `dbus-run-session` 与 at-spi2-core 的 `org.a11y.Bus`、
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
-17/19 项。另在 KWin 虚拟会话中运行
+21/23 项。另在 KWin 虚拟会话中运行
 `libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
 覆盖预览接入与启动；libatspi 客户端枚举已做手工验证，真实屏幕阅读器
 （Orca 等）端到端仍待验证。当前桥接提供

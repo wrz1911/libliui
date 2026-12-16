@@ -31,5 +31,5 @@ if(NOT actual STREQUAL expected)
     set(extra ${actual})
     list(REMOVE_ITEM extra ${expected})
     message(FATAL_ERROR
-        "core ABI symbol drift\nmissing:\n${missing}\nextra:\n${extra}")
+        "C ABI symbol drift\nmissing:\n${missing}\nextra:\n${extra}")
 endif()

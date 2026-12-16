@@ -5,8 +5,8 @@
 - GitHub 远端为 `wrz1911/libliui`（`origin`，分支 `main`）。用户授权
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
-  `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进，公开 `libliui_ui` API
-  仍排在基础之后。
+  `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
+  边界已建立并只冻结本地化子集，其余 UI API 仍按基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
 - 当前只做 Linux；Linux 完成后才处理 Windows。Windows 仅定义最低支持：
@@ -722,6 +722,15 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：公开 `libliui_ui` 初始边界：新增 `libliui_ui` 共享目标、
+  `libliui::ui` 别名、安装/pc 文件与版本脚本（只导出 `libliui_ui_*`）；
+  公开 C ABI `include/libliui/ui/i18n.h` 提供不透明 locale/catalog、
+  locale parse/from_environment/tag/fallback、catalog create/load/load_file/
+  add/translate/format/format_number/format_date 与 `libliui_ui_free`；
+  C++26 `i18n.hpp` 用 move-only RAII 封装与 `std::expected`；新增
+  `ui.abi_symbols`/`ui.abi_headers` 基线及 `ui.i18n_c`/`ui.i18n_cpp`
+  测试。未冻结控件/布局 API，也没有公开 UI demo；CTest dev 21 项、static
+  23 项。
 - 2026-12-17：拖放源（start_drag）：Input 单独记录指针按压 serial（不取
   可能被键盘覆盖的通用 serial）；窗口 `start_drag` 校验指针焦点、当前按压、
   MIME 与已有源，创建单 MIME wl_data_source 并启动；数据源 send 复用异步
@@ -1057,6 +1066,16 @@
     [KWin patch](https://sources.debian.org/patches/kwin/4:6.3.6-1/upstream_48ddfb59_wayland-Send-wl-data-source-cancelled-if-wl-data-device-start-drag-is-rejected.patch/)。因此
     本项目单独保存指针按压 serial，校验指针焦点，并处理
     cancelled/drop_performed/finished 与源销毁清理。
+- 补充（Round 81，公开 C API 本地化边界经验）：
+  - ICU 的 MessageFormat C API 本身以不透明句柄 `UMessageFormat` 暴露
+    格式化对象（[ICU umsg.h](https://unicode-org.github.io/icu-docs/apidoc/dev/icu4c/umsg_8h.html#1)）；
+    因此本项目公开 C ABI 也使用不透明 `libliui_ui_locale`/`catalog`，避免
+    暴露 C++ 容器布局。
+  - C API 返回动态字符串需要明确的释放函数；常见做法是由提供分配的库给出
+    配对 release/free（例如 `foo_destroy`/**`free` 包装），而不是让调用方
+    猜测分配器（[malloc 字符串 ownership 讨论](https://stackoverflow.com/feeds/question/22971847#1)）。
+    本项目统一使用 `libliui_ui_free`，句柄用对应 `_destroy`，文本输出参数
+    在错误时清零并返回 `libliui_result`。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

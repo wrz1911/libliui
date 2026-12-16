@@ -153,6 +153,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-109 | 数位板 pad 输入：绑定 pad/group/ring/strip/dial 生命周期；pad enter/leave 决定 surface，button 按 group 的按钮表归组，group modes/mode_switch 跟踪当前模式，ring/strip/dial 在各自 frame 统一时间戳后分发；公开 C/C++ `tablet_pad` 回调携带 pad/group/control、button、mode、source、ring 角度、strip 归一位置、dial value120 与 stop；pad removed 按协议先销毁子对象再销毁 pad | 补齐 tablet-v2 pad 输入边界；真实 pad 硬件端到端、拖放与真实屏幕阅读器仍待后续；A-22/B-17、B-105 |
 | B-110 | 拖放接收：Clipboard 的 data_device 拖放目标按 surface 路由到 `SurfaceSink`；窗口注册 drag 回调时接受 `text/uri-list`（优先）或文本 MIME；enter/motion 带内容坐标、serial、接受 MIME，drop 异步读取原始 payload 后交付并 finish，surface detach 清目标/取消未完成交付；公开 C/C++ `drag` 回调 | 补齐拖放接收基础；拖放源（start_drag/数据源）、真实 DnD 端到端与屏幕阅读器仍待后续；A-22/B-17、B-65 |
 | B-111 | 拖放源：Input 单独记录当前指针按压 serial；窗口 `start_drag` 校验指针焦点/按压/已有源与 MIME，创建单 MIME `wl_data_source` 并按 implicit-grab serial 启动；send 复用异步写管道，cancelled/drop_performed/finished 经 SurfaceSink 转公开 C/C++ `drag_source` 回调；origin surface 销毁会销毁数据源并取消会话 | 补齐拖放源基础；真实 DnD 端到端、真实屏幕阅读器与其他长期项仍待后续；A-22/B-17、B-110 |
+| B-112 | 公开 `libliui_ui` 初始边界：独立共享库、安装/pc 导出与版本脚本只导出 `libliui_ui_*`；首批只冻结本地化 C ABI（不透明 locale/catalog、结果码、`libliui_ui_free` 与 `struct_size` 参数）和 C++26 `Locale`/`Catalog`/`MessageArgument`（`std::expected`）；新增 `ui.abi_symbols`/`ui.abi_headers` 基线 | 避免过早冻结控件/布局 API；其余公开 UI API、Wayland UI demo 与静态 UI target 仍待后续；A-22/B-17 |
 
 ## 3. 继承自 Lyren
 

@@ -415,9 +415,10 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    字符宽度定位；`Ui::set_translator` / `translate` 提供应用注入的文案翻译
    钩子，内置 `More`/`Close`/`Cancel` 接入，空译与异常回退原键；内部
    `i18n::Locale`/`i18n::Catalog` 提供环境 locale 选择、BCP 47 归一与
-   子标签回退、`[locale]` 段消息目录、ICU MessageFormat 复数/文本/数字/
-   日期参数，以及 `format_number`/`format_date`；catalog 可包装为
-   `Ui::Translator`。公开 UI API 的 locale/catalog 暴露仍留待后续。
+  子标签回退、`[locale]` 段消息目录、ICU MessageFormat 复数/文本/数字/
+  日期参数，以及 `format_number`/`format_date`；catalog 可包装为
+   `Ui::Translator`；公开 `libliui_ui` 已通过 C ABI/C++26 封装暴露
+   locale/catalog、MessageFormat、数字/日期格式与稳定错误码；
 7. **确定性测试**：逻辑布局无 GPU、可在 headless 下运行；真实 Wayland/
    HiDPI/输入测试可重复。
 8. **调试能力**：重叠/溢出检测、`Ui::debug_layout`/`Ui::debug_scroll`
@@ -463,6 +464,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 ## 11. 当前边界
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
-- 公开 `libliui_ui` ABI 尚未冻结（见 DECISIONS A-22、B-17）；
-- 当前公开稳定边界仍是 core 的窗口、Canvas、输入/IME、cursor、剪贴板和图标
-  接口。
+- 公开 `libliui_ui` 目标已建立但只冻结本地化子集（见 DECISIONS A-22、B-17、
+  B-112）；其余 UI 控件/布局 API 尚未冻结；
+- 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
+  接口，以及 `libliui_ui` 的本地化 API。

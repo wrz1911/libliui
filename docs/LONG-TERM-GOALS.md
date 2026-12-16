@@ -274,6 +274,9 @@
 
 ## 7. 公开边界、可选模块与工程基础
 
+- [x] 建立公开 `libliui_ui` 共享库、安装导出与 pkg-config；首批提供 C ABI
+  与 C++26 本地化封装（locale/catalog、ICU MessageFormat、数字/日期格式），
+  使用不透明句柄、结果码与 `libliui_ui_free` 释放约定；
 - [ ] 封装公开 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行公开
   UI demo；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
@@ -282,6 +285,8 @@
 - [ ] 公开 UI 层自定义绘制/Canvas API（随 `libliui_ui` 公开边界）；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比较 `libliui_core` 的
   共享库导出符号；
+- [x] 公开 UI ABI 基线：`ui.abi_symbols` 精确比较 `libliui_ui` 导出符号，
+  `ui.abi_headers` 以 libclang 快照 `include/libliui/ui/*.h`；
 - [x] 公共 C 头 ABI 快照：libclang 提取函数签名、typedef、枚举值、版本宏
   以及结构体 size/align/字段类型与偏移；`core.abi_headers` 与
   `expected_core_abi_headers.txt` 逐行比较；
@@ -296,7 +301,10 @@
   并支持 locale fallback；ICU MessageFormat 格式化复数/文本/数字/日期参数，
   `format_number`/`format_date` 提供直接格式化；`Ui::translate` 可注入
   catalog；
-- [ ] 本地化基础随公开 UI API 暴露；
+- [x] 本地化基础随公开 UI API 暴露：`libliui_ui` 提供 locale 解析/环境
+  选择/fallback、catalog 创建/load/add/translate/MessageFormat/数字/日期
+  格式化、结果码与分配字符串释放；C++26 `Locale`/`Catalog`/MessageArgument
+  封装以 `std::expected` 返回结果；`Ui` 后续可直接接入同一 catalog；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [ ] 静态链接扩展到未来公开的 UI target（仍按 target 可选，不强制全部静态）。
 

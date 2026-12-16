@@ -132,14 +132,16 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 ## 8. 已验证
 
 - `core.static_c_abi` 与 `core.static_cpp_application` 在 `static` 构建中通过；
-  静态构建配置测试为 19/19；
+  静态构建配置测试为 23/23；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
 - pkg-config 的静态/共享消费命令均通过；
 - 用 `libliui_core_static.pc` 直接编译公开 C 演示并由 `ldd` 确认不依赖
   `liblibliui_core.so`，在 KWin 虚拟 Wayland 会话中运行退出码 0；
-- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 17 项共享测试通过。
+- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 21 项共享测试通过；
+- 公开 `libliui_ui` 目标目前只提供共享库（首批本地化 API）；静态 UI target
+  仍待后续。
 
 ## 9. 限制
 

@@ -49,6 +49,36 @@ target_compile_options(libliui_ui_localization_test PRIVATE
 add_test(NAME ui.localization COMMAND libliui_ui_localization_test)
 set_tests_properties(ui.localization PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_ui_i18n_c_test test_i18n_c.c)
+target_link_libraries(libliui_ui_i18n_c_test PRIVATE libliui_ui)
+add_test(NAME ui.i18n_c COMMAND libliui_ui_i18n_c_test)
+set_tests_properties(ui.i18n_c PROPERTIES TIMEOUT 15)
+
+add_executable(libliui_ui_i18n_test test_i18n.cpp)
+target_link_libraries(libliui_ui_i18n_test PRIVATE libliui_ui)
+add_test(NAME ui.i18n_cpp COMMAND libliui_ui_i18n_test)
+set_tests_properties(ui.i18n_cpp PROPERTIES TIMEOUT 15)
+
+add_test(NAME ui.abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_ui>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_ui_abi.txt
+        -P ${PROJECT_SOURCE_DIR}/tests/core/check_abi_symbols.cmake)
+set_tests_properties(ui.abi_symbols PROPERTIES TIMEOUT 10)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME ui.abi_headers
+        COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tests/core/abi_header_snapshot.py
+            --root ${PROJECT_SOURCE_DIR}
+            --clang ${CMAKE_C_COMPILER}
+            --surface ui
+            --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_ui_abi_headers.txt)
+    set_tests_properties(ui.abi_headers PROPERTIES TIMEOUT 20)
+endif()
+
 add_executable(libliui_ui_accessibility_test test_accessibility.cpp)
 target_link_libraries(libliui_ui_accessibility_test PRIVATE libliui_ui_internal)
 target_compile_options(libliui_ui_accessibility_test PRIVATE
