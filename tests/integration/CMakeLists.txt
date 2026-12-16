@@ -6,6 +6,10 @@ add_executable(libliui_pointer_e2e_test pointer_e2e.cpp)
 target_link_libraries(libliui_pointer_e2e_test PRIVATE
     libliui_core Threads::Threads)
 
+add_executable(libliui_drag_e2e_test drag_e2e.cpp)
+target_link_libraries(libliui_drag_e2e_test PRIVATE
+    libliui_core Threads::Threads)
+
 add_executable(libliui_fake_input_injector fake_input_injector.cpp)
 add_wayland_protocols(libliui_fake_input_injector
     ${PROJECT_SOURCE_DIR}/protocols/fake-input.xml)

@@ -209,7 +209,8 @@
   relative-pointer-v1 相对运动与公开回调；
 - [x] KWin 虚拟 compositor pointer lock/confine 端到端（test-only fake
   input pointer 注入，locked/confined 与 relative/bounded motion）；
-- [ ] 跨窗口/越界普通拖拽端到端（Wayland 隐式 grab 约束）；
+- [x] KWin 虚拟 compositor 跨窗口/越界普通拖拽端到端：A 内按下、拖到
+  全屏 B 上方，A 持续收到越界 motion 与 release，随后 B 收到 enter；
 - [x] KWin 虚拟 compositor 触控端到端（`org_kde_kwin_fake_input` 注入
   down/motion/up，公开 core 窗口接收）；物理触控设备手动验证仍待；
 - [x] 拖放接收：data_device 拖放目标路由到窗口，公开 drag 回调提供

@@ -794,3 +794,21 @@ tests/integration/pointer_wayland.sh build
 - 注入器与测试窗口仅 `BUILD_TESTING` 构建，不加入 CTest 计数；协议许可见
   [`protocols/fake-input.xml`](../protocols/fake-input.xml) 与
   [`NOTICE.md`](../NOTICE.md)。
+
+## 26. KWin 虚拟 compositor 跨窗口拖拽端到端（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+tests/integration/drag_wayland.sh build
+```
+
+- `libliui_drag_e2e_test` 创建一个全屏窗口 B，再创建 800×800 窗口 A；
+  `libliui_fake_input_injector drag 500 400 950 750` 在窗口 A 内注入
+  pointer press，再拖到 A 外（覆盖 B 的全屏区域）并 release；
+- 预期事件序列：A 收到 enter/press、越界 motion（内容坐标 x=850、y=750，
+  超出 A 的 800 宽）、release、leave；拖拽期间 B 不接收 pointer 事件，
+  release 之后 B 才收到 enter；
+- 该测试验证 Wayland 隐式 grab 下跨窗口拖拽的 compositor 路由，不改变
+  libliui 的指针捕获 API；注入器/测试窗口仅 `BUILD_TESTING` 构建，不加入
+  CTest 计数。

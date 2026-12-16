@@ -167,8 +167,10 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs 子集，其余 UI
   `org_kde_kwin_fake_input` 建立 pointer capability，注入 initial absolute
   与 locked relative motion / confine 边界外与内点，验证 locked/confined
   回调、relative_motion 与 confined 范围内 pointer motion；
-- [ ] 跨窗口/越界普通拖拽端到端验证（Wayland 无显式客户端 grab，普通越界
-  拖拽仍受 compositor 隐式收集行为约束）；
+- [x] KWin 虚拟 compositor 跨窗口/越界普通拖拽端到端：test-only fake
+  input 在窗口 A 内按下后拖到窗口外并覆盖全屏窗口 B，A 通过隐式 grab
+  持续收到越界 motion、release 后 leave，随后 B 收到 enter；拖拽期间 B
+  不接收 pointer 事件；
 - [x] 主选区：绑定 `zwp_primary_selection_device_manager_v1`，提供
   `copy_text_primary` / `request_paste_text_primary`；paste 事件追加 source
   区分 regular/primary；剪贴板独立维护主选区 offer/source；

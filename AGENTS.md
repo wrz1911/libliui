@@ -846,6 +846,12 @@
   在 KWin 6.8.4 虚拟会话中于 pointer enter 设置公开 constraint，验证
   locked + relative_motion 与 confined + bounded pointer motion；同一 fake
   input 协议/许可登记，测试目标不计入 CTest。CTest 计数不变。
+- 2026-12-17：KWin 跨窗口拖拽端到端：扩展
+  `libliui_fake_input_injector` 支持 `drag`（press + absolute drag +
+  release），新增 `libliui_drag_e2e_test` 与
+  `tests/integration/drag_wayland.sh`；在 KWin 6.8.4 虚拟会话中于 800×800
+  窗口 A press 后拖到全屏窗口 B 上方，验证 A 收到越界 motion/release/leave
+  后 B 才 enter，拖拽期间 B 无 pointer 事件。测试目标不计入 CTest。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1392,6 +1398,16 @@
     `locked` + `relative_motion`，confine 收到 `confined` + 窗口内 pointer
     motion。测试验证的是 KWin 虚拟 compositor 的 pointer constraint 路径，
     不是物理鼠标/触控板硬件；fake-input 协议仍为 test-only。
+- 补充（Round 100，KWin 跨窗口拖拽调研）：
+  - 实测 `tests/integration/drag_wayland.sh build` 通过；保留日志的事件
+    顺序为：A enter(400,400) → A press → A move(850,750)（越出 A 的 800
+    宽）→ A release → A leave → B enter(950,750)。拖拽按住期间窗口 B 没有
+    pointer 事件，说明 KWin 在虚会话中按 Wayland 隐式 grab 保留了 A 的
+    pointer focus，release 后才把 focus 交给下面的全屏 B。
+  - 该测试使用同一 test-only KWin fake-input 协议；fake input 的 button
+    请求使用 Linux `BTN_LEFT`（272）与 `wl_pointer` pressed/released 状态。
+    测试覆盖普通跨窗口/越界拖拽的 compositor 路径，不新增 libliui 的显式
+    pointer capture API。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、
