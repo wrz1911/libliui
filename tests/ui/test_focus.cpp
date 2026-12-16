@@ -1,5 +1,7 @@
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <string_view>
 
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -272,6 +274,100 @@ int main() {
     cleanup_ui.end();
     check(cleanup_ui.focus == 0 && !cleanup_ui.focus_visible(),
           "focus is cleared when the focused stop disappears");
+
+    Ui tabs_ui;
+    FrameInput tabs_input;
+    constexpr std::array<std::string_view, 3> tabs_labels{"One", "Two", "Three"};
+    int tabs_selected = 0;
+    const Rect tabs_rect{0, 0, 360, 30};
+    const Rect tabs_button{0, 40, 80, 30};
+    auto tabs_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        tabs_ui.begin(painter, theme, 400.0f, 300.0f, now, tabs_input);
+    };
+    auto tabs_draw = [&] {
+        (void)tabs_ui.tabs(50, tabs_rect, tabs_labels, tabs_selected);
+        (void)tabs_ui.interact(60, tabs_button, true, true);
+    };
+    tabs_input = FrameInput{};
+    tabs_begin(0.0);
+    tabs_draw();
+    tabs_ui.end();
+    tabs_input = FrameInput{};
+    tabs_input.keys.push_back(key(XKB_KEY_Tab));
+    tabs_begin(0.1);
+    check(tabs_ui.focus == sub_id(50, 0x100), "tablist is one tab stop");
+    tabs_draw();
+    tabs_ui.end();
+    tabs_input = FrameInput{};
+    tabs_input.keys.push_back(key(XKB_KEY_Right));
+    tabs_begin(0.2);
+    tabs_draw();
+    check(tabs_selected == 1, "arrow moves tablist selection");
+    check(tabs_ui.focus == sub_id(50, 0x101), "arrow moves tablist focus");
+    check(tabs_input.keys.empty(), "tablist consumes arrow key");
+    tabs_ui.end();
+    tabs_input = FrameInput{};
+    tabs_input.keys.push_back(key(XKB_KEY_Tab));
+    tabs_begin(0.3);
+    check(tabs_ui.focus == 60, "tab leaves tablist after one stop");
+    tabs_draw();
+    tabs_ui.end();
+
+    Ui segments_ui;
+    FrameInput segments_input;
+    constexpr std::array<std::string_view, 3> segment_labels{"One", "Two", "Three"};
+    int segment_selected = 0;
+    const Rect segments_rect{0, 0, 300, 30};
+    const Rect segments_button{0, 40, 80, 30};
+    auto segments_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        segments_ui.begin(painter, theme, 400.0f, 300.0f, now, segments_input);
+    };
+    auto segments_draw = [&] {
+        (void)segments_ui.segmented(70, segments_rect, segment_labels, segment_selected);
+        (void)segments_ui.interact(71, segments_button, true, true);
+    };
+    segments_input = FrameInput{};
+    segments_begin(0.0);
+    segments_draw();
+    segments_ui.end();
+    segments_input = FrameInput{};
+    segments_input.keys.push_back(key(XKB_KEY_Tab));
+    segments_begin(0.1);
+    check(segments_ui.focus == sub_id(70, 0x100), "segmented group is one tab stop");
+    segments_draw();
+    segments_ui.end();
+    segments_input = FrameInput{};
+    segments_input.keys.push_back(key(XKB_KEY_Right));
+    segments_begin(0.2);
+    segments_draw();
+    check(segment_selected == 1, "arrow moves segmented selection");
+    check(segments_ui.focus == sub_id(70, 0x101), "arrow moves segmented focus");
+    segments_ui.end();
+    segments_input = FrameInput{};
+    segments_input.keys.push_back(key(XKB_KEY_Tab));
+    segments_begin(0.3);
+    check(segments_ui.focus == 71, "tab leaves segmented group after one stop");
+    segments_draw();
+    segments_ui.end();
+    segments_input = FrameInput{};
+    segments_input.inside = true;
+    segments_input.x = 250.0f;
+    segments_input.y = 15.0f;
+    segments_input.actions.push_back(PointerAction{
+        .x = 250.0f, .y = 15.0f, .button = BTN_LEFT, .press = true,
+    });
+    segments_input.actions.push_back(PointerAction{
+        .x = 250.0f, .y = 15.0f, .button = BTN_LEFT, .press = false,
+    });
+    segments_begin(0.4);
+    segments_draw();
+    check(segment_selected == 2, "pointer click selects a segment");
+    check(segments_ui.focus == sub_id(70, 0x102), "pointer click focuses the clicked segment");
+    segments_ui.end();
+    check(segments_ui.focus == sub_id(70, 0x102),
+          "pointer-focused segment survives stale-focus cleanup");
 
     if (failures != 0) {
         return 1;

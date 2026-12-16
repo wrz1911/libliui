@@ -66,11 +66,13 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   `focus_ring_width`、`focus_ring_offset`，不再硬编码。
 - 帧结束时若当前 `focus` 不在本帧登记的焦点停靠点中（页面切换、控件隐藏等），
   清除 `focus` 与 `focus-visible`，避免焦点滞留在失效控件上。
+- tabs/segmented 采用 roving focus：整组只占一个 Tab 停靠点，方向键移动选中项
+  和焦点，Home/End 到首尾；鼠标点击后焦点落在被点击项并隐藏焦点环。
 
 仍缺：
 
 - 菜单/浮层与模态的自定义焦点逻辑尚未统一，popover 关闭后的焦点恢复待补；
-- radiogroup/roving focus、默认按钮与取消语义；
+- 默认按钮、取消语义与 Enter/Escape 的统一约定；
 - 嵌套滚动容器中滚轮/触摸的逐层传播仍需单独验证（焦点自动滚动已完成）；
 - 系统减弱动效、高对比度下的表现。
 
@@ -219,8 +221,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 1. **最小命中目标与可达性**：布局提供 `with_min_hit_target`，保证约束后的
    控件不小于设定下限；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
 2. **焦点导航**：`layout::focus_move` 提供几何导航，Ui 已接入基础 Tab/方向
-   导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤与
-   滚动内容自动滚动；浮层焦点陷阱和 radiogroup/roving focus 仍待补。
+   导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤、
+   滚动内容自动滚动与 tabs/segmented roving focus；浮层焦点陷阱仍待补。
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
    坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 统一派生。
 4. **动画与减弱动效**：保留 spring/cubic-bezier；遵循主题的 `motion=0` 或

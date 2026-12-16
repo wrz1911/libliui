@@ -530,6 +530,7 @@ namespace libliui::ui {
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();
+        bool roving_keys(Id group, int &selected, int count, int fallback, bool wrap);
         void focus_scroll_into_view();
         void draw_focus_ring();
         bool had_press_ = false, consumed_ = false;

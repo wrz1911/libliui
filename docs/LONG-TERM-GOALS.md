@@ -22,7 +22,8 @@
 ## 2. 焦点、键盘与无障碍
 
 - [ ] 菜单、popover、模态的焦点逻辑统一；popover/menu 关闭后的焦点恢复；
-- [ ] radiogroup/roving focus；
+- [x] radiogroup/roving focus：tabs/segmented 单一 Tab 停靠点、方向键/Home/End、
+  鼠标点击聚焦；
 - [ ] 默认按钮、取消语义与 Enter/Escape 的统一约定；
 - [x] 嵌套滚动容器逐层自动滚动（焦点进入时按完整滚动链调整各层偏移）；
 - [x] 已失效焦点停靠点的持久清理：聚焦控件不再登记时，帧结束清除

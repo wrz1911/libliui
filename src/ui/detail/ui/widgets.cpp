@@ -254,6 +254,7 @@ namespace libliui::ui {
         constexpr float max_gap = 28.f, min_gap = 14.f, more_w = 28.f, more_gap = 10.f;
 
         const size_t n = std::min(labels.size(), size_t{16});
+        changed |= roving_keys(id, selected, static_cast<int>(n), 0, true);
         std::array<const text::Shaped *, 16> shaped{};
         std::array<float, 16> widths{};
         float sum_w = 0;
@@ -265,6 +266,7 @@ namespace libliui::ui {
         }
 
         const int sel = std::clamp(selected, 0, static_cast<int>(n) - 1);
+        const int registered_sel = sel;
         std::inplace_vector<int, 16> shown;
         float gap = max_gap;
         const bool overflow = n > 1 && sum_w + static_cast<float>(n - 1) * min_gap > r.w;
@@ -321,19 +323,26 @@ namespace libliui::ui {
         const float x0 = spring(sub_id(id, 1), to0, rightwards ? 380 : 220), x1 = spring(sub_id(id, 2), to1, rightwards ? 220 : 380);
         const float max_x = std::max(0.f, tabs_right - r.x);
         const float c0 = std::clamp(x0, 0.f, max_x), c1 = std::clamp(x1, c0, max_x);
+        Id clicked_focus = 0;
+        Rect clicked_rect;
         float x = r.x;
         for (size_t k = 0; k < shown.size(); ++k) {
             const size_t idx = static_cast<size_t>(shown[k]);
             const float raw_w = widths[idx];
             const float w = shown.size() == 1 ? std::min(raw_w, avail) : raw_w;
             const Rect c{x, r.y, w, r.h};
+            const bool is_selected = static_cast<int>(idx) == sel;
             auto it = interact(sub_id(id, 0x100 + idx), intersect(c.inset(-gap / 2, 0), hit_bounds),
-                               true, true);
+                               is_selected, false);
             if (it.hovered) {
                 cursor = wl::Cursor::pointer;
             }
             if (it.clicked && selected != static_cast<int>(idx)) {
                 selected = static_cast<int>(idx), changed = true;
+                if (clicked_focus == 0) {
+                    clicked_focus = sub_id(id, 0x100 + idx);
+                    clicked_rect = c;
+                }
             }
             const float hot = anim_zero(sub_id(id, 0x100 + idx), it.hovered ? 1 : 0, 120);
             const float on = anim(sub_id(id, 0x200 + idx), static_cast<int>(idx) == selected ? 1.f : 0.f, pace::quick);
@@ -345,6 +354,18 @@ namespace libliui::ui {
                 p_->text_in_shaped(c, labels[idx], *shaped[idx], fg_st);
             }
             x += w + gap;
+        }
+        if (clicked_focus != 0) {
+            const Id old_focus = sub_id(id, 0x100 + static_cast<uint64_t>(registered_sel));
+            for (auto &entry : focusables_) {
+                if (entry.id == old_focus) {
+                    entry.id = clicked_focus;
+                    entry.rect = clicked_rect;
+                    break;
+                }
+            }
+            focus = clicked_focus;
+            focus_visible_ = false;
         }
         if (c1 > c0) {
             p_->rect({r.x + c0, r.bottom() - 2, c1 - c0, 2}, t.accent, 1);
@@ -398,12 +419,13 @@ namespace libliui::ui {
             return false;
         }
         const Theme &t = *theme_;
+        const size_t n = labels.size();
+        bool changed = roving_keys(id, selected, static_cast<int>(n), 0, true);
         p_->rect(r, t.text.with_alpha(t.dark ? 0.07f : 0.055f), t.round(r.h));
         const float shown = anim(sub_id(id, 2), selected >= 0 ? 1 : 0, 150);
 
         std::array<float, 16> widths{};
         std::array<float, 16> offsets{};
-        const size_t n = labels.size();
         const float eq_w = r.w / static_cast<float>(n);
         const bool use_prop = proportional && n <= widths.size();
         if (use_prop) {
@@ -440,21 +462,40 @@ namespace libliui::ui {
             const Rect thumb = Rect{tx, r.y, tw, r.h}.inset(3);
             p_->rect(thumb, (t.dark ? t.elevated.mix(t.text, 0.1f) : t.surface).with_alpha(shown), t.round(thumb.h));
         }
-        bool changed = false;
+        const int registered_sel = std::clamp(selected, 0, static_cast<int>(n) - 1);
+        Id clicked_focus = 0;
+        Rect clicked_rect;
         for (size_t i = 0; i < n; ++i) {
             const Rect cell{r.x + seg_x(i), r.y, seg_w(i), r.h};
             const Id cid = sub_id(id, 0x100 + i);
-            auto it = interact(cid, cell, true, true);
+            const bool is_selected = static_cast<int>(i) == registered_sel;
+            auto it = interact(cid, cell, is_selected, false);
             if (it.hovered) {
                 cursor = wl::Cursor::pointer;
             }
             if (it.clicked && selected != static_cast<int>(i)) {
                 selected = static_cast<int>(i), changed = true;
+                if (clicked_focus == 0) {
+                    clicked_focus = cid;
+                    clicked_rect = cell;
+                }
             }
             const float hot = anim_zero(cid, it.hovered ? 1 : 0, 120);
             const bool on = selected == static_cast<int>(i);
             const float on_k = anim(sub_id(id, 0x200 + i), on ? 1.f : 0.f, pace::quick);
             label(cell, labels[i], t.style(type::label, t.text_dim.mix(t.text, std::max(on_k, 0.5f * hot)), on ? text::medium : 0), Align::center);
+        }
+        if (clicked_focus != 0) {
+            const Id old_focus = sub_id(id, 0x100 + static_cast<uint64_t>(registered_sel));
+            for (auto &entry : focusables_) {
+                if (entry.id == old_focus) {
+                    entry.id = clicked_focus;
+                    entry.rect = clicked_rect;
+                    break;
+                }
+            }
+            focus = clicked_focus;
+            focus_visible_ = false;
         }
         return changed;
     }

@@ -125,6 +125,64 @@ namespace libliui::ui {
         }
     }
 
+    bool Ui::roving_keys(Id group, int &selected, int count, int fallback, bool wrap) {
+        if (disabled || count <= 0) {
+            return false;
+        }
+        int current = selected >= 0 && selected < count ? selected : std::clamp(fallback, 0, count - 1);
+        if (focus != sub_id(group, 0x100 + static_cast<uint64_t>(current))) {
+            return false;
+        }
+        bool changed = false;
+        for (auto k = in_->keys.begin(); k != in_->keys.end();) {
+            if (k->mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) {
+                ++k;
+                continue;
+            }
+            int next = current;
+            bool handled = true;
+            switch (k->keysym) {
+                case XKB_KEY_Left:
+                case XKB_KEY_KP_Left:
+                case XKB_KEY_Up:
+                case XKB_KEY_KP_Up:
+                    next = current > 0 ? current - 1 : (wrap ? count - 1 : current);
+                    break;
+                case XKB_KEY_Right:
+                case XKB_KEY_KP_Right:
+                case XKB_KEY_Down:
+                case XKB_KEY_KP_Down:
+                    next = current + 1 < count ? current + 1 : (wrap ? 0 : current);
+                    break;
+                case XKB_KEY_Home:
+                case XKB_KEY_KP_Home:
+                    next = 0;
+                    break;
+                case XKB_KEY_End:
+                case XKB_KEY_KP_End:
+                    next = count - 1;
+                    break;
+                default:
+                    handled = false;
+                    break;
+            }
+            if (!handled) {
+                ++k;
+                continue;
+            }
+            consumed_ = redraw_ = true;
+            if (next != current) {
+                current = next;
+                selected = next;
+                focus = sub_id(group, 0x100 + static_cast<uint64_t>(next));
+                focus_visible_ = true;
+                changed = true;
+            }
+            k = in_->keys.erase(k);
+        }
+        return changed;
+    }
+
     void Ui::draw_focus_ring() {
         if (!focus_visible_ || focus == 0 || modal_open() || menu_open() || layer_ != Layer::base) {
             return;

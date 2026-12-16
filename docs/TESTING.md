@@ -114,7 +114,7 @@
   完全裁剪项跳过、模态打开清焦点与关闭恢复、slider 的方向键/Home/End、
   滚动容器内离屏焦点项进入 Tab 顺序并自动滚动到可见区，嵌套滚动容器逐层
   滚动到焦点可见、`focus_visible()` 查询与指针/键盘焦点可见性切换、聚焦项
-  消失时清理焦点；
+  消失时清理焦点、tabs/segmented roving focus 与鼠标点击聚焦；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留与连续点击计数 1/2/3；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；

@@ -170,6 +170,10 @@
 - 2026-12-16：聚焦项失效清理：Ui::end 检查 focus 是否仍在本帧焦点停靠点中；
   若已在页面切换/隐藏中消失则清除 focus 与 focus-visible。ui.focus 补清除
   用例；ctest 9/9。
+- 2026-12-16：tabs/segmented 接入 roving focus：组内仅选中项作为 Tab 停靠点，
+  方向键/Home/End 更新选中与焦点，鼠标点击后替换焦点停靠点并聚焦点击项。
+  `roving_keys` 作为内部通用 helper；ui.focus 补 tabs 键盘、segmented 键盘与
+  鼠标聚焦用例。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
