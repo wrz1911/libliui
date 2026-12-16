@@ -122,6 +122,7 @@ int main() {
                     ButtonKind::secondary, "", "Runs the task");
     (void)ui.icon_button(close_id, Rect{140, 0, 36, 36}, "x", 16, false, "Close");
     (void)ui.label({0, 48, 200, 24}, "Static label", style);
+    (void)ui.label({0, 320, 100, 24}, "A\xF0\x9F\x98\x80", style);
     (void)ui.text_box(text_id, Rect{0, 80, 220, 40}, name, "Name", "", "Ctrl K");
     (void)ui.text_box(secret_id, Rect{240, 80, 220, 40}, password, "Password",
                       "", "", true);
@@ -151,7 +152,11 @@ int main() {
     const auto *text = node_by_id(nodes, text_id, AccessibleRole::text_field);
     check(text != nullptr && text->name == "Name" && text->value == "Ada" &&
               text->focusable && text->help_text == "Ctrl K" && text->has_text &&
-              text->text_caret == 0 && text->text_anchor == 0,
+              text->text_caret == 0 && text->text_anchor == 0 &&
+              text->text_rects.size() == 3 &&
+              text->text_rects[0].w > 0.0f &&
+              text->text_rects[0].h > 0.0f &&
+              text->text_rects[1].x > text->text_rects[0].x,
           "text box exposes placeholder name, value, caret, and shortcut help text");
     const auto *secret = node_by_id(nodes, secret_id, AccessibleRole::password_text);
     check(secret != nullptr && secret->name == "Password" && secret->value.empty() &&
@@ -159,7 +164,7 @@ int main() {
           "secret text box does not expose its value or Text interface");
     const auto *area = node_by_id(nodes, area_id, AccessibleRole::text_area);
     check(area != nullptr && area->name == "Note" && area->value == "Line one" &&
-              area->has_text,
+              area->has_text && area->text_rects.size() == 8,
           "text area exposes name, value, and text semantics");
     const auto *toggle = node_by_id(nodes, toggle_id, AccessibleRole::switch_control);
     check(toggle != nullptr && toggle->checked,
@@ -175,8 +180,13 @@ int main() {
     const auto *link = node_by_id(nodes, link_id, AccessibleRole::link);
     check(link != nullptr && link->name == "Docs", "link exposes its name");
     const auto *label = node_by_name(nodes, "Static label", AccessibleRole::label);
-    check(label != nullptr && !label->focusable && label->has_text,
+    check(label != nullptr && !label->focusable && label->has_text &&
+              label->text_rects.size() == 12,
           "label exposes text without focus");
+    const auto *emoji_label =
+        node_by_name(nodes, "A\xF0\x9F\x98\x80", AccessibleRole::label);
+    check(emoji_label != nullptr && emoji_label->text_rects.size() == 2,
+          "label geometry maps UTF-8 code points");
     const auto *tab_list = node_by_id(nodes, tabs_id, AccessibleRole::page_tab_list);
     const auto *tab_two = node_by_name(nodes, "Two", AccessibleRole::page_tab);
     const auto *tab_one = node_by_name(nodes, "One", AccessibleRole::page_tab);
@@ -320,6 +330,11 @@ int main() {
     check(node_by_name(confirm_ui.accessibility(), "Confirm title",
                        AccessibleRole::dialog) != nullptr,
           "confirm exposes its title as dialog name");
+    const auto *confirm_detail =
+        node_by_name(confirm_ui.accessibility(), "Detail", AccessibleRole::label);
+    check(confirm_detail != nullptr &&
+              confirm_detail->text_rects.size() == 6,
+          "label_block exposes one geometry box per text code point");
 
     Ui requested_ui;
     FrameInput requested_input;
@@ -366,7 +381,8 @@ int main() {
         selection_ui.accessibility(), selection_box, AccessibleRole::text_field);
     check(selection_node != nullptr && selection_node->has_text &&
               selection_node->text_caret == 3 &&
-              selection_node->text_anchor == 1,
+              selection_node->text_anchor == 1 &&
+              selection_node->text_rects.size() == 3,
           "requested text selection applies to the text box on the next frame");
 
     if (failures != 0) {

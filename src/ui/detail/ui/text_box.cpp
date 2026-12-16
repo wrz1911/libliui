@@ -4,7 +4,9 @@
 // See NOTICE.md, docs/PROVENANCE.md and src/ui/detail/LYREN-EXTRACT.md.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <vector>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "core/utf8.hpp"
@@ -541,6 +543,15 @@ namespace libliui::ui {
                           secret ? std::string_view{} : std::string_view(text));
         if (!secret) {
             accessibility_text(box.edit.cursor, box.edit.anchor);
+            const std::array<TextGeometryLine, 1> geometry{
+                TextGeometryLine{.text = text,
+                                 .start = 0,
+                                 .x = inner.x - box.scroll_x,
+                                 .y = line_y,
+                                 .height = line_h,
+                                 .max_width = inner.w,
+                                 .align = Align::left}};
+            accessibility_text_geometry(text, st, geometry);
         }
         if (!shortcut.empty()) {
             accessibility_help_text(shortcut);
@@ -710,6 +721,23 @@ namespace libliui::ui {
         pop_clip();
         accessibility_node(id, r, AccessibleRole::text_area, placeholder, text);
         accessibility_text(box.edit.cursor, box.edit.anchor);
+        const auto &text_lines = edit_lines(box, text, st.size, inner.w);
+        std::vector<TextGeometryLine> geometry;
+        geometry.reserve(text_lines.size());
+        for (std::size_t i = 0; i < text_lines.size(); ++i) {
+            const EditLine &line = text_lines[i];
+            geometry.push_back(TextGeometryLine{
+                .text = std::string_view(text).substr(line.from,
+                                                       line.to - line.from),
+                .start = line.from,
+                .x = inner.x,
+                .y = inner.y - box.scroll_y + static_cast<float>(i) * line_h,
+                .height = line_h,
+                .max_width = inner.w,
+                .align = Align::left,
+            });
+        }
+        accessibility_text_geometry(text, st, geometry);
     }
 
     Size Ui::measure_text_area(std::string_view text_value, float outer_width, bool framed) {

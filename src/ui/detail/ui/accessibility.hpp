@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "ui/painter.hpp"
 
@@ -54,6 +55,8 @@ struct AccessibleNode {
     bool text_editable = false;
     std::size_t text_caret = 0;
     std::size_t text_anchor = 0;
+    // One window-coordinate box per Unicode code point of the node text.
+    std::vector<Rect> text_rects;
 };
 
 const char *accessible_role_name(AccessibleRole role);

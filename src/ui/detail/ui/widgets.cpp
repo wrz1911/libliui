@@ -608,6 +608,10 @@ namespace libliui::ui {
 
     void Ui::label(Rect r, std::string_view s, const TextStyle &style, Align align) {
         accessibility_node(0, r, AccessibleRole::label, s);
+        const std::array<TextGeometryLine, 1> geometry{
+            TextGeometryLine{.text = s, .start = 0, .x = r.x, .y = r.y,
+                             .height = r.h, .max_width = r.w, .align = align}};
+        accessibility_text_geometry(s, style, geometry);
         p_->text_in(r, s, style, align);
     }
 
@@ -648,6 +652,24 @@ namespace libliui::ui {
                         style, options.align);
         }
         accessibility_node(0, r, AccessibleRole::label, s);
+        std::vector<TextGeometryLine> geometry;
+        geometry.reserve(static_cast<std::size_t>(result.lines));
+        for (int i = 0; i < result.lines; ++i) {
+            const std::string_view line = lines[static_cast<std::size_t>(i)];
+            const std::size_t start =
+                line.empty() ? 0
+                             : static_cast<std::size_t>(line.data() - s.data());
+            geometry.push_back(TextGeometryLine{
+                .text = line,
+                .start = start,
+                .x = r.x,
+                .y = r.y + static_cast<float>(i) * line_height,
+                .height = line_height,
+                .max_width = r.w,
+                .align = options.align,
+            });
+        }
+        accessibility_text_geometry(s, style, geometry);
         return result;
     }
 

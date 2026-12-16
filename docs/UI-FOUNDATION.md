@@ -395,7 +395,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 9. **无障碍语义节点**：`Ui::set_accessibility_enabled(true)` 后每帧生成
    `AccessibleNode` 列表（id、parent、AT-SPI 风格角色名、名称、值、矩形、
    focused/focus-visible、disabled、focusable、checked/selected、numeric、
-   description/help_text、has_text/text_editable/text_caret/text_anchor），覆盖
+   description/help_text、has_text/text_editable/text_caret/text_anchor/
+   text_rects），覆盖
   按钮/图标按钮/标签/文本块/chip/link/toggle/slider/text_box/text_area/
    tabs 与菜单；secret 文本不暴露值；dialog（confirm 标题可作名称）包含
    关闭/body 子节点，菜单容器包含菜单项，tab list 包含 page tab；
@@ -413,12 +414,15 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   GetCharacterAtOffset、GetStringAtOffset、GetTextBefore/At/AfterOffset、
   GetNSelections/GetSelection 与空属性；Text 光标/选区修改经
   text_selection_fd 队列交给 `Ui::request_text_selection`，下一帧应用到
-  文本框/文本域，ScrollSubstring* 返回 false；几何按节点矩形近似；
+  文本框/文本域，ScrollSubstring* 返回 false；没有 text_rects 时几何回退到
+  节点矩形近似；
   应用还导出 `/org/a11y/atspi/cache`（version 2）：GetItems 批量返回节点项，
   快照增删发 AddAccessible/RemoveAccessible，首次快照发 Ready；
   Accessible.GetState 与 Cache 项状态使用两个 uint32 位掩码字；libatspi
-  GObject 客户端可枚举 desktop/应用并遍历树；Text 精确几何与真实屏幕阅读器
-  （Orca 等）端到端仍待补。
+  GObject 客户端可枚举 desktop/应用并遍历树；label、label_block、text_box
+  与 text_area 还会写入 `text_rects`，GetCharacterExtents/GetRangeExtents/
+  GetOffsetAtPoint 优先使用实际排版盒；GetBoundedRanges、隐藏/截断文本与
+  真实屏幕阅读器（Orca 等）端到端仍待补。
 
 ## 11. 当前边界
 

@@ -491,7 +491,21 @@ SetCaretOffset、SetSelection、AddSelection（已有选区时拒绝；无选区
 RemoveSelection 的布尔结果与队列中的 UTF-8 caret/anchor；label 的
 SetCaretOffset 返回 false。另在 `ui.accessibility` 中对文本框调用
 `Ui::request_text_selection(3,1)`，下一帧节点 caret=3、anchor=1，验证 Ui
-侧队列消费。几何仍按节点矩形近似。
+侧队列消费。Text 几何测试给 label 设置 5 个合成 `text_rects`，验证
+GetCharacterExtents(1) = x10/y0/w10/h20、GetRangeExtents(1,3) =
+x10/y0/w20/h20、GetOffsetAtPoint(25,10) = 2；`ui.accessibility` 另检查
+label "Static label"、text_box "Ada"、text_area "Line one" 与 label_block
+"Detail" 的 `text_rects` 码点数、label "A😀" 的 2 个码点盒，并检查文本框
+首个字符盒的尺寸与 LTR x 递增。GetBoundedRanges、隐藏/截断文本与预编辑
+几何仍未精确定位。
+
+另做 Text 几何手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用
+原始 Gio D-Bus 客户端找到文本为“奇门”的 entry；本次运行
+`GetCharacterExtents(0)` 为 (632,365,13,18)、`GetCharacterExtents(1)` 为
+(645,365,13,18)，`GetRangeExtents(0,2)` 为 (632,365,26,18)，取首字符中心
+调用 `GetOffsetAtPoint` 返回 0；对照该 entry 的 Component 矩形
+(594,352,478,44)，字符盒位于字段内且 LTR x 正确递增。该探针依赖预览与
+KWin，不注册进 CTest。
 
 另做 Text 手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用原始
 Gio D-Bus 客户端经 registry 遍历找到文本为“奇门”的 entry，依次调用
@@ -536,7 +550,7 @@ Application `Id` 写入、稳定对象路径、`Cache` 接口（GetItems 与
 AddAccessible/RemoveAccessible/Ready）和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
 矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value/
-description/help-text）、Value/Text/Action 接口；尚未实现 Text 精确几何与
-真实屏幕阅读器端到端验证。结构事件当前覆盖
+description/help-text）、Value/Text/Action 接口；尚未实现 GetBoundedRanges、
+截断文本几何与真实屏幕阅读器端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。

@@ -495,6 +495,64 @@ bool component_extents(sd_bus *bus, const char *destination, const char *path,
     return read_result >= 0;
 }
 
+bool text_character_extents(sd_bus *bus, const char *destination, const char *path,
+                            std::int32_t offset, std::uint32_t coord_type,
+                            ComponentRect &rect) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Text", "GetCharacterExtents",
+        &error, &reply, "iu", offset, coord_type);
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "iiii", &rect.x, &rect.y,
+                                          &rect.width, &rect.height);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+bool text_range_extents(sd_bus *bus, const char *destination, const char *path,
+                        std::int32_t start, std::int32_t end,
+                        std::uint32_t coord_type, ComponentRect &rect) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Text", "GetRangeExtents",
+        &error, &reply, "iiu", start, end, coord_type);
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "iiii", &rect.x, &rect.y,
+                                          &rect.width, &rect.height);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+std::int32_t text_offset_at_point(sd_bus *bus, const char *destination,
+                                  const char *path, std::int32_t x,
+                                  std::int32_t y, std::uint32_t coord_type,
+                                  bool &ok) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Text", "GetOffsetAtPoint",
+        &error, &reply, "iiu", x, y, coord_type);
+    std::int32_t result = -1;
+    ok = r >= 0 && sd_bus_message_read(reply, "i", &result) >= 0;
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return result;
+}
+
 bool component_position(sd_bus *bus, const char *destination, const char *path,
                         std::uint32_t coord_type, std::int32_t &x, std::int32_t &y) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
@@ -1013,6 +1071,13 @@ int main() {
         .name = "Hello",
         .rect = {0, 0, 80, 20},
         .has_text = true,
+        .text_rects = std::vector<Rect>{
+            Rect{0, 0, 10, 20},
+            Rect{10, 0, 10, 20},
+            Rect{20, 0, 10, 20},
+            Rect{30, 0, 10, 20},
+            Rect{40, 0, 10, 20},
+        },
     });
     nodes.push_back(AccessibleNode{
         .id = 100,
@@ -1170,6 +1235,24 @@ int main() {
             check(!text_call_bool(client, destination, label_path.c_str(),
                                   "SetCaretOffset", "i", 1),
                   "label rejects Text caret changes");
+            ComponentRect character_rect;
+            check(text_character_extents(client, destination, label_path.c_str(),
+                                         1, 0, character_rect) &&
+                      character_rect.x == 10 && character_rect.y == 0 &&
+                      character_rect.width == 10 &&
+                      character_rect.height == 20,
+                  "GetCharacterExtents uses per-character geometry");
+            ComponentRect range_rect;
+            check(text_range_extents(client, destination, label_path.c_str(),
+                                     1, 3, 0, range_rect) &&
+                      range_rect.x == 10 && range_rect.y == 0 &&
+                      range_rect.width == 20 && range_rect.height == 20,
+                  "GetRangeExtents unions per-character geometry");
+            bool point_ok = false;
+            check(text_offset_at_point(client, destination, label_path.c_str(),
+                                       25, 10, 0, point_ok) == 2 &&
+                      point_ok,
+                  "GetOffsetAtPoint maps to the nearest character box");
         }
         bool cache_version_ok = false;
         check(property_u32(client, destination, kCachePath,

@@ -142,6 +142,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-98 | AT-SPI Text 只读查询：AccessibleNode 增加 has_text/text_caret/text_anchor（字节偏移）；标签、非 secret 文本框/文本域声明 Text；桥接按 UTF-8 字符偏移实现 CharacterCount/CaretOffset、GetText、GetCharacterAtOffset、GetStringAtOffset、GetTextBefore/At/AfterOffset、空属性、GetNSelections/GetSelection 与按节点矩形近似的字符/范围几何；修改与滚动方法返回 false；end 边界类型复用同一逻辑单元 | 让屏幕阅读器可读取标签与文本控件、光标与选区；Text 编辑、精确多行几何、end 边界精确语义与屏幕阅读器端到端仍待后续；A-22/B-17、B-95、B-97 |
 | B-99 | AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/RemoveSelection 校验 text_editable 与单选区状态（对齐 GTK entry：Add 需无选区、Set 需已有选区、Remove 折叠到选区末端），把 UTF-8 caret/anchor 经 text_selection_fd 队列交给 `Ui::request_text_selection`，文本框/文本域下帧消费并更新 EditBox；ScrollSubstring* 仍返回 false | 让屏幕阅读器能修改光标与选区并保持 Ui 线程所有权；精确多行几何、end 边界语义与屏幕阅读器端到端仍待后续；A-22/B-17、B-98 |
 | B-100 | AT-SPI Cache 与状态编码：应用导出 `/org/a11y/atspi/cache`（version 2）；GetItems 批量返回节点项；快照增删发 AddAccessible/RemoveAccessible，首次快照发 Ready；Accessible.GetState 与 Cache 项状态改为两个 uint32 位掩码字（修正原先的状态 ID 列表编码）；libatspi GObject 客户端枚举/树遍历验证通过 | 让 AT 客户端批量同步树并修正状态协议格式；真实屏幕阅读器（Orca 等）与 Text 精确几何仍待后续；A-22/B-17、B-90、B-98 |
+| B-101 | AT-SPI Text 字符几何：`AccessibleNode` 增加 `text_rects`（每个码点的窗口坐标盒）；`text_caret::x_positions` 批量返回每行码点边界 x；label/label_block/text_box/text_area 写入实际 shaping、换行与滚动几何；GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 优先使用盒子，节点没有几何时回退到矩形近似 | 让 AT 客户端获得实际字符位置；GetBoundedRanges、隐藏/截断文本、预编辑几何与真实屏幕阅读器端到端仍待后续；A-22/B-17、B-98、B-100 |
 
 ## 3. 继承自 Lyren
 

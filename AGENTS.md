@@ -693,6 +693,20 @@
   KWin 虚拟会话用 GObject `Atspi` 客户端验证 desktop 1 个应用、首帧后
   app 38 个子节点、无 GetItems 未知对象与状态数组警告。真实屏幕阅读器
   （Orca 等）仍未验证。
+- 2026-12-17：AT-SPI Text 精确字符几何：新增
+  `text_caret::x_positions`（每行一个 Layout 批量求码点边界 x）；Ui 在
+  label、label_block、text_box、text_area 绘制时按 node 文本写入
+  `AccessibleNode::text_rects`（每个 Unicode 码点一个窗口坐标盒，含实际
+  shaping/bidi/换行/滚动位置）。桥接 GetCharacterExtents/GetRangeExtents/
+  GetOffsetAtPoint 优先使用 text_rects，没有几何或空盒时回退到节点矩形
+  近似；GetBoundedRanges 仍空，截断/隐藏文本/预编辑字符无精确几何。
+  `ui.accessibility` 验证 label/text_box/text_area/label_block 的 text_rects
+  码点数、首个字符盒尺寸与 LTR x 递增；`test_atspi_bridge` 用 5 个合成盒
+  验证 GetCharacterExtents、GetRangeExtents 与 GetOffsetAtPoint。CTest 仍
+  dev 17 项、static 19 项。另在 KWin 预览中用 Gio D-Bus 对文本“奇门”的
+  entry 验证：字符盒 (632,365,13,18)/(645,365,13,18)、范围盒
+  (632,365,26,18)、首字符中心命中 offset 0，entry Component 矩形
+  (594,352,478,44)；真实排版几何链路通过。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
@@ -859,6 +873,15 @@
   打包），不是状态 id 列表；本项目此前 GetState 与 Cache 项发的是 id 列表，
   已修正。Ready(version 2)、AddAccessible、RemoveAccessible 由 libatspi
   统一订阅；本项目仅在快照路径增删时发增量项。
+- 补充（Round 70）：Text 几何方法以 at-spi2-core 2.62.2 的
+  [Text.xml](https://github.com/GNOME/at-spi2-core/blob/2.62.2/xml/Text.xml)
+  和 [atspi-text.c](https://github.com/GNOME/at-spi2-core/blob/2.62.2/atspi/atspi-text.c)
+  为准：GetCharacterExtents/GetRangeExtents 的 D-Bus 返回是 `iiii` 四个
+  int（不是 `(iiii)` 结构），GetOffsetAtPoint 返回 i；GetBoundedRanges
+  输出 `a(iisv)`，其中 variant 当前未使用。本项目把每码点盒放在
+  `AccessibleNode::text_rects`；`x_positions` 复用 `x_at` 的 bidi
+  分 run 与 GDEF ligature caret 规则，但一次建 Layout 后遍历码点，避免
+  O(n²) 重建。隐藏/截断文本和预编辑拼接没有单独盒，回退节点矩形。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

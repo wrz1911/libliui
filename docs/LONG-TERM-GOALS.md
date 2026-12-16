@@ -128,7 +128,12 @@
   节点增删发 AddAccessible/RemoveAccessible，首次快照发 Ready；
   Accessible.GetState 与 Cache 项状态改为两个 uint32 位掩码字（修正原先的
   状态 ID 列表编码）；libatspi GObject 客户端可枚举 desktop/应用并遍历树；
-- [ ] AT-SPI Text 精确字符几何。
+- [x] AT-SPI Text 字符/范围/点几何：`AccessibleNode` 增加 `text_rects`
+  （每个码点的窗口坐标盒）；label/label_block/text_box/text_area 从实际
+  shaping、换行与滚动位置写入；`text_caret::x_positions` 批量求每行码点
+  边界 x；GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 使用精确
+  盒子，节点没有几何时回退到节点矩形近似；
+- [ ] AT-SPI Text GetBoundedRanges、隐藏/截断文本与预编辑几何。
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证。
 
 ## 3. 输入状态

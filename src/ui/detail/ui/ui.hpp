@@ -194,6 +194,16 @@ namespace libliui::ui {
         void accessibility_description(std::string_view description);
         void accessibility_help_text(std::string_view help_text);
         void accessibility_text(std::size_t caret, std::size_t anchor);
+        struct TextGeometryLine {
+            std::string_view text;
+            std::size_t start = 0; // byte offset in the node text
+            float x = 0, y = 0, height = 0;
+            float max_width = 0;
+            Align align = Align::left;
+        };
+        void accessibility_text_geometry(std::string_view text,
+                                         const TextStyle &style,
+                                         std::span<const TextGeometryLine> lines);
         // Widgets drawn until it is set back use t (the stage lit by the cover); returns the theme to restore.
         const Theme &use_theme(const Theme &t) {
             const Theme &old = *theme_;

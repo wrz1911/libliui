@@ -24,6 +24,12 @@ float x_at(const text::Shaped &shaped, std::string_view text, std::size_t byte,
            CaretAffinity affinity = CaretAffinity::next,
            text::Fonts *fonts = nullptr);
 
+// Visual pen positions (em) for every UTF-8 code-point boundary, including
+// the end boundary. The result has one more entry than the text's code points.
+std::vector<float> x_positions(const text::Shaped &shaped,
+                               std::string_view text,
+                               text::Fonts *fonts = nullptr);
+
 // Nearest logical grapheme boundary to a visual x (em).
 std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x,
                       CaretAffinity *affinity = nullptr,

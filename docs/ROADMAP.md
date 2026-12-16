@@ -167,14 +167,18 @@
   accessible-description/help-text string PropertyChange；带 label+tooltip
   的按钮将 tooltip 作为描述，文本框将 shortcut 作为 help text；
 - [x] AT-SPI Text 只读查询接口：Text 属性与文本/字符/选区查询，空属性；
-  Scroll 方法返回 false，几何近似；补充标签、文本域 UTF-8 选区测试；
+  Scroll 方法返回 false（初版几何近似，后由 text_rects 精确化）；
+  补充标签、文本域 UTF-8 选区测试；
 - [x] AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/
   RemoveSelection 经 text_selection_fd → `Ui::request_text_selection`
   在下一帧应用到文本框/文本域；单选区语义对齐 GTK entry；
 - [x] AT-SPI Cache 与状态编码：应用导出 `/org/a11y/atspi/cache`，GetItems、
   AddAccessible/RemoveAccessible、Ready（version 2）；GetState 与 Cache
   状态使用两个 uint32 位掩码字；libatspi GObject 客户端可枚举并遍历树；
-- [ ] AT-SPI Text 精确字符几何；
+- [x] AT-SPI Text 字符/范围/点几何：`text_rects` 按码点记录窗口坐标盒，
+  label/label_block/text_box/text_area 写入实际排版几何；
+  GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 使用精确盒子；
+- [ ] AT-SPI Text GetBoundedRanges、隐藏/截断文本与预编辑几何；
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；

@@ -100,7 +100,8 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：`libliui_ui` 公开 API/ABI、AT-SPI Text 精确几何与
+- 尚未完成：`libliui_ui` 公开 API/ABI、AT-SPI Text GetBoundedRanges/
+  截断文本几何与
   真实屏幕阅读器端到端验证、完整本地化基础（locale/消息目录/复数/格式化）、
   可选模块、Windows。
 
@@ -179,9 +180,10 @@
   写入经 value_fd 队列到 `Ui::request_value`；Description/HelpText 属性与
   accessible-description/help-text 事件已接入，按钮 tip 可作为描述、文本框
   shortcut 可作为帮助文本；Text 查询与光标/选区修改队列已接入（Scroll
-  返回 false、几何近似）；应用还导出 Cache 接口（GetItems、
+  返回 false）；应用还导出 Cache 接口（GetItems、
   AddAccessible/RemoveAccessible、Ready，状态为两个 uint32 位掩码字），
-  libatspi 客户端可枚举并遍历树；Text 精确几何与真实屏幕阅读器端到端仍待补；
+  libatspi 客户端可枚举并遍历树；Text 字符/范围/点几何使用实际排版矩形；
+  GetBoundedRanges/截断文本几何与真实屏幕阅读器端到端仍待补；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
   选择逻辑段落；

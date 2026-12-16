@@ -13,7 +13,9 @@
 #include <ranges>
 #include <unordered_map>
 
+#include "core/utf8.hpp"
 #include "ui/layout.hpp"
+#include "ui/text_caret.hpp"
 
 namespace libliui::ui {
 
@@ -158,6 +160,68 @@ namespace libliui::ui {
         edit.anchor = std::min(it->anchor, text.size());
         frame_text_selections_.erase(it);
         redraw_ = true;
+    }
+
+    void Ui::accessibility_text_geometry(
+        std::string_view text, const TextStyle &style,
+        std::span<const TextGeometryLine> lines) {
+        if (!accessibility_enabled_ || accessible_nodes_.empty()) {
+            return;
+        }
+        AccessibleNode &node = accessible_nodes_.back();
+        if (!node.has_text) {
+            return;
+        }
+        std::vector<std::size_t> boundaries;
+        for (std::size_t at = 0;;) {
+            boundaries.push_back(at);
+            if (at >= text.size()) {
+                break;
+            }
+            const std::size_t next = utf8::next(text, at);
+            if (next <= at) {
+                break;
+            }
+            at = next;
+        }
+        node.text_rects.assign(boundaries.size() > 0 ? boundaries.size() - 1 : 0,
+                               Rect{});
+        for (const TextGeometryLine &line : lines) {
+            if (line.text.empty() || line.start > text.size() ||
+                line.text.size() > text.size() - line.start ||
+                text.substr(line.start, line.text.size()) != line.text) {
+                continue;
+            }
+            const auto boundary =
+                std::lower_bound(boundaries.begin(), boundaries.end(), line.start);
+            if (boundary == boundaries.end() || *boundary != line.start) {
+                continue;
+            }
+            const std::size_t first_cp =
+                static_cast<std::size_t>(boundary - boundaries.begin());
+            const std::size_t line_cps = utf8::count(line.text);
+            const text::Shaped &shaped = p_->shape(line.text, style);
+            const std::vector<float> positions =
+                text_caret::x_positions(shaped, line.text, &p_->fonts());
+            if (positions.size() != line_cps + 1) {
+                continue;
+            }
+            float base = line.x;
+            const float measured = shaped.width * style.size;
+            if (line.align != Align::left && measured <= line.max_width) {
+                base += line.align == Align::center
+                            ? (line.max_width - measured) * 0.5f
+                            : line.max_width - measured;
+            }
+            for (std::size_t i = 0;
+                 i < line_cps && first_cp + i < node.text_rects.size(); ++i) {
+                const float left = base + positions[i] * style.size;
+                const float right = base + positions[i + 1] * style.size;
+                node.text_rects[first_cp + i] =
+                    Rect{std::min(left, right), line.y,
+                         std::abs(right - left), line.height};
+            }
+        }
     }
 
     static bool take_escape(std::vector<wl::KeyEvent> &keys) {

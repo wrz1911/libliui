@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -508,6 +509,17 @@ IntRect component_rect(const BridgeSnapshot &snapshot, std::size_t index,
     return rect;
 }
 
+IntRect rect_for_coord(const BridgeSnapshot &snapshot, std::size_t index,
+                       const Rect &source, std::uint32_t coord_type) {
+    IntRect rect = rounded_rect(source);
+    if (coord_type == kCoordTypeParent) {
+        const auto origin = parent_origin(snapshot, index);
+        rect.x -= origin.first;
+        rect.y -= origin.second;
+    }
+    return rect;
+}
+
 std::pair<std::int32_t, std::int32_t> point_in_window(
     const BridgeSnapshot &snapshot, std::size_t index, std::int32_t x, std::int32_t y,
     std::uint32_t coord_type) {
@@ -524,6 +536,14 @@ std::string_view accessible_text(const AccessibleNode &node) {
                                   : std::string_view{node.value};
     }
     return node.value;
+}
+
+const std::vector<Rect> *node_text_rects(const AccessibleNode &node) {
+    if (node.text_rects.empty() ||
+        node.text_rects.size() != utf8::count(accessible_text(node))) {
+        return nullptr;
+    }
+    return &node.text_rects;
 }
 
 struct TextCodePoints {
@@ -2163,9 +2183,24 @@ struct AtspiBridgeOps {
         if (!node) {
             return -ENOENT;
         }
-        const IntRect base = component_rect(*snapshot, *node, coord_type);
+        const AccessibleNode &entry = snapshot->nodes[*node];
         const std::size_t count =
-            decode_text(accessible_text(snapshot->nodes[*node])).cps.size();
+            decode_text(accessible_text(entry)).cps.size();
+        const std::vector<Rect> *rects = node_text_rects(entry);
+        if (rects != nullptr && offset >= 0 &&
+            static_cast<std::size_t>(offset) < rects->size()) {
+            const Rect &source = (*rects)[static_cast<std::size_t>(offset)];
+            if (source.w > 0.0f || source.h > 0.0f) {
+                const IntRect included =
+                    rect_for_coord(*snapshot, *node, source, coord_type);
+                return send_reply(call, [&](sd_bus_message *reply) {
+                    return sd_bus_message_append(reply, "iiii", included.x,
+                                                 included.y, included.width,
+                                                 included.height);
+                });
+            }
+        }
+        const IntRect base = component_rect(*snapshot, *node, coord_type);
         std::int32_t x = base.x;
         std::int32_t width = 0;
         std::int32_t height = base.height;
@@ -2218,6 +2253,41 @@ struct AtspiBridgeOps {
                       : 0.0;
         const std::size_t begin = std::min(first, last);
         const std::size_t finish = std::max(first, last);
+        if (const std::vector<Rect> *rects =
+                node_text_rects(snapshot->nodes[*node])) {
+            bool have_rect = false;
+            float left = 0.0f;
+            float top = 0.0f;
+            float right = 0.0f;
+            float bottom = 0.0f;
+            for (std::size_t i = begin; i < finish && i < rects->size(); ++i) {
+                const Rect &rect = (*rects)[i];
+                if (rect.w <= 0.0f && rect.h <= 0.0f) {
+                    continue;
+                }
+                if (!have_rect) {
+                    left = rect.x;
+                    top = rect.y;
+                    right = rect.x + rect.w;
+                    bottom = rect.y + rect.h;
+                    have_rect = true;
+                } else {
+                    left = std::min(left, rect.x);
+                    top = std::min(top, rect.y);
+                    right = std::max(right, rect.x + rect.w);
+                    bottom = std::max(bottom, rect.y + rect.h);
+                }
+            }
+            if (have_rect) {
+                const IntRect exact = rect_for_coord(
+                    *snapshot, *node, Rect{left, top, right - left, bottom - top},
+                    coord_type);
+                return send_reply(call, [&](sd_bus_message *reply) {
+                    return sd_bus_message_append(reply, "iiii", exact.x, exact.y,
+                                                 exact.width, exact.height);
+                });
+            }
+        }
         const std::int32_t x =
             base.x + static_cast<std::int32_t>(
                          std::lround(begin * char_width));
@@ -2251,6 +2321,46 @@ struct AtspiBridgeOps {
         }
         const auto point = point_in_window(*snapshot, *node, x, y, coord_type);
         const IntRect rect = rounded_rect(snapshot->nodes[*node].rect);
+        if (rect.width > 0 && point.first >= rect.x &&
+            point.first < rect.x + rect.width && point.second >= rect.y &&
+            point.second < rect.y + rect.height) {
+            if (const std::vector<Rect> *rects =
+                    node_text_rects(snapshot->nodes[*node])) {
+                std::int32_t best = -1;
+                double best_distance =
+                    std::numeric_limits<double>::infinity();
+                for (std::size_t i = 0; i < rects->size(); ++i) {
+                    const Rect &cell = (*rects)[i];
+                    if (cell.w <= 0.0f && cell.h <= 0.0f) {
+                        continue;
+                    }
+                    const double dx =
+                        point.first < cell.x
+                            ? static_cast<double>(cell.x - point.first)
+                            : point.first > cell.x + cell.w
+                                  ? static_cast<double>(point.first -
+                                                        (cell.x + cell.w))
+                                  : 0.0;
+                    const double dy =
+                        point.second < cell.y
+                            ? static_cast<double>(cell.y - point.second)
+                            : point.second > cell.y + cell.h
+                                  ? static_cast<double>(point.second -
+                                                        (cell.y + cell.h))
+                                  : 0.0;
+                    const double distance = dx * dx + dy * dy;
+                    if (distance < best_distance) {
+                        best = static_cast<std::int32_t>(i);
+                        best_distance = distance;
+                    }
+                }
+                if (best >= 0) {
+                    return send_reply(call, [&](sd_bus_message *reply) {
+                        return sd_bus_message_append(reply, "i", best);
+                    });
+                }
+            }
+        }
         const std::size_t count =
             decode_text(accessible_text(snapshot->nodes[*node])).cps.size();
         std::int32_t offset = -1;

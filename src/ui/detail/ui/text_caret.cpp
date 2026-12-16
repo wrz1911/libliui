@@ -8,6 +8,7 @@
 
 #include <harfbuzz/hb-ot.h>
 
+#include "core/utf8.hpp"
 #include "text/bidi.hpp"
 #include "text/fonts.hpp"
 #include "text/grapheme.hpp"
@@ -288,6 +289,25 @@ float x_at(const text::Shaped &shaped, std::string_view text, std::size_t byte,
            CaretAffinity affinity, text::Fonts *fonts) {
     const Layout layout(shaped, text, fonts);
     return layout.boundary_x(byte, affinity);
+}
+
+std::vector<float> x_positions(const text::Shaped &shaped,
+                               std::string_view text, text::Fonts *fonts) {
+    const Layout layout(shaped, text, fonts);
+    std::vector<float> positions;
+    positions.reserve(utf8::count(text) + 1);
+    for (std::size_t byte = 0;;) {
+        positions.push_back(layout.boundary_x(byte, CaretAffinity::next));
+        if (byte >= text.size()) {
+            break;
+        }
+        const std::size_t next = utf8::next(text, byte);
+        if (next <= byte) {
+            break;
+        }
+        byte = next;
+    }
+    return positions;
 }
 
 std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x,
