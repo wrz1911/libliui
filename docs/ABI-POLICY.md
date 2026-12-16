@@ -214,7 +214,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -258,7 +258,8 @@ libliui_core_canvas_draw_icon
   net 的 `Request`/`Response`，以及 `SegmentedDesc`、`SegmentedState`、
   `SegmentedSize`、`SpinnerDesc`、`SkeletonDesc`、`MenuItem`、
   `MenuItemFlag`、`MenuDesc`、`MenuSize`、`TooltipDesc`、`TooltipSize`、
-  `ToastDesc`、`ToastSize`，以及可选 icons 的 `Raster`；
+  `ToastDesc`、`ToastSize`、`DialogDesc`、`DialogSize`，以及可选 icons 的
+  `Raster`；
   以及可选 media_core 的 `Session`、`Track`、`PlaybackState`，以及可选
   audio_decode 的 `AudioBuffer`、`AudioDecodeError`；
   底层仍调用 C ABI；
@@ -300,6 +301,9 @@ libliui_core_canvas_draw_icon
   绘制，不处理弹出或键盘语义；
 - `libliui_ui_tooltip_desc`/`libliui_ui_toast_desc` 以 `struct_size` 版本化；
   Tooltip 文本非空，Toast 文本非空且 icon 可空（默认 info）；二者只做绘制；
+- `libliui_ui_dialog_desc` 以 `struct_size` 版本化；title 非空，detail 使用
+  显式换行、不自动 wrap，action/cancel 为空时不绘制对应按钮；Dialog 只做
+  绘制/测量；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

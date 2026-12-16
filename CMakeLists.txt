@@ -350,6 +350,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/canvas.cpp
     src/ui/public/checkbox.cpp
     src/ui/public/chip.cpp
+    src/ui/public/dialog.cpp
     src/ui/public/i18n.cpp
     src/ui/public/layout.cpp
     src/ui/public/link.cpp

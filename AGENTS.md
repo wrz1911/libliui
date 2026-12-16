@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -918,6 +918,11 @@
   named primaries/transfer 位掩码，新增 `Display P3 + gamma22` 的
   parametric image description（`LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3`），
   扩展 `color_wayland` 模式 e2e；mode=3 applied，CTest 计数不变。
+- 2026-12-17：公开 UI Dialog 绘制子集：新增
+  `include/libliui/ui/dialog.h`/`dialog.hpp`，C ABI
+  `libliui_ui_dialog_measure`/`draw` 与 C++26 `DialogDesc`；固定 400px 宽、
+  标题、显式换行 detail、primary action/ghost cancel 按钮、两层阴影与 clip；
+  扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1596,6 +1601,15 @@
     创建前检查 manager `parametric` feature、named primaries/transfer
     位掩码，避免触发协议错误。`color_wayland` 三次运行分别得到
     `color mode=1/2/3 type=0 cause=0`（mode 3 = Display P3）。
+- 补充（Round 112，公开 Dialog 经验）：
+  - Dialog 采用固定 400px 测量宽度，标题使用 title 角色，detail 使用 label
+    + text_dim 角色；detail 只按 `\n` 分行绘制，不自动做 UAX#14/grapheme
+    折行，调用方需要提供已换行的内容。高度 = padding*2 + title 行高 +
+    (detail行数 * 行高 + 8) + (按钮区 16+40)；
+  - action 使用公开 Button primary、cancel 使用 ghost，按钮尺寸通过公开
+    `libliui_ui_button_measure` 获取；右下角对齐，action 在 cancel 右侧。
+    背景与两层 shadow 复用公开 UI Canvas 效果入口，整个 dialog push clip；
+    不包含事件、焦点和按钮 hover 状态。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

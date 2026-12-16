@@ -5,6 +5,7 @@ headers:
   libliui/ui/canvas.h
   libliui/ui/checkbox.h
   libliui/ui/chip.h
+  libliui/ui/dialog.h
   libliui/ui/export.h
   libliui/ui/i18n.h
   libliui/ui/layout.h
@@ -114,6 +115,20 @@ header libliui/ui/chip.h
   typedef libliui_ui_chip_state = enum libliui_ui_chip_state
   function libliui_ui_chip_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, libliui_rect)
   function libliui_ui_chip_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, float *, float *)
+header libliui/ui/dialog.h
+  struct libliui_ui_dialog_desc size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field title : const char * @byte=8
+    field title_length : uint32_t @byte=16
+    field detail : const char * @byte=24
+    field detail_length : uint32_t @byte=32
+    field action : const char * @byte=40
+    field action_length : uint32_t @byte=48
+    field cancel : const char * @byte=56
+    field cancel_length : uint32_t @byte=64
+  typedef libliui_ui_dialog_desc = struct libliui_ui_dialog_desc
+  function libliui_ui_dialog_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_dialog_desc *, libliui_rect)
+  function libliui_ui_dialog_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_dialog_desc *, float *, float *)
 header libliui/ui/i18n.h
   enum libliui_ui_message_argument_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_MESSAGE_ARGUMENT_TEXT = 0

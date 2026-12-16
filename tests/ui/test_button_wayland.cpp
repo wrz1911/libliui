@@ -11,6 +11,7 @@
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
+#include "libliui/ui/dialog.hpp"
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/segmented.hpp"
@@ -58,6 +59,8 @@ struct Results {
     bool toast_measured = false;
     bool toast_drawn = false;
     bool canvas_effects_drawn = false;
+    bool dialog_measured = false;
+    bool dialog_drawn = false;
 };
 
 } // namespace
@@ -355,11 +358,25 @@ int main(int argc, char **argv) {
             canvas.draw_shadow(core::Rect{480.0f, 100.0f, 80.0f, 30.0f},
                                6.0f, 12.0f, ui::ThemeColor::shadow)
                 .has_value();
+        const ui::DialogDesc dialog{.title = "Confirm",
+                                    .detail = "Line one\nLine two",
+                                    .action = "OK",
+                                    .cancel = "Cancel"};
+        auto measured_dialog = ui::measure_dialog(canvas, dialog);
+        results.dialog_measured =
+            measured_dialog.has_value() &&
+            measured_dialog->width == 400.0f &&
+            measured_dialog->height > 0.0f;
+        results.dialog_drawn =
+            ui::draw_dialog(canvas,
+                            core::Rect{40.0f, 800.0f, 400.0f, 190.0f},
+                            dialog)
+                .has_value();
     };
 
     auto window = core::Window::create(
         *application,
-        core::Window::Options{.width = 600, .height = 780,
+        core::Window::Options{.width = 600, .height = 1000,
                               .title = "button test"},
         std::move(callbacks));
     if (!window) {
@@ -500,6 +517,14 @@ int main(int argc, char **argv) {
     }
     if (!results.canvas_effects_drawn) {
         std::fprintf(stderr, "FAIL: canvas gradient/shadow\n");
+        ++failures;
+    }
+    if (!results.dialog_measured) {
+        std::fprintf(stderr, "FAIL: dialog measure\n");
+        ++failures;
+    }
+    if (!results.dialog_drawn) {
+        std::fprintf(stderr, "FAIL: dialog draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
