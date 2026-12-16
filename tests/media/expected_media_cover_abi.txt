@@ -1,0 +1,2 @@
+libliui_media_cover_destroy
+libliui_media_cover_load

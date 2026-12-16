@@ -255,6 +255,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-211 | OAuth discovery：`libliui_media_oauth_discover` 按 RFC 8414 构造 well-known URL、校验 issuer 并解析 authorization/token/registration/jwks/revocation 端点；C++26 `discover` 与本地 metadata 测试 | 完成 RFC 8414 discovery；其余媒体模块与真实设备验证仍待；A-22/B-17、B-134 |
 | B-212 | 可选 LRC 歌词模块：`libliui_media_lyrics` 解析 time tags/元数据/多标签/offset 语义并支持 line_at；共享/静态 target、ABI 与测试 | 完成普通 LRC 解析；逐字增强时间戳、翻译/下载仍待；A-22/B-17、B-134 |
 | B-213 | 可选 M3U/M3U8 播放列表模块：`libliui_media_playlist` 解析/格式化 EXTINF 时长/标题与路径；共享/静态 target、ABI 与测试 | 完成普通播放列表解析；相对路径解析/HLS 分段等仍待；A-22/B-17、B-134 |
+| B-214 | 可选内嵌封面模块：`libliui_media_cover` 用 TagLib 通用 PICTURE 属性提取首张封面数据/MIME/描述/图片类型；共享/静态 target、ABI 与测试 | 完成内嵌封面提取；目录封面查找/解码/缩放仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

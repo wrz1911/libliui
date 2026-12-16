@@ -6,6 +6,7 @@ headers:
   libliui/media/audio_decode.h
   libliui/media/audio_output.h
   libliui/media/core.h
+  libliui/media/cover.h
   libliui/media/export.h
   libliui/media/local.h
   libliui/media/lyrics.h
@@ -101,6 +102,20 @@ header libliui/media/core.h
   function libliui_media_core_session_seek : libliui_result (libliui_media_core_session *, uint32_t)
   function libliui_media_core_session_set_track : libliui_result (libliui_media_core_session *, const libliui_media_core_track *)
   function libliui_media_core_session_stop : libliui_result (libliui_media_core_session *)
+header libliui/media/cover.h
+  struct libliui_media_cover size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field data : uint8_t * @byte=8
+    field data_length : uint32_t @byte=16
+    field mime_type : char * @byte=24
+    field mime_type_length : uint32_t @byte=32
+    field description : char * @byte=40
+    field description_length : uint32_t @byte=48
+    field picture_type : char * @byte=56
+    field picture_type_length : uint32_t @byte=64
+  typedef libliui_media_cover = struct libliui_media_cover
+  function libliui_media_cover_destroy : void (libliui_media_cover *)
+  function libliui_media_cover_load : libliui_result (const char *, uint32_t, libliui_media_cover *)
 header libliui/media/export.h
   macro LIBLIUI_MEDIA_ACCOUNTS_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_ACCOUNTS_API = __declspec(dllexport)
@@ -108,6 +123,9 @@ header libliui/media/export.h
   macro LIBLIUI_MEDIA_ACCOUNTS_KEYRING_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_ACCOUNTS_KEYRING_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_ACCOUNTS_KEYRING_API = __declspec(dllimport)
+  macro LIBLIUI_MEDIA_COVER_API = __attribute__((visibility("default")))
+  macro LIBLIUI_MEDIA_COVER_API = __declspec(dllexport)
+  macro LIBLIUI_MEDIA_COVER_API = __declspec(dllimport)
   macro LIBLIUI_MEDIA_LYRICS_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_LYRICS_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_LYRICS_API = __declspec(dllimport)

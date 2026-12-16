@@ -34,6 +34,7 @@
 | `libliui_media_oauth_accounts` | OAuth token JSON 与账号注册表绑定 | 依赖 media_core、media_oauth 与 media_accounts；可选；支持静态归档 |
 | `libliui_media_lyrics` | LRC 歌词解析与按时间定位 | 依赖 media_core；可选；支持静态归档 |
 | `libliui_media_playlist` | M3U/M3U8 播放列表解析/格式化 | 依赖 media_core；可选；支持静态归档 |
+| `libliui_media_cover` | 内嵌封面提取（TagLib PICTURE） | 依赖 media_core 与 TagLib；可选；支持静态归档 |
 | `libliui_media_providers` | 本地 provider 搜索（基于 media_local） | 依赖 media_core/media_local；保留在可选模块；支持静态归档 |
 | `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
 | `libliui_media_ui` | NowPlaying 卡片（公开 UI Label/Progress/Canvas） | 依赖 `libliui_ui`；不进入 GUI 核心；支持静态归档 |
@@ -78,8 +79,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net` + `libliui_media_accounts` + `libliui_media_accounts_keyring` + `libliui_media_oauth` + `libliui_media_oauth_accounts` + `libliui_media_lyrics` + `libliui_media_playlist`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring`、`media_oauth`、`media_oauth_accounts`、`media_lyrics`、`media_playlist` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net` + `libliui_media_accounts` + `libliui_media_accounts_keyring` + `libliui_media_oauth` + `libliui_media_oauth_accounts` + `libliui_media_lyrics` + `libliui_media_playlist` + `libliui_media_cover`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring`、`media_oauth`、`media_oauth_accounts`、`media_lyrics`、`media_playlist`、`media_cover` |
 | `calendar` | `libliui_core` + `libliui_ui` + `libliui_ui_calendar`（共享；需要 tyme CMake 包） |
 | `calendar-static` | `calendar` 预设并同时构建共享/静态 `core`、`ui`、`ui_calendar` |
 | `everything` | 全部可选模块 |
@@ -435,3 +436,18 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 测试：`media.playlist`/`media.static_playlist`、
   `media.playlist.abi_symbols`/`.abi_headers`；预设 `media`/`media-static`
   同时开启 playlist。
+
+### 5.19 `libliui_media_cover`（内嵌封面提取）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_COVER`（默认 `OFF`，要求 media 与
+  TagLib）；目标 `libliui_media_cover`，开启 `LIBLIUI_BUILD_STATIC` 时同时
+  提供 `libliui_media_cover_static`；
+- 公共边界：`include/libliui/media/cover.h`/`.hpp`，C ABI
+  `libliui_media_cover_load`/`destroy` 与 C++26 `CoverArt`/`load_cover`；
+- 语义：通过 TagLib `complexProperties("PICTURE")` 取首个内嵌封面，返回
+  原始图片字节与 MIME/描述/图片类型；不做目录封面查找、解码或缩放；
+  无封面返回 INVALID_STATE，文件不可解析返回 PLATFORM；
+- 依赖：`libliui_media_core` 与 TagLib；共享与静态 target；
+- 测试：`media.cover`/`media.static_cover`、
+  `media.cover.abi_symbols`/`.abi_headers`；预设 `media`/`media-static`
+  同时开启 cover。

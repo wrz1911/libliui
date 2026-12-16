@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_cover_static
+Description: libliui optional embedded cover art extraction static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core_static
+Libs: ${libdir}/liblibliui_media_cover.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

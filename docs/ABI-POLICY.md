@@ -27,18 +27,18 @@ include/libliui/net/*.h       可选 net 模块稳定 C ABI
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist 模块稳定 C ABI
-include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist 模块 C++26 封装
+include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover 模块稳定 C ABI
+include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist` 的 C ABI
+`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover` 的 C ABI
 前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
 `libliui_net_`、`libliui_icons_`、`libliui_media_core_`、
 `libliui_media_audio_decode_`、`libliui_media_player_` 和
 `libliui_media_local_`、`libliui_media_audio_output_` 和
 `libliui_media_ui_`、`libliui_media_providers_`、`libliui_media_net_` 和
-`libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`、`libliui_media_oauth_accounts_`、`libliui_media_lyrics_`、`libliui_media_playlist_`；共享基础类型使用
+`libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`、`libliui_media_oauth_accounts_`、`libliui_media_lyrics_`、`libliui_media_playlist_`、`libliui_media_cover_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
@@ -302,6 +302,10 @@ libliui_core_canvas_draw_icon
   `media.playlist.abi_symbols`/`.abi_headers` 比较
   [`tests/media/expected_media_playlist_abi.txt`](../tests/media/expected_media_playlist_abi.txt)
   与共享头快照；
+- `libliui_media_cover` 只导出 `libliui_media_cover_*`；
+  `media.cover.abi_symbols`/`.abi_headers` 比较
+  [`tests/media/expected_media_cover_abi.txt`](../tests/media/expected_media_cover_abi.txt)
+  与共享头快照；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 核心 Canvas 追加旋转填充/描边与横向渐变；旋转角为绕矩形中心顺时针弧度，
@@ -388,6 +392,7 @@ libliui_core_canvas_draw_icon
   `libliui_media_oauth_metadata`、`metadata_destroy`、
   `Lyrics`, `LyricsLine`, `parse_lyrics`,
   `Playlist`, `PlaylistEntry`, `parse_playlist`, `format_playlist`,
+  `CoverArt`, `load_cover`,
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -613,6 +618,8 @@ libliui_core_canvas_draw_icon
 - `libliui_media_playlist` 的 entries 数组与字符串由模块分配并随 `destroy`
   释放；`format` 返回的文本由 `text_destroy` 释放；EXTINF 秒数换算毫秒，
   duration_ms=-1 表示未知；
+- `libliui_media_cover` 的 data/MIME/描述/图片类型由模块分配并随 `destroy`
+  释放；data 为原始图片字节，不做解码/缩放；无封面返回 INVALID_STATE；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

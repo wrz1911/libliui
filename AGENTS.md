@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可选内嵌封面模块：`libliui_media_cover` 经 TagLib
+  `complexProperties("PICTURE")` 提取首张封面数据/MIME/描述/图片类型；
+  C ABI/C++26、共享/静态 target；不做目录封面查找/解码/缩放；测试用 TagLib
+  写入 ID3v2 APIC 的 MP3 验证。
 - 2026-12-17：可选 M3U/M3U8 播放列表模块：`libliui_media_playlist`
   （parse/destroy/format/text_destroy），解析 `#EXTM3U`、`#EXTINF` 时长/标题
   与路径行，跳过其他注释；时长小数秒换算毫秒，缺失 -1；格式化/往返；
