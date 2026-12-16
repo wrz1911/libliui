@@ -28,7 +28,7 @@
 | `libliui_media_audio_output` | 拉取回调式 float32 音频输出 | 依赖系统 PipeWire；支持静态归档 |
 | `libliui_media_player` | 队列/当前项/进度/repeat 状态机（无音频输出） | 依赖 media_core；支持静态归档 |
 | `libliui_media_net` | HTTP、账号和网络基础 | 可选；不进入 core |
-| `libliui_media_providers` | 音乐平台 provider 适配 | 依赖 media_net/media_core；保留在可选模块 |
+| `libliui_media_providers` | 本地 provider 搜索（基于 media_local） | 依赖 media_core/media_local；保留在可选模块；支持静态归档 |
 | `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
 | `libliui_media_ui` | NowPlaying 卡片（公开 UI Label/Progress/Canvas） | 依赖 `libliui_ui`；不进入 GUI 核心；支持静态归档 |
 
@@ -53,6 +53,7 @@ option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF
 option(LIBLIUI_BUILD_MEDIA_LOCAL "Build optional TagLib local media scanner module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build optional PipeWire audio output module" OFF)
 option(LIBLIUI_BUILD_MEDIA_UI "Build optional media UI components module" OFF)
+option(LIBLIUI_BUILD_MEDIA_PROVIDERS "Build optional local media provider module" OFF)
 ```
 
 更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
@@ -67,8 +68,8 @@ option(LIBLIUI_BUILD_MEDIA_UI "Build optional media UI components module" OFF)
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -256,3 +257,18 @@ option(LIBLIUI_BUILD_MEDIA_UI "Build optional media UI components module" OFF)
 - 依赖：只依赖 `libliui_ui`；不依赖 media_core，不进入 GUI 核心；
 - 测试：`media_ui.now_playing`/`media_ui.static_now_playing`、
   `media_ui.abi_symbols`/`media_ui.abi_headers`；无 Wayland 时测试 SKIP。
+
+### 5.10 `libliui_media_providers`（本地 provider 搜索）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_PROVIDERS`（默认 `OFF`，要求
+  `LIBLIUI_BUILD_MEDIA_LOCAL=ON`）；目标 `libliui_media_providers`，开启
+  `LIBLIUI_BUILD_STATIC` 时同时提供 `libliui_media_providers_static`；
+- 公共边界：`include/libliui/media/providers.h`/`providers.hpp`，C ABI
+  `libliui_media_providers_local_search`/`result_message` 与 C++26
+  `LocalProviderQuery`/`ProviderTrack`/`search_local_provider`；
+- 语义：调用 media_local 扫描后，用 ASCII 大小写不敏感的 query 过滤
+  title/artist/path；空 query 匹配全部；回调字符串借用；
+- 依赖：`libliui_media_core` + `libliui_media_local`；不含网络、账号或
+  远端 provider；
+- 测试：`media.providers`/`media.static_providers`、
+  `media.providers.abi_symbols`/`media.providers.abi_headers`。

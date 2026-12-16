@@ -440,7 +440,9 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   float32 交错帧，start/stop/state 与 C ABI/C++26 封装，静态归档；
 - [x] 可选媒体 UI 模块：`libliui_media_ui` NowPlaying 卡片，使用公开 UI
   Label/Progress/Canvas，C ABI/C++26 封装与静态归档；
-- [ ] provider 等其余媒体模块按 target 拆分，各自声明是否支持静态；
+- [x] 可选本地 provider 模块：`libliui_media_providers` 基于 media_local
+  做 title/artist/path ASCII 大小写不敏感搜索，C ABI/C++26 封装与静态归档；
+- [ ] 远端 provider/账号等其余媒体模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress 子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area/select/label/scrollbar/progress 测试

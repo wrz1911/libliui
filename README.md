@@ -39,10 +39,10 @@
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
-| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`） |
+| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）已提供；provider 等可按需编译 |
+| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）已提供；远端 provider/账号按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
 
 ## 当前实现（0.1.0）
@@ -177,6 +177,9 @@
   `media.audio_output.abi_*` 基线；
 - 可选 `libliui_media_ui`：NowPlaying 卡片（公开 UI Label/Progress/Canvas），
   独立共享/静态 target、C ABI/C++26 封装与 `media_ui.abi_*` 基线；
+- 可选 `libliui_media_providers`：基于 media_local 的本地 provider
+  查询（title/artist/path ASCII 大小写不敏感过滤），独立共享/静态 target、
+  C ABI/C++26 封装与 `media.providers.abi_*` 基线；
 - 尚未完成：`libliui_ui` 其余控件公开 API/ABI、
   可选模块、Windows。
 
@@ -363,7 +366,7 @@ ctest --preset icons-static
 ```
 
 可选媒体模块（默认关闭；包含 media core、libsndfile 音频解码、media player、
-TagLib 本地扫描、PipeWire 音频输出与 media UI，
+TagLib 本地扫描、PipeWire 音频输出、media UI 与本地 provider 搜索，
 `media-static` 同时检验共享/静态归档）：
 
 ```sh

@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_providers_static
+Description: libliui optional local media provider static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core_static libliui_media_local_static
+Libs: ${libdir}/liblibliui_media_providers.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

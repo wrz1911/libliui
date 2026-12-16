@@ -114,7 +114,7 @@
     },
     {
       "name": "media",
-      "displayName": "libliui development with optional media core, audio decode, player, local, audio output and media UI modules (Clang 23+, Ninja)",
+      "displayName": "libliui development with optional media core, audio decode, player, local, audio output, media UI and providers modules (Clang 23+, Ninja)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-media",
       "cacheVariables": {
@@ -127,12 +127,13 @@
         "LIBLIUI_BUILD_MEDIA_PLAYER": "ON",
         "LIBLIUI_BUILD_MEDIA_LOCAL": "ON",
         "LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT": "ON",
-        "LIBLIUI_BUILD_MEDIA_UI": "ON"
+        "LIBLIUI_BUILD_MEDIA_UI": "ON",
+        "LIBLIUI_BUILD_MEDIA_PROVIDERS": "ON"
       }
     },
     {
       "name": "media-static",
-      "displayName": "libliui development with media core/audio decode/player/local/audio output/media UI and optional static archives (Clang 23+, Ninja)",
+      "displayName": "libliui development with media core/audio decode/player/local/audio output/media UI/providers and optional static archives (Clang 23+, Ninja)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-media-static",
       "cacheVariables": {
@@ -146,6 +147,7 @@
         "LIBLIUI_BUILD_MEDIA_LOCAL": "ON",
         "LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT": "ON",
         "LIBLIUI_BUILD_MEDIA_UI": "ON",
+        "LIBLIUI_BUILD_MEDIA_PROVIDERS": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
     }

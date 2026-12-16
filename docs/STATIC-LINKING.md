@@ -30,6 +30,9 @@
 - 可选 `libliui_media_ui` 的媒体 UI C ABI/C++26 封装打进
   `liblibliui_media_ui.a`，依赖 `libliui_ui`，静态归档链接
   `libliui_ui_static`；
+- 可选 `libliui_media_providers` 的 provider C ABI/C++26 封装打进
+  `liblibliui_media_providers.a`，依赖 media_core/media_local，静态归档链接
+  对应 `_static` target；
 - libsystemd、Wayland、xkbcommon、FreeType、HarfBuzz、Fontconfig、
   libunibreak、ICU、libpng、libcurl、libsndfile、TagLib、PipeWire、Vulkan loader、libstdc++ 和 glibc 仍在运行时
   使用系统版本；
@@ -158,6 +161,14 @@ add_executable(app main.c)
 target_link_libraries(app PRIVATE libliui::media_ui_static)
 ```
 
+可选本地 provider 模块使用 `libliui::media_providers_static`：
+
+```cmake
+find_package(libliui REQUIRED)
+add_executable(app main.c)
+target_link_libraries(app PRIVATE libliui::media_providers_static)
+```
+
 `libliuiConfig.cmake` 会在静态 target 存在时通过 pkg-config 重新寻找系统
 依赖，并经 `find_dependency` 查找 Threads 与 ICU。静态 target 的链接接口已经带上
 C/C++ 语言信息，消费者启用 CXX 语言后 CMake 会为 C 目标选择 C++ 链接器。
@@ -194,6 +205,7 @@ pkg-config --cflags --libs libliui_media_player_static
 pkg-config --cflags --libs libliui_media_local_static
 pkg-config --cflags --libs libliui_media_audio_output_static
 pkg-config --cflags --libs libliui_media_ui_static
+pkg-config --cflags --libs libliui_media_providers_static
 ```
 
 `libliui_core_static.pc` 会把 `${libdir}/liblibliui_core.a`、系统依赖以及
@@ -270,8 +282,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - `icons.static_svg` 链接 `libliui_icons_static`；开启 `LIBLIUI_BUILD_ICONS`
   后 `icons` 预设通过 35/35、`icons-static` 预设通过 51/51 测试；
 - `media.static_core` 链接 `libliui_media_core_static`；开启
-  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 50/50、`media-static` 预设
-  通过 71/71 测试；
+  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 53/53、`media-static` 预设
+  通过 75/75 测试；
 - `media.static_audio_decode` 链接 `libliui_media_audio_decode_static`；
   `media` 预设包含该解码模块；
 - `media.static_player` 链接 `libliui_media_player_static`；`media` 预设
@@ -282,6 +294,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   `media` 预设包含该音频输出模块；
 - `media_ui.static_now_playing` 链接 `libliui_media_ui_static`；`media`
   预设包含该媒体 UI 模块；
+- `media.static_providers` 链接 `libliui_media_providers_static`；`media`
+  预设包含该本地 provider 模块；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
@@ -302,7 +316,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 公开 UI 完整控件层和除 `libliui_image`/`libliui_net`/`libliui_icons`/
   `libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/
   `libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`
-  外的可选模块的静态
+  /`libliui_media_providers` 外的可选模块的静态
   target 尚未建立；
   当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress API。
 

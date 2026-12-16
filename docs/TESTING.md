@@ -304,9 +304,9 @@
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
   （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
-- 可选 media 模块用 `--preset media`（50 项）或 `--preset media-static`
-  （71 项，含 media_core、audio_decode、player、local、audio_output、
-  media_ui 共享/静态与静态消费测试）；详见第 29–34 节；
+- 可选 media 模块用 `--preset media`（53 项）或 `--preset media-static`
+  （75 项，含 media_core、audio_decode、player、local、audio_output、
+  media_ui、providers 共享/静态与静态消费测试）；详见第 29–35 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -895,11 +895,11 @@ ctest --preset icons-static       # 51/51
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media              # 50/50
+ctest --preset media              # 53/53
 
 cmake --preset media-static
 cmake --build --preset media-static
-ctest --preset media-static       # 71/71
+ctest --preset media-static       # 75/75
 ```
 
 - `media.core`/`media.static_core`：创建 session，验证空状态 play/pause/
@@ -916,7 +916,7 @@ ctest --preset media-static       # 71/71
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_decode'   # 包含于 50/50
+ctest --preset media -R '^media\.audio_decode'   # 包含于 53/53
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -938,7 +938,7 @@ ctest --preset media-static -R '^media\.(audio_decode|static_audio_decode)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.player'         # 包含于 50/50
+ctest --preset media -R '^media\.player'         # 包含于 53/53
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -959,7 +959,7 @@ ctest --preset media-static -R '^media\.(player|static_player)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.local'          # 包含于 50/50
+ctest --preset media -R '^media\.local'          # 包含于 53/53
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -980,7 +980,7 @@ ctest --preset media-static -R '^media\.(local|static_local)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_output'   # 包含于 50/50
+ctest --preset media -R '^media\.audio_output'   # 包含于 53/53
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1002,7 +1002,7 @@ ctest --preset media-static -R '^media\.(audio_output|static_audio_output)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media_ui\.'            # 包含于 50/50
+ctest --preset media -R '^media_ui\.'            # 包含于 53/53
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1016,3 +1016,23 @@ ctest --preset media-static -R '^media_ui\.(now_playing|static_now_playing)'
   `libliui_media_ui` 导出符号与 `include/libliui/media/*.h` 头快照；
 - 依赖 `libliui_ui`；只提供 NowPlaying 卡片，不含播放控制按钮/队列/交互；
   预设 `media`/`media-static` 同时开启 media_ui。
+
+## 35. 可选本地 provider 模块（2026-12-17）
+
+```sh
+cmake --preset media
+cmake --build --preset media
+ctest --preset media -R '^media\.providers'      # 包含于 53/53
+
+cmake --preset media-static
+cmake --build --preset media-static
+ctest --preset media-static -R '^media\.(providers|static_providers)'
+```
+
+- `media.providers`/`media.static_providers`：写入同目录/嵌套 WAV 后，验证空
+  query 匹配全部、`test` 大小写不敏感匹配 title/path、`NESTED` 匹配嵌套
+  title、缺失目录拒绝、C ABI 过滤计数；
+- `media.providers.abi_symbols`/`media.providers.abi_headers`：比较
+  `libliui_media_providers` 导出符号与 `include/libliui/media/*.h` 头快照；
+- 依赖 media_core + media_local；只做本地搜索，不含网络/账号/远端 provider；
+  预设 `media`/`media-static` 同时开启 providers。

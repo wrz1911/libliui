@@ -27,17 +27,17 @@ include/libliui/net/*.h       可选 net 模块稳定 C ABI
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui 模块稳定 C ABI
-include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui 模块 C++26 封装
+include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers 模块稳定 C ABI
+include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui` 的 C ABI
+`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers` 的 C ABI
 前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
 `libliui_net_`、`libliui_icons_`、`libliui_media_core_`、
 `libliui_media_audio_decode_`、`libliui_media_player_` 和
 `libliui_media_local_`、`libliui_media_audio_output_` 和
-`libliui_media_ui_`；共享基础类型使用
+`libliui_media_ui_` 和 `libliui_media_providers_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
@@ -204,7 +204,7 @@ libliui_core_canvas_draw_icon
 ```
 
 - Linux 共享库使用版本脚本只导出各自前缀符号
-  （`libliui_core_*`/`libliui_ui_*`/`libliui_image_*`/`libliui_net_*`/`libliui_icons_*`/`libliui_media_core_*`/`libliui_media_audio_decode_*`/`libliui_media_player_*`/`libliui_media_local_*`/`libliui_media_audio_output_*`/`libliui_media_ui_*`）；
+  （`libliui_core_*`/`libliui_ui_*`/`libliui_image_*`/`libliui_net_*`/`libliui_icons_*`/`libliui_media_core_*`/`libliui_media_audio_decode_*`/`libliui_media_player_*`/`libliui_media_local_*`/`libliui_media_audio_output_*`/`libliui_media_ui_*`/`libliui_media_providers_*`）；
 - `core.abi_symbols` 将共享库动态导出符号与
   [`tests/core/expected_core_abi.txt`](../tests/core/expected_core_abi.txt)
   排序基线精确比较；增删公共符号必须同步更新该基线并在本文件登记；
@@ -258,6 +258,11 @@ libliui_core_canvas_draw_icon
   `libliui_media_ui_*`；`media_ui.abi_symbols`/`media_ui.abi_headers` 比较
   [`tests/media_ui/expected_media_ui_abi.txt`](../tests/media_ui/expected_media_ui_abi.txt)
   与共享的 [`tests/media/expected_media_core_abi_headers.txt`](../tests/media/expected_media_core_abi_headers.txt)；
+- `libliui_media_providers` 使用同样的版本脚本规则只导出
+  `libliui_media_providers_*`；`media.providers.abi_symbols`/
+  `media.providers.abi_headers` 比较
+  [`tests/media/expected_media_providers_abi.txt`](../tests/media/expected_media_providers_abi.txt)
+  与共享的 [`tests/media/expected_media_core_abi_headers.txt`](../tests/media/expected_media_core_abi_headers.txt)；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
@@ -288,7 +293,8 @@ libliui_core_canvas_draw_icon
   audio_decode 的 `AudioBuffer`、`AudioDecodeError`，可选 player 的
   `Player`、`RepeatMode`，可选 local 的 `LocalTrack`，以及可选
   audio_output 的 `AudioOutput`、`AudioOutputState`，以及可选 media_ui 的
-  `NowPlayingDesc`、`NowPlayingSize`；
+  `NowPlayingDesc`、`NowPlayingSize`，以及可选 providers 的
+  `LocalProviderQuery`、`ProviderTrack`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
@@ -365,6 +371,8 @@ libliui_core_canvas_draw_icon
   交错 float32 帧并返回已填帧数；模块对剩余帧补零，回调不得阻塞；
 - `libliui_media_ui_now_playing_desc` 以 `struct_size` 版本化；title 非空，
   artist 可空，progress 钳制 [0,1]；使用公开 UI Canvas 绘制 NowPlaying 卡片；
+- `libliui_media_providers_local_query` 以 `struct_size` 版本化；query
+  为空匹配全部，非空按 ASCII 大小写不敏感匹配 title/artist/path；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

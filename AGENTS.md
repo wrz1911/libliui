@@ -979,6 +979,12 @@
   `libliui_media_ui`/`_static` target，NowPlaying 卡片使用公开 UI
   Label/Progress/Canvas；C ABI/C++26 封装、ABI 基线与 Wayland 测试；
   `media`/`media-static` 预设加入 media_ui，计数变为 50/50 与 71/71。
+- 2026-12-17：可选本地 provider 模块：新增
+  `LIBLIUI_BUILD_MEDIA_PROVIDERS`（需 media_local）与
+  `libliui_media_providers`/`_static` target，在 media_local 回调上按
+  title/artist/path 做 ASCII 大小写不敏感 query 过滤；C ABI/C++26 封装、
+  ABI 基线与测试；`media`/`media-static` 预设加入 providers，计数变为
+  53/53 与 75/75。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1765,6 +1771,14 @@
   - C++ 封装用 `libliui::media::Error`（media_core 头里的同类型）但模块只
   公开链接 libliui_ui；测试在无 Wayland 时 SKIP，手动 KWin 运行输出
   `media ui now playing: drawn`。没有播放控制按钮、队列或交互。
+- 补充（Round 124，local provider 经验）：
+  - `libliui_media_providers_local_search` 复用 media_local 的扫描回调，
+  用 ASCII lower 后的 substring 过滤 title/artist/path；空 query 匹配
+  全部；回调 path/track 借用；目录/空路径/非法 query 返回错误。实现
+  不持有文件、不缓存、不依赖网络/账号。
+  - 测试写入同目录/嵌套 WAV，验证空 query 全部、大小写不敏感 title/path、
+    NESTED 匹配、缺失目录、C ABI 计数；`media`/`media-static` 预设现在
+    包含 providers，计数 53/75。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

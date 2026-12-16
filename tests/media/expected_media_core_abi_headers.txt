@@ -7,6 +7,7 @@ headers:
   libliui/media/export.h
   libliui/media/local.h
   libliui/media/player.h
+  libliui/media/providers.h
   libliui/media/ui.h
 header libliui/media/audio_decode.h
   struct libliui_media_audio_decode_buffer size=40 align=8
@@ -100,6 +101,18 @@ header libliui/media/player.h
   function libliui_media_player_set_queue : libliui_result (libliui_media_player *, const libliui_media_core_track *, uint32_t)
   function libliui_media_player_set_repeat : libliui_result (libliui_media_player *, uint32_t)
   function libliui_media_player_stop : libliui_result (libliui_media_player *)
+header libliui/media/providers.h
+  struct libliui_media_providers_local_query size=40 align=8
+    field struct_size : uint32_t @byte=0
+    field directory : const char * @byte=8
+    field directory_length : uint32_t @byte=16
+    field query : const char * @byte=24
+    field query_length : uint32_t @byte=32
+    field recursive : _Bool @byte=36
+  typedef libliui_media_providers_local_query = struct libliui_media_providers_local_query
+  typedef libliui_media_providers_track_fn = void (*)(void *, const char *, uint32_t, const libliui_media_core_track *)
+  function libliui_media_providers_local_search : libliui_result (const libliui_media_providers_local_query *, libliui_media_providers_track_fn, void *)
+  function libliui_media_providers_result_message : const char *(libliui_result)
 header libliui/media/ui.h
   struct libliui_media_ui_now_playing_desc size=40 align=8
     field struct_size : uint32_t @byte=0
