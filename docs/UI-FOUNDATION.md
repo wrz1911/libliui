@@ -540,3 +540,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 Scrollbar 只做绘制：垂直/水平、value/extent、hover/dragging/
   disabled、轨道与滑块几何、最小滑块 24px；不含 wheel/drag 输入或滚动
   行为。
+- 公开 Progress 只做确定值绘制：value 钳制 [0,1]、默认 240×8、轨道 LINE、
+  填充 ACCENT/disabled FAINT；不含不确定动画、aria 或输入语义。

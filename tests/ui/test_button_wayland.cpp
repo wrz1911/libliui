@@ -16,6 +16,7 @@
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/segmented.hpp"
+#include "libliui/ui/progress.hpp"
 #include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/select.hpp"
 #include "libliui/ui/skeleton.hpp"
@@ -73,6 +74,8 @@ struct Results {
     bool label_drawn = false;
     bool scrollbar_measured = false;
     bool scrollbar_drawn = false;
+    bool progress_measured = false;
+    bool progress_drawn = false;
 };
 
 } // namespace
@@ -437,6 +440,19 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{920.0f, 700.0f, 12.0f, 200.0f},
                 scrollbar)
                 .has_value();
+        const ui::ProgressDesc progress{.value = 0.5f,
+                                         .width = 200.0f,
+                                         .height = 6.0f};
+        auto measured_progress = ui::measure_progress(canvas, progress);
+        results.progress_measured =
+            measured_progress.has_value() &&
+            measured_progress->width == 200.0f &&
+            measured_progress->height == 6.0f;
+        results.progress_drawn =
+            ui::draw_progress(
+                canvas, core::Rect{700.0f, 760.0f, 200.0f, 6.0f},
+                progress)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -622,6 +638,14 @@ int main(int argc, char **argv) {
     }
     if (!results.scrollbar_drawn) {
         std::fprintf(stderr, "FAIL: scrollbar draw\n");
+        ++failures;
+    }
+    if (!results.progress_measured) {
+        std::fprintf(stderr, "FAIL: progress measure\n");
+        ++failures;
+    }
+    if (!results.progress_drawn) {
+        std::fprintf(stderr, "FAIL: progress draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

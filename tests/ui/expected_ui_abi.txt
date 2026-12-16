@@ -28,6 +28,8 @@ libliui_ui_label_draw
 libliui_ui_label_measure
 libliui_ui_scrollbar_draw
 libliui_ui_scrollbar_measure
+libliui_ui_progress_draw
+libliui_ui_progress_measure
 libliui_ui_chip_draw
 libliui_ui_chip_measure
 libliui_ui_free

@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -970,6 +970,11 @@
   `libliui_ui_scrollbar_measure`/`draw` 与 C++26 `ScrollbarDesc`；垂直/
   水平、value/extent、hover/dragging/disabled、轨道/滑块几何；扩展 KWin
   控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开 UI Progress 绘制子集：新增
+  `include/libliui/ui/progress.h`/`progress.hpp`，C ABI
+  `libliui_ui_progress_measure`/`draw` 与 C++26 `ProgressDesc`；value
+  钳制、默认 240×8、轨道/填充、disabled；扩展 KWin 控件测试与 UI ABI
+  基线，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1742,6 +1747,12 @@
     dragging 为 ACCENT、hovered 为 TEXT、否则 TEXT_DIM，滑块内缩 2px。
   - 本子集只做绘制/测量，不包含 wheel/drag 输入、滚动容器、键盘或
     无障碍语义；测试覆盖垂直 200×12 measure、hover 绘制与 KWin 控件帧。
+- 补充（Round 122，公开 Progress 经验）：
+  - Progress 固定为确定值绘制，measure 仅在 width/height<=0 时用 240/8；
+    draw 使用 rect 尺寸，value clamp [0,1]，轨道 LINE，填充 ACCENT，
+    disabled 填充 FAINT。没有 indeterminate 动画、aria/role、键盘或输入。
+  - 测试覆盖 200×6 测量与半值绘制；公开 UI 控件测试继续在无 Wayland
+    会话时 SKIP。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、
