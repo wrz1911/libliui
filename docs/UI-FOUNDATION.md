@@ -499,6 +499,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 core Canvas 提供 `text_metrics`（ascent/descent/line_height），公开 UI
   Button 用它做垂直居中；Button 子集只负责绘制/测量，不包含输入状态机或
   无障碍语义，交互与可访问性仍由应用/后续控件层负责。
+- 公开 core Canvas 支持从预乘 RGBA8 像素创建持久纹理，并以圆角、着色、
+  旋转绘制；纹理必须在所属应用销毁前释放；
 - 公开 Toggle 绘制/测量子集使用主题 accent/fill 作为轨道、white/on_accent
   作为旋钮、focus ring 复用主题规则；默认 28 px、宽 1.75 倍；同样不包含
   点击切换或无障碍语义。

@@ -11,6 +11,7 @@ extern "C" {
 
 /* Valid only for the duration of a window frame callback. Do not retain it. */
 typedef struct libliui_core_canvas libliui_core_canvas;
+typedef struct libliui_core_texture libliui_core_texture;
 
 /*
  * Registers an application SVG icon under name. Registered names override the
@@ -207,6 +208,27 @@ libliui_core_canvas_draw_shadow_cutout(libliui_core_canvas *canvas,
                                        libliui_color color,
                                        float radius,
                                        float blur);
+
+/*
+ * Create a texture from premultiplied RGBA8 pixels (pitch in bytes; 0 means
+ * width*4). The texture must be destroyed with libliui_core_texture_destroy
+ * before its core application is destroyed. It can be drawn in later frames.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
+                                   uint32_t width, uint32_t height,
+                                   const uint8_t *pixels, uint32_t pitch,
+                                   libliui_core_texture **out_texture);
+
+/* Draw a texture with optional rounded corners, tint and clockwise rotation. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
+                                 const libliui_core_texture *texture,
+                                 libliui_rect rect, libliui_color tint,
+                                 float radius, float angle);
+
+LIBLIUI_API void
+libliui_core_texture_destroy(libliui_core_texture *texture);
 
 /* Intersects the current clip with rect; every push must be matched by pop_clip. */
 LIBLIUI_API libliui_result

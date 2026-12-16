@@ -72,7 +72,8 @@
   wave 波形进度（`draw_wave`）、`draw_hairline`/`draw_arc`、`draw_text`/
   `measure_text`/`text_metrics`、`draw_icon`、`draw_shadow`/旋转阴影/
   cutout 阴影、
-  `push_clip`/`pop_clip`；
+  `push_clip`/`pop_clip`、预乘 RGBA8 纹理创建/绘制/销毁
+  （`create_texture`/`draw_texture`/`Texture`）；
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
   以及帧回调内的 `draw_icon`；
 - HDR/宽色域窗口图像描述：`set_color_mode` 支持 DEFAULT、Windows-scRGB

@@ -257,6 +257,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-213 | 可选 M3U/M3U8 播放列表模块：`libliui_media_playlist` 解析/格式化 EXTINF 时长/标题与路径；共享/静态 target、ABI 与测试 | 完成普通播放列表解析；相对路径解析/HLS 分段等仍待；A-22/B-17、B-134 |
 | B-214 | 可选内嵌封面模块：`libliui_media_cover` 用 TagLib 通用 PICTURE 属性提取首张封面数据/MIME/描述/图片类型；共享/静态 target、ABI 与测试 | 完成内嵌封面提取；目录封面查找/解码/缩放仍待；A-22/B-17、B-134 |
 | B-215 | 可选内存媒体库模块：`libliui_media_library` 按 uri 增改删查、跨字段 ASCII 不区分大小写搜索；共享/静态 target、ABI 与测试 | 完成内存目录与搜索；持久化/文件系统扫描仍待；A-22/B-17、B-134 |
+| B-216 | 公开 Canvas 纹理：`libliui_core_canvas_create_texture`/`draw_texture`/`libliui_core_texture_destroy` 与 C++26 `Texture`；预乘 RGBA8 像素、圆角/着色/旋转绘制；纹理须在应用销毁前释放 | 完成公开图像纹理绘制；路径/多边形/解码集成仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

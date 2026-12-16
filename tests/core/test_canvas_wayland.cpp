@@ -1,7 +1,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 #include "internal.hpp"
 #include "libliui/core/application.hpp"
@@ -16,6 +18,7 @@ using libliui::core::Canvas;
 using libliui::core::Color;
 using libliui::core::Rect;
 using libliui::core::TextStyle;
+using libliui::core::Texture;
 using libliui::core::Window;
 
 struct Results {
@@ -34,6 +37,8 @@ struct Results {
     bool shadow = false;
     bool shadow_rotated = false;
     bool shadow_cutout = false;
+    bool texture_created = false;
+    bool texture_drawn = false;
     bool clip = false;
     bool measure = false;
     bool metrics = false;
@@ -68,6 +73,7 @@ int main(int argc, char **argv) {
     }
 
     Results results;
+    std::optional<Texture> texture;
     Window::Callbacks callbacks;
     callbacks.frame = [&](Canvas &canvas) {
         if (results.frame) {
@@ -127,6 +133,19 @@ int main(int argc, char **argv) {
                                       Color{0.0f, 0.0f, 0.0f, 0.35f}, 8.0f,
                                       16.0f)
                 .has_value();
+        const std::vector<std::uint8_t> pixels{
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 255, 255};
+        auto created = canvas.create_texture(2, 2, pixels);
+        results.texture_created = created.has_value();
+        if (created) {
+            results.texture_drawn =
+                canvas.draw_texture({300.0f, 230.0f, 64.0f, 64.0f},
+                                    *created, Color{1.0f, 1.0f, 1.0f, 1.0f},
+                                    4.0f, 0.2f)
+                    .has_value();
+            texture.emplace(std::move(*created));
+        }
         results.clip = canvas.push_clip({10.0f, 10.0f, 200.0f, 200.0f}).has_value();
         (void)canvas.fill_rect({0.0f, 0.0f, 300.0f, 300.0f}, color, 0.0f);
         results.clip = results.clip && canvas.pop_clip().has_value();
@@ -169,6 +188,7 @@ int main(int argc, char **argv) {
         (void)libliui_core_application_stop(raw);
     });
     const auto run = application->run();
+    texture.reset();
     if (!run) {
         std::fprintf(stderr, "application run failed\n");
         return 1;
@@ -197,6 +217,8 @@ int main(int argc, char **argv) {
     CHECK(results.shadow);
     CHECK(results.shadow_rotated);
     CHECK(results.shadow_cutout);
+    CHECK(results.texture_created);
+    CHECK(results.texture_drawn);
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.metrics);

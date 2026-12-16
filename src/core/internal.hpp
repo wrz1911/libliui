@@ -44,11 +44,19 @@ struct WaylandState {
 
 struct libliui_core_canvas {
     libliui::ui::Painter *painter = nullptr;
+    libliui::gfx::Renderer *renderer = nullptr;
     float width = 0;
     float height = 0;
     float scale = 1;
     bool active = false;
     std::uint32_t clip_depth = 0;
+};
+
+struct libliui_core_texture {
+    libliui::gfx::Renderer *renderer = nullptr;
+    libliui::gfx::TextureId id = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
 };
 
 struct ColorInfoData {

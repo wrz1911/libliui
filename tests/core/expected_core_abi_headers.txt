@@ -44,6 +44,7 @@ header libliui/core/canvas.h
     field ascent : float @byte=4
     field descent : float @byte=8
     field line_height : float @byte=12
+  struct libliui_core_texture incomplete
   struct libliui_rect size=16 align=4
     field x : float @byte=0
     field y : float @byte=4
@@ -58,8 +59,10 @@ header libliui/core/canvas.h
   typedef libliui_core_canvas = struct libliui_core_canvas
   typedef libliui_core_shimmer = struct libliui_core_shimmer
   typedef libliui_core_text_metrics = struct libliui_core_text_metrics
+  typedef libliui_core_texture = struct libliui_core_texture
   typedef libliui_rect = struct libliui_rect
   typedef libliui_text_style = struct libliui_text_style
+  function libliui_core_canvas_create_texture : libliui_result (libliui_core_canvas *, uint32_t, uint32_t, const uint8_t *, uint32_t, libliui_core_texture **)
   function libliui_core_canvas_draw_arc : libliui_result (libliui_core_canvas *, libliui_rect, float, float, float, libliui_color)
   function libliui_core_canvas_draw_hairline : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color)
   function libliui_core_canvas_draw_icon : libliui_result (libliui_core_canvas *, const char *, uint32_t, libliui_rect, libliui_color)
@@ -68,6 +71,7 @@ header libliui/core/canvas.h
   function libliui_core_canvas_draw_shadow_rotated : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float, float)
   function libliui_core_canvas_draw_shimmer : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, libliui_color, float, const libliui_core_shimmer *)
   function libliui_core_canvas_draw_text : libliui_result (libliui_core_canvas *, float, float, const char *, uint32_t, const libliui_text_style *)
+  function libliui_core_canvas_draw_texture : libliui_result (libliui_core_canvas *, const libliui_core_texture *, libliui_rect, libliui_color, float, float)
   function libliui_core_canvas_draw_wave : libliui_result (libliui_core_canvas *, libliui_rect, float, float, float, float, libliui_color, libliui_color)
   function libliui_core_canvas_fill_rect : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float)
   function libliui_core_canvas_fill_rect_gradient : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, libliui_color, float)
@@ -83,6 +87,7 @@ header libliui/core/canvas.h
   function libliui_core_canvas_stroke_rect_rotated : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float, float)
   function libliui_core_canvas_text_metrics : libliui_result (libliui_core_canvas *, const libliui_text_style *, libliui_core_text_metrics *)
   function libliui_core_register_icon : libliui_result (const char *, uint32_t, const char *, uint32_t)
+  function libliui_core_texture_destroy : void (libliui_core_texture *)
   function libliui_core_unregister_icon : libliui_result (const char *, uint32_t)
 header libliui/core/color.h
   enum libliui_core_color_primaries underlying=unsigned int size=4 align=4

@@ -5,7 +5,9 @@
 #include <array>
 #include <expected>
 #include <limits>
+#include <span>
 #include <string_view>
+#include <utility>
 
 #include "libliui/core/canvas.h"
 #include "libliui/core/error.hpp"
@@ -35,6 +37,42 @@ struct TextMetrics {
     float ascent = 0.0f;
     float descent = 0.0f;
     float line_height = 0.0f;
+};
+
+class Texture {
+public:
+    Texture() = default;
+    ~Texture() {
+        if (handle_ != nullptr) {
+            libliui_core_texture_destroy(handle_);
+        }
+    }
+
+    Texture(const Texture &) = delete;
+    Texture &operator=(const Texture &) = delete;
+
+    Texture(Texture &&other) noexcept
+        : handle_(std::exchange(other.handle_, nullptr)) {}
+
+    Texture &operator=(Texture &&other) noexcept {
+        if (this != &other) {
+            if (handle_ != nullptr) {
+                libliui_core_texture_destroy(handle_);
+            }
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+
+    [[nodiscard]] libliui_core_texture *native_handle() const noexcept {
+        return handle_;
+    }
+
+private:
+    friend class Canvas;
+    explicit Texture(libliui_core_texture *handle) noexcept : handle_(handle) {}
+
+    libliui_core_texture *handle_ = nullptr;
 };
 
 class Canvas {
@@ -218,6 +256,29 @@ public:
             libliui_rect{rect.x, rect.y, rect.width, rect.height},
             libliui_color{color.r, color.g, color.b, color.a}, radius,
             blur));
+    }
+
+    [[nodiscard]] std::expected<Texture, Error>
+    create_texture(std::uint32_t width, std::uint32_t height,
+                   std::span<const std::uint8_t> pixels,
+                   std::uint32_t pitch = 0) const {
+        libliui_core_texture *texture = nullptr;
+        const libliui_result result = libliui_core_canvas_create_texture(
+            handle_, width, height, pixels.data(), pitch, &texture);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Texture{texture};
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    draw_texture(Rect rect, const Texture &texture,
+                 Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f},
+                 float radius = 0.0f, float angle = 0.0f) const {
+        return to_expected(libliui_core_canvas_draw_texture(
+            handle_, texture.native_handle(),
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{tint.r, tint.g, tint.b, tint.a}, radius, angle));
     }
 
     [[nodiscard]] std::expected<void, Error> push_clip(Rect rect) const {

@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：公开 Canvas 纹理：新增
+  `libliui_core_canvas_create_texture`/`draw_texture`/
+  `libliui_core_texture_destroy` 与 C++26 `Texture`；从预乘 RGBA8 像素
+  创建持久纹理，绘制支持 rect/tint/圆角/旋转；纹理须在所属应用销毁前释放；
+  canvas 内部新增 Renderer 指针，测试在 KWin 中创建并绘制 2×2 纹理。
 - 2026-12-17：可选内存媒体库模块：`libliui_media_library`
   （create/destroy/set/remove/count/get/find/search），uri 唯一原位替换，
   title/artist/album 可空，搜索 uri/title/artist/album ASCII 不区分大小写；

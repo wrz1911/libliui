@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <new>
 #include <optional>
 #include <string_view>
@@ -547,6 +548,92 @@ libliui_core_canvas_pop_clip(libliui_core_canvas *canvas) {
     canvas->painter->pop_clip();
     --canvas->clip_depth;
     return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
+                                   std::uint32_t width,
+                                   std::uint32_t height,
+                                   const std::uint8_t *pixels,
+                                   std::uint32_t pitch,
+                                   libliui_core_texture **out_texture) {
+    if (!valid_canvas(canvas) || out_texture == nullptr || width == 0 ||
+        height == 0 || pixels == nullptr || canvas->renderer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_texture = nullptr;
+    const std::uint64_t row_bytes =
+        static_cast<std::uint64_t>(width) * 4u;
+    if (row_bytes > std::numeric_limits<std::uint32_t>::max()) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (pitch == 0) {
+        pitch = static_cast<std::uint32_t>(row_bytes);
+    }
+    if (pitch < row_bytes) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    auto *texture = new (std::nothrow) libliui_core_texture{};
+    if (texture == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    texture->renderer = canvas->renderer;
+    texture->width = width;
+    texture->height = height;
+    bool created = false;
+    try {
+        texture->id = canvas->renderer->create_texture(
+            width, height, VK_FORMAT_R8G8B8A8_UNORM, true);
+        created = true;
+        canvas->renderer->upload(texture->id, 0, 0, width, height, pixels,
+                                 pitch);
+        *out_texture = texture;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        if (created) {
+            canvas->renderer->destroy_texture(texture->id);
+        }
+        delete texture;
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        if (created) {
+            canvas->renderer->destroy_texture(texture->id);
+        }
+        delete texture;
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
+                                 const libliui_core_texture *texture,
+                                 libliui_rect rect, libliui_color tint,
+                                 float radius, float angle) {
+    if (!valid_canvas(canvas) || texture == nullptr ||
+        texture->renderer != canvas->renderer || !valid_rect(rect) ||
+        !valid_color(tint) || !std::isfinite(radius) || radius < 0.0f ||
+        !std::isfinite(angle)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    canvas->painter->image(
+        {rect.x, rect.y, rect.width, rect.height}, texture->id, radius,
+        {tint.r, tint.g, tint.b, tint.a}, {0.0f, 0.0f, 1.0f, 1.0f}, false,
+        angle);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" void
+libliui_core_texture_destroy(libliui_core_texture *texture) {
+    if (texture == nullptr) {
+        return;
+    }
+    try {
+        if (texture->renderer != nullptr) {
+            texture->renderer->destroy_texture(texture->id);
+        }
+    } catch (...) {
+    }
+    delete texture;
 }
 
 extern "C" libliui_result

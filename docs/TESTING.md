@@ -98,7 +98,8 @@
   Canvas 描边矩形、旋转填充/描边、四角独立圆角填充、纵向/横向/角度渐变、
   shimmer、wave 波形、hairline、圆弧、阴影（含旋转/cutout）、裁剪栈、文本测量与
   `text_metrics`（ascent/descent/line_height 一致性）；并验证非法参数/
-  额外 pop_clip 的错误码；无 Wayland 时打印 SKIP；
+  额外 pop_clip 的错误码；另创建 2×2 预乘 RGBA8 纹理并以圆角/着色/旋转
+  绘制，在应用销毁前释放纹理；无 Wayland 时打印 SKIP；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
   兼容、公开指针 click_count/double_click 序列、`set_text_input`、cursor API
