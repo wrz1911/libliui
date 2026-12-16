@@ -133,7 +133,8 @@
   tabs/segmented 使用单一 Tab 停靠点的 roving focus；base 层支持默认/取消
   按钮与焦点激活优先；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
-- 多击状态：`Interaction.click_count` 1–3，文本框三击全选/选行；
+- 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
+  选择逻辑段落；
 - 拖拽阈值：按下后最大位移超过 6 逻辑像素产生 `dragged`，释放不再合成点击；
 - 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），

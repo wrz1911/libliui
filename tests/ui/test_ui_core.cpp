@@ -118,6 +118,11 @@ int main() {
     TextEdit word_edit;
     word_edit.select_word(word_text, 0);
     check(word_edit.selection(word_text) == "a\xCC\x81", "select word keeps combining grapheme");
+    const std::string paragraph_text = "alpha beta\nsecond line\nthird";
+    TextEdit paragraph_edit;
+    paragraph_edit.select_paragraph(paragraph_text, paragraph_text.find("second") + 3);
+    check(paragraph_edit.selection(paragraph_text) == "second line",
+          "paragraph selection keeps the logical line");
     std::string family_text{family};
     TextEdit family_edit;
     family_edit.select_word(family_text, 7);

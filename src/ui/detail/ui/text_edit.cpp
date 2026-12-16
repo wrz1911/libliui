@@ -99,6 +99,20 @@ namespace libliui::ui {
         cursor = libliui::text::grapheme::ceil(text, b);
     }
 
+    void TextEdit::select_paragraph(std::string_view text, size_t at) {
+        at = std::min(at, text.size());
+        size_t start = at;
+        while (start > 0 && text[start - 1] != '\n') {
+            --start;
+        }
+        size_t end = at;
+        while (end < text.size() && text[end] != '\n') {
+            ++end;
+        }
+        anchor = start;
+        cursor = end;
+    }
+
     void TextEdit::insert(std::string &text, std::string_view s, bool multiline) {
         std::string clean;
         clean.reserve(s.size());

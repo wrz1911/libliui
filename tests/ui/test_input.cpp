@@ -60,6 +60,8 @@ int main() {
     check(second.double_clicked && second.click_count == 2, "second nearby click in time is double");
     const Interaction third = click(0.3, 11.0f, 10.0f);
     check(third.double_clicked && third.click_count == 3, "third nearby click in time is triple");
+    const Interaction fourth = click(0.4, 10.0f, 10.0f);
+    check(fourth.double_clicked && fourth.click_count == 4, "fourth nearby click in time is quadruple");
     const Interaction late = click(1.0, 10.0f, 10.0f);
     check(!late.double_clicked && late.click_count == 1, "late click is not double");
     const Interaction distant = click(1.1, 90.0f, 90.0f);

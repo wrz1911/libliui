@@ -538,7 +538,10 @@ namespace libliui::ui {
             box.blink = now;
             box.preferred_x = -1;
             size_t at = hit(it.px, it.py);
-            if (it.click_count >= 3) {
+            if (it.click_count >= 4) {
+                box.edit.select_paragraph(text, at);
+                box.line_end = false;
+            } else if (it.click_count >= 3) {
                 const auto &lines = edit_lines(box, text, st.size, inner.w);
                 if (!lines.empty()) {
                     const size_t row = static_cast<size_t>(

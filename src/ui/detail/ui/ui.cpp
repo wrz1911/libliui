@@ -359,7 +359,7 @@ namespace libliui::ui {
             const bool in_time = now >= last_click_time_ && now - last_click_time_ <= double_click_interval;
             uint32_t count = 1;
             if (near && in_time) {
-                count = std::min(3u, last_click_count_ + 1);
+                count = std::min(4u, last_click_count_ + 1);
             }
             if (action.click_count != 0) {
                 count = action.click_count;

@@ -67,7 +67,7 @@ namespace libliui::ui {
         uint32_t button;
         bool press;
         bool double_click = false; // platform-supplied; Ui also detects left-button double clicks
-        uint32_t click_count = 0;  // optional platform-supplied click count; Ui fills it for left clicks
+        uint32_t click_count = 0;  // optional platform-supplied click count; Ui fills it for left clicks (auto-detected capped at 4)
         bool consumed = false;
         uint32_t mods = 0;
     };
@@ -125,7 +125,7 @@ namespace libliui::ui {
         bool clicked = false;  // released over it
         bool dragged = false;  // maximum press-to-pointer travel exceeded the drag threshold
         bool double_clicked = false;
-        uint32_t click_count = 0; // number of consecutive left clicks ending at this press
+        uint32_t click_count = 0; // consecutive left clicks ending at this press (auto-detected 1..4)
         bool right_clicked = false;
         float px = 0, py = 0;         // press position, or the pointer when there was no press
         float drag_x = 0, drag_y = 0; // ends at the actual release, even if the pointer has moved on

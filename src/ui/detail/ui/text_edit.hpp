@@ -49,6 +49,9 @@ namespace libliui::ui {
             anchor = 0, cursor = text.size();
         }
         void select_word(std::string_view text, size_t at);
+        // Selects the logical paragraph containing at (between '\n' boundaries),
+        // excluding the trailing newline.
+        void select_paragraph(std::string_view text, size_t at);
         // Replaces the selection with s; single-line fields turn newlines into spaces.
         void insert(std::string &text, std::string_view s, bool multiline = false);
         void erase(std::string &text, size_t from, size_t to);
