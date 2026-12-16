@@ -195,6 +195,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-151 | 公开 UI Label 多行绘制子集：`libliui_ui_label_measure`/`draw` 与 C++26 `LabelDesc`；text role/theme color、左/中/右对齐、显式换行、测量与 clip；扩展 Wayland 控件测试与 ABI 基线 | 完成基础文本标签绘制/测量；不自动换行/截断、无无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-152 | 公开 UI Scrollbar 绘制子集：`libliui_ui_scrollbar_measure`/`draw` 与 C++26 `ScrollbarDesc`；垂直/水平、value/extent、hover/dragging/disabled、轨道/滑块几何；扩展 Wayland 控件测试与 ABI 基线 | 完成公开滚动条绘制/测量；无 wheel/drag 输入、滚动容器或键盘语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-153 | 公开 UI Progress 绘制子集：`libliui_ui_progress_measure`/`draw` 与 C++26 `ProgressDesc`；value 钳制、默认 240×8、轨道/填充、disabled；扩展 Wayland 控件测试与 ABI 基线 | 完成确定值进度条绘制/测量；无不确定动画/无障碍/输入语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-154 | 可选媒体 UI 模块：`LIBLIUI_BUILD_MEDIA_UI` 与 `libliui_media_ui`/`_static` target，NowPlaying 卡片（公开 UI Label/Progress/Canvas）、C ABI/C++26 封装、ABI 与 Wayland 测试；`media`/`media-static` 预设包含 media_ui | 完成基础媒体 UI 卡片；无播放控制按钮/队列/交互、无媒体 core 依赖；provider 等其余模块仍待；A-22/B-17、B-123、B-153 |
 
 ## 3. 继承自 Lyren
 

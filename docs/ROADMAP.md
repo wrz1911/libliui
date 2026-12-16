@@ -333,6 +333,8 @@
   path/URI/title/artist/时长，共享/静态 target 与 ABI 基线；
 - [x] 可选音频输出模块 `libliui_media_audio_output`：PipeWire 拉取回调式
   float32 输出、start/stop/state，共享/静态 target 与 ABI 基线；
+- [x] 可选媒体 UI 模块 `libliui_media_ui`：NowPlaying 卡片，公开 UI
+  Label/Progress/Canvas 绘制，共享/静态 target 与 ABI 基线；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。

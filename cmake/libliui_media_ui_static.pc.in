@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_ui_static
+Description: libliui optional media UI components static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_ui_static
+Libs: ${libdir}/liblibliui_media_ui.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

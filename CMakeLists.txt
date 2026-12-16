@@ -63,6 +63,7 @@ option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build the optional libsndfile audio dec
 option(LIBLIUI_BUILD_MEDIA_PLAYER "Build the optional media queue/player module" OFF)
 option(LIBLIUI_BUILD_MEDIA_LOCAL "Build the optional TagLib local media scanner module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build the optional PipeWire audio output module" OFF)
+option(LIBLIUI_BUILD_MEDIA_UI "Build the optional media UI components module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -773,6 +774,50 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_UI)
+    add_library(libliui_media_ui SHARED src/media/ui.cpp)
+    add_library(libliui::media_ui ALIAS libliui_media_ui)
+    set_target_properties(libliui_media_ui PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_ui
+        OUTPUT_NAME libliui_media_ui
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_ui PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_ui PRIVATE
+        LIBLIUI_MEDIA_UI_BUILD=1)
+    target_include_directories(libliui_media_ui
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_ui PUBLIC libliui_ui)
+    target_link_options(libliui_media_ui PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_ui.map")
+    set_property(TARGET libliui_media_ui APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_ui.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_ui_static STATIC src/media/ui.cpp)
+        add_library(libliui::media_ui_static ALIAS libliui_media_ui_static)
+        set_target_properties(libliui_media_ui_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_ui_static
+            OUTPUT_NAME libliui_media_ui
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_ui_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_media_ui_static PRIVATE
+            LIBLIUI_MEDIA_UI_BUILD=1)
+        target_include_directories(libliui_media_ui_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_ui_static
+            PUBLIC libliui::ui_static)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -885,6 +930,12 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_audio_output)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_audio_output_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_UI)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_ui)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_ui_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
@@ -1022,6 +1073,16 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_audio_output_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_audio_output_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_audio_output_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_UI)
+    configure_file(cmake/libliui_media_ui.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_ui.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_ui.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_ui_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_ui_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_ui_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

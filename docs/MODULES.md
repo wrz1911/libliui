@@ -30,7 +30,7 @@
 | `libliui_media_net` | HTTP、账号和网络基础 | 可选；不进入 core |
 | `libliui_media_providers` | 音乐平台 provider 适配 | 依赖 media_net/media_core；保留在可选模块 |
 | `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
-| `libliui_media_ui` | 播放器专用 UI 组件/页面 | 依赖 `libliui_ui` + 媒体模块；不进入 GUI 核心 |
+| `libliui_media_ui` | NowPlaying 卡片（公开 UI Label/Progress/Canvas） | 依赖 `libliui_ui`；不进入 GUI 核心；支持静态归档 |
 
 Lyren 的音频、解码、网络和 provider 代码可以作为这些模块的来源；Lyren 的
 完整播放器应用外壳仍保持独立，不用公共库的“核心”身份强行吸收。
@@ -52,6 +52,7 @@ option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder
 option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF)
 option(LIBLIUI_BUILD_MEDIA_LOCAL "Build optional TagLib local media scanner module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build optional PipeWire audio output module" OFF)
+option(LIBLIUI_BUILD_MEDIA_UI "Build optional media UI components module" OFF)
 ```
 
 更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
@@ -66,8 +67,8 @@ option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build optional PipeWire audio output mo
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -240,3 +241,18 @@ option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build optional PipeWire audio output mo
 - 测试：`media.audio_output`/`media.static_audio_output`、
   `media.audio_output.abi_symbols`/`media.audio_output.abi_headers`；无
   PipeWire 会话时测试打印 SKIP，不作为失败。
+
+### 5.9 `libliui_media_ui`（媒体 UI 组件）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_UI`（默认 `OFF`）；目标
+  `libliui_media_ui`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_media_ui_static`；
+- 公共边界：`include/libliui/media/ui.h`/`ui.hpp`，C ABI
+  `libliui_media_ui_now_playing_measure`/`draw`/`result_message` 与
+  C++26 `NowPlayingDesc`/`NowPlayingSize`；
+- 语义：320px 宽 NowPlaying 卡片，标题 + 可选 artist + 确定进度条；
+  使用公开 UI Label/Progress/Canvas；title 非空，artist 可空，progress
+  钳制 [0,1]；不改内部播放器状态；
+- 依赖：只依赖 `libliui_ui`；不依赖 media_core，不进入 GUI 核心；
+- 测试：`media_ui.now_playing`/`media_ui.static_now_playing`、
+  `media_ui.abi_symbols`/`media_ui.abi_headers`；无 Wayland 时测试 SKIP。

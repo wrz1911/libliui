@@ -7,6 +7,7 @@ headers:
   libliui/media/export.h
   libliui/media/local.h
   libliui/media/player.h
+  libliui/media/ui.h
 header libliui/media/audio_decode.h
   struct libliui_media_audio_decode_buffer size=40 align=8
     field struct_size : uint32_t @byte=0
@@ -99,3 +100,15 @@ header libliui/media/player.h
   function libliui_media_player_set_queue : libliui_result (libliui_media_player *, const libliui_media_core_track *, uint32_t)
   function libliui_media_player_set_repeat : libliui_result (libliui_media_player *, uint32_t)
   function libliui_media_player_stop : libliui_result (libliui_media_player *)
+header libliui/media/ui.h
+  struct libliui_media_ui_now_playing_desc size=40 align=8
+    field struct_size : uint32_t @byte=0
+    field title : const char * @byte=8
+    field title_length : uint32_t @byte=16
+    field artist : const char * @byte=24
+    field artist_length : uint32_t @byte=32
+    field progress : float @byte=36
+  typedef libliui_media_ui_now_playing_desc = struct libliui_media_ui_now_playing_desc
+  function libliui_media_ui_now_playing_draw : libliui_result (const libliui_ui_canvas *, const libliui_media_ui_now_playing_desc *, libliui_rect)
+  function libliui_media_ui_now_playing_measure : libliui_result (const libliui_ui_canvas *, const libliui_media_ui_now_playing_desc *, float *, float *)
+  function libliui_media_ui_result_message : const char *(libliui_result)

@@ -975,6 +975,10 @@
   `libliui_ui_progress_measure`/`draw` 与 C++26 `ProgressDesc`；value
   钳制、默认 240×8、轨道/填充、disabled；扩展 KWin 控件测试与 UI ABI
   基线，CTest 计数不变。
+- 2026-12-17：可选媒体 UI 模块：新增 `LIBLIUI_BUILD_MEDIA_UI` 与
+  `libliui_media_ui`/`_static` target，NowPlaying 卡片使用公开 UI
+  Label/Progress/Canvas；C ABI/C++26 封装、ABI 基线与 Wayland 测试；
+  `media`/`media-static` 预设加入 media_ui，计数变为 50/50 与 71/71。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1753,6 +1757,14 @@
     disabled 填充 FAINT。没有 indeterminate 动画、aria/role、键盘或输入。
   - 测试覆盖 200×6 测量与半值绘制；公开 UI 控件测试继续在无 Wayland
     会话时 SKIP。
+- 补充（Round 123，media UI 经验）：
+  - NowPlaying 卡片复用公开 UI C ABI：标题 label/text、artist caption/
+    text_dim、progress（value 由 Progress 自行 clamp），卡片 320px 宽、
+  高度由 title/artist 行高与间距计算。卡片用公开 shadow/ELEVATED/
+  SURFACE_EDGE 与 theme radius+4。
+  - C++ 封装用 `libliui::media::Error`（media_core 头里的同类型）但模块只
+  公开链接 libliui_ui；测试在无 Wayland 时 SKIP，手动 KWin 运行输出
+  `media ui now playing: drawn`。没有播放控制按钮、队列或交互。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、
