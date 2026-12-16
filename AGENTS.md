@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：公开控件里程碑：当前内部 `Ui` 控件均已提供 draw-only 公开
+  C ABI/C++26 子集（含 ScrollArea/SearchField/AppBar/StatusBar/MenuBar/
+  SplitButton 等），长期目标“其余控件公开封装”标记完成，并在
+  文档明确交互/无障碍语义仍是后续边界；画廊示例加入 ScrollArea 内容回调。
 - 2026-12-17：可选账号 keyring 持久化模块：新增
   `libliui_media_accounts_keyring`（libsecret 默认集合、
   `org.libliui.MediaAccount` schema），`save` 清理本 schema 后写入全部账号，

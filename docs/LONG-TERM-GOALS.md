@@ -6,7 +6,7 @@
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
 `libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
 [`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题/布局/
-Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea 子集，其余 UI API 仍随基础项推进。
+Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea 子集；当前内部控件均已提供 draw-only 公开子集，交互/无障碍语义仍随基础项推进。
 
 ## 1. 测量、布局与控件尺寸
 
@@ -464,7 +464,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   上月/下月、四/五柱切换、五行色柱条、日期时间选择器与 420px 黄历卡片；
 - [x] 公开 `examples/ui-gallery` 控件画廊 Wayland demo：组合展示公开 UI
   控件子集，无交互，用于渲染回归与 API 视觉检查；
-- [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
+- [x] 封装公开 `libliui_ui` 当前内部控件 C ABI 与 C++26 封装（draw-only
+  子集；交互/无障碍语义仍为后续边界）；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、旋转填充/描边、四角独立圆角填充、纵/横向/角度渐变、shimmer、
   1 物理像素 hairline、圆弧、wave 波形、旋转/cutout 阴影、文本绘制/测量、

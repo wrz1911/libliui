@@ -30,6 +30,7 @@
 #include "libliui/ui/range_slider.hpp"
 #include "libliui/ui/rating.hpp"
 #include "libliui/ui/search_field.hpp"
+#include "libliui/ui/scroll_area.hpp"
 #include "libliui/ui/split_button.hpp"
 #include "libliui/ui/status_bar.hpp"
 #include "libliui/ui/table.hpp"
@@ -326,6 +327,28 @@ void draw(Canvas &canvas, const Theme &theme) {
             ui, {x, 600.0f, split_size->width, split_size->height},
             split_button);
     }
+
+    const libliui::ui::ScrollAreaDesc scroll_area{
+        .content_width = 400.0f,
+        .content_height = 300.0f,
+        .offset_x = 20.0f,
+        .offset_y = 40.0f,
+        .width = 260.0f,
+        .height = 140.0f,
+        .content = [](libliui::ui::Canvas &content_canvas,
+                      libliui::core::Rect content_rect) {
+            (void)content_canvas.fill(content_rect, 0.0f,
+                                      libliui::ui::ThemeColor::fill);
+            for (int i = 0; i < 5; ++i) {
+                (void)content_canvas.fill(
+                    {content_rect.x + 16.0f,
+                     content_rect.y + 16.0f + i * 50.0f, 220.0f, 32.0f},
+                    4.0f, libliui::ui::ThemeColor::surface);
+            }
+        },
+    };
+    (void)libliui::ui::draw_scroll_area(
+        ui, {900.0f, 600.0f, 260.0f, 140.0f}, scroll_area);
 
     const libliui::ui::StatusBarDesc status{.left = "Draw-only controls",
                                             .right = "1200 × 900"};

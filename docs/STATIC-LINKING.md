@@ -364,7 +364,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 不支持完全静态可执行文件；
 - 纯 C 且不启用 C++ 链接器的 CMake 工程需要额外配置，见第 3 节；
 - 静态归档不支持“升级共享库即生效”，需要重新链接；
-- 公开 UI 完整控件层和除 `libliui_image`/`libliui_net`/`libliui_icons`/
+- 公开 UI 交互/无障碍层和除 `libliui_image`/`libliui_net`/`libliui_icons`/
   `libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/
   `libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`
   /`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/
