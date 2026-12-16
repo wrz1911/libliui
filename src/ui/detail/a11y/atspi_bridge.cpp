@@ -2557,8 +2557,9 @@ struct AtspiBridgeOps {
         return reply_bool(call, true);
     }
 
-    static int text_get_bounded_ranges(sd_bus_message *call, void *,
+    static int text_get_bounded_ranges(sd_bus_message *call, void *userdata,
                                        sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
         std::int32_t x = 0;
         std::int32_t y = 0;
         std::int32_t width = 0;
@@ -2571,17 +2572,97 @@ struct AtspiBridgeOps {
         if (r < 0) {
             return r;
         }
-        (void)x;
-        (void)y;
-        (void)width;
-        (void)height;
-        (void)coord_type;
-        (void)x_clip;
-        (void)y_clip;
-        return send_reply(call, [](sd_bus_message *reply) {
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        const std::vector<Rect> *rects = node_text_rects(entry);
+        const std::string_view source = accessible_text(entry);
+        const TextCodePoints text = decode_text(source);
+        const auto origin =
+            point_in_window(*snapshot, *node, x, y, coord_type);
+        float left = static_cast<float>(origin.first);
+        float top = static_cast<float>(origin.second);
+        float right = left + static_cast<float>(width);
+        float bottom = top + static_cast<float>(height);
+        if (right < left) {
+            std::swap(left, right);
+        }
+        if (bottom < top) {
+            std::swap(top, bottom);
+        }
+        auto include_axis = [](float start, float end, float minimum,
+                               float maximum, std::uint32_t clip) {
+            if (end <= minimum || start >= maximum) {
+                return false;
+            }
+            switch (clip) {
+                case 0:
+                    return true;
+                case 1:
+                    return start >= minimum;
+                case 2:
+                    return end <= maximum;
+                case 3:
+                    return start >= minimum && end <= maximum;
+                default:
+                    return false;
+            }
+        };
+        std::vector<char> included(rects != nullptr ? rects->size() : 0, 0);
+        if (rects != nullptr) {
+            for (std::size_t i = 0; i < rects->size(); ++i) {
+                const Rect &cell = (*rects)[i];
+                if (cell.w <= 0.0f && cell.h <= 0.0f) {
+                    continue;
+                }
+                if (include_axis(cell.x, cell.x + cell.w, left, right,
+                                 x_clip) &&
+                    include_axis(cell.y, cell.y + cell.h, top, bottom,
+                                 y_clip)) {
+                    included[i] = 1;
+                }
+            }
+        }
+        return send_reply(call, [&](sd_bus_message *reply) {
             int result = sd_bus_message_open_container(reply, 'a', "(iisv)");
             if (result < 0) {
                 return result;
+            }
+            std::size_t index = 0;
+            while (index < included.size()) {
+                while (index < included.size() && included[index] == 0) {
+                    ++index;
+                }
+                if (index >= included.size()) {
+                    break;
+                }
+                const std::size_t first = index;
+                while (index < included.size() && included[index] != 0) {
+                    ++index;
+                }
+                const std::size_t last = index;
+                const std::string content =
+                    text_between(source, text, first, last);
+                result =
+                    sd_bus_message_open_container(reply, 'r', "iisv");
+                if (result < 0) {
+                    return result;
+                }
+                result = sd_bus_message_append(
+                    reply, "iis", static_cast<std::int32_t>(first),
+                    static_cast<std::int32_t>(last), content.c_str());
+                if (result >= 0) {
+                    result = sd_bus_message_append(reply, "v", "i", 0);
+                }
+                if (result >= 0) {
+                    result = sd_bus_message_close_container(reply);
+                }
+                if (result < 0) {
+                    return result;
+                }
             }
             return sd_bus_message_close_container(reply);
         });

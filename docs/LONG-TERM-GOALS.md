@@ -133,7 +133,10 @@
   shaping、换行与滚动位置写入；`text_caret::x_positions` 批量求每行码点
   边界 x；GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 使用精确
   盒子，节点没有几何时回退到节点矩形近似；
-- [ ] AT-SPI Text GetBoundedRanges、隐藏/截断文本与预编辑几何。
+- [x] AT-SPI Text GetBoundedRanges：基于 `text_rects` 与
+  NONE/MIN/MAX/BOTH 裁剪类型返回连续的 (start,end,content,variant=0)
+  范围；无几何或空盒时跳过字符；
+- [ ] AT-SPI Text 隐藏/截断文本与预编辑几何。
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证。
 
 ## 3. 输入状态

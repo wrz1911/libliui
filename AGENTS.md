@@ -707,6 +707,12 @@
   entry 验证：字符盒 (632,365,13,18)/(645,365,13,18)、范围盒
   (632,365,26,18)、首字符中心命中 offset 0，entry Component 矩形
   (594,352,478,44)；真实排版几何链路通过。
+- 2026-12-17：AT-SPI Text GetBoundedRanges：桥接使用每码点 text_rects
+  与裁剪后的窗口矩形求交，按 xClipType/yClipType 的 NONE/MIN/MAX/BOTH
+  处理裁剪，连续字符合并为 (start,end,content,variant) 范围，variant
+  发送 dummy int 0；没有 text_rects 时返回空数组。`test_atspi_bridge`
+  用 label 的 5 个合成盒验证 NONE 返回字符 1..3（"ell"）、BOTH 只保留
+  完全在框内的字符 2（"l"）及 variant=0。隐藏/截断文本与预编辑几何仍待补。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
@@ -882,6 +888,14 @@
   `AccessibleNode::text_rects`；`x_positions` 复用 `x_at` 的 bidi
   分 run 与 GDEF ligature caret 规则，但一次建 Layout 后遍历码点，避免
   O(n²) 重建。隐藏/截断文本和预编辑拼接没有单独盒，回退节点矩形。
+- 补充（Round 71）：GetBoundedRanges 参考 atk-adaptor 2.62.2
+  [text-adaptor.c](https://github.com/GNOME/at-spi2-core/blob/2.62.2/atk-adaptor/adaptors/text-adaptor.c)
+  的 `impl_GetBoundedRanges`：返回 `a(iisv)`，start/end 为字符偏移、content
+  为 UTF-8、variant 是未使用的 dummy int 0（atk 自身也用 int 0）；输入按
+  XML 为 x/y/width/height/coordType/xClipType/yClipType。裁剪语义来自
+  AtspiTextClipType 文档：NONE 保留相交字符，MIN 丢弃越过最小边界的字符，
+  MAX 丢弃越出最大边界的字符，BOTH 仅保留完全位于框内的字符。本项目
+  按轴独立应用；text_rects 缺失时返回空范围。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

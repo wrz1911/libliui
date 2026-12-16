@@ -553,6 +553,49 @@ std::int32_t text_offset_at_point(sd_bus *bus, const char *destination,
     return result;
 }
 
+struct BoundedRange {
+    std::int32_t start = 0;
+    std::int32_t end = 0;
+    std::string content;
+    std::int32_t variant = -1;
+};
+
+std::vector<BoundedRange> bounded_ranges(
+    sd_bus *bus, const char *destination, const char *path, std::int32_t x,
+    std::int32_t y, std::int32_t width, std::int32_t height,
+    std::uint32_t coord_type, std::uint32_t x_clip, std::uint32_t y_clip) {
+    std::vector<BoundedRange> ranges;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Text", "GetBoundedRanges",
+        &error, &reply, "iiiiuuu", x, y, width, height, coord_type, x_clip,
+        y_clip);
+    if (r >= 0 &&
+        sd_bus_message_enter_container(reply, 'a', "(iisv)") > 0) {
+        while (sd_bus_message_enter_container(reply, 'r', nullptr) > 0) {
+            BoundedRange range;
+            const char *content = nullptr;
+            if (sd_bus_message_read(reply, "iis", &range.start, &range.end,
+                                    &content) >= 0) {
+                range.content = content != nullptr ? content : "";
+                if (sd_bus_message_enter_container(reply, 'v', "i") > 0) {
+                    (void)sd_bus_message_read(reply, "i", &range.variant);
+                    sd_bus_message_exit_container(reply);
+                }
+                ranges.push_back(std::move(range));
+            }
+            sd_bus_message_exit_container(reply);
+        }
+        sd_bus_message_exit_container(reply);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return ranges;
+}
+
 bool component_position(sd_bus *bus, const char *destination, const char *path,
                         std::uint32_t coord_type, std::int32_t &x, std::int32_t &y) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
@@ -1253,6 +1296,21 @@ int main() {
                                        25, 10, 0, point_ok) == 2 &&
                       point_ok,
                   "GetOffsetAtPoint maps to the nearest character box");
+            const std::vector<BoundedRange> none_ranges = bounded_ranges(
+                client, destination, label_path.c_str(), 15, 0, 20, 20, 0, 0,
+                0);
+            check(none_ranges.size() == 1 && none_ranges[0].start == 1 &&
+                      none_ranges[0].end == 4 &&
+                      none_ranges[0].content == "ell" &&
+                      none_ranges[0].variant == 0,
+                  "GetBoundedRanges with no clipping returns intersecting characters");
+            const std::vector<BoundedRange> both_ranges = bounded_ranges(
+                client, destination, label_path.c_str(), 15, 0, 20, 20, 0, 3,
+                0);
+            check(both_ranges.size() == 1 && both_ranges[0].start == 2 &&
+                      both_ranges[0].end == 3 &&
+                      both_ranges[0].content == "l",
+                  "GetBoundedRanges with BOTH clipping retains fully contained characters");
         }
         bool cache_version_ok = false;
         check(property_u32(client, destination, kCachePath,
