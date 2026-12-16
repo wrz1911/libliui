@@ -279,9 +279,10 @@
   Popover 的 320px 宽/title+message+icon 浮层卡片绘制；
   IconButton 的 40px 尺寸/20px 图标/active+hover+focus 绘制；
   NumberInput 的 160×40 测量/2.5ms 格式/按钮 hover+focus 绘制；
+  Stepper 的三步/current=1、check+数字、连接线与标签绘制；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput 绘制）链接
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；

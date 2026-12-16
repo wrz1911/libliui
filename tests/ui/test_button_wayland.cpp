@@ -39,6 +39,7 @@
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/spinner.hpp"
+#include "libliui/ui/stepper.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
 #include "libliui/ui/text_area.hpp"
@@ -125,6 +126,8 @@ struct Results {
     bool icon_button_drawn = false;
     bool number_input_measured = false;
     bool number_input_drawn = false;
+    bool stepper_measured = false;
+    bool stepper_drawn = false;
 };
 
 } // namespace
@@ -778,6 +781,24 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{480.0f, 820.0f, 160.0f, 40.0f},
                 number_input)
                 .has_value();
+        const std::array<std::string_view, 3> step_labels{
+            "One", "Two", "Three"};
+        const ui::StepperDesc stepper{.labels = step_labels,
+                                      .current = 1};
+        auto measured_stepper = ui::measure_stepper(canvas, stepper);
+        results.stepper_measured =
+            measured_stepper.has_value() &&
+            measured_stepper->width > 0.0f &&
+            measured_stepper->height > 0.0f;
+        if (measured_stepper) {
+            results.stepper_drawn =
+                ui::draw_stepper(
+                    canvas,
+                    core::Rect{40.0f, 880.0f, measured_stepper->width,
+                               measured_stepper->height},
+                    stepper)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1099,6 +1120,14 @@ int main(int argc, char **argv) {
     }
     if (!results.number_input_drawn) {
         std::fprintf(stderr, "FAIL: number input draw\n");
+        ++failures;
+    }
+    if (!results.stepper_measured) {
+        std::fprintf(stderr, "FAIL: stepper measure\n");
+        ++failures;
+    }
+    if (!results.stepper_drawn) {
+        std::fprintf(stderr, "FAIL: stepper draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

@@ -35,6 +35,7 @@ headers:
   libliui/ui/skeleton.h
   libliui/ui/slider.h
   libliui/ui/spinner.h
+  libliui/ui/stepper.h
   libliui/ui/table.h
   libliui/ui/tabs.h
   libliui/ui/text_area.h
@@ -796,6 +797,16 @@ header libliui/ui/spinner.h
     field phase : float @byte=12
   typedef libliui_ui_spinner_desc = struct libliui_ui_spinner_desc
   function libliui_ui_spinner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_spinner_desc *, libliui_rect)
+header libliui/ui/stepper.h
+  struct libliui_ui_stepper_desc size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field labels : const char *const * @byte=8
+    field label_lengths : const uint32_t * @byte=16
+    field step_count : uint32_t @byte=24
+    field current : uint32_t @byte=28
+  typedef libliui_ui_stepper_desc = struct libliui_ui_stepper_desc
+  function libliui_ui_stepper_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_stepper_desc *, libliui_rect)
+  function libliui_ui_stepper_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_stepper_desc *, float *, float *)
 header libliui/ui/table.h
   struct libliui_ui_table_desc size=72 align=8
     field struct_size : uint32_t @byte=0

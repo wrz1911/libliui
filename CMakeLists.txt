@@ -402,6 +402,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/skeleton.cpp
     src/ui/public/slider.cpp
     src/ui/public/spinner.cpp
+    src/ui/public/stepper.cpp
     src/ui/public/table.cpp
     src/ui/public/tabs.cpp
     src/ui/public/text_area.cpp
