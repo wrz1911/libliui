@@ -294,6 +294,8 @@
   不含动作/关闭/事件；
 - [x] 公开 UI Icon 绘制子集：name/size/theme color、默认 20px；不含状态/
   交互；
+- [x] 公开 UI IconButton 子集：active/hover/pressed/focus/disabled、
+  icon_size 与默认 36px 尺寸；不含事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/

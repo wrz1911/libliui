@@ -213,6 +213,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-169 | 公开 UI Breadcrumb/Pagination 绘制子集：`libliui_ui_breadcrumb_*`、`libliui_ui_pagination_*` 与 C++26 `BreadcrumbDesc`/`PaginationDesc`；路径显示、翻页按钮、边界禁用、hover/focus；扩展 KWin 控件测试与 ABI 基线 | 完成导航显示绘制/测量；无点击/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-170 | 公开 UI Accordion 绘制子集：`libliui_ui_accordion_measure`/`draw` 与 C++26 `AccordionDesc`；折叠分组 expanded/disabled、chevron、hover/focused、显式换行正文；扩展 KWin 控件测试与 ABI 基线 | 完成折叠分组绘制/测量；无点击/动画/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-171 | 公开 UI Popover 绘制子集：`libliui_ui_popover_measure`/`draw` 与 C++26 `PopoverDesc`；title/message/icon、显式换行、width<=0 用 320px、ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责 | 完成浮层卡片绘制/测量；无定位/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-172 | 公开 UI IconButton 绘制子集：`libliui_ui_icon_button_measure`/`draw` 与 C++26 `IconButtonDesc`；active/hover/pressed/focus/disabled、可设 size/icon_size、默认 36/18px、圆角背景与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成图标按钮绘制/测量；无 tooltip/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

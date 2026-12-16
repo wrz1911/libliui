@@ -553,6 +553,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   360px 宽 ELEVATED/SURFACE_EDGE 卡片；不含动作按钮、关闭或事件语义。
 - 公开 Icon 只做绘制：内置图标 name、size（默认 20px）、theme color；
   不含状态/交互或无障碍语义。
+- 公开 IconButton 只做绘制：active/hover/pressed/focus/disabled、可设
+  size/icon_size（默认 36/18px）、圆角背景与焦点环；不含事件/无障碍语义；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；

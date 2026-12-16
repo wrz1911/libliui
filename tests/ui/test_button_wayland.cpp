@@ -22,6 +22,7 @@
 #include "libliui/ui/date_time_picker.hpp"
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/icon.hpp"
+#include "libliui/ui/icon_button.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/list.hpp"
 #include "libliui/ui/table.hpp"
@@ -119,6 +120,8 @@ struct Results {
     bool accordion_drawn = false;
     bool popover_measured = false;
     bool popover_drawn = false;
+    bool icon_button_measured = false;
+    bool icon_button_drawn = false;
 };
 
 } // namespace
@@ -732,6 +735,24 @@ int main(int argc, char **argv) {
                     popover)
                     .has_value();
         }
+        const ui::IconButtonDesc icon_button{
+            .icon = "search",
+            .state = ui::IconButtonState::hovered |
+                     ui::IconButtonState::focused,
+            .active = true,
+            .size = 40.0f,
+            .icon_size = 20.0f};
+        auto measured_icon_button =
+            ui::measure_icon_button(canvas, icon_button);
+        results.icon_button_measured =
+            measured_icon_button.has_value() &&
+            measured_icon_button->width == 40.0f &&
+            measured_icon_button->height == 40.0f;
+        results.icon_button_drawn =
+            ui::draw_icon_button(
+                canvas, core::Rect{760.0f, 920.0f, 40.0f, 40.0f},
+                icon_button)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -1037,6 +1058,14 @@ int main(int argc, char **argv) {
     }
     if (!results.popover_drawn) {
         std::fprintf(stderr, "FAIL: popover draw\n");
+        ++failures;
+    }
+    if (!results.icon_button_measured) {
+        std::fprintf(stderr, "FAIL: icon button measure\n");
+        ++failures;
+    }
+    if (!results.icon_button_drawn) {
+        std::fprintf(stderr, "FAIL: icon button draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
