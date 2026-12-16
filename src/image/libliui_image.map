@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_image_*;
+    local:
+        *;
+};

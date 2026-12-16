@@ -265,6 +265,8 @@
   `cmake --preset static`、`cmake --build --preset static`、
   `ctest --preset static`（33 项，多出 8 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
+- 可选 image 模块用 `--preset image`（29 项）或 `--preset image-static`
+  （39 项，含 image 共享/静态与静态消费测试）；详见第 22 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -675,3 +677,24 @@ Orca（本次验证版本 51.2），等待其注册到 accessibility bus 后，�
 `dbus-run-session`）；`ui.accessibility` 和
 `libliui_ui_atspi_bridge_test`（由 `tests/integration/atspi_bridge.sh` 运行）
 分别覆盖窗口节点与根父引用回归。
+
+## 22. 可选 PNG 图片模块（2026-12-17）
+
+```sh
+cmake --preset image
+cmake --build --preset image
+ctest --preset image              # 29/29
+
+cmake --preset image-static
+cmake --build --preset image-static
+ctest --preset image-static       # 39/39
+```
+
+- `image.c`/`image.cpp`：用 `tests/image/png-2x2.png`（RGBA8、含半透明和全透明
+  像素）验证 PNG 解码、预乘 RGBA8 输出、编码、解码回环、创建、尺寸限制、
+  非 PNG 格式、非法长度、空指针与 buffer 释放；
+- `image.static_c`/`image.static_cpp`：同一测试分别链接 `libliui_image_static`；
+- `image.abi_symbols`：精确比较 `libliui_image` 的 C 导出符号；
+  `image.abi_headers`：用 libclang 快照 `include/libliui/image/*.h`；
+- 依赖系统 libpng（动态链接）；`LIBLIUI_BUILD_IMAGE` 默认关闭，普通 dev/static
+  测试计数不受影响。

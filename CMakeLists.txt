@@ -55,6 +55,7 @@ if(NOT LIBLIUI_CPP26_LIBSTDCXX)
 endif()
 
 option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" OFF)
+option(LIBLIUI_BUILD_IMAGE "Build the optional PNG image module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -81,6 +82,9 @@ pkg_check_modules(UNIBREAK REQUIRED IMPORTED_TARGET libunibreak>=7.0)
 pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi>=1.0)
 pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(VULKAN REQUIRED IMPORTED_TARGET vulkan)
+if(LIBLIUI_BUILD_IMAGE)
+    pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng>=1.6)
+endif()
 
 include(cmake/WaylandProtocols.cmake)
 include(cmake/Shaders.cmake)
@@ -407,6 +411,47 @@ target_link_libraries(libliui_ui_atspi
     PUBLIC libliui_ui_internal
     PRIVATE PkgConfig::SYSTEMD Threads::Threads)
 
+if(LIBLIUI_BUILD_IMAGE)
+    add_library(libliui_image SHARED src/image/image.cpp)
+    add_library(libliui::image ALIAS libliui_image)
+    set_target_properties(libliui_image PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME image
+        OUTPUT_NAME libliui_image
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_image PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_image PRIVATE LIBLIUI_IMAGE_BUILD=1)
+    target_include_directories(libliui_image
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_image PRIVATE PkgConfig::PNG)
+    target_link_options(libliui_image PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/image/libliui_image.map")
+    set_property(TARGET libliui_image APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/image/libliui_image.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_image_static STATIC src/image/image.cpp)
+        add_library(libliui::image_static ALIAS libliui_image_static)
+        set_target_properties(libliui_image_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME image_static
+            OUTPUT_NAME libliui_image
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_image_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_image_static PRIVATE LIBLIUI_IMAGE_BUILD=1)
+        target_include_directories(libliui_image_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_image_static PUBLIC PkgConfig::PNG)
+    endif()
+endif()
+
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
     libliui_ui_internal libliui_ui_atspi Threads::Threads)
@@ -426,6 +471,12 @@ target_link_libraries(libliui_ui_public_demo PRIVATE
     libliui_ui libliui_core Threads::Threads)
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui)
+if(LIBLIUI_BUILD_IMAGE)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image_static)
+    endif()
+endif()
 if(LIBLIUI_BUILD_STATIC)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_core_static libliui_ui_static)
 endif()
@@ -483,6 +534,16 @@ if(LIBLIUI_BUILD_STATIC)
     configure_file(cmake/libliui_ui_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_static.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_static.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+endif()
+if(LIBLIUI_BUILD_IMAGE)
+    configure_file(cmake/libliui_image.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_image.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_image.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_image_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_image_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_image_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
 endif()
 
 include(CTest)

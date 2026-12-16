@@ -21,11 +21,13 @@ include/libliui/core/*.h      稳定 C ABI（可被 C/C++ 引用）
 include/libliui/core/*.hpp    C++26 封装
 include/libliui/ui/*.h        UI 层稳定 C ABI
 include/libliui/ui/*.hpp      UI 层 C++26 封装
+include/libliui/image/*.h     可选 image 模块稳定 C ABI
+include/libliui/image/*.hpp   可选 image 模块 C++26 封装
 ```
 
-`libliui_core` 与 `libliui_ui` 的 C ABI 前缀分别为 `libliui_core_` 和
-`libliui_ui_`；共享基础类型使用 `libliui_` 前缀。C ABI 函数使用
-`extern "C"` 和明确的导出宏。
+`libliui_core`、`libliui_ui` 与可选 `libliui_image` 的 C ABI 前缀分别为
+`libliui_core_`、`libliui_ui_` 和 `libliui_image_`；共享基础类型使用
+`libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
 
@@ -189,7 +191,8 @@ libliui_core_canvas_measure_text
 libliui_core_canvas_draw_icon
 ```
 
-- Linux 共享库使用版本脚本只导出各自前缀符号（`libliui_core_*`/`libliui_ui_*`）；
+- Linux 共享库使用版本脚本只导出各自前缀符号
+  （`libliui_core_*`/`libliui_ui_*`/`libliui_image_*`）；
 - `core.abi_symbols` 将共享库动态导出符号与
   [`tests/core/expected_core_abi.txt`](../tests/core/expected_core_abi.txt)
   排序基线精确比较；增删公共符号必须同步更新该基线并在本文件登记；
@@ -202,6 +205,10 @@ libliui_core_canvas_draw_icon
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
   比较；当前公开内容为 C ABI 本地化/主题/布局接口与 `C++26` 封装；
+- `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
+  `image.abi_symbols`/`image.abi_headers` 分别比较
+  [`tests/image/expected_image_abi.txt`](../tests/image/expected_image_abi.txt)
+  与 [`tests/image/expected_image_abi_headers.txt`](../tests/image/expected_image_abi_headers.txt)；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
   `struct_size`）；Window/Canvas/输入事件的 C++26 封装为
@@ -211,8 +218,11 @@ libliui_core_canvas_draw_icon
   `PasteEvent`、`Cursor`，以及公开 UI 的 `Locale`、`Catalog`、
   `MessageArgument`、`Theme`，以及布局 `LayoutSize`、`LayoutInsets`、
   `LayoutItem`、`LayoutFlowOptions`、`LayoutGridOptions`、`LayoutBreakpoints`、
-  `LayoutResult` 与对应枚举；
+  `LayoutResult` 与对应枚举，以及可选 image 的 `libliui::image::Image`；
   底层仍调用 C ABI；
+- `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
+  move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
+  解码/编码像素固定为 8 位预乘 RGBA8；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

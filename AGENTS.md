@@ -744,6 +744,16 @@
   避免公开 UI 目标引入 FreeType/Painter 链接依赖。新增
   `ui.layout_c`/`ui.layout_cpp`、`ui.static_layout_c`/
   `ui.static_layout_cpp`，ABI 符号/头快照更新。CTest dev 25、static 33。
+- 2026-12-17：可选 image 模块（PNG 子集）：新增 `LIBLIUI_BUILD_IMAGE`
+  （默认关闭）与独立 `libliui_image`/`libliui_image_static` target，
+  公开 `include/libliui/image/image.h`/`image.hpp`；PNG 解码/编码使用系统
+  libpng 简化内存 API，像素为预乘 RGBA8，单边 8192、总像素 32Mi 限制；
+  C ABI 提供 decode/encode/create/destroy/pixels/result_message，C++26
+  `Image` 为 move-only。新增 `image`/`image-static` 预设、`image.c`/
+  `image.cpp`、静态测试、`image.abi_symbols`/`image.abi_headers`；PNG 编解码
+  alpha 语义沿用 Lyren `gfx/image.cpp` 并更新 PROVENANCE/NOTICE/
+  LYREN-EXTRACT 与 libpng 许可证登记。CTest：dev 25、static 33、image 29、
+  image-static 39。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1172,6 +1182,16 @@
     `layout.cpp` 实际只用 `Rect`/`Size` 和回调类型，故将其与 `Rect`
     定义拆到不依赖 Painter 的头，再编入 `libliui_ui`；这保持了
     `libliui_core` 的渲染依赖与公开 UI 的几何 API 边界清晰。
+- 补充（Round 87，可选 image 模块经验）：
+  - libpng 的简化内存 API（`png_image_begin_read_from_memory`/
+    `png_image_finish_read`、`png_image_write_to_memory`）能覆盖 PNG 的全部
+    color type/bit depth/interlace 解码与 RGBA 编码，避免引入手工 `setjmp`
+    和逐行回调；但输出 alpha 是直通值，模块仍按 Lyren 语义自行预乘，编码前
+    反预乘。libpng 许可为 libpng-2.0，系统动态链接，许可证副本单独保存。
+  - `libliui_image` 不链接 `libliui_core`/`libliui_ui`，并自带结果消息函数和
+    `Error` 类型，避免可选模块把 GUI 核心拖入最小消费工程；这验证了
+    `LIBLIUI_BUILD_IMAGE` 关闭时 core/ui/ABI 不受影响、开启时独立静态归档的
+    模块边界。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

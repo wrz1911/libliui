@@ -1,5 +1,7 @@
 build/
 build-static/
+build-image/
+build-image-static/
 cmake-build-*/
 compile_commands.json
 .cache/

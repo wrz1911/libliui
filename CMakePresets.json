@@ -30,6 +30,33 @@
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
+    },
+    {
+      "name": "image",
+      "displayName": "libliui development with optional PNG image module (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-image",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_IMAGE": "ON"
+      }
+    },
+    {
+      "name": "image-static",
+      "displayName": "libliui development with PNG image module and optional static archives (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-image-static",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_IMAGE": "ON",
+        "LIBLIUI_BUILD_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -40,6 +67,14 @@
     {
       "name": "static",
       "configurePreset": "static"
+    },
+    {
+      "name": "image",
+      "configurePreset": "image"
+    },
+    {
+      "name": "image-static",
+      "configurePreset": "image-static"
     }
   ],
   "testPresets": [
@@ -53,6 +88,20 @@
     {
       "name": "static",
       "configurePreset": "static",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "image",
+      "configurePreset": "image",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "image-static",
+      "configurePreset": "image-static",
       "output": {
         "outputOnFailure": true
       }

@@ -159,6 +159,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-115 | 公开 UI 主题与 demo：`libliui_ui_theme` 不透明值对象（light/dark/high_contrast）+颜色/度量 token 访问器，C++26 move-only `Theme`；新增 `libliui_ui_public_demo`，只用公开 core Canvas 与公开 UI Theme/Locale 绘制，点击切换主题 | 公开 UI 主题子集可复用，demo 验证跨库组合；控件/布局 C ABI、公开 UI Canvas 与内部 UI 完整公开化仍待后续；A-22/B-17、B-112 |
 | B-116 | 真实屏幕阅读器端到端：语义树新增 `AccessibleRole::window` + active 状态，`Ui::accessibility_window` 生成窗口节点并作为本帧控件 parent；AT-SPI application root 的 `GetParent` 指向 `org.a11y.atspi.Registry` 的 desktop 根；预览声明窗口节点；Orca 51.2 的 `PresentTitle`/flat-review `SayAll` 验证并新增 `tests/integration/orca_screen_reader.sh` | 补齐真实 Orca 读取链路；headless 会话无 speech-dispatcher 音频输出，验证的是 Orca 生成的语音输出文本与 AT-SPI 读取；A-22/B-17 |
 | B-117 | 公开 UI 纯几何布局 API：`include/libliui/ui/layout.h`/`layout.hpp` 暴露 flow/grid、宽度分类、浮层定位、像素吸附、重叠判定与最小命中目标；item/options/breakpoints/result 带 `struct_size`，flow/grid 使用调用方矩形数组输出；C++26 以 `std::expected` 与 `LayoutItem` 等类型适配；公开 UI 目标编入内部纯几何 `layout.cpp`，`Rect` 移到不依赖 Painter 的 `ui/types.hpp`；新增共享/静态布局测试与 ABI 快照 | 公开布局子集可独立使用且不拉入渲染/字体依赖；公开控件 API、公开 UI Canvas 与可选模块仍待后续；A-22/B-17、B-112、B-115 |
+| B-118 | 可选图片模块：新增 `LIBLIUI_BUILD_IMAGE`（默认关闭）与独立 `libliui_image`/`libliui_image_static` target，API 提供 PNG 解码/编码、预乘 RGBA8 像素访问、创建/销毁与 buffer 释放；PNG 编解码基于 Lyren `gfx/image.cpp` 的 alpha 语义，改用系统 libpng 简化内存 API；单边 8192、总像素 32Mi 限制；C++26 `Image` move-only 封装；新增 `image`/`image-static` 预设、`image.abi_*` 基线和 PNG 测试 | 建立首个按 target 拆分的可选模块与静态支持；JPEG/WebP/GIF、图标/媒体/网络模块与 GPU 纹理上传仍待后续；A-22/B-17、B-112、B-113 |
 
 ## 3. 继承自 Lyren
 

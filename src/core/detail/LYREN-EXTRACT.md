@@ -49,8 +49,12 @@
 - 去掉对 Lyren `sys/config.hpp` 的依赖，`GpuChoice` 改为本层定义；
 - `LIBLIUI_VALIDATION` 替代 `LYREN_VALIDATION`，应用名改为 `libliui`；
 - 无可用 Vulkan 1.3 设备时抛异常而不是 `std::exit`；
-- 图像编解码实现不提取；`gfx/image_support.cpp` 是本项目按 `gfx::Image` 接口
-  写的纯缩放实现，供字形图集使用。
+- 图像编解码实现最初不提取；2026-12-17 起从同一 Lyren 提交的
+  `src/gfx/image.cpp` 提取 PNG 编解码所需的 alpha 预乘/反预乘语义到可选模块
+  [`src/image/image.cpp`](../../image/image.cpp)，改用 libpng 简化内存 API，
+  仅支持 PNG；JPEG/WebP/GIF、裁剪、缩放、调色板与封面取色未提取。
+  `gfx/image_support.cpp` 仍是本项目按 `gfx::Image` 接口写的纯缩放实现，供
+  字形图集使用。
 
 ### 文本（`text/`）
 
@@ -101,7 +105,10 @@
   Lyren 的自研 epoll `Loop`；
 - `core/system_appearance.hpp/.cpp`：基于 sd-bus 读取 XDG portal Settings
   的本项目实现（reduced-motion/contrast）；
-- `gfx/image_support.cpp`：仅实现字形缩放所需的 `downscale`；
+- `gfx/image_support.cpp`：仅实现字形缩放所需的 `downscale`;
+- `src/image/image.cpp`：可选 `libliui_image` 模块的 PNG 编解码实现，基于
+  Lyren `src/gfx/image.cpp` 的 PNG alpha 语义改用 libpng 简化内存 API，
+  C ABI/C++26 封装和错误映射为本项目新增；
 - `ui/types.hpp/.cpp`：从 Lyren 类型拆分并实现的通用 `Color`/`TextStyle` 类型。
 - `text/grapheme.hpp/.cpp`：本项目新增的 UAX #29 grapheme cluster 分段，
   使用系统 libunibreak；
@@ -116,7 +123,7 @@
 ## 未提取内容
 
 Lyren 的六套主题/TOML 主题加载、`core/i18n.*` 完整应用词库、
-`ui/shortcuts.*` 应用动作表、图片解码、音频/PipeWire、网络/provider、
+`ui/shortcuts.*` 应用动作表、JPEG/WebP/GIF 图片解码、音频/PipeWire、网络/provider、
 `app/view`、`app/model`、播放器应用外壳均未进入本次提取；UI 通用层的提取见
 [`src/ui/detail/LYREN-EXTRACT.md`](../../ui/detail/LYREN-EXTRACT.md)。后续导入
 时必须逐项补充本记录、`NOTICE.md`、`docs/PROVENANCE.md` 和依赖许可。

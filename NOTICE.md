@@ -22,7 +22,10 @@ Wayland/Vulkan/文本/即时模式 UI 实现：
 版权、来源提交和许可位置；本项目没有隐藏这些来源。
 
 提取时没有导入 Lyren 的音频/网络/播放器、应用外壳、音乐专用主题/歌词/
-歌单、六套主题与 TOML 主题加载、应用词库和 shortcut 动作表。通用 SVG 图标
+歌单、六套主题与 TOML 主题加载、应用词库和 shortcut 动作表。图片编解码器
+最初未提取，当前可选 `libliui_image` 模块仅从 Lyren `src/gfx/image.cpp`
+提取 PNG alpha 预乘/反预乘语义，改用系统 libpng；JPEG/WebP/GIF 仍未导入。
+通用 SVG 图标
 集和 nanosvg 已作为单独登记的资产/依赖导入，见下文。Lyren 的 MIT 版权和
 许可证始终归 huxint 所有；`libliui` 不是 Lyren 官方分支，也不代表原作者对
 本项目背书。
@@ -91,6 +94,7 @@ Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/frib
 | libfontconfig | `fontconfig` | HPND AND Unicode-DFS-2016 |
 | libvulkan | `vulkan-icd-loader` | Apache-2.0 |
 | libsystemd | `systemd-libs` | LGPL-2.1-or-later、CC0-1.0、GPL-2.0-or-later WITH Linux-syscall-note |
+| libpng | `libpng`（可选 `libliui_image`） | libpng-2.0（见 [`licenses/libpng-2.0.txt`](licenses/libpng-2.0.txt)） |
 | libstdc++ | `libstdc++` | GPL-3.0-or-later WITH GCC-exception-3.1、GFDL-1.3-or-later |
 | libc | `glibc` | GPL-2.0-or-later、LGPL-2.1-or-later |
 

@@ -39,10 +39,10 @@
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
-| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*` 与 `ui.abi_*`） |
+| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*` 与 `image.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image、icons、media、player、network 等，可按需编译 |
+| 可选模块 | image（PNG 已提供）、icons、media、player、network 等，可按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
 
 ## 当前实现（0.1.0）
@@ -111,6 +111,8 @@
   仅用公开 core Canvas 与公开 UI Theme/Locale 绘制，点击按钮切换亮暗主题；
 - 公开 UI 纯几何布局 API：`flow`、`grid`、宽度分类、浮层定位、像素吸附、
   重叠判定和最小命中目标，含 C ABI 与 C++26 封装；
+- 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
+  target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
 - 尚未完成：`libliui_ui` 其余控件公开 API/ABI、
   可选模块、Windows。
 
@@ -258,6 +260,18 @@ ctest --preset dev
 cmake --preset static
 cmake --build --preset static
 ctest --preset static
+```
+
+可选 PNG 图片模块（默认关闭；`image-static` 同时检验共享/静态归档）：
+
+```sh
+cmake --preset image
+cmake --build --preset image
+ctest --preset image
+
+cmake --preset image-static
+cmake --build --preset image-static
+ctest --preset image-static
 ```
 
 运行时缩放集成测试（KWin 虚拟输出 + 外部 `kscreen-doctor`，不注册进 CTest）：

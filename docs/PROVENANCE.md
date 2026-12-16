@@ -36,6 +36,8 @@
   `Theme`；
 - 通用图标集（Lyren `assets/icons` 的 ISC 子集）、`text/icons` 和 vendored
   `nanosvg`（zlib 风格许可）；
+- 可选 `libliui_image` 模块的 PNG alpha 预乘/反预乘语义（Lyren
+  `src/gfx/image.cpp`；改用 libpng 简化内存 API，仅 PNG）；
 - `shaders/ui.vert`、`ui.frag`、`prim.glsl`；
 - `cmake/Shaders.cmake`、`cmake/WaylandProtocols.cmake`；
 - `protocols/wlr-layer-shell-unstable-v1.xml`（该 XML 自身版权为 Drew DeVault，
@@ -47,8 +49,9 @@
 [`src/ui/detail/LYREN-EXTRACT.md`](../src/ui/detail/LYREN-EXTRACT.md)。主要修改为：
 
 - `lyren` 命名空间/注释改为 `libliui`，保持内部 include 路径；
-- 图片编解码器、音乐主题、歌词/歌单/账号、应用外壳不导入；通用图标资源与
-  nanosvg 作为单独许可登记的资产/依赖导入；
+- 图片编解码器最初不导入；2026-12-17 起可选 `libliui_image` 模块提取 Lyren
+  PNG 子集，JPEG/WebP/GIF、音频和播放器仍未导入；通用图标资源与 nanosvg
+  作为单独许可登记的资产/依赖导入；
 - 六套主题、TOML 主题加载、封面取色、舞台/歌词配色字段没有导入；`Theme`
   按 Lyren API 重写为通用版本，只保留 Paper/Obsidian；
 - 控件内置的 `More`/`Close`/`Cancel` 标签暂用英文文本；Lyren 的完整
@@ -99,8 +102,8 @@ Lyren 的事件循环是自研 epoll 实现，`libliui` 按用户要求改用 sy
   封面感知取色与歌词/桌面歌词专用配色；
 - 音乐专用快捷键枚举、`lyrics` 字体角色、播放器舞台/歌词/歌单界面；
 - 音频/视频解码、音频输出、网络平台适配、本地音乐库、MPRIS、托盘等；
-- `app/view`、`app/model` 和播放器应用外壳；图标资源与图片编解码器也不在
-  当前提取范围。
+- `app/view`、`app/model` 和播放器应用外壳；图标资源已提取通用子集，图片
+  编解码器当前仅在可选 `libliui_image` 模块中提取 PNG 子集。
 
 GUI 核心只保留两套通用主题（Light = Paper、Dark = Obsidian）和通用控件；
 播放器相关模块另行设计成可选编译模块。音频/视频/播放器等模块的源码、许可证

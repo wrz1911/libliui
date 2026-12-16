@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_image_static
+Description: libliui optional PNG image static archive (system libraries remain dynamic)
+Version: @PROJECT_VERSION@
+Requires: libpng
+Libs: ${libdir}/liblibliui_image.a -lstdc++ -lm
+Cflags: -I${includedir}

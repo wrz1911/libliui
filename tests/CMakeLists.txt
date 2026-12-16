@@ -1,2 +1,5 @@
 add_subdirectory(core)
 add_subdirectory(ui)
+if(LIBLIUI_BUILD_IMAGE)
+    add_subdirectory(image)
+endif()

@@ -322,7 +322,10 @@
   选择/fallback、catalog 创建/load/add/translate/MessageFormat/数字/日期
   格式化、结果码与分配字符串释放；C++26 `Locale`/`Catalog`/MessageArgument
   封装以 `std::expected` 返回结果；`Ui` 后续可直接接入同一 catalog；
-- [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
+- [x] 可选图片模块：`libliui_image` 独立 target 提供 PNG 解码/编码、预乘
+  RGBA8 像素访问与 C ABI/C++26 封装；`LIBLIUI_BUILD_IMAGE` 默认关闭，
+  `image`/`image-static` 预设覆盖共享与静态；
+- [ ] 图标/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout 测试
