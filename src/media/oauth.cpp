@@ -1629,3 +1629,139 @@ libliui_media_oauth_run_flow(
         return fail(LIBLIUI_RESULT_INTERNAL);
     }
 }
+
+extern "C" libliui_result
+libliui_media_oauth_token_to_json(
+    const libliui_media_oauth_token *token, char **out_json,
+    std::uint32_t *out_length) {
+    if (token == nullptr || out_json == nullptr ||
+        out_length == nullptr ||
+        token->struct_size < sizeof(*token)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_json = nullptr;
+    *out_length = 0;
+    const std::string_view access =
+        text_view(token->access_token, token->access_token_length);
+    const std::string_view type =
+        text_view(token->token_type, token->token_type_length);
+    const std::string_view refresh =
+        text_view(token->refresh_token, token->refresh_token_length);
+    const std::string_view scope =
+        text_view(token->scope, token->scope_length);
+    const std::string_view id =
+        text_view(token->id_token, token->id_token_length);
+    if ((token->access_token == nullptr &&
+         token->access_token_length != 0) ||
+        (token->token_type == nullptr && token->token_type_length != 0) ||
+        (token->refresh_token == nullptr &&
+         token->refresh_token_length != 0) ||
+        (token->scope == nullptr && token->scope_length != 0) ||
+        (token->id_token == nullptr && token->id_token_length != 0)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const auto escape = [](std::string &out, std::string_view value) {
+            static constexpr char hex[] = "0123456789abcdef";
+            out.push_back('"');
+            for (const unsigned char ch : value) {
+                switch (ch) {
+                    case '"':
+                        out += "\\\"";
+                        break;
+                    case '\\':
+                        out += "\\\\";
+                        break;
+                    case '\b':
+                        out += "\\b";
+                        break;
+                    case '\f':
+                        out += "\\f";
+                        break;
+                    case '\n':
+                        out += "\\n";
+                        break;
+                    case '\r':
+                        out += "\\r";
+                        break;
+                    case '\t':
+                        out += "\\t";
+                        break;
+                    default:
+                        if (ch < 0x20u) {
+                            out += "\\u00";
+                            out.push_back(hex[ch >> 4]);
+                            out.push_back(hex[ch & 0x0f]);
+                        } else {
+                            out.push_back(static_cast<char>(ch));
+                        }
+                        break;
+                }
+            }
+            out.push_back('"');
+        };
+        std::string json;
+        json.reserve(256 + access.size() + type.size() + refresh.size() +
+                     scope.size() + id.size());
+        json += "{\"access_token\":";
+        escape(json, access);
+        json += ",\"token_type\":";
+        escape(json, type);
+        json += ",\"refresh_token\":";
+        escape(json, refresh);
+        json += ",\"scope\":";
+        escape(json, scope);
+        json += ",\"id_token\":";
+        escape(json, id);
+        if (token->has_expires_in) {
+            json += ",\"expires_in\":";
+            json += std::to_string(token->expires_in);
+        }
+        json.push_back('}');
+        if (json.size() > max_uint32) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        auto *buffer = static_cast<char *>(std::malloc(json.size() + 1));
+        if (buffer == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        std::memcpy(buffer, json.data(), json.size());
+        buffer[json.size()] = '\0';
+        *out_json = buffer;
+        *out_length = static_cast<std::uint32_t>(json.size());
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_media_oauth_token_from_json(
+    const char *json, std::uint32_t json_length,
+    libliui_media_oauth_token *out_token) {
+    if (json == nullptr || json_length == 0 || out_token == nullptr ||
+        out_token->struct_size < sizeof(*out_token) ||
+        std::memchr(json, '\0', json_length) != nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    clear_token(*out_token);
+    try {
+        const std::string_view body(json, json_length);
+        TokenFields fields;
+        if (!Json(body).parse_token(fields)) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        return fill_token(fields, out_token);
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_media_oauth_json_destroy(char *json) {
+    std::free(json);
+}

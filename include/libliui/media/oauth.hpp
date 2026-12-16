@@ -511,4 +511,77 @@ run_oauth_flow(const OAuthFlowRequest &request) {
     return out;
 }
 
+namespace detail {
+inline libliui_media_oauth_token
+oauth_token_to_public(const OAuthToken &token) {
+    libliui_media_oauth_token out{};
+    out.struct_size = sizeof(out);
+    out.access_token = token.access_token.empty()
+                           ? nullptr
+                           : const_cast<char *>(token.access_token.data());
+    out.access_token_length =
+        static_cast<std::uint32_t>(token.access_token.size());
+    out.token_type = token.token_type.empty()
+                         ? nullptr
+                         : const_cast<char *>(token.token_type.data());
+    out.token_type_length =
+        static_cast<std::uint32_t>(token.token_type.size());
+    out.refresh_token = token.refresh_token.empty()
+                            ? nullptr
+                            : const_cast<char *>(token.refresh_token.data());
+    out.refresh_token_length =
+        static_cast<std::uint32_t>(token.refresh_token.size());
+    out.scope = token.scope.empty()
+                    ? nullptr
+                    : const_cast<char *>(token.scope.data());
+    out.scope_length = static_cast<std::uint32_t>(token.scope.size());
+    out.id_token = token.id_token.empty()
+                       ? nullptr
+                       : const_cast<char *>(token.id_token.data());
+    out.id_token_length =
+        static_cast<std::uint32_t>(token.id_token.size());
+    out.expires_in = token.expires_in;
+    out.has_expires_in = token.has_expires_in;
+    return out;
+}
+} // namespace detail
+
+inline std::expected<std::string, Error>
+token_to_json(const OAuthToken &token) {
+    const auto public_token = detail::oauth_token_to_public(token);
+    char *json = nullptr;
+    std::uint32_t length = 0;
+    const libliui_result result = libliui_media_oauth_token_to_json(
+        &public_token, &json, &length);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    std::string output;
+    if (json != nullptr && length != 0) {
+        output.assign(json, length);
+    }
+    libliui_media_oauth_json_destroy(json);
+    return output;
+}
+
+inline std::expected<OAuthToken, Error>
+token_from_json(std::string_view json) {
+    if (json.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    libliui_media_oauth_token public_token{};
+    public_token.struct_size = sizeof(public_token);
+    const libliui_result result = libliui_media_oauth_token_from_json(
+        json.data(), static_cast<std::uint32_t>(json.size()),
+        &public_token);
+    if (result != LIBLIUI_RESULT_OK) {
+        libliui_media_oauth_token_destroy(&public_token);
+        return std::unexpected(make_error(result));
+    }
+    OAuthToken output = detail::oauth_token_from_public(public_token);
+    libliui_media_oauth_token_destroy(&public_token);
+    return output;
+}
+
 } // namespace libliui::media

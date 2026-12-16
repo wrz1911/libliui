@@ -358,6 +358,26 @@ int main() {
                   token->has_expires_in,
               "token fields");
     }
+    if (token) {
+        const auto json = libliui::media::token_to_json(*token);
+        check(json.has_value(), "token json");
+        if (json) {
+            check(json->find("\"access_token\":\"access-1\"") !=
+                          std::string::npos &&
+                      json->find("\"expires_in\":3600") !=
+                          std::string::npos,
+                  "token json fields");
+            const auto parsed = libliui::media::token_from_json(*json);
+            check(parsed.has_value() &&
+                      parsed->access_token == "access-1" &&
+                      parsed->refresh_token == "refresh-1" &&
+                      parsed->expires_in == 3600 &&
+                      parsed->has_expires_in,
+                  "token json round trip");
+        }
+        check(!libliui::media::token_from_json("{").has_value(),
+              "invalid token json rejected");
+    }
     std::string request = server.last_request();
     check(request.find("grant_type=authorization_code") !=
                   std::string::npos &&

@@ -367,6 +367,7 @@ libliui_core_canvas_draw_icon
   `authorization_url`、`exchange_code`、`refresh_token`、`OAuthLoopback`、
   `OAuthLoopbackResult`、`generate_state`、`open_browser`、`state_equal`，
   `OAuthOpenBrowserCallback`、`OAuthFlowRequest`、`run_oauth_flow`，
+  `token_to_json`、`token_from_json`、
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -574,6 +575,8 @@ libliui_core_canvas_draw_icon
   `LIBLIUI_RESULT_UNSUPPORTED`；`state_equal` 对等长字节做常量时间比较；
   `run_flow` 接收可注入的 open 回调，回调拒绝/授权错误或 state 不匹配返回
   `INVALID_STATE`，等待超时返回 `PLATFORM`；
+  `token_to_json` 返回模块分配的 JSON（由 `json_destroy` 释放）；
+  `token_from_json` 接受同一形状并拒绝 malformed JSON；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

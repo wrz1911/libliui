@@ -242,6 +242,7 @@ header libliui/media/oauth.h
   typedef libliui_media_oauth_token = struct libliui_media_oauth_token
   function libliui_media_oauth_authorize_url : libliui_result (const libliui_media_oauth_authorize_request *, char **, uint32_t *)
   function libliui_media_oauth_exchange_code : libliui_result (const libliui_media_oauth_code_request *, libliui_media_oauth_token *)
+  function libliui_media_oauth_json_destroy : void (char *)
   function libliui_media_oauth_loopback_create : libliui_result (libliui_media_oauth_loopback **)
   function libliui_media_oauth_loopback_destroy : void (libliui_media_oauth_loopback *)
   function libliui_media_oauth_loopback_redirect_uri : libliui_result (const libliui_media_oauth_loopback *, char **, uint32_t *)
@@ -255,6 +256,8 @@ header libliui/media/oauth.h
   function libliui_media_oauth_state_equal : _Bool (const char *, uint32_t, const char *, uint32_t)
   function libliui_media_oauth_state_generate : libliui_result (char *)
   function libliui_media_oauth_token_destroy : void (libliui_media_oauth_token *)
+  function libliui_media_oauth_token_from_json : libliui_result (const char *, uint32_t, libliui_media_oauth_token *)
+  function libliui_media_oauth_token_to_json : libliui_result (const libliui_media_oauth_token *, char **, uint32_t *)
   function libliui_media_oauth_url_destroy : void (char *)
 header libliui/media/player.h
   enum libliui_media_player_repeat underlying=unsigned int size=4 align=4

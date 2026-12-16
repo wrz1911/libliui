@@ -217,6 +217,19 @@ libliui_media_oauth_run_flow(
     const libliui_media_oauth_flow_request *request,
     libliui_media_oauth_token *out_token);
 
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_token_to_json(
+    const libliui_media_oauth_token *token, char **out_json,
+    uint32_t *out_length);
+
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_token_from_json(
+    const char *json, uint32_t json_length,
+    libliui_media_oauth_token *out_token);
+
+LIBLIUI_MEDIA_OAUTH_API void
+libliui_media_oauth_json_destroy(char *json);
+
 #ifdef __cplusplus
 }
 #endif

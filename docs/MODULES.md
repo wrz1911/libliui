@@ -370,7 +370,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   refresh token；使用 `libliui_net` 发送 form POST；提供 127.0.0.1:0
   loopback 回调监听与 state 生成；`open_browser` 通过 `xdg-open` 启动 URL，
   `state_equal` 做常量时间比较；`run_flow` 串起 PKCE/state、loopback、授权
-  URL、浏览器回调、state 校验与换码；不保存令牌或做 OAuth discovery；
+  URL、浏览器回调、state 校验与换码；`token_to_json`/`token_from_json`
+  序列化 token；不做账号绑定/自动刷新或 OAuth discovery；
 - 安全边界：`run_flow` 校验 state 与回调错误；浏览器行为、令牌存储与刷新
   策略由调用方负责；公共客户端不应嵌入 client_secret；PKCE S256 强制；
 - 依赖：`libliui_media_core`、`libliui_net`（libcurl）；共享与静态 target；
