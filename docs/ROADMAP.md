@@ -303,6 +303,8 @@
 - [x] 公开 UI Breadcrumb/Pagination 子集：路径显示与页导航绘制；不含事件；
 - [x] 公开 UI Accordion 子集：折叠分组、展开/禁用、hover/focus 与正文
   测量；不含事件；
+- [x] 公开 UI Popover 子集：title/message/icon 浮层卡片；不含定位/箭头/
+  关闭事件；
 - [x] 可选 `libliui_ui_calendar`：tyme 桥接、农历/四柱/刻柱/先天候选、
   公历/独立农历月网格、黄历日数据与卡片、九宫八卦扩展计算钩子；
   `calendar`/`calendar-static` 预设（需要 tyme）；

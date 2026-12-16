@@ -24,6 +24,7 @@ headers:
   libliui/ui/menu.h
   libliui/ui/pagination.h
   libliui/ui/pillar_strip.h
+  libliui/ui/popover.h
   libliui/ui/progress.h
   libliui/ui/radio.h
   libliui/ui/scrollbar.h
@@ -614,6 +615,19 @@ header libliui/ui/pillar_strip.h
   typedef libliui_ui_pillar_strip_desc = struct libliui_ui_pillar_strip_desc
   function libliui_ui_pillar_strip_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_pillar_strip_desc *, libliui_rect)
   function libliui_ui_pillar_strip_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_pillar_strip_desc *, float *, float *)
+header libliui/ui/popover.h
+  struct libliui_ui_popover_desc size=56 align=8
+    field struct_size : uint32_t @byte=0
+    field title : const char * @byte=8
+    field title_length : uint32_t @byte=16
+    field message : const char * @byte=24
+    field message_length : uint32_t @byte=32
+    field icon : const char * @byte=40
+    field icon_length : uint32_t @byte=48
+    field width : float @byte=52
+  typedef libliui_ui_popover_desc = struct libliui_ui_popover_desc
+  function libliui_ui_popover_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_popover_desc *, libliui_rect)
+  function libliui_ui_popover_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_popover_desc *, float *, float *)
 header libliui/ui/progress.h
   enum libliui_ui_progress_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_PROGRESS_STATE_NONE = 0

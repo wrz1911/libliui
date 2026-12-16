@@ -28,6 +28,7 @@
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/pillar_strip.hpp"
 #include "libliui/ui/pagination.hpp"
+#include "libliui/ui/popover.hpp"
 #include "libliui/ui/segmented.hpp"
 #include "libliui/ui/progress.hpp"
 #include "libliui/ui/scrollbar.hpp"
@@ -116,6 +117,8 @@ struct Results {
     bool pagination_drawn = false;
     bool accordion_measured = false;
     bool accordion_drawn = false;
+    bool popover_measured = false;
+    bool popover_drawn = false;
 };
 
 } // namespace
@@ -711,6 +714,24 @@ int main(int argc, char **argv) {
                     accordion)
                     .has_value();
         }
+        const ui::PopoverDesc popover{.title = "Details",
+                                      .message = "Line one\nLine two",
+                                      .icon = "info",
+                                      .width = 320.0f};
+        auto measured_popover = ui::measure_popover(canvas, popover);
+        results.popover_measured =
+            measured_popover.has_value() &&
+            measured_popover->width == 320.0f &&
+            measured_popover->height > 0.0f;
+        if (measured_popover) {
+            results.popover_drawn =
+                ui::draw_popover(
+                    canvas,
+                    core::Rect{620.0f, 220.0f, measured_popover->width,
+                               measured_popover->height},
+                    popover)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1008,6 +1029,14 @@ int main(int argc, char **argv) {
     }
     if (!results.accordion_drawn) {
         std::fprintf(stderr, "FAIL: accordion draw\n");
+        ++failures;
+    }
+    if (!results.popover_measured) {
+        std::fprintf(stderr, "FAIL: popover measure\n");
+        ++failures;
+    }
+    if (!results.popover_drawn) {
+        std::fprintf(stderr, "FAIL: popover draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

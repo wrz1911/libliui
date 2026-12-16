@@ -212,6 +212,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-168 | 公开 UI Table 绘制子集：`libliui_ui_table_measure`/`draw` 与 C++26 `TableDesc`；headers/column widths/row-major cells、hovered/focused/selected 行、32px 表头 + 36px 行高与列内 clip；扩展 KWin 控件测试与 ABI 基线 | 完成表格绘制/测量；无排序/编辑/滚动/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-169 | 公开 UI Breadcrumb/Pagination 绘制子集：`libliui_ui_breadcrumb_*`、`libliui_ui_pagination_*` 与 C++26 `BreadcrumbDesc`/`PaginationDesc`；路径显示、翻页按钮、边界禁用、hover/focus；扩展 KWin 控件测试与 ABI 基线 | 完成导航显示绘制/测量；无点击/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-170 | 公开 UI Accordion 绘制子集：`libliui_ui_accordion_measure`/`draw` 与 C++26 `AccordionDesc`；折叠分组 expanded/disabled、chevron、hover/focused、显式换行正文；扩展 KWin 控件测试与 ABI 基线 | 完成折叠分组绘制/测量；无点击/动画/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-171 | 公开 UI Popover 绘制子集：`libliui_ui_popover_measure`/`draw` 与 C++26 `PopoverDesc`；title/message/icon、显式换行、width<=0 用 320px、ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责 | 完成浮层卡片绘制/测量；无定位/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

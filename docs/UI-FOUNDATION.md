@@ -569,6 +569,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   hovered/focused 按钮；不含点击事件；
 - 公开 Accordion 只做绘制：折叠分组、expanded/disabled、chevron、
   hovered/focused、显式换行正文与 ELEVATED 卡片；不含点击事件；
+- 公开 Popover 只做绘制：title/message/icon、显式换行、宽度可设与
+  ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责；
 - 可选 `libliui_ui_calendar`（tyme 桥接）：公历/农历、月网格数据、四柱/
   五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
   日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时

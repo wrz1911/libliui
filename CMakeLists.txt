@@ -393,6 +393,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/menu.cpp
     src/ui/public/pillar_strip.cpp
     src/ui/public/pagination.cpp
+    src/ui/public/popover.cpp
     src/ui/public/segmented.cpp
     src/ui/public/scrollbar.cpp
     src/ui/public/select.cpp
