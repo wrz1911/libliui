@@ -872,6 +872,18 @@ tests/integration/color_preferred_wayland.sh build
 - 每个窗口只允许一个 pending 查询；window 销毁取消未完成查询；测试不加入
   CTest。
 
+ICC API：
+
+```sh
+tests/integration/color_icc_wayland.sh build
+```
+
+- `libliui_color_icc_e2e_test` 创建窗口并调用 `Window::set_color_icc`；
+  KWin 6.8.4 未广告 `icc_v2_v4`，测试打印
+  `SKIP: compositor does not advertise icc_v2_v4 (ICC success path unverified)`；
+- 空 profile 被拒绝；成功创建/failed 回调在当前环境未验证；测试不加入
+  CTest。
+
 ## 28. 可选 SVG 图标模块（2026-12-17）
 
 ```sh

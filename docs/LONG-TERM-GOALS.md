@@ -293,7 +293,11 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   `libliui_core_window_set_color_description` 与 C++26
   `Window::set_color_description`；named primaries/transfer + 可选
   primary luminances，KWin custom mode=4 applied；
-- [ ] ICC image description 与真实 HDR/宽色域显示器输出端到端验证；
+- [x] ICC image description 创建 API：`libliui_core_window_set_color_icc` 与
+  C++26 `Window::set_color_icc`；当前 KWin 6.8.4 未广告 `icc_v2_v4`，返回
+  UNSUPPORTED，成功路径标记未验证；
+- [ ] 真实 HDR/宽色域显示器与支持 ICC 的 compositor 端到端验证（当前硬件/
+  软件条件未验证）；
 - [x] app id 与激活 token 的公开接口：`set_app_id` 更新 xdg_toplevel app id
   （反向 DNS 约定），`request_activation` 支持传入 token 或用最近输入 serial
   请求 token，缺少 xdg_activation 时返回 UNSUPPORTED；

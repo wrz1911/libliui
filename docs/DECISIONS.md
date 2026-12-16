@@ -201,6 +201,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-157 | 公开 UI Radio 绘制子集：`libliui_ui_radio_measure`/`draw` 与 C++26 `RadioDesc`；18px 圆形、checked 内点、hover/pressed/focus/disabled、标签与焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成单选控件绘制/测量；无组互斥/键盘选择/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-158 | 公开 UI Avatar 绘制子集：`libliui_ui_avatar_measure`/`draw` 与 C++26 `AvatarDesc`；圆形头像、短 label、neutral/accent/danger tone、默认 32px、居中裁剪；扩展 Wayland 控件测试与 ABI 基线 | 完成头像绘制/测量；无图片/在线状态/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-159 | 公开 UI Banner 绘制子集：`libliui_ui_banner_measure`/`draw` 与 C++26 `BannerDesc`；可选 title/message/icon、tone、显式换行、360px 宽卡片；扩展 Wayland 控件测试与 ABI 基线 | 完成内联通知卡片绘制/测量；无动作按钮/关闭/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-160 | ICC image description API：`LIBLIUI_CORE_COLOR_MODE_ICC`、`libliui_core_window_set_color_icc` 与 C++26 `Window::set_color_icc`；检查 `icc_v2_v4`、memfd profile、ICC creator；KWin 未广告 feature，返回 UNSUPPORTED，成功路径未验证 | 完成 ICC 创建公开 API；成功/失败回调路径未验证，待支持 ICC 的 compositor；真实 HDR 仍待；A-22/B-17、B-133、B-147 |
 
 ## 3. 继承自 Lyren
 

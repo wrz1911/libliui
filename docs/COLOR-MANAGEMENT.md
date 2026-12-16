@@ -48,6 +48,10 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
   `wp_color_management_surface_v1.set_image_description(..., perceptual)`；
 - 自定义描述同样使用 parametric creator，额外检查 named primaries/transfer
   支持位，以及 `set_luminances` feature 后才发送 luminance 请求；
+- ICC 描述通过 `libliui_core_window_set_color_icc` 请求：检查
+  `icc_v2_v4` feature 后，把 profile 写入 memfd，使用
+  `create_icc_creator`/`set_icc_file` 创建 image description；成功路径
+  依赖 compositor 的 ICC 支持与 profile 合法性；
 - `set_image_description` 与 render intent 是双缓冲状态，下一次 surface commit
   （窗口呈现）生效；core 在 `APPLIED` 事件时安排一次窗口呈现；
 - 公开回调只报告图像描述已经 ready 并提交给 surface，不声称 compositor 已完成
@@ -111,12 +115,18 @@ transfer named、luminances 与 target 字段。
 feedback：KWin 窗口返回 `preferred color ready=1 cause=0 fields=0x1f7
 primaries=1 transfer=2`。
 
+`tests/integration/color_icc_wayland.sh build` 验证 ICC API 在当前 KWin
+6.8.4 的行为：KWin 未广告 `icc_v2_v4`，`set_color_icc` 返回
+`UNSUPPORTED`，测试输出
+`SKIP: compositor does not advertise icc_v2_v4 (ICC success path unverified)`。
+成功创建/失败回调路径标记为未验证，待支持 ICC 的 compositor。
+
 ## 6. 未覆盖
 
-- ICC image description 创建；
+- ICC 成功创建/失败回调在支持 `icc_v2_v4` 的 compositor 上的端到端验证；
 - 色调映射、输出 HDR 信号、真实 HDR/宽色域显示器的端到端验证；
 - 非 sRGB 纹理/GPU 色彩空间与 color-representation 扩展集成。
 
 因此长期目标中的 HDR 项完成了“窗口内容图像描述与 compositor 接受”以及
-“输出图像描述查询/窗口 preferred feedback/自定义参数化 image description”
-子集；真实 HDR 输出与 ICC image description 创建仍开放。
+“输出图像描述查询/窗口 preferred feedback/自定义参数化 image description/
+ICC 创建 API”子集；真实 HDR 输出与 ICC 成功路径仍标记未验证。

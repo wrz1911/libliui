@@ -5,6 +5,7 @@
 #include "wl/window.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <cstdlib>
 #include <span>
@@ -269,7 +270,7 @@ namespace libliui::wl {
         if (mode == ColorMode::default_mode) {
             return true;
         }
-        if (mode == ColorMode::custom) {
+        if (mode == ColorMode::custom || mode == ColorMode::icc) {
             return false;
         }
         if (display_.color_manager == nullptr) {
@@ -311,6 +312,12 @@ namespace libliui::wl {
             return false;
         }
         return true;
+    }
+
+    bool Window::color_icc_supported() const {
+        return display_.color_manager != nullptr &&
+               (display_.color_features &
+                (1u << WP_COLOR_MANAGER_V1_FEATURE_ICC_V2_V4)) != 0;
     }
 
     void Window::clear_pending_color() {
@@ -411,6 +418,69 @@ namespace libliui::wl {
         pending_color_description_ = image_description;
         pending_color_mode_ = ColorMode::custom;
         wp_image_description_v1_add_listener(image_description,
+                                             &color_image_listener_, this);
+        return true;
+    }
+
+    bool Window::set_color_icc(const uint8_t *data, size_t length) {
+        constexpr size_t max_icc_size = 32u * 1024u * 1024u;
+        if (data == nullptr || length == 0 || length > max_icc_size) {
+            return false;
+        }
+        clear_pending_color();
+        if (!color_icc_supported()) {
+            return false;
+        }
+        if (color_surface_ == nullptr) {
+            color_surface_ = wp_color_manager_v1_get_surface(
+                display_.color_manager, surface());
+            if (color_surface_ == nullptr) {
+                return false;
+            }
+        }
+        const int fd = memfd_create("libliui-icc", MFD_CLOEXEC);
+        if (fd < 0) {
+            return false;
+        }
+        size_t written = 0;
+        while (written < length) {
+            const ssize_t count =
+                write(fd, data + written, length - written);
+            if (count < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                close(fd);
+                return false;
+            }
+            if (count == 0) {
+                close(fd);
+                return false;
+            }
+            written += static_cast<size_t>(count);
+        }
+        if (lseek(fd, 0, SEEK_SET) < 0) {
+            close(fd);
+            return false;
+        }
+        wp_image_description_creator_icc_v1 *creator =
+            wp_color_manager_v1_create_icc_creator(
+                display_.color_manager);
+        if (creator == nullptr) {
+            close(fd);
+            return false;
+        }
+        wp_image_description_creator_icc_v1_set_icc_file(
+            creator, fd, 0, static_cast<uint32_t>(length));
+        wp_image_description_v1 *description =
+            wp_image_description_creator_icc_v1_create(creator);
+        close(fd);
+        if (description == nullptr) {
+            return false;
+        }
+        pending_color_description_ = description;
+        pending_color_mode_ = ColorMode::icc;
+        wp_image_description_v1_add_listener(description,
                                              &color_image_listener_, this);
         return true;
     }

@@ -1005,6 +1005,11 @@
   `libliui_ui_banner_measure`/`draw` 与 C++26 `BannerDesc`；可选 title/
   message/icon、neutral/accent/danger tone、显式换行、360px 宽卡片；
   扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：ICC image description API：新增
+  `LIBLIUI_CORE_COLOR_MODE_ICC`、`libliui_core_window_set_color_icc` 与
+  C++26 `Window::set_color_icc`；检查 `icc_v2_v4` feature，memfd 写 ICC
+  profile 后通过 ICC creator 提交；KWin 6.8.4 未广告该 feature，测试跳过并
+  输出成功路径未验证。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1823,6 +1828,17 @@
     颜色；卡片 ELEVATED/SURFACE_EDGE/theme radius+2，无 shadow。
   - 至少 title/message 之一非空；文本只按 `\n` 分行、不自动 wrap；无动作
     按钮/关闭/事件。测试覆盖 danger 的 title+message 测量/绘制。
+- 补充（Round 129，ICC image description 调研）：
+  - 协议要求通过 `create_icc_creator`、`set_icc_file(fd, offset, length)`
+  提交 seekable/readable 的 ICC 数据（最大 32MiB），随后 `create` 得到
+  image description 并监听 ready/failed；缺少 `icc_v2_v4` feature 时不应
+  创建 creator。内部用 `memfd_create(MFD_CLOEXEC)` 写入并在 create 后关闭
+  fd，pending mode 记为 ICC。
+  - KWin 6.8.4 的 color_manager features 没有 ICC（0），因此
+  `color_icc_wayland.sh` 只能验证返回 UNSUPPORTED 与空 profile 拒绝，
+  `SKIP: compositor does not advertise icc_v2_v4 (ICC success path
+  unverified)`；成功路径标记未验证，待支持 ICC 的 compositor（按用户
+  2026-12-17 指示，物理/硬件验证项可先提供 API 并标记未验证）。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -1457,6 +1457,32 @@ libliui_core_window_set_color_description(
 }
 
 extern "C" libliui_result
+libliui_core_window_set_color_icc(libliui_core_window *window,
+                                  const void *icc_data,
+                                  std::uint32_t icc_length) {
+    constexpr std::uint32_t max_icc_length = 32u * 1024u * 1024u;
+    if (window == nullptr || window->app == nullptr || icc_data == nullptr ||
+        icc_length == 0 || icc_length > max_icc_length) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready ||
+        app->wayland == nullptr || window->native == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!window->native->color_icc_supported()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    return window->native->set_color_icc(
+               static_cast<const std::uint8_t *>(icc_data), icc_length)
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_PLATFORM;
+}
+
+extern "C" libliui_result
 libliui_core_window_copy_text(libliui_core_window *window,
                               const char *utf8,
                               std::uint32_t utf8_length) {

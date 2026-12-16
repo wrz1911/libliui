@@ -23,6 +23,7 @@ namespace libliui::wl {
             bt2100_pq = 2,
             display_p3 = 3,
             custom = 4,
+            icc = 5,
         };
         struct ColorDescription {
             uint32_t primaries = 0;
@@ -123,10 +124,12 @@ namespace libliui::wl {
         bool set_pointer_constraint(PointerConstraint mode);
         bool color_mode_supported(ColorMode mode) const;
         bool color_description_supported(const ColorDescription &description) const;
+        bool color_icc_supported() const;
         // Requests HDR content encoding; image description creation is
         // asynchronous and reports through the color callback.
         bool set_color_mode(ColorMode mode);
         bool set_color_description(const ColorDescription &description);
+        bool set_color_icc(const uint8_t *data, size_t length);
         bool icon_pixels_supported() const;
         // Requests client-side or server-side decorations; false when the
         // compositor did not advertise xdg-decoration.

@@ -422,6 +422,9 @@ libliui_core_canvas_draw_icon
   为 named 值，可选 `FLAG_LUMINANCES` 携带 min/max/reference luminance；
   `set_color_mode` 不接受 CUSTOM，自定义描述通过 `set_color_description`
   请求并以 `ColorEvent.mode == CUSTOM` 回报；
+- `libliui_core_window_set_color_icc` 接受最大 32MiB 的 ICC profile，
+  以 `ColorEvent.mode == ICC` 回报；缺少 `icc_v2_v4` feature 时返回
+  UNSUPPORTED；当前 KWin 成功路径未验证；
 - `libliui_core_output_color_event` 以 `struct_size` 版本化；`fields` 标明
   primaries/transfer/luminances/target/ICC 可用字段，`output_name` 只在回调
   期间有效；每个 application 同时只允许一个 pending 输出颜色查询；

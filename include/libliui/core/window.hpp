@@ -36,6 +36,7 @@ enum class ColorMode : std::uint32_t {
     bt2100_pq = LIBLIUI_CORE_COLOR_MODE_BT2100_PQ,
     display_p3 = LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3,
     custom = LIBLIUI_CORE_COLOR_MODE_CUSTOM,
+    icc = LIBLIUI_CORE_COLOR_MODE_ICC,
 };
 
 struct ColorDescription {
@@ -351,6 +352,18 @@ public:
             description.reference_luminance;
         return to_expected(libliui_core_window_set_color_description(
             handle_, &public_description));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_color_icc(std::span<const std::byte> icc_data) const {
+        if (icc_data.empty() ||
+            icc_data.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_window_set_color_icc(
+            handle_, icc_data.data(),
+            static_cast<std::uint32_t>(icc_data.size())));
     }
 
     [[nodiscard]] std::expected<void, Error>

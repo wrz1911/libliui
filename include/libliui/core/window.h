@@ -95,7 +95,8 @@ typedef enum libliui_core_color_mode {
     LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR = 1,
     LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2,
     LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3 = 3,
-    LIBLIUI_CORE_COLOR_MODE_CUSTOM = 4
+    LIBLIUI_CORE_COLOR_MODE_CUSTOM = 4,
+    LIBLIUI_CORE_COLOR_MODE_ICC = 5
 } libliui_core_color_mode;
 
 typedef enum libliui_core_color_description_flag {
@@ -407,6 +408,17 @@ LIBLIUI_API libliui_result
 libliui_core_window_set_color_description(
     libliui_core_window *window,
     const libliui_core_color_description *description);
+
+/*
+ * Starts an asynchronous ICC image description. The color callback reports
+ * ColorEvent.mode == LIBLIUI_CORE_COLOR_MODE_ICC on applied/failed. The
+ * compositor must advertise the icc_v2_v4 feature and validate the profile;
+ * otherwise UNSUPPORTED is returned or FAILED is delivered.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_color_icc(libliui_core_window *window,
+                                  const void *icc_data,
+                                  uint32_t icc_length);
 
 /*
  * Replaces the regular clipboard text. Requires an existing input serial and

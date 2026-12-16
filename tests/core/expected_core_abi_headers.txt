@@ -419,6 +419,7 @@ header libliui/core/window.h
     LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2
     LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3 = 3
     LIBLIUI_CORE_COLOR_MODE_CUSTOM = 4
+    LIBLIUI_CORE_COLOR_MODE_ICC = 5
   enum libliui_core_decoration_mode underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0
     LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
@@ -524,6 +525,7 @@ header libliui/core/window.h
   function libliui_core_window_request_paste_text_primary : libliui_result (libliui_core_window *)
   function libliui_core_window_set_app_id : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_set_color_description : libliui_result (libliui_core_window *, const libliui_core_color_description *)
+  function libliui_core_window_set_color_icc : libliui_result (libliui_core_window *, const void *, uint32_t)
   function libliui_core_window_set_color_mode : libliui_result (libliui_core_window *, libliui_core_color_mode)
   function libliui_core_window_set_cursor : libliui_result (libliui_core_window *, libliui_core_cursor)
   function libliui_core_window_set_decoration_mode : libliui_result (libliui_core_window *, libliui_core_decoration_mode)

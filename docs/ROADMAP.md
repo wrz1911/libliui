@@ -239,7 +239,9 @@
 - [x] preferred color feedback：`Window::query_preferred_color` 解析
   surface feedback；
 - [x] 自定义参数化 image description：`set_color_description`，named
-  primaries/transfer + 可选 primary luminances；ICC/真实 HDR 输出仍待；
+  primaries/transfer + 可选 primary luminances；
+- [x] ICC image description API：`set_color_icc`、ICC creator/failed/ready
+  路径；当前 KWin 未广告 ICC feature，成功路径未验证；真实 HDR 输出仍待；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [x] 公开 UI 纯几何布局 API：flow/grid/宽度分类/浮层定位/像素吸附/
   重叠判定，C ABI + C++26 封装及共享/静态测试；
