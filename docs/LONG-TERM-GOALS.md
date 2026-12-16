@@ -30,7 +30,9 @@
 - [x] focus-trapped popover：`set_popover(..., focus_trap=true)` 让浮层内
   可聚焦控件进入键盘焦点链，Tab/Shift-Tab 在浮层内循环，Enter/Space 激活，
   打开时聚焦首个停靠点，关闭后恢复原焦点与焦点可见性；
-- [ ] 菜单、popover、模态的焦点实现统一；菜单关闭焦点恢复的统一语义；
+- [x] 菜单、popover、模态关闭后的焦点恢复语义：打开时保存焦点与可见性，
+  关闭时恢复；菜单保留展开期间的 base 焦点；
+- [ ] 菜单、popover、模态的焦点导航/选择模型统一实现；
 - [x] radiogroup/roving focus：tabs/segmented 单一 Tab 停靠点、方向键/Home/End、
   鼠标点击聚焦；
 - [x] 默认按钮、取消语义与 Enter/Escape：base 层 `default_button` / `cancel_button`；
@@ -77,7 +79,7 @@
   （preferred flip、跨轴平移、边界 clamp、超出时收缩）；tooltip 与
   `Ui::set_popover(anchor, desired, ...)` 使用；
 - [x] popover 关闭后的焦点恢复：保存打开前焦点与可见性，关闭/取消焦点陷阱
-  时恢复；菜单与模态仍沿用各自的焦点逻辑；
+  时恢复；菜单与模态沿用相同的保存/恢复约定，导航选择仍各自实现；
 - [ ] 滚动调试工具。
 
 ## 6. 窗口与 HiDPI
@@ -102,7 +104,9 @@
 - [ ] 封装公开 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行公开
   UI demo；
 - [ ] 公开 UI Canvas 的完整绘制能力；
-- [ ] 自动图形回归与自动 ABI diff；
+- [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比较 `libliui_core` 的
+  共享库导出符号；
+- [ ] 自动图形回归与完整头文件/结构体 ABI diff；
 - [ ] 通用本地化基础；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [ ] 静态链接扩展到未来公开的 UI target（仍按 target 可选，不强制全部静态）。

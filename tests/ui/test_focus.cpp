@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -561,6 +562,42 @@ int main() {
     trap_draw_base();
     trap_ui.end();
     check(trap_ui.focus == 21, "closing a popover restores previous focus");
+
+    Ui menu_ui;
+    FrameInput menu_input;
+    auto menu_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_ui.begin(painter, theme, 400.0f, 300.0f, now, menu_input);
+    };
+    auto menu_draw_base = [&] {
+        (void)menu_ui.interact(31, Rect{0, 0, 80, 30}, true, true);
+    };
+    menu_input = FrameInput{};
+    menu_begin(0.0);
+    menu_draw_base();
+    menu_ui.end();
+    menu_input = FrameInput{};
+    menu_input.keys.push_back(key(XKB_KEY_Tab));
+    menu_begin(0.1);
+    menu_draw_base();
+    check(menu_ui.focus == 31, "menu test base focus");
+    menu_ui.end();
+    menu_input = FrameInput{};
+    menu_begin(0.2);
+    menu_draw_base();
+    std::vector<MenuItem> menu_items;
+    menu_items.push_back(MenuItem{.label = "One", .action = [] {}});
+    menu_ui.open_menu(100.0f, 100.0f, std::move(menu_items));
+    menu_ui.end();
+    check(menu_ui.menu_open(), "menu opens");
+    menu_ui.focus = 0;
+    menu_input = FrameInput{};
+    menu_input.keys.push_back(key(XKB_KEY_Escape));
+    menu_begin(0.3);
+    menu_draw_base();
+    menu_ui.end();
+    check(!menu_ui.menu_open() && menu_ui.focus == 31 && menu_ui.focus_visible(31),
+          "closing a menu restores focus and focus-visible");
 
     if (failures != 0) {
         return 1;

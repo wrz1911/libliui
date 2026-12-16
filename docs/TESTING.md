@@ -131,7 +131,8 @@
   滚动到焦点可见、`focus_visible()` 查询与指针/键盘焦点可见性切换、聚焦项
   消失时清理焦点、tabs/segmented roving focus 与鼠标点击聚焦、默认/取消按钮
   与焦点激活优先、文本框消费 Enter 优先、锚点式 popover 的视口内定位、
-  focus_trap popover 的首焦点/循环 Tab/Enter 激活/关闭恢复；
+  focus_trap popover 的首焦点/循环 Tab/Enter 激活/关闭恢复、菜单关闭恢复
+  焦点与焦点可见性；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留、连续点击计数 1–4、拖拽阈值
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；

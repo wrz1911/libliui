@@ -75,6 +75,8 @@
 - [x] 浮层定位辅助与 tooltip/popover 视口约束：翻转、平移、clamp、收缩；
 - [x] popover 焦点陷阱与关闭焦点恢复：focus_trap 选项、popup layer 焦点
   停靠点、首焦点/循环导航/Enter 激活/恢复原焦点；
+- [x] 菜单焦点保存/恢复：打开保存当前焦点与可见性，ESC/外部点击/动作关闭
+  后恢复；
 - [x] 文本语义第一批：libunibreak UAX #29 grapheme 边界接入 TextEdit 移动/删除；
 - [x] grapheme 命中与选择：鼠标命中吸附最近边界，选词扩展到完整 grapheme；
 - [x] grapheme 边界缓存：线程局部单条内容缓存（≤64 KiB），内容变化自动失效；
@@ -98,7 +100,7 @@
   xdg-toplevel-icon add_buffer；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比对共享核心导出符号；
 - [ ] 公开 core 的 UI Canvas 能力；
-- [ ] 菜单/模态焦点逻辑统一、布局调试等 UI 基础后续项；
+- [ ] 菜单/popover/模态内部焦点导航模型统一、布局调试等 UI 基础后续项；
 - [ ] 指针捕获/拖拽越界与取消、触控与拖放等输入后续项；
 - [ ] bidi 双向编辑、超长文本 grapheme 缓存；
 - [ ] 运行时 scale 动态变化、多输出 DPI、像素图标与 CSD 外观控制；

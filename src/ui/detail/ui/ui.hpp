@@ -608,6 +608,8 @@ namespace libliui::ui {
         bool focus_in_popover_ = false;
         Id focus_before_popover_ = 0;
         bool focus_visible_before_popover_ = false;
+        Id focus_before_menu_ = 0;
+        bool focus_visible_before_menu_ = false;
         std::move_only_function<void(Ui &, Rect)> modal_;
         std::move_only_function<void()> modal_on_close_;
         float modal_w_ = 0, modal_h_ = 0;

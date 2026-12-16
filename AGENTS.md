@@ -282,6 +282,10 @@
   https://docs.rs/keywork-platform/latest/src/keywork_platform/display/icon.rs.html
   。KWin 虚拟会话 WAYLAND_DEBUG 确认 wl_shm create_pool/create_buffer/
   add_buffer/set_icon；window_state 测试通过。ctest 11/11。
+- 2026-12-16：菜单焦点恢复：open_menu 保存当前焦点与焦点可见性，
+  close_menu 在 ESC/外部点击/动作选择路径恢复；模态与 focus_trap popover
+  的关闭恢复语义与之统一，内部导航/选择仍各自实现。ui.focus 补菜单打开后
+  焦点被清零、ESC 关闭恢复焦点与焦点的可见性用例。ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
