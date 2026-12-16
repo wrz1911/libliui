@@ -213,12 +213,13 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 同一会话确认窗口图标请求：`create_icon`、`set_name("org.libliui...")`、
 `set_icon(toplevel, icon)`，以及随后 icon 对象的 `destroy`；像素图标测试还
 确认 `wl_shm.create_pool`、`create_buffer`、`add_buffer` 与
-`set_icon(toplevel, icon)` 请求。
+  `set_icon(toplevel, icon)` 请求。
+- `window_state` 在 KWin 中验证最大化恢复、全屏恢复后的 420×260 尺寸，以及
+  `--wait-tiled`（外部 KWin `Window Quick Tile Left` 快捷键）后的 tiled 状态；
 
 仍缺：
 
 - 运行时 scale 变化的动态自动化验证和多输出不同 DPI；
-- tiled 状态和最大化/全屏恢复的完整行为测试；
 - 应用级 re-layout/重新栅格化策略仍由上层实现。
 
 ## 7. HiDPI / 分数缩放

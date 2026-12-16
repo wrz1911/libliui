@@ -91,6 +91,8 @@
   set_size、toggle_maximize、set_app_id、set_icon_name、set_icon_pixels、
   request_activation、set_decoration_mode 的服务端装饰状态反馈、
   set_shadow 边距（native margin 24）与 scale 状态；
+  另验证最大化/全屏恢复到 420×260，并在 `--wait-tiled` 下等待外部 KWin
+  “Window Quick Tile Left” 后断言 tiled 状态；
   无 Wayland 时打印 SKIP 并成功返回；
 - `core.canvas_wayland`：KWin 真实会话中创建公开窗口，在帧回调内调用新增的
   Canvas 描边矩形、渐变、hairline、圆弧、阴影、裁剪栈和文本测量接口，并验证
@@ -281,6 +283,10 @@ set_size/set_min_size/toggle_maximize 成功。
 `xdg_activation_v1.activate` 请求；还确认 `xdg_toplevel_icon_manager_v1`
 的 `create_icon`、`set_name`、`set_icon` 与 icon 对象销毁请求，以及像素图标
 的 `wl_shm.create_pool`、`create_buffer`、`add_buffer` 请求。
+测试还验证 toggle_maximize 恢复、fullscreen 退出恢复尺寸为 420×260；
+`--wait-tiled` 模式下在同一会话约 2.7s 后执行
+`qdbus6 org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut
+'Window Quick Tile Left' default`，随后 get_state 返回 tiled=true。
 
 ## 14. 系统外观 portal 烟测（手工，2026-12-16）
 

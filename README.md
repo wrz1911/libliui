@@ -54,6 +54,7 @@
   `get_state`、状态回调
   （configure/scale）、`set_min_size`、`set_size`、最小化、最大化、全屏；
   `set_decoration_mode`、`set_shadow`；
+  maximize/fullscreen 恢复与 tiled 状态有 KWin 行为测试；
   带帧回调和关闭回调；
 - Input：指针、键盘、焦点、text-input-v3 IME 回调；`set_text_input` 设置
   光标/周围文本状态；`set_cursor`；copy text 与异步 request paste text。

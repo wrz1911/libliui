@@ -104,6 +104,8 @@
 - [x] 交互控件测量补齐 toggle/slider/tabs/segmented/text_box，并提供默认尺寸；
 - [x] 公共 Window 生命周期：state 回调、get_state、set_min_size/set_size、
   最小化/最大化/全屏；KWin 1x/1.5x 验证；
+- [x] 窗口状态恢复测试：maximize/fullscreen 恢复 420×260，KWin 快捷键触发
+  tiled 并验证；
 - [x] 窗口标识与激活：公开 set_app_id 与 request_activation，KWin
   WAYLAND_DEBUG 确认 xdg-shell/xdg-activation 请求；
 - [x] 窗口图标名称：公开 set_icon_name，KWin 确认 xdg-toplevel-icon 请求；

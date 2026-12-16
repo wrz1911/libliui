@@ -362,6 +362,12 @@
   组装 glyph（同一 odd-level run 内多 face 段反向排列）；原有缓存/特性
   仍生效。ui.measure 验证混合 ltr/rtl 文本的 glyph run 顺序与 bidi 视觉
   run 顺序一致；编辑侧双向光标/命中仍待后续。ctest 13/13。
+- 2026-12-16：窗口状态恢复测试：window_state 调整为先设置尺寸、阴影与
+  图标，再做 maximize→restore、fullscreen→restore，并在每步 get_state 断言
+  恢复为 420×260；装饰模式切换到 server_side 延后，避免 KWin 的 SSD 重新
+  configure 改写正常尺寸。--wait-tiled 等待外部 KWin 快捷键（kglobalaccel
+  Window Quick Tile Left）后断言 tiled。KWin --expect-server-decorations
+  --wait-tiled 退出码 0；ctest 13/13。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

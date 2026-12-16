@@ -34,6 +34,12 @@ struct Results {
     bool client_decorations = false;
     int shadow_margin = -1;
     std::optional<WindowState> state;
+    std::optional<WindowState> sized_state;
+    std::optional<WindowState> maximized_state;
+    std::optional<WindowState> restored_state;
+    std::optional<WindowState> fullscreen_state;
+    std::optional<WindowState> fullscreen_restored_state;
+    std::optional<WindowState> tiled_state;
 };
 
 } // namespace
@@ -42,6 +48,7 @@ int main(int argc, char **argv) {
     bool require_wayland = false;
     std::optional<float> expected_scale;
     bool require_server_decorations = false;
+    bool wait_tiled = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--require-wayland") {
@@ -50,6 +57,8 @@ int main(int argc, char **argv) {
             expected_scale = std::strtof(argv[++i], nullptr);
         } else if (arg == "--expect-server-decorations") {
             require_server_decorations = true;
+        } else if (arg == "--wait-tiled") {
+            wait_tiled = true;
         }
     }
 
@@ -84,18 +93,11 @@ int main(int argc, char **argv) {
     raw->loop->after(std::chrono::milliseconds(250), [window_ptr, &results] {
         results.min_size = window_ptr->set_min_size(256, 160).has_value();
         results.set_size = window_ptr->set_size(420, 260).has_value();
-        const auto decoration_mode =
-            window_ptr->set_decoration_mode(libliui::core::DecorationMode::server_side);
-        results.decoration_mode =
-            decoration_mode.has_value() ||
-            (!decoration_mode.has_value() &&
-             decoration_mode.error().code == LIBLIUI_RESULT_UNSUPPORTED);
         results.shadow = window_ptr->set_shadow(24, 12).has_value();
         libliui_core_window *raw_window = window_ptr->native_handle();
         if (raw_window != nullptr && raw_window->native != nullptr) {
             results.shadow_margin = raw_window->native->margin();
         }
-        results.toggle_maximize = window_ptr->toggle_maximize().has_value();
         results.app_id = window_ptr->set_app_id("org.libliui.core.window-state-test").has_value();
         const auto icon_name = window_ptr->set_icon_name("org.libliui.core.window-state-test");
         results.icon_name = icon_name.has_value() ||
@@ -115,7 +117,65 @@ int main(int argc, char **argv) {
             results.state = *state;
         }
     });
-    raw->loop->after(std::chrono::milliseconds(1200), [raw] {
+    raw->loop->after(std::chrono::milliseconds(550), [window_ptr, &results] {
+        const auto state = window_ptr->state();
+        if (state) {
+            results.sized_state = *state;
+        }
+    });
+    raw->loop->after(std::chrono::milliseconds(650), [window_ptr, &results] {
+        results.toggle_maximize = window_ptr->toggle_maximize().has_value();
+    });
+    raw->loop->after(std::chrono::milliseconds(950), [window_ptr, &results] {
+        const auto state = window_ptr->state();
+        if (state) {
+            results.maximized_state = *state;
+        }
+    });
+    raw->loop->after(std::chrono::milliseconds(1050), [window_ptr] {
+        (void)window_ptr->toggle_maximize();
+    });
+    raw->loop->after(std::chrono::milliseconds(1350), [window_ptr, &results] {
+        const auto state = window_ptr->state();
+        if (state) {
+            results.restored_state = *state;
+        }
+    });
+    raw->loop->after(std::chrono::milliseconds(1450), [window_ptr] {
+        (void)window_ptr->set_fullscreen(true);
+    });
+    raw->loop->after(std::chrono::milliseconds(1750), [window_ptr, &results] {
+        const auto state = window_ptr->state();
+        if (state) {
+            results.fullscreen_state = *state;
+        }
+    });
+    raw->loop->after(std::chrono::milliseconds(1850), [window_ptr] {
+        (void)window_ptr->set_fullscreen(false);
+    });
+    raw->loop->after(std::chrono::milliseconds(2150), [window_ptr, &results] {
+        const auto state = window_ptr->state();
+        if (state) {
+            results.fullscreen_restored_state = *state;
+        }
+    });
+    raw->loop->after(std::chrono::milliseconds(2250), [window_ptr, &results] {
+        const auto decoration_mode =
+            window_ptr->set_decoration_mode(libliui::core::DecorationMode::server_side);
+        results.decoration_mode =
+            decoration_mode.has_value() ||
+            (!decoration_mode.has_value() &&
+             decoration_mode.error().code == LIBLIUI_RESULT_UNSUPPORTED);
+    });
+    if (wait_tiled) {
+        raw->loop->after(std::chrono::milliseconds(3000), [window_ptr, &results] {
+            const auto state = window_ptr->state();
+            if (state) {
+                results.tiled_state = *state;
+            }
+        });
+    }
+    raw->loop->after(std::chrono::milliseconds(wait_tiled ? 3100 : 2600), [raw] {
         (void)libliui_core_application_stop(raw);
     });
 
@@ -155,6 +215,37 @@ int main(int argc, char **argv) {
         CHECK(results.state->scale > 0.0f);
         if (expected_scale) {
             CHECK(std::abs(results.state->scale - *expected_scale) < 0.01f);
+        }
+    }
+    CHECK(results.sized_state.has_value());
+    if (results.sized_state) {
+        CHECK(results.sized_state->width == 420);
+        CHECK(results.sized_state->height == 260);
+    }
+    CHECK(results.maximized_state.has_value());
+    if (results.maximized_state) {
+        CHECK(results.maximized_state->maximized);
+    }
+    CHECK(results.restored_state.has_value());
+    if (results.restored_state) {
+        CHECK(!results.restored_state->maximized);
+        CHECK(results.restored_state->width == 420);
+        CHECK(results.restored_state->height == 260);
+    }
+    CHECK(results.fullscreen_state.has_value());
+    if (results.fullscreen_state) {
+        CHECK(results.fullscreen_state->fullscreen);
+    }
+    CHECK(results.fullscreen_restored_state.has_value());
+    if (results.fullscreen_restored_state) {
+        CHECK(!results.fullscreen_restored_state->fullscreen);
+        CHECK(results.fullscreen_restored_state->width == 420);
+        CHECK(results.fullscreen_restored_state->height == 260);
+    }
+    if (wait_tiled) {
+        CHECK(results.tiled_state.has_value());
+        if (results.tiled_state) {
+            CHECK(results.tiled_state->tiled);
         }
     }
     const bool saw_scale = std::ranges::any_of(states, [&](const WindowState &state) {

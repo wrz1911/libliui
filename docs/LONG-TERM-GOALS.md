@@ -119,7 +119,9 @@
 - [x] CSD 外观控制：公开 `set_decoration_mode` 请求客户端/服务端装饰，state
   回调/flags 报告有效模式；`set_shadow` 控制 CSD 阴影边距与缩放带；公开
   Canvas `draw_shadow` 供应用在边距内绘制阴影；标题栏内容仍由应用绘制；
-- [ ] tiled、最大化/全屏恢复的完整行为测试。
+- [x] tiled、最大化/全屏恢复测试：`window_state` 验证 maximize→restore
+  返回 420×260、fullscreen→restore 返回 420×260；`--wait-tiled` 配合 KWin
+  “Window Quick Tile Left”验证 tiled 状态；
 
 ## 7. 公开边界、可选模块与工程基础
 
