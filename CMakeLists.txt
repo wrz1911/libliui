@@ -151,6 +151,7 @@ set_property(TARGET libliui_core APPEND PROPERTY
 set(LIBLIUI_CORE_INTERNAL_SOURCES
     src/core/detail/core/loop.cpp
     src/core/detail/core/log.cpp
+    src/core/detail/core/system_appearance.cpp
     src/core/detail/core/utf8.cpp
     src/core/detail/gfx/context.cpp
     src/core/detail/gfx/image_support.cpp

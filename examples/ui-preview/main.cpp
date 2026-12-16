@@ -16,6 +16,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "core/loop.hpp"
+#include "core/system_appearance.hpp"
 #include "gfx/context.hpp"
 #include "gfx/renderer.hpp"
 #include "text/atlas.hpp"
@@ -182,8 +183,17 @@ int main(int argc, char **argv) {
         Painter painter{atlas, shaper, fonts};
         Ui ui;
         FrameInput input;
-        const Theme dark = Theme::dark_theme();
-        const Theme light = Theme::light();
+        const auto system_appearance = libliui::system::read_appearance();
+        Theme dark = Theme::dark_theme();
+        Theme light = Theme::light();
+        if (system_appearance && system_appearance->high_contrast) {
+            dark = ui::high_contrast_theme(dark);
+            light = ui::high_contrast_theme(light);
+        }
+        if (system_appearance && system_appearance->reduced_motion) {
+            dark.motion = 0.0f;
+            light.motion = 0.0f;
+        }
         PanelState left_state{.name = "", .notes = "天地玄黄，宇宙洪荒。\n日月盈昃，辰宿列张。"};
         PanelState right_state{.name = "奇门", .notes = "先画图，发现缺口，再补库级能力。", .value = 0.65f, .enabled = false, .tab = 1, .search = "动画"};
         const auto epoch = std::chrono::steady_clock::now();

@@ -241,6 +241,18 @@
   连续判定并封顶 4，其余事件为 0/false。core.input_wayland 注入连续左键
   序列验证 1/2/3/4/1/1 与 double_click 一致（KWin 虚拟会话
   --require-wayland 通过）。ctest 9/9。
+- 2026-12-16：系统辅助功能：新增 core/system_appearance，读取 XDG portal
+  Settings 的 reduced-motion/contrast（ReadOne，Read 回退，1s 超时）；Theme
+  新增 high_contrast/contrast_boost 与 high_contrast_theme；预览启动时应用
+  motion=0/高对比度。调研结论：appearance portal 是 GNOME/KDE 通用入口，
+  ReadOne 为 v2 方法，reduced-motion/contrast 值 1 表示开启；缺失时保持默认。
+  来源：
+  https://raw.githubusercontent.com/flatpak/xdg-desktop-portal/refs/heads/main/data/org.freedesktop.portal.Settings.xml
+  与
+  https://github.com/PetarKirov/sparkles/blob/main/docs/research/platform-ui-guidelines/gnome/examples/portal-appearance.d
+  。用模拟 portal 服务验证 ReadOne 与仅 Read 回退两种路径，输出
+  reduced-motion=1 contrast=1；新增 core.system_appearance 测试（无 portal 时
+  SKIP）。ctest 10/10，static 12/12。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

@@ -136,6 +136,8 @@
   `focus-visible`，焦点环样式使用 Theme token；聚焦项消失后焦点自动清理；
   tabs/segmented 使用单一 Tab 停靠点的 roving focus；base 层支持默认/取消
   按钮与焦点激活优先；
+- 系统辅助功能：启动时读取 XDG portal 的 `reduced-motion`/`contrast`，
+  映射到 `Theme::motion=0` 或高对比度主题；内部预览已应用；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
   选择逻辑段落；

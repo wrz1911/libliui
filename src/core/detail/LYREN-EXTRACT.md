@@ -99,6 +99,8 @@
 
 - `core/loop.hpp/.cpp`：本项目基于 systemd `sd-event` 写的新事件循环，不是
   Lyren 的自研 epoll `Loop`；
+- `core/system_appearance.hpp/.cpp`：基于 sd-bus 读取 XDG portal Settings
+  的本项目实现（reduced-motion/contrast）；
 - `gfx/image_support.cpp`：仅实现字形缩放所需的 `downscale`；
 - `ui/types.hpp/.cpp`：从 Lyren 类型拆分并实现的通用 `Color`/`TextStyle` 类型。
 - `text/grapheme.hpp/.cpp`：本项目新增的 UAX #29 grapheme cluster 分段，

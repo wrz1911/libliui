@@ -54,6 +54,23 @@ int main() {
     check(near(light.mix(dark, 0.0f).bg.r, light.bg.r), "theme mix at start");
     check(light.focus_ring.a > 0.0f && light.focus_ring_width > 0.0f && light.focus_ring_offset >= 0.0f,
           "theme focus ring tokens");
+    const Theme high_contrast = high_contrast_theme(dark);
+    check(high_contrast.high_contrast && high_contrast.contrast_boost > dark.contrast_boost,
+          "high contrast theme flag");
+    check(high_contrast.faint().a > dark.faint().a &&
+              high_contrast.line(1.0f).a > dark.line(1.0f).a &&
+              high_contrast.surface_edge(1.0f).a > dark.surface_edge(1.0f).a,
+          "high contrast strengthens quiet structure");
+    check(high_contrast.focus_ring.a > dark.focus_ring.a &&
+              high_contrast.focus_ring_width > dark.focus_ring_width,
+          "high contrast strengthens focus ring");
+    check(high_contrast.text_dim.luminance() > dark.text_dim.luminance(),
+          "high contrast strengthens secondary text");
+    const Theme high_contrast_again = high_contrast_theme(high_contrast);
+    check(high_contrast_again.high_contrast &&
+              near(high_contrast_again.contrast_boost, high_contrast.contrast_boost) &&
+              near(high_contrast_again.faint().a, high_contrast.faint().a),
+          "high contrast theme is idempotent");
 
     std::string text = "abc def";
     TextEdit edit;

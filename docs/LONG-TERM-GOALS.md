@@ -34,7 +34,10 @@
 - [x] 已失效焦点停靠点的持久清理：聚焦控件不再登记时，帧结束清除
   focus/focus-visible；
 - [x] 自定义绘制控件读取 `focus-visible` 状态与焦点环样式 token；
-- [ ] 系统减弱动效、高对比度表现；
+- [x] 系统减弱动效、高对比度：启动时读取 XDG portal Settings 的
+  `reduced-motion` / `contrast`（ReadOne，回退 Read），映射为
+  `Theme::motion=0` 与 `high_contrast_theme`；
+- [ ] portal SettingChanged 的运行时订阅与主题热切换；
 - [ ] 屏幕阅读器/AT-SPI 桥接（当前未覆盖）。
 
 ## 3. 输入状态

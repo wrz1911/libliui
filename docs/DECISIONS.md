@@ -92,6 +92,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-48 | 窗口图标：绑定 xdg_toplevel_icon_manager_v1，公开 set_icon_name（按 XDG 图标主题名）；空串清除，icon 对象在 set_icon 后销毁；缺少 manager 返回 UNSUPPORTED；像素图标与 CSD 外观控制后续 | 补齐窗口图标名称入口，保留可选协议降级；A-22/B-17 窗口基础 |
 | B-49 | 焦点环裁剪：Focusable 保存控件绘制时的 clip，通用焦点环按该 clip 绘制；完全裁剪项在滚动上下文中仍登记以支持滚动到可见区 | 精确处理部分裁剪控件的焦点环显示；A-22/B-17 焦点/裁剪基础 |
 | B-50 | 公共指针事件追加 click_count/double_click：左键 press 按 0.4s/6 逻辑像素连续判定、封顶 4，仅 press 填充；C++26 封装透传，旧调用方忽略尾部字段 | 让公共输入层也提供连续点击语义；A-22/B-17 输入基础 |
+| B-51 | 系统辅助功能：启动时读取 XDG portal Settings 的 reduced-motion/contrast，ReadOne 优先、Read 回退、1s 超时；reduced-motion 设 Theme::motion=0，contrast 通过 high_contrast_theme 增强 token；运行时 SettingChanged 订阅后续补 | 让预览/内部 UI 尊重系统设置且不强制依赖 portal；A-22/B-17 可访问性基础 |
 
 ## 3. 继承自 Lyren
 

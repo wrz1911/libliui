@@ -82,11 +82,14 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - base 层可用 `Ui::default_button` / `cancel_button` 指定默认/取消控件：
   Enter 在无焦点激活性控件或文本编辑消费时激活默认按钮；Escape 在无菜单/模态
   接管时激活取消按钮；默认/取消激活仍经过普通控件的 `clicked` 路径。
+- 启动时读取 XDG portal Settings 的 `org.freedesktop.appearance`
+  `reduced-motion` / `contrast`（ReadOne，Read 回退，1s 超时）；前者把主题
+  `motion` 置 0，后者用 `high_contrast_theme` 增强次级文字、边框、焦点环、
+  hover/press 与细线 alpha；读取失败保持默认；内部预览已应用。
 
 仍缺：
 
 - 菜单/浮层与模态的自定义焦点逻辑尚未统一，popover 关闭后的焦点恢复待补；
-- 系统减弱动效、高对比度下的表现。
 
 ## 4. 输入状态（第一批）
 
@@ -265,10 +268,12 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
    坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 与公共 core
    指针事件按相同阈值派生。
-4. **动画与减弱动效**：保留 spring/cubic-bezier；遵循主题的 `motion=0` 或
-   系统减弱动效设置，布局与焦点在无动画时保持一致。
+4. **动画与减弱动效**：保留 spring/cubic-bezier；主题 `motion=0` 让动画
+   立即完成；`core/system_appearance` 读取 XDG portal `reduced-motion`，
+   内部预览启动时映射到主题。
 5. **对比度与状态**：hover/press/focus/disabled 状态在 Paper/Obsidian 两套
-   主题中可区分，并提供可扩展 token。
+   主题中可区分；`high_contrast_theme` 增强次级文字、边框、焦点环和细线
+   alpha，portal `contrast=1` 时由预览应用。
 6. **文本与国际化**：CJK 换行、省略号、裁剪与键盘编辑；布局不以假定的
    字符宽度定位。
 7. **确定性测试**：逻辑布局无 GPU、可在 headless 下运行；真实 Wayland/

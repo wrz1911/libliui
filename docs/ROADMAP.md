@@ -62,6 +62,8 @@
 - [x] 自定义绘制控件可查询 `focus-visible`；焦点环颜色/宽度/偏移进入 Theme
   token；
 - [x] 部分裁剪控件的焦点环按绘制时 clip 裁剪；
+- [x] 系统减弱动效/高对比度：XDG portal Settings 读取并映射到主题，
+  预览启动时应用；
 - [x] slider 键盘操作：Tab 聚焦、方向键/Shift 细调/Home/End；
 - [x] 滚动焦点联动：滚动区内容进入焦点链，聚焦时自动滚入视口（含嵌套滚动
   逐层）；

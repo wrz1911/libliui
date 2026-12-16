@@ -82,6 +82,8 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 
 - `wlr-layer-shell`（桌面歌词、浮层等）；
 - `xdg-toplevel-icon`（窗口图标名称，KWin 已支持）；
+- `org.freedesktop.portal.Settings` 的 `org.freedesktop.appearance`
+  `reduced-motion`/`contrast`（缺失时保持默认主题）；
 - `tablet-v2`、`xdg-output`、指针约束、相对指针等。
 
 协议缺失时的规则：

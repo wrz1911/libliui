@@ -58,6 +58,10 @@ struct Theme {
     float radius = 10;
     float motion = 1;
     bool dark = true;
+    // Accessibility presentation flags; contrast_boost scales quiet line/faint
+    // alphas, and high_contrast_theme() also strengthens key tokens.
+    bool high_contrast = false;
+    float contrast_boost = 1.0f;
     Color focus_ring;
     float focus_ring_width = 1.5f;
     float focus_ring_offset = 3.0f;
@@ -94,7 +98,7 @@ struct Theme {
     }
     // A step quieter than text_dim: timestamps, counts, placeholders.
     Color faint() const {
-        return text.with_alpha(0.42f);
+        return text.with_alpha(std::clamp(0.42f * contrast_boost, 0.0f, 1.0f));
     }
     // A quiet container on the page; k scales how much it stands out.
     Color fill(float k = 1.0f) const {
@@ -102,11 +106,11 @@ struct Theme {
     }
     // A hairline between things.
     Color line(float k = 1.0f) const {
-        return border.with_alpha(0.55f * k);
+        return border.with_alpha(std::clamp(0.55f * k * contrast_boost, 0.0f, 1.0f));
     }
     // A quiet 1px structural edge around sheets, cards and floating consoles.
     Color surface_edge(float k = 1.0f) const {
-        return text.with_alpha((dark ? 0.05f : 0.045f) * k);
+        return text.with_alpha(std::clamp((dark ? 0.05f : 0.045f) * k * contrast_boost, 0.0f, 1.0f));
     }
     // Readable on the accent: picks whichever foreground gives higher contrast.
     Color on_accent() const {
@@ -119,5 +123,9 @@ struct Theme {
     static Theme light();
     static Theme dark_theme();
 };
+
+// Returns a copy with stronger secondary text, borders, focus ring and state
+// alphas. Idempotent once the high_contrast flag is set.
+Theme high_contrast_theme(Theme theme);
 
 } // namespace libliui::ui

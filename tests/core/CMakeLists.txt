@@ -36,6 +36,14 @@ target_compile_options(libliui_core_window_state_test PRIVATE
 add_test(NAME core.window_state COMMAND libliui_core_window_state_test)
 set_tests_properties(core.window_state PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_core_system_appearance_test test_system_appearance.cpp)
+target_link_libraries(libliui_core_system_appearance_test PRIVATE libliui_core_internal)
+target_include_directories(libliui_core_system_appearance_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+add_test(NAME core.system_appearance COMMAND libliui_core_system_appearance_test)
+set_tests_properties(core.system_appearance PROPERTIES TIMEOUT 10)
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_core_static_c_abi_test test_c_abi.c)
     target_link_libraries(libliui_core_static_c_abi_test PRIVATE libliui_core_static)

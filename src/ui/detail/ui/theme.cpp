@@ -111,6 +111,21 @@ Theme Theme::dark_theme() {
     return theme;
 }
 
+Theme high_contrast_theme(Theme theme) {
+    if (theme.high_contrast) {
+        return theme;
+    }
+    theme.high_contrast = true;
+    theme.contrast_boost = std::max(theme.contrast_boost, 1.75f);
+    theme.text_dim = theme.text_dim.mix(theme.text, 0.45f);
+    theme.border = theme.border.mix(theme.text, 0.35f);
+    theme.hover = theme.text.with_alpha(theme.dark ? 0.12f : 0.08f);
+    theme.press = theme.text.with_alpha(theme.dark ? 0.20f : 0.14f);
+    theme.focus_ring.a = 1.0f;
+    theme.focus_ring_width = std::max(theme.focus_ring_width, 2.5f);
+    return theme;
+}
+
 Theme Theme::mix(const Theme &other, float k) const {
     if (k <= 0.0f) {
         return *this;
@@ -127,6 +142,8 @@ Theme Theme::mix(const Theme &other, float k) const {
         theme.*member = (this->*member).mix(other.*member, k);
     }
     theme.dark = k < 0.5f ? dark : other.dark;
+    theme.high_contrast = k < 0.5f ? high_contrast : other.high_contrast;
+    theme.contrast_boost = std::lerp(contrast_boost, other.contrast_boost, k);
     return theme;
 }
 

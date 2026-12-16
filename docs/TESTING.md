@@ -96,8 +96,11 @@
   兼容、公开指针 click_count/double_click 序列、`set_text_input`、cursor API
   和异步 paste；无 Wayland 会话时打印 SKIP 并返回成功，带
   `--require-wayland` 时必须真实运行；
+- `core.system_appearance`：调用 XDG portal Settings 读取 reduced-motion 与
+  contrast；无 portal 时打印 SKIP 并成功返回，带 `--require-portal` 时要求
+  真实读取成功；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
-  focus ring 颜色/宽度/偏移 token、
+  focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键、CJK 文本插入/选择/删除与词边界、运行时图标注册后的
   SVG 栅格化、grapheme 边界（组合音标/ZWJ/旗帜/CRLF）与按 grapheme 的
@@ -129,9 +132,9 @@
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（9 项）；静态选项用
+  `ctest --preset dev`（10 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（11 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（12 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`；尚未实现自动 ABI diff。
 
@@ -231,7 +234,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 11/11 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 12/12 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 
@@ -251,3 +254,12 @@ set_size/set_min_size/toggle_maximize 成功。
 `xdg_toplevel.set_app_id("org.libliui.core.window-state-test")` 与
 `xdg_activation_v1.activate` 请求；还确认 `xdg_toplevel_icon_manager_v1`
 的 `create_icon`、`set_name`、`set_icon` 与 icon 对象销毁请求。
+
+## 14. 系统外观 portal 烟测（手工，2026-12-16）
+
+在私有 `dbus-run-session` 中启动模拟的 `org.freedesktop.portal.Settings`
+服务，实现 `ReadOne` 并返回 `reduced-motion=1`、`contrast=1`；
+`core.system_appearance --require-portal` 输出
+`reduced-motion=1 contrast=1` 并退出 0。无 portal 的普通 CTest 中打印 SKIP
+并成功返回；另用仅实现旧 `Read` 的模拟服务验证双层 variant 回退路径；同一
+模拟 portal 环境下预览应用启动并退出码 0。
