@@ -306,6 +306,8 @@
   不含取色/事件；
 - [x] 公开 UI Card 子集：title/message/footer/icon 内联卡片与测量；
   不含定位/操作/事件；
+- [x] 公开 UI Timeline 子集：time/title/body、active/disabled、连接线/
+  圆点与测量；不含事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/

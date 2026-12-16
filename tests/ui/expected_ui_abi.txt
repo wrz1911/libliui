@@ -124,3 +124,5 @@ libliui_ui_color_swatch_draw
 libliui_ui_color_swatch_measure
 libliui_ui_card_draw
 libliui_ui_card_measure
+libliui_ui_timeline_draw
+libliui_ui_timeline_measure

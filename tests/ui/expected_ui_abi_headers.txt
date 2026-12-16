@@ -45,6 +45,7 @@ headers:
   libliui/ui/text_area.h
   libliui/ui/text_field.h
   libliui/ui/theme.h
+  libliui/ui/timeline.h
   libliui/ui/toast.h
   libliui/ui/toggle.h
   libliui/ui/tooltip.h
@@ -997,6 +998,26 @@ header libliui/ui/theme.h
   function libliui_ui_theme_is_dark : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_is_high_contrast : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_metric : libliui_result (const libliui_ui_theme *, libliui_ui_theme_metric_token, float *)
+header libliui/ui/timeline.h
+  enum libliui_ui_timeline_item_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TIMELINE_ITEM_NONE = 0
+    LIBLIUI_UI_TIMELINE_ITEM_ACTIVE = 1
+    LIBLIUI_UI_TIMELINE_ITEM_DISABLED = 2
+  struct libliui_ui_timeline_desc size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field times : const char *const * @byte=8
+    field time_lengths : const uint32_t * @byte=16
+    field titles : const char *const * @byte=24
+    field title_lengths : const uint32_t * @byte=32
+    field bodies : const char *const * @byte=40
+    field body_lengths : const uint32_t * @byte=48
+    field flags : const uint32_t * @byte=56
+    field item_count : uint32_t @byte=64
+    field width : float @byte=68
+  typedef libliui_ui_timeline_desc = struct libliui_ui_timeline_desc
+  typedef libliui_ui_timeline_item_flag = enum libliui_ui_timeline_item_flag
+  function libliui_ui_timeline_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_timeline_desc *, libliui_rect)
+  function libliui_ui_timeline_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_timeline_desc *, float *, float *)
 header libliui/ui/toast.h
   struct libliui_ui_toast_desc size=40 align=8
     field struct_size : uint32_t @byte=0

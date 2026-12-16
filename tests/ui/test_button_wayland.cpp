@@ -46,6 +46,7 @@
 #include "libliui/ui/stepper.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
+#include "libliui/ui/timeline.hpp"
 #include "libliui/ui/text_area.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/ui/toast.hpp"
@@ -140,6 +141,8 @@ struct Results {
     bool color_swatch_drawn = false;
     bool card_measured = false;
     bool card_drawn = false;
+    bool timeline_measured = false;
+    bool timeline_drawn = false;
 };
 
 } // namespace
@@ -875,6 +878,33 @@ int main(int argc, char **argv) {
                     card)
                     .has_value();
         }
+        const std::array<ui::TimelineItem, 3> timeline_items{
+            ui::TimelineItem{.time = "09:00",
+                             .title = "Breakfast",
+                             .body = "Oatmeal"},
+            ui::TimelineItem{.time = "12:00",
+                             .title = "Lunch",
+                             .body = "Rice and vegetables",
+                             .flags = ui::TimelineItemFlag::active},
+            ui::TimelineItem{.time = "18:00",
+                             .title = "Dinner",
+                             .flags = ui::TimelineItemFlag::disabled},
+        };
+        const ui::TimelineDesc timeline{.items = timeline_items};
+        auto measured_timeline = ui::measure_timeline(canvas, timeline);
+        results.timeline_measured =
+            measured_timeline.has_value() &&
+            measured_timeline->width == 360.0f &&
+            measured_timeline->height > 0.0f;
+        if (measured_timeline) {
+            results.timeline_drawn =
+                ui::draw_timeline(
+                    canvas,
+                    core::Rect{40.0f, 600.0f, measured_timeline->width,
+                               measured_timeline->height},
+                    timeline)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1236,6 +1266,14 @@ int main(int argc, char **argv) {
     }
     if (!results.card_drawn) {
         std::fprintf(stderr, "FAIL: card draw\n");
+        ++failures;
+    }
+    if (!results.timeline_measured) {
+        std::fprintf(stderr, "FAIL: timeline measure\n");
+        ++failures;
+    }
+    if (!results.timeline_drawn) {
+        std::fprintf(stderr, "FAIL: timeline draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
