@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可选 M3U/M3U8 播放列表模块：`libliui_media_playlist`
+  （parse/destroy/format/text_destroy），解析 `#EXTM3U`、`#EXTINF` 时长/标题
+  与路径行，跳过其他注释；时长小数秒换算毫秒，缺失 -1；格式化/往返；
+  共享/静态 target；不做相对路径解析/HLS 分段。
 - 2026-12-17：可选 LRC 歌词模块：`libliui_media_lyrics`
   （parse/destroy/line_at），支持 `[mm:ss]`/`.xx`/`.xxx`、多时间标签展开、
   ti/ar/al/offset 元数据与二分当前句；offset 按社区语义正值提前

@@ -420,6 +420,8 @@
   well-known URL、issuer 校验与端点解析；
 - [x] 可选 LRC 歌词模块 `libliui_media_lyrics`：时间标签/元数据、多时间
   标签、offset 语义与 line_at；共享/静态归档；
+- [x] 可选 M3U/M3U8 播放列表模块 `libliui_media_playlist`：解析/格式化
+  EXTINF 时长/标题、路径与往返；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。

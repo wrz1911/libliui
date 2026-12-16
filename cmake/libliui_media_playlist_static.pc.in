@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_playlist_static
+Description: libliui optional M3U/M3U8 playlist static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core_static
+Libs: ${libdir}/liblibliui_media_playlist.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

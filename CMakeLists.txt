@@ -71,6 +71,7 @@ option(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING "Build the optional libsecret media 
 option(LIBLIUI_BUILD_MEDIA_OAUTH "Build the optional OAuth 2.0 PKCE helper module" OFF)
 option(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS "Build the optional OAuth token/account binding module" OFF)
 option(LIBLIUI_BUILD_MEDIA_LYRICS "Build the optional LRC lyrics parser module" OFF)
+option(LIBLIUI_BUILD_MEDIA_PLAYLIST "Build the optional M3U/M3U8 playlist module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
 add_compile_options(
@@ -151,6 +152,9 @@ if(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS AND NOT LIBLIUI_BUILD_MEDIA_ACCOUNTS)
 endif()
 if(LIBLIUI_BUILD_MEDIA_LYRICS AND NOT LIBLIUI_BUILD_MEDIA)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_LYRICS requires LIBLIUI_BUILD_MEDIA")
+endif()
+if(LIBLIUI_BUILD_MEDIA_PLAYLIST AND NOT LIBLIUI_BUILD_MEDIA)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_PLAYLIST requires LIBLIUI_BUILD_MEDIA")
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     find_package(tyme CONFIG REQUIRED)
@@ -1234,6 +1238,55 @@ if(LIBLIUI_BUILD_MEDIA_LYRICS)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_PLAYLIST)
+    add_library(libliui_media_playlist SHARED
+        src/media/playlist.cpp)
+    add_library(libliui::media_playlist ALIAS libliui_media_playlist)
+    set_target_properties(libliui_media_playlist PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_playlist
+        OUTPUT_NAME libliui_media_playlist
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_playlist PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_playlist PRIVATE
+        LIBLIUI_MEDIA_PLAYLIST_BUILD=1)
+    target_include_directories(libliui_media_playlist
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_playlist
+        PUBLIC libliui::media_core)
+    target_link_options(libliui_media_playlist PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_playlist.map")
+    set_property(TARGET libliui_media_playlist APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_playlist.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_playlist_static STATIC
+            src/media/playlist.cpp)
+        add_library(libliui::media_playlist_static ALIAS
+            libliui_media_playlist_static)
+        set_target_properties(libliui_media_playlist_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_playlist_static
+            OUTPUT_NAME libliui_media_playlist
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_playlist_static PUBLIC
+            cxx_std_26)
+        target_compile_definitions(libliui_media_playlist_static PRIVATE
+            LIBLIUI_MEDIA_PLAYLIST_BUILD=1)
+        target_include_directories(libliui_media_playlist_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_playlist_static
+            PUBLIC libliui::media_core_static)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -1452,6 +1505,13 @@ if(LIBLIUI_BUILD_MEDIA_LYRICS)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_lyrics)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_lyrics_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_PLAYLIST)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_playlist)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS
+            libliui_media_playlist_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
@@ -1675,6 +1735,16 @@ if(LIBLIUI_BUILD_MEDIA_LYRICS)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_lyrics_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_lyrics_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_lyrics_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_PLAYLIST)
+    configure_file(cmake/libliui_media_playlist.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_playlist.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_playlist.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_playlist_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_playlist_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_playlist_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

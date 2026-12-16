@@ -13,6 +13,7 @@ headers:
   libliui/media/oauth.h
   libliui/media/oauth_accounts.h
   libliui/media/player.h
+  libliui/media/playlist.h
   libliui/media/providers.h
   libliui/media/ui.h
 header libliui/media/accounts.h
@@ -119,6 +120,9 @@ header libliui/media/export.h
   macro LIBLIUI_MEDIA_OAUTH_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_OAUTH_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_OAUTH_API = __declspec(dllimport)
+  macro LIBLIUI_MEDIA_PLAYLIST_API = __attribute__((visibility("default")))
+  macro LIBLIUI_MEDIA_PLAYLIST_API = __declspec(dllexport)
+  macro LIBLIUI_MEDIA_PLAYLIST_API = __declspec(dllimport)
 header libliui/media/local.h
   typedef libliui_media_local_track_fn = void (*)(void *, const char *, uint32_t, const libliui_media_core_track *)
   function libliui_media_local_result_message : const char *(libliui_result)
@@ -355,6 +359,24 @@ header libliui/media/player.h
   function libliui_media_player_set_queue : libliui_result (libliui_media_player *, const libliui_media_core_track *, uint32_t)
   function libliui_media_player_set_repeat : libliui_result (libliui_media_player *, uint32_t)
   function libliui_media_player_stop : libliui_result (libliui_media_player *)
+header libliui/media/playlist.h
+  struct libliui_media_playlist size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field extended : _Bool @byte=4
+    field entries : libliui_media_playlist_entry * @byte=8
+    field entry_count : uint32_t @byte=16
+  struct libliui_media_playlist_entry size=40 align=8
+    field duration_ms : int64_t @byte=0
+    field path : char * @byte=8
+    field path_length : uint32_t @byte=16
+    field title : char * @byte=24
+    field title_length : uint32_t @byte=32
+  typedef libliui_media_playlist = struct libliui_media_playlist
+  typedef libliui_media_playlist_entry = struct libliui_media_playlist_entry
+  function libliui_media_playlist_destroy : void (libliui_media_playlist *)
+  function libliui_media_playlist_format : libliui_result (const libliui_media_playlist *, char **, uint32_t *)
+  function libliui_media_playlist_parse : libliui_result (const char *, uint32_t, libliui_media_playlist *)
+  function libliui_media_playlist_text_destroy : void (char *)
 header libliui/media/providers.h
   struct libliui_media_providers_local_query size=40 align=8
     field struct_size : uint32_t @byte=0

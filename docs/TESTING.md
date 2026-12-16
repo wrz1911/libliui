@@ -335,8 +335,8 @@
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
   （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
-- 可选 media 模块用 `--preset media`（74 项）或 `--preset media-static`
-  （103 项，含 net、media_core、audio_decode、player、local、audio_output、
+- 可选 media 模块用 `--preset media`（77 项）或 `--preset media-static`
+  （107 项，含 net、media_core、audio_decode、player、local、audio_output、
   media_ui、providers、media_net、accounts、accounts_keyring 共享/静态与
   静态消费测试）；详见第 29–39 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
@@ -939,11 +939,11 @@ ctest --preset icons-static       # 51/51
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media              # 74/74
+ctest --preset media              # 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
-ctest --preset media-static       # 103/103
+ctest --preset media-static       # 107/107
 ```
 
 - `media.core`/`media.static_core`：创建 session，验证空状态 play/pause/
@@ -960,7 +960,7 @@ ctest --preset media-static       # 103/103
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_decode'   # 包含于 74/74
+ctest --preset media -R '^media\.audio_decode'   # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -982,7 +982,7 @@ ctest --preset media-static -R '^media\.(audio_decode|static_audio_decode)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.player'         # 包含于 74/74
+ctest --preset media -R '^media\.player'         # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1003,7 +1003,7 @@ ctest --preset media-static -R '^media\.(player|static_player)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.local'          # 包含于 74/74
+ctest --preset media -R '^media\.local'          # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1024,7 +1024,7 @@ ctest --preset media-static -R '^media\.(local|static_local)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_output'   # 包含于 74/74
+ctest --preset media -R '^media\.audio_output'   # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1046,7 +1046,7 @@ ctest --preset media-static -R '^media\.(audio_output|static_audio_output)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media_ui\.'            # 包含于 74/74
+ctest --preset media -R '^media_ui\.'            # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1066,7 +1066,7 @@ ctest --preset media-static -R '^media_ui\.(now_playing|static_now_playing)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.providers'      # 包含于 74/74
+ctest --preset media -R '^media\.providers'      # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1086,7 +1086,7 @@ ctest --preset media-static -R '^media\.(providers|static_providers)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.net'            # 包含于 74/74
+ctest --preset media -R '^media\.net'            # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1106,7 +1106,7 @@ ctest --preset media-static -R '^media\.(net|static_net)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.accounts'    # 包含于 74/74
+ctest --preset media -R '^media\.accounts'    # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1197,7 +1197,7 @@ LIBLIUI_TEST_KEYRING=1 ctest --preset media-static -R '^media\.static_accounts_k
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.oauth'       # 包含于 74/74
+ctest --preset media -R '^media\.oauth'       # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1232,7 +1232,7 @@ ctest --preset media-static -R '^media\.(oauth|static_oauth)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.oauth_accounts'   # 包含于 74/74
+ctest --preset media -R '^media\.oauth_accounts'   # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1256,7 +1256,7 @@ ctest --preset media-static -R '^media\.(oauth_accounts|static_oauth_accounts)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.lyrics'       # 包含于 74/74
+ctest --preset media -R '^media\.lyrics'       # 包含于 77/77
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1269,4 +1269,25 @@ ctest --preset media-static -R '^media\.(lyrics|static_lyrics)'
 - `media.lyrics.abi_symbols`/`.abi_headers`：比较导出符号与
   `include/libliui/media/*.h` 头快照（共享快照包含新头）；
 - 语义：时间标签/元数据/多标签/offset；不做增强型逐字时间戳、翻译或下载；
+- 依赖 `libliui_media_core`；`media`/`media-static` 预设同时开启。
+
+## 43. 可选 M3U/M3U8 播放列表模块（2026-12-17）
+
+```sh
+cmake --preset media
+cmake --build --preset media
+ctest --preset media -R '^media\.playlist'       # 包含于 77/77
+
+cmake --preset media-static
+cmake --build --preset media-static
+ctest --preset media-static -R '^media\.(playlist|static_playlist)'
+```
+
+- `media.playlist`/`media.static_playlist`：带 BOM/CRLF 的 `#EXTM3U`，
+  `#EXTINF:180,Artist - Song`、`#EXTINF:-1,Stream`、注释与普通路径；
+  校验 duration_ms、path、title；格式化后重新解析往返；小数秒 12.5；
+  C ABI parse/format；
+- `media.playlist.abi_symbols`/`.abi_headers`：比较导出符号与
+  `include/libliui/media/*.h` 头快照（共享快照包含新头）；
+- 语义：M3U/M3U8 EXTINF 时长/标题与路径；不做相对路径解析/HLS 分段；
 - 依赖 `libliui_media_core`；`media`/`media-static` 预设同时开启。

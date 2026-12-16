@@ -129,3 +129,13 @@
 #else
 #    define LIBLIUI_MEDIA_LYRICS_API __attribute__((visibility("default")))
 #endif
+
+#if defined(_WIN32)
+#    if defined(LIBLIUI_MEDIA_PLAYLIST_BUILD)
+#        define LIBLIUI_MEDIA_PLAYLIST_API __declspec(dllexport)
+#    else
+#        define LIBLIUI_MEDIA_PLAYLIST_API __declspec(dllimport)
+#    endif
+#else
+#    define LIBLIUI_MEDIA_PLAYLIST_API __attribute__((visibility("default")))
+#endif
