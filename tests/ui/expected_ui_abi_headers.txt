@@ -12,6 +12,7 @@ headers:
   libliui/ui/canvas.h
   libliui/ui/checkbox.h
   libliui/ui/chip.h
+  libliui/ui/color_swatch.h
   libliui/ui/date_time_picker.h
   libliui/ui/dialog.h
   libliui/ui/export.h
@@ -355,6 +356,22 @@ header libliui/ui/chip.h
   typedef libliui_ui_chip_state = enum libliui_ui_chip_state
   function libliui_ui_chip_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, libliui_rect)
   function libliui_ui_chip_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_chip_desc *, float *, float *)
+header libliui/ui/color_swatch.h
+  enum libliui_ui_color_swatch_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_COLOR_SWATCH_STATE_NONE = 0
+    LIBLIUI_UI_COLOR_SWATCH_STATE_HOVERED = 1
+    LIBLIUI_UI_COLOR_SWATCH_STATE_FOCUSED = 2
+    LIBLIUI_UI_COLOR_SWATCH_STATE_DISABLED = 4
+  struct libliui_ui_color_swatch_desc size=32 align=4
+    field struct_size : uint32_t @byte=0
+    field color : libliui_color @byte=4
+    field state : uint32_t @byte=20
+    field selected : _Bool @byte=24
+    field size : float @byte=28
+  typedef libliui_ui_color_swatch_desc = struct libliui_ui_color_swatch_desc
+  typedef libliui_ui_color_swatch_state = enum libliui_ui_color_swatch_state
+  function libliui_ui_color_swatch_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_color_swatch_desc *, libliui_rect)
+  function libliui_ui_color_swatch_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_color_swatch_desc *, float *, float *)
 header libliui/ui/date_time_picker.h
   enum libliui_ui_date_time_picker_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_DATE_TIME_PICKER_STATE_NONE = 0

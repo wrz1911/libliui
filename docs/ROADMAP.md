@@ -302,6 +302,8 @@
 - [x] 公开 UI ProgressRing 子集：确定值环形进度、轨道/前景与 disabled；
 - [x] 公开 UI Rating 子集：star-fill/star、value/maximum、hover/focus/
   disabled；不含事件；
+- [x] 公开 UI ColorSwatch 子集：sRGB 色块、selected/hover/focus/disabled；
+  不含取色/事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/

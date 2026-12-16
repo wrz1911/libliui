@@ -218,6 +218,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-174 | 公开 UI Stepper 绘制子集：`libliui_ui_stepper_measure`/`draw` 与 C++26 `StepperDesc`；已完成/当前/未来节点、check/数字、连接线与标签测量；扩展 KWin 控件测试与 ABI 基线 | 完成步骤指示绘制/测量；无事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-175 | 公开 UI ProgressRing 绘制子集：`libliui_ui_progress_ring_measure`/`draw` 与 C++26 `ProgressRingDesc`；value 钳制、64/4px 默认、LINE 轨道、ACCENT/FAINT 前景与 disabled；扩展 KWin 控件测试与 ABI 基线 | 完成确定值环形进度绘制/测量；无不确定动画/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-176 | 公开 UI Rating 绘制子集：`libliui_ui_rating_measure`/`draw` 与 C++26 `RatingDesc`；star-fill/star、value/maximum、ACCENT/TEXT_DIM/FAINT、hover/focus/disabled 与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成评分绘制/测量；无点击/键盘处理/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-177 | 公开 UI ColorSwatch 绘制子集：`libliui_ui_color_swatch_measure`/`draw` 与 C++26 `ColorSwatchDesc`；sRGB 填充、selected/hover/focus/disabled、圆角色块与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成色块绘制/测量；无取色/点击/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

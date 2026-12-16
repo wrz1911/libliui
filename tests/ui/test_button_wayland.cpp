@@ -17,6 +17,7 @@
 #include "libliui/ui/avatar.hpp"
 #include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
+#include "libliui/ui/color_swatch.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/dialog.hpp"
 #include "libliui/ui/date_time_picker.hpp"
@@ -134,6 +135,8 @@ struct Results {
     bool progress_ring_drawn = false;
     bool rating_measured = false;
     bool rating_drawn = false;
+    bool color_swatch_measured = false;
+    bool color_swatch_drawn = false;
 };
 
 } // namespace
@@ -833,6 +836,23 @@ int main(int argc, char **argv) {
             ui::draw_rating(
                 canvas, core::Rect{760.0f, 760.0f, 136.0f, 24.0f}, rating)
                 .has_value();
+        const ui::ColorSwatchDesc color_swatch{
+            .color = core::Color{1.0f, 0.0f, 0.0f, 1.0f},
+            .state = ui::ColorSwatchState::hovered |
+                     ui::ColorSwatchState::focused,
+            .selected = true,
+            .size = 32.0f};
+        auto measured_color_swatch =
+            ui::measure_color_swatch(canvas, color_swatch);
+        results.color_swatch_measured =
+            measured_color_swatch.has_value() &&
+            measured_color_swatch->width == 32.0f &&
+            measured_color_swatch->height == 32.0f;
+        results.color_swatch_drawn =
+            ui::draw_color_swatch(
+                canvas, core::Rect{820.0f, 700.0f, 32.0f, 32.0f},
+                color_swatch)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -1178,6 +1198,14 @@ int main(int argc, char **argv) {
     }
     if (!results.rating_drawn) {
         std::fprintf(stderr, "FAIL: rating draw\n");
+        ++failures;
+    }
+    if (!results.color_swatch_measured) {
+        std::fprintf(stderr, "FAIL: color swatch measure\n");
+        ++failures;
+    }
+    if (!results.color_swatch_drawn) {
+        std::fprintf(stderr, "FAIL: color swatch draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
