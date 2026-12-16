@@ -14,6 +14,7 @@ headers:
   libliui/ui/link.h
   libliui/ui/menu.h
   libliui/ui/progress.h
+  libliui/ui/radio.h
   libliui/ui/scrollbar.h
   libliui/ui/segmented.h
   libliui/ui/select.h
@@ -341,6 +342,24 @@ header libliui/ui/progress.h
   typedef libliui_ui_progress_state = enum libliui_ui_progress_state
   function libliui_ui_progress_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_progress_desc *, libliui_rect)
   function libliui_ui_progress_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_progress_desc *, float *, float *)
+header libliui/ui/radio.h
+  enum libliui_ui_radio_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_RADIO_STATE_NONE = 0
+    LIBLIUI_UI_RADIO_STATE_HOVERED = 1
+    LIBLIUI_UI_RADIO_STATE_PRESSED = 2
+    LIBLIUI_UI_RADIO_STATE_FOCUSED = 4
+    LIBLIUI_UI_RADIO_STATE_DISABLED = 8
+  struct libliui_ui_radio_desc size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field label : const char * @byte=8
+    field label_length : uint32_t @byte=16
+    field state : uint32_t @byte=20
+    field checked : _Bool @byte=24
+    field height : float @byte=28
+  typedef libliui_ui_radio_desc = struct libliui_ui_radio_desc
+  typedef libliui_ui_radio_state = enum libliui_ui_radio_state
+  function libliui_ui_radio_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_radio_desc *, libliui_rect)
+  function libliui_ui_radio_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_radio_desc *, float *, float *)
 header libliui/ui/scrollbar.h
   enum libliui_ui_scrollbar_orientation underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SCROLLBAR_VERTICAL = 0

@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -990,6 +990,11 @@
   `libliui_ui_badge_measure`/`draw` 与 C++26 `BadgeDesc`；neutral/
   accent/danger tone、固定 20px 高、label width+16px、micro 居中与 clip；
   扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开 UI Radio 绘制子集：新增
+  `include/libliui/ui/radio.h`/`radio.hpp`，C ABI
+  `libliui_ui_radio_measure`/`draw` 与 C++26 `RadioDesc`；18px 圆形、
+  checked 内点、hover/pressed/focus/disabled、标签与焦点环；扩展 KWin
+  控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1790,6 +1795,12 @@
     20px，宽度为 ceil(text)+16px；文本在 rect 内 clip 后居中。
   - 没有图标、tone 之外的变体、交互或无障碍语义。测试覆盖 "New" 的
     measure/draw 与 KWin 控件帧。
+- 补充（Round 126，公开 Radio 经验）：
+  - Radio 复制 Checkbox 的 18px 控件尺寸/10px label gap/默认 28px 高度
+    与状态位，但用全圆角容器；checked 时填充 accent 并绘制 8px 内点
+    on_accent，hover/pressed 用 HOVER/PRESS 覆盖，disabled 用 FILL/FAINT。
+    不带组的互斥/键盘选择；focus 时绘制整行 focus ring。
+  - 测试覆盖 checked+focused 的 measure/draw 与 KWin 控件帧。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

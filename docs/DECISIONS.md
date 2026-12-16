@@ -198,6 +198,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-154 | 可选媒体 UI 模块：`LIBLIUI_BUILD_MEDIA_UI` 与 `libliui_media_ui`/`_static` target，NowPlaying 卡片（公开 UI Label/Progress/Canvas）、C ABI/C++26 封装、ABI 与 Wayland 测试；`media`/`media-static` 预设包含 media_ui | 完成基础媒体 UI 卡片；无播放控制按钮/队列/交互、无媒体 core 依赖；provider 等其余模块仍待；A-22/B-17、B-123、B-153 |
 | B-155 | 可选本地 provider 模块：`LIBLIUI_BUILD_MEDIA_PROVIDERS`（需 media_local）与 `libliui_media_providers`/`_static` target；基于 media_local 的 title/artist/path ASCII 大小写不敏感搜索，C ABI/C++26 封装；`media`/`media-static` 预设包含 providers，ABI/安装/测试 | 完成本地 provider 搜索；无网络/账号/远端 provider、无缓存/索引；远端与其余媒体模块仍待；A-22/B-17、B-148 |
 | B-156 | 公开 UI Badge 绘制子集：`libliui_ui_badge_measure`/`draw` 与 C++26 `BadgeDesc`；neutral/accent/danger tone、20px 高、label width+16px、居中 clip；扩展 Wayland 控件测试与 ABI 基线 | 完成徽标绘制/测量；无图标/交互/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-157 | 公开 UI Radio 绘制子集：`libliui_ui_radio_measure`/`draw` 与 C++26 `RadioDesc`；18px 圆形、checked 内点、hover/pressed/focus/disabled、标签与焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成单选控件绘制/测量；无组互斥/键盘选择/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

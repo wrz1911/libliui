@@ -20,6 +20,7 @@
 #include "libliui/ui/progress.hpp"
 #include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/select.hpp"
+#include "libliui/ui/radio.hpp"
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/spinner.hpp"
@@ -79,6 +80,8 @@ struct Results {
     bool progress_drawn = false;
     bool badge_measured = false;
     bool badge_drawn = false;
+    bool radio_measured = false;
+    bool radio_drawn = false;
 };
 
 } // namespace
@@ -466,6 +469,17 @@ int main(int argc, char **argv) {
             ui::draw_badge(
                 canvas, core::Rect{760.0f, 800.0f, 80.0f, 20.0f}, badge)
                 .has_value();
+        const ui::RadioDesc radio{.label = "Choice",
+                                   .state = ui::RadioState::focused,
+                                   .checked = true};
+        auto measured_radio = ui::measure_radio(canvas, radio);
+        results.radio_measured =
+            measured_radio.has_value() && measured_radio->width > 0.0f &&
+            measured_radio->height == 28.0f;
+        results.radio_drawn =
+            ui::draw_radio(
+                canvas, core::Rect{480.0f, 920.0f, 200.0f, 28.0f}, radio)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -667,6 +681,14 @@ int main(int argc, char **argv) {
     }
     if (!results.badge_drawn) {
         std::fprintf(stderr, "FAIL: badge draw\n");
+        ++failures;
+    }
+    if (!results.radio_measured) {
+        std::fprintf(stderr, "FAIL: radio measure\n");
+        ++failures;
+    }
+    if (!results.radio_drawn) {
+        std::fprintf(stderr, "FAIL: radio draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

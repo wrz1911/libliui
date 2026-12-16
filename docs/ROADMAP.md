@@ -284,6 +284,8 @@
   不确定动画；
 - [x] 公开 UI Badge 绘制子集：neutral/accent/danger、居中 label、胶囊
   背景与测量；不含图标/交互；
+- [x] 公开 UI Radio 绘制子集：圆形按钮、checked 内点、状态、标签与焦点
+  环；不含组选择逻辑；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；

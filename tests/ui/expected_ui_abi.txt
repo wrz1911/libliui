@@ -26,6 +26,8 @@ libliui_ui_dialog_draw
 libliui_ui_dialog_measure
 libliui_ui_badge_draw
 libliui_ui_badge_measure
+libliui_ui_radio_draw
+libliui_ui_radio_measure
 libliui_ui_label_draw
 libliui_ui_label_measure
 libliui_ui_scrollbar_draw

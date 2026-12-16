@@ -545,3 +545,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 Badge 只做绘制：neutral LINE/text_dim、accent ACCENT/on_accent、
   danger DANGER/on_accent，固定 20px 高、label width+16px、micro 文本居中
   与 clip；不含图标、交互或无障碍语义。
+- 公开 Radio 只做绘制：18px 圆形、checked 内点、hover/pressed/focus/
+  disabled、label 与 focus ring；不含组互斥/键盘选择或无障碍语义。
