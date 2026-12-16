@@ -504,7 +504,10 @@ GetCharacterExtents、GetRangeExtents 与 GetOffsetAtPoint；GetBoundedRanges
 而不是回退到整块近似。
 `ui.accessibility` 另验证截断 label "Hello world" 的 11 个码点盒中只有
 可见前缀非空；单行 label_block "First line\nSecond line" 只写第一行 10 个
-码点盒，隐藏行保持空盒。预编辑几何仍未精确定位。
+码点盒，隐藏行保持空盒。预编辑几何测试给聚焦文本框输入 preedit "x"，
+验证节点文本仍为 "AB"、text_rects 仍为 2 个且首个字符盒因 preedit 插入
+而右移；对聚焦文本域同样验证 preedit 插入后首字符盒右移。preedit 自身
+码点不写入节点几何。
 
 另做 Text 几何手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用
 原始 Gio D-Bus 客户端找到文本为“奇门”的 entry；本次运行
@@ -557,7 +560,7 @@ Application `Id` 写入、稳定对象路径、`Cache` 接口（GetItems 与
 AddAccessible/RemoveAccessible/Ready）和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
 矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value/
-description/help-text）、Value/Text/Action 接口；尚未实现预编辑几何与真实
-屏幕阅读器端到端验证。结构事件当前覆盖
+description/help-text）、Value/Text/Action 接口；尚未实现真实屏幕阅读器
+端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。

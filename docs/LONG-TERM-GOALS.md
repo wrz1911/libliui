@@ -140,7 +140,9 @@
   预留与 cluster 截断点清空隐藏码点盒；label_block 只写可见行，截断末行
   计入其追加省略号宽度后再裁剪；几何存在但字符盒为空时，
   GetCharacterExtents/GetRangeExtents 返回空盒而不是回退到整块近似；
-- [ ] AT-SPI Text 预编辑几何。
+- [x] AT-SPI Text 预编辑几何：节点文本保持应用文本；text_box/text_area
+  以含 IME preedit 的 rendered text 排版，把 rendered 码点映射回节点码点，
+  preedit-only 码点无节点盒，从而让节点字符位置反映 preedit 插入/换行；
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证。
 
 ## 3. 输入状态

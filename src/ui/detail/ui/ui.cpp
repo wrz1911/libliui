@@ -164,7 +164,9 @@ namespace libliui::ui {
 
     void Ui::accessibility_text_geometry(
         std::string_view text, const TextStyle &style,
-        std::span<const TextGeometryLine> lines) {
+        std::span<const TextGeometryLine> lines,
+        std::string_view rendered_text,
+        std::span<const std::size_t> rendered_to_node) {
         if (!accessibility_enabled_ || accessible_nodes_.empty()) {
             return;
         }
@@ -172,24 +174,25 @@ namespace libliui::ui {
         if (!node.has_text) {
             return;
         }
+        const std::string_view rendered =
+            rendered_text.empty() ? text : rendered_text;
         std::vector<std::size_t> boundaries;
         for (std::size_t at = 0;;) {
             boundaries.push_back(at);
-            if (at >= text.size()) {
+            if (at >= rendered.size()) {
                 break;
             }
-            const std::size_t next = utf8::next(text, at);
+            const std::size_t next = utf8::next(rendered, at);
             if (next <= at) {
                 break;
             }
             at = next;
         }
-        node.text_rects.assign(boundaries.size() > 0 ? boundaries.size() - 1 : 0,
-                               Rect{});
+        node.text_rects.assign(utf8::count(text), Rect{});
         for (const TextGeometryLine &line : lines) {
-            if (line.text.empty() || line.start > text.size() ||
-                line.text.size() > text.size() - line.start ||
-                text.substr(line.start, line.text.size()) != line.text) {
+            if (line.text.empty() || line.start > rendered.size() ||
+                line.text.size() > rendered.size() - line.start ||
+                rendered.substr(line.start, line.text.size()) != line.text) {
                 continue;
             }
             const auto boundary =
@@ -200,6 +203,9 @@ namespace libliui::ui {
             const std::size_t first_cp =
                 static_cast<std::size_t>(boundary - boundaries.begin());
             const std::size_t line_cps = utf8::count(line.text);
+            if (first_cp + line_cps > boundaries.size() - 1) {
+                continue;
+            }
             const text::Shaped &shaped = p_->shape(line.text, style);
             const std::vector<float> positions =
                 text_caret::x_positions(shaped, line.text, &p_->fonts());
@@ -255,14 +261,23 @@ namespace libliui::ui {
                              ? shaped.glyphs[glyph_count].cluster
                              : line.text.size();
             }
-            for (std::size_t i = 0;
-                 i < line_cps && first_cp + i < node.text_rects.size(); ++i) {
+            for (std::size_t i = 0; i < line_cps; ++i) {
                 if (boundaries[first_cp + i] - line.start >= cutoff) {
+                    continue;
+                }
+                std::size_t node_cp = first_cp + i;
+                if (!rendered_to_node.empty()) {
+                    if (node_cp >= rendered_to_node.size()) {
+                        continue;
+                    }
+                    node_cp = rendered_to_node[node_cp];
+                }
+                if (node_cp >= node.text_rects.size()) {
                     continue;
                 }
                 const float left = base + positions[i] * style.size;
                 const float right = base + positions[i + 1] * style.size;
-                node.text_rects[first_cp + i] =
+                node.text_rects[node_cp] =
                     Rect{std::min(left, right), line.y,
                          std::abs(right - left), line.height};
             }

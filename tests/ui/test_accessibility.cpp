@@ -423,6 +423,85 @@ int main() {
               selection_node->text_rects.size() == 3,
           "requested text selection applies to the text box on the next frame");
 
+    Ui preedit_ui;
+    FrameInput preedit_input;
+    preedit_ui.set_accessibility_enabled(true);
+    std::string preedit_text = "AB";
+    Id preedit_box = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    preedit_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, preedit_input);
+    preedit_box = preedit_ui.id("a11y-preedit-box");
+    (void)preedit_ui.text_box(preedit_box, Rect{0, 0, 240, 40}, preedit_text,
+                              "Preedit");
+    preedit_ui.end();
+    const auto *before_preedit = node_by_id(
+        preedit_ui.accessibility(), preedit_box, AccessibleRole::text_field);
+    const bool geometry_before_preedit =
+        before_preedit != nullptr && before_preedit->text_rects.size() == 2 &&
+        before_preedit->text_rects[0].w > 0.0f;
+    const float base_x =
+        geometry_before_preedit ? before_preedit->text_rects[0].x : 0.0f;
+    preedit_ui.focus = preedit_box;
+    FrameInput preedit_input2;
+    preedit_input2.preedit = std::string("x");
+    preedit_input2.preedit_cursor = 1;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    preedit_ui.begin(painter, theme, 400.0f, 300.0f, 1.0 / 60.0,
+                     preedit_input2);
+    (void)preedit_ui.text_box(preedit_box, Rect{0, 0, 240, 40}, preedit_text,
+                              "Preedit");
+    preedit_ui.end();
+    const auto *after_preedit = node_by_id(
+        preedit_ui.accessibility(), preedit_box, AccessibleRole::text_field);
+    check(geometry_before_preedit && after_preedit != nullptr &&
+              after_preedit->value == "AB" &&
+              after_preedit->text_rects.size() == 2 &&
+              after_preedit->text_rects[0].x > base_x &&
+              after_preedit->text_rects[1].x >
+                  after_preedit->text_rects[0].x,
+          "preedit geometry maps underlying code points through rendered text");
+
+    Ui preedit_area_ui;
+    FrameInput preedit_area_input;
+    preedit_area_ui.set_accessibility_enabled(true);
+    std::string preedit_area_text = "AB";
+    Id preedit_area = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    preedit_area_ui.begin(painter, theme, 400.0f, 300.0f, 0.0,
+                          preedit_area_input);
+    preedit_area = preedit_area_ui.id("a11y-preedit-area");
+    preedit_area_ui.text_area(preedit_area, Rect{0, 0, 240, 80},
+                              preedit_area_text, "Preedit", false);
+    preedit_area_ui.end();
+    const auto *before_area_preedit = node_by_id(
+        preedit_area_ui.accessibility(), preedit_area,
+        AccessibleRole::text_area);
+    const bool area_geometry_before =
+        before_area_preedit != nullptr &&
+        before_area_preedit->text_rects.size() == 2;
+    const float area_base_x =
+        area_geometry_before ? before_area_preedit->text_rects[0].x : 0.0f;
+    preedit_area_ui.focus = preedit_area;
+    FrameInput preedit_area_input2;
+    preedit_area_input2.preedit = std::string("x");
+    preedit_area_input2.preedit_cursor = 1;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    preedit_area_ui.begin(painter, theme, 400.0f, 300.0f, 1.0 / 60.0,
+                          preedit_area_input2);
+    preedit_area_ui.text_area(preedit_area, Rect{0, 0, 240, 80},
+                              preedit_area_text, "Preedit", false);
+    preedit_area_ui.end();
+    const auto *after_area_preedit = node_by_id(
+        preedit_area_ui.accessibility(), preedit_area,
+        AccessibleRole::text_area);
+    check(area_geometry_before && after_area_preedit != nullptr &&
+              after_area_preedit->value == "AB" &&
+              after_area_preedit->text_rects.size() == 2 &&
+              after_area_preedit->text_rects[0].x > area_base_x &&
+              after_area_preedit->text_rects[1].x >
+                  after_area_preedit->text_rects[0].x,
+          "text area preedit geometry maps underlying code points");
+
     if (failures != 0) {
         return 1;
     }

@@ -68,6 +68,60 @@ namespace libliui::ui {
             }
             return out;
         }
+
+        // Maps each code point of the rendered (preedit-spliced) text to its
+        // node-text code point, or npos for preedit-only code points.
+        std::vector<std::size_t> rendered_to_node_codepoints(
+            std::string_view node_text, std::string_view rendered,
+            std::size_t preedit_begin, std::size_t preedit_end) {
+            constexpr std::size_t npos = static_cast<std::size_t>(-1);
+            if (preedit_end <= preedit_begin ||
+                preedit_end > rendered.size()) {
+                return {};
+            }
+            auto boundaries = [](std::string_view text) {
+                std::vector<std::size_t> result;
+                for (std::size_t at = 0;;) {
+                    result.push_back(at);
+                    if (at >= text.size()) {
+                        break;
+                    }
+                    const std::size_t next = utf8::next(text, at);
+                    if (next <= at) {
+                        break;
+                    }
+                    at = next;
+                }
+                return result;
+            };
+            const std::vector<std::size_t> node_boundaries =
+                boundaries(node_text);
+            const std::vector<std::size_t> rendered_boundaries =
+                boundaries(rendered);
+            std::vector<std::size_t> mapping(
+                rendered_boundaries.size() > 0
+                    ? rendered_boundaries.size() - 1
+                    : 0,
+                npos);
+            for (std::size_t i = 0; i < mapping.size(); ++i) {
+                const std::size_t byte = rendered_boundaries[i];
+                if (byte >= preedit_begin && byte < preedit_end) {
+                    continue;
+                }
+                const std::size_t node_byte =
+                    byte < preedit_begin
+                        ? byte
+                        : byte - (preedit_end - preedit_begin);
+                const auto it = std::lower_bound(node_boundaries.begin(),
+                                                 node_boundaries.end(),
+                                                 node_byte);
+                if (it != node_boundaries.end() && *it == node_byte) {
+                    mapping[i] = static_cast<std::size_t>(
+                        it - node_boundaries.begin());
+                }
+            }
+            return mapping;
+        }
     } // namespace
 
     void Ui::invalidate_text_layout() {
@@ -543,15 +597,23 @@ namespace libliui::ui {
                           secret ? std::string_view{} : std::string_view(text));
         if (!secret) {
             accessibility_text(box.edit.cursor, box.edit.anchor);
+            const bool has_preedit = cv.pre_end > cv.pre_begin;
+            const std::string_view rendered =
+                has_preedit ? shown : std::string_view{text};
+            std::vector<std::size_t> mapping;
+            if (has_preedit) {
+                mapping = rendered_to_node_codepoints(
+                    text, rendered, cv.pre_begin, cv.pre_end);
+            }
             const std::array<TextGeometryLine, 1> geometry{
-                TextGeometryLine{.text = text,
+                TextGeometryLine{.text = rendered,
                                  .start = 0,
                                  .x = inner.x - box.scroll_x,
                                  .y = line_y,
                                  .height = line_h,
                                  .max_width = inner.w,
                                  .align = Align::left}};
-            accessibility_text_geometry(text, st, geometry);
+            accessibility_text_geometry(text, st, geometry, rendered, mapping);
         }
         if (!shortcut.empty()) {
             accessibility_help_text(shortcut);
@@ -721,14 +783,16 @@ namespace libliui::ui {
         pop_clip();
         accessibility_node(id, r, AccessibleRole::text_area, placeholder, text);
         accessibility_text(box.edit.cursor, box.edit.anchor);
-        const auto &text_lines = edit_lines(box, text, st.size, inner.w);
+        const bool has_preedit = cv.pre_end > cv.pre_begin;
+        const std::string_view rendered =
+            has_preedit ? shown : std::string_view{text};
+        const auto &text_lines = edit_lines(box, rendered, st.size, inner.w);
         std::vector<TextGeometryLine> geometry;
         geometry.reserve(text_lines.size());
         for (std::size_t i = 0; i < text_lines.size(); ++i) {
             const EditLine &line = text_lines[i];
             geometry.push_back(TextGeometryLine{
-                .text = std::string_view(text).substr(line.from,
-                                                       line.to - line.from),
+                .text = rendered.substr(line.from, line.to - line.from),
                 .start = line.from,
                 .x = inner.x,
                 .y = inner.y - box.scroll_y + static_cast<float>(i) * line_h,
@@ -737,7 +801,12 @@ namespace libliui::ui {
                 .align = Align::left,
             });
         }
-        accessibility_text_geometry(text, st, geometry);
+        std::vector<std::size_t> mapping;
+        if (has_preedit) {
+            mapping = rendered_to_node_codepoints(
+                text, rendered, cv.pre_begin, cv.pre_end);
+        }
+        accessibility_text_geometry(text, st, geometry, rendered, mapping);
     }
 
     Size Ui::measure_text_area(std::string_view text_value, float outer_width, bool framed) {

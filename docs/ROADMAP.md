@@ -183,7 +183,8 @@
 - [x] AT-SPI Text 隐藏/截断几何：label 跟随 text_shaped 的省略号与
   cluster 截断点清除隐藏字符盒；label_block 只写可见行并计入末行省略号；
   隐藏字符的 extents 返回空盒，不回退整块近似；
-- [ ] AT-SPI Text 预编辑几何；
+- [x] AT-SPI Text 预编辑几何：text_box/text_area 用含 preedit 的 rendered
+  文本排版并把 rendered 码点映射回节点文本，preedit-only 码点无盒；
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；

@@ -722,6 +722,14 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：AT-SPI Text 预编辑几何：geometry builder 增加 rendered_text
+  与 rendered_to_node 映射；text_box/text_area 在有聚焦 IME preedit 时以
+  compose_preedit 后的 rendered 文本排版，把 rendered 码点映射回应用文本
+  码点（preedit-only 码点为 npos，不产生节点盒）。映射按插入区间
+  [pre_begin, pre_end) 前移节点字节偏移，节点文本与字符数保持不变。
+  `ui.accessibility` 对聚焦文本框和文本域分别输入 preedit "x"，验证节点
+  value 仍为 "AB"、2 个 text_rects 且首字符盒右移。CTest 仍 dev 17 项、
+  static 19 项；AT-SPI 几何剩余项只剩真实屏幕阅读器端到端。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
