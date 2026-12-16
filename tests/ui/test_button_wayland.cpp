@@ -49,6 +49,7 @@
 #include "libliui/ui/split_button.hpp"
 #include "libliui/ui/spinner.hpp"
 #include "libliui/ui/stepper.hpp"
+#include "libliui/ui/status_bar.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
 #include "libliui/ui/timeline.hpp"
@@ -161,6 +162,8 @@ struct Results {
     bool menu_bar_drawn = false;
     bool split_button_measured = false;
     bool split_button_drawn = false;
+    bool status_bar_measured = false;
+    bool status_bar_drawn = false;
 };
 
 } // namespace
@@ -1075,6 +1078,22 @@ int main(int argc, char **argv) {
                     split_button)
                     .has_value();
         }
+        const ui::StatusBarDesc status_bar{.left = "Ready",
+                                           .right = "100%"};
+        auto measured_status_bar = ui::measure_status_bar(canvas, status_bar);
+        results.status_bar_measured =
+            measured_status_bar.has_value() &&
+            measured_status_bar->width > 0.0f &&
+            measured_status_bar->height == 28.0f;
+        if (measured_status_bar) {
+            results.status_bar_drawn =
+                ui::draw_status_bar(
+                    canvas,
+                    core::Rect{40.0f, 960.0f, measured_status_bar->width,
+                               measured_status_bar->height},
+                    status_bar)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1492,6 +1511,14 @@ int main(int argc, char **argv) {
     }
     if (!results.split_button_drawn) {
         std::fprintf(stderr, "FAIL: split button draw\n");
+        ++failures;
+    }
+    if (!results.status_bar_measured) {
+        std::fprintf(stderr, "FAIL: status bar measure\n");
+        ++failures;
+    }
+    if (!results.status_bar_drawn) {
+        std::fprintf(stderr, "FAIL: status bar draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
