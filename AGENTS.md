@@ -1057,6 +1057,11 @@
   `libliui_ui_calendar_almanac_json`/`_destroy` 与 C++26 `almanac_json`；
   输出 datetime、黄历字符串/布尔字段、神煞/宜忌数组与 lists_truncated；
   扩展 UI 日历 ABI 符号与头快照、日历模块测试及文档。
+- 2026-12-17：公开 UI 控件画廊示例：新增 `examples/ui-gallery/main.cpp`
+  与 `libliui_ui_gallery` target；组合 AppBar/MenuBar/Breadcrumb/Pagination/
+  SearchField/NumberInput/RangeSlider/ColorPalette/ProgressRing/Rating/
+  Card/Accordion/List/Table/TreeView/Timeline/按钮/StatusBar；KWin 虚拟
+  会话 `--quit-after-ms` 验证退出码 0。
 - 2026-12-17：公开 UI SearchField 绘制子集：新增
   `include/libliui/ui/search_field.h`/`.hpp`，C ABI
   `libliui_ui_search_field_measure`/`draw` 与 C++26 `SearchFieldDesc`；

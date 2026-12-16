@@ -1121,6 +1121,9 @@ target_link_libraries(libliui_wayland_text_cpp_demo PRIVATE libliui_core Threads
 add_executable(libliui_ui_public_demo examples/ui-public/main.cpp)
 target_link_libraries(libliui_ui_public_demo PRIVATE
     libliui_ui libliui_core Threads::Threads)
+add_executable(libliui_ui_gallery examples/ui-gallery/main.cpp)
+target_link_libraries(libliui_ui_gallery PRIVATE
+    libliui_ui libliui_core Threads::Threads)
 
 if(LIBLIUI_BUILD_UI_CALENDAR)
     add_executable(libliui_ui_calendar_demo examples/ui-calendar/main.cpp)

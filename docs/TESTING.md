@@ -1160,3 +1160,5 @@ ctest --preset calendar-static --output-on-failure   # 53/53
 
 在 KWin 虚拟会话中运行退出码 0；包含月网格点击、上月/下月、四/五柱切换、
 日期时间选择器与黄历卡片组合。
+控件画廊示例 `build/libliui_ui_gallery` 可手工在 Wayland 会话中启动
+（`--quit-after-ms N` 自动退出），组合渲染公开控件子集；不注册进 CTest。

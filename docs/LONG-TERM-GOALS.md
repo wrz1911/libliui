@@ -458,6 +458,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   之后；PillarStrip 每柱可选逐字 token（旧 struct_size 回退 text）；
 - [x] 公开 `examples/ui-calendar` 黄历/四柱 Wayland demo：月网格点击、
   上月/下月、四/五柱切换、五行色柱条、日期时间选择器与 420px 黄历卡片；
+- [x] 公开 `examples/ui-gallery` 控件画廊 Wayland demo：组合展示公开 UI
+  控件子集，无交互，用于渲染回归与 API 视觉检查；
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、旋转填充/描边、四角独立圆角填充、纵/横向/角度渐变、shimmer、

@@ -204,6 +204,10 @@
   底部边框与内容测量；
 - 公开 UI SearchField 绘制：搜索图标、value/placeholder、清除图标、
   hover/focused/disabled 与焦点描边；
+- 公开 UI 控件画廊示例：`examples/ui-gallery` 在同一 Wayland 窗口组合
+  AppBar/MenuBar/Breadcrumb/Pagination/SearchField/NumberInput/RangeSlider/
+  ColorPalette/ProgressRing/Rating/Card/Accordion/List/Table/TreeView/
+  Timeline/按钮/StatusBar；
 - 公开 UI CalendarGrid 绘制：7 列月网格、公历/农历双行标签、today/selected/
   disabled、周起始日、336×288 测量；
 - 公开 UI PillarStrip 绘制：1..5 柱（年/月/日/时/刻）、标题与两字竖排，
