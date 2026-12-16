@@ -39,3 +39,13 @@ target_compile_options(libliui_ui_input_test PRIVATE
     -Wno-keyword-macro)
 add_test(NAME ui.input COMMAND libliui_ui_input_test)
 set_tests_properties(ui.input PROPERTIES TIMEOUT 30)
+
+# Wayland/KWin integration test: run tests/integration/runtime_scale.sh with a
+# KWin virtual session and an external kscreen-doctor scale change. It is not
+# registered in CTest because it requires that external change.
+add_executable(libliui_ui_runtime_scale_test test_runtime_scale.cpp)
+target_link_libraries(libliui_ui_runtime_scale_test PRIVATE libliui_ui_internal)
+target_compile_options(libliui_ui_runtime_scale_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)

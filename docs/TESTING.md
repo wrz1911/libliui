@@ -257,8 +257,8 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
   间距清晰且无重叠；
 - 截图保存在 [`images/stage2-ui-hidpi-1.5x.png`](images/stage2-ui-hidpi-1.5x.png)。
 
-该结果验证了分数缩放路径与布局在 1.5x 下的渲染；运行时 scale 变化、多输出
-不同 DPI 等仍待后续基础项。
+该结果验证了分数缩放路径与布局在 1.5x 下的渲染；运行时 scale 变化见第 15
+节，多输出不同 DPI 等仍待后续基础项。
 
 2x 输出配置复测：`Virtual-0 scale=2`、虚拟输出 2400×1600，预览退出码 0；
 逻辑窗口 1120×680，截图 2400×1600，窗口边界实测 2240×1360，控件与文本无
@@ -309,3 +309,21 @@ SettingChanged；执行
 `final reduced-motion=0 contrast=0 changes=2` 并退出 0；重复值与无关 key
 未触发回调。同一模拟 portal 与 KWin 虚拟会话中运行预览，收到信号后重建
 主题并退出码 0。
+
+## 15. 运行时 scale 集成测试（2026-12-16）
+
+`tests/integration/runtime_scale.sh [build-dir] [scale]` 启动私有
+`dbus-run-session` + KWin 虚拟输出（1200×900），运行
+`libliui_ui_runtime_scale_test --require-wayland --expect-scale 1.5`。
+测试程序创建真实 Wayland 窗口、进入全屏并使用 Vulkan 渲染循环；外部脚本在
+约 2s 后执行 `kscreen-doctor output.Virtual-0.scale.1.5`。程序在重配置后
+重新计算布局并绘制，断言：
+
+- 窗口逻辑宽度从 1200 变为 800；
+- 宽度分类从 expanded 变为 medium，自适应网格列数从 2 变为 1；
+- 文字图集字形栅格高度从 14 变为 21 缓冲像素。
+
+实测输出：`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 ->
+800, columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本退出 0。该测试没有
+注册进 CTest，因为需要 KWin 虚拟会话和外部 scale 变更；普通 CTest 仍保持
+13/15 项。

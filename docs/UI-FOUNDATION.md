@@ -229,7 +229,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 仍缺：
 
-- 运行时 scale 变化的动态自动化验证和多输出不同 DPI；
+- 多输出不同 DPI；
 - 应用级 re-layout/重新栅格化策略仍由上层实现。
 
 ## 7. HiDPI / 分数缩放
@@ -257,9 +257,14 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 窗口边界实测 2240×1360，渲染正常；白盒输入测试在 `scale=1.5` 的同一合成器
 环境中以 `--require-wayland` 运行退出码 0，注入事件仍按内容逻辑坐标处理。
 
+运行时 scale 变化集成测试（`tests/integration/runtime_scale.sh`）：在 KWin
+虚拟输出中启动全屏窗口与 Vulkan 渲染循环，外部 `kscreen-doctor` 将输出从
+1x 切到 1.5x；测得窗口逻辑宽度 1200→800、宽度分类 expanded→medium、
+网格列 2→1、字形图集栅格高度 14→21 像素。测试程序在重配置后重新执行
+布局并绘制，确认布局与图集都按新 scale 重新计算。
+
 后续仍需补：
 
-- 运行时 scale 变化时保持布局稳定并重新请求图标/图集缓存；
 - 每输出 DPI 不同的多输出场景；
 - HDR / 非 sRGB 色彩空间和宽色域。
 

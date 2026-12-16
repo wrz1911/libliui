@@ -397,6 +397,13 @@
   因此当前实现是 fallback 近似，字体 ligature caret 精确放置留作后续。
   ui.measure 覆盖合成 LTR/RTL 单字形 ligature、组合音标与 ZWJ 家庭
   grapheme；ctest 13/13。
+- 2026-12-16：运行时 scale 集成测试：新增 tests/ui/test_runtime_scale.cpp
+  与 tests/integration/runtime_scale.sh。测试程序直接用内部栈创建 Wayland
+  窗口（全屏）、Vulkan renderer、Fonts/Shaper/Atlas/Painter，按真实
+  configure/frame 循环重新布局并绘制；外部 kscreen-doctor 将 KWin 虚拟输出
+  从 1x 切到 1.5x。实测：窗口逻辑宽度 1200→800、宽度分类 expanded→medium、
+  网格列 2→1、字形图集高度 14→21 像素。脚本退出 0；该测试因需要外部
+  scale 变更而不加入 CTest，普通 CTest 保持 13/15 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

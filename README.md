@@ -199,6 +199,12 @@ cmake --build --preset static
 ctest --preset static
 ```
 
+运行时缩放集成测试（KWin 虚拟输出 + 外部 `kscreen-doctor`，不注册进 CTest）：
+
+```sh
+tests/integration/runtime_scale.sh build 1.5
+```
+
 安装后可链接 `libliui::core_static`；也可以用
 `pkg-config --cflags --libs libliui_core_static`。静态归档只包含项目自身
 代码，不包含 glibc/libsystemd/Vulkan loader 等系统库；C 调用方需要注意
