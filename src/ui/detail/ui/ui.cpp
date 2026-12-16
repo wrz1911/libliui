@@ -260,7 +260,9 @@ namespace libliui::ui {
             }
             const float offset = std::max(0.0f, theme_->focus_ring_offset);
             const float radius = theme_->round(entry.rect.h) + offset;
+            p_->push_clip(entry.clip);
             p_->rect(entry.rect.inset(-offset), Color{}, radius, theme_->focus_ring, theme_->focus_ring_width);
+            p_->pop_clip();
             return;
         }
     }
@@ -602,7 +604,7 @@ namespace libliui::ui {
         const bool base_focusable =
             focusable && layer_ == Layer::base && ((hit.w > 0.0f && hit.h > 0.0f) || in_scroll);
         if (base_focusable) {
-            focusables_.push_back(Focusable{id, r, activatable, ring, scroll_stack_});
+            focusables_.push_back(Focusable{id, r, activatable, ring, scroll_stack_, clip()});
         }
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
         it.px = it.drag_x = in_->x, it.py = it.drag_y = in_->y;

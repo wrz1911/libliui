@@ -72,6 +72,9 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 自定义绘制控件可通过 `Ui::focus_visible()` / `focus_visible(id)` 查询键盘
   焦点可见性；通用焦点环颜色、宽度和偏移进入 `Theme::focus_ring`、
   `focus_ring_width`、`focus_ring_offset`，不再硬编码。
+- 焦点停靠点登记时保存当前裁剪区；通用焦点环按该裁剪区绘制，部分被裁剪的
+  控件不会在裁剪区外画出焦点环；完全裁剪的滚动内容仍保留停靠点以便聚焦
+  后滚动到可见区。
 - 帧结束时若当前 `focus` 不在本帧登记的焦点停靠点中（页面切换、控件隐藏等），
   清除 `focus` 与 `focus-visible`，避免焦点滞留在失效控件上。
 - tabs/segmented 采用 roving focus：整组只占一个 Tab 停靠点，方向键移动选中项

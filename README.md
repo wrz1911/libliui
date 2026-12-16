@@ -130,7 +130,8 @@
   自适应网格；flow 在 grow/shrink 后按最终主轴尺寸二次测量交叉轴；
 - 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
   Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；模态焦点
-  关闭后恢复，完全裁剪项不进入焦点链；slider 支持键盘增减/Home/End；滚动区
+  关闭后恢复，完全裁剪项不进入焦点链，部分裁剪焦点环按控件 clip 裁剪；
+  slider 支持键盘增减/Home/End；滚动区
   内焦点项（含嵌套滚动）自动逐层滚入视口；自定义绘制控件可查询
   `focus-visible`，焦点环样式使用 Theme token；聚焦项消失后焦点自动清理；
   tabs/segmented 使用单一 Tab 停靠点的 roving focus；base 层支持默认/取消

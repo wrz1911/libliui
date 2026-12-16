@@ -232,6 +232,10 @@
   https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/8410 。KWin 虚拟会话
   WAYLAND_DEBUG 确认 create_icon/set_name/set_icon/destroy；C ABI 补非法参数
   检查。ctest 9/9。
+- 2026-12-16：焦点环裁剪：Focusable 记录登记时的裁剪矩形，draw_focus_ring
+  用该 clip 绘制通用焦点环，部分裁剪控件不会在裁剪区外显示环；完全裁剪的
+  滚动内容仍保留停靠点。ui.focus 通过图元 clip 字段验证部分裁剪环。
+  ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

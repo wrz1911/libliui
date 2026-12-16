@@ -473,6 +473,30 @@ int main() {
               near(placed_popover.h, 60.0f),
           "anchor popover uses viewport placement");
 
+    Ui ring_ui;
+    FrameInput ring_input;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    ring_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, ring_input);
+    ring_ui.interact(81, Rect{100, 100, 80, 40}, true, true);
+    ring_ui.end();
+    ring_input.keys.push_back(key(XKB_KEY_Tab));
+    painter.begin(1.0f, 0.0f, 0.0f);
+    ring_ui.begin(painter, theme, 400.0f, 300.0f, 0.1, ring_input);
+    ring_ui.push_clip(Rect{0, 0, 120, 120});
+    ring_ui.interact(81, Rect{100, 100, 80, 40}, true, true);
+    ring_ui.pop_clip();
+    ring_ui.end();
+    bool ring_found = false;
+    bool ring_clipped = false;
+    for (const auto &prim : painter.prims()) {
+        if (prim.params[0] > 0.0f) {
+            ring_found = true;
+            ring_clipped = near(prim.clip[0], 0.0f) && near(prim.clip[1], 0.0f) &&
+                           near(prim.clip[2], 120.0f) && near(prim.clip[3], 120.0f);
+        }
+    }
+    check(ring_found && ring_clipped, "partially clipped focus ring uses the control clip");
+
     if (failures != 0) {
         return 1;
     }

@@ -117,7 +117,8 @@
   secret 宽度、UAX #14 连字符断行、主题行高与 padding token；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
-  完全裁剪项跳过、模态打开清焦点与关闭恢复、slider 的方向键/Home/End、
+  完全裁剪项跳过、部分裁剪焦点环的 clip 规则、模态打开清焦点与关闭恢复、
+  slider 的方向键/Home/End、
   滚动容器内离屏焦点项进入 Tab 顺序并自动滚动到可见区，嵌套滚动容器逐层
   滚动到焦点可见、`focus_visible()` 查询与指针/键盘焦点可见性切换、聚焦项
   消失时清理焦点、tabs/segmented roving focus 与鼠标点击聚焦、默认/取消按钮

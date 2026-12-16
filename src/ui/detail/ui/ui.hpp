@@ -548,6 +548,7 @@ namespace libliui::ui {
             bool activatable = false;
             bool ring = true;
             std::vector<Id> scrolls; // active scroll stack, outermost to innermost
+            Rect clip;               // clip active when the control was drawn
         };
         std::vector<Focusable> focusables_;
         std::vector<Focusable> prev_focusables_;
