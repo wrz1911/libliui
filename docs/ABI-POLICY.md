@@ -216,7 +216,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -289,7 +289,8 @@ libliui_core_canvas_draw_icon
   `SelectSize`、`LabelDesc`、`LabelAlign`、`LabelSize`，以及可选 icons 的
   `Raster`、`ScrollbarDesc`、`ScrollbarOrientation`、`ScrollbarState`、
   `ScrollbarSize`、`ProgressDesc`、`ProgressState`、`ProgressSize`；
-  以及可选 media_core 的 `Session`、`Track`、`PlaybackState`，可选
+  `BadgeDesc`、`BadgeTone`、`BadgeSize`，以及可选 media_core 的
+  `Session`、`Track`、`PlaybackState`，可选
   audio_decode 的 `AudioBuffer`、`AudioDecodeError`，可选 player 的
   `Player`、`RepeatMode`，可选 local 的 `LocalTrack`，以及可选
   audio_output 的 `AudioOutput`、`AudioOutputState`，以及可选 media_ui 的
@@ -352,6 +353,8 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_progress_desc` 以 `struct_size` 版本化；state 仅含 disabled
   位，value 绘制时钳制 [0,1]，width/height<=0 用 240/8；Progress 只做
   确定值绘制/测量；
+- `libliui_ui_badge_desc` 以 `struct_size` 版本化；label 非空单行文本，
+  tone 为 neutral/accent/danger，固定 20px 高；Badge 只做绘制/测量；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

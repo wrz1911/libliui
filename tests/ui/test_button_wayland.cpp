@@ -9,6 +9,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/dialog.hpp"
@@ -76,6 +77,8 @@ struct Results {
     bool scrollbar_drawn = false;
     bool progress_measured = false;
     bool progress_drawn = false;
+    bool badge_measured = false;
+    bool badge_drawn = false;
 };
 
 } // namespace
@@ -453,6 +456,16 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{700.0f, 760.0f, 200.0f, 6.0f},
                 progress)
                 .has_value();
+        const ui::BadgeDesc badge{.label = "New",
+                                   .tone = ui::BadgeTone::accent};
+        auto measured_badge = ui::measure_badge(canvas, badge);
+        results.badge_measured =
+            measured_badge.has_value() && measured_badge->width > 0.0f &&
+            measured_badge->height == 20.0f;
+        results.badge_drawn =
+            ui::draw_badge(
+                canvas, core::Rect{760.0f, 800.0f, 80.0f, 20.0f}, badge)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -646,6 +659,14 @@ int main(int argc, char **argv) {
     }
     if (!results.progress_drawn) {
         std::fprintf(stderr, "FAIL: progress draw\n");
+        ++failures;
+    }
+    if (!results.badge_measured) {
+        std::fprintf(stderr, "FAIL: badge measure\n");
+        ++failures;
+    }
+    if (!results.badge_drawn) {
+        std::fprintf(stderr, "FAIL: badge draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

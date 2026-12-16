@@ -265,10 +265,10 @@
   `--require-wayland` 强制验证；Dialog 标题/换行 detail/action/cancel 与
   TextArea 多行/placeholder/焦点绘制，Select 的 value/chevron/焦点绘制，
   Label 的 role/对齐/多行绘制，Scrollbar 的垂直几何与 hover 绘制，
-  Progress 的 200×6 测量与 value 绘制；
+  Progress 的 200×6 测量与 value 绘制，Badge 的 20px 高/accent 绘制；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress 绘制）链接
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；
