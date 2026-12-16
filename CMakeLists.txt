@@ -68,6 +68,7 @@ option(LIBLIUI_BUILD_MEDIA_PROVIDERS "Build the optional local media provider mo
 option(LIBLIUI_BUILD_MEDIA_NET "Build the optional remote media provider module" OFF)
 option(LIBLIUI_BUILD_MEDIA_ACCOUNTS "Build the optional media account registry module" OFF)
 option(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING "Build the optional libsecret media account keyring module" OFF)
+option(LIBLIUI_BUILD_MEDIA_OAUTH "Build the optional OAuth 2.0 PKCE helper module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
 add_compile_options(
@@ -133,6 +134,12 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS AND NOT LIBLIUI_BUILD_MEDIA)
 endif()
 if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING AND NOT LIBLIUI_BUILD_MEDIA_ACCOUNTS)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING requires LIBLIUI_BUILD_MEDIA_ACCOUNTS")
+endif()
+if(LIBLIUI_BUILD_MEDIA_OAUTH AND NOT LIBLIUI_BUILD_MEDIA)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_OAUTH requires LIBLIUI_BUILD_MEDIA")
+endif()
+if(LIBLIUI_BUILD_MEDIA_OAUTH AND NOT LIBLIUI_BUILD_NET)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_OAUTH requires LIBLIUI_BUILD_NET")
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     find_package(tyme CONFIG REQUIRED)
@@ -1071,6 +1078,52 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_OAUTH)
+    add_library(libliui_media_oauth SHARED src/media/oauth.cpp)
+    add_library(libliui::media_oauth ALIAS libliui_media_oauth)
+    set_target_properties(libliui_media_oauth PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_oauth
+        OUTPUT_NAME libliui_media_oauth
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_oauth PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_oauth PRIVATE
+        LIBLIUI_MEDIA_OAUTH_BUILD=1)
+    target_include_directories(libliui_media_oauth
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_oauth
+        PUBLIC libliui::media_core libliui::net)
+    target_link_options(libliui_media_oauth PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_oauth.map")
+    set_property(TARGET libliui_media_oauth APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_oauth.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_oauth_static STATIC src/media/oauth.cpp)
+        add_library(libliui::media_oauth_static ALIAS
+            libliui_media_oauth_static)
+        set_target_properties(libliui_media_oauth_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_oauth_static
+            OUTPUT_NAME libliui_media_oauth
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_oauth_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_media_oauth_static PRIVATE
+            LIBLIUI_MEDIA_OAUTH_BUILD=1)
+        target_include_directories(libliui_media_oauth_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_oauth_static
+            PUBLIC libliui::media_core_static libliui::net_static)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -1272,6 +1325,12 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
             libliui_media_accounts_keyring_static)
     endif()
 endif()
+if(LIBLIUI_BUILD_MEDIA_OAUTH)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_oauth)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_oauth_static)
+    endif()
+endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_calendar)
     if(LIBLIUI_BUILD_STATIC)
@@ -1463,6 +1522,16 @@ if(LIBLIUI_BUILD_MEDIA_ACCOUNTS_KEYRING)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_accounts_keyring_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_keyring_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_accounts_keyring_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_OAUTH)
+    configure_file(cmake/libliui_media_oauth.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_oauth.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_oauth.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_oauth_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_oauth_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_oauth_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

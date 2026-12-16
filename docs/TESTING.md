@@ -335,8 +335,8 @@
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
   （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
-- 可选 media 模块用 `--preset media`（65 项）或 `--preset media-static`
-  （91 项，含 net、media_core、audio_decode、player、local、audio_output、
+- 可选 media 模块用 `--preset media`（68 项）或 `--preset media-static`
+  （95 项，含 net、media_core、audio_decode、player、local、audio_output、
   media_ui、providers、media_net、accounts、accounts_keyring 共享/静态与
   静态消费测试）；详见第 29–39 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
@@ -939,11 +939,11 @@ ctest --preset icons-static       # 51/51
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media              # 65/65
+ctest --preset media              # 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
-ctest --preset media-static       # 91/91
+ctest --preset media-static       # 95/95
 ```
 
 - `media.core`/`media.static_core`：创建 session，验证空状态 play/pause/
@@ -960,7 +960,7 @@ ctest --preset media-static       # 91/91
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_decode'   # 包含于 65/65
+ctest --preset media -R '^media\.audio_decode'   # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -982,7 +982,7 @@ ctest --preset media-static -R '^media\.(audio_decode|static_audio_decode)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.player'         # 包含于 65/65
+ctest --preset media -R '^media\.player'         # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1003,7 +1003,7 @@ ctest --preset media-static -R '^media\.(player|static_player)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.local'          # 包含于 65/65
+ctest --preset media -R '^media\.local'          # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1024,7 +1024,7 @@ ctest --preset media-static -R '^media\.(local|static_local)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.audio_output'   # 包含于 65/65
+ctest --preset media -R '^media\.audio_output'   # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1046,7 +1046,7 @@ ctest --preset media-static -R '^media\.(audio_output|static_audio_output)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media_ui\.'            # 包含于 65/65
+ctest --preset media -R '^media_ui\.'            # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1066,7 +1066,7 @@ ctest --preset media-static -R '^media_ui\.(now_playing|static_now_playing)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.providers'      # 包含于 65/65
+ctest --preset media -R '^media\.providers'      # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1086,7 +1086,7 @@ ctest --preset media-static -R '^media\.(providers|static_providers)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.net'            # 包含于 65/65
+ctest --preset media -R '^media\.net'            # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1106,7 +1106,7 @@ ctest --preset media-static -R '^media\.(net|static_net)'
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media -R '^media\.accounts'    # 包含于 65/65
+ctest --preset media -R '^media\.accounts'    # 包含于 68/68
 
 cmake --preset media-static
 cmake --build --preset media-static
@@ -1191,3 +1191,28 @@ LIBLIUI_TEST_KEYRING=1 ctest --preset media-static -R '^media\.static_accounts_k
   存储；不做 OAuth、令牌刷新或输出；
 - 依赖 `libliui_media_core`、`libliui_media_accounts` 与 libsecret-1；
   `media`/`media-static` 预设同时开启 keyring 模块。
+
+## 40. 可选 OAuth 2.0 PKCE 辅助模块（2026-12-17）
+
+```sh
+cmake --preset media
+cmake --build --preset media
+ctest --preset media -R '^media\.oauth'       # 包含于 68/68
+
+cmake --preset media-static
+cmake --build --preset media-static
+ctest --preset media-static -R '^media\.(oauth|static_oauth)'
+```
+
+- `media.oauth`/`media.static_oauth`：RFC 7636 S256 测试向量
+  `dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk` →
+  `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`；随机 PKCE 的 verifier/
+  challenge 一致性；authorization URL 的百分号编码与 response_type/
+  code_challenge_method；本地 HTTP token endpoint 的授权码交换与 refresh
+  请求体；非法 endpoint 拒绝；
+- `media.oauth.abi_symbols`/`.abi_headers`：比较导出符号与
+  `include/libliui/media/*.h` 头快照（共享快照包含新头）；
+- 语义：S256 PKCE、authorization URL、授权码交换、refresh token；不做
+  浏览器/loopback 回调、state 校验、令牌存储或 OAuth discovery；
+- 依赖 `libliui_media_core` 与 `libliui_net`；`media`/`media-static` 预设
+  同时开启 oauth 模块。

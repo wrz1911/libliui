@@ -1053,6 +1053,14 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可选 OAuth 2.0 PKCE 辅助模块：新增
+  `libliui_media_oauth`（S256 verifier/challenge、authorization URL、
+  授权码交换、refresh token；经 libliui_net；共享/静态 target）；
+  不启动浏览器、不监听 loopback、不校验 state、不保存令牌。
+  设计依据：RFC 7636（PKCE S256 强制）与 RFC 8252（native apps 优先
+  外部浏览器 + loopback 回调，避免嵌入式 webview 和固定回调端口）：
+  https://www.rfc-editor.org/rfc/rfc7636.html
+  https://www.rfc-editor.org/rfc/rfc8252.html
 - 2026-12-17：公开控件里程碑：当前内部 `Ui` 控件均已提供 draw-only 公开
   C ABI/C++26 子集（含 ScrollArea/SearchField/AppBar/StatusBar/MenuBar/
   SplitButton 等），长期目标“其余控件公开封装”标记完成，并在

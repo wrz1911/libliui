@@ -1,0 +1,291 @@
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <thread>
+
+#include "libliui/media/oauth.hpp"
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+class HttpServer {
+public:
+    HttpServer() {
+        fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (fd_ < 0) {
+            return;
+        }
+        const int yes = 1;
+        (void)::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &yes,
+                           sizeof(yes));
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = 0;
+        if (::bind(fd_, reinterpret_cast<const sockaddr *>(&address),
+                   sizeof(address)) != 0) {
+            return;
+        }
+        socklen_t length = sizeof(address);
+        if (::getsockname(fd_, reinterpret_cast<sockaddr *>(&address),
+                          &length) != 0) {
+            return;
+        }
+        port_ = ntohs(address.sin_port);
+        if (::listen(fd_, 8) != 0) {
+            return;
+        }
+        thread_ = std::jthread([this] { serve(); });
+    }
+
+    ~HttpServer() {
+        stop_.store(true);
+        if (fd_ >= 0) {
+            (void)::shutdown(fd_, SHUT_RDWR);
+            (void)::close(fd_);
+            fd_ = -1;
+        }
+    }
+
+    [[nodiscard]] std::string url(std::string_view path) const {
+        return "http://127.0.0.1:" + std::to_string(port_) +
+               std::string(path);
+    }
+
+    [[nodiscard]] std::string last_request() {
+        const std::lock_guard lock(mutex_);
+        return last_request_;
+    }
+
+private:
+    void serve() {
+        static constexpr std::string_view body =
+            R"({"access_token":"access-1","token_type":"Bearer",)"
+            R"("expires_in":3600,"refresh_token":"refresh-1",)"
+            R"("scope":"read"})";
+        const std::string response =
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: application/json\r\n"
+            "Content-Length: " +
+            std::to_string(body.size()) +
+            "\r\nConnection: close\r\n\r\n" + std::string(body);
+        while (!stop_.load()) {
+            pollfd events{fd_, POLLIN, 0};
+            if (::poll(&events, 1, 50) <= 0) {
+                continue;
+            }
+            const int client = ::accept(fd_, nullptr, nullptr);
+            if (client < 0) {
+                continue;
+            }
+            std::string request;
+            char buffer[4096];
+            while (request.find("\r\n\r\n") == std::string::npos) {
+                const ssize_t count =
+                    ::recv(client, buffer, sizeof(buffer), 0);
+                if (count <= 0) {
+                    break;
+                }
+                request.append(buffer, static_cast<std::size_t>(count));
+                if (request.size() > 1u << 20) {
+                    break;
+                }
+            }
+            std::size_t content_length = 0;
+            const auto header_end = request.find("\r\n\r\n");
+            if (header_end != std::string::npos) {
+                std::size_t search = 0;
+                while (search < header_end) {
+                    const auto line_end =
+                        request.find("\r\n", search);
+                    if (line_end == std::string::npos ||
+                        line_end > header_end) {
+                        break;
+                    }
+                    const std::string_view line(request.data() + search,
+                                                 line_end - search);
+                    constexpr std::string_view prefix = "content-length:";
+                    if (line.size() > prefix.size()) {
+                        bool match = true;
+                        for (std::size_t i = 0; i < prefix.size(); ++i) {
+                            if (static_cast<char>(std::tolower(
+                                    static_cast<unsigned char>(line[i]))) !=
+                                prefix[i]) {
+                                match = false;
+                                break;
+                            }
+                        }
+                        if (match) {
+                            const std::string_view value =
+                                line.substr(prefix.size());
+                            for (const char ch : value) {
+                                if (ch >= '0' && ch <= '9') {
+                                    content_length =
+                                        content_length * 10 +
+                                        static_cast<std::size_t>(ch - '0');
+                                }
+                            }
+                        }
+                    }
+                    search = line_end + 2;
+                }
+                while (request.size() - (header_end + 4) <
+                       content_length) {
+                    const ssize_t count =
+                        ::recv(client, buffer, sizeof(buffer), 0);
+                    if (count <= 0) {
+                        break;
+                    }
+                    request.append(buffer,
+                                   static_cast<std::size_t>(count));
+                    if (request.size() > 1u << 20) {
+                        break;
+                    }
+                }
+                {
+                    const std::lock_guard lock(mutex_);
+                    last_request_ = request;
+                }
+            }
+            std::size_t sent = 0;
+            while (sent < response.size()) {
+                const ssize_t count =
+                    ::send(client, response.data() + sent,
+                           response.size() - sent, MSG_NOSIGNAL);
+                if (count <= 0) {
+                    break;
+                }
+                sent += static_cast<std::size_t>(count);
+            }
+            (void)::close(client);
+        }
+    }
+
+    int fd_ = -1;
+    std::uint16_t port_ = 0;
+    std::atomic<bool> stop_{false};
+    std::mutex mutex_;
+    std::string last_request_;
+    std::jthread thread_;
+};
+
+} // namespace
+
+int main() {
+    const auto pkce = libliui::media::generate_pkce();
+    check(pkce.has_value(), "generate pkce");
+    if (pkce) {
+        check(pkce->verifier.size() >= 43 && pkce->verifier.size() <= 128,
+              "verifier length");
+        check(pkce->challenge.size() == 43, "challenge length");
+        const auto challenge =
+            libliui::media::pkce_challenge(pkce->verifier);
+        check(challenge.has_value() &&
+                  *challenge == pkce->challenge,
+              "challenge matches verifier");
+    }
+    const auto vector = libliui::media::pkce_challenge(
+        "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+    check(vector.has_value() &&
+              *vector == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          "RFC 7636 S256 vector");
+
+    const auto auth_url = libliui::media::authorization_url(
+        {.authorization_endpoint = "https://example.com/auth",
+         .client_id = "client 1",
+         .redirect_uri = "http://127.0.0.1:7777/cb",
+         .scope = "openid profile",
+         .state = "xyz",
+         .code_challenge =
+             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"});
+    check(auth_url.has_value(), "authorize url");
+    if (auth_url) {
+        check(auth_url->find("response_type=code") != std::string::npos &&
+                  auth_url->find("client_id=client%201") !=
+                      std::string::npos &&
+                  auth_url->find(
+                      "redirect_uri=http%3A%2F%2F127.0.0.1%3A7777%2Fcb") !=
+                      std::string::npos &&
+                  auth_url->find(
+                      "code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM") !=
+                      std::string::npos &&
+                  auth_url->find("code_challenge_method=S256") !=
+                      std::string::npos &&
+                  auth_url->find("scope=openid%20profile") !=
+                      std::string::npos &&
+                  auth_url->find("state=xyz") != std::string::npos,
+              "authorize url parameters");
+    }
+
+    HttpServer server;
+    const std::string endpoint = server.url("/token");
+    const std::string verifier =
+        pkce ? pkce->verifier
+             : std::string("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+    const auto token = libliui::media::exchange_code(
+        {.token_endpoint = endpoint,
+         .client_id = "client",
+         .client_secret = "secret",
+         .redirect_uri = "http://127.0.0.1:7777/cb",
+         .code = "auth code",
+         .code_verifier = verifier,
+         .scope = "read"});
+    check(token.has_value(), "exchange code");
+    if (token) {
+        check(token->access_token == "access-1" &&
+                  token->token_type == "Bearer" &&
+                  token->refresh_token == "refresh-1" &&
+                  token->scope == "read" && token->expires_in == 3600 &&
+                  token->has_expires_in,
+              "token fields");
+    }
+    std::string request = server.last_request();
+    check(request.find("grant_type=authorization_code") !=
+                  std::string::npos &&
+              request.find("code=auth%20code") != std::string::npos &&
+              request.find("client_id=client") != std::string::npos &&
+              request.find("client_secret=secret") != std::string::npos &&
+              request.find("code_verifier=" + verifier) !=
+                  std::string::npos,
+          "exchange form body");
+    const auto refreshed = libliui::media::refresh_token(
+        {.token_endpoint = endpoint,
+         .client_id = "client",
+         .refresh_token = "refresh-1"});
+    check(refreshed.has_value() &&
+              refreshed->access_token == "access-1",
+          "refresh token");
+    request = server.last_request();
+    check(request.find("grant_type=refresh_token") != std::string::npos &&
+              request.find("refresh_token=refresh-1") !=
+                  std::string::npos,
+          "refresh form body");
+    check(!libliui::media::authorization_url(
+               {.authorization_endpoint = "ftp://example.com/auth",
+                .client_id = "client",
+                .redirect_uri = "http://127.0.0.1:7777/cb",
+                .code_challenge =
+                    "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"})
+               .has_value(),
+          "invalid endpoint rejected");
+    return failures == 0 ? 0 : 1;
+}

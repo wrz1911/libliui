@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_oauth_static
+Description: libliui optional OAuth 2.0 PKCE helper static archive
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core_static libliui_net_static
+Libs: ${libdir}/liblibliui_media_oauth.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

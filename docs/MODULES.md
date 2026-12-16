@@ -30,6 +30,7 @@
 | `libliui_media_net` | 远端 provider JSON 搜索（基于 libcurl/net） | 依赖 media_core/net；可选；不进入 core；支持静态归档 |
 | `libliui_media_accounts` | 内存账号注册表（provider/id/label/token） | 依赖 media_core；可选；不进入 core；支持静态归档 |
 | `libliui_media_accounts_keyring` | 基于 libsecret 的账号 keyring 持久化 | 依赖 media_core、media_accounts 与 libsecret-1；可选；支持静态归档 |
+| `libliui_media_oauth` | OAuth 2.0 PKCE S256 辅助（URL/换码/刷新） | 依赖 media_core 与 net；可选；支持静态归档 |
 | `libliui_media_providers` | 本地 provider 搜索（基于 media_local） | 依赖 media_core/media_local；保留在可选模块；支持静态归档 |
 | `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
 | `libliui_media_ui` | NowPlaying 卡片（公开 UI Label/Progress/Canvas） | 依赖 `libliui_ui`；不进入 GUI 核心；支持静态归档 |
@@ -74,8 +75,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net` + `libliui_media_accounts` + `libliui_media_accounts_keyring`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net` + `libliui_media_accounts` + `libliui_media_accounts_keyring` + `libliui_media_oauth`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring`、`media_oauth` |
 | `calendar` | `libliui_core` + `libliui_ui` + `libliui_ui_calendar`（共享；需要 tyme CMake 包） |
 | `calendar-static` | `calendar` 预设并同时构建共享/静态 `core`、`ui`、`ui_calendar` |
 | `everything` | 全部可选模块 |
@@ -355,3 +356,22 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 测试：`media.accounts_keyring`/`media.static_accounts_keyring` 默认跳过，
   `LIBLIUI_TEST_KEYRING=1` 时运行；`media.accounts_keyring.abi_symbols`/
   `.abi_headers`；预设 `media`/`media-static` 同时开启 keyring。
+
+### 5.15 `libliui_media_oauth`（OAuth 2.0 PKCE 辅助）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_OAUTH`（默认 `OFF`，要求 media 与 net）；
+  目标 `libliui_media_oauth`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_media_oauth_static`；
+- 公共边界：`include/libliui/media/oauth.h`/`.hpp`，C ABI
+  `libliui_media_oauth_*` 与 C++26 `Pkce`/`OAuthAuthorizationRequest`/
+  `OAuthCodeRequest`/`OAuthRefreshRequest`/`OAuthToken`；
+- 语义：S256 PKCE verifier/challenge、authorization URL、授权码交换与
+  refresh token；使用 `libliui_net` 发送 form POST；不启动浏览器、不监听
+  loopback、不校验 state、不保存令牌、不做 OAuth discovery；
+- 安全边界：浏览器回跳/loopback 监听与 state 校验由调用方负责；公共客户端
+  不应嵌入 client_secret；PKCE S256 强制；
+- 依赖：`libliui_media_core`、`libliui_net`（libcurl）；共享与静态 target；
+- 测试：`media.oauth`/`media.static_oauth`、`media.oauth.abi_symbols`/
+  `.abi_headers`；预设 `media`/`media-static` 同时开启 oauth；
+- 设计依据：RFC 7636（PKCE）与 RFC 8252（native apps）——原生应用优先
+  外部浏览器 + loopback 回调 + PKCE S256，避免嵌入式 webview 与固定回调端口。

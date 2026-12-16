@@ -9,6 +9,7 @@ headers:
   libliui/media/export.h
   libliui/media/local.h
   libliui/media/net.h
+  libliui/media/oauth.h
   libliui/media/player.h
   libliui/media/providers.h
   libliui/media/ui.h
@@ -107,6 +108,9 @@ header libliui/media/export.h
   macro LIBLIUI_MEDIA_NET_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllimport)
+  macro LIBLIUI_MEDIA_OAUTH_API = __attribute__((visibility("default")))
+  macro LIBLIUI_MEDIA_OAUTH_API = __declspec(dllexport)
+  macro LIBLIUI_MEDIA_OAUTH_API = __declspec(dllimport)
 header libliui/media/local.h
   typedef libliui_media_local_track_fn = void (*)(void *, const char *, uint32_t, const libliui_media_core_track *)
   function libliui_media_local_result_message : const char *(libliui_result)
@@ -126,6 +130,87 @@ header libliui/media/net.h
   typedef libliui_media_net_track_fn = void (*)(void *, const libliui_media_core_track *)
   function libliui_media_net_result_message : const char *(libliui_result)
   function libliui_media_net_search : libliui_result (const libliui_media_net_query *, libliui_media_net_track_fn, void *)
+header libliui/media/oauth.h
+  struct libliui_media_oauth_authorize_request size=120 align=8
+    field struct_size : uint32_t @byte=0
+    field authorization_endpoint : const char * @byte=8
+    field authorization_endpoint_length : uint32_t @byte=16
+    field client_id : const char * @byte=24
+    field client_id_length : uint32_t @byte=32
+    field redirect_uri : const char * @byte=40
+    field redirect_uri_length : uint32_t @byte=48
+    field scope : const char * @byte=56
+    field scope_length : uint32_t @byte=64
+    field state : const char * @byte=72
+    field state_length : uint32_t @byte=80
+    field code_challenge : const char * @byte=88
+    field code_challenge_length : uint32_t @byte=96
+    field extra_parameters : const char * @byte=104
+    field extra_parameters_length : uint32_t @byte=112
+  struct libliui_media_oauth_code_request size=136 align=8
+    field struct_size : uint32_t @byte=0
+    field token_endpoint : const char * @byte=8
+    field token_endpoint_length : uint32_t @byte=16
+    field client_id : const char * @byte=24
+    field client_id_length : uint32_t @byte=32
+    field client_secret : const char * @byte=40
+    field client_secret_length : uint32_t @byte=48
+    field redirect_uri : const char * @byte=56
+    field redirect_uri_length : uint32_t @byte=64
+    field code : const char * @byte=72
+    field code_length : uint32_t @byte=80
+    field code_verifier : const char * @byte=88
+    field code_verifier_length : uint32_t @byte=96
+    field scope : const char * @byte=104
+    field scope_length : uint32_t @byte=112
+    field extra_parameters : const char * @byte=120
+    field extra_parameters_length : uint32_t @byte=128
+    field timeout_ms : uint32_t @byte=132
+  struct libliui_media_oauth_pkce size=200 align=4
+    field struct_size : uint32_t @byte=0
+    field verifier : char[129] @byte=4
+    field challenge : char[64] @byte=133
+  struct libliui_media_oauth_refresh_request size=104 align=8
+    field struct_size : uint32_t @byte=0
+    field token_endpoint : const char * @byte=8
+    field token_endpoint_length : uint32_t @byte=16
+    field client_id : const char * @byte=24
+    field client_id_length : uint32_t @byte=32
+    field client_secret : const char * @byte=40
+    field client_secret_length : uint32_t @byte=48
+    field refresh_token : const char * @byte=56
+    field refresh_token_length : uint32_t @byte=64
+    field scope : const char * @byte=72
+    field scope_length : uint32_t @byte=80
+    field extra_parameters : const char * @byte=88
+    field extra_parameters_length : uint32_t @byte=96
+    field timeout_ms : uint32_t @byte=100
+  struct libliui_media_oauth_token size=96 align=8
+    field struct_size : uint32_t @byte=0
+    field access_token : char * @byte=8
+    field access_token_length : uint32_t @byte=16
+    field token_type : char * @byte=24
+    field token_type_length : uint32_t @byte=32
+    field refresh_token : char * @byte=40
+    field refresh_token_length : uint32_t @byte=48
+    field scope : char * @byte=56
+    field scope_length : uint32_t @byte=64
+    field id_token : char * @byte=72
+    field id_token_length : uint32_t @byte=80
+    field expires_in : uint32_t @byte=84
+    field has_expires_in : _Bool @byte=88
+  typedef libliui_media_oauth_authorize_request = struct libliui_media_oauth_authorize_request
+  typedef libliui_media_oauth_code_request = struct libliui_media_oauth_code_request
+  typedef libliui_media_oauth_pkce = struct libliui_media_oauth_pkce
+  typedef libliui_media_oauth_refresh_request = struct libliui_media_oauth_refresh_request
+  typedef libliui_media_oauth_token = struct libliui_media_oauth_token
+  function libliui_media_oauth_authorize_url : libliui_result (const libliui_media_oauth_authorize_request *, char **, uint32_t *)
+  function libliui_media_oauth_exchange_code : libliui_result (const libliui_media_oauth_code_request *, libliui_media_oauth_token *)
+  function libliui_media_oauth_pkce_challenge : libliui_result (const char *, uint32_t, char *)
+  function libliui_media_oauth_pkce_generate : libliui_result (libliui_media_oauth_pkce *)
+  function libliui_media_oauth_refresh : libliui_result (const libliui_media_oauth_refresh_request *, libliui_media_oauth_token *)
+  function libliui_media_oauth_token_destroy : void (libliui_media_oauth_token *)
+  function libliui_media_oauth_url_destroy : void (char *)
 header libliui/media/player.h
   enum libliui_media_player_repeat underlying=unsigned int size=4 align=4
     LIBLIUI_MEDIA_PLAYER_REPEAT_OFF = 0

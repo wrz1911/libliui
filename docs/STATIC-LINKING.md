@@ -42,6 +42,9 @@
 - 可选 `libliui_media_accounts_keyring` 的账号 keyring C ABI/C++26 封装打进
   `liblibliui_media_accounts_keyring.a`，依赖 media_core/media_accounts，
   静态归档链接对应 `_static` target；libsecret/GLib 保持系统动态；
+- 可选 `libliui_media_oauth` 的 OAuth PKCE 辅助 C ABI/C++26 封装打进
+  `liblibliui_media_oauth.a`，依赖 media_core/net，静态归档链接对应
+  `_static` target；libcurl 保持系统动态；
 - 可选 `libliui_ui_calendar` 的传统历法 C ABI/C++26 封装打进
   `liblibliui_ui_calendar.a`，依赖 `libliui_ui` 与 tyme 静态库，静态归档
   链接 `libliui_ui_static` 与 `tyme::tyme`；
@@ -324,8 +327,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - `icons.static_svg` 链接 `libliui_icons_static`；开启 `LIBLIUI_BUILD_ICONS`
   后 `icons` 预设通过 35/35、`icons-static` 预设通过 51/51 测试；
 - `media.static_core` 链接 `libliui_media_core_static`；开启
-  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 65/65、`media-static` 预设
-  通过 91/91 测试；
+  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 68/68、`media-static` 预设
+  通过 95/95 测试；
 - `media.static_audio_decode` 链接 `libliui_media_audio_decode_static`；
   `media` 预设包含该解码模块；
 - `media.static_player` 链接 `libliui_media_player_static`；`media` 预设
@@ -368,7 +371,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   `libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/
   `libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`
   /`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/
-  `libliui_media_accounts_keyring`/
+  `libliui_media_accounts_keyring`/`libliui_media_oauth`/
   `libliui_ui_calendar` 外的可选模块的静态
   target 尚未建立；
   当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea API。

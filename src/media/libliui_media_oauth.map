@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_media_oauth_*;
+    local:
+        *;
+};
