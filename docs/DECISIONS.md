@@ -148,6 +148,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-104 | AT-SPI Text 预编辑几何：geometry builder 支持 rendered_text 与 rendered→node 码点映射；text_box/text_area 在聚焦 IME preedit 时按 rendered 文本排版，节点文本保持不变，preedit-only 码点无盒；`ui.accessibility` 验证 preedit 插入后节点字符盒右移 | 让节点字符的 text_rects 跟随实际 IME 排版；真实屏幕阅读器（Orca 等）端到端仍待后续；A-22/B-17、B-101、B-103 |
 | B-105 | 数位板 tool 输入：绑定 `zwp_tablet_manager_v2` 与 tablet seat，跟踪 tablet/tool 生命周期；tool 事件按 tool 缓存在 `zwp_tablet_tool_v2.frame` 统一时间戳后按序分发；公开 C/C++ `tablet` 回调追加在窗口回调表末尾，携带 tool id/type、压力/距离/倾斜/旋转/slider/wheel/button；新 proximity_in 遇到旧 focus 时合成 proximity_out | 补齐 tablet-v2 工具输入基础；pad、UI 层笔输入映射、真实硬件端到端与拖放仍待后续；A-22/B-17、B-73、B-93 |
 | B-106 | UI 输入适配器：新增 `ui::PointerInput` 把指针 enter/leave、左右键按放、滚轮转换为 FrameInput；带 `cancelled` 的 release 不追加释放动作，丢弃同帧待处理 press 并清 `left_down`；新增 `ui::TabletPointer` 把 proximity/tip/motion/pressure 映射为 hover/左键/`FrameInput::pressure`，proximity-out 丢弃待处理 tip press；预览接入两者并同步键盘 mods | 让内部 UI/预览获得可复用平台输入映射并避免焦点丢失误点击；显式跨窗口指针捕获与拖放仍待后续；A-22/B-17、B-93、B-105 |
+| B-107 | UI 内部本地化基础：引入系统 ICU（Unicode-3.0，动态）；`i18n::Locale` 从 `LC_ALL/LC_MESSAGES/LANG` 选择、按 BCP 47 归一并生成子标签回退；`i18n::Catalog` 载入 `[locale]` 段消息目录（转义、错误行号、合并），用 ICU MessageFormat 处理文本/复数/数字/日期参数，另提供 `format_number`/`format_date`；catalog 可包装为 `Ui::Translator` | 补齐内部 locale/消息目录/复数/格式化并保留公开 UI 边界；公开 UI API 暴露 locale/catalog 仍待后续；A-22/B-17、B-78 |
 
 ## 3. 继承自 Lyren
 

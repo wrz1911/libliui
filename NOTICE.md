@@ -69,7 +69,13 @@ Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/frib
 核心只链接系统动态库，不复制其源码；许可证文本副本见
 [`licenses/fribidi-LGPL-2.1-or-later.txt`](licenses/fribidi-LGPL-2.1-or-later.txt)。
 
-## 当前构建/运行依赖（截至 2026-12-16）
+## ICU
+
+内部 UI 的本地化格式化使用系统 [ICU](https://icu.unicode.org/)
+（Unicode-3.0，动态链接），不复制其源码；许可证文本副本见
+[`licenses/icu-UNICODE-LICENSE.txt`](licenses/icu-UNICODE-LICENSE.txt)。
+
+## 当前构建/运行依赖（截至 2026-12-17）
 
 内部实现链接以下系统库（未静态复制其源码）：
 
@@ -81,6 +87,7 @@ Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/frib
 | libharfbuzz | `harfbuzz` | MIT |
 | libunibreak | `libunibreak` | custom:zlib/libpng（见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)） |
 | libfribidi | `fribidi` | LGPL-2.1-or-later（见 [`licenses/fribidi-LGPL-2.1-or-later.txt`](licenses/fribidi-LGPL-2.1-or-later.txt)） |
+| libicuuc/libicui18n | `icu` | Unicode-3.0（见 [`licenses/icu-UNICODE-LICENSE.txt`](licenses/icu-UNICODE-LICENSE.txt)） |
 | libfontconfig | `fontconfig` | HPND AND Unicode-DFS-2016 |
 | libvulkan | `vulkan-icd-loader` | Apache-2.0 |
 | libsystemd | `systemd-libs` | LGPL-2.1-or-later、CC0-1.0、GPL-2.0-or-later WITH Linux-syscall-note |

@@ -9,7 +9,7 @@
 - `libliui_core` 的公共 C ABI 封装、Lyren 提取的内部实现、图标和文本基础
   打进自包含归档 `liblibliui_core.a`；
 - libsystemd、Wayland、xkbcommon、FreeType、HarfBuzz、Fontconfig、
-  libunibreak、Vulkan loader、libstdc++ 和 glibc 仍在运行时使用系统版本；
+  libunibreak、ICU、Vulkan loader、libstdc++ 和 glibc 仍在运行时使用系统版本；
 - 不把 glibc、libsystemd、Vulkan loader 等系统依赖静态合入最终程序。
 
 这与“完全静态可执行文件”是两件事。完整静态化会引入 LGPL 再链接义务、glibc
@@ -100,6 +100,7 @@ C 调用方需要的 C++ 运行时参数放入链接命令行，因此 `CC` 也�
 | 通用图标、nanosvg | ISC / zlib；保留通知，可静态 |
 | libunibreak | zlib/libpng；保留许可与署名，可静态 |
 | libfribidi | LGPL-2.1-or-later；**保持动态** |
+| ICU（libicuuc/libicui18n） | Unicode-3.0；系统动态链接 |
 | libsystemd、glibc | LGPL 体系；**保持动态** |
 | Vulkan loader | 保持动态；运行时仍需要加载 Vulkan ICD |
 | FreeType、Fontconfig、HarfBuzz、xkbcommon、Wayland | 默认跟随系统动态链接；许可证允许静态时应逐项保留通知 |

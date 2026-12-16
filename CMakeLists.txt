@@ -67,6 +67,7 @@ add_compile_options(
     $<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>)
 
 find_package(PkgConfig REQUIRED)
+find_package(ICU REQUIRED COMPONENTS uc i18n)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd>=262)
 find_package(Threads REQUIRED)
 find_program(LIBLIUI_LLD ld.lld REQUIRED)
@@ -297,6 +298,7 @@ endif()
 # libliui_ui target/ABI will wrap this once the generic API is settled.
 add_library(libliui_ui_internal STATIC
     src/ui/detail/ui/frames.cpp
+    src/ui/detail/i18n/catalog.cpp
     src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/measure.cpp
     src/ui/detail/ui/motion.cpp
@@ -322,6 +324,7 @@ target_compile_options(libliui_ui_internal PRIVATE
     -Wno-keyword-macro
     -Wno-c23-extensions)
 target_link_libraries(libliui_ui_internal PUBLIC libliui_core_internal)
+target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
 add_library(libliui_ui_atspi STATIC
     src/ui/detail/a11y/atspi_bridge.cpp)

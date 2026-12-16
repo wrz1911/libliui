@@ -220,7 +220,9 @@
 - [x] 通用快捷键解析/录制/匹配；
 - [x] UI 文案翻译钩子：`Ui::set_translator`/`translate`，内置 More/Close/
   Cancel 接入，空译与异常回退；
-- [ ] 完整本地化基础：locale、消息目录、复数/格式化与公开 UI API 暴露；
+- [x] UI 内部本地化基础：locale 归一/环境优先级、消息目录文件、ICU
+  MessageFormat 复数/数字/日期格式化，catalog 可接入 `Ui::translate`；
+- [ ] 本地化基础随公开 UI API 暴露；
 - [x] 内部 UI 预览在 KWin 虚拟 Wayland 会话中验证（两套主题 + 控件/图标）。
 - `Ui`、基础布局、按钮、输入框、标签页、文本编辑、滚动、菜单和模态框；
 - Light/Dark 两套主题和可扩展 token 模型；

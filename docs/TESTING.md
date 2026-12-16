@@ -202,7 +202,12 @@
   签名并与基线比较；无 Wayland 时打印 SKIP；
 - `ui.localization`（无需 GPU）：`Ui::translate` 无翻译器回退、翻译替换、
   空串回退、异常回退与 clear；溢出 tabs 请求 `More`，确认模态请求
-  `Close`/`Cancel`，应用提供的 action label 不被自动翻译；
+  `Close`/`Cancel`，应用提供的 action label 不被自动翻译；另验证
+  `i18n::Locale` 的 `zh_CN.UTF-8`/`en_US.UTF-8@euro`/`C`/`POSIX` 归一与
+  子标签回退、`LC_ALL`→`LC_MESSAGES`→`LANG` 优先级，`i18n::Catalog`
+  内存条目与文件载入（转义、locale fallback、错误行号）、ICU MessageFormat
+  文本/复数/数字/日期参数、`format_number`/`format_date`，以及 catalog
+  接入 `Ui::translate`；
 - `ui.accessibility`（无需 GPU）：默认不采集节点；启用后覆盖按钮与图标按钮
   名称/焦点、标签文本、text_box 的 placeholder/value 与 secret 不暴露值、
   text_area 值、toggle 的 checked、slider 百分比值与 numeric 范围/步长/

@@ -722,6 +722,14 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：UI 内部本地化基础：新增 `src/ui/detail/i18n/catalog.{hpp,cpp}`
+  （`i18n::Locale` 环境优先级、BCP 47 归一与子标签回退；`i18n::Catalog`
+  `[locale]` 消息目录载入/转义/错误行号；ICU MessageFormat 文本/复数/
+  数字/日期参数；`format_number`/`format_date`）。CMake 引入系统 ICU
+  （Unicode-3.0，动态链接），许可证登记到 NOTICE/licenses 与依赖文档。
+  `ui.localization` 增加 locale、目录、格式与 `Ui::translate` 接入测试；
+  公开 UI API 暴露 locale/catalog 仍待后续。CTest 仍 dev 17 项、static 19
+  项。
 - 2026-12-17：UI 指针/数位板输入适配器：新增 `ui::PointerInput`
   （enter/leave→inside、左右键按放→PointerAction、滚轮累计、cancel
   release 丢弃同帧 press 且不点击）与 `ui::TabletPointer`
@@ -968,6 +976,18 @@
     因此 UI 适配器依赖 leave/cancel 清理活动按压，而不是等待 release。
   - 结论：这些是合法 compositor 行为，跨窗口显式捕获仍不能仅靠客户端 API
     实现；真正跨窗口拖放需要后续基于 `wl_data_device`/DnD 的源与目标链路。
+- 补充（Round 76，ICU 本地化经验）：
+  - ICU 官方 MessageFormat 指南建议把数字/日期交给
+    [skeleton 或格式化参数](https://unicode-org.github.io/icu/userguide/format_parse/messages/)
+    而不是让译者手写格式模式；复数应使用 `plural` 参数及 CLDR 规则。
+    本项目因此保留 ICU MessageFormat 模式，传类型化参数，不自行翻译格式
+    指令。
+  - gettext + ICU MessageFormat 混用的讨论指出两者的复数模型不同
+    （[StackOverflow](https://stackoverflow.com/questions/13734622/is-it-a-good-idea-to-use-gettext-and-icu-messageformat-combined)）；
+    本项目统一选 ICU 复数规则，消息目录只保存模式。
+  - ICU 78 中 `Locale::toLanguageTag<icu::UnicodeString>` 在本机探测时把
+    字节直接塞进 UTF-16 产生乱码；改用 `toLanguageTag<std::string>` 再按
+    UTF-8 输入构造 `Locale`。这个坑已记录，避免后续本地化代码重犯。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

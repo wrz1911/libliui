@@ -276,7 +276,12 @@
   `tests/integration/graphic_regression.sh --update`；
 - [x] UI 文案翻译钩子：`Ui::set_translator` / `clear_translator` / `translate`，
   空译与翻译异常回退原键；内置 `More`、`Close`、`Cancel` 文案接入；
-- [ ] 完整本地化基础：locale、消息目录、复数/格式化以及随公开 UI API 暴露；
+- [x] UI 内部本地化基础：`i18n::Locale` 从 `LC_ALL`/`LC_MESSAGES`/`LANG`
+  选择并按 BCP 47 归一、回退；`i18n::Catalog` 载入 `[locale]` 段消息目录
+  并支持 locale fallback；ICU MessageFormat 格式化复数/文本/数字/日期参数，
+  `format_number`/`format_date` 提供直接格式化；`Ui::translate` 可注入
+  catalog；
+- [ ] 本地化基础随公开 UI API 暴露；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [ ] 静态链接扩展到未来公开的 UI target（仍按 target 可选，不强制全部静态）。
 

@@ -90,6 +90,8 @@
   见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)）；
 - Unicode 双向级别分析使用系统 FriBidi（LGPL-2.1-or-later，动态链接），
   许可证副本见 [`licenses/fribidi-LGPL-2.1-or-later.txt`](licenses/fribidi-LGPL-2.1-or-later.txt)；
+- 内部 UI 的本地化格式化使用系统 ICU（Unicode-3.0，动态链接），许可证副本见
+  [`licenses/icu-UNICODE-LICENSE.txt`](licenses/icu-UNICODE-LICENSE.txt)；
 - 本项目用 systemd `sd-event` 重写的事件循环；
 - 链接进公开 `libliui_core`，不导出内部符号；
 - 即时模式 UI 栈（`src/ui/detail`）已作为内部静态目标 `libliui_ui_internal`
@@ -101,7 +103,7 @@
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
 - 尚未完成：`libliui_ui` 公开 API/ABI、真实屏幕阅读器端到端验证、
-  完整本地化基础（locale/消息目录/复数/格式化）、
+  本地化基础随公开 UI API 暴露、
   可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
@@ -161,6 +163,10 @@
 - 系统辅助功能：启动时读取 XDG portal 的 `reduced-motion`/`contrast`，
   并通过 `AppearanceWatcher` 订阅 SettingChanged 运行时热切换；映射到
   `Theme::motion=0` 或高对比度主题；内部预览已应用；
+- 本地化基础：`i18n::Locale` 环境 locale 选择/BCP 47 归一与子标签回退，
+  `i18n::Catalog` 载入 `[locale]` 消息目录，ICU MessageFormat 处理复数/
+  文本/数字/日期，`format_number`/`format_date` 提供直接格式化；catalog
+  可接入 `Ui::translate`；
 - 多行文本块 `Ui::label_block`：按矩形宽高/最大行数限制可见行，末行溢出
   显示省略号，并返回可见行数与截断标志；
 - popover 可启用焦点陷阱：`set_popover(..., focus_trap=true)` 后浮层内控件
