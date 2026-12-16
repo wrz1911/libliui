@@ -11,7 +11,28 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - systemd `sd-event` 事件循环；
 - 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 或旧渲染回退。
 
-## 2. HiDPI / 分数缩放
+## 2. 内容测量与排列（第一批）
+
+已实现内部测量基础：
+
+- `ui::Size`（逻辑像素）与 `ui::measure::line_box`、`text`、`wrapped_text`、
+  `button`；
+- `Ui::measure_text`、`measure_wrapped_text`、`measure_button` 可在 `begin()`
+  后调用；`Ui::button_width` 已改为复用同一按钮测量公式；
+- 文本宽度和单行行盒来自 HarfBuzz/FreeType 查询；换行复用 Painter 的断行
+  （支持 CJK/标点，并新增 TextStyle face 透传到换行 shaping）；
+- 预览按钮布局已经使用测量得到的宽度，并保留视觉最小宽度；`ui.measure`
+  测试覆盖空文本、字号缩放、CJK 可测量、换行尺寸、显式换行和按钮 padding。
+
+仍缺：
+
+- 约束感知的完整 Measure/Arrange：目前主要测 preferred size，`layout` 仍需
+  调用方构造 `Item`；文本框/标签/图标按钮等尚未全部迁移到统一测量；
+- 行高尚未成为统一的 theme token（现有控件里仍有 1.4/1.55 等系数）；
+- 测量结果尚未自动生成最小命中目标；下一步需要把内容测量、theme 约束、
+  最小命中目标和 `layout::Item` 串成完整链路，并让控件拥有自己的默认尺寸。
+
+## 3. HiDPI / 分数缩放
 
 已具备的基础：
 
@@ -40,7 +61,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 1 物理像素 hairline 策略；
 - HDR / 非 sRGB 色彩空间和宽色域。
 
-## 3. 布局、碰撞检测与溢出
+## 4. 布局、碰撞检测与溢出
 
 已实现 `src/ui/detail/ui/layout.*`：
 
@@ -69,7 +90,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - 文本省略、CJK 换行和内容自适应尺寸与布局联动；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
-## 4. 自适应 / 响应式
+## 5. 自适应 / 响应式
 
 当前通过 `wrap` + min/max + grow/shrink 实现容器宽度/高度变化时的自动重排，
 测试覆盖多个容器宽度下从单行变为多行、换行后重新分配增长空间，且始终保持
@@ -81,7 +102,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 0，窗口物理边界 900×1262，控件与文本无重叠。截图见
 [`images/stage2-ui-adaptive-narrow.png`](images/stage2-ui-adaptive-narrow.png)。
 
-## 5. Agent 补充的基础项
+## 6. Agent 补充的基础项
 
 1. **最小命中目标与可达性**：布局提供 `with_min_hit_target`，保证约束后的
    控件不小于设定下限；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
@@ -100,7 +121,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
    HiDPI/输入测试可重复。
 8. **调试能力**：重叠/溢出检测、可选布局调试覆盖层、可记录的渲染统计。
 
-## 6. 当前边界
+## 7. 当前边界
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
 - 公开 `libliui_ui` ABI 尚未冻结（见 DECISIONS A-22、B-17）；

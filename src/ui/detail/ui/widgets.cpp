@@ -64,8 +64,20 @@ namespace libliui::ui {
     }
 
     float Ui::button_width(std::string_view label, bool icon) {
-        const float w = p_->measure(label, theme_->style(type::label, {}, text::medium));
-        return std::round(w + (icon ? 22 : 0) + (label.empty() ? 18 : icon ? 32 : 36));
+        return measure::button(*p_, *theme_, label, icon).width;
+    }
+
+    Size Ui::measure_text(std::string_view text_value, const TextStyle &style) {
+        return measure::text(*p_, text_value, style);
+    }
+
+    Size Ui::measure_wrapped_text(std::string_view text_value, const TextStyle &style, float max_width,
+                                 float line_height) {
+        return measure::wrapped_text(*p_, text_value, style, max_width, line_height);
+    }
+
+    Size Ui::measure_button(std::string_view label, bool icon, float height) {
+        return measure::button(*p_, *theme_, label, icon, height);
     }
 
     bool Ui::icon_button(Id id, Rect r, std::string_view icon, float icon_size, bool active, std::string_view tip) {

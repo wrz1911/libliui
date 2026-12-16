@@ -47,9 +47,11 @@
 - [x] 内部预览的自适应面板：窄窗口自动切为上下两行，窗口高度同步调整；
 - [x] 布局层最小命中目标辅助 `with_min_hit_target`（28 逻辑像素）；
 - [x] 焦点导航几何辅助 `layout::focus_move` 与 CJK 编辑边界测试；
+- [x] 内容测量第一批：text/multi-line/button 尺寸，预览按钮接入；
 - [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 最小命中目标/焦点环在控件层接入、文本溢出/省略号、布局调试等 UI 基础
   后续项；
+- [ ] 约束感知的完整 Measure/Arrange 链路与控件默认尺寸；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；
 - [ ] 通用本地化基础（按应用需求补）；

@@ -534,8 +534,9 @@ namespace libliui::ui {
     }
 
     // Line breaking at spaces and around CJK characters, from a single shaping pass. The lines point into s.
-    void Painter::wrap_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features, bool balanced) {
-        const text::Shaped &sh = shape(s, {.size = size, .features = features});
+    void Painter::wrap_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features,
+                            bool balanced, uint16_t face) {
+        const text::Shaped &sh = shape(s, {.size = size, .features = features, .face = face});
         if (sh.width * size <= width || sh.glyphs.size() < 2) {
             out.push_back(s);
             return;
@@ -734,16 +735,18 @@ namespace libliui::ui {
         }
     }
 
-    void Painter::wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features, bool balanced) {
+    void Painter::wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, float size, float width,
+                                  uint8_t features, bool balanced, uint16_t face) {
         out.clear();
         for (auto part : std::views::split(s, '\n')) {
-            wrap_into(out, std::string_view(part.begin(), part.end()), size, width, features, balanced);
+            wrap_into(out, std::string_view(part.begin(), part.end()), size, width, features, balanced, face);
         }
     }
 
-    std::vector<std::string_view> Painter::wrap_lines(std::string_view s, float size, float width, uint8_t features, bool balanced) {
+    std::vector<std::string_view> Painter::wrap_lines(std::string_view s, float size, float width, uint8_t features,
+                                                      bool balanced, uint16_t face) {
         std::vector<std::string_view> out;
-        wrap_lines_into(out, s, size, width, features, balanced);
+        wrap_lines_into(out, s, size, width, features, balanced, face);
         return out;
     }
 

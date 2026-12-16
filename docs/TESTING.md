@@ -95,6 +95,8 @@
   溢出、列方向、grow 后换行、交叉轴对齐、自适应/固定网格、行高、碰撞检测、
   1x/1.25x/1.5x/2x 物理像素吸附与不重叠，`with_min_hit_target` 的
   12×12 → 28×28 提级，以及 next/previous/方向键焦点导航；
+- `ui.measure`（无需 GPU）：空文本、字号缩放、CJK 可测量、换行行数与高度、
+  显式换行、按钮内容宽度/图标 allowance/默认高度/纯图标按钮；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；

@@ -104,10 +104,25 @@ namespace libliui::ui {
         float measure(std::string_view s, const TextStyle &style);
         // Display text wraps at word and CJK boundaries; returned views borrow s. features: as in the style it is
         // drawn with, since a heavier weight is wider.
-        void wrap_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features = 0, bool balanced = false);
+        void wrap_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features = 0,
+                       bool balanced = false, uint16_t face = text::no_face);
+        void wrap_into(std::vector<std::string_view> &out, std::string_view s, const TextStyle &style, float width,
+                       bool balanced = false) {
+            wrap_into(out, s, style.size, width, style.features, balanced, style.face);
+        }
         // Explicit line breaks and blank lines stay.
-        void wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features = 0, bool balanced = false);
-        std::vector<std::string_view> wrap_lines(std::string_view s, float size, float width, uint8_t features = 0, bool balanced = false);
+        void wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features = 0,
+                             bool balanced = false, uint16_t face = text::no_face);
+        void wrap_lines_into(std::vector<std::string_view> &out, std::string_view s, const TextStyle &style, float width,
+                             bool balanced = false) {
+            wrap_lines_into(out, s, style.size, width, style.features, balanced, style.face);
+        }
+        std::vector<std::string_view> wrap_lines(std::string_view s, float size, float width, uint8_t features = 0,
+                                                 bool balanced = false, uint16_t face = text::no_face);
+        std::vector<std::string_view> wrap_lines(std::string_view s, const TextStyle &style, float width,
+                                                 bool balanced = false) {
+            return wrap_lines(s, style.size, width, style.features, balanced, style.face);
+        }
         const text::Shaped &shape(std::string_view s, const TextStyle &style) {
             return shaper_.shape(s, style.features, style.face);
         }

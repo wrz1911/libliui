@@ -7,7 +7,7 @@
 > Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
 > 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
 > 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
-> 验证已加入；`libliui_ui` 公开 API 尚未实现。
+> 验证、内容测量基础已加入；`libliui_ui` 公开 API 尚未实现。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
 的使用缺口继续开发；用例进入核心前必须通用化。见
@@ -104,6 +104,8 @@
 - `layout::snap_to_pixel` 物理像素吸附，测试覆盖 1x/1.25x/1.5x/2x 且吸附后无
   重叠；
 - `layout::with_min_hit_target` 最小命中目标辅助（默认 28 逻辑像素）；
+- 内容测量基础 `Ui::measure_text` / `measure_wrapped_text` / `measure_button`：
+  文本宽度、行盒、换行尺寸和按钮尺寸；预览按钮宽度已由测量驱动；
 - `layout::focus_move` 焦点导航几何辅助（Tab/方向键；控件层接入待做）；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图

@@ -815,7 +815,7 @@ namespace libliui::ui {
                        const TextStyle body = t.style(type::label, t.text_dim);
                        lines.clear();
                        for (auto part : std::views::split(std::string_view(detail), '\n')) {
-                           u.painter().wrap_into(lines, {part.begin(), part.end()}, body.size, r.w, 0, true);
+                           u.painter().wrap_into(lines, {part.begin(), part.end()}, body, r.w, true);
                            if (lines.size() >= 3) {
                                break;
                            }

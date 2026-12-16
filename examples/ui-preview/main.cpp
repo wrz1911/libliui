@@ -78,12 +78,12 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
         {"应用", ButtonKind::tonal},
     };
     const Rect buttons_area = ui::cut_top(r, 40);
-    const std::array<layout::Item, std::size(button_specs)> button_items{{
-        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
-        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
-        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
-        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
-    }};
+    std::array<layout::Item, std::size(button_specs)> button_items{};
+    for (std::size_t i = 0; i < std::size(button_specs); ++i) {
+        const ui::Size measured = ui.measure_button(button_specs[i].label, false, 40.0f);
+        button_items[i] = layout::with_min_hit_target(
+            {.width = std::max(measured.width, 88.0f), .height = measured.height});
+    }
     const layout::Result button_row = layout::flow(
         buttons_area,
         button_items,

@@ -71,7 +71,7 @@
 - 2026-12-16：新增内部布局基础 `src/ui/detail/ui/layout.*`（`layout::flow`、
   `overlaps`/`find_overlap`、`snap_to_pixel`）。`ui.layout` 测试覆盖换行、
   grow/shrink、约束、溢出、列方向、碰撞和 1x–2x 像素吸附；全部 `ctest`
-  5/5 通过。KWin 虚拟输出 `Virtual-0 scale=1.5` 实测收到
+  当时 5/5 通过。KWin 虚拟输出 `Virtual-0 scale=1.5` 实测收到
   `preferred_scale(180)`，窗口逻辑 1120×680 → 物理 1680×1020，截图 1800×1200，
   无重叠；截图 `docs/images/stage2-ui-hidpi-1.5x.png`。KWin 的 `--scale`
   只对窗口模式生效，虚拟输出需改 `kwinoutputconfig.json`。
@@ -90,6 +90,14 @@
   优先交叉轴重叠）；`ui.layout` 覆盖焦点导航，`ui.core_state` 补 CJK 插入/
   选择/删除与词边界测试。焦点环与控件层键盘接入、文本溢出/省略号仍待做；
   公开 UI 仍按 A-22/B-17 后置。
+- 2026-12-16：用户确认当前系统只是基础实现，后续只关注最基础能力并让项目
+  “出生就原生支持”。目标改为基础优先；公开 UI API 后置。
+- 2026-12-16：新增第一批内容测量基础：`ui::Size`、`measure::text/wrapped_text/
+  button/line_box`、`Ui::measure_text/measure_wrapped_text/measure_button`；
+  `Ui::button_width` 复用测量公式，预览按钮宽度由测量驱动；Painter 换行新增
+  TextStyle face 透传。新增无 GPU 的 `ui.measure` 测试，全部 ctest 6/6 通过；
+  1x 预览实机验证退出码 0、窗口 1120×680。仍缺约束感知的完整
+  Measure/Arrange 与控件默认尺寸。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

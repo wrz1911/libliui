@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "ui/motion.hpp"
+#include "ui/measure.hpp"
 #include "ui/painter.hpp"
 #include "ui/text_edit.hpp"
 #include "ui/theme.hpp"
@@ -276,6 +277,10 @@ namespace libliui::ui {
         bool button(Id id, Rect r, std::string_view label, ButtonKind kind = ButtonKind::secondary, std::string_view icon = {}, std::string_view tip = {});
         // The width a button takes to fit its label and icon.
         float button_width(std::string_view label, bool icon = false);
+        // Content measurement for layout. Call after begin(); all sizes are logical pixels.
+        Size measure_text(std::string_view text, const TextStyle &style);
+        Size measure_wrapped_text(std::string_view text, const TextStyle &style, float max_width, float line_height = 0);
+        Size measure_button(std::string_view label, bool icon = false, float height = control::large);
         // tip names what the button does, for when its icon alone does not.
         bool icon_button(Id id, Rect r, std::string_view icon, float icon_size = 18, bool active = false, std::string_view tip = {});
         // A pill that filters or picks: lit while selected.

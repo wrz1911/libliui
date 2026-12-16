@@ -59,6 +59,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-16 | 图标系统增加进程级、线程安全的运行时注册表；公开 `register_icon`/`unregister_icon` 和 Canvas 图标绘制；注册名覆盖内置通用图标，已栅格化缓存不自动失效 | 为按需求增加应用图标保留扩展点 |
 | B-17 | 原作者的 UI 功能先完整迁入内部通用实现并通过预览/输入测试；先完成 HiDPI、非重叠/碰撞检测、自适应布局等基础，之后等奇门 App、issue 或 PR 提出真实需求，再冻结公开 `libliui_ui` C ABI/C++ API。当前公开 C/C++ 边界为 core 的窗口、Canvas、输入/IME、cursor、剪贴板和图标机制 | A-21、A-22；先基础后公共 UI 边界 |
 | B-18 | UI 基础第一批：内部 `layout::flow` 提供非重叠行/列流式布局、自动换行、min/max 约束、grow/shrink、padding/gap、溢出标志；测试覆盖碰撞检测、1x–2x 像素吸附，KWin 真实 1.5x 分数缩放验证通过 | A-22；先把基础做稳 |
+| B-19 | 新增内容测量基础（`ui::Size`、`measure::text/wrapped_text/button`、`Ui::measure_*`）；布局从调用方硬编码尺寸逐步转向控件测量尺寸。先实现单行/换行文本与按钮的第一批测量，完整约束感知 Measure/Arrange 后续补 | 用户确认只关注最基础能力；测量是自适应/命中目标/文本溢出的根 |
 
 ## 3. 继承自 Lyren
 
