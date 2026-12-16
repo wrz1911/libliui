@@ -104,6 +104,7 @@
 - `layout::snap_to_pixel` 物理像素吸附，测试覆盖 1x/1.25x/1.5x/2x 且吸附后无
   重叠；
 - `layout::with_min_hit_target` 最小命中目标辅助（默认 28 逻辑像素）；
+- `layout::focus_move` 焦点导航几何辅助（Tab/方向键；控件层接入待做）；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

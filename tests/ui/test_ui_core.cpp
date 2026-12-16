@@ -67,6 +67,21 @@ int main() {
     check(word_right("abc def", 1) == 4, "word boundary right");
     check(char_boundary("a\xE4\xB8\xAD", 2) == 1, "utf8 char boundary");
 
+    std::string cjk = "天地玄黄";
+    TextEdit cjk_edit;
+    cjk_edit.cursor = cjk_edit.anchor = 3;
+    cjk_edit.insert(cjk, "测");
+    check(cjk == "天测地玄黄", "cjk text insert");
+    check(cjk_edit.cursor == 6 && cjk_edit.anchor == 6, "cjk cursor after insert");
+    cjk_edit.anchor = 3;
+    cjk_edit.cursor = 6;
+    check(cjk_edit.selection(cjk) == "测", "cjk selection by code point");
+    cjk_edit.erase(cjk, cjk_edit.lo(), cjk_edit.hi());
+    check(cjk == "天地玄黄", "cjk text erase");
+    check(char_boundary("天地", 1) == 0, "cjk continuation byte boundary");
+    check(word_right("天地玄黄", 0) == 12, "cjk word right");
+    check(word_left("天地玄黄", 12) == 0, "cjk word left");
+
     const auto ctrl_left = parse_shortcut("Ctrl+Left");
     check(ctrl_left.has_value(), "parse shortcut");
     if (ctrl_left) {

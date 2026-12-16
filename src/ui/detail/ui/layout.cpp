@@ -405,4 +405,60 @@ Rect snap_to_pixel(Rect rect, float scale) {
     return Rect{x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
 }
 
+std::optional<std::size_t>
+focus_move(std::span<const Rect> rects, std::optional<std::size_t> current, FocusMove move) {
+    if (rects.empty()) {
+        return std::nullopt;
+    }
+    const bool valid = current && *current < rects.size();
+    if (move == FocusMove::next) {
+        return valid ? std::optional<std::size_t>{(*current + 1) % rects.size()} : std::optional<std::size_t>{0};
+    }
+    if (move == FocusMove::previous) {
+        return valid ? std::optional<std::size_t>{(*current + rects.size() - 1) % rects.size()}
+                     : std::optional<std::size_t>{rects.size() - 1};
+    }
+    if (!valid) {
+        return std::nullopt;
+    }
+
+    const Rect &from = rects[*current];
+    const float from_cx = from.x + from.w * 0.5f;
+    const float from_cy = from.y + from.h * 0.5f;
+    const bool horizontal = move == FocusMove::left || move == FocusMove::right;
+    const bool positive = move == FocusMove::right || move == FocusMove::down;
+    const float from_cross_min = horizontal ? from.y : from.x;
+    const float from_cross_max = horizontal ? from.bottom() : from.right();
+
+    std::optional<std::size_t> best;
+    int best_priority = 2;
+    float best_score = 0;
+    for (std::size_t i = 0; i < rects.size(); ++i) {
+        if (i == *current) {
+            continue;
+        }
+        const Rect &candidate = rects[i];
+        const float cx = candidate.x + candidate.w * 0.5f;
+        const float cy = candidate.y + candidate.h * 0.5f;
+        const float dx = cx - from_cx;
+        const float dy = cy - from_cy;
+        const float primary = horizontal ? dx : dy;
+        if (positive ? primary <= epsilon : primary >= -epsilon) {
+            continue;
+        }
+        const float cross_min = horizontal ? candidate.y : candidate.x;
+        const float cross_max = horizontal ? candidate.bottom() : candidate.right();
+        const bool cross_overlap = std::min(from_cross_max, cross_max) - std::max(from_cross_min, cross_min) > epsilon;
+        const int priority = cross_overlap ? 0 : 1;
+        const float score = std::abs(primary) + 2.0f * std::abs(horizontal ? dy : dx);
+        if (priority < best_priority ||
+            (priority == best_priority && (!best || score < best_score - epsilon))) {
+            best = i;
+            best_priority = priority;
+            best_score = score;
+        }
+    }
+    return best;
+}
+
 } // namespace libliui::ui::layout

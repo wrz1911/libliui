@@ -226,6 +226,35 @@ int main() {
     const Result empty = flow(Rect{0, 0, 100, 100}, std::span<const Item>{});
     check(empty.rects.empty() && !empty.overflow, "empty layout");
 
+    const std::vector<Rect> focus_rects{
+        Rect{0, 0, 100, 30}, Rect{120, 0, 100, 30}, Rect{0, 50, 100, 30}, Rect{120, 50, 100, 30},
+    };
+    check(focus_move(focus_rects, std::nullopt, FocusMove::next) == std::optional<std::size_t>{0},
+          "focus next starts at first");
+    check(focus_move(focus_rects, std::nullopt, FocusMove::previous) == std::optional<std::size_t>{3},
+          "focus previous starts at last");
+    check(focus_move(focus_rects, 0, FocusMove::next) == std::optional<std::size_t>{1}, "focus next");
+    check(focus_move(focus_rects, 3, FocusMove::next) == std::optional<std::size_t>{0}, "focus next wraps");
+    check(focus_move(focus_rects, 0, FocusMove::previous) == std::optional<std::size_t>{3},
+          "focus previous wraps");
+    check(focus_move(focus_rects, 2, FocusMove::previous) == std::optional<std::size_t>{1},
+          "focus previous order");
+    check(focus_move(focus_rects, 0, FocusMove::right) == std::optional<std::size_t>{1},
+          "focus arrow right");
+    check(focus_move(focus_rects, 1, FocusMove::left) == std::optional<std::size_t>{0},
+          "focus arrow left");
+    check(focus_move(focus_rects, 0, FocusMove::down) == std::optional<std::size_t>{2},
+          "focus arrow down");
+    check(focus_move(focus_rects, 2, FocusMove::up) == std::optional<std::size_t>{0},
+          "focus arrow up");
+    check(!focus_move(focus_rects, 1, FocusMove::right).has_value(), "focus arrow at edge");
+    check(focus_move(focus_rects, 3, FocusMove::left) == std::optional<std::size_t>{2},
+          "focus arrow left second row");
+    check(!focus_move(focus_rects, std::nullopt, FocusMove::right).has_value(),
+          "focus arrow without current");
+    check(focus_move(focus_rects, 99, FocusMove::next) == std::optional<std::size_t>{0},
+          "focus invalid current");
+
     if (failures != 0) {
         return 1;
     }

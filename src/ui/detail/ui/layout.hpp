@@ -31,6 +31,15 @@ enum class CrossAlign : std::uint8_t {
     end
 };
 
+enum class FocusMove : std::uint8_t {
+    next,
+    previous,
+    up,
+    down,
+    left,
+    right
+};
+
 /*
  * Preferred size with min/max bounds and optional main-axis flex weights.
  * All sizes are logical pixels. A zero weight means "do not grow/shrink".
@@ -114,5 +123,14 @@ find_overlap(std::span<const Rect> rects, float epsilon = 0.0001f);
 
 // Rounds both edges of each axis to the physical pixel grid at this scale.
 Rect snap_to_pixel(Rect rect, float scale);
+
+/*
+ * Geometry-only focus navigation. next/previous follow rectangle order and
+ * wrap; arrows pick the nearest rectangle in that direction, preferring one
+ * that overlaps on the cross axis. An invalid/absent current focus makes
+ * next/previous start at the ends and arrows return nullopt.
+ */
+std::optional<std::size_t>
+focus_move(std::span<const Rect> rects, std::optional<std::size_t> current, FocusMove move);
 
 } // namespace libliui::ui::layout
