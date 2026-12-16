@@ -684,7 +684,7 @@ libliui_core_canvas_draw_icon
   请求并以 `ColorEvent.mode == CUSTOM` 回报；
 - `libliui_core_window_set_color_icc` 接受最大 32MiB 的 ICC profile，
   以 `ColorEvent.mode == ICC` 回报；缺少 `icc_v2_v4` feature 时返回
-  UNSUPPORTED；当前 KWin 成功路径未验证；
+  UNSUPPORTED；Weston 15.0.1 成功路径已验证，KWin 6.8.4 不支持；
 - `libliui_core_output_color_event` 以 `struct_size` 版本化；`fields` 标明
   primaries/transfer/luminances/target/ICC 可用字段，`output_name` 只在回调
   期间有效；每个 application 同时只允许一个 pending 输出颜色查询；

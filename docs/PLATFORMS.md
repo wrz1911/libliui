@@ -72,6 +72,7 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `xdg-decoration`：装饰模式；
 - `xdg-activation`：激活/焦点请求；
 - `fractional-scale` + `viewporter`：分数缩放与精确表面尺寸；
+  缺少 `wp_fractional_scale_manager_v1` 时回退到 1x 整数比例并继续运行；
 - `text-input-v3`：IME 预编辑、提交和候选位置；
 - `cursor-shape`：系统光标形状；
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
@@ -84,7 +85,8 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
   拖放源（start_drag）；真实 DnD 端到端待补；
 
 协议基线以本机 Arch rolling 的 `wayland-protocols 1.50` 和 Lyren 当前使用的
-协议列表为准；不为了旧发行版增加旧协议路径或替代实现。
+协议列表为准；不为了旧发行版增加旧协议路径或替代实现；缺少
+`fractional-scale` 时回退到 1x 整数比例属于可选能力降级。
 
 可选扩展：
 

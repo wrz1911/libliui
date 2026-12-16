@@ -264,6 +264,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-220 | 播放列表文件 IO：`libliui_media_playlist_load_file`/`save_file` 读写 M3U 文本；C++26 文件封装 | 完成 M3U 文件读写；相对路径解析/HLS 等仍待；A-22/B-17、B-134 |
 | B-221 | 媒体模块 target/静态审计：17 个现有可选 `libliui_media_*` 均提供共享与 `_static` 目标；media-static 119/119 | 关闭长目标“其余媒体模块按 target 拆分/声明静态”；仅物理触控与真实 HDR 手动验证保持开放；A-22/B-17、B-134 |
 | B-222 | 真实 HDR/宽色域显示器端到端：AOC DP-3 真实 Plasma/KWin 6.8.4 会话启用 HDR/WCG，四种颜色描述均 applied，输出/preferred primaries=6，测试后恢复 SDR | 真实 HDR 验证完成；真实 ICC 因 KWin 未广告 icc_v2_v4 仍开放；物理触控仍开放；A-22/B-17、B-134 |
+| B-223 | ICC 成功路径：Weston 15.0.1 有效 sRGB profile 通过 set_color_icc 并 applied；补 fractional-scale 1x 回退、ready v1、Vulkan pass-through 颜色空间；测试支持 --icc | ICC 成功路径与真实 HDR 均关闭；仅物理触控手工验证仍开放；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

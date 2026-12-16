@@ -295,11 +295,27 @@ namespace libliui::gfx {
             std::vector<VkSurfaceFormatKHR> formats(n);
             vkGetPhysicalDeviceSurfaceFormatsKHR(ctx_.physical, t.surface, &n, formats.data());
             t.format = formats[0].format;
+            t.color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+            bool have_pass_through = false;
+            if (ctx_.swapchain_colorspace) {
+                for (auto &f : formats) {
+                    if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) &&
+                        f.colorSpace == VK_COLOR_SPACE_PASS_THROUGH_EXT) {
+                        t.format = f.format;
+                        t.color_space = f.colorSpace;
+                        have_pass_through = true;
+                        break;
+                    }
+                }
+            }
+            if (!have_pass_through) {
             for (auto &f : formats) {
                 if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
                     t.format = f.format;
+                    t.color_space = f.colorSpace;
                     break;
                 }
+            }
             }
         }
         VkExtent2D extent = caps.currentExtent;
@@ -314,7 +330,7 @@ namespace libliui::gfx {
             .surface = t.surface,
             .minImageCount = std::max(caps.minImageCount, 3u),
             .imageFormat = t.format,
-            .imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+            .imageColorSpace = t.color_space,
             .imageExtent = extent,
             .imageArrayLayers = 1,
             .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,

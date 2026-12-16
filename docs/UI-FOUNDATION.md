@@ -6,7 +6,8 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 ## 1. 原生基线
 
-- Wayland 客户端协议、xdg-shell、fractional-scale、viewporter、text-input-v3；
+- Wayland 客户端协议、xdg-shell、fractional-scale（缺失时回退 1x）、
+  viewporter、text-input-v3；
 - Vulkan 1.3 渲染、HarfBuzz + FreeType + Fontconfig 文本；
 - systemd `sd-event` 事件循环；
 - 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 或旧渲染回退。
@@ -309,6 +310,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 所有布局坐标使用逻辑像素，渲染缓冲按 compositor 给出的 scale 放大；
 - 支持 `wl_surface.preferred_buffer_scale` 与 `wp_fractional_scale_v1`
   （scale 以 1/120 为单位，如 1.5x 对应 `preferred_scale(180)`）；
+  缺少 `wp_fractional_scale_manager_v1` 的 compositor 使用 1x 回退；
 - 文本、字体图集和图标按物理像素栅格化，`Painter` 在物理坐标下绘制；
 - `layout::snap_to_pixel` 可按物理像素网格对齐矩形边缘；布局测试验证相邻
   矩形吸附后不重叠；

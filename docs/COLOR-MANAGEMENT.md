@@ -129,15 +129,24 @@ BT.2020 与 HDR static metadata。临时执行
 applied；`libliui_color_output_e2e_test` 与
 `libliui_preferred_color_e2e_test` 返回 `fields=0x1f7 primaries=6 transfer=2`。
 测试后执行 `output.DP-3.hdr.disable output.DP-3.wcg.disable` 恢复
-SDR/WCG 关闭。真实 KWin 仍不广告 `icc_v2_v4`，ICC 成功路径继续标记未验证。
+SDR/WCG 关闭。真实 KWin 仍不广告 `icc_v2_v4`。
+
+ICC 成功路径在 Weston 15.0.1 上验证（2026-12-17）：Weston 以 Wayland backend
+嵌套在真实 KWin 会话上，使用 GL renderer、lcms color manager 与
+`weston.ini` 的 `[core] color-management=true`；客户端提供有效的 588 字节
+sRGB ICC profile，调用公开 `Window::set_color_icc` 后回调
+`color mode=5 type=0 cause=0`，测试输出 `ICC e2e: applied`。为兼容严格
+compositor，Vulkan 交换链在支持时使用 `VK_COLOR_SPACE_PASS_THROUGH_EXT`，
+由 Wayland 图像描述独占表面颜色管理，避免 Mesa WSI 重复创建
+`wp_color_management_surface_v1`。Weston 的 color manager v1 通过已兼容的
+`ready` 事件回报。
 
 ## 6. 未覆盖
 
-- ICC 成功创建/失败回调在支持 `icc_v2_v4` 的 compositor 上的端到端验证；
 - 色调映射与亮度测量、输出 HDR 信号的逐像素验证；
 - 非 sRGB 纹理/GPU 色彩空间与 color-representation 扩展集成。
 
 因此长期目标中的 HDR 项完成了“窗口内容图像描述与 compositor 接受”以及
 “输出图像描述查询/窗口 preferred feedback/自定义参数化 image description/
-ICC 创建 API”子集；真实 HDR/宽色域显示器会话已验证，色彩精确/ICC 成功路径
-仍标记未验证。
+ICC 创建 API”子集；真实 HDR/宽色域显示器会话与 Weston ICC 成功路径均已验证，
+色彩精确/亮度测量仍标记未验证。

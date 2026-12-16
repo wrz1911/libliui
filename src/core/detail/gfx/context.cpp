@@ -78,6 +78,24 @@ namespace libliui::gfx {
 
         VkApplicationInfo app{.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "libliui", .apiVersion = VK_API_VERSION_1_3};
         std::vector<const char *> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
+        uint32_t instance_extension_count = 0;
+        (void)vkEnumerateInstanceExtensionProperties(
+            nullptr, &instance_extension_count, nullptr);
+        std::vector<VkExtensionProperties> instance_extensions(
+            instance_extension_count);
+        if (instance_extension_count != 0) {
+            (void)vkEnumerateInstanceExtensionProperties(
+                nullptr, &instance_extension_count,
+                instance_extensions.data());
+        }
+        for (const VkExtensionProperties &extension : instance_extensions) {
+            if (std::string_view(extension.extensionName) ==
+                VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) {
+                exts.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+                swapchain_colorspace = true;
+                break;
+            }
+        }
         const char *layer = "VK_LAYER_KHRONOS_validation";
         if (validation) {
             exts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);

@@ -1053,6 +1053,14 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：ICC 成功路径与 compositor 兼容：Weston 15.0.1（Wayland
+  嵌套 + GL/lcms + color-management=true）以有效 sRGB ICC profile 通过
+  `set_color_icc`，回调 `color mode=5 applied`。为通过严格 compositor：
+  fractional-scale 缺失时回退 1x；处理 `wp_image_description_v1.ready`（v1）；
+  Vulkan 交换链启用 `VK_EXT_swapchain_colorspace` 时选
+  `VK_COLOR_SPACE_PASS_THROUGH_EXT`，避免 Mesa WSI 与 libliui 重复创建
+  color surface（Weston 会报 surface_exists）。测试增加 `--icc PATH` 成功
+  路径等待 applied。
 - 2026-12-17：真实 HDR/宽色域显示器端到端：本机 AOC DP-3（10bpc/
   BT.2020/HDR static metadata）在真实 Plasma/KWin 6.8.4 会话临时启用
   HDR/WCG 后，scrgb/bt2100/display-p3/custom 四种颜色描述均 applied；输出/

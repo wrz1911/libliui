@@ -148,8 +148,8 @@ namespace libliui::wl {
         registry = wl_display_get_registry(display);
         wl_registry_add_listener(registry, &registry_listener, this);
         wl_display_roundtrip(display);
-        if (!compositor || !wm_base || !seat || !viewporter || !fractional_scale) {
-            log::error("compositor lacks required globals (wl_compositor 6, xdg_wm_base, wl_seat, wp_viewporter, wp_fractional_scale)");
+        if (!compositor || !wm_base || !seat || !viewporter) {
+            log::error("compositor lacks required globals (wl_compositor, xdg_wm_base, wl_seat, wp_viewporter)");
             throw std::runtime_error("libliui: compositor lacks required Wayland globals");
         }
         xdg_wm_base_add_listener(wm_base, &wm_listener, this);

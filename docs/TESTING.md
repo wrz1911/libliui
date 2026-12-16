@@ -939,6 +939,27 @@ kscreen-doctor output.DP-3.hdr.disable output.DP-3.wcg.disable
 - ICC 测试在真实会话仍输出 `SKIP: compositor does not advertise icc_v2_v4`；
 - 本验证依赖真实硬件/会话，不注册进 CTest。
 
+ICC 成功路径在 Weston 15.0.1 验证（2026-12-17）：
+
+- 本机把发行版 Weston 15.0.1 临时解包到 `/tmp`（不安装、不修改系统），
+  以 `[core] color-management=true` 启用 lcms color manager，通过 GL
+  renderer 与 Wayland backend 嵌套在真实 KWin 会话中；
+- `wayland-info` 观察到 `wp_color_manager_v1` v1、`wl_seat`、
+  `wp_viewporter`、`xdg_wm_base`；Weston 未广告 `wp_fractional_scale_manager_v1`，
+  core 回退到 1x 比例；
+- 生成有效 588 字节 sRGB ICC profile（例如 Python Pillow 的
+  `ImageCms.createProfile("sRGB")`），执行：
+
+```sh
+build/tests/integration/libliui_color_icc_e2e_test --require-wayland \
+  --icc /tmp/libliui-srgb.icc
+```
+
+- 结果：`color mode=5 type=0 cause=0`、`ICC e2e: applied`；
+- 为通过严格 compositor，交换链使用 `VK_COLOR_SPACE_PASS_THROUGH_EXT`
+  （由 Wayland 色彩管理独占），并补 `ready` v1 事件处理；测试不注册进
+  CTest，需显式提供真实 compositor 与有效 ICC profile。
+
 ## 28. 可选 SVG 图标模块（2026-12-17）
 
 ```sh

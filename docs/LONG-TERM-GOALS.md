@@ -295,13 +295,15 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   primary luminances，KWin custom mode=4 applied；
 - [x] ICC image description 创建 API：`libliui_core_window_set_color_icc` 与
   C++26 `Window::set_color_icc`；当前 KWin 6.8.4 未广告 `icc_v2_v4`，返回
-  UNSUPPORTED，成功路径标记未验证；
+  UNSUPPORTED；Weston 15.0.1 已验证成功路径；
 - [x] 真实 HDR/宽色域显示器端到端验证：AOC DP-3（10bpc/BT.2020/HDR
   static metadata）在真实 Plasma/KWin 6.8.4 会话启用 HDR/WCG 后，
   scrgb/bt2100/display-p3/custom 四种描述均 applied，输出与 preferred
   查询 fields=0x1f7、primaries=6、transfer=2；测试后恢复 SDR/WCG 关闭；
-- [ ] 支持 `icc_v2_v4` 的 compositor 上 ICC image description 成功路径
-  端到端验证（真实 KWin 6.8.4 仍未广告该协议）；
+- [x] 支持 `icc_v2_v4` 的 compositor 上 ICC image description 成功路径
+  端到端验证：Weston 15.0.1（Wayland backend 嵌套、GL/lcms、
+  `[core] color-management=true`）接受有效 sRGB ICC profile，
+  `color mode=5 type=0 cause=0` 回报 applied；KWin 6.8.4 仍不广告该协议；
 - [x] app id 与激活 token 的公开接口：`set_app_id` 更新 xdg_toplevel app id
   （反向 DNS 约定），`request_activation` 支持传入 token 或用最近输入 serial
   请求 token，缺少 xdg_activation 时返回 UNSUPPORTED；

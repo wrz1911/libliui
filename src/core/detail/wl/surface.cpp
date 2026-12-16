@@ -32,8 +32,10 @@ namespace libliui::wl {
         surface_ = wl_compositor_create_surface(display_.compositor);
         wl_surface_set_user_data(surface_, static_cast<SurfaceSink *>(this));
         viewport_ = wp_viewporter_get_viewport(display_.viewporter, surface_);
-        fractional_ = wp_fractional_scale_manager_v1_get_fractional_scale(display_.fractional_scale, surface_);
-        wp_fractional_scale_v1_add_listener(fractional_, &fractional_listener, this);
+        if (display_.fractional_scale) {
+            fractional_ = wp_fractional_scale_manager_v1_get_fractional_scale(display_.fractional_scale, surface_);
+            wp_fractional_scale_v1_add_listener(fractional_, &fractional_listener, this);
+        }
     }
 
     Surface::~Surface() {
@@ -46,7 +48,9 @@ namespace libliui::wl {
         if (frame_callback_) {
             wl_callback_destroy(frame_callback_);
         }
-        wp_fractional_scale_v1_destroy(fractional_);
+        if (fractional_) {
+            wp_fractional_scale_v1_destroy(fractional_);
+        }
         wp_viewport_destroy(viewport_);
         wl_surface_destroy(surface_);
     }

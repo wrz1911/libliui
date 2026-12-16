@@ -83,6 +83,7 @@ namespace libliui::gfx {
         VkSurfaceKHR surface = VK_NULL_HANDLE;
         VkSwapchainKHR swapchain = VK_NULL_HANDLE;
         VkFormat format = VK_FORMAT_UNDEFINED;
+        VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         uint32_t width = 0, height = 0;
         uint32_t want_width = 0, want_height = 0;
         std::vector<VkImage> images;

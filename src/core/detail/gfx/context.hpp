@@ -41,6 +41,7 @@ namespace libliui::gfx {
         VkQueue queue = VK_NULL_HANDLE;
         uint32_t queue_family = 0;
         bool validation = false;
+        bool swapchain_colorspace = false;
 
     private:
         VkPhysicalDeviceMemoryProperties mem_props_{};
