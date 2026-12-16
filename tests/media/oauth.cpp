@@ -33,7 +33,7 @@ void check(bool condition, const char *message) {
 
 class HttpServer {
 public:
-    HttpServer() {
+    explicit HttpServer(bool metadata = false) : metadata_(metadata) {
         fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
         if (fd_ < 0) {
             return;
@@ -55,6 +55,7 @@ public:
             return;
         }
         port_ = ntohs(address.sin_port);
+        issuer_ = url("");
         if (::listen(fd_, 8) != 0) {
             return;
         }
@@ -82,10 +83,19 @@ public:
 
 private:
     void serve() {
-        static constexpr std::string_view body =
+        static constexpr std::string_view token_body =
             R"({"access_token":"access-1","token_type":"Bearer",)"
             R"("expires_in":3600,"refresh_token":"refresh-1",)"
             R"("scope":"read"})";
+        const std::string metadata_body =
+            "{\"issuer\":\"" + issuer_ +
+            "\",\"authorization_endpoint\":\"https://example.com/auth\","
+            "\"token_endpoint\":\"https://example.com/token\","
+            "\"registration_endpoint\":\"https://example.com/register\","
+            "\"jwks_uri\":\"https://example.com/jwks\","
+            "\"revocation_endpoint\":\"https://example.com/revoke\"}";
+        const std::string_view body =
+            metadata_ ? std::string_view(metadata_body) : token_body;
         const std::string response =
             "HTTP/1.1 200 OK\r\n"
             "Content-Type: application/json\r\n"
@@ -189,6 +199,8 @@ private:
     std::atomic<bool> stop_{false};
     std::mutex mutex_;
     std::string last_request_;
+    bool metadata_ = false;
+    std::string issuer_;
     std::jthread thread_;
 };
 
@@ -419,6 +431,19 @@ int main() {
                     "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"})
                .has_value(),
           "invalid endpoint rejected");
+    HttpServer metadata_server(true);
+    const auto metadata =
+        libliui::media::discover(metadata_server.url(""));
+    check(metadata.has_value() &&
+              metadata->authorization_endpoint ==
+                  "https://example.com/auth" &&
+              metadata->token_endpoint == "https://example.com/token" &&
+              metadata->registration_endpoint ==
+                  "https://example.com/register" &&
+              metadata->jwks_uri == "https://example.com/jwks" &&
+              metadata->revocation_endpoint ==
+                  "https://example.com/revoke",
+          "authorization server discovery");
 
     const auto state = libliui::media::generate_state();
     check(state.has_value() && state->size() == 43,

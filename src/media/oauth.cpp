@@ -265,6 +265,15 @@ struct TokenFields {
     bool has_expires_at = false;
 };
 
+struct MetadataFields {
+    std::string issuer;
+    std::string authorization_endpoint;
+    std::string token_endpoint;
+    std::string registration_endpoint;
+    std::string jwks_uri;
+    std::string revocation_endpoint;
+};
+
 void append_utf8(std::string &out, std::uint32_t code) {
     if (code <= 0x7Fu) {
         out.push_back(static_cast<char>(code));
@@ -376,6 +385,65 @@ public:
         }
         skip_ws();
         return pos_ == input_.size() && !out.access_token.empty();
+    }
+
+    bool parse_metadata(MetadataFields &out) {
+        skip_ws();
+        if (!take('{')) {
+            return false;
+        }
+        skip_ws();
+        if (take('}')) {
+            return false;
+        }
+        while (true) {
+            std::string key;
+            if (!parse_string(key)) {
+                return false;
+            }
+            skip_ws();
+            if (!take(':')) {
+                return false;
+            }
+            skip_ws();
+            if (key == "issuer") {
+                if (!parse_string(out.issuer)) {
+                    return false;
+                }
+            } else if (key == "authorization_endpoint") {
+                if (!parse_string(out.authorization_endpoint)) {
+                    return false;
+                }
+            } else if (key == "token_endpoint") {
+                if (!parse_string(out.token_endpoint)) {
+                    return false;
+                }
+            } else if (key == "registration_endpoint") {
+                if (!parse_string(out.registration_endpoint)) {
+                    return false;
+                }
+            } else if (key == "jwks_uri") {
+                if (!parse_string(out.jwks_uri)) {
+                    return false;
+                }
+            } else if (key == "revocation_endpoint") {
+                if (!parse_string(out.revocation_endpoint)) {
+                    return false;
+                }
+            } else if (!skip_value(0)) {
+                return false;
+            }
+            skip_ws();
+            if (take('}')) {
+                break;
+            }
+            if (!take(',')) {
+                return false;
+            }
+            skip_ws();
+        }
+        skip_ws();
+        return pos_ == input_.size();
     }
 
 private:
@@ -1823,4 +1891,145 @@ libliui_media_oauth_token_refresh_due(
     return token->expires_at <=
            static_cast<std::int64_t>(now) +
                static_cast<std::int64_t>(skew_seconds);
+}
+
+std::string well_known_url(std::string_view issuer) {
+    const std::size_t scheme_end = issuer.find("://");
+    if (scheme_end == std::string_view::npos) {
+        return {};
+    }
+    const std::size_t path_start =
+        issuer.find('/', scheme_end + 3);
+    if (path_start == std::string_view::npos ||
+        path_start + 1 == issuer.size()) {
+        return std::string(issuer) +
+               "/.well-known/oauth-authorization-server";
+    }
+    return std::string(issuer.substr(0, path_start)) +
+           "/.well-known/oauth-authorization-server" +
+           std::string(issuer.substr(path_start));
+}
+
+void clear_metadata(libliui_media_oauth_metadata &metadata) noexcept {
+    std::free(metadata.issuer);
+    std::free(metadata.authorization_endpoint);
+    std::free(metadata.token_endpoint);
+    std::free(metadata.registration_endpoint);
+    std::free(metadata.jwks_uri);
+    std::free(metadata.revocation_endpoint);
+    metadata = libliui_media_oauth_metadata{};
+    metadata.struct_size = sizeof(metadata);
+}
+
+libliui_result fill_metadata(const MetadataFields &fields,
+                             libliui_media_oauth_metadata *out_metadata) {
+    libliui_media_oauth_metadata metadata{};
+    metadata.struct_size = sizeof(metadata);
+    const auto copy = [](const std::string &value, char *&out,
+                         std::uint32_t &length) {
+        if (value.empty()) {
+            return true;
+        }
+        out = duplicate(value);
+        if (out == nullptr) {
+            return false;
+        }
+        length = static_cast<std::uint32_t>(value.size());
+        return true;
+    };
+    if (!copy(fields.issuer, metadata.issuer, metadata.issuer_length) ||
+        !copy(fields.authorization_endpoint,
+              metadata.authorization_endpoint,
+              metadata.authorization_endpoint_length) ||
+        !copy(fields.token_endpoint, metadata.token_endpoint,
+              metadata.token_endpoint_length) ||
+        !copy(fields.registration_endpoint,
+              metadata.registration_endpoint,
+              metadata.registration_endpoint_length) ||
+        !copy(fields.jwks_uri, metadata.jwks_uri,
+              metadata.jwks_uri_length) ||
+        !copy(fields.revocation_endpoint,
+              metadata.revocation_endpoint,
+              metadata.revocation_endpoint_length)) {
+        clear_metadata(metadata);
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    *out_metadata = metadata;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_media_oauth_discover(
+    const char *issuer, std::uint32_t issuer_length, std::uint32_t timeout_ms,
+    libliui_media_oauth_metadata *out_metadata) {
+    if (issuer == nullptr || issuer_length == 0 || out_metadata == nullptr ||
+        out_metadata->struct_size < sizeof(*out_metadata) ||
+        std::memchr(issuer, '\0', issuer_length) != nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    clear_metadata(*out_metadata);
+    try {
+        const std::string_view issuer_text(issuer, issuer_length);
+        if (!valid_http_url(issuer_text) ||
+            issuer_text.find('?') != std::string_view::npos ||
+            issuer_text.find('#') != std::string_view::npos) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const std::string url = well_known_url(issuer_text);
+        if (url.empty()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        libliui_net_request request{};
+        request.struct_size = sizeof(request);
+        request.method = "GET";
+        request.method_length = 3;
+        request.url = url.c_str();
+        request.url_length = static_cast<std::uint32_t>(url.size());
+        request.headers = "Accept: application/json";
+        request.headers_length =
+            static_cast<std::uint32_t>(std::strlen(request.headers));
+        request.timeout_ms = timeout_ms;
+        request.follow_redirects = false;
+        libliui_net_response response{};
+        response.struct_size = sizeof(response);
+        libliui_result result =
+            libliui_net_http_perform(&request, &response);
+        if (result != LIBLIUI_RESULT_OK) {
+            libliui_net_response_destroy(&response);
+            return result;
+        }
+        if (response.status_code < 200 || response.status_code >= 300 ||
+            response.body == nullptr) {
+            libliui_net_response_destroy(&response);
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        const std::string_view body(
+            static_cast<const char *>(response.body), response.body_length);
+        MetadataFields fields;
+        if (!Json(body).parse_metadata(fields)) {
+            libliui_net_response_destroy(&response);
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        libliui_net_response_destroy(&response);
+        if (fields.issuer != issuer_text ||
+            fields.authorization_endpoint.empty() ||
+            fields.token_endpoint.empty() ||
+            !valid_http_url(fields.authorization_endpoint) ||
+            !valid_http_url(fields.token_endpoint)) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        return fill_metadata(fields, out_metadata);
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_media_oauth_metadata_destroy(
+    libliui_media_oauth_metadata *metadata) {
+    if (metadata != nullptr) {
+        clear_metadata(*metadata);
+    }
 }

@@ -236,6 +236,38 @@ LIBLIUI_MEDIA_OAUTH_API bool
 libliui_media_oauth_token_refresh_due(const libliui_media_oauth_token *token,
                                       uint32_t skew_seconds);
 
+/*
+ * OAuth 2.0 Authorization Server Metadata discovery (RFC 8414). issuer is an
+ * http(s) issuer identifier; the well-known URL is formed per RFC 8414
+ * section 3. metadata strings are module-allocated and freed with
+ * metadata_destroy. issuer must be echoed by the document; authorization and
+ * token endpoints must be non-empty.
+ */
+typedef struct libliui_media_oauth_metadata {
+    uint32_t struct_size; /* sizeof(libliui_media_oauth_metadata) */
+    char *issuer;
+    uint32_t issuer_length;
+    char *authorization_endpoint;
+    uint32_t authorization_endpoint_length;
+    char *token_endpoint;
+    uint32_t token_endpoint_length;
+    char *registration_endpoint;
+    uint32_t registration_endpoint_length;
+    char *jwks_uri;
+    uint32_t jwks_uri_length;
+    char *revocation_endpoint;
+    uint32_t revocation_endpoint_length;
+} libliui_media_oauth_metadata;
+
+LIBLIUI_MEDIA_OAUTH_API libliui_result
+libliui_media_oauth_discover(const char *issuer, uint32_t issuer_length,
+                             uint32_t timeout_ms,
+                             libliui_media_oauth_metadata *out_metadata);
+
+LIBLIUI_MEDIA_OAUTH_API void
+libliui_media_oauth_metadata_destroy(
+    libliui_media_oauth_metadata *metadata);
+
 #ifdef __cplusplus
 }
 #endif

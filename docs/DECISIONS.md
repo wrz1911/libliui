@@ -252,6 +252,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-208 | OAuth 账号绑定：新增 `libliui_media_oauth_accounts`（bind/token），token JSON 写入 accounts token 字段并按 id 取回；共享/静态 target、ABI 与测试 | 完成账号绑定与 keyring 组合路径；自动刷新/discovery 仍待；A-22/B-17、B-134 |
 | B-209 | OAuth token 过期判断：token 追加 `expires_at`/`has_expires_at`，JSON/ABI 保留，换码/刷新按 expires_in 计算；`token_refresh_due`/`refresh_due` 提供 now+skew 判断 | 完成过期元数据与到期判断；自动刷新执行、账号更新与 discovery 仍待；A-22/B-17、B-134 |
 | B-210 | OAuth 到期自动刷新：`libliui_media_oauth_accounts_refresh_if_due` 按 expires_at+skew 判断，未到期不触网，到期后刷新/合并字段并回写账号；C++26 封装与本地 endpoint 测试 | 完成到期刷新与账号回写；OAuth discovery 与其余媒体模块仍待；A-22/B-17、B-134 |
+| B-211 | OAuth discovery：`libliui_media_oauth_discover` 按 RFC 8414 构造 well-known URL、校验 issuer 并解析 authorization/token/registration/jwks/revocation 端点；C++26 `discover` 与本地 metadata 测试 | 完成 RFC 8414 discovery；其余媒体模块与真实设备验证仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

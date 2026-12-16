@@ -270,11 +270,11 @@
   令牌存储；提供 127.0.0.1:0 loopback 回调监听、state 生成/常量时间比较与
   xdg-open 浏览器启动，以及完整授权码流程编排；token JSON 序列化/反序列化
   便于写入账号注册表/keyring；token 含 expires_at 与 refresh_due 判断；
+  RFC 8414 authorization server metadata discovery；
 - 可选 `libliui_media_oauth_accounts`：把 OAuth token JSON 绑定到账号注册表
   的 token 字段，按 id 取回，到期时刷新并写回账号；与 keyring 模块组合
   可持久化；
-- 尚未完成：OAuth 自动刷新/discovery 与其余可选模块、公开 UI
-  交互/无障碍语义与 Windows。
+- 尚未完成：其余可选模块、公开 UI 交互/无障碍语义与 Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 

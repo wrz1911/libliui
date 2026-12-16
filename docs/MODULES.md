@@ -373,7 +373,7 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `state_equal` 做常量时间比较；`run_flow` 串起 PKCE/state、loopback、授权
   URL、浏览器回调、state 校验与换码；`token_to_json`/`token_from_json`
   序列化 token；token 保存 `expires_at` 并由 `refresh_due` 判断到期；
-  不做账号绑定/自动刷新或 OAuth discovery；
+  `discover` 按 RFC 8414 获取并校验 metadata；不做账号绑定/自动刷新；
 - 安全边界：`run_flow` 校验 state 与回调错误；浏览器行为、令牌存储与刷新
   策略由调用方负责；公共客户端不应嵌入 client_secret；PKCE S256 强制；
 - 依赖：`libliui_media_core`、`libliui_net`（libcurl）；共享与静态 target；

@@ -376,7 +376,8 @@ libliui_core_canvas_draw_icon
   `refresh_due`、`token_refresh_due`、
   `bind_oauth_account`、`oauth_token_from_account`、
   `OAuthAccountRefreshRequest`、`OAuthAccountRefreshResult`、
-  `refresh_account_if_due`，
+  `refresh_account_if_due`、`OAuthMetadata`、`discover`、
+  `libliui_media_oauth_metadata`、`metadata_destroy`、
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -593,6 +594,9 @@ libliui_core_canvas_draw_icon
   返回错误；
   `refresh_if_due` 仅在 expires_at+skew 到期时发起 refresh，未到期不触网，
   刷新后合并缺失的 token_type/refresh_token/scope/id_token 并写回账号；
+  `discover` 按 RFC 8414 构造 well-known URL，要求 metadata issuer 与请求
+  issuer 完全一致且 authorization/token endpoint 非空；metadata 字符串由
+  `metadata_destroy` 释放；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

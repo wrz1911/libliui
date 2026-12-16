@@ -597,4 +597,60 @@ inline bool refresh_due(const OAuthToken &token,
                                                  skew_seconds);
 }
 
+struct OAuthMetadata {
+    std::string issuer;
+    std::string authorization_endpoint;
+    std::string token_endpoint;
+    std::string registration_endpoint;
+    std::string jwks_uri;
+    std::string revocation_endpoint;
+};
+
+inline std::expected<OAuthMetadata, Error>
+discover(std::string_view issuer, std::uint32_t timeout_ms = 0) {
+    if (issuer.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    libliui_media_oauth_metadata public_metadata{};
+    public_metadata.struct_size = sizeof(public_metadata);
+    const libliui_result result = libliui_media_oauth_discover(
+        issuer.data(), static_cast<std::uint32_t>(issuer.size()),
+        timeout_ms, &public_metadata);
+    if (result != LIBLIUI_RESULT_OK) {
+        libliui_media_oauth_metadata_destroy(&public_metadata);
+        return std::unexpected(make_error(result));
+    }
+    OAuthMetadata output;
+    if (public_metadata.issuer != nullptr) {
+        output.issuer.assign(public_metadata.issuer,
+                             public_metadata.issuer_length);
+    }
+    if (public_metadata.authorization_endpoint != nullptr) {
+        output.authorization_endpoint.assign(
+            public_metadata.authorization_endpoint,
+            public_metadata.authorization_endpoint_length);
+    }
+    if (public_metadata.token_endpoint != nullptr) {
+        output.token_endpoint.assign(public_metadata.token_endpoint,
+                                     public_metadata.token_endpoint_length);
+    }
+    if (public_metadata.registration_endpoint != nullptr) {
+        output.registration_endpoint.assign(
+            public_metadata.registration_endpoint,
+            public_metadata.registration_endpoint_length);
+    }
+    if (public_metadata.jwks_uri != nullptr) {
+        output.jwks_uri.assign(public_metadata.jwks_uri,
+                               public_metadata.jwks_uri_length);
+    }
+    if (public_metadata.revocation_endpoint != nullptr) {
+        output.revocation_endpoint.assign(
+            public_metadata.revocation_endpoint,
+            public_metadata.revocation_endpoint_length);
+    }
+    libliui_media_oauth_metadata_destroy(&public_metadata);
+    return output;
+}
+
 } // namespace libliui::media

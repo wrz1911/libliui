@@ -1053,6 +1053,12 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：OAuth discovery：新增
+  `libliui_media_oauth_discover`/`metadata_destroy` 与 C++26 `discover`；
+  按 RFC 8414 构造 `/.well-known/oauth-authorization-server`（issuer 带路径时
+  插入 before path），GET metadata，要求 issuer 完全匹配且 authorization/
+  token endpoint 非空；解析 registration/jwks/revocation 可选端点；本地
+  HTTP metadata 测试。
 - 2026-12-17：OAuth 到期自动刷新：`libliui_media_oauth_accounts_refresh_if_due`
   按 expires_at+skew 判断；未到期不触网并返回缓存 token；到期后用存储的
   refresh_token 调 token endpoint，合并旧 token_type/refresh_token/scope/

@@ -416,6 +416,8 @@
   refresh_due；
 - [x] 可选 OAuth 账号绑定模块 `libliui_media_oauth_accounts`：token JSON
   写入 accounts token、按 id 取回、到期刷新并写回账号、共享/静态归档；
+- [x] OAuth authorization server metadata discovery（RFC 8414）：
+  well-known URL、issuer 校验与端点解析；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。
