@@ -206,6 +206,39 @@ month_cells(std::int32_t year, std::uint32_t month,
     return cells;
 }
 
+inline std::expected<std::vector<CalendarCell>, Error>
+lunar_month_cells(std::int32_t year, std::uint32_t month, bool leap,
+                  std::uint32_t week_start = 0) {
+    std::array<libliui_ui_calendar_cell, 42> public_cells{};
+    for (auto &cell : public_cells) {
+        cell.struct_size = sizeof(cell);
+    }
+    std::uint32_t count = 0;
+    const libliui_result result =
+        libliui_ui_calendar_lunar_month_cells(
+            year, month, leap, week_start, public_cells.data(),
+            static_cast<std::uint32_t>(public_cells.size()), &count);
+    if (result != LIBLIUI_RESULT_OK || count > public_cells.size()) {
+        return std::unexpected(
+            result == LIBLIUI_RESULT_OK
+                ? make_error(LIBLIUI_RESULT_INVALID_STATE)
+                : make_error(result));
+    }
+    std::vector<CalendarCell> cells;
+    cells.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const libliui_ui_calendar_cell &cell = public_cells[i];
+        cells.push_back(CalendarCell{
+            .flags = static_cast<CalendarCellFlag>(cell.flags),
+            .year = cell.year,
+            .month = cell.month,
+            .day = cell.day,
+            .primary = cell.primary,
+            .secondary = cell.secondary});
+    }
+    return cells;
+}
+
 inline std::expected<BaziChart, Error>
 bazi(const SolarDateTime &datetime, bool include_ke) {
     const libliui_ui_calendar_datetime public_datetime =

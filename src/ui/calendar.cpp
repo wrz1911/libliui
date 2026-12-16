@@ -374,6 +374,62 @@ libliui_ui_calendar_month_cells(
 }
 
 extern "C" libliui_result
+libliui_ui_calendar_lunar_month_cells(
+    std::int32_t lunar_year, std::uint32_t lunar_month, bool leap,
+    std::uint32_t week_start, libliui_ui_calendar_cell *out_cells,
+    std::uint32_t cell_capacity, std::uint32_t *out_count) {
+    if (lunar_year < 1 || lunar_year > 9999 || lunar_month < 1 ||
+        lunar_month > 12 || week_start > 1 || out_cells == nullptr ||
+        cell_capacity < 42 || out_count == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const int signed_month =
+            leap ? -static_cast<int>(lunar_month)
+                 : static_cast<int>(lunar_month);
+        const tyme::LunarDay first =
+            tyme::LunarDay::from_ymd(lunar_year, signed_month, 1);
+        const tyme::SolarDay first_solar = first.get_solar_day();
+        const int weekday = first_solar.get_week().get_index();
+        const int offset =
+            (weekday - static_cast<int>(week_start) + 7) % 7;
+        const tyme::LunarDay start = first.next(-offset);
+        for (std::uint32_t i = 0; i < 42; ++i) {
+            const tyme::LunarDay day = start.next(static_cast<int>(i));
+            const tyme::SolarDay solar = day.get_solar_day();
+            const tyme::LunarMonth month = day.get_lunar_month();
+            libliui_ui_calendar_cell cell{};
+            cell.struct_size = sizeof(cell);
+            cell.year = solar.get_year();
+            cell.month = static_cast<std::uint32_t>(solar.get_month());
+            cell.day = static_cast<std::uint32_t>(solar.get_day());
+            if (month.get_year() == lunar_year &&
+                month.get_month_with_leap() == signed_month) {
+                cell.flags |= LIBLIUI_UI_CALENDAR_CELL_IN_MONTH;
+            }
+            if (!copy_text(cell.primary, sizeof(cell.primary),
+                           day.get_name())) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            char solar_text[32]{};
+            std::snprintf(solar_text, sizeof(solar_text),
+                          "%04d-%02u-%02u", solar.get_year(),
+                          static_cast<unsigned>(solar.get_month()),
+                          static_cast<unsigned>(solar.get_day()));
+            if (!copy_text(cell.secondary, sizeof(cell.secondary),
+                           solar_text)) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            out_cells[i] = cell;
+        }
+        *out_count = 42;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}
+
+extern "C" libliui_result
 libliui_ui_calendar_bazi(
     const libliui_ui_calendar_datetime *datetime, bool include_ke,
     libliui_ui_calendar_bazi_chart *out_bazi) {

@@ -1014,6 +1014,10 @@
   `include/libliui/ui/icon.h`/`icon.hpp`，C ABI
   `libliui_ui_icon_measure`/`draw` 与 C++26 `IconDesc`；name/size/theme
   color、默认 20px；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：独立农历月网格：`libliui_ui_calendar_lunar_month_cells`
+  按农历年/月/闰月与周起始日返回 42 格，主标签为农历日名、副标签为
+  公历日期、跨月清 IN_MONTH；非法闰月返回 INVALID_ARGUMENT；C++26
+  `lunar_month_cells` 与模板块测试补齐；日历/静态计数保持 36/53。
 - 2026-12-17：公开 UI 日历/时间/柱条与可选传统历法模块：新增
   `calendar_grid`/`pillar_strip`/`date_time_picker` 公开控件，以及
   `LIBLIUI_BUILD_UI_CALENDAR` 的 `libliui_ui_calendar`/`_static`；基于
@@ -1870,6 +1874,13 @@
     UNSUPPORTED。测试比对固定期望，并覆盖公历/农历、四柱、候选与黄历
     字段；`ui_calendar` 共享/静态预设需 tyme CMake 包，共享目标要求 tyme
     带 PIC。
+  - 农历月网格：用 `LunarDay::from_ymd(year, leap ? -month : month, 1)`
+    取农历月初一，转 `SolarDay` 求 weekday 与周起始偏移，再以
+    `LunarDay::next` 生成 42 格；主标签 `day.get_name()`（初一..三十），
+    副标签格式化 `SolarDay` 为 `YYYY-MM-DD`，`LunarMonth::get_month_with_leap`
+    与输入 signed month 比较判定 IN_MONTH。2024 正月首日 2024-02-10
+    （周日索引 6），29 天到 2024-03-09；非法闰月由 `LunarDay::from_ymd`
+    抛出后转 INVALID_ARGUMENT。
   - 坑：C 结构体名与 C 函数名不能同名（`libliui_ui_calendar_bazi` 类型
     改为 `libliui_ui_calendar_bazi_chart`）；tyme `Week::get_name()` 只返回
     “六”，本模块公开 `weekday` 统一加“星期”；冲煞用日支的

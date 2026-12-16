@@ -18,8 +18,8 @@
    - `include/libliui/ui/date_time_picker.h`/`date_time_picker.hpp`。
 2. **可选 `libliui_ui_calendar` 模块**（依赖 `tyme::tyme`）：
    - `include/libliui/ui/calendar.h`/`calendar.hpp`；
-   - 公历/农历互转、月网格 42 格数据、四柱/五柱与刻柱、三个候选表、
-     日级黄历数据与黄历卡片，以及 `compute_extra` 扩展钩子。
+   - 公历/农历互转、公历月网格与独立农历月网格、四柱/五柱与刻柱、
+     三个候选表、日级黄历数据与黄历卡片，以及 `compute_extra` 扩展钩子。
 
 普通控件不暴露 `tyme` 类型；关闭 `LIBLIUI_BUILD_UI_CALENDAR` 时基础
 `libliui_ui` 完全不依赖 tyme。
@@ -119,8 +119,10 @@ fork，保留上游 `6tail/tyme4cpp` 的 MIT 署名与 ERFA BSD-3-Clause 记录�
 
 公开 API 已足够让调用方（或 Agent）不复制领域算法就搭出完整黄历界面：
 
-1. 用 `month_cells(year, month, week_start)` 取得 42 个 `CalendarCell`，
-   `CalendarGrid` 画月历；把选中日的 `selected`/`today` 位写回 cell 后重画；
+1. 用 `month_cells(year, month, week_start)` 或
+   `lunar_month_cells(lunar_year, lunar_month, leap, week_start)` 取得 42 个
+   `CalendarCell`，`CalendarGrid` 画月历；把选中日的
+   `selected`/`today` 位写回 cell 后重画；
 2. 选中日后调用 `almanac(datetime)` 取全部黄历字段；要快速出图时直接
    `measure_almanac_card`/`draw_almanac_card`，要自定义排版时按字段用
    `Label`/`Canvas`/`CalendarGrid` 组合；
@@ -146,8 +148,15 @@ fork，保留上游 `6tail/tyme4cpp` 的 MIT 署名与 ERFA BSD-3-Clause 记录�
 4. 农历初一时显示农历月名（含“闰”）；
 5. 其他时显示农历日名（初一..三十）。
 
-这是“公历月网格 + 农历/节日/节气标签”的首个子集；独立农历月网格、黄历
-宜忌、神煞等应用细节尚未进入通用控件。
+`libliui_ui_calendar_lunar_month_cells` 提供同级的独立农历月网格：按农历
+年/月/闰月与周起始日返回 42 格，`primary` 为农历日名（初一..三十），
+`secondary` 为公历日期 `YYYY-MM-DD`，跨月格清除 `IN_MONTH`；闰月必须与
+tyme 的真实闰月一致，否则返回 `INVALID_ARGUMENT`。调用方设置
+`TODAY`/`SELECTED` 后同样交给 `CalendarGrid` 绘制。
+
+公历月网格带农历/节日/节气标签、加上独立农历月网格，已经覆盖“公历与
+传统历法同级”的日期选择基础；黄历卡片、宜忌和神煞是日级数据层，不强行
+塞进每一格。
 
 ## 5. 验证
 
@@ -168,6 +177,8 @@ ctest --preset calendar-static --output-on-failure
   2024-02-10 00:00“甲辰 丙寅 甲辰 甲子”+ 刻柱“庚午”；候选表与非法输入；
   2024-02-10 黄历字段（农历/星期/干支/生肖/节气/建除/黄黑道/九星/胎神/
   六曜/二十八宿/月相/小六壬/冲煞/彭祖/宜忌/吉神凶神）与公开卡片测量；
+  农历 2024 正月（周日/周一起始）、2023 闰二月的 42 格、主/副标签与
+  跨月标志；非法闰月拒绝；
   扩展 provider 调用与缺失 provider 的 UNSUPPORTED；
 - `ui_calendar.wayland`/`ui_calendar.static_wayland`：在 Wayland 窗口中
   组合月网格、五柱条、日期时间选择器和黄历卡片并绘制；无 Wayland 时
@@ -181,7 +192,7 @@ ctest --preset calendar-static --output-on-failure
 
 ## 6. 未验证与后续
 
-- **未验证**：独立农历月网格、九宫/八卦内置算法（目前仅
+- **未验证**：九宫/八卦内置算法（目前仅
   `libliui_ui_calendar_compute_extra` 回调钩子，无 provider 返回
   UNSUPPORTED）；
 - 未加入五行颜色 token；Qt 的五行配色仍在应用层，后续可作为主题 token

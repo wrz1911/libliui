@@ -559,6 +559,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 DateTimePicker 只做绘制：年/月/日/时/分五段 select 样式、单字段
   焦点与 disabled；不含弹出编辑/事件；
 - 可选 `libliui_ui_calendar`（tyme 桥接）：公历/农历、月网格数据、四柱/
-  五柱（含刻柱）、年上取月/日上取时/时上取刻候选、日级黄历数据、黄历
-  卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时基础 UI 不受影响。
+  五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
+  日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时
+  基础 UI 不受影响。
   详细设计与未验证项见 [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)。

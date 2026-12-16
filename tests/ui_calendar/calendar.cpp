@@ -94,6 +94,56 @@ int main() {
                "monday-start leading date");
     }
 
+    const auto lunar_cells = lunar_month_cells(2024, 1, false, 0);
+    expect(lunar_cells.has_value() && lunar_cells->size() == 42,
+           "lunar month cells count");
+    if (lunar_cells) {
+        expect((*lunar_cells)[6].primary == "初一" &&
+                   (*lunar_cells)[6].secondary == "2024-02-10" &&
+                   (*lunar_cells)[6].year == 2024 &&
+                   (*lunar_cells)[6].month == 2 &&
+                   (*lunar_cells)[6].day == 10,
+               "lunar month first day cell");
+        expect((static_cast<std::uint32_t>((*lunar_cells)[6].flags) &
+                static_cast<std::uint32_t>(
+                    CalendarCellFlag::in_month)) != 0,
+               "lunar month first day in month");
+        expect((*lunar_cells)[34].primary == "廿九" &&
+                   (*lunar_cells)[34].secondary == "2024-03-09",
+               "lunar month last day cell");
+        expect((*lunar_cells)[35].primary == "初一" &&
+                   (*lunar_cells)[35].secondary == "2024-03-10" &&
+                   (static_cast<std::uint32_t>((*lunar_cells)[35].flags) &
+                    static_cast<std::uint32_t>(
+                        CalendarCellFlag::in_month)) == 0,
+               "lunar month trailing cell");
+    }
+    const auto lunar_cells_monday = lunar_month_cells(2024, 1, false, 1);
+    expect(lunar_cells_monday.has_value() &&
+               lunar_cells_monday->size() == 42,
+           "lunar month monday cells count");
+    if (lunar_cells_monday) {
+        expect((*lunar_cells_monday)[5].primary == "初一" &&
+                   (*lunar_cells_monday)[5].secondary == "2024-02-10",
+               "lunar month monday first day cell");
+    }
+    const auto leap_cells = lunar_month_cells(2023, 2, true, 0);
+    expect(leap_cells.has_value() && leap_cells->size() == 42,
+           "lunar leap month cells");
+    if (leap_cells) {
+        bool found_leap_first = false;
+        for (const auto &cell : *leap_cells) {
+            if (cell.year == 2023 && cell.month == 3 && cell.day == 22) {
+                found_leap_first =
+                    cell.primary == "初一" &&
+                    cell.secondary == "2023-03-22";
+            }
+        }
+        expect(found_leap_first, "lunar leap month first day");
+    }
+    expect(!lunar_month_cells(2024, 1, true, 0).has_value(),
+           "invalid lunar leap month rejected");
+
     const auto chart = bazi(spring_day, true);
     expect(chart.has_value(), "bazi succeeds");
     if (chart) {

@@ -402,9 +402,9 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 绘制子集：月网格、
   四/五柱条与年-月-日 时:分 选择器；不含交互/无障碍语义；
 - [x] 可选传统历法模块 `libliui_ui_calendar`：tyme 桥接、公历/农历互转、
-  42 格月历数据、四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选、
-  日级黄历数据与黄历卡片、九宫八卦扩展计算钩子；预设 `calendar`/
-  `calendar-static`（需要 tyme）；
+  公历 42 格月历与独立农历月网格、四柱/五柱（含刻柱）、年上取月/日上取时/
+  时上取刻候选、日级黄历数据与黄历卡片、九宫八卦扩展计算钩子；预设
+  `calendar`/`calendar-static`（需要 tyme）；
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套

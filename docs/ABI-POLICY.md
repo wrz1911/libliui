@@ -394,6 +394,10 @@ libliui_core_canvas_draw_icon
   `extra_*` 以 `struct_size` 版本化；字符串为固定 UTF-8 缓冲区；黄历列表
   固定容量并在超限时置 `lists_truncated`；`compute_extra` 的 provider 为
   调用方回调，缺失返回 UNSUPPORTED，不定义内置九宫八卦算法；
+- `libliui_ui_calendar_month_cells` 与
+  `libliui_ui_calendar_lunar_month_cells` 固定返回 42 格；
+  `libliui_ui_calendar_bazi`/`almanac` 接受 datetime 并返回固定大小的
+  字符串/候选结构；所有字符串缓冲区由调用方提供或由模块填充；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

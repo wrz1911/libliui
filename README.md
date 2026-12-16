@@ -172,9 +172,9 @@
 - 公开 UI DateTimePicker 绘制：年-月-日 时:分 五段选择器、focus/disabled、
   372×40 测量；
 - 可选 `libliui_ui_calendar`：tyme4cpp 桥接，公历/农历互转、42 格月历数据、
-  四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选表、日级黄历数据与
-  420px 黄历卡片，以及九宫八卦扩展计算钩子；预设 `calendar`/
-  `calendar-static`（需要 tyme）；
+  独立农历月网格、四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选表、
+  日级黄历数据与 420px 黄历卡片，以及九宫八卦扩展计算钩子；预设
+  `calendar`/`calendar-static`（需要 tyme）；
 - 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
 - 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、

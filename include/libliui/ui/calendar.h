@@ -88,6 +88,19 @@ libliui_ui_calendar_month_cells(int32_t year, uint32_t month,
                                 uint32_t cell_capacity,
                                 uint32_t *out_count);
 
+/*
+ * Fills 42 cells for a lunar month. primary is the lunar day name
+ * (初一..三十) and secondary is the solar date (YYYY-MM-DD); cells outside
+ * the requested lunar year/month/leap flag carry IN_MONTH clear. The month
+ * must exist (leap must match a real leap month); invalid months return
+ * INVALID_ARGUMENT.
+ */
+LIBLIUI_UI_CALENDAR_API libliui_result
+libliui_ui_calendar_lunar_month_cells(
+    int32_t lunar_year, uint32_t lunar_month, bool leap,
+    uint32_t week_start, libliui_ui_calendar_cell *out_cells,
+    uint32_t cell_capacity, uint32_t *out_count);
+
 LIBLIUI_UI_CALENDAR_API libliui_result
 libliui_ui_calendar_bazi(const libliui_ui_calendar_datetime *datetime,
                          bool include_ke,

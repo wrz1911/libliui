@@ -285,8 +285,9 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 公共边界：`include/libliui/ui/calendar.h`/`calendar.hpp`，C ABI
   `libliui_ui_calendar_*` 与 C++26 `SolarDateTime`/`LunarDate`/
   `BaziChart`/`AlmanacDay` 等；
-- 语义：tyme4cpp 桥接公历/农历、42 格月网格数据、四柱/五柱（含刻柱）、
-  年上取月/日上取时/时上取刻候选、日级黄历数据与 420px 黄历卡片；
+- 语义：tyme4cpp 桥接公历/农历、42 格公历月网格与独立农历月网格、
+  四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选、日级黄历数据与
+  420px 黄历卡片；
   `compute_extra` 为九宫八卦等未来算法提供 provider 钩子，无 provider
   返回 UNSUPPORTED；
 - 依赖：`libliui_ui` 与 tyme CMake 包；共享模块要求 tyme 静态库带 PIC；
