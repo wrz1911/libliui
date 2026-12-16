@@ -252,13 +252,15 @@
   hover 下划线、focus/disabled 与 text role/color；
 - [x] 公开 UI Tabs 子集：`libliui_ui_tabs_*`/`TabsDesc` 测量绘制，支持
   label 数组、selected/hovered、focus/disabled 与选中下划线；
+- [x] 公开 UI Segmented 子集：`libliui_ui_segmented_*`/`SegmentedDesc`
+  测量绘制，支持 equal/proportional、selected/hovered、focus/disabled；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；
 - [x] 公开 `libliui_ui` 主题 token C ABI/C++26 封装与
   `libliui_ui_public_demo`（公开 core Canvas + 主题/本地化，点击切换主题）；
 - [x] `LIBLIUI_BUILD_STATIC=ON` 同时构建 `libliui_ui_static`，安装
-  `libliui::ui_static` 与 `libliui_ui_static.pc`，C/C++ 静态 i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs 测试通过；
+  `libliui::ui_static` 与 `libliui_ui_static.pc`，C/C++ 静态 i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented 测试通过；
 - [x] 通用快捷键解析/录制/匹配；
 - [x] UI 文案翻译钩子：`Ui::set_translator`/`translate`，内置 More/Close/
   Cancel 接入，空译与异常回退；

@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -852,6 +852,13 @@
   `tests/integration/drag_wayland.sh`；在 KWin 6.8.4 虚拟会话中于 800×800
   窗口 A press 后拖到全屏窗口 B 上方，验证 A 收到越界 motion/release/leave
   后 B 才 enter，拖拽期间 B 无 pointer 事件。测试目标不计入 CTest。
+- 2026-12-17：公开 UI Segmented 子集：新增
+  `include/libliui/ui/segmented.h`/`segmented.hpp`，C ABI
+  `libliui_ui_segmented_measure`/`draw`，C++26 `SegmentedDesc`/
+  `measure_segmented`/`draw_segmented`；label 数组、equal/proportional
+  布局、selected/hovered（-1 可空）、focus/disabled、34px 默认高度、FILL
+  背景、ELEVATED selected 滑块、选中/悬停文本色、clip 与 selected cell
+  焦点环；扩展 `ui.button_wayland` 并更新 UI ABI 基线。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1408,6 +1415,15 @@
     请求使用 Linux `BTN_LEFT`（272）与 `wl_pointer` pressed/released 状态。
     测试覆盖普通跨窗口/越界拖拽的 compositor 路径，不新增 libliui 的显式
     pointer capture API。
+- 补充（Round 101，公开 Segmented 经验）：
+  - 公开 Segmented 的测量沿用内部公式：equal 模式按
+    `(ceil(widest)+24)*n`，proportional 模式按 `sum(ceil(label)+24)`；
+    默认高度取内部 medium 的 34px。绘制时 equal 按 rect 宽度均分，
+    proportional 将 label 宽度按比例缩放到 rect，并在最后一个 cell 补齐
+    余量；selected 滑块 inset 3、背景用公开 FILL、滑块用 ELEVATED。
+  - 文本颜色使用 selected/hovered → text、其他 → text_dim、disabled →
+    faint，整块 push clip，焦点环只围绕 selected cell；不包含内部
+    roving/点击/滑块弹簧动画，与公开 Tabs 的绘制子集边界一致。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

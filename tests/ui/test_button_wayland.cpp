@@ -11,6 +11,7 @@
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/link.hpp"
+#include "libliui/ui/segmented.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/tabs.hpp"
@@ -40,6 +41,8 @@ struct Results {
     bool link_drawn = false;
     bool tabs_measured = false;
     bool tabs_drawn = false;
+    bool segmented_measured = false;
+    bool segmented_drawn = false;
 };
 
 } // namespace
@@ -260,11 +263,29 @@ int main(int argc, char **argv) {
             ui::draw_tabs(canvas, core::Rect{40.0f, 480.0f, 300.0f, 40.0f},
                           tabs)
                 .has_value();
+        const std::array<std::string_view, 3> segment_labels{
+            "Grid", "List", "Details"};
+        const ui::SegmentedDesc segmented{
+            .labels = segment_labels,
+            .selected = 1,
+            .hovered = 0,
+            .state = ui::SegmentedState::focused,
+            .proportional = true,
+        };
+        auto measured_segmented = ui::measure_segmented(canvas, segmented);
+        results.segmented_measured =
+            measured_segmented.has_value() &&
+            measured_segmented->width > 0.0f &&
+            measured_segmented->height == 34.0f;
+        results.segmented_drawn =
+            ui::draw_segmented(
+                canvas, core::Rect{40.0f, 536.0f, 320.0f, 34.0f}, segmented)
+                .has_value();
     };
 
     auto window = core::Window::create(
         *application,
-        core::Window::Options{.width = 600, .height = 540,
+        core::Window::Options{.width = 600, .height = 600,
                               .title = "button test"},
         std::move(callbacks));
     if (!window) {
@@ -361,6 +382,14 @@ int main(int argc, char **argv) {
     }
     if (!results.tabs_drawn) {
         std::fprintf(stderr, "FAIL: tabs draw\n");
+        ++failures;
+    }
+    if (!results.segmented_measured) {
+        std::fprintf(stderr, "FAIL: segmented measure\n");
+        ++failures;
+    }
+    if (!results.segmented_drawn) {
+        std::fprintf(stderr, "FAIL: segmented draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

@@ -476,13 +476,14 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
 - 公开 `libliui_ui` 目标已建立并冻结本地化、主题 token、纯几何布局、Canvas
-  与 Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs 子集（见
-  DECISIONS A-22、B-17、B-112、B-115、B-117、B-119、B-120、B-121、B-122、
-  B-123、B-124、B-125、B-126、B-127、B-128）；其余 UI 控件 API 尚未冻结；公开
+  与 Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented 子集
+  （见 DECISIONS A-22、B-17、B-112、B-115、B-117、B-119、B-120、B-121、
+  B-122、B-123、B-124、B-125、B-126、B-127、B-128、B-129、B-130、B-131、
+  B-132）；其余 UI 控件 API 尚未冻结；公开
   `libliui_ui_public_demo` 使用公开 UI Canvas/Button/Theme/Locale；
 - 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
   接口，以及 `libliui_ui` 的本地化、主题、布局、Canvas 与
-  Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs API。
+  Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented API。
 - 公开布局子集仅包含不依赖 GPU/文字测量的纯几何算法：flow、grid、宽度
   分类、浮层定位、像素吸附、重叠判定与最小命中目标；`hit_target` 沿用
   28 逻辑像素默认值，带测量回调的 `flow_measured`/`grid_measured` 仍在
@@ -512,3 +513,6 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   改用 text 颜色并绘制下划线、focus 时焦点环；高度取文本行高，禁用用 faint。
 - 公开 Tabs 绘制/测量子集使用 label 数组、固定 16px gap、selected 下划线和
   hover/disabled 文本颜色；超出 rect 时 clip；不含点击/键盘/溢出菜单语义。
+- 公开 Segmented 绘制/测量子集使用 label 数组、equal/proportional 布局、
+  selected 滑块、hover/disabled 文本颜色、clip 与 selected cell 焦点环；
+  不含点击/roving/动画语义。
