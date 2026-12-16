@@ -167,6 +167,10 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   preferred x、点击命中、选区和 preedit 下划线均改用该映射；
   在两个方向相反的 run 的视觉边界上，两个逻辑边界可能共享同一视觉 x；
   当前命中平局取较小逻辑字节，显式 caret affinity 与方向键视觉移动待补；
+- 当一个 shaping cluster 覆盖多个逻辑 grapheme 边界时，`text_caret` 在
+  该字形组的视觉跨度内按逻辑 UTF-8 字节比例插值；LTR 从组左端向右，RTL
+  从组右端向左。这是没有字体 ligature caret 数据时的近似；`ui.measure`
+  覆盖合成 LTR/RTL ligature 与真实组合音标、ZWJ grapheme；
 - `Ui::label_block` 绘制多行文本时按 rect 宽高或 `max_lines` 限制可见行，
   超过时在最后一行末尾追加省略号，并返回可见行数与是否截断；确认模态的
   详情面板使用它并根据可见行数调整模态高度，单行 `label` 继续沿用原有
@@ -176,7 +180,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 仍缺：
 
-- 光标视觉位置在复杂 grapheme 内的处理；
+- 使用字体 ligature caret 数据精确放置复杂 grapheme 内光标；
 - bidi 视觉亲和/方向键移动与更完整的逐行视觉重排；
 
 ## 6. 窗口状态与运行时缩放（第一批）

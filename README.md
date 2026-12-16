@@ -173,7 +173,8 @@
   线程局部单条 grapheme 缓存（小文本精确比较，大文本 128 位指纹 + 边界
   数量上限）；bidi 级别/run 分析使用系统 FriBidi（UAX #9）；
   显示 Shaper 按 bidi level 分段并视觉排序；文本框光标/点击命中/选区按
-  bidi run 映射，跨方向选区按视觉区间高亮；
+  bidi run 映射，跨方向选区按视觉区间高亮；复杂 shaping cluster 内的
+  光标按字形跨度比例近似插值；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

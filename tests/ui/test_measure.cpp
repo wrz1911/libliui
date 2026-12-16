@@ -105,6 +105,11 @@ int main() {
     check(caret_roundtrips("abc") && caret_roundtrips("\xD7\x90\xD7\x91\xD7\x92") &&
               caret_roundtrips(bidi_mixed) && caret_roundtrips(bidi_rtl),
           "bidi caret visual boundary roundtrip");
+    check(caret_roundtrips("a\xCC\x81") &&
+              caret_roundtrips(
+                  "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D"
+                  "\xF0\x9F\x91\xA7"),
+          "complex grapheme caret boundary roundtrip");
     const auto &bidi_mixed_shaped = shaper.shape(bidi_mixed);
     const float caret_start =
         libliui::ui::text_caret::x_at(bidi_mixed_shaped, bidi_mixed, 0);
@@ -123,6 +128,22 @@ int main() {
     const auto split_selection =
         libliui::ui::text_caret::selection_ranges(bidi_mixed_shaped, bidi_mixed, 0, 5);
     check(split_selection.size() == 2, "bidi selection splits across visual runs");
+    libliui::text::Shaped ltr_ligature;
+    ltr_ligature.width = 1.0f;
+    ltr_ligature.glyphs.push_back({0.0f, 0.0f, 0, 0, 0});
+    check(near(libliui::ui::text_caret::x_at(ltr_ligature, "fi", 1), 0.5f, 0.001f) &&
+              libliui::ui::text_caret::offset_at(ltr_ligature, "fi", 0.5f) == 1,
+          "ltr shaping cluster caret interpolates grapheme boundary");
+    libliui::text::Shaped rtl_ligature;
+    rtl_ligature.width = 2.0f;
+    rtl_ligature.glyphs.push_back({0.0f, 0.0f, 0, 0, 0});
+    const std::string rtl_letters = "\xD7\x90\xD7\x91";
+    check(near(libliui::ui::text_caret::x_at(rtl_ligature, rtl_letters, 2), 1.0f,
+               0.001f) &&
+              near(libliui::ui::text_caret::x_at(rtl_ligature, rtl_letters, 0), 2.0f,
+                   0.001f) &&
+              libliui::ui::text_caret::offset_at(rtl_ligature, rtl_letters, 1.0f) == 2,
+          "rtl shaping cluster caret interpolates grapheme boundary");
 
     const Size button = measure::button(painter, theme, "保存", false, 40.0f);
     const TextStyle label = theme.style(type::label, theme.text, libliui::text::medium);

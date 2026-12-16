@@ -145,6 +145,8 @@
   run 顺序；
   `ui.measure` 的 bidi 光标测试覆盖纯 LTR/RTL 与混合文本的 grapheme 边界
   视觉往返、跨 run 光标顺序、整行选区合并与跨视觉 run 选区拆分；
+  还用合成单字形 LTR/RTL ligature 验证 shaping cluster 内插值，以及真实
+  组合音标（a + combining acute）和 ZWJ 家庭 emoji 的光标边界往返；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
   完全裁剪项跳过、部分裁剪焦点环的 clip 规则、模态打开清焦点与关闭恢复、

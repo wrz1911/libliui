@@ -111,30 +111,54 @@ struct Layout {
             return start;
         }
         const auto &glyphs = shaped.glyphs;
-        if ((info.level & 1) == 0) {
+        const bool rtl = (info.level & 1) != 0;
+        if (byte <= info.begin) {
+            return rtl ? end : start;
+        }
+        if (byte >= info.end) {
+            return rtl ? start : end;
+        }
+        if (!rtl) {
             for (std::size_t i = range.first; i < range.last;) {
                 std::size_t next = i + 1;
                 while (next < range.last && glyphs[next].cluster == glyphs[i].cluster) {
                     ++next;
                 }
-                if (byte <= glyphs[i].cluster) {
-                    return glyphs[i].x;
+                const std::uint32_t cluster = glyphs[i].cluster;
+                const std::uint32_t cluster_end =
+                    next < range.last ? glyphs[next].cluster : info.end;
+                const float left = glyphs[i].x;
+                const float right = next < range.last ? glyphs[next].x : end;
+                if (byte >= cluster && byte < cluster_end) {
+                    const float fraction =
+                        static_cast<float>(byte - cluster) /
+                        static_cast<float>(cluster_end - cluster);
+                    return left + fraction * (right - left);
                 }
                 i = next;
             }
             return end;
         }
+        std::size_t previous_group = 0;
+        bool have_previous = false;
         for (std::size_t i = range.first; i < range.last;) {
             std::size_t next = i + 1;
             while (next < range.last && glyphs[next].cluster == glyphs[i].cluster) {
                 ++next;
             }
-            if (glyphs[i].cluster < byte) {
-                return glyphs[i].x;
+            const std::uint32_t cluster = glyphs[i].cluster;
+            const std::uint32_t cluster_end =
+                have_previous ? glyphs[previous_group].cluster : info.end;
+            const float left = glyphs[i].x;
+            const float right = next < range.last ? glyphs[next].x : end;
+            if (byte >= cluster && byte < cluster_end) {
+                const float fraction =
+                    static_cast<float>(byte - cluster) /
+                    static_cast<float>(cluster_end - cluster);
+                return right - fraction * (right - left);
             }
-            if (glyphs[i].cluster == byte) {
-                return next < range.last ? glyphs[next].x : end;
-            }
+            have_previous = true;
+            previous_group = i;
             i = next;
         }
         return start;

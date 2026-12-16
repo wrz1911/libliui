@@ -83,12 +83,14 @@
 - [x] bidi 编辑映射：按 bidi run 计算光标视觉 x、最近 grapheme 命中与跨 run
   选区高亮；插入光标、上下行 preferred x、鼠标点击与 preedit 下划线均改用
   视觉 run 映射；
-- [ ] bidi 视觉亲和/方向键移动、复杂 grapheme 内部的光标插值与更完整的
-  逐行视觉重排；
+- [ ] bidi 视觉亲和/方向键移动与更完整的逐行视觉重排；
 - [x] grapheme 边界缓存：≤64 KiB 使用精确内容缓存；超过 64 KiB 时用
   128 位内容指纹 + 长度缓存边界（单线程边界上限 256K）；文本更大或边界
   超限时退化为重新分段；内容变化自动失效；
-- [ ] 复杂 grapheme 内的光标视觉位置处理。
+- [x] 复杂 shaping cluster 内光标基础插值：当多个逻辑边界落在同一个
+  HarfBuzz glyph cluster 内时，在其字形跨度内按逻辑字节比例插值；覆盖
+  合成 LTR/RTL ligature、真实组合音标和 ZWJ 家庭 grapheme 边界；
+- [ ] 使用字体 ligature caret 数据精确放置复杂 grapheme 内光标。
 
 ## 5. 滚动、裁剪与浮层
 

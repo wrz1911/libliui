@@ -383,6 +383,20 @@
   视觉 x；offset_at 平局选较小字节，视觉亲和和方向键移动留作后续。
   ui.measure 覆盖纯 LTR/RTL 与混合文本的视觉往返、跨 run 光标顺序、整行
   选区合并与跨 run 选区拆分；ctest 13/13。
+- 2026-12-16：复杂 shaping cluster 光标基础插值：text_caret 在 bidi run
+  内按 HarfBuzz glyph cluster 分组，若逻辑边界落在组内，则在字形组视觉跨度
+  内按 UTF-8 字节比例插值（LTR 左→右，RTL 右→左）。调研结论：HarfBuzz
+  cluster 是 shaping 的不可分单元，直接用它做光标定位会漏掉连字内部位置
+  （https://harfbuzz.github.io/clusters.html）；Pango 在多字符 cluster
+  只含一个 spacing glyph 时尝试字体 ligature caret
+  （https://gitlab.gnome.org/GNOME/pango/-/blob/1.57.0/pango/glyphstring.c），
+  但字体不一定提供数据，且 RTL 需要单独处理
+  （https://gitlab.gnome.org/GNOME/pango/-/merge_requests/445）；UAX #29
+  也指出 grapheme 只提供光标近似位置
+  （https://www.unicode.org/L2/L2023/23172-uax29-42-draft-pri469.pdf）。
+  因此当前实现是 fallback 近似，字体 ligature caret 精确放置留作后续。
+  ui.measure 覆盖合成 LTR/RTL 单字形 ligature、组合音标与 ZWJ 家庭
+  grapheme；ctest 13/13。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

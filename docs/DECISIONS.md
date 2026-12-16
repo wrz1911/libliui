@@ -112,6 +112,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-68 | bidi 显示 shaping：Shaper 按 level/face 分段，显式设置 HarfBuzz direction，并按 bidi 视觉 run 顺序组装 glyph；odd-level run 内多 face 段反向排列；编辑侧光标/命中映射暂未集成 | 让混合方向显示文本按 UBA 视觉顺序绘制；A-22/B-17 文本基础 |
 | B-69 | 窗口状态恢复测试：最大化/全屏退出后断言恢复 420×260；装饰模式切换延后避免服务端装饰 reconfigure 改写正常尺寸；tiled 由外部 KWin 快捷键配合 --wait-tiled 验证 | 验证窗口状态转换与恢复语义；A-22/B-17 窗口基础 |
 | B-70 | bidi 编辑映射：text_caret 按视觉 run 映射光标、最近 grapheme 命中和多区间选区；run 边界采用“下一字符所在 run”规则，缺少显式 caret affinity；方向键仍按逻辑移动 | 让混合方向文本的光标/命中/选区按视觉顺序呈现；A-22/B-17 文本基础 |
+| B-71 | 复杂 shaping cluster 基础光标插值：cluster 内多个逻辑边界按 UTF-8 字节比例在字形视觉跨度内插值（RTL 反向）；没有字体 ligature caret 数据时作为近似方案 | 让连字/组合序列内部的光标和命中不再挤到 cluster 一端；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 
