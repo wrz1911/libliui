@@ -56,15 +56,16 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   text_area、slider；`ui.focus` 测试覆盖 Tab/Shift-Tab、方向键、Enter/Space、
   静态不可激活停靠点、指针聚焦、slider 键盘增减与 Home/End。
 - 模态打开时保存 base 焦点，关闭模态时恢复；默认 `dismiss_overlays()` 清除
-  焦点而不恢复；完全被 clip 裁剪的停靠点不会登记进焦点链。
+  焦点而不恢复；不在滚动容器内且完全被 clip 裁剪的停靠点不会登记；
+- 滚动容器内的焦点项即使当前在视口外也进入焦点链；获得焦点时把该焦点项
+  滚动到视口内（当前支持单层/最内层滚动容器）。
 - slider 可通过 Tab 聚焦；方向键按 5% 调整、Shift 细调 1%、Home/End 到端点。
 
 仍缺：
 
 - 菜单/浮层与模态的自定义焦点逻辑尚未统一，popover 关闭后的焦点恢复待补；
 - radiogroup/roving focus、默认按钮与取消语义；
-- 被滚动裁剪的焦点项当前直接跳过，Tab 不会自动滚动到它；焦点停靠点失效后
-  的持久清理与自动滚动待补；
+- 嵌套滚动容器的逐层滚动、焦点停靠点失效后的持久清理待补；
 - 自定义绘制控件读取 `focus-visible` 状态、焦点环样式 token、系统减弱动效/
   高对比度下的表现。
 
@@ -211,8 +212,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 1. **最小命中目标与可达性**：布局提供 `with_min_hit_target`，保证约束后的
    控件不小于设定下限；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
 2. **焦点导航**：`layout::focus_move` 提供几何导航，Ui 已接入基础 Tab/方向
-   导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复与裁剪项过滤；
-   浮层焦点陷阱、自动滚动到焦点项和 radiogroup/roving focus 仍待补。
+   导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤与
+   滚动内容自动滚动；浮层焦点陷阱和 radiogroup/roving focus 仍待补。
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
    坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 统一派生。
 4. **动画与减弱动效**：保留 spring/cubic-bezier；遵循主题的 `motion=0` 或

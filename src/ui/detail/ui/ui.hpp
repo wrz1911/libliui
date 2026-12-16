@@ -513,6 +513,7 @@ namespace libliui::ui {
             Rect rect;
             bool activatable = false;
             bool ring = true;
+            Id scroll = 0;
         };
         std::vector<Focusable> focusables_;
         std::vector<Focusable> prev_focusables_;
@@ -521,6 +522,7 @@ namespace libliui::ui {
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();
+        void focus_scroll_into_view();
         void draw_focus_ring();
         bool had_press_ = false, consumed_ = false;
         uint64_t frame_ = 0;

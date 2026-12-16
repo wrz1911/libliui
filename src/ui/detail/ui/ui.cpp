@@ -142,6 +142,46 @@ namespace libliui::ui {
         }
     }
 
+    void Ui::focus_scroll_into_view() {
+        if (focus == 0) {
+            return;
+        }
+        for (const Focusable &entry : prev_focusables_) {
+            if (entry.id != focus || entry.scroll == 0) {
+                continue;
+            }
+            const auto it = scrolls_.find(entry.scroll);
+            if (it == scrolls_.end()) {
+                return;
+            }
+            Scroll &scroll = it->second;
+            if (scroll.content <= scroll.view.h) {
+                return;
+            }
+            double target = scroll.motion.value;
+            if (entry.rect.y < scroll.view.y) {
+                target += entry.rect.y - scroll.view.y;
+            } else if (entry.rect.bottom() > scroll.view.bottom()) {
+                target += entry.rect.bottom() - scroll.view.bottom();
+            } else {
+                return;
+            }
+            target = std::clamp(target, 0.0, static_cast<double>(max_offset(scroll)));
+            if (target == scroll.motion.value) {
+                return;
+            }
+            scroll.target = target;
+            scroll.motion.value = target;
+            scroll.motion.velocity = 0;
+            scroll.smooth = false;
+            scroll.coasting = false;
+            scroll.last_frame = now;
+            scroll.last_move = now;
+            redraw_ = true;
+            return;
+        }
+    }
+
     Id Ui::id(std::string_view s) const {
         Id h = ids_.back();
         for (unsigned char c : s) {
@@ -300,6 +340,7 @@ namespace libliui::ui {
         }
         if (!disabled && layer_ == Layer::base && !modal_open() && !menu_open()) {
             focus_keys();
+            focus_scroll_into_view();
         }
         pointer_layer_ = layer_at(in_->x, in_->y);
     }
@@ -388,10 +429,11 @@ namespace libliui::ui {
             return it;
         }
         Rect hit = intersect(r, clip());
+        const bool in_scroll = !scroll_stack_.empty();
         const bool base_focusable =
-            focusable && layer_ == Layer::base && hit.w > 0.0f && hit.h > 0.0f;
+            focusable && layer_ == Layer::base && ((hit.w > 0.0f && hit.h > 0.0f) || in_scroll);
         if (base_focusable) {
-            focusables_.push_back(Focusable{id, r, activatable, ring});
+            focusables_.push_back(Focusable{id, r, activatable, ring, in_scroll ? scroll_stack_.back() : 0});
         }
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
         it.px = it.drag_x = in_->x, it.py = it.drag_y = in_->y;

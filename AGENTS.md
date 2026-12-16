@@ -136,6 +136,9 @@
   仍缺自动滚动到焦点项、浮层焦点陷阱与 slider 键盘。
 - 2026-12-16：slider 接入通用焦点链；方向键 5%、Shift 细调 1%、Home/End
   端点，按键消费并触发 redraw；ui.focus 补 keyboard slider 用例。
+- 2026-12-16：滚动焦点联动：滚动容器内的焦点项即使被 clip 也登记；
+  focus_scroll_into_view 在获得焦点时按视口/内容高度滚动到可见区（最内层
+  滚动容器）；ui.focus 补滚动用例。仍缺嵌套滚动逐层滚动。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

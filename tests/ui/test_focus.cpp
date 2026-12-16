@@ -178,6 +178,38 @@ int main() {
     slider_frame(0.5);
     check(slider_value == 1.0f, "end sets slider to one");
 
+    Ui scroll_ui;
+    FrameInput scroll_input;
+    auto scroll_frame_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        scroll_ui.begin(painter, theme, 400.0f, 300.0f, now, scroll_input);
+    };
+    scroll_frame_begin(0.0);
+    (void)scroll_ui.begin_scroll(7, Rect{0, 0, 200, 100}, 300.0f);
+    (void)scroll_ui.interact(10, Rect{0, 0, 100, 30}, true, true);
+    (void)scroll_ui.interact(11, Rect{0, 200, 100, 30}, true, true);
+    scroll_ui.end_scroll();
+    scroll_ui.end();
+
+    scroll_input = FrameInput{};
+    scroll_input.keys.push_back(key(XKB_KEY_Tab));
+    scroll_frame_begin(0.1);
+    check(scroll_ui.focus == 10, "tab focuses first scroll content");
+    (void)scroll_ui.begin_scroll(7, Rect{0, 0, 200, 100}, 300.0f);
+    (void)scroll_ui.interact(10, Rect{0, 0, 100, 30}, true, true);
+    (void)scroll_ui.interact(11, Rect{0, 200, 100, 30}, true, true);
+    scroll_ui.end_scroll();
+    scroll_ui.end();
+
+    scroll_input = FrameInput{};
+    scroll_input.keys.push_back(key(XKB_KEY_Tab));
+    scroll_frame_begin(0.2);
+    check(scroll_ui.focus == 11, "tab reaches offscreen scroll content");
+    check(near(scroll_ui.scroll_offset(7), 130.0f), "focused scroll content scrolls into view");
+    (void)scroll_ui.begin_scroll(7, Rect{0, 0, 200, 100}, 300.0f);
+    scroll_ui.end_scroll();
+    scroll_ui.end();
+
     if (failures != 0) {
         return 1;
     }
