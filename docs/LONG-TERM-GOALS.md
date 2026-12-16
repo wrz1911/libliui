@@ -157,7 +157,12 @@
 - [x] 复杂 shaping cluster 内光标基础插值：当多个逻辑边界落在同一个
   HarfBuzz glyph cluster 内时，在其字形跨度内按逻辑字节比例插值；覆盖
   合成 LTR/RTL ligature、真实组合音标和 ZWJ 家庭 grapheme 边界；
-- [ ] 使用字体 ligature caret 数据精确放置复杂 grapheme 内光标。
+- [x] 使用字体 ligature caret 数据精确放置复杂 grapheme 内光标：单字形
+  cluster 中有多个 grapheme 边界时，通过 `text::Fonts` 查询 GDEF ligature
+  carets（数量与 grapheme 边界一致、位置排序且落在字形跨度内才采用）；
+  LTR 按边界升序对应 caret，RTL 按视觉 caret 列表反向对应；缺失或数量
+  不符时回退比例插值。`ui.measure` 以 Noto Sans `ffi` 与指定
+  Noto Sans Arabic UI 的 RTL 连字覆盖字体 caret 和命中测试。
 
 ## 5. 滚动、裁剪与浮层
 

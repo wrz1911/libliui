@@ -313,13 +313,14 @@ namespace libliui::ui {
                     if (box.preferred_x < 0) {
                         box.preferred_x = text_caret::x_at(p_->shape(line, {}), line,
                                                            e.cursor - lines[row].from,
-                                                           e.cursor_affinity);
+                                                           e.cursor_affinity,
+                                                           &p_->fonts());
                     }
                     row = up ? (row ? row - 1 : 0) : std::min(row + 1, lines.size() - 1);
                     line = std::string_view(text).substr(lines[row].from, lines[row].to - lines[row].from);
                     at = lines[row].from + text_caret::offset_at(
                                                p_->shape(line, {}), line, box.preferred_x,
-                                               &affinity);
+                                               &affinity, &p_->fonts());
                 } else {
                     at = home ? lines[row].from : lines[row].to;
                     box.preferred_x = -1;
@@ -389,13 +390,15 @@ namespace libliui::ui {
             if (secret) {
                 const MaskedView mv(text);
                 const size_t mb = text_caret::offset_at(p_->shape(mv.view, st), mv.view,
-                                                        (px - inner.x + box.scroll_x) / st.size);
+                                                        (px - inner.x + box.scroll_x) / st.size,
+                                                        nullptr, &p_->fonts());
                 return TextHit{byte_at_codepoint(text, mb / 3), CaretAffinity::next};
             }
             const float x = (px - inner.x + box.scroll_x) / st.size;
             const auto &sh = p_->shape(text, st);
             CaretAffinity affinity = CaretAffinity::next;
-            const size_t at = text_caret::offset_at(sh, text, x, &affinity);
+            const size_t at =
+                text_caret::offset_at(sh, text, x, &affinity, &p_->fonts());
             return TextHit{at, affinity};
         };
         if (it.pressed) {
@@ -456,7 +459,7 @@ namespace libliui::ui {
         const CaretAffinity caret_affinity =
             (secret || cv.pre_begin != cv.pre_end) ? CaretAffinity::next : e.cursor_affinity;
         auto x_of = [&](size_t b, CaretAffinity affinity) {
-            return text_caret::x_at(sh, shown, b, affinity) * st.size;
+            return text_caret::x_at(sh, shown, b, affinity, &p_->fonts()) * st.size;
         };
         float text_w = sh.width * st.size;
         if (focused) {
@@ -556,7 +559,8 @@ namespace libliui::ui {
             const auto &sh = p_->shape(line, st);
             CaretAffinity affinity = CaretAffinity::next;
             size_t at = lines[row].from +
-                        text_caret::offset_at(sh, line, local_x, &affinity);
+                        text_caret::offset_at(sh, line, local_x, &affinity,
+                                              &p_->fonts());
             box.line_end = at == lines[row].to;
             return TextHit{at, affinity};
         };
@@ -675,7 +679,8 @@ namespace libliui::ui {
                 cv.pre_begin != cv.pre_end ? CaretAffinity::next : e.cursor_affinity;
             float cx = std::round(inner.x + text_caret::x_at(p_->shape(part, st), part,
                                                              caret - line.from,
-                                                             caret_affinity) * st.size);
+                                                             caret_affinity,
+                                                             &p_->fonts()) * st.size);
             float cy = origin + caret_top;
             double since = now - box.blink;
             if (show_caret && (since > blink_for || std::fmod(since, 2 * blink_half) < blink_half)) {

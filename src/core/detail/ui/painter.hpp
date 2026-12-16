@@ -129,6 +129,9 @@ namespace libliui::ui {
         const text::Shaped &shape(std::string_view s, const TextStyle &style) {
             return shaper_.shape(s, style.features, style.face);
         }
+        text::Fonts &fonts() {
+            return fonts_;
+        }
         uint16_t preview_face(const std::string &path, int index) {
             return fonts_.preview_face(path, index);
         }

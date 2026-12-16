@@ -6,7 +6,10 @@
 #include <limits>
 #include <optional>
 
+#include <harfbuzz/hb-ot.h>
+
 #include "text/bidi.hpp"
+#include "text/fonts.hpp"
 #include "text/grapheme.hpp"
 
 namespace libliui::ui::text_caret {
@@ -20,7 +23,10 @@ struct Layout {
         bool present = false;
     };
 
-    Layout(const text::Shaped &shaped, std::string_view text) : shaped(shaped) {
+    Layout(const text::Shaped &shaped, std::string_view text, text::Fonts *fonts)
+    : shaped(shaped),
+      text(text),
+      fonts(fonts) {
         const auto analyzed = text::bidi::analyze_line(text);
         if (analyzed && (!analyzed->runs.empty() || text.empty())) {
             line = *analyzed;
@@ -42,11 +48,97 @@ struct Layout {
                 }
             }
         }
+        caret_cache_.resize(shaped.glyphs.size());
     }
 
     const text::Shaped &shaped;
+    std::string_view text;
+    text::Fonts *fonts;
     text::bidi::VisualLine line;
     std::vector<Range> ranges;
+    mutable std::vector<std::optional<std::vector<float>>> caret_cache_;
+
+    const std::vector<float> *font_carets(std::size_t glyph_index, bool rtl) const {
+        if (fonts == nullptr || glyph_index >= shaped.glyphs.size()) {
+            return nullptr;
+        }
+        auto &slot = caret_cache_[glyph_index];
+        if (!slot) {
+            slot.emplace();
+            const text::Glyph &glyph = shaped.glyphs[glyph_index];
+            text::Face &face = fonts->face(glyph.face);
+            if (face.hb != nullptr) {
+                const hb_direction_t direction =
+                    rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR;
+                unsigned capacity = 0;
+                const unsigned total = hb_ot_layout_get_ligature_carets(
+                    face.hb, direction, glyph.gid, 0, &capacity, nullptr);
+                if (total > 0) {
+                    std::vector<hb_position_t> raw(total);
+                    capacity = total;
+                    hb_ot_layout_get_ligature_carets(face.hb, direction, glyph.gid, 0,
+                                                     &capacity, raw.data());
+                    const float scale = 1.0f / (face.upem > 0.0f ? face.upem : 1000.0f);
+                    slot->reserve(capacity);
+                    for (unsigned i = 0; i < capacity; ++i) {
+                        slot->push_back(static_cast<float>(raw[i]) * scale);
+                    }
+                }
+            }
+        }
+        return slot->empty() ? nullptr : &*slot;
+    }
+
+    std::vector<std::size_t> grapheme_boundaries(std::size_t begin,
+                                                 std::size_t end) const {
+        std::vector<std::size_t> boundaries;
+        if (begin >= end || begin >= text.size() || end > text.size()) {
+            return boundaries;
+        }
+        for (std::size_t at = text::grapheme::next(text, begin);
+             at > begin && at < end; at = text::grapheme::next(text, at)) {
+            boundaries.push_back(at);
+        }
+        return boundaries;
+    }
+
+    std::optional<float> font_caret_x(std::size_t group_first, std::size_t group_next,
+                                      std::uint32_t cluster, std::uint32_t cluster_end,
+                                      float left, float right, bool rtl,
+                                      std::size_t byte) const {
+        if (fonts == nullptr || group_next != group_first + 1 || byte <= cluster ||
+            byte >= cluster_end) {
+            return std::nullopt;
+        }
+        const std::vector<std::size_t> boundaries =
+            grapheme_boundaries(cluster, cluster_end);
+        if (boundaries.empty()) {
+            return std::nullopt;
+        }
+        const std::vector<float> *carets = font_carets(group_first, rtl);
+        if (carets == nullptr || carets->empty()) {
+            return std::nullopt;
+        }
+        const float width = right - left;
+        float previous = 0.0f;
+        for (const float caret : *carets) {
+            if (width <= 0.0f || caret < previous || caret > width + 0.001f) {
+                return std::nullopt;
+            }
+            previous = caret;
+        }
+        if (carets->size() != boundaries.size()) {
+            return std::nullopt;
+        }
+        const auto it = std::ranges::find(boundaries, byte);
+        if (it == boundaries.end()) {
+            return std::nullopt;
+        }
+        const std::size_t index = static_cast<std::size_t>(it - boundaries.begin());
+        const std::size_t caret_index =
+            rtl ? boundaries.size() - 1 - index : index;
+        return left + (*carets)[caret_index];
+    }
 
     std::size_t target_run(std::size_t byte, CaretAffinity affinity) const {
         if (line.runs.empty()) {
@@ -140,6 +232,10 @@ struct Layout {
                 const float left = glyphs[i].x;
                 const float right = next < range.last ? glyphs[next].x : end;
                 if (byte >= cluster && byte < cluster_end) {
+                    if (const auto caret = font_caret_x(i, next, cluster, cluster_end,
+                                                        left, right, false, byte)) {
+                        return *caret;
+                    }
                     const float fraction =
                         static_cast<float>(byte - cluster) /
                         static_cast<float>(cluster_end - cluster);
@@ -162,6 +258,10 @@ struct Layout {
             const float left = glyphs[i].x;
             const float right = next < range.last ? glyphs[next].x : end;
             if (byte >= cluster && byte < cluster_end) {
+                if (const auto caret = font_caret_x(i, next, cluster, cluster_end, left,
+                                                    right, true, byte)) {
+                    return *caret;
+                }
                 const float fraction =
                     static_cast<float>(byte - cluster) /
                     static_cast<float>(cluster_end - cluster);
@@ -185,20 +285,20 @@ struct Layout {
 } // namespace
 
 float x_at(const text::Shaped &shaped, std::string_view text, std::size_t byte,
-           CaretAffinity affinity) {
-    const Layout layout(shaped, text);
+           CaretAffinity affinity, text::Fonts *fonts) {
+    const Layout layout(shaped, text, fonts);
     return layout.boundary_x(byte, affinity);
 }
 
 std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x,
-                      CaretAffinity *affinity) {
+                      CaretAffinity *affinity, text::Fonts *fonts) {
     if (text.empty()) {
         if (affinity != nullptr) {
             *affinity = CaretAffinity::next;
         }
         return 0;
     }
-    const Layout layout(shaped, text);
+    const Layout layout(shaped, text, fonts);
     std::size_t best = 0;
     CaretAffinity best_affinity = CaretAffinity::next;
     float best_distance = std::numeric_limits<float>::infinity();
@@ -417,7 +517,7 @@ std::vector<std::pair<float, float>> selection_ranges(const text::Shaped &shaped
     if (from >= to || text.empty()) {
         return ranges;
     }
-    const Layout layout(shaped, text);
+    const Layout layout(shaped, text, nullptr);
     for (std::size_t run = 0; run < layout.line.runs.size(); ++run) {
         const text::bidi::Run &info = layout.line.runs[run];
         const std::size_t begin = std::max(from, info.begin);

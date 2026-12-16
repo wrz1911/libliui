@@ -160,6 +160,8 @@
   的 Right/Left 跨行到相邻行视觉对边；
   还用合成单字形 LTR/RTL ligature 验证 shaping cluster 内插值，以及真实
   组合音标（a + combining acute）和 ZWJ 家庭 emoji 的光标边界往返；
+  指定 Noto Sans 测试 `ffi`、指定 Noto Sans Arabic UI 测试 RTL 连字，
+  校验 x_at 采用 GDEF ligature caret 且 offset_at 命中对应 grapheme 边界；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
   完全裁剪项跳过、部分裁剪焦点环的 clip 规则、模态打开清焦点与关闭恢复、

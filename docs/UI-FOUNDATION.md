@@ -198,8 +198,12 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   Ctrl 单词移动、无 Shift 的选区折叠仍走逻辑语义；
 - 当一个 shaping cluster 覆盖多个逻辑 grapheme 边界时，`text_caret` 在
   该字形组的视觉跨度内按逻辑 UTF-8 字节比例插值；LTR 从组左端向右，RTL
-  从组右端向左。这是没有字体 ligature caret 数据时的近似；`ui.measure`
-  覆盖合成 LTR/RTL ligature 与真实组合音标、ZWJ grapheme；
+  从组右端向左。若调用方传入 shaping 使用的 `text::Fonts`，单字形 cluster
+  会优先查询 GDEF ligature caret：caret 数量与 grapheme 边界数一致、位置
+  有序且落在字形跨度内时，LTR 按边界升序、RTL 按视觉 caret 列表反向映射；
+  缺失、数量不符或多字形 cluster 回退上述比例插值。`ui.measure` 覆盖合成
+  LTR/RTL ligature、真实组合音标和 ZWJ grapheme，以及 Noto Sans `ffi` 与
+  Noto Sans Arabic UI 的 RTL 连字字体 caret；
 - `Ui::label_block` 绘制多行文本时按 rect 宽高或 `max_lines` 限制可见行，
   超过时在最后一行末尾追加省略号，并返回可见行数与是否截断；确认模态的
   详情面板使用它并根据可见行数调整模态高度，单行 `label` 继续沿用原有
@@ -209,7 +213,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 
 仍缺：
 
-- 使用字体 ligature caret 数据精确放置复杂 grapheme 内光标；
+- 逐行视觉重排剩余细节；
 
 ## 6. 窗口状态与运行时缩放（第一批）
 

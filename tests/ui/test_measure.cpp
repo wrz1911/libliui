@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include <harfbuzz/hb-ot.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "text/fonts.hpp"
@@ -29,6 +30,28 @@ void check(bool condition, const char *message) {
 
 bool near(float a, float b, float epsilon = 0.05f) {
     return std::abs(a - b) <= epsilon;
+}
+
+std::vector<float> ligature_carets(libliui::text::Fonts &fonts,
+                                   const libliui::text::Glyph &glyph,
+                                   hb_direction_t direction) {
+    std::vector<float> carets;
+    libliui::text::Face &face = fonts.face(glyph.face);
+    unsigned capacity = 0;
+    const unsigned total = hb_ot_layout_get_ligature_carets(
+        face.hb, direction, glyph.gid, 0, &capacity, nullptr);
+    if (total == 0) {
+        return carets;
+    }
+    std::vector<hb_position_t> raw(total);
+    capacity = total;
+    hb_ot_layout_get_ligature_carets(face.hb, direction, glyph.gid, 0, &capacity,
+                                     raw.data());
+    carets.reserve(capacity);
+    for (unsigned i = 0; i < capacity; ++i) {
+        carets.push_back(static_cast<float>(raw[i]) / face.upem);
+    }
+    return carets;
 }
 
 } // namespace
@@ -134,6 +157,11 @@ int main() {
     check(rtl_previous > rtl_next && near(rtl_previous, rtl_previous_end, 0.001f) &&
               near(rtl_next, rtl_next_end, 0.001f),
           "bidi caret affinity selects previous or next visual run");
+    check(near(libliui::ui::text_caret::x_at(bidi_rtl_shaped, bidi_rtl, 3,
+                                             libliui::ui::CaretAffinity::previous,
+                                             &fonts),
+               rtl_previous, 0.001f),
+          "font-aware caret path leaves non-ligature text unchanged");
     libliui::ui::CaretAffinity rtl_hit_affinity = libliui::ui::CaretAffinity::next;
     const std::size_t rtl_hit_previous =
         libliui::ui::text_caret::offset_at(bidi_rtl_shaped, bidi_rtl, rtl_previous,
@@ -308,6 +336,68 @@ int main() {
                    0.001f) &&
               libliui::ui::text_caret::offset_at(rtl_ligature, rtl_letters, 1.0f) == 2,
           "rtl shaping cluster caret interpolates grapheme boundary");
+
+    libliui::text::Fonts latin_fonts{libliui::text::FontSpec{.latin = "Noto Sans"}};
+    libliui::text::Shaper latin_shaper{latin_fonts};
+    const std::string ffi = "ffi";
+    const auto &ffi_shaped = latin_shaper.shape(ffi);
+    check(ffi_shaped.glyphs.size() == 1, "Noto Sans shapes ffi as one ligature glyph");
+    if (ffi_shaped.glyphs.size() == 1) {
+        const std::vector<float> carets =
+            ligature_carets(latin_fonts, ffi_shaped.glyphs[0], HB_DIRECTION_LTR);
+        check(carets.size() == 2, "Noto Sans ffi exposes two ligature carets");
+        if (carets.size() == 2) {
+            const float x = ffi_shaped.glyphs[0].x;
+            check(near(libliui::ui::text_caret::x_at(ffi_shaped, ffi, 1,
+                                                     libliui::ui::CaretAffinity::next,
+                                                     &latin_fonts),
+                       x + carets[0], 0.0001f) &&
+                      near(libliui::ui::text_caret::x_at(ffi_shaped, ffi, 2,
+                                                         libliui::ui::CaretAffinity::next,
+                                                         &latin_fonts),
+                           x + carets[1], 0.0001f),
+                  "ltr ligature carets use font GDEF positions");
+            check(libliui::ui::text_caret::offset_at(
+                      ffi_shaped, ffi, x + carets[0], nullptr, &latin_fonts) == 1,
+                  "ltr ligature hit testing uses font carets");
+        }
+    }
+
+    libliui::text::Fonts arabic_fonts{
+        libliui::text::FontSpec{.latin = "Noto Sans Arabic UI"}};
+    libliui::text::Shaper arabic_shaper{arabic_fonts};
+    const std::string arabic = "\xD8\xA8\xD9\x84\xD8\xAD\xD9\x89";
+    const auto &arabic_shaped = arabic_shaper.shape(arabic);
+    check(arabic_shaped.glyphs.size() == 2 && arabic_shaped.glyphs[0].cluster == 2,
+          "Noto Sans Arabic UI shapes the test word as a ligature plus one glyph");
+    if (arabic_shaped.glyphs.size() == 2 && arabic_shaped.glyphs[0].cluster == 2) {
+        const std::vector<float> carets =
+            ligature_carets(arabic_fonts, arabic_shaped.glyphs[0],
+                            HB_DIRECTION_RTL);
+        check(carets.size() == 2, "Arabic ligature exposes two font carets");
+        if (carets.size() == 2) {
+            const float x = arabic_shaped.glyphs[0].x;
+            const float right_caret = x + carets[1];
+            const float left_caret = x + carets[0];
+            check(near(libliui::ui::text_caret::x_at(
+                           arabic_shaped, arabic, 4,
+                           libliui::ui::CaretAffinity::next, &arabic_fonts),
+                       right_caret, 0.0001f) &&
+                      near(libliui::ui::text_caret::x_at(
+                               arabic_shaped, arabic, 6,
+                               libliui::ui::CaretAffinity::next, &arabic_fonts),
+                           left_caret, 0.0001f),
+                  "rtl ligature carets follow the font's visual list order");
+            check(libliui::ui::text_caret::offset_at(
+                      arabic_shaped, arabic, right_caret, nullptr, &arabic_fonts) == 4,
+                  "rtl ligature hit testing uses font carets");
+            check(std::abs(libliui::ui::text_caret::x_at(
+                               arabic_shaped, arabic, 4,
+                               libliui::ui::CaretAffinity::next) -
+                           right_caret) > 0.1f,
+                  "rtl font carets differ from proportional interpolation");
+        }
+    }
 
     const Size button = measure::button(painter, theme, "保存", false, 40.0f);
     const TextStyle label = theme.style(type::label, theme.text, libliui::text::medium);

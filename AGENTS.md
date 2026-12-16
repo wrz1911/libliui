@@ -627,6 +627,14 @@
   同帧 tap、第二指取消活动按压与双指滚动断言。CTest 仍 dev 17 项、
   static 19 项；真实触控设备/compositor 端到端、显式指针捕获、数位板与
   拖放仍待后续。
+- 2026-12-16：字体 ligature caret：`text_caret::x_at/offset_at` 增加可选
+  `text::Fonts*`；Layout 对单字形 shaping cluster 的内部 grapheme 边界查询
+  GDEF ligature carets 并缓存，caret 数量、顺序和字形跨度校验通过时 LTR
+  按边界升序、RTL 按视觉 caret 列表反向映射，否则回退比例插值。
+  `Painter::fonts()` 暴露 shaping 所用 Fonts，text_box 的 x_at/offset_at
+  调用全部传入。`ui.measure` 增加 Noto Sans `ffi` 与指定 Noto Sans Arabic UI
+  的 RTL 连字断言，覆盖字体 caret 与命中的对应边界；CTest 仍 dev 17 项、
+  static 19 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -768,6 +776,22 @@
   事件），首指按 Ui 的 6 像素拖拽阈值驱动 press/move/release，第二指取消
   尚未生效的按压并进入双指滚动，所有手指抬起后才恢复指针；真实触控设备/
   compositor 端到端验证仍需硬件或可注入 touch 的会话。
+
+### 字体 ligature caret
+
+- 来源：[HarfBuzz `hb_ot_layout_get_ligature_carets`](https://harfbuzz.github.io/harfbuzz-hb-ot-layout.html#hb-ot-layout-get-ligature-carets)、
+  [Pango glyphstring.c](https://gitlab.gnome.org/GNOME/pango/-/blob/1.57.0/pango/glyphstring.c)、
+  早期调研记录中的 Pango MR #445。
+- 结论：HarfBuzz 的 `caret_count` 是容量输入/实际输出，返回值才是该字形的
+  caret 总数；容量为 0 且数组为 NULL 时返回总数，必须按总数分配数组后再取。
+  n 字符 ligature 有 n-1 个 caret，不包含首字符位置；位置是字形坐标且需加
+  glyph 原点。caret 列表按视觉从左到右排列，RTL 逻辑边界应按列表反向映射。
+  Pango 只对单 spacing glyph cluster 使用 caret（忽略 mark），LTR 从
+  `start_xpos` 加、RTL 从 `end_xpos` 加。
+- 对本项目：当前只在单字形 cluster、内部 grapheme 边界数与 caret 数相等、
+  caret 有序且落在字形跨度内时采用；LTR 升序、RTL 反向，其余情况保留比例
+  插值。Noto Sans `ffi` 的 [315, 631] 与 Noto Sans Arabic UI `بلحى` 的
+  [706, 1343]（upem 1000）用于测试；后者需显式指定该字体族才会成形。
 
 ## 构建方式（初步）
 
