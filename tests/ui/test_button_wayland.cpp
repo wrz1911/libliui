@@ -16,6 +16,7 @@
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/dialog.hpp"
 #include "libliui/ui/link.hpp"
+#include "libliui/ui/icon.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/segmented.hpp"
@@ -88,6 +89,8 @@ struct Results {
     bool avatar_drawn = false;
     bool banner_measured = false;
     bool banner_drawn = false;
+    bool icon_measured = false;
+    bool icon_drawn = false;
 };
 
 } // namespace
@@ -511,6 +514,17 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{40.0f, 700.0f, 360.0f, 72.0f},
                 banner)
                 .has_value();
+        const ui::IconDesc icon{.name = "search",
+                                .color = ui::ThemeColor::accent};
+        auto measured_icon = ui::measure_icon(canvas, icon);
+        results.icon_measured =
+            measured_icon.has_value() &&
+            measured_icon->width == 20.0f &&
+            measured_icon->height == 20.0f;
+        results.icon_drawn =
+            ui::draw_icon(
+                canvas, core::Rect{960.0f, 700.0f, 20.0f, 20.0f}, icon)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -736,6 +750,14 @@ int main(int argc, char **argv) {
     }
     if (!results.banner_drawn) {
         std::fprintf(stderr, "FAIL: banner draw\n");
+        ++failures;
+    }
+    if (!results.icon_measured) {
+        std::fprintf(stderr, "FAIL: icon measure\n");
+        ++failures;
+    }
+    if (!results.icon_drawn) {
+        std::fprintf(stderr, "FAIL: icon draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

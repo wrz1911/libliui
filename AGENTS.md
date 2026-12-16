@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -1010,6 +1010,10 @@
   C++26 `Window::set_color_icc`；检查 `icc_v2_v4` feature，memfd 写 ICC
   profile 后通过 ICC creator 提交；KWin 6.8.4 未广告该 feature，测试跳过并
   输出成功路径未验证。
+- 2026-12-17：公开 UI Icon 绘制子集：新增
+  `include/libliui/ui/icon.h`/`icon.hpp`，C ABI
+  `libliui_ui_icon_measure`/`draw` 与 C++26 `IconDesc`；name/size/theme
+  color、默认 20px；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1839,6 +1843,11 @@
   `SKIP: compositor does not advertise icc_v2_v4 (ICC success path
   unverified)`；成功路径标记未验证，待支持 ICC 的 compositor（按用户
   2026-12-17 指示，物理/硬件验证项可先提供 API 并标记未验证）。
+- 补充（Round 130，公开 Icon 经验）：
+  - Icon 只是公开 Canvas draw_icon 的测量/颜色 token 包装：measure 返回
+    size×size（size<=0 用 20），draw 直接按 rect 调 draw_icon；name 非空、
+    color 为公开主题色枚举。没有状态/交互/无障碍语义；测试覆盖 20px
+    search icon 与 KWin 控件帧。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

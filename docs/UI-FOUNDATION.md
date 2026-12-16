@@ -551,3 +551,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   tone、默认 32px；不含图片/在线状态/无障碍语义。
 - 公开 Banner 只做绘制：可选 title/message/icon、tone 图标颜色、显式换行、
   360px 宽 ELEVATED/SURFACE_EDGE 卡片；不含动作按钮、关闭或事件语义。
+- 公开 Icon 只做绘制：内置图标 name、size（默认 20px）、theme color；
+  不含状态/交互或无障碍语义。
