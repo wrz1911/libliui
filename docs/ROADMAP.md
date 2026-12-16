@@ -167,8 +167,11 @@
   accessible-description/help-text string PropertyChange；带 label+tooltip
   的按钮将 tooltip 作为描述，文本框将 shortcut 作为 help text；
 - [x] AT-SPI Text 只读查询接口：Text 属性与文本/字符/选区查询，空属性；
-  修改/滚动方法返回 false，几何近似；补充标签、文本域 UTF-8 选区测试；
-- [ ] AT-SPI Text 编辑方法、精确字符几何与屏幕阅读器端到端验证；
+  Scroll 方法返回 false，几何近似；补充标签、文本域 UTF-8 选区测试；
+- [x] AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/
+  RemoveSelection 经 text_selection_fd → `Ui::request_text_selection`
+  在下一帧应用到文本框/文本域；单选区语义对齐 GTK entry；
+- [ ] AT-SPI Text 精确字符几何与屏幕阅读器端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] UI 触控映射：`ui::TouchPointer` 单指指针按压/拖拽/释放与取消不点击，

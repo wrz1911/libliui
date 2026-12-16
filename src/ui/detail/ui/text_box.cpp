@@ -364,6 +364,9 @@ namespace libliui::ui {
         EditBox &box = edits_[id];
         box.seen = frame_;
         box.edit.clamp(text);
+        if (!disabled) {
+            apply_text_selection_request(id, text, box.edit);
+        }
         TextStyle st = t.style(type::label, t.text);
         const float pad = t.field_pad_x;
         bool has_clear = !text.empty();
@@ -550,6 +553,9 @@ namespace libliui::ui {
         EditBox &box = edits_[id];
         box.seen = frame_;
         box.edit.clamp(text);
+        if (!disabled) {
+            apply_text_selection_request(id, text, box.edit);
+        }
         TextStyle st = t.style(type::body, t.text);
         const float line_h = std::round(st.size * t.area_line_ratio);
         Rect inner = framed ? r.inset(t.area_pad) : r;

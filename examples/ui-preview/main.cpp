@@ -382,6 +382,13 @@ int main(int argc, char **argv) {
                 }
                 schedule_render();
             });
+            loop.watch(atspi->text_selection_fd(), EPOLLIN, [&](uint32_t) {
+                for (const auto &request : atspi->take_text_selection_requests()) {
+                    ui.request_text_selection(static_cast<Id>(request.id),
+                                              request.caret, request.anchor);
+                }
+                schedule_render();
+            });
         }
 
         std::unique_ptr<system::AppearanceWatcher> appearance_watcher =

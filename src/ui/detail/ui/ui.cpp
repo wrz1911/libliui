@@ -140,9 +140,24 @@ namespace libliui::ui {
         if (accessibility_enabled_ && !accessible_nodes_.empty()) {
             AccessibleNode &node = accessible_nodes_.back();
             node.has_text = true;
+            node.text_editable = true;
             node.text_caret = caret;
             node.text_anchor = anchor;
         }
+    }
+
+    void Ui::apply_text_selection_request(Id id, std::string_view text, TextEdit &edit) {
+        const auto it = std::ranges::find_if(
+            frame_text_selections_, [&](const TextSelection &request) {
+                return request.id == id;
+            });
+        if (it == frame_text_selections_.end()) {
+            return;
+        }
+        edit.cursor = std::min(it->caret, text.size());
+        edit.anchor = std::min(it->anchor, text.size());
+        frame_text_selections_.erase(it);
+        redraw_ = true;
     }
 
     static bool take_escape(std::vector<wl::KeyEvent> &keys) {
@@ -677,6 +692,8 @@ namespace libliui::ui {
         requested_activations_.clear();
         frame_values_ = std::move(requested_values_);
         requested_values_.clear();
+        frame_text_selections_ = std::move(requested_text_selections_);
+        requested_text_selections_.clear();
         pressed_id_ = 0;
         had_press_ = std::ranges::any_of(in_->actions, [](const PointerAction &a) {
             return a.press && a.button == BTN_LEFT;

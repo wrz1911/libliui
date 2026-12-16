@@ -1,12 +1,14 @@
 #include <systemd/sd-bus.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -236,6 +238,42 @@ bool text_selection(sd_bus *bus, const char *destination, const char *path,
     bool ok = r >= 0;
     if (ok) {
         ok = sd_bus_message_read(reply, "ii", &start, &end) >= 0;
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return ok;
+}
+
+bool text_call_bool(sd_bus *bus, const char *destination, const char *path,
+                    const char *method, const char *signature, std::int32_t a = 0,
+                    std::int32_t b = 0, std::int32_t c = 0) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *message = nullptr;
+    int r = sd_bus_message_new_method_call(bus, &message, destination, path,
+                                           "org.a11y.atspi.Text", method);
+    if (r >= 0) {
+        const std::string_view shape = signature;
+        if (shape == "i") {
+            r = sd_bus_message_append(message, "i", a);
+        } else if (shape == "ii") {
+            r = sd_bus_message_append(message, "ii", a, b);
+        } else if (shape == "iii") {
+            r = sd_bus_message_append(message, "iii", a, b, c);
+        } else {
+            r = -EINVAL;
+        }
+    }
+    sd_bus_message *reply = nullptr;
+    if (r >= 0) {
+        r = sd_bus_call(bus, message, 0, &error, &reply);
+    }
+    std::int32_t value = 0;
+    const bool ok =
+        r >= 0 && sd_bus_message_read(reply, "b", &value) >= 0 && value != 0;
+    if (message != nullptr) {
+        sd_bus_message_unref(message);
     }
     if (reply != nullptr) {
         sd_bus_message_unref(reply);
@@ -936,6 +974,9 @@ int main() {
                   "GetCharacterAtOffset returns the requested character");
             check(text_n_selections(client, destination, label_path.c_str()) == 0,
                   "label has no text selections");
+            check(!text_call_bool(client, destination, label_path.c_str(),
+                                  "SetCaretOffset", "i", 1),
+                  "label rejects Text caret changes");
         }
         const auto dialog_children =
             children(client, destination, dialog_path.c_str());
@@ -1335,6 +1376,7 @@ int main() {
                 .rect = {40, 230, 160, 28},
                 .focusable = true,
                 .has_text = true,
+                .text_editable = true,
                 .text_caret = 5,
                 .text_anchor = 1,
             });
@@ -1376,6 +1418,51 @@ int main() {
                                  selection_start, selection_end) &&
                       selection_start == 1 && selection_end == 2,
                   "text field selection uses character offsets");
+            check(text_call_bool(client, destination, text_path.c_str(),
+                                 "SetCaretOffset", "i", 1),
+                  "text field accepts SetCaretOffset");
+            check(text_call_bool(client, destination, text_path.c_str(),
+                                 "SetSelection", "iii", 0, 0, 2),
+                  "SetSelection updates an existing selection");
+            check(!text_call_bool(client, destination, text_path.c_str(),
+                                  "AddSelection", "ii", 0, 1),
+                  "AddSelection rejects a second selection");
+            check(text_call_bool(client, destination, text_path.c_str(),
+                                 "RemoveSelection", "i", 0),
+                  "RemoveSelection removes the existing selection");
+            std::vector<a11y::TextSelectionRequest> text_requests =
+                bridge.take_text_selection_requests();
+            check(text_requests.size() == 3 &&
+                      text_requests[0].id == 106 &&
+                      text_requests[0].caret == 1 &&
+                      text_requests[0].anchor == 1 &&
+                      text_requests[1].id == 106 &&
+                      text_requests[1].caret == 5 &&
+                      text_requests[1].anchor == 0 &&
+                      text_requests[2].id == 106 &&
+                      text_requests[2].caret == 5 &&
+                      text_requests[2].anchor == 5,
+                  "Text setters queue UTF-8 caret and selection requests");
+
+            auto nodes10 = nodes9;
+            for (AccessibleNode &node : nodes10) {
+                if (node.id == 106) {
+                    node.text_caret = 5;
+                    node.text_anchor = 5;
+                }
+            }
+            bridge.update(nodes10);
+            check(!text_call_bool(client, destination, text_path.c_str(),
+                                  "SetSelection", "iii", 0, 0, 1),
+                  "SetSelection requires an existing selection");
+            check(text_call_bool(client, destination, text_path.c_str(),
+                                 "AddSelection", "ii", 0, 1),
+                  "AddSelection creates a selection when none exists");
+            text_requests = bridge.take_text_selection_requests();
+            check(text_requests.size() == 1 && text_requests[0].id == 106 &&
+                      text_requests[0].caret == 1 &&
+                      text_requests[0].anchor == 0,
+                  "AddSelection queues the new selection range");
             if (event_slot != nullptr) {
                 sd_bus_slot_unref(event_slot);
             }

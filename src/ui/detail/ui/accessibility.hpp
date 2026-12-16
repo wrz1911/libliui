@@ -51,6 +51,7 @@ struct AccessibleNode {
     std::string description;
     std::string help_text;
     bool has_text = false;
+    bool text_editable = false;
     std::size_t text_caret = 0;
     std::size_t text_anchor = 0;
 };

@@ -345,6 +345,30 @@ int main() {
               std::abs(requested_node->numeric_value - 25.0) < 0.001,
           "requested slider value updates accessible numeric semantics");
 
+    Ui selection_ui;
+    FrameInput selection_input;
+    selection_ui.set_accessibility_enabled(true);
+    std::string selection_text = "Ada";
+    Id selection_box = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    selection_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, selection_input);
+    selection_box = selection_ui.id("a11y-selection-box");
+    (void)selection_ui.text_box(selection_box, Rect{0, 0, 200, 40}, selection_text,
+                                "Name");
+    selection_ui.end();
+    selection_ui.request_text_selection(selection_box, 3, 1);
+    painter.begin(1.0f, 0.0f, 0.0f);
+    selection_ui.begin(painter, theme, 400.0f, 300.0f, 1.0 / 60.0, selection_input);
+    (void)selection_ui.text_box(selection_box, Rect{0, 0, 200, 40}, selection_text,
+                                "Name");
+    selection_ui.end();
+    const auto *selection_node = node_by_id(
+        selection_ui.accessibility(), selection_box, AccessibleRole::text_field);
+    check(selection_node != nullptr && selection_node->has_text &&
+              selection_node->text_caret == 3 &&
+              selection_node->text_anchor == 1,
+          "requested text selection applies to the text box on the next frame");
+
     if (failures != 0) {
         return 1;
     }

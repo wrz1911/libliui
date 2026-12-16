@@ -664,9 +664,24 @@
   AfterOffset、空属性、GetNSelections/GetSelection、按节点矩形近似的
   CharacterExtents/RangeExtents/OffsetAtPoint 和空 GetBoundedRanges；
   SetCaretOffset/SetSelection/AddSelection/RemoveSelection/ScrollSubstring*
-  返回 false。`test_atspi_bridge` 增加 label 与含 emoji 的 text_field 的
+  返回 false（Round 68 起编辑 setter 改为队列；Scroll 仍返回 false）。
+  `test_atspi_bridge` 增加 label 与含 emoji 的 text_field 的
   Text 接口、字符偏移/选区断言；`test_accessibility` 增加 has_text 检查。
   CTest 仍 dev 17 项、static 19 项。
+- 2026-12-16：AT-SPI Text 编辑请求：AccessibleNode 增加 text_editable；
+  文本框/文本域为 true，标签为 false。桥接按 GTK entry 单选区语义校验
+  SetCaretOffset/SetSelection/AddSelection/RemoveSelection，把 UTF-8
+  caret/anchor 经 text_selection_fd 队列放入 pending_text_selections_；
+  Ui 增加 `Ui::request_text_selection`，begin 收集到 frame_text_selections_，
+  文本框/文本域在 clamp 后消费并更新 EditBox caret/anchor；预览监听
+  text_selection_fd 并转交。`test_atspi_bridge` 验证 label 拒绝修改、
+  text_field 的队列内容与单选区规则（Add 已有选区拒绝/无选区创建、
+  Set 需要已有选区、Remove 折叠到选区末端）；`test_accessibility` 验证
+  request_text_selection 下一帧更新节点的 caret/anchor。另在 KWin 虚拟
+  会话运行预览 `--atspi`，用 Gio D-Bus 探针找到文本为“奇门”的 entry，
+  依次 SetCaretOffset(1)/AddSelection(0,1)/SetSelection(0,0,2)/
+  RemoveSelection(0)，确认返回 true、下一帧快照光标 0→1、选区
+  (0,1)→(0,2)、移除后 caret=2，链路贯通。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
@@ -815,6 +830,14 @@
   简单码点规则分段，end 边界类型复用同一单元；字符几何按节点矩形与字符数
   近似（未反映多行/滚动），修改/滚动方法返回 false。标签文本取 name；
   文本控件文本取 value，secret 控件不声明 Text。
+- 补充（Round 68）：编辑方法语义参考 GTK3
+  [gtkentryaccessible.c](https://github.com/GNOME/gtk/blob/gtk-3-24/gtk/a11y/gtkentryaccessible.c)：
+  `add_selection` 仅在当前无选区时 `gtk_editable_select_region` 并返回
+  true，否则 false；`remove_selection` 要求 index 0 且已有选区，折叠到
+  selection end（`select_region(end,end)`）；`set_selection` 要求 index 0
+  且已有选区；`set_caret_offset` 调用 `gtk_editable_set_position`。
+  本项目按此实现单选区请求队列，`SetCaretOffset` 折叠选区到新光标，
+  `RemoveSelection` 折叠到选区末端；ScrollSubstring* 仍未实现。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

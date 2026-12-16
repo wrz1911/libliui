@@ -482,8 +482,21 @@ Text 测试给根级 label（`has_text`）验证 CharacterCount=5、CaretOffset=
 GetText、GetStringAtOffset line 粒度、GetTextAtOffset line 边界、
 GetCharacterAtOffset 与 GetNSelections=0；随后加入含 emoji 的 text_field，
 验证 UTF-8 字符偏移下 CharacterCount=2、CaretOffset=2、GetText、emoji
-code point、GetNSelections=1 与 GetSelection 的字符范围。Text 修改方法当前
-返回 false，几何按节点矩形近似。
+code point、GetNSelections=1 与 GetSelection 的字符范围。文本字段还验证
+SetCaretOffset、SetSelection、AddSelection（已有选区时拒绝；无选区时创建）、
+RemoveSelection 的布尔结果与队列中的 UTF-8 caret/anchor；label 的
+SetCaretOffset 返回 false。另在 `ui.accessibility` 中对文本框调用
+`Ui::request_text_selection(3,1)`，下一帧节点 caret=3、anchor=1，验证 Ui
+侧队列消费。几何仍按节点矩形近似。
+
+另做 Text 手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用原始
+Gio D-Bus 客户端经 registry 遍历找到文本为“奇门”的 entry，依次调用
+`SetCaretOffset(1)`、`AddSelection(0,1)`、`SetSelection(0,0,2)`、
+`RemoveSelection(0)`；每次调用约 0.45s 后读取 `CaretOffset`、
+`GetNSelections`、`GetSelection`，结果为光标 0→1、选区 (0,1)→(0,2)、
+移除选区后 caret=2，确认 `text_selection_fd` →
+`Ui::request_text_selection` → 下一帧语义快照的链路贯通。该探针依赖预览
+与 KWin 会话，不注册进 CTest。
 
 另做 Value 手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用独立
 D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属性（本次运行
@@ -508,6 +521,6 @@ Application `Id` 写入、稳定对象路径和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
 矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value）、
 Value 接口和 Action 接口（DoAction 队列到 Ui 激活请求）；尚未实现
-Text 编辑/精确几何与屏幕阅读器端到端验证。结构事件当前覆盖
+Text 精确几何与屏幕阅读器端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。

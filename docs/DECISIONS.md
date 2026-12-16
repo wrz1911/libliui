@@ -140,6 +140,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-96 | 嵌套菜单：`MenuItem` 增加递归 `children`，Ui 以 `MenuLevel` 栈持有每层 items 指针、父菜单项与名称；Focusable 记录 menu_level，焦点键只作用于最深层，Right/Enter 打开子菜单、Left 关闭最深并回到父项；指针点击父项打开/点击叶子执行；每层独立滚动、menu 无障碍节点与父菜单项 parent；关闭时清空子菜单并恢复打开前焦点 | 补齐菜单子菜单 Left/Right 与嵌套交互；不改变单层菜单行为；A-22/B-17、B-91 |
 | B-97 | AT-SPI Description/HelpText：AccessibleNode 增加 description/help_text；节点 Description/HelpText 属性返回对应文本；变化分别发 accessible-description / accessible-help-text 的 string PropertyChange；Ui 增加 helper，同时有 label 与 tooltip 的按钮把 tooltip 写入 description，文本框把 shortcut 写入 help_text | 让客户端可读取节点描述并提供属性变化通知；Text 接口与屏幕阅读器端到端仍待后续；A-22/B-17、B-92 |
 | B-98 | AT-SPI Text 只读查询：AccessibleNode 增加 has_text/text_caret/text_anchor（字节偏移）；标签、非 secret 文本框/文本域声明 Text；桥接按 UTF-8 字符偏移实现 CharacterCount/CaretOffset、GetText、GetCharacterAtOffset、GetStringAtOffset、GetTextBefore/At/AfterOffset、空属性、GetNSelections/GetSelection 与按节点矩形近似的字符/范围几何；修改与滚动方法返回 false；end 边界类型复用同一逻辑单元 | 让屏幕阅读器可读取标签与文本控件、光标与选区；Text 编辑、精确多行几何、end 边界精确语义与屏幕阅读器端到端仍待后续；A-22/B-17、B-95、B-97 |
+| B-99 | AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/RemoveSelection 校验 text_editable 与单选区状态（对齐 GTK entry：Add 需无选区、Set 需已有选区、Remove 折叠到选区末端），把 UTF-8 caret/anchor 经 text_selection_fd 队列交给 `Ui::request_text_selection`，文本框/文本域下帧消费并更新 EditBox；ScrollSubstring* 仍返回 false | 让屏幕阅读器能修改光标与选区并保持 Ui 线程所有权；精确多行几何、end 边界语义与屏幕阅读器端到端仍待后续；A-22/B-17、B-98 |
 
 ## 3. 继承自 Lyren
 

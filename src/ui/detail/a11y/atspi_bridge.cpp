@@ -2179,34 +2179,86 @@ struct AtspiBridgeOps {
         });
     }
 
+    static std::size_t text_byte_offset(const TextCodePoints &text,
+                                        std::int32_t offset) {
+        const std::size_t cp =
+            offset <= 0 ? 0
+                        : std::min(static_cast<std::size_t>(offset),
+                                   text.cps.size());
+        return byte_for_cp(text, cp);
+    }
+
+    static void queue_text_selection(AtspiBridge &bridge, std::uint64_t id,
+                                     std::size_t caret, std::size_t anchor) {
+        {
+            std::lock_guard lock(bridge.text_selection_mutex_);
+            bridge.pending_text_selections_.push_back(
+                TextSelectionRequest{id, caret, anchor});
+        }
+        if (bridge.text_selection_fd_ >= 0) {
+            const std::uint64_t one = 1;
+            (void)::write(bridge.text_selection_fd_, &one, sizeof(one));
+        }
+    }
+
     static int text_add_selection(sd_bus_message *call, void *userdata,
                                   sd_bus_error *error) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
         std::int32_t start = 0;
         std::int32_t end = 0;
         int r = sd_bus_message_read(call, "ii", &start, &end);
         if (r < 0) {
             return r;
         }
-        (void)userdata;
         (void)error;
-        (void)start;
-        (void)end;
-        return reply_bool(call, false);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        if (!entry.text_editable || entry.text_caret != entry.text_anchor) {
+            return reply_bool(call, false);
+        }
+        const std::string_view source = accessible_text(entry);
+        const TextCodePoints text = decode_text(source);
+        std::size_t first = text_byte_offset(text, start);
+        std::size_t last = text_byte_offset(text, end);
+        if (first > last) {
+            std::swap(first, last);
+        }
+        queue_text_selection(*bridge, entry.id, last, first);
+        return reply_bool(call, true);
     }
 
-    static int text_remove_selection(sd_bus_message *call, void *,
+    static int text_remove_selection(sd_bus_message *call, void *userdata,
                                      sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
         std::int32_t index = 0;
         int r = sd_bus_message_read(call, "i", &index);
         if (r < 0) {
             return r;
         }
-        (void)index;
-        return reply_bool(call, false);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        if (index != 0 || !entry.text_editable ||
+            entry.text_caret == entry.text_anchor) {
+            return reply_bool(call, false);
+        }
+        const std::string_view source = accessible_text(entry);
+        const std::size_t end = std::min(
+            std::max(entry.text_caret, entry.text_anchor), source.size());
+        queue_text_selection(*bridge, entry.id, end, end);
+        return reply_bool(call, true);
     }
 
-    static int text_set_selection(sd_bus_message *call, void *,
+    static int text_set_selection(sd_bus_message *call, void *userdata,
                                   sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
         std::int32_t index = 0;
         std::int32_t start = 0;
         std::int32_t end = 0;
@@ -2214,21 +2266,48 @@ struct AtspiBridgeOps {
         if (r < 0) {
             return r;
         }
-        (void)index;
-        (void)start;
-        (void)end;
-        return reply_bool(call, false);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        if (index != 0 || !entry.text_editable ||
+            entry.text_caret == entry.text_anchor) {
+            return reply_bool(call, false);
+        }
+        const std::string_view source = accessible_text(entry);
+        const TextCodePoints text = decode_text(source);
+        std::size_t first = text_byte_offset(text, start);
+        std::size_t last = text_byte_offset(text, end);
+        if (first > last) {
+            std::swap(first, last);
+        }
+        queue_text_selection(*bridge, entry.id, last, first);
+        return reply_bool(call, true);
     }
 
-    static int text_set_caret_offset(sd_bus_message *call, void *,
+    static int text_set_caret_offset(sd_bus_message *call, void *userdata,
                                      sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
         std::int32_t offset = 0;
         int r = sd_bus_message_read(call, "i", &offset);
         if (r < 0) {
             return r;
         }
-        (void)offset;
-        return reply_bool(call, false);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        if (!entry.text_editable) {
+            return reply_bool(call, false);
+        }
+        const TextCodePoints text = decode_text(accessible_text(entry));
+        const std::size_t byte = text_byte_offset(text, offset);
+        queue_text_selection(*bridge, entry.id, byte, byte);
+        return reply_bool(call, true);
     }
 
     static int text_get_bounded_ranges(sd_bus_message *call, void *,
@@ -2694,6 +2773,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         std::lock_guard lock(value_mutex_);
         pending_values_.clear();
     }
+    {
+        std::lock_guard lock(text_selection_mutex_);
+        pending_text_selections_.clear();
+    }
     auto fail = [&](const std::string &message) {
         if (error != nullptr) {
             *error = message;
@@ -2709,6 +2792,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         if (value_fd_ >= 0) {
             ::close(value_fd_);
             value_fd_ = -1;
+        }
+        if (text_selection_fd_ >= 0) {
+            ::close(text_selection_fd_);
+            text_selection_fd_ = -1;
         }
         if (event_ != nullptr) {
             sd_event_unref(event_);
@@ -2832,6 +2919,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
     if (value_fd_ < 0) {
         return fail("cannot create accessibility value fd");
     }
+    text_selection_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (text_selection_fd_ < 0) {
+        return fail("cannot create accessibility text selection fd");
+    }
 
     sd_bus_message *embed = nullptr;
     if ((r = sd_bus_message_new_method_call(
@@ -2881,6 +2972,10 @@ void AtspiBridge::stop() {
         std::lock_guard lock(value_mutex_);
         pending_values_.clear();
     }
+    {
+        std::lock_guard lock(text_selection_mutex_);
+        pending_text_selections_.clear();
+    }
     wake_source_ = nullptr;
     if (bus_ != nullptr) {
         sd_bus_flush_close_unref(bus_);
@@ -2902,6 +2997,10 @@ void AtspiBridge::stop() {
         ::close(value_fd_);
         value_fd_ = -1;
     }
+    if (text_selection_fd_ >= 0) {
+        ::close(text_selection_fd_);
+        text_selection_fd_ = -1;
+    }
 }
 
 std::vector<std::uint64_t> AtspiBridge::take_activation_requests() {
@@ -2922,6 +3021,17 @@ std::vector<ValueRequest> AtspiBridge::take_value_requests() {
     if (value_fd_ >= 0) {
         std::uint64_t value = 0;
         (void)::read(value_fd_, &value, sizeof(value));
+    }
+    return result;
+}
+
+std::vector<TextSelectionRequest> AtspiBridge::take_text_selection_requests() {
+    std::lock_guard lock(text_selection_mutex_);
+    std::vector<TextSelectionRequest> result;
+    result.swap(pending_text_selections_);
+    if (text_selection_fd_ >= 0) {
+        std::uint64_t value = 0;
+        (void)::read(text_selection_fd_, &value, sizeof(value));
     }
     return result;
 }

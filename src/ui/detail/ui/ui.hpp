@@ -5,6 +5,7 @@
 
 #pragma once
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <flat_map>
 #include <functional>
@@ -360,6 +361,14 @@ namespace libliui::ui {
                 redraw_ = true;
             }
         }
+        // Queue a text caret/selection update (UTF-8 byte offsets) for the
+        // next frame. A text box or text area with the matching id consumes it.
+        void request_text_selection(Id id, std::size_t caret, std::size_t anchor) {
+            if (id != 0) {
+                requested_text_selections_.push_back({id, caret, anchor});
+                redraw_ = true;
+            }
+        }
         void wake(double at) {
             wake_ = std::min(wake_, at);
         }
@@ -672,6 +681,14 @@ namespace libliui::ui {
         std::vector<Id> frame_activations_;
         std::vector<std::pair<Id, double>> requested_values_;
         std::vector<std::pair<Id, double>> frame_values_;
+        struct TextSelection {
+            Id id = 0;
+            std::size_t caret = 0;
+            std::size_t anchor = 0;
+        };
+        std::vector<TextSelection> requested_text_selections_;
+        std::vector<TextSelection> frame_text_selections_;
+        void apply_text_selection_request(Id id, std::string_view text, TextEdit &edit);
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -42,12 +43,18 @@ struct ValueRequest {
     double value = 0.0; // normalized to the slider's [0, 1] range
 };
 
+struct TextSelectionRequest {
+    std::uint64_t id = 0;
+    std::size_t caret = 0; // UTF-8 byte offsets into the node text
+    std::size_t anchor = 0;
+};
+
 // Publishes an accessibility snapshot on the AT-SPI accessibility bus.
 // The D-Bus event loop runs on a private thread; update() may be called from
 // the UI thread with the latest flat node snapshot. The bridge exposes the
 // Accessible/Application/Socket interfaces, node Component and Action
-// interfaces, Value for nodes with numeric semantics, and read-only Text for
-// nodes with textual semantics. It emits focus,
+// interfaces, Value for nodes with numeric semantics, and Text for nodes with
+// textual semantics (queries plus queued caret/selection requests). It emits focus,
 // state-changed, children-changed, and property-change signals.
 // Non-zero node ids use stable i<hex> object paths; id-0 nodes use
 // content-derived l<hex> paths.
@@ -68,6 +75,8 @@ public:
     std::vector<std::uint64_t> take_activation_requests();
     // Returns and drains normalized values queued by AT-SPI Value.CurrentValue.
     std::vector<ValueRequest> take_value_requests();
+    // Returns and drains text caret/selection requests queued by AT-SPI Text.
+    std::vector<TextSelectionRequest> take_text_selection_requests();
     // Pollable eventfd; readable while activation requests are queued.
     int activation_fd() const {
         return activation_fd_;
@@ -75,6 +84,10 @@ public:
     // Pollable eventfd; readable while value requests are queued.
     int value_fd() const {
         return value_fd_;
+    }
+    // Pollable eventfd; readable while text selection requests are queued.
+    int text_selection_fd() const {
+        return text_selection_fd_;
     }
 
     bool running() const {
@@ -100,6 +113,7 @@ private:
     int wake_fd_ = -1;
     int activation_fd_ = -1;
     int value_fd_ = -1;
+    int text_selection_fd_ = -1;
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> registered_{false};
@@ -116,6 +130,8 @@ private:
     std::vector<std::uint64_t> pending_activations_;
     std::mutex value_mutex_;
     std::vector<ValueRequest> pending_values_;
+    std::mutex text_selection_mutex_;
+    std::vector<TextSelectionRequest> pending_text_selections_;
 };
 
 } // namespace libliui::ui::a11y

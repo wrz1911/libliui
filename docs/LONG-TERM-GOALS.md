@@ -116,9 +116,14 @@
 - [x] AT-SPI Text 只读查询接口：标签、非 secret 文本框/文本域声明 Text；
   提供 CharacterCount/CaretOffset、GetText、GetCharacterAtOffset、
   GetStringAtOffset、GetTextBefore/At/AfterOffset、GetNSelections/
-  GetSelection 与空属性查询；Text 修改/滚动方法返回 false；几何按节点矩形
+  GetSelection 与空属性查询；ScrollSubstring* 返回 false；几何按节点矩形
   和字符数近似，未反映多行布局；
-- [ ] AT-SPI Text 编辑方法、精确字符几何与屏幕阅读器端到端验证。
+- [x] AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/
+  RemoveSelection 校验可编辑性与单选区状态后，经 text_selection_fd 队列
+  进入 `Ui::request_text_selection`，下一帧写入文本框/文本域的 caret/anchor；
+  遵循 GTK 式单选区语义（AddSelection 需无选区，SetSelection 需已有选区，
+  RemoveSelection 折叠到选区末端）；
+- [ ] AT-SPI Text 精确字符几何与屏幕阅读器端到端验证。
 
 ## 3. 输入状态
 
