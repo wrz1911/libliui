@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -789,6 +789,13 @@
   焦点环。新增 `ui.slider_c`/cpp 与静态测试，扩展 `ui.button_wayland` 绘制
   Slider，更新 UI ABI 符号/头快照。CTest dev 32、static 47、image 36、
   image-static 53。
+- 2026-12-17：公开 UI Chip 子集：新增 `include/libliui/ui/chip.h`/
+  `chip.hpp`，C ABI `libliui_ui_chip_measure`/`draw`，C++26
+  `ChipDesc`/`measure_chip`/`draw_chip`；支持 label/lead/trail 图标、
+  selected、hover/pressed/focus/disabled、34px 默认高度，selected 使用
+  accent tint，前景主题 text/text_dim/faint；扩展 `ui.button_wayland` 的
+  measure/draw 与非法高度覆盖，更新 UI ABI 符号/头快照。CTest 计数不变：
+  dev 32、static 47、image 36、image-static 53。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1259,6 +1266,14 @@
   - 轨道、填充、旋钮颜色全部来自公开主题 token 加内部同款白色，不新增
     token；accent=false 时使用 text，disabled 时填充/旋钮使用 faint，保持
     公开主题枚举稳定。
+- 补充（Round 92，公开 Chip 经验）：
+  - Chip 的宽度必须用真实 Canvas 测量 label 宽度（`ceil(label_width)+28`、
+    尾部图标 +18、lead +22），所以没有像 Button/Toggle/Slider 那样增加
+    无 GPU 单元测试；测量/绘制成功路径并入 `ui.button_wayland`，在 KWin
+    虚拟会话中用 `--require-wayland` 验证。
+  - selected 使用公开 accent 颜色手动降低 alpha 做 tint（而不是新增主题
+    token），并沿用内部 chip 的图标位置/标签基线公式；这样公开 Theme 枚举
+    保持稳定。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

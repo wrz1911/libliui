@@ -17,6 +17,8 @@ libliui_ui_canvas_init
 libliui_ui_canvas_measure_text
 libliui_ui_canvas_stroke
 libliui_ui_canvas_text_style
+libliui_ui_chip_draw
+libliui_ui_chip_measure
 libliui_ui_free
 libliui_ui_layout_breakpoints_init
 libliui_ui_layout_flow

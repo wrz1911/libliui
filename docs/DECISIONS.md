@@ -164,6 +164,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-120 | 公开 core 文本度量与 UI Button 子集：`libliui_core_canvas_text_metrics` / `Canvas::text_metrics` 暴露 ascent/descent/line_height；`libliui_ui_button_*` 与 C++26 `ButtonDesc`/`measure_button`/`draw_button` 支持 primary/secondary/ghost、hover/pressed/focus/disabled、图标与 label，绘制复用公开 UI Canvas 和 core text metrics；公开 demo 使用 Button；新增 Wayland 按钮测试与 ABI 基线 | 建立公开按钮绘制/测量与准确文本垂直度量，不冻结事件/无障碍语义；其余公开控件与交互状态机仍待后续；A-22/B-17、B-119 |
 | B-121 | 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26 `ToggleDesc`/`measure_toggle`/`draw_toggle`，支持 on/off、hover/pressed/focus/disabled；默认高 28、宽 1.75 倍，轨道 accent/fill、旋钮 white/on_accent，绘制复用公开 UI Canvas 与 focus ring；新增无 GPU 测量测试与 Wayland 绘制覆盖 | 完成公开开关绘制/测量，不新增主题 token、不冻结事件/无障碍语义；其余公开控件仍待后续；A-22/B-17、B-120 |
 | B-122 | 公开 UI Slider 子集：`libliui_ui_slider_measure`/`draw` 与 C++26 `SliderDesc`/`measure_slider`/`draw_slider`，value 归一化、默认 160×28、accent/普通填充、hover/pressed/focus/disabled；轨道 press/fill、填充 accent/text、旋钮白色/faint、复用公开 UI Canvas 与焦点环；新增无 GPU 测量测试与 Wayland 绘制覆盖 | 完成公开滑块绘制/测量，不引入内部拖动/动画状态机与无障碍语义；其余公开控件仍待后续；A-22/B-17、B-121 |
+| B-123 | 公开 UI Chip 子集：`libliui_ui_chip_measure`/`draw` 与 C++26 `ChipDesc`/`measure_chip`/`draw_chip`，支持 label/lead/trail 图标、selected、hover/pressed/focus/disabled、34px 默认高度；selected 用 accent alpha tint，前景复用主题 token；扩展 Wayland 绘制测试与 ABI 基线 | 完成公开 chip 绘制/测量，不新增主题 token、不冻结事件/无障碍语义；其余公开控件仍待后续；A-22/B-17、B-122 |
 
 ## 3. 继承自 Lyren
 

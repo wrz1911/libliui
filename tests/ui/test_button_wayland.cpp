@@ -7,6 +7,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/chip.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/ui/toggle.hpp"
@@ -21,6 +22,9 @@ struct Results {
     bool invalid_rect = false;
     bool toggle_drawn = false;
     bool slider_drawn = false;
+    bool chip_measured = false;
+    bool chip_drawn = false;
+    bool chip_invalid_height = false;
 };
 
 } // namespace
@@ -129,6 +133,30 @@ int main(int argc, char **argv) {
                                            .state =
                                                ui::SliderState::disabled})
                 .has_value();
+        const ui::ChipDesc chip{
+            .label = "Filter",
+            .icon = "check",
+            .lead = "search",
+            .state = ui::ChipState::focused,
+            .selected = true,
+        };
+        auto measured_chip = ui::measure_chip(canvas, chip);
+        results.chip_measured =
+            measured_chip.has_value() && measured_chip->width > 0.0f &&
+            measured_chip->height == 34.0f;
+        results.chip_drawn =
+            ui::draw_chip(canvas, core::Rect{40.0f, 260.0f, 140.0f, 34.0f},
+                          chip)
+                .has_value() &&
+            ui::draw_chip(
+                canvas, core::Rect{220.0f, 260.0f, 140.0f, 34.0f},
+                ui::ChipDesc{.label = "Filter",
+                             .state = ui::ChipState::pressed})
+                .has_value();
+        auto bad_chip = chip;
+        bad_chip.height = -1.0f;
+        results.chip_invalid_height =
+            !ui::measure_chip(canvas, bad_chip).has_value();
     };
 
     auto window = core::Window::create(
@@ -178,6 +206,18 @@ int main(int argc, char **argv) {
     }
     if (!results.slider_drawn) {
         std::fprintf(stderr, "FAIL: slider draw\n");
+        ++failures;
+    }
+    if (!results.chip_measured) {
+        std::fprintf(stderr, "FAIL: chip measure\n");
+        ++failures;
+    }
+    if (!results.chip_drawn) {
+        std::fprintf(stderr, "FAIL: chip draw\n");
+        ++failures;
+    }
+    if (!results.chip_invalid_height) {
+        std::fprintf(stderr, "FAIL: chip invalid height\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
