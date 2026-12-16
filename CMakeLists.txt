@@ -335,6 +335,7 @@ target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/button.cpp
     src/ui/public/canvas.cpp
+    src/ui/public/checkbox.cpp
     src/ui/public/chip.cpp
     src/ui/public/i18n.cpp
     src/ui/public/layout.cpp

@@ -3,6 +3,7 @@
 headers:
   libliui/ui/button.h
   libliui/ui/canvas.h
+  libliui/ui/checkbox.h
   libliui/ui/chip.h
   libliui/ui/export.h
   libliui/ui/i18n.h
@@ -61,6 +62,24 @@ header libliui/ui/canvas.h
   function libliui_ui_canvas_measure_text : libliui_result (const libliui_ui_canvas *, const char *, uint32_t, libliui_ui_text_role, libliui_ui_theme_color_token, float *)
   function libliui_ui_canvas_stroke : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, libliui_ui_theme_color_token)
   function libliui_ui_canvas_text_style : libliui_result (const libliui_ui_theme *, libliui_ui_text_role, libliui_ui_theme_color_token, libliui_text_style *)
+header libliui/ui/checkbox.h
+  enum libliui_ui_checkbox_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_CHECKBOX_STATE_NONE = 0
+    LIBLIUI_UI_CHECKBOX_STATE_HOVERED = 1
+    LIBLIUI_UI_CHECKBOX_STATE_PRESSED = 2
+    LIBLIUI_UI_CHECKBOX_STATE_FOCUSED = 4
+    LIBLIUI_UI_CHECKBOX_STATE_DISABLED = 8
+  struct libliui_ui_checkbox_desc size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field label : const char * @byte=8
+    field label_length : uint32_t @byte=16
+    field state : uint32_t @byte=20
+    field checked : _Bool @byte=24
+    field height : float @byte=28
+  typedef libliui_ui_checkbox_desc = struct libliui_ui_checkbox_desc
+  typedef libliui_ui_checkbox_state = enum libliui_ui_checkbox_state
+  function libliui_ui_checkbox_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_checkbox_desc *, libliui_rect)
+  function libliui_ui_checkbox_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_checkbox_desc *, float *, float *)
 header libliui/ui/chip.h
   enum libliui_ui_chip_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_CHIP_STATE_NONE = 0

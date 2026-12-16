@@ -256,10 +256,10 @@
   primary/secondary/ghost、hover/pressed/focus/disabled 状态、图标绘制、
   measure_button、draw_button 与非法高度/空矩形错误；同时绘制 Toggle
   on/off/focused/disabled、Slider accent/普通填充/disabled 与 Chip
-  label/lead/trail/selected/disabled，并验证 Chip 非法高度；真实 KWin 会话
-  可用 `--require-wayland` 强制验证；
+  label/lead/trail/selected/disabled，并测量绘制 Checkbox 的 checked/
+  disabled 与非法高度；真实 KWin 会话可用 `--require-wayland` 强制验证；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
-  （含 Toggle/Slider/Chip 绘制）链接 `libliui_ui_static`；
+  （含 Toggle/Slider/Chip/Checkbox 绘制）链接 `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；
 - `ui.static_toggle_c`/`ui.static_toggle_cpp`（仅 `LIBLIUI_BUILD_STATIC=ON`）：

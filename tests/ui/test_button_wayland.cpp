@@ -7,6 +7,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/chip.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/theme.hpp"
@@ -25,6 +26,9 @@ struct Results {
     bool chip_measured = false;
     bool chip_drawn = false;
     bool chip_invalid_height = false;
+    bool checkbox_measured = false;
+    bool checkbox_drawn = false;
+    bool checkbox_invalid_height = false;
 };
 
 } // namespace
@@ -157,6 +161,31 @@ int main(int argc, char **argv) {
         bad_chip.height = -1.0f;
         results.chip_invalid_height =
             !ui::measure_chip(canvas, bad_chip).has_value();
+        const ui::CheckboxDesc checkbox{
+            .label = "Remember me",
+            .state = ui::CheckboxState::focused,
+            .checked = true,
+        };
+        auto measured_checkbox = ui::measure_checkbox(canvas, checkbox);
+        results.checkbox_measured =
+            measured_checkbox.has_value() &&
+            measured_checkbox->width > 0.0f &&
+            measured_checkbox->height == 28.0f;
+        results.checkbox_drawn =
+            ui::draw_checkbox(
+                canvas, core::Rect{40.0f, 260.0f, 180.0f, 28.0f},
+                checkbox)
+                .has_value() &&
+            ui::draw_checkbox(
+                canvas, core::Rect{240.0f, 260.0f, 180.0f, 28.0f},
+                ui::CheckboxDesc{.label = "Disabled",
+                                 .state = ui::CheckboxState::disabled,
+                                 .checked = false})
+                .has_value();
+        auto bad_checkbox = checkbox;
+        bad_checkbox.height = -1.0f;
+        results.checkbox_invalid_height =
+            !ui::measure_checkbox(canvas, bad_checkbox).has_value();
     };
 
     auto window = core::Window::create(
@@ -218,6 +247,18 @@ int main(int argc, char **argv) {
     }
     if (!results.chip_invalid_height) {
         std::fprintf(stderr, "FAIL: chip invalid height\n");
+        ++failures;
+    }
+    if (!results.checkbox_measured) {
+        std::fprintf(stderr, "FAIL: checkbox measure\n");
+        ++failures;
+    }
+    if (!results.checkbox_drawn) {
+        std::fprintf(stderr, "FAIL: checkbox draw\n");
+        ++failures;
+    }
+    if (!results.checkbox_invalid_height) {
+        std::fprintf(stderr, "FAIL: checkbox invalid height\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

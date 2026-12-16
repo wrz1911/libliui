@@ -476,13 +476,13 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 - 这些能力先落在内部通用实现中，并通过测试/预览验证；
 - 公开 `libliui_ui` 目标已建立并冻结本地化、主题 token、纯几何布局、Canvas
-  与 Button/Toggle/Slider/Chip 子集（见 DECISIONS A-22、B-17、B-112、
-  B-115、B-117、B-119、B-120、B-121、B-122、B-123）；其余 UI 控件 API
-  尚未冻结；公开
+  与 Button/Toggle/Slider/Chip/Checkbox 子集（见 DECISIONS A-22、B-17、
+  B-112、B-115、B-117、B-119、B-120、B-121、B-122、B-123、B-124）；
+  其余 UI 控件 API 尚未冻结；公开
   `libliui_ui_public_demo` 使用公开 UI Canvas/Button/Theme/Locale；
 - 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
   接口，以及 `libliui_ui` 的本地化、主题、布局、Canvas 与
-  Button/Toggle/Slider/Chip API。
+  Button/Toggle/Slider/Chip/Checkbox API。
 - 公开布局子集仅包含不依赖 GPU/文字测量的纯几何算法：flow、grid、宽度
   分类、浮层定位、像素吸附、重叠判定与最小命中目标；`hit_target` 沿用
   28 逻辑像素默认值，带测量回调的 `flow_measured`/`grid_measured` 仍在
@@ -503,3 +503,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   绘制/测量，不包含拖动/键盘状态机或无障碍语义。
 - 公开 Chip 绘制/测量子集使用 label/lead/trail SVG 图标、selected 的 accent
   tint、主题 text/text_dim/faint 前景与焦点环；同样只负责绘制/测量。
+- 公开 Checkbox 绘制/测量子集使用 18px 方框、check SVG 图标、可选 label、
+  checked 的 accent 填充与主题焦点环；同样只负责绘制/测量。

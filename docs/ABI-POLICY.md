@@ -205,7 +205,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -225,7 +225,7 @@ libliui_core_canvas_draw_icon
   `libliui::image::Image`；还有 `TextMetrics`、`ButtonDesc`、`ButtonKind`、
   `ButtonState`、`ButtonSize`、`ToggleDesc`、`ToggleState`、`ToggleSize`、
   `SliderDesc`、`SliderState`、`SliderSize`、`ChipDesc`、`ChipState` 与
-  `ChipSize`；
+  `ChipSize`、`CheckboxDesc`、`CheckboxState` 与 `CheckboxSize`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
@@ -242,6 +242,8 @@ libliui_core_canvas_draw_icon
   [0,1]，width/height 为 0 时取默认 160/28；state 为位掩码；
 - `libliui_ui_chip_desc` 以 `struct_size` 版本化；label/icon/lead 使用调用方
   持有的 UTF-8 指针与长度，selected/state 分开；Chip 只做测量/绘制；
+- `libliui_ui_checkbox_desc` 以 `struct_size` 版本化；label 使用调用方持有
+  的 UTF-8 指针与长度，checked/state 分开；Checkbox 只做测量/绘制；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；
