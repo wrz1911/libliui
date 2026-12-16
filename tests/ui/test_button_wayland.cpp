@@ -1,6 +1,7 @@
 #include <chrono>
 #include <cstdio>
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <thread>
@@ -56,6 +57,7 @@ struct Results {
     bool tooltip_drawn = false;
     bool toast_measured = false;
     bool toast_drawn = false;
+    bool canvas_effects_drawn = false;
 };
 
 } // namespace
@@ -345,6 +347,14 @@ int main(int argc, char **argv) {
             ui::draw_toast(canvas,
                            core::Rect{40.0f, 720.0f, 220.0f, 40.0f}, toast)
                 .has_value();
+        results.canvas_effects_drawn =
+            canvas.fill_gradient(core::Rect{480.0f, 40.0f, 80.0f, 30.0f},
+                                 6.0f, ui::ThemeColor::fill,
+                                 ui::ThemeColor::hover)
+                .has_value() &&
+            canvas.draw_shadow(core::Rect{480.0f, 100.0f, 80.0f, 30.0f},
+                               6.0f, 12.0f, ui::ThemeColor::shadow)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -486,6 +496,10 @@ int main(int argc, char **argv) {
     }
     if (!results.toast_drawn) {
         std::fprintf(stderr, "FAIL: toast draw\n");
+        ++failures;
+    }
+    if (!results.canvas_effects_drawn) {
+        std::fprintf(stderr, "FAIL: canvas gradient/shadow\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

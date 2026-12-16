@@ -105,6 +105,23 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    draw_shadow(core::Rect rect, float radius, float blur,
+                ThemeColor color) const {
+        return to_expected(libliui_ui_canvas_draw_shadow(
+            &view_, to_rect(rect), radius, blur,
+            static_cast<libliui_ui_theme_color_token>(color)));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    fill_gradient(core::Rect rect, float radius, ThemeColor top,
+                  ThemeColor bottom) const {
+        return to_expected(libliui_ui_canvas_fill_gradient(
+            &view_, to_rect(rect), radius,
+            static_cast<libliui_ui_theme_color_token>(top),
+            static_cast<libliui_ui_theme_color_token>(bottom)));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     draw_arc(core::Rect rect, float thickness, float start_angle,
              float sweep_angle, ThemeColor color) const {
         return to_expected(libliui_ui_canvas_draw_arc(

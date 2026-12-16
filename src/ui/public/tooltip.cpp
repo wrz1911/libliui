@@ -62,7 +62,19 @@ libliui_ui_tooltip_draw(const libliui_ui_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     const float radius = rounded_radius(canvas->theme, rect.height);
-    libliui_result result = libliui_ui_canvas_fill(
+    libliui_result result = libliui_ui_canvas_draw_shadow(
+        canvas, libliui_rect{rect.x, rect.y + 3.0f, rect.width, rect.height},
+        radius, 12.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    result = libliui_ui_canvas_draw_shadow(
+        canvas, libliui_rect{rect.x, rect.y + 1.0f, rect.width, rect.height},
+        radius, 4.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    result = libliui_ui_canvas_fill(
         canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_ELEVATED);
     if (result != LIBLIUI_RESULT_OK) {
         return result;

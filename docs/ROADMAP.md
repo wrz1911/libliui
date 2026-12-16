@@ -239,7 +239,8 @@
 - [x] 公开 UI 纯几何布局 API：flow/grid/宽度分类/浮层定位/像素吸附/
   重叠判定，C ABI + C++26 封装及共享/静态测试；
 - [x] 公开 UI Canvas API：`libliui_ui::Canvas`/`libliui_ui_canvas_*` 提供主题
-  文本角色、颜色 token、填充/描边、焦点环、分隔线、图标与文本测量；
+  文本角色、颜色 token、填充/描边、焦点环、分隔线、图标、阴影、渐变、
+  圆弧与文本测量；
 - [x] 公开 UI Button 子集：`libliui_ui_button_*`/`ButtonDesc` 绘制测量，
   支持 kind/state/icon/disabled/focus；core Canvas 增加文本度量；
 - [x] 公开 UI Toggle 子集：`libliui_ui_toggle_*`/`ToggleDesc` 测量绘制，

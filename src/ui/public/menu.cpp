@@ -132,7 +132,19 @@ libliui_ui_menu_draw(const libliui_ui_canvas *canvas,
     }
     const float radius = std::min(rect.height * 0.5f,
                                   theme_radius(canvas->theme) + 2.0f);
-    libliui_result result = libliui_ui_canvas_fill(
+    libliui_result result = libliui_ui_canvas_draw_shadow(
+        canvas, libliui_rect{rect.x, rect.y + 6.0f, rect.width, rect.height},
+        radius, 24.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    result = libliui_ui_canvas_draw_shadow(
+        canvas, libliui_rect{rect.x, rect.y + 1.5f, rect.width, rect.height},
+        radius, 4.0f, LIBLIUI_UI_THEME_COLOR_SHADOW);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    result = libliui_ui_canvas_fill(
         canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_ELEVATED);
     if (result != LIBLIUI_RESULT_OK) {
         return result;

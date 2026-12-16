@@ -896,6 +896,11 @@
   `libliui_ui_toast_measure`/`draw` 与 C++26 `TooltipDesc`/`ToastDesc`；
   Tooltip 为 caption 文本气泡，Toast 为图标+文本通知卡片并支持 error 色；
   扩展 KWin 控件测试与 UI ABI 基线。CTest 计数不变。
+- 2026-12-17：公开 UI Canvas shadow/gradient：新增
+  `libliui_ui_canvas_draw_shadow` 与
+  `libliui_ui_canvas_fill_gradient`（C++26 `Canvas::draw_shadow`/
+  `fill_gradient`）；Menu/Tooltip/Toast 使用公开 shadow 绘制与内部一致的两层
+  投影；扩展 KWin 控件测试与 UI ABI 基线。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1529,6 +1534,15 @@
     `max(96, ceil(label_width)+56)`；icon 为空时回退 `info`，error 时图标
     使用 danger 色，否则 accent；文本在 x+40 起的裁剪区绘制。动作按钮、
     定时/堆叠/淡出/焦点语义不公开。
+- 补充（Round 108，公开 UI Canvas shadow/gradient）：
+  - UI Canvas 之前只能做 solid fill/stroke；新增 shadow 与 vertical gradient
+    包装，仍通过 theme color token 解析颜色再调用公开 core Canvas。shadow
+    使用 SHADOW token 与 radius/blur，gradient 使用两个 theme token；两者
+    只影响绘制，不改变控件 measure。
+  - Menu/Tooltip/Toast 采用与内部一致的两层阴影参数（Menu/Toast y+6 blur24
+    与 y+1.5 blur4；Tooltip y+3 blur12 与 y+1 blur4），使公开 overlay 的
+    视觉层次接近内部控件。测试通过 Wayland 控件帧同时验证 gradient/shadow
+    调用与所有控件绘制路径。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

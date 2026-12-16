@@ -80,6 +80,20 @@ libliui_ui_canvas_stroke(const libliui_ui_canvas *canvas,
                          libliui_ui_theme_color_token color);
 
 LIBLIUI_UI_API libliui_result
+libliui_ui_canvas_draw_shadow(const libliui_ui_canvas *canvas,
+                              libliui_rect rect,
+                              float radius,
+                              float blur,
+                              libliui_ui_theme_color_token color);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_canvas_fill_gradient(const libliui_ui_canvas *canvas,
+                                libliui_rect rect,
+                                float radius,
+                                libliui_ui_theme_color_token top,
+                                libliui_ui_theme_color_token bottom);
+
+LIBLIUI_UI_API libliui_result
 libliui_ui_canvas_draw_arc(const libliui_ui_canvas *canvas,
                            libliui_rect rect,
                            float thickness,

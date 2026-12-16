@@ -261,7 +261,8 @@
   同时测量绘制 Link 的普通/hover+focus 状态与 Tabs 的 label 数组/selected/
   hovered/focus、Segmented 的 proportional 测量与 focused 绘制、Spinner
   圆弧、Skeleton 静态占位、Menu 的 checked/danger/separator 与
-  Tooltip/Toast 绘制；真实 KWin 会话可用 `--require-wayland` 强制验证；
+  Tooltip/Toast 绘制、UI Canvas shadow/gradient；真实 KWin 会话可用
+  `--require-wayland` 强制验证；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
   Spinner/Skeleton/Menu/Tooltip/Toast 绘制）链接

@@ -180,6 +180,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-136 | 可选媒体基础模块：`LIBLIUI_BUILD_MEDIA`（默认关闭）与独立 `libliui_media_core`/`libliui_media_core_static` target，单曲目 URI/title/artist/duration 拷贝、STOPPED/PLAYING/PAUSED/ENDED 状态机、play/pause/stop/finish/seek、position/duration/has_track、C ABI/C++26 `Session`/`Track`；`media`/`media-static` 预设、ABI 基线、安装与测试 | 建立媒体模块公共底层；解码器、音频输出、队列/播放器、provider/local/UI、loading/idle 状态与真实播放仍待；A-22/B-17、B-118、B-125、B-135 |
 | B-137 | 公开 UI Menu 绘制子集：`libliui_ui_menu_measure`/`draw` 与 C++26 `MenuDesc`/`MenuItem`，并行 label/icon/flags、disabled/checked/danger/separator、hover/focused 行高亮、check 图标、焦点环与菜单/标签 clip；扩展 Wayland 控件测试与 ABI 基线 | 完成公开菜单绘制/测量；弹出定位、键盘/子菜单/溢出与无障碍语义仍待；其余公开控件仍待；A-22/B-17、B-134 |
 | B-138 | 公开 UI Tooltip/Toast 绘制子集：`libliui_ui_tooltip_measure`/`draw` 与 `libliui_ui_toast_measure`/`draw`、C++26 `TooltipDesc`/`ToastDesc`；Tooltip caption 气泡、Toast 图标+label/error 色与文本 clip；扩展 Wayland 控件测试与 ABI 基线 | 完成提示气泡/通知卡片绘制/测量；延迟/动画、放置、动作按钮、堆叠/焦点与无障碍语义仍待；其余公开控件仍待；A-22/B-17、B-137 |
+| B-139 | 公开 UI Canvas shadow/gradient：新增主题色 `draw_shadow`/`fill_gradient` C ABI/C++26 封装；Menu/Tooltip/Toast 使用公开 shadow 两层投影 | 补全主题化 Canvas 效果入口并提升公开 overlay 视觉层次；不改变控件测量与交互/动画等内部语义；A-22/B-17、B-134、B-138 |
 
 ## 3. 继承自 Lyren
 

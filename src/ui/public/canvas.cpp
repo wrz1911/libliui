@@ -177,6 +177,51 @@ libliui_ui_canvas_stroke(const libliui_ui_canvas *canvas,
 }
 
 extern "C" libliui_result
+libliui_ui_canvas_draw_shadow(const libliui_ui_canvas *canvas,
+                              libliui_rect rect,
+                              float radius,
+                              float blur,
+                              libliui_ui_theme_color_token color) {
+    if (!valid_canvas(canvas) || !valid_rect(rect) || radius < 0.0f ||
+        blur <= 0.0f || !valid_color(color)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_color color_value{};
+    const libliui_result color_result =
+        libliui_ui_theme_color(canvas->theme, color, &color_value);
+    if (color_result != LIBLIUI_RESULT_OK) {
+        return color_result;
+    }
+    return libliui_core_canvas_draw_shadow(canvas->core, rect, color_value,
+                                           radius, blur);
+}
+
+extern "C" libliui_result
+libliui_ui_canvas_fill_gradient(const libliui_ui_canvas *canvas,
+                                libliui_rect rect,
+                                float radius,
+                                libliui_ui_theme_color_token top,
+                                libliui_ui_theme_color_token bottom) {
+    if (!valid_canvas(canvas) || !valid_rect(rect) || radius < 0.0f ||
+        !valid_color(top) || !valid_color(bottom)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_color top_value{};
+    libliui_color bottom_value{};
+    libliui_result result =
+        libliui_ui_theme_color(canvas->theme, top, &top_value);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    result = libliui_ui_theme_color(canvas->theme, bottom, &bottom_value);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    return libliui_core_canvas_fill_rect_gradient(
+        canvas->core, rect, top_value, bottom_value, radius);
+}
+
+extern "C" libliui_result
 libliui_ui_canvas_draw_arc(const libliui_ui_canvas *canvas,
                            libliui_rect rect,
                            float thickness,

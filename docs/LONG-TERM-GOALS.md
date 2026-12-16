@@ -358,7 +358,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   等公开绘制使用；
 - [x] 公开 UI 层自定义绘制/Canvas API：`libliui_ui::Canvas` 与 C ABI
   `libliui_ui_canvas_*`，主题感知文本角色、颜色 token、填充/描边、焦点环、
-  分隔线、图标与 measure_text；非拥有 frame-lifetime 视图，公开 demo 已使用；
+  分隔线、图标、阴影、纵向渐变、圆弧与 measure_text；非拥有 frame-lifetime
+  视图，公开 demo 已使用；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比较 `libliui_core` 的
   共享库导出符号；
 - [x] 公开 UI ABI 基线：`ui.abi_symbols` 精确比较 `libliui_ui` 导出符号，

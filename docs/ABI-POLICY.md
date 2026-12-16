@@ -262,7 +262,8 @@ libliui_core_canvas_draw_icon
   `libliui_core_canvas *core` 与 `const libliui_ui_theme *theme`；生命周期只到
   当前 frame callback，文本角色按主题 `font_size/14` 缩放；
 - 公开 UI Canvas 以主题颜色 token 包装文本、填充/描边、焦点环、分隔线、图标
-  与圆弧绘制；圆弧入口为 `libliui_ui_canvas_draw_arc`；
+  、圆弧、阴影与纵向渐变；入口包括 `libliui_ui_canvas_draw_arc`、
+  `libliui_ui_canvas_draw_shadow` 与 `libliui_ui_canvas_fill_gradient`；
 - `libliui_ui_button_desc` 以 `struct_size` 版本化；label/icon 使用调用方
   持有的 UTF-8 指针与长度，state 为位掩码；Button 只做测量/绘制，不承担
   事件路由或无障碍节点；
