@@ -215,6 +215,8 @@ struct CapturedEvent {
     std::int32_t detail2 = 0;
     std::string variant_signature;
     std::string child_path;
+    std::string text_value;
+    std::uint32_t uint_value = 0;
 };
 
 struct EventCapture {
@@ -482,13 +484,43 @@ int capture_filter(sd_bus_message *message, void *userdata, sd_bus_error *) {
     event.minor = minor != nullptr ? minor : "";
     event.detail1 = detail1;
     event.detail2 = detail2;
+    std::string variant_type = "i";
     if (std::string(member) == "ChildrenChanged") {
+        variant_type = "(so)";
+    } else if (std::string(member) == "PropertyChange") {
+        if (event.minor == "accessible-name") {
+            variant_type = "s";
+        } else if (event.minor == "accessible-role") {
+            variant_type = "u";
+        } else if (event.minor == "accessible-parent") {
+            variant_type = "(so)";
+        }
+    }
+    if (variant_type == "(so)") {
         if (sd_bus_message_enter_container(message, 'v', "(so)") > 0) {
             const char *child_bus = nullptr;
             const char *child_path = nullptr;
             if (sd_bus_message_read(message, "(so)", &child_bus, &child_path) >= 0) {
                 event.variant_signature = "(so)";
                 event.child_path = child_path != nullptr ? child_path : "";
+            }
+            sd_bus_message_exit_container(message);
+        }
+    } else if (variant_type == "s") {
+        if (sd_bus_message_enter_container(message, 'v', "s") > 0) {
+            const char *value = nullptr;
+            if (sd_bus_message_read(message, "s", &value) >= 0) {
+                event.variant_signature = "s";
+                event.text_value = value != nullptr ? value : "";
+            }
+            sd_bus_message_exit_container(message);
+        }
+    } else if (variant_type == "u") {
+        if (sd_bus_message_enter_container(message, 'v', "u") > 0) {
+            std::uint32_t value = 0;
+            if (sd_bus_message_read(message, "u", &value) >= 0) {
+                event.variant_signature = "u";
+                event.uint_value = value;
             }
             sd_bus_message_exit_container(message);
         }
@@ -574,6 +606,45 @@ bool has_children_event(const EventCapture &capture, const std::string &parent_p
                                   event.detail1 == index &&
                                   event.variant_signature == "(so)" &&
                                   event.child_path == child_path;
+                       });
+}
+
+bool has_name_event(const EventCapture &capture, const std::string &path,
+                    const std::string &name) {
+    return std::any_of(capture.events.begin(), capture.events.end(),
+                       [&](const CapturedEvent &event) {
+                           return event.interface == "org.a11y.atspi.Event.Object" &&
+                                  event.member == "PropertyChange" &&
+                                  event.path == path &&
+                                  event.minor == "accessible-name" &&
+                                  event.variant_signature == "s" &&
+                                  event.text_value == name;
+                       });
+}
+
+bool has_role_event(const EventCapture &capture, const std::string &path,
+                    std::uint32_t role) {
+    return std::any_of(capture.events.begin(), capture.events.end(),
+                       [&](const CapturedEvent &event) {
+                           return event.interface == "org.a11y.atspi.Event.Object" &&
+                                  event.member == "PropertyChange" &&
+                                  event.path == path &&
+                                  event.minor == "accessible-role" &&
+                                  event.variant_signature == "u" &&
+                                  event.uint_value == role;
+                       });
+}
+
+bool has_parent_event(const EventCapture &capture, const std::string &path,
+                      const std::string &parent_path) {
+    return std::any_of(capture.events.begin(), capture.events.end(),
+                       [&](const CapturedEvent &event) {
+                           return event.interface == "org.a11y.atspi.Event.Object" &&
+                                  event.member == "PropertyChange" &&
+                                  event.path == path &&
+                                  event.minor == "accessible-parent" &&
+                                  event.variant_signature == "(so)" &&
+                                  event.child_path == parent_path;
                        });
 }
 
@@ -904,6 +975,46 @@ int main() {
                                        return child.path == save_path;
                                    }),
                   "root children reflect removal with a stable label path");
+
+            const std::size_t property_base = capture.events.size();
+            auto nodes4 = nodes3;
+            for (AccessibleNode &node : nodes4) {
+                if (node.id == 104) {
+                    node.name = "Renamed";
+                    node.role = AccessibleRole::link;
+                }
+            }
+            bridge.update(nodes4);
+            check(pump_events(events_bus, capture, property_base + 2,
+                              std::chrono::milliseconds(2000)),
+                  "update 4 emits name and role property changes");
+            check(capture.events.size() == property_base + 2,
+                  "update 4 emits exactly two events");
+            check(has_name_event(capture, new_path, "Renamed"),
+                  "PropertyChange reports the new accessible name");
+            check(has_role_event(capture, new_path, 88),
+                  "PropertyChange reports the new accessible role");
+
+            const std::size_t parent_base = capture.events.size();
+            auto nodes5 = nodes4;
+            for (AccessibleNode &node : nodes5) {
+                if (node.id == 104) {
+                    node.parent = 100;
+                }
+            }
+            bridge.update(nodes5);
+            check(pump_events(events_bus, capture, parent_base + 3,
+                              std::chrono::milliseconds(2000)),
+                  "update 5 emits parent change and structure events");
+            check(capture.events.size() == parent_base + 3,
+                  "update 5 emits exactly three events");
+            check(has_children_event(capture, kRootPath, "remove", 3, new_path),
+                  "moving the node removes it from the root");
+            check(has_children_event(capture, dialog_path.c_str(), "add", 1,
+                                     new_path),
+                  "moving the node adds it to the dialog");
+            check(has_parent_event(capture, new_path, dialog_path),
+                  "PropertyChange reports the new accessible parent");
             if (event_slot != nullptr) {
                 sd_bus_slot_unref(event_slot);
             }

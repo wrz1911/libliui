@@ -608,6 +608,15 @@
   枚举预览应用，对左侧 toggle 的稳定路径调用 `Action.DoAction(0)`，
   `GetState` 的 checked(4) 在约 0.6s 后消失，确认预览 activation_fd
   watcher → `Ui::request_activate` → toggle 激活链路贯通。
+- 2026-12-16：AT-SPI PropertyChange：仅对稳定路径节点比较 name/role/parent，
+  发出 `org.a11y.atspi.Event.Object` / `PropertyChange`；accessible-name 用
+  string variant，accessible-role 用新角色编号 uint32 variant，
+  accessible-parent 用新父路径 `(so)` variant。id 0 内容派生路径节点、节点
+  移除/新增不产生属性事件。集成测试增加 update4（改名+改 link 角色，恰好
+  两个属性事件）与 update5（移动到 dialog 下，根 remove、dialog add 与
+  accessible-parent 三个事件）。dev/static AT-SPI 测试通过，CTest 仍
+  dev 17 项、static 19 项。仍未实现 Value/Text 接口、
+  accessible-value/description、纯重排结构事件与屏幕阅读器端到端验证。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -725,6 +734,15 @@
   作为机器名，用 Click/Toggle 作为本地化名；DoAction 通过 activation_fd
   队列交给 Ui 线程，预览用 `Loop::watch` 消费，Ui 在下一帧 begin 的
   frame_activations_ 中激活匹配控件。
+- 补充（Round 61）：PropertyChange 的 minor 名为 accessible-name /
+  accessible-description / accessible-help-text / accessible-parent /
+  accessible-role 等；at-spi2-core 的客户端缓存实际处理 name、parent、
+  role、description（来源：[event.c](https://github.com/GNOME/at-spi2-core/blob/master/atk-adaptor/event.c)、
+  [atspi-event-listener.c](https://github.com/GNOME/at-spi2-core/blob/master/atspi/atspi-event-listener.c)）。
+  accessible-name 是字符串 variant，accessible-role 是 uint32 variant，
+  accessible-parent 是 `(so)` variant；accessible-value 在 ATK 中已弃用且
+  是 double 语义，本项目暂不发送。id 0 节点使用内容派生路径，改名/改角色会
+  改变路径，表现为移除/新增而非属性事件。
 
 ## 构建方式（初步）
 

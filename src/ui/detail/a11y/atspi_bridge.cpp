@@ -311,6 +311,10 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
             interface = "org.a11y.atspi.Event.Object";
             member = "ChildrenChanged";
             break;
+        case BridgeEvent::Kind::property_changed:
+            interface = "org.a11y.atspi.Event.Object";
+            member = "PropertyChange";
+            break;
     }
     sd_bus_message *message = nullptr;
     int r = sd_bus_message_new_signal(bus, &message, event.path.c_str(), interface,
@@ -321,11 +325,29 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
     r = sd_bus_message_append(message, "sii", event.minor.c_str(), event.detail1,
                               event.detail2);
     if (r >= 0) {
-        if (event.kind == BridgeEvent::Kind::children_changed) {
-            r = sd_bus_message_append(message, "v", "(so)", bus_name.c_str(),
-                                      event.child_path.c_str());
-        } else {
-            r = sd_bus_message_append(message, "v", "i", 0);
+        switch (event.kind) {
+            case BridgeEvent::Kind::children_changed:
+                r = sd_bus_message_append(message, "v", "(so)", bus_name.c_str(),
+                                          event.child_path.c_str());
+                break;
+            case BridgeEvent::Kind::property_changed:
+                if (event.minor == "accessible-name") {
+                    r = sd_bus_message_append(message, "v", "s",
+                                              event.text_value.c_str());
+                } else if (event.minor == "accessible-role") {
+                    r = sd_bus_message_append(message, "v", "u", event.uint_value);
+                } else if (event.minor == "accessible-parent") {
+                    r = sd_bus_message_append(message, "v", "(so)",
+                                              bus_name.c_str(),
+                                              event.child_path.c_str());
+                } else {
+                    r = sd_bus_message_append(message, "v", "i", 0);
+                }
+                break;
+            case BridgeEvent::Kind::focus:
+            case BridgeEvent::Kind::state_changed:
+                r = sd_bus_message_append(message, "v", "i", 0);
+                break;
         }
     }
     if (r >= 0) {
@@ -391,6 +413,11 @@ int index_in_parent(const BridgeSnapshot &snapshot, std::size_t index) {
     return it == siblings->end()
                ? -1
                : static_cast<int>(it - siblings->begin());
+}
+
+std::string parent_path(const BridgeSnapshot &snapshot, std::size_t index) {
+    const auto parent = parent_index(snapshot, index);
+    return parent ? snapshot.paths[*parent] : std::string(kRootPath);
 }
 
 struct IntRect {
@@ -594,6 +621,43 @@ std::vector<BridgeEvent> make_events(const BridgeSnapshot &old_snapshot,
                 event.child_path = new_children_paths[i];
                 events.push_back(std::move(event));
             }
+        }
+    }
+
+    for (std::size_t new_index = 0; new_index < new_snapshot.nodes.size(); ++new_index) {
+        const std::string &path = new_snapshot.paths[new_index];
+        const auto old_it = old_snapshot.path_index.find(path);
+        if (old_it == old_snapshot.path_index.end()) {
+            continue;
+        }
+        const std::size_t old_index = old_it->second;
+        const AccessibleNode &old_node = old_snapshot.nodes[old_index];
+        const AccessibleNode &new_node = new_snapshot.nodes[new_index];
+        if (old_node.name != new_node.name) {
+            BridgeEvent event;
+            event.kind = BridgeEvent::Kind::property_changed;
+            event.path = path;
+            event.minor = "accessible-name";
+            event.text_value = new_node.name;
+            events.push_back(std::move(event));
+        }
+        if (old_node.role != new_node.role) {
+            BridgeEvent event;
+            event.kind = BridgeEvent::Kind::property_changed;
+            event.path = path;
+            event.minor = "accessible-role";
+            event.uint_value = atspi_role_id(new_node.role);
+            events.push_back(std::move(event));
+        }
+        const std::string old_parent_path = parent_path(old_snapshot, old_index);
+        const std::string new_parent_path = parent_path(new_snapshot, new_index);
+        if (old_parent_path != new_parent_path) {
+            BridgeEvent event;
+            event.kind = BridgeEvent::Kind::property_changed;
+            event.path = path;
+            event.minor = "accessible-parent";
+            event.child_path = new_parent_path;
+            events.push_back(std::move(event));
         }
     }
 

@@ -95,7 +95,12 @@
   toggle/check_box/switch 暴露 toggle；NActions/GetActions/DoAction 可用，
   DoAction 校验后把 Ui 控件 id 写入 activation_fd 队列，预览监听该 fd 并
   通过 `Ui::request_activate` 在下一帧激活；根与非可操作节点不声明 Action；
-- [ ] AT-SPI 属性变更事件与屏幕阅读器端到端验证。
+- [x] AT-SPI 属性变更事件：稳定路径节点产生 `org.a11y.atspi.Event.Object` /
+  `PropertyChange`，`accessible-name` 为 string variant、`accessible-role`
+  为新角色编号的 uint32 variant、`accessible-parent` 为新父路径的 `(so)`
+  variant；测试覆盖 name/role/reparent 与结构事件组合；
+- [ ] AT-SPI Value/Text 接口、accessible-value/description 事件与屏幕阅读器
+  端到端验证。
 
 ## 3. 输入状态
 

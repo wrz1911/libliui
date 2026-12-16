@@ -389,8 +389,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    包含滚动内容；内部 `libliui_ui_atspi` 可注册到 accessibility bus 并发布
    该语义树（预览 `--atspi` 启用），支持稳定对象路径、查询以及
    `ChildrenChanged`/`StateChanged`/`Focus` 事件，并提供 Component 的矩形、
-   坐标、命中与图层查询，以及 Action 接口（DoAction 转为 Ui 激活请求）；
-   属性变更事件与屏幕阅读器端到端仍待补。
+   坐标、命中与图层查询、PropertyChange（name/role/parent）以及 Action
+   接口（DoAction 转为 Ui 激活请求）；Value/Text 接口与屏幕阅读器端到端
+   仍待补。
 
 ## 11. 当前边界
 

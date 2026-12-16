@@ -155,7 +155,11 @@
 - [x] AT-SPI Action 接口：可操作角色声明 Action，GetName click/toggle，
   GetActions 返回本地化名/描述/键绑定，DoAction 经 activation_fd 队列到
   Ui::request_activate；预览监听 activation_fd 并在下一帧激活；
-- [ ] AT-SPI 属性变更事件与屏幕阅读器端到端验证；
+- [x] AT-SPI 属性变更事件：稳定路径节点产生 PropertyChange，
+  accessible-name 使用 string variant、accessible-role 使用 uint32
+  variant、accessible-parent 使用 `(so)` variant；
+- [ ] AT-SPI Value/Text 接口、accessible-value/description 事件与屏幕
+  阅读器端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，

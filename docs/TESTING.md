@@ -449,6 +449,13 @@ button 的 `DoAction` 返回 true 并让桥接队列出现 Ui id 102，随后
 `Ui::request_activate` 在下一帧可激活多个不同匹配控件且只消费一次；预览监听
 `activation_fd` 并把取出的 id 交给该方法。
 
+PropertyChange 测试继续用同一事件客户端：一次更新把根级按钮改名并改为
+link 角色，要求恰好产生 accessible-name（string variant "Renamed"）与
+accessible-role（uint32 variant 88）两个事件；随后把该节点移动到 dialog
+下，要求产生根 ChildrenChanged remove（index 3）、dialog ChildrenChanged
+add（index 1）与 accessible-parent（`(so)` variant 指向 dialog 路径）
+三个事件。
+
 另有手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，通过 registry
 枚举应用并定位左侧开关的稳定对象路径，调用 `Action.DoAction(0)`；
 `Accessible.GetState` 在调用前的状态包含 checked(4)，约 0.6s 后的状态
@@ -464,6 +471,8 @@ button 的 `DoAction` 返回 true 并让桥接队列出现 Ui id 102，随后
 Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
 Application `Id` 写入、稳定对象路径和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
-矩形、坐标、命中与图层查询和 Action 接口（DoAction 队列到 Ui 激活请求）；
-尚未实现属性变更事件与屏幕阅读器端到端验证。结构事件当前覆盖子节点增删；
-仅改变子节点顺序不单独发送事件。
+矩形、坐标、命中与图层查询、PropertyChange（name/role/parent）和 Action
+接口（DoAction 队列到 Ui 激活请求）；尚未实现 Value/Text 接口、
+accessible-value/description 事件与屏幕阅读器端到端验证。结构事件当前覆盖
+子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
+其名称/角色变化表现为节点移除/新增而非 PropertyChange。

@@ -23,6 +23,7 @@ struct BridgeEvent {
         focus,
         state_changed,
         children_changed,
+        property_changed,
     };
 
     Kind kind = Kind::focus;
@@ -31,6 +32,8 @@ struct BridgeEvent {
     std::int32_t detail1 = 0;
     std::int32_t detail2 = 0;
     std::string child_path;
+    std::string text_value;
+    std::uint32_t uint_value = 0;
 };
 
 // Publishes an accessibility snapshot on the AT-SPI accessibility bus.
