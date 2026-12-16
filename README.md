@@ -49,8 +49,11 @@
   光标/周围文本状态；`set_cursor`；copy text 与异步 request paste text。
   事件及其字符串只在回调期间有效，指针坐标为窗口内容逻辑坐标；
 - Canvas：在帧回调内有效的 `get_size`、`fill_rect`、`draw_text`；
+- Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
+  以及帧回调内的 `draw_icon`；
 - C++26 封装：`Application`、`Window`、`Canvas`、`PointerEvent`/`KeyEvent`/
-  `TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor` 以及
+  `TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、`register_icon`/
+  `unregister_icon` 以及
   `Error`/`std::expected`；
 - 共享库只导出 `libliui_core_*` 符号；C ABI 头用 C11 编译测试，C++26 封装
   用 Clang 测试；安装导出 `libliui::core`。

@@ -1,6 +1,6 @@
 // Derived from Lyren (弦间), Copyright (c) 2026 huxint.
 // Source: https://github.com/huxint/lyren (reference commit f1760fbb8da774f95e0cb39ff081160d7a2abad6); MIT License.
-// Modified for libliui: namespace cleanup, application icon accessor removed.
+// Modified for libliui: namespace cleanup, application icon accessor removed, runtime icon registry added.
 
 #include "text/icons.hpp"
 
@@ -8,7 +8,11 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 #define NANOSVG_IMPLEMENTATION
 #include <nanosvg.h>
@@ -18,13 +22,57 @@
 namespace libliui::text {
 
     namespace {
-        const IconSource *find_icon(std::string_view name) {
+        const IconSource *compiled_icon(std::string_view name) {
             for (std::size_t i = 0; i < icon_source_count; ++i) {
                 if (name == icon_sources[i].name) {
                     return &icon_sources[i];
                 }
             }
             return nullptr;
+        }
+
+        struct IconRegistry {
+            std::mutex mutex;
+            std::unordered_map<std::string, std::string> svgs;
+        };
+
+        IconRegistry &icon_registry() {
+            static IconRegistry registry;
+            return registry;
+        }
+
+        std::optional<std::string> registered_icon(std::string_view name) {
+            IconRegistry &registry = icon_registry();
+            std::lock_guard lock(registry.mutex);
+            const auto it = registry.svgs.find(std::string(name));
+            if (it == registry.svgs.end()) {
+                return std::nullopt;
+            }
+            return it->second;
+        }
+
+        struct IconLookup {
+            std::string svg;
+            bool fill_fallback = false;
+        };
+
+        std::optional<IconLookup> find_icon(std::string_view name) {
+            if (std::optional<std::string> svg = registered_icon(name)) {
+                return IconLookup{.svg = std::move(*svg), .fill_fallback = false};
+            }
+            if (const IconSource *source = compiled_icon(name)) {
+                return IconLookup{.svg = source->svg, .fill_fallback = false};
+            }
+            if (name.ends_with("-fill")) {
+                const std::string_view base = name.substr(0, name.size() - 5);
+                if (std::optional<std::string> svg = registered_icon(base)) {
+                    return IconLookup{.svg = std::move(*svg), .fill_fallback = true};
+                }
+                if (const IconSource *source = compiled_icon(base)) {
+                    return IconLookup{.svg = source->svg, .fill_fallback = true};
+                }
+            }
+            return std::nullopt;
         }
 
         NSVGrasterizer *shared_rasterizer() {
@@ -37,18 +85,14 @@ namespace libliui::text {
         if (size <= 0) {
             return false;
         }
-        bool fill_fallback = false;
-        const IconSource *src = find_icon(name);
-        if (!src && name.ends_with("-fill")) {
-            src = find_icon(name.substr(0, name.size() - 5));
-            fill_fallback = src != nullptr;
-        }
-        if (!src) {
+        std::optional<IconLookup> lookup = find_icon(name);
+        if (!lookup) {
             return false;
         }
+        const bool fill_fallback = lookup->fill_fallback;
 
         // nanosvg does not know currentColor; any opaque colour works since only coverage is kept.
-        std::string svg = src->svg;
+        std::string svg = std::move(lookup->svg);
         for (size_t p; (p = svg.find("currentColor")) != std::string::npos;) {
             svg.replace(p, 12, "#000000");
         }
@@ -146,5 +190,24 @@ namespace libliui::text {
         return true;
     }
 
+
+    bool register_icon(std::string_view name, std::string_view svg) {
+        if (name.empty() || svg.empty()) {
+            return false;
+        }
+        IconRegistry &registry = icon_registry();
+        std::lock_guard lock(registry.mutex);
+        registry.svgs.insert_or_assign(std::string(name), std::string(svg));
+        return true;
+    }
+
+    bool unregister_icon(std::string_view name) {
+        if (name.empty()) {
+            return false;
+        }
+        IconRegistry &registry = icon_registry();
+        std::lock_guard lock(registry.mutex);
+        return registry.svgs.erase(std::string(name)) != 0;
+    }
 
 } // namespace libliui::text

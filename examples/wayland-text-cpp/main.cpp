@@ -76,8 +76,9 @@ void draw_scene(Canvas &canvas, float width, float height) {
     };
 
     (void)canvas.fill_rect({0.0f, 0.0f, width, height}, dark.window, 0.0f);
-    (void)canvas.draw_text(32.0f, 54.0f, "libliui · 离为火", style(28.0f, dark.text));
-    (void)canvas.draw_text(32.0f, 84.0f, "Linux 库层原型 · 原生 Wayland + Vulkan 1.3", style(14.0f, dark.text_muted));
+    (void)canvas.draw_icon("qimen-mark", Rect{32.0f, 30.0f, 22.0f, 22.0f}, dark.accent);
+    (void)canvas.draw_text(64.0f, 54.0f, "libliui · 离为火", style(28.0f, dark.text));
+    (void)canvas.draw_text(64.0f, 84.0f, "Linux 库层原型 · 原生 Wayland + Vulkan 1.3", style(14.0f, dark.text_muted));
 
     const float gap = 24.0f;
     const float top = 112.0f;
@@ -91,6 +92,8 @@ void draw_scene(Canvas &canvas, float width, float height) {
 } // namespace
 
 int main(int argc, char **argv) {
+    constexpr std::string_view qimen_mark =
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg>)";
     unsigned quit_after_ms = 0;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -109,6 +112,13 @@ int main(int argc, char **argv) {
     }
 
     try {
+        const auto icon = libliui::core::register_icon("qimen-mark", qimen_mark);
+        if (!icon) {
+            std::fprintf(stderr, "register_icon failed: %s\n",
+                         std::string_view(icon.error().message).data());
+            return 1;
+        }
+
         auto application = libliui::core::Application::create(libliui::core::Backend::Wayland);
         if (!application) {
             std::fprintf(stderr, "application_create failed: %s\n",

@@ -70,6 +70,18 @@ int main(void) {
     CHECK(libliui_core_window_copy_text(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_request_paste_text(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
 
+    const char *icon_svg =
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">"
+        "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" fill=\"#000000\"/></svg>";
+    const char *icon_name = "libliui-c-test-icon";
+    CHECK(libliui_core_register_icon(NULL, 0, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_register_icon(icon_name, (uint32_t)strlen(icon_name), NULL, 0) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_register_icon(icon_name, (uint32_t)strlen(icon_name), icon_svg,
+                                     (uint32_t)strlen(icon_svg)) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_core_unregister_icon(icon_name, (uint32_t)strlen(icon_name)) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_core_unregister_icon(icon_name, (uint32_t)strlen(icon_name)) == LIBLIUI_RESULT_OK);
+
     marked = 0;
     CHECK(libliui_core_application_post(app, mark_task, &marked) == LIBLIUI_RESULT_OK);
     CHECK(libliui_core_application_post(app, stop_task, app) == LIBLIUI_RESULT_OK);

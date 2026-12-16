@@ -22,8 +22,7 @@
 - OSS 许可清单、第三方依赖清单、ABI baseline、离屏/真实 Wayland 测试和发布流程。
 - 完整 Canvas 绘制接口；渲染器初始化路径中仍有部分
   `gfx::check` 会中止进程，后续逐步显式返回 Vulkan 错误。
-- `libliui_ui` 公共 API 的具体固化程度、通用 shortcut/本地化、图标注册 API
-  与 UI 层 Wayland 运行时测试。
+- `libliui_ui` 公共 API 的具体固化程度、通用本地化与 UI 层 Wayland 运行时测试。
 
 ## 2. 未来平台工作（不阻塞 Linux）
 

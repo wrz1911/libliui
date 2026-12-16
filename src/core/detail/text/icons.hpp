@@ -1,6 +1,6 @@
 // Derived from Lyren (弦间), Copyright (c) 2026 huxint.
 // Source: https://github.com/huxint/lyren (reference commit f1760fbb8da774f95e0cb39ff081160d7a2abad6); MIT License.
-// Modified for libliui: namespace cleanup, application icon accessor removed.
+// Modified for libliui: namespace cleanup, application icon accessor removed, runtime icon registry added.
 
 #pragma once
 #include <cstddef>
@@ -24,5 +24,10 @@ namespace libliui::text {
 
     // Rasterizes a full-color SVG into big-endian ARGB32 (StatusNotifierItem IconPixmap format).
     bool rasterize_svg_argb(std::string_view svg, int size, std::vector<uint8_t> &argb);
+
+    // Runtime icon registry. Registered names override the compiled generic set.
+    // Icons are cached by rendered size; register or replace icons before first use.
+    bool register_icon(std::string_view name, std::string_view svg);
+    bool unregister_icon(std::string_view name);
 
 } // namespace libliui::text

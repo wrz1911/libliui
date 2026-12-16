@@ -143,9 +143,12 @@ libliui_core_window_set_text_input
 libliui_core_window_set_cursor
 libliui_core_window_copy_text
 libliui_core_window_request_paste_text
+libliui_core_register_icon
+libliui_core_unregister_icon
 libliui_core_canvas_get_size
 libliui_core_canvas_fill_rect
 libliui_core_canvas_draw_text
+libliui_core_canvas_draw_icon
 ```
 
 - Linux 共享库使用版本脚本只导出 `libliui_core_*` 符号；
@@ -164,6 +167,8 @@ libliui_core_canvas_draw_text
   窗口内容区；
 - 剪贴板 paste 结果通过窗口的 `paste` 回调异步交付；窗口销毁后不再交付；
   copy 需要有效的输入 serial 和 Wayland data device；
+- 图标注册表是进程级状态，线程安全；注册名覆盖内置通用图标，注销未知名字是
+  no-op；已按尺寸栅格化的图标不会自动失效，需在首次使用前注册/替换；
 - `libliui_result` 在编译期固定为 32 位；
 - 公开层的 headless 与 Wayland 后端均已接入，`sd-event` 是内部事件循环；
   无 Wayland 会话时创建应用返回 `LIBLIUI_RESULT_PLATFORM`；

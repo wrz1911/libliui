@@ -68,6 +68,8 @@
   （Copyright (c) 2026 Lyren Contributors）；`nanosvg` 作为 vendored 依赖放在
   [`third_party/nanosvg`](../../../third_party/nanosvg)，使用 zlib 风格许可；
   Lyren 应用图标、服务/平台 logo、音乐与歌词 transport 图标未包含；
+- 运行时图标注册表（`register_icon`/`unregister_icon`）是 libliui 新增的
+  扩展，不属于 Lyren 原实现；
 - `Fonts::face_for` 中依赖 `this` 的 `static_assert` 改成 `sizeof` 断言，以兼容
   本机 Clang 23.1.7。
 - 找不到可用字体时抛异常而不是 `std::exit`。

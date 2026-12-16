@@ -7,6 +7,7 @@ Lyren icon assets are licensed under the ISC License, Copyright (c) 2026 Lyren
 Contributors; see [`LICENSE`](LICENSE) and
 [`../../licenses/lyren-icons-ISC.txt`](../../licenses/lyren-icons-ISC.txt).
 The Lyren application icon, service/platform logos, and music/lyrics transport
-icons are not included here. Applications can add their own icons when the
-generic icon registration API lands; currently the generic set is compiled into
-the internal text/icon layer.
+icons are not included here. Applications can register their own SVG icons at
+runtime with `libliui_core_register_icon` and draw them with
+`libliui_core_canvas_draw_icon`; register before an icon is first rasterized
+because the glyph/icon atlas caches rendered sizes.

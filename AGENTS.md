@@ -59,6 +59,11 @@
   `request_paste_text` 和异步 paste 回调；`Clipboard::set_text` 返回 bool。
   输入测试在 KWin 虚拟会话中通过 cursor 合法/非法调用与 paste 回调（空剪贴板）
   验证；复制路径因无真实输入 serial 未做自动化。
+- 2026-12-16：公开 `libliui_core_register_icon`/`unregister_icon` 与
+  `libliui_core_canvas_draw_icon`，C++ wrapper 对应 `register_icon`、
+  `unregister_icon`、`Canvas::draw_icon`；内部图标表增加线程安全运行时注册，
+  注册名覆盖编译内置图标。`core.c_abi` 覆盖无效/有效注册和注销；`ui.core_state`
+  覆盖注册图标的 SVG 栅格化；公开 C++ demo 在 KWin 实际绘制了自定义图标。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 本机检查到：Clang 23.1.7、CMake 4.5.1、systemd 262、Wayland 1.26.0、

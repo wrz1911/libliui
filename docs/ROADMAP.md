@@ -39,6 +39,7 @@
   单行/多行文本编辑、`Frames` 帧调度、Paper/Obsidian 通用主题和通用图标；
 - [x] 公开 core 的指针/键盘/焦点/text-input-v3 IME 事件与文本输入状态；
 - [x] 公开 core 的 cursor 与剪贴板接口；
+- [x] 公开通用图标注册/注销与 Canvas 图标绘制；
 - [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；

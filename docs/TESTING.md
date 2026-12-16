@@ -79,7 +79,8 @@
 
 - `core.c_abi`：用 C11 编译公共 C 头，检查版本、错误字符串、headless
   Application 的参数校验、无 Wayland 会话时返回平台错误、headless 下创建窗口
-  返回不支持、`post` → `run` → `stop` 流程和重复 run/完成后的错误；
+  返回不支持、`post` → `run` → `stop` 流程和重复 run/完成后的错误、公共
+  icon 注册/注销与参数校验；
 - `core.cpp_application`：C++26 `Application`/`Window` 封装、`std::expected`
   错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
@@ -88,7 +89,7 @@
   SKIP 并返回成功，带 `--require-wayland` 时必须真实运行；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
-  录制/匹配与保留快捷键；
+  录制/匹配与保留快捷键、运行时图标注册后的 SVG 栅格化；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；

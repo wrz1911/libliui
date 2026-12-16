@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "libliui/core/canvas.h"
+#include "text/icons.hpp"
 #include "ui/painter.hpp"
 
 namespace {
@@ -25,6 +26,41 @@ bool valid_color(libliui_color color) noexcept {
 }
 
 } // namespace
+
+extern "C" libliui_result
+libliui_core_register_icon(const char *name,
+                           std::uint32_t name_length,
+                           const char *svg,
+                           std::uint32_t svg_length) {
+    if (name == nullptr || name_length == 0 || svg == nullptr || svg_length == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return libliui::text::register_icon(
+                   std::string_view(name, name_length), std::string_view(svg, svg_length))
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_INVALID_ARGUMENT;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_unregister_icon(const char *name, std::uint32_t name_length) {
+    if (name == nullptr || name_length == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        (void)libliui::text::unregister_icon(std::string_view(name, name_length));
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
 
 extern "C" libliui_result
 libliui_core_canvas_get_size(libliui_core_canvas *canvas,
@@ -60,6 +96,32 @@ libliui_core_canvas_fill_rect(libliui_core_canvas *canvas,
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
             libliui::ui::Color{color.r, color.g, color.b, color.a},
             radius);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_draw_icon(libliui_core_canvas *canvas,
+                              const char *name,
+                              std::uint32_t name_length,
+                              libliui_rect rect,
+                              libliui_color color) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (name == nullptr || name_length == 0 || !valid_rect(rect) || !valid_color(color)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        canvas->painter->icon(
+            std::string_view(name, name_length),
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{color.r, color.g, color.b, color.a});
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

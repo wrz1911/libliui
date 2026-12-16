@@ -12,6 +12,21 @@ extern "C" {
 /* Valid only for the duration of a window frame callback. Do not retain it. */
 typedef struct libliui_core_canvas libliui_core_canvas;
 
+/*
+ * Registers an application SVG icon under name. Registered names override the
+ * built-in generic icon set. Icons already rasterized at a given size are
+ * cached; register or replace icons before their first use.
+ */
+LIBLIUI_API libliui_result
+libliui_core_register_icon(const char *name,
+                           uint32_t name_length,
+                           const char *svg,
+                           uint32_t svg_length);
+
+/* Removes a previously registered icon; unregistering an unknown name is a no-op. */
+LIBLIUI_API libliui_result
+libliui_core_unregister_icon(const char *name, uint32_t name_length);
+
 /* Logical pixels; x/y are relative to the window content area, y grows downward. */
 typedef struct libliui_rect {
     float x;
@@ -57,6 +72,17 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
                               const char *utf8,
                               uint32_t utf8_length,
                               const libliui_text_style *style);
+
+/*
+ * Draws a built-in or registered SVG icon centered in rect. Unknown icon names
+ * draw nothing and still return OK.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_icon(libliui_core_canvas *canvas,
+                              const char *name,
+                              uint32_t name_length,
+                              libliui_rect rect,
+                              libliui_color color);
 
 #ifdef __cplusplus
 }

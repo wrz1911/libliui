@@ -73,11 +73,45 @@ public:
             &c_style));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    draw_icon(std::string_view name, Rect rect, Color color) const {
+        if (name.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_canvas_draw_icon(
+            handle_,
+            name.data(),
+            static_cast<std::uint32_t>(name.size()),
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a}));
+    }
+
 private:
     friend class Window;
     explicit Canvas(libliui_core_canvas *handle) noexcept : handle_(handle) {}
 
     libliui_core_canvas *handle_ = nullptr;
 };
+
+[[nodiscard]] inline std::expected<void, Error>
+register_icon(std::string_view name, std::string_view svg) {
+    if (name.size() > std::numeric_limits<std::uint32_t>::max() ||
+        svg.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    return to_expected(libliui_core_register_icon(
+        name.data(),
+        static_cast<std::uint32_t>(name.size()),
+        svg.data(),
+        static_cast<std::uint32_t>(svg.size())));
+}
+
+[[nodiscard]] inline std::expected<void, Error> unregister_icon(std::string_view name) {
+    if (name.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    return to_expected(libliui_core_unregister_icon(
+        name.data(), static_cast<std::uint32_t>(name.size())));
+}
 
 } // namespace libliui::core
