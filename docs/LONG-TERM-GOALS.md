@@ -6,7 +6,7 @@
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
 `libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
 [`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题/布局/
-Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette 子集，其余 UI API 仍随基础项推进。
+Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar 子集，其余 UI API 仍随基础项推进。
 
 ## 1. 测量、布局与控件尺寸
 
@@ -424,6 +424,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   kind/state、hover/pressed/focus/disabled；不含菜单打开/选择事件；
 - [x] 公开 UI ColorPalette 绘制子集：sRGB 色块网格、columns、selected/
   hovered/focused 与焦点环；不含取色/点击处理；
+- [x] 公开 UI MenuBar 绘制子集：条目、selected/open、hovered/focused、
+  disabled、SURFACE 顶栏与焦点环；不含菜单打开/选择事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 绘制子集：月网格、
   四/五柱条与年-月-日 时:分 选择器；不含交互/无障碍语义；
 - [x] 公开 UI List 绘制子集：label/detail/icon、selected/disabled、
@@ -510,7 +512,7 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   `media`/`media-static` 预设包含 net 模块；
 - [ ] 远端账号等其余媒体模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
-  `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette 子集），链接 `libliui_core_static`/
+  `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar 子集），链接 `libliui_core_static`/
   系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area/select/label/scrollbar/progress/badge/radio/avatar/banner/icon 测试
   覆盖；
 

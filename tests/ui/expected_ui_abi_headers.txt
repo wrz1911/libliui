@@ -26,6 +26,7 @@ headers:
   libliui/ui/link.h
   libliui/ui/list.h
   libliui/ui/menu.h
+  libliui/ui/menu_bar.h
   libliui/ui/menu_button.h
   libliui/ui/number_input.h
   libliui/ui/pagination.h
@@ -666,6 +667,23 @@ header libliui/ui/menu.h
   typedef libliui_ui_menu_item_flag = enum libliui_ui_menu_item_flag
   function libliui_ui_menu_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, libliui_rect)
   function libliui_ui_menu_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, float *, float *)
+header libliui/ui/menu_bar.h
+  enum libliui_ui_menu_bar_item_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_MENU_BAR_ITEM_NONE = 0
+    LIBLIUI_UI_MENU_BAR_ITEM_DISABLED = 1
+  struct libliui_ui_menu_bar_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field labels : const char *const * @byte=8
+    field label_lengths : const uint32_t * @byte=16
+    field flags : const uint32_t * @byte=24
+    field item_count : uint32_t @byte=32
+    field selected : int32_t @byte=36
+    field hovered : int32_t @byte=40
+    field focused : int32_t @byte=44
+  typedef libliui_ui_menu_bar_desc = struct libliui_ui_menu_bar_desc
+  typedef libliui_ui_menu_bar_item_flag = enum libliui_ui_menu_bar_item_flag
+  function libliui_ui_menu_bar_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_bar_desc *, libliui_rect)
+  function libliui_ui_menu_bar_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_bar_desc *, float *, float *)
 header libliui/ui/menu_button.h
   struct libliui_ui_menu_button_desc size=48 align=8
     field struct_size : uint32_t @byte=0

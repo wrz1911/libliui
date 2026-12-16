@@ -134,3 +134,5 @@ libliui_ui_range_slider_draw
 libliui_ui_range_slider_measure
 libliui_ui_menu_button_draw
 libliui_ui_menu_button_measure
+libliui_ui_menu_bar_draw
+libliui_ui_menu_bar_measure

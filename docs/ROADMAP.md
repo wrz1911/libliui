@@ -316,6 +316,8 @@
   不含菜单事件；
 - [x] 公开 UI ColorPalette 子集：色块网格、selected/hover/focus 与测量；
   不含取色/事件；
+- [x] 公开 UI MenuBar 子集：条目状态、SURFACE 顶栏、测量与焦点；
+  不含菜单事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/

@@ -229,6 +229,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-185 | 公开 core Canvas 角度渐变与 shimmer：`libliui_core_canvas_fill_rect_gradient_angled`/`draw_shimmer`、`libliui_core_shimmer` 与 C++26 封装；扩展 Canvas 测试与 ABI 基线 | 补强公开 Canvas 原语；无路径/三角/图像/其余 shader 效果；A-22/B-17、B-134 |
 | B-186 | 公开 core Canvas wave 原语：`libliui_core_canvas_draw_wave` 与 C++26 `Canvas::draw_wave`；filled 钳制、amplitude/wavelength/phase、双色 foreground/rest；扩展 Canvas 测试与 ABI 基线 | 补强公开 Canvas 原语；无路径/三角/图像等其余原语；A-22/B-17、B-134 |
 | B-187 | 公开 UI ColorPalette 绘制子集：`libliui_ui_color_palette_measure`/`draw` 与 C++26 `ColorPaletteDesc`；sRGB 色块网格、columns、selected/hover/focus、swatch_size 默认 24px 与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成调色板绘制/测量；无取色/点击/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-188 | 公开 UI MenuBar 绘制子集：`libliui_ui_menu_bar_measure`/`draw` 与 C++26 `MenuBarDesc`；条目、selected/open、hover/focus、disabled、SURFACE 顶栏与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成菜单栏绘制/测量；无菜单打开/选择/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -32,6 +32,7 @@
 #include "libliui/ui/table.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/menu_button.hpp"
+#include "libliui/ui/menu_bar.hpp"
 #include "libliui/ui/pillar_strip.hpp"
 #include "libliui/ui/pagination.hpp"
 #include "libliui/ui/popover.hpp"
@@ -155,6 +156,8 @@ struct Results {
     bool range_slider_drawn = false;
     bool menu_button_measured = false;
     bool menu_button_drawn = false;
+    bool menu_bar_measured = false;
+    bool menu_bar_drawn = false;
 };
 
 } // namespace
@@ -1020,6 +1023,30 @@ int main(int argc, char **argv) {
                     menu_button)
                     .has_value();
         }
+        const std::array<ui::MenuBarItem, 3> menu_bar_items{
+            ui::MenuBarItem{.label = "File"},
+            ui::MenuBarItem{.label = "Edit"},
+            ui::MenuBarItem{.label = "Help",
+                            .flags = ui::MenuBarItemFlag::disabled},
+        };
+        const ui::MenuBarDesc menu_bar{.items = menu_bar_items,
+                                       .selected = 0,
+                                       .hovered = 1,
+                                       .focused = 1};
+        auto measured_menu_bar = ui::measure_menu_bar(canvas, menu_bar);
+        results.menu_bar_measured =
+            measured_menu_bar.has_value() &&
+            measured_menu_bar->width > 0.0f &&
+            measured_menu_bar->height == 40.0f;
+        if (measured_menu_bar) {
+            results.menu_bar_drawn =
+                ui::draw_menu_bar(
+                    canvas,
+                    core::Rect{40.0f, 940.0f, measured_menu_bar->width,
+                               measured_menu_bar->height},
+                    menu_bar)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1421,6 +1448,14 @@ int main(int argc, char **argv) {
     }
     if (!results.menu_button_drawn) {
         std::fprintf(stderr, "FAIL: menu button draw\n");
+        ++failures;
+    }
+    if (!results.menu_bar_measured) {
+        std::fprintf(stderr, "FAIL: menu bar measure\n");
+        ++failures;
+    }
+    if (!results.menu_bar_drawn) {
+        std::fprintf(stderr, "FAIL: menu bar draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

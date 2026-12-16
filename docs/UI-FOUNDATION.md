@@ -578,6 +578,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   kind/state、hover/pressed/focus/disabled；不含菜单打开/选择事件；
 - 公开 ColorPalette 只做绘制：sRGB 色块网格、columns、selected/hovered/
   focused 与焦点环；不含取色/点击处理；
+- 公开 MenuBar 只做绘制：条目、selected/open、hovered/focused、disabled、
+  SURFACE 顶栏与焦点环；不含菜单打开/选择事件；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；
