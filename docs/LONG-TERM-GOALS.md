@@ -76,7 +76,9 @@
 
 - [x] UAX #14 行断：Painter 换行使用 libunibreak 的断行机会，替换旧的
   空白/CJK/开闭标点启发式，断点仍落在 grapheme cluster 边界；
-- [ ] bidi 段落与双向编辑；
+- [x] bidi 级别分析：FriBidi 计算段落基方向、按 level 的 UTF-8 字节 run
+  与视觉 run 顺序（无强字符默认 LTR）；混合拉丁/希伯来/数字测试；
+- [ ] bidi shaping/逐行视觉重排与双向编辑（光标/选区/命中映射）；
 - [x] grapheme 边界缓存：≤64 KiB 使用精确内容缓存；超过 64 KiB 时用
   128 位内容指纹 + 长度缓存边界（单线程边界上限 256K）；文本更大或边界
   超限时退化为重新分段；内容变化自动失效；

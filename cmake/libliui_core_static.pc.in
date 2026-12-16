@@ -6,6 +6,6 @@ includedir=@LIBLIUI_PC_INCLUDEDIR@
 Name: libliui_core_static
 Description: libliui native GUI core static archive (system libraries remain dynamic)
 Version: @PROJECT_VERSION@
-Requires: libsystemd >= 262, wayland-client, xkbcommon, freetype2, harfbuzz, libunibreak >= 7.0, fontconfig, vulkan
+Requires: libsystemd >= 262, wayland-client, xkbcommon, freetype2, harfbuzz, libunibreak >= 7.0, fribidi >= 1.0, fontconfig, vulkan
 Libs: ${libdir}/liblibliui_core.a -pthread -lstdc++ -lm
 Cflags: -I${includedir}

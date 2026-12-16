@@ -99,6 +99,7 @@ C 调用方需要的 C++ 运行时参数放入链接命令行，因此 `CC` 也�
 | libliui 自身、Lyren 提取代码 | MIT；保留版权和 MIT 文本，可静态 |
 | 通用图标、nanosvg | ISC / zlib；保留通知，可静态 |
 | libunibreak | zlib/libpng；保留许可与署名，可静态 |
+| libfribidi | LGPL-2.1-or-later；**保持动态** |
 | libsystemd、glibc | LGPL 体系；**保持动态** |
 | Vulkan loader | 保持动态；运行时仍需要加载 Vulkan ICD |
 | FreeType、Fontconfig、HarfBuzz、xkbcommon、Wayland | 默认跟随系统动态链接；许可证允许静态时应逐项保留通知 |

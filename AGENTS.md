@@ -349,6 +349,14 @@
   set_shadow 后 native margin=24；WAYLAND_DEBUG 确认 set_mode(2)、
   decoration configure(2) 与 set_window_geometry(24,24,...)。KWin
   --expect-server-decorations 退出码 0；ctest 13/13、static 15/15。
+- 2026-12-16：bidi 分析基础：引入系统 FriBidi 1.0（LGPL-2.1-or-later，
+  动态链接；许可证副本 licenses/fribidi-LGPL-2.1-or-later.txt），新增
+  text::bidi::analyze_line，计算段落基方向、按 embedding level 的 UTF-8
+  字节 run 与视觉 run 顺序；无强字符默认 LTR。调研结论：FriBidi 的
+  fribidi_get_par_embedding_levels_ex 返回级别（纯中性文本 par=ON），
+  fribidi_reorder_line 的 map[visual] 为 logical 索引；来源
+  https://github.com/fribidi/fribidi 与系统头文件。ui.core_state 覆盖
+  ASCII/希伯来/拉丁-希伯来-数字混合/强制基方向/空行。ctest 13 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

@@ -108,6 +108,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-64 | grapheme 大文本缓存：≤64 KiB 精确内容比较；>64 KiB 用 128 位双 FNV 指纹 + 长度验证，边界数上限 256K；更长的文本/边界超限时不缓存；内容变化失效 | 解除 64 KiB 上限同时限制单线程缓存内存；A-22/B-17 文本基础 |
 | B-65 | 主选区：绑定 primary-selection-unstable-v1；Clipboard 独立维护 primary source/offer 与异步读取；公开 copy_text_primary/request_paste_text_primary；paste 事件追加 source；copy 需要输入 serial，selection 仅键盘焦点客户端可见 | 补齐 X11 风格 middle-click 主选区；A-22/B-17 输入基础 |
 | B-66 | CSD 外观控制：公开 decoration mode 请求与有效模式状态位，mode 变化触发状态回调；公开阴影边距/缩放带，Canvas 提供 draw_shadow；标题栏内容仍由应用绘制 | 完成 CSD 控制与阴影绘制入口；A-22/B-17 窗口基础 |
+| B-67 | bidi 分析基础：引入 FriBidi（LGPL-2.1-or-later，系统动态链接）计算段落基方向、UTF-8 字节 level runs 与视觉 run 顺序；自动方向取首个强字符，无强字符默认 LTR；shaping/编辑集成后续 | 为双向文本显示与编辑提供 UAX #9 基础；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 

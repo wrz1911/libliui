@@ -90,6 +90,7 @@
   上限，内容变化自动失效；
 - [x] UAX #14 行断：libunibreak 断行机会替换 Painter 的启发式，按 grapheme
   cluster 边界取断点；
+- [x] bidi 级别/run 分析：FriBidi 基方向、level runs 与视觉 run 顺序；
 - [x] 内容测量第一批：text/multi-line/button 尺寸，预览按钮接入；
 - [x] 测量回调接入布局：`layout::MeasuredItem`、`flow_measured`、
   `grid_measured`，预览按钮行已改用；
@@ -118,7 +119,7 @@
 - [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
 - [ ] 菜单/popover/模态内部焦点导航模型统一等 UI 基础后续项；
 - [ ] 显式指针捕获/跨窗口拖拽、触控/数位板与拖放等输入后续项；
-- [ ] bidi 双向编辑；
+- [ ] bidi shaping/逐行视觉重排与双向编辑集成；
 - [ ] 运行时 scale 动态变化、多输出 DPI；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；

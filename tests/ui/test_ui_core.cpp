@@ -12,6 +12,7 @@
 #include "ui/shortcuts.hpp"
 #include "ui/text_edit.hpp"
 #include "ui/theme.hpp"
+#include "text/bidi.hpp"
 #include "text/icons.hpp"
 #include "text/grapheme.hpp"
 
@@ -143,6 +144,49 @@ int main() {
     check(libliui::text::grapheme::next(huge_cache, 0) == 1 &&
               libliui::text::grapheme::prev(huge_cache, huge_cache.size()) == huge_cache.size() - 1,
           "uncached huge text grapheme boundaries stay correct");
+    const auto ascii_bidi = libliui::text::bidi::analyze_line("abc");
+    check(ascii_bidi && ascii_bidi->base == libliui::text::bidi::Direction::ltr &&
+              ascii_bidi->runs.size() == 1 && ascii_bidi->runs[0].level == 0 &&
+              ascii_bidi->visual_order == std::vector<std::size_t>{0},
+          "bidi ascii line");
+    const auto hebrew_bidi =
+        libliui::text::bidi::analyze_line("\xD7\x90\xD7\x91\xD7\x92");
+    check(hebrew_bidi && hebrew_bidi->base == libliui::text::bidi::Direction::rtl &&
+              hebrew_bidi->runs.size() == 1 && hebrew_bidi->runs[0].level == 1 &&
+              hebrew_bidi->runs[0].begin == 0 && hebrew_bidi->runs[0].end == 6,
+          "bidi rtl line");
+    const std::string mixed_bidi = "abc \xD7\x90\xD7\x91\xD7\x92 123";
+    const auto mixed = libliui::text::bidi::analyze_line(mixed_bidi);
+    check(mixed && mixed->base == libliui::text::bidi::Direction::ltr &&
+              mixed->runs.size() == 3 && mixed->runs[0].begin == 0 &&
+              mixed->runs[0].end == 4 && mixed->runs[0].level == 0 &&
+              mixed->runs[1].begin == 4 && mixed->runs[1].end == 11 &&
+              mixed->runs[1].level == 1 && mixed->runs[2].begin == 11 &&
+              mixed->runs[2].end == 14 && mixed->runs[2].level == 2 &&
+              mixed->visual_order == std::vector<std::size_t>{0, 2, 1},
+          "bidi mixed ltr runs and visual order");
+    const std::string rtl_mixed = "\xD7\x90 123 \xD7\x91";
+    const auto rtl = libliui::text::bidi::analyze_line(rtl_mixed);
+    check(rtl && rtl->base == libliui::text::bidi::Direction::rtl &&
+              rtl->runs.size() == 3 && rtl->runs[0].begin == 0 &&
+              rtl->runs[0].end == 3 && rtl->runs[1].begin == 3 &&
+              rtl->runs[1].end == 6 && rtl->runs[1].level == 2 &&
+              rtl->runs[2].begin == 6 && rtl->runs[2].end == 9 &&
+              rtl->visual_order == std::vector<std::size_t>{2, 1, 0},
+          "bidi mixed rtl runs and visual order");
+    const auto neutral = libliui::text::bidi::analyze_line("123");
+    check(neutral && neutral->base == libliui::text::bidi::Direction::ltr &&
+              neutral->runs.size() == 1 && neutral->runs[0].level == 0,
+          "bidi neutral base direction defaults to ltr");
+    const auto forced_rtl =
+        libliui::text::bidi::analyze_line("abc", libliui::text::bidi::BaseDirection::rtl);
+    check(forced_rtl && forced_rtl->base == libliui::text::bidi::Direction::rtl &&
+              forced_rtl->runs.size() == 1 && forced_rtl->runs[0].level == 2,
+          "bidi forced base direction");
+    const auto empty_bidi = libliui::text::bidi::analyze_line("");
+    check(empty_bidi && empty_bidi->base == libliui::text::bidi::Direction::ltr &&
+              empty_bidi->runs.empty() && empty_bidi->visual_order.empty(),
+          "bidi empty line");
     std::string word_text = "a\xCC\x81" " b";
     TextEdit word_edit;
     word_edit.select_word(word_text, 0);

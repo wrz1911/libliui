@@ -83,6 +83,8 @@
 - 文本 grapheme 分段与行断使用系统 libunibreak 7（UAX #29 / UAX #14，
   zlib/libpng 许可，
   见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)）；
+- Unicode 双向级别分析使用系统 FriBidi（LGPL-2.1-or-later，动态链接），
+  许可证副本见 [`licenses/fribidi-LGPL-2.1-or-later.txt`](licenses/fribidi-LGPL-2.1-or-later.txt)；
 - 本项目用 systemd `sd-event` 重写的事件循环；
 - 链接进公开 `libliui_core`，不导出内部符号；
 - 即时模式 UI 栈（`src/ui/detail`）已作为内部静态目标 `libliui_ui_internal`
@@ -168,7 +170,7 @@
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
   鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；
   线程局部单条 grapheme 缓存（小文本精确比较，大文本 128 位指纹 + 边界
-  数量上限）；
+  数量上限）；bidi 级别/run 分析使用系统 FriBidi（UAX #9）；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

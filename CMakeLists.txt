@@ -77,6 +77,7 @@ pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
 pkg_check_modules(UNIBREAK REQUIRED IMPORTED_TARGET libunibreak>=7.0)
+pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi>=1.0)
 pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(VULKAN REQUIRED IMPORTED_TARGET vulkan)
 
@@ -157,6 +158,7 @@ set(LIBLIUI_CORE_INTERNAL_SOURCES
     src/core/detail/gfx/image_support.cpp
     src/core/detail/gfx/renderer.cpp
     src/core/detail/text/atlas.cpp
+    src/core/detail/text/bidi.cpp
     src/core/detail/text/fonts.cpp
     src/core/detail/text/grapheme.cpp
     src/core/detail/text/icons.cpp
@@ -192,6 +194,7 @@ target_link_libraries(libliui_core_internal_objects
         PkgConfig::FREETYPE
         PkgConfig::HARFBUZZ
         PkgConfig::UNIBREAK
+        PkgConfig::FRIBIDI
         PkgConfig::FONTCONFIG
         PkgConfig::VULKAN
         libliui_nanosvg
@@ -227,6 +230,7 @@ target_link_libraries(libliui_core_internal
         PkgConfig::FREETYPE
         PkgConfig::HARFBUZZ
         PkgConfig::UNIBREAK
+        PkgConfig::FRIBIDI
         PkgConfig::FONTCONFIG
         PkgConfig::VULKAN
         libliui_nanosvg
@@ -283,6 +287,7 @@ if(LIBLIUI_BUILD_STATIC)
             PkgConfig::FREETYPE
             PkgConfig::HARFBUZZ
             PkgConfig::UNIBREAK
+            PkgConfig::FRIBIDI
             PkgConfig::FONTCONFIG
             PkgConfig::VULKAN
             Threads::Threads)

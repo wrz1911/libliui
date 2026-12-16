@@ -62,6 +62,13 @@ Drew DeVault（2017），其许可文本副本见
 MIT 许可发布，见 [`LICENSE`](LICENSE)。导入文件保留各自原许可，不因本项目
 MIT 许可而改变。
 
+## FriBidi
+
+Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/fribidi)
+（1.0.18+），LGPL-2.1-or-later，Copyright (C) 2004 Sharif FarsiWeb, Inc. 等。
+核心只链接系统动态库，不复制其源码；许可证文本副本见
+[`licenses/fribidi-LGPL-2.1-or-later.txt`](licenses/fribidi-LGPL-2.1-or-later.txt)。
+
 ## 当前构建/运行依赖（截至 2026-12-16）
 
 内部实现链接以下系统库（未静态复制其源码）：
@@ -73,6 +80,7 @@ MIT 许可而改变。
 | libfreetype | `freetype2` | FTL OR GPL-2.0-or-later |
 | libharfbuzz | `harfbuzz` | MIT |
 | libunibreak | `libunibreak` | custom:zlib/libpng（见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)） |
+| libfribidi | `fribidi` | LGPL-2.1-or-later（见 [`licenses/fribidi-LGPL-2.1-or-later.txt`](licenses/fribidi-LGPL-2.1-or-later.txt)） |
 | libfontconfig | `fontconfig` | HPND AND Unicode-DFS-2016 |
 | libvulkan | `vulkan-icd-loader` | Apache-2.0 |
 | libsystemd | `systemd-libs` | LGPL-2.1-or-later、CC0-1.0、GPL-2.0-or-later WITH Linux-syscall-note |

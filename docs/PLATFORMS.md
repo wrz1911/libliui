@@ -21,6 +21,7 @@ Linux 目标不是“尽量兼容各种旧桌面”，而是直接采用当前 W
 | 构建 | CMake 4.x、Ninja、LLD |
 | 渲染 | Vulkan |
 | Unicode 分段 | libunibreak 7.0+（grapheme/UAX #29、行断/UAX #14） |
+| Unicode 双向 | FriBidi 1.0.18+（UAX #9 级别分析） |
 
 系统不保留旧发行版、旧 glibc 或旧编译器的兼容承诺。GCC 不是支持的编译基线；
 MSVC 不是任何平台的基线。
