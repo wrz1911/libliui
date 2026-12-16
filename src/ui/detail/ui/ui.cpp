@@ -1271,7 +1271,7 @@ namespace libliui::ui {
                 p_->shadow({panel.x, panel.y + 12, panel.w, panel.h}, t.radius_l() + 4, 56, t.shadow);
                 p_->shadow({panel.x, panel.y + 2, panel.w, panel.h}, t.radius_l() + 4, 4, t.shadow.with_alpha(0.45f));
                 p_->rect(panel, t.elevated, t.radius_l() + 4, t.surface_edge(1.3f), 1);
-                if (icon_button(id("modal-close"), {inner.right() - 30, inner.y, 30, 30}, "x", 16, false, "Close")) {
+                if (icon_button(id("modal-close"), {inner.right() - 30, inner.y, 30, 30}, "x", 16, false, translate("Close"))) {
                     close_modal();
                 }
                 body(*this, inner);
@@ -1338,10 +1338,11 @@ namespace libliui::ui {
                                          {.max_lines = 3, .line_height = 22.0f, .balanced = true});
                        const size_t shown = static_cast<size_t>(std::max(block.lines, 1));
                        u.resize_modal(400, 48 + 44 + static_cast<float>(shown) * 22 + 28 + control::large);
-                       const float ok_w = std::max(96.f, u.button_width(action, !icon.empty())), cancel_w = std::max(84.f, u.button_width("Cancel"));
+                       const std::string cancel_label = u.translate("Cancel");
+                       const float ok_w = std::max(96.f, u.button_width(action, !icon.empty())), cancel_w = std::max(84.f, u.button_width(cancel_label));
                        const Rect ok{r.right() - ok_w, r.bottom() - control::large, ok_w, control::large};
                        const Rect cancel{ok.x - cancel_w - 8, ok.y, cancel_w, ok.h};
-                       const bool cancel_clicked = u.button(u.id("confirm-cancel"), cancel, "Cancel", ButtonKind::ghost);
+                       const bool cancel_clicked = u.button(u.id("confirm-cancel"), cancel, cancel_label, ButtonKind::ghost);
                        const bool ok_clicked = u.button(u.id("confirm-ok"), ok, action, ButtonKind::danger, icon);
                        if (focus_visible && t.focus_ring_width > 0.0f) {
                            const Rect target = focused_btn == 0 ? cancel : ok;

@@ -172,11 +172,14 @@
 - `ui.graphics`（Wayland + Vulkan）：离屏渲染固定 640×360 UI 场景（控件、
   文本、图标、渐变、裁剪、圆弧、阴影、卡片），生成 32×18 分块平均 RGB
   签名并与基线比较；无 Wayland 时打印 SKIP；
+- `ui.localization`（无需 GPU）：`Ui::translate` 无翻译器回退、翻译替换、
+  空串回退、异常回退与 clear；溢出 tabs 请求 `More`，确认模态请求
+  `Close`/`Cancel`，应用提供的 action label 不被自动翻译；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（15 项）；静态选项用
+  `ctest --preset dev`（16 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（17 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（18 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`，并由 `core.abi_symbols`
   自动对比基线；公共 C 头声明与结构体布局由 `core.abi_headers` 对比。
@@ -277,7 +280,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 17/17 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 18/18 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 
@@ -337,7 +340,7 @@ SettingChanged；执行
 实测输出：`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 ->
 800, columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本退出 0。该测试没有
 注册进 CTest，因为需要 KWin 虚拟会话和外部 scale 变更；普通 CTest 仍保持
-15/17 项。
+16/18 项。
 
 ## 16. 自动图形回归（2026-12-16）
 
@@ -379,3 +382,13 @@ columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本最终输出
 `multi_output_dpi: passed (Virtual-0 1.0x -> Virtual-1 1.5x)`。该测试依赖
 KWin 的默认初始输出为 Virtual-0、输出名为 `Virtual-0`/`Virtual-1` 以及
 KWin scripting 接口；不注册进 CTest。
+
+## 18. UI 文案翻译钩子（2026-12-16）
+
+`ui.localization` 验证 `Ui::set_translator` / `translate` / `clear_translator`：
+没有翻译器时返回原键；翻译器返回非空 `std::string` 时替换；返回空串或抛出
+异常时回退原键；`clear_translator` 后恢复回退。测试还记录内置文案请求：
+窄宽溢出 tabs 会通过翻译器请求 `More`，确认模态通过翻译器请求 `Close` 与
+`Cancel`，而应用传入的 action label（例如 `Confirm`）不会自动翻译。应用
+仍负责 locale 选择、消息目录加载、复数与格式化；这些与公开 UI API 的暴露
+留作完整本地化基础。

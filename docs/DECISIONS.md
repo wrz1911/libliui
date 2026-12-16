@@ -119,6 +119,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-75 | 自动图形回归：Wayland/Vulkan 离屏渲染固定 640×360 UI 场景，32×18 块平均 RGB 签名与基线逐通道容差 3 比较；无 Wayland 时 SKIP，KWin 脚本可运行或更新基线 | 像素级捕获布局/文字/图元回归，替代仅结构快照；A-22/B-17 图形工程基础 |
 | B-76 | 指针/焦点/模态状态表：模态与菜单 open/close 取消 active 按压；菜单/模态/弹层/禁用的指针键盘路由与焦点保存恢复集中记录到 docs/INPUT-STATE.md，ui.focus 补取消按压断言 | 关闭“点击、焦点、指针模态状态表”待办，避免覆盖层切换后残留按压；A-22/B-17 输入基础 |
 | B-77 | 多输出 DPI 集成测试：KWin `--output-count 2` + 每输出 scale，KWin scripting API 的 `workspace.sendClientToScreen` 把全屏窗口移动到另一 DPI 输出；验证 scale/逻辑宽度/布局列数/图集高度更新 | 验证跨输出 DPI 的窗口状态与重新渲染链路；A-22/B-17 HiDPI 基础 |
+| B-78 | UI 文案翻译钩子：Ui 可注入 translator；translate 对无翻译器/空译/异常回退原键；内置 More/Close/Cancel 接入，应用 action/title 不自动翻译；locale/catalog/plural/format 留待公开 UI | 提供不依赖隐式 locale 的本地化基础，同时不提前冻结公开 UI API；A-22/B-17 工程基础 |
 
 ## 3. 继承自 Lyren
 

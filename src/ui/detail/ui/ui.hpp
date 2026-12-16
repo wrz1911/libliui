@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "ui/motion.hpp"
@@ -172,6 +173,28 @@ namespace libliui::ui {
             const Theme &old = *theme_;
             theme_ = &t;
             return old;
+        }
+        using Translator = std::function<std::string(std::string_view)>;
+        void set_translator(Translator translator) {
+            translator_ = std::move(translator);
+        }
+        void clear_translator() {
+            translator_ = nullptr;
+        }
+        // Empty translations and translator exceptions fall back to the key.
+        std::string translate(std::string_view key) const {
+            if (!translator_) {
+                return std::string(key);
+            }
+            try {
+                std::string translated = translator_(key);
+                if (!translated.empty()) {
+                    return translated;
+                }
+            } catch (...) {
+                // A translator failure must not break a frame.
+            }
+            return std::string(key);
         }
         double now = 0;
         float width = 0, height = 0;
@@ -563,6 +586,7 @@ namespace libliui::ui {
 
         Painter *p_ = nullptr;
         const Theme *theme_ = nullptr;
+        std::function<std::string(std::string_view)> translator_;
         FrameInput *in_ = nullptr;
         std::vector<Id> ids_{0xcbf29ce484222325ull};
         std::vector<Rect> clips_;

@@ -399,7 +399,7 @@ namespace libliui::ui {
 
         if (has_more) {
             const Rect more_r{more_x, r.y + (r.h - more_w) / 2, more_w, more_w};
-            if (icon_button(sub_id(id, 0x300), more_r, "ellipsis", 16, false, "More")) {
+            if (icon_button(sub_id(id, 0x300), more_r, "ellipsis", 16, false, translate("More"))) {
                 std::vector<MenuItem> items;
                 items.reserve(n - shown.size());
                 for (size_t i = 0; i < n; ++i) {

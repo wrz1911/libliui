@@ -442,6 +442,12 @@
   1.5x，脚本把现有全屏 runtime-scale 测试窗口从 Virtual-0 移到 Virtual-1，
   实测 scale 1.0→1.5、逻辑宽度 1200→800、网格列 2→1、字形图集高度
   14→21；脚本退出 0。测试依赖默认输出放置/命名，不注册进 CTest。
+- 2026-12-16：UI 文案翻译钩子：Ui 新增 set_translator/clear_translator/
+  translate；翻译器返回非空字符串时替换，空串或异常回退原键；内置
+  More（tabs 溢出按钮）、Close（模态关闭）与 Cancel（confirm 取消）接入；
+  应用传入的 action/title 不自动翻译。新增 ui.localization 测试覆盖回退、
+  异常、clear、tabs/confirm 请求键；locale、消息目录、复数/格式化与公开
+  UI 暴露留待完整本地化基础。CTest 现在 dev 16 项、static 18 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

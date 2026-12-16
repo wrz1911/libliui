@@ -355,7 +355,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    主题中可区分；`high_contrast_theme` 增强次级文字、边框、焦点环和细线
    alpha，portal `contrast=1` 时由预览启动读取与 SettingChanged 热切换应用。
 6. **文本与国际化**：CJK 换行、省略号、裁剪与键盘编辑；布局不以假定的
-   字符宽度定位。
+   字符宽度定位；`Ui::set_translator` / `translate` 提供应用注入的文案翻译
+   钩子，内置 `More`/`Close`/`Cancel` 接入，空译与异常回退原键；完整
+   locale/消息目录/复数/格式化留给后续公开 UI 边界。
 7. **确定性测试**：逻辑布局无 GPU、可在 headless 下运行；真实 Wayland/
    HiDPI/输入测试可重复。
 8. **调试能力**：重叠/溢出检测、`Ui::debug_layout`/`Ui::debug_scroll`

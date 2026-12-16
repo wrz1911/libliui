@@ -157,7 +157,9 @@
   以 32×18 分块 RGB 签名对比 `expected_graphic_signature.txt`（每通道
   容差 3）；`ui.graphics` 无 Wayland 时跳过，支持 PPM 导出与
   `tests/integration/graphic_regression.sh --update`；
-- [ ] 通用本地化基础；
+- [x] UI 文案翻译钩子：`Ui::set_translator` / `clear_translator` / `translate`，
+  空译与翻译异常回退原键；内置 `More`、`Close`、`Cancel` 文案接入；
+- [ ] 完整本地化基础：locale、消息目录、复数/格式化以及随公开 UI API 暴露；
 - [ ] 图标/图片/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [ ] 静态链接扩展到未来公开的 UI target（仍按 target 可选，不强制全部静态）。
 

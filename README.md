@@ -101,7 +101,8 @@
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
 - 尚未完成：菜单/popover/模态内部焦点导航模型统一、
-  `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
+  `libliui_ui` 公开 API/ABI、完整本地化基础（locale/消息目录/复数/格式化）、
+  可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 
