@@ -387,7 +387,9 @@ namespace libliui::ui {
             focus = id;
             box.blink = now;
             size_t at = hit(it.px);
-            if (it.double_clicked) {
+            if (it.click_count >= 3) {
+                box.edit.select_all(text);
+            } else if (it.click_count >= 2 || it.double_clicked) {
                 if (secret) {
                     box.edit.select_all(text);
                 } else {
@@ -536,7 +538,17 @@ namespace libliui::ui {
             box.blink = now;
             box.preferred_x = -1;
             size_t at = hit(it.px, it.py);
-            if (it.double_clicked) {
+            if (it.click_count >= 3) {
+                const auto &lines = edit_lines(box, text, st.size, inner.w);
+                if (!lines.empty()) {
+                    const size_t row = static_cast<size_t>(
+                        std::clamp(std::floor((it.py - inner.y + box.scroll_y) / line_h), 0.f,
+                                   static_cast<float>(lines.size() - 1)));
+                    box.edit.anchor = lines[row].from;
+                    box.edit.cursor = lines[row].to;
+                }
+                box.line_end = false;
+            } else if (it.click_count >= 2 || it.double_clicked) {
                 box.edit.select_word(text, at);
                 box.line_end = false;
             } else {

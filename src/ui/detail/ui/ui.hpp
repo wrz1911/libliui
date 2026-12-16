@@ -67,6 +67,7 @@ namespace libliui::ui {
         uint32_t button;
         bool press;
         bool double_click = false; // platform-supplied; Ui also detects left-button double clicks
+        uint32_t click_count = 0;  // optional platform-supplied click count; Ui fills it for left clicks
         bool consumed = false;
         uint32_t mods = 0;
     };
@@ -123,6 +124,7 @@ namespace libliui::ui {
         bool released = false; // released after pressing it, even outside its bounds
         bool clicked = false;  // released over it
         bool double_clicked = false;
+        uint32_t click_count = 0; // number of consecutive left clicks ending at this press
         bool right_clicked = false;
         float px = 0, py = 0;         // press position, or the pointer when there was no press
         float drag_x = 0, drag_y = 0; // ends at the actual release, even if the pointer has moved on
@@ -505,6 +507,7 @@ namespace libliui::ui {
         Id active_ = 0, pressed_id_ = 0, prev_focus_ = 0;
         double last_click_time_ = -std::numeric_limits<double>::infinity();
         float last_click_x_ = 0, last_click_y_ = 0;
+        uint32_t last_click_count_ = 0;
         struct Focusable {
             Id id = 0;
             Rect rect;

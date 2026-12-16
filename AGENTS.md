@@ -116,6 +116,9 @@
   文本控件双击选词路径变为可达；`ui.input` 测试覆盖点击时间/位置与右键。
   仍缺 click count/triple click、指针捕获/拖拽越界、触控、公开输入 click
   count；ctest 8/8。
+- 2026-12-16：输入状态增加 click_count（1–3，超时/远距离重置）与三击语义：
+  单行文本框全选，多行文本域选择当前显示行；平台 click count/double_click
+  保留。ui.input 补计数用例；仍缺指针捕获/拖拽越界、触控/拖放和段落选择。
 - 2026-12-16：接入 libunibreak 7（zlib/libpng）的 UAX #29 grapheme 分段；
   新增 `text::grapheme::next/prev`，TextEdit 左右/Backspace/Delete 按 grapheme
   边界；测试覆盖组合音标、ZWJ 家庭、区域指示符、CRLF。依赖已登记 CMake/

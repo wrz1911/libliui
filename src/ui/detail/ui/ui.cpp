@@ -190,9 +190,20 @@ namespace libliui::ui {
             const float dy = action.y - last_click_y_;
             const bool near = dx * dx + dy * dy <= double_click_distance * double_click_distance;
             const bool in_time = now >= last_click_time_ && now - last_click_time_ <= double_click_interval;
+            uint32_t count = 1;
             if (near && in_time) {
+                count = std::min(3u, last_click_count_ + 1);
+            }
+            if (action.click_count != 0) {
+                count = action.click_count;
+            } else if (action.double_click) {
+                count = std::max(count, 2u);
+            }
+            if (count >= 2) {
                 action.double_click = true;
             }
+            action.click_count = count;
+            last_click_count_ = count;
             last_click_time_ = now;
             last_click_x_ = action.x;
             last_click_y_ = action.y;
@@ -399,6 +410,7 @@ namespace libliui::ui {
                 if (a.button == BTN_LEFT) {
                     it.pressed = true;
                     it.double_clicked |= a.double_click;
+                    it.click_count = std::max(it.click_count, a.click_count > 0 ? a.click_count : 1u);
                     active_ = pressed_id_ = id;
                 } else if (a.button == BTN_RIGHT) {
                     it.right_clicked = true;
@@ -420,6 +432,7 @@ namespace libliui::ui {
             it.pressed = true;
             it.released = true;
             it.clicked = true;
+            it.click_count = 1;
             activate_pending_ = false;
             consumed_ = redraw_ = true;
         }
