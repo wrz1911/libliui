@@ -94,7 +94,7 @@
 - [x] 窗口图标名称：公开 set_icon_name，KWin 确认 xdg-toplevel-icon 请求；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比对共享核心导出符号；
 - [ ] 公开 core 的 UI Canvas 能力；
-- [ ] 浮层焦点陷阱、文本溢出/省略号、布局调试等 UI 基础后续项；
+- [ ] 浮层焦点陷阱、布局调试等 UI 基础后续项；
 - [ ] 指针捕获/拖拽越界与取消、触控与拖放等输入后续项；
 - [ ] bidi 双向编辑、超长文本 grapheme 缓存；
 - [ ] 运行时 scale 动态变化、多输出 DPI、像素图标与 CSD 外观控制；

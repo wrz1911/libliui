@@ -9,6 +9,7 @@
 #include <inplace_vector>
 #include <numbers>
 #include <ranges>
+#include <string>
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -566,6 +567,45 @@ namespace libliui::ui {
 
     void Ui::label(Rect r, std::string_view s, const TextStyle &style, Align align) {
         p_->text_in(r, s, style, align);
+    }
+
+    TextBlockResult Ui::label_block(Rect r, std::string_view s, const TextStyle &style,
+                                    TextBlockOptions options) {
+        TextBlockResult result;
+        if (s.empty() || r.w <= 0.0f || r.h <= 0.0f) {
+            return result;
+        }
+        const float line_height =
+            options.line_height > 0.0f ? options.line_height : measure::line_box(*p_, style);
+        if (line_height <= 0.0f) {
+            return result;
+        }
+        const int height_lines =
+            std::max(0, static_cast<int>(std::floor((r.h + 0.01f) / line_height)));
+        if (height_lines <= 0) {
+            return result;
+        }
+        const int limit =
+            options.max_lines > 0 ? std::min(options.max_lines, height_lines) : height_lines;
+        if (limit <= 0) {
+            return result;
+        }
+        std::vector<std::string_view> lines;
+        p_->wrap_lines_into(lines, s, style, r.w, options.balanced);
+        result.lines = std::min(static_cast<int>(lines.size()), limit);
+        result.truncated = static_cast<int>(lines.size()) > result.lines;
+        std::string last_line;
+        for (int i = 0; i < result.lines; ++i) {
+            std::string_view text = lines[static_cast<std::size_t>(i)];
+            if (result.truncated && i + 1 == result.lines) {
+                last_line.assign(text);
+                last_line += "\xE2\x80\xA6";
+                text = last_line;
+            }
+            p_->text_in({r.x, r.y + static_cast<float>(i) * line_height, r.w, line_height}, text,
+                        style, options.align);
+        }
+        return result;
     }
 
 } // namespace libliui::ui

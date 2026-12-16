@@ -117,6 +117,17 @@ namespace libliui::ui {
         danger // primary, for what cannot be undone
     };
 
+    struct TextBlockOptions {
+        int max_lines = 0;
+        float line_height = 0.0f;
+        Align align = Align::left;
+        bool balanced = false;
+    };
+    struct TextBlockResult {
+        int lines = 0;
+        bool truncated = false;
+    };
+
     struct Interaction {
         bool hovered = false;
         bool pressed = false;  // left press landed on it this frame
@@ -341,6 +352,10 @@ namespace libliui::ui {
         // A placeholder for content on its way: all skeletons share one sheen sweeping across the window.
         void skeleton(Rect r, float radius);
         void label(Rect r, std::string_view s, const TextStyle &style, Align align = Align::left);
+        // Wrapped text block constrained by r. Overflows are marked with an
+        // ellipsis on the last visible line. lines is the visible line count.
+        TextBlockResult label_block(Rect r, std::string_view s, const TextStyle &style,
+                                    TextBlockOptions options = {});
 
         // Scrollable viewport: draw the content shifted up by the returned offset, then call end_scroll(), which
         // draws the scrollbar. Wheel scrolling is smoothed, touchpad scrolling keeps its momentum.

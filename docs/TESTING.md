@@ -121,7 +121,8 @@
 - `ui.measure`（无需 GPU）：空文本、字号缩放、CJK 可测量、换行行数与高度、
   显式换行、按钮/芯片/图标按钮尺寸、文本域按显式行/换行/CJK 的测量、
   toggle/slider/tabs/segmented 默认尺寸、text_box 内容/图标/清空/快捷键/
-  secret 宽度、UAX #14 连字符断行、主题行高与 padding token；
+  secret 宽度、UAX #14 连字符断行、多行 label 的可见行/省略号/高度截断、
+  主题行高与 padding token；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
   完全裁剪项跳过、部分裁剪焦点环的 clip 规则、模态打开清焦点与关闭恢复、

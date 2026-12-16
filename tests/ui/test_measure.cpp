@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "text/fonts.hpp"
@@ -168,6 +169,23 @@ int main() {
               near(ui.measure_segmented(tab_labels, 34.0f, true).width, proportional.width) &&
               near(ui.measure_text_box("Hello", "", "", "", false, 40.0f).width, text_field.width),
           "ui control measurement wrappers");
+
+    painter.begin(1.0f, 0.0f, 0.0f);
+    painter.record(true);
+    Ui text_block_ui;
+    FrameInput text_block_input;
+    text_block_ui.begin(painter, theme, 400.0f, 300.0f, 0.2, text_block_input);
+    const std::string long_text =
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+    const TextBlockResult block =
+        text_block_ui.label_block(Rect{0, 0, 120, 60}, long_text, body,
+                                  {.max_lines = 2, .line_height = 20.0f});
+    check(block.lines == 2 && block.truncated, "label block reports truncation");
+    check(painter.runs().size() == 2, "label block draws only visible lines");
+    check(painter.runs().back().text.ends_with("…"), "label block ellipsizes last line");
+    const TextBlockResult height_block =
+        text_block_ui.label_block(Rect{0, 0, 120, 41}, long_text, body, {.line_height = 20.0f});
+    check(height_block.lines == 2 && height_block.truncated, "label block clamps to height");
 
     if (failures != 0) {
         return 1;

@@ -257,6 +257,10 @@
   libliui_core 的 30 个导出符号，check_abi_symbols.cmake 用
   `nm -D --defined-only` 生成排序列表并精确比较，新增/缺失/意外导出均失败；
   负例（删一项）已验证会失败。ctest 11/11，static 13/13。
+- 2026-12-16：多行标签省略：新增 Ui::label_block（TextBlockOptions/
+  TextBlockResult），按 rect 高宽与 max_lines 计算可见行，超出时末行追加
+  省略号并返回可见行数/截断；confirm 详情改用它并根据可见行数调整模态高度。
+  ui.measure 通过 Painter record 验证两行、末行省略与高度限制。ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

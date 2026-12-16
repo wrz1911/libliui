@@ -134,6 +134,10 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   TextEdit 的左右移动/删除、grapheme floor/ceil 与选词扩展、逻辑段落选择；
 - 每个线程保留一条最近文本的 grapheme 边界缓存（最多 64 KiB）；内容相同
   直接复用，内容变化或不同文本会重新分段，超长文本不保留内容副本；
+- `Ui::label_block` 绘制多行文本时按 rect 宽高或 `max_lines` 限制可见行，
+  超过时在最后一行末尾追加省略号，并返回可见行数与是否截断；确认模态的
+  详情面板使用它并根据可见行数调整模态高度，单行 `label` 继续沿用原有
+  省略规则；
 - libunibreak 的版本、Arch 包与 zlib/libpng 许可证已登记到 CMake、NOTICE、
   平台基线文档和 `licenses/unibreak-zlib.txt`。
 
@@ -242,7 +246,6 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 - 容器查询/breakpoint 语义；
 - 触发式 44×44 命中目标等更宽触控策略尚未参数化；焦点环/键盘导航接入控件层；
-- 文本省略规则与多行内容自适应尺寸、布局联动；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
 ## 9. 自适应 / 响应式
