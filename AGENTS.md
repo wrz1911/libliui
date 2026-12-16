@@ -1019,6 +1019,12 @@
   `libliui_ui_number_input_measure`/`draw` 与 C++26 `NumberInputDesc`；
   减/加按钮、value/min/max/step/decimals/suffix、hover/focused/disabled
   与边界禁用；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：可选远端 media provider 模块 `libliui_media_net`：新增
+  `include/libliui/media/net.h`/`.hpp`，C ABI `libliui_media_net_search`/
+  `result_message` 与 C++26 `RemoteProviderQuery`；基于 libliui_net 的
+  同步 HTTP(S) JSON `tracks` 搜索、percent-encoded `q`、headers、回调
+  轨道、malformed/非 2xx 错误；共享/静态 target、pkg-config、ABI 头/符号
+  基线与媒体预设；无账号存储或重试。
 - 2026-12-17：公开 UI TreeView 绘制子集：新增
   `include/libliui/ui/tree_view.h`/`.hpp`，C ABI
   `libliui_ui_tree_view_measure`/`draw` 与 C++26 `TreeViewDesc`；

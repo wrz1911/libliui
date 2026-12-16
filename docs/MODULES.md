@@ -27,7 +27,7 @@
 | `libliui_media_audio_decode` | 音频文件解码（当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_output` | 拉取回调式 float32 音频输出 | 依赖系统 PipeWire；支持静态归档 |
 | `libliui_media_player` | 队列/当前项/进度/repeat 状态机（无音频输出） | 依赖 media_core；支持静态归档 |
-| `libliui_media_net` | HTTP、账号和网络基础 | 可选；不进入 core |
+| `libliui_media_net` | 远端 provider JSON 搜索（基于 libcurl/net） | 依赖 media_core/net；可选；不进入 core；支持静态归档 |
 | `libliui_media_providers` | 本地 provider 搜索（基于 media_local） | 依赖 media_core/media_local；保留在可选模块；支持静态归档 |
 | `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
 | `libliui_media_ui` | NowPlaying 卡片（公开 UI Label/Progress/Canvas） | 依赖 `libliui_ui`；不进入 GUI 核心；支持静态归档 |
@@ -55,6 +55,7 @@ option(LIBLIUI_BUILD_MEDIA_LOCAL "Build optional TagLib local media scanner modu
 option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build optional PipeWire audio output module" OFF)
 option(LIBLIUI_BUILD_MEDIA_UI "Build optional media UI components module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PROVIDERS "Build optional local media provider module" OFF)
+option(LIBLIUI_BUILD_MEDIA_NET "Build optional remote media provider module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (requires tyme)" OFF)
 ```
 
@@ -70,8 +71,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_net` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local` + `libliui_media_audio_output` + `libliui_media_ui` + `libliui_media_providers` + `libliui_media_net`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net` |
 | `calendar` | `libliui_core` + `libliui_ui` + `libliui_ui_calendar`（共享；需要 tyme CMake 包） |
 | `calendar-static` | `calendar` 预设并同时构建共享/静态 `core`、`ui`、`ui_calendar` |
 | `everything` | 全部可选模块 |
@@ -277,7 +278,27 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 测试：`media.providers`/`media.static_providers`、
   `media.providers.abi_symbols`/`media.providers.abi_headers`。
 
-### 5.11 `libliui_ui_calendar`（传统历法/黄历桥接）
+### 5.11 `libliui_media_net`（远端 provider 搜索）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_NET`（默认 `OFF`，要求
+  `LIBLIUI_BUILD_MEDIA=ON` 且 `LIBLIUI_BUILD_NET=ON`）；目标
+  `libliui_media_net`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_media_net_static`；
+- 公共边界：`include/libliui/media/net.h`/`net.hpp`，C ABI
+  `libliui_media_net_search`/`result_message` 与 C++26
+  `RemoteProviderQuery`/`search_remote_provider`；
+- 语义：GET `endpoint`，非空 query 以 percent-encoded `q` 参数追加；可选
+  headers 交给 libliui_net；响应为
+  `{"tracks":[{"title":"...","artist":"...","uri":"...","duration_ms":123}]}`，
+  title/uri 非空、artist 可空、duration_ms 可空；回调字符串借用；HTTP
+  非 2xx 或 malformed JSON 返回 `PLATFORM`；不做账号存储/重试/分页；
+- 依赖：`libliui_media_core` + `libliui_net`；共享与静态 target；静态归档
+  仍要求 libcurl 等系统动态依赖；
+- 测试：`media.net`/`media.static_net`、
+  `media.net.abi_symbols`/`media.net.abi_headers`；预设
+  `media`/`media-static` 同时开启 net 模块。
+
+### 5.12 `libliui_ui_calendar`（传统历法/黄历桥接）
 
 - 构建开关：`LIBLIUI_BUILD_UI_CALENDAR`（默认 `OFF`）；目标
   `libliui_ui_calendar`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供

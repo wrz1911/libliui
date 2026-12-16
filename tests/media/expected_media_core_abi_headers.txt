@@ -6,6 +6,7 @@ headers:
   libliui/media/core.h
   libliui/media/export.h
   libliui/media/local.h
+  libliui/media/net.h
   libliui/media/player.h
   libliui/media/providers.h
   libliui/media/ui.h
@@ -69,10 +70,29 @@ header libliui/media/core.h
   function libliui_media_core_session_seek : libliui_result (libliui_media_core_session *, uint32_t)
   function libliui_media_core_session_set_track : libliui_result (libliui_media_core_session *, const libliui_media_core_track *)
   function libliui_media_core_session_stop : libliui_result (libliui_media_core_session *)
+header libliui/media/export.h
+  macro LIBLIUI_MEDIA_NET_API = __attribute__((visibility("default")))
+  macro LIBLIUI_MEDIA_NET_API = __declspec(dllexport)
+  macro LIBLIUI_MEDIA_NET_API = __declspec(dllimport)
 header libliui/media/local.h
   typedef libliui_media_local_track_fn = void (*)(void *, const char *, uint32_t, const libliui_media_core_track *)
   function libliui_media_local_result_message : const char *(libliui_result)
   function libliui_media_local_scan : libliui_result (const char *, uint32_t, _Bool, libliui_media_local_track_fn, void *)
+header libliui/media/net.h
+  struct libliui_media_net_query size=64 align=8
+    field struct_size : uint32_t @byte=0
+    field endpoint : const char * @byte=8
+    field endpoint_length : uint32_t @byte=16
+    field query : const char * @byte=24
+    field query_length : uint32_t @byte=32
+    field headers : const char * @byte=40
+    field headers_length : uint32_t @byte=48
+    field timeout_ms : uint32_t @byte=52
+    field follow_redirects : _Bool @byte=56
+  typedef libliui_media_net_query = struct libliui_media_net_query
+  typedef libliui_media_net_track_fn = void (*)(void *, const libliui_media_core_track *)
+  function libliui_media_net_result_message : const char *(libliui_result)
+  function libliui_media_net_search : libliui_result (const libliui_media_net_query *, libliui_media_net_track_fn, void *)
 header libliui/media/player.h
   enum libliui_media_player_repeat underlying=unsigned int size=4 align=4
     LIBLIUI_MEDIA_PLAYER_REPEAT_OFF = 0

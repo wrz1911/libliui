@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_net
+Description: libliui optional remote media provider module
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core libliui_net
+Libs: -L${libdir} -llibliui_media_net
+Cflags: -I${includedir}

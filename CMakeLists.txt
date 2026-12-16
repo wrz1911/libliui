@@ -65,6 +65,7 @@ option(LIBLIUI_BUILD_MEDIA_LOCAL "Build the optional TagLib local media scanner 
 option(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT "Build the optional PipeWire audio output module" OFF)
 option(LIBLIUI_BUILD_MEDIA_UI "Build the optional media UI components module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PROVIDERS "Build the optional local media provider module" OFF)
+option(LIBLIUI_BUILD_MEDIA_NET "Build the optional remote media provider module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
 add_compile_options(
@@ -115,6 +116,12 @@ if(LIBLIUI_BUILD_MEDIA_LOCAL AND NOT LIBLIUI_BUILD_MEDIA)
 endif()
 if(LIBLIUI_BUILD_MEDIA_PROVIDERS AND NOT LIBLIUI_BUILD_MEDIA_LOCAL)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_PROVIDERS requires LIBLIUI_BUILD_MEDIA_LOCAL")
+endif()
+if(LIBLIUI_BUILD_MEDIA_NET AND NOT LIBLIUI_BUILD_MEDIA)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_NET requires LIBLIUI_BUILD_MEDIA")
+endif()
+if(LIBLIUI_BUILD_MEDIA_NET AND NOT LIBLIUI_BUILD_NET)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_NET requires LIBLIUI_BUILD_NET")
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     find_package(tyme CONFIG REQUIRED)
@@ -897,6 +904,52 @@ if(LIBLIUI_BUILD_MEDIA_PROVIDERS)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_NET)
+    add_library(libliui_media_net SHARED src/media/net.cpp)
+    add_library(libliui::media_net ALIAS libliui_media_net)
+    set_target_properties(libliui_media_net PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_net
+        OUTPUT_NAME libliui_media_net
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_net PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_net PRIVATE
+        LIBLIUI_MEDIA_NET_BUILD=1)
+    target_include_directories(libliui_media_net
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_net
+        PUBLIC libliui_media_core libliui_net)
+    target_link_options(libliui_media_net PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_net.map")
+    set_property(TARGET libliui_media_net APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_net.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_net_static STATIC src/media/net.cpp)
+        add_library(libliui::media_net_static ALIAS
+            libliui_media_net_static)
+        set_target_properties(libliui_media_net_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_net_static
+            OUTPUT_NAME libliui_media_net
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_net_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_media_net_static PRIVATE
+            LIBLIUI_MEDIA_NET_BUILD=1)
+        target_include_directories(libliui_media_net_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_net_static
+            PUBLIC libliui::media_core_static libliui::net_static)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -1076,6 +1129,12 @@ if(LIBLIUI_BUILD_MEDIA_PROVIDERS)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_providers_static)
     endif()
 endif()
+if(LIBLIUI_BUILD_MEDIA_NET)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_net)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_net_static)
+    endif()
+endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_calendar)
     if(LIBLIUI_BUILD_STATIC)
@@ -1237,6 +1296,16 @@ if(LIBLIUI_BUILD_MEDIA_PROVIDERS)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_providers_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_providers_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_providers_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_NET)
+    configure_file(cmake/libliui_media_net.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_net.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_net.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_net_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_net_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_net_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()
