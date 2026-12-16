@@ -408,16 +408,56 @@ Result flow_measured(Rect bounds, std::span<MeasuredItem> inputs, const FlowOpti
         std::max(0.0f, non_negative(bounds.h) - padding.top - padding.bottom);
     std::vector<Item> resolved;
     resolved.reserve(inputs.size());
+    bool has_measure = false;
     for (MeasuredItem &source : inputs) {
         Item item = source.item;
         if (source.measure) {
             const Size measured = source.measure(MeasureContext{available_width, available_height});
             item.width = measured.width;
             item.height = measured.height;
+            has_measure = true;
         }
         resolved.push_back(item);
     }
-    return flow(bounds, resolved, options);
+    if (!has_measure) {
+        return flow(bounds, resolved, options);
+    }
+
+    // First arrange to obtain the final main-axis sizes (grow/shrink/wrap and
+    // constraints), without pixel snapping: remeasure needs the allocated
+    // size, not a rounded rectangle edge.
+    FlowOptions unsnapped = options;
+    unsnapped.pixel_scale = 0;
+    const Result sized = flow(bounds, resolved, unsnapped);
+    if (sized.rects.size() != inputs.size()) {
+        return flow(bounds, resolved, options);
+    }
+
+    std::vector<Item> final_items;
+    final_items.reserve(resolved.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        Item item = resolved[i];
+        if (options.direction == Direction::row) {
+            item.width = sized.rects[i].w;
+            if (inputs[i].measure) {
+                const Size remeasured =
+                    inputs[i].measure(MeasureContext{item.width, available_height});
+                item.height = remeasured.height;
+            }
+        } else {
+            item.height = sized.rects[i].h;
+            if (inputs[i].measure) {
+                const Size remeasured =
+                    inputs[i].measure(MeasureContext{available_width, item.height});
+                item.width = remeasured.width;
+            }
+        }
+        // Main-axis allocation is already final; do not redistribute again.
+        item.grow = 0;
+        item.shrink = 0;
+        final_items.push_back(item);
+    }
+    return flow(bounds, final_items, options);
 }
 
 Result grid_measured(Rect bounds, std::span<MeasuredItem> inputs, const GridOptions &options) {

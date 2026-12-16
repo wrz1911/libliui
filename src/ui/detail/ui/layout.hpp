@@ -103,6 +103,9 @@ struct Result {
 };
 
 struct MeasureContext {
+    // Available content box for this measurement. flow_measured may call a
+    // measure callback twice: first with the whole content box, then with the
+    // final main-axis allocation and the opposite available axis.
     float max_width = unbounded;
     float max_height = unbounded;
 };
@@ -110,8 +113,10 @@ struct MeasureContext {
 using MeasureFunction = std::move_only_function<Size(MeasureContext)>;
 
 // A static fallback item plus an optional content measurement. The measure
-// callback receives the content box available to the whole layout, not the
-// final line/cell width; it runs once per layout pass.
+// callback receives the content box available to the layout. In flow_measured
+// it is called again after main-axis allocation with the final allocated main
+// size (width for rows, height for columns); the callback must be pure because
+// it may run more than once.
 struct MeasuredItem {
     Item item;
     MeasureFunction measure;
@@ -130,7 +135,11 @@ Result flow(Rect bounds, std::span<const Item> items, const FlowOptions &options
  * flow() with content measurement. Each item first measures its preferred
  * size with the padding-reduced content box (or uses item.width/height when
  * measure is empty), then is arranged by flow(). Min/max constraints and
- * grow/shrink still apply to the measured result.
+ * grow/shrink still apply. Finally each measured item is measured again with
+ * its allocated main-axis size; rows keep the allocated width and recompute
+ * height, columns keep the allocated height and recompute width. This lets
+ * compressed wrapped text update its cross size. Measure callbacks must be
+ * pure because they run twice.
  */
 Result flow_measured(Rect bounds, std::span<MeasuredItem> items, const FlowOptions &options = {});
 
@@ -144,7 +153,7 @@ Result grid(Rect bounds, std::span<const Item> items, const GridOptions &options
 
 /*
  * grid() with content measurement. Column count/cell width are resolved
- * first, then each item measures with the cell width and content height.
+ * first, then each item measures once with the cell width and content height.
  * Per-item widths from measurement are ignored by the equal-width grid.
  */
 Result grid_measured(Rect bounds, std::span<MeasuredItem> items, const GridOptions &options = {});

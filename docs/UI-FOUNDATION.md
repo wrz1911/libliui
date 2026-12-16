@@ -27,14 +27,15 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - `layout::MeasuredItem`、`flow_measured`、`grid_measured`：测量回调接收内容盒
   或网格 cell 可用宽度/高度后返回 `Size`，再由现有布局分配；无回调时回退到
   静态 `Item` 尺寸；
+- `flow_measured` 在 grow/shrink/换行分配后把最终主轴尺寸再次传给测量回调
+  （行方向传最终宽度，列方向传最终高度），用返回的交叉轴尺寸重新排列；
+  测量回调须为纯函数，可能被调用两次；
 - 预览按钮行改用 `flow_measured`，由 `ui.measure_button` 生成宽度；`ui.measure`
   测试覆盖空文本、字号缩放、CJK 可测量、换行尺寸、显式换行和按钮 padding。
 
 仍缺：
 
-- 目前是一次测量：flow 回调拿到整块内容盒，grid 回调拿到 cell 尺寸；grow/
-  shrink 后不会重新测量，单行内被压缩的文本高度不会重算。完整的约束传递/
-  remeasure 仍需补；
+- `grid_measured` 仍只按 cell 宽度测量一次；行高约束的进一步测量传播尚未做；
 - 单行文本框、标签、图标按钮等尚未全部迁移到统一测量和默认尺寸；
 - 行高尚未成为统一的 theme token（现有控件里仍有 1.4/1.55 等系数）；
 - 测量结果尚未自动生成最小命中目标；下一步需要把内容测量、theme 约束、

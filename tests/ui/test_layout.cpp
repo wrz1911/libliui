@@ -141,11 +141,16 @@ int main() {
     check(no_overlap(snapped_grid), "snapped grid never overlaps");
 
     bool saw_flow_context = false;
+    bool saw_flow_remeasure = false;
     std::vector<MeasuredItem> measured_flow;
     measured_flow.reserve(3);
     MeasuredItem first_measured;
     first_measured.measure = [&](MeasureContext context) {
-        saw_flow_context = near(context.max_width, 290.0f) && near(context.max_height, 380.0f);
+        if (!saw_flow_context) {
+            saw_flow_context = near(context.max_width, 290.0f) && near(context.max_height, 380.0f);
+        } else {
+            saw_flow_remeasure = near(context.max_width, 100.0f) && near(context.max_height, 380.0f);
+        }
         return Size{100, context.max_width > 200.0f ? 80.0f : 40.0f};
     };
     measured_flow.push_back(std::move(first_measured));
@@ -163,16 +168,100 @@ int main() {
     Result measured_flow_result =
         flow_measured(Rect{10, 20, 300, 400}, measured_flow, measured_flow_options);
     check(saw_flow_context, "flow measurement context uses padded content box");
+    check(saw_flow_remeasure, "flow remeasurement context uses allocated width");
     check(measured_flow_result.rects.size() == 3 && no_overlap(measured_flow_result),
           "measured flow keeps items and gaps");
     check(near(measured_flow_result.rects[0].y, 30.0f) &&
               near(measured_flow_result.rects[0].w, 100.0f) &&
-              near(measured_flow_result.rects[0].h, 80.0f),
-          "measured flow uses measured first item");
+              near(measured_flow_result.rects[0].h, 40.0f),
+          "measured flow uses remeasured first item height");
     check(near(measured_flow_result.rects[1].h, 30.0f), "measured flow uses measured second item");
     check(near(measured_flow_result.rects[2].w, 50.0f) &&
               near(measured_flow_result.rects[2].h, 20.0f),
           "measured flow falls back to item size");
+
+    std::vector<MeasureContext> shrink_contexts_a, shrink_contexts_b;
+    std::vector<MeasuredItem> shrunk_flow;
+    shrunk_flow.reserve(2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        MeasuredItem item;
+        item.item.shrink = 1.0f;
+        item.item.min_width = 50.0f;
+        item.measure = [&, i](MeasureContext context) {
+            (i == 0 ? shrink_contexts_a : shrink_contexts_b).push_back(context);
+            return Size{100, context.max_width >= 100.0f ? 10.0f : 20.0f};
+        };
+        shrunk_flow.push_back(std::move(item));
+    }
+    FlowOptions remeasure_shrink_options;
+    remeasure_shrink_options.gap = 10.0f;
+    remeasure_shrink_options.wrap = false;
+    const Result shrunk_result =
+        flow_measured(Rect{0, 0, 150, 200}, shrunk_flow, remeasure_shrink_options);
+    check(shrunk_result.rects.size() == 2 && no_overlap(shrunk_result),
+          "compressed measured flow keeps items");
+    check(shrink_contexts_a.size() == 2 && shrink_contexts_b.size() == 2,
+          "flow measures compressed items twice");
+    check(shrink_contexts_a.size() == 2 && near(shrink_contexts_a[0].max_width, 150.0f) &&
+              near(shrink_contexts_a[1].max_width, 70.0f),
+          "flow passes allocated compressed width to remeasure");
+    check(near(shrunk_result.rects[0].w, 70.0f) && near(shrunk_result.rects[1].w, 70.0f) &&
+              near(shrunk_result.rects[0].h, 20.0f) && near(shrunk_result.rects[1].h, 20.0f),
+          "compressed text height is recomputed after shrink");
+
+    std::vector<MeasureContext> grow_contexts;
+    std::vector<MeasuredItem> grown_flow;
+    grown_flow.reserve(2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        MeasuredItem item;
+        item.item.grow = 1.0f;
+        item.measure = [&, i](MeasureContext context) {
+            if (i == 0) {
+                grow_contexts.push_back(context);
+            }
+            return Size{50, context.max_width >= 100.0f ? 10.0f : 20.0f};
+        };
+        grown_flow.push_back(std::move(item));
+    }
+    FlowOptions remeasure_grow_options;
+    remeasure_grow_options.gap = 10.0f;
+    remeasure_grow_options.wrap = false;
+    const Result grown_result =
+        flow_measured(Rect{0, 0, 200, 200}, grown_flow, remeasure_grow_options);
+    check(grow_contexts.size() == 2 && near(grow_contexts[0].max_width, 200.0f) &&
+              near(grow_contexts[1].max_width, 95.0f),
+          "flow passes allocated grown width to remeasure");
+    check(near(grown_result.rects[0].w, 95.0f) && near(grown_result.rects[1].w, 95.0f) &&
+              near(grown_result.rects[0].h, 20.0f) && near(grown_result.rects[1].h, 20.0f),
+          "grown text height is recomputed after extra space allocation");
+
+    std::vector<MeasureContext> column_contexts_a, column_contexts_b;
+    std::vector<MeasuredItem> column_flow;
+    column_flow.reserve(2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        MeasuredItem item;
+        item.item.shrink = 1.0f;
+        item.item.min_height = 50.0f;
+        item.measure = [&, i](MeasureContext context) {
+            (i == 0 ? column_contexts_a : column_contexts_b).push_back(context);
+            return Size{context.max_height >= 100.0f ? 100.0f : 40.0f, 100.0f};
+        };
+        column_flow.push_back(std::move(item));
+    }
+    FlowOptions remeasure_column_options;
+    remeasure_column_options.direction = Direction::column;
+    remeasure_column_options.gap = 10.0f;
+    remeasure_column_options.wrap = false;
+    const Result column_result =
+        flow_measured(Rect{0, 0, 200, 150}, column_flow, remeasure_column_options);
+    check(column_contexts_a.size() == 2 && column_contexts_b.size() == 2,
+          "column flow measures compressed items twice");
+    check(column_contexts_a.size() == 2 && near(column_contexts_a[0].max_height, 150.0f) &&
+              near(column_contexts_a[1].max_height, 70.0f),
+          "column flow passes allocated compressed height to remeasure");
+    check(near(column_result.rects[0].w, 40.0f) && near(column_result.rects[1].w, 40.0f) &&
+              near(column_result.rects[0].h, 70.0f) && near(column_result.rects[1].h, 70.0f),
+          "column cross size is recomputed after compressed height allocation");
 
     bool saw_grid_context = false;
     std::vector<MeasuredItem> measured_grid;

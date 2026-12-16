@@ -64,6 +64,8 @@
 - [x] 内容测量第一批：text/multi-line/button 尺寸，预览按钮接入；
 - [x] 测量回调接入布局：`layout::MeasuredItem`、`flow_measured`、
   `grid_measured`，预览按钮行已改用；
+- [x] flow 二次测量：grow/shrink/换行分配后按最终主轴尺寸重算交叉轴，行/列
+  方向均覆盖压缩后的文本高度/宽度；
 - [x] 控件测量扩展：按钮/芯片/图标按钮/文本域、主题行高与 padding token；
 - [x] 公共 Window 生命周期：state 回调、get_state、set_min_size/set_size、
   最小化/最大化/全屏；KWin 1x/1.5x 验证；
@@ -73,7 +75,7 @@
 - [ ] 指针捕获/拖拽越界、触控与拖放、三击以上/段落选择等输入后续项；
 - [ ] 完整 UAX #14/bidi 行断双向编辑、grapheme 缓存；
 - [ ] 运行时 scale 动态变化、多输出 DPI、app id/激活 token 与窗口外观控制；
-- [ ] 完整约束传播/remeasure 链路与控件默认尺寸；
+- [ ] 控件默认尺寸、grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；
 - [ ] 通用本地化基础（按应用需求补）；

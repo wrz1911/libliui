@@ -120,7 +120,7 @@
   文本宽度、行盒、换行尺寸和按钮尺寸；预览按钮宽度已由测量驱动；
 - 按钮、芯片、图标按钮和文本域测量；文本域行高/padding 已使用主题 token；
 - `layout::flow_measured` / `grid_measured`：把内容测量回调接入行列布局与
-  自适应网格；
+  自适应网格；flow 在 grow/shrink 后按最终主轴尺寸二次测量交叉轴；
 - 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
   Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；模态焦点
   关闭后恢复，完全裁剪项不进入焦点链；slider 支持键盘增减/Home/End；滚动区
