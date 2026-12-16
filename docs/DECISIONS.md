@@ -249,6 +249,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-205 | OAuth 浏览器/state：`libliui_media_oauth` 增加 `open_browser`（xdg-open，缺失返回 UNSUPPORTED）与 `state_equal`（常量时间）；C++26 封装与伪 xdg-open 测试 | 完成浏览器启动与 state 比较辅助；完整流程编排、令牌绑定与 discovery 仍待；A-22/B-17、B-134 |
 | B-206 | OAuth 完整流程编排：`libliui_media_oauth_run_flow`/C++26 `run_oauth_flow` 串起 PKCE/state、loopback、授权 URL、open 回调、state 校验与换码；回调错误/state 不匹配 INVALID_STATE、超时 PLATFORM；注入 open 回调测试 | 完成原生授权码流程编排；令牌绑定/刷新策略与 discovery 仍待；A-22/B-17、B-134 |
 | B-207 | OAuth token JSON：`libliui_media_oauth_token_to_json`/`token_from_json`/`json_destroy` 与 C++26 封装；完整 token 往返；供账号/keyring 绑定 | 完成 token 序列化；账号绑定/自动刷新策略与 discovery 仍待；A-22/B-17、B-134 |
+| B-208 | OAuth 账号绑定：新增 `libliui_media_oauth_accounts`（bind/token），token JSON 写入 accounts token 字段并按 id 取回；共享/静态 target、ABI 与测试 | 完成账号绑定与 keyring 组合路径；自动刷新/discovery 仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

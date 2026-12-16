@@ -27,18 +27,18 @@ include/libliui/net/*.h       可选 net 模块稳定 C ABI
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth 模块稳定 C ABI
-include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth 模块 C++26 封装
+include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts 模块稳定 C ABI
+include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth` 的 C ABI
+`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts` 的 C ABI
 前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
 `libliui_net_`、`libliui_icons_`、`libliui_media_core_`、
 `libliui_media_audio_decode_`、`libliui_media_player_` 和
 `libliui_media_local_`、`libliui_media_audio_output_` 和
 `libliui_media_ui_`、`libliui_media_providers_`、`libliui_media_net_` 和
-`libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`；共享基础类型使用
+`libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`、`libliui_media_oauth_accounts_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
@@ -289,6 +289,11 @@ libliui_core_canvas_draw_icon
   `media.oauth.abi_symbols`/`media.oauth.abi_headers` 比较
   [`tests/media/expected_media_oauth_abi.txt`](../tests/media/expected_media_oauth_abi.txt)
   与共享头快照；
+- `libliui_media_oauth_accounts` 只导出
+  `libliui_media_oauth_accounts_*`；`media.oauth_accounts.abi_symbols`/
+  `.abi_headers` 比较
+  [`tests/media/expected_media_oauth_accounts_abi.txt`](../tests/media/expected_media_oauth_accounts_abi.txt)
+  与共享头快照；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 核心 Canvas 追加旋转填充/描边与横向渐变；旋转角为绕矩形中心顺时针弧度，
@@ -368,6 +373,7 @@ libliui_core_canvas_draw_icon
   `OAuthLoopbackResult`、`generate_state`、`open_browser`、`state_equal`，
   `OAuthOpenBrowserCallback`、`OAuthFlowRequest`、`run_oauth_flow`，
   `token_to_json`、`token_from_json`、
+  `bind_oauth_account`、`oauth_token_from_account`，
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -577,6 +583,9 @@ libliui_core_canvas_draw_icon
   `INVALID_STATE`，等待超时返回 `PLATFORM`；
   `token_to_json` 返回模块分配的 JSON（由 `json_destroy` 释放）；
   `token_from_json` 接受同一形状并拒绝 malformed JSON；
+- `libliui_media_oauth_accounts_bind` 把 token JSON 写入账号 token 字段，
+  identity 的 token 被忽略；`token` 按账号 id 读回并解析，账号缺失/坏 JSON
+  返回错误；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

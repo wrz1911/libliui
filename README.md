@@ -39,10 +39,10 @@
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
-| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`） |
+| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`、`media.oauth_accounts.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）、media net（远端 provider JSON 搜索）、media accounts（内存账号注册表）、media accounts keyring（libsecret 持久化）、media oauth（OAuth 2.0 PKCE 辅助）已提供 |
+| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）、media net（远端 provider JSON 搜索）、media accounts（内存账号注册表）、media accounts keyring（libsecret 持久化）、media oauth（OAuth 2.0 PKCE 辅助）、media oauth accounts（token 与账号绑定）已提供 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
 
 ## 当前实现（0.1.0）
@@ -270,7 +270,9 @@
   令牌存储；提供 127.0.0.1:0 loopback 回调监听、state 生成/常量时间比较与
   xdg-open 浏览器启动，以及完整授权码流程编排；token JSON 序列化/反序列化
   便于写入账号注册表/keyring；
-- 尚未完成：OAuth 浏览器/loopback 完整流程与其余可选模块、公开 UI
+- 可选 `libliui_media_oauth_accounts`：把 OAuth token JSON 绑定到账号注册表
+  的 token 字段，按 id 取回；与 keyring 模块组合可持久化；
+- 尚未完成：OAuth 自动刷新/discovery 与其余可选模块、公开 UI
   交互/无障碍语义与 Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)

@@ -10,6 +10,7 @@ headers:
   libliui/media/local.h
   libliui/media/net.h
   libliui/media/oauth.h
+  libliui/media/oauth_accounts.h
   libliui/media/player.h
   libliui/media/providers.h
   libliui/media/ui.h
@@ -108,6 +109,9 @@ header libliui/media/export.h
   macro LIBLIUI_MEDIA_NET_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_NET_API = __declspec(dllimport)
+  macro LIBLIUI_MEDIA_OAUTH_ACCOUNTS_API = __attribute__((visibility("default")))
+  macro LIBLIUI_MEDIA_OAUTH_ACCOUNTS_API = __declspec(dllexport)
+  macro LIBLIUI_MEDIA_OAUTH_ACCOUNTS_API = __declspec(dllimport)
   macro LIBLIUI_MEDIA_OAUTH_API = __attribute__((visibility("default")))
   macro LIBLIUI_MEDIA_OAUTH_API = __declspec(dllexport)
   macro LIBLIUI_MEDIA_OAUTH_API = __declspec(dllimport)
@@ -259,6 +263,9 @@ header libliui/media/oauth.h
   function libliui_media_oauth_token_from_json : libliui_result (const char *, uint32_t, libliui_media_oauth_token *)
   function libliui_media_oauth_token_to_json : libliui_result (const libliui_media_oauth_token *, char **, uint32_t *)
   function libliui_media_oauth_url_destroy : void (char *)
+header libliui/media/oauth_accounts.h
+  function libliui_media_oauth_accounts_bind : libliui_result (libliui_media_accounts_manager *, const libliui_media_accounts_account *, const libliui_media_oauth_token *)
+  function libliui_media_oauth_accounts_token : libliui_result (const libliui_media_accounts_manager *, const char *, uint32_t, libliui_media_oauth_token *)
 header libliui/media/player.h
   enum libliui_media_player_repeat underlying=unsigned int size=4 align=4
     LIBLIUI_MEDIA_PLAYER_REPEAT_OFF = 0

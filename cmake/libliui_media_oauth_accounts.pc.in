@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_oauth_accounts
+Description: libliui optional OAuth token/account binding module
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core libliui_media_oauth libliui_media_accounts
+Libs: -L${libdir} -llibliui_media_oauth_accounts
+Cflags: -I${includedir}
