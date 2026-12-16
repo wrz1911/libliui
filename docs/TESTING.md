@@ -294,9 +294,10 @@
   MenuBar 的三项/40px 高/selected+hover+focus+disabled 顶栏绘制；
   SplitButton 的 Save+icon/主区域 hover+focus/箭头 hover/40px 绘制；
   StatusBar 的 Ready/100% 左右文本、28px 高测量与绘制；
+  AppBar 的 Almanac/Today/leading+trailing icon/56px 高测量与绘制；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar 绘制）链接
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；

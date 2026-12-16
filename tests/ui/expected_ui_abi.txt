@@ -140,3 +140,5 @@ libliui_ui_split_button_draw
 libliui_ui_split_button_measure
 libliui_ui_status_bar_draw
 libliui_ui_status_bar_measure
+libliui_ui_app_bar_draw
+libliui_ui_app_bar_measure

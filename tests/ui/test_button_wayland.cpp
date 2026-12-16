@@ -16,6 +16,7 @@
 #include "libliui/ui/calendar_grid.hpp"
 #include "libliui/ui/card.hpp"
 #include "libliui/ui/avatar.hpp"
+#include "libliui/ui/app_bar.hpp"
 #include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/color_swatch.hpp"
@@ -164,6 +165,8 @@ struct Results {
     bool split_button_drawn = false;
     bool status_bar_measured = false;
     bool status_bar_drawn = false;
+    bool app_bar_measured = false;
+    bool app_bar_drawn = false;
 };
 
 } // namespace
@@ -1094,6 +1097,26 @@ int main(int argc, char **argv) {
                     status_bar)
                     .has_value();
         }
+        const ui::AppBarDesc app_bar{
+            .title = "Almanac",
+            .subtitle = "Today",
+            .leading_icon = "chevron-left",
+            .trailing_icon = "info",
+            .height = 56.0f};
+        auto measured_app_bar = ui::measure_app_bar(canvas, app_bar);
+        results.app_bar_measured =
+            measured_app_bar.has_value() &&
+            measured_app_bar->width > 0.0f &&
+            measured_app_bar->height == 56.0f;
+        if (measured_app_bar) {
+            results.app_bar_drawn =
+                ui::draw_app_bar(
+                    canvas,
+                    core::Rect{40.0f, 20.0f, measured_app_bar->width,
+                               measured_app_bar->height},
+                    app_bar)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1519,6 +1542,14 @@ int main(int argc, char **argv) {
     }
     if (!results.status_bar_drawn) {
         std::fprintf(stderr, "FAIL: status bar draw\n");
+        ++failures;
+    }
+    if (!results.app_bar_measured) {
+        std::fprintf(stderr, "FAIL: app bar measure\n");
+        ++failures;
+    }
+    if (!results.app_bar_drawn) {
+        std::fprintf(stderr, "FAIL: app bar draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

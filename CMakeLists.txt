@@ -394,6 +394,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/badge.cpp
     src/ui/public/banner.cpp
     src/ui/public/avatar.cpp
+    src/ui/public/app_bar.cpp
     src/ui/public/dialog.cpp
     src/ui/public/date_time_picker.cpp
     src/ui/public/i18n.cpp

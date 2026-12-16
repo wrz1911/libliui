@@ -236,6 +236,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-192 | 公开 core Canvas 阴影变体：`libliui_core_canvas_draw_shadow_rotated`/`draw_shadow_cutout` 与 C++26 封装；旋转角、cutout 遮罩；扩展 Canvas 测试与 ABI 基线 | 补强公开 Canvas 原语；无路径/三角/图像等其余原语；A-22/B-17、B-134 |
 | B-193 | 公开 UI StatusBar 绘制子集：`libliui_ui_status_bar_measure`/`draw` 与 C++26 `StatusBarDesc`；左右可选文本、SURFACE 条、高 28px 与内容测量；扩展 KWin 控件测试与 ABI 基线 | 完成状态栏文本绘制/测量；无进度/交互/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-194 | 黄历 JSON 导出：`libliui_ui_calendar_almanac_json`/`_destroy` 与 C++26 `almanac_json`；输出 datetime/字段/数组/lists_truncated；扩展 ui_calendar ABI 与测试 | 完成日级黄历导出；无打印排版/搜索/设置；九宫八卦内置算法仍无；A-22/B-17、B-134 |
+| B-195 | 公开 UI AppBar 绘制子集：`libliui_ui_app_bar_measure`/`draw` 与 C++26 `AppBarDesc`；title/subtitle、leading/trailing icon、默认 56px、底部边框与内容测量；扩展 KWin 控件测试与 ABI 基线 | 完成顶部应用栏绘制/测量；无动作/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

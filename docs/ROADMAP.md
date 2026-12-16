@@ -321,6 +321,8 @@
 - [x] 公开 UI SplitButton 子集：主/箭头独立状态、分隔线与测量；
   不含菜单事件；
 - [x] 公开 UI StatusBar 子集：左右文本、SURFACE 条与测量；不含交互；
+- [x] 公开 UI AppBar 子集：title/subtitle、两侧图标、底边与测量；
+  不含动作/事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/
