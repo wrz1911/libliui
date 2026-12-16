@@ -372,6 +372,7 @@ target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/button.cpp
     src/ui/public/breadcrumb.cpp
+    src/ui/public/card.cpp
     src/ui/public/accordion.cpp
     src/ui/public/calendar_grid.cpp
     src/ui/public/canvas.cpp

@@ -565,6 +565,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   FAINT、hover/focused/disabled 与焦点环；不含点击/键盘处理；
 - 公开 ColorSwatch 只做绘制：sRGB 填充、selected/hovered/focused/disabled
   与焦点环；不含取色/点击处理；
+- 公开 Card 只做绘制：title/message/footer/icon、显式换行、width 可设与
+  ELEVATED 内联卡片；不含定位/操作/点击语义；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；

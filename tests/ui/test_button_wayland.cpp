@@ -14,6 +14,7 @@
 #include "libliui/ui/breadcrumb.hpp"
 #include "libliui/ui/banner.hpp"
 #include "libliui/ui/calendar_grid.hpp"
+#include "libliui/ui/card.hpp"
 #include "libliui/ui/avatar.hpp"
 #include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
@@ -137,6 +138,8 @@ struct Results {
     bool rating_drawn = false;
     bool color_swatch_measured = false;
     bool color_swatch_drawn = false;
+    bool card_measured = false;
+    bool card_drawn = false;
 };
 
 } // namespace
@@ -853,6 +856,25 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{820.0f, 700.0f, 32.0f, 32.0f},
                 color_swatch)
                 .has_value();
+        const ui::CardDesc card{.title = "Details",
+                                .message = "Line one\nLine two",
+                                .footer = "Updated now",
+                                .icon = "info",
+                                .width = 320.0f};
+        auto measured_card = ui::measure_card(canvas, card);
+        results.card_measured =
+            measured_card.has_value() &&
+            measured_card->width == 320.0f &&
+            measured_card->height > 0.0f;
+        if (measured_card) {
+            results.card_drawn =
+                ui::draw_card(
+                    canvas,
+                    core::Rect{620.0f, 520.0f, measured_card->width,
+                               measured_card->height},
+                    card)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1206,6 +1228,14 @@ int main(int argc, char **argv) {
     }
     if (!results.color_swatch_drawn) {
         std::fprintf(stderr, "FAIL: color swatch draw\n");
+        ++failures;
+    }
+    if (!results.card_measured) {
+        std::fprintf(stderr, "FAIL: card measure\n");
+        ++failures;
+    }
+    if (!results.card_drawn) {
+        std::fprintf(stderr, "FAIL: card draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

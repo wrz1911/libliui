@@ -10,6 +10,7 @@ headers:
   libliui/ui/calendar.h
   libliui/ui/calendar_grid.h
   libliui/ui/canvas.h
+  libliui/ui/card.h
   libliui/ui/checkbox.h
   libliui/ui/chip.h
   libliui/ui/color_swatch.h
@@ -316,6 +317,21 @@ header libliui/ui/canvas.h
   function libliui_ui_canvas_measure_text : libliui_result (const libliui_ui_canvas *, const char *, uint32_t, libliui_ui_text_role, libliui_ui_theme_color_token, float *)
   function libliui_ui_canvas_stroke : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, libliui_ui_theme_color_token)
   function libliui_ui_canvas_text_style : libliui_result (const libliui_ui_theme *, libliui_ui_text_role, libliui_ui_theme_color_token, libliui_text_style *)
+header libliui/ui/card.h
+  struct libliui_ui_card_desc size=72 align=8
+    field struct_size : uint32_t @byte=0
+    field title : const char * @byte=8
+    field title_length : uint32_t @byte=16
+    field message : const char * @byte=24
+    field message_length : uint32_t @byte=32
+    field footer : const char * @byte=40
+    field footer_length : uint32_t @byte=48
+    field icon : const char * @byte=56
+    field icon_length : uint32_t @byte=64
+    field width : float @byte=68
+  typedef libliui_ui_card_desc = struct libliui_ui_card_desc
+  function libliui_ui_card_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_card_desc *, libliui_rect)
+  function libliui_ui_card_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_card_desc *, float *, float *)
 header libliui/ui/checkbox.h
   enum libliui_ui_checkbox_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_CHECKBOX_STATE_NONE = 0
