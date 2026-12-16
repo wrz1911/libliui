@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -1000,6 +1000,11 @@
   `libliui_ui_avatar_measure`/`draw` 与 C++26 `AvatarDesc`；圆形头像、
   短 label、neutral/accent/danger tone、默认 32px、居中裁剪；扩展 KWin
   控件测试与 UI ABI 基线，CTest 计数不变。
+- 2026-12-17：公开 UI Banner 绘制子集：新增
+  `include/libliui/ui/banner.h`/`banner.hpp`，C ABI
+  `libliui_ui_banner_measure`/`draw` 与 C++26 `BannerDesc`；可选 title/
+  message/icon、neutral/accent/danger tone、显式换行、360px 宽卡片；
+  扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1812,6 +1817,12 @@
     initials 使用 micro 角色、测宽后水平居中、裁剪到 rect。
   - 不包含图片、在线状态、tone 之外变体或无障碍语义；测试覆盖 "AB"
     40px accent measure/draw 与 KWin 控件帧。
+- 补充（Round 128，公开 Banner 经验）：
+  - Banner 用 label/caption 角色测量 title/message 高度，卡片宽度固定
+    360px；icon 默认 info（danger 用 circle-alert），tone 只影响 icon
+    颜色；卡片 ELEVATED/SURFACE_EDGE/theme radius+2，无 shadow。
+  - 至少 title/message 之一非空；文本只按 `\n` 分行、不自动 wrap；无动作
+    按钮/关闭/事件。测试覆盖 danger 的 title+message 测量/绘制。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

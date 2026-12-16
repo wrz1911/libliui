@@ -371,6 +371,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/checkbox.cpp
     src/ui/public/chip.cpp
     src/ui/public/badge.cpp
+    src/ui/public/banner.cpp
     src/ui/public/avatar.cpp
     src/ui/public/dialog.cpp
     src/ui/public/i18n.cpp

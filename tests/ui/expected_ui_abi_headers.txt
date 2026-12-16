@@ -3,6 +3,7 @@
 headers:
   libliui/ui/avatar.h
   libliui/ui/badge.h
+  libliui/ui/banner.h
   libliui/ui/button.h
   libliui/ui/canvas.h
   libliui/ui/checkbox.h
@@ -58,6 +59,24 @@ header libliui/ui/badge.h
   typedef libliui_ui_badge_tone = enum libliui_ui_badge_tone
   function libliui_ui_badge_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_badge_desc *, libliui_rect)
   function libliui_ui_badge_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_badge_desc *, float *, float *)
+header libliui/ui/banner.h
+  enum libliui_ui_banner_tone underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_BANNER_TONE_NEUTRAL = 0
+    LIBLIUI_UI_BANNER_TONE_ACCENT = 1
+    LIBLIUI_UI_BANNER_TONE_DANGER = 2
+  struct libliui_ui_banner_desc size=56 align=8
+    field struct_size : uint32_t @byte=0
+    field title : const char * @byte=8
+    field title_length : uint32_t @byte=16
+    field message : const char * @byte=24
+    field message_length : uint32_t @byte=32
+    field icon : const char * @byte=40
+    field icon_length : uint32_t @byte=48
+    field tone : uint32_t @byte=52
+  typedef libliui_ui_banner_desc = struct libliui_ui_banner_desc
+  typedef libliui_ui_banner_tone = enum libliui_ui_banner_tone
+  function libliui_ui_banner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, libliui_rect)
+  function libliui_ui_banner_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, float *, float *)
 header libliui/ui/button.h
   enum libliui_ui_button_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_BUTTON_PRIMARY = 0

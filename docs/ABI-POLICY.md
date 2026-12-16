@@ -216,7 +216,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -290,8 +290,9 @@ libliui_core_canvas_draw_icon
   `Raster`、`ScrollbarDesc`、`ScrollbarOrientation`、`ScrollbarState`、
   `ScrollbarSize`、`ProgressDesc`、`ProgressState`、`ProgressSize`；
   `BadgeDesc`、`BadgeTone`、`BadgeSize`、`RadioDesc`、`RadioState`、
-  `RadioSize`、`AvatarDesc`、`AvatarTone`、`AvatarSize`，以及可选
-  media_core 的 `Session`、`Track`、`PlaybackState`，
+  `RadioSize`、`AvatarDesc`、`AvatarTone`、`AvatarSize`、`BannerDesc`、
+  `BannerTone`、`BannerSize`，以及可选 media_core 的 `Session`、`Track`、
+  `PlaybackState`，
   可选
   audio_decode 的 `AudioBuffer`、`AudioDecodeError`，可选 player 的
   `Player`、`RepeatMode`，可选 local 的 `LocalTrack`，以及可选
@@ -362,6 +363,9 @@ libliui_core_canvas_draw_icon
   Radio 只做绘制/测量，不含组互斥；
 - `libliui_ui_avatar_desc` 以 `struct_size` 版本化；label 非空，tone 为
   neutral/accent/danger，size<=0 用 32px；Avatar 只做绘制/测量；
+- `libliui_ui_banner_desc` 以 `struct_size` 版本化；title/message 至少一个
+  非空、icon 可空（danger 默认 circle-alert，否则 info）、tone 为
+  neutral/accent/danger；Banner 只做绘制/测量；
 - `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
   响应的 body/headers 由模块分配，必须以
   `libliui_net_response_destroy` 释放；模块只允许 `http,https`；

@@ -288,6 +288,8 @@
   环；不含组选择逻辑；
 - [x] 公开 UI Avatar 绘制子集：圆形头像、短 label、tone、默认 32px 与
   居中裁剪；不含图片/状态语义；
+- [x] 公开 UI Banner 绘制子集：title/message/icon、tone、换行与卡片测量；
+  不含动作/关闭/事件；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；

@@ -30,6 +30,8 @@ libliui_ui_radio_draw
 libliui_ui_radio_measure
 libliui_ui_avatar_draw
 libliui_ui_avatar_measure
+libliui_ui_banner_draw
+libliui_ui_banner_measure
 libliui_ui_label_draw
 libliui_ui_label_measure
 libliui_ui_scrollbar_draw

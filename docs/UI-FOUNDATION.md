@@ -549,3 +549,5 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   disabled、label 与 focus ring；不含组互斥/键盘选择或无障碍语义。
 - 公开 Avatar 只做绘制：圆形背景、短 label 居中、neutral/accent/danger
   tone、默认 32px；不含图片/在线状态/无障碍语义。
+- 公开 Banner 只做绘制：可选 title/message/icon、tone 图标颜色、显式换行、
+  360px 宽 ELEVATED/SURFACE_EDGE 卡片；不含动作按钮、关闭或事件语义。

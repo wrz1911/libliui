@@ -9,6 +9,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/banner.hpp"
 #include "libliui/ui/avatar.hpp"
 #include "libliui/ui/badge.hpp"
 #include "libliui/ui/checkbox.hpp"
@@ -85,6 +86,8 @@ struct Results {
     bool radio_drawn = false;
     bool avatar_measured = false;
     bool avatar_drawn = false;
+    bool banner_measured = false;
+    bool banner_drawn = false;
 };
 
 } // namespace
@@ -495,6 +498,19 @@ int main(int argc, char **argv) {
             ui::draw_avatar(
                 canvas, core::Rect{760.0f, 700.0f, 40.0f, 40.0f}, avatar)
                 .has_value();
+        const ui::BannerDesc banner{.title = "Sync failed",
+                                     .message = "Check the network connection",
+                                     .tone = ui::BannerTone::danger};
+        auto measured_banner = ui::measure_banner(canvas, banner);
+        results.banner_measured =
+            measured_banner.has_value() &&
+            measured_banner->width == 360.0f &&
+            measured_banner->height > 0.0f;
+        results.banner_drawn =
+            ui::draw_banner(
+                canvas, core::Rect{40.0f, 700.0f, 360.0f, 72.0f},
+                banner)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -712,6 +728,14 @@ int main(int argc, char **argv) {
     }
     if (!results.avatar_drawn) {
         std::fprintf(stderr, "FAIL: avatar draw\n");
+        ++failures;
+    }
+    if (!results.banner_measured) {
+        std::fprintf(stderr, "FAIL: banner measure\n");
+        ++failures;
+    }
+    if (!results.banner_drawn) {
+        std::fprintf(stderr, "FAIL: banner draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
