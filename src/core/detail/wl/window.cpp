@@ -5,9 +5,13 @@
 #include "wl/window.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <cstdlib>
 #include <span>
 #include <stdexcept>
+
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "core/log.hpp"
 #include "wl/display.hpp"
@@ -79,6 +83,10 @@ namespace libliui::wl {
     }
 
     Window::~Window() {
+        if (pixel_icon_ != nullptr && display_.toplevel_icon != nullptr) {
+            xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, nullptr);
+        }
+        release_pixel_icon();
         if (activation_token_) {
             xdg_activation_token_v1_destroy(activation_token_);
         }
@@ -103,6 +111,7 @@ namespace libliui::wl {
         }
         if (name.empty()) {
             xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, nullptr);
+            release_pixel_icon();
             return true;
         }
         xdg_toplevel_icon_v1 *icon =
@@ -110,11 +119,77 @@ namespace libliui::wl {
         xdg_toplevel_icon_v1_set_name(icon, name.c_str());
         xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, icon);
         xdg_toplevel_icon_v1_destroy(icon);
+        release_pixel_icon();
         return true;
+    }
+
+    bool Window::set_icon_pixels(std::uint32_t width, std::uint32_t height,
+                                 const std::uint32_t *pixels) {
+        if (display_.toplevel_icon == nullptr || display_.shm == nullptr || pixels == nullptr ||
+            width == 0 || width != height || width > 4096) {
+            return false;
+        }
+        const std::size_t bytes = static_cast<std::size_t>(width) * height * sizeof(std::uint32_t);
+        const int fd = memfd_create("libliui-icon", MFD_CLOEXEC);
+        if (fd < 0) {
+            return false;
+        }
+        if (ftruncate(fd, static_cast<off_t>(bytes)) != 0) {
+            close(fd);
+            return false;
+        }
+        void *mapping = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (mapping == MAP_FAILED) {
+            close(fd);
+            return false;
+        }
+        std::memcpy(mapping, pixels, bytes);
+        wl_shm_pool *pool =
+            wl_shm_create_pool(display_.shm, fd, static_cast<std::int32_t>(bytes));
+        wl_buffer *buffer = nullptr;
+        if (pool != nullptr) {
+            buffer = wl_shm_pool_create_buffer(pool, 0, static_cast<std::int32_t>(width),
+                                               static_cast<std::int32_t>(height),
+                                               static_cast<std::int32_t>(width * 4),
+                                               WL_SHM_FORMAT_ARGB8888);
+            wl_shm_pool_destroy(pool);
+        }
+        munmap(mapping, bytes);
+        close(fd);
+        if (buffer == nullptr) {
+            return false;
+        }
+        xdg_toplevel_icon_v1 *icon =
+            xdg_toplevel_icon_manager_v1_create_icon(display_.toplevel_icon);
+        if (icon == nullptr) {
+            wl_buffer_destroy(buffer);
+            return false;
+        }
+        xdg_toplevel_icon_v1_add_buffer(icon, buffer, 1);
+        xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, icon);
+        release_pixel_icon();
+        pixel_icon_ = icon;
+        pixel_icon_buffer_ = buffer;
+        return true;
+    }
+
+    void Window::release_pixel_icon() {
+        if (pixel_icon_ != nullptr) {
+            xdg_toplevel_icon_v1_destroy(pixel_icon_);
+            pixel_icon_ = nullptr;
+        }
+        if (pixel_icon_buffer_ != nullptr) {
+            wl_buffer_destroy(pixel_icon_buffer_);
+            pixel_icon_buffer_ = nullptr;
+        }
     }
 
     bool Window::activation_supported() const {
         return display_.activation != nullptr;
+    }
+
+    bool Window::icon_pixels_supported() const {
+        return display_.toplevel_icon != nullptr && display_.shm != nullptr;
     }
 
     void Window::set_min_size(int width, int height) {

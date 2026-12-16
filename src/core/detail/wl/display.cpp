@@ -50,6 +50,12 @@ namespace libliui::wl {
         };
         if (is(wl_compositor_interface) && !d->compositor) {
             bind(reg, name, &wl_compositor_interface, ver, 6, d->compositor);
+        } else if (is(wl_shm_interface) && !d->shm) {
+            bind(reg, name, &wl_shm_interface, ver, 1, d->shm);
+            static const wl_shm_listener shm_listener{
+                .format = [](void *, wl_shm *, uint32_t) {},
+            };
+            wl_shm_add_listener(d->shm, &shm_listener, nullptr);
         } else if (is(xdg_wm_base_interface) && !d->wm_base) {
             bind(reg, name, &xdg_wm_base_interface, ver, 6, d->wm_base);
         } else if (is(wl_seat_interface) && !d->seat) {
@@ -243,6 +249,7 @@ namespace libliui::wl {
         };
         release(layer_shell);
         release(toplevel_icon);
+        release(shm);
         release(activation);
         release(text_input);
         release(decoration);

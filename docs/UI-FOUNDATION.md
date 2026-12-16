@@ -172,6 +172,10 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   名设置窗口图标；空名称清除图标并回退 compositor 默认；图标对象在
   `set_icon` 后立即销毁；manager 的 icon_size/done 事件被接收；缺少协议时
   返回 `LIBLIUI_RESULT_UNSUPPORTED`。
+- 新增 `set_icon_pixels`：接受方形预乘 ARGB8888 像素（0xAARRGGBB，
+  native byte order），写入 wl_shm ARGB8888 缓冲后通过
+  `xdg_toplevel_icon_v1.add_buffer` 设置；图标与 buffer 保持到被替换或窗口
+  销毁；缺少 icon manager 或 wl_shm 时返回 UNSUPPORTED。
 
 实测：KWin 虚拟会话中 `core.window_state --require-wayland` 的 1x 和
 `--expect-scale 1.5` 均退出码 0；state 回调收到初始 configure，scale 与
@@ -181,12 +185,14 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 `xdg_toplevel.set_app_id("org.libliui.core.window-state-test")` 和
 `xdg_activation_v1.activate("kwin-1", wl_surface...)` 请求。
 同一会话确认窗口图标请求：`create_icon`、`set_name("org.libliui...")`、
-`set_icon(toplevel, icon)`，以及随后 icon 对象的 `destroy`。
+`set_icon(toplevel, icon)`，以及随后 icon 对象的 `destroy`；像素图标测试还
+确认 `wl_shm.create_pool`、`create_buffer`、`add_buffer` 与
+`set_icon(toplevel, icon)` 请求。
 
 仍缺：
 
 - 运行时 scale 变化的动态自动化验证和多输出不同 DPI；
-- 像素窗口图标、CSD 外观控制；
+- CSD 外观控制；
 - tiled 状态和最大化/全屏恢复的完整行为测试；
 - 应用级 re-layout/重新栅格化策略仍由上层实现。
 

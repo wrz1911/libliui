@@ -270,6 +270,18 @@
   https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/ 与
   https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/dialog 。
   ui.focus 补首焦点、Tab 循环、Enter 激活与关闭恢复用例。ctest 11/11。
+- 2026-12-16：像素窗口图标：Display 绑定 wl_shm，公开 set_icon_pixels
+  （premultiplied ARGB8888，native byte order，方形）；经 memfd + wl_shm
+  创建缓冲，xdg_toplevel_icon_v1.add_buffer 后 set_icon；icon/buffer 保留到
+  替换或窗口销毁。调研结论：wl_shm pool 可在创建 buffer 后销毁；
+  xdg-toplevel-icon 的 add_buffer 缓冲必须是方形 wl_shm，KWin 按预乘
+  ARGB8888 解释；icon 在 set_icon 后可销毁，但缓冲须在 icon 存活期间保持。
+  来源：
+  https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml
+  与
+  https://docs.rs/keywork-platform/latest/src/keywork_platform/display/icon.rs.html
+  。KWin 虚拟会话 WAYLAND_DEBUG 确认 wl_shm create_pool/create_buffer/
+  add_buffer/set_icon；window_state 测试通过。ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

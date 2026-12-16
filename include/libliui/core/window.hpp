@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -159,6 +160,19 @@ public:
         return to_expected(libliui_core_window_set_icon_name(
             handle_, name.empty() ? nullptr : name.data(),
             static_cast<std::uint32_t>(name.size())));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_icon_pixels(std::uint32_t width, std::uint32_t height,
+                    std::span<const std::uint32_t> pixels) const {
+        const std::uint64_t expected = static_cast<std::uint64_t>(width) * height;
+        if (pixels.size() != expected ||
+            pixels.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_window_set_icon_pixels(
+            handle_, width, height, pixels.data(),
+            static_cast<std::uint32_t>(pixels.size())));
     }
 
     [[nodiscard]] std::expected<void, Error>

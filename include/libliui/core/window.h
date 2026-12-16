@@ -174,6 +174,21 @@ libliui_core_window_set_icon_name(libliui_core_window *window,
                                   uint32_t utf8_length);
 
 /*
+ * Sets a square, premultiplied ARGB8888 pixel icon. argb_pixels holds
+ * width*height 32-bit words (0xAARRGGBB, native byte order); pixel_count must
+ * equal width*height. The icon is copied into a wl_shm buffer and kept alive
+ * until replaced or the window is destroyed. Returns INVALID_ARGUMENT for
+ * invalid dimensions/counts and UNSUPPORTED when the compositor lacks
+ * xdg_toplevel_icon_manager_v1 or wl_shm.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_icon_pixels(libliui_core_window *window,
+                                    uint32_t width,
+                                    uint32_t height,
+                                    const uint32_t *argb_pixels,
+                                    uint32_t pixel_count);
+
+/*
  * Requests activation through xdg_activation_v1. When token/token_length are
  * empty, the library asks the compositor for a token using the latest input
  * serial; otherwise the supplied token is passed to the activate request.

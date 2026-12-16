@@ -94,6 +94,8 @@
 - [x] 窗口标识与激活：公开 set_app_id 与 request_activation，KWin
   WAYLAND_DEBUG 确认 xdg-shell/xdg-activation 请求；
 - [x] 窗口图标名称：公开 set_icon_name，KWin 确认 xdg-toplevel-icon 请求；
+- [x] 像素窗口图标：公开 set_icon_pixels，wl_shm ARGB8888 缓冲 +
+  xdg-toplevel-icon add_buffer；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比对共享核心导出符号；
 - [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 菜单/模态焦点逻辑统一、布局调试等 UI 基础后续项；

@@ -26,6 +26,7 @@ struct Results {
     bool toggle_maximize = false;
     bool app_id = false;
     bool icon_name = false;
+    bool icon_pixels = false;
     bool activation = false;
     std::optional<WindowState> state;
 };
@@ -79,6 +80,11 @@ int main(int argc, char **argv) {
         results.icon_name = icon_name.has_value() ||
                             (!icon_name.has_value() &&
                              icon_name.error().code == LIBLIUI_RESULT_UNSUPPORTED);
+        std::vector<std::uint32_t> pixels(16u * 16u, 0xFFFF0000u);
+        const auto icon_pixels = window_ptr->set_icon_pixels(16, 16, pixels);
+        results.icon_pixels = icon_pixels.has_value() ||
+                              (!icon_pixels.has_value() &&
+                               icon_pixels.error().code == LIBLIUI_RESULT_UNSUPPORTED);
         const auto activation = window_ptr->request_activation();
         results.activation = activation.has_value() ||
                              (!activation.has_value() &&
@@ -113,6 +119,7 @@ int main(int argc, char **argv) {
     CHECK(results.toggle_maximize);
     CHECK(results.app_id);
     CHECK(results.icon_name);
+    CHECK(results.icon_pixels);
     CHECK(results.activation);
     CHECK(results.state.has_value());
     if (results.state) {

@@ -81,6 +81,11 @@ namespace libliui::wl {
         // Assigns a toplevel icon by XDG icon-theme name (empty clears it).
         // Returns false when the compositor lacks xdg_toplevel_icon_manager_v1.
         bool set_icon_name(const std::string &name);
+        // Sets a square, premultiplied ARGB8888 pixel icon. Returns false when
+        // the icon manager or wl_shm is unavailable or the size is invalid.
+        bool set_icon_pixels(std::uint32_t width, std::uint32_t height,
+                             const std::uint32_t *pixels);
+        bool icon_pixels_supported() const;
         // Whether the compositor advertised xdg_activation_v1.
         bool activation_supported() const;
         // Minimum content size (logical px); zero on both axes removes the constraint.
@@ -123,6 +128,7 @@ namespace libliui::wl {
         void surface_configure(uint32_t serial);
         void configure_bounds(int w, int h);
         void decoration_configure(uint32_t mode);
+        void release_pixel_icon();
         void close_requested() {
             cb_.close();
         }
@@ -137,6 +143,8 @@ namespace libliui::wl {
         xdg_toplevel *toplevel_ = nullptr;
         zxdg_toplevel_decoration_v1 *decoration_ = nullptr;
         xdg_activation_token_v1 *activation_token_ = nullptr;
+        xdg_toplevel_icon_v1 *pixel_icon_ = nullptr;
+        wl_buffer *pixel_icon_buffer_ = nullptr;
 
         int width_, height_;
         int normal_w_, normal_h_;

@@ -74,6 +74,8 @@ int main(void) {
     CHECK(libliui_core_window_get_state(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_app_id(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_icon_name(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_icon_pixels(NULL, 1, 1, NULL, 1) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_request_activation(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_min_size(NULL, 0, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_size(NULL, 320, 240) == LIBLIUI_RESULT_INVALID_ARGUMENT);

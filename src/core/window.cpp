@@ -677,6 +677,47 @@ libliui_core_window_set_icon_name(libliui_core_window *window,
 }
 
 extern "C" libliui_result
+libliui_core_window_set_icon_pixels(libliui_core_window *window,
+                                    std::uint32_t width,
+                                    std::uint32_t height,
+                                    const std::uint32_t *argb_pixels,
+                                    std::uint32_t pixel_count) {
+    if (window == nullptr || window->native == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (argb_pixels == nullptr || width == 0 || width != height || width > 4096 ||
+        static_cast<std::uint64_t>(pixel_count) !=
+            static_cast<std::uint64_t>(width) * height) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!window->native->icon_pixels_supported()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+
+    try {
+        if (!window->native->set_icon_pixels(width, height, argb_pixels)) {
+            libliui::log::error("libliui_core_window_set_icon_pixels: could not create icon buffer");
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_window_set_icon_pixels: {}", error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
 libliui_core_window_request_activation(libliui_core_window *window,
                                        const char *token,
                                        std::uint32_t token_length) {

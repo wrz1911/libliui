@@ -91,7 +91,10 @@
   请求 token，缺少 xdg_activation 时返回 UNSUPPORTED；
 - [x] 窗口图标名称：`xdg_toplevel_icon_v1` 按 XDG 图标主题名设置，空字符串
   清除并恢复 compositor 默认图标；缺少协议返回 UNSUPPORTED；
-- [ ] 像素窗口图标与 CSD 外观控制；
+- [x] 像素窗口图标：`set_icon_pixels` 接收方形预乘 ARGB8888 像素，经 wl_shm
+  缓冲和 `xdg_toplevel_icon_v1.add_buffer` 设置；icon/buffer 保持到替换或
+  窗口销毁；缺少 icon manager 或 wl_shm 时返回 UNSUPPORTED；
+- [ ] CSD 外观控制；
 - [ ] tiled、最大化/全屏恢复的完整行为测试。
 
 ## 7. 公开边界、可选模块与工程基础

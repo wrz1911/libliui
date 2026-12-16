@@ -48,6 +48,7 @@ namespace libliui::wl {
         wl_display *display = nullptr;
         wl_registry *registry = nullptr;
         wl_compositor *compositor = nullptr;
+        wl_shm *shm = nullptr;
         xdg_wm_base *wm_base = nullptr;
         wl_seat *seat = nullptr;
         wp_viewporter *viewporter = nullptr;
