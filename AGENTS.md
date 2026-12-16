@@ -162,6 +162,11 @@
   grow/shrink/换行分配后，以最终主轴尺寸（行宽/列高）再次调用纯测量回调，
   重算交叉轴尺寸并重新排列；行/列方向都覆盖，grid 仍只按 cell 宽度测量一次。
   `ui.layout` 补二次上下文、压缩文本高度重算和列方向用例。ctest 9/9。
+- 2026-12-16：焦点可见性可查询：Ui 增加 `focus_visible()` /
+  `focus_visible(Id)` 公开方法；Theme 新增 `focus_ring`、
+  `focus_ring_width`、`focus_ring_offset`，通用焦点环不再硬编码颜色/宽度/
+  偏移。ui.focus 补键盘显示、指针隐藏、模态恢复断言；ui.core_state 补 token
+  检查。ctest 9/9。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

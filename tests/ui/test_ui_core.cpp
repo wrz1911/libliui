@@ -52,6 +52,8 @@ int main() {
     check(light.radius_s() < light.radius && light.radius_l() > light.radius, "theme radius hierarchy");
     check(light.style(type::body, light.text).size == light.fs(type::body), "theme text scale");
     check(near(light.mix(dark, 0.0f).bg.r, light.bg.r), "theme mix at start");
+    check(light.focus_ring.a > 0.0f && light.focus_ring_width > 0.0f && light.focus_ring_offset >= 0.0f,
+          "theme focus ring tokens");
 
     std::string text = "abc def";
     TextEdit edit;

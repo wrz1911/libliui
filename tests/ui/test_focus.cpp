@@ -60,6 +60,8 @@ int main() {
     input.keys.push_back(key(XKB_KEY_Tab));
     begin();
     check(ui.focus == 1, "tab focuses first stop");
+    check(ui.focus_visible() && ui.focus_visible(1) && !ui.focus_visible(2),
+          "keyboard focus exposes focus-visible state");
     check(input.keys.empty(), "tab key consumed");
     register_stops();
     ui.end();
@@ -125,6 +127,7 @@ int main() {
     (void)ui.interact(4, Rect{100, 100, 100, 100}, true, true);
     ui.pop_clip();
     check(ui.focus == 1, "pointer press focuses the control");
+    check(!ui.focus_visible() && !ui.focus_visible(1), "pointer focus hides focus-visible state");
     ui.end();
 
     input = FrameInput{};
@@ -141,6 +144,7 @@ int main() {
     check(ui.focus == 0, "modal open saves and clears focus");
     ui.close_modal();
     check(ui.focus == 2, "modal close restores focus");
+    check(ui.focus_visible(2), "modal close restores focus-visible state");
     register_stops();
     ui.end();
 

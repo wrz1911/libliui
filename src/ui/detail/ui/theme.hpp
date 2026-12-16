@@ -58,6 +58,9 @@ struct Theme {
     float radius = 10;
     float motion = 1;
     bool dark = true;
+    Color focus_ring;
+    float focus_ring_width = 1.5f;
+    float focus_ring_offset = 3.0f;
     // Measurement/geometry policy for text controls, kept with the theme so
     // measurement helpers and drawing use the same values.
     float field_line_ratio = 1.4f;

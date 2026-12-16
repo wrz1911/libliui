@@ -136,8 +136,12 @@ namespace libliui::ui {
             if (!entry.ring) {
                 return;
             }
-            const float radius = theme_->round(entry.rect.h) + 3.0f;
-            p_->rect(entry.rect.inset(-3.0f), Color{}, radius, theme_->accent.with_alpha(0.85f), 1.5f);
+            if (theme_->focus_ring_width <= 0.0f) {
+                return;
+            }
+            const float offset = std::max(0.0f, theme_->focus_ring_offset);
+            const float radius = theme_->round(entry.rect.h) + offset;
+            p_->rect(entry.rect.inset(-offset), Color{}, radius, theme_->focus_ring, theme_->focus_ring_width);
             return;
         }
     }
@@ -1053,9 +1057,12 @@ namespace libliui::ui {
                        const Rect cancel{ok.x - cancel_w - 8, ok.y, cancel_w, ok.h};
                        const bool cancel_clicked = u.button(u.id("confirm-cancel"), cancel, "Cancel", ButtonKind::ghost);
                        const bool ok_clicked = u.button(u.id("confirm-ok"), ok, action, ButtonKind::danger, icon);
-                       if (focus_visible) {
+                       if (focus_visible && t.focus_ring_width > 0.0f) {
                            const Rect target = focused_btn == 0 ? cancel : ok;
-                           u.painter().rect(target.inset(-3.f), {}, t.round(target.h) + 3.f, (focused_btn == 1 ? t.danger : t.accent).with_alpha(0.85f), 1.5f);
+                           const float offset = std::max(0.0f, t.focus_ring_offset);
+                           const Color ring = focused_btn == 1 ? t.danger.with_alpha(t.focus_ring.a) : t.focus_ring;
+                           u.painter().rect(target.inset(-offset), {}, t.round(target.h) + offset,
+                                            ring, t.focus_ring_width);
                        }
                        if (cancel_clicked || (activate && focused_btn == 0)) {
                            u.close_modal();

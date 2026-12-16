@@ -219,6 +219,14 @@ namespace libliui::ui {
 
         Id focus = 0;          // keyboard focus
         bool disabled = false; // while set, widgets ignore the pointer; the caller draws them dimmed
+        // Keyboard focus ring visibility: true after keyboard navigation, false
+        // after pointer focus. Custom-drawn widgets can style themselves with it.
+        bool focus_visible() const {
+            return focus_visible_;
+        }
+        bool focus_visible(Id id) const {
+            return focus_visible_ && focus == id;
+        }
 
         // Eased value that follows target over ms (scaled by theme motion). The first call returns target.
         float anim(Id id, float target, float ms = 160, Bezier curve = ease::standard) {

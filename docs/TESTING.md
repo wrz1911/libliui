@@ -94,6 +94,7 @@
   兼容、`set_text_input`、cursor API 和异步 paste；无 Wayland 会话时打印
   SKIP 并返回成功，带 `--require-wayland` 时必须真实运行；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
+  focus ring 颜色/宽度/偏移 token、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键、CJK 文本插入/选择/删除与词边界、运行时图标注册后的
   SVG 栅格化、grapheme 边界（组合音标/ZWJ/旗帜/CRLF）与按 grapheme 的
@@ -111,7 +112,7 @@
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
   完全裁剪项跳过、模态打开清焦点与关闭恢复、slider 的方向键/Home/End、
   滚动容器内离屏焦点项进入 Tab 顺序并自动滚动到可见区，嵌套滚动容器逐层
-  滚动到焦点可见；
+  滚动到焦点可见、`focus_visible()` 查询与指针/键盘焦点可见性切换；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留与连续点击计数 1/2/3；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；

@@ -86,6 +86,7 @@ Theme Theme::light() {
     theme.font_size = 14.0f;
     theme.radius = 10.0f;
     theme.motion = 1.0f;
+    theme.focus_ring = theme.accent.with_alpha(0.85f);
     return theme;
 }
 
@@ -106,6 +107,7 @@ Theme Theme::dark_theme() {
     theme.font_size = 14.0f;
     theme.radius = 10.0f;
     theme.motion = 1.0f;
+    theme.focus_ring = theme.accent.with_alpha(0.85f);
     return theme;
 }
 
@@ -121,7 +123,7 @@ Theme Theme::mix(const Theme &other, float k) const {
                         &Theme::text, &Theme::text_dim, &Theme::accent, &Theme::danger}) {
         theme.*member = (this->*member).mix_oklab(other.*member, k);
     }
-    for (auto member : {&Theme::hover, &Theme::press, &Theme::shadow}) {
+    for (auto member : {&Theme::hover, &Theme::press, &Theme::shadow, &Theme::focus_ring}) {
         theme.*member = (this->*member).mix(other.*member, k);
     }
     theme.dark = k < 0.5f ? dark : other.dark;
