@@ -95,8 +95,9 @@
   “Window Quick Tile Left” 后断言 tiled 状态；
   无 Wayland 时打印 SKIP 并成功返回；
 - `core.canvas_wayland`：KWin 真实会话中创建公开窗口，在帧回调内调用新增的
-  Canvas 描边矩形、渐变、hairline、圆弧、阴影、裁剪栈和文本测量接口，并验证
-  非法参数/额外 pop_clip 的错误码；无 Wayland 时打印 SKIP；
+  Canvas 描边矩形、渐变、hairline、圆弧、阴影、裁剪栈、文本测量与
+  `text_metrics`（ascent/descent/line_height 一致性）；并验证非法参数/
+  额外 pop_clip 的错误码；无 Wayland 时打印 SKIP；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
   兼容、公开指针 click_count/double_click 序列、`set_text_input`、cursor API
@@ -251,6 +252,12 @@
   错误路径；C++ 同时验证 `std::expected` 与 text_style；
 - `ui.static_canvas_c`/`ui.static_canvas_cpp`（仅 `LIBLIUI_BUILD_STATIC=ON`）：
   同一 Canvas 测试分别链接 `libliui_ui_static`；
+- `ui.button_wayland`（需要 Wayland；无会话时 SKIP）：公开 UI Button 的
+  primary/secondary/ghost、hover/pressed/focus/disabled 状态、图标绘制、
+  measure_button、draw_button 与非法高度/空矩形错误；真实 KWin 会话可用
+  `--require-wayland` 强制验证；
+- `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
+  链接 `libliui_ui_static`；
 - `ui.accessibility`（无需 GPU）：默认不采集节点；启用后覆盖按钮与图标按钮
   名称/焦点、标签文本、text_box 的 placeholder/value 与 secret 不暴露值、
   text_area 值、toggle 的 checked、slider 百分比值与 numeric 范围/步长/
@@ -267,12 +274,12 @@
   role=window、active 状态与控件 parent 指向窗口；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（27 项）；静态选项用
+  `ctest --preset dev`（28 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（37 项，多出 10 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（39 项，多出 11 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
-- 可选 image 模块用 `--preset image`（31 项）或 `--preset image-static`
-  （43 项，含 image 共享/静态与静态消费测试）；详见第 22 节；
+- 可选 image 模块用 `--preset image`（32 项）或 `--preset image-static`
+  （45 项，含 image 共享/静态与静态消费测试）；详见第 22 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -373,7 +380,7 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 37/37 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 39/39 测试；`core.static_c_abi` 与
 `core.static_cpp_application`、`ui.static_i18n_c`、`ui.static_i18n_cpp`、
 `ui.static_theme_c` 与 `ui.static_theme_cpp` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`/`liblibliui_ui.so`，而 libsystemd/Wayland/文本栈/
@@ -436,7 +443,7 @@ SettingChanged；执行
 实测输出：`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 ->
 800, columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本退出 0。该测试没有
 注册进 CTest，因为需要 KWin 虚拟会话和外部 scale 变更；普通 CTest 仍保持
-27/37 项。
+28/39 项。
 
 ## 16. 自动图形回归（2026-12-16）
 
@@ -621,7 +628,7 @@ D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属
 实测输出 `AT-SPI bridge test passed`，退出码 0。该测试需要
 `dbus-run-session` 与 at-spi2-core 的 `org.a11y.Bus`、
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
-27/37 项。另在 KWin 虚拟会话中运行
+28/39 项。另在 KWin 虚拟会话中运行
 `libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
 覆盖预览接入与启动；libatspi 客户端枚举已做手工验证，真实 Orca 51.2
 端到端见第 21 节。当前桥接提供
@@ -652,7 +659,7 @@ dbus-run-session -- env XDG_RUNTIME_DIR="$tmp/run" \
 ```
 
 本次以 `--quit-after-ms 800` 运行退出码 0。该 demo 不使用内部
-`libliui_ui_internal` 控件；它验证当前已公开的 UI Canvas/主题/本地化子集与
+`libliui_ui_internal` 控件；它验证当前已公开的 UI Canvas/Button/主题/本地化子集与
 core Canvas 的跨库配合。KWin 虚拟输出没有 screencopy，未生成截图；不注册进
 CTest。
 
@@ -689,11 +696,11 @@ Orca（本次验证版本 51.2），等待其注册到 accessibility bus 后，�
 ```sh
 cmake --preset image
 cmake --build --preset image
-ctest --preset image              # 31/31
+ctest --preset image              # 32/32
 
 cmake --preset image-static
 cmake --build --preset image-static
-ctest --preset image-static       # 43/43
+ctest --preset image-static       # 45/45
 ```
 
 - `image.c`/`image.cpp`：用 `tests/image/png-2x2.png`（RGBA8、含半透明和全透明

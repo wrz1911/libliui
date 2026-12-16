@@ -377,3 +377,29 @@ libliui_core_canvas_measure_text(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INTERNAL;
     }
 }
+
+extern "C" libliui_result
+libliui_core_canvas_text_metrics(libliui_core_canvas *canvas,
+                                 const libliui_text_style *style,
+                                 libliui_core_text_metrics *out_metrics) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (out_metrics == nullptr ||
+        out_metrics->struct_size < sizeof(*out_metrics) ||
+        !valid_text_style(style)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const float ascent = canvas->painter->ascent(style->size);
+        const float descent = canvas->painter->descent(style->size);
+        out_metrics->ascent = ascent;
+        out_metrics->descent = descent;
+        out_metrics->line_height = ascent + descent;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}

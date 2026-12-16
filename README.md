@@ -66,7 +66,8 @@
   `copy_text_primary` / `request_paste_text_primary`，paste 事件带 source；
 - Canvas：在帧回调内有效的 `get_size`、`fill_rect`/`stroke_rect`/
   `fill_rect_gradient`、`draw_hairline`/`draw_arc`、`draw_text`/
-  `measure_text`、`draw_icon`、`draw_shadow`、`push_clip`/`pop_clip`；
+  `measure_text`/`text_metrics`、`draw_icon`、`draw_shadow`、
+  `push_clip`/`pop_clip`；
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
   以及帧回调内的 `draw_icon`；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
@@ -113,6 +114,8 @@
   重叠判定和最小命中目标，含 C ABI 与 C++26 封装；
 - 公开 UI Canvas API：主题感知文本角色/颜色 token、填充/描边、焦点环、分隔线、
   图标与文本测量；`libliui_ui_public_demo` 已改用公开 UI Canvas 绘制；
+- 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
+  `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
 - 尚未完成：`libliui_ui` 其余控件公开 API/ABI、

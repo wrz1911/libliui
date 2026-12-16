@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <expected>
 #include <limits>
@@ -27,6 +28,12 @@ struct Color {
 struct TextStyle {
     float size = 14.0f;
     Color color;
+};
+
+struct TextMetrics {
+    float ascent = 0.0f;
+    float descent = 0.0f;
+    float line_height = 0.0f;
 };
 
 class Canvas {
@@ -158,6 +165,28 @@ public:
             return std::unexpected(make_error(result));
         }
         return width;
+    }
+
+    [[nodiscard]] std::expected<TextMetrics, Error>
+    text_metrics(TextStyle style) const {
+        if (!std::isfinite(style.size) || style.size <= 0.0f) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_text_style c_style{};
+        c_style.struct_size = sizeof(c_style);
+        c_style.size = style.size;
+        c_style.color =
+            libliui_color{style.color.r, style.color.g, style.color.b,
+                          style.color.a};
+        libliui_core_text_metrics metrics{};
+        metrics.struct_size = sizeof(metrics);
+        const libliui_result result = libliui_core_canvas_text_metrics(
+            handle_, &c_style, &metrics);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return TextMetrics{metrics.ascent, metrics.descent,
+                           metrics.line_height};
     }
 
     [[nodiscard]] std::expected<void, Error>

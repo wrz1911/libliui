@@ -50,6 +50,13 @@ typedef struct libliui_text_style {
     libliui_color color;
 } libliui_text_style;
 
+typedef struct libliui_core_text_metrics {
+    uint32_t struct_size; /* sizeof(libliui_core_text_metrics) */
+    float ascent;
+    float descent;
+    float line_height;
+} libliui_core_text_metrics;
+
 /* Logical window content size and the current scale factor. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_get_size(libliui_core_canvas *canvas,
@@ -131,6 +138,12 @@ libliui_core_canvas_measure_text(libliui_core_canvas *canvas,
                                  uint32_t utf8_length,
                                  const libliui_text_style *style,
                                  float *out_width);
+
+/* Font ascent/descent and the resulting single-line box for a text style. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_text_metrics(libliui_core_canvas *canvas,
+                                 const libliui_text_style *style,
+                                 libliui_core_text_metrics *out_metrics);
 
 /*
  * Draws a built-in or registered SVG icon centered in rect. Unknown icon names

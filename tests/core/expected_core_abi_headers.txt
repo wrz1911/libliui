@@ -32,6 +32,11 @@ header libliui/core/canvas.h
     field b : float @byte=8
     field a : float @byte=12
   struct libliui_core_canvas incomplete
+  struct libliui_core_text_metrics size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field ascent : float @byte=4
+    field descent : float @byte=8
+    field line_height : float @byte=12
   struct libliui_rect size=16 align=4
     field x : float @byte=0
     field y : float @byte=4
@@ -44,6 +49,7 @@ header libliui/core/canvas.h
     field color : libliui_color @byte=12
   typedef libliui_color = struct libliui_color
   typedef libliui_core_canvas = struct libliui_core_canvas
+  typedef libliui_core_text_metrics = struct libliui_core_text_metrics
   typedef libliui_rect = struct libliui_rect
   typedef libliui_text_style = struct libliui_text_style
   function libliui_core_canvas_draw_arc : libliui_result (libliui_core_canvas *, libliui_rect, float, float, float, libliui_color)
@@ -58,6 +64,7 @@ header libliui/core/canvas.h
   function libliui_core_canvas_pop_clip : libliui_result (libliui_core_canvas *)
   function libliui_core_canvas_push_clip : libliui_result (libliui_core_canvas *, libliui_rect)
   function libliui_core_canvas_stroke_rect : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float)
+  function libliui_core_canvas_text_metrics : libliui_result (libliui_core_canvas *, const libliui_text_style *, libliui_core_text_metrics *)
   function libliui_core_register_icon : libliui_result (const char *, uint32_t, const char *, uint32_t)
   function libliui_core_unregister_icon : libliui_result (const char *, uint32_t)
 header libliui/core/error.h

@@ -1,0 +1,213 @@
+#include "libliui/ui/button.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace {
+
+constexpr float default_height = 40.0f;
+constexpr float icon_size = 16.0f;
+constexpr float icon_with_label = 22.0f;
+
+bool valid_canvas(const libliui_ui_canvas *canvas) noexcept {
+    return canvas != nullptr && canvas->struct_size >= sizeof(*canvas) &&
+           canvas->core != nullptr && canvas->theme != nullptr;
+}
+
+bool valid_rect(libliui_rect rect) noexcept {
+    return std::isfinite(rect.x) && std::isfinite(rect.y) &&
+           std::isfinite(rect.width) && std::isfinite(rect.height) &&
+           rect.width > 0.0f && rect.height > 0.0f;
+}
+
+bool valid_kind(std::uint32_t kind) noexcept {
+    return kind <= LIBLIUI_UI_BUTTON_GHOST;
+}
+
+bool valid_state(std::uint32_t state) noexcept {
+    return (state & ~(LIBLIUI_UI_BUTTON_STATE_HOVERED |
+                      LIBLIUI_UI_BUTTON_STATE_PRESSED |
+                      LIBLIUI_UI_BUTTON_STATE_FOCUSED |
+                      LIBLIUI_UI_BUTTON_STATE_DISABLED)) == 0;
+}
+
+bool valid_text(const char *text, std::uint32_t length) noexcept {
+    return text != nullptr || length == 0;
+}
+
+bool valid_desc(const libliui_ui_button_desc *desc) noexcept {
+    return desc != nullptr && desc->struct_size >= sizeof(*desc) &&
+           valid_text(desc->label, desc->label_length) &&
+           valid_text(desc->icon, desc->icon_length) &&
+           valid_kind(desc->kind) && valid_state(desc->state) &&
+           std::isfinite(desc->height) && desc->height >= 0.0f;
+}
+
+float button_height(const libliui_ui_button_desc *desc) noexcept {
+    return desc->height > 0.0f ? desc->height : default_height;
+}
+
+float rounded_radius(const libliui_ui_theme *theme, float height) {
+    float radius = 0.0f;
+    if (libliui_ui_theme_metric(theme, LIBLIUI_UI_THEME_METRIC_RADIUS,
+                                &radius) != LIBLIUI_RESULT_OK) {
+        return 0.0f;
+    }
+    return std::min(height * 0.5f, radius * 2.0f);
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_ui_button_measure(const libliui_ui_canvas *canvas,
+                          const libliui_ui_button_desc *desc,
+                          float *out_width,
+                          float *out_height) {
+    if (!valid_canvas(canvas) || !valid_desc(desc) ||
+        out_width == nullptr || out_height == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    float label_width = 0.0f;
+    if (desc->label_length != 0) {
+        const libliui_result result = libliui_ui_canvas_measure_text(
+            canvas, desc->label, desc->label_length,
+            LIBLIUI_UI_TEXT_LABEL, LIBLIUI_UI_THEME_COLOR_TEXT,
+            &label_width);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    const bool has_label = desc->label_length != 0;
+    const bool has_icon = desc->icon_length != 0;
+    const float width = std::round(
+        label_width + (has_icon ? icon_with_label : 0.0f) +
+        (has_label ? (has_icon ? 32.0f : 36.0f) : 18.0f));
+    *out_width = std::max(0.0f, width);
+    *out_height = button_height(desc);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_button_draw(const libliui_ui_canvas *canvas,
+                       const libliui_ui_button_desc *desc,
+                       libliui_rect rect) {
+    if (!valid_canvas(canvas) || !valid_desc(desc) || !valid_rect(rect)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::uint32_t state = desc->state;
+    const bool disabled =
+        (state & LIBLIUI_UI_BUTTON_STATE_DISABLED) != 0;
+    const bool pressed = (state & LIBLIUI_UI_BUTTON_STATE_PRESSED) != 0;
+    const bool hovered = (state & LIBLIUI_UI_BUTTON_STATE_HOVERED) != 0;
+    const bool focused = (state & LIBLIUI_UI_BUTTON_STATE_FOCUSED) != 0;
+
+    libliui_ui_theme_color_token background =
+        LIBLIUI_UI_THEME_COLOR_FILL;
+    libliui_ui_theme_color_token foreground =
+        LIBLIUI_UI_THEME_COLOR_TEXT;
+    bool has_background = true;
+    switch (desc->kind) {
+        case LIBLIUI_UI_BUTTON_PRIMARY:
+            background = LIBLIUI_UI_THEME_COLOR_ACCENT;
+            foreground = LIBLIUI_UI_THEME_COLOR_ON_ACCENT;
+            break;
+        case LIBLIUI_UI_BUTTON_SECONDARY:
+            background = LIBLIUI_UI_THEME_COLOR_FILL;
+            foreground = LIBLIUI_UI_THEME_COLOR_TEXT;
+            break;
+        case LIBLIUI_UI_BUTTON_GHOST:
+            has_background = false;
+            foreground = LIBLIUI_UI_THEME_COLOR_TEXT;
+            break;
+        default:
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (disabled) {
+        background = LIBLIUI_UI_THEME_COLOR_FILL;
+        foreground = LIBLIUI_UI_THEME_COLOR_FAINT;
+        has_background = desc->kind != LIBLIUI_UI_BUTTON_GHOST;
+    }
+    const float radius = rounded_radius(canvas->theme, rect.height);
+    if (has_background) {
+        const libliui_result result = libliui_ui_canvas_fill(
+            canvas, rect, radius, background);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    if (!disabled && (pressed || hovered)) {
+        const libliui_result result = libliui_ui_canvas_fill(
+            canvas, rect, radius,
+            pressed ? LIBLIUI_UI_THEME_COLOR_PRESS
+                    : LIBLIUI_UI_THEME_COLOR_HOVER);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+
+    const bool has_label = desc->label_length != 0;
+    const bool has_icon = desc->icon_length != 0;
+    libliui_text_style style{};
+    libliui_core_text_metrics metrics{};
+    float label_width = 0.0f;
+    if (has_label) {
+        libliui_result result = libliui_ui_canvas_text_style(
+            canvas->theme, LIBLIUI_UI_TEXT_LABEL, foreground, &style);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        result = libliui_core_canvas_measure_text(
+            canvas->core, desc->label, desc->label_length, &style,
+            &label_width);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        metrics.struct_size = sizeof(metrics);
+        result = libliui_core_canvas_text_metrics(canvas->core, &style,
+                                                  &metrics);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+
+    float icon_x = rect.x;
+    float label_x = rect.x;
+    if (has_icon && has_label) {
+        const float start = rect.x +
+                            (rect.width - label_width - icon_with_label) *
+                                0.5f -
+                            2.0f;
+        icon_x = start;
+        label_x = start + icon_with_label;
+    } else if (has_icon) {
+        icon_x = rect.x + (rect.width - icon_size) * 0.5f;
+    } else if (has_label) {
+        label_x = rect.x + (rect.width - label_width) * 0.5f;
+    }
+    if (has_icon) {
+        const libliui_result result = libliui_ui_canvas_draw_icon(
+            canvas, desc->icon, desc->icon_length,
+            libliui_rect{icon_x, rect.y + (rect.height - icon_size) * 0.5f,
+                         icon_size, icon_size},
+            foreground);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    if (has_label) {
+        const float baseline = rect.y +
+                               (rect.height - metrics.line_height) * 0.5f +
+                               metrics.ascent;
+        const libliui_result result = libliui_ui_canvas_draw_text(
+            canvas, label_x, baseline, desc->label, desc->label_length,
+            LIBLIUI_UI_TEXT_LABEL, foreground);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    if (focused && !disabled) {
+        return libliui_ui_canvas_draw_focus_ring(canvas, rect);
+    }
+    return LIBLIUI_RESULT_OK;
+}

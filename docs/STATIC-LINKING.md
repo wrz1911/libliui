@@ -161,17 +161,18 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   `ui.static_i18n_c`/`ui.static_i18n_cpp` 与
   `ui.static_theme_c`/`ui.static_theme_cpp` 与
   `ui.static_layout_c`/`ui.static_layout_cpp` 与
-  `ui.static_canvas_c`/`ui.static_canvas_cpp` 也链接 `libliui_ui_static`；
-  静态构建配置测试为 37/37；
+  `ui.static_canvas_c`/`ui.static_canvas_cpp` 与
+  `ui.static_button_wayland` 也链接 `libliui_ui_static`；
+  静态构建配置测试为 39/39；
 - `image.static_c`/`image.static_cpp` 链接 `libliui_image_static`；开启
-  `LIBLIUI_BUILD_IMAGE` 后 `image-static` 预设通过 43/43 测试；
+  `LIBLIUI_BUILD_IMAGE` 后 `image-static` 预设通过 45/45 测试；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
 - pkg-config 的静态/共享消费命令均通过；
 - 用 `libliui_core_static.pc` 直接编译公开 C 演示并由 `ldd` 确认不依赖
   `liblibliui_core.so`，在 KWin 虚拟 Wayland 会话中运行退出码 0；
-- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 27 项共享测试通过；
+- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 28 项共享测试通过；
 - 安装到临时前缀后，独立 CMake 消费工程链接 `libliui::ui_static` 通过，
   `ldd` 不出现 `liblibliui_ui.so`/`liblibliui_core.so`；
 - 公开 `libliui_ui` 当前本地化/主题/布局/Canvas 子集与 `libliui_image` 有静态 target；

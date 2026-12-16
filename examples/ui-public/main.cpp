@@ -13,6 +13,7 @@
 
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
+#include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/i18n.hpp"
 #include "libliui/ui/theme.hpp"
@@ -62,50 +63,53 @@ void draw(Canvas &canvas, const Theme &theme, const Catalog &catalog,
         return;
     }
     const float radius = metric(theme, ThemeMetric::radius);
-    libliui::ui::Canvas ui(canvas, theme);
+    libliui::ui::Canvas ui_canvas(canvas, theme);
 
-    (void)ui.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
-                  ThemeColor::bg);
-    (void)ui.draw_text(48.0f, 54.0f,
-                       translated(catalog, locale, "title"), TextRole::display,
-                       ThemeColor::text);
-    (void)ui.draw_text(48.0f, 82.0f,
-                       translated(catalog, locale, "subtitle"), TextRole::body,
-                       ThemeColor::text_dim);
+    (void)ui_canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
+                         ThemeColor::bg);
+    (void)ui_canvas.draw_text(48.0f, 54.0f,
+                              translated(catalog, locale, "title"),
+                              TextRole::display, ThemeColor::text);
+    (void)ui_canvas.draw_text(48.0f, 82.0f,
+                              translated(catalog, locale, "subtitle"),
+                              TextRole::body, ThemeColor::text_dim);
 
     const Rect panel{48.0f, 112.0f, size->width - 96.0f, 244.0f};
-    (void)ui.fill(panel, radius * 1.2f, ThemeColor::surface);
-    (void)ui.stroke(panel, radius * 1.2f, 1.0f, ThemeColor::border);
-    (void)ui.draw_text(
+    (void)ui_canvas.fill(panel, radius * 1.2f, ThemeColor::surface);
+    (void)ui_canvas.stroke(panel, radius * 1.2f, 1.0f, ThemeColor::border);
+    (void)ui_canvas.draw_text(
         panel.x + 28.0f, panel.y + 46.0f,
         translated(catalog, locale, "greeting"), TextRole::title,
         ThemeColor::accent);
-    (void)ui.draw_text(
+    (void)ui_canvas.draw_text(
         panel.x + 28.0f, panel.y + 82.0f,
         formatted(catalog, locale, "greeting_format", "public UI"),
         TextRole::lead, ThemeColor::text);
-    (void)ui.draw_text(
+    (void)ui_canvas.draw_text(
         panel.x + 28.0f, panel.y + 124.0f,
         translated(catalog, locale, "body"), TextRole::body,
         ThemeColor::text_dim);
-    (void)ui.draw_text(
+    (void)ui_canvas.draw_text(
         panel.x + 28.0f, panel.y + 172.0f,
         translated(catalog, locale,
                    dark ? "theme_dark" : "theme_light"),
         TextRole::body, ThemeColor::text);
-    (void)ui.draw_separator(
+    (void)ui_canvas.draw_separator(
         Rect{panel.x + 28.0f, panel.y + 198.0f, panel.width - 56.0f, 1.0f});
-    (void)ui.draw_text(
+    (void)ui_canvas.draw_text(
         panel.x + 28.0f, panel.y + 226.0f,
         "libliui_ui::Canvas + libliui_ui::Theme + libliui_ui::Locale",
         TextRole::label, ThemeColor::text_dim);
 
-    (void)ui.fill(toggle_button, radius, ThemeColor::accent);
-    (void)ui.draw_text(
-        toggle_button.x + 28.0f, toggle_button.y + 26.0f,
-        translated(catalog, locale, "toggle"), TextRole::body,
-        ThemeColor::on_accent);
-    (void)ui.draw_focus_ring(toggle_button);
+    const std::string toggle_label = translated(catalog, locale, "toggle");
+    const libliui::ui::ButtonDesc toggle_desc{
+        .label = toggle_label,
+        .kind = libliui::ui::ButtonKind::primary,
+        .state = libliui::ui::ButtonState::focused,
+    };
+    const auto measured = libliui::ui::measure_button(ui_canvas, toggle_desc);
+    (void)measured;
+    (void)libliui::ui::draw_button(ui_canvas, toggle_button, toggle_desc);
 }
 
 } // namespace

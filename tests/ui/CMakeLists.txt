@@ -89,6 +89,12 @@ target_link_libraries(libliui_ui_canvas_test PRIVATE libliui_ui)
 add_test(NAME ui.canvas_cpp COMMAND libliui_ui_canvas_test)
 set_tests_properties(ui.canvas_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_button_wayland_test test_button_wayland.cpp)
+target_link_libraries(libliui_ui_button_wayland_test PRIVATE
+    libliui_ui Threads::Threads)
+add_test(NAME ui.button_wayland COMMAND libliui_ui_button_wayland_test)
+set_tests_properties(ui.button_wayland PROPERTIES TIMEOUT 30)
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_ui_static_i18n_c_test test_i18n_c.c)
     target_link_libraries(libliui_ui_static_i18n_c_test PRIVATE libliui_ui_static)
@@ -133,6 +139,13 @@ if(LIBLIUI_BUILD_STATIC)
     target_link_libraries(libliui_ui_static_canvas_test PRIVATE libliui_ui_static)
     add_test(NAME ui.static_canvas_cpp COMMAND libliui_ui_static_canvas_test)
     set_tests_properties(ui.static_canvas_cpp PROPERTIES TIMEOUT 15)
+
+    add_executable(libliui_ui_static_button_wayland_test test_button_wayland.cpp)
+    target_link_libraries(libliui_ui_static_button_wayland_test PRIVATE
+        libliui_ui_static Threads::Threads)
+    add_test(NAME ui.static_button_wayland
+        COMMAND libliui_ui_static_button_wayland_test)
+    set_tests_properties(ui.static_button_wayland PROPERTIES TIMEOUT 30)
 endif()
 
 add_test(NAME ui.abi_symbols

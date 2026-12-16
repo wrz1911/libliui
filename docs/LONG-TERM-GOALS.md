@@ -295,10 +295,16 @@
   `flow`/`grid`/宽度分类/浮层定位/像素吸附/重叠判定与最小命中目标；
   item/options/result 使用 `struct_size`，flow/grid 结果由调用方数组承载，
   不依赖 GPU 或字体测量；
-- [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
+- [x] 公开 UI Button 控件子集：C ABI `libliui_ui_button_*` 与 C++26
+  `ButtonDesc`/`measure_button`/`draw_button`，支持 primary/secondary/ghost、
+  hover/pressed/focus/disabled 状态、图标与按钮文本垂直度量；
+- [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套
   clip 栈；C++26 `Canvas` 同步封装；
+- [x] 公开 core 文本度量：`libliui_core_canvas_text_metrics` 与
+  `Canvas::text_metrics` 返回 ascent/descent/line_height，供按钮文本垂直居中
+  等公开绘制使用；
 - [x] 公开 UI 层自定义绘制/Canvas API：`libliui_ui::Canvas` 与 C ABI
   `libliui_ui_canvas_*`，主题感知文本角色、颜色 token、填充/描边、焦点环、
   分隔线、图标与 measure_text；非拥有 frame-lifetime 视图，公开 demo 已使用；

@@ -6,7 +6,8 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并只冻结本地化/主题/布局子集，其余 UI API 仍按基础项推进。
+  边界已建立并冻结本地化/主题/布局/Canvas/Button 子集，其余 UI API 仍按
+  基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
 - 当前只做 Linux；Linux 完成后才处理 Windows。Windows 仅定义最低支持：
@@ -764,6 +765,15 @@
   `base()`；公开 demo 改用 UI Canvas 绘制。新增 `ui.canvas_c`/`ui.canvas_cpp`、
   `ui.static_canvas_c`/`ui.static_canvas_cpp` 与 UI ABI 符号/头快照；CTest
   dev 27、static 37、image 31、image-static 43。
+- 2026-12-17：公开 core 文本度量与 UI Button 子集：core 新增
+  `libliui_core_canvas_text_metrics`（ascent/descent/line_height）与
+  `Canvas::text_metrics`；公开 UI 新增 `include/libliui/ui/button.h`/
+  `button.hpp`，`libliui_ui_button_measure`/`draw` 与 C++26
+  `measure_button`/`draw_button`，支持 primary/secondary/ghost、hover/
+  pressed/focus/disabled、图标与 label，按主题角色和 core text metrics 做
+  垂直居中；公开 demo 使用 Button 绘制切换按钮。新增 `ui.button_wayland`/
+  `ui.static_button_wayland`（无 Wayland 时 SKIP），更新 core/UI ABI 基线；
+  CTest dev 28、static 39、image 32、image-static 45。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1211,6 +1221,14 @@
     title 20、heading 16、lead 15、body 14、label 13、caption 12、micro 11），
     按公开 Theme 的 `font_size/14` 缩放；焦点环复用 Theme 的
     focus_ring_width/offset/radius 规则，避免公开与内部样式漂移。
+- 补充（Round 89，公开 Button 与文本度量经验）：
+  - 公开按钮的垂直居中不能只用 `font_size` 猜基线；给出 core
+    `text_metrics`（直接复用内部 Painter 的 ascent/descent）后，公开 Button
+    与内部控件的文字基线一致，且不需要公开字体内部结构。
+  - Button 子集只做测量/绘制（kind/state/icon/disabled/focus），明确不处理
+    事件路由和无障碍节点；这些仍属于内部 Ui/后续完整控件层，避免把不完整
+    的交互语义冻结到公开 ABI。默认高度 40，宽度沿用内部 label + icon 的
+    留白公式，图标 16、label 与图标间 22。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

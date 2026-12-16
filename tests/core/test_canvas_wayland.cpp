@@ -27,11 +27,15 @@ struct Results {
     bool shadow = false;
     bool clip = false;
     bool measure = false;
+    bool metrics = false;
     int bad_stroke = -1;
     int bad_arc = -1;
     int bad_clip = -1;
     int double_pop = -1;
     float measured = 0.0f;
+    float ascent = 0.0f;
+    float descent = 0.0f;
+    float line_height = 0.0f;
 };
 
 } // namespace
@@ -92,6 +96,14 @@ int main(int argc, char **argv) {
             canvas.measure_text("libliui", TextStyle{.size = 16.0f, .color = color});
         results.measure = measured.has_value();
         results.measured = measured.value_or(-1.0f);
+        const auto metrics =
+            canvas.text_metrics(TextStyle{.size = 16.0f, .color = color});
+        results.metrics = metrics.has_value();
+        if (metrics) {
+            results.ascent = metrics->ascent;
+            results.descent = metrics->descent;
+            results.line_height = metrics->line_height;
+        }
     };
 
     auto window = Window::create(
@@ -128,11 +140,15 @@ int main(int argc, char **argv) {
     CHECK(results.shadow);
     CHECK(results.clip);
     CHECK(results.measure);
+    CHECK(results.metrics);
     CHECK(results.bad_stroke);
     CHECK(results.bad_arc);
     CHECK(results.bad_clip);
     CHECK(results.double_pop);
     CHECK(std::isfinite(results.measured) && results.measured > 0.0f);
+    CHECK(results.ascent > 0.0f && results.descent >= 0.0f);
+    CHECK(std::fabs(results.line_height - (results.ascent + results.descent)) <
+          0.001f);
 #undef CHECK
     return failures == 0 ? 0 : 1;
 }
