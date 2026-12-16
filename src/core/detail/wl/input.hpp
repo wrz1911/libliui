@@ -67,6 +67,34 @@ namespace libliui::wl {
         uint32_t time = 0;
     };
 
+    struct TabletEvent {
+        enum class Type {
+            proximity_in,
+            proximity_out,
+            down,
+            up,
+            motion,
+            pressure,
+            distance,
+            tilt,
+            rotation,
+            slider,
+            wheel,
+            button
+        } type = Type::motion;
+        uint64_t tool = 0;
+        uint32_t tool_type = 0;
+        uint32_t serial = 0;
+        uint32_t time = 0;
+        float x = 0, y = 0; // surface-local logical coordinates
+        float pressure = 0, distance = 0;
+        float tilt_x = 0, tilt_y = 0, rotation = 0, slider = 0;
+        float wheel_degrees = 0;
+        int32_t wheel_clicks = 0;
+        uint32_t button = 0;
+        bool pressed = false;
+    };
+
     struct KeyEvent {
         uint32_t keysym = 0;
         std::string text; // UTF-8 the key produces; empty for control keys
@@ -100,6 +128,7 @@ namespace libliui::wl {
         virtual ~SurfaceSink() = default;
         virtual void on_pointer(const PointerEvent &) = 0;
         virtual void on_touch(const TouchEvent &) {}
+        virtual void on_tablet(const TabletEvent &) {}
         virtual void on_key(const KeyEvent &) {}
         virtual void on_keyboard_focus(bool) {}
         virtual void on_text_input(const TextInputEvent &) {}
@@ -149,6 +178,28 @@ namespace libliui::wl {
         void touch_motion(uint32_t time, int32_t id, float x, float y);
         void touch_up(uint32_t serial, uint32_t time, int32_t id);
         void touch_cancel();
+        void tablet_added(zwp_tablet_v2 *tablet);
+        void tablet_removed(zwp_tablet_v2 *tablet);
+        void tablet_tool_added(zwp_tablet_tool_v2 *tool);
+        void tablet_tool_removed(zwp_tablet_tool_v2 *tool);
+        void tablet_tool_type(zwp_tablet_tool_v2 *tool, uint32_t type);
+        void tablet_tool_proximity_in(zwp_tablet_tool_v2 *tool, uint32_t serial,
+                                      wl_surface *surface);
+        void tablet_tool_proximity_out(zwp_tablet_tool_v2 *tool);
+        void tablet_tool_down(zwp_tablet_tool_v2 *tool, uint32_t serial);
+        void tablet_tool_up(zwp_tablet_tool_v2 *tool);
+        void tablet_tool_motion(zwp_tablet_tool_v2 *tool, float x, float y);
+        void tablet_tool_pressure(zwp_tablet_tool_v2 *tool, uint32_t pressure);
+        void tablet_tool_distance(zwp_tablet_tool_v2 *tool, uint32_t distance);
+        void tablet_tool_tilt(zwp_tablet_tool_v2 *tool, float x, float y);
+        void tablet_tool_rotation(zwp_tablet_tool_v2 *tool, float degrees);
+        void tablet_tool_slider(zwp_tablet_tool_v2 *tool, int32_t position);
+        void tablet_tool_wheel(zwp_tablet_tool_v2 *tool, float degrees,
+                               int32_t clicks);
+        void tablet_tool_button(zwp_tablet_tool_v2 *tool, uint32_t serial,
+                                uint32_t button, bool pressed);
+        void tablet_tool_frame(zwp_tablet_tool_v2 *tool, uint32_t time);
+        void tablet_pad_added(zwp_tablet_pad_v2 *pad);
         void keymap(int fd, uint32_t size);
         void key_enter(wl_surface *s, uint32_t serial);
         void key_leave();
@@ -188,6 +239,25 @@ namespace libliui::wl {
         };
         std::map<uint32_t, TouchPoint> touch_points_;
         wl_touch *touch_ = nullptr;
+        struct TabletTool {
+            uint64_t id = 0;
+            uint32_t type = 0;
+            SurfaceSink *focus = nullptr;
+            float x = 0, y = 0;
+            uint32_t last_time = 0;
+            struct Pending {
+                SurfaceSink *focus = nullptr;
+                TabletEvent event;
+            };
+            std::vector<Pending> pending;
+        };
+        void queue_tablet(zwp_tablet_tool_v2 *tool, TabletEvent event,
+                          SurfaceSink *focus);
+        void flush_tablet(zwp_tablet_tool_v2 *tool, uint32_t time);
+        zwp_tablet_seat_v2 *tablet_seat_ = nullptr;
+        std::map<zwp_tablet_tool_v2 *, TabletTool> tablet_tools_;
+        std::map<zwp_tablet_v2 *, bool> tablets_;
+        uint64_t next_tablet_tool_id_ = 1;
         std::array<float, 2> axis_{};
         std::array<int, 2> axis120_{};
         std::array<int, 2> axis_discrete_{};

@@ -188,13 +188,16 @@
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
+- [x] 数位板 tool 输入（tablet-v2）：绑定 manager/seat，跟踪 tablet/tool，
+  事件按 tool frame 缓冲并共享时间戳，公开 C/C++ 回调携带压力/距离/倾斜/
+  旋转/slider/wheel/button 与 tool id/type；
 - [x] UI 触控映射：`ui::TouchPointer` 单指指针按压/拖拽/释放与取消不点击，
   第二指切换双指滚动并在全部抬起后恢复指针；`ui.input` 覆盖 tap/drag/
   cancel/双指滚动；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，
   模态/菜单打开取消活动按压；docs/INPUT-STATE.md；
-- [ ] 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端、数位板与
-  拖放；
+- [ ] 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端；
+- [ ] 数位板 pad 与 UI 笔输入映射、拖放；
 - [x] bidi 光标亲和：previous/next run 映射、命中双亲和、TextEdit 端点
   亲和保存；
 - [x] bidi 方向键视觉移动：`step_visual` 按视觉 grapheme 序列步进并携带

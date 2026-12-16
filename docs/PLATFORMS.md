@@ -74,6 +74,8 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `text-input-v3`：IME 预编辑、提交和候选位置；
 - `cursor-shape`：系统光标形状；
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
+- `tablet-v2`：数位板工具事件、压力/距离/倾斜/旋转/slider/wheel/button；
+  pad（ring/strip/dial）与真实硬件端到端仍待补；
 - `wl_data_device` / 剪贴板及拖放；
 
 协议基线以本机 Arch rolling 的 `wayland-protocols 1.50` 和 Lyren 当前使用的
@@ -87,7 +89,7 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `primary-selection-unstable-v1`（主选区复制与异步读取，KWin 已支持）；
 - `org.freedesktop.portal.Settings` 的 `org.freedesktop.appearance`
   `reduced-motion`/`contrast`（缺失时保持默认主题）；
-- `tablet-v2`、`xdg-output`、指针约束、相对指针等。
+- `xdg-output`、指针约束、相对指针等。
 
 协议缺失时的规则：
 

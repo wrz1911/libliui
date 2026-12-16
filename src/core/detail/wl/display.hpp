@@ -61,6 +61,7 @@ namespace libliui::wl {
         zwlr_layer_shell_v1 *layer_shell = nullptr;
         wl_data_device_manager *data_device_manager = nullptr;
         zwp_primary_selection_device_manager_v1 *primary_selection = nullptr;
+        zwp_tablet_manager_v2 *tablet_manager = nullptr;
 
         std::unique_ptr<Input> input;
         std::unique_ptr<Clipboard> clipboard;

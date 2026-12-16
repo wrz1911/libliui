@@ -103,6 +103,11 @@
   和异步 paste；新增触控注入序列（id 3 与 id 4 并发 down/move，id 3 up，
   随后 cancel 剩余 id 4），验证公开 TouchEvent 的类型、id、serial/time、
   逐点 cancel 与扣除 CSD margin 后的内容坐标；
+  平板注入通过 `wl::Window::on_tablet` 发送 proximity_in 与 pressure，
+  验证 C++ `TabletEvent` 的 tool id/type、serial、帧时间戳、压力/距离与
+  CSD margin 转换；真实 tablet-v2 协议路径、真实硬件与 pad 仍未端到端验证；
+  另在 KWin 虚拟会话中以 `WAYLAND_DEBUG=client` 确认客户端绑定
+  `zwp_tablet_manager_v2`、创建 `zwp_tablet_seat_v2` 并在退出时销毁；
   通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成
   的 release 带 `cancelled` 且空按钮 leave 不产生额外取消；无 Wayland 会话时
   打印 SKIP 并返回成功，带

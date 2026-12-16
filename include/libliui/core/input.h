@@ -107,6 +107,66 @@ typedef struct libliui_core_touch_event {
     uint32_t time;        /* compositor timestamp in milliseconds */
 } libliui_core_touch_event;
 
+typedef enum libliui_core_tablet_event_type {
+    LIBLIUI_CORE_TABLET_PROXIMITY_IN = 0,
+    LIBLIUI_CORE_TABLET_PROXIMITY_OUT,
+    LIBLIUI_CORE_TABLET_DOWN,
+    LIBLIUI_CORE_TABLET_UP,
+    LIBLIUI_CORE_TABLET_MOTION,
+    LIBLIUI_CORE_TABLET_PRESSURE,
+    LIBLIUI_CORE_TABLET_DISTANCE,
+    LIBLIUI_CORE_TABLET_TILT,
+    LIBLIUI_CORE_TABLET_ROTATION,
+    LIBLIUI_CORE_TABLET_SLIDER,
+    LIBLIUI_CORE_TABLET_WHEEL,
+    LIBLIUI_CORE_TABLET_BUTTON
+} libliui_core_tablet_event_type;
+
+typedef enum libliui_core_tablet_tool_type {
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_UNKNOWN = 0,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_PEN = 0x140,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_ERASER = 0x141,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_BRUSH = 0x142,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_PENCIL = 0x143,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_AIRBRUSH = 0x144,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_FINGER = 0x145,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_MOUSE = 0x146,
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_LENS = 0x147
+} libliui_core_tablet_tool_type;
+
+/*
+ * Graphics-tablet tool event (zwp_tablet_tool_v2). Events are queued until
+ * the protocol's frame event and then delivered in arrival order with the
+ * same compositor timestamp. x/y are logical pixels relative to the window
+ * content area, with y growing downward. tool is a stable per-tool id assigned
+ * by the library; tool_type uses libliui_core_tablet_tool_type values.
+ * serial is set for PROXIMITY_IN, DOWN and BUTTON events. pressure and
+ * distance are normalized to 0..1, tilt/rotation are degrees, slider is
+ * normalized to -1..1, wheel_degrees is the wheel delta in degrees,
+ * wheel_clicks is the discrete wheel delta, and button is the raw Linux input
+ * event code. The event is valid only during the callback.
+ */
+typedef struct libliui_core_tablet_event {
+    uint32_t struct_size; /* sizeof(libliui_core_tablet_event) */
+    uint32_t type;        /* libliui_core_tablet_event_type */
+    uint64_t tool;        /* stable tool id */
+    uint32_t tool_type;   /* libliui_core_tablet_tool_type */
+    uint32_t serial;
+    uint32_t time;        /* frame timestamp in milliseconds */
+    float x;
+    float y;
+    float pressure;
+    float distance;
+    float tilt_x;
+    float tilt_y;
+    float rotation;
+    float slider;
+    float wheel_degrees;
+    int32_t wheel_clicks;
+    uint32_t button;      /* raw Linux input event code */
+    bool pressed;
+} libliui_core_tablet_event;
+
 /*
  * Key event. keysym is an xkbcommon keysym value. text is the UTF-8 text the
  * key produces, or NULL/0 for control keys. The event and text are valid only

@@ -193,6 +193,9 @@
 - UI 触控映射：`ui::TouchPointer` 将单指触摸映射为左键按下/拖动/释放，
   触摸取消不合成点击；第二指中止指针按压并进入双指滚动，全部抬起后恢复
   指针；预览已接入；
+- 数位板：绑定 `tablet-v2`，按 tool 的 frame 缓冲并统一时间戳，公开 C/C++
+  回调携带 tool、压力/距离/倾斜/旋转/slider/wheel/button；pad 与 UI 笔
+  输入映射待补；
 - 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
   鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；

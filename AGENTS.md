@@ -722,6 +722,17 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：数位板 tool 输入（tablet-v2）：Display 绑定
+  `zwp_tablet_manager_v2`，Input 创建 tablet seat 并跟踪 tablet/tool；
+  tool 事件按 tool 缓冲到 `zwp_tablet_tool_v2.frame`，统一填入 frame
+  时间戳后按到达顺序分发；坐标/压力/距离/倾斜/旋转/slider/wheel/button
+  经公开 `libliui_core_window_callbacks.tablet` 与 C++ `TabletEvent` 暴露，
+  tool id/type 稳定；若持久 focus 已存在又收到新的 proximity_in，先向旧
+  focus 合成 proximity_out。ABI 头快照更新，`core.input_wayland` 新增
+  proximity_in/pressure 注入验证；pad 与真实硬件/协议路径仍待补。CTest
+  仍 dev 17 项、static 19 项；KWin 虚拟会话的 WAYLAND_DEBUG 另确认
+  manager 绑定、seat 创建与销毁，`libliui_core_input_wayland_test
+  --require-wayland` 通过。
 - 2026-12-17：AT-SPI Text 预编辑几何：geometry builder 增加 rendered_text
   与 rendered_to_node 映射；text_box/text_area 在有聚焦 IME preedit 时以
   compose_preedit 后的 rendered 文本排版，把 rendered 码点映射回应用文本
@@ -920,6 +931,22 @@
   作为隐藏起点。label_block 的截断末行会先在文本末尾追加一个省略号，
   因此在几何判定中把该省略号宽度计入 measured；label_block 只给
   result.lines 内的行生成几何，隐藏行保持空盒。
+- 补充（Round 74，tablet-v2 客户端经验）：
+  - GTK 的 Wayland tablet 实现记录：轴/按钮事件应先累积，在
+    `wp_tablet_tool.frame` 时统一填入
+    [frame 时间戳后再分发](https://browse.dgit.debian.org/gtk+3.0.git/commit/gdk/wayland/gdkdevice-wayland.c?id=1ce81c0d1c2b9b87e501ce1d161687821a5a4887&pow_referer=#1)；
+    本项目因此在 `Input::TabletTool` 内保存 pending 队列，frame 时 flush，
+    避免所有事件 time=0。
+  - wlroots 的 tablet-v2 修复记录：当已有 tablet focus 时直接发新的
+    proximity_in，客户端应能处理旧 focus 的
+    [proximity_out 缺失](https://code.hyprland.org/hyprwm/wlroots-hyprland/commit/09b2833dcddaae70e48902562c7e393db06ea521?style=split&whitespace=show-all&show-outdated=#1)；
+    本项目在 Input 中向旧 focus 合成 proximity_out。
+  - KDE bug 499576：tablet 的 proximity_in 可能按
+    [父 surface 而非事件所在 subsurface](https://bugs.kde.org/show_bug.cgi?id=499576#c1#1)
+    发送；libliui 当前只使用顶层窗口 surface，不涉及 subsurface 路由，记录
+    为后续若引入 subsurface 时的注意点。
+  - tablet-v2 协议规定 tool/tablet 的 `removed` 事件后客户端必须销毁对象；
+    本项目在 removed 回调中完成销毁，并在析构时清理仍然存活的代理。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

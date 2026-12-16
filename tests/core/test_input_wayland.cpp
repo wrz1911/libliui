@@ -27,6 +27,9 @@ using libliui::core::PasteEvent;
 using libliui::core::PointerButton;
 using libliui::core::PointerEvent;
 using libliui::core::PointerEventType;
+using libliui::core::TabletEvent;
+using libliui::core::TabletEventType;
+using libliui::core::TabletToolType;
 using libliui::core::TextInputEvent;
 using libliui::core::TextInputState;
 using libliui::core::TouchEvent;
@@ -52,6 +55,7 @@ struct TextInputRecord {
 struct Captured {
     std::vector<PointerEvent> pointers;
     std::vector<TouchEvent> touches;
+    std::vector<TabletEvent> tablets;
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
     std::vector<bool> focus;
@@ -149,6 +153,20 @@ void LIBLIUI_CALL inject_events(void *userdata) {
         input.touch_cancel();
     }
 
+    libliui::wl::TabletEvent tablet{};
+    tablet.type = libliui::wl::TabletEvent::Type::proximity_in;
+    tablet.tool = 42;
+    tablet.tool_type = LIBLIUI_CORE_TABLET_TOOL_TYPE_PEN;
+    tablet.serial = 800;
+    tablet.time = 4500;
+    tablet.x = margin + 200.0f;
+    tablet.y = margin + 120.0f;
+    window.on_tablet(tablet);
+    tablet.type = libliui::wl::TabletEvent::Type::pressure;
+    tablet.pressure = 0.5f;
+    tablet.distance = 0.25f;
+    window.on_tablet(tablet);
+
     if (context->cpp_window != nullptr) {
         TextInputState state;
         state.enabled = true;
@@ -216,6 +234,9 @@ int main(int argc, char **argv) {
     };
     callbacks.touch = [&](const TouchEvent &event) {
         captured.touches.push_back(event);
+    };
+    callbacks.tablet = [&](const TabletEvent &event) {
+        captured.tablets.push_back(event);
     };
     callbacks.key = [&](const KeyEvent &event) {
         captured.keys.push_back(KeyRecord{
@@ -382,6 +403,22 @@ int main(int argc, char **argv) {
         CHECK(cancel.type == TouchEventType::cancel && cancel.id == 4 &&
               cancel.x == 65.0f && cancel.y == 25.0f && cancel.serial == 0 &&
               cancel.time == 4003);
+    }
+
+    CHECK(captured.tablets.size() == 2);
+    if (captured.tablets.size() == 2) {
+        const auto &proximity = captured.tablets[0];
+        CHECK(proximity.type == TabletEventType::proximity_in &&
+              proximity.tool == 42 &&
+              proximity.tool_type == TabletToolType::pen &&
+              proximity.serial == 800 && proximity.time == 4500 &&
+              std::abs(proximity.x - 200.0f) < 0.01f &&
+              std::abs(proximity.y - 120.0f) < 0.01f);
+        const auto &pressure = captured.tablets[1];
+        CHECK(pressure.type == TabletEventType::pressure &&
+              pressure.tool == 42 && pressure.time == 4500 &&
+              std::abs(pressure.pressure - 0.5f) < 0.01f &&
+              std::abs(pressure.distance - 0.25f) < 0.01f);
     }
 
 #undef CHECK

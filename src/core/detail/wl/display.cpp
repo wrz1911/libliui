@@ -60,6 +60,8 @@ namespace libliui::wl {
             bind(reg, name, &xdg_wm_base_interface, ver, 6, d->wm_base);
         } else if (is(wl_seat_interface) && !d->seat) {
             bind(reg, name, &wl_seat_interface, ver, 9, d->seat);
+        } else if (is(zwp_tablet_manager_v2_interface) && !d->tablet_manager) {
+            bind(reg, name, &zwp_tablet_manager_v2_interface, ver, 1, d->tablet_manager);
         } else if (is(wp_viewporter_interface) && !d->viewporter) {
             bind(reg, name, &wp_viewporter_interface, ver, 1, d->viewporter);
         } else if (is(wp_fractional_scale_manager_v1_interface) && !d->fractional_scale) {
@@ -260,6 +262,7 @@ namespace libliui::wl {
         release(fractional_scale);
         release(viewporter);
         release(primary_selection);
+        release(tablet_manager);
         release(data_device_manager);
         release(seat);
         release(wm_base);

@@ -84,6 +84,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
         dst.touch = src->touch;
         dst.touch_userdata = src->touch_userdata;
     }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(tablet_userdata)) {
+        dst.tablet = src->tablet;
+        dst.tablet_userdata = src->tablet_userdata;
+    }
 }
 
 #undef LIBLIUI_CALLBACK_FIELD_END
@@ -118,6 +122,36 @@ std::uint32_t public_touch_type(libliui::wl::TouchEvent::Type type) noexcept {
             return LIBLIUI_CORE_TOUCH_CANCEL;
     }
     return LIBLIUI_CORE_TOUCH_CANCEL;
+}
+
+std::uint32_t public_tablet_type(libliui::wl::TabletEvent::Type type) noexcept {
+    switch (type) {
+        case libliui::wl::TabletEvent::Type::proximity_in:
+            return LIBLIUI_CORE_TABLET_PROXIMITY_IN;
+        case libliui::wl::TabletEvent::Type::proximity_out:
+            return LIBLIUI_CORE_TABLET_PROXIMITY_OUT;
+        case libliui::wl::TabletEvent::Type::down:
+            return LIBLIUI_CORE_TABLET_DOWN;
+        case libliui::wl::TabletEvent::Type::up:
+            return LIBLIUI_CORE_TABLET_UP;
+        case libliui::wl::TabletEvent::Type::motion:
+            return LIBLIUI_CORE_TABLET_MOTION;
+        case libliui::wl::TabletEvent::Type::pressure:
+            return LIBLIUI_CORE_TABLET_PRESSURE;
+        case libliui::wl::TabletEvent::Type::distance:
+            return LIBLIUI_CORE_TABLET_DISTANCE;
+        case libliui::wl::TabletEvent::Type::tilt:
+            return LIBLIUI_CORE_TABLET_TILT;
+        case libliui::wl::TabletEvent::Type::rotation:
+            return LIBLIUI_CORE_TABLET_ROTATION;
+        case libliui::wl::TabletEvent::Type::slider:
+            return LIBLIUI_CORE_TABLET_SLIDER;
+        case libliui::wl::TabletEvent::Type::wheel:
+            return LIBLIUI_CORE_TABLET_WHEEL;
+        case libliui::wl::TabletEvent::Type::button:
+            return LIBLIUI_CORE_TABLET_BUTTON;
+    }
+    return LIBLIUI_CORE_TABLET_MOTION;
 }
 
 std::uint32_t public_pointer_button(std::uint32_t button) noexcept {
@@ -419,6 +453,44 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     try {
                         window->callbacks.touch(window, &public_event,
                                                 window->callbacks.touch_userdata);
+                    } catch (...) {
+                        // C callbacks must not propagate exceptions across the ABI.
+                    }
+                }
+                schedule_after_input(app, id);
+            },
+        .tablet =
+            [app, id](const libliui::wl::TabletEvent &event) {
+                libliui_core_window *window = find_window(app, id);
+                if (window == nullptr) {
+                    return;
+                }
+                if (window->callbacks.tablet != nullptr) {
+                    libliui_core_tablet_event public_event{};
+                    public_event.struct_size = sizeof(public_event);
+                    public_event.type = public_tablet_type(event.type);
+                    public_event.tool = event.tool;
+                    public_event.tool_type = event.tool_type;
+                    public_event.serial = event.serial;
+                    public_event.time = event.time;
+                    const float margin = window->native != nullptr
+                                             ? static_cast<float>(window->native->margin())
+                                             : 0.0f;
+                    public_event.x = event.x - margin;
+                    public_event.y = event.y - margin;
+                    public_event.pressure = event.pressure;
+                    public_event.distance = event.distance;
+                    public_event.tilt_x = event.tilt_x;
+                    public_event.tilt_y = event.tilt_y;
+                    public_event.rotation = event.rotation;
+                    public_event.slider = event.slider;
+                    public_event.wheel_degrees = event.wheel_degrees;
+                    public_event.wheel_clicks = event.wheel_clicks;
+                    public_event.button = event.button;
+                    public_event.pressed = event.pressed;
+                    try {
+                        window->callbacks.tablet(window, &public_event,
+                                                 window->callbacks.tablet_userdata);
                     } catch (...) {
                         // C callbacks must not propagate exceptions across the ABI.
                     }

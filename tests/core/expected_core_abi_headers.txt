@@ -107,6 +107,29 @@ header libliui/core/input.h
     LIBLIUI_CORE_POINTER_PRESS = 3
     LIBLIUI_CORE_POINTER_RELEASE = 4
     LIBLIUI_CORE_POINTER_SCROLL = 5
+  enum libliui_core_tablet_event_type underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TABLET_PROXIMITY_IN = 0
+    LIBLIUI_CORE_TABLET_PROXIMITY_OUT = 1
+    LIBLIUI_CORE_TABLET_DOWN = 2
+    LIBLIUI_CORE_TABLET_UP = 3
+    LIBLIUI_CORE_TABLET_MOTION = 4
+    LIBLIUI_CORE_TABLET_PRESSURE = 5
+    LIBLIUI_CORE_TABLET_DISTANCE = 6
+    LIBLIUI_CORE_TABLET_TILT = 7
+    LIBLIUI_CORE_TABLET_ROTATION = 8
+    LIBLIUI_CORE_TABLET_SLIDER = 9
+    LIBLIUI_CORE_TABLET_WHEEL = 10
+    LIBLIUI_CORE_TABLET_BUTTON = 11
+  enum libliui_core_tablet_tool_type underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_UNKNOWN = 0
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_PEN = 320
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_ERASER = 321
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_BRUSH = 322
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_PENCIL = 323
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_AIRBRUSH = 324
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_FINGER = 325
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_MOUSE = 326
+    LIBLIUI_CORE_TABLET_TOOL_TYPE_LENS = 327
   enum libliui_core_touch_event_type underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_TOUCH_DOWN = 0
     LIBLIUI_CORE_TOUCH_MOVE = 1
@@ -141,6 +164,25 @@ header libliui/core/input.h
     field click_count : uint32_t @byte=40
     field double_click : _Bool @byte=44
     field cancelled : _Bool @byte=45
+  struct libliui_core_tablet_event size=80 align=8
+    field struct_size : uint32_t @byte=0
+    field type : uint32_t @byte=4
+    field tool : uint64_t @byte=8
+    field tool_type : uint32_t @byte=16
+    field serial : uint32_t @byte=20
+    field time : uint32_t @byte=24
+    field x : float @byte=28
+    field y : float @byte=32
+    field pressure : float @byte=36
+    field distance : float @byte=40
+    field tilt_x : float @byte=44
+    field tilt_y : float @byte=48
+    field rotation : float @byte=52
+    field slider : float @byte=56
+    field wheel_degrees : float @byte=60
+    field wheel_clicks : int32_t @byte=64
+    field button : uint32_t @byte=68
+    field pressed : _Bool @byte=72
   struct libliui_core_text_input_event size=48 align=8
     field struct_size : uint32_t @byte=0
     field preedit_cursor : int32_t @byte=4
@@ -177,6 +219,9 @@ header libliui/core/input.h
   typedef libliui_core_pointer_button = enum libliui_core_pointer_button
   typedef libliui_core_pointer_event = struct libliui_core_pointer_event
   typedef libliui_core_pointer_event_type = enum libliui_core_pointer_event_type
+  typedef libliui_core_tablet_event = struct libliui_core_tablet_event
+  typedef libliui_core_tablet_event_type = enum libliui_core_tablet_event_type
+  typedef libliui_core_tablet_tool_type = enum libliui_core_tablet_tool_type
   typedef libliui_core_text_input_event = struct libliui_core_text_input_event
   typedef libliui_core_text_input_state = struct libliui_core_text_input_state
   typedef libliui_core_touch_event = struct libliui_core_touch_event
@@ -204,7 +249,7 @@ header libliui/core/window.h
     LIBLIUI_CORE_WINDOW_STATE_TILED = 8
     LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS = 16
   struct libliui_core_window incomplete
-  struct libliui_core_window_callbacks size=152 align=8
+  struct libliui_core_window_callbacks size=168 align=8
     field struct_size : uint32_t @byte=0
     field frame : libliui_core_window_frame_fn @byte=8
     field frame_userdata : void * @byte=16
@@ -224,6 +269,8 @@ header libliui/core/window.h
     field state_userdata : void * @byte=128
     field touch : libliui_core_window_touch_fn @byte=136
     field touch_userdata : void * @byte=144
+    field tablet : libliui_core_window_tablet_fn @byte=152
+    field tablet_userdata : void * @byte=160
   struct libliui_core_window_desc size=32 align=8
     field struct_size : uint32_t @byte=0
     field width : uint32_t @byte=4
@@ -249,6 +296,7 @@ header libliui/core/window.h
   typedef libliui_core_window_state = struct libliui_core_window_state
   typedef libliui_core_window_state_flag = enum libliui_core_window_state_flag
   typedef libliui_core_window_state_fn = void (*)(libliui_core_window *, const libliui_core_window_state *, void *)
+  typedef libliui_core_window_tablet_fn = void (*)(libliui_core_window *, const libliui_core_tablet_event *, void *)
   typedef libliui_core_window_text_input_fn = void (*)(libliui_core_window *, const libliui_core_text_input_event *, void *)
   typedef libliui_core_window_touch_fn = void (*)(libliui_core_window *, const libliui_core_touch_event *, void *)
   function libliui_core_window_copy_text : libliui_result (libliui_core_window *, const char *, uint32_t)

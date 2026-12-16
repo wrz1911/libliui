@@ -48,6 +48,7 @@ public:
         // Event objects and their string views are valid only during the call.
         std::function<void(const PointerEvent &)> pointer;
         std::function<void(const TouchEvent &)> touch;
+        std::function<void(const TabletEvent &)> tablet;
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
@@ -82,6 +83,10 @@ public:
         if (state->callbacks.touch) {
             c_callbacks.touch = &Window::on_touch;
             c_callbacks.touch_userdata = state.get();
+        }
+        if (state->callbacks.tablet) {
+            c_callbacks.tablet = &Window::on_tablet;
+            c_callbacks.tablet_userdata = state.get();
         }
         if (state->callbacks.key) {
             c_callbacks.key = &Window::on_key;
@@ -362,6 +367,38 @@ private:
             e.serial = event->serial;
             e.time = event->time;
             state->callbacks.touch(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_tablet(libliui_core_window *,
+                                       const libliui_core_tablet_event *event,
+                                       void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.tablet) {
+            return;
+        }
+        try {
+            TabletEvent e;
+            e.type = static_cast<TabletEventType>(event->type);
+            e.tool = event->tool;
+            e.tool_type = static_cast<TabletToolType>(event->tool_type);
+            e.serial = event->serial;
+            e.time = event->time;
+            e.x = event->x;
+            e.y = event->y;
+            e.pressure = event->pressure;
+            e.distance = event->distance;
+            e.tilt_x = event->tilt_x;
+            e.tilt_y = event->tilt_y;
+            e.rotation = event->rotation;
+            e.slider = event->slider;
+            e.wheel_degrees = event->wheel_degrees;
+            e.wheel_clicks = event->wheel_clicks;
+            e.button = event->button;
+            e.pressed = event->pressed;
+            state->callbacks.tablet(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

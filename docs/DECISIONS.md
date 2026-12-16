@@ -146,6 +146,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-102 | AT-SPI Text GetBoundedRanges：基于每码点 `text_rects` 与输入窗口矩形求交，按 NONE/MIN/MAX/BOTH 处理 x/y 裁剪，连续字符合并为 (start,end,content,variant) 范围，variant 发送 dummy int 0；无 `text_rects` 时返回空数组 | 补齐 Text 范围几何查询并兼容 atk-adaptor 输出格式；隐藏/截断文本、预编辑几何与真实屏幕阅读器端到端仍待后续；A-22/B-17、B-101 |
 | B-103 | AT-SPI Text 隐藏/截断几何：geometry 行增加 truncate/appended_ellipsis；label/label_block 复刻 `text_shaped` 的省略号预留、Glyph cluster 截断点并清空隐藏码点盒；label_block 只写可见行，截断末行把追加省略号计入有效宽度；text_rects 存在但字符盒为空时 GetCharacterExtents/GetRangeExtents/GetOffsetAtPoint 不回退近似 | 让 text_rects 不把省略号遮挡的字符报告为可见；预编辑几何与真实屏幕阅读器端到端仍待后续；A-22/B-17、B-101、B-102 |
 | B-104 | AT-SPI Text 预编辑几何：geometry builder 支持 rendered_text 与 rendered→node 码点映射；text_box/text_area 在聚焦 IME preedit 时按 rendered 文本排版，节点文本保持不变，preedit-only 码点无盒；`ui.accessibility` 验证 preedit 插入后节点字符盒右移 | 让节点字符的 text_rects 跟随实际 IME 排版；真实屏幕阅读器（Orca 等）端到端仍待后续；A-22/B-17、B-101、B-103 |
+| B-105 | 数位板 tool 输入：绑定 `zwp_tablet_manager_v2` 与 tablet seat，跟踪 tablet/tool 生命周期；tool 事件按 tool 缓存在 `zwp_tablet_tool_v2.frame` 统一时间戳后按序分发；公开 C/C++ `tablet` 回调追加在窗口回调表末尾，携带 tool id/type、压力/距离/倾斜/旋转/slider/wheel/button；新 proximity_in 遇到旧 focus 时合成 proximity_out | 补齐 tablet-v2 工具输入基础；pad、UI 层笔输入映射、真实硬件端到端与拖放仍待后续；A-22/B-17、B-73、B-93 |
 
 ## 3. 继承自 Lyren
 

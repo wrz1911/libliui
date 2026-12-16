@@ -88,6 +88,109 @@ namespace libliui::wl {
         .orientation = [](void *, wl_touch *, int32_t, wl_fixed_t) {},
     };
 
+    static const zwp_tablet_v2_listener tablet_listener{
+        .name = [](void *, zwp_tablet_v2 *, const char *) {},
+        .id = [](void *, zwp_tablet_v2 *, uint32_t, uint32_t) {},
+        .path = [](void *, zwp_tablet_v2 *, const char *) {},
+        .done = [](void *, zwp_tablet_v2 *) {},
+        .removed =
+            [](void *d, zwp_tablet_v2 *tablet) {
+                self(d)->tablet_removed(tablet);
+            },
+        .bustype = [](void *, zwp_tablet_v2 *, uint32_t) {},
+    };
+
+    static const zwp_tablet_seat_v2_listener tablet_seat_listener{
+        .tablet_added =
+            [](void *d, zwp_tablet_seat_v2 *, zwp_tablet_v2 *tablet) {
+                self(d)->tablet_added(tablet);
+            },
+        .tool_added =
+            [](void *d, zwp_tablet_seat_v2 *, zwp_tablet_tool_v2 *tool) {
+                self(d)->tablet_tool_added(tool);
+            },
+        .pad_added =
+            [](void *d, zwp_tablet_seat_v2 *, zwp_tablet_pad_v2 *pad) {
+                self(d)->tablet_pad_added(pad);
+            },
+    };
+
+    static const zwp_tablet_tool_v2_listener tablet_tool_listener{
+        .type =
+            [](void *d, zwp_tablet_tool_v2 *tool, uint32_t type) {
+                self(d)->tablet_tool_type(tool, type);
+            },
+        .hardware_serial =
+            [](void *, zwp_tablet_tool_v2 *, uint32_t, uint32_t) {},
+        .hardware_id_wacom =
+            [](void *, zwp_tablet_tool_v2 *, uint32_t, uint32_t) {},
+        .capability = [](void *, zwp_tablet_tool_v2 *, uint32_t) {},
+        .done = [](void *, zwp_tablet_tool_v2 *) {},
+        .removed =
+            [](void *d, zwp_tablet_tool_v2 *tool) {
+                self(d)->tablet_tool_removed(tool);
+            },
+        .proximity_in =
+            [](void *d, zwp_tablet_tool_v2 *tool, uint32_t serial,
+               zwp_tablet_v2 *, wl_surface *surface) {
+                self(d)->tablet_tool_proximity_in(tool, serial, surface);
+            },
+        .proximity_out =
+            [](void *d, zwp_tablet_tool_v2 *tool) {
+                self(d)->tablet_tool_proximity_out(tool);
+            },
+        .down =
+            [](void *d, zwp_tablet_tool_v2 *tool, uint32_t serial) {
+                self(d)->tablet_tool_down(tool, serial);
+            },
+        .up =
+            [](void *d, zwp_tablet_tool_v2 *tool) {
+                self(d)->tablet_tool_up(tool);
+            },
+        .motion =
+            [](void *d, zwp_tablet_tool_v2 *tool, wl_fixed_t x,
+               wl_fixed_t y) {
+                self(d)->tablet_tool_motion(tool, fx(x), fx(y));
+            },
+        .pressure =
+            [](void *d, zwp_tablet_tool_v2 *tool, uint32_t pressure) {
+                self(d)->tablet_tool_pressure(tool, pressure);
+            },
+        .distance =
+            [](void *d, zwp_tablet_tool_v2 *tool, uint32_t distance) {
+                self(d)->tablet_tool_distance(tool, distance);
+            },
+        .tilt =
+            [](void *d, zwp_tablet_tool_v2 *tool, wl_fixed_t x,
+               wl_fixed_t y) {
+                self(d)->tablet_tool_tilt(tool, fx(x), fx(y));
+            },
+        .rotation =
+            [](void *d, zwp_tablet_tool_v2 *tool, wl_fixed_t degrees) {
+                self(d)->tablet_tool_rotation(tool, fx(degrees));
+            },
+        .slider =
+            [](void *d, zwp_tablet_tool_v2 *tool, int32_t position) {
+                self(d)->tablet_tool_slider(tool, position);
+            },
+        .wheel =
+            [](void *d, zwp_tablet_tool_v2 *tool, wl_fixed_t degrees,
+               int32_t clicks) {
+                self(d)->tablet_tool_wheel(tool, fx(degrees), clicks);
+            },
+        .button =
+            [](void *d, zwp_tablet_tool_v2 *tool, uint32_t serial,
+               uint32_t button, uint32_t state) {
+                self(d)->tablet_tool_button(
+                    tool, serial, button,
+                    state == ZWP_TABLET_TOOL_V2_BUTTON_STATE_PRESSED);
+            },
+        .frame =
+            [](void *d, zwp_tablet_tool_v2 *tool, uint32_t time) {
+                self(d)->tablet_tool_frame(tool, time);
+            },
+    };
+
     static const wl_keyboard_listener keyboard_listener{
         .keymap =
             [](void *d, wl_keyboard *, uint32_t, int32_t fd, uint32_t size) {
@@ -164,10 +267,32 @@ namespace libliui::wl {
             text_input_ = zwp_text_input_manager_v3_get_text_input(display_.text_input, display_.seat);
             zwp_text_input_v3_add_listener(text_input_, &text_input_listener, this);
         }
+        if (display_.tablet_manager) {
+            tablet_seat_ = zwp_tablet_manager_v2_get_tablet_seat(display_.tablet_manager,
+                                                                 display_.seat);
+            if (tablet_seat_) {
+                zwp_tablet_seat_v2_add_listener(tablet_seat_, &tablet_seat_listener,
+                                                this);
+            }
+        }
     }
 
     Input::~Input() {
         stop_repeat();
+        for (auto &[tool, state] : tablet_tools_) {
+            (void)state;
+            zwp_tablet_tool_v2_destroy(tool);
+        }
+        tablet_tools_.clear();
+        for (auto &[tablet, present] : tablets_) {
+            (void)present;
+            zwp_tablet_v2_destroy(tablet);
+        }
+        tablets_.clear();
+        if (tablet_seat_) {
+            zwp_tablet_seat_v2_destroy(tablet_seat_);
+            tablet_seat_ = nullptr;
+        }
         if (text_input_) {
             zwp_text_input_v3_destroy(text_input_);
         }
@@ -241,6 +366,15 @@ namespace libliui::wl {
         std::erase_if(touch_points_, [s](const auto &entry) {
             return entry.second.focus == s;
         });
+        for (auto &[tool, state] : tablet_tools_) {
+            (void)tool;
+            if (state.focus == s) {
+                state.focus = nullptr;
+            }
+            std::erase_if(state.pending, [s](const TabletTool::Pending &entry) {
+                return entry.focus == s;
+            });
+        }
     }
 
     void Input::set_text_input(const TextInputState &s) {
@@ -456,6 +590,255 @@ namespace libliui::wl {
             if (focus != nullptr) {
                 focus->on_touch(event);
             }
+        }
+    }
+
+    void Input::tablet_added(zwp_tablet_v2 *tablet) {
+        if (tablet == nullptr) {
+            return;
+        }
+        if (tablets_.try_emplace(tablet, true).second) {
+            zwp_tablet_v2_add_listener(tablet, &tablet_listener, this);
+        }
+    }
+
+    void Input::tablet_removed(zwp_tablet_v2 *tablet) {
+        const auto it = tablets_.find(tablet);
+        if (it == tablets_.end()) {
+            return;
+        }
+        tablets_.erase(it);
+        zwp_tablet_v2_destroy(tablet);
+    }
+
+    void Input::tablet_tool_added(zwp_tablet_tool_v2 *tool) {
+        if (tool == nullptr) {
+            return;
+        }
+        TabletTool state;
+        state.id = next_tablet_tool_id_++;
+        if (tablet_tools_.try_emplace(tool, state).second) {
+            zwp_tablet_tool_v2_add_listener(tool, &tablet_tool_listener, this);
+        }
+    }
+
+    void Input::tablet_tool_removed(zwp_tablet_tool_v2 *tool) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        if (it->second.focus != nullptr) {
+            TabletEvent event;
+            event.type = TabletEvent::Type::proximity_out;
+            queue_tablet(tool, event, it->second.focus);
+            it->second.focus = nullptr;
+        }
+        const uint32_t time = it->second.last_time;
+        flush_tablet(tool, time);
+        tablet_tools_.erase(it);
+        zwp_tablet_tool_v2_destroy(tool);
+    }
+
+    void Input::tablet_tool_type(zwp_tablet_tool_v2 *tool, uint32_t type) {
+        const auto it = tablet_tools_.find(tool);
+        if (it != tablet_tools_.end()) {
+            it->second.type = type;
+        }
+    }
+
+    void Input::tablet_tool_proximity_in(zwp_tablet_tool_v2 *tool,
+                                         uint32_t serial,
+                                         wl_surface *surface) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        SurfaceSink *next = sink(surface);
+        if (it->second.focus != nullptr && it->second.focus != next) {
+            TabletEvent event;
+            event.type = TabletEvent::Type::proximity_out;
+            queue_tablet(tool, event, it->second.focus);
+        }
+        it->second.focus = next;
+        if (next != nullptr) {
+            TabletEvent event;
+            event.type = TabletEvent::Type::proximity_in;
+            event.serial = serial;
+            queue_tablet(tool, event, next);
+        }
+    }
+
+    void Input::tablet_tool_proximity_out(zwp_tablet_tool_v2 *tool) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        if (it->second.focus != nullptr) {
+            TabletEvent event;
+            event.type = TabletEvent::Type::proximity_out;
+            queue_tablet(tool, event, it->second.focus);
+        }
+        it->second.focus = nullptr;
+    }
+
+    void Input::tablet_tool_down(zwp_tablet_tool_v2 *tool, uint32_t serial) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::down;
+        event.serial = serial;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_up(zwp_tablet_tool_v2 *tool) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::up;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_motion(zwp_tablet_tool_v2 *tool, float x, float y) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        it->second.x = x;
+        it->second.y = y;
+        TabletEvent event;
+        event.type = TabletEvent::Type::motion;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_pressure(zwp_tablet_tool_v2 *tool,
+                                     uint32_t pressure) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::pressure;
+        event.pressure = static_cast<float>(pressure) / 65535.0f;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_distance(zwp_tablet_tool_v2 *tool,
+                                     uint32_t distance) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::distance;
+        event.distance = static_cast<float>(distance) / 65535.0f;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_tilt(zwp_tablet_tool_v2 *tool, float x, float y) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::tilt;
+        event.tilt_x = x;
+        event.tilt_y = y;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_rotation(zwp_tablet_tool_v2 *tool, float degrees) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::rotation;
+        event.rotation = degrees;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_slider(zwp_tablet_tool_v2 *tool, int32_t position) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::slider;
+        event.slider = static_cast<float>(position) / 65535.0f;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_wheel(zwp_tablet_tool_v2 *tool, float degrees,
+                                  int32_t clicks) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::wheel;
+        event.wheel_degrees = degrees;
+        event.wheel_clicks = clicks;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_button(zwp_tablet_tool_v2 *tool, uint32_t serial,
+                                   uint32_t button, bool pressed) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        TabletEvent event;
+        event.type = TabletEvent::Type::button;
+        event.serial = serial;
+        event.button = button;
+        event.pressed = pressed;
+        queue_tablet(tool, event, it->second.focus);
+    }
+
+    void Input::tablet_tool_frame(zwp_tablet_tool_v2 *tool, uint32_t time) {
+        flush_tablet(tool, time);
+    }
+
+    void Input::queue_tablet(zwp_tablet_tool_v2 *tool, TabletEvent event,
+                             SurfaceSink *focus) {
+        if (focus == nullptr) {
+            return;
+        }
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        event.tool = it->second.id;
+        event.tool_type = it->second.type;
+        event.x = it->second.x;
+        event.y = it->second.y;
+        it->second.pending.push_back(TabletTool::Pending{focus, event});
+    }
+
+    void Input::flush_tablet(zwp_tablet_tool_v2 *tool, uint32_t time) {
+        const auto it = tablet_tools_.find(tool);
+        if (it == tablet_tools_.end()) {
+            return;
+        }
+        it->second.last_time = time;
+        std::vector<TabletTool::Pending> pending =
+            std::move(it->second.pending);
+        it->second.pending.clear();
+        for (auto &entry : pending) {
+            entry.event.time = time;
+            if (entry.focus != nullptr) {
+                entry.focus->on_tablet(entry.event);
+            }
+        }
+    }
+
+    void Input::tablet_pad_added(zwp_tablet_pad_v2 *pad) {
+        if (pad != nullptr) {
+            zwp_tablet_pad_v2_destroy(pad);
         }
     }
 

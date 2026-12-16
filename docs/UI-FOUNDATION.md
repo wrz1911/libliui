@@ -152,6 +152,13 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   按压、切换为双指滚动（以质心位移产生相反方向的 scroll_x/scroll_y），
   全部手指抬起后发出 scroll_stop 并恢复指针；预览已通过
   `wl::Window::Callbacks::touch` 接入，并处理 CSD 边距；
+- 数位板工具：绑定 `zwp_tablet_manager_v2`/`zwp_tablet_seat_v2`，跟踪
+  tablet/tool 生命周期；tool 轴与按钮事件先按 tool 缓冲、在
+  `zwp_tablet_tool_v2.frame` 统一时间戳后按到达顺序路由到公开
+  `libliui_core_window_callbacks.tablet` 与 C++ `Callbacks::tablet`；事件含
+  tool id/type、serial、窗口内容坐标、压力/距离/倾斜/旋转/slider/wheel/
+  button；若 compositor 在已有 focus 时直接发 proximity_in，先向旧 focus
+  补 proximity_out。pad（ring/strip/dial）与 UI 层笔输入映射待补；
 - 嵌套滚动容器的滚轮/触控板输入按层优先、深度优先选择最内层，内层到达
   滚动边界时冒泡给父容器；弹层/模态下的底层滚动不会被误选；
 - `Ui::debug_scroll` 对当前帧有布局的滚动容器绘制 view 轮廓、当前偏移线、

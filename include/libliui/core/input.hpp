@@ -77,6 +77,53 @@ struct TouchEvent {
     std::uint32_t time = 0;
 };
 
+enum class TabletEventType : std::uint32_t {
+    proximity_in = LIBLIUI_CORE_TABLET_PROXIMITY_IN,
+    proximity_out = LIBLIUI_CORE_TABLET_PROXIMITY_OUT,
+    down = LIBLIUI_CORE_TABLET_DOWN,
+    up = LIBLIUI_CORE_TABLET_UP,
+    motion = LIBLIUI_CORE_TABLET_MOTION,
+    pressure = LIBLIUI_CORE_TABLET_PRESSURE,
+    distance = LIBLIUI_CORE_TABLET_DISTANCE,
+    tilt = LIBLIUI_CORE_TABLET_TILT,
+    rotation = LIBLIUI_CORE_TABLET_ROTATION,
+    slider = LIBLIUI_CORE_TABLET_SLIDER,
+    wheel = LIBLIUI_CORE_TABLET_WHEEL,
+    button = LIBLIUI_CORE_TABLET_BUTTON,
+};
+
+enum class TabletToolType : std::uint32_t {
+    unknown = LIBLIUI_CORE_TABLET_TOOL_TYPE_UNKNOWN,
+    pen = LIBLIUI_CORE_TABLET_TOOL_TYPE_PEN,
+    eraser = LIBLIUI_CORE_TABLET_TOOL_TYPE_ERASER,
+    brush = LIBLIUI_CORE_TABLET_TOOL_TYPE_BRUSH,
+    pencil = LIBLIUI_CORE_TABLET_TOOL_TYPE_PENCIL,
+    airbrush = LIBLIUI_CORE_TABLET_TOOL_TYPE_AIRBRUSH,
+    finger = LIBLIUI_CORE_TABLET_TOOL_TYPE_FINGER,
+    mouse = LIBLIUI_CORE_TABLET_TOOL_TYPE_MOUSE,
+    lens = LIBLIUI_CORE_TABLET_TOOL_TYPE_LENS,
+};
+
+struct TabletEvent {
+    TabletEventType type = TabletEventType::motion;
+    std::uint64_t tool = 0;
+    TabletToolType tool_type = TabletToolType::unknown;
+    std::uint32_t serial = 0;
+    std::uint32_t time = 0;
+    float x = 0;
+    float y = 0;
+    float pressure = 0;
+    float distance = 0;
+    float tilt_x = 0;
+    float tilt_y = 0;
+    float rotation = 0;
+    float slider = 0;
+    float wheel_degrees = 0;
+    std::int32_t wheel_clicks = 0;
+    std::uint32_t button = 0;
+    bool pressed = false;
+};
+
 struct KeyEvent {
     std::uint32_t keysym = 0;
     std::uint32_t mods = 0;

@@ -1,6 +1,6 @@
 # 输入、焦点与覆盖层状态表
 
-适用版本：2026-12-16 的 `libliui_ui_internal` 帧模型。本文记录已实现的
+适用版本：2026-12-17 的 `libliui_ui_internal` 帧模型。本文记录已实现的
 指针按压、点击、键盘焦点与覆盖层（菜单/模态/popover）之间的状态转换，
 并标出对应实现与测试。坐标均为窗口内容逻辑坐标。
 
@@ -77,6 +77,18 @@
 指针，直到所有手指抬起。`ui.input` 覆盖 tap、drag、cancel、同帧 tap、
 第二指取消按压与双指滚动；预览通过 `wl::Window::Callbacks::touch` 接入，
 并在传入前减去 CSD 边距。
+
+## 5. 数位板工具事件
+
+`wl::Input` 在 tablet-v2 路径上按 tool 维护独立的 proximity 状态，不与
+指针按压或 `ui::TouchPointer` 共用活动状态。每个 tool 的轴、按钮与
+proximity 事件先进入该 tool 的 pending 队列，收到
+`zwp_tablet_tool_v2.frame` 后统一填入 frame 时间戳并按到达顺序分发给
+窗口回调；`down`/`up` 表示工具与 surface 的逻辑接触，`button` 携带原始
+Linux 按钮代码，压力/距离、倾斜/旋转、slider、wheel 作为独立轴事件到达。
+当已有 focus 的工具又收到新的 `proximity_in` 时，Input 先向旧 focus 补发
+`proximity_out`；surface 销毁会清除对应 tool 的 focus 与 pending 事件。
+UI 层尚未把这些事件映射为控件交互，pad（ring/strip/dial）也未实现。
 
 ## 5. 明确不在本表内
 

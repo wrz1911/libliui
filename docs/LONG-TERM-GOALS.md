@@ -163,7 +163,11 @@
   全部手指抬起后恢复指针；窗口坐标转换由调用方完成；`ui.input` 覆盖
   tap/drag/cancel、同帧 tap 与双指滚动；
 - [ ] 真实触控设备/compositor 路径端到端验证；
-- [ ] 数位板/tablet、拖放；
+- [x] 数位板 tool 输入（tablet-v2）：绑定 manager/seat，跟踪 tablet/tool，
+  tool 事件按 frame 缓冲并统一时间戳，公开 C/C++ 回调携带 tool id/type、
+  serial、内容坐标、压力/距离/倾斜/旋转/slider/wheel/button 与鼠标按钮代码；
+  对非标准 proximity_in 先向旧 focus 合成 proximity_out；
+- [ ] 数位板 pad（ring/strip/dial）、UI 层笔输入映射与拖放；
 - [x] click count 暴露到公共输入事件：`libliui_core_pointer_event` 与 C++
   `PointerEvent` 追加 `click_count`（左键连续按下 1–4）和 `double_click`；
   仅 press 事件填充，其它事件为 0/false；
