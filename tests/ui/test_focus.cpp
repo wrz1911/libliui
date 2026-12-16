@@ -616,6 +616,18 @@ int main() {
     }
     check(!painter.prims().empty() && debug_clipped, "debug layout overlay respects clip");
 
+    Ui scroll_debug_ui;
+    FrameInput scroll_debug_input;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    scroll_debug_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, scroll_debug_input);
+    const Id scroll_id = 41;
+    (void)scroll_debug_ui.begin_scroll(scroll_id, Rect{10, 10, 100, 40}, 200.0f);
+    scroll_debug_ui.end_scroll();
+    scroll_debug_ui.scroll_to(scroll_id, 80.0f);
+    const size_t scroll_prims = painter.prims().size();
+    scroll_debug_ui.debug_scroll();
+    check(painter.prims().size() > scroll_prims, "scroll debug overlay draws");
+
     if (failures != 0) {
         return 1;
     }

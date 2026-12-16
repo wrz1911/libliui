@@ -312,6 +312,10 @@
   。模拟 portal 烟测：发 contrast/reduced-motion 变化 + 重复值 + 无关 namespace，
   core.system_appearance --watch 最终 changes=2 且退出 0；KWin 预览收到信号
   重建主题并退出 0。ctest 11/11。
+- 2026-12-16：滚动调试覆盖层：Ui::debug_scroll 遍历当前帧滚动容器，绘制
+  view 填充/轮廓、当前与目标偏移 hairline，并用目标色标出滚轮目标；不消费
+  输入、遵守当前裁剪。ui.focus 补 begin_scroll/end_scroll/scroll_to 后
+  debug_scroll 产生图元的用例。ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

@@ -360,6 +360,10 @@ namespace libliui::ui {
         // intersections, clipped/out-of-bounds items and the current clip are
         // highlighted; this consumes no input and respects the active clip.
         void debug_layout(Rect bounds, std::span<const Rect> rects, bool overflow = false);
+        // Draws scroll-container debug hints for containers laid out this
+        // frame: view outline, current/target offset lines and the wheel target.
+        // Call after drawing the frame; consumes no input and respects the clip.
+        void debug_scroll();
 
         // Scrollable viewport: draw the content shifted up by the returned offset, then call end_scroll(), which
         // draws the scrollbar. Wheel scrolling is smoothed, touchpad scrolling keeps its momentum.

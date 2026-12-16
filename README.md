@@ -128,6 +128,7 @@
   可配置；预览据此选择堆叠或并排布局；
 - 布局调试覆盖层 `Ui::debug_layout`（项/重叠/裁剪/溢出）与 flow/grid
   黄金布局快照测试；
+- 滚动调试覆盖层 `Ui::debug_scroll`（可见区、当前/目标偏移、滚轮目标）；
 - 1 物理像素 hairline：`Painter::hairline` 按横/竖方向保持单物理像素，
   菜单分隔线使用；
 - 内容测量基础 `Ui::measure_text` / `measure_wrapped_text` / `measure_button`：

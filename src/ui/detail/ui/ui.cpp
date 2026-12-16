@@ -985,6 +985,31 @@ namespace libliui::ui {
         p_->rect({thumb.right() - w - 2, thumb.y + 2, w, thumb.h - 4}, t.text.with_alpha((0.25f + 0.2f * wide) * shown), w / 2);
     }
 
+    void Ui::debug_scroll() {
+        constexpr Color view_fill{0.25f, 0.75f, 1.0f, 0.08f};
+        constexpr Color view_edge{0.25f, 0.75f, 1.0f, 0.85f};
+        constexpr Color target_edge{1.0f, 0.75f, 0.25f, 0.9f};
+        constexpr Color current_edge{0.30f, 0.95f, 0.55f, 0.9f};
+        for (const auto &[id, s] : scrolls_) {
+            if (s.frame != frame_ || s.view.w <= 0.0f || s.view.h <= 0.0f) {
+                continue;
+            }
+            p_->rect(s.view, view_fill, 0);
+            p_->rect(s.view, {}, 0, id == wheel_target_ ? target_edge : view_edge, 1.0f);
+            const float max = max_offset(s);
+            if (s.content <= s.view.h || max <= 0.0f) {
+                continue;
+            }
+            const float current =
+                std::clamp(static_cast<float>(s.motion.value) / max, 0.0f, 1.0f);
+            const float target = std::clamp(static_cast<float>(s.target) / max, 0.0f, 1.0f);
+            p_->hairline({s.view.x, s.view.y + (s.view.h - 1.0f) * current, s.view.w, 1.0f},
+                         current_edge);
+            p_->hairline({s.view.x, s.view.y + (s.view.h - 1.0f) * target, s.view.w, 1.0f},
+                         target_edge);
+        }
+    }
+
     void Ui::scroll_to(Id id, float offset, bool smooth) {
         Scroll &s = scrolls_[id];
         s.seen = now;

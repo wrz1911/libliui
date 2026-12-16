@@ -102,6 +102,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-58 | 布局调试与黄金布局：Ui::debug_layout 高亮项、重叠、裁剪/越界、当前 clip 与 overflow bounds；ui.layout 对典型 flow/grid 结果做完整矩形/内容尺寸/overflow 黄金快照；同时修复 flow content_cross 未计 cross_gap | 提供布局验收与回归工具；A-22/B-17 布局基础 |
 | B-59 | 物理像素 hairline：Painter::hairline 按矩形长短边选横/竖线，短轴取 1/max(1, scale) 逻辑像素并经像素吸附得到恰好 1 物理像素；菜单分隔线使用；边框最短 1 物理像素的现有规则保留 | 统一高 DPI 下细线渲染策略；A-22/B-17 渲染基础 |
 | B-60 | portal 运行时外观：AppearanceWatcher 用 sd_bus_open_user（已启动连接）+ attach_event + match_signal 挂到 Loop；只回调 appearance namespace 的 reduced-motion/contrast 变化；回调在 loop 线程；预览重建主题并重绘 | 完成启动读取外的 SettingChanged 热切换；A-22/B-17 无障碍基础 |
+| B-61 | 滚动调试：Ui::debug_scroll 遍历当前帧滚动容器，绘制 view 轮廓/填充、当前与目标偏移线及滚轮目标高亮；按 frame 过滤，遵守当前 clip，不消费输入 | 提供滚动/嵌套滚动可视化工具；A-22/B-17 滚动基础 |
 
 ## 3. 继承自 Lyren
 
