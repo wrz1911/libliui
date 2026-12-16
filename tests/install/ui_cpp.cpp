@@ -1,0 +1,6 @@
+#include "libliui/ui/theme.hpp"
+
+int main() {
+    const auto theme = libliui::ui::Theme::create(libliui::ui::ThemeKind::light);
+    return theme.has_value() ? 0 : 1;
+}

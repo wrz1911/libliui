@@ -448,8 +448,11 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 Vulkan/ICU 仍为动态依赖。
 
 安装到临时前缀后的外部 CMake 消费工程分别用 C（启用 CXX 语言）与 C++ 链接
-`libliui::core_static`，均编译运行成功；pkg-config 的
-`libliui_core`（共享）与 `libliui_core_static`（静态）消费命令也均成功。
+`libliui::core_static` 的验证现已自动化：`scripts/install_smoke.sh` 安装
+`static` 与 `media-static` 后，用 `find_package(libliui CONFIG REQUIRED)`
+构建共享/静态外部消费者（core C/C++、UI C++、media metadata C++）；
+历史手工验证中 pkg-config 的 `libliui_core`（共享）与
+`libliui_core_static`（静态）消费命令也均成功。
 静态归档导出 30 个公共 `libliui_core_*` 符号，内部对象以 hidden visibility
 编译；`libliui_ui_static` 导出 16 个 `libliui_ui_*` 本地化符号。另用静态
 pkg-config 直接编译公开 C 演示，确认不依赖

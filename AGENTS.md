@@ -1053,6 +1053,13 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可靠性目标启动。新增 `scripts/ci.sh`、文档链接脚本与
+  GitHub Actions Arch 容器门禁（10 个预设，需 `lld`）；新增
+  `scripts/install_smoke.sh` 与 `tests/install` 外部消费者，安装
+  `static`/`media-static` 后用 `find_package(libliui)` 验证共享/静态
+  core、UI、media metadata。修复 `media_library`/`media_metadata`
+  安装目标 append 早于 `LIBLIUI_INSTALL_TARGETS` 初始化导致未安装的问题；
+  补齐 config 中 TagLib cover/metadata、libsecret 依赖与媒体 found 标志。
 - 2026-12-17：用户要求把物理触控等硬件手动验证只列为 TODO、无限期延后，
   不作为主要任务；已从 `docs/LONG-TERM-GOALS.md` 主清单移出并在末尾
   “延后事项（TODO，非当前主线）”列出物理触控/真实数位板/DnD/Windows/

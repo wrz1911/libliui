@@ -515,6 +515,12 @@ tests/integration/runtime_scale.sh build 1.5
 bash scripts/ci.sh
 ```
 
+安装到临时前缀并构建外部 C/C++ 消费者：
+
+```sh
+bash scripts/install_smoke.sh
+```
+
 当前 CI 范围与限制见 [`docs/CI.md`](docs/CI.md)。
 
 多输出 DPI 测试（两个 KWin 虚拟输出，1.0x → 1.5x，脚本移动跨输出窗口）：
