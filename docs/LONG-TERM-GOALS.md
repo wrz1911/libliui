@@ -71,8 +71,11 @@
   覆盖 button/icon_button/label/label_block/chip/link/toggle/slider/
   text_box/text_area/tabs（tab list + tab）/menu 容器与菜单项，secret
   文本不暴露 value；
-- [ ] AT-SPI D-Bus 桥接与结构/焦点事件；当前节点为平坦列表，segmented
-  与对话框容器等语义尚未接入（当前未覆盖）。
+- [x] 无障碍语义层级：`AccessibleNode` 增加 parent；draw_modal 注册可命名的
+  dialog 节点（open_modal/confirm 传入名称），关闭按钮与 body 子节点归入
+  dialog；菜单容器包裹菜单项；tab list 包裹 page tab 与其溢出按钮；
+- [ ] AT-SPI D-Bus 桥接与结构/焦点事件；segmented、滚动容器等语义尚未
+  接入（当前未覆盖）。
 
 ## 3. 输入状态
 

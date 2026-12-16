@@ -349,6 +349,8 @@ namespace libliui::ui {
         const float tabs_right = has_more ? more_x : r.right();
         const Rect hit_bounds{r.x, r.y, std::max(0.f, tabs_right - r.x), r.h};
         accessibility_node(id, r, AccessibleRole::page_tab_list, {});
+        const Id previous_accessible_parent = accessible_parent_;
+        accessible_parent_ = id;
 
         // The indicator springs within the bar, so it stays under its tab while the bar itself moves. Its leading edge
         // sets off first and the trailing one follows, so it stretches towards the new tab and contracts as it lands.
@@ -429,6 +431,7 @@ namespace libliui::ui {
                 open_menu(more_r.x, more_r.bottom() + 4, std::move(items));
             }
         }
+        accessible_parent_ = previous_accessible_parent;
         return changed;
     }
 

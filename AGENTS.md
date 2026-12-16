@@ -535,6 +535,14 @@
   （switch→toggle button、单行文本 entry、多行文本 text、password text）
   （https://www.w3.org/TR/core-aam-1.2/ ，
   https://www.w3.org/TR/2022/WD-core-aam-1.2-20220517/#6 ）。
+- 2026-12-16：无障碍语义层级：AccessibleNode 增加 parent；Ui 增加
+  accessible_parent_（begin 重置，accessibility_node 写入 parent）；
+  open_modal 增加 accessible_name 参数并保存 modal_accessible_name_，
+  confirm 把标题作为 dialog 名称；draw_modal 注册 dialog 节点并把关闭按钮/
+  body 内节点归入 dialog；draw_menu 容器节点包裹菜单项；tabs 容器节点包裹
+  page tab 与 More 按钮。ui.accessibility 增加 base parent=0、tab parent、
+  menu 容器/菜单项 parent、dialog 名称与 body 控件 parent 断言。CTest 仍
+  dev 17 项、static 19 项；仍无 AT-SPI D-Bus 桥接、segmented/滚动容器语义。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

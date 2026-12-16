@@ -89,6 +89,7 @@ namespace libliui::ui {
         }
         AccessibleNode node;
         node.id = id;
+        node.parent = accessible_parent_;
         node.role = role;
         node.name.assign(name);
         node.value.assign(value);
@@ -552,6 +553,7 @@ namespace libliui::ui {
         ++frame_;
         ids_.resize(1);
         accessible_nodes_.clear();
+        accessible_parent_ = 0;
         clips_.assign(1, {0, 0, w, h});
         prev_layer_rects_.swap(layer_rects_);
         layer_rects_.clear();
@@ -1305,8 +1307,13 @@ namespace libliui::ui {
         Id first_menu_stop = 0;
         const bool previous_menu_drawing = menu_focus_drawing_;
         menu_focus_drawing_ = open;
+        const Id menu_id = id("menu");
         if (open) {
-            accessibility_node(id("menu"), r, AccessibleRole::menu, {});
+            accessibility_node(menu_id, r, AccessibleRole::menu, {});
+        }
+        const Id previous_accessible_parent = accessible_parent_;
+        if (open) {
+            accessible_parent_ = menu_id;
         }
         {
             Enabled live(*this, open, 1.f);
@@ -1386,6 +1393,7 @@ namespace libliui::ui {
                 interact(id("menu"), r);
             }
         }
+        accessible_parent_ = previous_accessible_parent;
         if (open && any_menu_stop) {
             if (!focus_in_menu) {
                 focus = first_menu_stop;
@@ -1405,7 +1413,8 @@ namespace libliui::ui {
         }
     }
 
-    void Ui::open_modal(float w, float h, std::move_only_function<void(Ui &, Rect)> body, bool bare) {
+    void Ui::open_modal(float w, float h, std::move_only_function<void(Ui &, Rect)> body,
+                        bool bare, std::string_view accessible_name) {
         cancel_pointer_press();
         if (!modal_open()) {
             focus_before_modal_ = focus;
@@ -1416,6 +1425,7 @@ namespace libliui::ui {
         }
         modal_ = std::move(body);
         modal_bare_ = bare;
+        modal_accessible_name_.assign(accessible_name);
         modal_w_ = w, modal_h_ = h, modal_time_ = now;
         modal_closed_ = -1;
         modal_focus_scope_ = false;
@@ -1448,6 +1458,11 @@ namespace libliui::ui {
         Rect panel = center(all, pw, ph);
         panel = panel.inset((1 - shown) * 8);
         panel.y += (1 - shown) * 10;
+        const Id dialog_id = id("modal");
+        accessibility_node(dialog_id, panel, AccessibleRole::dialog,
+                           modal_accessible_name_);
+        const Id previous_accessible_parent = accessible_parent_;
+        accessible_parent_ = dialog_id;
         auto body = std::move(modal_); // the body may replace the modal while it runs
         modal_running_ = true;
         const bool previous_modal_drawing = modal_focus_drawing_;
@@ -1470,6 +1485,7 @@ namespace libliui::ui {
                 body(*this, inner);
             }
         }
+        accessible_parent_ = previous_accessible_parent;
         modal_focus_drawing_ = previous_modal_drawing;
         modal_running_ = false;
         if (!modal_) {
@@ -1517,6 +1533,7 @@ namespace libliui::ui {
     }
 
     void Ui::confirm(std::string title, std::string detail, std::string action, std::string icon, std::move_only_function<void()> on_confirm) {
+        const std::string accessible_title = title;
         open_modal(400, 220,
                    [title = std::move(title), detail = std::move(detail), action = std::move(action), icon = std::move(icon), on_confirm = std::move(on_confirm),
                     initial = true](Ui &u, Rect r) mutable {
@@ -1548,7 +1565,8 @@ namespace libliui::ui {
                                fn();
                            }
                        }
-                   });
+                   },
+                   false, accessible_title);
     }
 
     void Ui::toast(std::string text, std::string icon, bool error, std::string action_label, std::move_only_function<void()> on_action, std::string key) {

@@ -127,6 +127,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-83 | 菜单 ARIA 细节：MenuItem::disabled 可聚焦不可激活，label-only 项不进入焦点链；Enter/Space/鼠标不执行 disabled action；文本键 label 前缀循环 typeahead（ASCII 大小写不敏感，UTF-8 精确）；disabled 降权绘制 | 补齐 WAI-ARIA 菜单模式的禁用项焦点与可打印字符匹配；剩余子菜单 Left/Right 与嵌套菜单；A-22/B-17 焦点与无障碍基础 |
 | B-84 | bidi 视觉跨行：build_visual_layout 共享给 step_visual/visual_edge；行视觉边沿按方向跨到相邻行视觉对边，line_end 由目标边沿决定；移除纯 LTR 逻辑换行回退与混合行边沿停止分支 | 完成逐行视觉移动在混合 bidi 下的跨行行为，同时保留纯 LTR 的既有导航；A-22/B-17 文本基础 |
 | B-85 | 无障碍语义节点基础：Ui opt-in 逐帧 AccessibleNode 列表（AT-SPI 风格角色名、名称、值、矩形、焦点/禁用/checked/selected 状态）；控件接入按钮/图标按钮/label/text_box/text_area/toggle/slider/chip/link/tabs/menu；secret 文本用 password_text 且不暴露 value；新增 ui.accessibility 测试 | 为屏幕阅读器/AT-SPI 桥接提供控件语义与焦点状态的内部来源；当前仅平坦列表，层级、segmented、对话框容器与 D-Bus 桥接留待后续；A-22/B-17 无障碍基础 |
+| B-86 | 无障碍语义层级：AccessibleNode::parent 与 accessible_parent_；dialog 节点可命名（open_modal/confirm）并包含关闭/body 子节点；menu/tab list 容器包含子节点 | 让语义树具备 AT-SPI 结构基础并保留 dialog 标题；AT-SPI 传输层、segmented/滚动容器语义仍待后续；A-22/B-17 无障碍基础 |
 
 ## 3. 继承自 Lyren
 

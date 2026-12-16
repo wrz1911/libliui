@@ -42,6 +42,17 @@ const libliui::ui::AccessibleNode *node_by_name(
     return nullptr;
 }
 
+const libliui::ui::AccessibleNode *node_by_role(
+    const std::vector<libliui::ui::AccessibleNode> &nodes,
+    libliui::ui::AccessibleRole role) {
+    for (const auto &node : nodes) {
+        if (node.role == role) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 int main() {
@@ -114,7 +125,7 @@ int main() {
     const auto &nodes = ui.accessibility();
     const auto *save = node_by_id(nodes, save_id, AccessibleRole::button);
     check(save != nullptr && save->name == "Save" && save->focused &&
-              save->focusable && !save->focus_visible,
+              save->focusable && !save->focus_visible && save->parent == 0,
           "button exposes role, name, and focus state");
     const auto *close = node_by_id(nodes, close_id, AccessibleRole::button);
     check(close != nullptr && close->name == "Close",
@@ -146,7 +157,7 @@ int main() {
     const auto *tab_two = node_by_name(nodes, "Two", AccessibleRole::page_tab);
     const auto *tab_one = node_by_name(nodes, "One", AccessibleRole::page_tab);
     check(tab_list != nullptr && tab_two != nullptr && tab_one != nullptr &&
-              tab_two->selected && !tab_one->selected,
+              tab_two->selected && !tab_one->selected && tab_two->parent == tabs_id,
           "tabs expose list and selected tab semantics");
     check(std::string_view{accessible_role_name(AccessibleRole::button)} ==
               "push button" &&
@@ -170,12 +181,47 @@ int main() {
     menu_ui.open_menu(100.0f, 100.0f, std::move(menu_items));
     menu_ui.end();
     const auto &menu_nodes = menu_ui.accessibility();
-    check(node_by_name(menu_nodes, "Open", AccessibleRole::menu_item) != nullptr &&
-              node_by_name(menu_nodes, "Locked", AccessibleRole::menu_item) != nullptr &&
-              node_by_name(menu_nodes, "Locked", AccessibleRole::menu_item)->disabled,
+    const auto *menu_list = node_by_role(menu_nodes, AccessibleRole::menu);
+    const auto *menu_open = node_by_name(menu_nodes, "Open", AccessibleRole::menu_item);
+    const auto *menu_locked = node_by_name(menu_nodes, "Locked", AccessibleRole::menu_item);
+    check(menu_list != nullptr && menu_open != nullptr && menu_locked != nullptr &&
+              menu_open->parent == menu_list->id && menu_locked->disabled &&
+              menu_locked->parent == menu_list->id,
           "menu items expose names and disabled state");
-    check(node_by_name(menu_nodes, "Section", AccessibleRole::label) != nullptr,
+    const auto *menu_section = node_by_name(menu_nodes, "Section", AccessibleRole::label);
+    check(menu_section != nullptr && menu_section->parent == menu_list->id,
           "label-only menu item remains a label");
+
+    Ui dialog_ui;
+    FrameInput dialog_input;
+    dialog_ui.set_accessibility_enabled(true);
+    Id dialog_button = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    dialog_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, dialog_input);
+    dialog_ui.open_modal(
+        320.0f, 180.0f,
+        [&dialog_button](Ui &u, Rect r) {
+            dialog_button = u.id("dialog-ok");
+            (void)u.button(dialog_button, {r.x, r.y, 120, 36}, "OK");
+        },
+        false, "Dialog title");
+    dialog_ui.end();
+    const auto &dialog_nodes = dialog_ui.accessibility();
+    const auto *dialog = node_by_name(dialog_nodes, "Dialog title", AccessibleRole::dialog);
+    const auto *dialog_ok = node_by_id(dialog_nodes, dialog_button, AccessibleRole::button);
+    check(dialog != nullptr && dialog_ok != nullptr && dialog_ok->parent == dialog->id,
+          "dialog exposes a name and parent for body controls");
+
+    Ui confirm_ui;
+    FrameInput confirm_input;
+    confirm_ui.set_accessibility_enabled(true);
+    painter.begin(1.0f, 0.0f, 0.0f);
+    confirm_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, confirm_input);
+    confirm_ui.confirm("Confirm title", "Detail", "OK", "", [] {});
+    confirm_ui.end();
+    check(node_by_name(confirm_ui.accessibility(), "Confirm title",
+                       AccessibleRole::dialog) != nullptr,
+          "confirm exposes its title as dialog name");
 
     if (failures != 0) {
         return 1;

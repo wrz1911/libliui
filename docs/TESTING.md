@@ -193,7 +193,9 @@
   名称/焦点、标签文本、text_box 的 placeholder/value 与 secret 不暴露值、
   text_area 值、toggle 的 checked、slider 百分比值、chip 的 toggle 状态、
   link 名称、tabs 的 page tab list/selected tab，以及菜单容器、菜单项与
-  label-only 项；同时检查 AT-SPI 风格角色名映射；
+  label-only 项；同时检查 AT-SPI 风格角色名映射、节点 parent、tab 与菜单项
+  父子关系、带名称 dialog 的 body 子控件 parent，以及 confirm 标题作为
+  dialog 名称；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`（17 项）；静态选项用

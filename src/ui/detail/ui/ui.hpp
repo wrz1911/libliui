@@ -451,7 +451,8 @@ namespace libliui::ui {
             pressed_id_ = id;
         }
         // bare: no panel, padding or close button around the body, for a picture shown large.
-        void open_modal(float w, float h, std::move_only_function<void(Ui &, Rect)> body, bool bare = false);
+        void open_modal(float w, float h, std::move_only_function<void(Ui &, Rect)> body,
+                        bool bare = false, std::string_view accessible_name = {});
         // Runs once as soon as the current modal starts closing, is dismissed, or is replaced.
         void on_modal_close(std::move_only_function<void()> cb) {
             modal_on_close_ = std::move(cb);
@@ -629,6 +630,7 @@ namespace libliui::ui {
         std::vector<Focusable> focusables_;
         std::vector<Focusable> prev_focusables_;
         std::vector<AccessibleNode> accessible_nodes_;
+        Id accessible_parent_ = 0;
         bool accessibility_enabled_ = false;
         bool focus_visible_ = false;
         bool activate_pending_ = false;
@@ -675,6 +677,7 @@ namespace libliui::ui {
         bool modal_bare_ = false, modal_running_ = false;
         bool modal_focus_scope_ = false;
         bool modal_focus_drawing_ = false;
+        std::string modal_accessible_name_;
         std::vector<Toast> toasts_;
         uint64_t toast_serial_ = 0;
         Tip tip_, tip_shown_; // the one asked for this frame, and the one on show (which may be fading out)

@@ -136,7 +136,9 @@
 - [x] 无障碍语义节点：opt-in 逐帧节点表，AT-SPI 风格角色、名称、值、
   焦点/禁用/checked/selected 状态，覆盖按钮、标签、输入、开关、滑块、
   chip、link、tabs 与菜单；
-- [ ] AT-SPI D-Bus 桥接与层级/焦点事件；segmented 与对话框容器语义等；
+- [x] 无障碍语义层级：node.parent；dialog 名称与子控件、menu 容器与
+  菜单项、tab list 与 page tab/溢出按钮的父子关系；
+- [ ] AT-SPI D-Bus 桥接与结构/焦点事件；segmented 与滚动容器语义等；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，

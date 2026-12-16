@@ -29,6 +29,7 @@ enum class AccessibleRole : std::uint8_t {
 
 struct AccessibleNode {
     std::uint64_t id = 0;
+    std::uint64_t parent = 0;
     AccessibleRole role = AccessibleRole::generic;
     std::string name;
     std::string value;
