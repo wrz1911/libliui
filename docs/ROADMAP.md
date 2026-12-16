@@ -140,7 +140,12 @@
   菜单项、tab list 与 page tab/溢出按钮的父子关系；
 - [x] 无障碍语义补全：segmented grouping + radio_button，scroll_pane
   容器与滚动内容 parent；
-- [ ] AT-SPI D-Bus 桥接与结构/焦点事件；
+- [x] AT-SPI D-Bus 桥接基础：内部 `libliui_ui_atspi` 连接 accessibility
+  bus、Embed 到 registry、导出根与语义节点（Accessible/Application 查询与
+  角色/状态、Socket 握手方法），预览 `--atspi` 启用，
+  `tests/integration/atspi_bridge.sh`
+  验证；
+- [ ] AT-SPI 结构/焦点事件、Component/Action 接口与屏幕阅读器端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，

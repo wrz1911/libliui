@@ -550,6 +550,24 @@
   scroll_pane，end_scroll 在早退前恢复 parent。ui.accessibility 新增
   segmented 父子/selected、scroll_pane 与滚动按钮 parent 断言。CTest 仍
   dev 17 项、static 19 项；剩余 AT-SPI D-Bus 桥接。
+- 2026-12-16：AT-SPI 桥接基础：新增
+  `src/ui/detail/a11y/atspi_bridge.{hpp,cpp}` 与内部静态目标
+  `libliui_ui_atspi`（sd-bus、私有 sd-event 线程、eventfd 停止）。通过
+  session bus 的 `org.a11y.Bus.GetAddress` 取得 accessibility bus，向
+  `org.a11y.atspi.Registry` 发送 `org.a11y.atspi.Socket.Embed`；导出根
+  `/org/a11y/atspi/accessible/root` 与节点
+  `/org/a11y/atspi/accessible/nN`。实现 Accessible 的名称、父子、角色、
+  状态与查询方法，根 Application（`Id` 可写）及 Socket 的
+  `Embedded`/`Unembed`；节点用 fallback vtable 动态解析。预览新增
+  `--atspi`：启用 Ui 语义节点并每帧把 `ui.accessibility()` 交给桥接。
+  新增 `tests/ui/test_atspi_bridge.cpp` 与
+  `tests/integration/atspi_bridge.sh`（`dbus-run-session` 下运行，不注册
+  CTest），验证注册、根/节点树、角色/名称、parent、focused/focusable/
+  checked 状态与 Application `Id` 读写，输出
+  `AT-SPI bridge test passed`。KWin 虚拟会话中预览
+  `--atspi --quit-after-ms 800` 退出码 0。CTest 仍 dev 17 项、static 19 项。
+  当前未实现 Component/Action、结构/焦点事件、稳定对象路径与屏幕阅读器
+  端到端验证；D-Bus 线程只服务内部桥接对象。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -626,6 +644,27 @@
   `CMakeFindDependencyMacro` 重建 PkgConfig target；C 静态测试显式使用
   C++ 链接器；非滚动发行版/完全静态不纳入基线。实现细节和验证见
   `docs/STATIC-LINKING.md`。
+
+### AT-SPI D-Bus 桥接
+
+- 来源：[at-spi2-core XML 接口定义](https://github.com/GNOME/at-spi2-core/tree/master/xml)、
+  [registryd/registry.c](https://github.com/GNOME/at-spi2-core/blob/master/registryd/registry.c)、
+  [atk-adaptor/event.c](https://github.com/GNOME/at-spi2-core/blob/master/atk-adaptor/event.c)、
+  [systemd sd_bus_add_object_vtable](https://www.freedesktop.org/software/systemd/man/latest/sd_bus_add_object_vtable.html)。
+- 结论：应用从 session bus 调 `org.a11y.Bus.GetAddress` 取得 accessibility
+  bus，再向 registry 根对象发 `org.a11y.atspi.Socket.Embed((so))`；registry
+  用异步 `Properties.Set` 写 Application `Id`，本机 registry 的起始 Id 为 0，
+  不能假设 Id 大于 0。焦点事件在焦点对象的路径上发
+  `org.a11y.atspi.Event.Focus` / `Focus`，签名 `siiva{sv}`；状态变化事件是
+  `org.a11y.atspi.Event.Object` / `StateChanged`，minor 为状态名、detail1
+  为新布尔值（来源：atk-adaptor/event.c；本项目的桥接尚未实现事件）。
+- sd-bus 具体约束：方法回调签名是
+  `(sd_bus_message *, void *, sd_bus_error *)`，没有 `sd_bus *`；
+  read-only 属性不能带 `SD_BUS_VTABLE_UNPRIVILEGED`（否则注册返回
+  `-EINVAL`）；`sd_bus_add_fallback_vtable` 的 prefix 不能带尾部 `/`。
+- 对本项目：已按上述约束完成 Accessible/Application 基础查询桥接；下一步可
+  继续 Component/Action、焦点/状态事件与稳定对象路径，尚未实现前不要声称
+  屏幕阅读器可完整使用。
 
 ## 构建方式（初步）
 

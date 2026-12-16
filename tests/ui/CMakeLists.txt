@@ -58,6 +58,15 @@ target_compile_options(libliui_ui_accessibility_test PRIVATE
 add_test(NAME ui.accessibility COMMAND libliui_ui_accessibility_test)
 set_tests_properties(ui.accessibility PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_ui_atspi_bridge_test test_atspi_bridge.cpp)
+target_link_libraries(libliui_ui_atspi_bridge_test PRIVATE
+    libliui_ui_atspi PkgConfig::SYSTEMD Threads::Threads)
+target_compile_options(libliui_ui_atspi_bridge_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro
+    -Wno-c99-extensions)
+
 add_executable(libliui_ui_graphic_regression_test test_graphic_regression.cpp)
 target_link_libraries(libliui_ui_graphic_regression_test PRIVATE libliui_ui_internal)
 target_compile_options(libliui_ui_graphic_regression_test PRIVATE

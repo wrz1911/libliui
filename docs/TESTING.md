@@ -414,3 +414,22 @@ KWin scripting 接口；不注册进 CTest。
 `Cancel`，而应用传入的 action label（例如 `Confirm`）不会自动翻译。应用
 仍负责 locale 选择、消息目录加载、复数与格式化；这些与公开 UI API 的暴露
 留作完整本地化基础。
+
+## 19. AT-SPI 桥接测试（2026-12-16）
+
+`tests/integration/atspi_bridge.sh [build-dir]` 在私有
+`dbus-run-session` 中运行 `libliui_ui_atspi_bridge_test`。测试程序启动桥接、
+等待 `org.a11y.atspi.Registry` 接受 `Embed`，发布包含根级 label、dialog、
+dialog 内按钮、根级按钮和 switch 的语义树，再用独立 sd-bus 客户端查询根
+`Name`/角色、`GetChildren`、节点角色/名称、`focused`/`focusable`/`checked`
+状态、`Parent` 属性与 Application `Id` 的写入/读取。
+
+实测输出 `AT-SPI bridge test passed`，退出码 0。该测试需要
+`dbus-run-session` 与 at-spi2-core 的 `org.a11y.Bus`、
+`org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
+17/19 项。另在 KWin 虚拟会话中运行
+`libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
+覆盖预览接入与启动，尚不包含屏幕阅读器端到端验证。当前桥接只提供
+Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法和
+Application `Id` 写入，未实现 Component/Action、结构/焦点事件或稳定对象
+路径。

@@ -77,7 +77,14 @@
 - [x] 无障碍语义补全：segmented 暴露 grouping 容器与 radio_button
   （selected）；begin_scroll/end_scroll 注册 scroll_pane，滚动内容归入其
   parent；
-- [ ] AT-SPI D-Bus 桥接与结构/焦点事件（当前未覆盖）。
+- [x] AT-SPI D-Bus 桥接基础：内部 `libliui_ui_atspi` 用 sd-bus 连接
+  accessibility bus，`org.a11y.atspi.Socket.Embed` 注册到 registry，导出
+  根与语义节点的 `org.a11y.atspi.Accessible` 查询（根另有 Application 与
+  Socket 握手方法），覆盖名称/角色/状态与父子关系；预览 `--atspi` 逐帧发布
+  `Ui::accessibility()`；`tests/integration/atspi_bridge.sh` 在
+  `dbus-run-session` 下验证注册、树、属性与角色/状态；
+- [ ] AT-SPI 结构/焦点事件、Component/Action 接口、稳定对象路径与屏幕
+  阅读器端到端验证。
 
 ## 3. 输入状态
 

@@ -320,8 +320,25 @@ target_compile_options(libliui_ui_internal PRIVATE
     -Wno-c23-extensions)
 target_link_libraries(libliui_ui_internal PUBLIC libliui_core_internal)
 
+add_library(libliui_ui_atspi STATIC
+    src/ui/detail/a11y/atspi_bridge.cpp)
+set_target_properties(libliui_ui_atspi PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(libliui_ui_atspi PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail)
+target_compile_features(libliui_ui_atspi PUBLIC cxx_std_26)
+target_compile_options(libliui_ui_atspi PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro
+    -Wno-c23-extensions
+    -Wno-c99-extensions)
+target_link_libraries(libliui_ui_atspi
+    PUBLIC libliui_ui_internal
+    PRIVATE PkgConfig::SYSTEMD Threads::Threads)
+
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
-target_link_libraries(libliui_ui_preview_demo PRIVATE libliui_ui_internal Threads::Threads)
+target_link_libraries(libliui_ui_preview_demo PRIVATE
+    libliui_ui_internal libliui_ui_atspi Threads::Threads)
 target_compile_options(libliui_ui_preview_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers

@@ -129,6 +129,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-85 | 无障碍语义节点基础：Ui opt-in 逐帧 AccessibleNode 列表（AT-SPI 风格角色名、名称、值、矩形、焦点/禁用/checked/selected 状态）；控件接入按钮/图标按钮/label/text_box/text_area/toggle/slider/chip/link/tabs/menu；secret 文本用 password_text 且不暴露 value；新增 ui.accessibility 测试 | 为屏幕阅读器/AT-SPI 桥接提供控件语义与焦点状态的内部来源；当前仅平坦列表，层级、segmented、对话框容器与 D-Bus 桥接留待后续；A-22/B-17 无障碍基础 |
 | B-86 | 无障碍语义层级：AccessibleNode::parent 与 accessible_parent_；dialog 节点可命名（open_modal/confirm）并包含关闭/body 子节点；menu/tab list 容器包含子节点 | 让语义树具备 AT-SPI 结构基础并保留 dialog 标题；AT-SPI 传输层、segmented/滚动容器语义仍待后续；A-22/B-17 无障碍基础 |
 | B-87 | 无障碍语义补全：segmented 暴露 grouping 与 radio_button；scroll 容器暴露 scroll_pane 并以父栈把滚动内容归入其 parent；滚动结束先恢复 parent 再画滚动条 | 补齐现有控件的语义与层级，为 AT-SPI 桥接准备完整节点树；segmented 内文字不再重复为 label；A-22/B-17 无障碍基础 |
+| B-88 | AT-SPI 桥接基础：新增内部静态目标 `libliui_ui_atspi`（sd-bus + 私有 D-Bus 线程），连接 `org.a11y.Bus` 返回的 accessibility bus，用 `org.a11y.atspi.Socket.Embed` 注册到 registry，导出根与语义节点的 Accessible/Application 查询、父子关系、角色/状态与根 Socket 握手；预览 `--atspi` 由 UI 线程逐帧 `update(ui.accessibility())`；`tests/integration/atspi_bridge.sh` 在 `dbus-run-session` 下验证注册、树、属性与状态 | 让内部语义树首次可被 AT-SPI 查询；D-Bus 线程只服务桥接内部对象，公开 UI ABI 仍不暴露，后续公开 UI 需重新评估线程/回调约定；A-22/B-17、B-87 |
 
 ## 3. 继承自 Lyren
 

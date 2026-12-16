@@ -15,6 +15,7 @@
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "a11y/atspi_bridge.hpp"
 #include "core/loop.hpp"
 #include "core/system_appearance.hpp"
 #include "gfx/context.hpp"
@@ -145,6 +146,7 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
 int main(int argc, char **argv) {
     unsigned quit_after_ms = 0;
     unsigned window_width = 1120;
+    bool atspi_requested = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--quit-after-ms" && i + 1 < argc) {
@@ -167,7 +169,11 @@ int main(int argc, char **argv) {
             window_width = static_cast<unsigned>(value);
             continue;
         }
-        std::fprintf(stderr, "usage: %s [--quit-after-ms N] [--width N]\n", argv[0]);
+        if (arg == "--atspi") {
+            atspi_requested = true;
+            continue;
+        }
+        std::fprintf(stderr, "usage: %s [--quit-after-ms N] [--width N] [--atspi]\n", argv[0]);
         return 2;
     }
 
@@ -182,6 +188,17 @@ int main(int argc, char **argv) {
         text::Atlas atlas{renderer, fonts};
         Painter painter{atlas, shaper, fonts};
         Ui ui;
+        std::unique_ptr<ui::a11y::AtspiBridge> atspi;
+        if (atspi_requested) {
+            ui.set_accessibility_enabled(true);
+            atspi = std::make_unique<ui::a11y::AtspiBridge>();
+            std::string error;
+            if (!atspi->start(&error, "libliui preview")) {
+                std::fprintf(stderr, "atspi unavailable: %s\n", error.c_str());
+                atspi.reset();
+                ui.set_accessibility_enabled(false);
+            }
+        }
         FrameInput input;
         const system::Appearance appearance =
             system::read_appearance().value_or(system::Appearance{});
@@ -304,6 +321,9 @@ int main(int argc, char **argv) {
             draw_panel(ui, dark, left, ui.id("left"), left_state, "Dark · Obsidian", true);
             draw_panel(ui, light, right, ui.id("right"), right_state, "Light · Paper", false);
             ui.end();
+            if (atspi) {
+                atspi->update(ui.accessibility());
+            }
 
             const std::array<float, 4> clear{0.0f, 0.0f, 0.0f, 1.0f};
             renderer.draw(*target, painter.prims(), clear, [&] {

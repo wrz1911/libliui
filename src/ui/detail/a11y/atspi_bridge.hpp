@@ -1,0 +1,73 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "ui/accessibility.hpp"
+
+struct sd_bus;
+struct sd_event;
+struct sd_event_source;
+
+namespace libliui::ui::a11y {
+
+struct AtspiBridgeOps;
+struct BridgeSnapshot;
+
+// Publishes an accessibility snapshot on the AT-SPI accessibility bus.
+// The D-Bus event loop runs on a private thread; update() may be called from
+// the UI thread with the latest flat node snapshot. The current slice
+// exposes Accessible/Application queries only; Component/Action and
+// structure/focus change events are not emitted yet, and node object paths
+// are relative to the current snapshot.
+class AtspiBridge {
+public:
+    AtspiBridge();
+    ~AtspiBridge();
+    AtspiBridge(const AtspiBridge &) = delete;
+    AtspiBridge &operator=(const AtspiBridge &) = delete;
+
+    // Connects to the accessibility bus and registers the application root.
+    // Returns false when no accessibility bus is available or setup fails.
+    bool start(std::string *error = nullptr, std::string application_name = "libliui");
+    void stop();
+    void update(const std::vector<AccessibleNode> &nodes);
+
+    bool running() const {
+        return running_.load();
+    }
+    bool registered() const {
+        return registered_.load();
+    }
+    const std::string &bus_name() const {
+        return bus_name_;
+    }
+    const std::string &bus_address() const {
+        return bus_address_;
+    }
+
+private:
+    friend struct AtspiBridgeOps;
+    static void thread_main(AtspiBridge *bridge);
+
+    sd_bus *bus_ = nullptr;
+    sd_event *event_ = nullptr;
+    sd_event_source *wake_source_ = nullptr;
+    int wake_fd_ = -1;
+    std::thread thread_;
+    std::atomic<bool> running_{false};
+    std::atomic<bool> registered_{false};
+    std::string bus_name_;
+    std::string bus_address_;
+    std::string application_name_;
+    int application_id_ = 0;
+    mutable std::mutex snapshot_mutex_;
+    std::shared_ptr<const BridgeSnapshot> snapshot_;
+};
+
+} // namespace libliui::ui::a11y
