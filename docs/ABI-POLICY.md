@@ -275,6 +275,9 @@ libliui_core_canvas_draw_icon
   [`tests/media/expected_media_net_abi.txt`](../tests/media/expected_media_net_abi.txt)
   与共享的 [`tests/media/expected_media_core_abi_headers.txt`](../tests/media/expected_media_core_abi_headers.txt)；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
+- `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
+- 核心 Canvas 追加旋转填充/描边与横向渐变；旋转角为绕矩形中心顺时针弧度，
+  参数必须有限，错误码沿用 Canvas 的 INVALID_STATE/INVALID_ARGUMENT；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
   C++26 封装为

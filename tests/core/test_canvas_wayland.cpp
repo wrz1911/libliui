@@ -21,7 +21,10 @@ using libliui::core::Window;
 struct Results {
     bool frame = false;
     bool stroke = false;
+    bool rotated_fill = false;
+    bool rotated_stroke = false;
     bool gradient = false;
+    bool hgradient = false;
     bool hairline = false;
     bool arc = false;
     bool shadow = false;
@@ -67,10 +70,23 @@ int main(int argc, char **argv) {
         results.frame = true;
         const Rect rect{20.0f, 20.0f, 140.0f, 80.0f};
         const Color color{0.8f, 0.3f, 0.2f, 1.0f};
+        results.rotated_fill =
+            canvas.fill_rect_rotated({20.0f, 300.0f, 120.0f, 48.0f}, color,
+                                     8.0f, 0.4f)
+                .has_value();
+        results.rotated_stroke =
+            canvas.stroke_rect_rotated({160.0f, 300.0f, 120.0f, 48.0f},
+                                       color, 8.0f, 2.0f, -0.4f)
+                .has_value();
         results.stroke = canvas.stroke_rect(rect, color, 8.0f, 2.0f).has_value();
         results.gradient =
             canvas.fill_rect_gradient({20.0f, 120.0f, 140.0f, 60.0f}, color,
                                       Color{0.1f, 0.2f, 0.4f, 1.0f}, 6.0f)
+                .has_value();
+        results.hgradient =
+            canvas.fill_rect_gradient_horizontal(
+                      {180.0f, 120.0f, 140.0f, 60.0f}, color,
+                      Color{0.1f, 0.2f, 0.4f, 1.0f}, 6.0f)
                 .has_value();
         results.hairline = canvas.draw_hairline({20.0f, 200.0f, 140.0f, 1.0f}, color).has_value();
         results.arc = canvas.draw_arc({200.0f, 20.0f, 80.0f, 80.0f}, 4.0f, 0.0f, 3.0f, color)
@@ -134,7 +150,10 @@ int main(int argc, char **argv) {
     } while (0)
     CHECK(results.frame);
     CHECK(results.stroke);
+    CHECK(results.rotated_fill);
+    CHECK(results.rotated_stroke);
     CHECK(results.gradient);
+    CHECK(results.hgradient);
     CHECK(results.hairline);
     CHECK(results.arc);
     CHECK(results.shadow);

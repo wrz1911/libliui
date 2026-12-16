@@ -224,6 +224,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-180 | 公开 UI TreeView 绘制子集：`libliui_ui_tree_view_measure`/`draw` 与 C++26 `TreeViewDesc`；depth 0..8、has-children/expanded chevron、label/detail/icon/selected/disabled/hover/focused、40px 行高与卡片测量；扩展 KWin 控件测试与 ABI 基线 | 完成扁平树绘制/测量；无折叠/事件/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-181 | 可选远端 media provider 模块 `libliui_media_net`：`libliui_media_net_search`/`result_message` 与 C++26 `RemoteProviderQuery`；基于 libliui_net 的 JSON tracks 搜索、percent-encoded q/headers/回调/错误；共享与静态 target、ABI 基线与 media 预设 | 完成远端 JSON provider 搜索；无账号存储/重试/分页；libcurl 仍为系统动态依赖；A-22/B-17、B-134 |
 | B-182 | 公开 UI RangeSlider 绘制子集：`libliui_ui_range_slider_measure`/`draw` 与 C++26 `RangeSliderDesc`；low/high、min/max、LINE/ACCENT 轨道、双滑块、hover/focus/disabled、width 默认 240px 与焦点环；扩展 KWin 控件测试与 ABI 基线 | 完成范围滑块绘制/测量；无拖拽/键盘处理/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
+| B-183 | 公开 core Canvas 旋转矩形与横向渐变：`libliui_core_canvas_fill_rect_rotated`/`stroke_rect_rotated`/`fill_rect_gradient_horizontal` 与 C++26 封装；扩展 Canvas 测试、core ABI 符号/头快照 | 补强公开 Canvas 原语；无路径/三角/图像等其余原语；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

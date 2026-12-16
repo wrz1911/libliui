@@ -69,6 +69,16 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    fill_rect_rotated(Rect rect, Color color, float radius,
+                      float angle) const {
+        return to_expected(libliui_core_canvas_fill_rect_rotated(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a},
+            radius, angle));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     stroke_rect(Rect rect, Color color, float radius = 0.0f, float width = 1.0f) const {
         return to_expected(libliui_core_canvas_stroke_rect(
             handle_,
@@ -79,6 +89,16 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    stroke_rect_rotated(Rect rect, Color color, float radius, float width,
+                        float angle) const {
+        return to_expected(libliui_core_canvas_stroke_rect_rotated(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a},
+            radius, width, angle));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     fill_rect_gradient(Rect rect, Color top, Color bottom, float radius = 0.0f) const {
         return to_expected(libliui_core_canvas_fill_rect_gradient(
             handle_,
@@ -86,6 +106,18 @@ public:
             libliui_color{top.r, top.g, top.b, top.a},
             libliui_color{bottom.r, bottom.g, bottom.b, bottom.a},
             radius));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    fill_rect_gradient_horizontal(Rect rect, Color left, Color right,
+                                  float radius = 0.0f) const {
+        return to_expected(
+            libliui_core_canvas_fill_rect_gradient_horizontal(
+                handle_,
+                libliui_rect{rect.x, rect.y, rect.width, rect.height},
+                libliui_color{left.r, left.g, left.b, left.a},
+                libliui_color{right.r, right.g, right.b, right.a},
+                radius));
     }
 
     [[nodiscard]] std::expected<void, Error>

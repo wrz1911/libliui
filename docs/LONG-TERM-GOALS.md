@@ -442,8 +442,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   上月/下月、四/五柱切换、五行色柱条、日期时间选择器与 420px 黄历卡片；
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
-  矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套
-  clip 栈；C++26 `Canvas` 同步封装；
+  矩形、旋转填充/描边、纵/横向渐变、1 物理像素 hairline、圆弧、文本绘制/
+  测量、图标与可嵌套 clip 栈；C++26 `Canvas` 同步封装；
 - [x] 公开 core 文本度量：`libliui_core_canvas_text_metrics` 与
   `Canvas::text_metrics` 返回 ascent/descent/line_height，供按钮文本垂直居中
   等公开绘制使用；

@@ -139,6 +139,62 @@ libliui_core_canvas_stroke_rect(libliui_core_canvas *canvas,
 }
 
 extern "C" libliui_result
+libliui_core_canvas_fill_rect_rotated(libliui_core_canvas *canvas,
+                                      libliui_rect rect,
+                                      libliui_color color,
+                                      float radius,
+                                      float angle) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color) || !std::isfinite(radius) ||
+        radius < 0.0f || !std::isfinite(angle)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        canvas->painter->rect(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{color.r, color.g, color.b, color.a},
+            radius, libliui::ui::Color{0.0f, 0.0f, 0.0f, 0.0f}, 0.0f,
+            angle);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_stroke_rect_rotated(libliui_core_canvas *canvas,
+                                        libliui_rect rect,
+                                        libliui_color color,
+                                        float radius,
+                                        float width,
+                                        float angle) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color) || !std::isfinite(radius) ||
+        radius < 0.0f || !std::isfinite(width) || width <= 0.0f ||
+        !std::isfinite(angle)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        canvas->painter->rect(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{0.0f, 0.0f, 0.0f, 0.0f}, radius,
+            libliui::ui::Color{color.r, color.g, color.b, color.a}, width,
+            angle);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
 libliui_core_canvas_fill_rect_gradient(libliui_core_canvas *canvas,
                                        libliui_rect rect,
                                        libliui_color top,
@@ -158,6 +214,33 @@ libliui_core_canvas_fill_rect_gradient(libliui_core_canvas *canvas,
             libliui::ui::Color{top.r, top.g, top.b, top.a},
             libliui::ui::Color{bottom.r, bottom.g, bottom.b, bottom.a},
             radius);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_fill_rect_gradient_horizontal(
+    libliui_core_canvas *canvas,
+    libliui_rect rect,
+    libliui_color left,
+    libliui_color right,
+    float radius) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(left) || !valid_color(right) ||
+        !std::isfinite(radius) || radius < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        canvas->painter->hgradient(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{left.r, left.g, left.b, left.a},
+            libliui::ui::Color{right.r, right.g, right.b, right.a}, radius);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

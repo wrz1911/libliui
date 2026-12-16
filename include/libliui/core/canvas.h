@@ -71,6 +71,14 @@ libliui_core_canvas_fill_rect(libliui_core_canvas *canvas,
                               libliui_color color,
                               float radius);
 
+/* Rotated fill; angle is clockwise radians about the rect centre. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_fill_rect_rotated(libliui_core_canvas *canvas,
+                                      libliui_rect rect,
+                                      libliui_color color,
+                                      float radius,
+                                      float angle);
+
 /* Stroked rounded rectangle; width must be > 0 and is in logical pixels. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_stroke_rect(libliui_core_canvas *canvas,
@@ -79,6 +87,15 @@ libliui_core_canvas_stroke_rect(libliui_core_canvas *canvas,
                                 float radius,
                                 float width);
 
+/* Rotated stroke; angle is clockwise radians about the rect centre. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_stroke_rect_rotated(libliui_core_canvas *canvas,
+                                        libliui_rect rect,
+                                        libliui_color color,
+                                        float radius,
+                                        float width,
+                                        float angle);
+
 /* Vertical gradient from top to bottom inside a rounded rectangle. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_fill_rect_gradient(libliui_core_canvas *canvas,
@@ -86,6 +103,15 @@ libliui_core_canvas_fill_rect_gradient(libliui_core_canvas *canvas,
                                        libliui_color top,
                                        libliui_color bottom,
                                        float radius);
+
+/* Horizontal gradient from left to right inside a rounded rectangle. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_fill_rect_gradient_horizontal(
+    libliui_core_canvas *canvas,
+    libliui_rect rect,
+    libliui_color left,
+    libliui_color right,
+    float radius);
 
 /*
  * One-physical-pixel rule inside rect: horizontal when width >= height,

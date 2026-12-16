@@ -1025,6 +1025,10 @@
   同步 HTTP(S) JSON `tracks` 搜索、percent-encoded `q`、headers、回调
   轨道、malformed/非 2xx 错误；共享/静态 target、pkg-config、ABI 头/符号
   基线与媒体预设；无账号存储或重试。
+- 2026-12-17：公开 core Canvas 旋转矩形与横向渐变：新增
+  `libliui_core_canvas_fill_rect_rotated`/`stroke_rect_rotated`/
+  `fill_rect_gradient_horizontal`，C++26 `Canvas` 同步封装；旋转角为
+  绕矩形中心顺时针弧度；扩展 core Canvas 测试、ABI 符号/头快照。
 - 2026-12-17：公开 UI RangeSlider 绘制子集：新增
   `include/libliui/ui/range_slider.h`/`.hpp`，C ABI
   `libliui_ui_range_slider_measure`/`draw` 与 C++26 `RangeSliderDesc`；
