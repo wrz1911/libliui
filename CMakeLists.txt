@@ -371,6 +371,7 @@ target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
 set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/button.cpp
+    src/ui/public/breadcrumb.cpp
     src/ui/public/calendar_grid.cpp
     src/ui/public/canvas.cpp
     src/ui/public/checkbox.cpp
@@ -390,6 +391,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/link.cpp
     src/ui/public/menu.cpp
     src/ui/public/pillar_strip.cpp
+    src/ui/public/pagination.cpp
     src/ui/public/segmented.cpp
     src/ui/public/scrollbar.cpp
     src/ui/public/select.cpp

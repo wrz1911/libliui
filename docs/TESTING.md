@@ -273,9 +273,11 @@
   240×84 测量/竖排绘制，DateTimePicker 的 372×40 测量/focused 字段绘制；
   List 的 160px 高/选中+disabled+hover+focused 行绘制；
   Table 的 276×120 测量/选中+focus 行与列内文本绘制；
+  Breadcrumb 的标签/分隔/hovered/当前项绘制，Pagination 的 224×32
+  测量/边界禁用与 hovered+focused 按钮绘制；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker/List/Table 绘制）链接
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；

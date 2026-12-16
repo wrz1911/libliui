@@ -10,6 +10,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/breadcrumb.hpp"
 #include "libliui/ui/banner.hpp"
 #include "libliui/ui/calendar_grid.hpp"
 #include "libliui/ui/avatar.hpp"
@@ -25,6 +26,7 @@
 #include "libliui/ui/table.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/pillar_strip.hpp"
+#include "libliui/ui/pagination.hpp"
 #include "libliui/ui/segmented.hpp"
 #include "libliui/ui/progress.hpp"
 #include "libliui/ui/scrollbar.hpp"
@@ -107,6 +109,10 @@ struct Results {
     bool list_drawn = false;
     bool table_measured = false;
     bool table_drawn = false;
+    bool breadcrumb_measured = false;
+    bool breadcrumb_drawn = false;
+    bool pagination_measured = false;
+    bool pagination_drawn = false;
 };
 
 } // namespace
@@ -649,6 +655,35 @@ int main(int argc, char **argv) {
             ui::draw_table(
                 canvas, core::Rect{40.0f, 180.0f, 276.0f, 156.0f}, table)
                 .has_value();
+        const std::array<std::string_view, 3> breadcrumb_labels{
+            "Home", "Docs", "API"};
+        const ui::BreadcrumbDesc breadcrumb{
+            .labels = breadcrumb_labels, .hovered = 0};
+        auto measured_breadcrumb = ui::measure_breadcrumb(canvas, breadcrumb);
+        results.breadcrumb_measured =
+            measured_breadcrumb.has_value() &&
+            measured_breadcrumb->width > 0.0f &&
+            measured_breadcrumb->height > 0.0f;
+        results.breadcrumb_drawn =
+            ui::draw_breadcrumb(
+                canvas, core::Rect{520.0f, 900.0f, 320.0f, 24.0f},
+                breadcrumb)
+                .has_value();
+        const ui::PaginationDesc pagination{.page_count = 5,
+                                             .current = 2,
+                                             .hovered_button = 0,
+                                             .focused_button = 1};
+        auto measured_pagination =
+            ui::measure_pagination(canvas, pagination);
+        results.pagination_measured =
+            measured_pagination.has_value() &&
+            measured_pagination->width == 224.0f &&
+            measured_pagination->height == 32.0f;
+        results.pagination_drawn =
+            ui::draw_pagination(
+                canvas, core::Rect{560.0f, 920.0f, 224.0f, 32.0f},
+                pagination)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -922,6 +957,22 @@ int main(int argc, char **argv) {
     }
     if (!results.table_drawn) {
         std::fprintf(stderr, "FAIL: table draw\n");
+        ++failures;
+    }
+    if (!results.breadcrumb_measured) {
+        std::fprintf(stderr, "FAIL: breadcrumb measure\n");
+        ++failures;
+    }
+    if (!results.breadcrumb_drawn) {
+        std::fprintf(stderr, "FAIL: breadcrumb draw\n");
+        ++failures;
+    }
+    if (!results.pagination_measured) {
+        std::fprintf(stderr, "FAIL: pagination measure\n");
+        ++failures;
+    }
+    if (!results.pagination_drawn) {
+        std::fprintf(stderr, "FAIL: pagination draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

@@ -4,6 +4,7 @@ headers:
   libliui/ui/avatar.h
   libliui/ui/badge.h
   libliui/ui/banner.h
+  libliui/ui/breadcrumb.h
   libliui/ui/button.h
   libliui/ui/calendar.h
   libliui/ui/calendar_grid.h
@@ -20,6 +21,7 @@ headers:
   libliui/ui/link.h
   libliui/ui/list.h
   libliui/ui/menu.h
+  libliui/ui/pagination.h
   libliui/ui/pillar_strip.h
   libliui/ui/progress.h
   libliui/ui/radio.h
@@ -84,6 +86,18 @@ header libliui/ui/banner.h
   typedef libliui_ui_banner_tone = enum libliui_ui_banner_tone
   function libliui_ui_banner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, libliui_rect)
   function libliui_ui_banner_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_banner_desc *, float *, float *)
+header libliui/ui/breadcrumb.h
+  struct libliui_ui_breadcrumb_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field labels : const char *const * @byte=8
+    field label_lengths : const uint32_t * @byte=16
+    field item_count : uint32_t @byte=24
+    field separator : const char * @byte=32
+    field separator_length : uint32_t @byte=40
+    field hovered : int32_t @byte=44
+  typedef libliui_ui_breadcrumb_desc = struct libliui_ui_breadcrumb_desc
+  function libliui_ui_breadcrumb_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_breadcrumb_desc *, libliui_rect)
+  function libliui_ui_breadcrumb_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_breadcrumb_desc *, float *, float *)
 header libliui/ui/button.h
   enum libliui_ui_button_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_BUTTON_PRIMARY = 0
@@ -555,6 +569,16 @@ header libliui/ui/menu.h
   typedef libliui_ui_menu_item_flag = enum libliui_ui_menu_item_flag
   function libliui_ui_menu_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, libliui_rect)
   function libliui_ui_menu_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, float *, float *)
+header libliui/ui/pagination.h
+  struct libliui_ui_pagination_desc size=20 align=4
+    field struct_size : uint32_t @byte=0
+    field page_count : uint32_t @byte=4
+    field current : uint32_t @byte=8
+    field hovered_button : int32_t @byte=12
+    field focused_button : int32_t @byte=16
+  typedef libliui_ui_pagination_desc = struct libliui_ui_pagination_desc
+  function libliui_ui_pagination_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_pagination_desc *, libliui_rect)
+  function libliui_ui_pagination_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_pagination_desc *, float *, float *)
 header libliui/ui/pillar_strip.h
   struct libliui_ui_pillar size=60 align=4
     field struct_size : uint32_t @byte=0
