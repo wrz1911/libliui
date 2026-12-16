@@ -41,6 +41,7 @@
 #include "libliui/ui/progress.hpp"
 #include "libliui/ui/progress_ring.hpp"
 #include "libliui/ui/scrollbar.hpp"
+#include "libliui/ui/scroll_area.hpp"
 #include "libliui/ui/select.hpp"
 #include "libliui/ui/search_field.hpp"
 #include "libliui/ui/radio.hpp"
@@ -170,6 +171,9 @@ struct Results {
     bool app_bar_drawn = false;
     bool search_field_measured = false;
     bool search_field_drawn = false;
+    bool scroll_area_measured = false;
+    bool scroll_area_drawn = false;
+    int scroll_area_content_calls = 0;
 };
 
 } // namespace
@@ -1136,6 +1140,34 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{700.0f, 520.0f, 240.0f, 40.0f},
                 search_field)
                 .has_value();
+        const ui::ScrollAreaDesc scroll_area{
+            .content_width = 400.0f,
+            .content_height = 300.0f,
+            .offset_x = 20.0f,
+            .offset_y = 40.0f,
+            .width = 240.0f,
+            .height = 160.0f,
+            .content = [&](ui::Canvas &content_canvas,
+                           core::Rect content_rect) {
+                ++results.scroll_area_content_calls;
+                (void)content_canvas.fill(
+                    content_rect, 0.0f, ui::ThemeColor::surface);
+            },
+        };
+        auto measured_scroll_area =
+            ui::measure_scroll_area(canvas, scroll_area);
+        results.scroll_area_measured =
+            measured_scroll_area.has_value() &&
+            measured_scroll_area->width == 240.0f &&
+            measured_scroll_area->height == 160.0f;
+        results.scroll_area_drawn =
+            ui::draw_scroll_area(
+                canvas, core::Rect{760.0f, 400.0f, 240.0f, 160.0f},
+                scroll_area)
+                .has_value();
+        results.scroll_area_drawn =
+            results.scroll_area_drawn &&
+            results.scroll_area_content_calls == 1;
     };
 
     auto window = core::Window::create(
@@ -1577,6 +1609,14 @@ int main(int argc, char **argv) {
     }
     if (!results.search_field_drawn) {
         std::fprintf(stderr, "FAIL: search field draw\n");
+        ++failures;
+    }
+    if (!results.scroll_area_measured) {
+        std::fprintf(stderr, "FAIL: scroll area measure\n");
+        ++failures;
+    }
+    if (!results.scroll_area_drawn) {
+        std::fprintf(stderr, "FAIL: scroll area draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

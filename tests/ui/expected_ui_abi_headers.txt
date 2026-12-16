@@ -38,6 +38,7 @@ headers:
   libliui/ui/radio.h
   libliui/ui/range_slider.h
   libliui/ui/rating.h
+  libliui/ui/scroll_area.h
   libliui/ui/scrollbar.h
   libliui/ui/search_field.h
   libliui/ui/segmented.h
@@ -867,6 +868,21 @@ header libliui/ui/rating.h
   typedef libliui_ui_rating_state = enum libliui_ui_rating_state
   function libliui_ui_rating_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_rating_desc *, libliui_rect)
   function libliui_ui_rating_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_rating_desc *, float *, float *)
+header libliui/ui/scroll_area.h
+  struct libliui_ui_scroll_area_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field content_width : float @byte=4
+    field content_height : float @byte=8
+    field offset_x : float @byte=12
+    field offset_y : float @byte=16
+    field width : float @byte=20
+    field height : float @byte=24
+    field content : libliui_ui_scroll_area_content_fn @byte=32
+    field userdata : void * @byte=40
+  typedef libliui_ui_scroll_area_content_fn = void (*)(void *, libliui_ui_canvas *, libliui_rect)
+  typedef libliui_ui_scroll_area_desc = struct libliui_ui_scroll_area_desc
+  function libliui_ui_scroll_area_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_scroll_area_desc *, libliui_rect)
+  function libliui_ui_scroll_area_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_scroll_area_desc *, float *, float *)
 header libliui/ui/scrollbar.h
   enum libliui_ui_scrollbar_orientation underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SCROLLBAR_VERTICAL = 0
