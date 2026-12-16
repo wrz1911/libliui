@@ -46,6 +46,12 @@ public:
         return Size{width, height, scale};
     }
 
+    // Non-owning frame-lifetime handle for advanced integration with
+    // libliui_ui drawing helpers. Do not store beyond the frame callback.
+    [[nodiscard]] libliui_core_canvas *native_handle() const noexcept {
+        return handle_;
+    }
+
     [[nodiscard]] std::expected<void, Error>
     fill_rect(Rect rect, Color color, float radius = 0.0f) const {
         return to_expected(libliui_core_canvas_fill_rect(

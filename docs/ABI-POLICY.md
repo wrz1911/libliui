@@ -204,7 +204,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局接口与 `C++26` 封装；
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas 接口与 `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
   [`tests/image/expected_image_abi.txt`](../tests/image/expected_image_abi.txt)
@@ -218,11 +218,15 @@ libliui_core_canvas_draw_icon
   `PasteEvent`、`Cursor`，以及公开 UI 的 `Locale`、`Catalog`、
   `MessageArgument`、`Theme`，以及布局 `LayoutSize`、`LayoutInsets`、
   `LayoutItem`、`LayoutFlowOptions`、`LayoutGridOptions`、`LayoutBreakpoints`、
-  `LayoutResult` 与对应枚举，以及可选 image 的 `libliui::image::Image`；
+  `LayoutResult` 与对应枚举、`Canvas` 与 `TextRole`，以及可选 image 的
+  `libliui::image::Image`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
   解码/编码像素固定为 8 位预乘 RGBA8；
+- `libliui_ui_canvas` 是不拥有资源的 `struct_size` 版本化视图，包含
+  `libliui_core_canvas *core` 与 `const libliui_ui_theme *theme`；生命周期只到
+  当前 frame callback，文本角色按主题 `font_size/14` 缩放；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

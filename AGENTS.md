@@ -754,6 +754,16 @@
   alpha 语义沿用 Lyren `gfx/image.cpp` 并更新 PROVENANCE/NOTICE/
   LYREN-EXTRACT 与 libpng 许可证登记。CTest：dev 25、static 33、image 29、
   image-static 39。
+- 2026-12-17：公开 UI Canvas API：新增
+  `include/libliui/ui/canvas.h`/`canvas.hpp` 与 `src/ui/public/canvas.cpp`；
+  `libliui_ui_canvas` 为 `libliui_core_canvas*` + `const libliui_ui_theme*`
+  的非拥有视图，`struct_size` 版本化；文本角色 numeral/display/title/heading/
+  lead/body/label/caption/micro 按主题 `font_size/14` 缩放，颜色使用主题 token；
+  提供 draw/measure text、fill/stroke、focus ring、separator、icon。C++26
+  `libliui::ui::Canvas` 增加 `core::Canvas::native_handle()` 访问并暴露
+  `base()`；公开 demo 改用 UI Canvas 绘制。新增 `ui.canvas_c`/`ui.canvas_cpp`、
+  `ui.static_canvas_c`/`ui.static_canvas_cpp` 与 UI ABI 符号/头快照；CTest
+  dev 27、static 37、image 31、image-static 43。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1192,6 +1202,15 @@
     `Error` 类型，避免可选模块把 GUI 核心拖入最小消费工程；这验证了
     `LIBLIUI_BUILD_IMAGE` 关闭时 core/ui/ABI 不受影响、开启时独立静态归档的
     模块边界。
+- 补充（Round 88，公开 UI Canvas 经验）：
+  - 公共 UI Canvas 不复制、也不暴露内部 `Painter`：它只是在公开 core Canvas
+    上叠加主题角色/颜色的非拥有视图；其余绘制原语通过 `base()` 使用 core
+    Canvas。这样公开控件 API 之前就能让应用自定义绘制，并保持 UI 库不依赖
+    字体/内部 Painter。
+  - 文本角色使用与内部 `ui::type` 相同的默认基准（numeral 44、display 28、
+    title 20、heading 16、lead 15、body 14、label 13、caption 12、micro 11），
+    按公开 Theme 的 `font_size/14` 缩放；焦点环复用 Theme 的
+    focus_ring_width/offset/radius 规则，避免公开与内部样式漂移。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

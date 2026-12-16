@@ -13,18 +13,17 @@
 
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
+#include "libliui/ui/canvas.hpp"
 #include "libliui/ui/i18n.hpp"
 #include "libliui/ui/theme.hpp"
 
 namespace {
 
 using libliui::core::Canvas;
-using libliui::core::Color;
 using libliui::core::PointerButton;
 using libliui::core::PointerEvent;
 using libliui::core::PointerEventType;
 using libliui::core::Rect;
-using libliui::core::TextStyle;
 using libliui::ui::Catalog;
 using libliui::ui::Locale;
 using libliui::ui::MessageArgument;
@@ -32,15 +31,11 @@ using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
 using libliui::ui::ThemeKind;
 using libliui::ui::ThemeMetric;
+using libliui::ui::TextRole;
 
 constexpr float window_width = 720.0f;
 constexpr float window_height = 480.0f;
 constexpr Rect toggle_button{48.0f, 392.0f, 190.0f, 40.0f};
-
-Color color(const Theme &theme, ThemeColor token) {
-    const auto value = theme.color(token);
-    return value ? *value : Color{};
-}
 
 float metric(const Theme &theme, ThemeMetric token) {
     const auto value = theme.metric(token);
@@ -66,56 +61,51 @@ void draw(Canvas &canvas, const Theme &theme, const Catalog &catalog,
     if (!size) {
         return;
     }
-    const Color bg = color(theme, ThemeColor::bg);
-    const Color surface = color(theme, ThemeColor::surface);
-    const Color border = color(theme, ThemeColor::border);
-    const Color text = color(theme, ThemeColor::text);
-    const Color dim = color(theme, ThemeColor::text_dim);
-    const Color accent = color(theme, ThemeColor::accent);
-    const Color on_accent = color(theme, ThemeColor::on_accent);
     const float radius = metric(theme, ThemeMetric::radius);
+    libliui::ui::Canvas ui(canvas, theme);
 
-    (void)canvas.fill_rect({0.0f, 0.0f, size->width, size->height}, bg, 0.0f);
-    (void)canvas.draw_text(48.0f, 54.0f,
-                           translated(catalog, locale, "title"),
-                           TextStyle{.size = 28.0f, .color = text});
-    (void)canvas.draw_text(48.0f, 82.0f,
-                           translated(catalog, locale, "subtitle"),
-                           TextStyle{.size = 14.0f, .color = dim});
+    (void)ui.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
+                  ThemeColor::bg);
+    (void)ui.draw_text(48.0f, 54.0f,
+                       translated(catalog, locale, "title"), TextRole::display,
+                       ThemeColor::text);
+    (void)ui.draw_text(48.0f, 82.0f,
+                       translated(catalog, locale, "subtitle"), TextRole::body,
+                       ThemeColor::text_dim);
 
     const Rect panel{48.0f, 112.0f, size->width - 96.0f, 244.0f};
-    (void)canvas.fill_rect(panel, surface, radius * 1.2f);
-    (void)canvas.stroke_rect(panel, border, radius * 1.2f, 1.0f);
-    (void)canvas.draw_text(
+    (void)ui.fill(panel, radius * 1.2f, ThemeColor::surface);
+    (void)ui.stroke(panel, radius * 1.2f, 1.0f, ThemeColor::border);
+    (void)ui.draw_text(
         panel.x + 28.0f, panel.y + 46.0f,
-        translated(catalog, locale, "greeting"),
-        TextStyle{.size = 20.0f, .color = accent});
-    (void)canvas.draw_text(
+        translated(catalog, locale, "greeting"), TextRole::title,
+        ThemeColor::accent);
+    (void)ui.draw_text(
         panel.x + 28.0f, panel.y + 82.0f,
         formatted(catalog, locale, "greeting_format", "public UI"),
-        TextStyle{.size = 15.0f, .color = text});
-    (void)canvas.draw_text(
+        TextRole::lead, ThemeColor::text);
+    (void)ui.draw_text(
         panel.x + 28.0f, panel.y + 124.0f,
-        translated(catalog, locale, "body"),
-        TextStyle{.size = 14.0f, .color = dim});
-    (void)canvas.draw_text(
+        translated(catalog, locale, "body"), TextRole::body,
+        ThemeColor::text_dim);
+    (void)ui.draw_text(
         panel.x + 28.0f, panel.y + 172.0f,
         translated(catalog, locale,
                    dark ? "theme_dark" : "theme_light"),
-        TextStyle{.size = 14.0f, .color = text});
-    (void)canvas.draw_hairline(
-        Rect{panel.x + 28.0f, panel.y + 198.0f, panel.width - 56.0f, 1.0f},
-        color(theme, ThemeColor::line));
-    (void)canvas.draw_text(
+        TextRole::body, ThemeColor::text);
+    (void)ui.draw_separator(
+        Rect{panel.x + 28.0f, panel.y + 198.0f, panel.width - 56.0f, 1.0f});
+    (void)ui.draw_text(
         panel.x + 28.0f, panel.y + 226.0f,
-        "libliui_ui::Theme + libliui_ui::Locale",
-        TextStyle{.size = 13.0f, .color = dim});
+        "libliui_ui::Canvas + libliui_ui::Theme + libliui_ui::Locale",
+        TextRole::label, ThemeColor::text_dim);
 
-    (void)canvas.fill_rect(toggle_button, accent, radius);
-    (void)canvas.draw_text(
+    (void)ui.fill(toggle_button, radius, ThemeColor::accent);
+    (void)ui.draw_text(
         toggle_button.x + 28.0f, toggle_button.y + 26.0f,
-        translated(catalog, locale, "toggle"),
-        TextStyle{.size = 14.0f, .color = on_accent});
+        translated(catalog, locale, "toggle"), TextRole::body,
+        ThemeColor::on_accent);
+    (void)ui.draw_focus_ring(toggle_button);
 }
 
 } // namespace
@@ -164,13 +154,13 @@ int main(int argc, char **argv) {
         }
         if (!catalog->add("en", "title", "Public UI · libliui").has_value() ||
             !catalog->add("en", "subtitle",
-                          "Theme + locale through the public libliui_ui ABI")
+                          "Theme + canvas + locale through the public libliui_ui ABI")
                  .has_value() ||
             !catalog->add("en", "greeting", "Public UI layer").has_value() ||
             !catalog->add("en", "greeting_format", "Hello, {0}!").has_value() ||
             !catalog->add("en", "body",
-                          "This scene uses libliui_core Canvas and "
-                          "libliui_ui::Theme/Locale only.")
+                          "This scene uses libliui_ui::Canvas, Theme and "
+                          "Locale only.")
                  .has_value() ||
             !catalog->add("en", "theme_dark",
                           "Current: Dark · Obsidian").has_value() ||
@@ -179,14 +169,14 @@ int main(int argc, char **argv) {
             !catalog->add("en", "toggle", "Toggle theme").has_value() ||
             !catalog->add("zh-CN", "title", "公开 UI · libliui").has_value() ||
             !catalog->add("zh-CN", "subtitle",
-                          "通过公开 libliui_ui ABI 使用主题与本地化")
+                          "通过公开 libliui_ui ABI 使用主题、Canvas 与本地化")
                  .has_value() ||
             !catalog->add("zh-CN", "greeting", "公开 UI 层").has_value() ||
             !catalog->add("zh-CN", "greeting_format",
                           "你好，{0}！").has_value() ||
             !catalog->add("zh-CN", "body",
-                          "本场景只使用 libliui_core Canvas 与 "
-                          "libliui_ui::Theme/Locale。")
+                          "本场景只使用公开 libliui_ui::Canvas、Theme 与 "
+                          "Locale。")
                  .has_value() ||
             !catalog->add("zh-CN", "theme_dark",
                           "当前：暗色 · Obsidian").has_value() ||
