@@ -205,7 +205,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle 接口与
   `C++26` 封装；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
@@ -223,7 +223,7 @@ libliui_core_canvas_draw_icon
   `LayoutItem`、`LayoutFlowOptions`、`LayoutGridOptions`、`LayoutBreakpoints`、
   `LayoutResult` 与对应枚举、`Canvas` 与 `TextRole`，以及可选 image 的
   `libliui::image::Image`；还有 `TextMetrics`、`ButtonDesc`、`ButtonKind`、
-  `ButtonState` 与 `ButtonSize`；
+  `ButtonState`、`ButtonSize`、`ToggleDesc`、`ToggleState` 与 `ToggleSize`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
@@ -234,6 +234,8 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_button_desc` 以 `struct_size` 版本化；label/icon 使用调用方
   持有的 UTF-8 指针与长度，state 为位掩码；Button 只做测量/绘制，不承担
   事件路由或无障碍节点；
+- `libliui_ui_toggle_desc` 以 `struct_size` 版本化；`on` 表示当前选中，
+  state 为位掩码；Toggle 同样只做测量/绘制，不承担事件路由或无障碍节点；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

@@ -43,3 +43,5 @@ libliui_ui_theme_high_contrast
 libliui_ui_theme_is_dark
 libliui_ui_theme_is_high_contrast
 libliui_ui_theme_metric
+libliui_ui_toggle_draw
+libliui_ui_toggle_measure

@@ -8,6 +8,7 @@
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/theme.hpp"
+#include "libliui/ui/toggle.hpp"
 
 namespace {
 
@@ -17,6 +18,7 @@ struct Results {
     bool drawn = false;
     bool invalid_height = false;
     bool invalid_rect = false;
+    bool toggle_drawn = false;
 };
 
 } // namespace
@@ -101,6 +103,17 @@ int main(int argc, char **argv) {
             !ui::draw_button(canvas, core::Rect{0.0f, 0.0f, 0.0f, 40.0f},
                              primary)
                  .has_value();
+        results.toggle_drawn =
+            ui::draw_toggle(canvas, core::Rect{240.0f, 40.0f, 49.0f, 28.0f},
+                            ui::ToggleDesc{.on = true,
+                                           .state =
+                                               ui::ToggleState::focused})
+                .has_value() &&
+            ui::draw_toggle(canvas, core::Rect{240.0f, 88.0f, 49.0f, 28.0f},
+                            ui::ToggleDesc{.on = false,
+                                           .state =
+                                               ui::ToggleState::disabled})
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -142,6 +155,10 @@ int main(int argc, char **argv) {
     }
     if (!results.invalid_rect) {
         std::fprintf(stderr, "FAIL: invalid rect\n");
+        ++failures;
+    }
+    if (!results.toggle_drawn) {
+        std::fprintf(stderr, "FAIL: toggle draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

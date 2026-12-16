@@ -5,8 +5,8 @@
 
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
 `libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
-[`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题/布局/Canvas
-子集，其余 UI API 仍随基础项推进。
+[`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题/布局/
+Canvas/Button/Toggle 子集，其余 UI API 仍随基础项推进。
 
 ## 1. 测量、布局与控件尺寸
 
@@ -298,6 +298,9 @@
 - [x] 公开 UI Button 控件子集：C ABI `libliui_ui_button_*` 与 C++26
   `ButtonDesc`/`measure_button`/`draw_button`，支持 primary/secondary/ghost、
   hover/pressed/focus/disabled 状态、图标与按钮文本垂直度量；
+- [x] 公开 UI Toggle 控件子集：C ABI `libliui_ui_toggle_*` 与 C++26
+  `ToggleDesc`/`measure_toggle`/`draw_toggle`，支持 on/off、hover/pressed/
+  focus/disabled、28px 默认高度与 1.75 倍宽度；
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套
@@ -335,8 +338,8 @@
   `image`/`image-static` 预设覆盖共享与静态；
 - [ ] 图标/媒体/网络等可选模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
-  `libliui_ui_static`（当前本地化/主题/布局/Canvas 子集），链接 `libliui_core_static`/
-  系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas 测试
+  `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle 子集），链接 `libliui_core_static`/
+  系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle 测试
   覆盖；
 
 ## 建议顺序

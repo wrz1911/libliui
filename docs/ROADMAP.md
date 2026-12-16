@@ -234,6 +234,8 @@
   文本角色、颜色 token、填充/描边、焦点环、分隔线、图标与文本测量；
 - [x] 公开 UI Button 子集：`libliui_ui_button_*`/`ButtonDesc` 绘制测量，
   支持 kind/state/icon/disabled/focus；core Canvas 增加文本度量；
+- [x] 公开 UI Toggle 子集：`libliui_ui_toggle_*`/`ToggleDesc` 测量绘制，
+  支持 on/off 与 hover/pressed/focus/disabled；
 - [ ] 封装公开 `libliui_ui` 控件 C ABI 与 C++26 封装；
 - [x] 建立公开 `libliui_ui` 目标、安装/pc 文件与 `ui.abi_symbols`/
   `ui.abi_headers`；首批公开本地化 C ABI/C++26 封装；

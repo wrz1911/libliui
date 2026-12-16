@@ -7,6 +7,7 @@ headers:
   libliui/ui/i18n.h
   libliui/ui/layout.h
   libliui/ui/theme.h
+  libliui/ui/toggle.h
 header libliui/ui/button.h
   enum libliui_ui_button_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_BUTTON_PRIMARY = 0
@@ -227,3 +228,19 @@ header libliui/ui/theme.h
   function libliui_ui_theme_is_dark : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_is_high_contrast : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_metric : libliui_result (const libliui_ui_theme *, libliui_ui_theme_metric_token, float *)
+header libliui/ui/toggle.h
+  enum libliui_ui_toggle_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TOGGLE_STATE_NONE = 0
+    LIBLIUI_UI_TOGGLE_STATE_HOVERED = 1
+    LIBLIUI_UI_TOGGLE_STATE_PRESSED = 2
+    LIBLIUI_UI_TOGGLE_STATE_FOCUSED = 4
+    LIBLIUI_UI_TOGGLE_STATE_DISABLED = 8
+  struct libliui_ui_toggle_desc size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field on : _Bool @byte=4
+    field state : uint32_t @byte=8
+    field height : float @byte=12
+  typedef libliui_ui_toggle_desc = struct libliui_ui_toggle_desc
+  typedef libliui_ui_toggle_state = enum libliui_ui_toggle_state
+  function libliui_ui_toggle_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_toggle_desc *, libliui_rect)
+  function libliui_ui_toggle_measure : libliui_result (const libliui_ui_toggle_desc *, float *, float *)

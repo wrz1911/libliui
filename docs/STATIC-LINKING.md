@@ -8,7 +8,7 @@
 
 - `libliui_core` 的公共 C ABI 封装、Lyren 提取的内部实现、图标和文本基础
   打进自包含归档 `liblibliui_core.a`；
-- `libliui_ui` 已公开的本地化/主题/布局/Canvas C ABI/C++26 封装打进
+- `libliui_ui` 已公开的本地化/主题/布局/Canvas/Button/Toggle C ABI/C++26 封装打进
   `liblibliui_ui.a`，并依赖 `liblibliui_core.a`；
 - 可选 `libliui_image` 的 PNG C ABI/C++26 封装打进
   `liblibliui_image.a`，不依赖 core/ui，系统 libpng 保持动态；
@@ -65,7 +65,7 @@ add_executable(app main.cpp)
 target_link_libraries(app PRIVATE libliui::core_static)
 ```
 
-公开 UI 的本地化/主题/布局/Canvas 子集可同样链接 `libliui::ui_static`；它同时拉入
+公开 UI 的本地化/主题/布局/Canvas/Button/Toggle 子集可同样链接 `libliui::ui_static`；它同时拉入
 `libliui::core_static` 与 ICU 的导入目标。
 
 可选图片模块使用 `libliui::image_static`，其链接接口带上 libpng 导入目标：
@@ -136,10 +136,10 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 
 静态支持是**每个 target 自己的属性**，不是整个仓库的强制模式：
 
-- 公共 `libliui_core` 与 `libliui_ui` 本地化/主题/布局/Canvas 子集提供静态归档；内部
+- 公共 `libliui_core` 与 `libliui_ui` 本地化/主题/布局/Canvas/Button/Toggle 子集提供静态归档；内部
   `libliui_ui_internal` 不安装；
 - `libliui_image` 也提供静态归档 `libliui_image_static`，只包含模块自身对象；
-- 公共 `libliui_ui` 的本地化/主题/布局/Canvas 子集已提供 `libliui_ui_static`；后续 UI
+- 公共 `libliui_ui` 的本地化/主题/布局/Canvas/Button/Toggle 子集已提供 `libliui_ui_static`；后续 UI
   控件 API 扩展时沿用同一模式；
 - 图片模块已声明支持静态；图标、媒体、网络等其他可选模块分别声明是否支持
   静态，不要求全部支持；
@@ -162,20 +162,20 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   `ui.static_theme_c`/`ui.static_theme_cpp` 与
   `ui.static_layout_c`/`ui.static_layout_cpp` 与
   `ui.static_canvas_c`/`ui.static_canvas_cpp` 与
-  `ui.static_button_wayland` 也链接 `libliui_ui_static`；
-  静态构建配置测试为 39/39；
+  `ui.static_button_wayland` 与 `ui.static_toggle_c`/`ui.static_toggle_cpp`
+  也链接 `libliui_ui_static`；静态构建配置测试为 43/43；
 - `image.static_c`/`image.static_cpp` 链接 `libliui_image_static`；开启
-  `LIBLIUI_BUILD_IMAGE` 后 `image-static` 预设通过 45/45 测试；
+  `LIBLIUI_BUILD_IMAGE` 后 `image-static` 预设通过 49/49 测试；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
 - pkg-config 的静态/共享消费命令均通过；
 - 用 `libliui_core_static.pc` 直接编译公开 C 演示并由 `ldd` 确认不依赖
   `liblibliui_core.so`，在 KWin 虚拟 Wayland 会话中运行退出码 0；
-- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 28 项共享测试通过；
+- 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 30 项共享测试通过；
 - 安装到临时前缀后，独立 CMake 消费工程链接 `libliui::ui_static` 通过，
   `ldd` 不出现 `liblibliui_ui.so`/`liblibliui_core.so`；
-- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas 子集与 `libliui_image` 有静态 target；
+- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle 子集与 `libliui_image` 有静态 target；
   完整控件 API 与其余可选模块的静态 target 仍待后续。
 
 ## 9. 限制
@@ -184,7 +184,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 纯 C 且不启用 C++ 链接器的 CMake 工程需要额外配置，见第 3 节；
 - 静态归档不支持“升级共享库即生效”，需要重新链接；
 - 公开 UI 完整控件层和除 `libliui_image` 外的可选模块的静态 target 尚未建立；
-  当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas API。
+  当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle API。
 
 ## 参考
 

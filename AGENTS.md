@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -774,6 +774,13 @@
   垂直居中；公开 demo 使用 Button 绘制切换按钮。新增 `ui.button_wayland`/
   `ui.static_button_wayland`（无 Wayland 时 SKIP），更新 core/UI ABI 基线；
   CTest dev 28、static 39、image 32、image-static 45。
+- 2026-12-17：公开 UI Toggle 子集：新增 `include/libliui/ui/toggle.h`/
+  `toggle.hpp`，C ABI `libliui_ui_toggle_measure`/`draw`，C++26
+  `ToggleDesc`/`measure_toggle`/`draw_toggle`；支持 on/off、hover/pressed/
+  focus/disabled，默认 28px 高、宽 1.75 倍，使用主题 accent/fill 轨道、
+  white/on_accent 旋钮与 focus ring；新增 `ui.toggle_c`/cpp 与静态测试，
+  扩展 `ui.button_wayland` 绘制 Toggle，更新 UI ABI 符号/头快照。
+  CTest dev 30、static 43、image 34、image-static 49。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1229,6 +1236,14 @@
     事件路由和无障碍节点；这些仍属于内部 Ui/后续完整控件层，避免把不完整
     的交互语义冻结到公开 ABI。默认高度 40，宽度沿用内部 label + icon 的
     留白公式，图标 16、label 与图标间 22。
+- 补充（Round 90，公开 Toggle 经验）：
+  - Toggle 的尺寸不需要 Canvas/字体：默认高 28、宽 `round(h * 1.75)`，与
+    内部 `measure::toggle` 一致；因此可以在无 GPU 的 C/C++ 测试里直接验证
+    测量与状态校验，绘制成功路径放在 Wayland 按钮测试和公开 demo 共用真实
+    帧回调。
+  - 旋钮 on 颜色取公开主题 `on_accent`，off 使用内部同款白色；轨道 on 用
+    `accent`、off 用 `fill`，禁用用 `faint` 旋钮；这样公开 Theme 不需要新增
+    专门 toggle token，也不破坏已有主题 token 枚举。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、
