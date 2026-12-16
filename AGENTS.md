@@ -432,6 +432,16 @@
   覆盖层路由；模态/菜单的 open/close 现在取消活动按压（cancel_pointer_press），
   避免覆盖层关闭后残留按压命中底层。ui.focus 新增 modal/menu 打开取消按压、
   覆盖层下 base 控件不 held 的用例；CTest 仍 dev 15 项、static 17 项。
+- 2026-12-16：多输出 DPI 集成测试：KWin 虚拟会话支持
+  `--output-count 2`（实测输出 Virtual-0/Virtual-1），用 kscreen-doctor
+  设置不同 scale。调研并实测 KWin 6 scripting API
+  （https://develop.kde.org/docs/plasma/kwin/api/）：`workspace.screens`
+  列出 Output，`workspace.sendClientToScreen(window, output)` 可移动窗口；
+  通过 qdbus6 `org.kde.KWin /Scripting` 的 `loadScript` + `start` 加载
+  JS 脚本。新增 tests/integration/multi_output_dpi.sh：KWin 第二个输出
+  1.5x，脚本把现有全屏 runtime-scale 测试窗口从 Virtual-0 移到 Virtual-1，
+  实测 scale 1.0→1.5、逻辑宽度 1200→800、网格列 2→1、字形图集高度
+  14→21；脚本退出 0。测试依赖默认输出放置/命名，不注册进 CTest。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

@@ -361,3 +361,21 @@ tests/integration/graphic_regression.sh build --update
 实测输出：`graphic regression passed: max per-cell channel delta 0 (tolerance 3)`。
 基线随 Arch 字体/渲染栈标定；升级字体、GPU 驱动或有意改变场景后应人工确认
 画面并重新生成基线，而不是盲目覆盖。
+
+## 17. 多输出 DPI 集成测试（2026-12-16）
+
+`tests/integration/multi_output_dpi.sh [build-dir]` 启动 KWin
+`--virtual --output-count 2` 会话，用 `kscreen-doctor` 把 Virtual-0/Virtual-1
+分别设为 1.0x/1.5x，再运行已有的
+`libliui_ui_runtime_scale_test --require-wayland --expect-scale 1.5`。
+约 2s 后通过 `qdbus6 org.kde.KWin /Scripting` 的 `loadScript`/`start` 加载
+KWin 脚本，脚本用 `workspace.screens` 找到 Virtual-1，并用
+`workspace.sendClientToScreen` 把标题包含 `runtime scale test` 的全屏窗口
+移动到 Virtual-1。
+
+实测输出沿用 runtime scale 测试：
+`runtime scale test passed: 1.00x -> 1.50x, logical width 1200 -> 800,
+columns 2 -> 1, glyph height 14.00 -> 21.00`，脚本最终输出
+`multi_output_dpi: passed (Virtual-0 1.0x -> Virtual-1 1.5x)`。该测试依赖
+KWin 的默认初始输出为 Virtual-0、输出名为 `Virtual-0`/`Virtual-1` 以及
+KWin scripting 接口；不注册进 CTest。

@@ -233,10 +233,12 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   `set_icon(toplevel, icon)` 请求。
 - `window_state` 在 KWin 中验证最大化恢复、全屏恢复后的 420×260 尺寸，以及
   `--wait-tiled`（外部 KWin `Window Quick Tile Left` 快捷键）后的 tiled 状态；
+- 多输出：KWin 虚拟会话使用两个不同 scale 的输出，通过 KWin 脚本
+  `workspace.sendClientToScreen` 把全屏窗口从 1.0x 输出移到 1.5x 输出；
+  窗口状态、布局和字形图集均按新输出 scale 更新；
 
 仍缺：
 
-- 多输出不同 DPI；
 - 应用级 re-layout/重新栅格化策略仍由上层实现。
 
 ## 7. HiDPI / 分数缩放
@@ -270,9 +272,15 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 网格列 2→1、字形图集栅格高度 14→21 像素。测试程序在重配置后重新执行
 布局并绘制，确认布局与图集都按新 scale 重新计算。
 
+多输出 DPI 集成测试（`tests/integration/multi_output_dpi.sh`）：KWin 虚拟
+会话用 `--output-count 2` 创建 Virtual-0/Virtual-1，分别设为 1.0x/1.5x；
+脚本在测试窗口映射后通过 KWin scripting API 的 `workspace.sendClientToScreen`
+移动到 Virtual-1。测试观察到 scale 1.0→1.5、逻辑宽度 1200→800、网格列
+2→1、字形图集高度 14→21，说明窗口跨输出时使用目标输出的 DPI 重新布局并
+重新栅格化。
+
 后续仍需补：
 
-- 每输出 DPI 不同的多输出场景；
 - HDR / 非 sRGB 色彩空间和宽色域。
 
 ## 8. 布局、碰撞检测与溢出

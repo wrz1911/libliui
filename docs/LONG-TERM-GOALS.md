@@ -118,7 +118,10 @@
 - [x] 运行时 scale 动态变化集成测试：KWin 虚拟输出外部切换
   1.0→1.5，验证窗口逻辑宽度 1200→800、宽度分类与网格列 2→1、字形图集
   栅格高度 14→21；入口 tests/integration/runtime_scale.sh；
-- [ ] 多输出不同 DPI；
+- [x] 多输出不同 DPI：KWin 虚拟会话创建两个输出并设置 1.0x/1.5x，用
+  KWin 脚本把全屏窗口从 Virtual-0 移到 Virtual-1；验证窗口 scale、
+  逻辑宽度、布局列数与图集栅格高度随之变化；入口
+  tests/integration/multi_output_dpi.sh；
 - [x] 1 物理像素 hairline：`Painter::hairline` 按矩形方向取横/竖线，短轴
   约束为恰好 1 个物理像素；菜单分隔线使用，1x/1.25x/1.5x/2x 测试覆盖；
 - [ ] HDR/非 sRGB/宽色域；

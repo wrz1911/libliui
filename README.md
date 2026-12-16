@@ -209,6 +209,12 @@ ctest --preset static
 tests/integration/runtime_scale.sh build 1.5
 ```
 
+多输出 DPI 测试（两个 KWin 虚拟输出，1.0x → 1.5x，脚本移动跨输出窗口）：
+
+```sh
+tests/integration/multi_output_dpi.sh build
+```
+
 图形回归测试（离屏 Vulkan 固定 UI 场景 + 分块签名基线；`ui.graphics` 无
 Wayland 时在 CTest 中跳过）：
 
