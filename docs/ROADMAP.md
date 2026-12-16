@@ -1,0 +1,67 @@
+# 路线图
+
+> 状态：设计阶段。按依赖关系推进，不设时间表。
+
+## 阶段 0：设计与归属（当前）
+
+- 写清目标、非目标、决策和 Lyren 原作者决定的引用；
+- 冻结公共 API/ABI 的基线、命名、模块边界和平台约束；
+- 补齐 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 中启动实现前必须确认的项。
+
+## 阶段 1：库层骨架
+
+- 建立 CMake/Clang 23/C++26 构建；
+- 实现 `libliui_core` 的最小 base、事件循环、headless 后端；
+- Linux Wayland 后端：窗口、输入、IME、剪贴板、显示器/缩放；
+- Vulkan：表面、交换链、基础 2D 渲染；
+- HarfBuzz/FreeType 文本、Canvas、错误/版本/ABI 门禁；
+- 提供最小 demo 和核心测试。
+
+**退出条件**：Linux Wayland 会话中能显示窗口并渲染中文文本；headless 与 ABI
+检查通过；不引入 X11、旧框架或未登记依赖。
+
+## 阶段 2：UI 层
+
+- 基于 core 公共接口实现 `libliui_ui`；
+- `Ui`、基础布局、按钮、输入框、标签页、文本编辑、滚动、菜单和模态框；
+- Light/Dark 两套主题和可扩展 token 模型；
+- 确定性离屏 UI 测试、真实 Wayland 输入测试。
+
+**退出条件**：一个不依赖 Qt 的最小控制面板可在 Wayland 中完成输入、绘制和
+交互；轻量测试可在 headless 下重复。
+
+## 阶段 3：Linux 完整性与奇门实验
+
+- 补全文本输入法、候选定位、剪贴板、拖放、分数缩放、装饰和协议错误诊断；
+- 选择并接入 XDG portal 的可选能力（文件对话框等）；
+- 让未来奇门 App 作为第一个实验应用，验证 rich text、宫位交互、表格、历史
+  文件等通用需求；
+- 所有奇门专属组件留在应用层，只把通用原语回灌到 libliui。
+
+## 阶段 4：可选模块
+
+- 从 Lyren 提取 image/icons、媒体解码、音频输出、播放器、网络/provider 等；
+- 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
+- 保持 Lyren 作为参考实现或一个消费者；
+- 所有媒体模块默认关闭，GUI core/ui 不依赖它们。
+
+## 阶段 5：Windows（后续，当前不承诺）
+
+- 只有 Linux 核心/UI/ABI 稳定后才启动；
+- 未来基线：Windows 11 26H2、Windows SDK 26H2、Clang `clang-cl`、LLD、
+  Win32、Vulkan、TSF、DirectWrite；
+- 只增加 `platform/win32` 等后端，公共 ABI 和两层结构不变；
+- 在真实 Windows 11 环境中构建和验证之前，文档不声称支持 Windows。
+
+## 阶段 6：macOS（以后评估）
+
+- Cocoa + MoltenVK 后端；
+- 公共 API/ABI 不变；
+- 不在本轮范围。
+
+## 持续约束
+
+- 所有公共 ABI 改动走版本化记录；
+- 所有从 Lyren 导入的代码登记来源和许可证；
+- 奇门、Lyren 等应用不能把应用专属类型反向放入 core/ui；
+- 不因为短期功能方便而引入 Qt、SDL、X11 或旧平台回退。

@@ -1,0 +1,124 @@
+# ABI 策略
+
+> 状态：设计草案。公共 ABI 在 v0.1 冻结前仍可修订。
+
+`libliui` 用 Clang 作为唯一编译器基线，但这不等于可以使用 C++ 二进制 ABI 作为
+长期契约：Linux 使用 Itanium C++ ABI，Windows 使用 Microsoft C++ ABI，二者不是同一
+个平台 ABI，且 C++ 标准库类型、内联代码和编译器版本都会影响二进制稳定性。
+
+因此：
+
+> **实现和主要调用方式是 C++26；公共二进制边界是 C ABI；C++26 封装是源码级 API。**
+
+适用对象包括 `libliui_core`、`libliui_ui`，以及所有公开的可选模块。
+
+## 1. 公共界面
+
+每个公开库提供两类头文件：
+
+```text
+include/libliui/core/*.h      稳定 C ABI（可被 C/C++ 引用）
+include/libliui/core/*.hpp    C++26 封装
+include/libliui/ui/*.h        UI 层稳定 C ABI
+include/libliui/ui/*.hpp      UI 层 C++26 封装
+```
+
+`libliui_core` 与 `libliui_ui` 的 C ABI 前缀分别为 `libliui_core_` 和
+`libliui_ui_`；共享基础类型使用 `libliui_` 前缀。C ABI 函数使用
+`extern "C"` 和明确的导出宏。
+
+## 2. C ABI 对象与调用方式
+
+- 对象使用不透明句柄，例如 `libliui_core_window*`；调用方不依赖其布局或大小；
+- 对象由成对的创建/销毁函数管理，不在库间转移隐藏的所有权；
+- 选项、回调和结果结构通过指针传入，避免按值传递可变大小的结构；
+- 结构体使用 `struct_size` 进行版本化；需要版本语义时同时带
+  `abi_version`，调用方先零初始化再填字段；
+- 新字段只能追加到末尾；库必须根据调用方传入的 `struct_size` 只读取存在的
+  字段；不重排、不改类型、不改变既有字段语义；
+- 数值类型使用固定宽度整数（`uint32_t`、`int64_t` 等）；不使用依赖平台布局的
+  位域；枚举使用固定宽度底层类型；
+- 字符串统一为 UTF-8 的 `(pointer, length)`，不要求以 NUL 结尾，不传
+  `std::string`；
+- 数组统一为 `(pointer, count)`，不传 `std::vector`；
+- 公开 ABI 不出现 `std::expected`、`std::function`、异常、虚表或内联 C++
+  类型。
+
+示例形态（尚未最终定稿）：
+
+```c
+typedef struct libliui_core_window libliui_core_window;
+
+typedef struct libliui_core_window_desc {
+    uint32_t struct_size;   /* 调用方填 sizeof(...) */
+    uint32_t flags;
+    const char *title;      /* UTF-8；可为 nullptr */
+    uint32_t title_length;
+    uint32_t width;
+    uint32_t height;
+} libliui_core_window_desc;
+
+LIBLIUI_API libliui_result
+libliui_core_window_create(libliui_core_app *app,
+                           const libliui_core_window_desc *desc,
+                           libliui_core_window **out);
+```
+
+## 3. 错误、回调和线程
+
+- 失败通过返回码/结果结构报告；C++ 封装可转换为 `std::expected`；
+- 不抛异常跨越 C ABI；库内部若使用异常，必须在边界前捕获并转换；
+- 回调使用函数指针 + `void *user_data`，必须明确回调线程、调用次数和存活期；
+- 回调内的异常同样不能穿过 C ABI；
+- 窗口、UI、输入和渲染默认绑定事件循环线程（Linux 上为 `sd-event` 线程）；
+- 跨线程调用默认禁止；以后需要时通过显式 `post` 接口投递到主线程，不隐式加锁；
+- 对象销毁后，未完成的回调不得再访问该对象；调用方必须在销毁前移除依赖。
+
+错误码、错误信息的生命周期和具体命名在实现前进一步冻结。
+
+## 4. 版本与兼容性
+
+- 项目版本使用语义化版本；C ABI 有独立的大版本号；
+- 同一大版本内：只追加函数、字段、枚举值和扩展接口；
+- 不删除、不重命名、不修改已有符号或结构体的含义；
+- 行为修复若会改变既有输入的结果/错误语义，必须在发布说明中记录；重大行为
+  变化视为不兼容变更；
+- 破坏性变更只进入下一个 ABI major，先提供弃用路径和迁移说明；
+- `libliui_ui` 依赖同批发布的 `libliui_core`，包配置拒绝不匹配的 ABI major；
+- 同一个发布批次中的 core/ui 版本对齐；可选模块可以有不同的构建开关，但使用
+  同一套 ABI 规则；
+- 已有枚举值不重复使用；未知枚举值必须能被安全地拒绝或忽略，调用方不应依赖
+  库内部枚举穷尽性。
+
+## 5. 扩展机制
+
+- 能力查询：运行时查询当前平台/编译配置支持哪些能力；
+- 扩展接口：通过带 `struct_size`/版本号的接口表加入新功能；
+- 新功能以新函数、新结构体字段或新扩展接口交付，修改旧接口不算新功能；
+- 可选模块初期使用编译期链接，不做动态插件 ABI；需要运行时插件时另行设计，
+  不能偷偷改变核心 ABI；
+- 原生平台/Vulkan 互操作只通过扩展接口暴露，不进入基础句柄和结构体。
+
+## 6. 持久化与 C++ 封装
+
+- C++26 头文件提供 RAII、`std::span`、`std::string_view`、`std::expected` 等
+  便利接口，内部调用 C ABI；
+- C++ 封装可以随版本做源码级改进，但不承诺 C++ 二进制跨编译器稳定；
+- 二进制兼容以 C ABI 为准；C++ 调用方应在同一编译基线下重新编译封装；
+- 公共 C 头必须同时能被 C 和 C++ 编译（作为头文件兼容性测试）。
+
+## 7. ABI 基线管理
+
+- 公共 C 头是接口唯一真源；文档由头文件或人工同步维护；
+- 在 v0.1 冻结前建立 ABI baseline：导出符号清单、公共结构体布局、常量值、
+  头文件编译测试；
+- 每次公共 ABI 改动都要在决策/迁移记录中说明影响；
+- 可选用 `abi-compliance-checker`、`libabigail` 或自定义符号/布局检查工具，
+  但工具不是唯一依据；必须有可复核的基线记录；
+- Windows 后端未来加入时仍遵循同一 C ABI 规则；平台差异只影响后端实现和
+  平台导出约定，不改变公共接口语义。
+
+## 8. 与 Lyren 的关系
+
+Lyren 是 GUI 实现的来源，不是一个已冻结的公共 ABI。`libliui` 的 C ABI、
+版本化策略和接口组织是本项目的新设计，不继承 Lyren 的内部 C++ 签名。

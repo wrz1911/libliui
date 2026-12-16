@@ -1,0 +1,26 @@
+# libliui 文档
+
+本目录是 `libliui` 的设计基线。当前处于设计阶段，没有实现代码；文档中的
+“已定”“继承”“草案”分别标明来源和确定程度。
+
+建议阅读顺序：
+
+1. [`DECISIONS.md`](DECISIONS.md)：决定清单与来源；
+2. [`PROVENANCE.md`](PROVENANCE.md)：Lyren 原作者的决定、引用位置和许可；
+3. [`ARCHITECTURE.md`](ARCHITECTURE.md)：两层结构、模块与依赖方向；
+4. [`PLATFORMS.md`](PLATFORMS.md)：Linux 第一平台、Wayland/systemd 基线和未来平台；
+5. [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md)：公共 ABI 与调用风格；
+6. [`MODULES.md`](MODULES.md)：必需层和可选模块；
+7. [`THEMING.md`](THEMING.md)：仅 Light / Dark 的主题模型；
+8. [`TESTING.md`](TESTING.md)：验证与验收方式；
+9. [`ROADMAP.md`](ROADMAP.md)：实施顺序；
+10. [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：实现前仍需补齐的事项。
+
+## 文风与来源标记
+
+- **已定**：用户已经明确的项目约束；
+- **继承**：Lyren 原作者已经采用的架构决定，`libliui` 沿用时必须标注来源；
+- **草案**：本项目为了公共库可维护性提出的设计，可在冻结前确认。
+
+引用 Lyren 的位置、许可证和“不作为核心继承”的应用专用内容统一放在
+[`PROVENANCE.md`](PROVENANCE.md)，避免在各文档里混写归属。
