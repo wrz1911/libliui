@@ -66,6 +66,9 @@ int main(void) {
     CHECK(libliui_core_window_create(app, &window_desc, NULL, &window) == LIBLIUI_RESULT_UNSUPPORTED);
     CHECK(window == NULL);
     CHECK(libliui_core_window_set_text_input(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_cursor(NULL, LIBLIUI_CORE_CURSOR_ARROW) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_copy_text(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_request_paste_text(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
 
     marked = 0;
     CHECK(libliui_core_application_post(app, mark_task, &marked) == LIBLIUI_RESULT_OK);

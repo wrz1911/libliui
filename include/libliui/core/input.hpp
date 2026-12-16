@@ -24,6 +24,22 @@ enum class PointerButton : std::uint32_t {
     other = LIBLIUI_CORE_POINTER_BUTTON_OTHER,
 };
 
+enum class Cursor : std::uint32_t {
+    hidden = LIBLIUI_CORE_CURSOR_HIDDEN,
+    arrow = LIBLIUI_CORE_CURSOR_ARROW,
+    pointer = LIBLIUI_CORE_CURSOR_POINTER,
+    text = LIBLIUI_CORE_CURSOR_TEXT,
+    grabbing = LIBLIUI_CORE_CURSOR_GRABBING,
+    n_resize = LIBLIUI_CORE_CURSOR_N_RESIZE,
+    s_resize = LIBLIUI_CORE_CURSOR_S_RESIZE,
+    e_resize = LIBLIUI_CORE_CURSOR_E_RESIZE,
+    w_resize = LIBLIUI_CORE_CURSOR_W_RESIZE,
+    ne_resize = LIBLIUI_CORE_CURSOR_NE_RESIZE,
+    nw_resize = LIBLIUI_CORE_CURSOR_NW_RESIZE,
+    se_resize = LIBLIUI_CORE_CURSOR_SE_RESIZE,
+    sw_resize = LIBLIUI_CORE_CURSOR_SW_RESIZE,
+};
+
 inline constexpr std::uint32_t modifier_shift = LIBLIUI_CORE_MODIFIER_SHIFT;
 inline constexpr std::uint32_t modifier_ctrl = LIBLIUI_CORE_MODIFIER_CTRL;
 inline constexpr std::uint32_t modifier_alt = LIBLIUI_CORE_MODIFIER_ALT;
@@ -68,6 +84,10 @@ struct TextInputState {
     std::string_view surrounding;
     std::int32_t cursor = 0;
     std::int32_t anchor = 0;
+};
+
+struct PasteEvent {
+    std::string_view text;
 };
 
 } // namespace libliui::core

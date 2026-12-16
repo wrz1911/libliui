@@ -57,6 +57,7 @@
   `Loop`；
 - 图标系统恢复：`text/icons`、`Atlas::icon`、`Painter::icon`；只带通用图标集；
 - `wl::Window` 的 `app_id` 改为 `libliui`；
+- `Clipboard::set_text` 改为返回 `bool`，让公开剪贴板 ABI 区分设置失败；
 - `Display`/`Window` 构造失败、Wayland 连接丢失、无可用字体或 Vulkan 设备等
   原来会 `std::exit` 的内部路径改为抛异常，由公开 C ABI/`Application` 捕获；
 - `gfx::Context` 不再依赖 Lyren 的 `sys/config.hpp`；环境变量改为

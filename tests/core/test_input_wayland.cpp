@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstddef>
 #include <cmath>
@@ -20,7 +21,9 @@ namespace {
 
 using libliui::core::Application;
 using libliui::core::Backend;
+using libliui::core::Cursor;
 using libliui::core::KeyEvent;
+using libliui::core::PasteEvent;
 using libliui::core::PointerButton;
 using libliui::core::PointerEvent;
 using libliui::core::PointerEventType;
@@ -49,6 +52,7 @@ struct Captured {
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
     std::vector<bool> focus;
+    std::vector<std::string> pastes;
 };
 
 struct InjectionContext {
@@ -57,6 +61,9 @@ struct InjectionContext {
     Application *cpp_application = nullptr;
     Window *cpp_window = nullptr;
     int text_input_result = -1;
+    int cursor_valid = -1;
+    int cursor_invalid_code = -1;
+    int paste_requested = -1;
 };
 
 void LIBLIUI_CALL inject_events(void *userdata) {
@@ -120,9 +127,11 @@ void LIBLIUI_CALL inject_events(void *userdata) {
         state.cursor = 2;
         state.anchor = 0;
         context->text_input_result = context->cpp_window->set_text_input(state).has_value() ? 1 : 0;
+        context->cursor_valid = context->cpp_window->set_cursor(Cursor::arrow).has_value() ? 1 : 0;
+        const auto invalid_cursor = context->cpp_window->set_cursor(static_cast<Cursor>(999));
+        context->cursor_invalid_code = invalid_cursor ? 0 : static_cast<int>(invalid_cursor.error().code);
+        context->paste_requested = context->cpp_window->request_paste_text().has_value() ? 1 : 0;
     }
-
-    (void)libliui_core_application_stop(context->application);
 }
 
 bool contains_pointer(const Captured &captured, PointerEventType type, PointerButton button, float x, float y) {
@@ -153,6 +162,7 @@ int main(int argc, char **argv) {
     }
 
     Captured captured;
+    libliui_core_application *raw_application = application->native_handle();
     Window::Callbacks callbacks;
     callbacks.pointer = [&](const PointerEvent &event) {
         captured.pointers.push_back(event);
@@ -177,6 +187,10 @@ int main(int argc, char **argv) {
             .delete_before = event.delete_before,
             .delete_after = event.delete_after,
         });
+    };
+    callbacks.paste = [&](const PasteEvent &event) {
+        captured.pastes.push_back(std::string(event.text));
+        (void)libliui_core_application_stop(raw_application);
     };
 
     auto window = Window::create(*application, {.width = 640, .height = 480, .title = "input test"}, std::move(callbacks));
@@ -221,6 +235,10 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    raw_application->loop->after(std::chrono::seconds(3), [raw_application] {
+        (void)libliui_core_application_stop(raw_application);
+    });
+
     const auto run_result = application->run();
     if (!run_result) {
         std::fprintf(stderr, "application run failed\n");
@@ -240,6 +258,10 @@ int main(int argc, char **argv) {
     CHECK(contains_pointer(captured, PointerEventType::press, PointerButton::left, 100.0f, 80.0f));
     CHECK(contains_pointer(captured, PointerEventType::release, PointerButton::left, 100.0f, 80.0f));
     CHECK(context.text_input_result == 1);
+    CHECK(context.cursor_valid == 1);
+    CHECK(context.cursor_invalid_code == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(context.paste_requested == 1);
+    CHECK(!captured.pastes.empty());
 
     const auto key = std::ranges::find_if(captured.keys, [](const KeyRecord &record) {
         return record.keysym == XKB_KEY_a && record.pressed;

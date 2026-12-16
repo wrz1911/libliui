@@ -237,8 +237,8 @@ namespace libliui::wl {
         drag_ = nullptr;
     }
 
-    void Clipboard::set_text(std::string text, uint32_t serial) {
-        set_data(std::move(text), text_types, serial);
+    bool Clipboard::set_text(std::string text, uint32_t serial) {
+        return set_data(std::move(text), text_types, serial);
     }
 
     bool Clipboard::set_png(std::string data, uint32_t serial) {

@@ -84,8 +84,8 @@
   错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
-  兼容和 `set_text_input`；无 Wayland 会话时打印 SKIP 并返回成功，带
-  `--require-wayland` 时必须真实运行；
+  兼容、`set_text_input`、cursor API 和异步 paste；无 Wayland 会话时打印
+  SKIP 并返回成功，带 `--require-wayland` 时必须真实运行；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键；
@@ -151,6 +151,6 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 ```
 
 验证结果：退出码 0；公开 C++ 回调收到 pointer、key、focus、IME 事件，旧大小
-的回调表仍能创建窗口；注入的事件坐标按窗口内容区换算。该测试使用内部窗口
-注入事件，不经过真实合成器的鼠标/键盘设备；真实设备测试仍待公共 UI demo
-完成后补充。
+的回调表仍能创建窗口；注入的事件坐标按窗口内容区换算；cursor 非法值被拒绝；
+paste 回调收到异步结果（本次为空剪贴板）。该测试使用内部窗口注入事件，不经过
+真实合成器的鼠标/键盘设备；真实设备测试仍待公共 UI demo 完成后补充。

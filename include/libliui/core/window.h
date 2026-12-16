@@ -50,6 +50,11 @@ typedef void (LIBLIUI_CALL *libliui_core_window_text_input_fn)(
     const libliui_core_text_input_event *event,
     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_core_window_paste_fn)(
+    libliui_core_window *window,
+    const libliui_core_paste_event *event,
+    void *userdata);
+
 typedef struct libliui_core_window_desc {
     uint32_t struct_size; /* sizeof(libliui_core_window_desc) */
     uint32_t width;       /* logical pixels, > 0 */
@@ -82,6 +87,8 @@ typedef struct libliui_core_window_callbacks {
     void *focus_userdata;
     libliui_core_window_text_input_fn text_input;
     void *text_input_userdata;
+    libliui_core_window_paste_fn paste;
+    void *paste_userdata;
 } libliui_core_window_callbacks;
 
 /*
@@ -122,6 +129,28 @@ libliui_core_window_set_title(libliui_core_window *window,
 LIBLIUI_API libliui_result
 libliui_core_window_set_text_input(libliui_core_window *window,
                                    const libliui_core_text_input_state *state);
+
+/* Sets the pointer cursor while the pointer is over this window. */
+LIBLIUI_API libliui_result
+libliui_core_window_set_cursor(libliui_core_window *window,
+                               libliui_core_cursor cursor);
+
+/*
+ * Replaces the regular clipboard text. Requires an existing input serial and
+ * a Wayland data device. Must run on the application's event-loop thread.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_copy_text(libliui_core_window *window,
+                              const char *utf8,
+                              uint32_t utf8_length);
+
+/*
+ * Requests the regular clipboard text asynchronously. The result is delivered
+ * through the window's paste callback on the event-loop thread; if the window
+ * is destroyed first, no callback is delivered. Requires a paste callback.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_request_paste_text(libliui_core_window *window);
 
 #ifdef __cplusplus
 }

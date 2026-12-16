@@ -29,7 +29,7 @@ namespace libliui::wl {
         // Called when files or URIs are dropped onto a window surface.
         std::move_only_function<void(std::vector<std::string>)> on_drop;
 
-        void set_text(std::string text, uint32_t serial);
+        bool set_text(std::string text, uint32_t serial);
         bool set_png(std::string data, uint32_t serial);
         // Reads the selection without blocking; fn receives "" when it holds no text.
         void get_text(std::move_only_function<void(std::string)> fn);

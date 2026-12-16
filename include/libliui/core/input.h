@@ -33,6 +33,22 @@ typedef enum libliui_core_pointer_button {
     LIBLIUI_CORE_POINTER_BUTTON_OTHER
 } libliui_core_pointer_button;
 
+typedef enum libliui_core_cursor {
+    LIBLIUI_CORE_CURSOR_HIDDEN = 0,
+    LIBLIUI_CORE_CURSOR_ARROW,
+    LIBLIUI_CORE_CURSOR_POINTER,
+    LIBLIUI_CORE_CURSOR_TEXT,
+    LIBLIUI_CORE_CURSOR_GRABBING,
+    LIBLIUI_CORE_CURSOR_N_RESIZE,
+    LIBLIUI_CORE_CURSOR_S_RESIZE,
+    LIBLIUI_CORE_CURSOR_E_RESIZE,
+    LIBLIUI_CORE_CURSOR_W_RESIZE,
+    LIBLIUI_CORE_CURSOR_NE_RESIZE,
+    LIBLIUI_CORE_CURSOR_NW_RESIZE,
+    LIBLIUI_CORE_CURSOR_SE_RESIZE,
+    LIBLIUI_CORE_CURSOR_SW_RESIZE
+} libliui_core_cursor;
+
 /*
  * Pointer event. x/y are logical pixels relative to the window content area,
  * with y growing downward. For scroll events, scroll_x/scroll_y carry the
@@ -85,6 +101,17 @@ typedef struct libliui_core_text_input_event {
     const char *commit;
     uint32_t commit_length;
 } libliui_core_text_input_event;
+
+/*
+ * Result of an asynchronous libliui_core_window_request_paste_text call.
+ * text is the clipboard UTF-8 text, or NULL/0 when it holds no text. The event
+ * and text are valid only during the callback.
+ */
+typedef struct libliui_core_paste_event {
+    uint32_t struct_size; /* sizeof(libliui_core_paste_event) */
+    const char *text;
+    uint32_t text_length;
+} libliui_core_paste_event;
 
 /*
  * What the focused text field tells the input method. x/y/w/h is the caret box

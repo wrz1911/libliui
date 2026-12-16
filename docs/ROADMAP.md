@@ -1,8 +1,8 @@
 # 路线图
 
 > 状态：阶段 0 完成；阶段 1 退出条件已满足；阶段 2 内部 UI 层已迁移并编译，
-> 公开输入/IME 事件和文本输入状态已补齐，公开剪贴板、公开 UI API 和自动
-> 图形回归待补齐。开发方式为
+> 公开输入/IME、cursor 和剪贴板接口已补齐，公开 UI API 和自动图形回归待补齐。
+> 开发方式为
 > 事件驱动、需求型（见 [`DEVELOPMENT.md`](DEVELOPMENT.md)）。按依赖关系推进，
 > 不设时间表。
 
@@ -25,7 +25,8 @@
 - [x] 提供只链接公开 `libliui::core` 的 C 演示和 C++ 演示，在 KWin 虚拟会话中
   验证窗口显示和中文文本；
 - [x] 公开指针/键盘/焦点/text-input-v3 IME 事件和文本输入状态；
-- [ ] 公开剪贴板接口、完整 Canvas 绘制接口；
+- [x] 公开 cursor、剪贴板写入与异步 paste 事件；
+- [ ] 完整 Canvas 绘制接口；
 - [ ] 自动图形/ABI 回归。
 
 **退出条件**：Linux Wayland 会话中能显示窗口并渲染中文文本；headless 与 ABI
@@ -37,7 +38,8 @@
 - [x] 迁移 Lyren 可复用的即时模式 `Ui`、控件、cubic-bezier/spring 动画、
   单行/多行文本编辑、`Frames` 帧调度、Paper/Obsidian 通用主题和通用图标；
 - [x] 公开 core 的指针/键盘/焦点/text-input-v3 IME 事件与文本输入状态；
-- [ ] 公开 core 剪贴板/cursor 与 UI 所需的 Canvas 能力；
+- [x] 公开 core 的 cursor 与剪贴板接口；
+- [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；
 - [ ] 通用本地化基础（按应用需求补）；

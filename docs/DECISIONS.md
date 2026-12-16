@@ -54,6 +54,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-12 | 阶段 1 公开 API 加入 Window/Canvas C ABI 和 `libliui::core::Window`/`Canvas` C++26 封装；帧回调内的 Canvas 仅本次回调有效；`close` 为空时关闭请求停止应用；公开输入/IME/剪贴板回调后续追加 | 退出条件已满足；公开输入等仍为后续扩展 |
 | B-13 | 阶段 2 先以内部静态目标 `libliui_ui_internal` 迁移 Lyren 可复用的即时模式 UI、控件、动画、文本编辑、帧调度与通用主题；只保留 Paper/Obsidian 两套内置主题和通用图标集；应用 i18n 词库、shortcut 动作表、音乐专属部分不导入；公开 `libliui_ui` API 与 core 输入接口按需求继续补齐 | 需求驱动开发；先恢复完整能力再稳定公共边界 |
 | B-14 | 公共 Window 回调表追加指针/键盘/焦点/IME 回调；旧调用方按 `struct_size` 前缀兼容；输入事件使用 `struct_size` 版本化结构，指针坐标为窗口内容逻辑坐标，`set_text_input` 接受内容坐标并复制周围文本 | 阶段 2 前置输入/IME 基础 |
+| B-15 | 公共 cursor API 按窗口生效；剪贴板采用窗口级异步 paste 事件，不返回悬空回调；copy 要求有效输入 serial 和 data device；`Clipboard::set_text` 的内部返回值用于公共错误语义 | 将剪贴板纳入输入生命周期管理 |
 
 ## 3. 继承自 Lyren
 

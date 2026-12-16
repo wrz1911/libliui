@@ -33,6 +33,7 @@ public:
         std::function<void(const KeyEvent &)> key;
         std::function<void(bool)> focus;
         std::function<void(const TextInputEvent &)> text_input;
+        std::function<void(const PasteEvent &)> paste;
     };
 
     [[nodiscard]] static std::expected<Window, Error>
@@ -69,6 +70,10 @@ public:
         if (state->callbacks.text_input) {
             c_callbacks.text_input = &Window::on_text_input;
             c_callbacks.text_input_userdata = state.get();
+        }
+        if (state->callbacks.paste) {
+            c_callbacks.paste = &Window::on_paste;
+            c_callbacks.paste_userdata = state.get();
         }
 
         libliui_core_window_desc desc{};
@@ -138,6 +143,23 @@ public:
         c_state.cursor = state.cursor;
         c_state.anchor = state.anchor;
         return to_expected(libliui_core_window_set_text_input(handle_, &c_state));
+    }
+
+    [[nodiscard]] std::expected<void, Error> set_cursor(Cursor cursor) const {
+        return to_expected(
+            libliui_core_window_set_cursor(handle_, static_cast<libliui_core_cursor>(cursor)));
+    }
+
+    [[nodiscard]] std::expected<void, Error> copy_text(std::string_view text) const {
+        if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_window_copy_text(
+            handle_, text.empty() ? nullptr : text.data(), static_cast<std::uint32_t>(text.size())));
+    }
+
+    [[nodiscard]] std::expected<void, Error> request_paste_text() const {
+        return to_expected(libliui_core_window_request_paste_text(handle_));
     }
 
     [[nodiscard]] libliui_core_window *native_handle() const noexcept {
@@ -253,6 +275,24 @@ private:
             e.delete_before = event->delete_before;
             e.delete_after = event->delete_after;
             state->callbacks.text_input(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_paste(libliui_core_window *,
+                                      const libliui_core_paste_event *event,
+                                      void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.paste) {
+            return;
+        }
+        try {
+            PasteEvent e;
+            if (event->text != nullptr && event->text_length != 0) {
+                e.text = std::string_view(event->text, event->text_length);
+            }
+            state->callbacks.paste(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

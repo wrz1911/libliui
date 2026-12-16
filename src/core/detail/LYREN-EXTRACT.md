@@ -35,6 +35,9 @@
 `std::runtime_error`，由公开 C ABI 捕获并返回错误；丢失连接的回调路径抛异常，
 由公开 `Application::run` 捕获，而不是直接退出进程。
 
+`Clipboard::set_text` 改为返回 `bool`，供公开剪贴板 ABI 区分设置失败；其余
+剪贴板行为保持原实现。
+
 ### Vulkan 图形（`gfx/`）
 
 - `gfx/context.cpp/.hpp`
