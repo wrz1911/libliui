@@ -23,6 +23,7 @@ struct Results {
     bool stroke = false;
     bool rotated_fill = false;
     bool rotated_stroke = false;
+    bool radii_fill = false;
     bool gradient = false;
     bool hgradient = false;
     bool angled_gradient = false;
@@ -80,6 +81,10 @@ int main(int argc, char **argv) {
         results.rotated_stroke =
             canvas.stroke_rect_rotated({160.0f, 300.0f, 120.0f, 48.0f},
                                        color, 8.0f, 2.0f, -0.4f)
+                .has_value();
+        results.radii_fill =
+            canvas.fill_rect_radii({300.0f, 20.0f, 80.0f, 48.0f}, color,
+                                   {4.0f, 12.0f, 20.0f, 8.0f})
                 .has_value();
         results.stroke = canvas.stroke_rect(rect, color, 8.0f, 2.0f).has_value();
         results.gradient =
@@ -169,6 +174,7 @@ int main(int argc, char **argv) {
     CHECK(results.stroke);
     CHECK(results.rotated_fill);
     CHECK(results.rotated_stroke);
+    CHECK(results.radii_fill);
     CHECK(results.gradient);
     CHECK(results.hgradient);
     CHECK(results.angled_gradient);

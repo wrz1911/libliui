@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <array>
 #include <expected>
 #include <limits>
 #include <string_view>
@@ -76,6 +77,16 @@ public:
             libliui_rect{rect.x, rect.y, rect.width, rect.height},
             libliui_color{color.r, color.g, color.b, color.a},
             radius, angle));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    fill_rect_radii(Rect rect, Color color,
+                    std::array<float, 4> radii) const {
+        return to_expected(libliui_core_canvas_fill_rect_radii(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a},
+            radii.data()));
     }
 
     [[nodiscard]] std::expected<void, Error>

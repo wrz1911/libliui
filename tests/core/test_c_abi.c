@@ -85,6 +85,10 @@ int main(void) {
     CHECK(libliui_core_canvas_stroke_rect_rotated(
               NULL, canvas_rect, canvas_color, 0.0f, 1.0f, 0.5f) ==
           LIBLIUI_RESULT_INVALID_STATE);
+    const float radii[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    CHECK(libliui_core_canvas_fill_rect_radii(
+              NULL, canvas_rect, canvas_color, radii) ==
+          LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_fill_rect_gradient_angled(
               NULL, canvas_rect, canvas_color, canvas_color, 0.0f, 0.5f) ==
           LIBLIUI_RESULT_INVALID_STATE);

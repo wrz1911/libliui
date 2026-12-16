@@ -92,7 +92,7 @@ add_executable(app main.cpp)
 target_link_libraries(app PRIVATE libliui::core_static)
 ```
 
-公开 UI 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar 子集可同样链接 `libliui::ui_static`；它同时拉入
+公开 UI 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton 子集可同样链接 `libliui::ui_static`；它同时拉入
 `libliui::core_static` 与 ICU 的导入目标。
 
 可选图片模块使用 `libliui::image_static`，其链接接口带上 libpng 导入目标：
@@ -264,7 +264,7 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 
 静态支持是**每个 target 自己的属性**，不是整个仓库的强制模式：
 
-- 公共 `libliui_core` 与 `libliui_ui` 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar 子集提供静态归档；内部
+- 公共 `libliui_core` 与 `libliui_ui` 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton 子集提供静态归档；内部
   `libliui_ui_internal` 不安装；
 - `libliui_image` 也提供静态归档 `libliui_image_static`，只包含模块自身对象；
 - `libliui_net` 也提供静态归档 `libliui_net_static`，只包含模块自身对象；
@@ -272,7 +272,7 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 - `libliui_media_core` 也提供静态归档 `libliui_media_core_static`，只包含模块自身对象；
 - `libliui_media_audio_decode` 也提供静态归档
   `libliui_media_audio_decode_static`，只包含模块自身对象；
-- 公共 `libliui_ui` 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar 子集已提供 `libliui_ui_static`；后续 UI
+- 公共 `libliui_ui` 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton 子集已提供 `libliui_ui_static`；后续 UI
   控件 API 扩展时沿用同一模式；
 - `libliui_ui_calendar` 也提供静态归档 `libliui_ui_calendar_static`，静态
   归档依赖 `libliui_ui_static` 与 tyme；共享模块需要 tyme 静态库带 PIC；
@@ -338,7 +338,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 32 项共享测试通过；
 - 安装到临时前缀后，独立 CMake 消费工程链接 `libliui::ui_static` 通过，
   `ldd` 不出现 `liblibliui_ui.so`/`liblibliui_core.so`；
-- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar 子集与 `libliui_image` 有静态 target；
+- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton 子集与 `libliui_image` 有静态 target；
   完整控件 API 与其余可选模块的静态 target 仍待后续；`libliui_ui_calendar_static`
   的静态 pkg-config 仍要求 tyme 归档位于链接器默认搜索路径或在命令行补充 `-L`。
 
@@ -352,7 +352,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   `libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`
   /`libliui_media_providers`/`libliui_media_net`/`libliui_ui_calendar` 外的可选模块的静态
   target 尚未建立；
-  当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar API。
+  当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton API。
 
 ## 参考
 

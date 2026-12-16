@@ -46,6 +46,7 @@
 #include "libliui/ui/rating.hpp"
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
+#include "libliui/ui/split_button.hpp"
 #include "libliui/ui/spinner.hpp"
 #include "libliui/ui/stepper.hpp"
 #include "libliui/ui/text_field.hpp"
@@ -158,6 +159,8 @@ struct Results {
     bool menu_button_drawn = false;
     bool menu_bar_measured = false;
     bool menu_bar_drawn = false;
+    bool split_button_measured = false;
+    bool split_button_drawn = false;
 };
 
 } // namespace
@@ -1047,6 +1050,31 @@ int main(int argc, char **argv) {
                     menu_bar)
                     .has_value();
         }
+        const ui::SplitButtonDesc split_button{
+            .label = "Save",
+            .icon = "info",
+            .kind = ui::ButtonKind::primary,
+            .main_state = ui::ButtonState::hovered |
+                          ui::ButtonState::focused,
+            .arrow_state = ui::ButtonState::hovered,
+            .height = 40.0f,
+        };
+        auto measured_split_button =
+            ui::measure_split_button(canvas, split_button);
+        results.split_button_measured =
+            measured_split_button.has_value() &&
+            measured_split_button->width > 0.0f &&
+            measured_split_button->height == 40.0f;
+        if (measured_split_button) {
+            results.split_button_drawn =
+                ui::draw_split_button(
+                    canvas,
+                    core::Rect{760.0f, 860.0f,
+                               measured_split_button->width,
+                               measured_split_button->height},
+                    split_button)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -1456,6 +1484,14 @@ int main(int argc, char **argv) {
     }
     if (!results.menu_bar_drawn) {
         std::fprintf(stderr, "FAIL: menu bar draw\n");
+        ++failures;
+    }
+    if (!results.split_button_measured) {
+        std::fprintf(stderr, "FAIL: split button measure\n");
+        ++failures;
+    }
+    if (!results.split_button_drawn) {
+        std::fprintf(stderr, "FAIL: split button draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

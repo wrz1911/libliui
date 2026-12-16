@@ -79,6 +79,13 @@ libliui_core_canvas_fill_rect_rotated(libliui_core_canvas *canvas,
                                       float radius,
                                       float angle);
 
+/* Filled rectangle with independent corner radii TL, TR, BR, BL. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_fill_rect_radii(libliui_core_canvas *canvas,
+                                    libliui_rect rect,
+                                    libliui_color color,
+                                    const float *radii);
+
 /* Stroked rounded rectangle; width must be > 0 and is in logical pixels. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_stroke_rect(libliui_core_canvas *canvas,

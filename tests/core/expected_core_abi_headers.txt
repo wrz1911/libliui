@@ -71,6 +71,7 @@ header libliui/core/canvas.h
   function libliui_core_canvas_fill_rect_gradient : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, libliui_color, float)
   function libliui_core_canvas_fill_rect_gradient_angled : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, libliui_color, float, float)
   function libliui_core_canvas_fill_rect_gradient_horizontal : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, libliui_color, float)
+  function libliui_core_canvas_fill_rect_radii : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, const float *)
   function libliui_core_canvas_fill_rect_rotated : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float)
   function libliui_core_canvas_get_size : libliui_result (libliui_core_canvas *, float *, float *, float *)
   function libliui_core_canvas_measure_text : libliui_result (libliui_core_canvas *, const char *, uint32_t, const libliui_text_style *, float *)

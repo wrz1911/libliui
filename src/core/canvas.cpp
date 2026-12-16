@@ -1,6 +1,7 @@
 #include "internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <new>
 #include <string_view>
@@ -158,6 +159,34 @@ libliui_core_canvas_fill_rect_rotated(libliui_core_canvas *canvas,
             libliui::ui::Color{color.r, color.g, color.b, color.a},
             radius, libliui::ui::Color{0.0f, 0.0f, 0.0f, 0.0f}, 0.0f,
             angle);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_canvas_fill_rect_radii(libliui_core_canvas *canvas,
+                                    libliui_rect rect,
+                                    libliui_color color,
+                                    const float *radii) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color) || radii == nullptr ||
+        !std::isfinite(radii[0]) || !std::isfinite(radii[1]) ||
+        !std::isfinite(radii[2]) || !std::isfinite(radii[3]) ||
+        radii[0] < 0.0f || radii[1] < 0.0f || radii[2] < 0.0f ||
+        radii[3] < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        canvas->painter->rect(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            libliui::ui::Color{color.r, color.g, color.b, color.a},
+            std::array<float, 4>{radii[0], radii[1], radii[2], radii[3]});
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

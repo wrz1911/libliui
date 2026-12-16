@@ -95,8 +95,8 @@
   “Window Quick Tile Left” 后断言 tiled 状态；
   无 Wayland 时打印 SKIP 并成功返回；
 - `core.canvas_wayland`：KWin 真实会话中创建公开窗口，在帧回调内调用新增的
-  Canvas 描边矩形、旋转填充/描边、纵向/横向/角度渐变、shimmer、wave 波形、
-  hairline、圆弧、阴影、裁剪栈、文本测量与
+  Canvas 描边矩形、旋转填充/描边、四角独立圆角填充、纵向/横向/角度渐变、
+  shimmer、wave 波形、hairline、圆弧、阴影、裁剪栈、文本测量与
   `text_metrics`（ascent/descent/line_height 一致性）；并验证非法参数/
   额外 pop_clip 的错误码；无 Wayland 时打印 SKIP；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
@@ -292,9 +292,10 @@
   MenuButton 的 label+icon+尾部 chevron/hover+focus 按钮绘制；
   ColorPalette 的 6 色/3 列/84×54 测量与 selected+hover+focus 网格绘制；
   MenuBar 的三项/40px 高/selected+hover+focus+disabled 顶栏绘制；
+  SplitButton 的 Save+icon/主区域 hover+focus/箭头 hover/40px 绘制；
 - `ui.static_button_wayland`（仅 `LIBLIUI_BUILD_STATIC=ON`）：同一按钮测试
   （含 Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar 绘制）链接
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton 绘制）链接
   `libliui_ui_static`；
 - `ui.toggle_c`/`ui.toggle_cpp`（无需 GPU）：公开 Toggle 默认/自定义高度
   尺寸、状态位组合与非法高度/状态/描述符/空输出；

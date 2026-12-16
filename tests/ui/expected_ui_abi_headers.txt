@@ -43,6 +43,7 @@ headers:
   libliui/ui/skeleton.h
   libliui/ui/slider.h
   libliui/ui/spinner.h
+  libliui/ui/split_button.h
   libliui/ui/stepper.h
   libliui/ui/table.h
   libliui/ui/tabs.h
@@ -929,6 +930,20 @@ header libliui/ui/spinner.h
     field phase : float @byte=12
   typedef libliui_ui_spinner_desc = struct libliui_ui_spinner_desc
   function libliui_ui_spinner_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_spinner_desc *, libliui_rect)
+header libliui/ui/split_button.h
+  struct libliui_ui_split_button_desc size=56 align=8
+    field struct_size : uint32_t @byte=0
+    field label : const char * @byte=8
+    field label_length : uint32_t @byte=16
+    field icon : const char * @byte=24
+    field icon_length : uint32_t @byte=32
+    field kind : uint32_t @byte=36
+    field main_state : uint32_t @byte=40
+    field arrow_state : uint32_t @byte=44
+    field height : float @byte=48
+  typedef libliui_ui_split_button_desc = struct libliui_ui_split_button_desc
+  function libliui_ui_split_button_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_split_button_desc *, libliui_rect)
+  function libliui_ui_split_button_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_split_button_desc *, float *, float *)
 header libliui/ui/stepper.h
   struct libliui_ui_stepper_desc size=32 align=8
     field struct_size : uint32_t @byte=0
