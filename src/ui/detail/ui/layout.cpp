@@ -296,6 +296,7 @@ Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &option
 
         if (line_index != 0) {
             cross_cursor += cross_gap;
+            content_cross += cross_gap;
         }
 
         const float extra_main = std::max(0.0f, available_main - line_main);

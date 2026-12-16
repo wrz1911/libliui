@@ -115,7 +115,8 @@
   1x/1.25x/1.5x/2x 物理像素吸附与不重叠，`with_min_hit_target` 的
   12×12 → 28×28 提级，`with_hit_target` 在 flow/grid 及测量版本中的自动
   命中目标约束与网格测量宽度，浮动定位的下方/翻转/平移/收缩，
-  断点宽度分类与自定义阈值，next/previous/方向键焦点导航，以及
+  断点宽度分类与自定义阈值，wrapped flow/grid 黄金布局快照，
+  next/previous/方向键焦点导航，以及
   `flow_measured`/`grid_measured` 的测量上下文、结果和静态回退，flow 压缩后
   二次测量与行/列方向的交叉轴高度/宽度重算；
 - `ui.measure`（无需 GPU）：空文本、字号缩放、CJK 可测量、换行行数与高度、
@@ -132,7 +133,7 @@
   消失时清理焦点、tabs/segmented roving focus 与鼠标点击聚焦、默认/取消按钮
   与焦点激活优先、文本框消费 Enter 优先、锚点式 popover 的视口内定位、
   focus_trap popover 的首焦点/循环 Tab/Enter 激活/关闭恢复、菜单关闭恢复
-  焦点与焦点可见性；
+  焦点与焦点可见性、布局调试覆盖层遵守当前裁剪并产生绘制图元；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留、连续点击计数 1–4、拖拽阈值
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；

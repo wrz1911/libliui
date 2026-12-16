@@ -356,6 +356,10 @@ namespace libliui::ui {
         // ellipsis on the last visible line. lines is the visible line count.
         TextBlockResult label_block(Rect r, std::string_view s, const TextStyle &style,
                                     TextBlockOptions options = {});
+        // Draws a layout debug overlay for item rects within bounds. Overlap
+        // intersections, clipped/out-of-bounds items and the current clip are
+        // highlighted; this consumes no input and respects the active clip.
+        void debug_layout(Rect bounds, std::span<const Rect> rects, bool overflow = false);
 
         // Scrollable viewport: draw the content shifted up by the returned offset, then call end_scroll(), which
         // draws the scrollbar. Wheel scrolling is smoothed, touchpad scrolling keeps its momentum.

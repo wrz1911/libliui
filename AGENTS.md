@@ -291,6 +291,12 @@
   expanded；非有限宽度按 compact），阈值可配置；grid 的 min_cell_width
   自动列数与预览堆叠判断使用容器宽度语义。ui.layout 补默认/自定义阈值与
   非有限宽度用例。ctest 11/11。
+- 2026-12-16：布局调试覆盖层与黄金测试：Ui::debug_layout 绘制项矩形、
+  重叠交集、裁剪/越界项、当前 clip 与溢出 bounds；ui.layout 对 wrapped flow
+  和 grid 做完整矩形的黄金快照比较，并对 x/y/x+w/y+h/cw/ch/overflow 全量
+  断言。快照发现 flow 的 content_cross 未计 cross_gap（content_height 与
+  溢出判断少算），已修复。ui.focus 补覆盖层遵守当前裁剪的图元测试。
+  ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "ui/layout.hpp"
@@ -27,6 +29,16 @@ bool near(float a, float b, float epsilon = 0.01f) {
 
 bool no_overlap(const Result &result) {
     return !find_overlap(result.rects).has_value();
+}
+
+std::string snapshot(const Result &result) {
+    std::string out;
+    for (const Rect &rect : result.rects) {
+        out += std::format("{:.2f},{:.2f},{:.2f},{:.2f};", rect.x, rect.y, rect.w, rect.h);
+    }
+    out += std::format("cw={:.2f};ch={:.2f};ov={}", result.content_width, result.content_height,
+                       result.overflow ? 1 : 0);
+    return out;
 }
 
 Item fixed(float width, float height) {
@@ -461,6 +473,29 @@ int main() {
           "custom breakpoints");
     check(width_class(std::numeric_limits<float>::quiet_NaN()) == WidthClass::compact,
           "non-finite width is compact");
+
+    const std::vector<Item> golden_flow_items{fixed(80, 20), fixed(90, 30), fixed(70, 40)};
+    FlowOptions golden_flow_options;
+    golden_flow_options.gap = 10.0f;
+    golden_flow_options.cross_gap = 5.0f;
+    golden_flow_options.padding = Insets{10, 10, 10, 10};
+    const Result golden_flow =
+        flow(Rect{0, 0, 250, 200}, golden_flow_items, golden_flow_options);
+    check(snapshot(golden_flow) ==
+              "10.00,10.00,80.00,20.00;100.00,10.00,90.00,30.00;"
+              "10.00,45.00,70.00,40.00;cw=180.00;ch=75.00;ov=0",
+          "golden wrapped flow snapshot");
+    const std::vector<Item> golden_grid_items{fixed(10, 20), fixed(10, 40), fixed(10, 30)};
+    GridOptions golden_grid_options;
+    golden_grid_options.columns = 2;
+    golden_grid_options.gap = 10.0f;
+    golden_grid_options.row_gap = 5.0f;
+    const Result golden_grid =
+        libliui::ui::layout::grid(Rect{0, 0, 300, 200}, golden_grid_items, golden_grid_options);
+    check(snapshot(golden_grid) ==
+              "0.00,0.00,145.00,40.00;155.00,0.00,145.00,40.00;"
+              "0.00,45.00,145.00,30.00;cw=300.00;ch=75.00;ov=0",
+          "golden grid snapshot");
 
     check(overlaps(Rect{0, 0, 10, 10}, Rect{9, 9, 10, 10}), "overlap detection");
     check(!overlaps(Rect{0, 0, 10, 10}, Rect{10, 0, 10, 10}), "touching edges are not overlap");

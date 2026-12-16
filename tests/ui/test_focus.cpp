@@ -599,6 +599,23 @@ int main() {
     check(!menu_ui.menu_open() && menu_ui.focus == 31 && menu_ui.focus_visible(31),
           "closing a menu restores focus and focus-visible");
 
+    Ui debug_ui;
+    FrameInput debug_input;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    debug_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, debug_input);
+    debug_ui.push_clip(Rect{0, 0, 60, 60});
+    const std::array<Rect, 2> debug_rects{Rect{10, 10, 80, 40}, Rect{40, 20, 80, 40}};
+    debug_ui.debug_layout(Rect{0, 0, 200, 150}, debug_rects, true);
+    debug_ui.pop_clip();
+    bool debug_clipped = true;
+    for (const auto &prim : painter.prims()) {
+        if (prim.clip[0] < -0.01f || prim.clip[1] < -0.01f || prim.clip[2] > 60.01f ||
+            prim.clip[3] > 60.01f) {
+            debug_clipped = false;
+        }
+    }
+    check(!painter.prims().empty() && debug_clipped, "debug layout overlay respects clip");
+
     if (failures != 0) {
         return 1;
     }

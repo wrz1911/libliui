@@ -254,6 +254,10 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - `layout::place_floating` 提供浮层定位：优先下方、空间不足时翻到上方、沿
   交叉轴平移并夹在 bounds 内，期望尺寸超过 bounds 时收缩；tooltip 和新的
   锚点式 `Ui::set_popover(anchor, desired, ...)` 使用它，窗口安全边距为 8px；
+- `Ui::debug_layout` 提供布局调试覆盖层：绘制每个项矩形、重叠交集、
+  被当前 clip 裁剪或超出 bounds 的项，以及当前 clip 与 overflow bounds；
+  不消费输入并遵守当前裁剪；`ui.layout` 另有 wrapped flow 与 grid 的完整
+  矩形/内容尺寸/overflow 黄金快照；flow 的内容尺寸现包含 cross gap。
 - 测试覆盖：换行、窄宽容器、grow/shrink、约束、padding、溢出、列方向、
   grow 后换行、交叉轴对齐、自适应网格/固定列数/行高、碰撞检测和
   1x/1.25x/1.5x/2x 吸附、最小命中目标与焦点导航几何。
@@ -261,7 +265,6 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 后续仍需补：
 
 - 触发式 44×44 命中目标等更宽触控策略尚未参数化；焦点环/键盘导航接入控件层；
-- 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
 ## 9. 自适应 / 响应式
 

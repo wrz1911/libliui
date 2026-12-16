@@ -99,6 +99,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-55 | 像素窗口图标：公开 set_icon_pixels（方形预乘 ARGB8888）；wl_shm ARGB8888 缓冲经 add_buffer 设置，icon/buffer 保持到替换或窗口销毁；缺少 icon manager 或 wl_shm 返回 UNSUPPORTED；CSD 外观控制后续 | 完成窗口图标从名称到像素数据的入口；A-22/B-17 窗口基础 |
 | B-56 | 菜单焦点恢复：open_menu 保存当前焦点/可见性，close_menu 统一恢复；模态与 focus_trap popover 沿用同一恢复语义，三者内部导航/选择模型仍各自实现 | 统一浮层关闭后的焦点恢复约定；A-22/B-17 焦点基础 |
 | B-57 | 断点/容器宽度分类：Breakpoints(compact_max/expanded_min) 与 width_class 返回 compact/medium/expanded；按容器内容宽度而非窗口宽度判断；grid 自动列数、预览堆叠布局使用；更细的声明式容器查询按需扩展 | 为响应式布局提供稳定语义；A-22/B-17 布局基础 |
+| B-58 | 布局调试与黄金布局：Ui::debug_layout 高亮项、重叠、裁剪/越界、当前 clip 与 overflow bounds；ui.layout 对典型 flow/grid 结果做完整矩形/内容尺寸/overflow 黄金快照；同时修复 flow content_cross 未计 cross_gap | 提供布局验收与回归工具；A-22/B-17 布局基础 |
 
 ## 3. 继承自 Lyren
 

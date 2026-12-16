@@ -13,6 +13,7 @@
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "ui/layout.hpp"
 #include "ui/ui.hpp"
 
 namespace libliui::ui {
@@ -606,6 +607,46 @@ namespace libliui::ui {
                         style, options.align);
         }
         return result;
+    }
+
+    void Ui::debug_layout(Rect bounds, std::span<const Rect> rects, bool overflow) {
+        constexpr Color item_fill{0.25f, 0.85f, 0.45f, 0.10f};
+        constexpr Color item_edge{0.25f, 0.85f, 0.45f, 0.85f};
+        constexpr Color overlap_fill{1.0f, 0.25f, 0.25f, 0.25f};
+        constexpr Color overlap_edge{1.0f, 0.25f, 0.25f, 0.9f};
+        constexpr Color clip_edge{1.0f, 0.78f, 0.20f, 0.8f};
+        const Rect viewport = clip();
+        const auto same_rect = [](Rect a, Rect b) {
+            return std::abs(a.x - b.x) < 0.01f && std::abs(a.y - b.y) < 0.01f &&
+                   std::abs(a.w - b.w) < 0.01f && std::abs(a.h - b.h) < 0.01f;
+        };
+        const auto outside_bounds = [&](Rect r) {
+            return r.x < bounds.x - 0.01f || r.y < bounds.y - 0.01f ||
+                   r.right() > bounds.right() + 0.01f ||
+                   r.bottom() > bounds.bottom() + 0.01f;
+        };
+
+        p_->rect(bounds, {}, 0, overflow ? overlap_edge : item_edge, overflow ? 2.0f : 1.0f);
+        for (const Rect &rect : rects) {
+            const Rect visible = intersect(rect, viewport);
+            if (visible.w > 0.0f && visible.h > 0.0f) {
+                p_->rect(visible, item_fill, 0);
+            }
+            const bool clipped = !same_rect(visible, rect);
+            const Color edge = outside_bounds(rect) ? overlap_edge : clipped ? clip_edge : item_edge;
+            p_->rect(rect, {}, 0, edge, 1.0f);
+        }
+        for (std::size_t i = 0; i < rects.size(); ++i) {
+            for (std::size_t j = i + 1; j < rects.size(); ++j) {
+                if (!layout::overlaps(rects[i], rects[j])) {
+                    continue;
+                }
+                const Rect overlap = intersect(rects[i], rects[j]);
+                p_->rect(overlap, overlap_fill, 0);
+                p_->rect(overlap, {}, 0, overlap_edge, 1.0f);
+            }
+        }
+        p_->rect(viewport, {}, 0, clip_edge, 1.0f);
     }
 
 } // namespace libliui::ui
