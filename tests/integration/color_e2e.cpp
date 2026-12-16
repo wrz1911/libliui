@@ -11,6 +11,7 @@
 
 int main(int argc, char **argv) {
     std::optional<libliui::core::ColorMode> target;
+    bool custom = false;
     bool require_wayland = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -24,12 +25,15 @@ int main(int argc, char **argv) {
                 target = libliui::core::ColorMode::bt2100_pq;
             } else if (mode == "display-p3") {
                 target = libliui::core::ColorMode::display_p3;
+            } else if (mode == "custom") {
+                target = libliui::core::ColorMode::custom;
+                custom = true;
             }
         }
     }
     if (!target) {
         std::fprintf(stderr,
-                     "usage: %s --mode scrgb|bt2100|display-p3 [--require-wayland]\n",
+                     "usage: %s --mode scrgb|bt2100|display-p3|custom [--require-wayland]\n",
                      argv[0]);
         return 2;
     }
@@ -71,7 +75,16 @@ int main(int argc, char **argv) {
         return 1;
     }
     window.emplace(std::move(*created));
-    const auto requested = window->set_color_mode(*target);
+    const auto requested =
+        custom
+            ? window->set_color_description(libliui::core::ColorDescription{
+                  .primaries = LIBLIUI_CORE_COLOR_PRIMARIES_SRGB,
+                  .transfer = LIBLIUI_CORE_COLOR_TRANSFER_GAMMA22,
+                  .has_luminances = true,
+                  .min_luminance_x10000 = 2000,
+                  .max_luminance = 80,
+                  .reference_luminance = 80})
+            : window->set_color_mode(*target);
     if (!requested) {
         std::fprintf(stderr, "set_color_mode failed: %s\n",
                      requested.error().message.data());

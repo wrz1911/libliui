@@ -22,6 +22,15 @@ namespace libliui::wl {
             scrgb_linear = 1,
             bt2100_pq = 2,
             display_p3 = 3,
+            custom = 4,
+        };
+        struct ColorDescription {
+            uint32_t primaries = 0;
+            uint32_t transfer = 0;
+            bool has_luminances = false;
+            uint32_t min_luminance_x10000 = 0;
+            uint32_t max_luminance = 0;
+            uint32_t reference_luminance = 0;
         };
         struct ColorEvent {
             ColorMode mode = ColorMode::default_mode;
@@ -113,9 +122,11 @@ namespace libliui::wl {
         // pointer_constraint callback.
         bool set_pointer_constraint(PointerConstraint mode);
         bool color_mode_supported(ColorMode mode) const;
+        bool color_description_supported(const ColorDescription &description) const;
         // Requests HDR content encoding; image description creation is
         // asynchronous and reports through the color callback.
         bool set_color_mode(ColorMode mode);
+        bool set_color_description(const ColorDescription &description);
         bool icon_pixels_supported() const;
         // Requests client-side or server-side decorations; false when the
         // compositor did not advertise xdg-decoration.

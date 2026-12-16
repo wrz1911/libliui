@@ -94,8 +94,29 @@ typedef enum libliui_core_color_mode {
     LIBLIUI_CORE_COLOR_MODE_DEFAULT = 0,
     LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR = 1,
     LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2,
-    LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3 = 3
+    LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3 = 3,
+    LIBLIUI_CORE_COLOR_MODE_CUSTOM = 4
 } libliui_core_color_mode;
+
+typedef enum libliui_core_color_description_flag {
+    LIBLIUI_CORE_COLOR_DESCRIPTION_FLAG_LUMINANCES = 1u << 0
+} libliui_core_color_description_flag;
+
+/*
+ * Custom parametric image description using named primaries and a named
+ * transfer function. When FLAG_LUMINANCES is set, the primary color volume
+ * luminance values are sent via set_luminances; otherwise compositor defaults
+ * apply.
+ */
+typedef struct libliui_core_color_description {
+    uint32_t struct_size; /* sizeof(libliui_core_color_description) */
+    uint32_t primaries;   /* libliui_core_color_primaries */
+    uint32_t transfer;    /* libliui_core_color_transfer_function */
+    uint32_t flags;       /* libliui_core_color_description_flag bits */
+    uint32_t min_luminance_x10000;
+    uint32_t max_luminance;
+    uint32_t reference_luminance;
+} libliui_core_color_description;
 
 typedef enum libliui_core_color_event_type {
     LIBLIUI_CORE_COLOR_EVENT_APPLIED = 0,
@@ -375,6 +396,17 @@ libliui_core_window_set_pointer_constraint(
 LIBLIUI_API libliui_result
 libliui_core_window_set_color_mode(libliui_core_window *window,
                                    libliui_core_color_mode mode);
+
+/*
+ * Starts an asynchronous custom parametric image description. The color
+ * callback reports ColorEvent.mode == LIBLIUI_CORE_COLOR_MODE_CUSTOM on
+ * applied/failed. Returns UNSUPPORTED when the compositor lacks parametric
+ * support or the requested named primaries/transfer/luminances.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_color_description(
+    libliui_core_window *window,
+    const libliui_core_color_description *description);
 
 /*
  * Replaces the regular clipboard text. Requires an existing input serial and

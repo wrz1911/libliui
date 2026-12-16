@@ -35,6 +35,16 @@ enum class ColorMode : std::uint32_t {
     scrgb_linear = LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR,
     bt2100_pq = LIBLIUI_CORE_COLOR_MODE_BT2100_PQ,
     display_p3 = LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3,
+    custom = LIBLIUI_CORE_COLOR_MODE_CUSTOM,
+};
+
+struct ColorDescription {
+    std::uint32_t primaries = 0;
+    std::uint32_t transfer = 0;
+    bool has_luminances = false;
+    std::uint32_t min_luminance_x10000 = 0;
+    std::uint32_t max_luminance = 0;
+    std::uint32_t reference_luminance = 0;
 };
 
 enum class ColorEventType : std::uint32_t {
@@ -322,6 +332,25 @@ public:
     set_color_mode(ColorMode mode) const {
         return to_expected(libliui_core_window_set_color_mode(
             handle_, static_cast<libliui_core_color_mode>(mode)));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_color_description(const ColorDescription &description) const {
+        libliui_core_color_description public_description{};
+        public_description.struct_size = sizeof(public_description);
+        public_description.primaries = description.primaries;
+        public_description.transfer = description.transfer;
+        public_description.flags =
+            description.has_luminances
+                ? LIBLIUI_CORE_COLOR_DESCRIPTION_FLAG_LUMINANCES
+                : 0;
+        public_description.min_luminance_x10000 =
+            description.min_luminance_x10000;
+        public_description.max_luminance = description.max_luminance;
+        public_description.reference_luminance =
+            description.reference_luminance;
+        return to_expected(libliui_core_window_set_color_description(
+            handle_, &public_description));
     }
 
     [[nodiscard]] std::expected<void, Error>

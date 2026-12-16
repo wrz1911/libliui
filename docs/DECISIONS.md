@@ -188,6 +188,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-144 | 公开 UI TextArea 绘制子集：`libliui_ui_text_area_measure`/`draw` 与 C++26 `TextAreaDesc`；显式换行多行文本、placeholder、hover/focus/disabled、固定测量宽度/行数高度、文本 clip 与焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成多行文本绘制/测量；不自动换行、无光标/选择/编辑/IME 语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-145 | 可选媒体播放器模块：`LIBLIUI_BUILD_MEDIA_PLAYER`（需 media_core）与 `libliui_media_player`/`_static` target；队列拷贝/当前项/repeat 状态机与 play_index/play/pause/stop/finish/seek/next/previous，C ABI/C++26 封装；`media`/`media-static` 预设包含 player，ABI/安装/测试 | 完成队列/播放状态机；无真实音频输出、自动计时、解码集成；音频输出/provider/local/UI 仍待；A-22/B-17、B-136、B-140 |
 | B-146 | 窗口 preferred color feedback：`libliui_core_window_query_preferred_color` 与 C++26 `Window::query_preferred_color`/`PreferredColorEvent`；复用通用 `ColorInfoQuery` 解析 `surface_feedback.get_preferred` 的 image description；KWin 窗口 fields=0x1f7 | 完成 preferred color feedback 查询；ICC/自定义参数化创建与真实 HDR 输出仍待；A-22/B-17、B-133、B-141、B-142 |
+| B-147 | 自定义参数化 image description：`LIBLIUI_CORE_COLOR_MODE_CUSTOM`、`libliui_core_window_set_color_description` 与 C++26 `Window::set_color_description(ColorDescription)`；named primaries/transfer + 可选 primary luminances；KWin custom mode=4 applied | 补齐自定义参数化创建子集；ICC、target/max metadata、tf_power 与真实 HDR 输出仍待；A-22/B-17、B-142、B-146 |
 
 ## 3. 继承自 Lyren
 

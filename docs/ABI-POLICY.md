@@ -249,8 +249,8 @@ libliui_core_canvas_draw_icon
   `libliui::core::Window`、`Canvas`、`PointerEvent`、`KeyEvent`、
   `TouchEvent`、`TabletEvent`、`TabletPadEvent`、`DragEvent`、
   `DragSourceEvent`、`PointerConstraintEvent`、`TextInputEvent`、
-  `PasteEvent`、`Cursor`、`ColorMode`、`ColorEventType`、`ColorEvent`、
-  `OutputColorEvent`、`PreferredColorEvent`，以及公开 UI 的 `Locale`、`Catalog`、
+  `PasteEvent`、`Cursor`、`ColorMode`、`ColorDescription`、`ColorEventType`、
+  `ColorEvent`、`OutputColorEvent`、`PreferredColorEvent`，以及公开 UI 的 `Locale`、`Catalog`、
   `MessageArgument`、`Theme`，以及布局 `LayoutSize`、`LayoutInsets`、
   `LayoutItem`、`LayoutFlowOptions`、`LayoutGridOptions`、`LayoutBreakpoints`、
   `LayoutResult` 与对应枚举、`Canvas` 与 `TextRole`，以及可选 image 的
@@ -357,6 +357,10 @@ libliui_core_canvas_draw_icon
 - `libliui_core_color_event` 以 `struct_size` 版本化；`mode` 是
   `libliui_core_color_mode`，`type` 是 APPLIED/FAILED，`cause` 在 FAILED 时
   携带协议 cause；`libliui_core_window_set_color_mode` 只接受公开枚举值；
+- `libliui_core_color_description` 以 `struct_size` 版本化；primaries/transfer
+  为 named 值，可选 `FLAG_LUMINANCES` 携带 min/max/reference luminance；
+  `set_color_mode` 不接受 CUSTOM，自定义描述通过 `set_color_description`
+  请求并以 `ColorEvent.mode == CUSTOM` 回报；
 - `libliui_core_output_color_event` 以 `struct_size` 版本化；`fields` 标明
   primaries/transfer/luminances/target/ICC 可用字段，`output_name` 只在回调
   期间有效；每个 application 同时只允许一个 pending 输出颜色查询；

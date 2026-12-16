@@ -26,6 +26,14 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
 `color`/`color_userdata` 回调字段回报
 `libliui_core_color_event{struct_size, mode, type, cause}`。
 
+自定义参数化描述通过
+`libliui_core_window_set_color_description(window, desc)` 设置：
+`desc` 使用 named primaries + named transfer，可选通过
+`LIBLIUI_CORE_COLOR_DESCRIPTION_FLAG_LUMINANCES` 附加 primary color volume
+的 min/max/reference luminance；异步结果回报
+`ColorEvent.mode == LIBLIUI_CORE_COLOR_MODE_CUSTOM`。C++26 封装为
+`Window::set_color_description(ColorDescription)`。
+
 ## 2. 协议与异步语义
 
 - 依赖 `wp_color_manager_v1` v3；SCRGB/BT.2100 需要 compositor 广告的
@@ -38,6 +46,8 @@ C++26 封装为 `libliui::core::Window::set_color_mode(ColorMode)`，颜色状�
   set_tf_named）创建 `wp_image_description_v1`；监听 `ready2` 与 `failed`，
   ready 后调用
   `wp_color_management_surface_v1.set_image_description(..., perceptual)`；
+- 自定义描述同样使用 parametric creator，额外检查 named primaries/transfer
+  支持位，以及 `set_luminances` feature 后才发送 luminance 请求；
 - `set_image_description` 与 render intent 是双缓冲状态，下一次 surface commit
   （窗口呈现）生效；core 在 `APPLIED` 事件时安排一次窗口呈现；
 - 公开回调只报告图像描述已经 ready 并提交给 surface，不声称 compositor 已完成
@@ -79,11 +89,12 @@ preferred image description：
 ## 5. 验证
 
 `tests/integration/color_wayland.sh build` 在 KWin 6.8.4 虚拟会话中依次运行
-`--mode scrgb`、`--mode bt2100` 与 `--mode display-p3`：
+`--mode scrgb`、`--mode bt2100`、`--mode display-p3` 与 `--mode custom`：
 
 - 观察结果：`color mode=1 type=0 cause=0`、`color mode=2 type=0 cause=0`、
-  `color mode=3 type=0 cause=0`，即 Windows-scRGB、Windows-BT.2100 与
-  Display P3 图像描述都 ready 并回报 `APPLIED`；
+  `color mode=3 type=0 cause=0`、`color mode=4 type=0 cause=0`，即 Windows-scRGB、
+  Windows-BT.2100、Display P3 与 custom image description 都 ready 并回报
+  `APPLIED`；
 - KWin 虚拟会话的 `wp_color_manager_v1` 版本为 3，广告特性包括
   parametric、set_primaries、set_luminances、windows_scrgb、windows_bt2100；
 - KWin 6.8.4 的 named primaries 为 1..10、named transfer 为 2/11/5/1/13/14；
@@ -102,10 +113,10 @@ primaries=1 transfer=2`。
 
 ## 6. 未覆盖
 
-- ICC 与自定义参数化 image description 创建；
+- ICC image description 创建；
 - 色调映射、输出 HDR 信号、真实 HDR/宽色域显示器的端到端验证；
 - 非 sRGB 纹理/GPU 色彩空间与 color-representation 扩展集成。
 
 因此长期目标中的 HDR 项完成了“窗口内容图像描述与 compositor 接受”以及
-“输出图像描述查询/窗口 preferred feedback”子集；真实 HDR 输出与 ICC/
-自定义参数化 image description 创建仍开放。
+“输出图像描述查询/窗口 preferred feedback/自定义参数化 image description”
+子集；真实 HDR 输出与 ICC image description 创建仍开放。

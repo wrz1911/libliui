@@ -408,6 +408,8 @@ header libliui/core/version.h
   typedef libliui_version = struct libliui_version
   function libliui_core_get_version : libliui_version (void)
 header libliui/core/window.h
+  enum libliui_core_color_description_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_COLOR_DESCRIPTION_FLAG_LUMINANCES = 1
   enum libliui_core_color_event_type underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_COLOR_EVENT_APPLIED = 0
     LIBLIUI_CORE_COLOR_EVENT_FAILED = 1
@@ -416,6 +418,7 @@ header libliui/core/window.h
     LIBLIUI_CORE_COLOR_MODE_SCRGB_LINEAR = 1
     LIBLIUI_CORE_COLOR_MODE_BT2100_PQ = 2
     LIBLIUI_CORE_COLOR_MODE_DISPLAY_P3 = 3
+    LIBLIUI_CORE_COLOR_MODE_CUSTOM = 4
   enum libliui_core_decoration_mode underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0
     LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
@@ -425,6 +428,14 @@ header libliui/core/window.h
     LIBLIUI_CORE_WINDOW_STATE_ACTIVATED = 4
     LIBLIUI_CORE_WINDOW_STATE_TILED = 8
     LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS = 16
+  struct libliui_core_color_description size=28 align=4
+    field struct_size : uint32_t @byte=0
+    field primaries : uint32_t @byte=4
+    field transfer : uint32_t @byte=8
+    field flags : uint32_t @byte=12
+    field min_luminance_x10000 : uint32_t @byte=16
+    field max_luminance : uint32_t @byte=20
+    field reference_luminance : uint32_t @byte=24
   struct libliui_core_color_event size=16 align=4
     field struct_size : uint32_t @byte=0
     field mode : uint32_t @byte=4
@@ -475,6 +486,8 @@ header libliui/core/window.h
     field scale : float @byte=8
     field width : uint32_t @byte=12
     field height : uint32_t @byte=16
+  typedef libliui_core_color_description = struct libliui_core_color_description
+  typedef libliui_core_color_description_flag = enum libliui_core_color_description_flag
   typedef libliui_core_color_event = struct libliui_core_color_event
   typedef libliui_core_color_event_type = enum libliui_core_color_event_type
   typedef libliui_core_color_mode = enum libliui_core_color_mode
@@ -510,6 +523,7 @@ header libliui/core/window.h
   function libliui_core_window_request_paste_text : libliui_result (libliui_core_window *)
   function libliui_core_window_request_paste_text_primary : libliui_result (libliui_core_window *)
   function libliui_core_window_set_app_id : libliui_result (libliui_core_window *, const char *, uint32_t)
+  function libliui_core_window_set_color_description : libliui_result (libliui_core_window *, const libliui_core_color_description *)
   function libliui_core_window_set_color_mode : libliui_result (libliui_core_window *, libliui_core_color_mode)
   function libliui_core_window_set_cursor : libliui_result (libliui_core_window *, libliui_core_cursor)
   function libliui_core_window_set_decoration_mode : libliui_result (libliui_core_window *, libliui_core_decoration_mode)
