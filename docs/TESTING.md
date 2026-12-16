@@ -82,6 +82,10 @@
   返回不支持、`post` → `run` → `stop` 流程和重复 run/完成后的错误；
 - `core.cpp_application`：C++26 `Application`/`Window` 封装、`std::expected`
   错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
+- `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
+  验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
+  兼容和 `set_text_input`；无 Wayland 会话时打印 SKIP 并返回成功，带
+  `--require-wayland` 时必须真实运行；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
   录制/匹配与保留快捷键；
@@ -137,3 +141,16 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 均渲染正常。截图保存在
 [`images/stage2-ui-preview.png`](images/stage2-ui-preview.png)。该演示仍使用
 内部 `libliui_ui` 实现，不代表公共 UI API 已经稳定。
+
+## 10. 公共输入事件烟测（2026-12-16）
+
+在虚拟 KWin 会话中使用 `--require-wayland` 运行白盒测试：
+
+```sh
+/path/to/build/tests/core/libliui_core_input_wayland_test --require-wayland
+```
+
+验证结果：退出码 0；公开 C++ 回调收到 pointer、key、focus、IME 事件，旧大小
+的回调表仍能创建窗口；注入的事件坐标按窗口内容区换算。该测试使用内部窗口
+注入事件，不经过真实合成器的鼠标/键盘设备；真实设备测试仍待公共 UI demo
+完成后补充。

@@ -5,8 +5,9 @@
 > libliui 是从 Lyren（弦间）的自研 GUI 架构中提炼、重新设计公共边界的原生
 > C++26 GUI 库。当前 `libliui_core` 已有 headless 与 Wayland 后端、公开
 > Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
-> 渲染；内部即时模式 UI 栈（控件、动画、文本编辑、帧调度、通用主题）已迁移
-> 并编译；公开输入/IME/剪贴板回调和 `libliui_ui` 公开 API 尚未实现。
+> 渲染；公开输入/IME 事件与文本输入状态已接入；内部即时模式 UI 栈（控件、
+> 动画、文本编辑、帧调度、通用主题）已迁移并编译；公开剪贴板和
+> `libliui_ui` 公开 API 尚未实现。
 
 开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
 的使用缺口继续开发；用例进入核心前必须通用化。见
@@ -44,8 +45,12 @@
 - Application：`create/destroy/run/stop/post`；后端支持 `Headless` 与
   `Wayland`，内部由 systemd `sd-event` 统一驱动，支持跨线程 post 和 stop；
 - Window：`create/destroy/request_frame/set_title`，带帧回调和关闭回调；
+- Input：指针、键盘、焦点、text-input-v3 IME 回调；`set_text_input` 设置
+  光标/周围文本状态。事件及其字符串只在回调期间有效，指针坐标为窗口内容
+  逻辑坐标；
 - Canvas：在帧回调内有效的 `get_size`、`fill_rect`、`draw_text`；
-- C++26 封装：`Application`、`Window`、`Canvas` 以及 `Error`/`std::expected`；
+- C++26 封装：`Application`、`Window`、`Canvas`、`PointerEvent`/`KeyEvent`/
+  `TextInputEvent`/`TextInputState` 以及 `Error`/`std::expected`；
 - 共享库只导出 `libliui_core_*` 符号；C ABI 头用 C11 编译测试，C++26 封装
   用 Clang 测试；安装导出 `libliui::core`。
 
@@ -64,7 +69,7 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：公开输入/IME/剪贴板回调、完整 Canvas 绘制接口、自动图形回归、
+- 尚未完成：公开剪贴板接口、完整 Canvas 绘制接口、自动图形回归、
   `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)

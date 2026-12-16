@@ -36,20 +36,27 @@
   `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 均在 KWin 虚拟 Wayland 会话中显示 960×600
   窗口并渲染中文文本，退出码 0；安装后的 C 项目可消费 `libliui::core`。
-- 尚未实现：公开输入/IME/剪贴板回调、完整 Canvas 接口、自动图形/ABI 回归；
-  可选模块和 Windows 尚未开始。
+- 尚未实现：公开剪贴板接口、完整 Canvas 接口、自动图形/ABI 回归；可选模块和
+  Windows 尚未开始。
 - 2026-12-16：已把 Lyren 的即时模式 `Ui`、控件、文本编辑、cubic-bezier/
   spring 动画、`Frames` 帧调度、通用主题与通用图标迁入内部
   `libliui_ui_internal`（`src/ui/detail`）；Paper/Obsidian 两套内置主题，
   85 个通用 SVG 图标，nanosvg 以固定版本 vendored。`libliui_ui_internal`、
-  `ctest`（3/3）通过。音乐/歌词/服务 logo 图标、六套主题、TOML 主题加载、
+  `ctest`（当时 3/3）通过。音乐/歌词/服务 logo 图标、六套主题、TOML 主题加载、
   应用 i18n 词库、应用 shortcut 动作表未导入。公开 `libliui_ui` ABI、
-  core 输入/IME/剪贴板接口和 UI Wayland demo 仍待完成。
+  core 剪贴板接口和公开 UI Wayland demo 仍待完成。
   内部预览 `libliui_ui_preview_demo` 已在 KWin 虚拟会话中渲染 Paper/Obsidian
   两套主题与控件（退出码 0），截图见 `docs/images/stage2-ui-preview.png`。
   通用快捷键解析/录制/匹配 API 已迁移并测试；播放器动作表仍留在 Lyren。
+- 2026-12-16：公开 `libliui_core` 追加了指针/键盘/焦点/text-input-v3 IME 回调、
+  `libliui_core_window_set_text_input`，以及 C++26 的 `PointerEvent`/
+  `KeyEvent`/`TextInputEvent`/`TextInputState`。回调表按调用方 `struct_size`
+  只读取已有字段，旧的前缀大小仍被接受。`core.input_wayland` 白盒测试在 KWin
+  虚拟会话中注入指针/键盘/焦点/IME 事件并验证内容坐标转换、旧 struct_size
+  兼容和 `set_text_input`，`--require-wayland` 模式通过；普通 CTest 无 Wayland
+  时自动跳过。剪贴板和 cursor 公开接口仍待做。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
-  已满足；后续先补公开输入/IME/剪贴板 ABI，再进入 `libliui_ui`。
+  已满足；公开输入/IME 事件已补，后续补公开剪贴板/cursor 与 `libliui_ui` 公共边界。
 - 本机检查到：Clang 23.1.7、CMake 4.5.1、systemd 262、Wayland 1.26.0、
   wayland-protocols 1.50、Vulkan 1.4 loader、LLD 23.1.7；
   KWin/glslc/wayland-scanner 可用。

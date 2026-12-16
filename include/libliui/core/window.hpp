@@ -12,6 +12,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/error.hpp"
+#include "libliui/core/input.hpp"
 #include "libliui/core/window.h"
 
 namespace libliui::core {
@@ -27,6 +28,11 @@ public:
     struct Callbacks {
         std::function<void(Canvas &)> frame;
         std::function<void()> close;
+        // Event objects and their string views are valid only during the call.
+        std::function<void(const PointerEvent &)> pointer;
+        std::function<void(const KeyEvent &)> key;
+        std::function<void(bool)> focus;
+        std::function<void(const TextInputEvent &)> text_input;
     };
 
     [[nodiscard]] static std::expected<Window, Error>
@@ -47,6 +53,22 @@ public:
         if (state->callbacks.close) {
             c_callbacks.close = &Window::on_close;
             c_callbacks.close_userdata = state.get();
+        }
+        if (state->callbacks.pointer) {
+            c_callbacks.pointer = &Window::on_pointer;
+            c_callbacks.pointer_userdata = state.get();
+        }
+        if (state->callbacks.key) {
+            c_callbacks.key = &Window::on_key;
+            c_callbacks.key_userdata = state.get();
+        }
+        if (state->callbacks.focus) {
+            c_callbacks.focus = &Window::on_focus;
+            c_callbacks.focus_userdata = state.get();
+        }
+        if (state->callbacks.text_input) {
+            c_callbacks.text_input = &Window::on_text_input;
+            c_callbacks.text_input_userdata = state.get();
         }
 
         libliui_core_window_desc desc{};
@@ -100,6 +122,24 @@ public:
             handle_, title.data(), static_cast<std::uint32_t>(title.size())));
     }
 
+    [[nodiscard]] std::expected<void, Error> set_text_input(const TextInputState &state) const {
+        if (state.surrounding.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_text_input_state c_state{};
+        c_state.struct_size = sizeof(c_state);
+        c_state.enabled = state.enabled;
+        c_state.x = state.x;
+        c_state.y = state.y;
+        c_state.w = state.w;
+        c_state.h = state.h;
+        c_state.surrounding = state.surrounding.empty() ? nullptr : state.surrounding.data();
+        c_state.surrounding_length = static_cast<std::uint32_t>(state.surrounding.size());
+        c_state.cursor = state.cursor;
+        c_state.anchor = state.anchor;
+        return to_expected(libliui_core_window_set_text_input(handle_, &c_state));
+    }
+
     [[nodiscard]] libliui_core_window *native_handle() const noexcept {
         return handle_;
     }
@@ -129,6 +169,90 @@ private:
         }
         try {
             state->callbacks.close();
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_pointer(libliui_core_window *,
+                                        const libliui_core_pointer_event *event,
+                                        void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.pointer) {
+            return;
+        }
+        try {
+            PointerEvent e;
+            e.type = static_cast<PointerEventType>(event->type);
+            e.button = static_cast<PointerButton>(event->button);
+            e.mods = event->mods;
+            e.x = event->x;
+            e.y = event->y;
+            e.scroll_x = event->scroll_x;
+            e.scroll_y = event->scroll_y;
+            e.time = event->time;
+            e.wheel = event->wheel;
+            e.stop = event->stop;
+            state->callbacks.pointer(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_key(libliui_core_window *,
+                                    const libliui_core_key_event *event,
+                                    void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.key) {
+            return;
+        }
+        try {
+            KeyEvent e;
+            e.keysym = event->keysym;
+            e.mods = event->mods;
+            e.serial = event->serial;
+            e.pressed = event->pressed;
+            e.repeat = event->repeat;
+            if (event->text != nullptr && event->text_length != 0) {
+                e.text = std::string_view(event->text, event->text_length);
+            }
+            state->callbacks.key(e);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_focus(libliui_core_window *, bool focused, void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || !state->callbacks.focus) {
+            return;
+        }
+        try {
+            state->callbacks.focus(focused);
+        } catch (...) {
+            // A C++ callback must not throw across the C ABI.
+        }
+    }
+
+    static void LIBLIUI_CALL on_text_input(libliui_core_window *,
+                                            const libliui_core_text_input_event *event,
+                                            void *userdata) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr || event == nullptr || !state->callbacks.text_input) {
+            return;
+        }
+        try {
+            TextInputEvent e;
+            if (event->preedit != nullptr && event->preedit_length != 0) {
+                e.preedit = std::string_view(event->preedit, event->preedit_length);
+            }
+            e.preedit_cursor = event->preedit_cursor;
+            if (event->commit != nullptr && event->commit_length != 0) {
+                e.commit = std::string_view(event->commit, event->commit_length);
+            }
+            e.delete_before = event->delete_before;
+            e.delete_after = event->delete_after;
+            state->callbacks.text_input(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.
         }

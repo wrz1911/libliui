@@ -1,0 +1,272 @@
+#include <algorithm>
+#include <cstdint>
+#include <cstddef>
+#include <cmath>
+#include <cstdio>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <linux/input-event-codes.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+#include "internal.hpp"
+#include "libliui/core/application.hpp"
+#include "libliui/core/window.hpp"
+
+namespace {
+
+using libliui::core::Application;
+using libliui::core::Backend;
+using libliui::core::KeyEvent;
+using libliui::core::PointerButton;
+using libliui::core::PointerEvent;
+using libliui::core::PointerEventType;
+using libliui::core::TextInputEvent;
+using libliui::core::TextInputState;
+using libliui::core::Window;
+
+struct KeyRecord {
+    std::uint32_t keysym = 0;
+    std::uint32_t mods = 0;
+    bool pressed = false;
+    bool repeat = false;
+    std::string text;
+};
+
+struct TextInputRecord {
+    std::string preedit;
+    std::int32_t preedit_cursor = -1;
+    std::string commit;
+    std::uint32_t delete_before = 0;
+    std::uint32_t delete_after = 0;
+};
+
+struct Captured {
+    std::vector<PointerEvent> pointers;
+    std::vector<KeyRecord> keys;
+    std::vector<TextInputRecord> text_inputs;
+    std::vector<bool> focus;
+};
+
+struct InjectionContext {
+    libliui_core_application *application = nullptr;
+    libliui_core_window *window = nullptr;
+    Application *cpp_application = nullptr;
+    Window *cpp_window = nullptr;
+    int text_input_result = -1;
+};
+
+void LIBLIUI_CALL inject_events(void *userdata) {
+    auto *context = static_cast<InjectionContext *>(userdata);
+    if (context == nullptr || context->window == nullptr || context->window->native == nullptr) {
+        return;
+    }
+    libliui::wl::Window &window = *context->window->native;
+    const float margin = static_cast<float>(window.margin());
+
+    libliui::wl::PointerEvent enter{};
+    enter.type = libliui::wl::PointerEvent::enter;
+    enter.x = margin + 100.0f;
+    enter.y = margin + 80.0f;
+    window.on_pointer(enter);
+
+    libliui::wl::PointerEvent press{};
+    press.type = libliui::wl::PointerEvent::press;
+    press.x = margin + 100.0f;
+    press.y = margin + 80.0f;
+    press.button = BTN_LEFT;
+    press.serial = 7;
+    press.time = 1234;
+    window.on_pointer(press);
+
+    libliui::wl::PointerEvent release{};
+    release.type = libliui::wl::PointerEvent::release;
+    release.x = margin + 100.0f;
+    release.y = margin + 80.0f;
+    release.button = BTN_LEFT;
+    release.serial = 8;
+    release.time = 1244;
+    window.on_pointer(release);
+
+    libliui::wl::KeyEvent key{};
+    key.keysym = XKB_KEY_a;
+    key.text = "a";
+    key.mods = libliui::wl::mod_ctrl;
+    key.pressed = true;
+    key.serial = 9;
+    window.on_key(key);
+
+    window.on_keyboard_focus(true);
+
+    libliui::wl::TextInputEvent text_input{};
+    text_input.preedit = "ni";
+    text_input.preedit_cursor = 2;
+    text_input.commit = "你";
+    text_input.delete_before = 1;
+    text_input.delete_after = 0;
+    window.on_text_input(text_input);
+
+    if (context->cpp_window != nullptr) {
+        TextInputState state;
+        state.enabled = true;
+        state.x = 10;
+        state.y = 20;
+        state.w = 120;
+        state.h = 24;
+        state.surrounding = "hello";
+        state.cursor = 2;
+        state.anchor = 0;
+        context->text_input_result = context->cpp_window->set_text_input(state).has_value() ? 1 : 0;
+    }
+
+    (void)libliui_core_application_stop(context->application);
+}
+
+bool contains_pointer(const Captured &captured, PointerEventType type, PointerButton button, float x, float y) {
+    return std::ranges::any_of(captured.pointers, [&](const PointerEvent &event) {
+        return event.type == type && event.button == button &&
+               std::abs(event.x - x) < 0.01f && std::abs(event.y - y) < 0.01f;
+    });
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    bool require_wayland = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--require-wayland") {
+            require_wayland = true;
+        }
+    }
+
+    auto application = Application::create(Backend::Wayland);
+    if (!application) {
+        if (require_wayland) {
+            std::fprintf(stderr, "input test requires a Wayland session\n");
+            return 1;
+        }
+        std::printf("SKIP: no Wayland session\n");
+        return 0;
+    }
+
+    Captured captured;
+    Window::Callbacks callbacks;
+    callbacks.pointer = [&](const PointerEvent &event) {
+        captured.pointers.push_back(event);
+    };
+    callbacks.key = [&](const KeyEvent &event) {
+        captured.keys.push_back(KeyRecord{
+            .keysym = event.keysym,
+            .mods = event.mods,
+            .pressed = event.pressed,
+            .repeat = event.repeat,
+            .text = std::string(event.text),
+        });
+    };
+    callbacks.focus = [&](bool focused) {
+        captured.focus.push_back(focused);
+    };
+    callbacks.text_input = [&](const TextInputEvent &event) {
+        captured.text_inputs.push_back(TextInputRecord{
+            .preedit = std::string(event.preedit),
+            .preedit_cursor = event.preedit_cursor,
+            .commit = std::string(event.commit),
+            .delete_before = event.delete_before,
+            .delete_after = event.delete_after,
+        });
+    };
+
+    auto window = Window::create(*application, {.width = 640, .height = 480, .title = "input test"}, std::move(callbacks));
+    if (!window) {
+        std::fprintf(stderr, "window creation failed: %s\n", window.error().message.data());
+        return 1;
+    }
+
+    // Callers compiled against the pre-input ABI only pass the original prefix
+    // of the callbacks table. The library must accept that smaller struct.
+    constexpr std::size_t legacy_callbacks_size = offsetof(libliui_core_window_callbacks, pointer);
+    libliui_core_window_callbacks legacy_callbacks{};
+    legacy_callbacks.struct_size = static_cast<std::uint32_t>(legacy_callbacks_size);
+    libliui_core_window_desc legacy_desc{.struct_size = sizeof(legacy_desc), .width = 320, .height = 200};
+    libliui_core_window *legacy_window = nullptr;
+    const libliui_result legacy_result =
+        libliui_core_window_create(application->native_handle(), &legacy_desc, &legacy_callbacks, &legacy_window);
+    if (legacy_result != LIBLIUI_RESULT_OK) {
+        std::fprintf(stderr, "legacy callback table size was rejected\n");
+        return 1;
+    }
+
+    libliui_core_window_callbacks too_small{};
+    too_small.struct_size = static_cast<std::uint32_t>(legacy_callbacks_size - 4);
+    libliui_core_window *rejected_window = nullptr;
+    if (libliui_core_window_create(application->native_handle(), &legacy_desc, &too_small, &rejected_window) !=
+        LIBLIUI_RESULT_INVALID_ARGUMENT) {
+        std::fprintf(stderr, "undersized callback table was not rejected\n");
+        return 1;
+    }
+
+    InjectionContext context;
+    context.application = application->native_handle();
+    context.window = window->native_handle();
+    context.cpp_application = &*application;
+    context.cpp_window = &*window;
+
+    const libliui_result posted = libliui_core_application_post(
+        application->native_handle(), inject_events, &context);
+    if (posted != LIBLIUI_RESULT_OK) {
+        std::fprintf(stderr, "could not queue injection task\n");
+        return 1;
+    }
+
+    const auto run_result = application->run();
+    if (!run_result) {
+        std::fprintf(stderr, "application run failed\n");
+        return 1;
+    }
+
+    int failures = 0;
+#define CHECK(condition)                                                                           \
+    do {                                                                                           \
+        if (!(condition)) {                                                                        \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);               \
+            ++failures;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+    CHECK(contains_pointer(captured, PointerEventType::enter, PointerButton::none, 100.0f, 80.0f));
+    CHECK(contains_pointer(captured, PointerEventType::press, PointerButton::left, 100.0f, 80.0f));
+    CHECK(contains_pointer(captured, PointerEventType::release, PointerButton::left, 100.0f, 80.0f));
+    CHECK(context.text_input_result == 1);
+
+    const auto key = std::ranges::find_if(captured.keys, [](const KeyRecord &record) {
+        return record.keysym == XKB_KEY_a && record.pressed;
+    });
+    CHECK(key != captured.keys.end());
+    if (key != captured.keys.end()) {
+        CHECK(key->text == "a");
+        CHECK((key->mods & libliui::core::modifier_ctrl) != 0);
+    }
+
+    CHECK(!captured.focus.empty());
+    if (!captured.focus.empty()) {
+        CHECK(std::ranges::find(captured.focus, true) != captured.focus.end());
+    }
+
+    const auto text_input = std::ranges::find_if(captured.text_inputs, [](const TextInputRecord &record) {
+        return record.commit == "你";
+    });
+    CHECK(text_input != captured.text_inputs.end());
+    if (text_input != captured.text_inputs.end()) {
+        CHECK(text_input->preedit == "ni");
+        CHECK(text_input->preedit_cursor == 2);
+        CHECK(text_input->delete_before == 1);
+    }
+
+#undef CHECK
+
+    libliui_core_window_destroy(legacy_window);
+    return failures == 0 ? 0 : 1;
+}

@@ -1,0 +1,109 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Modifier bit flags used by pointer and key events. */
+typedef enum libliui_core_modifier {
+    LIBLIUI_CORE_MODIFIER_SHIFT = 1u << 0,
+    LIBLIUI_CORE_MODIFIER_CTRL = 1u << 1,
+    LIBLIUI_CORE_MODIFIER_ALT = 1u << 2,
+    LIBLIUI_CORE_MODIFIER_SUPER = 1u << 3
+} libliui_core_modifier;
+
+typedef enum libliui_core_pointer_event_type {
+    LIBLIUI_CORE_POINTER_MOVE = 0,
+    LIBLIUI_CORE_POINTER_ENTER,
+    LIBLIUI_CORE_POINTER_LEAVE,
+    LIBLIUI_CORE_POINTER_PRESS,
+    LIBLIUI_CORE_POINTER_RELEASE,
+    LIBLIUI_CORE_POINTER_SCROLL
+} libliui_core_pointer_event_type;
+
+/* A pointer button. NONE is used for events other than press/release. */
+typedef enum libliui_core_pointer_button {
+    LIBLIUI_CORE_POINTER_BUTTON_NONE = 0,
+    LIBLIUI_CORE_POINTER_BUTTON_LEFT,
+    LIBLIUI_CORE_POINTER_BUTTON_RIGHT,
+    LIBLIUI_CORE_POINTER_BUTTON_MIDDLE,
+    LIBLIUI_CORE_POINTER_BUTTON_OTHER
+} libliui_core_pointer_button;
+
+/*
+ * Pointer event. x/y are logical pixels relative to the window content area,
+ * with y growing downward. For scroll events, scroll_x/scroll_y carry the
+ * scroll distance; wheel is true for mouse wheel notches. The event and all
+ * strings are valid only during the callback.
+ */
+typedef struct libliui_core_pointer_event {
+    uint32_t struct_size; /* sizeof(libliui_core_pointer_event) */
+    uint32_t type;        /* libliui_core_pointer_event_type */
+    uint32_t button;      /* libliui_core_pointer_button */
+    uint32_t mods;        /* libliui_core_modifier bits */
+    float x;
+    float y;
+    float scroll_x;
+    float scroll_y;
+    uint32_t time;        /* compositor timestamp in milliseconds */
+    bool wheel;
+    bool stop;            /* touchpad fingers lifted */
+} libliui_core_pointer_event;
+
+/*
+ * Key event. keysym is an xkbcommon keysym value. text is the UTF-8 text the
+ * key produces, or NULL/0 for control keys. The event and text are valid only
+ * during the callback.
+ */
+typedef struct libliui_core_key_event {
+    uint32_t struct_size; /* sizeof(libliui_core_key_event) */
+    uint32_t keysym;
+    uint32_t mods;        /* libliui_core_modifier bits */
+    uint32_t serial;
+    bool pressed;
+    bool repeat;
+    const char *text;
+    uint32_t text_length;
+} libliui_core_key_event;
+
+/*
+ * One text-input-v3 "done" batch from the input method. preedit replaces the
+ * previous preedit; commit bytes are inserted into the text. preedit_cursor is
+ * a byte offset within preedit, or -1 to hide the cursor. The event and strings
+ * are valid only during the callback.
+ */
+typedef struct libliui_core_text_input_event {
+    uint32_t struct_size; /* sizeof(libliui_core_text_input_event) */
+    int32_t preedit_cursor;
+    uint32_t delete_before;
+    uint32_t delete_after;
+    const char *preedit;
+    uint32_t preedit_length;
+    const char *commit;
+    uint32_t commit_length;
+} libliui_core_text_input_event;
+
+/*
+ * What the focused text field tells the input method. x/y/w/h is the caret box
+ * in logical pixels relative to the window content area; cursor and anchor are
+ * byte offsets into surrounding. Passing a NULL state disables text input.
+ */
+typedef struct libliui_core_text_input_state {
+    uint32_t struct_size; /* sizeof(libliui_core_text_input_state) */
+    bool enabled;
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    const char *surrounding;
+    uint32_t surrounding_length;
+    int32_t cursor;
+    int32_t anchor;
+} libliui_core_text_input_state;
+
+#ifdef __cplusplus
+}
+#endif

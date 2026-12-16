@@ -7,6 +7,8 @@
 #include <thread>
 #include <utility>
 
+#include <xkbcommon/xkbcommon-keysyms.h>
+
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 
@@ -125,6 +127,15 @@ int main(int argc, char **argv) {
                     draw_scene(canvas, size->width, size->height);
                 },
             .close = {},
+            .pointer = {},
+            .key =
+                [&application](const libliui::core::KeyEvent &event) {
+                    if (event.pressed && event.keysym == XKB_KEY_Escape) {
+                        (void)application->stop();
+                    }
+                },
+            .focus = {},
+            .text_input = {},
         };
         auto created = libliui::core::Window::create(
             *application,

@@ -139,6 +139,7 @@ libliui_core_window_create
 libliui_core_window_destroy
 libliui_core_window_request_frame
 libliui_core_window_set_title
+libliui_core_window_set_text_input
 libliui_core_canvas_get_size
 libliui_core_canvas_fill_rect
 libliui_core_canvas_draw_text
@@ -147,8 +148,16 @@ libliui_core_canvas_draw_text
 - Linux 共享库使用版本脚本只导出 `libliui_core_*` 符号；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
-  `struct_size`）；Window/Canvas 的 C++26 封装为 `libliui::core::Window` 与
-  `libliui::core::Canvas`，底层仍调用 C ABI；
+  `struct_size`）；Window/Canvas/输入事件的 C++26 封装为
+  `libliui::core::Window`、`Canvas`、`PointerEvent`、`KeyEvent`、
+  `TextInputEvent`，底层仍调用 C ABI；
+- `libliui_core_window_callbacks` 的帧/关闭回调是最小公共前缀，输入回调字段
+  只追加在后；库根据调用方的 `struct_size` 只读取已经存在的字段，旧调用方
+  使用原大小仍然有效；
+- `libliui_core_pointer_event`、`libliui_core_key_event`、
+  `libliui_core_text_input_event`、`libliui_core_text_input_state` 均以
+  `struct_size` 版本化；输入事件和其字符串只在回调期间有效，指针坐标相对
+  窗口内容区；
 - `libliui_result` 在编译期固定为 32 位；
 - 公开层的 headless 与 Wayland 后端均已接入，`sd-event` 是内部事件循环；
   无 Wayland 会话时创建应用返回 `LIBLIUI_RESULT_PLATFORM`；

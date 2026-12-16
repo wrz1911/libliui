@@ -65,6 +65,7 @@ int main(void) {
     window_desc.height = 480;
     CHECK(libliui_core_window_create(app, &window_desc, NULL, &window) == LIBLIUI_RESULT_UNSUPPORTED);
     CHECK(window == NULL);
+    CHECK(libliui_core_window_set_text_input(NULL, NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);
 
     marked = 0;
     CHECK(libliui_core_application_post(app, mark_task, &marked) == LIBLIUI_RESULT_OK);
