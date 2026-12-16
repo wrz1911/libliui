@@ -273,6 +273,34 @@ int main() {
            "almanac json C ABI");
     libliui_ui_calendar_almanac_json_destroy(raw_json);
 
+    const auto text = almanac_text(
+        SolarDateTime{.year = 2024, .month = 2, .day = 10,
+                      .hour = 0, .minute = 0, .second = 0});
+    expect(text.has_value(), "almanac text succeeds");
+    if (text) {
+        expect(text->starts_with(
+                   "公历：2024-02-10 00:00:00 星期六\n"),
+               "almanac text solar");
+        expect(text->find("农历：正月初一\n") != std::string::npos,
+               "almanac text lunar");
+        expect(text->find("四柱：") != std::string::npos &&
+                   text->find("年柱 甲辰") != std::string::npos,
+               "almanac text pillars");
+        expect(text->find("宜：") != std::string::npos &&
+                   text->find("忌：") != std::string::npos,
+               "almanac text recommend/avoid");
+        expect(text->find("彭祖百忌：") != std::string::npos,
+               "almanac text pengzu");
+    }
+    char *raw_text = nullptr;
+    std::uint32_t raw_text_length = 0;
+    expect(libliui_ui_calendar_almanac_text(
+               &raw_datetime, &raw_text, &raw_text_length) ==
+               LIBLIUI_RESULT_OK &&
+               raw_text != nullptr && raw_text_length > 0,
+           "almanac text C ABI");
+    libliui_ui_calendar_almanac_text_destroy(raw_text);
+
     std::vector<AlmanacDay> matches;
     const auto searched = search_almanac(
         SearchQuery{.start = SolarDateTime{.year = 2024, .month = 2, .day = 1},

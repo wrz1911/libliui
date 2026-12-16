@@ -456,6 +456,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   `almanac_json` 输出 datetime/黄历字段/列表，C ABI 分配并由 destroy 释放；
 - [x] 黄历范围搜索：`libliui_ui_calendar_search` 与 C++26 `search_almanac`
   在日期区间内对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调；
+- [x] 黄历中文文本导出：`libliui_ui_calendar_almanac_text` 与 C++26
+  `almanac_text` 输出多行中文标签，供应用层打印/导出；
 - [x] 公开主题五行文字色 token：WOOD/FIRE/EARTH/METAL/WATER 追加在 FILL
   之后；PillarStrip 每柱可选逐字 token（旧 struct_size 回退 text）；
 - [x] 公开 `examples/ui-calendar` 黄历/四柱 Wayland demo：月网格点击、

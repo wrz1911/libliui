@@ -194,6 +194,19 @@ LIBLIUI_UI_CALENDAR_API void
 libliui_ui_calendar_almanac_json_destroy(char *json);
 
 /*
+ * Serialize one day's almanac as printable UTF-8 text with Chinese labels.
+ * out_text is allocated by the module and must be released with
+ * libliui_ui_calendar_almanac_text_destroy.
+ */
+LIBLIUI_UI_CALENDAR_API libliui_result
+libliui_ui_calendar_almanac_text(
+    const libliui_ui_calendar_datetime *datetime,
+    char **out_text, uint32_t *out_length);
+
+LIBLIUI_UI_CALENDAR_API void
+libliui_ui_calendar_almanac_text_destroy(char *text);
+
+/*
  * Search inclusive [start, end] calendar dates at 00:00:00. query is a
  * non-empty UTF-8 substring matched ASCII-case-insensitively against the
  * almanac's calendar fields, stars, gods and recommend/avoid lists. The

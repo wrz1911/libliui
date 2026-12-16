@@ -1142,6 +1142,7 @@ ctest --preset calendar-static --output-on-failure   # 53/53
   干支/生肖/节气/建除/黄黑道/
   九星/胎神/六曜/二十八宿/月相/小六壬/冲煞/彭祖/宜忌/吉神凶神）；
   `almanac_json`/C ABI 输出 datetime、字段、推荐列表与截断标志；
+  `almanac_text`/C ABI 输出“公历/农历/四柱/宜忌/彭祖百忌”中文文本；
   `search_almanac`/C ABI 在 2024-02-01..15 搜索“春节”与倒序/空 query 拒绝；
   `compute_extra` provider 调用与无 provider 的 UNSUPPORTED；
 - `ui_calendar.wayland`/`ui_calendar.static_wayland`：Wayland 窗口中组合

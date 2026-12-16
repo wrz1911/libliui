@@ -241,6 +241,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-197 | 公开 UI SearchField 绘制子集：`libliui_ui_search_field_measure`/`draw` 与 C++26 `SearchFieldDesc`；搜索图标、value/placeholder、清除图标、hover/focus/disabled 与焦点描边；扩展 KWin 控件测试与 ABI 基线 | 完成搜索框绘制/测量；无编辑/清除/提交事件；其余公开控件仍待；A-22/B-17、B-134 |
 | B-198 | 公开 UI 控件画廊示例 `examples/ui-gallery`：组合公开控件子集并新增 `libliui_ui_gallery` target；KWin 虚拟会话验证 | 仅展示/视觉检查，无交互/测试注册；公开控件其余交互/无障碍语义仍待；A-22/B-17、B-134 |
 | B-199 | 公开 UI ScrollArea 绘制子集：`libliui_ui_scroll_area_measure`/`draw` 与 C++26 `ScrollAreaDesc`；内容回调、viewport 裁切、纵横 scrollbar、偏移钳制与嵌套使用；扩展 KWin 控件测试与 ABI 基线 | 完成滚动视口绘制/测量；无滚轮/拖拽/焦点/无障碍事件；其余公开控件仍待；A-22/B-17、B-134 |
+| B-200 | 黄历中文文本导出：`libliui_ui_calendar_almanac_text`/`_destroy` 与 C++26 `almanac_text`；中文标签多行文本覆盖日期/四柱/神煞/宜忌；扩展 ui_calendar ABI 与测试 | 完成可打印文本导出；无打印排版/设置；九宫八卦内置算法仍无；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

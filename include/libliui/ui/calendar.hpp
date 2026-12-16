@@ -450,6 +450,26 @@ almanac_json(const SolarDateTime &datetime) {
     return text;
 }
 
+inline std::expected<std::string, Error>
+almanac_text(const SolarDateTime &datetime) {
+    const libliui_ui_calendar_datetime public_datetime =
+        detail::make_calendar_datetime(datetime);
+    char *text = nullptr;
+    std::uint32_t length = 0;
+    const libliui_result result = libliui_ui_calendar_almanac_text(
+        &public_datetime, &text, &length);
+    if (result != LIBLIUI_RESULT_OK) {
+        libliui_ui_calendar_almanac_text_destroy(text);
+        return std::unexpected(make_error(result));
+    }
+    std::string output;
+    if (text != nullptr && length != 0) {
+        output.assign(text, length);
+    }
+    libliui_ui_calendar_almanac_text_destroy(text);
+    return output;
+}
+
 struct SearchQuery {
     SolarDateTime start;
     SolarDateTime end;

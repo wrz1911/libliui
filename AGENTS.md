@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：黄历中文文本导出：新增
+  `libliui_ui_calendar_almanac_text`/`_destroy` 与 C++26 `almanac_text`；
+  输出公历/农历/四柱/生肖/节气/九星/神煞/宜忌等中文标签多行文本；扩展
+  ui_calendar ABI 与测试、文档；不包含打印排版/设置。
 - 2026-12-17：黄历 JSON 导出：新增
   `libliui_ui_calendar_almanac_json`/`_destroy` 与 C++26 `almanac_json`；
   输出 datetime、黄历字符串/布尔字段、神煞/宜忌数组与 lists_truncated；

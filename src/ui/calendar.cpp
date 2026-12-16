@@ -367,6 +367,184 @@ void append_json_text_field(std::string &out, bool &first,
                              field_length(value));
 }
 
+template <std::size_t N>
+void append_text_field(std::string &out, const char *label,
+                       const char (&value)[N], bool newline = true) {
+    if (field_length(value) == 0) {
+        return;
+    }
+    out += label;
+    out += "：";
+    out.append(value, field_length(value));
+    if (newline) {
+        out.push_back('\n');
+    }
+}
+
+template <std::size_t N, std::size_t M>
+void append_text_list(std::string &out, const char *label,
+                      const char (&values)[N][M], std::uint32_t count) {
+    const std::uint32_t actual =
+        std::min<std::uint32_t>(count, static_cast<std::uint32_t>(N));
+    if (actual == 0) {
+        return;
+    }
+    out += label;
+    out += "：";
+    for (std::uint32_t i = 0; i < actual; ++i) {
+        if (i != 0) {
+            out += "、";
+        }
+        out.append(values[i], field_length(values[i]));
+    }
+    out.push_back('\n');
+}
+
+std::string build_almanac_text(
+    const libliui_ui_calendar_almanac_day &almanac) {
+    std::string out;
+    out.reserve(1024);
+    out += "公历：";
+    out.append(almanac.solar_text, field_length(almanac.solar_text));
+    if (field_length(almanac.weekday) != 0) {
+        out.push_back(' ');
+        out.append(almanac.weekday, field_length(almanac.weekday));
+    }
+    out.push_back('\n');
+    append_text_field(out, "农历", almanac.lunar_text);
+    out += "四柱：";
+    const auto append_pillar = [&](const char *label, const auto &value) {
+        if (field_length(value) == 0) {
+            return;
+        }
+        out += label;
+        out.push_back(' ');
+        out.append(value, field_length(value));
+        out += "  ";
+    };
+    append_pillar("年柱", almanac.year_ganzhi);
+    append_pillar("月柱", almanac.month_ganzhi);
+    append_pillar("日柱", almanac.day_ganzhi);
+    append_pillar("时柱", almanac.hour_ganzhi);
+    out.push_back('\n');
+    out += "生肖：";
+    out.append(almanac.zodiac, field_length(almanac.zodiac));
+    if (field_length(almanac.day_zodiac) != 0) {
+        out += "  日肖：";
+        out.append(almanac.day_zodiac, field_length(almanac.day_zodiac));
+    }
+    if (field_length(almanac.constellation) != 0) {
+        out += "  星座：";
+        out.append(almanac.constellation,
+                   field_length(almanac.constellation));
+    }
+    out.push_back('\n');
+    out += "节气：";
+    out.append(almanac.solar_term, field_length(almanac.solar_term));
+    if (almanac.solar_term_day) {
+        out += "（今日）";
+    }
+    if (field_length(almanac.duty) != 0) {
+        out += "  建除：";
+        out.append(almanac.duty, field_length(almanac.duty));
+    }
+    if (field_length(almanac.twelve_star) != 0) {
+        out += "  黄黑道：";
+        out.append(almanac.twelve_star,
+                   field_length(almanac.twelve_star));
+        if (field_length(almanac.ecliptic) != 0) {
+            out += "（";
+            out.append(almanac.ecliptic,
+                       field_length(almanac.ecliptic));
+            out += "）";
+        }
+    }
+    out.push_back('\n');
+    out += "九星：";
+    out.append(almanac.nine_star, field_length(almanac.nine_star));
+    if (field_length(almanac.nine_star_color) != 0) {
+        out += "（";
+        out.append(almanac.nine_star_color,
+                   field_length(almanac.nine_star_color));
+        out += "）";
+    }
+    if (field_length(almanac.nine_star_element) != 0) {
+        out += "  五行：";
+        out.append(almanac.nine_star_element,
+                   field_length(almanac.nine_star_element));
+    }
+    if (field_length(almanac.jupiter_direction) != 0) {
+        out += "  太岁方位：";
+        out.append(almanac.jupiter_direction,
+                   field_length(almanac.jupiter_direction));
+    }
+    out.push_back('\n');
+    out += "胎神：";
+    out.append(almanac.fetus, field_length(almanac.fetus));
+    if (field_length(almanac.six_star) != 0) {
+        out += "  六曜：";
+        out.append(almanac.six_star, field_length(almanac.six_star));
+    }
+    if (field_length(almanac.twenty_eight_star) != 0) {
+        out += "  二十八宿：";
+        out.append(almanac.twenty_eight_star,
+                   field_length(almanac.twenty_eight_star));
+    }
+    if (field_length(almanac.phase) != 0) {
+        out += "  月相：";
+        out.append(almanac.phase, field_length(almanac.phase));
+    }
+    if (field_length(almanac.minor_ren) != 0) {
+        out += "  小六壬：";
+        out.append(almanac.minor_ren,
+                   field_length(almanac.minor_ren));
+    }
+    out.push_back('\n');
+    append_text_field(out, "冲煞", almanac.clash);
+    std::string festivals;
+    if (field_length(almanac.lunar_festival) != 0) {
+        festivals.append(almanac.lunar_festival,
+                         field_length(almanac.lunar_festival));
+    }
+    if (field_length(almanac.solar_festival) != 0) {
+        if (!festivals.empty()) {
+            festivals += " / ";
+        }
+        festivals.append(almanac.solar_festival,
+                         field_length(almanac.solar_festival));
+    }
+    if (!festivals.empty()) {
+        out += "节日：";
+        out += festivals;
+        out.push_back('\n');
+    }
+    if (field_length(almanac.dog_day) != 0 ||
+        field_length(almanac.nine_day) != 0) {
+        out += "三伏/数九：";
+        if (field_length(almanac.dog_day) != 0) {
+            out.append(almanac.dog_day, field_length(almanac.dog_day));
+        }
+        if (field_length(almanac.nine_day) != 0) {
+            if (field_length(almanac.dog_day) != 0) {
+                out += " / ";
+            }
+            out.append(almanac.nine_day, field_length(almanac.nine_day));
+        }
+        out.push_back('\n');
+    }
+    append_text_field(out, "彭祖百忌", almanac.pengzu);
+    append_text_list(out, "吉神宜趋", almanac.good_gods,
+                     almanac.good_god_count);
+    append_text_list(out, "凶神宜忌", almanac.bad_gods,
+                     almanac.bad_god_count);
+    append_text_list(out, "宜", almanac.recommends, almanac.recommend_count);
+    append_text_list(out, "忌", almanac.avoids, almanac.avoid_count);
+    if (almanac.lists_truncated) {
+        out += "备注：列表已截断\n";
+    }
+    return out;
+}
+
 std::string build_almanac_json(
     const libliui_ui_calendar_almanac_day &almanac) {
     std::string out;
@@ -1189,6 +1367,50 @@ libliui_ui_calendar_almanac_json(
 extern "C" void
 libliui_ui_calendar_almanac_json_destroy(char *json) {
     std::free(json);
+}
+
+extern "C" libliui_result
+libliui_ui_calendar_almanac_text(
+    const libliui_ui_calendar_datetime *datetime, char **out_text,
+    std::uint32_t *out_length) {
+    if (!valid_datetime(datetime) || out_text == nullptr ||
+        out_length == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_text = nullptr;
+    *out_length = 0;
+    try {
+        libliui_ui_calendar_almanac_day almanac{};
+        almanac.struct_size = sizeof(almanac);
+        const libliui_result result =
+            libliui_ui_calendar_almanac(datetime, &almanac);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        const std::string text = build_almanac_text(almanac);
+        if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        auto *buffer =
+            static_cast<char *>(std::malloc(text.size() + 1));
+        if (buffer == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        std::memcpy(buffer, text.data(), text.size());
+        buffer[text.size()] = '\0';
+        *out_text = buffer;
+        *out_length = static_cast<std::uint32_t>(text.size());
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_ui_calendar_almanac_text_destroy(char *text) {
+    std::free(text);
 }
 
 extern "C" libliui_result

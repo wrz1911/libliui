@@ -513,6 +513,8 @@ libliui_core_canvas_draw_icon
   字符串/候选结构；所有字符串缓冲区由调用方提供或由模块填充；
 - `libliui_ui_calendar_almanac_json` 以 datetime 为输入，返回模块分配的
   UTF-8 JSON 与长度；必须以 `libliui_ui_calendar_almanac_json_destroy` 释放；
+- `libliui_ui_calendar_almanac_text` 以 datetime 为输入，返回模块分配的
+  多行中文 UTF-8 文本与长度；必须以 `almanac_text_destroy` 释放；
 - `libliui_ui_calendar_search_query` 以 `struct_size` 版本化，start/end 日期
   闭区间按 00:00:00 求黄历，query 非空；回调字符串借用，out_matches 可空，
   区间超过 36600 天拒绝；
