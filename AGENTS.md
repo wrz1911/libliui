@@ -722,6 +722,13 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：AT-SPI Text ScrollSubstringTo/ToPoint：桥接新增
+  `text_scroll_fd`/`TextScrollRequest`，校验 text_field/text_area、转换 UTF-8
+  字节范围，ToPoint 用 window/parent 坐标（screen 返回 false），队列交给
+  `Ui::request_text_scroll`；text_box 用 `selection_ranges` 调整
+  scroll_x、text_area 用 `edit_row` 调整 scroll_y，预览接入新 eventfd。
+  `test_atspi_bridge` 验证请求队列与坐标换算，`ui.accessibility` 验证
+  文本框/文本域滚动后几何移动。CTest 仍 dev 17 项、static 19 项。
 - 2026-12-17：UI 内部本地化基础：新增 `src/ui/detail/i18n/catalog.{hpp,cpp}`
   （`i18n::Locale` 环境优先级、BCP 47 归一与子标签回退；`i18n::Catalog`
   `[locale]` 消息目录载入/转义/错误行号；ICU MessageFormat 文本/复数/
@@ -988,6 +995,16 @@
   - ICU 78 中 `Locale::toLanguageTag<icu::UnicodeString>` 在本机探测时把
     字节直接塞进 UTF-16 产生乱码；改用 `toLanguageTag<std::string>` 再按
     UTF-8 输入构造 `Locale`。这个坑已记录，避免后续本地化代码重犯。
+- 补充（Round 77，AT-SPI Text 滚动语义）：
+  - GTK 的
+    [ScrollSubstringTo/ToPoint 讨论](https://gitlab.gnome.org/GNOME/gtk/-/work_items/1625#1)
+    指出 `ScrollSubstringToPoint` 常只按 start_offset 定位字符，并且 GTK3 的
+    [实现只接受 window 坐标](https://salsa.debian.org/hypra-team/gtk3/-/commit/1e23b0385c833dda90ee4e1c43276a9d9356d8e7)；
+    本项目的 Text 桥接只解析 window/parent 坐标，screen 坐标返回 false，
+    与 Wayland 没有全局窗口位置的事实一致。
+  - AT-SPI 文档确认 ToPoint 的坐标类型可以是 screen/window/parent：
+    [Atspi.Text.scroll_substring_to_point](https://valadoc.org/atspi-2/Atspi.Text.scroll_substring_to_point.html#1)；
+    本项目保留 parent 换算，不承诺 screen。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

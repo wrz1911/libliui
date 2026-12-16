@@ -55,6 +55,16 @@ struct TextSelectionRequest {
     std::size_t anchor = 0;
 };
 
+struct TextScrollRequest {
+    std::uint64_t id = 0;
+    std::size_t start = 0; // UTF-8 byte offsets into the node text
+    std::size_t end = 0;
+    std::uint32_t type = 0; // AtspiScrollType values for non-point requests
+    bool to_point = false;
+    std::int32_t x = 0; // target point in window coordinates for to_point
+    std::int32_t y = 0;
+};
+
 // Publishes an accessibility snapshot on the AT-SPI accessibility bus.
 // The D-Bus event loop runs on a private thread; update() may be called from
 // the UI thread with the latest flat node snapshot. The bridge exposes the
@@ -84,6 +94,8 @@ public:
     std::vector<ValueRequest> take_value_requests();
     // Returns and drains text caret/selection requests queued by AT-SPI Text.
     std::vector<TextSelectionRequest> take_text_selection_requests();
+    // Returns and drains text scroll requests queued by AT-SPI Text.
+    std::vector<TextScrollRequest> take_text_scroll_requests();
     // Pollable eventfd; readable while activation requests are queued.
     int activation_fd() const {
         return activation_fd_;
@@ -95,6 +107,10 @@ public:
     // Pollable eventfd; readable while text selection requests are queued.
     int text_selection_fd() const {
         return text_selection_fd_;
+    }
+    // Pollable eventfd; readable while text scroll requests are queued.
+    int text_scroll_fd() const {
+        return text_scroll_fd_;
     }
 
     bool running() const {
@@ -121,6 +137,7 @@ private:
     int activation_fd_ = -1;
     int value_fd_ = -1;
     int text_selection_fd_ = -1;
+    int text_scroll_fd_ = -1;
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> registered_{false};
@@ -139,6 +156,8 @@ private:
     std::vector<ValueRequest> pending_values_;
     std::mutex text_selection_mutex_;
     std::vector<TextSelectionRequest> pending_text_selections_;
+    std::mutex text_scroll_mutex_;
+    std::vector<TextScrollRequest> pending_text_scrolls_;
     bool cache_ready_sent_ = false;
 };
 

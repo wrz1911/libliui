@@ -76,6 +76,26 @@ namespace libliui::ui {
         uint32_t mods = 0;
     };
 
+    enum class TextScrollType : uint8_t {
+        top_left = 0,
+        bottom_right = 1,
+        top_edge = 2,
+        bottom_edge = 3,
+        left_edge = 4,
+        right_edge = 5,
+        anywhere = 6,
+    };
+
+    struct TextScroll {
+        Id id = 0;
+        std::size_t start = 0; // UTF-8 byte offsets into the node text
+        std::size_t end = 0;
+        TextScrollType type = TextScrollType::anywhere;
+        bool to_point = false;
+        float x = 0; // target point in window coordinates (to_point)
+        float y = 0;
+    };
+
     // Everything that happened since the previous frame, in window geometry coordinates.
     struct FrameInput {
         float x = -1, y = -1;
@@ -382,6 +402,20 @@ namespace libliui::ui {
         void request_text_selection(Id id, std::size_t caret, std::size_t anchor) {
             if (id != 0) {
                 requested_text_selections_.push_back({id, caret, anchor});
+                redraw_ = true;
+            }
+        }
+        // Queue an AT-SPI Text scroll request for the next frame. The matching
+        // text box or text area applies it after its normal focus scrolling.
+        void request_text_scroll(Id id, std::size_t start, std::size_t end,
+                                 bool to_point, TextScrollType type,
+                                 float x = 0, float y = 0) {
+            if (id != 0) {
+                if (start > end) {
+                    std::swap(start, end);
+                }
+                requested_text_scrolls_.push_back(
+                    TextScroll{id, start, end, type, to_point, x, y});
                 redraw_ = true;
             }
         }
@@ -705,6 +739,9 @@ namespace libliui::ui {
         std::vector<TextSelection> requested_text_selections_;
         std::vector<TextSelection> frame_text_selections_;
         void apply_text_selection_request(Id id, std::string_view text, TextEdit &edit);
+        std::vector<TextScroll> requested_text_scrolls_;
+        std::vector<TextScroll> frame_text_scrolls_;
+        std::optional<TextScroll> take_text_scroll(Id id);
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();

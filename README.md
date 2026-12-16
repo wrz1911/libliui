@@ -184,8 +184,8 @@
   （DoAction 转为 Ui 激活请求）；滑块节点声明 Value 接口，CurrentValue
   写入经 value_fd 队列到 `Ui::request_value`；Description/HelpText 属性与
   accessible-description/help-text 事件已接入，按钮 tip 可作为描述、文本框
-  shortcut 可作为帮助文本；Text 查询与光标/选区修改队列已接入（Scroll
-  返回 false）；应用还导出 Cache 接口（GetItems、
+  shortcut 可作为帮助文本；Text 查询、光标/选区修改队列与
+  ScrollSubstringTo/ToPoint 滚动队列均已接入；应用还导出 Cache 接口（GetItems、
   AddAccessible/RemoveAccessible、Ready，状态为两个 uint32 位掩码字），
   libatspi 客户端可枚举并遍历树；Text 字符/范围/点几何使用实际排版矩形；
   GetBoundedRanges 使用相同几何；隐藏/截断和 IME preedit 几何均已映射到
@@ -279,7 +279,7 @@ C++ 运行时和链接器语言。完整边界、许可证判断和消费方式�
 没有可用 accessibility bus 时打印 `atspi unavailable` 并继续运行。当前只
 发布可查询语义树、Component 信息、焦点/状态/子节点/属性变化事件和 Action
 接口，以及滑块节点的 Value 接口（CurrentValue 写入队列到下帧）；Text 接口
-提供只读查询与光标/选区修改队列（ScrollSubstring* 未实现）；另导出
+提供只读查询、光标/选区修改与 ScrollSubstringTo/ToPoint 滚动队列；另导出
 Cache GetItems/增量信号，供 libatspi 屏幕阅读器客户端批量同步树。
 
 当前唯一验收环境是 Arch Linux rolling + Clang 23+ + C++26 + libstdc++ +

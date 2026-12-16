@@ -504,7 +504,13 @@ SetCaretOffset、SetSelection、AddSelection（已有选区时拒绝；无选区
 RemoveSelection 的布尔结果与队列中的 UTF-8 caret/anchor；label 的
 SetCaretOffset 返回 false。另在 `ui.accessibility` 中对文本框调用
 `Ui::request_text_selection(3,1)`，下一帧节点 caret=3、anchor=1，验证 Ui
-侧队列消费。Text 几何测试给 label 设置 5 个合成 `text_rects`，验证
+侧队列消费；调用 `ScrollSubstringTo(0,2,LEFT_EDGE)` 与
+`ScrollSubstringToPoint(1,2,WINDOW,50,60)` 后队列分别得到 start/end
+UTF-8 字节范围与 to_point 目标点；父节点坐标目标点会换算到窗口坐标，
+screen 坐标与未知 scroll type 不排队；另在
+`ui.accessibility` 中验证文本滚动请求使 text_box 的字符盒水平移动、使
+text_area 的字符盒垂直移动。Text 几何测试给 label 设置 5 个合成
+`text_rects`，验证
 GetCharacterExtents(1) = x10/y0/w10/h20、GetRangeExtents(1,3) =
 x10/y0/w20/h20、GetOffsetAtPoint(25,10) = 2；`ui.accessibility` 另检查
 label "Static label"、text_box "Ada"、text_area "Line one" 与 label_block

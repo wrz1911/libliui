@@ -167,7 +167,7 @@
   accessible-description/help-text string PropertyChange；带 label+tooltip
   的按钮将 tooltip 作为描述，文本框将 shortcut 作为 help text；
 - [x] AT-SPI Text 只读查询接口：Text 属性与文本/字符/选区查询，空属性；
-  Scroll 方法返回 false（初版几何近似，后由 text_rects 精确化）；
+  初版 Scroll 方法返回 false（后续接入滚动请求；几何后由 text_rects 精确化）；
   补充标签、文本域 UTF-8 选区测试；
 - [x] AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/
   RemoveSelection 经 text_selection_fd → `Ui::request_text_selection`
@@ -185,6 +185,9 @@
   隐藏字符的 extents 返回空盒，不回退整块近似；
 - [x] AT-SPI Text 预编辑几何：text_box/text_area 用含 preedit 的 rendered
   文本排版并把 rendered 码点映射回节点文本，preedit-only 码点无盒；
+- [x] AT-SPI Text ScrollSubstringTo/ToPoint：text_scroll_fd 队列到
+  `Ui::request_text_scroll`，text_box 水平、text_area 垂直滚动；ToPoint
+  换算目标点，仅滚文本控件内部；
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；

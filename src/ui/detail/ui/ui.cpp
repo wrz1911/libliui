@@ -162,6 +162,19 @@ namespace libliui::ui {
         redraw_ = true;
     }
 
+    std::optional<TextScroll> Ui::take_text_scroll(Id id) {
+        const auto it = std::ranges::find_if(
+            frame_text_scrolls_, [&](const TextScroll &request) {
+                return request.id == id;
+            });
+        if (it == frame_text_scrolls_.end()) {
+            return std::nullopt;
+        }
+        TextScroll result = *it;
+        frame_text_scrolls_.erase(it);
+        return result;
+    }
+
     void Ui::accessibility_text_geometry(
         std::string_view text, const TextStyle &style,
         std::span<const TextGeometryLine> lines,
@@ -818,6 +831,8 @@ namespace libliui::ui {
         requested_values_.clear();
         frame_text_selections_ = std::move(requested_text_selections_);
         requested_text_selections_.clear();
+        frame_text_scrolls_ = std::move(requested_text_scrolls_);
+        requested_text_scrolls_.clear();
         pressed_id_ = 0;
         had_press_ = std::ranges::any_of(in_->actions, [](const PointerAction &a) {
             return a.press && a.button == BTN_LEFT;

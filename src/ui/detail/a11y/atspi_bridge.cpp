@@ -2451,6 +2451,18 @@ struct AtspiBridgeOps {
         }
     }
 
+    static void queue_text_scroll(AtspiBridge &bridge,
+                                  TextScrollRequest request) {
+        {
+            std::lock_guard lock(bridge.text_scroll_mutex_);
+            bridge.pending_text_scrolls_.push_back(std::move(request));
+        }
+        if (bridge.text_scroll_fd_ >= 0) {
+            const std::uint64_t one = 1;
+            (void)::write(bridge.text_scroll_fd_, &one, sizeof(one));
+        }
+    }
+
     static int text_add_selection(sd_bus_message *call, void *userdata,
                                   sd_bus_error *error) {
         auto *bridge = static_cast<AtspiBridge *>(userdata);
@@ -2705,8 +2717,9 @@ struct AtspiBridgeOps {
         });
     }
 
-    static int text_scroll_substring_to(sd_bus_message *call, void *,
+    static int text_scroll_substring_to(sd_bus_message *call, void *userdata,
                                         sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
         std::int32_t start = 0;
         std::int32_t end = 0;
         std::uint32_t type = 0;
@@ -2714,14 +2727,38 @@ struct AtspiBridgeOps {
         if (r < 0) {
             return r;
         }
-        (void)start;
-        (void)end;
-        (void)type;
-        return reply_bool(call, false);
+        if (type > 6) {
+            return reply_bool(call, false);
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        if (entry.id == 0 ||
+            (entry.role != AccessibleRole::text_field &&
+             entry.role != AccessibleRole::text_area)) {
+            return reply_bool(call, false);
+        }
+        const TextCodePoints text = decode_text(accessible_text(entry));
+        std::size_t first = text_byte_offset(text, start);
+        std::size_t last = text_byte_offset(text, end);
+        if (first > last) {
+            std::swap(first, last);
+        }
+        queue_text_scroll(*bridge, TextScrollRequest{
+                                       .id = entry.id,
+                                       .start = first,
+                                       .end = last,
+                                       .type = type,
+                                   });
+        return reply_bool(call, true);
     }
 
-    static int text_scroll_substring_to_point(sd_bus_message *call, void *,
-                                              sd_bus_error *) {
+    static int text_scroll_substring_to_point(sd_bus_message *call,
+                                              void *userdata, sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
         std::int32_t start = 0;
         std::int32_t end = 0;
         std::uint32_t coord_type = 0;
@@ -2732,12 +2769,39 @@ struct AtspiBridgeOps {
         if (r < 0) {
             return r;
         }
-        (void)start;
-        (void)end;
-        (void)coord_type;
-        (void)x;
-        (void)y;
-        return reply_bool(call, false);
+        // Screen coordinates need a global window position, which Wayland does
+        // not expose. Window and parent coordinates are fully resolvable here.
+        if (coord_type != 1 && coord_type != 2) {
+            return reply_bool(call, false);
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto node = text_node(*bridge, call, snapshot);
+        if (!node) {
+            return -ENOENT;
+        }
+        const AccessibleNode &entry = snapshot->nodes[*node];
+        if (entry.id == 0 ||
+            (entry.role != AccessibleRole::text_field &&
+             entry.role != AccessibleRole::text_area)) {
+            return reply_bool(call, false);
+        }
+        const TextCodePoints text = decode_text(accessible_text(entry));
+        std::size_t first = text_byte_offset(text, start);
+        std::size_t last = text_byte_offset(text, end);
+        if (first > last) {
+            std::swap(first, last);
+        }
+        const auto point =
+            point_in_window(*snapshot, *node, x, y, coord_type);
+        queue_text_scroll(*bridge, TextScrollRequest{
+                                       .id = entry.id,
+                                       .start = first,
+                                       .end = last,
+                                       .to_point = true,
+                                       .x = point.first,
+                                       .y = point.second,
+                                   });
+        return reply_bool(call, true);
     }
 
     static int cache_version(sd_bus *, const char *, const char *, const char *,
@@ -3163,6 +3227,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         std::lock_guard lock(text_selection_mutex_);
         pending_text_selections_.clear();
     }
+    {
+        std::lock_guard lock(text_scroll_mutex_);
+        pending_text_scrolls_.clear();
+    }
     cache_ready_sent_ = false;
     auto fail = [&](const std::string &message) {
         if (error != nullptr) {
@@ -3183,6 +3251,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         if (text_selection_fd_ >= 0) {
             ::close(text_selection_fd_);
             text_selection_fd_ = -1;
+        }
+        if (text_scroll_fd_ >= 0) {
+            ::close(text_scroll_fd_);
+            text_scroll_fd_ = -1;
         }
         if (event_ != nullptr) {
             sd_event_unref(event_);
@@ -3316,6 +3388,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
     if (text_selection_fd_ < 0) {
         return fail("cannot create accessibility text selection fd");
     }
+    text_scroll_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (text_scroll_fd_ < 0) {
+        return fail("cannot create accessibility text scroll fd");
+    }
 
     sd_bus_message *embed = nullptr;
     if ((r = sd_bus_message_new_method_call(
@@ -3369,6 +3445,10 @@ void AtspiBridge::stop() {
         std::lock_guard lock(text_selection_mutex_);
         pending_text_selections_.clear();
     }
+    {
+        std::lock_guard lock(text_scroll_mutex_);
+        pending_text_scrolls_.clear();
+    }
     cache_ready_sent_ = false;
     wake_source_ = nullptr;
     if (bus_ != nullptr) {
@@ -3394,6 +3474,10 @@ void AtspiBridge::stop() {
     if (text_selection_fd_ >= 0) {
         ::close(text_selection_fd_);
         text_selection_fd_ = -1;
+    }
+    if (text_scroll_fd_ >= 0) {
+        ::close(text_scroll_fd_);
+        text_scroll_fd_ = -1;
     }
 }
 
@@ -3426,6 +3510,17 @@ std::vector<TextSelectionRequest> AtspiBridge::take_text_selection_requests() {
     if (text_selection_fd_ >= 0) {
         std::uint64_t value = 0;
         (void)::read(text_selection_fd_, &value, sizeof(value));
+    }
+    return result;
+}
+
+std::vector<TextScrollRequest> AtspiBridge::take_text_scroll_requests() {
+    std::lock_guard lock(text_scroll_mutex_);
+    std::vector<TextScrollRequest> result;
+    result.swap(pending_text_scrolls_);
+    if (text_scroll_fd_ >= 0) {
+        std::uint64_t value = 0;
+        (void)::read(text_scroll_fd_, &value, sizeof(value));
     }
     return result;
 }

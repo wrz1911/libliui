@@ -299,6 +299,63 @@ bool text_call_bool(sd_bus *bus, const char *destination, const char *path,
     return ok;
 }
 
+bool text_call_scroll_to(sd_bus *bus, const char *destination, const char *path,
+                         std::int32_t start, std::int32_t end, std::uint32_t type) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *message = nullptr;
+    int r = sd_bus_message_new_method_call(bus, &message, destination, path,
+                                           "org.a11y.atspi.Text",
+                                           "ScrollSubstringTo");
+    if (r >= 0) {
+        r = sd_bus_message_append(message, "iiu", start, end, type);
+    }
+    sd_bus_message *reply = nullptr;
+    if (r >= 0) {
+        r = sd_bus_call(bus, message, 0, &error, &reply);
+    }
+    std::int32_t value = 0;
+    const bool ok =
+        r >= 0 && sd_bus_message_read(reply, "b", &value) >= 0 && value != 0;
+    if (message != nullptr) {
+        sd_bus_message_unref(message);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return ok;
+}
+
+bool text_call_scroll_to_point(sd_bus *bus, const char *destination,
+                               const char *path, std::int32_t start,
+                               std::int32_t end, std::uint32_t coord_type,
+                               std::int32_t x, std::int32_t y) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *message = nullptr;
+    int r = sd_bus_message_new_method_call(bus, &message, destination, path,
+                                           "org.a11y.atspi.Text",
+                                           "ScrollSubstringToPoint");
+    if (r >= 0) {
+        r = sd_bus_message_append(message, "iiuii", start, end, coord_type, x,
+                                  y);
+    }
+    sd_bus_message *reply = nullptr;
+    if (r >= 0) {
+        r = sd_bus_call(bus, message, 0, &error, &reply);
+    }
+    std::int32_t value = 0;
+    const bool ok =
+        r >= 0 && sd_bus_message_read(reply, "b", &value) >= 0 && value != 0;
+    if (message != nullptr) {
+        sd_bus_message_unref(message);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return ok;
+}
+
 std::string property_parent(sd_bus *bus, const char *destination, const char *path,
                             bool *ok) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
@@ -1818,6 +1875,46 @@ int main() {
                       text_requests[2].caret == 5 &&
                       text_requests[2].anchor == 5,
                   "Text setters queue UTF-8 caret and selection requests");
+            check(text_call_scroll_to(client, destination, text_path.c_str(), 0,
+                                      2, 4),
+                  "text field accepts ScrollSubstringTo");
+            check(text_call_scroll_to_point(client, destination,
+                                            text_path.c_str(), 1, 2, 1, 50,
+                                            60),
+                  "text field accepts ScrollSubstringToPoint");
+            check(text_call_scroll_to_point(client, destination,
+                                            text_path.c_str(), 1, 2, 2, 50,
+                                            60),
+                  "text field accepts parent-relative ScrollSubstringToPoint");
+            check(!text_call_scroll_to_point(client, destination,
+                                             text_path.c_str(), 1, 2, 0, 0, 0),
+                  "ScrollSubstringToPoint rejects screen coordinates");
+            std::vector<a11y::TextScrollRequest> scroll_requests =
+                bridge.take_text_scroll_requests();
+            check(scroll_requests.size() == 3 &&
+                      scroll_requests[0].id == 106 &&
+                      scroll_requests[0].start == 0 &&
+                      scroll_requests[0].end == 5 &&
+                      scroll_requests[0].type == 4 &&
+                      !scroll_requests[0].to_point &&
+                      scroll_requests[1].id == 106 &&
+                      scroll_requests[1].start == 1 &&
+                      scroll_requests[1].end == 5 &&
+                      scroll_requests[1].to_point &&
+                      scroll_requests[1].x == 50 &&
+                      scroll_requests[1].y == 60 &&
+                      scroll_requests[2].id == 106 &&
+                      scroll_requests[2].start == 1 &&
+                      scroll_requests[2].end == 5 &&
+                      scroll_requests[2].to_point &&
+                      scroll_requests[2].x == 90 &&
+                      scroll_requests[2].y == 100,
+                  "Text scroll methods queue UTF-8 ranges and target points");
+            check(!text_call_scroll_to(client, destination, text_path.c_str(),
+                                       0, 2, 9),
+                  "ScrollSubstringTo rejects an unknown scroll type");
+            check(bridge.take_text_scroll_requests().empty(),
+                  "invalid scroll types do not queue requests");
 
             auto nodes10 = nodes9;
             for (AccessibleNode &node : nodes10) {

@@ -423,6 +423,77 @@ int main() {
               selection_node->text_rects.size() == 3,
           "requested text selection applies to the text box on the next frame");
 
+    Ui text_scroll_ui;
+    FrameInput text_scroll_input;
+    text_scroll_ui.set_accessibility_enabled(true);
+    std::string scroll_text = "abcdefghij";
+    Id scroll_box = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    text_scroll_ui.begin(painter, theme, 400.0f, 300.0f, 0.0,
+                         text_scroll_input);
+    scroll_box = text_scroll_ui.id("a11y-scroll-box");
+    (void)text_scroll_ui.text_box(scroll_box, Rect{0, 0, 120, 40},
+                                  scroll_text, "Scroll");
+    text_scroll_ui.end();
+    const auto *before_scroll =
+        node_by_id(text_scroll_ui.accessibility(), scroll_box,
+                   AccessibleRole::text_field);
+    const float scroll_x_before =
+        before_scroll != nullptr && before_scroll->text_rects.size() == 10
+            ? before_scroll->text_rects[8].x
+            : 0.0f;
+    text_scroll_ui.request_text_scroll(scroll_box, 8, 10, false,
+                                       TextScrollType::left_edge);
+    painter.begin(1.0f, 0.0f, 0.0f);
+    text_scroll_ui.begin(painter, theme, 400.0f, 300.0f, 1.0 / 60.0,
+                         text_scroll_input);
+    (void)text_scroll_ui.text_box(scroll_box, Rect{0, 0, 120, 40},
+                                  scroll_text, "Scroll");
+    text_scroll_ui.end();
+    const auto *after_scroll =
+        node_by_id(text_scroll_ui.accessibility(), scroll_box,
+                   AccessibleRole::text_field);
+    check(before_scroll != nullptr && after_scroll != nullptr &&
+              after_scroll->text_rects.size() == 10 &&
+              after_scroll->text_rects[8].x < scroll_x_before,
+          "AT-SPI text scroll request moves the text box viewport");
+
+    Ui area_scroll_ui;
+    FrameInput area_scroll_input;
+    area_scroll_ui.set_accessibility_enabled(true);
+    std::string area_scroll_text = "one\ntwo\nthree\nfour";
+    Id area_scroll_box = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    area_scroll_ui.begin(painter, theme, 400.0f, 300.0f, 0.0,
+                         area_scroll_input);
+    area_scroll_box = area_scroll_ui.id("a11y-area-scroll-box");
+    area_scroll_ui.text_area(area_scroll_box, Rect{0, 0, 200, 50},
+                             area_scroll_text, "Scroll", false);
+    area_scroll_ui.end();
+    const auto *before_area_scroll = node_by_id(
+        area_scroll_ui.accessibility(), area_scroll_box,
+        AccessibleRole::text_area);
+    const float area_scroll_y_before =
+        before_area_scroll != nullptr &&
+                before_area_scroll->text_rects.size() == 18
+            ? before_area_scroll->text_rects[8].y
+            : 0.0f;
+    area_scroll_ui.request_text_scroll(area_scroll_box, 8, 13, false,
+                                       TextScrollType::top_edge);
+    painter.begin(1.0f, 0.0f, 0.0f);
+    area_scroll_ui.begin(painter, theme, 400.0f, 300.0f, 1.0 / 60.0,
+                         area_scroll_input);
+    area_scroll_ui.text_area(area_scroll_box, Rect{0, 0, 200, 50},
+                             area_scroll_text, "Scroll", false);
+    area_scroll_ui.end();
+    const auto *after_area_scroll = node_by_id(
+        area_scroll_ui.accessibility(), area_scroll_box,
+        AccessibleRole::text_area);
+    check(before_area_scroll != nullptr && after_area_scroll != nullptr &&
+              after_area_scroll->text_rects.size() == 18 &&
+              after_area_scroll->text_rects[8].y < area_scroll_y_before,
+          "AT-SPI text scroll request moves the text area viewport");
+
     Ui preedit_ui;
     FrameInput preedit_input;
     preedit_ui.set_accessibility_enabled(true);

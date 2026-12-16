@@ -422,6 +422,17 @@ int main(int argc, char **argv) {
                 }
                 schedule_render();
             });
+            loop.watch(atspi->text_scroll_fd(), EPOLLIN, [&](uint32_t) {
+                for (const auto &request : atspi->take_text_scroll_requests()) {
+                    ui.request_text_scroll(
+                        static_cast<Id>(request.id), request.start,
+                        request.end, request.to_point,
+                        static_cast<ui::TextScrollType>(request.type),
+                        static_cast<float>(request.x),
+                        static_cast<float>(request.y));
+                }
+                schedule_render();
+            });
         }
 
         std::unique_ptr<system::AppearanceWatcher> appearance_watcher =

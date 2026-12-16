@@ -427,10 +427,13 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   label 与 tip 同时存在时把 tip 作为描述，文本框把 shortcut 作为 help text；
    Text 查询接口提供 CharacterCount/CaretOffset、GetText、
   GetCharacterAtOffset、GetStringAtOffset、GetTextBefore/At/AfterOffset、
-  GetNSelections/GetSelection 与空属性；Text 光标/选区修改经
+   GetNSelections/GetSelection 与空属性；Text 光标/选区修改经
   text_selection_fd 队列交给 `Ui::request_text_selection`，下一帧应用到
-  文本框/文本域，ScrollSubstring* 返回 false；没有 text_rects 时几何回退到
-  节点矩形近似；
+  文本框/文本域；Text ScrollSubstringTo/ToPoint 经 `text_scroll_fd` 队列到
+  `Ui::request_text_scroll`，下一帧由 text_box 调整水平滚动、text_area
+  调整垂直滚动；ToPoint 支持窗口与父节点坐标，screen 坐标因缺少全局窗口
+  位置返回 false；只作用于文本控件内部，不滚动外层容器；没有 text_rects
+  时几何回退到节点矩形近似；
   应用还导出 `/org/a11y/atspi/cache`（version 2）：GetItems 批量返回节点项，
   快照增删发 AddAccessible/RemoveAccessible，首次快照发 Ready；
   Accessible.GetState 与 Cache 项状态使用两个 uint32 位掩码字；libatspi

@@ -420,8 +420,10 @@ namespace libliui::ui {
         EditBox &box = edits_[id];
         box.seen = frame_;
         box.edit.clamp(text);
+        std::optional<TextScroll> scroll_request;
         if (!disabled) {
             apply_text_selection_request(id, text, box.edit);
+            scroll_request = take_text_scroll(id);
         }
         TextStyle st = t.style(type::label, t.text);
         const float pad = t.field_pad_x;
@@ -520,6 +522,38 @@ namespace libliui::ui {
         auto x_of = [&](size_t b, CaretAffinity affinity) {
             return text_caret::x_at(sh, shown, b, affinity, &p_->fonts()) * st.size;
         };
+        auto rendered_start = [&](std::size_t raw) {
+            raw = std::min(raw, text.size());
+            if (secret) {
+                return to_shown(raw);
+            }
+            if (cv.pre_end > cv.pre_begin && raw >= cv.pre_begin) {
+                raw += cv.pre_end - cv.pre_begin;
+            }
+            return raw;
+        };
+        auto rendered_end = [&](std::size_t raw) {
+            raw = std::min(raw, text.size());
+            if (secret) {
+                return to_shown(raw);
+            }
+            if (cv.pre_end > cv.pre_begin && raw > cv.pre_begin) {
+                raw += cv.pre_end - cv.pre_begin;
+            }
+            return raw;
+        };
+        float scroll_left = 0.0f, scroll_right = 0.0f;
+        if (scroll_request) {
+            const std::size_t first = rendered_start(scroll_request->start);
+            const std::size_t last = rendered_end(scroll_request->end);
+            const auto ranges = text_caret::selection_ranges(sh, shown, first, last);
+            if (!ranges.empty()) {
+                scroll_left = ranges.front().first;
+                scroll_right = ranges.back().second;
+            } else {
+                scroll_left = scroll_right = x_of(first, CaretAffinity::next);
+            }
+        }
         float text_w = sh.width * st.size;
         if (focused) {
             float cx = x_of(caret, caret_affinity);
@@ -528,6 +562,33 @@ namespace libliui::ui {
             }
             if (cx < box.scroll_x) {
                 box.scroll_x = cx;
+            }
+        }
+        if (scroll_request) {
+            const float left = scroll_left * st.size;
+            const float right = scroll_right * st.size;
+            if (scroll_request->to_point) {
+                box.scroll_x = inner.x + left - scroll_request->x;
+            } else {
+                switch (scroll_request->type) {
+                    case TextScrollType::top_left:
+                    case TextScrollType::left_edge:
+                        box.scroll_x = left;
+                        break;
+                    case TextScrollType::bottom_right:
+                    case TextScrollType::right_edge:
+                        box.scroll_x = right - inner.w + 2;
+                        break;
+                    case TextScrollType::top_edge:
+                    case TextScrollType::bottom_edge:
+                    case TextScrollType::anywhere:
+                        if (left < box.scroll_x) {
+                            box.scroll_x = left;
+                        } else if (right - box.scroll_x > inner.w - 2) {
+                            box.scroll_x = right - inner.w + 2;
+                        }
+                        break;
+                }
             }
         }
         box.scroll_x = std::clamp(box.scroll_x, 0.f, std::max(0.f, text_w - inner.w + 2));
@@ -626,8 +687,10 @@ namespace libliui::ui {
         EditBox &box = edits_[id];
         box.seen = frame_;
         box.edit.clamp(text);
+        std::optional<TextScroll> scroll_request;
         if (!disabled) {
             apply_text_selection_request(id, text, box.edit);
+            scroll_request = take_text_scroll(id);
         }
         TextStyle st = t.style(type::body, t.text);
         const float line_h = std::round(st.size * t.area_line_ratio);
@@ -704,6 +767,20 @@ namespace libliui::ui {
         const size_t caret = cv.caret, pre_begin = cv.pre_begin, pre_end = cv.pre_end;
         const bool show_caret = cv.show_caret;
         const auto &lines = edit_lines(box, shown, st.size, inner.w);
+        auto rendered_start = [&](std::size_t raw) {
+            raw = std::min(raw, text.size());
+            if (pre_end > pre_begin && raw >= pre_begin) {
+                raw += pre_end - pre_begin;
+            }
+            return raw;
+        };
+        auto rendered_end = [&](std::size_t raw) {
+            raw = std::min(raw, text.size());
+            if (pre_end > pre_begin && raw > pre_begin) {
+                raw += pre_end - pre_begin;
+            }
+            return raw;
+        };
         size_t caret_row = edit_row(lines, caret, box.line_end);
         float caret_top = static_cast<float>(caret_row) * line_h;
         float max_scroll = std::max(0.f, static_cast<float>(lines.size()) * line_h - inner.h);
@@ -718,6 +795,37 @@ namespace libliui::ui {
             box.scroll_y += in_->scroll_y;
             in_->scroll_y = 0;
             consumed_ = true;
+        }
+        if (scroll_request) {
+            const size_t first = rendered_start(scroll_request->start);
+            const size_t last = rendered_end(scroll_request->end);
+            const size_t start_row = edit_row(lines, first, false);
+            const size_t end_row = edit_row(lines, last, true);
+            const float top = static_cast<float>(start_row) * line_h;
+            const float bottom = static_cast<float>(end_row + 1) * line_h;
+            if (scroll_request->to_point) {
+                box.scroll_y = top - (scroll_request->y - inner.y);
+            } else {
+                switch (scroll_request->type) {
+                    case TextScrollType::top_left:
+                    case TextScrollType::top_edge:
+                        box.scroll_y = top;
+                        break;
+                    case TextScrollType::bottom_right:
+                    case TextScrollType::bottom_edge:
+                        box.scroll_y = bottom - inner.h;
+                        break;
+                    case TextScrollType::left_edge:
+                    case TextScrollType::right_edge:
+                    case TextScrollType::anywhere:
+                        if (top < box.scroll_y) {
+                            box.scroll_y = top;
+                        } else if (bottom > box.scroll_y + inner.h) {
+                            box.scroll_y = bottom - inner.h;
+                        }
+                        break;
+                }
+            }
         }
         box.scroll_y = std::clamp(box.scroll_y, 0.f, max_scroll);
         const size_t sel_shift = e.cursor == e.lo() ? (pre_end - pre_begin) : 0;

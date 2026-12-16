@@ -116,8 +116,8 @@
 - [x] AT-SPI Text 只读查询接口：标签、非 secret 文本框/文本域声明 Text；
   提供 CharacterCount/CaretOffset、GetText、GetCharacterAtOffset、
   GetStringAtOffset、GetTextBefore/At/AfterOffset、GetNSelections/
-  GetSelection 与空属性查询；ScrollSubstring* 返回 false；几何按节点矩形
-  和字符数近似，未反映多行布局；
+  GetSelection 与空属性查询；初版 ScrollSubstring* 返回 false（后续已接入
+  滚动请求）；初版几何按节点矩形和字符数近似，未反映多行布局；
 - [x] AT-SPI Text 编辑请求：SetCaretOffset/SetSelection/AddSelection/
   RemoveSelection 校验可编辑性与单选区状态后，经 text_selection_fd 队列
   进入 `Ui::request_text_selection`，下一帧写入文本框/文本域的 caret/anchor；
@@ -143,6 +143,10 @@
 - [x] AT-SPI Text 预编辑几何：节点文本保持应用文本；text_box/text_area
   以含 IME preedit 的 rendered text 排版，把 rendered 码点映射回节点码点，
   preedit-only 码点无节点盒，从而让节点字符位置反映 preedit 插入/换行；
+- [x] AT-SPI Text ScrollSubstringTo/ToPoint：经 `text_scroll_fd` 队列进入
+  `Ui::request_text_scroll`；text_box 按 start/end 字符范围调整内部水平
+  滚动，text_area 调整内部垂直滚动；ToPoint 使用窗口/父节点坐标换算后的
+  目标点（screen 坐标返回 false）；只滚动文本控件内部，不滚外层容器；
 - [ ] 真实屏幕阅读器（Orca 等）端到端验证。
 
 ## 3. 输入状态
