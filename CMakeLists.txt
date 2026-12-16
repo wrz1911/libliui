@@ -330,8 +330,10 @@ target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
 set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/i18n.cpp
+    src/ui/public/layout.cpp
     src/ui/public/theme.cpp
     src/ui/detail/i18n/catalog.cpp
+    src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/theme.cpp
     src/core/detail/ui/types.cpp)
 add_library(libliui_ui SHARED ${LIBLIUI_UI_PUBLIC_SOURCES})

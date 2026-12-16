@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并只冻结本地化子集，其余 UI API 仍按基础项推进。
+  边界已建立并只冻结本地化/主题/布局子集，其余 UI API 仍按基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
 - 当前只做 Linux；Linux 完成后才处理 Windows。Windows 仅定义最低支持：
@@ -733,6 +733,17 @@
   与 flat-review `SayAll` 日志生成标题、按钮/输入框/正文的 `SPEECH OUTPUT`；
   新增 `tests/integration/orca_screen_reader.sh`（依赖 PATH 中的 `orca`）。
   headless 会话无 speech-dispatcher 音频输出。CTest 仍 dev 23、static 29。
+- 2026-12-17：公开 UI 纯几何布局 API：新增
+  `include/libliui/ui/layout.h`/`layout.hpp`，C ABI 提供 flow/grid、
+  width_class、place_floating、snap_to_pixel、overlaps、
+  minimum_hit_target 及 item/options/breakpoints init；item/options/result
+  以 `struct_size` 版本化，flow/grid 的输出矩形由调用方数组承载；C++26
+  `LayoutItem`/`LayoutFlowOptions`/`LayoutGridOptions`/`LayoutResult` 等
+  以 `std::expected` 适配。公开 `libliui_ui` 编入内部纯布局
+  `layout.cpp`，并把 `Rect` 从 `painter.hpp` 移到 `ui/types.hpp`，
+  避免公开 UI 目标引入 FreeType/Painter 链接依赖。新增
+  `ui.layout_c`/`ui.layout_cpp`、`ui.static_layout_c`/
+  `ui.static_layout_cpp`，ABI 符号/头快照更新。CTest dev 25、static 33。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1148,6 +1159,19 @@
     （[Orca upstream](https://gitlab.gnome.org/GNOME/orca/-/blob/main/src/orca/ax_utilities.py)）。
     本项目增加 window role/active 状态并修正 root parent 后，Orca 能设置
     active script 并 SayAll 读取内部 UI 的完整语义树。
+- 补充（Round 86，公开布局 ABI 经验）：
+  - 纯几何布局输出使用调用方提供的 `libliui_rect[]` + `libliui_ui_layout_result`，
+    避免在 C ABI 暴露可变长数组或额外分配句柄；`item`/`options`/`result`
+    都带 `struct_size`，C++ 封装再把结果转成 `std::vector<Rect>`。
+    以 `struct_size` 开头的版本化结构在 PJRT C API 等项目是常见做法，
+    但其可读性和隐藏行为成本也见 Android NDK 指南
+    （[NDK API guidelines](https://android.googlesource.com/platform/developers/docs/+/refs/heads/main/api-guidelines/ndk.md)）；
+    本项目沿用既有约定并在每次调用校验最小 `struct_size`，由 C++26 封装遮蔽
+    字段初始化细节。
+  - 公开 UI 目标不能为了布局算法拉入 `Painter`/FreeType：内部
+    `layout.cpp` 实际只用 `Rect`/`Size` 和回调类型，故将其与 `Rect`
+    定义拆到不依赖 Painter 的头，再编入 `libliui_ui`；这保持了
+    `libliui_core` 的渲染依赖与公开 UI 的几何 API 边界清晰。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

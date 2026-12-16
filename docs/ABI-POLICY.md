@@ -201,7 +201,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前首批公开内容为 C ABI 本地化/主题接口与 `C++26` 封装；
+  比较；当前公开内容为 C ABI 本地化/主题/布局接口与 `C++26` 封装；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
   `struct_size`）；Window/Canvas/输入事件的 C++26 封装为
@@ -209,8 +209,13 @@ libliui_core_canvas_draw_icon
   `TouchEvent`、`TabletEvent`、`TabletPadEvent`、`DragEvent`、
   `DragSourceEvent`、`PointerConstraintEvent`、`TextInputEvent`、
   `PasteEvent`、`Cursor`，以及公开 UI 的 `Locale`、`Catalog`、
-  `MessageArgument`、`Theme`，
+  `MessageArgument`、`Theme`，以及布局 `LayoutSize`、`LayoutInsets`、
+  `LayoutItem`、`LayoutFlowOptions`、`LayoutGridOptions`、`LayoutBreakpoints`、
+  `LayoutResult` 与对应枚举；
   底层仍调用 C ABI；
+- `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
+  使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
+  非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；
 - `libliui_core_window_callbacks` 的帧/关闭回调是最小公共前缀，输入/状态回调
   字段只追加在后；库根据调用方的 `struct_size` 只读取已经存在的字段，旧调用方
   使用原大小仍然有效；触控 `touch`/`touch_userdata` 追加在 state 字段之后；

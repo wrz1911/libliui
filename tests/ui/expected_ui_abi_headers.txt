@@ -3,6 +3,7 @@
 headers:
   libliui/ui/export.h
   libliui/ui/i18n.h
+  libliui/ui/layout.h
   libliui/ui/theme.h
 header libliui/ui/i18n.h
   enum libliui_ui_message_argument_kind underlying=unsigned int size=4 align=4
@@ -40,6 +41,94 @@ header libliui/ui/i18n.h
   function libliui_ui_locale_parse : libliui_result (const char *, uint32_t, libliui_ui_locale **)
   function libliui_ui_locale_tag : const char *(const libliui_ui_locale *)
   function libliui_ui_locale_tag_length : uint32_t (const libliui_ui_locale *)
+header libliui/ui/layout.h
+  enum libliui_ui_layout_cross_align underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_LAYOUT_ALIGN_START = 0
+    LIBLIUI_UI_LAYOUT_ALIGN_CENTER = 1
+    LIBLIUI_UI_LAYOUT_ALIGN_END = 2
+  enum libliui_ui_layout_direction underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_LAYOUT_ROW = 0
+    LIBLIUI_UI_LAYOUT_COLUMN = 1
+  enum libliui_ui_layout_justify underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_LAYOUT_JUSTIFY_START = 0
+    LIBLIUI_UI_LAYOUT_JUSTIFY_CENTER = 1
+    LIBLIUI_UI_LAYOUT_JUSTIFY_END = 2
+    LIBLIUI_UI_LAYOUT_JUSTIFY_SPACE_BETWEEN = 3
+  enum libliui_ui_width_class underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_WIDTH_COMPACT = 0
+    LIBLIUI_UI_WIDTH_MEDIUM = 1
+    LIBLIUI_UI_WIDTH_EXPANDED = 2
+  struct libliui_ui_breakpoints size=12 align=4
+    field struct_size : uint32_t @byte=0
+    field compact_max : float @byte=4
+    field expanded_min : float @byte=8
+  struct libliui_ui_insets size=16 align=4
+    field left : float @byte=0
+    field top : float @byte=4
+    field right : float @byte=8
+    field bottom : float @byte=12
+  struct libliui_ui_layout_flow_options size=52 align=4
+    field struct_size : uint32_t @byte=0
+    field direction : uint32_t @byte=4
+    field wrap : _Bool @byte=8
+    field justify : uint32_t @byte=12
+    field stretch : _Bool @byte=16
+    field align : uint32_t @byte=20
+    field gap : float @byte=24
+    field cross_gap : float @byte=28
+    field padding : libliui_ui_insets @byte=32
+    field pixel_scale : float @byte=48
+  struct libliui_ui_layout_grid_options size=44 align=4
+    field struct_size : uint32_t @byte=0
+    field columns : uint32_t @byte=4
+    field min_cell_width : float @byte=8
+    field gap : float @byte=12
+    field row_gap : float @byte=16
+    field row_height : float @byte=20
+    field padding : libliui_ui_insets @byte=24
+    field pixel_scale : float @byte=40
+  struct libliui_ui_layout_item size=40 align=4
+    field struct_size : uint32_t @byte=0
+    field width : float @byte=4
+    field height : float @byte=8
+    field grow : float @byte=12
+    field shrink : float @byte=16
+    field min_width : float @byte=20
+    field max_width : float @byte=24
+    field min_height : float @byte=28
+    field max_height : float @byte=32
+    field hit_target : float @byte=36
+  struct libliui_ui_layout_result size=20 align=4
+    field struct_size : uint32_t @byte=0
+    field count : uint32_t @byte=4
+    field content_width : float @byte=8
+    field content_height : float @byte=12
+    field overflow : _Bool @byte=16
+  struct libliui_ui_size size=8 align=4
+    field width : float @byte=0
+    field height : float @byte=4
+  typedef libliui_ui_breakpoints = struct libliui_ui_breakpoints
+  typedef libliui_ui_insets = struct libliui_ui_insets
+  typedef libliui_ui_layout_cross_align = enum libliui_ui_layout_cross_align
+  typedef libliui_ui_layout_direction = enum libliui_ui_layout_direction
+  typedef libliui_ui_layout_flow_options = struct libliui_ui_layout_flow_options
+  typedef libliui_ui_layout_grid_options = struct libliui_ui_layout_grid_options
+  typedef libliui_ui_layout_item = struct libliui_ui_layout_item
+  typedef libliui_ui_layout_justify = enum libliui_ui_layout_justify
+  typedef libliui_ui_layout_result = struct libliui_ui_layout_result
+  typedef libliui_ui_size = struct libliui_ui_size
+  typedef libliui_ui_width_class = enum libliui_ui_width_class
+  function libliui_ui_layout_breakpoints_init : void (libliui_ui_breakpoints *)
+  function libliui_ui_layout_flow : libliui_result (libliui_rect, const libliui_ui_layout_item *, uint32_t, const libliui_ui_layout_flow_options *, libliui_rect *, uint32_t, libliui_ui_layout_result *)
+  function libliui_ui_layout_flow_options_init : void (libliui_ui_layout_flow_options *)
+  function libliui_ui_layout_grid : libliui_result (libliui_rect, const libliui_ui_layout_item *, uint32_t, const libliui_ui_layout_grid_options *, libliui_rect *, uint32_t, libliui_ui_layout_result *)
+  function libliui_ui_layout_grid_options_init : void (libliui_ui_layout_grid_options *)
+  function libliui_ui_layout_item_init : void (libliui_ui_layout_item *)
+  function libliui_ui_layout_minimum_hit_target : float (void)
+  function libliui_ui_layout_overlaps : _Bool (libliui_rect, libliui_rect, float)
+  function libliui_ui_layout_place_floating : libliui_result (libliui_rect, libliui_ui_size, libliui_rect, float, _Bool, libliui_rect *)
+  function libliui_ui_layout_snap_to_pixel : libliui_result (libliui_rect, float, libliui_rect *)
+  function libliui_ui_layout_width_class : libliui_result (float, const libliui_ui_breakpoints *, libliui_ui_width_class *)
 header libliui/ui/theme.h
   enum libliui_ui_theme_color_token underlying=unsigned int size=4 align=4
     LIBLIUI_UI_THEME_COLOR_BG = 0

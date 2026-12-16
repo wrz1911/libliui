@@ -69,6 +69,16 @@ target_link_libraries(libliui_ui_theme_test PRIVATE libliui_ui)
 add_test(NAME ui.theme_cpp COMMAND libliui_ui_theme_test)
 set_tests_properties(ui.theme_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_public_layout_c_test test_public_layout_c.c)
+target_link_libraries(libliui_ui_public_layout_c_test PRIVATE libliui_ui)
+add_test(NAME ui.layout_c COMMAND libliui_ui_public_layout_c_test)
+set_tests_properties(ui.layout_c PROPERTIES TIMEOUT 15)
+
+add_executable(libliui_ui_public_layout_test test_public_layout.cpp)
+target_link_libraries(libliui_ui_public_layout_test PRIVATE libliui_ui)
+add_test(NAME ui.layout_cpp COMMAND libliui_ui_public_layout_test)
+set_tests_properties(ui.layout_cpp PROPERTIES TIMEOUT 15)
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_ui_static_i18n_c_test test_i18n_c.c)
     target_link_libraries(libliui_ui_static_i18n_c_test PRIVATE libliui_ui_static)
@@ -91,6 +101,17 @@ if(LIBLIUI_BUILD_STATIC)
     target_link_libraries(libliui_ui_static_theme_test PRIVATE libliui_ui_static)
     add_test(NAME ui.static_theme_cpp COMMAND libliui_ui_static_theme_test)
     set_tests_properties(ui.static_theme_cpp PROPERTIES TIMEOUT 15)
+
+    add_executable(libliui_ui_static_public_layout_c_test test_public_layout_c.c)
+    target_link_libraries(libliui_ui_static_public_layout_c_test PRIVATE libliui_ui_static)
+    set_target_properties(libliui_ui_static_public_layout_c_test PROPERTIES LINKER_LANGUAGE CXX)
+    add_test(NAME ui.static_layout_c COMMAND libliui_ui_static_public_layout_c_test)
+    set_tests_properties(ui.static_layout_c PROPERTIES TIMEOUT 15)
+
+    add_executable(libliui_ui_static_public_layout_test test_public_layout.cpp)
+    target_link_libraries(libliui_ui_static_public_layout_test PRIVATE libliui_ui_static)
+    add_test(NAME ui.static_layout_cpp COMMAND libliui_ui_static_public_layout_test)
+    set_tests_properties(ui.static_layout_cpp PROPERTIES TIMEOUT 15)
 endif()
 
 add_test(NAME ui.abi_symbols

@@ -11,8 +11,8 @@
 #include <utility>
 #include <vector>
 
-#include "ui/painter.hpp"
 #include "ui/size.hpp"
+#include "ui/types.hpp"
 
 namespace libliui::ui::layout {
 

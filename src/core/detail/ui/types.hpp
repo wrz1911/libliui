@@ -32,4 +32,24 @@ struct TextStyle {
     std::uint16_t face = text::no_face; // optional direct face override
 };
 
+// Logical-pixel rectangle shared by layout, measurement, and painting.
+struct Rect {
+    float x = 0, y = 0, w = 0, h = 0;
+    float right() const {
+        return x + w;
+    }
+    float bottom() const {
+        return y + h;
+    }
+    bool contains(float px, float py) const {
+        return px >= x && py >= y && px < x + w && py < y + h;
+    }
+    Rect inset(float d) const {
+        return {x + d, y + d, w - 2 * d, h - 2 * d};
+    }
+    Rect inset(float dx, float dy) const {
+        return {x + dx, y + dy, w - 2 * dx, h - 2 * dy};
+    }
+};
+
 } // namespace libliui::ui
