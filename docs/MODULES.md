@@ -29,7 +29,7 @@
 | `libliui_media_player` | 队列/当前项/进度/repeat 状态机（无音频输出） | 依赖 media_core；支持静态归档 |
 | `libliui_media_net` | HTTP、账号和网络基础 | 可选；不进入 core |
 | `libliui_media_providers` | 音乐平台 provider 适配 | 依赖 media_net/media_core；保留在可选模块 |
-| `libliui_media_local` | 本地媒体库、TagLib、扫描 | 可选 |
+| `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
 | `libliui_media_ui` | 播放器专用 UI 组件/页面 | 依赖 `libliui_ui` + 媒体模块；不进入 GUI 核心 |
 
 Lyren 的音频、解码、网络和 provider 代码可以作为这些模块的来源；Lyren 的
@@ -50,6 +50,7 @@ option(LIBLIUI_BUILD_PORTAL "Build optional Linux portal integration" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF)
+option(LIBLIUI_BUILD_MEDIA_LOCAL "Build optional TagLib local media scanner module" OFF)
 ```
 
 更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
@@ -64,8 +65,8 @@ option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode` + `libliui_media_player` + `libliui_media_local`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode`、`media_player`、`media_local` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -205,3 +206,19 @@ option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF
   音频输出或自动计时推进；
 - 测试：`media.player`/`media.static_player`、
   `media.player.abi_symbols`/`media.player.abi_headers`。
+
+### 5.7 `libliui_media_local`（本地媒体扫描）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_LOCAL`（默认 `OFF`，要求
+  `LIBLIUI_BUILD_MEDIA=ON`）；目标 `libliui_media_local`，开启
+  `LIBLIUI_BUILD_STATIC` 时同时提供 `libliui_media_local_static`；
+- 公共边界：`include/libliui/media/local.h`/`local.hpp`，C ABI
+  `libliui_media_local_scan`/`result_message` 与 C++26 `LocalTrack`/
+  `scan_local_media`；
+- 语义：按扩展名递归/非递归扫描目录，TagLib 读取 title/artist/时长；标题
+  为空时回退到文件 stem；`track.uri` 为 percent-encoded `file://` URI；
+  回调期间 path/track 字符串借用；
+- 依赖：系统 `taglib >= 2.0`（动态链接，LGPL-2.1-only 与 MPL-1.1）；
+  许可证副本见 `licenses/taglib-COPYING.*.txt`；不含解码/播放；
+- 测试：`media.local`/`media.static_local`、
+  `media.local.abi_symbols`/`media.local.abi_headers`。

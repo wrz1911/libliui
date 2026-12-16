@@ -944,6 +944,11 @@
   `libliui_core_window_set_color_description`/C++26
   `Window::set_color_description(ColorDescription)`；named primaries/transfer
   与可选 primary luminances，KWin custom mode=4 applied；ABI 头快照更新。
+- 2026-12-17：可选本地媒体扫描模块：新增 `LIBLIUI_BUILD_MEDIA_LOCAL`
+  （需 media_core）与 `libliui_media_local`/`_static` target，使用系统
+  TagLib 扫描目录并回调 path/URI/title/artist/时长；C ABI/C++26 封装、ABI
+  基线与测试；`media`/`media-static` 预设加入 local，计数变为 44/44 与
+  63/63；新增 TagLib 许可证登记。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1670,6 +1675,19 @@
     primaries/transfer 支持位、FLAG_LUMINANCES 与 set_luminances feature 后
     创建 parametric creator。KWin 自定义 sRGB + gamma22 + 0.2/80/80 cd/m²
     实测 `color mode=4 type=0 cause=0`。
+- 补充（Round 117，TagLib 本地扫描调研）：
+  - TagLib 2.3.2（Arch `taglib`）声明 LGPL-2.1-only 与 MPL-1.1；上游
+    COPYING.LGPL/COPYING.MPL 已登记到 licenses/。使用
+    `TagLib::FileRef(path)`、`file.tag()`、`file.audioProperties()->
+    lengthInMilliseconds()`，字符串通过 `TagLib::String::toCString(true)`
+    取 UTF-8。
+  - local 扫描按扩展名过滤（mp3/flac/ogg/oga/opus/wav/wave/aif/aiff/m4a/
+    aac/ape/wv/mpc/wma），递归/非递归可选，结果按路径排序；title 为空时
+    回退文件 stem，artist 可为空。URI 使用 `file://` + 逐字节 percent
+    encoding；回调是借用的 path/track，调用方可复制进 player 队列。
+  - 测试写 8kHz/单声道/1s WAV（8000 帧、16000 字节数据）与 txt、嵌套文件，验证递归/非
+    递归、元数据、URI 编码、C ABI；`media`/`media-static` 现在包含
+    media_core、audio_decode、player、local。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -189,6 +189,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-145 | 可选媒体播放器模块：`LIBLIUI_BUILD_MEDIA_PLAYER`（需 media_core）与 `libliui_media_player`/`_static` target；队列拷贝/当前项/repeat 状态机与 play_index/play/pause/stop/finish/seek/next/previous，C ABI/C++26 封装；`media`/`media-static` 预设包含 player，ABI/安装/测试 | 完成队列/播放状态机；无真实音频输出、自动计时、解码集成；音频输出/provider/local/UI 仍待；A-22/B-17、B-136、B-140 |
 | B-146 | 窗口 preferred color feedback：`libliui_core_window_query_preferred_color` 与 C++26 `Window::query_preferred_color`/`PreferredColorEvent`；复用通用 `ColorInfoQuery` 解析 `surface_feedback.get_preferred` 的 image description；KWin 窗口 fields=0x1f7 | 完成 preferred color feedback 查询；ICC/自定义参数化创建与真实 HDR 输出仍待；A-22/B-17、B-133、B-141、B-142 |
 | B-147 | 自定义参数化 image description：`LIBLIUI_CORE_COLOR_MODE_CUSTOM`、`libliui_core_window_set_color_description` 与 C++26 `Window::set_color_description(ColorDescription)`；named primaries/transfer + 可选 primary luminances；KWin custom mode=4 applied | 补齐自定义参数化创建子集；ICC、target/max metadata、tf_power 与真实 HDR 输出仍待；A-22/B-17、B-142、B-146 |
+| B-148 | 可选本地媒体扫描模块：`LIBLIUI_BUILD_MEDIA_LOCAL`（需 media_core）与 `libliui_media_local`/`_static` target，基于系统 TagLib 的目录扫描与回调 path/URI/title/artist/时长、扩展名过滤、静态支持；`media`/`media-static` 预设包含 local，ABI/安装/许可/测试 | 完成本地文件枚举与元数据；无解码/播放、无索引缓存/平台 provider/UI；音频输出/provider/UI 仍待；A-22/B-17、B-136、B-145 |
 
 ## 3. 继承自 Lyren
 

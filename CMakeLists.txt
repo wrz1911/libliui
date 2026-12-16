@@ -61,6 +61,7 @@ option(LIBLIUI_BUILD_ICONS "Build the optional SVG icon rasterization module" OF
 option(LIBLIUI_BUILD_MEDIA "Build the optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build the optional libsndfile audio decoder module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PLAYER "Build the optional media queue/player module" OFF)
+option(LIBLIUI_BUILD_MEDIA_LOCAL "Build the optional TagLib local media scanner module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -96,8 +97,14 @@ endif()
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile>=1.2)
 endif()
+if(LIBLIUI_BUILD_MEDIA_LOCAL)
+    pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib>=2.0)
+endif()
 if(LIBLIUI_BUILD_MEDIA_PLAYER AND NOT LIBLIUI_BUILD_MEDIA)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_PLAYER requires LIBLIUI_BUILD_MEDIA")
+endif()
+if(LIBLIUI_BUILD_MEDIA_LOCAL AND NOT LIBLIUI_BUILD_MEDIA)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_LOCAL requires LIBLIUI_BUILD_MEDIA")
 endif()
 
 include(cmake/WaylandProtocols.cmake)
@@ -660,6 +667,55 @@ if(LIBLIUI_BUILD_MEDIA_PLAYER)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_MEDIA_LOCAL)
+    add_library(libliui_media_local SHARED src/media/local.cpp)
+    add_library(libliui::media_local ALIAS libliui_media_local)
+    set_target_properties(libliui_media_local PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_local
+        OUTPUT_NAME libliui_media_local
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_local PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_local PRIVATE
+        LIBLIUI_MEDIA_LOCAL_BUILD=1)
+    target_include_directories(libliui_media_local
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_local
+        PUBLIC libliui_media_core
+        PRIVATE PkgConfig::TAGLIB)
+    target_link_options(libliui_media_local PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_local.map")
+    set_property(TARGET libliui_media_local APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_local.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_local_static STATIC
+            src/media/local.cpp)
+        add_library(libliui::media_local_static ALIAS
+            libliui_media_local_static)
+        set_target_properties(libliui_media_local_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_local_static
+            OUTPUT_NAME libliui_media_local
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_local_static PUBLIC
+            cxx_std_26)
+        target_compile_definitions(libliui_media_local_static PRIVATE
+            LIBLIUI_MEDIA_LOCAL_BUILD=1)
+        target_include_directories(libliui_media_local_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_local_static
+            PUBLIC libliui::media_core_static PkgConfig::TAGLIB)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
     add_library(libliui::media_audio_decode ALIAS libliui_media_audio_decode)
@@ -760,6 +816,12 @@ if(LIBLIUI_BUILD_MEDIA_PLAYER)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_player)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_player_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_LOCAL)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_local)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_local_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
@@ -877,6 +939,16 @@ if(LIBLIUI_BUILD_MEDIA_PLAYER)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_media_player_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_player_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_player_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_LOCAL)
+    configure_file(cmake/libliui_media_local.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_local.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_local.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_local_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_local_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_local_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()
