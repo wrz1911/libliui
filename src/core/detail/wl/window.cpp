@@ -192,6 +192,16 @@ namespace libliui::wl {
         return display_.toplevel_icon != nullptr && display_.shm != nullptr;
     }
 
+    bool Window::set_decoration_mode(bool client_side) {
+        if (decoration_ == nullptr) {
+            return false;
+        }
+        zxdg_toplevel_decoration_v1_set_mode(
+            decoration_, client_side ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
+                                     : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+        return true;
+    }
+
     void Window::set_min_size(int width, int height) {
         xdg_toplevel_set_min_size(toplevel_, std::max(0, width), std::max(0, height));
     }
@@ -289,7 +299,15 @@ namespace libliui::wl {
     }
 
     void Window::decoration_configure(uint32_t mode) {
-        csd_ = mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
+        const bool client_side = mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
+        if (csd_ == client_side) {
+            return;
+        }
+        csd_ = client_side;
+        update_margin();
+        if (cb_.configure) {
+            cb_.configure(std::nullopt);
+        }
     }
 
     void Window::surface_configure(uint32_t serial) {

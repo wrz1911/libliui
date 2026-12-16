@@ -342,6 +342,13 @@
   https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/unstable/primary-selection/primary-selection-unstable-v1.xml 。
   新增 core.primary_selection：KWin 中读取外部 wl-copy -p 的文本，再用公开 API
   写入并自读验证，--require-wayland 退出码 0；ctest 13 项、static 15 项。
+- 2026-12-16：CSD 外观控制：公开 set_decoration_mode（xdg-decoration 请求
+  client/server）与 set_shadow(margin,resize_border)；state flags 新增
+  CLIENT_SIDE_DECORATIONS，有效装饰模式变化触发 configure/state 回调；公开
+  Canvas draw_shadow。window_state 在 KWin 断言服务端模式状态反馈与
+  set_shadow 后 native margin=24；WAYLAND_DEBUG 确认 set_mode(2)、
+  decoration configure(2) 与 set_window_geometry(24,24,...)。KWin
+  --expect-server-decorations 退出码 0；ctest 13/13、static 15/15。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

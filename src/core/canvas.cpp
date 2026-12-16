@@ -220,6 +220,34 @@ libliui_core_canvas_draw_arc(libliui_core_canvas *canvas,
 }
 
 extern "C" libliui_result
+libliui_core_canvas_draw_shadow(libliui_core_canvas *canvas,
+                                libliui_rect rect,
+                                libliui_color color,
+                                float radius,
+                                float blur) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_rect(rect) || !valid_color(color) || !std::isfinite(radius) || radius < 0.0f ||
+        !std::isfinite(blur) || blur <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    try {
+        canvas->painter->shadow(
+            libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
+            radius,
+            blur,
+            libliui::ui::Color{color.r, color.g, color.b, color.a});
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
 libliui_core_canvas_push_clip(libliui_core_canvas *canvas, libliui_rect rect) {
     if (!valid_canvas(canvas)) {
         return LIBLIUI_RESULT_INVALID_STATE;

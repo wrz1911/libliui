@@ -23,9 +23,15 @@ struct WindowState {
     bool fullscreen = false;
     bool activated = false;
     bool tiled = false;
+    bool client_side_decorations = false;
     float scale = 1.0f;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+};
+
+enum class DecorationMode : std::uint32_t {
+    client_side = LIBLIUI_CORE_DECORATION_CLIENT_SIDE,
+    server_side = LIBLIUI_CORE_DECORATION_SERVER_SIDE,
 };
 
 class Window {
@@ -213,6 +219,16 @@ public:
 
     [[nodiscard]] std::expected<void, Error> set_fullscreen(bool fullscreen) const {
         return to_expected(libliui_core_window_set_fullscreen(handle_, fullscreen));
+    }
+
+    [[nodiscard]] std::expected<void, Error> set_decoration_mode(DecorationMode mode) const {
+        return to_expected(libliui_core_window_set_decoration_mode(
+            handle_, static_cast<libliui_core_decoration_mode>(mode)));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_shadow(std::uint32_t margin, std::uint32_t resize_border) const {
+        return to_expected(libliui_core_window_set_shadow(handle_, margin, resize_border));
     }
 
     [[nodiscard]] std::expected<void, Error> set_text_input(const TextInputState &state) const {
@@ -409,6 +425,8 @@ private:
         result.fullscreen = (state.flags & LIBLIUI_CORE_WINDOW_STATE_FULLSCREEN) != 0;
         result.activated = (state.flags & LIBLIUI_CORE_WINDOW_STATE_ACTIVATED) != 0;
         result.tiled = (state.flags & LIBLIUI_CORE_WINDOW_STATE_TILED) != 0;
+        result.client_side_decorations =
+            (state.flags & LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS) != 0;
         result.scale = state.scale;
         result.width = state.width;
         result.height = state.height;

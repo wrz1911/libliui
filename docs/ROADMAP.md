@@ -106,6 +106,8 @@
 - [x] 窗口图标名称：公开 set_icon_name，KWin 确认 xdg-toplevel-icon 请求；
 - [x] 像素窗口图标：公开 set_icon_pixels，wl_shm ARGB8888 缓冲 +
   xdg-toplevel-icon add_buffer；
+- [x] CSD 外观控制：decoration mode + 有效模式状态位、set_shadow 边距/
+  缩放带、Canvas draw_shadow；
 - [x] 自动 ABI 符号基线：`core.abi_symbols` 精确比对共享核心导出符号；
 - [x] 断点与容器宽度分类：`Breakpoints`/`width_class` 与自适应网格、
   预览堆叠布局联动；
@@ -117,7 +119,7 @@
 - [ ] 菜单/popover/模态内部焦点导航模型统一等 UI 基础后续项；
 - [ ] 显式指针捕获/跨窗口拖拽、触控/数位板与拖放等输入后续项；
 - [ ] bidi 双向编辑；
-- [ ] 运行时 scale 动态变化、多输出 DPI、像素图标与 CSD 外观控制；
+- [ ] 运行时 scale 动态变化、多输出 DPI；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；

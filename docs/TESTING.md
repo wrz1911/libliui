@@ -89,10 +89,11 @@
   C++ 链接器以带入运行时；
 - `core.window_state`：KWin 真实会话下验证 state 回调、get_state、set_min_size、
   set_size、toggle_maximize、set_app_id、set_icon_name、set_icon_pixels、
-  request_activation 与 scale 状态；
+  request_activation、set_decoration_mode 的服务端装饰状态反馈、
+  set_shadow 边距（native margin 24）与 scale 状态；
   无 Wayland 时打印 SKIP 并成功返回；
 - `core.canvas_wayland`：KWin 真实会话中创建公开窗口，在帧回调内调用新增的
-  Canvas 描边矩形、渐变、hairline、圆弧、裁剪栈和文本测量接口，并验证
+  Canvas 描边矩形、渐变、hairline、圆弧、阴影、裁剪栈和文本测量接口，并验证
   非法参数/额外 pop_clip 的错误码；无 Wayland 时打印 SKIP；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀

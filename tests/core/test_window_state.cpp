@@ -28,6 +28,11 @@ struct Results {
     bool icon_name = false;
     bool icon_pixels = false;
     bool activation = false;
+    bool decoration_mode = false;
+    bool shadow = false;
+    bool server_decorations = false;
+    bool client_decorations = false;
+    int shadow_margin = -1;
     std::optional<WindowState> state;
 };
 
@@ -36,12 +41,15 @@ struct Results {
 int main(int argc, char **argv) {
     bool require_wayland = false;
     std::optional<float> expected_scale;
+    bool require_server_decorations = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--require-wayland") {
             require_wayland = true;
         } else if (arg == "--expect-scale" && i + 1 < argc) {
             expected_scale = std::strtof(argv[++i], nullptr);
+        } else if (arg == "--expect-server-decorations") {
+            require_server_decorations = true;
         }
     }
 
@@ -55,10 +63,13 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    Results results;
     std::vector<WindowState> states;
     Window::Callbacks callbacks;
     callbacks.state = [&](const WindowState &state) {
         states.push_back(state);
+        results.server_decorations |= !state.client_side_decorations;
+        results.client_decorations |= state.client_side_decorations;
     };
     auto window = Window::create(
         *application, Window::Options{.width = 320, .height = 200, .title = "state test"},
@@ -68,12 +79,22 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    Results results;
     libliui_core_application *raw = application->native_handle();
     Window *window_ptr = &*window;
     raw->loop->after(std::chrono::milliseconds(250), [window_ptr, &results] {
         results.min_size = window_ptr->set_min_size(256, 160).has_value();
         results.set_size = window_ptr->set_size(420, 260).has_value();
+        const auto decoration_mode =
+            window_ptr->set_decoration_mode(libliui::core::DecorationMode::server_side);
+        results.decoration_mode =
+            decoration_mode.has_value() ||
+            (!decoration_mode.has_value() &&
+             decoration_mode.error().code == LIBLIUI_RESULT_UNSUPPORTED);
+        results.shadow = window_ptr->set_shadow(24, 12).has_value();
+        libliui_core_window *raw_window = window_ptr->native_handle();
+        if (raw_window != nullptr && raw_window->native != nullptr) {
+            results.shadow_margin = raw_window->native->margin();
+        }
         results.toggle_maximize = window_ptr->toggle_maximize().has_value();
         results.app_id = window_ptr->set_app_id("org.libliui.core.window-state-test").has_value();
         const auto icon_name = window_ptr->set_icon_name("org.libliui.core.window-state-test");
@@ -121,6 +142,12 @@ int main(int argc, char **argv) {
     CHECK(results.icon_name);
     CHECK(results.icon_pixels);
     CHECK(results.activation);
+    CHECK(results.decoration_mode);
+    CHECK(results.shadow);
+    CHECK(results.shadow_margin == 24);
+    if (require_server_decorations) {
+        CHECK(results.server_decorations);
+    }
     CHECK(results.state.has_value());
     if (results.state) {
         CHECK(results.state->width == 420);
@@ -134,6 +161,7 @@ int main(int argc, char **argv) {
         return state.scale > 0.0f && state.width > 0 && state.height > 0;
     });
     CHECK(saw_scale);
+    CHECK(results.client_decorations);
     CHECK(std::ranges::any_of(states, [](const WindowState &state) {
         return state.maximized;
     }));

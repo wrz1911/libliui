@@ -94,6 +94,16 @@ public:
             libliui_color{color.r, color.g, color.b, color.a}));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    draw_shadow(Rect rect, Color color, float radius = 0.0f, float blur = 12.0f) const {
+        return to_expected(libliui_core_canvas_draw_shadow(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a},
+            radius,
+            blur));
+    }
+
     [[nodiscard]] std::expected<void, Error> push_clip(Rect rect) const {
         return to_expected(libliui_core_canvas_push_clip(
             handle_,

@@ -101,6 +101,14 @@ libliui_core_canvas_draw_arc(libliui_core_canvas *canvas,
                              float sweep_angle,
                              libliui_color color);
 
+/* Soft shadow around rect; radius >= 0 and blur > 0 (logical pixels). */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_shadow(libliui_core_canvas *canvas,
+                                libliui_rect rect,
+                                libliui_color color,
+                                float radius,
+                                float blur);
+
 /* Intersects the current clip with rect; every push must be matched by pop_clip. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_push_clip(libliui_core_canvas *canvas, libliui_rect rect);

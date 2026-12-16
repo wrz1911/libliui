@@ -82,7 +82,7 @@
 | 自研 Vulkan 渲染与即时模式 UI 基础 | [src/gfx](https://github.com/huxint/lyren/tree/main/src/gfx)、[src/ui/ui.hpp](https://github.com/huxint/lyren/blob/main/src/ui/ui.hpp) | 已提取 context/renderer/painter 作为内部实现；公共 ABI 尚待包装 |
 | HarfBuzz + FreeType + Fontconfig 文本栈，字形图集与 CJK 排版 | [src/text](https://github.com/huxint/lyren/tree/main/src/text) | 已提取 Fonts/Shaper/Atlas，Fontconfig 仅用于 Linux |
 | xdg-decoration、fractional-scale、viewport、text-input-v3 等 Wayland 集成 | [CMakeLists.txt](https://github.com/huxint/lyren/blob/main/CMakeLists.txt) | 已生成这些协议绑定并用于窗口创建 |
-| 客户端装饰（CSD）、窗口阴影与缩放手柄 | [src/wl/window.cpp](https://github.com/huxint/lyren/blob/main/src/wl/window.cpp) | 已提取窗口模型；尚未公开完整窗口控制 API |
+| 客户端装饰（CSD）、窗口阴影与缩放手柄 | [src/wl/window.cpp](https://github.com/huxint/lyren/blob/main/src/wl/window.cpp) | 已提取窗口模型并公开 decoration mode、阴影边距/缩放带与有效模式状态；标题栏仍由应用绘制 |
 | 帧调度与按需重绘 | [src/ui/frames.hpp](https://github.com/huxint/lyren/blob/main/src/ui/frames.hpp) | 已导入为 `libliui_ui_internal`，使用本项目 sd-event `Loop` |
 | 把可复用 UI 代码独立编译成目标 | `lyren_ui`（[CMakeLists.txt](https://github.com/huxint/lyren/blob/main/CMakeLists.txt)） | 已扩展为内部静态目标 `libliui_ui_internal`；公共 `libliui_ui` ABI 尚待包装 |
 

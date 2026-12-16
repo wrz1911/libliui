@@ -63,13 +63,15 @@ typedef enum libliui_core_window_state_flag {
     LIBLIUI_CORE_WINDOW_STATE_MAXIMIZED = 1u << 0,
     LIBLIUI_CORE_WINDOW_STATE_FULLSCREEN = 1u << 1,
     LIBLIUI_CORE_WINDOW_STATE_ACTIVATED = 1u << 2,
-    LIBLIUI_CORE_WINDOW_STATE_TILED = 1u << 3
+    LIBLIUI_CORE_WINDOW_STATE_TILED = 1u << 3,
+    LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS = 1u << 4
 } libliui_core_window_state_flag;
 
 /*
  * Compositor window state. width and height are logical content-area pixels;
  * scale is the current buffer scale. The state callback receives the current
- * values on configure and scale changes; a state is valid only for the call.
+ * values on configure, scale and effective decoration-mode changes; a state is
+ * valid only for the call.
  */
 typedef struct libliui_core_window_state {
     uint32_t struct_size; /* caller fills sizeof(...) */
@@ -232,6 +234,31 @@ LIBLIUI_API libliui_result libliui_core_window_minimize(libliui_core_window *win
 LIBLIUI_API libliui_result libliui_core_window_toggle_maximize(libliui_core_window *window);
 LIBLIUI_API libliui_result
 libliui_core_window_set_fullscreen(libliui_core_window *window, bool fullscreen);
+
+typedef enum libliui_core_decoration_mode {
+    LIBLIUI_CORE_DECORATION_CLIENT_SIDE = 0,
+    LIBLIUI_CORE_DECORATION_SERVER_SIDE = 1
+} libliui_core_decoration_mode;
+
+/*
+ * Requests a decoration mode through xdg-decoration. The effective mode is
+ * reported by the state callback/flag; the compositor may override the
+ * preference. Returns UNSUPPORTED when xdg-decoration is unavailable.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_decoration_mode(libliui_core_window *window,
+                                        libliui_core_decoration_mode mode);
+
+/*
+ * Configures the client-side shadow margin and resize band (logical pixels;
+ * margin <= 256 and resize_border <= margin). The margin applies only while
+ * client-side decorations are active and disappears when maximized, tiled or
+ * fullscreen. Margins affect the surface geometry on the next frame.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_shadow(libliui_core_window *window,
+                               uint32_t margin,
+                               uint32_t resize_border);
 
 /*
  * Sets the text-input/IME caret and surrounding-text state for a window.

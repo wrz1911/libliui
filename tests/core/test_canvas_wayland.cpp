@@ -24,6 +24,7 @@ struct Results {
     bool gradient = false;
     bool hairline = false;
     bool arc = false;
+    bool shadow = false;
     bool clip = false;
     bool measure = false;
     int bad_stroke = -1;
@@ -70,6 +71,8 @@ int main(int argc, char **argv) {
         results.hairline = canvas.draw_hairline({20.0f, 200.0f, 140.0f, 1.0f}, color).has_value();
         results.arc = canvas.draw_arc({200.0f, 20.0f, 80.0f, 80.0f}, 4.0f, 0.0f, 3.0f, color)
                           .has_value();
+        results.shadow = canvas.draw_shadow(rect, Color{0.0f, 0.0f, 0.0f, 0.35f}, 8.0f, 16.0f)
+                             .has_value();
         results.clip = canvas.push_clip({10.0f, 10.0f, 200.0f, 200.0f}).has_value();
         (void)canvas.fill_rect({0.0f, 0.0f, 300.0f, 300.0f}, color, 0.0f);
         results.clip = results.clip && canvas.pop_clip().has_value();
@@ -122,6 +125,7 @@ int main(int argc, char **argv) {
     CHECK(results.gradient);
     CHECK(results.hairline);
     CHECK(results.arc);
+    CHECK(results.shadow);
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.bad_stroke);

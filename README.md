@@ -53,6 +53,7 @@
 - Window：`create/destroy/request_frame/set_title/set_app_id/set_icon_name/set_icon_pixels/request_activation`；
   `get_state`、状态回调
   （configure/scale）、`set_min_size`、`set_size`、最小化、最大化、全屏；
+  `set_decoration_mode`、`set_shadow`；
   带帧回调和关闭回调；
 - Input：指针、键盘、焦点、text-input-v3 IME 回调；`set_text_input` 设置
   光标/周围文本状态；`set_cursor`；copy text 与异步 request paste text。
@@ -61,7 +62,7 @@
   `copy_text_primary` / `request_paste_text_primary`，paste 事件带 source；
 - Canvas：在帧回调内有效的 `get_size`、`fill_rect`/`stroke_rect`/
   `fill_rect_gradient`、`draw_hairline`/`draw_arc`、`draw_text`/
-  `measure_text`、`draw_icon`、`push_clip`/`pop_clip`；
+  `measure_text`、`draw_icon`、`draw_shadow`、`push_clip`/`pop_clip`；
 - Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
   以及帧回调内的 `draw_icon`；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/

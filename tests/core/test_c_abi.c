@@ -80,6 +80,8 @@ int main(void) {
           LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_draw_arc(NULL, canvas_rect, 1.0f, 0.0f, 1.0f, canvas_color) ==
           LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_draw_shadow(NULL, canvas_rect, canvas_color, 0.0f, 1.0f) ==
+          LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_push_clip(NULL, canvas_rect) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_pop_clip(NULL) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_measure_text(NULL, "a", 1, &canvas_style, &measured) ==
@@ -100,6 +102,9 @@ int main(void) {
     CHECK(libliui_core_window_set_icon_pixels(NULL, 1, 1, NULL, 1) ==
           LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_request_activation(NULL, NULL, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_decoration_mode(
+              NULL, LIBLIUI_CORE_DECORATION_CLIENT_SIDE) == LIBLIUI_RESULT_INVALID_ARGUMENT);
+    CHECK(libliui_core_window_set_shadow(NULL, 0, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_min_size(NULL, 0, 0) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_set_size(NULL, 320, 240) == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(libliui_core_window_minimize(NULL) == LIBLIUI_RESULT_INVALID_ARGUMENT);

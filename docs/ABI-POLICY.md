@@ -161,6 +161,8 @@ libliui_core_window_set_icon_pixels
 libliui_core_window_request_activation
 libliui_core_window_set_text_input
 libliui_core_window_set_cursor
+libliui_core_window_set_decoration_mode
+libliui_core_window_set_shadow
 libliui_core_window_copy_text
 libliui_core_window_copy_text_primary
 libliui_core_window_request_paste_text
@@ -179,6 +181,7 @@ libliui_core_canvas_stroke_rect
 libliui_core_canvas_fill_rect_gradient
 libliui_core_canvas_draw_hairline
 libliui_core_canvas_draw_arc
+libliui_core_canvas_draw_shadow
 libliui_core_canvas_push_clip
 libliui_core_canvas_pop_clip
 libliui_core_canvas_draw_text
@@ -199,7 +202,8 @@ libliui_core_canvas_draw_icon
   字段只追加在后；库根据调用方的 `struct_size` 只读取已经存在的字段，旧调用方
   使用原大小仍然有效；
 - `libliui_core_window_state` 以 `struct_size` 版本化；`get_state` 要求调用方
-  填写 `struct_size`，state 回调在 configure/scale 变化时收到当前快照；
+  填写 `struct_size`，state 回调在 configure/scale/有效装饰模式变化时收到
+  当前快照；flags 末尾新增 `CLIENT_SIDE_DECORATIONS` 位；
   `set_min_size`/`set_size`/窗口动作只允许在事件循环线程、窗口存活时调用；
 - `libliui_core_pointer_event`、`libliui_core_key_event`、
   `libliui_core_text_input_event`、`libliui_core_text_input_state`、

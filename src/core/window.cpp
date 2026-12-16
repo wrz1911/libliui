@@ -200,6 +200,9 @@ void fill_window_state(const libliui_core_window &window, libliui_core_window_st
     if (native.tiled()) {
         state.flags |= LIBLIUI_CORE_WINDOW_STATE_TILED;
     }
+    if (native.client_side_decorations()) {
+        state.flags |= LIBLIUI_CORE_WINDOW_STATE_CLIENT_SIDE_DECORATIONS;
+    }
     state.scale = static_cast<float>(native.scale());
     state.width = static_cast<std::uint32_t>(native.width());
     state.height = static_cast<std::uint32_t>(native.height());
@@ -875,6 +878,51 @@ libliui_core_window_set_fullscreen(libliui_core_window *window, bool fullscreen)
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     window->native->set_fullscreen(fullscreen);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_decoration_mode(libliui_core_window *window,
+                                        libliui_core_decoration_mode mode) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (mode != LIBLIUI_CORE_DECORATION_CLIENT_SIDE &&
+        mode != LIBLIUI_CORE_DECORATION_SERVER_SIDE) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return window->native->set_decoration_mode(mode == LIBLIUI_CORE_DECORATION_CLIENT_SIDE)
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_UNSUPPORTED;
+}
+
+extern "C" libliui_result
+libliui_core_window_set_shadow(libliui_core_window *window,
+                               std::uint32_t margin,
+                               std::uint32_t resize_border) {
+    if (window == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (margin > 256 || resize_border > margin) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || window->native == nullptr || !window->ready) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->native->set_shadow(static_cast<int>(margin), static_cast<int>(resize_border));
+    window->dirty = true;
+    schedule_window_render(app, window->id);
     return LIBLIUI_RESULT_OK;
 }
 

@@ -192,6 +192,10 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   native byte order），写入 wl_shm ARGB8888 缓冲后通过
   `xdg_toplevel_icon_v1.add_buffer` 设置；图标与 buffer 保持到被替换或窗口
   销毁；缺少 icon manager 或 wl_shm 时返回 UNSUPPORTED。
+- 新增 `set_decoration_mode`：通过 xdg-decoration 请求客户端/服务端装饰，
+  state flags 追加 `CLIENT_SIDE_DECORATIONS`，有效模式变化时触发状态回调；
+  新增 `set_shadow(margin, resize_border)` 控制 CSD 阴影边距/缩放带，下一帧
+  更新 surface geometry；公开 Canvas 新增 `draw_shadow`。
 
 实测：KWin 虚拟会话中 `core.window_state --require-wayland` 的 1x 和
 `--expect-scale 1.5` 均退出码 0；state 回调收到初始 configure，scale 与
@@ -208,7 +212,6 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 仍缺：
 
 - 运行时 scale 变化的动态自动化验证和多输出不同 DPI；
-- CSD 外观控制；
 - tiled 状态和最大化/全屏恢复的完整行为测试；
 - 应用级 re-layout/重新栅格化策略仍由上层实现。
 

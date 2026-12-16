@@ -86,6 +86,13 @@ namespace libliui::wl {
         bool set_icon_pixels(std::uint32_t width, std::uint32_t height,
                              const std::uint32_t *pixels);
         bool icon_pixels_supported() const;
+        // Requests client-side or server-side decorations; false when the
+        // compositor did not advertise xdg-decoration.
+        bool set_decoration_mode(bool client_side);
+        // Effective decoration mode from the last xdg-decoration configure.
+        bool client_side_decorations() const {
+            return csd_;
+        }
         // Whether the compositor advertised xdg_activation_v1.
         bool activation_supported() const;
         // Minimum content size (logical px); zero on both axes removes the constraint.
