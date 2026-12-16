@@ -78,7 +78,9 @@
   空白/CJK/开闭标点启发式，断点仍落在 grapheme cluster 边界；
 - [x] bidi 级别分析：FriBidi 计算段落基方向、按 level 的 UTF-8 字节 run
   与视觉 run 顺序（无强字符默认 LTR）；混合拉丁/希伯来/数字测试；
-- [ ] bidi shaping/逐行视觉重排与双向编辑（光标/选区/命中映射）；
+- [x] bidi shaping：Shaper 按 level/face 分段，使用 HB 方向 shaping，并按
+  视觉 run 顺序组装；同一 level run 内多 face 段按方向排列；
+- [ ] bidi 双向编辑（光标/选区/命中映射）与更完整的逐行视觉重排；
 - [x] grapheme 边界缓存：≤64 KiB 使用精确内容缓存；超过 64 KiB 时用
   128 位内容指纹 + 长度缓存边界（单线程边界上限 256K）；文本更大或边界
   超限时退化为重新分段；内容变化自动失效；

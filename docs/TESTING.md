@@ -139,6 +139,8 @@
   toggle/slider/tabs/segmented 默认尺寸、text_box 内容/图标/清空/快捷键/
   secret 宽度、UAX #14 连字符断行、多行 label 的可见行/省略号/高度截断、
   主题行高与 padding token、1x/1.25x/1.5x/2x 下的横/竖 hairline 物理像素；
+  `ui.measure` 还比较混合/希伯来文本的 Shaper glyph run 顺序与 bidi 视觉
+  run 顺序；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
   完全裁剪项跳过、部分裁剪焦点环的 clip 规则、模态打开清焦点与关闭恢复、

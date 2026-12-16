@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "text/fonts.hpp"
+#include "text/bidi.hpp"
 #include "text/shaper.hpp"
 #include "ui/measure.hpp"
 #include "ui/ui.hpp"
@@ -49,6 +50,39 @@ int main() {
     check(near(large.width, line.width * 2.0f, 0.1f), "text width scales with size");
     check(near(large.height, line.height * 2.0f, 0.1f), "text height scales with size");
     check(measure::text(painter, "天地玄黄", body).width > 0, "cjk text measurable");
+
+    auto shaper_run_order = [&](std::string_view text) {
+        const auto analyzed = libliui::text::bidi::analyze_line(text);
+        std::vector<std::size_t> order;
+        if (!analyzed) {
+            return order;
+        }
+        const auto &shaped = shaper.shape(text);
+        for (const auto &glyph : shaped.glyphs) {
+            std::size_t run = analyzed->runs.size();
+            for (std::size_t i = 0; i < analyzed->runs.size(); ++i) {
+                if (glyph.cluster >= analyzed->runs[i].begin &&
+                    glyph.cluster < analyzed->runs[i].end) {
+                    run = i;
+                    break;
+                }
+            }
+            if (run != analyzed->runs.size() && (order.empty() || order.back() != run)) {
+                order.push_back(run);
+            }
+        }
+        return order;
+    };
+    const std::string bidi_mixed = "abc \xD7\x90\xD7\x91\xD7\x92 123";
+    const auto bidi_mixed_order = shaper_run_order(bidi_mixed);
+    const auto bidi_mixed_expected = libliui::text::bidi::analyze_line(bidi_mixed);
+    check(bidi_mixed_expected && bidi_mixed_order == bidi_mixed_expected->visual_order,
+          "shaper follows ltr bidi visual run order");
+    const std::string bidi_rtl = "\xD7\x90 123 \xD7\x91";
+    const auto bidi_rtl_order = shaper_run_order(bidi_rtl);
+    const auto bidi_rtl_expected = libliui::text::bidi::analyze_line(bidi_rtl);
+    check(bidi_rtl_expected && bidi_rtl_order == bidi_rtl_expected->visual_order,
+          "shaper follows rtl bidi visual run order");
 
     const Size button = measure::button(painter, theme, "保存", false, 40.0f);
     const TextStyle label = theme.style(type::label, theme.text, libliui::text::medium);

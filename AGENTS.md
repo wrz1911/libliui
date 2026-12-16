@@ -357,6 +357,11 @@
   fribidi_reorder_line 的 map[visual] 为 logical 索引；来源
   https://github.com/fribidi/fribidi 与系统头文件。ui.core_state 覆盖
   ASCII/希伯来/拉丁-希伯来-数字混合/强制基方向/空行。ctest 13 项。
+- 2026-12-16：bidi 显示 shaping：Shaper 先做 FriBidi level 分析，再按
+  level/face 分段、显式设置 HB direction shaping，最后按 visual_order
+  组装 glyph（同一 odd-level run 内多 face 段反向排列）；原有缓存/特性
+  仍生效。ui.measure 验证混合 ltr/rtl 文本的 glyph run 顺序与 bidi 视觉
+  run 顺序一致；编辑侧双向光标/命中仍待后续。ctest 13/13。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

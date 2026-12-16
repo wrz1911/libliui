@@ -158,6 +158,9 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - `text::bidi::analyze_line` 使用系统 FriBidi（LGPL-2.1-or-later，动态链接）
   计算段落基方向、按 embedding level 划分的 UTF-8 字节 run 与视觉 run
   顺序；自动方向取首个强字符，无强字符默认 LTR；换行/段落仍按调用方切分；
+- `text::Shaper` 现在按 bidi level 与字体分段，为每个分段设置 HarfBuzz 方向，
+  最后按视觉 run 顺序组装 glyph；同一 level run 内的多个 face 段按方向排列；
+  `ui.measure` 比较混合/希伯来文本的 glyph run 顺序与 bidi 视觉顺序；
 - `Ui::label_block` 绘制多行文本时按 rect 宽高或 `max_lines` 限制可见行，
   超过时在最后一行末尾追加省略号，并返回可见行数与是否截断；确认模态的
   详情面板使用它并根据可见行数调整模态高度，单行 `label` 继续沿用原有
@@ -168,7 +171,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - 光标视觉位置在复杂 grapheme 内的处理；
-- bidi shaping/逐行视觉重排与双向编辑集成；
+- bidi 双向编辑（光标/选区/命中映射）与更完整的逐行视觉重排；
 
 ## 6. 窗口状态与运行时缩放（第一批）
 
