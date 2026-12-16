@@ -12,6 +12,7 @@ headers:
   libliui/ui/link.h
   libliui/ui/menu.h
   libliui/ui/segmented.h
+  libliui/ui/select.h
   libliui/ui/skeleton.h
   libliui/ui/slider.h
   libliui/ui/spinner.h
@@ -311,6 +312,24 @@ header libliui/ui/segmented.h
   typedef libliui_ui_segmented_state = enum libliui_ui_segmented_state
   function libliui_ui_segmented_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_segmented_desc *, libliui_rect)
   function libliui_ui_segmented_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_segmented_desc *, float *, float *)
+header libliui/ui/select.h
+  enum libliui_ui_select_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SELECT_STATE_NONE = 0
+    LIBLIUI_UI_SELECT_STATE_HOVERED = 1
+    LIBLIUI_UI_SELECT_STATE_FOCUSED = 2
+    LIBLIUI_UI_SELECT_STATE_DISABLED = 4
+  struct libliui_ui_select_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field value : const char * @byte=8
+    field value_length : uint32_t @byte=16
+    field placeholder : const char * @byte=24
+    field placeholder_length : uint32_t @byte=32
+    field state : uint32_t @byte=36
+    field width : float @byte=40
+  typedef libliui_ui_select_desc = struct libliui_ui_select_desc
+  typedef libliui_ui_select_state = enum libliui_ui_select_state
+  function libliui_ui_select_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_select_desc *, libliui_rect)
+  function libliui_ui_select_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_select_desc *, float *, float *)
 header libliui/ui/skeleton.h
   struct libliui_ui_skeleton_desc size=12 align=4
     field struct_size : uint32_t @byte=0

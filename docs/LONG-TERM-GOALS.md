@@ -6,7 +6,7 @@
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
 `libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
 [`ROADMAP.md`](ROADMAP.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题/布局/
-Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea 子集，其余 UI API 仍随基础项推进。
+Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select 子集，其余 UI API 仍随基础项推进。
 
 ## 1. 测量、布局与控件尺寸
 
@@ -368,6 +368,10 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [x] 公开 UI TextArea 绘制子集：C ABI `libliui_ui_text_area_measure`/`draw`
   与 C++26 `TextAreaDesc`；显式换行多行文本、placeholder、hover/focus/
   disabled、固定测量宽度、行数高度与文本 clip；不含自动换行/编辑语义；
+- [x] 公开 UI Select 触发按钮绘制子集：C ABI
+  `libliui_ui_select_measure`/`draw` 与 C++26 `SelectDesc`；value/
+  placeholder、hover/focus/disabled、chevron-down、焦点环与 clip；不含弹出
+  列表/选择事件；
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、纵向渐变、1 物理像素 hairline、圆弧、文本绘制/测量、图标与可嵌套
@@ -427,8 +431,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   float32 交错帧，start/stop/state 与 C ABI/C++26 封装，静态归档；
 - [ ] provider/媒体 UI 等其余媒体模块按 target 拆分，各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
-  `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea 子集），链接 `libliui_core_static`/
-  系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area 测试
+  `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select 子集），链接 `libliui_core_static`/
+  系统 ICU，安装 CMake target 与 `libliui_ui_static.pc`；静态 C/C++ i18n/theme/layout/canvas/button/toggle/slider/chip/checkbox/text_field/link/tabs/segmented/spinner/skeleton/menu/tooltip/toast/dialog/text_area/select 测试
   覆盖；
 
 ## 建议顺序

@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -954,6 +954,12 @@
   `libliui_media_audio_output`/`_static` target；拉取回调式交错 float32
   输出、start/stop/state、C ABI/C++26 封装与测试；`media`/`media-static`
   预设加入 audio_output，计数变为 47/47 与 67/67；新增 PipeWire MIT 登记。
+- 2026-12-17：公开 UI Select 绘制子集：新增
+  `include/libliui/ui/select.h`/`select.hpp`，C ABI
+  `libliui_ui_select_measure`/`draw` 与 C++26 `SelectDesc`；value/
+  placeholder、hover/focus/disabled、chevron-down、160px 最小宽度、固定
+  40px 高、文本 clip 与焦点环；扩展 KWin 控件测试与 UI ABI 基线，CTest
+  计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1706,6 +1712,13 @@
     `XDG_RUNTIME_DIR=/run/user/$(id -u)` 手动验证共享/静态测试均输出
     `audio output: streaming and stopped`。PipeWire 许可证为 MIT，已登记
     `licenses/pipewire-MIT.txt`。
+- 补充（Round 119，公开 Select 经验）：
+  - Select 作为纯触发按钮绘制，value 为空时才显示 placeholder；文本使用
+    label 角色，disabled 时 text 与 icon 都转 faint；icon 使用内置
+    `chevron-down` 16px，位于右侧，文本 clip 到 icon 左侧。width<=0 用
+    content 宽度并保底 160px，高度固定 40px。
+  - 焦点态在 1px accent 描边后额外绘制公开 focus ring；不含 popup、选择
+    事件、键盘 roving 或打开状态。测试覆盖 measure/draw 与 KWin 控件帧。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

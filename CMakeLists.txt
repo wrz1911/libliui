@@ -371,6 +371,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/link.cpp
     src/ui/public/menu.cpp
     src/ui/public/segmented.cpp
+    src/ui/public/select.cpp
     src/ui/public/skeleton.cpp
     src/ui/public/slider.cpp
     src/ui/public/spinner.cpp

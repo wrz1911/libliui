@@ -15,6 +15,7 @@
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/segmented.hpp"
+#include "libliui/ui/select.hpp"
 #include "libliui/ui/skeleton.hpp"
 #include "libliui/ui/slider.hpp"
 #include "libliui/ui/spinner.hpp"
@@ -64,6 +65,8 @@ struct Results {
     bool dialog_drawn = false;
     bool text_area_measured = false;
     bool text_area_drawn = false;
+    bool select_measured = false;
+    bool select_drawn = false;
 };
 
 } // namespace
@@ -388,6 +391,18 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{480.0f, 800.0f, 220.0f, 90.0f},
                 text_area)
                 .has_value();
+        const ui::SelectDesc select{.value = "Choice",
+                                     .state = ui::SelectState::focused};
+        auto measured_select = ui::measure_select(canvas, select);
+        results.select_measured =
+            measured_select.has_value() &&
+            measured_select->width >= 160.0f &&
+            measured_select->height == 40.0f;
+        results.select_drawn =
+            ui::draw_select(
+                canvas, core::Rect{700.0f, 920.0f, 220.0f, 40.0f},
+                select)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -549,6 +564,14 @@ int main(int argc, char **argv) {
     }
     if (!results.text_area_drawn) {
         std::fprintf(stderr, "FAIL: text area draw\n");
+        ++failures;
+    }
+    if (!results.select_measured) {
+        std::fprintf(stderr, "FAIL: select measure\n");
+        ++failures;
+    }
+    if (!results.select_drawn) {
+        std::fprintf(stderr, "FAIL: select draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
