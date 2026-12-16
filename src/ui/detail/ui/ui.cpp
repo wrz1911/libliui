@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ranges>
+#include <unordered_map>
 
 #include "ui/layout.hpp"
 
@@ -136,11 +137,13 @@ namespace libliui::ui {
     }
 
     static bool menu_focusable(const MenuItem &item) {
-        return !menu_separator(item) && (item.disabled || item.action != nullptr);
+        return !menu_separator(item) &&
+               (item.disabled || item.action != nullptr || !item.children.empty());
     }
 
     static bool menu_activatable(const MenuItem &item) {
-        return !item.disabled && item.action != nullptr;
+        return !item.disabled &&
+               (item.action != nullptr || !item.children.empty());
     }
 
     static bool ascii_prefix(std::string_view label, std::string_view prefix) {
@@ -163,6 +166,31 @@ namespace libliui::ui {
         return true;
     }
 
+    int Ui::menu_active_level() const {
+        return menu_levels_.empty() ? -1 : static_cast<int>(menu_levels_.size()) - 1;
+    }
+
+    Id Ui::menu_item_id(int level, std::size_t index) const {
+        if (level <= 0) {
+            return id(0x6d656e75ull + index);
+        }
+        return sub_id(menu_levels_[level].parent_item, index);
+    }
+
+    Id Ui::menu_menu_id(int level) const {
+        if (level <= 0) {
+            return id("menu");
+        }
+        return sub_id(menu_levels_[level].parent_item, 0x6d656e75ull);
+    }
+
+    Id Ui::menu_scroll_id(int level) const {
+        if (level <= 0) {
+            return id("menu-scroll");
+        }
+        return sub_id(menu_levels_[level].parent_item, 0x6d656e76ull);
+    }
+
     void Ui::focus_keys() {
         std::vector<Focusable> scoped_stops;
         const std::vector<Focusable> *stops = &prev_focusables_;
@@ -171,7 +199,8 @@ namespace libliui::ui {
             for (const Focusable &entry : prev_focusables_) {
                 bool keep = false;
                 if (menu_focus_scope_) {
-                    keep = entry.layer == Layer::popup && entry.menu;
+                    keep = entry.layer == Layer::popup && entry.menu &&
+                           entry.menu_level == menu_active_level();
                 } else if (popover_focus_scope_) {
                     keep = entry.layer == Layer::popup && !entry.menu;
                 } else {
@@ -289,6 +318,34 @@ namespace libliui::ui {
                 if (menu_focus_scope_) {
                     if (*direction == layout::FocusMove::left ||
                         *direction == layout::FocusMove::right) {
+                        const int level = menu_active_level();
+                        if (*direction == layout::FocusMove::right && level >= 0) {
+                            const auto &items = *menu_levels_[level].items;
+                            bool has_children = false;
+                            for (std::size_t i = 0; i < items.size(); ++i) {
+                                if (menu_item_id(level, i) == focus) {
+                                    has_children =
+                                        !items[i].disabled && !items[i].children.empty();
+                                    break;
+                                }
+                            }
+                            if (has_children) {
+                                activate_pending_ = true;
+                                focus_visible_ = true;
+                                redraw_ = consumed_ = true;
+                                k = in_->keys.erase(k);
+                                continue;
+                            }
+                        } else if (*direction == layout::FocusMove::left && level > 0) {
+                            const Id parent = menu_levels_[level].parent_item;
+                            menu_levels_.pop_back();
+                            focus = parent;
+                            focus_visible_ = true;
+                            activate_pending_ = false;
+                            redraw_ = consumed_ = true;
+                            k = in_->keys.erase(k);
+                            continue;
+                        }
                         ++k;
                         continue;
                     }
@@ -331,22 +388,26 @@ namespace libliui::ui {
                 const std::size_t start =
                     focus_index ? (*focus_index + 1) % total : 0;
                 bool matched = false;
-                for (std::size_t step = 0; step < total && !matched; ++step) {
-                    const Id candidate =
-                        (*stops)[(start + step) % total].id;
-                    for (std::size_t i = 0; i < menu_.size(); ++i) {
-                        if (!menu_focusable(menu_[i]) ||
-                            id(0x6d656e75ull + i) != candidate) {
-                            continue;
+                const int level = menu_active_level();
+                if (level >= 0) {
+                    const auto &items = *menu_levels_[level].items;
+                    for (std::size_t step = 0; step < total && !matched; ++step) {
+                        const Id candidate =
+                            (*stops)[(start + step) % total].id;
+                        for (std::size_t i = 0; i < items.size(); ++i) {
+                            if (!menu_focusable(items[i]) ||
+                                menu_item_id(level, i) != candidate) {
+                                continue;
+                            }
+                            if (ascii_prefix(items[i].label, k->text)) {
+                                focus = candidate;
+                                focus_visible_ = true;
+                                activate_pending_ = false;
+                                redraw_ = consumed_ = true;
+                                matched = true;
+                            }
+                            break;
                         }
-                        if (ascii_prefix(menu_[i].label, k->text)) {
-                            focus = candidate;
-                            focus_visible_ = true;
-                            activate_pending_ = false;
-                            redraw_ = consumed_ = true;
-                            matched = true;
-                        }
-                        break;
                     }
                 }
                 if (matched) {
@@ -865,7 +926,8 @@ namespace libliui::ui {
         const bool focus_stop = base_focusable || popup_focusable || modal_focusable;
         if (focus_stop) {
             focusables_.push_back(Focusable{id, r, activatable, ring, menu_focus_drawing_,
-                                            scroll_stack_, clip(), layer_});
+                                            scroll_stack_, clip(), layer_,
+                                            menu_drawing_level_});
         }
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
         it.px = it.drag_x = in_->x, it.py = it.drag_y = in_->y;
@@ -1270,6 +1332,9 @@ namespace libliui::ui {
             focus_visible_before_menu_ = focus_visible_;
         }
         menu_ = std::move(items);
+        menu_levels_.clear();
+        menu_levels_.push_back(MenuLevel{&menu_, 0});
+        menu_drawing_level_ = 0;
         menu_x_ = x, menu_y_ = y, menu_time_ = now, menu_closed_ = -1;
         menu_focus_scope_ = menu_focus_drawing_ = false;
         scroll_to(id("menu-scroll"), 0, false);
@@ -1285,6 +1350,9 @@ namespace libliui::ui {
             focus_visible_ = focus_visible_before_menu_ && focus != 0;
             focus_before_menu_ = 0;
             focus_visible_before_menu_ = false;
+            if (!menu_levels_.empty()) {
+                menu_levels_.resize(1);
+            }
             std::erase_if(prev_layer_rects_, [](auto &lr) {
                 return lr.first == Layer::popup;
             });
@@ -1293,13 +1361,14 @@ namespace libliui::ui {
     }
 
     void Ui::draw_menu() {
-        if (menu_.empty()) {
+        if (menu_.empty() || menu_levels_.empty()) {
             menu_focus_scope_ = menu_focus_drawing_ = false;
             return;
         }
         const float shown = overlay_progress(menu_time_, menu_closed_, pace::steady, 120);
         if (menu_closed_ >= 0 && shown <= 0) {
             menu_.clear();
+            menu_levels_.clear();
             menu_closed_ = -1;
             menu_focus_scope_ = menu_focus_drawing_ = false;
             redraw_ = true;
@@ -1308,115 +1377,139 @@ namespace libliui::ui {
         const Theme &t = *theme_;
         const TextStyle st = t.style(type::label, t.text);
         constexpr float item_h = 34, sep_h = 9, pad = 6;
-        const bool has_icons = std::ranges::any_of(menu_, [](const MenuItem &m) {
-            return !m.icon.empty();
-        });
-        const float text_x = has_icons ? 36.f : 12.f;
-        float w = 0, h = pad * 2;
-        for (auto &m : menu_) {
-            w = std::max(w, p_->measure(m.label, st) + (m.submenu || m.checked ? 18.f : 0.f));
-            h += menu_separator(m) ? sep_h : item_h;
-        }
-        const float max_h = std::max(item_h + pad * 2, height - 8.f);
-        const bool scrollable = h > max_h;
-        const float box_h = std::min(h, max_h);
-        w = std::clamp(w + (has_icons ? 64.f : 40.f) + (scrollable ? 8.f : 0.f), has_icons ? 176.f : 136.f, 320.f);
-        float x = std::clamp(menu_x_, 4.f, std::max(4.f, width - w - 4));
-        float y = menu_y_ + box_h > height - 4 ? std::max(4.f, menu_y_ - box_h) : menu_y_;
-        y = std::clamp(y, 4.f, std::max(4.f, height - box_h - 4));
-        Rect r{x, y, w, box_h};
+        struct Metrics {
+            float w = 0;
+            float h = 0;
+            float box_h = 0;
+            bool scrollable = false;
+            bool has_icons = false;
+        };
+        auto measure_menu = [&](const std::vector<MenuItem> &items) {
+            Metrics m;
+            for (const MenuItem &item : items) {
+                m.has_icons = m.has_icons || !item.icon.empty();
+                m.w = std::max(m.w, p_->measure(item.label, st) +
+                                       ((item.checked || item.submenu || !item.children.empty())
+                                            ? 18.f
+                                            : 0.f));
+                m.h += menu_separator(item) ? sep_h : item_h;
+            }
+            m.h += pad * 2;
+            const float max_h = std::max(item_h + pad * 2, height - 8.f);
+            m.scrollable = m.h > max_h;
+            m.box_h = std::min(m.h, max_h);
+            m.w = std::clamp(
+                m.w + (m.has_icons ? 64.f : 40.f) + (m.scrollable ? 8.f : 0.f),
+                m.has_icons ? 176.f : 136.f, 320.f);
+            return m;
+        };
         const bool open = menu_closed_ < 0;
-        layer_ = Layer::popup;
-        if (open) {
-            layer_rects_.push_back({Layer::popup, r});
-        }
-
-        p_->set_alpha(shown);
-        r.y += (menu_y_ > y ? 6 : -6) * (1 - shown);
-        p_->shadow({r.x, r.y + 6, r.w, r.h}, t.radius + 2, 24, t.shadow.with_alpha(0.8f));
-        p_->shadow({r.x, r.y + 1.5f, r.w, r.h}, t.radius + 2, 4, t.shadow.with_alpha(0.42f));
-        p_->rect(r, t.elevated, t.radius + 2, t.surface_edge(1.3f), 1);
-        const Rect view{r.x, r.y + pad, r.w, std::max(0.f, r.h - pad * 2)};
-        std::move_only_function<void()> chosen;
-        bool any_menu_stop = false;
-        bool focus_in_menu = false;
-        Id first_menu_stop = 0;
         const bool previous_menu_drawing = menu_focus_drawing_;
         menu_focus_drawing_ = open;
-        const Id menu_id = id("menu");
-        if (open) {
-            accessibility_node(menu_id, r, AccessibleRole::menu, {});
-        }
-        const Id previous_accessible_parent = accessible_parent_;
-        if (open) {
-            accessible_parent_ = menu_id;
-        }
-        {
-            Enabled live(*this, open, 1.f);
-            const Id scroll_id = id("menu-scroll");
-            float off = scrollable ? begin_scroll(scroll_id, view, h - pad * 2) : 0.f;
-            if (open) {
-                for (size_t i = 0; i < menu_.size(); ++i) {
-                    if (menu_focusable(menu_[i]) && id(0x6d656e75ull + i) == focus) {
-                        focus_in_menu = true;
-                        break;
-                    }
-                }
+        layer_ = Layer::popup;
+        p_->set_alpha(shown);
+        std::move_only_function<void()> chosen;
+        std::unordered_map<Id, Rect> rows;
+
+        auto open_submenu = [&](std::size_t level, std::size_t index,
+                                MenuItem &item) {
+            if (item.disabled || item.children.empty()) {
+                return;
             }
-            const bool kb_mode = open && focus_visible_ && focus_in_menu;
+            menu_levels_.resize(level + 1);
+            const Id item_id = menu_item_id(static_cast<int>(level), index);
+            menu_levels_.push_back(MenuLevel{&item.children, item_id, item.label});
+            scroll_to(menu_scroll_id(static_cast<int>(menu_levels_.size()) - 1), 0,
+                      false);
+            redraw_ = true;
+        };
+
+        auto draw_level = [&](std::size_t level, std::vector<MenuItem> &items,
+                              const Metrics &metrics, Rect r, Id menu_id,
+                              Id scroll_id, Id menu_parent, bool add_layer_rect,
+                              std::string_view accessible_name) {
+            const Id previous_accessible_parent = accessible_parent_;
+            const int previous_drawing_level = menu_drawing_level_;
+            menu_drawing_level_ = static_cast<int>(level);
+            if (open) {
+                if (add_layer_rect) {
+                    layer_rects_.push_back({Layer::popup, r});
+                }
+                accessible_parent_ = menu_parent;
+                accessibility_node(menu_id, r, AccessibleRole::menu, accessible_name);
+                accessible_parent_ = menu_id;
+            }
+            p_->shadow({r.x, r.y + 6, r.w, r.h}, t.radius + 2, 24,
+                       t.shadow.with_alpha(0.8f));
+            p_->shadow({r.x, r.y + 1.5f, r.w, r.h}, t.radius + 2, 4,
+                       t.shadow.with_alpha(0.42f));
+            p_->rect(r, t.elevated, t.radius + 2, t.surface_edge(1.3f), 1);
+            const Rect view{r.x, r.y + pad, r.w, std::max(0.f, r.h - pad * 2)};
+            const bool scrollable = metrics.scrollable;
+            const float off =
+                scrollable ? begin_scroll(scroll_id, view, metrics.h - pad * 2) : 0.f;
+            const bool kb_enabled = open && focus_visible_;
             const float right_inset = pad + (scrollable ? 6.f : 0.f);
+            const float text_x = metrics.has_icons ? 36.f : 12.f;
             float iy = view.y - off;
-            for (size_t i = 0; i < menu_.size(); ++i) {
-                auto &m = menu_[i];
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                auto &m = items[i];
                 if (menu_separator(m)) {
-                    p_->hairline({r.x + 10, iy + 4, r.w - 20 - (scrollable ? 6.f : 0.f), 1}, t.line());
+                    p_->hairline({r.x + 10, iy + 4, r.w - 20 - (scrollable ? 6.f : 0.f), 1},
+                                 t.line());
                     iy += sep_h;
                     continue;
                 }
                 Rect row{r.x + pad, iy, r.w - pad - right_inset, item_h};
-                const Id item = id(0x6d656e75ull + i);
+                const Id item_id = menu_item_id(static_cast<int>(level), i);
+                const bool has_children = !m.children.empty();
                 const bool focusable = open && menu_focusable(m);
                 const bool actionable = open && menu_activatable(m);
-                auto it = interact(item, row, focusable, actionable, false);
+                auto it = interact(item_id, row, focusable, actionable, false);
                 if (open) {
                     if (focusable) {
-                        accessibility_node(item, row, AccessibleRole::menu_item, m.label,
+                        accessibility_node(item_id, row, AccessibleRole::menu_item, m.label,
                                           {}, m.checked, false, m.disabled);
                     } else {
-                        accessibility_node(item, row, AccessibleRole::label, m.label);
+                        accessibility_node(item_id, row, AccessibleRole::label, m.label);
                     }
                 }
                 if (it.hovered && actionable) {
                     cursor = wl::Cursor::pointer;
                 }
-                if (focusable) {
-                    any_menu_stop = true;
-                    if (first_menu_stop == 0) {
-                        first_menu_stop = item;
-                    }
-                }
-                const bool kb_sel = open && focus == item && focus_visible_;
+                const bool kb_sel = kb_enabled && focus == item_id;
                 const float hot =
-                    (kb_mode || m.disabled)
+                    (kb_sel || m.disabled)
                         ? 0.f
-                        : anim_zero(item, it.hovered ? 1.f : 0.f, pace::snap);
+                        : anim_zero(item_id, it.hovered ? 1.f : 0.f, pace::snap);
                 if (kb_sel || hot > 0) {
-                    p_->rect(row, (m.danger ? t.danger.with_alpha(0.12f) : t.fill(1.35f)).with_alpha(kb_sel ? 1.f : hot), t.radius_s());
+                    p_->rect(row, (m.danger ? t.danger.with_alpha(0.12f) : t.fill(1.35f))
+                                       .with_alpha(kb_sel ? 1.f : hot),
+                             t.radius_s());
                 }
                 Color fg = m.danger ? t.danger : m.disabled ? t.faint() : t.text;
                 if (!m.icon.empty()) {
                     p_->icon(m.icon, {row.x + 10, row.y + (row.h - 16) / 2, 16, 16},
                              m.disabled ? t.faint() : m.danger ? t.danger : t.text_dim);
                 }
-                const float trail = m.submenu || m.checked ? 26.f : 12.f;
-                p_->text_in({row.x + text_x, row.y, std::max(0.f, row.w - text_x - trail), row.h}, m.label, {.size = st.size, .color = fg});
-                if (m.submenu) {
-                    p_->icon("chevron-right", {row.right() - 22, row.y + (row.h - 14) / 2, 14, 14}, t.faint());
+                const float trail = (m.submenu || has_children || m.checked) ? 26.f : 12.f;
+                p_->text_in({row.x + text_x, row.y,
+                             std::max(0.f, row.w - text_x - trail), row.h},
+                            m.label, {.size = st.size, .color = fg});
+                if (m.submenu || has_children) {
+                    p_->icon("chevron-right",
+                             {row.right() - 22, row.y + (row.h - 14) / 2, 14, 14},
+                             t.faint());
                 } else if (m.checked) {
-                    p_->icon("check", {row.right() - 24, row.y + (row.h - 16) / 2, 16, 16}, t.accent);
+                    p_->icon("check",
+                             {row.right() - 24, row.y + (row.h - 16) / 2, 16, 16},
+                             t.accent);
                 }
-                if (it.clicked) {
-                    if (actionable) {
+                rows[item_id] = row;
+                if (it.clicked && actionable) {
+                    if (has_children) {
+                        open_submenu(level, i, m);
+                    } else if (m.action) {
                         chosen = std::move(m.action);
                     }
                 }
@@ -1426,13 +1519,71 @@ namespace libliui::ui {
                 end_scroll();
             }
             if (open) {
-                interact(id("menu"), r);
+                interact(menu_id, r);
+            }
+            accessible_parent_ = previous_accessible_parent;
+            menu_drawing_level_ = previous_drawing_level;
+        };
+
+        const Metrics root_metrics = measure_menu(menu_);
+        float x = std::clamp(menu_x_, 4.f, std::max(4.f, width - root_metrics.w - 4));
+        float y = menu_y_ + root_metrics.box_h > height - 4
+                      ? std::max(4.f, menu_y_ - root_metrics.box_h)
+                      : menu_y_;
+        y = std::clamp(y, 4.f, std::max(4.f, height - root_metrics.box_h - 4));
+        const Rect root_rect{x, y, root_metrics.w, root_metrics.box_h};
+        if (open) {
+            layer_rects_.push_back({Layer::popup, root_rect});
+        }
+        Rect draw_root = root_rect;
+        draw_root.y += (menu_y_ > y ? 6 : -6) * (1 - shown);
+        draw_level(0, menu_, root_metrics, draw_root, menu_menu_id(0),
+                   menu_scroll_id(0), accessible_parent_, false, {});
+
+        for (std::size_t level = 1; level < menu_levels_.size(); ++level) {
+            std::vector<MenuItem> *items_ptr = menu_levels_[level].items;
+            const Id parent_item = menu_levels_[level].parent_item;
+            if (items_ptr == nullptr) {
+                continue;
+            }
+            const Metrics metrics = measure_menu(*items_ptr);
+            auto row_it = rows.find(parent_item);
+            const Rect parent_row =
+                row_it != rows.end() ? row_it->second
+                                     : Rect{x + root_metrics.w, y, 0, item_h};
+            float child_x = parent_row.right() + 2.f;
+            if (child_x + metrics.w > width - 4.f) {
+                child_x = parent_row.x - metrics.w - 2.f;
+            }
+            child_x = std::clamp(child_x, 4.f,
+                                 std::max(4.f, width - metrics.w - 4.f));
+            const float child_y =
+                std::clamp(parent_row.y, 4.f,
+                           std::max(4.f, height - metrics.box_h - 4.f));
+            const Rect child_rect{child_x, child_y, metrics.w, metrics.box_h};
+            const std::string menu_name = menu_levels_[level].name;
+            draw_level(level, *items_ptr, metrics, child_rect,
+                       menu_menu_id(static_cast<int>(level)),
+                       menu_scroll_id(static_cast<int>(level)), parent_item, true,
+                       menu_name);
+        }
+
+        const int active_level = menu_active_level();
+        bool focus_in_active = false;
+        Id first_active = 0;
+        for (const Focusable &entry : focusables_) {
+            if (entry.menu && entry.menu_level == active_level) {
+                if (first_active == 0) {
+                    first_active = entry.id;
+                }
+                if (entry.id == focus) {
+                    focus_in_active = true;
+                }
             }
         }
-        accessible_parent_ = previous_accessible_parent;
-        if (open && any_menu_stop) {
-            if (!focus_in_menu) {
-                focus = first_menu_stop;
+        if (open && first_active != 0) {
+            if (!focus_in_active) {
+                focus = first_active;
                 redraw_ = true;
             }
             menu_focus_scope_ = true;
@@ -1442,6 +1593,7 @@ namespace libliui::ui {
         menu_focus_drawing_ = previous_menu_drawing;
         p_->set_alpha(1);
         layer_ = Layer::base;
+        menu_drawing_level_ = 0;
         if (chosen) {
             close_menu();
             chosen();

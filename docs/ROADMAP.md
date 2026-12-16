@@ -132,7 +132,9 @@
   Tab/方向键/Enter/Space 在同层停靠点内、通用模态焦点环、关闭恢复；
 - [x] 菜单 ARIA 细节：disabled 项可聚焦不可激活、label-only 项不进入焦点
   链、文本键 label 前缀循环 typeahead；
-- [ ] 菜单子菜单 Left/Right 与嵌套菜单；
+- [x] 菜单子菜单 Left/Right 与嵌套菜单：`MenuItem::children` 与
+  `MenuLevel` 栈，Right/Enter 打开、Left 返回父项，子菜单独立滚动/无障碍/
+  typeahead，指针点击父子菜单项，关闭恢复焦点；
 - [x] 无障碍语义节点：opt-in 逐帧节点表，AT-SPI 风格角色、名称、值、
   焦点/禁用/checked/selected 状态，覆盖按钮、标签、输入、开关、滑块、
   chip、link、tabs 与菜单；

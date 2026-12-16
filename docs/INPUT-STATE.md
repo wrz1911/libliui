@@ -51,7 +51,7 @@
 | 状态 | 指针/键盘路由 | 退出条件 | 证据 |
 |---|---|---|---|
 | base | 只命中 base 层当前可见交点；文字编辑可持有焦点与文本输入 | 打开 menu/modal/popover | `ui.input`、`ui.focus` |
-| menu | 指针只在 popup 区域命中菜单项；打开聚焦首个可聚焦项（含 disabled）；Up/Down 循环跳过 label-only 项、Home/End、Enter/Space 激活（disabled 不激活）、文本键 typeahead；Tab 关闭并交回 base 焦点键；菜单外左键按下关闭并消费 | Escape、外部左键、Tab、选中动作 | `Ui::begin`/`focus_keys`/`draw_menu`；`ui.focus` |
+| menu | 指针只在 popup 区域命中菜单项；多层菜单焦点作用域只包含最深一层；打开聚焦首个可聚焦项（含 disabled）；Up/Down 循环跳过 label-only 项、Home/End、Enter/Space 激活（disabled 不激活）、文本键 typeahead；Right/Enter 打开子菜单、Left 返回父项；Tab 关闭并交回 base 焦点键；菜单外左键按下关闭并消费 | Escape、外部左键、Tab、选中动作 | `Ui::begin`/`focus_keys`/`draw_menu`；`ui.focus`/`ui.accessibility` |
 | modal | 打开时保存焦点、清空焦点并取消活动按压；modal 层停靠点形成焦点作用域，打开聚焦首个 body 控制（confirm 初始聚焦 OK）；Tab 在模态内循环，方向键/Enter/Space 走统一导航/激活；所有指针/键盘命中 modal 层，base 不接收 | 关闭按钮、背景点击、Escape；关闭恢复焦点 | `open_modal`/`draw_modal`/`draw_focus_ring`/`close_modal`；`ui.focus` |
 | popover | popup 层；`focus_trap` 打开时焦点限制在 popup stop，否则不形成键盘模态 | 关闭 popover 或触发动作 | `Ui::end` popover 收尾；`ui.focus` |
 | disabled | `Ui::disabled` 期间控件忽略指针与键盘交互 | 上层清除 disabled | `Ui::interact`、`Ui::focus_keys` |

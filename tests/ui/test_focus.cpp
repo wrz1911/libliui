@@ -667,6 +667,169 @@ int main() {
     check(menu_nav_chosen && !menu_nav_ui.menu_open(),
           "menu Enter activates enabled item");
 
+    Ui menu_sub_ui;
+    FrameInput menu_sub_input;
+    bool menu_sub_one = false;
+    bool menu_sub_alpha = false;
+    bool menu_sub_disabled = false;
+    bool menu_sub_deep = false;
+    auto menu_sub_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_sub_ui.begin(painter, theme, 400.0f, 300.0f, now, menu_sub_input);
+    };
+    auto menu_sub_base = [&] {
+        (void)menu_sub_ui.interact(42, Rect{0, 0, 80, 30}, true, true);
+    };
+    auto menu_sub_frame = [&](double now, std::uint32_t keysym = 0) {
+        menu_sub_input = FrameInput{};
+        if (keysym != 0) {
+            menu_sub_input.keys.push_back(key(keysym));
+        }
+        menu_sub_begin(now);
+        menu_sub_base();
+        menu_sub_ui.end();
+    };
+    menu_sub_frame(0.0);
+    menu_sub_input = FrameInput{};
+    menu_sub_begin(0.1);
+    menu_sub_base();
+    std::vector<MenuItem> menu_sub_more;
+    menu_sub_more.push_back(MenuItem{.label = "Alpha", .action = [&] {
+        menu_sub_alpha = true;
+    }});
+    menu_sub_more.push_back(MenuItem{.label = "Disabled",
+                                     .action = [&] { menu_sub_disabled = true; },
+                                     .disabled = true});
+    std::vector<MenuItem> menu_sub_deep_items;
+    menu_sub_deep_items.push_back(MenuItem{.label = "Deep", .action = [&] {
+        menu_sub_deep = true;
+    }});
+    menu_sub_more.push_back(
+        MenuItem{.label = "Nested", .children = std::move(menu_sub_deep_items)});
+    std::vector<MenuItem> menu_sub_items;
+    menu_sub_items.push_back(MenuItem{.label = "One",
+                                      .action = [&] { menu_sub_one = true; }});
+    menu_sub_items.push_back(
+        MenuItem{.label = "More", .children = std::move(menu_sub_more)});
+    menu_sub_ui.open_menu(100.0f, 100.0f, std::move(menu_sub_items));
+    menu_sub_ui.end();
+    const Id menu_sub_one_id = menu_sub_ui.id(0x6d656e75ull);
+    const Id menu_sub_more_id = menu_sub_ui.id(0x6d656e75ull + 1);
+    const Id menu_sub_disabled_id = sub_id(menu_sub_more_id, 1);
+    const Id menu_sub_alpha_id = sub_id(menu_sub_more_id, 0);
+    const Id menu_sub_nested_id = sub_id(menu_sub_more_id, 2);
+    const Id menu_sub_deep_id = sub_id(menu_sub_nested_id, 0);
+    check(menu_sub_ui.menu_open() && menu_sub_ui.focus == menu_sub_one_id,
+          "nested menu opens and focuses its first root item");
+    menu_sub_frame(0.2, XKB_KEY_Right);
+    check(menu_sub_ui.focus == menu_sub_one_id,
+          "Right on a leaf menu item does not open a submenu");
+    menu_sub_frame(0.3, XKB_KEY_Down);
+    check(menu_sub_ui.focus == menu_sub_more_id, "menu Down reaches a submenu parent");
+    menu_sub_frame(0.4, XKB_KEY_Right);
+    check(menu_sub_ui.focus == menu_sub_alpha_id,
+          "Right opens a submenu and focuses its first item");
+    menu_sub_frame(0.5, XKB_KEY_Down);
+    check(menu_sub_ui.focus == menu_sub_disabled_id,
+          "Down inside a submenu reaches its disabled item");
+    menu_sub_frame(0.6, XKB_KEY_Return);
+    check(!menu_sub_disabled && menu_sub_ui.menu_open(),
+          "Enter on a disabled submenu item does nothing");
+    menu_sub_frame(0.7, XKB_KEY_Down);
+    check(menu_sub_ui.focus == menu_sub_nested_id,
+          "Down inside a submenu reaches a nested submenu parent");
+    menu_sub_frame(0.8, XKB_KEY_Right);
+    check(menu_sub_ui.focus == menu_sub_deep_id,
+          "Right opens a second-level submenu");
+    menu_sub_frame(0.9, XKB_KEY_Left);
+    check(menu_sub_ui.focus == menu_sub_nested_id && menu_sub_ui.menu_open(),
+          "Left closes the deepest submenu and focuses its parent");
+    menu_sub_frame(1.0, XKB_KEY_Left);
+    check(menu_sub_ui.focus == menu_sub_more_id,
+          "a second Left closes the parent submenu");
+    menu_sub_frame(1.1, XKB_KEY_Right);
+    check(menu_sub_ui.focus == menu_sub_alpha_id,
+          "a submenu can be reopened after Left");
+    menu_sub_input = FrameInput{};
+    menu_sub_input.keys.push_back(
+        libliui::wl::KeyEvent{.keysym = XKB_KEY_n, .text = "N", .pressed = true});
+    menu_sub_begin(1.2);
+    menu_sub_base();
+    menu_sub_ui.end();
+    check(menu_sub_ui.focus == menu_sub_nested_id,
+          "submenu typeahead searches only the active menu level");
+    menu_sub_frame(1.4, XKB_KEY_Return);
+    check(menu_sub_ui.focus == menu_sub_deep_id && menu_sub_ui.menu_open(),
+          "Enter opens the focused submenu");
+    menu_sub_frame(1.5, XKB_KEY_Return);
+    check(menu_sub_deep && !menu_sub_ui.menu_open(),
+          "Enter activates a nested leaf and closes the whole menu");
+
+    Ui menu_nested_pointer_ui;
+    FrameInput menu_nested_pointer_input;
+    bool menu_nested_pointer_alpha = false;
+    menu_nested_pointer_ui.set_accessibility_enabled(true);
+    auto menu_nested_pointer_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_nested_pointer_ui.begin(painter, theme, 400.0f, 300.0f, now,
+                                     menu_nested_pointer_input);
+    };
+    auto menu_nested_pointer_click = [&](double now, Rect r, bool press) {
+        menu_nested_pointer_input = FrameInput{};
+        menu_nested_pointer_input.inside = true;
+        menu_nested_pointer_input.left_down = press;
+        menu_nested_pointer_input.x = r.x + r.w / 2;
+        menu_nested_pointer_input.y = r.y + r.h / 2;
+        menu_nested_pointer_input.actions.push_back(
+            PointerAction{.x = menu_nested_pointer_input.x,
+                          .y = menu_nested_pointer_input.y,
+                          .button = BTN_LEFT,
+                          .press = press});
+        menu_nested_pointer_begin(now);
+        menu_nested_pointer_ui.end();
+    };
+    menu_nested_pointer_begin(0.0);
+    menu_nested_pointer_ui.end();
+    menu_nested_pointer_input = FrameInput{};
+    painter.begin(1.0f, 0.0f, 0.0f);
+    menu_nested_pointer_ui.begin(painter, theme, 400.0f, 300.0f, 0.1,
+                                 menu_nested_pointer_input);
+    std::vector<MenuItem> pointer_more;
+    pointer_more.push_back(MenuItem{.label = "Alpha", .action = [&] {
+        menu_nested_pointer_alpha = true;
+    }});
+    std::vector<MenuItem> pointer_items;
+    pointer_items.push_back(MenuItem{.label = "One", .action = [] {}});
+    pointer_items.push_back(
+        MenuItem{.label = "More", .children = std::move(pointer_more)});
+    menu_nested_pointer_ui.open_menu(100.0f, 100.0f, std::move(pointer_items));
+    menu_nested_pointer_ui.end();
+    const Id pointer_more_id = menu_nested_pointer_ui.id(0x6d656e75ull + 1);
+    const Id pointer_alpha_id = sub_id(pointer_more_id, 0);
+    auto menu_node_rect = [&](Id id, Rect &out) {
+        for (const AccessibleNode &node : menu_nested_pointer_ui.accessibility()) {
+            if (node.id == id) {
+                out = node.rect;
+                return true;
+            }
+        }
+        return false;
+    };
+    Rect pointer_more_rect;
+    check(menu_node_rect(pointer_more_id, pointer_more_rect),
+          "submenu parent exposes an accessible rect");
+    menu_nested_pointer_click(0.2, pointer_more_rect, true);
+    menu_nested_pointer_click(0.3, pointer_more_rect, false);
+    check(menu_nested_pointer_ui.menu_open(),
+          "pointer click opens a submenu without closing the menu");
+    Rect pointer_alpha_rect;
+    check(menu_node_rect(pointer_alpha_id, pointer_alpha_rect),
+          "submenu exposes its child in the accessibility tree");
+    menu_nested_pointer_click(0.4, pointer_alpha_rect, true);
+    menu_nested_pointer_click(0.5, pointer_alpha_rect, false);
+    check(menu_nested_pointer_alpha && !menu_nested_pointer_ui.menu_open(),
+          "pointer click activates a submenu item and closes the menu");
+
     Ui menu_type_ui;
     FrameInput menu_type_input;
     auto menu_type_begin = [&](double now) {

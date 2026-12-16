@@ -137,6 +137,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-93 | 触控 UI 映射：新增 `ui::TouchPointer`，消费窗口内容坐标的 `wl::TouchEvent`；首指驱动左键 press/move/release，cancel 丢弃未生效按压且不发送 release；第二指取消尚未生效的 pointer press 并切换为双指质心滚动（scroll_x/y 取反质心位移），全部抬起后发 scroll_stop 并恢复指针；预览通过 `Callbacks::touch` 接入并减去 CSD 边距 | 把已有 `wl_touch` 核心事件接到 Ui 的点击/拖拽/滚动输入；真实触控设备/compositor 端到端验证、显式指针捕获、数位板与拖放仍待后续；A-22/B-17 |
 | B-94 | 字体 ligature caret：`text_caret` 增加可选 `text::Fonts*`，凭 shaping 所用 Fonts 查询 GDEF carets；仅单字形多 grapheme cluster 且 caret 数量等于内部 grapheme 边界数、位置有序且在字形跨度内时采用，LTR 升序、RTL 视觉列表反向；否则回退比例插值。`Painter::fonts()` 与 text_box 调用传入 Fonts；`ui.measure` 覆盖 Noto Sans `ffi` 与 Noto Sans Arabic UI RTL 连字 | 让复杂 shaping cluster 内光标/命中使用字体 caret 精确定位，同时保留合成与无数据字体的近似路径；A-22/B-17 |
 | B-95 | AT-SPI Value：`AccessibleNode` 增加 numeric 语义（滑块 current 0–100、min 0、max 100、increment 1，value 文本保留百分比）；滑块在 GetInterfaces 声明 Value，属性提供 version/MinimumValue/MaximumValue/MinimumIncrement/CurrentValue/Text；CurrentValue 写入按 min/max 归一化后经 value_fd 队列进入 `Ui::request_value`，下一帧滑块消费；numeric 变化发送 accessible-value double PropertyChange | 让屏幕阅读器可读取和设置滑块值，并保持 Ui 线程处理状态；Text 接口、accessible-description 与屏幕阅读器端到端仍待后续；A-22/B-17、B-92 |
+| B-96 | 嵌套菜单：`MenuItem` 增加递归 `children`，Ui 以 `MenuLevel` 栈持有每层 items 指针、父菜单项与名称；Focusable 记录 menu_level，焦点键只作用于最深层，Right/Enter 打开子菜单、Left 关闭最深并回到父项；指针点击父项打开/点击叶子执行；每层独立滚动、menu 无障碍节点与父菜单项 parent；关闭时清空子菜单并恢复打开前焦点 | 补齐菜单子菜单 Left/Right 与嵌套交互；不改变单层菜单行为；A-22/B-17、B-91 |
 
 ## 3. 继承自 Lyren
 

@@ -101,17 +101,18 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   Tab 导航，Escape/外部点击/动作选择关闭；关闭恢复打开前焦点与可见性；
   `MenuItem::disabled` 项仍在焦点链内但不可激活；无 action 且未标 disabled
   的 label-only 项不进入焦点链；文本键优先按 label 前缀循环移动焦点
-  （ASCII 大小写不敏感，UTF-8 字节前缀精确）。
+  （ASCII 大小写不敏感，UTF-8 字节前缀精确）；`MenuItem::children` 递归
+  定义子菜单，Ui 用 `MenuLevel` 栈保存每层子菜单指针，Right/Enter 打开
+  当前项的子菜单，Left 关闭最深子菜单并返回父菜单项，Tab 关闭整层；每个
+  菜单层有独立滚动 id、无障碍菜单节点与焦点 `menu_level`，焦点导航、
+  typeahead 与滚动只作用于最深菜单；指针点击父项打开子菜单、点击叶子
+  执行动作；子菜单无障碍节点以父菜单项为 parent，并带父项名称。指针悬停
+  自动展开子菜单尚未接入，目前由 Right/Enter 或指针点击打开。
 - 模态焦点作用域：modal 层可聚焦控件登记为停靠点；打开时聚焦首个 body
   控制（没有 body 控制时聚焦关闭按钮），confirm 初始聚焦默认 OK；Tab/
   Shift-Tab 在模态停靠点内循环，方向键几何导航、Enter/Space 走统一激活，
   通用焦点环按 focus-visible 在 modal 内绘制；Escape、背景点击或关闭按钮
   关闭并恢复打开前焦点与可见性。
-
-仍缺：
-
-- 菜单尚无子菜单 Left/Right 与嵌套菜单；菜单/popover/模态已共用 Ui
-  焦点停靠点与作用域机制，disabled/label-only/typeahead 已区分。
 
 ## 4. 输入状态（第一批）
 

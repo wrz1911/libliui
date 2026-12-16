@@ -160,6 +160,7 @@ namespace libliui::ui {
         bool submenu = false;
         bool checked = false; // a trailing check marks the current choice, so the icon keeps saying what the item is
         bool disabled = false; // focusable in the menu, but cannot be activated
+        std::vector<MenuItem> children; // non-empty opens a nested menu
     };
 
     // Immediate-mode UI: widgets are functions called every frame; per-widget state lives in maps keyed by Id.
@@ -646,9 +647,17 @@ namespace libliui::ui {
             std::vector<Id> scrolls; // active scroll stack, outermost to innermost
             Rect clip;               // clip active when the control was drawn
             Layer layer = Layer::base;
+            int menu_level = 0;
         };
         std::vector<Focusable> focusables_;
         std::vector<Focusable> prev_focusables_;
+        struct MenuLevel {
+            std::vector<MenuItem> *items = nullptr;
+            Id parent_item = 0;
+            std::string name;
+        };
+        std::vector<MenuLevel> menu_levels_;
+        int menu_drawing_level_ = 0;
         std::vector<AccessibleNode> accessible_nodes_;
         Id accessible_parent_ = 0;
         std::vector<Id> accessible_scroll_parents_;
@@ -663,6 +672,10 @@ namespace libliui::ui {
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();
+        int menu_active_level() const;
+        Id menu_item_id(int level, std::size_t index) const;
+        Id menu_menu_id(int level) const;
+        Id menu_scroll_id(int level) const;
         bool roving_keys(Id group, int &selected, int count, int fallback, bool wrap);
         void choose_wheel_target();
         void focus_scroll_into_view();

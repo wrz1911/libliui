@@ -175,6 +175,8 @@
   跳过 label-only 项与回绕、disabled 项可聚焦但 Enter 不激活、Home/End、
   Enter 激活、文本键 label 前缀循环 typeahead（ASCII 大小写不敏感）、Tab
   关闭菜单并把焦点交回 base Tab 导航、菜单焦点项自动滚入可见区、
+  嵌套菜单 Right/Enter 打开、Left 返回父项、子菜单内 Up/Down/disabled/
+  typeahead 只作用于当前层、指针点击打开子菜单并激活叶子项、
   布局调试覆盖层遵守当前裁剪
   并产生绘制图元、滚动调试覆盖层产生绘制图元；另验证 modal/menu 打开时
   取消活动按压（`has_active()` 与 held 状态），底层控件在覆盖层关闭后
@@ -201,8 +203,9 @@
   label-only 项；同时检查 AT-SPI 风格角色名映射、节点 parent、tab 与菜单项
   父子关系、带名称 dialog 的 body 子控件 parent，以及 confirm 标题作为
   dialog 名称；segmented 的 grouping/radio_button 与 selected，以及
-  scroll_pane 包裹滚动内容；另验证 `Ui::request_value` 在下一帧应用到
-  滑块并更新 numeric 语义；
+  scroll_pane 包裹滚动内容；嵌套菜单验证 root menu、父菜单项、子菜单 node
+  与子菜单项的 parent 链；另验证 `Ui::request_value` 在下一帧应用到滑块
+  并更新 numeric 语义；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`（17 项）；静态选项用

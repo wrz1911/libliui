@@ -65,6 +65,8 @@ libliui 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pa
   `PointerAction::double_click` 路径现在由 Ui 自动填充；
 - Ui 的嵌套滚动焦点自动滚动、滚轮/触控板层级路由和焦点清理是本项目新增；
 - `ui/touch_pointer.hpp/.cpp`：本项目新增的触控到指针/双指滚动适配器；
+- Ui 的 `MenuItem::children`、`MenuLevel` 栈与嵌套子菜单的 Right/Enter/Left
+  导航、子菜单滚动/无障碍节点为本项目新增；
 - `ui.layout` 测试与 HiDPI 基础测试也是本项目新增。
 
 ## 未提取/后续事项

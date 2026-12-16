@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+#include <xkbcommon/xkbcommon-keysyms.h>
+
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
 #include "ui/ui.hpp"
@@ -241,6 +243,39 @@ int main() {
     const auto *menu_section = node_by_name(menu_nodes, "Section", AccessibleRole::label);
     check(menu_section != nullptr && menu_section->parent == menu_list->id,
           "label-only menu item remains a label");
+
+    Ui nested_menu_ui;
+    FrameInput nested_menu_input;
+    nested_menu_ui.set_accessibility_enabled(true);
+    std::vector<MenuItem> nested_more;
+    nested_more.push_back(MenuItem{.label = "Leaf", .action = [] {}});
+    std::vector<MenuItem> nested_items;
+    nested_items.push_back(MenuItem{.label = "More", .children = std::move(nested_more)});
+    painter.begin(1.0f, 0.0f, 0.0f);
+    nested_menu_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, nested_menu_input);
+    nested_menu_ui.open_menu(100.0f, 100.0f, std::move(nested_items));
+    nested_menu_ui.end();
+    nested_menu_input = FrameInput{};
+    nested_menu_input.keys.push_back(
+        libliui::wl::KeyEvent{.keysym = XKB_KEY_Right, .pressed = true});
+    painter.begin(1.0f, 0.0f, 0.0f);
+    nested_menu_ui.begin(painter, theme, 400.0f, 300.0f, 0.1, nested_menu_input);
+    nested_menu_ui.end();
+    check(nested_menu_ui.menu_open(), "Right opens the nested menu for inspection");
+    const auto &nested_nodes = nested_menu_ui.accessibility();
+    const auto *nested_root = node_by_role(nested_nodes, AccessibleRole::menu);
+    const auto *nested_more_item =
+        node_by_name(nested_nodes, "More", AccessibleRole::menu_item);
+    const auto *nested_submenu =
+        node_by_name(nested_nodes, "More", AccessibleRole::menu);
+    const auto *nested_leaf =
+        node_by_name(nested_nodes, "Leaf", AccessibleRole::menu_item);
+    check(nested_root != nullptr && nested_more_item != nullptr &&
+              nested_submenu != nullptr && nested_leaf != nullptr &&
+              nested_more_item->parent == nested_root->id &&
+              nested_submenu->parent == nested_more_item->id &&
+              nested_leaf->parent == nested_submenu->id,
+          "nested menus expose parent menu, submenu node, and child item");
 
     Ui dialog_ui;
     FrameInput dialog_input;

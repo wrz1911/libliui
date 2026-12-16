@@ -49,7 +49,11 @@
 - [x] 菜单 ARIA 细节：`MenuItem::disabled` 项进入焦点链但不可激活，label-only
   项不进入焦点链；可打印文本键按 label 前缀循环匹配（ASCII 大小写不敏感，
   UTF-8 字节前缀精确）；
-- [ ] 菜单子菜单 Left/Right 与嵌套菜单；
+- [x] 菜单子菜单 Left/Right 与嵌套菜单：`MenuItem::children` 递归定义子菜单，
+  Ui 维护 `MenuLevel` 栈；每层有独立滚动/无障碍节点与焦点层级，焦点作用域
+  只包含当前最深菜单；Right/Enter 打开、Left 返回父项、Tab 关闭整层，
+  Up/Down/Home/End/typeahead 只作用于当前层；指针点击父项打开子菜单、
+  点击叶子执行动作；关闭恢复打开前焦点；
 - [x] radiogroup/roving focus：tabs/segmented 单一 Tab 停靠点、方向键/Home/End、
   鼠标点击聚焦；
 - [x] 默认按钮、取消语义与 Enter/Escape：base 层 `default_button` / `cancel_button`；

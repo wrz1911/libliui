@@ -647,6 +647,14 @@
   写预览滑块 CurrentValue=75，约 0.8s 后读回 75.0、Text="75%"，
   验证 value_fd → request_value → 下一帧快照全链路。CTest 仍 dev 17 项、
   static 19 项。
+- 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
+  `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
+  `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
+  子菜单，Left 关闭最深并回到父项，指针点击父项打开/点击叶子执行；
+  每层有独立滚动 id 和 menu 无障碍节点，子菜单节点 parent 为父菜单项、
+  name 为父项 label。`ui.focus` 增加多层键盘、typeahead、指针点击与
+  accessible rect 断言；`ui.accessibility` 验证菜单层级。CTest 仍
+  dev 17 项、static 19 项；指针 hover 自动展开仍未实现。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -812,6 +820,21 @@
   caret 有序且落在字形跨度内时采用；LTR 升序、RTL 反向，其余情况保留比例
   插值。Noto Sans `ffi` 的 [315, 631] 与 Noto Sans Arabic UI `بلحى` 的
   [706, 1343]（upem 1000）用于测试；后者需显式指定该字体族才会成形。
+
+### 嵌套菜单
+
+- 来源：[Chrome 菜单键盘/焦点模型](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/app-menus.md.txt#1)、
+  [GTK MenuShell take-focus](https://docs.gtk.org/gtk3/property.MenuShell.take-focus.html#1)、
+  [GTK 菜单键盘导航 bug 53544](https://bugzilla.gnome.org/show_bug.cgi?id=53544#1)、
+  [Immediate Mode GUI 键盘焦点与事件传递](https://www.gamedeveloper.com/programming/keyboard-focus-and-event-trickling-in-immediate-mode-guis#1)。
+- 结论：菜单每一层应有自己的焦点作用域；子菜单未打开时不能抢占父菜单的
+  键盘导航，Left 应关闭当前子菜单并把焦点交回父菜单项，Right 打开子菜单、
+  Enter/Space 激活，typeahead 只在当前菜单层内搜索；关闭整层时焦点回到
+  打开菜单前的控件。
+- 对本项目：`MenuLevel` 栈引用父项 `children` 向量，不复制 move-only
+  action；`Focusable.menu_level` 让焦点键按最深菜单过滤；打开子菜单不额外
+  复制菜单数据，滚动 id/无障碍节点按父菜单项派生。当前子菜单由 Right/Enter
+  或指针点击打开，鼠标悬停自动展开尚未实现。
 
 ## 构建方式（初步）
 
