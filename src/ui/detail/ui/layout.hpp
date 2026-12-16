@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -43,6 +45,19 @@ struct Item {
     float min_height = 0;
     float max_height = unbounded;
 };
+
+// Minimum comfortable hit target for a desktop control, in logical pixels.
+inline constexpr float minimum_hit_target = 28.0f;
+
+// Raises an item's min size constraints; layout clamps preferred sizes to them.
+constexpr Item with_min_hit_target(Item item, float target = minimum_hit_target) noexcept {
+    if (!std::isfinite(target) || target <= 0.0f) {
+        return item;
+    }
+    item.min_width = std::max(item.min_width, target);
+    item.min_height = std::max(item.min_height, target);
+    return item;
+}
 
 struct FlowOptions {
     Direction direction = Direction::row;

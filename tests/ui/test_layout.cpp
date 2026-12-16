@@ -189,6 +189,15 @@ int main() {
     const Result limited_result = flow(Rect{0, 0, 500, 100}, limited, FlowOptions{});
     check(near(limited_result.rects[0].w, 120.0f), "grow stops at max width");
 
+    const Item small = with_min_hit_target(fixed(12, 12));
+    const std::vector<Item> hit_items{small};
+    const Result hit = flow(Rect{0, 0, 300, 300}, hit_items, FlowOptions{});
+    check(near(hit.rects[0].w, 28.0f) && near(hit.rects[0].h, 28.0f),
+          "minimum hit target raises small items");
+    const Item already_large = with_min_hit_target(fixed(80, 40), 20.0f);
+    check(near(already_large.min_width, 20.0f) && near(already_large.min_height, 20.0f),
+          "hit target keeps existing larger sizes");
+
     check(overlaps(Rect{0, 0, 10, 10}, Rect{9, 9, 10, 10}), "overlap detection");
     check(!overlaps(Rect{0, 0, 10, 10}, Rect{10, 0, 10, 10}), "touching edges are not overlap");
     const std::vector<Rect> colliding{Rect{0, 0, 10, 10}, Rect{20, 0, 10, 10}, Rect{5, 5, 10, 10}};

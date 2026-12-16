@@ -82,6 +82,10 @@
   默认 1120 宽为并排，`--width 900` 时自动变为上下两行，窗口高度自动变为
   1262。KWin 虚拟会话验证默认窗口 1120×680、窄窗口 900×1262，均退出码 0；
   截图 `docs/images/stage2-ui-adaptive-narrow.png`。
+- 2026-12-16：布局增加 `with_min_hit_target`（默认 28 逻辑像素）；测试覆盖
+  12×12 条目提升为 28×28。2x HiDPI 复测通过：Virtual-0 scale=2，截图
+  2400×1600、窗口 2240×1360；1.5x 下白盒输入测试 `--require-wayland` 退出码
+  0。控件层尚未全部接入最小命中约束，公开 UI 仍后置。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

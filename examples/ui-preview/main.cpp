@@ -79,10 +79,10 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
     };
     const Rect buttons_area = ui::cut_top(r, 40);
     const std::array<layout::Item, std::size(button_specs)> button_items{{
-        {.width = 88.0f, .height = 40.0f},
-        {.width = 88.0f, .height = 40.0f},
-        {.width = 88.0f, .height = 40.0f},
-        {.width = 88.0f, .height = 40.0f},
+        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
+        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
+        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
+        layout::with_min_hit_target({.width = 88.0f, .height = 40.0f}),
     }};
     const layout::Result button_row = layout::flow(
         buttons_area,
