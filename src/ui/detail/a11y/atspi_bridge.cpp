@@ -340,6 +340,9 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
                     r = sd_bus_message_append(message, "v", "(so)",
                                               bus_name.c_str(),
                                               event.child_path.c_str());
+                } else if (event.minor == "accessible-value") {
+                    r = sd_bus_message_append(message, "v", "d",
+                                              event.double_value);
                 } else {
                     r = sd_bus_message_append(message, "v", "i", 0);
                 }
@@ -657,6 +660,15 @@ std::vector<BridgeEvent> make_events(const BridgeSnapshot &old_snapshot,
             event.path = path;
             event.minor = "accessible-parent";
             event.child_path = new_parent_path;
+            events.push_back(std::move(event));
+        }
+        if (old_node.has_numeric && new_node.has_numeric &&
+            old_node.numeric_value != new_node.numeric_value) {
+            BridgeEvent event;
+            event.kind = BridgeEvent::Kind::property_changed;
+            event.path = path;
+            event.minor = "accessible-value";
+            event.double_value = new_node.numeric_value;
             events.push_back(std::move(event));
         }
     }
@@ -1039,6 +1051,7 @@ struct AtspiBridgeOps {
             return -ENOENT;
         }
         const bool has_action = action_count(snapshot->nodes[*index]) > 0;
+        const bool has_value = snapshot->nodes[*index].has_numeric;
         return send_reply(call, [&](sd_bus_message *reply) {
             int r = sd_bus_message_open_container(reply, 'a', "s");
             if (r < 0) {
@@ -1047,6 +1060,9 @@ struct AtspiBridgeOps {
             r = sd_bus_message_append(reply, "s", "org.a11y.atspi.Accessible");
             if (r >= 0) {
                 r = sd_bus_message_append(reply, "s", "org.a11y.atspi.Component");
+            }
+            if (r >= 0 && has_value) {
+                r = sd_bus_message_append(reply, "s", "org.a11y.atspi.Value");
             }
             if (r >= 0 && has_action) {
                 r = sd_bus_message_append(reply, "s", "org.a11y.atspi.Action");
@@ -1394,6 +1410,104 @@ struct AtspiBridgeOps {
         return reply_bool(call, true);
     }
 
+    static int value_version(sd_bus *, const char *, const char *, const char *,
+                             sd_bus_message *reply, void *, sd_bus_error *) {
+        return sd_bus_message_append(reply, "u", 1u);
+    }
+
+    static int value_property(const char *path, sd_bus_message *reply,
+                              void *userdata, double AccessibleNode::*field) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = node_index(*bridge, path, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const AccessibleNode &node = snapshot->nodes[*index];
+        if (!node.has_numeric) {
+            return -ENOTSUP;
+        }
+        return sd_bus_message_append(reply, "d", node.*field);
+    }
+
+    static int get_value_minimum(sd_bus *, const char *path, const char *,
+                                 const char *, sd_bus_message *reply, void *userdata,
+                                 sd_bus_error *) {
+        return value_property(path, reply, userdata, &AccessibleNode::numeric_min);
+    }
+
+    static int get_value_maximum(sd_bus *, const char *path, const char *,
+                                 const char *, sd_bus_message *reply, void *userdata,
+                                 sd_bus_error *) {
+        return value_property(path, reply, userdata, &AccessibleNode::numeric_max);
+    }
+
+    static int get_value_increment(sd_bus *, const char *path, const char *,
+                                   const char *, sd_bus_message *reply, void *userdata,
+                                   sd_bus_error *) {
+        return value_property(path, reply, userdata,
+                              &AccessibleNode::numeric_increment);
+    }
+
+    static int get_value_current(sd_bus *, const char *path, const char *,
+                                 const char *, sd_bus_message *reply, void *userdata,
+                                 sd_bus_error *) {
+        return value_property(path, reply, userdata, &AccessibleNode::numeric_value);
+    }
+
+    static int get_value_text(sd_bus *, const char *path, const char *,
+                              const char *, sd_bus_message *reply, void *userdata,
+                              sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = node_index(*bridge, path, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const AccessibleNode &node = snapshot->nodes[*index];
+        if (!node.has_numeric) {
+            return -ENOTSUP;
+        }
+        return sd_bus_message_append(reply, "s", node.value.c_str());
+    }
+
+    static int set_value_current(sd_bus *, const char *path, const char *,
+                                 const char *, sd_bus_message *value, void *userdata,
+                                 sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = node_index(*bridge, path, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const AccessibleNode &node = snapshot->nodes[*index];
+        if (!node.has_numeric) {
+            return -ENOTSUP;
+        }
+        double wanted = 0.0;
+        const int r = sd_bus_message_read(value, "d", &wanted);
+        if (r < 0) {
+            return r;
+        }
+        if (!std::isfinite(wanted)) {
+            return -EINVAL;
+        }
+        const double span = node.numeric_max - node.numeric_min;
+        const double normalized =
+            span > 0.0
+                ? std::clamp((wanted - node.numeric_min) / span, 0.0, 1.0)
+                : 0.0;
+        {
+            std::lock_guard lock(bridge->value_mutex_);
+            bridge->pending_values_.push_back(ValueRequest{node.id, normalized});
+        }
+        if (bridge->value_fd_ >= 0) {
+            const std::uint64_t one = 1;
+            (void)::write(bridge->value_fd_, &one, sizeof(one));
+        }
+        return 0;
+    }
+
     static int get_toolkit_name(sd_bus *, const char *, const char *, const char *,
                                 sd_bus_message *reply, void *, sd_bus_error *) {
         return sd_bus_message_append(reply, "s", "libliui");
@@ -1589,6 +1703,20 @@ const sd_bus_vtable action_vtable[] = {
     SD_BUS_VTABLE_END,
 };
 
+const sd_bus_vtable value_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("version", "u", AtspiBridgeOps::value_version, 0, 0),
+    SD_BUS_PROPERTY("MinimumValue", "d", AtspiBridgeOps::get_value_minimum, 0, 0),
+    SD_BUS_PROPERTY("MaximumValue", "d", AtspiBridgeOps::get_value_maximum, 0, 0),
+    SD_BUS_PROPERTY("MinimumIncrement", "d", AtspiBridgeOps::get_value_increment, 0,
+                    0),
+    SD_BUS_WRITABLE_PROPERTY("CurrentValue", "d", AtspiBridgeOps::get_value_current,
+                             AtspiBridgeOps::set_value_current, 0,
+                             SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_PROPERTY("Text", "s", AtspiBridgeOps::get_value_text, 0, 0),
+    SD_BUS_VTABLE_END,
+};
+
 const sd_bus_vtable socket_vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("Embedded", "s", "", AtspiBridgeOps::embedded,
@@ -1672,6 +1800,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         std::lock_guard lock(activation_mutex_);
         pending_activations_.clear();
     }
+    {
+        std::lock_guard lock(value_mutex_);
+        pending_values_.clear();
+    }
     auto fail = [&](const std::string &message) {
         if (error != nullptr) {
             *error = message;
@@ -1683,6 +1815,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
         if (activation_fd_ >= 0) {
             ::close(activation_fd_);
             activation_fd_ = -1;
+        }
+        if (value_fd_ >= 0) {
+            ::close(value_fd_);
+            value_fd_ = -1;
         }
         if (event_ != nullptr) {
             sd_event_unref(event_);
@@ -1777,6 +1913,11 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
              action_vtable, &AtspiBridgeOps::find_node, this)) < 0) {
         return fail("cannot export node action: " + std::to_string(r));
     }
+    if ((r = sd_bus_add_fallback_vtable(
+             bus_, nullptr, kFallbackPrefix, "org.a11y.atspi.Value",
+             value_vtable, &AtspiBridgeOps::find_node, this)) < 0) {
+        return fail("cannot export node value: " + std::to_string(r));
+    }
 
     if ((r = sd_event_new(&event_)) < 0 ||
         (r = sd_bus_attach_event(bus_, event_, 0)) < 0) {
@@ -1791,6 +1932,10 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
     activation_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     if (activation_fd_ < 0) {
         return fail("cannot create accessibility activation fd");
+    }
+    value_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (value_fd_ < 0) {
+        return fail("cannot create accessibility value fd");
     }
 
     sd_bus_message *embed = nullptr;
@@ -1837,6 +1982,10 @@ void AtspiBridge::stop() {
         std::lock_guard lock(activation_mutex_);
         pending_activations_.clear();
     }
+    {
+        std::lock_guard lock(value_mutex_);
+        pending_values_.clear();
+    }
     wake_source_ = nullptr;
     if (bus_ != nullptr) {
         sd_bus_flush_close_unref(bus_);
@@ -1854,6 +2003,10 @@ void AtspiBridge::stop() {
         ::close(activation_fd_);
         activation_fd_ = -1;
     }
+    if (value_fd_ >= 0) {
+        ::close(value_fd_);
+        value_fd_ = -1;
+    }
 }
 
 std::vector<std::uint64_t> AtspiBridge::take_activation_requests() {
@@ -1863,6 +2016,17 @@ std::vector<std::uint64_t> AtspiBridge::take_activation_requests() {
     if (activation_fd_ >= 0) {
         std::uint64_t value = 0;
         (void)::read(activation_fd_, &value, sizeof(value));
+    }
+    return result;
+}
+
+std::vector<ValueRequest> AtspiBridge::take_value_requests() {
+    std::lock_guard lock(value_mutex_);
+    std::vector<ValueRequest> result;
+    result.swap(pending_values_);
+    if (value_fd_ >= 0) {
+        std::uint64_t value = 0;
+        (void)::read(value_fd_, &value, sizeof(value));
     }
     return result;
 }

@@ -4,6 +4,7 @@
 // See NOTICE.md, docs/PROVENANCE.md and src/ui/detail/LYREN-EXTRACT.md.
 
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <flat_map>
 #include <functional>
@@ -186,6 +187,8 @@ namespace libliui::ui {
                                 std::string_view name, std::string_view value = {},
                                 bool checked = false, bool selected = false,
                                 bool disabled_override = false);
+        void accessibility_numeric(double current, double minimum, double maximum,
+                                   double increment);
         // Widgets drawn until it is set back use t (the stage lit by the cover); returns the theme to restore.
         const Theme &use_theme(const Theme &t) {
             const Theme &old = *theme_;
@@ -342,6 +345,14 @@ namespace libliui::ui {
         void request_activate(Id id) {
             if (id != 0) {
                 requested_activations_.push_back(id);
+                redraw_ = true;
+            }
+        }
+        // Queue a normalized [0, 1] value for the next frame. A slider with the
+        // matching id consumes it; used by assistive-technology Value requests.
+        void request_value(Id id, double value) {
+            if (id != 0 && std::isfinite(value)) {
+                requested_values_.push_back({id, value});
                 redraw_ = true;
             }
         }
@@ -647,6 +658,8 @@ namespace libliui::ui {
         Id activate_by_id_ = 0;
         std::vector<Id> requested_activations_;
         std::vector<Id> frame_activations_;
+        std::vector<std::pair<Id, double>> requested_values_;
+        std::vector<std::pair<Id, double>> frame_values_;
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();

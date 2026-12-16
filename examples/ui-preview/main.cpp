@@ -376,6 +376,12 @@ int main(int argc, char **argv) {
                 }
                 schedule_render();
             });
+            loop.watch(atspi->value_fd(), EPOLLIN, [&](uint32_t) {
+                for (const auto &request : atspi->take_value_requests()) {
+                    ui.request_value(static_cast<Id>(request.id), request.value);
+                }
+                schedule_render();
+            });
         }
 
         std::unique_ptr<system::AppearanceWatcher> appearance_watcher =

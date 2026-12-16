@@ -42,6 +42,11 @@ struct AccessibleNode {
     bool focusable = false;
     bool checked = false;
     bool selected = false;
+    bool has_numeric = false;
+    double numeric_value = 0.0;
+    double numeric_min = 0.0;
+    double numeric_max = 1.0;
+    double numeric_increment = 0.01;
 };
 
 const char *accessible_role_name(AccessibleRole role);

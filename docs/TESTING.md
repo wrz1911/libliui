@@ -195,12 +195,14 @@
   `Close`/`Cancel`，应用提供的 action label 不被自动翻译；
 - `ui.accessibility`（无需 GPU）：默认不采集节点；启用后覆盖按钮与图标按钮
   名称/焦点、标签文本、text_box 的 placeholder/value 与 secret 不暴露值、
-  text_area 值、toggle 的 checked、slider 百分比值、chip 的 toggle 状态、
+  text_area 值、toggle 的 checked、slider 百分比值与 numeric 范围/步长/
+  当前值、chip 的 toggle 状态、
   link 名称、tabs 的 page tab list/selected tab，以及菜单容器、菜单项与
   label-only 项；同时检查 AT-SPI 风格角色名映射、节点 parent、tab 与菜单项
   父子关系、带名称 dialog 的 body 子控件 parent，以及 confirm 标题作为
   dialog 名称；segmented 的 grouping/radio_button 与 selected，以及
-  scroll_pane 包裹滚动内容；
+  scroll_pane 包裹滚动内容；另验证 `Ui::request_value` 在下一帧应用到
+  滑块并更新 numeric 语义；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`（17 项）；静态选项用
@@ -460,6 +462,19 @@ accessible-role（uint32 variant 88）两个事件；随后把该节点移动到
 add（index 1）与 accessible-parent（`(so)` variant 指向 dialog 路径）
 三个事件。
 
+Value 测试在 dialog 下加入 slider 节点：`GetInterfaces` 声明 Value；读取
+MinimumValue=0、MaximumValue=100、MinimumIncrement=1、CurrentValue=50、
+Text="50%"；写入 CurrentValue=25 后 `take_value_requests()` 得到
+{id=105, normalized=0.25}；随后把数值改为 75 并断言恰好一个
+accessible-value（double 75）PropertyChange。`ui.accessibility` 另验证
+slider 的 numeric 节点语义和 `Ui::request_value` 下一帧消费。
+
+另做 Value 手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，用独立
+D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属性（本次运行
+初始 CurrentValue 约 35、Text="35%"），写入 CurrentValue=75；约 0.8s 后
+读回 CurrentValue=75.0、Text="75%"，确认 registry → Value.CurrentValue
+写入 → value_fd → `Ui::request_value` → 下一帧 semantic snapshot 的链路。
+
 另有手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，通过 registry
 枚举应用并定位左侧开关的稳定对象路径，调用 `Action.DoAction(0)`；
 `Accessible.GetState` 在调用前的状态包含 checked(4)，约 0.6s 后的状态
@@ -475,8 +490,8 @@ add（index 1）与 accessible-parent（`(so)` variant 指向 dialog 路径）
 Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
 Application `Id` 写入、稳定对象路径和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
-矩形、坐标、命中与图层查询、PropertyChange（name/role/parent）和 Action
-接口（DoAction 队列到 Ui 激活请求）；尚未实现 Value/Text 接口、
-accessible-value/description 事件与屏幕阅读器端到端验证。结构事件当前覆盖
+矩形、坐标、命中与图层查询、PropertyChange（name/role/parent/value）、
+Value 接口和 Action 接口（DoAction 队列到 Ui 激活请求）；尚未实现
+Text 接口、accessible-description 事件与屏幕阅读器端到端验证。结构事件当前覆盖
 子节点增删；仅改变子节点顺序不单独发送事件。id 0 节点使用内容派生路径，
 其名称/角色变化表现为节点移除/新增而非 PropertyChange。

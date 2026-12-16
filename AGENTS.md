@@ -635,6 +635,18 @@
   调用全部传入。`ui.measure` 增加 Noto Sans `ffi` 与指定 Noto Sans Arabic UI
   的 RTL 连字断言，覆盖字体 caret 与命中的对应边界；CTest 仍 dev 17 项、
   static 19 项。
+- 2026-12-16：AT-SPI Value：`AccessibleNode` 增加 `has_numeric`、
+  `numeric_value/min/max/increment`；滑块节点设置 0–100、步长 1，文本仍是
+  百分比。桥接注册 Value 属性 vtable，节点 GetInterfaces 仅对 numeric 节点
+  声明 Value；CurrentValue 写入按 min/max 归一化到 [0,1]，经 value_fd
+  队列交给 `Ui::request_value`；numeric 变化发出 accessible-value（double）
+  PropertyChange。预览监听 value_fd 并调用 `request_value`。
+  `test_atspi_bridge` 增加 Value 属性读取/写入、ValueRequest 与
+  accessible-value 事件断言；`test_accessibility` 增加滑块 numeric 与
+  请求下一帧应用断言。另在 KWin 虚拟会话用原始 D-Bus 客户端经 registry
+  写预览滑块 CurrentValue=75，约 0.8s 后读回 75.0、Text="75%"，
+  验证 value_fd → request_value → 下一帧快照全链路。CTest 仍 dev 17 项、
+  static 19 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -761,6 +773,14 @@
   accessible-parent 是 `(so)` variant；accessible-value 在 ATK 中已弃用且
   是 double 语义，本项目暂不发送。id 0 节点使用内容派生路径，改名/改角色会
   改变路径，表现为移除/新增而非属性事件。
+- 补充（Round 64）：Value 接口（来源：
+  [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
+  只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、
+  MinimumIncrement(d)、CurrentValue(d, readwrite)、Text(s)。CurrentValue
+  写入是 double；accessible-value PropertyChange 也是 double variant。本项目
+  把滑块 numeric 语义设为 0–100（步长 1），Text 保留百分比字符串；
+  CurrentValue 写入在桥接层归一化到 [0,1] 后经独立 value_fd 交给 Ui 线程，
+  由下一帧滑块消费；归一化是内部约定，不改变 AT-SPI 属性上的数值。
 
 ### 触控到指针/滚动映射
 

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -150,8 +151,10 @@ int main() {
     check(toggle != nullptr && toggle->checked,
           "toggle exposes switch checked state");
     const auto *slider = node_by_id(nodes, slider_id, AccessibleRole::slider);
-    check(slider != nullptr && slider->value == "50%",
-          "slider exposes a percentage value");
+    check(slider != nullptr && slider->value == "50%" && slider->has_numeric &&
+              slider->numeric_value == 50.0 && slider->numeric_min == 0.0 &&
+              slider->numeric_max == 100.0 && slider->numeric_increment == 1.0,
+          "slider exposes percentage text and numeric value semantics");
     const auto *chip = node_by_id(nodes, chip_id, AccessibleRole::toggle_button);
     check(chip != nullptr && chip->name == "Filter" && chip->checked,
           "chip exposes toggle name and checked state");
@@ -269,6 +272,30 @@ int main() {
     check(node_by_name(confirm_ui.accessibility(), "Confirm title",
                        AccessibleRole::dialog) != nullptr,
           "confirm exposes its title as dialog name");
+
+    Ui requested_ui;
+    FrameInput requested_input;
+    requested_ui.set_accessibility_enabled(true);
+    float requested_amount = 0.0f;
+    Id request_slider = 0;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    requested_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, requested_input);
+    request_slider = requested_ui.id("a11y-request-slider");
+    (void)requested_ui.slider(request_slider, Rect{0, 0, 180, 24}, requested_amount);
+    requested_ui.end();
+    requested_ui.request_value(request_slider, 0.25);
+    painter.begin(1.0f, 0.0f, 0.0f);
+    requested_ui.begin(painter, theme, 400.0f, 300.0f, 1.0 / 60.0, requested_input);
+    const bool request_changed =
+        requested_ui.slider(request_slider, Rect{0, 0, 180, 24}, requested_amount);
+    requested_ui.end();
+    check(request_changed && std::abs(requested_amount - 0.25f) < 0.001f,
+          "requested slider value applies on the next frame");
+    const auto *requested_node =
+        node_by_id(requested_ui.accessibility(), request_slider, AccessibleRole::slider);
+    check(requested_node != nullptr && requested_node->has_numeric &&
+              std::abs(requested_node->numeric_value - 25.0) < 0.001,
+          "requested slider value updates accessible numeric semantics");
 
     if (failures != 0) {
         return 1;

@@ -99,8 +99,12 @@
   `PropertyChange`，`accessible-name` 为 string variant、`accessible-role`
   为新角色编号的 uint32 variant、`accessible-parent` 为新父路径的 `(so)`
   variant；测试覆盖 name/role/reparent 与结构事件组合；
-- [ ] AT-SPI Value/Text 接口、accessible-value/description 事件与屏幕阅读器
-  端到端验证。
+- [x] AT-SPI Value 接口：滑块语义节点带 numeric 值（0–100、步长 1，文本
+  为百分比字符串）；节点 GetInterfaces 声明 Value，提供 MinimumValue/
+  MaximumValue/MinimumIncrement/CurrentValue/Text；CurrentValue 写入经
+  value_fd 队列归一化到 [0,1] 并交给 `Ui::request_value`，下一帧滑块消费；
+  numeric 变化产生 accessible-value（double）PropertyChange；
+- [ ] AT-SPI Text 接口、accessible-description 事件与屏幕阅读器端到端验证。
 
 ## 3. 输入状态
 

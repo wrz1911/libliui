@@ -34,13 +34,20 @@ struct BridgeEvent {
     std::string child_path;
     std::string text_value;
     std::uint32_t uint_value = 0;
+    double double_value = 0.0;
+};
+
+struct ValueRequest {
+    std::uint64_t id = 0;
+    double value = 0.0; // normalized to the slider's [0, 1] range
 };
 
 // Publishes an accessibility snapshot on the AT-SPI accessibility bus.
 // The D-Bus event loop runs on a private thread; update() may be called from
-// the UI thread with the latest flat node snapshot. The current slice
-// exposes Accessible/Application queries and emits focus, state and
-// children-changed signals; Component/Action are not implemented yet.
+// the UI thread with the latest flat node snapshot. The bridge exposes the
+// Accessible/Application/Socket interfaces, node Component and Action
+// interfaces, and Value for nodes with numeric semantics. It emits focus,
+// state-changed, children-changed, and property-change signals.
 // Non-zero node ids use stable i<hex> object paths; id-0 nodes use
 // content-derived l<hex> paths.
 class AtspiBridge {
@@ -58,9 +65,15 @@ public:
     // Returns and drains ids queued by AT-SPI DoAction. The returned ids are
     // Ui control ids and should be applied on the UI thread.
     std::vector<std::uint64_t> take_activation_requests();
+    // Returns and drains normalized values queued by AT-SPI Value.CurrentValue.
+    std::vector<ValueRequest> take_value_requests();
     // Pollable eventfd; readable while activation requests are queued.
     int activation_fd() const {
         return activation_fd_;
+    }
+    // Pollable eventfd; readable while value requests are queued.
+    int value_fd() const {
+        return value_fd_;
     }
 
     bool running() const {
@@ -85,6 +98,7 @@ private:
     sd_event_source *wake_source_ = nullptr;
     int wake_fd_ = -1;
     int activation_fd_ = -1;
+    int value_fd_ = -1;
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> registered_{false};
@@ -99,6 +113,8 @@ private:
     std::vector<BridgeEvent> pending_events_;
     std::mutex activation_mutex_;
     std::vector<std::uint64_t> pending_activations_;
+    std::mutex value_mutex_;
+    std::vector<ValueRequest> pending_values_;
 };
 
 } // namespace libliui::ui::a11y

@@ -393,17 +393,18 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    调试覆盖层、可记录的渲染统计。
 9. **无障碍语义节点**：`Ui::set_accessibility_enabled(true)` 后每帧生成
    `AccessibleNode` 列表（id、parent、AT-SPI 风格角色名、名称、值、矩形、
-   focused/focus-visible、disabled、focusable、checked/selected），覆盖
-   按钮/图标按钮/标签/文本块/chip/link/toggle/slider/text_box/text_area/
+   focused/focus-visible、disabled、focusable、checked/selected、numeric），覆盖
+  按钮/图标按钮/标签/文本块/chip/link/toggle/slider/text_box/text_area/
    tabs 与菜单；secret 文本不暴露值；dialog（confirm 标题可作名称）包含
    关闭/body 子节点，菜单容器包含菜单项，tab list 包含 page tab；
    segmented 暴露 grouping/radio_button，scroll 容器暴露 scroll_pane 并
-   包含滚动内容；内部 `libliui_ui_atspi` 可注册到 accessibility bus 并发布
-   该语义树（预览 `--atspi` 启用），支持稳定对象路径、查询以及
+  包含滚动内容；内部 `libliui_ui_atspi` 可注册到 accessibility bus 并发布
+  该语义树（预览 `--atspi` 启用），支持稳定对象路径、查询以及
    `ChildrenChanged`/`StateChanged`/`Focus` 事件，并提供 Component 的矩形、
-   坐标、命中与图层查询、PropertyChange（name/role/parent）以及 Action
-   接口（DoAction 转为 Ui 激活请求）；Value/Text 接口与屏幕阅读器端到端
-   仍待补。
+   坐标、命中与图层查询、PropertyChange（name/role/parent/value）以及
+   Action 接口（DoAction 转为 Ui 激活请求）；滑块节点还带 numeric 语义
+   （0–100、步长 1）并声明 Value，CurrentValue 写入经 value_fd 队列交给
+   `Ui::request_value`；Text 接口与屏幕阅读器端到端仍待补。
 
 ## 11. 当前边界
 

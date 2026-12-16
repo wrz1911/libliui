@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -125,6 +126,28 @@ std::int32_t property_int(sd_bus *bus, const char *destination, const char *path
     return value;
 }
 
+double property_double(sd_bus *bus, const char *destination, const char *path,
+                       const char *interface, const char *property, bool *ok) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    double value = 0.0;
+    const int r = sd_bus_get_property_trivial(bus, destination, path, interface,
+                                              property, &error, 'd', &value);
+    sd_bus_error_free(&error);
+    if (ok != nullptr) {
+        *ok = r >= 0;
+    }
+    return value;
+}
+
+bool set_property_double(sd_bus *bus, const char *destination, const char *path,
+                         const char *interface, const char *property, double value) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    const int r = sd_bus_set_property(bus, destination, path, interface, property,
+                                      &error, "d", value);
+    sd_bus_error_free(&error);
+    return r >= 0;
+}
+
 std::string property_parent(sd_bus *bus, const char *destination, const char *path,
                             bool *ok) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
@@ -217,6 +240,7 @@ struct CapturedEvent {
     std::string child_path;
     std::string text_value;
     std::uint32_t uint_value = 0;
+    double double_value = 0.0;
 };
 
 struct EventCapture {
@@ -494,6 +518,8 @@ int capture_filter(sd_bus_message *message, void *userdata, sd_bus_error *) {
             variant_type = "u";
         } else if (event.minor == "accessible-parent") {
             variant_type = "(so)";
+        } else if (event.minor == "accessible-value") {
+            variant_type = "d";
         }
     }
     if (variant_type == "(so)") {
@@ -521,6 +547,15 @@ int capture_filter(sd_bus_message *message, void *userdata, sd_bus_error *) {
             if (sd_bus_message_read(message, "u", &value) >= 0) {
                 event.variant_signature = "u";
                 event.uint_value = value;
+            }
+            sd_bus_message_exit_container(message);
+        }
+    } else if (variant_type == "d") {
+        if (sd_bus_message_enter_container(message, 'v', "d") > 0) {
+            double value = 0.0;
+            if (sd_bus_message_read(message, "d", &value) >= 0) {
+                event.variant_signature = "d";
+                event.double_value = value;
             }
             sd_bus_message_exit_container(message);
         }
@@ -645,6 +680,19 @@ bool has_parent_event(const EventCapture &capture, const std::string &path,
                                   event.minor == "accessible-parent" &&
                                   event.variant_signature == "(so)" &&
                                   event.child_path == parent_path;
+                       });
+}
+
+bool has_value_event(const EventCapture &capture, const std::string &path,
+                     double value) {
+    return std::any_of(capture.events.begin(), capture.events.end(),
+                       [&](const CapturedEvent &event) {
+                           return event.interface == "org.a11y.atspi.Event.Object" &&
+                                  event.member == "PropertyChange" &&
+                                  event.path == path &&
+                                  event.minor == "accessible-value" &&
+                                  event.variant_signature == "d" &&
+                                  std::abs(event.double_value - value) < 0.001;
                        });
 }
 
@@ -1015,6 +1063,88 @@ int main() {
                   "moving the node adds it to the dialog");
             check(has_parent_event(capture, new_path, dialog_path),
                   "PropertyChange reports the new accessible parent");
+
+            const std::size_t slider_base = capture.events.size();
+            const std::string slider_path = node_path_for_id(105);
+            auto nodes6 = nodes5;
+            nodes6.push_back(AccessibleNode{
+                .id = 105,
+                .parent = 100,
+                .role = AccessibleRole::slider,
+                .name = "Volume",
+                .value = "50%",
+                .rect = {40, 200, 120, 24},
+                .focusable = true,
+                .has_numeric = true,
+                .numeric_value = 50.0,
+                .numeric_min = 0.0,
+                .numeric_max = 100.0,
+                .numeric_increment = 1.0,
+            });
+            bridge.update(nodes6);
+            check(pump_events(events_bus, capture, slider_base + 1,
+                              std::chrono::milliseconds(2000)),
+                  "update 6 emits the slider structure event");
+            check(capture.events.size() == slider_base + 1,
+                  "update 6 emits exactly one event");
+            check(has_children_event(capture, dialog_path.c_str(), "add", 2,
+                                     slider_path),
+                  "slider is added under the dialog");
+            check(has_interface(client, destination, slider_path.c_str(),
+                                "org.a11y.atspi.Value"),
+                  "slider advertises the AT-SPI Value interface");
+            check(!has_interface(client, destination, ok_path.c_str(),
+                                 "org.a11y.atspi.Value"),
+                  "button does not advertise the Value interface");
+            bool value_ok = false;
+            const double minimum = property_double(
+                client, destination, slider_path.c_str(), "org.a11y.atspi.Value",
+                "MinimumValue", &value_ok);
+            check(value_ok && minimum == 0.0,
+                  "Value.MinimumValue reports the numeric minimum");
+            const double maximum = property_double(
+                client, destination, slider_path.c_str(), "org.a11y.atspi.Value",
+                "MaximumValue", &value_ok);
+            check(value_ok && maximum == 100.0,
+                  "Value.MaximumValue reports the numeric maximum");
+            const double increment = property_double(
+                client, destination, slider_path.c_str(), "org.a11y.atspi.Value",
+                "MinimumIncrement", &value_ok);
+            check(value_ok && increment == 1.0,
+                  "Value.MinimumIncrement reports the numeric increment");
+            const double current = property_double(
+                client, destination, slider_path.c_str(), "org.a11y.atspi.Value",
+                "CurrentValue", &value_ok);
+            check(value_ok && current == 50.0,
+                  "Value.CurrentValue reports the current number");
+            check(property_string(client, destination, slider_path.c_str(),
+                                  "org.a11y.atspi.Value", "Text") == "50%",
+                  "Value.Text reports the slider's display text");
+            check(set_property_double(client, destination, slider_path.c_str(),
+                                      "org.a11y.atspi.Value", "CurrentValue", 25.0),
+                  "Value.CurrentValue accepts writes");
+            const std::vector<a11y::ValueRequest> value_requests =
+                bridge.take_value_requests();
+            check(value_requests.size() == 1 && value_requests[0].id == 105 &&
+                      std::abs(value_requests[0].value - 0.25) < 0.001,
+                  "Value.CurrentValue queues a normalized Ui value request");
+
+            const std::size_t value_base = capture.events.size();
+            auto nodes7 = nodes6;
+            for (AccessibleNode &node : nodes7) {
+                if (node.id == 105) {
+                    node.value = "75%";
+                    node.numeric_value = 75.0;
+                }
+            }
+            bridge.update(nodes7);
+            check(pump_events(events_bus, capture, value_base + 1,
+                              std::chrono::milliseconds(2000)),
+                  "update 7 emits an accessible-value property change");
+            check(capture.events.size() == value_base + 1,
+                  "update 7 emits exactly one event");
+            check(has_value_event(capture, slider_path, 75.0),
+                  "PropertyChange accessible-value reports the double value");
             if (event_slot != nullptr) {
                 sd_bus_slot_unref(event_slot);
             }

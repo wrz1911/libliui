@@ -107,6 +107,19 @@ namespace libliui::ui {
         accessible_nodes_.push_back(std::move(node));
     }
 
+    void Ui::accessibility_numeric(double current, double minimum, double maximum,
+                                   double increment) {
+        if (!accessibility_enabled_ || accessible_nodes_.empty()) {
+            return;
+        }
+        AccessibleNode &node = accessible_nodes_.back();
+        node.has_numeric = true;
+        node.numeric_value = current;
+        node.numeric_min = minimum;
+        node.numeric_max = maximum;
+        node.numeric_increment = increment;
+    }
+
     static bool take_escape(std::vector<wl::KeyEvent> &keys) {
         auto it = std::ranges::find_if(keys, [](const wl::KeyEvent &k) {
             return k.keysym == XKB_KEY_Escape;
@@ -577,6 +590,8 @@ namespace libliui::ui {
         activate_by_id_ = 0;
         frame_activations_ = std::move(requested_activations_);
         requested_activations_.clear();
+        frame_values_ = std::move(requested_values_);
+        requested_values_.clear();
         pressed_id_ = 0;
         had_press_ = std::ranges::any_of(in_->actions, [](const PointerAction &a) {
             return a.press && a.button == BTN_LEFT;

@@ -248,6 +248,18 @@ namespace libliui::ui {
                 k = in_->keys.erase(k);
             }
         }
+        if (!disabled) {
+            const auto requested = std::ranges::find_if(
+                frame_values_, [&](const auto &entry) { return entry.first == id; });
+            if (requested != frame_values_.end()) {
+                const float requested_value =
+                    std::clamp(static_cast<float>(requested->second), 0.0f, 1.0f);
+                changed |= requested_value != value;
+                value = requested_value;
+                frame_values_.erase(requested);
+                redraw_ = true;
+            }
+        }
         const float hot = spring_zero(sub_id(id, 0x51), it.hovered || it.held ? 1.f : 0.f, 180, 0.25f);
         const float press = spring_zero(sub_id(id, 0x52), it.held ? 1.f : 0.f, 160, 0.34f);
         const float hot_clamped = std::clamp(hot, 0.f, 1.f);
@@ -267,6 +279,7 @@ namespace libliui::ui {
         accessibility_node(
             id, r, AccessibleRole::slider, {},
             std::to_string(static_cast<int>(std::lround(value * 100.0f))) + "%");
+        accessibility_numeric(value * 100.0, 0.0, 100.0, 1.0);
         return changed;
     }
 
