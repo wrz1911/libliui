@@ -25,7 +25,9 @@ jobs:
             icu systemd-libs wayland wayland-protocols libxkbcommon \
             freetype2 harfbuzz libunibreak fribidi fontconfig \
             vulkan-headers vulkan-icd-loader vulkan-validation-layers \
-            libpng curl libsndfile taglib libpipewire libsecret mesa
+            libpng curl libsndfile taglib libpipewire libsecret mesa \
+            noto-fonts
+          fc-cache -f
 
       - uses: actions/checkout@v4
 
