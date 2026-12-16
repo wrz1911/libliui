@@ -106,3 +106,5 @@ libliui_ui_breadcrumb_draw
 libliui_ui_breadcrumb_measure
 libliui_ui_pagination_draw
 libliui_ui_pagination_measure
+libliui_ui_accordion_draw
+libliui_ui_accordion_measure

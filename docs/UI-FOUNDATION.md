@@ -567,6 +567,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 Breadcrumb 只做绘制：标签/分隔符、当前项 accent 与 hovered 项；
 - 公开 Pagination 只做绘制：前后按钮、当前页/总页文本、边界禁用与
   hovered/focused 按钮；不含点击事件；
+- 公开 Accordion 只做绘制：折叠分组、expanded/disabled、chevron、
+  hovered/focused、显式换行正文与 ELEVATED 卡片；不含点击事件；
 - 可选 `libliui_ui_calendar`（tyme 桥接）：公历/农历、月网格数据、四柱/
   五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
   日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时

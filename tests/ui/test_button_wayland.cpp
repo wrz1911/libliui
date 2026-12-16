@@ -10,6 +10,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/accordion.hpp"
 #include "libliui/ui/breadcrumb.hpp"
 #include "libliui/ui/banner.hpp"
 #include "libliui/ui/calendar_grid.hpp"
@@ -113,6 +114,8 @@ struct Results {
     bool breadcrumb_drawn = false;
     bool pagination_measured = false;
     bool pagination_drawn = false;
+    bool accordion_measured = false;
+    bool accordion_drawn = false;
 };
 
 } // namespace
@@ -684,6 +687,30 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{560.0f, 920.0f, 224.0f, 32.0f},
                 pagination)
                 .has_value();
+        const std::array<ui::AccordionSection, 2> accordion_sections{
+            ui::AccordionSection{.label = "General",
+                                 .body = "Line one\nLine two",
+                                 .flags = ui::AccordionSectionFlag::expanded},
+            ui::AccordionSection{.label = "Details",
+                                 .body = "Collapsed body",
+                                 .flags = ui::AccordionSectionFlag::none},
+        };
+        const ui::AccordionDesc accordion{
+            .sections = accordion_sections, .hovered = 0, .focused = 1};
+        auto measured_accordion = ui::measure_accordion(canvas, accordion);
+        results.accordion_measured =
+            measured_accordion.has_value() &&
+            measured_accordion->width == 360.0f &&
+            measured_accordion->height > 0.0f;
+        if (measured_accordion) {
+            results.accordion_drawn =
+                ui::draw_accordion(
+                    canvas,
+                    core::Rect{440.0f, 440.0f, measured_accordion->width,
+                               measured_accordion->height},
+                    accordion)
+                    .has_value();
+        }
     };
 
     auto window = core::Window::create(
@@ -973,6 +1000,14 @@ int main(int argc, char **argv) {
     }
     if (!results.pagination_drawn) {
         std::fprintf(stderr, "FAIL: pagination draw\n");
+        ++failures;
+    }
+    if (!results.accordion_measured) {
+        std::fprintf(stderr, "FAIL: accordion measure\n");
+        ++failures;
+    }
+    if (!results.accordion_drawn) {
+        std::fprintf(stderr, "FAIL: accordion draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;
