@@ -575,6 +575,8 @@ namespace libliui::ui {
         focusables_.clear();
         activate_pending_ = false;
         activate_by_id_ = 0;
+        frame_activations_ = std::move(requested_activations_);
+        requested_activations_.clear();
         pressed_id_ = 0;
         had_press_ = std::ranges::any_of(in_->actions, [](const PointerAction &a) {
             return a.press && a.button == BTN_LEFT;
@@ -900,14 +902,20 @@ namespace libliui::ui {
             focus_visible_ = false;
         }
         const bool default_activate = activate_by_id_ == id;
+        const auto requested_it =
+            std::find(frame_activations_.begin(), frame_activations_.end(), id);
+        const bool requested_activate = requested_it != frame_activations_.end();
         if (focus_stop && activatable &&
-            ((activate_pending_ && focus == id) || default_activate)) {
+            ((activate_pending_ && focus == id) || default_activate || requested_activate)) {
             it.pressed = true;
             it.released = true;
             it.clicked = true;
             it.click_count = 1;
             activate_pending_ = false;
             activate_by_id_ = 0;
+            if (requested_activate) {
+                frame_activations_.erase(requested_it);
+            }
             consumed_ = redraw_ = true;
         }
         return it;

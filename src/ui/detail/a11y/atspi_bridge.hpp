@@ -52,6 +52,13 @@ public:
     bool start(std::string *error = nullptr, std::string application_name = "libliui");
     void stop();
     void update(const std::vector<AccessibleNode> &nodes);
+    // Returns and drains ids queued by AT-SPI DoAction. The returned ids are
+    // Ui control ids and should be applied on the UI thread.
+    std::vector<std::uint64_t> take_activation_requests();
+    // Pollable eventfd; readable while activation requests are queued.
+    int activation_fd() const {
+        return activation_fd_;
+    }
 
     bool running() const {
         return running_.load();
@@ -74,6 +81,7 @@ private:
     sd_event *event_ = nullptr;
     sd_event_source *wake_source_ = nullptr;
     int wake_fd_ = -1;
+    int activation_fd_ = -1;
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> registered_{false};
@@ -86,6 +94,8 @@ private:
     std::shared_ptr<const BridgeSnapshot> snapshot_;
     std::mutex event_mutex_;
     std::vector<BridgeEvent> pending_events_;
+    std::mutex activation_mutex_;
+    std::vector<std::uint64_t> pending_activations_;
 };
 
 } // namespace libliui::ui::a11y

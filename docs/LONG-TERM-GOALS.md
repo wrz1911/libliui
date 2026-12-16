@@ -91,7 +91,11 @@
   GetPosition、GetSize、Contains、GetLayer 与 GetAccessibleAtPoint；
   窗口与父坐标换算，屏幕坐标暂按窗口原点处理；`GrabFocus`、写入方法与
   `ScrollTo*` 返回 false；
-- [ ] AT-SPI Action 接口、属性变更事件与屏幕阅读器端到端验证。
+- [x] AT-SPI Action 接口：button/link/radio/page_tab/menu_item 暴露 click，
+  toggle/check_box/switch 暴露 toggle；NActions/GetActions/DoAction 可用，
+  DoAction 校验后把 Ui 控件 id 写入 activation_fd 队列，预览监听该 fd 并
+  通过 `Ui::request_activate` 在下一帧激活；根与非可操作节点不声明 Action；
+- [ ] AT-SPI 属性变更事件与屏幕阅读器端到端验证。
 
 ## 3. 输入状态
 

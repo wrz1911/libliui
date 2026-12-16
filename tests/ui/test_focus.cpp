@@ -941,6 +941,32 @@ int main() {
     scroll_debug_ui.debug_scroll();
     check(painter.prims().size() > scroll_prims, "scroll debug overlay draws");
 
+    Ui activation_ui;
+    FrameInput activation_input;
+    const Rect activation_rect{0, 0, 100, 30};
+    const Rect activation_rect_second{120, 0, 100, 30};
+    auto activation_begin = [&] {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        activation_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, activation_input);
+    };
+    activation_ui.request_activate(7);
+    activation_ui.request_activate(8);
+    activation_begin();
+    const auto requested = activation_ui.interact(7, activation_rect, true, true);
+    const auto requested_second =
+        activation_ui.interact(8, activation_rect_second, true, true);
+    activation_ui.end();
+    check(requested.clicked && requested_second.clicked,
+          "request_activate activates all matching controls");
+    activation_input = FrameInput{};
+    activation_begin();
+    const auto repeated = activation_ui.interact(7, activation_rect, true, true);
+    const auto repeated_second =
+        activation_ui.interact(8, activation_rect_second, true, true);
+    activation_ui.end();
+    check(!repeated.clicked && !repeated_second.clicked,
+          "request_activate is consumed after one frame");
+
     if (failures != 0) {
         return 1;
     }

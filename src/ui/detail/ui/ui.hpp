@@ -336,6 +336,15 @@ namespace libliui::ui {
         void redraw() {
             redraw_ = true;
         }
+        // Queue activation of an activatable focus stop for the next frame.
+        // Used by assistive-technology action requests; begin() moves queued
+        // ids into the frame list and matching controls consume them.
+        void request_activate(Id id) {
+            if (id != 0) {
+                requested_activations_.push_back(id);
+                redraw_ = true;
+            }
+        }
         void wake(double at) {
             wake_ = std::min(wake_, at);
         }
@@ -636,6 +645,8 @@ namespace libliui::ui {
         bool focus_visible_ = false;
         bool activate_pending_ = false;
         Id activate_by_id_ = 0;
+        std::vector<Id> requested_activations_;
+        std::vector<Id> frame_activations_;
         Id focus_before_modal_ = 0;
         bool focus_visible_before_modal_ = false;
         void focus_keys();

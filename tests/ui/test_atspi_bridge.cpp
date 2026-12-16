@@ -373,6 +373,87 @@ bool has_interface(sd_bus *bus, const char *destination, const char *path,
     return found;
 }
 
+struct ActionInfo {
+    std::string name;
+    std::string description;
+    std::string key_binding;
+};
+
+bool action_list(sd_bus *bus, const char *destination, const char *path,
+                 std::vector<ActionInfo> &actions) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Action", "GetActions",
+        &error, &reply, nullptr);
+    if (r < 0) {
+        sd_bus_error_free(&error);
+        return false;
+    }
+    if (sd_bus_message_enter_container(reply, 'a', "(sss)") > 0) {
+        while (sd_bus_message_enter_container(reply, 'r', nullptr) > 0) {
+            const char *name = nullptr;
+            const char *description = nullptr;
+            const char *key_binding = nullptr;
+            if (sd_bus_message_read(reply, "sss", &name, &description,
+                                    &key_binding) >= 0) {
+                actions.push_back({
+                    name != nullptr ? name : "",
+                    description != nullptr ? description : "",
+                    key_binding != nullptr ? key_binding : "",
+                });
+            }
+            sd_bus_message_exit_container(reply);
+        }
+        sd_bus_message_exit_container(reply);
+    }
+    sd_bus_message_unref(reply);
+    sd_bus_error_free(&error);
+    return true;
+}
+
+bool action_name(sd_bus *bus, const char *destination, const char *path,
+                 std::int32_t index, std::string &name) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Action", "GetName",
+        &error, &reply, "i", index);
+    int read_result = r;
+    if (r >= 0) {
+        const char *value = nullptr;
+        read_result = sd_bus_message_read(reply, "s", &value);
+        if (read_result >= 0 && value != nullptr) {
+            name = value;
+        }
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+bool do_action(sd_bus *bus, const char *destination, const char *path,
+               std::int32_t index, bool &performed) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Action", "DoAction",
+        &error, &reply, "i", index);
+    int value = 0;
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "b", &value);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    performed = value != 0;
+    return read_result >= 0;
+}
+
 int capture_filter(sd_bus_message *message, void *userdata, sd_bus_error *) {
     const char *interface = sd_bus_message_get_interface(message);
     const char *member = sd_bus_message_get_member(message);
@@ -682,6 +763,59 @@ int main() {
                                   190, 1, child_at_point) &&
                   child_at_point == ok_path,
               "GetAccessibleAtPoint returns the dialog child under the point");
+
+        check(has_interface(client, destination, save_path.c_str(),
+                            "org.a11y.atspi.Action"),
+              "actionable button advertises the Action interface");
+        check(!has_interface(client, destination, dialog_path.c_str(),
+                             "org.a11y.atspi.Action"),
+              "dialog does not advertise the Action interface");
+        if (!label_path.empty()) {
+            check(!has_interface(client, destination, label_path.c_str(),
+                                 "org.a11y.atspi.Action"),
+                  "label does not advertise the Action interface");
+        }
+        bool actions_ok = false;
+        check(property_int(client, destination, save_path.c_str(),
+                           "org.a11y.atspi.Action", "NActions",
+                           &actions_ok) == 1 &&
+                  actions_ok,
+              "button exposes one action");
+        actions_ok = false;
+        check(property_int(client, destination, dialog_path.c_str(),
+                           "org.a11y.atspi.Action", "NActions",
+                           &actions_ok) == 0 &&
+                  actions_ok,
+              "dialog exposes zero actions");
+        std::vector<ActionInfo> actions;
+        check(action_list(client, destination, save_path.c_str(), actions) &&
+                  actions.size() == 1 && actions[0].name == "Click" &&
+                  actions[0].description.empty() &&
+                  actions[0].key_binding.empty(),
+              "button GetActions reports the click action");
+        std::string action_name_value;
+        check(action_name(client, destination, save_path.c_str(), 0,
+                          action_name_value) &&
+                  action_name_value == "click",
+              "button action is named click");
+        action_name_value.clear();
+        check(action_name(client, destination, switch_path.c_str(), 0,
+                          action_name_value) &&
+                  action_name_value == "toggle",
+              "switch action is named toggle");
+        bool performed = true;
+        check(do_action(client, destination, dialog_path.c_str(), 0, performed) &&
+                  !performed,
+              "non-actionable node rejects DoAction");
+        performed = false;
+        check(do_action(client, destination, save_path.c_str(), 0, performed) &&
+                  performed,
+              "button DoAction accepts the click action");
+        const auto activation_requests = bridge.take_activation_requests();
+        check(activation_requests.size() == 1 && activation_requests[0] == 102,
+              "DoAction queues the Ui control id");
+        check(bridge.take_activation_requests().empty(),
+              "activation requests are drained");
 
         sd_bus *events_bus = open_bus(bridge.bus_address(), true);
         check(events_bus != nullptr, "event client connects to the accessibility bus");

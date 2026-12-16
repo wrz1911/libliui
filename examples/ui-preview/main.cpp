@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include <sys/epoll.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "a11y/atspi_bridge.hpp"
@@ -349,6 +350,15 @@ int main(int argc, char **argv) {
                 render_frame();
             });
         };
+
+        if (atspi) {
+            loop.watch(atspi->activation_fd(), EPOLLIN, [&](uint32_t) {
+                for (const std::uint64_t id : atspi->take_activation_requests()) {
+                    ui.request_activate(static_cast<Id>(id));
+                }
+                schedule_render();
+            });
+        }
 
         std::unique_ptr<system::AppearanceWatcher> appearance_watcher =
             system::AppearanceWatcher::create(

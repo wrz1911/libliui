@@ -591,6 +591,23 @@
   Component。dev/static 构建的 AT-SPI 测试均通过，CTest 仍 dev 17 项、
   static 19 项。仍未实现 Action、属性变更事件、纯重排结构事件与屏幕阅读器
   端到端验证。
+- 2026-12-16：AT-SPI Action 与 Ui 激活链路：button/link/radio_button/
+  page_tab/menu_item 映射 click，toggle_button/check_box/switch_control
+  映射 toggle；NActions/GetActions/GetName/GetLocalizedName/DoAction 等
+  接口实现，GetActions triple 使用本地化名（Click/Toggle）、空描述和空
+  键绑定。DoAction 校验索引、disabled 与 id 后把控件 id 入 activation_fd
+  队列；预览通过 Loop watch 该 fd，取出 id 交给新增的
+  `Ui::request_activate`；该请求收集到下一帧 begin 的 frame_activations_
+  列表，interact 激活匹配控件，多个不同控件可同时激活，同 id 在一帧内
+  只激活一次。
+  ui.focus 增加 next-frame 激活与一次性消费断言；AT-SPI 测试增加 Action
+  接口声明、NActions、GetActions、click/toggle 名称、DoAction 成功/拒绝
+  与队列 drain 断言。dev/static AT-SPI 测试通过，CTest 仍 dev 17 项、
+  static 19 项。仍未实现属性变更事件、纯重排结构事件与屏幕阅读器端到端
+  验证；Action 的本地化名尚未接入翻译器。另在 KWin 虚拟会话中通过 registry
+  枚举预览应用，对左侧 toggle 的稳定路径调用 `Action.DoAction(0)`，
+  `GetState` 的 checked(4) 在约 0.6s 后消失，确认预览 activation_fd
+  watcher → `Ui::request_activate` → toggle 激活链路贯通。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -693,13 +710,21 @@
   minor 为 `add` 或 `remove`，detail1 为子索引，variant 为 `(so)` 子引用；
   事件签名统一为 `siiva{sv}`（末尾属性字典）。本项目已实现 Focus、
   StateChanged 与 ChildrenChanged(add/remove)，并为非零 id 节点与 id 0
-  节点建立稳定对象路径；Action 与重排事件仍未实现。
+  节点建立稳定对象路径；重排事件仍未实现。
 - 补充（Round 59）：Component 接口的坐标类型为 0 screen / 1 window /
   2 parent，图层枚举 0 invalid、2 canvas、3 widget、5 popup、7 window
   （来源：[Component.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Component.xml)、
   [component-adaptor.c](https://github.com/GNOME/at-spi2-core/blob/master/atk-adaptor/adaptors/component-adaptor.c)）。
   本项目只对节点导出 Component，根对象不导出；窗口/父坐标与命中查询已实现，
   屏幕坐标暂按窗口原点处理；GrabFocus/Set*/ScrollTo 返回 false。
+- 补充（Round 60）：Action 接口（来源：
+  [Action.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Action.xml)）
+  的 `GetActions` 返回 `a(sss)`，triple 顺序为
+  `(localized_name, localized_description, keybinding)`；`GetName` 是
+  机器名，`NActions` 为 int32，`DoAction` 返回 bool。本项目用 click/toggle
+  作为机器名，用 Click/Toggle 作为本地化名；DoAction 通过 activation_fd
+  队列交给 Ui 线程，预览用 `Loop::watch` 消费，Ui 在下一帧 begin 的
+  frame_activations_ 中激活匹配控件。
 
 ## 构建方式（初步）
 

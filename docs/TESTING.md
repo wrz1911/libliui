@@ -179,7 +179,7 @@
   不会接收残留释放；模态焦点测试覆盖 generic modal 打开聚焦首个 body
   控制、confirm 初始聚焦 OK、Enter 激活默认、Shift-Tab 到 Cancel、
   在 Cancel 上 Enter 关闭但不执行确认，以及 modal Tab 在 modal 停靠点内
-  循环（含关闭按钮）；
+  循环（含关闭按钮）、`request_activate` 下一帧可激活多个匹配控件且只消费一次；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留、连续点击计数 1–4、拖拽阈值
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
@@ -441,6 +441,20 @@ Component 测试验证节点 `GetInterfaces` 声明 Component，并检查：
 其子按钮 OK。根对象不导出 Component；屏幕坐标目前没有 Wayland 全局窗口
 偏移，按窗口坐标处理；`GrabFocus`、`Set*` 与 `ScrollTo*` 返回 false。
 
+Action 测试验证可操作按钮声明 Action、`NActions=1`、`GetActions` 返回
+`("Click", "", "")`、`GetName(0)` 为 `click`、switch 的 action 为
+`toggle`，dialog/label 不声明 Action；dialog 的 `DoAction` 返回 false，
+button 的 `DoAction` 返回 true 并让桥接队列出现 Ui id 102，随后
+`take_activation_requests()` 将其取走并清空。`ui.focus` 另验证
+`Ui::request_activate` 在下一帧可激活多个不同匹配控件且只消费一次；预览监听
+`activation_fd` 并把取出的 id 交给该方法。
+
+另有手工端到端验证：在 KWin 虚拟会话中运行预览 `--atspi`，通过 registry
+枚举应用并定位左侧开关的稳定对象路径，调用 `Action.DoAction(0)`；
+`Accessible.GetState` 在调用前的状态包含 checked(4)，约 0.6s 后的状态
+不再包含 checked，确认事件循环 watcher、`Ui::request_activate` 与 toggle
+激活链路贯通。该验证依赖预览控件 id 与 KWin 会话，不注册进 CTest。
+
 实测输出 `AT-SPI bridge test passed`，退出码 0。该测试需要
 `dbus-run-session` 与 at-spi2-core 的 `org.a11y.Bus`、
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
@@ -450,6 +464,6 @@ Component 测试验证节点 `GetInterfaces` 声明 Component，并检查：
 Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
 Application `Id` 写入、稳定对象路径和
 `ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
-矩形、坐标、命中与图层查询；尚未实现 Action 接口、属性变更事件与屏幕
-阅读器端到端验证。结构事件当前覆盖子节点增删；仅改变子节点顺序不单独
-发送事件。
+矩形、坐标、命中与图层查询和 Action 接口（DoAction 队列到 Ui 激活请求）；
+尚未实现属性变更事件与屏幕阅读器端到端验证。结构事件当前覆盖子节点增删；
+仅改变子节点顺序不单独发送事件。
