@@ -231,8 +231,22 @@ std::size_t offset_at(const text::Shaped &shaped, std::string_view text, float x
     return best;
 }
 
-std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
-                                      CaretAffinity affinity, CaretMove move) {
+namespace {
+
+struct VisualGrapheme {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    std::uint8_t level = 0;
+    std::size_t run = 0;
+    std::size_t visual = 0;
+};
+
+struct VisualLayout {
+    std::vector<VisualGrapheme> graphemes;
+    std::vector<std::size_t> visual;
+};
+
+std::optional<VisualLayout> build_visual_layout(std::string_view text) {
     if (text.empty()) {
         return std::nullopt;
     }
@@ -244,13 +258,6 @@ std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
         line.runs.push_back(text::bidi::Run{0, text.size(), 0});
         line.visual_order.push_back(0);
     }
-    struct Grapheme {
-        std::size_t begin = 0;
-        std::size_t end = 0;
-        std::uint8_t level = 0;
-        std::size_t run = 0;
-        std::size_t visual = 0;
-    };
     auto run_of = [&](std::size_t at) {
         for (std::size_t run = 0; run < line.runs.size(); ++run) {
             if (at < line.runs[run].end) {
@@ -259,7 +266,7 @@ std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
         }
         return line.runs.size() - 1;
     };
-    std::vector<Grapheme> graphemes;
+    std::vector<VisualGrapheme> graphemes;
     for (std::size_t at = 0; at < text.size();) {
         std::size_t next = text::grapheme::next(text, at);
         if (next <= at) {
@@ -297,6 +304,19 @@ std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
     for (std::size_t v = 0; v < visual.size(); ++v) {
         graphemes[visual[v]].visual = v;
     }
+    return VisualLayout{std::move(graphemes), std::move(visual)};
+}
+
+} // namespace
+
+std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
+                                      CaretAffinity affinity, CaretMove move) {
+    const auto layout = build_visual_layout(text);
+    if (!layout) {
+        return std::nullopt;
+    }
+    const auto &graphemes = layout->graphemes;
+    const auto &visual = layout->visual;
     auto find_begin = [&](std::size_t at) -> std::optional<std::size_t> {
         for (std::size_t i = 0; i < graphemes.size(); ++i) {
             if (graphemes[i].begin == at) {
@@ -354,7 +374,7 @@ std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
         if (*slot >= visual.size()) {
             return std::nullopt;
         }
-        const Grapheme &grapheme = graphemes[visual[*slot]];
+        const VisualGrapheme &grapheme = graphemes[visual[*slot]];
         if ((grapheme.level & 1) == 0) {
             return VisualStep{grapheme.end, CaretAffinity::previous};
         }
@@ -363,11 +383,30 @@ std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
     if (*slot == 0) {
         return std::nullopt;
     }
-    const Grapheme &grapheme = graphemes[visual[*slot - 1]];
+    const VisualGrapheme &grapheme = graphemes[visual[*slot - 1]];
     if ((grapheme.level & 1) == 0) {
         return VisualStep{grapheme.begin, CaretAffinity::next};
     }
     return VisualStep{grapheme.end, CaretAffinity::previous};
+}
+
+VisualStep visual_edge(std::string_view text, CaretMove side) {
+    const auto layout = build_visual_layout(text);
+    if (!layout) {
+        return VisualStep{0, CaretAffinity::next};
+    }
+    const auto &graphemes = layout->graphemes;
+    const auto &visual = layout->visual;
+    const VisualGrapheme &grapheme =
+        graphemes[side == CaretMove::left ? visual.front() : visual.back()];
+    if ((grapheme.level & 1) == 0) {
+        return VisualStep{side == CaretMove::left ? grapheme.begin : grapheme.end,
+                          side == CaretMove::left ? CaretAffinity::next
+                                                  : CaretAffinity::previous};
+    }
+    return VisualStep{side == CaretMove::left ? grapheme.end : grapheme.begin,
+                      side == CaretMove::left ? CaretAffinity::previous
+                                              : CaretAffinity::next};
 }
 
 std::vector<std::pair<float, float>> selection_ranges(const text::Shaped &shaped,

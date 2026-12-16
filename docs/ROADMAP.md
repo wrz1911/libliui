@@ -141,8 +141,10 @@
 - [x] bidi 光标亲和：previous/next run 映射、命中双亲和、TextEdit 端点
   亲和保存；
 - [x] bidi 方向键视觉移动：`step_visual` 按视觉 grapheme 序列步进并携带
-  亲和，Shift 扩展、纯 LTR 多行回退逻辑换行、混合 bidi 行边沿停止；
-- [ ] 字体 ligature caret 精确位置、混合 bidi 跨行视觉移动与逐行视觉重排细节；
+  亲和，Shift 扩展；
+- [x] 视觉行边沿跨行：`visual_edge` 给出行视觉左右边沿字节/亲和，多行
+  Right/Left 在行边沿跨到相邻行视觉对边，文本首尾停止；
+- [ ] 字体 ligature caret 精确位置与逐行视觉重排剩余细节；
 - [x] 运行时 scale 动态变化集成测试：1.0→1.5 后验证逻辑宽度、布局列数
   与字形图集栅格高度变化；
 - [x] 多输出 DPI：KWin 双虚拟输出不同 scale，KWin 脚本移动跨输出窗口并

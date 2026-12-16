@@ -154,9 +154,10 @@
   视觉往返、previous/next 亲和映射与命中输出、端点回退、跨 run 光标顺序、
   整行选区合并与跨视觉 run 选区拆分；
   `ui.measure` 还验证视觉方向步进（LTR/RTL/混合 bidi 的 grapheme 跨 run
-  顺序与端点停止），并在聚焦文本框上模拟 Left 键、Home、Shift+Left，
-  检查 IME cursor/anchor 字节按视觉顺序移动且选区扩展；聚焦文本域验证
-  纯 LTR 多行在行边沿的 Right/Left 回退逻辑换行；
+  顺序与端点停止）及 `visual_edge`（LTR/RTL/混合/空文本），并在聚焦文本
+  框上模拟 Left 键、Home、Shift+Left，检查 IME cursor/anchor 字节按视觉
+  顺序移动且选区扩展；聚焦文本域验证纯 LTR 与混合 bidi 多行在视觉行边沿
+  的 Right/Left 跨行到相邻行视觉对边；
   还用合成单字形 LTR/RTL ligature 验证 shaping cluster 内插值，以及真实
   组合音标（a + combining acute）和 ZWJ 家庭 emoji 的光标边界往返；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、

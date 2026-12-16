@@ -31,6 +31,9 @@ struct VisualStep {
 std::optional<VisualStep> step_visual(std::string_view text, std::size_t byte,
                                       CaretAffinity affinity, CaretMove move);
 
+// Caret at the visual left/right edge of a line; empty text returns {0, next}.
+VisualStep visual_edge(std::string_view text, CaretMove side);
+
 // Visual x ranges (em, sorted left-to-right) covering [from, to) logical bytes.
 // A selection crossing mixed-direction runs yields multiple ranges.
 std::vector<std::pair<float, float>> selection_ranges(const text::Shaped &shaped,

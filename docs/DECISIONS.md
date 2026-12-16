@@ -125,6 +125,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-81 | 菜单焦点模型统一：菜单项登记为 Ui popup 焦点停靠点（menu 标记），打开聚焦首个 action 项，Up/Down 线性循环、Home/End、Enter/Space 激活、Tab 关闭移出；菜单滚动改走 focus_scroll_into_view；旧菜单选择/激活状态移除；关闭恢复打开前焦点 | 让菜单与 popover 共用一套焦点停靠点、激活与滚动语义，并移除菜单/模态自定义键盘模型的一部分；模态迁移与禁用项/子菜单细节留待后续；A-22/B-17 焦点基础 |
 | B-82 | 模态焦点作用域：modal 层停靠点，打开聚焦首个 body 控制（confirm 默认 OK），focus_keys 处理 modal 作用域，通用 focus ring 绘制 modal，关闭恢复；confirm 自定义导航与手绘环移除 | 完成菜单/popover/模态三类浮层焦点导航、激活、焦点环与关闭恢复的统一；ARIA 禁用项/子菜单细节与 AT-SPI 桥接留待后续；A-22/B-17 焦点与无障碍基础 |
 | B-83 | 菜单 ARIA 细节：MenuItem::disabled 可聚焦不可激活，label-only 项不进入焦点链；Enter/Space/鼠标不执行 disabled action；文本键 label 前缀循环 typeahead（ASCII 大小写不敏感，UTF-8 精确）；disabled 降权绘制 | 补齐 WAI-ARIA 菜单模式的禁用项焦点与可打印字符匹配；剩余子菜单 Left/Right 与嵌套菜单；A-22/B-17 焦点与无障碍基础 |
+| B-84 | bidi 视觉跨行：build_visual_layout 共享给 step_visual/visual_edge；行视觉边沿按方向跨到相邻行视觉对边，line_end 由目标边沿决定；移除纯 LTR 逻辑换行回退与混合行边沿停止分支 | 完成逐行视觉移动在混合 bidi 下的跨行行为，同时保留纯 LTR 的既有导航；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 

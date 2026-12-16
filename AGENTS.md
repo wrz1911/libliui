@@ -509,6 +509,15 @@
   ui.focus 覆盖 disabled 聚焦不可激活、label-only 跳过、typeahead 大小写
   与循环。剩余菜单子菜单 Left/Right 与嵌套菜单；CTest 仍 dev 16 项、
   static 18 项。
+- 2026-12-16：bidi 视觉跨行：text_caret 抽取 build_visual_layout 供
+  step_visual 与 visual_edge 共用，visual_edge 按视觉顺序返回行左/右
+  边沿的字节与亲和（空文本返回 0/next）。文本框多行在视觉边沿不再区分
+  纯 LTR 回退/混合行停止，而是按方向跨到相邻行的视觉对边：Left 取上一行
+  视觉右边沿、Right 取下一行视觉左边沿，line_end 由目标边沿字节是否等于
+  行尾决定，写入光标后 IME cursor/anchor 可观察，Shift 仍扩展选区。
+  ui.measure 覆盖 visual_edge LTR/RTL/混合/空文本，以及
+  聚焦文本域中 base RTL 混合行与 RTL 行之间的 Right/Left 跨行 IME cursor
+  字节；纯 LTR 多行测试继续通过。CTest 仍 dev 16 项、static 18 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

@@ -8,7 +8,6 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "core/utf8.hpp"
-#include "text/bidi.hpp"
 #include "text/grapheme.hpp"
 #include "ui/text_caret.hpp"
 #include "ui/ui.hpp"
@@ -246,10 +245,13 @@ namespace libliui::ui {
                 std::string_view line = text;
                 size_t base = 0;
                 bool wrapped = false;
+                const std::vector<Ui::EditLine> *lines_ptr = nullptr;
+                size_t row = 0;
                 if (multiline) {
                     const float size = theme_->fs(type::body);
                     const auto &lines = edit_lines(box, text, size, multiline_width);
-                    const size_t row = edit_row(lines, e.cursor, box.line_end);
+                    lines_ptr = &lines;
+                    row = edit_row(lines, e.cursor, box.line_end);
                     line = std::string_view(text).substr(lines[row].from,
                                                          lines[row].to - lines[row].from);
                     base = lines[row].from;
@@ -268,20 +270,32 @@ namespace libliui::ui {
                     r = TextEdit::Key::moved;
                     visual = true;
                 } else {
-                    bool ltr_only = true;
-                    if (const auto analyzed = libliui::text::bidi::analyze_line(line)) {
-                        ltr_only =
-                            analyzed->base == libliui::text::bidi::Direction::ltr;
-                        for (const auto &run : analyzed->runs) {
-                            if ((run.level & 1) != 0) {
-                                ltr_only = false;
-                                break;
-                            }
-                        }
+                    const auto &lines = *lines_ptr;
+                    if (left && row > 0) {
+                        const size_t target_row = row - 1;
+                        const auto target_line = std::string_view(text).substr(
+                            lines[target_row].from,
+                            lines[target_row].to - lines[target_row].from);
+                        const auto edge =
+                            text_caret::visual_edge(target_line, CaretMove::right);
+                        e.move(lines[target_row].from + edge.byte, shift, edge.affinity);
+                        box.preferred_x = -1;
+                        box.line_end = edge.byte == target_line.size();
+                        r = TextEdit::Key::moved;
+                        visual = true;
+                    } else if (right && row + 1 < lines.size()) {
+                        const size_t target_row = row + 1;
+                        const auto target_line = std::string_view(text).substr(
+                            lines[target_row].from,
+                            lines[target_row].to - lines[target_row].from);
+                        const auto edge =
+                            text_caret::visual_edge(target_line, CaretMove::left);
+                        e.move(lines[target_row].from + edge.byte, shift, edge.affinity);
+                        box.preferred_x = -1;
+                        box.line_end = edge.byte == target_line.size();
+                        r = TextEdit::Key::moved;
+                        visual = true;
                     } else {
-                        ltr_only = false;
-                    }
-                    if (!ltr_only) {
                         r = TextEdit::Key::moved;
                         visual = true;
                     }

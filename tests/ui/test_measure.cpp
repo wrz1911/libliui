@@ -237,6 +237,38 @@ int main() {
     check(mixed_right && mixed_right->byte == 0 &&
               mixed_right->affinity == libliui::ui::CaretAffinity::next,
           "visual right movement across rtl returns to logical start");
+    const auto ltr_left_edge =
+        libliui::ui::text_caret::visual_edge("abc", libliui::ui::CaretMove::left);
+    const auto ltr_right_edge =
+        libliui::ui::text_caret::visual_edge("abc", libliui::ui::CaretMove::right);
+    check(ltr_left_edge.byte == 0 &&
+              ltr_left_edge.affinity == libliui::ui::CaretAffinity::next &&
+              ltr_right_edge.byte == 3 &&
+              ltr_right_edge.affinity == libliui::ui::CaretAffinity::previous,
+          "visual edges of ltr text");
+    const auto rtl_left_edge = libliui::ui::text_caret::visual_edge(
+        rtl_three_letters, libliui::ui::CaretMove::left);
+    const auto rtl_right_edge = libliui::ui::text_caret::visual_edge(
+        rtl_three_letters, libliui::ui::CaretMove::right);
+    check(rtl_left_edge.byte == 6 &&
+              rtl_left_edge.affinity == libliui::ui::CaretAffinity::previous &&
+              rtl_right_edge.byte == 0 &&
+              rtl_right_edge.affinity == libliui::ui::CaretAffinity::next,
+          "visual edges of rtl text");
+    const auto mixed_left_edge = libliui::ui::text_caret::visual_edge(
+        bidi_rtl, libliui::ui::CaretMove::left);
+    const auto mixed_right_edge = libliui::ui::text_caret::visual_edge(
+        bidi_rtl, libliui::ui::CaretMove::right);
+    check(mixed_left_edge.byte == 9 &&
+              mixed_left_edge.affinity == libliui::ui::CaretAffinity::previous &&
+              mixed_right_edge.byte == 0 &&
+              mixed_right_edge.affinity == libliui::ui::CaretAffinity::next,
+          "visual edges of mixed bidi text");
+    const auto empty_edge =
+        libliui::ui::text_caret::visual_edge("", libliui::ui::CaretMove::left);
+    check(empty_edge.byte == 0 &&
+              empty_edge.affinity == libliui::ui::CaretAffinity::next,
+          "visual edge of empty text");
     check(caret_roundtrips("a\xCC\x81") &&
               caret_roundtrips(
                   "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D"
@@ -493,6 +525,32 @@ int main() {
     area_key(XKB_KEY_Left);
     check(area_ui.text_input.cursor == 2,
           "ltr multiline visual left falls back to previous line end");
+
+    Ui bidi_area_ui;
+    FrameInput bidi_area_input;
+    std::string bidi_area_text = bidi_rtl + "\n" + rtl_three_letters;
+    const Id bidi_area_id = bidi_area_ui.id("bidi-lines-area");
+    bidi_area_ui.focus = bidi_area_id;
+    auto bidi_area_frame = [&] {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        bidi_area_ui.begin(painter, theme, 400.0f, 300.0f, 0.0, bidi_area_input);
+        (void)bidi_area_ui.text_area(bidi_area_id, Rect{0, 0, 400, 100}, bidi_area_text,
+                                     "", false);
+        bidi_area_ui.end();
+        bidi_area_input.keys.clear();
+    };
+    auto bidi_area_key = [&](std::uint32_t keysym) {
+        bidi_area_input.keys.push_back(libliui::wl::KeyEvent{
+            .keysym = keysym, .mods = 0, .pressed = true});
+        bidi_area_frame();
+    };
+    bidi_area_frame();
+    bidi_area_key(XKB_KEY_Right);
+    check(bidi_area_ui.text_input.cursor == 16,
+          "bidi multiline visual right crosses to next line visual left edge");
+    bidi_area_key(XKB_KEY_Left);
+    check(bidi_area_ui.text_input.cursor == 0,
+          "bidi multiline visual left crosses to previous line visual right edge");
 
     if (failures != 0) {
         return 1;
