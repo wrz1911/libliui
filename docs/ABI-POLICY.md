@@ -27,17 +27,18 @@ include/libliui/net/*.h       可选 net 模块稳定 C ABI
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net 模块稳定 C ABI
-include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net 模块 C++26 封装
+include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts 模块稳定 C ABI
+include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net` 的 C ABI
+`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts` 的 C ABI
 前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
 `libliui_net_`、`libliui_icons_`、`libliui_media_core_`、
 `libliui_media_audio_decode_`、`libliui_media_player_` 和
 `libliui_media_local_`、`libliui_media_audio_output_` 和
-`libliui_media_ui_`、`libliui_media_providers_` 和 `libliui_media_net_`；共享基础类型使用
+`libliui_media_ui_`、`libliui_media_providers_`、`libliui_media_net_` 和
+`libliui_media_accounts_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
@@ -274,6 +275,11 @@ libliui_core_canvas_draw_icon
   `media.net.abi_headers` 比较
   [`tests/media/expected_media_net_abi.txt`](../tests/media/expected_media_net_abi.txt)
   与共享的 [`tests/media/expected_media_core_abi_headers.txt`](../tests/media/expected_media_core_abi_headers.txt)；
+- `libliui_media_accounts` 使用同样的版本脚本规则只导出
+  `libliui_media_accounts_*`；`media.accounts.abi_symbols`/
+  `media.accounts.abi_headers` 比较
+  [`tests/media/expected_media_accounts_abi.txt`](../tests/media/expected_media_accounts_abi.txt)
+  与共享的 [`tests/media/expected_media_core_abi_headers.txt`](../tests/media/expected_media_core_abi_headers.txt)；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 核心 Canvas 追加旋转填充/描边与横向渐变；旋转角为绕矩形中心顺时针弧度，
@@ -339,7 +345,8 @@ libliui_core_canvas_draw_icon
   audio_output 的 `AudioOutput`、`AudioOutputState`，以及可选 media_ui 的
   `NowPlayingDesc`、`NowPlayingSize`，以及可选 providers 的
   `LocalProviderQuery`、`ProviderTrack`，以及可选 media_net 的
-  `RemoteProviderQuery`，以及可选 ui_calendar 的
+  `RemoteProviderQuery`，以及可选 media_accounts 的 `Account`、
+  `Accounts`，以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
   `ExtraProvider`；
@@ -519,6 +526,9 @@ libliui_core_canvas_draw_icon
   追加为 percent-encoded `q`、headers 可空；响应 JSON tracks 的
   title/uri 非空、artist/duration_ms 可空，回调字符串只在回调期间借用；
   非 2xx/malformed JSON 返回 `LIBLIUI_RESULT_PLATFORM`；
+- `libliui_media_accounts_account` 以 `struct_size` 版本化；id/provider/
+  label/token 非空、id 唯一；get/find 返回借用字符串至下一次变更或销毁；
+  不做持久化/OAuth，token 在替换/删除/销毁时尽力擦除；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

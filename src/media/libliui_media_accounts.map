@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_media_accounts_*;
+    local:
+        *;
+};

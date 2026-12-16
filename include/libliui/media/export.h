@@ -79,3 +79,13 @@
 #else
 #    define LIBLIUI_MEDIA_NET_API __attribute__((visibility("default")))
 #endif
+
+#if defined(_WIN32)
+#    if defined(LIBLIUI_MEDIA_ACCOUNTS_BUILD)
+#        define LIBLIUI_MEDIA_ACCOUNTS_API __declspec(dllexport)
+#    else
+#        define LIBLIUI_MEDIA_ACCOUNTS_API __declspec(dllimport)
+#    endif
+#else
+#    define LIBLIUI_MEDIA_ACCOUNTS_API __attribute__((visibility("default")))
+#endif

@@ -36,6 +36,9 @@
 - 可选 `libliui_media_net` 的远端 provider C ABI/C++26 封装打进
   `liblibliui_media_net.a`，依赖 media_core/net，静态归档链接对应
   `_static` target，libcurl 保持系统动态；
+- 可选 `libliui_media_accounts` 的账号注册表 C ABI/C++26 封装打进
+  `liblibliui_media_accounts.a`，依赖 media_core，静态归档链接对应
+  `_static` target；
 - 可选 `libliui_ui_calendar` 的传统历法 C ABI/C++26 封装打进
   `liblibliui_ui_calendar.a`，依赖 `libliui_ui` 与 tyme 静态库，静态归档
   链接 `libliui_ui_static` 与 `tyme::tyme`；
@@ -183,6 +186,14 @@ add_executable(app main.c)
 target_link_libraries(app PRIVATE libliui::media_net_static)
 ```
 
+可选账号注册表模块使用 `libliui::media_accounts_static`：
+
+```cmake
+find_package(libliui REQUIRED)
+add_executable(app main.c)
+target_link_libraries(app PRIVATE libliui::media_accounts_static)
+```
+
 可选传统历法模块使用 `libliui::ui_calendar_static`（同时需要 tyme CMake 包）：
 
 ```cmake
@@ -230,6 +241,7 @@ pkg-config --cflags --libs libliui_media_audio_output_static
 pkg-config --cflags --libs libliui_media_ui_static
 pkg-config --cflags --libs libliui_media_providers_static
 pkg-config --cflags --libs libliui_media_net_static
+pkg-config --cflags --libs libliui_media_accounts_static
 pkg-config --cflags --libs libliui_ui_calendar_static
 ```
 
@@ -309,8 +321,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - `icons.static_svg` 链接 `libliui_icons_static`；开启 `LIBLIUI_BUILD_ICONS`
   后 `icons` 预设通过 35/35、`icons-static` 预设通过 51/51 测试；
 - `media.static_core` 链接 `libliui_media_core_static`；开启
-  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 59/59、`media-static` 预设
-  通过 83/83 测试；
+  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 62/62、`media-static` 预设
+  通过 87/87 测试；
 - `media.static_audio_decode` 链接 `libliui_media_audio_decode_static`；
   `media` 预设包含该解码模块；
 - `media.static_player` 链接 `libliui_media_player_static`；`media` 预设
@@ -325,6 +337,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   预设包含该本地 provider 模块；
 - `media.static_net` 链接 `libliui_media_net_static`；`media` 预设包含该远端
   provider 模块；
+- `media.static_accounts` 链接 `libliui_media_accounts_static`；`media`
+  预设包含该账号注册表模块；
 - `ui_calendar.static_core`/`ui_calendar.static_wayland` 链接
   `libliui_ui_calendar_static`；`calendar` 预设通过 36/36、
   `calendar-static` 预设通过 53/53 测试（需要 tyme）；Wayland 测试无会话时
@@ -350,7 +364,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 公开 UI 完整控件层和除 `libliui_image`/`libliui_net`/`libliui_icons`/
   `libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/
   `libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`
-  /`libliui_media_providers`/`libliui_media_net`/`libliui_ui_calendar` 外的可选模块的静态
+  /`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/
+  `libliui_ui_calendar` 外的可选模块的静态
   target 尚未建立；
   当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton API。
 

@@ -1040,6 +1040,11 @@
   `libliui_core_canvas_fill_rect_rotated`/`stroke_rect_rotated`/
   `fill_rect_gradient_horizontal`，C++26 `Canvas` 同步封装；旋转角为
   绕矩形中心顺时针弧度；扩展 core Canvas 测试、ABI 符号/头快照。
+- 2026-12-17：可选 media accounts 模块 `libliui_media_accounts`：新增
+  `include/libliui/media/accounts.h`/`.hpp`，C ABI
+  `libliui_media_accounts_*` 与 C++26 `Account`/`Accounts`；内存账号表、
+  id 唯一替换、set/remove/count/get/find、token 尽力擦除；共享/静态
+  target、pkg-config、ABI 基线与媒体预设；不做持久化/OS keyring/OAuth。
 - 2026-12-17：公开 UI SplitButton 绘制子集：新增
   `include/libliui/ui/split_button.h`/`.hpp`，C ABI
   `libliui_ui_split_button_measure`/`draw` 与 C++26 `SplitButtonDesc`；

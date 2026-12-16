@@ -130,7 +130,8 @@
         "LIBLIUI_BUILD_MEDIA_UI": "ON",
         "LIBLIUI_BUILD_MEDIA_PROVIDERS": "ON",
         "LIBLIUI_BUILD_NET": "ON",
-        "LIBLIUI_BUILD_MEDIA_NET": "ON"
+        "LIBLIUI_BUILD_MEDIA_NET": "ON",
+        "LIBLIUI_BUILD_MEDIA_ACCOUNTS": "ON"
       }
     },
     {
@@ -152,6 +153,7 @@
         "LIBLIUI_BUILD_MEDIA_PROVIDERS": "ON",
         "LIBLIUI_BUILD_NET": "ON",
         "LIBLIUI_BUILD_MEDIA_NET": "ON",
+        "LIBLIUI_BUILD_MEDIA_ACCOUNTS": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
     },
