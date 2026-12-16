@@ -17,6 +17,8 @@
 namespace libliui::ui {
 
     constexpr uint64_t fnv_prime = 0x100000001b3ull;
+    constexpr double double_click_interval = 0.4;
+    constexpr float double_click_distance = 6.0f;
 
     static bool take_escape(std::vector<wl::KeyEvent> &keys) {
         auto it = std::ranges::find_if(keys, [](const wl::KeyEvent &k) {
@@ -177,6 +179,23 @@ namespace libliui::ui {
         });
         if (had_press_) {
             focus_visible_ = false;
+        }
+        // A platform/app may supply double_click; otherwise derive the common
+        // left-button gesture from frame time and press positions.
+        for (PointerAction &action : in_->actions) {
+            if (!action.press || action.button != BTN_LEFT) {
+                continue;
+            }
+            const float dx = action.x - last_click_x_;
+            const float dy = action.y - last_click_y_;
+            const bool near = dx * dx + dy * dy <= double_click_distance * double_click_distance;
+            const bool in_time = now >= last_click_time_ && now - last_click_time_ <= double_click_interval;
+            if (near && in_time) {
+                action.double_click = true;
+            }
+            last_click_time_ = now;
+            last_click_x_ = action.x;
+            last_click_y_ = action.y;
         }
         // A press says the widget needs no explaining: its tip stays away until the pointer has left and come back.
         tip_asked_ = false;

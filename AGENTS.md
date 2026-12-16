@@ -112,6 +112,10 @@
   button/icon_button/chip/link/toggle/tabs/segmented/text_box/text_area 接入。
   模态/浮层焦点陷阱、slider 键盘和离屏焦点清理仍待补；`ui.focus` 测试通过，
   ctest 7/7。
+- 2026-12-16：Ui 增加左键双击检测（0.4s/6px，保留平台 double_click 标记），
+  文本控件双击选词路径变为可达；`ui.input` 测试覆盖点击时间/位置与右键。
+  仍缺 click count/triple click、指针捕获/拖拽越界、触控、公开输入 click
+  count；ctest 8/8。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

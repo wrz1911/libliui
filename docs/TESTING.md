@@ -101,6 +101,8 @@
   主题行高与 padding token；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径；
+- `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
+  右键排除与平台显式 `double_click` 保留；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；

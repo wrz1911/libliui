@@ -66,7 +66,7 @@ namespace libliui::ui {
         float x, y;
         uint32_t button;
         bool press;
-        bool double_click = false;
+        bool double_click = false; // platform-supplied; Ui also detects left-button double clicks
         bool consumed = false;
         uint32_t mods = 0;
     };
@@ -495,6 +495,8 @@ namespace libliui::ui {
         Layer layer_ = Layer::base, pointer_layer_ = Layer::base;
         std::vector<std::pair<Layer, Rect>> layer_rects_, prev_layer_rects_;
         Id active_ = 0, pressed_id_ = 0, prev_focus_ = 0;
+        double last_click_time_ = -std::numeric_limits<double>::infinity();
+        float last_click_x_ = 0, last_click_y_ = 0;
         struct Focusable {
             Id id = 0;
             Rect rect;

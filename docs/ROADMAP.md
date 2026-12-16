@@ -49,6 +49,7 @@
 - [x] 焦点导航几何辅助 `layout::focus_move` 与 CJK 编辑边界测试；
 - [x] 第一批基础焦点系统：焦点登记、Tab/方向导航、Enter/Space 激活、
   指针聚焦、通用焦点环；
+- [x] 输入状态第一批：Ui 左键双击检测，文本框双击选词可达；
 - [x] 内容测量第一批：text/multi-line/button 尺寸，预览按钮接入；
 - [x] 测量回调接入布局：`layout::MeasuredItem`、`flow_measured`、
   `grid_measured`，预览按钮行已改用；
@@ -56,6 +57,7 @@
 - [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 浮层焦点陷阱/恢复、滑块键盘、离屏焦点清理、最小命中目标全量接入、
   文本溢出/省略号、布局调试等 UI 基础后续项；
+- [ ] click count/triple click、指针捕获/拖拽越界、触控与拖放等输入后续项；
 - [ ] 完整约束传播/remeasure 链路与控件默认尺寸；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；
