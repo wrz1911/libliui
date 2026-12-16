@@ -296,6 +296,8 @@
   交互；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
+- [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/
+  focused 与卡片测量；不含事件；
 - [x] 可选 `libliui_ui_calendar`：tyme 桥接、农历/四柱/刻柱/先天候选、
   公历/独立农历月网格、黄历日数据与卡片、九宫八卦扩展计算钩子；
   `calendar`/`calendar-static` 预设（需要 tyme）；

@@ -18,6 +18,7 @@ headers:
   libliui/ui/label.h
   libliui/ui/layout.h
   libliui/ui/link.h
+  libliui/ui/list.h
   libliui/ui/menu.h
   libliui/ui/pillar_strip.h
   libliui/ui/progress.h
@@ -511,6 +512,27 @@ header libliui/ui/link.h
   typedef libliui_ui_link_state = enum libliui_ui_link_state
   function libliui_ui_link_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_link_desc *, libliui_rect)
   function libliui_ui_link_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_link_desc *, float *, float *)
+header libliui/ui/list.h
+  enum libliui_ui_list_item_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_LIST_ITEM_NONE = 0
+    LIBLIUI_UI_LIST_ITEM_SELECTED = 1
+    LIBLIUI_UI_LIST_ITEM_DISABLED = 2
+  struct libliui_ui_list_desc size=80 align=8
+    field struct_size : uint32_t @byte=0
+    field labels : const char *const * @byte=8
+    field label_lengths : const uint32_t * @byte=16
+    field details : const char *const * @byte=24
+    field detail_lengths : const uint32_t * @byte=32
+    field icons : const char *const * @byte=40
+    field icon_lengths : const uint32_t * @byte=48
+    field flags : const uint32_t * @byte=56
+    field item_count : uint32_t @byte=64
+    field hovered : int32_t @byte=68
+    field focused : int32_t @byte=72
+  typedef libliui_ui_list_desc = struct libliui_ui_list_desc
+  typedef libliui_ui_list_item_flag = enum libliui_ui_list_item_flag
+  function libliui_ui_list_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_list_desc *, libliui_rect)
+  function libliui_ui_list_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_list_desc *, float *, float *)
 header libliui/ui/menu.h
   enum libliui_ui_menu_item_flag underlying=unsigned int size=4 align=4
     LIBLIUI_UI_MENU_ITEM_NONE = 0

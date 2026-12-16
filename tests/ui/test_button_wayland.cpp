@@ -21,6 +21,7 @@
 #include "libliui/ui/link.hpp"
 #include "libliui/ui/icon.hpp"
 #include "libliui/ui/label.hpp"
+#include "libliui/ui/list.hpp"
 #include "libliui/ui/menu.hpp"
 #include "libliui/ui/pillar_strip.hpp"
 #include "libliui/ui/segmented.hpp"
@@ -101,6 +102,8 @@ struct Results {
     bool pillar_strip_drawn = false;
     bool date_time_picker_measured = false;
     bool date_time_picker_drawn = false;
+    bool list_measured = false;
+    bool list_drawn = false;
 };
 
 } // namespace
@@ -597,6 +600,28 @@ int main(int argc, char **argv) {
                 canvas, core::Rect{40.0f, 900.0f, 372.0f, 40.0f},
                 picker)
                 .has_value();
+        const std::array<ui::ListItem, 3> list_items{
+            ui::ListItem{.label = "Year", .detail = "2026",
+                         .icon = "info"},
+            ui::ListItem{.label = "Theme", .detail = "Light",
+                         .icon = "check",
+                         .flags = ui::ListItemFlag::selected},
+            ui::ListItem{.label = "More", .detail = "Disabled",
+                         .flags = ui::ListItemFlag::disabled},
+        };
+        const ui::ListDesc list{.items = list_items,
+                                .hovered = 0,
+                                .focused = 1};
+        auto measured_list = ui::measure_list(canvas, list);
+        results.list_measured =
+            measured_list.has_value() &&
+            measured_list->width >= 200.0f &&
+            measured_list->width <= 360.0f &&
+            measured_list->height == 160.0f;
+        results.list_drawn =
+            ui::draw_list(
+                canvas, core::Rect{40.0f, 700.0f, 240.0f, 160.0f}, list)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -854,6 +879,14 @@ int main(int argc, char **argv) {
     }
     if (!results.date_time_picker_drawn) {
         std::fprintf(stderr, "FAIL: date time picker draw\n");
+        ++failures;
+    }
+    if (!results.list_measured) {
+        std::fprintf(stderr, "FAIL: list measure\n");
+        ++failures;
+    }
+    if (!results.list_drawn) {
+        std::fprintf(stderr, "FAIL: list draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

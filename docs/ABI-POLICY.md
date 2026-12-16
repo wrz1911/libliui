@@ -216,7 +216,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/CalendarGrid/PillarStrip/DateTimePicker/List 接口与
   `C++26` 封装；
 - `libliui_ui_calendar` 使用版本脚本只导出 `libliui_ui_calendar_*` 符号；
   `ui_calendar.abi_symbols` 比较
@@ -300,7 +300,8 @@ libliui_core_canvas_draw_icon
   `BannerTone`、`BannerSize`、`IconDesc`、`IconSize`、`CalendarCell`、
   `CalendarCellFlag`、`CalendarGridDesc`、`CalendarGridSize`、`Pillar`、
   `PillarStripDesc`、`PillarStripSize`、`DateTimePickerDesc`、
-  `DateTimePickerSize`、`DateTimePickerState`，以及可选 media_core 的
+  `DateTimePickerSize`、`DateTimePickerState`、`ListItem`、
+  `ListItemFlag`、`ListDesc`、`ListSize`，以及可选 media_core 的
   `Session`、`Track`、`PlaybackState`，
   可选
   audio_decode 的 `AudioBuffer`、`AudioDecodeError`，可选 player 的
@@ -390,6 +391,9 @@ libliui_core_canvas_draw_icon
 - `libliui_ui_date_time_picker_desc` 以 `struct_size` 版本化；year 1..9999、
   month 1..12、day 1..31、hour<=23、minute<=59；state 为 focused/disabled
   位掩码，focus_field 0..4 或 5；DateTimePicker 只做绘制/测量；
+- `libliui_ui_list_desc` 以 `struct_size` 版本化；labels/details/icons 及
+  对应长度、flags 为并行调用方数组，label 非空，flags 为 selected/
+  disabled 位掩码，hovered/focused 允许 -1；List 只做绘制/测量；
 - `libliui_ui_calendar_datetime`/`lunar`/`bazi_chart`/`almanac_day` 及
   `extra_*` 以 `struct_size` 版本化；字符串为固定 UTF-8 缓冲区；黄历列表
   固定容量并在超限时置 `lists_truncated`；`compute_extra` 的 provider 为
