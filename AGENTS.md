@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可选内存媒体库模块：`libliui_media_library`
+  （create/destroy/set/remove/count/get/find/search），uri 唯一原位替换，
+  title/artist/album 可空，搜索 uri/title/artist/album ASCII 不区分大小写；
+  get/find/search 借出字符串；C ABI/C++26、共享/静态 target；不做持久化/
+  文件系统扫描。
 - 2026-12-17：可选内嵌封面模块：`libliui_media_cover` 经 TagLib
   `complexProperties("PICTURE")` 提取首张封面数据/MIME/描述/图片类型；
   C ABI/C++26、共享/静态 target；不做目录封面查找/解码/缩放；测试用 TagLib

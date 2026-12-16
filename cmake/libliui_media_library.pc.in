@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_library
+Description: libliui optional in-memory media library module
+Version: @PROJECT_VERSION@
+Requires: libliui_media_core
+Libs: -L${libdir} -llibliui_media_library
+Cflags: -I${includedir}

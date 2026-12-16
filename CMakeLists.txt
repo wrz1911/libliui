@@ -73,6 +73,7 @@ option(LIBLIUI_BUILD_MEDIA_OAUTH_ACCOUNTS "Build the optional OAuth token/accoun
 option(LIBLIUI_BUILD_MEDIA_LYRICS "Build the optional LRC lyrics parser module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PLAYLIST "Build the optional M3U/M3U8 playlist module" OFF)
 option(LIBLIUI_BUILD_MEDIA_COVER "Build the optional embedded cover art module" OFF)
+option(LIBLIUI_BUILD_MEDIA_LIBRARY "Build the optional in-memory media library module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
 add_compile_options(
@@ -159,6 +160,9 @@ if(LIBLIUI_BUILD_MEDIA_PLAYLIST AND NOT LIBLIUI_BUILD_MEDIA)
 endif()
 if(LIBLIUI_BUILD_MEDIA_COVER AND NOT LIBLIUI_BUILD_MEDIA)
     message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_COVER requires LIBLIUI_BUILD_MEDIA")
+endif()
+if(LIBLIUI_BUILD_MEDIA_LIBRARY AND NOT LIBLIUI_BUILD_MEDIA)
+    message(FATAL_ERROR "LIBLIUI_BUILD_MEDIA_LIBRARY requires LIBLIUI_BUILD_MEDIA")
 endif()
 if(LIBLIUI_BUILD_MEDIA_COVER)
     pkg_check_modules(TAGLIB_COVER REQUIRED IMPORTED_TARGET taglib>=2.0)
@@ -586,6 +590,55 @@ if(LIBLIUI_BUILD_IMAGE)
                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                 $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
         target_link_libraries(libliui_image_static PUBLIC PkgConfig::PNG)
+    endif()
+endif()
+
+if(LIBLIUI_BUILD_MEDIA_LIBRARY)
+    add_library(libliui_media_library SHARED
+        src/media/library.cpp)
+    add_library(libliui::media_library ALIAS libliui_media_library)
+    set_target_properties(libliui_media_library PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME media_library
+        OUTPUT_NAME libliui_media_library
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_media_library PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_media_library PRIVATE
+        LIBLIUI_MEDIA_LIBRARY_BUILD=1)
+    target_include_directories(libliui_media_library
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_media_library
+        PUBLIC libliui::media_core)
+    target_link_options(libliui_media_library PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_library.map")
+    set_property(TARGET libliui_media_library APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/media/libliui_media_library.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_media_library_static STATIC
+            src/media/library.cpp)
+        add_library(libliui::media_library_static ALIAS
+            libliui_media_library_static)
+        set_target_properties(libliui_media_library_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME media_library_static
+            OUTPUT_NAME libliui_media_library
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_media_library_static PUBLIC
+            cxx_std_26)
+        target_compile_definitions(libliui_media_library_static PRIVATE
+            LIBLIUI_MEDIA_LIBRARY_BUILD=1)
+        target_include_directories(libliui_media_library_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_media_library_static
+            PUBLIC libliui::media_core_static)
     endif()
 endif()
 
@@ -1339,6 +1392,12 @@ if(LIBLIUI_BUILD_MEDIA_COVER)
             PUBLIC libliui::media_core_static PkgConfig::TAGLIB_COVER)
     endif()
 endif()
+if(LIBLIUI_BUILD_MEDIA_LIBRARY)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_library)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_library_static)
+    endif()
+endif()
 
 if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
     add_library(libliui_media_audio_decode SHARED src/media/audio_decode.cpp)
@@ -1571,6 +1630,16 @@ if(LIBLIUI_BUILD_MEDIA_COVER)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_cover)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_media_cover_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_MEDIA_LIBRARY)
+    configure_file(cmake/libliui_media_library.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_library.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_library.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_media_library_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_library_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_media_library_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()
 if(LIBLIUI_BUILD_UI_CALENDAR)

@@ -424,6 +424,8 @@
   EXTINF 时长/标题、路径与往返；
 - [x] 可选内嵌封面模块 `libliui_media_cover`：TagLib PICTURE 提取封面
   数据/MIME/描述/图片类型；
+- [x] 可选内存媒体库模块 `libliui_media_library`：uri 增改删查与
+  标题/艺术家/专辑/uri 搜索；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。

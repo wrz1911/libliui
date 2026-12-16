@@ -1,0 +1,9 @@
+libliui_media_library_count
+libliui_media_library_create
+libliui_media_library_destroy
+libliui_media_library_find
+libliui_media_library_get
+libliui_media_library_remove
+libliui_media_library_result_message
+libliui_media_library_search
+libliui_media_library_set
