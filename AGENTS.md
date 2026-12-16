@@ -901,6 +901,12 @@
   `libliui_ui_canvas_fill_gradient`（C++26 `Canvas::draw_shadow`/
   `fill_gradient`）；Menu/Tooltip/Toast 使用公开 shadow 绘制与内部一致的两层
   投影；扩展 KWin 控件测试与 UI ABI 基线。CTest 计数不变。
+- 2026-12-17：可选音频解码模块：新增 `LIBLIUI_BUILD_MEDIA_AUDIO_DECODE`
+  与 `libliui_media_audio_decode`/`_static` 独立 target，使用系统
+  libsndfile 同步解码音频文件为交错归一化 float32 PCM；公开
+  `include/libliui/media/audio_decode.h`/`audio_decode.hpp`、C ABI/C++26
+  封装与 ABI 基线；`media`/`media-static` 预设加入解码模块，计数变为
+  38/38 与 55/55；新增 libsndfile 许可证登记。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1543,6 +1549,20 @@
     与 y+1.5 blur4；Tooltip y+3 blur12 与 y+1 blur4），使公开 overlay 的
     视觉层次接近内部控件。测试通过 Wayland 控件帧同时验证 gradient/shadow
     调用与所有控件绘制路径。
+- 补充（Round 109，libsndfile 音频解码调研）：
+  - libsndfile 1.2.2（Arch `libsndfile`）声明 LGPL-2.1-or-later；上游
+    `COPYING` 已登记为 `licenses/libsndfile-COPYING.txt`。API 使用
+    `sf_open(..., SFM_READ, &info)` 与 `sf_readf_float`，文件路径按 Linux
+    字节/UTF-8 语义传给 libsndfile；文档：
+    <https://github.com/libsndfile/libsndfile/blob/master/docs/api.md>。
+  - 解码输出为非预乘（普通 PCM）交错 float32，按 16 位 WAV 归一化到
+    [-1,1]；模块限制 64Mi 样本（约 256MiB float32），避免大文件无界分配。
+    测试写 8kHz/单声道/4 帧 PCM16 WAV（0、0.5、-0.5、32767），验证
+    channels/sample_rate/frames/sample_count 与 C ABI buffer/释放。
+  - `media` 预设现包含 media_core 与 audio_decode，新增 `media.audio_decode`
+    /`media.static_audio_decode` 与 `media.audio_decode.abi_*`；没有
+    `media-decode` 独立预设，单独只构建解码模块可用
+    `-DLIBLIUI_BUILD_MEDIA_AUDIO_DECODE=ON`。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

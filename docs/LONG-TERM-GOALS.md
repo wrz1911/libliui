@@ -394,7 +394,10 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [x] 可选媒体基础模块：`libliui_media_core` 独立 target 提供单曲目元数据、
   STOPPED/PLAYING/PAUSED/ENDED 状态机、position/duration/seek 与
   C ABI/C++26 封装；`media`/`media-static` 预设覆盖共享与静态；
-- [ ] 媒体解码/音频输出/播放器/provider/本地库/UI 等其余模块按 target 拆分，
+- [x] 可选音频解码模块：`libliui_media_audio_decode` 独立 target 使用
+  libsndfile 把音频文件同步解码为交错 float32 PCM，C ABI/C++26 封装与
+  静态归档；`media`/`media-static` 预设包含该模块；
+- [ ] 音频输出/播放器/provider/本地库/UI 等其余媒体模块按 target 拆分，
   各自声明是否支持静态；
 - [x] 静态链接扩展到公开 UI target：`LIBLIUI_BUILD_STATIC=ON` 构建
   `libliui_ui_static`（当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast 子集），链接 `libliui_core_static`/

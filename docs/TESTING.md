@@ -301,8 +301,9 @@
   （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 可选 icons 模块用 `--preset icons`（35 项）或 `--preset icons-static`
   （51 项，含 icons 共享/静态与静态消费测试）；详见第 28 节；
-- 可选 media 模块用 `--preset media`（35 项）或 `--preset media-static`
-  （51 项，含 media_core 共享/静态与静态消费测试）；详见第 29 节；
+- 可选 media 模块用 `--preset media`（38 项）或 `--preset media-static`
+  （55 项，含 media_core、audio_decode 共享/静态与静态消费测试）；详见
+  第 29、30 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -865,11 +866,11 @@ ctest --preset icons-static       # 51/51
 ```sh
 cmake --preset media
 cmake --build --preset media
-ctest --preset media              # 35/35
+ctest --preset media              # 38/38
 
 cmake --preset media-static
 cmake --build --preset media-static
-ctest --preset media-static       # 51/51
+ctest --preset media-static       # 55/55
 ```
 
 - `media.core`/`media.static_core`：创建 session，验证空状态 play/pause/
@@ -880,3 +881,25 @@ ctest --preset media-static       # 51/51
   `media.abi_headers`：用 libclang 快照 `include/libliui/media/*.h`；
 - 模块无解码器/音频输出/队列或外部依赖；`LIBLIUI_BUILD_MEDIA` 默认关闭，
   普通 dev/static 测试计数不受影响。
+
+## 30. 可选音频解码模块（2026-12-17）
+
+```sh
+cmake --preset media
+cmake --build --preset media
+ctest --preset media -R '^media\.audio_decode'   # 包含于 38/38
+
+cmake --preset media-static
+cmake --build --preset media-static
+ctest --preset media-static -R '^media\.(audio_decode|static_audio_decode)'
+```
+
+- `media.audio_decode`/`media.static_audio_decode`：写入 8 kHz/单声道/4 帧
+  PCM16 WAV，解码为归一化 float32，验证 channels/sample_rate/frames/
+  sample_count、C ABI buffer 与释放、空路径/缺失文件错误；
+- `media.audio_decode.abi_symbols`/`media.audio_decode.abi_headers`：
+  比较 `libliui_media_audio_decode` 导出符号与 `include/libliui/media/*.h`
+  头快照；
+- 依赖系统 libsndfile（动态链接，LGPL-2.1-or-later）；模块限制为文件解码、
+  最多 64Mi 样本，不提供流式/重采样/音频输出；`media`/`media-static` 预设
+  目前同时开启 media_core 与 audio_decode。

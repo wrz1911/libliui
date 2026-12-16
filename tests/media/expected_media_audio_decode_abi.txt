@@ -1,0 +1,3 @@
+libliui_media_audio_decode_buffer_destroy
+libliui_media_audio_decode_file
+libliui_media_audio_decode_result_message

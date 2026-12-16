@@ -114,7 +114,7 @@
     },
     {
       "name": "media",
-      "displayName": "libliui development with optional media core module (Clang 23+, Ninja)",
+      "displayName": "libliui development with optional media core and audio decode modules (Clang 23+, Ninja)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-media",
       "cacheVariables": {
@@ -122,12 +122,13 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "LIBLIUI_BUILD_MEDIA": "ON"
+        "LIBLIUI_BUILD_MEDIA": "ON",
+        "LIBLIUI_BUILD_MEDIA_AUDIO_DECODE": "ON"
       }
     },
     {
       "name": "media-static",
-      "displayName": "libliui development with media core module and optional static archives (Clang 23+, Ninja)",
+      "displayName": "libliui development with media core/audio decode and optional static archives (Clang 23+, Ninja)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-media-static",
       "cacheVariables": {
@@ -136,6 +137,7 @@
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "LIBLIUI_BUILD_MEDIA": "ON",
+        "LIBLIUI_BUILD_MEDIA_AUDIO_DECODE": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
     }

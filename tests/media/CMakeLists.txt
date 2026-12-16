@@ -1,33 +1,77 @@
-add_executable(libliui_media_core_test test_core.cpp)
-target_link_libraries(libliui_media_core_test PRIVATE libliui_media_core)
-add_test(NAME media.core COMMAND libliui_media_core_test)
-set_tests_properties(media.core PROPERTIES TIMEOUT 20)
+if(LIBLIUI_BUILD_MEDIA)
+    add_executable(libliui_media_core_test test_core.cpp)
+    target_link_libraries(libliui_media_core_test PRIVATE libliui_media_core)
+    add_test(NAME media.core COMMAND libliui_media_core_test)
+    set_tests_properties(media.core PROPERTIES TIMEOUT 20)
 
-if(LIBLIUI_BUILD_STATIC)
-    add_executable(libliui_media_core_static_test test_core.cpp)
-    target_link_libraries(libliui_media_core_static_test PRIVATE
-        libliui_media_core_static)
-    add_test(NAME media.static_core
-        COMMAND libliui_media_core_static_test)
-    set_tests_properties(media.static_core PROPERTIES TIMEOUT 20)
+    if(LIBLIUI_BUILD_STATIC)
+        add_executable(libliui_media_core_static_test test_core.cpp)
+        target_link_libraries(libliui_media_core_static_test PRIVATE
+            libliui_media_core_static)
+        add_test(NAME media.static_core
+            COMMAND libliui_media_core_static_test)
+        set_tests_properties(media.static_core PROPERTIES TIMEOUT 20)
+    endif()
 endif()
 
-add_test(NAME media.abi_symbols
-    COMMAND ${CMAKE_COMMAND}
-        -DNM=${CMAKE_NM}
-        -DLIBRARY=$<TARGET_FILE:libliui_media_core>
-        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi.txt
-        -P ${PROJECT_SOURCE_DIR}/tests/core/check_abi_symbols.cmake)
-set_tests_properties(media.abi_symbols PROPERTIES TIMEOUT 10)
+if(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE)
+    add_executable(libliui_media_audio_decode_test audio_decode.cpp)
+    target_link_libraries(libliui_media_audio_decode_test PRIVATE
+        libliui_media_audio_decode)
+    add_test(NAME media.audio_decode
+        COMMAND libliui_media_audio_decode_test)
+    set_tests_properties(media.audio_decode PROPERTIES TIMEOUT 20)
 
-find_package(Python3 COMPONENTS Interpreter QUIET)
-if(Python3_Interpreter_FOUND)
-    add_test(NAME media.abi_headers
-        COMMAND ${Python3_EXECUTABLE}
-            ${PROJECT_SOURCE_DIR}/tests/core/abi_header_snapshot.py
-            --root ${PROJECT_SOURCE_DIR}
-            --clang ${CMAKE_C_COMPILER}
-            --surface media
-            --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi_headers.txt)
-    set_tests_properties(media.abi_headers PROPERTIES TIMEOUT 20)
+    if(LIBLIUI_BUILD_STATIC)
+        add_executable(libliui_media_audio_decode_static_test
+            audio_decode.cpp)
+        target_link_libraries(libliui_media_audio_decode_static_test PRIVATE
+            libliui_media_audio_decode_static)
+        add_test(NAME media.static_audio_decode
+            COMMAND libliui_media_audio_decode_static_test)
+        set_tests_properties(media.static_audio_decode PROPERTIES TIMEOUT 20)
+    endif()
+
+    add_test(NAME media.audio_decode.abi_symbols
+        COMMAND ${CMAKE_COMMAND}
+            -DNM=${CMAKE_NM}
+            -DLIBRARY=$<TARGET_FILE:libliui_media_audio_decode>
+            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_media_audio_decode_abi.txt
+            -P ${PROJECT_SOURCE_DIR}/tests/core/check_abi_symbols.cmake)
+    set_tests_properties(media.audio_decode.abi_symbols PROPERTIES TIMEOUT 10)
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME media.audio_decode.abi_headers
+            COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tests/core/abi_header_snapshot.py
+                --root ${PROJECT_SOURCE_DIR}
+                --clang ${CMAKE_C_COMPILER}
+                --surface media
+                --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi_headers.txt)
+        set_tests_properties(media.audio_decode.abi_headers PROPERTIES
+            TIMEOUT 20)
+    endif()
+endif()
+
+if(LIBLIUI_BUILD_MEDIA)
+    add_test(NAME media.abi_symbols
+        COMMAND ${CMAKE_COMMAND}
+            -DNM=${CMAKE_NM}
+            -DLIBRARY=$<TARGET_FILE:libliui_media_core>
+            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi.txt
+            -P ${PROJECT_SOURCE_DIR}/tests/core/check_abi_symbols.cmake)
+    set_tests_properties(media.abi_symbols PROPERTIES TIMEOUT 10)
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME media.abi_headers
+            COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tests/core/abi_header_snapshot.py
+                --root ${PROJECT_SOURCE_DIR}
+                --clang ${CMAKE_C_COMPILER}
+                --surface media
+                --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi_headers.txt)
+        set_tests_properties(media.abi_headers PROPERTIES TIMEOUT 20)
+    endif()
 endif()

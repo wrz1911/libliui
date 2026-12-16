@@ -27,14 +27,15 @@ include/libliui/net/*.h       可选 net 模块稳定 C ABI
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/media/*.h     可选 media_core 模块稳定 C ABI
-include/libliui/media/*.hpp   可选 media_core 模块 C++26 封装
+include/libliui/media/*.h     可选 media_core/audio_decode 模块稳定 C ABI
+include/libliui/media/*.hpp   可选 media_core/audio_decode 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_media_core` 的 C ABI 前缀分别为 `libliui_core_`、
-`libliui_ui_`、`libliui_image_`、`libliui_net_`、`libliui_icons_` 和
-`libliui_media_core_`；共享基础类型使用
+`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode` 的 C ABI
+前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
+`libliui_net_`、`libliui_icons_`、`libliui_media_core_` 和
+`libliui_media_audio_decode_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
@@ -201,7 +202,7 @@ libliui_core_canvas_draw_icon
 ```
 
 - Linux 共享库使用版本脚本只导出各自前缀符号
-  （`libliui_core_*`/`libliui_ui_*`/`libliui_image_*`/`libliui_net_*`/`libliui_icons_*`/`libliui_media_core_*`）；
+  （`libliui_core_*`/`libliui_ui_*`/`libliui_image_*`/`libliui_net_*`/`libliui_icons_*`/`libliui_media_core_*`/`libliui_media_audio_decode_*`）；
 - `core.abi_symbols` 将共享库动态导出符号与
   [`tests/core/expected_core_abi.txt`](../tests/core/expected_core_abi.txt)
   排序基线精确比较；增删公共符号必须同步更新该基线并在本文件登记；
@@ -231,6 +232,11 @@ libliui_core_canvas_draw_icon
   `libliui_media_core_*`；`media.abi_symbols`/`media.abi_headers` 分别比较
   [`tests/media/expected_media_core_abi.txt`](../tests/media/expected_media_core_abi.txt)
   与 [`tests/media/expected_media_core_abi_headers.txt`](../tests/media/expected_media_core_abi_headers.txt)；
+- `libliui_media_audio_decode` 使用同样的版本脚本规则只导出
+  `libliui_media_audio_decode_*`；`media.audio_decode.abi_symbols`/
+  `media.audio_decode.abi_headers` 比较
+  [`tests/media/expected_media_audio_decode_abi.txt`](../tests/media/expected_media_audio_decode_abi.txt)
+  与共享的 [`tests/media/expected_media_core_abi_headers.txt`](../tests/media/expected_media_core_abi_headers.txt)；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
@@ -253,7 +259,8 @@ libliui_core_canvas_draw_icon
   `SegmentedSize`、`SpinnerDesc`、`SkeletonDesc`、`MenuItem`、
   `MenuItemFlag`、`MenuDesc`、`MenuSize`、`TooltipDesc`、`TooltipSize`、
   `ToastDesc`、`ToastSize`，以及可选 icons 的 `Raster`；
-  以及可选 media_core 的 `Session`、`Track`、`PlaybackState`；
+  以及可选 media_core 的 `Session`、`Track`、`PlaybackState`，以及可选
+  audio_decode 的 `AudioBuffer`、`AudioDecodeError`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
@@ -300,6 +307,9 @@ libliui_core_canvas_draw_icon
   `pixels` 由模块分配并必须以 `libliui_icons_raster_destroy` 释放；
 - `libliui_media_core_track` 以 `struct_size` 版本化；字符串由调用方持有，
   `set_track` 在模块内拷贝；session 状态机不包含解码/音频输出/队列；
+- `libliui_media_audio_decode_buffer` 以 `struct_size` 版本化；samples 为
+  模块分配的交错 float32，必须以
+  `libliui_media_audio_decode_buffer_destroy` 释放；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

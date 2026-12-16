@@ -24,7 +24,7 @@
 | `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
 | `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |
 | `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
-| `libliui_media_audio_decode` | 音频解码器 | 编解码库按需引入；许可证待逐项核对 |
+| `libliui_media_audio_decode` | 音频文件解码（当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_output` | 音频输出 | Linux 第一版使用 PipeWire |
 | `libliui_media_player` | 播放引擎、队列、进度控制 | 依赖 media_core 与解码/输出模块 |
 | `libliui_media_net` | HTTP、账号和网络基础 | 可选；不进入 core |
@@ -48,6 +48,7 @@ option(LIBLIUI_BUILD_NET "Build optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_ICONS "Build optional icon support" OFF)
 option(LIBLIUI_BUILD_PORTAL "Build optional Linux portal integration" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
+option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder module" OFF)
 ```
 
 更细的媒体模块可以用子开关或在同一大模块下单独控制。建议预设：
@@ -62,8 +63,8 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
 | `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `icons` | `libliui_core` + `libliui_ui` + `libliui_icons`（共享） |
 | `icons-static` | `icons` 预设并同时构建共享/静态 `core`、`ui`、`icons` |
-| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core`（共享） |
-| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core` |
+| `media` | `libliui_core` + `libliui_ui` + `libliui_media_core` + `libliui_media_audio_decode`（共享） |
+| `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`media_core`、`media_audio_decode` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -170,3 +171,20 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
   `libliui_media_player`/解码/输出模块提供基础；
 - 测试：`media.core`/`media.static_core`、`media.abi_symbols`/
   `media.abi_headers`；预设 `media` 与 `media-static`。
+
+### 5.5 `libliui_media_audio_decode`（音频文件解码）
+
+- 构建开关：`LIBLIUI_BUILD_MEDIA_AUDIO_DECODE`（默认 `OFF`）；目标
+  `libliui_media_audio_decode`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_media_audio_decode_static`；
+- 公共边界：`include/libliui/media/audio_decode.h`/`audio_decode.hpp`，C ABI
+  `libliui_media_audio_decode_file`/`buffer_destroy`/`result_message` 与
+  C++26 `AudioBuffer`/`decode_audio_file`；
+- 语义：同步解码音频文件为交错归一化 float32 PCM；输出 channels/
+  sample_rate/frames/sample_count；最多 64Mi 样本（约 256MiB float32）；
+- 依赖：系统 `libsndfile >= 1.2`（动态链接），LGPL-2.1-or-later，许可证副本
+  见 [`licenses/libsndfile-COPYING.txt`](../licenses/libsndfile-COPYING.txt)；
+- 限制：只做文件解码，不提供流式解码、重采样、音频输出或元数据解析；
+  `media`/`media-static` 预设同时开启本模块。
+- 测试：`media.audio_decode`/`media.static_audio_decode`、
+  `media.audio_decode.abi_symbols`/`media.audio_decode.abi_headers`。

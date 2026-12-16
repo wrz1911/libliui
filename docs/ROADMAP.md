@@ -307,6 +307,8 @@
 - [x] 可选媒体基础模块 `libliui_media_core`：单曲目元数据、播放状态机、
   position/duration/seek、共享/静态 target、ABI 基线；解码/音频/播放器/
   provider/local/UI 模块仍待；
+- [x] 可选音频解码模块 `libliui_media_audio_decode`：libsndfile 文件解码、
+  float32 PCM 输出、共享/静态 target 与 ABI 基线；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。

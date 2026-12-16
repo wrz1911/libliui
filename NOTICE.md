@@ -99,6 +99,13 @@ Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/frib
 模块只支持 `http,https` 协议，不提供异步事件循环、cookie 持久化、账号或
 媒体 provider 语义。
 
+## 可选音频解码模块
+
+`libliui_media_audio_decode` 使用系统 libsndfile 读取音频文件并输出交错
+float32 PCM；libsndfile 保持动态链接，许可证为 LGPL-2.1-or-later，副本见
+[`licenses/libsndfile-COPYING.txt`](licenses/libsndfile-COPYING.txt)。
+模块本身是新实现，不从 Lyren 导入解码器或应用媒体库。
+
 ## 当前构建/运行依赖（截至 2026-12-17）
 
 内部实现链接以下系统库（未静态复制其源码）：
@@ -117,6 +124,7 @@ Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/frib
 | libsystemd | `systemd-libs` | LGPL-2.1-or-later、CC0-1.0、GPL-2.0-or-later WITH Linux-syscall-note |
 | libpng | `libpng`（可选 `libliui_image`） | libpng-2.0（见 [`licenses/libpng-2.0.txt`](licenses/libpng-2.0.txt)） |
 | libcurl | `curl`（可选 `libliui_net`） | curl（见 [`licenses/curl.txt`](licenses/curl.txt)） |
+| libsndfile | `libsndfile`（可选 `libliui_media_audio_decode`） | LGPL-2.1-or-later（见 [`licenses/libsndfile-COPYING.txt`](licenses/libsndfile-COPYING.txt)） |
 | libstdc++ | `libstdc++` | GPL-3.0-or-later WITH GCC-exception-3.1、GFDL-1.3-or-later |
 | libc | `glibc` | GPL-2.0-or-later、LGPL-2.1-or-later |
 

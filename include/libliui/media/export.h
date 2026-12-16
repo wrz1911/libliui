@@ -9,3 +9,13 @@
 #else
 #    define LIBLIUI_MEDIA_CORE_API __attribute__((visibility("default")))
 #endif
+
+#if defined(_WIN32)
+#    if defined(LIBLIUI_MEDIA_AUDIO_DECODE_BUILD)
+#        define LIBLIUI_MEDIA_AUDIO_DECODE_API __declspec(dllexport)
+#    else
+#        define LIBLIUI_MEDIA_AUDIO_DECODE_API __declspec(dllimport)
+#    endif
+#else
+#    define LIBLIUI_MEDIA_AUDIO_DECODE_API __attribute__((visibility("default")))
+#endif

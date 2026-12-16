@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_media_audio_decode_static
+Description: libliui optional libsndfile audio decoder static archive
+Version: @PROJECT_VERSION@
+Requires: sndfile
+Libs: ${libdir}/liblibliui_media_audio_decode.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}
