@@ -90,14 +90,15 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   扩展 grapheme cluster 分段；
 - TextEdit 的左右移动、Backspace、Delete 改为按 grapheme cluster 边界，
   不再按码点拆开组合音标、ZWJ emoji、旗帜或 CRLF；
+- 文本命中位置吸附到最近的 grapheme 边界（按 shaping 后的 x 位置选择在簇的
+  前端或后端）；双击/`select_word` 的选区也扩展到完整 grapheme；
 - `ui.core_state` 测试覆盖组合音标、ZWJ 家庭、区域指示符旗帜、CRLF，以及
-  TextEdit 的左右移动/删除；
+  TextEdit 的左右移动/删除、grapheme floor/ceil 与选词扩展；
 - libunibreak 的版本、Arch 包与 zlib/libpng 许可证已登记到 CMake、NOTICE、
   平台基线文档和 `licenses/unibreak-zlib.txt`。
 
 仍缺：
 
-- 鼠标点击位置尚未吸附到 grapheme 边界，`select_word` 仍按码点字符类切分；
 - 三击行/段选择、光标视觉位置在复杂 grapheme 内的处理；
 - 完整 UAX #14 行断、bidi 段落/双向编辑；当前 Painter 断行只覆盖空白/CJK
   和标点近似规则；

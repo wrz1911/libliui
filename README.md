@@ -116,7 +116,8 @@
 - 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
   Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
-- 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29）；
+- 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
+  鼠标命中与选词扩展到完整 grapheme；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

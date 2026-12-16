@@ -120,6 +120,9 @@
   新增 `text::grapheme::next/prev`，TextEdit 左右/Backspace/Delete 按 grapheme
   边界；测试覆盖组合音标、ZWJ 家庭、区域指示符、CRLF。依赖已登记 CMake/
   NOTICE/PLATFORMS/licenses；README 与 UI-FOUNDATION 同步。ctest 8/8。
+- 2026-12-16：grapheme 语义扩展到命中与选择：新增 floor/ceil，文本框点击
+  位置按 shaping 后 x 选择最近 grapheme 边界，select_word 扩展完整 grapheme；
+  ui.core_state 补 floor/ceil 与选词用例。ctest 8/8。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与

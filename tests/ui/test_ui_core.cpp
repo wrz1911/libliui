@@ -97,6 +97,20 @@ int main() {
     const std::string_view crlf = "\r\nx";
     check(libliui::text::grapheme::next(crlf, 0) == 2, "grapheme crlf");
     check(libliui::text::grapheme::prev(crlf, 3) == 2, "grapheme crlf prev");
+    check(libliui::text::grapheme::floor(combining, 1) == 0 &&
+              libliui::text::grapheme::ceil(combining, 1) == 3,
+          "grapheme floor/ceil combining");
+    check(libliui::text::grapheme::floor(family, 7) == 0 &&
+              libliui::text::grapheme::ceil(family, 7) == family.size(),
+          "grapheme floor/ceil zwj");
+    std::string word_text = "a\xCC\x81" " b";
+    TextEdit word_edit;
+    word_edit.select_word(word_text, 0);
+    check(word_edit.selection(word_text) == "a\xCC\x81", "select word keeps combining grapheme");
+    std::string family_text{family};
+    TextEdit family_edit;
+    family_edit.select_word(family_text, 7);
+    check(family_edit.selection(family_text) == family_text, "select word keeps zwj grapheme");
 
     auto key = [](std::uint32_t keysym) {
         return libliui::wl::KeyEvent{

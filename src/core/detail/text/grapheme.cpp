@@ -25,25 +25,40 @@ std::vector<char> breaks(std::string_view s) {
     return result;
 }
 
-} // namespace
-
-std::size_t next(std::string_view s, std::size_t i) {
-    if (i >= s.size()) {
-        return s.size();
+std::vector<std::size_t> boundaries(std::string_view s) {
+    std::vector<std::size_t> result{0};
+    if (s.empty()) {
+        return result;
     }
     const std::vector<char> brks = breaks(s);
     for (std::size_t p = 0; p < s.size();) {
         const std::size_t end = utf8::next(s, p);
-        const bool boundary = end == s.size() || brks[end - 1] == GRAPHEMEBREAK_BREAK;
-        if (boundary && end > i) {
-            return end;
+        if (end == s.size() || brks[end - 1] == GRAPHEMEBREAK_BREAK) {
+            result.push_back(end);
         }
         if (end <= p) {
             break;
         }
         p = end;
     }
-    return s.size();
+    if (result.back() != s.size()) {
+        result.push_back(s.size());
+    }
+    return result;
+}
+
+} // namespace
+
+std::size_t next(std::string_view s, std::size_t i) {
+    if (i >= s.size()) {
+        return s.size();
+    }
+    const std::vector<std::size_t> b = boundaries(s);
+    auto it = std::upper_bound(b.begin(), b.end(), i);
+    if (it == b.end()) {
+        return s.size();
+    }
+    return *it;
 }
 
 std::size_t prev(std::string_view s, std::size_t i) {
@@ -51,23 +66,34 @@ std::size_t prev(std::string_view s, std::size_t i) {
     if (i == 0 || s.empty()) {
         return 0;
     }
-    const std::vector<char> brks = breaks(s);
-    std::size_t previous = 0;
-    for (std::size_t p = 0; p < i;) {
-        const std::size_t end = utf8::next(s, p);
-        if (end >= i) {
-            break;
-        }
-        const bool boundary = end == s.size() || brks[end - 1] == GRAPHEMEBREAK_BREAK;
-        if (boundary) {
-            previous = end;
-        }
-        if (end <= p) {
-            break;
-        }
-        p = end;
+    const std::vector<std::size_t> b = boundaries(s);
+    auto it = std::lower_bound(b.begin(), b.end(), i);
+    if (it == b.begin()) {
+        return 0;
     }
-    return previous;
+    --it;
+    return *it;
+}
+
+std::size_t floor(std::string_view s, std::size_t i) {
+    i = std::min(i, s.size());
+    const std::vector<std::size_t> b = boundaries(s);
+    auto it = std::upper_bound(b.begin(), b.end(), i);
+    if (it == b.begin()) {
+        return 0;
+    }
+    --it;
+    return *it;
+}
+
+std::size_t ceil(std::string_view s, std::size_t i) {
+    i = std::min(i, s.size());
+    const std::vector<std::size_t> b = boundaries(s);
+    auto it = std::lower_bound(b.begin(), b.end(), i);
+    if (it == b.end()) {
+        return s.size();
+    }
+    return *it;
 }
 
 } // namespace libliui::text::grapheme

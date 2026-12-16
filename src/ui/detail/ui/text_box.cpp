@@ -8,6 +8,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "core/utf8.hpp"
+#include "text/grapheme.hpp"
 #include "ui/ui.hpp"
 
 namespace libliui::ui {
@@ -112,6 +113,19 @@ namespace libliui::ui {
             i = j;
         }
         return size;
+    }
+
+    // HarfBuzz clusters can be finer than grapheme clusters (ZWJ emoji, for
+    // example). Snap a hit offset to the nearest grapheme boundary.
+    static size_t grapheme_hit(const text::Shaped &sh, std::string_view s, size_t at, float x) {
+        const size_t lo = libliui::text::grapheme::floor(s, at);
+        const size_t hi = libliui::text::grapheme::ceil(s, at);
+        if (lo == hi) {
+            return hi;
+        }
+        const float lo_x = x_at(sh, s.size(), lo);
+        const float hi_x = x_at(sh, s.size(), hi);
+        return x < (lo_x + hi_x) * 0.5f ? lo : hi;
     }
 
     void Ui::invalidate_text_layout() {
@@ -365,7 +379,9 @@ namespace libliui::ui {
                 const size_t mb = offset_at(p_->shape(mv.view, st), mv.view.size(), (px - inner.x + box.scroll_x) / st.size);
                 return byte_at_codepoint(text, mb / 3);
             }
-            return offset_at(p_->shape(text, st), text.size(), (px - inner.x + box.scroll_x) / st.size);
+            const float x = (px - inner.x + box.scroll_x) / st.size;
+            const auto &sh = p_->shape(text, st);
+            return grapheme_hit(sh, text, offset_at(sh, text.size(), x), x);
         };
         if (it.pressed) {
             focus = id;
@@ -508,7 +524,10 @@ namespace libliui::ui {
             const auto &lines = edit_lines(box, text, st.size, inner.w);
             size_t row = static_cast<size_t>(std::clamp(std::floor((y - inner.y + box.scroll_y) / line_h), 0.f, static_cast<float>(lines.size() - 1)));
             auto line = std::string_view(text).substr(lines[row].from, lines[row].to - lines[row].from);
-            size_t at = lines[row].from + offset_at(p_->shape(line, st), line.size(), (x - inner.x) / st.size);
+            const float local_x = (x - inner.x) / st.size;
+            const auto &sh = p_->shape(line, st);
+            size_t at = lines[row].from +
+                        grapheme_hit(sh, line, offset_at(sh, line.size(), local_x), local_x);
             box.line_end = at == lines[row].to;
             return at;
         };

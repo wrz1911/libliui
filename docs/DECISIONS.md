@@ -65,6 +65,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-22 | 焦点基础第一版：base layer 焦点登记；Tab/Shift-Tab 顺序循环、方向键几何导航、Enter/Space 合成激活、指针聚焦和通用焦点环；文本控件保留自定义焦点环，模态/浮层仍走自己的焦点逻辑 | 先让通用控件可键盘操作，再补焦点陷阱/滑块/离屏清理 |
 | B-23 | 输入状态第一版：平台未提供 double_click 时，Ui 以 0.4s 时间窗和 6 逻辑像素位置阈值检测左键双击；保留平台标记，右键不自动双击；不改变输入坐标与控件命中语义 | 让已有双击选词路径可达，并建立多击状态基础 |
 | B-24 | 文本 grapheme 第一版：引入系统 libunibreak 7（zlib/libpng）实现 UAX #29 grapheme cluster 边界，TextEdit 移动/删除按 grapheme；鼠标吸附、完整 UAX #14/bidi 和缓存后续补 | 修复组合/emoji 被码点拆开的问题，并保留许可证记录 |
+| B-25 | grapheme 命中/选词扩展：点击位置吸附最近 grapheme 边界、select_word 扩展完整 grapheme；未处理 bidi 行断、三击与分段缓存 | 让 grapheme 基础贯穿编辑输入路径 |
 
 ## 3. 继承自 Lyren
 

@@ -83,9 +83,9 @@ namespace libliui::ui {
         if (text.empty()) {
             return;
         }
-        at = char_boundary(text, at);
+        at = libliui::text::grapheme::floor(text, at);
         if (at == text.size()) {
-            at = utf8::prev(text, at);
+            at = libliui::text::grapheme::prev(text, at);
         }
         int c = class_at(text, at);
         size_t a = at, b = utf8::next(text, at);
@@ -95,7 +95,8 @@ namespace libliui::ui {
         while (b < text.size() && class_at(text, b) == c) {
             b = utf8::next(text, b);
         }
-        anchor = a, cursor = b;
+        anchor = libliui::text::grapheme::floor(text, a);
+        cursor = libliui::text::grapheme::ceil(text, b);
     }
 
     void TextEdit::insert(std::string &text, std::string_view s, bool multiline) {
