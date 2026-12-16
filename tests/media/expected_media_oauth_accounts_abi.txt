@@ -1,2 +1,3 @@
 libliui_media_oauth_accounts_bind
+libliui_media_oauth_accounts_refresh_if_due
 libliui_media_oauth_accounts_token

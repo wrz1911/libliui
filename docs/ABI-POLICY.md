@@ -374,7 +374,9 @@ libliui_core_canvas_draw_icon
   `OAuthOpenBrowserCallback`、`OAuthFlowRequest`、`run_oauth_flow`，
   `token_to_json`、`token_from_json`、
   `refresh_due`、`token_refresh_due`、
-  `bind_oauth_account`、`oauth_token_from_account`，
+  `bind_oauth_account`、`oauth_token_from_account`、
+  `OAuthAccountRefreshRequest`、`OAuthAccountRefreshResult`、
+  `refresh_account_if_due`，
   以及可选 ui_calendar 的
   `SolarDateTime`、`LunarDate`、`BaziPillar`、`BaziChart`、`AlmanacDay`、
   `AlmanacCardSize`、`ExtraKind`、`ExtraRequest`、`ExtraResult`、
@@ -589,6 +591,8 @@ libliui_core_canvas_draw_icon
 - `libliui_media_oauth_accounts_bind` 把 token JSON 写入账号 token 字段，
   identity 的 token 被忽略；`token` 按账号 id 读回并解析，账号缺失/坏 JSON
   返回错误；
+  `refresh_if_due` 仅在 expires_at+skew 到期时发起 refresh，未到期不触网，
+  刷新后合并缺失的 token_type/refresh_token/scope/id_token 并写回账号；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

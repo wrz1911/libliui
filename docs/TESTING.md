@@ -1240,10 +1240,12 @@ ctest --preset media-static -R '^media\.(oauth_accounts|static_oauth_accounts)'
 
 - `media.oauth_accounts`/`media.static_oauth_accounts`：创建账号表，将
   OAuthToken 绑定到账号，校验账号 token 为 JSON，再按 id 读回 access/
-  refresh/token_type/expires_in；缺失账号与空 identity 拒绝；
+  refresh/token_type/expires_in；缺失账号与空 identity 拒绝；未到期时不
+  发网络请求；到期后经本地 HTTP endpoint 刷新、保留 provider/label 并写回
+  账号；缺少 refresh_token 的到期 token 返回 INVALID_STATE；
 - `media.oauth_accounts.abi_symbols`/`.abi_headers`：比较导出符号与
   `include/libliui/media/*.h` 头快照（共享快照包含新头）；
 - 语义：token JSON 写入账号 token；与 keyring 模块组合可持久化；不做
-  自动刷新、令牌续期或 OAuth discovery；
+  OAuth discovery；`refresh_if_due` 负责到期刷新与账号回写；
 - 依赖 `libliui_media_core`、`libliui_media_oauth`、
   `libliui_media_accounts`；`media`/`media-static` 预设同时开启。

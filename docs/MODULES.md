@@ -393,7 +393,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `bind_oauth_account`/`oauth_token_from_account`；
 - 语义：bind 将完整 token JSON 写入账号注册表的 token 字段（identity 的
   token 忽略）；token 按账号 id 读回并解析；与 accounts_keyring 组合可把
-  token JSON 持久化到系统 keyring；不做自动刷新/discovery；
+  token JSON 持久化到系统 keyring；`refresh_if_due` 按 expires_at+skew
+  判断到期、刷新并回写同一账号；不做 discovery；
 - 依赖：`libliui_media_core`、`libliui_media_oauth`、
   `libliui_media_accounts`；共享与静态 target；
 - 测试：`media.oauth_accounts`/`media.static_oauth_accounts`、

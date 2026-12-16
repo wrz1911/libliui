@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：OAuth 到期自动刷新：`libliui_media_oauth_accounts_refresh_if_due`
+  按 expires_at+skew 判断；未到期不触网并返回缓存 token；到期后用存储的
+  refresh_token 调 token endpoint，合并旧 token_type/refresh_token/scope/
+  id_token 并把新 JSON 写回同一账号；缺 refresh_token 返回 INVALID_STATE；
+  C++26 `refresh_account_if_due` 与本地 HTTP endpoint 测试。
 - 2026-12-17：OAuth token 过期判断：`libliui_media_oauth_token` 末尾追加
   `expires_at`/`has_expires_at`（Unix 秒）；换码/刷新成功时按
   `expires_in` 计算；token JSON 保留；`libliui_media_oauth_token_refresh_due`

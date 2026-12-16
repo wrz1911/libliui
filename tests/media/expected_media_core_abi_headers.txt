@@ -267,7 +267,23 @@ header libliui/media/oauth.h
   function libliui_media_oauth_token_to_json : libliui_result (const libliui_media_oauth_token *, char **, uint32_t *)
   function libliui_media_oauth_url_destroy : void (char *)
 header libliui/media/oauth_accounts.h
+  struct libliui_media_oauth_accounts_refresh_request size=96 align=8
+    field struct_size : uint32_t @byte=0
+    field token_endpoint : const char * @byte=8
+    field token_endpoint_length : uint32_t @byte=16
+    field client_id : const char * @byte=24
+    field client_id_length : uint32_t @byte=32
+    field client_secret : const char * @byte=40
+    field client_secret_length : uint32_t @byte=48
+    field scope : const char * @byte=56
+    field scope_length : uint32_t @byte=64
+    field extra_parameters : const char * @byte=72
+    field extra_parameters_length : uint32_t @byte=80
+    field timeout_ms : uint32_t @byte=84
+    field refresh_skew_seconds : uint32_t @byte=88
+  typedef libliui_media_oauth_accounts_refresh_request = struct libliui_media_oauth_accounts_refresh_request
   function libliui_media_oauth_accounts_bind : libliui_result (libliui_media_accounts_manager *, const libliui_media_accounts_account *, const libliui_media_oauth_token *)
+  function libliui_media_oauth_accounts_refresh_if_due : libliui_result (libliui_media_accounts_manager *, const char *, uint32_t, const libliui_media_oauth_accounts_refresh_request *, libliui_media_oauth_token *, _Bool *)
   function libliui_media_oauth_accounts_token : libliui_result (const libliui_media_accounts_manager *, const char *, uint32_t, libliui_media_oauth_token *)
 header libliui/media/player.h
   enum libliui_media_player_repeat underlying=unsigned int size=4 align=4
