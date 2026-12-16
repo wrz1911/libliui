@@ -586,6 +586,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   不含进度/交互语义；
 - 公开 AppBar 只做绘制：title/subtitle、leading/trailing icon、可设高度、
   底部边框与内容测量；不含动作/事件；
+- 公开 SearchField 只做绘制：搜索图标、value/placeholder、清除图标、
+  hover/focused/disabled 与焦点描边；不含编辑/清除事件；
 - 公开 CalendarGrid 只做绘制：7 列月网格、公历/农历双行标签、
   today/selected/disabled、周起始日；不含月份切换/选择事件；
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；

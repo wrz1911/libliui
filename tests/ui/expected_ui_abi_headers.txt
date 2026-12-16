@@ -39,6 +39,7 @@ headers:
   libliui/ui/range_slider.h
   libliui/ui/rating.h
   libliui/ui/scrollbar.h
+  libliui/ui/search_field.h
   libliui/ui/segmented.h
   libliui/ui/select.h
   libliui/ui/skeleton.h
@@ -888,6 +889,24 @@ header libliui/ui/scrollbar.h
   typedef libliui_ui_scrollbar_state = enum libliui_ui_scrollbar_state
   function libliui_ui_scrollbar_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_scrollbar_desc *, libliui_rect)
   function libliui_ui_scrollbar_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_scrollbar_desc *, float *, float *)
+header libliui/ui/search_field.h
+  enum libliui_ui_search_field_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SEARCH_FIELD_STATE_NONE = 0
+    LIBLIUI_UI_SEARCH_FIELD_STATE_HOVERED = 1
+    LIBLIUI_UI_SEARCH_FIELD_STATE_FOCUSED = 2
+    LIBLIUI_UI_SEARCH_FIELD_STATE_DISABLED = 4
+  struct libliui_ui_search_field_desc size=48 align=8
+    field struct_size : uint32_t @byte=0
+    field value : const char * @byte=8
+    field value_length : uint32_t @byte=16
+    field placeholder : const char * @byte=24
+    field placeholder_length : uint32_t @byte=32
+    field state : uint32_t @byte=36
+    field width : float @byte=40
+  typedef libliui_ui_search_field_desc = struct libliui_ui_search_field_desc
+  typedef libliui_ui_search_field_state = enum libliui_ui_search_field_state
+  function libliui_ui_search_field_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_search_field_desc *, libliui_rect)
+  function libliui_ui_search_field_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_search_field_desc *, float *, float *)
 header libliui/ui/segmented.h
   enum libliui_ui_segmented_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SEGMENTED_STATE_NONE = 0

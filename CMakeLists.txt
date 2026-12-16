@@ -419,6 +419,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/segmented.cpp
     src/ui/public/scrollbar.cpp
     src/ui/public/select.cpp
+    src/ui/public/search_field.cpp
     src/ui/public/skeleton.cpp
     src/ui/public/slider.cpp
     src/ui/public/split_button.cpp

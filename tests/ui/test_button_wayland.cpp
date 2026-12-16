@@ -42,6 +42,7 @@
 #include "libliui/ui/progress_ring.hpp"
 #include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/select.hpp"
+#include "libliui/ui/search_field.hpp"
 #include "libliui/ui/radio.hpp"
 #include "libliui/ui/range_slider.hpp"
 #include "libliui/ui/rating.hpp"
@@ -167,6 +168,8 @@ struct Results {
     bool status_bar_drawn = false;
     bool app_bar_measured = false;
     bool app_bar_drawn = false;
+    bool search_field_measured = false;
+    bool search_field_drawn = false;
 };
 
 } // namespace
@@ -1117,6 +1120,22 @@ int main(int argc, char **argv) {
                     app_bar)
                     .has_value();
         }
+        const ui::SearchFieldDesc search_field{
+            .value = "tea",
+            .placeholder = "Search",
+            .state = ui::SearchFieldState::focused,
+            .width = 240.0f};
+        auto measured_search_field =
+            ui::measure_search_field(canvas, search_field);
+        results.search_field_measured =
+            measured_search_field.has_value() &&
+            measured_search_field->width == 240.0f &&
+            measured_search_field->height == 40.0f;
+        results.search_field_drawn =
+            ui::draw_search_field(
+                canvas, core::Rect{700.0f, 520.0f, 240.0f, 40.0f},
+                search_field)
+                .has_value();
     };
 
     auto window = core::Window::create(
@@ -1550,6 +1569,14 @@ int main(int argc, char **argv) {
     }
     if (!results.app_bar_drawn) {
         std::fprintf(stderr, "FAIL: app bar draw\n");
+        ++failures;
+    }
+    if (!results.search_field_measured) {
+        std::fprintf(stderr, "FAIL: search field measure\n");
+        ++failures;
+    }
+    if (!results.search_field_drawn) {
+        std::fprintf(stderr, "FAIL: search field draw\n");
         ++failures;
     }
     return failures == 0 ? 0 : 1;

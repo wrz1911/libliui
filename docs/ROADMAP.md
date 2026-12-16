@@ -323,6 +323,8 @@
 - [x] 公开 UI StatusBar 子集：左右文本、SURFACE 条与测量；不含交互；
 - [x] 公开 UI AppBar 子集：title/subtitle、两侧图标、底边与测量；
   不含动作/事件；
+- [x] 公开 UI SearchField 子集：搜索/清除图标、value/placeholder 与状态；
+  不含编辑/事件；
 - [x] 公开 UI CalendarGrid/PillarStrip/DateTimePicker 子集：月网格、四/五柱
   与五段日期时间选择器；不含交互；
 - [x] 公开 UI List 子集：label/detail/icon、selected/disabled、hovered/

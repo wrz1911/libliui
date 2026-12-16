@@ -217,7 +217,7 @@ libliui_core_canvas_draw_icon
   [`tests/ui/expected_ui_abi.txt`](../tests/ui/expected_ui_abi.txt) 精确比较，
   `ui.abi_headers` 用同一 libclang 工具对 `include/libliui/ui/*.h` 生成清单，
   与 [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)
-  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar 接口与
+  比较；当前公开内容为 C ABI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField 接口与
   `C++26` 封装；
 - `libliui_ui_calendar` 使用版本脚本只导出 `libliui_ui_calendar_*` 符号；
   `ui_calendar.abi_symbols` 比较
@@ -339,6 +339,7 @@ libliui_core_canvas_draw_icon
   `ColorPaletteDesc`、`ColorPaletteSize`、`MenuBarItem`、`MenuBarItemFlag`、
   `MenuBarDesc`、`MenuBarSize`、`SplitButtonDesc`、`SplitButtonSize`、
   `StatusBarDesc`、`StatusBarSize`、`AppBarDesc`、`AppBarSize`，
+  `SearchFieldDesc`、`SearchFieldState`、`SearchFieldSize`，
   以及可选
   media_core 的
   `Session`、`Track`、`PlaybackState`，
@@ -496,6 +497,8 @@ libliui_core_canvas_draw_icon
   非空、可单边，测量宽为文本 + 8px 边距与可选 12px 间隔，高 28px；
 - `libliui_ui_app_bar_desc` 以 `struct_size` 版本化；title 非空、subtitle
   与两侧图标可空，height<=0 用 56px；AppBar 只做绘制/测量；
+- `libliui_ui_search_field_desc` 以 `struct_size` 版本化；value/placeholder
+  可空、width<=0 用 240px、高 40px；SearchField 只做绘制/测量；
 - `libliui_ui_calendar_datetime`/`lunar`/`bazi_chart`/`almanac_day` 及
   `extra_*` 以 `struct_size` 版本化；字符串为固定 UTF-8 缓冲区；黄历列表
   固定容量并在超限时置 `lists_truncated`；`compute_extra` 的 provider 为

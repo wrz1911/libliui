@@ -6,7 +6,7 @@
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
   文档并保证不是半成品。剩余基础 UI 长期目标见
   `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar 子集，其余 UI API 仍按
+  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField 子集，其余 UI API 仍按
   基础项推进。
 - `libliui`（离为火）是独立通用 GUI 库，两个公共层：
   `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
@@ -1057,6 +1057,11 @@
   `libliui_ui_calendar_almanac_json`/`_destroy` 与 C++26 `almanac_json`；
   输出 datetime、黄历字符串/布尔字段、神煞/宜忌数组与 lists_truncated；
   扩展 UI 日历 ABI 符号与头快照、日历模块测试及文档。
+- 2026-12-17：公开 UI SearchField 绘制子集：新增
+  `include/libliui/ui/search_field.h`/`.hpp`，C ABI
+  `libliui_ui_search_field_measure`/`draw` 与 C++26 `SearchFieldDesc`；
+  搜索图标、value/placeholder、清除图标、hover/focused/disabled 与焦点
+  描边；扩展 KWin 控件测试与 UI ABI 基线，CTest 计数不变。
 - 2026-12-17：公开 UI AppBar 绘制子集：新增
   `include/libliui/ui/app_bar.h`/`.hpp`，C ABI
   `libliui_ui_app_bar_measure`/`draw` 与 C++26 `AppBarDesc`；
