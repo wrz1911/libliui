@@ -56,13 +56,35 @@
 | popover | popup 层；`focus_trap` 打开时焦点限制在 popup stop，否则不形成键盘模态 | 关闭 popover 或触发动作 | `Ui::end` popover 收尾；`ui.focus` |
 | disabled | `Ui::disabled` 期间控件忽略指针与键盘交互 | 上层清除 disabled | `Ui::interact`、`Ui::focus_keys` |
 
-## 4. 明确不在本表内
+## 4. 触控到指针/滚动映射
+
+`ui::TouchPointer` 在生成 `FrameInput` 前消费窗口内容坐标的
+`wl::TouchEvent`，其转换如下：
+
+```text
+ idle
+   │ 首指 down ────────────────────────► pointer（left press）
+   │                                      ├─ move（left_down）──► dragged
+   │                                      ├─ up ───────────────► release/click ─► idle
+   │                                      └─ cancel ───────────► 丢弃按压（不 release）─► idle
+   │ 第二指 down（pointer 中）──────────► scroll（撤销尚未生效的 press）
+   │                                      ├─ 双指 move ─────────► 质心位移取反后的 scroll_x/y
+   │                                      └─ 全部手指抬起 ─────► scroll_stop ─► idle
+```
+
+单指触摸沿用 Ui 的 6 逻辑像素拖拽阈值；触摸取消不会合成 release，Ui 在
+下一次 `begin` 末尾清除活动按压。进入双指滚动后，即使只剩一指也不恢复
+指针，直到所有手指抬起。`ui.input` 覆盖 tap、drag、cancel、同帧 tap、
+第二指取消按压与双指滚动；预览通过 `wl::Window::Callbacks::touch` 接入，
+并在传入前减去 CSD 边距。
+
+## 5. 明确不在本表内
 
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，
   受 compositor 隐式收集约束；
-- 触控触点转换为指针手势、UI 层点击/滚动映射；
+- 真实触控设备/compositor 路径的端到端验证；
 - 数位板/tablet、拖放；
-- 屏幕阅读器/AT-SPI。
+- 屏幕阅读器/AT-SPI 事件（见无障碍相关文档）。
 
 这些能力分别由输入状态后续项和公开 UI 边界跟踪；本表覆盖的是当前
 `FrameInput` 与 `Ui` 已实现的状态转换。

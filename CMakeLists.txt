@@ -305,6 +305,7 @@ add_library(libliui_ui_internal STATIC
     src/ui/detail/ui/text_box.cpp
     src/ui/detail/ui/text_edit.cpp
     src/ui/detail/ui/theme.cpp
+    src/ui/detail/ui/touch_pointer.cpp
     src/ui/detail/ui/ui.cpp
     src/ui/detail/ui/widgets.cpp)
 set_target_properties(libliui_ui_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)

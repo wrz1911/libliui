@@ -134,6 +134,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-90 | AT-SPI Component 接口：仅节点导出 Component（根对象暂不导出）；GetExtents/GetPosition/GetSize 使用节点逻辑矩形，窗口坐标直接使用，父坐标扣除父节点原点，屏幕坐标在 Wayland 无全局窗口位置时按窗口原点处理；Contains 按坐标换算后判定，GetAccessibleAtPoint 只在后代中选取深度最大且面积最小的命中节点；GetLayer 按角色映射 dialog=window、menu=popup、scroll_pane=canvas、其余 widget；GetMDIZOrder=0、GetAlpha=1；GrabFocus/Set*/ScrollTo* 返回 false | 让屏幕阅读器获取控件位置、命中与图层信息，为后续 Action/聚焦和端到端验证打基础；A-22/B-17、B-89 |
 | B-91 | AT-SPI Action 接口：可操作角色（button/link/radio/page_tab/menu_item → click，toggle/check_box/switch → toggle）按节点声明 Action；GetName 返回机器名，GetActions 返回 `(Click|Toggle, "", "")`，DoAction 校验索引/禁用/id 后把 Ui 控件 id 入 activation_fd 队列；`Ui::request_activate` 收集 id 到下一帧 begin 的 frame_activations_，interact 激活匹配控件；预览用 Loop watch activation_fd 并把取出的 id 交给它 | 让屏幕阅读器能把 DoAction 转成真实 Ui 激活；当前每个节点一个动作、同 id 在一帧内只激活一次，Action 名称尚未接入翻译器；属性变更事件、根 Action 与端到端验证留待后续；A-22/B-17、B-90 |
 | B-92 | AT-SPI PropertyChange：仅对稳定路径节点比较前后快照，发出 accessible-name（string variant）、accessible-role（新角色编号 uint32 variant）、accessible-parent（新父路径 `(so)` variant）；id 0 内容派生节点与节点移除/新增不产生属性事件 | 让客户端缓存能处理名称、角色和父级变化；Value/Text、accessible-value/description、纯重排结构与屏幕阅读器端到端验证仍待后续；A-22/B-17、B-91 |
+| B-93 | 触控 UI 映射：新增 `ui::TouchPointer`，消费窗口内容坐标的 `wl::TouchEvent`；首指驱动左键 press/move/release，cancel 丢弃未生效按压且不发送 release；第二指取消尚未生效的 pointer press 并切换为双指质心滚动（scroll_x/y 取反质心位移），全部抬起后发 scroll_stop 并恢复指针；预览通过 `Callbacks::touch` 接入并减去 CSD 边距 | 把已有 `wl_touch` 核心事件接到 Ui 的点击/拖拽/滚动输入；真实触控设备/compositor 端到端验证、显式指针捕获、数位板与拖放仍待后续；A-22/B-17 |
 
 ## 3. 继承自 Lyren
 

@@ -1,13 +1,17 @@
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 
 #include <linux/input-event-codes.h>
 
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
+#include "ui/touch_pointer.hpp"
 #include "ui/ui.hpp"
 
 namespace {
+
+using libliui::wl::TouchEvent;
 
 int failures = 0;
 
@@ -135,6 +139,107 @@ int main() {
     check(scroll_ui.scroll_offset(1) > 0.0f, "wheel bubbles to the parent at inner edge");
     scroll_frame(0.3, 10.0f, 50.0f, 20.0f, true);
     check(scroll_ui.scroll_offset(1) > 0.0f, "wheel over outer content scrolls outer");
+
+    Ui touch_ui;
+    TouchPointer touch_pointer;
+    const Rect touch_target{0, 0, 100, 100};
+    auto touch_event = [](TouchEvent::Type type, std::uint32_t id, float x,
+                          float y) {
+        return TouchEvent{.type = type, .id = id, .x = x, .y = y};
+    };
+    auto touch_frame = [&](double now, std::initializer_list<TouchEvent> events) {
+        for (const TouchEvent &event : events) {
+            touch_pointer.on_touch(event);
+        }
+        FrameInput input;
+        touch_pointer.apply(input);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        touch_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        const auto result = touch_ui.interact(1, touch_target);
+        touch_ui.end();
+        return result;
+    };
+
+    const auto tap_down =
+        touch_frame(0.0, {touch_event(TouchEvent::down, 1, 10.0f, 10.0f)});
+    check(tap_down.pressed, "touch down presses the primary touch target");
+    const auto tap_up =
+        touch_frame(0.1, {touch_event(TouchEvent::up, 1, 10.0f, 10.0f)});
+    check(tap_up.released && tap_up.clicked, "touch up clicks the primary touch target");
+    const auto cancel_down =
+        touch_frame(0.2, {touch_event(TouchEvent::down, 2, 10.0f, 10.0f)});
+    check(cancel_down.pressed, "touch cancel test starts with a press");
+    const auto cancelled =
+        touch_frame(0.3, {touch_event(TouchEvent::cancel, 2, 10.0f, 10.0f)});
+    check(!cancelled.released && !cancelled.clicked && !touch_ui.has_active(),
+          "touch cancel drops the press without synthesizing a click");
+    const auto touch_drag_down =
+        touch_frame(0.4, {touch_event(TouchEvent::down, 3, 10.0f, 10.0f)});
+    check(touch_drag_down.pressed, "touch drag starts with a press");
+    const auto touch_drag_move =
+        touch_frame(0.5, {touch_event(TouchEvent::move, 3, 100.0f, 100.0f)});
+    check(touch_drag_move.held && touch_drag_move.dragged, "touch movement becomes a drag");
+    const auto touch_drag_up =
+        touch_frame(0.6, {touch_event(TouchEvent::up, 3, 100.0f, 100.0f)});
+    check(touch_drag_up.released && touch_drag_up.dragged && !touch_drag_up.clicked,
+          "touch drag release does not click");
+    const auto fast_tap = touch_frame(
+        0.7, {touch_event(TouchEvent::down, 4, 10.0f, 10.0f),
+              touch_event(TouchEvent::up, 4, 10.0f, 10.0f)});
+    check(fast_tap.pressed && fast_tap.released && fast_tap.clicked,
+          "a touch down/up pair in one frame still clicks");
+
+    Ui multi_ui;
+    TouchPointer multi_touch;
+    auto multi_frame = [&](double now, std::initializer_list<TouchEvent> events) {
+        for (const TouchEvent &event : events) {
+            multi_touch.on_touch(event);
+        }
+        FrameInput input;
+        multi_touch.apply(input);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        multi_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        const auto result = multi_ui.interact(1, touch_target);
+        multi_ui.end();
+        return result;
+    };
+    const auto multi_first =
+        multi_frame(0.0, {touch_event(TouchEvent::down, 5, 10.0f, 10.0f)});
+    check(multi_first.pressed, "second-finger test starts with a primary press");
+    const auto multi_second =
+        multi_frame(0.1, {touch_event(TouchEvent::down, 6, 50.0f, 50.0f)});
+    check(!multi_second.clicked && !multi_ui.has_active(),
+          "second finger cancels the active pointer press");
+
+    Ui touch_scroll_ui;
+    TouchPointer scroll_touch;
+    const Rect touch_outer_view{0, 0, 200, 100};
+    const Rect touch_inner_view{20, 20, 160, 60};
+    auto touch_scroll_frame = [&](double now,
+                                  std::initializer_list<TouchEvent> events) {
+        for (const TouchEvent &event : events) {
+            scroll_touch.on_touch(event);
+        }
+        FrameInput input;
+        scroll_touch.apply(input);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        touch_scroll_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        (void)touch_scroll_ui.begin_scroll(1, touch_outer_view, 1000.0f);
+        (void)touch_scroll_ui.begin_scroll(2, touch_inner_view, 80.0f);
+        touch_scroll_ui.end_scroll();
+        touch_scroll_ui.end_scroll();
+        touch_scroll_ui.end();
+    };
+    touch_scroll_frame(0.0, {touch_event(TouchEvent::down, 11, 80.0f, 60.0f)});
+    touch_scroll_frame(0.1, {touch_event(TouchEvent::down, 12, 120.0f, 60.0f)});
+    touch_scroll_frame(0.2, {touch_event(TouchEvent::move, 11, 80.0f, 30.0f),
+                             touch_event(TouchEvent::move, 12, 120.0f, 30.0f)});
+    check(touch_scroll_ui.scroll_offset(2) > 0.0f,
+          "two-finger touch movement scrolls the deepest container");
+    touch_scroll_frame(0.3, {touch_event(TouchEvent::up, 11, 80.0f, 30.0f),
+                             touch_event(TouchEvent::up, 12, 120.0f, 30.0f)});
+    check(touch_scroll_ui.scroll_offset(2) > 0.0f,
+          "touch scroll offset survives finger release");
 
     if (failures != 0) {
         return 1;

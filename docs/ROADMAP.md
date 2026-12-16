@@ -162,9 +162,13 @@
   阅读器端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
+- [x] UI 触控映射：`ui::TouchPointer` 单指指针按压/拖拽/释放与取消不点击，
+  第二指切换双指滚动并在全部抬起后恢复指针；`ui.input` 覆盖 tap/drag/
+  cancel/双指滚动；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，
   模态/菜单打开取消活动按压；docs/INPUT-STATE.md；
-- [ ] 显式指针捕获/跨窗口拖拽、真实触控设备与 UI 手势映射、数位板与拖放；
+- [ ] 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端、数位板与
+  拖放；
 - [x] bidi 光标亲和：previous/next run 映射、命中双亲和、TextEdit 端点
   亲和保存；
 - [x] bidi 方向键视觉移动：`step_visual` 按视觉 grapheme 序列步进并携带

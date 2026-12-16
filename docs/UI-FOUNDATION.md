@@ -145,17 +145,25 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   路由到公开 `libliui_core_window_callbacks.touch` 与 C++ `Callbacks::touch`；
   `libliui_core_touch_event` 使用窗口内容逻辑坐标，取消事件带最后坐标和
   serial 0；surface 销毁或 seat 失去 touch capability 时清理活动触点；
+- UI 触控映射：`ui::TouchPointer` 消费窗口内容坐标的 `wl::TouchEvent`；
+  单指 down/move/up 转为左键按压/拖动/释放（沿用 Ui 的 6 像素拖拽阈值），
+  cancel 清除未生效按压且不合成 release；第二指按下时撤销尚未生效的指针
+  按压、切换为双指滚动（以质心位移产生相反方向的 scroll_x/scroll_y），
+  全部手指抬起后发出 scroll_stop 并恢复指针；预览已通过
+  `wl::Window::Callbacks::touch` 接入，并处理 CSD 边距；
 - 嵌套滚动容器的滚轮/触控板输入按层优先、深度优先选择最内层，内层到达
   滚动边界时冒泡给父容器；弹层/模态下的底层滚动不会被误选；
 - `Ui::debug_scroll` 对当前帧有布局的滚动容器绘制 view 轮廓、当前偏移线、
   目标偏移线和滚轮目标高亮；不消费输入，遵守当前裁剪；
 - `ui.input` 测试覆盖首次点击、近距离及时双击、超时、远距离、右键、平台
-  显式标记、拖拽阈值和嵌套滚动滚轮路由。
+  显式标记、拖拽阈值、嵌套滚动滚轮路由，以及 `TouchPointer` 的单指
+  tap/drag/cancel、同帧 tap 与双指滚动。
 
 仍缺：
 
 - 点击阈值系统设置；
-- 显式指针捕获/跨窗口拖拽、真实触控设备/UI 手势映射、数位板与拖放；
+- 显式指针捕获/跨窗口拖拽、真实触控设备/compositor 端到端验证、数位板与
+  拖放；
 
 ## 5. 文本语义（第一批）
 

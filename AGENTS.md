@@ -617,6 +617,16 @@
   accessible-parent 三个事件）。dev/static AT-SPI 测试通过，CTest 仍
   dev 17 项、static 19 项。仍未实现 Value/Text 接口、
   accessible-value/description、纯重排结构事件与屏幕阅读器端到端验证。
+- 2026-12-16：UI 触控映射：新增
+  `src/ui/detail/ui/touch_pointer.{hpp,cpp}`（加入 `libliui_ui_internal`），
+  `ui::TouchPointer` 消费窗口内容坐标的 `wl::TouchEvent`：首指驱动左键
+  press/move/release，cancel 丢弃未生效按压且不发送 release；第二指取消
+  尚未生效的 pointer press 并进入双指质心滚动（scroll_x/y 取反质心位移），
+  全部手指抬起后发 scroll_stop 并恢复指针。预览 `.touch` 回调减去 CSD 边距
+  后交给适配器，每帧清空 actions 并 apply。`ui.input` 增加 tap/drag/cancel、
+  同帧 tap、第二指取消活动按压与双指滚动断言。CTest 仍 dev 17 项、
+  static 19 项；真实触控设备/compositor 端到端、显式指针捕获、数位板与
+  拖放仍待后续。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -743,6 +753,21 @@
   accessible-parent 是 `(so)` variant；accessible-value 在 ATK 中已弃用且
   是 double 语义，本项目暂不发送。id 0 节点使用内容派生路径，改名/改角色会
   改变路径，表现为移除/新增而非属性事件。
+
+### 触控到指针/滚动映射
+
+- 来源：[libinput gestures](https://wayland.freedesktop.org/libinput/doc/1.20.0/gestures.html#1)、
+  [gjsify TouchPointerTranslator](https://github.com/gjsify/gjsify/pull/1591#1)、
+  [zed/gpui Wayland touch 支持](https://github.com/zed-industries/zed/pull/40139#1)、
+  [Qt/Wayland 触控与合成指针事件讨论](https://bugs.launchpad.net/calibre/+bug/2059785/comments/12#1)。
+- 结论：触控到指针的合成必须先明确所有权，避免 compositor/工具包同时发送
+  的合成 pointer 事件造成双重处理；单指按压、移动与点击阈值通常由上层
+  Ui 决定，libinput 的 hold/gesture 阈值不能作为通用点击判据；第二指落在
+  已开始的单指交互上通常转入 pan/scroll。
+- 对本项目：`TouchPointer` 只消费原始 `wl::TouchEvent`（不混入 pointer
+  事件），首指按 Ui 的 6 像素拖拽阈值驱动 press/move/release，第二指取消
+  尚未生效的按压并进入双指滚动，所有手指抬起后才恢复指针；真实触控设备/
+  compositor 端到端验证仍需硬件或可注入 touch 的会话。
 
 ## 构建方式（初步）
 

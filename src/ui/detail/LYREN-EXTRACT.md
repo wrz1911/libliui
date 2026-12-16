@@ -64,6 +64,7 @@ libliui 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pa
 - Ui 的左键双击时间/位置判定为本项目新增的输入状态基础；Lyren 的
   `PointerAction::double_click` 路径现在由 Ui 自动填充；
 - Ui 的嵌套滚动焦点自动滚动、滚轮/触控板层级路由和焦点清理是本项目新增；
+- `ui/touch_pointer.hpp/.cpp`：本项目新增的触控到指针/双指滚动适配器；
 - `ui.layout` 测试与 HiDPI 基础测试也是本项目新增。
 
 ## 未提取/后续事项

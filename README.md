@@ -179,6 +179,9 @@
 - 公开指针事件追加 `click_count`/`double_click`，左键连续点击按时间/距离
   推导，最多 4 击；
 - 拖拽阈值：按下后最大位移超过 6 逻辑像素产生 `dragged`，释放不再合成点击；
+- UI 触控映射：`ui::TouchPointer` 将单指触摸映射为左键按下/拖动/释放，
+  触摸取消不合成点击；第二指中止指针按压并进入双指滚动，全部抬起后恢复
+  指针；预览已接入；
 - 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
   鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；

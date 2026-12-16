@@ -115,7 +115,11 @@
 - [x] 触控核心事件：绑定 `wl_touch`/seat capability，按触点 id 跟踪焦点，
   down/move/up 与逐点 cancel 路由到公开 C/C++ 回调，窗口内容坐标转换；
   注入测试覆盖序列与 cancel；
-- [ ] 真实触控设备/compositor 路径与 UI 层手势、点击、滚动映射；
+- [x] UI 层触控映射：`ui::TouchPointer` 将单指触摸转换为左键
+  press/move/release（取消不合成点击），第二指中断指针按压并进入双指滚动，
+  全部手指抬起后恢复指针；窗口坐标转换由调用方完成；`ui.input` 覆盖
+  tap/drag/cancel、同帧 tap 与双指滚动；
+- [ ] 真实触控设备/compositor 路径端到端验证；
 - [ ] 数位板/tablet、拖放；
 - [x] click count 暴露到公共输入事件：`libliui_core_pointer_event` 与 C++
   `PointerEvent` 追加 `click_count`（左键连续按下 1–4）和 `double_click`；
@@ -158,7 +162,7 @@
 ## 5. 滚动、裁剪与浮层
 
 - [x] 嵌套滚动对滚轮/触控板的逐层传播：按层与深度选择最内层可滚动容器，
-  到达边界后向父容器冒泡（触控屏滚动 UI 手势映射仍属输入待办）；
+  到达边界后向父容器冒泡（双指触控滚动映射见输入状态）；
 - [x] 部分被裁剪焦点环：登记焦点停靠点时保存绘制裁剪区，通用焦点环
   按该裁剪区绘制，裁剪区外的环不再显示；
 - [x] popover/tooltip 的视口约束与定位：共享 `layout::place_floating`

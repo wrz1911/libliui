@@ -27,6 +27,7 @@
 #include "ui/layout.hpp"
 #include "ui/painter.hpp"
 #include "ui/theme.hpp"
+#include "ui/touch_pointer.hpp"
 #include "ui/ui.hpp"
 #include "wl/display.hpp"
 #include "wl/window.hpp"
@@ -189,6 +190,7 @@ int main(int argc, char **argv) {
         text::Atlas atlas{renderer, fonts};
         Painter painter{atlas, shaper, fonts};
         Ui ui;
+        ui::TouchPointer touch_pointer;
         std::unique_ptr<ui::a11y::AtspiBridge> atspi;
         if (atspi_requested) {
             ui.set_accessibility_enabled(true);
@@ -258,6 +260,20 @@ int main(int argc, char **argv) {
                 },
             .focus = [&](bool) {},
             .text_input = [&](const wl::TextInputEvent &) {},
+            .touch =
+                [&](const wl::TouchEvent &event) {
+                    wl::TouchEvent local = event;
+                    if (window) {
+                        const float margin = static_cast<float>(window->margin());
+                        local.x -= margin;
+                        local.y -= margin;
+                    }
+                    touch_pointer.on_touch(local);
+                    dirty = true;
+                    if (window && schedule_render) {
+                        schedule_render();
+                    }
+                },
         };
 
         const float available_width = static_cast<float>(window_width) - preview_margin * 2.0f;
@@ -317,7 +333,9 @@ int main(int argc, char **argv) {
             painter.rect(left, dark.surface, dark.radius_window(0.0f), dark.line(1.2f), 1.0f);
             painter.rect(right, light.surface, light.radius_window(0.0f), light.line(1.2f), 1.0f);
 
+            input.actions.clear();
             input.mods = 0;
+            touch_pointer.apply(input);
             ui.begin(painter, dark, w, h, std::chrono::duration<double>(std::chrono::steady_clock::now() - epoch).count(), input);
             draw_panel(ui, dark, left, ui.id("left"), left_state, "Dark · Obsidian", true);
             draw_panel(ui, light, right, ui.id("right"), right_state, "Light · Paper", false);
