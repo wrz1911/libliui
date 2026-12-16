@@ -51,6 +51,8 @@ namespace libliui::text {
             }
             return rasterize_glyph(face, gid, q, subpixel, color, key);
         }
+        const AtlasEntry &icon(std::string_view name, int size);
+
         gfx::TextureId texture() const {
             return mono_.texture;
         }
@@ -139,6 +141,7 @@ namespace libliui::text {
         Fonts &fonts_;
         Sheet mono_{VK_FORMAT_R8_UNORM, 1024, 2048, 1.f / 1024.f}, color_{VK_FORMAT_B8G8R8A8_UNORM, 0, 1024, 0.f};
         bool reset_ = false;
+        CacheMap<AtlasEntry> icons_;
         std::vector<uint8_t> scratch_;
     };
 

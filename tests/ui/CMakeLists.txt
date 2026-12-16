@@ -1,0 +1,5 @@
+add_executable(libliui_ui_core_test test_ui_core.cpp)
+target_link_libraries(libliui_ui_core_test PRIVATE libliui_ui_internal)
+target_compile_options(libliui_ui_core_test PRIVATE -Wno-keyword-macro)
+add_test(NAME ui.core_state COMMAND libliui_ui_core_test)
+set_tests_properties(ui.core_state PROPERTIES TIMEOUT 15)

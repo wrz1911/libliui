@@ -1,11 +1,16 @@
 # libliui（离为火）
 
-> **状态：阶段 1 库层退出条件已满足。**
+> **状态：阶段 1 库层退出条件已满足；阶段 2 UI 层迁移进行中。**
 >
 > libliui 是从 Lyren（弦间）的自研 GUI 架构中提炼、重新设计公共边界的原生
 > C++26 GUI 库。当前 `libliui_core` 已有 headless 与 Wayland 后端、公开
 > Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
-> 渲染；公开输入/IME/剪贴板回调和 `libliui_ui` 尚未实现。
+> 渲染；内部即时模式 UI 栈（控件、动画、文本编辑、帧调度、通用主题）已迁移
+> 并编译；公开输入/IME/剪贴板回调和 `libliui_ui` 公开 API 尚未实现。
+
+开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
+的使用缺口继续开发；用例进入核心前必须通用化。见
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)。
 
 ## 定位
 
@@ -51,16 +56,29 @@
   [`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)；
 - 本项目用 systemd `sd-event` 重写的事件循环；
 - 链接进公开 `libliui_core`，不导出内部符号；
+- 即时模式 UI 栈（`src/ui/detail`）已作为内部静态目标 `libliui_ui_internal`
+  迁移：`Ui`、按钮/输入框/菜单/模态/提示/滑块/标签页/开关/滚动、单行/多行
+  文本编辑、cubic-bezier/spring 动画、`Frames` 帧调度、Paper/Obsidian 通用
+  主题与 85 个通用图标；清单见
+  [`src/ui/detail/LYREN-EXTRACT.md`](src/ui/detail/LYREN-EXTRACT.md)；
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：公开输入/IME/剪贴板回调、完整 Canvas 绘制接口、自动图形回归，
-  以及 `libliui_ui`、可选模块、Windows。
+- 尚未完成：公开输入/IME/剪贴板回调、完整 Canvas 绘制接口、自动图形回归、
+  `libliui_ui` 公开 API/ABI、通用 shortcut/i18n 基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
 
 上图是 KWin 虚拟 Wayland 会话中的实际窗口截图；深色面板为 Obsidian 色值，
 浅色面板为 Paper 色值，中文由 HarfBuzz/FreeType/Fontconfig 渲染。
+
+**内部 UI 预览（`libliui_ui_internal`，尚未暴露公开 ABI）**
+
+![libliui_ui 内部预览](docs/images/stage2-ui-preview.png)
+
+上图在 KWin 虚拟 Wayland 会话中由内部 UI 栈绘制：两套内置主题、按钮、开关、
+滑块、标签页、分段控件、文本框、文本域、通用图标、spinner 和骨架屏均已
+正常渲染。程序退出码 0；该演示不使用公开 `libliui_ui` API。
 
 构建与测试：
 
@@ -75,6 +93,7 @@ ctest --preset dev
 ```sh
 ./build/libliui_wayland_text_public_demo --quit-after-ms 5000
 ./build/libliui_wayland_text_cpp_demo --quit-after-ms 5000
+./build/libliui_ui_preview_demo --quit-after-ms 5000  # 内部 UI 栈预览
 ```
 
 当前唯一验收环境是 Arch Linux rolling + Clang 23+ + C++26 + libstdc++ +
@@ -114,6 +133,7 @@ systemd 版本的配置。
 - [测试](docs/TESTING.md)
 - [路线图](docs/ROADMAP.md)
 - [待补充与实现清单](docs/OPEN-QUESTIONS.md)
+- [开发方式：事件驱动、需求型](docs/DEVELOPMENT.md)
 
 ## 与现有项目的关系
 

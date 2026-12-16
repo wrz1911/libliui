@@ -82,6 +82,9 @@
   返回不支持、`post` → `run` → `stop` 流程和重复 run/完成后的错误；
 - `core.cpp_application`：C++26 `Application`/`Window` 封装、`std::expected`
   错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
+- `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
+  `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界；
+- `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`；另曾手工验证安装到临时前缀后的外部 CMake 消费项目；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`；尚未实现自动 ABI diff。
@@ -119,3 +122,17 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 ```sh
 /path/to/build/libliui_wayland_text_cpp_demo --quit-after-ms 7000
 ```
+
+## 9. 内部 UI 预览烟测（手工，2026-12-16）
+
+同一套虚拟 KWin 会话中运行：
+
+```sh
+/path/to/build/libliui_ui_preview_demo --quit-after-ms 7000
+```
+
+验证结果：退出码 0；会话内 `spectacle` 截图确认 Paper/Obsidian 两套主题中的
+按钮、开关、滑块、标签页、分段控件、文本框、文本域、图标、spinner 和骨架屏
+均渲染正常。截图保存在
+[`images/stage2-ui-preview.png`](images/stage2-ui-preview.png)。该演示仍使用
+内部 `libliui_ui` 实现，不代表公共 UI API 已经稳定。

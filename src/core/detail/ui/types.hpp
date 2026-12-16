@@ -1,0 +1,35 @@
+// libliui canvas colour/text-style types split from Lyren's ui/theme API (MIT, Copyright (c) 2026 huxint).
+
+#pragma once
+
+#include <cstdint>
+
+#include "text/style.hpp"
+
+namespace libliui::ui {
+
+// Straight-alpha sRGB colour.
+struct Color {
+    float r = 0, g = 0, b = 0, a = 0;
+
+    constexpr Color with_alpha(float alpha) const {
+        return {r, g, b, a * alpha};
+    }
+    constexpr Color mix(Color other, float t) const {
+        return {r + (other.r - r) * t, g + (other.g - g) * t, b + (other.b - b) * t, a + (other.a - a) * t};
+    }
+    Color mix_oklab(Color other, float t) const;
+    // WCAG relative luminance (linearized sRGB).
+    float luminance() const;
+    bool operator==(const Color &) const = default;
+};
+
+struct TextStyle {
+    float size = 14;
+    Color color;
+    std::uint8_t features = 0;
+    bool silhouette = false;            // colour glyphs take the colour as a solid shape
+    std::uint16_t face = text::no_face; // optional direct face override
+};
+
+} // namespace libliui::ui

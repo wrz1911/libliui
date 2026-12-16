@@ -30,30 +30,45 @@
 - `src/gfx` 的 Vulkan context、renderer 与 Image 类型；
 - `src/text` 的 Fonts、Shaper、Atlas、样式定义；
 - `src/ui` 的 Painter；
+- `src/ui` 的即时模式 `Ui`、控件（按钮/输入框/菜单/模态/提示/滑块/标签页/
+  开关/tooltip/toast/滚动等）、单行/多行文本编辑、cubic-bezier 与 spring
+  动画、`Frames` 帧调度，以及通用化重写的 `Theme`；
+- 通用图标集（Lyren `assets/icons` 的 ISC 子集）、`text/icons` 和 vendored
+  `nanosvg`（zlib 风格许可）；
 - `shaders/ui.vert`、`ui.frag`、`prim.glsl`；
 - `cmake/Shaders.cmake`、`cmake/WaylandProtocols.cmake`；
 - `protocols/wlr-layer-shell-unstable-v1.xml`（该 XML 自身版权为 Drew DeVault，
   其许可文本在 [`../licenses/wlr-layer-shell-unstable-v1.txt`](../licenses/wlr-layer-shell-unstable-v1.txt)）。
 
 放置位置是 `src/core/detail/...`，清单和逐项修改见
-[`LYREN-EXTRACT.md`](../src/core/detail/LYREN-EXTRACT.md)。主要修改为：
+[`LYREN-EXTRACT.md`](../src/core/detail/LYREN-EXTRACT.md)；UI 层放置位置是
+`src/ui/detail/ui`，清单见
+[`src/ui/detail/LYREN-EXTRACT.md`](../src/ui/detail/LYREN-EXTRACT.md)。主要修改为：
 
 - `lyren` 命名空间/注释改为 `libliui`，保持内部 include 路径；
-- 去掉图标资源、nanosvg、图片编解码器、音乐主题、控件层和应用外壳的耦合；
+- 图片编解码器、音乐主题、歌词/歌单/账号、应用外壳不导入；通用图标资源与
+  nanosvg 作为单独许可登记的资产/依赖导入；
+- 六套主题、TOML 主题加载、封面取色、舞台/歌词配色字段没有导入；`Theme`
+  按 Lyren API 重写为通用版本，只保留 Paper/Obsidian；
+- 控件内置的 `More`/`Close`/`Cancel` 标签暂用英文文本；Lyren 的完整
+  `core/i18n` 应用词库没有导入；
+- `Frames` 帧调度已迁移到 `libliui_ui_internal`，并改用本项目的 sd-event
+  `Loop`；
+- 图标系统恢复：`text/icons`、`Atlas::icon`、`Painter::icon`；只带通用图标集；
 - `wl::Window` 的 `app_id` 改为 `libliui`；
 - `Display`/`Window` 构造失败、Wayland 连接丢失、无可用字体或 Vulkan 设备等
   原来会 `std::exit` 的内部路径改为抛异常，由公开 C ABI/`Application` 捕获；
 - `gfx::Context` 不再依赖 Lyren 的 `sys/config.hpp`；环境变量改为
   `LIBLIUI_VALIDATION`，应用名改为 `libliui`；
-- 移除 `Atlas::icon`/`Painter::icon`；`gfx/image_support.cpp` 是本项目编写的
-  最小缩放实现，用来满足字形图集对 `gfx::downscale` 的调用；
+- `gfx/image_support.cpp` 是本项目编写的最小缩放实现，用来满足字形图集对
+  `gfx::downscale` 的调用；
 - `Fonts::face_for` 中依赖 `this` 的静态断言改为 `sizeof` 断言，适配本机
   Clang 23.1.7；
 - **没有复制 Lyren 的自研 `Loop`**：`src/core/detail/core/loop.*` 是本项目基于
   systemd `sd-event` 的新实现。
 
-当前已导入的 Lyren 外观色值仍是 Paper/Obsidian 的数值；没有导入六套主题、
-封面取色、歌词/舞台配色或 TOML 主题加载。
+当前内置主题色值只有 Paper/Obsidian 两套；没有导入六套主题、封面取色、
+歌词/舞台配色或 TOML 主题加载。
 
 ## 3. 沿用自 Lyren 原作者的架构决定
 
@@ -66,8 +81,8 @@
 | HarfBuzz + FreeType + Fontconfig 文本栈，字形图集与 CJK 排版 | [src/text](https://github.com/huxint/lyren/tree/main/src/text) | 已提取 Fonts/Shaper/Atlas，Fontconfig 仅用于 Linux |
 | xdg-decoration、fractional-scale、viewport、text-input-v3 等 Wayland 集成 | [CMakeLists.txt](https://github.com/huxint/lyren/blob/main/CMakeLists.txt) | 已生成这些协议绑定并用于窗口创建 |
 | 客户端装饰（CSD）、窗口阴影与缩放手柄 | [src/wl/window.cpp](https://github.com/huxint/lyren/blob/main/src/wl/window.cpp) | 已提取窗口模型；尚未公开完整窗口控制 API |
-| 帧调度与按需重绘 | [src/ui/frames.hpp](https://github.com/huxint/lyren/blob/main/src/ui/frames.hpp) | 尚未导入；演示使用最小帧调度 |
-| 把可复用 UI 代码独立编译成目标 | `lyren_ui`（[CMakeLists.txt](https://github.com/huxint/lyren/blob/main/CMakeLists.txt)） | 已扩展为内部静态目标，并计划封装成公共 `libliui_core` |
+| 帧调度与按需重绘 | [src/ui/frames.hpp](https://github.com/huxint/lyren/blob/main/src/ui/frames.hpp) | 已导入为 `libliui_ui_internal`，使用本项目 sd-event `Loop` |
+| 把可复用 UI 代码独立编译成目标 | `lyren_ui`（[CMakeLists.txt](https://github.com/huxint/lyren/blob/main/CMakeLists.txt)） | 已扩展为内部静态目标 `libliui_ui_internal`；公共 `libliui_ui` ABI 尚待包装 |
 
 Lyren 的事件循环是自研 epoll 实现，`libliui` 按用户要求改用 systemd
 `sd-event`，这不属于原作者决定。Lyren 没有公共 C ABI、跨平台后端或两层公共

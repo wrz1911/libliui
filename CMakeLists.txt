@@ -80,6 +80,39 @@ pkg_check_modules(VULKAN REQUIRED IMPORTED_TARGET vulkan)
 include(cmake/WaylandProtocols.cmake)
 include(cmake/Shaders.cmake)
 
+add_library(libliui_nanosvg INTERFACE)
+target_include_directories(libliui_nanosvg SYSTEM INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nanosvg)
+
+file(GLOB LIBLIUI_ICON_FILES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/*.svg)
+set(LIBLIUI_ICON_ARRAYS "")
+set(LIBLIUI_ICON_ENTRIES "")
+foreach(icon ${LIBLIUI_ICON_FILES})
+    get_filename_component(icon_name ${icon} NAME_WE)
+    string(MAKE_C_IDENTIFIER ${icon_name} icon_id)
+    string(APPEND LIBLIUI_ICON_ARRAYS
+        "static const unsigned char svg_${icon_id}[] = {\n#embed \"icons/${icon_name}.svg\" suffix(, 0)\n};\n")
+    string(APPEND LIBLIUI_ICON_ENTRIES
+        "    {\"${icon_name}\", reinterpret_cast<const char *>(svg_${icon_id})},\n")
+endforeach()
+set(LIBLIUI_ICON_DATA ${CMAKE_BINARY_DIR}/generated/libliui_icon_data.cpp)
+file(CONFIGURE
+    OUTPUT ${LIBLIUI_ICON_DATA}
+    CONTENT
+    "// Generated from assets/icons by CMakeLists.txt.
+#include <iterator>
+#include \"text/icons.hpp\"
+
+namespace libliui::text {
+${LIBLIUI_ICON_ARRAYS}
+const IconSource icon_sources[] = {
+${LIBLIUI_ICON_ENTRIES}};
+const std::size_t icon_source_count = std::size(icon_sources);
+} // namespace libliui::text
+"
+    @ONLY)
+
 add_library(libliui_core SHARED
     src/core/version.cpp
     src/core/error.cpp
@@ -120,13 +153,16 @@ add_library(libliui_core_internal STATIC
     src/core/detail/gfx/renderer.cpp
     src/core/detail/text/atlas.cpp
     src/core/detail/text/fonts.cpp
+    src/core/detail/text/icons.cpp
     src/core/detail/text/shaper.cpp
+    src/core/detail/ui/types.cpp
     src/core/detail/ui/painter.cpp
     src/core/detail/wl/clipboard.cpp
     src/core/detail/wl/display.cpp
     src/core/detail/wl/input.cpp
     src/core/detail/wl/surface.cpp
-    src/core/detail/wl/window.cpp)
+    src/core/detail/wl/window.cpp
+    ${LIBLIUI_ICON_DATA})
 set_target_properties(libliui_core_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(libliui_core_internal PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
@@ -135,7 +171,8 @@ target_compile_options(libliui_core_internal PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro
-    -Wno-c23-extensions)
+    -Wno-c23-extensions
+    --embed-dir=${CMAKE_CURRENT_SOURCE_DIR}/assets)
 target_link_libraries(libliui_core_internal
     PUBLIC
         PkgConfig::SYSTEMD
@@ -145,6 +182,7 @@ target_link_libraries(libliui_core_internal
         PkgConfig::HARFBUZZ
         PkgConfig::FONTCONFIG
         PkgConfig::VULKAN
+        libliui_nanosvg
         Threads::Threads)
 
 add_wayland_protocols(libliui_core_internal
@@ -170,6 +208,36 @@ target_compile_options(libliui_core PRIVATE
     -Wno-missing-field-initializers
     -Wno-keyword-macro
     -Wno-c23-extensions)
+
+# Internal immediate-mode UI layer being migrated from Lyren. The public
+# libliui_ui target/ABI will wrap this once the generic API is settled.
+add_library(libliui_ui_internal STATIC
+    src/ui/detail/ui/frames.cpp
+    src/ui/detail/ui/motion.cpp
+    src/ui/detail/ui/text_box.cpp
+    src/ui/detail/ui/text_edit.cpp
+    src/ui/detail/ui/theme.cpp
+    src/ui/detail/ui/ui.cpp
+    src/ui/detail/ui/widgets.cpp)
+set_target_properties(libliui_ui_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(libliui_ui_internal PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail)
+target_include_directories(libliui_ui_internal PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+target_compile_features(libliui_ui_internal PUBLIC cxx_std_26)
+target_compile_options(libliui_ui_internal PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro
+    -Wno-c23-extensions)
+target_link_libraries(libliui_ui_internal PUBLIC libliui_core_internal)
+
+add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
+target_link_libraries(libliui_ui_preview_demo PRIVATE libliui_ui_internal Threads::Threads)
+target_compile_options(libliui_ui_preview_demo PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
 
 add_executable(libliui_wayland_text_public_demo examples/wayland-text-public/main.c)
 target_link_libraries(libliui_wayland_text_public_demo PRIVATE libliui_core Threads::Threads)

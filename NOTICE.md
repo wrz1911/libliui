@@ -3,7 +3,7 @@
 ## Lyren（弦间）
 
 `libliui` 的 GUI 架构来自 **Lyren（弦间）**，并已提取部分 MIT 源码用于内部
-Wayland/Vulkan/文本实现：
+Wayland/Vulkan/文本/即时模式 UI 实现：
 
 - 原作者：huxint
 - 上游仓库：<https://github.com/huxint/lyren>
@@ -12,16 +12,42 @@ Wayland/Vulkan/文本实现：
   `huxint/lyren`）
 - 许可证：MIT，Copyright (c) 2026 huxint
 - 许可证全文：[`licenses/lyren-MIT.txt`](licenses/lyren-MIT.txt)
-- 文件清单、具体修改及未提取内容：[`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)
+- 核心文件清单、具体修改及未提取内容：[`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)
+- UI 层文件清单与通用化改动：[`src/ui/detail/LYREN-EXTRACT.md`](src/ui/detail/LYREN-EXTRACT.md)
 
-已提取的内容主要在 `src/core/detail/{core,wl,gfx,text,ui}`，以及
+已提取的内容主要在 `src/core/detail/{core,wl,gfx,text,ui}`、
+`src/ui/detail/ui`、通用图标集 `assets/icons`，以及
 `cmake/{Shaders,WaylandProtocols}.cmake`、`shaders/` 和
 `protocols/wlr-layer-shell-unstable-v1.xml`。每个提取文件顶部都记录了原作者
-版权、来源提交和 MIT 许可位置；本项目没有隐藏这些来源。
+版权、来源提交和许可位置；本项目没有隐藏这些来源。
 
-提取时没有导入 Lyren 的音频/网络/播放器、应用外壳、音乐主题、图标资源、
-图片编解码与控件层。Lyren 的版权和许可证始终归 huxint 所有；`libliui` 不是
-Lyren 官方分支，也不代表原作者对本项目背书。
+提取时没有导入 Lyren 的音频/网络/播放器、应用外壳、音乐专用主题/歌词/
+歌单、六套主题与 TOML 主题加载、应用词库和 shortcut 动作表。通用 SVG 图标
+集和 nanosvg 已作为单独登记的资产/依赖导入，见下文。Lyren 的 MIT 版权和
+许可证始终归 huxint 所有；`libliui` 不是 Lyren 官方分支，也不代表原作者对
+本项目背书。
+
+## 通用图标资产（Lyren icons）
+
+`assets/icons/` 中的 85 个通用 SVG 图标提取自 Lyren
+`assets/icons/`（提交 `f1760fbb8da774f95e0cb39ff081160d7a2abad6`），许可为
+**ISC License，Copyright (c) 2026 Lyren Contributors**：
+
+- 许可证副本：[`assets/icons/LICENSE`](assets/icons/LICENSE)、
+  [`licenses/lyren-icons-ISC.txt`](licenses/lyren-icons-ISC.txt)；
+- 说明与筛选范围：[`assets/icons/README.md`](assets/icons/README.md)；
+- Lyren 应用图标、服务/平台 logo 和音乐/歌词 transport 图标没有导入。
+
+## nanosvg
+
+图标 SVG 栅格化使用 vendored 的
+[nanosvg](https://github.com/memononen/nanosvg)，固定提交
+`239e102ec2c691f2902e20ace2ed36ee4a35cfe6`，zlib 风格许可，Copyright (c)
+2013-14 Mikko Mononen：
+
+- 源码与说明：[`third_party/nanosvg`](third_party/nanosvg)；
+- 许可证副本：[`third_party/nanosvg/LICENSE.txt`](third_party/nanosvg/LICENSE.txt)、
+  [`licenses/nanosvg-zlib.txt`](licenses/nanosvg-zlib.txt)。
 
 ## wlr-layer-shell 协议
 

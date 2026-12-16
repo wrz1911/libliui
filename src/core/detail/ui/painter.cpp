@@ -232,6 +232,43 @@ namespace libliui::ui {
         emit_strip(clip_);
     }
 
+    void Painter::icon(std::string_view name, Rect r, Color color) {
+        if (color.a * alpha_ <= 1.f / 512.f) {
+            return;
+        }
+        int size = static_cast<int>(std::lround(std::min(r.w, r.h) * scale_));
+        if (size <= 0) {
+            return;
+        }
+        const float fsize = static_cast<float>(size);
+        const float px_x0 = (r.x + ox_) * scale_ + (r.w * scale_ - fsize) * 0.5f;
+        const float px_y0 = (r.y + oy_) * scale_ + (r.h * scale_ - fsize) * 0.5f;
+        const float raw_x0 = zoom_ == 1 ? std::round(px_x0) : px_x0;
+        const float raw_y0 = zoom_ == 1 ? std::round(px_y0) : px_y0;
+        const float zx0 = zoom_ == 1 ? raw_x0 : zx_ + (raw_x0 - zx_) * zoom_;
+        const float zy0 = zoom_ == 1 ? raw_y0 : zy_ + (raw_y0 - zy_) * zoom_;
+        const float zsz = fsize * zoom_;
+        if (!recording_ && clipped_out(zx0, zy0, zx0 + zsz, zy0 + zsz, 0.f)) {
+            return;
+        }
+        if (atlas_) {
+            const auto &entry = atlas_->icon(name, size);
+            if (!entry.w) {
+                return;
+            }
+            if (!clipped_out(zx0, zy0, zx0 + entry.w * zoom_, zy0 + entry.h * zoom_, 0.f)) {
+                auto &prim = emit_zoomed(gfx::Kind::glyph, raw_x0, raw_y0, entry.w, entry.h);
+                premul(prim.color, color);
+                const float inv = atlas_->inv_size();
+                prim.uv[0] = entry.x * inv, prim.uv[1] = entry.y * inv, prim.uv[2] = (entry.x + entry.w) * inv, prim.uv[3] = (entry.y + entry.h) * inv;
+                prim.info[1] = atlas_->texture();
+            }
+        }
+        if (recording_) {
+            note(name, r, color.a * alpha_, false, true);
+        }
+    }
+
     void Painter::image(Rect r, gfx::TextureId tex, float radius, Color tint, Rect uv, bool dither, float angle) {
         if (r.w <= 0 || r.h <= 0 || tint.a * alpha_ <= 1.f / 512.f) {
             return;

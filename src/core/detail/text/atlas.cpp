@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "gfx/image.hpp"
+#include "text/icons.hpp"
 
 namespace libliui::text {
 
@@ -88,6 +89,9 @@ namespace libliui::text {
         full.shelves.clear();
         full.next_y = 0;
         full.glyphs.clear();
+        if (&full != &color_) {
+            icons_.clear();
+        }
         reset_ = true;
     }
 
@@ -176,6 +180,19 @@ namespace libliui::text {
             }
         }
         return (color ? color_ : mono_).glyphs.insert(key, e);
+    }
+
+    const AtlasEntry &Atlas::icon(std::string_view name, int size) {
+        CacheKey::View key{name, static_cast<uint32_t>(size)};
+        if (auto it = icons_.find(key); it != icons_.end()) {
+            return it->second;
+        }
+        std::vector<uint8_t> coverage;
+        AtlasEntry entry;
+        if (rasterize_icon(name, size, coverage)) {
+            entry = add(mono_, size, size, 0, size, coverage.data(), size);
+        }
+        return icons_.emplace(CacheKey(key), entry).first->second;
     }
 
 } // namespace libliui::text

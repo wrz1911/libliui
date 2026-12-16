@@ -1,0 +1,68 @@
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+#include "ui/motion.hpp"
+#include "ui/text_edit.hpp"
+#include "ui/theme.hpp"
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+bool near(float a, float b, float epsilon = 0.001f) {
+    return std::abs(a - b) <= epsilon;
+}
+
+} // namespace
+
+int main() {
+    using namespace libliui::ui;
+
+    check(ease::linear(0.25f) > 0.24f && ease::linear(0.25f) < 0.26f, "linear easing");
+    check(ease::standard(0.0f) == 0.0f && ease::standard(1.0f) == 1.0f, "easing endpoints");
+
+    Spring spring;
+    for (int i = 0; i < 1000; ++i) {
+        spring.advance(1.0, 0.01, 0.28, 0.0);
+    }
+    check(spring.value > 0.99 && spring.value <= 1.0, "spring settles at target");
+
+    const Theme light = Theme::light();
+    const Theme dark = Theme::dark_theme();
+    check(!light.dark && dark.dark, "theme modes");
+    check(light.accent.r > light.accent.b, "Paper accent colour");
+    check(dark.accent.luminance() > 0.5f, "Obsidian accent colour");
+    check(light.radius_s() < light.radius && light.radius_l() > light.radius, "theme radius hierarchy");
+    check(light.style(type::body, light.text).size == light.fs(type::body), "theme text scale");
+    check(near(light.mix(dark, 0.0f).bg.r, light.bg.r), "theme mix at start");
+
+    std::string text = "abc def";
+    TextEdit edit;
+    edit.cursor = 3;
+    edit.anchor = 3;
+    edit.insert(text, ",");
+    check(text == "abc, def", "text edit insert");
+    edit.anchor = 0;
+    edit.cursor = 4;
+    check(edit.selection(text) == "abc,", "text edit selection");
+    edit.erase(text, edit.lo(), edit.hi());
+    check(text == " def", "text edit erase");
+    check(word_left("abc def", 4) == 0, "word boundary left");
+    check(word_right("abc def", 1) == 4, "word boundary right");
+    check(char_boundary("a\xE4\xB8\xAD", 2) == 1, "utf8 char boundary");
+
+    if (failures != 0) {
+        return 1;
+    }
+    std::printf("UI core state test passed\n");
+    return 0;
+}

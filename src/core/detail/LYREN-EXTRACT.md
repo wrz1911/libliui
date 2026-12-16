@@ -58,8 +58,13 @@
 
 改动：
 
-- 去掉图标栅格化路径（不提取 `text/icons.cpp/.hpp`、`icons` 数据、nanosvg 依赖）；
-- `Atlas::icon` 和 `Painter::icon` 不再提供；
+- 提取 `text/icons.cpp/.hpp`，保留通用图标栅格化路径；`app_icon_svg()` 与
+  Lyren 应用图标不提取；
+- `Atlas::icon` 和 `Painter::icon` 已恢复，图标数据来自通用 SVG 子集；
+- 通用图标集位于 [`assets/icons`](../../../assets/icons)，使用 ISC License
+  （Copyright (c) 2026 Lyren Contributors）；`nanosvg` 作为 vendored 依赖放在
+  [`third_party/nanosvg`](../../../third_party/nanosvg)，使用 zlib 风格许可；
+  Lyren 应用图标、服务/平台 logo、音乐与歌词 transport 图标未包含；
 - `Fonts::face_for` 中依赖 `this` 的 `static_assert` 改成 `sizeof` 断言，以兼容
   本机 Clang 23.1.7。
 - 找不到可用字体时抛异常而不是 `std::exit`。
@@ -67,12 +72,13 @@
 ### 2D 绘制（`ui/`）
 
 - `ui/painter.cpp/.hpp`
-- `ui/theme.hpp`（新写的最小类型层：只保留 `Color`/`TextStyle` 所需字段）
+- `ui/types.hpp/.cpp`（从 `ui/theme.hpp` 拆出的 `Color`/`TextStyle` 类型）
 
 改动：
 
-- 去掉图标绘制入口；
-- 不提取 Lyren 的音乐主题、封面取色、歌词字段、配置加载、帧调度和控件层。
+- `Painter::icon` 已恢复，使用通用图标集；
+- Lyren 的音乐主题/封面取色/歌词字段/配置加载不提取；通用主题和 UI
+  控件层已迁移到 [`src/ui/detail`](../../ui/detail/LYREN-EXTRACT.md)。
 
 ### 构建/着色器/协议
 
@@ -89,17 +95,18 @@
 - `core/loop.hpp/.cpp`：本项目基于 systemd `sd-event` 写的新事件循环，不是
   Lyren 的自研 epoll `Loop`；
 - `gfx/image_support.cpp`：仅实现字形缩放所需的 `downscale`；
-- `ui/theme.hpp`：最小颜色/文本样式类型。
+- `ui/types.hpp/.cpp`：从 Lyren 类型拆分并实现的通用 `Color`/`TextStyle` 类型。
 - `src/core/application.cpp`、`src/core/window.cpp`、`src/core/canvas.cpp`、
   `include/libliui/core/{window,canvas}.{h,hpp}`、C++26 `Window`/`Canvas`
   封装：本项目的公开 C ABI 与封装层。
 
 ## 未提取内容
 
-Lyren 的 `src/ui/ui.*`、控件与 shortcut、`frames`、`theme.cpp`、图标资源、
-图片解码、音频/PipeWire、网络/provider、`app/view`、`app/model`、播放器应用外壳
-均未进入本次提取；后续导入时必须逐项补充本记录、`NOTICE.md`、
-`docs/PROVENANCE.md` 和依赖许可。
+Lyren 的六套主题/TOML 主题加载、`core/i18n.*` 完整应用词库、
+`ui/shortcuts.*` 应用动作表、图片解码、音频/PipeWire、网络/provider、
+`app/view`、`app/model`、播放器应用外壳均未进入本次提取；UI 通用层的提取见
+[`src/ui/detail/LYREN-EXTRACT.md`](../../ui/detail/LYREN-EXTRACT.md)。后续导入
+时必须逐项补充本记录、`NOTICE.md`、`docs/PROVENANCE.md` 和依赖许可。
 
 ## 文件级说明
 

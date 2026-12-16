@@ -1,0 +1,62 @@
+# Lyren UI 源码提取记录
+
+本目录包含从 Lyren（弦间）提取并通用化、扩展到 `libliui_ui` 的即时模式 UI
+代码。
+
+| 项 | 值 |
+|---|---|
+| 原作者 | huxint |
+| 上游仓库 | <https://github.com/huxint/lyren> |
+| 复制基线 | `<code>f1760fbb8da774f95e0cb39ff081160d7a2abad6</code>` |
+| 许可证 | MIT，Copyright (c) 2026 huxint |
+| 许可证副本 | [`licenses/lyren-MIT.txt`](../../../licenses/lyren-MIT.txt) |
+| 提取日期 | 2026-12-16 |
+
+## 已提取文件
+
+### 即时模式 UI 核心（`ui/`）
+
+- `ui/ui.hpp`、`ui/ui.cpp`
+- `ui/widgets.cpp`、`ui/text_box.cpp`
+- `ui/text_edit.hpp`、`ui/text_edit.cpp`
+- `ui/motion.hpp`、`ui/motion.cpp`
+- `ui/frames.hpp`、`ui/frames.cpp`
+
+这些文件只做命名空间清理和通用化：控件、布局/裁剪、焦点、菜单、模态、
+tooltip、toast、滚动、滑块、标签页、开关、文本框/多行文本编辑、cubic-bezier
+和 spring 动画都保留。`Frames` 已改用本项目的 systemd `sd-event` `Loop`。
+
+### 通用主题（`ui/theme.*`）
+
+`theme.hpp/.cpp` 按 Lyren 的 UI 主题 API 重写为通用版本，保留：
+
+- `Color` 的 OKLab 混合与亮度辅助函数（类型定义移动到 core 的
+  `ui/types.hpp`）；
+- Paper（Light）与 Obsidian（Dark）两套内置颜色；
+- `Theme` 的字号、圆角、间距、交互反馈与 `style()/faint()/fill()/line()/...`
+  查询方法。
+
+去掉了 Lyren 的音乐专用部分：封面取色、舞台/桌面歌词字段、播放器强调色、
+六套主题、TOML 主题加载和 `Config` 依赖。此前 A-15 已确定只保留
+Light=Paper / Dark=Obsidian 两套内置主题。
+
+### 依赖
+
+- `text/icons.hpp/.cpp`、通用 SVG 图标集与 nanosvg 位于
+  [`src/core/detail/LYREN-EXTRACT.md`](../../core/detail/LYREN-EXTRACT.md)；
+- 目标 `libliui_ui_internal` 链接 `libliui_core_internal`，链接进
+  `libliui_core_internal` 的图标系统已恢复。
+
+## 未提取/后续事项
+
+- Lyren 的 `ui/shortcuts.*` 应用动作表与快捷键录制器尚未迁移；后续如需通用
+  快捷键基础，会去掉 `ShortcutAction`/`Config` 耦合后单独移植；
+- Lyren 的 `core/i18n.*` 和完整 `zh.json` 应用词库没有导入。三个控件内置
+  标签当前分别为中性的 `More`、`Close`、`Cancel` 英文文本；通用本地化 API
+  按需求增加；
+- 播放器/歌词/歌单/账号/在线服务等应用层 UI 不进入 `libliui_ui`。
+
+## 文件级说明
+
+每个提取的 C++ 文件顶部都记录了 Lyren 的版权、来源提交和许可位置；UI
+manifest 补充记录通用化改动。

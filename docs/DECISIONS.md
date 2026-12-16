@@ -34,6 +34,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | A-18 | 先写文档并写清对 Lyren 原作者决定的引用；后续每次引用/导入都记录来源、版权和许可证，不私下使用。现已按已记录的提交导入部分源码（见 B-11） | 用户 |
 | A-19 | 许可证采用 MIT；Lyren 原作者的版权和许可证继续保留 | 用户 |
 | A-20 | 未来的奇门原生 App 是该库的第一个实验性应用；Lyren 是架构参考和可选媒体模块来源 | 用户 |
+| A-21 | 开发方式采用事件驱动、需求型：保留可扩展基础能力，依据真实 issue/PR 和奇门 App 的使用缺口增量扩展；功能进入核心前必须通用化 | 用户 |
 
 ## 2. Agent 决定（用户已授权）
 
@@ -51,6 +52,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-10 | 第一版已实现公共 API 取 `libliui_core_*`：版本、错误字符串、headless `Application` 的 create/destroy/run/stop/post；C++26 封装为 `libliui::core::Application`；共享库符号白名单只导出 `libliui_core_*`；Wayland 枚举保留但当前返回不支持 | 初版实现，后续按 ABI 规则只追加 |
 | B-11 | 阶段 1 内部实现固定从 Lyren 提交 `f1760fbb8da774f95e0cb39ff081160d7a2abad6` 提取 wl/gfx/text/painter；事件循环不沿用原实现，改用本项目 sd-event `Loop`；所有提取文件保留版权/来源头，清单进入 `LYREN-EXTRACT.md` 和 `NOTICE.md` | 公共 Window/Canvas 封装见 B-12 |
 | B-12 | 阶段 1 公开 API 加入 Window/Canvas C ABI 和 `libliui::core::Window`/`Canvas` C++26 封装；帧回调内的 Canvas 仅本次回调有效；`close` 为空时关闭请求停止应用；公开输入/IME/剪贴板回调后续追加 | 退出条件已满足；公开输入等仍为后续扩展 |
+| B-13 | 阶段 2 先以内部静态目标 `libliui_ui_internal` 迁移 Lyren 可复用的即时模式 UI、控件、动画、文本编辑、帧调度与通用主题；只保留 Paper/Obsidian 两套内置主题和通用图标集；应用 i18n 词库、shortcut 动作表、音乐专属部分不导入；公开 `libliui_ui` API 与 core 输入接口按需求继续补齐 | 需求驱动开发；先恢复完整能力再稳定公共边界 |
 
 ## 3. 继承自 Lyren
 

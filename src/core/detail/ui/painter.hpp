@@ -15,7 +15,7 @@
 #include "gfx/renderer.hpp"
 #include "text/atlas.hpp"
 #include "text/shaper.hpp"
-#include "ui/theme.hpp"
+#include "ui/types.hpp"
 
 namespace libliui::ui {
 
@@ -87,6 +87,7 @@ namespace libliui::ui {
         void shadow(Rect r, float radius, float blur, Color color, bool cutout = false, std::optional<Rect> hole = std::nullopt, float angle = 0);
         // uv selects the part of the texture that fills r. dither breaks 8-bit banding on smooth low-res layers.
         void image(Rect r, gfx::TextureId tex, float radius, Color tint = {1, 1, 1, 1}, Rect uv = {0, 0, 1, 1}, bool dither = false, float angle = 0);
+        void icon(std::string_view name, Rect r, Color color);
         // Arc inscribed in r; angles in radians, clockwise from 12 o'clock.
         void arc(Rect r, float thickness, float start, float sweep, Color color);
         // One progress stroke in r: a tapered sine in the played part and a flat tail. phase is in radians.

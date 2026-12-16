@@ -1,6 +1,7 @@
 # libliui 文档
 
-本目录是 `libliui` 的设计基线。当前阶段 0 已完成，阶段 1 退出条件已满足；
+本目录是 `libliui` 的设计基线。当前阶段 0 已完成，阶段 1 退出条件已满足，
+阶段 2 的内部 UI 栈迁移进行中；
 文档中的
 “用户决定”“Agent 决定”“继承自 Lyren”分别标明来源，实现阶段仍需补齐的
 细节进入 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。
@@ -17,6 +18,7 @@
 8. [`TESTING.md`](TESTING.md)：验证与验收方式；
 9. [`ROADMAP.md`](ROADMAP.md)：实施顺序；
 10. [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：实现阶段仍需补齐的事项。
+11. [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发原则与扩展现有流程。
 
 当前实现和构建命令见仓库根目录 [`README.md`](../README.md)。
 
