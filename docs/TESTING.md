@@ -120,7 +120,7 @@
   与焦点激活优先、文本框消费 Enter 优先；
 - `ui.input`（无需 GPU）：Ui 左键双击检测的时间/位置阈值、超时、远距离、
   右键排除、平台显式 `double_click` 保留、连续点击计数 1/2/3、拖拽阈值
-  （越界回返仍不点击）与小位移点击；
+  （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
   `ctest --preset dev`（9 项）；静态选项用

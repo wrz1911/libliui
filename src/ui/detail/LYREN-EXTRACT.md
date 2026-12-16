@@ -63,6 +63,7 @@ libliui 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pa
   `focus` 字段和模态焦点逻辑之外新增的通用基础；
 - Ui 的左键双击时间/位置判定为本项目新增的输入状态基础；Lyren 的
   `PointerAction::double_click` 路径现在由 Ui 自动填充；
+- Ui 的嵌套滚动焦点自动滚动、滚轮/触控板层级路由和焦点清理是本项目新增；
 - `ui.layout` 测试与 HiDPI 基础测试也是本项目新增。
 
 ## 未提取/后续事项

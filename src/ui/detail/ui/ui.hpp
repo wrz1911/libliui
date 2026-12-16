@@ -471,6 +471,10 @@ namespace libliui::ui {
             double seen = 0; // when it was last on show or told where to stand
             bool smooth = false, coasting = false;
             float grab = -1; // thumb drag: pointer offset inside the thumb
+            Layer layer = Layer::base;
+            Id parent = 0;
+            int depth = 0;
+            uint64_t frame = 0;
         };
         struct EditLine {
             size_t from, to;
@@ -549,6 +553,7 @@ namespace libliui::ui {
         bool focus_visible_before_modal_ = false;
         void focus_keys();
         bool roving_keys(Id group, int &selected, int count, int fallback, bool wrap);
+        void choose_wheel_target();
         void focus_scroll_into_view();
         void draw_focus_ring();
         bool had_press_ = false, consumed_ = false;
@@ -560,6 +565,7 @@ namespace libliui::ui {
         std::flat_map<Id, Following> springs_;
         std::flat_map<Id, Scroll> scrolls_;
         std::vector<Id> scroll_stack_;
+        Id wheel_target_ = 0;
         std::flat_map<Id, EditBox> edits_;
         std::vector<MenuItem> menu_;
         Rect menu_rect_;

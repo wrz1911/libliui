@@ -184,6 +184,57 @@ namespace libliui::ui {
         return changed;
     }
 
+    void Ui::choose_wheel_target() {
+        wheel_target_ = 0;
+        if (!in_->inside || disabled || (in_->scroll_y == 0.0f && !in_->scroll_stop)) {
+            return;
+        }
+        Id deepest = 0;
+        int deepest_depth = -1;
+        for (const auto &[id, scroll] : scrolls_) {
+            if (scroll.frame + 1 != frame_ || scroll.layer != pointer_layer_) {
+                continue;
+            }
+            if (!scroll.view.contains(in_->x, in_->y) || scroll.depth <= deepest_depth) {
+                continue;
+            }
+            deepest = id;
+            deepest_depth = scroll.depth;
+        }
+        if (deepest == 0) {
+            return;
+        }
+        Id target = deepest;
+        if (in_->scroll_y != 0.0f) {
+            Id current = deepest;
+            while (current != 0) {
+                const auto it = scrolls_.find(current);
+                if (it == scrolls_.end() || it->second.frame + 1 != frame_) {
+                    break;
+                }
+                const Scroll &scroll = it->second;
+                const double max = max_offset(scroll);
+                const bool room = scroll.content > scroll.view.h &&
+                                  (in_->scroll_y > 0.0f ? scroll.target < max - 0.5
+                                                        : scroll.target > 0.5);
+                target = current;
+                if (room) {
+                    break;
+                }
+                const Id parent = scroll.parent;
+                if (parent == 0) {
+                    break;
+                }
+                const auto parent_it = scrolls_.find(parent);
+                if (parent_it == scrolls_.end() || parent_it->second.frame + 1 != frame_) {
+                    break;
+                }
+                current = parent;
+            }
+        }
+        wheel_target_ = target;
+    }
+
     void Ui::draw_focus_ring() {
         if (!focus_visible_ || focus == 0 || modal_open() || menu_open() || layer_ != Layer::base) {
             return;
@@ -277,6 +328,7 @@ namespace libliui::ui {
         text_input.x = text_input.y = text_input.w = text_input.h = text_input.cursor = text_input.anchor = 0;
         text_input.surrounding.clear();
         animating_ = redraw_ = consumed_ = wheel_taken_ = false;
+        wheel_target_ = 0;
         wake_ = std::numeric_limits<double>::infinity();
         prev_focus_ = focus;
         prev_focusables_ = std::move(focusables_);
@@ -439,6 +491,7 @@ namespace libliui::ui {
             }
         }
         pointer_layer_ = layer_at(in_->x, in_->y);
+        choose_wheel_target();
     }
 
     void Ui::end() {
@@ -731,11 +784,16 @@ namespace libliui::ui {
     float Ui::begin_scroll(Id id, Rect view, float content) {
         Scroll &s = scrolls_[id];
         s.view = view, s.content = content, s.seen = now;
+        s.layer = layer_;
+        s.parent = scroll_stack_.empty() ? 0 : scroll_stack_.back();
+        s.depth = static_cast<int>(scroll_stack_.size());
+        s.frame = frame_;
         scroll_stack_.push_back(id);
         const double max = max_offset(s);
 
         bool input = in_->scroll_y != 0 || in_->scroll_stop;
-        if (input && !wheel_taken_ && hovering(view)) {
+        if (input && !wheel_taken_ &&
+            (wheel_target_ == id || (wheel_target_ == 0 && hovering(view)))) {
             wheel_taken_ = consumed_ = true;
             if (in_->wheel) {
                 if (s.smooth) {

@@ -191,6 +191,10 @@
 - 2026-12-16：Painter 断行接入 libunibreak UAX #14 行断机会，替换旧的
   空白/CJK/开闭标点近似规则；断点仍限制在 grapheme cluster 边界，保留
   bidi 排序路径、宽度计算和平衡换行。ui.measure 补连字符断行用例。ctest 9/9。
+- 2026-12-16：嵌套滚动滚轮/触控板传播：Ui 在帧开始根据上一帧滚动容器记录
+  的层、深度、父链和可滚空间选择目标；内层到边界时冒泡父容器，避免底层
+  被弹层下的指针误滚。ui.input 补内层滚动、边界冒泡和仅外层指针用例。
+  ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

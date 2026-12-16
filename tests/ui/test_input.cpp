@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 
 #include <linux/input-event-codes.h>
@@ -15,6 +16,10 @@ void check(bool condition, const char *message) {
         ++failures;
         std::fprintf(stderr, "FAIL: %s\n", message);
     }
+}
+
+bool near(float a, float b) {
+    return std::abs(a - b) < 0.001f;
 }
 
 } // namespace
@@ -101,6 +106,33 @@ int main() {
     const Interaction small_release = drag_frame(0.4, 22.0f, 21.0f, false, false, true);
     check(small_release.released && !small_release.dragged && small_release.clicked,
           "small movement still produces a click");
+
+    Ui scroll_ui;
+    const Rect outer_view{0, 0, 200, 100};
+    const Rect inner_view{20, 20, 160, 60};
+    auto scroll_frame = [&](double now, float x, float y, float delta, bool wheel) {
+        FrameInput input;
+        input.inside = true;
+        input.x = x;
+        input.y = y;
+        input.scroll_y = delta;
+        input.wheel = wheel;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        scroll_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        (void)scroll_ui.begin_scroll(1, outer_view, 1000.0f);
+        (void)scroll_ui.begin_scroll(2, inner_view, 80.0f);
+        scroll_ui.end_scroll();
+        scroll_ui.end_scroll();
+        scroll_ui.end();
+    };
+    scroll_frame(0.0, 100.0f, 50.0f, 0.0f, false);
+    scroll_frame(0.1, 100.0f, 50.0f, 20.0f, true);
+    check(scroll_ui.scroll_offset(2) > 0.0f && near(scroll_ui.scroll_offset(1), 0.0f),
+          "nested wheel scrolls the innermost container first");
+    scroll_frame(0.2, 100.0f, 50.0f, 20.0f, true);
+    check(scroll_ui.scroll_offset(1) > 0.0f, "wheel bubbles to the parent at inner edge");
+    scroll_frame(0.3, 10.0f, 50.0f, 20.0f, true);
+    check(scroll_ui.scroll_offset(1) > 0.0f, "wheel over outer content scrolls outer");
 
     if (failures != 0) {
         return 1;
