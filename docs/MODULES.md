@@ -432,8 +432,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `libliui_media_playlist_parse`/`destroy`/`format`/`text_destroy` 与
   C++26 `Playlist`/`PlaylistEntry`/`parse_playlist`/`format_playlist`；
 - 语义：解析 `#EXTM3U`、`#EXTINF:<秒>,<标题>` 与路径行；其他 `#` 注释
-  跳过；时长支持小数秒并换算毫秒，缺失为 -1；格式化保留 EXTINF 与路径；
-  不做相对路径解析、HLS 分段或在线流处理；
+ 跳过；时长支持小数秒并换算毫秒，缺失为 -1；格式化保留 EXTINF 与路径；
+  不做相对路径解析、HLS 分段或在线流处理；文件加载/保存只做 M3U 文本读写；
 - 依赖：`libliui_media_core`；共享与静态 target；
 - 测试：`media.playlist`/`media.static_playlist`、
   `media.playlist.abi_symbols`/`.abi_headers`；预设 `media`/`media-static`

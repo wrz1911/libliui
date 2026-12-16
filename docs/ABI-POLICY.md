@@ -636,6 +636,8 @@ libliui_core_canvas_draw_icon
 - `libliui_media_playlist` 的 entries 数组与字符串由模块分配并随 `destroy`
   释放；`format` 返回的文本由 `text_destroy` 释放；EXTINF 秒数换算毫秒，
   duration_ms=-1 表示未知；
+- `libliui_media_playlist_load_file`/`save_file` 读写 M3U 文本文件；
+  读取失败/不可写返回 PLATFORM，输出结构先清空；
 - `libliui_media_playlist_to_tracks`/`libliui_media_playlist_tracks_destroy`
   与 `libliui_media_library_to_tracks`/`tracks_destroy` 生成由模块分配字符串
   的 `libliui_media_core_track` 数组；未知时长转 0，空路径拒绝；

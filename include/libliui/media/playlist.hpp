@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -129,6 +131,48 @@ to_tracks(const Playlist &playlist) {
         tracks.push_back(std::move(track));
     }
     return tracks;
+}
+
+inline std::expected<Playlist, Error>
+load_playlist_file(std::string_view path) {
+    if (path.size() > std::numeric_limits<std::uint32_t>::max() ||
+        path.find('\0') != std::string_view::npos) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    std::ifstream file{std::string(path), std::ios::binary};
+    if (!file) {
+        return std::unexpected(make_error(LIBLIUI_RESULT_PLATFORM));
+    }
+    const std::string text((std::istreambuf_iterator<char>(file)),
+                           std::istreambuf_iterator<char>());
+    if (file.bad()) {
+        return std::unexpected(make_error(LIBLIUI_RESULT_PLATFORM));
+    }
+    return parse_playlist(text);
+}
+
+inline std::expected<void, Error>
+save_playlist_file(const Playlist &playlist, std::string_view path) {
+    if (path.size() > std::numeric_limits<std::uint32_t>::max() ||
+        path.find('\0') != std::string_view::npos) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    const auto text = format_playlist(playlist);
+    if (!text) {
+        return std::unexpected(text.error());
+    }
+    std::ofstream file{std::string(path),
+                       std::ios::binary | std::ios::trunc};
+    if (!file) {
+        return std::unexpected(make_error(LIBLIUI_RESULT_PLATFORM));
+    }
+    file.write(text->data(), static_cast<std::streamsize>(text->size()));
+    if (!file) {
+        return std::unexpected(make_error(LIBLIUI_RESULT_PLATFORM));
+    }
+    return {};
 }
 
 } // namespace libliui::media

@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <string>
@@ -260,6 +262,73 @@ libliui_media_playlist_format(const libliui_media_playlist *playlist,
         *out_text = buffer;
         *out_length = static_cast<std::uint32_t>(output.size());
         return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_media_playlist_load_file(const char *path, std::uint32_t path_length,
+                                 libliui_media_playlist *out_playlist) {
+    if (out_playlist == nullptr ||
+        out_playlist->struct_size < sizeof(*out_playlist) ||
+        path == nullptr || path_length == 0 ||
+        std::memchr(path, '\0', path_length) != nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    clear_playlist(*out_playlist);
+    try {
+        std::ifstream file(std::string(path, path_length), std::ios::binary);
+        if (!file) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        const std::string text((std::istreambuf_iterator<char>(file)),
+                               std::istreambuf_iterator<char>());
+        if (file.bad() ||
+            text.size() >
+                std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        return libliui_media_playlist_parse(
+            text.data(), static_cast<std::uint32_t>(text.size()),
+            out_playlist);
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_media_playlist_save_file(const libliui_media_playlist *playlist,
+                                 const char *path,
+                                 std::uint32_t path_length) {
+    if (playlist == nullptr ||
+        playlist->struct_size < sizeof(*playlist) ||
+        path == nullptr || path_length == 0 ||
+        std::memchr(path, '\0', path_length) != nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        char *text = nullptr;
+        std::uint32_t length = 0;
+        const libliui_result result =
+            libliui_media_playlist_format(playlist, &text, &length);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        std::ofstream file(std::string(path, path_length),
+                           std::ios::binary | std::ios::trunc);
+        if (!file) {
+            libliui_media_playlist_text_destroy(text);
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        file.write(text, static_cast<std::streamsize>(length));
+        const bool ok = static_cast<bool>(file);
+        libliui_media_playlist_text_destroy(text);
+        return ok ? LIBLIUI_RESULT_OK : LIBLIUI_RESULT_PLATFORM;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     } catch (...) {

@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：播放列表文件 IO：`libliui_media_playlist_load_file`/
+  `save_file` 读取/写入 M3U 文本并复用 parse/format；C++26
+  `load_playlist_file`/`save_playlist_file`；错误返回 PLATFORM；更新
+  ABI/头快照与测试。
 - 2026-12-17：playlist/library → media_core_track 转换：
   `libliui_media_playlist_to_tracks`/`libliui_media_library_to_tracks` 生成
   模块分配字符串的 track 数组，可直接交给 player set_queue；未知/负时长转

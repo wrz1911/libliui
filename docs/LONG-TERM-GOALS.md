@@ -558,6 +558,7 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
   offset 元数据、多时间标签、按时间定位当前句；共享/静态归档；
 - [x] 可选 M3U/M3U8 播放列表模块：`libliui_media_playlist` 解析/格式化
   `#EXTM3U`、`#EXTINF` 时长/标题与路径；共享/静态归档；
+- [x] 播放列表文件加载/保存（`load_file`/`save_file`）；
 - [x] playlist/library → `media_core_track` 转换，供 player 队列使用；
 - [x] 可选内嵌封面模块：`libliui_media_cover` 经 TagLib 通用 PICTURE
   属性提取首张封面数据/MIME/描述/图片类型；共享/静态归档；

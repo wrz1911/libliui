@@ -1351,6 +1351,7 @@ ctest --preset media-static -R '^media\.(playlist|static_playlist)'
   校验 duration_ms、path、title；格式化后重新解析往返；小数秒 12.5；
   C ABI parse/format；
 - 另验证 C++/C ABI 的 playlist→tracks 转换（时长/标题/未知时长）；
+- 另验证 C++26/C ABI 的 `save_file`/`load_file` 往返；
 - `media.playlist.abi_symbols`/`.abi_headers`：比较导出符号与
   `include/libliui/media/*.h` 头快照（共享快照包含新头）；
 - 语义：M3U/M3U8 EXTINF 时长/标题与路径；不做相对路径解析/HLS 分段；

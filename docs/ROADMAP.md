@@ -424,6 +424,7 @@
   标签、offset 语义与 line_at；共享/静态归档；
 - [x] 可选 M3U/M3U8 播放列表模块 `libliui_media_playlist`：解析/格式化
   EXTINF 时长/标题、路径与往返；
+- [x] 播放列表文件加载/保存（`.m3u`/`.m3u8`）；
 - [x] playlist/library → `media_core_track` 转换；
 - [x] 可选内嵌封面模块 `libliui_media_cover`：TagLib PICTURE 提取封面
   数据/MIME/描述/图片类型；

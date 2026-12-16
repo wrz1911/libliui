@@ -43,6 +43,14 @@ LIBLIUI_MEDIA_PLAYLIST_API libliui_result
 libliui_media_playlist_format(const libliui_media_playlist *playlist,
                               char **out_text, uint32_t *out_length);
 
+LIBLIUI_MEDIA_PLAYLIST_API libliui_result
+libliui_media_playlist_load_file(const char *path, uint32_t path_length,
+                                 libliui_media_playlist *out_playlist);
+
+LIBLIUI_MEDIA_PLAYLIST_API libliui_result
+libliui_media_playlist_save_file(const libliui_media_playlist *playlist,
+                                 const char *path, uint32_t path_length);
+
 LIBLIUI_MEDIA_PLAYLIST_API void
 libliui_media_playlist_text_destroy(char *text);
 

@@ -448,7 +448,9 @@ header libliui/media/playlist.h
   typedef libliui_media_playlist_entry = struct libliui_media_playlist_entry
   function libliui_media_playlist_destroy : void (libliui_media_playlist *)
   function libliui_media_playlist_format : libliui_result (const libliui_media_playlist *, char **, uint32_t *)
+  function libliui_media_playlist_load_file : libliui_result (const char *, uint32_t, libliui_media_playlist *)
   function libliui_media_playlist_parse : libliui_result (const char *, uint32_t, libliui_media_playlist *)
+  function libliui_media_playlist_save_file : libliui_result (const libliui_media_playlist *, const char *, uint32_t)
   function libliui_media_playlist_text_destroy : void (char *)
   function libliui_media_playlist_to_tracks : libliui_result (const libliui_media_playlist *, libliui_media_core_track **, uint32_t *)
   function libliui_media_playlist_tracks_destroy : void (libliui_media_core_track *, uint32_t)

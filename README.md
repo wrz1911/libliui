@@ -279,7 +279,7 @@
 - 可选 `libliui_media_lyrics`：LRC 时间标签/元数据解析、多时间标签展开、
   offset 语义、按时间查找当前句；
 - 可选 `libliui_media_playlist`：M3U/M3U8 解析与格式化，支持 EXTINF
-  时长/标题、注释跳过与往返；
+  时长/标题、注释跳过、字符串往返与文件加载/保存；
 - playlist/library 均可转换为 `libliui_media_core_track` 数组，直接供
   `libliui_media_player_set_queue` 使用；
 - 可选 `libliui_media_cover`：经 TagLib 通用 PICTURE 属性提取首张内嵌封面

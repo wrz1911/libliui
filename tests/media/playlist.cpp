@@ -1,6 +1,9 @@
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+
+#include <unistd.h>
 
 #include "libliui/media/playlist.hpp"
 
@@ -100,6 +103,38 @@ int main() {
               tracks[0].duration_ms == 180000,
           "C ABI playlist to tracks");
     libliui_media_playlist_tracks_destroy(tracks, track_count);
+    const std::filesystem::path file_path =
+        std::filesystem::path("/tmp") /
+        ("libliui-media-playlist-" + std::to_string(::getpid()) + ".m3u8");
+    check(libliui::media::save_playlist_file(*parsed, file_path.string())
+              .has_value(),
+          "C++ playlist save file");
+    const auto loaded =
+        libliui::media::load_playlist_file(file_path.string());
+    check(loaded.has_value() && loaded->entries.size() == 3 &&
+              loaded->entries[0].path == "music/song.flac",
+          "C++ playlist load file");
+    const std::filesystem::path second_path =
+        std::filesystem::path("/tmp") /
+        ("libliui-media-playlist-saved-" + std::to_string(::getpid()) +
+         ".m3u");
+    check(libliui_media_playlist_save_file(
+              &raw, second_path.string().data(),
+              static_cast<std::uint32_t>(second_path.string().size())) ==
+              LIBLIUI_RESULT_OK,
+          "C ABI playlist save file");
+    libliui_media_playlist reloaded{};
+    reloaded.struct_size = sizeof(reloaded);
+    check(libliui_media_playlist_load_file(
+              second_path.string().data(),
+              static_cast<std::uint32_t>(second_path.string().size()),
+              &reloaded) == LIBLIUI_RESULT_OK &&
+              reloaded.entry_count == 3,
+          "C ABI playlist load file");
+    libliui_media_playlist_destroy(&reloaded);
+    std::error_code error;
+    std::filesystem::remove(file_path, error);
+    std::filesystem::remove(second_path, error);
     libliui_media_playlist_destroy(&raw);
     return failures == 0 ? 0 : 1;
 }
