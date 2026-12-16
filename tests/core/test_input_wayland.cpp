@@ -24,6 +24,8 @@ using libliui::core::Backend;
 using libliui::core::Cursor;
 using libliui::core::DragEvent;
 using libliui::core::DragEventType;
+using libliui::core::DragSourceEvent;
+using libliui::core::DragSourceEventType;
 using libliui::core::KeyEvent;
 using libliui::core::PasteEvent;
 using libliui::core::PointerButton;
@@ -65,12 +67,17 @@ struct DragRecord {
     std::string text;
 };
 
+struct DragSourceRecord {
+    DragSourceEventType type = DragSourceEventType::finished;
+};
+
 struct Captured {
     std::vector<PointerEvent> pointers;
     std::vector<TouchEvent> touches;
     std::vector<TabletEvent> tablets;
     std::vector<TabletPadEvent> tablet_pads;
     std::vector<DragRecord> drags;
+    std::vector<DragSourceRecord> drag_sources;
     std::vector<KeyRecord> keys;
     std::vector<TextInputRecord> text_inputs;
     std::vector<bool> focus;
@@ -86,12 +93,19 @@ struct InjectionContext {
     int cursor_valid = -1;
     int cursor_invalid_code = -1;
     int paste_requested = -1;
+    int start_drag_without_press = -1;
 };
 
 void LIBLIUI_CALL inject_events(void *userdata) {
     auto *context = static_cast<InjectionContext *>(userdata);
     if (context == nullptr || context->window == nullptr || context->window->native == nullptr) {
         return;
+    }
+    if (context->cpp_window != nullptr) {
+        const auto result =
+            context->cpp_window->start_drag("text/plain", "not-dragging");
+        context->start_drag_without_press =
+            result ? 0 : static_cast<int>(result.error().code);
     }
     libliui::wl::Window &window = *context->window->native;
     const float margin = static_cast<float>(window.margin());
@@ -222,6 +236,14 @@ void LIBLIUI_CALL inject_events(void *userdata) {
     drag.type = libliui::wl::DragEvent::Type::leave;
     window.on_drag(drag);
 
+    libliui::wl::DragSourceEvent source{};
+    source.type = libliui::wl::DragSourceEvent::Type::drop_performed;
+    window.on_drag_source(source);
+    source.type = libliui::wl::DragSourceEvent::Type::finished;
+    window.on_drag_source(source);
+    source.type = libliui::wl::DragSourceEvent::Type::cancelled;
+    window.on_drag_source(source);
+
     if (context->cpp_window != nullptr) {
         TextInputState state;
         state.enabled = true;
@@ -305,6 +327,10 @@ int main(int argc, char **argv) {
             .mime = std::string(event.mime),
             .text = std::string(event.text),
         });
+    };
+    callbacks.drag_source = [&](const DragSourceEvent &event) {
+        captured.drag_sources.push_back(
+            DragSourceRecord{.type = event.type});
     };
     callbacks.key = [&](const KeyEvent &event) {
         captured.keys.push_back(KeyRecord{
@@ -422,6 +448,7 @@ int main(int argc, char **argv) {
     CHECK(context.cursor_invalid_code == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(context.paste_requested == 1);
     CHECK(!captured.pastes.empty());
+    CHECK(context.start_drag_without_press == LIBLIUI_RESULT_INVALID_STATE);
 
     const auto key = std::ranges::find_if(captured.keys, [](const KeyRecord &record) {
         return record.keysym == XKB_KEY_a && record.pressed;
@@ -523,6 +550,14 @@ int main(int argc, char **argv) {
               drop.mime == "text/uri-list" &&
               drop.text == "file:///tmp/example\n");
         CHECK(captured.drags[3].type == DragEventType::leave);
+    }
+
+    CHECK(captured.drag_sources.size() == 3);
+    if (captured.drag_sources.size() == 3) {
+        CHECK(captured.drag_sources[0].type ==
+              DragSourceEventType::drop_performed);
+        CHECK(captured.drag_sources[1].type == DragSourceEventType::finished);
+        CHECK(captured.drag_sources[2].type == DragSourceEventType::cancelled);
     }
 
 #undef CHECK

@@ -40,4 +40,5 @@ libliui_core_window_set_shadow
 libliui_core_window_set_size
 libliui_core_window_set_text_input
 libliui_core_window_set_title
+libliui_core_window_start_drag
 libliui_core_window_toggle_maximize

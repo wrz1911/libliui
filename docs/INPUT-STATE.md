@@ -107,7 +107,17 @@ ring 角度、strip 归一位置、dial value120 与 stop 标志。pad removed �
 `text/uri-list`，否则为 offer 提供的最佳文本类型。enter/motion 带窗口内容
 坐标、enter serial 与接受 MIME；drop 异步读取 offer，读到原始 payload 后
 交付，并调用 `wl_data_offer.finish`；surface 销毁会清除目标并丢弃未完成
-交付。拖放源（`start_drag`）尚未实现。
+交付。
+
+## 5.3 拖放源
+
+窗口 `start_drag` 要求指针焦点落在该窗口且当前有按下的指针按钮，使用
+该按压的 implicit-grab serial 创建单 MIME 数据源并调用
+`wl_data_device.start_drag`；无按压、无指针焦点、已有拖放源时返回
+INVALID_STATE。数据源的 send 请求复用 Clipboard 写管道的异步机制；
+cancelled/drop_performed/finished 经 `SurfaceSink::on_drag_source` 路由到
+公开 C/C++ `drag_source` 回调。origin surface 销毁会销毁数据源并取消
+会话。
 
 ## 6. UI 指针与数位板适配器
 
@@ -127,7 +137,8 @@ proximity-out 会取消尚未生效的 tip press。工具侧按钮仍通过 core
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，
   受 compositor 隐式收集约束；
 - 真实触控设备/compositor 路径的端到端验证；
-- 拖放源（tool/pad 输入、UI 笔/指针映射与拖放接收已在本表）；
+- 真实拖放端到端验证（tool/pad 输入、UI 笔/指针映射、拖放源与接收已在
+  本表）；
 - 屏幕阅读器/AT-SPI 事件（见无障碍相关文档）。
 
 这些能力分别由输入状态后续项和公开 UI 边界跟踪；本表覆盖的是当前

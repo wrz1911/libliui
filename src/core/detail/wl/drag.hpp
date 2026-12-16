@@ -22,4 +22,12 @@ struct DragEvent {
     std::string text; // raw DnD payload; valid when type == drop
 };
 
+struct DragSourceEvent {
+    enum class Type {
+        drop_performed,
+        finished,
+        cancelled,
+    } type = Type::finished;
+};
+
 } // namespace libliui::wl

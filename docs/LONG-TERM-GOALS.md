@@ -184,7 +184,9 @@
   `drag` 回调提供 enter/motion/leave/drop、窗口内容坐标、enter serial、
   接受的 MIME 与 drop 原始 payload；注册回调即接受 text/uri-list 或文本
   类型，异步读取完成后交付；surface 销毁会取消未完成的交付；
-- [ ] 拖放源（start_drag/数据源生命周期）；
+- [x] 拖放源：窗口 `start_drag` 使用当前指针按压的 implicit-grab serial，
+  创建单 MIME 数据源；`send` 提供 payload，`cancelled`/`drop_performed`/
+  `finished` 经公开 C/C++ `drag_source` 回调；窗口销毁或源取消时清理；
 - [x] click count 暴露到公共输入事件：`libliui_core_pointer_event` 与 C++
   `PointerEvent` 追加 `click_count`（左键连续按下 1–4）和 `double_click`；
   仅 press 事件填充，其它事件为 0/false；

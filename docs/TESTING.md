@@ -110,8 +110,10 @@
   pad/group/control、mode/serial、source、角度与 stop；真实 tablet-v2
   协议路径、真实硬件与真实 pad 设备仍未端到端验证；
   另注入 `wl::Window::on_drag` 的 enter/motion/drop/leave，验证 C++
-  `DragEvent` 的坐标/margin、serial、MIME 与 payload；真实 data_device
-  DnD 链路与拖放源仍未端到端验证；
+  `DragEvent` 的坐标/margin、serial、MIME 与 payload；另注入
+  `wl::Window::on_drag_source` 的 drop_performed/finished/cancelled，
+  验证 C++ `DragSourceEvent`，并验证无指针按压时 `start_drag` 返回
+  INVALID_STATE；真实 data_device DnD 源/目标链路仍未端到端验证；
   另在 KWin 虚拟会话中以 `WAYLAND_DEBUG=client` 确认客户端绑定
   `zwp_tablet_manager_v2`、创建 `zwp_tablet_seat_v2` 并在退出时销毁；
   通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成

@@ -77,8 +77,8 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 - `wl_seat`、指针、键盘、触摸、`wl_output`；
 - `tablet-v2`：数位板工具事件、压力/距离/倾斜/旋转/slider/wheel/button；
   pad/group/ring/strip/dial 事件与 mode_switch；真实硬件端到端仍待补；
-- `wl_data_device`：剪贴板、主选区与拖放接收（text/uri-list/文本）；
-  拖放源待补；
+- `wl_data_device`：剪贴板、主选区、拖放接收（text/uri-list/文本）与
+  拖放源（start_drag）；真实 DnD 端到端待补；
 
 协议基线以本机 Arch rolling 的 `wayland-protocols 1.50` 和 Lyren 当前使用的
 协议列表为准；不为了旧发行版增加旧协议路径或替代实现。

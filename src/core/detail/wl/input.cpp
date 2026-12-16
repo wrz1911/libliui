@@ -613,6 +613,7 @@ namespace libliui::wl {
     void Input::pointer_button(uint32_t serial, uint32_t time, uint32_t button, bool pressed) {
         serial_ = serial, pointer_time_ = time;
         if (pressed) {
+            pointer_press_serial_ = serial;
             if (pointer_focus_ && std::ranges::find(pressed_buttons_, button) == pressed_buttons_.end()) {
                 pressed_buttons_.push_back(button);
             }

@@ -75,6 +75,11 @@ typedef void (LIBLIUI_CALL *libliui_core_window_drag_fn)(
     const libliui_core_drag_event *event,
     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_core_window_drag_source_fn)(
+    libliui_core_window *window,
+    const libliui_core_drag_source_event *event,
+    void *userdata);
+
 /*
  * Window state flags returned by libliui_core_window_get_state and the state
  * callback. Bits not understood by the caller must be ignored.
@@ -155,6 +160,9 @@ typedef struct libliui_core_window_callbacks {
     /* Appended for drag-and-drop targets; older callers may omit these. */
     libliui_core_window_drag_fn drag;
     void *drag_userdata;
+    /* Appended for outbound drag lifecycle; older callers may omit these. */
+    libliui_core_window_drag_source_fn drag_source;
+    void *drag_source_userdata;
 } libliui_core_window_callbacks;
 
 /*
@@ -338,6 +346,20 @@ libliui_core_window_copy_text_primary(libliui_core_window *window,
  */
 LIBLIUI_API libliui_result
 libliui_core_window_request_paste_text_primary(libliui_core_window *window);
+
+/*
+ * Starts an outbound drag offering one MIME type from this window. The drag
+ * requires an active pointer button press (the implicit-grab serial); it
+ * returns INVALID_STATE when no pointer button is held or a drag is already
+ * active, and UNSUPPORTED when no data device is available. The drag_source
+ * callback reports drop/finish/cancel.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_start_drag(libliui_core_window *window,
+                               const char *mime,
+                               uint32_t mime_length,
+                               const char *data,
+                               uint32_t data_length);
 
 #ifdef __cplusplus
 }

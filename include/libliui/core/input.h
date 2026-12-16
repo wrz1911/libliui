@@ -229,6 +229,22 @@ typedef struct libliui_core_drag_event {
     uint32_t text_length;
 } libliui_core_drag_event;
 
+typedef enum libliui_core_drag_source_event_type {
+    LIBLIUI_CORE_DRAG_SOURCE_DROP_PERFORMED = 0,
+    LIBLIUI_CORE_DRAG_SOURCE_FINISHED,
+    LIBLIUI_CORE_DRAG_SOURCE_CANCELLED
+} libliui_core_drag_source_event_type;
+
+/*
+ * Outbound drag lifecycle event. DROP_PERFORMED means the destination accepted
+ * the drop; FINISHED follows when the drag session ends; CANCELLED means the
+ * drag was rejected or aborted. The event is valid only during the callback.
+ */
+typedef struct libliui_core_drag_source_event {
+    uint32_t struct_size; /* sizeof(libliui_core_drag_source_event) */
+    uint32_t type;        /* libliui_core_drag_source_event_type */
+} libliui_core_drag_source_event;
+
 /*
  * Key event. keysym is an xkbcommon keysym value. text is the UTF-8 text the
  * key produces, or NULL/0 for control keys. The event and text are valid only

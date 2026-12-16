@@ -36,6 +36,13 @@ namespace libliui::wl {
         // Reads the selection without blocking; fn receives "" when it holds no text.
         void get_text(std::move_only_function<void(std::string)> fn);
         void get_primary_text(std::move_only_function<void(std::string)> fn);
+        // Starts an outbound drag offering one MIME type. The origin surface
+        // must hold an implicit grab matching serial.
+        bool start_drag(SurfaceSink *owner, wl_surface *surface,
+                        std::string mime, std::string data, uint32_t serial);
+        bool drag_source_active() const {
+            return drag_source_ != nullptr;
+        }
 
         // Listener plumbing.
         void data_offer(wl_data_offer *offer);
@@ -54,6 +61,10 @@ namespace libliui::wl {
         // A surface is going away: stop routing drag events to it and drop
         // pending drop deliveries.
         void detach(const SurfaceSink *sink);
+        void drag_source_send(int fd);
+        void drag_source_cancelled(wl_data_source *source);
+        void drag_source_drop_performed(wl_data_source *source);
+        void drag_source_finished(wl_data_source *source);
         void send(int fd);
         void cancelled();
 
@@ -83,6 +94,9 @@ namespace libliui::wl {
         wl_data_offer *selection_ = nullptr;
         wl_data_offer *drag_ = nullptr;
         uint32_t drag_serial_ = 0;
+        wl_data_source *drag_source_ = nullptr;
+        std::shared_ptr<const std::string> drag_source_data_;
+        SurfaceSink *drag_source_owner_ = nullptr;
         wl_surface *drag_surface_ = nullptr;
         SurfaceSink *drag_target_ = nullptr;
         float drag_x_ = 0;

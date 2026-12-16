@@ -103,7 +103,7 @@
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
 - 尚未完成：`libliui_ui` 公开 API/ABI、真实屏幕阅读器端到端验证、
-  本地化基础随公开 UI API 暴露、拖放源（start_drag）、
+  本地化基础随公开 UI API 暴露、
   可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
@@ -207,7 +207,9 @@
   ring/strip/dial 值；UI 笔输入映射已接入；
 - 拖放接收：窗口注册 drag 回调后接受 `text/uri-list` 或文本类型，公开
   C/C++ 回调提供 enter/motion/leave/drop、坐标、serial、MIME 与原始
-  payload；拖放源待补；
+  payload；
+- 拖放源：窗口 `start_drag` 使用当前指针按压 serial，公开 C/C++ 回调
+  报告 drop_performed/finished/cancelled；
 - 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
   鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；

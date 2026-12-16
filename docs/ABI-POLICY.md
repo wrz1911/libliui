@@ -201,8 +201,8 @@ libliui_core_canvas_draw_icon
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
   `struct_size`）；Window/Canvas/输入事件的 C++26 封装为
   `libliui::core::Window`、`Canvas`、`PointerEvent`、`KeyEvent`、
-  `TouchEvent`、`TabletEvent`、`TabletPadEvent`、`DragEvent`、`TextInputEvent`、
-  `PasteEvent`、`Cursor`，
+  `TouchEvent`、`TabletEvent`、`TabletPadEvent`、`DragEvent`、
+  `DragSourceEvent`、`TextInputEvent`、`PasteEvent`、`Cursor`，
   底层仍调用 C ABI；
 - `libliui_core_window_callbacks` 的帧/关闭回调是最小公共前缀，输入/状态回调
   字段只追加在后；库根据调用方的 `struct_size` 只读取已经存在的字段，旧调用方
@@ -210,6 +210,7 @@ libliui_core_canvas_draw_icon
   数位板 `tablet`/`tablet_userdata` 再追加在触控字段之后；
   数位板 pad `tablet_pad`/`tablet_pad_userdata` 再追加其后；
   拖放 `drag`/`drag_userdata` 再追加其后；
+  拖放源 `drag_source`/`drag_source_userdata` 再追加其后；
 - `libliui_core_window_state` 以 `struct_size` 版本化；`get_state` 要求调用方
   填写 `struct_size`，state 回调在 configure/scale/有效装饰模式变化时收到
   当前快照；flags 末尾新增 `CLIENT_SIDE_DECORATIONS` 位；
@@ -218,7 +219,7 @@ libliui_core_canvas_draw_icon
   `libliui_core_text_input_event`、`libliui_core_text_input_state`、
   `libliui_core_paste_event`、`libliui_core_touch_event`、
   `libliui_core_tablet_event`、`libliui_core_tablet_pad_event`、
-  `libliui_core_drag_event` 均以
+  `libliui_core_drag_event`、`libliui_core_drag_source_event` 均以
   `struct_size` 版本化；输入事件和其字符串只在回调期间有效，指针坐标相对
   窗口内容区；公开指针事件末尾追加 `click_count`/`double_click`，旧调用方
   忽略未知尾部字段即可；指针焦点丢失时的合成 release 在末尾追加

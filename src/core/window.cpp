@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <memory>
@@ -95,6 +96,10 @@ void copy_window_callbacks(libliui_core_window_callbacks &dst,
     if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(drag_userdata)) {
         dst.drag = src->drag;
         dst.drag_userdata = src->drag_userdata;
+    }
+    if (src->struct_size >= LIBLIUI_CALLBACK_FIELD_END(drag_source_userdata)) {
+        dst.drag_source = src->drag_source;
+        dst.drag_source_userdata = src->drag_source_userdata;
     }
 }
 
@@ -191,6 +196,19 @@ std::uint32_t public_drag_type(libliui::wl::DragEvent::Type type) noexcept {
             return LIBLIUI_CORE_DRAG_DROP;
     }
     return LIBLIUI_CORE_DRAG_ENTER;
+}
+
+std::uint32_t public_drag_source_type(
+    libliui::wl::DragSourceEvent::Type type) noexcept {
+    switch (type) {
+        case libliui::wl::DragSourceEvent::Type::drop_performed:
+            return LIBLIUI_CORE_DRAG_SOURCE_DROP_PERFORMED;
+        case libliui::wl::DragSourceEvent::Type::finished:
+            return LIBLIUI_CORE_DRAG_SOURCE_FINISHED;
+        case libliui::wl::DragSourceEvent::Type::cancelled:
+            return LIBLIUI_CORE_DRAG_SOURCE_CANCELLED;
+    }
+    return LIBLIUI_CORE_DRAG_SOURCE_FINISHED;
 }
 
 std::uint32_t public_pointer_button(std::uint32_t button) noexcept {
@@ -598,6 +616,26 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     try {
                         window->callbacks.drag(window, &public_event,
                                                window->callbacks.drag_userdata);
+                    } catch (...) {
+                        // C callbacks must not propagate exceptions across the ABI.
+                    }
+                }
+                schedule_after_input(app, id);
+            },
+        .drag_source =
+            [app, id](const libliui::wl::DragSourceEvent &event) {
+                libliui_core_window *window = find_window(app, id);
+                if (window == nullptr) {
+                    return;
+                }
+                if (window->callbacks.drag_source != nullptr) {
+                    libliui_core_drag_source_event public_event{};
+                    public_event.struct_size = sizeof(public_event);
+                    public_event.type = public_drag_source_type(event.type);
+                    try {
+                        window->callbacks.drag_source(
+                            window, &public_event,
+                            window->callbacks.drag_source_userdata);
                     } catch (...) {
                         // C callbacks must not propagate exceptions across the ABI.
                     }
@@ -1368,6 +1406,65 @@ libliui_core_window_request_paste_text_primary(libliui_core_window *window) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     } catch (const std::exception &error) {
         libliui::log::error("libliui_core_window_request_paste_text_primary: {}", error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_core_window_start_drag(libliui_core_window *window,
+                               const char *mime,
+                               std::uint32_t mime_length,
+                               const char *data,
+                               std::uint32_t data_length) {
+    if (window == nullptr || window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (mime == nullptr || mime_length == 0 ||
+        (data == nullptr && data_length != 0) ||
+        std::memchr(mime, '\0', mime_length) != nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready ||
+        app->wayland == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (app->wayland->display.clipboard == nullptr ||
+        app->wayland->display.data_device_manager == nullptr ||
+        app->wayland->display.input == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (app->wayland->display.clipboard->drag_source_active()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (window->native == nullptr ||
+        app->wayland->display.input->pointer_focus() != window->native.get()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const std::uint32_t serial =
+        app->wayland->display.input->pointer_press_serial();
+    if (serial == 0) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+
+    try {
+        std::string mime_text(mime, mime_length);
+        std::string payload =
+            data != nullptr ? std::string(data, data_length) : std::string{};
+        return app->wayland->display.clipboard->start_drag(
+                   window->native.get(), window->native->surface(),
+                   std::move(mime_text), std::move(payload), serial)
+                   ? LIBLIUI_RESULT_OK
+                   : LIBLIUI_RESULT_PLATFORM;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_window_start_drag: {}", error.what());
         return LIBLIUI_RESULT_PLATFORM;
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;

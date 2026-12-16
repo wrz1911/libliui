@@ -87,6 +87,27 @@ namespace libliui::wl {
         .action = [](void *, wl_data_source *, uint32_t) {},
     };
 
+    static const wl_data_source_listener drag_source_listener{
+        .target = [](void *, wl_data_source *, const char *) {},
+        .send =
+            [](void *d, wl_data_source *, const char *, int32_t fd) {
+                self(d)->drag_source_send(fd);
+            },
+        .cancelled =
+            [](void *d, wl_data_source *source) {
+                self(d)->drag_source_cancelled(source);
+            },
+        .dnd_drop_performed =
+            [](void *d, wl_data_source *source) {
+                self(d)->drag_source_drop_performed(source);
+            },
+        .dnd_finished =
+            [](void *d, wl_data_source *source) {
+                self(d)->drag_source_finished(source);
+            },
+        .action = [](void *, wl_data_source *, uint32_t) {},
+    };
+
     static const zwp_primary_selection_device_v1_listener primary_device_listener{
         .data_offer =
             [](void *d, zwp_primary_selection_device_v1 *, zwp_primary_selection_offer_v1 *o) {
@@ -151,6 +172,11 @@ namespace libliui::wl {
         if (source_) {
             wl_data_source_destroy(source_);
         }
+        if (drag_source_) {
+            wl_data_source_destroy(drag_source_);
+        }
+        drag_source_data_.reset();
+        drag_source_owner_ = nullptr;
         for (auto &[offer, mime] : mimes_) {
             wl_data_offer_destroy(offer);
         }
@@ -406,6 +432,14 @@ namespace libliui::wl {
     }
 
     void Clipboard::detach(const SurfaceSink *sink) {
+        if (drag_source_owner_ == sink) {
+            if (drag_source_) {
+                wl_data_source_destroy(drag_source_);
+                drag_source_ = nullptr;
+            }
+            drag_source_data_.reset();
+            drag_source_owner_ = nullptr;
+        }
         if (drag_target_ == sink) {
             drag_target_ = nullptr;
             drag_surface_ = nullptr;
@@ -417,6 +451,83 @@ namespace libliui::wl {
                 incoming.target = nullptr;
                 incoming.done = {};
             }
+        }
+    }
+
+    bool Clipboard::start_drag(SurfaceSink *owner, wl_surface *surface,
+                               std::string mime, std::string data,
+                               uint32_t serial) {
+        if (!device_ || !display_.data_device_manager || owner == nullptr ||
+            surface == nullptr || mime.empty() || serial == 0 ||
+            drag_source_ != nullptr || mime.find('\0') != std::string::npos) {
+            return false;
+        }
+        drag_source_ = wl_data_device_manager_create_data_source(
+            display_.data_device_manager);
+        if (drag_source_ == nullptr) {
+            return false;
+        }
+        wl_data_source_add_listener(drag_source_, &drag_source_listener, this);
+        drag_source_data_ =
+            std::make_shared<const std::string>(std::move(data));
+        drag_source_owner_ = owner;
+        wl_data_source_offer(drag_source_, mime.c_str());
+        if (wl_proxy_get_version(reinterpret_cast<wl_proxy *>(drag_source_)) >= 3) {
+            wl_data_source_set_actions(
+                drag_source_, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+        }
+        wl_data_device_start_drag(device_, drag_source_, surface, nullptr,
+                                  serial);
+        if (wl_display_flush(display_.display) < 0 && errno != EAGAIN) {
+            drag_source_cancelled(drag_source_);
+            return false;
+        }
+        return true;
+    }
+
+    void Clipboard::drag_source_send(int fd) {
+        start_send(fd, drag_source_data_);
+    }
+
+    void Clipboard::drag_source_cancelled(wl_data_source *source) {
+        if (source == nullptr || source != drag_source_) {
+            return;
+        }
+        SurfaceSink *owner = drag_source_owner_;
+        wl_data_source_destroy(source);
+        drag_source_ = nullptr;
+        drag_source_data_.reset();
+        drag_source_owner_ = nullptr;
+        if (owner != nullptr) {
+            DragSourceEvent event;
+            event.type = DragSourceEvent::Type::cancelled;
+            owner->on_drag_source(event);
+        }
+    }
+
+    void Clipboard::drag_source_drop_performed(wl_data_source *source) {
+        if (source == nullptr || source != drag_source_ ||
+            drag_source_owner_ == nullptr) {
+            return;
+        }
+        DragSourceEvent event;
+        event.type = DragSourceEvent::Type::drop_performed;
+        drag_source_owner_->on_drag_source(event);
+    }
+
+    void Clipboard::drag_source_finished(wl_data_source *source) {
+        if (source == nullptr || source != drag_source_) {
+            return;
+        }
+        SurfaceSink *owner = drag_source_owner_;
+        wl_data_source_destroy(source);
+        drag_source_ = nullptr;
+        drag_source_data_.reset();
+        drag_source_owner_ = nullptr;
+        if (owner != nullptr) {
+            DragSourceEvent event;
+            event.type = DragSourceEvent::Type::finished;
+            owner->on_drag_source(event);
         }
     }
 

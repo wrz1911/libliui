@@ -722,6 +722,14 @@
   line" 只写第一行 10 个盒；桥接另验证空盒字符的 GetCharacterExtents/
   GetRangeExtents 返回空而不是回退到整块近似。预编辑几何仍待补。CTest 仍
   dev 17 项、static 19 项。
+- 2026-12-17：拖放源（start_drag）：Input 单独记录指针按压 serial（不取
+  可能被键盘覆盖的通用 serial）；窗口 `start_drag` 校验指针焦点、当前按压、
+  MIME 与已有源，创建单 MIME wl_data_source 并启动；数据源 send 复用异步
+  写管道，cancelled/drop_performed/finished 经 SurfaceSink 转公开 C/C++
+  `drag_source` 回调；origin surface 销毁销毁数据源并取消会话。公开
+  `start_drag` 函数、回调字段、ABI 符号/头快照更新；`core.input_wayland`
+  注入源回调并验证无按压时 start_drag 返回 INVALID_STATE，KWin 虚拟会话
+  通过。真实 DnD 源/目标端到端仍未验证。CTest 仍 dev 17 项、static 19 项。
 - 2026-12-17：拖放接收：Clipboard 的 data_device 拖放目标按 surface 路由到
   `SurfaceSink`；窗口接受 MIME 优先级为 text/uri-list 再文本，enter/motion
   带坐标/serial/MIME，drop 异步读 payload 并 finish；surface 销毁调用
@@ -1041,6 +1049,14 @@
     [GHOST Wayland](https://projects.blender.org/angavrilov/blender/blame/commit/f1d191120f4f1d762369b19bdbf8d9be29000d77/intern/ghost/intern/GHOST_SystemWayland.cpp#3)。
     本项目沿用现有 Clipboard 的 accept/finish 实现，并在 surface 销毁时
     detach 取消未完成的 drop 交付。
+- 补充（Round 80，DnD 源经验）：
+  - Wayland `wl_data_device.start_drag` 要求 origin surface 上匹配的隐式
+    grab serial；source 被销毁会取消拖放会话：
+    [Wayland protocol appendix](https://wayland.freedesktop.org/docs/html/apa.html#4)。
+    KWin 在 start_drag 被拒绝时会补发 `wl_data_source.cancelled`：
+    [KWin patch](https://sources.debian.org/patches/kwin/4:6.3.6-1/upstream_48ddfb59_wayland-Send-wl-data-source-cancelled-if-wl-data-device-start-drag-is-rejected.patch/)。因此
+    本项目单独保存指针按压 serial，校验指针焦点，并处理
+    cancelled/drop_performed/finished 与源销毁清理。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -164,6 +164,16 @@ struct DragEvent {
     std::string_view text;
 };
 
+enum class DragSourceEventType : std::uint32_t {
+    drop_performed = LIBLIUI_CORE_DRAG_SOURCE_DROP_PERFORMED,
+    finished = LIBLIUI_CORE_DRAG_SOURCE_FINISHED,
+    cancelled = LIBLIUI_CORE_DRAG_SOURCE_CANCELLED,
+};
+
+struct DragSourceEvent {
+    DragSourceEventType type = DragSourceEventType::finished;
+};
+
 struct KeyEvent {
     std::uint32_t keysym = 0;
     std::uint32_t mods = 0;

@@ -157,6 +157,7 @@ namespace libliui::wl {
             return false;
         }
         virtual void on_drag(const DragEvent &) {}
+        virtual void on_drag_source(const DragSourceEvent &) {}
         virtual void on_key(const KeyEvent &) {}
         virtual void on_keyboard_focus(bool) {}
         virtual void on_text_input(const TextInputEvent &) {}
@@ -182,6 +183,11 @@ namespace libliui::wl {
         }
         uint32_t mods() const {
             return mods_;
+        }
+        // Serial of the pointer button press that currently holds the implicit
+        // grab, or 0 when no button is pressed.
+        uint32_t pointer_press_serial() const {
+            return pressed_buttons_.empty() ? 0 : pointer_press_serial_;
         }
 
         // Listener plumbing (called from the C callbacks).
@@ -291,6 +297,7 @@ namespace libliui::wl {
         SurfaceSink *pointer_focus_ = nullptr;
         SurfaceSink *key_focus_ = nullptr;
         uint32_t enter_serial_ = 0, serial_ = 0;
+        uint32_t pointer_press_serial_ = 0;
         Cursor cursor_ = Cursor::arrow;
         float px_ = 0, py_ = 0;
         uint32_t pointer_time_ = 0;
