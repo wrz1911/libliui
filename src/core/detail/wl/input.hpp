@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "wl/protocols.hpp"
 
@@ -49,6 +50,7 @@ namespace libliui::wl {
         float dx = 0, dy = 0; // scroll distance in logical pixels
         bool wheel = false;   // mouse wheel notches rather than touchpad motion
         bool stop = false;    // touchpad fingers lifted
+        bool cancelled = false; // synthetic release when pointer focus was lost
     };
 
     struct KeyEvent {
@@ -157,6 +159,8 @@ namespace libliui::wl {
         uint32_t enter_serial_ = 0, serial_ = 0;
         Cursor cursor_ = Cursor::arrow;
         float px_ = 0, py_ = 0;
+        uint32_t pointer_time_ = 0;
+        std::vector<uint32_t> pressed_buttons_;
         std::array<float, 2> axis_{};
         std::array<int, 2> axis120_{};
         std::array<int, 2> axis_discrete_{};

@@ -4,6 +4,8 @@
 
 #include "wl/input.hpp"
 
+#include <algorithm>
+
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -191,6 +193,7 @@ namespace libliui::wl {
 
     void Input::detach(const SurfaceSink *s) {
         if (pointer_focus_ == s) {
+            pressed_buttons_.clear();
             pointer_focus_ = nullptr;
         }
         if (key_focus_ == s) {
@@ -294,12 +297,21 @@ namespace libliui::wl {
 
     void Input::pointer_leave(wl_surface *) {
         if (pointer_focus_) {
+            for (const uint32_t button : pressed_buttons_) {
+                pointer_focus_->on_pointer({.type = PointerEvent::release, .x = px_, .y = py_,
+                                            .button = button, .time = pointer_time_,
+                                            .cancelled = true});
+            }
+        }
+        pressed_buttons_.clear();
+        if (pointer_focus_) {
             pointer_focus_->on_pointer({.type = PointerEvent::leave, .x = px_, .y = py_});
         }
         pointer_focus_ = nullptr;
     }
 
     void Input::pointer_motion(uint32_t time, float x, float y) {
+        pointer_time_ = time;
         px_ = x, py_ = y;
         if (pointer_focus_) {
             pointer_focus_->on_pointer({.type = PointerEvent::motion, .x = x, .y = y, .time = time});
@@ -307,7 +319,14 @@ namespace libliui::wl {
     }
 
     void Input::pointer_button(uint32_t serial, uint32_t time, uint32_t button, bool pressed) {
-        serial_ = serial;
+        serial_ = serial, pointer_time_ = time;
+        if (pressed) {
+            if (pointer_focus_ && std::ranges::find(pressed_buttons_, button) == pressed_buttons_.end()) {
+                pressed_buttons_.push_back(button);
+            }
+        } else {
+            std::erase(pressed_buttons_, button);
+        }
         if (pointer_focus_) {
             pointer_focus_->on_pointer({.type = pressed ? PointerEvent::press : PointerEvent::release, .x = px_, .y = py_, .button = button, .serial = serial, .time = time});
         }

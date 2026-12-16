@@ -57,7 +57,10 @@
 ## 3. 输入状态
 
 - [x] 拖拽阈值：按下后最大位移超过 6 逻辑像素视为拖拽，释放不合成 clicked；
-- [ ] 指针捕获、跨窗口/越界拖拽与取消语义；
+- [x] 指针焦点丢失取消：Input 跟踪按下按钮，`pointer_leave` 时为每个仍按下的
+  按钮合成 release 并标记 `cancelled`；公开 C/C++ 指针事件透传；
+- [ ] 显式指针捕获与跨窗口/越界拖拽（Wayland 无显式 grab，受 compositor
+  隐式收集行为约束）；
 - [ ] 触控、数位板/tablet、拖放、主选区；
 - [x] click count 暴露到公共输入事件：`libliui_core_pointer_event` 与 C++
   `PointerEvent` 追加 `click_count`（左键连续按下 1–4）和 `double_click`；

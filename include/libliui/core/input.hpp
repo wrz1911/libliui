@@ -58,6 +58,7 @@ struct PointerEvent {
     bool stop = false;
     std::uint32_t click_count = 0;
     bool double_click = false;
+    bool cancelled = false; // synthetic release after pointer focus loss
 };
 
 struct KeyEvent {

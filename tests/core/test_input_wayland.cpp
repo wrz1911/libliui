@@ -150,6 +150,20 @@ void LIBLIUI_CALL inject_events(void *userdata) {
         context->cursor_invalid_code = invalid_cursor ? 0 : static_cast<int>(invalid_cursor.error().code);
         context->paste_requested = context->cpp_window->request_paste_text().has_value() ? 1 : 0;
     }
+
+    // A compositor may send wl_pointer.leave while buttons are still held.
+    // Input must synthesize cancellable releases so clients clear pressed state.
+    if (context->application != nullptr && context->application->wayland != nullptr &&
+        context->window != nullptr && context->window->native != nullptr) {
+        libliui::wl::Input &input = *context->application->wayland->display.input;
+        wl_surface *surface = context->window->native->surface();
+        input.pointer_enter(500, surface, margin + 150.0f, margin + 90.0f);
+        input.pointer_button(501, 2200, BTN_LEFT, true);
+        input.pointer_motion(2201, margin + 180.0f, margin + 95.0f);
+        input.pointer_leave(surface);
+        input.pointer_enter(502, surface, margin + 10.0f, margin + 10.0f);
+        input.pointer_leave(surface);
+    }
 }
 
 bool contains_pointer(const Captured &captured, PointerEventType type, PointerButton button, float x, float y) {
@@ -286,10 +300,15 @@ int main(int argc, char **argv) {
             non_press_clean = false;
         }
     }
-    const std::vector<std::uint32_t> expected_press_counts{1, 2, 3, 4, 1, 1};
+    const std::vector<std::uint32_t> expected_press_counts{1, 2, 3, 4, 1, 1, 1};
     CHECK(press_counts == expected_press_counts);
     CHECK(saw_double_click);
     CHECK(non_press_clean);
+    const auto cancelled_releases = std::ranges::count_if(captured.pointers, [](const PointerEvent &event) {
+        return event.type == PointerEventType::release && event.button == PointerButton::left &&
+               event.cancelled;
+    });
+    CHECK(cancelled_releases == 1);
     CHECK(context.text_input_result == 1);
     CHECK(context.cursor_valid == 1);
     CHECK(context.cursor_invalid_code == LIBLIUI_RESULT_INVALID_ARGUMENT);

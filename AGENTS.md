@@ -322,6 +322,14 @@
   新增 core.canvas_wayland：KWin 会话中在公开窗口帧回调内调用全部新接口并
   断言错误码。ABI 基线/ABI 文档同步。ctest 12 项、static 14 项全通过；
   KWin --require-wayland 下 core.canvas_wayland 退出码 0。
+- 2026-12-16：指针焦点丢失取消：wl::Input 跟踪按下按钮，pointer_leave 先为
+  每个按下按钮合成 release（cancelled=true）再发 leave；detach 清理按下列表；
+  公开 libliui_core_pointer_event 与 C++ PointerEvent 末尾追加 cancelled。
+  调研结论：Wayland 可能在按钮仍按下时发送 leave（隐式 grab 可能失效），
+  GTK3 在 pointer_handle_leave 中为按下按钮合成 release 以清理活动状态；
+  来源 https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9956.patch 。
+  core.input_wayland 通过真实 Input 入口验证一次取消 release 且空按钮 leave
+  不新增取消；KWin --require-wayland 退出码 0。ctest 12/12。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

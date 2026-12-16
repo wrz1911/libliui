@@ -74,6 +74,12 @@ typedef struct libliui_core_pointer_event {
      */
     uint32_t click_count;
     bool double_click;    /* true when a press event's click_count is at least 2 */
+    /*
+     * Set on synthetic release events generated when pointer focus is lost
+     * while buttons are pressed. Clear pressed state and cancel drags; normal
+     * events report false.
+     */
+    bool cancelled;
 } libliui_core_pointer_event;
 
 /*

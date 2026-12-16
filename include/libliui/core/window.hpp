@@ -305,6 +305,7 @@ private:
             e.stop = event->stop;
             e.click_count = event->click_count;
             e.double_click = event->double_click;
+            e.cancelled = event->cancelled;
             state->callbacks.pointer(e);
         } catch (...) {
             // A C++ callback must not throw across the C ABI.

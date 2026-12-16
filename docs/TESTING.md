@@ -97,7 +97,9 @@
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
   兼容、公开指针 click_count/double_click 序列、`set_text_input`、cursor API
-  和异步 paste；无 Wayland 会话时打印 SKIP 并返回成功，带
+  和异步 paste；通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成
+  的 release 带 `cancelled` 且空按钮 leave 不产生额外取消；无 Wayland 会话时
+  打印 SKIP 并返回成功，带
   `--require-wayland` 时必须真实运行；
 - `core.system_appearance`：调用 XDG portal Settings 读取 reduced-motion 与
   contrast；无 portal 时打印 SKIP 并成功返回，带 `--require-portal` 时要求

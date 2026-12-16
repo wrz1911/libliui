@@ -260,6 +260,7 @@ libliui::wl::Window::Callbacks window_callbacks(libliui_core_application *app, s
                     public_event.time = event.time;
                     public_event.wheel = event.wheel;
                     public_event.stop = event.stop;
+                    public_event.cancelled = event.cancelled;
                     if (event.type == libliui::wl::PointerEvent::press) {
                         if (event.button == BTN_LEFT) {
                             constexpr std::uint32_t click_interval_ms = 400;

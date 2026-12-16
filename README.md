@@ -56,7 +56,8 @@
   带帧回调和关闭回调；
 - Input：指针、键盘、焦点、text-input-v3 IME 回调；`set_text_input` 设置
   光标/周围文本状态；`set_cursor`；copy text 与异步 request paste text。
-  事件及其字符串只在回调期间有效，指针坐标为窗口内容逻辑坐标；
+  指针焦点丢失时会合成带 `cancelled` 的 release；事件及其字符串只在回调
+  期间有效，指针坐标为窗口内容逻辑坐标；
 - Canvas：在帧回调内有效的 `get_size`、`fill_rect`/`stroke_rect`/
   `fill_rect_gradient`、`draw_hairline`/`draw_arc`、`draw_text`/
   `measure_text`、`draw_icon`、`push_clip`/`pop_clip`；
