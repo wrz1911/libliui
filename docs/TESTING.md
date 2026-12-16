@@ -290,6 +290,8 @@
   临时前缀后的外部 CMake 消费项目；
 - 可选 image 模块用 `--preset image`（36 项）或 `--preset image-static`
   （53 项，含 image 共享/静态与静态消费测试）；详见第 22 节；
+- 可选 net 模块用 `--preset net`（35 项）或 `--preset net-static`
+  （51 项，含 net 共享/静态与静态消费测试）；详见第 23 节；
 - 导出符号通过链接器版本脚本限制为 `libliui_core_*`/`libliui_ui_*`，并由
   `core.abi_symbols`/`ui.abi_symbols` 自动对比基线；公共 C 头声明与结构体
   布局由 `core.abi_headers`/`ui.abi_headers` 对比。
@@ -721,3 +723,24 @@ ctest --preset image-static       # 53/53
   `image.abi_headers`：用 libclang 快照 `include/libliui/image/*.h`；
 - 依赖系统 libpng（动态链接）；`LIBLIUI_BUILD_IMAGE` 默认关闭，普通 dev/static
   测试计数不受影响。
+
+## 23. 可选 HTTP 网络模块（2026-12-17）
+
+```sh
+cmake --preset net
+cmake --build --preset net
+ctest --preset net                # 35/35
+
+cmake --preset net-static
+cmake --build --preset net-static
+ctest --preset net-static         # 51/51
+```
+
+- `net.http`/`net.static_http`：测试进程内创建 loopback TCP server，验证
+  C++ `perform`/`get`/`post`、C ABI `libliui_net_http_perform` 的 GET、
+  状态码 200、响应 headers/body、响应销毁与空 URL 错误；
+- `net.abi_symbols`：精确比较 `libliui_net` 的 C 导出符号；
+  `net.abi_headers`：用 libclang 快照 `include/libliui/net/*.h`；
+- 依赖系统 libcurl（动态链接），每个请求使用独立 easy handle，全局初始化和
+  `CURLOPT_NOSIGNAL` 按 libcurl 线程安全要求处理；`LIBLIUI_BUILD_NET` 默认
+  关闭，普通 dev/static 测试计数不受影响。

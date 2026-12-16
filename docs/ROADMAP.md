@@ -277,6 +277,8 @@
 - 从 Lyren 提取 image/icons、媒体解码、音频输出、播放器、网络/provider 等；
 - [x] 首个子模块 `libliui_image`（PNG）独立 target，支持共享/静态、C ABI/
   C++26 封装、ABI 基线与来源/许可证登记；
+- [x] 可选网络模块 `libliui_net`：同步 HTTP(S)、C ABI/C++26 封装、共享/
+  静态 target、libcurl 依赖与 ABI/本地回环测试；
 - 从一开始按模块开关构建，核对许可证、第三方依赖和来源；
 - 保持 Lyren 作为参考实现或一个消费者；
 - 所有媒体模块默认关闭，GUI core/ui 不依赖它们。

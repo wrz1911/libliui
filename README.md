@@ -42,7 +42,7 @@
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*` 与 `image.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image（PNG 已提供）、icons、media、player、network 等，可按需编译 |
+| 可选模块 | image（PNG）、net（同步 HTTP(S)）已提供；icons、media、player 等可按需编译 |
 | 许可证 | MIT，见 [`LICENSE`](LICENSE) |
 
 ## 当前实现（0.1.0）
@@ -126,6 +126,8 @@
   `measure_checkbox`/`draw_checkbox`，支持 label、checked、check 图标与状态；
 - 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
+- 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、
+  独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
 - 尚未完成：`libliui_ui` 其余控件公开 API/ABI、
   可选模块、Windows。
 
@@ -285,6 +287,18 @@ ctest --preset image
 cmake --preset image-static
 cmake --build --preset image-static
 ctest --preset image-static
+```
+
+可选同步 HTTP 网络模块（默认关闭；`net-static` 同时检验共享/静态归档）：
+
+```sh
+cmake --preset net
+cmake --build --preset net
+ctest --preset net
+
+cmake --preset net-static
+cmake --build --preset net-static
+ctest --preset net-static
 ```
 
 运行时缩放集成测试（KWin 虚拟输出 + 外部 `kscreen-doctor`，不注册进 CTest）：

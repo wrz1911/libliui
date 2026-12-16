@@ -802,6 +802,15 @@
   图标、可选 label、checked、hover/pressed/focus/disabled、28px 默认高度；
   扩展 `ui.button_wayland` 的 measure/draw 与非法高度覆盖，更新 UI ABI
   符号/头快照。CTest 计数不变：dev 32、static 47、image 36、image-static 53。
+- 2026-12-17：可选 net 模块（同步 HTTP(S)）：新增 `LIBLIUI_BUILD_NET`
+  （默认关闭）与独立 `libliui_net`/`libliui_net_static` target，公开
+  `include/libliui/net/http.h`/`http.hpp`；基于系统 libcurl easy API，
+  C ABI 提供 perform/response_destroy/result_message，C++26
+  Request/Response/perform/get/post；仅允许 http,https，method 默认 GET，
+  headers 换行分隔，timeout 默认 30s，返回状态码/头/体；每个请求独立 handle、
+  `curl_global_init` 通过 once 保护并设 `CURLOPT_NOSIGNAL`；新增
+  `net`/`net-static` 预设、loopback HTTP 测试与 `net.abi_*`；记录 libcurl
+  许可。CTest：net 35、net-static 51；base dev/static 不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1287,6 +1296,16 @@
   - 与 Chip 一样，Checkbox 的成功测量/绘制并入 `ui.button_wayland`，在 KWin
     虚拟会话 `--require-wayland` 验证，避免为依赖 Canvas 的控件制造无意义
     的纯参数测试。
+- 补充（Round 94，可选 net 模块经验）：
+  - libcurl 的 easy handle 不能跨线程共享，单个 handle 只在一个线程使用；
+    因此本模块每次请求独立 `curl_easy_init`，全局只通过 `std::once_flag`
+    调一次 `curl_global_init`，并设置 `CURLOPT_NOSIGNAL`。来源：
+    [libcurl thread safety](https://curl.se/libcurl/c/libcurl-thread.html)。
+  - 网络模块不属于 core/ui，使用自己的 `libliui_net_result_message` 与
+    `Error` 类型，不链接 `libliui_core`/`libliui_ui`；响应 buffer 由模块
+    malloc，必须经 `libliui_net_response_destroy` 释放。libcurl 使用 curl
+    许可证（[curl copyright](https://curl.se/docs/copyright.html)），保持
+    系统动态链接并登记副本。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

@@ -57,6 +57,33 @@
         "LIBLIUI_BUILD_IMAGE": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
+    },
+    {
+      "name": "net",
+      "displayName": "libliui development with optional HTTP network module (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-net",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_NET": "ON"
+      }
+    },
+    {
+      "name": "net-static",
+      "displayName": "libliui development with HTTP network module and optional static archives (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-net-static",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_NET": "ON",
+        "LIBLIUI_BUILD_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -75,6 +102,14 @@
     {
       "name": "image-static",
       "configurePreset": "image-static"
+    },
+    {
+      "name": "net",
+      "configurePreset": "net"
+    },
+    {
+      "name": "net-static",
+      "configurePreset": "net-static"
     }
   ],
   "testPresets": [
@@ -102,6 +137,20 @@
     {
       "name": "image-static",
       "configurePreset": "image-static",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "net",
+      "configurePreset": "net",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "net-static",
+      "configurePreset": "net-static",
       "output": {
         "outputOnFailure": true
       }

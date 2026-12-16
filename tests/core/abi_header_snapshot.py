@@ -24,7 +24,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--clang", default="clang")
     parser.add_argument("--surface", default="core",
-                        choices=["core", "ui", "image"],
+                        choices=["core", "ui", "image", "net"],
                         help="public include surface to snapshot")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", type=Path, help="write the snapshot to this path")
@@ -74,7 +74,7 @@ def main() -> int:
         ):
             name, value = match.group(1), match.group(2)
             if name in {"LIBLIUI_API", "LIBLIUI_CALL", "LIBLIUI_UI_API",
-                        "LIBLIUI_IMAGE_API"}:
+                        "LIBLIUI_IMAGE_API", "LIBLIUI_NET_API"}:
                 continue
             found.append((name, " ".join(value.split())))
         macros[relative] = sorted(found)

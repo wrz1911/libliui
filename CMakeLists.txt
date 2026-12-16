@@ -56,6 +56,7 @@ endif()
 
 option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" OFF)
 option(LIBLIUI_BUILD_IMAGE "Build the optional PNG image module" OFF)
+option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -84,6 +85,9 @@ pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(VULKAN REQUIRED IMPORTED_TARGET vulkan)
 if(LIBLIUI_BUILD_IMAGE)
     pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng>=1.6)
+endif()
+if(LIBLIUI_BUILD_NET)
+    pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl>=8.0)
 endif()
 
 include(cmake/WaylandProtocols.cmake)
@@ -458,6 +462,49 @@ if(LIBLIUI_BUILD_IMAGE)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_NET)
+    add_library(libliui_net SHARED src/net/http.cpp)
+    add_library(libliui::net ALIAS libliui_net)
+    set_target_properties(libliui_net PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME net
+        OUTPUT_NAME libliui_net
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_net PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_net PRIVATE LIBLIUI_NET_BUILD=1)
+    target_include_directories(libliui_net
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_net PRIVATE
+        PkgConfig::CURL Threads::Threads)
+    target_link_options(libliui_net PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/net/libliui_net.map")
+    set_property(TARGET libliui_net APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/net/libliui_net.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_net_static STATIC src/net/http.cpp)
+        add_library(libliui::net_static ALIAS libliui_net_static)
+        set_target_properties(libliui_net_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME net_static
+            OUTPUT_NAME libliui_net
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_net_static PUBLIC cxx_std_26)
+        target_compile_definitions(libliui_net_static PRIVATE LIBLIUI_NET_BUILD=1)
+        target_include_directories(libliui_net_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_net_static
+            PUBLIC PkgConfig::CURL Threads::Threads)
+    endif()
+endif()
+
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
     libliui_ui_internal libliui_ui_atspi Threads::Threads)
@@ -481,6 +528,12 @@ if(LIBLIUI_BUILD_IMAGE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)
     if(LIBLIUI_BUILD_STATIC)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image_static)
+    endif()
+endif()
+if(LIBLIUI_BUILD_NET)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_net)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS libliui_net_static)
     endif()
 endif()
 if(LIBLIUI_BUILD_STATIC)
@@ -548,6 +601,16 @@ if(LIBLIUI_BUILD_IMAGE)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_image_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_image_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_image_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_NET)
+    configure_file(cmake/libliui_net.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_net.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_net.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_net_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_net_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_net_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()

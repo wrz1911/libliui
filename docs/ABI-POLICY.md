@@ -23,10 +23,13 @@ include/libliui/ui/*.h        UI 层稳定 C ABI
 include/libliui/ui/*.hpp      UI 层 C++26 封装
 include/libliui/image/*.h     可选 image 模块稳定 C ABI
 include/libliui/image/*.hpp   可选 image 模块 C++26 封装
+include/libliui/net/*.h       可选 net 模块稳定 C ABI
+include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 ```
 
-`libliui_core`、`libliui_ui` 与可选 `libliui_image` 的 C ABI 前缀分别为
-`libliui_core_`、`libliui_ui_` 和 `libliui_image_`；共享基础类型使用
+`libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net` 的 C ABI
+前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_` 和
+`libliui_net_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
 
 ## 2. C ABI 对象与调用方式
@@ -193,7 +196,7 @@ libliui_core_canvas_draw_icon
 ```
 
 - Linux 共享库使用版本脚本只导出各自前缀符号
-  （`libliui_core_*`/`libliui_ui_*`/`libliui_image_*`）；
+  （`libliui_core_*`/`libliui_ui_*`/`libliui_image_*`/`libliui_net_*`）；
 - `core.abi_symbols` 将共享库动态导出符号与
   [`tests/core/expected_core_abi.txt`](../tests/core/expected_core_abi.txt)
   排序基线精确比较；增删公共符号必须同步更新该基线并在本文件登记；
@@ -211,6 +214,10 @@ libliui_core_canvas_draw_icon
   `image.abi_symbols`/`image.abi_headers` 分别比较
   [`tests/image/expected_image_abi.txt`](../tests/image/expected_image_abi.txt)
   与 [`tests/image/expected_image_abi_headers.txt`](../tests/image/expected_image_abi_headers.txt)；
+- `libliui_net` 使用同样的版本脚本规则只导出 `libliui_net_*`；
+  `net.abi_symbols`/`net.abi_headers` 分别比较
+  [`tests/net/expected_net_abi.txt`](../tests/net/expected_net_abi.txt)
+  与 [`tests/net/expected_net_abi_headers.txt`](../tests/net/expected_net_abi_headers.txt)；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
@@ -225,7 +232,8 @@ libliui_core_canvas_draw_icon
   `libliui::image::Image`；还有 `TextMetrics`、`ButtonDesc`、`ButtonKind`、
   `ButtonState`、`ButtonSize`、`ToggleDesc`、`ToggleState`、`ToggleSize`、
   `SliderDesc`、`SliderState`、`SliderSize`、`ChipDesc`、`ChipState` 与
-  `ChipSize`、`CheckboxDesc`、`CheckboxState` 与 `CheckboxSize`；
+  `ChipSize`、`CheckboxDesc`、`CheckboxState`、`CheckboxSize`，以及可选
+  net 的 `Request`/`Response`；
   底层仍调用 C ABI；
 - `libliui_image_buffer` 以 `struct_size` 版本化；`libliui_image` 为不透明
   move-only 句柄，编码 buffer 由 `libliui_image_buffer_destroy` 释放；
@@ -244,6 +252,9 @@ libliui_core_canvas_draw_icon
   持有的 UTF-8 指针与长度，selected/state 分开；Chip 只做测量/绘制；
 - `libliui_ui_checkbox_desc` 以 `struct_size` 版本化；label 使用调用方持有
   的 UTF-8 指针与长度，checked/state 分开；Checkbox 只做测量/绘制；
+- `libliui_net_request`/`libliui_net_response` 以 `struct_size` 版本化；
+  响应的 body/headers 由模块分配，必须以
+  `libliui_net_response_destroy` 释放；模块只允许 `http,https`；
 - `libliui_ui_layout_item`、flow/grid options、breakpoints 与 layout result
   使用 `struct_size` 版本化；flow/grid 结果由调用方提供的矩形数组承载，
   非法容量/枚举/指针返回 `LIBLIUI_RESULT_INVALID_ARGUMENT`；

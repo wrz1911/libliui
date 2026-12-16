@@ -2,6 +2,8 @@ build/
 build-static/
 build-image/
 build-image-static/
+build-net/
+build-net-static/
 cmake-build-*/
 compile_commands.json
 .cache/

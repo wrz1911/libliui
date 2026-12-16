@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_net_static
+Description: libliui optional HTTP network static archive (system libraries remain dynamic)
+Version: @PROJECT_VERSION@
+Requires: libcurl
+Libs: ${libdir}/liblibliui_net.a -pthread -lstdc++ -lm
+Cflags: -I${includedir}

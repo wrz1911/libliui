@@ -12,8 +12,10 @@
   `liblibliui_ui.a`，并依赖 `liblibliui_core.a`；
 - 可选 `libliui_image` 的 PNG C ABI/C++26 封装打进
   `liblibliui_image.a`，不依赖 core/ui，系统 libpng 保持动态；
+- 可选 `libliui_net` 的 HTTP C ABI/C++26 封装打进 `liblibliui_net.a`，
+  不依赖 core/ui，系统 libcurl 保持动态；
 - libsystemd、Wayland、xkbcommon、FreeType、HarfBuzz、Fontconfig、
-  libunibreak、ICU、libpng、Vulkan loader、libstdc++ 和 glibc 仍在运行时
+  libunibreak、ICU、libpng、libcurl、Vulkan loader、libstdc++ 和 glibc 仍在运行时
   使用系统版本；
 - 不把 glibc、libsystemd、Vulkan loader 等系统依赖静态合入最终程序。
 
@@ -76,6 +78,14 @@ add_executable(app main.c)
 target_link_libraries(app PRIVATE libliui::image_static)
 ```
 
+可选网络模块使用 `libliui::net_static`，其链接接口带上 libcurl 与 Threads：
+
+```cmake
+find_package(libliui REQUIRED)
+add_executable(app main.c)
+target_link_libraries(app PRIVATE libliui::net_static)
+```
+
 `libliuiConfig.cmake` 会在静态 target 存在时通过 pkg-config 重新寻找系统
 依赖，并经 `find_dependency` 查找 Threads 与 ICU。静态 target 的链接接口已经带上
 C/C++ 语言信息，消费者启用 CXX 语言后 CMake 会为 C 目标选择 C++ 链接器。
@@ -104,6 +114,7 @@ pkg-config --cflags --libs libliui_core
 pkg-config --cflags --libs libliui_core_static
 pkg-config --cflags --libs libliui_ui_static
 pkg-config --cflags --libs libliui_image_static
+pkg-config --cflags --libs libliui_net_static
 ```
 
 `libliui_core_static.pc` 会把 `${libdir}/liblibliui_core.a`、系统依赖以及
@@ -123,6 +134,7 @@ C 调用方需要的 C++ 运行时参数放入链接命令行，因此 `CC` 也�
 | libfribidi | LGPL-2.1-or-later；**保持动态** |
 | ICU（libicuuc/libicui18n） | Unicode-3.0；系统动态链接 |
 | libpng（可选 `libliui_image`） | libpng-2.0；系统动态链接，许可证副本见 `licenses/libpng-2.0.txt` |
+| libcurl（可选 `libliui_net`） | curl；系统动态链接，许可证副本见 `licenses/curl.txt` |
 | libsystemd、glibc | LGPL 体系；**保持动态** |
 | Vulkan loader | 保持动态；运行时仍需要加载 Vulkan ICD |
 | FreeType、Fontconfig、HarfBuzz、xkbcommon、Wayland | 默认跟随系统动态链接；许可证允许静态时应逐项保留通知 |
@@ -139,9 +151,10 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
 - 公共 `libliui_core` 与 `libliui_ui` 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox 子集提供静态归档；内部
   `libliui_ui_internal` 不安装；
 - `libliui_image` 也提供静态归档 `libliui_image_static`，只包含模块自身对象；
+- `libliui_net` 也提供静态归档 `libliui_net_static`，只包含模块自身对象；
 - 公共 `libliui_ui` 的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox 子集已提供 `libliui_ui_static`；后续 UI
   控件 API 扩展时沿用同一模式；
-- 图片模块已声明支持静态；图标、媒体、网络等其他可选模块分别声明是否支持
+- 图片和网络模块已声明支持静态；图标、媒体等其他可选模块分别声明是否支持
   静态，不要求全部支持；
 - 带 GPL、专有编解码器或系统服务依赖的模块不应静态并入核心归档；
 - 可选模块不能各自嵌入一份 `libliui_core` 实现。
@@ -168,6 +181,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   静态构建配置测试为 47/47；
 - `image.static_c`/`image.static_cpp` 链接 `libliui_image_static`；开启
   `LIBLIUI_BUILD_IMAGE` 后 `image-static` 预设通过 53/53 测试；
+- `net.static_http` 链接 `libliui_net_static`；开启 `LIBLIUI_BUILD_NET` 后
+  `net` 预设通过 35/35、`net-static` 预设通过 51/51 测试；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
@@ -185,7 +200,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 不支持完全静态可执行文件；
 - 纯 C 且不启用 C++ 链接器的 CMake 工程需要额外配置，见第 3 节；
 - 静态归档不支持“升级共享库即生效”，需要重新链接；
-- 公开 UI 完整控件层和除 `libliui_image` 外的可选模块的静态 target 尚未建立；
+- 公开 UI 完整控件层和除 `libliui_image`/`libliui_net` 外的可选模块的静态
+  target 尚未建立；
   当前 `libliui_ui_static` 只包含已公开的本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox API。
 
 ## 参考

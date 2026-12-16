@@ -20,6 +20,7 @@
 | 目标 | 内容 | 依赖/说明 |
 |---|---|---|
 | `libliui_image` | 图片解码/编码（当前 PNG；JPEG/WebP/GIF 待后续） | 独立 libpng 依赖；core/ui 不依赖；支持静态归档 |
+| `libliui_net` | 同步 HTTP(S) 基础（当前 libcurl easy API） | 独立 libcurl 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_icons` | SVG 图标栅格化 | 需要 nanosvg 或替代实现；可关闭 |
 | `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |
 | `libliui_media_core` | 媒体数据类型、播放状态基础 | 可选媒体模块的公共底层 |
@@ -43,6 +44,7 @@ option(LIBLIUI_BUILD_UI "Build the immediate-mode UI layer" ON)
 option(LIBLIUI_BUILD_STATIC "Build optional static libliui_core archive" OFF)
 
 option(LIBLIUI_BUILD_IMAGE "Build optional PNG image module" OFF)
+option(LIBLIUI_BUILD_NET "Build optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_ICONS "Build optional icon support" OFF)
 option(LIBLIUI_BUILD_PORTAL "Build optional Linux portal integration" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
@@ -56,6 +58,8 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
 | `gui` | `libliui_core` + `libliui_ui` |
 | `image` | `libliui_core` + `libliui_ui` + `libliui_image`（共享） |
 | `image-static` | `image` 预设并同时构建共享/静态 `core`、`ui`、`image` |
+| `net` | `libliui_core` + `libliui_ui` + `libliui_net`（共享） |
+| `net-static` | `net` 预设并同时构建共享/静态 `core`、`ui`、`net` |
 | `media` | 加媒体核心、解码、输出、播放器 |
 | `everything` | 全部可选模块 |
 
@@ -111,3 +115,22 @@ option(LIBLIUI_BUILD_MEDIA "Build optional media modules" OFF)
 - 测试：`image.c`/`image.cpp`、静态链接对应测试、`image.abi_symbols`/
   `image.abi_headers`；预设 `image` 与 `image-static`；
 - JPEG/WebP/GIF、裁剪/缩放/调色板与 GPU 纹理上传不在当前子集内。
+
+### 5.2 `libliui_net`（同步 HTTP(S)）
+
+- 构建开关：`LIBLIUI_BUILD_NET`（默认 `OFF`）；目标 `libliui_net`，开启
+  `LIBLIUI_BUILD_STATIC` 时同时提供 `libliui_net_static`；
+- 公共边界：`include/libliui/net/http.h`/`http.hpp`，C ABI
+  `libliui_net_http_perform` 与 C++26 `Request`/`Response`/`perform`/`get`/
+  `post`；
+- 语义：同步阻塞执行；method 默认 GET；headers 为换行分隔的
+  `Name: value`；timeout_ms 0 取 30000；只允许 `http,https`；
+  响应返回状态码、原始 headers 与 body（均以 null 结尾，长度单独给出）；
+- 依赖：系统 `libcurl >= 8.0`（动态链接），curl 许可证，副本见
+  [`licenses/curl.txt`](../licenses/curl.txt)；
+- 实现来源：本项目基于 libcurl easy API 的新实现，不从 Lyren 导入网络
+  provider；每个请求使用独立 handle，`curl_global_init` 通过一次初始化保护，
+  并设置 `CURLOPT_NOSIGNAL`；
+- 限制：不提供异步事件循环、cookie 持久化、账号、重试或媒体 provider；
+- 测试：`net.http`/`net.static_http`、`net.abi_symbols`/
+  `net.abi_headers`；预设 `net` 与 `net-static`。

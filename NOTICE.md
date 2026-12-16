@@ -25,8 +25,7 @@ Wayland/Vulkan/文本/即时模式 UI 实现：
 歌单、六套主题与 TOML 主题加载、应用词库和 shortcut 动作表。图片编解码器
 最初未提取，当前可选 `libliui_image` 模块仅从 Lyren `src/gfx/image.cpp`
 提取 PNG alpha 预乘/反预乘语义，改用系统 libpng；JPEG/WebP/GIF 仍未导入。
-通用 SVG 图标
-集和 nanosvg 已作为单独登记的资产/依赖导入，见下文。Lyren 的 MIT 版权和
+通用 SVG 图标集和 nanosvg 已作为单独登记的资产/依赖导入，见下文。Lyren 的 MIT 版权和
 许可证始终归 huxint 所有；`libliui` 不是 Lyren 官方分支，也不代表原作者对
 本项目背书。
 
@@ -78,6 +77,14 @@ Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/frib
 （Unicode-3.0，动态链接），不复制其源码；许可证文本副本见
 [`licenses/icu-UNICODE-LICENSE.txt`](licenses/icu-UNICODE-LICENSE.txt)。
 
+## 可选网络模块
+
+`libliui_net` 是本项目基于系统 libcurl easy API 的新实现（同步 HTTP(S)
+请求），不从 Lyren 导入网络/provider 源码。libcurl 保持系统动态链接，
+使用 curl 许可证，副本见 [`licenses/curl.txt`](licenses/curl.txt)；
+模块只支持 `http,https` 协议，不提供异步事件循环、cookie 持久化、账号或
+媒体 provider 语义。
+
 ## 当前构建/运行依赖（截至 2026-12-17）
 
 内部实现链接以下系统库（未静态复制其源码）：
@@ -95,6 +102,7 @@ Unicode 双向算法分析使用系统 [FriBidi](https://github.com/fribidi/frib
 | libvulkan | `vulkan-icd-loader` | Apache-2.0 |
 | libsystemd | `systemd-libs` | LGPL-2.1-or-later、CC0-1.0、GPL-2.0-or-later WITH Linux-syscall-note |
 | libpng | `libpng`（可选 `libliui_image`） | libpng-2.0（见 [`licenses/libpng-2.0.txt`](licenses/libpng-2.0.txt)） |
+| libcurl | `curl`（可选 `libliui_net`） | curl（见 [`licenses/curl.txt`](licenses/curl.txt)） |
 | libstdc++ | `libstdc++` | GPL-3.0-or-later WITH GCC-exception-3.1、GFDL-1.3-or-later |
 | libc | `glibc` | GPL-2.0-or-later、LGPL-2.1-or-later |
 
