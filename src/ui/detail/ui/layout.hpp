@@ -62,6 +62,9 @@ struct Item {
     float max_width = unbounded;
     float min_height = 0;
     float max_height = unbounded;
+    // When positive, flow/grid enforce this as a minimum width and height.
+    // Interactive items use with_hit_target() to opt into the default target.
+    float hit_target = 0;
 };
 
 // Minimum comfortable hit target for a desktop control, in logical pixels.
@@ -74,6 +77,15 @@ constexpr Item with_min_hit_target(Item item, float target = minimum_hit_target)
     }
     item.min_width = std::max(item.min_width, target);
     item.min_height = std::max(item.min_height, target);
+    return item;
+}
+
+// Marks an item as interactive so flow/grid raise its minimum size automatically.
+constexpr Item with_hit_target(Item item, float target = minimum_hit_target) noexcept {
+    if (!std::isfinite(target) || target <= 0.0f) {
+        return item;
+    }
+    item.hit_target = std::max(item.hit_target, target);
     return item;
 }
 

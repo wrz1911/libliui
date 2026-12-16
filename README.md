@@ -85,8 +85,7 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：焦点陷阱、最小命中目标在全部控件层的自动落地、
-  完整 Canvas 绘制接口、自动图形回归、
+- 尚未完成：焦点陷阱、完整 Canvas 绘制接口、自动图形回归、
   `libliui_ui` 公开 API/ABI、通用本地化基础、可选模块、Windows。
 
 ![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
@@ -118,6 +117,7 @@
 - `layout::snap_to_pixel` 物理像素吸附，测试覆盖 1x/1.25x/1.5x/2x 且吸附后无
   重叠；
 - `layout::with_min_hit_target` 最小命中目标辅助（默认 28 逻辑像素）；
+  `with_hit_target` 标记交互项后由 `flow`/`grid` 自动强制；
 - 内容测量基础 `Ui::measure_text` / `measure_wrapped_text` / `measure_button`：
   文本宽度、行盒、换行尺寸和按钮尺寸；预览按钮宽度已由测量驱动；
 - 按钮、芯片、图标按钮和文本域测量；文本域行高/padding 已使用主题 token；

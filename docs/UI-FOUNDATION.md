@@ -37,15 +37,17 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 - `flow_measured` 在 grow/shrink/换行分配后把最终主轴尺寸再次传给测量回调
   （行方向传最终宽度，列方向传最终高度），用返回的交叉轴尺寸重新排列；
   测量回调须为纯函数，可能被调用两次；
-- 预览按钮行改用 `flow_measured`，由 `ui.measure_button` 生成宽度；`ui.measure`
-  测试覆盖空文本、字号缩放、CJK 可测量、换行尺寸、显式换行和按钮 padding。
+- 预览按钮行改用 `flow_measured`，由 `ui.measure_button` 生成宽度，并用
+  `with_hit_target` 标记交互项；`ui.measure` 测试覆盖空文本、字号缩放、CJK
+  可测量、换行尺寸、显式换行和按钮 padding。
+- `layout::Item` 新增 `hit_target` 与 `with_hit_target()`；`flow`/`grid` 及
+  测量版本把该目标并入最小宽高，交互项标记后即使 preferred size 或 shrink
+  分配较小也保持至少 28×28；网格测量使用提升后的 cell 宽度；非交互文本不受
+  影响。预览中开关/滑块尺寸也按 28 目标调整。
 
 仍缺：
 
 - `grid_measured` 仍只按 cell 宽度测量一次；行高约束的进一步测量传播尚未做；
-- 行高尚未成为统一的 theme token（现有控件里仍有 1.4/1.55 等系数）；
-- 测量结果尚未自动生成最小命中目标；下一步需要把内容测量、theme 约束、
-  最小命中目标和 `layout::Item` 串成完整链路（默认尺寸已提供）。
 
 ## 3. 焦点与键盘激活（第一批）
 
@@ -200,8 +202,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   `Result::overflow`；
 - `layout::overlaps` 和 `layout::find_overlap` 可独立做碰撞检测；
 - `layout::snap_to_pixel` 做物理像素边界对齐；
-- `layout::with_min_hit_target` 把条目的最小宽高提升到逻辑 28px（桌面默认）；
-  布局测试验证 12×12 条目会提升为 28×28；
+- `layout::with_min_hit_target` 把条目的最小宽高直接提升到逻辑 28px（桌面
+  默认）；`layout::with_hit_target` 在交互项上标记目标，由 `flow`/`grid`
+  在排版时自动应用；布局测试验证 12×12 条目会提升为 28×28；
 - `layout::focus_move` 提供几何焦点导航：next/previous 按结果顺序循环，方向键
   选择方向上最近的矩形并优先交叉轴重叠者；
 - 测试覆盖：换行、窄宽容器、grow/shrink、约束、padding、溢出、列方向、
@@ -211,8 +214,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 后续仍需补：
 
 - 容器查询/breakpoint 语义；
-- 所有控件通过布局约束自动强制最小命中目标（当前提供布局辅助，UI 控件尚未
-  全部接入；触控可另设 44×44 逻辑像素）；焦点环/键盘导航接入控件层；
+- 触发式 44×44 命中目标等更宽触控策略尚未参数化；焦点环/键盘导航接入控件层；
 - 文本省略规则与多行内容自适应尺寸、布局联动；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
@@ -230,8 +232,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 ## 10. Agent 补充的基础项
 
-1. **最小命中目标与可达性**：布局提供 `with_min_hit_target`，保证约束后的
-   控件不小于设定下限；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
+1. **最小命中目标与可达性**：布局提供 `with_min_hit_target` 直接提升下限，
+   以及 `with_hit_target` 让 `flow`/`grid` 对标记过的交互项自动应用 28px
+   约束；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
 2. **焦点导航**：`layout::focus_move` 提供几何导航，Ui 已接入基础 Tab/方向
    导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤、
    滚动内容自动滚动与 tabs/segmented roving focus；浮层焦点陷阱仍待补。

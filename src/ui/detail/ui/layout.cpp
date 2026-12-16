@@ -243,11 +243,14 @@ Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &option
     items.reserve(inputs.size());
     for (std::size_t i = 0; i < inputs.size(); ++i) {
         const Item &source = inputs[i];
+        const float target = non_negative(source.hit_target);
+        const float min_width = std::max(source.min_width, target);
+        const float min_height = std::max(source.min_height, target);
         const float preferred_main = row ? source.width : source.height;
         const float preferred_cross = row ? source.height : source.width;
-        const float min_main = row ? source.min_width : source.min_height;
+        const float min_main = row ? min_width : min_height;
         const float max_main = row ? source.max_width : source.max_height;
-        const float min_cross = row ? source.min_height : source.min_width;
+        const float min_cross = row ? min_height : min_width;
         const float max_cross = row ? source.max_height : source.max_width;
         items.push_back(AxisItem{
             .index = i,
@@ -366,7 +369,11 @@ Result grid(Rect bounds, std::span<const Item> inputs, const GridOptions &option
     }
 
     const std::size_t columns = setup.columns;
-    const float cell_width = setup.cell_width;
+    float required_hit_target = 0.0f;
+    for (const Item &item : inputs) {
+        required_hit_target = std::max(required_hit_target, non_negative(item.hit_target));
+    }
+    const float cell_width = std::max(setup.cell_width, required_hit_target);
     const std::size_t rows = (inputs.size() + columns - 1) / columns;
     float y = setup.origin_y;
     float used_height = 0;
@@ -377,13 +384,15 @@ Result grid(Rect bounds, std::span<const Item> inputs, const GridOptions &option
         float row_height = non_negative(options.row_height);
         for (std::size_t i = first; i < last; ++i) {
             const Item &item = inputs[i];
-            row_height = std::max(row_height, clamp_size(item.height, item.min_height, item.max_height));
+            const float min_height = std::max(item.min_height, non_negative(item.hit_target));
+            row_height = std::max(row_height, clamp_size(item.height, min_height, item.max_height));
         }
 
         for (std::size_t i = first; i < last; ++i) {
             const Item &item = inputs[i];
             const std::size_t column = i - first;
-            const float item_height = clamp_size(row_height, item.min_height, item.max_height);
+            const float min_height = std::max(item.min_height, non_negative(item.hit_target));
+            const float item_height = clamp_size(row_height, min_height, item.max_height);
             const float x = setup.origin_x + static_cast<float>(column) * (cell_width + setup.gap);
             result.rects[i] = Rect{x, y, cell_width, item_height};
         }
@@ -483,12 +492,17 @@ Result grid_measured(Rect bounds, std::span<MeasuredItem> inputs, const GridOpti
         return {};
     }
     const GridSetup setup = grid_setup(bounds, inputs.size(), options);
+    float required_hit_target = 0.0f;
+    for (const MeasuredItem &source : inputs) {
+        required_hit_target = std::max(required_hit_target, non_negative(source.item.hit_target));
+    }
+    const float measure_width = std::max(setup.cell_width, required_hit_target);
     std::vector<Item> resolved;
     resolved.reserve(inputs.size());
     for (MeasuredItem &source : inputs) {
         Item item = source.item;
         if (source.measure) {
-            const Size measured = source.measure(MeasureContext{setup.cell_width, setup.available_height});
+            const Size measured = source.measure(MeasureContext{measure_width, setup.available_height});
             item.width = measured.width;
             item.height = measured.height;
         }

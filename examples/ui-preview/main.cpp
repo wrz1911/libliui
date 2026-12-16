@@ -83,7 +83,7 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
     button_items.reserve(std::size(button_specs));
     for (const auto &spec : button_specs) {
         layout::MeasuredItem item;
-        item.item = layout::with_min_hit_target({.min_width = 88.0f});
+        item.item = layout::with_hit_target({.min_width = 88.0f});
         item.measure = [&ui, &spec](layout::MeasureContext) {
             return ui.measure_button(spec.label, false, 40.0f);
         };
@@ -97,11 +97,11 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
     }
 
     Rect row = ui::cut_top(r, 42);
-    const Rect toggle_rect{row.x, row.y + 8, 38, 22};
+    const Rect toggle_rect{row.x, row.y + 7, 49, 28};
     if (ui.toggle(ui.id("enabled"), toggle_rect, state.enabled)) {
     }
     ui.label({toggle_rect.x + 50, row.y + 8, 90, 24}, "启用动画", theme.style(ui::type::label, theme.text));
-    const Rect slider_rect{row.x + 150, row.y + 11, std::max(80.0f, row.w - 160), 16};
+    const Rect slider_rect{row.x + 150, row.y + 7, std::max(80.0f, row.w - 160), 28};
     if (ui.slider(ui.id("value"), slider_rect, state.value)) {
     }
 

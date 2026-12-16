@@ -380,6 +380,52 @@ int main() {
     const Item already_large = with_min_hit_target(fixed(80, 40), 20.0f);
     check(near(already_large.min_width, 20.0f) && near(already_large.min_height, 20.0f),
           "hit target keeps existing larger sizes");
+    const Item auto_hit = with_hit_target(fixed(12, 12));
+    check(near(auto_hit.hit_target, 28.0f), "automatic hit target marker");
+    const std::vector<Item> auto_hit_items{auto_hit};
+    const Result auto_hit_flow = flow(Rect{0, 0, 300, 300}, auto_hit_items, FlowOptions{});
+    check(near(auto_hit_flow.rects[0].w, 28.0f) && near(auto_hit_flow.rects[0].h, 28.0f),
+          "flow enforces automatic hit target");
+    const std::vector<Item> auto_grid_items{with_hit_target(fixed(12, 12)),
+                                            with_hit_target(fixed(12, 12))};
+    GridOptions auto_grid_options;
+    auto_grid_options.columns = 2;
+    auto_grid_options.gap = 8.0f;
+    const Result auto_grid =
+        libliui::ui::layout::grid(Rect{0, 0, 40, 100}, auto_grid_items, auto_grid_options);
+    check(near(auto_grid.rects[0].w, 28.0f) && near(auto_grid.rects[0].h, 28.0f) &&
+              near(auto_grid.rects[1].w, 28.0f) && near(auto_grid.rects[1].h, 28.0f),
+          "grid enforces automatic hit target");
+    check(auto_grid.overflow, "hit target overflow is reported");
+    std::vector<MeasuredItem> auto_hit_measured;
+    MeasuredItem auto_measured;
+    auto_measured.item = with_hit_target(Item{});
+    auto_measured.measure = [](MeasureContext) { return Size{12, 12}; };
+    auto_hit_measured.push_back(std::move(auto_measured));
+    const Result auto_hit_measured_result =
+        flow_measured(Rect{0, 0, 300, 300}, auto_hit_measured, FlowOptions{});
+    check(near(auto_hit_measured_result.rects[0].w, 28.0f) &&
+              near(auto_hit_measured_result.rects[0].h, 28.0f),
+          "measured flow enforces automatic hit target");
+    std::vector<float> auto_grid_widths;
+    std::vector<MeasuredItem> auto_hit_grid_measured;
+    for (int i = 0; i < 2; ++i) {
+        MeasuredItem item;
+        item.item = with_hit_target(Item{});
+        item.measure = [&](MeasureContext context) {
+            auto_grid_widths.push_back(context.max_width);
+            return Size{12, 12};
+        };
+        auto_hit_grid_measured.push_back(std::move(item));
+    }
+    const Result auto_hit_grid_measured_result =
+        grid_measured(Rect{0, 0, 40, 100}, auto_hit_grid_measured, auto_grid_options);
+    check(auto_grid_widths.size() == 2 && near(auto_grid_widths[0], 28.0f) &&
+              near(auto_grid_widths[1], 28.0f),
+          "measured grid measures at the hit target width");
+    check(near(auto_hit_grid_measured_result.rects[0].w, 28.0f) &&
+              near(auto_hit_grid_measured_result.rects[0].h, 28.0f),
+          "measured grid enforces automatic hit target");
 
     check(overlaps(Rect{0, 0, 10, 10}, Rect{9, 9, 10, 10}), "overlap detection");
     check(!overlaps(Rect{0, 0, 10, 10}, Rect{10, 0, 10, 10}), "touching edges are not overlap");

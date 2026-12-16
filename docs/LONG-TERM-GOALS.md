@@ -13,8 +13,11 @@
   再次传给测量回调，重算交叉轴尺寸（单行压缩文本高度）；行/列方向均覆盖；
 - [x] 所有交互控件提供统一测量与默认尺寸：button/chip/icon button/toggle/
   slider/tabs/segmented/text_box/text_area；label/link 复用 measure_text；
-- [ ] 行高全部进入 theme token，去掉控件里的 1.4/1.55 等散落系数；
-- [ ] 所有控件通过布局约束自动强制最小命中目标（当前主要是布局辅助）；
+- [x] 行高进入 theme token：`field_line_ratio` / `area_line_ratio` 统一用于
+  文本框与文本域测量/绘制，控件内不再散落 1.4/1.55 系数；
+- [x] 交互项通过布局约束自动强制最小命中目标：`Item::hit_target` /
+  `with_hit_target` 标记后由 flow/grid 及测量版本并入 28×28 最小约束，
+  非交互内容不受影响；
 - [x] 主轴 `justify`/`space-between`（行/列，逐行处理，溢出时不分配剩余空间）；
 - [ ] 断点与容器查询语义；
 - [ ] 文本省略规则与多行自适应高度联动（CJK/通用断行已由 UAX #14 处理）；

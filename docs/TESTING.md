@@ -104,9 +104,10 @@
   溢出、列方向、grow 后换行、交叉轴对齐、主轴 justify start/center/end/
   space_between（含列方向）、自适应/固定网格、行高、碰撞检测、
   1x/1.25x/1.5x/2x 物理像素吸附与不重叠，`with_min_hit_target` 的
-  12×12 → 28×28 提级，next/previous/方向键焦点导航，以及 `flow_measured`/
-  `grid_measured` 的测量上下文、结果和静态回退，flow 压缩后二次测量与行/列
-  方向的交叉轴高度/宽度重算；
+  12×12 → 28×28 提级，`with_hit_target` 在 flow/grid 及测量版本中的自动
+  命中目标约束与网格测量宽度，next/previous/方向键焦点导航，以及
+  `flow_measured`/`grid_measured` 的测量上下文、结果和静态回退，flow 压缩后
+  二次测量与行/列方向的交叉轴高度/宽度重算；
 - `ui.measure`（无需 GPU）：空文本、字号缩放、CJK 可测量、换行行数与高度、
   显式换行、按钮/芯片/图标按钮尺寸、文本域按显式行/换行/CJK 的测量、
   toggle/slider/tabs/segmented 默认尺寸、text_box 内容/图标/清空/快捷键/

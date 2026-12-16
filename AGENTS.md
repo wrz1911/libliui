@@ -198,6 +198,11 @@
 - 2026-12-16：多击上限扩展至 4；TextEdit 新增 select_paragraph，文本域三击
   继续选当前显示行、四击及以上选逻辑段落（以 '\n' 划分，不含行尾换行）。
   ui.input 补第四击计数，ui.core_state 补段落选择。ctest 9/9。
+- 2026-12-16：布局最小命中目标：Item 增加 hit_target/with_hit_target，flow/
+  grid 及测量版本把 28×28 目标并入最小约束（网格测量使用提升后的 cell
+  宽度）；预览按钮行改用新标记，手动开关/滑块尺寸调整到 28。核实行高 token
+  已覆盖 field/area 并关闭对应清单项。ui.layout 补 flow/grid/measured 自动
+  命中目标测试。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
