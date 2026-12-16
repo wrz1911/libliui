@@ -190,6 +190,8 @@ namespace libliui::ui {
                                 bool disabled_override = false);
         void accessibility_numeric(double current, double minimum, double maximum,
                                    double increment);
+        void accessibility_description(std::string_view description);
+        void accessibility_help_text(std::string_view help_text);
         // Widgets drawn until it is set back use t (the stage lit by the cover); returns the theme to restore.
         const Theme &use_theme(const Theme &t) {
             const Theme &old = *theme_;

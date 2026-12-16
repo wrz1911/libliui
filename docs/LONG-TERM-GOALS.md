@@ -108,7 +108,12 @@
   MaximumValue/MinimumIncrement/CurrentValue/Text；CurrentValue 写入经
   value_fd 队列归一化到 [0,1] 并交给 `Ui::request_value`，下一帧滑块消费；
   numeric 变化产生 accessible-value（double）PropertyChange；
-- [ ] AT-SPI Text 接口、accessible-description 事件与屏幕阅读器端到端验证。
+- [x] AT-SPI Description/HelpText：`AccessibleNode` 增加 description/help_text；
+  `Description`/`HelpText` 属性返回节点文本；变更产生
+  accessible-description / accessible-help-text（string）PropertyChange；
+  同时有 label 与 tooltip 的按钮把 tooltip 作为描述，文本框把 shortcut 作为
+  help text；
+- [ ] AT-SPI Text 接口与屏幕阅读器端到端验证。
 
 ## 3. 输入状态
 

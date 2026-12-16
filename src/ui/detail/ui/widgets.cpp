@@ -24,6 +24,9 @@ namespace libliui::ui {
         const Theme &t = *theme_;
         auto it = interact(id, r, true, true);
         accessibility_node(id, r, AccessibleRole::button, label.empty() ? tip : label);
+        if (!label.empty() && !tip.empty()) {
+            accessibility_description(tip);
+        }
         if (it.hovered) {
             cursor = wl::Cursor::pointer;
         }

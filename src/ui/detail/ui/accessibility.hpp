@@ -47,6 +47,8 @@ struct AccessibleNode {
     double numeric_min = 0.0;
     double numeric_max = 1.0;
     double numeric_increment = 0.01;
+    std::string description;
+    std::string help_text;
 };
 
 const char *accessible_role_name(AccessibleRole role);

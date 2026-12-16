@@ -512,7 +512,9 @@ int capture_filter(sd_bus_message *message, void *userdata, sd_bus_error *) {
     if (std::string(member) == "ChildrenChanged") {
         variant_type = "(so)";
     } else if (std::string(member) == "PropertyChange") {
-        if (event.minor == "accessible-name") {
+        if (event.minor == "accessible-name" ||
+            event.minor == "accessible-description" ||
+            event.minor == "accessible-help-text") {
             variant_type = "s";
         } else if (event.minor == "accessible-role") {
             variant_type = "u";
@@ -654,6 +656,18 @@ bool has_name_event(const EventCapture &capture, const std::string &path,
                                   event.minor == "accessible-name" &&
                                   event.variant_signature == "s" &&
                                   event.text_value == name;
+                       });
+}
+
+bool has_text_property_event(const EventCapture &capture, const std::string &path,
+                             const char *minor, const std::string &value) {
+    return std::any_of(capture.events.begin(), capture.events.end(),
+                       [&](const CapturedEvent &event) {
+                           return event.interface == "org.a11y.atspi.Event.Object" &&
+                                  event.member == "PropertyChange" &&
+                                  event.path == path && event.minor == minor &&
+                                  event.variant_signature == "s" &&
+                                  event.text_value == value;
                        });
 }
 
@@ -1080,6 +1094,8 @@ int main() {
                 .numeric_min = 0.0,
                 .numeric_max = 100.0,
                 .numeric_increment = 1.0,
+                .description = "Volume level",
+                .help_text = "Use arrow keys",
             });
             bridge.update(nodes6);
             check(pump_events(events_bus, capture, slider_base + 1,
@@ -1120,6 +1136,13 @@ int main() {
             check(property_string(client, destination, slider_path.c_str(),
                                   "org.a11y.atspi.Value", "Text") == "50%",
                   "Value.Text reports the slider's display text");
+            check(property_string(client, destination, slider_path.c_str(),
+                                  "org.a11y.atspi.Accessible", "Description") ==
+                      "Volume level" &&
+                      property_string(client, destination, slider_path.c_str(),
+                                      "org.a11y.atspi.Accessible", "HelpText") ==
+                          "Use arrow keys",
+                  "Accessible.Description and HelpText return node text");
             check(set_property_double(client, destination, slider_path.c_str(),
                                       "org.a11y.atspi.Value", "CurrentValue", 25.0),
                   "Value.CurrentValue accepts writes");
@@ -1145,6 +1168,28 @@ int main() {
                   "update 7 emits exactly one event");
             check(has_value_event(capture, slider_path, 75.0),
                   "PropertyChange accessible-value reports the double value");
+
+            const std::size_t description_base = capture.events.size();
+            auto nodes8 = nodes7;
+            for (AccessibleNode &node : nodes8) {
+                if (node.id == 105) {
+                    node.description = "Volume control";
+                    node.help_text = "Arrow keys change the volume";
+                }
+            }
+            bridge.update(nodes8);
+            check(pump_events(events_bus, capture, description_base + 2,
+                              std::chrono::milliseconds(2000)),
+                  "update 8 emits description and help-text property changes");
+            check(capture.events.size() == description_base + 2,
+                  "update 8 emits exactly two events");
+            check(has_text_property_event(capture, slider_path,
+                                          "accessible-description",
+                                          "Volume control") &&
+                      has_text_property_event(capture, slider_path,
+                                              "accessible-help-text",
+                                              "Arrow keys change the volume"),
+                  "PropertyChange reports description and help text");
             if (event_slot != nullptr) {
                 sd_bus_slot_unref(event_slot);
             }

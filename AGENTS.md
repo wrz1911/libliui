@@ -647,6 +647,15 @@
   写预览滑块 CurrentValue=75，约 0.8s 后读回 75.0、Text="75%"，
   验证 value_fd → request_value → 下一帧快照全链路。CTest 仍 dev 17 项、
   static 19 项。
+- 2026-12-16：AT-SPI Description/HelpText：AccessibleNode 增加
+  description/help_text；桥接 Description/HelpText 属性返回节点文本，
+  变化分别发 accessible-description / accessible-help-text（string）
+  PropertyChange；Ui 增加 accessibility_description/help_text helper，
+  同时有 label 与 tooltip 的按钮把 tooltip 写入 description，文本框把
+  shortcut 写入 help_text。
+  `test_atspi_bridge` 增加两属性读取、事件与精确事件数断言；
+  `test_accessibility` 增加按钮 tooltip description 断言。CTest 仍
+  dev 17 项、static 19 项；Text 接口与屏幕阅读器端到端仍待后续。
 - 2026-12-16：嵌套菜单：`MenuItem` 增加递归 `children`，Ui 用
   `MenuLevel` 栈保存每层 items 指针、父菜单项与名称；`Focusable` 记录
   `menu_level`，焦点键/typeahead/滚动只作用于最深菜单；Right/Enter 打开
@@ -781,6 +790,11 @@
   accessible-parent 是 `(so)` variant；accessible-value 在 ATK 中已弃用且
   是 double 语义，本项目暂不发送。id 0 节点使用内容派生路径，改名/改角色会
   改变路径，表现为移除/新增而非属性事件。
+- 补充（Round 66）：atk-adaptor/event.c 对 accessible-description 取
+  `atk_object_get_description`、对 accessible-help-text 取
+  `atk_object_get_help_text`，两者都用 `DBUS_TYPE_STRING` 发送；空指针不
+  发送。本项目节点始终有字符串字段，变化时发 string variant。按钮的
+  tooltip 在同时存在 label 时作为 description 暴露。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

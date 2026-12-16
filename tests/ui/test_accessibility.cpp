@@ -101,6 +101,7 @@ int main() {
     Id tabs_id = 0;
     Id area_id = 0;
     Id segment_id = 0;
+    Id tip_button_id = 0;
     painter.begin(1.0f, 0.0f, 0.0f);
     ui.begin(painter, theme, 480.0f, 360.0f, 0.0, input);
     save_id = ui.id("a11y-save");
@@ -114,11 +115,14 @@ int main() {
     tabs_id = ui.id("a11y-tabs");
     area_id = ui.id("a11y-area");
     segment_id = ui.id("a11y-segments");
+    tip_button_id = ui.id("a11y-tip-button");
     ui.focus = save_id;
     (void)ui.button(save_id, Rect{0, 0, 120, 36}, "Save");
+    (void)ui.button(tip_button_id, Rect{380, 0, 80, 36}, "Run",
+                    ButtonKind::secondary, "", "Runs the task");
     (void)ui.icon_button(close_id, Rect{140, 0, 36, 36}, "x", 16, false, "Close");
     (void)ui.label({0, 48, 200, 24}, "Static label", style);
-    (void)ui.text_box(text_id, Rect{0, 80, 220, 40}, name, "Name");
+    (void)ui.text_box(text_id, Rect{0, 80, 220, 40}, name, "Name", "", "Ctrl K");
     (void)ui.text_box(secret_id, Rect{240, 80, 220, 40}, password, "Password",
                       "", "", true);
     (void)ui.text_area(area_id, Rect{0, 132, 220, 80}, note, "Note", false);
@@ -136,13 +140,18 @@ int main() {
     check(save != nullptr && save->name == "Save" && save->focused &&
               save->focusable && !save->focus_visible && save->parent == 0,
           "button exposes role, name, and focus state");
+    const auto *tip_button =
+        node_by_id(nodes, tip_button_id, AccessibleRole::button);
+    check(tip_button != nullptr && tip_button->name == "Run" &&
+              tip_button->description == "Runs the task",
+          "button exposes its tooltip as an accessible description");
     const auto *close = node_by_id(nodes, close_id, AccessibleRole::button);
     check(close != nullptr && close->name == "Close",
           "icon button exposes its tooltip as accessible name");
     const auto *text = node_by_id(nodes, text_id, AccessibleRole::text_field);
     check(text != nullptr && text->name == "Name" && text->value == "Ada" &&
-              text->focusable,
-          "text box exposes placeholder name and value");
+              text->focusable && text->help_text == "Ctrl K",
+          "text box exposes placeholder name, value, and shortcut help text");
     const auto *secret = node_by_id(nodes, secret_id, AccessibleRole::password_text);
     check(secret != nullptr && secret->name == "Password" && secret->value.empty(),
           "secret text box does not expose its value");

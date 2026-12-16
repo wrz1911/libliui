@@ -176,8 +176,9 @@
   焦点/状态/子节点变化事件，并提供 Component 的矩形、坐标、命中与图层
   查询、PropertyChange（accessible-name/role/parent/value）与 Action 接口
   （DoAction 转为 Ui 激活请求）；滑块节点声明 Value 接口，CurrentValue
-  写入经 value_fd 队列到 `Ui::request_value`；Text 接口与屏幕阅读器端到端
-  仍待补；
+  写入经 value_fd 队列到 `Ui::request_value`；Description/HelpText 属性与
+  accessible-description/help-text 事件已接入，按钮 tip 可作为描述、文本框
+  shortcut 可作为帮助文本；Text 接口与屏幕阅读器端到端仍待补；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
   选择逻辑段落；

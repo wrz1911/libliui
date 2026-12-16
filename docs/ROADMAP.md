@@ -163,8 +163,10 @@
 - [x] AT-SPI Value 接口：滑块声明 Value，读取范围/步长/当前值/Text；
   CurrentValue 写入经 value_fd 队列归一化到 Ui 值请求，下一帧应用；
   accessible-value 使用 double PropertyChange；
-- [ ] AT-SPI Text 接口、accessible-description 事件与屏幕阅读器端到端
-  验证；
+- [x] AT-SPI Description/HelpText：节点字段、Description/HelpText 属性、
+  accessible-description/help-text string PropertyChange；带 label+tooltip
+  的按钮将 tooltip 作为描述，文本框将 shortcut 作为 help text；
+- [ ] AT-SPI Text 接口与屏幕阅读器端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] UI 触控映射：`ui::TouchPointer` 单指指针按压/拖拽/释放与取消不点击，

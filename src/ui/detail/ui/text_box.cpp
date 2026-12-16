@@ -536,6 +536,9 @@ namespace libliui::ui {
                                  : AccessibleRole::text_field,
                           placeholder,
                           secret ? std::string_view{} : std::string_view(text));
+        if (!shortcut.empty()) {
+            accessibility_help_text(shortcut);
+        }
         return submitted;
     }
 

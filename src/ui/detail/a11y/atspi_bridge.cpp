@@ -331,7 +331,9 @@ int emit_event(sd_bus *bus, const std::string &bus_name, const BridgeEvent &even
                                           event.child_path.c_str());
                 break;
             case BridgeEvent::Kind::property_changed:
-                if (event.minor == "accessible-name") {
+                if (event.minor == "accessible-name" ||
+                    event.minor == "accessible-description" ||
+                    event.minor == "accessible-help-text") {
                     r = sd_bus_message_append(message, "v", "s",
                                               event.text_value.c_str());
                 } else if (event.minor == "accessible-role") {
@@ -662,6 +664,22 @@ std::vector<BridgeEvent> make_events(const BridgeSnapshot &old_snapshot,
             event.child_path = new_parent_path;
             events.push_back(std::move(event));
         }
+        if (old_node.description != new_node.description) {
+            BridgeEvent event;
+            event.kind = BridgeEvent::Kind::property_changed;
+            event.path = path;
+            event.minor = "accessible-description";
+            event.text_value = new_node.description;
+            events.push_back(std::move(event));
+        }
+        if (old_node.help_text != new_node.help_text) {
+            BridgeEvent event;
+            event.kind = BridgeEvent::Kind::property_changed;
+            event.path = path;
+            event.minor = "accessible-help-text";
+            event.text_value = new_node.help_text;
+            events.push_back(std::move(event));
+        }
         if (old_node.has_numeric && new_node.has_numeric &&
             old_node.numeric_value != new_node.numeric_value) {
             BridgeEvent event;
@@ -812,9 +830,20 @@ struct AtspiBridgeOps {
         return sd_bus_message_append(reply, "s", snapshot->nodes[*index].name.c_str());
     }
 
-    static int get_description(sd_bus *, const char *, const char *, const char *,
-                               sd_bus_message *reply, void *, sd_bus_error *) {
-        return sd_bus_message_append(reply, "s", "");
+    static int get_description(sd_bus *, const char *path, const char *,
+                               const char *, sd_bus_message *reply, void *userdata,
+                               sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        if (is_root_path(path)) {
+            return sd_bus_message_append(reply, "s", "");
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = node_index(*bridge, path, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        return sd_bus_message_append(reply, "s",
+                                     snapshot->nodes[*index].description.c_str());
     }
 
     static int get_parent(sd_bus *, const char *path, const char *, const char *,
@@ -874,9 +903,19 @@ struct AtspiBridgeOps {
         return sd_bus_message_append(reply, "s", id.c_str());
     }
 
-    static int get_help_text(sd_bus *, const char *, const char *, const char *,
-                             sd_bus_message *reply, void *, sd_bus_error *) {
-        return sd_bus_message_append(reply, "s", "");
+    static int get_help_text(sd_bus *, const char *path, const char *, const char *,
+                             sd_bus_message *reply, void *userdata, sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        if (is_root_path(path)) {
+            return sd_bus_message_append(reply, "s", "");
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = node_index(*bridge, path, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        return sd_bus_message_append(reply, "s",
+                                     snapshot->nodes[*index].help_text.c_str());
     }
 
     static int get_child_at_index(sd_bus_message *call, void *userdata,

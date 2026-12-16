@@ -121,6 +121,18 @@ namespace libliui::ui {
         node.numeric_increment = increment;
     }
 
+    void Ui::accessibility_description(std::string_view description) {
+        if (accessibility_enabled_ && !accessible_nodes_.empty()) {
+            accessible_nodes_.back().description.assign(description);
+        }
+    }
+
+    void Ui::accessibility_help_text(std::string_view help_text) {
+        if (accessibility_enabled_ && !accessible_nodes_.empty()) {
+            accessible_nodes_.back().help_text.assign(help_text);
+        }
+    }
+
     static bool take_escape(std::vector<wl::KeyEvent> &keys) {
         auto it = std::ranges::find_if(keys, [](const wl::KeyEvent &k) {
             return k.keysym == XKB_KEY_Escape;
