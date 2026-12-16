@@ -769,3 +769,28 @@ tests/integration/touch_wayland.sh build
   [`licenses/LGPL-2.1-or-later.txt`](../licenses/LGPL-2.1-or-later.txt)；
 - 该测试验证的是 KWin compositor 的触控路由，不等于物理触控设备的手动
   验证。
+
+## 25. KWin 虚拟 compositor pointer lock/confine 端到端（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+tests/integration/pointer_wayland.sh build
+```
+
+- `tests/integration/pointer_wayland.sh` 在同一个 KWin 虚拟会话中依次运行
+  `--mode lock` 与 `--mode confine` 的 `libliui_pointer_e2e_test`；
+  `libliui_fake_input_injector` 通过 `org_kde_kwin_fake_input` 建立 fake
+  pointer capability；
+- lock：注入绝对定位到窗口内，测试窗口在 pointer enter 时调用公开
+  `set_pointer_constraint(LOCKED)`，随后注入相对运动；要求收到 `locked`
+  回调与 `relative_motion` 事件；
+- confine：在 pointer enter 时调用 `set_pointer_constraint(CONFINED)`，
+  先注入越界绝对点、再注入窗口内点；要求收到 `confined` 回调、后续 pointer
+  motion，且所有 confined 后坐标仍在窗口范围内；
+- KWin 的 confine 实现（`PointerInputRedirection::applyPointerConfinement`）
+  对同时越出两个轴的绝对运动可能直接保持原位，因此测试先注入边界外动作再
+  注入内点，验证没有越界事件而非假设必然产生边缘 clamp 事件；
+- 注入器与测试窗口仅 `BUILD_TESTING` 构建，不加入 CTest 计数；协议许可见
+  [`protocols/fake-input.xml`](../protocols/fake-input.xml) 与
+  [`NOTICE.md`](../NOTICE.md)。

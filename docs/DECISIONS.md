@@ -171,6 +171,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-127 | 公开 UI Link 子集：`libliui_ui_link_measure`/`draw` 与 C++26 `LinkDesc`/`measure_link`/`draw_link`，label 非空、text role/color token、hover 下划线、focus/disabled、行高作为控件高度；扩展 Wayland 控件测试与 ABI 基线 | 完成公开链接绘制/测量，不包含点击状态机或无障碍语义；其余公开控件仍待后续；A-22/B-17、B-126 |
 | B-128 | 公开 UI Tabs 子集：`libliui_ui_tabs_measure`/`draw` 与 C++26 `TabsDesc`/`measure_tabs`/`draw_tabs`，并行 labels/label_lengths 数组、selected/hovered/-1、focus/disabled、固定 gap、选中 accent 下划线、clip 与 selected tab 焦点环；扩展 Wayland 控件测试与 ABI 基线 | 完成公开 tab bar 绘制/测量，不包含溢出菜单/动画/键盘导航与无障碍语义；其余公开控件仍待后续；A-22/B-17、B-127 |
 | B-129 | KWin 触控端到端：test-only `protocols/fake-input.xml`（LGPL-2.1-or-later）、`libliui_fake_input_injector`、`libliui_touch_e2e_test` 与 `tests/integration/touch_wayland.sh`；在 KWin 虚拟会话注入 touch down/motion/up，公开 core 窗口接收 wl_touch 序列 | 验证 KWin compositor 触控路径；物理触控设备仍待人工验证；fake-input 协议不进产品库、不计入 CTest；A-22/B-17、B-73 |
+| B-130 | KWin pointer lock/confine 端到端：扩展 fake-input 注入器 `pointer-lock`/`pointer-confine`，新增 `libliui_pointer_e2e_test` 与 `tests/integration/pointer_wayland.sh`；pointer enter 设置公开 constraint，验证 locked+relative_motion 与 confined+bounded motion | 验证 KWin 虚拟 compositor 指针约束路径；跨窗口/越界普通拖拽与物理硬件仍待；fake-input 协议不进产品库、不计入 CTest；A-22/B-17、B-68、B-129 |
 
 ## 3. 继承自 Lyren
 

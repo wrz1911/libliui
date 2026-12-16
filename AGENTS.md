@@ -840,6 +840,12 @@
   在 KWin 6.8.4 虚拟会话中通过 `org_kde_kwin_fake_input` 注入 touch
   down/motion/up，公开 core 全屏窗口收到事件并退出 0。协议/许可证登记见
   NOTICE；测试目标仅 BUILD_TESTING 构建，不加入 CTest 计数。
+- 2026-12-17：KWin pointer lock/confine 端到端：扩展
+  `libliui_fake_input_injector` 支持 `pointer-lock`/`pointer-confine`，
+  新增 `libliui_pointer_e2e_test` 与 `tests/integration/pointer_wayland.sh`；
+  在 KWin 6.8.4 虚拟会话中于 pointer enter 设置公开 constraint，验证
+  locked + relative_motion 与 confined + bounded pointer motion；同一 fake
+  input 协议/许可登记，测试目标不计入 CTest。CTest 计数不变。
 - 2026-12-17：公开 UI 主题与公开 demo：新增 `include/libliui/ui/theme.h`/
   `theme.hpp`，`libliui_ui_theme` 不透明值对象（light/dark、
   high_contrast、颜色/度量 token）与 move-only C++26 `Theme`；`libliui_ui`
@@ -1369,6 +1375,23 @@
     随后发送 down/motion/up + frame；公开 `libliui::core::Window` 收到
     `wl_touch` down/up 后正常退出。该路径是 compositor 路由验证，不是物理
     触控设备的硬件验证；fake-input 协议仅用于 tests/integration，不进产品库。
+- 补充（Round 99，KWin pointer lock/confine 调研）：
+  - KWin 6.8.4 的 `org_kde_kwin_fake_input` 同时声明 pointer 与 touch；
+    注入器在 `authenticate` 后等待 500ms 让新设备发布，再以
+    `pointer_motion_absolute` 建立 pointer focus。公开窗口在 pointer enter
+    回调中调用 `set_pointer_constraint`，`locked`/`confined` 回调随后到达。
+  - KWin `PointerInputRedirection::applyPointerConfinement` 的实现先尝试
+    `(current.x, new.y)`、再尝试 `(new.x, current.y)`；若新的绝对位置同时
+    越出两个轴，它可能直接返回当前点而不产生 move 事件。实测
+    `pointer-confine 500 400 950 750` 只收到 confined + relative event，没有
+    pointer move；改为“先注入边界外点，再注入窗口内点”后收到 confined 与
+    bounded move，且无越界坐标。该行为是 compositor 的 confine 语义细节，
+    不是 libliui 的约束提交失败。来源：
+    <https://invent.kde.org/plasma/kwin/-/raw/master/src/pointer_input.cpp>。
+  - 实测 `tests/integration/pointer_wayland.sh build` 通过：lock 收到
+    `locked` + `relative_motion`，confine 收到 `confined` + 窗口内 pointer
+    motion。测试验证的是 KWin 虚拟 compositor 的 pointer constraint 路径，
+    不是物理鼠标/触控板硬件；fake-input 协议仍为 test-only。
 - 补充（Round 64）：Value 接口（来源：
   [Value.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Value.xml)）
   只有属性、没有方法：version(u)、MinimumValue(d)、MaximumValue(d)、

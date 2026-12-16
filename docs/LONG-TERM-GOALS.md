@@ -163,8 +163,11 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs 子集，其余 UI
   `zwp_relative_pointer_manager_v1`；公开 `set_pointer_constraint`
   （NONE/CONFINED/LOCKED）、locked/unlocked/confined/unconfined 回调和
   `relative_motion` 指针事件；跨窗口数据拖拽由 DnD 源/目标覆盖；
-- [ ] 真实 pointer lock/confine 与跨窗口/越界普通拖拽端到端验证（KWin
-  虚拟会话没有 pointer capability；Wayland 无显式客户端 grab，普通越界
+- [x] KWin 虚拟 compositor pointer lock/confine 端到端：test-only
+  `org_kde_kwin_fake_input` 建立 pointer capability，注入 initial absolute
+  与 locked relative motion / confine 边界外与内点，验证 locked/confined
+  回调、relative_motion 与 confined 范围内 pointer motion；
+- [ ] 跨窗口/越界普通拖拽端到端验证（Wayland 无显式客户端 grab，普通越界
   拖拽仍受 compositor 隐式收集行为约束）；
 - [x] 主选区：绑定 `zwp_primary_selection_device_manager_v1`，提供
   `copy_text_primary` / `request_paste_text_primary`；paste 事件追加 source
