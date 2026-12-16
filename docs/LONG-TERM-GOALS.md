@@ -451,8 +451,8 @@ Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/
 - [ ] 封装公开 `libliui_ui` 其余控件 C ABI 与 C++26 封装；
 - [x] 公开 Canvas 完整绘制接口：`libliui_core_canvas` 提供 fill/stroke 圆角
   矩形、旋转填充/描边、四角独立圆角填充、纵/横向/角度渐变、shimmer、
-  1 物理像素 hairline、圆弧、wave 波形、文本绘制/测量、图标与可嵌套
-  clip 栈；C++26 `Canvas` 同步封装；
+  1 物理像素 hairline、圆弧、wave 波形、旋转/cutout 阴影、文本绘制/测量、
+  图标与可嵌套 clip 栈；C++26 `Canvas` 同步封装；
 - [x] 公开 core 文本度量：`libliui_core_canvas_text_metrics` 与
   `Canvas::text_metrics` 返回 ascent/descent/line_height，供按钮文本垂直居中
   等公开绘制使用；

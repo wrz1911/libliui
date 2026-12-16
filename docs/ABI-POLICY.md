@@ -290,6 +290,8 @@ libliui_core_canvas_draw_icon
   逻辑像素并钳制到宽度，amplitude>=0、wavelength>0、phase 为弧度；
 - 核心 Canvas 四角独立圆角填充：`libliui_core_canvas_fill_rect_radii` 的
   `radii` 按 TL/TR/BR/BL 顺序，四个值必须有限且 >=0；
+- 核心 Canvas 阴影变体：`draw_shadow_rotated` 使用绕中心顺时针弧度，
+  `draw_shadow_cutout` 遮罩圆角矩形内部；blur 必须 >0；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`、
   `libliui_core_text_metrics`（含 `struct_size`）；Window/Canvas/输入事件的
   C++26 封装为

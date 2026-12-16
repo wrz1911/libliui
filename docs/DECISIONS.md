@@ -233,6 +233,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-189 | 公开 core Canvas 四角独立圆角填充：`libliui_core_canvas_fill_rect_radii` 与 C++26 `Canvas::fill_rect_radii`；radii 顺序 TL/TR/BR/BL、有限且 >=0；扩展 Canvas 测试与 ABI 基线 | 补强公开 Canvas 原语；无路径/三角/图像等其余原语；A-22/B-17、B-134 |
 | B-190 | 公开 UI SplitButton 绘制子集：`libliui_ui_split_button_measure`/`draw` 与 C++26 `SplitButtonDesc`；主/箭头独立 state、分隔线、chevron、primary/secondary/ghost 与 focus/disabled；扩展 KWin 控件测试与 ABI 基线 | 完成拆分按钮绘制/测量；无菜单/点击/无障碍语义；其余公开控件仍待；A-22/B-17、B-134 |
 | B-191 | 可选 media accounts 模块 `libliui_media_accounts`：`libliui_media_accounts_*` 与 C++26 `Account`/`Accounts`；内存账号表、id 唯一替换、set/remove/count/get/find、token 尽力擦除；共享/静态 target、ABI 基线与 media 预设 | 完成内存账号注册表；无持久化/OS keyring/OAuth；A-22/B-17、B-134 |
+| B-192 | 公开 core Canvas 阴影变体：`libliui_core_canvas_draw_shadow_rotated`/`draw_shadow_cutout` 与 C++26 封装；旋转角、cutout 遮罩；扩展 Canvas 测试与 ABI 基线 | 补强公开 Canvas 原语；无路径/三角/图像等其余原语；A-22/B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

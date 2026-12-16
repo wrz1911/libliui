@@ -1040,6 +1040,10 @@
   `libliui_core_canvas_fill_rect_rotated`/`stroke_rect_rotated`/
   `fill_rect_gradient_horizontal`，C++26 `Canvas` 同步封装；旋转角为
   绕矩形中心顺时针弧度；扩展 core Canvas 测试、ABI 符号/头快照。
+- 2026-12-17：公开 core Canvas 阴影变体：新增
+  `libliui_core_canvas_draw_shadow_rotated`/`draw_shadow_cutout` 与
+  C++26 封装；旋转阴影角为绕中心顺时针弧度，cutout 遮罩圆角矩形内部；
+  扩展 Canvas 测试与 core ABI 基线。
 - 2026-12-17：可选 media accounts 模块 `libliui_media_accounts`：新增
   `include/libliui/media/accounts.h`/`.hpp`，C ABI
   `libliui_media_accounts_*` 与 C++26 `Account`/`Accounts`；内存账号表、

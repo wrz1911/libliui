@@ -32,6 +32,8 @@ struct Results {
     bool hairline = false;
     bool arc = false;
     bool shadow = false;
+    bool shadow_rotated = false;
+    bool shadow_cutout = false;
     bool clip = false;
     bool measure = false;
     bool metrics = false;
@@ -115,6 +117,16 @@ int main(int argc, char **argv) {
                           .has_value();
         results.shadow = canvas.draw_shadow(rect, Color{0.0f, 0.0f, 0.0f, 0.35f}, 8.0f, 16.0f)
                              .has_value();
+        results.shadow_rotated =
+            canvas.draw_shadow_rotated({300.0f, 80.0f, 120.0f, 48.0f},
+                                       Color{0.0f, 0.0f, 0.0f, 0.35f}, 8.0f,
+                                       16.0f, 0.4f)
+                .has_value();
+        results.shadow_cutout =
+            canvas.draw_shadow_cutout({300.0f, 150.0f, 120.0f, 48.0f},
+                                      Color{0.0f, 0.0f, 0.0f, 0.35f}, 8.0f,
+                                      16.0f)
+                .has_value();
         results.clip = canvas.push_clip({10.0f, 10.0f, 200.0f, 200.0f}).has_value();
         (void)canvas.fill_rect({0.0f, 0.0f, 300.0f, 300.0f}, color, 0.0f);
         results.clip = results.clip && canvas.pop_clip().has_value();
@@ -183,6 +195,8 @@ int main(int argc, char **argv) {
     CHECK(results.hairline);
     CHECK(results.arc);
     CHECK(results.shadow);
+    CHECK(results.shadow_rotated);
+    CHECK(results.shadow_cutout);
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.metrics);

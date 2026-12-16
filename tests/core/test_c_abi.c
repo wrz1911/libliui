@@ -107,6 +107,12 @@ int main(void) {
           LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_draw_shadow(NULL, canvas_rect, canvas_color, 0.0f, 1.0f) ==
           LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_draw_shadow_rotated(
+              NULL, canvas_rect, canvas_color, 0.0f, 1.0f, 0.5f) ==
+          LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_draw_shadow_cutout(
+              NULL, canvas_rect, canvas_color, 0.0f, 1.0f) ==
+          LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_push_clip(NULL, canvas_rect) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_pop_clip(NULL) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_measure_text(NULL, "a", 1, &canvas_style, &measured) ==

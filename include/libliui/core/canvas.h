@@ -191,6 +191,23 @@ libliui_core_canvas_draw_shadow(libliui_core_canvas *canvas,
                                 float radius,
                                 float blur);
 
+/* Rotated shadow; angle is clockwise radians about the rect centre. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_shadow_rotated(libliui_core_canvas *canvas,
+                                        libliui_rect rect,
+                                        libliui_color color,
+                                        float radius,
+                                        float blur,
+                                        float angle);
+
+/* Shadow with the rounded rect interior masked out. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_shadow_cutout(libliui_core_canvas *canvas,
+                                       libliui_rect rect,
+                                       libliui_color color,
+                                       float radius,
+                                       float blur);
+
 /* Intersects the current clip with rect; every push must be matched by pop_clip. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_push_clip(libliui_core_canvas *canvas, libliui_rect rect);

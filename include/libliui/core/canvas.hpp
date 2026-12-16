@@ -200,6 +200,26 @@ public:
             blur));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    draw_shadow_rotated(Rect rect, Color color, float radius, float blur,
+                        float angle) const {
+        return to_expected(libliui_core_canvas_draw_shadow_rotated(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a}, radius, blur,
+            angle));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    draw_shadow_cutout(Rect rect, Color color, float radius = 0.0f,
+                       float blur = 12.0f) const {
+        return to_expected(libliui_core_canvas_draw_shadow_cutout(
+            handle_,
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            libliui_color{color.r, color.g, color.b, color.a}, radius,
+            blur));
+    }
+
     [[nodiscard]] std::expected<void, Error> push_clip(Rect rect) const {
         return to_expected(libliui_core_canvas_push_clip(
             handle_,
