@@ -93,6 +93,7 @@
 - [x] bidi 级别/run 分析：FriBidi 基方向、level runs 与视觉 run 顺序；
 - [x] bidi 显示 shaping：Shaper 按 level/face 分段、HarfBuzz 定向 shaping、
   视觉 run 顺序组装；
+- [x] bidi 编辑映射：光标视觉 x、最近 grapheme 命中、跨 run 选区高亮；
 - [x] 内容测量第一批：text/multi-line/button 尺寸，预览按钮接入；
 - [x] 测量回调接入布局：`layout::MeasuredItem`、`flow_measured`、
   `grid_measured`，预览按钮行已改用；
@@ -123,7 +124,7 @@
 - [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
 - [ ] 菜单/popover/模态内部焦点导航模型统一等 UI 基础后续项；
 - [ ] 显式指针捕获/跨窗口拖拽、触控/数位板与拖放等输入后续项；
-- [ ] bidi 双向编辑（光标/选区/命中）与逐行视觉重排细节；
+- [ ] bidi 视觉亲和/方向键移动、复杂 grapheme 光标插值与逐行视觉重排细节；
 - [ ] 运行时 scale 动态变化、多输出 DPI；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；

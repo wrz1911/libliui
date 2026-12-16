@@ -368,6 +368,21 @@
   configure 改写正常尺寸。--wait-tiled 等待外部 KWin 快捷键（kglobalaccel
   Window Quick Tile Left）后断言 tiled。KWin --expect-server-decorations
   --wait-tiled 退出码 0；ctest 13/13。
+- 2026-12-16：bidi 编辑映射：新增 UI 内部 text_caret（x_at/offset_at/
+  selection_ranges）。按键边界映射到包含下一字符的 bidi run，文本末尾映射
+  到最后一个逻辑 run；命中测试遍历 grapheme 边界选最近 x；选区按每个 run
+  的视觉区间返回多个矩形并合并相邻区段；文本框的光标、上下行 preferred x、
+  点击、选区与 preedit 下划线接入。调研记录：Qt 的 cursorToX 同样需要在
+  writing-direction 边界按段落方向选择 script item
+  （https://code.qt.io/cgit/qt/qtbase.git/diff/src/gui/text?id2=646d698ffe9cdb0e3dc80c39978661e05edac7dd#51），
+  Chromium selection_model 对 bidi 边界区分 caret affinity
+  （https://chromium.googlesource.com/ios-chromium-mirror/+/4b0bb5e28b5de586b8f8a5e765c52db2684a5f72/ui/gfx/selection_model.h），
+  Apple TextSelectionAffinity 也说明边界两侧的方向亲和会影响光标行为
+  （https://developer.apple.com/documentation/swiftui/view/textselectionaffinity）。
+  因此当前“下一字符所在 run”规则在 run 边界可能让两个逻辑边界共享同一
+  视觉 x；offset_at 平局选较小字节，视觉亲和和方向键移动留作后续。
+  ui.measure 覆盖纯 LTR/RTL 与混合文本的视觉往返、跨 run 光标顺序、整行
+  选区合并与跨 run 选区拆分；ctest 13/13。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

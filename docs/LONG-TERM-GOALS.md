@@ -80,7 +80,11 @@
   与视觉 run 顺序（无强字符默认 LTR）；混合拉丁/希伯来/数字测试；
 - [x] bidi shaping：Shaper 按 level/face 分段，使用 HB 方向 shaping，并按
   视觉 run 顺序组装；同一 level run 内多 face 段按方向排列；
-- [ ] bidi 双向编辑（光标/选区/命中映射）与更完整的逐行视觉重排；
+- [x] bidi 编辑映射：按 bidi run 计算光标视觉 x、最近 grapheme 命中与跨 run
+  选区高亮；插入光标、上下行 preferred x、鼠标点击与 preedit 下划线均改用
+  视觉 run 映射；
+- [ ] bidi 视觉亲和/方向键移动、复杂 grapheme 内部的光标插值与更完整的
+  逐行视觉重排；
 - [x] grapheme 边界缓存：≤64 KiB 使用精确内容缓存；超过 64 KiB 时用
   128 位内容指纹 + 长度缓存边界（单线程边界上限 256K）；文本更大或边界
   超限时退化为重新分段；内容变化自动失效；

@@ -7,8 +7,10 @@
 
 #include "text/fonts.hpp"
 #include "text/bidi.hpp"
+#include "text/grapheme.hpp"
 #include "text/shaper.hpp"
 #include "ui/measure.hpp"
+#include "ui/text_caret.hpp"
 #include "ui/ui.hpp"
 
 namespace {
@@ -83,6 +85,44 @@ int main() {
     const auto bidi_rtl_expected = libliui::text::bidi::analyze_line(bidi_rtl);
     check(bidi_rtl_expected && bidi_rtl_order == bidi_rtl_expected->visual_order,
           "shaper follows rtl bidi visual run order");
+    auto caret_roundtrips = [&](std::string_view text) {
+        const auto &shaped = shaper.shape(text);
+        std::vector<std::size_t> boundaries{0};
+        for (std::size_t at = 0; at < text.size();) {
+            at = libliui::text::grapheme::next(text, at);
+            boundaries.push_back(at);
+        }
+        bool okay = true;
+        for (const std::size_t boundary : boundaries) {
+            const float x = libliui::ui::text_caret::x_at(shaped, text, boundary);
+            const std::size_t hit = libliui::ui::text_caret::offset_at(shaped, text, x);
+            if (!near(libliui::ui::text_caret::x_at(shaped, text, hit), x, 0.001f)) {
+                okay = false;
+            }
+        }
+        return okay;
+    };
+    check(caret_roundtrips("abc") && caret_roundtrips("\xD7\x90\xD7\x91\xD7\x92") &&
+              caret_roundtrips(bidi_mixed) && caret_roundtrips(bidi_rtl),
+          "bidi caret visual boundary roundtrip");
+    const auto &bidi_mixed_shaped = shaper.shape(bidi_mixed);
+    const float caret_start =
+        libliui::ui::text_caret::x_at(bidi_mixed_shaped, bidi_mixed, 0);
+    const float caret_digits =
+        libliui::ui::text_caret::x_at(bidi_mixed_shaped, bidi_mixed, 11);
+    const float caret_hebrew =
+        libliui::ui::text_caret::x_at(bidi_mixed_shaped, bidi_mixed, 4);
+    check(caret_start < caret_digits && caret_digits < caret_hebrew,
+          "bidi caret follows visual run order");
+    const auto full_selection =
+        libliui::ui::text_caret::selection_ranges(bidi_mixed_shaped, bidi_mixed, 0,
+                                                  bidi_mixed.size());
+    check(full_selection.size() == 1 && near(full_selection.front().first, 0.0f, 0.01f) &&
+              near(full_selection.front().second, bidi_mixed_shaped.width, 0.01f),
+          "bidi full selection covers the line");
+    const auto split_selection =
+        libliui::ui::text_caret::selection_ranges(bidi_mixed_shaped, bidi_mixed, 0, 5);
+    check(split_selection.size() == 2, "bidi selection splits across visual runs");
 
     const Size button = measure::button(painter, theme, "保存", false, 40.0f);
     const TextStyle label = theme.style(type::label, theme.text, libliui::text::medium);

@@ -9,6 +9,7 @@
 
 #include "core/utf8.hpp"
 #include "text/grapheme.hpp"
+#include "ui/text_caret.hpp"
 #include "ui/ui.hpp"
 
 namespace libliui::ui {
@@ -40,42 +41,6 @@ namespace libliui::ui {
         dst.anchor = static_cast<int>(std::clamp(anchor, start, end) - start);
     }
 
-    // Pen x (em) where the cluster containing byte b starts.
-    static float x_at(const text::Shaped &sh, size_t size, size_t b) {
-        const auto &gs = sh.glyphs;
-        if (gs.size() >= 2 && gs.front().cluster > gs.back().cluster) {
-            if (b == 0) {
-                return sh.width;
-            }
-            if (b >= size) {
-                return 0.f;
-            }
-            for (size_t i = 0; i < gs.size();) {
-                size_t j = i + 1;
-                while (j < gs.size() && gs[j].cluster == gs[i].cluster) {
-                    ++j;
-                }
-                if (gs[i].cluster < b) {
-                    return gs[i].x;
-                }
-                if (gs[i].cluster == b) {
-                    return j < gs.size() ? gs[j].x : sh.width;
-                }
-                i = j;
-            }
-            return 0.f;
-        }
-        if (b >= size) {
-            return sh.width;
-        }
-        for (auto &g : gs) {
-            if (g.cluster >= b) {
-                return g.x;
-            }
-        }
-        return sh.width;
-    }
-
     namespace {
         struct ComposedView {
             std::string composed;
@@ -97,36 +62,6 @@ namespace libliui::ui {
             return out;
         }
     } // namespace
-
-    // Cluster boundary nearest to x (em).
-    static size_t offset_at(const text::Shaped &sh, size_t size, float x) {
-        auto &gs = sh.glyphs;
-        for (size_t i = 0; i < gs.size();) {
-            size_t j = i + 1;
-            while (j < gs.size() && gs[j].cluster == gs[i].cluster) {
-                ++j;
-            }
-            float end = j < gs.size() ? gs[j].x : sh.width;
-            if (x < (gs[i].x + end) / 2) {
-                return gs[i].cluster;
-            }
-            i = j;
-        }
-        return size;
-    }
-
-    // HarfBuzz clusters can be finer than grapheme clusters (ZWJ emoji, for
-    // example). Snap a hit offset to the nearest grapheme boundary.
-    static size_t grapheme_hit(const text::Shaped &sh, std::string_view s, size_t at, float x) {
-        const size_t lo = libliui::text::grapheme::floor(s, at);
-        const size_t hi = libliui::text::grapheme::ceil(s, at);
-        if (lo == hi) {
-            return hi;
-        }
-        const float lo_x = x_at(sh, s.size(), lo);
-        const float hi_x = x_at(sh, s.size(), hi);
-        return x < (lo_x + hi_x) * 0.5f ? lo : hi;
-    }
 
     void Ui::invalidate_text_layout() {
         for (auto [id, box] : edits_) {
@@ -303,11 +238,13 @@ namespace libliui::ui {
                 if (up || down) {
                     auto line = std::string_view(text).substr(lines[row].from, lines[row].to - lines[row].from);
                     if (box.preferred_x < 0) {
-                        box.preferred_x = x_at(p_->shape(line, {}), line.size(), e.cursor - lines[row].from);
+                        box.preferred_x = text_caret::x_at(p_->shape(line, {}), line,
+                                                           e.cursor - lines[row].from);
                     }
                     row = up ? (row ? row - 1 : 0) : std::min(row + 1, lines.size() - 1);
                     line = std::string_view(text).substr(lines[row].from, lines[row].to - lines[row].from);
-                    at = lines[row].from + offset_at(p_->shape(line, {}), line.size(), box.preferred_x);
+                    at = lines[row].from +
+                         text_caret::offset_at(p_->shape(line, {}), line, box.preferred_x);
                 } else {
                     at = home ? lines[row].from : lines[row].to;
                     box.preferred_x = -1;
@@ -376,12 +313,13 @@ namespace libliui::ui {
         auto hit = [&](float px) {
             if (secret) {
                 const MaskedView mv(text);
-                const size_t mb = offset_at(p_->shape(mv.view, st), mv.view.size(), (px - inner.x + box.scroll_x) / st.size);
+                const size_t mb = text_caret::offset_at(p_->shape(mv.view, st), mv.view,
+                                                        (px - inner.x + box.scroll_x) / st.size);
                 return byte_at_codepoint(text, mb / 3);
             }
             const float x = (px - inner.x + box.scroll_x) / st.size;
             const auto &sh = p_->shape(text, st);
-            return grapheme_hit(sh, text, offset_at(sh, text.size(), x), x);
+            return text_caret::offset_at(sh, text, x);
         };
         if (it.pressed) {
             focus = id;
@@ -438,7 +376,7 @@ namespace libliui::ui {
         const bool show_caret = cv.show_caret;
         const auto &sh = p_->shape(shown, st);
         auto x_of = [&](size_t b) {
-            return x_at(sh, shown.size(), b) * st.size;
+            return text_caret::x_at(sh, shown, b) * st.size;
         };
         float text_w = sh.width * st.size;
         if (focused) {
@@ -462,19 +400,21 @@ namespace libliui::ui {
         } else {
             if (focused && e.has_selection()) {
                 const size_t sel_shift = e.cursor == e.lo() ? (cv.pre_end - cv.pre_begin) : 0;
-                float x0 = x_of(to_shown(e.lo() + sel_shift)), x1 = x_of(to_shown(e.hi() + sel_shift));
-                if (x0 > x1) {
-                    std::swap(x0, x1);
+                const size_t from = to_shown(e.lo() + sel_shift);
+                const size_t to = to_shown(e.hi() + sel_shift);
+                for (const auto &[left, right] :
+                     text_caret::selection_ranges(sh, shown, from, to)) {
+                    p_->rect({ox + left * st.size, line_y, (right - left) * st.size, line_h},
+                             t.accent.with_alpha(0.35f), 2);
                 }
-                p_->rect({ox + x0, line_y, x1 - x0, line_h}, t.accent.with_alpha(0.35f), 2);
             }
             p_->text_shaped(ox, baseline, shown, sh, st);
             if (pre_end > pre_begin) {
-                float p0 = x_of(pre_begin), p1 = x_of(pre_end);
-                if (p0 > p1) {
-                    std::swap(p0, p1);
+                for (const auto &[left, right] :
+                     text_caret::selection_ranges(sh, shown, pre_begin, pre_end)) {
+                    p_->rect({ox + left * st.size, baseline + 3, (right - left) * st.size, 1},
+                             t.text);
                 }
-                p_->rect({ox + p0, baseline + 3, p1 - p0, 1}, t.text);
             }
         }
         if (focused) {
@@ -528,8 +468,7 @@ namespace libliui::ui {
             auto line = std::string_view(text).substr(lines[row].from, lines[row].to - lines[row].from);
             const float local_x = (x - inner.x) / st.size;
             const auto &sh = p_->shape(line, st);
-            size_t at = lines[row].from +
-                        grapheme_hit(sh, line, offset_at(sh, line.size(), local_x), local_x);
+            size_t at = lines[row].from + text_caret::offset_at(sh, line, local_x);
             box.line_end = at == lines[row].to;
             return at;
         };
@@ -614,23 +553,24 @@ namespace libliui::ui {
             const auto &line = lines[i];
             auto part = shown.substr(line.from, line.to - line.from);
             const auto &sh = p_->shape(part, st);
-            auto x_of = [&](size_t byte) {
-                return inner.x + x_at(sh, part.size(), std::clamp(byte, line.from, line.to) - line.from) * st.size;
-            };
             if (focused && e.has_selection() && sel_lo <= line.to && sel_hi > line.from) {
-                float left = x_of(sel_lo);
-                float right = sel_hi > line.to ? inner.right() : x_of(sel_hi);
-                if (left > right) {
-                    std::swap(left, right);
+                const size_t from = sel_lo > line.from ? sel_lo - line.from : 0;
+                const size_t to = (sel_hi < line.to ? sel_hi : line.to) - line.from;
+                for (const auto &[left, right] :
+                     text_caret::selection_ranges(sh, part, from, to)) {
+                    p_->rect({inner.x + left * st.size, y, (right - left) * st.size, line_h},
+                             t.accent.with_alpha(0.35f), 2);
                 }
-                p_->rect({left, y, right - left, line_h}, t.accent.with_alpha(0.35f), 2);
             }
             if (pre_end > line.from && pre_begin < line.to) {
-                float left = x_of(pre_begin), right = x_of(pre_end);
-                if (left > right) {
-                    std::swap(left, right);
+                const size_t from = pre_begin > line.from ? pre_begin - line.from : 0;
+                const size_t to = (pre_end < line.to ? pre_end : line.to) - line.from;
+                for (const auto &[left, right] :
+                     text_caret::selection_ranges(sh, part, from, to)) {
+                    p_->rect({inner.x + left * st.size, y + baseline + 3,
+                              (right - left) * st.size, 1},
+                             t.text);
                 }
-                p_->rect({left, y + baseline + 3, right - left, 1}, t.text);
             }
             p_->text_shaped(inner.x, y + baseline, part, sh, st);
         }
@@ -640,7 +580,8 @@ namespace libliui::ui {
         if (focused) {
             const auto &line = lines[caret_row];
             auto part = shown.substr(line.from, line.to - line.from);
-            float cx = std::round(inner.x + x_at(p_->shape(part, st), part.size(), caret - line.from) * st.size);
+            float cx = std::round(inner.x + text_caret::x_at(p_->shape(part, st), part,
+                                                             caret - line.from) * st.size);
             float cy = origin + caret_top;
             double since = now - box.blink;
             if (show_caret && (since > blink_for || std::fmod(since, 2 * blink_half) < blink_half)) {

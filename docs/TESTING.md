@@ -143,6 +143,8 @@
   主题行高与 padding token、1x/1.25x/1.5x/2x 下的横/竖 hairline 物理像素；
   `ui.measure` 还比较混合/希伯来文本的 Shaper glyph run 顺序与 bidi 视觉
   run 顺序；
+  `ui.measure` 的 bidi 光标测试覆盖纯 LTR/RTL 与混合文本的 grapheme 边界
+  视觉往返、跨 run 光标顺序、整行选区合并与跨视觉 run 选区拆分；
 - `ui.focus`（无需 GPU）：Tab/Shift-Tab 顺序与循环、方向键几何导航、
   Enter/Space 激活、不可激活焦点项保留按键、指针按下聚焦、焦点环绘制路径、
   完全裁剪项跳过、部分裁剪焦点环的 clip 规则、模态打开清焦点与关闭恢复、

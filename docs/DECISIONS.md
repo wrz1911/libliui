@@ -111,6 +111,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-67 | bidi 分析基础：引入 FriBidi（LGPL-2.1-or-later，系统动态链接）计算段落基方向、UTF-8 字节 level runs 与视觉 run 顺序；自动方向取首个强字符，无强字符默认 LTR；shaping/编辑集成后续 | 为双向文本显示与编辑提供 UAX #9 基础；A-22/B-17 文本基础 |
 | B-68 | bidi 显示 shaping：Shaper 按 level/face 分段，显式设置 HarfBuzz direction，并按 bidi 视觉 run 顺序组装 glyph；odd-level run 内多 face 段反向排列；编辑侧光标/命中映射暂未集成 | 让混合方向显示文本按 UBA 视觉顺序绘制；A-22/B-17 文本基础 |
 | B-69 | 窗口状态恢复测试：最大化/全屏退出后断言恢复 420×260；装饰模式切换延后避免服务端装饰 reconfigure 改写正常尺寸；tiled 由外部 KWin 快捷键配合 --wait-tiled 验证 | 验证窗口状态转换与恢复语义；A-22/B-17 窗口基础 |
+| B-70 | bidi 编辑映射：text_caret 按视觉 run 映射光标、最近 grapheme 命中和多区间选区；run 边界采用“下一字符所在 run”规则，缺少显式 caret affinity；方向键仍按逻辑移动 | 让混合方向文本的光标/命中/选区按视觉顺序呈现；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 
