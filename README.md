@@ -72,7 +72,8 @@
 - 从 Lyren 固定提交提取的 Wayland、Vulkan、HarfBuzz/FreeType/Fontconfig 文本
   和 Painter，清单见
   [`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)；
-- 文本 grapheme 分段使用系统 libunibreak 7（UAX #29，zlib/libpng 许可，
+- 文本 grapheme 分段与行断使用系统 libunibreak 7（UAX #29 / UAX #14，
+  zlib/libpng 许可，
   见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)）；
 - 本项目用 systemd `sd-event` 重写的事件循环；
 - 链接进公开 `libliui_core`，不导出内部符号；
@@ -135,7 +136,8 @@
 - 多击状态：`Interaction.click_count` 1–3，文本框三击全选/选行；
 - 拖拽阈值：按下后最大位移超过 6 逻辑像素产生 `dragged`，释放不再合成点击；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
-  鼠标命中与选词扩展到完整 grapheme；线程局部单条 grapheme 缓存（≤64 KiB）；
+  鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；
+  线程局部单条 grapheme 缓存（≤64 KiB）；
 - KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。

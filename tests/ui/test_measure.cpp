@@ -77,6 +77,12 @@ int main() {
     check(near(lines3.height, 54.0f), "explicit newlines");
     check(measure::wrapped_text(painter, "", body, 80.0f).height == 0, "empty wrapped text");
 
+    const std::string_view hyphenated = "alpha-beta";
+    const float hyphen_width = painter.measure("alpha-", body) + 0.5f;
+    const std::vector<std::string_view> hyphen_lines = painter.wrap_lines(hyphenated, body, hyphen_width);
+    check(hyphen_lines.size() == 2 && hyphen_lines[0] == "alpha-" && hyphen_lines[1] == "beta",
+          "UAX #14 breaks after a hyphen");
+
     const Size chip = measure::chip(painter, theme, "已选中", true, false, 34.0f);
     const float chip_label = std::ceil(painter.measure("已选中", theme.style(type::label, theme.text)));
     check(near(chip.width, chip_label + 28.0f + 18.0f), "chip width");

@@ -83,6 +83,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-39 | 输入拖拽阈值：按下位置与按住期间最大位移均参与判断，超过 6 逻辑像素时 Interaction::dragged 为 true、释放不合成 clicked，并重置连续点击计数；跨窗口指针捕获与拖拽取消后续 | 区分点击与拖拽；A-22/B-17 输入基础 |
 | B-40 | base 默认/取消按钮：Ui 暴露 default_button/cancel_button；Enter 仅在无焦点激活动作、无文本编辑消费时合成默认按钮 clicked，Escape 仅在无菜单/模态接管时合成取消按钮 clicked；模态自身的焦点逻辑保留 | 补 Enter/Escape 基础约定与键盘可达性；A-22/B-17 基础项 |
 | B-41 | grapheme 边界缓存：线程局部单条文本缓存，最多 64 KiB，按内容全等失效；容量内复用边界、超过上限不保留副本仍正确分段 | 减少连续编辑/命中时的重复分段；A-22/B-17 文本基础 |
+| B-42 | 文本行断改用系统 libunibreak 的 UAX #14 断行机会；断点对齐 grapheme cluster 边界，保留原宽度/平衡算法；bidi 双向编辑仍沿用现有路径并继续作为后续项 | 替换近似断行规则，提升中英文/标点换行正确性；A-22/B-17 文本基础 |
 
 ## 3. 继承自 Lyren
 

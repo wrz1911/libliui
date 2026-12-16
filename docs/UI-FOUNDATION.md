@@ -28,8 +28,9 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   快捷键徽标与 secret 遮蔽；
 - Theme 新增 `field_line_ratio`、`area_line_ratio`、`field_pad_x`、`area_pad`，
   单行文本框/多行文本域的绘制与测量共用这些 token；
-- 文本宽度和单行行盒来自 HarfBuzz/FreeType 查询；换行复用 Painter 的断行
-  （支持 CJK/标点，并新增 TextStyle face 透传到换行 shaping）；
+- 文本宽度和单行行盒来自 HarfBuzz/FreeType 查询；Painter 换行使用系统
+  libunibreak 的 UAX #14 断行机会（保留 TextStyle face 透传和平衡换行），
+  断点限制在 grapheme cluster 边界；
 - `layout::MeasuredItem`、`flow_measured`、`grid_measured`：测量回调接收内容盒
   或网格 cell 可用宽度/高度后返回 `Size`，再由现有布局分配；无回调时回退到
   静态 `Item` 尺寸；
@@ -127,8 +128,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
 仍缺：
 
 - 三击行/段选择、光标视觉位置在复杂 grapheme 内的处理；
-- 完整 UAX #14 行断、bidi 段落/双向编辑；当前 Painter 断行只覆盖空白/CJK
-  和标点近似规则；
+- bidi 段落/双向编辑；
 - 超过 64 KiB 文本的 grapheme 缓存策略；当前不保留其内容副本并会重新分段。
 
 ## 6. 窗口状态与运行时缩放（第一批）
@@ -212,7 +212,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 容器查询/breakpoint 语义；
 - 所有控件通过布局约束自动强制最小命中目标（当前提供布局辅助，UI 控件尚未
   全部接入；触控可另设 44×44 逻辑像素）；焦点环/键盘导航接入控件层；
-- 文本省略、CJK 换行和内容自适应尺寸与布局联动；
+- 文本省略规则与多行内容自适应尺寸、布局联动；
 - 布局调试叠加层（重叠/溢出可视化）和黄金布局测试。
 
 ## 9. 自适应 / 响应式

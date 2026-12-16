@@ -103,6 +103,8 @@
 - `ui/types.hpp/.cpp`：从 Lyren 类型拆分并实现的通用 `Color`/`TextStyle` 类型。
 - `text/grapheme.hpp/.cpp`：本项目新增的 UAX #29 grapheme cluster 分段，
   使用系统 libunibreak；
+- `Painter::wrap_into` 改为使用系统 libunibreak 的 UAX #14 行断机会，
+  保留 Lyren 的字形宽度与平衡换行算法；
 - `src/core/application.cpp`、`src/core/window.cpp`、`src/core/canvas.cpp`、
   `include/libliui/core/{window,canvas}.{h,hpp}`、C++26 `Window`/`Canvas`
   封装：本项目的公开 C ABI 与封装层。

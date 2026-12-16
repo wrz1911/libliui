@@ -9,9 +9,35 @@
 #include <inplace_vector>
 #include <ranges>
 
+#include <linebreak.h>
+
 #include "core/utf8.hpp"
 
 namespace libliui::ui {
+
+    namespace {
+
+        std::vector<char> line_break_opportunities(std::string_view s) {
+            std::vector<char> result(s.size(), LINEBREAK_NOBREAK);
+            if (!s.empty()) {
+                static const bool initialized = [] {
+                    init_linebreak();
+                    return true;
+                }();
+                (void)initialized;
+                set_linebreaks_utf8(reinterpret_cast<const utf8_t *>(s.data()), s.size(), "en",
+                                    result.data());
+            }
+            return result;
+        }
+
+        bool allowed_break_after(const std::vector<char> &brks, std::size_t next_byte) {
+            return next_byte > 0 && next_byte < brks.size() &&
+                   (brks[next_byte - 1] == LINEBREAK_ALLOWBREAK ||
+                    brks[next_byte - 1] == LINEBREAK_MUSTBREAK);
+        }
+
+    } // namespace
 
     void Painter::premul(std::array<float, 4> &out, Color c) const {
         float a = c.a * alpha_;
@@ -541,25 +567,7 @@ namespace libliui::ui {
             out.push_back(s);
             return;
         }
-        auto at = [&](size_t byte) -> char32_t {
-            if (byte >= s.size()) {
-                return 0;
-            }
-            size_t i = byte;
-            return utf8::decode(s, i);
-        };
-        auto is_opening = [](char32_t cp) {
-            if (cp < 0x80) {
-                return cp == '(' || cp == '[' || cp == '{';
-            }
-            return std::u32string_view(U"（｛〈《\u300c\u300e【〔〖〘〚“‘").contains(cp);
-        };
-        auto is_closing = [](char32_t cp) {
-            if (cp < 0x80) {
-                return cp == ')' || cp == ']' || cp == '}';
-            }
-            return std::u32string_view(U"，。、；：？！）｝\u300d\u300f》〉】〕〗〙〛”’…").contains(cp);
-        };
+        const std::vector<char> brks = line_break_opportunities(s);
         auto emit = [&](size_t from, size_t to) {
             if (to <= from || from >= s.size()) {
                 return;
@@ -617,18 +625,12 @@ namespace libliui::ui {
             std::ranges::sort(clusters, {}, &Cluster::byte);
             size_t start = 0, candidate = 0;
             float used = 0.f;
-            char32_t prev_cp = at(clusters[0].byte);
-            bool prev_wide = prev_cp >= 0x2e80;
             for (size_t i = 0; i < clusters.size(); ++i) {
                 if (i > 0) {
                     const uint32_t c = clusters[i].byte;
-                    const char32_t cp = at(c);
-                    const bool cur_wide = cp >= 0x2e80;
-                    if (c > 0 && c < s.size() && (s[c - 1] == ' ' || cur_wide || prev_wide) && !is_closing(cp) && !is_opening(prev_cp)) {
+                    if (allowed_break_after(brks, c)) {
                         candidate = i;
                     }
-                    prev_cp = cp;
-                    prev_wide = cur_wide;
                 }
                 used += clusters[i].width;
                 if (i > start && used > width && candidate > start) {
@@ -651,14 +653,10 @@ namespace libliui::ui {
         const size_t base_out = out.size();
         size_t start = 0, candidate = 0;
         uint32_t prev_cluster = g[0].cluster;
-        char32_t prev_cp = at(prev_cluster);
-        bool prev_wide = prev_cp >= 0x2e80;
         for (size_t i = 1; i < g.size(); ++i) {
             const uint32_t c = g[i].cluster;
             if (c != prev_cluster) {
-                const char32_t cp = at(c);
-                const bool cur_wide = cp >= 0x2e80;
-                if (c > 0 && c < s.size() && (s[c - 1] == ' ' || cur_wide || prev_wide) && !is_closing(cp) && !is_opening(prev_cp)) {
+                if (allowed_break_after(brks, c)) {
                     candidate = i;
                     if (can_balance) {
                         if (span_width(cands.back(), i) <= 0.f) {
@@ -671,8 +669,6 @@ namespace libliui::ui {
                     }
                 }
                 prev_cluster = c;
-                prev_cp = cp;
-                prev_wide = cur_wide;
             }
             float end = (i + 1 < g.size() ? g[i + 1].x : sh.width) - g[start].x;
             if (end * size > width && candidate > start) {
