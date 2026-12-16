@@ -434,6 +434,13 @@ focused=true、`StateChanged` checked=true 和 `Focus`；第二次移除 Save、
 `StateChanged` checked=false、focused=true 和 `Focus`。每次更新要求恰好
 四个事件，并验证 label 路径在增删后仍指向同一节点。
 
+Component 测试验证节点 `GetInterfaces` 声明 Component，并检查：
+`GetExtents` 的窗口坐标与父坐标换算（按钮父坐标扣除 dialog 原点）、
+`GetPosition`/`GetSize`、`GetLayer`（dialog 7/window、button 3/widget）、
+`Contains` 命中与未命中，以及 `GetAccessibleAtPoint` 在 dialog 上返回
+其子按钮 OK。根对象不导出 Component；屏幕坐标目前没有 Wayland 全局窗口
+偏移，按窗口坐标处理；`GrabFocus`、`Set*` 与 `ScrollTo*` 返回 false。
+
 实测输出 `AT-SPI bridge test passed`，退出码 0。该测试需要
 `dbus-run-session` 与 at-spi2-core 的 `org.a11y.Bus`、
 `org.a11y.atspi.Registry` 服务，因此不注册进 CTest；普通 CTest 仍保持
@@ -442,6 +449,7 @@ focused=true、`StateChanged` checked=true 和 `Focus`；第二次移除 Save、
 覆盖预览接入与启动，尚不包含屏幕阅读器端到端验证。当前桥接提供
 Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
 Application `Id` 写入、稳定对象路径和
-`ChildrenChanged`/`StateChanged`/`Focus` 事件；尚未实现 Component/Action、
-属性变更事件与屏幕阅读器端到端验证。结构事件当前覆盖子节点增删；仅改变
-子节点顺序不单独发送事件。
+`ChildrenChanged`/`StateChanged`/`Focus` 事件，以及节点 Component 的
+矩形、坐标、命中与图层查询；尚未实现 Action 接口、属性变更事件与屏幕
+阅读器端到端验证。结构事件当前覆盖子节点增删；仅改变子节点顺序不单独
+发送事件。

@@ -149,7 +149,10 @@
   使用内容派生的 `l<hex>` 路径；快照变化产生 `ChildrenChanged`（add/remove）、
   `StateChanged` 与 `Focus` 事件，集成测试验证接口、参数、子节点引用与
   标签路径稳定性；
-- [ ] AT-SPI Component/Action 接口与屏幕阅读器端到端验证；
+- [x] AT-SPI Component 接口：节点声明 Component，支持 GetExtents/
+  GetPosition/GetSize/Contains/GetLayer/GetAccessibleAtPoint；窗口与父坐标
+  换算，屏幕坐标暂无全局窗口偏移；写入、GrabFocus 与 ScrollTo 返回 false；
+- [ ] AT-SPI Action 接口、属性变更事件与屏幕阅读器端到端验证；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，

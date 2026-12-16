@@ -131,6 +131,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-87 | 无障碍语义补全：segmented 暴露 grouping 与 radio_button；scroll 容器暴露 scroll_pane 并以父栈把滚动内容归入其 parent；滚动结束先恢复 parent 再画滚动条 | 补齐现有控件的语义与层级，为 AT-SPI 桥接准备完整节点树；segmented 内文字不再重复为 label；A-22/B-17 无障碍基础 |
 | B-88 | AT-SPI 桥接基础：新增内部静态目标 `libliui_ui_atspi`（sd-bus + 私有 D-Bus 线程），连接 `org.a11y.Bus` 返回的 accessibility bus，用 `org.a11y.atspi.Socket.Embed` 注册到 registry，导出根与语义节点的 Accessible/Application 查询、父子关系、角色/状态与根 Socket 握手；预览 `--atspi` 由 UI 线程逐帧 `update(ui.accessibility())`；`tests/integration/atspi_bridge.sh` 在 `dbus-run-session` 下验证注册、树、属性与状态 | 让内部语义树首次可被 AT-SPI 查询；D-Bus 线程只服务桥接内部对象，公开 UI ABI 仍不暴露，后续公开 UI 需重新评估线程/回调约定；A-22/B-17、B-87 |
 | B-89 | AT-SPI 稳定路径与事件：非零 id 节点用 `i<hex>` 对象路径，id 0 节点按 role/parent/name/value 内容哈希为 `l<hex>`（同键重复加序号）；`update` 对比前后快照，经 eventfd 唤醒 D-Bus 线程发出 Focus、StateChanged（状态名/布尔）和 ChildrenChanged（add/remove、索引与 `(so)` 子引用）；ChildrenChanged 处理增删，纯重排不单独发事件 | 让屏幕阅读器能跨帧保持对象引用并获知焦点、状态和子节点变化；根 Socket 与 Application 查询沿用 B-88，Component/Action、属性变更事件与端到端验证留待后续；A-22/B-17、B-88 |
+| B-90 | AT-SPI Component 接口：仅节点导出 Component（根对象暂不导出）；GetExtents/GetPosition/GetSize 使用节点逻辑矩形，窗口坐标直接使用，父坐标扣除父节点原点，屏幕坐标在 Wayland 无全局窗口位置时按窗口原点处理；Contains 按坐标换算后判定，GetAccessibleAtPoint 只在后代中选取深度最大且面积最小的命中节点；GetLayer 按角色映射 dialog=window、menu=popup、scroll_pane=canvas、其余 widget；GetMDIZOrder=0、GetAlpha=1；GrabFocus/Set*/ScrollTo* 返回 false | 让屏幕阅读器获取控件位置、命中与图层信息，为后续 Action/聚焦和端到端验证打基础；A-22/B-17、B-89 |
 
 ## 3. 继承自 Lyren
 

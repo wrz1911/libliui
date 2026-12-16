@@ -579,6 +579,18 @@
   后的稳定性。dev/static 均输出 `AT-SPI bridge test passed`；CTest 仍
   dev 17 项、static 19 项。仍未实现 Component/Action、属性变更事件、纯
   重排结构事件与屏幕阅读器端到端验证。
+- 2026-12-16：AT-SPI Component 接口：节点 fallback 注册 Component vtable，
+  节点 GetInterfaces 声明 Accessible+Component；实现 GetExtents/
+  GetPosition/GetSize/Contains/GetLayer/GetAccessibleAtPoint 与 version 属性；
+  GetMDIZOrder=0、GetAlpha=1；GrabFocus/Set*/ScrollTo* 返回 false。坐标换算
+  使用窗口坐标、父坐标扣除父节点原点、屏幕坐标按窗口原点（Wayland 无全局
+  窗口位置）；GetAccessibleAtPoint 在后代中选择深度最大且面积最小的命中
+  节点；图层映射 dialog=window(7)、menu=popup(5)、scroll_pane=canvas(2)、
+  其余 widget(3)。集成测试增加 Component 接口声明、窗口/父坐标 extents、
+  position/size、layer、Contains 与 dialog 命中按钮断言；根对象不导出
+  Component。dev/static 构建的 AT-SPI 测试均通过，CTest 仍 dev 17 项、
+  static 19 项。仍未实现 Action、属性变更事件、纯重排结构事件与屏幕阅读器
+  端到端验证。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。
@@ -681,7 +693,13 @@
   minor 为 `add` 或 `remove`，detail1 为子索引，variant 为 `(so)` 子引用；
   事件签名统一为 `siiva{sv}`（末尾属性字典）。本项目已实现 Focus、
   StateChanged 与 ChildrenChanged(add/remove)，并为非零 id 节点与 id 0
-  节点建立稳定对象路径；Component/Action 与重排事件仍未实现。
+  节点建立稳定对象路径；Action 与重排事件仍未实现。
+- 补充（Round 59）：Component 接口的坐标类型为 0 screen / 1 window /
+  2 parent，图层枚举 0 invalid、2 canvas、3 widget、5 popup、7 window
+  （来源：[Component.xml](https://github.com/GNOME/at-spi2-core/blob/master/xml/Component.xml)、
+  [component-adaptor.c](https://github.com/GNOME/at-spi2-core/blob/master/atk-adaptor/adaptors/component-adaptor.c)）。
+  本项目只对节点导出 Component，根对象不导出；窗口/父坐标与命中查询已实现，
+  屏幕坐标暂按窗口原点处理；GrabFocus/Set*/ScrollTo 返回 false。
 
 ## 构建方式（初步）
 

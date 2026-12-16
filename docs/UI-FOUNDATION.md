@@ -388,7 +388,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    segmented 暴露 grouping/radio_button，scroll 容器暴露 scroll_pane 并
    包含滚动内容；内部 `libliui_ui_atspi` 可注册到 accessibility bus 并发布
    该语义树（预览 `--atspi` 启用），支持稳定对象路径、查询以及
-   `ChildrenChanged`/`StateChanged`/`Focus` 事件；Component/Action 仍待补。
+   `ChildrenChanged`/`StateChanged`/`Focus` 事件，并提供 Component 的矩形、
+   坐标、命中与图层查询；Action、属性变更事件与屏幕阅读器端到端仍待补。
 
 ## 11. 当前边界
 

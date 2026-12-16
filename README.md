@@ -100,7 +100,7 @@
 - C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
   `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
   显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 尚未完成：`libliui_ui` 公开 API/ABI、AT-SPI Component/Action 接口与
+- 尚未完成：`libliui_ui` 公开 API/ABI、AT-SPI Action 接口、属性变更事件与
   屏幕阅读器端到端验证、完整本地化基础（locale/消息目录/复数/格式化）、
   可选模块、Windows。
 
@@ -170,7 +170,8 @@
   chip、link、tabs 与菜单项的角色、名称、值、焦点与状态），dialog/menu/
   tab list/segmented/scroll 带父子层级；内部 AT-SPI 桥接基础
   （`libliui_ui_atspi`，预览用 `--atspi` 启用）已可注册、发布语义树及
-  焦点/状态/子节点变化事件，Component/Action 仍待补；
+  焦点/状态/子节点变化事件，并提供 Component 的矩形、坐标、命中与图层
+  查询；Action、属性变更事件与屏幕阅读器端到端仍待补；
 - 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
 - 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
   选择逻辑段落；
@@ -249,7 +250,8 @@ C++ 运行时和链接器语言。完整边界、许可证判断和消费方式�
 
 `--atspi` 通过 session bus 启动 accessibility bus 并向 AT-SPI registry 注册；
 没有可用 accessibility bus 时打印 `atspi unavailable` 并继续运行。当前只
-发布可查询语义树与焦点/状态/子节点变化事件；Component/Action 未实现。
+发布可查询语义树、Component 信息与焦点/状态/子节点变化事件；Action 与属性
+变更事件未实现。
 
 当前唯一验收环境是 Arch Linux rolling + Clang 23+ + C++26 + libstdc++ +
 x86-64-v3 + libsystemd 262+。`dev` preset 已固定使用 Clang/Clang++ 与 Ninja；

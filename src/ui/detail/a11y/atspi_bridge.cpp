@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cerrno>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -44,6 +45,7 @@ constexpr std::uint32_t kStateSensitive = 24;
 constexpr std::uint32_t kStateShowing = 25;
 constexpr std::uint32_t kStateVisible = 30;
 constexpr std::uint32_t kStateCheckable = 41;
+constexpr std::uint32_t kCoordTypeParent = 2;
 
 const char *state_name(std::uint32_t state) {
     switch (state) {
@@ -389,6 +391,104 @@ int index_in_parent(const BridgeSnapshot &snapshot, std::size_t index) {
     return it == siblings->end()
                ? -1
                : static_cast<int>(it - siblings->begin());
+}
+
+struct IntRect {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+};
+
+IntRect rounded_rect(const Rect &rect) {
+    return {
+        .x = static_cast<std::int32_t>(std::lround(rect.x)),
+        .y = static_cast<std::int32_t>(std::lround(rect.y)),
+        .width = static_cast<std::int32_t>(std::lround(rect.w)),
+        .height = static_cast<std::int32_t>(std::lround(rect.h)),
+    };
+}
+
+std::pair<std::int32_t, std::int32_t> parent_origin(const BridgeSnapshot &snapshot,
+                                                    std::size_t index) {
+    const auto parent = parent_index(snapshot, index);
+    if (!parent) {
+        return {0, 0};
+    }
+    const IntRect rect = rounded_rect(snapshot.nodes[*parent].rect);
+    return {rect.x, rect.y};
+}
+
+IntRect component_rect(const BridgeSnapshot &snapshot, std::size_t index,
+                       std::uint32_t coord_type) {
+    IntRect rect = rounded_rect(snapshot.nodes[index].rect);
+    if (coord_type == kCoordTypeParent) {
+        const auto origin = parent_origin(snapshot, index);
+        rect.x -= origin.first;
+        rect.y -= origin.second;
+    }
+    return rect;
+}
+
+std::pair<std::int32_t, std::int32_t> point_in_window(
+    const BridgeSnapshot &snapshot, std::size_t index, std::int32_t x, std::int32_t y,
+    std::uint32_t coord_type) {
+    if (coord_type == kCoordTypeParent) {
+        const auto origin = parent_origin(snapshot, index);
+        return {x + origin.first, y + origin.second};
+    }
+    return {x, y};
+}
+
+std::uint32_t component_layer(AccessibleRole role) {
+    switch (role) {
+        case AccessibleRole::dialog:
+            return 7; // ATSPI_LAYER_WINDOW
+        case AccessibleRole::menu:
+            return 5; // ATSPI_LAYER_POPUP
+        case AccessibleRole::scroll_pane:
+            return 2; // ATSPI_LAYER_CANVAS
+        default:
+            return 3; // ATSPI_LAYER_WIDGET
+    }
+}
+
+std::optional<std::size_t> descendant_at_point(const BridgeSnapshot &snapshot,
+                                               std::size_t index, float x, float y) {
+    struct Candidate {
+        std::size_t index;
+        int depth;
+    };
+    std::vector<Candidate> stack;
+    if (const auto *children = node_children(snapshot, index)) {
+        for (const std::size_t child : *children) {
+            stack.push_back({child, 1});
+        }
+    }
+    std::optional<std::size_t> best;
+    int best_depth = 0;
+    float best_area = 0.0f;
+    while (!stack.empty()) {
+        const Candidate candidate = stack.back();
+        stack.pop_back();
+        const AccessibleNode &node = snapshot.nodes[candidate.index];
+        const bool inside = node.rect.w > 0.0f && node.rect.h > 0.0f &&
+                            x >= node.rect.x && x < node.rect.x + node.rect.w &&
+                            y >= node.rect.y && y < node.rect.y + node.rect.h;
+        const float area = node.rect.w * node.rect.h;
+        if (inside && (!best || candidate.depth > best_depth ||
+                       (candidate.depth == best_depth && area < best_area))) {
+            best = candidate.index;
+            best_depth = candidate.depth;
+            best_area = area;
+        }
+        if (const auto *children = node_children(snapshot, candidate.index)) {
+            for (const std::size_t child : *children) {
+                stack.push_back({child, candidate.depth + 1});
+            }
+        }
+    }
+    return best;
 }
 
 bool contains_path(const std::vector<std::string> &paths, const std::string &path) {
@@ -825,8 +925,7 @@ struct AtspiBridgeOps {
 
     static int get_interfaces(sd_bus_message *call, void *userdata,
                               sd_bus_error *) {
-        auto *bridge = static_cast<AtspiBridge *>(userdata);
-        (void)bridge;
+        (void)userdata;
         const bool root = is_root_path(sd_bus_message_get_path(call));
         return send_reply(call, [&](sd_bus_message *reply) {
             if (root) {
@@ -834,8 +933,221 @@ struct AtspiBridgeOps {
                     reply, {"org.a11y.atspi.Accessible",
                             "org.a11y.atspi.Application"});
             }
-            return append_strings(reply, {"org.a11y.atspi.Accessible"});
+            return append_strings(
+                reply, {"org.a11y.atspi.Accessible",
+                        "org.a11y.atspi.Component"});
         });
+    }
+
+    static int component_version(sd_bus *, const char *, const char *, const char *,
+                                 sd_bus_message *reply, void *, sd_bus_error *) {
+        return sd_bus_message_append(reply, "u", 1u);
+    }
+
+    static std::optional<std::size_t> call_node(
+        AtspiBridge &bridge, sd_bus_message *call,
+        std::shared_ptr<const BridgeSnapshot> &snapshot) {
+        return node_index(bridge, sd_bus_message_get_path(call), snapshot);
+    }
+
+    static int reply_bool(sd_bus_message *call, bool value) {
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "b", value ? 1 : 0);
+        });
+    }
+
+    static int component_contains(sd_bus_message *call, void *userdata,
+                                  sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::uint32_t coord_type = 0;
+        int r = sd_bus_message_read(call, "iiu", &x, &y, &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = call_node(*bridge, call, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const auto point = point_in_window(*snapshot, *index, x, y, coord_type);
+        const IntRect rect = rounded_rect(snapshot->nodes[*index].rect);
+        const bool inside =
+            point.first >= rect.x && point.first < rect.x + rect.width &&
+            point.second >= rect.y && point.second < rect.y + rect.height;
+        return reply_bool(call, inside);
+    }
+
+    static int component_get_accessible_at_point(sd_bus_message *call, void *userdata,
+                                                 sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::uint32_t coord_type = 0;
+        int r = sd_bus_message_read(call, "iiu", &x, &y, &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = call_node(*bridge, call, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const auto point = point_in_window(*snapshot, *index, x, y, coord_type);
+        const auto child =
+            descendant_at_point(*snapshot, *index, static_cast<float>(point.first),
+                                static_cast<float>(point.second));
+        return send_reply(call, [&](sd_bus_message *reply) {
+            if (!child) {
+                return append_null_ref(reply);
+            }
+            return append_ref(reply, bridge->bus_name_, snapshot->paths[*child]);
+        });
+    }
+
+    static int component_get_extents(sd_bus_message *call, void *userdata,
+                                     sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::uint32_t coord_type = 0;
+        int r = sd_bus_message_read(call, "u", &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = call_node(*bridge, call, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const IntRect rect = component_rect(*snapshot, *index, coord_type);
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "(iiii)", rect.x, rect.y, rect.width,
+                                         rect.height);
+        });
+    }
+
+    static int component_get_position(sd_bus_message *call, void *userdata,
+                                      sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::uint32_t coord_type = 0;
+        int r = sd_bus_message_read(call, "u", &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = call_node(*bridge, call, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const IntRect rect = component_rect(*snapshot, *index, coord_type);
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "ii", rect.x, rect.y);
+        });
+    }
+
+    static int component_get_size(sd_bus_message *call, void *userdata,
+                                  sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = call_node(*bridge, call, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const IntRect rect = rounded_rect(snapshot->nodes[*index].rect);
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "ii", rect.width, rect.height);
+        });
+    }
+
+    static int component_get_layer(sd_bus_message *call, void *userdata,
+                                   sd_bus_error *) {
+        auto *bridge = static_cast<AtspiBridge *>(userdata);
+        std::shared_ptr<const BridgeSnapshot> snapshot;
+        const auto index = call_node(*bridge, call, snapshot);
+        if (!index) {
+            return -ENOENT;
+        }
+        const std::uint32_t layer =
+            component_layer(snapshot->nodes[*index].role);
+        return send_reply(call, [&](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "u", layer);
+        });
+    }
+
+    static int component_get_mdi_z_order(sd_bus_message *call, void *,
+                                         sd_bus_error *) {
+        return send_reply(call, [](sd_bus_message *reply) {
+            const std::int16_t order = 0;
+            return sd_bus_message_append(reply, "n", order);
+        });
+    }
+
+    static int component_grab_focus(sd_bus_message *call, void *,
+                                    sd_bus_error *) {
+        return reply_bool(call, false);
+    }
+
+    static int component_get_alpha(sd_bus_message *call, void *,
+                                   sd_bus_error *) {
+        return send_reply(call, [](sd_bus_message *reply) {
+            return sd_bus_message_append(reply, "d", 1.0);
+        });
+    }
+
+    static int component_set_extents(sd_bus_message *call, void *, sd_bus_error *) {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::uint32_t coord_type = 0;
+        const int r =
+            sd_bus_message_read(call, "iiiiu", &x, &y, &width, &height, &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        return reply_bool(call, false);
+    }
+
+    static int component_set_position(sd_bus_message *call, void *, sd_bus_error *) {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::uint32_t coord_type = 0;
+        const int r = sd_bus_message_read(call, "iiu", &x, &y, &coord_type);
+        if (r < 0) {
+            return r;
+        }
+        return reply_bool(call, false);
+    }
+
+    static int component_set_size(sd_bus_message *call, void *, sd_bus_error *) {
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        const int r = sd_bus_message_read(call, "ii", &width, &height);
+        if (r < 0) {
+            return r;
+        }
+        return reply_bool(call, false);
+    }
+
+    static int component_scroll_to(sd_bus_message *call, void *, sd_bus_error *) {
+        std::uint32_t type = 0;
+        const int r = sd_bus_message_read(call, "u", &type);
+        if (r < 0) {
+            return r;
+        }
+        return reply_bool(call, false);
+    }
+
+    static int component_scroll_to_point(sd_bus_message *call, void *,
+                                         sd_bus_error *) {
+        std::uint32_t coord_type = 0;
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        const int r = sd_bus_message_read(call, "uii", &coord_type, &x, &y);
+        if (r < 0) {
+            return r;
+        }
+        return reply_bool(call, false);
     }
 
     static int get_toolkit_name(sd_bus *, const char *, const char *, const char *,
@@ -968,6 +1280,45 @@ const sd_bus_vtable application_vtable[] = {
                   SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("GetApplicationBusAddress", "", "s",
                   AtspiBridgeOps::get_application_bus_address,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable component_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("version", "u", AtspiBridgeOps::component_version, 0, 0),
+    SD_BUS_METHOD("Contains", "iiu", "b", AtspiBridgeOps::component_contains,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetAccessibleAtPoint", "iiu", "(so)",
+                  AtspiBridgeOps::component_get_accessible_at_point,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetExtents", "u", "(iiii)", AtspiBridgeOps::component_get_extents,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetPosition", "u", "ii", AtspiBridgeOps::component_get_position,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetSize", "", "ii", AtspiBridgeOps::component_get_size,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetLayer", "", "u", AtspiBridgeOps::component_get_layer,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetMDIZOrder", "", "n",
+                  AtspiBridgeOps::component_get_mdi_z_order,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GrabFocus", "", "b", AtspiBridgeOps::component_grab_focus,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetAlpha", "", "d", AtspiBridgeOps::component_get_alpha,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetExtents", "iiiiu", "b",
+                  AtspiBridgeOps::component_set_extents,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetPosition", "iiu", "b",
+                  AtspiBridgeOps::component_set_position,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetSize", "ii", "b", AtspiBridgeOps::component_set_size,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ScrollTo", "u", "b", AtspiBridgeOps::component_scroll_to,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ScrollToPoint", "uii", "b",
+                  AtspiBridgeOps::component_scroll_to_point,
                   SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
@@ -1141,6 +1492,11 @@ bool AtspiBridge::start(std::string *error, std::string application_name) {
              bus_, nullptr, kFallbackPrefix, "org.a11y.atspi.Accessible",
              accessible_vtable, &AtspiBridgeOps::find_node, this)) < 0) {
         return fail("cannot export node accessible: " + std::to_string(r));
+    }
+    if ((r = sd_bus_add_fallback_vtable(
+             bus_, nullptr, kFallbackPrefix, "org.a11y.atspi.Component",
+             component_vtable, &AtspiBridgeOps::find_node, this)) < 0) {
+        return fail("cannot export node component: " + std::to_string(r));
     }
 
     if ((r = sd_event_new(&event_)) < 0 ||

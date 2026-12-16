@@ -221,6 +221,158 @@ struct EventCapture {
     std::vector<CapturedEvent> events;
 };
 
+struct ComponentRect {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+};
+
+bool component_extents(sd_bus *bus, const char *destination, const char *path,
+                       std::uint32_t coord_type, ComponentRect &rect) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Component", "GetExtents",
+        &error, &reply, "u", coord_type);
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "(iiii)", &rect.x, &rect.y,
+                                          &rect.width, &rect.height);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+bool component_position(sd_bus *bus, const char *destination, const char *path,
+                        std::uint32_t coord_type, std::int32_t &x, std::int32_t &y) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Component", "GetPosition",
+        &error, &reply, "u", coord_type);
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "ii", &x, &y);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+bool component_size(sd_bus *bus, const char *destination, const char *path,
+                    std::int32_t &width, std::int32_t &height) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Component", "GetSize",
+        &error, &reply, nullptr);
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "ii", &width, &height);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+bool component_layer(sd_bus *bus, const char *destination, const char *path,
+                     std::uint32_t &layer) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Component", "GetLayer",
+        &error, &reply, nullptr);
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "u", &layer);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+bool component_contains(sd_bus *bus, const char *destination, const char *path,
+                        std::int32_t x, std::int32_t y, std::uint32_t coord_type,
+                        bool &contains) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Component", "Contains",
+        &error, &reply, "iiu", x, y, coord_type);
+    int value = 0;
+    int read_result = r;
+    if (r >= 0) {
+        read_result = sd_bus_message_read(reply, "b", &value);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    contains = value != 0;
+    return read_result >= 0;
+}
+
+bool accessible_at_point(sd_bus *bus, const char *destination, const char *path,
+                         std::int32_t x, std::int32_t y, std::uint32_t coord_type,
+                         std::string &child_path) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Component",
+        "GetAccessibleAtPoint", &error, &reply, "iiu", x, y, coord_type);
+    int read_result = r;
+    if (r >= 0) {
+        const char *child_bus = nullptr;
+        const char *path_value = nullptr;
+        read_result = sd_bus_message_read(reply, "(so)", &child_bus, &path_value);
+        if (read_result >= 0 && path_value != nullptr) {
+            child_path = path_value;
+        }
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return read_result >= 0;
+}
+
+bool has_interface(sd_bus *bus, const char *destination, const char *path,
+                   const char *wanted) {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int r = sd_bus_call_method(
+        bus, destination, path, "org.a11y.atspi.Accessible", "GetInterfaces",
+        &error, &reply, nullptr);
+    bool found = false;
+    if (r >= 0 && sd_bus_message_enter_container(reply, 'a', "s") > 0) {
+        while (true) {
+            const char *value = nullptr;
+            if (sd_bus_message_read(reply, "s", &value) <= 0) {
+                break;
+            }
+            if (value != nullptr && std::string(value) == wanted) {
+                found = true;
+            }
+        }
+        sd_bus_message_exit_container(reply);
+    }
+    if (reply != nullptr) {
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_error_free(&error);
+    return found;
+}
+
 int capture_filter(sd_bus_message *message, void *userdata, sd_bus_error *) {
     const char *interface = sd_bus_message_get_interface(message);
     const char *member = sd_bus_message_get_member(message);
@@ -479,6 +631,57 @@ int main() {
                          "org.a11y.atspi.Application", "Id", &id_ok);
         check(set_result >= 0 && id_ok && id == 42,
               "application Id property is writable and readable");
+
+        check(has_interface(client, destination, save_path.c_str(),
+                            "org.a11y.atspi.Component"),
+              "node advertises the Component interface");
+        ComponentRect extents;
+        check(component_extents(client, destination, save_path.c_str(), 1, extents) &&
+                  extents.x == 0 && extents.y == 220 && extents.width == 80 &&
+                  extents.height == 32,
+              "button window extents match its logical rect");
+        ComponentRect parent_extents;
+        check(component_extents(client, destination, ok_path.c_str(), 2,
+                                parent_extents) &&
+                  parent_extents.x == 200 && parent_extents.y == 140 &&
+                  parent_extents.width == 80 && parent_extents.height == 32,
+              "button parent extents subtract the dialog origin");
+        std::int32_t position_x = 0;
+        std::int32_t position_y = 0;
+        check(component_position(client, destination, save_path.c_str(), 1,
+                                 position_x, position_y) &&
+                  position_x == 0 && position_y == 220,
+              "button window position matches its rect");
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        check(component_size(client, destination, save_path.c_str(), width, height) &&
+                  width == 80 && height == 32,
+              "button size matches its rect");
+        std::uint32_t dialog_layer = 0;
+        std::uint32_t button_layer = 0;
+        check(component_layer(client, destination, dialog_path.c_str(),
+                              dialog_layer) &&
+                  dialog_layer == 7,
+              "dialog reports the window layer");
+        check(component_layer(client, destination, save_path.c_str(),
+                              button_layer) &&
+                  button_layer == 3,
+              "button reports the widget layer");
+        bool contains = false;
+        check(component_contains(client, destination, save_path.c_str(), 10, 230, 1,
+                                 contains) &&
+                  contains,
+              "Contains accepts a point inside the button");
+        contains = true;
+        check(component_contains(client, destination, save_path.c_str(), 10, 100, 1,
+                                 contains) &&
+                  !contains,
+              "Contains rejects a point outside the button");
+        std::string child_at_point;
+        check(accessible_at_point(client, destination, dialog_path.c_str(), 260,
+                                  190, 1, child_at_point) &&
+                  child_at_point == ok_path,
+              "GetAccessibleAtPoint returns the dialog child under the point");
 
         sd_bus *events_bus = open_bus(bridge.bus_address(), true);
         check(events_bus != nullptr, "event client connects to the accessibility bus");

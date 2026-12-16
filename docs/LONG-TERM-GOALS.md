@@ -87,7 +87,11 @@
   `i<hex>`，id 0 节点按角色、父、名称和值派生 `l<hex>` 路径；`update` 对比
   前后快照并发出 `ChildrenChanged`（add/remove）、`StateChanged` 与
   `Focus` 事件；集成测试验证事件接口、参数、子节点引用与标签路径稳定性；
-- [ ] AT-SPI Component/Action 接口、属性变更事件与屏幕阅读器端到端验证。
+- [x] AT-SPI Component 接口：节点声明 Component，支持 GetExtents、
+  GetPosition、GetSize、Contains、GetLayer 与 GetAccessibleAtPoint；
+  窗口与父坐标换算，屏幕坐标暂按窗口原点处理；`GrabFocus`、写入方法与
+  `ScrollTo*` 返回 false；
+- [ ] AT-SPI Action 接口、属性变更事件与屏幕阅读器端到端验证。
 
 ## 3. 输入状态
 
