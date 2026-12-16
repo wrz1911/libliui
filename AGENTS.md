@@ -469,6 +469,21 @@
   https://chromium.googlesource.com/chromium/src.git/+/a6cfcd6a44d567ee5b5675b0334c6ce49f98cb1a/ui/gfx/render_text_harfbuzz.cc ）；
   本实现与之一致，混合 bidi 跨行视觉移动仍未实现。CTest 仍 dev 16 项、
   static 18 项。
+- 2026-12-16：菜单焦点接入 Ui popup 停靠点：Focusable 增加 menu 标记；
+  interact 在 menu_focus_drawing_ 期间登记菜单项；draw_menu 打开时聚焦首个
+  带 action 项并记录 menu 焦点作用域，菜单项 focusable/activatable 由是否有
+  action 决定（ring=false）。focus_keys 支持菜单作用域（Up/Down 线性循环、
+  Home/End、Enter/Space 走统一激活、Tab 不移动菜单内焦点），begin 在 Tab
+  时关闭菜单并把 Tab 交回 base focus_keys；基础焦点过滤为 Layer::base。
+  关闭恢复打开前焦点/可见性。旧 menu_sel_/menu_has_ptr_/menu_scroll_to_sel_/
+  menu_activate_ 移除，菜单滚动改由 focus_scroll_into_view 驱动。ui.focus
+  新增打开首焦点、跳过无 action 项与回绕、Home/End、Enter 激活、菜单焦点
+  滚入可见区、Tab 关闭并移出。调研 WAI-ARIA APG menu pattern
+  （https://www.w3.org/WAI/ARIA/apg/patterns/menubar/ ）：打开聚焦首项、
+  Up/Down 线性、Home/End、Tab 移出并关闭；本实现对齐这些行为，尚未对齐
+  disabled 项仍可聚焦（当前无 action 项不进入焦点链）、子菜单 Left/Right
+  与 printable typeahead。模态仍使用自有导航模型。CTest 仍 dev 16 项、
+  static 18 项。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

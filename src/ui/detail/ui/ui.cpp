@@ -35,16 +35,31 @@ namespace libliui::ui {
     void Ui::focus_keys() {
         std::vector<Focusable> scoped_stops;
         const std::vector<Focusable> *stops = &prev_focusables_;
-        if (popover_focus_scope_) {
+        if (menu_focus_scope_ || popover_focus_scope_) {
             scoped_stops.reserve(prev_focusables_.size());
             for (const Focusable &entry : prev_focusables_) {
-                if (entry.layer == Layer::popup) {
+                if (entry.layer != Layer::popup) {
+                    continue;
+                }
+                if (menu_focus_scope_ ? entry.menu : !entry.menu) {
                     scoped_stops.push_back(entry);
                 }
             }
-            if (!scoped_stops.empty()) {
-                stops = &scoped_stops;
+            if (scoped_stops.empty()) {
+                return;
             }
+            stops = &scoped_stops;
+        } else {
+            scoped_stops.reserve(prev_focusables_.size());
+            for (const Focusable &entry : prev_focusables_) {
+                if (entry.layer == Layer::base) {
+                    scoped_stops.push_back(entry);
+                }
+            }
+            if (scoped_stops.empty()) {
+                return;
+            }
+            stops = &scoped_stops;
         }
         if (stops->empty()) {
             return;
@@ -65,6 +80,10 @@ namespace libliui::ui {
             const bool tab = k->keysym == XKB_KEY_Tab || k->keysym == XKB_KEY_ISO_Left_Tab ||
                              k->keysym == XKB_KEY_KP_Tab;
             if (tab) {
+                if (menu_focus_scope_) {
+                    ++k;
+                    continue;
+                }
                 const bool backward = (k->mods & wl::mod_shift) != 0 || k->keysym == XKB_KEY_ISO_Left_Tab;
                 const auto index = current_index();
                 const std::size_t target =
@@ -88,7 +107,23 @@ namespace libliui::ui {
                     k = in_->keys.erase(k);
                     continue;
                 }
+                if (menu_focus_scope_) {
+                    redraw_ = consumed_ = true;
+                    k = in_->keys.erase(k);
+                    continue;
+                }
                 ++k;
+                continue;
+            }
+            if (menu_focus_scope_ &&
+                (k->keysym == XKB_KEY_Home || k->keysym == XKB_KEY_KP_Home ||
+                 k->keysym == XKB_KEY_End || k->keysym == XKB_KEY_KP_End)) {
+                const bool end = k->keysym == XKB_KEY_End || k->keysym == XKB_KEY_KP_End;
+                focus = (*stops)[end ? stops->size() - 1 : 0].id;
+                focus_visible_ = true;
+                activate_pending_ = false;
+                redraw_ = consumed_ = true;
+                k = in_->keys.erase(k);
                 continue;
             }
             std::optional<layout::FocusMove> direction;
@@ -114,7 +149,25 @@ namespace libliui::ui {
             }
             if (direction) {
                 const auto index = current_index();
-                if (!index || !prev_focusables_[*index].activatable) {
+                if (menu_focus_scope_) {
+                    if (*direction == layout::FocusMove::left ||
+                        *direction == layout::FocusMove::right) {
+                        ++k;
+                        continue;
+                    }
+                    const bool backward = *direction == layout::FocusMove::up;
+                    const std::size_t target =
+                        index ? (backward ? (*index == 0 ? stops->size() - 1 : *index - 1)
+                                          : (*index + 1) % stops->size())
+                              : (backward ? stops->size() - 1 : 0);
+                    focus = (*stops)[target].id;
+                    focus_visible_ = true;
+                    activate_pending_ = false;
+                    redraw_ = consumed_ = true;
+                    k = in_->keys.erase(k);
+                    continue;
+                }
+                if (!index || !(*stops)[*index].activatable) {
                     ++k;
                     continue;
                 }
@@ -422,74 +475,20 @@ namespace libliui::ui {
                 close_menu();
                 consumed_ = true;
             } else {
-                const bool ptr_moved = menu_has_ptr_ && in_->inside && (std::abs(in_->x - menu_last_px_) > 0.5f || std::abs(in_->y - menu_last_py_) > 0.5f);
-                if (in_->inside) {
-                    menu_has_ptr_ = true;
-                    menu_last_px_ = in_->x, menu_last_py_ = in_->y;
-                }
-                if (ptr_moved && menu_rect_.contains(in_->x, in_->y) && menu_sel_ >= 0) {
-                    menu_sel_ = -1;
-                    redraw_ = true;
-                }
-                int first = -1, last = -1;
-                for (int i = 0; i < static_cast<int>(menu_.size()); ++i) {
-                    if (menu_[static_cast<size_t>(i)].action) {
-                        if (first < 0) {
-                            first = i;
-                        }
-                        last = i;
+                for (const auto &k : in_->keys) {
+                    const bool tab = k.keysym == XKB_KEY_Tab ||
+                                     k.keysym == XKB_KEY_ISO_Left_Tab ||
+                                     k.keysym == XKB_KEY_KP_Tab;
+                    if (tab && (k.mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) == 0) {
+                        close_menu();
+                        break;
                     }
-                }
-                for (auto k = in_->keys.begin(); k != in_->keys.end();) {
-                    if (k->mods & (wl::mod_ctrl | wl::mod_alt | wl::mod_super)) {
-                        ++k;
-                        continue;
-                    }
-                    const bool up = k->keysym == XKB_KEY_Up || k->keysym == XKB_KEY_KP_Up;
-                    const bool down = k->keysym == XKB_KEY_Down || k->keysym == XKB_KEY_KP_Down;
-                    const bool home = k->keysym == XKB_KEY_Home || k->keysym == XKB_KEY_KP_Home;
-                    const bool end = k->keysym == XKB_KEY_End || k->keysym == XKB_KEY_KP_End;
-                    const bool enter = k->keysym == XKB_KEY_Return || k->keysym == XKB_KEY_KP_Enter;
-                    if (!up && !down && !home && !end && !enter) {
-                        ++k;
-                        continue;
-                    }
-                    k = in_->keys.erase(k);
-                    consumed_ = true;
-                    if (enter) {
-                        if (menu_sel_ >= 0 && menu_sel_ < static_cast<int>(menu_.size()) && menu_[static_cast<size_t>(menu_sel_)].action) {
-                            menu_activate_ = true;
-                            break;
-                        }
-                        continue;
-                    }
-                    if (first < 0) {
-                        continue;
-                    }
-                    if (home) {
-                        menu_sel_ = first;
-                    } else if (end) {
-                        menu_sel_ = last;
-                    } else if (down) {
-                        if (menu_sel_ < 0 || menu_sel_ >= last) {
-                            menu_sel_ = first;
-                        } else {
-                            do {
-                                ++menu_sel_;
-                            } while (menu_sel_ < last && !menu_[static_cast<size_t>(menu_sel_)].action);
-                        }
-                    } else if (up) {
-                        if (menu_sel_ <= first) {
-                            menu_sel_ = last;
-                        } else {
-                            do {
-                                --menu_sel_;
-                            } while (menu_sel_ > first && !menu_[static_cast<size_t>(menu_sel_)].action);
-                        }
-                    }
-                    menu_scroll_to_sel_ = true;
                 }
             }
+        }
+        if (!disabled && layer_ == Layer::base && menu_open() && menu_focus_scope_) {
+            focus_keys();
+            focus_scroll_into_view();
         }
         if (!disabled && layer_ == Layer::base && !modal_open() && !menu_open()) {
             focus_keys();
@@ -673,11 +672,12 @@ namespace libliui::ui {
         const bool base_focusable =
             focusable && layer_ == Layer::base && focusable_visible;
         const bool popup_focusable =
-            focusable && layer_ == Layer::popup && popover_focus_drawing_ && focusable_visible;
+            focusable && layer_ == Layer::popup &&
+            (popover_focus_drawing_ || menu_focus_drawing_) && focusable_visible;
         const bool focus_stop = base_focusable || popup_focusable;
         if (focus_stop) {
-            focusables_.push_back(
-                Focusable{id, r, activatable, ring, scroll_stack_, clip(), layer_});
+            focusables_.push_back(Focusable{id, r, activatable, ring, menu_focus_drawing_,
+                                            scroll_stack_, clip(), layer_});
         }
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
         it.px = it.drag_x = in_->x, it.py = it.drag_y = in_->y;
@@ -1069,9 +1069,7 @@ namespace libliui::ui {
         }
         menu_ = std::move(items);
         menu_x_ = x, menu_y_ = y, menu_time_ = now, menu_closed_ = -1;
-        menu_sel_ = -1;
-        menu_has_ptr_ = menu_scroll_to_sel_ = menu_activate_ = false;
-        menu_rect_ = {};
+        menu_focus_scope_ = menu_focus_drawing_ = false;
         scroll_to(id("menu-scroll"), 0, false);
         redraw_ = true;
     }
@@ -1080,8 +1078,7 @@ namespace libliui::ui {
         if (!menu_.empty() && menu_closed_ < 0) {
             cancel_pointer_press();
             menu_closed_ = now;
-            menu_sel_ = -1;
-            menu_scroll_to_sel_ = menu_activate_ = false;
+            menu_focus_scope_ = menu_focus_drawing_ = false;
             focus = focus_before_menu_;
             focus_visible_ = focus_visible_before_menu_ && focus != 0;
             focus_before_menu_ = 0;
@@ -1095,12 +1092,14 @@ namespace libliui::ui {
 
     void Ui::draw_menu() {
         if (menu_.empty()) {
+            menu_focus_scope_ = menu_focus_drawing_ = false;
             return;
         }
         const float shown = overlay_progress(menu_time_, menu_closed_, pace::steady, 120);
         if (menu_closed_ >= 0 && shown <= 0) {
             menu_.clear();
             menu_closed_ = -1;
+            menu_focus_scope_ = menu_focus_drawing_ = false;
             redraw_ = true;
             return;
         }
@@ -1130,11 +1129,6 @@ namespace libliui::ui {
         const bool open = menu_closed_ < 0;
         layer_ = Layer::popup;
         if (open) {
-            menu_rect_ = r;
-            if (!menu_has_ptr_) {
-                menu_has_ptr_ = true;
-                menu_last_px_ = in_->x, menu_last_py_ = in_->y;
-            }
             layer_rects_.push_back({Layer::popup, r});
         }
 
@@ -1145,26 +1139,24 @@ namespace libliui::ui {
         p_->rect(r, t.elevated, t.radius + 2, t.surface_edge(1.3f), 1);
         const Rect view{r.x, r.y + pad, r.w, std::max(0.f, r.h - pad * 2)};
         std::move_only_function<void()> chosen;
+        bool any_menu_stop = false;
+        bool focus_in_menu = false;
+        Id first_menu_stop = 0;
+        const bool previous_menu_drawing = menu_focus_drawing_;
+        menu_focus_drawing_ = open;
         {
             Enabled live(*this, open, 1.f);
             const Id scroll_id = id("menu-scroll");
             float off = scrollable ? begin_scroll(scroll_id, view, h - pad * 2) : 0.f;
-            if (scrollable && open && std::exchange(menu_scroll_to_sel_, false) && menu_sel_ >= 0 && menu_sel_ < static_cast<int>(menu_.size())) {
-                float sel_top = 0.f;
-                for (int k = 0; k < menu_sel_; ++k) {
-                    sel_top += is_sep(menu_[static_cast<size_t>(k)]) ? sep_h : item_h;
+            if (open) {
+                for (size_t i = 0; i < menu_.size(); ++i) {
+                    if (menu_[i].action && id(0x6d656e75ull + i) == focus) {
+                        focus_in_menu = true;
+                        break;
+                    }
                 }
-                if (sel_top < off) {
-                    scroll_to(scroll_id, sel_top, false);
-                    off = sel_top;
-                } else if (sel_top + item_h > off + view.h) {
-                    const float target = std::max(0.f, sel_top + item_h - view.h);
-                    scroll_to(scroll_id, target, false);
-                    off = target;
-                }
-            } else if (!scrollable) {
-                menu_scroll_to_sel_ = false;
             }
+            const bool kb_mode = open && focus_visible_ && focus_in_menu;
             const float right_inset = pad + (scrollable ? 6.f : 0.f);
             float iy = view.y - off;
             for (size_t i = 0; i < menu_.size(); ++i) {
@@ -1176,12 +1168,20 @@ namespace libliui::ui {
                 }
                 Rect row{r.x + pad, iy, r.w - pad - right_inset, item_h};
                 const Id item = id(0x6d656e75ull + i);
-                auto it = interact(item, row);
+                const bool actionable = open && m.action != nullptr;
+                auto it = interact(item, row, actionable, actionable, false);
                 if (it.hovered) {
                     cursor = wl::Cursor::pointer;
                 }
-                const bool kb_sel = open && static_cast<int>(i) == menu_sel_;
-                const float hot = menu_sel_ < 0 ? anim_zero(item, it.hovered ? 1.f : 0.f, pace::snap) : 0.f;
+                if (actionable) {
+                    any_menu_stop = true;
+                    if (first_menu_stop == 0) {
+                        first_menu_stop = item;
+                    }
+                }
+                const bool kb_sel = open && focus == item && focus_visible_;
+                const float hot =
+                    kb_mode ? 0.f : anim_zero(item, it.hovered ? 1.f : 0.f, pace::snap);
                 if (kb_sel || hot > 0) {
                     p_->rect(row, (m.danger ? t.danger.with_alpha(0.12f) : t.fill(1.35f)).with_alpha(kb_sel ? 1.f : hot), t.radius_s());
                 }
@@ -1208,9 +1208,16 @@ namespace libliui::ui {
                 interact(id("menu"), r);
             }
         }
-        if (std::exchange(menu_activate_, false) && open && !chosen && menu_sel_ >= 0 && menu_sel_ < static_cast<int>(menu_.size())) {
-            chosen = std::move(menu_[static_cast<size_t>(menu_sel_)].action);
+        if (open && any_menu_stop) {
+            if (!focus_in_menu) {
+                focus = first_menu_stop;
+                redraw_ = true;
+            }
+            menu_focus_scope_ = true;
+        } else {
+            menu_focus_scope_ = false;
         }
+        menu_focus_drawing_ = previous_menu_drawing;
         p_->set_alpha(1);
         layer_ = Layer::base;
         if (chosen) {

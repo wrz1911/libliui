@@ -42,7 +42,7 @@
 | 指针按下但焦点不在按压目标上 | 本帧结束时清除旧焦点与 focus-visible | `Ui::begin` 尾部清理；`ui.focus` 焦点项消失清理 |
 | 焦点项本帧没有绘制 | 清除悬空焦点，不保留不可见 stop | `Ui::begin` 尾部；`ui.focus` |
 | 模态打开/关闭 | 打开时保存并清空焦点，关闭时恢复焦点与 focus-visible | `open_modal`/`close_modal`；`ui.focus` |
-| 菜单打开/关闭 | 保留并恢复菜单展开前的焦点与可见性；菜单展开期间默认/取消按钮不走 base | `open_menu`/`close_menu`；`ui.focus` |
+| 菜单打开/关闭 | 打开时保存焦点与可见性并禁用 base 焦点键；焦点组进入菜单停靠点；关闭时恢复打开前的焦点与可见性 | `open_menu`/`close_menu`/`focus_keys`；`ui.focus` |
 | popover 焦点陷阱 | 保存打开前焦点，焦点限制在 popup stop，关闭/取消后恢复 | `set_popover(..., focus_trap=true)`；`ui.focus` |
 | 默认/取消按钮 | 无控件消费时 Enter 激活 default，Escape 激活 cancel；模式按钮与文本编辑优先 | `Ui::begin`；`ui.focus` |
 
@@ -51,7 +51,7 @@
 | 状态 | 指针/键盘路由 | 退出条件 | 证据 |
 |---|---|---|---|
 | base | 只命中 base 层当前可见交点；文字编辑可持有焦点与文本输入 | 打开 menu/modal/popover | `ui.input`、`ui.focus` |
-| menu | 指针只在 popup 区域命中菜单项；菜单外左键按下关闭并消费；base 不接收焦点键 | Escape、外部左键、选中动作 | `Ui::begin`/`draw_menu`；`ui.focus` |
+| menu | 指针只在 popup 区域命中菜单项；打开聚焦首个 action 项；Up/Down 循环、Home/End、Enter/Space 激活；Tab 关闭并交回 base 焦点键；菜单外左键按下关闭并消费 | Escape、外部左键、Tab、选中动作 | `Ui::begin`/`focus_keys`/`draw_menu`；`ui.focus` |
 | modal | 打开时保存焦点、清空焦点并取消活动按压；所有指针/键盘命中 modal 层，base 不接收 | 关闭按钮、背景点击、Escape；关闭恢复焦点 | `open_modal`/`draw_modal`/`close_modal`；`ui.focus` |
 | popover | popup 层；`focus_trap` 打开时焦点限制在 popup stop，否则不形成键盘模态 | 关闭 popover 或触发动作 | `Ui::end` popover 收尾；`ui.focus` |
 | disabled | `Ui::disabled` 期间控件忽略指针与键盘交互 | 上层清除 disabled | `Ui::interact`、`Ui::focus_keys` |

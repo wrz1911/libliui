@@ -599,6 +599,143 @@ int main() {
     check(!menu_ui.menu_open() && menu_ui.focus == 31 && menu_ui.focus_visible(31),
           "closing a menu restores focus and focus-visible");
 
+    Ui menu_nav_ui;
+    FrameInput menu_nav_input;
+    bool menu_nav_chosen = false;
+    auto menu_nav_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_nav_ui.begin(painter, theme, 400.0f, 300.0f, now, menu_nav_input);
+    };
+    auto menu_nav_base = [&] {
+        (void)menu_nav_ui.interact(41, Rect{0, 0, 80, 30}, true, true);
+    };
+    menu_nav_input = FrameInput{};
+    menu_nav_begin(0.0);
+    menu_nav_base();
+    menu_nav_ui.end();
+    menu_nav_input = FrameInput{};
+    menu_nav_begin(0.1);
+    menu_nav_base();
+    const Id menu_nav_first = menu_nav_ui.id(0x6d656e75ull);
+    const Id menu_nav_last = menu_nav_ui.id(0x6d656e75ull + 2);
+    std::vector<MenuItem> menu_nav_items;
+    menu_nav_items.push_back(MenuItem{.label = "One", .action = [] {}});
+    menu_nav_items.push_back(MenuItem{.label = "Disabled"});
+    menu_nav_items.push_back(MenuItem{.label = "Three", .action = [&menu_nav_chosen] {
+                                          menu_nav_chosen = true;
+                                      }});
+    menu_nav_ui.open_menu(100.0f, 100.0f, std::move(menu_nav_items));
+    menu_nav_ui.end();
+    check(menu_nav_ui.menu_open(), "menu navigation setup opens");
+    check(menu_nav_ui.focus == menu_nav_first,
+          "menu open focuses first actionable item");
+    menu_nav_input = FrameInput{};
+    menu_nav_input.keys.push_back(key(XKB_KEY_Down));
+    menu_nav_begin(0.2);
+    menu_nav_base();
+    check(menu_nav_ui.focus == menu_nav_last,
+          "menu Down moves to next actionable item");
+    menu_nav_ui.end();
+    menu_nav_input = FrameInput{};
+    menu_nav_input.keys.push_back(key(XKB_KEY_Down));
+    menu_nav_begin(0.3);
+    menu_nav_base();
+    check(menu_nav_ui.focus == menu_nav_first,
+          "menu Down wraps past actionless items");
+    menu_nav_ui.end();
+    menu_nav_input = FrameInput{};
+    menu_nav_input.keys.push_back(key(XKB_KEY_Up));
+    menu_nav_begin(0.4);
+    menu_nav_base();
+    check(menu_nav_ui.focus == menu_nav_last, "menu Up moves to previous actionable item");
+    menu_nav_ui.end();
+    menu_nav_input = FrameInput{};
+    menu_nav_input.keys.push_back(key(XKB_KEY_End));
+    menu_nav_begin(0.5);
+    menu_nav_base();
+    check(menu_nav_ui.focus == menu_nav_last, "menu End focuses last actionable item");
+    menu_nav_ui.end();
+    menu_nav_input = FrameInput{};
+    menu_nav_input.keys.push_back(key(XKB_KEY_Home));
+    menu_nav_begin(0.6);
+    menu_nav_base();
+    check(menu_nav_ui.focus == menu_nav_first, "menu Home focuses first actionable item");
+    menu_nav_ui.end();
+    menu_nav_input = FrameInput{};
+    menu_nav_input.keys.push_back(key(XKB_KEY_Down));
+    menu_nav_begin(0.7);
+    menu_nav_base();
+    check(menu_nav_ui.focus == menu_nav_last, "menu focus can return to last item");
+    menu_nav_ui.end();
+    menu_nav_input = FrameInput{};
+    menu_nav_input.keys.push_back(key(XKB_KEY_Return));
+    menu_nav_begin(0.8);
+    menu_nav_base();
+    menu_nav_ui.end();
+    check(menu_nav_chosen && !menu_nav_ui.menu_open(),
+          "menu Enter activates focused actionable item");
+
+    Ui menu_scroll_ui;
+    FrameInput menu_scroll_input;
+    std::vector<MenuItem> menu_scroll_items;
+    for (int i = 0; i < 20; ++i) {
+        menu_scroll_items.push_back(MenuItem{.label = "Item", .action = [] {}});
+    }
+    auto menu_scroll_frame = [&](double now, std::uint32_t keysym = 0) {
+        menu_scroll_input = FrameInput{};
+        if (keysym != 0) {
+            menu_scroll_input.keys.push_back(key(keysym));
+        }
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_scroll_ui.begin(painter, theme, 300.0f, 100.0f, now, menu_scroll_input);
+        menu_scroll_ui.end();
+    };
+    menu_scroll_frame(0.0);
+    menu_scroll_ui.open_menu(50.0f, 50.0f, std::move(menu_scroll_items));
+    {
+        menu_scroll_input = FrameInput{};
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_scroll_ui.begin(painter, theme, 300.0f, 100.0f, 0.0, menu_scroll_input);
+        menu_scroll_ui.end();
+    }
+    menu_scroll_frame(0.1, XKB_KEY_End);
+    check(menu_scroll_ui.scroll_offset(menu_scroll_ui.id("menu-scroll")) > 0.0f,
+          "menu End scrolls the focused item into view");
+    menu_scroll_frame(0.2, XKB_KEY_Home);
+    check(near(menu_scroll_ui.scroll_offset(menu_scroll_ui.id("menu-scroll")), 0.0f),
+          "menu Home scrolls back to the first item");
+
+    Ui menu_tab_ui;
+    FrameInput menu_tab_input;
+    auto menu_tab_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_tab_ui.begin(painter, theme, 400.0f, 300.0f, now, menu_tab_input);
+    };
+    auto menu_tab_base = [&] {
+        (void)menu_tab_ui.interact(51, Rect{0, 0, 80, 30}, true, true);
+        (void)menu_tab_ui.interact(52, Rect{100, 0, 80, 30}, true, true);
+    };
+    menu_tab_ui.focus = 51;
+    menu_tab_input = FrameInput{};
+    menu_tab_begin(0.0);
+    menu_tab_base();
+    menu_tab_ui.end();
+    menu_tab_input = FrameInput{};
+    menu_tab_begin(0.1);
+    menu_tab_base();
+    std::vector<MenuItem> menu_tab_items;
+    menu_tab_items.push_back(MenuItem{.label = "One", .action = [] {}});
+    menu_tab_ui.open_menu(100.0f, 100.0f, std::move(menu_tab_items));
+    menu_tab_ui.end();
+    menu_tab_input = FrameInput{};
+    menu_tab_input.keys.push_back(key(XKB_KEY_Tab));
+    menu_tab_begin(0.2);
+    menu_tab_base();
+    menu_tab_ui.end();
+    check(!menu_tab_ui.menu_open() && menu_tab_ui.focus == 52 &&
+              menu_tab_ui.focus_visible(52),
+          "menu Tab closes the menu and moves focus out");
+
     Ui modal_pointer_ui;
     FrameInput modal_pointer_input;
     auto modal_pointer_begin = [&](double now) {

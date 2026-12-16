@@ -122,6 +122,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-78 | UI 文案翻译钩子：Ui 可注入 translator；translate 对无翻译器/空译/异常回退原键；内置 More/Close/Cancel 接入，应用 action/title 不自动翻译；locale/catalog/plural/format 留待公开 UI | 提供不依赖隐式 locale 的本地化基础，同时不提前冻结公开 UI API；A-22/B-17 工程基础 |
 | B-79 | bidi 光标亲和：CaretAffinity::previous/next 在 run 边界按前后字符所在 run 定位；命中同时评估两种亲和并返回；TextEdit 保存端点亲和，文本框点击/拖拽/上下行使用；方向键视觉移动仍未实现 | 解决混合方向文本 run 边界的根光标位置歧义，并避免命中跳错视觉位置；A-22/B-17 文本基础 |
 | B-80 | bidi 视觉方向键：step_visual 按 visual run 与视觉 grapheme 顺序跨字符，目标取字符左/右缘亲和；文本框无 Ctrl、非 secret/preedit 的 Left/Right 接入，Shift 扩展；纯 LTR 多行边沿回退逻辑换行，混合 bidi 行边沿停止；Ctrl 单词移动与选区折叠保持逻辑 | 用与光标亲和一致的最小模型提供方向键视觉移动，同时不改变单词移动与普通选区折叠；A-22/B-17 文本基础 |
+| B-81 | 菜单焦点模型统一：菜单项登记为 Ui popup 焦点停靠点（menu 标记），打开聚焦首个 action 项，Up/Down 线性循环、Home/End、Enter/Space 激活、Tab 关闭移出；菜单滚动改走 focus_scroll_into_view；旧菜单选择/激活状态移除；关闭恢复打开前焦点 | 让菜单与 popover 共用一套焦点停靠点、激活与滚动语义，并移除菜单/模态自定义键盘模型的一部分；模态迁移与禁用项/子菜单细节留待后续；A-22/B-17 焦点基础 |
 
 ## 3. 继承自 Lyren
 

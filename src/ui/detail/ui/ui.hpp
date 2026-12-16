@@ -486,9 +486,7 @@ namespace libliui::ui {
             }
             menu_.clear();
             menu_closed_ = -1;
-            menu_sel_ = -1;
-            menu_has_ptr_ = menu_scroll_to_sel_ = menu_activate_ = false;
-            menu_rect_ = {};
+            menu_focus_scope_ = menu_focus_drawing_ = false;
             popover_ = nullptr;
             prev_layer_rects_.clear();
             pointer_layer_ = Layer::base;
@@ -603,6 +601,7 @@ namespace libliui::ui {
             Rect rect;
             bool activatable = false;
             bool ring = true;
+            bool menu = false;
             std::vector<Id> scrolls; // active scroll stack, outermost to innermost
             Rect clip;               // clip active when the control was drawn
             Layer layer = Layer::base;
@@ -631,10 +630,9 @@ namespace libliui::ui {
         Id wheel_target_ = 0;
         std::flat_map<Id, EditBox> edits_;
         std::vector<MenuItem> menu_;
-        Rect menu_rect_;
-        float menu_x_ = 0, menu_y_ = 0, menu_last_px_ = -1, menu_last_py_ = -1;
-        int menu_sel_ = -1;
-        bool menu_has_ptr_ = false, menu_scroll_to_sel_ = false, menu_activate_ = false;
+        float menu_x_ = 0, menu_y_ = 0;
+        bool menu_focus_scope_ = false;
+        bool menu_focus_drawing_ = false;
         double menu_time_ = 0, menu_closed_ = -1;
         Rect popover_rect_;
         std::move_only_function<void(Ui &, Rect)> popover_;

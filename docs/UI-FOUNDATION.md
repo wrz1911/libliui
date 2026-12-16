@@ -95,13 +95,18 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   浮层内的可聚焦控件登记为 popup layer 停靠点；打开时保存并移到首个停靠点，
   Tab/Shift-Tab 与方向键只在浮层内导航，Enter/Space 可激活，关闭时恢复打开
   前的焦点与焦点可见性；打开/关闭状态仍由调用方决定。
-- 菜单打开时保存当前焦点与可见性，关闭时恢复；菜单展开期间 base 焦点保持
-  不变，ESC/外部点击/动作选择关闭路径统一使用该恢复约定；模态继续使用
-  打开前快照恢复。
+- 菜单项接入 Ui 的 popup 焦点停靠点（`menu_focus_scope_`）：打开时聚焦
+  首个带 action 的菜单项，Up/Down 线性循环并跳过无 action 项，Home/End
+  到首尾，Enter/Space 走统一激活路径；Tab 关闭菜单并把焦点交回 base 的
+  Tab 导航，Escape/外部点击/动作选择关闭；关闭恢复打开前焦点与可见性；
+  无 action 项当前不进入焦点链，模态仍使用打开前快照和自己的导航模型。
 
 仍缺：
 
-- 菜单、popover、模态仍各有自己的焦点导航/选择模型，实现层尚未统一。
+- 模态（含 confirm）的焦点导航与默认取消/选择模型尚未迁移到同一焦点
+  作用域；菜单与 popover 已共用 Ui 焦点停靠点机制。菜单暂无 action 项不入
+  焦点链（尚未区分禁用项与分组标签），子菜单 Left/Right 与 printable
+  typeahead 未实现。
 
 ## 4. 输入状态（第一批）
 
@@ -347,7 +352,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 2. **焦点导航**：`layout::focus_move` 提供几何导航，Ui 已接入基础 Tab/方向
    导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤、
    滚动内容自动滚动与 tabs/segmented roving focus；popover 已有可选焦点
-   陷阱；菜单/popover/模态关闭均恢复原焦点，三者内部焦点导航模型统一仍待补。
+   陷阱；菜单已接入同一套 popup 焦点停靠点（打开聚焦首项、Up/Down 线性
+   循环、Home/End、Enter/Space 激活、Tab 关闭并移出）；popover/菜单/模态
+   关闭均恢复原焦点，模态内部焦点导航模型统一仍待补。
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
    坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 与公共 core
    指针事件按相同阈值派生。

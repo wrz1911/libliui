@@ -35,8 +35,12 @@
   可聚焦控件进入键盘焦点链，Tab/Shift-Tab 在浮层内循环，Enter/Space 激活，
   打开时聚焦首个停靠点，关闭后恢复原焦点与焦点可见性；
 - [x] 菜单、popover、模态关闭后的焦点恢复语义：打开时保存焦点与可见性，
-  关闭时恢复；菜单保留展开期间的 base 焦点；
-- [ ] 菜单、popover、模态的焦点导航/选择模型统一实现；
+  关闭时恢复；
+- [x] 菜单焦点模型接入 Ui popup 焦点停靠点：打开时聚焦首个带 action 的
+  菜单项，Up/Down 线性循环并跳过无 action 项，Home/End 到首尾，
+  Enter/Space 走统一激活路径；Tab 关闭菜单并把焦点交回 base 继续，
+  Escape/外部点击/动作选择关闭并恢复打开前的焦点与可见性；
+- [ ] 模态（含 confirm）的焦点导航与默认取消/选择模型迁移到同一焦点作用域；
 - [x] radiogroup/roving focus：tabs/segmented 单一 Tab 停靠点、方向键/Home/End、
   鼠标点击聚焦；
 - [x] 默认按钮、取消语义与 Enter/Escape：base 层 `default_button` / `cancel_button`；
@@ -173,7 +177,7 @@
 ## 建议顺序
 
 1. 完整测量/约束传播、统一控件默认尺寸与最小命中目标；
-2. 菜单/模态与 popover 的焦点实现统一；
+2. 模态与 popover 的焦点实现统一；
 3. 指针捕获/拖拽；
 4. bidi 双向编辑；
 5. 运行时 scale 动态变化、多输出 DPI；

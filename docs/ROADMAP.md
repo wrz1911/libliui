@@ -126,7 +126,9 @@
 - [x] 物理像素 hairline：Painter::hairline 1x–2x 单物理像素，菜单分隔器接入；
 - [x] 滚动调试覆盖层：debug_scroll 绘制可见区/当前与目标偏移/滚轮目标；
 - [x] 公开 core 的 UI Canvas 能力：shape/gradient/arc/text/clip 组合绘制；
-- [ ] 菜单/popover/模态内部焦点导航模型统一等 UI 基础后续项；
+- [x] 菜单焦点模型接入 Ui popup 焦点停靠点：打开聚焦首个带 action 项、
+  Up/Down 线性循环、Home/End、Enter/Space 激活、Tab 关闭并移出焦点；
+- [ ] 模态内部焦点导航模型统一等 UI 基础后续项；
 - [x] 触控核心事件：wl_touch、seat capability、触点跟踪、逐点 cancel、
   公开 C/C++ 回调与内容坐标转换；
 - [x] 指针/焦点模态状态表：active 按压、拖拽、点击、焦点与覆盖层转换，
