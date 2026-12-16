@@ -916,6 +916,29 @@ tests/integration/color_icc_wayland.sh build
 - 空 profile 被拒绝；成功创建/failed 回调在当前环境未验证；测试不加入
   CTest。
 
+真实显示器会话验证（2026-12-17）：
+
+```sh
+export XDG_RUNTIME_DIR=/run/user/1000
+export WAYLAND_DISPLAY=wayland-1
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+kscreen-doctor output.DP-3.wcg.enable output.DP-3.hdr.enable
+for mode in scrgb bt2100 display-p3 custom; do
+  build/tests/integration/libliui_color_e2e_test --mode "$mode" --require-wayland
+done
+build/tests/integration/libliui_color_output_e2e_test --require-wayland
+build/tests/integration/libliui_preferred_color_e2e_test --require-wayland
+kscreen-doctor output.DP-3.hdr.disable output.DP-3.wcg.disable
+```
+
+- 显示器：AOC DP-3，EDID 报 10bpc、BT.2020 与 HDR Static Metadata；
+- 真实 Plasma/KWin 6.8.4 会话中启用 HDR/WCG 后，四种描述均输出
+  `color mode=1..4 type=0 cause=0` 并返回 applied；
+- 输出查询与 preferred 查询均返回 `fields=0x1f7 primaries=6 transfer=2`；
+- 测试后已执行 disable 恢复 SDR/WCG 关闭；
+- ICC 测试在真实会话仍输出 `SKIP: compositor does not advertise icc_v2_v4`；
+- 本验证依赖真实硬件/会话，不注册进 CTest。
+
 ## 28. 可选 SVG 图标模块（2026-12-17）
 
 ```sh

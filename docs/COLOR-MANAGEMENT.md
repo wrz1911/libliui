@@ -121,12 +121,23 @@ primaries=1 transfer=2`。
 `SKIP: compositor does not advertise icc_v2_v4 (ICC success path unverified)`。
 成功创建/失败回调路径标记为未验证，待支持 ICC 的 compositor。
 
+真实 Plasma/KWin 6.8.4 会话验证（2026-12-17）：AOC DP-3 支持 10bpc、
+BT.2020 与 HDR static metadata。临时执行
+`kscreen-doctor output.DP-3.wcg.enable output.DP-3.hdr.enable` 后，
+`libliui_color_e2e_test --mode scrgb|bt2100|display-p3|custom
+--require-wayland` 四种描述均输出 `color mode=1..4 type=0 cause=0` 并返回
+applied；`libliui_color_output_e2e_test` 与
+`libliui_preferred_color_e2e_test` 返回 `fields=0x1f7 primaries=6 transfer=2`。
+测试后执行 `output.DP-3.hdr.disable output.DP-3.wcg.disable` 恢复
+SDR/WCG 关闭。真实 KWin 仍不广告 `icc_v2_v4`，ICC 成功路径继续标记未验证。
+
 ## 6. 未覆盖
 
 - ICC 成功创建/失败回调在支持 `icc_v2_v4` 的 compositor 上的端到端验证；
-- 色调映射、输出 HDR 信号、真实 HDR/宽色域显示器的端到端验证；
+- 色调映射与亮度测量、输出 HDR 信号的逐像素验证；
 - 非 sRGB 纹理/GPU 色彩空间与 color-representation 扩展集成。
 
 因此长期目标中的 HDR 项完成了“窗口内容图像描述与 compositor 接受”以及
 “输出图像描述查询/窗口 preferred feedback/自定义参数化 image description/
-ICC 创建 API”子集；真实 HDR 输出与 ICC 成功路径仍标记未验证。
+ICC 创建 API”子集；真实 HDR/宽色域显示器会话已验证，色彩精确/ICC 成功路径
+仍标记未验证。

@@ -1053,6 +1053,12 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：真实 HDR/宽色域显示器端到端：本机 AOC DP-3（10bpc/
+  BT.2020/HDR static metadata）在真实 Plasma/KWin 6.8.4 会话临时启用
+  HDR/WCG 后，scrgb/bt2100/display-p3/custom 四种颜色描述均 applied；输出/
+  preferred 查询 fields=0x1f7、primaries=6、transfer=2；测试后恢复 SDR。
+  真实 ICC 仍 SKIP（KWin 未广告 icc_v2_v4），长期目标拆出独立 ICC 开放项；
+  真实会话可经 xdg runtime wayland-1 访问，虚拟 HDR 不再是唯一证据。
 - 2026-12-17：媒体模块 target/静态审计：17 个可选 `libliui_media_*`
   （core/audio_decode/player/local/audio_output/media_ui/providers/net/
   accounts/accounts_keyring/oauth/oauth_accounts/lyrics/playlist/cover/
