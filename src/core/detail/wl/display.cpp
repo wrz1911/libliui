@@ -66,6 +66,13 @@ namespace libliui::wl {
             bind(reg, name, &zwp_text_input_manager_v3_interface, ver, 1, d->text_input);
         } else if (is(xdg_activation_v1_interface) && !d->activation) {
             bind(reg, name, &xdg_activation_v1_interface, ver, 1, d->activation);
+        } else if (is(xdg_toplevel_icon_manager_v1_interface) && !d->toplevel_icon) {
+            bind(reg, name, &xdg_toplevel_icon_manager_v1_interface, ver, 1, d->toplevel_icon);
+            static const xdg_toplevel_icon_manager_v1_listener icon_listener{
+                .icon_size = [](void *, xdg_toplevel_icon_manager_v1 *, int32_t) {},
+                .done = [](void *, xdg_toplevel_icon_manager_v1 *) {},
+            };
+            xdg_toplevel_icon_manager_v1_add_listener(d->toplevel_icon, &icon_listener, nullptr);
         } else if (is(zwlr_layer_shell_v1_interface) && !d->layer_shell) {
             bind(reg, name, &zwlr_layer_shell_v1_interface, ver, 4, d->layer_shell);
         } else if (is(wl_data_device_manager_interface) && !d->data_device_manager) {
@@ -235,6 +242,7 @@ namespace libliui::wl {
             }
         };
         release(layer_shell);
+        release(toplevel_icon);
         release(activation);
         release(text_input);
         release(decoration);

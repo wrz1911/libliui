@@ -152,6 +152,15 @@ public:
             static_cast<std::uint32_t>(app_id.size())));
     }
 
+    [[nodiscard]] std::expected<void, Error> set_icon_name(std::string_view name) const {
+        if (name.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        return to_expected(libliui_core_window_set_icon_name(
+            handle_, name.empty() ? nullptr : name.data(),
+            static_cast<std::uint32_t>(name.size())));
+    }
+
     [[nodiscard]] std::expected<void, Error>
     request_activation(std::string_view token = {}) const {
         if (token.size() > std::numeric_limits<std::uint32_t>::max()) {

@@ -50,7 +50,7 @@
 - 共享库，C ABI + 头文件式 C++26 封装；
 - Application：`create/destroy/run/stop/post`；后端支持 `Headless` 与
   `Wayland`，内部由 systemd `sd-event` 统一驱动，支持跨线程 post 和 stop；
-- Window：`create/destroy/request_frame/set_title/set_app_id/request_activation`；
+- Window：`create/destroy/request_frame/set_title/set_app_id/set_icon_name/request_activation`；
   `get_state`、状态回调
   （configure/scale）、`set_min_size`、`set_size`、最小化、最大化、全屏；
   带帧回调和关闭回调；

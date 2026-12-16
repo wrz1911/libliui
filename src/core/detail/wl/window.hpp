@@ -78,6 +78,9 @@ namespace libliui::wl {
         // Application id advertised through xdg_toplevel.set_app_id; may be
         // changed after mapping (reverse-DNS desktop-entry id recommended).
         void set_app_id(const std::string &app_id);
+        // Assigns a toplevel icon by XDG icon-theme name (empty clears it).
+        // Returns false when the compositor lacks xdg_toplevel_icon_manager_v1.
+        bool set_icon_name(const std::string &name);
         // Whether the compositor advertised xdg_activation_v1.
         bool activation_supported() const;
         // Minimum content size (logical px); zero on both axes removes the constraint.

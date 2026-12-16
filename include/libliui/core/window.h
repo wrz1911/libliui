@@ -163,6 +163,17 @@ libliui_core_window_set_app_id(libliui_core_window *window,
                                uint32_t utf8_length);
 
 /*
+ * Sets the toplevel icon from an XDG icon-theme name (empty clears the
+ * toplevel icon so the compositor falls back to its default). Returns
+ * LIBLIUI_RESULT_UNSUPPORTED when the compositor lacks
+ * xdg_toplevel_icon_manager_v1.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_set_icon_name(libliui_core_window *window,
+                                  const char *utf8,
+                                  uint32_t utf8_length);
+
+/*
  * Requests activation through xdg_activation_v1. When token/token_length are
  * empty, the library asks the compositor for a token using the latest input
  * serial; otherwise the supplied token is passed to the activate request.

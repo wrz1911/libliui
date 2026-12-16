@@ -97,6 +97,22 @@ namespace libliui::wl {
         xdg_toplevel_set_app_id(toplevel_, app_id.c_str());
     }
 
+    bool Window::set_icon_name(const std::string &name) {
+        if (display_.toplevel_icon == nullptr) {
+            return false;
+        }
+        if (name.empty()) {
+            xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, nullptr);
+            return true;
+        }
+        xdg_toplevel_icon_v1 *icon =
+            xdg_toplevel_icon_manager_v1_create_icon(display_.toplevel_icon);
+        xdg_toplevel_icon_v1_set_name(icon, name.c_str());
+        xdg_toplevel_icon_manager_v1_set_icon(display_.toplevel_icon, toplevel_, icon);
+        xdg_toplevel_icon_v1_destroy(icon);
+        return true;
+    }
+
     bool Window::activation_supported() const {
         return display_.activation != nullptr;
     }

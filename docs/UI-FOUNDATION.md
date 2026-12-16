@@ -151,6 +151,10 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   输入 serial 向 compositor 申请 token；compositor 未提供 xdg_activation 时
   返回 `LIBLIUI_RESULT_UNSUPPORTED`；启动时读取 `XDG_ACTIVATION_TOKEN` 的
   行为保留。
+- 新增 `set_icon_name`：绑定 `xdg_toplevel_icon_manager_v1` 后按 XDG 图标主题
+  名设置窗口图标；空名称清除图标并回退 compositor 默认；图标对象在
+  `set_icon` 后立即销毁；manager 的 icon_size/done 事件被接收；缺少协议时
+  返回 `LIBLIUI_RESULT_UNSUPPORTED`。
 
 实测：KWin 虚拟会话中 `core.window_state --require-wayland` 的 1x 和
 `--expect-scale 1.5` 均退出码 0；state 回调收到初始 configure，scale 与
@@ -159,11 +163,13 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 同一测试在 KWin 虚拟会话设置 app id 并请求激活；`WAYLAND_DEBUG` 确认出现
 `xdg_toplevel.set_app_id("org.libliui.core.window-state-test")` 和
 `xdg_activation_v1.activate("kwin-1", wl_surface...)` 请求。
+同一会话确认窗口图标请求：`create_icon`、`set_name("org.libliui...")`、
+`set_icon(toplevel, icon)`，以及随后 icon 对象的 `destroy`。
 
 仍缺：
 
 - 运行时 scale 变化的动态自动化验证和多输出不同 DPI；
-- 窗口图标、CSD 外观控制；
+- 像素窗口图标、CSD 外观控制；
 - tiled 状态和最大化/全屏恢复的完整行为测试；
 - 应用级 re-layout/重新栅格化策略仍由上层实现。
 

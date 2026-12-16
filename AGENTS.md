@@ -222,6 +222,16 @@
   与 xdg_positioner 文档
   https://wayland.app/protocols/xdg-shell#xdg_positioner。ui.layout 补下方/
   翻转/平移/收缩测试，ui.focus 补锚点 popover 定位测试。ctest 9/9。
+- 2026-12-16：窗口图标名称：绑定 xdg_toplevel_icon_manager_v1，公开
+  `set_icon_name`（C API + C++26）；空名称清除图标，缺少协议返回
+  UNSUPPORTED。调研结论：xdg-toplevel-icon 目前主要在 KWin 可用；调用
+  set_icon 后 icon 对象不可再修改但可销毁，仅设置 name 而不提供 buffer 时
+  compositor 按 XDG 图标主题解析，解析失败则回退像素 buffer/默认图标。来源：
+  https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml
+  与 GTK 的 Wayland 使用记录
+  https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/8410 。KWin 虚拟会话
+  WAYLAND_DEBUG 确认 create_icon/set_name/set_icon/destroy；C ABI 补非法参数
+  检查。ctest 9/9。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

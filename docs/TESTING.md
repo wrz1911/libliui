@@ -88,7 +88,8 @@
   `liblibliui_core.a`，验证公共 ABI 和 headless C++ 封装；C 目标显式使用
   C++ 链接器以带入运行时；
 - `core.window_state`：KWin 真实会话下验证 state 回调、get_state、set_min_size、
-  set_size、toggle_maximize、set_app_id、request_activation 与 scale 状态；
+  set_size、toggle_maximize、set_app_id、set_icon_name、request_activation
+  与 scale 状态；
   无 Wayland 时打印 SKIP 并成功返回；
 - `core.input_wayland`：通过内部窗口注入指针/键盘/焦点/text-input-v3 事件，
   验证公开 C++ 回调、内容坐标转换、旧 `libliui_core_window_callbacks` 前缀
@@ -244,4 +245,5 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 set_size/set_min_size/toggle_maximize 成功。
 同一测试设置 app id 并请求激活，KWin 虚拟会话的 `WAYLAND_DEBUG` 日志确认
 `xdg_toplevel.set_app_id("org.libliui.core.window-state-test")` 与
-`xdg_activation_v1.activate` 请求。
+`xdg_activation_v1.activate` 请求；还确认 `xdg_toplevel_icon_manager_v1`
+的 `create_icon`、`set_name`、`set_icon` 与 icon 对象销毁请求。

@@ -77,7 +77,9 @@
 - [x] app id 与激活 token 的公开接口：`set_app_id` 更新 xdg_toplevel app id
   （反向 DNS 约定），`request_activation` 支持传入 token 或用最近输入 serial
   请求 token，缺少 xdg_activation 时返回 UNSUPPORTED；
-- [ ] 窗口图标、CSD 外观控制；
+- [x] 窗口图标名称：`xdg_toplevel_icon_v1` 按 XDG 图标主题名设置，空字符串
+  清除并恢复 compositor 默认图标；缺少协议返回 UNSUPPORTED；
+- [ ] 像素窗口图标与 CSD 外观控制；
 - [ ] tiled、最大化/全屏恢复的完整行为测试。
 
 ## 7. 公开边界、可选模块与工程基础

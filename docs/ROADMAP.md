@@ -87,11 +87,12 @@
   最小化/最大化/全屏；KWin 1x/1.5x 验证；
 - [x] 窗口标识与激活：公开 set_app_id 与 request_activation，KWin
   WAYLAND_DEBUG 确认 xdg-shell/xdg-activation 请求；
+- [x] 窗口图标名称：公开 set_icon_name，KWin 确认 xdg-toplevel-icon 请求；
 - [ ] 公开 core 的 UI Canvas 能力；
 - [ ] 浮层焦点陷阱、文本溢出/省略号、布局调试等 UI 基础后续项；
 - [ ] 指针捕获/拖拽越界与取消、触控与拖放等输入后续项；
 - [ ] bidi 双向编辑、超长文本 grapheme 缓存；
-- [ ] 运行时 scale 动态变化、多输出 DPI、窗口图标与 CSD 外观控制；
+- [ ] 运行时 scale 动态变化、多输出 DPI、像素图标与 CSD 外观控制；
 - [ ] grid 行高约束传播与更完整的安排链路；
 - [ ] 封装公共 `libliui_ui` C ABI 与 C++26 封装，并在 Wayland 中运行 UI demo；
 - [x] 通用快捷键解析/录制/匹配；

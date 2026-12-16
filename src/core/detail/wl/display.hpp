@@ -56,6 +56,7 @@ namespace libliui::wl {
         zxdg_decoration_manager_v1 *decoration = nullptr;
         zwp_text_input_manager_v3 *text_input = nullptr;
         xdg_activation_v1 *activation = nullptr;
+        xdg_toplevel_icon_manager_v1 *toplevel_icon = nullptr;
         zwlr_layer_shell_v1 *layer_shell = nullptr;
         wl_data_device_manager *data_device_manager = nullptr;
 

@@ -89,6 +89,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-45 | 最小命中目标：Item::hit_target 与 with_hit_target 标记交互项，flow/grid 及测量版本把目标并入最小宽高；网格测量使用提升后的 cell 宽度；非交互内容不标记 | 让交互项在布局约束下自动保持最小命中目标；A-22/B-17 布局/可达性基础 |
 | B-46 | 公开窗口 app id/激活：新增 set_app_id 与 request_activation；app id 经 xdg_toplevel 在映射后也可更新，激活支持已有 token 或按最近输入 serial 申请，缺少协议返回 UNSUPPORTED；不扩展 window desc 结构 | 补齐公共窗口身份/激活入口并保持既有 C ABI 布局；A-22/B-17 窗口基础 |
 | B-47 | 浮层定位：新增 place_floating，优先侧放不下时翻到对侧，沿交叉轴平移并夹在 bounds 内，超出 bounds 时收缩；tooltip 与 set_popover(anchor, desired) 使用，安全边距 8px；关闭后的焦点恢复仍随后统一 | 统一视口约束与定位，同时保留已有显式 rect popover；A-22/B-17 浮层基础 |
+| B-48 | 窗口图标：绑定 xdg_toplevel_icon_manager_v1，公开 set_icon_name（按 XDG 图标主题名）；空串清除，icon 对象在 set_icon 后销毁；缺少 manager 返回 UNSUPPORTED；像素图标与 CSD 外观控制后续 | 补齐窗口图标名称入口，保留可选协议降级；A-22/B-17 窗口基础 |
 
 ## 3. 继承自 Lyren
 

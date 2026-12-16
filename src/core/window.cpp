@@ -619,6 +619,40 @@ libliui_core_window_set_app_id(libliui_core_window *window,
 }
 
 extern "C" libliui_result
+libliui_core_window_set_icon_name(libliui_core_window *window,
+                                  const char *utf8,
+                                  std::uint32_t utf8_length) {
+    if (window == nullptr || window->native == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (utf8 == nullptr && utf8_length != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app == nullptr || app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+
+    try {
+        if (!window->native->set_icon_name(
+                utf8 == nullptr ? std::string{} : std::string(utf8, utf8_length))) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (const std::exception &error) {
+        libliui::log::error("libliui_core_window_set_icon_name: {}", error.what());
+        return LIBLIUI_RESULT_PLATFORM;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
 libliui_core_window_request_activation(libliui_core_window *window,
                                        const char *token,
                                        std::uint32_t token_length) {

@@ -108,6 +108,8 @@
 - `src/core/application.cpp`、`src/core/window.cpp`、`src/core/canvas.cpp`、
   `include/libliui/core/{window,canvas}.{h,hpp}`、C++26 `Window`/`Canvas`
   封装：本项目的公开 C ABI 与封装层。
+- `xdg-toplevel-icon-v1` 协议绑定与窗口图标名称支持：本项目新增的可选
+  Wayland 扩展。
 
 ## 未提取内容
 
