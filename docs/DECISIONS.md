@@ -95,6 +95,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-51 | 系统辅助功能：启动时读取 XDG portal Settings 的 reduced-motion/contrast，ReadOne 优先、Read 回退、1s 超时；reduced-motion 设 Theme::motion=0，contrast 通过 high_contrast_theme 增强 token；运行时 SettingChanged 订阅后续补 | 让预览/内部 UI 尊重系统设置且不强制依赖 portal；A-22/B-17 可访问性基础 |
 | B-52 | 自动 ABI 符号回归：以 expected_core_abi.txt 为排序基线，CTest 用 nm -D --defined-only 精确比较 libliui_core 导出符号；增删导出必须更新基线与 ABI 文档；完整结构体/头文件 ABI diff 后续 | 用可重复测试管住共享库符号面；A-22/B-17 工程基础 |
 | B-53 | 多行标签省略：Ui::label_block 以 rect 宽高与 max_lines 限制可见行，溢出时末行追加省略号，返回可见行数/截断标志；balanced/line_height/align 可选；confirm 详情据此调整模态高度 | 统一多行省略规则并与自适应高度联动；A-22/B-17 文本/布局基础 |
+| B-54 | popover 焦点陷阱：set_popover 新增可选 focus_trap（默认 false）；开启时 popup body 的 focusable 控件进入焦点链，首焦点、Tab/方向循环、Enter/Space 激活、关闭恢复原焦点与 focus-visible；浮层焦点环绘制在 body 之上；打开/关闭仍由调用方决定 | 补浮层键盘可达性与焦点恢复，同时保持旧 popover 行为；A-22/B-17 焦点基础 |
 
 ## 3. 继承自 Lyren
 

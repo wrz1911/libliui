@@ -497,6 +497,71 @@ int main() {
     }
     check(ring_found && ring_clipped, "partially clipped focus ring uses the control clip");
 
+    Ui trap_ui;
+    FrameInput trap_input;
+    bool trap_base_clicked = false;
+    bool trap_popup_a = false;
+    bool trap_popup_b = false;
+    auto trap_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        trap_ui.begin(painter, theme, 400.0f, 300.0f, now, trap_input);
+    };
+    auto trap_draw_base = [&] {
+        trap_base_clicked = trap_ui.interact(21, Rect{0, 0, 80, 30}, true, true).clicked;
+    };
+    auto trap_popover = [&] {
+        trap_ui.set_popover(
+            Rect{100, 0, 200, 100},
+            [&](Ui &u, Rect) {
+                trap_popup_a = u.interact(22, Rect{110, 10, 60, 20}, true, true).clicked;
+                trap_popup_b = u.interact(23, Rect{180, 10, 60, 20}, true, true).clicked;
+            },
+            true, true);
+    };
+    trap_input = FrameInput{};
+    trap_begin(0.0);
+    trap_draw_base();
+    trap_ui.end();
+    trap_input = FrameInput{};
+    trap_input.keys.push_back(key(XKB_KEY_Tab));
+    trap_begin(0.1);
+    trap_draw_base();
+    check(trap_ui.focus == 21, "popover trap base focus");
+    trap_ui.end();
+    trap_input = FrameInput{};
+    trap_begin(0.2);
+    trap_draw_base();
+    trap_popover();
+    trap_ui.end();
+    check(trap_ui.focus == 22, "focus trap moves into popover");
+    trap_input = FrameInput{};
+    trap_input.keys.push_back(key(XKB_KEY_Tab));
+    trap_begin(0.3);
+    trap_draw_base();
+    trap_popover();
+    trap_ui.end();
+    check(trap_ui.focus == 23, "focus trap tabs within popover");
+    trap_input = FrameInput{};
+    trap_input.keys.push_back(key(XKB_KEY_Tab));
+    trap_begin(0.4);
+    trap_draw_base();
+    trap_popover();
+    trap_ui.end();
+    check(trap_ui.focus == 22, "focus trap wraps within popover");
+    trap_input = FrameInput{};
+    trap_input.keys.push_back(key(XKB_KEY_Return));
+    trap_begin(0.5);
+    trap_draw_base();
+    trap_popover();
+    trap_ui.end();
+    check(trap_popup_a && !trap_popup_b && !trap_base_clicked,
+          "focus trap activates the popover control");
+    trap_input = FrameInput{};
+    trap_begin(0.6);
+    trap_draw_base();
+    trap_ui.end();
+    check(trap_ui.focus == 21, "closing a popover restores previous focus");
+
     if (failures != 0) {
         return 1;
     }

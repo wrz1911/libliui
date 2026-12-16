@@ -383,16 +383,19 @@ namespace libliui::ui {
             return !menu_.empty() && menu_closed_ < 0;
         }
         // Schedules a transient popup (such as a search suggestion dropdown) drawn above the page at Layer::popup.
-        void set_popover(Rect box, std::move_only_function<void(Ui &, Rect)> body, bool interactive = true) {
+        void set_popover(Rect box, std::move_only_function<void(Ui &, Rect)> body,
+                         bool interactive = true, bool focus_trap = false) {
             popover_rect_ = box;
             popover_ = std::move(body);
             popover_interactive_ = interactive;
+            popover_focus_trap_ = focus_trap;
         }
         // Places the popover next to anchor using layout::place_floating (flip,
         // slide and clamp inside the window with an 8px safe margin).
         void set_popover(Rect anchor, Size desired,
                          std::move_only_function<void(Ui &, Rect)> body,
-                         bool interactive = true, float gap = 8.0f);
+                         bool interactive = true, float gap = 8.0f,
+                         bool focus_trap = false);
         // Keeps keyboard focus on id even when another widget inside an associated popover was pressed this frame.
         void keep_focus(Id id) {
             focus = id;
@@ -564,6 +567,7 @@ namespace libliui::ui {
             bool ring = true;
             std::vector<Id> scrolls; // active scroll stack, outermost to innermost
             Rect clip;               // clip active when the control was drawn
+            Layer layer = Layer::base;
         };
         std::vector<Focusable> focusables_;
         std::vector<Focusable> prev_focusables_;
@@ -576,7 +580,7 @@ namespace libliui::ui {
         bool roving_keys(Id group, int &selected, int count, int fallback, bool wrap);
         void choose_wheel_target();
         void focus_scroll_into_view();
-        void draw_focus_ring();
+        void draw_focus_ring(Layer layer = Layer::base);
         bool had_press_ = false, consumed_ = false;
         uint64_t frame_ = 0;
         bool animating_ = false, redraw_ = false;
@@ -597,6 +601,13 @@ namespace libliui::ui {
         Rect popover_rect_;
         std::move_only_function<void(Ui &, Rect)> popover_;
         bool popover_interactive_ = true;
+        bool popover_focus_trap_ = false;
+        bool popover_focus_drawing_ = false;
+        bool popover_focus_scope_ = false;
+        bool popover_was_open_ = false;
+        bool focus_in_popover_ = false;
+        Id focus_before_popover_ = 0;
+        bool focus_visible_before_popover_ = false;
         std::move_only_function<void(Ui &, Rect)> modal_;
         std::move_only_function<void()> modal_on_close_;
         float modal_w_ = 0, modal_h_ = 0;

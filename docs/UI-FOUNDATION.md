@@ -86,10 +86,14 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   `reduced-motion` / `contrast`（ReadOne，Read 回退，1s 超时）；前者把主题
   `motion` 置 0，后者用 `high_contrast_theme` 增强次级文字、边框、焦点环、
   hover/press 与细线 alpha；读取失败保持默认；内部预览已应用。
+- popover 可开启焦点陷阱（`set_popover` / 锚点重载的 `focus_trap=true`）：
+  浮层内的可聚焦控件登记为 popup layer 停靠点；打开时保存并移到首个停靠点，
+  Tab/Shift-Tab 与方向键只在浮层内导航，Enter/Space 可激活，关闭时恢复打开
+  前的焦点与焦点可见性；打开/关闭状态仍由调用方决定。
 
 仍缺：
 
-- 菜单/浮层与模态的自定义焦点逻辑尚未统一，popover 关闭后的焦点恢复待补；
+- 菜单/浮层与模态的自定义焦点逻辑尚未统一（popover 已有可选焦点陷阱与恢复）。
 
 ## 4. 输入状态（第一批）
 
@@ -267,7 +271,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
    约束；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
 2. **焦点导航**：`layout::focus_move` 提供几何导航，Ui 已接入基础 Tab/方向
    导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤、
-   滚动内容自动滚动与 tabs/segmented roving focus；浮层焦点陷阱仍待补。
+   滚动内容自动滚动与 tabs/segmented roving focus；popover 已有可选焦点
+   陷阱，菜单/模态的焦点实现统一仍待补。
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
    坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 与公共 core
    指针事件按相同阈值派生。

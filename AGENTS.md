@@ -261,6 +261,15 @@
   TextBlockResult），按 rect 高宽与 max_lines 计算可见行，超出时末行追加
   省略号并返回可见行数/截断；confirm 详情改用它并根据可见行数调整模态高度。
   ui.measure 通过 Painter record 验证两行、末行省略与高度限制。ctest 11/11。
+- 2026-12-16：popover 焦点陷阱：set_popover 新增 focus_trap（默认 false）；
+  开启后 popup body 内的 focusable 控件登记为 popup layer 停靠点，打开移到
+  首个停靠点，Tab/Shift-Tab/方向键在浮层内循环，Enter/Space 激活，关闭恢复
+  原焦点与 focus-visible；浮层焦点环在 popover body 之后绘制。调研结论：
+  dialog 模式要求焦点存在于对话框内并阻止 Tab 逃逸，关闭后焦点回到触发器；
+  指针触发不显示焦点环、键盘触发保留。来源：
+  https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/ 与
+  https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/dialog 。
+  ui.focus 补首焦点、Tab 循环、Enter 激活与关闭恢复用例。ctest 11/11。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

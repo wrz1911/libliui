@@ -27,7 +27,10 @@
 
 ## 2. 焦点、键盘与无障碍
 
-- [ ] 菜单、popover、模态的焦点逻辑统一；popover/menu 关闭后的焦点恢复；
+- [x] focus-trapped popover：`set_popover(..., focus_trap=true)` 让浮层内
+  可聚焦控件进入键盘焦点链，Tab/Shift-Tab 在浮层内循环，Enter/Space 激活，
+  打开时聚焦首个停靠点，关闭后恢复原焦点与焦点可见性；
+- [ ] 菜单、popover、模态的焦点实现统一；菜单关闭焦点恢复的统一语义；
 - [x] radiogroup/roving focus：tabs/segmented 单一 Tab 停靠点、方向键/Home/End、
   鼠标点击聚焦；
 - [x] 默认按钮、取消语义与 Enter/Escape：base 层 `default_button` / `cancel_button`；
@@ -73,8 +76,9 @@
 - [x] popover/tooltip 的视口约束与定位：共享 `layout::place_floating`
   （preferred flip、跨轴平移、边界 clamp、超出时收缩）；tooltip 与
   `Ui::set_popover(anchor, desired, ...)` 使用；
-- [ ] popover/menu 关闭后的焦点恢复统一；
-- [ ] 浮层焦点陷阱与滚动调试工具。
+- [x] popover 关闭后的焦点恢复：保存打开前焦点与可见性，关闭/取消焦点陷阱
+  时恢复；菜单与模态仍沿用各自的焦点逻辑；
+- [ ] 滚动调试工具。
 
 ## 6. 窗口与 HiDPI
 
@@ -103,7 +107,7 @@
 ## 建议顺序
 
 1. 完整测量/约束传播、统一控件默认尺寸与最小命中目标；
-2. 浮层/菜单焦点陷阱、popover 焦点恢复、嵌套滚动；
+2. 菜单/模态与 popover 的焦点实现统一；
 3. 指针捕获/拖拽；
 4. bidi 双向编辑；
 5. 运行时 scale 动态变化、多输出 DPI；

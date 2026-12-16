@@ -33,12 +33,25 @@ namespace libliui::ui {
     }
 
     void Ui::focus_keys() {
-        if (prev_focusables_.empty()) {
+        std::vector<Focusable> scoped_stops;
+        const std::vector<Focusable> *stops = &prev_focusables_;
+        if (popover_focus_scope_) {
+            scoped_stops.reserve(prev_focusables_.size());
+            for (const Focusable &entry : prev_focusables_) {
+                if (entry.layer == Layer::popup) {
+                    scoped_stops.push_back(entry);
+                }
+            }
+            if (!scoped_stops.empty()) {
+                stops = &scoped_stops;
+            }
+        }
+        if (stops->empty()) {
             return;
         }
         auto current_index = [&]() -> std::optional<std::size_t> {
-            for (std::size_t i = 0; i < prev_focusables_.size(); ++i) {
-                if (prev_focusables_[i].id == focus) {
+            for (std::size_t i = 0; i < stops->size(); ++i) {
+                if ((*stops)[i].id == focus) {
                     return i;
                 }
             }
@@ -55,9 +68,9 @@ namespace libliui::ui {
                 const bool backward = (k->mods & wl::mod_shift) != 0 || k->keysym == XKB_KEY_ISO_Left_Tab;
                 const auto index = current_index();
                 const std::size_t target =
-                    index ? (*index + (backward ? prev_focusables_.size() - 1 : 1)) % prev_focusables_.size()
-                          : (backward ? prev_focusables_.size() - 1 : 0);
-                focus = prev_focusables_[target].id;
+                    index ? (*index + (backward ? stops->size() - 1 : 1)) % stops->size()
+                          : (backward ? stops->size() - 1 : 0);
+                focus = (*stops)[target].id;
                 focus_visible_ = true;
                 activate_pending_ = false;
                 redraw_ = consumed_ = true;
@@ -68,7 +81,7 @@ namespace libliui::ui {
                                     k->keysym == XKB_KEY_space;
             if (activation) {
                 const auto index = current_index();
-                if (index && prev_focusables_[*index].activatable) {
+                if (index && (*stops)[*index].activatable) {
                     activate_pending_ = true;
                     focus_visible_ = true;
                     redraw_ = consumed_ = true;
@@ -106,8 +119,8 @@ namespace libliui::ui {
                     continue;
                 }
                 std::vector<Rect> rects;
-                rects.reserve(prev_focusables_.size());
-                for (const Focusable &focusable : prev_focusables_) {
+                rects.reserve(stops->size());
+                for (const Focusable &focusable : *stops) {
                     rects.push_back(focusable.rect);
                 }
                 const auto target = layout::focus_move(rects, *index, *direction);
@@ -115,7 +128,7 @@ namespace libliui::ui {
                     ++k;
                     continue;
                 }
-                focus = prev_focusables_[*target].id;
+                focus = (*stops)[*target].id;
                 focus_visible_ = true;
                 activate_pending_ = false;
                 redraw_ = consumed_ = true;
@@ -237,19 +250,19 @@ namespace libliui::ui {
 
     void Ui::set_popover(Rect anchor, Size desired,
                          std::move_only_function<void(Ui &, Rect)> body,
-                         bool interactive, float gap) {
+                         bool interactive, float gap, bool focus_trap) {
         const Rect bounds{8.0f, 8.0f, std::max(0.0f, width - 16.0f),
                           std::max(0.0f, height - 16.0f)};
         set_popover(layout::place_floating(anchor, desired, bounds, gap, true),
-                    std::move(body), interactive);
+                    std::move(body), interactive, focus_trap);
     }
 
-    void Ui::draw_focus_ring() {
-        if (!focus_visible_ || focus == 0 || modal_open() || menu_open() || layer_ != Layer::base) {
+    void Ui::draw_focus_ring(Layer layer) {
+        if (!focus_visible_ || focus == 0 || modal_open() || menu_open()) {
             return;
         }
         for (const Focusable &entry : focusables_) {
-            if (entry.id != focus) {
+            if (entry.id != focus || entry.layer != layer) {
                 continue;
             }
             if (!entry.ring) {
@@ -393,6 +406,8 @@ namespace libliui::ui {
         }
         scroll_stack_.clear();
         popover_ = nullptr;
+        popover_focus_trap_ = false;
+        popover_focus_drawing_ = false;
 
         // A press outside an open menu closes it; a left press stops there, a right press may open the next menu.
         if (menu_open()) {
@@ -487,9 +502,10 @@ namespace libliui::ui {
                 const bool enter = k->keysym == XKB_KEY_Return || k->keysym == XKB_KEY_KP_Enter;
                 const bool escape = k->keysym == XKB_KEY_Escape;
                 Id target = 0;
-                if (enter && default_button != 0 && !edits_.contains(focus)) {
+                if (enter && default_button != 0 && !edits_.contains(focus) &&
+                    !popover_focus_scope_) {
                     target = default_button;
-                } else if (escape && cancel_button != 0) {
+                } else if (escape && cancel_button != 0 && !popover_focus_scope_) {
                     target = cancel_button;
                 }
                 if (target != 0) {
@@ -511,17 +527,69 @@ namespace libliui::ui {
         if (modal_open() && take_escape(in_->keys)) {
             close_modal();
         }
-        if (popover_) {
+        const bool had_popover = bool(popover_);
+        if (had_popover) {
             layer_ = Layer::popup;
             if (popover_interactive_) {
                 layer_rects_.push_back({Layer::popup, popover_rect_});
             }
             auto body = std::move(popover_);
+            popover_focus_drawing_ = popover_focus_trap_ && popover_interactive_;
             {
                 Enabled live(*this, popover_interactive_, 1.f);
                 body(*this, popover_rect_);
             }
+            popover_focus_drawing_ = false;
+            Id first_popup = 0;
+            bool focus_is_popup = false;
+            for (const Focusable &entry : focusables_) {
+                if (entry.layer != Layer::popup) {
+                    continue;
+                }
+                if (first_popup == 0) {
+                    first_popup = entry.id;
+                }
+                if (entry.id == focus) {
+                    focus_is_popup = true;
+                }
+            }
+            const bool wants_scope =
+                popover_focus_trap_ && popover_interactive_ && first_popup != 0;
+            if (wants_scope) {
+                if (!popover_focus_scope_) {
+                    focus_before_popover_ = focus;
+                    focus_visible_before_popover_ = focus_visible_;
+                }
+                if (!focus_is_popup) {
+                    focus = first_popup;
+                    redraw_ = true;
+                }
+                popover_focus_scope_ = true;
+            } else {
+                if (popover_focus_scope_ && focus_in_popover_) {
+                    focus = focus_before_popover_;
+                    focus_visible_ = focus_visible_before_popover_ && focus != 0;
+                    redraw_ = true;
+                }
+                popover_focus_scope_ = false;
+                focus_before_popover_ = 0;
+            }
+            focus_in_popover_ = wants_scope;
+            popover_was_open_ = wants_scope;
+            if (popover_focus_scope_) {
+                draw_focus_ring(Layer::popup);
+            }
             layer_ = Layer::base;
+        } else {
+            if (popover_was_open_ && popover_focus_scope_ && focus_in_popover_) {
+                focus = focus_before_popover_;
+                focus_visible_ = focus_visible_before_popover_ && focus != 0;
+                redraw_ = true;
+            }
+            popover_focus_scope_ = false;
+            focus_in_popover_ = false;
+            popover_was_open_ = false;
+            focus_before_popover_ = 0;
         }
         tabs_picked_id_ = 0;
         draw_menu();
@@ -601,10 +669,15 @@ namespace libliui::ui {
         }
         Rect hit = intersect(r, clip());
         const bool in_scroll = !scroll_stack_.empty();
+        const bool focusable_visible = (hit.w > 0.0f && hit.h > 0.0f) || in_scroll;
         const bool base_focusable =
-            focusable && layer_ == Layer::base && ((hit.w > 0.0f && hit.h > 0.0f) || in_scroll);
-        if (base_focusable) {
-            focusables_.push_back(Focusable{id, r, activatable, ring, scroll_stack_, clip()});
+            focusable && layer_ == Layer::base && focusable_visible;
+        const bool popup_focusable =
+            focusable && layer_ == Layer::popup && popover_focus_drawing_ && focusable_visible;
+        const bool focus_stop = base_focusable || popup_focusable;
+        if (focus_stop) {
+            focusables_.push_back(
+                Focusable{id, r, activatable, ring, scroll_stack_, clip(), layer_});
         }
         it.hovered = in_->inside && layer_ == pointer_layer_ && (active_ == 0 || active_ == id) && hit.contains(in_->x, in_->y);
         it.px = it.drag_x = in_->x, it.py = it.drag_y = in_->y;
@@ -651,12 +724,12 @@ namespace libliui::ui {
         if (active_ == id) {
             it.dragged |= press_dragged_;
         }
-        if (base_focusable && it.pressed) {
+        if (focus_stop && it.pressed) {
             focus = id;
             focus_visible_ = false;
         }
         const bool default_activate = activate_by_id_ == id;
-        if (base_focusable && activatable &&
+        if (focus_stop && activatable &&
             ((activate_pending_ && focus == id) || default_activate)) {
             it.pressed = true;
             it.released = true;
