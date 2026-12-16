@@ -44,6 +44,14 @@ target_include_directories(libliui_core_system_appearance_test PRIVATE
 add_test(NAME core.system_appearance COMMAND libliui_core_system_appearance_test)
 set_tests_properties(core.system_appearance PROPERTIES TIMEOUT 10)
 
+add_test(NAME core.abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_core>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_core_abi.txt
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
+set_tests_properties(core.abi_symbols PROPERTIES TIMEOUT 10)
+
 if(LIBLIUI_BUILD_STATIC)
     add_executable(libliui_core_static_c_abi_test test_c_abi.c)
     target_link_libraries(libliui_core_static_c_abi_test PRIVATE libliui_core_static)

@@ -99,6 +99,9 @@
 - `core.system_appearance`：调用 XDG portal Settings 读取 reduced-motion 与
   contrast；无 portal 时打印 SKIP 并成功返回，带 `--require-portal` 时要求
   真实读取成功；
+- `core.abi_symbols`：用 `nm -D --defined-only` 读取共享核心导出符号，与
+  `tests/core/expected_core_abi.txt` 的排序基线精确比较；新增、缺失或意外
+  导出都会失败；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -132,11 +135,12 @@
   （越界回返仍不点击）、小位移点击与嵌套滚动滚轮路由/边界冒泡；
 - `cmake --build --preset dev` 会同时构建内部 `libliui_ui_internal`；
 - 构建测试：`cmake --preset dev`、`cmake --build --preset dev`、
-  `ctest --preset dev`（10 项）；静态选项用
+  `ctest --preset dev`（11 项）；静态选项用
   `cmake --preset static`、`cmake --build --preset static`、
-  `ctest --preset static`（12 项，多出 2 项静态消费测试）；另曾手工验证安装到
+  `ctest --preset static`（13 项，多出 2 项静态消费测试）；另曾手工验证安装到
   临时前缀后的外部 CMake 消费项目；
-- 导出符号通过链接器版本脚本限制为 `libliui_core_*`；尚未实现自动 ABI diff。
+- 导出符号通过链接器版本脚本限制为 `libliui_core_*`，并由 `core.abi_symbols`
+  自动对比基线；完整头文件/结构体布局 diff 尚未实现。
 
 ## 8. Wayland 图形烟测（手工，2026-12-16）
 
@@ -234,14 +238,14 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 
 ## 12. 静态链接验证（2026-12-16）
 
-`LIBLIUI_BUILD_STATIC=ON` 的构建通过 12/12 测试；`core.static_c_abi` 与
+`LIBLIUI_BUILD_STATIC=ON` 的构建通过 13/13 测试；`core.static_c_abi` 与
 `core.static_cpp_application` 链接静态归档，`ldd` 不再出现
 `liblibliui_core.so`，而 libsystemd/Wayland/文本栈/Vulkan 仍为动态依赖。
 
 安装到临时前缀后的外部 CMake 消费工程分别用 C（启用 CXX 语言）与 C++ 链接
 `libliui::core_static`，均编译运行成功；pkg-config 的
 `libliui_core`（共享）与 `libliui_core_static`（静态）消费命令也均成功。
-静态归档导出 27 个公共 `libliui_core_*` 符号，内部对象以 hidden visibility
+静态归档导出 30 个公共 `libliui_core_*` 符号，内部对象以 hidden visibility
 编译。另用静态 pkg-config 直接编译公开 C 演示，确认不依赖
 `liblibliui_core.so` 后在 KWin 虚拟 Wayland 会话中运行退出码 0。
 

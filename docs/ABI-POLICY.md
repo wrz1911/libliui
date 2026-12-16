@@ -177,6 +177,9 @@ libliui_core_canvas_draw_icon
 ```
 
 - Linux 共享库使用版本脚本只导出 `libliui_core_*` 符号；
+- `core.abi_symbols` 将共享库动态导出符号与
+  [`tests/core/expected_core_abi.txt`](../tests/core/expected_core_abi.txt)
+  排序基线精确比较；增删公共符号必须同步更新该基线并在本文件登记；
 - `libliui_core_application_desc` 当前为两个 32 位字段，`struct_size` 必须填写；
 - 公开类型 `libliui_rect`、`libliui_color`、`libliui_text_style`（含
   `struct_size`）；Window/Canvas/输入事件的 C++26 封装为

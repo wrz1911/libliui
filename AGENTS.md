@@ -253,6 +253,10 @@
   。用模拟 portal 服务验证 ReadOne 与仅 Read 回退两种路径，输出
   reduced-motion=1 contrast=1；新增 core.system_appearance 测试（无 portal 时
   SKIP）。ctest 10/10，static 12/12。
+- 2026-12-16：自动 ABI 符号基线：tests/core/expected_core_abi.txt 记录共享
+  libliui_core 的 30 个导出符号，check_abi_symbols.cmake 用
+  `nm -D --defined-only` 生成排序列表并精确比较，新增/缺失/意外导出均失败；
+  负例（删一项）已验证会失败。ctest 11/11，static 13/13。
 - 2026-12-16：布局主轴对齐增加 `Justify` start/center/end/space_between；
   每行/列独立分配剩余主轴空间，space_between 仅扩 gap，单项按 start 处理，
   溢出无剩余空间；ui.layout 补行/列 justify 用例。ctest 9/9。

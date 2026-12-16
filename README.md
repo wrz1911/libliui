@@ -64,9 +64,11 @@
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
   `Error`/`std::expected`；
-- 共享库只导出 `libliui_core_*` 符号；C ABI 头用 C11 编译测试，C++26 封装
-  用 Clang 测试；安装导出 `libliui::core`，启用静态选项时还导出
-  `libliui::core_static` 与 `liblibliui_core.a`。
+- 共享库只导出 `libliui_core_*` 符号，并与
+  `tests/core/expected_core_abi.txt` 的排序基线自动比较（`core.abi_symbols`）；
+  C ABI 头用 C11 编译测试，C++26 封装用 Clang 测试；安装导出
+  `libliui::core`，启用静态选项时还导出 `libliui::core_static` 与
+  `liblibliui_core.a`。
 
 **内部实现 `libliui_core_internal`（静态库，不单独安装）**
 
