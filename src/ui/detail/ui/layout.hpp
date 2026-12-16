@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "ui/painter.hpp"
+#include "ui/size.hpp"
 
 namespace libliui::ui::layout {
 
@@ -100,6 +102,21 @@ struct Result {
     bool overflow = false;
 };
 
+struct MeasureContext {
+    float max_width = unbounded;
+    float max_height = unbounded;
+};
+
+using MeasureFunction = std::move_only_function<Size(MeasureContext)>;
+
+// A static fallback item plus an optional content measurement. The measure
+// callback receives the content box available to the whole layout, not the
+// final line/cell width; it runs once per layout pass.
+struct MeasuredItem {
+    Item item;
+    MeasureFunction measure;
+};
+
 /*
  * Non-overlapping flow layout. Items are placed in a row or column and, with
  * wrap, move to the next line when the main axis is full. grow/shrink only
@@ -110,12 +127,27 @@ struct Result {
 Result flow(Rect bounds, std::span<const Item> items, const FlowOptions &options = {});
 
 /*
+ * flow() with content measurement. Each item first measures its preferred
+ * size with the padding-reduced content box (or uses item.width/height when
+ * measure is empty), then is arranged by flow(). Min/max constraints and
+ * grow/shrink still apply to the measured result.
+ */
+Result flow_measured(Rect bounds, std::span<MeasuredItem> items, const FlowOptions &options = {});
+
+/*
  * Equal-width adaptive grid. Columns come from GridOptions::columns or the
  * widest count that keeps cells at least min_cell_width. Cell widths are
  * uniform; per-item height constraints and item heights are honoured, and all
  * cells in a row share a row height. Grid never overlaps cells.
  */
 Result grid(Rect bounds, std::span<const Item> items, const GridOptions &options = {});
+
+/*
+ * grid() with content measurement. Column count/cell width are resolved
+ * first, then each item measures with the cell width and content height.
+ * Per-item widths from measurement are ignored by the equal-width grid.
+ */
+Result grid_measured(Rect bounds, std::span<MeasuredItem> items, const GridOptions &options = {});
 
 bool overlaps(Rect a, Rect b, float epsilon = 0.0001f);
 std::optional<std::pair<std::size_t, std::size_t>>

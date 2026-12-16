@@ -54,6 +54,8 @@ Light=Paper / Dark=Obsidian 两套内置主题。
 - `ui/layout.hpp/.cpp`：本项目新增的通用流式布局/约束/碰撞检测/像素吸附，
   不属于 Lyren 提取代码；
 - `ui/measure.hpp/.cpp`：本项目新增的文本/控件内容测量基础；
+- `ui/size.hpp` 与 `layout::MeasuredItem`/测量回调：本项目新增的测量-布局
+  公共内部基础；
 - `ui.layout` 测试与 HiDPI 基础测试也是本项目新增。
 
 ## 未提取/后续事项

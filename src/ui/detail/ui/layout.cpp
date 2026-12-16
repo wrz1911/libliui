@@ -165,6 +165,56 @@ float finite_padding(float value) noexcept {
     return non_negative(value);
 }
 
+struct GridSetup {
+    Insets padding;
+    float available_width = 0, available_height = 0;
+    float gap = 0, row_gap = 0, min_cell_width = 0;
+    float origin_x = 0, origin_y = 0;
+    std::size_t columns = 0;
+    float cell_width = 0;
+    bool width_overflow = false;
+};
+
+GridSetup grid_setup(Rect bounds, std::size_t item_count, const GridOptions &options) {
+    GridSetup setup;
+    setup.padding = Insets{
+        finite_padding(options.padding.left),
+        finite_padding(options.padding.top),
+        finite_padding(options.padding.right),
+        finite_padding(options.padding.bottom),
+    };
+    const float width = non_negative(bounds.w);
+    const float height = non_negative(bounds.h);
+    setup.available_width = std::max(0.0f, width - setup.padding.left - setup.padding.right);
+    setup.available_height = std::max(0.0f, height - setup.padding.top - setup.padding.bottom);
+    setup.gap = non_negative(options.gap);
+    setup.row_gap = non_negative(options.row_gap);
+    setup.min_cell_width = non_negative(options.min_cell_width);
+    setup.origin_x = bounds.x + setup.padding.left;
+    setup.origin_y = bounds.y + setup.padding.top;
+    setup.columns = options.columns;
+    if (setup.columns == 0) {
+        if (setup.min_cell_width > 0) {
+            const float fit = (setup.available_width + setup.gap) / (setup.min_cell_width + setup.gap);
+            setup.columns = fit >= 1.0f ? static_cast<std::size_t>(std::floor(fit)) : 1;
+        } else {
+            setup.columns = 1;
+        }
+        setup.columns = std::min(setup.columns, item_count);
+    }
+    if (setup.columns > 0) {
+        setup.cell_width = (setup.available_width - setup.gap * static_cast<float>(setup.columns - 1)) /
+                           static_cast<float>(setup.columns);
+        if (setup.cell_width < 0.0f) {
+            setup.cell_width = 0.0f;
+        }
+        if (setup.min_cell_width > 0 && setup.cell_width + epsilon < setup.min_cell_width) {
+            setup.width_overflow = true;
+        }
+    }
+    return setup;
+}
+
 } // namespace
 
 Result flow(Rect bounds, std::span<const Item> inputs, const FlowOptions &options) {
@@ -291,47 +341,16 @@ Result grid(Rect bounds, std::span<const Item> inputs, const GridOptions &option
     }
     result.rects.resize(inputs.size());
 
-    const Insets padding{
-        finite_padding(options.padding.left),
-        finite_padding(options.padding.top),
-        finite_padding(options.padding.right),
-        finite_padding(options.padding.bottom),
-    };
-    const float width = non_negative(bounds.w);
-    const float height = non_negative(bounds.h);
-    const float available_width = std::max(0.0f, width - padding.left - padding.right);
-    const float available_height = std::max(0.0f, height - padding.top - padding.bottom);
-    const float gap = non_negative(options.gap);
-    const float row_gap = non_negative(options.row_gap);
-    const float min_cell_width = non_negative(options.min_cell_width);
-    const float origin_x = bounds.x + padding.left;
-    const float origin_y = bounds.y + padding.top;
-
-    std::size_t columns = options.columns;
-    if (columns == 0) {
-        if (min_cell_width > 0) {
-            const float fit = (available_width + gap) / (min_cell_width + gap);
-            columns = fit >= 1.0f ? static_cast<std::size_t>(std::floor(fit)) : 1;
-        } else {
-            columns = 1;
-        }
-        columns = std::min(columns, inputs.size());
-    }
-    if (columns == 0) {
+    const GridSetup setup = grid_setup(bounds, inputs.size(), options);
+    result.overflow = setup.width_overflow;
+    if (setup.columns == 0) {
         return result;
     }
 
-    float cell_width = (available_width - gap * static_cast<float>(columns - 1)) /
-                       static_cast<float>(columns);
-    if (cell_width < 0.0f) {
-        cell_width = 0.0f;
-    }
-    if (min_cell_width > 0 && cell_width + epsilon < min_cell_width) {
-        result.overflow = true;
-    }
-
+    const std::size_t columns = setup.columns;
+    const float cell_width = setup.cell_width;
     const std::size_t rows = (inputs.size() + columns - 1) / columns;
-    float y = origin_y;
+    float y = setup.origin_y;
     float used_height = 0;
     float used_width = 0;
     for (std::size_t row = 0; row < rows; ++row) {
@@ -347,23 +366,23 @@ Result grid(Rect bounds, std::span<const Item> inputs, const GridOptions &option
             const Item &item = inputs[i];
             const std::size_t column = i - first;
             const float item_height = clamp_size(row_height, item.min_height, item.max_height);
-            const float x = origin_x + static_cast<float>(column) * (cell_width + gap);
+            const float x = setup.origin_x + static_cast<float>(column) * (cell_width + setup.gap);
             result.rects[i] = Rect{x, y, cell_width, item_height};
         }
         used_width = std::max(used_width, std::min(columns, last - first) * cell_width +
-                                               static_cast<float>(std::min(columns, last - first) - 1) * gap);
+                                               static_cast<float>(std::min(columns, last - first) - 1) * setup.gap);
         used_height += row_height;
         y += row_height;
         if (row + 1 < rows) {
-            used_height += row_gap;
-            y += row_gap;
+            used_height += setup.row_gap;
+            y += setup.row_gap;
         }
     }
 
-    if (used_height > available_height + epsilon) {
+    if (used_height > setup.available_height + epsilon) {
         result.overflow = true;
     }
-    if (used_width > available_width + epsilon) {
+    if (used_width > setup.available_width + epsilon) {
         result.overflow = true;
     }
     if (options.pixel_scale > 0 && std::isfinite(options.pixel_scale)) {
@@ -374,6 +393,50 @@ Result grid(Rect bounds, std::span<const Item> inputs, const GridOptions &option
     result.content_width = used_width;
     result.content_height = used_height;
     return result;
+}
+
+Result flow_measured(Rect bounds, std::span<MeasuredItem> inputs, const FlowOptions &options) {
+    const Insets padding{
+        finite_padding(options.padding.left),
+        finite_padding(options.padding.top),
+        finite_padding(options.padding.right),
+        finite_padding(options.padding.bottom),
+    };
+    const float available_width =
+        std::max(0.0f, non_negative(bounds.w) - padding.left - padding.right);
+    const float available_height =
+        std::max(0.0f, non_negative(bounds.h) - padding.top - padding.bottom);
+    std::vector<Item> resolved;
+    resolved.reserve(inputs.size());
+    for (MeasuredItem &source : inputs) {
+        Item item = source.item;
+        if (source.measure) {
+            const Size measured = source.measure(MeasureContext{available_width, available_height});
+            item.width = measured.width;
+            item.height = measured.height;
+        }
+        resolved.push_back(item);
+    }
+    return flow(bounds, resolved, options);
+}
+
+Result grid_measured(Rect bounds, std::span<MeasuredItem> inputs, const GridOptions &options) {
+    if (inputs.empty()) {
+        return {};
+    }
+    const GridSetup setup = grid_setup(bounds, inputs.size(), options);
+    std::vector<Item> resolved;
+    resolved.reserve(inputs.size());
+    for (MeasuredItem &source : inputs) {
+        Item item = source.item;
+        if (source.measure) {
+            const Size measured = source.measure(MeasureContext{setup.cell_width, setup.available_height});
+            item.width = measured.width;
+            item.height = measured.height;
+        }
+        resolved.push_back(item);
+    }
+    return grid(bounds, resolved, options);
 }
 
 bool overlaps(Rect a, Rect b, float epsilon_value) {

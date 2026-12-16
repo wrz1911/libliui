@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -78,16 +79,18 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
         {"应用", ButtonKind::tonal},
     };
     const Rect buttons_area = ui::cut_top(r, 40);
-    std::array<layout::Item, std::size(button_specs)> button_items{};
-    for (std::size_t i = 0; i < std::size(button_specs); ++i) {
-        const ui::Size measured = ui.measure_button(button_specs[i].label, false, 40.0f);
-        button_items[i] = layout::with_min_hit_target(
-            {.width = std::max(measured.width, 88.0f), .height = measured.height});
+    std::vector<layout::MeasuredItem> button_items;
+    button_items.reserve(std::size(button_specs));
+    for (const auto &spec : button_specs) {
+        layout::MeasuredItem item;
+        item.item = layout::with_min_hit_target({.min_width = 88.0f});
+        item.measure = [&ui, &spec](layout::MeasureContext) {
+            return ui.measure_button(spec.label, false, 40.0f);
+        };
+        button_items.push_back(std::move(item));
     }
-    const layout::Result button_row = layout::flow(
-        buttons_area,
-        button_items,
-        layout::FlowOptions{.wrap = true, .gap = 8.0f, .cross_gap = 8.0f});
+    const layout::Result button_row = layout::flow_measured(
+        buttons_area, button_items, layout::FlowOptions{.wrap = true, .gap = 8.0f, .cross_gap = 8.0f});
     for (std::size_t i = 0; i < std::size(button_specs); ++i) {
         (void)ui.button(ui.id(button_specs[i].label), button_row.rects[i], button_specs[i].label,
                         button_specs[i].kind);

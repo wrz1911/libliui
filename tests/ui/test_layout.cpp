@@ -8,6 +8,7 @@
 namespace {
 
 using libliui::ui::Rect;
+using libliui::ui::Size;
 using namespace libliui::ui::layout;
 
 int failures = 0;
@@ -138,6 +139,66 @@ int main() {
     const Result snapped_grid =
         libliui::ui::layout::grid(Rect{11.3f, 17.4f, 333.7f, 400.0f}, grid_items, snapping_grid);
     check(no_overlap(snapped_grid), "snapped grid never overlaps");
+
+    bool saw_flow_context = false;
+    std::vector<MeasuredItem> measured_flow;
+    measured_flow.reserve(3);
+    MeasuredItem first_measured;
+    first_measured.measure = [&](MeasureContext context) {
+        saw_flow_context = near(context.max_width, 290.0f) && near(context.max_height, 380.0f);
+        return Size{100, context.max_width > 200.0f ? 80.0f : 40.0f};
+    };
+    measured_flow.push_back(std::move(first_measured));
+    MeasuredItem second_measured;
+    second_measured.measure = [](MeasureContext context) {
+        return Size{100, context.max_height > 300.0f ? 30.0f : 20.0f};
+    };
+    measured_flow.push_back(std::move(second_measured));
+    MeasuredItem fallback_measured;
+    fallback_measured.item = fixed(50, 20);
+    measured_flow.push_back(std::move(fallback_measured));
+    FlowOptions measured_flow_options;
+    measured_flow_options.gap = 8.0f;
+    measured_flow_options.padding = Insets{5, 10, 5, 10};
+    Result measured_flow_result =
+        flow_measured(Rect{10, 20, 300, 400}, measured_flow, measured_flow_options);
+    check(saw_flow_context, "flow measurement context uses padded content box");
+    check(measured_flow_result.rects.size() == 3 && no_overlap(measured_flow_result),
+          "measured flow keeps items and gaps");
+    check(near(measured_flow_result.rects[0].y, 30.0f) &&
+              near(measured_flow_result.rects[0].w, 100.0f) &&
+              near(measured_flow_result.rects[0].h, 80.0f),
+          "measured flow uses measured first item");
+    check(near(measured_flow_result.rects[1].h, 30.0f), "measured flow uses measured second item");
+    check(near(measured_flow_result.rects[2].w, 50.0f) &&
+              near(measured_flow_result.rects[2].h, 20.0f),
+          "measured flow falls back to item size");
+
+    bool saw_grid_context = false;
+    std::vector<MeasuredItem> measured_grid;
+    measured_grid.reserve(3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        MeasuredItem item;
+        item.measure = [&, i](MeasureContext context) {
+            if (i == 0) {
+                saw_grid_context = near(context.max_width, 160.0f) && near(context.max_height, 500.0f);
+            }
+            return Size{0, context.max_width > 100.0f ? 70.0f : 30.0f};
+        };
+        measured_grid.push_back(std::move(item));
+    }
+    GridOptions measured_grid_options;
+    measured_grid_options.min_cell_width = 150.0f;
+    measured_grid_options.gap = 10.0f;
+    measured_grid_options.row_gap = 10.0f;
+    Result measured_grid_result =
+        grid_measured(Rect{0, 0, 500, 500}, measured_grid, measured_grid_options);
+    check(saw_grid_context, "grid measurement context uses cell width");
+    check(measured_grid_result.rects.size() == 3 && no_overlap(measured_grid_result),
+          "measured grid returns all items");
+    check(near(measured_grid_result.rects[0].w, 160.0f) &&
+              near(measured_grid_result.rects[0].h, 70.0f),
+          "measured grid uses cell width and measured height");
 
     FlowOptions stretch_options;
     stretch_options.stretch = true;

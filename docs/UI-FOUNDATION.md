@@ -21,13 +21,18 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   后调用；`Ui::button_width` 已改为复用同一按钮测量公式；
 - 文本宽度和单行行盒来自 HarfBuzz/FreeType 查询；换行复用 Painter 的断行
   （支持 CJK/标点，并新增 TextStyle face 透传到换行 shaping）；
-- 预览按钮布局已经使用测量得到的宽度，并保留视觉最小宽度；`ui.measure`
+- `layout::MeasuredItem`、`flow_measured`、`grid_measured`：测量回调接收内容盒
+  或网格 cell 可用宽度/高度后返回 `Size`，再由现有布局分配；无回调时回退到
+  静态 `Item` 尺寸；
+- 预览按钮行改用 `flow_measured`，由 `ui.measure_button` 生成宽度；`ui.measure`
   测试覆盖空文本、字号缩放、CJK 可测量、换行尺寸、显式换行和按钮 padding。
 
 仍缺：
 
-- 约束感知的完整 Measure/Arrange：目前主要测 preferred size，`layout` 仍需
-  调用方构造 `Item`；文本框/标签/图标按钮等尚未全部迁移到统一测量；
+- 目前是一次测量：flow 回调拿到整块内容盒，grid 回调拿到 cell 尺寸；grow/
+  shrink 后不会重新测量，单行内被压缩的文本高度不会重算。完整的约束传递/
+  remeasure 仍需补；
+- 文本框、标签、图标按钮等尚未全部迁移到统一测量和默认尺寸；
 - 行高尚未成为统一的 theme token（现有控件里仍有 1.4/1.55 等系数）；
 - 测量结果尚未自动生成最小命中目标；下一步需要把内容测量、theme 约束、
   最小命中目标和 `layout::Item` 串成完整链路，并让控件拥有自己的默认尺寸。

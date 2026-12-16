@@ -4,15 +4,10 @@
 #include <string_view>
 
 #include "ui/painter.hpp"
+#include "ui/size.hpp"
 #include "ui/theme.hpp"
 
 namespace libliui::ui {
-
-// Logical-pixel UI size. Measurement produces it; layout::Item consumes it.
-struct Size {
-    float width = 0;
-    float height = 0;
-};
 
 namespace measure {
 

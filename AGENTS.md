@@ -98,6 +98,10 @@
   TextStyle face 透传。新增无 GPU 的 `ui.measure` 测试，全部 ctest 6/6 通过；
   1x 预览实机验证退出码 0、窗口 1120×680。仍缺约束感知的完整
   Measure/Arrange 与控件默认尺寸。
+- 2026-12-16：`layout` 接入 `MeasuredItem` + `flow_measured`/`grid_measured`；
+  flow 回调拿 padding 后内容盒，grid 回调拿 cell 宽；`ui.layout` 测试覆盖
+  上下文/结果/回退；预览按钮行改走 `flow_measured`。`ui.measure` 仍 6/6
+  测试通过。grow/shrink 后的 remeasure、完整约束传递和控件默认尺寸仍待补。
 - 阶段 1 退出条件（公开 ABI 窗口 + 中文文本、headless/ABI 检查、无 X11/旧框架）
   已满足；公开输入/IME/cursor/剪贴板已补，后续补 `libliui_ui` 公共边界。
 - 公开 `libliui_ui` ABI/C++ 公共头的具体形状暂不冻结；按 B-17 与
