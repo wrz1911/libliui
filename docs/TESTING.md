@@ -1546,6 +1546,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 心盘编辑器无障碍：节点 1000..1022 的字段/按钮与动作路由；KWin --xinpan-editor 渲染；
 - 心盘存档持久化：ArchiveData 往返 xinpanFill/xinpanCells 与旧存档兼容；storage 测试；
 - 选项 JSON 完整往返：山向/穿壬/金口诀字段范围校验；storage 测试；
+- 穿壬起课参数：F3 编辑器、字段/值切换、Enter/Esc；--chuanren-params + panType=5 KWin 渲染；
 - 公开无障碍 Text 请求：text_selection/text_scroll 回调空队列；备注输入节点 604；
 - DateTimePicker 字段命中：年/月/分钟命中、分隔符和区域外 miss；
 - DocumentTable 跨行/跨列：合并单元格 measure/draw/cell_at 返回 origin；隐藏单元格不命中；

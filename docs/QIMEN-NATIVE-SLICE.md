@@ -99,6 +99,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   山向/穿壬显示盘型摘要（向度/山名/黄泉/年；贵人/用神/年命/三传）；
   山向支持快捷键调整向度/副盘/年份；
   穿壬支持快捷键调整贵人/时刻家/自选局；
+  F3 打开穿壬起课参数编辑器；
   H/N/S 分别为打开历史、编辑备注、保存当前历史；
   新历史为空时从旧 `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json`
   导入当前字段子集；

@@ -238,6 +238,13 @@ struct AppState {
     mutable Rect xinpan_cancel_rect;
     mutable Rect xinpan_apply_rect;
     mutable Rect xinpan_compute_rect;
+    bool show_chuanren_editor = false;
+    int chuanren_field = 0;
+    std::array<std::string, 5> chuanren_buffer{};
+    mutable std::array<Rect, 5> chuanren_prev_rects;
+    mutable std::array<Rect, 5> chuanren_next_rects;
+    mutable Rect chuanren_cancel_rect;
+    mutable Rect chuanren_apply_rect;
     std::uint32_t time_field = 0;
     std::optional<std::chrono::steady_clock::time_point> animation_start;
     libliui::core::Cursor cursor = libliui::core::Cursor::arrow;
@@ -315,6 +322,7 @@ struct AppState {
             show_chuanren_ring = false;
         }
         show_xinpan_editor = false;
+        show_chuanren_editor = false;
         const bool custom_ju =
             qimen::pan_type_supports_custom_ju(options.pan_type);
         options.custom_ju =
@@ -2409,6 +2417,175 @@ void draw_xinpan_editor(libliui::ui::Canvas &canvas, const Rect &rect,
                 libliui::ui::ButtonKind::secondary);
 }
 
+std::span<const std::string_view> chuanren_choices(int field) {
+    static constexpr std::array<std::string_view, 23> yong_shen{
+        "", "甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸",
+        "子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌",
+        "亥"};
+    static constexpr std::array<std::string_view, 3> gui_ren{
+        "自动", "阳贵", "阴贵"};
+    static constexpr std::array<std::string_view, 2> shi_ke{"时家",
+                                                            "刻家"};
+    static const std::array<std::string_view, 61> nian_ming = [] {
+        std::array<std::string_view, 61> values{};
+        values[0] = "";
+        const auto &sixty = qimen::names::sixty_jia_zi();
+        for (std::size_t i = 0; i < 60; ++i) {
+            values[i + 1] = sixty[i];
+        }
+        return values;
+    }();
+    switch (field) {
+    case 0:
+        return yong_shen;
+    case 1:
+        return gui_ren;
+    case 2:
+        return nian_ming;
+    case 3:
+        return shi_ke;
+    case 4:
+        return qimen::names::kCustomJuOptions;
+    default:
+        return {};
+    }
+}
+
+std::string *chuanren_value(std::array<std::string, 5> &values,
+                            int field) {
+    if (field < 0 || field >= 5) {
+        return nullptr;
+    }
+    return &values[static_cast<std::size_t>(field)];
+}
+
+void open_chuanren_editor(AppState &state) {
+    if (!state.chart ||
+        state.chart->pan_type != qimen::PanType::ChuanRen) {
+        state.status = "穿壬参数编辑不可用";
+        return;
+    }
+    state.chuanren_buffer[0] =
+        state.options.yong_shen.value_or("");
+    state.chuanren_buffer[1] = state.options.gui_ren;
+    state.chuanren_buffer[2] =
+        state.options.nian_ming.value_or("");
+    state.chuanren_buffer[3] = state.options.shi_ke;
+    state.chuanren_buffer[4] = state.options.zi_ju;
+    state.chuanren_field = 0;
+    state.show_chuanren_editor = true;
+}
+
+void cycle_chuanren_value(AppState &state, int delta) {
+    const auto choices = chuanren_choices(state.chuanren_field);
+    std::string *value =
+        chuanren_value(state.chuanren_buffer, state.chuanren_field);
+    if (choices.empty() || value == nullptr) {
+        return;
+    }
+    std::size_t index = 0;
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (choices[i] == *value) {
+            index = i;
+            break;
+        }
+    }
+    const int next = (static_cast<int>(index) + delta +
+                      static_cast<int>(choices.size())) %
+                     static_cast<int>(choices.size());
+    *value = std::string(choices[static_cast<std::size_t>(next)]);
+}
+
+bool apply_chuanren_editor(AppState &state) {
+    if (state.chuanren_buffer[0].empty()) {
+        state.options.yong_shen.reset();
+    } else {
+        state.options.yong_shen = state.chuanren_buffer[0];
+    }
+    state.options.gui_ren = state.chuanren_buffer[1];
+    if (state.chuanren_buffer[2].empty()) {
+        state.options.nian_ming.reset();
+    } else {
+        state.options.nian_ming = state.chuanren_buffer[2];
+    }
+    state.options.shi_ke = state.chuanren_buffer[3];
+    state.options.zi_ju = state.chuanren_buffer[4];
+    state.show_chuanren_editor = false;
+    if (!state.rebuild()) {
+        state.status = "穿壬参数应用失败";
+        return false;
+    }
+    state.status = "穿壬起课参数已应用";
+    return true;
+}
+
+void draw_chuanren_editor(libliui::ui::Canvas &canvas, const Rect &rect,
+                          const AppState &state) {
+    (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
+    (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
+                           "穿壬 · 起课参数", TextRole::heading,
+                           ThemeColor::accent);
+    (void)canvas.draw_text(
+        rect.x + 22.0f, rect.y + 66.0f,
+        "方向键选字段/改值，Enter 应用，Esc 取消",
+        TextRole::caption, ThemeColor::text_dim);
+    static constexpr std::array<const char *, 5> labels{
+        "用神", "贵人取法", "年命", "起课法", "自选局"};
+    for (int field = 0; field < 5; ++field) {
+        const float row_y = rect.y + 102.0f + field * 40.0f;
+        const bool focused = state.chuanren_field == field;
+        (void)canvas.draw_text(rect.x + 22.0f, row_y, labels[field],
+                               TextRole::caption,
+                               focused ? ThemeColor::accent
+                                       : ThemeColor::text_dim);
+        const std::string &value =
+            state.chuanren_buffer[static_cast<std::size_t>(field)];
+        (void)canvas.draw_text(
+            rect.x + 112.0f, row_y, value.empty() ? "—" : value,
+            TextRole::body, ThemeColor::text);
+        const Rect previous{rect.x + rect.width - 72.0f,
+                            row_y - 20.0f, 28.0f, 28.0f};
+        const Rect next{rect.x + rect.width - 38.0f,
+                        row_y - 20.0f, 28.0f, 28.0f};
+        state.chuanren_prev_rects[static_cast<std::size_t>(field)] =
+            previous;
+        state.chuanren_next_rects[static_cast<std::size_t>(field)] =
+            next;
+        libliui::ui::ButtonDesc previous_button;
+        previous_button.label = "<";
+        previous_button.kind = libliui::ui::ButtonKind::secondary;
+        previous_button.height = 28.0f;
+        (void)libliui::ui::draw_button(canvas, previous,
+                                       previous_button);
+        libliui::ui::ButtonDesc next_button;
+        next_button.label = ">";
+        next_button.kind = libliui::ui::ButtonKind::secondary;
+        next_button.height = 28.0f;
+        (void)libliui::ui::draw_button(canvas, next, next_button);
+    }
+    const float button_y = rect.y + rect.height - 54.0f;
+    const float button_width =
+        std::clamp((rect.width - 52.0f) / 2.0f, 88.0f, 130.0f);
+    state.chuanren_cancel_rect =
+        Rect{rect.x + 22.0f, button_y, button_width, 32.0f};
+    state.chuanren_apply_rect =
+        Rect{rect.x + 30.0f + button_width, button_y, button_width,
+             32.0f};
+    libliui::ui::ButtonDesc cancel_button;
+    cancel_button.label = "取消";
+    cancel_button.kind = libliui::ui::ButtonKind::secondary;
+    cancel_button.height = 32.0f;
+    (void)libliui::ui::draw_button(canvas, state.chuanren_cancel_rect,
+                                   cancel_button);
+    libliui::ui::ButtonDesc apply_button;
+    apply_button.label = "应用";
+    apply_button.kind = libliui::ui::ButtonKind::primary;
+    apply_button.height = 32.0f;
+    (void)libliui::ui::draw_button(canvas, state.chuanren_apply_rect,
+                                   apply_button);
+}
+
 void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
                   const qimen::ChartData &chart, int selected_palace) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
@@ -2811,6 +2988,8 @@ void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
                   TextRole::body, ThemeColor::text)});
     add({text_run("穿壬：[ ] 贵人 · , . 时/刻 · - = 自选局",
                   TextRole::body, ThemeColor::text)});
+    add({text_run("穿壬：F3 打开起课参数编辑器",
+                  TextRole::body, ThemeColor::text)});
     add({text_run("命理：运程/主表 · 点击大运/流年/流月/流日",
                   TextRole::body, ThemeColor::text)});
     add({text_run("命理：F2 编辑姓名 · 时间选择器编辑出生时间",
@@ -2970,6 +3149,8 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
             draw_name_editor(canvas, geometry->second, state);
         } else if (state.show_xinpan_editor) {
             draw_xinpan_editor(canvas, geometry->second, state);
+        } else if (state.show_chuanren_editor) {
+            draw_chuanren_editor(canvas, geometry->second, state);
         } else if (state.show_history) {
             if (state.note_editing) {
                 draw_note_editor(canvas, geometry->second, state);
@@ -3133,6 +3314,38 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                     } else if (contains(state.xinpan_compute_rect, event.x,
                                         event.y)) {
                         (void)apply_xinpan_editor(state, true);
+                        changed = true;
+                    }
+                    if (changed && window) {
+                        (void)window->request_frame();
+                    }
+                } else if (state.show_chuanren_editor && state.chart &&
+                           state.chart->pan_type ==
+                               qimen::PanType::ChuanRen &&
+                           contains(geometry->second, event.x, event.y)) {
+                    bool changed = false;
+                    for (int field = 0; field < 5; ++field) {
+                        if (contains(
+                                state.chuanren_prev_rects[static_cast<std::size_t>(field)],
+                                event.x, event.y)) {
+                            state.chuanren_field = field;
+                            cycle_chuanren_value(state, -1);
+                            changed = true;
+                        } else if (contains(
+                                       state.chuanren_next_rects[static_cast<std::size_t>(field)],
+                                       event.x, event.y)) {
+                            state.chuanren_field = field;
+                            cycle_chuanren_value(state, 1);
+                            changed = true;
+                        }
+                    }
+                    if (contains(state.chuanren_cancel_rect, event.x,
+                                 event.y)) {
+                        state.show_chuanren_editor = false;
+                        changed = true;
+                    } else if (contains(state.chuanren_apply_rect,
+                                        event.x, event.y)) {
+                        (void)apply_chuanren_editor(state);
                         changed = true;
                     }
                     if (changed && window) {
@@ -3320,6 +3533,7 @@ int main(int argc, char **argv) {
     bool start_chuanren_ring = false;
     bool start_xinpan_editor = false;
     bool start_name_editor = false;
+    bool start_chuanren_editor = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -3348,10 +3562,14 @@ int main(int argc, char **argv) {
             start_name_editor = true;
             continue;
         }
+        if (argument == "--chuanren-params") {
+            start_chuanren_editor = true;
+            continue;
+        }
         std::fprintf(stderr,
                      "usage: %s [--quit-after-ms N] [--mingli-dayun] "
                      "[--chuanren-ring] [--xinpan-editor] "
-                     "[--name-editor]\n",
+                     "[--name-editor] [--chuanren-params]\n",
                      argv[0]);
         return 2;
     }
@@ -3381,6 +3599,10 @@ int main(int argc, char **argv) {
     if (start_name_editor && state.chart &&
         state.chart->pan_type == qimen::PanType::MingLi) {
         state.start_name_edit();
+    }
+    if (start_chuanren_editor && state.chart &&
+        state.chart->pan_type == qimen::PanType::ChuanRen) {
+        open_chuanren_editor(state);
     }
 
     auto application =
@@ -3499,6 +3721,34 @@ int main(int argc, char **argv) {
                     }
                     return;
                 }
+                if (state.show_chuanren_editor) {
+                    if (event.keysym == XKB_KEY_Escape) {
+                        state.show_chuanren_editor = false;
+                    } else if (event.keysym == XKB_KEY_Tab ||
+                               event.keysym == XKB_KEY_ISO_Left_Tab ||
+                               event.keysym == XKB_KEY_Down ||
+                               event.keysym == XKB_KEY_Up) {
+                        const int delta =
+                            event.keysym == XKB_KEY_Up ||
+                                    event.keysym == XKB_KEY_ISO_Left_Tab
+                                ? 4
+                                : 1;
+                        state.chuanren_field =
+                            (state.chuanren_field + delta) % 5;
+                    } else if (event.keysym == XKB_KEY_Left ||
+                               event.keysym == XKB_KEY_Right) {
+                        cycle_chuanren_value(
+                            state,
+                            event.keysym == XKB_KEY_Left ? -1 : 1);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter) {
+                        (void)apply_chuanren_editor(state);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
                 if (event.keysym == XKB_KEY_F1) {
                     state.show_help = !state.show_help;
                     if (window) {
@@ -3535,6 +3785,16 @@ int main(int argc, char **argv) {
                     if (state.name_editing) {
                         enable_note_input(window);
                     }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.chart &&
+                    state.chart->pan_type == qimen::PanType::ChuanRen &&
+                    event.keysym == XKB_KEY_F3) {
+                    state.show_help = false;
+                    open_chuanren_editor(state);
                     if (window) {
                         (void)window->request_frame();
                     }

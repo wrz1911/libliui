@@ -1073,6 +1073,9 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：穿壬起课参数编辑器：F3 打开；用神/贵人/年命/起课法/
+  自选局五项，方向键/Tab 切字段，左右改值，Enter 应用，Esc 取消；
+  --chuanren-params KWin 渲染通过。
 - 2026-12-17：心盘存档持久化：ArchiveData 增 xinpanFill/xinpanCells；
   存盘写字段，读盘恢复并重放；旧存档缺省兼容；storage test 通过。
 - 2026-12-17：奇门选项持久化补齐：设置/历史/存档 JSON 增 degree、
