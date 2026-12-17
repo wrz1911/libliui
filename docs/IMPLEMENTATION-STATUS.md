@@ -168,10 +168,10 @@
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
-| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`、`media.oauth_accounts.abi_*`、`media.lyrics.abi_*`、`media.playlist.abi_*`、`media.cover.abi_*`、`media.library.abi_*`、`media.metadata.abi_*`） |
+| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`unix.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`、`media.oauth_accounts.abi_*`、`media.lyrics.abi_*`、`media.playlist.abi_*`、`media.cover.abi_*`、`media.library.abi_*`、`media.metadata.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）、media net（远端 provider JSON 搜索）、media accounts（内存账号注册表）、media accounts keyring（libsecret 持久化）、media oauth（OAuth 2.0 PKCE 辅助）、media oauth accounts（token 与账号绑定）、media lyrics（LRC 歌词解析）、media playlist（M3U/M3U8 播放列表）、media cover（内嵌封面提取）、media library（内存媒体库）、media metadata（TagLib 元数据读取）已提供 |
+| 可选模块 | image（PNG）、net（同步 HTTP(S)）、unix（原生 UNIX 环境探测与 shell 执行）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）、media net（远端 provider JSON 搜索）、media accounts（内存账号注册表）、media accounts keyring（libsecret 持久化）、media oauth（OAuth 2.0 PKCE 辅助）、media oauth accounts（token 与账号绑定）、media lyrics（LRC 歌词解析）、media playlist（M3U/M3U8 播放列表）、media cover（内嵌封面提取）、media library（内存媒体库）、media metadata（TagLib 元数据读取）已提供 |
 | 许可证 | MIT，见 [`LICENSE`](../LICENSE) |
 
 ## 当前实现（0.1.0）
@@ -373,6 +373,9 @@
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
 - 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、
   独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
+- 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
+  原生 shell 执行、输出/退出码/超时结果，独立共享 target、C ABI/C++26 封装与
+  `unix.abi_*` 基线；不依赖 core/UI/Agent，不包含远程与 PAM；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

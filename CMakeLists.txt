@@ -57,6 +57,7 @@ endif()
 option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" OFF)
 option(LIBLIUI_BUILD_IMAGE "Build the optional PNG image module" OFF)
 option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
+option(LIBLIUI_BUILD_UNIX "Build the optional native UNIX capability module" OFF)
 option(LIBLIUI_BUILD_ICONS "Build the optional SVG icon rasterization module" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build the optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build the optional libsndfile audio decoder module" OFF)
@@ -921,6 +922,28 @@ if(LIBLIUI_BUILD_NET)
         target_link_libraries(libliui_net_static
             PUBLIC PkgConfig::CURL Threads::Threads)
     endif()
+endif()
+
+if(LIBLIUI_BUILD_UNIX)
+    add_library(libliui_unix SHARED src/unix/unix.cpp)
+    add_library(libliui::unix ALIAS libliui_unix)
+    set_target_properties(libliui_unix PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME unix
+        OUTPUT_NAME libliui_unix
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_unix PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_unix PRIVATE LIBLIUI_UNIX_BUILD=1)
+    target_include_directories(libliui_unix
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_options(libliui_unix PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/unix/libliui_unix.map")
+    set_property(TARGET libliui_unix APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/unix/libliui_unix.map")
 endif()
 
 if(LIBLIUI_BUILD_ICONS)
@@ -1826,6 +1849,9 @@ if(LIBLIUI_BUILD_NET)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_net_static)
     endif()
 endif()
+if(LIBLIUI_BUILD_UNIX)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_unix)
+endif()
 if(LIBLIUI_BUILD_ICONS)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_icons)
     if(LIBLIUI_BUILD_STATIC)
@@ -2055,6 +2081,11 @@ if(LIBLIUI_BUILD_NET)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_net_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
+endif()
+if(LIBLIUI_BUILD_UNIX)
+    configure_file(cmake/libliui_unix.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_unix.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_unix.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 endif()
 if(LIBLIUI_BUILD_ICONS)
     configure_file(cmake/libliui_icons.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_icons.pc @ONLY)

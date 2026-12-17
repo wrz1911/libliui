@@ -1,0 +1,58 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/unix/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+LIBLIUI_UNIX_API const char *
+libliui_unix_result_message(libliui_result result);
+
+/*
+ * Describe the current native UNIX environment for a model prompt.
+ * On success *text is a NUL-terminated allocation and *length is its byte
+ * length. Release it with libliui_unix_text_destroy.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_environment_describe(char **out_text, uint32_t *out_length);
+
+LIBLIUI_UNIX_API void
+libliui_unix_text_destroy(char *text);
+
+/*
+ * Run a command through the current user's shell (falling back to bash/sh)
+ * using -c semantics. The command is intentionally passed to a shell; use a
+ * separate process API when argv semantics are required.
+ *
+ * timeout_ms == 0 selects 30000 ms. A timeout is reported in the result rather
+ * than as an error. Output is bounded; truncated is set if either stream hit
+ * the capture limit. Release owned strings with libliui_unix_run_result_destroy.
+ */
+typedef struct libliui_unix_run_result {
+    uint32_t struct_size; /* sizeof(libliui_unix_run_result) */
+    int32_t exit_code;
+    int32_t term_signal;
+    bool timed_out;
+    bool truncated;
+    char *stdout_text;
+    uint32_t stdout_length;
+    char *stderr_text;
+    uint32_t stderr_length;
+} libliui_unix_run_result;
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_shell_run(const char *command, uint32_t command_length,
+                       uint32_t timeout_ms,
+                       libliui_unix_run_result *out_result);
+
+LIBLIUI_UNIX_API void
+libliui_unix_run_result_destroy(libliui_unix_run_result *result);
+
+#ifdef __cplusplus
+}
+#endif

@@ -26,6 +26,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--surface", default="core",
                         choices=["core", "ui", "agency", "agency_host",
                                  "ui_agency", "canvas_agency", "image", "net",
+                                 "unix",
                                  "icons", "media"],
                         help="public include surface to snapshot")
     mode = parser.add_mutually_exclusive_group()
@@ -82,6 +83,7 @@ def main() -> int:
                         "LIBLIUI_CANVAS_AGENCY_API",
                         "LIBLIUI_UI_CALENDAR_API",
                         "LIBLIUI_IMAGE_API", "LIBLIUI_NET_API",
+                        "LIBLIUI_UNIX_API",
                         "LIBLIUI_ICONS_API", "LIBLIUI_MEDIA_CORE_API",
                         "LIBLIUI_MEDIA_AUDIO_DECODE_API",
                         "LIBLIUI_MEDIA_PLAYER_API",

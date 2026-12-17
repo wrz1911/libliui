@@ -22,6 +22,12 @@ if(TARGET libliui::ui)
     add_test(NAME smoke_ui_cpp_shared COMMAND smoke_ui_cpp_shared)
 endif()
 
+if(TARGET libliui::unix)
+    add_executable(smoke_unix_cpp_shared unix_cpp.cpp)
+    target_link_libraries(smoke_unix_cpp_shared PRIVATE libliui::unix)
+    add_test(NAME smoke_unix_cpp_shared COMMAND smoke_unix_cpp_shared)
+endif()
+
 if(TARGET libliui::media_metadata)
     add_executable(smoke_media_cpp_shared media_cpp.cpp)
     target_link_libraries(smoke_media_cpp_shared PRIVATE

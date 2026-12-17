@@ -1,0 +1,10 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_unix
+Description: libliui optional native UNIX capability module (stable C ABI)
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -llibliui_unix
+Cflags: -I${includedir}

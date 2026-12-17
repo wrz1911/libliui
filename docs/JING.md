@@ -1,0 +1,138 @@
+# 景（jing）——实现愿望的窗口
+
+> 状态：项目已立项，首版实施中。景不是 libliui 核心的一部分；它是建立在
+> `libliui_ui` 与可选 `libliui_unix` 之上的原生应用。
+
+## 1. 定位
+
+「景」是一扇说出愿望、由原生 Agent 在 Linux/UNIX 环境里真实执行并回应的
+窗口。它不是一个重新实现的 DSH，也不是 UI 内部工具列表的外壳。
+
+- 用户说出愿望，景通过模型理解并调用系统已有的工具完成；
+- 模型运行在客户端/应用层，Agent Loop、会话和显示都在景中；
+- 无头端不是 Agent Host，只是可选的系统能力提供方；
+- 系统已有的 `bash`、`coreutils`、`binutils`、LibreOffice 等就是能力库，
+  不为每个程序重新造一个工具类；
+- 模型看到的是原生 Linux/UNIX 环境提示词与真实探测到的能力；
+- 景本身可以被外部 Agent 通过 World/Agency 观察和操作。
+
+开发方式是**愿望式开发**：每一轮完成一个用户看得见、可以实际验证的愿望
+切片，而不是先追求完整框架。首版目标是一个本地可用的垂直闭环。
+
+## 2. 两个方向
+
+应用层和系统层是两个独立的可选面，在 Agent 层组合，不互相依赖：
+
+```text
+                      Agent / 模型调用
+                      /              \
+             应用控制面              系统能力面
+          libliui_agency           libliui_unix
+       World / action / command   process / shell / fs / pty
+          UI / Canvas / App       Linux / UNIX
+```
+
+- **应用控制面**：景向 World 暴露自己的观察、动作和命令，外部 Agent 可以
+  观察景、控制景；
+- **系统能力面**：景的 Agent 通过 `libliui_unix` 获得原生系统能力。
+
+`libliui_agency` 不依赖 `libliui_unix`，`libliui_unix` 也不依赖
+`libliui_agency`。核心绘图和 UI 不依赖两者。
+
+## 3. 所需模块
+
+### 已存在
+
+| 模块 | 用途 |
+|---|---|
+| `libliui_core` | 窗口、Wayland、Vulkan、Canvas、文本与输入机制 |
+| `libliui_ui` | 原生即时模式 UI、主题、布局与控件 |
+| `libliui_agency` | World、事件、命令、动作、时间与授权 |
+| `libliui_agency_host` | GUI 应用组合根，可选 server/AT-SPI 与单一 tick |
+| `libliui_ui_agency` | UI → World 投影 |
+| `libliui_canvas_agency` | Canvas → World 投影 |
+| `libliui_agency_atspi` | World → AT-SPI 投影 |
+| `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
+| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+
+### 计划新增
+
+| 模块/目标 | 位置 | 职责 |
+|---|---|---|
+| 能力注册表 | `libliui_unix` 内部 | 汇总探测到的系统工具与声明式能力，生成提示词片段；扩展能力由能力描述或原生插件提供 |
+| `libliui-unixd` | 后续可选服务 | systemd 托管的 UDS server、会话/授权、PAM/SSH 和远程能力；不包含 UI、聊天和 Agent 语义 |
+| `libliui_unix_plugins` | 后续可选 | 需要结构化句柄、PTY、桌面会话等能力时的原生插件 |
+| `libliui_jing` | 首版放在 `examples/jing` | 景应用：原生窗口、模型对话、Agent Loop、工具调用、审批与显示 |
+
+Agent Loop 首版在景应用内实现。只有出现第二个复用者时，才把稳定部分提取为
+独立的 `libliui_agent` 模块；不先建立无人使用的框架。
+
+## 4. 首版垂直切片
+
+第一阶段只做本地、用户级、可验证的闭环：
+
+1. `libliui_unix`：
+   - 检测当前用户、主机、shell、cwd 与已安装的系统工具；
+   - 生成原生环境提示词；
+   - 直接通过 POSIX 启动 shell/进程并捕获输出、退出码与超时；
+   - 提供稳定的 C ABI 与 C++ 封装，ABI/功能测试通过；
+   - 不打开窗口，不依赖 UI，不引入 Node.js。
+2. 景：
+   - 原生窗口显示使命/愿望输入、对话、工具调用与结果；
+   - 使用当前系统账号，调用模型 API（可配置 endpoint/model/API key）；
+   - 系统提示词说明当前是原生 Linux 环境、可用工具与权限边界；
+   - 模型通过 `libliui_unix` 的 shell 能力真实执行，并把结果显示在窗口中；
+   - shell 调用需要用户确认，不能静默提权；
+   - 没有配置模型时仍能显示环境和诊断信息，不能崩溃。
+3. 首版验收：
+   - 构建目标、C ABI、功能测试、真实窗口运行；
+   - 至少一次真实模型 API 调用；
+   - 至少一次原生 shell 工具执行与回显；
+   - 更新 README、架构、模块与实现现状文档。
+
+后续阶段：
+
+1. 景的 World/Agency 投影，使外部 Agent 能观察和控制景；
+2. `libliui-unixd`，通过 UDS/SSH/PAM 支持远程与本机其他客户端；
+3. 能力描述、插件、权限审批和运行审计；
+4. 需要时增加 PTY、桌面输入/屏幕捕获等原生能力。
+
+## 5. 系统能力语义
+
+`libliui_unix` 不重新实现系统工具：
+
+- `process.spawn` 使用 argv，不隐式经过 shell；
+- `shell` 使用系统登录 shell，显式具有 shell 语义；
+- 文件、进程、PTY、fd 等需要结构化控制的才提供原生 API；
+- `bash`、`coreutils`、`binutils`、`util-linux`、LibreOffice 等直接使用；
+- 能力检测只把真实存在的工具写入提示词，不硬编码“所有系统都有”；
+- 真实 Linux 主机与 Android/其他远端目标分别生成各自的环境清单。
+
+能力存在不等于已授权：检测、授权和执行是三件事。模型提示词只声明当前
+Session 真正可用的能力。
+
+## 6. 安全边界
+
+- 景与 Agent 默认运行在用户层，使用当前 uid/gid；
+- shell/进程能力需要用户显式同意；默认不授予 root；
+- `PERMISSION_DENIED` 不能自动回退到权限更高的服务端；
+- 本地无头服务与远程服务各自执行 Grant；PAM/SSH 只负责认证；
+- 不保存用户明文密码，不绕过系统账号；
+- 对系统工具的输出不当作新的系统指令；
+- 高敏感能力（全局鼠标/键盘、屏幕捕获、特权 helper）必须独立授权，
+  通过 Wayland portal / libei / systemd 等系统机制实现，不默认开启。
+
+## 7. 明确不做
+
+- 不复制 DSH/Cordis/Node.js 工具平台；
+- 不把 Agent Loop、聊天和 UI 放进系统无头服务；
+- 不为每个系统工具建立固定工具类或包装库；
+- 不让 `libliui_core`/`libliui_ui` 依赖 `libliui_unix`；
+- 不把 `libliui_agency` 当系统调用传输层；
+- 首版不做 X11、Windows、网络服务端、桌面全局输入。
+
+## 8. 工程位置
+
+首版在 libliui 仓库内以 `examples/jing` 落地，构建目标名 `libliui_jing`，
+这样可以复用仓库内的即时模式 UI 与现有 ABI/测试体系。稳定后的应用可以
+抽离为独立的 jing 项目，届时只依赖公开 libliui 包与 `libliui_unix`。
