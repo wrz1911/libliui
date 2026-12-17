@@ -634,6 +634,8 @@ int main() {
         std::error_code error;
         std::filesystem::remove_all(directory, error);
         std::filesystem::create_directories(directory, error);
+        std::filesystem::create_directories(directory / "nested",
+                                            error);
         std::string watch_id;
         int watch_calls = 0;
         auto watch_model = [&](const nlohmann::json &request)
@@ -643,6 +645,7 @@ int main() {
             if (watch_calls == 1) {
                 nlohmann::json arguments;
                 arguments["path"] = directory.string();
+                arguments["recursive"] = true;
                 return assistant_tool_response("call-watch", "fs_watch",
                                                arguments);
             }
@@ -657,7 +660,8 @@ int main() {
                     check(false, "fs_watch returned JSON");
                 }
                 {
-                    std::ofstream file(directory / "created-file");
+                    std::ofstream file(directory / "nested" /
+                                       "created-file");
                     file << "hello";
                 }
                 nlohmann::json arguments;

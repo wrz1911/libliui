@@ -142,6 +142,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `jing.sessions` 还验证 SQLite WAL 持久化、FTS5 中文检索、检索范围过滤和
   旧 JSONL/Agent 历史迁移；`jing.storage` 验证文件系统类型探测、reflink
   探测与快照能力判断；
+- `jing.storage_snapshot` 在 HOME 为 btrfs 时使用 fake `btrfs` 验证
+  `automatic_snapshot` 的路径与保留逻辑；非 btrfs 自动跳过；
 - 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
   `DEEPSEEK_API_KEY`；
 - `libliui-unixd` 首版 UDS 服务已完成，协议和 `SO_PEERCRED` 认证有测试；

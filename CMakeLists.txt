@@ -1895,6 +1895,17 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     add_test(NAME jing.storage COMMAND libliui_jing_storage_test)
     set_tests_properties(jing.storage PROPERTIES TIMEOUT 20)
+
+    add_executable(libliui_jing_snapshot_test
+        tests/jing/snapshot_auto_test.cpp
+        examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_snapshot_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_snapshot_test PRIVATE
+        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+    add_test(NAME jing.storage_snapshot COMMAND libliui_jing_snapshot_test)
+    set_tests_properties(jing.storage_snapshot PROPERTIES TIMEOUT 20)
 endif()
 
 if(LIBLIUI_BUILD_UNIXD)
