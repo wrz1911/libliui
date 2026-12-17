@@ -163,7 +163,8 @@ struct Paint {
     const libliui_core_texture *image = nullptr;
     const libliui_core_image *image_object = nullptr;
     const libliui_core_material *material_object = nullptr;
-    std::uint32_t flags = 0; // low bits: libliui_core_paint_blend
+    std::uint32_t flags = 0; // blend: low 2 bits, filter: bits 2..3
+    float filter_radius = 0.0f;
 
     static Paint solid(Color color) {
         Paint paint;
@@ -253,7 +254,8 @@ fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
         paint.radius,
         paint.image,
         paint.image_object,
-        paint.material_object};
+        paint.material_object,
+        paint.filter_radius};
     return to_expected(libliui_core_canvas_fill_path_paint(
         canvas.native_handle(), path.native_handle(), &public_paint));
 }
@@ -296,7 +298,8 @@ stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
         paint.radius,
         paint.image,
         paint.image_object,
-        paint.material_object};
+        paint.material_object,
+        paint.filter_radius};
     const libliui_core_stroke_style public_style{
         sizeof(libliui_core_stroke_style),
         style.width,

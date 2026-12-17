@@ -65,6 +65,18 @@
 - 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
 - 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
 
+## 2026-12-17 Paint blur filter v0（Round 62）
+
+- `libliui_core_paint.flags` bits 2..3 选择 filter，新增 enum
+  `LIBLIUI_CORE_PAINT_FILTER_BLUR` 与末尾字段 `filter_radius`；旧 struct_size
+  可按需省略。PaintData 读取 filter；fill_impl/stroke_impl 入口统一走
+  `paint_filter_impl`：临时 Layer -> set_blur -> 最终 set_blend，内部递归绘制
+  清掉 blend/filter，Material Paint 也包在其中。
+- 测试：红底蓝色路径 fill blur 中心纯蓝、外侧 (12,64) 蓝通道扩散；stroke
+  blur 边缘扩散且内部保持红底；现有 Paint/Layer/Material 测试通过。
+- 文档、决策 B-378、Core ABI 头文件快照更新；全量 dev 56/56。
+- 未做：Paint shadow/glow/color-matrix filter、GPU stencil、旧绘制状态变换。
+
 ## 2026-12-17 奇门 AT-SPI 切到 World 投影（Round 61）
 
 - 移除 Qimen 内部 `AccessibilityBridge`；始终创建 World + UI agency bridge +

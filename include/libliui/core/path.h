@@ -48,6 +48,11 @@ typedef enum libliui_core_paint_blend {
     LIBLIUI_CORE_PAINT_BLEND_SCREEN = 3
 } libliui_core_paint_blend;
 
+typedef enum libliui_core_paint_filter {
+    LIBLIUI_CORE_PAINT_FILTER_NONE = 0,
+    LIBLIUI_CORE_PAINT_FILTER_BLUR = 1
+} libliui_core_paint_filter;
+
 typedef enum libliui_core_paint_kind {
     LIBLIUI_CORE_PAINT_SOLID = 1,
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2,
@@ -61,8 +66,11 @@ typedef enum libliui_core_paint_kind {
  * radial centers/radii are in path-local logical coordinates and are
  * transformed with the current Canvas state. `radius` was appended for radial
  * gradients and `image` for image paint; older callers may pass a smaller
- * struct_size for the features they use. flags low bits select the blend mode
- * (libliui_core_paint_blend); higher bits are reserved.
+ * struct_size for the features they use. flags low 2 bits select the blend mode
+ * (libliui_core_paint_blend); bits 2..3 select the filter mode
+ * (libliui_core_paint_filter); higher bits are reserved. filter_radius is the
+ * Gaussian blur radius in logical pixels (filter == BLUR); older callers may
+ * omit it and keep struct_size without filter_radius.
  */
 typedef struct libliui_core_paint {
     uint32_t struct_size;
@@ -81,6 +89,7 @@ typedef struct libliui_core_paint {
     const libliui_core_texture *image;      /* legacy compatibility resource */
     const libliui_core_image *image_object; /* preferred Image object */
     const libliui_core_material *material_object; /* material Paint (fill only) */
+    float filter_radius; /* Paint filter blur radius, logical pixels */
 } libliui_core_paint;
 
 /*

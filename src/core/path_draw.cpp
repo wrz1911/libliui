@@ -28,6 +28,8 @@ namespace {
         const libliui_core_image *image_object = nullptr;
         const libliui_core_material *material = nullptr;
         std::uint32_t blend = 0;
+        std::uint32_t filter = 0;
+        float filter_radius = 0.0f;
     };
 
     bool valid_color(libliui_color color) {
@@ -42,6 +44,21 @@ namespace {
             return false;
         }
         out.blend = paint->flags & 3u;
+        out.filter = (paint->flags >> 2) & 3u;
+        if (out.filter > LIBLIUI_CORE_PAINT_FILTER_BLUR) {
+            return false;
+        }
+        if (out.filter == LIBLIUI_CORE_PAINT_FILTER_BLUR) {
+            constexpr std::size_t kPaintFilterSize =
+                offsetof(libliui_core_paint, filter_radius) +
+                sizeof(paint->filter_radius);
+            if (paint->struct_size < kPaintFilterSize ||
+                !std::isfinite(paint->filter_radius) ||
+                paint->filter_radius < 0.0f) {
+                return false;
+            }
+            out.filter_radius = paint->filter_radius;
+        }
         switch (paint->kind) {
             case LIBLIUI_CORE_PAINT_SOLID:
                 if (!valid_color(paint->color)) {
@@ -310,6 +327,48 @@ namespace {
         return result;
     }
 
+    template <typename Draw>
+    libliui_result paint_filter_impl(libliui_core_canvas *canvas,
+                                      const PaintData &paint,
+                                      Draw &&draw) {
+        if (paint.filter == LIBLIUI_CORE_PAINT_FILTER_NONE) {
+            return draw(paint);
+        }
+        if (paint.filter != LIBLIUI_CORE_PAINT_FILTER_BLUR) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        libliui_core_layer *layer = nullptr;
+        libliui_result result = libliui_core_layer_create(canvas, &layer);
+        if (result != LIBLIUI_RESULT_OK || layer == nullptr) {
+            return result == LIBLIUI_RESULT_OK ? LIBLIUI_RESULT_INVALID_STATE
+                                               : result;
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_layer_set_blur(layer, paint.filter_radius);
+        }
+        if (result == LIBLIUI_RESULT_OK && paint.blend != 0) {
+            result = libliui_core_layer_set_blend(
+                layer, static_cast<libliui_core_layer_blend>(paint.blend));
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_canvas_begin_layer(canvas, layer);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            PaintData inner = paint;
+            inner.blend = 0;
+            inner.filter = 0;
+            inner.filter_radius = 0.0f;
+            result = draw(inner);
+            const libliui_result ended =
+                libliui_core_canvas_end_layer(canvas);
+            if (result == LIBLIUI_RESULT_OK) {
+                result = ended;
+            }
+        }
+        libliui_core_layer_destroy(layer);
+        return result;
+    }
+
     libliui_result fill_impl(libliui_core_canvas *canvas,
                               const libliui_core_path *path,
                               const PaintData &paint) {
@@ -318,6 +377,11 @@ namespace {
         }
         if (path == nullptr) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (paint.filter != LIBLIUI_CORE_PAINT_FILTER_NONE) {
+            return paint_filter_impl(canvas, paint, [&](const PaintData &inner) {
+                return fill_impl(canvas, path, inner);
+            });
         }
         if (paint.material != nullptr) {
             return fill_material_impl(canvas, path, paint.material,
@@ -350,6 +414,11 @@ namespace {
         if (path == nullptr || !std::isfinite(style.width) ||
             style.width <= 0.0) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (paint.filter != LIBLIUI_CORE_PAINT_FILTER_NONE) {
+            return paint_filter_impl(canvas, paint, [&](const PaintData &inner) {
+                return stroke_impl(canvas, path, inner, style);
+            });
         }
         if (paint.material != nullptr) {
             try {

@@ -317,6 +317,55 @@ int main() {
                   additive_paint_pixel.a >= 250,
               "paint blend additive composites with destination");
 
+        const auto blur_paint = [&] {
+            auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+            paint.flags =
+                static_cast<std::uint32_t>(
+                    LIBLIUI_CORE_PAINT_FILTER_BLUR) << 2;
+            paint.filter_radius = 6.0f;
+            return paint;
+        }();
+        const auto blur_paint_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_rect(
+                      &canvas, libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                      libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                      LIBLIUI_RESULT_OK,
+                  "paint filter background succeeds");
+            check(libliui_core_canvas_fill_path_paint(
+                      &canvas, rect, &blur_paint) == LIBLIUI_RESULT_OK,
+                  "paint blur filter fill succeeds");
+        });
+        const auto blur_center = pixel_at(blur_paint_image, 64, 64);
+        const auto blur_edge = pixel_at(blur_paint_image, 12, 64);
+        check(near(blur_center.b, 255) && blur_center.r < 20 &&
+                  blur_edge.b > 10,
+              "paint blur filter spreads the painted result");
+
+        libliui_core_stroke_style blur_style{};
+        blur_style.struct_size = sizeof(blur_style);
+        blur_style.width = 8.0f;
+        blur_style.cap = LIBLIUI_CORE_STROKE_CAP_ROUND;
+        blur_style.join = LIBLIUI_CORE_STROKE_JOIN_ROUND;
+        blur_style.miter_limit = 4.0f;
+        const auto blur_stroke_image =
+            render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_fill_rect(
+                          &canvas,
+                          libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                          libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                          LIBLIUI_RESULT_OK,
+                      "paint filter stroke background succeeds");
+                check(libliui_core_canvas_stroke_path_paint(
+                          &canvas, rect, &blur_paint, &blur_style) ==
+                          LIBLIUI_RESULT_OK,
+                      "paint blur filter stroke succeeds");
+            });
+        const auto blur_stroke_edge = pixel_at(blur_stroke_image, 16, 64);
+        const auto blur_stroke_inside = pixel_at(blur_stroke_image, 64, 64);
+        check(blur_stroke_edge.b > 10 && blur_stroke_inside.b < 20 &&
+                  near(blur_stroke_inside.r, 255),
+              "paint blur filter spreads the stroked result");
+
         const auto solid = solid_paint(0.25f, 0.5f, 0.75f, 1.0f);
         const auto solid_image = render([&](libliui_core_canvas &canvas) {
             check(libliui_core_canvas_fill_path_paint(&canvas, rect, &solid) ==

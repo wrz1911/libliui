@@ -497,6 +497,9 @@ header libliui/core/path.h
     LIBLIUI_CORE_PAINT_BLEND_ADD = 1
     LIBLIUI_CORE_PAINT_BLEND_MULTIPLY = 2
     LIBLIUI_CORE_PAINT_BLEND_SCREEN = 3
+  enum libliui_core_paint_filter underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_PAINT_FILTER_NONE = 0
+    LIBLIUI_CORE_PAINT_FILTER_BLUR = 1
   enum libliui_core_paint_kind underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_SOLID = 1
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2
@@ -514,7 +517,7 @@ header libliui/core/path.h
     LIBLIUI_CORE_STROKE_JOIN_MITER = 1
     LIBLIUI_CORE_STROKE_JOIN_ROUND = 2
     LIBLIUI_CORE_STROKE_JOIN_BEVEL = 3
-  struct libliui_core_paint size=88 align=8
+  struct libliui_core_paint size=96 align=8
     field struct_size : uint32_t @byte=0
     field kind : uint32_t @byte=4
     field color : libliui_color @byte=8
@@ -528,6 +531,7 @@ header libliui/core/path.h
     field image : const libliui_core_texture * @byte=64
     field image_object : const libliui_core_image * @byte=72
     field material_object : const libliui_core_material * @byte=80
+    field filter_radius : float @byte=88
   struct libliui_core_path incomplete
   struct libliui_core_stroke_style size=20 align=4
     field struct_size : uint32_t @byte=0
@@ -537,6 +541,7 @@ header libliui/core/path.h
     field miter_limit : float @byte=16
   typedef libliui_core_paint = struct libliui_core_paint
   typedef libliui_core_paint_blend = enum libliui_core_paint_blend
+  typedef libliui_core_paint_filter = enum libliui_core_paint_filter
   typedef libliui_core_paint_kind = enum libliui_core_paint_kind
   typedef libliui_core_path = struct libliui_core_path
   typedef libliui_core_path_fill_rule = enum libliui_core_path_fill_rule
