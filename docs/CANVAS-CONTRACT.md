@@ -49,7 +49,8 @@
   变换与 alpha；旧 `fill_rect*`/`stroke_rect*`/gradient/shimmer/wave/arc/
   shadow/texture/icon/text 绘制函数统一通过临时 Layer + 内置仿射 Material
   跟随同一 Canvas 变换（非单位变换时），并继续跟随 alpha/clip；旧
-  `push_clip` 矩形仍是屏幕坐标兼容路径；
+  `push_clip` 矩形在非单位变换下转为 Path clip 层，`pop_clip` 按 clip 类型
+  栈匹配，单位变换仍走 Painter 快路径；
   路径裁剪 v0：`libliui_core_canvas_push_clip_path` / `pop_clip_path`（C++26
   `push_clip_path` / `pop_clip_path`），用临时全画布 Layer + Path mask；可放在
   已有 Layer 内，也支持路径裁剪嵌套；必须成对调用，且 pop 时当前活跃层必须是
@@ -81,7 +82,7 @@
   uniform0 vec4 可独立着色，Material Paint 可填充与描边路径，自定义顶点
   shader 可镜像 uv，UBO 可着色，Layer additive/multiply/screen、Paint additive
   与 Paint blur filter（fill/stroke 扩散）、旧 fill_rect 旋转缩放与旧
-  draw_texture 平移缩放）的像素；
+  draw_texture 平移缩放、旧 push_clip 旋转裁切）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实

@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 旧矩形 clip 变换统一（新目标 Round 2）
+
+- 非单位 Canvas transform 下旧 `push_clip(rect)` 转为局部矩形 Path + Path clip
+  层；Canvas 新增 `path_clip_legacy` 标记，`pop_clip` 按当前 active layer 与
+  Painter `clip_depth` 决定 pop 路径层或 Painter clip；单位变换仍走快路径。
+- 离屏测试新增旧 push_clip 旋转裁切：中心与菱形内点红色、外部透明；旧
+  fill_rect/draw_texture 变换、Path clip 与状态栈测试保持。
+- 文档、决策 B-382；公开 ABI 无变化；dev 57/57，Qimen 三项 3/3。
+- 未做：Canvas/对象 World 身份；旧 UI 语义改为 World 真源；设备丢失重建。
+
 ## 2026-12-17 旧 Canvas 状态变换统一（新目标 Round 1）
 
 - 旧 Canvas draw* 函数在非单位 `canvas->transform` 下统一走临时全画布 Layer +

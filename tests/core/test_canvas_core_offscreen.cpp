@@ -231,6 +231,44 @@ int main() {
                 libliui_core_path_destroy(inner_clip);
             }
         });
+        const auto legacy_clip_image =
+            render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_save(&canvas) == LIBLIUI_RESULT_OK,
+                      "legacy clip save succeeds");
+                check(libliui_core_canvas_translate(&canvas, 64.0f, 64.0f) ==
+                              LIBLIUI_RESULT_OK &&
+                          libliui_core_canvas_rotate(
+                              &canvas, 0.78539816339f) == LIBLIUI_RESULT_OK,
+                      "legacy clip transform succeeds");
+                check(libliui_core_canvas_push_clip(
+                          &canvas,
+                          libliui_rect{-20.0f, -20.0f, 40.0f, 40.0f}) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy transformed clip pushes");
+                check(libliui_core_canvas_fill_rect(
+                          &canvas,
+                          libliui_rect{-100.0f, -100.0f, 200.0f, 200.0f},
+                          libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy clip fill succeeds");
+                check(libliui_core_canvas_pop_clip(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy transformed clip pops");
+                check(libliui_core_canvas_restore(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy clip restore succeeds");
+            });
+        const auto legacy_clip_center = pixel_at(legacy_clip_image, 64, 64);
+        const auto legacy_clip_tip = pixel_at(legacy_clip_image, 64, 89);
+        const auto legacy_clip_outside =
+            pixel_at(legacy_clip_image, 89, 89);
+        check(near(legacy_clip_center.r, 255) &&
+                  near(legacy_clip_tip.r, 255) &&
+                  legacy_clip_tip.a >= 250 &&
+                  legacy_clip_outside.r < 40 &&
+                  legacy_clip_outside.a < 40,
+              "legacy push_clip follows Canvas state transform");
+
         const auto legacy_transform_image =
             render([&](libliui_core_canvas &canvas) {
                 check(libliui_core_canvas_save(&canvas) == LIBLIUI_RESULT_OK,

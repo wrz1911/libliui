@@ -98,8 +98,9 @@
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
   miter/round/bevel joins）经缓存式 CPU 掩码接入现有 GPU 图像管线；Canvas
   `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态；旧
-  draw* 函数在非单位变换下经临时 Layer + 内置仿射 Material 统一跟随变换
-  （旧 `push_clip` 矩形暂保持屏幕坐标兼容）；Paint v0 支持 solid、linear-gradient 与
+  draw* 函数在非单位变换下经临时 Layer + 内置仿射 Material 统一跟随变换；
+  旧 `push_clip` 矩形也接入 Path clip 层并由 clip 类型栈匹配，单位变换仍快；
+  Paint v0 支持 solid、linear-gradient 与
   radial-gradient（Path-local 端点/中心/半径、mask shader 合成、radial 精确
   逆仿射）与 image（复用 `libliui_core_texture`，第二 texture slot）；测试
   `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 已支持

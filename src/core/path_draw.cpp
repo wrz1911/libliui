@@ -549,6 +549,7 @@ libliui_core_canvas_push_clip_path(libliui_core_canvas *canvas,
         return result;
     }
     canvas->path_clip_layers.push_back(layer);
+    canvas->path_clip_legacy.push_back(0);
     return LIBLIUI_RESULT_OK;
 }
 
@@ -562,6 +563,7 @@ libliui_core_canvas_pop_clip_path(libliui_core_canvas *canvas) {
     const libliui_result result = libliui_core_canvas_end_layer(canvas);
     if (result == LIBLIUI_RESULT_OK) {
         canvas->path_clip_layers.pop_back();
+        canvas->path_clip_legacy.pop_back();
         libliui_core_layer_destroy(layer);
     }
     return result;

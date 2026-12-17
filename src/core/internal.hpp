@@ -69,6 +69,7 @@ struct libliui_core_canvas {
     libliui::ui::Painter *parent_painter = nullptr;
     libliui_core_layer *active_layer = nullptr;
     std::vector<libliui_core_layer *> path_clip_layers;
+    std::vector<std::uint8_t> path_clip_legacy;
     libliui::geom::Affine parent_transform;
     std::size_t parent_transform_stack = 0;
 

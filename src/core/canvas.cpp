@@ -11,6 +11,7 @@
 
 #include "libliui/core/canvas.h"
 #include "libliui/core/layer.h"
+#include "libliui/core/path.h"
 #include "gfx/mask_blur.hpp"
 #include "text/icons.hpp"
 #include "ui/painter.hpp"
@@ -825,6 +826,45 @@ libliui_core_canvas_push_clip(libliui_core_canvas *canvas, libliui_rect rect) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
 
+    if (legacy_transform_needed(canvas)) {
+        libliui_core_path *clip_path = nullptr;
+        libliui_result result = libliui_core_path_create(&clip_path);
+        if (result == LIBLIUI_RESULT_OK && clip_path == nullptr) {
+            result = LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_path_move_to(clip_path, rect.x, rect.y);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_path_line_to(
+                clip_path, rect.x + rect.width, rect.y);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_path_line_to(
+                clip_path, rect.x + rect.width, rect.y + rect.height);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_path_line_to(
+                clip_path, rect.x, rect.y + rect.height);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_path_close(clip_path);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_canvas_push_clip_path(canvas, clip_path);
+        }
+        if (clip_path != nullptr) {
+            libliui_core_path_destroy(clip_path);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            if (!canvas->path_clip_legacy.empty()) {
+                canvas->path_clip_legacy.back() = 1;
+            } else {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+        }
+        return result;
+    }
     try {
         canvas->painter->push_clip(libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height});
         ++canvas->clip_depth;
@@ -841,12 +881,19 @@ libliui_core_canvas_pop_clip(libliui_core_canvas *canvas) {
     if (!valid_canvas(canvas)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
-    if (canvas->clip_depth == 0) {
-        return LIBLIUI_RESULT_INVALID_STATE;
+    if (canvas->clip_depth > 0) {
+        canvas->painter->pop_clip();
+        --canvas->clip_depth;
+        return LIBLIUI_RESULT_OK;
     }
-    canvas->painter->pop_clip();
-    --canvas->clip_depth;
-    return LIBLIUI_RESULT_OK;
+    if (canvas->active_layer != nullptr &&
+        !canvas->path_clip_layers.empty() &&
+        canvas->active_layer == canvas->path_clip_layers.back() &&
+        !canvas->path_clip_legacy.empty() &&
+        canvas->path_clip_legacy.back() != 0) {
+        return libliui_core_canvas_pop_clip_path(canvas);
+    }
+    return LIBLIUI_RESULT_INVALID_STATE;
 }
 
 extern "C" libliui_result
