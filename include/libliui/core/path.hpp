@@ -142,6 +142,41 @@ struct StrokeStyle {
     float miter_limit = 4.0f;
 };
 
+enum class PaintKind : std::uint32_t {
+    solid = LIBLIUI_CORE_PAINT_SOLID,
+    linear_gradient = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT
+};
+
+struct Paint {
+    PaintKind kind = PaintKind::solid;
+    Color color{1.0f, 1.0f, 1.0f, 1.0f};
+    Color color2{1.0f, 1.0f, 1.0f, 1.0f};
+    float x0 = 0.0f;
+    float y0 = 0.0f;
+    float x1 = 0.0f;
+    float y1 = 0.0f;
+
+    static Paint solid(Color color) {
+        Paint paint;
+        paint.kind = PaintKind::solid;
+        paint.color = color;
+        return paint;
+    }
+
+    static Paint linear_gradient(Color start, Color end, float x0, float y0,
+                                 float x1, float y1) {
+        Paint paint;
+        paint.kind = PaintKind::linear_gradient;
+        paint.color = start;
+        paint.color2 = end;
+        paint.x0 = x0;
+        paint.y0 = y0;
+        paint.x1 = x1;
+        paint.y1 = y1;
+        return paint;
+    }
+};
+
 // Canvas::fill_path is intentionally a free helper for now; the C++ Canvas
 // wrapper remains header-only and path.hpp is the header that knows both
 // objects without creating a header cycle.
@@ -150,6 +185,22 @@ fill_path(const Canvas &canvas, const Path &path, Color color) {
     return to_expected(libliui_core_canvas_fill_path(
         canvas.native_handle(), path.native_handle(),
         libliui_color{color.r, color.g, color.b, color.a}));
+}
+
+[[nodiscard]] inline std::expected<void, Error>
+fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
+    const libliui_core_paint public_paint{
+        sizeof(libliui_core_paint),
+        static_cast<std::uint32_t>(paint.kind),
+        {paint.color.r, paint.color.g, paint.color.b, paint.color.a},
+        {paint.color2.r, paint.color2.g, paint.color2.b, paint.color2.a},
+        paint.x0,
+        paint.y0,
+        paint.x1,
+        paint.y1,
+        0u};
+    return to_expected(libliui_core_canvas_fill_path_paint(
+        canvas.native_handle(), path.native_handle(), &public_paint));
 }
 
 [[nodiscard]] inline std::expected<void, Error>
@@ -172,6 +223,30 @@ stroke_path_style(const Canvas &canvas, const Path &path, Color color,
     return to_expected(libliui_core_canvas_stroke_path_style(
         canvas.native_handle(), path.native_handle(),
         libliui_color{color.r, color.g, color.b, color.a}, &public_style));
+}
+
+[[nodiscard]] inline std::expected<void, Error>
+stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
+                  const StrokeStyle &style) {
+    const libliui_core_paint public_paint{
+        sizeof(libliui_core_paint),
+        static_cast<std::uint32_t>(paint.kind),
+        {paint.color.r, paint.color.g, paint.color.b, paint.color.a},
+        {paint.color2.r, paint.color2.g, paint.color2.b, paint.color2.a},
+        paint.x0,
+        paint.y0,
+        paint.x1,
+        paint.y1,
+        0u};
+    const libliui_core_stroke_style public_style{
+        sizeof(libliui_core_stroke_style),
+        style.width,
+        static_cast<std::uint32_t>(style.cap),
+        static_cast<std::uint32_t>(style.join),
+        style.miter_limit};
+    return to_expected(libliui_core_canvas_stroke_path_paint(
+        canvas.native_handle(), path.native_handle(), &public_paint,
+        &public_style));
 }
 
 } // namespace libliui::core

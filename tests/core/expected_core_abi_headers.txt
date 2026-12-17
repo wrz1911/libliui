@@ -448,6 +448,9 @@ header libliui/core/input.h
   typedef libliui_core_touch_event = struct libliui_core_touch_event
   typedef libliui_core_touch_event_type = enum libliui_core_touch_event_type
 header libliui/core/path.h
+  enum libliui_core_paint_kind underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_PAINT_SOLID = 1
+    LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2
   enum libliui_core_path_fill_rule underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PATH_FILL_NON_ZERO = 1
     LIBLIUI_CORE_PATH_FILL_EVEN_ODD = 2
@@ -459,6 +462,16 @@ header libliui/core/path.h
     LIBLIUI_CORE_STROKE_JOIN_MITER = 1
     LIBLIUI_CORE_STROKE_JOIN_ROUND = 2
     LIBLIUI_CORE_STROKE_JOIN_BEVEL = 3
+  struct libliui_core_paint size=60 align=4
+    field struct_size : uint32_t @byte=0
+    field kind : uint32_t @byte=4
+    field color : libliui_color @byte=8
+    field color2 : libliui_color @byte=24
+    field x0 : float @byte=40
+    field y0 : float @byte=44
+    field x1 : float @byte=48
+    field y1 : float @byte=52
+    field flags : uint32_t @byte=56
   struct libliui_core_path incomplete
   struct libliui_core_stroke_style size=20 align=4
     field struct_size : uint32_t @byte=0
@@ -466,13 +479,17 @@ header libliui/core/path.h
     field cap : uint32_t @byte=8
     field join : uint32_t @byte=12
     field miter_limit : float @byte=16
+  typedef libliui_core_paint = struct libliui_core_paint
+  typedef libliui_core_paint_kind = enum libliui_core_paint_kind
   typedef libliui_core_path = struct libliui_core_path
   typedef libliui_core_path_fill_rule = enum libliui_core_path_fill_rule
   typedef libliui_core_stroke_cap = enum libliui_core_stroke_cap
   typedef libliui_core_stroke_join = enum libliui_core_stroke_join
   typedef libliui_core_stroke_style = struct libliui_core_stroke_style
   function libliui_core_canvas_fill_path : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color)
+  function libliui_core_canvas_fill_path_paint : libliui_result (libliui_core_canvas *, const libliui_core_path *, const libliui_core_paint *)
   function libliui_core_canvas_stroke_path : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color, float)
+  function libliui_core_canvas_stroke_path_paint : libliui_result (libliui_core_canvas *, const libliui_core_path *, const libliui_core_paint *, const libliui_core_stroke_style *)
   function libliui_core_canvas_stroke_path_style : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color, const libliui_core_stroke_style *)
   function libliui_core_path_bounds : libliui_result (const libliui_core_path *, libliui_rect *)
   function libliui_core_path_clear : libliui_result (libliui_core_path *)

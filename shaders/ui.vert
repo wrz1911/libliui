@@ -14,7 +14,8 @@ void main() {
     uint kind = p.info.x;
     vec4 r = p.rect;
     vec4 extra = vec4(0.0);
-    if (kind == KIND_RECT || kind == KIND_SHADOW || kind == KIND_IMAGE) {
+    if (kind == KIND_RECT || kind == KIND_SHADOW || kind == KIND_IMAGE ||
+        kind == KIND_MASK_GRADIENT) {
         float pad = kind == KIND_SHADOW ? 3.0 * p.params.y : 1.0;
         if (p.params.w != 0.0) {
             float ca = cos(p.params.w), sa = sin(p.params.w);

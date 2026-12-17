@@ -326,6 +326,29 @@ namespace libliui::ui {
         }
     }
 
+    void Painter::mask_gradient(Rect r, gfx::TextureId mask, Color start,
+                                Color end, float x0, float y0, float x1,
+                                float y1) {
+        if (r.w <= 0 || r.h <= 0 ||
+            std::max(start.a, end.a) * alpha_ <= 1.f / 512.f) {
+            return;
+        }
+        const float rx0 = (r.x + ox_) * scale_;
+        const float ry0 = (r.y + oy_) * scale_;
+        const float rx1 = (r.right() + ox_) * scale_;
+        const float ry1 = (r.bottom() + oy_) * scale_;
+        if (clipped_out(rx0, ry0, rx1, ry1)) {
+            return;
+        }
+        auto &p = emit(gfx::Kind::mask_gradient, rx0, ry0, rx1, ry1);
+        premul(p.color, start);
+        premul(p.color2, end);
+        p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
+        p.info[1] = mask;
+        p.radii = {(x0 + ox_) * scale_, (y0 + oy_) * scale_,
+                   (x1 - x0) * scale_, (y1 - y0) * scale_};
+    }
+
     void Painter::texture_shadow(Rect r, gfx::TextureId shadow_tex,
                                  Color color, float offset_x,
                                  float offset_y, float source_width,

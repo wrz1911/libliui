@@ -8,9 +8,52 @@
 #include "ui/painter.hpp"
 
 namespace {
+    struct PaintData {
+        bool gradient = false;
+        libliui_color color{};
+        libliui_color color2{};
+        float x0 = 0.0f;
+        float y0 = 0.0f;
+        float x1 = 0.0f;
+        float y1 = 0.0f;
+    };
+
     bool valid_color(libliui_color color) {
         return std::isfinite(color.r) && std::isfinite(color.g) &&
                std::isfinite(color.b) && std::isfinite(color.a);
+    }
+
+    bool to_internal_paint(const libliui_core_paint *paint, PaintData &out) {
+        if (paint == nullptr ||
+            paint->struct_size < sizeof(libliui_core_paint)) {
+            return false;
+        }
+        switch (paint->kind) {
+            case LIBLIUI_CORE_PAINT_SOLID:
+                if (!valid_color(paint->color)) {
+                    return false;
+                }
+                out.color = paint->color;
+                out.gradient = false;
+                return true;
+            case LIBLIUI_CORE_PAINT_LINEAR_GRADIENT:
+                if (!valid_color(paint->color) ||
+                    !valid_color(paint->color2) ||
+                    !std::isfinite(paint->x0) || !std::isfinite(paint->y0) ||
+                    !std::isfinite(paint->x1) || !std::isfinite(paint->y1)) {
+                    return false;
+                }
+                out.color = paint->color;
+                out.color2 = paint->color2;
+                out.x0 = paint->x0;
+                out.y0 = paint->y0;
+                out.x1 = paint->x1;
+                out.y1 = paint->y1;
+                out.gradient = true;
+                return true;
+            default:
+                return false;
+        }
     }
 
     bool to_internal_style(const libliui_core_stroke_style *style,
@@ -53,16 +96,68 @@ namespace {
         return true;
     }
 
-    libliui_result stroke_impl(libliui_core_canvas *canvas,
-                                const libliui_core_path *path,
-                                libliui_color color,
-                                const libliui::geom::StrokeStyle &style) {
-        if (canvas == nullptr || !canvas->active ||
-            canvas->painter == nullptr || canvas->path_masks == nullptr) {
+    bool canvas_ready(const libliui_core_canvas *canvas) {
+        return canvas != nullptr && canvas->active &&
+               canvas->painter != nullptr && canvas->path_masks != nullptr;
+    }
+
+    void draw_mask(libliui_core_canvas *canvas,
+                   const libliui::ui::PathMaskTexture &mask,
+                   const PaintData &paint) {
+        const libliui::ui::Rect rect{
+            static_cast<float>(mask.x), static_cast<float>(mask.y),
+            static_cast<float>(mask.width), static_cast<float>(mask.height)};
+        const libliui::ui::Color start{paint.color.r, paint.color.g,
+                                       paint.color.b, paint.color.a};
+        if (paint.gradient) {
+            const libliui::geom::Point from = canvas->transform.apply(
+                libliui::geom::Point{paint.x0, paint.y0});
+            const libliui::geom::Point to = canvas->transform.apply(
+                libliui::geom::Point{paint.x1, paint.y1});
+            canvas->painter->mask_gradient(
+                rect, mask.texture, start,
+                libliui::ui::Color{paint.color2.r, paint.color2.g,
+                                   paint.color2.b, paint.color2.a},
+                static_cast<float>(from.x), static_cast<float>(from.y),
+                static_cast<float>(to.x), static_cast<float>(to.y));
+        } else {
+            canvas->painter->image(rect, mask.texture, 0.0f, start);
+        }
+    }
+
+    libliui_result fill_impl(libliui_core_canvas *canvas,
+                              const libliui_core_path *path,
+                              const PaintData &paint) {
+        if (!canvas_ready(canvas)) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
-        if (path == nullptr || !valid_color(color) ||
-            !std::isfinite(style.width) || style.width <= 0.0) {
+        if (path == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        try {
+            const auto mask = canvas->path_masks->get(
+                path->path, canvas->scale, canvas->transform);
+            if (!mask.has_value()) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            draw_mask(canvas, *mask, paint);
+            return LIBLIUI_RESULT_OK;
+        } catch (const std::bad_alloc &) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        } catch (...) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    }
+
+    libliui_result stroke_impl(libliui_core_canvas *canvas,
+                                const libliui_core_path *path,
+                                const PaintData &paint,
+                                const libliui::geom::StrokeStyle &style) {
+        if (!canvas_ready(canvas)) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (path == nullptr || !std::isfinite(style.width) ||
+            style.width <= 0.0) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         try {
@@ -71,13 +166,7 @@ namespace {
             if (!mask.has_value()) {
                 return LIBLIUI_RESULT_INVALID_STATE;
             }
-            canvas->painter->image(
-                libliui::ui::Rect{static_cast<float>(mask->x),
-                                  static_cast<float>(mask->y),
-                                  static_cast<float>(mask->width),
-                                  static_cast<float>(mask->height)},
-                mask->texture, 0.0f,
-                libliui::ui::Color{color.r, color.g, color.b, color.a});
+            draw_mask(canvas, *mask, paint);
             return LIBLIUI_RESULT_OK;
         } catch (const std::bad_alloc &) {
             return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -85,52 +174,47 @@ namespace {
             return LIBLIUI_RESULT_INTERNAL;
         }
     }
+
+    PaintData solid_paint(libliui_color color) {
+        PaintData paint;
+        paint.color = color;
+        return paint;
+    }
 } // namespace
 
 extern "C" libliui_result
 libliui_core_canvas_fill_path(libliui_core_canvas *canvas,
                               const libliui_core_path *path,
                               libliui_color color) {
-    if (canvas == nullptr || !canvas->active || canvas->painter == nullptr ||
-        canvas->path_masks == nullptr) {
-        return LIBLIUI_RESULT_INVALID_STATE;
-    }
-    if (path == nullptr || !valid_color(color)) {
+    if (!valid_color(color)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    try {
-        const auto mask = canvas->path_masks->get(
-            path->path, canvas->scale, canvas->transform);
-        if (!mask.has_value()) {
-            return LIBLIUI_RESULT_INVALID_STATE;
-        }
-        canvas->painter->image(
-            libliui::ui::Rect{static_cast<float>(mask->x),
-                              static_cast<float>(mask->y),
-                              static_cast<float>(mask->width),
-                              static_cast<float>(mask->height)},
-            mask->texture, 0.0f,
-            libliui::ui::Color{color.r, color.g, color.b, color.a});
-        return LIBLIUI_RESULT_OK;
-    } catch (const std::bad_alloc &) {
-        return LIBLIUI_RESULT_OUT_OF_MEMORY;
-    } catch (...) {
-        return LIBLIUI_RESULT_INTERNAL;
+    return fill_impl(canvas, path, solid_paint(color));
+}
+
+extern "C" libliui_result
+libliui_core_canvas_fill_path_paint(libliui_core_canvas *canvas,
+                                    const libliui_core_path *path,
+                                    const libliui_core_paint *paint) {
+    PaintData internal_paint;
+    if (!to_internal_paint(paint, internal_paint)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    return fill_impl(canvas, path, internal_paint);
 }
 
 extern "C" libliui_result
 libliui_core_canvas_stroke_path(libliui_core_canvas *canvas,
                                 const libliui_core_path *path,
                                 libliui_color color, float width) {
-    if (!std::isfinite(width) || width <= 0.0f) {
+    if (!valid_color(color) || !std::isfinite(width) || width <= 0.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     libliui::geom::StrokeStyle style;
     style.width = width;
     style.cap = libliui::geom::StrokeCap::round;
     style.join = libliui::geom::StrokeJoin::round;
-    return stroke_impl(canvas, path, color, style);
+    return stroke_impl(canvas, path, solid_paint(color), style);
 }
 
 extern "C" libliui_result
@@ -138,9 +222,28 @@ libliui_core_canvas_stroke_path_style(libliui_core_canvas *canvas,
                                       const libliui_core_path *path,
                                       libliui_color color,
                                       const libliui_core_stroke_style *style) {
+    if (!valid_color(color)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
     libliui::geom::StrokeStyle internal;
     if (!to_internal_style(style, internal)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    return stroke_impl(canvas, path, color, internal);
+    return stroke_impl(canvas, path, solid_paint(color), internal);
+}
+
+extern "C" libliui_result
+libliui_core_canvas_stroke_path_paint(libliui_core_canvas *canvas,
+                                      const libliui_core_path *path,
+                                      const libliui_core_paint *paint,
+                                      const libliui_core_stroke_style *style) {
+    PaintData internal_paint;
+    if (!to_internal_paint(paint, internal_paint)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui::geom::StrokeStyle internal_style;
+    if (!to_internal_style(style, internal_style)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return stroke_impl(canvas, path, internal_paint, internal_style);
 }

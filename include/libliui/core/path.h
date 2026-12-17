@@ -39,6 +39,28 @@ typedef struct libliui_core_stroke_style {
     float miter_limit;
 } libliui_core_stroke_style;
 
+typedef enum libliui_core_paint_kind {
+    LIBLIUI_CORE_PAINT_SOLID = 1,
+    LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2
+} libliui_core_paint_kind;
+
+/*
+ * Paint value shared by Canvas Core fills/strokes. Gradient endpoints are in
+ * path-local logical coordinates and are transformed with the current Canvas
+ * state. Radial gradients/images/material blends are later object-model steps.
+ */
+typedef struct libliui_core_paint {
+    uint32_t struct_size;
+    uint32_t kind;
+    libliui_color color;
+    libliui_color color2;
+    float x0;
+    float y0;
+    float x1;
+    float y1;
+    uint32_t flags;
+} libliui_core_paint;
+
 /*
  * Paths are application-owned geometry. Commands use logical pixels and are
  * retained; curves are only flattened when a consumer asks for them. A path is
@@ -94,6 +116,11 @@ LIBLIUI_API libliui_result
 libliui_core_canvas_fill_path(libliui_core_canvas *canvas,
                               const libliui_core_path *path,
                               libliui_color color);
+/* Paint variant of fill_path; supports solid and path-local linear gradients. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_fill_path_paint(libliui_core_canvas *canvas,
+                                    const libliui_core_path *path,
+                                    const libliui_core_paint *paint);
 
 /*
  * Convenience stroke with round joins and round caps. Width is in path-local
@@ -113,6 +140,12 @@ LIBLIUI_API libliui_result
 libliui_core_canvas_stroke_path_style(libliui_core_canvas *canvas,
                                       const libliui_core_path *path,
                                       libliui_color color,
+                                      const libliui_core_stroke_style *style);
+/* Paint + style variant of stroke_path. */
+LIBLIUI_API libliui_result
+libliui_core_canvas_stroke_path_paint(libliui_core_canvas *canvas,
+                                      const libliui_core_path *path,
+                                      const libliui_core_paint *paint,
                                       const libliui_core_stroke_style *style);
 
 #ifdef __cplusplus

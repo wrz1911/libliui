@@ -367,6 +367,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-320 | Canvas Path 填充 v0：4x 垂直超采样 + 水平解析覆盖的 CPU 覆盖率掩码；按 path 实例/版本/填充规则/scale 缓存为纹理，经现有图像 shader 合成；`libliui_core_canvas_fill_path` / C++ `fill_path` 接入窗口 | 先让任意路径可用且 AA 正确，再评估 GPU stencil；掩码可复用于阴影/图层；不接耳切；B-319 |
 | B-321 | Canvas 状态栈与 Path 描边：`save/restore` 保存仿射变换、Painter clip 与 alpha；`translate/scale/rotate/set_alpha`；Path 填充/描边使用状态；描边用距离场覆盖率（round join/cap），非均匀变换按 max stretch 近似；真实 Wayland 测试覆盖 | 先确立可组合状态语义；旧图元仅跟随 alpha/clip、变换待迁移；描边 caps/joins 选项与 GPU 优化后续；B-320、B-319 |
 | B-322 | Path 描边样式：局部坐标线段四边形 + caps（butt/round/square）/joins（miter/round/bevel）多边形并集，non-zero 填充；miter limit fallback bevel；闭合描边保持内部镂空，仿射变换作用于整个描边；公共 `libliui_core_stroke_style` / `stroke_path_style` | 比距离场更好扩展与几何正确性；复用 Fill 掩码；B-321、B-319 |
+| B-323 | Paint v0：`libliui_core_paint` 支持 solid / linear-gradient；渐变端点 path-local，经 Canvas transform 到窗口空间；新增 `KIND_MASK_GRADIENT` shader primitive，从 mask texture 取 alpha 并同 pass 插值渐变；`fill_path_paint` / `stroke_path_paint` | 复用覆盖率 mask，避免为每个路径/paint 重新烘焙颜色；linear 可精确跟随仿射；radial/image 后续；B-322、B-320 |
 
 ## 3. 继承自 Lyren
 

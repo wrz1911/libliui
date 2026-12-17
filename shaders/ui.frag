@@ -263,6 +263,21 @@ void main() {
             mask /= max(weight_sum, 1e-5);
         }
         o = p.color * clamp(mask, 0.0, 1.0);
+    } else if (kind == KIND_MASK_GRADIENT) {
+        // A tinted path mask plus a linear gradient. Gradient coordinates are
+        // buffer pixels in radii: xy = start, zw = end - start.
+        vec2 sz = max(p.rect.zw, vec2(1.0));
+        vec2 uv = mix(p.uv.xy, p.uv.zw,
+                      clamp((local + half_size) / sz, vec2(0.0), vec2(1.0)));
+        float alpha = texture(textures[nonuniformEXT(p.info.y)], uv).a;
+        vec2 axis = p.radii.zw;
+        float len2 = max(dot(axis, axis), 1e-5);
+        float t = clamp(dot(v_pos - p.radii.xy, axis) / len2, 0.0, 1.0);
+        vec4 c = mix(p.color, p.color2, t);
+        o = c * alpha;
+        if (p.color.a < 0.95 || p.color2.a < 0.95) {
+            o = dither(o, alpha);
+        }
     } else {
         float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
         vec2 sz = max(p.rect.zw, vec2(1.0));

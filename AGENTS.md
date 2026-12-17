@@ -2584,6 +2584,24 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 8
+
+- Paint v0：公共 `libliui_core_paint`（struct_size/kind/color/color2/
+  x0,y0,x1,y1/flags），支持 solid 与 linear-gradient；C++ `Paint`、
+  `fill_path_paint`、`stroke_path_paint`。渐变端点为 path-local，随 Canvas
+  变换；`stroke_path_paint` 同时带 StrokeStyle。
+- 渲染：新增 `gfx::Kind::mask_gradient=7`，Prim 使用 radii.xy=渐变 start、
+  radii.zw=axis（buffer px）；shader 同一 pass 从 mask texture 取 alpha 并
+  interpolate 颜色；mask cache 不因 paint 变化重建。Painter::mask_gradient。
+- 测试：Wayland 测试加入 linear-gradient fill/stroke；Core ABI 更新；全量 dev
+  39/39；KWin/Wayland 通过。尚无像素级渐变断言。
+- 调研记录（2026-12-17）：
+  - [OpenVG Paint](https://www.khronos.org/assets/uploads/developers/library/2005/2005_amsterdam/Nokia_OpenVG-Introduction.pdf#1)：paint generation 可把 gradient 变换到 screen space；alpha 是 coverage、mask、paint/image alpha 的组合。
+  - [GTK clip masks MR](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9505/diffs#nf33ae87b46973d72d0168d3ea2e919c1aa79cbbd_105_113)：GPU 渲染器用 texture 作为 clip mask，常见于 path + gradient child。
+  - [Java2D MTLMaskFill](https://cr.openjdk.org/~jdv/8225165/webrev.03/raw_files/new/src/java.desktop/macosx/native/libawt_lwawt/java2d/metal/MTLMaskFill.m#1)：alpha mask texture 与 gradient/texture paint 在 shader 中组合。
+  - 本项目结论：mask alpha 与 paint 分离，shader 组合；下一步 radial/image Paint 需要处理渐变坐标变换/第二个 texture 绑定，暂不做 CPU 重烘焙。
+- 下一步：radial/image Paint 与 Layer；同时补像素级掩码渐变回归。
+
 ## 2026-12-17 Canvas Core Round 7
 
 - 描边样式：内部 `geom::StrokeStyle`，cap butt/round/square，join miter/

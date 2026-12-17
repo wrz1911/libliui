@@ -84,6 +84,10 @@ namespace libliui::ui {
                             float pad);
         // uv selects the part of the texture that fills r. dither breaks 8-bit banding on smooth low-res layers.
         void image(Rect r, gfx::TextureId tex, float radius, Color tint = {1, 1, 1, 1}, Rect uv = {0, 0, 1, 1}, bool dither = false, float angle = 0);
+        // Mask alpha times a linear gradient. Gradient points are logical
+        // coordinates in the Painter's window space.
+        void mask_gradient(Rect r, gfx::TextureId mask, Color start, Color end,
+                           float x0, float y0, float x1, float y1);
         void icon(std::string_view name, Rect r, Color color);
         // Arc inscribed in r; angles in radians, clockwise from 12 o'clock.
         void arc(Rect r, float thickness, float start, float sweep, Color color);

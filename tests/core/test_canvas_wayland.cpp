@@ -47,6 +47,8 @@ struct Results {
     bool path_fill = false;
     bool path_stroke = false;
     bool styled_stroke = false;
+    bool paint_fill = false;
+    bool paint_stroke = false;
     bool state_stack = false;
     bool clip = false;
     bool measure = false;
@@ -237,6 +239,17 @@ int main(int argc, char **argv) {
                 canvas, transformed_path, Color{0.4f, 0.2f, 0.9f, 0.7f},
                 style)
                 .has_value();
+        const auto gradient_paint = libliui::core::Paint::linear_gradient(
+            Color{0.95f, 0.3f, 0.2f, 0.9f},
+            Color{0.2f, 0.4f, 0.95f, 0.9f}, 0.0f, 0.0f, 60.0f, 40.0f);
+        results.paint_fill =
+            libliui::core::fill_path_paint(canvas, transformed_path,
+                                           gradient_paint)
+                .has_value();
+        results.paint_stroke =
+            libliui::core::stroke_path_paint(canvas, transformed_path,
+                                             gradient_paint, style)
+                .has_value();
         results.state_stack =
             results.state_stack && canvas.restore().has_value();
         if (const auto restored_transform = canvas.transform();
@@ -338,6 +351,8 @@ int main(int argc, char **argv) {
     CHECK(results.path_fill);
     CHECK(results.path_stroke);
     CHECK(results.styled_stroke);
+    CHECK(results.paint_fill);
+    CHECK(results.paint_stroke);
     CHECK(results.state_stack);
     CHECK(results.clip);
     CHECK(results.measure);
