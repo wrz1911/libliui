@@ -16,11 +16,14 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <poll.h>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 #include <signal.h>
+#include <sys/inotify.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "libliui/net/http.hpp"
@@ -301,6 +304,43 @@ nlohmann::json tools_description() {
            {"description",
             "Use fdatasync instead of fsync (default false)."}}}},
         nlohmann::json::array({"handle"}));
+    nlohmann::json fs_watch_tool = function_tool(
+        "fs_watch",
+        "Start a native Linux inotify watch for a path and return a "
+        "watch_id. recursive adds watches for every existing subdirectory; "
+        "new subdirectories are added automatically on create/move-in. "
+        "Use fs_watch_poll to read events and fs_watch_close when done.",
+        {{"path",
+          {{"type", "string"},
+           {"description", "File or directory to watch."}}},
+         {"recursive",
+          {{"type", "boolean"},
+           {"description",
+            "Watch existing and future subdirectories (default false)."}}}},
+        nlohmann::json::array({"path"}));
+    nlohmann::json fs_watch_poll_tool = function_tool(
+        "fs_watch_poll",
+        "Poll an inotify watch for events. Returns paths, event names, "
+        "queue overflow flag, and whether the wait timed out. Events are "
+        "queued by the kernel; do not assume none were lost if overflow "
+        "is true.",
+        {{"watch_id",
+          {{"type", "string"},
+           {"description", "Watch id returned by fs_watch."}}},
+         {"wait_ms",
+          {{"type", "integer"},
+           {"description", "Wait up to this many ms (default 250)."}}},
+         {"max_events",
+          {{"type", "integer"},
+           {"description", "Maximum events to return (default 100)."}}}},
+        nlohmann::json::array({"watch_id"}));
+    nlohmann::json fs_watch_close_tool = function_tool(
+        "fs_watch_close",
+        "Close an inotify watch and release its kernel resources.",
+        {{"watch_id",
+          {{"type", "string"},
+           {"description", "Watch id returned by fs_watch."}}}},
+        nlohmann::json::array({"watch_id"}));
     nlohmann::json tool_create_tool = function_tool(
         "tool_create",
         "Create a persistent custom tool authored by the Agent. The script "
@@ -412,6 +452,9 @@ nlohmann::json tools_description() {
         std::move(fs_close_tool),
         std::move(fs_list_tool),
         std::move(fs_sync_tool),
+        std::move(fs_watch_tool),
+        std::move(fs_watch_poll_tool),
+        std::move(fs_watch_close_tool),
         std::move(tool_create_tool),
         std::move(tool_update_tool),
         std::move(tool_list_tool),
@@ -600,6 +643,87 @@ std::string shell_quote(std::string_view value) {
     return quoted;
 }
 
+constexpr std::uint32_t watch_mask_value =
+    IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE |
+    IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF |
+    IN_UNMOUNT;
+
+std::string watch_event_names(std::uint32_t mask) {
+    std::string names;
+    const auto append = [&](std::uint32_t flag, std::string_view name) {
+        if ((mask & flag) == 0) {
+            return;
+        }
+        if (!names.empty()) {
+            names += ',';
+        }
+        names += name;
+    };
+    append(IN_ACCESS, "access");
+    append(IN_MODIFY, "modify");
+    append(IN_ATTRIB, "attrib");
+    append(IN_CLOSE_WRITE, "close_write");
+    append(IN_CLOSE_NOWRITE, "close_nowrite");
+    append(IN_OPEN, "open");
+    append(IN_MOVED_FROM, "moved_from");
+    append(IN_MOVED_TO, "moved_to");
+    append(IN_CREATE, "create");
+    append(IN_DELETE, "delete");
+    append(IN_DELETE_SELF, "delete_self");
+    append(IN_MOVE_SELF, "move_self");
+    append(IN_UNMOUNT, "unmount");
+    append(IN_Q_OVERFLOW, "queue_overflow");
+    append(IN_IGNORED, "ignored");
+    append(IN_ISDIR, "isdir");
+    return names;
+}
+
+std::expected<std::size_t, std::string> add_watch_tree(
+    int fd, const std::filesystem::path &root,
+    std::map<int, std::filesystem::path> &descriptors,
+    bool recursive) {
+    const int root_wd =
+        ::inotify_add_watch(fd, root.c_str(), watch_mask_value);
+    if (root_wd < 0) {
+        return std::unexpected(
+            std::string("inotify_add_watch failed: ") +
+            std::strerror(errno));
+    }
+    descriptors[root_wd] = root;
+    std::size_t count = 1;
+    if (!recursive) {
+        return count;
+    }
+    std::error_code error;
+    if (!std::filesystem::is_directory(root, error)) {
+        return count;
+    }
+    for (auto iterator = std::filesystem::recursive_directory_iterator(
+             root,
+             std::filesystem::directory_options::skip_permission_denied,
+             error);
+         !error &&
+         iterator != std::filesystem::recursive_directory_iterator();
+         iterator.increment(error)) {
+        if (!iterator->is_directory(error)) {
+            continue;
+        }
+        const int wd = ::inotify_add_watch(
+            fd, iterator->path().c_str(), watch_mask_value);
+        if (wd < 0) {
+            if (errno == ENOENT || errno == EACCES) {
+                continue;
+            }
+            return std::unexpected(
+                std::string("inotify_add_watch failed: ") +
+                std::strerror(errno));
+        }
+        descriptors[wd] = iterator->path();
+        ++count;
+    }
+    return count;
+}
+
 std::string read_text_file(const std::filesystem::path &path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
@@ -688,6 +812,15 @@ struct Agent::ShellJob {
     std::jthread worker;
 };
 
+struct Agent::WatchJob {
+    std::string id;
+    int fd = -1;
+    bool recursive = false;
+    std::filesystem::path root;
+    std::map<int, std::filesystem::path> descriptors;
+    std::string pending;
+};
+
 Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
              EventFn event, ShellRunner shell)
     : settings_(std::move(settings)), model_(std::move(model)),
@@ -707,6 +840,7 @@ Agent::~Agent() {
     cleanup_jobs();
     cleanup_files();
     cleanup_tool_runs();
+    cleanup_watches();
 }
 
 void Agent::emit(AgentEventKind kind, std::string title,
@@ -1504,7 +1638,240 @@ std::string Agent::fs_sync(std::string_view arguments) {
     return result.dump();
 }
 
+std::string Agent::fs_watch(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_watch 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("path") ||
+        !parsed["path"].is_string()) {
+        return "fs_watch 需要字符串参数 path";
+    }
+    bool recursive = false;
+    if (parsed.contains("recursive")) {
+        if (!parsed["recursive"].is_boolean()) {
+            return "recursive 必须是布尔值";
+        }
+        recursive = parsed["recursive"].get<bool>();
+    }
+    std::error_code error;
+    const std::filesystem::path root = std::filesystem::absolute(
+        std::filesystem::path(
+            parsed["path"].get<std::string>()),
+        error);
+    if (error) {
+        return "不能解析监听路径: " + error.message();
+    }
+    const int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (fd < 0) {
+        return std::string("inotify_init1 failed: ") +
+               std::strerror(errno);
+    }
+    auto watch = std::make_shared<WatchJob>();
+    watch->fd = fd;
+    watch->recursive = recursive;
+    watch->root = root;
+    const auto added =
+        add_watch_tree(fd, root, watch->descriptors, recursive);
+    if (!added) {
+        (void)::close(fd);
+        return added.error();
+    }
+    watch->id = "watch-" + std::to_string(next_watch_id_++);
+    watches_[watch->id] = watch;
+    nlohmann::json result = nlohmann::json::object();
+    result["watch_id"] = watch->id;
+    result["path"] = root.string();
+    result["recursive"] = recursive;
+    result["watches"] = *added;
+    return result.dump();
+}
+
+std::string Agent::fs_watch_poll(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_watch_poll 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("watch_id") ||
+        !parsed["watch_id"].is_string()) {
+        return "fs_watch_poll 需要字符串参数 watch_id";
+    }
+    std::uint32_t wait_ms = 250;
+    if (parsed.contains("wait_ms")) {
+        if (!parsed["wait_ms"].is_number_integer()) {
+            return "wait_ms 必须是整数";
+        }
+        const auto value = parsed["wait_ms"].get<std::int64_t>();
+        if (value < 0 || value > 5000) {
+            return "wait_ms 超出范围";
+        }
+        wait_ms = static_cast<std::uint32_t>(value);
+    }
+    std::size_t max_events = 100;
+    if (parsed.contains("max_events")) {
+        if (!parsed["max_events"].is_number_integer()) {
+            return "max_events 必须是整数";
+        }
+        const auto value = parsed["max_events"].get<std::int64_t>();
+        if (value < 1 || value > 1000) {
+            return "max_events 必须在 1..1000 之间";
+        }
+        max_events = static_cast<std::size_t>(value);
+    }
+    const std::string watch_id =
+        parsed["watch_id"].get<std::string>();
+    const auto found = watches_.find(watch_id);
+    if (found == watches_.end()) {
+        return "未知 watch_id: " + watch_id;
+    }
+    auto watch = found->second;
+    pollfd descriptor{};
+    descriptor.fd = watch->fd;
+    descriptor.events = POLLIN;
+    int ready = 0;
+    do {
+        ready = ::poll(&descriptor, 1, static_cast<int>(wait_ms));
+    } while (ready < 0 && errno == EINTR);
+    if (ready < 0) {
+        return std::string("poll failed: ") + std::strerror(errno);
+    }
+    bool timed_out = ready == 0;
+    if (ready > 0) {
+        std::array<char, 65536> buffer{};
+        while (true) {
+            const ssize_t count = ::read(watch->fd, buffer.data(),
+                                         buffer.size());
+            if (count > 0) {
+                watch->pending.append(buffer.data(),
+                                      static_cast<std::size_t>(count));
+                continue;
+            }
+            if (count < 0 && errno == EINTR) {
+                continue;
+            }
+            if (count < 0 && errno != EAGAIN &&
+                errno != EWOULDBLOCK) {
+                return std::string("读取 inotify 事件失败: ") +
+                       std::strerror(errno);
+            }
+            break;
+        }
+    }
+    nlohmann::json events = nlohmann::json::array();
+    bool overflow = false;
+    std::size_t watches_added = 0;
+    while (events.size() < max_events &&
+           watch->pending.size() >= sizeof(inotify_event)) {
+        inotify_event header{};
+        std::memcpy(&header, watch->pending.data(), sizeof(header));
+        const std::size_t total = sizeof(header) + header.len;
+        if (watch->pending.size() < total) {
+            break;
+        }
+        std::string name;
+        if (header.len > 0) {
+            const char *raw =
+                watch->pending.data() + sizeof(header);
+            const std::size_t length =
+                ::strnlen(raw, header.len);
+            name.assign(raw, length);
+        }
+        watch->pending.erase(0, total);
+        std::filesystem::path path = watch->root;
+        const auto base = watch->descriptors.find(header.wd);
+        if (base != watch->descriptors.end()) {
+            path = base->second;
+        }
+        if (!name.empty()) {
+            path /= name;
+        }
+        if (header.mask & IN_Q_OVERFLOW) {
+            overflow = true;
+        }
+        if (watch->recursive &&
+            (header.mask & (IN_CREATE | IN_MOVED_TO)) &&
+            (header.mask & IN_ISDIR)) {
+            std::error_code error;
+            if (std::filesystem::is_directory(path, error)) {
+                if (const auto added = add_watch_tree(
+                        watch->fd, path, watch->descriptors, true)) {
+                    watches_added += *added;
+                }
+            }
+        }
+        if (header.mask & IN_IGNORED) {
+            watch->descriptors.erase(header.wd);
+        }
+        nlohmann::json event = nlohmann::json::object();
+        event["path"] = path.string();
+        event["mask"] = header.mask;
+        event["events"] = watch_event_names(header.mask);
+        if (header.cookie != 0) {
+            event["cookie"] = header.cookie;
+        }
+        if (header.mask & IN_ISDIR) {
+            event["directory"] = true;
+        }
+        events.push_back(std::move(event));
+    }
+    if (events.empty() && timed_out) {
+        timed_out = true;
+    } else if (!events.empty()) {
+        timed_out = false;
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["watch_id"] = watch_id;
+    result["events"] = std::move(events);
+    result["overflow"] = overflow;
+    result["timeout"] = timed_out;
+    result["watches"] = watch->descriptors.size();
+    if (watches_added > 0) {
+        result["watches_added"] = watches_added;
+    }
+    return result.dump();
+}
+
+std::string Agent::fs_watch_close(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_watch_close 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("watch_id") ||
+        !parsed["watch_id"].is_string()) {
+        return "fs_watch_close 需要字符串参数 watch_id";
+    }
+    const std::string watch_id =
+        parsed["watch_id"].get<std::string>();
+    const auto found = watches_.find(watch_id);
+    if (found == watches_.end()) {
+        return "未知 watch_id: " + watch_id;
+    }
+    (void)::close(found->second->fd);
+    watches_.erase(found);
+    nlohmann::json result = nlohmann::json::object();
+    result["watch_id"] = watch_id;
+    result["closed"] = true;
+    return result.dump();
+}
+
 void Agent::cleanup_files() { files_.clear(); }
+
+void Agent::cleanup_watches() {
+    for (auto &entry : watches_) {
+        if (entry.second->fd >= 0) {
+            (void)::close(entry.second->fd);
+        }
+    }
+    watches_.clear();
+}
 
 void Agent::cleanup_tool_runs() {
     std::error_code error;
@@ -1902,6 +2269,15 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "fs_sync") {
         return fs_sync(arguments);
     }
+    if (name == "fs_watch") {
+        return fs_watch(arguments);
+    }
+    if (name == "fs_watch_poll") {
+        return fs_watch_poll(arguments);
+    }
+    if (name == "fs_watch_close") {
+        return fs_watch_close(arguments);
+    }
     if (name == "tool_create") {
         return tool_create(arguments);
     }
@@ -1937,6 +2313,7 @@ bool Agent::run_turn(std::string_view wish) {
     cleanup_jobs();
     cleanup_files();
     cleanup_tool_runs();
+    cleanup_watches();
     return result;
 }
 

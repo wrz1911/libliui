@@ -398,6 +398,9 @@
 - 本地 shell 作业支持 `shell_input`（stdin，`stdin: true`）和
   `shell_signal`（进程组 INT/TERM/KILL 等）；native ABI 新增
   `libliui_unix_shell_run_stream_io`，远端 unixd 暂不支持这两项；
+- 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
+  inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
+  `jing.agent`；
 - 景的会话存储：SQLite WAL 事件表、FTS5 trigram 中文检索、检索范围过滤、
   Agent 历史恢复、旧 JSONL 一次性迁移，以及文件系统能力探测/btrfs 子卷
   快照接口；超过 16 KiB 的事件正文自动转为 `artifact_id + preview`；

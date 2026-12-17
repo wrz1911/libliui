@@ -252,6 +252,10 @@ std::string build_system_prompt(const std::string &environment) {
         "结束时 fs_close。不要依赖整文件读写的"
         "传统工具，也不要为了看一眼文件就启动 shell 命令；大文件按范围读取。"
         "文件句柄在本轮结束时自动关闭。\n\n"
+        "需要等待文件或目录变化时用 fs_watch 启动 Linux inotify，"
+        "fs_watch_poll 读取事件，fs_watch_close 关闭；recursive: true 会补上"
+        "现有与新建子目录。inotify 队列溢出时结果会带 overflow: true，"
+        "此时应重新扫描，不要假设没有丢失事件。\n\n"
         "原则是：能用系统已有工具命令完成的低频或复杂操作，优先调用 shell "
         "工具复用它们（如 find、rg、sed、mv、rm、mkdir、tar、curl、git）；"
         "高频、流式或需要精确句柄控制的操作才用原生接口（fs_list、文件句柄、"
@@ -410,6 +414,15 @@ std::string file_tool_label(std::string_view name) {
     }
     if (name == "fs_sync") {
         return "文件 · 同步";
+    }
+    if (name == "fs_watch") {
+        return "文件 · 监听";
+    }
+    if (name == "fs_watch_poll") {
+        return "文件 · 监听事件";
+    }
+    if (name == "fs_watch_close") {
+        return "文件 · 关闭监听";
     }
     return {};
 }

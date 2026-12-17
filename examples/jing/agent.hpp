@@ -113,6 +113,7 @@ public:
 
 private:
     struct ShellJob;
+    struct WatchJob;
 
     void emit(AgentEventKind kind, std::string title, std::string text) const;
     [[nodiscard]] bool run_turn_impl(std::string_view wish);
@@ -131,6 +132,9 @@ private:
     [[nodiscard]] std::string fs_close(std::string_view arguments);
     [[nodiscard]] std::string fs_list(std::string_view arguments);
     [[nodiscard]] std::string fs_sync(std::string_view arguments);
+    [[nodiscard]] std::string fs_watch(std::string_view arguments);
+    [[nodiscard]] std::string fs_watch_poll(std::string_view arguments);
+    [[nodiscard]] std::string fs_watch_close(std::string_view arguments);
     [[nodiscard]] std::string tool_create(std::string_view arguments);
     [[nodiscard]] std::string tool_update(std::string_view arguments);
     [[nodiscard]] std::string tool_list(std::string_view arguments);
@@ -146,6 +150,7 @@ private:
     void cleanup_jobs();
     void cleanup_files();
     void cleanup_tool_runs();
+    void cleanup_watches();
     nlohmann::json dynamic_tools();
     nlohmann::json context_history(bool &truncated) const;
 
@@ -160,6 +165,8 @@ private:
     std::mutex jobs_mutex_;
     std::map<std::string, std::shared_ptr<ShellJob>> jobs_;
     std::uint64_t next_job_id_ = 1;
+    std::map<std::string, std::shared_ptr<WatchJob>> watches_;
+    std::uint64_t next_watch_id_ = 1;
     std::map<std::string, std::unique_ptr<libliui::native::File>>
         files_;
     std::uint64_t next_file_id_ = 1;

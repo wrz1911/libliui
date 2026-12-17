@@ -627,6 +627,72 @@ int main() {
     }
 
     {
+        const std::filesystem::path directory =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-watch-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+        std::filesystem::create_directories(directory, error);
+        std::string watch_id;
+        int watch_calls = 0;
+        auto watch_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++watch_calls;
+            const std::string observation = tool_content(request);
+            if (watch_calls == 1) {
+                nlohmann::json arguments;
+                arguments["path"] = directory.string();
+                return assistant_tool_response("call-watch", "fs_watch",
+                                               arguments);
+            }
+            if (watch_calls == 2) {
+                try {
+                    const nlohmann::json value =
+                        nlohmann::json::parse(observation);
+                    watch_id = value.value("watch_id", "");
+                    check(value.value("watches", 0) >= 1,
+                          "fs_watch installs a watch");
+                } catch (...) {
+                    check(false, "fs_watch returned JSON");
+                }
+                {
+                    std::ofstream file(directory / "created-file");
+                    file << "hello";
+                }
+                nlohmann::json arguments;
+                arguments["watch_id"] = watch_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-watch-poll",
+                                               "fs_watch_poll", arguments);
+            }
+            if (watch_calls == 3) {
+                check(observation.find("created-file") !=
+                          std::string::npos,
+                      "fs_watch_poll reports the new file path");
+                check(observation.find("create") !=
+                          std::string::npos,
+                      "fs_watch_poll reports create event");
+                nlohmann::json arguments;
+                arguments["watch_id"] = watch_id;
+                return assistant_tool_response("call-watch-close",
+                                               "fs_watch_close", arguments);
+            }
+            check(observation.find("closed") != std::string::npos,
+                  "fs_watch_close closes the watch");
+            return assistant_text_response("监听完成。");
+        };
+        jing::Agent watching(
+            settings, watch_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(watching.run_turn("监听目录"),
+              "fs_watch turn completes");
+        check(watch_calls == 4, "fs_watch sequence completed");
+        std::filesystem::remove_all(directory, error);
+    }
+
+    {
         int interactive_calls = 0;
         std::string job_id;
         auto interactive_model = [&](const nlohmann::json &request)

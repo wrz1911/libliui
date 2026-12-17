@@ -60,6 +60,7 @@
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复与 JSONL 迁移 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
+| 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`，底层使用 Linux inotify |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
 
 ### 计划新增
@@ -121,6 +122,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `jing.agent` 验证 `session_search`/`session_read`/`artifact_read` 的参数
   转发与结果消费；`jing.agency` 验证 World 的 `session.search` 和
   `session.read`；
+- `jing.agent` 验证 `fs_watch` 创建后新文件产生的事件、`fs_watch_poll`
+  返回路径/事件名和 `fs_watch_close` 释放；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
@@ -364,6 +367,9 @@ World 消息投影。
   `mkdir`、`tar`、`curl`、`git` 等；
 - 高频、流式或需要精确控制的路径走原生接口：文件句柄、目录遍历、`fsync`、
   shell 作业的 `shell_poll`/`shell_stop`/`shell_input`/`shell_signal`；
+- 等待文件事件使用 `fs_watch`/`fs_watch_poll`/`fs_watch_close`。inotify
+  不是递归的：`recursive: true` 会补上现有子目录，并在新目录创建/移入时
+  立即补 watch 和扫描；队列溢出返回 `overflow: true`，此时应重新扫描。
 - 不为每个系统命令再造包装工具，系统命令的生态就是能力库。
 
 当前原生文件句柄属于景进程所在的本地文件系统；`--unix-socket` 的远端
