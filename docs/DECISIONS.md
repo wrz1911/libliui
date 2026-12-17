@@ -298,6 +298,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-254 | 奇门 App Splitter 键盘焦点：Tab 焦点链加入 Splitter，左右键调整 ratio 并持久化；指针命中手柄同步焦点 | 补齐公开 Splitter 的 App 层键盘操作；不新增 libliui ABI；B-17、B-134 |
 | B-255 | 奇门盘面存盘/读盘：storage `save_archive/load_archive` 写 `$XDG_DATA_HOME/libliui-qimen/chart.json`；App 头部存盘/读盘按钮恢复选项 | 补齐单盘存档入口；无文件对话框，固定路径；不新增 libliui ABI；B-17、B-134 |
 | B-256 | 奇门命理主表：MingLi 盘以公开 DocumentTable 5 列 9 行显示十神/四柱/藏干/纳音/地势/自坐/空亡/神煞 | 使用表格能力呈现真实领域数据；命理下钻/大运流年后续；不新增 libliui ABI；B-17、B-134 |
+| B-257 | 奇门盘型摘要：山向向度/山名/黄泉/年，穿壬贵人/用神/年命/三传加入右侧 Document | 让非时/刻盘有可读摘要；穿壬十二位外圈和三传完整表格后续；不新增 ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

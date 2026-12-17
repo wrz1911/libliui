@@ -1069,8 +1069,8 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
     const std::string ju = chart.ju_label();
     std::vector<DocumentRun> runs;
     std::vector<DocumentBlock> blocks;
-    runs.reserve(48);
-    blocks.reserve(16);
+    runs.reserve(64);
+    blocks.reserve(20);
     const auto add_block =
         [&](std::initializer_list<DocumentRun> list) {
             const std::size_t begin = runs.size();
@@ -1121,6 +1121,64 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
             text_run(chart.lunar_text_full, TextRole::caption,
                      ThemeColor::text_dim),
         });
+    }
+    if (chart.pan_type == qimen::PanType::ShanXiang && chart.shan_xiang) {
+        const qimen::ShanXiangData &shan = *chart.shan_xiang;
+        std::string summary =
+            "向 " + std::to_string(shan.degree) + "°";
+        if (!shan.mountain_name.empty()) {
+            summary += " · " + shan.mountain_name;
+        }
+        if (!shan.huang_quan.empty()) {
+            summary += " · 黄泉 " + shan.huang_quan;
+        }
+        if (shan.year > 0) {
+            summary += " · 年 " + std::to_string(shan.year);
+        }
+        add_block({text_run("山向", TextRole::heading,
+                            ThemeColor::accent)});
+        add_block({text_run(summary, TextRole::body, ThemeColor::text)});
+    }
+    if (chart.pan_type == qimen::PanType::ChuanRen && chart.chuan_ren) {
+        const qimen::ChuanRenData &chuan = *chart.chuan_ren;
+        std::string params;
+        for (const auto &[label, value] :
+             std::array<std::pair<const char *, const std::string *>, 3>{
+                 std::pair{"贵人 ", &chuan.gui_ren},
+                 std::pair{"用神 ", &chuan.yong_shen},
+                 std::pair{"年命 ", &chuan.nian_ming}}) {
+            if (!value->empty()) {
+                if (!params.empty()) {
+                    params += "  ";
+                }
+                params += label;
+                params += *value;
+            }
+        }
+        std::string san_chuan;
+        for (std::size_t i = 1; i < chuan.san_chuan_stems.size(); ++i) {
+            if (chuan.san_chuan_stems[i].empty() &&
+                chuan.san_chuan_branches[i].empty()) {
+                continue;
+            }
+            if (!san_chuan.empty()) {
+                san_chuan += " · ";
+            }
+            san_chuan += "干 " + chuan.san_chuan_stems[i] + " 支 " +
+                         chuan.san_chuan_branches[i];
+        }
+        add_block({text_run("穿壬", TextRole::heading,
+                            ThemeColor::accent)});
+        if (!params.empty()) {
+            add_block({text_run(params, TextRole::body,
+                                ThemeColor::text)});
+        }
+        if (!san_chuan.empty()) {
+            add_block({text_run("三传 ", TextRole::caption,
+                                ThemeColor::text_dim),
+                       text_run(san_chuan, TextRole::body,
+                                ThemeColor::text)});
+        }
     }
     if (selected_palace >= 1 && selected_palace <= 9) {
         const qimen::PalaceData &palace = chart[selected_palace];
