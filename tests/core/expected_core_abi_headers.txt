@@ -6,6 +6,7 @@ headers:
   libliui/core/color.h
   libliui/core/error.h
   libliui/core/export.h
+  libliui/core/image.h
   libliui/core/input.h
   libliui/core/layer.h
   libliui/core/material.h
@@ -228,6 +229,16 @@ header libliui/core/error.h
     LIBLIUI_RESULT_INTERNAL = 6
   typedef libliui_result = enum libliui_result
   function libliui_core_result_message : const char *(uint32_t)
+header libliui/core/image.h
+  enum libliui_core_image_filter underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_IMAGE_FILTER_NEAREST = 0
+    LIBLIUI_CORE_IMAGE_FILTER_LINEAR = 1
+  struct libliui_core_image incomplete
+  typedef libliui_core_image = struct libliui_core_image
+  typedef libliui_core_image_filter = enum libliui_core_image_filter
+  function libliui_core_image_create : libliui_result (libliui_core_canvas *, uint32_t, uint32_t, const uint8_t *, uint32_t, libliui_core_image_filter, libliui_core_image **)
+  function libliui_core_image_destroy : void (libliui_core_image *)
+  function libliui_core_image_get_size : libliui_result (const libliui_core_image *, uint32_t *, uint32_t *)
 header libliui/core/input.h
   enum libliui_core_cursor underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_CURSOR_HIDDEN = 0
@@ -485,7 +496,7 @@ header libliui/core/path.h
     LIBLIUI_CORE_STROKE_JOIN_MITER = 1
     LIBLIUI_CORE_STROKE_JOIN_ROUND = 2
     LIBLIUI_CORE_STROKE_JOIN_BEVEL = 3
-  struct libliui_core_paint size=72 align=8
+  struct libliui_core_paint size=80 align=8
     field struct_size : uint32_t @byte=0
     field kind : uint32_t @byte=4
     field color : libliui_color @byte=8
@@ -497,6 +508,7 @@ header libliui/core/path.h
     field flags : uint32_t @byte=56
     field radius : float @byte=60
     field image : const libliui_core_texture * @byte=64
+    field image_object : const libliui_core_image * @byte=72
   struct libliui_core_path incomplete
   struct libliui_core_stroke_style size=20 align=4
     field struct_size : uint32_t @byte=0

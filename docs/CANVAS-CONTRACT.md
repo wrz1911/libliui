@@ -17,9 +17,13 @@
 - Paint v0：`libliui_core_paint` / C++26 `Paint`，支持 solid、linear-gradient、
   radial-gradient 与 image；渐变端点/中心/半径与 image 矩形在 path-local 坐标，
   随 Canvas 变换；mask texture 提供覆盖率，shader 在同一 pass 中组合颜色与 mask
-  alpha；radial 用逆线性矩阵在 path-local 空间求半径；image 复用现有
-  `libliui_core_texture`，使用第二个 texture slot（`info.w`）与逆仿射 UV，矩形外
-  透明；`fill_path_paint` / `stroke_path_paint` 已接入；
+  alpha；radial 用逆线性矩阵在 path-local 空间求半径；image 使用第二个
+  texture slot（`info.w`）与逆仿射 UV，矩形外透明；新 Image 对象与旧
+  `libliui_core_texture` 都可用，`fill_path_paint` / `stroke_path_paint` 已接入；
+- Image v0：公开 `libliui_core_image` / C++ `Image`，由活动 Canvas 创建不可变
+  预乘 RGBA8 图像，支持 nearest/linear 采样；`Paint` 末尾追加
+  `image_object` 字段并保留旧 `image` texture 字段；旧 struct_size 仍按
+  texture 路径工作，新 struct_size 优先使用 Image 对象；
 - Text v0：`libliui_core_text_*` / C++ `Text` 是不依赖 Canvas 的不可变段落对象，
   创建时复制 runs、样式、tag 与 max_width；measure/draw/hit_test/position/
   selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
@@ -58,9 +62,9 @@
   clip 恢复与禁止嵌套；`core.text_object` 覆盖 Text 对象创建、校验和
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；
 - **尚未实现**：Layer 的 blend 与嵌套（已支持路径 alpha mask、blur filter 与
-  Material filter）；Paint 的 filter/blend；新的独立 Image 对象（当前 image
-  paint 借用旧 texture）；Material 的 Paint 路径、顶点 shader、额外 uniform/纹理
-  参数与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
+  Material filter）；Paint 的 filter/blend；Material 的 Paint 路径、顶点 shader、
+  额外 uniform/纹理参数与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换
+  兼容和与 Agency 的
   对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，

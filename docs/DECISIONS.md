@@ -379,6 +379,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-332 | Agency AT-SPI 投影：独立可选库 `libliui_agency_atspi`，复用现有 AT-SPI bridge；World 快照映射为 a11y 节点，AT DoAction 经 host 侧 `libliui_agency_world_invoke_action` 回 World handler；世界节点使用投影数字 id，根窗口不作为合成应用根 | 复用已验证 D-Bus 细节，保持 Agency 不依赖旧 UI；真实 AT-SPI 集成测试验证树与动作；Value/文本选区 v0 暂不转发；B-331、A-26 |
 | B-333 | Material v0：自定义 SPIR-V fragment shader + 固定全屏顶点 shader + filter pipeline layout；复用全局 bindless texture descriptor set，push constant `{vec4 params; uint source_index;}`；Layer 保存 MaterialId，end 前创建 RGBA16F filter texture 并排队 material pass；公开 C++ Material / set_layer_material | 先打通“自定义 GPU 成像法则”的垂直路径，不阻塞 Paint/顶点/参数扩展；Shader 接口需公开文档；当前只用于 Layer filter，Material 需活到引用帧结束；B-331、A-26 |
 | B-334 | Material params：`libliui_core_material_set_params` / C++ `Material::set_params`，4 个 finite float，默认 (1,1,1,1)；Renderer Material 保存并由 filter push constant 传给 shader；Material 全局、影响所有使用它的 pass | 让已编译 shader 可参数化而不是每个效果重编；不引入新的 uniform buffer/绑定；后续扩展纹理/更多参数；B-333 |
+| B-335 | Image v0：`libliui_core_image` / C++ `Image`，不可变预乘 RGBA8 GPU 图像，nearest/linear 采样；`libliui_core_paint` 末尾追加 `image_object`，旧 `image` texture 字段与旧 struct_size 继续兼容 | 保留 Texture 迁移桥，不破坏既有 Paint；新对象先承担资源与采样，不加入编码/可变更新；采样目前随 Image 固定；对应 SkImage 的不可变资源理念；B-334、B-333 |
 
 ## 3. 继承自 Lyren
 

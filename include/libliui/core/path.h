@@ -6,6 +6,7 @@
 #include "libliui/core/canvas.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/image.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -64,7 +65,11 @@ typedef struct libliui_core_paint {
     float y1;
     uint32_t flags;
     float radius;
-    const libliui_core_texture *image;
+    /* Image kind: the preferred Image object is image_object; image is the
+     * legacy Texture compatibility field. Older callers that stop at image
+     * (struct_size without image_object) keep using image. */
+    const libliui_core_texture *image;      /* legacy compatibility resource */
+    const libliui_core_image *image_object; /* preferred Image object */
 } libliui_core_paint;
 
 /*

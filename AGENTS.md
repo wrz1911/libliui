@@ -2584,6 +2584,24 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 21
+
+- Image v0：`include/libliui/core/image.h/.hpp`、`src/core/image.cpp`；
+  `libliui_core_image` / C++ `Image`，从活动 Canvas 与预乘 RGBA8 像素创建不可变
+  GPU 图像，nearest/linear 采样；`get_size`；C++ wrapper 校验 pitch/缓冲范围。
+- Paint：`libliui_core_paint` 末尾追加 `image_object`；`path.hpp` 追加
+  `image_object` 与 `Paint::from_image(Image)`；旧 `image` texture 字段保留。
+  `path_draw.cpp` 按新 struct_size 优先 Image，旧 struct_size 继续走 Texture；
+  `PaintData` 拆分旧/新 image 引用。
+- 测试：离屏测试新增 Image 创建/尺寸/新 Paint 像素；旧 Texture Paint 测试
+  改用旧的 `offsetof(..., image_object)` struct_size，验证兼容；全量 dev 44/44
+  （待最终确认）；Core ABI 头文件预计 14 个。
+- 调研记录（2026-12-17）：
+  - [SkImage.h](https://skia.googlesource.com/skia/+/main/include/core/SkImage.h#1)：SkImage 是绘制像素的抽象，内容不可变、尺寸非零，可作为 GPU 或 CPU 存储。
+  - [SkImage sampling](https://docs.skia.org/docs/user/sksl/#1)：采样/着色策略与图像资源分离，自定义 shader 可绑定 sampling。
+  - 结论：Image v0 保持不可变资源语义与显式采样；未来可把采样移到 Paint/Sampler 并把编码/更新/色彩管理纳入 Image。
+- 下一步：Image 编码/更新/采样策略，Text 缓存、Material Paint、GPU stencil、Agent 验收。
+
 ## 2026-12-17 Canvas Core Round 20
 
 - Material params：`libliui_core_material_set_params(material, float[4])` /

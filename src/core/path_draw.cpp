@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <new>
 
+#include "image_internal.hpp"
 #include "libliui/core/path.h"
 #include "path_internal.hpp"
 #include "ui/painter.hpp"
@@ -20,6 +21,7 @@ namespace {
         float y1 = 0.0f;
         float radius = 0.0f;
         const libliui_core_texture *image = nullptr;
+        const libliui_core_image *image_object = nullptr;
     };
 
     bool valid_color(libliui_color color) {
@@ -41,6 +43,8 @@ namespace {
                 out.color = paint->color;
                 out.gradient = false;
                 out.radial = false;
+                out.image = nullptr;
+                out.image_object = nullptr;
                 return true;
             case LIBLIUI_CORE_PAINT_LINEAR_GRADIENT:
                 if (!valid_color(paint->color) ||
@@ -57,6 +61,8 @@ namespace {
                 out.y1 = paint->y1;
                 out.gradient = true;
                 out.radial = false;
+                out.image = nullptr;
+                out.image_object = nullptr;
                 return true;
             case LIBLIUI_CORE_PAINT_RADIAL_GRADIENT:
                 if (paint->struct_size <
@@ -75,13 +81,26 @@ namespace {
                 out.gradient = true;
                 out.radial = true;
                 out.image = nullptr;
+                out.image_object = nullptr;
                 return true;
-            case LIBLIUI_CORE_PAINT_IMAGE:
-                if (paint->struct_size < sizeof(libliui_core_paint) ||
-                    !valid_color(paint->color) || paint->image == nullptr ||
+            case LIBLIUI_CORE_PAINT_IMAGE: {
+                constexpr std::size_t kPaintImageSize =
+                    offsetof(libliui_core_paint, image_object);
+                if (paint->struct_size < kPaintImageSize ||
+                    !valid_color(paint->color) ||
                     !std::isfinite(paint->x0) || !std::isfinite(paint->y0) ||
                     !std::isfinite(paint->x1) || !std::isfinite(paint->y1) ||
                     paint->x1 <= paint->x0 || paint->y1 <= paint->y0) {
+                    return false;
+                }
+                const libliui_core_image *image_object = nullptr;
+                const libliui_core_texture *image = paint->image;
+                if (paint->struct_size >= sizeof(libliui_core_paint) &&
+                    paint->image_object != nullptr) {
+                    image_object = paint->image_object;
+                    image = nullptr;
+                }
+                if (image_object == nullptr && image == nullptr) {
                     return false;
                 }
                 out.color = paint->color;
@@ -89,10 +108,12 @@ namespace {
                 out.y0 = paint->y0;
                 out.x1 = paint->x1;
                 out.y1 = paint->y1;
-                out.image = paint->image;
+                out.image = image;
+                out.image_object = image_object;
                 out.gradient = false;
                 out.radial = false;
                 return true;
+            }
             default:
                 return false;
         }
@@ -174,9 +195,14 @@ namespace {
                 paint.radius, static_cast<float>(inv_xx),
                 static_cast<float>(inv_xy), static_cast<float>(inv_yx),
                 static_cast<float>(inv_yy));
-        } else if (paint.image != nullptr) {
-            if (paint.image->renderer != canvas->renderer ||
-                paint.image->id == 0) {
+        } else if (paint.image_object != nullptr || paint.image != nullptr) {
+            const libliui::gfx::TextureId image_id =
+                paint.image_object != nullptr ? paint.image_object->id
+                                              : paint.image->id;
+            libliui::gfx::Renderer *image_renderer =
+                paint.image_object != nullptr ? paint.image_object->renderer
+                                              : paint.image->renderer;
+            if (image_renderer != canvas->renderer || image_id == 0) {
                 return false;
             }
             const libliui::geom::Affine &transform = canvas->transform;
@@ -194,7 +220,7 @@ namespace {
             const libliui::geom::Point origin =
                 transform.apply(libliui::geom::Point{0.0, 0.0});
             canvas->painter->mask_image(
-                rect, mask.texture, paint.image->id, start, paint.x0,
+                rect, mask.texture, image_id, start, paint.x0,
                 paint.y0, paint.x1, paint.y1,
                 static_cast<float>(origin.x), static_cast<float>(origin.y),
                 static_cast<float>(inv_xx), static_cast<float>(inv_xy),

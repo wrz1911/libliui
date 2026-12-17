@@ -1,5 +1,6 @@
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +11,8 @@
 #include "gfx/renderer.hpp"
 #include "internal.hpp"
 #include "libliui/core/canvas.h"
+#include "libliui/core/image.h"
+#include "libliui/core/image.hpp"
 #include "libliui/core/layer.h"
 #include "libliui/core/material.h"
 #include "libliui/core/material.hpp"
@@ -223,7 +226,8 @@ int main() {
               "image texture can be created");
         if (image_texture != nullptr) {
             libliui_core_paint image_paint{};
-            image_paint.struct_size = sizeof(image_paint);
+            image_paint.struct_size =
+                offsetof(libliui_core_paint, image_object);
             image_paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
             image_paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
             image_paint.image = image_texture;
@@ -243,6 +247,43 @@ int main() {
                       image_pixel.b < 20 && image_pixel.a >= 240,
                   "image paint samples the red texture");
             libliui_core_texture_destroy(image_texture);
+        }
+
+        libliui_core_image *new_image = nullptr;
+        check(libliui_core_image_create(&helper, 2, 2, image_pixels.data(), 0,
+                                        LIBLIUI_CORE_IMAGE_FILTER_LINEAR,
+                                        &new_image) == LIBLIUI_RESULT_OK &&
+                  new_image != nullptr,
+              "Image object can be created with a sampling filter");
+        if (new_image != nullptr) {
+            std::uint32_t image_width = 0;
+            std::uint32_t image_height = 0;
+            check(libliui_core_image_get_size(new_image, &image_width,
+                                              &image_height) ==
+                          LIBLIUI_RESULT_OK &&
+                      image_width == 2 && image_height == 2,
+                  "Image object reports its dimensions");
+            libliui_core_paint object_paint{};
+            object_paint.struct_size = sizeof(object_paint);
+            object_paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+            object_paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            object_paint.image_object = new_image;
+            object_paint.x0 = 16.0f;
+            object_paint.y0 = 16.0f;
+            object_paint.x1 = 112.0f;
+            object_paint.y1 = 112.0f;
+            const auto object_image_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &object_paint) ==
+                              LIBLIUI_RESULT_OK,
+                          "new Image paint succeeds");
+                });
+            const auto object_pixel = pixel_at(object_image_image, 64, 64);
+            check(object_pixel.r >= 240 && object_pixel.g < 20 &&
+                      object_pixel.b < 20 && object_pixel.a >= 240,
+                  "new Image samples the red texture");
+            libliui_core_image_destroy(new_image);
         }
 
         libliui_core_layer *layer = nullptr;

@@ -389,6 +389,7 @@ target_sources(libliui_core PRIVATE
     src/core/canvas_state.cpp
     src/core/layer.cpp
     src/core/material.cpp
+    src/core/image.cpp
     src/core/text.cpp
     src/core/path.cpp
     src/core/path_draw.cpp
@@ -412,6 +413,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/canvas_state.cpp
         src/core/layer.cpp
         src/core/material.cpp
+        src/core/image.cpp
         src/core/text.cpp
         src/core/path.cpp
         src/core/path_draw.cpp
