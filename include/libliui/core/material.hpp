@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -51,6 +52,13 @@ public:
 
     [[nodiscard]] libliui_core_material *native_handle() const noexcept {
         return handle_;
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_params(const std::array<float, 4> &params) const {
+        const float values[4] = {params[0], params[1], params[2], params[3]};
+        return to_expected(
+            libliui_core_material_set_params(handle_, values));
     }
 
 private:

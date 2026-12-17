@@ -12,5 +12,5 @@ layout(location = 0) out vec4 out_color;
 
 void main() {
     vec4 color = texture(textures[nonuniformEXT(pc.source_index)], v_uv);
-    out_color = vec4(color.b, color.g, color.r, color.a);
+    out_color = vec4(color.b, color.g, color.r, color.a) * pc.params;
 }

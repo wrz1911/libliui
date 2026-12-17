@@ -49,7 +49,8 @@
   uniform 参数 API 与缓存/重建策略；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
-  （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B）的像素；
+  （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B 且
+  params 可倍率着色）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
@@ -58,8 +59,8 @@
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；
 - **尚未实现**：Layer 的 blend 与嵌套（已支持路径 alpha mask、blur filter 与
   Material filter）；Paint 的 filter/blend；新的独立 Image 对象（当前 image
-  paint 借用旧 texture）；Material 的 Paint 路径、顶点 shader、uniform/纹理参数
-  与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
+  paint 借用旧 texture）；Material 的 Paint 路径、顶点 shader、额外 uniform/纹理
+  参数与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
   对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，

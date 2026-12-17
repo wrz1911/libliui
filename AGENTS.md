@@ -2584,6 +2584,20 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 20
+
+- Material params：`libliui_core_material_set_params(material, float[4])` /
+  C++ `Material::set_params(std::array<float,4>)`；校验 finite；默认
+  (1,1,1,1)。Renderer Material 保存 params，material pass 写入 `FilterPush.params`。
+- 测试 shader 改为 `vec4(swap) * pc.params`；离屏测试先验证交换 R/B，再设
+  params=(0.5,1,1,1) 重渲染，验证 R 约 191→96；全量 dev 44/44，KWin/Wayland
+  通过。
+- 调研延续 Round 19（SkSL RuntimeEffect/全屏后期/Bevy fullscreen material）：
+  参数化 material 由 uniform/push constant 提供，本次暂用 4 个 push constant，
+  未增加 uniform buffer 或纹理绑定。
+- 仍未做：Material Paint/顶点 shader/额外纹理参数/格式重建；Image 对象；Text
+  布局缓存；GPU stencil；Agent 验收。
+
 ## 2026-12-17 Canvas Core Round 19
 
 - Material v0：`libliui_core_material` / C++ `Material`、`layer_set_material`；

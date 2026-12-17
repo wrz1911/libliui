@@ -467,6 +467,7 @@ header libliui/core/material.h
   typedef libliui_core_material = struct libliui_core_material
   function libliui_core_material_create : libliui_result (libliui_core_canvas *, const uint8_t *, size_t, libliui_core_material **)
   function libliui_core_material_destroy : void (libliui_core_material *)
+  function libliui_core_material_set_params : libliui_result (libliui_core_material *, const float *)
 header libliui/core/path.h
   enum libliui_core_paint_kind underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_SOLID = 1

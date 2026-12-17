@@ -130,6 +130,8 @@ namespace libliui::gfx {
         // shader samples the bindless texture array with pc.source_index.
         MaterialId create_material(std::span<const std::uint8_t> fragment_spirv);
         void destroy_material(MaterialId material);
+        bool set_material_params(MaterialId material,
+                                 const std::array<float, 4> &params);
         // Queues a filter pass: source render texture -> destination render
         // texture, using material. Returns false when the material is invalid.
         bool apply_material(TextureId dest, TextureId source, MaterialId material);
@@ -182,6 +184,7 @@ namespace libliui::gfx {
         };
         struct Material {
             VkPipeline pipeline = VK_NULL_HANDLE;
+            std::array<float, 4> params{1.0f, 1.0f, 1.0f, 1.0f};
         };
         struct MaterialRender {
             TextureId dest = 0;

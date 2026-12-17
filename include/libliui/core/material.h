@@ -36,6 +36,14 @@ libliui_core_material_create(libliui_core_canvas *canvas,
                              libliui_core_material **out_material);
 LIBLIUI_API void
 libliui_core_material_destroy(libliui_core_material *material);
+/*
+ * Sets the shader's `params` push-constant vector. Values must be finite;
+ * default is (1, 1, 1, 1). Parameters are per material and affect every render
+ * pass using that material.
+ */
+LIBLIUI_API libliui_result
+libliui_core_material_set_params(libliui_core_material *material,
+                                 const float params[4]);
 
 #ifdef __cplusplus
 }

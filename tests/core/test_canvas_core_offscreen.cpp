@@ -351,6 +351,26 @@ int main() {
                       near(material_pixel.g, 128) &&
                       near(material_pixel.b, 64) && material_pixel.a >= 240,
                   "custom material swaps red and blue in the composited layer");
+            const float half_red[4] = {0.5f, 1.0f, 1.0f, 1.0f};
+            check(libliui_core_material_set_params(swap_material, half_red) ==
+                      LIBLIUI_RESULT_OK,
+                  "material parameters can be updated");
+            const auto material_image2 = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, material_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "material layer can begin again");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "material layer content can be drawn again");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "material layer can end again");
+            });
+            const auto material_pixel2 = pixel_at(material_image2, 64, 64);
+            check(near(material_pixel2.r, 96) &&
+                      near(material_pixel2.g, 128) &&
+                      near(material_pixel2.b, 64) && material_pixel2.a >= 240,
+                  "material params scale the filtered color");
         }
         if (material_layer != nullptr) {
             libliui_core_layer_destroy(material_layer);

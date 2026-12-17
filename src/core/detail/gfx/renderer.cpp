@@ -322,6 +322,17 @@ namespace libliui::gfx {
         return static_cast<MaterialId>(materials_.size());
     }
 
+    bool Renderer::set_material_params(
+        MaterialId material_id, const std::array<float, 4> &params) {
+        if (material_id == 0 || material_id > materials_.size() ||
+            !materials_[material_id - 1] ||
+            materials_[material_id - 1]->pipeline == VK_NULL_HANDLE) {
+            return false;
+        }
+        materials_[material_id - 1]->params = params;
+        return true;
+    }
+
     void Renderer::destroy_material(MaterialId material_id) {
         if (material_id == 0 || material_id > materials_.size()) {
             return;
@@ -407,6 +418,7 @@ namespace libliui::gfx {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                     filter_layout_, 0, 1, &set_, 0, nullptr);
             FilterPush push{};
+            push.params = material.params;
             push.source_index = job.source;
             vkCmdPushConstants(cmd, filter_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof push, &push);

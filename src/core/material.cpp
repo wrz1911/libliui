@@ -1,5 +1,7 @@
 #include "internal.hpp"
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -50,6 +52,25 @@ libliui_core_material_create(libliui_core_canvas *canvas,
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+extern "C" libliui_result
+libliui_core_material_set_params(libliui_core_material *material,
+                                 const float params[4]) {
+    if (material == nullptr || params == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (!std::isfinite(params[i])) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
+    return material->renderer != nullptr &&
+                   material->renderer->set_material_params(
+                       material->id, {params[0], params[1], params[2],
+                                      params[3]})
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_INVALID_STATE;
 }
 
 extern "C" void
