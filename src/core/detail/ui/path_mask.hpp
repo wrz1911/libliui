@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "geom/path.hpp"
+#include "geom/stroke.hpp"
 #include "geom/transform.hpp"
 #include "gfx/renderer.hpp"
 
@@ -35,7 +36,8 @@ namespace libliui::ui {
                                             double scale,
                                             const geom::Affine &transform = {});
         std::optional<PathMaskTexture> get_stroke(const geom::Path &path,
-                                                   double width, double scale,
+                                                   const geom::StrokeStyle &style,
+                                                   double scale,
                                                    const geom::Affine &transform = {});
 
         // Evicts excess entries only before a frame starts, when none of the
@@ -57,6 +59,9 @@ namespace libliui::ui {
             geom::Affine transform{};
             Kind kind = Kind::fill;
             double stroke_width = 0.0;
+            std::uint32_t stroke_cap = 0;
+            std::uint32_t stroke_join = 0;
+            double miter_limit = 0.0;
 
             bool operator<(const Key &other) const;
         };
@@ -68,7 +73,8 @@ namespace libliui::ui {
         std::optional<PathMaskTexture> get_impl(const geom::Path &path,
                                                 double scale,
                                                 const geom::Affine &transform,
-                                                Kind kind, double width);
+                                                Kind kind,
+                                                const geom::StrokeStyle *style);
         void erase_oldest();
 
         gfx::Renderer &renderer_;

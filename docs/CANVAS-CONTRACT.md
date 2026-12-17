@@ -14,9 +14,10 @@
 - 路径填充：`libliui_core_canvas_fill_path` / C++26 `fill_path` 已接入窗口
   Canvas；缓存式 CPU 覆盖率掩码（4x 垂直超采样 + 水平解析覆盖）作为图像
   纹理经现有 GPU 管线合成，按 path/generation/fill-rule/scale/变换缓存；
-- 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path`；
-  v0 用距离场覆盖率，round join、round cap，支持闭合/开放轮廓；非均匀变换
-  按最大轴 stretch 近似线宽；
+- 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
+  styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
+  join、miter limit；用局部坐标的“线段四边形 + cap/join 多边形”并集再按
+  non-zero 填充，闭合轮廓保持内部镂空，仿射变换作为整体作用于描边几何；
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
@@ -24,12 +25,11 @@
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边与 clip 恢复；
-- **尚未实现**：Path 描边的 butt/square/miter/bevel 选项与 GPU 描边、Paint、
-  Layer、Image、Text、Material、GPU stencil 填充，以及旧绘制函数的状态变换
-  兼容和与 Agency 的对象身份关联。
+- **尚未实现**：GPU 描边、Paint、Layer、Image、Text、Material、GPU stencil
+  填充，以及旧绘制函数的状态变换兼容和与 Agency 的对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，
-缓存后复用；描边先用距离场覆盖率，round join/cap。算法上保留原始曲线命令，
+缓存后复用；描边用局部几何并集（caps/joins 多边形）再复用填充栅格化。算法上保留原始曲线命令，
 按需自适应展平；边界用曲线导数极值精确计算；填充命中与掩码都按 winding /
 even-odd 统计，因此支持多轮廓、孔和自交，不要求先做布尔运算。Canvas 状态栈的
 save/restore 语义对齐常见 2D Canvas：保存变换、clip 与 alpha；但旧绘制函数

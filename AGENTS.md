@@ -2584,6 +2584,21 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 7
+
+- 描边样式：内部 `geom::StrokeStyle`，cap butt/round/square，join miter/
+  round/bevel，miter_limit。实现从“距离场 round”换成“局部坐标线段四边形 +
+  caps/joins 多边形并集”（`src/core/detail/geom/stroke.cpp`），再用 non-zero
+  fill 栅格化；闭合描边内部保持镂空，仿射变换作用于全部描边几何。
+- 公共 `libliui_core_stroke_style` / `libliui_core_canvas_stroke_path_style`，
+  C++ `StrokeStyle` / `stroke_path_style`；旧 `stroke_path` 保持 round/round
+  默认。PathMaskCache key 增加 caps/joins/miter_limit。
+- 测试 `core.path` 增加 butt/round/square caps、bevel/miter 外角差异、闭合
+  描边镂空；Wayland 测试增加 styled stroke。全量 dev 39/39，KWin/Wayland 通过。
+- 取舍：几何并集让非均匀变换/线宽正确，并复用填充分支；miter 只做 limit
+  fallback，后续可针对 miter/bevel 做专门拓扑优化；仍无 GPU 描边。
+- 下一步：Paint 对象与 Paint 化 fill/stroke；之后 Layer/Material。
+
 ## 2026-12-17 Canvas Core Round 6
 
 - Canvas 状态：内部 `Affine`；Canvas 保存 transform，Painter 增加 clip/alpha

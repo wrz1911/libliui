@@ -46,6 +46,7 @@ struct Results {
     bool text_oversample = false;
     bool path_fill = false;
     bool path_stroke = false;
+    bool styled_stroke = false;
     bool state_stack = false;
     bool clip = false;
     bool measure = false;
@@ -226,6 +227,16 @@ int main(int argc, char **argv) {
             libliui::core::stroke_path(canvas, transformed_path,
                                        Color{0.2f, 0.4f, 0.9f, 1.0f}, 3.0f)
                 .has_value();
+        libliui::core::StrokeStyle style;
+        style.width = 4.0f;
+        style.cap = libliui::core::StrokeCap::square;
+        style.join = libliui::core::StrokeJoin::miter;
+        style.miter_limit = 4.0f;
+        results.styled_stroke =
+            libliui::core::stroke_path_style(
+                canvas, transformed_path, Color{0.4f, 0.2f, 0.9f, 0.7f},
+                style)
+                .has_value();
         results.state_stack =
             results.state_stack && canvas.restore().has_value();
         if (const auto restored_transform = canvas.transform();
@@ -326,6 +337,7 @@ int main(int argc, char **argv) {
     CHECK(results.text_oversample);
     CHECK(results.path_fill);
     CHECK(results.path_stroke);
+    CHECK(results.styled_stroke);
     CHECK(results.state_stack);
     CHECK(results.clip);
     CHECK(results.measure);

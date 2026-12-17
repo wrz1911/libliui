@@ -18,6 +18,27 @@ typedef enum libliui_core_path_fill_rule {
     LIBLIUI_CORE_PATH_FILL_EVEN_ODD = 2
 } libliui_core_path_fill_rule;
 
+typedef enum libliui_core_stroke_cap {
+    LIBLIUI_CORE_STROKE_CAP_BUTT = 1,
+    LIBLIUI_CORE_STROKE_CAP_ROUND = 2,
+    LIBLIUI_CORE_STROKE_CAP_SQUARE = 3
+} libliui_core_stroke_cap;
+
+typedef enum libliui_core_stroke_join {
+    LIBLIUI_CORE_STROKE_JOIN_MITER = 1,
+    LIBLIUI_CORE_STROKE_JOIN_ROUND = 2,
+    LIBLIUI_CORE_STROKE_JOIN_BEVEL = 3
+} libliui_core_stroke_join;
+
+typedef struct libliui_core_stroke_style {
+    uint32_t struct_size;
+    float width;
+    uint32_t cap;
+    uint32_t join;
+    /* Maximum miter length / stroke width; >= 1; over limit falls back to bevel. */
+    float miter_limit;
+} libliui_core_stroke_style;
+
 /*
  * Paths are application-owned geometry. Commands use logical pixels and are
  * retained; curves are only flattened when a consumer asks for them. A path is
@@ -75,14 +96,24 @@ libliui_core_canvas_fill_path(libliui_core_canvas *canvas,
                               libliui_color color);
 
 /*
- * Strokes path with the current Canvas transform and alpha. v0 uses round
- * joins and round caps; width is in path-local logical units. Non-uniform
- * transform/scale uses the maximum axis stretch for stroke width.
+ * Convenience stroke with round joins and round caps. Width is in path-local
+ * logical units; use stroke_path_style for the other caps/joins.
  */
 LIBLIUI_API libliui_result
 libliui_core_canvas_stroke_path(libliui_core_canvas *canvas,
                                 const libliui_core_path *path,
                                 libliui_color color, float width);
+
+/*
+ * Styled stroke. Width is in path-local logical units; caps/joins are
+ * transformed with the path under the current Canvas transform. miter_limit
+ * is the maximum miter length / stroke width and falls back to bevel above it.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_stroke_path_style(libliui_core_canvas *canvas,
+                                      const libliui_core_path *path,
+                                      libliui_color color,
+                                      const libliui_core_stroke_style *style);
 
 #ifdef __cplusplus
 }

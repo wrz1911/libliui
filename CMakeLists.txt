@@ -257,6 +257,7 @@ set(LIBLIUI_CORE_INTERNAL_SOURCES
     src/core/detail/gfx/image_support.cpp
     src/core/detail/geom/path.cpp
     src/core/detail/geom/path_mask.cpp
+    src/core/detail/geom/stroke.cpp
     src/core/detail/ui/path_mask.cpp
     src/core/detail/gfx/renderer.cpp
     src/core/detail/text/atlas.cpp

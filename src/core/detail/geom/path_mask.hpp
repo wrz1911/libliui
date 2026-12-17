@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "geom/path.hpp"
+#include "geom/stroke.hpp"
 #include "geom/transform.hpp"
 
 namespace libliui::geom {
@@ -43,6 +44,10 @@ namespace libliui::geom {
      */
     std::optional<Mask> rasterize_stroke(const Path &path, double width,
                                          double scale, const Affine &transform = {},
+                                         double pad_pixels = 1.0);
+    std::optional<Mask> rasterize_stroke(const Path &path,
+                                         const StrokeStyle &style, double scale,
+                                         const Affine &transform = {},
                                          double pad_pixels = 1.0);
 
 } // namespace libliui::geom

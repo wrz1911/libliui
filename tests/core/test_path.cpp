@@ -4,6 +4,7 @@
 
 #include "libliui/core/path.hpp"
 #include "geom/path_mask.hpp"
+#include "geom/stroke.hpp"
 #include "geom/transform.hpp"
 
 namespace {
@@ -232,6 +233,77 @@ int main() {
     if (translated_stroke.has_value()) {
         check(alpha_at(*translated_stroke, 20.0, 30.0) == 255,
               "translated stroke is opaque at its new center");
+    }
+
+    libliui::geom::StrokeStyle cap_style;
+    cap_style.width = 4.0;
+    cap_style.cap = libliui::geom::StrokeCap::butt;
+    auto butt_cap =
+        libliui::geom::rasterize_stroke(stroke_line, cap_style, 1.0);
+    check(butt_cap.has_value(), "butt cap style produces a mask");
+    if (butt_cap.has_value()) {
+        check(alpha_at(*butt_cap, -0.5, 10.0) == 0,
+              "butt cap does not extend beyond the endpoint");
+    }
+    cap_style.cap = libliui::geom::StrokeCap::round;
+    auto round_cap =
+        libliui::geom::rasterize_stroke(stroke_line, cap_style, 1.0);
+    check(round_cap.has_value(), "round cap style produces a mask");
+    if (round_cap.has_value()) {
+        check(alpha_at(*round_cap, -0.5, 10.0) > 0,
+              "round cap extends beyond the endpoint");
+    }
+    cap_style.cap = libliui::geom::StrokeCap::square;
+    auto square_cap =
+        libliui::geom::rasterize_stroke(stroke_line, cap_style, 1.0);
+    check(square_cap.has_value(), "square cap style produces a mask");
+    if (square_cap.has_value()) {
+        check(alpha_at(*square_cap, -1.8, 10.0) > 0,
+              "square cap extends by half the stroke width");
+    }
+
+    libliui::geom::Path corner;
+    corner.move_to(0.0, 0.0);
+    corner.line_to(20.0, 0.0);
+    corner.line_to(20.0, 20.0);
+    libliui::geom::StrokeStyle cap_round;
+    cap_round.width = 4.0;
+    cap_round.cap = libliui::geom::StrokeCap::butt;
+    cap_round.join = libliui::geom::StrokeJoin::bevel;
+    auto bevel_join =
+        libliui::geom::rasterize_stroke(corner, cap_round, 1.0);
+    check(bevel_join.has_value(), "bevel join produces a mask");
+    if (bevel_join.has_value()) {
+        check(alpha_at(*bevel_join, 21.5, -1.5) == 0,
+              "bevel join leaves the outer miter corner empty");
+    }
+    cap_round.join = libliui::geom::StrokeJoin::miter;
+    auto miter_join =
+        libliui::geom::rasterize_stroke(corner, cap_round, 1.0);
+    check(miter_join.has_value(), "miter join produces a mask");
+    if (miter_join.has_value()) {
+        check(alpha_at(*miter_join, 21.5, -1.5) > 0,
+              "miter join fills the outer corner");
+    }
+
+    libliui::geom::Path closed_square;
+    closed_square.move_to(0.0, 0.0);
+    closed_square.line_to(20.0, 0.0);
+    closed_square.line_to(20.0, 20.0);
+    closed_square.line_to(0.0, 20.0);
+    closed_square.close();
+    auto ring_stroke = libliui::geom::rasterize_stroke(
+        closed_square, libliui::geom::StrokeStyle{4.0,
+                                                   libliui::geom::StrokeCap::butt,
+                                                   libliui::geom::StrokeJoin::miter,
+                                                   4.0},
+        1.0);
+    check(ring_stroke.has_value(), "closed contour stroke produces a mask");
+    if (ring_stroke.has_value()) {
+        check(alpha_at(*ring_stroke, 10.0, 10.0) == 0,
+              "closed contour stroke leaves its interior empty");
+        check(alpha_at(*ring_stroke, 0.5, 10.0) > 200,
+              "closed contour stroke covers its edge band");
     }
 
     if (failures != 0) {

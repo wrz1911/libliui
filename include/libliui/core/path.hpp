@@ -123,6 +123,25 @@ private:
     libliui_core_path *handle_ = nullptr;
 };
 
+enum class StrokeCap : std::uint32_t {
+    butt = LIBLIUI_CORE_STROKE_CAP_BUTT,
+    round = LIBLIUI_CORE_STROKE_CAP_ROUND,
+    square = LIBLIUI_CORE_STROKE_CAP_SQUARE
+};
+
+enum class StrokeJoin : std::uint32_t {
+    miter = LIBLIUI_CORE_STROKE_JOIN_MITER,
+    round = LIBLIUI_CORE_STROKE_JOIN_ROUND,
+    bevel = LIBLIUI_CORE_STROKE_JOIN_BEVEL
+};
+
+struct StrokeStyle {
+    float width = 1.0f;
+    StrokeCap cap = StrokeCap::round;
+    StrokeJoin join = StrokeJoin::round;
+    float miter_limit = 4.0f;
+};
+
 // Canvas::fill_path is intentionally a free helper for now; the C++ Canvas
 // wrapper remains header-only and path.hpp is the header that knows both
 // objects without creating a header cycle.
@@ -139,6 +158,20 @@ stroke_path(const Canvas &canvas, const Path &path, Color color,
     return to_expected(libliui_core_canvas_stroke_path(
         canvas.native_handle(), path.native_handle(),
         libliui_color{color.r, color.g, color.b, color.a}, width));
+}
+
+[[nodiscard]] inline std::expected<void, Error>
+stroke_path_style(const Canvas &canvas, const Path &path, Color color,
+                  const StrokeStyle &style) {
+    const libliui_core_stroke_style public_style{
+        sizeof(libliui_core_stroke_style),
+        style.width,
+        static_cast<std::uint32_t>(style.cap),
+        static_cast<std::uint32_t>(style.join),
+        style.miter_limit};
+    return to_expected(libliui_core_canvas_stroke_path_style(
+        canvas.native_handle(), path.native_handle(),
+        libliui_color{color.r, color.g, color.b, color.a}, &public_style));
 }
 
 } // namespace libliui::core

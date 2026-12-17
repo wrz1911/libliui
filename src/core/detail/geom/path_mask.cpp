@@ -134,43 +134,6 @@ namespace libliui::geom {
             return edges;
         }
 
-        std::vector<Edge> stroke_edges(const Prepared &prepared, double scale,
-                                       double raw_x0, double raw_y0) {
-            std::vector<Edge> edges;
-            for (const Contour &contour : prepared.contours) {
-                if (contour.points.size() < 2) {
-                    continue;
-                }
-                const auto add = [&](const Point &a, const Point &b) {
-                    edges.push_back(Edge{a.x * scale - raw_x0,
-                                         a.y * scale - raw_y0,
-                                         b.x * scale - raw_x0,
-                                         b.y * scale - raw_y0});
-                };
-                for (std::size_t i = 0; i + 1 < contour.points.size(); ++i) {
-                    add(contour.points[i], contour.points[i + 1]);
-                }
-                if (contour.closed &&
-                    !(contour.points.front() == contour.points.back())) {
-                    add(contour.points.back(), contour.points.front());
-                }
-            }
-            return edges;
-        }
-
-        double point_segment_distance(double px, double py, const Edge &edge) {
-            const double dx = edge.x1 - edge.x0;
-            const double dy = edge.y1 - edge.y0;
-            const double length2 = dx * dx + dy * dy;
-            if (length2 <= 1.0e-20) {
-                return std::hypot(px - edge.x0, py - edge.y0);
-            }
-            const double t = std::clamp(
-                ((px - edge.x0) * dx + (py - edge.y0) * dy) / length2, 0.0,
-                1.0);
-            return std::hypot(px - (edge.x0 + t * dx),
-                              py - (edge.y0 + t * dy));
-        }
     } // namespace
 
     std::optional<Mask> rasterize_fill(const Path &path, double scale,
@@ -291,47 +254,28 @@ namespace libliui::geom {
     std::optional<Mask> rasterize_stroke(const Path &path, double width,
                                          double scale, const Affine &transform,
                                          double pad_pixels) {
-        if (!std::isfinite(width) || width <= 0.0 ||
+        StrokeStyle style;
+        style.width = width;
+        return rasterize_stroke(path, style, scale, transform, pad_pixels);
+    }
+
+    std::optional<Mask> rasterize_stroke(const Path &path,
+                                         const StrokeStyle &style, double scale,
+                                         const Affine &transform,
+                                         double pad_pixels) {
+        if (!std::isfinite(style.width) || style.width <= 0.0 ||
             !std::isfinite(scale) || scale <= 0.0) {
             return std::nullopt;
         }
-        const Prepared prepared = prepare_transformed(path, scale, transform);
-        const double half_width_logical =
-            width * 0.5 * std::max(transform.max_scale(), 1.0e-6);
-        const double half_width_device = half_width_logical * scale;
-        std::uint32_t mask_width = 0;
-        std::uint32_t mask_height = 0;
-        double raw_x0 = 0.0;
-        double raw_y0 = 0.0;
-        std::optional<Mask> result;
-        if (!make_mask_bounds(prepared, scale, half_width_logical, pad_pixels,
-                              mask_width, mask_height, raw_x0, raw_y0,
-                              result)) {
+        const double effective_scale =
+            scale * std::max(transform.max_scale(), 1.0e-6);
+        const double tolerance =
+            std::max(0.0001, 0.25 / effective_scale);
+        const Path outline = build_stroke_outline(path, style, tolerance);
+        if (outline.empty()) {
             return std::nullopt;
         }
-        const auto edges =
-            stroke_edges(prepared, scale, raw_x0, raw_y0);
-        if (edges.empty()) {
-            return std::nullopt;
-        }
-        for (std::uint32_t y = 0; y < mask_height; ++y) {
-            for (std::uint32_t x = 0; x < mask_width; ++x) {
-                const double px = static_cast<double>(x) + 0.5;
-                const double py = static_cast<double>(y) + 0.5;
-                double nearest = std::numeric_limits<double>::infinity();
-                for (const Edge &edge : edges) {
-                    nearest = std::min(
-                        nearest, point_segment_distance(px, py, edge));
-                }
-                const double coverage =
-                    std::clamp(0.5 + (half_width_device - nearest), 0.0,
-                               1.0);
-                result->alpha[static_cast<std::size_t>(y) * mask_width + x] =
-                    static_cast<std::uint8_t>(
-                        std::lround(coverage * 255.0));
-            }
-        }
-        return result;
+        return rasterize_fill(outline, scale, transform, pad_pixels);
     }
 
 } // namespace libliui::geom

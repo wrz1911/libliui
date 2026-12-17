@@ -15,10 +15,12 @@ namespace libliui::ui {
 
     bool PathMaskCache::Key::operator<(const Key &other) const {
         return std::tie(path, instance, generation, fill_rule, scale, transform,
-                        kind, stroke_width) <
+                        kind, stroke_width, stroke_cap, stroke_join,
+                        miter_limit) <
                std::tie(other.path, other.instance, other.generation,
                         other.fill_rule, other.scale, other.transform,
-                        other.kind, other.stroke_width);
+                        other.kind, other.stroke_width, other.stroke_cap,
+                        other.stroke_join, other.miter_limit);
     }
 
     PathMaskCache::PathMaskCache(gfx::Renderer &renderer)
@@ -48,18 +50,25 @@ namespace libliui::ui {
 
     std::optional<PathMaskTexture> PathMaskCache::get(
         const geom::Path &path, double scale, const geom::Affine &transform) {
-        return get_impl(path, scale, transform, Kind::fill, 0.0);
+        return get_impl(path, scale, transform, Kind::fill, nullptr);
     }
 
     std::optional<PathMaskTexture> PathMaskCache::get_stroke(
-        const geom::Path &path, double width, double scale,
+        const geom::Path &path, const geom::StrokeStyle &style, double scale,
         const geom::Affine &transform) {
-        return get_impl(path, scale, transform, Kind::stroke, width);
+        return get_impl(path, scale, transform, Kind::stroke, &style);
     }
 
     std::optional<PathMaskTexture> PathMaskCache::get_impl(
         const geom::Path &path, double scale, const geom::Affine &transform,
-        Kind kind, double width) {
+        Kind kind, const geom::StrokeStyle *style) {
+        const double stroke_width = style == nullptr ? 0.0 : style->width;
+        const std::uint32_t stroke_cap =
+            style == nullptr ? 0u : static_cast<std::uint32_t>(style->cap);
+        const std::uint32_t stroke_join =
+            style == nullptr ? 0u : static_cast<std::uint32_t>(style->join);
+        const double miter_limit =
+            style == nullptr ? 0.0 : style->miter_limit;
         const Key key{&path,
                       path.instance_id(),
                       path.generation(),
@@ -67,7 +76,10 @@ namespace libliui::ui {
                       scale,
                       transform,
                       kind,
-                      width};
+                      stroke_width,
+                      stroke_cap,
+                      stroke_join,
+                      miter_limit};
         const auto found = entries_.find(key);
         if (found != entries_.end()) {
             return found->second.texture;
@@ -75,7 +87,7 @@ namespace libliui::ui {
         const auto mask =
             kind == Kind::fill
                 ? geom::rasterize_fill(path, scale, transform)
-                : geom::rasterize_stroke(path, width, scale, transform);
+                : geom::rasterize_stroke(path, *style, scale, transform);
         if (!mask.has_value()) {
             return std::nullopt;
         }
