@@ -433,6 +433,8 @@
 - 当前会话模型/思考强度：发送按钮左侧模型按钮支持
   `deepseek-flash`/`deepseek-v4-pro` 与 `none`/`low`/`high`/`max`，设置
   存入 `session_settings` 并随会话切换恢复；
+- 景的三栏布局：无外圈卡片/栏间空隙，1px 细线隔开侧栏、会话和系统栏；
+  栏宽随窗口与全屏缩放，会话列/输入卡分别限制为 880px/912px 并保持居中对齐；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

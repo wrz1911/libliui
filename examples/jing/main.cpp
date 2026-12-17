@@ -61,57 +61,72 @@ using libliui::ui::ThemeColor;
 
 using Entry = jing::Entry;
 
-constexpr float window_width = 1180.0f;
-constexpr float window_height = 760.0f;
-constexpr float outer_margin = 16.0f;
-constexpr float sidebar_width = 208.0f;
-constexpr float right_width = 336.0f;
-constexpr float column_gap = 12.0f;
+// The window is resizable/fullscreen capable; all layout below reads these
+// values so the three columns follow the compositor's current surface size.
+float window_width = 1180.0f;
+float window_height = 760.0f;
+
+float sidebar_width() {
+    return std::clamp(window_width * 0.17f, 220.0f, 280.0f);
+}
+
+float right_width() {
+    return std::clamp(window_width * 0.26f, 320.0f, 440.0f);
+}
 
 Rect sidebar_rect() {
-    return Rect{outer_margin, outer_margin, sidebar_width,
-                window_height - outer_margin * 2.0f};
+    return Rect{0.0f, 0.0f, sidebar_width(), window_height};
 }
 
 Rect center_rect() {
-    const float width = window_width - outer_margin * 2.0f -
-                        sidebar_width - right_width -
-                        column_gap * 2.0f;
-    return Rect{outer_margin + sidebar_width + column_gap, outer_margin,
-                width, window_height - outer_margin * 2.0f};
+    const float left = sidebar_width();
+    const float right = right_width();
+    return Rect{left, 0.0f,
+                std::max(0.0f, window_width - left - right),
+                window_height};
 }
 
 Rect right_rect() {
+    const float width = right_width();
+    return Rect{window_width - width, 0.0f, width, window_height};
+}
+
+constexpr float composer_height = 104.0f;
+constexpr float composer_bottom_margin = 28.0f;
+constexpr float composer_toolbar_height = 34.0f;
+
+Rect input_panel_rect() {
     const Rect center = center_rect();
-    return Rect{center.x + center.width + column_gap, outer_margin,
-                right_width, window_height - outer_margin * 2.0f};
+    const float width = std::max(
+        320.0f, std::min(center.width - 16.0f, 912.0f));
+    return Rect{center.x + (center.width - width) * 0.5f,
+                center.y + center.height - composer_height -
+                    composer_bottom_margin,
+                width, composer_height};
 }
 
 Rect conversation_rect() {
     const Rect center = center_rect();
-    return Rect{center.x + 16.0f, center.y + 70.0f, center.width - 32.0f,
-                center.height - 70.0f - 104.0f};
-}
-
-Rect input_panel_rect() {
-    const Rect center = center_rect();
-    return Rect{center.x + 16.0f,
-                center.y + center.height - 92.0f, center.width - 32.0f,
-                80.0f};
+    const Rect composer = input_panel_rect();
+    const float width = std::max(
+        280.0f, std::min(center.width - 32.0f, 880.0f));
+    const float top = center.y + 84.0f;
+    return Rect{center.x + (center.width - width) * 0.5f, top, width,
+                std::max(120.0f, composer.y - 14.0f - top)};
 }
 
 Rect input_field_rect() {
     const Rect panel = input_panel_rect();
-    return Rect{panel.x + 16.0f, panel.y + 16.0f,
-                panel.width - 16.0f - 16.0f - 88.0f - 8.0f -
-                    180.0f - 8.0f,
-                40.0f};
+    return Rect{panel.x + 12.0f, panel.y + 10.0f,
+                panel.width - 24.0f, 40.0f};
 }
 
 Rect send_button_rect() {
     const Rect panel = input_panel_rect();
-    return Rect{panel.x + panel.width - 100.0f, panel.y + 16.0f, 84.0f,
-                40.0f};
+    return Rect{panel.x + panel.width - 12.0f - 80.0f,
+                panel.y + composer_height - 12.0f -
+                    composer_toolbar_height,
+                80.0f, composer_toolbar_height};
 }
 
 constexpr std::array<std::string_view, 2> kDeepSeekModels{
@@ -123,8 +138,11 @@ constexpr std::array<std::string_view, 4> kReasoningLabels{
 
 Rect model_settings_button_rect() {
     const Rect panel = input_panel_rect();
-    return Rect{panel.x + panel.width - 100.0f - 8.0f - 180.0f,
-                panel.y + 16.0f, 180.0f, 40.0f};
+    const Rect send = send_button_rect();
+    return Rect{send.x - 8.0f - 200.0f,
+                panel.y + composer_height - 12.0f -
+                    composer_toolbar_height,
+                200.0f, composer_toolbar_height};
 }
 
 Rect model_menu_rect() {
@@ -132,7 +150,7 @@ Rect model_menu_rect() {
     const Rect button = model_settings_button_rect();
     const float width = 280.0f;
     const float x = std::clamp(
-        button.x - 100.0f, panel.x, panel.x + panel.width - width);
+        button.x - 30.0f, panel.x, panel.x + panel.width - width);
     return Rect{x, panel.y - 294.0f, width, 286.0f};
 }
 
@@ -155,8 +173,9 @@ Rect sidebar_settings_rect() {
 }
 
 Rect account_panel_rect() {
-    return Rect{(window_width - 540.0f) * 0.5f,
-                (window_height - 320.0f) * 0.5f, 540.0f, 320.0f};
+    const float width = std::min(540.0f, window_width - 32.0f);
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - 320.0f) * 0.5f, width, 320.0f};
 }
 
 Rect account_action_rect() {
@@ -180,7 +199,7 @@ Rect sidebar_new_chat_rect() {
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
     return Rect{sidebar.x + 10.0f, sidebar.y + 164.0f,
-                sidebar.width - 20.0f, sidebar.height - 180.0f};
+                sidebar.width - 20.0f, sidebar.height - 232.0f};
 }
 
 Rect sidebar_session_row_rect(std::size_t index, float scroll) {
@@ -204,8 +223,9 @@ Rect system_action_rect() {
 }
 
 Rect approval_panel_rect() {
-    return Rect{(window_width - 620.0f) * 0.5f,
-                (window_height - 280.0f) * 0.5f, 620.0f, 280.0f};
+    const float width = std::min(620.0f, window_width - 32.0f);
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - 280.0f) * 0.5f, width, 280.0f};
 }
 
 Rect approval_allow_rect() {
@@ -772,6 +792,19 @@ public:
 
     void notify_account_changed() {
         wake_ui();
+    }
+
+    void notify_window_resized(std::uint32_t width,
+                               std::uint32_t height) {
+        if (width > 0 && height > 0) {
+            window_width = static_cast<float>(width);
+            window_height = static_cast<float>(height);
+        }
+        if (input_focused_) {
+            set_input_focus(true);
+        } else {
+            request_frame();
+        }
     }
 
     void set_input_text(std::string text) {
@@ -1583,26 +1616,39 @@ public:
         if (!size) {
             return;
         }
+        window_width = size->width;
+        window_height = size->height;
         libliui::ui::Canvas canvas(base, theme);
         sync_world();
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                           ThemeColor::bg);
-        (void)canvas.fill_gradient({0.0f, 0.0f, size->width, 190.0f},
-                                    0.0f, ThemeColor::surface,
-                                    ThemeColor::bg);
         const Rect sidebar = sidebar_rect();
         const Rect center = center_rect();
         const Rect right = right_rect();
-        (void)canvas.fill(sidebar, 22.0f, ThemeColor::surface);
-        (void)canvas.stroke(sidebar, 22.0f, 1.0f, ThemeColor::border);
-        (void)canvas.fill(center, 22.0f, ThemeColor::surface);
-        (void)canvas.stroke(center, 22.0f, 1.0f, ThemeColor::border);
-        (void)canvas.fill(right, 22.0f, ThemeColor::surface);
-        (void)canvas.stroke(right, 22.0f, 1.0f, ThemeColor::border);
+        (void)canvas.fill(center, 0.0f, ThemeColor::surface);
+        (void)canvas.fill(right, 0.0f, ThemeColor::surface);
+        (void)canvas.fill(
+            Rect{sidebar.x + sidebar.width - 1.0f, 0.0f, 1.0f,
+                 window_height},
+            0.0f, ThemeColor::line);
+        (void)canvas.fill(
+            Rect{right.x - 1.0f, 0.0f, 1.0f, window_height}, 0.0f,
+            ThemeColor::line);
+        (void)canvas.fill(
+            Rect{center.x, center.y + 72.0f, center.width, 1.0f}, 0.0f,
+            ThemeColor::line);
+        (void)canvas.fill(
+            Rect{sidebar.x + 14.0f, sidebar.y + 72.0f,
+                 sidebar.width - 28.0f, 1.0f},
+            0.0f, ThemeColor::line);
+        (void)canvas.fill(
+            Rect{right.x + 14.0f, right.y + 72.0f, right.width - 28.0f,
+                 1.0f},
+            0.0f, ThemeColor::line);
 
-        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 48.0f,
+        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 42.0f,
                                "景", TextRole::display, ThemeColor::text);
-        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 70.0f,
+        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 60.0f,
                                "实现愿望的窗口", TextRole::caption,
                                ThemeColor::text_dim);
         libliui::ui::ButtonDesc new_chat;
@@ -1639,9 +1685,7 @@ public:
             const bool selected =
                 session_store && summary.id == session_store->current_id();
             if (selected) {
-                (void)canvas.fill(row, 12.0f, ThemeColor::elevated);
-                (void)canvas.stroke(row, 12.0f, 1.0f,
-                                    ThemeColor::accent);
+                (void)canvas.fill(row, 8.0f, ThemeColor::fill);
             }
             const Rect icon{row.x + 10.0f, row.y + 13.0f, 30.0f, 30.0f};
             (void)canvas.fill(icon, 15.0f, selected
@@ -1729,8 +1773,8 @@ public:
                           current_session);
 
         const Rect panel = input_panel_rect();
-        (void)canvas.fill(panel, 20.0f, ThemeColor::elevated);
-        (void)canvas.stroke(panel, 20.0f, 1.0f, ThemeColor::border);
+        (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
+        (void)canvas.stroke(panel, 16.0f, 1.0f, ThemeColor::line);
         libliui::ui::TextFieldDesc field;
         field.value = input_;
         field.placeholder = "说出你的愿望…";
@@ -1752,7 +1796,7 @@ public:
         model_button.kind = libliui::ui::ButtonKind::secondary;
         model_button.state = busy_ ? libliui::ui::ButtonState::disabled
                                    : libliui::ui::ButtonState::none;
-        model_button.height = 40.0f;
+        model_button.height = composer_toolbar_height;
         (void)libliui::ui::draw_button(canvas, model_settings_button_rect(),
                                        model_button);
         libliui::ui::ButtonDesc send;
@@ -1761,14 +1805,14 @@ public:
         send.state = (busy_ || !has_non_space(input_))
                          ? libliui::ui::ButtonState::disabled
                          : libliui::ui::ButtonState::none;
-        send.height = 40.0f;
+        send.height = composer_toolbar_height;
         (void)libliui::ui::draw_button(canvas, send_button_rect(), send);
         const std::string footer =
             session_store && session_store->has_older_entries()
                 ? "PageUp 加载更早 · Enter 发送 · 工具调用由你确认"
                 : "Enter 发送 · 工具调用由你确认";
-        (void)canvas.draw_text(panel.x + 16.0f,
-                               panel.y + panel.height - 13.0f, footer,
+        (void)canvas.draw_text(panel.x + 4.0f,
+                               panel.y + panel.height + 18.0f, footer,
                                TextRole::caption, ThemeColor::text_dim);
 
         (void)canvas.draw_text(right.x + 18.0f, right.y + 42.0f, "系统",
@@ -2525,6 +2569,7 @@ int main(int argc, char **argv) {
     std::string unix_socket;
     std::string screenshot_path;
     bool atspi_requested = false;
+    bool fullscreen_requested = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -2558,6 +2603,10 @@ int main(int argc, char **argv) {
             atspi_requested = true;
             continue;
         }
+        if (argument == "--fullscreen") {
+            fullscreen_requested = true;
+            continue;
+        }
         if (argument == "--unix-socket" && i + 1 < argc) {
             unix_socket = std::string(argv[++i]);
             continue;
@@ -2571,7 +2620,8 @@ int main(int argc, char **argv) {
                          "usage: %s [--quit-after-ms N] [--wish TEXT] "
                          "[--model NAME] [--endpoint URL] "
                          "[--agency SOCKET] [--atspi] "
-                         "[--unix-socket PATH] [--screenshot PATH]\n",
+                         "[--fullscreen] [--unix-socket PATH] "
+                         "[--screenshot PATH]\n",
                          argv[0]);
             return 0;
         }
@@ -2912,7 +2962,10 @@ int main(int argc, char **argv) {
             [&](const libliui::core::PasteEvent &event) {
                 app.handle_paste(event.text);
             },
-        .state = {},
+        .state =
+            [&app](const libliui::core::WindowState &state) {
+                app.notify_window_resized(state.width, state.height);
+            },
     };
     auto created = libliui::core::Window::create(
         *application,
@@ -2931,8 +2984,10 @@ int main(int argc, char **argv) {
     (void)window->set_app_id("libliui-jing");
     (void)window->set_decoration_mode(
         libliui::core::DecorationMode::server_side);
-    (void)window->set_min_size(static_cast<std::uint32_t>(window_width),
-                               static_cast<std::uint32_t>(window_height));
+    (void)window->set_min_size(900u, 560u);
+    if (fullscreen_requested) {
+        (void)window->set_fullscreen(true);
+    }
     (void)window->request_frame();
     if (!agency_socket.empty() || atspi_requested) {
         if (!app.attach_agency(agency_socket, atspi_requested)) {
