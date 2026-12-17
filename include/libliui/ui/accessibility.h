@@ -113,6 +113,18 @@ libliui_ui_a11y_take_activation_requests(libliui_ui_a11y *bridge,
                                          libliui_ui_a11y_activation_fn callback,
                                          void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_ui_a11y_value_fn)(
+    void *userdata, uint64_t node_id, double normalized_value);
+
+/*
+ * Drains queued AT-SPI Value requests. normalized_value is 0..1;
+ * the application maps it to the node's numeric_min..numeric_max.
+ */
+LIBLIUI_UI_API void
+libliui_ui_a11y_take_value_requests(libliui_ui_a11y *bridge,
+                                    libliui_ui_a11y_value_fn callback,
+                                    void *userdata);
+
 #ifdef __cplusplus
 }
 #endif

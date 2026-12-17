@@ -848,3 +848,12 @@ libliui_core_canvas_draw_icon
   node id，并在调用线程逐个回调；回调不得重入 bridge；
 - C++26 `AccessibilityBridge::take_activation_requests` 提供 std::function
   封装；Value/Text 请求仍由内部 bridge 排队，公开消费后续。
+
+## 21. 无障碍 Value 请求消费（0.1.0 新增）
+
+- `libliui_ui_a11y_take_value_requests` 取出队列中的 AT-SPI Value 请求，
+  以 node id + 0..1 normalized value 逐个回调；调用方映射到节点的
+  numeric_min..numeric_max；
+- C++26 `AccessibilityBridge::take_value_requests` 封装；
+- App 将 slider id 400 映射为分栏比例，将时间字段 id 130..134 映射为
+  年月日时分并重排；Text/TextSelection 请求公开消费后续。

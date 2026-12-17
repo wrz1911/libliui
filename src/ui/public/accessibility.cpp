@@ -252,3 +252,17 @@ libliui_ui_a11y_take_activation_requests(
         callback(userdata, id);
     }
 }
+
+extern "C" void
+libliui_ui_a11y_take_value_requests(
+    libliui_ui_a11y *bridge, libliui_ui_a11y_value_fn callback,
+    void *userdata) {
+    if (bridge == nullptr || callback == nullptr) {
+        return;
+    }
+    const std::vector<libliui::ui::a11y::ValueRequest> requests =
+        bridge->bridge.take_value_requests();
+    for (const auto &request : requests) {
+        callback(userdata, request.id, request.value);
+    }
+}

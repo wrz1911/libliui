@@ -171,3 +171,4 @@ libliui_ui_a11y_start
 libliui_ui_a11y_stop
 libliui_ui_a11y_update
 libliui_ui_a11y_take_activation_requests
+libliui_ui_a11y_take_value_requests

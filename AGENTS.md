@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：公开无障碍 Value 请求：`take_value_requests` 回调提供
+  node id + normalized value；C++ 封装；App 路由 slider 400 分栏、时间字段
+  130..134；Text 请求后续。
 - 2026-12-17：公开无障碍 DoAction 请求：`take_activation_requests` 回调
   取出队列；C++ `AccessibilityBridge` 封装；奇门 App 将按钮/宫位/焦点 id
   路由到现有动作；Value/Text 请求公开消费后续。

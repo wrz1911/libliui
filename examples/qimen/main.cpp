@@ -996,6 +996,15 @@ void publish_a11y(const AppState &state,
         std::to_string(state.options.time.day),
         std::to_string(state.options.time.hour),
         std::to_string(state.options.time.minute)};
+    const std::array<double, 5> field_current{
+        static_cast<double>(state.options.time.year),
+        static_cast<double>(state.options.time.month),
+        static_cast<double>(state.options.time.day),
+        static_cast<double>(state.options.time.hour),
+        static_cast<double>(state.options.time.minute)};
+    const std::array<double, 5> field_min{1900.0, 1.0, 1.0, 0.0, 0.0};
+    const std::array<double, 5> field_max{2200.0, 12.0, 31.0, 23.0,
+                                         59.0};
     float field_x = time_picker_rect.x;
     for (std::size_t i = 0; i < field_names.size(); ++i) {
         const float field_width = i == 0 ? 84.0f : 64.0f;
@@ -1007,7 +1016,8 @@ void publish_a11y(const AppState &state,
                  time_picker_rect.height},
             LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
                 (focused ? LIBLIUI_UI_A11Y_FLAG_FOCUSED : 0u),
-            field_values[i]);
+            field_values[i], true, field_current[i], field_min[i],
+            field_max[i], 1.0);
         field_x += field_width + 8.0f;
     }
     const Rect main = main_rect(window_width, window_height);
@@ -1078,6 +1088,54 @@ void activate_a11y_node(AppState &state, std::uint64_t id,
         state.begin_animation();
     } else if (id == 400) {
         state.focus = AppState::FocusTarget::splitter;
+    }
+    if (window) {
+        (void)window->request_frame();
+    }
+}
+
+void activate_a11y_value(AppState &state, std::uint64_t id,
+                         double normalized_value,
+                         const std::optional<libliui::core::Window> &window) {
+    const double value = std::clamp(normalized_value, 0.0, 1.0);
+    if (id == 400) {
+        state.ratio = 0.1 + value * 0.8;
+        state.persist_settings();
+    } else if (id >= 130 && id < 135) {
+        constexpr std::array<double, 5> minimum{1900.0, 1.0, 1.0, 0.0,
+                                                0.0};
+        constexpr std::array<double, 5> maximum{2200.0, 12.0, 31.0,
+                                                23.0, 59.0};
+        const std::size_t field = static_cast<std::size_t>(id - 130);
+        const int adjusted = static_cast<int>(std::lround(
+            minimum[field] + value * (maximum[field] - minimum[field])));
+        qimen::CivilTime &time = state.options.time;
+        switch (field) {
+        case 0:
+            time.year = adjusted;
+            break;
+        case 1:
+            time.month = adjusted;
+            break;
+        case 2:
+            time.day = adjusted;
+            break;
+        case 3:
+            time.hour = adjusted;
+            break;
+        case 4:
+            time.minute = adjusted;
+            break;
+        default:
+            break;
+        }
+        const auto last = std::chrono::year_month_day_last{
+            std::chrono::year{time.year},
+            std::chrono::month_day_last{
+                std::chrono::month{unsigned(time.month)}}};
+        time.day = std::clamp(time.day, 1, int(unsigned(last.day())));
+        time.second = 0;
+        (void)state.rebuild();
     }
     if (window) {
         (void)window->request_frame();
@@ -2722,6 +2780,10 @@ int main(int argc, char **argv) {
                     a11y->take_activation_requests(
                         [&](std::uint64_t id) {
                             activate_a11y_node(state, id, window);
+                        });
+                    a11y->take_value_requests(
+                        [&](std::uint64_t id, double value) {
+                            activate_a11y_value(state, id, value, window);
                         });
                 }
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);

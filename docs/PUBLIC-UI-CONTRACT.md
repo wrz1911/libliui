@@ -13,7 +13,7 @@
 - 公开 API 提供少量**无状态几何/命中辅助**（Splitter、List、
   DocumentTable、DateTimePicker、文本/文档位置与选择），结果由调用方保存；
 - `libliui_ui_a11y_*` 提供可选的**扁平无障碍节点快照桥接**（应用提供
-  节点/角色/名称/矩形/状态，库负责 AT-SPI 节点发布，并可经回调取出 DoAction 节点 id）；它不
+  节点/角色/名称/矩形/状态，库负责 AT-SPI 节点发布，并可经回调取出 DoAction 节点 id 与 normalized Value 请求）；它不
   接管应用焦点、键盘或控件状态，也不替代应用层交互模型。
 - 公开 API 不安装内部 AT-SPI bridge；`libliui_ui_internal` 与
   `libliui_ui_atspi` 是不安装、不导出的内部目标。

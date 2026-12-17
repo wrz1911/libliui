@@ -67,6 +67,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   F1 显示快捷键帮助面板；
   App 通过公开无障碍桥发布窗口/工具栏/时间/九宫/分栏/摘要节点；
   AT-SPI DoAction 回调可路由按钮/宫位/焦点；
+  AT-SPI Value 请求可调整分栏与时间字段；
 - 历史/设置：历史保存当前选项到 `$XDG_DATA_HOME/libliui-qimen/history.json`，
   读取最近一条；主题、分栏比例及最后一次时间/盘型/局数保存到
   `$XDG_CONFIG_HOME/libliui-qimen/settings.json`；JSON 写入使用临时文件

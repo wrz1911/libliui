@@ -132,11 +132,13 @@ header libliui/ui/accessibility.h
   typedef libliui_ui_a11y_node = struct libliui_ui_a11y_node
   typedef libliui_ui_a11y_node_flags = enum libliui_ui_a11y_node_flags
   typedef libliui_ui_a11y_role = enum libliui_ui_a11y_role
+  typedef libliui_ui_a11y_value_fn = void (*)(void *, uint64_t, double)
   function libliui_ui_a11y_create : libliui_result (const libliui_ui_a11y_desc *, libliui_ui_a11y **)
   function libliui_ui_a11y_destroy : void (libliui_ui_a11y *)
   function libliui_ui_a11y_start : libliui_result (libliui_ui_a11y *)
   function libliui_ui_a11y_stop : void (libliui_ui_a11y *)
   function libliui_ui_a11y_take_activation_requests : void (libliui_ui_a11y *, libliui_ui_a11y_activation_fn, void *)
+  function libliui_ui_a11y_take_value_requests : void (libliui_ui_a11y *, libliui_ui_a11y_value_fn, void *)
   function libliui_ui_a11y_update : libliui_result (libliui_ui_a11y *, const libliui_ui_a11y_node *, uint32_t)
 header libliui/ui/accordion.h
   enum libliui_ui_accordion_section_flag underlying=unsigned int size=4 align=4

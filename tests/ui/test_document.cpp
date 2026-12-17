@@ -317,6 +317,14 @@ int a11y_failures() {
         },
         &activation_count);
     check(activation_count == 0, "a11y bridge has no synthetic actions");
+    int value_count = 0;
+    libliui_ui_a11y_take_value_requests(
+        bridge,
+        [](void *userdata, std::uint64_t, double) {
+            ++*static_cast<int *>(userdata);
+        },
+        &value_count);
+    check(value_count == 0, "a11y bridge has no synthetic values");
     libliui_ui_a11y_stop(bridge);
     libliui_ui_a11y_destroy(bridge);
     const auto cpp = libliui::ui::AccessibilityBridge::create("test");
