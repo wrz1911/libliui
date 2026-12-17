@@ -65,9 +65,9 @@
   CTest `acceptance.agency_render`；
 - 仍未实现：内置 PNG/BGRA 编码与离屏挂接、多客户端 UDS server、UI 事件循环集成；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
-  可置于已有 Layer 内，但路径裁剪不可嵌套；Renderer 延迟释放被 Layer 拥有且
+  可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏
-  测试覆盖三角形裁剪、旧 `fill_rect` 与 Layer 内裁剪；
+  测试覆盖嵌套路径裁剪交集、旧 `fill_rect` 与 Layer 内裁剪；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
   miter/round/bevel joins）经缓存式 CPU 掩码接入现有 GPU 图像管线；Canvas

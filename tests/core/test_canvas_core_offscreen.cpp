@@ -202,9 +202,11 @@ int main() {
             check(libliui_core_canvas_push_clip_path(&canvas, clip_triangle) ==
                       LIBLIUI_RESULT_OK,
                   "path clip can be pushed");
-            check(libliui_core_canvas_push_clip_path(&canvas, clip_triangle) ==
-                      LIBLIUI_RESULT_INVALID_STATE,
-                  "nested path clip is rejected");
+            libliui_core_path *inner_clip = make_rect(40.0f, 20.0f, 40.0f, 60.0f);
+            check(inner_clip != nullptr &&
+                      libliui_core_canvas_push_clip_path(&canvas, inner_clip) ==
+                          LIBLIUI_RESULT_OK,
+                  "nested path clip can be pushed");
             check(libliui_core_canvas_fill_rect(
                       &canvas, libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
                       libliui_color{0.0f, 0.0f, 1.0f, 1.0f}, 0.0f) ==
@@ -212,13 +214,23 @@ int main() {
                   "clipped legacy fill succeeds");
             check(libliui_core_canvas_pop_clip_path(&canvas) ==
                       LIBLIUI_RESULT_OK,
-                  "path clip can be popped");
+                  "inner path clip can be popped");
+            check(libliui_core_canvas_pop_clip_path(&canvas) ==
+                      LIBLIUI_RESULT_OK,
+                  "outer path clip can be popped");
+            if (inner_clip != nullptr) {
+                libliui_core_path_destroy(inner_clip);
+            }
         });
-        const auto clip_inside = pixel_at(clip_image, 60, 40);
+        const auto clip_inside = pixel_at(clip_image, 60, 50);
+        const auto clip_outer_only = pixel_at(clip_image, 25, 30);
         const auto clip_outside = pixel_at(clip_image, 110, 110);
         check(near(clip_inside.b, 255) && near(clip_inside.r, 0) &&
                   clip_inside.a >= 250,
-              "path clip keeps drawing inside the path");
+              "nested path clips intersect inside both paths");
+        check(near(clip_outer_only.r, 255) && near(clip_outer_only.b, 0) &&
+                  clip_outer_only.a >= 250,
+              "nested path clip keeps outer-only pixels");
         check(near(clip_outside.r, 255) && near(clip_outside.b, 0) &&
                   clip_outside.a >= 250,
               "path clip removes drawing outside the path");

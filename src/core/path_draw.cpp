@@ -454,9 +454,6 @@ libliui_core_canvas_push_clip_path(libliui_core_canvas *canvas,
     if (!canvas_ready(canvas) || path == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (canvas->path_clip_layer != nullptr) {
-        return LIBLIUI_RESULT_INVALID_STATE;
-    }
     libliui_core_layer *layer = nullptr;
     libliui_result result = libliui_core_layer_create(canvas, &layer);
     if (result != LIBLIUI_RESULT_OK || layer == nullptr) {
@@ -471,20 +468,20 @@ libliui_core_canvas_push_clip_path(libliui_core_canvas *canvas,
         libliui_core_layer_destroy(layer);
         return result;
     }
-    canvas->path_clip_layer = layer;
+    canvas->path_clip_layers.push_back(layer);
     return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result
 libliui_core_canvas_pop_clip_path(libliui_core_canvas *canvas) {
-    if (!canvas_ready(canvas) || canvas->path_clip_layer == nullptr ||
-        canvas->active_layer != canvas->path_clip_layer) {
+    if (!canvas_ready(canvas) || canvas->path_clip_layers.empty() ||
+        canvas->active_layer != canvas->path_clip_layers.back()) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
-    libliui_core_layer *layer = canvas->path_clip_layer;
+    libliui_core_layer *layer = canvas->path_clip_layers.back();
     const libliui_result result = libliui_core_canvas_end_layer(canvas);
     if (result == LIBLIUI_RESULT_OK) {
-        canvas->path_clip_layer = nullptr;
+        canvas->path_clip_layers.pop_back();
         libliui_core_layer_destroy(layer);
     }
     return result;

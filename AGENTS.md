@@ -46,6 +46,15 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 嵌套路径裁剪（Round 43）
+
+- Canvas `path_clip_layer` 单指针改为 `path_clip_layers` 栈；push_clip_path 可在
+  已有路径裁剪内再 push（临时 Layer 嵌套），pop_clip_path 只允许当前 active_layer
+  是栈顶裁剪层，否则 invalid state。
+- 离屏测试更新：outer triangle clip + inner rect clip，验证交集内蓝、仅外层内红、
+  外层外红；两层按内到外成功 pop；原 Layer 内裁剪、Material Paint 组合测试保持。
+- 文档、决策 B-359；公开 ABI 无变化；全量 dev 50/50 通过。
+
 ## 2026-12-17 组合限制放宽（Round 42）
 
 - 移除 Material Paint 临时层不能进入已有 Layer 的检查；移除路径裁剪不能进入

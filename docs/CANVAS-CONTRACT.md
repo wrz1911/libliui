@@ -48,8 +48,8 @@
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
   路径裁剪 v0：`libliui_core_canvas_push_clip_path` / `pop_clip_path`（C++26
   `push_clip_path` / `pop_clip_path`），用临时全画布 Layer + Path mask；可放在
-  已有 Layer 内，但路径裁剪本身仍不可嵌套，必须成对调用，且 pop 时当前活跃层
-  必须是该路径裁剪层；
+  已有 Layer 内，也支持路径裁剪嵌套；必须成对调用，且 pop 时当前活跃层必须是
+  栈顶的路径裁剪层；
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
 - Material v0：公开 `libliui_core_material` / C++ `Material`，由活动 Canvas 创建
   自定义 SPIR-V fragment shader（固定全屏顶点阶段、`textures[nonuniformEXT(
@@ -71,7 +71,8 @@
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
-  clip 恢复与嵌套 Layer；离屏测试覆盖嵌套子层 Material filter 的 job 顺序；
+  clip 恢复与嵌套 Layer；离屏测试覆盖嵌套路径裁剪交集、嵌套子层 Material filter
+  的 job 顺序；
   `core.text_object` 覆盖 Text 对象创建、校验和
   路径裁剪内外像素；离屏测试同时覆盖 Layer/临时 Layer 纹理的延迟释放；
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收

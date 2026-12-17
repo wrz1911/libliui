@@ -164,9 +164,10 @@ libliui_core_canvas_stroke_path_paint(libliui_core_canvas *canvas,
 
 /*
  * Path clip v0: clips subsequent drawing to the path's fill shape until
- * pop_clip_path. It uses one temporary full-canvas Layer + Path mask; only one
- * path clip may be active, it cannot be nested inside a Layer or another path
- * clip, and every push must be matched by a pop. The Path is copied at push.
+ * pop_clip_path. Each push creates a temporary full-canvas Layer + Path mask;
+ * clips may be nested and may be placed inside an existing Layer. pop must
+ * target the current innermost clip (its Layer must be the active Canvas
+ * layer); every push must be matched by a pop. The Path is copied at push.
  */
 LIBLIUI_API libliui_result
 libliui_core_canvas_push_clip_path(libliui_core_canvas *canvas,
