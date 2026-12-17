@@ -1,0 +1,41 @@
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "qimen/engine/chart_data_factory.h"
+
+namespace qimen_app {
+
+struct StoragePaths {
+    std::filesystem::path history;
+    std::filesystem::path settings;
+};
+
+struct HistoryEntry {
+    std::string title;
+    std::string created_at;
+    std::string note;
+    bool favorite = false;
+    qimen::ChartDataOptions options;
+};
+
+struct Settings {
+    bool dark = true;
+    float splitter_ratio = 0.64f;
+};
+
+StoragePaths default_paths();
+
+std::vector<HistoryEntry> load_history(const std::filesystem::path &path);
+bool save_history(const std::filesystem::path &path,
+                  const std::vector<HistoryEntry> &entries);
+
+std::optional<Settings> load_settings(const std::filesystem::path &path);
+bool save_settings(const std::filesystem::path &path, const Settings &settings);
+
+std::string current_timestamp();
+
+} // namespace qimen_app

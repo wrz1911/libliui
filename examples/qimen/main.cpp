@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
+#include <filesystem>
 #include <initializer_list>
 #include <optional>
 #include <span>
@@ -26,6 +27,7 @@
 #include "libliui/ui/theme.hpp"
 
 #include "qimen/engine/chart_data_factory.h"
+#include "storage.hpp"
 
 namespace {
 
@@ -56,6 +58,9 @@ constexpr Rect time_prev_day{176.0f, 90.0f, 66.0f, 32.0f};
 constexpr Rect time_next_day{250.0f, 90.0f, 66.0f, 32.0f};
 constexpr Rect pan_button{348.0f, 90.0f, 156.0f, 32.0f};
 constexpr Rect ju_button{512.0f, 90.0f, 150.0f, 32.0f};
+constexpr Rect save_button{680.0f, 90.0f, 74.0f, 32.0f};
+constexpr Rect load_button{762.0f, 90.0f, 74.0f, 32.0f};
+constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
 
 Rect main_rect(float width, float height) {
     return Rect{28.0f, 136.0f, width - 56.0f, height - 164.0f};
@@ -109,7 +114,12 @@ struct AppState {
     float ratio = 0.64f;
     bool dragging = false;
     bool hover = false;
+    bool dark = true;
     unsigned frame_count = 0;
+    std::filesystem::path history_path;
+    std::filesystem::path settings_path;
+    std::vector<qimen_app::HistoryEntry> history;
+    std::string status;
 
     qimen::PanType pan_type() const { return pan_types[pan_index]; }
 
@@ -162,6 +172,66 @@ struct AppState {
         value.ratio = ratio;
         value.thickness = 8.0f;
         return value;
+    }
+
+    void load_storage() {
+        const qimen_app::StoragePaths paths = qimen_app::default_paths();
+        history_path = paths.history;
+        settings_path = paths.settings;
+        if (const auto settings = qimen_app::load_settings(settings_path)) {
+            dark = settings->dark;
+            ratio = settings->splitter_ratio;
+        }
+        history = qimen_app::load_history(history_path);
+    }
+
+    void persist_settings() {
+        if (settings_path.empty()) {
+            return;
+        }
+        (void)qimen_app::save_settings(
+            settings_path, qimen_app::Settings{dark, ratio});
+    }
+
+    void save_history_entry() {
+        if (history_path.empty()) {
+            return;
+        }
+        qimen_app::HistoryEntry entry;
+        entry.title = chart ? chart->solar_text : "奇门";
+        entry.created_at = qimen_app::current_timestamp();
+        entry.options = options;
+        history.push_back(std::move(entry));
+        if (history.size() > 50) {
+            history.erase(history.begin(),
+                          history.begin() +
+                              static_cast<std::ptrdiff_t>(history.size() - 50));
+        }
+        status = qimen_app::save_history(history_path, history)
+                     ? "已保存历史"
+                     : "保存历史失败";
+    }
+
+    void load_history_entry() {
+        if (history.empty()) {
+            status = "没有历史记录";
+            return;
+        }
+        options = history.back().options;
+        pan_index =
+            qimen::pan_type_value(options.pan_type) - 1;
+        if (pan_index < 0 || pan_index >= int(pan_types.size())) {
+            pan_index = 0;
+        }
+        if (options.custom_ju > 0) {
+            const bool yin =
+                options.custom_ju_yinyang &&
+                *options.custom_ju_yinyang == "阴";
+            ju_index = (yin ? 9 : 0) + options.custom_ju;
+        } else {
+            ju_index = 0;
+        }
+        status = rebuild() ? "已载入最近历史" : "载入历史失败";
     }
 };
 
@@ -497,10 +567,16 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
                    std::to_string(ju) + "局";
     }
     button(ju_button, ju_label);
+    button(save_button, "保存");
+    button(load_button, "载入");
+    button(theme_button, state.dark ? "主题：暗" : "主题：亮");
     if (!state.error.empty()) {
-        (void)canvas.draw_text(680.0f, 112.0f,
+        (void)canvas.draw_text(680.0f, 130.0f,
                                "排盘失败：" + state.error,
                                TextRole::caption, ThemeColor::danger);
+    } else if (!state.status.empty()) {
+        (void)canvas.draw_text(680.0f, 130.0f, state.status,
+                               TextRole::caption, ThemeColor::text_dim);
     }
 }
 
@@ -561,6 +637,13 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             state.cycle_pan();
         } else if (contains(ju_button, event.x, event.y)) {
             state.cycle_ju();
+        } else if (contains(save_button, event.x, event.y)) {
+            state.save_history_entry();
+        } else if (contains(load_button, event.x, event.y)) {
+            state.load_history_entry();
+        } else if (contains(theme_button, event.x, event.y)) {
+            state.dark = !state.dark;
+            state.persist_settings();
         } else {
             const auto geometry =
                 libliui::ui::splitter_layout(state.splitter(), main);
@@ -584,7 +667,10 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             }
         }
     } else if (event.type == PointerEventType::release) {
-        state.dragging = false;
+        if (state.dragging) {
+            state.dragging = false;
+            state.persist_settings();
+        }
     } else if (event.type == PointerEventType::move) {
         if (state.dragging) {
             const auto next = libliui::ui::splitter_drag_ratio(
@@ -624,6 +710,7 @@ int main(int argc, char **argv) {
     }
 
     AppState state;
+    state.load_storage();
     state.options.time = qimen::CivilTime{
         .year = 2026, .month = 9, .day = 23, .hour = 0, .minute = 6,
         .second = 0};
@@ -639,8 +726,9 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "application_create failed\n");
         return 1;
     }
-    auto theme = Theme::create(libliui::ui::ThemeKind::dark);
-    if (!theme) {
+    auto dark_theme = Theme::create(libliui::ui::ThemeKind::dark);
+    auto light_theme = Theme::create(libliui::ui::ThemeKind::light);
+    if (!dark_theme || !light_theme) {
         std::fprintf(stderr, "theme_create failed\n");
         return 1;
     }
@@ -650,7 +738,7 @@ int main(int argc, char **argv) {
         .frame =
             [&](Canvas &canvas) {
                 ++state.frame_count;
-                draw(canvas, *theme, state);
+                draw(canvas, state.dark ? *dark_theme : *light_theme, state);
             },
         .close = {},
         .pointer =
@@ -704,6 +792,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "application_run failed\n");
         return 1;
     }
+    state.persist_settings();
     std::fprintf(stderr, "rendered %u frame(s)\n", state.frame_count);
     if (state.frame_count == 0) {
         std::fprintf(stderr, "qimen slice rendered no frames\n");

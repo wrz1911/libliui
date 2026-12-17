@@ -1578,13 +1578,24 @@ endif()
 
 if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
     find_package(qimen CONFIG REQUIRED)
-    add_executable(libliui_qimen_native_slice examples/qimen/main.cpp)
+    find_package(nlohmann_json CONFIG REQUIRED)
+    add_executable(libliui_qimen_native_slice
+        examples/qimen/main.cpp
+        examples/qimen/storage.cpp)
     target_link_libraries(libliui_qimen_native_slice PRIVATE
-        libliui_ui libliui_core Qimen::Core Threads::Threads)
+        libliui_ui libliui_core Qimen::Core
+        nlohmann_json::nlohmann_json Threads::Threads)
     target_compile_options(libliui_qimen_native_slice PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers
         -Wno-keyword-macro)
+    add_executable(libliui_qimen_storage_test
+        examples/qimen/storage_test.cpp
+        examples/qimen/storage.cpp)
+    target_link_libraries(libliui_qimen_storage_test PRIVATE
+        Qimen::Core nlohmann_json::nlohmann_json)
+    add_test(NAME qimen.storage COMMAND libliui_qimen_storage_test)
+    set_tests_properties(qimen.storage PROPERTIES TIMEOUT 15)
 endif()
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui)

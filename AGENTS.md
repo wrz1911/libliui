@@ -1083,6 +1083,12 @@
 - 2026-12-17：奇门切片宫位联动：九宫格 pointer 命中选择、选中宫位高亮、
   右侧 Document 宫位详情与盘型标题联动；布局 geometry 与点击判定共用
   palace_grid；KWin 渲染通过。
+- 2026-12-17：奇门切片持久化第一批：App 层
+  `examples/qimen/storage.{hpp,cpp}` 使用 nlohmann_json；历史
+  `$XDG_DATA_HOME/libliui-qimen/history.json` 保存当前时间/盘型/局数并载入
+  最近一条；`$XDG_CONFIG_HOME/libliui-qimen/settings.json` 保存主题与
+  Splitter 比例；临时文件+rename 写入，JSON 损坏/无效值安全回退；新增
+  `qimen.storage` 测试（可选 qimen 构建）。
 - 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
   horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
   拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。

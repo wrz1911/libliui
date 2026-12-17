@@ -7,6 +7,7 @@ libqimen 的 `ChartData` 与 libliui 公开 core/UI API 的组合是否足够。
 
 - `libqimen` 独立包，提供 `Qimen::Core`；
 - `tyme` CMake 包（由 libqimen 的配置依赖）；
+- `nlohmann_json` CMake 包，仅用于 App 层历史/设置 JSON；
 - 不链接 Qt、Qt Widgets 或任何 Qt 兼容层；
 - 该示例默认不构建，只在显式打开 `LIBLIUI_BUILD_QIMEN_EXAMPLE` 时加入。
 
@@ -58,6 +59,10 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 主区 `Splitter`：公开 layout 几何 + 主题化 handle；
 - 应用层用 `Window::Callbacks::pointer` 实现 handle 拖动，调用
   `hit_splitter`/`splitter_drag_ratio`；Escape 退出；
+- 历史/设置：保存当前选项到 `$XDG_DATA_HOME/libliui-qimen/history.json`，
+  读取最近一条；主题与分栏比例保存到
+  `$XDG_CONFIG_HOME/libliui-qimen/settings.json`；JSON 写入使用临时文件
+  后 rename；
 - 只使用公开 `libliui_core`/`libliui_ui` C++26 封装，不包含内部 UI。
 
 ## 再次暴露出的真实缺口
