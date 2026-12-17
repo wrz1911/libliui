@@ -768,3 +768,17 @@ libliui_core_canvas_draw_icon
   text dim，focus/drag=accent）；不绘制两栏内容、不接收事件，不实现
   键盘调整或 AT-SPI；C++26 封装提供 `SplitterDesc/SplitterGeometry` 与
   `layout/draw/hit`。
+
+## 13. 富文本文档表格（0.1.0 新增）
+
+- `libliui_ui_document_table_desc` 以 `struct_size` 版本化，`cells` 是
+  row-major 的 `libliui_ui_document_desc` 数组；列宽显式给出，行高取各单元
+  文档按列宽折行后的最大高度 + `pad_y*2`，最小 24 逻辑像素；
+- `cell_flags` 可选，仅支持 selected 位；`cell_links`/`cell_link_lengths`
+  必须同时提供，整格链接优先于 run 内链接；不提供跨行/跨列、排序、编辑、
+  滚动或选择事件；
+- `measure`/`draw`/`link_at` 为 draw-only；`draw` 只画 selected 的 HOVER
+  底、单元格文档和行分隔线，剪裁到 rect；`link_at` 返回整格或 run link；
+- C++26 封装以 `DocumentTableCell`/`DocumentTableDesc` 组装嵌套文档，
+  `DocumentTableView` 在调用期间维护 runs/blocks 的稳定指针；不改变 document
+  或 core text layout ABI。

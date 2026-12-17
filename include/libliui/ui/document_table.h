@@ -1,0 +1,63 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/ui/canvas.h"
+#include "libliui/ui/document.h"
+#include "libliui/ui/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define LIBLIUI_UI_DOCUMENT_TABLE_CELL_SELECTED (1u << 0)
+
+/*
+ * Draw-only rich table. Cells are row-major document descriptors; each cell
+ * wraps in its column minus pad_x, and row heights are the tallest cell plus
+ * pad_y. Column widths and cell descriptors are borrowed for the call.
+ * cell_flags and the whole-cell link arrays are optional.
+ */
+typedef struct libliui_ui_document_table_desc {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_table_desc) */
+    uint32_t row_count;
+    uint32_t column_count;
+    const libliui_ui_document_desc *cells; /* row_count * column_count */
+    const float *column_widths;            /* column_count */
+    const uint32_t *cell_flags;            /* optional, row-major */
+    const char *const *cell_links;         /* optional, row-major */
+    const uint32_t *cell_link_lengths;     /* with cell_links */
+    float pad_x;
+    float pad_y;
+} libliui_ui_document_table_desc;
+
+typedef struct libliui_ui_document_table_layout {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_table_layout) */
+    float width;
+    float height;
+} libliui_ui_document_table_layout;
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_table_measure(const libliui_ui_canvas *canvas,
+                                  const libliui_ui_document_table_desc *desc,
+                                  libliui_ui_document_table_layout *out_layout);
+
+/* Draws cells and row separators, clipped to rect; height is measured by the caller. */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_table_draw(const libliui_ui_canvas *canvas,
+                               const libliui_ui_document_table_desc *desc,
+                               libliui_rect rect);
+
+/* Hit-tests a point relative to the table's top-left; whole-cell links win. */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_table_link_at(const libliui_ui_canvas *canvas,
+                                  const libliui_ui_document_table_desc *desc,
+                                  float x, float y, bool *out_hit,
+                                  const char **out_link,
+                                  uint32_t *out_link_length);
+
+#ifdef __cplusplus
+}
+#endif

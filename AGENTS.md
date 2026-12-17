@@ -1059,6 +1059,10 @@
   UI 新增只读 `Document` block/run 模型、主题 role/color、自动折行、link
   命中与 C++26 封装；draw-only，无光标/选择/焦点/AT-SPI。测试并入
   `core.cpp_application` 与 `ui.canvas_cpp`，ABI 快照已更新。
+- 2026-12-17：公开 UI DocumentTable：row-major Document cells、显式列宽、
+  按内容测量行高、selected HOVER 底、行分隔、整格/run link 命中与 C++26
+  封装；不含 span/排序/编辑/滚动/选择事件；ABI/头快照、安装 smoke、测试与
+  文档更新。
 - 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
   horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
   拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。

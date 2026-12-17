@@ -1476,3 +1476,19 @@ ctest --preset dev -R '^ui\.canvas_cpp$'
   面板 miss、非法 ratio 拒绝；`splitter.h` 头快照/符号已加入 ABI 基线；
 - `draw` 只绘制主题化 handle；应用负责拖动、焦点/键盘和 ratio 持久化，
   当前没有公开事件或无障碍语义。
+
+
+## 51. 公开富文本文档表格（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev -R '^ui\.canvas_cpp$'
+```
+
+- `ui.canvas_cpp` 内覆盖 row-major Document cells、显式列宽、按内容测量行高、
+  selected 标志、整格 link 与 run link 命中、越界 miss；
+- 覆盖 `libliui_ui_document_table_measure`/`draw`/`link_at` 与 C++26
+  `DocumentTableDesc` 头文件编译；ABI 符号/头快照同步；
+- 当前不支持跨行/跨列、排序、编辑、滚动或选择事件；表格与文档仍为
+  draw-only。

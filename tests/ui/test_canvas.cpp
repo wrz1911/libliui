@@ -5,6 +5,7 @@
 
 int document_failures();
 int splitter_failures();
+int document_table_failures();
 
 namespace {
 
@@ -49,5 +50,6 @@ int main() {
           "C++ rejects invalid theme color");
     failures += document_failures();
     failures += splitter_failures();
+    failures += document_table_failures();
     return failures == 0 ? 0 : 1;
 }

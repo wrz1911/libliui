@@ -384,6 +384,9 @@
   折行、link 命中查询；无光标/选择/焦点/AT-SPI；
 - [x] 公开 Splitter 绘制/布局子集：水平/垂直分栏、ratio、三矩形几何、
   8px 最小命中带、非活动/hover/focus/drag handle；拖动状态由应用负责；
+- [x] 公开富文本表格绘制子集：row-major Document cells、显式列宽、
+  按内容测行高、selected HOVER 底、行分隔、整格/run link 命中；不含 span、
+  编辑、滚动和选择事件；
 - 所有奇门专属组件留在应用层，只把通用原语回灌到 libliui。
 
 ## 阶段 4：可选模块

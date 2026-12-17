@@ -3,6 +3,7 @@
 
 #include "internal.hpp"
 #include "libliui/ui/document.h"
+#include "libliui/ui/document_table.h"
 #include "libliui/ui/splitter.h"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
@@ -198,5 +199,108 @@ int splitter_failures() {
     check(libliui_ui_splitter_layout(&desc, rect, &geometry) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "invalid splitter ratio");
+    return failures - before;
+}
+
+int document_table_failures() {
+    const int before = failures;
+    libliui::text::Fonts fonts;
+    libliui::text::Shaper shaper(fonts);
+    libliui::ui::Painter painter{shaper, fonts};
+    libliui_core_canvas core_canvas{};
+    core_canvas.painter = &painter;
+    core_canvas.active = true;
+    core_canvas.width = 600.0f;
+    core_canvas.height = 400.0f;
+    core_canvas.scale = 1.0f;
+
+    libliui_ui_theme *theme = nullptr;
+    if (libliui_ui_theme_create(LIBLIUI_UI_THEME_LIGHT, &theme) !=
+        LIBLIUI_RESULT_OK) {
+        check(false, "table theme create");
+        return failures - before;
+    }
+    libliui_ui_canvas canvas{};
+    libliui_ui_canvas_init(&canvas, &core_canvas, theme);
+
+    libliui_ui_document_run run_a = run(
+        "A", LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT, 0,
+        "run://a");
+    libliui_ui_document_run run_b =
+        run("B", LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT);
+    libliui_ui_document_run run_c =
+        run("C", LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT);
+    libliui_ui_document_run run_d =
+        run("D", LIBLIUI_UI_TEXT_BODY, LIBLIUI_UI_THEME_COLOR_TEXT);
+    libliui_ui_document_block block_a{};
+    block_a.struct_size = sizeof(block_a);
+    block_a.runs = &run_a;
+    block_a.run_count = 1;
+    libliui_ui_document_block block_b{};
+    block_b.struct_size = sizeof(block_b);
+    block_b.runs = &run_b;
+    block_b.run_count = 1;
+    libliui_ui_document_block block_c{};
+    block_c.struct_size = sizeof(block_c);
+    block_c.runs = &run_c;
+    block_c.run_count = 1;
+    libliui_ui_document_block block_d{};
+    block_d.struct_size = sizeof(block_d);
+    block_d.runs = &run_d;
+    block_d.run_count = 1;
+    libliui_ui_document_desc cells[4]{};
+    for (auto &cell : cells) {
+        cell.struct_size = sizeof(cell);
+    }
+    cells[0].blocks = &block_a;
+    cells[0].block_count = 1;
+    cells[1].blocks = &block_b;
+    cells[1].block_count = 1;
+    cells[2].blocks = &block_c;
+    cells[2].block_count = 1;
+    cells[3].blocks = &block_d;
+    cells[3].block_count = 1;
+    const float widths[2] = {100.0f, 100.0f};
+    const char *links[4] = {nullptr, "cell://b", nullptr, nullptr};
+    const uint32_t link_lengths[4] = {0, 8, 0, 0};
+    libliui_ui_document_table_desc table{};
+    table.struct_size = sizeof(table);
+    table.row_count = 2;
+    table.column_count = 2;
+    table.cells = cells;
+    table.column_widths = widths;
+    table.cell_links = links;
+    table.cell_link_lengths = link_lengths;
+    table.pad_x = 4.0f;
+    table.pad_y = 2.0f;
+    libliui_ui_document_table_layout layout{};
+    layout.struct_size = sizeof(layout);
+    check(libliui_ui_document_table_measure(&canvas, &table, &layout) ==
+              LIBLIUI_RESULT_OK,
+          "document table measure");
+    check(layout.width == 200.0f && layout.height >= 48.0f,
+          "document table extent");
+    bool hit = false;
+    const char *link = nullptr;
+    uint32_t link_length = 0;
+    check(libliui_ui_document_table_link_at(
+              &canvas, &table, 5.0f, 6.0f, &hit, &link, &link_length) ==
+              LIBLIUI_RESULT_OK &&
+              hit && link_length == 7 &&
+              std::string_view(link, link_length) == "run://a",
+          "table run link hit");
+    check(libliui_ui_document_table_link_at(
+              &canvas, &table, 101.0f, 6.0f, &hit, &link, &link_length) ==
+              LIBLIUI_RESULT_OK &&
+              hit && link_length == 8 &&
+              std::string_view(link, link_length) == "cell://b",
+          "table whole-cell link hit");
+    check(libliui_ui_document_table_link_at(
+              &canvas, &table, 5.0f, 1000.0f, &hit, &link, &link_length) ==
+              LIBLIUI_RESULT_OK &&
+              !hit && link == nullptr,
+          "table link miss");
+
+    libliui_ui_theme_destroy(theme);
     return failures - before;
 }

@@ -19,6 +19,7 @@ headers:
   libliui/ui/date_time_picker.h
   libliui/ui/dialog.h
   libliui/ui/document.h
+  libliui/ui/document_table.h
   libliui/ui/export.h
   libliui/ui/i18n.h
   libliui/ui/icon.h
@@ -510,6 +511,28 @@ header libliui/ui/document.h
   function libliui_ui_document_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, libliui_rect)
   function libliui_ui_document_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, float, float, _Bool *, const char **, uint32_t *)
   function libliui_ui_document_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, libliui_ui_document_layout *)
+header libliui/ui/document_table.h
+  macro LIBLIUI_UI_DOCUMENT_TABLE_CELL_SELECTED = (1u << 0)
+  struct libliui_ui_document_table_desc size=64 align=8
+    field struct_size : uint32_t @byte=0
+    field row_count : uint32_t @byte=4
+    field column_count : uint32_t @byte=8
+    field cells : const libliui_ui_document_desc * @byte=16
+    field column_widths : const float * @byte=24
+    field cell_flags : const uint32_t * @byte=32
+    field cell_links : const char *const * @byte=40
+    field cell_link_lengths : const uint32_t * @byte=48
+    field pad_x : float @byte=56
+    field pad_y : float @byte=60
+  struct libliui_ui_document_table_layout size=12 align=4
+    field struct_size : uint32_t @byte=0
+    field width : float @byte=4
+    field height : float @byte=8
+  typedef libliui_ui_document_table_desc = struct libliui_ui_document_table_desc
+  typedef libliui_ui_document_table_layout = struct libliui_ui_document_table_layout
+  function libliui_ui_document_table_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_rect)
+  function libliui_ui_document_table_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, float, float, _Bool *, const char **, uint32_t *)
+  function libliui_ui_document_table_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_ui_document_table_layout *)
 header libliui/ui/i18n.h
   enum libliui_ui_message_argument_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_MESSAGE_ARGUMENT_TEXT = 0
