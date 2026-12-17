@@ -46,6 +46,25 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Agency Server poll 驱动入口（Round 45）
+
+- 新增公共 `libliui_agency_server_poll(server, timeout_ms)`；客户端连接状态从
+  `serve()` 局部提升为 `libliui_agency_server::clients`，`serve()` 变为循环调用
+  `server_poll_once(server, -1)`；poll 单次步进，handler 在调用线程，timeout>=0。
+- poll 路径与 serve 互斥；destroy 清理 poll 驱动的客户端 session/fd；输入/
+  输出上限、非阻塞 send、eventfd stop 保持。
+- 测试：fixture 增加 `[poll]` 模式，同一 Python 多客户端测试分别跑 serve 和
+  poll 两条 CTest；覆盖 stale socket、双客户端、共享 World、分片 NDJSON、断连、
+  stop 清理；全量 dev 52/52。
+- 文档、决策 B-361、Agency ABI 快照更新；仍未接入 Notepad/UI preview。
+
+## 2026-12-17 Agency Server 宿主循环集成调研（Round 45）
+
+- 来源：ENet `enet_host_service` 讨论（timeout=0 在每帧开头调用，send 也可能阻塞）<https://github.com/lsalzman/enet/issues/248#1>；
+  Qt poller 线程与 UI timer 分离的实践 <https://github.com/ucsb-amo/wax/commit/652704e3a9396cf827088ddc13502ab24fede979>。
+- 结论：宿主 UI 线程应调用 timeout=0/短超时的非阻塞 step，不能无限期阻塞；send 必须非阻塞并保留输出缓冲；网络 handler 与 UI 同线程时要注意重入/耗时。
+- 对本项目：把连接状态从 `serve()` 局部提升为 server 对象持有，新增 `libliui_agency_server_poll(server, timeout_ms)`（单次步进，handler 在调用线程）作为 UI 事件循环入口；`serve()` 成为循环调用 poll_once 的阻塞包装；一帧内仍限制输入/输出缓冲，宿主可用 timeout=0 每帧步进。
+
 ## 2026-12-17 多客户端 Agency UDS Server（Round 44）
 
 - 新增公共 C ABI：`libliui_agency_server_desc`、`server_create`、`server_destroy`、

@@ -407,6 +407,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-358 | 解除 Material Paint 与路径裁剪的“不得进入已有 Layer”限制：Material Paint 临时层可嵌套、路径裁剪层可嵌套；路径裁剪仍不可嵌套路径裁剪，pop 要求 active_layer 等于 path_clip_layer | 基于 B-356 嵌套 Layer 与 B-357 有序 job 队列，使组合绘制完整；保留路径裁剪单层语义，避免 pop 误结束其他层；B-352、B-353、B-357 |
 | B-359 | 路径裁剪支持嵌套：Canvas 用 `path_clip_layers` 栈记录每个临时 Layer；push 可嵌套，pop 只允许结束栈顶且当前活跃层相同的裁剪层 | 复用已支持的嵌套 Layer 与有序 job；保留 pop 顺序安全；B-353、B-358 |
 | B-360 | 多客户端 UDS server：`libliui_agency_server_create/serve/stop/destroy`；每个同 UID 客户端独立 Session、共享 World、可选 Grant；NDJSON 每连接缓冲，输入/输出上限 1 MiB/4 MiB，默认 8、上限 128 客户端；启动清理失效 socket，eventfd 唤醒 stop | 补齐 Agency 传输层从单客户端到多客户端；单线程串行避免 World 数据竞争，比在 C ABI 中引入线程模型更简单；UI 线程亲和性仍由宿主事件循环负责；B-360/A-26 |
+| B-361 | 增加 `libliui_agency_server_poll(server, timeout_ms)`：连接状态提升到 server 持久持有，serve 成为 poll_once 循环；poll 单次步进、handler 在调用线程、timeout>=0；serve 与 poll 互斥驱动 | 让 UI 宿主可在自己的事件循环/帧首以 timeout=0 驱动 Agency，保持 UI 线程亲和性；复用现有非阻塞客户端缓冲与背压；B-360、B-44、A-26 |
 
 ## 3. 继承自 Lyren
 

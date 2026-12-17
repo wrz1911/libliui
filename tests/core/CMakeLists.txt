@@ -256,6 +256,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_server.py
             $<TARGET_FILE:libliui_agency_server_fixture>)
     set_tests_properties(agency.server PROPERTIES TIMEOUT 30)
+    add_test(NAME agency.server_poll
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_server.py
+            $<TARGET_FILE:libliui_agency_server_fixture> poll)
+    set_tests_properties(agency.server_poll PROPERTIES TIMEOUT 30)
 endif()
 
 if(LIBLIUI_BUILD_STATIC)

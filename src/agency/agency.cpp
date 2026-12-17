@@ -346,6 +346,15 @@ namespace {
     }
 } // namespace
 
+struct libliui_agency_server_client {
+    int fd = -1;
+    libliui_agency_session *session = nullptr;
+    std::string input;
+    std::string output;
+    bool eof = false;
+    bool closing = false;
+};
+
 struct libliui_agency_server {
     libliui_agency_world *world = nullptr;
     std::string socket_path;
@@ -358,7 +367,259 @@ struct libliui_agency_server {
     std::atomic<bool> serving{false};
     bool socket_bound = false;
     std::uint64_t next_session = 1;
+    std::vector<libliui_agency_server_client> clients;
 };
+
+namespace {
+    void close_server_client(libliui_agency_server_client &client) {
+        if (client.fd >= 0) {
+            ::close(client.fd);
+            client.fd = -1;
+        }
+        if (client.session != nullptr) {
+            libliui_agency_session_destroy(client.session);
+            client.session = nullptr;
+        }
+    }
+
+    libliui_result server_poll_once(libliui_agency_server *server,
+                                    int timeout_ms) {
+        if (server->listen_fd < 0 || server->wake_fd < 0) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (server->stop_requested.load()) {
+            return LIBLIUI_RESULT_OK;
+        }
+        auto &clients = server->clients;
+        const std::size_t old_client_count = clients.size();
+
+        const auto flush_client = [](libliui_agency_server_client &client) -> bool {
+            while (!client.output.empty()) {
+                const ssize_t sent =
+                    ::send(client.fd, client.output.data(), client.output.size(),
+                           MSG_NOSIGNAL);
+                if (sent < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        return true;
+                    }
+                    return false;
+                }
+                if (sent == 0) {
+                    return false;
+                }
+                client.output.erase(0, static_cast<std::size_t>(sent));
+            }
+            return true;
+        };
+
+        const auto process_line = [&](libliui_agency_server_client &client,
+                                      std::string line) -> bool {
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            if (line.empty()) {
+                return true;
+            }
+            char *response = nullptr;
+            char *notifications = nullptr;
+            const libliui_result handled = libliui_agency_session_handle_json(
+                client.session, line.c_str(), &response, &notifications);
+            if (handled != LIBLIUI_RESULT_OK) {
+                libliui_agency_string_free(response);
+                libliui_agency_string_free(notifications);
+                client.output.append(
+                    "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,"
+                    "\"message\":\"internal error\"}}\n");
+                return false;
+            }
+            return append_raw_payload_lines(client.output, response,
+                                            notifications);
+        };
+
+        const auto read_client = [&](libliui_agency_server_client &client) -> bool {
+            char buffer[4096];
+            for (;;) {
+                const ssize_t received =
+                    ::recv(client.fd, buffer, sizeof(buffer), 0);
+                if (received == 0) {
+                    client.eof = true;
+                    break;
+                }
+                if (received < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        break;
+                    }
+                    return false;
+                }
+                client.input.append(buffer, static_cast<std::size_t>(received));
+                if (client.input.size() > kServerInputLimit) {
+                    return false;
+                }
+                std::size_t processed = 0;
+                for (;;) {
+                    const std::size_t newline =
+                        client.input.find('\n', processed);
+                    if (newline == std::string::npos) {
+                        break;
+                    }
+                    std::string line =
+                        client.input.substr(processed, newline - processed);
+                    processed = newline + 1;
+                    if (!process_line(client, std::move(line))) {
+                        return false;
+                    }
+                    if (client.output.size() > kServerOutputLimit) {
+                        return false;
+                    }
+                }
+                if (processed > 0) {
+                    client.input.erase(0, processed);
+                }
+                if (client.output.size() > kServerOutputLimit) {
+                    return false;
+                }
+            }
+            if (client.eof && !client.input.empty()) {
+                if (!process_line(client, std::move(client.input))) {
+                    return false;
+                }
+                client.input.clear();
+            }
+            if (!flush_client(client)) {
+                return false;
+            }
+            if (client.eof && client.output.empty()) {
+                client.closing = true;
+            }
+            return true;
+        };
+
+        const auto accept_pending = [&]() -> bool {
+            for (;;) {
+                const int fd =
+                    ::accept4(server->listen_fd, nullptr, nullptr,
+                              SOCK_NONBLOCK | SOCK_CLOEXEC);
+                if (fd < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        return true;
+                    }
+                    return false;
+                }
+                struct ucred credentials {};
+                socklen_t credentials_size = sizeof(credentials);
+                if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials,
+                                 &credentials_size) != 0 ||
+                    credentials_size < sizeof(credentials) ||
+                    credentials.uid != ::geteuid()) {
+                    ::close(fd);
+                    continue;
+                }
+                if (clients.size() >= server->max_clients) {
+                    ::close(fd);
+                    continue;
+                }
+                const std::string session_id =
+                    "server-" + std::to_string(server->next_session++);
+                libliui_agency_session *session = nullptr;
+                const libliui_result created =
+                    server->has_grant
+                        ? libliui_agency_session_create_with_grant(
+                              server->world, session_id.c_str(),
+                              &server->grant, &session)
+                        : libliui_agency_session_create(
+                              server->world, session_id.c_str(), &session);
+                if (created != LIBLIUI_RESULT_OK || session == nullptr) {
+                    ::close(fd);
+                    continue;
+                }
+                try {
+                    libliui_agency_server_client client;
+                    client.fd = fd;
+                    client.session = session;
+                    clients.push_back(std::move(client));
+                } catch (...) {
+                    ::close(fd);
+                    libliui_agency_session_destroy(session);
+                    return false;
+                }
+            }
+        };
+
+        std::vector<pollfd> poll_fds;
+        poll_fds.reserve(2 + old_client_count);
+        poll_fds.push_back(pollfd{.fd = server->wake_fd, .events = POLLIN});
+        poll_fds.push_back(pollfd{.fd = server->listen_fd, .events = POLLIN});
+        for (std::size_t i = 0; i < old_client_count; ++i) {
+            short events = POLLIN;
+            if (!clients[i].output.empty()) {
+                events |= POLLOUT;
+            }
+            poll_fds.push_back(pollfd{.fd = clients[i].fd, .events = events});
+        }
+        const int ready =
+            ::poll(poll_fds.data(), poll_fds.size(), timeout_ms);
+        if (ready < 0) {
+            if (errno == EINTR || errno == EAGAIN) {
+                return LIBLIUI_RESULT_OK;
+            }
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        if (ready == 0) {
+            return LIBLIUI_RESULT_OK;
+        }
+        if ((poll_fds[0].revents & POLLIN) != 0) {
+            drain_event_fd(server->wake_fd);
+        }
+        if (server->stop_requested.load()) {
+            return LIBLIUI_RESULT_OK;
+        }
+        if ((poll_fds[1].revents & POLLIN) != 0) {
+            if (!accept_pending()) {
+                return LIBLIUI_RESULT_PLATFORM;
+            }
+        }
+        for (std::size_t i = 0; i < old_client_count; ++i) {
+            libliui_agency_server_client &client = clients[i];
+            const short revents = poll_fds[2 + i].revents;
+            if ((revents & (POLLERR | POLLNVAL)) != 0) {
+                client.closing = true;
+                continue;
+            }
+            if ((revents & (POLLIN | POLLHUP)) != 0) {
+                if (!read_client(client)) {
+                    client.closing = true;
+                }
+            }
+            if (!client.closing && (revents & POLLOUT) != 0) {
+                if (!flush_client(client)) {
+                    client.closing = true;
+                }
+            }
+            if (client.eof && client.output.empty()) {
+                client.closing = true;
+            }
+        }
+        for (std::size_t i = 0; i < clients.size();) {
+            if (clients[i].closing) {
+                close_server_client(clients[i]);
+                clients.erase(clients.begin() +
+                              static_cast<std::ptrdiff_t>(i));
+            } else {
+                ++i;
+            }
+        }
+        return LIBLIUI_RESULT_OK;
+    }
+} // namespace
 
 extern "C" {
 
@@ -1270,6 +1531,10 @@ void libliui_agency_server_destroy(libliui_agency_server *server) {
     if (server == nullptr) {
         return;
     }
+    for (libliui_agency_server_client &client : server->clients) {
+        close_server_client(client);
+    }
+    server->clients.clear();
     if (server->listen_fd >= 0) {
         ::close(server->listen_fd);
         server->listen_fd = -1;
@@ -1306,260 +1571,17 @@ libliui_result libliui_agency_server_serve(libliui_agency_server *server) {
     if (!server->serving.compare_exchange_strong(expected, true)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
-
-    struct Client {
-        int fd = -1;
-        libliui_agency_session *session = nullptr;
-        std::string input;
-        std::string output;
-        bool eof = false;
-        bool closing = false;
-    };
-    std::vector<Client> clients;
-
-    const auto close_client = [](Client &client) {
-        if (client.fd >= 0) {
-            ::close(client.fd);
-            client.fd = -1;
-        }
-        if (client.session != nullptr) {
-            libliui_agency_session_destroy(client.session);
-            client.session = nullptr;
-        }
-    };
-
-    const auto flush_client = [](Client &client) -> bool {
-        while (!client.output.empty()) {
-            const ssize_t sent =
-                ::send(client.fd, client.output.data(), client.output.size(),
-                       MSG_NOSIGNAL);
-            if (sent < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    return true;
-                }
-                return false;
-            }
-            if (sent == 0) {
-                return false;
-            }
-            client.output.erase(0, static_cast<std::size_t>(sent));
-        }
-        return true;
-    };
-
-    const auto process_line = [&](Client &client, std::string line) -> bool {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (line.empty()) {
-            return true;
-        }
-        char *response = nullptr;
-        char *notifications = nullptr;
-        const libliui_result handled = libliui_agency_session_handle_json(
-            client.session, line.c_str(), &response, &notifications);
-        if (handled != LIBLIUI_RESULT_OK) {
-            libliui_agency_string_free(response);
-            libliui_agency_string_free(notifications);
-            client.output.append(
-                "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,"
-                "\"message\":\"internal error\"}}\n");
-            return false;
-        }
-        return append_raw_payload_lines(client.output, response,
-                                        notifications);
-    };
-
-    const auto read_client = [&](Client &client) -> bool {
-        char buffer[4096];
-        for (;;) {
-            const ssize_t received =
-                ::recv(client.fd, buffer, sizeof(buffer), 0);
-            if (received == 0) {
-                client.eof = true;
-                break;
-            }
-            if (received < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    break;
-                }
-                return false;
-            }
-            client.input.append(buffer, static_cast<std::size_t>(received));
-            if (client.input.size() > kServerInputLimit) {
-                return false;
-            }
-            std::size_t processed = 0;
-            for (;;) {
-                const std::size_t newline = client.input.find('\n', processed);
-                if (newline == std::string::npos) {
-                    break;
-                }
-                std::string line =
-                    client.input.substr(processed, newline - processed);
-                processed = newline + 1;
-                if (!process_line(client, std::move(line))) {
-                    return false;
-                }
-                if (client.output.size() > kServerOutputLimit) {
-                    return false;
-                }
-            }
-            if (processed > 0) {
-                client.input.erase(0, processed);
-            }
-            if (client.output.size() > kServerOutputLimit) {
-                return false;
-            }
-        }
-        if (client.eof && !client.input.empty()) {
-            if (!process_line(client, std::move(client.input))) {
-                return false;
-            }
-            client.input.clear();
-        }
-        if (!flush_client(client)) {
-            return false;
-        }
-        if (client.eof && client.output.empty()) {
-            client.closing = true;
-        }
-        return true;
-    };
-
-    const auto accept_pending = [&]() -> bool {
-        for (;;) {
-            const int fd =
-                ::accept4(server->listen_fd, nullptr, nullptr,
-                          SOCK_NONBLOCK | SOCK_CLOEXEC);
-            if (fd < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    return true;
-                }
-                return false;
-            }
-            struct ucred credentials {};
-            socklen_t credentials_size = sizeof(credentials);
-            if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials,
-                             &credentials_size) != 0 ||
-                credentials_size < sizeof(credentials) ||
-                credentials.uid != ::geteuid()) {
-                ::close(fd);
-                continue;
-            }
-            if (clients.size() >= server->max_clients) {
-                ::close(fd);
-                continue;
-            }
-            const std::string session_id =
-                "server-" + std::to_string(server->next_session++);
-            libliui_agency_session *session = nullptr;
-            const libliui_result created =
-                server->has_grant
-                    ? libliui_agency_session_create_with_grant(
-                          server->world, session_id.c_str(), &server->grant,
-                          &session)
-                    : libliui_agency_session_create(
-                          server->world, session_id.c_str(), &session);
-            if (created != LIBLIUI_RESULT_OK || session == nullptr) {
-                ::close(fd);
-                continue;
-            }
-            try {
-                clients.push_back(Client{.fd = fd, .session = session, .input = {}, .output = {}, .eof = false, .closing = false});
-            } catch (...) {
-                ::close(fd);
-                libliui_agency_session_destroy(session);
-                return false;
-            }
-        }
-    };
-
-    bool ok = true;
     libliui_result result = LIBLIUI_RESULT_OK;
-    std::vector<struct pollfd> poll_fds;
-    while (!server->stop_requested.load() && ok) {
-        const std::size_t old_client_count = clients.size();
-        poll_fds.clear();
-        poll_fds.reserve(2 + old_client_count);
-        poll_fds.push_back(pollfd{.fd = server->wake_fd,
-                                         .events = POLLIN});
-        poll_fds.push_back(pollfd{.fd = server->listen_fd,
-                                         .events = POLLIN});
-        for (std::size_t i = 0; i < old_client_count; ++i) {
-            short events = POLLIN;
-            if (!clients[i].output.empty()) {
-                events |= POLLOUT;
-            }
-            poll_fds.push_back(pollfd{.fd = clients[i].fd, .events = events});
-        }
-        const int ready =
-            ::poll(poll_fds.data(), poll_fds.size(), -1);
-        if (ready < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            ok = false;
-            result = LIBLIUI_RESULT_PLATFORM;
+    while (!server->stop_requested.load()) {
+        result = server_poll_once(server, -1);
+        if (result != LIBLIUI_RESULT_OK) {
             break;
         }
-        if ((poll_fds[0].revents & POLLIN) != 0) {
-            drain_event_fd(server->wake_fd);
-        }
-        if (server->stop_requested.load()) {
-            break;
-        }
-        if ((poll_fds[1].revents & POLLIN) != 0) {
-            if (!accept_pending()) {
-                ok = false;
-                result = LIBLIUI_RESULT_PLATFORM;
-                break;
-            }
-        }
-        for (std::size_t i = 0; i < old_client_count; ++i) {
-            Client &client = clients[i];
-            const short revents = poll_fds[2 + i].revents;
-            if ((revents & (POLLERR | POLLNVAL)) != 0) {
-                client.closing = true;
-                continue;
-            }
-            if ((revents & (POLLIN | POLLHUP)) != 0) {
-                if (!read_client(client)) {
-                    client.closing = true;
-                }
-            }
-            if (!client.closing && (revents & POLLOUT) != 0) {
-                if (!flush_client(client)) {
-                    client.closing = true;
-                }
-            }
-            if (client.eof && client.output.empty()) {
-                client.closing = true;
-            }
-        }
-        for (std::size_t i = 0; i < clients.size();) {
-            if (clients[i].closing) {
-                close_client(clients[i]);
-                clients.erase(clients.begin() +
-                              static_cast<std::ptrdiff_t>(i));
-            } else {
-                ++i;
-            }
-        }
     }
-    for (Client &client : clients) {
-        close_client(client);
+    for (libliui_agency_server_client &client : server->clients) {
+        close_server_client(client);
     }
-    clients.clear();
+    server->clients.clear();
     if (server->listen_fd >= 0) {
         ::close(server->listen_fd);
         server->listen_fd = -1;
@@ -1572,4 +1594,14 @@ libliui_result libliui_agency_server_serve(libliui_agency_server *server) {
     return result;
 }
 
+libliui_result libliui_agency_server_poll(libliui_agency_server *server,
+                                          int timeout_ms) {
+    if (server == nullptr || timeout_ms < 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (server->serving.load()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return server_poll_once(server, timeout_ms);
+}
 } // extern "C"

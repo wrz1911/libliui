@@ -289,6 +289,14 @@ libliui_agency_server_destroy(libliui_agency_server *server);
 /* Blocks until stop() is called or a transport error occurs. One call only. */
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_server_serve(libliui_agency_server *server);
+/*
+ * Non-blocking/event-loop driver: performs one poll step with timeout_ms >= 0
+ * and returns. Handlers run on the calling thread, so a UI host can call this
+ * (for example with timeout 0 at frame start) to keep UI affinity. serve() and
+ * poll() are alternative drivers and must not run concurrently on one server.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_poll(libliui_agency_server *server, int timeout_ms);
 /* Thread-safe; wakes a blocked serve(). */
 LIBLIUI_AGENCY_API void
 libliui_agency_server_stop(libliui_agency_server *server);

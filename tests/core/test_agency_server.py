@@ -46,9 +46,12 @@ def hello(sock: socket.socket, request_id: int) -> dict:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: test_agency_server.py <fixture>", file=sys.stderr)
+    if len(sys.argv) not in (2, 3):
+        print("usage: test_agency_server.py <fixture> [poll]", file=sys.stderr)
         return 2
+    fixture_command = [sys.argv[1]]
+    if len(sys.argv) == 3:
+        fixture_command.append(sys.argv[2])
     with tempfile.TemporaryDirectory(prefix="libliui-agency-server-") as directory:
         path = os.path.join(directory, "agency.sock")
         # Leave a stale socket behind. The server must unlink it after
@@ -58,7 +61,7 @@ def main() -> int:
         stale.close()
 
         process = subprocess.Popen(
-            [sys.argv[1], path],
+            [sys.argv[1], path, *fixture_command[1:]],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

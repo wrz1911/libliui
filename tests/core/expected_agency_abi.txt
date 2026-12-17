@@ -1,5 +1,6 @@
 libliui_agency_server_create
 libliui_agency_server_destroy
+libliui_agency_server_poll
 libliui_agency_server_serve
 libliui_agency_server_stop
 libliui_agency_session_create

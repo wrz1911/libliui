@@ -91,6 +91,7 @@ header libliui/agency/agency.h
   typedef libliui_agency_world_desc = struct libliui_agency_world_desc
   function libliui_agency_server_create : libliui_result (libliui_agency_world *, const libliui_agency_server_desc *, libliui_agency_server **)
   function libliui_agency_server_destroy : void (libliui_agency_server *)
+  function libliui_agency_server_poll : libliui_result (libliui_agency_server *, int)
   function libliui_agency_server_serve : libliui_result (libliui_agency_server *)
   function libliui_agency_server_stop : void (libliui_agency_server *)
   function libliui_agency_session_create : libliui_result (libliui_agency_world *, const char *, libliui_agency_session **)

@@ -1,13 +1,17 @@
 #include <cstdio>
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <thread>
 
+#include <poll.h>
+#include <unistd.h>
+
 #include "libliui/agency/agency.h"
 
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: %s SOCKET_PATH\n", argv[0]);
+    if (argc != 2 && !(argc == 3 && std::strcmp(argv[2], "poll") == 0)) {
+        std::fprintf(stderr, "usage: %s SOCKET_PATH [poll]\n", argv[0]);
         return 2;
     }
     libliui_agency_world_desc world_desc = {};
@@ -68,13 +72,39 @@ int main(int argc, char **argv) {
     }
 
     libliui_result served = LIBLIUI_RESULT_INTERNAL;
-    std::thread serving([&] {
-        served = libliui_agency_server_serve(server);
-    });
-    std::string line;
-    std::getline(std::cin, line);
-    libliui_agency_server_stop(server);
-    serving.join();
+    if (argc == 3 && std::strcmp(argv[2], "poll") == 0) {
+        served = LIBLIUI_RESULT_OK;
+        bool stopping = false;
+        while (!stopping) {
+            const libliui_result polled =
+                libliui_agency_server_poll(server, 10);
+            if (polled != LIBLIUI_RESULT_OK) {
+                served = polled;
+                break;
+            }
+            struct pollfd stdin_poll {
+                .fd = STDIN_FILENO,
+                .events = POLLIN | POLLHUP,
+            };
+            if (::poll(&stdin_poll, 1, 0) > 0) {
+                char buffer[64];
+                const ssize_t received =
+                    ::read(STDIN_FILENO, buffer, sizeof(buffer));
+                if (received <= 0) {
+                    stopping = true;
+                }
+            }
+        }
+        libliui_agency_server_stop(server);
+    } else {
+        std::thread serving([&] {
+            served = libliui_agency_server_serve(server);
+        });
+        std::string line;
+        std::getline(std::cin, line);
+        libliui_agency_server_stop(server);
+        serving.join();
+    }
     libliui_agency_server_destroy(server);
     libliui_agency_world_destroy(world);
     if (served != LIBLIUI_RESULT_OK) {
