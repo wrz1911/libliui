@@ -71,7 +71,8 @@
   - 每轮 Agent 结束调用 `SessionStore::automatic_snapshot(7)`：只有状态目录
     是 btrfs 子卷才创建只读快照并保留 7 个；普通文件系统是空操作。
     `jing.storage_snapshot` 用 fake `btrfs` 验证路径/保留逻辑，真实快照
-    仍需要 btrfs 子卷。
+    已在 `/mnt/data/jing-log` 子卷验证创建成功且 `ro=true`；会话状态目录
+    需要指向该子卷，且删除旧快照需要 btrfs 管理权限。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用

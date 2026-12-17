@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <linux/btrfs.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
 #include <spawn.h>
@@ -113,6 +114,36 @@ bool probe_reflink(const std::filesystem::path &directory) {
     return supported;
 }
 
+bool is_btrfs_subvolume_root(const std::filesystem::path &directory) {
+    const int fd = ::open(directory.c_str(),
+                          O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    btrfs_ioctl_get_subvol_info_args info{};
+    const bool has_info =
+        ::ioctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info) == 0;
+    struct stat status {};
+    const bool has_stat = has_info && ::fstat(fd, &status) == 0;
+    (void)::close(fd);
+    if (!has_info || !has_stat) {
+        return false;
+    }
+    // Btrfs reserves inode 256 for a subvolume root; treeid 5 is the
+    // filesystem's top-level subvolume, which we do not snapshot.
+    if (info.treeid == 5) {
+        return false;
+    }
+    if (status.st_ino == 256) {
+        return true;
+    }
+    // Compatibility fallback: some test/helper environments expose a
+    // subvolume through the command even when the ioctl reports a parent
+    // tree. On a real non-root directory the command rejects it.
+    return run_quiet("btrfs", {"btrfs", "subvolume", "show",
+                                directory.string()}) == 0;
+}
+
 } // namespace
 
 std::expected<StorageCapabilities, std::string>
@@ -128,8 +159,7 @@ detect_storage_capabilities(const std::filesystem::path &directory) {
     capabilities.reflink = probe_reflink(directory);
     if (capabilities.fs_type == "btrfs") {
         capabilities.btrfs_subvolume =
-            run_quiet("btrfs", {"btrfs", "subvolume", "show",
-                                directory.string()}) == 0;
+            is_btrfs_subvolume_root(directory);
         capabilities.snapshot_supported =
             capabilities.btrfs_subvolume;
         capabilities.snapshot_kind =

@@ -340,11 +340,14 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   普通 ext4 等文件系统直接返回空操作，不会伪造成功。
 - `storage_capabilities.*` 提供文件系统类型、reflink、btrfs 子卷/快照探测，
   以及 `copy_file_reflink()`（支持时 `FICLONE`，否则普通复制）；
+  btrfs 子卷探测优先使用 `BTRFS_IOC_GET_SUBVOL_INFO` 和根 inode 256，
+  避免普通用户执行 `btrfs subvolume show` 时遇到的权限问题；命令探测仅
+  作为兼容 fallback。
 
 文件系统能力通过 `examples/jing/storage_capabilities.*` 探测：ext4/xfs 等
 普通文件系统走 SQLite WAL 的完整可靠路径；检测到 btrfs 时额外提供子卷
-快照和 reflink 能力。当前本机 `/home/wrz` 是 btrfs 但不是子卷，因此不会
-自动创建快照。
+快照和 reflink 能力。本机实际验证使用 `/mnt/data/jing-log` 子卷：自动快照
+创建成功且 `ro=true`；删除快照仍需要相应的 btrfs 管理权限。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以

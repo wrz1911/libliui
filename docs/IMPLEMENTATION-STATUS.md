@@ -411,7 +411,9 @@
   `jing.agent` 覆盖普通事件、递归和真实队列溢出；
 - 自动快照：每轮 Agent 完成后根据 `detect_storage_capabilities` 结果调用
   `SessionStore::automatic_snapshot(7)`；仅 btrfs 子卷生效，保留最近 7 个
-  只读快照，其他文件系统为空操作；
+  只读快照，其他文件系统为空操作；btrfs 子卷通过
+  `BTRFS_IOC_GET_SUBVOL_INFO` 探测；已在 `/mnt/data/jing-log` 实际验证
+  创建成功；
 - 进程观测：`process_list`/`process_inspect`/`process_tree` 读取本机
   `/proc`；shell running 结果带 pid；测试 `jing.agent`；
 - UI 长会话窗口化：每个条目单独测量并缓存高度，滚动时只构建/绘制可见
