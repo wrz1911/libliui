@@ -1,0 +1,96 @@
+#include "ui/path_mask.hpp"
+
+#include <new>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "geom/path_mask.hpp"
+
+namespace libliui::ui {
+
+    namespace {
+        constexpr std::size_t kMaxEntries = 64;
+    } // namespace
+
+    bool PathMaskCache::Key::operator<(const Key &other) const {
+        return std::tie(path, instance, generation, fill_rule, scale) <
+               std::tie(other.path, other.instance, other.generation,
+                        other.fill_rule, other.scale);
+    }
+
+    PathMaskCache::PathMaskCache(gfx::Renderer &renderer)
+    : renderer_(renderer) {}
+
+    PathMaskCache::~PathMaskCache() {
+        for (auto &[key, entry] : entries_) {
+            (void)key;
+            renderer_.destroy_texture(entry.texture.texture);
+        }
+    }
+
+    void PathMaskCache::erase_oldest() {
+        if (entries_.empty()) {
+            return;
+        }
+        auto it = entries_.begin();
+        renderer_.destroy_texture(it->second.texture.texture);
+        entries_.erase(it);
+    }
+
+    std::optional<PathMaskTexture> PathMaskCache::get(const geom::Path &path,
+                                                       double scale) {
+        const Key key{&path, path.instance_id(), path.generation(),
+                      static_cast<std::uint32_t>(path.fill_rule()), scale};
+        const auto found = entries_.find(key);
+        if (found != entries_.end()) {
+            return found->second.texture;
+        }
+        const auto mask = geom::rasterize_fill(path, scale);
+        if (!mask.has_value()) {
+            return std::nullopt;
+        }
+        const std::size_t pixel_count =
+            static_cast<std::size_t>(mask->width) * mask->height;
+        if (pixel_count == 0 ||
+            pixel_count > static_cast<std::size_t>(-1) / 4) {
+            return std::nullopt;
+        }
+        std::vector<std::uint8_t> rgba(pixel_count * 4);
+        for (std::size_t i = 0; i < pixel_count; ++i) {
+            rgba[i * 4] = 255;
+            rgba[i * 4 + 1] = 255;
+            rgba[i * 4 + 2] = 255;
+            rgba[i * 4 + 3] = mask->alpha[i];
+        }
+
+        gfx::TextureId texture = 0;
+        bool created = false;
+        try {
+            texture = renderer_.create_texture(
+                mask->width, mask->height, VK_FORMAT_R8G8B8A8_UNORM, true);
+            created = true;
+            renderer_.upload(texture, 0, 0, mask->width, mask->height,
+                             rgba.data(), mask->width * 4);
+        } catch (...) {
+            if (created) {
+                renderer_.destroy_texture(texture);
+            }
+            throw;
+        }
+
+        PathMaskTexture result;
+        result.texture = texture;
+        result.x = mask->origin_x;
+        result.y = mask->origin_y;
+        result.width = static_cast<double>(mask->width) / scale;
+        result.height = static_cast<double>(mask->height) / scale;
+
+        if (entries_.size() >= kMaxEntries) {
+            erase_oldest();
+        }
+        entries_.emplace(key, Entry{result});
+        return result;
+    }
+
+} // namespace libliui::ui

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 namespace libliui::geom {
@@ -31,6 +32,8 @@ namespace libliui::geom {
     // semantics, and exposes exact curve bounds. No renderer state lives here.
     class Path {
     public:
+        Path();
+
         void clear();
         bool empty() const {
             return commands_.empty();
@@ -40,7 +43,17 @@ namespace libliui::geom {
             return fill_rule_;
         }
         void set_fill_rule(FillRule rule) {
-            fill_rule_ = rule;
+            if (fill_rule_ != rule) {
+                fill_rule_ = rule;
+                ++generation_;
+            }
+        }
+
+        std::uint64_t instance_id() const {
+            return instance_id_;
+        }
+        std::uint64_t generation() const {
+            return generation_;
         }
 
         bool move_to(double x, double y);
@@ -77,6 +90,8 @@ namespace libliui::geom {
         bool open_ = false;
         Point current_{};
         Point start_{};
+        std::uint64_t instance_id_ = 0;
+        std::uint64_t generation_ = 0;
     };
 
 } // namespace libliui::geom

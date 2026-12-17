@@ -1,6 +1,7 @@
 #include "geom/path.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -172,13 +173,22 @@ namespace libliui::geom {
             return (b.x - a.x) * (c.y - a.y) -
                    (b.y - a.y) * (c.x - a.x);
         }
+        std::uint64_t next_instance_id() {
+            static std::atomic<std::uint64_t> next{1};
+            return next.fetch_add(1, std::memory_order_relaxed);
+        }
     } // namespace
 
+    Path::Path() : instance_id_(next_instance_id()) {}
+
     void Path::clear() {
-        commands_.clear();
-        open_ = false;
-        current_ = {};
-        start_ = {};
+        if (!commands_.empty() || !open_) {
+            commands_.clear();
+            open_ = false;
+            current_ = {};
+            start_ = {};
+            ++generation_;
+        }
     }
 
     bool Path::move_to(double x, double y) {
@@ -189,6 +199,7 @@ namespace libliui::geom {
             Command{Kind::move, Point{x, y}, {}, {}});
         open_ = true;
         current_ = start_ = Point{x, y};
+        ++generation_;
         return true;
     }
 
@@ -199,6 +210,7 @@ namespace libliui::geom {
         commands_.push_back(
             Command{Kind::line, Point{x, y}, {}, {}});
         current_ = Point{x, y};
+        ++generation_;
         return true;
     }
 
@@ -210,6 +222,7 @@ namespace libliui::geom {
         commands_.push_back(
             Command{Kind::quad, Point{cx, cy}, Point{x, y}, {}});
         current_ = Point{x, y};
+        ++generation_;
         return true;
     }
 
@@ -225,6 +238,7 @@ namespace libliui::geom {
                                     Point{c2x, c2y},
                                     Point{x, y}});
         current_ = Point{x, y};
+        ++generation_;
         return true;
     }
 
@@ -235,6 +249,7 @@ namespace libliui::geom {
         commands_.push_back(Command{Kind::close, {}, {}, {}});
         current_ = start_;
         open_ = false;
+        ++generation_;
         return true;
     }
 

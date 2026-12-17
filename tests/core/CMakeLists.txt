@@ -48,7 +48,9 @@ add_test(NAME agency.c_abi COMMAND libliui_agency_c_abi_test)
 set_tests_properties(agency.c_abi PROPERTIES TIMEOUT 15)
 
 add_executable(libliui_core_path_test test_path.cpp)
-target_link_libraries(libliui_core_path_test PRIVATE libliui_core)
+target_link_libraries(libliui_core_path_test PRIVATE libliui_core libliui_core_internal)
+target_include_directories(libliui_core_path_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
 target_compile_options(libliui_core_path_test PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers

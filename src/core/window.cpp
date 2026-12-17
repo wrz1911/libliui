@@ -788,6 +788,7 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
         libliui_core_canvas canvas{
             .painter = &painter,
             .renderer = &state.renderer,
+            .path_masks = &state.path_masks,
             .width = static_cast<float>(window->native->width()),
             .height = static_cast<float>(window->native->height()),
             .scale = static_cast<float>(window->native->scale()),

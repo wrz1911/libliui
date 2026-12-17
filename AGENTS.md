@@ -2584,6 +2584,22 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 5
+
+- 新增 `geom::rasterize_fill`：4x 垂直超采样 + 水平解析覆盖的 CPU AA 掩码，
+  支持 non-zero/even-odd、孔、自交；`Path` 增加 instance id / generation。
+- 新增内部 `ui::PathMaskCache`（Renderer 持有纹理、按 path/generation/fill/
+  scale 缓存，最多 64 项），WaylandState 持有并在窗口 Canvas 中传递。
+- 公共 `libliui_core_canvas_fill_path` / C++ `fill_path` 已接入 GPU 图像管线；
+  实际窗口测试增加了 Path 填充；`test_canvas_wayland` 在 KWin/Wayland 通过。
+- 全量 dev 测试 39/39；Core ABI 符号/头文件快照更新。
+- 取舍：CPU 掩码是 v0 正确/可复用的路径，不是最终性能上限；GPU 方向仍优先
+  stencil-then-cover，不直接对任意路径耳切。下一步：Path 描边、Canvas 状态栈/
+  变换、Paint/Layer；AT-SPI/多客户端 Agency 后续。
+- 测试注意：本机实际 Wayland 可用时需用
+  `WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000` 运行带
+  `--require-wayland` 的 canvas 测试；常规 ctest 可能跳过。
+
 ## 2026-12-17 Canvas Core Round 4
 
 - 新增内部 `libliui::geom::Path`（`src/core/detail/geom/path.{hpp,cpp}`）与公共

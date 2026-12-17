@@ -6,10 +6,7 @@
 #include <limits>
 
 #include "geom/path.hpp"
-
-struct libliui_core_path {
-    libliui::geom::Path path;
-};
+#include "path_internal.hpp"
 
 namespace {
     bool finite(float x, float y) {

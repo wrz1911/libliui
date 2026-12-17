@@ -123,4 +123,14 @@ private:
     libliui_core_path *handle_ = nullptr;
 };
 
+// Canvas::fill_path is intentionally a free helper for now; the C++ Canvas
+// wrapper remains header-only and path.hpp is the header that knows both
+// objects without creating a header cycle.
+[[nodiscard]] inline std::expected<void, Error>
+fill_path(const Canvas &canvas, const Path &path, Color color) {
+    return to_expected(libliui_core_canvas_fill_path(
+        canvas.native_handle(), path.native_handle(),
+        libliui_color{color.r, color.g, color.b, color.a}));
+}
+
 } // namespace libliui::core

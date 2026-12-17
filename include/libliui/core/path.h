@@ -63,6 +63,17 @@ LIBLIUI_API libliui_result
 libliui_core_path_contains(const libliui_core_path *path, float x, float y,
                            float tolerance, bool *out_hit);
 
+/*
+ * Fills path into an active window canvas using its fill rule. The first
+ * implementation rasterizes an antialiased coverage mask and composites it
+ * through the image pipeline, caching the mask per path/generation/scale.
+ * Paths are logical-pixel geometry; color alpha is the fill alpha.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_fill_path(libliui_core_canvas *canvas,
+                              const libliui_core_path *path,
+                              libliui_color color);
+
 #ifdef __cplusplus
 }
 #endif

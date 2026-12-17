@@ -16,6 +16,7 @@
 #include "text/shaper.hpp"
 #include "wl/display.hpp"
 #include "wl/window.hpp"
+#include "ui/path_mask.hpp"
 
 #include "libliui/core/application.h"
 #include "libliui/core/canvas.h"
@@ -33,6 +34,7 @@ struct WaylandState {
     libliui::text::Fonts fonts;
     libliui::text::Shaper shaper;
     libliui::text::Atlas atlas;
+    libliui::ui::PathMaskCache path_masks;
 
     explicit WaylandState(libliui::Loop &loop)
     : display(loop),
@@ -40,12 +42,14 @@ struct WaylandState {
       renderer(gpu),
       fonts(libliui::text::FontSpec{}),
       shaper(fonts),
-      atlas(renderer, fonts) {}
+      atlas(renderer, fonts),
+      path_masks(renderer) {}
 };
 
 struct libliui_core_canvas {
     libliui::ui::Painter *painter = nullptr;
     libliui::gfx::Renderer *renderer = nullptr;
+    libliui::ui::PathMaskCache *path_masks = nullptr;
     float width = 0;
     float height = 0;
     float scale = 1;

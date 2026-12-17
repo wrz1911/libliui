@@ -3,6 +3,7 @@
 #include <string>
 
 #include "libliui/core/path.hpp"
+#include "geom/path_mask.hpp"
 
 namespace {
 

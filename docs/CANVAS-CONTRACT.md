@@ -11,16 +11,21 @@
   `libliui_core_path` C ABI、C++26 `libliui::core::Path` 已落地；
 - 支持 `move_to / line_to / quad_to / cubic_to / close`、`clear`、填充规则设为
   `non-zero` / `even-odd`、精确曲线边界、按曲线展平容差做填充命中测试；
+- 路径填充：`libliui_core_canvas_fill_path` / C++26 `fill_path` 已接入窗口
+  Canvas；缓存式 CPU 覆盖率掩码（4x 垂直超采样 + 水平解析覆盖）作为图像
+  纹理经现有 GPU 管线合成，按 path/generation/fill-rule/scale 缓存；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
-  non-zero/even-odd 差异、边界与错误；
-- **尚未实现**：路径填充/描边渲染、Canvas 状态栈与变换、Paint、Layer、Image、
-  Text、Material，以及与 Agency 的对象身份关联。
+  non-zero/even-odd 差异、边界、错误与覆盖率掩码；`test_canvas_wayland`
+  在真实 KWin/Wayland 会话中验证 Path 填充调用；
+- **尚未实现**：Path 描边、Canvas 状态栈/变换/裁剪状态、Paint、Layer、Image、
+  Text、Material、GPU stencil 填充，以及与 Agency 的对象身份关联。
 
-当前只实现几何与填充语义，**没有**把 Path 接进 GPU 绘制。算法上保留原始曲线
-命令，按需自适应展平；边界用曲线导数极值精确计算；填充命中直接按 winding /
-even-odd 统计，因此支持多轮廓、孔和自交，不要求先做布尔运算。GPU 路径不会
-走“对任意路径直接耳切”的路线（耳切要求简单多边形，任意自交/孔洞路径需要
-可靠预处理）；后续优先评估 stencil-then-cover 类方案。
+当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，
+缓存后复用。算法上保留原始曲线命令，按需自适应展平；边界用曲线导数极值精确
+计算；填充命中与掩码都按 winding / even-odd 统计，因此支持多轮廓、孔和自交，
+不要求先做布尔运算。CPU 掩码是正确、可缓存的 v0 渲染路径，不是最终性能上限；
+后续 GPU 路径不会走“对任意路径直接耳切”的路线（耳切要求简单多边形，任意
+自交/孔洞路径需要可靠预处理），优先评估 stencil-then-cover 类方案。
 
 ## 1. 目标
 

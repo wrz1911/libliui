@@ -8,6 +8,7 @@
 #include "internal.hpp"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
+#include "libliui/core/path.hpp"
 #include "libliui/core/window.hpp"
 
 namespace {
@@ -17,6 +18,7 @@ using libliui::core::Backend;
 using libliui::core::Canvas;
 using libliui::core::Color;
 using libliui::core::Rect;
+using libliui::core::Path;
 using libliui::core::TextStyle;
 using libliui::core::Texture;
 using libliui::core::Window;
@@ -42,6 +44,7 @@ struct Results {
     bool texture_shadow = false;
     bool text_shadow = false;
     bool text_oversample = false;
+    bool path_fill = false;
     bool clip = false;
     bool measure = false;
     bool metrics = false;
@@ -176,6 +179,17 @@ int main(int argc, char **argv) {
 
         results.text_oversample =
             canvas.set_text_oversample(2.0f).has_value();
+        Path path;
+        path.move_to(240.0f, 60.0f).value();
+        path.line_to(340.0f, 60.0f).value();
+        path.line_to(340.0f, 160.0f).value();
+        path.line_to(290.0f, 190.0f).value();
+        path.line_to(240.0f, 160.0f).value();
+        path.close().value();
+        results.path_fill =
+            libliui::core::fill_path(canvas, path,
+                                     Color{0.15f, 0.65f, 0.45f, 0.9f})
+                .has_value();
         const auto measured =
             canvas.measure_text("libliui", TextStyle{.size = 16.0f, .color = color});
         results.measure = measured.has_value();
@@ -246,6 +260,7 @@ int main(int argc, char **argv) {
     CHECK(results.texture_shadow);
     CHECK(results.text_shadow);
     CHECK(results.text_oversample);
+    CHECK(results.path_fill);
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.metrics);
