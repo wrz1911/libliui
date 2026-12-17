@@ -42,7 +42,10 @@
   `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json` 读取并写入新路径；
   仅迁移当前 App 使用的字段，旧 `settings.ini` 不迁移；
 - [ ] 跨行跨列/排序/编辑/滚动表格能力；
-- [ ] 公开交互/焦点/无障碍层；
+- [x] App 层键盘焦点/导航：Tab/Shift+Tab 在工具栏按钮、九宫、历史列表间切换；
+  左右选择工具按钮并 Enter/Space 激活，方向键移动九宫选中宫，历史列表
+  上下选择/Enter 载入；焦点视觉使用 ButtonState::focused / List focused；
+- [ ] 公开交互/焦点/无障碍层（App 层焦点尚未冻结为 libliui 公共接口）；
 - [ ] 主题/动画/backdrop。
 
 ## 验证节奏

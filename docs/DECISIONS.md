@@ -285,6 +285,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-241 | 奇门历史收藏：历史面板右键命中条目切换 favorite 并写回 history.json；List check 图标显示收藏；storage 测试覆盖 favorite round-trip | 收藏/快速识别历史闭环；备注编辑和迁移后续；不新增 libliui ABI；B-17、B-134 |
 | B-242 | 奇门历史备注编辑：公开 TextField 绘制 + App 层 text_input/KeyEvent；Enter 保存、Esc 取消并写回 history.json；H/N/S 快捷键 | 补齐历史备注闭环；文字输入/IME 仍由应用层持有；不新增 libliui ABI；B-17、B-134 |
 | B-243 | 奇门历史跨版本迁移：新历史为空时读取旧 Qt 路径 `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json` 并写入新路径；仅迁移当前字段子集，不迁移旧 settings.ini | 兼容旧 App 历史入口；保留旧字段/完整迁移后续；不新增 libliui ABI；B-17、B-134 |
+| B-244 | 奇门切片 App 层键盘焦点：Tab/Shift+Tab 在工具按钮/九宫/历史列表切换，方向键/Enter/Space 激活；使用公开 Button/List focused 状态 | 先完成可用键盘交互；公共焦点/无障碍接口仍后续；不新增 libliui ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

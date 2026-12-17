@@ -1067,6 +1067,10 @@
   Document block/byte 位置与选择高亮（25% accent），DocumentTable cell
   row/column 命中，Splitter 拖动 ratio；应用仍持有输入/焦点/选择状态；
   ABI/头快照、安装 smoke、测试与文档更新。
+- 2026-12-17：奇门切片 App 层键盘焦点：Tab/Shift+Tab 在工具栏按钮/
+  九宫/历史列表切换，Left/Right 选按钮，Enter/Space 激活，九宫方向键
+  移动选中宫，历史列表上下选择/Enter 载入；焦点视觉用 ButtonState::focused
+  和 List focused；应用层持有，不新增 libliui ABI。
 - 2026-12-17：奇门历史跨版本迁移：新历史为空时读取旧
   `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json` 并写入新路径；
   仅迁移当前字段子集（extra 字段丢弃）；旧 settings.ini 不迁移；storage

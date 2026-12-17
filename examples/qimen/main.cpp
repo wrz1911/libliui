@@ -65,6 +65,10 @@ constexpr Rect load_button{762.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
 constexpr Rect history_button{944.0f, 90.0f, 72.0f, 32.0f};
 constexpr Rect note_button{1024.0f, 90.0f, 72.0f, 32.0f};
+constexpr std::array<Rect, 11> toolbar_rects{
+    time_prev_hour, time_next_hour, time_prev_day, time_next_day,
+    pan_button,     ju_button,      save_button,     load_button,
+    theme_button,   history_button, note_button};
 
 Rect main_rect(float width, float height) {
     return Rect{28.0f, 136.0f, width - 56.0f, height - 164.0f};
@@ -142,6 +146,12 @@ constexpr std::array<qimen::PanType, 6> pan_types{
     qimen::PanType::MingLi};
 
 struct AppState {
+    enum class FocusTarget {
+        toolbar,
+        board,
+        history,
+    };
+
     qimen::ChartDataOptions options;
     std::optional<qimen::ChartData> chart;
     std::string error;
@@ -158,6 +168,8 @@ struct AppState {
     std::vector<qimen_app::HistoryEntry> history;
     std::string status;
     std::optional<std::size_t> history_selected;
+    FocusTarget focus = FocusTarget::toolbar;
+    int toolbar_focus = 0;
     bool note_editing = false;
     std::size_t note_entry = 0;
     std::string note_buffer;
@@ -366,6 +378,123 @@ history_hit_index(const AppState &state, const Rect &panel, float x, float y) {
     }
     return state.history.size() - 1 -
            static_cast<std::size_t>(hit->index);
+}
+
+void activate_toolbar(AppState &state, int index,
+                      const std::optional<libliui::core::Window> &window) {
+    switch (index) {
+    case 0:
+        if (shift_time(state.options.time, -1)) {
+            (void)state.rebuild();
+        }
+        break;
+    case 1:
+        if (shift_time(state.options.time, 1)) {
+            (void)state.rebuild();
+        }
+        break;
+    case 2:
+        if (shift_time(state.options.time, -24)) {
+            (void)state.rebuild();
+        }
+        break;
+    case 3:
+        if (shift_time(state.options.time, 24)) {
+            (void)state.rebuild();
+        }
+        break;
+    case 4:
+        state.cycle_pan();
+        break;
+    case 5:
+        state.cycle_ju();
+        break;
+    case 6:
+        state.save_history_entry();
+        break;
+    case 7:
+        state.load_history_entry();
+        break;
+    case 8:
+        state.dark = !state.dark;
+        state.persist_settings();
+        break;
+    case 9:
+        if (state.note_editing) {
+            state.finish_note_edit(false);
+            disable_note_input(window);
+        } else {
+            state.show_history = !state.show_history;
+            if (!state.show_history &&
+                state.focus == AppState::FocusTarget::history) {
+                state.focus = AppState::FocusTarget::toolbar;
+            }
+        }
+        break;
+    case 10:
+        if (state.note_editing) {
+            state.finish_note_edit(true);
+            disable_note_input(window);
+        } else {
+            state.start_note_edit();
+            if (state.note_editing) {
+                enable_note_input(window);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void move_selected_palace(AppState &state, int delta_row, int delta_column) {
+    int row = 1;
+    int column = 1;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            if (palace_grid[r][c] == state.selected_palace) {
+                row = r;
+                column = c;
+            }
+        }
+    }
+    row = std::clamp(row + delta_row, 0, 2);
+    column = std::clamp(column + delta_column, 0, 2);
+    state.selected_palace = palace_grid[row][column];
+}
+
+void cycle_focus(AppState &state, bool reverse) {
+    const bool has_history = state.show_history;
+    if (state.focus == AppState::FocusTarget::toolbar) {
+        if (!reverse) {
+            if (state.toolbar_focus + 1 < int(toolbar_rects.size())) {
+                ++state.toolbar_focus;
+            } else {
+                state.focus = AppState::FocusTarget::board;
+            }
+        } else if (state.toolbar_focus > 0) {
+            --state.toolbar_focus;
+        } else {
+            state.focus = has_history ? AppState::FocusTarget::history
+                                      : AppState::FocusTarget::board;
+        }
+    } else if (state.focus == AppState::FocusTarget::board) {
+        if (!reverse) {
+            state.focus = has_history ? AppState::FocusTarget::history
+                                      : AppState::FocusTarget::toolbar;
+            if (!has_history) {
+                state.toolbar_focus = 0;
+            }
+        } else {
+            state.focus = AppState::FocusTarget::toolbar;
+            state.toolbar_focus = int(toolbar_rects.size()) - 1;
+        }
+    } else if (!reverse) {
+        state.focus = AppState::FocusTarget::toolbar;
+        state.toolbar_focus = 0;
+    } else {
+        state.focus = AppState::FocusTarget::board;
+    }
 }
 
 struct BoardGeometry {
@@ -689,7 +818,13 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
                                ThemeColor::text_dim);
         return;
     }
-    const libliui::ui::ListDesc desc{.items = items};
+    libliui::ui::ListDesc desc{.items = items};
+    if (state.focus == AppState::FocusTarget::history) {
+        desc.focused =
+            state.history_selected
+                ? int(state.history.size() - 1 - *state.history_selected)
+                : 0;
+    }
     const auto measured = libliui::ui::measure_list(canvas, desc);
     if (!measured) {
         return;
@@ -725,21 +860,26 @@ void draw_note_editor(libliui::ui::Canvas &canvas, const Rect &rect,
 }
 
 void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
-    const auto button = [&](const Rect &rect, std::string_view label) {
+    const auto button = [&](int index, const Rect &rect,
+                            std::string_view label) {
         libliui::ui::ButtonDesc desc;
         desc.label = label;
         desc.kind = libliui::ui::ButtonKind::secondary;
+        if (state.focus == AppState::FocusTarget::toolbar &&
+            state.toolbar_focus == index) {
+            desc.state = libliui::ui::ButtonState::focused;
+        }
         desc.height = rect.height;
         (void)libliui::ui::draw_button(canvas, rect, desc);
     };
-    button(time_prev_hour, "-1时");
-    button(time_next_hour, "+1时");
-    button(time_prev_day, "-1日");
-    button(time_next_day, "+1日");
+    button(0, time_prev_hour, "-1时");
+    button(1, time_next_hour, "+1时");
+    button(2, time_prev_day, "-1日");
+    button(3, time_next_day, "+1日");
     const std::string pan_label =
         std::string("盘型：") +
         std::string(qimen::pan_type_display_name(state.pan_type()));
-    button(pan_button, pan_label);
+    button(4, pan_button, pan_label);
     std::string ju_label = "局：自动";
     if (qimen::pan_type_supports_custom_ju(state.pan_type()) &&
         state.ju_index > 0) {
@@ -748,12 +888,12 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
                    (state.ju_index > 9 ? "阴遁 " : "阳遁 ") +
                    std::to_string(ju) + "局";
     }
-    button(ju_button, ju_label);
-    button(save_button, "保存");
-    button(load_button, "载入");
-    button(theme_button, state.dark ? "主题：暗" : "主题：亮");
-    button(history_button, state.show_history ? "返回" : "历史");
-    button(note_button, state.note_editing ? "保存" : "备注");
+    button(5, ju_button, ju_label);
+    button(6, save_button, "保存");
+    button(7, load_button, "载入");
+    button(8, theme_button, state.dark ? "主题：暗" : "主题：亮");
+    button(9, history_button, state.show_history ? "返回" : "历史");
+    button(10, note_button, state.note_editing ? "保存" : "备注");
     if (!state.error.empty()) {
         (void)canvas.draw_text(680.0f, 130.0f,
                                "排盘失败：" + state.error,
@@ -815,6 +955,8 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             const auto index = history_hit_index(
                 state, geometry->second, event.x, event.y);
             if (index) {
+                state.focus = AppState::FocusTarget::history;
+                state.history_selected = *index;
                 qimen_app::HistoryEntry &entry = state.history[*index];
                 entry.favorite = !entry.favorite;
                 state.status = entry.favorite ? "已收藏历史" : "已取消收藏";
@@ -824,51 +966,17 @@ void handle_pointer(AppState &state, const PointerEvent &event,
         }
     } else if (event.type == PointerEventType::press &&
         event.button == PointerButton::left) {
-        if (contains(time_prev_hour, event.x, event.y)) {
-            if (shift_time(state.options.time, -1)) {
-                (void)state.rebuild();
+        bool toolbar_hit = false;
+        for (int i = 0; i < int(toolbar_rects.size()); ++i) {
+            if (contains(toolbar_rects[i], event.x, event.y)) {
+                state.focus = AppState::FocusTarget::toolbar;
+                state.toolbar_focus = i;
+                activate_toolbar(state, i, window);
+                toolbar_hit = true;
+                break;
             }
-        } else if (contains(time_next_hour, event.x, event.y)) {
-            if (shift_time(state.options.time, 1)) {
-                (void)state.rebuild();
-            }
-        } else if (contains(time_prev_day, event.x, event.y)) {
-            if (shift_time(state.options.time, -24)) {
-                (void)state.rebuild();
-            }
-        } else if (contains(time_next_day, event.x, event.y)) {
-            if (shift_time(state.options.time, 24)) {
-                (void)state.rebuild();
-            }
-        } else if (contains(pan_button, event.x, event.y)) {
-            state.cycle_pan();
-        } else if (contains(ju_button, event.x, event.y)) {
-            state.cycle_ju();
-        } else if (contains(save_button, event.x, event.y)) {
-            state.save_history_entry();
-        } else if (contains(load_button, event.x, event.y)) {
-            state.load_history_entry();
-        } else if (contains(theme_button, event.x, event.y)) {
-            state.dark = !state.dark;
-            state.persist_settings();
-        } else if (contains(history_button, event.x, event.y)) {
-            if (state.note_editing) {
-                state.finish_note_edit(false);
-                disable_note_input(window);
-            } else {
-                state.show_history = !state.show_history;
-            }
-        } else if (contains(note_button, event.x, event.y)) {
-            if (state.note_editing) {
-                state.finish_note_edit(true);
-                disable_note_input(window);
-            } else {
-                state.start_note_edit();
-                if (state.note_editing) {
-                    enable_note_input(window);
-                }
-            }
-        } else {
+        }
+        if (!toolbar_hit) {
             const auto geometry =
                 libliui::ui::splitter_layout(state.splitter(), main);
             if (geometry) {
@@ -877,12 +985,14 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                     const auto index = history_hit_index(
                         state, geometry->second, event.x, event.y);
                     if (index) {
+                        state.focus = AppState::FocusTarget::history;
                         state.load_history_at(*index);
                     }
                 } else {
                     const auto palace = palace_at(
                         board_geometry(geometry->first), event.x, event.y);
                     if (palace) {
+                        state.focus = AppState::FocusTarget::board;
                         state.selected_palace = *palace;
                     } else {
                         const auto hit = libliui::ui::hit_splitter(
@@ -1005,15 +1115,108 @@ int main(int argc, char **argv) {
                 }
                 if (event.keysym == XKB_KEY_Escape) {
                     (void)application->stop();
-                } else if (event.keysym == XKB_KEY_h) {
+                    return;
+                }
+                if (event.keysym == XKB_KEY_h) {
                     state.show_history = !state.show_history;
-                } else if (event.keysym == XKB_KEY_n) {
+                    if (!state.show_history &&
+                        state.focus == AppState::FocusTarget::history) {
+                        state.focus = AppState::FocusTarget::toolbar;
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (event.keysym == XKB_KEY_n) {
                     state.start_note_edit();
                     if (state.note_editing) {
                         enable_note_input(window);
                     }
-                } else if (event.keysym == XKB_KEY_s) {
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (event.keysym == XKB_KEY_s) {
                     state.save_history_entry();
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (event.keysym == XKB_KEY_Tab ||
+                    event.keysym == XKB_KEY_ISO_Left_Tab) {
+                    cycle_focus(state,
+                                event.keysym == XKB_KEY_ISO_Left_Tab);
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.focus == AppState::FocusTarget::toolbar) {
+                    if (event.keysym == XKB_KEY_Left) {
+                        state.toolbar_focus =
+                            std::max(0, state.toolbar_focus - 1);
+                    } else if (event.keysym == XKB_KEY_Right) {
+                        state.toolbar_focus =
+                            std::min(int(toolbar_rects.size()) - 1,
+                                     state.toolbar_focus + 1);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter ||
+                               event.keysym == XKB_KEY_space) {
+                        activate_toolbar(state, state.toolbar_focus, window);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.focus == AppState::FocusTarget::board) {
+                    if (event.keysym == XKB_KEY_Left) {
+                        move_selected_palace(state, 0, -1);
+                    } else if (event.keysym == XKB_KEY_Right) {
+                        move_selected_palace(state, 0, 1);
+                    } else if (event.keysym == XKB_KEY_Up) {
+                        move_selected_palace(state, -1, 0);
+                    } else if (event.keysym == XKB_KEY_Down) {
+                        move_selected_palace(state, 1, 0);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.focus == AppState::FocusTarget::history) {
+                    if (state.history.empty()) {
+                        state.status = "没有历史记录";
+                    } else if (!state.history_selected) {
+                        if (event.keysym == XKB_KEY_Return ||
+                            event.keysym == XKB_KEY_KP_Enter ||
+                            event.keysym == XKB_KEY_space) {
+                            state.load_history_at(state.history.size() - 1);
+                        } else {
+                            state.history_selected =
+                                state.history.size() - 1;
+                        }
+                    } else {
+                        const std::size_t current = *state.history_selected;
+                        if (event.keysym == XKB_KEY_Up &&
+                            current + 1 < state.history.size()) {
+                            state.history_selected = current + 1;
+                        } else if (event.keysym == XKB_KEY_Down &&
+                                   current > 0) {
+                            state.history_selected = current - 1;
+                        } else if (event.keysym == XKB_KEY_Return ||
+                                   event.keysym == XKB_KEY_KP_Enter ||
+                                   event.keysym == XKB_KEY_space) {
+                            state.load_history_at(current);
+                        }
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
                 }
                 if (window) {
                     (void)window->request_frame();
