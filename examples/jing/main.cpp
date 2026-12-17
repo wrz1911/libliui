@@ -809,7 +809,12 @@ public:
 
     void set_input_text(std::string text) {
         input_ = std::move(text);
+        preedit_.clear();
         request_frame();
+    }
+
+    void focus_composer() {
+        set_input_focus(true);
     }
 
     bool submit_wish(std::string_view text) {
@@ -835,10 +840,11 @@ public:
             session_store->entries().empty() &&
             session_store->current_title() == "新对话") {
             input_.clear();
+            preedit_.clear();
             conversation_scroll_ = 0.0f;
             system_scroll_ = 0.0f;
             status = "新对话";
-            request_frame();
+            set_input_focus(true);
             return true;
         }
         if (worker_.joinable()) {
@@ -859,12 +865,13 @@ public:
         apply_session_settings();
         model_menu_open_ = false;
         input_.clear();
+        preedit_.clear();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
         status = "新对话";
-        request_frame();
+        set_input_focus(true);
         return true;
     }
 
@@ -891,12 +898,13 @@ public:
         model_menu_open_ = false;
         clear_published_messages();
         input_.clear();
+        preedit_.clear();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
         status = "已打开会话";
-        request_frame();
+        set_input_focus(true);
         return true;
     }
 
@@ -1131,6 +1139,7 @@ public:
             worker_.join();
         }
         input_.clear();
+        preedit_.clear();
         model_menu_open_ = false;
         busy_ = true;
         status = "景正在思考…";
@@ -1539,7 +1548,8 @@ public:
             }
             return;
         }
-        if (contains(input_field_rect(), event.x, event.y)) {
+        if (contains(input_field_rect(), event.x, event.y) ||
+            contains(input_panel_rect(), event.x, event.y)) {
             set_input_focus(true);
             return;
         }
@@ -1589,6 +1599,7 @@ public:
         if (!input_focused_) {
             return;
         }
+        preedit_.assign(event.preedit);
         if (!event.commit.empty()) {
             input_.append(event.commit);
         }
@@ -1775,8 +1786,9 @@ public:
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
         (void)canvas.stroke(panel, 16.0f, 1.0f, ThemeColor::line);
+        const std::string field_value = input_ + preedit_;
         libliui::ui::TextFieldDesc field;
-        field.value = input_;
+        field.value = field_value;
         field.placeholder = "说出你的愿望…";
         field.state = input_focused_
                           ? libliui::ui::TextFieldState::focused
@@ -1784,6 +1796,18 @@ public:
         field.height = 40.0f;
         (void)libliui::ui::draw_text_field(canvas, input_field_rect(),
                                             field);
+        if (input_focused_) {
+            const Rect field_rect = input_field_rect();
+            const auto text_width = canvas.measure_text(
+                field_value, TextRole::label, ThemeColor::text);
+            const float measured = text_width ? *text_width : 0.0f;
+            const float caret_x = std::min(
+                field_rect.x + 14.0f + measured + 1.0f,
+                field_rect.x + field_rect.width - 42.0f);
+            (void)canvas.fill(
+                Rect{caret_x, field_rect.y + 10.0f, 2.0f, 20.0f}, 1.0f,
+                ThemeColor::accent);
+        }
         libliui::ui::ButtonDesc model_button;
         const std::string model_name =
             agent ? agent->model() : default_model;
@@ -2507,6 +2531,9 @@ private:
 
     void set_input_focus(bool focused) {
         input_focused_ = focused;
+        if (!focused) {
+            preedit_.clear();
+        }
         if (window != nullptr) {
             libliui::core::TextInputState state;
             state.enabled = focused;
@@ -2523,6 +2550,7 @@ private:
     }
 
     std::string input_;
+    std::string preedit_;
     bool input_focused_ = false;
     bool busy_ = false;
     float conversation_scroll_ = 0.0f;
@@ -2988,6 +3016,7 @@ int main(int argc, char **argv) {
     if (fullscreen_requested) {
         (void)window->set_fullscreen(true);
     }
+    app.focus_composer();
     (void)window->request_frame();
     if (!agency_socket.empty() || atspi_requested) {
         if (!app.attach_agency(agency_socket, atspi_requested)) {
