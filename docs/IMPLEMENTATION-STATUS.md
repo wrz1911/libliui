@@ -38,7 +38,9 @@
   set_text_selection、文本滚动 -> scroll（均经真实总线客户端验证）；Notepad `--atspi` 已改为 UI tree → World →
   AT-SPI 投影，真实 AT-SPI 客户端测试 `ui_agency.notepad_atspi` 覆盖
   “帮助”→“关于 Notepad”对话框；UI preview 的 `--atspi` 也已切换到同一
-  World 投影，`ui_agency.preview_atspi` 覆盖 AT Value 写入；
+  World 投影，`ui_agency.preview_atspi` 覆盖 AT Value 写入；奇门原生切片
+  的 AT-SPI 也已切到同一 World 投影，`qimen.atspi` 用真实 AT-SPI 客户端把
+  “主分栏”slider 写入 0.5 并读回（需启用可选 Qimen 构建）；
 - UI→World 无障碍适配已实现为可选库 `libliui_ui_agency`（`include/libliui/
   ui_agency/bridge.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
   节点，处理匿名节点稳定 key、parent、a11y 字段、重复同步无事件与消失节点
@@ -81,7 +83,9 @@
   `ui_agency.preview` 验证真实控件更新；无 Wayland 时 SKIP；奇门原生切片
   支持 `--agency SOCKET`，通过 `Application::post` 在 UI 线程 poll，Agent 可
   观察并把“主分栏” slider 从 0.64 调到 0.5，CTest `qimen.agency` 仅随
-  `LIBLIUI_BUILD_QIMEN_EXAMPLE` 构建注册；
+  `LIBLIUI_BUILD_QIMEN_EXAMPLE` 构建注册；同一 World 也投影到 AT-SPI，
+  `qimen.atspi` 覆盖真实客户端 Value 写入；根窗口节点 parent 修正为 0，
+  使 World root 可被 AT-SPI adapter 识别；
 - 仍未实现：内置 PNG/BGRA 编码与离屏挂接、UI preview 等更多宿主接入 `server_poll`；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且

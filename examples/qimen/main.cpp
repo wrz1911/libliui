@@ -23,6 +23,7 @@
 
 #include "libliui/core/application.hpp"
 #include "libliui/agency/agency.h"
+#include "libliui/agency/atspi.h"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui_agency/bridge.h"
@@ -1262,9 +1263,8 @@ void cycle_chuanren_value(AppState &state, int delta);
 bool apply_chuanren_editor(AppState &state);
 
 void publish_a11y(const AppState &state,
-                  const std::optional<libliui::ui::AccessibilityBridge> &bridge,
-                  libliui_ui_agency *agency_bridge = nullptr) {
-    if (!bridge && agency_bridge == nullptr) {
+                  libliui_ui_agency *agency_bridge) {
+    if (agency_bridge == nullptr) {
         return;
     }
     std::deque<std::string> names;
@@ -1288,7 +1288,7 @@ void publish_a11y(const AppState &state,
         libliui_ui_a11y_node node{};
         node.struct_size = sizeof(node);
         node.id = id;
-        node.parent = 1;
+        node.parent = id == 1 ? 0 : 1;
         node.role = role;
         node.name = names.back().c_str();
         node.name_length = static_cast<std::uint32_t>(names.back().size());
@@ -1544,14 +1544,9 @@ void publish_a11y(const AppState &state,
         add(1121, LIBLIUI_UI_A11Y_ROLE_BUTTON, "取消",
             state.chuanren_cancel_rect, LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
     }
-    if (bridge) {
-        (void)bridge->update(nodes);
-    }
-    if (agency_bridge != nullptr) {
-        (void)libliui_ui_agency_sync(
-            agency_bridge, nodes.data(),
-            static_cast<std::uint32_t>(nodes.size()));
-    }
+    (void)libliui_ui_agency_sync(
+        agency_bridge, nodes.data(),
+        static_cast<std::uint32_t>(nodes.size()));
 }
 
 void activate_a11y_node(AppState &state, std::uint64_t id,
@@ -1683,12 +1678,17 @@ struct QimenAgencyRuntime {
     libliui_agency_world *world = nullptr;
     libliui_ui_agency *bridge = nullptr;
     libliui_agency_server *server = nullptr;
+    libliui_agency_atspi *atspi = nullptr;
     AppState *state = nullptr;
     std::optional<libliui::core::Window> *window = nullptr;
 
     ~QimenAgencyRuntime() {
         if (server != nullptr) {
             libliui_agency_server_destroy(server);
+        }
+        if (atspi != nullptr) {
+            libliui_agency_atspi_stop(atspi);
+            libliui_agency_atspi_destroy(atspi);
         }
         if (bridge != nullptr) {
             libliui_ui_agency_destroy(bridge);
@@ -1755,17 +1755,23 @@ struct QimenAgencyPump {
     std::jthread thread;
 
     static void LIBLIUI_CALL poll_task(void *userdata) {
-        auto *server = static_cast<libliui_agency_server *>(userdata);
-        if (server != nullptr) {
-            (void)libliui_agency_server_poll(server, 0);
+        auto *runtime = static_cast<QimenAgencyRuntime *>(userdata);
+        if (runtime == nullptr) {
+            return;
+        }
+        if (runtime->server != nullptr) {
+            (void)libliui_agency_server_poll(runtime->server, 0);
+        }
+        if (runtime->atspi != nullptr) {
+            libliui_agency_atspi_process(runtime->atspi);
         }
     }
 
     void start(libliui::core::Application &application,
-               libliui_agency_server *server) {
-        thread = std::jthread([&application, server](std::stop_token token) {
+               QimenAgencyRuntime *runtime) {
+        thread = std::jthread([&application, runtime](std::stop_token token) {
             while (!token.stop_requested()) {
-                (void)application.post(&QimenAgencyPump::poll_task, server);
+                (void)application.post(&QimenAgencyPump::poll_task, runtime);
                 std::this_thread::sleep_for(
                     std::chrono::milliseconds(16));
             }
@@ -4603,34 +4609,17 @@ int main(int argc, char **argv) {
     }
 
     std::optional<libliui::core::Window> window;
-    std::optional<libliui::ui::AccessibilityBridge> a11y;
     std::unique_ptr<QimenAgencyRuntime> agency;
     libliui::core::Window::Callbacks callbacks{
         .frame =
             [&](Canvas &canvas) {
                 ++state.frame_count;
-                if (a11y) {
-                    a11y->take_activation_requests(
-                        [&](std::uint64_t id) {
-                            activate_a11y_node(state, id, window);
-                        });
-                    a11y->take_value_requests(
-                        [&](std::uint64_t id, double value) {
-                            activate_a11y_value(state, id, value, window);
-                        });
-                    a11y->take_text_selection_requests(
-                        [](std::uint64_t, std::uint32_t,
-                           std::uint32_t) {});
-                    a11y->take_text_scroll_requests(
-                        [](std::uint64_t, std::uint32_t,
-                           std::uint32_t, std::uint32_t,
-                           std::uint32_t, std::int32_t,
-                           std::int32_t) {});
-                }
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);
                 update_window_title(state, window);
-                publish_a11y(state, a11y,
-                             agency ? agency->bridge : nullptr);
+                publish_a11y(state, agency ? agency->bridge : nullptr);
+                if (agency != nullptr && agency->atspi != nullptr) {
+                    (void)libliui_agency_atspi_sync(agency->atspi);
+                }
             },
         .close = {},
         .pointer =
@@ -5216,15 +5205,8 @@ int main(int argc, char **argv) {
         enable_note_input(window);
     }
 
-    if (auto bridge =
-            libliui::ui::AccessibilityBridge::create("libliui qimen");
-        bridge) {
-        a11y.emplace(std::move(*bridge));
-        (void)a11y->start();
-    }
-
     std::optional<QimenAgencyPump> agency_pump;
-    if (agency_socket) {
+    {
         auto runtime = std::make_unique<QimenAgencyRuntime>();
         runtime->state = &state;
         runtime->window = &window;
@@ -5246,27 +5228,47 @@ int main(int argc, char **argv) {
         if (runtime->world != nullptr && runtime->bridge != nullptr) {
             (void)libliui_agency_world_set_action_handler(
                 runtime->world, qimen_agency_world_action, runtime.get());
-            libliui_agency_grant grant{};
-            grant.struct_size = static_cast<std::uint32_t>(sizeof(grant));
-            grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
-            grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                                 LIBLIUI_AGENCY_CAPABILITY_ACT;
-            libliui_agency_server_desc server_desc{};
-            server_desc.struct_size =
-                static_cast<std::uint32_t>(sizeof(server_desc));
-            server_desc.socket_path = agency_socket->c_str();
-            server_desc.grant = &grant;
-            server_desc.max_clients = 4;
-            if (libliui_agency_server_create(runtime->world, &server_desc,
-                                             &runtime->server) ==
-                    LIBLIUI_RESULT_OK &&
-                runtime->server != nullptr) {
+            libliui_agency_atspi_desc atspi_desc{};
+            atspi_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(atspi_desc));
+            atspi_desc.application_name = "libliui qimen";
+            if (libliui_agency_atspi_create(runtime->world, &atspi_desc,
+                                            &runtime->atspi) !=
+                    LIBLIUI_RESULT_OK ||
+                runtime->atspi == nullptr ||
+                libliui_agency_atspi_start(runtime->atspi) !=
+                    LIBLIUI_RESULT_OK) {
+                std::fprintf(stderr, "atspi unavailable: libliui qimen\n");
+                if (runtime->atspi != nullptr) {
+                    libliui_agency_atspi_destroy(runtime->atspi);
+                    runtime->atspi = nullptr;
+                }
+            }
+            if (agency_socket) {
+                libliui_agency_grant grant{};
+                grant.struct_size =
+                    static_cast<std::uint32_t>(sizeof(grant));
+                grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+                grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                                     LIBLIUI_AGENCY_CAPABILITY_ACT;
+                libliui_agency_server_desc server_desc{};
+                server_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(server_desc));
+                server_desc.socket_path = agency_socket->c_str();
+                server_desc.grant = &grant;
+                server_desc.max_clients = 4;
+                if (libliui_agency_server_create(runtime->world, &server_desc,
+                                                 &runtime->server) !=
+                        LIBLIUI_RESULT_OK ||
+                    runtime->server == nullptr) {
+                    std::fprintf(stderr, "qimen agency unavailable: %s\n",
+                                 agency_socket->c_str());
+                }
+            }
+            if (runtime->server != nullptr || runtime->atspi != nullptr) {
                 agency = std::move(runtime);
                 agency_pump.emplace();
-                agency_pump->start(*application, agency->server);
-            } else {
-                std::fprintf(stderr, "qimen agency unavailable: %s\n",
-                             agency_socket->c_str());
+                agency_pump->start(*application, agency.get());
             }
         } else {
             std::fprintf(stderr, "qimen agency world unavailable\n");

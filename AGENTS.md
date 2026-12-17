@@ -65,6 +65,19 @@
 - 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
 - 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
 
+## 2026-12-17 奇门 AT-SPI 切到 World 投影（Round 61）
+
+- 移除 Qimen 内部 `AccessibilityBridge`；始终创建 World + UI agency bridge +
+  `libliui_agency_atspi`；`publish_a11y` 只同步 UI bridge，帧末
+  `libliui_agency_atspi_sync`；`QimenAgencyPump` 回调同时 `server_poll` 和
+  `atspi_process`。
+- 修复 Qimen 根窗口 a11y 节点 parent 被设为 1（自身）的问题，改为 parent=0；
+  否则 World root 不可识别，AT-SPI 应用注册但树为空。
+- 验证：Qimen 三项 CTest `qimen.storage` / `qimen.agency` / `qimen.atspi`
+  3/3；AT-SPI 客户端把“主分栏”slider 写成 0.5 并读回；Agency 滑块测试仍过。
+- 文档、决策 B-377；未改公开 ABI；dev 全量 56/56，Qimen 构建
+  `qimen.storage` / `qimen.agency` / `qimen.atspi` 3/3（带 Wayland/AT-SPI 手工运行）。
+
 ## 2026-12-17 奇门接入 Agency World（Round 60）
 
 - Qimen 原生切片新增 `--agency SOCKET`：`publish_a11y` 同一批节点同时喂
