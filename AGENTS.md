@@ -90,6 +90,21 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 旧 UI 文本写回（新目标 Round 7）
+
+- Ui 内部新增 `request_text(Id, string_view)` 队列；`begin` 把请求锁进本帧，
+  `text_box`/`text_area` 通过 `TextEdit` 整段替换文本并把 caret 移到末尾
+  （单行控制把 tab/newline 转空格）；禁用控件忽略请求。
+- `libliui_ui_agency` 文本角色 actions 增加 `set_text`；args 约定
+  `{"text": string}`；Notepad/UI preview action handler 解析并调用
+  `Ui::request_text`。Qimen 的文本动作仍未接入，返回 unsupported。
+- 测试：CTest `ui_agency.c_abi` 覆盖新 action/args 路由；真实 Notepad 与
+  UI preview 外部 Agent 测试把 text_area 整段替换为 "Agent text" 并通过
+  World 节点 value 读回；既有 set_value/set_text_selection 保持。
+- 文档、决策 B-387；dev 59/59、Notepad/UI preview 手工验收通过。
+- 未做：Qimen 文本编辑；World 作为 UI 私有状态唯一真源；Agency 文本编辑
+  IME/撤销语义。
+
 ## 2026-12-17 Text 对象进入 World 语义（新目标 Round 6）
 
 - Core Text 新增 `libliui_core_text_get_utf8`（借用文本，生命周期随对象）与

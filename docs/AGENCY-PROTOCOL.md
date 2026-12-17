@@ -21,7 +21,8 @@
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到现有 AT-SPI bridge；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
-  set_value 与文本选区/滚动 -> set_text_selection/scroll World action 回传；
+  set_value 与文本选区/滚动/整段文本 -> set_text_selection/scroll/set_text
+  World action 回传；
   真实 AT-SPI 客户端测试覆盖 Value、文本选区和文本滚动；Notepad 的 `--atspi` 已切到
   该 World 投影路径（UI tree -> World -> AT-SPI），CTest
   `ui_agency.notepad_atspi` 用真实总线客户端验证菜单/对话框；UI preview 的
@@ -114,13 +115,13 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
   `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /
-  `request_text_selection` / `request_text_scroll`；CTest `ui_agency.notepad`
+  `request_text_selection` / `request_text_scroll` / `request_text`；CTest `ui_agency.notepad`
   用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察对话框、设置
   text_area 选区，以及打开“格式”→“阴影...”后设置 slider 数值（无 Wayland 时
   该测试 SKIP）；
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
-  text_area 选区；CTest `ui_agency.preview` 验证 `set_value` 与
-  `set_text_selection`；无 Wayland 时 SKIP；
+  text_area 选区与整段文本替换；CTest `ui_agency.preview` 验证 `set_value`、
+  `set_text_selection` 与 `set_text`；无 Wayland 时 SKIP；
 - 奇门原生切片支持 `--agency SOCKET`：将既有 a11y 节点同步到共享 World，
   Agent 可观察盘面/控件并用 `set_value` 调整“主分栏”；Agent 线程通过
   `Application::post` 回到 UI 线程执行 `server_poll` 与 `atspi_process`；
@@ -424,7 +425,8 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
   focusable、checked、selected、active、text/caret/anchor、numeric、help_text；
 - 镜像现有 UI 无障碍桥的一动作规则：button/link/radio/page_tab/menu_item →
   `click`，toggle_button/check_box/switch → `toggle`；slider → `set_value`；
-  text_field/text_area/password_text → `set_text_selection`、`scroll`；id 0
+  text_field/text_area/password_text → `set_text_selection`、`scroll`、
+  `set_text`；id 0
   节点不暴露动作；
 - `libliui_ui_agency_dispatch_action(bridge, node_id, action, callback, userdata)`
   供宿主 World action handler 调用，将动作解析回原 UI 节点 id；非镜像节点或

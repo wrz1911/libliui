@@ -119,6 +119,7 @@ def main() -> int:
             if text_area is None or text_area.get("actions") != [
                 "set_text_selection",
                 "scroll",
+                "set_text",
             ]:
                 print(f"text area actions missing: {text_area}", file=sys.stderr)
                 return 1
@@ -140,6 +141,31 @@ def main() -> int:
                 ),
                 time.monotonic() + 5,
             )
+            agent.call(
+                "act",
+                {
+                    "node": text_area["id"],
+                    "action": "set_text",
+                    "args": {"text": "Agent text"},
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == text_area["id"]
+                    and node.get("value") == "Agent text"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            replaced_text = next(
+                node for node in nodes if node.get("id") == text_area["id"]
+            )
+            if replaced_text.get("value") != "Agent text":
+                print(f"Notepad set_text did not replace editor value: "
+                      f"{replaced_text}", file=sys.stderr)
+                return 1
+
             # Open Format -> Shadow to reach the font-size slider, then set it
             # via the argument-bearing set_value action.
             format_node = next(

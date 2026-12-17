@@ -111,7 +111,11 @@ def main() -> int:
             if slider.get("actions") != ["set_value"]:
                 print(f"slider actions missing: {slider}", file=sys.stderr)
                 return 1
-            if text_area.get("actions") != ["set_text_selection", "scroll"]:
+            if text_area.get("actions") != [
+                "set_text_selection",
+                "scroll",
+                "set_text",
+            ]:
                 print(f"text area actions missing: {text_area}", file=sys.stderr)
                 return 1
 
@@ -165,8 +169,34 @@ def main() -> int:
             if updated_text.get("actions") != [
                 "set_text_selection",
                 "scroll",
+                "set_text",
             ]:
                 print(f"text area actions changed: {updated_text}", file=sys.stderr)
+                return 1
+
+            agent.call(
+                "act",
+                {
+                    "node": text_area["id"],
+                    "action": "set_text",
+                    "args": {"text": "Agent text"},
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == text_area["id"]
+                    and node.get("value") == "Agent text"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            replaced_text = next(
+                node for node in nodes if node.get("id") == text_area["id"]
+            )
+            if replaced_text.get("value") != "Agent text":
+                print(f"text area set_text did not replace value: "
+                      f"{replaced_text}", file=sys.stderr)
                 return 1
 
             agent.close()

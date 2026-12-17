@@ -226,6 +226,20 @@ libliui_result LIBLIUI_CALL preview_ui_action_args(
         } catch (...) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
+    } else if (action_name == "set_text") {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+            if (!args.is_object() || !args.contains("text") ||
+                !args["text"].is_string()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            runtime->ui->request_text(
+                static_cast<Id>(ui_id),
+                args["text"].get<std::string>());
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
     } else if (action_name == "scroll") {
         try {
             const nlohmann::json args =

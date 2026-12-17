@@ -85,6 +85,8 @@ typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_args_fn)(
  * is passed through unchanged (null is treated as "{}"). Conventional args:
  *   set_value: {"value": number} in the node's numeric min..max;
  *   set_text_selection: {"caret": uint, "anchor": uint} UTF-8 byte offsets;
+ *   set_text: {"text": string} replace the complete editable text and put the
+ *             caret at the end (host applies it through Ui::request_text);
  *   scroll: {"start": uint, "end": uint, "type": 0..6, "to_point": bool,
  *            "x": number, "y": number} (type uses TextScrollType values).
  * The host callback owns parsing and applies the request to its UI.

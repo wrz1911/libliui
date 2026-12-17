@@ -419,11 +419,14 @@ namespace libliui::ui {
         const Theme &t = *theme_;
         EditBox &box = edits_[id];
         box.seen = frame_;
-        box.edit.clamp(text);
         std::optional<TextScroll> scroll_request;
         if (!disabled) {
+            apply_text_set_request(id, text, box.edit, false);
+            box.edit.clamp(text);
             apply_text_selection_request(id, text, box.edit);
             scroll_request = take_text_scroll(id);
+        } else {
+            box.edit.clamp(text);
         }
         TextStyle st = t.style(type::label, t.text);
         const float pad = t.field_pad_x;
@@ -686,11 +689,14 @@ namespace libliui::ui {
         const Theme &t = *theme_;
         EditBox &box = edits_[id];
         box.seen = frame_;
-        box.edit.clamp(text);
         std::optional<TextScroll> scroll_request;
         if (!disabled) {
+            apply_text_set_request(id, text, box.edit, true);
+            box.edit.clamp(text);
             apply_text_selection_request(id, text, box.edit);
             scroll_request = take_text_scroll(id);
+        } else {
+            box.edit.clamp(text);
         }
         TextStyle st = t.style(type::body, t.text);
         if (text_area_shadow_enabled_ && text_area_shadow_color_.a > 0.0f) {

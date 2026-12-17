@@ -219,7 +219,7 @@ namespace {
             case LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD:
             case LIBLIUI_UI_A11Y_ROLE_TEXT_AREA:
             case LIBLIUI_UI_A11Y_ROLE_PASSWORD_TEXT:
-                return {"set_text_selection", "scroll"};
+                return {"set_text_selection", "scroll", "set_text"};
             default:
                 return {};
         }

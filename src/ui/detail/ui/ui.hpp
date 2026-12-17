@@ -436,6 +436,16 @@ namespace libliui::ui {
                 redraw_ = true;
             }
         }
+        // Queue a full text replacement for the next frame. A text box or text
+        // area with the matching id consumes it and moves the caret to the end;
+        // single-line fields turn tabs/newlines into spaces. Used by Agency
+        // set_text actions.
+        void request_text(Id id, std::string_view text) {
+            if (id != 0) {
+                requested_text_sets_.push_back({id, std::string(text)});
+                redraw_ = true;
+            }
+        }
         // Queue an AT-SPI Text scroll request for the next frame. The matching
         // text box or text area applies it after its normal focus scrolling.
         void request_text_scroll(Id id, std::size_t start, std::size_t end,
@@ -768,9 +778,17 @@ namespace libliui::ui {
             std::size_t caret = 0;
             std::size_t anchor = 0;
         };
+        struct TextSet {
+            Id id = 0;
+            std::string text;
+        };
         std::vector<TextSelection> requested_text_selections_;
         std::vector<TextSelection> frame_text_selections_;
+        std::vector<TextSet> requested_text_sets_;
+        std::vector<TextSet> frame_text_sets_;
         void apply_text_selection_request(Id id, std::string_view text, TextEdit &edit);
+        void apply_text_set_request(Id id, std::string &text, TextEdit &edit,
+                                    bool multiline);
         std::vector<TextScroll> requested_text_scrolls_;
         std::vector<TextScroll> frame_text_scrolls_;
         std::optional<TextScroll> take_text_scroll(Id id);

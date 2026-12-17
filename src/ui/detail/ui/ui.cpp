@@ -177,6 +177,22 @@ namespace libliui::ui {
         redraw_ = true;
     }
 
+    void Ui::apply_text_set_request(Id id, std::string &text,
+                                    TextEdit &edit, bool multiline) {
+        const auto it = std::ranges::find_if(
+            frame_text_sets_, [&](const TextSet &request) {
+                return request.id == id;
+            });
+        if (it == frame_text_sets_.end()) {
+            return;
+        }
+        edit.select_all(text);
+        edit.insert(text, it->text, multiline);
+        edit.clamp(text);
+        frame_text_sets_.erase(it);
+        redraw_ = true;
+    }
+
     std::optional<TextScroll> Ui::take_text_scroll(Id id) {
         const auto it = std::ranges::find_if(
             frame_text_scrolls_, [&](const TextScroll &request) {
@@ -846,6 +862,8 @@ namespace libliui::ui {
         requested_values_.clear();
         frame_text_selections_ = std::move(requested_text_selections_);
         requested_text_selections_.clear();
+        frame_text_sets_ = std::move(requested_text_sets_);
+        requested_text_sets_.clear();
         frame_text_scrolls_ = std::move(requested_text_scrolls_);
         requested_text_scrolls_.clear();
         pressed_id_ = 0;

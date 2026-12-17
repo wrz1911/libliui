@@ -173,7 +173,7 @@ int main(void) {
         CHECK(strstr(snapshot, "\"actions\":[\"click\"]") != NULL);
         CHECK(strstr(snapshot, "\"actions\":[\"toggle\"]") != NULL);
         CHECK(strstr(snapshot, "\"actions\":[\"set_value\"]") != NULL);
-        CHECK(strstr(snapshot, "\"actions\":[\"set_text_selection\",\"scroll\"]") != NULL);
+        CHECK(strstr(snapshot, "\"actions\":[\"set_text_selection\",\"scroll\",\"set_text\"]") != NULL);
         libliui_agency_string_free(snapshot);
         snapshot = NULL;
     }
@@ -246,13 +246,19 @@ int main(void) {
     CHECK(args_route.calls == 2 && args_route.ui_id == 5 &&
           strcmp(args_route.action, "set_text_selection") == 0);
     CHECK(libliui_ui_agency_dispatch_action_args(
+              bridge, "testui:p:5", "set_text", "{\"text\":\"Agent\"}",
+              on_ui_action_args, &args_route) == LIBLIUI_RESULT_OK &&
+          args_route.calls == 3 && args_route.ui_id == 5 &&
+          strcmp(args_route.action, "set_text") == 0 &&
+          strcmp(args_route.args, "{\"text\":\"Agent\"}") == 0);
+    CHECK(libliui_ui_agency_dispatch_action_args(
               bridge, "testui:p:3", "set_text_selection", NULL,
               on_ui_action_args, &args_route) ==
           LIBLIUI_RESULT_UNSUPPORTED);
     CHECK(libliui_ui_agency_dispatch_action_args(
               bridge, "testui:p:2", "click", NULL, on_ui_action_args,
               &args_route) == LIBLIUI_RESULT_OK);
-    CHECK(args_route.calls == 3 && args_route.ui_id == 2 &&
+    CHECK(args_route.calls == 4 && args_route.ui_id == 2 &&
           strcmp(args_route.action, "click") == 0 &&
           strcmp(args_route.args, "{}") == 0);
     CHECK(libliui_ui_agency_dispatch_action(
