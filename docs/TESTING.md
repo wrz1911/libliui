@@ -1498,10 +1498,28 @@ ctest --preset dev -R '^ui\.canvas_cpp$'
 ```sh
 cmake --preset dev
 cmake --build --preset dev
-ctest --preset dev -R '^(core\\.cpp_application|ui\\.canvas_cpp)$'
+ctest --preset dev -R '^(core\.cpp_application|ui\.canvas_cpp)$'
 ```
 
 - 核心文本 run 段落位置命中/末尾钳制、选择矩形回调、空选择、越界拒绝；
 - 文档 block/byte 位置、选择绘制（25% accent 底）、表格 cell row/column
   命中、Splitter 拖动 ratio；
 - 不触发输入事件或焦点管理器；应用负责 pointer/keyboard 状态与选择生命周期。
+
+
+## 53. 奇门原生只读切片（2026-12-17）
+
+```sh
+cmake --preset dev -B build-qimen \
+  -DLIBLIUI_BUILD_QIMEN_EXAMPLE=ON \
+  -DCMAKE_PREFIX_PATH="/path/to/qimen;/path/to/tyme"
+cmake --build build-qimen --target libliui_qimen_native_slice
+build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
+```
+
+- 使用真实 `qimen::create_chart_data` 的 2026-09-23 00:06 时盘；
+- 3x3 九宫、Document 详情、DocumentTable 四柱、Splitter 主分栏；
+- 应用层通过公开 `Window::Callbacks::pointer` 调用 `hit_splitter` 和
+  `splitter_drag_ratio`，不接入内部 Ui；
+- 本机虚拟 KWin 会话验证 KWin rc=0、app rc=0、`rendered 2 frame(s)`；
+- 该示例默认关闭，不改变默认 CI 预设；需要独立 libqimen/tyme 包。

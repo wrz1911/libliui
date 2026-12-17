@@ -1067,6 +1067,11 @@
   Document block/byte 位置与选择高亮（25% accent），DocumentTable cell
   row/column 命中，Splitter 拖动 ratio；应用仍持有输入/焦点/选择状态；
   ABI/头快照、安装 smoke、测试与文档更新。
+- 2026-12-17：奇门原生只读垂直切片：新增可选
+  `LIBLIUI_BUILD_QIMEN_EXAMPLE` 示例，使用独立 libqimen/tyme、公开
+  core/UI、Document/DocumentTable/Splitter；固定真实 ChartData，KWin
+  虚拟会话渲染 2 帧、Escape 退出、应用层指针拖动 handle；记录真实缺口，
+  不引入 Qt。
 - 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
   horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
   拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。

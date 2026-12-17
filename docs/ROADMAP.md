@@ -390,6 +390,9 @@
 - [x] 公开文本位置/选择辅助：core run 段落字节命中与 bidi 选择矩形、
   Document block/byte 位置与选择高亮、DocumentTable cell 命中、
   Splitter 拖动 ratio；输入/焦点/AT-SPI 仍由应用层或后续阶段负责；
+- [x] 奇门原生只读垂直切片：可选 `LIBLIUI_BUILD_QIMEN_EXAMPLE` 示例，
+  接入独立 libqimen/tyme，使用 Nine Palace Canvas、Document、
+  DocumentTable、Splitter 和指针拖动，在 KWin/Wayland 实际渲染；
 - 所有奇门专属组件留在应用层，只把通用原语回灌到 libliui。
 
 ## 阶段 4：可选模块

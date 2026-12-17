@@ -209,6 +209,9 @@
   AppBar/MenuBar/Breadcrumb/Pagination/SearchField/NumberInput/RangeSlider/
   ColorPalette/ProgressRing/Rating/Card/Accordion/List/Table/TreeView/
   Timeline/ScrollArea/按钮/StatusBar；
+- 奇门原生只读切片：`examples/qimen` 可选接入独立 `libqimen`，渲染真实
+  九宫盘面、Document 详情、DocumentTable 四柱和 Splitter；见
+  [`QIMEN-NATIVE-SLICE.md`](docs/QIMEN-NATIVE-SLICE.md)；
 - 公开 UI ScrollArea 绘制：内容回调、viewport 裁切、纵横 scrollbar、
   偏移钳制与嵌套使用；
 - 公开 UI Image 绘制：公开 core 纹理、默认纹理尺寸、圆角与着色；

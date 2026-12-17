@@ -30,7 +30,7 @@ bool valid_desc(const libliui_ui_splitter_desc *desc) noexcept {
         !std::isfinite(desc->thickness)) {
         return false;
     }
-    return desc->thickness <= 0.0f || desc->thickness > 0.0f;
+    return true;
 }
 
 float thickness_of(const libliui_ui_splitter_desc &desc) noexcept {

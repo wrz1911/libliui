@@ -24,6 +24,8 @@
     与自适应 UI 基础。
 13. [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱五柱/刻柱/
     先天候选、黄历数据与黄历卡片，以及九宫八卦扩展计算钩子。
+14. [`QIMEN-NATIVE-SLICE.md`](QIMEN-NATIVE-SLICE.md)：无 Qt 的奇门原生
+    只读垂直切片、libqimen 接入与运行验证。
 
 当前实现和构建命令见仓库根目录 [`README.md`](../README.md)。
 

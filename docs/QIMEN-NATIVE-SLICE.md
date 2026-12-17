@@ -1,0 +1,75 @@
+# 奇门原生只读垂直切片
+
+`examples/qimen/main.cpp` 是第一个不使用 Qt 的奇门 App 切片，用来验证
+libqimen 的 `ChartData` 与 libliui 公开 core/UI API 的组合是否足够。
+
+## 依赖与构建
+
+- `libqimen` 独立包，提供 `Qimen::Core`；
+- `tyme` CMake 包（由 libqimen 的配置依赖）；
+- 不链接 Qt、Qt Widgets 或任何 Qt 兼容层；
+- 该示例默认不构建，只在显式打开 `LIBLIUI_BUILD_QIMEN_EXAMPLE` 时加入。
+
+```sh
+cmake --preset dev -B build-qimen \
+  -DLIBLIUI_BUILD_QIMEN_EXAMPLE=ON \
+  -DCMAKE_PREFIX_PATH="/path/to/qimen;/path/to/tyme"
+cmake --build build-qimen --target libliui_qimen_native_slice
+```
+
+本机验证使用的 libqimen/tyme 前缀是：
+
+```text
+/tmp/libqimen-prefix
+/tmp/tyme-pic-install
+```
+
+## 运行
+
+```sh
+build-qimen/libliui_qimen_native_slice
+build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
+```
+
+在虚拟 KWin/Wayland 会话中运行：
+
+```sh
+dbus-run-session -- env XDG_RUNTIME_DIR=/tmp/qimen-run \
+  kwin_wayland --virtual --socket libliui-qimen --width 1120 --height 780 \
+  --exit-with-session /path/to/run-qimen.sh
+```
+
+其中 session 脚本执行：
+
+```sh
+build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
+```
+
+本地 2026-12-17 验证结果：KWin rc=0，app rc=0，`rendered 2 frame(s)`。
+
+## 切片内容
+
+- 固定 2026-09-23 00:06 的真实 `qimen::create_chart_data` 结果；
+- 3x3 九宫盘面：传统宫位布局、宫名、八神/九星/八门、天地盘干、暗干、
+  空/马标记；
+- 右侧 `Document`：标题、公历/农历、阴阳遁/局数、值符/值使、旬首/空亡/
+  驿马、节气/月将；
+- 右侧 `DocumentTable`：四柱/刻柱标签与干支；
+- 主区 `Splitter`：公开 layout 几何 + 主题化 handle；
+- 应用层用 `Window::Callbacks::pointer` 实现 handle 拖动，调用
+  `hit_splitter`/`splitter_drag_ratio`；Escape 退出；
+- 只使用公开 `libliui_core`/`libliui_ui` C++26 封装，不包含内部 UI。
+
+## 再次暴露出的真实缺口
+
+- 公历/农历/局数选择器尚未接进 App；当前是固定示例时刻；
+- 九宫宫位选择和详情联动需要应用层命中/焦点状态，公开 UI 尚无统一交互
+  上下文；
+- Document 表格没有跨行/跨列、排序或可编辑语义；当前命理表足够使用
+  基础富文本单元格；
+- 无公开 AT-SPI/无障碍语义；窗口的 accessible name 与屏幕阅读器仍局限于
+  内部 UI；
+- 窗口背景/模糊 backdrop、历史 JSON 持久化、设置页不在本切片范围内。
+
+该示例证明 libqimen 与 libliui 的分层是可行的：领域计算在 libqimen，
+通用绘制和富文本/表格/分栏在 libliui，应用层只处理产品状态与输入。

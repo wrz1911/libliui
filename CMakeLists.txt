@@ -74,6 +74,7 @@ option(LIBLIUI_BUILD_MEDIA_LYRICS "Build the optional LRC lyrics parser module" 
 option(LIBLIUI_BUILD_MEDIA_PLAYLIST "Build the optional M3U/M3U8 playlist module" OFF)
 option(LIBLIUI_BUILD_MEDIA_COVER "Build the optional embedded cover art module" OFF)
 option(LIBLIUI_BUILD_MEDIA_LIBRARY "Build the optional in-memory media library module" OFF)
+option(LIBLIUI_BUILD_QIMEN_EXAMPLE "Build the optional native Qimen app slice (requires qimen)" OFF)
 option(LIBLIUI_BUILD_MEDIA_METADATA "Build the optional TagLib metadata reader module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
 
@@ -1573,6 +1574,17 @@ if(LIBLIUI_BUILD_UI_CALENDAR)
     add_executable(libliui_ui_calendar_demo examples/ui-calendar/main.cpp)
     target_link_libraries(libliui_ui_calendar_demo PRIVATE
         libliui_ui_calendar Threads::Threads)
+endif()
+
+if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
+    find_package(qimen CONFIG REQUIRED)
+    add_executable(libliui_qimen_native_slice examples/qimen/main.cpp)
+    target_link_libraries(libliui_qimen_native_slice PRIVATE
+        libliui_ui libliui_core Qimen::Core Threads::Threads)
+    target_compile_options(libliui_qimen_native_slice PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-missing-designated-field-initializers
+        -Wno-keyword-macro)
 endif()
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui)
