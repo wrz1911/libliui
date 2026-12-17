@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Layer 进入 Canvas 对象模型（新目标 Round 15）
+
+- Core 新增 `libliui_core_layer_get_state`（bounds/alpha/blur/blend/flags）；
+  CanvasAgency 对象新增 `layer` 字段，与 `text` 互斥；sync 自动发布
+  role=layer、变换后 bounds，以及 alpha/blur/blend/flags 的 value JSON。
+- 离屏测试创建真实 Layer（alpha 0.75 / blur 1.5 / ADD），绑定对象后检查节点
+  role/name/bounds；Layer 销毁前清理对象。
+- 文档、决策 B-395；Core/CanvasAgency ABI 快照已更新；dev 59/59，Qimen 3/3。
+- 未做：Image/Path 内建对象；World 唯一真源；设备丢失重建。
+
 ## 2026-12-17 Canvas 对象 action 真实闭环（新目标 Round 14）
 
 - `canvas-acceptance` 的 `acceptance:object:blur` 升级为 slider 语义对象，

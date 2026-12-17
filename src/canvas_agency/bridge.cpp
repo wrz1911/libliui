@@ -89,6 +89,17 @@ namespace {
         return std::string(buffer.data());
     }
 
+    std::string layer_value(const libliui_core_layer_state &state) {
+        std::array<char, 256> buffer{};
+        std::snprintf(
+            buffer.data(), buffer.size(),
+            "{\"alpha\":%.6g,\"blur\":%.6g,\"blend\":%u,"
+            "\"flags\":%u}",
+            state.alpha, state.blur,
+            static_cast<unsigned>(state.blend_mode), state.flags);
+        return std::string(buffer.data());
+    }
+
     libliui_result set_numeric(NodeWriter &writer, const std::string &prefix,
                                const std::string &parent, const char *suffix,
                                const char *name, double value, double minimum,
@@ -125,11 +136,14 @@ namespace {
         double numeric_max = 1.0;
         double numeric_increment = 0.01;
         const libliui_core_text *text = nullptr;
+        const libliui_core_layer *layer = nullptr;
     };
 
     bool valid_object(const libliui_canvas_agency_object &desc) {
         if (desc.struct_size < sizeof(desc) || desc.id == nullptr ||
-            desc.id[0] == '\0' || !finite_rect(desc.bounds) ||
+            desc.id[0] == '\0' || (desc.text != nullptr &&
+                                  desc.layer != nullptr) ||
+            !finite_rect(desc.bounds) ||
             (desc.action_count != 0 && desc.actions == nullptr) ||
             (desc.flags & ~kKnownObjectFlags) != 0u) {
             return false;
@@ -171,6 +185,7 @@ namespace {
         object.numeric_max = desc.numeric_max;
         object.numeric_increment = desc.numeric_increment;
         object.text = desc.text;
+        object.layer = desc.layer;
         return object;
     }
 
@@ -393,6 +408,39 @@ libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
                 local.width = layout.width;
                 local.height = layout.height;
                 object_bounds = transform_bounds(matrix, local);
+            } else if (object.layer != nullptr) {
+                libliui_core_layer_state layer_state{};
+                layer_state.struct_size =
+                    static_cast<std::uint32_t>(sizeof(layer_state));
+                if (libliui_core_layer_get_state(object.layer,
+                                                  &layer_state) !=
+                    LIBLIUI_RESULT_OK) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (object.role.empty()) {
+                    role = "layer";
+                }
+                const char *name = object.name.c_str();
+                if (object.name.empty()) {
+                    name = "Layer";
+                }
+                if (object.value.empty()) {
+                    value = layer_value(layer_state);
+                }
+                object_bounds = transform_bounds(matrix,
+                                                  layer_state.bounds);
+                result = writer.set(
+                    id, root, role, name, value.c_str(), object_bounds,
+                    flags, object.numeric_value, object.numeric_min,
+                    object.numeric_max, object.numeric_increment,
+                    object.description.c_str(), object.help_text.c_str(),
+                    actions.empty() ? nullptr : actions.data(),
+                    static_cast<std::uint32_t>(actions.size()),
+                    object.caret, object.anchor);
+                if (result != LIBLIUI_RESULT_OK) {
+                    return result;
+                }
+                continue;
             }
             result = writer.set(
                 id, root, role, object.name.c_str(), value.c_str(),

@@ -62,6 +62,18 @@ public:
         return to_expected(libliui_core_layer_set_blend(handle_, mode));
     }
 
+    [[nodiscard]] std::expected<libliui_core_layer_state, Error>
+    state() const {
+        libliui_core_layer_state state{};
+        state.struct_size = sizeof(state);
+        const libliui_result result =
+            libliui_core_layer_get_state(handle_, &state);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return state;
+    }
+
     [[nodiscard]] std::expected<void, Error> set_mask(const Path &path) const {
         return to_expected(
             libliui_core_layer_set_mask(handle_, path.native_handle()));

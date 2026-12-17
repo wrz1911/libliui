@@ -116,6 +116,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   （上限 128，字段可省略）；每连接独立 NDJSON 输入/输出缓冲，单行/输入上限
   1 MiB、输出缓冲上限 4 MiB，超过则断开；启动时探测并清理失效 socket，退出
   时删除 socket 路径；`stop()` 可跨线程唤醒阻塞的 `serve()`；
+- Canvas Agency 对象可携带 `libliui_core_text` 或 `libliui_core_layer`：文本对象
+  自动测量布局并发布 value/caret/anchor；Layer 对象自动读取 layer state，发布
+  role=layer、变换后的 bounds 和 value JSON（alpha/blur/blend/flags，未显式给出
+  时），二者不能同时设置；
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
   `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /

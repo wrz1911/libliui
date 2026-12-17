@@ -21,6 +21,22 @@ typedef enum libliui_core_layer_blend {
     LIBLIUI_CORE_LAYER_BLEND_SCREEN = 3
 } libliui_core_layer_blend;
 
+typedef enum libliui_core_layer_state_flag {
+    LIBLIUI_CORE_LAYER_STATE_HAS_MASK = 1u << 0,
+    LIBLIUI_CORE_LAYER_STATE_HAS_MATERIAL = 1u << 1,
+    LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE = 1u << 2
+} libliui_core_layer_state_flag;
+
+typedef struct libliui_core_layer_state {
+    uint32_t struct_size;
+    libliui_rect bounds; /* logical bounds last set by begin_layer */
+    float alpha;
+    float blur;
+    libliui_core_layer_blend blend_mode;
+    uint32_t flags; /* libliui_core_layer_state_flag */
+} libliui_core_layer_state;
+
+
 /*
  * Layer v0 is a full-content offscreen render target. Create it from an active
  * Canvas and keep it alive past the frame that composites it. During
@@ -49,6 +65,10 @@ libliui_core_layer_set_blur(libliui_core_layer *layer, float radius);
 LIBLIUI_API libliui_result
 libliui_core_layer_set_blend(libliui_core_layer *layer,
                              libliui_core_layer_blend mode);
+/* Reads the layer's current composite state for inspection/debugging. */
+LIBLIUI_API libliui_result
+libliui_core_layer_get_state(const libliui_core_layer *layer,
+                             libliui_core_layer_state *out_state);
 /*
  * Sets a path mask for the layer composite. Mask coordinates are in the
  * Canvas local space at begin_layer; pass NULL to clear the mask. The path is

@@ -130,6 +130,31 @@ libliui_core_layer_set_blend(libliui_core_layer *layer,
 }
 
 extern "C" libliui_result
+libliui_core_layer_get_state(const libliui_core_layer *layer,
+                             libliui_core_layer_state *out_state) {
+    if (layer == nullptr || out_state == nullptr ||
+        out_state->struct_size < sizeof(*out_state)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_state->bounds = libliui_rect{layer->x, layer->y, layer->width,
+                                     layer->height};
+    out_state->alpha = layer->alpha;
+    out_state->blur = layer->blur;
+    out_state->blend_mode = layer->blend_mode;
+    out_state->flags = 0;
+    if (layer->mask_path.has_value()) {
+        out_state->flags |= LIBLIUI_CORE_LAYER_STATE_HAS_MASK;
+    }
+    if (layer->material_id != 0) {
+        out_state->flags |= LIBLIUI_CORE_LAYER_STATE_HAS_MATERIAL;
+    }
+    if (layer->texture != 0) {
+        out_state->flags |= LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE;
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_core_layer_set_material(libliui_core_layer *layer,
                                 const libliui_core_material *material) {
     if (layer == nullptr) {

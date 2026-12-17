@@ -469,14 +469,28 @@ header libliui/core/layer.h
     LIBLIUI_CORE_LAYER_BLEND_ADD = 1
     LIBLIUI_CORE_LAYER_BLEND_MULTIPLY = 2
     LIBLIUI_CORE_LAYER_BLEND_SCREEN = 3
+  enum libliui_core_layer_state_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_LAYER_STATE_HAS_MASK = 1
+    LIBLIUI_CORE_LAYER_STATE_HAS_MATERIAL = 2
+    LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE = 4
   struct libliui_core_layer incomplete
+  struct libliui_core_layer_state size=36 align=4
+    field struct_size : uint32_t @byte=0
+    field bounds : libliui_rect @byte=4
+    field alpha : float @byte=20
+    field blur : float @byte=24
+    field blend_mode : libliui_core_layer_blend @byte=28
+    field flags : uint32_t @byte=32
   typedef libliui_core_layer = struct libliui_core_layer
   typedef libliui_core_layer_blend = enum libliui_core_layer_blend
+  typedef libliui_core_layer_state = struct libliui_core_layer_state
+  typedef libliui_core_layer_state_flag = enum libliui_core_layer_state_flag
   function libliui_core_canvas_begin_layer : libliui_result (libliui_core_canvas *, libliui_core_layer *)
   function libliui_core_canvas_begin_layer_bounds : libliui_result (libliui_core_canvas *, libliui_core_layer *, libliui_rect)
   function libliui_core_canvas_end_layer : libliui_result (libliui_core_canvas *)
   function libliui_core_layer_create : libliui_result (libliui_core_canvas *, libliui_core_layer **)
   function libliui_core_layer_destroy : void (libliui_core_layer *)
+  function libliui_core_layer_get_state : libliui_result (const libliui_core_layer *, libliui_core_layer_state *)
   function libliui_core_layer_set_alpha : libliui_result (libliui_core_layer *, float)
   function libliui_core_layer_set_blend : libliui_result (libliui_core_layer *, libliui_core_layer_blend)
   function libliui_core_layer_set_blur : libliui_result (libliui_core_layer *, float)

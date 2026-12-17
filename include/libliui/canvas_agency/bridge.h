@@ -4,6 +4,7 @@
 
 #include "libliui/agency/agency.h"
 #include "libliui/core/canvas.h"
+#include "libliui/core/layer.h"
 #include "libliui/core/text.h"
 #include "libliui/canvas_agency/export.h"
 
@@ -66,6 +67,14 @@ typedef struct libliui_canvas_agency_object {
      * object must remain alive through the sync calls that publish it.
      */
     const libliui_core_text *text;
+    /*
+     * Optional built-in Layer. Mutually exclusive with text. When set, sync
+     * reads libliui_core_layer_get_state(), uses the layer bounds (transformed
+     * by the Canvas matrix), defaults role to "layer", name to "Layer", and
+     * value to a JSON state summary when not explicitly provided. The Layer
+     * must remain alive through the sync calls that publish it.
+     */
+    const libliui_core_layer *layer;
 } libliui_canvas_agency_object;
 
 typedef libliui_result (LIBLIUI_CALL *libliui_canvas_agency_action_fn)(

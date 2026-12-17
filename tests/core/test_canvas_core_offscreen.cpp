@@ -379,6 +379,64 @@ int main() {
                       LIBLIUI_RESULT_UNSUPPORTED &&
                       route.calls == 2,
                   "Canvas Agency rejects undeclared object actions");
+            libliui_core_layer *state_layer = nullptr;
+            check(libliui_core_layer_create(&state_canvas, &state_layer) ==
+                          LIBLIUI_RESULT_OK &&
+                      state_layer != nullptr,
+                  "Canvas Agency Layer can be created");
+            if (state_layer != nullptr) {
+                check(libliui_core_layer_set_alpha(state_layer, 0.75f) ==
+                              LIBLIUI_RESULT_OK &&
+                          libliui_core_layer_set_blur(state_layer, 1.5f) ==
+                              LIBLIUI_RESULT_OK &&
+                          libliui_core_layer_set_blend(
+                              state_layer, LIBLIUI_CORE_LAYER_BLEND_ADD) ==
+                              LIBLIUI_RESULT_OK &&
+                          libliui_core_canvas_begin_layer(&state_canvas,
+                                                           state_layer) ==
+                              LIBLIUI_RESULT_OK,
+                      "Canvas Agency Layer state can be configured");
+                libliui_canvas_agency_object layer_object{};
+                layer_object.struct_size = static_cast<std::uint32_t>(
+                    sizeof(layer_object));
+                layer_object.id = "stage";
+                layer_object.name = "Stage";
+                layer_object.layer = state_layer;
+                check(libliui_canvas_agency_set_objects(
+                          state_bridge, &layer_object, 1) ==
+                              LIBLIUI_RESULT_OK &&
+                          libliui_canvas_agency_sync(state_bridge,
+                                                     &state_canvas) ==
+                              LIBLIUI_RESULT_OK,
+                      "Canvas Agency Layer object can be synchronized");
+                snapshot = nullptr;
+                check(libliui_agency_world_snapshot_json(state_world,
+                                                          &snapshot) ==
+                              LIBLIUI_RESULT_OK &&
+                          snapshot != nullptr,
+                      "Canvas Agency Layer snapshot can be read");
+                if (snapshot != nullptr) {
+                    const std::string text = snapshot;
+                    check(text.find("\"id\":\"statetest:object:stage\"") !=
+                              std::string::npos &&
+                              text.find("\"role\":\"layer\"") !=
+                                  std::string::npos &&
+                              text.find("\"name\":\"Stage\"") !=
+                                  std::string::npos &&
+                              text.find("\"bounds\":[10.0,20.0,128.0,128.0]") !=
+                                  std::string::npos,
+                          "Canvas Agency Layer projects role, name and transformed bounds");
+                    libliui_agency_string_free(snapshot);
+                }
+                check(libliui_canvas_agency_set_objects(state_bridge, nullptr,
+                                                        0) ==
+                          LIBLIUI_RESULT_OK,
+                      "Canvas Agency Layer object can be cleared");
+                check(libliui_core_canvas_end_layer(&state_canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "Canvas Agency Layer can end");
+                libliui_core_layer_destroy(state_layer);
+            }
             check(libliui_canvas_agency_set_objects(state_bridge, nullptr, 0) ==
                       LIBLIUI_RESULT_OK &&
                       libliui_canvas_agency_sync(state_bridge,
