@@ -92,6 +92,7 @@ Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正�
 libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
 
 - 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
+- `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad 与 UI preview 已使用。
 - UI 与 Canvas 通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。
 - Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。
 - 公共接口遵循 ABI-POLICY；开发期允许调整边界，但每次变更同时更新 ABI 快照、契约和文档。

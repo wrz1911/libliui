@@ -34,8 +34,9 @@
 
 ## 当前演进方向
 
-- 组合层：将应用侧重复的 World、投影、server/AT-SPI、时间与 handler 接线
-  收拢到正式组合根；World 仍是唯一语义中心。
+- 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
+  UI 线程 tick；Notepad 与 UI preview 已迁移。剩余应用继续迁移，World 仍是唯一
+  语义中心。
 - 第一个 World 权威域：焦点；随后再推进文本、选区与 Canvas 状态。
 - 设备丢失重建、GPU stencil、Paint 其余 filter 与更细粒度授权属于后续可靠性
   和完备性工作。

@@ -646,6 +646,32 @@ target_link_options(libliui_agency_atspi PRIVATE
 set_property(TARGET libliui_agency_atspi APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency/libliui_agency_atspi.map")
 
+# Optional application composition root: owns a World, optional server and
+# optional AT-SPI projection, and drives their UI-thread tick.
+add_library(libliui_agency_host SHARED
+    src/agency_host/host.cpp)
+add_library(libliui::agency_host ALIAS libliui_agency_host)
+set_target_properties(libliui_agency_host PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+    EXPORT_NAME agency_host
+    OUTPUT_NAME libliui_agency_host
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+target_compile_features(libliui_agency_host PUBLIC cxx_std_26)
+target_compile_definitions(libliui_agency_host PRIVATE LIBLIUI_AGENCY_HOST_BUILD=1)
+target_include_directories(libliui_agency_host
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(libliui_agency_host
+    PUBLIC libliui_agency
+    PRIVATE libliui_agency_atspi)
+target_link_options(libliui_agency_host PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/agency_host/libliui_agency_host.map")
+set_property(TARGET libliui_agency_host APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency_host/libliui_agency_host.map")
+
 # Optional projection from the existing UI accessibility snapshot into Agency
 # World. It is separate from Agency Core and from the AT-SPI projection so
 # applications can adopt it without pulling in the accessibility bus.
@@ -1700,8 +1726,8 @@ endif()
 
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
-    libliui_ui_internal libliui_agency libliui_ui_agency libliui_agency_atspi
-    nlohmann_json::nlohmann_json Threads::Threads)
+    libliui_ui_internal libliui_agency libliui_agency_host libliui_ui_agency
+    libliui_agency_atspi nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(libliui_ui_preview_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
@@ -1709,8 +1735,8 @@ target_compile_options(libliui_ui_preview_demo PRIVATE
 
 add_executable(libliui_notepad_demo examples/notepad/main.cpp)
 target_link_libraries(libliui_notepad_demo PRIVATE
-    libliui_ui_internal libliui_agency libliui_ui_agency libliui_agency_atspi
-    nlohmann_json::nlohmann_json Threads::Threads)
+    libliui_ui_internal libliui_agency libliui_agency_host libliui_ui_agency
+    libliui_agency_atspi nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(libliui_notepad_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
@@ -1786,7 +1812,7 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
     set_tests_properties(qimen.atspi PROPERTIES TIMEOUT 30)
 endif()
 
-set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_ui_agency libliui_canvas_agency)
+set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_agency_host libliui_ui_agency libliui_canvas_agency)
 if(LIBLIUI_BUILD_IMAGE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)
     if(LIBLIUI_BUILD_STATIC)
@@ -1997,6 +2023,9 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_agency.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 configure_file(cmake/libliui_canvas_agency.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_canvas_agency.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_canvas_agency.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+configure_file(cmake/libliui_agency_host.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency_host.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency_host.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 if(LIBLIUI_BUILD_STATIC)
     configure_file(cmake/libliui_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc @ONLY)

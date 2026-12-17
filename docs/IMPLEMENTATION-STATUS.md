@@ -8,6 +8,10 @@
 
 ## Agency、Canvas 与投影实现状态
 
+- 组合层：`libliui_agency_host` 提供 World 所有权、可选 server、可选 AT-SPI 与
+  单一 UI 线程 tick（World 时间推进、server 轮询、AT-SPI 同步/处理）；Notepad
+  与 UI preview 已使用该 Host；Qimen 与 Canvas acceptance 尚未使用。
+
 - Agency Core 内部模型、公共 C ABI、Grant 与传输已建立：`libliui_agency`
   共享库、`include/libliui/agency/agency.h`、`src/agency/agency.cpp`；内部实现
   位于 `src/core/detail/agency`。

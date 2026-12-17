@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_agency_host_*;
+    local:
+        *;
+};

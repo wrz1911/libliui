@@ -460,6 +460,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | B-406 | World 投影模块正式化：`ui_agency/bridge.h` → `ui_agency/projection.h`，`canvas_agency/bridge.h` → `canvas_agency/projection.h`，源文件与测试同步改名，ABI 头快照重建；历史规划/调研/AGENTS 轮次归档到 docs/history；主文档改为当前架构 | 消除“桥接层/改造期”的过渡叙事，统一模块表达；投影模块仍保持可选依赖方向；B-397、B-402、A-30 |
 
+| B-407 | 新增可选模块 `libliui_agency_host`：创建并拥有 World、可选 server 与 AT-SPI，提供 UI 线程 tick（推进 World 时间、server_poll、AT-SPI sync/process）；Notepad 与 UI preview 迁移，移除各自 World/server/AT-SPI 所有权与重复 poll；host 不安装 handler、不拥有语义状态 | 将应用侧组合根公共化，减少跨应用接线漂移；host 依赖 agency_atspi，因此是可选的 GUI 组合模块，core/ui/agency 不反向依赖 host；B-399、B-397、A-30 |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |

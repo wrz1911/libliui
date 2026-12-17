@@ -64,6 +64,22 @@ Agent 场景；它也可以独立于具体窗口或渲染后端运行。
 `libliui_ui`；Agency 内核本身仍不依赖 UI 或 core。投影模块不拥有 World，也不
 安放宿主私有状态；宿主创建、持有并同步它们。
 
+### 2.4 Agency Host 组合根
+
+`libliui_agency_host` 是可选的 GUI 应用组合模块，不是新的语义层：
+
+- 创建并拥有 World；
+- 根据描述创建可选的 Unix-socket server；
+- 根据描述创建可选的 AT-SPI 投影；
+- 提供 UI 线程调用的一次 `tick`：推进 World 时间、轮询 server、同步并处理
+  AT-SPI；
+- 不拥有 UI/Canvas 状态，不安装 action/command/input handler，也不替代各投影
+  模块的同步与回写语义。
+
+Notepad 与 UI preview 使用它作为组合根；Qimen 与 Canvas acceptance 目前仍自行
+创建 World、server/AT-SPI 与 tick。应用仍然注册自己的语义 handler，并负责从
+UI/Canvas 状态到投影的同步。
+
 ## 3. 公共接口与内部实现
 
 公共 C ABI 和 C++26 封装是库的稳定边界：

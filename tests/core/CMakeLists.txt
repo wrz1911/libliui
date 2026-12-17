@@ -46,6 +46,12 @@ target_link_libraries(libliui_agency_server_fixture PRIVATE libliui_agency)
 target_compile_options(libliui_agency_server_fixture PRIVATE
     -Wno-keyword-macro)
 
+add_executable(libliui_agency_host_c_abi_test test_agency_host.c)
+target_link_libraries(libliui_agency_host_c_abi_test PRIVATE libliui_agency_host)
+set_target_properties(libliui_agency_host_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
+add_test(NAME agency_host.c_abi COMMAND libliui_agency_host_c_abi_test)
+set_tests_properties(agency_host.c_abi PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_agency_c_abi_test test_agency_c_abi.c)
 target_link_libraries(libliui_agency_c_abi_test PRIVATE libliui_agency)
 set_target_properties(libliui_agency_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
@@ -209,6 +215,14 @@ add_test(NAME agency_atspi.abi_symbols
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
 set_tests_properties(agency_atspi.abi_symbols PROPERTIES TIMEOUT 10)
 
+add_test(NAME agency_host.abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_agency_host>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_host_abi.txt
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
+set_tests_properties(agency_host.abi_symbols PROPERTIES TIMEOUT 10)
+
 add_test(NAME ui_agency.abi_symbols
     COMMAND ${CMAKE_COMMAND}
         -DNM=${CMAKE_NM}
@@ -248,6 +262,14 @@ if(Python3_Interpreter_FOUND)
             --surface agency
             --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_abi_headers.txt)
     set_tests_properties(agency.abi_headers PROPERTIES TIMEOUT 20)
+    add_test(NAME agency_host.abi_headers
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/abi_header_snapshot.py
+            --root ${PROJECT_SOURCE_DIR}
+            --clang ${CMAKE_C_COMPILER}
+            --surface agency_host
+            --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_host_abi_headers.txt)
+    set_tests_properties(agency_host.abi_headers PROPERTIES TIMEOUT 20)
     add_test(NAME ui_agency.abi_headers
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/abi_header_snapshot.py

@@ -1,8 +1,9 @@
 # libliui 文档
 
 这里是当前设计、契约与实现的地图。libliui 由公共机制层
-`libliui_core` / `libliui_ui`、可选 World 内核 `libliui_agency` 和 World
-投影模块组成；Agent、AT-SPI、Canvas 与 UI 共享同一个 World。
+`libliui_core` / `libliui_ui`、可选 World 内核 `libliui_agency`、World
+投影模块与 `libliui_agency_host` 组合根组成；Agent、AT-SPI、Canvas 与 UI 共享
+同一个 World。
 
 ## 先读什么
 

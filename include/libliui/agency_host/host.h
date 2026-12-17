@@ -1,0 +1,71 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "libliui/agency/agency.h"
+#include "libliui/agency_host/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct libliui_agency_host libliui_agency_host;
+
+/*
+ * Application composition root for a World:
+ *   - creates and owns the World;
+ *   - optionally creates a Unix-socket server from `server`;
+ *   - optionally starts an AT-SPI projection for `atspi_application_name`;
+ *   - owns the single UI-thread tick that advances World time, polls the
+ *     server, and syncs/processes AT-SPI.
+ *
+ * The host owns no UI or Canvas state and installs no action/command/input
+ * handlers. Register those through libliui_agency_host_world().
+ */
+typedef struct libliui_agency_host_desc {
+    uint32_t struct_size;
+    const char *app_name;
+    const char *app_version;
+    uint32_t mode; /* LIBLIUI_AGENCY_MODE_HEADLESS / LIVE */
+    /*
+     * Optional server description. It is used only during create(); the host
+     * copies the server configuration and owns the resulting server. The
+     * socket path and grant fields follow libliui_agency_server_desc rules.
+     */
+    const libliui_agency_server_desc *server;
+    /*
+     * Optional AT-SPI application name. When non-empty the host owns the
+     * adapter; if the accessibility bus is unavailable the host remains
+     * usable and reports atspi_available() == false.
+     */
+    const char *atspi_application_name;
+} libliui_agency_host_desc;
+
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_create(const libliui_agency_host_desc *desc,
+                           libliui_agency_host **out_host);
+LIBLIUI_AGENCY_HOST_API void
+libliui_agency_host_destroy(libliui_agency_host *host);
+LIBLIUI_AGENCY_HOST_API libliui_agency_world *
+libliui_agency_host_world(libliui_agency_host *host);
+
+/*
+ * Drives the composition root on the UI/application thread:
+ *   advance World time from the previous tick,
+ *   poll the server (if configured),
+ *   sync and process AT-SPI (if started).
+ * The first tick establishes the time base and does not advance time.
+ */
+LIBLIUI_AGENCY_HOST_API libliui_result
+libliui_agency_host_tick(libliui_agency_host *host);
+LIBLIUI_AGENCY_HOST_API bool
+libliui_agency_host_atspi_available(const libliui_agency_host *host);
+LIBLIUI_AGENCY_HOST_API bool
+libliui_agency_host_has_server(const libliui_agency_host *host);
+LIBLIUI_AGENCY_HOST_API const char *
+libliui_agency_host_last_error(const libliui_agency_host *host);
+
+#ifdef __cplusplus
+}
+#endif

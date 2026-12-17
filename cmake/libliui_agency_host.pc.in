@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_agency_host
+Description: libliui Agency Host application composition root
+Version: @PROJECT_VERSION@
+Requires: libliui_agency libliui_agency_atspi
+Libs: -L${libdir} -llibliui_agency_host
+Cflags: -I${includedir}

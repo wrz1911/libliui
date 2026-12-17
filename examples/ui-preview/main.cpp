@@ -23,7 +23,7 @@
 #include "core/system_appearance.hpp"
 #include "gfx/context.hpp"
 #include "libliui/agency/agency.h"
-#include "libliui/agency/atspi.h"
+#include "libliui/agency_host/host.h"
 #include "libliui/ui_agency/projection.h"
 #include "gfx/renderer.hpp"
 #include "text/atlas.hpp"
@@ -152,27 +152,18 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
 }
 
 struct PreviewAgencyRuntime {
-    libliui_agency_world *world = nullptr;
+    libliui_agency_host *host = nullptr;
     wl::Window *window = nullptr;
     libliui_ui_agency *bridge = nullptr;
-    libliui_agency_server *server = nullptr;
-    libliui_agency_atspi *atspi = nullptr;
     Ui *ui = nullptr;
     std::function<void()> *schedule_render = nullptr;
 
     ~PreviewAgencyRuntime() {
-        if (server != nullptr) {
-            libliui_agency_server_destroy(server);
-        }
-        if (atspi != nullptr) {
-            libliui_agency_atspi_stop(atspi);
-            libliui_agency_atspi_destroy(atspi);
-        }
         if (bridge != nullptr) {
             libliui_ui_agency_destroy(bridge);
         }
-        if (world != nullptr) {
-            libliui_agency_world_destroy(world);
+        if (host != nullptr) {
+            libliui_agency_host_destroy(host);
         }
     }
 };
@@ -491,7 +482,6 @@ int main(int argc, char **argv) {
         PanelState right_state{.name = "奇门", .notes = "先画图，发现缺口，再补库级能力。", .value = 0.65f, .enabled = false, .tab = 1, .search = "动画"};
         const auto epoch = std::chrono::steady_clock::now();
         libliui_agency_world *frame_world = nullptr;
-        auto world_clock_last = epoch;
         const auto now_seconds = [&] {
             if (frame_world != nullptr) {
                 return libliui_agency_world_time(frame_world) / 1000.0;
@@ -663,9 +653,6 @@ int main(int argc, char **argv) {
                 (void)libliui_ui_agency_sync(
                     agency->bridge, public_nodes.nodes.data(),
                     static_cast<std::uint32_t>(public_nodes.nodes.size()));
-                if (agency->atspi != nullptr) {
-                    (void)libliui_agency_atspi_sync(agency->atspi);
-                }
             }
 
             input.consumed();
@@ -708,111 +695,87 @@ int main(int argc, char **argv) {
             runtime->ui = &ui;
             runtime->window = window.get();
             runtime->schedule_render = &schedule_render;
-            libliui_agency_world_desc world_desc{};
-            world_desc.struct_size =
-                static_cast<std::uint32_t>(sizeof(world_desc));
-            world_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
-            world_desc.app_name = "libliui UI preview";
-            world_desc.app_version = "0.1";
-            libliui_agency_world_create(&world_desc, &runtime->world);
-            if (runtime->world != nullptr) {
-                frame_world = runtime->world;
+
+            libliui_agency_grant grant{};
+            grant.struct_size =
+                static_cast<std::uint32_t>(sizeof(grant));
+            grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+            grant.capabilities =
+                LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                LIBLIUI_AGENCY_CAPABILITY_ACT |
+                LIBLIUI_AGENCY_CAPABILITY_INPUT |
+                LIBLIUI_AGENCY_CAPABILITY_TIME;
+            libliui_agency_server_desc server_desc{};
+            if (agency_socket) {
+                server_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(server_desc));
+                server_desc.socket_path = agency_socket->c_str();
+                server_desc.grant = &grant;
+                server_desc.max_clients = 4;
+            }
+
+            libliui_agency_host_desc host_desc{};
+            host_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(host_desc));
+            host_desc.app_name = "libliui UI preview";
+            host_desc.app_version = "0.1";
+            host_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
+            host_desc.server = agency_socket ? &server_desc : nullptr;
+            host_desc.atspi_application_name =
+                atspi_requested ? "libliui preview" : nullptr;
+            if (libliui_agency_host_create(&host_desc, &runtime->host) ==
+                    LIBLIUI_RESULT_OK &&
+                runtime->host != nullptr) {
+                libliui_agency_world *world =
+                    libliui_agency_host_world(runtime->host);
                 libliui_ui_agency_desc bridge_desc{};
                 bridge_desc.struct_size =
                     static_cast<std::uint32_t>(sizeof(bridge_desc));
                 bridge_desc.id_prefix = "preview";
                 bridge_desc.flags = LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS;
-                libliui_ui_agency_create(runtime->world, &bridge_desc,
-                                        &runtime->bridge);
-            }
-            if (runtime->world != nullptr && runtime->bridge != nullptr) {
-                (void)libliui_agency_world_set_action_handler(
-                    runtime->world, preview_world_action, runtime.get());
-                (void)libliui_agency_world_set_input_handler(
-                    runtime->world, preview_input, runtime.get());
-                if (atspi_requested) {
-                    libliui_agency_atspi_desc atspi_desc{};
-                    atspi_desc.struct_size =
-                        static_cast<std::uint32_t>(sizeof(atspi_desc));
-                    atspi_desc.application_name = "libliui preview";
-                    if (libliui_agency_atspi_create(
-                            runtime->world, &atspi_desc,
-                            &runtime->atspi) != LIBLIUI_RESULT_OK ||
-                        runtime->atspi == nullptr ||
-                        libliui_agency_atspi_start(runtime->atspi) !=
-                            LIBLIUI_RESULT_OK) {
-                        std::fprintf(stderr, "atspi unavailable: libliui preview\n");
-                        if (runtime->atspi != nullptr) {
-                            libliui_agency_atspi_destroy(runtime->atspi);
-                            runtime->atspi = nullptr;
-                        }
-                    }
+                if (world != nullptr) {
+                    libliui_ui_agency_create(world, &bridge_desc,
+                                            &runtime->bridge);
                 }
-                if (agency_socket) {
-                    libliui_agency_grant grant{};
-                    grant.struct_size =
-                        static_cast<std::uint32_t>(sizeof(grant));
-                    grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
-                    grant.capabilities =
-                        LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                        LIBLIUI_AGENCY_CAPABILITY_ACT |
-                        LIBLIUI_AGENCY_CAPABILITY_INPUT |
-                        LIBLIUI_AGENCY_CAPABILITY_TIME;
-                    libliui_agency_server_desc server_desc{};
-                    server_desc.struct_size =
-                        static_cast<std::uint32_t>(sizeof(server_desc));
-                    server_desc.socket_path = agency_socket->c_str();
-                    server_desc.grant = &grant;
-                    server_desc.max_clients = 4;
-                    if (libliui_agency_server_create(
-                            runtime->world, &server_desc,
-                            &runtime->server) != LIBLIUI_RESULT_OK ||
-                        runtime->server == nullptr) {
+                if (world != nullptr && runtime->bridge != nullptr) {
+                    (void)libliui_agency_world_set_action_handler(
+                        world, preview_world_action, runtime.get());
+                    (void)libliui_agency_world_set_input_handler(
+                        world, preview_input, runtime.get());
+                    if (atspi_requested &&
+                        !libliui_agency_host_atspi_available(runtime->host)) {
                         std::fprintf(stderr,
-                                     "ui preview agency unavailable: %s\n",
-                                     agency_socket->c_str());
+                                     "atspi unavailable: libliui preview\n");
                     }
-                }
-                if (runtime->server != nullptr || runtime->atspi != nullptr) {
-                    agency = std::move(runtime);
-                    poll_agency = [&] {
-                        if (!agency) {
-                            return;
-                        }
-                        const auto poll_now = std::chrono::steady_clock::now();
-                        const double elapsed_ms =
-                            std::chrono::duration<double, std::milli>(
-                                poll_now - world_clock_last)
-                                .count();
-                        world_clock_last = poll_now;
-                        if (agency->world != nullptr) {
-                            (void)libliui_agency_world_advance(
-                                agency->world, elapsed_ms);
-                        }
-                        const double time_before =
-                            agency->world != nullptr
-                                ? libliui_agency_world_time(agency->world)
-                                : 0.0;
-                        const int paused_before =
-                            agency->world != nullptr
-                                ? libliui_agency_world_is_paused(agency->world)
-                                : 0;
-                        if (agency->server != nullptr) {
-                            (void)libliui_agency_server_poll(agency->server, 0);
-                        }
-                        if (agency->atspi != nullptr) {
-                            libliui_agency_atspi_process(agency->atspi);
-                        }
-                        if (agency->world != nullptr &&
-                            (libliui_agency_world_time(agency->world) !=
-                                 time_before ||
-                             libliui_agency_world_is_paused(agency->world) !=
-                                 paused_before)) {
-                            schedule_render();
-                        }
+                    if (libliui_agency_host_has_server(runtime->host) ||
+                        libliui_agency_host_atspi_available(runtime->host)) {
+                        frame_world = world;
+                        agency = std::move(runtime);
+                        poll_agency = [&] {
+                            if (!agency) {
+                                return;
+                            }
+                            libliui_agency_world *current =
+                                libliui_agency_host_world(agency->host);
+                            if (current == nullptr) {
+                                return;
+                            }
+                            const double time_before =
+                                libliui_agency_world_time(current);
+                            const int paused_before =
+                                libliui_agency_world_is_paused(current);
+                            (void)libliui_agency_host_tick(agency->host);
+                            if (libliui_agency_world_time(current) !=
+                                    time_before ||
+                                libliui_agency_world_is_paused(current) !=
+                                    paused_before) {
+                                schedule_render();
+                            }
+                            loop.after(std::chrono::milliseconds(16),
+                                       poll_agency);
+                        };
                         loop.after(std::chrono::milliseconds(16), poll_agency);
-                    };
-                    loop.after(std::chrono::milliseconds(16), poll_agency);
+                    }
                 }
             } else {
                 std::fprintf(stderr, "ui preview agency world unavailable\n");

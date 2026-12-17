@@ -20,6 +20,7 @@ World 与投影是独立模块，core/ui 不反向依赖它们：
 | `libliui_ui_agency` | UI → World 投影 | `libliui_agency`、`libliui_ui` | 公共 UI 无障碍快照与动作进入 World |
 | `libliui_canvas_agency` | Canvas → World 投影 | `libliui_agency`、`libliui_core` | Canvas 状态、语义对象与对象 action 进入 World |
 | `libliui_agency_atspi` | World → AT-SPI 投影 | `libliui_agency`、`libliui_ui` | World 与系统无障碍树的双向语义映射 |
+| `libliui_agency_host` | 应用组合根 | `libliui_agency`、`libliui_agency_atspi` | 拥有 World、可选 server 与 AT-SPI，提供 UI 线程 tick |
 
 这些投影模块不是临时接入层：它们定义 UI、Canvas 与 AT-SPI 如何参与同一个
 World。宿主创建投影并负责同步、动作路由和生命周期。
