@@ -64,3 +64,14 @@ LIBLIUI_CI_PRESETS="dev static media-static" bash scripts/ci.sh
 
 该环境提供第二个独立回归来源，不要求 GitHub Actions 能访问局域网主机；
 物理触控等真实设备验证仍按 TODO 延后。
+
+## 验证节奏
+
+2026-12-17 起，奇门原生 App 长期目标采用**本地优先、集中验收**：
+
+- 每个开发轮次先在本机完成构建、单元测试、ASan、安装 smoke 和必要的
+  KWin 手动/脚本验证；
+- 不等待每个提交的路由器 x86-64-v3 Docker 回归和 GitHub Actions；
+- 在阶段末或最终集中执行路由器 `scripts/ci.sh` 全预设回归、GitHub Actions
+  和安装 smoke，并记录结果；
+- 提交仍按内聚项推送，但远程结果不阻塞下一轮本地实现。

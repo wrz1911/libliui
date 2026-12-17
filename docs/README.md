@@ -26,6 +26,8 @@
     先天候选、黄历数据与黄历卡片，以及九宫八卦扩展计算钩子。
 14. [`QIMEN-NATIVE-SLICE.md`](QIMEN-NATIVE-SLICE.md)：无 Qt 的奇门原生
     只读垂直切片、libqimen 接入与运行验证。
+15. [`QIMEN-NATIVE-APP.md`](QIMEN-NATIVE-APP.md)：奇门原生 App 长期综合
+    目标、阶段范围与本地优先/集中验证节奏。
 
 当前实现和构建命令见仓库根目录 [`README.md`](../README.md)。
 

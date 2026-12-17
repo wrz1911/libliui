@@ -1072,6 +1072,11 @@
   core/UI、Document/DocumentTable/Splitter；固定真实 ChartData，KWin
   虚拟会话渲染 2 帧、Escape 退出、应用层指针拖动 handle；记录真实缺口，
   不引入 Qt。
+- 2026-12-17：用户确认奇门原生 App 长期综合目标：时间/盘型/局数选择、
+  宫位联动、表格 span/排序/编辑/滚动、历史/设置、公开交互/焦点/无障碍、
+  主题/动画/backdrop；奇门业务留 App/libqimen。验证节奏改为每轮本地
+  构建/测试，路由器 x86-64-v3 与 GitHub CI 集中到阶段末/最终测试；
+  文档见 docs/QIMEN-NATIVE-APP.md。
 - 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
   horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
   拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。
