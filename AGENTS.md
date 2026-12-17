@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 UI preview 接入 Agency（Round 48）
+
+- UI preview 新增 `--agency SOCKET`：与 Notepad 相同的 World / bridge / action
+  handler / `server_poll` 16ms 定时器；action 回调支持 click/toggle、set_value
+  （UI slider numeric 0..100 -> request_value 0..1）、set_text_selection、scroll。
+- 真实外部 Agent 验收：UI preview 两面板的 slider/text_area 进入 World；
+  `set_value 20` 使 slider numeric 从 ~35 变为 20；中文 text_area
+  `set_text_selection caret=3 anchor=0` 生效（caret=2 落在 UTF-8 字符内会被 Ui
+  正确吸附到 0）。
+- 测试：新增 `tests/ui/test_preview_agency.py` + CTest `ui_agency.preview`（无
+  Wayland 时 SKIP）；带 Wayland 手工运行并通过；全量 dev 54/54。文档、决策 B-364。
+- 未做：Qimen 接入、UI preview scroll 端到端验收、Notepad set_value 控件。
+
 ## 2026-12-17 UI 文本/数值动作写回（Round 47）
 
 - `libliui_ui_agency` 动作表从单动作改为 vector：slider -> set_value；

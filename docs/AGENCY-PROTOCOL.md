@@ -24,7 +24,7 @@
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端 serve）、`agency.server_poll`（同一测试用 poll 步进）、
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`、`ui_agency.notepad`
-  （真实 Notepad + 外部 Agent，需要 Wayland），以及真实总线
+  与 `ui_agency.preview`（真实 Notepad/UI preview + 外部 Agent，需要 Wayland），以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
 - 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
   一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render
@@ -101,6 +101,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   `request_text_selection` / `request_text_scroll`；CTest `ui_agency.notepad`
   用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察对话框，以及设置
   text_area 选区（无 Wayland 时该测试 SKIP）；
+- UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
+  text_area 选区；CTest `ui_agency.preview` 验证 `set_value` 与
+  `set_text_selection`；无 Wayland 时 SKIP；
 - `libliui_agency_server_poll(server, timeout_ms)`：宿主事件循环入口；单次
   非阻塞/短超时 poll 步进（`timeout_ms >= 0`），handler 在调用线程执行，因此
   UI 宿主可在帧首用 timeout=0 调用并保持 UI 线程亲和性；`serve()` 与

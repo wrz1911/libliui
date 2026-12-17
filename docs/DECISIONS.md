@@ -410,6 +410,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-361 | 增加 `libliui_agency_server_poll(server, timeout_ms)`：连接状态提升到 server 持久持有，serve 成为 poll_once 循环；poll 单次步进、handler 在调用线程、timeout>=0；serve 与 poll 互斥驱动 | 让 UI 宿主可在自己的事件循环/帧首以 timeout=0 驱动 Agency，保持 UI 线程亲和性；复用现有非阻塞客户端缓冲与背压；B-360、B-44、A-26 |
 | B-362 | Notepad `--agency SOCKET`：UI 线程定时器调用 `server_poll(0)`；每帧 `export_public_accessibility` -> `libliui_ui_agency_sync`；World action 经 `libliui_ui_agency_dispatch_action` -> `Ui::request_activate`；Agent 按 observe/act Grant 运行 | 首个真实 UI 应用接入共享 World 与 Agent 控制；UI 线程亲和性与 action 重入由每帧/定时器步进保证；B-361、B-44、A-26 |
 | B-363 | UI bridge 动作表扩展为多动作向量，新增 slider `set_value`、text `set_text_selection`/`scroll`；新增保留 args 的 `dispatch_action_args`，桥只验证镜像并透传，宿主导入 UI；Notepad 文本选区/滚动接入 | 让 Agent 经公开 World 控制现有数值/文本控件而不旁路 UI 状态机；保持 args 解释在宿主，桥不依赖 JSON 类型；B-358、B-362 |
+| B-364 | UI preview 接入 Agency：`--agency SOCKET`、每帧 Ui a11y 同步、UI 线程 `server_poll` 定时器；action 回调支持 set_value（UI slider numeric 0..100 -> request_value 0..1）与文本选区/滚动 | 证明共享 World/Agent 控制不是 Notepad 专属；把 UI plan 的数值语义与现有 slider accessibility numeric 对齐；B-362、B-363、A-26 |
 
 ## 3. 继承自 Lyren
 

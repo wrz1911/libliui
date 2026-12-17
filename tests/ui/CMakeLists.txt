@@ -250,6 +250,12 @@ add_test(NAME ui_agency.notepad
         $<TARGET_FILE:libliui_notepad_demo>)
 set_tests_properties(ui_agency.notepad PROPERTIES TIMEOUT 30)
 
+add_test(NAME ui_agency.preview
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_preview_agency.py
+        $<TARGET_FILE:libliui_ui_preview_demo>)
+set_tests_properties(ui_agency.preview PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_ui_atspi_bridge_test test_atspi_bridge.cpp)
 target_link_libraries(libliui_ui_atspi_bridge_test PRIVATE
     libliui_ui_atspi PkgConfig::SYSTEMD Threads::Threads)

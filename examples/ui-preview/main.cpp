@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include <sys/epoll.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -20,10 +22,13 @@
 #include "core/loop.hpp"
 #include "core/system_appearance.hpp"
 #include "gfx/context.hpp"
+#include "libliui/agency/agency.h"
+#include "libliui/ui_agency/bridge.h"
 #include "gfx/renderer.hpp"
 #include "text/atlas.hpp"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
+#include "ui/accessibility.hpp"
 #include "ui/layout.hpp"
 #include "ui/painter.hpp"
 #include "ui/pointer_input.hpp"
@@ -145,12 +150,136 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
     ui.use_theme(saved);
 }
 
+struct PreviewAgencyRuntime {
+    libliui_agency_world *world = nullptr;
+    libliui_ui_agency *bridge = nullptr;
+    libliui_agency_server *server = nullptr;
+    Ui *ui = nullptr;
+    std::function<void()> *schedule_render = nullptr;
+
+    ~PreviewAgencyRuntime() {
+        if (server != nullptr) {
+            libliui_agency_server_destroy(server);
+        }
+        if (bridge != nullptr) {
+            libliui_ui_agency_destroy(bridge);
+        }
+        if (world != nullptr) {
+            libliui_agency_world_destroy(world);
+        }
+    }
+};
+
+libliui_result LIBLIUI_CALL preview_ui_action_args(
+    void *userdata, std::uint64_t ui_id, const char *action,
+    const char *args_json) {
+    auto *runtime = static_cast<PreviewAgencyRuntime *>(userdata);
+    if (runtime == nullptr || runtime->ui == nullptr || action == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    const std::string_view action_name(action);
+    if (action_name == "click" || action_name == "toggle") {
+        runtime->ui->request_activate(static_cast<Id>(ui_id));
+    } else if (action_name == "set_value") {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+            if (!args.is_object() || !args.contains("value") ||
+                !args["value"].is_number()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const double value = args["value"].get<double>();
+            if (!std::isfinite(value)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            // Ui exposes slider numeric semantics as 0..100; request_value()
+            // consumes the normalized 0..1 value.
+            runtime->ui->request_value(
+                static_cast<Id>(ui_id),
+                std::clamp(value / 100.0, 0.0, 1.0));
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    } else if (action_name == "set_text_selection") {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+            if (!args.is_object() || !args.contains("caret") ||
+                !args.contains("anchor") ||
+                !args["caret"].is_number_integer() ||
+                !args["anchor"].is_number_integer()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const auto caret = args["caret"].get<std::int64_t>();
+            const auto anchor = args["anchor"].get<std::int64_t>();
+            if (caret < 0 || anchor < 0) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            runtime->ui->request_text_selection(
+                static_cast<Id>(ui_id), static_cast<std::size_t>(caret),
+                static_cast<std::size_t>(anchor));
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    } else if (action_name == "scroll") {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+            if (!args.is_object() || !args.contains("start") ||
+                !args.contains("end") || !args["start"].is_number_integer() ||
+                !args["end"].is_number_integer()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const auto start = args["start"].get<std::int64_t>();
+            const auto end = args["end"].get<std::int64_t>();
+            std::int64_t type = 6;
+            if (args.contains("type")) {
+                if (!args["type"].is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                type = args["type"].get<std::int64_t>();
+            }
+            if (start < 0 || end < 0 || type < 0 || type > 6) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            runtime->ui->request_text_scroll(
+                static_cast<Id>(ui_id), static_cast<std::size_t>(start),
+                static_cast<std::size_t>(end),
+                args.value("to_point", false),
+                static_cast<ui::TextScrollType>(type),
+                args.value("x", 0.0), args.value("y", 0.0));
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    } else {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (runtime->schedule_render != nullptr &&
+        *runtime->schedule_render) {
+        (*runtime->schedule_render)();
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result LIBLIUI_CALL preview_world_action(
+    void *userdata, const char *node, const char *action,
+    const char *args_json) {
+    auto *runtime = static_cast<PreviewAgencyRuntime *>(userdata);
+    if (runtime == nullptr || runtime->bridge == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    return libliui_ui_agency_dispatch_action_args(
+        runtime->bridge, node, action, args_json, preview_ui_action_args,
+        runtime);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     unsigned quit_after_ms = 0;
     unsigned window_width = 1120;
     bool atspi_requested = false;
+    std::optional<std::string> agency_socket;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--quit-after-ms" && i + 1 < argc) {
@@ -177,7 +306,14 @@ int main(int argc, char **argv) {
             atspi_requested = true;
             continue;
         }
-        std::fprintf(stderr, "usage: %s [--quit-after-ms N] [--width N] [--atspi]\n", argv[0]);
+        if (arg == "--agency" && i + 1 < argc) {
+            agency_socket = std::string(argv[++i]);
+            continue;
+        }
+        std::fprintf(stderr,
+                     "usage: %s [--quit-after-ms N] [--width N] [--atspi] "
+                     "[--agency SOCKET]\n",
+                     argv[0]);
         return 2;
     }
 
@@ -196,14 +332,18 @@ int main(int argc, char **argv) {
         ui::PointerInput pointer_input;
         ui::TabletPointer tablet_pointer;
         std::unique_ptr<ui::a11y::AtspiBridge> atspi;
-        if (atspi_requested) {
+        if (atspi_requested || agency_socket.has_value()) {
             ui.set_accessibility_enabled(true);
+        }
+        if (atspi_requested) {
             atspi = std::make_unique<ui::a11y::AtspiBridge>();
             std::string error;
             if (!atspi->start(&error, "libliui preview")) {
                 std::fprintf(stderr, "atspi unavailable: %s\n", error.c_str());
                 atspi.reset();
-                ui.set_accessibility_enabled(false);
+                if (!agency_socket.has_value()) {
+                    ui.set_accessibility_enabled(false);
+                }
             }
         }
         FrameInput input;
@@ -233,6 +373,7 @@ int main(int argc, char **argv) {
         bool dirty = true;
         bool render_scheduled = false;
         std::unique_ptr<wl::Window> window;
+        std::unique_ptr<PreviewAgencyRuntime> agency;
         gfx::Target *target = nullptr;
         std::function<void()> schedule_render;
         std::function<void()> render_frame;
@@ -378,6 +519,13 @@ int main(int argc, char **argv) {
             if (atspi) {
                 atspi->update(ui.accessibility());
             }
+            if (agency) {
+                auto public_nodes =
+                    ui::export_public_accessibility(ui.accessibility());
+                (void)libliui_ui_agency_sync(
+                    agency->bridge, public_nodes.nodes.data(),
+                    static_cast<std::uint32_t>(public_nodes.nodes.size()));
+            }
 
             const std::array<float, 4> clear{0.0f, 0.0f, 0.0f, 1.0f};
             renderer.draw(*target, painter.prims(), clear, [&] {
@@ -444,6 +592,65 @@ int main(int argc, char **argv) {
                     dirty = true;
                     schedule_render();
                 });
+
+        std::function<void()> poll_agency;
+        if (agency_socket) {
+            auto runtime = std::make_unique<PreviewAgencyRuntime>();
+            runtime->ui = &ui;
+            runtime->schedule_render = &schedule_render;
+            libliui_agency_world_desc world_desc{};
+            world_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(world_desc));
+            world_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
+            world_desc.app_name = "libliui UI preview";
+            world_desc.app_version = "0.1";
+            libliui_agency_world_create(&world_desc, &runtime->world);
+            if (runtime->world != nullptr) {
+                libliui_ui_agency_desc bridge_desc{};
+                bridge_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(bridge_desc));
+                bridge_desc.id_prefix = "preview";
+                libliui_ui_agency_create(runtime->world, &bridge_desc,
+                                        &runtime->bridge);
+            }
+            if (runtime->world != nullptr && runtime->bridge != nullptr) {
+                (void)libliui_agency_world_set_action_handler(
+                    runtime->world, preview_world_action, runtime.get());
+                libliui_agency_grant grant{};
+                grant.struct_size =
+                    static_cast<std::uint32_t>(sizeof(grant));
+                grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+                grant.capabilities =
+                    LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                    LIBLIUI_AGENCY_CAPABILITY_ACT;
+                libliui_agency_server_desc server_desc{};
+                server_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(server_desc));
+                server_desc.socket_path = agency_socket->c_str();
+                server_desc.grant = &grant;
+                server_desc.max_clients = 4;
+                if (libliui_agency_server_create(runtime->world, &server_desc,
+                                                 &runtime->server) ==
+                        LIBLIUI_RESULT_OK &&
+                    runtime->server != nullptr) {
+                    agency = std::move(runtime);
+                    poll_agency = [&] {
+                        if (!agency || agency->server == nullptr) {
+                            return;
+                        }
+                        (void)libliui_agency_server_poll(agency->server, 0);
+                        loop.after(std::chrono::milliseconds(16), poll_agency);
+                    };
+                    loop.after(std::chrono::milliseconds(16), poll_agency);
+                } else {
+                    std::fprintf(stderr,
+                                 "ui preview agency unavailable: %s\n",
+                                 agency_socket->c_str());
+                }
+            } else {
+                std::fprintf(stderr, "ui preview agency world unavailable\n");
+            }
+        }
 
         if (quit_after_ms > 0) {
             loop.after(std::chrono::milliseconds(quit_after_ms), [&] {
