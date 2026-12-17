@@ -1145,7 +1145,7 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
-                           "大运 · 流年 · 流月 · 流日（滚轮翻页）",
+                           "大运 · 流年 · 流月 · 流日 · 流时（滚轮翻页）",
                            TextRole::heading,
                            ThemeColor::accent);
     if (!chart.ming_li) {
@@ -1437,12 +1437,62 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
         state.mingli_day_rows.clear();
         state.mingli_day_values.clear();
     }
+    std::vector<std::string> hour_texts;
+    std::vector<DocumentRun> hour_runs;
+    std::vector<DocumentBlock> hour_blocks;
+    std::vector<DocumentTableCell> hour_cells;
+    std::vector<float> hour_widths;
+    DocumentTableDesc hour_table;
+    float hour_height = 0.0f;
+    const bool has_hour = view.hour && !view.hour->hours.empty();
+    if (has_hour) {
+        const auto &hours = view.hour->hours;
+        hour_texts.reserve((hours.size() + 1) * 2);
+        hour_texts.emplace_back("时");
+        hour_texts.emplace_back("干支");
+        for (const qimen::LiuShiItem &item : hours) {
+            hour_texts.push_back(std::to_string(item.hour));
+            hour_texts.push_back(item.gz);
+        }
+        hour_runs.reserve(hour_texts.size());
+        hour_blocks.reserve(hour_texts.size());
+        hour_cells.reserve(hour_texts.size());
+        hour_widths.reserve(2);
+        for (std::size_t i = 0; i < hour_texts.size(); ++i) {
+            const bool header = i < 2;
+            hour_runs.push_back(text_run(
+                hour_texts[i],
+                header ? TextRole::caption : TextRole::body,
+                header ? ThemeColor::accent : ThemeColor::text));
+            DocumentBlock block;
+            block.runs = std::span<const DocumentRun>(&hour_runs[i], 1);
+            hour_blocks.push_back(block);
+            DocumentTableCell cell;
+            cell.document.blocks =
+                std::span<const DocumentBlock>(&hour_blocks[i], 1);
+            hour_cells.push_back(cell);
+        }
+        hour_widths = {44.0f, std::max(48.0f, width - 44.0f)};
+        hour_table.column_widths = hour_widths;
+        hour_table.cells = hour_cells;
+        hour_table.row_count =
+            static_cast<std::uint32_t>(hours.size() + 1);
+        hour_table.pad_x = 4.0f;
+        hour_table.pad_y = 3.0f;
+        const auto hour_layout =
+            libliui::ui::measure_document_table(canvas, hour_table);
+        if (hour_layout) {
+            hour_height = hour_layout->height;
+        }
+    }
     state.mingli_content_height =
         layout->height +
         (has_month ? month_height + 8.0f : 0.0f) +
-        (has_day ? day_height + 8.0f : 0.0f);
+        (has_day ? day_height + 8.0f : 0.0f) +
+        (has_hour ? hour_height + 8.0f : 0.0f);
     const auto content = [&table, &month_table, &has_month, month_height,
-                          &day_table, &has_day, day_height,
+                          &day_table, &has_day, day_height, &hour_table,
+                          &has_hour, hour_height,
                           layout](libliui::ui::Canvas &content_canvas,
                                   Rect content_rect) {
         (void)libliui::ui::draw_document_table(content_canvas, content_rect,
@@ -1465,13 +1515,25 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
                      content_rect.width, day_height},
                 day_table);
         }
+        if (has_hour) {
+            (void)libliui::ui::draw_document_table(
+                content_canvas,
+                Rect{content_rect.x,
+                     content_rect.y + layout->height +
+                         (has_month ? month_height + 8.0f : 0.0f) +
+                         (has_day ? day_height + 8.0f : 0.0f) +
+                         8.0f,
+                     content_rect.width, hour_height},
+                hour_table);
+        }
     };
     libliui::ui::ScrollAreaDesc scroll;
     scroll.content_width = width;
     scroll.content_height =
         layout->height +
         (has_month ? month_height + 8.0f : 0.0f) +
-        (has_day ? day_height + 8.0f : 0.0f);
+        (has_day ? day_height + 8.0f : 0.0f) +
+        (has_hour ? hour_height + 8.0f : 0.0f);
     scroll.offset_y = state.mingli_scroll;
     scroll.width = width;
     scroll.height = std::max(1.0f, rect.height - 86.0f);
