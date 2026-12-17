@@ -69,6 +69,7 @@ header libliui/agency/agency.h
   typedef libliui_agency_node_desc = struct libliui_agency_node_desc
   typedef libliui_agency_node_flag = enum libliui_agency_node_flag
   typedef libliui_agency_profile = enum libliui_agency_profile
+  typedef libliui_agency_render_fn = libliui_result (*)(void *, char **)
   typedef libliui_agency_session = struct libliui_agency_session
   typedef libliui_agency_world = struct libliui_agency_world
   typedef libliui_agency_world_desc = struct libliui_agency_world_desc
@@ -97,6 +98,7 @@ header libliui/agency/agency.h
   function libliui_agency_world_set_input_handler : libliui_result (libliui_agency_world *, libliui_agency_input_fn, void *)
   function libliui_agency_world_set_node : libliui_result (libliui_agency_world *, const libliui_agency_node_desc *)
   function libliui_agency_world_set_rate : libliui_result (libliui_agency_world *, double)
+  function libliui_agency_world_set_render_handler : libliui_result (libliui_agency_world *, libliui_agency_render_fn, void *)
   function libliui_agency_world_snapshot_json : libliui_result (libliui_agency_world *, char **)
   function libliui_agency_world_step : libliui_result (libliui_agency_world *, double)
   function libliui_agency_world_time : double (const libliui_agency_world *)

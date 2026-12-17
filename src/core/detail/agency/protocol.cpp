@@ -293,9 +293,16 @@ namespace libliui::agency {
                 if (!allowed(kCapabilityRender)) {
                     return has_id ? denied(id) : Json();
                 }
-                return has_id ? error(id, -32000,
-                                      "renderer is not attached to this world")
-                              : Json();
+                Json snapshot;
+                std::string render_error;
+                if (!world_.render_snapshot(snapshot, render_error)) {
+                    return has_id
+                               ? error(id, -32000, render_error.empty()
+                                                       ? "render failed"
+                                                       : std::move(render_error))
+                               : Json();
+                }
+                return has_id ? result(id, std::move(snapshot)) : Json();
             }
             if (method == "session.close") {
                 closed_ = true;

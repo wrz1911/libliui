@@ -93,6 +93,8 @@ typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_fn)(
     void *userdata, const char *name, const char *args_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_input_fn)(
     void *userdata, const char *event_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_render_fn)(
+    void *userdata, char **out_json);
 
 /*
  * A world is the application's semantic truth. Nodes are updated through
@@ -144,6 +146,20 @@ LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_set_input_handler(libliui_agency_world *world,
                                        libliui_agency_input_fn handler,
                                        void *userdata);
+
+/*
+ * Attaches a render snapshot provider to a World. The handler writes a
+ * NUL-terminated JSON object to *out_json; on success the pointer must be
+ * allocated with malloc() and is released by Agency with free(). The result
+ * should contain at least width, height, encoding ("png" or "bgra8") and
+ * image_base64 (or an artifact/blob reference). Passing NULL detaches the
+ * renderer. A handler returning non-OK, invalid JSON, or a non-object result
+ * makes render.snapshot fail.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_render_handler(libliui_agency_world *world,
+                                        libliui_agency_render_fn handler,
+                                        void *userdata);
 
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_pause(libliui_agency_world *world);

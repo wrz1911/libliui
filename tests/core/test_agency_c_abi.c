@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "libliui/agency/agency.h"
@@ -7,6 +8,7 @@ static libliui_agency_world *g_world;
 static int g_action_calls;
 static int g_command_calls;
 static int g_input_calls;
+static int g_render_calls;
 
 static int failures;
 
@@ -45,6 +47,22 @@ static libliui_result on_input(void *userdata, const char *event_json) {
     (void)userdata;
     (void)event_json;
     ++g_input_calls;
+    return LIBLIUI_RESULT_OK;
+}
+
+static libliui_result on_render(void *userdata, char **out_json) {
+    (void)userdata;
+    ++g_render_calls;
+    const char *json =
+        "{\"width\":320,\"height\":200,\"encoding\":\"bgra8\","
+        "\"image_base64\":\"AAAA\"}";
+    const size_t length = strlen(json);
+    char *copy = malloc(length + 1);
+    if (copy == NULL) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    memcpy(copy, json, length + 1);
+    *out_json = copy;
     return LIBLIUI_RESULT_OK;
 }
 
@@ -105,6 +123,8 @@ int main(void) {
     CHECK(libliui_agency_world_set_command_handler(world, on_command, NULL) ==
           LIBLIUI_RESULT_OK);
     CHECK(libliui_agency_world_set_input_handler(world, on_input, NULL) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_set_render_handler(world, on_render, NULL) ==
           LIBLIUI_RESULT_OK);
 
     char *snapshot = NULL;
@@ -191,6 +211,15 @@ int main(void) {
               &response, &notifications) == LIBLIUI_RESULT_OK);
     CHECK(response != NULL && strstr(response, "\"accepted\":true") != NULL);
     CHECK(g_input_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"render.snapshot\"}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"image_base64\":\"AAAA\"") != NULL);
+    CHECK(g_render_calls == 1);
     libliui_agency_string_free(response);
     response = NULL;
     if (notifications != NULL) {

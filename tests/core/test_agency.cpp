@@ -343,6 +343,40 @@ int main() {
               bad_render["error"].value("code", 0) == -32000,
           "render.snapshot reports an unattached renderer");
 
+    world.set_render_handler([&](Json &result, std::string &error) -> bool {
+        if (error == "fail-render") {
+            return false;
+        }
+        result = Json{{"width", 320},
+                      {"height", 200},
+                      {"encoding", "bgra8"},
+                      {"image_base64", "AAAA"}};
+        return true;
+    });
+    Json rendered = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 15},
+        {"method", "render.snapshot"},
+    });
+    check(rendered.contains("result") &&
+              rendered["result"].value("width", 0) == 320 &&
+              rendered["result"].value("height", 0) == 200 &&
+              rendered["result"].value("encoding", std::string()) == "bgra8" &&
+              rendered["result"].value("image_base64", std::string()) == "AAAA",
+          "render.snapshot returns the host-provided frame");
+    world.set_render_handler([](Json &result, std::string &) -> bool {
+        result = Json::array();
+        return true;
+    });
+    Json bad_shape = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 16},
+        {"method", "render.snapshot"},
+    });
+    check(bad_shape.contains("error") &&
+              bad_shape["error"].value("code", 0) == -32000,
+          "render.snapshot validates the provider result shape");
+
     if (failures != 0) {
         return 1;
     }

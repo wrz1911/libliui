@@ -189,9 +189,11 @@ struct libliui_agency_world {
     libliui_agency_action_fn action_handler = nullptr;
     libliui_agency_command_fn command_handler = nullptr;
     libliui_agency_input_fn input_handler = nullptr;
+    libliui_agency_render_fn render_handler = nullptr;
     void *action_userdata = nullptr;
     void *command_userdata = nullptr;
     void *input_userdata = nullptr;
+    void *render_userdata = nullptr;
     std::string last_error;
 
     explicit libliui_agency_world(libliui::agency::WorldDesc desc)
@@ -500,6 +502,63 @@ libliui_result libliui_agency_world_set_action_handler(
                     }
                     result = Json::object();
                     return true;
+                });
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+libliui_result libliui_agency_world_set_render_handler(
+    libliui_agency_world *world, libliui_agency_render_fn handler,
+    void *userdata) {
+    if (world == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    world->render_handler = handler;
+    world->render_userdata = userdata;
+    try {
+        if (handler == nullptr) {
+            world->model.set_render_handler(libliui::agency::RenderHandler{});
+        } else {
+            world->model.set_render_handler(
+                [world](Json &result, std::string &error) -> bool {
+                    if (world->render_handler == nullptr) {
+                        error = "no render handler";
+                        return false;
+                    }
+                    char *json = nullptr;
+                    const libliui_result value =
+                        world->render_handler(world->render_userdata, &json);
+                    if (value != LIBLIUI_RESULT_OK) {
+                        if (json != nullptr) {
+                            std::free(json);
+                        }
+                        error = "render handler failed: " +
+                                result_message(value);
+                        return false;
+                    }
+                    if (json == nullptr) {
+                        error = "render handler returned no JSON";
+                        return false;
+                    }
+                    try {
+                        Json parsed = Json::parse(json);
+                        std::free(json);
+                        if (!parsed.is_object()) {
+                            error = "render handler must return a JSON object";
+                            return false;
+                        }
+                        result = std::move(parsed);
+                        return true;
+                    } catch (const std::exception &exception) {
+                        std::free(json);
+                        error = std::string("invalid render JSON: ") +
+                                exception.what();
+                        return false;
+                    }
                 });
         }
         return LIBLIUI_RESULT_OK;

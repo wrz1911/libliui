@@ -23,8 +23,11 @@
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`，以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
 - 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
-  一次性读取下一帧 BGRA8 像素；Agency 的 `render.snapshot` 协议接入仍未完成；
-- 仍未实现：Agent render 帧协议接入、多客户端 UDS server、宿主 UI 事件循环集成；
+  一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render
+  provider 分发，未注册或 provider 失败时保持 `-32000`；帧编码与离屏挂接仍由
+  宿主负责；
+- 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、多客户端 UDS server、宿主 UI
+  事件循环集成；
 - AT-SPI 投影当前 v0 限制：只映射现有 bridge 的角色/动作语义；激活请求路由到
   World 的点击/toggle 类动作，文本选区/滚动与 Value 请求暂时清空不转发。
 
@@ -301,9 +304,25 @@ v0 类型：`pointer`、`key`、`text`、`ime`、`touch`、`wheel`。原始输�
 }}
 ```
 
-返回帧尺寸、编码和图像数据引用。v0 允许本地 `base64` PNG 作为最小实现；
-大图或连续帧应改用可配置的本地 artifact/blob 通道。无头实例只有在应用提供
-离屏渲染器时才支持此方法。
+返回帧尺寸、编码和图像数据引用。v0 由宿主通过
+`libliui_agency_world_set_render_handler` 注册 render provider，Provider 返回
+一个 JSON 对象；当前推荐的 v0 结果形状是：
+
+```json
+{
+  "width": 800,
+  "height": 600,
+  "encoding": "png",
+  "image_base64": "..."
+}
+```
+
+`encoding` 可为 `png` 或 `bgra8`（后者是预乘 BGRA8 原始帧）；大图或连续帧
+应改用可配置的本地 artifact/blob 通道。Provider 未注册时返回
+`-32000 renderer is not attached to this world`；Provider 失败、无 JSON、非法
+JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编码：宿主可以把
+`libliui_core_window_capture_next` 的帧编码后交给 provider。无头实例只有在
+应用提供离屏渲染器时才支持此方法。
 
 ### `session.close`
 

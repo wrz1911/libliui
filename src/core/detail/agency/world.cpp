@@ -187,6 +187,24 @@ namespace libliui::agency {
         return true;
     }
 
+    bool World::render_snapshot(Json &result, std::string &error) {
+        if (!render_handler_) {
+            error = "renderer is not attached to this world";
+            return false;
+        }
+        if (!render_handler_(result, error)) {
+            if (error.empty()) {
+                error = "render failed";
+            }
+            return false;
+        }
+        if (!result.is_object()) {
+            error = "render handler must return a JSON object";
+            return false;
+        }
+        return true;
+    }
+
     bool World::inject_input(const Json &event, std::string &error) {
         if (!input_handler_) {
             error = "no input handler";

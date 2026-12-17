@@ -46,6 +46,23 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Agency render.snapshot 接入（Round 26）
+
+- World 新增 `RenderHandler` 与 `World::render_snapshot`；Protocol 的
+  `render.snapshot` 已从固定错误改为调用 provider，仍受 Render capability 与
+  Grant 约束；成功后返回 provider 的 JSON 对象，未注册/失败/非对象返回
+  `-32000`。
+- 公共 C ABI 新增 `libliui_agency_render_fn` 与
+  `libliui_agency_world_set_render_handler`；Provider 写
+  malloc 分配的 JSON 对象（Agency 用 free 释放）；当前 v0 约定
+  `width/height/encoding/image_base64`。无内置编码器或离屏挂接，宿主负责把
+  窗口捕获帧编码后提供。
+- 测试：内部 `agency.world` 覆盖成功返回与非法结果；C ABI 测试注册 provider
+  并验证 `render.snapshot` 返回 `image_base64`；Agency 符号/头文件快照更新。
+- 全量 dev 45/45 通过；Agency 符号/头文件快照更新。
+- 后续：内置 PNG/BGRA 编码与离屏 renderer 挂接、render 与 Agency 传输的
+  端到端样例。
+
 ## 2026-12-17 公开契约验收与 mask 预乘修复（Round 25）
 
 - 新增 `examples/canvas-acceptance/main.cpp`：只包含公开头文件，组合

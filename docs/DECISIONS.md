@@ -387,6 +387,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-338 | 公开窗口捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`，复用 Renderer 的 premultiplied BGRA8 一次性读回；捕获在下一帧 present 后、owner thread 回调；未接入 Agency render.snapshot | 为 Agent 验收与离屏/画面验证提供公开入口；接口复用内部 capture_next，不改变绘制路径；B-337、A-29 |
 | B-339 | 公开契约验收：`examples/canvas-acceptance` 只使用公开头文件组合 Path/Paint/Image/Layer/Material/Text/UI 和窗口捕获，验证实际帧像素；CTest `acceptance.canvas_public` | 把“Agent 只凭公开契约”从原则变成可执行样例；不等于外部 Agent 成功率的统计；A-29、B-338 |
 | B-340 | 修复 Path 覆盖 mask 在 `KIND_IMAGE` 分支未预乘：`Painter::image` 增加 alpha_mask 标记，shader 将白色 RGB+alpha 覆盖率转为预乘 RGBA；Path 实心填充/描边传该标记 | 验收中发现 mask AABB 整块着色；修复后新增三角形 mask 外透明回归；已有 image 纹理不受影响；B-339、A-26 |
+| B-341 | Agency `render.snapshot` 使用宿主 render provider：C ABI `libliui_agency_world_set_render_handler`，Provider 返回 `width/height/encoding/image_base64` JSON；未注册/失败/非法结果 `-32000` | 保持语义内核与具体编码/离屏解耦；与 action/command/input handler 同模式；宿主可把窗口捕获帧编码后提供；B-338、A-29 |
 
 ## 3. 继承自 Lyren
 

@@ -72,6 +72,8 @@ namespace libliui::agency {
                                               std::string &error)>;
     using InputHandler = std::function<bool(const Json &event,
                                             std::string &error)>;
+    using RenderHandler = std::function<bool(Json &result,
+                                             std::string &error)>;
 
     // Internal Agency Core v0. The public C ABI and transports (stdio/Unix
     // socket) wrap this model in later steps; keeping the semantic object free
@@ -132,6 +134,7 @@ namespace libliui::agency {
         bool invoke_command(std::string_view name, const Json &args,
                             Json &result, std::string &error);
         bool inject_input(const Json &event, std::string &error);
+        bool render_snapshot(Json &result, std::string &error);
 
         void set_action_handler(ActionHandler handler) {
             action_handler_ = std::move(handler);
@@ -141,6 +144,9 @@ namespace libliui::agency {
         }
         void set_input_handler(InputHandler handler) {
             input_handler_ = std::move(handler);
+        }
+        void set_render_handler(RenderHandler handler) {
+            render_handler_ = std::move(handler);
         }
 
         // Time control. live worlds advance via advance(); headless worlds are
@@ -177,6 +183,7 @@ namespace libliui::agency {
         ActionHandler action_handler_;
         CommandHandler command_handler_;
         InputHandler input_handler_;
+        RenderHandler render_handler_;
     };
 
 } // namespace libliui::agency
