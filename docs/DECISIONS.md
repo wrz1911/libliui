@@ -353,6 +353,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-310 | text-input-v3 preedit 空值语义：done 批次空 preedit 必须清空合成；Notepad 回调始终写入 FrameInput::preedit；空 preedit 回归 | 空 preedit 曾是“无更新”，切回英文后输入框残留中文合成态；协议每 done 复位，空值为权威清空；B-309 |
 | B-311 | 文本 4x 超采样盒式降采样：3x 3×3、4x 2×2 双线性组（覆盖 4×4），2x 单次采样；atlas 边距 2 texel；Notepad 加 --text-oversample | 单次双线性在 4x 只采 2×2，造成锯齿；盒过滤按输出像素覆盖平均；B-306 |
 | B-312 | Notepad 格式→阴影：可拖动浮层面板；字号、超采样、文本阴影开关、预览；内部 Ui::text_area 支持可切换 TextStyle 阴影 | 让字体渲染设置集中并可实时预览阴影；无公开 ABI；B-311 |
+| B-313 | 文本阴影性能：阴影 mask 独立于正文 text_oversample，按目标分辨率栅格/模糊且去掉阴影亚像素相位；面板字号整数吸附 | 4× 正文阴影按高分辨率 CPU 模糊并随每次字号变化重建，4× 面积×半径使主线程卡顿；阴影是低频效果，目标分辨率足够；B-312、B-311 |
 
 ## 3. 继承自 Lyren
 

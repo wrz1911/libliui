@@ -500,18 +500,28 @@ namespace libliui::ui {
                     style.shadow_blur * scale_ * zoom_;
                 const bool preblurred = !e.color && blur_px > 0.0f;
                 if (preblurred) {
+                    // Shadows are low-frequency. Rasterizing/blurring them at
+                    // the text oversample size makes a 4x shadow cost 16x the
+                    // pixels (and turns every glyph into a large CPU blur while
+                    // a font-size slider moves). Keep the main glyph at its
+                    // oversampled quality, but generate the mask at target
+                    // resolution and without a subpixel phase: the blur hides
+                    // that phase, and the shadow atlas no longer thrashes on
+                    // every movement.
+                    const uint32_t shadow_q =
+                        text::Atlas::quantize_size(px);
                     const text::AtlasEntry shadow_entry =
-                        atlas_->glyph_shadow(g.face, g.gid, q,
-                                             sub, blur_px * oversample);
+                        atlas_->glyph_shadow(g.face, g.gid, shadow_q, 0,
+                                             blur_px);
                     if (shadow_entry.w != 0) {
                         const float pad =
-                            (shadow_entry.w - e.w) * 0.5f *
-                            inv_oversample * zoom_;
+                            (shadow_entry.w - e.w * inv_oversample) * 0.5f *
+                            zoom_;
                         auto &sp = dest.emplace_back();
                         sp.rect = {zx0 + offset_x - pad,
                                    zy0 + offset_y - pad,
-                                   shadow_entry.w * inv_oversample * zoom_,
-                                   shadow_entry.h * inv_oversample * zoom_};
+                                   shadow_entry.w * zoom_,
+                                   shadow_entry.h * zoom_};
                         sp.clip = clip_;
                         premul(sp.color, style.shadow_color);
                         const float sinv = atlas_->shadow_inv_size();
@@ -522,9 +532,9 @@ namespace libliui::ui {
                         sp.info[0] =
                             static_cast<std::uint32_t>(gfx::Kind::glyph);
                         sp.info[1] = atlas_->shadow_texture();
-                        // The shadow texture is also supersampled; filter its
-                        // footprint as a box instead of one bilinear tap.
-                        sp.radii[0] = oversample;
+                        // The shadow mask is already at target resolution and
+                        // pre-blurred; one sample is enough.
+                        sp.radii[0] = 1.0f;
                     }
                 } else {
                     const bool color_glyph = e.color;

@@ -926,7 +926,11 @@ int main(int argc, char **argv) {
                                 {r.x + 120.0f, r.y + 46.0f,
                                  r.w - 144.0f, 22.0f},
                                 font_t)) {
-                            state.font_size = 10.0f + font_t * 22.0f;
+                            // Font sizes are integer UI values. Snapping avoids
+                            // rebuilding every glyph and shadow for thousands
+                            // of fractional sizes while the slider is dragged.
+                            state.font_size =
+                                std::round(10.0f + font_t * 22.0f);
                             changed = true;
                         }
                         int selected = std::clamp(
