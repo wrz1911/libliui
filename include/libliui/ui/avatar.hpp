@@ -75,4 +75,11 @@ draw_avatar(const Canvas &canvas, core::Rect rect, const AvatarDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line avatar for the common case; AvatarDesc remains the escape hatch.
+inline std::expected<void, Error>
+draw_avatar(const Canvas &canvas, core::Rect rect, std::string_view label,
+            AvatarTone tone = AvatarTone::neutral) {
+    return draw_avatar(canvas, rect, AvatarDesc{.label = label, .tone = tone});
+}
+
 } // namespace libliui::ui

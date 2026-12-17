@@ -287,6 +287,22 @@ int main(int argc, char **argv) {
                     .has_value() &&
             ui::draw_button(canvas, core::Rect{760.0f, 368.0f, 160.0f, 40.0f},
                             "Tonal", ui::ButtonKind::tonal)
+                    .has_value() &&
+            ui::draw_badge(canvas, core::Rect{760.0f, 420.0f, 80.0f, 20.0f},
+                           "Quick badge", ui::BadgeTone::accent)
+                    .has_value() &&
+            ui::draw_avatar(canvas, core::Rect{860.0f, 420.0f, 40.0f, 40.0f},
+                            "Quick avatar", ui::AvatarTone::neutral)
+                    .has_value() &&
+            ui::draw_chip(canvas, core::Rect{760.0f, 470.0f, 110.0f, 32.0f},
+                          "Quick chip", true, ui::ChipState::focused)
+                    .has_value() &&
+            ui::draw_link(canvas, core::Rect{760.0f, 512.0f, 140.0f, 24.0f},
+                          "Quick link")
+                    .has_value() &&
+            ui::draw_progress(canvas,
+                              core::Rect{760.0f, 544.0f, 180.0f, 6.0f},
+                              0.5f)
                     .has_value();
         results.toggle_drawn =
             ui::draw_toggle(canvas, core::Rect{240.0f, 40.0f, 49.0f, 28.0f},

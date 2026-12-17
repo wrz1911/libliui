@@ -389,6 +389,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-340 | 修复 Path 覆盖 mask 在 `KIND_IMAGE` 分支未预乘：`Painter::image` 增加 alpha_mask 标记，shader 将白色 RGB+alpha 覆盖率转为预乘 RGBA；Path 实心填充/描边传该标记 | 验收中发现 mask AABB 整块着色；修复后新增三角形 mask 外透明回归；已有 image 纹理不受影响；B-339、A-26 |
 | B-341 | Agency `render.snapshot` 使用宿主 render provider：C ABI `libliui_agency_world_set_render_handler`，Provider 返回 `width/height/encoding/image_base64` JSON；未注册/失败/非法结果 `-32000` | 保持语义内核与具体编码/离屏解耦；与 action/command/input handler 同模式；宿主可把窗口捕获帧编码后提供；B-338、A-29 |
 | B-342 | Agency render 端到端验收：真实窗口 public capture → 宿主 provider 的 base64 BGRA8 JSON → Agency `render.snapshot` 返回同一数据；CTest `acceptance.agency_render` | 证明窗口捕获、provider、协议与 C ABI 连通；编码仍由宿主完成；不把示例当作外部 Agent 成功率证明；B-341、B-338 |
+| B-343 | 扩展一行式 UI 快速入口到 Badge/Avatar/Chip/Link/Progress；只加 C++ inline 重载，不改 C ABI | 延续渐进式披露和语义参数优先；复杂图标/高度/role 组合仍走 `*Desc`；B-337、A-28 |
 
 ## 3. 继承自 Lyren
 

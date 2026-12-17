@@ -165,6 +165,9 @@
   `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26
   `measure_toggle`/`draw_toggle`，支持 on/off 与状态/焦点环；
+- UI 快速元素一行式入口（无 C ABI 变化）：Button/Label/Card/Toggle/Checkbox/
+  Badge/Avatar/Chip/Link/Progress 的 C++26 便捷 `draw_*` 重载；完整 `*Desc`
+  仍作为复杂形态逃逸口；真实窗口测试与公开契约验收场景均覆盖；
 - 公开 UI Slider 子集：`libliui_ui_slider_measure`/`draw` 与 C++26
   `measure_slider`/`draw_slider`，支持归一化值、accent/普通填充与状态；
 - 公开 UI Chip 子集：`libliui_ui_chip_measure`/`draw` 与 C++26

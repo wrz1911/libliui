@@ -25,6 +25,11 @@
 #include "libliui/core/text.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/progress.hpp"
+#include "libliui/ui/link.hpp"
+#include "libliui/ui/chip.hpp"
+#include "libliui/ui/badge.hpp"
+#include "libliui/ui/avatar.hpp"
 #include "libliui/ui/card.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/label.hpp"
@@ -170,6 +175,30 @@ int run_acceptance(bool require_wayland, const std::string &output) {
                     "A public-API acceptance scene", "Footer")
                     .has_value(),
                 "quick card failed");
+
+        require(libliui::ui::draw_badge(
+                    ui, {24.0f, 448.0f, 80.0f, 20.0f}, "Quick badge",
+                    libliui::ui::BadgeTone::accent)
+                    .has_value(),
+                "quick badge failed");
+        require(libliui::ui::draw_avatar(
+                    ui, {116.0f, 442.0f, 32.0f, 32.0f}, "QA",
+                    libliui::ui::AvatarTone::neutral)
+                    .has_value(),
+                "quick avatar failed");
+        require(libliui::ui::draw_chip(
+                    ui, {160.0f, 442.0f, 110.0f, 32.0f}, "Filter", true,
+                    libliui::ui::ChipState::focused)
+                    .has_value(),
+                "quick chip failed");
+        require(libliui::ui::draw_link(
+                    ui, {292.0f, 446.0f, 90.0f, 24.0f}, "Quick link")
+                    .has_value(),
+                "quick link failed");
+        require(libliui::ui::draw_progress(
+                    ui, {400.0f, 452.0f, 160.0f, 6.0f}, 0.5f)
+                    .has_value(),
+                "quick progress failed");
 
         Path gradient;
         require(gradient.move_to(380.0f, 80.0f).has_value() &&

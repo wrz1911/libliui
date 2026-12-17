@@ -73,4 +73,11 @@ draw_badge(const Canvas &canvas, core::Rect rect, const BadgeDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line badge for the common case; BadgeDesc remains the escape hatch.
+inline std::expected<void, Error>
+draw_badge(const Canvas &canvas, core::Rect rect, std::string_view label,
+           BadgeTone tone = BadgeTone::neutral) {
+    return draw_badge(canvas, rect, BadgeDesc{.label = label, .tone = tone});
+}
+
 } // namespace libliui::ui

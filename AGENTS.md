@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 扩展 UI 快速元素（Round 28）
+
+- C++ 一行式重载新增 `draw_badge`、`draw_avatar`、`draw_chip`、`draw_link`、
+  `draw_progress`；仅头文件 inline 重载，C ABI 不变。复杂图标/lead/高度/
+  role/color/state 仍由 BadgeDesc/AvatarDesc/ChipDesc/LinkDesc/ProgressDesc
+  表达。
+- 真实窗口 UI 测试加入五类快速元素；公开契约验收场景也加入它们并重新人工
+  查看截图；`acceptance.canvas_public` 通过，颜色统计更新。
+- 文档：UI-ELEMENT-REFERENCE 扩展清单、实现状态、决策 B-343、项目记忆。
+- 结论：快速入口继续沿用“一行常见形态 + descriptor 逃逸口”，未引入新状态
+  或第二套样式系统；下一步优先考虑 UI a11y → Agency World 适配与 World
+  a11y 字段补全。
+
 ## 2026-12-17 render 端到端样例（Round 27）
 
 - 新增 `examples/agency-window-render/main.cpp`：只用公开 Core/UI/Agency 头文件，

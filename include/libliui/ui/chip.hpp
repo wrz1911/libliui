@@ -91,4 +91,14 @@ draw_chip(const Canvas &canvas, core::Rect rect, const ChipDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line chip for the common case; ChipDesc remains the escape hatch for
+// icon, lead and height.
+inline std::expected<void, Error>
+draw_chip(const Canvas &canvas, core::Rect rect, std::string_view label,
+          bool selected = false, ChipState state = ChipState::none) {
+    return draw_chip(canvas, rect, ChipDesc{.label = label,
+                                            .state = state,
+                                            .selected = selected});
+}
+
 } // namespace libliui::ui

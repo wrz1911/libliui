@@ -55,6 +55,11 @@
 - `draw_card(canvas, rect, title, message = {}, footer = {})`
 - `draw_toggle(canvas, rect, on, state = none)`
 - `draw_checkbox(canvas, rect, label, checked = false, state = none)`
+- `draw_badge(canvas, rect, label, tone = neutral)`
+- `draw_avatar(canvas, rect, label, tone = neutral)`
+- `draw_chip(canvas, rect, label, selected = false, state = none)`
+- `draw_link(canvas, rect, label, role = body, color = accent, state = none)`
+- `draw_progress(canvas, rect, value, state = none)`
 
 这些重载只是既有 `*Desc` 描述符 + `draw_*` API 的便捷形式；需要图标、自定义高度、
 组合 parts 时继续传完整描述符。底层仍调用原来的 `libliui_ui_*` 绘制、主题和

@@ -59,4 +59,13 @@ draw_progress(const Canvas &canvas, core::Rect rect,
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line progress bar for the common case; ProgressDesc remains the escape
+// hatch for width, height and disabled state.
+inline std::expected<void, Error>
+draw_progress(const Canvas &canvas, core::Rect rect, float value,
+              ProgressState state = ProgressState::none) {
+    return draw_progress(canvas, rect,
+                         ProgressDesc{.state = state, .value = value});
+}
+
 } // namespace libliui::ui

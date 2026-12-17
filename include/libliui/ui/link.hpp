@@ -79,4 +79,17 @@ draw_link(const Canvas &canvas, core::Rect rect, const LinkDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line link for the common case; LinkDesc remains the escape hatch for
+// role/color/state composition.
+inline std::expected<void, Error>
+draw_link(const Canvas &canvas, core::Rect rect, std::string_view label,
+          TextRole role = TextRole::body, ThemeColor color = ThemeColor::accent,
+          LinkState state = LinkState::none) {
+    return draw_link(canvas, rect,
+                     LinkDesc{.label = label,
+                              .role = role,
+                              .color = color,
+                              .state = state});
+}
+
 } // namespace libliui::ui
