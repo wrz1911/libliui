@@ -263,6 +263,10 @@ libliui_core_window_inject_pointer(libliui_core_window *window,
 LIBLIUI_API libliui_result
 libliui_core_window_inject_key(libliui_core_window *window,
                                const libliui_core_key_event *event);
+LIBLIUI_API libliui_result
+libliui_core_window_inject_text_input(
+    libliui_core_window *window,
+    const libliui_core_text_input_event *event);
 typedef void (LIBLIUI_CALL *libliui_core_window_capture_fn)(
     void *userdata, const uint8_t *bgra, uint32_t width, uint32_t height);
 

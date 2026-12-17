@@ -728,6 +728,7 @@ header libliui/core/window.h
   function libliui_core_window_get_state : libliui_result (libliui_core_window *, libliui_core_window_state *)
   function libliui_core_window_inject_key : libliui_result (libliui_core_window *, const libliui_core_key_event *)
   function libliui_core_window_inject_pointer : libliui_result (libliui_core_window *, const libliui_core_pointer_event *)
+  function libliui_core_window_inject_text_input : libliui_result (libliui_core_window *, const libliui_core_text_input_event *)
   function libliui_core_window_minimize : libliui_result (libliui_core_window *)
   function libliui_core_window_request_activation : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_request_frame : libliui_result (libliui_core_window *)

@@ -342,7 +342,7 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 }}
 ```
 
-v0 已实现 `pointer` 与 `key` 两个基础类型；`text` / `ime` / `touch` 仍返回
+v0 已实现 `pointer`、`key`、`text`、`ime` 四个基础类型；`touch` 仍返回
 unsupported。原始输入与语义 `act` 的差别只是粒度，不是两套世界。需要精确模拟
 用户或测试输入仲裁时使用 `input.inject`；需要稳定控制对象时使用 `act` 和
 `command`。
@@ -355,8 +355,11 @@ v0 事件字段：
   可选 `cancelled`/`time`/`serial`。指针修饰键和 click_count 暂不传递。
 - key：`phase` = `press`/`release`；`keysym` 为 XKB keysym 数值；`mods` 使用
   shift=1、ctrl=2、alt=4、super=8；可选 `text`、`repeat`、`serial`。
-- 宿主收到事件后经 `libliui_core_window_inject_pointer/key` 或内部 wl 窗口
-  注入，走与真实输入相同的窗口回调；命令式语义仍应优先使用 `act` / `command`。
+- text：`text`/`commit` 为待提交文本，可选 `delete_before`/`delete_after`；
+- ime：同上，并可带 `preedit`/`preedit_cursor`；
+- 宿主收到事件后经 `libliui_core_window_inject_pointer/key/text_input` 或内部
+  wl 窗口注入，走与真实输入相同的窗口回调；命令式语义仍应优先使用
+  `act` / `command`。
 
 ### `command`
 
@@ -509,7 +512,7 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 ## 10. v0 未决项
 
-- `input.inject` pointer/key v0 已实现；text/ime/touch、指针 mods 与完整键名
+- `input.inject` pointer/key/text/ime v0 已实现；touch、指针 mods 与完整键名
   映射仍待补；
 - 大帧图像与 artifact/blob 的传输、压缩和生命周期；
 - `describe` 的 schema 是否采用 JSON Schema 2020-12 的子集；

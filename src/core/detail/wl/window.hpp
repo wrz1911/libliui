@@ -83,6 +83,11 @@ namespace libliui::wl {
                 cb_.key(event);
             }
         }
+        void inject_text_input(const TextInputEvent &event) {
+            if (cb_.text_input) {
+                cb_.text_input(event);
+            }
+        }
         int margin() const {
             return margin_;
         }

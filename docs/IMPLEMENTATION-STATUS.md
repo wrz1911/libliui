@@ -87,7 +87,7 @@
   到 World，并在 UI 线程以 `server_poll(0)` 驱动 Agency；外部 Agent 可观察并
   点击菜单/按钮、设置文本选区、整段替换文本与 opt-in 聚焦；World `input.inject`
   已接通 Notepad/UI preview（内部 wl 窗口）和奇门（公共 core Window 注入），
-  支持 pointer/key v0；Notepad/UI preview
+  支持 pointer/key/text/ime v0；Notepad/UI preview
   用 World 时间作为 Ui 帧时钟，16ms poll 按墙钟推进，Agent `time.control`
   pause/step/resume 可冻结和步进；Notepad 的 shadow slider 与 UI preview 的
   slider 均可通过 `set_value` 更新；CTest `ui_agency.notepad` /

@@ -309,6 +309,19 @@ libliui_result LIBLIUI_CALL notepad_input(
             runtime->window->inject_key(key);
             return LIBLIUI_RESULT_OK;
         }
+        if (type == "text" || type == "ime") {
+            libliui::wl::TextInputEvent text{};
+            const std::string fallback =
+                type == "text" ? event.value("text", std::string())
+                               : std::string();
+            text.commit = event.value("commit", fallback);
+            text.preedit = event.value("preedit", std::string());
+            text.preedit_cursor = event.value("preedit_cursor", -1);
+            text.delete_before = event.value("delete_before", 0u);
+            text.delete_after = event.value("delete_after", 0u);
+            runtime->window->inject_text_input(text);
+            return LIBLIUI_RESULT_OK;
+        }
         return LIBLIUI_RESULT_UNSUPPORTED;
     } catch (...) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;

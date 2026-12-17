@@ -90,6 +90,17 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 text/ime 输入注入（新目标 Round 13）
+
+- 公共 `libliui_core_window_inject_text_input` 与内部 wl Window
+  `inject_text_input` 增加，调用已有 text_input 回调。
+- Notepad/Qimen input handler 支持 `text` / `ime` 事件：commit、preedit、
+  preedit_cursor、delete_before/after；Notepad 真实 Agent 先 focus 编辑器，
+  注入 `Agent typed` 后由 World value 读回一致（UI preview 的 text_input 回调
+  仍为空实现）。
+- 文档、决策 B-393、Core ABI 快照更新；dev 59/59，Qimen 3/3，Notepad 手工验收通过。
+- 未做：touch 注入、指针 mods、IME 组合的完整回放；设备丢失重建。
+
 ## 2026-12-17 输入注入接通旧窗口（新目标 Round 12）
 
 - Core 公共 Window 新增 `libliui_core_window_inject_pointer/key`；内部

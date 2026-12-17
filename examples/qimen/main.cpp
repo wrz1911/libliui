@@ -1878,6 +1878,27 @@ libliui_result LIBLIUI_CALL qimen_input(
                 static_cast<std::uint32_t>(text.size());
             return libliui_core_window_inject_key(handle, &key);
         }
+        if (type == "text" || type == "ime") {
+            libliui_core_text_input_event text{};
+            text.struct_size =
+                static_cast<std::uint32_t>(sizeof(text));
+            const std::string fallback =
+                type == "text" ? event.value("text", std::string())
+                               : std::string();
+            const std::string commit = event.value("commit", fallback);
+            const std::string preedit =
+                event.value("preedit", std::string());
+            text.preedit_cursor = event.value("preedit_cursor", -1);
+            text.delete_before = event.value("delete_before", 0u);
+            text.delete_after = event.value("delete_after", 0u);
+            text.preedit = preedit.empty() ? nullptr : preedit.c_str();
+            text.preedit_length =
+                static_cast<std::uint32_t>(preedit.size());
+            text.commit = commit.empty() ? nullptr : commit.c_str();
+            text.commit_length =
+                static_cast<std::uint32_t>(commit.size());
+            return libliui_core_window_inject_text_input(handle, &text);
+        }
         return LIBLIUI_RESULT_UNSUPPORTED;
     } catch (...) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;

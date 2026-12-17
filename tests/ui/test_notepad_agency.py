@@ -331,6 +331,30 @@ def main() -> int:
                       file=sys.stderr)
                 return 1
 
+            agent.call(
+                "act", {"node": text_area["id"], "action": "focus"}
+            )
+            agent.call(
+                "input.inject",
+                {"event": {"type": "text", "commit": "Agent typed"}},
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == text_area["id"]
+                    and node.get("value") == "Agent typed"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            typed_text = next(
+                node for node in nodes if node.get("id") == text_area["id"]
+            )
+            if typed_text.get("value") != "Agent typed":
+                print(f"injected text did not edit Notepad: {typed_text}",
+                      file=sys.stderr)
+                return 1
+
             help_node = next(
                 node
                 for node in nodes
