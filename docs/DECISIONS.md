@@ -411,6 +411,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-362 | Notepad `--agency SOCKET`：UI 线程定时器调用 `server_poll(0)`；每帧 `export_public_accessibility` -> `libliui_ui_agency_sync`；World action 经 `libliui_ui_agency_dispatch_action` -> `Ui::request_activate`；Agent 按 observe/act Grant 运行 | 首个真实 UI 应用接入共享 World 与 Agent 控制；UI 线程亲和性与 action 重入由每帧/定时器步进保证；B-361、B-44、A-26 |
 | B-363 | UI bridge 动作表扩展为多动作向量，新增 slider `set_value`、text `set_text_selection`/`scroll`；新增保留 args 的 `dispatch_action_args`，桥只验证镜像并透传，宿主导入 UI；Notepad 文本选区/滚动接入 | 让 Agent 经公开 World 控制现有数值/文本控件而不旁路 UI 状态机；保持 args 解释在宿主，桥不依赖 JSON 类型；B-358、B-362 |
 | B-364 | UI preview 接入 Agency：`--agency SOCKET`、每帧 Ui a11y 同步、UI 线程 `server_poll` 定时器；action 回调支持 set_value（UI slider numeric 0..100 -> request_value 0..1）与文本选区/滚动 | 证明共享 World/Agent 控制不是 Notepad 专属；把 UI plan 的数值语义与现有 slider accessibility numeric 对齐；B-362、B-363、A-26 |
+| B-365 | Notepad 接入 slider set_value：shadow 面板字号 slider 以 UI numeric 0..100 透传，Notepad 回调归一化为 request_value 0..1；验收覆盖打开“格式”→“阴影...”并设置字号 | 让 Notepad 也具备数值动作控制，与 UI preview 形成跨应用一致语义；B-363、B-364、A-26 |
 
 ## 3. 继承自 Lyren
 

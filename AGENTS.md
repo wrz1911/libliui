@@ -46,6 +46,17 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Notepad 数值动作接入（Round 49）
+
+- Notepad action handler 增加 set_value：解析 args.value，按 shadow 面板 slider
+  的 UI numeric 0..100 归一化为 request_value 0..1。Agent 可点击“格式”→
+  “阴影...”打开面板后设置字号 slider。
+- Notepad 真实外部 Agent 验收扩展：text_area 选区后打开 shadow 面板，
+  观察 slider 18.18 -> 50，并点击关闭按钮关闭面板；随后继续帮助菜单/对话框
+  流程；进程 --quit-after-ms 延长到 6s。
+- 全量 dev 54/54；带 Wayland 手工运行 Notepad 验收通过。文档、决策 B-365；
+  公开 ABI 无变化。
+
 ## 2026-12-17 UI preview 接入 Agency（Round 48）
 
 - UI preview 新增 `--agency SOCKET`：与 Notepad 相同的 World / bridge / action

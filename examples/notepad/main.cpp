@@ -131,6 +131,26 @@ libliui_result LIBLIUI_CALL notepad_ui_action_args(
         } catch (...) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
+    } else if (action_name == "set_value") {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+            if (!args.is_object() || !args.contains("value") ||
+                !args["value"].is_number()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const double value = args["value"].get<double>();
+            if (!std::isfinite(value)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            // The shadow panel slider has Ui numeric semantics 0..100;
+            // request_value() consumes the normalized 0..1 value.
+            runtime->ui->request_value(
+                static_cast<Id>(ui_id),
+                std::clamp(value / 100.0, 0.0, 1.0));
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
     } else if (action_name == "scroll") {
         try {
             const nlohmann::json args =

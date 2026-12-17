@@ -99,8 +99,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
   `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /
   `request_text_selection` / `request_text_scroll`；CTest `ui_agency.notepad`
-  用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察对话框，以及设置
-  text_area 选区（无 Wayland 时该测试 SKIP）；
+  用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察对话框、设置
+  text_area 选区，以及打开“格式”→“阴影...”后设置 slider 数值（无 Wayland 时
+  该测试 SKIP）；
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
   text_area 选区；CTest `ui_agency.preview` 验证 `set_value` 与
   `set_text_selection`；无 Wayland 时 SKIP；

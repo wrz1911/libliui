@@ -83,7 +83,7 @@ def main() -> int:
                 "--agency",
                 socket_path,
                 "--quit-after-ms",
-                "4000",
+                "6000",
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -140,6 +140,92 @@ def main() -> int:
                 ),
                 time.monotonic() + 5,
             )
+            # Open Format -> Shadow to reach the font-size slider, then set it
+            # via the argument-bearing set_value action.
+            format_node = next(
+                node
+                for node in nodes
+                if node.get("role") == "button" and node.get("name") == "格式"
+            )
+            agent.call(
+                "act", {"node": format_node["id"], "action": "click"}
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "menu_item"
+                    and node.get("name") == "阴影..."
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            shadow_item = next(
+                node
+                for node in nodes
+                if node.get("role") == "menu_item"
+                and node.get("name") == "阴影..."
+            )
+            agent.call(
+                "act", {"node": shadow_item["id"], "action": "click"}
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "slider"
+                    and node.get("actions") == ["set_value"]
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            slider = next(
+                node for node in nodes if node.get("role") == "slider"
+            )
+            if abs(slider.get("numeric", {}).get("value", -1) - 18.18) > 0.5:
+                print(f"unexpected initial font slider: {slider}", file=sys.stderr)
+                return 1
+            agent.call(
+                "act",
+                {
+                    "node": slider["id"],
+                    "action": "set_value",
+                    "args": {"value": 50},
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "slider"
+                    and abs(node.get("numeric", {}).get("value", -1) - 50.0)
+                    < 0.01
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            updated_slider = next(
+                node for node in nodes if node.get("role") == "slider"
+            )
+            if updated_slider.get("actions") != ["set_value"]:
+                print(f"slider actions changed: {updated_slider}", file=sys.stderr)
+                return 1
+            close_node = next(
+                (
+                    node
+                    for node in nodes
+                    if node.get("role") == "button" and node.get("name") == "×"
+                ),
+                None,
+            )
+            if close_node is not None:
+                agent.call(
+                    "act", {"node": close_node["id"], "action": "click"}
+                )
+                wait_for(
+                    agent.snapshot,
+                    lambda value: not any(
+                        node.get("role") == "slider" for node in value
+                    ),
+                    time.monotonic() + 5,
+                )
             help_node = next(
                 node
                 for node in nodes

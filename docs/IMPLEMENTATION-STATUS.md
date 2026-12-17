@@ -71,8 +71,9 @@
   CTest `acceptance.agency_render`；
 - 真实宿主：Notepad 与 UI preview 均支持 `--agency SOCKET`，每帧同步 `Ui` 无障碍树
   到 World，并在 UI 线程以 `server_poll(0)` 驱动 Agency；外部 Agent 可观察并
-  点击菜单/按钮、设置文本选区；UI preview 额外可设置 slider 数值；CTest
-  `ui_agency.notepad` / `ui_agency.preview` 验证真实控件更新；无 Wayland 时 SKIP；
+  点击菜单/按钮、设置文本选区；Notepad 的 shadow slider 与 UI preview 的
+  slider 均可通过 `set_value` 更新；CTest `ui_agency.notepad` /
+  `ui_agency.preview` 验证真实控件更新；无 Wayland 时 SKIP；
 - 仍未实现：内置 PNG/BGRA 编码与离屏挂接、UI preview 等更多宿主接入 `server_poll`；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
