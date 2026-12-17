@@ -34,6 +34,7 @@
 #include "libliui/ui/theme.hpp"
 
 #include "qimen/engine/chart_data_factory.h"
+#include "qimen/engine/xinpan.h"
 #include "qimen/analysis/mingli_view.h"
 #include "qimen/constants/names.h"
 #include "storage.hpp"
@@ -221,6 +222,15 @@ struct AppState {
     bool show_chuanren_ring = false;
     float chuanren_scroll = 0.0f;
     bool show_help = false;
+    bool show_xinpan_editor = false;
+    int xinpan_palace = 1;
+    int xinpan_field = 0;
+    qimen::XinPanCell xinpan_cell;
+    mutable std::array<Rect, 5> xinpan_prev_rects;
+    mutable std::array<Rect, 5> xinpan_next_rects;
+    mutable Rect xinpan_cancel_rect;
+    mutable Rect xinpan_apply_rect;
+    mutable Rect xinpan_compute_rect;
     std::uint32_t time_field = 0;
     std::optional<std::chrono::steady_clock::time_point> animation_start;
     libliui::core::Cursor cursor = libliui::core::Cursor::arrow;
@@ -269,6 +279,7 @@ struct AppState {
         if (options.pan_type != qimen::PanType::ChuanRen) {
             show_chuanren_ring = false;
         }
+        show_xinpan_editor = false;
         const bool custom_ju =
             qimen::pan_type_supports_custom_ju(options.pan_type);
         options.custom_ju =
@@ -1942,6 +1953,226 @@ void draw_chuanren_ring(libliui::ui::Canvas &canvas, const Rect &rect,
         scroll);
 }
 
+std::span<const std::string_view> xinpan_choices(int field) {
+    static constexpr std::array<std::string_view, 8> deities{
+        "符", "蛇", "阴", "六", "白", "玄", "地", "天"};
+    static constexpr std::array<std::string_view, 8> stars{
+        "蓬", "任", "冲", "辅", "英", "芮", "柱", "心"};
+    static constexpr std::array<std::string_view, 8> gates{
+        "休", "生", "伤", "杜", "景", "死", "惊", "开"};
+    static constexpr std::array<std::string_view, 9> stems{
+        "戊", "己", "庚", "辛", "壬", "癸", "丁", "丙", "乙"};
+    switch (field) {
+    case 0:
+        return deities;
+    case 1:
+        return stars;
+    case 2:
+        return gates;
+    case 3:
+    case 4:
+        return stems;
+    default:
+        return {};
+    }
+}
+
+std::string *xinpan_value(qimen::XinPanCell &cell, int field) {
+    switch (field) {
+    case 0:
+        return &cell.deity;
+    case 1:
+        return &cell.star;
+    case 2:
+        return &cell.gate;
+    case 3:
+        return &cell.heaven_stem;
+    case 4:
+        return &cell.earth_stem;
+    default:
+        return nullptr;
+    }
+}
+
+const std::string *xinpan_value(const qimen::XinPanCell &cell,
+                                int field) {
+    switch (field) {
+    case 0:
+        return &cell.deity;
+    case 1:
+        return &cell.star;
+    case 2:
+        return &cell.gate;
+    case 3:
+        return &cell.heaven_stem;
+    case 4:
+        return &cell.earth_stem;
+    default:
+        return nullptr;
+    }
+}
+
+void open_xinpan_editor(AppState &state) {
+    if (!state.chart ||
+        state.chart->pan_type != qimen::PanType::Xin) {
+        state.status = "心盘编辑不可用";
+        return;
+    }
+    if (state.selected_palace < 1 || state.selected_palace > 9 ||
+        state.selected_palace == 5) {
+        state.status = "心盘：请选择 1–4 或 6–9 宫";
+        return;
+    }
+    state.xinpan_palace = state.selected_palace;
+    const qimen::PalaceData &palace =
+        (*state.chart)[state.xinpan_palace];
+    state.xinpan_cell = {};
+    state.xinpan_cell.deity = palace.deity.value_or("");
+    state.xinpan_cell.star = palace.star.value_or("");
+    state.xinpan_cell.gate = palace.gate.value_or("");
+    state.xinpan_cell.heaven_stem = palace.heaven_stem.value_or("");
+    state.xinpan_cell.earth_stem = palace.earth_stem.value_or("");
+    state.xinpan_field = 0;
+    state.show_xinpan_editor = true;
+}
+
+void cycle_xinpan_value(AppState &state, int delta) {
+    const auto choices = xinpan_choices(state.xinpan_field);
+    std::string *value =
+        xinpan_value(state.xinpan_cell, state.xinpan_field);
+    if (choices.empty() || value == nullptr) {
+        return;
+    }
+    std::size_t index = 0;
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (choices[i] == *value) {
+            index = i;
+            break;
+        }
+    }
+    if (!choices.empty()) {
+        const int next = (static_cast<int>(index) + delta +
+                          static_cast<int>(choices.size())) %
+                         static_cast<int>(choices.size());
+        *value = std::string(choices[static_cast<std::size_t>(next)]);
+    }
+}
+
+bool apply_xinpan_editor(AppState &state, bool compute_all) {
+    if (!state.chart) {
+        return false;
+    }
+    qimen::ChartData &chart = *state.chart;
+    if (compute_all) {
+        if (!state.xinpan_cell.can_anchor()) {
+            state.status = "心盘：需先选择八神/天盘干/地盘干";
+            return false;
+        }
+        qimen::XinPanFillInput input;
+        input.anchor_palace = state.xinpan_palace;
+        input.is_yin = chart.yin_yang != "阳";
+        input.si_zhu = chart.pillars;
+        input.anchor = state.xinpan_cell;
+        const qimen::XinPanFillResult fill =
+            qimen::compute_xinpan_fill(input);
+        if (!fill.error.empty()) {
+            state.status = "心盘：" + fill.error;
+            return false;
+        }
+        if (!qimen::apply_xinpan_fill(chart, fill)) {
+            state.status = "心盘：推算全盘失败";
+            return false;
+        }
+        state.status = "心盘：已按此宫推算全盘";
+    } else {
+        if (!qimen::apply_xinpan_cell(chart, state.xinpan_palace,
+                                      state.xinpan_cell)) {
+            state.status = "心盘：单宫编辑失败";
+            return false;
+        }
+        state.status = "心盘：已应用单宫编辑";
+    }
+    state.show_xinpan_editor = false;
+    return true;
+}
+
+void draw_xinpan_editor(libliui::ui::Canvas &canvas, const Rect &rect,
+                        const AppState &state) {
+    (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
+    (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
+    if (!state.chart) {
+        return;
+    }
+    (void)canvas.draw_text(
+        rect.x + 22.0f, rect.y + 42.0f,
+        "心盘 · 单宫编辑 · 宫 " +
+            std::to_string(state.xinpan_palace),
+        TextRole::heading, ThemeColor::accent);
+    (void)canvas.draw_text(
+        rect.x + 22.0f, rect.y + 66.0f,
+        "方向键选字段/改值，Enter 应用，F5 推算全盘",
+        TextRole::caption, ThemeColor::text_dim);
+    static constexpr std::array<const char *, 5> labels{
+        "八神", "九星", "八门", "天盘干", "地盘干"};
+    for (int field = 0; field < 5; ++field) {
+        const float row_y = rect.y + 102.0f + field * 40.0f;
+        const bool focused = state.xinpan_field == field;
+        (void)canvas.draw_text(rect.x + 22.0f, row_y, labels[field],
+                               TextRole::caption,
+                               focused ? ThemeColor::accent
+                                       : ThemeColor::text_dim);
+        const std::string *value =
+            xinpan_value(state.xinpan_cell, field);
+        (void)canvas.draw_text(
+            rect.x + 92.0f, row_y,
+            value == nullptr || value->empty() ? "—" : *value,
+            TextRole::body, ThemeColor::text);
+        const Rect previous{rect.x + rect.width - 72.0f,
+                            row_y - 20.0f, 28.0f, 28.0f};
+        const Rect next{rect.x + rect.width - 38.0f,
+                        row_y - 20.0f, 28.0f, 28.0f};
+        state.xinpan_prev_rects[static_cast<std::size_t>(field)] =
+            previous;
+        state.xinpan_next_rects[static_cast<std::size_t>(field)] = next;
+        libliui::ui::ButtonDesc previous_button;
+        previous_button.label = "<";
+        previous_button.kind = libliui::ui::ButtonKind::secondary;
+        previous_button.height = 28.0f;
+        (void)libliui::ui::draw_button(canvas, previous,
+                                       previous_button);
+        libliui::ui::ButtonDesc next_button;
+        next_button.label = ">";
+        next_button.kind = libliui::ui::ButtonKind::secondary;
+        next_button.height = 28.0f;
+        (void)libliui::ui::draw_button(canvas, next, next_button);
+    }
+    const float button_y = rect.y + rect.height - 54.0f;
+    const float button_width =
+        std::clamp((rect.width - 60.0f) / 3.0f, 72.0f, 104.0f);
+    state.xinpan_cancel_rect =
+        Rect{rect.x + 22.0f, button_y, button_width, 32.0f};
+    state.xinpan_apply_rect =
+        Rect{rect.x + 30.0f + button_width, button_y, button_width,
+             32.0f};
+    state.xinpan_compute_rect =
+        Rect{rect.x + 38.0f + button_width * 2.0f, button_y,
+             button_width, 32.0f};
+    const auto draw_action = [&](const Rect &area, const char *label,
+                                 libliui::ui::ButtonKind kind) {
+        libliui::ui::ButtonDesc button;
+        button.label = label;
+        button.kind = kind;
+        button.height = 32.0f;
+        (void)libliui::ui::draw_button(canvas, area, button);
+    };
+    draw_action(state.xinpan_cancel_rect, "取消",
+                libliui::ui::ButtonKind::secondary);
+    draw_action(state.xinpan_apply_rect, "应用",
+                libliui::ui::ButtonKind::primary);
+    draw_action(state.xinpan_compute_rect, "推算全盘",
+                libliui::ui::ButtonKind::secondary);
+}
+
 void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
                   const qimen::ChartData &chart, int selected_palace) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
@@ -1969,6 +2200,10 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
         std::string(qimen::pan_type_display_name(chart.pan_type)) +
         " · 奇门";
     add_block({text_run(chart_title, TextRole::display, ThemeColor::text)});
+    if (chart.pan_type == qimen::PanType::Xin) {
+        add_block({text_run("点击宫位后按 E 打开单宫编辑",
+                            TextRole::caption, ThemeColor::text_dim)});
+    }
     if (chart.pan_type == qimen::PanType::MingLi && chart.ming_li) {
         const std::string zao =
             chart.ming_li->gender == "女" ||
@@ -2317,6 +2552,8 @@ void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
                   TextRole::body, ThemeColor::text)});
     add({text_run("命理：运程/主表 · 点击大运/流年/流月/流日",
                   TextRole::body, ThemeColor::text)});
+    add({text_run("心盘：选择宫位后 E 单宫编辑 · F5 推算全盘",
+                  TextRole::body, ThemeColor::text)});
     add({text_run("历史：右键收藏 · 滚轮翻页 · 删除 · 排序",
                   TextRole::body, ThemeColor::text)});
     add({text_run("F1 切换本帮助 · 方向键在焦点区域导航",
@@ -2465,6 +2702,8 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
                    state.selected_palace, theme, selection_pulse);
         if (state.show_help) {
             draw_help(canvas, geometry->second, state);
+        } else if (state.show_xinpan_editor) {
+            draw_xinpan_editor(canvas, geometry->second, state);
         } else if (state.show_history) {
             if (state.note_editing) {
                 draw_note_editor(canvas, geometry->second, state);
@@ -2598,7 +2837,42 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             const auto geometry =
                 libliui::ui::splitter_layout(state.splitter(), main);
             if (geometry) {
-                if (state.show_history &&
+                if (state.show_xinpan_editor && state.chart &&
+                    state.chart->pan_type == qimen::PanType::Xin &&
+                    contains(geometry->second, event.x, event.y)) {
+                    bool changed = false;
+                    for (int field = 0; field < 5; ++field) {
+                        if (contains(
+                                state.xinpan_prev_rects[static_cast<std::size_t>(field)],
+                                event.x, event.y)) {
+                            state.xinpan_field = field;
+                            cycle_xinpan_value(state, -1);
+                            changed = true;
+                        } else if (contains(
+                                       state.xinpan_next_rects[static_cast<std::size_t>(field)],
+                                       event.x, event.y)) {
+                            state.xinpan_field = field;
+                            cycle_xinpan_value(state, 1);
+                            changed = true;
+                        }
+                    }
+                    if (contains(state.xinpan_cancel_rect, event.x,
+                                 event.y)) {
+                        state.show_xinpan_editor = false;
+                        changed = true;
+                    } else if (contains(state.xinpan_apply_rect, event.x,
+                                        event.y)) {
+                        (void)apply_xinpan_editor(state, false);
+                        changed = true;
+                    } else if (contains(state.xinpan_compute_rect, event.x,
+                                        event.y)) {
+                        (void)apply_xinpan_editor(state, true);
+                        changed = true;
+                    }
+                    if (changed && window) {
+                        (void)window->request_frame();
+                    }
+                } else if (state.show_history &&
                     contains(geometry->second, event.x, event.y)) {
                     if (!state.note_editing &&
                         contains(history_action_rect(geometry->second, 0),
@@ -2778,6 +3052,7 @@ int main(int argc, char **argv) {
     unsigned quit_after_ms = 0;
     bool start_dayun = false;
     bool start_chuanren_ring = false;
+    bool start_xinpan_editor = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -2798,9 +3073,13 @@ int main(int argc, char **argv) {
             start_chuanren_ring = true;
             continue;
         }
+        if (argument == "--xinpan-editor") {
+            start_xinpan_editor = true;
+            continue;
+        }
         std::fprintf(stderr,
                      "usage: %s [--quit-after-ms N] [--mingli-dayun] "
-                     "[--chuanren-ring]\n",
+                     "[--chuanren-ring] [--xinpan-editor]\n",
                      argv[0]);
         return 2;
     }
@@ -2823,6 +3102,10 @@ int main(int argc, char **argv) {
     state.show_chuanren_ring =
         start_chuanren_ring && state.chart &&
         state.chart->pan_type == qimen::PanType::ChuanRen;
+    if (start_xinpan_editor && state.chart &&
+        state.chart->pan_type == qimen::PanType::Xin) {
+        open_xinpan_editor(state);
+    }
 
     auto application =
         libliui::core::Application::create(libliui::core::Backend::Wayland);
@@ -2895,6 +3178,37 @@ int main(int argc, char **argv) {
                     }
                     return;
                 }
+                if (state.show_xinpan_editor) {
+                    if (event.keysym == XKB_KEY_Escape) {
+                        state.show_xinpan_editor = false;
+                    } else if (event.keysym == XKB_KEY_Tab ||
+                               event.keysym == XKB_KEY_ISO_Left_Tab ||
+                               event.keysym == XKB_KEY_Down ||
+                               event.keysym == XKB_KEY_Up) {
+                        const int delta =
+                            event.keysym == XKB_KEY_Up ||
+                                    event.keysym == XKB_KEY_ISO_Left_Tab
+                                ? 4
+                                : 1;
+                        state.xinpan_field =
+                            (state.xinpan_field + delta) % 5;
+                    } else if (event.keysym == XKB_KEY_Left ||
+                               event.keysym == XKB_KEY_Right) {
+                        cycle_xinpan_value(
+                            state,
+                            event.keysym == XKB_KEY_Left ? -1 : 1);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter ||
+                               event.keysym == XKB_KEY_space) {
+                        (void)apply_xinpan_editor(state, false);
+                    } else if (event.keysym == XKB_KEY_F5) {
+                        (void)apply_xinpan_editor(state, true);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
                 if (event.keysym == XKB_KEY_F1) {
                     state.show_help = !state.show_help;
                     if (window) {
@@ -2911,6 +3225,16 @@ int main(int argc, char **argv) {
                         return;
                     }
                     (void)application->stop();
+                    return;
+                }
+                if (state.chart &&
+                    state.chart->pan_type == qimen::PanType::Xin &&
+                    event.keysym == XKB_KEY_e) {
+                    state.show_help = false;
+                    open_xinpan_editor(state);
+                    if (window) {
+                        (void)window->request_frame();
+                    }
                     return;
                 }
                 if (event.keysym == XKB_KEY_h) {
