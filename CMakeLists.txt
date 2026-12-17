@@ -1731,7 +1731,7 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
         examples/qimen/main.cpp
         examples/qimen/storage.cpp)
     target_link_libraries(libliui_qimen_native_slice PRIVATE
-        libliui_ui libliui_core Qimen::Core
+        libliui_ui libliui_core libliui_agency libliui_ui_agency Qimen::Core
         nlohmann_json::nlohmann_json Threads::Threads)
     target_compile_options(libliui_qimen_native_slice PRIVATE
         -Wno-missing-field-initializers
@@ -1744,6 +1744,11 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
         Qimen::Core nlohmann_json::nlohmann_json)
     add_test(NAME qimen.storage COMMAND libliui_qimen_storage_test)
     set_tests_properties(qimen.storage PROPERTIES TIMEOUT 15)
+    add_test(NAME qimen.agency
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/qimen/test_qimen_agency.py
+            $<TARGET_FILE:libliui_qimen_native_slice>)
+    set_tests_properties(qimen.agency PROPERTIES TIMEOUT 30)
 endif()
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_ui_agency)

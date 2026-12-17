@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""External Agent acceptance for the optional Qimen native slice."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def connect_with_retry(path: str, deadline: float) -> socket.socket:
+    while time.monotonic() < deadline:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            sock.connect(path)
+            return sock
+        except OSError:
+            sock.close()
+            time.sleep(0.03)
+    raise TimeoutError(f"no Unix socket listener at {path}")
+
+
+class Agent:
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.stream = sock.makefile("r", encoding="utf-8", newline="\n")
+        self.next_id = 1
+
+    def call(self, method: str, params: dict | None = None) -> dict:
+        request = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        self.next_id += 1
+        if params is not None:
+            request["params"] = params
+        self.sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        line = self.stream.readline()
+        if not line:
+            raise RuntimeError("Agency connection closed")
+        response = json.loads(line)
+        if "error" in response:
+            raise RuntimeError(f"{method} failed: {response}")
+        return response
+
+    def snapshot(self) -> list[dict]:
+        return self.call("observe.snapshot")["result"]["nodes"]
+
+    def close(self) -> None:
+        self.stream.close()
+        self.sock.close()
+
+
+def wait_for(nodes_fn, predicate, deadline):
+    while time.monotonic() < deadline:
+        nodes = nodes_fn()
+        if predicate(nodes):
+            return nodes
+        time.sleep(0.05)
+    raise TimeoutError("expected Qimen state did not appear")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: test_qimen_agency.py <qimen>", file=sys.stderr)
+        return 2
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        print("SKIP: no Wayland session")
+        return 0
+    with tempfile.TemporaryDirectory(prefix="libliui-qimen-agency-") as directory:
+        socket_path = os.path.join(directory, "qimen.sock")
+        process = subprocess.Popen(
+            [
+                sys.argv[1],
+                "--agency",
+                socket_path,
+                "--quit-after-ms",
+                "8000",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        agent = None
+        try:
+            sock = connect_with_retry(socket_path, time.monotonic() + 8)
+            agent = Agent(sock)
+            hello = agent.call(
+                "session.hello",
+                {"protocol": "libliui-agency/0.1", "profile": "agent"},
+            )
+            if hello["result"]["app"]["name"] != "libliui Qimen":
+                print(f"unexpected app: {hello}", file=sys.stderr)
+                return 1
+            if hello["result"]["capabilities"] != ["observe", "act"]:
+                print(f"unexpected grant: {hello}", file=sys.stderr)
+                return 1
+
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "slider"
+                    and node.get("name") == "主分栏"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+            )
+            slider = next(
+                node
+                for node in nodes
+                if node.get("role") == "slider"
+                and node.get("name") == "主分栏"
+            )
+            if slider.get("actions") != ["set_value"]:
+                print(f"slider actions missing: {slider}", file=sys.stderr)
+                return 1
+            agent.call(
+                "act",
+                {
+                    "node": slider["id"],
+                    "action": "set_value",
+                    "args": {"value": 0.5},
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == slider["id"]
+                    and abs(node.get("numeric", {}).get("value", -1) - 0.5)
+                    < 0.01
+                    for node in value
+                ),
+                time.monotonic() + 8,
+            )
+            updated = next(
+                node for node in nodes if node.get("id") == slider["id"]
+            )
+            if updated.get("actions") != ["set_value"]:
+                print(f"slider action changed: {updated}", file=sys.stderr)
+                return 1
+
+            agent.close()
+            agent = None
+            try:
+                exit_code = process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                print("Qimen did not exit after --quit-after-ms", file=sys.stderr)
+                return 1
+            if exit_code != 0:
+                print(f"Qimen exited with {exit_code}", file=sys.stderr)
+                return 1
+            if os.path.exists(socket_path):
+                print("Qimen socket was not removed on exit", file=sys.stderr)
+                return 1
+        finally:
+            if agent is not None:
+                agent.close()
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+        print("Qimen Agency acceptance test passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

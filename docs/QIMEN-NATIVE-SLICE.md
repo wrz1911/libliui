@@ -30,7 +30,12 @@ cmake --build build-qimen --target libliui_qimen_native_slice
 ```sh
 build-qimen/libliui_qimen_native_slice
 build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
+build-qimen/libliui_qimen_native_slice --agency /tmp/qimen.sock --quit-after-ms 3000
 ```
+
+`--agency SOCKET` 把奇门既有无障碍节点同步进 Agency World，并在 UI 线程以
+`server_poll` 处理外部 Agent；可用 `session.hello` / `observe.snapshot` 观察，
+或用 `act` 对“主分栏” slider 执行 `set_value`。QA：`tests/qimen/test_qimen_agency.py`。
 
 在虚拟 KWin/Wayland 会话中运行：
 

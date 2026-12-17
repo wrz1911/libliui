@@ -65,6 +65,20 @@
 - 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
 - 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
 
+## 2026-12-17 奇门接入 Agency World（Round 60）
+
+- Qimen 原生切片新增 `--agency SOCKET`：`publish_a11y` 同一批节点同时喂
+  AT-SPI 与 UI agency bridge；World action 经
+  `libliui_ui_agency_dispatch_action_args` 路由 click/toggle 与 slider 400
+  set_value（numeric 0.1..0.9 -> activate_a11y_value 0..1）。
+- 线程模型：`QimenAgencyPump` 后台 jthread 每 16ms `Application::post` 到 UI
+  线程执行 `server_poll(0)`；run 返回后先停止 pump 再销毁 server。
+- 验证：真实外部 Agent 读取 30 个节点，设置“主分栏” slider 0.64 -> 0.5；
+  测试 `tests/qimen/test_qimen_agency.py`，CTest `qimen.agency` 仅在 Qimen
+  构建启用时注册。
+- 文档、决策 B-376；未改公开 ABI；dev 全量 56/56，Qimen 构建 `qimen.storage` /
+  `qimen.agency` 2/2 通过（带 Wayland 手工运行）。
+
 ## 2026-12-17 Material dynamic UBO offset（Round 59）
 
 - Material UBO 从每材质独立 buffer/descriptor 改为 Renderer 共享 256-slot arena：

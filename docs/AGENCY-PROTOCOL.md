@@ -32,7 +32,8 @@
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`、`ui_agency.notepad`
   与 `ui_agency.preview`（真实 Notepad/UI preview + 外部 Agent，需要 Wayland）、
   `ui_agency.notepad_atspi` / `ui_agency.preview_atspi`（真实 Notepad/UI preview
-  + AT-SPI 客户端，需要 Wayland 与无障碍总线），以及真实总线
+  + AT-SPI 客户端，需要 Wayland 与无障碍总线）、`qimen.agency`（可选 Qimen
+  构建的外部 Agent 验收），以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
 - 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
   一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render
@@ -114,6 +115,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
   text_area 选区；CTest `ui_agency.preview` 验证 `set_value` 与
   `set_text_selection`；无 Wayland 时 SKIP；
+- 奇门原生切片支持 `--agency SOCKET`：将既有 a11y 节点同步到共享 World，
+  Agent 可观察盘面/控件并用 `set_value` 调整“主分栏”；Agent 线程通过
+  `Application::post` 回到 UI 线程执行 `server_poll`；CTest `qimen.agency`
+  （仅在启用 `LIBLIUI_BUILD_QIMEN_EXAMPLE` 的构建中注册）；
 - `libliui_agency_server_poll(server, timeout_ms)`：宿主事件循环入口；单次
   非阻塞/短超时 poll 步进（`timeout_ms >= 0`），handler 在调用线程执行，因此
   UI 宿主可在帧首用 timeout=0 调用并保持 UI 线程亲和性；`serve()` 与
