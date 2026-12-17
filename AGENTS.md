@@ -90,6 +90,18 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 UI focus 进入 World（新目标 Round 8）
+
+- `libliui_ui_agency_desc` 末尾追加 `flags`；新增
+  `LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS`。bridge 仅在宿主 opt-in 且节点
+  focusable（排除 window）时在 actions 前追加 `focus`。
+- Notepad / UI preview 打开该 flag，action handler 的 `focus` 路由
+  `Ui::focus_id`；Qimen 未 opt-in（其 focus 是自定义状态机）。
+- 测试：真实 UI preview Agent 对 slider 执行 focus，World state.focused 变为
+  true；既有 set_value/set_text/set_text_selection 流程保持；ABI 头文件快照更新。
+- 文档、决策 B-388；dev 59/59，Qimen 三项 3/3，Notepad/UI preview 手工通过。
+- 未做：Qimen 自定义 focus 映射；World 作为 UI 唯一真源；时步进/回放。
+
 ## 2026-12-17 旧 UI 文本写回（新目标 Round 7）
 
 - Ui 内部新增 `request_text(Id, string_view)` 队列；`begin` 把请求锁进本帧，

@@ -426,7 +426,9 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
 - 镜像现有 UI 无障碍桥的一动作规则：button/link/radio/page_tab/menu_item →
   `click`，toggle_button/check_box/switch → `toggle`；slider → `set_value`；
   text_field/text_area/password_text → `set_text_selection`、`scroll`、
-  `set_text`；id 0
+  `set_text`；若宿主在 `libliui_ui_agency_desc.flags` 打开
+  `LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS`，focusable（非 window）节点额外提供
+  `focus`；id 0
   节点不暴露动作；
 - `libliui_ui_agency_dispatch_action(bridge, node_id, action, callback, userdata)`
   供宿主 World action handler 调用，将动作解析回原 UI 节点 id；非镜像节点或

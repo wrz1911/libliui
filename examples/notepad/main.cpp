@@ -113,7 +113,9 @@ libliui_result LIBLIUI_CALL notepad_ui_action_args(
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
     const std::string_view action_name(action);
-    if (action_name == "click" || action_name == "toggle") {
+    if (action_name == "focus") {
+        runtime->ui->focus_id(static_cast<Id>(ui_id));
+    } else if (action_name == "click" || action_name == "toggle") {
         runtime->ui->request_activate(static_cast<Id>(ui_id));
     } else if (action_name == "set_text_selection") {
         try {
@@ -1258,6 +1260,7 @@ int main(int argc, char **argv) {
                 bridge_desc.struct_size =
                     static_cast<std::uint32_t>(sizeof(bridge_desc));
                 bridge_desc.id_prefix = "notepad";
+                bridge_desc.flags = LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS;
                 libliui_ui_agency_create(runtime->world, &bridge_desc,
                                          &runtime->bridge);
             }

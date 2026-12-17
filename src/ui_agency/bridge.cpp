@@ -199,9 +199,15 @@ namespace {
     };
 
     std::vector<std::string> actions_for(std::uint64_t id,
-                                         std::uint32_t role) {
+                                         std::uint32_t role,
+                                         bool focusable, bool focus_actions) {
         if (id == 0) {
             return {};
+        }
+        std::vector<std::string> actions;
+        if (focus_actions && focusable &&
+            role != LIBLIUI_UI_A11Y_ROLE_WINDOW) {
+            actions.push_back("focus");
         }
         switch (role) {
             case LIBLIUI_UI_A11Y_ROLE_BUTTON:
@@ -209,20 +215,27 @@ namespace {
             case LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON:
             case LIBLIUI_UI_A11Y_ROLE_PAGE_TAB:
             case LIBLIUI_UI_A11Y_ROLE_MENU_ITEM:
-                return {"click"};
+                actions.push_back("click");
+                break;
             case LIBLIUI_UI_A11Y_ROLE_TOGGLE_BUTTON:
             case LIBLIUI_UI_A11Y_ROLE_CHECK_BOX:
             case LIBLIUI_UI_A11Y_ROLE_SWITCH:
-                return {"toggle"};
+                actions.push_back("toggle");
+                break;
             case LIBLIUI_UI_A11Y_ROLE_SLIDER:
-                return {"set_value"};
+                actions.push_back("set_value");
+                break;
             case LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD:
             case LIBLIUI_UI_A11Y_ROLE_TEXT_AREA:
             case LIBLIUI_UI_A11Y_ROLE_PASSWORD_TEXT:
-                return {"set_text_selection", "scroll", "set_text"};
+                actions.push_back("set_text_selection");
+                actions.push_back("scroll");
+                actions.push_back("set_text");
+                break;
             default:
-                return {};
+                break;
         }
+        return actions;
     }
 
 } // namespace
@@ -232,6 +245,7 @@ struct libliui_ui_agency {
     std::string prefix;
     std::set<std::string> mirrored;
     std::unordered_map<std::string, ActionBinding> actions;
+    bool focus_actions = false;
 };
 
 extern "C" libliui_result
@@ -243,20 +257,34 @@ libliui_ui_agency_create(libliui_agency_world *world,
     }
     *out_bridge = nullptr;
     if (world == nullptr ||
-        (desc != nullptr && desc->struct_size < sizeof(*desc))) {
+        (desc != nullptr &&
+         desc->struct_size <
+             offsetof(libliui_ui_agency_desc, flags))) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     std::string prefix = "ui";
+    std::uint32_t flags = 0;
     if (desc != nullptr && desc->id_prefix != nullptr) {
         prefix = desc->id_prefix;
         if (prefix.empty()) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
     }
+    if (desc != nullptr &&
+        desc->struct_size >=
+            offsetof(libliui_ui_agency_desc, flags) +
+                sizeof(desc->flags)) {
+        flags = desc->flags;
+    }
+    if ((flags & ~LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS) != 0u) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
     try {
         auto bridge = std::make_unique<libliui_ui_agency>();
         bridge->world = world;
         bridge->prefix = std::move(prefix);
+        bridge->focus_actions =
+            (flags & LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS) != 0u;
         *out_bridge = bridge.release();
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
@@ -328,7 +356,10 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             out.numeric_min = node.numeric_min;
             out.numeric_max = node.numeric_max;
             out.numeric_increment = node.numeric_increment;
-            out.actions = actions_for(node.id, node.role);
+            out.actions = actions_for(
+                node.id, node.role,
+                (node.flags & LIBLIUI_UI_A11Y_FLAG_FOCUSABLE) != 0u,
+                bridge->focus_actions);
             if (!out.actions.empty()) {
                 next_actions[out.key] =
                     ActionBinding{node.id, out.actions};

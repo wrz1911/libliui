@@ -108,15 +108,37 @@ def main() -> int:
             text_area = next(
                 node for node in nodes if node.get("role") == "text_area"
             )
-            if slider.get("actions") != ["set_value"]:
+            if slider.get("actions") != ["focus", "set_value"]:
                 print(f"slider actions missing: {slider}", file=sys.stderr)
                 return 1
             if text_area.get("actions") != [
+                "focus",
                 "set_text_selection",
                 "scroll",
                 "set_text",
             ]:
                 print(f"text area actions missing: {text_area}", file=sys.stderr)
+                return 1
+
+            agent.call(
+                "act",
+                {"node": slider["id"], "action": "focus"},
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == slider["id"]
+                    and node.get("state", {}).get("focused") is True
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            if not any(
+                node.get("id") == slider["id"]
+                and node.get("state", {}).get("focused") is True
+                for node in nodes
+            ):
+                print("focus action did not move Ui focus", file=sys.stderr)
                 return 1
 
             agent.call(
@@ -140,7 +162,7 @@ def main() -> int:
             updated_slider = next(
                 node for node in nodes if node.get("id") == slider["id"]
             )
-            if updated_slider.get("actions") != ["set_value"]:
+            if updated_slider.get("actions") != ["focus", "set_value"]:
                 print(f"slider action changed: {updated_slider}", file=sys.stderr)
                 return 1
 
@@ -167,6 +189,7 @@ def main() -> int:
                 node for node in nodes if node.get("id") == text_area["id"]
             )
             if updated_text.get("actions") != [
+                "focus",
                 "set_text_selection",
                 "scroll",
                 "set_text",

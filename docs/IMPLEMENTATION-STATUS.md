@@ -45,7 +45,8 @@
   ui_agency/bridge.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
   节点，处理匿名节点稳定 key、parent、a11y 字段、重复同步无事件与消失节点
   清理；镜像 UI 现有 click/toggle 动作与 slider `set_value`、text
-  `set_text_selection`/`scroll`/`set_text`，`dispatch_action` / `dispatch_action_args` 供
+  `set_text_selection`/`scroll`/`set_text`（opt-in 时 focusable 节点另有 `focus`），
+  `dispatch_action` / `dispatch_action_args` 供
   宿主 action handler 路由回 UI id（不安装 handler）；
 - 内部 `Ui::accessibility()` 节点可用 `export_public_accessibility()`
   （UI internal）转换为公共快照；真实 Ui 控件→World→动作回写测试
@@ -82,7 +83,7 @@
   CTest `acceptance.agency_render`；
 - 真实宿主：Notepad 与 UI preview 均支持 `--agency SOCKET`，每帧同步 `Ui` 无障碍树
   到 World，并在 UI 线程以 `server_poll(0)` 驱动 Agency；外部 Agent 可观察并
-  点击菜单/按钮、设置文本选区与整段替换文本；Notepad 的 shadow slider 与 UI preview 的
+  点击菜单/按钮、设置文本选区、整段替换文本与 opt-in 聚焦；Notepad 的 shadow slider 与 UI preview 的
   slider 均可通过 `set_value` 更新；CTest `ui_agency.notepad` /
   `ui_agency.preview` 验证真实控件更新；无 Wayland 时 SKIP；奇门原生切片
   支持 `--agency SOCKET`，通过 `Application::post` 在 UI 线程 poll，Agent 可

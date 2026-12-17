@@ -4,14 +4,18 @@ headers:
   libliui/ui_agency/bridge.h
   libliui/ui_agency/export.h
 header libliui/ui_agency/bridge.h
+  enum libliui_ui_agency_desc_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS = 1
   struct libliui_ui_agency incomplete
-  struct libliui_ui_agency_desc size=16 align=8
+  struct libliui_ui_agency_desc size=24 align=8
     field struct_size : uint32_t @byte=0
     field id_prefix : const char * @byte=8
+    field flags : uint32_t @byte=16
   typedef libliui_ui_agency = struct libliui_ui_agency
   typedef libliui_ui_agency_action_args_fn = libliui_result (*)(void *, uint64_t, const char *, const char *)
   typedef libliui_ui_agency_action_fn = libliui_result (*)(void *, uint64_t, const char *)
   typedef libliui_ui_agency_desc = struct libliui_ui_agency_desc
+  typedef libliui_ui_agency_desc_flag = enum libliui_ui_agency_desc_flag
   function libliui_ui_agency_create : libliui_result (libliui_agency_world *, const libliui_ui_agency_desc *, libliui_ui_agency **)
   function libliui_ui_agency_destroy : void (libliui_ui_agency *)
   function libliui_ui_agency_dispatch_action : libliui_result (libliui_ui_agency *, const char *, const char *, libliui_ui_agency_action_fn, void *)

@@ -12,6 +12,12 @@ extern "C" {
 
 typedef struct libliui_ui_agency libliui_ui_agency;
 
+typedef enum libliui_ui_agency_desc_flag {
+    /* Advertise "focus" on focusable (non-window) nodes. The host action
+     * handler must then apply it (usually Ui::focus_id). */
+    LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS = 1u << 0
+} libliui_ui_agency_desc_flag;
+
 typedef struct libliui_ui_agency_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_agency_desc) */
     /*
@@ -19,6 +25,8 @@ typedef struct libliui_ui_agency_desc {
      * prefix when several UI bridges or application nodes share one World.
      */
     const char *id_prefix;
+    /* Appended; older callers may end the struct before this field. */
+    uint32_t flags; /* bitmask of libliui_ui_agency_desc_flag */
 } libliui_ui_agency_desc;
 
 /*

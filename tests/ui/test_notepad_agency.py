@@ -117,6 +117,7 @@ def main() -> int:
                 None,
             )
             if text_area is None or text_area.get("actions") != [
+                "focus",
                 "set_text_selection",
                 "scroll",
                 "set_text",
@@ -198,7 +199,7 @@ def main() -> int:
                 agent.snapshot,
                 lambda value: any(
                     node.get("role") == "slider"
-                    and node.get("actions") == ["set_value"]
+                    and node.get("actions") == ["focus", "set_value"]
                     for node in value
                 ),
                 time.monotonic() + 5,
@@ -230,7 +231,7 @@ def main() -> int:
             updated_slider = next(
                 node for node in nodes if node.get("role") == "slider"
             )
-            if updated_slider.get("actions") != ["set_value"]:
+            if updated_slider.get("actions") != ["focus", "set_value"]:
                 print(f"slider actions changed: {updated_slider}", file=sys.stderr)
                 return 1
             close_node = next(
@@ -257,7 +258,7 @@ def main() -> int:
                 for node in nodes
                 if node.get("role") == "button" and node.get("name") == "帮助"
             )
-            if help_node.get("actions") != ["click"]:
+            if help_node.get("actions") != ["focus", "click"]:
                 print(f"help button has no click action: {help_node}", file=sys.stderr)
                 return 1
             agent.call("act", {"node": help_node["id"], "action": "click"})
@@ -277,7 +278,7 @@ def main() -> int:
                 if node.get("role") == "menu_item"
                 and node.get("name") == "关于 Notepad"
             )
-            if about_item.get("actions") != ["click"]:
+            if about_item.get("actions") != ["focus", "click"]:
                 print(f"about item has no click action: {about_item}", file=sys.stderr)
                 return 1
             agent.call("act", {"node": about_item["id"], "action": "click"})
