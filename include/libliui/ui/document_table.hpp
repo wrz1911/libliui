@@ -19,6 +19,8 @@ struct DocumentTableCell {
     DocumentDesc document;
     std::string_view link;
     bool selected = false;
+    std::uint32_t row_span = 1;
+    std::uint32_t column_span = 1;
 };
 
 struct DocumentTableDesc {
@@ -48,6 +50,8 @@ struct DocumentTableView {
     std::vector<std::uint32_t> flags;
     std::vector<const char *> links;
     std::vector<std::uint32_t> link_lengths;
+    std::vector<std::uint32_t> row_spans;
+    std::vector<std::uint32_t> column_spans;
 };
 
 inline std::expected<DocumentTableView, Error>
@@ -76,6 +80,8 @@ make_document_table_view(const DocumentTableDesc &desc) {
     view.flags.reserve(desc.cells.size());
     view.links.reserve(desc.cells.size());
     view.link_lengths.reserve(desc.cells.size());
+    view.row_spans.reserve(desc.cells.size());
+    view.column_spans.reserve(desc.cells.size());
     for (std::size_t i = 0; i < desc.cells.size(); ++i) {
         const DocumentTableCell &cell = desc.cells[i];
         libliui_ui_document_desc public_document{};
@@ -91,6 +97,9 @@ make_document_table_view(const DocumentTableDesc &desc) {
         view.links.push_back(cell.link.empty() ? nullptr : cell.link.data());
         view.link_lengths.push_back(
             static_cast<std::uint32_t>(cell.link.size()));
+        view.row_spans.push_back(cell.row_span == 0 ? 1 : cell.row_span);
+        view.column_spans.push_back(
+            cell.column_span == 0 ? 1 : cell.column_span);
     }
     return view;
 }
@@ -110,6 +119,8 @@ public_document_table_desc(const DocumentTableDesc &desc,
     public_desc.cell_link_lengths = view.link_lengths.data();
     public_desc.pad_x = desc.pad_x;
     public_desc.pad_y = desc.pad_y;
+    public_desc.cell_row_spans = view.row_spans.data();
+    public_desc.cell_column_spans = view.column_spans.data();
     return public_desc;
 }
 

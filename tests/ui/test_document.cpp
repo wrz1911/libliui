@@ -370,6 +370,52 @@ int document_table_failures() {
               !hit,
           "table cell miss below");
 
+    {
+        const uint32_t row_spans[4] = {2, 1, 1, 1};
+        libliui_ui_document_table_desc spanned = table;
+        spanned.cell_row_spans = row_spans;
+        libliui_ui_document_table_layout spanned_layout{};
+        spanned_layout.struct_size = sizeof(spanned_layout);
+        check(libliui_ui_document_table_measure(
+                  &canvas, &spanned, &spanned_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "row span measure");
+        check(libliui_ui_document_table_cell_at(
+                  &canvas, &spanned, 5.0f,
+                  spanned_layout.height - 1.0f, &hit, &row,
+                  &column) == LIBLIUI_RESULT_OK &&
+                  hit && row == 0 && column == 0,
+              "row span hit returns origin cell");
+        check(libliui_ui_document_table_draw(
+                  &canvas, &spanned,
+                  libliui_rect{10.0f, 10.0f, spanned_layout.width,
+                               spanned_layout.height}) ==
+                  LIBLIUI_RESULT_OK,
+              "row span draw");
+    }
+    {
+        const uint32_t column_spans[4] = {2, 1, 1, 1};
+        libliui_ui_document_table_desc spanned = table;
+        spanned.cell_column_spans = column_spans;
+        libliui_ui_document_table_layout spanned_layout{};
+        spanned_layout.struct_size = sizeof(spanned_layout);
+        check(libliui_ui_document_table_measure(
+                  &canvas, &spanned, &spanned_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "column span measure");
+        check(libliui_ui_document_table_cell_at(
+                  &canvas, &spanned, 150.0f, 5.0f, &hit, &row,
+                  &column) == LIBLIUI_RESULT_OK &&
+                  hit && row == 0 && column == 0,
+              "column span hit returns origin cell");
+        check(libliui_ui_document_table_draw(
+                  &canvas, &spanned,
+                  libliui_rect{10.0f, 10.0f, spanned_layout.width,
+                               spanned_layout.height}) ==
+                  LIBLIUI_RESULT_OK,
+              "column span draw");
+    }
+
     libliui_ui_theme_destroy(theme);
     return failures - before;
 }

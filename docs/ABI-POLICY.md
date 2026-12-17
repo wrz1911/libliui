@@ -807,3 +807,12 @@ libliui_core_canvas_draw_icon
   desc 仍按既有完整校验；
 - C++26 `hit_list` 返回 `ListHit{hit,index}`；这是查询辅助，List 仍不拥有
   点击事件或选中状态。
+
+## 16. DocumentTable 跨行跨列（0.1.0 新增）
+
+- `libliui_ui_document_table_desc` 末尾追加 `cell_row_spans` /
+  `cell_column_spans`（row-major，0 视作 1，缺省全 1）；旧调用方仍可按
+  旧 `struct_size` 构造，新增字段仅在完整 struct_size 时读取；
+- merge 后的单元格用合并区域绘制，隐藏单元格不绘制；行高由单行单元格和
+  跨行内容需求确定；命中返回合并区域的 origin row/column；
+- 无新符号；C++26 `DocumentTableCell` 增加 `row_span`/`column_span`。

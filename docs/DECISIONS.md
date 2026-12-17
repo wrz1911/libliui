@@ -287,6 +287,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-243 | 奇门历史跨版本迁移：新历史为空时读取旧 Qt 路径 `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json` 并写入新路径；仅迁移当前字段子集，不迁移旧 settings.ini | 兼容旧 App 历史入口；保留旧字段/完整迁移后续；不新增 libliui ABI；B-17、B-134 |
 | B-244 | 奇门切片 App 层键盘焦点：Tab/Shift+Tab 在工具按钮/九宫/历史列表切换，方向键/Enter/Space 激活；使用公开 Button/List focused 状态 | 先完成可用键盘交互；公共焦点/无障碍接口仍后续；不新增 libliui ABI；B-17、B-134 |
 | B-245 | 奇门历史列表分页：最近 8 条一页，滚轮/PageUp/PageDown 翻页，选中项自动保证可见 | 历史超过 8 条后的可用性；不改 JSON 格式；不新增 libliui ABI；B-17、B-134 |
+| B-246 | DocumentTable 跨行跨列：desc 末尾追加 row/column span 数组，0=1，合并布局/绘制/命中返回 origin；旧 struct_size 兼容 | 补齐公开表格通用能力；排序/编辑/滚动与 App 真实使用后续；无新符号；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -31,6 +31,12 @@ typedef struct libliui_ui_document_table_desc {
     const uint32_t *cell_link_lengths;     /* with cell_links */
     float pad_x;
     float pad_y;
+    /*
+     * Optional row-major spans; 0/1 means 1. Merged cells draw once and
+     * cell_at reports the origin row/column. Old struct sizes remain valid.
+     */
+    const uint32_t *cell_row_spans;
+    const uint32_t *cell_column_spans;
 } libliui_ui_document_table_desc;
 
 typedef struct libliui_ui_document_table_layout {

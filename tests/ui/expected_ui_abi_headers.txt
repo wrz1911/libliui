@@ -528,7 +528,7 @@ header libliui/ui/document.h
   function libliui_ui_document_position_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, float, float, libliui_ui_document_position *)
 header libliui/ui/document_table.h
   macro LIBLIUI_UI_DOCUMENT_TABLE_CELL_SELECTED = (1u << 0)
-  struct libliui_ui_document_table_desc size=64 align=8
+  struct libliui_ui_document_table_desc size=80 align=8
     field struct_size : uint32_t @byte=0
     field row_count : uint32_t @byte=4
     field column_count : uint32_t @byte=8
@@ -539,6 +539,8 @@ header libliui/ui/document_table.h
     field cell_link_lengths : const uint32_t * @byte=48
     field pad_x : float @byte=56
     field pad_y : float @byte=60
+    field cell_row_spans : const uint32_t * @byte=64
+    field cell_column_spans : const uint32_t * @byte=72
   struct libliui_ui_document_table_layout size=12 align=4
     field struct_size : uint32_t @byte=0
     field width : float @byte=4
