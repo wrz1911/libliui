@@ -126,6 +126,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `session.read`；
 - `jing.agent` 验证 `fs_watch` 创建后新文件产生的事件、`fs_watch_poll`
   返回路径/事件名和 `fs_watch_close` 释放；
+- `jing.agent` 的 inotify 测试还使用 `recursive: true` 覆盖已有子目录，并在
+  内核队列上限允许时填满队列，验证 `fs_watch_poll` 返回 `overflow: true`；
 - `jing.agent` 验证 `process_inspect`、`process_list`、`process_tree` 的
   本机进程观测；
 - `jing.agent` 验证 `shell_tty` 的 PTY 输入/echo、Ctrl-D EOF 和任务结束；

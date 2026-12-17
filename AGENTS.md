@@ -67,6 +67,7 @@
     watch 建立前内部可能已有文件，必须立即扫描；事件队列会溢出，看到
     `overflow: true` 要重新扫描。参考 man7/inotify(7)
     (https://kernel.googlesource.com/pub/scm/docs/man-pages/man-pages/+/refs/tags/man-pages-6.7/man7/inotify.7)。
+    `jing.agent` 会实际填满队列验证 overflow；系统队列上限过大时跳过该子测试。
   - 每轮 Agent 结束调用 `SessionStore::automatic_snapshot(7)`：只有状态目录
     是 btrfs 子卷才创建只读快照并保留 7 个；普通文件系统是空操作。
     `jing.storage_snapshot` 用 fake `btrfs` 验证路径/保留逻辑，真实快照

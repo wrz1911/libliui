@@ -404,7 +404,7 @@
   `jing.agent`；
 - 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
   inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
-  `jing.agent`；
+  `jing.agent` 覆盖普通事件、递归和真实队列溢出；
 - 自动快照：每轮 Agent 完成后根据 `detect_storage_capabilities` 结果调用
   `SessionStore::automatic_snapshot(7)`；仅 btrfs 子卷生效，保留最近 7 个
   只读快照，其他文件系统为空操作；

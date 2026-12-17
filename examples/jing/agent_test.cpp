@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <fcntl.h>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -892,6 +893,105 @@ int main() {
               "shell_signal terminates sleep promptly");
         check(signal_calls >= 4,
               "shell signal sequence completed");
+    }
+
+    {
+        int queue_limit = 0;
+        {
+            std::ifstream sysctl(
+                "/proc/sys/fs/inotify/max_queued_events");
+            sysctl >> queue_limit;
+        }
+        if (queue_limit > 0 && queue_limit <= 30000) {
+            const std::filesystem::path directory =
+                std::filesystem::temp_directory_path() /
+                ("libliui-jing-watch-overflow-test-" +
+                 std::to_string(static_cast<long long>(::getpid())));
+            std::error_code error;
+            std::filesystem::remove_all(directory, error);
+            std::filesystem::create_directories(directory, error);
+            std::string watch_id;
+            int overflow_calls = 0;
+            bool saw_overflow = false;
+            auto overflow_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                ++overflow_calls;
+                const std::string observation = tool_content(request);
+                if (overflow_calls == 1) {
+                    nlohmann::json arguments;
+                    arguments["path"] = directory.string();
+                    return assistant_tool_response(
+                        "call-watch-overflow", "fs_watch", arguments);
+                }
+                if (overflow_calls == 2) {
+                    try {
+                        watch_id = nlohmann::json::parse(observation)
+                                       .value("watch_id", "");
+                    } catch (...) {
+                    }
+                    const int file_count = queue_limit + 2000;
+                    for (int index = 0; index < file_count; ++index) {
+                        const std::string path =
+                            (directory /
+                             ("overflow-" + std::to_string(index)))
+                                .string();
+                        const int fd = ::open(
+                            path.c_str(),
+                            O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+                        if (fd >= 0) {
+                            (void)::close(fd);
+                        }
+                    }
+                    nlohmann::json arguments;
+                    arguments["watch_id"] = watch_id;
+                    arguments["wait_ms"] = 0;
+                    arguments["max_events"] = 1000;
+                    return assistant_tool_response(
+                        "call-watch-overflow-poll", "fs_watch_poll",
+                        arguments);
+                }
+                try {
+                    const nlohmann::json value =
+                        nlohmann::json::parse(observation);
+                    if (value.value("overflow", false)) {
+                        saw_overflow = true;
+                        nlohmann::json arguments;
+                        arguments["watch_id"] = watch_id;
+                        return assistant_tool_response(
+                            "call-watch-overflow-close",
+                            "fs_watch_close", arguments);
+                    }
+                } catch (...) {
+                }
+                if (saw_overflow) {
+                    check(observation.find("closed") !=
+                              std::string::npos,
+                          "watch closes after overflow");
+                    return assistant_text_response("溢出已观察。");
+                }
+                if (overflow_calls < 40) {
+                    nlohmann::json arguments;
+                    arguments["watch_id"] = watch_id;
+                    arguments["wait_ms"] = 0;
+                    arguments["max_events"] = 1000;
+                    return assistant_tool_response(
+                        "call-watch-overflow-poll-more",
+                        "fs_watch_poll", arguments);
+                }
+                check(false, "inotify overflow was observed");
+                return assistant_text_response("未观察到溢出。");
+            };
+            jing::AgentSettings overflow_settings = settings;
+            overflow_settings.max_steps = 45;
+            jing::Agent overflow_agent(
+                overflow_settings, overflow_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(overflow_agent.run_turn("填满 inotify 队列"),
+                  "inotify overflow turn completes");
+            check(saw_overflow, "fs_watch_poll reports queue overflow");
+            std::filesystem::remove_all(directory, error);
+        }
     }
 
     {
