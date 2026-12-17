@@ -200,6 +200,7 @@ struct AppState {
     int mingli_dayun = -1;
     int mingli_year = -1;
     int mingli_month = -1;
+    int mingli_day = -1;
     mutable Rect mingli_viewport;
     mutable float mingli_content_height = 0.0f;
     mutable std::vector<Rect> mingli_row_rects;
@@ -210,6 +211,10 @@ struct AppState {
     mutable int mingli_month_show_year = 0;
     mutable std::vector<Rect> mingli_month_rows;
     mutable std::vector<int> mingli_month_values;
+    mutable float mingli_day_top = 0.0f;
+    mutable int mingli_day_show_month = 0;
+    mutable std::vector<Rect> mingli_day_rows;
+    mutable std::vector<int> mingli_day_values;
     bool show_chuanren_ring = false;
     float chuanren_scroll = 0.0f;
     std::uint32_t time_field = 0;
@@ -1140,7 +1145,8 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
-                           "大运 · 流年 · 流月（滚轮翻页）", TextRole::heading,
+                           "大运 · 流年 · 流月 · 流日（滚轮翻页）",
+                           TextRole::heading,
                            ThemeColor::accent);
     if (!chart.ming_li) {
         return;
@@ -1148,7 +1154,7 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     const qimen::analysis::MingLiViewData view =
         qimen::analysis::build_mingli_view(
             chart, state.mingli_dayun, state.mingli_year,
-            state.mingli_month, -1,
+            state.mingli_month, state.mingli_day,
             state.options.now_year);
     const std::size_t dayun_count = view.dayun.dayuns.size();
     const std::size_t year_count = view.dayun.years.size();
@@ -1346,9 +1352,97 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
         state.mingli_month_rows.clear();
         state.mingli_month_values.clear();
     }
+    std::vector<std::string> day_texts;
+    std::vector<DocumentRun> day_runs;
+    std::vector<DocumentBlock> day_blocks;
+    std::vector<DocumentTableCell> day_cells;
+    std::vector<float> day_widths;
+    DocumentTableDesc day_table;
+    float day_height = 0.0f;
+    const bool has_day = view.day && !view.day->days.empty();
+    if (has_day) {
+        const auto &days = view.day->days;
+        day_texts.reserve((days.size() + 1) * 3);
+        const auto add_day_row = [&](std::string a, std::string b,
+                                     std::string c) {
+            day_texts.push_back(std::move(a));
+            day_texts.push_back(std::move(b));
+            day_texts.push_back(std::move(c));
+        };
+        add_day_row("流日", "公历", "干支");
+        for (const qimen::LiuRiItem &item : days) {
+            add_day_row(std::to_string(item.d),
+                        std::to_string(item.m) + "/" +
+                            std::to_string(item.d),
+                        item.gz);
+        }
+        day_runs.reserve(day_texts.size());
+        day_blocks.reserve(day_texts.size());
+        day_cells.reserve(day_texts.size());
+        day_widths.reserve(3);
+        for (std::size_t i = 0; i < day_texts.size(); ++i) {
+            const bool header = i < 3;
+            day_runs.push_back(text_run(
+                day_texts[i],
+                header ? TextRole::caption : TextRole::body,
+                header ? ThemeColor::accent : ThemeColor::text));
+            DocumentBlock block;
+            block.runs = std::span<const DocumentRun>(&day_runs[i], 1);
+            day_blocks.push_back(block);
+            DocumentTableCell cell;
+            cell.document.blocks =
+                std::span<const DocumentBlock>(&day_blocks[i], 1);
+            if (!header) {
+                const std::size_t day_index = i / 3 - 1;
+                if (day_index < days.size() &&
+                    state.mingli_day > 0 &&
+                    days[day_index].d == state.mingli_day) {
+                    cell.selected = true;
+                }
+            }
+            day_cells.push_back(cell);
+        }
+        day_widths = {44.0f, 76.0f, std::max(48.0f, width - 120.0f)};
+        day_table.column_widths = day_widths;
+        day_table.cells = day_cells;
+        day_table.row_count =
+            static_cast<std::uint32_t>(days.size() + 1);
+        day_table.pad_x = 4.0f;
+        day_table.pad_y = 3.0f;
+        const auto day_layout =
+            libliui::ui::measure_document_table(canvas, day_table);
+        if (day_layout) {
+            day_height = day_layout->height;
+        }
+        state.mingli_day_top =
+            layout->height + 8.0f +
+            (has_month ? month_height + 8.0f : 0.0f);
+        state.mingli_day_show_month = state.mingli_month;
+        state.mingli_day_rows.clear();
+        state.mingli_day_values.clear();
+        for (std::size_t row = 1; row <= days.size(); ++row) {
+            const auto cell = libliui::ui::document_table_cell_rect(
+                canvas, day_table, static_cast<std::uint32_t>(row), 0);
+            if (cell && cell->hit) {
+                state.mingli_day_rows.push_back(
+                    Rect{cell->x, cell->y, cell->width, cell->height});
+            } else {
+                state.mingli_day_rows.push_back(Rect{});
+            }
+            state.mingli_day_values.push_back(days[row - 1].d);
+        }
+    } else {
+        state.mingli_day_top = 0.0f;
+        state.mingli_day_show_month = 0;
+        state.mingli_day_rows.clear();
+        state.mingli_day_values.clear();
+    }
     state.mingli_content_height =
-        layout->height + (has_month ? month_height + 8.0f : 0.0f);
+        layout->height +
+        (has_month ? month_height + 8.0f : 0.0f) +
+        (has_day ? day_height + 8.0f : 0.0f);
     const auto content = [&table, &month_table, &has_month, month_height,
+                          &day_table, &has_day, day_height,
                           layout](libliui::ui::Canvas &content_canvas,
                                   Rect content_rect) {
         (void)libliui::ui::draw_document_table(content_canvas, content_rect,
@@ -1361,11 +1455,23 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
                      content_rect.width, month_height},
                 month_table);
         }
+        if (has_day) {
+            (void)libliui::ui::draw_document_table(
+                content_canvas,
+                Rect{content_rect.x,
+                     content_rect.y + layout->height +
+                         (has_month ? month_height + 8.0f : 0.0f) +
+                         8.0f,
+                     content_rect.width, day_height},
+                day_table);
+        }
     };
     libliui::ui::ScrollAreaDesc scroll;
     scroll.content_width = width;
     scroll.content_height =
-        layout->height + (has_month ? month_height + 8.0f : 0.0f);
+        layout->height +
+        (has_month ? month_height + 8.0f : 0.0f) +
+        (has_day ? day_height + 8.0f : 0.0f);
     scroll.offset_y = state.mingli_scroll;
     scroll.width = width;
     scroll.height = std::max(1.0f, rect.height - 86.0f);
@@ -2115,12 +2221,16 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                             state.mingli_dayun =
                                 static_cast<int>(row);
                             state.mingli_year = -1;
+                            state.mingli_month = -1;
+                            state.mingli_day = -1;
                         } else if (row >= state.mingli_year_start &&
                                    row - state.mingli_year_start <
                                        state.mingli_year_values.size()) {
                             state.mingli_year =
                                 state.mingli_year_values
                                     [row - state.mingli_year_start];
+                            state.mingli_month = -1;
+                            state.mingli_day = -1;
                         }
                         row_hit = true;
                         break;
@@ -2128,6 +2238,7 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                     if (!row_hit) {
                         const float month_y =
                             content_y - state.mingli_month_top;
+                        bool month_hit = false;
                         for (std::size_t row = 0;
                              row < state.mingli_month_rows.size(); ++row) {
                             const Rect &row_rect =
@@ -2146,8 +2257,34 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                                     state.mingli_month_values[row];
                                 state.mingli_year =
                                     state.mingli_month_show_year;
+                                state.mingli_day = -1;
                             }
+                            month_hit = true;
                             break;
+                        }
+                        if (!month_hit) {
+                            const float day_y =
+                                content_y - state.mingli_day_top;
+                            for (std::size_t row = 0;
+                                 row < state.mingli_day_rows.size();
+                                 ++row) {
+                                const Rect &row_rect =
+                                    state.mingli_day_rows[row];
+                                if (content_x < row_rect.x ||
+                                    content_x >=
+                                        row_rect.x + row_rect.width ||
+                                    day_y < row_rect.y ||
+                                    day_y >=
+                                        row_rect.y + row_rect.height) {
+                                    continue;
+                                }
+                                if (row <
+                                    state.mingli_day_values.size()) {
+                                    state.mingli_day =
+                                        state.mingli_day_values[row];
+                                }
+                                break;
+                            }
                         }
                     }
                 } else {
