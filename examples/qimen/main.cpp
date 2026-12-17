@@ -218,6 +218,7 @@ struct AppState {
     mutable std::vector<int> mingli_day_values;
     bool show_chuanren_ring = false;
     float chuanren_scroll = 0.0f;
+    bool show_help = false;
     std::uint32_t time_field = 0;
     std::optional<std::chrono::steady_clock::time_point> animation_start;
     libliui::core::Cursor cursor = libliui::core::Cursor::arrow;
@@ -1976,6 +1977,53 @@ void draw_note_editor(libliui::ui::Canvas &canvas, const Rect &rect,
                            ThemeColor::text_dim);
 }
 
+void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
+               const AppState &state) {
+    (void)state;
+    (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
+    (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
+    std::vector<DocumentRun> runs;
+    std::vector<DocumentBlock> blocks;
+    runs.reserve(32);
+    blocks.reserve(16);
+    const auto add = [&](std::initializer_list<DocumentRun> list) {
+        const std::size_t begin = runs.size();
+        for (const DocumentRun &run : list) {
+            runs.push_back(run);
+        }
+        DocumentBlock block;
+        block.runs =
+            std::span<const DocumentRun>(runs.data() + begin, list.size());
+        blocks.push_back(block);
+    };
+    add({text_run("快捷键与帮助", TextRole::heading, ThemeColor::accent)});
+    add({text_run("H 历史 · N 备注 · S 保存历史 · C 复制摘要",
+                  TextRole::body, ThemeColor::text)});
+    add({text_run("Tab 焦点 · Enter/Space 激活 · Esc 退出/关闭帮助",
+                  TextRole::body, ThemeColor::text)});
+    add({text_run("山向：[ ] 向度 · , . 副盘 · - = 年",
+                  TextRole::body, ThemeColor::text)});
+    add({text_run("穿壬：[ ] 贵人 · , . 时/刻 · - = 自选局",
+                  TextRole::body, ThemeColor::text)});
+    add({text_run("命理：运程/主表 · 点击大运/流年/流月/流日",
+                  TextRole::body, ThemeColor::text)});
+    add({text_run("历史：右键收藏 · 滚轮翻页 · 删除 · 排序",
+                  TextRole::body, ThemeColor::text)});
+    add({text_run("F1 切换本帮助 · 方向键在焦点区域导航",
+                  TextRole::body, ThemeColor::text_dim)});
+    DocumentDesc desc;
+    desc.blocks = blocks;
+    const float pad = 22.0f;
+    const float width = rect.width - pad * 2.0f;
+    const auto layout = libliui::ui::measure_document(canvas, desc, width);
+    if (layout) {
+        (void)libliui::ui::draw_document(
+            canvas, Rect{rect.x + pad, rect.y + pad, width,
+                         std::max(layout->height, 1.0f)},
+            desc);
+    }
+}
+
 void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     const auto button = [&](int index, const Rect &rect,
                             std::string_view label) {
@@ -2105,7 +2153,9 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     if (geometry) {
         draw_board(canvas, geometry->first, *state.chart,
                    state.selected_palace, theme, selection_pulse);
-        if (state.show_history) {
+        if (state.show_help) {
+            draw_help(canvas, geometry->second, state);
+        } else if (state.show_history) {
             if (state.note_editing) {
                 draw_note_editor(canvas, geometry->second, state);
             } else {
@@ -2515,7 +2565,21 @@ int main(int argc, char **argv) {
                     }
                     return;
                 }
+                if (event.keysym == XKB_KEY_F1) {
+                    state.show_help = !state.show_help;
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
                 if (event.keysym == XKB_KEY_Escape) {
+                    if (state.show_help) {
+                        state.show_help = false;
+                        if (window) {
+                            (void)window->request_frame();
+                        }
+                        return;
+                    }
                     (void)application->stop();
                     return;
                 }

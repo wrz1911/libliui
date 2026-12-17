@@ -1532,6 +1532,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - App 动画/backdrop：选中宫 300ms 闪光、Application::post 帧泵、窗口暗角绘制；
 - App 光标状态：时间选择器/工具按钮/宫位/历史面板/Splitter/备注编辑对应 cursor；窗口标题随盘面更新；
 - 复制盘面摘要：C 调用 Window::copy_text，状态显示成功/失败；
+- 帮助面板：F1 显示/隐藏、Esc 关闭帮助；编译和 KWin 渲染；
 - DateTimePicker 字段命中：年/月/分钟命中、分隔符和区域外 miss；
 - DocumentTable 跨行/跨列：合并单元格 measure/draw/cell_at 返回 origin；隐藏单元格不命中；
 - DocumentTable cell_rect：跨行/跨列隐藏单元格解析 origin 和合并矩形；

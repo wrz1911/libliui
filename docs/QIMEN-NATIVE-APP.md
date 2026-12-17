@@ -29,6 +29,7 @@
 ## 当前进度
 
 - [x] 时间小时/天步进、盘型循环、自动/阳遁/阴遁局数循环与重新排盘；
+- [x] 帮助面板：F1 切换右侧快捷键说明，Esc 关闭帮助；
 - [x] `C` 复制 `ChartData::to_accessible_summary()` 到系统剪贴板；
 - [x] App 光标反馈：工具按钮/时间选择器/宫位/历史面板 pointer，Splitter 拖动/e-resize，备注编辑 text；窗口标题随盘面时间与盘型更新；
 - [x] 直接时间选择器：公开 DateTimePicker + 字段命中；Tab 到时间焦点后
