@@ -823,3 +823,11 @@ libliui_core_canvas_draw_icon
   坐标矩形，并返回 origin row/column；隐藏单元格解析到所属合并区域；
 - C++26 `document_table_cell_rect` 返回 `DocumentTableCellRect`；坐标相对
   表格 top-left；仍是调用方持有的无状态查询。
+
+## 18. DocumentTable 单元格邻居（0.1.0 新增）
+
+- `libliui_ui_document_table_cell_neighbor` 在表格行列上执行无状态
+  up/down/left/right 移动，隐藏单元格解析到 span origin，边界 miss 返回
+  false；不需要 canvas；
+- C++26 `document_table_cell_neighbor` 返回 `DocumentTableCellNeighbor`；
+  仅提供导航几何，焦点/事件仍由调用方持有。

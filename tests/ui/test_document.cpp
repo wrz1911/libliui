@@ -458,6 +458,34 @@ int document_table_failures() {
                   cell_rect.width == 200.0f,
               "column span cell rect resolves origin");
     }
+    {
+        uint32_t neighbor_row = 99;
+        uint32_t neighbor_column = 99;
+        check(libliui_ui_document_table_cell_neighbor(
+                  &table, 0, 0, LIBLIUI_UI_DOCUMENT_TABLE_MOVE_RIGHT,
+                  &hit, &neighbor_row, &neighbor_column) ==
+                  LIBLIUI_RESULT_OK &&
+                  hit && neighbor_row == 0 && neighbor_column == 1,
+              "table neighbor right");
+        check(libliui_ui_document_table_cell_neighbor(
+                  &table, 0, 0, LIBLIUI_UI_DOCUMENT_TABLE_MOVE_DOWN,
+                  &hit, &neighbor_row, &neighbor_column) ==
+                  LIBLIUI_RESULT_OK &&
+                  hit && neighbor_row == 1 && neighbor_column == 0,
+              "table neighbor down");
+        check(libliui_ui_document_table_cell_neighbor(
+                  &table, 0, 0, LIBLIUI_UI_DOCUMENT_TABLE_MOVE_LEFT,
+                  &hit, &neighbor_row, &neighbor_column) ==
+                  LIBLIUI_RESULT_OK &&
+                  !hit,
+              "table neighbor left edge");
+        check(libliui_ui_document_table_cell_neighbor(
+                  &table, 0, 0, LIBLIUI_UI_DOCUMENT_TABLE_MOVE_UP,
+                  &hit, &neighbor_row, &neighbor_column) ==
+                  LIBLIUI_RESULT_OK &&
+                  !hit,
+              "table neighbor top edge");
+    }
 
     libliui_ui_theme_destroy(theme);
     return failures - before;

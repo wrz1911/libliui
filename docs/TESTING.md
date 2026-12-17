@@ -1534,6 +1534,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - DateTimePicker 字段命中：年/月/分钟命中、分隔符和区域外 miss；
 - DocumentTable 跨行/跨列：合并单元格 measure/draw/cell_at 返回 origin；隐藏单元格不命中；
 - DocumentTable cell_rect：跨行/跨列隐藏单元格解析 origin 和合并矩形；
+- DocumentTable cell_neighbor：左右/上下移动、边界 miss；
 - App 层键盘焦点：Tab/Shift+Tab 焦点循环、工具栏 Enter 激活、九宫方向键移动、历史列表选择/载入；
 - 旧版历史迁移：legacy 路径条目导入新 history.json，保留标题/收藏/备注/盘型/时间；
 - 应用层通过公开 `Window::Callbacks::pointer` 调用 `hit_splitter` 和

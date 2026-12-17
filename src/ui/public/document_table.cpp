@@ -165,6 +165,31 @@ bool build_table_geometry(const libliui_ui_document_table_desc &desc,
     return true;
 }
 
+bool find_cell_origin(const TableGeometry &geometry,
+                      std::uint32_t row_count,
+                      std::uint32_t column_count, std::uint32_t row,
+                      std::uint32_t column, std::uint32_t &out_row,
+                      std::uint32_t &out_column) {
+    for (std::uint32_t r = 0; r < row_count; ++r) {
+        for (std::uint32_t c = 0; c < column_count; ++c) {
+            const std::size_t index =
+                static_cast<std::size_t>(r) * column_count + c;
+            if (geometry.covered[index] != 0) {
+                continue;
+            }
+            const std::uint32_t rows = geometry.row_spans[index];
+            const std::uint32_t columns = geometry.column_spans[index];
+            if (row >= r && row < r + rows && column >= c &&
+                column < c + columns) {
+                out_row = r;
+                out_column = c;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 float span_width(const libliui_ui_document_table_desc &desc,
                  std::uint32_t column, std::uint32_t columns) {
     float width = 0.0f;
@@ -263,6 +288,75 @@ libliui_ui_document_table_measure(
         }
         out_layout->width = table_width(*desc);
         out_layout->height = height;
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_ui_document_table_cell_neighbor(
+    const libliui_ui_document_table_desc *desc, std::uint32_t row,
+    std::uint32_t column, std::uint32_t direction, bool *out_hit,
+    std::uint32_t *out_row, std::uint32_t *out_column) {
+    if (!valid_table(desc) || out_hit == nullptr || out_row == nullptr ||
+        out_column == nullptr || direction > 3) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hit = false;
+    *out_row = 0;
+    *out_column = 0;
+    if (row >= desc->row_count || column >= desc->column_count) {
+        return LIBLIUI_RESULT_OK;
+    }
+    return guarded([&] {
+        TableGeometry geometry;
+        if (!build_table_geometry(*desc, geometry)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        std::uint32_t origin_row = 0;
+        std::uint32_t origin_column = 0;
+        if (!find_cell_origin(geometry, desc->row_count,
+                              desc->column_count, row, column,
+                              origin_row, origin_column)) {
+            return LIBLIUI_RESULT_OK;
+        }
+        const std::size_t index =
+            static_cast<std::size_t>(origin_row) *
+                desc->column_count +
+            origin_column;
+        const std::uint32_t rows = geometry.row_spans[index];
+        const std::uint32_t columns = geometry.column_spans[index];
+        std::uint32_t target_row = origin_row;
+        std::uint32_t target_column = origin_column;
+        if (direction == LIBLIUI_UI_DOCUMENT_TABLE_MOVE_UP) {
+            if (origin_row == 0) {
+                return LIBLIUI_RESULT_OK;
+            }
+            target_row = origin_row - 1;
+        } else if (direction == LIBLIUI_UI_DOCUMENT_TABLE_MOVE_DOWN) {
+            if (origin_row + rows >= desc->row_count) {
+                return LIBLIUI_RESULT_OK;
+            }
+            target_row = origin_row + rows;
+        } else if (direction == LIBLIUI_UI_DOCUMENT_TABLE_MOVE_LEFT) {
+            if (origin_column == 0) {
+                return LIBLIUI_RESULT_OK;
+            }
+            target_column = origin_column - 1;
+        } else {
+            if (origin_column + columns >= desc->column_count) {
+                return LIBLIUI_RESULT_OK;
+            }
+            target_column = origin_column + columns;
+        }
+        if (!find_cell_origin(geometry, desc->row_count,
+                              desc->column_count, target_row,
+                              target_column, origin_row,
+                              origin_column)) {
+            return LIBLIUI_RESULT_OK;
+        }
+        *out_hit = true;
+        *out_row = origin_row;
+        *out_column = origin_column;
         return LIBLIUI_RESULT_OK;
     });
 }

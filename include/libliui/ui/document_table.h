@@ -83,6 +83,24 @@ libliui_ui_document_table_cell_rect(const libliui_ui_canvas *canvas,
                                     uint32_t *out_origin_row,
                                     uint32_t *out_origin_column);
 
+typedef enum libliui_ui_document_table_move {
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_UP = 0,
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_DOWN = 1,
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_LEFT = 2,
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_RIGHT = 3
+} libliui_ui_document_table_move;
+
+/*
+ * Moves from one visible cell to the next visible cell in a direction.
+ * Hidden cells resolve to their span origin. A miss leaves out_row/out_column
+ * at 0 and out_hit false.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_table_cell_neighbor(
+    const libliui_ui_document_table_desc *desc, uint32_t row,
+    uint32_t column, uint32_t direction, bool *out_hit,
+    uint32_t *out_row, uint32_t *out_column);
+
 #ifdef __cplusplus
 }
 #endif

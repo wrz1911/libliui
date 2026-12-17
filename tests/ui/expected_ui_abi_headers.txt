@@ -529,6 +529,11 @@ header libliui/ui/document.h
   function libliui_ui_document_position_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, float, float, libliui_ui_document_position *)
 header libliui/ui/document_table.h
   macro LIBLIUI_UI_DOCUMENT_TABLE_CELL_SELECTED = (1u << 0)
+  enum libliui_ui_document_table_move underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_UP = 0
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_DOWN = 1
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_LEFT = 2
+    LIBLIUI_UI_DOCUMENT_TABLE_MOVE_RIGHT = 3
   struct libliui_ui_document_table_desc size=80 align=8
     field struct_size : uint32_t @byte=0
     field row_count : uint32_t @byte=4
@@ -548,7 +553,9 @@ header libliui/ui/document_table.h
     field height : float @byte=8
   typedef libliui_ui_document_table_desc = struct libliui_ui_document_table_desc
   typedef libliui_ui_document_table_layout = struct libliui_ui_document_table_layout
+  typedef libliui_ui_document_table_move = enum libliui_ui_document_table_move
   function libliui_ui_document_table_cell_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, float, float, _Bool *, uint32_t *, uint32_t *)
+  function libliui_ui_document_table_cell_neighbor : libliui_result (const libliui_ui_document_table_desc *, uint32_t, uint32_t, uint32_t, _Bool *, uint32_t *, uint32_t *)
   function libliui_ui_document_table_cell_rect : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, uint32_t, uint32_t, _Bool *, libliui_rect *, uint32_t *, uint32_t *)
   function libliui_ui_document_table_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_rect)
   function libliui_ui_document_table_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, float, float, _Bool *, const char **, uint32_t *)

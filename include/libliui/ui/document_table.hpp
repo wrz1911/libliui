@@ -52,6 +52,19 @@ struct DocumentTableCellRect {
     std::uint32_t column = 0;
 };
 
+enum class DocumentTableMove : std::uint32_t {
+    up = LIBLIUI_UI_DOCUMENT_TABLE_MOVE_UP,
+    down = LIBLIUI_UI_DOCUMENT_TABLE_MOVE_DOWN,
+    left = LIBLIUI_UI_DOCUMENT_TABLE_MOVE_LEFT,
+    right = LIBLIUI_UI_DOCUMENT_TABLE_MOVE_RIGHT,
+};
+
+struct DocumentTableCellNeighbor {
+    bool hit = false;
+    std::uint32_t row = 0;
+    std::uint32_t column = 0;
+};
+
 namespace detail {
 
 struct DocumentTableView {
@@ -233,6 +246,29 @@ document_table_cell_rect(const Canvas &canvas, const DocumentTableDesc &desc,
     }
     return DocumentTableCellRect{hit, rect.x, rect.y, rect.width, rect.height,
                                  origin_row, origin_column};
+}
+
+inline std::expected<DocumentTableCellNeighbor, Error>
+document_table_cell_neighbor(const DocumentTableDesc &desc,
+                             std::uint32_t row, std::uint32_t column,
+                             DocumentTableMove move) {
+    auto view = detail::make_document_table_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_document_table_desc public_desc =
+        detail::public_document_table_desc(desc, *view);
+    bool hit = false;
+    std::uint32_t out_row = 0;
+    std::uint32_t out_column = 0;
+    const libliui_result result =
+        libliui_ui_document_table_cell_neighbor(
+            &public_desc, row, column, static_cast<std::uint32_t>(move),
+            &hit, &out_row, &out_column);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return DocumentTableCellNeighbor{hit, out_row, out_column};
 }
 
 } // namespace libliui::ui
