@@ -4226,6 +4226,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     window.emplace(std::move(*created));
+    (void)window->set_app_id("libliui-qimen");
+    (void)window->set_decoration_mode(
+        libliui::core::DecorationMode::server_side);
     if (state.name_editing) {
         enable_note_input(window);
     }

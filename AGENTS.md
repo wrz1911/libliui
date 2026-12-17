@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：窗口装饰补齐：qimen App 创建窗口后调用公开
+  `set_decoration_mode(server_side)`，并设置 `app_id=libliui-qimen`；KWin
+  实际截图确认标题栏/最小化/最大化/关闭出现。core 默认 CSD 约定未改。
 - 2026-12-17：右侧详情乱码修复：`draw_details` 的本地动态字符串在
   Document 绘制前提前离开作用域，导致 `DocumentRun` 的 string_view 悬空；
   提升到函数作用域后实际 KWin 窗口截图确认乱码消失。

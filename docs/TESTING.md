@@ -1534,6 +1534,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 复制盘面摘要：C 调用 Window::copy_text，状态显示成功/失败；
 - 帮助面板：F1 显示/隐藏、Esc 关闭帮助；编译和 KWin 渲染；
 - 公开无障碍桥接：create/update、非法角色/未知 flags 拒绝、C++ RAII 析构；
+- 窗口装饰：qimen App 请求 server-side decoration 与 app_id；KWin 实际截图确认标题栏/最小化/最大化/关闭；
 - 右侧详情生命周期：动态 title/symbols/stems/marks/summary/params/san_chuan 在 Document 绘制全程存活；实际窗口截图核对；
 - App 无障碍节点发布：窗口/工具栏/时间字段/九宫/分栏/摘要节点；create/update 路径；
 - 公开无障碍动作请求：take_activation_requests 回调空队列与 App 动作路由；
