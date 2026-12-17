@@ -53,6 +53,10 @@ public:
         return to_expected(libliui_core_layer_set_alpha(handle_, alpha));
     }
 
+    [[nodiscard]] std::expected<void, Error> set_blur(float radius) const {
+        return to_expected(libliui_core_layer_set_blur(handle_, radius));
+    }
+
     [[nodiscard]] std::expected<void, Error> set_mask(const Path &path) const {
         return to_expected(
             libliui_core_layer_set_mask(handle_, path.native_handle()));

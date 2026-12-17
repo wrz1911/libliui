@@ -26,7 +26,8 @@ namespace libliui::gfx {
         mask_gradient = 7,
         mask_radial_gradient = 8,
         mask_image = 9,
-        masked_layer = 10
+        masked_layer = 10,
+        filtered_layer = 11
     };
     enum Flag : uint32_t {
         flag_gradient = 1,

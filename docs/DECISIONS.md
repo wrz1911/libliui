@@ -375,6 +375,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-328 | Layer path mask：`layer_set_mask(path)` 复制路径，在 begin 的 Canvas 局部坐标/变换下经 PathMaskCache 生成 mask；新增 `KIND_MASKED_LAYER`，同 pass 采样 mask alpha 与 layer texture；空 mask 使整层透明；C++ Layer::set_mask/clear_mask | 复用现有 path coverage，避免 CPU 重新合成；mask 仅 alpha，filter/blend/nested 后续；B-327、B-320 |
 | B-329 | Canvas Core 离屏像素回归：`core.canvas_core_offscreen` 用真实 Renderer 断言 solid/linear/radial/image Paint 与 Layer alpha+mask 的 RGBA | 补此前只有 API/shader 编译验证的缺口；实际像素确认 tint×alpha、gradient 方向、mask 裁剪；B-326、B-325、B-323 |
 | B-330 | Text v0：`libliui_core_text` / C++ `Text`；创建复制 runs/styles/tags/max_width，无需 Canvas；measure/draw/hit/position/selection 复用现有 text-runs；布局仍依赖 Canvas 字体/shaper，暂不缓存 BuiltLayout | 对应 Pango 可复用 Layout 但需随上下文更新；SkTextBlob 是不可变字形容器，未来可在此基础上加缓存；B-329、B-320 |
+| B-331 | Layer blur filter：`layer_set_blur(radius)` 逻辑像素；合成时新增 `KIND_FILTERED_LAYER`，9×9 2D 高斯近似（采样步距 radius/4），可选 path mask、tint、dither；不改层内容；C++ `Layer::set_blur` | GPU blur 常见做法是 separable/mipmap 近似；本项目先做单 pass 近似，避免额外 target 与 pass；像素测试验证中心/扩散；后续可替换为 separable 两 pass；B-328、B-327 |
 
 ## 3. 继承自 Lyren
 

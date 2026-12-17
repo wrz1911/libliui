@@ -280,6 +280,39 @@ int main() {
             libliui_core_layer_destroy(layer);
         }
 
+        libliui_core_path *blur_rect = make_rect(48.0f, 48.0f, 32.0f, 32.0f);
+        libliui_core_layer *blur_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &blur_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  blur_layer != nullptr,
+              "blur layer can be created");
+        if (blur_layer != nullptr) {
+            check(libliui_core_layer_set_blur(blur_layer, 3.0f) ==
+                      LIBLIUI_RESULT_OK,
+                  "layer blur radius can be set");
+            const auto blur_paint = solid_paint(1.0f, 0.0f, 0.0f, 1.0f);
+            const auto blur_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, blur_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "blur layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, blur_rect, &blur_paint) ==
+                          LIBLIUI_RESULT_OK,
+                      "blur layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "blur layer can end");
+            });
+            const auto blur_center = pixel_at(blur_image, 64, 64);
+            const auto blur_spill = pixel_at(blur_image, 46, 64);
+            check(blur_center.r >= 240 && blur_center.a >= 240,
+                  "blur keeps the content center opaque");
+            check(blur_spill.a > 0,
+                  "blur spreads content beyond the original path");
+            libliui_core_layer_destroy(blur_layer);
+        }
+        libliui_core_path_destroy(blur_rect);
+
         libliui_core_text_run text_run{};
         text_run.struct_size = sizeof(text_run);
         text_run.utf8 = "H";

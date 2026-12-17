@@ -2584,6 +2584,24 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 17
+
+- Layer blur filter：`libliui_core_layer_set_blur(layer, radius)` / C++
+  `Layer::set_blur`；半径单位逻辑像素，合成时生效、不改层内容。新增
+  `KIND_FILTERED_LAYER=11`：p.rect=layer rect，info.w=layer texture，info.y 可
+  选 mask texture，p.color2.x=buffer 像素半径；9×9 2D 高斯近似，采样步距
+  radius/4，权重 exp(-0.125*(x²+y²))，可选 path mask、tint、dither。Layer end
+  在 blur>0 时走 filtered_layer，否则保留 masked_layer/image 路径。
+- 像素测试：新增 blur layer（实心红色小块，半径 3）：中心保持不透明、路径外
+  2px alpha>0；全量 dev 41/41；KWin/Wayland 通过；ABI 符号/头文件快照更新。
+- 调研记录（2026-12-17）：
+  - [Skia GrBlurUtils](https://github.com/google/skia/blob/0f9e50daa87997d376bf5fb60b06ab5b15c63ed9/src/gpu/ganesh/GrBlurUtils.cpp#4)：GPU blur 走 texture effect/premul 路径，处理 view/edge。
+  - [AMD ShaderX2 Real-Time DepthOfField](http://developer.amd.com/media/gpu_assets/ShaderX2_Real-TimeDepthOfFieldSimulation.pdf#3)：外采样坐标与核参数在 shader 中计算。
+  - [three.js UnrealBloomPass separable material](https://pub.dev/documentation/three_js_postprocessing/0.3.0/post_unreal_bloom_pass/UnrealBloomPass/getSeperableBlurMaterial.html#1)：Gaussian coefficients 分离式实现。
+  - 结论：GPU 高质量 blur 通常 separable；当前单 pass 9×9 近似是 v0 取舍，后续改成两 pass 时不影响 Layer API。
+- 仍未做：Layer blend/nested、Paint filter/blend、Material、Agency AT-SPI、Agent
+  端到端验收；Text 仍无 BuiltLayout/字形缓存。
+
 ## 2026-12-17 Canvas Core Round 16
 
 - Text v0：`include/libliui/core/text.h/.hpp`、`src/core/text.cpp`；

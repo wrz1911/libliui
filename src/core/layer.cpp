@@ -20,6 +20,7 @@ struct libliui_core_layer {
     float height = 0.0f;
     float scale = 1.0f;
     float alpha = 1.0f;
+    float blur = 0.0f;
     std::unique_ptr<libliui::ui::Painter> painter;
     std::optional<libliui::geom::Path> mask_path;
 
@@ -83,6 +84,18 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     layer->alpha = alpha;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_layer_set_blur(libliui_core_layer *layer, float radius) {
+    if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!std::isfinite(radius) || radius < 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    layer->blur = radius;
     return LIBLIUI_RESULT_OK;
 }
 
@@ -234,22 +247,35 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
         if (layer->alpha > 0.0f) {
             const libliui::ui::Rect layer_rect{layer->x, layer->y,
                                                layer->width, layer->height};
-            if (layer->mask_path.has_value()) {
+            const bool wants_mask = layer->mask_path.has_value();
+            libliui::gfx::TextureId mask_texture = 0;
+            libliui::ui::Rect mask_rect{};
+            if (wants_mask) {
                 const auto mask = canvas->path_masks->get(
                     *layer->mask_path, canvas->scale, canvas->transform);
                 if (mask.has_value()) {
-                    parent->masked_layer(
-                        layer_rect, layer->texture, mask->texture,
-                        libliui::ui::Rect{static_cast<float>(mask->x),
-                                          static_cast<float>(mask->y),
-                                          static_cast<float>(mask->width),
-                                          static_cast<float>(mask->height)},
-                        libliui::ui::Color{1.0f, 1.0f, 1.0f, layer->alpha});
+                    mask_texture = mask->texture;
+                    mask_rect = libliui::ui::Rect{
+                        static_cast<float>(mask->x),
+                        static_cast<float>(mask->y),
+                        static_cast<float>(mask->width),
+                        static_cast<float>(mask->height)};
+                }
+            }
+            const libliui::ui::Color tint{1.0f, 1.0f, 1.0f, layer->alpha};
+            if (layer->blur > 0.0f) {
+                if (!wants_mask || mask_texture != 0) {
+                    parent->filtered_layer(layer_rect, layer->texture,
+                                           mask_texture, mask_rect, tint,
+                                           layer->blur);
+                }
+            } else if (wants_mask) {
+                if (mask_texture != 0) {
+                    parent->masked_layer(layer_rect, layer->texture,
+                                         mask_texture, mask_rect, tint);
                 }
             } else {
-                parent->image(layer_rect, layer->texture, 0.0f,
-                              libliui::ui::Color{1.0f, 1.0f, 1.0f,
-                                                 layer->alpha});
+                parent->image(layer_rect, layer->texture, 0.0f, tint);
             }
         }
         return LIBLIUI_RESULT_OK;

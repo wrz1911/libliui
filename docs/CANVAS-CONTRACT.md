@@ -29,24 +29,29 @@
   join、miter limit；用局部坐标的“线段四边形 + cap/join 多边形”并集再按
   non-zero 填充，闭合轮廓保持内部镂空，仿射变换作为整体作用于描边几何；
 - Layer v0：`libliui_core_layer_*` / C++ `Layer`；`begin_layer`/`begin_layer_bounds`/
-  `end_layer` 将后续绘制捕获到离屏 render texture，再以 image 合成回父 Canvas；
-  full-content 或局部 bounds；bounds 以当前 Canvas 局部坐标给出，按当前 transform
-  变成窗口 AABB 并复用该区域的子 Painter 原点；`layer_set_alpha` 为组透明度；
-  空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform 在层内继承
-  并在 end 恢复；禁止嵌套；Layer 必须活到合成帧结束且使用前需已有 Active Canvas。
+  `end_layer` 将后续绘制捕获到离屏 render texture，再以 image/masked-layer/
+  filtered-layer 合成回父 Canvas；full-content 或局部 bounds；bounds 以当前 Canvas
+  局部坐标给出，按当前 transform 变成窗口 AABB 并复用该区域的子 Painter 原点；
+  `layer_set_alpha` 为组透明度；`layer_set_mask` 绑定路径 alpha mask（begin 时坐标，
+  复制几何）；`layer_set_blur` 在合成时施加 Gaussian blur（逻辑像素，9×9 2D 近似，
+  不改层内容）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
+  在层内继承并在 end 恢复；禁止嵌套；Layer 必须活到合成帧结束且使用前需已有
+  Active Canvas。
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
-  断言 solid / linear / radial / image Paint 与 Layer alpha+mask 的像素；
+  断言 solid / linear / radial / image Paint、Layer alpha+mask 与 Layer blur
+  （中心不透明、路径外扩散）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
   clip 恢复与禁止嵌套；`core.text_object` 覆盖 Text 对象创建、校验和
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；
-- **尚未实现**：Layer 的 filter/blend 与嵌套（已支持路径 alpha mask）；Paint 的
+- **尚未实现**：Layer 的 blend 与嵌套（已支持路径 alpha mask 和 blur filter）；
+  Paint 的
   filter/blend；新的独立 Image 对象（当前 image paint 借用旧 texture）、
   Material、GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
   对象身份关联。

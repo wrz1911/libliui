@@ -317,6 +317,49 @@ void main() {
         if (p.color.a < 0.95) {
             o = dither(o, alpha);
         }
+    } else if (kind == KIND_FILTERED_LAYER) {
+        // Offscreen layer with a Gaussian blur filter and an optional path
+        // alpha mask. color2.x is the blur radius in buffer pixels; info.y is
+        // an optional mask texture (0 = no mask); info.w is the layer texture.
+        float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
+        vec2 layer_uv = clamp((local + half_size) /
+                                  max(p.rect.zw, vec2(1.0)),
+                              vec2(0.0), vec2(1.0));
+        vec4 layer = vec4(0.0);
+        float blur = max(p.color2.x, 0.0);
+        if (blur < 0.5) {
+            layer = texture(textures[nonuniformEXT(p.info.w)], layer_uv);
+        } else {
+            vec2 step_uv = vec2(blur * 0.25) /
+                           max(p.rect.zw, vec2(1.0));
+            float weight_sum = 0.0;
+            for (int y = -4; y <= 4; ++y) {
+                for (int x = -4; x <= 4; ++x) {
+                    float w = exp(-0.125 * float(x * x + y * y));
+                    vec2 sample_uv = clamp(
+                        layer_uv + vec2(float(x), float(y)) * step_uv,
+                        vec2(0.0), vec2(1.0));
+                    layer += texture(textures[nonuniformEXT(p.info.w)],
+                                     sample_uv) * w;
+                    weight_sum += w;
+                }
+            }
+            layer /= max(weight_sum, 1e-5);
+        }
+        float mask = 1.0;
+        if (p.info.y != 0u) {
+            vec2 mask_uv = (v_pos - p.params.xy) /
+                           max(p.params.zw, vec2(1e-5));
+            float mask_inside = step(0.0, min(mask_uv.x, mask_uv.y)) *
+                                step(max(mask_uv.x, mask_uv.y), 1.0);
+            mask = texture(textures[nonuniformEXT(p.info.y)],
+                           clamp(mask_uv, vec2(0.0), vec2(1.0))).a *
+                   mask_inside;
+        }
+        o = layer * mask * p.color * cov;
+        if (p.color.a < 0.95) {
+            o = dither(o, cov);
+        }
     } else if (kind == KIND_MASKED_LAYER) {
         // A previously rendered offscreen layer clipped by a path alpha mask.
         // rect is the layer rect; params.xy/zw is the mask rect in buffer

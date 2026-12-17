@@ -114,6 +114,11 @@ namespace libliui::ui {
         // the shader's mask coverage and the layer primitive's coverage.
         void masked_layer(Rect layer, gfx::TextureId layer_texture,
                           gfx::TextureId mask_texture, Rect mask, Color tint);
+        // Offscreen layer composite with optional blur (logical pixels) and
+        // optional path mask. mask_texture == 0 means no mask.
+        void filtered_layer(Rect layer, gfx::TextureId layer_texture,
+                            gfx::TextureId mask_texture, Rect mask, Color tint,
+                            float blur);
         void icon(std::string_view name, Rect r, Color color);
         // Arc inscribed in r; angles in radians, clockwise from 12 o'clock.
         void arc(Rect r, float thickness, float start, float sweep, Color color);

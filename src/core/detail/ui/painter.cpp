@@ -409,6 +409,38 @@ namespace libliui::ui {
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
     }
 
+    void Painter::filtered_layer(Rect layer, gfx::TextureId layer_texture,
+                                 gfx::TextureId mask_texture, Rect mask,
+                                 Color tint, float blur) {
+        if (layer.w <= 0 || layer.h <= 0 || tint.a * alpha_ <= 1.f / 512.f ||
+            !std::isfinite(blur) || blur < 0.0f) {
+            return;
+        }
+        const float lx0 = (layer.x + ox_) * scale_;
+        const float ly0 = (layer.y + oy_) * scale_;
+        const float lx1 = (layer.right() + ox_) * scale_;
+        const float ly1 = (layer.bottom() + oy_) * scale_;
+        if (clipped_out(lx0, ly0, lx1, ly1)) {
+            return;
+        }
+        auto &p = emit(gfx::Kind::filtered_layer, lx0, ly0, lx1, ly1);
+        premul(p.color, tint);
+        p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
+        p.info[1] = mask_texture;
+        p.info[3] = layer_texture;
+        p.radii.fill(0.0f);
+        p.color2 = {blur * scale_, 0.0f, 0.0f, 0.0f};
+        if (mask_texture != 0) {
+            const float mx0 = (mask.x + ox_) * scale_;
+            const float my0 = (mask.y + oy_) * scale_;
+            const float mx1 = (mask.right() + ox_) * scale_;
+            const float my1 = (mask.bottom() + oy_) * scale_;
+            p.params = {mx0, my0, mx1 - mx0, my1 - my0};
+        } else {
+            p.params.fill(0.0f);
+        }
+    }
+
     void Painter::masked_layer(Rect layer, gfx::TextureId layer_texture,
                                gfx::TextureId mask_texture, Rect mask,
                                Color tint) {

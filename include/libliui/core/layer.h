@@ -28,6 +28,12 @@ LIBLIUI_API void libliui_core_layer_destroy(libliui_core_layer *layer);
 LIBLIUI_API libliui_result
 libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha);
 /*
+ * Sets a Gaussian blur radius in logical pixels, applied when the layer is
+ * composited. Zero disables the filter. The layer content itself is unchanged.
+ */
+LIBLIUI_API libliui_result
+libliui_core_layer_set_blur(libliui_core_layer *layer, float radius);
+/*
  * Sets a path mask for the layer composite. Mask coordinates are in the
  * Canvas local space at begin_layer; pass NULL to clear the mask. The path is
  * copied, so it may be destroyed after this call.
