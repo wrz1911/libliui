@@ -157,23 +157,7 @@ libliui_result error_code(int code) {
 }
 
 std::expected<nlohmann::json, libliui_result>
-request(libliui_unix_client *client, const nlohmann::json &request_json) {
-    if (client == nullptr || client->fd < 0) {
-        return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
-    }
-    if (!send_line(client->fd, request_json)) {
-        return std::unexpected(LIBLIUI_RESULT_PLATFORM);
-    }
-    std::string line;
-    if (!read_line(client->fd, client->buffer, line)) {
-        return std::unexpected(LIBLIUI_RESULT_PLATFORM);
-    }
-    nlohmann::json response;
-    try {
-        response = nlohmann::json::parse(line);
-    } catch (...) {
-        return std::unexpected(LIBLIUI_RESULT_INTERNAL);
-    }
+validate_response(const nlohmann::json &response) {
     if (!response.is_object() || !response.contains("ok") ||
         !response["ok"].is_boolean()) {
         return std::unexpected(LIBLIUI_RESULT_INTERNAL);
@@ -192,6 +176,85 @@ request(libliui_unix_client *client, const nlohmann::json &request_json) {
     return response["result"];
 }
 
+std::expected<nlohmann::json, libliui_result>
+request(libliui_unix_client *client, const nlohmann::json &request_json) {
+    if (client == nullptr || client->fd < 0) {
+        return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
+    }
+    if (!send_line(client->fd, request_json)) {
+        return std::unexpected(LIBLIUI_RESULT_PLATFORM);
+    }
+    std::string line;
+    if (!read_line(client->fd, client->buffer, line)) {
+        return std::unexpected(LIBLIUI_RESULT_PLATFORM);
+    }
+    nlohmann::json response;
+    try {
+        response = nlohmann::json::parse(line);
+    } catch (...) {
+        return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+    }
+    return validate_response(response);
+}
+
+std::expected<nlohmann::json, libliui_result>
+request_streaming(libliui_unix_client *client,
+                  const nlohmann::json &request_json,
+                  libliui_unix_shell_stream_fn callback,
+                  void *userdata) {
+    if (client == nullptr || client->fd < 0) {
+        return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
+    }
+    if (!send_line(client->fd, request_json)) {
+        return std::unexpected(LIBLIUI_RESULT_PLATFORM);
+    }
+    for (;;) {
+        std::string line;
+        if (!read_line(client->fd, client->buffer, line)) {
+            return std::unexpected(LIBLIUI_RESULT_PLATFORM);
+        }
+        nlohmann::json response;
+        try {
+            response = nlohmann::json::parse(line);
+        } catch (...) {
+            return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+        }
+        if (!response.is_object()) {
+            return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+        }
+        if (response.contains("event")) {
+            if (!response["event"].is_string()) {
+                return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+            }
+            if (response["event"].get<std::string>() !=
+                "shell.output") {
+                continue;
+            }
+            if (!response.contains("stream") ||
+                !response["stream"].is_string() ||
+                !response.contains("data_base64") ||
+                !response["data_base64"].is_string()) {
+                return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+            }
+            const auto data = base64_decode(
+                response["data_base64"].get<std::string>());
+            if (!data) {
+                return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+            }
+            if (callback != nullptr && !data->empty()) {
+                const libliui_unix_stream_kind stream =
+                    response["stream"].get<std::string>() == "stderr"
+                        ? LIBLIUI_UNIX_STREAM_STDERR
+                        : LIBLIUI_UNIX_STREAM_STDOUT;
+                callback(userdata, stream, data->data(),
+                         static_cast<std::uint32_t>(data->size()));
+            }
+            continue;
+        }
+        return validate_response(response);
+    }
+}
+
 bool allocate_text(const std::string &text, char **out_text,
                    std::uint32_t *out_length) {
     if (text.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -208,6 +271,44 @@ bool allocate_text(const std::string &text, char **out_text,
         *out_length = static_cast<std::uint32_t>(text.size());
     }
     return true;
+}
+
+libliui_result apply_shell_result(const nlohmann::json &result,
+                                  libliui_unix_run_result *out_result) {
+    if (!result.contains("exit_code") ||
+        !result.contains("term_signal") ||
+        !result.contains("timed_out") ||
+        !result.contains("truncated") ||
+        !result.contains("stdout_base64") ||
+        !result.contains("stderr_base64") ||
+        !result["exit_code"].is_number_integer() ||
+        !result["term_signal"].is_number_integer() ||
+        !result["timed_out"].is_boolean() ||
+        !result["truncated"].is_boolean() ||
+        !result["stdout_base64"].is_string() ||
+        !result["stderr_base64"].is_string()) {
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    const auto stdout =
+        base64_decode(result["stdout_base64"].get<std::string>());
+    const auto stderr =
+        base64_decode(result["stderr_base64"].get<std::string>());
+    if (!stdout || !stderr) {
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    out_result->exit_code = result["exit_code"].get<std::int32_t>();
+    out_result->term_signal =
+        result["term_signal"].get<std::int32_t>();
+    out_result->timed_out = result["timed_out"].get<bool>();
+    out_result->truncated = result["truncated"].get<bool>();
+    if (!allocate_text(*stdout, &out_result->stdout_text,
+                       &out_result->stdout_length) ||
+        !allocate_text(*stderr, &out_result->stderr_text,
+                       &out_result->stderr_length)) {
+        libliui_unix_run_result_destroy(out_result);
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    return LIBLIUI_RESULT_OK;
 }
 
 } // namespace
@@ -335,40 +436,48 @@ libliui_unix_client_shell_run(libliui_unix_client *client,
         if (!response) {
             return response.error();
         }
-        if (!response->contains("exit_code") ||
-            !response->contains("term_signal") ||
-            !response->contains("timed_out") ||
-            !response->contains("truncated") ||
-            !response->contains("stdout_base64") ||
-            !response->contains("stderr_base64") ||
-            !(*response)["exit_code"].is_number_integer() ||
-            !(*response)["term_signal"].is_number_integer() ||
-            !(*response)["timed_out"].is_boolean() ||
-            !(*response)["truncated"].is_boolean() ||
-            !(*response)["stdout_base64"].is_string() ||
-            !(*response)["stderr_base64"].is_string()) {
-            return LIBLIUI_RESULT_PLATFORM;
+        return apply_shell_result(*response, out_result);
+    } catch (...) {
+        libliui_unix_run_result_destroy(out_result);
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_shell_run_stream(
+    libliui_unix_client *client, const char *command,
+    uint32_t command_length, uint32_t timeout_ms,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_run_result *out_result) {
+    if (out_result == nullptr ||
+        out_result->struct_size < sizeof(*out_result) ||
+        (command == nullptr && command_length != 0)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_result->exit_code = -1;
+    out_result->term_signal = 0;
+    out_result->timed_out = false;
+    out_result->truncated = false;
+    out_result->stdout_text = nullptr;
+    out_result->stdout_length = 0;
+    out_result->stderr_text = nullptr;
+    out_result->stderr_length = 0;
+    if (client == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request_json;
+        request_json["op"] = "shell.run.stream";
+        request_json["command"] =
+            std::string(command != nullptr ? command : "",
+                        command_length);
+        request_json["timeout_ms"] = timeout_ms;
+        const auto response =
+            request_streaming(client, request_json, callback, userdata);
+        if (!response) {
+            return response.error();
         }
-        const auto stdout =
-            base64_decode((*response)["stdout_base64"].get<std::string>());
-        const auto stderr =
-            base64_decode((*response)["stderr_base64"].get<std::string>());
-        if (!stdout || !stderr) {
-            return LIBLIUI_RESULT_PLATFORM;
-        }
-        out_result->exit_code = (*response)["exit_code"].get<std::int32_t>();
-        out_result->term_signal =
-            (*response)["term_signal"].get<std::int32_t>();
-        out_result->timed_out = (*response)["timed_out"].get<bool>();
-        out_result->truncated = (*response)["truncated"].get<bool>();
-        if (!allocate_text(*stdout, &out_result->stdout_text,
-                           &out_result->stdout_length) ||
-            !allocate_text(*stderr, &out_result->stderr_text,
-                           &out_result->stderr_length)) {
-            libliui_unix_run_result_destroy(out_result);
-            return LIBLIUI_RESULT_OUT_OF_MEMORY;
-        }
-        return LIBLIUI_RESULT_OK;
+        return apply_shell_result(*response, out_result);
     } catch (...) {
         libliui_unix_run_result_destroy(out_result);
         return LIBLIUI_RESULT_OUT_OF_MEMORY;

@@ -1,7 +1,8 @@
 # 景（jing）——实现愿望的窗口
 
-> 状态：首版垂直切片与 World/Agency 控制面已可运行。景不是 libliui 核心的
-> 一部分；它是建立在 `libliui_ui` 与可选 `libliui_unix` 之上的原生应用。
+> 状态：首版垂直切片、Light 三栏界面、会话恢复、实时 shell 流与 World/Agency
+> 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
+> 可选 `libliui_unix` 之上的原生应用。
 
 ## 1. 定位
 
@@ -53,10 +54,11 @@
 | `libliui_canvas_agency` | Canvas → World 投影 |
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
-| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
-| `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
-| `libliui_jing`（`examples/jing`） | 首版景窗口：愿望输入、对话、fake/HTTP 模型路径、shell 工具审批与执行 |
-| 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望节点、状态、审批节点、对话消息、命令与 action |
+| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行与逐段输出；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+| `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
+| `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 工具审批与流式执行 |
+| 景的会话存储 | `examples/jing/session_store.*`：追加式会话日志、会话元数据、Agent 历史恢复与会话列表 |
+| 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
 
 ### 计划新增
 
@@ -93,6 +95,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 当前首版状态：
 
 - `libliui_unix` 环境探测与 shell 执行已有 C ABI、C++ 封装、ABI 与测试；
+- `libliui_unix` 已提供逐段 stdout/stderr 流，`libliui-unixd` 通过
+  `shell.run.stream` 事件转发，景的右侧系统窗口实时显示；
 - `libliui_unix` 支持声明式能力描述：`capabilities/unix/*.json` 中的
   `LibreOffice`、`pandoc`、`ffmpeg`、`ripgrep`、`jq` 等按命令探测后写入
   环境提示词，也可通过 `LIBLIUI_UNIX_CAPABILITY_DIR` 添加额外描述；
@@ -106,11 +110,12 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
   `wish.submit` → 模型 tool call → `jing.approval` → `approval.allow` →
-  真实 shell 执行 → 结果回显；
+  真实 shell 执行 → 流式输出与结果回显 → 会话新建/恢复；
 - `jing.agency_remote` 在同样的闭环中额外启动 `libliui-unixd`，让景通过
   `--unix-socket` 在真实服务中执行 shell；
 - `unixd.protocol` 包含服务协议、`SO_PEERCRED` 认证、超时与客户端
-  `libliui_unix_client_*` 验证；
+  `libliui_unix_client_*`、`shell.run.stream` 验证；
+- `jing.sessions` 验证会话元数据、追加日志、Agent 历史与重新打开；
 - 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
   `DEEPSEEK_API_KEY`；
 - `libliui-unixd` 首版 UDS 服务已完成，协议和 `SO_PEERCRED` 认证有测试；
@@ -122,7 +127,7 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 后续阶段：
 
 1. 扩展景的 World 语义与 AT-SPI 覆盖；
-2. 通过 SSH/PAM 转发真实账号路径验证远程接入；
+2. 验证 SSH 密码登录路径与更多远程部署场景；
 3. 能力描述、插件、权限审批和运行审计；
 4. 需要时增加 PTY、桌面输入/屏幕捕获等原生能力。
 
@@ -191,8 +196,9 @@ export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
 ./build-jing/libliui_jing --agency /run/user/1000/jing.sock
 ```
 
-`--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny` 命令和
-`jing.wish` 的 `set_text` action；`--atspi` 可为同一 World 注册 AT-SPI 投影。
+`--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny`、
+`session.new`、`session.list`、`session.open` 命令和 `jing.wish` 的
+`set_text` action；`--atspi` 可为同一 World 注册 AT-SPI 投影。
 
 通过 `libliui-unixd` 执行系统能力：
 
@@ -220,3 +226,43 @@ tests/integration/ssh_unixd.sh build
 
 `--wish` 会在窗口启动后自动提交一个愿望；`--quit-after-ms` 用于限定运行时间。
 `--model NAME` 与 `--endpoint URL` 可覆盖环境变量。
+
+界面检查可以用窗口自身的公开捕获接口输出 PPM：
+
+```sh
+./build-jing/libliui_jing --screenshot /tmp/jing-ui.ppm --quit-after-ms 8000
+```
+
+## 10. 界面、会话与实时系统流
+
+![景的 Light 三栏界面](images/jing-ui-three-pane.png)
+
+上图来自 `--screenshot` 的窗口内容抓帧；标题栏等窗口装饰由服务端合成器绘制，
+不在 `Window::capture_next` 的内容帧内。示例会话使用本地测试数据。
+
+界面结构：
+
+- 默认使用 `ThemeKind::light`；
+- 窗口请求服务端装饰（`DecorationMode::server_side`），由合成器显示标题栏；
+- 左侧栏：景品牌、“新对话”按钮和会话列表；会话行显示标题、消息数量与时间，
+  当前会话高亮；
+- 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；
+- 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
+
+会话存储位于 `$JING_STATE_DIR`，未设置时依次使用
+`$XDG_STATE_HOME/libliui/jing` 或 `~/.local/state/libliui/jing`：
+
+```text
+sessions/<id>.meta.json    标题、创建/更新时间、条目数
+sessions/<id>.jsonl        追加式对话与系统事件
+sessions/<id>.agent.json   Agent 的 OpenAI-compatible 消息历史
+```
+
+- 当前会话的条目与 Agent 历史在内存中，切换会话时只读取一个会话文件；
+- 会话列表只读取小元数据文件，不加载所有历史；
+- 切换会话会把对应的 Agent 历史直接装回 Agent，因此后续模型请求可以继续；
+- 文件名时间戳、标题、消息和 Agent 历史都保存在本机，不依赖 DSH。
+
+外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
+`jing.session` 节点提供当前会话 id/标题。右侧系统消息以
+`jing.message.*` 的 `role=log` 节点投影，因此 Agent 也可以观察系统流。

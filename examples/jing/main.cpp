@@ -5,11 +5,13 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <exception>
 #include <expected>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -24,6 +26,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "agent.hpp"
+#include "session_store.hpp"
 #include "libliui/agency/agency.h"
 #include "libliui/agency_host/host.h"
 #include "libliui/core/application.hpp"
@@ -52,32 +55,88 @@ using libliui::ui::TextRole;
 using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
 
-constexpr float window_width = 980.0f;
-constexpr float window_height = 760.0f;
-constexpr float margin = 28.0f;
+using Entry = jing::Entry;
 
-Rect chat_rect() {
-    return Rect{margin, 112.0f, window_width - margin * 2.0f, 486.0f};
+constexpr float window_width = 1180.0f;
+constexpr float window_height = 760.0f;
+constexpr float outer_margin = 16.0f;
+constexpr float sidebar_width = 208.0f;
+constexpr float right_width = 336.0f;
+constexpr float column_gap = 12.0f;
+
+Rect sidebar_rect() {
+    return Rect{outer_margin, outer_margin, sidebar_width,
+                window_height - outer_margin * 2.0f};
+}
+
+Rect center_rect() {
+    const float width = window_width - outer_margin * 2.0f -
+                        sidebar_width - right_width -
+                        column_gap * 2.0f;
+    return Rect{outer_margin + sidebar_width + column_gap, outer_margin,
+                width, window_height - outer_margin * 2.0f};
+}
+
+Rect right_rect() {
+    const Rect center = center_rect();
+    return Rect{center.x + center.width + column_gap, outer_margin,
+                right_width, window_height - outer_margin * 2.0f};
+}
+
+Rect conversation_rect() {
+    const Rect center = center_rect();
+    return Rect{center.x + 16.0f, center.y + 70.0f, center.width - 32.0f,
+                center.height - 70.0f - 104.0f};
 }
 
 Rect input_panel_rect() {
-    return Rect{margin, 620.0f, window_width - margin * 2.0f, 112.0f};
+    const Rect center = center_rect();
+    return Rect{center.x + 16.0f,
+                center.y + center.height - 92.0f, center.width - 32.0f,
+                80.0f};
 }
 
 Rect input_field_rect() {
     const Rect panel = input_panel_rect();
-    return Rect{panel.x + 20.0f, panel.y + 20.0f, panel.width - 164.0f,
-                44.0f};
+    return Rect{panel.x + 16.0f, panel.y + 16.0f,
+                panel.width - 16.0f - 16.0f - 88.0f, 40.0f};
 }
 
 Rect send_button_rect() {
     const Rect panel = input_panel_rect();
-    return Rect{panel.x + panel.width - 124.0f, panel.y + 20.0f, 104.0f,
-                44.0f};
+    return Rect{panel.x + panel.width - 100.0f, panel.y + 16.0f, 84.0f,
+                40.0f};
+}
+
+Rect sidebar_new_chat_rect() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + 14.0f, sidebar.y + 80.0f,
+                sidebar.width - 28.0f, 38.0f};
+}
+
+Rect sidebar_session_viewport() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + 10.0f, sidebar.y + 164.0f,
+                sidebar.width - 20.0f, sidebar.height - 180.0f};
+}
+
+Rect sidebar_session_row_rect(std::size_t index, float scroll) {
+    const Rect viewport = sidebar_session_viewport();
+    return Rect{viewport.x, viewport.y +
+                                  static_cast<float>(index) * 62.0f -
+                                  scroll,
+                viewport.width, 56.0f};
+}
+
+Rect system_rect() {
+    const Rect panel = right_rect();
+    return Rect{panel.x + 14.0f, panel.y + 84.0f, panel.width - 28.0f,
+                panel.height - 100.0f};
 }
 
 Rect approval_panel_rect() {
-    return Rect{180.0f, 200.0f, 620.0f, 280.0f};
+    return Rect{(window_width - 620.0f) * 0.5f,
+                (window_height - 280.0f) * 0.5f, 620.0f, 280.0f};
 }
 
 Rect approval_allow_rect() {
@@ -136,6 +195,23 @@ std::string env_or(const char *name) {
     return value != nullptr ? std::string(value) : std::string();
 }
 
+std::string session_root() {
+    if (const char *value = std::getenv("JING_STATE_DIR")) {
+        if (*value != '\0') {
+            return value;
+        }
+    }
+    if (const char *value = std::getenv("XDG_STATE_HOME")) {
+        if (*value != '\0') {
+            return std::string(value) + "/libliui/jing";
+        }
+    }
+    if (!env_or("HOME").empty()) {
+        return env_or("HOME") + "/.local/state/libliui/jing";
+    }
+    return "/tmp/libliui-jing";
+}
+
 std::string environment_text() {
     const auto description =
         libliui::native::environment_description();
@@ -163,20 +239,6 @@ std::string build_system_prompt(const std::string &environment) {
     prompt += environment;
     return prompt;
 }
-
-struct Entry {
-    enum class Kind {
-        user,
-        assistant,
-        tool,
-        error,
-    };
-
-    Kind kind = Kind::assistant;
-    std::uint64_t id = 0;
-    std::string title;
-    std::string text;
-};
 
 struct QueuedEvent {
     enum class Kind {
@@ -239,6 +301,118 @@ struct DocumentBuilder {
     }
 };
 
+std::string session_time_label(std::int64_t milliseconds) {
+    if (milliseconds <= 0) {
+        return {};
+    }
+    const std::time_t time =
+        static_cast<std::time_t>(milliseconds / 1000);
+    std::tm local{};
+    if (::localtime_r(&time, &local) == nullptr) {
+        return {};
+    }
+    char buffer[32];
+    if (std::strftime(buffer, sizeof(buffer), "%m-%d %H:%M",
+                      &local) == 0) {
+        return {};
+    }
+    return buffer;
+}
+
+std::string first_glyph(std::string_view text) {
+    if (text.empty()) {
+        return "景";
+    }
+    const unsigned char first =
+        static_cast<unsigned char>(text.front());
+    std::size_t length = 1;
+    if ((first & 0xE0u) == 0xC0u) {
+        length = 2;
+    } else if ((first & 0xF0u) == 0xE0u) {
+        length = 3;
+    } else if ((first & 0xF8u) == 0xF0u) {
+        length = 4;
+    }
+    length = std::min(length, text.size());
+    return std::string(text.substr(0, length));
+}
+
+std::string ellipsize_utf8(std::string_view text,
+                           std::size_t max_codepoints) {
+    std::size_t count = 0;
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        if ((static_cast<unsigned char>(text[index]) & 0xC0u) !=
+            0x80u) {
+            if (count == max_codepoints) {
+                return std::string(text.substr(0, index)) + "…";
+            }
+            ++count;
+        }
+    }
+    return std::string(text);
+}
+
+void draw_entries_view(libliui::ui::Canvas &canvas,
+                       const std::vector<Entry> &entries,
+                       Entry::Channel channel, Rect viewport,
+                       std::string_view empty_text, float &scroll,
+                       bool &scroll_to_bottom) {
+    DocumentBuilder builder;
+    bool any = false;
+    for (const Entry &entry : entries) {
+        if (entry.channel != channel) {
+            continue;
+        }
+        any = true;
+        const ThemeColor title_color =
+            entry.kind == Entry::Kind::error
+                ? ThemeColor::danger
+                : (channel == Entry::Channel::system ||
+                   entry.kind == Entry::Kind::tool)
+                      ? ThemeColor::text_dim
+                      : ThemeColor::accent;
+        const ThemeColor text_color =
+            channel == Entry::Channel::system
+                ? ThemeColor::text
+                : ThemeColor::text;
+        builder.add(entry.title, TextRole::label, title_color, 12.0f,
+                    2.0f);
+        builder.add(entry.text, TextRole::body, text_color, 0.0f, 8.0f);
+    }
+    if (!any) {
+        builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
+    }
+    std::vector<libliui::ui::DocumentBlock> blocks;
+    const libliui::ui::DocumentDesc document = builder.make(blocks);
+    const auto layout =
+        libliui::ui::measure_document(canvas, document, viewport.width);
+    if (!layout) {
+        return;
+    }
+    const float height = std::max(1.0f, layout->height);
+    const float max_scroll = std::max(0.0f, height - viewport.height);
+    if (scroll_to_bottom) {
+        scroll = max_scroll;
+        scroll_to_bottom = false;
+    }
+    scroll = std::clamp(scroll, 0.0f, max_scroll);
+    libliui::ui::ScrollAreaDesc area;
+    area.content_width = viewport.width;
+    area.content_height = height;
+    area.offset_y = scroll;
+    area.width = viewport.width;
+    area.height = viewport.height;
+    area.content = [&](libliui::ui::Canvas &content_canvas,
+                       Rect content_rect) {
+        (void)libliui::ui::draw_document(
+            content_canvas,
+            Rect{content_rect.x, content_rect.y, content_rect.width,
+                 height},
+            document);
+    };
+    (void)libliui::ui::draw_scroll_area(canvas, viewport, area);
+}
+
 class App {
 public:
     App() = default;
@@ -249,6 +423,7 @@ public:
     libliui::core::Application *application = nullptr;
     libliui::core::Window *window = nullptr;
     std::unique_ptr<jing::Agent> agent;
+    std::unique_ptr<jing::SessionStore> session_store;
     std::string status;
     unsigned frame_count = 0;
 
@@ -267,6 +442,73 @@ public:
         }
         input_ = std::move(wish);
         send_wish();
+        return true;
+    }
+
+    bool new_conversation() {
+        if (busy_ || !session_store || !agent) {
+            status = busy_ ? "当前任务运行中，完成后再新建会话" : "会话存储不可用";
+            request_frame();
+            return false;
+        }
+        if (session_store->has_current() &&
+            session_store->entries().empty() &&
+            session_store->current_title() == "新对话") {
+            input_.clear();
+            conversation_scroll_ = 0.0f;
+            system_scroll_ = 0.0f;
+            status = "新对话";
+            request_frame();
+            return true;
+        }
+        if (worker_.joinable()) {
+            worker_.join();
+        }
+        persist_agent_history();
+        clear_published_messages();
+        if (!session_store->create_new()) {
+            status = "无法创建新会话";
+            request_frame();
+            return false;
+        }
+        (void)agent->set_history(nlohmann::json::array());
+        input_.clear();
+        approval_command_.reset();
+        conversation_scroll_ = 0.0f;
+        system_scroll_ = 0.0f;
+        sidebar_scroll_ = 0.0f;
+        status = "新对话";
+        request_frame();
+        return true;
+    }
+
+    bool open_conversation(std::string_view id) {
+        if (busy_ || !session_store || !agent) {
+            status = busy_ ? "当前任务运行中，完成后再切换会话" : "会话存储不可用";
+            request_frame();
+            return false;
+        }
+        if (id.empty() || id == session_store->current_id()) {
+            return false;
+        }
+        if (worker_.joinable()) {
+            worker_.join();
+        }
+        persist_agent_history();
+        if (!session_store->switch_to(id)) {
+            status = "无法打开会话";
+            request_frame();
+            return false;
+        }
+        (void)agent->set_history(session_store->agent_history());
+        clear_published_messages();
+        input_.clear();
+        approval_command_.reset();
+        conversation_scroll_ = 0.0f;
+        system_scroll_ = 0.0f;
+        sidebar_scroll_ = 0.0f;
+        status = "已打开会话";
+        request_frame();
         return true;
     }
 
@@ -361,6 +603,9 @@ public:
             "{\"type\":\"object\",\"properties\":{\"text\":"
             "{\"type\":\"string\"}},\"required\":[\"text\"]}";
         static constexpr char kNoArgs[] = "{}";
+        static constexpr char kIdArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"id\":"
+            "{\"type\":\"string\"}},\"required\":[\"id\"]}";
         const libliui_agency_command_desc commands[] = {
             libliui_agency_command_desc{
                 .struct_size =
@@ -378,6 +623,30 @@ public:
                 .description = "Allow the pending shell command",
                 .arguments_json = kNoArgs,
                 .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.new",
+                .description = "Create a new conversation session",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.list",
+                .description = "List conversation sessions and current id",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.open",
+                .description = "Open a prior conversation session",
+                .arguments_json = kIdArgs,
+                .example_json = "{\"id\":\"...\"}"},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -420,8 +689,9 @@ public:
         input_.clear();
         busy_ = true;
         status = "景正在思考…";
-        append_entry(Entry::Kind::user, "你", wish);
-        scroll_to_bottom_ = true;
+        append_entry(Entry::Channel::conversation, Entry::Kind::user,
+                     "你", wish);
+        conversation_scroll_to_bottom_ = true;
         request_frame();
         worker_ = std::thread([this, wish = std::move(wish)] {
             try {
@@ -466,6 +736,7 @@ public:
         if (worker_.joinable()) {
             worker_.join();
         }
+        persist_agent_history();
         if (host_ != nullptr) {
             libliui_agency_host_destroy(host_);
             host_ = nullptr;
@@ -486,14 +757,42 @@ public:
             }
             return;
         }
-        if (event.type == PointerEventType::scroll &&
-            contains(chat_rect(), event.x, event.y)) {
-            scroll_ += event.scroll_y * 48.0f;
+        if (event.type == PointerEventType::scroll) {
+            if (contains(sidebar_rect(), event.x, event.y)) {
+                sidebar_scroll_ += event.scroll_y * 36.0f;
+                sidebar_scroll_ = std::max(0.0f, sidebar_scroll_);
+            } else if (contains(conversation_rect(), event.x, event.y)) {
+                conversation_scroll_ += event.scroll_y * 48.0f;
+            } else if (contains(right_rect(), event.x, event.y)) {
+                system_scroll_ += event.scroll_y * 48.0f;
+            }
             request_frame();
             return;
         }
         if (event.type != PointerEventType::press ||
             event.button != PointerButton::left) {
+            return;
+        }
+        if (contains(sidebar_new_chat_rect(), event.x, event.y)) {
+            (void)new_conversation();
+            return;
+        }
+        if (contains(sidebar_session_viewport(), event.x, event.y) &&
+            session_store) {
+            const Rect viewport = sidebar_session_viewport();
+            const float local =
+                event.y - viewport.y + sidebar_scroll_;
+            if (local >= 0.0f) {
+                const std::size_t index =
+                    static_cast<std::size_t>(local / 62.0f);
+                const auto &sessions = session_store->sessions();
+                if (index < sessions.size() &&
+                    contains(sidebar_session_row_rect(
+                                 index, sidebar_scroll_),
+                             event.x, event.y)) {
+                    (void)open_conversation(sessions[index].id);
+                }
+            }
             return;
         }
         if (contains(send_button_rect(), event.x, event.y)) {
@@ -568,15 +867,120 @@ public:
         sync_world();
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                           ThemeColor::bg);
-        (void)canvas.fill_gradient({
-                                        0.0f, 0.0f, size->width, 148.0f},
+        (void)canvas.fill_gradient({0.0f, 0.0f, size->width, 190.0f},
                                     0.0f, ThemeColor::surface,
                                     ThemeColor::bg);
-        (void)canvas.draw_text(30.0f, 66.0f, "景", TextRole::display,
-                               ThemeColor::text);
-        (void)canvas.draw_text(30.0f, 94.0f, "实现愿望的窗口",
-                               TextRole::caption,
+        const Rect sidebar = sidebar_rect();
+        const Rect center = center_rect();
+        const Rect right = right_rect();
+        (void)canvas.fill(sidebar, 22.0f, ThemeColor::surface);
+        (void)canvas.stroke(sidebar, 22.0f, 1.0f, ThemeColor::border);
+        (void)canvas.fill(center, 22.0f, ThemeColor::surface);
+        (void)canvas.stroke(center, 22.0f, 1.0f, ThemeColor::border);
+        (void)canvas.fill(right, 22.0f, ThemeColor::surface);
+        (void)canvas.stroke(right, 22.0f, 1.0f, ThemeColor::border);
+
+        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 48.0f,
+                               "景", TextRole::display, ThemeColor::text);
+        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 70.0f,
+                               "实现愿望的窗口", TextRole::caption,
                                ThemeColor::text_dim);
+        libliui::ui::ButtonDesc new_chat;
+        new_chat.label = "＋ 新对话";
+        new_chat.kind = libliui::ui::ButtonKind::primary;
+        new_chat.state = busy_ ? libliui::ui::ButtonState::disabled
+                               : libliui::ui::ButtonState::none;
+        new_chat.height = 38.0f;
+        (void)libliui::ui::draw_button(canvas, sidebar_new_chat_rect(),
+                                       new_chat);
+        (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 146.0f,
+                               "会话", TextRole::label,
+                               ThemeColor::text_dim);
+
+        const std::vector<jing::SessionSummary> empty_sessions;
+        const auto &sessions = session_store ? session_store->sessions()
+                                             : empty_sessions;
+        const Rect session_view = sidebar_session_viewport();
+        const float session_content =
+            static_cast<float>(sessions.size()) * 62.0f;
+        const float max_sidebar_scroll =
+            std::max(0.0f, session_content - session_view.height + 8.0f);
+        sidebar_scroll_ =
+            std::clamp(sidebar_scroll_, 0.0f, max_sidebar_scroll);
+        (void)canvas.base().push_clip(session_view);
+        for (std::size_t index = 0; index < sessions.size(); ++index) {
+            const Rect row =
+                sidebar_session_row_rect(index, sidebar_scroll_);
+            if (row.y + row.height < session_view.y ||
+                row.y > session_view.y + session_view.height) {
+                continue;
+            }
+            const jing::SessionSummary &summary = sessions[index];
+            const bool selected =
+                session_store && summary.id == session_store->current_id();
+            if (selected) {
+                (void)canvas.fill(row, 12.0f, ThemeColor::elevated);
+                (void)canvas.stroke(row, 12.0f, 1.0f,
+                                    ThemeColor::accent);
+            }
+            const Rect icon{row.x + 10.0f, row.y + 13.0f, 30.0f, 30.0f};
+            (void)canvas.fill(icon, 15.0f, selected
+                                                 ? ThemeColor::accent
+                                                 : ThemeColor::fill);
+            const std::string glyph_text = first_glyph(summary.title);
+            libliui::ui::LabelDesc glyph;
+            glyph.text = glyph_text;
+            glyph.role = TextRole::label;
+            glyph.color = selected ? ThemeColor::on_accent
+                                   : ThemeColor::text_dim;
+            glyph.align = libliui::ui::LabelAlign::center;
+            (void)libliui::ui::draw_label(
+                canvas, {icon.x, icon.y + 4.0f, icon.width, 22.0f},
+                glyph);
+            const std::string summary_title = ellipsize_utf8(
+                summary.title.empty() ? "新对话" : summary.title, 9);
+            libliui::ui::LabelDesc title;
+            title.text = summary_title;
+            title.role = TextRole::label;
+            title.color = ThemeColor::text;
+            (void)libliui::ui::draw_label(
+                canvas,
+                {row.x + 50.0f, row.y + 7.0f, row.width - 60.0f, 22.0f},
+                title);
+            const std::string meta =
+                std::to_string(summary.entry_count) + " 条 · " +
+                session_time_label(summary.updated_at);
+            libliui::ui::LabelDesc detail;
+            detail.text = meta;
+            detail.role = TextRole::caption;
+            detail.color = ThemeColor::text_dim;
+            (void)libliui::ui::draw_label(
+                canvas,
+                {row.x + 50.0f, row.y + 30.0f, row.width - 60.0f, 18.0f},
+                detail);
+        }
+        (void)canvas.base().pop_clip();
+        if (sessions.empty()) {
+            (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 196.0f,
+                                   "还没有会话", TextRole::caption,
+                                   ThemeColor::text_dim);
+        }
+        (void)canvas.draw_text(sidebar.x + 18.0f,
+                               sidebar.y + sidebar.height - 20.0f,
+                               "会话记录保存在本机", TextRole::caption,
+                               ThemeColor::text_dim);
+
+        const std::string title =
+            session_store ? session_store->current_title() : "新对话";
+        libliui::ui::LabelDesc title_desc;
+        title_desc.text = title;
+        title_desc.role = TextRole::title;
+        title_desc.color = ThemeColor::text;
+        (void)libliui::ui::draw_label(
+            canvas,
+            {center.x + 20.0f, center.y + 22.0f, center.width - 280.0f,
+             32.0f},
+            title_desc);
         if (!status.empty()) {
             libliui::ui::LabelDesc status_desc;
             status_desc.text = status;
@@ -584,73 +988,22 @@ public:
             status_desc.color = ThemeColor::text_dim;
             status_desc.align = libliui::ui::LabelAlign::right;
             (void)libliui::ui::draw_label(
-                canvas, {380.0f, 50.0f, 572.0f, 24.0f}, status_desc);
+                canvas,
+                {center.x + center.width - 250.0f, center.y + 26.0f,
+                 230.0f, 24.0f},
+                status_desc);
         }
-
-        const Rect chat = chat_rect();
-        (void)canvas.fill(chat, 24.0f, ThemeColor::surface);
-        (void)canvas.stroke(chat, 24.0f, 1.0f, ThemeColor::border);
-
-        const Rect viewport{chat.x + 22.0f, chat.y + 18.0f,
-                            chat.width - 44.0f, chat.height - 36.0f};
-        DocumentBuilder builder;
-        if (entries_.empty()) {
-            builder.add("说出你的愿望，景会使用这台机器的原生工具完成它。",
-                        TextRole::body, ThemeColor::text_dim);
-        } else {
-            for (const Entry &entry : entries_) {
-                const ThemeColor title_color =
-                    entry.kind == Entry::Kind::error
-                        ? ThemeColor::danger
-                        : entry.kind == Entry::Kind::tool
-                              ? ThemeColor::text_dim
-                              : ThemeColor::accent;
-                const ThemeColor text_color =
-                    entry.kind == Entry::Kind::tool
-                        ? ThemeColor::text_dim
-                        : ThemeColor::text;
-                builder.add(entry.title, TextRole::label, title_color,
-                            12.0f, 2.0f);
-                builder.add(entry.text, TextRole::body, text_color,
-                            0.0f, 8.0f);
-            }
-        }
-        std::vector<libliui::ui::DocumentBlock> blocks;
-        const libliui::ui::DocumentDesc document = builder.make(blocks);
-        const auto layout =
-            libliui::ui::measure_document(canvas, document,
-                                          viewport.width);
-        if (layout) {
-            const float document_height =
-                std::max(1.0f, layout->height);
-            const float max_scroll =
-                std::max(0.0f, document_height - viewport.height);
-            if (scroll_to_bottom_) {
-                scroll_ = max_scroll;
-                scroll_to_bottom_ = false;
-            }
-            scroll_ = std::clamp(scroll_, 0.0f, max_scroll);
-            libliui::ui::ScrollAreaDesc scroll;
-            scroll.content_width = viewport.width;
-            scroll.content_height = document_height;
-            scroll.offset_y = scroll_;
-            scroll.width = viewport.width;
-            scroll.height = viewport.height;
-            scroll.content =
-                [&document, document_height](
-                    libliui::ui::Canvas &content_canvas,
-                    Rect content_rect) {
-                    (void)libliui::ui::draw_document(
-                        content_canvas,
-                        Rect{content_rect.x, content_rect.y,
-                             content_rect.width, document_height},
-                        document);
-                };
-            (void)libliui::ui::draw_scroll_area(canvas, viewport, scroll);
-        }
+        const std::vector<Entry> empty_entries;
+        const std::vector<Entry> &entries =
+            session_store ? session_store->entries() : empty_entries;
+        draw_entries_view(canvas, entries, Entry::Channel::conversation,
+                          conversation_rect(),
+                          "说出你的愿望，景会在这里推理并回答。",
+                          conversation_scroll_,
+                          conversation_scroll_to_bottom_);
 
         const Rect panel = input_panel_rect();
-        (void)canvas.fill(panel, 20.0f, ThemeColor::surface);
+        (void)canvas.fill(panel, 20.0f, ThemeColor::elevated);
         (void)canvas.stroke(panel, 20.0f, 1.0f, ThemeColor::border);
         libliui::ui::TextFieldDesc field;
         field.value = input_;
@@ -658,7 +1011,7 @@ public:
         field.state = input_focused_
                           ? libliui::ui::TextFieldState::focused
                           : libliui::ui::TextFieldState::none;
-        field.height = 44.0f;
+        field.height = 40.0f;
         (void)libliui::ui::draw_text_field(canvas, input_field_rect(),
                                             field);
         libliui::ui::ButtonDesc send;
@@ -667,11 +1020,31 @@ public:
         send.state = (busy_ || !has_non_space(input_))
                          ? libliui::ui::ButtonState::disabled
                          : libliui::ui::ButtonState::none;
-        send.height = 44.0f;
+        send.height = 40.0f;
         (void)libliui::ui::draw_button(canvas, send_button_rect(), send);
-        (void)canvas.draw_text(panel.x + 20.0f, panel.y + panel.height - 15.0f,
+        (void)canvas.draw_text(panel.x + 16.0f,
+                               panel.y + panel.height - 13.0f,
                                "Enter 发送 · 工具调用由你确认",
                                TextRole::caption, ThemeColor::text_dim);
+
+        (void)canvas.draw_text(right.x + 18.0f, right.y + 42.0f, "系统",
+                               TextRole::title, ThemeColor::text);
+        (void)canvas.draw_text(right.x + 18.0f, right.y + 62.0f,
+                               "控制 · shell I/O", TextRole::caption,
+                               ThemeColor::text_dim);
+        libliui::ui::LabelDesc live;
+        live.text = "实时";
+        live.role = TextRole::caption;
+        live.color = ThemeColor::accent;
+        live.align = libliui::ui::LabelAlign::right;
+        (void)libliui::ui::draw_label(
+            canvas,
+            {right.x + right.width - 80.0f, right.y + 24.0f, 60.0f, 20.0f},
+            live);
+        draw_entries_view(canvas, entries, Entry::Channel::system,
+                          system_rect(),
+                          "系统调用、shell 命令和输入输出会显示在这里。",
+                          system_scroll_, system_scroll_to_bottom_);
 
         if (approval_command_) {
             (void)canvas.base().fill_rect(
@@ -717,15 +1090,33 @@ public:
         }
     }
 
+
 private:
-    void append_entry(Entry::Kind kind, std::string title,
-                      std::string text) {
-        Entry entry;
-        entry.kind = kind;
-        entry.id = next_entry_id_++;
-        entry.title = std::move(title);
-        entry.text = std::move(text);
-        entries_.push_back(std::move(entry));
+    void append_entry(Entry::Channel channel, Entry::Kind kind,
+                      std::string title, std::string text) {
+        if (session_store) {
+            (void)session_store->append(channel, kind, std::move(title),
+                                        std::move(text));
+        }
+        world_dirty_ = true;
+    }
+
+    void persist_agent_history() {
+        if (session_store && agent && session_store->has_current()) {
+            if (session_store->set_agent_history(agent->history())) {
+                (void)session_store->save_agent_history();
+            }
+        }
+    }
+
+    void clear_published_messages() {
+        if (world_ != nullptr) {
+            for (const std::string &id : published_message_ids_) {
+                (void)libliui_agency_world_remove_node(world_, id.c_str());
+            }
+        }
+        published_message_ids_.clear();
+        published_entry_count_ = 0;
         world_dirty_ = true;
     }
 
@@ -783,6 +1174,44 @@ private:
                 app->sync_world();
                 result["resolved"] = true;
                 result["allowed"] = allow;
+            } else if (std::strcmp(name, "session.new") == 0) {
+                if (!app->new_conversation()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["id"] = app->session_store->current_id();
+                result["title"] = app->session_store->current_title();
+            } else if (std::strcmp(name, "session.list") == 0) {
+                if (!app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                nlohmann::json sessions = nlohmann::json::array();
+                for (const jing::SessionSummary &summary :
+                     app->session_store->sessions()) {
+                    nlohmann::json item = nlohmann::json::object();
+                    item["id"] = summary.id;
+                    item["title"] = summary.title;
+                    item["created_at"] = summary.created_at;
+                    item["updated_at"] = summary.updated_at;
+                    item["entry_count"] = summary.entry_count;
+                    sessions.push_back(std::move(item));
+                }
+                result["sessions"] = std::move(sessions);
+                result["current"] = app->session_store->current_id();
+            } else if (std::strcmp(name, "session.open") == 0) {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("id") ||
+                    !args["id"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (!app->open_conversation(
+                        args["id"].get<std::string>())) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["id"] = app->session_store->current_id();
+                result["title"] = app->session_store->current_title();
             } else {
                 return LIBLIUI_RESULT_UNSUPPORTED;
             }
@@ -911,12 +1340,32 @@ private:
         status_node.role = "label";
         status_node.name = "状态";
         status_node.value = status.c_str();
-        status_node.bounds[0] = 380.0;
-        status_node.bounds[1] = 40.0;
-        status_node.bounds[2] = 572.0;
-        status_node.bounds[3] = 28.0;
+        const Rect center_panel = center_rect();
+        status_node.bounds[0] = center_panel.x + center_panel.width - 250.0;
+        status_node.bounds[1] = center_panel.y + 26.0;
+        status_node.bounds[2] = 230.0;
+        status_node.bounds[3] = 24.0;
         status_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
         set_node(status_node);
+
+        libliui_agency_node_desc session_node{};
+        session_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(session_node));
+        session_node.id = "jing.session";
+        session_node.parent = "jing.window";
+        session_node.role = "label";
+        session_node.name = "当前会话";
+        session_node.description =
+            session_store ? session_store->current_id().c_str() : "";
+        session_node.value =
+            session_store ? session_store->current_title().c_str() : "新对话";
+        const Rect sidebar_panel = sidebar_rect();
+        session_node.bounds[0] = sidebar_panel.x;
+        session_node.bounds[1] = sidebar_panel.y + 80.0;
+        session_node.bounds[2] = sidebar_panel.width;
+        session_node.bounds[3] = 38.0;
+        session_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+        set_node(session_node);
 
         static const char *approval_actions[] = {"allow", "deny"};
         libliui_agency_node_desc approval_node{};
@@ -940,9 +1389,13 @@ private:
         }
         set_node(approval_node);
 
-        const Rect chat = chat_rect();
-        while (published_entry_count_ < entries_.size()) {
-            const Entry &entry = entries_[published_entry_count_++];
+        const Rect chat = conversation_rect();
+        const Rect system = system_rect();
+        const std::vector<Entry> empty_entries;
+        const std::vector<Entry> &entries =
+            session_store ? session_store->entries() : empty_entries;
+        while (published_entry_count_ < entries.size()) {
+            const Entry &entry = entries[published_entry_count_++];
             const std::string id =
                 "jing.message." + std::to_string(entry.id);
             libliui_agency_node_desc message{};
@@ -950,16 +1403,24 @@ private:
                 static_cast<std::uint32_t>(sizeof(message));
             message.id = id.c_str();
             message.parent = "jing.window";
-            message.role = "label";
+            message.role = entry.channel == Entry::Channel::system
+                               ? "log"
+                               : "label";
             message.name = entry.title.c_str();
-            message.description = "景的对话消息";
+            message.description =
+                entry.channel == Entry::Channel::system
+                    ? "景的系统调用或 shell 输出"
+                    : "景的对话消息";
             message.value = entry.text.c_str();
-            message.bounds[0] = chat.x;
-            message.bounds[1] = chat.y;
-            message.bounds[2] = chat.width;
-            message.bounds[3] = chat.height;
+            const Rect bounds =
+                entry.channel == Entry::Channel::system ? system : chat;
+            message.bounds[0] = bounds.x;
+            message.bounds[1] = bounds.y;
+            message.bounds[2] = bounds.width;
+            message.bounds[3] = bounds.height;
             message.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
             set_node(message);
+            published_message_ids_.push_back(id);
         }
     }
 
@@ -989,33 +1450,64 @@ private:
             const jing::AgentEvent &event = queued.agent;
             switch (event.kind) {
                 case jing::AgentEventKind::assistant_message:
-                    append_entry(Entry::Kind::assistant, "景",
+                    append_entry(Entry::Channel::conversation,
+                                 Entry::Kind::assistant, "景",
                                  event.text);
+                    conversation_scroll_to_bottom_ = true;
                     status = "待命";
                     break;
                 case jing::AgentEventKind::tool_call:
-                    append_entry(Entry::Kind::tool,
+                {
+                    std::string display = event.text;
+                    try {
+                        const nlohmann::json arguments =
+                            nlohmann::json::parse(event.text);
+                        if (arguments.is_object() &&
+                            arguments.contains("command") &&
+                            arguments["command"].is_string()) {
+                            display =
+                                arguments["command"].get<std::string>();
+                        }
+                    } catch (...) {
+                    }
+                    append_entry(Entry::Channel::system,
+                                 Entry::Kind::tool,
                                  event.title + " · 命令",
-                                 event.text);
+                                 display);
+                    system_scroll_to_bottom_ = true;
                     status = "等待工具结果";
                     break;
+                }
+                case jing::AgentEventKind::tool_output:
+                    append_entry(
+                        Entry::Channel::system,
+                        Entry::Kind::tool,
+                        event.title == "stderr" ? "shell · stderr"
+                                                : "shell · stdout",
+                        event.text);
+                    system_scroll_to_bottom_ = true;
+                    break;
                 case jing::AgentEventKind::tool_result:
-                    append_entry(Entry::Kind::tool,
+                    append_entry(Entry::Channel::system,
+                                 Entry::Kind::tool,
                                  event.title + " · 结果",
                                  event.text);
+                    system_scroll_to_bottom_ = true;
                     status = "景正在思考…";
                     break;
                 case jing::AgentEventKind::error:
-                    append_entry(Entry::Kind::error, "注意",
+                    append_entry(Entry::Channel::conversation,
+                                 Entry::Kind::error, "注意",
                                  event.text);
+                    conversation_scroll_to_bottom_ = true;
                     status = "出错";
                     break;
                 case jing::AgentEventKind::turn_finished:
                     busy_ = false;
                     status = "待命";
+                    persist_agent_history();
                     break;
             }
-            scroll_to_bottom_ = true;
         }
         request_frame();
     }
@@ -1044,12 +1536,14 @@ private:
         request_frame();
     }
 
-    std::vector<Entry> entries_;
     std::string input_;
     bool input_focused_ = false;
     bool busy_ = false;
-    float scroll_ = 0.0f;
-    bool scroll_to_bottom_ = false;
+    float conversation_scroll_ = 0.0f;
+    float system_scroll_ = 0.0f;
+    float sidebar_scroll_ = 0.0f;
+    bool conversation_scroll_to_bottom_ = false;
+    bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;
     std::thread worker_;
     std::jthread agency_pump_;
@@ -1057,7 +1551,7 @@ private:
     libliui_agency_host *host_ = nullptr;
     libliui_agency_world *world_ = nullptr;
     std::size_t published_entry_count_ = 0;
-    std::uint64_t next_entry_id_ = 1;
+    std::vector<std::string> published_message_ids_;
     bool world_dirty_ = true;
 
     std::mutex queue_mutex_;
@@ -1078,6 +1572,7 @@ int main(int argc, char **argv) {
     std::string endpoint;
     std::string agency_socket;
     std::string unix_socket;
+    std::string screenshot_path;
     bool atspi_requested = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
@@ -1116,12 +1611,16 @@ int main(int argc, char **argv) {
             unix_socket = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--screenshot" && i + 1 < argc) {
+            screenshot_path = std::string(argv[++i]);
+            continue;
+        }
         if (argument == "--help") {
             std::fprintf(stderr,
                          "usage: %s [--quit-after-ms N] [--wish TEXT] "
                          "[--model NAME] [--endpoint URL] "
                          "[--agency SOCKET] [--atspi] "
-                         "[--unix-socket PATH]\n",
+                         "[--unix-socket PATH] [--screenshot PATH]\n",
                          argv[0]);
             return 0;
         }
@@ -1181,7 +1680,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "application_create failed\n");
         return 1;
     }
-    auto theme = Theme::create(libliui::ui::ThemeKind::dark);
+    auto theme = Theme::create(libliui::ui::ThemeKind::light);
     if (!theme) {
         std::fprintf(stderr, "theme_create failed\n");
         return 1;
@@ -1189,6 +1688,20 @@ int main(int argc, char **argv) {
 
     App app;
     app.application = &*application;
+    auto store = jing::SessionStore::open(session_root());
+    if (!store) {
+        std::fprintf(stderr, "session store failed: %s\n",
+                     store.error().c_str());
+        return 1;
+    }
+    jing::SessionStore initial_store = std::move(*store);
+    if (!initial_store.sessions().empty()) {
+        (void)initial_store.switch_to(initial_store.sessions().front().id);
+    } else {
+        (void)initial_store.create_new();
+    }
+    app.session_store =
+        std::make_unique<jing::SessionStore>(std::move(initial_store));
     app.status = "模型 " + settings.model +
                  (settings.api_key.empty()
                       ? " · 未配置 JING_API_KEY"
@@ -1209,26 +1722,28 @@ int main(int argc, char **argv) {
             app.enqueue_agent(event);
         },
         [&unix_client](
-            std::string_view command, std::uint32_t timeout_ms)
+            std::string_view command, std::uint32_t timeout_ms,
+            jing::ShellStream stream)
             -> std::expected<libliui::native::RunResult,
                              std::string> {
             if (unix_client) {
-                auto result =
-                    unix_client->shell_run(command, timeout_ms);
+                auto result = unix_client->shell_run_stream(
+                    command, timeout_ms, std::move(stream));
                 if (!result) {
                     return std::unexpected(
                         std::string(result.error().message));
                 }
                 return std::move(*result);
             }
-            auto result =
-                libliui::native::shell_run(command, timeout_ms);
+            auto result = libliui::native::shell_run_stream(
+                command, timeout_ms, std::move(stream));
             if (!result) {
                 return std::unexpected(
                     std::string(result.error().message));
             }
             return std::move(*result);
         });
+    (void)app.agent->set_history(app.session_store->agent_history());
 
     std::optional<libliui::core::Window> window;
     libliui::core::Window::Callbacks callbacks{
@@ -1281,6 +1796,9 @@ int main(int argc, char **argv) {
     }
     window = std::move(*created);
     app.window = &*window;
+    (void)window->set_app_id("libliui-jing");
+    (void)window->set_decoration_mode(
+        libliui::core::DecorationMode::server_side);
     (void)window->set_min_size(static_cast<std::uint32_t>(window_width),
                                static_cast<std::uint32_t>(window_height));
     (void)window->request_frame();
@@ -1293,6 +1811,33 @@ int main(int argc, char **argv) {
     if (initial_wish) {
         app.set_input_text(*initial_wish);
         app.send_wish();
+    }
+    if (!screenshot_path.empty()) {
+        const auto requested = window->capture_next(
+            [&application, screenshot_path](
+                std::uint32_t width, std::uint32_t height,
+                std::span<const std::uint8_t> pixels) {
+                std::ofstream file(screenshot_path,
+                                   std::ios::binary |
+                                       std::ios::trunc);
+                if (file) {
+                    file << "P6\n" << width << ' ' << height
+                         << "\n255\n";
+                    for (std::size_t i = 0;
+                         i + 3 < pixels.size(); i += 4) {
+                        const char rgb[3] = {
+                            static_cast<char>(pixels[i + 2]),
+                            static_cast<char>(pixels[i + 1]),
+                            static_cast<char>(pixels[i])};
+                        file.write(rgb, 3);
+                    }
+                }
+                (void)application->stop();
+            });
+        if (!requested) {
+            std::fprintf(stderr, "window capture request failed\n");
+            return 1;
+        }
     }
 
     std::optional<std::jthread> quit_thread;

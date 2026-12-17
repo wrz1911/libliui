@@ -113,11 +113,15 @@ int main() {
           "agent requested approval for the shell command");
     check(agent.history().size() == 4, "agent history records tool loop");
     bool saw_tool_result = false;
+    bool saw_tool_output = false;
     bool saw_assistant = false;
     bool saw_finished = false;
     for (const auto &item : events) {
         saw_tool_result =
             saw_tool_result || item.kind == jing::AgentEventKind::tool_result;
+        saw_tool_output =
+            saw_tool_output ||
+            item.kind == jing::AgentEventKind::tool_output;
         saw_assistant =
             saw_assistant ||
             item.kind == jing::AgentEventKind::assistant_message;
@@ -126,6 +130,7 @@ int main() {
             item.kind == jing::AgentEventKind::turn_finished;
     }
     check(saw_tool_result, "agent emitted tool result");
+    check(saw_tool_output, "agent emitted live tool output");
     check(saw_assistant, "agent emitted assistant text");
     check(saw_finished, "agent emitted turn completion");
 

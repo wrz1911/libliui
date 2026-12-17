@@ -27,6 +27,7 @@ struct AgentSettings {
 enum class AgentEventKind {
     assistant_message,
     tool_call,
+    tool_output,
     tool_result,
     error,
     turn_finished,
@@ -42,9 +43,12 @@ using ApprovalFn = std::function<bool(std::string_view command)>;
 using EventFn = std::function<void(const AgentEvent &event)>;
 using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
     const nlohmann::json &request)>;
+using ShellStream = std::function<void(bool stderr,
+                                       std::string_view chunk)>;
 using ShellRunner =
     std::function<std::expected<libliui::native::RunResult, std::string>(
-        std::string_view command, std::uint32_t timeout_ms)>;
+        std::string_view command, std::uint32_t timeout_ms,
+        ShellStream stream)>;
 
 /*
  * OpenAI-compatible chat-completions request. The caller owns endpoint/model/
@@ -74,6 +78,13 @@ public:
     }
     [[nodiscard]] const nlohmann::json &history() const noexcept {
         return history_;
+    }
+    bool set_history(const nlohmann::json &history) {
+        if (!history.is_array()) {
+            return false;
+        }
+        history_ = history;
+        return true;
     }
 
 private:

@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -53,6 +54,7 @@ def main() -> int:
     if not os.environ.get("WAYLAND_DISPLAY"):
         print("SKIP: no Wayland session")
         return 0
+    state = tempfile.TemporaryDirectory(prefix="libliui-jing-smoke-")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -62,6 +64,7 @@ def main() -> int:
             "JING_ENDPOINT": f"http://127.0.0.1:{server.server_port}/chat/completions",
             "JING_API_KEY": "test-key",
             "JING_MODEL": "fake-model",
+            "JING_STATE_DIR": state.name,
         }
     )
     try:
@@ -83,6 +86,7 @@ def main() -> int:
     finally:
         server.shutdown()
         server.server_close()
+        state.cleanup()
     if completed.returncode != 0:
         print(completed.stderr, file=sys.stderr)
         print(f"Jing exited with {completed.returncode}", file=sys.stderr)

@@ -45,6 +45,28 @@ typedef struct libliui_unix_run_result {
     uint32_t stderr_length;
 } libliui_unix_run_result;
 
+typedef enum libliui_unix_stream_kind {
+    LIBLIUI_UNIX_STREAM_STDOUT = 0,
+    LIBLIUI_UNIX_STREAM_STDERR = 1
+} libliui_unix_stream_kind;
+
+/*
+ * Shell output callback. The data is borrowed for the duration of the call,
+ * is not NUL-terminated, and may contain bytes in arbitrary chunks. The
+ * callback runs on the thread that called shell_run_stream; it must not
+ * block for long or destroy the result.
+ */
+typedef void (LIBLIUI_CALL *libliui_unix_shell_stream_fn)(
+    void *userdata, libliui_unix_stream_kind stream, const char *data,
+    uint32_t length);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_shell_run_stream(const char *command, uint32_t command_length,
+                              uint32_t timeout_ms,
+                              libliui_unix_shell_stream_fn callback,
+                              void *userdata,
+                              libliui_unix_run_result *out_result);
+
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_shell_run(const char *command, uint32_t command_length,
                        uint32_t timeout_ms,
@@ -77,6 +99,15 @@ libliui_unix_client_shell_run(libliui_unix_client *client,
                               uint32_t command_length,
                               uint32_t timeout_ms,
                               libliui_unix_run_result *out_result);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_shell_run_stream(libliui_unix_client *client,
+                                     const char *command,
+                                     uint32_t command_length,
+                                     uint32_t timeout_ms,
+                                     libliui_unix_shell_stream_fn callback,
+                                     void *userdata,
+                                     libliui_unix_run_result *out_result);
 
 #ifdef __cplusplus
 }

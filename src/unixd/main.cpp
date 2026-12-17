@@ -153,7 +153,48 @@ std::string_view output_view(const char *text, std::uint32_t length) {
                            : std::string_view();
 }
 
-bool handle_shell(int fd, const nlohmann::json &request) {
+bool send_shell_result(int fd, libliui_unix_run_result &result) {
+    nlohmann::json response;
+    response["ok"] = true;
+    nlohmann::json value;
+    value["exit_code"] = result.exit_code;
+    value["term_signal"] = result.term_signal;
+    value["timed_out"] = result.timed_out;
+    value["truncated"] = result.truncated;
+    value["stdout_base64"] = base64_encode(
+        output_view(result.stdout_text, result.stdout_length));
+    value["stderr_base64"] = base64_encode(
+        output_view(result.stderr_text, result.stderr_length));
+    response["result"] = std::move(value);
+    libliui_unix_run_result_destroy(&result);
+    return send_line(fd, response);
+}
+
+struct ShellStreamContext {
+    int fd = -1;
+    bool ok = true;
+};
+
+void LIBLIUI_CALL send_shell_stream_chunk(
+    void *userdata, libliui_unix_stream_kind stream,
+    const char *data, uint32_t length) {
+    auto *context = static_cast<ShellStreamContext *>(userdata);
+    if (context == nullptr || !context->ok || data == nullptr ||
+        length == 0) {
+        return;
+    }
+    nlohmann::json event;
+    event["event"] = "shell.output";
+    event["stream"] =
+        stream == LIBLIUI_UNIX_STREAM_STDERR ? "stderr" : "stdout";
+    event["data_base64"] = base64_encode(
+        std::string_view(data, static_cast<std::size_t>(length)));
+    if (!send_line(context->fd, event)) {
+        context->ok = false;
+    }
+}
+
+bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
     if (!request.contains("command") ||
         !request["command"].is_string()) {
         return send_error(fd, "shell.run requires a string command",
@@ -182,26 +223,27 @@ bool handle_shell(int fd, const nlohmann::json &request) {
     }
     libliui_unix_run_result result{};
     result.struct_size = sizeof(result);
-    const libliui_result code = libliui_unix_shell_run(
-        command.data(), static_cast<std::uint32_t>(command.size()),
-        timeout_ms, &result);
+    ShellStreamContext context;
+    context.fd = fd;
+    const libliui_result code =
+        stream
+            ? libliui_unix_shell_run_stream(
+                  command.data(),
+                  static_cast<std::uint32_t>(command.size()),
+                  timeout_ms, &send_shell_stream_chunk, &context,
+                  &result)
+            : libliui_unix_shell_run(
+                  command.data(),
+                  static_cast<std::uint32_t>(command.size()),
+                  timeout_ms, &result);
     if (code != LIBLIUI_RESULT_OK) {
         return send_error(fd, libliui_unix_result_message(code), code);
     }
-    nlohmann::json response;
-    response["ok"] = true;
-    nlohmann::json value;
-    value["exit_code"] = result.exit_code;
-    value["term_signal"] = result.term_signal;
-    value["timed_out"] = result.timed_out;
-    value["truncated"] = result.truncated;
-    value["stdout_base64"] = base64_encode(
-        output_view(result.stdout_text, result.stdout_length));
-    value["stderr_base64"] = base64_encode(
-        output_view(result.stderr_text, result.stderr_length));
-    response["result"] = std::move(value);
-    libliui_unix_run_result_destroy(&result);
-    return send_line(fd, response);
+    if (stream && !context.ok) {
+        libliui_unix_run_result_destroy(&result);
+        return false;
+    }
+    return send_shell_result(fd, result);
 }
 
 bool handle_environment(int fd) {
@@ -238,7 +280,8 @@ bool handle_hello(int fd, const nlohmann::json &request) {
     value["uid"] = static_cast<std::int64_t>(::geteuid());
     value["pid"] = static_cast<std::int64_t>(::getpid());
     value["capabilities"] =
-        nlohmann::json::array({"environment", "shell.run"});
+        nlohmann::json::array(
+            {"environment", "shell.run", "shell.run.stream"});
     response["result"] = std::move(value);
     return send_line(fd, response);
 }
@@ -257,7 +300,10 @@ bool handle_request(int fd, const nlohmann::json &request) {
         return handle_environment(fd);
     }
     if (op == "shell.run") {
-        return handle_shell(fd, request);
+        return handle_shell(fd, request, false);
+    }
+    if (op == "shell.run.stream") {
+        return handle_shell(fd, request, true);
     }
     return send_error(fd, "unsupported operation",
                       LIBLIUI_RESULT_UNSUPPORTED);

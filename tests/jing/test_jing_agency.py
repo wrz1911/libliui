@@ -146,7 +146,7 @@ def main() -> int:
         socket_path = os.path.join(directory, "jing.sock")
         daemon_socket = os.path.join(directory, "unixd.sock")
         output_path = Path(directory) / "tool-result"
-        command = f"printf e2e-ok > {output_path}"
+        command = f"printf e2e-ok; printf e2e-ok > {output_path}"
         model = ModelServer(command)
         environment = os.environ.copy()
         environment.update(
@@ -154,6 +154,7 @@ def main() -> int:
                 "JING_ENDPOINT": model.endpoint,
                 "JING_API_KEY": "test-key",
                 "JING_MODEL": "fake-model",
+                "JING_STATE_DIR": os.path.join(directory, "state"),
             }
         )
         daemon = None
@@ -287,6 +288,17 @@ def main() -> int:
                 agent.snapshot,
                 lambda value: any(
                     str(node.get("id", "")).startswith("jing.message.")
+                    and node.get("name") == "shell · stdout"
+                    and node.get("value") == "e2e-ok"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "streamed shell stdout",
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    str(node.get("id", "")).startswith("jing.message.")
                     and node.get("value") == "愿望已经执行。"
                     for node in value
                 ),
@@ -303,6 +315,48 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     return 1
+
+            sessions_response = agent.call("command", {"name": "session.list"})
+            session_data = sessions_response["result"]["result"]
+            original_session = session_data["current"]
+            if not original_session or len(session_data["sessions"]) < 1:
+                print(
+                    f"session list missing current session: {sessions_response}",
+                    file=sys.stderr,
+                )
+                return 1
+            new_session = agent.call("command", {"name": "session.new"})
+            new_id = new_session["result"]["result"]["id"]
+            if not new_id or new_id == original_session:
+                print(f"session.new failed: {new_session}", file=sys.stderr)
+                return 1
+            opened = agent.call(
+                "command",
+                {"name": "session.open", "args": {"id": original_session}},
+            )
+            if opened["result"]["result"].get("id") != original_session:
+                print(f"session.open failed: {opened}", file=sys.stderr)
+                return 1
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.session"
+                    and node.get("description") == original_session
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "session reopen",
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    str(node.get("id", "")).startswith("jing.message.")
+                    and node.get("value") == "外部提愿"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "session history restored",
+            )
         finally:
             if agent is not None:
                 agent.close()

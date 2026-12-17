@@ -29,6 +29,22 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "shell failed\n");
         return 1;
     }
+    std::string streamed;
+    const auto streamed_shell = client->shell_run_stream(
+        "printf client-stream; printf client-err >&2", 5000,
+        [&](bool stderr, std::string_view chunk) {
+            if (stderr) {
+                streamed.append("E:");
+            }
+            streamed.append(chunk);
+        });
+    if (!streamed_shell || streamed_shell->exit_code != 0 ||
+        streamed.find("client-stream") == std::string::npos ||
+        streamed.find("E:client-err") == std::string::npos) {
+        std::fprintf(stderr, "streaming shell failed: %s\n",
+                     streamed.c_str());
+        return 1;
+    }
     const auto timeout = client->shell_run("sleep 2", 100);
     if (!timeout || !timeout->timed_out) {
         std::fprintf(stderr, "timeout failed\n");

@@ -39,6 +39,26 @@ def call(sock: socket.socket, request: dict) -> dict:
     return response
 
 
+def call_stream(sock: socket.socket, request: dict) -> tuple[list[dict], dict]:
+    sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+    stream = sock.makefile("r", encoding="utf-8", newline="\n")
+    events: list[dict] = []
+    try:
+        while True:
+            line = stream.readline()
+            if not line:
+                raise RuntimeError("unixd connection closed during stream")
+            response = json.loads(line)
+            if "event" in response:
+                events.append(response)
+                continue
+            if not response.get("ok"):
+                raise RuntimeError(f"unixd stream error: {response}")
+            return events, response
+    finally:
+        stream.close()
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3):
         print(
@@ -93,6 +113,36 @@ def main() -> int:
             stdout = base64.b64decode(shell["stdout_base64"]).decode("utf-8")
             if stdout != "daemon-ok" or shell.get("exit_code") != 0:
                 print(f"shell result wrong: {shell}", file=sys.stderr)
+                return 1
+
+            events, streamed = call_stream(
+                sock,
+                {
+                    "op": "shell.run.stream",
+                    "command": "printf stream-ok; printf stream-err >&2",
+                    "timeout_ms": 5000,
+                },
+            )
+            pieces = {"stdout": "", "stderr": ""}
+            for event in events:
+                if event.get("event") != "shell.output":
+                    print(f"unexpected event: {event}", file=sys.stderr)
+                    return 1
+                stream_name = event.get("stream")
+                if stream_name not in pieces:
+                    print(f"bad stream name: {event}", file=sys.stderr)
+                    return 1
+                pieces[stream_name] += base64.b64decode(
+                    event["data_base64"]
+                ).decode("utf-8")
+            if (
+                streamed["result"].get("exit_code") != 0
+                or pieces != {"stdout": "stream-ok", "stderr": "stream-err"}
+            ):
+                print(
+                    f"stream result wrong: {events} {streamed}",
+                    file=sys.stderr,
+                )
                 return 1
 
             timed = call(

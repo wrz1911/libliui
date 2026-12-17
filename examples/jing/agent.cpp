@@ -162,11 +162,18 @@ std::string Agent::run_shell_tool(std::string_view arguments) {
         return "操作已取消。";
     }
     std::expected<libliui::native::RunResult, std::string> result;
+    const auto stream = [this](bool stderr, std::string_view chunk) {
+        if (cancelled_.load() || chunk.empty()) {
+            return;
+        }
+        emit(AgentEventKind::tool_output,
+             stderr ? "stderr" : "stdout", std::string(chunk));
+    };
     if (shell_) {
-        result = shell_(command, settings_.shell_timeout_ms);
+        result = shell_(command, settings_.shell_timeout_ms, stream);
     } else {
-        auto local =
-            libliui::native::shell_run(command, settings_.shell_timeout_ms);
+        auto local = libliui::native::shell_run_stream(
+            command, settings_.shell_timeout_ms, stream);
         if (!local) {
             result = std::unexpected(
                 std::string(local.error().message));

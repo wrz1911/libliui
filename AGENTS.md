@@ -47,7 +47,10 @@
   转发；景已可用 `--unix-socket` 切换到服务端能力；SSH 密钥登录下的
   `UsePAM yes` 会话已由临时 sshd 集成脚本验证（密码登录仍未验证）；真实
   模型验证仍在建设。`libliui_unix` 已有声明式能力描述，系统工具按 PATH
-  探测后进入提示词。
+  探测后进入提示词；景现在是默认 Light 三栏界面（会话栏/推理对话/实时系统
+  I/O），会话使用追加日志与 Agent 历史恢复，`examples/jing/session_store.*`；
+  右侧 shell 流来自 `libliui_unix_shell_run_stream` 与
+  `shell.run.stream`。
   计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。

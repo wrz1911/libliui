@@ -1860,7 +1860,8 @@ if(LIBLIUI_BUILD_JING)
 
     add_executable(libliui_jing
         examples/jing/main.cpp
-        examples/jing/agent.cpp)
+        examples/jing/agent.cpp
+        examples/jing/session_store.cpp)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net
@@ -1868,6 +1869,16 @@ if(LIBLIUI_BUILD_JING)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)
+
+    add_executable(libliui_jing_session_test
+        tests/jing/session_store_test.cpp
+        examples/jing/session_store.cpp)
+    target_include_directories(libliui_jing_session_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_session_test PRIVATE
+        nlohmann_json::nlohmann_json Threads::Threads)
+    add_test(NAME jing.sessions COMMAND libliui_jing_session_test)
+    set_tests_properties(jing.sessions PROPERTIES TIMEOUT 20)
 endif()
 
 if(LIBLIUI_BUILD_UNIXD)

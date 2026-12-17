@@ -448,7 +448,9 @@ void kill_process_group(pid_t pid, int signal) {
     }
 }
 
-CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms) {
+CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
+                         libliui_unix_shell_stream_fn callback = nullptr,
+                         void *userdata = nullptr) {
     CommandOutcome outcome;
     outcome.value.struct_size = sizeof(outcome.value);
     outcome.value.exit_code = -1;
@@ -617,7 +619,8 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms) {
         if (poll_result < 0 && errno != EINTR) {
             break;
         }
-        const auto drain = [&](Fd &fd, bool &open, Capture &capture) {
+        const auto drain = [&](Fd &fd, bool &open, Capture &capture,
+                               libliui_unix_stream_kind stream) {
             if (!open) {
                 return;
             }
@@ -628,6 +631,11 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms) {
                 if (count_read > 0) {
                     append_capture(capture, buffer.data(),
                                    static_cast<std::size_t>(count_read));
+                    if (callback != nullptr) {
+                        callback(userdata, stream, buffer.data(),
+                                 static_cast<std::uint32_t>(
+                                     count_read));
+                    }
                 } else if (count_read == 0) {
                     close_if_open(fd);
                     open = false;
@@ -644,13 +652,15 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms) {
             }
         };
         if (out_open && poll_fds[0].revents != 0) {
-            drain(out_read, out_open, stdout_capture);
+            drain(out_read, out_open, stdout_capture,
+                  LIBLIUI_UNIX_STREAM_STDOUT);
         }
         if (err_open) {
             const pollfd &entry =
                 count == 2 ? poll_fds[1] : poll_fds[0];
             if (entry.revents != 0) {
-                drain(err_read, err_open, stderr_capture);
+                drain(err_read, err_open, stderr_capture,
+                      LIBLIUI_UNIX_STREAM_STDERR);
             }
         }
     }
@@ -689,6 +699,53 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms) {
     outcome.value.stdout_length = stdout_length;
     outcome.value.stderr_length = stderr_length;
     return outcome;
+}
+
+libliui_result run_shell_result(const char *command,
+                                uint32_t command_length,
+                                uint32_t timeout_ms,
+                                libliui_unix_shell_stream_fn callback,
+                                void *userdata,
+                                libliui_unix_run_result *out_result) {
+    if (out_result == nullptr ||
+        out_result->struct_size < sizeof(*out_result) ||
+        !valid_text(command, command_length)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_result->exit_code = -1;
+    out_result->term_signal = 0;
+    out_result->timed_out = false;
+    out_result->truncated = false;
+    out_result->stdout_text = nullptr;
+    out_result->stdout_length = 0;
+    out_result->stderr_text = nullptr;
+    out_result->stderr_length = 0;
+    if (command == nullptr) {
+        command = "";
+    }
+    try {
+        CommandOutcome outcome =
+            run_shell(std::string_view(command, command_length),
+                      timeout_ms, callback, userdata);
+        if (outcome.result != LIBLIUI_RESULT_OK) {
+            return outcome.result;
+        }
+        out_result->exit_code = outcome.value.exit_code;
+        out_result->term_signal = outcome.value.term_signal;
+        out_result->timed_out = outcome.value.timed_out;
+        out_result->truncated = outcome.value.truncated;
+        out_result->stdout_text = outcome.value.stdout_text;
+        out_result->stdout_length = outcome.value.stdout_length;
+        out_result->stderr_text = outcome.value.stderr_text;
+        out_result->stderr_length = outcome.value.stderr_length;
+        const std::uint32_t struct_size = out_result->struct_size;
+        outcome.value.stdout_text = nullptr;
+        outcome.value.stderr_text = nullptr;
+        out_result->struct_size = struct_size;
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
 }
 
 } // namespace
@@ -744,45 +801,19 @@ extern "C" libliui_result
 libliui_unix_shell_run(const char *command, uint32_t command_length,
                        uint32_t timeout_ms,
                        libliui_unix_run_result *out_result) {
-    if (out_result == nullptr ||
-        out_result->struct_size < sizeof(*out_result) ||
-        !valid_text(command, command_length)) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    out_result->exit_code = -1;
-    out_result->term_signal = 0;
-    out_result->timed_out = false;
-    out_result->truncated = false;
-    out_result->stdout_text = nullptr;
-    out_result->stdout_length = 0;
-    out_result->stderr_text = nullptr;
-    out_result->stderr_length = 0;
-    if (command == nullptr) {
-        command = "";
-    }
-    try {
-        CommandOutcome outcome =
-            run_shell(std::string_view(command, command_length),
-                      timeout_ms);
-        if (outcome.result != LIBLIUI_RESULT_OK) {
-            return outcome.result;
-        }
-        out_result->exit_code = outcome.value.exit_code;
-        out_result->term_signal = outcome.value.term_signal;
-        out_result->timed_out = outcome.value.timed_out;
-        out_result->truncated = outcome.value.truncated;
-        out_result->stdout_text = outcome.value.stdout_text;
-        out_result->stdout_length = outcome.value.stdout_length;
-        out_result->stderr_text = outcome.value.stderr_text;
-        out_result->stderr_length = outcome.value.stderr_length;
-        const std::uint32_t struct_size = out_result->struct_size;
-        outcome.value.stdout_text = nullptr;
-        outcome.value.stderr_text = nullptr;
-        out_result->struct_size = struct_size;
-        return LIBLIUI_RESULT_OK;
-    } catch (...) {
-        return LIBLIUI_RESULT_OUT_OF_MEMORY;
-    }
+    return run_shell_result(command, command_length, timeout_ms, nullptr,
+                            nullptr, out_result);
+}
+
+extern "C" libliui_result
+libliui_unix_shell_run_stream(const char *command,
+                              uint32_t command_length,
+                              uint32_t timeout_ms,
+                              libliui_unix_shell_stream_fn callback,
+                              void *userdata,
+                              libliui_unix_run_result *out_result) {
+    return run_shell_result(command, command_length, timeout_ms, callback,
+                            userdata, out_result);
 }
 
 extern "C" void

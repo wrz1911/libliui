@@ -44,6 +44,7 @@ unit 文件见
 {"op":"hello","protocol":"libliui-unix/0.1"}
 {"op":"environment"}
 {"op":"shell.run","command":"printf hello","timeout_ms":30000}
+{"op":"shell.run.stream","command":"printf hello","timeout_ms":30000}
 ```
 
 响应始终为一行 JSON。成功时：
@@ -62,6 +63,18 @@ unit 文件见
 模型提示词用的环境文本；`shell.run` 直接调用 `libliui_unix_shell_run`，
 `stdout`/`stderr` 用 base64 传回，避免 shell 输出中的任意字节破坏 JSON。
 `timeout_ms` 为 0 时使用库默认值。
+
+`shell.run.stream` 调用 `libliui_unix_shell_run_stream`：先返回若干事件行，
+最后返回与 `shell.run` 相同的最终结果。事件行不是请求响应，读取方必须继续
+读到最终 `ok` 行：
+
+```json
+{"event":"shell.output","stream":"stdout","data_base64":"..."}
+{"ok":true,"result":{"exit_code":0,"term_signal":0,"timed_out":false,"truncated":false,"stdout_base64":"...","stderr_base64":"..."}}
+```
+
+事件块边界由底层 `read` 决定，可能拆分 UTF-8 或一行文本；客户端必须按字节
+累积。`shell.run` 保持非流式兼容，`hello` 的 `capabilities` 同时列出两者。
 
 协议面向本机 UDS；它不是直接暴露到局域网的认证协议。
 
@@ -119,8 +132,23 @@ libliui_unix_client_shell_run(client, command, command_length, timeout_ms,
 ```
 
 C++ 使用 `libliui::native::ServiceClient::connect(path)`，随后调用
-`environment()` 和 `shell_run()`。景的 `--unix-socket PATH` 正是使用这个
-客户端；没有该参数时仍走进程内 `libliui_unix` 的本地 provider。
+`environment()`、`shell_run()` 或 `shell_run_stream()`。景的
+`--unix-socket PATH` 正是使用这个客户端；没有该参数时仍走进程内
+`libliui_unix` 的本地 provider。
+
+流式入口：
+
+```c
+libliui_unix_shell_run_stream(command, command_length, timeout_ms,
+                              callback, userdata, &result);
+libliui_unix_client_shell_run_stream(client, command, command_length,
+                                     timeout_ms, callback, userdata,
+                                     &result);
+```
+
+回调中的 `data` 只在调用期间有效，可能不是合法 UTF-8。C++ 封装为
+`libliui::native::StreamCallback`，景的 Agent 把每个 chunk 作为系统面板
+事件送到 UI 线程。
 
 ## 安全边界
 
@@ -137,7 +165,8 @@ C++ 使用 `libliui::native::ServiceClient::connect(path)`，随后调用
 
 - socket 创建与 0600 权限；
 - `hello`、`environment`、`shell.run`；
-- shell 真实输出、退出码与超时；
+- `shell.run.stream` 的事件行与最终结果；
+- shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - 非法 JSON、缺少 `op`、字段错误；
 - 同一用户第二个连接；
 - 服务停止和 socket 清理。
@@ -146,8 +175,8 @@ C++ 使用 `libliui::native::ServiceClient::connect(path)`，随后调用
 部署约定，而不是本服务内的密码实现。
 
 `jing.agency_remote` 另行验证景从 `--unix-socket` 调用服务端、服务端再调用
-真实 shell 的完整路径；它仍使用本地 UDS 和假模型，不是对真实 SSH 登录的
-替代品。
+真实 shell 的完整路径，并检查右侧系统流节点；它仍使用本地 UDS 和假模型，
+不是对真实 SSH 登录的替代品。
 
 SSH/PAM 路径的真实传输验收（不改系统 sshd 配置）：
 

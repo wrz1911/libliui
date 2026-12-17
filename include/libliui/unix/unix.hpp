@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -31,6 +32,9 @@ struct RunResult {
     std::string stderr_text;
 };
 
+using StreamCallback = std::function<void(bool stderr,
+                                          std::string_view chunk)>;
+
 namespace detail {
 
 struct ResultOwner {
@@ -41,6 +45,33 @@ struct ResultOwner {
     ResultOwner &operator=(const ResultOwner &) = delete;
     ~ResultOwner() { libliui_unix_run_result_destroy(&value); }
 };
+
+inline RunResult take_result(libliui_unix_run_result &value) {
+    RunResult output;
+    output.exit_code = value.exit_code;
+    output.term_signal = value.term_signal;
+    output.timed_out = value.timed_out;
+    output.truncated = value.truncated;
+    if (value.stdout_text != nullptr && value.stdout_length != 0) {
+        output.stdout_text.assign(value.stdout_text,
+                                  value.stdout_length);
+    }
+    if (value.stderr_text != nullptr && value.stderr_length != 0) {
+        output.stderr_text.assign(value.stderr_text,
+                                  value.stderr_length);
+    }
+    return output;
+}
+
+inline void call_stream_callback(StreamCallback &callback,
+                                 libliui_unix_stream_kind stream,
+                                 const char *data, std::uint32_t length) {
+    if (!callback || data == nullptr || length == 0) {
+        return;
+    }
+    callback(stream == LIBLIUI_UNIX_STREAM_STDERR,
+             std::string_view(data, length));
+}
 
 } // namespace detail
 
@@ -74,22 +105,31 @@ shell_run(std::string_view command, std::uint32_t timeout_ms = 30000) {
     if (result != LIBLIUI_RESULT_OK) {
         return std::unexpected(make_error(result));
     }
-    RunResult output;
-    output.exit_code = owner.value.exit_code;
-    output.term_signal = owner.value.term_signal;
-    output.timed_out = owner.value.timed_out;
-    output.truncated = owner.value.truncated;
-    if (owner.value.stdout_text != nullptr &&
-        owner.value.stdout_length != 0) {
-        output.stdout_text.assign(owner.value.stdout_text,
-                                  owner.value.stdout_length);
+    return detail::take_result(owner.value);
+}
+
+[[nodiscard]] inline std::expected<RunResult, Error>
+shell_run_stream(std::string_view command, std::uint32_t timeout_ms,
+                 StreamCallback callback) {
+    if (command.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
     }
-    if (owner.value.stderr_text != nullptr &&
-        owner.value.stderr_length != 0) {
-        output.stderr_text.assign(owner.value.stderr_text,
-                                  owner.value.stderr_length);
+    detail::ResultOwner owner;
+    const auto trampoline =
+        +[](void *userdata, libliui_unix_stream_kind stream,
+            const char *data, std::uint32_t length) {
+            detail::call_stream_callback(
+                *static_cast<StreamCallback *>(userdata), stream, data,
+                length);
+        };
+    const libliui_result result = libliui_unix_shell_run_stream(
+        command.data(), static_cast<std::uint32_t>(command.size()),
+        timeout_ms, trampoline, &callback, &owner.value);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
     }
-    return output;
+    return detail::take_result(owner.value);
 }
 
 /*
@@ -175,22 +215,39 @@ public:
         if (result != LIBLIUI_RESULT_OK) {
             return std::unexpected(make_error(result));
         }
-        RunResult output;
-        output.exit_code = owner.value.exit_code;
-        output.term_signal = owner.value.term_signal;
-        output.timed_out = owner.value.timed_out;
-        output.truncated = owner.value.truncated;
-        if (owner.value.stdout_text != nullptr &&
-            owner.value.stdout_length != 0) {
-            output.stdout_text.assign(owner.value.stdout_text,
-                                      owner.value.stdout_length);
+        return detail::take_result(owner.value);
+    }
+
+    [[nodiscard]] std::expected<RunResult, Error>
+    shell_run_stream(std::string_view command,
+                     std::uint32_t timeout_ms,
+                     StreamCallback callback) const {
+        if (handle_ == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_STATE));
         }
-        if (owner.value.stderr_text != nullptr &&
-            owner.value.stderr_length != 0) {
-            output.stderr_text.assign(owner.value.stderr_text,
-                                      owner.value.stderr_length);
+        if (command.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
         }
-        return output;
+        detail::ResultOwner owner;
+        const auto trampoline =
+            +[](void *userdata, libliui_unix_stream_kind stream,
+                const char *data, std::uint32_t length) {
+                detail::call_stream_callback(
+                    *static_cast<StreamCallback *>(userdata), stream,
+                    data, length);
+            };
+        const libliui_result result =
+            libliui_unix_client_shell_run_stream(
+                handle_, command.data(),
+                static_cast<std::uint32_t>(command.size()),
+                timeout_ms, trampoline, &callback, &owner.value);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return detail::take_result(owner.value);
     }
 
 private:

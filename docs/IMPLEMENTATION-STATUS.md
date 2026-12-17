@@ -374,18 +374,21 @@
 - 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、
   独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
 - 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
-  原生 shell 执行、输出/退出码/超时结果，独立共享 target、C ABI/C++26 封装与
+  原生 shell 执行、输出/退出码/超时结果与逐段输出，独立共享 target、C ABI/C++26 封装与
   `unix.abi_*` 基线；同时提供服务客户端 C ABI/C++ 封装；不依赖
   core/UI/Agent；声明式能力描述（LibreOffice/pandoc/ffmpeg/ripgrep/jq）按
   PATH 探测后进入环境提示词；不包含 PAM 密码协议；
 - 可选 `libliui_unixd`：本地 UDS 能力服务，逐行 JSON 协议、SO_PEERCRED
-  同 uid 认证、环境探测与 shell 执行、超时/退出码/输出转发；systemd user
+  同 uid 认证、环境探测、shell 执行与流式输出、超时/退出码/输出转发；systemd user
   unit、SSH/PAM 转发边界和验收见 [`UNIXD.md`](UNIXD.md)；
 - 可选 `libliui_jing`（景）：原生窗口、愿望输入、OpenAI-compatible 模型
-  请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；可选
-  `--agency` World 投影（愿望/状态/审批/对话节点、`set_text` action、
-  `wish.submit`/`approval.allow`/`approval.deny` 命令）；首版在
-  `examples/jing`，测试 `jing.agent`、`jing.ui_smoke` 与 `jing.agency`；
+  请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
+  服务端窗口装饰、会话列表与 Agent 历史恢复、右侧实时 shell 流；可选
+  `--agency` World 投影（愿望/状态/审批/会话/对话与系统消息节点、`set_text`
+  action、`wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
+  `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试
+  `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency` 与
+  `jing.agency_remote`；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

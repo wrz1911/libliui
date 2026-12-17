@@ -95,6 +95,25 @@ int main() {
         }
     }
     {
+        std::string streamed_stdout;
+        std::string streamed_stderr;
+        const auto result = shell_run_stream(
+            "printf 'stream-out'; printf 'stream-err' >&2", 5000,
+            [&](bool stderr, std::string_view chunk) {
+                (stderr ? streamed_stderr : streamed_stdout)
+                    .append(chunk);
+            });
+        check(result.has_value(), "streaming shell run succeeds");
+        if (result) {
+            check(result->exit_code == 0,
+                  "streaming shell exit status");
+        }
+        check(streamed_stdout == "stream-out",
+              "streaming shell stdout chunks");
+        check(streamed_stderr == "stream-err",
+              "streaming shell stderr chunks");
+    }
+    {
         const auto result =
             shell_run("printf 'err' >&2; exit 7");
         check(result.has_value(), "shell failure returns a result");
