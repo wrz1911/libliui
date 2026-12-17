@@ -33,6 +33,7 @@
 
 #include "qimen/engine/chart_data_factory.h"
 #include "qimen/analysis/mingli_view.h"
+#include "qimen/constants/names.h"
 #include "storage.hpp"
 
 namespace {
@@ -1751,6 +1752,8 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
                        text_run(san_chuan, TextRole::body,
                                 ThemeColor::text)});
         }
+        add_block({text_run("[ ] 贵人 · , . 时/刻 · - = 自选局",
+                            TextRole::caption, ThemeColor::text_dim)});
     }
     if (selected_palace >= 1 && selected_palace <= 9) {
         const qimen::PalaceData &palace = chart[selected_palace];
@@ -2574,6 +2577,66 @@ int main(int argc, char **argv) {
                                 " · 年 " +
                                 std::to_string(
                                     state.options.shanxiang_year);
+                        }
+                        if (window) {
+                            (void)window->request_frame();
+                        }
+                        return;
+                    }
+                }
+                if (state.chart &&
+                    state.chart->pan_type == qimen::PanType::ChuanRen) {
+                    bool changed = false;
+                    if (event.keysym == XKB_KEY_bracketleft ||
+                        event.keysym == XKB_KEY_bracketright) {
+                        constexpr std::array<std::string_view, 3> options{
+                            "自动", "阳贵", "阴贵"};
+                        std::size_t index = 0;
+                        for (std::size_t i = 0; i < options.size(); ++i) {
+                            if (options[i] == state.options.gui_ren) {
+                                index = i;
+                            }
+                        }
+                        const int delta =
+                            event.keysym == XKB_KEY_bracketleft ? -1 : 1;
+                        index = static_cast<std::size_t>(
+                            (static_cast<int>(index) + delta + 3) % 3);
+                        state.options.gui_ren =
+                            std::string(options[index]);
+                        changed = true;
+                    } else if (event.keysym == XKB_KEY_comma ||
+                               event.keysym == XKB_KEY_period) {
+                        state.options.shi_ke =
+                            state.options.shi_ke == "刻家" ? "时家"
+                                                           : "刻家";
+                        changed = true;
+                    } else if (event.keysym == XKB_KEY_minus ||
+                               event.keysym == XKB_KEY_equal) {
+                        const auto &options =
+                            qimen::names::kCustomJuOptions;
+                        std::size_t index = 0;
+                        for (std::size_t i = 0; i < options.size(); ++i) {
+                            if (options[i] == state.options.zi_ju) {
+                                index = i;
+                            }
+                        }
+                        const int delta =
+                            event.keysym == XKB_KEY_minus ? -1 : 1;
+                        index = static_cast<std::size_t>(
+                            (static_cast<int>(index) + delta +
+                             static_cast<int>(options.size())) %
+                            static_cast<int>(options.size()));
+                        state.options.zi_ju =
+                            std::string(options[index]);
+                        changed = true;
+                    }
+                    if (changed) {
+                        if (state.rebuild()) {
+                            state.status =
+                                "穿壬 贵人 " +
+                                state.options.gui_ren + " · " +
+                                state.options.shi_ke + " · " +
+                                state.options.zi_ju;
                         }
                         if (window) {
                             (void)window->request_frame();
