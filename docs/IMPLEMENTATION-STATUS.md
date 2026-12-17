@@ -376,6 +376,9 @@
 - 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
   原生 shell 执行、输出/退出码/超时结果，独立共享 target、C ABI/C++26 封装与
   `unix.abi_*` 基线；不依赖 core/UI/Agent，不包含远程与 PAM；
+- 可选 `libliui_unixd`：本地 UDS 能力服务，逐行 JSON 协议、SO_PEERCRED
+  同 uid 认证、环境探测与 shell 执行、超时/退出码/输出转发；systemd user
+  unit、SSH/PAM 转发边界和验收见 [`UNIXD.md`](UNIXD.md)；
 - 可选 `libliui_jing`（景）：原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；可选
   `--agency` World 投影（愿望/状态/审批/对话节点、`set_text` action、

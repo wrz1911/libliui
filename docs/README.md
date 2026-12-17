@@ -40,6 +40,8 @@
 ## 应用与域文档
 
 - [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口与所需模块；
+- [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
+  SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与
   黄历数据；
 - [`QIMEN-NATIVE-SLICE.md`](QIMEN-NATIVE-SLICE.md)：奇门原生切片；

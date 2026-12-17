@@ -54,6 +54,7 @@
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+| `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | 首版景窗口：愿望输入、对话、fake/HTTP 模型路径、shell 工具审批与执行 |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望节点、状态、审批节点、对话消息、命令与 action |
 
@@ -62,7 +63,6 @@
 | 模块/目标 | 位置 | 职责 |
 |---|---|---|
 | 能力注册表 | `libliui_unix` 内部 | 汇总探测到的系统工具与声明式能力，生成提示词片段；扩展能力由能力描述或原生插件提供 |
-| `libliui-unixd` | 后续可选服务 | systemd 托管的 UDS server、会话/授权、PAM/SSH 和远程能力；不包含 UI、聊天和 Agent 语义 |
 | `libliui_unix_plugins` | 后续可选 | 需要结构化句柄、PTY、桌面会话等能力时的原生插件 |
 
 Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，才把稳定部分提取
@@ -107,12 +107,14 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   真实 shell 执行 → 结果回显；
 - 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
   `DEEPSEEK_API_KEY`；
-- `libliui-unixd`、PAM/SSH 与远程能力尚未实现。
+- `libliui-unixd` 首版 UDS 服务已完成，协议和 `SO_PEERCRED` 认证有测试；
+  SSH/PAM 远程接入边界见 [`UNIXD.md`](UNIXD.md)，景的 `--unix-socket`
+  远端切换尚未接入。
 
 后续阶段：
 
 1. 扩展景的 World 语义与 AT-SPI 覆盖；
-2. `libliui-unixd`，通过 UDS/SSH/PAM 支持远程与本机其他客户端；
+2. 景通过 `--unix-socket` 切换远端能力，并验证 SSH/PAM 远程接入；
 3. 能力描述、插件、权限审批和运行审计；
 4. 需要时增加 PTY、桌面输入/屏幕捕获等原生能力。
 

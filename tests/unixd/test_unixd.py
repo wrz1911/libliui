@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Protocol and local peer-credential acceptance for libliui-unixd."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def connect_with_retry(path: str, deadline: float) -> socket.socket:
+    while time.monotonic() < deadline:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(3)
+        try:
+            sock.connect(path)
+            return sock
+        except OSError:
+            sock.close()
+            time.sleep(0.03)
+    raise TimeoutError(f"no Unix socket listener at {path}")
+
+
+def call(sock: socket.socket, request: dict) -> dict:
+    sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+    stream = sock.makefile("r", encoding="utf-8", newline="\n")
+    line = stream.readline()
+    if not line:
+        raise RuntimeError("unixd connection closed")
+    response = json.loads(line)
+    if not response.get("ok"):
+        raise RuntimeError(f"unixd error: {response}")
+    return response
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: test_unixd.py <libliui-unixd>", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="libliui-unixd-") as directory:
+        path = os.path.join(directory, "unix.sock")
+        process = subprocess.Popen(
+            [sys.argv[1], "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        sock = None
+        try:
+            sock = connect_with_retry(path, time.monotonic() + 5)
+            hello = call(
+                sock,
+                {"op": "hello", "protocol": "libliui-unix/0.1"},
+            )["result"]
+            if hello.get("protocol") != "libliui-unix/0.1":
+                print(f"bad hello: {hello}", file=sys.stderr)
+                return 1
+            if "environment" not in hello.get("capabilities", []) or (
+                "shell.run" not in hello.get("capabilities", [])
+            ):
+                print(f"capabilities missing: {hello}", file=sys.stderr)
+                return 1
+            if hello.get("uid") != os.getuid():
+                print(f"unexpected uid: {hello}", file=sys.stderr)
+                return 1
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+            if mode != 0o600:
+                print(f"unexpected socket mode: {oct(mode)}", file=sys.stderr)
+                return 1
+
+            environment = call(sock, {"op": "environment"})["result"]["text"]
+            if "Native Linux/UNIX environment." not in environment:
+                print("environment response missing header", file=sys.stderr)
+                return 1
+
+            shell = call(
+                sock,
+                {
+                    "op": "shell.run",
+                    "command": "printf daemon-ok",
+                    "timeout_ms": 5000,
+                },
+            )["result"]
+            stdout = base64.b64decode(shell["stdout_base64"]).decode("utf-8")
+            if stdout != "daemon-ok" or shell.get("exit_code") != 0:
+                print(f"shell result wrong: {shell}", file=sys.stderr)
+                return 1
+
+            timed = call(
+                sock,
+                {
+                    "op": "shell.run",
+                    "command": "sleep 2",
+                    "timeout_ms": 100,
+                },
+            )["result"]
+            if not timed.get("timed_out"):
+                print(f"timeout not reported: {timed}", file=sys.stderr)
+                return 1
+
+            sock.sendall(b"{not json}\n")
+            stream = sock.makefile("r", encoding="utf-8", newline="\n")
+            bad = json.loads(stream.readline())
+            if bad.get("ok"):
+                print(f"invalid JSON accepted: {bad}", file=sys.stderr)
+                return 1
+
+            second = connect_with_retry(path, time.monotonic() + 3)
+            second_hello = call(
+                second,
+                {"op": "hello", "protocol": "libliui-unix/0.1"},
+            )
+            second.close()
+            if not second_hello["result"].get("protocol"):
+                print("second client failed", file=sys.stderr)
+                return 1
+        finally:
+            if sock is not None:
+                sock.close()
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            if process.returncode not in (0, -15, 143):
+                print(
+                    f"unixd exited with {process.returncode}: "
+                    f"{process.stderr.read()}",
+                    file=sys.stderr,
+                )
+                return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

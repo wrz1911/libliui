@@ -114,6 +114,7 @@
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "LIBLIUI_BUILD_NET": "ON",
         "LIBLIUI_BUILD_UNIX": "ON",
+        "LIBLIUI_BUILD_UNIXD": "ON",
         "LIBLIUI_BUILD_JING": "ON"
       }
     },

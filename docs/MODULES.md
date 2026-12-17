@@ -32,6 +32,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 | `libliui_image` | 图片解码/编码（当前 PNG；JPEG/WebP/GIF 待后续） | 独立 libpng 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_net` | 同步 HTTP(S) 基础（当前 libcurl easy API） | 独立 libcurl 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_unix` | 原生 UNIX 环境探测、能力清单与 shell 执行 | 首版可选模块；不依赖核心、UI、Agent；不要求 systemd；独立 C ABI |
+| `libliui_unixd` | 本地 UDS 能力服务：环境探测、shell 执行、SO_PEERCRED 认证 | 可选共享服务；不依赖 UI/Agent；远程通过 SSH/PAM 转发；见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
 | `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |
 | `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
@@ -61,7 +62,6 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 | 目标 | 内容 | 说明 |
 |---|---|---|
 | `libliui_unix_plugins` | 需要结构化句柄、桌面会话等能力的原生插件 | 后续可选 |
-| `libliui-unixd` | systemd 托管的 UDS/PAM/远程能力服务 | 后续可选服务；不包含 Agent 或 UI 语义 |
 
 Lyren 的音频、解码、网络和 provider 代码可以作为这些模块的来源；Lyren 的
 完整播放器应用外壳仍保持独立，不用公共库的“核心”身份强行吸收。
@@ -77,6 +77,7 @@ option(LIBLIUI_BUILD_STATIC "Build optional static libliui_core archive" OFF)
 option(LIBLIUI_BUILD_IMAGE "Build optional PNG image module" OFF)
 option(LIBLIUI_BUILD_NET "Build optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_UNIX "Build optional native UNIX capability module" OFF)
+option(LIBLIUI_BUILD_UNIXD "Build optional libliui-unixd service" OFF)
 option(LIBLIUI_BUILD_ICONS "Build optional icon support" OFF)
 option(LIBLIUI_BUILD_PORTAL "Build optional Linux portal integration" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)

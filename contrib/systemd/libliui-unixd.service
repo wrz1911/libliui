@@ -1,0 +1,21 @@
+[Unit]
+Description=libliui local UNIX capability service
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+RuntimeDirectory=libliui
+ExecStart=/usr/bin/libliui-unixd --socket %t/libliui/unix.sock
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=default.target
