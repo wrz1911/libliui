@@ -58,6 +58,19 @@
 - 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
   vertex + sample fragment 证明自定义顶点确实经管线执行。
 
+## 2026-12-17 UI preview `--atspi` 切换到 World 投影（Round 53）
+
+- UI preview 移除内部 `ui::a11y::AtspiBridge`；`--atspi` 创建 World + UI agency
+  bridge + `libliui_agency_atspi`；帧内 UI bridge sync 后 adapter sync；16ms
+  timer 同时处理 server_poll 与 atspi_process。
+- 真实 AT-SPI 客户端验收：`ui_agency.preview_atspi` 找到 `libliui preview`，
+  通过 AT Value 写入 slider 20 并读回 20；外部 Agent 的 `ui_agency.preview`
+  流程保持通过。
+- 文档、决策 B-369；公开 ABI 无变化；带 Wayland + AT-SPI 总线手工运行通过；
+  全量 dev 56/56。
+- 未做：AT-SPI text selection/scroll 真实客户端端到端用例；旧内部
+  AtspiBridge 的完全移除（仅示例路径不再使用）。
+
 ## 2026-12-17 Notepad `--atspi` 切换到 World 投影（Round 52）
 
 - Notepad 移除内部 `ui::a11y::AtspiBridge`；`--atspi` 与/或 `--agency` 时创建

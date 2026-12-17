@@ -1672,7 +1672,7 @@ endif()
 
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
-    libliui_ui_internal libliui_ui_atspi libliui_agency libliui_ui_agency
+    libliui_ui_internal libliui_agency libliui_ui_agency libliui_agency_atspi
     nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(libliui_ui_preview_demo PRIVATE
     -Wno-missing-field-initializers

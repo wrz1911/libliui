@@ -415,6 +415,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-366 | Material 自定义顶点 shader：`libliui_core_material_create_with_vertex` / C++ `create_with_vertex`；沿用 4 顶点 triangle strip、无 vertex buffer；filter push constant range 扩到 VERTEX|FRAGMENT 并在 push 时同时指定；descriptor set 仍 fragment 阶段 | 补齐自定义 GPU 管线，允许顶点阶段改变几何/uv；保持现有 112-byte 布局与旧 fragment-only shader 兼容；B-333、A-26 |
 | B-367 | AT-SPI 投影写回：`process` 不再丢弃 Value/文本请求；Value 归一化值映射到节点 numeric range 后调用 World `set_value`，文本选区/滚动调用 `set_text_selection`/`scroll`；仅当节点 actions 声明对应动作时转发 | 让 AT 与 Agent 使用同一 World action 语义，填上 AT 写回缺口；动作存在性由 World 显式 actions 决定；B-358、B-360 |
 | B-368 | Notepad `--atspi` 切换到 Agency World 投影：移除内部 UI AtspiBridge 路径，创建 World/UI bridge/AT-SPI adapter；16ms 定时器同时处理 server_poll 与 atspi_process；每帧 sync UI bridge 后 sync adapter | 让真实应用的无障碍路径汇入同一 World；AT 写回（Value/文本/激活）复用 World action；B-367、B-362 |
+| B-369 | UI preview `--atspi` 切换到 Agency World 投影：移除内部 UI AtspiBridge 路径；与 `--agency` 共享 World、UI bridge、atspi adapter 和 16ms timer | 让两个已接入 World 的真实应用都使用统一的无障碍投影；保留旧 UI AtspiBridge 仅作为测试/内部遗留路径；B-368、B-367 |
 
 ## 3. 继承自 Lyren
 

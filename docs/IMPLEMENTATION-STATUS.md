@@ -37,7 +37,8 @@
   以及 AT Value 写入 -> World set_value action -> 节点数值更新；文本选区/滚动
   World action 与激活同路径；Notepad `--atspi` 已改为 UI tree → World →
   AT-SPI 投影，真实 AT-SPI 客户端测试 `ui_agency.notepad_atspi` 覆盖
-  “帮助”→“关于 Notepad”对话框；UI preview 的 `--atspi` 仍走旧内部桥；
+  “帮助”→“关于 Notepad”对话框；UI preview 的 `--atspi` 也已切换到同一
+  World 投影，`ui_agency.preview_atspi` 覆盖 AT Value 写入；
 - UI→World 无障碍适配已实现为可选库 `libliui_ui_agency`（`include/libliui/
   ui_agency/bridge.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
   节点，处理匿名节点稳定 key、parent、a11y 字段、重复同步无事件与消失节点
