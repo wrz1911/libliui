@@ -46,6 +46,18 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Material Paint 描边（Round 39）
+
+- 在 Round 38 的延迟纹理释放修复后，重新启用 Material 描边：`stroke_impl`
+  用 `geom::build_stroke_outline` 生成内部 stroke outline Path，再调用
+  `fill_material_impl`，由临时 Layer + outline mask + Material filter 合成；
+  fill/stroke 共用 Material Paint。
+- 离屏测试使用 material_extra（extra=0.25/0.5/0.75）与 width=8 描边，读回
+  (18,64) 像素 (64,128,191,255)，确认描边 band 被正确着色；旧测试保持通过。
+- 文档、决策 B-355；公开 ABI 无变化；全量 dev 50/50 通过。
+- 未做：已有 Layer 内 Material Paint、Material stroke 的独立 layer 限制、
+  顶点 shader/UBO、GPU stencil。
+
 ## 2026-12-17 路径裁剪与 Layer 纹理延迟释放（Round 38）
 
 - 发现并修复临时 Layer 生命周期问题：`Renderer::destroy_texture` 在帧回调内

@@ -55,15 +55,15 @@
   `extra_texture0..3` 纹理槽，以及偏移 48..111 的 4 个 `vec4` uniform 槽），
   通过 `libliui_core_layer_set_material` 作为 Layer 合成前的 GPU filter；材质
   Pipeline 固定 RGBA16F；另支持 Material Paint（`LIBLIUI_CORE_PAINT_MATERIAL` /
-  `libliui_core_paint.material_object` / C++ `paint_from_material`）在路径填充时
-  通过临时 Layer + 路径 mask 施加材质，shader 的 source 是白色路径覆盖；描边
-  Material Paint 暂不支持，且不能在已有 Layer 内使用。尚无顶点 shader、
-  UBO/动态 uniform 数组与缓存/重建策略；
+  `libliui_core_paint.material_object` / C++ `paint_from_material`）在路径填充
+  与描边时通过临时 Layer + 路径 mask 施加材质，shader 的 source 是白色路径
+  覆盖/描边覆盖；不能在已有 Layer 内使用。尚无顶点 shader、UBO/动态 uniform
+  数组与缓存/重建策略；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
   params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样，
-  uniform0 vec4 可独立着色，Material Paint 可填充路径）的像素；
+  uniform0 vec4 可独立着色，Material Paint 可填充与描边路径）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实

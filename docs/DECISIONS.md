@@ -401,6 +401,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-352 | Material 作为路径填充 Paint：`LIBLIUI_CORE_PAINT_MATERIAL` + `material_object`，C++ `paint_from_material`；内部用临时 Layer、路径 mask 和 Material filter，source 为白色路径覆盖 | 复用现有 Material/Layer 管线快速提供材质填充；v0 只支持 fill、不嵌套在已有 Layer；描边明确 UNSUPPORTED；B-350、B-351、A-26 |
 | B-353 | Canvas 路径裁剪 v0：`libliui_core_canvas_push_clip_path`/`pop_clip_path`（C++ 同名 helper），临时全画布 Layer + Path mask；单层、禁止嵌套、成对调用 | 复用已验证的 Layer mask 路径快速提供路径裁剪；不引入第二套 mask 状态；承认临时全画布层的成本；B-337、A-26 |
 | B-354 | Layer 拥有的纹理改为延迟到当前 Renderer draw 提交完成后销毁；`DestroyTexture` 在帧回调内调用会立即移除 render job，导致临时 Layer/Material Paint/路径裁剪合成丢失 | 修复帧回调中销毁临时 Layer 时的资源生命周期竞态；纹理在下一轮 draw 完成后进入原有 retired 流程；B-352、B-353 |
+| B-355 | Material Paint 支持描边：内部 geom stroke outline Path 作为临时 Layer 的 mask 与白色覆盖，复用 Material filter | 在延迟纹理释放修复后，描边轮廓方案恢复可靠；fill/stroke 共用 Material Paint；仍不支持已有 Layer 内嵌套；B-352、B-354 |
 
 ## 3. 继承自 Lyren
 

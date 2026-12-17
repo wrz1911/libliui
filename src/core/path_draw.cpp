@@ -5,6 +5,7 @@
 #include <new>
 
 #include "image_internal.hpp"
+#include "geom/stroke.hpp"
 #include "material_internal.hpp"
 #include "libliui/core/layer.h"
 #include "libliui/core/layer.h"
@@ -344,7 +345,21 @@ namespace {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         if (paint.material != nullptr) {
-            return LIBLIUI_RESULT_UNSUPPORTED;
+            try {
+                const double effective_scale =
+                    canvas->scale *
+                    std::max(canvas->transform.max_scale(), 1.0e-6);
+                const double tolerance =
+                    std::max(0.0001, 0.25 / effective_scale);
+                libliui_core_path outline;
+                outline.path = libliui::geom::build_stroke_outline(
+                    path->path, style, tolerance);
+                return fill_material_impl(canvas, &outline, paint.material);
+            } catch (const std::bad_alloc &) {
+                return LIBLIUI_RESULT_OUT_OF_MEMORY;
+            } catch (...) {
+                return LIBLIUI_RESULT_INTERNAL;
+            }
         }
         try {
             const auto mask = canvas->path_masks->get_stroke(
