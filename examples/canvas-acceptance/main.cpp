@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "libliui/agency/agency.h"
+#include "libliui/canvas_agency/bridge.h"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/image.hpp"
@@ -128,6 +129,7 @@ void set_acceptance_blur_node(libliui_agency_world *world, double value) {
 
 struct AcceptanceAgency {
     libliui_agency_world *world = nullptr;
+    libliui_canvas_agency *canvas_bridge = nullptr;
     libliui_agency_server *server = nullptr;
     Window *window = nullptr;
     Capture *capture = nullptr;
@@ -136,6 +138,9 @@ struct AcceptanceAgency {
     ~AcceptanceAgency() {
         if (server != nullptr) {
             libliui_agency_server_destroy(server);
+        }
+        if (canvas_bridge != nullptr) {
+            libliui_canvas_agency_destroy(canvas_bridge);
         }
         if (world != nullptr) {
             libliui_agency_world_destroy(world);
@@ -241,6 +246,7 @@ int run_acceptance(bool require_wayland, const std::string &output,
 
     bool draw_ok = true;
     float blur_radius = 6.0f;
+    libliui_canvas_agency *frame_canvas_bridge = nullptr;
     std::optional<Image> image;
     std::optional<Material> material;
     std::optional<Layer> layer;
@@ -522,6 +528,9 @@ int run_acceptance(bool require_wayland, const std::string &output,
                 "path clip fill failed");
         require(libliui::core::pop_clip_path(canvas).has_value(),
                 "path clip pop failed");
+        if (frame_canvas_bridge != nullptr) {
+            (void)libliui_canvas_agency_sync(frame_canvas_bridge, canvas.native_handle());
+        }
     };
 
     auto window = Window::create(
@@ -551,6 +560,25 @@ int run_acceptance(bool require_wayland, const std::string &output,
         libliui_agency_world_create(&world_desc, &runtime->world);
         if (runtime->world != nullptr) {
             set_acceptance_blur_node(runtime->world, blur_radius);
+            libliui_canvas_agency_desc canvas_bridge_desc{};
+            canvas_bridge_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(canvas_bridge_desc));
+            canvas_bridge_desc.id_prefix = "acceptance";
+            if (libliui_canvas_agency_create(
+                    runtime->world, &canvas_bridge_desc,
+                    &runtime->canvas_bridge) == LIBLIUI_RESULT_OK &&
+                runtime->canvas_bridge != nullptr) {
+                libliui_canvas_agency_object object{};
+                object.struct_size =
+                    static_cast<std::uint32_t>(sizeof(object));
+                object.id = "blur";
+                object.role = "group";
+                object.name = "Blur sample";
+                object.bounds = libliui_rect{720.0f, 70.0f, 100.0f, 30.0f};
+                (void)libliui_canvas_agency_set_objects(
+                    runtime->canvas_bridge, &object, 1);
+                frame_canvas_bridge = runtime->canvas_bridge;
+            }
             (void)libliui_agency_world_set_action_handler(
                 runtime->world, acceptance_agency_action, runtime.get());
             libliui_agency_grant grant{};
@@ -607,6 +635,7 @@ int run_acceptance(bool require_wayland, const std::string &output,
     const auto run = application->run();
     watchdog.request_stop();
     watchdog.join();
+    frame_canvas_bridge = nullptr;
     agency_pump.reset();
     agency.reset();
     capture.called.store(true, std::memory_order_release);

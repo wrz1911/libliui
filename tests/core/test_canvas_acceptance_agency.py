@@ -93,7 +93,20 @@ def main() -> int:
             if hello["result"]["capabilities"] != ["observe", "act"]:
                 print(f"unexpected grant: {hello}", file=sys.stderr)
                 return 1
-            nodes = agent.call("observe.snapshot")["result"]["nodes"]
+            nodes = []
+            canvas_object = None
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                nodes = agent.call("observe.snapshot")["result"]["nodes"]
+                canvas_object = next(
+                    (value for value in nodes
+                     if value.get("id") == "acceptance:object:blur"),
+                    None,
+                )
+                if any(value.get("id") == "acceptance:canvas"
+                       for value in nodes) and canvas_object is not None:
+                    break
+                time.sleep(0.05)
             node = next(
                 (value for value in nodes
                  if value.get("id") == "acceptance.paint_blur"),
@@ -105,6 +118,15 @@ def main() -> int:
                 return 1
             if node.get("actions") != ["set_value"]:
                 print(f"acceptance node actions missing: {node}", file=sys.stderr)
+                return 1
+            if canvas_object is None:
+                print(f"acceptance Canvas object node missing: {nodes}",
+                      file=sys.stderr)
+                return 1
+            if (canvas_object.get("name") != "Blur sample" or
+                    canvas_object.get("bounds") != [720.0, 70.0, 100.0, 30.0]):
+                print(f"acceptance Canvas object projection wrong: "
+                      f"{canvas_object}", file=sys.stderr)
                 return 1
             agent.call(
                 "act",

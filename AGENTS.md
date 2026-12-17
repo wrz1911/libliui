@@ -90,6 +90,17 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Canvas 验收接入 Canvas Agency（新目标 Round 5）
+
+- `examples/canvas-acceptance --agency` 增加 `libliui_canvas_agency` 桥：World 中
+  发布 `acceptance:canvas*` 状态与 `acceptance:object:blur` 对象；帧回调在绘制后
+  sync，桥随 runtime 销毁。
+- 外部 Agent 测试同时验证 `acceptance.paint_blur` slider、Canvas 根节点和对象
+  bounds `[720,70,100,30]`；原有参数控制与 PPM 捕获继续通过。
+- 文档、决策 B-385；dev 全量 59/59，验收测试已在 Wayland 手工通过。
+- 未做：对象 action 连接到真实绘制回写；Text/Path/Layer 内建身份；旧 UI
+  World 真源；设备丢失重建。
+
 ## 2026-12-17 Canvas 语义对象进入 World（新目标 Round 4）
 
 - `libliui_canvas_agency` 扩展对象 API：`set_objects` 校验并复制应用语义对象
