@@ -47,6 +47,20 @@ set_target_properties(libliui_agency_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME agency.c_abi COMMAND libliui_agency_c_abi_test)
 set_tests_properties(agency.c_abi PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_canvas_core_offscreen_test test_canvas_core_offscreen.cpp)
+target_link_libraries(libliui_canvas_core_offscreen_test PRIVATE
+    libliui_core libliui_core_internal)
+target_include_directories(libliui_canvas_core_offscreen_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_canvas_core_offscreen_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.canvas_core_offscreen
+    COMMAND libliui_canvas_core_offscreen_test)
+set_tests_properties(core.canvas_core_offscreen PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_core_path_test test_path.cpp)
 target_link_libraries(libliui_core_path_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_path_test PRIVATE

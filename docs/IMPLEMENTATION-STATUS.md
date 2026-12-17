@@ -32,8 +32,8 @@
   逆仿射）与 image（复用 `libliui_core_texture`，第二 texture slot）；测试
   `core.path` 与真实 KWin/Wayland Canvas 测试；Paint filter/blend、新的 Image
   对象、Text/Material 仍未开始；Layer v0 已实现 full-content/局部 bounds 离屏组、
-  full/局部区域捕获、alpha 合成与路径 alpha mask；旧 `libliui_core` /
-  `libliui_ui` 仍是当前主构建。
+  full/局部区域捕获、alpha 合成与路径 alpha mask；新增离屏像素回归
+  `core.canvas_core_offscreen`；旧 `libliui_core` / `libliui_ui` 仍是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 
 ## 定位

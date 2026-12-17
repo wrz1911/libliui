@@ -373,6 +373,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-326 | Layer v0：full-content render texture，begin_layer/end_layer 交换 Painter 捕获后通过 image 合成；layer alpha 组透明；父 clip/alpha 在合成时生效，父 transform 在 end 恢复；空层清屏，禁止嵌套；C++ Layer | 组透明必须先离屏再统一 alpha（Skia/WHATWG 经验）；路径/Paint 可复用现有 mask 与 image 管线；bounds/mask/filter 与嵌套后续；B-325、B-320 |
 | B-327 | Layer bounds：新增 `canvas_begin_layer_bounds` / C++ `begin_layer(...,Rect)`；bounds 为当前 Canvas 局部坐标，transform 后取 AABB，层子 Painter 以 -bounds 原点捕获，end 按 AABB 合成；纹理按区域分配/必要时重建 | full-content Layer 对小区域合成太贵；保持父 clip/alpha 合成语义；蒙版/filter/嵌套后续；B-326 |
 | B-328 | Layer path mask：`layer_set_mask(path)` 复制路径，在 begin 的 Canvas 局部坐标/变换下经 PathMaskCache 生成 mask；新增 `KIND_MASKED_LAYER`，同 pass 采样 mask alpha 与 layer texture；空 mask 使整层透明；C++ Layer::set_mask/clear_mask | 复用现有 path coverage，避免 CPU 重新合成；mask 仅 alpha，filter/blend/nested 后续；B-327、B-320 |
+| B-329 | Canvas Core 离屏像素回归：`core.canvas_core_offscreen` 用真实 Renderer 断言 solid/linear/radial/image Paint 与 Layer alpha+mask 的 RGBA | 补此前只有 API/shader 编译验证的缺口；实际像素确认 tint×alpha、gradient 方向、mask 裁剪；B-326、B-325、B-323 |
 
 ## 3. 继承自 Lyren
 

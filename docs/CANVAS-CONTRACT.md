@@ -34,6 +34,9 @@
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
+- 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
+  断言 solid / linear / radial / image Paint 与 Layer alpha+mask 的像素；
+  Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、

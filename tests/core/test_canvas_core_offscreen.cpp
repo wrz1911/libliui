@@ -1,0 +1,288 @@
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#include "core/loop.hpp"
+#include "gfx/context.hpp"
+#include "gfx/renderer.hpp"
+#include "internal.hpp"
+#include "libliui/core/canvas.h"
+#include "libliui/core/layer.h"
+#include "libliui/core/path.h"
+#include "text/atlas.hpp"
+#include "text/fonts.hpp"
+#include "text/shaper.hpp"
+#include "ui/painter.hpp"
+#include "ui/path_mask.hpp"
+#include "wl/display.hpp"
+
+namespace {
+    constexpr int kWidth = 128;
+    constexpr int kHeight = 128;
+
+    struct Pixel {
+        int r = 0;
+        int g = 0;
+        int b = 0;
+        int a = 0;
+    };
+
+    int failures = 0;
+
+    void check(bool condition, const char *message) {
+        if (!condition) {
+            ++failures;
+            std::fprintf(stderr, "FAIL: %s\n", message);
+        }
+    }
+
+    bool near(int actual, int expected, int tolerance = 8) {
+        return std::abs(actual - expected) <= tolerance;
+    }
+
+    Pixel pixel_at(const libliui::gfx::Readback &readback, int x, int y) {
+        if (x < 0 || y < 0 || x >= static_cast<int>(readback.w) ||
+            y >= static_cast<int>(readback.h)) {
+            return {};
+        }
+        const auto pixels = readback.pixels();
+        const std::size_t offset =
+            (static_cast<std::size_t>(y) * readback.w +
+             static_cast<std::size_t>(x)) *
+            4;
+        return Pixel{pixels[offset], pixels[offset + 1], pixels[offset + 2],
+                     pixels[offset + 3]};
+    }
+
+    libliui_core_path *make_rect(float x, float y, float width, float height) {
+        libliui_core_path *path = nullptr;
+        if (libliui_core_path_create(&path) != LIBLIUI_RESULT_OK ||
+            path == nullptr) {
+            return nullptr;
+        }
+        if (libliui_core_path_move_to(path, x, y) != LIBLIUI_RESULT_OK ||
+            libliui_core_path_line_to(path, x + width, y) !=
+                LIBLIUI_RESULT_OK ||
+            libliui_core_path_line_to(path, x + width, y + height) !=
+                LIBLIUI_RESULT_OK ||
+            libliui_core_path_line_to(path, x, y + height) !=
+                LIBLIUI_RESULT_OK ||
+            libliui_core_path_close(path) != LIBLIUI_RESULT_OK) {
+            libliui_core_path_destroy(path);
+            return nullptr;
+        }
+        return path;
+    }
+
+    libliui_core_paint solid_paint(float r, float g, float b, float a) {
+        libliui_core_paint paint{};
+        paint.struct_size = sizeof(paint);
+        paint.kind = LIBLIUI_CORE_PAINT_SOLID;
+        paint.color = libliui_color{r, g, b, a};
+        return paint;
+    }
+
+    libliui_core_paint linear_paint(float r0, float g0, float b0, float a0,
+                                    float r1, float g1, float b1, float a1,
+                                    float x0, float y0, float x1, float y1) {
+        libliui_core_paint paint{};
+        paint.struct_size = sizeof(paint);
+        paint.kind = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT;
+        paint.color = libliui_color{r0, g0, b0, a0};
+        paint.color2 = libliui_color{r1, g1, b1, a1};
+        paint.x0 = x0;
+        paint.y0 = y0;
+        paint.x1 = x1;
+        paint.y1 = y1;
+        return paint;
+    }
+
+    libliui_core_paint radial_paint(float r0, float g0, float b0, float a0,
+                                    float r1, float g1, float b1, float a1,
+                                    float cx, float cy, float radius) {
+        libliui_core_paint paint{};
+        paint.struct_size = sizeof(paint);
+        paint.kind = LIBLIUI_CORE_PAINT_RADIAL_GRADIENT;
+        paint.color = libliui_color{r0, g0, b0, a0};
+        paint.color2 = libliui_color{r1, g1, b1, a1};
+        paint.x0 = cx;
+        paint.y0 = cy;
+        paint.radius = radius;
+        return paint;
+    }
+} // namespace
+
+int main() {
+    if (std::getenv("WAYLAND_DISPLAY") == nullptr &&
+        std::getenv("WAYLAND_SOCKET") == nullptr) {
+        std::printf("SKIP: no Wayland session\n");
+        return 0;
+    }
+    try {
+        libliui::Loop loop;
+        libliui::wl::Display display(loop);
+        libliui::gfx::Context gpu(display.display);
+        libliui::gfx::Renderer renderer(gpu);
+        libliui::text::Fonts fonts{libliui::text::FontSpec{}};
+        libliui::text::Shaper shaper{fonts};
+        libliui::text::Atlas atlas{renderer, fonts};
+        libliui::ui::Painter painter{atlas, shaper, fonts};
+        libliui::ui::PathMaskCache masks{renderer};
+
+        libliui_core_canvas helper{};
+        helper.painter = &painter;
+        helper.renderer = &renderer;
+        helper.path_masks = &masks;
+        helper.width = static_cast<float>(kWidth);
+        helper.height = static_cast<float>(kHeight);
+        helper.scale = 1.0f;
+        helper.active = true;
+
+        auto render = [&](auto &&draw) {
+            return painter.render_offscreen(
+                renderer, kWidth, kHeight, 1.0f,
+                [&](libliui::ui::Painter &p) {
+                    libliui_core_canvas canvas{};
+                    canvas.painter = &p;
+                    canvas.renderer = &renderer;
+                    canvas.path_masks = &masks;
+                    canvas.width = static_cast<float>(kWidth);
+                    canvas.height = static_cast<float>(kHeight);
+                    canvas.scale = 1.0f;
+                    canvas.active = true;
+                    draw(canvas);
+                });
+        };
+
+        libliui_core_path *rect = make_rect(16.0f, 16.0f, 96.0f, 96.0f);
+        check(rect != nullptr, "path creation succeeds");
+
+        const auto solid = solid_paint(0.25f, 0.5f, 0.75f, 1.0f);
+        const auto solid_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_path_paint(&canvas, rect, &solid) ==
+                      LIBLIUI_RESULT_OK,
+                  "solid paint fill succeeds");
+        });
+        const auto solid_pixel = pixel_at(solid_image, 64, 64);
+        check(near(solid_pixel.r, 64) && near(solid_pixel.g, 128) &&
+                  near(solid_pixel.b, 191) && solid_pixel.a >= 250,
+              "solid paint produces the expected RGB");
+
+        const auto linear = linear_paint(1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+                                         1.0f, 1.0f, 16.0f, 64.0f, 112.0f,
+                                         64.0f);
+        const auto linear_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_path_paint(&canvas, rect, &linear) ==
+                      LIBLIUI_RESULT_OK,
+                  "linear paint fill succeeds");
+        });
+        const auto left = pixel_at(linear_image, 32, 64);
+        const auto right = pixel_at(linear_image, 96, 64);
+        check(left.r > left.b + 40 && right.b > right.r + 40,
+              "linear gradient runs from red to blue");
+        check(left.a >= 250 && right.a >= 250,
+              "linear gradient fill is opaque");
+
+        const auto radial = radial_paint(1.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+                                         1.0f, 1.0f, 64.0f, 64.0f, 24.0f);
+        const auto radial_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_path_paint(&canvas, rect, &radial) ==
+                      LIBLIUI_RESULT_OK,
+                  "radial paint fill succeeds");
+        });
+        const auto radial_center = pixel_at(radial_image, 64, 64);
+        const auto radial_edge = pixel_at(radial_image, 64, 92);
+        check(radial_center.r > 220 && radial_center.g > 220 &&
+                  radial_center.b < 40,
+              "radial center is yellow");
+        check(radial_edge.b > radial_edge.r + 40,
+              "radial edge is blue");
+
+        libliui_core_texture *image_texture = nullptr;
+        const std::vector<std::uint8_t> image_pixels{
+            255, 0, 0, 255, 255, 0, 0, 255,
+            255, 0, 0, 255, 255, 0, 0, 255};
+        const libliui_result texture_result =
+            libliui_core_canvas_create_texture(&helper, 2, 2,
+                                                image_pixels.data(), 0,
+                                                &image_texture);
+        check(texture_result == LIBLIUI_RESULT_OK && image_texture != nullptr,
+              "image texture can be created");
+        if (image_texture != nullptr) {
+            libliui_core_paint image_paint{};
+            image_paint.struct_size = sizeof(image_paint);
+            image_paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+            image_paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            image_paint.image = image_texture;
+            image_paint.x0 = 16.0f;
+            image_paint.y0 = 16.0f;
+            image_paint.x1 = 112.0f;
+            image_paint.y1 = 112.0f;
+            const auto image_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &image_paint) ==
+                              LIBLIUI_RESULT_OK,
+                          "image paint fill succeeds");
+                });
+            const auto image_pixel = pixel_at(image_image, 64, 64);
+            check(image_pixel.r >= 240 && image_pixel.g < 20 &&
+                      image_pixel.b < 20 && image_pixel.a >= 240,
+                  "image paint samples the red texture");
+            libliui_core_texture_destroy(image_texture);
+        }
+
+        libliui_core_layer *layer = nullptr;
+        const libliui_result layer_result =
+            libliui_core_layer_create(&helper, &layer);
+        check(layer_result == LIBLIUI_RESULT_OK && layer != nullptr,
+              "layer can be created");
+        if (layer != nullptr) {
+            check(libliui_core_layer_set_alpha(layer, 0.5f) == LIBLIUI_RESULT_OK,
+                  "layer alpha can be set");
+            libliui_core_path *mask = make_rect(32.0f, 32.0f, 64.0f, 64.0f);
+            check(mask != nullptr, "layer mask path can be created");
+            if (mask != nullptr) {
+                check(libliui_core_layer_set_mask(layer, mask) ==
+                          LIBLIUI_RESULT_OK,
+                      "layer mask can be set");
+            }
+            const auto layer_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "layer can end");
+            });
+            const auto inside_mask = pixel_at(layer_image, 64, 64);
+            const auto outside_mask = pixel_at(layer_image, 20, 20);
+            check(near(inside_mask.r, 32) && near(inside_mask.g, 64) &&
+                      near(inside_mask.b, 96) && inside_mask.a > 115 &&
+                      inside_mask.a < 140,
+                  "layer alpha and mask keep the tinted content inside the mask");
+            check(outside_mask.a == 0,
+                  "layer mask removes content outside the mask");
+            if (mask != nullptr) {
+                libliui_core_path_destroy(mask);
+            }
+            libliui_core_layer_destroy(layer);
+        }
+
+        libliui_core_path_destroy(rect);
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "exception: %s\n", error.what());
+        return 1;
+    }
+    if (failures != 0) {
+        return 1;
+    }
+    std::printf("Canvas Core offscreen pixel test passed\n");
+    return 0;
+}

@@ -2584,6 +2584,23 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 15（含离屏像素回归）
+
+- 新增 `tests/core/test_canvas_core_offscreen.cpp`，链接 core/internal，使用
+  Renderer + Painter + PathMaskCache + 真实 C API Canvas：solid、linear、radial、
+  image Paint 与 Layer alpha+mask 都做 RGBA 像素断言；无 Wayland 时 SKIP。
+- 真实运行（KWin/Wayland）：passed。Layer 内部像素 (32,64,96,127) =
+  (0.25,0.5,0.75)*0.5，mask 内保留 / mask 外透明；这验证 shader 分支与
+  masked_layer 的路径，而非仅 API 返回。
+- 测试数为 40（新 test target）；其余 ABI/行为未变。CTest 无 Wayland 时该测试
+  会 SKIP，需手动：
+  `WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 build/tests/core/libliui_canvas_core_offscreen_test`。
+- Round 13 Layer mask 已在 f7cbd9b 提交；本轮继续补验证与文档。
+- 调查/取舍：SkCanvas saveLayerAlpha、WHATWG group、Android saveLayer 的离屏
+  组语义沿用；像素测试先覆盖现有 Paint/Layer shader，不新增 API。
+- 下一步：Text/Material/新 Image 对象或 Agency AT-SPI；目前无 Agent 仅凭公开契约
+  生成复杂绘图程序的端到端验收。
+
 ## 2026-12-17 Canvas Core Round 13
 
 - Layer path mask：`libliui_core_layer_set_mask(layer, path)` / C++ `Layer::
