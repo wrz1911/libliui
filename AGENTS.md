@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门 App 光标与标题：工具按钮/时间选择器/宫位/历史面板
+  pointer，Splitter e-resize，备注编辑 text；窗口标题随盘面时间/盘型更新；
+  使用公开 Window::set_cursor/set_title；KWin 渲染通过。
 - 2026-12-17：公开 DocumentTable cell_rect：`libliui_ui_document_table_cell_rect`
   返回合并矩形与 origin row/column（隐藏单元格解析到 origin）；C++
   `document_table_cell_rect`；补 ABI 符号/头快照与 ui.canvas_cpp 测试。

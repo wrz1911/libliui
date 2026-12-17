@@ -294,6 +294,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-250 | DateTimePicker 字段命中 + App 直接时间选择器：`libliui_ui_date_time_picker_field_at` 返回字段 0..4/5；App 时间焦点左右换字段、上下调整并重排 | 公开无状态命中辅助；状态/编辑仍由 App 持有；不改变 draw-only 边界；B-17、B-134 |
 | B-251 | 奇门历史删除：历史面板“删除”按钮与 Delete 键删除选中条目并写回 history.json，选中项/分页钳制 | 历史管理闭环；按钮点击坐标未在 fake input 中验证；不新增 libliui ABI；B-17、B-134 |
 | B-252 | DocumentTable cell_rect：`libliui_ui_document_table_cell_rect` 返回坐标相对表格的合并矩形与 origin（隐藏单元格解析 origin）；C++ 封装 | 为表格编辑/滚动/选择提供通用几何；排序/编辑/滚动仍后续；B-17、B-134 |
+| B-253 | 奇门 App 光标与动态标题：控件/宫位/历史面板 pointer、Splitter e-resize、备注 text；窗口标题含盘面时间与盘型 | 提升指向反馈与窗口可识别性；应用层调用公开 Window API；不新增 ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -188,6 +188,8 @@ struct AppState {
     FramePump *pump = nullptr;
     std::uint32_t time_field = 0;
     std::optional<std::chrono::steady_clock::time_point> animation_start;
+    libliui::core::Cursor cursor = libliui::core::Cursor::arrow;
+    std::string window_title;
 
     void begin_animation();
 
@@ -701,6 +703,68 @@ std::optional<int> palace_at(const BoardGeometry &geometry, float x, float y) {
         return std::nullopt;
     }
     return palace_grid[row][column];
+}
+
+void update_cursor(AppState &state,
+                   const std::optional<libliui::core::Window> &window,
+                   const PointerEvent &event) {
+    libliui::core::Cursor desired = libliui::core::Cursor::arrow;
+    if (contains(time_picker_rect, event.x, event.y)) {
+        desired = libliui::core::Cursor::pointer;
+    } else {
+        for (const Rect &rect : toolbar_rects) {
+            if (contains(rect, event.x, event.y)) {
+                desired = libliui::core::Cursor::pointer;
+                break;
+            }
+        }
+    }
+    const Rect main = main_rect(window_width, window_height);
+    const auto geometry =
+        libliui::ui::splitter_layout(state.splitter(), main);
+    if (geometry && desired == libliui::core::Cursor::arrow) {
+        if (state.show_history &&
+            contains(geometry->second, event.x, event.y)) {
+            desired = state.note_editing
+                          ? libliui::core::Cursor::text
+                          : libliui::core::Cursor::pointer;
+        } else if (palace_at(board_geometry(geometry->first), event.x,
+                             event.y)) {
+            desired = libliui::core::Cursor::pointer;
+        }
+    }
+    if (geometry) {
+        const auto splitter_hit = libliui::ui::hit_splitter(
+            state.splitter(), main, event.x, event.y);
+        if (splitter_hit && *splitter_hit) {
+            desired = libliui::core::Cursor::e_resize;
+        }
+    }
+    if (state.dragging) {
+        desired = libliui::core::Cursor::e_resize;
+    }
+    if (state.cursor != desired) {
+        state.cursor = desired;
+        if (window) {
+            (void)window->set_cursor(desired);
+        }
+    }
+}
+
+void update_window_title(AppState &state,
+                         const std::optional<libliui::core::Window> &window) {
+    std::string title = "奇门 · 原生切片";
+    if (state.chart) {
+        title = "奇门 · " + state.chart->solar_text + " · " +
+                std::string(
+                    qimen::pan_type_display_name(state.chart->pan_type));
+    }
+    if (state.window_title != title) {
+        state.window_title = title;
+        if (window) {
+            (void)window->set_title(title);
+        }
+    }
 }
 
 struct FramePump {
@@ -1236,6 +1300,7 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
 void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
+    update_cursor(state, window, event);
     if (event.wheel && state.show_history) {
         const auto geometry =
             libliui::ui::splitter_layout(state.splitter(), main);
@@ -1422,6 +1487,7 @@ int main(int argc, char **argv) {
             [&](Canvas &canvas) {
                 ++state.frame_count;
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);
+                update_window_title(state, window);
             },
         .close = {},
         .pointer =
