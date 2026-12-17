@@ -120,6 +120,7 @@ private:
     [[nodiscard]] std::string run_tool(std::string_view name,
                                        std::string_view arguments);
     [[nodiscard]] std::string run_shell(std::string_view arguments);
+    [[nodiscard]] std::string shell_tty(std::string_view arguments);
     [[nodiscard]] std::string poll_shell(std::string_view arguments);
     [[nodiscard]] std::string stop_shell(std::string_view arguments);
     [[nodiscard]] std::string shell_input(std::string_view arguments);

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fcntl.h>
@@ -23,8 +24,11 @@
 #include <utility>
 #include <vector>
 #include <signal.h>
+#include <termios.h>
 #include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "libliui/net/http.hpp"
@@ -126,6 +130,32 @@ nlohmann::json tools_description() {
         {"required", nlohmann::json::array({"command"})},
     };
 
+    nlohmann::json tty_tool;
+    tty_tool["name"] = "shell_tty";
+    tty_tool["description"] =
+        "Start a command on a native pseudo-terminal (PTY), with merged "
+        "stdout/stderr and terminal echo/line discipline. Returns a job_id "
+        "like shell; use shell_input for keystrokes (eof sends Ctrl-D on a "
+        "PTY), shell_poll, shell_signal, and shell_stop. Requires approval.";
+    tty_tool["parameters"] = {
+        {"type", "object"},
+        {"properties",
+         {{"command",
+           {{"type", "string"},
+            {"description", "The shell command to execute."}}},
+          {"observe_ms",
+           {{"type", "integer"},
+            {"description",
+             "How long to wait before returning a running job; defaults "
+             "to the application setting."}}},
+          {"rows",
+           {{"type", "integer"},
+            {"description", "PTY rows (default 24)."}}},
+          {"cols",
+           {{"type", "integer"},
+            {"description", "PTY columns (default 80)."}}}}},
+        {"required", nlohmann::json::array({"command"})},
+    };
     nlohmann::json poll;
     poll["name"] = "shell_poll";
     poll["description"] =
@@ -164,8 +194,9 @@ nlohmann::json tools_description() {
     input["name"] = "shell_input";
     input["description"] =
         "Write bytes to a running interactive shell job started with "
-        "stdin: true, or close its stdin with eof: true. Use data for "
-        "UTF-8 text or data_base64 for arbitrary bytes.";
+        "stdin: true, or close its stdin with eof: true. On a shell_tty "
+        "PTY, eof writes Ctrl-D instead. Use data for UTF-8 text or "
+        "data_base64 for arbitrary bytes.";
     input["parameters"] = {
         {"type", "object"},
         {"properties",
@@ -476,6 +507,7 @@ nlohmann::json tools_description() {
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
+        {{"type", "function"}, {"function", tty_tool}},
         {{"type", "function"}, {"function", poll}},
         {{"type", "function"}, {"function", stop}},
         {{"type", "function"}, {"function", input}},
@@ -910,6 +942,197 @@ std::vector<ProcInfo> scan_proc() {
     return result;
 }
 
+std::string pty_shell_path() {
+    const char *shell = std::getenv("SHELL");
+    if (shell != nullptr && *shell != '\0') {
+        return shell;
+    }
+    return "/bin/sh";
+}
+
+std::expected<int, std::string> open_pty_master(int rows, int cols,
+                                                std::string &slave_name) {
+    const int master =
+        ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (master < 0) {
+        return std::unexpected(
+            std::string("posix_openpt failed: ") +
+            std::strerror(errno));
+    }
+    if (::grantpt(master) != 0 || ::unlockpt(master) != 0) {
+        const int error = errno;
+        (void)::close(master);
+        return std::unexpected(
+            std::string("grantpt/unlockpt failed: ") +
+            std::strerror(error));
+    }
+    const char *name = ::ptsname(master);
+    if (name == nullptr) {
+        const int error = errno;
+        (void)::close(master);
+        return std::unexpected(
+            std::string("ptsname failed: ") + std::strerror(error));
+    }
+    slave_name = name;
+    winsize window{};
+    window.ws_row = static_cast<unsigned short>(std::clamp(rows, 1, 500));
+    window.ws_col = static_cast<unsigned short>(std::clamp(cols, 1, 500));
+    (void)::ioctl(master, TIOCSWINSZ, &window);
+    return master;
+}
+
+std::expected<libliui::native::RunResult, std::string>
+run_pty_stream(std::string command, std::string shell_path,
+               std::string slave_name, int master_fd,
+               std::uint32_t timeout_ms, ShellStream stream,
+               ShellContinue continue_run,
+               std::function<void(std::int32_t)> started) {
+    libliui::native::RunResult result;
+    result.exit_code = -1;
+    result.term_signal = 0;
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        const int error = errno;
+        (void)::close(master_fd);
+        return std::unexpected(
+            std::string("pty fork failed: ") + std::strerror(error));
+    }
+    if (pid == 0) {
+        (void)::setsid();
+        const int slave =
+            ::open(slave_name.c_str(), O_RDWR | O_NOCTTY);
+        if (slave < 0) {
+            ::_exit(127);
+        }
+        (void)::ioctl(slave, TIOCSCTTY, 0);
+        (void)::dup2(slave, STDIN_FILENO);
+        (void)::dup2(slave, STDOUT_FILENO);
+        (void)::dup2(slave, STDERR_FILENO);
+        if (slave > 2) {
+            (void)::close(slave);
+        }
+        (void)::close(master_fd);
+        (void)::signal(SIGPIPE, SIG_DFL);
+        ::execl(shell_path.c_str(), shell_path.c_str(), "-c",
+                command.c_str(), static_cast<char *>(nullptr));
+        ::_exit(127);
+    }
+    if (started) {
+        started(static_cast<std::int32_t>(pid));
+    }
+    const int flags = ::fcntl(master_fd, F_GETFL, 0);
+    if (flags >= 0) {
+        (void)::fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
+    }
+    std::string output;
+    bool timed_out = false;
+    bool cancelled = false;
+    bool reaped = false;
+    bool term_sent = false;
+    bool kill_sent = false;
+    int status = 0;
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(timeout_ms);
+    auto kill_deadline = deadline;
+    const auto drain = [&] {
+        for (;;) {
+            std::array<char, 8192> buffer{};
+            const ssize_t count =
+                ::read(master_fd, buffer.data(), buffer.size());
+            if (count > 0) {
+                output.append(buffer.data(),
+                              static_cast<std::size_t>(count));
+                if (stream &&
+                    !stream(false, std::string_view(
+                                       buffer.data(),
+                                       static_cast<std::size_t>(count)))) {
+                    cancelled = true;
+                }
+                continue;
+            }
+            if (count < 0 && errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+    };
+    while (!reaped) {
+        drain();
+        const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+        if (waited == pid) {
+            reaped = true;
+            break;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!timed_out && now >= deadline) {
+            timed_out = true;
+        }
+        if (continue_run && !continue_run()) {
+            cancelled = true;
+        }
+        if (timed_out || cancelled) {
+            if (!term_sent) {
+                (void)::kill(-pid, SIGTERM);
+                term_sent = true;
+                kill_deadline =
+                    now + std::chrono::milliseconds(300);
+            } else if (!kill_sent && now >= kill_deadline) {
+                (void)::kill(-pid, SIGKILL);
+                kill_sent = true;
+            }
+        }
+        pollfd descriptor{};
+        descriptor.fd = master_fd;
+        descriptor.events = POLLIN;
+        const int ready = ::poll(&descriptor, 1, 50);
+        if (ready < 0 && errno != EINTR) {
+            break;
+        }
+    }
+    for (;;) {
+        std::array<char, 8192> buffer{};
+        const ssize_t count =
+            ::read(master_fd, buffer.data(), buffer.size());
+        if (count > 0) {
+            output.append(buffer.data(),
+                          static_cast<std::size_t>(count));
+            if (stream &&
+                !stream(false, std::string_view(
+                                   buffer.data(),
+                                   static_cast<std::size_t>(count)))) {
+                cancelled = true;
+            }
+            continue;
+        }
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count < 0 &&
+            (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            pollfd descriptor{};
+            descriptor.fd = master_fd;
+            descriptor.events = POLLIN;
+            const int ready = ::poll(&descriptor, 1, 10);
+            if (ready <= 0) {
+                break;
+            }
+            continue;
+        }
+        break;
+    }
+    (void)::close(master_fd);
+    result.stdout_text = std::move(output);
+    result.timed_out = timed_out;
+    if (WIFEXITED(status)) {
+        result.exit_code = WEXITSTATUS(status);
+    }
+    if (WIFSIGNALED(status)) {
+        result.term_signal = WTERMSIG(status);
+    }
+    return result;
+}
+
 bool write_text_file(const std::filesystem::path &path,
                      std::string_view text) {
     std::ofstream file(path,
@@ -983,6 +1206,7 @@ struct Agent::ShellJob {
     std::string pending_stderr;
     std::int32_t pid = 0;
     int stdin_write_fd = -1;
+    bool tty = false;
     bool finished = false;
     bool stop_requested = false;
     std::expected<libliui::native::RunResult, std::string> result;
@@ -1077,6 +1301,20 @@ void Agent::cleanup_jobs() {
     }
 }
 
+std::string Agent::shell_tty(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 shell_tty 参数: ") + error.what();
+    }
+    if (!parsed.is_object()) {
+        return "shell_tty 参数必须是对象";
+    }
+    parsed["tty"] = true;
+    return run_shell(parsed.dump());
+}
+
 std::string Agent::run_shell(std::string_view arguments) {
     nlohmann::json parsed;
     try {
@@ -1110,6 +1348,39 @@ std::string Agent::run_shell(std::string_view arguments) {
         }
         use_stdin = parsed["stdin"].get<bool>();
     }
+    bool tty = false;
+    if (parsed.contains("tty")) {
+        if (!parsed["tty"].is_boolean()) {
+            return "tty 必须是布尔值";
+        }
+        tty = parsed["tty"].get<bool>();
+    }
+    if (tty) {
+        use_stdin = false;
+    }
+    int tty_rows = 24;
+    int tty_cols = 80;
+    if (parsed.contains("rows")) {
+        if (!parsed["rows"].is_number_integer() ||
+            parsed["rows"].get<std::int64_t>() < 1 ||
+            parsed["rows"].get<std::int64_t>() > 500) {
+            return "rows 必须在 1..500 之间";
+        }
+        tty_rows = static_cast<int>(
+            parsed["rows"].get<std::int64_t>());
+    }
+    if (parsed.contains("cols")) {
+        if (!parsed["cols"].is_number_integer() ||
+            parsed["cols"].get<std::int64_t>() < 1 ||
+            parsed["cols"].get<std::int64_t>() > 500) {
+            return "cols 必须在 1..500 之间";
+        }
+        tty_cols = static_cast<int>(
+            parsed["cols"].get<std::int64_t>());
+    }
+    if (tty && shell_) {
+        return "当前 shell provider 不支持 PTY";
+    }
     if (use_stdin && shell_) {
         return "当前 shell provider 不支持 stdin 输入";
     }
@@ -1123,7 +1394,25 @@ std::string Agent::run_shell(std::string_view arguments) {
     job->id = "shell-" + std::to_string(next_job_id_++);
     job->command = command;
     int stdin_read = -1;
-    if (use_stdin) {
+    int pty_master = -1;
+    std::string pty_slave;
+    if (tty) {
+        auto master = open_pty_master(tty_rows, tty_cols, pty_slave);
+        if (!master) {
+            return master.error();
+        }
+        pty_master = *master;
+        const int write_fd = ::dup(pty_master);
+        if (write_fd < 0) {
+            const int error = errno;
+            (void)::close(pty_master);
+            return std::string("不能复制 PTY 主端: ") +
+                   std::strerror(error);
+        }
+        (void)::fcntl(write_fd, F_SETFD, FD_CLOEXEC);
+        job->stdin_write_fd = write_fd;
+        job->tty = true;
+    } else if (use_stdin) {
         std::array<int, 2> pipe_fds{-1, -1};
         if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
             return std::string("不能创建 stdin 管道: ") +
@@ -1145,7 +1434,10 @@ std::string Agent::run_shell(std::string_view arguments) {
         std::lock_guard lock(jobs_mutex_);
         jobs_[job->id] = job;
     }
-    job->worker = std::jthread([this, raw = job.get(), stdin_read]() {
+    const std::string pty_shell = tty ? pty_shell_path() : std::string{};
+    job->worker = std::jthread(
+        [this, raw = job.get(), stdin_read, tty, pty_master,
+         pty_slave, pty_shell]() {
         ShellJob *job = raw;
         const auto stream =
             [this, job](bool stderr, std::string_view chunk) -> bool {
@@ -1174,7 +1466,17 @@ std::string Agent::run_shell(std::string_view arguments) {
             job->pid = pid;
         };
         std::expected<libliui::native::RunResult, std::string> result;
-        if (shell_) {
+        if (tty) {
+            auto pty = run_pty_stream(
+                job->command, pty_shell, pty_slave, pty_master,
+                settings_.shell_timeout_ms, stream, continue_run,
+                started);
+            if (!pty) {
+                result = std::unexpected(pty.error());
+            } else {
+                result = std::move(*pty);
+            }
+        } else if (shell_) {
             result = shell_(job->command, settings_.shell_timeout_ms,
                             stream, continue_run);
         } else {
@@ -1373,7 +1675,7 @@ std::string Agent::shell_input(std::string_view arguments) {
         return "任务已结束，不能再写入 stdin";
     }
     if (job->stdin_write_fd < 0) {
-        return "该任务未启用 stdin；启动 shell 时请传 stdin: true";
+        return "该任务未启用输入；shell 需传 stdin: true，shell_tty 使用 PTY";
     }
     std::size_t written = 0;
     while (written < data.size()) {
@@ -1401,8 +1703,22 @@ std::string Agent::shell_input(std::string_view arguments) {
         written += static_cast<std::size_t>(count);
     }
     if (eof) {
-        (void)::close(job->stdin_write_fd);
-        job->stdin_write_fd = -1;
+        if (job->tty) {
+            const char eot = '\x04';
+            while (::write(job->stdin_write_fd, &eot, 1) < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    return "PTY 输入队列已满，Ctrl-D 未写入";
+                }
+                return std::string("写入 PTY 失败: ") +
+                       std::strerror(errno);
+            }
+        } else {
+            (void)::close(job->stdin_write_fd);
+            job->stdin_write_fd = -1;
+        }
     }
     nlohmann::json result = nlohmann::json::object();
     result["job_id"] = job_id;
@@ -2562,6 +2878,9 @@ std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments) {
     if (name == "shell") {
         return run_shell(arguments);
+    }
+    if (name == "shell_tty") {
+        return shell_tty(arguments);
     }
     if (name == "shell_poll") {
         return poll_shell(arguments);

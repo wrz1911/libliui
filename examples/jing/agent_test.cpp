@@ -760,6 +760,75 @@ int main() {
     }
 
     {
+        int pty_calls = 0;
+        std::string pty_job_id;
+        auto pty_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++pty_calls;
+            const std::string observation = tool_content(request);
+            if (pty_calls == 1) {
+                nlohmann::json arguments;
+                arguments["command"] = "cat";
+                arguments["observe_ms"] = 50;
+                arguments["rows"] = 30;
+                arguments["cols"] = 100;
+                return assistant_tool_response("call-pty-shell",
+                                               "shell_tty", arguments);
+            }
+            if (pty_calls == 2) {
+                const auto position = observation.find("job_id: ");
+                if (position != std::string::npos) {
+                    const auto end = observation.find(
+                        '\n', position + 8);
+                    pty_job_id = observation.substr(
+                        position + 8,
+                        end == std::string::npos
+                            ? std::string::npos
+                            : end - (position + 8));
+                }
+                check(!pty_job_id.empty(),
+                      "shell_tty returns a job id");
+                nlohmann::json arguments;
+                arguments["job_id"] = pty_job_id;
+                arguments["data"] = "pty-input\n";
+                arguments["eof"] = true;
+                return assistant_tool_response("call-pty-input",
+                                               "shell_input", arguments);
+            }
+            if (pty_calls == 3) {
+                check(observation.find("written") !=
+                          std::string::npos,
+                      "shell_input writes to PTY");
+                nlohmann::json arguments;
+                arguments["job_id"] = pty_job_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-pty-poll",
+                                               "shell_poll", arguments);
+            }
+            if (observation.find("exit_code:") == std::string::npos &&
+                observation.find("未知 job_id") == std::string::npos) {
+                nlohmann::json arguments;
+                arguments["job_id"] = pty_job_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-pty-poll-more",
+                                               "shell_poll", arguments);
+            }
+            check(observation.find("pty-input") !=
+                      std::string::npos,
+                  "PTY output reaches the job");
+            return assistant_text_response("PTY 完成。");
+        };
+        jing::Agent pty(
+            settings, pty_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(pty.run_turn("使用 PTY"),
+              "PTY shell turn completes");
+        check(pty_calls >= 4 && pty_calls <= 7,
+              "PTY shell sequence completed");
+    }
+
+    {
         int signal_calls = 0;
         std::string signal_job_id;
         auto signal_model = [&](const nlohmann::json &request)

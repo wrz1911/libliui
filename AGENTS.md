@@ -71,6 +71,8 @@
     是 btrfs 子卷才创建只读快照并保留 7 个；普通文件系统是空操作。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
+  - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
+    `shell` 的 `stdin: true`。PTY 复用同一套 job_id 控制。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     但仍会全量加载当前会话条目。
   计划中的模块、首版垂直切片和边界见

@@ -245,7 +245,9 @@ std::string build_system_prompt(const std::string &environment) {
         "输出已经显示命令偏离愿望时使用 shell_stop 立即停止；不要把运行中的"
         "任务留在后台直接结束。交互式命令启动时传 stdin: true，之后用 "
         "shell_input 写入或 eof，用 shell_signal 发送 INT/TERM/KILL 等信号；"
-        "远端 unixd provider 目前不提供 stdin/信号。\n\n"
+        "需要终端语义、合并 stdout/stderr 或真实 PTY 时用 shell_tty，"
+        "再用 shell_input/shell_poll/shell_signal/shell_stop 控制；"
+        "远端 unixd provider 目前不提供 stdin/信号/PTY。\n\n"
         "文件操作直接使用原生文件描述符工具：fs_open 取得 handle 并在打开时"
         "请求一次用户审批，fs_read/fs_write 用显式字节偏移读写，fs_truncate "
         "调整长度，fs_stat 查看 fstat，fs_sync 落盘，fs_list 做高频目录遍历，"
@@ -1806,13 +1808,16 @@ private:
                         if (event.title == "shell_poll" ||
                             event.title == "shell_stop" ||
                             event.title == "shell_input" ||
-                            event.title == "shell_signal") {
+                            event.title == "shell_signal" ||
+                            event.title == "shell_tty") {
                             if (event.title == "shell_poll") {
                                 call_title = "shell · 监控";
                             } else if (event.title == "shell_stop") {
                                 call_title = "shell · 停止";
                             } else if (event.title == "shell_input") {
                                 call_title = "shell · 输入";
+                            } else if (event.title == "shell_tty") {
+                                call_title = "shell · PTY";
                             } else {
                                 call_title = "shell · 信号";
                             }
@@ -1871,6 +1876,8 @@ private:
                         result_title = "shell · 输入结果";
                     } else if (event.title == "shell_signal") {
                         result_title = "shell · 信号结果";
+                    } else if (event.title == "shell_tty") {
+                        result_title = "shell · PTY 结果";
                     } else if (!file_tool_label(event.title).empty()) {
                         result_title =
                             file_tool_label(event.title) + "结果";

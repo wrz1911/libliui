@@ -398,6 +398,10 @@
 - 本地 shell 作业支持 `shell_input`（stdin，`stdin: true`）和
   `shell_signal`（进程组 INT/TERM/KILL 等）；native ABI 新增
   `libliui_unix_shell_run_stream_io`，远端 unixd 暂不支持这两项；
+- 原生 PTY：`shell_tty` 使用 `posix_openpt`/`grantpt`/`unlockpt` 创建伪终端，
+  子进程 `setsid`/`TIOCSCTTY`，合并 stdout/stderr 并复用 shell job 的
+  poll/input/signal/stop；`shell_input eof` 在 PTY 发送 Ctrl-D；测试
+  `jing.agent`；
 - 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
   inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
   `jing.agent`；

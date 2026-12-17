@@ -54,7 +54,7 @@
 | `libliui_canvas_agency` | Canvas → World 投影 |
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
-| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY C ABI 仍待后续，景的 `shell_tty` 在 examples 层使用 POSIX PTY；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
@@ -62,6 +62,7 @@
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
 | 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`，底层使用 Linux inotify |
 | 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
+| 原生 PTY | Agent 的 `shell_tty`：独立会话/控制终端，复用同一套 shell job 控制 |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
 
 ### 计划新增
@@ -127,6 +128,7 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   返回路径/事件名和 `fs_watch_close` 释放；
 - `jing.agent` 验证 `process_inspect`、`process_list`、`process_tree` 的
   本机进程观测；
+- `jing.agent` 验证 `shell_tty` 的 PTY 输入/echo、Ctrl-D EOF 和任务结束；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
@@ -291,6 +293,10 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   started(pid) 回调；`libliui_unix` ABI 快照已更新。远端 unixd 的
   `ServiceClient` 尚未暴露 stdin/信号，设置 `--unix-socket` 时这两个工具
   会明确返回不支持。
+- `shell_tty` 启动真实伪终端：子进程 `setsid` 并接管 slave 为控制终端，
+  stdout/stderr 合流，行规程和回显生效；默认 24×80，可传 `rows`/`cols`。
+  它仍返回同一套 `job_id`，由 `shell_poll`/`shell_input`/`shell_signal`/
+  `shell_stop` 控制；`shell_input` 的 `eof` 在 PTY 上发送 Ctrl-D。
 
 如果模型在有任务未结束时直接给出最终回答，Agent 会追加提醒并继续下一轮，
 而不是留下后台进程。右侧窗口的“停止”按钮是同一控制路径的用户入口，会向
