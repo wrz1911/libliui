@@ -14,11 +14,18 @@ extern "C" {
 
 typedef struct libliui_core_layer libliui_core_layer;
 
+typedef enum libliui_core_layer_blend {
+    LIBLIUI_CORE_LAYER_BLEND_NORMAL = 0,
+    LIBLIUI_CORE_LAYER_BLEND_ADD = 1,
+    LIBLIUI_CORE_LAYER_BLEND_MULTIPLY = 2,
+    LIBLIUI_CORE_LAYER_BLEND_SCREEN = 3
+} libliui_core_layer_blend;
+
 /*
  * Layer v0 is a full-content offscreen render target. Create it from an active
  * Canvas and keep it alive past the frame that composites it. During
  * begin_layer/end_layer, drawing is redirected to the layer; end_layer
- * composites it at (0,0) with the layer alpha. Layers cannot be nested.
+ * composites it at (0,0) with the layer alpha. Layers may be nested.
  * Parent transform is inherited for drawing but restored at end; parent clip
  * and alpha apply when the layer is composited, not while it records.
  */
@@ -34,6 +41,14 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha);
  */
 LIBLIUI_API libliui_result
 libliui_core_layer_set_blur(libliui_core_layer *layer, float radius);
+/*
+ * Sets the layer composite blend mode. Mode is applied when the layer is
+ * drawn into its parent; it also applies to mask/blur/material composite
+ * paths. Normal uses premultiplied source-over.
+ */
+LIBLIUI_API libliui_result
+libliui_core_layer_set_blend(libliui_core_layer *layer,
+                             libliui_core_layer_blend mode);
 /*
  * Sets a path mask for the layer composite. Mask coordinates are in the
  * Canvas local space at begin_layer; pass NULL to clear the mask. The path is

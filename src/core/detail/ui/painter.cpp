@@ -316,7 +316,9 @@ namespace libliui::ui {
         }
     }
 
-    void Painter::image(Rect r, gfx::TextureId tex, float radius, Color tint, Rect uv, bool dither, float angle, bool alpha_mask) {
+    void Painter::image(Rect r, gfx::TextureId tex, float radius, Color tint,
+                        Rect uv, bool dither, float angle, bool alpha_mask,
+                        std::uint32_t blend_mode) {
         if (r.w <= 0 || r.h <= 0 || tint.a * alpha_ <= 1.f / 512.f) {
             return;
         }
@@ -336,6 +338,7 @@ namespace libliui::ui {
         if (alpha_mask) {
             p.info[2] |= gfx::flag_alpha_mask;
         }
+        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
     }
 
     void Painter::mask_gradient(Rect r, gfx::TextureId mask, Color start,
@@ -414,7 +417,8 @@ namespace libliui::ui {
 
     void Painter::filtered_layer(Rect layer, gfx::TextureId layer_texture,
                                  gfx::TextureId mask_texture, Rect mask,
-                                 Color tint, float blur) {
+                                 Color tint, float blur,
+                                 std::uint32_t blend_mode) {
         if (layer.w <= 0 || layer.h <= 0 || tint.a * alpha_ <= 1.f / 512.f ||
             !std::isfinite(blur) || blur < 0.0f) {
             return;
@@ -431,6 +435,7 @@ namespace libliui::ui {
         p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
         p.info[1] = mask_texture;
         p.info[3] = layer_texture;
+        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
         p.radii.fill(0.0f);
         p.color2 = {blur * scale_, 0.0f, 0.0f, 0.0f};
         if (mask_texture != 0) {
@@ -446,7 +451,7 @@ namespace libliui::ui {
 
     void Painter::masked_layer(Rect layer, gfx::TextureId layer_texture,
                                gfx::TextureId mask_texture, Rect mask,
-                               Color tint) {
+                               Color tint, std::uint32_t blend_mode) {
         if (layer.w <= 0 || layer.h <= 0 || mask.w <= 0 || mask.h <= 0 ||
             tint.a * alpha_ <= 1.f / 512.f) {
             return;
@@ -467,6 +472,7 @@ namespace libliui::ui {
         p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
         p.info[1] = mask_texture;
         p.info[3] = layer_texture;
+        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
         p.radii.fill(0.0f);
         p.params = {mx0, my0, mx1 - mx0, my1 - my0};
     }

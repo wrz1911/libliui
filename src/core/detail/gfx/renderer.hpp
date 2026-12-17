@@ -36,6 +36,7 @@ namespace libliui::gfx {
         flag_shimmer = 8,
         flag_alpha_mask = 16
     };
+    constexpr uint32_t flag_blend_shift = 5;
 
     // One instanced quad; layout matches shaders/prim.glsl. Coordinates are buffer pixels, colours premultiplied.
     // Vertex-stage fields (rect, clip, uv, info) sit in the first 64-byte cache line.
@@ -203,6 +204,11 @@ namespace libliui::gfx {
             TextureId source = 0;
             MaterialId material = 0;
         };
+        struct PipelineEntry {
+            VkFormat format = VK_FORMAT_UNDEFINED;
+            uint32_t blend_mode = 0;
+            VkPipeline pipeline = VK_NULL_HANDLE;
+        };
         struct MaterialProgram {
             std::vector<std::uint8_t> vertex;
             std::vector<std::uint8_t> fragment;
@@ -257,10 +263,10 @@ namespace libliui::gfx {
         std::pair<VkBuffer, VkDeviceMemory> copy_to_host(VkCommandBuffer cmd, VkImage image, uint32_t width, uint32_t height);
         std::pair<VkBuffer, VkDeviceMemory> create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, BufferMem mem = BufferMem::host_write);
         TextureId allocate_texture(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, bool smooth);
-        void draw_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, size_t prim_count,
+        void draw_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, std::span<const Prim> prims,
                        const std::array<float, 4> &clear, VkImageLayout old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
                        VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-        void record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, size_t prim_count,
+        void record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, std::span<const Prim> prims,
                          const std::array<float, 4> &clear);
         void record_renders(VkCommandBuffer cmd, VkDeviceAddress prims_addr, size_t prim_offset);
         void record_material_job(VkCommandBuffer cmd, const RenderJob &job);
@@ -272,7 +278,7 @@ namespace libliui::gfx {
         void flush_deferred_textures();
         void mark_all_completed();
         void poll_completed();
-        VkPipeline pipeline_for(VkFormat format);
+        VkPipeline pipeline_for(VkFormat format, uint32_t blend_mode);
         bool create_material_uniform(Material &material);
         void release_material_uniform(Material &material);
 
@@ -288,7 +294,7 @@ namespace libliui::gfx {
         std::vector<std::unique_ptr<Material>> materials_;
         std::vector<MaterialProgram> material_programs_;
         VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE;
-        std::vector<std::pair<VkFormat, VkPipeline>> pipelines_;
+        std::vector<PipelineEntry> pipelines_;
         std::vector<std::unique_ptr<Target>> targets_;
 
         std::vector<MemBlock> mem_blocks_;

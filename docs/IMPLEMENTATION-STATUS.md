@@ -97,8 +97,9 @@
   SPIR-V 字节缓存的 pipeline）；Image v0 已实现不可变
   GPU 图像、采样模式与 Paint image_object；
   Layer v0 已实现 full-content/局部 bounds 离屏组、
-  full/局部区域捕获、alpha 合成、路径 alpha mask、blur filter、路径裁剪与嵌套，
-  且 Renderer 统一有序 job 队列支持嵌套子层 Material filter；新增离屏像素回归
+  full/局部区域捕获、alpha 合成、路径 alpha mask、blur filter、路径裁剪与嵌套、
+  normal/additive/multiply/screen 混合模式，且 Renderer 统一有序 job 队列支持
+  嵌套子层 Material filter；新增离屏像素回归
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有
   text-runs 操作）已实现；旧 `libliui_core` / `libliui_ui` 仍是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。

@@ -58,6 +58,24 @@
 - 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
   vertex + sample fragment 证明自定义顶点确实经管线执行。
 
+## 2026-12-17 Layer blend 调研（Round 57）
+
+- 来源：Vulkan 规范 blend state/混合系数 <https://docs.vulkan.org/spec/latest/chapters/framebuffer.html#4>；
+  Vulkan 管线状态讲解 <https://www.volcengine.com/article/1500526#1>。
+- 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
+- 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
+
+## 2026-12-17 Layer blend（Round 57）
+
+- Layer C ABI/C++ 新增 `set_blend(NORMAL/ADD/MULTIPLY/SCREEN)`；Prim flags 高位
+  编码 blend；Painter image/masked_layer/filtered_layer 传递 blend flag；Renderer
+  `draw_pass` 按连续同类 blend 图元分段绑定对应混合 pipeline，pipeline cache 按
+  (format, blend_mode) 键；Renderer 路径同时支持 mask/blur/material 合成。
+- 离屏测试：additive（红底+蓝层=品红）、multiply（白底+50%灰=128灰）、screen
+  （(0.5,0.5,0)+(0.5,0,0.5)）像素通过；既有层/材质/路径测试保持。
+- 文档、决策 B-373、Core ABI 快照更新；全量 dev 56/56。
+- 未做：Paint blend/filter、GPU stencil、旧绘制状态变换。
+
 ## 2026-12-17 Material pipeline 缓存（Round 56）
 
 - Renderer 新增 `material_programs_`，按 vertex/fragment SPIR-V 字节查找共享

@@ -176,8 +176,8 @@ namespace libliui::gfx {
             }
         }
         mem_blocks_.clear();
-        for (auto &[f, p] : pipelines_) {
-            vkDestroyPipeline(dev, p, nullptr);
+        for (PipelineEntry &entry : pipelines_) {
+            vkDestroyPipeline(dev, entry.pipeline, nullptr);
         }
         for (auto &m : materials_) {
             if (m) {
@@ -202,10 +202,11 @@ namespace libliui::gfx {
         vkDestroyCommandPool(dev, pool_, nullptr);
     }
 
-    VkPipeline Renderer::pipeline_for(VkFormat format) {
-        for (auto &[f, p] : pipelines_) {
-            if (f == format) {
-                return p;
+    VkPipeline Renderer::pipeline_for(VkFormat format, uint32_t blend_mode) {
+        for (const PipelineEntry &entry : pipelines_) {
+            if (entry.format == format &&
+                entry.blend_mode == blend_mode) {
+                return entry.pipeline;
             }
         }
         VkDevice dev = ctx_.device;
@@ -230,15 +231,45 @@ namespace libliui::gfx {
         VkPipelineRasterizationStateCreateInfo rs{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .lineWidth = 1};
         VkPipelineMultisampleStateCreateInfo ms{.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
-        VkPipelineColorBlendAttachmentState blend{.blendEnable = VK_TRUE,
-                                                  .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
-                                                  .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-                                                  .colorBlendOp = VK_BLEND_OP_ADD,
-                                                  .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
-                                                  .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-                                                  .alphaBlendOp = VK_BLEND_OP_ADD,
-                                                  .colorWriteMask = 0xf};
-        VkPipelineColorBlendStateCreateInfo cb{.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &blend};
+        VkPipelineColorBlendAttachmentState blend{
+            .blendEnable = VK_TRUE,
+            .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+            .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+            .colorBlendOp = VK_BLEND_OP_ADD,
+            .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+            .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+            .alphaBlendOp = VK_BLEND_OP_ADD,
+            .colorWriteMask = 0xf};
+        switch (blend_mode) {
+            case 1: // additive
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+                break;
+            case 2: // multiply
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+                blend.dstColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.dstAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                break;
+            case 3: // screen
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.dstColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.dstAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+                break;
+            default:
+                break;
+        }
+        VkPipelineColorBlendStateCreateInfo cb{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            .attachmentCount = 1,
+            .pAttachments = &blend};
         std::array dyn = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo ds{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = static_cast<uint32_t>(dyn.size()), .pDynamicStates = dyn.data()};
@@ -259,7 +290,7 @@ namespace libliui::gfx {
         check(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &p));
         vkDestroyShaderModule(dev, vs, nullptr);
         vkDestroyShaderModule(dev, fs, nullptr);
-        pipelines_.emplace_back(format, p);
+        pipelines_.push_back(PipelineEntry{format, blend_mode, p});
         return p;
     }
 
@@ -850,29 +881,62 @@ namespace libliui::gfx {
         return {buf, mem};
     }
 
-    void Renderer::draw_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, size_t prim_count,
-                             const std::array<float, 4> &clear, VkImageLayout old_layout, VkPipelineStageFlags2 src_stage) {
-        image_barrier(cmd, image, old_layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, src_stage, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    void Renderer::draw_pass(VkCommandBuffer cmd, VkImage image,
+                             VkImageView view, VkFormat format,
+                             uint32_t width, uint32_t height,
+                             VkDeviceAddress prims_addr,
+                             std::span<const Prim> prims,
+                             const std::array<float, 4> &clear,
+                             VkImageLayout old_layout,
+                             VkPipelineStageFlags2 src_stage) {
+        image_barrier(cmd, image, old_layout,
+                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, src_stage, 0,
+                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-        VkRenderingAttachmentInfo att{.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                      .imageView = view,
-                                      .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                      .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-                                      .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+        VkRenderingAttachmentInfo att{
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView = view,
+            .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
         std::ranges::copy(clear, att.clearValue.color.float32);
-        VkRenderingInfo ri{
-            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {width, height}}, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &att};
+        VkRenderingInfo ri{.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                           .renderArea = {{0, 0}, {width, height}},
+                           .layerCount = 1,
+                           .colorAttachmentCount = 1,
+                           .pColorAttachments = &att};
         vkCmdBeginRendering(cmd, &ri);
-        if (prim_count > 0) {
-            VkViewport viewport{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
+        if (!prims.empty()) {
+            VkViewport viewport{0, 0, static_cast<float>(width),
+                                static_cast<float>(height), 0, 1};
             VkRect2D scissor{{0, 0}, {width, height}};
             vkCmdSetViewport(cmd, 0, 1, &viewport);
             vkCmdSetScissor(cmd, 0, 1, &scissor);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_for(format));
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set_, 0, nullptr);
-            PushConstants pc{prims_addr, {static_cast<float>(width), static_cast<float>(height)}};
-            vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
-            vkCmdDraw(cmd, 4, static_cast<uint32_t>(prim_count), 0, 0);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    layout_, 0, 1, &set_, 0, nullptr);
+            std::size_t begin = 0;
+            while (begin < prims.size()) {
+                const std::uint32_t blend =
+                    (prims[begin].info[2] >> gfx::flag_blend_shift) & 7u;
+                std::size_t end = begin + 1;
+                while (end < prims.size() &&
+                       ((prims[end].info[2] >> gfx::flag_blend_shift) & 7u) ==
+                           blend) {
+                    ++end;
+                }
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                  pipeline_for(format, blend));
+                PushConstants pc{
+                    prims_addr + begin * sizeof(Prim),
+                    {static_cast<float>(width), static_cast<float>(height)}};
+                vkCmdPushConstants(
+                    cmd, layout_,
+                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                    0, sizeof pc, &pc);
+                vkCmdDraw(cmd, 4, static_cast<std::uint32_t>(end - begin), 0,
+                          0);
+                begin = end;
+            }
         }
         vkCmdEndRendering(cmd);
     }
@@ -888,8 +952,11 @@ namespace libliui::gfx {
             }
             Texture &t = textures_[job.tex];
             const bool fresh = t.layout == VK_IMAGE_LAYOUT_UNDEFINED;
-            draw_pass(cmd, t.image, t.view, t.format, t.width, t.height, prims_addr + prim_offset * sizeof(Prim), job.prims.size(), {}, VK_IMAGE_LAYOUT_UNDEFINED,
-                      fresh ? VK_PIPELINE_STAGE_2_NONE : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+            draw_pass(cmd, t.image, t.view, t.format, t.width, t.height,
+                      prims_addr + prim_offset * sizeof(Prim), job.prims, {},
+                      VK_IMAGE_LAYOUT_UNDEFINED,
+                      fresh ? VK_PIPELINE_STAGE_2_NONE
+                            : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
             image_barrier(cmd, t.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             t.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -902,11 +969,16 @@ namespace libliui::gfx {
         jobs_.clear();
     }
 
-    void Renderer::record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr,
-                               size_t prim_count, const std::array<float, 4> &clear) {
+    void Renderer::record_pass(VkCommandBuffer cmd, VkImage image,
+                               VkImageView view, VkFormat format,
+                               uint32_t width, uint32_t height,
+                               VkDeviceAddress prims_addr,
+                               std::span<const Prim> prims,
+                               const std::array<float, 4> &clear) {
         record_uploads(cmd);
-        record_renders(cmd, prims_addr, prim_count);
-        draw_pass(cmd, image, view, format, width, height, prims_addr, prim_count, clear);
+        record_renders(cmd, prims_addr, prims.size());
+        draw_pass(cmd, image, view, format, width, height, prims_addr, prims,
+                  clear);
     }
 
     VkResult Renderer::write_prims(Target::Slot &s, std::span<const Prim> prims) {
@@ -980,7 +1052,8 @@ namespace libliui::gfx {
         VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         vkBeginCommandBuffer(cmd, &bi);
         bool uploaded = !copies_.empty();
-        record_pass(cmd, t.images[index], t.views[index], t.format, t.width, t.height, s.prims_addr, prims.size(), clear);
+        record_pass(cmd, t.images[index], t.views[index], t.format, t.width,
+                    t.height, s.prims_addr, prims, clear);
         VkBuffer readback = VK_NULL_HANDLE;
         VkDeviceMemory readback_mem = VK_NULL_HANDLE;
         if (capture_ && capture_target_ == &t) {
@@ -1094,7 +1167,8 @@ namespace libliui::gfx {
         auto cmd = slot.cmd;
         VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         check(vkBeginCommandBuffer(cmd, &bi));
-        record_pass(cmd, target.image, target.view, format, width, height, slot.prims_addr, prims.size(), clear);
+        record_pass(cmd, target.image, target.view, format, width, height,
+                    slot.prims_addr, prims, clear);
         auto [readback, memory] = copy_to_host(cmd, target.image, width, height);
         std::experimental::scope_exit release_readback([&] {
             vkDestroyBuffer(dev, readback, nullptr);

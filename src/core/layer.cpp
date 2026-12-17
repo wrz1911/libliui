@@ -22,6 +22,7 @@ struct libliui_core_layer {
     float scale = 1.0f;
     float alpha = 1.0f;
     float blur = 0.0f;
+    libliui_core_layer_blend blend_mode = LIBLIUI_CORE_LAYER_BLEND_NORMAL;
     libliui::gfx::MaterialId material_id = 0;
     libliui::gfx::TextureId filter_texture = 0;
     std::uint32_t filter_width = 0;
@@ -109,6 +110,20 @@ libliui_core_layer_set_blur(libliui_core_layer *layer, float radius) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     layer->blur = radius;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_layer_set_blend(libliui_core_layer *layer,
+                             libliui_core_layer_blend mode) {
+    if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (mode < LIBLIUI_CORE_LAYER_BLEND_NORMAL ||
+        mode > LIBLIUI_CORE_LAYER_BLEND_SCREEN) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    layer->blend_mode = mode;
     return LIBLIUI_RESULT_OK;
 }
 
@@ -336,15 +351,18 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
                 if (!wants_mask || mask_texture != 0) {
                     parent->filtered_layer(layer_rect, composite_texture,
                                            mask_texture, mask_rect, tint,
-                                           layer->blur);
+                                           layer->blur, layer->blend_mode);
                 }
             } else if (wants_mask) {
                 if (mask_texture != 0) {
                     parent->masked_layer(layer_rect, composite_texture,
-                                         mask_texture, mask_rect, tint);
+                                         mask_texture, mask_rect, tint,
+                                         layer->blend_mode);
                 }
             } else {
-                parent->image(layer_rect, composite_texture, 0.0f, tint);
+                parent->image(layer_rect, composite_texture, 0.0f, tint,
+                              {0.0f, 0.0f, 1.0f, 1.0f}, false, 0.0f, false,
+                              layer->blend_mode);
             }
         }
         return LIBLIUI_RESULT_OK;

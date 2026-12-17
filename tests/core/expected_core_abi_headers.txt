@@ -462,14 +462,21 @@ header libliui/core/input.h
   typedef libliui_core_touch_event = struct libliui_core_touch_event
   typedef libliui_core_touch_event_type = enum libliui_core_touch_event_type
 header libliui/core/layer.h
+  enum libliui_core_layer_blend underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_LAYER_BLEND_NORMAL = 0
+    LIBLIUI_CORE_LAYER_BLEND_ADD = 1
+    LIBLIUI_CORE_LAYER_BLEND_MULTIPLY = 2
+    LIBLIUI_CORE_LAYER_BLEND_SCREEN = 3
   struct libliui_core_layer incomplete
   typedef libliui_core_layer = struct libliui_core_layer
+  typedef libliui_core_layer_blend = enum libliui_core_layer_blend
   function libliui_core_canvas_begin_layer : libliui_result (libliui_core_canvas *, libliui_core_layer *)
   function libliui_core_canvas_begin_layer_bounds : libliui_result (libliui_core_canvas *, libliui_core_layer *, libliui_rect)
   function libliui_core_canvas_end_layer : libliui_result (libliui_core_canvas *)
   function libliui_core_layer_create : libliui_result (libliui_core_canvas *, libliui_core_layer **)
   function libliui_core_layer_destroy : void (libliui_core_layer *)
   function libliui_core_layer_set_alpha : libliui_result (libliui_core_layer *, float)
+  function libliui_core_layer_set_blend : libliui_result (libliui_core_layer *, libliui_core_layer_blend)
   function libliui_core_layer_set_blur : libliui_result (libliui_core_layer *, float)
   function libliui_core_layer_set_mask : libliui_result (libliui_core_layer *, const libliui_core_path *)
   function libliui_core_layer_set_material : libliui_result (libliui_core_layer *, const libliui_core_material *)

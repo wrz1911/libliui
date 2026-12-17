@@ -512,6 +512,117 @@ int main() {
             libliui_core_layer_destroy(nested_outer);
         }
 
+        libliui_core_layer *add_layer = nullptr;
+        libliui_core_layer *multiply_layer = nullptr;
+        libliui_core_layer *screen_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &add_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  add_layer != nullptr &&
+                  libliui_core_layer_create(&helper, &multiply_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  multiply_layer != nullptr &&
+                  libliui_core_layer_create(&helper, &screen_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  screen_layer != nullptr,
+              "blend layers can be created");
+        if (add_layer != nullptr) {
+            check(libliui_core_layer_set_blend(
+                      add_layer, LIBLIUI_CORE_LAYER_BLEND_ADD) ==
+                      LIBLIUI_RESULT_OK,
+                  "additive layer blend can be set");
+            const auto add_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_fill_rect(
+                          &canvas,
+                          libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                          libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                          LIBLIUI_RESULT_OK,
+                      "additive layer background can be drawn");
+                check(libliui_core_canvas_begin_layer(&canvas, add_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "additive layer can begin");
+                const auto additive_blue = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &additive_blue) == LIBLIUI_RESULT_OK,
+                      "additive layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "additive layer can end");
+            });
+            const auto add_pixel = pixel_at(add_image, 64, 64);
+            check(near(add_pixel.r, 255) && near(add_pixel.g, 0) &&
+                      near(add_pixel.b, 255) && add_pixel.a >= 250,
+                  "additive layer blend sums source and destination");
+            libliui_core_layer_destroy(add_layer);
+        }
+        if (multiply_layer != nullptr) {
+            check(libliui_core_layer_set_blend(
+                      multiply_layer,
+                      LIBLIUI_CORE_LAYER_BLEND_MULTIPLY) ==
+                      LIBLIUI_RESULT_OK,
+                  "multiply layer blend can be set");
+            const auto multiply_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              libliui_color{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f) ==
+                              LIBLIUI_RESULT_OK,
+                          "multiply layer background can be drawn");
+                    check(libliui_core_canvas_begin_layer(
+                              &canvas, multiply_layer) == LIBLIUI_RESULT_OK,
+                          "multiply layer can begin");
+                    const auto gray = solid_paint(0.5f, 0.5f, 0.5f, 1.0f);
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &gray) == LIBLIUI_RESULT_OK,
+                          "multiply layer content can be drawn");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "multiply layer can end");
+                });
+            const auto multiply_pixel =
+                pixel_at(multiply_image, 64, 64);
+            check(near(multiply_pixel.r, 128) &&
+                      near(multiply_pixel.g, 128) &&
+                      near(multiply_pixel.b, 128) &&
+                      multiply_pixel.a >= 250,
+                  "multiply layer blend multiplies source and destination");
+            libliui_core_layer_destroy(multiply_layer);
+        }
+
+        if (screen_layer != nullptr) {
+            check(libliui_core_layer_set_blend(
+                      screen_layer, LIBLIUI_CORE_LAYER_BLEND_SCREEN) ==
+                      LIBLIUI_RESULT_OK,
+                  "screen layer blend can be set");
+            const auto screen_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              libliui_color{0.5f, 0.5f, 0.0f, 1.0f}, 0.0f) ==
+                              LIBLIUI_RESULT_OK,
+                          "screen layer background can be drawn");
+                    check(libliui_core_canvas_begin_layer(&canvas, screen_layer) ==
+                              LIBLIUI_RESULT_OK,
+                          "screen layer can begin");
+                    const auto screen_source =
+                        solid_paint(0.5f, 0.0f, 0.5f, 1.0f);
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &screen_source) ==
+                              LIBLIUI_RESULT_OK,
+                          "screen layer content can be drawn");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "screen layer can end");
+                });
+            const auto screen_pixel = pixel_at(screen_image, 64, 64);
+            check(near(screen_pixel.r, 191) && near(screen_pixel.g, 128) &&
+                      near(screen_pixel.b, 128) &&
+                      screen_pixel.a >= 250,
+                  "screen layer blend screens source and destination");
+            libliui_core_layer_destroy(screen_layer);
+        }
+
         libliui_core_path *blur_rect = make_rect(48.0f, 48.0f, 32.0f, 32.0f);
         libliui_core_layer *blur_layer = nullptr;
         check(libliui_core_layer_create(&helper, &blur_layer) ==

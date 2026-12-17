@@ -38,7 +38,8 @@
   局部坐标给出，按当前 transform 变成窗口 AABB 并复用该区域的子 Painter 原点；
   `layer_set_alpha` 为组透明度；`layer_set_mask` 绑定路径 alpha mask（begin 时坐标，
   复制几何）；`layer_set_blur` 在合成时施加 Gaussian blur（逻辑像素，9×9 2D 近似，
-  不改层内容）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
+  不改层内容）；`layer_set_blend` 支持 normal/additive/multiply/screen 混合模式
+  （Renderer 按连续图元段切换混合 pipeline）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
   在层内继承并在 end 恢复；Layer 支持嵌套（Canvas 用 Layer 状态栈恢复父 painter/
   transform/clip）；Renderer 按每帧层结束的顺序执行 render-texture job 与
   material job，因此嵌套子层 Material filter 也保持依赖顺序；Layer 必须活到
@@ -74,7 +75,7 @@
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
   params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样，
   uniform0 vec4 可独立着色，Material Paint 可填充与描边路径，自定义顶点
-  shader 可镜像 uv，UBO 可着色）的像素；
+  shader 可镜像 uv，UBO 可着色，Layer additive/multiply/screen 混合）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
@@ -86,8 +87,7 @@
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收
   `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/
   Material/Text/UI 并捕获真实窗口帧；
-- **尚未实现**：Layer 的 blend（已支持路径 alpha mask、blur filter、Material
-  filter、嵌套与嵌套子层 Material filter）；Paint 的 filter/blend；Material 的
+- **尚未实现**：Paint 的 filter/blend；Material 的
   动态 uniform 偏移/数组与设备丢失重建策略；GPU stencil 填充，以及旧绘制函数的状态
   变换兼容和与 Agency 的
   对象身份关联。
