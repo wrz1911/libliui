@@ -74,7 +74,7 @@ constexpr Rect load_button{762.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
 constexpr Rect history_button{944.0f, 90.0f, 72.0f, 32.0f};
 constexpr Rect note_button{1024.0f, 90.0f, 72.0f, 32.0f};
-constexpr Rect time_picker_rect{720.0f, 24.0f, 372.0f, 40.0f};
+constexpr Rect time_picker_default_rect{720.0f, 24.0f, 372.0f, 40.0f};
 constexpr Rect archive_save_button{500.0f, 24.0f, 80.0f, 32.0f};
 constexpr Rect archive_load_button{588.0f, 24.0f, 80.0f, 32.0f};
 constexpr Rect mingli_dayun_button{668.0f, 24.0f, 52.0f, 32.0f};
@@ -239,6 +239,9 @@ struct AppState {
     bool show_help = false;
     bool pan_menu_open = false;
     int pan_menu_index = 0;
+    int time_menu_field = -1;
+    int time_menu_first = 0;
+    int time_menu_hover = 0;
     bool show_xinpan_editor = false;
     int xinpan_palace = 1;
     int xinpan_field = 0;
@@ -257,6 +260,7 @@ struct AppState {
     mutable std::array<Rect, 5> chuanren_next_rects;
     mutable Rect chuanren_cancel_rect;
     mutable Rect chuanren_apply_rect;
+    mutable Rect time_picker_rect{720.0f, 24.0f, 372.0f, 40.0f};
     std::uint32_t time_field = 0;
     std::optional<std::chrono::steady_clock::time_point> animation_start;
     libliui::core::Cursor cursor = libliui::core::Cursor::arrow;
@@ -336,6 +340,7 @@ struct AppState {
         show_xinpan_editor = false;
         show_chuanren_editor = false;
         pan_menu_open = false;
+        time_menu_field = -1;
         const bool custom_ju =
             qimen::pan_type_supports_custom_ju(options.pan_type);
         options.custom_ju =
@@ -826,6 +831,7 @@ void activate_toolbar(AppState &state, int index,
         break;
     case 4:
         state.pan_menu_open = !state.pan_menu_open;
+        state.time_menu_field = -1;
         state.pan_menu_index = state.pan_index;
         state.focus = AppState::FocusTarget::toolbar;
         state.toolbar_focus = 4;
@@ -1016,7 +1022,7 @@ void update_cursor(AppState &state,
         (state.chart &&
          state.chart->pan_type == qimen::PanType::ChuanRen &&
          contains(chuanren_ring_button, event.x, event.y)) ||
-        contains(time_picker_rect, event.x, event.y)) {
+        contains(state.time_picker_rect, event.x, event.y)) {
         desired = libliui::core::Cursor::pointer;
     } else {
         for (const Rect &rect : toolbar_rects) {
@@ -1195,20 +1201,25 @@ void publish_a11y(const AppState &state,
     const std::array<double, 5> field_min{1900.0, 1.0, 1.0, 0.0, 0.0};
     const std::array<double, 5> field_max{2200.0, 12.0, 31.0, 23.0,
                                          59.0};
-    float field_x = time_picker_rect.x;
     for (std::size_t i = 0; i < field_names.size(); ++i) {
-        const float field_width = i == 0 ? 84.0f : 64.0f;
         const bool focused =
             state.focus == AppState::FocusTarget::time &&
             state.time_field == i;
+        Rect field_rect{};
+        const auto field_geometry =
+            libliui::ui::date_time_picker_field_rect(
+                state.time_picker_rect, static_cast<std::uint32_t>(i));
+        if (field_geometry) {
+            field_rect = Rect{field_geometry->x, field_geometry->y,
+                              field_geometry->width,
+                              field_geometry->height};
+        }
         add(130 + i, LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD, field_names[i],
-            Rect{field_x, time_picker_rect.y, field_width,
-                 time_picker_rect.height},
+            field_rect,
             LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
                 (focused ? LIBLIUI_UI_A11Y_FLAG_FOCUSED : 0u),
             field_values[i], true, field_current[i], field_min[i],
             field_max[i], 1.0);
-        field_x += field_width + 8.0f;
     }
     const Rect main = main_rect(window_width, window_height);
     const auto geometry =
@@ -3144,6 +3155,197 @@ void draw_pan_menu(libliui::ui::Canvas &canvas, const AppState &state) {
     }
 }
 
+constexpr int time_menu_rows = 8;
+constexpr float time_menu_row_height = 30.0f;
+
+std::vector<int> time_field_values(const AppState &state, int field) {
+    std::vector<int> values;
+    if (field == 0) {
+        for (int year = 1900; year <= 2200; ++year) {
+            values.push_back(year);
+        }
+    } else if (field == 1) {
+        for (int month = 1; month <= 12; ++month) {
+            values.push_back(month);
+        }
+    } else if (field == 2) {
+        const qimen::CivilTime &time = state.effective_time();
+        const auto last = std::chrono::year_month_day_last{
+            std::chrono::year{time.year},
+            std::chrono::month_day_last{
+                std::chrono::month{unsigned(time.month)}}};
+        const int days = int(unsigned(last.day()));
+        for (int day = 1; day <= days; ++day) {
+            values.push_back(day);
+        }
+    } else if (field == 3) {
+        for (int hour = 0; hour <= 23; ++hour) {
+            values.push_back(hour);
+        }
+    } else if (field == 4) {
+        for (int minute = 0; minute <= 59; ++minute) {
+            values.push_back(minute);
+        }
+    }
+    return values;
+}
+
+int time_field_value(const AppState &state, int field) {
+    const qimen::CivilTime &time = state.effective_time();
+    switch (field) {
+    case 0:
+        return time.year;
+    case 1:
+        return time.month;
+    case 2:
+        return time.day;
+    case 3:
+        return time.hour;
+    case 4:
+        return time.minute;
+    default:
+        return 0;
+    }
+}
+
+std::optional<Rect> time_menu_panel(const AppState &state) {
+    if (state.time_menu_field < 0) {
+        return std::nullopt;
+    }
+    const auto field = libliui::ui::date_time_picker_field_rect(
+        state.time_picker_rect,
+        static_cast<std::uint32_t>(state.time_menu_field));
+    if (!field) {
+        return std::nullopt;
+    }
+    const float width = std::max(field->width, 96.0f);
+    return Rect{field->x, field->y + field->height + 4.0f, width,
+                time_menu_rows * time_menu_row_height + 8.0f};
+}
+
+Rect time_menu_row_rect(const Rect &panel, int row) {
+    return Rect{panel.x + 4.0f,
+                panel.y + 4.0f + row * time_menu_row_height,
+                panel.width - 8.0f, time_menu_row_height - 2.0f};
+}
+
+void open_time_menu(AppState &state, int field) {
+    state.pan_menu_open = false;
+    const std::vector<int> values = time_field_values(state, field);
+    if (values.empty()) {
+        return;
+    }
+    const int current = time_field_value(state, field);
+    int index = 0;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (values[i] == current) {
+            index = static_cast<int>(i);
+            break;
+        }
+    }
+    state.time_menu_field = field;
+    state.time_menu_hover = index;
+    state.time_menu_first =
+        std::max(0, index - time_menu_rows / 2);
+    state.time_menu_first = std::clamp(
+        state.time_menu_first, 0,
+        std::max(0, int(values.size()) - time_menu_rows));
+}
+
+void move_time_menu(AppState &state, int delta) {
+    const std::vector<int> values =
+        time_field_values(state, state.time_menu_field);
+    if (values.empty()) {
+        return;
+    }
+    state.time_menu_hover = std::clamp(
+        state.time_menu_hover + delta, 0, int(values.size()) - 1);
+    if (state.time_menu_hover < state.time_menu_first) {
+        state.time_menu_first = state.time_menu_hover;
+    }
+    if (state.time_menu_hover >=
+        state.time_menu_first + time_menu_rows) {
+        state.time_menu_first =
+            state.time_menu_hover - time_menu_rows + 1;
+    }
+}
+
+void choose_time_menu_value(AppState &state) {
+    if (state.time_menu_field < 0) {
+        return;
+    }
+    const std::vector<int> values =
+        time_field_values(state, state.time_menu_field);
+    if (state.time_menu_hover < 0 ||
+        state.time_menu_hover >= int(values.size())) {
+        return;
+    }
+    if (state.options.pan_type == qimen::PanType::Xin) {
+        state.clear_xinpan_edits();
+    }
+    qimen::CivilTime &time = state.editable_time();
+    const int value = values[static_cast<std::size_t>(
+        state.time_menu_hover)];
+    switch (state.time_menu_field) {
+    case 0:
+        time.year = value;
+        break;
+    case 1:
+        time.month = value;
+        break;
+    case 2:
+        time.day = value;
+        break;
+    case 3:
+        time.hour = value;
+        break;
+    case 4:
+        time.minute = value;
+        break;
+    default:
+        break;
+    }
+    if (state.time_menu_field == 0 || state.time_menu_field == 1) {
+        const auto last = std::chrono::year_month_day_last{
+            std::chrono::year{time.year},
+            std::chrono::month_day_last{
+                std::chrono::month{unsigned(time.month)}}};
+        time.day = std::clamp(time.day, 1, int(unsigned(last.day())));
+    }
+    time.second = 0;
+    state.time_menu_field = -1;
+    (void)state.rebuild();
+}
+
+void draw_time_menu(libliui::ui::Canvas &canvas, const AppState &state) {
+    const auto panel = time_menu_panel(state);
+    if (!panel || state.time_menu_field < 0) {
+        return;
+    }
+    const std::vector<int> values =
+        time_field_values(state, state.time_menu_field);
+    (void)canvas.fill(*panel, 6.0f, ThemeColor::elevated);
+    (void)canvas.stroke(*panel, 6.0f, 1.0f, ThemeColor::border);
+    const int current = time_field_value(state, state.time_menu_field);
+    for (int row = 0; row < time_menu_rows; ++row) {
+        const int index = state.time_menu_first + row;
+        if (index >= int(values.size())) {
+            break;
+        }
+        libliui::ui::ButtonDesc item;
+        item.label = std::to_string(values[static_cast<std::size_t>(index)]);
+        item.kind = values[static_cast<std::size_t>(index)] == current
+                        ? libliui::ui::ButtonKind::primary
+                        : libliui::ui::ButtonKind::secondary;
+        if (index == state.time_menu_hover) {
+            item.state = libliui::ui::ButtonState::focused;
+        }
+        item.height = time_menu_row_height - 2.0f;
+        (void)libliui::ui::draw_button(
+            canvas, time_menu_row_rect(*panel, row), item);
+    }
+}
+
 void draw(Canvas &base, const Theme &theme, const AppState &state) {
     const auto size = base.size();
     if (!size) {
@@ -3200,7 +3402,17 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
                        : libliui::ui::DateTimePickerState::none;
     picker.focus_field =
         state.focus == AppState::FocusTarget::time ? state.time_field : 5;
-    (void)libliui::ui::draw_date_time_picker(canvas, time_picker_rect,
+    const auto picker_size =
+        libliui::ui::measure_date_time_picker(canvas, picker);
+    if (picker_size) {
+        const float picker_x = std::max(
+            680.0f, window_width - 28.0f - picker_size->width);
+        state.time_picker_rect =
+            Rect{picker_x, 24.0f, picker_size->width,
+                 picker_size->height};
+    }
+    (void)libliui::ui::draw_date_time_picker(canvas,
+                                             state.time_picker_rect,
                                              picker);
     draw_toolbar(canvas, state);
     if (!state.chart) {
@@ -3258,12 +3470,50 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     }
     (void)libliui::ui::draw_splitter(canvas, main, splitter);
     draw_pan_menu(canvas, state);
+    draw_time_menu(canvas, state);
 }
 
 void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
     update_cursor(state, window, event);
+    if (state.time_menu_field >= 0) {
+        const auto panel = time_menu_panel(state);
+        if (panel && event.wheel &&
+            contains(*panel, event.x, event.y)) {
+            move_time_menu(state, event.scroll_y > 0.0f ? 1 : -1);
+            if (window) {
+                (void)window->request_frame();
+            }
+            return;
+        }
+        if (panel && event.type == PointerEventType::press &&
+            event.button == PointerButton::left) {
+            bool selected = false;
+            const std::vector<int> values =
+                time_field_values(state, state.time_menu_field);
+            for (int row = 0; row < time_menu_rows; ++row) {
+                const int index = state.time_menu_first + row;
+                if (index >= int(values.size())) {
+                    break;
+                }
+                if (contains(time_menu_row_rect(*panel, row), event.x,
+                             event.y)) {
+                    state.time_menu_hover = index;
+                    choose_time_menu_value(state);
+                    selected = true;
+                    break;
+                }
+            }
+            if (!selected) {
+                state.time_menu_field = -1;
+            }
+            if (window) {
+                (void)window->request_frame();
+            }
+            return;
+        }
+    }
     if (state.pan_menu_open &&
         event.type == PointerEventType::press &&
         event.button == PointerButton::left) {
@@ -3370,12 +3620,13 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             state.show_chuanren_ring = !state.show_chuanren_ring;
             state.chuanren_scroll = 0.0f;
             toolbar_hit = true;
-        } else if (contains(time_picker_rect, event.x, event.y)) {
+        } else if (contains(state.time_picker_rect, event.x, event.y)) {
             const auto field = libliui::ui::date_time_picker_field_at(
-                time_picker_rect, event.x, event.y);
+                state.time_picker_rect, event.x, event.y);
             if (field && field->hit) {
                 state.focus = AppState::FocusTarget::time;
                 state.time_field = field->field;
+                open_time_menu(state, static_cast<int>(field->field));
             }
             toolbar_hit = true;
         } else {
@@ -3858,6 +4109,27 @@ int main(int argc, char **argv) {
                     }
                     return;
                 }
+                if (state.time_menu_field >= 0) {
+                    if (event.keysym == XKB_KEY_Escape) {
+                        state.time_menu_field = -1;
+                    } else if (event.keysym == XKB_KEY_Up ||
+                               event.keysym == XKB_KEY_Down) {
+                        move_time_menu(state,
+                                       event.keysym == XKB_KEY_Up ? -1 : 1);
+                    } else if (event.keysym == XKB_KEY_Page_Up) {
+                        move_time_menu(state, -time_menu_rows);
+                    } else if (event.keysym == XKB_KEY_Page_Down) {
+                        move_time_menu(state, time_menu_rows);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter ||
+                               event.keysym == XKB_KEY_space) {
+                        choose_time_menu_value(state);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
                 if (state.pan_menu_open) {
                     if (event.keysym == XKB_KEY_Escape) {
                         state.pan_menu_open = false;
@@ -4118,6 +4390,10 @@ int main(int argc, char **argv) {
                         state.adjust_time_field(1);
                     } else if (event.keysym == XKB_KEY_Down) {
                         state.adjust_time_field(-1);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter ||
+                               event.keysym == XKB_KEY_space) {
+                        open_time_menu(state, int(state.time_field));
                     }
                     if (window) {
                         (void)window->request_frame();

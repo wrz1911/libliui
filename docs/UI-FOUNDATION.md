@@ -602,7 +602,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开主题追加 wood/fire/earth/metal/water 五行文字色 token；PillarStrip
   每柱可选两个字符颜色 token，旧 struct_size 仍回退为 text 色；
 - 公开 DateTimePicker 只做绘制：年/月/日/时/分五段 select 样式、单字段
-  焦点与 disabled；不含弹出编辑/事件；
+  焦点与 disabled；测量按字体/主题计算字段宽度（自适应、避免截断），并
+  提供 `field_rect` 查询供下拉弹层/无障碍定位；弹层编辑与选中事件仍由
+  App 持有；
 - 公开 List 只做绘制：每行 label/detail/icon、selected/disabled、
   hovered/focused、48px 行高与 ELEVATED 卡片；不含选择/滚动事件；
 - 公开 Table 只做绘制：表头/列宽/行主文本、hovered/focused/selected 行、

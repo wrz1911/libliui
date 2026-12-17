@@ -272,7 +272,7 @@
   Radio 的 checked/focus 绘制，Avatar 的 40px 圆形/initials 绘制，Banner
   的 danger title/message/icon 卡片绘制，Icon 的 20px search 绘制；
   CalendarGrid 的 336×288 测量/selected/today 绘制，PillarStrip 的 5 柱
-  240×84 测量/竖排绘制，DateTimePicker 的 372×40 测量/focused 字段绘制；
+  240×84 测量/竖排绘制，DateTimePicker 的自适应宽度/40 高测量与 focused 字段绘制；
   List 的 160px 高/选中+disabled+hover+focused 行绘制；
   Table 的 276×120 测量/选中+focus 行与列内文本绘制；
   Breadcrumb 的标签/分隔/hovered/当前项绘制，Pagination 的 224×32
@@ -1534,6 +1534,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 复制盘面摘要：C 调用 Window::copy_text，状态显示成功/失败；
 - 帮助面板：F1 显示/隐藏、Esc 关闭帮助；编译和 KWin 渲染；
 - 公开无障碍桥接：create/update、非法角色/未知 flags 拒绝、C++ RAII 析构；
+- 时间选择器：按字体/主题自适应宽度、字段宽高不截断；点击字段打开下拉列表（年 1900..2200、月/日/时/分）；
 - Demo 盘型范围：仅时盘/刻盘；盘型使用公开 Select 触发器和 App 下拉弹层；
 - 窗口装饰：qimen App 请求 server-side decoration 与 app_id；KWin 实际截图确认标题栏/最小化/最大化/关闭；
 - 右侧详情生命周期：动态 title/symbols/stems/marks/summary/params/san_chuan 在 Document 绘制全程存活；实际窗口截图核对；

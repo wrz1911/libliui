@@ -669,11 +669,14 @@ int main(int argc, char **argv) {
         auto measured_picker = ui::measure_date_time_picker(canvas, picker);
         results.date_time_picker_measured =
             measured_picker.has_value() &&
-            measured_picker->width == 372.0f &&
+            measured_picker->width >= 372.0f &&
             measured_picker->height == 40.0f;
         results.date_time_picker_drawn =
+            measured_picker.has_value() &&
             ui::draw_date_time_picker(
-                canvas, core::Rect{40.0f, 900.0f, 372.0f, 40.0f},
+                canvas,
+                core::Rect{40.0f, 900.0f, measured_picker->width,
+                           measured_picker->height},
                 picker)
                 .has_value();
         const std::array<ui::ListItem, 3> list_items{

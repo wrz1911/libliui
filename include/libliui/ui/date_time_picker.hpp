@@ -107,4 +107,18 @@ date_time_picker_field_at(core::Rect rect, float x, float y) {
     return DateTimePickerFieldHit{hit, field};
 }
 
+inline std::expected<core::Rect, Error>
+date_time_picker_field_rect(core::Rect rect, std::uint32_t field) {
+    libliui_rect result_rect{};
+    const libliui_result result =
+        libliui_ui_date_time_picker_field_rect(
+            libliui_rect{rect.x, rect.y, rect.width, rect.height}, field,
+            &result_rect);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return core::Rect{result_rect.x, result_rect.y, result_rect.width,
+                      result_rect.height};
+}
+
 } // namespace libliui::ui

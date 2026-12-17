@@ -20,8 +20,9 @@ typedef enum libliui_ui_date_time_picker_state {
 /*
  * Draw-only five-field date/time selector: year-month-day hour:minute.
  * focus_field is 0..4 (year/month/day/hour/minute) or 5 for none; it only
- * highlights one field when FOCUSED is set. Dropdown popups and value
- * editing are caller-owned.
+ * highlights one field when FOCUSED is set. Measure adapts field widths to
+ * the active theme/font; draw and field_at use the same proportional layout.
+ * Dropdown popups and value editing are caller-owned.
  */
 typedef struct libliui_ui_date_time_picker_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_date_time_picker_desc) */
@@ -52,6 +53,15 @@ libliui_ui_date_time_picker_draw(
 LIBLIUI_UI_API libliui_result
 libliui_ui_date_time_picker_field_at(libliui_rect rect, float x, float y,
                                      bool *out_hit, uint32_t *out_field);
+
+/*
+ * Returns the rectangle of a picker field (0=year .. 4=minute) for an
+ * already-measured picker rect. Popups and accessibility overlays use this
+ * to anchor to the same adaptive field layout as draw/hit-test.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_date_time_picker_field_rect(libliui_rect rect, uint32_t field,
+                                       libliui_rect *out_rect);
 
 #ifdef __cplusplus
 }

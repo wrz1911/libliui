@@ -1,19 +1,34 @@
 #include "libliui/ui/date_time_picker.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <string>
 
 #include "libliui/ui/select.h"
+#include "libliui/ui/theme.h"
 
 namespace {
 
-constexpr float year_width = 84.0f;
-constexpr float field_width = 64.0f;
+constexpr float year_ratio = 1.3125f;
 constexpr float separator_width = 8.0f;
 constexpr float picker_height = 40.0f;
 constexpr std::uint32_t field_count = 5;
+constexpr float select_icon_size = 16.0f;
+constexpr float select_icon_gap = 8.0f;
+
+struct PickerLayout {
+    float year_width = 0.0f;
+    float field_width = 0.0f;
+};
+
+PickerLayout layout_for_width(float width) noexcept {
+    const float available = width - separator_width * 4.0f;
+    const float field =
+        available > 0.0f ? available / (year_ratio + 4.0f) : 0.0f;
+    return PickerLayout{field * year_ratio, field};
+}
 
 bool valid_canvas(const libliui_ui_canvas *canvas) noexcept {
     return canvas != nullptr && canvas->struct_size >= sizeof(*canvas) &&
@@ -36,10 +51,6 @@ bool valid_desc(const libliui_ui_date_time_picker_desc *desc) noexcept {
             ~(LIBLIUI_UI_DATE_TIME_PICKER_STATE_FOCUSED |
               LIBLIUI_UI_DATE_TIME_PICKER_STATE_DISABLED)) == 0 &&
            desc->focus_field <= field_count;
-}
-
-float picker_width() noexcept {
-    return year_width + field_width * 4.0f + separator_width * 4.0f;
 }
 
 std::string two_digits(std::uint32_t value) {
@@ -87,7 +98,34 @@ libliui_ui_date_time_picker_measure(
         out_width == nullptr || out_height == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    *out_width = picker_width();
+    float pad = 0.0f;
+    libliui_result result = libliui_ui_theme_metric(
+        canvas->theme, LIBLIUI_UI_THEME_METRIC_FIELD_PAD_X, &pad);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    float year_text = 0.0f;
+    float field_text = 0.0f;
+    result = libliui_ui_canvas_measure_text(
+        canvas, "9999", 4, LIBLIUI_UI_TEXT_LABEL,
+        LIBLIUI_UI_THEME_COLOR_TEXT, &year_text);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    result = libliui_ui_canvas_measure_text(
+        canvas, "88", 2, LIBLIUI_UI_TEXT_LABEL,
+        LIBLIUI_UI_THEME_COLOR_TEXT, &field_text);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    const float year_need =
+        pad * 2.0f + year_text + select_icon_gap + select_icon_size;
+    const float field_need =
+        pad * 2.0f + field_text + select_icon_gap + select_icon_size;
+    const float field_width =
+        std::max(field_need, year_need / year_ratio);
+    *out_width = field_width * (year_ratio + 4.0f) +
+                 separator_width * 4.0f;
     *out_height = picker_height;
     return LIBLIUI_RESULT_OK;
 }
@@ -108,9 +146,11 @@ libliui_ui_date_time_picker_draw(
     const bool focused =
         (desc->state & LIBLIUI_UI_DATE_TIME_PICKER_STATE_FOCUSED) != 0;
     constexpr const char *separators[4] = {"-", "-", "", ":"};
+    const PickerLayout layout = layout_for_width(rect.width);
     float x = rect.x;
     for (std::uint32_t field = 0; field < field_count; ++field) {
-        const float width = field == 0 ? year_width : field_width;
+        const float width =
+            field == 0 ? layout.year_width : layout.field_width;
         libliui_ui_select_desc select{};
         select.struct_size = sizeof(select);
         select.value = values[field].data();
@@ -155,9 +195,11 @@ libliui_ui_date_time_picker_field_at(libliui_rect rect, float x, float y,
     if (y < rect.y || y >= rect.y + rect.height) {
         return LIBLIUI_RESULT_OK;
     }
+    const PickerLayout layout = layout_for_width(rect.width);
     float field_x = rect.x;
     for (std::uint32_t field = 0; field < field_count; ++field) {
-        const float width = field == 0 ? year_width : field_width;
+        const float width =
+            field == 0 ? layout.year_width : layout.field_width;
         if (x >= field_x && x < field_x + width) {
             *out_hit = true;
             *out_field = field;
@@ -168,5 +210,26 @@ libliui_ui_date_time_picker_field_at(libliui_rect rect, float x, float y,
             field_x += separator_width;
         }
     }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_date_time_picker_field_rect(libliui_rect rect, uint32_t field,
+                                       libliui_rect *out_rect) {
+    if (!valid_rect(rect) || field >= field_count ||
+        out_rect == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const PickerLayout layout = layout_for_width(rect.width);
+    float x = rect.x;
+    for (std::uint32_t index = 0; index < field; ++index) {
+        x += index == 0 ? layout.year_width : layout.field_width;
+        if (index + 1 < field_count) {
+            x += separator_width;
+        }
+    }
+    *out_rect = libliui_rect{
+        x, rect.y, field == 0 ? layout.year_width : layout.field_width,
+        rect.height};
     return LIBLIUI_RESULT_OK;
 }

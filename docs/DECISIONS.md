@@ -333,6 +333,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-289 | 右侧详情乱码根因：App 层动态字符串生命周期，不是 UTF-8/字体；提升到 draw_details 函数作用域。默认主题改为 light | 纯 App 层修复，无 ABI 变化；主题仍可由用户切换并持久化；B-17、B-134 |
 | B-290 | qimen App 请求服务端窗口装饰（set_decoration_mode server_side）并设置 app_id=libliui-qimen；libliui core 默认 CSD 约定不改 | 解决 demo 无边框/无最小化最大化；需要自定义无边框/CSD 的应用仍由公开 API 选择；不新增 ABI；B-17、B-134 |
 | B-292 | Demo 范围收敛：盘型仅暴露时盘/刻盘；工具栏使用公开 Select 触发器+App 下拉弹层选择；隐藏盘型仍保留代码但不可达 | 让 `examples/qimen` 回到框架验证 Demo；需要时再逐步启用其他盘型；无 ABI 变化；B-17、B-134 |
+| B-293 | 时间选择器自适应：DateTimePicker 测量按字体/主题计算宽度，新增 field_rect 追加符号；App 点击字段打开值列表弹层；年/月/日/时/分可滚动/键盘选择 | 修复字段截断并让调用层免手写宽度；弹层仍 App-owned；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -99,6 +99,7 @@
 - [x] 右侧详情乱码修复：`draw_details` 的动态字符串提升到函数作用域，避免 `DocumentRun` 借用的 `string_view` 过早失效；
 - [x] 默认启动主题改为 light（无设置或旧设置缺省 dark=false）；主题切换仍持久化；
 - [x] 窗口服务端装饰：App 创建窗口后调用 `set_decoration_mode(server_side)` 并设置 `app_id=libliui-qimen`；KWin 提供标题栏、最小化/最大化/关闭；
+- [x] 时间选择器自适应：公开 DateTimePicker 按字体/主题计算字段宽度，新增 field_rect；App 使用测量宽度并点击字段打开下拉值列表；
 ## 集中验证结果（代码提交 ee40993）
 
 - 本地全 preset：121/121 通过；docs/空白检查通过；

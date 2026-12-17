@@ -866,3 +866,13 @@ libliui_core_canvas_draw_icon
 - 仅追加导出符号与 C++ `AccessibilityBridge` 方法，不改已有节点结构/语义；
 - App 在备注编辑时以节点 604 发布 TEXT_FIELD（HAS_TEXT/TEXT_EDITABLE），
   当前消费回调清空队列，未修改备注文本选择状态。
+
+## 23. DateTimePicker 自适应宽度与字段矩形（0.1.0 新增）
+
+- `libliui_ui_date_time_picker_measure` 改为按主题字体度量、select 内边距/
+  箭头和分隔符计算最小宽度，保留 `year:field = 1.3125:1` 的比例与 8px
+  分隔符；`draw` 按传入 rect 宽度用同一比例布局、`field_at` 使用同一
+  布局，避免调用方自行硬编码字段宽度。
+- 新增 `libliui_ui_date_time_picker_field_rect` / C++26
+  `date_time_picker_field_rect`，按已测量 rect 返回字段定位；这是追加
+  符号，不改变已有 desc/struct_size；弹层与选中行为仍由 App 持有。

@@ -277,6 +277,15 @@ int date_time_picker_failures() {
           "picker separator miss");
     check(outside && !outside->hit && outside->field == 5,
           "picker outside miss");
+    const auto year_rect =
+        libliui::ui::date_time_picker_field_rect(rect, 0);
+    const auto minute_rect =
+        libliui::ui::date_time_picker_field_rect(rect, 4);
+    check(year_rect && year_rect->x == 10.0f &&
+              year_rect->width == 84.0f &&
+              minute_rect && minute_rect->x == 318.0f &&
+              minute_rect->width == 64.0f,
+          "picker adaptive field rects");
     return failures - before;
 }
 
