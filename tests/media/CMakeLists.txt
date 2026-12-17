@@ -20,7 +20,10 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT)
         libliui_media_audio_output)
     add_test(NAME media.audio_output
         COMMAND libliui_media_audio_output_test)
-    set_tests_properties(media.audio_output PROPERTIES TIMEOUT 30)
+    # libpipewire keeps process-global allocations that LSan reports at exit;
+    # keep leak checking for libliui sources in the other tests.
+    set_tests_properties(media.audio_output PROPERTIES TIMEOUT 30
+        ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
     if(LIBLIUI_BUILD_STATIC)
         add_executable(libliui_media_audio_output_static_test
@@ -29,7 +32,8 @@ if(LIBLIUI_BUILD_MEDIA_AUDIO_OUTPUT)
             libliui_media_audio_output_static)
         add_test(NAME media.static_audio_output
             COMMAND libliui_media_audio_output_static_test)
-        set_tests_properties(media.static_audio_output PROPERTIES TIMEOUT 30)
+        set_tests_properties(media.static_audio_output PROPERTIES TIMEOUT 30
+            ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
     endif()
 
     add_test(NAME media.audio_output.abi_symbols
@@ -396,6 +400,15 @@ if(LIBLIUI_BUILD_MEDIA_PLAYLIST)
                 --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_media_core_abi_headers.txt)
         set_tests_properties(media.playlist.abi_headers PROPERTIES TIMEOUT 20)
     endif()
+endif()
+
+if(LIBLIUI_BUILD_MEDIA_PLAYLIST AND LIBLIUI_BUILD_MEDIA_LYRICS AND
+   LIBLIUI_BUILD_MEDIA_OAUTH)
+    add_executable(libliui_media_bad_input_test bad_input.cpp)
+    target_link_libraries(libliui_media_bad_input_test PRIVATE
+        libliui_media_playlist libliui_media_lyrics libliui_media_oauth)
+    add_test(NAME media.bad_input COMMAND libliui_media_bad_input_test)
+    set_tests_properties(media.bad_input PROPERTIES TIMEOUT 30)
 endif()
 
 if(LIBLIUI_BUILD_MEDIA_COVER)

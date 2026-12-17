@@ -36,3 +36,6 @@ jobs:
 
       - name: Install consumer smoke
         run: bash scripts/install_smoke.sh
+
+      - name: Sanitizer regression
+        run: LIBLIUI_CI_PRESETS="asan media-asan" LIBLIUI_CI_JOBS=2 bash scripts/ci.sh

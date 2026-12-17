@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdint.h>
+
 #include "libliui/core/export.h"
 
 #ifdef __cplusplus
@@ -16,8 +18,12 @@ typedef enum libliui_result {
     LIBLIUI_RESULT_INTERNAL = 6
 } libliui_result;
 
-/* Static, human-readable diagnostic; never null. Do not use for program logic. */
-LIBLIUI_API const char *libliui_core_result_message(libliui_result result);
+/*
+ * Static, human-readable diagnostic; never null. Do not use for program logic.
+ * Accepts the 32-bit ABI value so unknown values are rejected as text instead
+ * of becoming an out-of-range C++ enum load.
+ */
+LIBLIUI_API const char *libliui_core_result_message(uint32_t result);
 
 #ifdef __cplusplus
 }

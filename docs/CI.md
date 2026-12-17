@@ -11,6 +11,9 @@
 - `git diff --check` 检查空白错误。
 - `scripts/install_smoke.sh` 把 `static` 与 `media-static` 安装到临时前缀，
   分别用共享/静态目标构建外部 C/C++ 消费者；
+- `asan` 与 `media-asan` 预设使用 ASan + UBSan 运行核心、公开 UI、媒体解析
+  与坏输入随机回归；`media.audio_output` 在 LSan 下关闭泄漏检测，因为
+  libpipewire 自身保留进程级分配；
 
 `calendar` / `calendar-static` 需要独立的 tyme CMake 包，默认不在 CI 中运行；
 可用 `CMAKE_PREFIX_PATH` 提供 tyme 后，通过 `LIBLIUI_CI_PRESETS` 追加：

@@ -19,6 +19,23 @@
       }
     },
     {
+      "name": "asan",
+      "displayName": "libliui development under ASan + UBSan (Clang 23+)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_MODULE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
       "name": "static",
       "displayName": "libliui development with optional static core (Clang 23+, Ninja)",
       "generator": "Ninja",
@@ -143,6 +160,19 @@
       }
     },
     {
+      "name": "media-asan",
+      "inherits": "media",
+      "displayName": "libliui optional media modules under ASan + UBSan (Clang 23+)",
+      "binaryDir": "${sourceDir}/build-media-asan",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_MODULE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
       "name": "media-static",
       "displayName": "libliui development with media core/audio decode/player/local/audio output/media UI/providers and optional static archives (Clang 23+, Ninja)",
       "generator": "Ninja",
@@ -207,6 +237,10 @@
       "configurePreset": "dev"
     },
     {
+      "name": "asan",
+      "configurePreset": "asan"
+    },
+    {
       "name": "static",
       "configurePreset": "static"
     },
@@ -239,6 +273,10 @@
       "configurePreset": "media"
     },
     {
+      "name": "media-asan",
+      "configurePreset": "media-asan"
+    },
+    {
       "name": "media-static",
       "configurePreset": "media-static"
     },
@@ -255,6 +293,13 @@
     {
       "name": "dev",
       "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
       "output": {
         "outputOnFailure": true
       }
@@ -311,6 +356,13 @@
     {
       "name": "media",
       "configurePreset": "media",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "media-asan",
+      "configurePreset": "media-asan",
       "output": {
         "outputOnFailure": true
       }

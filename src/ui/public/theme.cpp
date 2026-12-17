@@ -1,5 +1,6 @@
 #include "libliui/ui/theme.h"
 
+#include <cstdint>
 #include <new>
 #include <utility>
 
@@ -17,14 +18,12 @@ libliui::ui::Theme make_theme(libliui_ui_theme_kind kind) {
                : libliui::ui::Theme::light();
 }
 
-bool valid_color_token(libliui_ui_theme_color_token token) noexcept {
-    return token >= LIBLIUI_UI_THEME_COLOR_BG &&
-           token <= LIBLIUI_UI_THEME_COLOR_WATER;
+bool valid_color_token(std::uint32_t token) noexcept {
+    return token <= LIBLIUI_UI_THEME_COLOR_WATER;
 }
 
-bool valid_metric_token(libliui_ui_theme_metric_token token) noexcept {
-    return token >= LIBLIUI_UI_THEME_METRIC_FONT_SIZE &&
-           token <= LIBLIUI_UI_THEME_METRIC_AREA_PAD;
+bool valid_metric_token(std::uint32_t token) noexcept {
+    return token <= LIBLIUI_UI_THEME_METRIC_AREA_PAD;
 }
 
 libliui_color public_color(const libliui::ui::Color &color) noexcept {
@@ -43,17 +42,18 @@ bool make_handle(libliui::ui::Theme theme, libliui_ui_theme **out) noexcept {
 } // namespace
 
 extern "C" libliui_result
-libliui_ui_theme_create(libliui_ui_theme_kind kind,
+libliui_ui_theme_create(std::uint32_t kind,
                         libliui_ui_theme **out_theme) {
     if (out_theme == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     *out_theme = nullptr;
-    if (kind != LIBLIUI_UI_THEME_LIGHT &&
-        kind != LIBLIUI_UI_THEME_DARK) {
+    if (kind > LIBLIUI_UI_THEME_DARK) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (!make_handle(make_theme(kind), out_theme)) {
+    if (!make_handle(
+            make_theme(static_cast<libliui_ui_theme_kind>(kind)),
+            out_theme)) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     }
     return LIBLIUI_RESULT_OK;
@@ -92,14 +92,14 @@ libliui_ui_theme_is_high_contrast(const libliui_ui_theme *theme) {
 
 extern "C" libliui_result
 libliui_ui_theme_color(const libliui_ui_theme *theme,
-                       libliui_ui_theme_color_token token,
+                       std::uint32_t token,
                        libliui_color *out_color) {
     if (theme == nullptr || out_color == nullptr ||
         !valid_color_token(token)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     const libliui::ui::Theme &value = theme->theme;
-    switch (token) {
+    switch (static_cast<libliui_ui_theme_color_token>(token)) {
         case LIBLIUI_UI_THEME_COLOR_BG:
             *out_color = public_color(value.bg);
             return LIBLIUI_RESULT_OK;
@@ -172,14 +172,14 @@ libliui_ui_theme_color(const libliui_ui_theme *theme,
 
 extern "C" libliui_result
 libliui_ui_theme_metric(const libliui_ui_theme *theme,
-                        libliui_ui_theme_metric_token token,
+                        std::uint32_t token,
                         float *out_value) {
     if (theme == nullptr || out_value == nullptr ||
         !valid_metric_token(token)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     const libliui::ui::Theme &value = theme->theme;
-    switch (token) {
+    switch (static_cast<libliui_ui_theme_metric_token>(token)) {
         case LIBLIUI_UI_THEME_METRIC_FONT_SIZE:
             *out_value = value.font_size;
             return LIBLIUI_RESULT_OK;

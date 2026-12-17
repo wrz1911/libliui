@@ -62,7 +62,7 @@ typedef enum libliui_ui_theme_metric_token {
  * handles with libliui_ui_theme_destroy.
  */
 LIBLIUI_UI_API libliui_result
-libliui_ui_theme_create(libliui_ui_theme_kind kind,
+libliui_ui_theme_create(uint32_t kind,
                         libliui_ui_theme **out_theme);
 
 LIBLIUI_UI_API libliui_result
@@ -79,12 +79,12 @@ libliui_ui_theme_is_high_contrast(const libliui_ui_theme *theme);
 
 LIBLIUI_UI_API libliui_result
 libliui_ui_theme_color(const libliui_ui_theme *theme,
-                       libliui_ui_theme_color_token token,
+                       uint32_t token,
                        libliui_color *out_color);
 
 LIBLIUI_UI_API libliui_result
 libliui_ui_theme_metric(const libliui_ui_theme *theme,
-                        libliui_ui_theme_metric_token token,
+                        uint32_t token,
                         float *out_value);
 
 #ifdef __cplusplus

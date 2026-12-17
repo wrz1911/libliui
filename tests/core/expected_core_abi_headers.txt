@@ -194,7 +194,7 @@ header libliui/core/error.h
     LIBLIUI_RESULT_PLATFORM = 5
     LIBLIUI_RESULT_INTERNAL = 6
   typedef libliui_result = enum libliui_result
-  function libliui_core_result_message : const char *(libliui_result)
+  function libliui_core_result_message : const char *(uint32_t)
 header libliui/core/input.h
   enum libliui_core_cursor underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_CURSOR_HIDDEN = 0

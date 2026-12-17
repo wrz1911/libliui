@@ -503,6 +503,18 @@ cmake --build --preset media-static
 ctest --preset media-static
 ```
 
+ASan + UBSan 回归（核心/公开 UI 与全部可选媒体模块）：
+
+```sh
+cmake --preset asan
+cmake --build --preset asan
+ctest --preset asan
+
+cmake --preset media-asan
+cmake --build --preset media-asan
+ctest --preset media-asan
+```
+
 运行时缩放集成测试（KWin 虚拟输出 + 外部 `kscreen-doctor`，不注册进 CTest）：
 
 ```sh

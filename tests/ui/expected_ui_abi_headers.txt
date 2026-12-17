@@ -345,18 +345,18 @@ header libliui/ui/canvas.h
     field theme : const libliui_ui_theme * @byte=16
   typedef libliui_ui_canvas = struct libliui_ui_canvas
   typedef libliui_ui_text_role = enum libliui_ui_text_role
-  function libliui_ui_canvas_draw_arc : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, float, libliui_ui_theme_color_token)
+  function libliui_ui_canvas_draw_arc : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, float, uint32_t)
   function libliui_ui_canvas_draw_focus_ring : libliui_result (const libliui_ui_canvas *, libliui_rect)
-  function libliui_ui_canvas_draw_icon : libliui_result (const libliui_ui_canvas *, const char *, uint32_t, libliui_rect, libliui_ui_theme_color_token)
+  function libliui_ui_canvas_draw_icon : libliui_result (const libliui_ui_canvas *, const char *, uint32_t, libliui_rect, uint32_t)
   function libliui_ui_canvas_draw_separator : libliui_result (const libliui_ui_canvas *, libliui_rect)
-  function libliui_ui_canvas_draw_shadow : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, libliui_ui_theme_color_token)
-  function libliui_ui_canvas_draw_text : libliui_result (const libliui_ui_canvas *, float, float, const char *, uint32_t, libliui_ui_text_role, libliui_ui_theme_color_token)
-  function libliui_ui_canvas_fill : libliui_result (const libliui_ui_canvas *, libliui_rect, float, libliui_ui_theme_color_token)
-  function libliui_ui_canvas_fill_gradient : libliui_result (const libliui_ui_canvas *, libliui_rect, float, libliui_ui_theme_color_token, libliui_ui_theme_color_token)
+  function libliui_ui_canvas_draw_shadow : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, uint32_t)
+  function libliui_ui_canvas_draw_text : libliui_result (const libliui_ui_canvas *, float, float, const char *, uint32_t, uint32_t, uint32_t)
+  function libliui_ui_canvas_fill : libliui_result (const libliui_ui_canvas *, libliui_rect, float, uint32_t)
+  function libliui_ui_canvas_fill_gradient : libliui_result (const libliui_ui_canvas *, libliui_rect, float, uint32_t, uint32_t)
   function libliui_ui_canvas_init : void (libliui_ui_canvas *, libliui_core_canvas *, const libliui_ui_theme *)
-  function libliui_ui_canvas_measure_text : libliui_result (const libliui_ui_canvas *, const char *, uint32_t, libliui_ui_text_role, libliui_ui_theme_color_token, float *)
-  function libliui_ui_canvas_stroke : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, libliui_ui_theme_color_token)
-  function libliui_ui_canvas_text_style : libliui_result (const libliui_ui_theme *, libliui_ui_text_role, libliui_ui_theme_color_token, libliui_text_style *)
+  function libliui_ui_canvas_measure_text : libliui_result (const libliui_ui_canvas *, const char *, uint32_t, uint32_t, uint32_t, float *)
+  function libliui_ui_canvas_stroke : libliui_result (const libliui_ui_canvas *, libliui_rect, float, float, uint32_t)
+  function libliui_ui_canvas_text_style : libliui_result (const libliui_ui_theme *, uint32_t, uint32_t, libliui_text_style *)
 header libliui/ui/card.h
   struct libliui_ui_card_desc size=72 align=8
     field struct_size : uint32_t @byte=0
@@ -1159,13 +1159,13 @@ header libliui/ui/theme.h
   typedef libliui_ui_theme_color_token = enum libliui_ui_theme_color_token
   typedef libliui_ui_theme_kind = enum libliui_ui_theme_kind
   typedef libliui_ui_theme_metric_token = enum libliui_ui_theme_metric_token
-  function libliui_ui_theme_color : libliui_result (const libliui_ui_theme *, libliui_ui_theme_color_token, libliui_color *)
-  function libliui_ui_theme_create : libliui_result (libliui_ui_theme_kind, libliui_ui_theme **)
+  function libliui_ui_theme_color : libliui_result (const libliui_ui_theme *, uint32_t, libliui_color *)
+  function libliui_ui_theme_create : libliui_result (uint32_t, libliui_ui_theme **)
   function libliui_ui_theme_destroy : void (libliui_ui_theme *)
   function libliui_ui_theme_high_contrast : libliui_result (const libliui_ui_theme *, libliui_ui_theme **)
   function libliui_ui_theme_is_dark : _Bool (const libliui_ui_theme *)
   function libliui_ui_theme_is_high_contrast : _Bool (const libliui_ui_theme *)
-  function libliui_ui_theme_metric : libliui_result (const libliui_ui_theme *, libliui_ui_theme_metric_token, float *)
+  function libliui_ui_theme_metric : libliui_result (const libliui_ui_theme *, uint32_t, float *)
 header libliui/ui/timeline.h
   enum libliui_ui_timeline_item_flag underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TIMELINE_ITEM_NONE = 0

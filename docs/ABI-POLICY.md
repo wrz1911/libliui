@@ -695,14 +695,17 @@ libliui_core_canvas_draw_icon
   copy 需要有效的输入 serial 和 Wayland data device；
 - 图标注册表是进程级状态，线程安全；注册名覆盖内置通用图标，注销未知名字是
   no-op；已按尺寸栅格化的图标不会自动失效，需在首次使用前注册/替换；
-- `libliui_result` 在编译期固定为 32 位；
+- `libliui_result` 在编译期固定为 32 位；`libliui_core_result_message` 以
+  32 位无符号值接收，未知值返回 `unknown result` 而不触发越界枚举读取；
 - `libliui_ui` 的本地化句柄是不透明指针：locale/catalog 由库分配并通过
   `libliui_ui_locale_destroy`/`libliui_ui_catalog_destroy` 销毁；返回文本由
   `libliui_ui_free` 释放；`libliui_ui_message_argument` 以 `struct_size`
   版本化；C++26 封装以 `std::expected` 返回 `libliui::ui::Error`；
 - `libliui_ui_theme` 同样是不透明值对象：light/dark/high_contrast 创建后由
   `libliui_ui_theme_destroy` 销毁；颜色/度量通过 token 枚举访问，C++26
-  `Theme` 封装为 move-only RAII；
+  `Theme` 封装为 move-only RAII；`libliui_ui_theme_create/color/metric` 与
+  `libliui_ui_canvas_*` 的 token/role/kind 参数按 32 位无符号 ABI 值接收，
+  非法值在进入 C++ 枚举运算前返回 INVALID_ARGUMENT；C++26 仍使用类型化枚举；
 - 公开层的 headless 与 Wayland 后端均已接入，`sd-event` 是内部事件循环；
   无 Wayland 会话时创建应用返回 `LIBLIUI_RESULT_PLATFORM`；
 - Window 和 Canvas 句柄在对应回调生命期内有效；Canvas 只能在帧回调内使用；

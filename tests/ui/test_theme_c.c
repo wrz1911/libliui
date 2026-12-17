@@ -78,7 +78,8 @@ int main(void) {
     check(libliui_ui_theme_create((libliui_ui_theme_kind)999, &invalid) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "invalid theme kind");
-    check(libliui_ui_theme_high_contrast(NULL, &contrast) ==
+    libliui_ui_theme *null_contrast = NULL;
+    check(libliui_ui_theme_high_contrast(NULL, &null_contrast) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "high contrast rejects null theme");
 

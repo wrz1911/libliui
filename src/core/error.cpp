@@ -5,7 +5,7 @@
 static_assert(sizeof(libliui_result) == sizeof(std::uint32_t),
               "libliui_result must stay a 32-bit C enum ABI");
 
-extern "C" const char *libliui_core_result_message(libliui_result result) {
+extern "C" const char *libliui_core_result_message(std::uint32_t result) {
     switch (result) {
     case LIBLIUI_RESULT_OK:
         return "ok";

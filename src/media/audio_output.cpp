@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <cstdlib>
 
 struct libliui_media_audio_output {
     pw_thread_loop *loop = nullptr;
@@ -68,6 +69,11 @@ struct libliui_media_audio_output {
 namespace {
 
 std::once_flag pipewire_init_once;
+
+void init_pipewire() {
+    pw_init(nullptr, nullptr);
+    std::atexit([] { pw_deinit(); });
+}
 
 void stream_state_changed(void *data, enum pw_stream_state old,
                           enum pw_stream_state state, const char *error) {
@@ -177,8 +183,7 @@ libliui_media_audio_output_create(
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     try {
-        std::call_once(pipewire_init_once,
-                       [] { pw_init(nullptr, nullptr); });
+        std::call_once(pipewire_init_once, init_pipewire);
         auto output = std::make_unique<libliui_media_audio_output>();
         output->channels = channels;
         output->fill = fill;

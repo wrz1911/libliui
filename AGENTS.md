@@ -1053,6 +1053,13 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：新增 `asan`/`media-asan` 预设与 CI sanitizer 步骤；
+  UBSan 发现公开 C ABI 枚举越界读取，`libliui_core_result_message`、
+  theme/canvas token/role 参数改为 32 位无符号 ABI 值并在进入 C++ 枚举前
+  校验；修复 `ui.theme_c` 复用输出指针导致的测试泄漏。新增
+  `media.bad_input`（固定语料 + 512 随机输入）覆盖 M3U/LRC/OAuth JSON；
+  `media.audio_output` 因 libpipewire 进程级分配单独关闭 LSan。asan 32/32、
+  media-asan 87/87、media-static 120/120、全预设通过。
 - 2026-12-17：可靠性目标启动。新增 `scripts/ci.sh`、文档链接脚本与
   GitHub Actions Arch 容器门禁（10 个预设，需 `lld`）；新增
   `scripts/install_smoke.sh` 与 `tests/install` 外部消费者，安装

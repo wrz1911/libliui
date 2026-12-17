@@ -6,14 +6,12 @@
 
 namespace {
 
-bool valid_text_role(libliui_ui_text_role role) noexcept {
-    return role >= LIBLIUI_UI_TEXT_NUMERAL &&
-           role <= LIBLIUI_UI_TEXT_MICRO;
+bool valid_text_role(std::uint32_t role) noexcept {
+    return role <= LIBLIUI_UI_TEXT_MICRO;
 }
 
-bool valid_color(libliui_ui_theme_color_token color) noexcept {
-    return color >= LIBLIUI_UI_THEME_COLOR_BG &&
-           color <= LIBLIUI_UI_THEME_COLOR_WATER;
+bool valid_color(std::uint32_t color) noexcept {
+    return color <= LIBLIUI_UI_THEME_COLOR_WATER;
 }
 
 bool valid_rect(libliui_rect rect) noexcept {
@@ -67,8 +65,8 @@ libliui_ui_canvas_init(libliui_ui_canvas *canvas,
 
 extern "C" libliui_result
 libliui_ui_canvas_text_style(const libliui_ui_theme *theme,
-                             libliui_ui_text_role role,
-                             libliui_ui_theme_color_token color,
+                             std::uint32_t role,
+                             std::uint32_t color,
                              libliui_text_style *out_style) {
     if (theme == nullptr || out_style == nullptr ||
         !valid_text_role(role) || !valid_color(color)) {
@@ -89,7 +87,9 @@ libliui_ui_canvas_text_style(const libliui_ui_theme *theme,
     }
     *out_style = libliui_text_style{};
     out_style->struct_size = sizeof(*out_style);
-    out_style->size = role_size(role) * (font_size / 14.0f);
+    out_style->size =
+        role_size(static_cast<libliui_ui_text_role>(role)) *
+        (font_size / 14.0f);
     out_style->color = color_value;
     return LIBLIUI_RESULT_OK;
 }
@@ -100,8 +100,8 @@ libliui_ui_canvas_draw_text(const libliui_ui_canvas *canvas,
                             float baseline,
                             const char *utf8,
                             uint32_t utf8_length,
-                            libliui_ui_text_role role,
-                            libliui_ui_theme_color_token color) {
+                            uint32_t role,
+                            uint32_t color) {
     if (!valid_canvas(canvas) || utf8 == nullptr || !valid_text_role(role) ||
         !valid_color(color)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -120,8 +120,8 @@ extern "C" libliui_result
 libliui_ui_canvas_measure_text(const libliui_ui_canvas *canvas,
                                const char *utf8,
                                uint32_t utf8_length,
-                               libliui_ui_text_role role,
-                               libliui_ui_theme_color_token color,
+                               uint32_t role,
+                               uint32_t color,
                                float *out_width) {
     if (!valid_canvas(canvas) || utf8 == nullptr || out_width == nullptr ||
         !valid_text_role(role) || !valid_color(color)) {
@@ -141,7 +141,7 @@ extern "C" libliui_result
 libliui_ui_canvas_fill(const libliui_ui_canvas *canvas,
                        libliui_rect rect,
                        float radius,
-                       libliui_ui_theme_color_token color) {
+                       uint32_t color) {
     if (!valid_canvas(canvas) || !valid_rect(rect) || radius < 0.0f ||
         !valid_color(color)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -161,7 +161,7 @@ libliui_ui_canvas_stroke(const libliui_ui_canvas *canvas,
                          libliui_rect rect,
                          float radius,
                          float width,
-                         libliui_ui_theme_color_token color) {
+                         uint32_t color) {
     if (!valid_canvas(canvas) || !valid_rect(rect) || radius < 0.0f ||
         width <= 0.0f || !valid_color(color)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -181,7 +181,7 @@ libliui_ui_canvas_draw_shadow(const libliui_ui_canvas *canvas,
                               libliui_rect rect,
                               float radius,
                               float blur,
-                              libliui_ui_theme_color_token color) {
+                              uint32_t color) {
     if (!valid_canvas(canvas) || !valid_rect(rect) || radius < 0.0f ||
         blur <= 0.0f || !valid_color(color)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -200,8 +200,8 @@ extern "C" libliui_result
 libliui_ui_canvas_fill_gradient(const libliui_ui_canvas *canvas,
                                 libliui_rect rect,
                                 float radius,
-                                libliui_ui_theme_color_token top,
-                                libliui_ui_theme_color_token bottom) {
+                                uint32_t top,
+                                uint32_t bottom) {
     if (!valid_canvas(canvas) || !valid_rect(rect) || radius < 0.0f ||
         !valid_color(top) || !valid_color(bottom)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -227,7 +227,7 @@ libliui_ui_canvas_draw_arc(const libliui_ui_canvas *canvas,
                            float thickness,
                            float start_angle,
                            float sweep_angle,
-                           libliui_ui_theme_color_token color) {
+                           uint32_t color) {
     if (!valid_canvas(canvas) || !valid_rect(rect) || thickness <= 0.0f ||
         !std::isfinite(start_angle) || !std::isfinite(sweep_angle) ||
         !valid_color(color)) {
@@ -310,7 +310,7 @@ libliui_ui_canvas_draw_icon(const libliui_ui_canvas *canvas,
                             const char *name,
                             uint32_t name_length,
                             libliui_rect rect,
-                            libliui_ui_theme_color_token color) {
+                            uint32_t color) {
     if (!valid_canvas(canvas) || name == nullptr || !valid_rect(rect) ||
         !valid_color(color)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
