@@ -5,4 +5,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_smoke.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.ui_smoke PROPERTIES TIMEOUT 30)
+    add_test(NAME jing.agency
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_agency.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.agency PROPERTIES TIMEOUT 30)
 endif()

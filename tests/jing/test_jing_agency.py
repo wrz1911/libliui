@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""External Agent acceptance for Jing's World, model loop and tool approval."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+def connect_with_retry(path: str, deadline: float) -> socket.socket:
+    while time.monotonic() < deadline:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            sock.connect(path)
+            return sock
+        except OSError:
+            sock.close()
+            time.sleep(0.03)
+    raise TimeoutError(f"no Unix socket listener at {path}")
+
+
+class Agent:
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.stream = sock.makefile("r", encoding="utf-8", newline="\n")
+        self.next_id = 1
+
+    def call(self, method: str, params: dict | None = None) -> dict:
+        request = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        self.next_id += 1
+        if params is not None:
+            request["params"] = params
+        self.sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        line = self.stream.readline()
+        if not line:
+            raise RuntimeError("Agency connection closed")
+        response = json.loads(line)
+        if "error" in response:
+            raise RuntimeError(f"{method} failed: {response}")
+        return response
+
+    def snapshot(self) -> list[dict]:
+        return self.call("observe.snapshot")["result"]["nodes"]
+
+    def close(self) -> None:
+        self.stream.close()
+        self.sock.close()
+
+
+class ModelServer:
+    def __init__(self, command: str) -> None:
+        self.command = command
+        self.requests: list[dict] = []
+        self.lock = threading.Lock()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                try:
+                    request = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    request = {}
+                with outer.lock:
+                    outer.requests.append(request)
+                    count = len(outer.requests)
+                if count == 1:
+                    message = {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-jing-e2e",
+                                "type": "function",
+                                "function": {
+                                    "name": "shell",
+                                    "arguments": json.dumps(
+                                        {"command": outer.command}
+                                    ),
+                                },
+                            }
+                        ],
+                    }
+                else:
+                    message = {
+                        "role": "assistant",
+                        "content": "愿望已经执行。",
+                    }
+                body = json.dumps(
+                    {"choices": [{"message": message}]}
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, daemon=True
+        )
+        self.thread.start()
+
+    @property
+    def endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_port}/chat/completions"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def wait_for(nodes_fn, predicate, deadline, description):
+    while time.monotonic() < deadline:
+        nodes = nodes_fn()
+        if predicate(nodes):
+            return nodes
+        time.sleep(0.05)
+    raise TimeoutError(f"expected Jing World state did not appear: {description}")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: test_jing_agency.py <jing>", file=sys.stderr)
+        return 2
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        print("SKIP: no Wayland session")
+        return 0
+    with tempfile.TemporaryDirectory(prefix="libliui-jing-agency-") as directory:
+        socket_path = os.path.join(directory, "jing.sock")
+        output_path = Path(directory) / "tool-result"
+        command = f"printf e2e-ok > {output_path}"
+        model = ModelServer(command)
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "JING_ENDPOINT": model.endpoint,
+                "JING_API_KEY": "test-key",
+                "JING_MODEL": "fake-model",
+            }
+        )
+        process = subprocess.Popen(
+            [
+                sys.argv[1],
+                "--agency",
+                socket_path,
+                "--quit-after-ms",
+                "12000",
+            ],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        agent = None
+        try:
+            sock = connect_with_retry(socket_path, time.monotonic() + 8)
+            agent = Agent(sock)
+            hello = agent.call(
+                "session.hello",
+                {"protocol": "libliui-agency/0.1", "profile": "agent"},
+            )
+            if hello["result"]["app"]["name"] != "景":
+                print(f"unexpected app: {hello}", file=sys.stderr)
+                return 1
+            if hello["result"]["capabilities"] != [
+                "observe",
+                "act",
+                "command",
+            ]:
+                print(f"unexpected grant: {hello}", file=sys.stderr)
+                return 1
+
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.window"
+                    and node.get("role") == "window"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "window",
+            )
+            wish = next(
+                (node for node in nodes if node.get("id") == "jing.wish"),
+                None,
+            )
+            if wish is None or wish.get("actions") != ["set_text"]:
+                print(f"Jing wish node missing: {wish}", file=sys.stderr)
+                return 1
+            agent.call(
+                "act",
+                {
+                    "node": "jing.wish",
+                    "action": "set_text",
+                    "args": {"text": "来自外部 Agent 的愿望"},
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("value") == "来自外部 Agent 的愿望"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "wish set_text",
+            )
+
+            manifest = agent.call("describe")["result"]
+            command_names = {
+                command.get("name")
+                for command in manifest.get("commands", [])
+            }
+            if not {
+                "wish.submit",
+                "approval.allow",
+                "approval.deny",
+            } <= command_names:
+                print(f"Jing commands missing: {manifest}", file=sys.stderr)
+                return 1
+
+            response = agent.call(
+                "command",
+                {"name": "wish.submit", "args": {"text": "外部提愿"}},
+            )
+            if not response.get("result", {}).get("result", {}).get(
+                "submitted"
+            ):
+                print(f"wish.submit failed: {response}", file=sys.stderr)
+                return 1
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    str(node.get("id", "")).startswith("jing.message.")
+                    and node.get("value") == "外部提愿"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "user message",
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.approval"
+                    and node.get("value") == command
+                    and "allow" in node.get("actions", [])
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "approval request",
+            )
+            agent.call("command", {"name": "approval.allow"})
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    str(node.get("id", "")).startswith("jing.message.")
+                    and node.get("value") == "愿望已经执行。"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "assistant completion",
+            )
+            if not output_path.exists():
+                print("approved shell command did not run", file=sys.stderr)
+                return 1
+            with model.lock:
+                if len(model.requests) != 2:
+                    print(
+                        f"unexpected model request count: {len(model.requests)}",
+                        file=sys.stderr,
+                    )
+                    return 1
+        finally:
+            if agent is not None:
+                agent.close()
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+            model.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

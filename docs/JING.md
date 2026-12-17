@@ -1,7 +1,7 @@
 # 景（jing）——实现愿望的窗口
 
-> 状态：首版垂直切片已可运行。景不是 libliui 核心的一部分；它是建立在
-> `libliui_ui` 与可选 `libliui_unix` 之上的原生应用。
+> 状态：首版垂直切片与 World/Agency 控制面已可运行。景不是 libliui 核心的
+> 一部分；它是建立在 `libliui_ui` 与可选 `libliui_unix` 之上的原生应用。
 
 ## 1. 定位
 
@@ -55,6 +55,7 @@
 | `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_jing`（`examples/jing`） | 首版景窗口：愿望输入、对话、fake/HTTP 模型路径、shell 工具审批与执行 |
+| 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望节点、状态、审批节点、对话消息、命令与 action |
 
 ### 计划新增
 
@@ -95,16 +96,22 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `libliui_unix` 环境探测与 shell 执行已有 C ABI、C++ 封装、ABI 与测试；
 - `libliui_jing` 已能打开原生窗口，接收愿望文本，调用 OpenAI-compatible
   `/chat/completions`，并通过用户确认后调用 shell；
+- 景可用 `--agency SOCKET` 向外部 Agent 投影 World：观察窗口/愿望/状态/
+  审批/对话，调用 `set_text` action 和 `wish.submit`、`approval.allow`、
+  `approval.deny` 命令；`--atspi` 可选择注册 AT-SPI 投影；
 - `jing.agent` 使用 fake model 和真实 `libliui_unix` shell 验证工具闭环；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
+- `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
+  `wish.submit` → 模型 tool call → `jing.approval` → `approval.allow` →
+  真实 shell 执行 → 结果回显；
 - 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
   `DEEPSEEK_API_KEY`；
-- 景还没有自己的 World/Agency 投影；这是后续阶段。
+- `libliui-unixd`、PAM/SSH 与远程能力尚未实现。
 
 后续阶段：
 
-1. 景的 World/Agency 投影，使外部 Agent 能观察和控制景；
+1. 扩展景的 World 语义与 AT-SPI 覆盖；
 2. `libliui-unixd`，通过 UDS/SSH/PAM 支持远程与本机其他客户端；
 3. 能力描述、插件、权限审批和运行审计；
 4. 需要时增加 PTY、桌面输入/屏幕捕获等原生能力。
@@ -167,6 +174,15 @@ export JING_MODEL=deepseek-chat          # 默认
 export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
 ./build-jing/libliui_jing
 ```
+
+外部 Agent 控制：
+
+```sh
+./build-jing/libliui_jing --agency /run/user/1000/jing.sock
+```
+
+`--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny` 命令和
+`jing.wish` 的 `set_text` action；`--atspi` 可为同一 World 注册 AT-SPI 投影。
 
 也支持 `DEEPSEEK_API_KEY` 作为 API key 的后备来源。模型认为需要执行命令时，
 窗口会显示待批准命令；只有点击“允许执行”后才会调用 `libliui_unix`。

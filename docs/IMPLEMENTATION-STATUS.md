@@ -377,8 +377,10 @@
   原生 shell 执行、输出/退出码/超时结果，独立共享 target、C ABI/C++26 封装与
   `unix.abi_*` 基线；不依赖 core/UI/Agent，不包含远程与 PAM；
 - 可选 `libliui_jing`（景）：原生窗口、愿望输入、OpenAI-compatible 模型
-  请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；首版在
-  `examples/jing`，测试 `jing.agent` 与 `jing.ui_smoke`；
+  请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；可选
+  `--agency` World 投影（愿望/状态/审批/对话节点、`set_text` action、
+  `wish.submit`/`approval.allow`/`approval.deny` 命令）；首版在
+  `examples/jing`，测试 `jing.agent`、`jing.ui_smoke` 与 `jing.agency`；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

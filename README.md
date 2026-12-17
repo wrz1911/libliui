@@ -99,8 +99,9 @@ libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 
 - 公共接口遵循 ABI-POLICY；开发期允许调整边界，但每次变更同时更新 ABI 快照、契约和文档。
 
 首版原生 Agent 应用“景（jing）”——实现愿望的窗口——已经可以运行：它以
-`libliui_ui` 和可选的 `libliui_unix` 为基础，提供愿望输入、模型对话、shell
-工具审批与执行。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
+`libliui_ui`、可选的 `libliui_unix` 和 Agency World 为基础，提供愿望输入、
+模型对话、shell 工具审批与执行，并允许外部 Agent 通过 `--agency` 观察和
+控制。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 

@@ -1855,7 +1855,8 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/main.cpp
         examples/jing/agent.cpp)
     target_link_libraries(libliui_jing PRIVATE
-        libliui_ui libliui_core libliui_unix libliui_net
+        libliui_ui libliui_core libliui_agency libliui_agency_host
+        libliui_unix libliui_net
         nlohmann_json::nlohmann_json Threads::Threads)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers

@@ -23,6 +23,8 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "agent.hpp"
+#include "libliui/agency/agency.h"
+#include "libliui/agency_host/host.h"
 #include "libliui/core/application.hpp"
 #include "libliui/core/color.hpp"
 #include "libliui/core/input.hpp"
@@ -170,6 +172,7 @@ struct Entry {
     };
 
     Kind kind = Kind::assistant;
+    std::uint64_t id = 0;
     std::string title;
     std::string text;
 };
@@ -248,7 +251,23 @@ public:
     std::string status;
     unsigned frame_count = 0;
 
-    void set_input_text(std::string text) { input_ = std::move(text); }
+    void set_input_text(std::string text) {
+        input_ = std::move(text);
+        request_frame();
+    }
+
+    bool submit_wish(std::string_view text) {
+        if (busy_ || !agent) {
+            return false;
+        }
+        std::string wish = trim_copy(text);
+        if (wish.empty()) {
+            return false;
+        }
+        input_ = std::move(wish);
+        send_wish();
+        return true;
+    }
 
     void enqueue_agent(const jing::AgentEvent &event) {
         {
@@ -295,6 +314,97 @@ public:
 
     bool shutting_down() const noexcept { return shutting_down_.load(); }
 
+    bool attach_agency(std::string_view socket, bool atspi_requested) {
+        if (host_ != nullptr) {
+            return true;
+        }
+        libliui_agency_grant grant{};
+        grant.struct_size = static_cast<std::uint32_t>(sizeof(grant));
+        grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+        grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                             LIBLIUI_AGENCY_CAPABILITY_ACT |
+                             LIBLIUI_AGENCY_CAPABILITY_COMMAND;
+        const std::string socket_path(socket);
+        libliui_agency_server_desc server{};
+        if (!socket_path.empty()) {
+            server.struct_size =
+                static_cast<std::uint32_t>(sizeof(server));
+            server.socket_path = socket_path.c_str();
+            server.grant = &grant;
+            server.max_clients = 4;
+        }
+        libliui_agency_host_desc description{};
+        description.struct_size =
+            static_cast<std::uint32_t>(sizeof(description));
+        description.app_name = "景";
+        description.app_version = "0.1";
+        description.mode = LIBLIUI_AGENCY_MODE_LIVE;
+        description.server =
+            socket_path.empty() ? nullptr : &server;
+        description.atspi_application_name =
+            atspi_requested ? "libliui jing" : nullptr;
+        libliui_agency_host *created = nullptr;
+        if (libliui_agency_host_create(&description, &created) !=
+                LIBLIUI_RESULT_OK ||
+            created == nullptr) {
+            return false;
+        }
+        host_ = created;
+        world_ = libliui_agency_host_world(host_);
+        if (world_ == nullptr) {
+            libliui_agency_host_destroy(host_);
+            host_ = nullptr;
+            return false;
+        }
+        static constexpr char kWishArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"text\":"
+            "{\"type\":\"string\"}},\"required\":[\"text\"]}";
+        static constexpr char kNoArgs[] = "{}";
+        const libliui_agency_command_desc commands[] = {
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "wish.submit",
+                .description = "Submit a wish to the Jing window",
+                .arguments_json = kWishArgs,
+                .example_json = "{\"text\":\"Hello\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "approval.allow",
+                .description = "Allow the pending shell command",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "approval.deny",
+                .description = "Deny the pending shell command",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+        };
+        for (const libliui_agency_command_desc &command : commands) {
+            (void)libliui_agency_world_add_command(world_, &command);
+        }
+        std::uint64_t command_token = 0;
+        (void)libliui_agency_world_add_command_result_handler(
+            world_, &App::command_result, this, &command_token);
+        (void)libliui_agency_world_set_action_handler(
+            world_, &App::world_action, this);
+        if (atspi_requested &&
+            !libliui_agency_host_atspi_available(host_)) {
+            std::fprintf(stderr, "atspi unavailable: libliui jing\n");
+        }
+        published_entry_count_ = 0;
+        world_dirty_ = true;
+        sync_world();
+        start_agency_pump();
+        return true;
+    }
+
     void send_wish() {
         if (busy_ || !agent) {
             return;
@@ -309,9 +419,7 @@ public:
         input_.clear();
         busy_ = true;
         status = "景正在思考…";
-        entries_.push_back(Entry{.kind = Entry::Kind::user,
-                                 .title = "你",
-                                 .text = wish});
+        append_entry(Entry::Kind::user, "你", wish);
         scroll_to_bottom_ = true;
         request_frame();
         worker_ = std::thread([this, wish = std::move(wish)] {
@@ -347,11 +455,20 @@ public:
             approval_granted_ = false;
         }
         approval_cv_.notify_all();
+        if (agency_pump_.joinable()) {
+            agency_pump_.request_stop();
+            agency_pump_.join();
+        }
         if (agent) {
             agent->cancel();
         }
         if (worker_.joinable()) {
             worker_.join();
+        }
+        if (host_ != nullptr) {
+            libliui_agency_host_destroy(host_);
+            host_ = nullptr;
+            world_ = nullptr;
         }
     }
 
@@ -447,6 +564,7 @@ public:
             return;
         }
         libliui::ui::Canvas canvas(base, theme);
+        sync_world();
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                           ThemeColor::bg);
         (void)canvas.fill_gradient({
@@ -599,6 +717,251 @@ public:
     }
 
 private:
+    void append_entry(Entry::Kind kind, std::string title,
+                      std::string text) {
+        Entry entry;
+        entry.kind = kind;
+        entry.id = next_entry_id_++;
+        entry.title = std::move(title);
+        entry.text = std::move(text);
+        entries_.push_back(std::move(entry));
+        world_dirty_ = true;
+    }
+
+    static libliui_result copy_result(const nlohmann::json &result,
+                                      char **out_result_json) {
+        const std::string text = result.dump();
+        char *out =
+            static_cast<char *>(std::malloc(text.size() + 1));
+        if (out == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        std::memcpy(out, text.c_str(), text.size() + 1);
+        *out_result_json = out;
+        return LIBLIUI_RESULT_OK;
+    }
+
+    static libliui_result LIBLIUI_CALL command_result(
+        void *userdata, const char *name, const char *args_json,
+        char **out_result_json) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || name == nullptr ||
+            out_result_json == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        *out_result_json = nullptr;
+        try {
+            nlohmann::json result = nlohmann::json::object();
+            if (std::strcmp(name, "wish.submit") == 0) {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("text") ||
+                    !args["text"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string text =
+                    args["text"].get<std::string>();
+                if (!has_non_space(text)) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (!app->submit_wish(text)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["submitted"] = true;
+                result["text"] = text;
+            } else if (std::strcmp(name, "approval.allow") == 0 ||
+                       std::strcmp(name, "approval.deny") == 0) {
+                if (!app->approval_command_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const bool allow =
+                    std::strcmp(name, "approval.allow") == 0;
+                app->resolve_approval(allow);
+                app->sync_world();
+                result["resolved"] = true;
+                result["allowed"] = allow;
+            } else {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            app->sync_world();
+            return copy_result(result, out_result_json);
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
+
+    static libliui_result LIBLIUI_CALL world_action(
+        void *userdata, const char *node, const char *action,
+        const char *args_json) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || node == nullptr || action == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (std::strcmp(node, "jing.wish") == 0 &&
+            std::strcmp(action, "set_text") == 0) {
+            try {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("text") ||
+                    !args["text"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->set_input_text(
+                    args["text"].get<std::string>());
+                app->sync_world();
+                return LIBLIUI_RESULT_OK;
+            } catch (...) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
+        if (std::strcmp(node, "jing.approval") == 0 &&
+            (std::strcmp(action, "allow") == 0 ||
+             std::strcmp(action, "deny") == 0)) {
+            if (!app->approval_command_) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            app->resolve_approval(std::strcmp(action, "allow") == 0);
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
+        }
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+
+    void start_agency_pump() {
+        if (agency_pump_.joinable()) {
+            return;
+        }
+        agency_pump_ = std::jthread(
+            [this](std::stop_token token) {
+                while (!token.stop_requested()) {
+                    if (application != nullptr) {
+                        (void)application->post(&App::tick_task, this);
+                    }
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(16));
+                }
+            });
+    }
+
+    static void LIBLIUI_CALL tick_task(void *userdata) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || app->host_ == nullptr ||
+            app->shutting_down_.load()) {
+            return;
+        }
+        (void)libliui_agency_host_tick(app->host_);
+    }
+
+    void sync_world() {
+        if (world_ == nullptr || !world_dirty_) {
+            return;
+        }
+        world_dirty_ = false;
+        const auto set_node = [&](const libliui_agency_node_desc &node) {
+            (void)libliui_agency_world_set_node(world_, &node);
+        };
+        libliui_agency_node_desc window_node{};
+        window_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(window_node));
+        window_node.id = "jing.window";
+        window_node.role = "window";
+        window_node.name = "景";
+        window_node.description = "实现愿望的窗口";
+        window_node.bounds[0] = 0.0;
+        window_node.bounds[1] = 0.0;
+        window_node.bounds[2] = window_width;
+        window_node.bounds[3] = window_height;
+        window_node.flags = LIBLIUI_AGENCY_NODE_ACTIVE;
+        set_node(window_node);
+
+        static const char *wish_actions[] = {"set_text"};
+        libliui_agency_node_desc wish_node{};
+        wish_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(wish_node));
+        wish_node.id = "jing.wish";
+        wish_node.parent = "jing.window";
+        wish_node.role = "text_field";
+        wish_node.name = "愿望";
+        wish_node.description = "输入要交给景的愿望";
+        wish_node.value = input_.c_str();
+        const Rect field = input_field_rect();
+        wish_node.bounds[0] = field.x;
+        wish_node.bounds[1] = field.y;
+        wish_node.bounds[2] = field.width;
+        wish_node.bounds[3] = field.height;
+        wish_node.flags =
+            LIBLIUI_AGENCY_NODE_HAS_TEXT |
+            LIBLIUI_AGENCY_NODE_EDITABLE |
+            LIBLIUI_AGENCY_NODE_FOCUSABLE |
+            (input_focused_ ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
+        wish_node.actions = wish_actions;
+        wish_node.action_count = 1;
+        set_node(wish_node);
+
+        libliui_agency_node_desc status_node{};
+        status_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(status_node));
+        status_node.id = "jing.status";
+        status_node.parent = "jing.window";
+        status_node.role = "label";
+        status_node.name = "状态";
+        status_node.value = status.c_str();
+        status_node.bounds[0] = 380.0;
+        status_node.bounds[1] = 40.0;
+        status_node.bounds[2] = 572.0;
+        status_node.bounds[3] = 28.0;
+        status_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+        set_node(status_node);
+
+        static const char *approval_actions[] = {"allow", "deny"};
+        libliui_agency_node_desc approval_node{};
+        approval_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(approval_node));
+        approval_node.id = "jing.approval";
+        approval_node.parent = "jing.window";
+        approval_node.role = "dialog";
+        approval_node.name = "工具审批";
+        approval_node.description = "当前等待确认的 shell 命令";
+        approval_node.value =
+            approval_command_ ? approval_command_->c_str() : "";
+        approval_node.bounds[0] = approval_panel_rect().x;
+        approval_node.bounds[1] = approval_panel_rect().y;
+        approval_node.bounds[2] = approval_panel_rect().width;
+        approval_node.bounds[3] = approval_panel_rect().height;
+        approval_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+        if (approval_command_) {
+            approval_node.actions = approval_actions;
+            approval_node.action_count = 2;
+        }
+        set_node(approval_node);
+
+        const Rect chat = chat_rect();
+        while (published_entry_count_ < entries_.size()) {
+            const Entry &entry = entries_[published_entry_count_++];
+            const std::string id =
+                "jing.message." + std::to_string(entry.id);
+            libliui_agency_node_desc message{};
+            message.struct_size =
+                static_cast<std::uint32_t>(sizeof(message));
+            message.id = id.c_str();
+            message.parent = "jing.window";
+            message.role = "label";
+            message.name = entry.title.c_str();
+            message.description = "景的对话消息";
+            message.value = entry.text.c_str();
+            message.bounds[0] = chat.x;
+            message.bounds[1] = chat.y;
+            message.bounds[2] = chat.width;
+            message.bounds[3] = chat.height;
+            message.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+            set_node(message);
+        }
+    }
+
     void wake_ui() {
         if (application != nullptr) {
             (void)application->post(&App::drain_task, this);
@@ -625,29 +988,25 @@ private:
             const jing::AgentEvent &event = queued.agent;
             switch (event.kind) {
                 case jing::AgentEventKind::assistant_message:
-                    entries_.push_back(Entry{.kind = Entry::Kind::assistant,
-                                             .title = "景",
-                                             .text = event.text});
+                    append_entry(Entry::Kind::assistant, "景",
+                                 event.text);
                     status = "待命";
                     break;
                 case jing::AgentEventKind::tool_call:
-                    entries_.push_back(Entry{
-                        .kind = Entry::Kind::tool,
-                        .title = event.title + " · 命令",
-                        .text = event.text});
+                    append_entry(Entry::Kind::tool,
+                                 event.title + " · 命令",
+                                 event.text);
                     status = "等待工具结果";
                     break;
                 case jing::AgentEventKind::tool_result:
-                    entries_.push_back(Entry{
-                        .kind = Entry::Kind::tool,
-                        .title = event.title + " · 结果",
-                        .text = event.text});
+                    append_entry(Entry::Kind::tool,
+                                 event.title + " · 结果",
+                                 event.text);
                     status = "景正在思考…";
                     break;
                 case jing::AgentEventKind::error:
-                    entries_.push_back(Entry{.kind = Entry::Kind::error,
-                                             .title = "注意",
-                                             .text = event.text});
+                    append_entry(Entry::Kind::error, "注意",
+                                 event.text);
                     status = "出错";
                     break;
                 case jing::AgentEventKind::turn_finished:
@@ -661,6 +1020,7 @@ private:
     }
 
     void request_frame() {
+        world_dirty_ = true;
         if (window != nullptr) {
             (void)window->request_frame();
         }
@@ -691,6 +1051,13 @@ private:
     bool scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;
     std::thread worker_;
+    std::jthread agency_pump_;
+
+    libliui_agency_host *host_ = nullptr;
+    libliui_agency_world *world_ = nullptr;
+    std::size_t published_entry_count_ = 0;
+    std::uint64_t next_entry_id_ = 1;
+    bool world_dirty_ = true;
 
     std::mutex queue_mutex_;
     std::deque<QueuedEvent> events_;
@@ -708,6 +1075,8 @@ int main(int argc, char **argv) {
     std::optional<std::string> initial_wish;
     std::string model;
     std::string endpoint;
+    std::string agency_socket;
+    bool atspi_requested = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -733,10 +1102,19 @@ int main(int argc, char **argv) {
             endpoint = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--agency" && i + 1 < argc) {
+            agency_socket = std::string(argv[++i]);
+            continue;
+        }
+        if (argument == "--atspi") {
+            atspi_requested = true;
+            continue;
+        }
         if (argument == "--help") {
             std::fprintf(stderr,
                          "usage: %s [--quit-after-ms N] [--wish TEXT] "
-                         "[--model NAME] [--endpoint URL]\n",
+                         "[--model NAME] [--endpoint URL] "
+                         "[--agency SOCKET] [--atspi]\n",
                          argv[0]);
             return 0;
         }
@@ -852,6 +1230,12 @@ int main(int argc, char **argv) {
     (void)window->set_min_size(static_cast<std::uint32_t>(window_width),
                                static_cast<std::uint32_t>(window_height));
     (void)window->request_frame();
+    if (!agency_socket.empty() || atspi_requested) {
+        if (!app.attach_agency(agency_socket, atspi_requested)) {
+            std::fprintf(stderr, "jing Agency unavailable\n");
+            return 1;
+        }
+    }
     if (initial_wish) {
         app.set_input_text(*initial_wish);
         app.send_wish();
