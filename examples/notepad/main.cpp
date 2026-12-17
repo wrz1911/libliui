@@ -48,13 +48,25 @@ using libliui::ui::TextStyle;
 using libliui::ui::Theme;
 
 struct NotepadState {
+    enum class Dialog { none, open, save_as, about, find };
+
     std::string path = "notes.txt";
     std::string text;
     std::string saved_text;
     std::string status = "就绪";
     bool dark = false;
     bool title_shadow = true;
+    bool word_wrap = false;
+    bool show_status = true;
+    float font_size = 14.0f;
     float oversample = 2.0f;
+    Dialog dialog = Dialog::none;
+    std::string dialog_path;
+    std::vector<std::string> undo;
+    std::vector<std::string> redo;
+    std::string find_text;
+    std::size_t find_cursor = 0;
+    bool initial_focus = false;
 };
 
 bool read_file(const std::string &path, std::string &text, std::string &error) {
@@ -143,12 +155,13 @@ int main(int argc, char **argv) {
                 "Notepad · 原生切片\n\n"
                 "这是一个用 libliui 构建的记事本 Demo。\n\n"
                 "它使用：\n"
-                "· Canvas 自绘标题与布局\n"
+                "· 经典菜单式布局\n"
                 "· 字形 1–4× 内部超采样\n"
                 "· 预模糊字形阴影\n"
                 "· IME / 剪贴板 / 文本选择\n\n"
                 "Ctrl+S 保存 · Ctrl+O 打开 · Ctrl+N 新建\n"
-                "Ctrl+T 切换主题 · Ctrl+W 切换字影\n";
+                "菜单：文件 / 编辑 / 格式 / 查看 / 帮助\n"
+                "格式：自动换行 / 字体大小 / 文本超采样\n";
             state.saved_text = state.text;
             state.status = "新建文档";
         }
@@ -216,6 +229,9 @@ int main(int argc, char **argv) {
             if (read_file(state.path, next, open_error)) {
                 state.text = std::move(next);
                 state.saved_text = state.text;
+                state.undo.clear();
+                state.redo.clear();
+                state.find_cursor = 0;
                 state.status = "已打开 " + state.path;
             } else {
                 state.status = open_error;
@@ -227,6 +243,10 @@ int main(int argc, char **argv) {
         const auto new_document = [&] {
             state.text.clear();
             state.saved_text.clear();
+            state.undo.clear();
+            state.redo.clear();
+            state.find_cursor = 0;
+            state.path = "notes.txt";
             state.status = "新建文档";
             if (window) {
                 schedule_render();
@@ -238,15 +258,111 @@ int main(int argc, char **argv) {
                 schedule_render();
             }
         };
-        const auto toggle_shadow = [&] {
-            state.title_shadow = !state.title_shadow;
+        const auto undo = [&] {
+            if (state.undo.empty()) {
+                state.status = "没有可撤销的操作";
+                if (window) {
+                    schedule_render();
+                }
+                return;
+            }
+            state.redo.push_back(state.text);
+            state.text = std::move(state.undo.back());
+            state.undo.pop_back();
+            state.status = "已撤销";
             if (window) {
                 schedule_render();
             }
         };
-        const auto cycle_oversample = [&] {
-            const float next = state.oversample + 1.0f;
-            state.oversample = next > 4.0f ? 1.0f : next;
+        const auto redo = [&] {
+            if (state.redo.empty()) {
+                state.status = "没有可重做的操作";
+                if (window) {
+                    schedule_render();
+                }
+                return;
+            }
+            state.undo.push_back(state.text);
+            state.text = std::move(state.redo.back());
+            state.redo.pop_back();
+            state.status = "已重做";
+            if (window) {
+                schedule_render();
+            }
+        };
+        const auto request_dialog = [&](NotepadState::Dialog dialog) {
+            state.dialog = dialog;
+            if (dialog == NotepadState::Dialog::open ||
+                dialog == NotepadState::Dialog::save_as) {
+                state.dialog_path = state.path;
+            }
+            if (window) {
+                schedule_render();
+            }
+        };
+        const auto set_dark = [&](bool value) {
+            state.dark = value;
+            if (window) {
+                schedule_render();
+            }
+        };
+        const auto set_word_wrap = [&](bool value) {
+            state.word_wrap = value;
+            if (window) {
+                schedule_render();
+            }
+        };
+        const auto set_status = [&](bool value) {
+            state.show_status = value;
+            if (window) {
+                schedule_render();
+            }
+        };
+        const auto set_oversample = [&](float value) {
+            state.oversample = value;
+            if (window) {
+                schedule_render();
+            }
+        };
+        const auto set_font_size = [&](float value) {
+            state.font_size = value;
+            if (window) {
+                schedule_render();
+            }
+        };
+        std::vector<libliui::wl::KeyEvent> pending_keys;
+        const auto inject_key = [&](std::uint32_t keysym,
+                                    std::uint32_t mods) {
+            libliui::wl::KeyEvent key;
+            key.keysym = keysym;
+            key.mods = mods;
+            key.pressed = true;
+            pending_keys.push_back(key);
+            if (window) {
+                schedule_render();
+            }
+        };
+        const auto find_next = [&] {
+            if (state.find_text.empty()) {
+                request_dialog(NotepadState::Dialog::find);
+                return;
+            }
+            const std::string &needle = state.find_text;
+            const std::size_t start =
+                std::min(state.find_cursor, state.text.size());
+            std::size_t found = state.text.find(needle, start);
+            if (found == std::string::npos && start > 0) {
+                found = state.text.find(needle);
+            }
+            if (found == std::string::npos) {
+                state.status = "找不到“" + needle + "”";
+                state.find_cursor = 0;
+            } else {
+                state.find_cursor = found + needle.size();
+                ui.request_text_selection(ui.id("editor"), found,
+                                          found + needle.size());
+                state.status = "已找到“" + needle + "”";
+            }
             if (window) {
                 schedule_render();
             }
@@ -271,25 +387,39 @@ int main(int argc, char **argv) {
                 schedule_render();
             },
             .key = [&](const libliui::wl::KeyEvent &event) {
+                if (event.pressed && event.keysym == XKB_KEY_F3) {
+                    find_next();
+                    return;
+                }
                 if (event.pressed && (event.mods & libliui::wl::mod_ctrl)) {
+                    const bool shift =
+                        (event.mods & libliui::wl::mod_shift) != 0;
+                    if (event.keysym == XKB_KEY_s && shift) {
+                        request_dialog(NotepadState::Dialog::save_as);
+                        return;
+                    }
                     if (event.keysym == XKB_KEY_s) {
                         save();
                         return;
                     }
                     if (event.keysym == XKB_KEY_o) {
-                        open();
+                        request_dialog(NotepadState::Dialog::open);
                         return;
                     }
                     if (event.keysym == XKB_KEY_n) {
                         new_document();
                         return;
                     }
-                    if (event.keysym == XKB_KEY_t) {
-                        toggle_theme();
+                    if (event.keysym == XKB_KEY_z) {
+                        undo();
                         return;
                     }
-                    if (event.keysym == XKB_KEY_w) {
-                        toggle_shadow();
+                    if (event.keysym == XKB_KEY_y) {
+                        redo();
+                        return;
+                    }
+                    if (event.keysym == XKB_KEY_t) {
+                        toggle_theme();
                         return;
                     }
                 }
@@ -340,7 +470,8 @@ int main(int argc, char **argv) {
         window = std::make_unique<libliui::wl::Window>(
             display, std::move(callbacks), 1100, 720);
         window->set_app_id("libliui-notepad");
-        window->set_title("Notepad · 原生切片");
+        window->set_decoration_mode(false);
+        window->set_title("Notepad");
         target = renderer.create_target(display.display, window->surface());
 
         render_frame = [&] {
@@ -360,25 +491,34 @@ int main(int argc, char **argv) {
                           static_cast<float>(window->margin()),
                           static_cast<float>(window->margin()));
             painter.set_text_oversample(state.oversample);
-            const Theme &theme = state.dark ? dark_base : light_base;
+            Theme theme = state.dark ? dark_base : light_base;
+            theme.font_size = state.font_size;
             const float w = static_cast<float>(window->width());
             const float h = static_cast<float>(window->height());
-            const Rect toolbar{28.0f, 64.0f, w - 56.0f, 36.0f};
-            const Rect editor{28.0f, 114.0f, w - 56.0f, h - 168.0f};
+            const float menu_h = 30.0f;
+            const float status_h = state.show_status ? 26.0f : 0.0f;
+            const Rect editor{12.0f, menu_h + 4.0f, w - 24.0f,
+                              h - menu_h - 8.0f - status_h};
             const bool is_dirty = state.text != state.saved_text;
 
             painter.rect({0.0f, 0.0f, w, h}, theme.bg, 0.0f);
-            TextStyle title = theme.style(libliui::ui::type::display, theme.text);
-            if (state.title_shadow) {
-                title.shadow_color = Color{0.0f, 0.0f, 0.0f, 0.45f};
-                title.shadow_offset_x = 0.0f;
-                title.shadow_offset_y = 2.0f;
-                title.shadow_blur = 4.0f;
+            painter.rect({0.0f, 0.0f, w, menu_h}, theme.surface, 0.0f);
+            painter.rect({0.0f, menu_h - 1.0f, w, 1.0f}, theme.border,
+                         0.0f);
+            if (state.show_status) {
+                painter.rect({0.0f, h - status_h, w, status_h},
+                             theme.surface, 0.0f);
+                painter.rect({0.0f, h - status_h, w, 1.0f}, theme.border,
+                             0.0f);
             }
-            painter.text(28.0f, 48.0f, "Notepad", title);
 
             input.actions.clear();
             input.mods = display.input ? display.input->mods() : 0;
+            if (!pending_keys.empty()) {
+                input.keys.insert(input.keys.begin(),
+                                  pending_keys.begin(), pending_keys.end());
+                pending_keys.clear();
+            }
             if (pending_paste) {
                 input.paste = std::move(*pending_paste);
                 pending_paste.reset();
@@ -388,59 +528,313 @@ int main(int argc, char **argv) {
             tablet_pointer.apply(input);
             ui.begin(painter, theme, w, h, now_seconds(), input);
             ui.accessibility_window(ui.id("notepad-window"), {0, 0, w, h},
-                                    "Notepad · 原生切片");
-            ui.push_id(ui.id("notepad"));
+                                    "Notepad");
+            if (!state.initial_focus) {
+                ui.focus_id(ui.id("editor"));
+                state.initial_focus = true;
+            }
             bool changed = false;
-            if (ui.button(ui.id("new"), {toolbar.x, toolbar.y, 72.0f,
-                                         toolbar.h},
-                          "新建")) {
-                new_document();
-                changed = true;
+
+            const auto menu_separator = [] { return libliui::ui::MenuItem{}; };
+            if (state.dialog != NotepadState::Dialog::none &&
+                !ui.modal_open()) {
+                const auto mode = state.dialog;
+                if (mode == NotepadState::Dialog::about) {
+                    ui.open_modal(430.0f, 180.0f,
+                                  [&, theme](libliui::ui::Ui &modal,
+                                             Rect inner) {
+                                      TextStyle about_title =
+                                          theme.style(
+                                              libliui::ui::type::display,
+                                              theme.text);
+                                      if (state.title_shadow) {
+                                          about_title.shadow_color =
+                                              Color{0.0f, 0.0f, 0.0f,
+                                                    0.45f};
+                                          about_title.shadow_offset_y = 2.0f;
+                                          about_title.shadow_blur = 4.0f;
+                                      }
+                                      modal.painter().text(
+                                          inner.x, inner.y + 34.0f,
+                                          "Notepad", about_title);
+                                      modal.label(
+                                          {inner.x, inner.y + 48.0f,
+                                           inner.w, 22.0f},
+                                          "libliui 原生 Notepad Demo",
+                                          theme.style(
+                                              libliui::ui::type::body,
+                                              theme.text_dim));
+                                      modal.label(
+                                          {inner.x, inner.y + 76.0f,
+                                           inner.w, 40.0f},
+                                          "菜单式布局 · 原生编辑 · IME · 超采样",
+                                          theme.style(
+                                              libliui::ui::type::body,
+                                              theme.text));
+                                      if (modal.button(
+                                              modal.id("about-ok"),
+                                              {inner.right() - 88.0f,
+                                               inner.bottom() - 36.0f,
+                                               88.0f, 34.0f},
+                                              "确定")) {
+                                          state.dialog =
+                                              NotepadState::Dialog::none;
+                                          modal.close_modal();
+                                          if (window) {
+                                              schedule_render();
+                                          }
+                                      }
+                                  },
+                                  false, "关于 Notepad");
+                } else if (mode == NotepadState::Dialog::find) {
+                    ui.open_modal(
+                        430.0f, 170.0f,
+                        [&, theme](libliui::ui::Ui &modal, Rect inner) {
+                            modal.label(
+                                {inner.x, inner.y, inner.w, 24.0f},
+                                "查找",
+                                theme.style(libliui::ui::type::heading,
+                                            theme.text));
+                            const bool submitted = modal.text_box(
+                                modal.id("find-text"),
+                                {inner.x, inner.y + 34.0f, inner.w, 36.0f},
+                                state.find_text, "查找内容");
+                            const bool confirm = modal.button(
+                                modal.id("find-ok"),
+                                {inner.right() - 180.0f,
+                                 inner.bottom() - 36.0f, 86.0f, 34.0f},
+                                "查找下一个");
+                            const bool cancel = modal.button(
+                                modal.id("find-cancel"),
+                                {inner.right() - 86.0f,
+                                 inner.bottom() - 36.0f, 86.0f, 34.0f},
+                                "取消");
+                            if (confirm || submitted) {
+                                state.find_cursor = 0;
+                                state.dialog =
+                                    NotepadState::Dialog::none;
+                                modal.close_modal();
+                                find_next();
+                                if (window) {
+                                    schedule_render();
+                                }
+                            } else if (cancel) {
+                                state.dialog =
+                                    NotepadState::Dialog::none;
+                                modal.close_modal();
+                                if (window) {
+                                    schedule_render();
+                                }
+                            }
+                        },
+                        false, "查找");
+                } else {
+                    const bool save_as =
+                        mode == NotepadState::Dialog::save_as;
+                    ui.open_modal(
+                        470.0f, 190.0f,
+                        [&, save_as, theme](libliui::ui::Ui &modal,
+                                            Rect inner) {
+                            modal.label(
+                                {inner.x, inner.y, inner.w, 24.0f},
+                                save_as ? "另存为" : "打开",
+                                theme.style(libliui::ui::type::heading,
+                                            theme.text));
+                            modal.label(
+                                {inner.x, inner.y + 26.0f, inner.w, 20.0f},
+                                "文件路径",
+                                theme.style(libliui::ui::type::caption,
+                                            theme.text_dim));
+                            const bool submitted = modal.text_box(
+                                modal.id("dialog-path"),
+                                {inner.x, inner.y + 50.0f, inner.w, 36.0f},
+                                state.dialog_path, "输入文件路径");
+                            const bool confirm = modal.button(
+                                modal.id("dialog-ok"),
+                                {inner.right() - 180.0f,
+                                 inner.bottom() - 36.0f, 86.0f, 34.0f},
+                                save_as ? "保存" : "打开");
+                            const bool cancel = modal.button(
+                                modal.id("dialog-cancel"),
+                                {inner.right() - 86.0f,
+                                 inner.bottom() - 36.0f, 86.0f, 34.0f},
+                                "取消");
+                            if (confirm || submitted) {
+                                state.path = state.dialog_path;
+                                if (save_as) {
+                                    save();
+                                } else {
+                                    open();
+                                }
+                                state.dialog =
+                                    NotepadState::Dialog::none;
+                                modal.close_modal();
+                                if (window) {
+                                    schedule_render();
+                                }
+                            } else if (cancel) {
+                                state.dialog =
+                                    NotepadState::Dialog::none;
+                                modal.close_modal();
+                                if (window) {
+                                    schedule_render();
+                                }
+                            }
+                        },
+                        false, save_as ? "另存为" : "打开");
+                }
             }
-            if (ui.button(ui.id("open"), {toolbar.x + 78.0f, toolbar.y,
-                                           72.0f, toolbar.h},
-                          "打开")) {
-                open();
-                changed = true;
+
+            const auto menu_button = [&](std::string_view key,
+                                         std::string_view label, float x,
+                                         float width,
+                                         std::vector<libliui::ui::MenuItem> items) {
+                const Rect r{x, 2.0f, width, 26.0f};
+                if (ui.button(ui.id(key), r, label,
+                              ButtonKind::ghost)) {
+                    ui.open_menu(x, menu_h, std::move(items));
+                }
+            };
+
+            std::vector<libliui::ui::MenuItem> file_menu;
+            file_menu.push_back({.label = "新建",
+                                 .action = [&] { new_document(); }});
+            file_menu.push_back(
+                {.label = "打开...",
+                 .action = [&] {
+                     request_dialog(NotepadState::Dialog::open);
+                 }});
+            file_menu.push_back(
+                {.label = "保存", .action = [&] { save(); }});
+            file_menu.push_back(
+                {.label = "另存为...",
+                 .action = [&] {
+                     request_dialog(NotepadState::Dialog::save_as);
+                 }});
+            file_menu.push_back(menu_separator());
+            file_menu.push_back(
+                {.label = "退出", .action = [&] { loop.quit(); }});
+            menu_button("menu-file", "文件", 8.0f, 56.0f,
+                        std::move(file_menu));
+
+            std::vector<libliui::ui::MenuItem> edit_menu;
+            edit_menu.push_back(
+                {.label = "撤销", .action = [&] { undo(); },
+                 .disabled = state.undo.empty()});
+            edit_menu.push_back(
+                {.label = "重做", .action = [&] { redo(); },
+                 .disabled = state.redo.empty()});
+            edit_menu.push_back(menu_separator());
+            edit_menu.push_back(
+                {.label = "剪切",
+                 .action = [&] {
+                     inject_key(XKB_KEY_x, libliui::wl::mod_ctrl);
+                 }});
+            edit_menu.push_back(
+                {.label = "复制",
+                 .action = [&] {
+                     inject_key(XKB_KEY_c, libliui::wl::mod_ctrl);
+                 }});
+            edit_menu.push_back(
+                {.label = "粘贴",
+                 .action = [&] {
+                     inject_key(XKB_KEY_v, libliui::wl::mod_ctrl);
+                 }});
+            edit_menu.push_back(
+                {.label = "删除",
+                 .action = [&] { inject_key(XKB_KEY_Delete, 0); }});
+            edit_menu.push_back(menu_separator());
+            edit_menu.push_back(
+                {.label = "全选",
+                 .action = [&] {
+                     inject_key(XKB_KEY_a, libliui::wl::mod_ctrl);
+                 }});
+            edit_menu.push_back(menu_separator());
+            edit_menu.push_back(
+                {.label = "查找...",
+                 .action = [&] {
+                     request_dialog(NotepadState::Dialog::find);
+                 }});
+            edit_menu.push_back(
+                {.label = "查找下一个", .action = [&] { find_next(); }});
+            menu_button("menu-edit", "编辑", 64.0f, 56.0f,
+                        std::move(edit_menu));
+
+            std::vector<libliui::ui::MenuItem> sizes;
+            for (const float size : {12.0f, 14.0f, 18.0f, 24.0f}) {
+                const std::string label =
+                    (size == 12.0f ? "小 " : size == 14.0f ? "中 "
+                     : size == 18.0f ? "大 " : "特大 ") +
+                    std::to_string(static_cast<int>(size));
+                sizes.push_back(
+                    {.label = label,
+                     .action = [&, size] { set_font_size(size); },
+                     .checked = state.font_size == size});
             }
-            if (ui.button(ui.id("save"), {toolbar.x + 156.0f, toolbar.y,
-                                           72.0f, toolbar.h},
-                          "保存")) {
-                save();
-                changed = true;
+            std::vector<libliui::ui::MenuItem> oversample_items;
+            for (const float factor : {1.0f, 2.0f, 3.0f, 4.0f}) {
+                oversample_items.push_back(
+                    {.label = std::to_string(static_cast<int>(factor)) + "×",
+                     .action = [&, factor] { set_oversample(factor); },
+                     .checked = state.oversample == factor});
             }
-            const Rect path_rect{toolbar.x + 242.0f, toolbar.y,
-                                 std::max(160.0f, w - 28.0f - 242.0f - 310.0f),
-                                 toolbar.h};
-            (void)ui.text_box(ui.id("path"), path_rect, state.path,
-                              "文件路径");
-            if (ui.button(ui.id("theme"), {w - 292.0f, toolbar.y, 104.0f,
-                                            toolbar.h},
-                          state.dark ? "主题：暗" : "主题：亮")) {
-                toggle_theme();
-                changed = true;
-            }
-            if (ui.button(ui.id("shadow"), {w - 182.0f, toolbar.y, 72.0f,
-                                             toolbar.h},
-                          "字影")) {
-                toggle_shadow();
-                changed = true;
-            }
-            if (ui.button(ui.id("oversample"), {w - 104.0f, toolbar.y,
-                                                76.0f, toolbar.h},
-                          "超采 " +
-                              std::to_string(int(state.oversample)) +
-                              "×")) {
-                cycle_oversample();
-                changed = true;
-            }
+            std::vector<libliui::ui::MenuItem> format_menu;
+            format_menu.push_back(
+                {.label = "自动换行",
+                 .action = [&] { set_word_wrap(!state.word_wrap); },
+                 .checked = state.word_wrap});
+            format_menu.push_back(menu_separator());
+            format_menu.push_back(
+                {.label = "字体大小", .submenu = true,
+                 .children = std::move(sizes)});
+            format_menu.push_back(
+                {.label = "文本超采样", .submenu = true,
+                 .children = std::move(oversample_items)});
+            menu_button("menu-format", "格式", 120.0f, 56.0f,
+                        std::move(format_menu));
+
+            std::vector<libliui::ui::MenuItem> view_menu;
+            view_menu.push_back(
+                {.label = "状态栏",
+                 .action = [&] { set_status(!state.show_status); },
+                 .checked = state.show_status});
+            view_menu.push_back(
+                {.label = "暗色主题",
+                 .action = [&] { set_dark(!state.dark); },
+                 .checked = state.dark});
+            menu_button("menu-view", "查看", 176.0f, 56.0f,
+                        std::move(view_menu));
+
+            std::vector<libliui::ui::MenuItem> help_menu;
+            help_menu.push_back(
+                {.label = "关于 Notepad",
+                 .action = [&] {
+                     request_dialog(NotepadState::Dialog::about);
+                 }});
+            menu_button("menu-help", "帮助", 232.0f, 56.0f,
+                        std::move(help_menu));
+
+            const std::string before_edit = state.text;
             ui.text_area(ui.id("editor"), editor, state.text,
-                         "开始写作……", true);
-            ui.label({28.0f, h - 42.0f, w - 56.0f, 24.0f},
-                     state.status + "  ·  " + count_text(state.text) +
-                         (is_dirty ? "  ·  未保存" : ""),
-                     theme.style(libliui::ui::type::caption, theme.text_dim));
-            ui.pop_id();
+                         "开始写作……", true, state.word_wrap);
+            if (state.text != before_edit) {
+                state.undo.push_back(before_edit);
+                if (state.undo.size() > 100) {
+                    state.undo.erase(state.undo.begin());
+                }
+                state.redo.clear();
+                state.find_cursor = 0;
+                changed = true;
+            }
+            const bool dirty_now = state.text != state.saved_text;
+            if (state.show_status) {
+                ui.label(
+                    {12.0f, h - status_h + 4.0f, w - 24.0f, 20.0f},
+                    state.status + "  ·  " + count_text(state.text) +
+                        (dirty_now ? "  ·  未保存" : ""),
+                    theme.style(libliui::ui::type::caption,
+                                theme.text_dim));
+            }
             ui.end();
             if (atspi) {
                 atspi->update(ui.accessibility());
@@ -471,7 +865,7 @@ int main(int argc, char **argv) {
                 window->prepare_present();
             });
             const std::string window_title =
-                "Notepad · " + state.path + (is_dirty ? " *" : "");
+                state.path + (is_dirty ? " *" : "") + " - Notepad";
             if (window_title != last_title) {
                 window->set_title(window_title);
                 last_title = window_title;

@@ -682,7 +682,7 @@ namespace libliui::ui {
         return submitted;
     }
 
-    void Ui::text_area(Id id, Rect r, std::string &text, std::string_view placeholder, bool framed) {
+    void Ui::text_area(Id id, Rect r, std::string &text, std::string_view placeholder, bool framed, bool wrap) {
         const Theme &t = *theme_;
         EditBox &box = edits_[id];
         box.seen = frame_;
@@ -695,12 +695,13 @@ namespace libliui::ui {
         TextStyle st = t.style(type::body, t.text);
         const float line_h = std::round(st.size * t.area_line_ratio);
         Rect inner = framed ? r.inset(t.area_pad) : r;
+        const float line_width = wrap ? inner.w : 1.0e9f;
         auto it = interact(id, r, true, false, false);
         if (it.hovered) {
             cursor = wl::Cursor::text;
         }
         auto hit = [&](float x, float y) {
-            const auto &lines = edit_lines(box, text, st.size, inner.w);
+            const auto &lines = edit_lines(box, text, st.size, line_width);
             size_t row = static_cast<size_t>(std::clamp(std::floor((y - inner.y + box.scroll_y) / line_h), 0.f, static_cast<float>(lines.size() - 1)));
             auto line = std::string_view(text).substr(lines[row].from, lines[row].to - lines[row].from);
             const float local_x = (x - inner.x) / st.size;
@@ -721,7 +722,7 @@ namespace libliui::ui {
                 box.edit.select_paragraph(text, at.byte);
                 box.line_end = false;
             } else if (it.click_count >= 3) {
-                const auto &lines = edit_lines(box, text, st.size, inner.w);
+                const auto &lines = edit_lines(box, text, st.size, line_width);
                 if (!lines.empty()) {
                     const size_t row = static_cast<size_t>(
                         std::clamp(std::floor((it.py - inner.y + box.scroll_y) / line_h), 0.f,
@@ -746,7 +747,7 @@ namespace libliui::ui {
 
         bool focused = focus == id && !disabled, submitted = false;
         if (focused) {
-            edit_input(id, box, text, submitted, inner.w);
+            edit_input(id, box, text, submitted, line_width);
         } else {
             box.preedit.clear();
         }
@@ -766,7 +767,7 @@ namespace libliui::ui {
         const std::string_view shown = cv.shown;
         const size_t caret = cv.caret, pre_begin = cv.pre_begin, pre_end = cv.pre_end;
         const bool show_caret = cv.show_caret;
-        const auto &lines = edit_lines(box, shown, st.size, inner.w);
+        const auto &lines = edit_lines(box, shown, st.size, line_width);
         auto rendered_start = [&](std::size_t raw) {
             raw = std::min(raw, text.size());
             if (pre_end > pre_begin && raw >= pre_begin) {
@@ -894,7 +895,7 @@ namespace libliui::ui {
         const bool has_preedit = cv.pre_end > cv.pre_begin;
         const std::string_view rendered =
             has_preedit ? shown : std::string_view{text};
-        const auto &text_lines = edit_lines(box, rendered, st.size, inner.w);
+        const auto &text_lines = edit_lines(box, rendered, st.size, line_width);
         std::vector<TextGeometryLine> geometry;
         geometry.reserve(text_lines.size());
         for (std::size_t i = 0; i < text_lines.size(); ++i) {

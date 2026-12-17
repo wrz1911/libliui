@@ -284,6 +284,12 @@ namespace libliui::ui {
 
         Id id(std::string_view s) const;
         Id id(uint64_t n) const;
+        // Focus a control directly (app-level initial focus / programmatic focus).
+        void focus_id(Id target) {
+            focus = target;
+            focus_visible_ = false;
+            redraw_ = true;
+        }
         void push_id(Id i) {
             ids_.push_back(i);
         }
@@ -468,7 +474,8 @@ namespace libliui::ui {
         // Returns true when Enter is pressed. shortcut shows a quiet keycap badge at the right while empty and unfocused.
         bool text_box(Id id, Rect r, std::string &text, std::string_view placeholder, std::string_view icon = {}, std::string_view shortcut = {}, bool secret = false);
         // Wrapped multiline editor. Enter never submits. Unframed editors use the parent's padding and focus ring.
-        void text_area(Id id, Rect r, std::string &text, std::string_view placeholder, bool framed = true);
+        // wrap=false keeps only explicit newlines and lets long lines scroll horizontally.
+        void text_area(Id id, Rect r, std::string &text, std::string_view placeholder, bool framed = true, bool wrap = true);
         void invalidate_text_layout();
         // Returns true while the user changes the value (0..1).
         bool slider(Id id, Rect r, float &value, bool accent = true);
