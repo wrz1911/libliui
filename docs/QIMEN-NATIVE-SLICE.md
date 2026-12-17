@@ -81,6 +81,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   历史面板支持收藏优先/最近优先排序；
   命理盘使用公开 DocumentTable 绘制十神/四柱/藏干/纳音等主表；
   命理盘显示乾造/坤造并支持 [ ] 切换；
+  命理盘时间选择器编辑独立出生时间并可持久化；
   运程表支持键盘焦点单元格与 Enter 选择大运/流年；
   心盘支持单宫编辑、应用与以此宫推算全盘；
   命理盘“运程”视图使用 DocumentTable + ScrollArea 显示大运/流年；

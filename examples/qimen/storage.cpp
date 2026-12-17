@@ -69,6 +69,24 @@ nlohmann::json options_to_json(const qimen::ChartDataOptions &options) {
         result["customJuYinYang"] = nullptr;
     }
     result["nowYear"] = options.now_year;
+    result["gender"] = options.gender;
+    if (options.name) {
+        result["name"] = *options.name;
+    } else {
+        result["name"] = nullptr;
+    }
+    if (options.mingli_time) {
+        result["mingliTime"] = {
+            {"year", options.mingli_time->year},
+            {"month", options.mingli_time->month},
+            {"day", options.mingli_time->day},
+            {"hour", options.mingli_time->hour},
+            {"minute", options.mingli_time->minute},
+            {"second", options.mingli_time->second},
+        };
+    } else {
+        result["mingliTime"] = nullptr;
+    }
     return result;
 }
 
@@ -99,6 +117,41 @@ options_from_json(const nlohmann::json &object) {
             object["customJuYinYang"].get<std::string>();
     }
     options.now_year = object.value("nowYear", 2026);
+    options.gender = object.value("gender", options.gender);
+    if (object.contains("name")) {
+        if (object["name"].is_string()) {
+            options.name = object["name"].get<std::string>();
+        } else {
+            options.name.reset();
+        }
+    }
+    if (object.contains("mingliTime") &&
+        object["mingliTime"].is_object()) {
+        const auto &time = object["mingliTime"];
+        qimen::CivilTime value{
+            time.value("year", 2000),
+            time.value("month", 1),
+            time.value("day", 1),
+            time.value("hour", 0),
+            time.value("minute", 0),
+            time.value("second", 0),
+        };
+        const std::chrono::year_month_day date{
+            std::chrono::year{value.year},
+            std::chrono::month{static_cast<unsigned>(value.month)},
+            std::chrono::day{static_cast<unsigned>(value.day)}};
+        if (value.year < 1900 || value.year > 2200 ||
+            value.month < 1 || value.month > 12 ||
+            value.day < 1 || value.day > 31 ||
+            value.hour < 0 || value.hour > 23 ||
+            value.minute < 0 || value.minute > 59 ||
+            value.second < 0 || value.second > 59 || !date.ok()) {
+            return std::nullopt;
+        }
+        options.mingli_time = value;
+    } else if (object.contains("mingliTime")) {
+        options.mingli_time.reset();
+    }
     return options;
 }
 

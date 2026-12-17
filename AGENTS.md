@@ -1073,6 +1073,9 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：奇门命理出生时间：命理盘的时间选择器/工具栏/无障碍字段
+  编辑 options.mingli_time；历史/设置/存盘 JSON 增 gender/name/mingliTime；
+  storage test 与 KWin panType=6 渲染通过。
 - 2026-12-17：奇门命理表键盘焦点：新增 FocusTarget::mingli；Tab 在板内
   循环，方向键移动单元格、Enter 激活大运行；绘制 accent 焦点环；
   KWin panType=6 --mingli-dayun 渲染通过。

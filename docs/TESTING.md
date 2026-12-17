@@ -1540,6 +1540,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 历史面板无障碍：动作按钮 600..603 与可见历史行 700+index；KWin 渲染；
 - 心盘单宫编辑：E/字段/值/应用/F5 推算全盘/Esc；--xinpan-editor + panType=3 KWin 渲染；
 - 命理表键盘焦点：Tab/方向键/Enter 焦点单元格高亮与行选择；KWin panType=6 --mingli-dayun 渲染；
+- 命理出生时间：时间选择器/工具栏/无障碍字段走 mingli_time；存储 JSON 保存 gender/name/mingliTime；KWin panType=6 渲染；
 - 公开无障碍 Text 请求：text_selection/text_scroll 回调空队列；备注输入节点 604；
 - DateTimePicker 字段命中：年/月/分钟命中、分隔符和区域外 miss；
 - DocumentTable 跨行/跨列：合并单元格 measure/draw/cell_at 返回 origin；隐藏单元格不命中；

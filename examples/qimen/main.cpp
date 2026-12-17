@@ -242,7 +242,7 @@ struct AppState {
     void begin_animation();
 
     void adjust_time_field(int delta) {
-        qimen::CivilTime &time = options.time;
+        qimen::CivilTime &time = editable_time();
         switch (time_field) {
         case 0:
             time.year = std::clamp(time.year + delta, 1900, 2200);
@@ -273,6 +273,24 @@ struct AppState {
     }
 
     qimen::PanType pan_type() const { return pan_types[pan_index]; }
+
+    const qimen::CivilTime &effective_time() const {
+        if (options.pan_type == qimen::PanType::MingLi &&
+            options.mingli_time) {
+            return *options.mingli_time;
+        }
+        return options.time;
+    }
+
+    qimen::CivilTime &editable_time() {
+        if (options.pan_type == qimen::PanType::MingLi) {
+            if (!options.mingli_time) {
+                options.mingli_time = options.time;
+            }
+            return *options.mingli_time;
+        }
+        return options.time;
+    }
 
     bool rebuild() {
         options.pan_type = pan_type();
@@ -682,22 +700,22 @@ void activate_toolbar(AppState &state, int index,
                       const std::optional<libliui::core::Window> &window) {
     switch (index) {
     case 0:
-        if (shift_time(state.options.time, -1)) {
+        if (shift_time(state.editable_time(), -1)) {
             (void)state.rebuild();
         }
         break;
     case 1:
-        if (shift_time(state.options.time, 1)) {
+        if (shift_time(state.editable_time(), 1)) {
             (void)state.rebuild();
         }
         break;
     case 2:
-        if (shift_time(state.options.time, -24)) {
+        if (shift_time(state.editable_time(), -24)) {
             (void)state.rebuild();
         }
         break;
     case 3:
-        if (shift_time(state.options.time, 24)) {
+        if (shift_time(state.editable_time(), 24)) {
             (void)state.rebuild();
         }
         break;
@@ -1045,18 +1063,19 @@ void publish_a11y(const AppState &state,
     }
     const std::array<const char *, 5> field_names{"年", "月", "日", "时",
                                                   "分"};
+    const qimen::CivilTime &shown_time = state.effective_time();
     const std::array<std::string, 5> field_values{
-        std::to_string(state.options.time.year),
-        std::to_string(state.options.time.month),
-        std::to_string(state.options.time.day),
-        std::to_string(state.options.time.hour),
-        std::to_string(state.options.time.minute)};
+        std::to_string(shown_time.year),
+        std::to_string(shown_time.month),
+        std::to_string(shown_time.day),
+        std::to_string(shown_time.hour),
+        std::to_string(shown_time.minute)};
     const std::array<double, 5> field_current{
-        static_cast<double>(state.options.time.year),
-        static_cast<double>(state.options.time.month),
-        static_cast<double>(state.options.time.day),
-        static_cast<double>(state.options.time.hour),
-        static_cast<double>(state.options.time.minute)};
+        static_cast<double>(shown_time.year),
+        static_cast<double>(shown_time.month),
+        static_cast<double>(shown_time.day),
+        static_cast<double>(shown_time.hour),
+        static_cast<double>(shown_time.minute)};
     const std::array<double, 5> field_min{1900.0, 1.0, 1.0, 0.0, 0.0};
     const std::array<double, 5> field_max{2200.0, 12.0, 31.0, 23.0,
                                          59.0};
@@ -1227,7 +1246,7 @@ void activate_a11y_value(AppState &state, std::uint64_t id,
         const std::size_t field = static_cast<std::size_t>(id - 130);
         const int adjusted = static_cast<int>(std::lround(
             minimum[field] + value * (maximum[field] - minimum[field])));
-        qimen::CivilTime &time = state.options.time;
+        qimen::CivilTime &time = state.editable_time();
         switch (field) {
         case 0:
             time.year = adjusted;
@@ -2267,6 +2286,10 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
         add_block({text_run("点击宫位后按 E 打开单宫编辑",
                             TextRole::caption, ThemeColor::text_dim)});
     }
+    if (chart.pan_type == qimen::PanType::MingLi) {
+        add_block({text_run("上方时间选择器编辑命理出生时间",
+                            TextRole::caption, ThemeColor::text_dim)});
+    }
     if (chart.pan_type == qimen::PanType::MingLi && chart.ming_li) {
         const std::string zao =
             chart.ming_li->gender == "女" ||
@@ -2721,14 +2744,15 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
                       state.show_chuanren_ring ? "主表" : "外环");
     }
     libliui::ui::DateTimePickerDesc picker;
-    picker.year = state.options.time.year;
+    const qimen::CivilTime &shown_time = state.effective_time();
+    picker.year = shown_time.year;
     picker.month =
-        static_cast<std::uint32_t>(state.options.time.month);
-    picker.day = static_cast<std::uint32_t>(state.options.time.day);
+        static_cast<std::uint32_t>(shown_time.month);
+    picker.day = static_cast<std::uint32_t>(shown_time.day);
     picker.hour =
-        static_cast<std::uint32_t>(state.options.time.hour);
+        static_cast<std::uint32_t>(shown_time.hour);
     picker.minute =
-        static_cast<std::uint32_t>(state.options.time.minute);
+        static_cast<std::uint32_t>(shown_time.minute);
     picker.state = state.focus == AppState::FocusTarget::time
                        ? libliui::ui::DateTimePickerState::focused
                        : libliui::ui::DateTimePickerState::none;

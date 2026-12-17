@@ -21,6 +21,11 @@ int main() {
     entry.options.pan_type = qimen::PanType::Ke;
     entry.options.custom_ju = 3;
     entry.options.custom_ju_yinyang = "阴";
+    entry.options.gender = "坤造";
+    entry.options.name = "测试";
+    entry.options.mingli_time = qimen::CivilTime{
+        .year = 1990, .month = 6, .day = 15, .hour = 8, .minute = 30,
+        .second = 0};
 
     bool ok = qimen_app::save_history(history_path, {entry});
     const auto loaded = qimen_app::load_history(history_path);
@@ -28,6 +33,10 @@ int main() {
          loaded[0].options.pan_type == qimen::PanType::Ke &&
          loaded[0].options.custom_ju == 3 &&
          loaded[0].options.custom_ju_yinyang == "阴" &&
+         loaded[0].options.gender == "坤造" &&
+         loaded[0].options.name == "测试" &&
+         loaded[0].options.mingli_time &&
+         loaded[0].options.mingli_time->year == 1990 &&
          loaded[0].favorite && loaded[0].note == "note";
 
     const auto settings_path = directory / "settings.json";
@@ -41,14 +50,18 @@ int main() {
          settings->chart &&
          settings->chart->pan_type == qimen::PanType::Ke &&
          settings->chart->custom_ju == 3 &&
-         settings->chart->custom_ju_yinyang == "阴";
+         settings->chart->custom_ju_yinyang == "阴" &&
+         settings->chart->name == "测试" &&
+         settings->chart->mingli_time;
 
     const auto archive_path = directory / "chart.json";
     ok = ok && qimen_app::save_archive(archive_path, entry.options);
     const auto archive = qimen_app::load_archive(archive_path);
     ok = ok && archive && archive->pan_type == qimen::PanType::Ke &&
          archive->custom_ju == 3 && archive->custom_ju_yinyang == "阴" &&
-         archive->time.year == 2026;
+         archive->time.year == 2026 &&
+         archive->gender == "坤造" && archive->name == "测试" &&
+         archive->mingli_time;
 
     const qimen_app::StoragePaths migration_paths{
         directory / "migrated" / "history.json",
