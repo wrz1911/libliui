@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门 App 无障碍节点树：创建公开 AccessibilityBridge，帧内
+  发布窗口/存盘读盘/盘型按钮/时间字段/九宫/分栏/盘面摘要节点；start
+  失败不影响 UI；KWin 渲染通过。
 - 2026-12-17：公开无障碍节点快照桥接：`libliui_ui_a11y_*`（create/
   start/stop/update/destroy）与 C++ `AccessibilityBridge`；复用内部 AT-SPI
   bridge；App 尚未发布节点树；新增 ABI 符号/头快照与测试。

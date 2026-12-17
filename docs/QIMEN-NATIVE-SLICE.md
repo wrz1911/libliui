@@ -65,6 +65,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   光标随控件/拖动/备注区域变化，窗口标题跟随盘面；
   C 键复制盘面可访问摘要到系统剪贴板；
   F1 显示快捷键帮助面板；
+  App 通过公开无障碍桥发布窗口/工具栏/时间/九宫/分栏/摘要节点；
 - 历史/设置：历史保存当前选项到 `$XDG_DATA_HOME/libliui-qimen/history.json`，
   读取最近一条；主题、分栏比例及最后一次时间/盘型/局数保存到
   `$XDG_CONFIG_HOME/libliui-qimen/settings.json`；JSON 写入使用临时文件

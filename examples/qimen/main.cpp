@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <expected>
 #include <filesystem>
 #include <initializer_list>
@@ -21,6 +22,7 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
+#include "libliui/ui/accessibility.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/date_time_picker.hpp"
 #include "libliui/ui/document.hpp"
@@ -897,6 +899,155 @@ void update_window_title(AppState &state,
             (void)window->set_title(title);
         }
     }
+}
+
+void publish_a11y(const AppState &state,
+                  const std::optional<libliui::ui::AccessibilityBridge> &bridge) {
+    if (!bridge) {
+        return;
+    }
+    std::deque<std::string> names;
+    std::deque<std::string> values;
+    std::vector<libliui_ui_a11y_node> nodes;
+    nodes.reserve(64);
+    const auto rect = [](const Rect &value) {
+        return libliui_rect{value.x, value.y, value.width, value.height};
+    };
+    const auto add = [&](std::uint64_t id, std::uint32_t role,
+                         std::string name, const Rect &area,
+                         std::uint32_t flags = 0,
+                         std::string value = {},
+                         bool numeric = false, double numeric_value = 0.0,
+                         double numeric_min = 0.0,
+                         double numeric_max = 1.0,
+                         double numeric_increment = 0.02) {
+        names.push_back(std::move(name));
+        libliui_ui_a11y_node node{};
+        node.struct_size = sizeof(node);
+        node.id = id;
+        node.parent = 1;
+        node.role = role;
+        node.name = names.back().c_str();
+        node.name_length = static_cast<std::uint32_t>(names.back().size());
+        if (!value.empty()) {
+            values.push_back(std::move(value));
+            node.value = values.back().c_str();
+            node.value_length =
+                static_cast<std::uint32_t>(values.back().size());
+        }
+        node.rect = rect(area);
+        node.flags = flags;
+        if (numeric) {
+            node.flags |= LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC;
+            node.numeric_value = numeric_value;
+            node.numeric_min = numeric_min;
+            node.numeric_max = numeric_max;
+            node.numeric_increment = numeric_increment;
+        }
+        nodes.push_back(node);
+    };
+    add(1, LIBLIUI_UI_A11Y_ROLE_WINDOW, state.window_title,
+        Rect{0.0f, 0.0f, window_width, window_height},
+        LIBLIUI_UI_A11Y_FLAG_ACTIVE | LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+    add(100, LIBLIUI_UI_A11Y_ROLE_BUTTON, "存盘", archive_save_button);
+    add(101, LIBLIUI_UI_A11Y_ROLE_BUTTON, "读盘", archive_load_button);
+    if (state.chart &&
+        state.chart->pan_type == qimen::PanType::MingLi) {
+        add(102, LIBLIUI_UI_A11Y_ROLE_BUTTON,
+            state.show_mingli_dayun ? "主表" : "运程",
+            mingli_dayun_button);
+    }
+    if (state.chart &&
+        state.chart->pan_type == qimen::PanType::ChuanRen) {
+        add(103, LIBLIUI_UI_A11Y_ROLE_BUTTON,
+            state.show_chuanren_ring ? "主表" : "外环",
+            chuanren_ring_button);
+    }
+    const std::string pan_label =
+        std::string("盘型：") +
+        std::string(qimen::pan_type_display_name(state.pan_type()));
+    std::string ju_label = "局：自动";
+    if (qimen::pan_type_supports_custom_ju(state.pan_type()) &&
+        state.ju_index > 0) {
+        const int ju = (state.ju_index - 1) % 9 + 1;
+        ju_label = std::string("局：") +
+                   (state.ju_index > 9 ? "阴遁 " : "阳遁 ") +
+                   std::to_string(ju) + "局";
+    }
+    const std::array<std::string, 11> toolbar_names{
+        "-1时", "+1时", "-1日", "+1日", pan_label, ju_label, "保存",
+        "载入", state.dark ? "主题：暗" : "主题：亮",
+        state.show_history ? "返回" : "历史",
+        state.note_editing ? "保存" : "备注"};
+    for (std::size_t i = 0; i < toolbar_names.size(); ++i) {
+        const bool focused =
+            state.focus == AppState::FocusTarget::toolbar &&
+            state.toolbar_focus == int(i);
+        add(110 + i, LIBLIUI_UI_A11Y_ROLE_BUTTON, toolbar_names[i],
+            toolbar_rects[i],
+            LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                (focused ? LIBLIUI_UI_A11Y_FLAG_FOCUSED : 0u));
+    }
+    const std::array<const char *, 5> field_names{"年", "月", "日", "时",
+                                                  "分"};
+    const std::array<std::string, 5> field_values{
+        std::to_string(state.options.time.year),
+        std::to_string(state.options.time.month),
+        std::to_string(state.options.time.day),
+        std::to_string(state.options.time.hour),
+        std::to_string(state.options.time.minute)};
+    float field_x = time_picker_rect.x;
+    for (std::size_t i = 0; i < field_names.size(); ++i) {
+        const float field_width = i == 0 ? 84.0f : 64.0f;
+        const bool focused =
+            state.focus == AppState::FocusTarget::time &&
+            state.time_field == i;
+        add(130 + i, LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD, field_names[i],
+            Rect{field_x, time_picker_rect.y, field_width,
+                 time_picker_rect.height},
+            LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                (focused ? LIBLIUI_UI_A11Y_FLAG_FOCUSED : 0u),
+            field_values[i]);
+        field_x += field_width + 8.0f;
+    }
+    const Rect main = main_rect(window_width, window_height);
+    const auto geometry =
+        libliui::ui::splitter_layout(state.splitter(), main);
+    if (geometry && state.chart) {
+        const BoardGeometry board = board_geometry(geometry->first);
+        for (int row = 0; row < 3; ++row) {
+            for (int column = 0; column < 3; ++column) {
+                const int number = palace_grid[row][column];
+                const qimen::PalaceData &palace =
+                    (*state.chart)[number];
+                const bool selected =
+                    number == state.selected_palace;
+                add(300 + static_cast<std::uint64_t>(number),
+                    LIBLIUI_UI_A11Y_ROLE_GROUPING,
+                    "宫 " + std::to_string(number) + " " +
+                        palace.display_name(),
+                    board_cell(board, row, column),
+                    LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                        (selected ? LIBLIUI_UI_A11Y_FLAG_SELECTED : 0u) |
+                        (selected &&
+                                 state.focus ==
+                                     AppState::FocusTarget::board
+                             ? LIBLIUI_UI_A11Y_FLAG_FOCUSED
+                             : 0u));
+            }
+        }
+        add(400, LIBLIUI_UI_A11Y_ROLE_SLIDER, "主分栏",
+            geometry->handle,
+            LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                (state.focus == AppState::FocusTarget::splitter
+                     ? LIBLIUI_UI_A11Y_FLAG_FOCUSED
+                     : 0u),
+            {}, true, state.ratio, 0.1, 0.9, 0.02);
+        add(500, LIBLIUI_UI_A11Y_ROLE_LABEL, "盘面摘要",
+            geometry->second, LIBLIUI_UI_A11Y_FLAG_HAS_TEXT,
+            state.chart->to_accessible_summary());
+    }
+    (void)bridge->update(nodes);
 }
 
 struct FramePump {
@@ -2528,12 +2679,14 @@ int main(int argc, char **argv) {
     }
 
     std::optional<libliui::core::Window> window;
+    std::optional<libliui::ui::AccessibilityBridge> a11y;
     libliui::core::Window::Callbacks callbacks{
         .frame =
             [&](Canvas &canvas) {
                 ++state.frame_count;
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);
                 update_window_title(state, window);
+                publish_a11y(state, a11y);
             },
         .close = {},
         .pointer =
@@ -2910,6 +3063,13 @@ int main(int argc, char **argv) {
         return 1;
     }
     window.emplace(std::move(*created));
+
+    if (auto bridge =
+            libliui::ui::AccessibilityBridge::create("libliui qimen");
+        bridge) {
+        a11y.emplace(std::move(*bridge));
+        (void)a11y->start();
+    }
 
     FramePump pump;
     state.pump = &pump;
