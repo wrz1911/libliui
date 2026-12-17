@@ -183,6 +183,7 @@ struct AppState {
     std::string status;
     std::optional<std::size_t> history_selected;
     std::size_t history_first = 0;
+    bool history_sort_favorites = false;
     FocusTarget focus = FocusTarget::toolbar;
     int toolbar_focus = 0;
     bool note_editing = false;
@@ -475,6 +476,14 @@ struct AppState {
                      : "历史删除失败";
     }
 
+    void toggle_history_sort() {
+        history_sort_favorites = !history_sort_favorites;
+        history_first = 0;
+        status = history_sort_favorites ? "历史按收藏优先"
+                                        : "历史按最近";
+        ensure_history_visible(*this);
+    }
+
     void save_archive_file() {
         if (archive_path.empty()) {
             return;
@@ -513,6 +522,30 @@ struct AppState {
     bool show_history = false;
 };
 
+std::vector<std::size_t> history_order(const AppState &state) {
+    std::vector<std::size_t> order;
+    order.reserve(state.history.size());
+    if (!state.history_sort_favorites) {
+        for (std::size_t i = state.history.size(); i > 0; --i) {
+            order.push_back(i - 1);
+        }
+        return order;
+    }
+    for (std::size_t i = 0; i < state.history.size(); ++i) {
+        order.push_back(i);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a,
+                                                     std::size_t b) {
+        const bool a_favorite = state.history[a].favorite;
+        const bool b_favorite = state.history[b].favorite;
+        if (a_favorite != b_favorite) {
+            return a_favorite;
+        }
+        return a > b;
+    });
+    return order;
+}
+
 std::size_t history_first_clamped(const AppState &state) {
     const std::size_t max_first =
         state.history.size() > 8 ? state.history.size() - 8 : 0;
@@ -523,31 +556,34 @@ void ensure_history_visible(AppState &state) {
     if (!state.history_selected || state.history.empty()) {
         return;
     }
-    const std::size_t size = state.history.size();
-    const std::size_t first = history_first_clamped(state);
-    const std::size_t top = size - 1 - first;
-    const std::size_t bottom = top >= 7 ? top - 7 : 0;
-    if (*state.history_selected > top) {
-        state.history_first = size - 1 - *state.history_selected;
-    } else if (*state.history_selected < bottom) {
-        state.history_first =
-            size > 1 + *state.history_selected
-                ? size - 1 - *state.history_selected - 7
-                : 0;
+    const std::vector<std::size_t> order = history_order(state);
+    const auto found = std::find(order.begin(), order.end(),
+                                 *state.history_selected);
+    if (found == order.end()) {
+        return;
     }
-    const std::size_t max_first = size > 8 ? size - 8 : 0;
+    const std::size_t position =
+        static_cast<std::size_t>(found - order.begin());
+    const std::size_t first = history_first_clamped(state);
+    if (position < first) {
+        state.history_first = position;
+    } else if (position >= first + 8) {
+        state.history_first = position - 7;
+    }
+    const std::size_t max_first =
+        order.size() > 8 ? order.size() - 8 : 0;
     state.history_first = std::min(state.history_first, max_first);
 }
 
 std::vector<libliui::ui::ListItem> history_items(const AppState &state) {
     std::vector<libliui::ui::ListItem> items;
+    const std::vector<std::size_t> order = history_order(state);
     const std::size_t first = history_first_clamped(state);
-    const std::size_t top = state.history.size() - 1 - first;
-    const std::size_t shown =
-        std::min<std::size_t>(state.history.size() - first, 8);
+    const std::size_t shown = std::min<std::size_t>(
+        order.size() - first, 8);
     items.reserve(shown);
     for (std::size_t n = 0; n < shown; ++n) {
-        const std::size_t index = top - n;
+        const std::size_t index = order[first + n];
         const qimen_app::HistoryEntry &entry = state.history[index];
         libliui::ui::ListItem item;
         item.label = entry.title.empty() ? std::string_view("奇门记录")
@@ -571,8 +607,8 @@ Rect history_list_rect(const Rect &panel) {
 }
 
 Rect history_action_rect(const Rect &panel, int index) {
-    return Rect{panel.x + 22.0f + index * 92.0f,
-                panel.y + std::max(1.0f, panel.height - 52.0f), 84.0f, 32.0f};
+    return Rect{panel.x + 22.0f + index * 80.0f,
+                panel.y + std::max(1.0f, panel.height - 52.0f), 70.0f, 32.0f};
 }
 
 std::optional<std::size_t>
@@ -587,8 +623,9 @@ history_hit_index(const AppState &state, const Rect &panel, float x, float y) {
         hit->index >= int(items.size())) {
         return std::nullopt;
     }
-    return state.history.size() - 1 - history_first_clamped(state) -
-           static_cast<std::size_t>(hit->index);
+    const std::vector<std::size_t> order = history_order(state);
+    return order[history_first_clamped(state) +
+                 static_cast<std::size_t>(hit->index)];
 }
 
 void activate_toolbar(AppState &state, int index,
@@ -1326,10 +1363,17 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
         if (state.focus == AppState::FocusTarget::history) {
             if (state.history_selected) {
                 const std::size_t first = history_first_clamped(state);
-                if (*state.history_selected >= first &&
-                    *state.history_selected < state.history.size()) {
-                    desc.focused = int(state.history.size() - 1 - first -
-                                       *state.history_selected);
+                const std::vector<std::size_t> order =
+                    history_order(state);
+                const auto found = std::find(
+                    order.begin(), order.end(), *state.history_selected);
+                if (found != order.end()) {
+                    const std::size_t position =
+                        static_cast<std::size_t>(found - order.begin());
+                    if (position >= first &&
+                        position < first + items.size()) {
+                        desc.focused = int(position - first);
+                    }
                 }
             }
             if (desc.focused < 0 || desc.focused >= int(items.size())) {
@@ -1354,6 +1398,7 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
     action(0, "导出");
     action(1, "导入");
     action(2, "删除");
+    action(3, state.history_sort_favorites ? "最近优先" : "收藏优先");
 }
 
 void draw_note_editor(libliui::ui::Canvas &canvas, const Rect &rect,
@@ -1552,6 +1597,7 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                 state.status = entry.favorite ? "已收藏历史" : "已取消收藏";
                 (void)qimen_app::save_history(state.history_path,
                                               state.history);
+                ensure_history_visible(state);
             }
         }
     } else if (event.type == PointerEventType::press &&
@@ -1605,6 +1651,12 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                                    event.x, event.y)) {
                         state.focus = AppState::FocusTarget::history;
                         state.delete_history_selected();
+                    } else if (!state.note_editing &&
+                               contains(
+                                   history_action_rect(geometry->second, 3),
+                                   event.x, event.y)) {
+                        state.focus = AppState::FocusTarget::history;
+                        state.toggle_history_sort();
                     } else if (!state.note_editing) {
                         const auto index = history_hit_index(
                             state, geometry->second, event.x, event.y);

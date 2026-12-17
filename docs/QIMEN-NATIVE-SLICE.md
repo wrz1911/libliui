@@ -71,6 +71,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   历史面板导出/导入到 `$XDG_DATA_HOME/libliui-qimen/qimen-history.json`；
   头部存盘/读盘按钮保存/恢复当前盘到 `$XDG_DATA_HOME/libliui-qimen/chart.json`；
   历史面板“删除”或 Delete 键删除选中条目；
+  历史面板支持收藏优先/最近优先排序；
   命理盘使用公开 DocumentTable 绘制十神/四柱/藏干/纳音等主表；
   山向/穿壬显示盘型摘要（向度/山名/黄泉/年；贵人/用神/年命/三传）；
   H/N/S 分别为打开历史、编辑备注、保存当前历史；
