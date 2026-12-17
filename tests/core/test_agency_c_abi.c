@@ -224,6 +224,53 @@ int main(void) {
     libliui_agency_string_free(response);
     response = NULL;
 
+    libliui_agency_grant at_grant = {0};
+    at_grant.struct_size = (uint32_t)sizeof(at_grant);
+    at_grant.profiles = LIBLIUI_AGENCY_PROFILE_AT;
+    at_grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                            LIBLIUI_AGENCY_CAPABILITY_ACT;
+    libliui_agency_session *at_session = NULL;
+    CHECK(libliui_agency_session_create_with_grant(
+              world, "at-grant", &at_grant, &at_session) == LIBLIUI_RESULT_OK);
+    CHECK(at_session != NULL);
+    if (at_session != NULL) {
+        CHECK(libliui_agency_session_handle_json(
+                  at_session,
+                  "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"session.hello\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.1\","
+                  "\"profile\":\"agent\"}}",
+                  &response, &notifications) == LIBLIUI_RESULT_OK);
+        CHECK(response != NULL && strstr(response, "-32001") != NULL);
+        libliui_agency_string_free(response);
+        response = NULL;
+
+        CHECK(libliui_agency_session_handle_json(
+                  at_session,
+                  "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"session.hello\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.1\","
+                  "\"profile\":\"at\"}}",
+                  &response, &notifications) == LIBLIUI_RESULT_OK);
+        CHECK(response != NULL && strstr(response, "\"profile\":\"at\"") != NULL);
+        CHECK(response != NULL && strstr(response, "\"observe\"") != NULL);
+        CHECK(response != NULL && strstr(response, "\"input\"") == NULL);
+        libliui_agency_string_free(response);
+        response = NULL;
+
+        CHECK(libliui_agency_session_handle_json(
+                  at_session,
+                  "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"input.inject\","
+                  "\"params\":{\"event\":{\"type\":\"key\"}}}",
+                  &response, &notifications) == LIBLIUI_RESULT_OK);
+        CHECK(response != NULL && strstr(response, "-32001") != NULL);
+        libliui_agency_string_free(response);
+        response = NULL;
+        if (notifications != NULL) {
+            libliui_agency_string_free(notifications);
+            notifications = NULL;
+        }
+        libliui_agency_session_destroy(at_session);
+    }
+
     libliui_agency_session_destroy(session);
     libliui_agency_world_destroy(world);
     if (failures != 0) {

@@ -2584,6 +2584,25 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Agency Core Round 3
+
+- 实现 Grant 模型：内部 `Protocol` 接收 Grant（profiles/capabilities），
+  `session.hello` 只能选择允许的 Profile，且必须是一个已初始化的 Session；
+  所有方法按 capability 门禁；AT 固有范围仍是 observe/act。
+- 公共 C ABI：`libliui_agency_grant`、`session_create_with_grant`；旧
+  `session_create` 明确为开发者全权限入口。
+- 实现单客户端 UDS：`libliui_agency_session_serve_unix`，socket 0600、
+  `SO_PEERCRED` 同 UID、accept 后 unlink；测试 `agency.unix` 真实子进程 +
+  `agency.c_abi` 覆盖 grant 拒绝。
+- 调研记录（2026-12-17）：
+  - [AT-SPI D-Bus way forward](https://lists.linuxfoundation.org/pipermail/accessibility-atspi/2007-December/000439.html#1)：AT-SPI/D-Bus 的跨用户/远程访问沿用了现有认证；系统无障碍总线不是“无授权”的。
+  - [ZeroClaw RPC/UDS PR](https://github.com/zeroclaw-labs/zeroclaw/pull/6839#1)：本地 UDS 使用 0700 目录、0600 socket、NDJSON、SO_PEERCRED。
+  - [Workstation Capability Protocol](https://pypi.org/project/wcp/0.1.0/#1)：按钮/输入/调度等能力按 scope 显式授予，敏感 scope 不做 wildcard。
+  - 对本项目：UDS 的 0600/同 UID 只做 IPC 卫生，运行期权限仍由 Grant 与宿主
+    用户授权决定；AT 与 Agent 不共享信任，但共享 World。待补：目录 0700 由宿主
+    负责、多客户端 server、实现级 capability 校验测试。
+- 下一步：AT-SPI 兼容投影与多客户端/宿主循环接入；随后 Canvas Core。
+
 ## 2026-12-17 Agency Core Round 2
 
 - 公共库 `libliui_agency` 已建立，公共头 `include/libliui/agency/agency.h`，

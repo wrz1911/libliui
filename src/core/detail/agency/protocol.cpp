@@ -17,9 +17,10 @@ namespace libliui::agency {
         }
     } // namespace
 
-    Protocol::Protocol(World &world, std::string session_id)
+    Protocol::Protocol(World &world, std::string session_id, Grant grant)
     : world_(world),
-      session_id_(std::move(session_id)) {}
+      session_id_(std::move(session_id)),
+      grant_(grant) {}
 
     Json Protocol::error(const Json &id, int code, std::string_view message,
                          Json data) const {
@@ -32,6 +33,37 @@ namespace libliui::agency {
 
     Json Protocol::result(const Json &id, Json value) const {
         return Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(value)}};
+    }
+
+    bool Protocol::allowed(std::uint32_t capability) const {
+        return initialized_ && (capabilities_ & capability) != 0;
+    }
+
+    Json Protocol::capability_list() const {
+        Json out = Json::array();
+        if ((capabilities_ & kCapabilityObserve) != 0) {
+            out.push_back("observe");
+        }
+        if ((capabilities_ & kCapabilityAct) != 0) {
+            out.push_back("act");
+        }
+        if ((capabilities_ & kCapabilityInput) != 0) {
+            out.push_back("input");
+        }
+        if ((capabilities_ & kCapabilityCommand) != 0) {
+            out.push_back("command");
+        }
+        if ((capabilities_ & kCapabilityTime) != 0) {
+            out.push_back("time");
+        }
+        if ((capabilities_ & kCapabilityRender) != 0) {
+            out.push_back("render");
+        }
+        return out;
+    }
+
+    Json Protocol::denied(const Json &id) const {
+        return error(id, -32001, "capability not granted");
     }
 
     Json Protocol::handle(const Json &request) {
@@ -51,6 +83,14 @@ namespace libliui::agency {
             return has_id ? error(id, -32602, "params must be an object")
                           : Json();
         }
+        if (closed_ && method != "session.close") {
+            return has_id ? error(id, -32001, "session closed") : Json();
+        }
+        if (!initialized_ && method != "session.hello" &&
+            method != "session.close") {
+            return has_id ? error(id, -32001, "session not initialized")
+                          : Json();
+        }
         try {
             if (method == "session.hello") {
                 if (!params.contains("protocol") ||
@@ -64,15 +104,23 @@ namespace libliui::agency {
                 if (wanted_profile != "agent" && wanted_profile != "at") {
                     return has_id ? error(id, -32602, "unknown profile") : Json();
                 }
-                profile_ = wanted_profile;
-                const bool agent = profile_ == "agent";
-                Json capabilities = Json::array({"observe", "act"});
-                if (agent) {
-                    capabilities.push_back("input");
-                    capabilities.push_back("command");
-                    capabilities.push_back("time");
-                    capabilities.push_back("render");
+                if (initialized_) {
+                    return has_id ? error(id, -32001, "session already initialized")
+                                  : Json();
                 }
+                const std::uint32_t profile_mask =
+                    wanted_profile == "agent" ? kProfileAgent : kProfileAt;
+                if ((grant_.profiles & profile_mask) == 0) {
+                    return has_id ? error(id, -32001, "profile not granted")
+                                  : Json();
+                }
+                profile_ = wanted_profile;
+                const std::uint32_t intrinsic =
+                    profile_ == "agent"
+                        ? kCapabilityAll
+                        : (kCapabilityObserve | kCapabilityAct);
+                capabilities_ = intrinsic & grant_.capabilities;
+                initialized_ = true;
                 return has_id
                            ? result(id,
                                     Json{{"protocol", kProtocol},
@@ -80,13 +128,16 @@ namespace libliui::agency {
                                          {"mode", world_.headless() ? "headless"
                                                                     : "live"},
                                          {"profile", profile_},
-                                         {"capabilities", std::move(capabilities)},
+                                         {"capabilities", capability_list()},
                                          {"app",
                                           Json{{"name", world_.app_name()},
                                                {"version", world_.app_version()}}}})
                            : Json();
             }
             if (method == "describe") {
+                if (!allowed(kCapabilityObserve)) {
+                    return has_id ? denied(id) : Json();
+                }
                 Json manifest = world_.describe();
                 manifest["protocol"] = kProtocol;
                 manifest["methods"] = method_list();
@@ -94,9 +145,15 @@ namespace libliui::agency {
                 return has_id ? result(id, std::move(manifest)) : Json();
             }
             if (method == "observe.snapshot") {
+                if (!allowed(kCapabilityObserve)) {
+                    return has_id ? denied(id) : Json();
+                }
                 return has_id ? result(id, world_.snapshot()) : Json();
             }
             if (method == "observe.subscribe") {
+                if (!allowed(kCapabilityObserve)) {
+                    return has_id ? denied(id) : Json();
+                }
                 subscribed_ = true;
                 cursor_ = world_.seq();
                 return has_id ? result(id,
@@ -105,6 +162,9 @@ namespace libliui::agency {
                               : Json();
             }
             if (method == "act") {
+                if (!allowed(kCapabilityAct)) {
+                    return has_id ? denied(id) : Json();
+                }
                 const std::string node = params.value("node", std::string());
                 const std::string action =
                     params.value("action", std::string());
@@ -137,10 +197,8 @@ namespace libliui::agency {
                            : Json();
             }
             if (method == "input.inject") {
-                if (profile_ != "agent") {
-                    return has_id ? error(id, -32001,
-                                          "input injection requires agent profile")
-                                  : Json();
+                if (!allowed(kCapabilityInput)) {
+                    return has_id ? denied(id) : Json();
                 }
                 if (!params.contains("event") ||
                     !params["event"].is_object()) {
@@ -160,10 +218,8 @@ namespace libliui::agency {
                               : Json();
             }
             if (method == "command") {
-                if (profile_ != "agent") {
-                    return has_id ? error(id, -32001,
-                                          "commands require agent profile")
-                                  : Json();
+                if (!allowed(kCapabilityCommand)) {
+                    return has_id ? denied(id) : Json();
                 }
                 const std::string name = params.value("name", std::string());
                 if (name.empty()) {
@@ -192,10 +248,8 @@ namespace libliui::agency {
                            : Json();
             }
             if (method == "time.control") {
-                if (profile_ != "agent") {
-                    return has_id ? error(id, -32001,
-                                          "time control requires agent profile")
-                                  : Json();
+                if (!allowed(kCapabilityTime)) {
+                    return has_id ? denied(id) : Json();
                 }
                 const std::string action =
                     params.value("action", std::string());
@@ -236,10 +290,8 @@ namespace libliui::agency {
                            : Json();
             }
             if (method == "render.snapshot") {
-                if (profile_ != "agent") {
-                    return has_id ? error(id, -32001,
-                                          "render requires agent profile")
-                                  : Json();
+                if (!allowed(kCapabilityRender)) {
+                    return has_id ? denied(id) : Json();
                 }
                 return has_id ? error(id, -32000,
                                       "renderer is not attached to this world")

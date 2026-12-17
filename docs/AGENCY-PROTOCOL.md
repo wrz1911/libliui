@@ -1,7 +1,7 @@
 # libliui Agency Protocol（LAP）v0
 
-> 状态：**设计草案 0.1**。协议语义仍是 v0；公共 C ABI 与 stdio 已有可运行的
-> 实现，UDS/授权执行/AT-SPI 投影仍在推进，见下方实现状态。
+> 状态：**设计草案 0.1**。协议语义仍是 v0；公共 C ABI、grant 与 stdio/UDS
+> 传输已有可运行的实现，AT-SPI 投影等仍在推进，见下方实现状态。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
 > 同一个 **World**，而不是写两套接口。
 
@@ -12,15 +12,17 @@
 - 内部：`src/core/detail/agency/world.{hpp,cpp}` 与 `protocol.{hpp,cpp}`，
   测试 `core.agency_world`；
 - 公共：`libliui_agency` 共享库与 `include/libliui/agency/agency.h`，C ABI
-  覆盖节点/命令/事件/时间/会话/JSON-RPC 处理与 stdio 传输；
-- 测试：`agency.c_abi`（C11）、`agency.stdio`（真实子进程 JSON-RPC）、
+  覆盖节点/命令/事件/时间/会话/JSON-RPC 处理；
+- 传输：`session_serve_stdio` 与单客户端 `session_serve_unix`；
+- 授权：`libliui_agency_grant`、`session_create_with_grant`；`session.hello`
+  只能在 grant 允许的 Profile 内协商，方法按 capability 执行；
+- 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`（真实子进程）、
   `agency.abi_symbols`、`agency.abi_headers`；
-- 仍未实现：Unix socket transport、真实 Session/Grant 执行、AT-SPI 投影、
-  render 帧、宿主 UI 事件循环集成。
+- 仍未实现：AT-SPI 投影、render 帧、多客户端 UDS server、宿主 UI 事件循环集成。
 
-公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的
-JSON-RPC 入口；`libliui_agency_session_serve_stdio` 是当前的无头/开发传输。
-协议文档仍是 v0 约束，实现会按上述顺序补齐。
+公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
+入口；stdio/UDS 是当前的无头与本地开发传输。协议文档仍是 v0 约束，实现会按
+上述顺序补齐。
 
 ## 1. 目标
 
@@ -64,6 +66,11 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - 无头、嵌入测试、Agent 拉起的开发实例：stdio；
 - 默认仅本地；跨机器/云端传输是部署层选择，不属于协议核心。
 
+当前公开的 UDS 传输是单客户端 v0：socket 以 `0600` 创建，接受后校验
+`SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；包含 socket 的目录权限
+由宿主负责（生产环境应为 `0700`）。这些是本地 IPC 的基础卫生，不替代宿主在
+创建 Session 前作出的用户授权。
+
 每个请求带 `id`，事件作为没有 `id` 的 JSON-RPC notification 发送。
 
 ```json
@@ -98,6 +105,13 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   不是每个动作前的审批弹窗。
 - 授权不通过协议内的“隐私问卷”完成，而由宿主（应用、操作系统或用户显式
   开关）决定。协议只携带结果：`capabilities`。
+- 公共 C ABI 用 `libliui_agency_grant` 在 Session 创建时给出 `profiles` 与
+  `capabilities`：Profile 必须是 grant 允许的 `agent`/`at` 之一；实际能力是
+  Profile 固有范围与 grant 能力位的交集。`session.hello` 之后不能切换 Profile，
+  未 `hello` 前除 `session.close` 外的方法被拒绝。
+- 方法缺少所需能力时返回 `-32001`；例如 AT Profile 即使拿到 grant 的全部位，
+  也没有原始 input。`session_create` 是开发者全权限入口；
+  `session_create_with_grant` 用于用户授权后的运行期 Session。
 - Agent 与 AT 的授权彼此独立；它们共享 World，不共享信任。
 
 ## 5. World 模型

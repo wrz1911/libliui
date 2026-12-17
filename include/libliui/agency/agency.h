@@ -18,6 +18,27 @@ typedef enum libliui_agency_mode {
     LIBLIUI_AGENCY_MODE_LIVE = 2
 } libliui_agency_mode;
 
+typedef enum libliui_agency_profile {
+    LIBLIUI_AGENCY_PROFILE_AGENT = 1u << 0,
+    LIBLIUI_AGENCY_PROFILE_AT = 1u << 1
+} libliui_agency_profile;
+
+typedef enum libliui_agency_capability {
+    LIBLIUI_AGENCY_CAPABILITY_OBSERVE = 1u << 0,
+    LIBLIUI_AGENCY_CAPABILITY_ACT = 1u << 1,
+    LIBLIUI_AGENCY_CAPABILITY_INPUT = 1u << 2,
+    LIBLIUI_AGENCY_CAPABILITY_COMMAND = 1u << 3,
+    LIBLIUI_AGENCY_CAPABILITY_TIME = 1u << 4,
+    LIBLIUI_AGENCY_CAPABILITY_RENDER = 1u << 5
+} libliui_agency_capability;
+
+typedef struct libliui_agency_grant {
+    uint32_t struct_size;
+    uint32_t profiles;
+    uint32_t capabilities;
+    uint32_t flags;
+} libliui_agency_grant;
+
 typedef enum libliui_agency_node_flag {
     LIBLIUI_AGENCY_NODE_FOCUSED = 1u << 0,
     LIBLIUI_AGENCY_NODE_DISABLED = 1u << 1,
@@ -138,10 +159,29 @@ libliui_agency_world_describe_json(libliui_agency_world *world,
                                     char **out_json);
 LIBLIUI_AGENCY_API void libliui_agency_string_free(char *string);
 
+/*
+ * Creates a development Session with full Agency authority. This is the
+ * "developer is the owner" path; runtime hosts should use
+ * libliui_agency_session_create_with_grant after the user authorizes access.
+ * A Session references its World and must be destroyed before the World.
+ */
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_session_create(libliui_agency_world *world,
                               const char *session_id,
                               libliui_agency_session **out);
+
+/*
+ * Grants are the host-side authorization boundary. profiles selects which
+ * session.hello profiles are allowed; capabilities is intersected with the
+ * selected profile's intrinsic scope. Unknown bits are ignored for forward
+ * compatibility. The Session must still be created by code that has obtained
+ * the user's authorization.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_session_create_with_grant(libliui_agency_world *world,
+                                         const char *session_id,
+                                         const libliui_agency_grant *grant,
+                                         libliui_agency_session **out);
 LIBLIUI_AGENCY_API void
 libliui_agency_session_destroy(libliui_agency_session *session);
 LIBLIUI_AGENCY_API const char *
@@ -165,6 +205,17 @@ libliui_agency_session_handle_json(libliui_agency_session *session,
  */
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_session_serve_stdio(libliui_agency_session *session);
+
+/*
+ * Single-client Unix socket transport (v0). Creates the socket with mode 0600,
+ * accepts exactly one same-UID peer (SO_PEERCRED), serves newline-delimited
+ * JSON-RPC until the client disconnects, then removes the socket. The host owns
+ * the directory permissions and the authorization decision that created this
+ * Session.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_session_serve_unix(libliui_agency_session *session,
+                                  const char *socket_path);
 
 #ifdef __cplusplus
 }

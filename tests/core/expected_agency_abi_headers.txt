@@ -4,6 +4,13 @@ headers:
   libliui/agency/agency.h
   libliui/agency/export.h
 header libliui/agency/agency.h
+  enum libliui_agency_capability underlying=unsigned int size=4 align=4
+    LIBLIUI_AGENCY_CAPABILITY_OBSERVE = 1
+    LIBLIUI_AGENCY_CAPABILITY_ACT = 2
+    LIBLIUI_AGENCY_CAPABILITY_INPUT = 4
+    LIBLIUI_AGENCY_CAPABILITY_COMMAND = 8
+    LIBLIUI_AGENCY_CAPABILITY_TIME = 16
+    LIBLIUI_AGENCY_CAPABILITY_RENDER = 32
   enum libliui_agency_mode underlying=unsigned int size=4 align=4
     LIBLIUI_AGENCY_MODE_HEADLESS = 1
     LIBLIUI_AGENCY_MODE_LIVE = 2
@@ -15,12 +22,20 @@ header libliui/agency/agency.h
     LIBLIUI_AGENCY_NODE_SELECTED = 16
     LIBLIUI_AGENCY_NODE_HAS_TEXT = 32
     LIBLIUI_AGENCY_NODE_EDITABLE = 64
+  enum libliui_agency_profile underlying=unsigned int size=4 align=4
+    LIBLIUI_AGENCY_PROFILE_AGENT = 1
+    LIBLIUI_AGENCY_PROFILE_AT = 2
   struct libliui_agency_command_desc size=40 align=8
     field struct_size : uint32_t @byte=0
     field name : const char * @byte=8
     field description : const char * @byte=16
     field arguments_json : const char * @byte=24
     field example_json : const char * @byte=32
+  struct libliui_agency_grant size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field profiles : uint32_t @byte=4
+    field capabilities : uint32_t @byte=8
+    field flags : uint32_t @byte=12
   struct libliui_agency_node_desc size=128 align=8
     field struct_size : uint32_t @byte=0
     field id : const char * @byte=8
@@ -43,20 +58,25 @@ header libliui/agency/agency.h
     field app_name : const char * @byte=8
     field app_version : const char * @byte=16
   typedef libliui_agency_action_fn = libliui_result (*)(void *, const char *, const char *, const char *)
+  typedef libliui_agency_capability = enum libliui_agency_capability
   typedef libliui_agency_command_desc = struct libliui_agency_command_desc
   typedef libliui_agency_command_fn = libliui_result (*)(void *, const char *, const char *)
+  typedef libliui_agency_grant = struct libliui_agency_grant
   typedef libliui_agency_input_fn = libliui_result (*)(void *, const char *)
   typedef libliui_agency_mode = enum libliui_agency_mode
   typedef libliui_agency_node_desc = struct libliui_agency_node_desc
   typedef libliui_agency_node_flag = enum libliui_agency_node_flag
+  typedef libliui_agency_profile = enum libliui_agency_profile
   typedef libliui_agency_session = struct libliui_agency_session
   typedef libliui_agency_world = struct libliui_agency_world
   typedef libliui_agency_world_desc = struct libliui_agency_world_desc
   function libliui_agency_session_create : libliui_result (libliui_agency_world *, const char *, libliui_agency_session **)
+  function libliui_agency_session_create_with_grant : libliui_result (libliui_agency_world *, const char *, const libliui_agency_grant *, libliui_agency_session **)
   function libliui_agency_session_destroy : void (libliui_agency_session *)
   function libliui_agency_session_handle_json : libliui_result (libliui_agency_session *, const char *, char **, char **)
   function libliui_agency_session_last_error : const char *(const libliui_agency_session *)
   function libliui_agency_session_serve_stdio : libliui_result (libliui_agency_session *)
+  function libliui_agency_session_serve_unix : libliui_result (libliui_agency_session *, const char *)
   function libliui_agency_string_free : void (char *)
   function libliui_agency_world_add_command : libliui_result (libliui_agency_world *, const libliui_agency_command_desc *)
   function libliui_agency_world_advance : libliui_result (libliui_agency_world *, double)

@@ -1,5 +1,6 @@
 #include "libliui/agency/agency.h"
 
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -10,6 +11,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #include <nlohmann/json.hpp>
 
@@ -89,6 +95,93 @@ namespace {
     const char *or_empty(const char *value) {
         return value == nullptr ? "" : value;
     }
+
+    std::uint32_t to_internal_profiles(std::uint32_t profiles) {
+        std::uint32_t result = 0;
+        if ((profiles & LIBLIUI_AGENCY_PROFILE_AGENT) != 0) {
+            result |= libliui::agency::kProfileAgent;
+        }
+        if ((profiles & LIBLIUI_AGENCY_PROFILE_AT) != 0) {
+            result |= libliui::agency::kProfileAt;
+        }
+        return result;
+    }
+
+    std::uint32_t to_internal_capabilities(std::uint32_t capabilities) {
+        std::uint32_t result = 0;
+        if ((capabilities & LIBLIUI_AGENCY_CAPABILITY_OBSERVE) != 0) {
+            result |= libliui::agency::kCapabilityObserve;
+        }
+        if ((capabilities & LIBLIUI_AGENCY_CAPABILITY_ACT) != 0) {
+            result |= libliui::agency::kCapabilityAct;
+        }
+        if ((capabilities & LIBLIUI_AGENCY_CAPABILITY_INPUT) != 0) {
+            result |= libliui::agency::kCapabilityInput;
+        }
+        if ((capabilities & LIBLIUI_AGENCY_CAPABILITY_COMMAND) != 0) {
+            result |= libliui::agency::kCapabilityCommand;
+        }
+        if ((capabilities & LIBLIUI_AGENCY_CAPABILITY_TIME) != 0) {
+            result |= libliui::agency::kCapabilityTime;
+        }
+        if ((capabilities & LIBLIUI_AGENCY_CAPABILITY_RENDER) != 0) {
+            result |= libliui::agency::kCapabilityRender;
+        }
+        return result;
+    }
+
+    bool write_all(int fd, std::string_view text) {
+        std::size_t offset = 0;
+        while (offset < text.size()) {
+            const ssize_t written =
+                ::send(fd, text.data() + offset, text.size() - offset,
+                       MSG_NOSIGNAL);
+            if (written < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                return false;
+            }
+            if (written == 0) {
+                return false;
+            }
+            offset += static_cast<std::size_t>(written);
+        }
+        return true;
+    }
+
+    bool deliver_raw_payloads(int fd, char *response, char *notifications) {
+        bool ok = true;
+        if (response != nullptr) {
+            std::string line(response);
+            line.push_back('\n');
+            ok = write_all(fd, line);
+        }
+        if (ok && notifications != nullptr) {
+            try {
+                const Json array = Json::parse(notifications);
+                if (array.is_array()) {
+                    for (const Json &notification : array) {
+                        std::string line = notification.dump();
+                        line.push_back('\n');
+                        if (!write_all(fd, line)) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+            } catch (const std::exception &) {
+                ok = false;
+            }
+        }
+        if (response != nullptr) {
+            libliui_agency_string_free(response);
+        }
+        if (notifications != nullptr) {
+            libliui_agency_string_free(notifications);
+        }
+        return ok;
+    }
 } // namespace
 
 struct libliui_agency_world {
@@ -114,13 +207,43 @@ struct libliui_agency_session {
     libliui::agency::Protocol protocol;
     std::string last_error;
 
-    libliui_agency_session(libliui_agency_world &world, std::string id)
-    : protocol(world.model, std::move(id)) {}
+    libliui_agency_session(libliui_agency_world &world, std::string id,
+                           libliui::agency::Grant grant = {})
+    : protocol(world.model, std::move(id), grant) {}
 
     void fail(std::string message) {
         last_error = std::move(message);
     }
 };
+
+namespace {
+    libliui_result create_session(libliui_agency_world *world,
+                                  const char *session_id,
+                                  libliui::agency::Grant grant,
+                                  libliui_agency_session **out) {
+        if (out == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        *out = nullptr;
+        if (world == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        try {
+            const std::string id =
+                (session_id == nullptr || session_id[0] == '\0') ? "s-1"
+                                                                  : session_id;
+            auto *session =
+                new (std::nothrow) libliui_agency_session(*world, id, grant);
+            if (session == nullptr) {
+                return LIBLIUI_RESULT_OUT_OF_MEMORY;
+            }
+            *out = session;
+            return LIBLIUI_RESULT_OK;
+        } catch (const std::exception &) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    }
+} // namespace
 
 extern "C" {
 
@@ -531,26 +654,29 @@ void libliui_agency_string_free(char *string) {
 libliui_result libliui_agency_session_create(libliui_agency_world *world,
                                              const char *session_id,
                                              libliui_agency_session **out) {
+    return create_session(world, session_id, libliui::agency::Grant{}, out);
+}
+
+libliui_result libliui_agency_session_create_with_grant(
+    libliui_agency_world *world, const char *session_id,
+    const libliui_agency_grant *grant, libliui_agency_session **out) {
     if (out == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     *out = nullptr;
-    if (world == nullptr) {
+    if (world == nullptr || grant == nullptr ||
+        grant->struct_size < sizeof(libliui_agency_grant)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    try {
-        const std::string id =
-            (session_id == nullptr || session_id[0] == '\0') ? "s-1"
-                                                              : session_id;
-        auto *session = new (std::nothrow) libliui_agency_session(*world, id);
-        if (session == nullptr) {
-            return LIBLIUI_RESULT_OUT_OF_MEMORY;
-        }
-        *out = session;
-        return LIBLIUI_RESULT_OK;
-    } catch (const std::exception &) {
-        return LIBLIUI_RESULT_INTERNAL;
+    const std::uint32_t profiles = to_internal_profiles(grant->profiles);
+    if (profiles == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    libliui::agency::Grant internal_grant;
+    internal_grant.profiles = profiles;
+    internal_grant.capabilities =
+        to_internal_capabilities(grant->capabilities);
+    return create_session(world, session_id, internal_grant, out);
 }
 
 void libliui_agency_session_destroy(libliui_agency_session *session) {
@@ -663,6 +789,137 @@ libliui_result libliui_agency_session_serve_stdio(
             libliui_agency_string_free(notifications);
         }
         std::cout.flush();
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result libliui_agency_session_serve_unix(
+    libliui_agency_session *session, const char *socket_path) {
+    if (session == nullptr || socket_path == nullptr ||
+        socket_path[0] == '\0') {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    struct sockaddr_un address {};
+    if (std::strlen(socket_path) >= sizeof(address.sun_path)) {
+        session->fail("Unix socket path is too long");
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    const int listen_fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (listen_fd < 0) {
+        session->fail(std::string("socket: ") + std::strerror(errno));
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    address.sun_family = AF_UNIX;
+    std::memcpy(address.sun_path, socket_path,
+                std::strlen(socket_path) + 1);
+    if (::bind(listen_fd, reinterpret_cast<const struct sockaddr *>(&address),
+               sizeof(address)) != 0) {
+        session->fail(std::string("bind: ") + std::strerror(errno));
+        ::close(listen_fd);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    if (::chmod(socket_path, 0600) != 0) {
+        session->fail(std::string("chmod: ") + std::strerror(errno));
+        ::close(listen_fd);
+        ::unlink(socket_path);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    if (::listen(listen_fd, 1) != 0) {
+        session->fail(std::string("listen: ") + std::strerror(errno));
+        ::close(listen_fd);
+        ::unlink(socket_path);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    const int client_fd = ::accept(listen_fd, nullptr, nullptr);
+    if (client_fd < 0) {
+        session->fail(std::string("accept: ") + std::strerror(errno));
+        ::close(listen_fd);
+        ::unlink(socket_path);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    ::close(listen_fd);
+    // The endpoint is intentionally single-client; removing the path prevents
+    // another process from queueing on it while this connection is active.
+    ::unlink(socket_path);
+
+    struct ucred credentials {};
+    socklen_t credentials_size = sizeof(credentials);
+    if (::getsockopt(client_fd, SOL_SOCKET, SO_PEERCRED, &credentials,
+                     &credentials_size) != 0 ||
+        credentials_size < sizeof(credentials)) {
+        session->fail(std::string("SO_PEERCRED: ") + std::strerror(errno));
+        ::close(client_fd);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    if (credentials.uid != ::geteuid()) {
+        session->fail("Unix socket peer UID does not match the host");
+        ::close(client_fd);
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+
+    std::string pending;
+    char buffer[4096];
+    bool ok = true;
+    const auto process_line = [&](std::string line) -> bool {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (line.empty()) {
+            return true;
+        }
+        char *response = nullptr;
+        char *notifications = nullptr;
+        const libliui_result handled = libliui_agency_session_handle_json(
+            session, line.c_str(), &response, &notifications);
+        if (handled != LIBLIUI_RESULT_OK) {
+            static constexpr std::string_view kInternalError =
+                "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,"
+                "\"message\":\"internal error\"}}\n";
+            write_all(client_fd, kInternalError);
+            libliui_agency_string_free(response);
+            libliui_agency_string_free(notifications);
+            return false;
+        }
+        return deliver_raw_payloads(client_fd, response, notifications);
+    };
+
+    while (ok) {
+        const ssize_t received = ::recv(client_fd, buffer, sizeof(buffer), 0);
+        if (received == 0) {
+            break;
+        }
+        if (received < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            session->fail(std::string("recv: ") + std::strerror(errno));
+            ok = false;
+            break;
+        }
+        pending.append(buffer, static_cast<std::size_t>(received));
+        std::size_t processed = 0;
+        for (;;) {
+            const std::size_t newline = pending.find('\n', processed);
+            if (newline == std::string::npos) {
+                break;
+            }
+            if (!process_line(pending.substr(processed, newline - processed))) {
+                ok = false;
+                break;
+            }
+            processed = newline + 1;
+        }
+        if (ok) {
+            pending.erase(0, processed);
+        }
+    }
+    if (ok && !pending.empty()) {
+        ok = process_line(std::move(pending));
+    }
+    ::close(client_fd);
+    if (!ok) {
+        return LIBLIUI_RESULT_INTERNAL;
     }
     return LIBLIUI_RESULT_OK;
 }
