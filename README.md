@@ -100,7 +100,7 @@ libliui 正处于方向确认后的迁移期，而不是 1.0 完成态。
 
 ## 构建当前代码
 
-当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3。
+当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3；Agency Core 构建另外需要 `nlohmann-json` 头文件包。
 
 ```sh
 cmake --preset dev

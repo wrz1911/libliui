@@ -11,12 +11,17 @@
 
 ## 新方向实现进度（2026-12-17）
 
-- Agency Core 内部原型已建立：`src/core/detail/agency` 的 World/Node/Command/
-  Event/Time 模型与 JSON-RPC Protocol 处理器，测试 `core.agency_world`；
+- Agency Core 内部模型与公共 C ABI 已建立：`libliui_agency` 共享库、
+  `include/libliui/agency/agency.h`、`src/agency/agency.cpp`；内部实现位于
+  `src/core/detail/agency`。
 - 已实现：节点稳定 ID、快照、命令描述、动作/输入/命令 handler、虚拟时间
-  暂停/步进、Profile 能力差异、订阅事件通知；
-- 仍未实现：公共 C ABI、Unix socket/stdio transport、真正 Session/Grant 执行、
-  AT-SPI 投影、离屏渲染帧；
+  暂停/步进、Profile 能力差异、订阅事件通知、JSON-RPC 请求/响应、
+  `session_handle_json` 与 `session_serve_stdio`。
+- 已加入 C ABI 与协议验证：`agency.c_abi`、`agency.stdio`、
+  `agency.abi_symbols`、`agency.abi_headers`；`libliui_agency.pc` 和
+  CMake 导出目标一并安装。
+- 仍未实现：Unix socket transport、真正 Session/Grant 执行、AT-SPI 投影、
+  离屏渲染帧、UI 事件循环集成；
 - Canvas Core 尚未开始实现；旧 `libliui_core` / `libliui_ui` 仍是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 

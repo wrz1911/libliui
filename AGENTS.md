@@ -2584,6 +2584,20 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Agency Core Round 2
+
+- 公共库 `libliui_agency` 已建立，公共头 `include/libliui/agency/agency.h`，
+  实现 `src/agency/agency.cpp`；安装导出 `libliui::agency` 与
+  `libliui_agency.pc`。
+- 公共 C ABI 覆盖 World/Node/Command/Event/Time/Session、JSON-RPC
+  `session_handle_json`、`serve_stdio`；回调结果目前只有 `libliui_result`，
+  富结果 JSON 留待后续。
+- 测试：`agency.c_abi`、`agency.stdio`（真实子进程 stdin/stdout）、
+  `agency.abi_symbols`、`agency.abi_headers`；ABI 快照在 tests/core。
+- 尚未做：Unix socket transport、Session/Grant 强制执行、AT-SPI 投影、
+  render、UI 事件循环集成；Canvas Core 尚未开始。
+- 下一步：Unix socket/async transport + Grant，随后 Canvas Core。
+
 ## 2026-12-17 Agency Core Round 1
 
 - 新增内部 `libliui_agency_internal` 目标与 `src/core/detail/agency/`：

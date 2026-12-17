@@ -31,6 +31,17 @@ target_compile_options(libliui_core_input_wayland_test PRIVATE
 add_test(NAME core.input_wayland COMMAND libliui_core_input_wayland_test)
 set_tests_properties(core.input_wayland PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_agency_stdio_fixture agency_stdio_fixture.cpp)
+target_link_libraries(libliui_agency_stdio_fixture PRIVATE libliui_agency)
+target_compile_options(libliui_agency_stdio_fixture PRIVATE
+    -Wno-keyword-macro)
+
+add_executable(libliui_agency_c_abi_test test_agency_c_abi.c)
+target_link_libraries(libliui_agency_c_abi_test PRIVATE libliui_agency)
+set_target_properties(libliui_agency_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
+add_test(NAME agency.c_abi COMMAND libliui_agency_c_abi_test)
+set_tests_properties(agency.c_abi PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_agency_world_test test_agency.cpp)
 target_link_libraries(libliui_agency_world_test PRIVATE libliui_agency_internal)
 target_include_directories(libliui_agency_world_test PRIVATE
@@ -94,6 +105,15 @@ add_test(NAME core.abi_symbols
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
 set_tests_properties(core.abi_symbols PROPERTIES TIMEOUT 10)
 
+add_test(NAME agency.abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_agency>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_abi.txt
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
+set_tests_properties(agency.abi_symbols PROPERTIES TIMEOUT 10)
+
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME core.abi_headers
@@ -105,6 +125,22 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(core.abi_headers PROPERTIES TIMEOUT 20)
 else()
     message(STATUS "Python3 not found; core.abi_headers snapshot test disabled")
+endif()
+
+if(Python3_Interpreter_FOUND)
+    add_test(NAME agency.abi_headers
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/abi_header_snapshot.py
+            --root ${PROJECT_SOURCE_DIR}
+            --clang ${CMAKE_C_COMPILER}
+            --surface agency
+            --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_abi_headers.txt)
+    set_tests_properties(agency.abi_headers PROPERTIES TIMEOUT 20)
+    add_test(NAME agency.stdio
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_stdio.py
+            $<TARGET_FILE:libliui_agency_stdio_fixture>)
+    set_tests_properties(agency.stdio PROPERTIES TIMEOUT 20)
 endif()
 
 if(LIBLIUI_BUILD_STATIC)

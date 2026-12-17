@@ -1,16 +1,26 @@
 # libliui Agency Protocol（LAP）v0
 
-> 状态：**设计草案 0.1**。不是已实现的 ABI。实现与测试之前，先冻结协议语义。
+> 状态：**设计草案 0.1**。协议语义仍是 v0；公共 C ABI 与 stdio 已有可运行的
+> 实现，UDS/授权执行/AT-SPI 投影仍在推进，见下方实现状态。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
 > 同一个 **World**，而不是写两套接口。
 
 ## 实现状态（2026-12-17）
 
-内部引擎已落地：`src/core/detail/agency/world.{hpp,cpp}` 与
-`protocol.{hpp,cpp}`，测试 `core.agency_world`。它实现了 World/Node/Command/
-Event/Time 的内部模型、JSON-RPC 处理器、Profile 能力差异与事件通知队列；
-**尚未实现**公共 C ABI、Unix socket/stdio transport、真实 Session/Grant 执行、
-AT-SPI 投影以及 render。协议文档仍是 v0 约束，实现会按上述顺序补齐。
+内部模型与公共入口已落地：
+
+- 内部：`src/core/detail/agency/world.{hpp,cpp}` 与 `protocol.{hpp,cpp}`，
+  测试 `core.agency_world`；
+- 公共：`libliui_agency` 共享库与 `include/libliui/agency/agency.h`，C ABI
+  覆盖节点/命令/事件/时间/会话/JSON-RPC 处理与 stdio 传输；
+- 测试：`agency.c_abi`（C11）、`agency.stdio`（真实子进程 JSON-RPC）、
+  `agency.abi_symbols`、`agency.abi_headers`；
+- 仍未实现：Unix socket transport、真实 Session/Grant 执行、AT-SPI 投影、
+  render 帧、宿主 UI 事件循环集成。
+
+公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的
+JSON-RPC 入口；`libliui_agency_session_serve_stdio` 是当前的无头/开发传输。
+协议文档仍是 v0 约束，实现会按上述顺序补齐。
 
 ## 1. 目标
 

@@ -331,6 +331,30 @@ target_compile_options(libliui_agency_internal PRIVATE
     -Wno-keyword-macro)
 target_link_libraries(libliui_agency_internal PUBLIC nlohmann_json::nlohmann_json)
 
+# Public Agency Core C ABI. Transports and AT projections build on this; the
+# nlohmann_json dependency stays internal and is not part of the public headers.
+add_library(libliui_agency SHARED
+    src/agency/agency.cpp)
+add_library(libliui::agency ALIAS libliui_agency)
+set_target_properties(libliui_agency PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+    EXPORT_NAME agency
+    OUTPUT_NAME libliui_agency
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+target_compile_features(libliui_agency PUBLIC cxx_std_26)
+target_compile_definitions(libliui_agency PRIVATE LIBLIUI_AGENCY_BUILD=1)
+target_include_directories(libliui_agency
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(libliui_agency PRIVATE libliui_agency_internal)
+target_link_options(libliui_agency PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/agency/libliui_agency.map")
+set_property(TARGET libliui_agency APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency/libliui_agency.map")
+
 # Internal static archive used by the shared core and by the in-tree UI layer.
 add_library(libliui_core_internal STATIC
     $<TARGET_OBJECTS:libliui_core_internal_objects>)
@@ -1625,7 +1649,7 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
     set_tests_properties(qimen.storage PROPERTIES TIMEOUT 15)
 endif()
 
-set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui)
+set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency)
 if(LIBLIUI_BUILD_IMAGE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)
     if(LIBLIUI_BUILD_STATIC)
@@ -1824,6 +1848,9 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_core.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 configure_file(cmake/libliui_ui.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+configure_file(cmake/libliui_agency.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 if(LIBLIUI_BUILD_STATIC)
     configure_file(cmake/libliui_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc @ONLY)

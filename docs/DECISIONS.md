@@ -361,6 +361,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-314 | 默认外观过渡：Ui::appearance / appearance_color，pace::steady 175ms + ease::standard，遵循 theme.motion，首次直取目标、重定向续接；阴影开关渐变 alpha/blur/offset | 让渲染状态变化默认自然；不改变控件 ABI；B-312、B-313 |
 | B-315 | 新方向 Phase 0：重写 README 并把原技术指标迁入 docs/IMPLEMENTATION-STATUS.md；新增 PRINCIPLES / AGENCY-PROTOCOL / CANVAS-CONTRACT v0；docs/README 重排；ARCHITECTURE 标为迁移期 | 先冻结总纲、Agent/无障碍共同协议与 Canvas 模型，再进入内核实现；A-24～A-27 |
 | B-316 | Agency Core 内部原型：World/Node/Command/Event/Time 模型 + JSON-RPC Protocol 处理器；节点改动强制经 set_node 生成事件；Agent/AT Profile 能力差异；nlohmann_json 构建依赖 | 先验证 World 与协议语义，再做公共 C ABI/transport；避免可变节点绕过事件；A-25、B-315 |
+| B-317 | Agency Core 公共 C ABI：`libliui_agency` 共享库；节点/命令/事件/时间/会话、JSON-RPC handle、stdio 传输；C11 + stdio 子进程 + ABI 符号/头文件快照测试 | 把内部 World/Protocol 变成可链接、可安装、受 ABI 约束的公共入口；UDS/Grant/AT 投影后续再接；B-316 |
 
 ## 3. 继承自 Lyren
 

@@ -1,0 +1,234 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "libliui/agency/agency.h"
+
+static libliui_agency_world *g_world;
+static int g_action_calls;
+static int g_command_calls;
+static int g_input_calls;
+
+static int failures;
+
+#define CHECK(condition)                                                                           \
+    do {                                                                                           \
+        if (!(condition)) {                                                                        \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);                   \
+            failures += 1;                                                                         \
+        }                                                                                          \
+    } while (0)
+
+static libliui_result on_action(void *userdata, const char *node,
+                                 const char *action, const char *args_json) {
+    (void)userdata;
+    (void)node;
+    (void)action;
+    (void)args_json;
+    ++g_action_calls;
+    return LIBLIUI_RESULT_OK;
+}
+
+static libliui_result on_command(void *userdata, const char *name,
+                                  const char *args_json) {
+    (void)userdata;
+    (void)args_json;
+    if (strcmp(name, "save") == 0) {
+        ++g_command_calls;
+        libliui_agency_world_emit_event(g_world, "command.finished", "save",
+                                        "{\"path\":\"notes.txt\"}");
+        return LIBLIUI_RESULT_OK;
+    }
+    return LIBLIUI_RESULT_UNSUPPORTED;
+}
+
+static libliui_result on_input(void *userdata, const char *event_json) {
+    (void)userdata;
+    (void)event_json;
+    ++g_input_calls;
+    return LIBLIUI_RESULT_OK;
+}
+
+int main(void) {
+    libliui_agency_world_desc world_desc = {0};
+    libliui_agency_world *world = NULL;
+    world_desc.struct_size = (uint32_t)sizeof(world_desc);
+    world_desc.mode = LIBLIUI_AGENCY_MODE_HEADLESS;
+    world_desc.app_name = "agency-c-demo";
+    world_desc.app_version = "0.1";
+    CHECK(libliui_agency_world_create(&world_desc, &world) == LIBLIUI_RESULT_OK);
+    CHECK(world != NULL);
+    if (world == NULL) {
+        return 1;
+    }
+    g_world = world;
+
+    libliui_agency_node_desc root = {0};
+    root.struct_size = (uint32_t)sizeof(root);
+    root.id = "root";
+    root.role = "window";
+    root.name = "Agency C Demo";
+    root.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+    CHECK(libliui_agency_world_set_node(world, &root) == LIBLIUI_RESULT_OK);
+
+    const char *editor_actions[] = {"focus", "set_text"};
+    libliui_agency_node_desc editor = {0};
+    editor.struct_size = (uint32_t)sizeof(editor);
+    editor.id = "editor";
+    editor.parent = "root";
+    editor.role = "text_area";
+    editor.name = "Editor";
+    editor.description = "Document text";
+    editor.value = "hello";
+    editor.bounds[2] = 840.0;
+    editor.bounds[3] = 620.0;
+    editor.flags = LIBLIUI_AGENCY_NODE_FOCUSED | LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                   LIBLIUI_AGENCY_NODE_HAS_TEXT | LIBLIUI_AGENCY_NODE_EDITABLE;
+    editor.actions = editor_actions;
+    editor.action_count = 2;
+    editor.caret = 5;
+    editor.anchor = 5;
+    CHECK(libliui_agency_world_set_node(world, &editor) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_seq(world) >= 2);
+
+    libliui_agency_command_desc save = {0};
+    save.struct_size = (uint32_t)sizeof(save);
+    save.name = "save";
+    save.description = "Save the document";
+    save.arguments_json = "{\"type\":\"object\"}";
+    save.example_json = "{\"path\":\"notes.txt\"}";
+    CHECK(libliui_agency_world_add_command(world, &save) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_add_command(
+              world, &save) == LIBLIUI_RESULT_OK);
+
+    CHECK(libliui_agency_world_set_action_handler(world, on_action, NULL) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_set_command_handler(world, on_command, NULL) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_set_input_handler(world, on_input, NULL) ==
+          LIBLIUI_RESULT_OK);
+
+    char *snapshot = NULL;
+    CHECK(libliui_agency_world_snapshot_json(world, &snapshot) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(snapshot != NULL);
+    if (snapshot != NULL) {
+        CHECK(strstr(snapshot, "\"editor\"") != NULL);
+        CHECK(strstr(snapshot, "\"children\"") != NULL);
+        libliui_agency_string_free(snapshot);
+    }
+    char *describe = NULL;
+    CHECK(libliui_agency_world_describe_json(world, &describe) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(describe != NULL);
+    if (describe != NULL) {
+        CHECK(strstr(describe, "\"save\"") != NULL);
+        libliui_agency_string_free(describe);
+    }
+
+    libliui_agency_session *session = NULL;
+    CHECK(libliui_agency_session_create(world, NULL, &session) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(session != NULL);
+    if (session == NULL) {
+        libliui_agency_world_destroy(world);
+        return 1;
+    }
+
+    char *response = NULL;
+    char *notifications = NULL;
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\","
+              "\"params\":{\"protocol\":\"libliui-agency/0.1\",\"profile\":\"agent\"}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"profile\":\"agent\"") != NULL);
+    CHECK(notifications == NULL);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"observe.snapshot\"}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"editor\"") != NULL);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"act\","
+              "\"params\":{\"node\":\"editor\",\"action\":\"focus\"}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"result\"") != NULL);
+    CHECK(g_action_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"observe.subscribe\"}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"command\","
+              "\"params\":{\"name\":\"save\",\"args\":{\"path\":\"notes.txt\"}}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"result\"") != NULL);
+    CHECK(g_command_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(notifications != NULL && strstr(notifications, "observe.event") != NULL);
+    libliui_agency_string_free(notifications);
+    notifications = NULL;
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"input.inject\","
+              "\"params\":{\"event\":{\"type\":\"key\"}}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"accepted\":true") != NULL);
+    CHECK(g_input_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+    if (notifications != NULL) {
+        libliui_agency_string_free(notifications);
+        notifications = NULL;
+    }
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"time.control\","
+              "\"params\":{\"action\":\"step\",\"ms\":16.0}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"paused\":true") != NULL);
+    CHECK(libliui_agency_world_time(world) > 15.99 &&
+          libliui_agency_world_time(world) < 16.01);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"nope\"}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "-32601") != NULL);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    CHECK(libliui_agency_session_handle_json(session, "{", &response,
+                                             &notifications) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "-32700") != NULL);
+    libliui_agency_string_free(response);
+    response = NULL;
+
+    libliui_agency_session_destroy(session);
+    libliui_agency_world_destroy(world);
+    if (failures != 0) {
+        return 1;
+    }
+    printf("Agency C ABI test passed\n");
+    return 0;
+}

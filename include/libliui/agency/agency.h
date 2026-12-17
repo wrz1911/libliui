@@ -1,0 +1,171 @@
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/agency/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct libliui_agency_world libliui_agency_world;
+typedef struct libliui_agency_session libliui_agency_session;
+
+typedef enum libliui_agency_mode {
+    LIBLIUI_AGENCY_MODE_HEADLESS = 1,
+    LIBLIUI_AGENCY_MODE_LIVE = 2
+} libliui_agency_mode;
+
+typedef enum libliui_agency_node_flag {
+    LIBLIUI_AGENCY_NODE_FOCUSED = 1u << 0,
+    LIBLIUI_AGENCY_NODE_DISABLED = 1u << 1,
+    LIBLIUI_AGENCY_NODE_FOCUSABLE = 1u << 2,
+    LIBLIUI_AGENCY_NODE_CHECKED = 1u << 3,
+    LIBLIUI_AGENCY_NODE_SELECTED = 1u << 4,
+    LIBLIUI_AGENCY_NODE_HAS_TEXT = 1u << 5,
+    LIBLIUI_AGENCY_NODE_EDITABLE = 1u << 6
+} libliui_agency_node_flag;
+
+typedef struct libliui_agency_world_desc {
+    uint32_t struct_size;
+    uint32_t mode;
+    const char *app_name;
+    const char *app_version;
+} libliui_agency_world_desc;
+
+typedef struct libliui_agency_node_desc {
+    uint32_t struct_size;
+    const char *id;
+    const char *parent;
+    const char *role;
+    const char *name;
+    const char *description;
+    const char *value;
+    double bounds[4];
+    uint32_t flags;
+    const char *const *actions;
+    uint32_t action_count;
+    uint64_t caret;
+    uint64_t anchor;
+} libliui_agency_node_desc;
+
+typedef struct libliui_agency_command_desc {
+    uint32_t struct_size;
+    const char *name;
+    const char *description;
+    const char *arguments_json;
+    const char *example_json;
+} libliui_agency_command_desc;
+
+/*
+ * Host callbacks run synchronously on the thread that calls
+ * handle_json/serve_stdio. They may mutate the same world through set_node or
+ * emit_event. Returning a value other than LIBLIUI_RESULT_OK is reported as a
+ * JSON-RPC action/command/input error.
+ */
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_action_fn)(
+    void *userdata, const char *node, const char *action,
+    const char *args_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_fn)(
+    void *userdata, const char *name, const char *args_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_input_fn)(
+    void *userdata, const char *event_json);
+
+/*
+ * A world is the application's semantic truth. Nodes are updated through
+ * set_node; no mutable node pointer is exposed, so every change bumps seq and
+ * produces an observable event. All strings are copied by the call.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_create(const libliui_agency_world_desc *desc,
+                            libliui_agency_world **out);
+LIBLIUI_AGENCY_API void
+libliui_agency_world_destroy(libliui_agency_world *world);
+LIBLIUI_AGENCY_API const char *
+libliui_agency_world_last_error(const libliui_agency_world *world);
+
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_node(libliui_agency_world *world,
+                              const libliui_agency_node_desc *node);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_remove_node(libliui_agency_world *world, const char *id);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_add_command(libliui_agency_world *world,
+                                 const libliui_agency_command_desc *command);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_emit_event(libliui_agency_world *world, const char *type,
+                                const char *target, const char *changes_json);
+
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_action_handler(libliui_agency_world *world,
+                                        libliui_agency_action_fn handler,
+                                        void *userdata);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_command_handler(libliui_agency_world *world,
+                                         libliui_agency_command_fn handler,
+                                         void *userdata);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_input_handler(libliui_agency_world *world,
+                                       libliui_agency_input_fn handler,
+                                       void *userdata);
+
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_pause(libliui_agency_world *world);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_resume(libliui_agency_world *world);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_step(libliui_agency_world *world, double ms);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_advance(libliui_agency_world *world, double elapsed_ms);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_rate(libliui_agency_world *world, double rate);
+LIBLIUI_AGENCY_API double
+libliui_agency_world_time(const libliui_agency_world *world);
+LIBLIUI_AGENCY_API uint64_t
+libliui_agency_world_seq(const libliui_agency_world *world);
+
+/*
+ * JSON views and protocol replies allocate a NUL-terminated string owned by
+ * the library; release it with libliui_agency_string_free.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_snapshot_json(libliui_agency_world *world,
+                                    char **out_json);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_describe_json(libliui_agency_world *world,
+                                    char **out_json);
+LIBLIUI_AGENCY_API void libliui_agency_string_free(char *string);
+
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_session_create(libliui_agency_world *world,
+                              const char *session_id,
+                              libliui_agency_session **out);
+LIBLIUI_AGENCY_API void
+libliui_agency_session_destroy(libliui_agency_session *session);
+LIBLIUI_AGENCY_API const char *
+libliui_agency_session_last_error(const libliui_agency_session *session);
+
+/*
+ * Handles one JSON-RPC request. response_json is NULL for notifications; an
+ * empty notifications_json is returned as NULL. Both outputs are owned by the
+ * library.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_session_handle_json(libliui_agency_session *session,
+                                   const char *request_json,
+                                   char **response_json,
+                                   char **notifications_json);
+
+/*
+ * Development/headless transport: read newline-delimited JSON-RPC from stdin
+ * and write one response/notifications per line to stdout. Runtime transports
+ * (Unix socket, UI-hosted loop) are separate.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_session_serve_stdio(libliui_agency_session *session);
+
+#ifdef __cplusplus
+}
+#endif

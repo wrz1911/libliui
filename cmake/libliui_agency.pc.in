@@ -1,0 +1,10 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_agency
+Description: libliui native Agency Core (World, Session, JSON-RPC; stable C ABI)
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -llibliui_agency
+Cflags: -I${includedir}
