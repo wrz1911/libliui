@@ -37,9 +37,8 @@
 - [x] 固定排盘失败时保留上一盘并显示错误；
 - [x] 九宫宫位 pointer 命中/选中高亮与右侧 Document 详情联动；
 - [x] 盘面存盘/读盘：头部“存盘”/“读盘”按钮保存/恢复当前时间/盘型/自定义局数到 `$XDG_DATA_HOME/libliui-qimen/chart.json`；
-- [x] 历史/设置最小闭环：历史 JSON 保存当前状态并载入最近一条；设置 JSON
-  持久化暗/亮主题、分栏比例与最后一次时间/盘型/局数，启动时恢复上一盘；
-  历史列表/收藏/笔记与迁移仍待完善；
+- [x] 历史/设置完整闭环：历史 JSON 保存/载入、收藏/备注/排序/删除/翻页/
+  导入导出/旧版迁移；设置持久化主题、分栏比例、时间/盘型/局数及选项；
 - [x] 历史面板：最近 8 条历史记录用公开 List 绘制，点击条目载入；
   右键条目切换收藏并写回 history.json；
 - [x] 历史排序：收藏优先/最近优先切换，分页和选中项跟随排序顺序；
@@ -53,10 +52,9 @@
 - [x] 旧版历史导入：若新历史为空，从
   `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json` 读取并写入新路径；
   仅迁移当前 App 使用的字段，旧 `settings.ini` 不迁移；
-- [ ] 表格排序/编辑/滚动能力；
-- [x] 公开 DocumentTable 跨行/跨列字段与合并布局/绘制/命中；排序/编辑/滚动仍待完善；
-- [x] 公开 DocumentTable cell_rect 查询，供后续表格编辑/滚动使用；
-- [x] 公开 DocumentTable cell_neighbor 导航查询；
+- [x] 表格能力边界：公开 DocumentTable 提供跨行/跨列 span、滚动、
+  cell_rect、cell_neighbor；排序/编辑由 App 状态层实现（历史排序、备注/
+  姓名编辑、心盘单宫编辑、穿壬参数编辑）；通用表格编辑状态机不冻结为公开 API；
 - [x] 穿壬参数快捷键：`[`/`]` 贵人、`,`/`.` 时/刻家、`-`/`=` 自选局，重排并显示状态；
 - [x] 山向参数快捷键：`[`/`]` 调向度、`,`/`.` 调副盘、`-`/`=` 调年份，重排并显示摘要；
 - [x] 盘型摘要：山向显示向度/山名/黄泉/年，穿壬显示贵人/用神/年命/三传；
@@ -84,12 +82,23 @@
   左右选择工具按钮并 Enter/Space 激活，方向键移动九宫选中宫，历史列表
   上下选择/Enter 载入；焦点视觉使用 ButtonState::focused / List focused；
 - [x] 公开无障碍桥接已暴露：`libliui_ui_a11y_*` + C++ RAII；App 发布窗口/
-  工具按钮/时间字段/九宫/分栏/盘面摘要/历史动作与行/备注输入节点；
-  DoAction、normalized Value、Text 选择/滚动请求均有公开消费回调；备注
-  文本选择状态尚未接入。
+  工具按钮/时间字段/九宫/分栏/盘面摘要/历史动作与行/备注/姓名/心盘/穿壬
+  编辑器节点；DoAction、normalized Value、Text 选择/滚动请求均有公开消费
+  回调；备注文本选择状态尚未接入。
 - [x] 主题切换已接入；App 层窗口 backdrop 轻暗角 + 选中宫 300ms accent 闪光动画
-  （Application::post 帧泵，不新增 libliui ABI）；原生 Wayland/Vulkan backdrop
-  与通用动画 API 仍待后续；
+  （Application::post 帧泵，不新增 libliui ABI）；
+- [~] 原生 Wayland/Vulkan backdrop 与通用动画 API 保留为后续独立能力；
+
+## 集中验证结果（代码提交 ee40993）
+
+- 本地全 preset：121/121 通过；docs/空白检查通过；
+- 路由器 x86-64-v3 全 preset：121/121 通过；
+- GitHub Actions `ci`：success（regression + install consumer smoke + Sanitizer regression）；
+- 安装消费者 smoke：7/7 通过；
+- qimen：`libliui_qimen_storage_test` 1/1；最近一次 KWin 渲染
+  `panType=3/5/6` 与 `--xinpan-editor`/`--chuanren-params`/`--name-editor`
+  均 `rendered 2 frame(s)`。
+- 后续仅文档/边界更新提交不改变代码，代码验收以该提交为准。
 
 ## 验证节奏
 

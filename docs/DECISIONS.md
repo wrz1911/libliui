@@ -329,6 +329,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-285 | 心盘存档持久化：ArchiveData 保存/读取 xinpanFill/xinpanCells；旧存档缺省兼容 | 补齐单盘存档编辑往返；设置 JSON 不存心盘编辑；无 ABI 变化；B-17、B-134 |
 | B-286 | 穿壬起课参数编辑器：F3；用神/贵人/年命/起课法/自选局五字段循环选择；Enter 应用、Esc 取消 | 补齐穿壬完整参数编辑；无 ABI 变化；B-17、B-134 |
 | B-287 | 穿壬参数编辑器无障碍节点：字段 1130..1134、按钮 1100..1121；DoAction 驱动字段切换/应用/取消 | 扩展 App 节点树；无 ABI 变化；B-17、B-134 |
+| B-288 | 阶段收敛：代码基线 ee40993 完成本地 121/121、路由器 121/121、GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop 明确为后续边界 | 长期 App 目标按已实现能力收口；不新增 ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

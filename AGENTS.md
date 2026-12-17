@@ -1073,6 +1073,9 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
+  GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
+  记为后续边界；App/公开无障碍/历史存档主链路已完成。
 - 2026-12-17：穿壬参数编辑器无障碍：字段 1130..1134、按钮 1100..1121；
   DoAction 路由到字段切换/应用/取消；--chuanren-params KWin 渲染通过。
 - 2026-12-17：穿壬起课参数编辑器：F3 打开；用神/贵人/年命/起课法/
