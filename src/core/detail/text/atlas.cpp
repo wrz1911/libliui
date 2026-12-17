@@ -105,9 +105,12 @@ namespace libliui::text {
         if (w == 0 || h == 0) {
             return {.left = static_cast<int16_t>(left), .top = static_cast<int16_t>(top)};
         }
-        // One pixel of empty border keeps neighbours from bleeding in.
+        // Empty border keeps neighbours from bleeding in. Oversampled text is
+        // filtered over several source texels per output pixel, so two texels
+        // are required when the destination glyph is sampled with a box filter.
+        constexpr int pad = 2;
         const size_t texel = sheet.format == VK_FORMAT_R8_UNORM ? 1 : 4;
-        int pw = w + 2, ph = h + 2;
+        int pw = w + pad * 2, ph = h + pad * 2;
         uint16_t x = 0, y = 0;
         if (!sheet.place(pw, ph, x, y)) {
             clear(sheet);
@@ -117,10 +120,10 @@ namespace libliui::text {
         }
         scratch_.assign(static_cast<size_t>(pw) * ph * texel, 0);
         for (int r = 0; r < h; ++r) {
-            std::memcpy(&scratch_[(static_cast<size_t>(r + 1) * pw + 1) * texel], pixels + static_cast<ptrdiff_t>(r) * pitch, static_cast<size_t>(w) * texel);
+            std::memcpy(&scratch_[(static_cast<size_t>(r + pad) * pw + pad) * texel], pixels + static_cast<ptrdiff_t>(r) * pitch, static_cast<size_t>(w) * texel);
         }
         renderer_.upload(sheet.texture, x, y, static_cast<uint32_t>(pw), static_cast<uint32_t>(ph), scratch_.data(), static_cast<uint32_t>(pw * texel));
-        return {static_cast<uint16_t>(x + 1), static_cast<uint16_t>(y + 1), static_cast<uint16_t>(w), static_cast<uint16_t>(h),
+        return {static_cast<uint16_t>(x + pad), static_cast<uint16_t>(y + pad), static_cast<uint16_t>(w), static_cast<uint16_t>(h),
                 static_cast<int16_t>(left),   static_cast<int16_t>(top),    &sheet == &color_};
     }
 

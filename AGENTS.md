@@ -1088,6 +1088,13 @@
 - 2026-12-17：新增原生 Notepad Demo（`examples/notepad`）：内部即时 UI 做
   文本编辑/IME/剪贴板，core Canvas 自绘标题与超采样/字影；顶部路径栏
   作为轻量文件打开/保存，无公共 ABI 变化；`libliui_notepad_demo`。
+- 2026-12-17：修复 4x 文本超采样锯齿：高分辨率 glyph 缩回时单次双线性采样只覆盖
+  2x2 texel，4x 漏掉 12 个 texel；shader 对 3x/4x 做盒式降采样（3x=3x3 tap，
+  4x=2x2 个各覆盖 2x2 的双线性组），2x 保持一次双线性；atlas 边框 1→2 texel；
+  Notepad 加 `--text-oversample`。参考 FreeType 文本渲染文章与 stb_truetype
+  的 oversampling 说明。
+  - FreeType: https://freetype.org/freetype2/docs/hinting/text-rendering-general.html
+  - stb_truetype: https://github.com/nothings/stb/blob/master/stb_truetype.h
 - 2026-12-17：文本字形超采样：Canvas 级 1..4 factor，默认 1；字形按
   高分辨率栅格后缩回，不改变 shaping/测量；阴影 atlas 同步；仅文字；
   新增 `libliui_core_canvas_set_text_oversample` 追加 ABI。

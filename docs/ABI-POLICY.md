@@ -889,5 +889,6 @@ libliui_core_canvas_draw_icon
 
 - 新增 `libliui_core_canvas_set_text_oversample`（C）与 `Canvas::set_text_oversample`（C++ 封装）；每帧 Canvas 设置，默认 1.0，范围 [1, 4]，越界返回 INVALID_ARGUMENT；
 - 仅作用于文字 glyph：按 `目标像素 × factor` 生成字形栅格，再缩回目标尺寸；不改变文字 shaping、测量和布局；
+- 3×/4× 缩回不再只取单次双线性样本，而是在 shader 中按输出像素覆盖的源 texel 做盒式平均：3× 为 3×3 个双线性 tap，4× 为 2×2 个双线性组（每组覆盖 2×2 texel），等价于完整 3×3/4×4 盒过滤；1×/2× 保持单次采样；atlas 字形边距相应扩大到 2 texel；
 - 与系统 DPR 解耦，用户可在 1～4 之间连续选择；阴影预模糊 atlas 同步按超采样分辨率生成，阴影参数语义不变；
 - 不修改任何已有结构体或符号，只是追加符号；不改变图片/图标/控件默认渲染。

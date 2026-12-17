@@ -522,6 +522,9 @@ namespace libliui::ui {
                         sp.info[0] =
                             static_cast<std::uint32_t>(gfx::Kind::glyph);
                         sp.info[1] = atlas_->shadow_texture();
+                        // The shadow texture is also supersampled; filter its
+                        // footprint as a box instead of one bilinear tap.
+                        sp.radii[0] = oversample;
                     }
                 } else {
                     const bool color_glyph = e.color;
@@ -561,6 +564,9 @@ namespace libliui::ui {
             p.color = fg_premul;
             p.info[0] = static_cast<uint32_t>(gfx::Kind::glyph);
             p.info[1] = atlas_->texture();
+            // Tell the fragment shader how many source texels one output
+            // pixel spans, so 3x/4x can average the full footprint.
+            p.radii[0] = oversample;
             if (has_wipe) {
                 p.color2 = wipe_premul;
                 p.params[0] = wipe_x;

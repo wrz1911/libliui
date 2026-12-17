@@ -351,6 +351,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-308 | Notepad 经典菜单化：文件/编辑/格式/查看/帮助菜单、模态路径对话框、撤销重做、查找/F3、自动换行、字体大小、超采样、状态栏；内部 Ui 补 text_area wrap 与 focus_id | 让 Demo 覆盖传统桌面应用菜单/文件/编辑流程，并补底层缺口；仅内部 UI，无公开 ABI；B-307 |
 | B-309 | 多设备输入仲裁：空闲 TouchPointer/TabletPointer 不写入鼠标 x/y/inside/left_down/pressure；`ui.input` 回归 | idle 适配器覆盖鼠标输入会让 Ui 在按压帧末清 active，导致 Notepad 菜单无法点击；只让激活设备写公共字段；B-308 |
 | B-310 | text-input-v3 preedit 空值语义：done 批次空 preedit 必须清空合成；Notepad 回调始终写入 FrameInput::preedit；空 preedit 回归 | 空 preedit 曾是“无更新”，切回英文后输入框残留中文合成态；协议每 done 复位，空值为权威清空；B-309 |
+| B-311 | 文本 4x 超采样盒式降采样：3x 3×3、4x 2×2 双线性组（覆盖 4×4），2x 单次采样；atlas 边距 2 texel；Notepad 加 --text-oversample | 单次双线性在 4x 只采 2×2，造成锯齿；盒过滤按输出像素覆盖平均；B-306 |
 
 ## 3. 继承自 Lyren
 

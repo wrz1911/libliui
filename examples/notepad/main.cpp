@@ -113,6 +113,7 @@ std::string count_text(std::string_view text) {
 int main(int argc, char **argv) {
     unsigned quit_after_ms = 0;
     bool atspi_requested = false;
+    float initial_oversample = 2.0f;
     std::string initial_path = "notes.txt";
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
@@ -130,9 +131,21 @@ int main(int argc, char **argv) {
             atspi_requested = true;
             continue;
         }
+        if (argument == "--text-oversample" && i + 1 < argc) {
+            char *end = nullptr;
+            const float value = std::strtof(argv[++i], &end);
+            if (end == argv[i] || *end != '\0' || !(value >= 1.0f) ||
+                value > 4.0f) {
+                std::fprintf(stderr, "invalid --text-oversample value (1..4)\n");
+                return 2;
+            }
+            initial_oversample = value;
+            continue;
+        }
         if (!argument.empty() && argument.front() == '-') {
             std::fprintf(stderr,
-                         "usage: %s [--quit-after-ms N] [--atspi] [file]\n",
+                         "usage: %s [--quit-after-ms N] [--atspi] "
+                         "[--text-oversample 1..4] [file]\n",
                          argv[0]);
             return 2;
         }
@@ -142,6 +155,7 @@ int main(int argc, char **argv) {
     try {
         NotepadState state;
         state.path = initial_path;
+        state.oversample = initial_oversample;
         std::string error;
         if (std::filesystem::exists(state.path)) {
             if (read_file(state.path, state.text, error)) {

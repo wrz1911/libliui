@@ -110,8 +110,40 @@ float mask_sample(vec4 uv_rect, vec2 local, vec2 source_size,
     return (flags & FLAG_ALPHA_MASK) != 0u ? sample_value.a : sample_value.r;
 }
 
+// Reduce a supersampled glyph coverage texture at the output pixel's footprint.
+// A single bilinear tap only sees 2x2 source texels, which is enough for a 2x
+// glyph but undersamples 3x (9 texels) and 4x (16 texels), producing staircase
+// edges. 4x is two bilinear taps per axis (each averaging a 2x2 block); 3x
+// takes a 3x3 grid of bilinear taps. 1x/2x keep the cheap single tap.
+float glyph_coverage(uint texture_index, vec2 uv, vec2 duvdx, vec2 duvdy,
+                     float oversample) {
+    int n = clamp(int(round(oversample)), 1, 4);
+    int taps = n == 4 ? 2 : (n <= 2 ? 1 : n);
+    if (taps <= 1) {
+        return texture(textures[nonuniformEXT(texture_index)], uv).r;
+    }
+    float sum = 0.0;
+    for (int y = 0; y < 3; ++y) {
+        if (y >= taps) {
+            break;
+        }
+        for (int x = 0; x < 3; ++x) {
+            if (x >= taps) {
+                break;
+            }
+            vec2 offset =
+                (vec2(float(x) + 0.5, float(y) + 0.5) / float(taps) - 0.5);
+            sum += texture(textures[nonuniformEXT(texture_index)],
+                           uv + duvdx * offset.x + duvdy * offset.y).r;
+        }
+    }
+    return sum / float(taps * taps);
+}
+
 void main() {
     Prim p = pc.prims.p[v_index];
+    vec2 v_uv_dx = dFdx(v_uv);
+    vec2 v_uv_dy = dFdy(v_uv);
     vec2 half_size = p.rect.zw * 0.5;
     vec2 local = v_pos - p.rect.xy - half_size;
     uint kind = p.info.x;
@@ -150,7 +182,8 @@ void main() {
         if ((p.info.z & FLAG_GRADIENT) != 0u) {
             c = mix(p.color, p.color2, smoothstep(p.params.x - p.params.y, p.params.x + p.params.y, v_pos.x));
         }
-        float cov = texture(textures[nonuniformEXT(p.info.y)], v_uv).r;
+        float cov = glyph_coverage(p.info.y, v_uv, v_uv_dx, v_uv_dy,
+                                    v_extra.y);
         if (cov <= 0.0) {
             o = vec4(0.0);
         } else if (cov >= 1.0) {

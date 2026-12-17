@@ -50,9 +50,15 @@ void main() {
         float mid = p.params.y + p.params.z * 0.5;
         float half_sweep = min(p.params.z * 0.5, 3.14159265);
         extra = vec4(cos(mid), sin(mid), sin(half_sweep), cos(half_sweep));
-    } else if (kind == KIND_GLYPH && (p.info.z & FLAG_GRADIENT) == 0u) {
-        vec3 fg = clamp(p.color.rgb / max(p.color.a, 1e-4), 0.0, 1.0);
-        extra.x = mix(0.96, 1.22, dot(fg, vec3(0.2126, 0.7152, 0.0722)));
+    } else if (kind == KIND_GLYPH) {
+        // radii.x carries the glyph supersampling factor. The fragment shader
+        // uses it to average the full source footprint instead of taking one
+        // bilinear tap (which aliases at 3x/4x).
+        extra.y = p.radii.x;
+        if ((p.info.z & FLAG_GRADIENT) == 0u) {
+            vec3 fg = clamp(p.color.rgb / max(p.color.a, 1e-4), 0.0, 1.0);
+            extra.x = mix(0.96, 1.22, dot(fg, vec3(0.2126, 0.7152, 0.0722)));
+        }
     }
     v_extra = extra;
     gl_Position = vec4(pos / pc.screen * 2.0 - 1.0, 0.0, 1.0);

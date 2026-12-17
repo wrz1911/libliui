@@ -40,6 +40,7 @@ cmake --build --preset dev --target libliui_notepad_demo -j 4
 ./build/libliui_notepad_demo
 ./build/libliui_notepad_demo path/to/file.txt
 ./build/libliui_notepad_demo --atspi path/to/file.txt
+./build/libliui_notepad_demo --text-oversample 4 path/to/file.txt
 ```
 
 `--quit-after-ms N` 用于脚本化截图/冒烟测试。
