@@ -74,9 +74,11 @@ header libliui/agency/agency.h
     field app_name : const char * @byte=8
     field app_version : const char * @byte=16
   typedef libliui_agency_action_fn = libliui_result (*)(void *, const char *, const char *, const char *)
+  typedef libliui_agency_action_result_fn = libliui_result (*)(void *, const char *, const char *, const char *, char **)
   typedef libliui_agency_capability = enum libliui_agency_capability
   typedef libliui_agency_command_desc = struct libliui_agency_command_desc
   typedef libliui_agency_command_fn = libliui_result (*)(void *, const char *, const char *)
+  typedef libliui_agency_command_result_fn = libliui_result (*)(void *, const char *, const char *, char **)
   typedef libliui_agency_grant = struct libliui_agency_grant
   typedef libliui_agency_input_fn = libliui_result (*)(void *, const char *)
   typedef libliui_agency_mode = enum libliui_agency_mode
@@ -103,8 +105,10 @@ header libliui/agency/agency.h
   function libliui_agency_session_serve_unix : libliui_result (libliui_agency_session *, const char *)
   function libliui_agency_string_free : void (char *)
   function libliui_agency_world_add_action_handler : libliui_result (libliui_agency_world *, libliui_agency_action_fn, void *, uint64_t *)
+  function libliui_agency_world_add_action_result_handler : libliui_result (libliui_agency_world *, libliui_agency_action_result_fn, void *, uint64_t *)
   function libliui_agency_world_add_command : libliui_result (libliui_agency_world *, const libliui_agency_command_desc *)
   function libliui_agency_world_add_command_handler : libliui_result (libliui_agency_world *, libliui_agency_command_fn, void *, uint64_t *)
+  function libliui_agency_world_add_command_result_handler : libliui_result (libliui_agency_world *, libliui_agency_command_result_fn, void *, uint64_t *)
   function libliui_agency_world_add_input_handler : libliui_result (libliui_agency_world *, libliui_agency_input_fn, void *, uint64_t *)
   function libliui_agency_world_advance : libliui_result (libliui_agency_world *, double)
   function libliui_agency_world_create : libliui_result (const libliui_agency_world_desc *, libliui_agency_world **)

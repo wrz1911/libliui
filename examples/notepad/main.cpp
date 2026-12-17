@@ -328,28 +328,54 @@ libliui_result LIBLIUI_CALL notepad_input(
     }
 }
 
-libliui_result LIBLIUI_CALL notepad_command(
-    void *userdata, const char *name, const char *args_json) {
+libliui_result LIBLIUI_CALL notepad_command_result(
+    void *userdata, const char *name, const char *args_json,
+    char **out_result_json) {
     (void)args_json;
     auto *runtime = static_cast<NotepadAgencyRuntime *>(userdata);
-    if (runtime == nullptr || name == nullptr) {
-        return LIBLIUI_RESULT_UNSUPPORTED;
+    if (runtime == nullptr || name == nullptr ||
+        out_result_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (std::strcmp(name, "document.new") == 0) {
-        if (!runtime->new_document) {
+    *out_result_json = nullptr;
+    try {
+        nlohmann::json result = nlohmann::json::object();
+        if (std::strcmp(name, "document.new") == 0) {
+            if (!runtime->new_document) {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            runtime->new_document();
+            result["document"] = "new";
+            result["path"] = runtime->state != nullptr
+                                 ? runtime->state->path
+                                 : std::string("notes.txt");
+        } else if (std::strcmp(name, "document.save") == 0) {
+            if (!runtime->save_document) {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            runtime->save_document();
+            result["path"] = runtime->state != nullptr
+                                 ? runtime->state->path
+                                 : std::string("notes.txt");
+            result["saved"] = runtime->state != nullptr &&
+                              runtime->state->status.starts_with("已保存");
+            if (runtime->state != nullptr) {
+                result["status"] = runtime->state->status;
+            }
+        } else {
             return LIBLIUI_RESULT_UNSUPPORTED;
         }
-        runtime->new_document();
-        return LIBLIUI_RESULT_OK;
-    }
-    if (std::strcmp(name, "document.save") == 0) {
-        if (!runtime->save_document) {
-            return LIBLIUI_RESULT_UNSUPPORTED;
+        const std::string text = result.dump();
+        char *out = static_cast<char *>(std::malloc(text.size() + 1));
+        if (out == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
         }
-        runtime->save_document();
+        std::memcpy(out, text.c_str(), text.size() + 1);
+        *out_result_json = out;
         return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    return LIBLIUI_RESULT_UNSUPPORTED;
 }
 
 libliui_result LIBLIUI_CALL notepad_world_action(void *userdata,
@@ -1431,8 +1457,10 @@ int main(int argc, char **argv) {
                                                        &new_command);
                 (void)libliui_agency_world_add_command(runtime->world,
                                                        &save_command);
-                (void)libliui_agency_world_set_command_handler(
-                    runtime->world, notepad_command, runtime.get());
+                std::uint64_t command_route_token = 0;
+                (void)libliui_agency_world_add_command_result_handler(
+                    runtime->world, notepad_command_result, runtime.get(),
+                    &command_route_token);
                 (void)libliui_agency_world_set_action_handler(
                     runtime->world, notepad_world_action, runtime.get());
                 (void)libliui_agency_world_set_input_handler(

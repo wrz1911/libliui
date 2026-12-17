@@ -114,6 +114,46 @@ static libliui_result on_input_accept(void *userdata,
     return LIBLIUI_RESULT_OK;
 }
 
+static int g_action_result_calls;
+static int g_command_result_calls;
+
+static char *copy_json(const char *json) {
+    const size_t length = strlen(json);
+    char *copy = malloc(length + 1);
+    if (copy != NULL) {
+        memcpy(copy, json, length + 1);
+    }
+    return copy;
+}
+
+static libliui_result on_action_result(void *userdata, const char *node,
+                                       const char *action,
+                                       const char *args_json,
+                                       char **out_result_json) {
+    (void)userdata;
+    (void)node;
+    (void)action;
+    (void)args_json;
+    ++g_action_result_calls;
+    *out_result_json = copy_json("{\"routed\":\"action\"}");
+    return *out_result_json != NULL ? LIBLIUI_RESULT_OK
+                                    : LIBLIUI_RESULT_OUT_OF_MEMORY;
+}
+
+static libliui_result on_command_result(void *userdata, const char *name,
+                                        const char *args_json,
+                                        char **out_result_json) {
+    (void)userdata;
+    (void)args_json;
+    ++g_command_result_calls;
+    if (strcmp(name, "save") != 0) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    *out_result_json = copy_json("{\"saved\":true}");
+    return *out_result_json != NULL ? LIBLIUI_RESULT_OK
+                                    : LIBLIUI_RESULT_OUT_OF_MEMORY;
+}
+
 static libliui_result on_render(void *userdata, char **out_json) {
     (void)userdata;
     ++g_render_calls;
@@ -320,6 +360,22 @@ int main(void) {
     response = NULL;
     CHECK(libliui_agency_world_remove_action_handler(
               world, action_decline_token) == LIBLIUI_RESULT_OK);
+    uint64_t action_result_token = 0;
+    CHECK(libliui_agency_world_add_action_result_handler(
+              world, on_action_result, NULL, &action_result_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":33,\"method\":\"act\","
+              "\"params\":{\"node\":\"editor\",\"action\":\"focus\"}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL &&
+          strstr(response, "\"result\":{\"routed\":\"action\"}") != NULL);
+    CHECK(g_action_result_calls == 1 && g_action_calls == 2);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_action_handler(
+              world, action_result_token) == LIBLIUI_RESULT_OK);
 
     CHECK(libliui_agency_session_handle_json(
               session,
@@ -337,6 +393,9 @@ int main(void) {
     CHECK(g_command_calls == 1);
     libliui_agency_string_free(response);
     response = NULL;
+    CHECK(notifications != NULL && strstr(notifications, "observe.event") != NULL);
+    libliui_agency_string_free(notifications);
+    notifications = NULL;
 
     uint64_t command_decline_token = 0;
     uint64_t command_accept_token = 0;
@@ -370,9 +429,22 @@ int main(void) {
     response = NULL;
     CHECK(libliui_agency_world_remove_command_handler(
               world, command_decline_token) == LIBLIUI_RESULT_OK);
-    CHECK(notifications != NULL && strstr(notifications, "observe.event") != NULL);
-    libliui_agency_string_free(notifications);
-    notifications = NULL;
+    uint64_t command_result_token = 0;
+    CHECK(libliui_agency_world_add_command_result_handler(
+              world, on_command_result, NULL, &command_result_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":53,\"method\":\"command\","
+              "\"params\":{\"name\":\"save\",\"args\":{}}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL &&
+          strstr(response, "\"result\":{\"saved\":true}") != NULL);
+    CHECK(g_command_result_calls == 1 && g_command_calls == 2);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_command_handler(
+              world, command_result_token) == LIBLIUI_RESULT_OK);
 
     CHECK(libliui_agency_session_handle_json(
               session,

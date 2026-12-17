@@ -372,7 +372,9 @@ World 的 action/command/input 均可通过
 `libliui_agency_world_add_*_handler` 注册有序 handler，返回
 `LIBLIUI_RESULT_UNSUPPORTED` 表示交给下一个 handler；首个 OK 生效。旧的
 `set_*_handler` 作为所有新增 handler 之后的 fallback。token 用于
-`remove_*_handler`，userdata 生命周期由宿主保证。
+`remove_*_handler`，userdata 生命周期由宿主保证。action/command 还可用
+`libliui_agency_world_add_*_result_handler` 返回 JSON 对象结果（host 分配、
+Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 
 ### `command`
 

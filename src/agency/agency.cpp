@@ -284,11 +284,13 @@ namespace {
 struct ActionRoute {
     uint64_t token = 0;
     libliui_agency_action_fn handler = nullptr;
+    libliui_agency_action_result_fn result_handler = nullptr;
     void *userdata = nullptr;
 };
 struct CommandRoute {
     uint64_t token = 0;
     libliui_agency_command_fn handler = nullptr;
+    libliui_agency_command_result_fn result_handler = nullptr;
     void *userdata = nullptr;
 };
 struct InputRoute {
@@ -324,6 +326,29 @@ struct libliui_agency_world {
     }
 };
 
+static bool accept_handler_result(char *json, Json &result,
+                                  std::string &error) {
+    if (json == nullptr) {
+        result = Json::object();
+        return true;
+    }
+    try {
+        Json parsed = Json::parse(json);
+        std::free(json);
+        if (!parsed.is_object()) {
+            error = "handler result must be a JSON object";
+            return false;
+        }
+        result = std::move(parsed);
+        return true;
+    } catch (const std::exception &exception) {
+        std::free(json);
+        error = std::string("invalid handler result JSON: ") +
+                exception.what();
+        return false;
+    }
+}
+
 static void install_action_dispatcher(libliui_agency_world *world) {
     world->model.set_action_handler(
         [world](std::string_view node, std::string_view action,
@@ -332,6 +357,23 @@ static void install_action_dispatcher(libliui_agency_world *world) {
             const std::string node_text(node);
             const std::string action_text(action);
             for (const ActionRoute &route : world->action_routes) {
+                if (route.result_handler != nullptr) {
+                    char *json = nullptr;
+                    const libliui_result value = route.result_handler(
+                        route.userdata, node_text.c_str(),
+                        action_text.c_str(), args_text.c_str(), &json);
+                    if (value == LIBLIUI_RESULT_UNSUPPORTED) {
+                        std::free(json);
+                        continue;
+                    }
+                    if (value != LIBLIUI_RESULT_OK) {
+                        std::free(json);
+                        error = "action handler failed: " +
+                                result_message(value);
+                        return false;
+                    }
+                    return accept_handler_result(json, result, error);
+                }
                 if (route.handler == nullptr) {
                     continue;
                 }
@@ -372,6 +414,23 @@ static void install_command_dispatcher(libliui_agency_world *world) {
             const std::string name_text(name);
             const std::string args_text = args.dump();
             for (const CommandRoute &route : world->command_routes) {
+                if (route.result_handler != nullptr) {
+                    char *json = nullptr;
+                    const libliui_result value = route.result_handler(
+                        route.userdata, name_text.c_str(),
+                        args_text.c_str(), &json);
+                    if (value == LIBLIUI_RESULT_UNSUPPORTED) {
+                        std::free(json);
+                        continue;
+                    }
+                    if (value != LIBLIUI_RESULT_OK) {
+                        std::free(json);
+                        error = "command handler failed: " +
+                                result_message(value);
+                        return false;
+                    }
+                    return accept_handler_result(json, result, error);
+                }
                 if (route.handler == nullptr) {
                     continue;
                 }
@@ -1045,7 +1104,29 @@ libliui_result libliui_agency_world_add_action_handler(
             world->next_handler_token = 1;
         }
         world->action_routes.push_back(
-            ActionRoute{token, handler, userdata});
+            ActionRoute{token, handler, nullptr, userdata});
+        install_action_dispatcher(world);
+        *out_token = token;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+libliui_result libliui_agency_world_add_action_result_handler(
+    libliui_agency_world *world, libliui_agency_action_result_fn handler,
+    void *userdata, uint64_t *out_token) {
+    if (world == nullptr || handler == nullptr || out_token == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const uint64_t token = world->next_handler_token++;
+        if (world->next_handler_token == 0) {
+            world->next_handler_token = 1;
+        }
+        world->action_routes.push_back(
+            ActionRoute{token, nullptr, handler, userdata});
         install_action_dispatcher(world);
         *out_token = token;
         return LIBLIUI_RESULT_OK;
@@ -1162,7 +1243,29 @@ libliui_result libliui_agency_world_add_command_handler(
             world->next_handler_token = 1;
         }
         world->command_routes.push_back(
-            CommandRoute{token, handler, userdata});
+            CommandRoute{token, handler, nullptr, userdata});
+        install_command_dispatcher(world);
+        *out_token = token;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+libliui_result libliui_agency_world_add_command_result_handler(
+    libliui_agency_world *world, libliui_agency_command_result_fn handler,
+    void *userdata, uint64_t *out_token) {
+    if (world == nullptr || handler == nullptr || out_token == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const uint64_t token = world->next_handler_token++;
+        if (world->next_handler_token == 0) {
+            world->next_handler_token = 1;
+        }
+        world->command_routes.push_back(
+            CommandRoute{token, nullptr, handler, userdata});
         install_command_dispatcher(world);
         *out_token = token;
         return LIBLIUI_RESULT_OK;

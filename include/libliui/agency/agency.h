@@ -108,6 +108,12 @@ typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_fn)(
     void *userdata, const char *name, const char *args_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_input_fn)(
     void *userdata, const char *event_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_action_result_fn)(
+    void *userdata, const char *node, const char *action,
+    const char *args_json, char **out_result_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_result_fn)(
+    void *userdata, const char *name, const char *args_json,
+    char **out_result_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_render_fn)(
     void *userdata, char **out_json);
 
@@ -191,6 +197,21 @@ libliui_agency_world_add_input_handler(libliui_agency_world *world,
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_remove_input_handler(libliui_agency_world *world,
                                           uint64_t token);
+
+/*
+ * Result-returning route handlers. On OK they may allocate a NUL-terminated
+ * JSON object in *out_result_json (malloc; Agency frees it); NULL means an
+ * empty result. UNSUPPORTED declines and continues routing. They share the
+ * same ordered route list and token space as the corresponding handler kind.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_add_action_result_handler(
+    libliui_agency_world *world, libliui_agency_action_result_fn handler,
+    void *userdata, uint64_t *out_token);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_add_command_result_handler(
+    libliui_agency_world *world, libliui_agency_command_result_fn handler,
+    void *userdata, uint64_t *out_token);
 
 /*
  * Attaches a render snapshot provider to a World. The handler writes a

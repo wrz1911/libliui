@@ -269,6 +269,12 @@ def main() -> int:
                 print(f"document.new command failed: {command_result}",
                       file=sys.stderr)
                 return 1
+            result_payload = command_result.get("result", {}).get("result", {})
+            if (result_payload.get("document") != "new" or
+                    result_payload.get("path") != "notes.txt"):
+                print(f"document.new result missing: {command_result}",
+                      file=sys.stderr)
+                return 1
             nodes = wait_for(
                 agent.snapshot,
                 lambda value: any(

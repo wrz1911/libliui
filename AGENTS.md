@@ -90,6 +90,17 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 handler JSON 结果（新目标 Round 18）
+
+- 新增 action/command result handler（`char **out_result_json`），与普通
+  route 共用顺序与 token；结果必须为 JSON object，NULL 为空对象，UNSUPPORTED
+  继续路由；C ABI 测试通过协议验证 `result:{"routed":"action"}` /
+  `{"saved":true}`。
+- Notepad document.* 改走 command result handler，返回 path/document/saved/
+  status；真实 Agent 验收断言 document.new 的结果。
+- 文档、决策 B-398、Agency ABI 快照已更新；dev 59/59，Qimen 3/3，Notepad 手工验收通过。
+- 未做：input handler 结果；handler 结果类型约束/错误细分；World 唯一真源。
+
 ## 2026-12-17 World 多 handler 路由（新目标 Round 17）
 
 - Agency World 的 action/command/input 新增 add/remove handler（token），
