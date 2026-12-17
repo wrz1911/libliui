@@ -498,7 +498,7 @@ std::optional<Settings> load_settings(const std::filesystem::path &path) {
             return std::nullopt;
         }
         Settings settings;
-        settings.dark = root.value("dark", true);
+        settings.dark = root.value("dark", false);
         settings.splitter_ratio = root.value("splitterRatio", 0.64f);
         if (root.contains("chart") && root["chart"].is_object()) {
             const auto chart = options_from_json(root["chart"]);

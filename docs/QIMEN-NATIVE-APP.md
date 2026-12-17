@@ -89,6 +89,8 @@
   （Application::post 帧泵，不新增 libliui ABI）；
 - [~] 原生 Wayland/Vulkan backdrop 与通用动画 API 保留为后续独立能力；
 
+- [x] 右侧详情乱码修复：`draw_details` 的动态字符串提升到函数作用域，避免 `DocumentRun` 借用的 `string_view` 过早失效；
+- [x] 默认启动主题改为 light（无设置或旧设置缺省 dark=false）；主题切换仍持久化；
 ## 集中验证结果（代码提交 ee40993）
 
 - 本地全 preset：121/121 通过；docs/空白检查通过；

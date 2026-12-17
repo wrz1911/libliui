@@ -30,7 +30,7 @@ struct HistoryEntry {
 };
 
 struct Settings {
-    bool dark = true;
+    bool dark = false;
     float splitter_ratio = 0.64f;
     std::optional<qimen::ChartDataOptions> chart;
 };

@@ -182,7 +182,7 @@ struct AppState {
     float ratio = 0.64f;
     bool dragging = false;
     bool hover = false;
-    bool dark = true;
+    bool dark = false;
     unsigned frame_count = 0;
     std::filesystem::path history_path;
     std::filesystem::path export_history_path;
@@ -2650,6 +2650,14 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
     const std::string chart_title =
         std::string(qimen::pan_type_display_name(chart.pan_type)) +
         " · 奇门";
+    std::string zao;
+    std::string shan_summary;
+    std::string chuan_params;
+    std::string chuan_san_chuan;
+    std::string selected_title;
+    std::string selected_symbols;
+    std::string selected_stems;
+    std::string selected_marks;
     add_block({text_run(chart_title, TextRole::display, ThemeColor::text)});
     if (chart.pan_type == qimen::PanType::Xin) {
         add_block({text_run("点击宫位后按 E 打开单宫编辑",
@@ -2660,7 +2668,7 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
                             TextRole::caption, ThemeColor::text_dim)});
     }
     if (chart.pan_type == qimen::PanType::MingLi && chart.ming_li) {
-        const std::string zao =
+        zao =
             chart.ming_li->gender == "女" ||
                     chart.ming_li->gender == "坤造"
                 ? "坤造"
@@ -2708,61 +2716,63 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
     }
     if (chart.pan_type == qimen::PanType::ShanXiang && chart.shan_xiang) {
         const qimen::ShanXiangData &shan = *chart.shan_xiang;
-        std::string summary =
+        shan_summary =
             "向 " + std::to_string(shan.degree) + "°";
         if (!shan.mountain_name.empty()) {
-            summary += " · " + shan.mountain_name;
+            shan_summary += " · " + shan.mountain_name;
         }
         if (!shan.huang_quan.empty()) {
-            summary += " · 黄泉 " + shan.huang_quan;
+            shan_summary += " · 黄泉 " + shan.huang_quan;
         }
         if (shan.year > 0) {
-            summary += " · 年 " + std::to_string(shan.year);
+            shan_summary += " · 年 " + std::to_string(shan.year);
         }
         add_block({text_run("山向", TextRole::heading,
                             ThemeColor::accent)});
-        add_block({text_run(summary, TextRole::body, ThemeColor::text)});
+        add_block({text_run(shan_summary, TextRole::body,
+                            ThemeColor::text)});
         add_block({text_run("[ ] 向度 · , . 副盘 · - = 年",
                             TextRole::caption, ThemeColor::text_dim)});
     }
     if (chart.pan_type == qimen::PanType::ChuanRen && chart.chuan_ren) {
         const qimen::ChuanRenData &chuan = *chart.chuan_ren;
-        std::string params;
+        chuan_params.clear();
         for (const auto &[label, value] :
              std::array<std::pair<const char *, const std::string *>, 3>{
                  std::pair{"贵人 ", &chuan.gui_ren},
                  std::pair{"用神 ", &chuan.yong_shen},
                  std::pair{"年命 ", &chuan.nian_ming}}) {
             if (!value->empty()) {
-                if (!params.empty()) {
-                    params += "  ";
+                if (!chuan_params.empty()) {
+                    chuan_params += "  ";
                 }
-                params += label;
-                params += *value;
+                chuan_params += label;
+                chuan_params += *value;
             }
         }
-        std::string san_chuan;
+        chuan_san_chuan.clear();
         for (std::size_t i = 1; i < chuan.san_chuan_stems.size(); ++i) {
             if (chuan.san_chuan_stems[i].empty() &&
                 chuan.san_chuan_branches[i].empty()) {
                 continue;
             }
-            if (!san_chuan.empty()) {
-                san_chuan += " · ";
+            if (!chuan_san_chuan.empty()) {
+                chuan_san_chuan += " · ";
             }
-            san_chuan += "干 " + chuan.san_chuan_stems[i] + " 支 " +
-                         chuan.san_chuan_branches[i];
+            chuan_san_chuan +=
+                "干 " + chuan.san_chuan_stems[i] + " 支 " +
+                chuan.san_chuan_branches[i];
         }
         add_block({text_run("穿壬", TextRole::heading,
                             ThemeColor::accent)});
-        if (!params.empty()) {
-            add_block({text_run(params, TextRole::body,
+        if (!chuan_params.empty()) {
+            add_block({text_run(chuan_params, TextRole::body,
                                 ThemeColor::text)});
         }
-        if (!san_chuan.empty()) {
+        if (!chuan_san_chuan.empty()) {
             add_block({text_run("三传 ", TextRole::caption,
                                 ThemeColor::text_dim),
-                       text_run(san_chuan, TextRole::body,
+                       text_run(chuan_san_chuan, TextRole::body,
                                 ThemeColor::text)});
         }
         add_block({text_run("[ ] 贵人 · , . 时/刻 · - = 自选局",
@@ -2770,63 +2780,67 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
     }
     if (selected_palace >= 1 && selected_palace <= 9) {
         const qimen::PalaceData &palace = chart[selected_palace];
-        const std::string title =
+        selected_title =
             "宫位详情 · " + palace.display_name();
-        std::string symbols;
+        selected_symbols.clear();
         auto append = [&](const std::optional<std::string> &value) {
             if (value && !value->empty()) {
-                if (!symbols.empty()) {
-                    symbols += " · ";
+                if (!selected_symbols.empty()) {
+                    selected_symbols += " · ";
                 }
-                symbols += *value;
+                selected_symbols += *value;
             }
         };
         append(palace.deity);
         append(palace.star);
         append(palace.gate);
-        std::string stems;
+        selected_stems.clear();
         if (palace.heaven_stem) {
-            stems += "天 " + *palace.heaven_stem;
+            selected_stems += "天 " + *palace.heaven_stem;
         }
         if (palace.earth_stem) {
-            if (!stems.empty()) {
-                stems += "   ";
+            if (!selected_stems.empty()) {
+                selected_stems += "   ";
             }
-            stems += "地 " + *palace.earth_stem;
+            selected_stems += "地 " + *palace.earth_stem;
         }
         if (palace.hidden_stem) {
-            if (!stems.empty()) {
-                stems += "   ";
+            if (!selected_stems.empty()) {
+                selected_stems += "   ";
             }
-            stems += "暗 " + *palace.hidden_stem;
+            selected_stems += "暗 " + *palace.hidden_stem;
         }
-        std::string marks;
+        selected_marks.clear();
         if (palace.is_kong) {
-            marks = "空亡";
+            selected_marks = "空亡";
         }
         if (palace.is_ma) {
-            if (!marks.empty()) {
-                marks += " · ";
+            if (!selected_marks.empty()) {
+                selected_marks += " · ";
             }
-            marks += "驿马";
+            selected_marks += "驿马";
         }
-        add_block({text_run(title, TextRole::heading, ThemeColor::accent)});
-        if (!symbols.empty()) {
+        add_block({text_run(selected_title, TextRole::heading,
+                            ThemeColor::accent)});
+        if (!selected_symbols.empty()) {
             add_block({
                 text_run("神星门 ", TextRole::caption, ThemeColor::text_dim),
-                text_run(symbols, TextRole::body, ThemeColor::text),
+                text_run(selected_symbols, TextRole::body,
+                         ThemeColor::text),
             });
         }
-        if (!stems.empty()) {
+        if (!selected_stems.empty()) {
             add_block({
                 text_run("天地暗 ", TextRole::caption, ThemeColor::text_dim),
-                text_run(stems, TextRole::body, ThemeColor::text),
+                text_run(selected_stems, TextRole::body,
+                         ThemeColor::text),
             });
         }
-        if (!marks.empty()) {
+        if (!selected_marks.empty()) {
             add_block({
                 text_run("标记 ", TextRole::caption, ThemeColor::text_dim),
-                text_run(marks, TextRole::body, ThemeColor::danger),
+                text_run(selected_marks, TextRole::body,
+                         ThemeColor::danger),
             });
         }
     }
