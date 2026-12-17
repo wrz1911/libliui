@@ -3411,12 +3411,13 @@ void draw_time_menu(libliui::ui::Canvas &canvas, const AppState &state) {
     const int current = time_field_value(state, state.time_menu_field);
     const float highlight =
         state.time_menu_highlight.value(std::chrono::steady_clock::now());
-    if (highlight >= static_cast<float>(state.time_menu_first) &&
-        highlight < static_cast<float>(state.time_menu_first +
-                                       time_menu_rows)) {
+    const float visible_highlight =
+        highlight - static_cast<float>(state.time_menu_first);
+    if (visible_highlight >= 0.0f &&
+        visible_highlight < static_cast<float>(time_menu_rows)) {
         const Rect pill{
             panel->x + 4.0f,
-            panel->y + 4.0f + highlight * time_menu_row_height,
+            panel->y + 4.0f + visible_highlight * time_menu_row_height,
             panel->width - 8.0f, time_menu_row_height - 2.0f};
         (void)canvas.fill(pill, 5.0f, ThemeColor::hover);
         (void)canvas.stroke(pill, 5.0f, 1.0f, ThemeColor::accent);

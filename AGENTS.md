@@ -1076,6 +1076,8 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：下拉 hover 高亮 bug：高亮 y 使用绝对选项索引导致长列表
+  高亮跑到弹层外；改为 highlight - time_menu_first 的可见行坐标。
 - 2026-12-17：交互 hov动画：AnimatedFloat 驱动时间/盘型下拉高亮滑动，
   工具栏和宫位增加 hover 状态；App 层动画，无 ABI 变化。
 - 2026-12-17：时间选择器自适应与下拉：DateTimePicker 按字体/主题计算字段

@@ -101,6 +101,7 @@
 - [x] 窗口服务端装饰：App 创建窗口后调用 `set_decoration_mode(server_side)` 并设置 `app_id=libliui-qimen`；KWin 提供标题栏、最小化/最大化/关闭；
 - [x] 时间选择器自适应：公开 DateTimePicker 按字体/主题计算字段宽度，新增 field_rect；App 使用测量宽度并点击字段打开下拉值列表；
 - [x] 交互动画：时间/盘型下拉 hover 高亮以 AnimatedFloat 滑动过渡，工具栏/宫位 hover 状态实时更新；
+- [x] 下拉 hover 高亮坐标修正：按 `highlight - time_menu_first` 映射可见行，避免滚动/年份索引时高亮跑出弹层；
 ## 集中验证结果（代码提交 ee40993）
 
 - 本地全 preset：121/121 通过；docs/空白检查通过；
