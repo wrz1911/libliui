@@ -26,6 +26,9 @@
   一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render
   provider 分发，未注册或 provider 失败时保持 `-32000`；帧编码与离屏挂接仍由
   宿主负责；
+- 端到端样例：`examples/agency-window-render` 用公开 API 捕获真实窗口帧，
+  经宿主 provider 返回 base64 BGRA8，再经 `render.snapshot` 取回并核对同一
+  帧；CTest `acceptance.agency_render`；
 - 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、多客户端 UDS server、宿主 UI
   事件循环集成；
 - AT-SPI 投影当前 v0 限制：只映射现有 bridge 的角色/动作语义；激活请求路由到

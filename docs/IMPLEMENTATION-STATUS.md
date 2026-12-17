@@ -33,6 +33,9 @@
 - Agency `render.snapshot`：通过 `libliui_agency_world_set_render_handler` 注册
   宿主 provider，返回 `width/height/encoding/image_base64` 等 JSON；未注册、
   失败或非法结果返回 `-32000`；帧编码/离屏挂接仍由宿主负责；
+- 端到端 render 样例：`examples/agency-window-render` 只用公开 API 验证
+  “真实窗口帧捕获 → 宿主 provider → Agency render.snapshot → 同一 base64 帧”；
+  CTest `acceptance.agency_render`；
 - 仍未实现：内置 PNG/BGRA 编码与离屏挂接、多客户端 UDS server、UI 事件循环集成；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
