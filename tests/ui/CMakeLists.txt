@@ -84,8 +84,15 @@ target_link_libraries(libliui_ui_canvas_c_test PRIVATE libliui_ui)
 add_test(NAME ui.canvas_c COMMAND libliui_ui_canvas_c_test)
 set_tests_properties(ui.canvas_c PROPERTIES TIMEOUT 15)
 
-add_executable(libliui_ui_canvas_test test_canvas.cpp)
-target_link_libraries(libliui_ui_canvas_test PRIVATE libliui_ui)
+add_executable(libliui_ui_canvas_test test_canvas.cpp test_document.cpp)
+target_link_libraries(libliui_ui_canvas_test PRIVATE libliui_ui libliui_core_internal)
+target_include_directories(libliui_ui_canvas_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_ui_canvas_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
 add_test(NAME ui.canvas_cpp COMMAND libliui_ui_canvas_test)
 set_tests_properties(ui.canvas_cpp PROPERTIES TIMEOUT 15)
 
@@ -155,8 +162,16 @@ if(LIBLIUI_BUILD_STATIC)
     add_test(NAME ui.static_canvas_c COMMAND libliui_ui_static_canvas_c_test)
     set_tests_properties(ui.static_canvas_c PROPERTIES TIMEOUT 15)
 
-    add_executable(libliui_ui_static_canvas_test test_canvas.cpp)
-    target_link_libraries(libliui_ui_static_canvas_test PRIVATE libliui_ui_static)
+    add_executable(libliui_ui_static_canvas_test test_canvas.cpp test_document.cpp)
+    target_link_libraries(libliui_ui_static_canvas_test PRIVATE
+        libliui_ui_static libliui_core_internal)
+    target_include_directories(libliui_ui_static_canvas_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/src/core/detail)
+    target_compile_options(libliui_ui_static_canvas_test PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-missing-designated-field-initializers
+        -Wno-keyword-macro)
     add_test(NAME ui.static_canvas_cpp COMMAND libliui_ui_static_canvas_test)
     set_tests_properties(ui.static_canvas_cpp PROPERTIES TIMEOUT 15)
 

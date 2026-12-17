@@ -44,9 +44,12 @@ typedef struct libliui_color {
     float a;
 } libliui_color;
 
+#define LIBLIUI_TEXT_STYLE_BOLD (1u << 0)
+#define LIBLIUI_TEXT_STYLE_UNDERLINE (1u << 1)
+
 typedef struct libliui_text_style {
     uint32_t struct_size; /* sizeof(libliui_text_style) */
-    uint32_t flags;       /* reserved; must be 0 */
+    uint32_t flags;       /* LIBLIUI_TEXT_STYLE_* bits; unknown bits are rejected */
     float size;           /* logical pixels */
     libliui_color color;
 } libliui_text_style;

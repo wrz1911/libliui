@@ -267,11 +267,13 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-223 | ICC 成功路径：Weston 15.0.1 有效 sRGB profile 通过 set_color_icc 并 applied；补 fractional-scale 1x 回退、ready v1、Vulkan pass-through 颜色空间；测试支持 --icc | ICC 成功路径与真实 HDR 均关闭；仅物理触控手工验证仍开放；A-22/B-17、B-134 |
 | B-224 | 物理触控等硬件手动验证与 Windows/公开 UI 交互无障碍降为延后 TODO，无限期不排期；长期目标主清单清零 | 用户明确非主要任务、只列 TODO；后续主任务按完成处理；真实硬件可用时再补；A-22/B-17、B-134 |
 | B-225 | 建立 Arch Linux GitHub Actions 门禁：`scripts/ci.sh` 覆盖 10 个预设、文档链接与空白检查；安装 `lld` | 主回归不再依赖手工逐预设；KWin/Wayland 集成仍手工；A-22/B-17、B-134 |
-| B-226 | 自动化安装消费者 smoke：| B-227 | ASan/UBSan 回归与 ABI 边界修复：| B-228 | 运行时压力与性能基线：| B-229 | 公开 UI 边界复核：| B-230 | 第二验证源：OpenWrt x86-64-v3 路由器 Arch 容器跑通全部 10 预设；GitHub Actions 同步成功（含安装 smoke、asan、media-asan） | 双环境独立回归建立；路由器 Docker legacy builder 问题用 run+commit 规避；A-22/B-17、B-134 |
-v0.1 只冻结 draw-only 集；交互/焦点/命中测试/无障碍由应用层负责或后续独立设计；新增 PUBLIC-UI-CONTRACT 与冻结证据清单 | 避免在无消费者时冻结交互 ABI；未来交互层需重新设计/追加；A-22/B-17、B-134 |
-`media.stress` 1000 次生命周期，`bench` Release 预设 + taskset、M3U/LRC/JSON/布局/Player/Library/Application 计时；文档 `docs/PERFORMANCE.md` | 纯 CPU 基线已建立；GPU/文本 shaping/Wayland 帧时间仍需 KWin 集成；A-22/B-17、B-134 |
-公开 result/theme/canvas 枚举参数按 32 位值接收并校验；补 theme 测试泄漏修复、media.bad_input 固定+随机语料、media.audio_output LSan 豁免；asan 32/32、media-asan 87/87 | 枚举越界 UB 与解析器坏输入回归已覆盖；LSan 在 libpipewire 单测豁免需保留说明；A-22/B-17、B-134 |
-`static`/`media-static` 安装临时前缀，外部 CMake 消费共享/静态 core、UI、media metadata；修复 media_library/metadata 未安装及 config 依赖/组件标志缺失 | 安装后可发现性与静态依赖回归覆盖；KWin 集成仍手工；A-22/B-17、B-134 |
+| B-226 | 自动化安装消费者 smoke：`static`/`media-static` 安装临时前缀，外部 CMake 消费共享/静态 core、UI、media metadata；修复 media_library/metadata 未安装及 config 依赖/组件标志缺失 | 安装后可发现性与静态依赖回归覆盖；KWin 集成仍手工；A-22/B-17、B-134 |
+| B-227 | ASan/UBSan 回归与 ABI 边界修复：公开 result/theme/canvas 枚举参数按 32 位值接收并校验；补 theme 测试泄漏修复、media.bad_input 固定+随机语料、media.audio_output LSan 豁免；asan 32/32、media-asan 87/87 | 枚举越界 UB 与解析器坏输入回归已覆盖；LSan 在 libpipewire 单测豁免需保留说明；A-22/B-17、B-134 |
+| B-228 | 运行时压力与性能基线：`media.stress` 1000 次生命周期，`bench` Release 预设 + taskset、M3U/LRC/JSON/布局/Player/Library/Application 计时；文档 `docs/PERFORMANCE.md` | 纯 CPU 基线已建立；GPU/文本 shaping/Wayland 帧时间仍需 KWin 集成；A-22/B-17、B-134 |
+| B-229 | 公开 UI 边界复核：v0.1 只冻结 draw-only 集；交互/焦点/命中测试/无障碍由应用层负责或后续独立设计；新增 PUBLIC-UI-CONTRACT 与冻结证据清单 | 避免在无消费者时冻结交互 ABI；未来交互层需重新设计/追加；A-22/B-17、B-134 |
+| B-230 | 第二验证源：OpenWrt x86-64-v3 路由器 Arch 容器跑通全部 10 预设；GitHub Actions 同步成功（含安装 smoke、asan、media-asan） | 双环境独立回归建立；路由器 Docker legacy builder 问题用 run+commit 规避；A-22/B-17、B-134 |
+| B-231 | 核心富文本排版基础：`libliui_text_style` bold/underline flag；`libliui_core_text_run` 段落 measure/draw/hit-test；复用 UAX #9/#14、HarfBuzz；per-run role/color/bold/underline/tag；C++26 `TextRun/TextLayout/TextHit`；`shape_directed` 内部实现 | 为 App 层富文本提供通用 core 基础；不引入 Qt/Pango；颜色不拆 shaping；`text_layout` 头/符号基线追加；B-17、B-134 |
+| B-232 | 公开 UI Document：只读 block/run 文档模型，主题 role/color、段落间距/缩进、自动折行、run link 命中，`measure/draw/link_at` + C++26 封装 | 优先满足奇门 App 的详情/帮助/说明文本需求；draw-only、无光标/选择/焦点/AT-SPI；复用 core text_layout；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

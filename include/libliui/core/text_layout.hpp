@@ -1,0 +1,124 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <limits>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include "libliui/core/canvas.hpp"
+#include "libliui/core/text_layout.h"
+
+namespace libliui::core {
+
+struct TextRun {
+    std::string_view text;
+    TextStyle style;
+    std::uint32_t tag = 0;
+};
+
+struct TextLayout {
+    float width = 0.0f;
+    float height = 0.0f;
+    std::uint32_t line_count = 0;
+};
+
+struct TextHit {
+    bool hit = false;
+    std::uint32_t tag = 0;
+};
+
+namespace detail {
+
+inline libliui_text_style public_text_style(const TextStyle &style) {
+    libliui_text_style result{};
+    result.struct_size = sizeof(result);
+    result.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
+                   (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
+    result.size = style.size;
+    result.color =
+        libliui_color{style.color.r, style.color.g, style.color.b,
+                      style.color.a};
+    return result;
+}
+
+inline std::expected<std::vector<libliui_core_text_run>, Error>
+public_text_runs(std::span<const TextRun> runs) {
+    std::vector<libliui_core_text_run> result;
+    result.reserve(runs.size());
+    for (const TextRun &run : runs) {
+        if (run.text.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_text_run public_run{};
+        public_run.struct_size = sizeof(public_run);
+        public_run.utf8 = run.text.empty() ? nullptr : run.text.data();
+        public_run.utf8_length =
+            static_cast<std::uint32_t>(run.text.size());
+        public_run.style = public_text_style(run.style);
+        public_run.tag = run.tag;
+        result.push_back(public_run);
+    }
+    return result;
+}
+
+} // namespace detail
+
+inline std::expected<TextLayout, Error>
+measure_text_runs(const Canvas &canvas, std::span<const TextRun> runs,
+                  float max_width) {
+    auto public_runs = detail::public_text_runs(runs);
+    if (!public_runs) {
+        return std::unexpected(public_runs.error());
+    }
+    libliui_core_text_layout layout{};
+    layout.struct_size = sizeof(layout);
+    const libliui_result result = libliui_core_canvas_measure_text_runs(
+        canvas.native_handle(), public_runs->data(),
+        static_cast<std::uint32_t>(public_runs->size()), max_width, &layout);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return TextLayout{layout.width, layout.height, layout.line_count};
+}
+
+inline std::expected<TextLayout, Error>
+draw_text_runs(const Canvas &canvas, float x, float y,
+               std::span<const TextRun> runs, float max_width) {
+    auto public_runs = detail::public_text_runs(runs);
+    if (!public_runs) {
+        return std::unexpected(public_runs.error());
+    }
+    libliui_core_text_layout layout{};
+    layout.struct_size = sizeof(layout);
+    const libliui_result result = libliui_core_canvas_draw_text_runs(
+        canvas.native_handle(), x, y, public_runs->data(),
+        static_cast<std::uint32_t>(public_runs->size()), max_width, &layout);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return TextLayout{layout.width, layout.height, layout.line_count};
+}
+
+inline std::expected<TextHit, Error>
+hit_test_text_runs(const Canvas &canvas, std::span<const TextRun> runs,
+                   float max_width, float x, float y) {
+    auto public_runs = detail::public_text_runs(runs);
+    if (!public_runs) {
+        return std::unexpected(public_runs.error());
+    }
+    bool hit = false;
+    std::uint32_t tag = 0;
+    const libliui_result result = libliui_core_canvas_hit_test_text_runs(
+        canvas.native_handle(), public_runs->data(),
+        static_cast<std::uint32_t>(public_runs->size()), max_width, x, y, &hit,
+        &tag);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return TextHit{hit, tag};
+}
+
+} // namespace libliui::core

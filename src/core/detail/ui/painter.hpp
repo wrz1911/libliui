@@ -82,6 +82,12 @@ namespace libliui::ui {
         // Draws one already-shaped line with its baseline at y, ellipsized to max_width.
         float text_shaped(float x, float baseline, std::string_view s, const text::Shaped &shaped, const TextStyle &style,
                           float max_width = std::numeric_limits<float>::infinity());
+        // Draws a glyph range of an already-shaped line at the same pen origin.
+        void glyphs_range(const text::Shaped &shaped, std::size_t first,
+                          std::size_t count, float x, float baseline,
+                          const TextStyle &style) {
+            glyphs(shaped, first, count, x, baseline, style);
+        }
         // Draws text vertically centred in r, aligned horizontally within it.
         float text_in(Rect r, std::string_view s, const TextStyle &style, Align align = Align::left);
         float text_in_shaped(Rect r, std::string_view s, const text::Shaped &shaped, const TextStyle &style, Align align = Align::left);
@@ -109,6 +115,10 @@ namespace libliui::ui {
         }
         const text::Shaped &shape(std::string_view s, const TextStyle &style) {
             return shaper_.shape(s, style.features, style.face);
+        }
+        text::Shaped shape_directed(std::string_view s, const TextStyle &style,
+                                    bool rtl) {
+            return shaper_.shape_directed(s, style.features, style.face, rtl);
         }
         text::Fonts &fonts() {
             return fonts_;
@@ -200,7 +210,8 @@ namespace libliui::ui {
         void emit_gradient(Rect r, Color a, Color b, float radius, uint32_t flag, float angle = 0);
         gfx::Prim &emit_zoomed(gfx::Kind kind, float x0, float y0, float w, float h);
         float snap(float v) const;
-        void glyphs(const text::Shaped &shaped, size_t count, float x, float baseline, const TextStyle &style);
+        void glyphs(const text::Shaped &shaped, size_t first, size_t count,
+                    float x, float baseline, const TextStyle &style);
         void note(std::string_view s, float x, float baseline, float width, const TextStyle &style, bool ellipsized);
         // box: as given to the drawing call, before zoom and clipping.
         void note(std::string_view s, Rect box, float alpha, bool ellipsized, bool icon);

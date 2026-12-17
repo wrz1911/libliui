@@ -353,7 +353,8 @@ namespace libliui::ui {
         p.radii = {pluck.at * scale_, pluck.lift * scale_, std::max(pluck.spread, 1.f) * scale_, 0};
     }
 
-    void Painter::glyphs(const text::Shaped &shaped, size_t count, float x, float baseline, const TextStyle &style) {
+    void Painter::glyphs(const text::Shaped &shaped, size_t first, size_t count,
+                         float x, float baseline, const TextStyle &style) {
         const Color color = style.color;
         if (!atlas_ || count == 0 || std::max(color.a, wipe_ ? wipe_->rest.a : 0.f) * alpha_ == 0) {
             return;
@@ -382,7 +383,7 @@ namespace libliui::ui {
         size_t lift_idx = 0;
         uint32_t prev_cluster = 0;
         for (size_t i = 0; i < count; ++i) {
-            const auto &g = shaped.glyphs[i];
+            const auto &g = shaped.glyphs[first + i];
             const float pen = bx + g.x * px;
             if (zoom_ == 1.f && (pen + px * 2.5f < c[0] || pen - px * 1.5f > c[2])) {
                 continue;
@@ -476,7 +477,7 @@ namespace libliui::ui {
     float Painter::text_shaped(float x, float baseline, std::string_view s, const text::Shaped &shaped, const TextStyle &style, float max_width) {
         float width = shaped.width * style.size;
         if (width <= max_width) {
-            glyphs(shaped, shaped.glyphs.size(), x, baseline, style);
+            glyphs(shaped, 0, shaped.glyphs.size(), x, baseline, style);
             if (recording_) {
                 note(s, x, baseline, width, style, false);
             }
@@ -498,8 +499,8 @@ namespace libliui::ui {
             --n;
         }
         float cut = n < shaped.glyphs.size() ? shaped.glyphs[n].x : shaped.width;
-        glyphs(shaped, n, x, baseline, style);
-        glyphs(dots, dots.glyphs.size(), x + cut * style.size, baseline, style);
+        glyphs(shaped, 0, n, x, baseline, style);
+        glyphs(dots, 0, dots.glyphs.size(), x + cut * style.size, baseline, style);
         if (recording_) {
             note(s, x, baseline, (cut + dots.width) * style.size, style, true);
         }

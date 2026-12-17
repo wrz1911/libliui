@@ -378,6 +378,10 @@
 - 选择并接入 XDG portal 的可选能力（文件对话框等）；
 - 让未来奇门 App 作为第一个实验应用，验证 rich text、宫位交互、表格、历史
   文件等通用需求；
+- [x] 核心富文本排版基础：`libliui_text_style` bold/underline flag、run
+  段落测量/绘制/链路命中、UAX #9/#14 与 HarfBuzz 复用；
+- [x] 公开只读文档绘制子集：block/run 模型、角色/主题色、显式换行与自动
+  折行、link 命中查询；无光标/选择/焦点/AT-SPI；
 - 所有奇门专属组件留在应用层，只把通用原语回灌到 libliui。
 
 ## 阶段 4：可选模块

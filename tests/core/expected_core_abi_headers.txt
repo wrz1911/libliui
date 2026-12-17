@@ -7,6 +7,7 @@ headers:
   libliui/core/error.h
   libliui/core/export.h
   libliui/core/input.h
+  libliui/core/text_layout.h
   libliui/core/version.h
   libliui/core/window.h
 header libliui/core/application.h
@@ -27,6 +28,8 @@ header libliui/core/application.h
   function libliui_core_application_run : libliui_result (libliui_core_application *)
   function libliui_core_application_stop : libliui_result (libliui_core_application *)
 header libliui/core/canvas.h
+  macro LIBLIUI_TEXT_STYLE_BOLD = (1u << 0)
+  macro LIBLIUI_TEXT_STYLE_UNDERLINE = (1u << 1)
   struct libliui_color size=16 align=4
     field r : float @byte=0
     field g : float @byte=4
@@ -417,6 +420,23 @@ header libliui/core/input.h
   typedef libliui_core_text_input_state = struct libliui_core_text_input_state
   typedef libliui_core_touch_event = struct libliui_core_touch_event
   typedef libliui_core_touch_event_type = enum libliui_core_touch_event_type
+header libliui/core/text_layout.h
+  struct libliui_core_text_layout size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field width : float @byte=4
+    field height : float @byte=8
+    field line_count : uint32_t @byte=12
+  struct libliui_core_text_run size=56 align=8
+    field struct_size : uint32_t @byte=0
+    field utf8 : const char * @byte=8
+    field utf8_length : uint32_t @byte=16
+    field style : libliui_text_style @byte=20
+    field tag : uint32_t @byte=48
+  typedef libliui_core_text_layout = struct libliui_core_text_layout
+  typedef libliui_core_text_run = struct libliui_core_text_run
+  function libliui_core_canvas_draw_text_runs : libliui_result (libliui_core_canvas *, float, float, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
+  function libliui_core_canvas_hit_test_text_runs : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
+  function libliui_core_canvas_measure_text_runs : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
 header libliui/core/version.h
   macro LIBLIUI_CORE_ABI_MAJOR = 0
   macro LIBLIUI_CORE_ABI_MINOR = 1

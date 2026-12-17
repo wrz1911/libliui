@@ -1,0 +1,85 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/ui/canvas.h"
+#include "libliui/ui/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define LIBLIUI_UI_DOCUMENT_RUN_BOLD LIBLIUI_TEXT_STYLE_BOLD
+#define LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE LIBLIUI_TEXT_STYLE_UNDERLINE
+
+/*
+ * Draw-only read-only document model: blocks are laid out vertically; runs in
+ * a block are one wrapped paragraph. role/color are libliui_ui_text_role and
+ * libliui_ui_theme_color_token. link is borrowed UTF-8 data returned by
+ * libliui_ui_document_link_at; it is not used for layout or drawing.
+ */
+typedef struct libliui_ui_document_run {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_run) */
+    const char *utf8;
+    uint32_t utf8_length;
+    uint32_t role;
+    uint32_t color;
+    uint32_t flags; /* LIBLIUI_UI_DOCUMENT_RUN_* */
+    const char *link;
+    uint32_t link_length;
+} libliui_ui_document_run;
+
+typedef struct libliui_ui_document_block {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_block) */
+    const libliui_ui_document_run *runs;
+    uint32_t run_count;
+    float spacing_before;
+    float spacing_after;
+    float indent;
+} libliui_ui_document_block;
+
+typedef struct libliui_ui_document_desc {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_desc) */
+    const libliui_ui_document_block *blocks;
+    uint32_t block_count;
+} libliui_ui_document_desc;
+
+typedef struct libliui_ui_document_layout {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_layout) */
+    float width;
+    float height;
+    uint32_t line_count;
+} libliui_ui_document_layout;
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_measure(const libliui_ui_canvas *canvas,
+                            const libliui_ui_document_desc *desc,
+                            float max_width,
+                            libliui_ui_document_layout *out_layout);
+
+/*
+ * Draws the document top-left at rect.x/rect.y using rect.width as the wrap
+ * width; clips to rect. The caller normally passes the height measured by
+ * libliui_ui_document_measure.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_draw(const libliui_ui_canvas *canvas,
+                         const libliui_ui_document_desc *desc,
+                         libliui_rect rect);
+
+/*
+ * Hit-tests a point relative to the document's top-left against runs that
+ * carry a link. The returned link pointer/length borrow from the caller's
+ * descriptors; out_hit is false and link is null on a miss.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_link_at(const libliui_ui_canvas *canvas,
+                            const libliui_ui_document_desc *desc,
+                            float max_width, float x, float y, bool *out_hit,
+                            const char **out_link, uint32_t *out_link_length);
+
+#ifdef __cplusplus
+}
+#endif

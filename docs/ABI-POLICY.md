@@ -728,3 +728,28 @@ libliui_core_canvas_draw_icon
 - ASan/UBSan 与坏输入/ABI 边界回归；
 - 运行时压力与性能基线；
 - 公开 UI 交互/无障碍边界的明确决策。
+
+## 11. 文本布局与只读文档（0.1.0 新增）
+
+- `libliui_text_style.flags` 新增 `LIBLIUI_TEXT_STYLE_BOLD` 与
+  `LIBLIUI_TEXT_STYLE_UNDERLINE`；未知 flag 位返回 INVALID_ARGUMENT，旧
+  调用方传 0 保持兼容；bold 选择 semibold 字重，underline 是绘制属性，不
+  改变测量宽度；
+- `libliui_core_text_run` 以 `struct_size` 版本化，style 使用公开
+  `libliui_text_style`，tag 为不透明应用数据；多个 run 按数组顺序组成一个
+  段落，`\n` 为显式换行；`libliui_core_canvas_measure_text_runs`、
+  `draw_text_runs` 返回宽度/高度/行数，`hit_test_text_runs` 按字形返回
+  run tag；run 范围必须是 UTF-8 字节边界，库按内容复制，不保留调用方字符串
+  生命周期；
+- 布局复用现有 UAX #9 bidi、HarfBuzz shaping 与 UAX #14 换行；颜色、下划线
+  和 tag 不拆 shaping 区间，字体大小/字重变化才拆；`shape_directed` 是内部
+  实现，不增加 public ABI；
+- `libliui_ui_document_run/block/desc` 提供只读文档绘制模型：run 使用
+  `libliui_ui_text_role` 与主题颜色 token，block 提供段落间距/缩进，link
+  借用调用方 UTF-8 存储；`measure`/`draw`/`link_at` 均为 draw-only，不含
+  光标、选择、焦点或 AT-SPI 语义；
+- C++26 封装提供 `libliui::core::TextRun/TextLayout/TextHit` 与
+  `libliui::ui::DocumentRun/DocumentBlock/DocumentDesc/DocumentLink`，
+  仅做描述符转换和 `std::expected` 错误映射；
+- 这些新增函数是追加 ABI；ABI 符号/头快照与安装后 C++ 消费者 smoke 同步
+  更新。

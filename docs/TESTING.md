@@ -1444,3 +1444,22 @@ bash scripts/bench.sh 200                  # Release bench 预设
 - `libliui_media_bench`：纯 CPU 的 M3U/LRC/JSON/布局/Player/Library/
   headless Application 计时；`bench` 是 Release 预设，脚本默认绑核 CPU0；
 - 结果与硬件环境见 [`PERFORMANCE.md`](PERFORMANCE.md)；不作为跨机器硬阈值。
+
+
+## 49. 核心富文本排版与只读文档（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev -R '^(core\.cpp_application|ui\.canvas_cpp)$'
+```
+
+- `core.cpp_application` 内新增内部 `Painter` 测试：measure、自动折行、显式
+  `\n`、bold 宽度、link tag 命中、未知 style flag/零宽度/失效画布拒绝；
+- `ui.canvas_cpp` 内新增主题化文档测试：block 间距/缩进、主题 role/color、
+  run 上的 link 查询、未带 link 的 run 不命中、非法 role 拒绝；
+- 覆盖 `libliui_core_canvas_measure_text_runs`/`draw_text_runs`/
+  `hit_test_text_runs` 与 `libliui_ui_document_measure`/`draw`/`link_at`
+  的 C ABI；ABI 符号与头快照同步更新；
+- 当前仍是 draw-only 文档：光标、选择、焦点、链接点击事件和 AT-SPI 语义
+  由应用层或后续阶段负责。

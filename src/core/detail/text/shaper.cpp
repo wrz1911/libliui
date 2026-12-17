@@ -186,6 +186,93 @@ namespace libliui::text {
         return out;
     }
 
+    Shaped Shaper::shape_directed(std::string_view text, uint8_t features,
+                                  uint16_t override_face, bool rtl) {
+        Shaped out;
+        hb_font_t *override_hb =
+            override_face == no_face ? nullptr : fonts_.face(override_face).hb;
+        struct Chunk {
+            std::vector<Glyph> glyphs;
+            float width = 0.0f;
+        };
+        std::vector<Chunk> chunks;
+        size_t i = 0;
+        while (i < text.size()) {
+            const size_t start = i;
+            size_t j = i;
+            uint16_t face = 0;
+            bool chosen = false;
+            while (j < text.size()) {
+                size_t k = j;
+                char32_t cp = utf8::decode(text, k);
+                if (!joins_run(cp)) {
+                    const bool vs16 =
+                        k + 2 < text.size() &&
+                        static_cast<unsigned char>(text[k]) == 0xef &&
+                        static_cast<unsigned char>(text[k + 1]) == 0xb8 &&
+                        static_cast<unsigned char>(text[k + 2]) == 0x8f;
+                    const bool emoji = (cp >= 0x1f000 && cp < 0x20000) || vs16;
+                    hb_codepoint_t gid = 0;
+                    const uint16_t f =
+                        !emoji && override_hb &&
+                                hb_font_get_nominal_glyph(override_hb, cp, &gid)
+                            ? override_face
+                            : fonts_.face_for(cp, features, emoji);
+                    if (chosen && f != face) {
+                        break;
+                    }
+                    face = f;
+                    chosen = true;
+                }
+                j = k;
+            }
+            if (!chosen) {
+                face = override_face != no_face
+                           ? override_face
+                           : fonts_.face_for(' ', features, false);
+            }
+            Face &fc = fonts_.face(face);
+            hb_buffer_clear_contents(buf_);
+            hb_buffer_add_utf8(buf_, text.data(),
+                               static_cast<int>(text.size()),
+                               static_cast<unsigned>(start),
+                               static_cast<int>(j - start));
+            hb_buffer_guess_segment_properties(buf_);
+            hb_buffer_set_direction(buf_,
+                                    rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+            hb_shape(fc.hb, buf_, nullptr, 0);
+            unsigned n = 0;
+            hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buf_, &n);
+            hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(buf_, &n);
+            const float inv_upem = 1.0f / fc.upem;
+            Chunk chunk;
+            chunk.glyphs.reserve(n);
+            for (unsigned g = 0; g < n; ++g) {
+                chunk.glyphs.push_back(
+                    {chunk.width + static_cast<float>(pos[g].x_offset) * inv_upem,
+                     static_cast<float>(pos[g].y_offset) * inv_upem,
+                     info[g].cluster, static_cast<uint16_t>(info[g].codepoint),
+                     face});
+                chunk.width += static_cast<float>(pos[g].x_advance) * inv_upem;
+            }
+            chunks.push_back(std::move(chunk));
+            i = j;
+        }
+        if (rtl) {
+            std::reverse(chunks.begin(), chunks.end());
+        }
+        float width = 0.0f;
+        for (const auto &chunk : chunks) {
+            for (Glyph glyph : chunk.glyphs) {
+                glyph.x += width;
+                out.glyphs.push_back(glyph);
+            }
+            width += chunk.width;
+        }
+        out.width = width;
+        return out;
+    }
+
     void Shaper::begin_frame(Surface surface) {
         surface_ = static_cast<size_t>(surface);
         if (glyphs_ >= next_sweep_) {

@@ -1,0 +1,159 @@
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+#include "internal.hpp"
+#include "libliui/core/text_layout.h"
+#include "text/fonts.hpp"
+#include "text/shaper.hpp"
+#include "ui/painter.hpp"
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        std::fprintf(stderr, "FAIL text_layout: %s\n", message);
+        ++failures;
+    }
+}
+
+libliui_text_style style(float size, libliui_color color,
+                         std::uint32_t flags = 0) {
+    libliui_text_style result{};
+    result.struct_size = sizeof(result);
+    result.flags = flags;
+    result.size = size;
+    result.color = color;
+    return result;
+}
+
+libliui_core_text_run run(const char *text, libliui_text_style text_style,
+                          std::uint32_t tag = 0) {
+    libliui_core_text_run result{};
+    result.struct_size = sizeof(result);
+    result.utf8 = text;
+    result.utf8_length = static_cast<std::uint32_t>(std::strlen(text));
+    result.style = text_style;
+    result.tag = tag;
+    return result;
+}
+
+} // namespace
+
+int text_layout_failures() {
+    libliui::text::Fonts fonts;
+    libliui::text::Shaper shaper(fonts);
+    libliui::ui::Painter painter{shaper, fonts};
+    libliui_core_canvas canvas{};
+    canvas.painter = &painter;
+    canvas.active = true;
+    canvas.width = 600.0f;
+    canvas.height = 400.0f;
+    canvas.scale = 1.0f;
+
+    const libliui_text_style body =
+        style(14.0f, libliui_color{1.0f, 1.0f, 1.0f, 1.0f});
+    const libliui_text_style bold =
+        style(14.0f, libliui_color{1.0f, 0.5f, 0.2f, 1.0f},
+              LIBLIUI_TEXT_STYLE_BOLD);
+    const libliui_text_style underline =
+        style(14.0f, libliui_color{0.4f, 0.8f, 1.0f, 1.0f},
+              LIBLIUI_TEXT_STYLE_UNDERLINE);
+
+    libliui_core_text_run simple[] = {
+        run("Hello ", body, 11),
+        run("world", bold, 22),
+    };
+    libliui_core_text_layout layout{};
+    layout.struct_size = sizeof(layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, simple, 2, 400.0f, &layout) == LIBLIUI_RESULT_OK,
+          "measure simple");
+    check(layout.width > 0.0f && layout.height > 0.0f,
+          "simple has extent");
+    check(layout.line_count == 1, "simple is one line");
+
+    libliui_core_text_run wrapped[] = {
+        run("one two three four five six seven eight", body, 3),
+    };
+    libliui_core_text_layout wrapped_layout{};
+    wrapped_layout.struct_size = sizeof(wrapped_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, wrapped, 1, 60.0f, &wrapped_layout) ==
+              LIBLIUI_RESULT_OK,
+          "measure wrapped");
+    check(wrapped_layout.line_count > 1, "long text wraps");
+    check(wrapped_layout.height > layout.height, "wrapped is taller");
+
+    libliui_core_text_run hard_break[] = {
+        run("first\nsecond", body, 4),
+    };
+    libliui_core_text_layout hard_layout{};
+    hard_layout.struct_size = sizeof(hard_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, hard_break, 1, 400.0f, &hard_layout) ==
+              LIBLIUI_RESULT_OK,
+          "measure hard break");
+    check(hard_layout.line_count == 2, "explicit newline creates a line");
+
+    const char *hello = "Hello";
+    libliui_core_text_run regular_run[] = {
+        run(hello, body, 5),
+    };
+    libliui_core_text_run bold_run[] = {
+        run(hello, bold, 6),
+    };
+    libliui_core_text_layout regular_layout{};
+    regular_layout.struct_size = sizeof(regular_layout);
+    libliui_core_text_layout bold_layout{};
+    bold_layout.struct_size = sizeof(bold_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, regular_run, 1, 400.0f, &regular_layout) ==
+              LIBLIUI_RESULT_OK,
+          "measure regular");
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, bold_run, 1, 400.0f, &bold_layout) ==
+              LIBLIUI_RESULT_OK,
+          "measure bold");
+    check(bold_layout.width >= regular_layout.width,
+          "bold is not narrower");
+
+    libliui_core_text_run mixed[] = {
+        run("first ", body, 7),
+        run("second", underline, 8),
+    };
+    bool hit = false;
+    std::uint32_t tag = 0;
+    check(libliui_core_canvas_hit_test_text_runs(
+              &canvas, mixed, 2, 400.0f, 1.0f, layout.height * 0.5f, &hit,
+              &tag) == LIBLIUI_RESULT_OK,
+          "hit test call");
+    check(hit && tag == 7, "hit first glyph run");
+    check(libliui_core_canvas_hit_test_text_runs(
+              &canvas, mixed, 2, 400.0f, 1.0f, 10000.0f, &hit, &tag) ==
+              LIBLIUI_RESULT_OK &&
+              !hit && tag == 0,
+          "miss below layout");
+
+    libliui_text_style bad = body;
+    bad.flags = 0x80u;
+    libliui_core_text_run invalid_run[] = {
+        run("bad", bad, 9),
+    };
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, invalid_run, 1, 400.0f, &layout) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "unknown style flag rejected");
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, simple, 2, 0.0f, &layout) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "zero width rejected");
+    check(libliui_core_canvas_measure_text_runs(
+              nullptr, simple, 2, 400.0f, &layout) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "inactive canvas rejected");
+
+    return failures;
+}

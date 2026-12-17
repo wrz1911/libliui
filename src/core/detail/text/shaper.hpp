@@ -41,6 +41,10 @@ namespace libliui::text {
         ~Shaper();
 
         const Shaped &shape(std::string_view text, uint8_t features = 0, uint16_t override_face = no_face);
+        // Shapes one already-itemized segment with a forced paragraph direction.
+        // Used by styled text layout after bidi/style itemization; not cached.
+        Shaped shape_directed(std::string_view text, uint8_t features,
+                              uint16_t override_face, bool rtl);
         void begin_frame(Surface surface);
         void release_surface(Surface surface);
 

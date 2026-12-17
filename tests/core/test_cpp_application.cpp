@@ -4,6 +4,8 @@
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
 
+int text_layout_failures();
+
 namespace {
 
 int failures;
@@ -65,5 +67,6 @@ int main() {
         CHECK(too_late.error().code == LIBLIUI_RESULT_INVALID_STATE);
     }
 
+    failures += text_layout_failures();
     return failures == 0 ? 0 : 1;
 }

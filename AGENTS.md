@@ -1053,6 +1053,12 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：App 层富文本基础：core 新增 `libliui_text_style` bold/underline
+  flag、`libliui_core_text_run` 段落 measure/draw/hit-test（复用
+  UAX #9/#14、HarfBuzz，颜色/下划线/tag 不拆 shaping，字体大小/字重变化才拆）；
+  UI 新增只读 `Document` block/run 模型、主题 role/color、自动折行、link
+  命中与 C++26 封装；draw-only，无光标/选择/焦点/AT-SPI。测试并入
+  `core.cpp_application` 与 `ui.canvas_cpp`，ABI 快照已更新。
 - 2026-12-17：第二验证源完成：OpenWrt 路由器 i5-6402P（x86-64-v3）上的
   Arch 容器通过 `scripts/ci.sh` 全部 10 个预设（32/47/36/53/35/51/35/51/
   88/121）与文档链接检查（29/197）；GitHub Actions 同一代码回归也成功
@@ -2283,6 +2289,24 @@
   action；`Focusable.menu_level` 让焦点键按最深菜单过滤；打开子菜单不额外
   复制菜单数据，滚动 id/无障碍节点按父菜单项派生。当前子菜单由 Right/Enter
   或指针点击打开，鼠标悬停自动展开尚未实现。
+
+### 富文本文档布局
+
+- 来源：[Pango Text Attributes and Markup](https://docs.gtk.org/Pango/pango_markup.html)、
+  [What HarfBuzz doesn't do](https://harfbuzz.github.io/what-harfbuzz-doesnt-do.html)、
+  [Celesta `<Span>` rich text handoff](https://raw.githubusercontent.com/celesta-studio/Celesta/582222d9606570d6b8f92d2b4f7a41e7b52acd34/docs/handoff/2026-10-09-rich-text.md)、
+  [Flutter TextSpan](https://main-api.flutter.dev/flutter/painting/TextSpan-class.html)。
+- 结论：把“影响 shaping/布局的属性”（字族、字重、字号、语言、fallback）与
+  “只影响绘制的属性”（颜色、下划线、链接）分开；颜色变化不应触发重新
+  shaping。应按段落/视觉行做 itemization，而不是把每个样式 run 各自独立
+  shaping/换行：HarfBuzz 不做 bidi，独立 shape 会破坏跨 run 的字形顺序、
+  kerning/连字和 fallback 选择。run 范围必须有序、不重叠且落在 UTF-8 边界；
+  bidi 重排后要在 cluster 断点切段再绘制；缓存键包含 shaping 属性、排除颜色。
+  本项目已有 UAX #9 bidi、UAX #14 换行和 HarfBuzz；新增富文本时应复用它们，
+  不自行重写 bidi/换行算法。
+- 对本项目：公开文档 API 以 UTF-8 字节范围表达 run，先做只读测量/绘制和
+  链接命中查询；字体变化单独作为 shaping 属性，颜色/下划线/链接不拆 shaping
+  run。基线优先复用内部 Painter/Shaper，避免在公开层再造文本栈。
 
 ## 构建方式（初步）
 

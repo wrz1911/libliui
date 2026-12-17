@@ -3,6 +3,8 @@
 
 #include "libliui/ui/canvas.hpp"
 
+int document_failures();
+
 namespace {
 
 int failures = 0;
@@ -44,5 +46,6 @@ int main() {
           "C++ rejects invalid text role");
     check(!text_style(*light, TextRole::body, static_cast<ThemeColor>(99)),
           "C++ rejects invalid theme color");
+    failures += document_failures();
     return failures == 0 ? 0 : 1;
 }

@@ -1,0 +1,574 @@
+#include "internal.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <new>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <linebreak.h>
+
+#include "core/utf8.hpp"
+#include "libliui/core/text_layout.h"
+#include "text/bidi.hpp"
+#include "ui/painter.hpp"
+
+namespace {
+
+using libliui::text::Glyph;
+using libliui::text::Shaped;
+using libliui::ui::Color;
+using libliui::ui::TextStyle;
+
+struct RunStyle {
+    TextStyle style;
+    bool underline = false;
+    std::uint32_t tag = 0;
+};
+
+struct Span {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    RunStyle style;
+};
+
+struct SubSpan {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    RunStyle style;
+};
+
+struct Group {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    float x = 0.0f;
+    float width = 0.0f;
+    TextStyle shape_style;
+    std::vector<SubSpan> spans;
+    Shaped shaped;
+};
+
+struct Line {
+    float top = 0.0f;
+    float ascent = 0.0f;
+    float descent = 0.0f;
+    float height = 0.0f;
+    float width = 0.0f;
+    std::vector<Group> groups;
+};
+
+struct BuiltLayout {
+    std::vector<Line> lines;
+    float width = 0.0f;
+    float height = 0.0f;
+};
+
+constexpr std::uint32_t known_style_flags =
+    LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE;
+
+bool valid_color(libliui_color color) noexcept {
+    return std::isfinite(color.r) && std::isfinite(color.g) &&
+           std::isfinite(color.b) && std::isfinite(color.a);
+}
+
+bool valid_style(const libliui_text_style &style) noexcept {
+    return style.struct_size >= sizeof(style) &&
+           (style.flags & ~known_style_flags) == 0 &&
+           std::isfinite(style.size) && style.size > 0.0f &&
+           valid_color(style.color);
+}
+
+RunStyle make_style(const libliui_core_text_run &run) {
+    RunStyle result;
+    result.style.size = run.style.size;
+    result.style.color = Color{run.style.color.r, run.style.color.g,
+                               run.style.color.b, run.style.color.a};
+    result.style.features = (run.style.flags & LIBLIUI_TEXT_STYLE_BOLD) != 0
+                                ? libliui::text::semibold
+                                : 0;
+    result.style.face = libliui::text::no_face;
+    result.underline = (run.style.flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0;
+    result.tag = run.tag;
+    return result;
+}
+
+const Span *span_at(const std::vector<Span> &spans, std::size_t byte) {
+    for (const Span &span : spans) {
+        if (byte < span.begin) {
+            break;
+        }
+        if (byte < span.end) {
+            return &span;
+        }
+    }
+    return nullptr;
+}
+
+RunStyle style_at(const std::vector<Span> &spans, std::size_t byte,
+                  const RunStyle &fallback) {
+    if (const Span *span = span_at(spans, byte)) {
+        return span->style;
+    }
+    return fallback;
+}
+
+std::vector<char> line_breaks(std::string_view text) {
+    std::vector<char> result(text.size(), LINEBREAK_NOBREAK);
+    if (!text.empty()) {
+        static const bool initialized = [] {
+            init_linebreak();
+            return true;
+        }();
+        (void)initialized;
+        set_linebreaks_utf8(reinterpret_cast<const utf8_t *>(text.data()),
+                            text.size(), "en", result.data());
+    }
+    return result;
+}
+
+bool allowed_break_after(const std::vector<char> &breaks,
+                         std::size_t next_byte) {
+    return next_byte > 0 && next_byte < breaks.size() &&
+           (breaks[next_byte - 1] == LINEBREAK_ALLOWBREAK ||
+            breaks[next_byte - 1] == LINEBREAK_MUSTBREAK);
+}
+
+bool same_shaping(const TextStyle &a, const TextStyle &b) noexcept {
+    return a.size == b.size && a.features == b.features && a.face == b.face;
+}
+
+Line build_line(libliui::ui::Painter &painter,
+                std::string_view text, const std::vector<Span> &spans,
+                std::size_t begin, std::size_t end,
+                const RunStyle &fallback) {
+    Line line;
+    if (begin == end) {
+        const RunStyle style = style_at(spans, begin, fallback);
+        line.ascent = painter.ascent(style.style.size);
+        line.descent = painter.descent(style.style.size);
+        line.height = line.ascent + line.descent;
+        return line;
+    }
+
+    const std::string_view paragraph = text.substr(begin, end - begin);
+    libliui::text::bidi::VisualLine bidi;
+    if (auto analyzed = libliui::text::bidi::analyze_line(paragraph)) {
+        bidi = std::move(*analyzed);
+    } else {
+        bidi.runs.push_back({0, paragraph.size(), 0});
+        bidi.visual_order.push_back(0);
+    }
+
+    float pen = 0.0f;
+    for (const std::size_t run_index : bidi.visual_order) {
+        if (run_index >= bidi.runs.size()) {
+            continue;
+        }
+        const auto &run = bidi.runs[run_index];
+        const std::size_t run_begin = begin + run.begin;
+        const std::size_t run_end = begin + run.end;
+        const bool rtl = (run.level & 1) != 0;
+
+        std::vector<Group> logical;
+        for (const Span &span : spans) {
+            const std::size_t a = std::max(run_begin, span.begin);
+            const std::size_t b = std::min(run_end, span.end);
+            if (a >= b) {
+                continue;
+            }
+            if (logical.empty() ||
+                !same_shaping(logical.back().shape_style, span.style.style)) {
+                Group group;
+                group.begin = a;
+                group.end = b;
+                group.shape_style = span.style.style;
+                logical.push_back(std::move(group));
+            } else {
+                logical.back().end = b;
+            }
+            logical.back().spans.push_back(SubSpan{a, b, span.style});
+        }
+        if (rtl) {
+            std::reverse(logical.begin(), logical.end());
+        }
+        for (Group &group : logical) {
+            const std::string_view piece =
+                paragraph.substr(group.begin - begin,
+                                 group.end - group.begin);
+            group.shaped = painter.shape_directed(
+                piece, group.shape_style, rtl);
+            group.width = group.shaped.width * group.shape_style.size;
+            group.x = pen;
+            pen += group.width;
+            line.groups.push_back(std::move(group));
+        }
+    }
+
+    line.width = pen;
+    float ascent = 0.0f;
+    float descent = 0.0f;
+    bool have_style = false;
+    for (const Group &group : line.groups) {
+        ascent = std::max(ascent, painter.ascent(group.shape_style.size));
+        descent = std::max(descent, painter.descent(group.shape_style.size));
+        have_style = true;
+    }
+    if (!have_style) {
+        const RunStyle style = style_at(spans, begin, fallback);
+        ascent = painter.ascent(style.style.size);
+        descent = painter.descent(style.style.size);
+    }
+    line.ascent = ascent;
+    line.descent = descent;
+    line.height = ascent + descent;
+    return line;
+}
+
+std::vector<Line> wrap_paragraph(libliui::ui::Painter &painter,
+                                 std::string_view text,
+                                 const std::vector<Span> &spans,
+                                 const std::vector<char> &breaks,
+                                 std::size_t begin, std::size_t end,
+                                 float max_width,
+                                 const RunStyle &fallback) {
+    std::vector<Line> lines;
+    if (begin == end) {
+        lines.push_back(build_line(painter, text, spans, begin, end, fallback));
+        return lines;
+    }
+    std::size_t start = begin;
+    while (start < end) {
+        std::size_t best = start;
+        std::size_t first_break = end;
+        bool first_seen = false;
+        for (std::size_t candidate = start + 1; candidate <= end;
+             ++candidate) {
+            if (candidate < end &&
+                !allowed_break_after(breaks, candidate)) {
+                continue;
+            }
+            if (!first_seen) {
+                first_break = candidate;
+                first_seen = true;
+            }
+            Line candidate_line =
+                build_line(painter, text, spans, start, candidate, fallback);
+            if (candidate_line.width <= max_width + 1e-4f) {
+                best = candidate;
+            } else {
+                break;
+            }
+        }
+        if (best == start) {
+            best = first_break > start ? first_break : end;
+        }
+        lines.push_back(build_line(painter, text, spans, start, best, fallback));
+        start = best;
+    }
+    return lines;
+}
+
+BuiltLayout build_layout(libliui::ui::Painter &painter,
+                         std::string_view text,
+                         const std::vector<Span> &spans,
+                         float max_width, const RunStyle &fallback) {
+    BuiltLayout result;
+    const std::vector<char> breaks = line_breaks(text);
+    std::size_t paragraph_begin = 0;
+    while (true) {
+        const std::size_t newline = text.find('\n', paragraph_begin);
+        const std::size_t paragraph_end =
+            newline == std::string_view::npos ? text.size() : newline;
+        std::vector<Line> paragraph_lines = wrap_paragraph(
+            painter, text, spans, breaks, paragraph_begin, paragraph_end,
+            max_width, fallback);
+        for (Line &line : paragraph_lines) {
+            line.top = result.height;
+            result.height += line.height;
+            result.width = std::max(result.width, line.width);
+            result.lines.push_back(std::move(line));
+        }
+        if (newline == std::string_view::npos) {
+            break;
+        }
+        paragraph_begin = newline + 1;
+    }
+    return result;
+}
+
+struct ParsedRuns {
+    std::string text;
+    std::vector<Span> spans;
+    RunStyle fallback;
+};
+
+bool parse_runs(const libliui_core_text_run *runs, std::uint32_t run_count,
+                ParsedRuns &parsed) {
+    if (runs == nullptr || run_count == 0) {
+        return false;
+    }
+    for (std::uint32_t i = 0; i < run_count; ++i) {
+        const libliui_core_text_run &run = runs[i];
+        if (run.struct_size < sizeof(run) || !valid_style(run.style) ||
+            (run.utf8_length != 0 && run.utf8 == nullptr)) {
+            return false;
+        }
+        if (i == 0) {
+            parsed.fallback = make_style(run);
+        }
+        if (run.utf8_length == 0) {
+            continue;
+        }
+        if (parsed.text.size() >
+            std::numeric_limits<std::uint32_t>::max() - run.utf8_length) {
+            return false;
+        }
+        const std::size_t begin = parsed.text.size();
+        parsed.text.append(run.utf8, run.utf8_length);
+        parsed.spans.push_back(
+            Span{begin, parsed.text.size(), make_style(run)});
+    }
+    return true;
+}
+
+bool valid_canvas(libliui_core_canvas *canvas) noexcept {
+    return canvas != nullptr && canvas->active && canvas->painter != nullptr;
+}
+
+bool write_layout(const BuiltLayout &layout,
+                  libliui_core_text_layout *out) noexcept {
+    if (out == nullptr || out->struct_size < sizeof(*out)) {
+        return false;
+    }
+    out->width = layout.width;
+    out->height = layout.height;
+    out->line_count = static_cast<std::uint32_t>(layout.lines.size());
+    return true;
+}
+
+template <typename Fn>
+libliui_result guarded(Fn &&fn) {
+    try {
+        return fn();
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_core_canvas_measure_text_runs(libliui_core_canvas *canvas,
+                                      const libliui_core_text_run *runs,
+                                      std::uint32_t run_count, float max_width,
+                                      libliui_core_text_layout *out_layout) {
+    if (!valid_canvas(canvas) || out_layout == nullptr ||
+        out_layout->struct_size < sizeof(*out_layout) ||
+        !std::isfinite(max_width) || max_width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout layout = build_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        if (!write_layout(layout, out_layout)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
+                                   float y,
+                                   const libliui_core_text_run *runs,
+                                   std::uint32_t run_count, float max_width,
+                                   libliui_core_text_layout *out_layout) {
+    if (!valid_canvas(canvas) || out_layout == nullptr ||
+        out_layout->struct_size < sizeof(*out_layout) ||
+        !std::isfinite(x) || !std::isfinite(y) ||
+        !std::isfinite(max_width) || max_width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        BuiltLayout layout = build_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        for (const Line &line : layout.lines) {
+            const float baseline = y + line.top + line.ascent;
+            for (const Group &group : line.groups) {
+                const float group_x = x + group.x;
+                std::size_t first = 0;
+                while (first < group.shaped.glyphs.size()) {
+                    const Glyph &glyph = group.shaped.glyphs[first];
+                    const std::size_t byte = group.begin + glyph.cluster;
+                    const SubSpan *span = nullptr;
+                    for (const SubSpan &sub : group.spans) {
+                        if (byte >= sub.begin && byte < sub.end) {
+                            span = &sub;
+                            break;
+                        }
+                    }
+                    if (span == nullptr) {
+                        ++first;
+                        continue;
+                    }
+                    std::size_t last = first + 1;
+                    while (last < group.shaped.glyphs.size()) {
+                        const std::size_t next_byte =
+                            group.begin + group.shaped.glyphs[last].cluster;
+                        const SubSpan *next_span = nullptr;
+                        for (const SubSpan &sub : group.spans) {
+                            if (next_byte >= sub.begin &&
+                                next_byte < sub.end) {
+                                next_span = &sub;
+                                break;
+                            }
+                        }
+                        if (next_span == nullptr ||
+                            next_span->style.tag != span->style.tag ||
+                            next_span->style.underline !=
+                                span->style.underline ||
+                            next_span->style.style.color.r !=
+                                span->style.style.color.r ||
+                            next_span->style.style.color.g !=
+                                span->style.style.color.g ||
+                            next_span->style.style.color.b !=
+                                span->style.style.color.b ||
+                            next_span->style.style.color.a !=
+                                span->style.style.color.a) {
+
+                            break;
+                        }
+                        ++last;
+                    }
+                    TextStyle style = span->style.style;
+                    canvas->painter->glyphs_range(
+                        group.shaped, first, last - first, group_x, baseline,
+                        style);
+                    if (span->style.underline) {
+                        const float x0 =
+                            group_x + group.shaped.glyphs[first].x * style.size;
+                        const float x1 =
+                            group_x +
+                            (last < group.shaped.glyphs.size()
+                                 ? group.shaped.glyphs[last].x
+                                 : group.shaped.width) *
+                                style.size;
+                        const float thickness = std::max(
+                            1.0f,
+                            1.0f / std::max(1.0f, canvas->painter->scale()));
+                        canvas->painter->rect(
+                            {std::min(x0, x1),
+                             baseline +
+                                 canvas->painter->descent(style.size) * 0.45f,
+                             std::abs(x1 - x0), thickness},
+                            style.color);
+                    }
+                    first = last;
+                }
+            }
+        }
+        if (!write_layout(layout, out_layout)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_core_canvas_hit_test_text_runs(libliui_core_canvas *canvas,
+                                       const libliui_core_text_run *runs,
+                                       std::uint32_t run_count, float max_width,
+                                       float x, float y, bool *out_hit,
+                                       std::uint32_t *out_tag) {
+    if (!valid_canvas(canvas) || out_hit == nullptr || out_tag == nullptr ||
+        !std::isfinite(max_width) || max_width <= 0.0f ||
+        !std::isfinite(x) || !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout layout = build_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        *out_hit = false;
+        *out_tag = 0;
+        for (const Line &line : layout.lines) {
+            if (y < line.top || y >= line.top + line.height) {
+                continue;
+            }
+            const float baseline = line.top + line.ascent;
+            (void)baseline;
+            for (const Group &group : line.groups) {
+                std::size_t first = 0;
+                while (first < group.shaped.glyphs.size()) {
+                    const Glyph &glyph = group.shaped.glyphs[first];
+                    const std::size_t byte = group.begin + glyph.cluster;
+                    const SubSpan *span = nullptr;
+                    for (const SubSpan &sub : group.spans) {
+                        if (byte >= sub.begin && byte < sub.end) {
+                            span = &sub;
+                            break;
+                        }
+                    }
+                    if (span == nullptr) {
+                        ++first;
+                        continue;
+                    }
+                    std::size_t last = first + 1;
+                    while (last < group.shaped.glyphs.size()) {
+                        const std::size_t next_byte =
+                            group.begin + group.shaped.glyphs[last].cluster;
+                        const SubSpan *next_span = nullptr;
+                        for (const SubSpan &sub : group.spans) {
+                            if (next_byte >= sub.begin &&
+                                next_byte < sub.end) {
+                                next_span = &sub;
+                                break;
+                            }
+                        }
+                        if (next_span == nullptr ||
+                            next_span->style.tag != span->style.tag) {
+                            break;
+                        }
+                        ++last;
+                    }
+                    const float x0 =
+                        group.x + group.shaped.glyphs[first].x * span->style.style.size;
+                    const float x1 =
+                        group.x +
+                        (last < group.shaped.glyphs.size()
+                             ? group.shaped.glyphs[last].x
+                             : group.shaped.width) *
+                            span->style.style.size;
+                    if (x >= std::min(x0, x1) && x < std::max(x0, x1)) {
+                        *out_hit = true;
+                        *out_tag = span->style.tag;
+                        return LIBLIUI_RESULT_OK;
+                    }
+                    first = last;
+                }
+            }
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}

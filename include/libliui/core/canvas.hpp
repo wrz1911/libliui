@@ -31,6 +31,8 @@ struct Color {
 struct TextStyle {
     float size = 14.0f;
     Color color;
+    bool bold = false;
+    bool underline = false;
 };
 
 struct TextMetrics {
@@ -314,6 +316,8 @@ public:
         }
         libliui_text_style c_style{};
         c_style.struct_size = sizeof(c_style);
+        c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
+                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
         c_style.size = style.size;
         c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
         return to_expected(libliui_core_canvas_draw_text(
@@ -332,6 +336,8 @@ public:
         }
         libliui_text_style c_style{};
         c_style.struct_size = sizeof(c_style);
+        c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
+                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
         c_style.size = style.size;
         c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
         float width = 0.0f;
@@ -354,6 +360,8 @@ public:
         }
         libliui_text_style c_style{};
         c_style.struct_size = sizeof(c_style);
+        c_style.flags = (style.bold ? LIBLIUI_TEXT_STYLE_BOLD : 0u) |
+                        (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
         c_style.size = style.size;
         c_style.color =
             libliui_color{style.color.r, style.color.g, style.color.b,

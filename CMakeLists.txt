@@ -340,7 +340,8 @@ target_link_libraries(libliui_core_internal
 target_sources(libliui_core PRIVATE
     src/core/color.cpp
     src/core/window.cpp
-    src/core/canvas.cpp)
+    src/core/canvas.cpp
+    src/core/text_layout.cpp)
 target_include_directories(libliui_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
 target_link_libraries(libliui_core PRIVATE libliui_core_internal)
@@ -357,6 +358,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/color.cpp
         src/core/window.cpp
         src/core/canvas.cpp
+        src/core/text_layout.cpp
         $<TARGET_OBJECTS:libliui_core_internal_objects>)
     add_library(libliui::core_static ALIAS libliui_core_static)
 
@@ -443,6 +445,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/avatar.cpp
     src/ui/public/app_bar.cpp
     src/ui/public/dialog.cpp
+    src/ui/public/document.cpp
     src/ui/public/date_time_picker.cpp
     src/ui/public/i18n.cpp
     src/ui/public/label.cpp

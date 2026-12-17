@@ -30,8 +30,17 @@ bool valid_color(libliui_color color) noexcept {
 }
 
 bool valid_text_style(const libliui_text_style *style) noexcept {
-    return style != nullptr && style->struct_size >= sizeof(*style) && style->flags == 0 &&
+    constexpr std::uint32_t known_flags =
+        LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE;
+    return style != nullptr && style->struct_size >= sizeof(*style) &&
+           (style->flags & ~known_flags) == 0 &&
            std::isfinite(style->size) && style->size > 0.0f && valid_color(style->color);
+}
+
+std::uint8_t text_features(std::uint32_t flags) noexcept {
+    return (flags & LIBLIUI_TEXT_STYLE_BOLD) != 0
+               ? libliui::text::semibold
+               : 0;
 }
 
 } // namespace
@@ -699,12 +708,21 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
         const libliui::ui::TextStyle text_style{
             .size = style->size,
             .color = libliui::ui::Color{style->color.r, style->color.g, style->color.b, style->color.a},
-            .features = 0,
+            .features = text_features(style->flags),
             .silhouette = false,
             .face = libliui::text::no_face,
         };
         const std::string_view text = utf8 == nullptr ? std::string_view{} : std::string_view(utf8, utf8_length);
-        canvas->painter->text(x, baseline, text, text_style);
+        const float width = canvas->painter->text(x, baseline, text, text_style);
+        if ((style->flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0 &&
+            width > 0.0f && !text.empty()) {
+            const float thickness =
+                std::max(1.0f, 1.0f / std::max(1.0f, canvas->painter->scale()));
+            canvas->painter->rect(
+                {x, baseline + canvas->painter->descent(style->size) * 0.45f,
+                 width, thickness},
+                text_style.color);
+        }
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -733,7 +751,7 @@ libliui_core_canvas_measure_text(libliui_core_canvas *canvas,
         const libliui::ui::TextStyle text_style{
             .size = style->size,
             .color = libliui::ui::Color{style->color.r, style->color.g, style->color.b, style->color.a},
-            .features = 0,
+            .features = text_features(style->flags),
             .silhouette = false,
             .face = libliui::text::no_face,
         };

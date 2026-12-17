@@ -5,8 +5,15 @@ set_tests_properties(core.c_abi PROPERTIES TIMEOUT 15)
 set_tests_properties(core.c_abi PROPERTIES ENVIRONMENT
     "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
-add_executable(libliui_core_cpp_test test_cpp_application.cpp)
-target_link_libraries(libliui_core_cpp_test PRIVATE libliui_core Threads::Threads)
+add_executable(libliui_core_cpp_test test_cpp_application.cpp test_text_layout.cpp)
+target_link_libraries(libliui_core_cpp_test PRIVATE libliui_core libliui_core_internal Threads::Threads)
+target_include_directories(libliui_core_cpp_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_core_cpp_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
 add_test(NAME core.cpp_application COMMAND libliui_core_cpp_test)
 set_tests_properties(core.cpp_application PROPERTIES TIMEOUT 15)
 set_tests_properties(core.cpp_application PROPERTIES ENVIRONMENT
@@ -98,8 +105,17 @@ if(LIBLIUI_BUILD_STATIC)
     set_tests_properties(core.static_c_abi PROPERTIES ENVIRONMENT
         "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
-    add_executable(libliui_core_static_cpp_test test_cpp_application.cpp)
-    target_link_libraries(libliui_core_static_cpp_test PRIVATE libliui_core_static Threads::Threads)
+    add_executable(libliui_core_static_cpp_test test_cpp_application.cpp
+        test_text_layout.cpp)
+    target_link_libraries(libliui_core_static_cpp_test PRIVATE
+        libliui_core_static libliui_core_internal Threads::Threads)
+    target_include_directories(libliui_core_static_cpp_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/src/core/detail)
+    target_compile_options(libliui_core_static_cpp_test PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-missing-designated-field-initializers
+        -Wno-keyword-macro)
     add_test(NAME core.static_cpp_application COMMAND libliui_core_static_cpp_test)
     set_tests_properties(core.static_cpp_application PROPERTIES TIMEOUT 15)
     set_tests_properties(core.static_cpp_application PROPERTIES ENVIRONMENT

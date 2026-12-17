@@ -1,0 +1,181 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <limits>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include "libliui/core/canvas.hpp"
+#include "libliui/ui/canvas.hpp"
+#include "libliui/ui/document.h"
+#include "libliui/ui/error.hpp"
+
+namespace libliui::ui {
+
+struct DocumentRun {
+    std::string_view text;
+    TextRole role = TextRole::body;
+    ThemeColor color = ThemeColor::text;
+    bool bold = false;
+    bool underline = false;
+    std::string_view link;
+};
+
+struct DocumentBlock {
+    std::span<const DocumentRun> runs;
+    float spacing_before = 0.0f;
+    float spacing_after = 0.0f;
+    float indent = 0.0f;
+};
+
+struct DocumentDesc {
+    std::span<const DocumentBlock> blocks;
+};
+
+struct DocumentLayout {
+    float width = 0.0f;
+    float height = 0.0f;
+    std::uint32_t line_count = 0;
+};
+
+struct DocumentLink {
+    bool hit = false;
+    std::string_view link;
+};
+
+namespace detail {
+
+struct DocumentView {
+    std::vector<libliui_ui_document_run> runs;
+    std::vector<libliui_ui_document_block> blocks;
+};
+
+inline std::expected<DocumentView, Error>
+make_document_view(const DocumentDesc &desc) {
+    DocumentView view;
+    std::size_t total_runs = 0;
+    for (const DocumentBlock &block : desc.blocks) {
+        if (block.runs.size() >
+            std::numeric_limits<std::uint32_t>::max() - total_runs) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        total_runs += block.runs.size();
+    }
+    view.runs.reserve(total_runs);
+    view.blocks.reserve(desc.blocks.size());
+    for (const DocumentBlock &block : desc.blocks) {
+        if (block.runs.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        const std::size_t run_offset = view.runs.size();
+        for (const DocumentRun &run : block.runs) {
+            if (run.text.size() > std::numeric_limits<std::uint32_t>::max() ||
+                run.link.size() > std::numeric_limits<std::uint32_t>::max()) {
+                return std::unexpected(
+                    make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+            }
+            libliui_ui_document_run public_run{};
+            public_run.struct_size = sizeof(public_run);
+            public_run.utf8 = run.text.empty() ? nullptr : run.text.data();
+            public_run.utf8_length =
+                static_cast<std::uint32_t>(run.text.size());
+            public_run.role = static_cast<std::uint32_t>(run.role);
+            public_run.color = static_cast<std::uint32_t>(run.color);
+            public_run.flags =
+                (run.bold ? LIBLIUI_UI_DOCUMENT_RUN_BOLD : 0u) |
+                (run.underline ? LIBLIUI_UI_DOCUMENT_RUN_UNDERLINE : 0u);
+            public_run.link = run.link.empty() ? nullptr : run.link.data();
+            public_run.link_length =
+                static_cast<std::uint32_t>(run.link.size());
+            view.runs.push_back(public_run);
+        }
+        libliui_ui_document_block public_block{};
+        public_block.struct_size = sizeof(public_block);
+        public_block.runs =
+            view.runs.empty() ? nullptr : view.runs.data() + run_offset;
+        public_block.run_count =
+            static_cast<std::uint32_t>(block.runs.size());
+        public_block.spacing_before = block.spacing_before;
+        public_block.spacing_after = block.spacing_after;
+        public_block.indent = block.indent;
+        view.blocks.push_back(public_block);
+    }
+    return view;
+}
+
+inline libliui_ui_document_desc
+public_document_desc(const DocumentDesc &desc, DocumentView &view) {
+    (void)desc;
+    libliui_ui_document_desc public_desc{};
+    public_desc.struct_size = sizeof(public_desc);
+    public_desc.blocks =
+        view.blocks.empty() ? nullptr : view.blocks.data();
+    public_desc.block_count =
+        static_cast<std::uint32_t>(view.blocks.size());
+    return public_desc;
+}
+
+} // namespace detail
+
+inline std::expected<DocumentLayout, Error>
+measure_document(const Canvas &canvas, const DocumentDesc &desc,
+                 float max_width) {
+    auto view = detail::make_document_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_document_desc public_desc =
+        detail::public_document_desc(desc, *view);
+    libliui_ui_document_layout layout{};
+    layout.struct_size = sizeof(layout);
+    const libliui_result result = libliui_ui_document_measure(
+        canvas.native_handle(), &public_desc, max_width, &layout);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return DocumentLayout{layout.width, layout.height, layout.line_count};
+}
+
+inline std::expected<void, Error>
+draw_document(const Canvas &canvas, core::Rect rect,
+              const DocumentDesc &desc) {
+    auto view = detail::make_document_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_document_desc public_desc =
+        detail::public_document_desc(desc, *view);
+    return to_expected(libliui_ui_document_draw(
+        canvas.native_handle(), &public_desc,
+        libliui_rect{rect.x, rect.y, rect.width, rect.height}));
+}
+
+inline std::expected<DocumentLink, Error>
+document_link_at(const Canvas &canvas, const DocumentDesc &desc,
+                 float max_width, float x, float y) {
+    auto view = detail::make_document_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_document_desc public_desc =
+        detail::public_document_desc(desc, *view);
+    bool hit = false;
+    const char *link = nullptr;
+    std::uint32_t link_length = 0;
+    const libliui_result result = libliui_ui_document_link_at(
+        canvas.native_handle(), &public_desc, max_width, x, y, &hit, &link,
+        &link_length);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    if (!hit || link == nullptr || link_length == 0) {
+        return DocumentLink{};
+    }
+    return DocumentLink{true, std::string_view(link, link_length)};
+}
+
+} // namespace libliui::ui

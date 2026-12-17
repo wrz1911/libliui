@@ -24,6 +24,9 @@ libliui_ui_checkbox_draw
 libliui_ui_checkbox_measure
 libliui_ui_dialog_draw
 libliui_ui_dialog_measure
+libliui_ui_document_draw
+libliui_ui_document_link_at
+libliui_ui_document_measure
 libliui_ui_badge_draw
 libliui_ui_badge_measure
 libliui_ui_radio_draw
