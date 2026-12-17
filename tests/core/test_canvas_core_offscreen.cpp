@@ -38,6 +38,12 @@ namespace {
     alignas(4) static const unsigned char material_uniform_spv[] = {
 #embed "material_uniform.frag.spv"
     };
+    alignas(4) static const unsigned char material_mirror_vert_spv[] = {
+#embed "material_mirror.vert.spv"
+    };
+    alignas(4) static const unsigned char material_sample_frag_spv[] = {
+#embed "material_sample.frag.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -649,6 +655,64 @@ int main() {
         }
         if (swap_material != nullptr) {
             libliui_core_material_destroy(swap_material);
+        }
+
+        libliui_core_material *mirror_material = nullptr;
+        check(libliui_core_material_create_with_vertex(
+                      &helper, material_mirror_vert_spv,
+                      sizeof(material_mirror_vert_spv),
+                      material_sample_frag_spv,
+                      sizeof(material_sample_frag_spv),
+                      &mirror_material) == LIBLIUI_RESULT_OK &&
+                  mirror_material != nullptr,
+              "custom vertex material can be created");
+        libliui_core_layer *mirror_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &mirror_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  mirror_layer != nullptr,
+              "custom vertex material layer can be created");
+        if (mirror_material != nullptr && mirror_layer != nullptr) {
+            check(libliui_core_layer_set_material(mirror_layer,
+                                                  mirror_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "custom vertex material can be attached");
+            libliui_core_path *left_half = make_rect(0.0f, 0.0f, 64.0f, 128.0f);
+            libliui_core_path *right_half =
+                make_rect(64.0f, 0.0f, 64.0f, 128.0f);
+            const auto red = solid_paint(1.0f, 0.0f, 0.0f, 1.0f);
+            const auto blue = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+            const auto mirror_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, mirror_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "custom vertex material layer can begin");
+                check(left_half != nullptr && right_half != nullptr &&
+                          libliui_core_canvas_fill_path_paint(
+                              &canvas, left_half, &red) == LIBLIUI_RESULT_OK &&
+                          libliui_core_canvas_fill_path_paint(
+                              &canvas, right_half, &blue) == LIBLIUI_RESULT_OK,
+                      "custom vertex source halves can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "custom vertex material layer can end");
+            });
+            const auto mirror_left = pixel_at(mirror_image, 32, 64);
+            const auto mirror_right = pixel_at(mirror_image, 96, 64);
+            check(near(mirror_left.b, 255) &&
+                      near(mirror_left.r, 0) &&
+                      mirror_left.a >= 240,
+                  "custom vertex uv mirrors the left sample from the right");
+            check(near(mirror_right.r, 255) &&
+                      near(mirror_right.b, 0) &&
+                      mirror_right.a >= 240,
+                  "custom vertex uv mirrors the right sample from the left");
+            libliui_core_path_destroy(left_half);
+            libliui_core_path_destroy(right_half);
+        }
+        if (mirror_layer != nullptr) {
+            libliui_core_layer_destroy(mirror_layer);
+        }
+        if (mirror_material != nullptr) {
+            libliui_core_material_destroy(mirror_material);
         }
 
         libliui_core_material *extra_material = nullptr;

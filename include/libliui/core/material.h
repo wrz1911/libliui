@@ -16,8 +16,10 @@ typedef struct libliui_core_material libliui_core_material;
 
 /*
  * Material v0 is a custom Vulkan fragment shader used as an offscreen Layer
- * filter. The fixed vertex stage supplies v_uv (top-left origin). The fragment
- * shader must use the framework's pipeline layout:
+ * filter. By default a fixed vertex stage supplies v_uv (top-left origin);
+ * libliui_core_material_create_with_vertex can replace that stage with a
+ * custom 4-vertex triangle-strip vertex shader. The fragment shader must use
+ * the framework's pipeline layout:
  *   set 0 binding 0: sampler2D textures[];
  *   push constant: struct { vec4 params; uint source_index; };
  *     The framework's push block also carries float extra0, extra1 and
@@ -40,6 +42,20 @@ libliui_core_material_create(libliui_core_canvas *canvas,
                              const uint8_t *fragment_spirv,
                              size_t fragment_spirv_size,
                              libliui_core_material **out_material);
+/*
+ * Same as material_create, but a custom vertex shader replaces the fixed
+ * full-screen vertex stage. The filter pass draws one 4-vertex triangle strip
+ * with no vertex buffers; the vertex shader may derive geometry and v_uv from
+ * gl_VertexIndex and read the filter push constants (the descriptor set is
+ * fragment-stage). It must output the interface expected by its fragment
+ * shader. Material creation requires an active Canvas.
+ */
+LIBLIUI_API libliui_result
+libliui_core_material_create_with_vertex(
+    libliui_core_canvas *canvas,
+    const uint8_t *vertex_spirv, size_t vertex_spirv_size,
+    const uint8_t *fragment_spirv, size_t fragment_spirv_size,
+    libliui_core_material **out_material);
 LIBLIUI_API void
 libliui_core_material_destroy(libliui_core_material *material);
 /*

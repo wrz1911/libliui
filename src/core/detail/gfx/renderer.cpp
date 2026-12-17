@@ -103,7 +103,9 @@ namespace libliui::gfx {
         VkPipelineLayoutCreateInfo pli{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set_layout_, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr};
         check(vkCreatePipelineLayout(dev, &pli, nullptr, &layout_));
-        VkPushConstantRange filter_pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(FilterPush)};
+        VkPushConstantRange filter_pcr{
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+            sizeof(FilterPush)};
         VkPipelineLayoutCreateInfo filter_pli{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
             .setLayoutCount = 1,
@@ -228,7 +230,15 @@ namespace libliui::gfx {
 
     MaterialId Renderer::create_material(
         std::span<const std::uint8_t> fragment_spirv) {
-        if (fragment_spirv.empty() || fragment_spirv.size() % 4u != 0u) {
+        return create_material(std::span<const std::uint8_t>{}, fragment_spirv);
+    }
+
+    MaterialId Renderer::create_material(
+        std::span<const std::uint8_t> vertex_spirv,
+        std::span<const std::uint8_t> fragment_spirv) {
+        if (fragment_spirv.empty() || fragment_spirv.size() % 4u != 0u ||
+            (!vertex_spirv.empty() &&
+             vertex_spirv.size() % 4u != 0u)) {
             return 0;
         }
         VkDevice dev = ctx_.device;
@@ -243,9 +253,19 @@ namespace libliui::gfx {
         };
         VkShaderModule vertex = VK_NULL_HANDLE;
         VkShaderModule fragment_module = VK_NULL_HANDLE;
-        if (module(material_vert_spv, sizeof material_vert_spv, &vertex) !=
-            VK_SUCCESS) {
-            return 0;
+        if (vertex_spirv.empty()) {
+            if (module(material_vert_spv, sizeof material_vert_spv,
+                       &vertex) != VK_SUCCESS) {
+                return 0;
+            }
+        } else {
+            std::vector<std::uint32_t> vertex_code(vertex_spirv.size() / 4u);
+            std::memcpy(vertex_code.data(), vertex_spirv.data(),
+                        vertex_spirv.size());
+            if (module(vertex_code.data(), vertex_spirv.size(), &vertex) !=
+                VK_SUCCESS) {
+                return 0;
+            }
         }
         if (module(fragment.data(), fragment.size() * 4u, &fragment_module) !=
             VK_SUCCESS) {
@@ -470,7 +490,9 @@ namespace libliui::gfx {
             push.extra = material.extra;
             push.extra_textures = material.extra_textures;
             push.uniforms = material.uniforms;
-            vkCmdPushConstants(cmd, filter_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
+            vkCmdPushConstants(cmd, filter_layout_,
+                               VK_SHADER_STAGE_VERTEX_BIT |
+                                   VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof push, &push);
             vkCmdDraw(cmd, 4, 1, 0, 0);
             vkCmdEndRendering(cmd);

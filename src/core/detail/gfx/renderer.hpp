@@ -129,6 +129,8 @@ namespace libliui::gfx {
         // filter. The built-in fullscreen vertex stage supplies v_uv; the
         // shader samples the bindless texture array with pc.source_index.
         MaterialId create_material(std::span<const std::uint8_t> fragment_spirv);
+        MaterialId create_material(std::span<const std::uint8_t> vertex_spirv,
+                                   std::span<const std::uint8_t> fragment_spirv);
         void destroy_material(MaterialId material);
         bool set_material_params(MaterialId material,
                                  const std::array<float, 4> &params);

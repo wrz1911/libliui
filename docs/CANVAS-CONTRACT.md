@@ -52,7 +52,11 @@
   栈顶的路径裁剪层；
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
 - Material v0：公开 `libliui_core_material` / C++ `Material`，由活动 Canvas 创建
-  自定义 SPIR-V fragment shader（固定全屏顶点阶段、`textures[nonuniformEXT(
+  自定义 SPIR-V fragment shader；默认使用固定全屏顶点阶段，
+  `libliui_core_material_create_with_vertex` / C++ `Material::create_with_vertex`
+  可替换为自定义 4 顶点 triangle strip 顶点 shader（无 vertex buffer，可从
+  gl_VertexIndex 派生位置/uv，可读 filter push constants；descriptor set 仍为
+  fragment 阶段）；fragment 使用 `textures[nonuniformEXT(
   pc.source_index)]`、`{vec4 params; uint source_index;}` 前导字段，以及
   同一 push block 偏移 20/24/28 的 `extra0/1/2` 标量、偏移 32..44 的
   `extra_texture0..3` 纹理槽，以及偏移 48..111 的 4 个 `vec4` uniform 槽），
@@ -60,13 +64,14 @@
   Pipeline 固定 RGBA16F；另支持 Material Paint（`LIBLIUI_CORE_PAINT_MATERIAL` /
   `libliui_core_paint.material_object` / C++ `paint_from_material`）在路径填充
   与描边时通过临时 Layer + 路径 mask 施加材质，shader 的 source 是白色路径
-  覆盖/描边覆盖；可以在已有 Layer 内使用（临时层成为嵌套 Layer）。尚无顶点
-  shader、UBO/动态 uniform 数组与缓存/重建策略；
+  覆盖/描边覆盖；可以在已有 Layer 内使用（临时层成为嵌套 Layer）。尚无 UBO/
+  动态 uniform 数组与缓存/重建策略；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
   params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样，
-  uniform0 vec4 可独立着色，Material Paint 可填充与描边路径）的像素；
+  uniform0 vec4 可独立着色，Material Paint 可填充与描边路径，自定义顶点
+  shader 可镜像 uv）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
@@ -79,9 +84,9 @@
   `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/
   Material/Text/UI 并捕获真实窗口帧；
 - **尚未实现**：Layer 的 blend（已支持路径 alpha mask、blur filter、Material
-  filter、嵌套与嵌套子层 Material filter）；Paint 的 filter/blend；Material 的顶点 shader、UBO/动态
-  uniform 数组与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换兼容和与
-  Agency 的
+  filter、嵌套与嵌套子层 Material filter）；Paint 的 filter/blend；Material 的
+  UBO/动态 uniform 数组与重建策略；GPU stencil 填充，以及旧绘制函数的状态
+  变换兼容和与 Agency 的
   对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，

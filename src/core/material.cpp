@@ -17,42 +17,75 @@ namespace {
     }
 } // namespace
 
+namespace {
+    libliui_result create_material_impl(
+        libliui_core_canvas *canvas, const std::uint8_t *vertex_spirv,
+        std::size_t vertex_spirv_size, const std::uint8_t *fragment_spirv,
+        std::size_t fragment_spirv_size,
+        libliui_core_material **out_material) {
+        if (out_material == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        *out_material = nullptr;
+        if (!valid_canvas(canvas) || fragment_spirv == nullptr ||
+            fragment_spirv_size == 0 || fragment_spirv_size % 4u != 0u ||
+            (vertex_spirv != nullptr &&
+             (vertex_spirv_size == 0 || vertex_spirv_size % 4u != 0u))) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        try {
+            const libliui::gfx::MaterialId id =
+                vertex_spirv == nullptr
+                    ? canvas->renderer->create_material(
+                          std::span<const std::uint8_t>(fragment_spirv,
+                                                        fragment_spirv_size))
+                    : canvas->renderer->create_material(
+                          std::span<const std::uint8_t>(vertex_spirv,
+                                                        vertex_spirv_size),
+                          std::span<const std::uint8_t>(fragment_spirv,
+                                                        fragment_spirv_size));
+            if (id == 0) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            try {
+                auto material = std::make_unique<libliui_core_material>();
+                material->renderer = canvas->renderer;
+                material->id = id;
+                *out_material = material.release();
+                return LIBLIUI_RESULT_OK;
+            } catch (...) {
+                canvas->renderer->destroy_material(id);
+                throw;
+            }
+        } catch (const std::bad_alloc &) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        } catch (...) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    }
+} // namespace
+
 extern "C" libliui_result
 libliui_core_material_create(libliui_core_canvas *canvas,
                              const std::uint8_t *fragment_spirv,
                              std::size_t fragment_spirv_size,
                              libliui_core_material **out_material) {
-    if (out_material == nullptr) {
+    return create_material_impl(canvas, nullptr, 0, fragment_spirv,
+                                fragment_spirv_size, out_material);
+}
+
+extern "C" libliui_result
+libliui_core_material_create_with_vertex(
+    libliui_core_canvas *canvas, const std::uint8_t *vertex_spirv,
+    std::size_t vertex_spirv_size, const std::uint8_t *fragment_spirv,
+    std::size_t fragment_spirv_size,
+    libliui_core_material **out_material) {
+    if (vertex_spirv == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    *out_material = nullptr;
-    if (!valid_canvas(canvas) || fragment_spirv == nullptr ||
-        fragment_spirv_size == 0 || fragment_spirv_size % 4u != 0u) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    try {
-        const libliui::gfx::MaterialId id =
-            canvas->renderer->create_material(
-                std::span<const std::uint8_t>(fragment_spirv,
-                                               fragment_spirv_size));
-        if (id == 0) {
-            return LIBLIUI_RESULT_INVALID_ARGUMENT;
-        }
-        try {
-            auto material = std::make_unique<libliui_core_material>();
-            material->renderer = canvas->renderer;
-            material->id = id;
-            *out_material = material.release();
-            return LIBLIUI_RESULT_OK;
-        } catch (...) {
-            canvas->renderer->destroy_material(id);
-            throw;
-        }
-    } catch (const std::bad_alloc &) {
-        return LIBLIUI_RESULT_OUT_OF_MEMORY;
-    } catch (...) {
-        return LIBLIUI_RESULT_INTERNAL;
-    }
+    return create_material_impl(canvas, vertex_spirv, vertex_spirv_size,
+                                fragment_spirv, fragment_spirv_size,
+                                out_material);
 }
 
 extern "C" libliui_result

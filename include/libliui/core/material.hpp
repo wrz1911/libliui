@@ -29,6 +29,21 @@ public:
         return Material(handle);
     }
 
+    static std::expected<Material, Error>
+    create_with_vertex(const Canvas &canvas,
+                       std::span<const std::uint8_t> vertex_spirv,
+                       std::span<const std::uint8_t> fragment_spirv) {
+        libliui_core_material *handle = nullptr;
+        const libliui_result result = libliui_core_material_create_with_vertex(
+            canvas.native_handle(), vertex_spirv.data(),
+            vertex_spirv.size(), fragment_spirv.data(),
+            fragment_spirv.size(), &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Material(handle);
+    }
+
     ~Material() {
         if (handle_ != nullptr) {
             libliui_core_material_destroy(handle_);
@@ -94,9 +109,9 @@ private:
     libliui_core_material *handle_ = nullptr;
 };
 
-// Material Paint fills a path through a temporary Layer filter. The shader
-// receives white path coverage as source and shares the material's params,
-// extra params, uniforms and texture slots. Stroke material is unsupported.
+// Material Paint fills or strokes a path through a temporary Layer filter. The
+// shader receives white path coverage as source and shares the material's
+// params, extra params, uniforms and texture slots.
 inline Paint paint_from_material(const Material &material) {
     Paint paint;
     paint.kind = PaintKind::material;

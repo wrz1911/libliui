@@ -46,6 +46,31 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Material 自定义顶点 shader 调研（Round 50）
+
+- 来源：Vulkan 规范三角形条带图元定义 <https://registry.khronos.org/vulkan/specs/latest-ratified/pdf/vkspec.pdf#212>；
+  全屏 quad/三角用 gl_VertexIndex 生成、无顶点缓冲的常见做法参考
+  <https://docs.rs/crate/rafx-plugins/0.0.14/source/glsl/postprocess.vert#1>。
+- 结论：现有材质 pass 用 4 顶点 triangle strip 且无顶点缓冲；自定义顶点 shader
+  可继续从 gl_VertexIndex 派生位置/uv，不需要引入 vertex buffer；为让自定义
+  顶点能使用材质参数，filter push constant range 必须包含 vertex 阶段且
+  vkCmdPushConstants 同时指定 VERTEX|FRAGMENT。
+- 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
+  vertex + sample fragment 证明自定义顶点确实经管线执行。
+
+## 2026-12-17 Material 自定义顶点 shader（Round 50）
+
+- 新 C ABI `libliui_core_material_create_with_vertex` 与 C++
+  `Material::create_with_vertex`；默认 `create` 仍用固定全屏顶点；自定义
+  顶点沿用 4 顶点 triangle strip、无 vertex buffer，gl_VertexIndex 生成本地
+  quad；filter push constant stage 扩为 VERTEX|FRAGMENT，vkCmdPushConstants
+  同时指定两阶段。
+- 测试：material_mirror.vert（v_uv 水平镜像）+ material_sample.frag；source
+  layer 左红右蓝，材质输出像素左右翻转（32,64 蓝、96,64 红），证明自定义顶点
+  经管线执行；既有 material layers/paint/nested 测试保持。
+- 文档、决策 B-366、Core ABI 快照更新；全量 dev 54/54。
+- 未做：vertex buffer/顶点属性输入、UBO/动态 uniform、材质缓存/重建。
+
 ## 2026-12-17 Notepad 数值动作接入（Round 49）
 
 - Notepad action handler 增加 set_value：解析 args.value，按 shadow 面板 slider

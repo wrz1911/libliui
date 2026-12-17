@@ -74,7 +74,9 @@ add_shaders(libliui_canvas_core_offscreen_test
     tests/shaders/material_swap.frag
     tests/shaders/material_extra.frag
     tests/shaders/material_texture.frag
-    tests/shaders/material_uniform.frag)
+    tests/shaders/material_uniform.frag
+    tests/shaders/material_mirror.vert
+    tests/shaders/material_sample.frag)
 add_test(NAME core.canvas_core_offscreen
     COMMAND libliui_canvas_core_offscreen_test)
 set_tests_properties(core.canvas_core_offscreen PROPERTIES TIMEOUT 30)
