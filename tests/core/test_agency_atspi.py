@@ -100,11 +100,24 @@ def main() -> int:
 
         window = app.get_child_at_index(0)
         button = window.get_child_at_index(0) if window is not None else None
-        if (window is None or button is None or
+        slider = window.get_child_at_index(1) if window is not None else None
+        if (window is None or button is None or slider is None or
                 window.get_name() != "Fixture Window" or
                 button.get_name() != "OK Button" or
-                button.get_role_name() != "button"):
+                button.get_role_name() != "button" or
+                slider.get_name() != "Amount Slider" or
+                slider.get_role_name() != "slider"):
             print("unexpected AT-SPI tree", file=sys.stderr)
+            return 1
+        if (slider.get_description() != "Adjust the amount" or
+                slider.get_help_text() != "Use arrow keys" or
+                not slider.is_value() or
+                abs(slider.get_current_value() - 25.0) > 0.001 or
+                abs(slider.get_minimum_value() - 0.0) > 0.001 or
+                abs(slider.get_maximum_value() - 100.0) > 0.001 or
+                not slider.get_state_set().contains(Atspi.StateType.ACTIVE)):
+            print("unexpected AT-SPI value/description mapping",
+                  file=sys.stderr)
             return 1
 
         if not button.do_action(0):

@@ -46,6 +46,24 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 World 无障碍语义扩展（Round 29）
+
+- Agency World `Node` 新增 `focus_visible`、`active`、`has_numeric`、
+  `numeric_value/min/max/increment`、`help_text`；快照 JSON 增加
+  `state.focus_visible/state.active`、条件性 `numeric` 和 `help_text`。
+- 公共 C ABI 追加 `LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE/ACTIVE/HAS_NUMERIC` 与
+  `libliui_agency_node_desc` 的 help_text/numeric 字段；`set_node` 允许旧
+  struct_size（以 help_text 偏移为下限），只有 HAS_NUMERIC 要求完整数值字段；
+  非有限/倒置的数值范围被拒绝。
+- Agency→AT-SPI 兼容投影映射 focus_visible（兼容旧快照缺字段时的
+  focused 回退）、active、numeric、help_text；扩展 fixture/Python 测试，真实
+  AT-SPI 总线验证 slider 的 Description/HelpText/Value/active。
+- C++ 内部测试与 C ABI 测试覆盖字段、旧尺寸兼容与非法数值拒绝；Agency
+  头文件快照更新；全量 dev 46/46 通过；真实 AT-SPI 集成 `agency.atspi` 覆盖
+  slider Description/HelpText/Value/active。
+- 下一步：UI a11y 节点→World 适配（稳定 key、parent、actions/回写），然后
+  可把现有 AT-SPI 桥逐步切到同一 World 源。
+
 ## 2026-12-17 扩展 UI 快速元素（Round 28）
 
 - C++ 一行式重载新增 `draw_badge`、`draw_avatar`、`draw_chip`、`draw_link`、

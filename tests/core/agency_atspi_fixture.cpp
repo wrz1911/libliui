@@ -15,6 +15,30 @@ namespace {
         return LIBLIUI_RESULT_OK;
     }
 
+    void set_slider(libliui_agency_world *world) {
+        libliui_agency_node_desc slider{};
+        slider.struct_size = sizeof(slider);
+        slider.id = "amount";
+        slider.parent = "root";
+        slider.role = "slider";
+        slider.name = "Amount Slider";
+        slider.description = "Adjust the amount";
+        slider.help_text = "Use arrow keys";
+        slider.bounds[0] = 10.0;
+        slider.bounds[1] = 70.0;
+        slider.bounds[2] = 200.0;
+        slider.bounds[3] = 24.0;
+        slider.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                       LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE |
+                       LIBLIUI_AGENCY_NODE_ACTIVE |
+                       LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
+        slider.numeric_value = 25.0;
+        slider.numeric_min = 0.0;
+        slider.numeric_max = 100.0;
+        slider.numeric_increment = 5.0;
+        libliui_agency_world_set_node(world, &slider);
+    }
+
     void set_button(libliui_agency_world *world, const char *name) {
         const char *actions[] = {"click"};
         libliui_agency_node_desc button{};
@@ -61,6 +85,7 @@ int main(int argc, char **argv) {
     root.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
     libliui_agency_world_set_node(world, &root);
     set_button(world, "OK Button");
+    set_slider(world);
 
     libliui_agency_atspi_desc adapter_desc{};
     adapter_desc.struct_size = sizeof(adapter_desc);

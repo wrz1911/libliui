@@ -18,6 +18,10 @@
 - 已实现：节点稳定 ID、快照、命令描述、动作/输入/命令 handler、虚拟时间
   暂停/步进、Profile 能力差异、订阅事件通知、JSON-RPC 请求/响应、
   `session_handle_json`、`session_serve_stdio`、单客户端 `session_serve_unix`。
+- World 节点已带无障碍语义：`focus_visible`、`active`、`numeric`
+  (value/min/max/increment)、`help_text`；C ABI 追加字段且旧
+  `struct_size` 仍可读；Agency→AT-SPI 投影测试覆盖 slider
+  Description/HelpText/Value/active；
 - 授权：`libliui_agency_grant` 与 `session_create_with_grant`；
   `session.hello` 只能协商 grant 允许的 Profile，方法按 capability 门禁。
 - 已加入验证：`agency.c_abi`、`agency.stdio`、`agency.unix`、

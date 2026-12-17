@@ -68,6 +68,25 @@ int main() {
     check(world.set_node(editor), "editor node is added");
     check(!world.set_node(editor), "an identical node update is a no-op");
 
+    Node slider;
+    slider.id = "amount";
+    slider.parent = "root";
+    slider.role = "slider";
+    slider.name = "Amount";
+    slider.description = "Adjust the amount";
+    slider.bounds = {20.0, 90.0, 200.0, 24.0};
+    slider.focusable = true;
+    slider.focus_visible = true;
+    slider.active = true;
+    slider.has_numeric = true;
+    slider.numeric_value = 25.0;
+    slider.numeric_min = 0.0;
+    slider.numeric_max = 100.0;
+    slider.numeric_increment = 5.0;
+    slider.help_text = "Use arrow keys";
+    slider.actions = {"focus"};
+    check(world.set_node(slider), "slider accessibility node is added");
+
     Command save;
     save.name = "save";
     save.description = "Save the document";
@@ -167,6 +186,18 @@ int main() {
               snapshot_editor->contains("children") &&
               snapshot_editor->value("name", std::string()) == "Editor",
           "snapshot returns stable node semantics and children");
+    const Json *snapshot_slider = find_node(snapshot["result"], slider.id);
+    check(snapshot_slider != nullptr &&
+              snapshot_slider->contains("numeric") &&
+              (*snapshot_slider)["numeric"].value("value", 0.0) == 25.0 &&
+              (*snapshot_slider)["numeric"].value("min", 0.0) == 0.0 &&
+              (*snapshot_slider)["numeric"].value("max", 0.0) == 100.0 &&
+              (*snapshot_slider)["numeric"].value("increment", 0.0) == 5.0 &&
+              snapshot_slider->value("help_text", std::string()) ==
+                  "Use arrow keys" &&
+              (*snapshot_slider)["state"].value("focus_visible", false) &&
+              (*snapshot_slider)["state"].value("active", false),
+          "snapshot carries numeric, help text, focus-visible and active semantics");
     const Json *snapshot_root = find_node(snapshot["result"], root.id);
     check(snapshot_root != nullptr && snapshot_root->contains("children") &&
               snapshot_root->value("role", std::string()) == "window",

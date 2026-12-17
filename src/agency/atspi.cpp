@@ -138,6 +138,11 @@ struct NodeData {
     std::uint32_t flags = 0;
     std::uint32_t caret = 0;
     std::uint32_t anchor = 0;
+    double numeric_value = 0.0;
+    double numeric_min = 0.0;
+    double numeric_max = 1.0;
+    double numeric_increment = 0.01;
+    std::string help_text;
     std::vector<std::string> actions;
 };
 
@@ -356,8 +361,15 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
                 ? node["state"]
                 : Json::object();
         if (bool_field(state, "focused")) {
-            out.flags |= LIBLIUI_UI_A11Y_FLAG_FOCUSED |
-                         LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE;
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_FOCUSED;
+        }
+        if (bool_field(state, "focus_visible") ||
+            (!state.contains("focus_visible") &&
+             bool_field(state, "focused"))) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE;
+        }
+        if (bool_field(state, "active")) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_ACTIVE;
         }
         if (bool_field(state, "disabled")) {
             out.flags |= LIBLIUI_UI_A11Y_FLAG_DISABLED;
@@ -371,6 +383,24 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
         if (bool_field(state, "selected")) {
             out.flags |= LIBLIUI_UI_A11Y_FLAG_SELECTED;
         }
+        const auto numeric_json = node.find("numeric");
+        if (numeric_json != node.end() && numeric_json->is_object()) {
+            const double value = number_field(*numeric_json, "value", 0.0);
+            const double minimum = number_field(*numeric_json, "min", 0.0);
+            const double maximum = number_field(*numeric_json, "max", 1.0);
+            const double increment =
+                number_field(*numeric_json, "increment", 0.01);
+            if (std::isfinite(value) && std::isfinite(minimum) &&
+                std::isfinite(maximum) && std::isfinite(increment) &&
+                minimum <= maximum && increment >= 0.0) {
+                out.flags |= LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC;
+                out.numeric_value = value;
+                out.numeric_min = minimum;
+                out.numeric_max = maximum;
+                out.numeric_increment = increment;
+            }
+        }
+        out.help_text = string_field(node, "help_text");
         const auto text = node.find("text");
         if (text != node.end() && text->is_object()) {
             out.flags |= LIBLIUI_UI_A11Y_FLAG_HAS_TEXT;
@@ -408,6 +438,13 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
         out.description_length = clamp_length(node.description.size());
         out.rect = node.rect;
         out.flags = node.flags;
+        out.numeric_value = node.numeric_value;
+        out.numeric_min = node.numeric_min;
+        out.numeric_max = node.numeric_max;
+        out.numeric_increment = node.numeric_increment;
+        out.help_text =
+            node.help_text.empty() ? nullptr : node.help_text.c_str();
+        out.help_text_length = clamp_length(node.help_text.size());
         out.text_caret = node.caret;
         out.text_anchor = node.anchor;
         public_nodes.push_back(out);

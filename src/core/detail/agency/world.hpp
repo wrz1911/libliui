@@ -29,14 +29,22 @@ namespace libliui::agency {
         std::string value;
         std::array<double, 4> bounds{};
         bool focused = false;
+        bool focus_visible = false;
         bool disabled = false;
         bool focusable = false;
         bool checked = false;
         bool selected = false;
+        bool active = false;
+        bool has_numeric = false;
+        double numeric_value = 0.0;
+        double numeric_min = 0.0;
+        double numeric_max = 1.0;
+        double numeric_increment = 0.01;
         bool has_text = false;
         bool editable = false;
         std::uint64_t caret = 0;
         std::uint64_t anchor = 0;
+        std::string help_text;
         std::vector<std::string> actions;
         Json extensions = Json::object();
 

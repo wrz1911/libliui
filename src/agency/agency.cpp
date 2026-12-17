@@ -1,6 +1,7 @@
 #include "libliui/agency/agency.h"
 
 #include <cerrno>
+#include <cstddef>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -299,8 +300,9 @@ libliui_result libliui_agency_world_set_node(
     if (world == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (desc == nullptr ||
-        desc->struct_size < sizeof(libliui_agency_node_desc) ||
+    constexpr std::size_t kNodeBaseSize =
+        offsetof(libliui_agency_node_desc, help_text);
+    if (desc == nullptr || desc->struct_size < kNodeBaseSize ||
         desc->id == nullptr || desc->id[0] == '\0') {
         world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
                     "node desc and id are required");
@@ -332,6 +334,40 @@ libliui_result libliui_agency_world_set_node(
         node.editable = (desc->flags & LIBLIUI_AGENCY_NODE_EDITABLE) != 0;
         node.caret = desc->caret;
         node.anchor = desc->anchor;
+        node.focus_visible =
+            (desc->flags & LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE) != 0;
+        node.active = (desc->flags & LIBLIUI_AGENCY_NODE_ACTIVE) != 0;
+        if (desc->struct_size >=
+            offsetof(libliui_agency_node_desc, help_text) +
+                sizeof(desc->help_text)) {
+            node.help_text = or_empty(desc->help_text);
+        }
+        node.has_numeric =
+            (desc->flags & LIBLIUI_AGENCY_NODE_HAS_NUMERIC) != 0;
+        if (node.has_numeric) {
+            constexpr std::size_t kNumericEnd =
+                offsetof(libliui_agency_node_desc, numeric_increment) +
+                sizeof(desc->numeric_increment);
+            if (desc->struct_size < kNumericEnd) {
+                world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                            "numeric node fields require a full descriptor");
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            node.numeric_value = desc->numeric_value;
+            node.numeric_min = desc->numeric_min;
+            node.numeric_max = desc->numeric_max;
+            node.numeric_increment = desc->numeric_increment;
+            if (!std::isfinite(node.numeric_value) ||
+                !std::isfinite(node.numeric_min) ||
+                !std::isfinite(node.numeric_max) ||
+                !std::isfinite(node.numeric_increment) ||
+                node.numeric_min > node.numeric_max ||
+                node.numeric_increment < 0.0) {
+                world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                            "invalid numeric node semantics");
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
         node.actions.reserve(desc->action_count);
         for (std::uint32_t i = 0; i < desc->action_count; ++i) {
             if (desc->actions[i] == nullptr ||

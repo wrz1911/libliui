@@ -26,10 +26,21 @@ namespace libliui::agency {
         out["bounds"] = Json::array({node.bounds[0], node.bounds[1],
                                      node.bounds[2], node.bounds[3]});
         out["state"] = Json{{"focused", node.focused},
+                            {"focus_visible", node.focus_visible},
                             {"disabled", node.disabled},
                             {"focusable", node.focusable},
                             {"checked", node.checked},
-                            {"selected", node.selected}};
+                            {"selected", node.selected},
+                            {"active", node.active}};
+        if (node.has_numeric) {
+            out["numeric"] = Json{{"value", node.numeric_value},
+                                  {"min", node.numeric_min},
+                                  {"max", node.numeric_max},
+                                  {"increment", node.numeric_increment}};
+        }
+        if (!node.help_text.empty()) {
+            out["help_text"] = node.help_text;
+        }
         out["actions"] = node.actions;
         if (node.has_text) {
             out["text"] = Json{{"caret", node.caret},

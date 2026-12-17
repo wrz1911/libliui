@@ -46,7 +46,10 @@ typedef enum libliui_agency_node_flag {
     LIBLIUI_AGENCY_NODE_CHECKED = 1u << 3,
     LIBLIUI_AGENCY_NODE_SELECTED = 1u << 4,
     LIBLIUI_AGENCY_NODE_HAS_TEXT = 1u << 5,
-    LIBLIUI_AGENCY_NODE_EDITABLE = 1u << 6
+    LIBLIUI_AGENCY_NODE_EDITABLE = 1u << 6,
+    LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE = 1u << 7,
+    LIBLIUI_AGENCY_NODE_ACTIVE = 1u << 8,
+    LIBLIUI_AGENCY_NODE_HAS_NUMERIC = 1u << 9
 } libliui_agency_node_flag;
 
 typedef struct libliui_agency_world_desc {
@@ -70,6 +73,17 @@ typedef struct libliui_agency_node_desc {
     uint32_t action_count;
     uint64_t caret;
     uint64_t anchor;
+    /*
+     * Appended accessibility fields. Descriptors from older callers may end
+     * after anchor; set struct_size to the size the caller knows and the
+     * remaining fields are treated as absent. HAS_NUMERIC requires the
+     * numeric fields to be present.
+     */
+    const char *help_text;
+    double numeric_value;
+    double numeric_min;
+    double numeric_max;
+    double numeric_increment;
 } libliui_agency_node_desc;
 
 typedef struct libliui_agency_command_desc {

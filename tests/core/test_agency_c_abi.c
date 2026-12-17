@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -108,6 +109,42 @@ int main(void) {
     CHECK(libliui_agency_world_set_node(world, &editor) == LIBLIUI_RESULT_OK);
     CHECK(libliui_agency_world_seq(world) >= 2);
 
+    libliui_agency_node_desc slider = {0};
+    slider.struct_size = (uint32_t)sizeof(slider);
+    slider.id = "amount";
+    slider.parent = "root";
+    slider.role = "slider";
+    slider.name = "Amount";
+    slider.description = "Adjust the amount";
+    slider.bounds[2] = 200.0;
+    slider.bounds[3] = 24.0;
+    slider.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                   LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE |
+                   LIBLIUI_AGENCY_NODE_ACTIVE |
+                   LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
+    slider.numeric_value = 25.0;
+    slider.numeric_min = 0.0;
+    slider.numeric_max = 100.0;
+    slider.numeric_increment = 5.0;
+    slider.help_text = "Use arrow keys";
+    CHECK(libliui_agency_world_set_node(world, &slider) == LIBLIUI_RESULT_OK);
+
+    libliui_agency_node_desc legacy = {0};
+    legacy.struct_size =
+        (uint32_t)offsetof(libliui_agency_node_desc, help_text);
+    legacy.id = "legacy";
+    legacy.parent = "root";
+    legacy.role = "label";
+    legacy.name = "Legacy descriptor";
+    CHECK(libliui_agency_world_set_node(world, &legacy) == LIBLIUI_RESULT_OK);
+
+    libliui_agency_node_desc bad_numeric = slider;
+    bad_numeric.id = "bad-numeric";
+    bad_numeric.numeric_min = 20.0;
+    bad_numeric.numeric_max = 10.0;
+    CHECK(libliui_agency_world_set_node(world, &bad_numeric) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
+
     libliui_agency_command_desc save = {0};
     save.struct_size = (uint32_t)sizeof(save);
     save.name = "save";
@@ -134,6 +171,10 @@ int main(void) {
     if (snapshot != NULL) {
         CHECK(strstr(snapshot, "\"editor\"") != NULL);
         CHECK(strstr(snapshot, "\"children\"") != NULL);
+        CHECK(strstr(snapshot, "\"help_text\":\"Use arrow keys\"") != NULL);
+        CHECK(strstr(snapshot, "\"numeric\":") != NULL);
+        CHECK(strstr(snapshot, "\"focus_visible\":true") != NULL);
+        CHECK(strstr(snapshot, "\"active\":true") != NULL);
         libliui_agency_string_free(snapshot);
     }
     char *describe = NULL;
