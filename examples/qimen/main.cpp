@@ -168,6 +168,7 @@ struct AppState {
         toolbar,
         time,
         board,
+        mingli,
         splitter,
         history,
     };
@@ -201,6 +202,8 @@ struct AppState {
     FramePump *pump = nullptr;
     bool show_mingli_dayun = false;
     float mingli_scroll = 0.0f;
+    std::size_t mingli_focus_row = 1;
+    std::size_t mingli_focus_col = 0;
     int mingli_dayun = -1;
     int mingli_year = -1;
     int mingli_month = -1;
@@ -761,6 +764,9 @@ void move_selected_palace(AppState &state, int delta_row, int delta_column) {
 
 void cycle_focus(AppState &state, bool reverse) {
     const bool has_history = state.show_history;
+    const bool has_mingli =
+        state.show_mingli_dayun && state.chart &&
+        state.chart->pan_type == qimen::PanType::MingLi;
     if (state.focus == AppState::FocusTarget::toolbar) {
         if (!reverse) {
             if (state.toolbar_focus + 1 < int(toolbar_rects.size())) {
@@ -771,8 +777,11 @@ void cycle_focus(AppState &state, bool reverse) {
         } else if (state.toolbar_focus > 0) {
             --state.toolbar_focus;
         } else {
-            state.focus = has_history ? AppState::FocusTarget::history
-                                      : AppState::FocusTarget::splitter;
+            state.focus = has_history
+                              ? AppState::FocusTarget::history
+                              : (has_mingli
+                                     ? AppState::FocusTarget::mingli
+                                     : AppState::FocusTarget::splitter);
         }
     } else if (state.focus == AppState::FocusTarget::time) {
         state.focus = reverse ? AppState::FocusTarget::toolbar
@@ -782,9 +791,23 @@ void cycle_focus(AppState &state, bool reverse) {
         }
     } else if (state.focus == AppState::FocusTarget::board) {
         if (!reverse) {
-            state.focus = AppState::FocusTarget::splitter;
+            if (has_mingli) {
+                state.focus = AppState::FocusTarget::mingli;
+                state.mingli_focus_row =
+                    std::max<std::size_t>(1, state.mingli_focus_row);
+                state.mingli_focus_col =
+                    std::min<std::size_t>(4, state.mingli_focus_col);
+            } else {
+                state.focus = AppState::FocusTarget::splitter;
+            }
         } else {
             state.focus = AppState::FocusTarget::time;
+        }
+    } else if (state.focus == AppState::FocusTarget::mingli) {
+        if (!reverse) {
+            state.focus = AppState::FocusTarget::splitter;
+        } else {
+            state.focus = AppState::FocusTarget::board;
         }
     } else if (state.focus == AppState::FocusTarget::splitter) {
         if (!reverse) {
@@ -794,13 +817,30 @@ void cycle_focus(AppState &state, bool reverse) {
                 state.toolbar_focus = 0;
             }
         } else {
-            state.focus = AppState::FocusTarget::board;
+            state.focus = has_mingli ? AppState::FocusTarget::mingli
+                                     : AppState::FocusTarget::board;
         }
     } else if (!reverse) {
         state.focus = AppState::FocusTarget::toolbar;
         state.toolbar_focus = 0;
     } else {
         state.focus = AppState::FocusTarget::splitter;
+    }
+}
+
+void activate_mingli_row(AppState &state, std::size_t row) {
+    if (row >= 1 && row <= state.mingli_dayun_count) {
+        state.mingli_dayun = static_cast<int>(row);
+        state.mingli_year = -1;
+        state.mingli_month = -1;
+        state.mingli_day = -1;
+    } else if (row >= state.mingli_year_start &&
+               row - state.mingli_year_start <
+                   state.mingli_year_values.size()) {
+        state.mingli_year =
+            state.mingli_year_values[row - state.mingli_year_start];
+        state.mingli_month = -1;
+        state.mingli_day = -1;
     }
 }
 
@@ -1808,6 +1848,21 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
             hour_height = hour_layout->height;
         }
     }
+    Rect focus_rect{};
+    bool focus_visible = false;
+    if (state.focus == AppState::FocusTarget::mingli &&
+        state.mingli_focus_row < row_count &&
+        state.mingli_focus_col < columns) {
+        const auto cell = libliui::ui::document_table_cell_rect(
+            canvas, table,
+            static_cast<std::uint32_t>(state.mingli_focus_row),
+            static_cast<std::uint32_t>(state.mingli_focus_col));
+        if (cell && cell->hit) {
+            focus_rect =
+                Rect{cell->x, cell->y, cell->width, cell->height};
+            focus_visible = true;
+        }
+    }
     state.mingli_content_height =
         layout->height +
         (has_month ? month_height + 8.0f : 0.0f) +
@@ -1815,11 +1870,19 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
         (has_hour ? hour_height + 8.0f : 0.0f);
     const auto content = [&table, &month_table, &has_month, month_height,
                           &day_table, &has_day, day_height, &hour_table,
-                          &has_hour, hour_height,
+                          &has_hour, hour_height, focus_rect,
+                          focus_visible,
                           layout](libliui::ui::Canvas &content_canvas,
                                   Rect content_rect) {
         (void)libliui::ui::draw_document_table(content_canvas, content_rect,
                                                table);
+        if (focus_visible) {
+            (void)content_canvas.stroke(
+                Rect{content_rect.x + focus_rect.x,
+                     content_rect.y + focus_rect.y,
+                     focus_rect.width, focus_rect.height},
+                0.0f, 2.0f, ThemeColor::accent);
+        }
         if (has_month) {
             (void)libliui::ui::draw_document_table(
                 content_canvas,
@@ -3471,6 +3534,40 @@ int main(int argc, char **argv) {
                         move_selected_palace(state, -1, 0);
                     } else if (event.keysym == XKB_KEY_Down) {
                         move_selected_palace(state, 1, 0);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.focus == AppState::FocusTarget::mingli) {
+                    const std::size_t rows =
+                        state.mingli_row_rects.empty()
+                            ? 1
+                            : state.mingli_row_rects.size();
+                    if (event.keysym == XKB_KEY_Up) {
+                        state.mingli_focus_row =
+                            std::max<std::size_t>(
+                                1, state.mingli_focus_row) - 1;
+                        state.mingli_focus_row =
+                            std::max<std::size_t>(
+                                1, state.mingli_focus_row);
+                    } else if (event.keysym == XKB_KEY_Down) {
+                        state.mingli_focus_row = std::min(
+                            rows - 1, state.mingli_focus_row + 1);
+                    } else if (event.keysym == XKB_KEY_Left) {
+                        state.mingli_focus_col =
+                            state.mingli_focus_col == 0
+                                ? 0
+                                : state.mingli_focus_col - 1;
+                    } else if (event.keysym == XKB_KEY_Right) {
+                        state.mingli_focus_col = std::min<std::size_t>(
+                            4, state.mingli_focus_col + 1);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter ||
+                               event.keysym == XKB_KEY_space) {
+                        activate_mingli_row(state,
+                                            state.mingli_focus_row);
                     }
                     if (window) {
                         (void)window->request_frame();

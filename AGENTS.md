@@ -1073,6 +1073,9 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：奇门命理表键盘焦点：新增 FocusTarget::mingli；Tab 在板内
+  循环，方向键移动单元格、Enter 激活大运行；绘制 accent 焦点环；
+  KWin panType=6 --mingli-dayun 渲染通过。
 - 2026-12-17：奇门心盘单宫编辑：E 打开编辑器，五个字段（八神/九星/八门/
   天盘干/地盘干）方向键/Tab 切换、左右改值；Enter 应用、F5 以锚点宫
   推算全盘、Esc 取消；新增 `--xinpan-editor` 调试参数；KWin 渲染通过。
