@@ -163,6 +163,7 @@ struct Paint {
     const libliui_core_texture *image = nullptr;
     const libliui_core_image *image_object = nullptr;
     const libliui_core_material *material_object = nullptr;
+    std::uint32_t flags = 0; // low bits: libliui_core_paint_blend
 
     static Paint solid(Color color) {
         Paint paint;
@@ -248,7 +249,7 @@ fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
         paint.y0,
         paint.x1,
         paint.y1,
-        0u,
+        paint.flags,
         paint.radius,
         paint.image,
         paint.image_object,
@@ -291,7 +292,7 @@ stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
         paint.y0,
         paint.x1,
         paint.y1,
-        0u,
+        paint.flags,
         paint.radius,
         paint.image,
         paint.image_object,

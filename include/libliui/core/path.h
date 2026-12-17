@@ -41,6 +41,13 @@ typedef struct libliui_core_stroke_style {
     float miter_limit;
 } libliui_core_stroke_style;
 
+typedef enum libliui_core_paint_blend {
+    LIBLIUI_CORE_PAINT_BLEND_NORMAL = 0,
+    LIBLIUI_CORE_PAINT_BLEND_ADD = 1,
+    LIBLIUI_CORE_PAINT_BLEND_MULTIPLY = 2,
+    LIBLIUI_CORE_PAINT_BLEND_SCREEN = 3
+} libliui_core_paint_blend;
+
 typedef enum libliui_core_paint_kind {
     LIBLIUI_CORE_PAINT_SOLID = 1,
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2,
@@ -54,7 +61,8 @@ typedef enum libliui_core_paint_kind {
  * radial centers/radii are in path-local logical coordinates and are
  * transformed with the current Canvas state. `radius` was appended for radial
  * gradients and `image` for image paint; older callers may pass a smaller
- * struct_size for the features they use.
+ * struct_size for the features they use. flags low bits select the blend mode
+ * (libliui_core_paint_blend); higher bits are reserved.
  */
 typedef struct libliui_core_paint {
     uint32_t struct_size;

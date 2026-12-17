@@ -291,6 +291,32 @@ int main() {
         }
         libliui_core_path_destroy(clip_triangle);
 
+        const auto additive_paint = [&] {
+            auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+            paint.flags = LIBLIUI_CORE_PAINT_BLEND_ADD;
+            return paint;
+        }();
+        const auto additive_paint_image =
+            render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_fill_rect(
+                          &canvas,
+                          libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                          libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                          LIBLIUI_RESULT_OK,
+                      "paint blend background succeeds");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &additive_paint) ==
+                          LIBLIUI_RESULT_OK,
+                      "paint blend fill succeeds");
+            });
+        const auto additive_paint_pixel =
+            pixel_at(additive_paint_image, 64, 64);
+        check(near(additive_paint_pixel.r, 255) &&
+                  near(additive_paint_pixel.g, 0) &&
+                  near(additive_paint_pixel.b, 255) &&
+                  additive_paint_pixel.a >= 250,
+              "paint blend additive composites with destination");
+
         const auto solid = solid_paint(0.25f, 0.5f, 0.75f, 1.0f);
         const auto solid_image = render([&](libliui_core_canvas &canvas) {
             check(libliui_core_canvas_fill_path_paint(&canvas, rect, &solid) ==

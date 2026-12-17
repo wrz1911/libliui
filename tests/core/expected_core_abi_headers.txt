@@ -492,6 +492,11 @@ header libliui/core/material.h
   function libliui_core_material_set_uniform : libliui_result (libliui_core_material *, uint32_t, const float *)
   function libliui_core_material_set_uniform_buffer : libliui_result (libliui_core_material *, const float *, size_t)
 header libliui/core/path.h
+  enum libliui_core_paint_blend underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_PAINT_BLEND_NORMAL = 0
+    LIBLIUI_CORE_PAINT_BLEND_ADD = 1
+    LIBLIUI_CORE_PAINT_BLEND_MULTIPLY = 2
+    LIBLIUI_CORE_PAINT_BLEND_SCREEN = 3
   enum libliui_core_paint_kind underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_SOLID = 1
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2
@@ -531,6 +536,7 @@ header libliui/core/path.h
     field join : uint32_t @byte=12
     field miter_limit : float @byte=16
   typedef libliui_core_paint = struct libliui_core_paint
+  typedef libliui_core_paint_blend = enum libliui_core_paint_blend
   typedef libliui_core_paint_kind = enum libliui_core_paint_kind
   typedef libliui_core_path = struct libliui_core_path
   typedef libliui_core_path_fill_rule = enum libliui_core_path_fill_rule

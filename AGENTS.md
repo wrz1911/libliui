@@ -65,6 +65,15 @@
 - 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
 - 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
 
+## 2026-12-17 Paint blend（Round 58）
+
+- `libliui_core_paint.flags` 低 2 位编码 blend（normal/additive/multiply/screen）；
+  `PaintData` 读取 flags，draw_mask 的各 painter 分支传递 blend；Material Paint
+  创建临时 Layer 时设置对应 layer blend。C++ `Paint` 增加 flags 字段。
+- 离屏测试：红底 + additive 蓝色路径填充 -> 品红；既有 Paint gradient/image/
+  material 测试保持。文档、决策 B-374、Core ABI 头文件快照更新；全量 dev 56/56。
+- 未做：Paint filter、GPU stencil、旧绘制状态变换。
+
 ## 2026-12-17 Layer blend（Round 57）
 
 - Layer C ABI/C++ 新增 `set_blend(NORMAL/ADD/MULTIPLY/SCREEN)`；Prim flags 高位

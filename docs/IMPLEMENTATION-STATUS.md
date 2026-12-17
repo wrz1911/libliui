@@ -91,8 +91,9 @@
   函数仅跟随 alpha/clip；Paint v0 支持 solid、linear-gradient 与
   radial-gradient（Path-local 端点/中心/半径、mask shader 合成、radial 精确
   逆仿射）与 image（复用 `libliui_core_texture`，第二 texture slot）；测试
-  `core.path` 与真实 KWin/Wayland Canvas 测试；Paint filter/blend 与完整
-  Material 仍未完成（Material v0 已支持 Layer 上的自定义 SPIR-V fragment
+  `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 已支持
+  normal/additive/multiply/screen blend，Paint filter 与完整 Material 仍未完成
+  （Material v0 已支持 Layer 上的自定义 SPIR-V fragment
   filter、自定义 4 顶点 triangle-strip 顶点 shader、每材质 256B UBO 与按
   SPIR-V 字节缓存的 pipeline）；Image v0 已实现不可变
   GPU 图像、采样模式与 Paint image_object；

@@ -27,6 +27,7 @@ namespace {
         const libliui_core_texture *image = nullptr;
         const libliui_core_image *image_object = nullptr;
         const libliui_core_material *material = nullptr;
+        std::uint32_t blend = 0;
     };
 
     bool valid_color(libliui_color color) {
@@ -40,6 +41,7 @@ namespace {
         if (paint == nullptr || paint->struct_size < kPaintBaseSize) {
             return false;
         }
+        out.blend = paint->flags & 3u;
         switch (paint->kind) {
             case LIBLIUI_CORE_PAINT_SOLID:
                 if (!valid_color(paint->color)) {
@@ -218,7 +220,7 @@ namespace {
                 static_cast<float>(center.x), static_cast<float>(center.y),
                 paint.radius, static_cast<float>(inv_xx),
                 static_cast<float>(inv_xy), static_cast<float>(inv_yx),
-                static_cast<float>(inv_yy));
+                static_cast<float>(inv_yy), paint.blend);
         } else if (paint.image_object != nullptr || paint.image != nullptr) {
             const libliui::gfx::TextureId image_id =
                 paint.image_object != nullptr ? paint.image_object->id
@@ -248,7 +250,8 @@ namespace {
                 paint.y0, paint.x1, paint.y1,
                 static_cast<float>(origin.x), static_cast<float>(origin.y),
                 static_cast<float>(inv_xx), static_cast<float>(inv_xy),
-                static_cast<float>(inv_yx), static_cast<float>(inv_yy));
+                static_cast<float>(inv_yx), static_cast<float>(inv_yy),
+                paint.blend);
         } else if (paint.gradient) {
             const libliui::geom::Point from = canvas->transform.apply(
                 libliui::geom::Point{paint.x0, paint.y0});
@@ -257,18 +260,20 @@ namespace {
             canvas->painter->mask_gradient(
                 rect, mask.texture, start, end,
                 static_cast<float>(from.x), static_cast<float>(from.y),
-                static_cast<float>(to.x), static_cast<float>(to.y));
+                static_cast<float>(to.x), static_cast<float>(to.y),
+                paint.blend);
         } else {
             canvas->painter->image(rect, mask.texture, 0.0f, start,
                                    {0.0f, 0.0f, 1.0f, 1.0f}, false, 0.0f,
-                                   true);
+                                   true, paint.blend);
         }
         return true;
     }
 
     libliui_result fill_material_impl(libliui_core_canvas *canvas,
                                       const libliui_core_path *path,
-                                      const libliui_core_material *material) {
+                                      const libliui_core_material *material,
+                                      std::uint32_t blend) {
         if (!canvas_ready(canvas) || material == nullptr) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
@@ -284,6 +289,10 @@ namespace {
         result = libliui_core_layer_set_mask(layer, path);
         if (result == LIBLIUI_RESULT_OK) {
             result = libliui_core_layer_set_material(layer, material);
+        }
+        if (result == LIBLIUI_RESULT_OK && blend != 0) {
+            result = libliui_core_layer_set_blend(
+                layer, static_cast<libliui_core_layer_blend>(blend));
         }
         if (result == LIBLIUI_RESULT_OK) {
             result = libliui_core_canvas_begin_layer(canvas, layer);
@@ -311,7 +320,8 @@ namespace {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         if (paint.material != nullptr) {
-            return fill_material_impl(canvas, path, paint.material);
+            return fill_material_impl(canvas, path, paint.material,
+                                      paint.blend);
         }
         try {
             const auto mask = canvas->path_masks->get(
@@ -351,7 +361,8 @@ namespace {
                 libliui_core_path outline;
                 outline.path = libliui::geom::build_stroke_outline(
                     path->path, style, tolerance);
-                return fill_material_impl(canvas, &outline, paint.material);
+                return fill_material_impl(canvas, &outline, paint.material,
+                                          paint.blend);
             } catch (const std::bad_alloc &) {
                 return LIBLIUI_RESULT_OUT_OF_MEMORY;
             } catch (...) {

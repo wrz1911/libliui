@@ -75,7 +75,8 @@
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
   params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样，
   uniform0 vec4 可独立着色，Material Paint 可填充与描边路径，自定义顶点
-  shader 可镜像 uv，UBO 可着色，Layer additive/multiply/screen 混合）的像素；
+  shader 可镜像 uv，UBO 可着色，Layer additive/multiply/screen 与 Paint
+  additive 混合）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
