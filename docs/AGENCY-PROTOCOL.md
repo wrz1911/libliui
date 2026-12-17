@@ -32,6 +32,10 @@
   alpha、层/clip 深度和语义对象进入同一 World；对象可携带内建
   `libliui_core_text`，自动发布测量后的 text 节点；对象动作由宿主 World action
   handler 调用 `libliui_canvas_agency_dispatch_action*` 校验并回写；
+- Time 接入：Agent 的 `time.control` pause/step/resume/set_rate 驱动 World 时间；
+  Notepad 与 UI preview 在 16ms UI 线程 poll 中按真实墙钟推进 World 时间，并用
+  World 时间作为 `Ui::begin` 的时间源；paused 时帧时钟冻结，step/resume 触发
+  重绘；公共 `libliui_agency_world_is_paused` / `world_rate` 供宿主投影；
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端 serve）、`agency.server_poll`（同一测试用 poll 步进）、
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`、`ui_agency.notepad`
@@ -120,8 +124,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   text_area 选区，以及打开“格式”→“阴影...”后设置 slider 数值（无 Wayland 时
   该测试 SKIP）；
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
-  text_area 选区与整段文本替换；CTest `ui_agency.preview` 验证 `set_value`、
-  `set_text_selection` 与 `set_text`；无 Wayland 时 SKIP；
+  text_area 选区与整段文本替换、World time pause/step/resume；CTest
+  `ui_agency.preview` 验证 `set_value`、`set_text_selection`、`set_text` 与
+  time.control；无 Wayland 时 SKIP；
 - 奇门原生切片支持 `--agency SOCKET`：将既有 a11y 节点同步到共享 World，
   Agent 可观察盘面/控件并用 `set_value` 调整“主分栏”；Agent 线程通过
   `Application::post` 回到 UI 线程执行 `server_poll` 与 `atspi_process`；

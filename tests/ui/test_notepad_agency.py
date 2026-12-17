@@ -100,7 +100,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui Notepad":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "time"]:
                 print(f"unexpected grant capabilities: {hello}", file=sys.stderr)
                 return 1
 

@@ -188,6 +188,12 @@ LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_set_rate(libliui_agency_world *world, double rate);
 LIBLIUI_AGENCY_API double
 libliui_agency_world_time(const libliui_agency_world *world);
+
+/* Read-only time state for hosts that project World time into their frame loop. */
+LIBLIUI_AGENCY_API int
+libliui_agency_world_is_paused(const libliui_agency_world *world);
+LIBLIUI_AGENCY_API double
+libliui_agency_world_rate(const libliui_agency_world *world);
 LIBLIUI_AGENCY_API uint64_t
 libliui_agency_world_seq(const libliui_agency_world *world);
 

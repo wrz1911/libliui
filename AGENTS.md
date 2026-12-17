@@ -90,6 +90,18 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 World Time 接入真实 UI（新目标 Round 9）
+
+- Agency 新增 `libliui_agency_world_is_paused` / `world_rate`；Notepad 与 UI
+  preview 引入 `frame_world`，Ui 时间源改为 World time（无 World 时退回墙钟）；
+  16ms poll 用 `world_advance` 推进时间，并在 pause/time 变化后 schedule_render；
+  Agent grant 增加 `TIME` 能力。
+- 测试：UI preview Agent 调用 time.control pause，World time 冻结；step 250ms
+  精确推进；resume 后时间继续增长；Notepad/UI preview 的 hello capabilities
+  更新为 `observe/act/time`；既有 UI/Canvas/Agency 测试保持。
+- 文档、决策 B-389；dev/Agency ABI 快照更新；dev 59/59，Qimen 3/3。
+- 未做：World 作为 UI 唯一真源；Qimen 时间接入；replay；设备丢失重建。
+
 ## 2026-12-17 UI focus 进入 World（新目标 Round 8）
 
 - `libliui_ui_agency_desc` 末尾追加 `flags`；新增

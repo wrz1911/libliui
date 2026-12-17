@@ -77,7 +77,7 @@ def main() -> int:
                 "--agency",
                 socket_path,
                 "--quit-after-ms",
-                "5000",
+                "8000",
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -94,7 +94,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui UI preview":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "time"]:
                 print(f"unexpected grant capabilities: {hello}", file=sys.stderr)
                 return 1
 
@@ -220,6 +220,45 @@ def main() -> int:
             if replaced_text.get("value") != "Agent text":
                 print(f"text area set_text did not replace value: "
                       f"{replaced_text}", file=sys.stderr)
+                return 1
+
+            # World time drives the Ui clock through the 16ms host poll.
+            pause_response = agent.call(
+                "time.control", {"action": "pause"}
+            )
+            if pause_response["result"].get("paused") is not True:
+                print(f"time.control pause failed: {pause_response}",
+                      file=sys.stderr)
+                return 1
+            paused_time = pause_response["result"]["time"]
+            time.sleep(0.15)
+            paused_snapshot = agent.call("observe.snapshot")["result"]
+            if paused_snapshot.get("time") != paused_time:
+                print(f"World time advanced while paused: "
+                      f"{paused_time} -> {paused_snapshot.get('time')}",
+                      file=sys.stderr)
+                return 1
+            step_response = agent.call(
+                "time.control", {"action": "step", "ms": 250}
+            )
+            stepped_time = step_response["result"]["time"]
+            if abs(stepped_time - paused_time - 250.0) > 0.01:
+                print(f"time.control step did not advance by 250ms: "
+                      f"{paused_time} -> {stepped_time}", file=sys.stderr)
+                return 1
+            stepped_snapshot = agent.call("observe.snapshot")["result"]
+            if stepped_snapshot.get("time") != stepped_time:
+                print(f"World time did not stay stable after step: "
+                      f"{stepped_time} -> {stepped_snapshot.get('time')}",
+                      file=sys.stderr)
+                return 1
+            agent.call("time.control", {"action": "resume"})
+            time.sleep(0.2)
+            resumed_snapshot = agent.call("observe.snapshot")["result"]
+            if resumed_snapshot.get("time", 0.0) <= stepped_time:
+                print(f"World time did not advance after resume: "
+                      f"{stepped_time} -> {resumed_snapshot.get('time')}",
+                      file=sys.stderr)
                 return 1
 
             agent.close()

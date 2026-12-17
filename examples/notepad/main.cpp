@@ -363,7 +363,12 @@ int main(int argc, char **argv) {
         const Theme dark_base = Theme::dark_theme();
         const Theme light_base = Theme::light();
         const auto epoch = std::chrono::steady_clock::now();
+        libliui_agency_world *frame_world = nullptr;
+        auto world_clock_last = epoch;
         const auto now_seconds = [&] {
+            if (frame_world != nullptr) {
+                return libliui_agency_world_time(frame_world) / 1000.0;
+            }
             return std::chrono::duration<double>(
                        std::chrono::steady_clock::now() - epoch)
                 .count();
@@ -1256,6 +1261,7 @@ int main(int argc, char **argv) {
             world_desc.app_version = "0.1";
             libliui_agency_world_create(&world_desc, &runtime->world);
             if (runtime->world != nullptr) {
+                frame_world = runtime->world;
                 libliui_ui_agency_desc bridge_desc{};
                 bridge_desc.struct_size =
                     static_cast<std::uint32_t>(sizeof(bridge_desc));
@@ -1292,7 +1298,8 @@ int main(int argc, char **argv) {
                     grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
                     grant.capabilities =
                         LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                        LIBLIUI_AGENCY_CAPABILITY_ACT;
+                        LIBLIUI_AGENCY_CAPABILITY_ACT |
+                        LIBLIUI_AGENCY_CAPABILITY_TIME;
                     libliui_agency_server_desc server_desc{};
                     server_desc.struct_size =
                         static_cast<std::uint32_t>(sizeof(server_desc));
@@ -1314,11 +1321,36 @@ int main(int argc, char **argv) {
                         if (!agency) {
                             return;
                         }
+                        const auto poll_now = std::chrono::steady_clock::now();
+                        const double elapsed_ms =
+                            std::chrono::duration<double, std::milli>(
+                                poll_now - world_clock_last)
+                                .count();
+                        world_clock_last = poll_now;
+                        if (agency->world != nullptr) {
+                            (void)libliui_agency_world_advance(
+                                agency->world, elapsed_ms);
+                        }
+                        const double time_before =
+                            agency->world != nullptr
+                                ? libliui_agency_world_time(agency->world)
+                                : 0.0;
+                        const int paused_before =
+                            agency->world != nullptr
+                                ? libliui_agency_world_is_paused(agency->world)
+                                : 0;
                         if (agency->server != nullptr) {
                             (void)libliui_agency_server_poll(agency->server, 0);
                         }
                         if (agency->atspi != nullptr) {
                             libliui_agency_atspi_process(agency->atspi);
+                        }
+                        if (agency->world != nullptr &&
+                            (libliui_agency_world_time(agency->world) !=
+                                 time_before ||
+                             libliui_agency_world_is_paused(agency->world) !=
+                                 paused_before)) {
+                            schedule_render();
                         }
                         loop.after(std::chrono::milliseconds(16), poll_agency);
                     };

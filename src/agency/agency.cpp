@@ -1114,6 +1114,14 @@ double libliui_agency_world_time(const libliui_agency_world *world) {
     return world == nullptr ? 0.0 : world->model.time_ms();
 }
 
+int libliui_agency_world_is_paused(const libliui_agency_world *world) {
+    return world != nullptr && world->model.paused() ? 1 : 0;
+}
+
+double libliui_agency_world_rate(const libliui_agency_world *world) {
+    return world == nullptr ? 0.0 : world->model.rate();
+}
+
 std::uint64_t libliui_agency_world_seq(const libliui_agency_world *world) {
     return world == nullptr ? 0 : world->model.seq();
 }
