@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -27,6 +28,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "agent.hpp"
+#include "deepseek_account.hpp"
 #include "session_recall.hpp"
 #include "session_store.hpp"
 #include "libliui/agency/agency.h"
@@ -101,13 +103,72 @@ Rect input_panel_rect() {
 Rect input_field_rect() {
     const Rect panel = input_panel_rect();
     return Rect{panel.x + 16.0f, panel.y + 16.0f,
-                panel.width - 16.0f - 16.0f - 88.0f, 40.0f};
+                panel.width - 16.0f - 16.0f - 88.0f - 8.0f -
+                    180.0f - 8.0f,
+                40.0f};
 }
 
 Rect send_button_rect() {
     const Rect panel = input_panel_rect();
     return Rect{panel.x + panel.width - 100.0f, panel.y + 16.0f, 84.0f,
                 40.0f};
+}
+
+constexpr std::array<std::string_view, 2> kDeepSeekModels{
+    "deepseek-flash", "deepseek-v4-pro"};
+constexpr std::array<std::string_view, 4> kReasoningEfforts{
+    "none", "low", "high", "max"};
+constexpr std::array<std::string_view, 4> kReasoningLabels{
+    "关闭", "低", "高", "最大"};
+
+Rect model_settings_button_rect() {
+    const Rect panel = input_panel_rect();
+    return Rect{panel.x + panel.width - 100.0f - 8.0f - 180.0f,
+                panel.y + 16.0f, 180.0f, 40.0f};
+}
+
+Rect model_menu_rect() {
+    const Rect panel = input_panel_rect();
+    const Rect button = model_settings_button_rect();
+    const float width = 280.0f;
+    const float x = std::clamp(
+        button.x - 100.0f, panel.x, panel.x + panel.width - width);
+    return Rect{x, panel.y - 294.0f, width, 286.0f};
+}
+
+Rect model_menu_model_row_rect(int index) {
+    const Rect menu = model_menu_rect();
+    return Rect{menu.x + 8.0f, menu.y + 40.0f + index * 34.0f,
+                menu.width - 16.0f, 30.0f};
+}
+
+Rect model_menu_effort_row_rect(int index) {
+    const Rect menu = model_menu_rect();
+    return Rect{menu.x + 8.0f, menu.y + 134.0f + index * 34.0f,
+                menu.width - 16.0f, 30.0f};
+}
+
+Rect sidebar_settings_rect() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + 14.0f, sidebar.y + sidebar.height - 52.0f,
+                sidebar.width - 28.0f, 34.0f};
+}
+
+Rect account_panel_rect() {
+    return Rect{(window_width - 540.0f) * 0.5f,
+                (window_height - 320.0f) * 0.5f, 540.0f, 320.0f};
+}
+
+Rect account_action_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + panel.height - 68.0f,
+                210.0f, 40.0f};
+}
+
+Rect account_close_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + panel.width - 124.0f,
+                panel.y + panel.height - 68.0f, 100.0f, 40.0f};
 }
 
 Rect sidebar_new_chat_rect() {
@@ -185,6 +246,15 @@ std::string trim_copy(std::string_view text) {
         --end;
     }
     return std::string(text.substr(begin, end - begin));
+}
+
+std::string truncate_text(std::string_view text, std::size_t limit) {
+    if (text.size() <= limit) {
+        return std::string(text);
+    }
+    std::string result(text.substr(0, limit));
+    result += "…";
+    return result;
 }
 
 std::string base64_encode_main(std::string_view input) {
@@ -679,8 +749,30 @@ public:
     libliui::core::Window *window = nullptr;
     std::unique_ptr<jing::Agent> agent;
     std::unique_ptr<jing::SessionStore> session_store;
+    std::shared_ptr<jing::DeepSeekAccount> account;
+    std::string default_model = "deepseek-flash";
+    std::string default_reasoning_effort = "high";
     std::string status;
     unsigned frame_count = 0;
+
+    void apply_session_settings() {
+        if (!agent || !session_store) {
+            return;
+        }
+        const std::string model = session_store->model_setting().empty()
+                                      ? default_model
+                                      : session_store->model_setting();
+        const std::string effort =
+            session_store->reasoning_effort_setting().empty()
+                ? default_reasoning_effort
+                : session_store->reasoning_effort_setting();
+        agent->set_model(model);
+        agent->set_reasoning_effort(effort);
+    }
+
+    void notify_account_changed() {
+        wake_ui();
+    }
 
     void set_input_text(std::string text) {
         input_ = std::move(text);
@@ -719,6 +811,10 @@ public:
         if (worker_.joinable()) {
             worker_.join();
         }
+        if (account_thread_.joinable()) {
+            account_thread_.request_stop();
+            account_thread_.join();
+        }
         persist_agent_history();
         clear_published_messages();
         if (!session_store->create_new()) {
@@ -727,6 +823,8 @@ public:
             return false;
         }
         (void)agent->set_history(nlohmann::json::array());
+        apply_session_settings();
+        model_menu_open_ = false;
         input_.clear();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
@@ -756,6 +854,8 @@ public:
             return false;
         }
         (void)agent->set_history(session_store->agent_history());
+        apply_session_settings();
+        model_menu_open_ = false;
         clear_published_messages();
         input_.clear();
         approval_command_.reset();
@@ -998,6 +1098,7 @@ public:
             worker_.join();
         }
         input_.clear();
+        model_menu_open_ = false;
         busy_ = true;
         status = "景正在思考…";
         append_entry(Entry::Channel::conversation, Entry::Kind::user,
@@ -1055,6 +1156,216 @@ public:
         }
     }
 
+    void start_account_login() {
+        if (!account || account_busy_.load()) {
+            return;
+        }
+        if (account_thread_.joinable()) {
+            account_thread_.join();
+        }
+        account_busy_.store(true);
+        {
+            std::lock_guard lock(account_state_mutex_);
+            account_error_.clear();
+        }
+        status = "等待浏览器完成 DeepSeek 登录…";
+        request_frame();
+        auto account_ptr = account;
+        account_thread_ = std::jthread(
+            [this, account_ptr](std::stop_token stop) {
+                std::string error;
+                bool ok = false;
+                try {
+                    ok = account_ptr->login(stop, error);
+                } catch (const std::exception &exception) {
+                    error = exception.what();
+                } catch (...) {
+                    error = "DeepSeek 登录发生未知错误";
+                }
+                if (!ok && error.empty()) {
+                    error = "DeepSeek 登录失败";
+                }
+                {
+                    std::lock_guard lock(account_state_mutex_);
+                    account_error_ = ok ? std::string{} : error;
+                }
+                account_busy_.store(false);
+                notify_account_changed();
+            });
+    }
+
+    void start_account_logout() {
+        if (!account || account_busy_.load()) {
+            return;
+        }
+        if (account_thread_.joinable()) {
+            account_thread_.join();
+        }
+        account_busy_.store(true);
+        {
+            std::lock_guard lock(account_state_mutex_);
+            account_error_.clear();
+        }
+        status = "正在退出 DeepSeek 账号…";
+        request_frame();
+        auto account_ptr = account;
+        account_thread_ = std::jthread(
+            [this, account_ptr](std::stop_token) {
+                std::string error;
+                try {
+                    (void)account_ptr->logout(error);
+                } catch (const std::exception &exception) {
+                    error = exception.what();
+                } catch (...) {
+                    error = "DeepSeek 退出发生未知错误";
+                }
+                {
+                    std::lock_guard lock(account_state_mutex_);
+                    account_error_ = error;
+                }
+                account_busy_.store(false);
+                notify_account_changed();
+            });
+    }
+
+    void select_model_settings(std::string model, std::string effort) {
+        if (busy_ || !agent || !session_store) {
+            return;
+        }
+        if (!session_store->set_model_settings(model, effort)) {
+            status = "无法保存模型设置";
+            request_frame();
+            return;
+        }
+        agent->set_model(model);
+        agent->set_reasoning_effort(effort);
+        model_menu_open_ = false;
+        status = "模型已切换为 " + model + " · 思考 " + effort;
+        request_frame();
+    }
+
+    std::string reasoning_label(std::string_view effort) const {
+        for (std::size_t index = 0;
+             index < kReasoningEfforts.size(); ++index) {
+            if (kReasoningEfforts[index] == effort) {
+                return std::string(kReasoningLabels[index]);
+            }
+        }
+        return std::string(effort);
+    }
+
+    void draw_model_menu(libliui::ui::Canvas &canvas) {
+        const Rect menu = model_menu_rect();
+        (void)canvas.fill(menu, 12.0f, ThemeColor::elevated);
+        (void)canvas.stroke(menu, 12.0f, 1.0f, ThemeColor::border);
+        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 25.0f, "模型",
+                               TextRole::label, ThemeColor::text_dim);
+        const std::string current_model =
+            agent ? agent->model() : default_model;
+        for (std::size_t index = 0; index < kDeepSeekModels.size();
+             ++index) {
+            const Rect row = model_menu_model_row_rect(
+                static_cast<int>(index));
+            const bool selected = current_model == kDeepSeekModels[index];
+            if (selected) {
+                (void)canvas.fill(row, 8.0f, ThemeColor::surface);
+            }
+            (void)canvas.draw_text(
+                row.x + 10.0f, row.y + 20.0f,
+                std::string(kDeepSeekModels[index]), TextRole::body,
+                selected ? ThemeColor::accent : ThemeColor::text);
+        }
+        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 121.0f,
+                               "思考强度", TextRole::label,
+                               ThemeColor::text_dim);
+        const std::string current_effort =
+            agent ? agent->reasoning_effort()
+                  : default_reasoning_effort;
+        for (std::size_t index = 0; index < kReasoningEfforts.size();
+             ++index) {
+            const Rect row = model_menu_effort_row_rect(
+                static_cast<int>(index));
+            const bool selected =
+                current_effort == kReasoningEfforts[index];
+            if (selected) {
+                (void)canvas.fill(row, 8.0f, ThemeColor::surface);
+            }
+            (void)canvas.draw_text(
+                row.x + 10.0f, row.y + 20.0f,
+                std::string(kReasoningLabels[index]) + " (" +
+                    std::string(kReasoningEfforts[index]) + ")",
+                TextRole::body,
+                selected ? ThemeColor::accent : ThemeColor::text);
+        }
+    }
+
+    void draw_account_panel(libliui::ui::Canvas &canvas) {
+        const Rect panel = account_panel_rect();
+        const auto size = canvas.base().size();
+        if (size) {
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+        }
+        (void)canvas.fill(panel, 20.0f, ThemeColor::elevated);
+        (void)canvas.stroke(panel, 20.0f, 1.0f, ThemeColor::border);
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 42.0f,
+                               "账号管理", TextRole::title,
+                               ThemeColor::text);
+        const bool logged_in = account && account->logged_in();
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 88.0f,
+                               "DeepSeek 账号", TextRole::label,
+                               ThemeColor::text_dim);
+        std::string status = logged_in ? "已连接" : "尚未连接";
+        if (logged_in) {
+            const std::string name = account->name();
+            const std::string contact = account->contact();
+            if (!name.empty()) {
+                status += " · " + name;
+            }
+            if (!contact.empty()) {
+                status += " · " + contact;
+            }
+        }
+        if (account_busy_.load()) {
+            status = "正在处理 DeepSeek 账号…";
+        }
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 116.0f,
+                               status, TextRole::body, ThemeColor::text);
+        (void)canvas.draw_text(
+            panel.x + 24.0f, panel.y + 148.0f,
+            "登录使用 DeepSeek 公开账号登录；模型请求将优先使用账号凭据。",
+            TextRole::caption, ThemeColor::text_dim);
+        std::string error;
+        {
+            std::lock_guard lock(account_state_mutex_);
+            error = account_error_;
+        }
+        if (!error.empty()) {
+            (void)canvas.draw_text(panel.x + 24.0f, panel.y + 176.0f,
+                                   truncate_text(error, 90),
+                                   TextRole::caption,
+                                   ThemeColor::danger);
+        }
+        libliui::ui::ButtonDesc action;
+        action.label = logged_in ? "退出登录" : "连接 DeepSeek 账号";
+        action.kind = logged_in
+                          ? libliui::ui::ButtonKind::secondary
+                          : libliui::ui::ButtonKind::primary;
+        action.height = 40.0f;
+        if (account_busy_.load()) {
+            action.state = libliui::ui::ButtonState::disabled;
+        }
+        (void)libliui::ui::draw_button(canvas, account_action_rect(),
+                                       action);
+        libliui::ui::ButtonDesc close;
+        close.label = "关闭";
+        close.kind = libliui::ui::ButtonKind::secondary;
+        close.height = 40.0f;
+        (void)libliui::ui::draw_button(canvas, account_close_rect(),
+                                       close);
+    }
+
     void handle_pointer(const PointerEvent &event) {
         if (approval_command_) {
             if (event.type == PointerEventType::press &&
@@ -1064,6 +1375,71 @@ public:
                 } else if (contains(approval_deny_rect(), event.x,
                                     event.y)) {
                     resolve_approval(false);
+                }
+            }
+            return;
+        }
+        if (account_panel_open_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                if (contains(account_close_rect(), event.x, event.y)) {
+                    account_panel_open_ = false;
+                } else if (contains(account_action_rect(), event.x,
+                                    event.y) &&
+                           !account_busy_.load() && account) {
+                    if (account->logged_in()) {
+                        start_account_logout();
+                    } else {
+                        start_account_login();
+                    }
+                } else if (!contains(account_panel_rect(), event.x,
+                                     event.y)) {
+                    account_panel_open_ = false;
+                }
+                request_frame();
+            }
+            return;
+        }
+        if (model_menu_open_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                const std::string current_model =
+                    agent ? agent->model() : default_model;
+                const std::string current_effort =
+                    agent ? agent->reasoning_effort()
+                          : default_reasoning_effort;
+                bool selected = false;
+                for (std::size_t index = 0;
+                     index < kDeepSeekModels.size(); ++index) {
+                    if (contains(
+                            model_menu_model_row_rect(
+                                static_cast<int>(index)),
+                            event.x, event.y)) {
+                        select_model_settings(
+                            std::string(kDeepSeekModels[index]),
+                            current_effort);
+                        selected = true;
+                        break;
+                    }
+                }
+                if (!selected) {
+                    for (std::size_t index = 0;
+                         index < kReasoningEfforts.size(); ++index) {
+                        if (contains(
+                                model_menu_effort_row_rect(
+                                    static_cast<int>(index)),
+                                event.x, event.y)) {
+                            select_model_settings(
+                                current_model,
+                                std::string(kReasoningEfforts[index]));
+                            selected = true;
+                            break;
+                        }
+                    }
+                }
+                if (!selected) {
+                    model_menu_open_ = false;
+                    request_frame();
                 }
             }
             return;
@@ -1082,6 +1458,12 @@ public:
         }
         if (event.type != PointerEventType::press ||
             event.button != PointerButton::left) {
+            return;
+        }
+        if (contains(sidebar_settings_rect(), event.x, event.y)) {
+            account_panel_open_ = true;
+            model_menu_open_ = false;
+            request_frame();
             return;
         }
         if (contains(sidebar_new_chat_rect(), event.x, event.y)) {
@@ -1117,6 +1499,13 @@ public:
             send_wish();
             return;
         }
+        if (contains(model_settings_button_rect(), event.x, event.y)) {
+            if (!busy_) {
+                model_menu_open_ = !model_menu_open_;
+                request_frame();
+            }
+            return;
+        }
         if (contains(input_field_rect(), event.x, event.y)) {
             set_input_focus(true);
             return;
@@ -1136,6 +1525,16 @@ public:
             } else if (event.keysym == XKB_KEY_Escape) {
                 resolve_approval(false);
             }
+            return;
+        }
+        if (account_panel_open_ && event.keysym == XKB_KEY_Escape) {
+            account_panel_open_ = false;
+            request_frame();
+            return;
+        }
+        if (model_menu_open_ && event.keysym == XKB_KEY_Escape) {
+            model_menu_open_ = false;
+            request_frame();
             return;
         }
         if (event.keysym == XKB_KEY_Return ||
@@ -1286,10 +1685,12 @@ public:
                                    "还没有会话", TextRole::caption,
                                    ThemeColor::text_dim);
         }
-        (void)canvas.draw_text(sidebar.x + 18.0f,
-                               sidebar.y + sidebar.height - 20.0f,
-                               "会话记录保存在本机", TextRole::caption,
-                               ThemeColor::text_dim);
+        libliui::ui::ButtonDesc settings_button;
+        settings_button.label = "设置";
+        settings_button.kind = libliui::ui::ButtonKind::secondary;
+        settings_button.height = 34.0f;
+        (void)libliui::ui::draw_button(canvas, sidebar_settings_rect(),
+                                       settings_button);
 
         const std::string title =
             session_store ? session_store->current_title() : "新对话";
@@ -1339,6 +1740,21 @@ public:
         field.height = 40.0f;
         (void)libliui::ui::draw_text_field(canvas, input_field_rect(),
                                             field);
+        libliui::ui::ButtonDesc model_button;
+        const std::string model_name =
+            agent ? agent->model() : default_model;
+        const std::string effort_name =
+            agent ? agent->reasoning_effort()
+                  : default_reasoning_effort;
+        const std::string model_button_label =
+            model_name + " · " + reasoning_label(effort_name);
+        model_button.label = model_button_label;
+        model_button.kind = libliui::ui::ButtonKind::secondary;
+        model_button.state = busy_ ? libliui::ui::ButtonState::disabled
+                                   : libliui::ui::ButtonState::none;
+        model_button.height = 40.0f;
+        (void)libliui::ui::draw_button(canvas, model_settings_button_rect(),
+                                       model_button);
         libliui::ui::ButtonDesc send;
         send.label = busy_ ? "思考中" : "发送";
         send.kind = libliui::ui::ButtonKind::primary;
@@ -1427,6 +1843,12 @@ public:
                 dialog.x + 24.0f, dialog.y + dialog.height - 18.0f,
                 "Enter 允许执行 · Esc 拒绝", TextRole::caption,
                 ThemeColor::text_dim);
+        }
+        if (model_menu_open_ && !account_panel_open_) {
+            draw_model_menu(canvas);
+        }
+        if (account_panel_open_) {
+            draw_account_panel(canvas);
         }
     }
 
@@ -2069,6 +2491,12 @@ private:
     std::optional<std::string> approval_command_;
     std::thread worker_;
     std::jthread agency_pump_;
+    std::jthread account_thread_;
+    std::atomic_bool account_busy_{false};
+    std::mutex account_state_mutex_;
+    std::string account_error_;
+    bool model_menu_open_ = false;
+    bool account_panel_open_ = false;
 
     libliui_agency_host *host_ = nullptr;
     libliui_agency_world *world_ = nullptr;
@@ -2226,6 +2654,9 @@ int main(int argc, char **argv) {
     }
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
+    app.account = jing::DeepSeekAccount::open(session_root());
+    app.default_model = settings.model;
+    app.default_reasoning_effort = settings.reasoning_effort;
     settings.search_sessions =
         [&app](std::string_view query, std::string_view session_id,
                std::size_t limit) -> std::string {
@@ -2257,10 +2688,12 @@ int main(int argc, char **argv) {
         return jing::artifact_read_json(*app.session_store, artifact_id,
                                         offset, max_bytes);
     };
-    app.status = "模型 " + settings.model +
-                 (settings.api_key.empty()
-                      ? " · 未配置 JING_API_KEY"
-                      : " · 待命");
+    app.status =
+        "模型 " + settings.model +
+        (app.account && app.account->logged_in()
+             ? " · DeepSeek 账号"
+             : (settings.api_key.empty() ? " · 未配置账号/API key"
+                                         : " · API key"));
     jing::ShellRunner shell_runner;
     if (!unix_socket.empty()) {
         shell_runner =
@@ -2422,12 +2855,17 @@ int main(int argc, char **argv) {
     }
     app.agent = std::make_unique<jing::Agent>(
         settings,
-        [settings, &app](const nlohmann::json &request)
+        [settings, &app, account = app.account](
+            const nlohmann::json &request)
             -> std::expected<nlohmann::json, std::string> {
             if (app.shutting_down()) {
                 return std::unexpected(std::string("已取消"));
             }
-            return jing::perform_openai(settings, request);
+            jing::AgentSettings current = settings;
+            if (account) {
+                current.account_token = account->token();
+            }
+            return jing::perform_openai(current, request);
         },
         [&app](std::string_view command) {
             return app.request_approval(command);
@@ -2437,6 +2875,7 @@ int main(int argc, char **argv) {
         },
         std::move(shell_runner));
     (void)app.agent->set_history(app.session_store->agent_history());
+    app.apply_session_settings();
 
     std::optional<libliui::core::Window> window;
     libliui::core::Window::Callbacks callbacks{

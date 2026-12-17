@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
+#include <ctime>
 #include <exception>
 #include <filesystem>
 #include <fcntl.h>
@@ -1148,14 +1149,33 @@ bool is_ok_status(std::uint32_t status) {
     return status >= 200 && status < 300;
 }
 
+std::string timezone_offset_seconds() {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    if (::localtime_r(&now, &local) == nullptr) {
+        return "0";
+    }
+    return std::to_string(local.tm_gmtoff);
+}
+
+bool valid_header_value(std::string_view value) {
+    for (const char character : value) {
+        if (character == '\r' || character == '\n' ||
+            static_cast<unsigned char>(character) < 0x20) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 std::expected<nlohmann::json, std::string>
 perform_openai(const AgentSettings &settings,
                const nlohmann::json &request) {
-    if (settings.api_key.empty()) {
+    if (settings.api_key.empty() && settings.account_token.empty()) {
         return std::unexpected(
-            "未配置模型 API key：请设置 JING_API_KEY 或 "
+            "未配置模型凭据：请连接 DeepSeek 账号或设置 JING_API_KEY / "
             "DEEPSEEK_API_KEY");
     }
     if (settings.endpoint.empty() || settings.model.empty()) {
@@ -1172,9 +1192,33 @@ perform_openai(const AgentSettings &settings,
     http.method = "POST";
     http.url = settings.endpoint;
     http.headers = "Content-Type: application/json\r\n";
-    http.headers += "Authorization: Bearer ";
-    http.headers += settings.api_key;
-    http.headers += "\r\n";
+    http.headers +=
+        "User-Agent: Mozilla/5.0 (X11; Linux x86_64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 "
+        "Safari/537.36\r\n";
+    if (!settings.account_token.empty()) {
+        if (!valid_header_value(settings.account_token) ||
+            !valid_header_value(settings.account_client_version)) {
+            return std::unexpected("账号凭据包含非法请求头字符");
+        }
+        http.headers += "x-dsh-auth-token: ";
+        http.headers += settings.account_token;
+        http.headers += "\r\nx-client-platform: desktop-linux\r\n";
+        http.headers += "x-client-version: ";
+        http.headers += settings.account_client_version;
+        http.headers += "\r\nx-client-bundle-id: \r\n";
+        http.headers += "x-client-locale: zh_CN\r\n";
+        http.headers += "x-client-timezone-offset: ";
+        http.headers += timezone_offset_seconds();
+        http.headers += "\r\n";
+    } else {
+        if (!valid_header_value(settings.api_key)) {
+            return std::unexpected("API key 包含非法请求头字符");
+        }
+        http.headers += "Authorization: Bearer ";
+        http.headers += settings.api_key;
+        http.headers += "\r\n";
+    }
     http.body = std::move(body);
     http.timeout_ms = settings.http_timeout_ms;
     http.follow_redirects = false;
@@ -3048,6 +3092,9 @@ bool Agent::run_turn_impl(std::string_view wish) {
             {"tool_choice", "auto"},
             {"stream", false},
         };
+        if (!settings_.reasoning_effort.empty()) {
+            request["reasoning_effort"] = settings_.reasoning_effort;
+        }
         auto response = model_(request);
         if (!response) {
             emit(AgentEventKind::error, "景",

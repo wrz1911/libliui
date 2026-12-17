@@ -229,6 +229,11 @@ int main() {
                                    "line " + std::to_string(index)),
                       "append window test entry");
             }
+            check(store.set_model_settings("deepseek-v4-pro", "max"),
+                  "save per-session model settings");
+            check(store.model_setting() == "deepseek-v4-pro" &&
+                      store.reasoning_effort_setting() == "max",
+                  "per-session model settings are readable");
             check(store.switch_to(id, 5),
                   "switch with a five-entry window");
             check(store.entries().size() == 5,
@@ -242,6 +247,9 @@ int main() {
                   "summary keeps the full event count");
             check(store.has_older_entries(),
                   "tail window reports older entries");
+            check(store.model_setting() == "deepseek-v4-pro" &&
+                      store.reasoning_effort_setting() == "max",
+                  "per-session model settings survive reload");
             check(store.load_previous_entries(3) == 3,
                   "load previous entries page");
             check(store.entries().size() == 8 &&

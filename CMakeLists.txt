@@ -1864,6 +1864,7 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing
         examples/jing/main.cpp
         examples/jing/agent.cpp
+        examples/jing/deepseek_account.cpp
         examples/jing/session_recall.cpp
         examples/jing/session_store.cpp
         examples/jing/storage_capabilities.cpp

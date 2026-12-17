@@ -92,6 +92,7 @@ nlohmann::json assistant_tool_response(std::string id, std::string name,
 int main() {
     jing::AgentSettings settings;
     settings.model = "fake-model";
+    settings.reasoning_effort = "max";
     settings.system_prompt = "native test";
     settings.api_key = "test-only";
 
@@ -110,6 +111,8 @@ int main() {
                   "request uses provided system prompt");
         }
         check(request.contains("tools"), "request contains tool schema");
+        check(request.value("reasoning_effort", "") == "max",
+              "request carries reasoning_effort");
         if (calls == 1) {
             check(tool_content(request).empty(),
                   "first model request has no tool result");
@@ -623,7 +626,7 @@ int main() {
         const auto result =
             jing::perform_openai(missing_key, nlohmann::json::object());
         check(!result.has_value() &&
-                  result.error().find("API key") != std::string::npos,
+                  result.error().find("凭据") != std::string::npos,
               "missing API key is reported before a network request");
     }
 

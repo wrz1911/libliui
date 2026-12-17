@@ -80,6 +80,9 @@
   - unixd 已新增 `shell.start`/`poll`/`input`/`signal`/`stop` 持久作业协议
     （普通管道 stdin/信号），ServiceClient/景远端 ShellRunner 已接入；
     `tty: true` 使用服务端 POSIX PTY，远端 `shell_tty` 已接入。
+  - DeepSeek 账号登录通过 browser OAuth/PKCE（`platform.deepseek.com/auth-api/v0/dsh/*`）
+    保存 token；模型请求优先用 `x-dsh-auth-token`，否则回退 API key。
+    账号面板在左栏“设置”；发送钮左侧管理当前会话的模型/思考强度。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

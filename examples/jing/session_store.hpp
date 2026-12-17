@@ -139,6 +139,14 @@ public:
                  std::size_t limit = 50) const;
     [[nodiscard]] bool has_older_entries() const;
     std::size_t load_previous_entries(std::size_t limit = 500);
+    [[nodiscard]] const std::string &model_setting() const noexcept {
+        return model_;
+    }
+    [[nodiscard]] const std::string &reasoning_effort_setting() const noexcept {
+        return reasoning_effort_;
+    }
+    bool set_model_settings(std::string model,
+                            std::string reasoning_effort);
 
     [[nodiscard]] std::expected<ArtifactInfo, std::string>
     put_artifact(std::string_view data,
@@ -168,6 +176,8 @@ private:
     std::int64_t updated_at_ = 0;
     std::uint64_t next_entry_id_ = 1;
     std::size_t current_entry_count_ = 0;
+    std::string model_;
+    std::string reasoning_effort_;
 };
 
 } // namespace jing

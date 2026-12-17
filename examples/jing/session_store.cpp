@@ -334,7 +334,9 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       created_at_(other.created_at_),
       updated_at_(other.updated_at_),
       next_entry_id_(other.next_entry_id_),
-      current_entry_count_(other.current_entry_count_) {}
+      current_entry_count_(other.current_entry_count_),
+      model_(std::move(other.model_)),
+      reasoning_effort_(std::move(other.reasoning_effort_)) {}
 
 SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
     if (this != &other) {
@@ -353,6 +355,8 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         updated_at_ = other.updated_at_;
         next_entry_id_ = other.next_entry_id_;
         current_entry_count_ = other.current_entry_count_;
+        model_ = std::move(other.model_);
+        reasoning_effort_ = std::move(other.reasoning_effort_);
     }
     return *this;
 }
@@ -391,6 +395,11 @@ bool SessionStore::ensure_schema() {
         CREATE TABLE IF NOT EXISTS session_state(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             history TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS session_settings(
+            session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+            model TEXT NOT NULL,
+            reasoning_effort TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS artifacts(
             id TEXT PRIMARY KEY,
@@ -487,6 +496,8 @@ bool SessionStore::create_new() {
     entries_.clear();
     history_ = nlohmann::json::array();
     current_entry_count_ = 0;
+    model_.clear();
+    reasoning_effort_.clear();
     next_entry_id_ = 1;
     Statement statement(
         db_,
@@ -583,6 +594,21 @@ bool SessionStore::load_current(std::string_view id,
             }
         }
     }
+    model_.clear();
+    reasoning_effort_.clear();
+    {
+        Statement settings(
+            db_,
+            "SELECT model, reasoning_effort FROM session_settings "
+            "WHERE session_id = ?");
+        if (settings) {
+            settings.bind_text(1, id);
+            if (settings.step_row()) {
+                model_ = column_text(settings.get(), 0);
+                reasoning_effort_ = column_text(settings.get(), 1);
+            }
+        }
+    }
     current_id_ = std::string(id);
     current_title_ = title;
     created_at_ = created;
@@ -597,6 +623,37 @@ bool SessionStore::load_current(std::string_view id,
 bool SessionStore::switch_to(std::string_view id,
                              std::size_t entry_window) {
     return load_current(id, entry_window);
+}
+
+bool SessionStore::set_model_settings(std::string model,
+                                      std::string reasoning_effort) {
+    if (db_ == nullptr || current_id_.empty() ||
+        model.empty() || reasoning_effort.empty()) {
+        return false;
+    }
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_settings(session_id, model, reasoning_effort) "
+            "VALUES(?, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET "
+            "model = excluded.model, "
+            "reasoning_effort = excluded.reasoning_effort");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_text(2, model);
+        statement.bind_text(3, reasoning_effort);
+        if (!statement.step_done()) {
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
+    model_ = std::move(model);
+    reasoning_effort_ = std::move(reasoning_effort);
+    return true;
 }
 
 std::expected<ArtifactInfo, std::string>

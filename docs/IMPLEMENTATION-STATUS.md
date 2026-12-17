@@ -427,6 +427,12 @@
 - 景的会话检索：Agent 工具 `session_search`/`session_read`/`artifact_read`
   和 World 命令 `session.search`/`session.read`/`artifact.read`，复用同一
   SQLite FTS5/artifact 数据；测试 `jing.agent`、`jing.agency`；
+- DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
+  OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
+  优先使用 `x-dsh-auth-token`，否则回退 API key；
+- 当前会话模型/思考强度：发送按钮左侧模型按钮支持
+  `deepseek-flash`/`deepseek-v4-pro` 与 `none`/`low`/`high`/`max`，设置
+  存入 `session_settings` 并随会话切换恢复；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

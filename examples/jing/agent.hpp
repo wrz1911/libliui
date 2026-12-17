@@ -25,7 +25,10 @@ namespace jing {
 
 struct AgentSettings {
     std::string endpoint = "https://api.deepseek.com/chat/completions";
-    std::string model = "deepseek-chat";
+    std::string model = "deepseek-flash";
+    std::string reasoning_effort = "high";
+    std::string account_token;
+    std::string account_client_version = "0.3.0-rc.2";
     std::string api_key;
     std::string system_prompt;
     std::uint32_t shell_timeout_ms = 30000;
@@ -127,6 +130,22 @@ public:
         }
         history_ = history;
         return true;
+    }
+    void set_model(std::string model) {
+        if (!model.empty()) {
+            settings_.model = std::move(model);
+        }
+    }
+    void set_reasoning_effort(std::string effort) {
+        if (!effort.empty()) {
+            settings_.reasoning_effort = std::move(effort);
+        }
+    }
+    [[nodiscard]] const std::string &model() const noexcept {
+        return settings_.model;
+    }
+    [[nodiscard]] const std::string &reasoning_effort() const noexcept {
+        return settings_.reasoning_effort;
     }
 
 private:

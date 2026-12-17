@@ -57,6 +57,7 @@
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY C ABI 仍待后续，景的 `shell_tty` 在 examples 层使用 POSIX PTY；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
+| DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复与 JSONL 迁移 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
@@ -216,11 +217,24 @@ cmake --build --preset jing -j 4
 模型配置：
 
 ```sh
-export JING_API_KEY='...'
-export JING_MODEL=deepseek-chat          # 默认
+export JING_API_KEY='...'              # 可选；已连接 DeepSeek 账号时优先使用账号
+export JING_MODEL=deepseek-flash       # 默认
 export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
 ./build-jing/libliui_jing
 ```
+
+也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
+
+- 左侧栏底部“设置”打开账号管理；
+- “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
+- 登录回调写入本地 `deepseek-account.json`（0600）；
+- 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
+- 退出登录会清除本地 token，仍可回退到 API key。
+
+输入框发送按钮左侧的模型按钮管理**当前会话**的模型与思考强度：
+`deepseek-flash` / `deepseek-v4-pro`，以及 `none` / `low` / `high` / `max`；
+设置保存在会话的 `session_settings` 中，切换会话时自动恢复。新会话默认
+使用 `deepseek-flash` 和 `high`。
 
 外部 Agent 控制：
 
