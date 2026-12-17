@@ -94,8 +94,8 @@
   `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 已支持
   normal/additive/multiply/screen blend，Paint filter 与完整 Material 仍未完成
   （Material v0 已支持 Layer 上的自定义 SPIR-V fragment
-  filter、自定义 4 顶点 triangle-strip 顶点 shader、每材质 256B UBO 与按
-  SPIR-V 字节缓存的 pipeline）；Image v0 已实现不可变
+  filter、自定义 4 顶点 triangle-strip 顶点 shader、共享 dynamic UBO arena
+  （每材质 256B 槽）与按 SPIR-V 字节缓存的 pipeline）；Image v0 已实现不可变
   GPU 图像、采样模式与 Paint image_object；
   Layer v0 已实现 full-content/局部 bounds 离屏组、
   full/局部区域捕获、alpha 合成、路径 alpha mask、blur filter、路径裁剪与嵌套、

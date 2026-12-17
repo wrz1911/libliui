@@ -65,6 +65,17 @@
 - 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
 - 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
 
+## 2026-12-17 Material dynamic UBO offset（Round 59）
+
+- Material UBO 从每材质独立 buffer/descriptor 改为 Renderer 共享 256-slot arena：
+  `VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC` + 单 descriptor set；slot 步长
+  `max(256, minUniformBufferOffsetAlignment)`；Material 记录 `uniform_slot`，
+  material job 以 `slot*stride` 动态绑定。公共 `set_uniform_buffer` API 不变。
+- 测试：两个 material_ubo 材质分别上传 (0.25,0.5,0.75) 与 (0,1,0)，各自 Layer
+  输出像素验证不同 dynamic offset 互不串台；既有 UBO/材质测试通过。
+- 文档、决策 B-375；公开 ABI 无变化；全量 dev 56/56。
+- 未做：设备丢失重建、跨进程 pipeline cache。
+
 ## 2026-12-17 Paint blend（Round 58）
 
 - `libliui_core_paint.flags` 低 2 位编码 blend（normal/additive/multiply/screen）；

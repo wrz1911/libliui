@@ -61,7 +61,8 @@
   前导字段，以及
   同一 push block 偏移 20/24/28 的 `extra0/1/2` 标量、偏移 32..44 的
   `extra_texture0..3` 纹理槽、偏移 48..111 的 4 个 `vec4` uniform 槽；set 1
-  binding 0 为每材质 256 字节 std140 UBO，经
+  binding 0 为共享 UBO arena（每材质 256 字节 std140 槽 + dynamic offset，槽
+  步长按设备 `minUniformBufferOffsetAlignment` 对齐），经
   `libliui_core_material_set_uniform_buffer` 上传，vertex/fragment 均可见；
   相同顶点/片元 SPIR-V 的 Material 共享缓存的 VkPipeline），
   通过 `libliui_core_layer_set_material` 作为 Layer 合成前的 GPU filter；材质
@@ -69,7 +70,7 @@
   `libliui_core_paint.material_object` / C++ `paint_from_material`）在路径填充
   与描边时通过临时 Layer + 路径 mask 施加材质，shader 的 source 是白色路径
   覆盖/描边覆盖；可以在已有 Layer 内使用（临时层成为嵌套 Layer）。已有材质
-  pipeline 缓存；尚无动态 uniform 偏移/数组与设备丢失重建策略；
+  pipeline 缓存与动态 UBO offset；尚无设备丢失重建策略；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
@@ -88,8 +89,8 @@
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收
   `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/
   Material/Text/UI 并捕获真实窗口帧；
-- **尚未实现**：Paint 的 filter/blend；Material 的
-  动态 uniform 偏移/数组与设备丢失重建策略；GPU stencil 填充，以及旧绘制函数的状态
+- **尚未实现**：Paint 的 filter；Material 的设备丢失重建策略；GPU stencil
+  填充，以及旧绘制函数的状态
   变换兼容和与 Agency 的
   对象身份关联。
 

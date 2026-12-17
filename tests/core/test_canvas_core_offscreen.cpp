@@ -906,6 +906,52 @@ int main() {
             check(near(ubo_pixel.r, 64) && near(ubo_pixel.g, 128) &&
                       near(ubo_pixel.b, 191) && ubo_pixel.a >= 240,
                   "material UBO colors the filtered output");
+
+            libliui_core_material *ubo_material2 = nullptr;
+            libliui_core_layer *ubo_layer2 = nullptr;
+            check(libliui_core_material_create(&helper, material_ubo_spv,
+                                               sizeof(material_ubo_spv),
+                                               &ubo_material2) ==
+                          LIBLIUI_RESULT_OK &&
+                      ubo_material2 != nullptr &&
+                      libliui_core_layer_create(&helper, &ubo_layer2) ==
+                          LIBLIUI_RESULT_OK &&
+                      ubo_layer2 != nullptr,
+                  "second material UBO and layer can be created");
+            if (ubo_material2 != nullptr && ubo_layer2 != nullptr) {
+                const float second_color[4] = {0.0f, 1.0f, 0.0f, 1.0f};
+                check(libliui_core_material_set_uniform_buffer(
+                          ubo_material2, second_color, 4) ==
+                          LIBLIUI_RESULT_OK,
+                      "second material uniform buffer can be uploaded");
+                check(libliui_core_layer_set_material(ubo_layer2,
+                                                      ubo_material2) ==
+                          LIBLIUI_RESULT_OK,
+                      "second material UBO can be attached");
+                const auto ubo_image2 =
+                    render([&](libliui_core_canvas &canvas) {
+                        check(libliui_core_canvas_begin_layer(
+                                  &canvas, ubo_layer2) == LIBLIUI_RESULT_OK,
+                              "second material UBO layer can begin");
+                        check(libliui_core_canvas_fill_path_paint(
+                                  &canvas, rect, &solid) ==
+                                  LIBLIUI_RESULT_OK,
+                              "second material UBO source can be drawn");
+                        check(libliui_core_canvas_end_layer(&canvas) ==
+                                  LIBLIUI_RESULT_OK,
+                              "second material UBO layer can end");
+                    });
+                const auto ubo_pixel2 = pixel_at(ubo_image2, 64, 64);
+                check(near(ubo_pixel2.r, 0) && near(ubo_pixel2.g, 255) &&
+                          near(ubo_pixel2.b, 0) && ubo_pixel2.a >= 240,
+                      "second material UBO uses its own dynamic offset");
+            }
+            if (ubo_layer2 != nullptr) {
+                libliui_core_layer_destroy(ubo_layer2);
+            }
+            if (ubo_material2 != nullptr) {
+                libliui_core_material_destroy(ubo_material2);
+            }
         }
         if (ubo_layer != nullptr) {
             libliui_core_layer_destroy(ubo_layer);

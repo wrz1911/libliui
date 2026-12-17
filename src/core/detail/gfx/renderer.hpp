@@ -220,10 +220,7 @@ namespace libliui::gfx {
             std::array<float, 3> extra{1.0f, 1.0f, 1.0f};
             std::array<TextureId, 4> extra_textures{};
             std::array<std::array<float, 4>, 4> uniforms{};
-            VkBuffer uniform_buffer = VK_NULL_HANDLE;
-            VkDeviceMemory uniform_memory = VK_NULL_HANDLE;
-            void *uniform_map = nullptr;
-            VkDescriptorSet uniform_set = VK_NULL_HANDLE;
+            std::uint32_t uniform_slot = ~0u;
         };
         struct Copy {
             TextureId tex;
@@ -289,6 +286,12 @@ namespace libliui::gfx {
         VkDescriptorPool desc_pool_ = VK_NULL_HANDLE;
         VkDescriptorPool material_desc_pool_ = VK_NULL_HANDLE;
         VkDescriptorSet set_ = VK_NULL_HANDLE;
+        VkDescriptorSet material_ubo_set_ = VK_NULL_HANDLE;
+        VkBuffer material_uniform_buffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory material_uniform_memory_ = VK_NULL_HANDLE;
+        void *material_uniform_map_ = nullptr;
+        VkDeviceSize material_uniform_stride_ = 0;
+        std::vector<bool> material_uniform_used_;
         VkPipelineLayout layout_ = VK_NULL_HANDLE;
         VkPipelineLayout filter_layout_ = VK_NULL_HANDLE;
         std::vector<std::unique_ptr<Material>> materials_;
