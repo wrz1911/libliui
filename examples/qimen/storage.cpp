@@ -69,6 +69,23 @@ nlohmann::json options_to_json(const qimen::ChartDataOptions &options) {
         result["customJuYinYang"] = nullptr;
     }
     result["nowYear"] = options.now_year;
+    result["degree"] = options.degree;
+    result["shanxiangVariant"] = options.shanxiang_variant;
+    result["shanxiangYear"] = options.shanxiang_year;
+    result["guiRen"] = options.gui_ren;
+    result["shiKe"] = options.shi_ke;
+    result["ziJu"] = options.zi_ju;
+    result["jinkouJiangMode"] = options.jinkou_jiang_mode;
+    if (options.yong_shen) {
+        result["yongShen"] = *options.yong_shen;
+    } else {
+        result["yongShen"] = nullptr;
+    }
+    if (options.nian_ming) {
+        result["nianMing"] = *options.nian_ming;
+    } else {
+        result["nianMing"] = nullptr;
+    }
     result["gender"] = options.gender;
     if (options.name) {
         result["name"] = *options.name;
@@ -145,6 +162,41 @@ options_from_json(const nlohmann::json &object) {
             object["customJuYinYang"].get<std::string>();
     }
     options.now_year = object.value("nowYear", 2026);
+    options.degree = object.value("degree", options.degree);
+    options.shanxiang_variant =
+        object.value("shanxiangVariant", options.shanxiang_variant);
+    options.shanxiang_year =
+        object.value("shanxiangYear", options.shanxiang_year);
+    options.gui_ren = object.value("guiRen", options.gui_ren);
+    options.shi_ke = object.value("shiKe", options.shi_ke);
+    options.zi_ju = object.value("ziJu", options.zi_ju);
+    options.jinkou_jiang_mode =
+        object.value("jinkouJiangMode", options.jinkou_jiang_mode);
+    if (options.degree < 0 || options.degree > 359 ||
+        options.shanxiang_variant < 0 ||
+        options.shanxiang_variant > 12 ||
+        options.shanxiang_year < 1900 ||
+        options.shanxiang_year > 2200 ||
+        options.jinkou_jiang_mode < 0 ||
+        options.jinkou_jiang_mode > 1) {
+        return std::nullopt;
+    }
+    if (object.contains("yongShen")) {
+        if (object["yongShen"].is_string()) {
+            options.yong_shen =
+                object["yongShen"].get<std::string>();
+        } else {
+            options.yong_shen.reset();
+        }
+    }
+    if (object.contains("nianMing")) {
+        if (object["nianMing"].is_string()) {
+            options.nian_ming =
+                object["nianMing"].get<std::string>();
+        } else {
+            options.nian_ming.reset();
+        }
+    }
     options.gender = object.value("gender", options.gender);
     if (object.contains("name")) {
         if (object["name"].is_string()) {

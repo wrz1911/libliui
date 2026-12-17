@@ -26,6 +26,15 @@ int main() {
     entry.options.mingli_time = qimen::CivilTime{
         .year = 1990, .month = 6, .day = 15, .hour = 8, .minute = 30,
         .second = 0};
+    entry.options.degree = 45;
+    entry.options.shanxiang_variant = 2;
+    entry.options.shanxiang_year = 2027;
+    entry.options.yong_shen = "甲";
+    entry.options.gui_ren = "阳贵";
+    entry.options.shi_ke = "刻家";
+    entry.options.zi_ju = "阴3";
+    entry.options.jinkou_jiang_mode = 0;
+    entry.options.nian_ming = "乙丑";
     qimen::XinPanCell xinpan_cell;
     xinpan_cell.deity = "符";
     xinpan_cell.star = "心";
@@ -49,6 +58,15 @@ int main() {
          loaded[0].options.name == "测试" &&
          loaded[0].options.mingli_time &&
          loaded[0].options.mingli_time->year == 1990 &&
+         loaded[0].options.degree == 45 &&
+         loaded[0].options.shanxiang_variant == 2 &&
+         loaded[0].options.shanxiang_year == 2027 &&
+         loaded[0].options.yong_shen == "甲" &&
+         loaded[0].options.gui_ren == "阳贵" &&
+         loaded[0].options.shi_ke == "刻家" &&
+         loaded[0].options.zi_ju == "阴3" &&
+         loaded[0].options.jinkou_jiang_mode == 0 &&
+         loaded[0].options.nian_ming == "乙丑" &&
          loaded[0].xinpan_fill &&
          loaded[0].xinpan_fill->ju_gong == 3 &&
          loaded[0].xinpan_cells[0] &&
@@ -68,6 +86,8 @@ int main() {
          settings->chart->custom_ju == 3 &&
          settings->chart->custom_ju_yinyang == "阴" &&
          settings->chart->name == "测试" &&
+         settings->chart->degree == 45 &&
+         settings->chart->gui_ren == "阳贵" &&
          settings->chart->mingli_time;
 
     const auto archive_path = directory / "chart.json";
@@ -77,6 +97,7 @@ int main() {
          archive->custom_ju == 3 && archive->custom_ju_yinyang == "阴" &&
          archive->time.year == 2026 &&
          archive->gender == "坤造" && archive->name == "测试" &&
+         archive->degree == 45 && archive->shi_ke == "刻家" &&
          archive->mingli_time;
 
     const qimen_app::StoragePaths migration_paths{
