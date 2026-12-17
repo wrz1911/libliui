@@ -73,6 +73,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   历史面板“删除”或 Delete 键删除选中条目；
   历史面板支持收藏优先/最近优先排序；
   命理盘使用公开 DocumentTable 绘制十神/四柱/藏干/纳音等主表；
+  命理盘“运程”视图使用 DocumentTable + ScrollArea 显示大运/流年；
   山向/穿壬显示盘型摘要（向度/山名/黄泉/年；贵人/用神/年命/三传）；
   H/N/S 分别为打开历史、编辑备注、保存当前历史；
   新历史为空时从旧 `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json`

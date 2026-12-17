@@ -26,11 +26,13 @@
 #include "libliui/ui/document.hpp"
 #include "libliui/ui/document_table.hpp"
 #include "libliui/ui/list.hpp"
+#include "libliui/ui/scroll_area.hpp"
 #include "libliui/ui/splitter.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 
 #include "qimen/engine/chart_data_factory.h"
+#include "qimen/analysis/mingli_view.h"
 #include "storage.hpp"
 
 namespace {
@@ -70,6 +72,7 @@ constexpr Rect note_button{1024.0f, 90.0f, 72.0f, 32.0f};
 constexpr Rect time_picker_rect{720.0f, 24.0f, 372.0f, 40.0f};
 constexpr Rect archive_save_button{500.0f, 24.0f, 80.0f, 32.0f};
 constexpr Rect archive_load_button{588.0f, 24.0f, 80.0f, 32.0f};
+constexpr Rect mingli_dayun_button{668.0f, 24.0f, 52.0f, 32.0f};
 constexpr std::array<Rect, 11> toolbar_rects{
     time_prev_hour, time_next_hour, time_prev_day, time_next_day,
     pan_button,     ju_button,      save_button,     load_button,
@@ -191,6 +194,8 @@ struct AppState {
     std::string note_buffer;
     bool chart_loaded = false;
     FramePump *pump = nullptr;
+    bool show_mingli_dayun = false;
+    float mingli_scroll = 0.0f;
     std::uint32_t time_field = 0;
     std::optional<std::chrono::steady_clock::time_point> animation_start;
     libliui::core::Cursor cursor = libliui::core::Cursor::arrow;
@@ -233,6 +238,9 @@ struct AppState {
 
     bool rebuild() {
         options.pan_type = pan_type();
+        if (options.pan_type != qimen::PanType::MingLi) {
+            show_mingli_dayun = false;
+        }
         const bool custom_ju =
             qimen::pan_type_supports_custom_ju(options.pan_type);
         options.custom_ju =
@@ -797,6 +805,9 @@ void update_cursor(AppState &state,
     libliui::core::Cursor desired = libliui::core::Cursor::arrow;
     if (contains(archive_save_button, event.x, event.y) ||
         contains(archive_load_button, event.x, event.y) ||
+        (state.chart &&
+         state.chart->pan_type == qimen::PanType::MingLi &&
+         contains(mingli_dayun_button, event.x, event.y)) ||
         contains(time_picker_rect, event.x, event.y)) {
         desired = libliui::core::Cursor::pointer;
     } else {
@@ -1095,6 +1106,110 @@ void draw_mingli_table(libliui::ui::Canvas &canvas, const Rect &rect,
         (void)libliui::ui::draw_document_table(
             canvas, Rect{rect.x, y, width, layout->height}, table);
     }
+}
+
+void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
+                       const AppState &state,
+                       const qimen::ChartData &chart) {
+    (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
+    (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
+                           "大运 · 流年（滚轮翻页）", TextRole::heading,
+                           ThemeColor::accent);
+    if (!chart.ming_li) {
+        return;
+    }
+    const qimen::analysis::MingLiViewData view =
+        qimen::analysis::build_mingli_view(
+            chart, -1, -1, -1, -1, state.options.now_year);
+    const std::size_t dayun_count = view.dayun.dayuns.size();
+    const std::size_t year_count = view.dayun.years.size();
+    constexpr std::size_t columns = 5;
+    const std::size_t row_count = 2 + dayun_count + year_count;
+    std::vector<std::string> texts;
+    texts.reserve(row_count * columns);
+    const auto add_row = [&](std::string a, std::string b, std::string c,
+                             std::string d, std::string e) {
+        texts.push_back(std::move(a));
+        texts.push_back(std::move(b));
+        texts.push_back(std::move(c));
+        texts.push_back(std::move(d));
+        texts.push_back(std::move(e));
+    };
+    add_row("类别", "年", "年龄", "干支", "十神/神煞");
+    for (const qimen::DaYunItem &item : view.dayun.dayuns) {
+        add_row("大运", std::to_string(item.start_year), "",
+                item.gan_zhi, item.ten_god);
+    }
+    add_row("流年", "", "", "", "");
+    for (const qimen::analysis::MingLiDayunYear &item :
+         view.dayun.years) {
+        std::string shen_sha;
+        for (const auto &[name, nature] : item.shen_sha) {
+            (void)nature;
+            if (!shen_sha.empty()) {
+                shen_sha += ' ';
+            }
+            shen_sha += name;
+        }
+        add_row("流年", std::to_string(item.year),
+                std::to_string(item.age), item.gan_zhi,
+                std::move(shen_sha));
+    }
+    std::vector<DocumentRun> runs;
+    std::vector<DocumentBlock> blocks;
+    std::vector<DocumentTableCell> cells;
+    std::vector<float> widths;
+    runs.reserve(texts.size());
+    blocks.reserve(texts.size());
+    cells.reserve(texts.size());
+    widths.reserve(columns);
+    for (std::size_t i = 0; i < texts.size(); ++i) {
+        const bool header = i < columns;
+        runs.push_back(text_run(
+            texts[i], header ? TextRole::caption : TextRole::body,
+            header ? ThemeColor::accent : ThemeColor::text));
+        DocumentBlock block;
+        block.runs = std::span<const DocumentRun>(&runs[i], 1);
+        blocks.push_back(block);
+        DocumentTableCell cell;
+        cell.document.blocks =
+            std::span<const DocumentBlock>(&blocks[i], 1);
+        cells.push_back(cell);
+    }
+    const float width = rect.width - 44.0f;
+    const float fixed = 48.0f + 52.0f + 40.0f + 56.0f;
+    widths.push_back(48.0f);
+    widths.push_back(52.0f);
+    widths.push_back(40.0f);
+    widths.push_back(56.0f);
+    widths.push_back(std::max(48.0f, width - fixed));
+    DocumentTableDesc table;
+    table.column_widths = widths;
+    table.cells = cells;
+    table.row_count = static_cast<std::uint32_t>(row_count);
+    table.pad_x = 4.0f;
+    table.pad_y = 3.0f;
+    const auto layout = libliui::ui::measure_document_table(canvas, table);
+    if (!layout) {
+        return;
+    }
+    const auto content = [&table](libliui::ui::Canvas &content_canvas,
+                                  Rect content_rect) {
+        (void)libliui::ui::draw_document_table(content_canvas, content_rect,
+                                               table);
+    };
+    libliui::ui::ScrollAreaDesc scroll;
+    scroll.content_width = width;
+    scroll.content_height = layout->height;
+    scroll.offset_y = state.mingli_scroll;
+    scroll.width = width;
+    scroll.height = std::max(1.0f, rect.height - 86.0f);
+    scroll.content = content;
+    (void)libliui::ui::draw_scroll_area(
+        canvas, Rect{rect.x + 22.0f, rect.y + 64.0f, width,
+                     std::max(1.0f, rect.height - 86.0f)},
+        scroll);
 }
 
 void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
@@ -1502,6 +1617,11 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     };
     header_button(archive_save_button, "存盘");
     header_button(archive_load_button, "读盘");
+    if (state.chart &&
+        state.chart->pan_type == qimen::PanType::MingLi) {
+        header_button(mingli_dayun_button,
+                      state.show_mingli_dayun ? "主表" : "运程");
+    }
     libliui::ui::DateTimePickerDesc picker;
     picker.year = state.options.time.year;
     picker.month =
@@ -1551,6 +1671,10 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
             } else {
                 draw_history(canvas, geometry->second, state);
             }
+        } else if (state.show_mingli_dayun &&
+                   state.chart->pan_type == qimen::PanType::MingLi) {
+            draw_mingli_dayun(canvas, geometry->second, state,
+                              *state.chart);
         } else {
             draw_details(canvas, geometry->second, *state.chart,
                          state.selected_palace);
@@ -1576,6 +1700,19 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             const std::size_t max_first =
                 state.history.size() > 8 ? state.history.size() - 8 : 0;
             state.history_first = std::min(state.history_first, max_first);
+            if (window) {
+                (void)window->request_frame();
+            }
+        }
+        return;
+    }
+    if (event.wheel && state.show_mingli_dayun) {
+        const auto geometry =
+            libliui::ui::splitter_layout(state.splitter(), main);
+        if (geometry && contains(geometry->second, event.x, event.y)) {
+            state.mingli_scroll =
+                std::clamp(state.mingli_scroll + event.scroll_y * 48.0f,
+                           0.0f, 100000.0f);
             if (window) {
                 (void)window->request_frame();
             }
@@ -1608,6 +1745,12 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             toolbar_hit = true;
         } else if (contains(archive_load_button, event.x, event.y)) {
             state.load_archive_file();
+            toolbar_hit = true;
+        } else if (state.chart &&
+                   state.chart->pan_type == qimen::PanType::MingLi &&
+                   contains(mingli_dayun_button, event.x, event.y)) {
+            state.show_mingli_dayun = !state.show_mingli_dayun;
+            state.mingli_scroll = 0.0f;
             toolbar_hit = true;
         } else if (contains(time_picker_rect, event.x, event.y)) {
             const auto field = libliui::ui::date_time_picker_field_at(
@@ -1715,6 +1858,7 @@ void handle_pointer(AppState &state, const PointerEvent &event,
 
 int main(int argc, char **argv) {
     unsigned quit_after_ms = 0;
+    bool start_dayun = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -1727,7 +1871,13 @@ int main(int argc, char **argv) {
             quit_after_ms = static_cast<unsigned>(value);
             continue;
         }
-        std::fprintf(stderr, "usage: %s [--quit-after-ms N]\n", argv[0]);
+        if (argument == "--mingli-dayun") {
+            start_dayun = true;
+            continue;
+        }
+        std::fprintf(stderr,
+                     "usage: %s [--quit-after-ms N] [--mingli-dayun]\n",
+                     argv[0]);
         return 2;
     }
 
@@ -1743,6 +1893,9 @@ int main(int argc, char **argv) {
                      state.error.c_str());
         return 1;
     }
+    state.show_mingli_dayun =
+        start_dayun && state.chart &&
+        state.chart->pan_type == qimen::PanType::MingLi;
 
     auto application =
         libliui::core::Application::create(libliui::core::Backend::Wayland);
