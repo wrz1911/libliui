@@ -197,6 +197,14 @@ struct AppState {
     FramePump *pump = nullptr;
     bool show_mingli_dayun = false;
     float mingli_scroll = 0.0f;
+    int mingli_dayun = -1;
+    int mingli_year = -1;
+    mutable Rect mingli_viewport;
+    mutable float mingli_content_height = 0.0f;
+    mutable std::vector<Rect> mingli_row_rects;
+    mutable std::vector<int> mingli_year_values;
+    mutable std::size_t mingli_dayun_count = 0;
+    mutable std::size_t mingli_year_start = 0;
     bool show_chuanren_ring = false;
     float chuanren_scroll = 0.0f;
     std::uint32_t time_field = 0;
@@ -836,6 +844,10 @@ void update_cursor(AppState &state,
             desired = state.note_editing
                           ? libliui::core::Cursor::text
                           : libliui::core::Cursor::pointer;
+        } else if ((state.show_mingli_dayun ||
+                    state.show_chuanren_ring) &&
+                   contains(geometry->second, event.x, event.y)) {
+            desired = libliui::core::Cursor::pointer;
         } else if (palace_at(board_geometry(geometry->first), event.x,
                              event.y)) {
             desired = libliui::core::Cursor::pointer;
@@ -1130,7 +1142,8 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     }
     const qimen::analysis::MingLiViewData view =
         qimen::analysis::build_mingli_view(
-            chart, -1, -1, -1, -1, state.options.now_year);
+            chart, state.mingli_dayun, state.mingli_year, -1, -1,
+            state.options.now_year);
     const std::size_t dayun_count = view.dayun.dayuns.size();
     const std::size_t year_count = view.dayun.years.size();
     constexpr std::size_t columns = 5;
@@ -1175,6 +1188,7 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     widths.reserve(columns);
     for (std::size_t i = 0; i < texts.size(); ++i) {
         const bool header = i < columns;
+        const std::size_t row = i / columns;
         runs.push_back(text_run(
             texts[i], header ? TextRole::caption : TextRole::body,
             header ? ThemeColor::accent : ThemeColor::text));
@@ -1184,6 +1198,17 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
         DocumentTableCell cell;
         cell.document.blocks =
             std::span<const DocumentBlock>(&blocks[i], 1);
+        if (view.dayun.visual_yun > 0 &&
+            row == static_cast<std::size_t>(view.dayun.visual_yun)) {
+            cell.selected = true;
+        }
+        const std::size_t year_start = 1 + dayun_count + 1;
+        if (row >= year_start &&
+            row < year_start + year_count &&
+            view.dayun.years[row - year_start].year ==
+                view.dayun.selected_year) {
+            cell.selected = true;
+        }
         cells.push_back(cell);
     }
     const float width = rect.width - 44.0f;
@@ -1202,6 +1227,27 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     const auto layout = libliui::ui::measure_document_table(canvas, table);
     if (!layout) {
         return;
+    }
+    state.mingli_viewport =
+        Rect{rect.x + 22.0f, rect.y + 64.0f, width,
+             std::max(1.0f, rect.height - 86.0f)};
+    state.mingli_content_height = layout->height;
+    state.mingli_dayun_count = dayun_count;
+    state.mingli_year_start = 1 + dayun_count + 1;
+    state.mingli_year_values.clear();
+    for (const auto &item : view.dayun.years) {
+        state.mingli_year_values.push_back(item.year);
+    }
+    state.mingli_row_rects.clear();
+    for (std::size_t row = 0; row < row_count; ++row) {
+        const auto cell = libliui::ui::document_table_cell_rect(
+            canvas, table, static_cast<std::uint32_t>(row), 0);
+        if (cell && cell->hit) {
+            state.mingli_row_rects.push_back(
+                Rect{cell->x, cell->y, cell->width, cell->height});
+        } else {
+            state.mingli_row_rects.push_back(Rect{});
+        }
     }
     const auto content = [&table](libliui::ui::Canvas &content_canvas,
                                   Rect content_rect) {
@@ -1930,6 +1976,43 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                             state.focus = AppState::FocusTarget::history;
                             state.load_history_at(*index);
                         }
+                    }
+                } else if (state.show_mingli_dayun && state.chart &&
+                           state.chart->pan_type ==
+                               qimen::PanType::MingLi &&
+                           contains(geometry->second, event.x, event.y)) {
+                    const float max_scroll = std::max(
+                        0.0f, state.mingli_content_height -
+                                  state.mingli_viewport.height);
+                    const float offset =
+                        std::min(state.mingli_scroll, max_scroll);
+                    const float content_y =
+                        event.y - state.mingli_viewport.y + offset;
+                    const float content_x =
+                        event.x - state.mingli_viewport.x;
+                    for (std::size_t row = 0;
+                         row < state.mingli_row_rects.size(); ++row) {
+                        const Rect &row_rect =
+                            state.mingli_row_rects[row];
+                        if (content_x < row_rect.x ||
+                            content_x >= row_rect.x + row_rect.width ||
+                            content_y < row_rect.y ||
+                            content_y >= row_rect.y + row_rect.height) {
+                            continue;
+                        }
+                        if (row >= 1 &&
+                            row <= state.mingli_dayun_count) {
+                            state.mingli_dayun =
+                                static_cast<int>(row);
+                            state.mingli_year = -1;
+                        } else if (row >= state.mingli_year_start &&
+                                   row - state.mingli_year_start <
+                                       state.mingli_year_values.size()) {
+                            state.mingli_year =
+                                state.mingli_year_values
+                                    [row - state.mingli_year_start];
+                        }
+                        break;
                     }
                 } else {
                     const auto palace = palace_at(
