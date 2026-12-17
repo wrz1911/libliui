@@ -1534,6 +1534,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 复制盘面摘要：C 调用 Window::copy_text，状态显示成功/失败；
 - 帮助面板：F1 显示/隐藏、Esc 关闭帮助；编译和 KWin 渲染；
 - 公开无障碍桥接：create/update、非法角色/未知 flags 拒绝、C++ RAII 析构；
+- Select 默认外观：阴影+上下渐变+内描边；时间/盘型选择器实际窗口截图；
 - 按钮默认外观：阴影+上下渐变+内描边；状态提示 y=82 独立行不与按钮重叠；实际窗口截图；
 - 下拉 hover 高亮：绝对选项索引减去 first 后映射可见行；滚动/长列表不越界；
 - 交互动画：时间/盘型下拉 hover pill 140ms 插值、工具栏/宫位 hover 状态；App 帧泵驱动；

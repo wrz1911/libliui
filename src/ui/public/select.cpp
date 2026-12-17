@@ -116,10 +116,32 @@ libliui_ui_select_draw(const libliui_ui_canvas *canvas,
         return result;
     }
     const float radius = rounded_radius(canvas->theme, rect.height);
+    if (!disabled) {
+        result = libliui_ui_canvas_draw_shadow(
+            canvas, rect, radius, 2.5f,
+            LIBLIUI_UI_THEME_COLOR_SHADOW);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
     result = libliui_ui_canvas_fill(
         canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_FILL);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
+    }
+    if (!disabled) {
+        result = libliui_ui_canvas_fill_gradient(
+            canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_HOVER,
+            LIBLIUI_UI_THEME_COLOR_FILL);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        result = libliui_ui_canvas_stroke(
+            canvas, rect, radius, 1.0f,
+            LIBLIUI_UI_THEME_COLOR_BORDER);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
     }
     if (hovered && !focused && !disabled) {
         result = libliui_ui_canvas_fill(
