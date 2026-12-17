@@ -1492,3 +1492,16 @@ ctest --preset dev -R '^ui\.canvas_cpp$'
   `DocumentTableDesc` 头文件编译；ABI 符号/头快照同步；
 - 当前不支持跨行/跨列、排序、编辑、滚动或选择事件；表格与文档仍为
   draw-only。
+
+## 52. 公开文本位置与交互辅助（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev -R '^(core\\.cpp_application|ui\\.canvas_cpp)$'
+```
+
+- 核心文本 run 段落位置命中/末尾钳制、选择矩形回调、空选择、越界拒绝；
+- 文档 block/byte 位置、选择绘制（25% accent 底）、表格 cell row/column
+  命中、Splitter 拖动 ratio；
+- 不触发输入事件或焦点管理器；应用负责 pointer/keyboard 状态与选择生命周期。

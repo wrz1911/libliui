@@ -433,10 +433,13 @@ header libliui/core/text_layout.h
     field style : libliui_text_style @byte=20
     field tag : uint32_t @byte=48
   typedef libliui_core_text_layout = struct libliui_core_text_layout
+  typedef libliui_core_text_rect_fn = void (*)(void *, libliui_rect)
   typedef libliui_core_text_run = struct libliui_core_text_run
   function libliui_core_canvas_draw_text_runs : libliui_result (libliui_core_canvas *, float, float, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
   function libliui_core_canvas_hit_test_text_runs : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_canvas_measure_text_runs : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
+  function libliui_core_canvas_text_runs_position : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
+  function libliui_core_canvas_text_runs_selection : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
 header libliui/core/version.h
   macro LIBLIUI_CORE_ABI_MAJOR = 0
   macro LIBLIUI_CORE_ABI_MINOR = 1

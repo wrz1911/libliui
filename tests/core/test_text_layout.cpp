@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include "internal.hpp"
 #include "libliui/core/text_layout.h"
@@ -38,6 +39,14 @@ libliui_core_text_run run(const char *text, libliui_text_style text_style,
     result.style = text_style;
     result.tag = tag;
     return result;
+}
+
+struct RectCollector {
+    std::vector<libliui_rect> rects;
+};
+
+void collect_rect(void *userdata, libliui_rect rect) {
+    static_cast<RectCollector *>(userdata)->rects.push_back(rect);
 }
 
 } // namespace
@@ -154,6 +163,44 @@ int text_layout_failures() {
               nullptr, simple, 2, 400.0f, &layout) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "inactive canvas rejected");
+
+    std::uint32_t byte_offset = 99;
+    check(libliui_core_canvas_text_runs_position(
+              &canvas, simple, 2, 400.0f, 0.0f, layout.height * 0.5f, &hit,
+              &byte_offset) == LIBLIUI_RESULT_OK &&
+              hit && byte_offset == 0,
+          "position at line start");
+    check(libliui_core_canvas_text_runs_position(
+              &canvas, simple, 2, 400.0f, 1000.0f, layout.height * 0.5f,
+              &hit, &byte_offset) == LIBLIUI_RESULT_OK &&
+              hit && byte_offset == 11,
+          "position at line end");
+    check(libliui_core_canvas_text_runs_position(
+              &canvas, simple, 2, 400.0f, 0.0f, 1000.0f, &hit,
+              &byte_offset) == LIBLIUI_RESULT_OK &&
+              !hit,
+          "position miss below");
+
+    RectCollector collector;
+    check(libliui_core_canvas_text_runs_selection(
+              &canvas, simple, 2, 400.0f, 0, 5, collect_rect,
+              &collector) == LIBLIUI_RESULT_OK,
+          "selection call");
+    check(!collector.rects.empty(), "selection has rects");
+    for (const libliui_rect &rect : collector.rects) {
+        check(rect.width > 0.0f && rect.height > 0.0f,
+              "selection rect positive");
+    }
+    collector.rects.clear();
+    check(libliui_core_canvas_text_runs_selection(
+              &canvas, simple, 2, 400.0f, 3, 3, collect_rect,
+              &collector) == LIBLIUI_RESULT_OK &&
+              collector.rects.empty(),
+          "empty selection emits no rects");
+    check(libliui_core_canvas_text_runs_selection(
+              &canvas, simple, 2, 400.0f, 0, 99, collect_rect,
+              &collector) == LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "selection out of range rejected");
 
     return failures;
 }

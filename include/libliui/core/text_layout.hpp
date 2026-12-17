@@ -29,6 +29,11 @@ struct TextHit {
     std::uint32_t tag = 0;
 };
 
+struct TextPosition {
+    bool hit = false;
+    std::uint32_t byte_offset = 0;
+};
+
 namespace detail {
 
 inline libliui_text_style public_text_style(const TextStyle &style) {
@@ -119,6 +124,49 @@ hit_test_text_runs(const Canvas &canvas, std::span<const TextRun> runs,
         return std::unexpected(make_error(result));
     }
     return TextHit{hit, tag};
+}
+
+inline std::expected<TextPosition, Error>
+text_position_at(const Canvas &canvas, std::span<const TextRun> runs,
+                 float max_width, float x, float y) {
+    auto public_runs = detail::public_text_runs(runs);
+    if (!public_runs) {
+        return std::unexpected(public_runs.error());
+    }
+    bool hit = false;
+    std::uint32_t byte_offset = 0;
+    const libliui_result result = libliui_core_canvas_text_runs_position(
+        canvas.native_handle(), public_runs->data(),
+        static_cast<std::uint32_t>(public_runs->size()), max_width, x, y, &hit,
+        &byte_offset);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return TextPosition{hit, byte_offset};
+}
+
+inline std::expected<std::vector<core::Rect>, Error>
+text_selection_rects(const Canvas &canvas, std::span<const TextRun> runs,
+                     float max_width, std::uint32_t start_byte,
+                     std::uint32_t end_byte) {
+    auto public_runs = detail::public_text_runs(runs);
+    if (!public_runs) {
+        return std::unexpected(public_runs.error());
+    }
+    std::vector<core::Rect> rects;
+    const libliui_result result = libliui_core_canvas_text_runs_selection(
+        canvas.native_handle(), public_runs->data(),
+        static_cast<std::uint32_t>(public_runs->size()), max_width, start_byte,
+        end_byte,
+        [](void *userdata, libliui_rect rect) {
+            static_cast<std::vector<core::Rect> *>(userdata)->push_back(
+                core::Rect{rect.x, rect.y, rect.width, rect.height});
+        },
+        &rects);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return rects;
 }
 
 } // namespace libliui::core

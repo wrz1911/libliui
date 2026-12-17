@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 #include <string_view>
 
@@ -98,6 +99,30 @@ int document_failures() {
               &link_length) == LIBLIUI_RESULT_OK &&
               !hit && link == nullptr && link_length == 0,
           "link miss clears outputs");
+    libliui_ui_document_position position{};
+    position.struct_size = sizeof(position);
+    check(libliui_ui_document_position_at(
+              &canvas, &link_desc, 400.0f, 0.0f, layout.height * 0.5f,
+              &position) == LIBLIUI_RESULT_OK &&
+              position.hit && position.block == 0 &&
+              position.byte_offset == 0,
+          "document position at start");
+    position.hit = false;
+    position.byte_offset = 99;
+    check(libliui_ui_document_position_at(
+              &canvas, &link_desc, 400.0f, 1000.0f, layout.height * 0.5f,
+              &position) == LIBLIUI_RESULT_OK &&
+              position.hit && position.byte_offset == 4,
+          "document position at end");
+    libliui_ui_document_selection selection{};
+    selection.struct_size = sizeof(selection);
+    selection.start_byte = 0;
+    selection.end_byte = 2;
+    check(libliui_ui_document_draw_selection(
+              &canvas, &link_desc,
+              libliui_rect{10.0f, 20.0f, 300.0f, 30.0f},
+              &selection) == LIBLIUI_RESULT_OK,
+          "document selection draw");
 
     const char *title = "A heading";
     const char *body =
@@ -187,6 +212,11 @@ int splitter_failures() {
               LIBLIUI_RESULT_OK &&
               !hit,
           "splitter pane miss");
+    float ratio = 0.0f;
+    check(libliui_ui_splitter_drag_ratio(&desc, rect, 115.0f, 50.0f,
+                                         &ratio) == LIBLIUI_RESULT_OK &&
+              std::fabs(ratio - 0.5f) < 0.001f,
+          "splitter drag ratio");
     desc.orientation = LIBLIUI_UI_SPLITTER_VERTICAL;
     check(libliui_ui_splitter_layout(&desc, rect, &geometry) ==
               LIBLIUI_RESULT_OK,
@@ -300,6 +330,23 @@ int document_table_failures() {
               LIBLIUI_RESULT_OK &&
               !hit && link == nullptr,
           "table link miss");
+    uint32_t row = 99;
+    uint32_t column = 99;
+    check(libliui_ui_document_table_cell_at(
+              &canvas, &table, 5.0f, 6.0f, &hit, &row, &column) ==
+              LIBLIUI_RESULT_OK &&
+              hit && row == 0 && column == 0,
+          "table cell hit first");
+    check(libliui_ui_document_table_cell_at(
+              &canvas, &table, 101.0f, 6.0f, &hit, &row, &column) ==
+              LIBLIUI_RESULT_OK &&
+              hit && row == 0 && column == 1,
+          "table cell hit second column");
+    check(libliui_ui_document_table_cell_at(
+              &canvas, &table, 5.0f, 1000.0f, &hit, &row, &column) ==
+              LIBLIUI_RESULT_OK &&
+              !hit,
+          "table cell miss below");
 
     libliui_ui_theme_destroy(theme);
     return failures - before;

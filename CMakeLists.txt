@@ -259,6 +259,7 @@ set(LIBLIUI_CORE_INTERNAL_SOURCES
     src/core/detail/text/fonts.cpp
     src/core/detail/text/grapheme.cpp
     src/core/detail/text/icons.cpp
+    src/core/detail/text/selection.cpp
     src/core/detail/text/shaper.cpp
     src/core/detail/ui/types.cpp
     src/core/detail/ui/painter.cpp

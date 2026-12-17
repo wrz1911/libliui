@@ -107,4 +107,21 @@ hit_splitter(const SplitterDesc &desc, core::Rect rect, float x, float y) {
     return hit;
 }
 
+inline std::expected<float, Error>
+splitter_drag_ratio(const SplitterDesc &desc, core::Rect rect, float x,
+                    float y) {
+    auto public_desc = detail::make_splitter_desc(desc);
+    if (!public_desc) {
+        return std::unexpected(public_desc.error());
+    }
+    float ratio = 0.0f;
+    const libliui_result result = libliui_ui_splitter_drag_ratio(
+        &*public_desc, libliui_rect{rect.x, rect.y, rect.width, rect.height},
+        x, y, &ratio);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return ratio;
+}
+
 } // namespace libliui::ui

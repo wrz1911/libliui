@@ -133,3 +133,25 @@ libliui_ui_splitter_hit(const libliui_ui_splitter_desc *desc,
     *out_hit = x >= left && x < right && y >= top && y < bottom;
     return LIBLIUI_RESULT_OK;
 }
+
+extern "C" libliui_result
+libliui_ui_splitter_drag_ratio(const libliui_ui_splitter_desc *desc,
+                               libliui_rect rect, float x, float y,
+                               float *out_ratio) {
+    if (!valid_desc(desc) || !valid_rect(rect) || out_ratio == nullptr ||
+        !std::isfinite(x) || !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const float thickness = thickness_of(*desc);
+    const bool horizontal =
+        desc->orientation == LIBLIUI_UI_SPLITTER_HORIZONTAL;
+    const float length = horizontal ? rect.width : rect.height;
+    if (!(thickness > 0.0f) || thickness >= length) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const float pointer = (horizontal ? x - rect.x : y - rect.y) -
+                          thickness * 0.5f;
+    *out_ratio =
+        std::clamp(pointer / (length - thickness), 0.0f, 1.0f);
+    return LIBLIUI_RESULT_OK;
+}

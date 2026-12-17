@@ -782,3 +782,20 @@ libliui_core_canvas_draw_icon
 - C++26 封装以 `DocumentTableCell`/`DocumentTableDesc` 组装嵌套文档，
   `DocumentTableView` 在调用期间维护 runs/blocks 的稳定指针；不改变 document
   或 core text layout ABI。
+
+## 14. 公开文本位置与交互辅助（0.1.0 新增）
+
+- `libliui_core_canvas_text_runs_position` 以段落左上角为原点返回最近的
+  UTF-8 grapheme 边界（拼接后的 run 字节偏移）；点不在已布局行内时 hit=false；
+- `libliui_core_canvas_text_runs_selection` 对 `[start_byte, end_byte)` 按
+  bidi 视觉段发出选择矩形；回调矩形相对段落左上角，start <= end 且不得超出
+  拼接文本长度；
+- `libliui_ui_document_position_at` 以 block/byte 返回文档位置；
+  `libliui_ui_document_selection` 的起止 block/byte 以同样方式表达，
+  `libliui_ui_document_draw_selection` 先绘制 25% accent 选择底再绘制文档；
+  跨 block 选择按 block 顺序覆盖，反向端点自动归一化；
+- `libliui_ui_document_table_cell_at` 返回相对表格左上角的 row/column 命中；
+  `libliui_ui_splitter_drag_ratio` 把指针位置换算为分栏 handle 中心对应的
+  clamp 后 ratio；
+- 这些是查询/几何/绘制辅助，不拥有输入事件、不维护焦点或选择状态，不提供
+  AT-SPI；应用按 pointer/keyboard 事件调用并保存自己的状态。

@@ -53,6 +53,25 @@ typedef struct libliui_ui_document_layout {
     uint32_t line_count;
 } libliui_ui_document_layout;
 
+typedef struct libliui_ui_document_position {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_position) */
+    bool hit;
+    uint32_t block;
+    uint32_t byte_offset;
+} libliui_ui_document_position;
+
+/*
+ * Selection endpoints are block/byte positions in the document. Byte offsets
+ * are relative to the block's runs concatenated in order.
+ */
+typedef struct libliui_ui_document_selection {
+    uint32_t struct_size; /* sizeof(libliui_ui_document_selection) */
+    uint32_t start_block;
+    uint32_t start_byte;
+    uint32_t end_block;
+    uint32_t end_byte;
+} libliui_ui_document_selection;
+
 LIBLIUI_UI_API libliui_result
 libliui_ui_document_measure(const libliui_ui_canvas *canvas,
                             const libliui_ui_document_desc *desc,
@@ -68,6 +87,18 @@ LIBLIUI_UI_API libliui_result
 libliui_ui_document_draw(const libliui_ui_canvas *canvas,
                          const libliui_ui_document_desc *desc,
                          libliui_rect rect);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_draw_selection(const libliui_ui_canvas *canvas,
+                                    const libliui_ui_document_desc *desc,
+                                    libliui_rect rect,
+                                    const libliui_ui_document_selection *selection);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_position_at(const libliui_ui_canvas *canvas,
+                                const libliui_ui_document_desc *desc,
+                                float max_width, float x, float y,
+                                libliui_ui_document_position *out_position);
 
 /*
  * Hit-tests a point relative to the document's top-left against runs that

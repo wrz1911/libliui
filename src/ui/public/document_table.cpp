@@ -262,3 +262,45 @@ libliui_ui_document_table_link_at(
         return LIBLIUI_RESULT_OK;
     });
 }
+
+extern "C" libliui_result
+libliui_ui_document_table_cell_at(const libliui_ui_canvas *canvas,
+                                  const libliui_ui_document_table_desc *desc,
+                                  float x, float y, bool *out_hit,
+                                  std::uint32_t *out_row,
+                                  std::uint32_t *out_column) {
+    if (!valid_canvas(canvas) || !valid_table(desc) || out_hit == nullptr ||
+        out_row == nullptr || out_column == nullptr || !std::isfinite(x) ||
+        !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hit = false;
+    *out_row = 0;
+    *out_column = 0;
+    return guarded([&] {
+        std::vector<float> row_heights;
+        const libliui_result result =
+            measure_rows(canvas, *desc, row_heights);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        float y0 = 0.0f;
+        for (std::uint32_t r = 0; r < desc->row_count; ++r) {
+            if (y >= y0 && y < y0 + row_heights[r]) {
+                float x0 = 0.0f;
+                for (std::uint32_t c = 0; c < desc->column_count; ++c) {
+                    if (x >= x0 && x < x0 + desc->column_widths[c]) {
+                        *out_hit = true;
+                        *out_row = r;
+                        *out_column = c;
+                        return LIBLIUI_RESULT_OK;
+                    }
+                    x0 += desc->column_widths[c];
+                }
+                return LIBLIUI_RESULT_OK;
+            }
+            y0 += row_heights[r];
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}

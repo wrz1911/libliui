@@ -16,6 +16,7 @@
 #include "core/utf8.hpp"
 #include "libliui/core/text_layout.h"
 #include "text/bidi.hpp"
+#include "text/selection.hpp"
 #include "ui/painter.hpp"
 
 namespace {
@@ -566,6 +567,117 @@ libliui_core_canvas_hit_test_text_runs(libliui_core_canvas *canvas,
                         return LIBLIUI_RESULT_OK;
                     }
                     first = last;
+                }
+            }
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_core_canvas_text_runs_position(libliui_core_canvas *canvas,
+                                       const libliui_core_text_run *runs,
+                                       std::uint32_t run_count, float max_width,
+                                       float x, float y, bool *out_hit,
+                                       std::uint32_t *out_byte_offset) {
+    if (!valid_canvas(canvas) || out_hit == nullptr ||
+        out_byte_offset == nullptr || !std::isfinite(max_width) ||
+        max_width <= 0.0f || !std::isfinite(x) || !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout layout = build_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        *out_hit = false;
+        *out_byte_offset = 0;
+        for (const Line &line : layout.lines) {
+            if (y < line.top || y >= line.top + line.height ||
+                line.groups.empty()) {
+                continue;
+            }
+            const Group *chosen = nullptr;
+            for (const Group &group : line.groups) {
+                if (x >= group.x && x < group.x + group.width) {
+                    chosen = &group;
+                    break;
+                }
+            }
+            if (chosen == nullptr) {
+                const Group &first = line.groups.front();
+                const Group &last = line.groups.back();
+                if (x < first.x) {
+                    *out_byte_offset = static_cast<std::uint32_t>(first.begin);
+                    *out_hit = true;
+                } else if (x >= last.x + last.width) {
+                    *out_byte_offset = static_cast<std::uint32_t>(last.end);
+                    *out_hit = true;
+                }
+                continue;
+            }
+            const std::string_view group_text =
+                std::string_view(parsed.text)
+                    .substr(chosen->begin, chosen->end - chosen->begin);
+            const float local_x =
+                (x - chosen->x) / chosen->shape_style.size;
+            const std::size_t offset =
+                libliui::text::selection::offset_at(chosen->shaped,
+                                                    group_text, local_x);
+            *out_byte_offset =
+                static_cast<std::uint32_t>(chosen->begin + offset);
+            *out_hit = true;
+            return LIBLIUI_RESULT_OK;
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_core_canvas_text_runs_selection(
+    libliui_core_canvas *canvas, const libliui_core_text_run *runs,
+    std::uint32_t run_count, float max_width, std::uint32_t start_byte,
+    std::uint32_t end_byte, libliui_core_text_rect_fn on_rect,
+    void *userdata) {
+    if (!valid_canvas(canvas) || on_rect == nullptr ||
+        !std::isfinite(max_width) || max_width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed) ||
+            start_byte > end_byte || end_byte > parsed.text.size()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout layout = build_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        const std::string_view text = parsed.text;
+        for (const Line &line : layout.lines) {
+            for (const Group &group : line.groups) {
+                const std::size_t from = std::max<std::size_t>(
+                    start_byte, group.begin);
+                const std::size_t to =
+                    std::min<std::size_t>(end_byte, group.end);
+                if (from >= to) {
+                    continue;
+                }
+                const std::string_view group_text =
+                    text.substr(group.begin, group.end - group.begin);
+                const auto ranges = libliui::text::selection::ranges(
+                    group.shaped, group_text, from - group.begin,
+                    to - group.begin);
+                for (const auto &[left, right] : ranges) {
+                    const float x0 =
+                        group.x + left * group.shape_style.size;
+                    const float x1 =
+                        group.x + right * group.shape_style.size;
+                    on_rect(userdata,
+                            libliui_rect{std::min(x0, x1), line.top,
+                                         std::abs(x1 - x0), line.height});
                 }
             }
         }

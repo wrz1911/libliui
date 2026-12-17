@@ -58,6 +58,13 @@ libliui_ui_document_table_link_at(const libliui_ui_canvas *canvas,
                                   const char **out_link,
                                   uint32_t *out_link_length);
 
+/* Hit-tests a point relative to the table's top-left against cell bounds. */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_table_cell_at(const libliui_ui_canvas *canvas,
+                                  const libliui_ui_document_table_desc *desc,
+                                  float x, float y, bool *out_hit,
+                                  uint32_t *out_row, uint32_t *out_column);
+
 #ifdef __cplusplus
 }
 #endif

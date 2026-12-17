@@ -1063,6 +1063,10 @@
   按内容测量行高、selected HOVER 底、行分隔、整格/run link 命中与 C++26
   封装；不含 span/排序/编辑/滚动/选择事件；ABI/头快照、安装 smoke、测试与
   文档更新。
+- 2026-12-17：公开交互辅助：core run 段落字节位置/bidi 选择矩形，
+  Document block/byte 位置与选择高亮（25% accent），DocumentTable cell
+  row/column 命中，Splitter 拖动 ratio；应用仍持有输入/焦点/选择状态；
+  ABI/头快照、安装 smoke、测试与文档更新。
 - 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
   horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
   拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。

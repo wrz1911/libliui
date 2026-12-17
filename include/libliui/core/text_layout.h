@@ -32,6 +32,9 @@ typedef struct libliui_core_text_layout {
     uint32_t line_count;
 } libliui_core_text_layout;
 
+typedef void (LIBLIUI_CALL *libliui_core_text_rect_fn)(void *userdata,
+                                                       libliui_rect rect);
+
 /*
  * Measures a wrapped paragraph with per-run styles. max_width is the usable
  * width in logical pixels and must be finite and > 0. Runs with empty text
@@ -67,6 +70,29 @@ libliui_core_canvas_hit_test_text_runs(libliui_core_canvas *canvas,
                                        uint32_t run_count, float max_width,
                                        float x, float y, bool *out_hit,
                                        uint32_t *out_tag);
+
+/*
+ * Maps a point relative to the paragraph's top-left to the nearest UTF-8
+ * grapheme boundary in the concatenated run text. hit is true only inside a
+ * laid-out line; the offset is then in [0, total run bytes].
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_text_runs_position(libliui_core_canvas *canvas,
+                                       const libliui_core_text_run *runs,
+                                       uint32_t run_count, float max_width,
+                                       float x, float y, bool *out_hit,
+                                       uint32_t *out_byte_offset);
+
+/*
+ * Emits selection rectangles for [start_byte, end_byte) relative to the
+ * paragraph's top-left. Rects are already split for bidi runs and may be
+ * multiple per line. start_byte <= end_byte <= total run bytes.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_text_runs_selection(
+    libliui_core_canvas *canvas, const libliui_core_text_run *runs,
+    uint32_t run_count, float max_width, uint32_t start_byte,
+    uint32_t end_byte, libliui_core_text_rect_fn on_rect, void *userdata);
 
 #ifdef __cplusplus
 }

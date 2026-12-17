@@ -45,6 +45,19 @@ struct DocumentLink {
     std::string_view link;
 };
 
+struct DocumentPosition {
+    bool hit = false;
+    std::uint32_t block = 0;
+    std::uint32_t byte_offset = 0;
+};
+
+struct DocumentSelection {
+    std::uint32_t start_block = 0;
+    std::uint32_t start_byte = 0;
+    std::uint32_t end_block = 0;
+    std::uint32_t end_byte = 0;
+};
+
 namespace detail {
 
 struct DocumentView {
@@ -152,6 +165,48 @@ draw_document(const Canvas &canvas, core::Rect rect,
     return to_expected(libliui_ui_document_draw(
         canvas.native_handle(), &public_desc,
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
+}
+
+inline std::expected<void, Error>
+draw_document_selection(const Canvas &canvas, core::Rect rect,
+                        const DocumentDesc &desc,
+                        const DocumentSelection &selection) {
+    auto view = detail::make_document_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_document_desc public_desc =
+        detail::public_document_desc(desc, *view);
+    libliui_ui_document_selection public_selection{};
+    public_selection.struct_size = sizeof(public_selection);
+    public_selection.start_block = selection.start_block;
+    public_selection.start_byte = selection.start_byte;
+    public_selection.end_block = selection.end_block;
+    public_selection.end_byte = selection.end_byte;
+    return to_expected(libliui_ui_document_draw_selection(
+        canvas.native_handle(), &public_desc,
+        libliui_rect{rect.x, rect.y, rect.width, rect.height},
+        &public_selection));
+}
+
+inline std::expected<DocumentPosition, Error>
+document_position_at(const Canvas &canvas, const DocumentDesc &desc,
+                     float max_width, float x, float y) {
+    auto view = detail::make_document_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_document_desc public_desc =
+        detail::public_document_desc(desc, *view);
+    libliui_ui_document_position position{};
+    position.struct_size = sizeof(position);
+    const libliui_result result = libliui_ui_document_position_at(
+        canvas.native_handle(), &public_desc, max_width, x, y, &position);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return DocumentPosition{position.hit, position.block,
+                            position.byte_offset};
 }
 
 inline std::expected<DocumentLink, Error>

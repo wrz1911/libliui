@@ -59,6 +59,15 @@ LIBLIUI_UI_API libliui_result
 libliui_ui_splitter_hit(const libliui_ui_splitter_desc *desc,
                         libliui_rect rect, float x, float y, bool *out_hit);
 
+/*
+ * Computes the ratio that would put the handle centre under the pointer;
+ * result is clamped to [0, 1]. The application applies it while dragging.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_splitter_drag_ratio(const libliui_ui_splitter_desc *desc,
+                               libliui_rect rect, float x, float y,
+                               float *out_ratio);
+
 #ifdef __cplusplus
 }
 #endif
