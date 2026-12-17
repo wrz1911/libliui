@@ -530,6 +530,8 @@ header libliui/core/path.h
   typedef libliui_core_stroke_style = struct libliui_core_stroke_style
   function libliui_core_canvas_fill_path : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color)
   function libliui_core_canvas_fill_path_paint : libliui_result (libliui_core_canvas *, const libliui_core_path *, const libliui_core_paint *)
+  function libliui_core_canvas_pop_clip_path : libliui_result (libliui_core_canvas *)
+  function libliui_core_canvas_push_clip_path : libliui_result (libliui_core_canvas *, const libliui_core_path *)
   function libliui_core_canvas_stroke_path : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color, float)
   function libliui_core_canvas_stroke_path_paint : libliui_result (libliui_core_canvas *, const libliui_core_path *, const libliui_core_paint *, const libliui_core_stroke_style *)
   function libliui_core_canvas_stroke_path_style : libliui_result (libliui_core_canvas *, const libliui_core_path *, libliui_color, const libliui_core_stroke_style *)

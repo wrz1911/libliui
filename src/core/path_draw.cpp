@@ -7,6 +7,7 @@
 #include "image_internal.hpp"
 #include "material_internal.hpp"
 #include "libliui/core/layer.h"
+#include "libliui/core/layer.h"
 #include "libliui/core/path.h"
 #include "path_internal.hpp"
 #include "ui/painter.hpp"
@@ -433,4 +434,45 @@ libliui_core_canvas_stroke_path_paint(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     return stroke_impl(canvas, path, internal_paint, internal_style);
+}
+
+extern "C" libliui_result
+libliui_core_canvas_push_clip_path(libliui_core_canvas *canvas,
+                                   const libliui_core_path *path) {
+    if (!canvas_ready(canvas) || path == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (canvas->active_layer != nullptr || canvas->path_clip_layer != nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    libliui_core_layer *layer = nullptr;
+    libliui_result result = libliui_core_layer_create(canvas, &layer);
+    if (result != LIBLIUI_RESULT_OK || layer == nullptr) {
+        return result == LIBLIUI_RESULT_OK ? LIBLIUI_RESULT_INVALID_STATE
+                                           : result;
+    }
+    result = libliui_core_layer_set_mask(layer, path);
+    if (result == LIBLIUI_RESULT_OK) {
+        result = libliui_core_canvas_begin_layer(canvas, layer);
+    }
+    if (result != LIBLIUI_RESULT_OK) {
+        libliui_core_layer_destroy(layer);
+        return result;
+    }
+    canvas->path_clip_layer = layer;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_canvas_pop_clip_path(libliui_core_canvas *canvas) {
+    if (!canvas_ready(canvas) || canvas->path_clip_layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    libliui_core_layer *layer = canvas->path_clip_layer;
+    const libliui_result result = libliui_core_canvas_end_layer(canvas);
+    if (result == LIBLIUI_RESULT_OK) {
+        canvas->path_clip_layer = nullptr;
+        libliui_core_layer_destroy(layer);
+    }
+    return result;
 }

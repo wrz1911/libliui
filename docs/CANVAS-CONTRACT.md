@@ -44,6 +44,9 @@
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
+  路径裁剪 v0：`libliui_core_canvas_push_clip_path` / `pop_clip_path`（C++26
+  `push_clip_path` / `pop_clip_path`），用临时全画布 Layer + Path mask；只允许
+  单层、不得嵌套在已有 Layer/路径裁剪内，必须成对调用；
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
 - Material v0：公开 `libliui_core_material` / C++ `Material`，由活动 Canvas 创建
   自定义 SPIR-V fragment shader（固定全屏顶点阶段、`textures[nonuniformEXT(
@@ -66,6 +69,7 @@
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
   clip 恢复与禁止嵌套；`core.text_object` 覆盖 Text 对象创建、校验和
+  路径裁剪内外像素；离屏测试同时覆盖 Layer/临时 Layer 纹理的延迟释放；
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收
   `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/
   Material/Text/UI 并捕获真实窗口帧；

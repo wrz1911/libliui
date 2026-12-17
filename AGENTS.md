@@ -46,6 +46,21 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 路径裁剪与 Layer 纹理延迟释放（Round 38）
+
+- 发现并修复临时 Layer 生命周期问题：`Renderer::destroy_texture` 在帧回调内
+  会立刻移除 `renders_`，导致 Material Paint/路径裁剪/临时 Layer 在真正 draw
+  前内容丢失。新增 `Renderer::defer_destroy_texture`；Layer 析构把纹理推迟到
+  当前 draw 提交完成后释放，`draw`/`render_offscreen` 末尾 flush；仍走原有
+  retired 流程。
+- 新增 Canvas 路径裁剪 v0：`libliui_core_canvas_push_clip_path` /
+  `pop_clip_path`、C++ `push_clip_path`/`pop_clip_path`；临时全画布 Layer +
+  Path mask；只允许单层、不能嵌套在已有 Layer/路径裁剪内、必须成对。
+- 离屏测试覆盖三角形路径裁剪、旧 `fill_rect` 被裁剪、重复 push 拒绝；延迟
+  释放修复后 Material Paint 等临时 Layer 路径仍在全量测试中通过。
+- 回退了不稳定的 Material 描边尝试；v0 描边 Material Paint 仍为
+  UNSUPPORTED。文档、决策 B-353/B-354、Core ABI 快照更新；全量 dev 50/50 通过。
+
 ## 2026-12-17 Material Paint（Round 37）
 
 - 新增 `LIBLIUI_CORE_PAINT_MATERIAL` 与 `libliui_core_paint.material_object`，

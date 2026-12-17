@@ -182,6 +182,48 @@ int main() {
         libliui_core_path *rect = make_rect(16.0f, 16.0f, 96.0f, 96.0f);
         check(rect != nullptr, "path creation succeeds");
 
+        libliui_core_path *clip_triangle = nullptr;
+        check(libliui_core_path_create(&clip_triangle) == LIBLIUI_RESULT_OK &&
+                  clip_triangle != nullptr &&
+                  libliui_core_path_move_to(clip_triangle, 20.0f, 20.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(clip_triangle, 100.0f, 20.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(clip_triangle, 60.0f, 100.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_close(clip_triangle) == LIBLIUI_RESULT_OK,
+              "clip triangle path can be constructed");
+        const auto clip_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_rect(
+                      &canvas, libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                      libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                      LIBLIUI_RESULT_OK,
+                  "clip background fill succeeds");
+            check(libliui_core_canvas_push_clip_path(&canvas, clip_triangle) ==
+                      LIBLIUI_RESULT_OK,
+                  "path clip can be pushed");
+            check(libliui_core_canvas_push_clip_path(&canvas, clip_triangle) ==
+                      LIBLIUI_RESULT_INVALID_STATE,
+                  "nested path clip is rejected");
+            check(libliui_core_canvas_fill_rect(
+                      &canvas, libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                      libliui_color{0.0f, 0.0f, 1.0f, 1.0f}, 0.0f) ==
+                      LIBLIUI_RESULT_OK,
+                  "clipped legacy fill succeeds");
+            check(libliui_core_canvas_pop_clip_path(&canvas) ==
+                      LIBLIUI_RESULT_OK,
+                  "path clip can be popped");
+        });
+        const auto clip_inside = pixel_at(clip_image, 60, 40);
+        const auto clip_outside = pixel_at(clip_image, 110, 110);
+        check(near(clip_inside.b, 255) && near(clip_inside.r, 0) &&
+                  clip_inside.a >= 250,
+              "path clip keeps drawing inside the path");
+        check(near(clip_outside.r, 255) && near(clip_outside.b, 0) &&
+                  clip_outside.a >= 250,
+              "path clip removes drawing outside the path");
+        libliui_core_path_destroy(clip_triangle);
+
         const auto solid = solid_paint(0.25f, 0.5f, 0.75f, 1.0f);
         const auto solid_image = render([&](libliui_core_canvas &canvas) {
             check(libliui_core_canvas_fill_path_paint(&canvas, rect, &solid) ==

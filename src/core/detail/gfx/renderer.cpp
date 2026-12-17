@@ -858,6 +858,7 @@ namespace libliui::gfx {
             vkDestroyBuffer(dev, readback, nullptr);
             vkFreeMemory(dev, readback_mem, nullptr);
         }
+        flush_deferred_textures();
     }
 
     std::pair<VkBuffer, VkDeviceMemory> Renderer::copy_to_host(VkCommandBuffer cmd, VkImage image, uint32_t width, uint32_t height) {
@@ -920,6 +921,7 @@ namespace libliui::gfx {
         if (vkMapMemory(dev, memory, 0, VK_WHOLE_SIZE, 0, &map) != VK_SUCCESS) {
             return {};
         }
+        flush_deferred_textures();
         release_readback.release();
         return {width, height, {static_cast<uint8_t *>(map), {dev, readback, memory}}};
     }
@@ -1288,6 +1290,25 @@ namespace libliui::gfx {
             free_slots_.push_back(id);
         } else {
             retired_textures_.push_back({submitted_, t, id});
+        }
+    }
+
+    void Renderer::defer_destroy_texture(TextureId id) {
+        if (id < textures_.size() && textures_[id].image != VK_NULL_HANDLE) {
+            deferred_textures_.push_back(id);
+        }
+    }
+
+    void Renderer::flush_deferred_textures() {
+        if (deferred_textures_.empty()) {
+            return;
+        }
+        const std::vector<TextureId> pending = std::move(deferred_textures_);
+        deferred_textures_.clear();
+        for (const TextureId id : pending) {
+            if (id < textures_.size() && textures_[id].image != VK_NULL_HANDLE) {
+                destroy_texture(id);
+            }
         }
     }
 

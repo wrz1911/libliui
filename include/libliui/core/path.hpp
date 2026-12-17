@@ -307,4 +307,17 @@ stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
         &public_style));
 }
 
+
+[[nodiscard]] inline std::expected<void, Error>
+push_clip_path(const Canvas &canvas, const Path &path) {
+    return to_expected(libliui_core_canvas_push_clip_path(
+        canvas.native_handle(), path.native_handle()));
+}
+
+[[nodiscard]] inline std::expected<void, Error>
+pop_clip_path(const Canvas &canvas) {
+    return to_expected(
+        libliui_core_canvas_pop_clip_path(canvas.native_handle()));
+}
+
 } // namespace libliui::core

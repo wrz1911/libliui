@@ -31,11 +31,14 @@ struct libliui_core_layer {
 
     ~libliui_core_layer() {
         if (renderer != nullptr) {
+            // A frame callback may destroy a layer before the renderer has
+            // submitted its render jobs. Keep the textures alive until the
+            // draw that consumes them has been submitted.
             if (texture != 0) {
-                renderer->destroy_texture(texture);
+                renderer->defer_destroy_texture(texture);
             }
             if (filter_texture != 0) {
-                renderer->destroy_texture(filter_texture);
+                renderer->defer_destroy_texture(filter_texture);
             }
         }
     }

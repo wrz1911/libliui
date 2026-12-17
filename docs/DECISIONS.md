@@ -399,6 +399,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-350 | Material 增加 4 个纹理槽：`libliui_core_material_set_texture` / C++ `Material::set_texture/clear_texture` 绑定 Image；push constant 扩展为 48 字节含 `extra_texture0..3` | 在既有 bindless 纹理表上直接引用 Image，无需改描述符布局；旧 shader 在更大 push range 下仍通过验证；Image 生命周期由宿主保证；B-349、A-26 |
 | B-351 | Material push constant 再扩展 4 个 vec4 uniform 槽（偏移 48..111，块 112 字节），API `libliui_core_material_set_uniform` / C++ `set_uniform` | 在不改变 descriptor layout 的情况下给 shader 提供通用常量；仍非 UBO/动态 uniform 数组；旧 shader 兼容通过验证；B-350、A-26 |
 | B-352 | Material 作为路径填充 Paint：`LIBLIUI_CORE_PAINT_MATERIAL` + `material_object`，C++ `paint_from_material`；内部用临时 Layer、路径 mask 和 Material filter，source 为白色路径覆盖 | 复用现有 Material/Layer 管线快速提供材质填充；v0 只支持 fill、不嵌套在已有 Layer；描边明确 UNSUPPORTED；B-350、B-351、A-26 |
+| B-353 | Canvas 路径裁剪 v0：`libliui_core_canvas_push_clip_path`/`pop_clip_path`（C++ 同名 helper），临时全画布 Layer + Path mask；单层、禁止嵌套、成对调用 | 复用已验证的 Layer mask 路径快速提供路径裁剪；不引入第二套 mask 状态；承认临时全画布层的成本；B-337、A-26 |
+| B-354 | Layer 拥有的纹理改为延迟到当前 Renderer draw 提交完成后销毁；`DestroyTexture` 在帧回调内调用会立即移除 render job，导致临时 Layer/Material Paint/路径裁剪合成丢失 | 修复帧回调中销毁临时 Layer 时的资源生命周期竞态；纹理在下一轮 draw 完成后进入原有 retired 流程；B-352、B-353 |
 
 ## 3. 继承自 Lyren
 

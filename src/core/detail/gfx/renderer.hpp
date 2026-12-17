@@ -144,6 +144,10 @@ namespace libliui::gfx {
         // Drops pending staged uploads for tex before a draw (used when resetting an atlas sheet mid-frame).
         void discard_uploads(TextureId tex);
         void destroy_texture(TextureId tex);
+        // Layer textures may be released during a frame callback but are still
+        // referenced by render jobs until the next draw completes. Defer their
+        // destruction until the end of the current draw.
+        void defer_destroy_texture(TextureId tex);
         uint64_t texture_version() const {
             return texture_version_;
         }
@@ -250,6 +254,7 @@ namespace libliui::gfx {
         void destroy_staging(const Staging &st);
         void recycle_staging(Staging st);
         void release_staging_chunks();
+        void flush_deferred_textures();
         void mark_all_completed();
         void poll_completed();
         VkPipeline pipeline_for(VkFormat format);
@@ -270,6 +275,7 @@ namespace libliui::gfx {
         std::vector<MemBlock> mem_blocks_;
         std::vector<Texture> textures_;
         std::vector<TextureId> free_slots_;
+        std::vector<TextureId> deferred_textures_;
         uint64_t texture_version_ = 0;
         std::vector<Copy> copies_;
         std::vector<Render> renders_;
