@@ -1080,6 +1080,9 @@
 - 2026-12-17：奇门切片 App 状态第一批：时间 ±1 时/±1 日、盘型循环、局数
   自动/阳/阴循环与重排；保留上一盘并显示排盘错误；工具栏使用公开 Button
   绘制、应用层 pointer 命中。所有盘型/局数组合已验证可排盘，KWin 渲染通过。
+- 2026-12-17：奇门切片宫位联动：九宫格 pointer 命中选择、选中宫位高亮、
+  右侧 Document 宫位详情与盘型标题联动；布局 geometry 与点击判定共用
+  palace_grid；KWin 渲染通过。
 - 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
   horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
   拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。

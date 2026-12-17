@@ -48,6 +48,7 @@ using libliui::ui::ThemeColor;
 
 constexpr float window_width = 1120.0f;
 constexpr float window_height = 820.0f;
+constexpr int palace_grid[3][3] = {{4, 9, 2}, {3, 5, 7}, {8, 1, 6}};
 
 constexpr Rect time_prev_hour{28.0f, 90.0f, 66.0f, 32.0f};
 constexpr Rect time_next_hour{102.0f, 90.0f, 66.0f, 32.0f};
@@ -104,6 +105,7 @@ struct AppState {
     std::string error;
     int pan_index = 0;
     int ju_index = 0;
+    int selected_palace = 1;
     float ratio = 0.64f;
     bool dragging = false;
     bool hover = false;
@@ -163,6 +165,40 @@ struct AppState {
     }
 };
 
+struct BoardGeometry {
+    float origin_x = 0.0f;
+    float origin_y = 0.0f;
+    float cell = 0.0f;
+};
+
+BoardGeometry board_geometry(const Rect &rect) {
+    const float pad = 18.0f;
+    const float grid =
+        std::min(rect.width - pad * 2.0f, rect.height - pad * 2.0f);
+    return BoardGeometry{rect.x + (rect.width - grid) * 0.5f,
+                         rect.y + (rect.height - grid) * 0.5f, grid / 3.0f};
+}
+
+Rect board_cell(const BoardGeometry &geometry, int row, int column) {
+    return Rect{geometry.origin_x + column * geometry.cell,
+                geometry.origin_y + row * geometry.cell, geometry.cell,
+                geometry.cell};
+}
+
+std::optional<int> palace_at(const BoardGeometry &geometry, float x, float y) {
+    if (x < geometry.origin_x || y < geometry.origin_y ||
+        x >= geometry.origin_x + geometry.cell * 3.0f ||
+        y >= geometry.origin_y + geometry.cell * 3.0f) {
+        return std::nullopt;
+    }
+    const int column = int((x - geometry.origin_x) / geometry.cell);
+    const int row = int((y - geometry.origin_y) / geometry.cell);
+    if (row < 0 || row >= 3 || column < 0 || column >= 3) {
+        return std::nullopt;
+    }
+    return palace_grid[row][column];
+}
+
 DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
                      ThemeColor color = ThemeColor::text) {
     DocumentRun run;
@@ -173,29 +209,26 @@ DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
 }
 
 void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
-                const qimen::ChartData &chart) {
+                const qimen::ChartData &chart, int selected_palace) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
-    const float pad = 18.0f;
-    const float grid = std::min(rect.width - pad * 2.0f,
-                                rect.height - pad * 2.0f);
-    const float cell_size = grid / 3.0f;
-    const float origin_x = rect.x + (rect.width - grid) * 0.5f;
-    const float origin_y = rect.y + (rect.height - grid) * 0.5f;
-    static constexpr int grid_numbers[3][3] = {
-        {4, 9, 2}, {3, 5, 7}, {8, 1, 6}};
+    const BoardGeometry geometry = board_geometry(rect);
+    const float cell_size = geometry.cell;
 
     for (int row = 0; row < 3; ++row) {
         for (int column = 0; column < 3; ++column) {
-            const int number = grid_numbers[row][column];
-            const Rect cell{origin_x + column * cell_size,
-                            origin_y + row * cell_size, cell_size, cell_size};
+            const int number = palace_grid[row][column];
+            const Rect cell = board_cell(geometry, row, column);
             const qimen::PalaceData &palace = chart[number];
             const Rect inner{cell.x + 3.0f, cell.y + 3.0f,
                              cell.width - 6.0f, cell.height - 6.0f};
-            (void)canvas.fill(inner, 10.0f, ThemeColor::elevated);
+            const bool selected = number == selected_palace;
+            (void)canvas.fill(inner, 10.0f,
+                              selected ? ThemeColor::hover
+                                       : ThemeColor::elevated);
             (void)canvas.stroke(inner, 10.0f, 1.0f,
-                                ThemeColor::border);
+                                selected ? ThemeColor::accent
+                                         : ThemeColor::border);
             const float x = cell.x + 14.0f;
             (void)canvas.draw_text(x, cell.y + 32.0f,
                                    "宫 " + std::to_string(number),
@@ -258,7 +291,7 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
 }
 
 void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
-                  const qimen::ChartData &chart) {
+                  const qimen::ChartData &chart, int selected_palace) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     const float pad = 22.0f;
@@ -266,8 +299,8 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
     const std::string ju = chart.ju_label();
     std::vector<DocumentRun> runs;
     std::vector<DocumentBlock> blocks;
-    runs.reserve(32);
-    blocks.reserve(8);
+    runs.reserve(48);
+    blocks.reserve(16);
     const auto add_block =
         [&](std::initializer_list<DocumentRun> list) {
             const std::size_t begin = runs.size();
@@ -280,7 +313,10 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
             blocks.push_back(block);
         };
 
-    add_block({text_run("奇门时盘", TextRole::display, ThemeColor::text)});
+    const std::string chart_title =
+        std::string(qimen::pan_type_display_name(chart.pan_type)) +
+        " · 奇门";
+    add_block({text_run(chart_title, TextRole::display, ThemeColor::text)});
     add_block({
         text_run(chart.solar_text, TextRole::body, ThemeColor::text),
         text_run(" · ", TextRole::body, ThemeColor::text_dim),
@@ -315,6 +351,68 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
             text_run(chart.lunar_text_full, TextRole::caption,
                      ThemeColor::text_dim),
         });
+    }
+    if (selected_palace >= 1 && selected_palace <= 9) {
+        const qimen::PalaceData &palace = chart[selected_palace];
+        const std::string title =
+            "宫位详情 · " + palace.display_name();
+        std::string symbols;
+        auto append = [&](const std::optional<std::string> &value) {
+            if (value && !value->empty()) {
+                if (!symbols.empty()) {
+                    symbols += " · ";
+                }
+                symbols += *value;
+            }
+        };
+        append(palace.deity);
+        append(palace.star);
+        append(palace.gate);
+        std::string stems;
+        if (palace.heaven_stem) {
+            stems += "天 " + *palace.heaven_stem;
+        }
+        if (palace.earth_stem) {
+            if (!stems.empty()) {
+                stems += "   ";
+            }
+            stems += "地 " + *palace.earth_stem;
+        }
+        if (palace.hidden_stem) {
+            if (!stems.empty()) {
+                stems += "   ";
+            }
+            stems += "暗 " + *palace.hidden_stem;
+        }
+        std::string marks;
+        if (palace.is_kong) {
+            marks = "空亡";
+        }
+        if (palace.is_ma) {
+            if (!marks.empty()) {
+                marks += " · ";
+            }
+            marks += "驿马";
+        }
+        add_block({text_run(title, TextRole::heading, ThemeColor::accent)});
+        if (!symbols.empty()) {
+            add_block({
+                text_run("神星门 ", TextRole::caption, ThemeColor::text_dim),
+                text_run(symbols, TextRole::body, ThemeColor::text),
+            });
+        }
+        if (!stems.empty()) {
+            add_block({
+                text_run("天地暗 ", TextRole::caption, ThemeColor::text_dim),
+                text_run(stems, TextRole::body, ThemeColor::text),
+            });
+        }
+        if (!marks.empty()) {
+            add_block({
+                text_run("标记 ", TextRole::caption, ThemeColor::text_dim),
+                text_run(marks, TextRole::body, ThemeColor::danger),
+            });
+        }
     }
     DocumentDesc desc;
     desc.blocks = blocks;
@@ -430,8 +528,10 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     const SplitterDesc splitter = state.splitter();
     const auto geometry = libliui::ui::splitter_layout(splitter, main);
     if (geometry) {
-        draw_board(canvas, geometry->first, *state.chart);
-        draw_details(canvas, geometry->second, *state.chart);
+        draw_board(canvas, geometry->first, *state.chart,
+                   state.selected_palace);
+        draw_details(canvas, geometry->second, *state.chart,
+                     state.selected_palace);
     }
     (void)libliui::ui::draw_splitter(canvas, main, splitter);
 }
@@ -462,14 +562,24 @@ void handle_pointer(AppState &state, const PointerEvent &event,
         } else if (contains(ju_button, event.x, event.y)) {
             state.cycle_ju();
         } else {
-            const auto hit = libliui::ui::hit_splitter(
-                state.splitter(), main, event.x, event.y);
-            state.dragging = hit.value_or(false);
-            if (state.dragging) {
-                const auto next = libliui::ui::splitter_drag_ratio(
-                    state.splitter(), main, event.x, event.y);
-                if (next) {
-                    state.ratio = *next;
+            const auto geometry =
+                libliui::ui::splitter_layout(state.splitter(), main);
+            if (geometry) {
+                const auto palace = palace_at(board_geometry(geometry->first),
+                                              event.x, event.y);
+                if (palace) {
+                    state.selected_palace = *palace;
+                } else {
+                    const auto hit = libliui::ui::hit_splitter(
+                        state.splitter(), main, event.x, event.y);
+                    state.dragging = hit.value_or(false);
+                    if (state.dragging) {
+                        const auto next = libliui::ui::splitter_drag_ratio(
+                            state.splitter(), main, event.x, event.y);
+                        if (next) {
+                            state.ratio = *next;
+                        }
+                    }
                 }
             }
         }
