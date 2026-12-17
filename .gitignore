@@ -10,6 +10,7 @@ build-media/
 build-media-static/
 build-asan/
 build-media-asan/
+build-bench/
 build-calendar/
 build-calendar-static/
 cmake-build-*/

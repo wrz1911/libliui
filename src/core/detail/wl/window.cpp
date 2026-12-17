@@ -76,14 +76,14 @@ namespace libliui::wl {
     };
 
     const wp_image_description_v1_listener Window::color_image_listener_{
-        .ready =
-            [](void *d, wp_image_description_v1 *description, uint32_t) {
-                self(d)->on_color_ready(description);
-            },
         .failed =
             [](void *d, wp_image_description_v1 *description, uint32_t cause,
                const char *) {
                 self(d)->on_color_failed(description, cause);
+            },
+        .ready =
+            [](void *d, wp_image_description_v1 *description, uint32_t) {
+                self(d)->on_color_ready(description);
             },
         .ready2 =
             [](void *d, wp_image_description_v1 *description, uint32_t,

@@ -1053,6 +1053,13 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：可靠性目标继续：新增 `media.stress`（1000 次 headless
+  Application/Player/Library 生命周期）与 `libliui_media_bench`
+  （M3U/LRC/JSON/布局/Player/Library/Application CPU 计时）；新增 Release
+  `bench` 预设与 `scripts/bench.sh`，默认 `taskset -c 0`；记录
+  `docs/PERFORMANCE.md`。media 88/88、media-static 121/121、
+  media-asan 88/88。修复 `wp_image_description_v1_listener` 初始化顺序
+  告警。
 - 2026-12-17：新增 `asan`/`media-asan` 预设与 CI sanitizer 步骤；
   UBSan 发现公开 C ABI 枚举越界读取，`libliui_core_result_message`、
   theme/canvas token/role 参数改为 32 位无符号 ABI 值并在进入 C++ 枚举前

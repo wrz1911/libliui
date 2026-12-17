@@ -66,7 +66,7 @@
   `liblibliui_media_metadata.a`，依赖 media_core 与 TagLib，静态归档链接
   对应 `_static` target；
 - 审计：当前 17 个可选 `libliui_media_*` target 全部同时提供共享目标与
-  `_static` 归档；`media-static` 预设 120/120 通过；
+  `_static` 归档；`media-static` 预设 121/121 通过；
 - 可选 `libliui_ui_calendar` 的传统历法 C ABI/C++26 封装打进
   `liblibliui_ui_calendar.a`，依赖 `libliui_ui` 与 tyme 静态库，静态归档
   链接 `libliui_ui_static` 与 `tyme::tyme`；
@@ -349,8 +349,8 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - `icons.static_svg` 链接 `libliui_icons_static`；开启 `LIBLIUI_BUILD_ICONS`
   后 `icons` 预设通过 35/35、`icons-static` 预设通过 51/51 测试；
 - `media.static_core` 链接 `libliui_media_core_static`；开启
-  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 87/87、`media-static` 预设
-  通过 120/120 测试；
+  `LIBLIUI_BUILD_MEDIA` 后 `media` 预设通过 88/88、`media-static` 预设
+  通过 121/121 测试；
 - `media.static_audio_decode` 链接 `libliui_media_audio_decode_static`；
   `media` 预设包含该解码模块；
 - `media.static_player` 链接 `libliui_media_player_static`；`media` 预设

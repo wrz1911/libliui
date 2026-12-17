@@ -15,7 +15,7 @@
 5. [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md)：公共 ABI 与调用风格；
 6. [`MODULES.md`](MODULES.md)：必需层和可选模块；
 7. [`THEMING.md`](THEMING.md)：仅 Light / Dark 的主题模型；
-8. [`TESTING.md`](TESTING.md)：验证与验收方式；
+8. [`TESTING.md`](TESTING.md)：验证与验收方式；[`CI.md`](CI.md) 与 [`PERFORMANCE.md`](PERFORMANCE.md) 分别记录回归门禁与性能基线；
 9. [`ROADMAP.md`](ROADMAP.md)：实施顺序；
 10. [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：实现阶段仍需补齐的事项。
 11. [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发原则与扩展现有流程。

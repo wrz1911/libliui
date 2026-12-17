@@ -411,6 +411,24 @@ if(LIBLIUI_BUILD_MEDIA_PLAYLIST AND LIBLIUI_BUILD_MEDIA_LYRICS AND
     set_tests_properties(media.bad_input PROPERTIES TIMEOUT 30)
 endif()
 
+if(LIBLIUI_BUILD_MEDIA AND LIBLIUI_BUILD_MEDIA_PLAYER AND
+   LIBLIUI_BUILD_MEDIA_LIBRARY)
+    add_executable(libliui_media_stress_test stress.cpp)
+    target_link_libraries(libliui_media_stress_test PRIVATE
+        libliui_core libliui_media_player libliui_media_library)
+    add_test(NAME media.stress COMMAND libliui_media_stress_test)
+    set_tests_properties(media.stress PROPERTIES TIMEOUT 60)
+
+    if(LIBLIUI_BUILD_MEDIA_PLAYLIST AND LIBLIUI_BUILD_MEDIA_LYRICS AND
+       LIBLIUI_BUILD_MEDIA_OAUTH)
+        add_executable(libliui_media_bench bench.cpp)
+        target_link_libraries(libliui_media_bench PRIVATE
+            libliui_ui libliui_media_playlist libliui_media_lyrics
+            libliui_media_oauth libliui_media_player
+            libliui_media_library)
+    endif()
+endif()
+
 if(LIBLIUI_BUILD_MEDIA_COVER)
     add_executable(libliui_media_cover_test cover.cpp)
     target_link_libraries(libliui_media_cover_test PRIVATE

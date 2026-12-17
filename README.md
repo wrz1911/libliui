@@ -609,6 +609,8 @@ systemd 版本的配置。
 - [模块](docs/MODULES.md)
 - [主题](docs/THEMING.md)
 - [测试](docs/TESTING.md)
+- [持续集成](docs/CI.md)
+- [性能基线](docs/PERFORMANCE.md)
 - [路线图](docs/ROADMAP.md)
 - [待补充与实现清单](docs/OPEN-QUESTIONS.md)
 - [开发方式：事件驱动、需求型](docs/DEVELOPMENT.md)

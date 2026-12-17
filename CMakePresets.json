@@ -173,6 +173,15 @@
       }
     },
     {
+      "name": "bench",
+      "inherits": "media",
+      "displayName": "libliui media/UI CPU benchmark (Release, Clang 23+)",
+      "binaryDir": "${sourceDir}/build-bench",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "media-static",
       "displayName": "libliui development with media core/audio decode/player/local/audio output/media UI/providers and optional static archives (Clang 23+, Ninja)",
       "generator": "Ninja",
@@ -275,6 +284,10 @@
     {
       "name": "media-asan",
       "configurePreset": "media-asan"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench"
     },
     {
       "name": "media-static",
