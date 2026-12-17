@@ -43,6 +43,10 @@
   `ui_agency.notepad_atspi` / `ui_agency.preview_atspi`（真实 Notepad/UI preview
   + AT-SPI 客户端，需要 Wayland 与无障碍总线）、`qimen.agency` / `qimen.atspi`
   （可选 Qimen 构建的外部 Agent 与真实 AT-SPI 客户端验收）、
+- Canvas 公开验收增加 `--atspi` 观察模式和 `acceptance.canvas_atspi`：同一
+  CanvasAgency World 经 `libliui_agency_atspi` 投影，真实 AT-SPI 客户端读取
+  semantic object 的 slider role/范围/值；这是 Canvas 对象“Agent + AT”两扇门
+  的公开契约验收；
   `acceptance.canvas_agency`（公开契约 Canvas 场景的外部 Agent 参数控制、Canvas
   状态/对象观察、语义对象 action 回写与窗口捕获），以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；

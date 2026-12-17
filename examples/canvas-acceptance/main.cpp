@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "libliui/agency/agency.h"
+#include "libliui/agency/atspi.h"
 #include "libliui/canvas_agency/bridge.h"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
@@ -132,11 +133,16 @@ struct AcceptanceAgency {
     libliui_canvas_agency *canvas_bridge = nullptr;
     libliui_canvas_agency_object blur_object{};
     libliui_agency_server *server = nullptr;
+    libliui_agency_atspi *atspi = nullptr;
     Window *window = nullptr;
     Capture *capture = nullptr;
     float *blur_radius = nullptr;
 
     ~AcceptanceAgency() {
+        if (atspi != nullptr) {
+            libliui_agency_atspi_stop(atspi);
+            libliui_agency_atspi_destroy(atspi);
+        }
         if (server != nullptr) {
             libliui_agency_server_destroy(server);
         }
@@ -259,8 +265,15 @@ struct AcceptancePump {
 
     static void LIBLIUI_CALL poll_task(void *userdata) {
         auto *runtime = static_cast<AcceptanceAgency *>(userdata);
-        if (runtime != nullptr && runtime->server != nullptr) {
+        if (runtime == nullptr) {
+            return;
+        }
+        if (runtime->server != nullptr) {
             (void)libliui_agency_server_poll(runtime->server, 0);
+        }
+        if (runtime->atspi != nullptr) {
+            (void)libliui_agency_atspi_sync(runtime->atspi);
+            libliui_agency_atspi_process(runtime->atspi);
         }
     }
 
@@ -276,7 +289,8 @@ struct AcceptancePump {
 };
 
 int run_acceptance(bool require_wayland, const std::string &output,
-                   const std::string &agency_socket) {
+                   const std::string &agency_socket, bool atspi_requested,
+                   unsigned quit_after_ms) {
     auto application = Application::create(Backend::Wayland);
     if (!application) {
         if (require_wayland) {
@@ -594,7 +608,7 @@ int run_acceptance(bool require_wayland, const std::string &output,
     Capture capture;
     std::optional<AcceptancePump> agency_pump;
     std::unique_ptr<AcceptanceAgency> agency;
-    if (!agency_socket.empty()) {
+    if (!agency_socket.empty() || atspi_requested) {
         auto runtime = std::make_unique<AcceptanceAgency>();
         runtime->window = &*window;
         runtime->capture = &capture;
@@ -640,23 +654,45 @@ int run_acceptance(bool require_wayland, const std::string &output,
             }
             (void)libliui_agency_world_set_action_handler(
                 runtime->world, acceptance_agency_action, runtime.get());
-            libliui_agency_grant grant{};
-            grant.struct_size = static_cast<std::uint32_t>(sizeof(grant));
-            grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
-            grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                                 LIBLIUI_AGENCY_CAPABILITY_ACT;
-            libliui_agency_server_desc server_desc{};
-            server_desc.struct_size =
-                static_cast<std::uint32_t>(sizeof(server_desc));
-            server_desc.socket_path = agency_socket.c_str();
-            server_desc.grant = &grant;
-            server_desc.max_clients = 4;
-            if (libliui_agency_server_create(runtime->world, &server_desc,
-                                             &runtime->server) !=
-                    LIBLIUI_RESULT_OK ||
-                runtime->server == nullptr) {
-                fail("acceptance Agency server creation failed");
-                return 1;
+            if (!agency_socket.empty()) {
+                libliui_agency_grant grant{};
+                grant.struct_size =
+                    static_cast<std::uint32_t>(sizeof(grant));
+                grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+                grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                                     LIBLIUI_AGENCY_CAPABILITY_ACT;
+                libliui_agency_server_desc server_desc{};
+                server_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(server_desc));
+                server_desc.socket_path = agency_socket.c_str();
+                server_desc.grant = &grant;
+                server_desc.max_clients = 4;
+                if (libliui_agency_server_create(runtime->world, &server_desc,
+                                                 &runtime->server) !=
+                        LIBLIUI_RESULT_OK ||
+                    runtime->server == nullptr) {
+                    fail("acceptance Agency server creation failed");
+                    return 1;
+                }
+            }
+            if (atspi_requested) {
+                libliui_agency_atspi_desc atspi_desc{};
+                atspi_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(atspi_desc));
+                atspi_desc.application_name = "libliui canvas acceptance";
+                if (libliui_agency_atspi_create(
+                        runtime->world, &atspi_desc, &runtime->atspi) !=
+                        LIBLIUI_RESULT_OK ||
+                    runtime->atspi == nullptr ||
+                    libliui_agency_atspi_start(runtime->atspi) !=
+                        LIBLIUI_RESULT_OK) {
+                    std::fprintf(stderr,
+                                 "atspi unavailable: libliui canvas acceptance\n");
+                    if (runtime->atspi != nullptr) {
+                        libliui_agency_atspi_destroy(runtime->atspi);
+                        runtime->atspi = nullptr;
+                    }
+                }
             }
         } else {
             fail("acceptance Agency world creation failed");
@@ -676,11 +712,14 @@ int run_acceptance(bool require_wayland, const std::string &output,
     }
 
     std::jthread watchdog([&](std::stop_token stop) {
-        const auto deadline = std::chrono::steady_clock::now() +
-                              std::chrono::seconds(agency_socket.empty() ? 5
-                                                                         : 10);
+        const auto wait =
+            quit_after_ms != 0
+                ? std::chrono::milliseconds(quit_after_ms)
+                : std::chrono::seconds(agency_socket.empty() ? 5 : 10);
+        const auto deadline = std::chrono::steady_clock::now() + wait;
         while (!stop.stop_requested() &&
-               !capture.called.load(std::memory_order_acquire) &&
+               !(capture.called.load(std::memory_order_acquire) &&
+                 !atspi_requested) &&
                std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
@@ -706,9 +745,14 @@ int run_acceptance(bool require_wayland, const std::string &output,
     if (!draw_ok) {
         return 1;
     }
-    if (!capture.called.load(std::memory_order_acquire) || !capture.valid) {
+    if (!atspi_requested &&
+        (!capture.called.load(std::memory_order_acquire) || !capture.valid)) {
         fail("frame capture did not complete");
         return 1;
+    }
+    if (atspi_requested) {
+        std::printf("Canvas AT-SPI projection probe completed\n");
+        return 0;
     }
 
     std::size_t nonblack = 0;
@@ -785,11 +829,24 @@ int run_acceptance(bool require_wayland, const std::string &output,
 
 int main(int argc, char **argv) {
     bool require_wayland = false;
+    bool atspi_requested = false;
+    unsigned quit_after_ms = 0;
     std::string output;
     std::string agency_socket;
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--require-wayland") {
             require_wayland = true;
+        } else if (std::string_view(argv[i]) == "--atspi") {
+            atspi_requested = true;
+        } else if (std::string_view(argv[i]) == "--quit-after-ms" &&
+                   i + 1 < argc) {
+            char *end = nullptr;
+            const unsigned long value = std::strtoul(argv[++i], &end, 10);
+            if (end == argv[i] || *end != '\0' || value > 600000ul) {
+                std::fprintf(stderr, "invalid --quit-after-ms value\n");
+                return 2;
+            }
+            quit_after_ms = static_cast<unsigned>(value);
         } else if (std::string_view(argv[i]) == "--output" && i + 1 < argc) {
             output = argv[++i];
         } else if (std::string_view(argv[i]) == "--agency" && i + 1 < argc) {
@@ -797,7 +854,8 @@ int main(int argc, char **argv) {
         }
     }
     try {
-        return run_acceptance(require_wayland, output, agency_socket);
+        return run_acceptance(require_wayland, output, agency_socket,
+                              atspi_requested, quit_after_ms);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "acceptance exception: %s\n", error.what());
         return 1;

@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-19 Canvas AT-SPI 门（新目标 Round 22）
+
+- Canvas 公开验收增加 `--atspi`/`--quit-after-ms` 观察模式；验收内部创建
+  World、CanvasAgency 与 AT-SPI adapter，poll 线程经 application.post 做
+  atspi sync/process；无 bus 时打印 unavailable。
+- 新增真实 AT-SPI 测试：按应用名找到 “Blur sample” slider，读取 role、
+  min=0/max=16/current=6；CTest `acceptance.canvas_atspi`。
+- 文档、决策 B-402；dev 61/61，Qimen 3/3，真实 AT-SPI 验收通过。
+- 未做：AT-SPI 对 Canvas 对象 action 的写回验收；World 唯一真源；设备丢失重建。
+
 ## 2026-12-19 Qimen focus 与 UI 节点过滤（新目标 Round 21）
 
 - UI bridge desc 追加可选 focus_filter；在 FOCUS_ACTIONS 下可按 ui id/role 裁定

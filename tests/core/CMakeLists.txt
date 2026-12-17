@@ -95,6 +95,11 @@ add_test(NAME acceptance.canvas_agency
         ${CMAKE_CURRENT_SOURCE_DIR}/test_canvas_acceptance_agency.py
         $<TARGET_FILE:libliui_agent_canvas_acceptance>)
 set_tests_properties(acceptance.canvas_agency PROPERTIES TIMEOUT 30)
+add_test(NAME acceptance.canvas_atspi
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_canvas_acceptance_atspi.py
+        $<TARGET_FILE:libliui_agent_canvas_acceptance>)
+set_tests_properties(acceptance.canvas_atspi PROPERTIES TIMEOUT 30)
 
 add_test(NAME acceptance.agency_render
     COMMAND libliui_agency_window_render_demo)
