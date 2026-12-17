@@ -2,11 +2,13 @@
 // public libliui headers: it is the "an agent can build a complex Canvas/UI
 // program from the contract" fixture, not an internal test.
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <optional>
@@ -16,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include "libliui/agency/agency.h"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/image.hpp"
@@ -99,7 +102,128 @@ bool write_ppm(const std::string &filename, const Capture &capture) {
     return static_cast<bool>(stream);
 }
 
-int run_acceptance(bool require_wayland, const std::string &output) {
+void set_acceptance_blur_node(libliui_agency_world *world, double value) {
+    static const char *const actions[] = {"set_value"};
+    libliui_agency_node_desc node{};
+    node.struct_size = static_cast<std::uint32_t>(sizeof(node));
+    node.id = "acceptance.paint_blur";
+    node.role = "slider";
+    node.name = "Paint blur";
+    node.description = "Gaussian blur radius for the blue Paint sample";
+    node.value = "";
+    node.bounds[0] = 0.0;
+    node.bounds[1] = 0.0;
+    node.bounds[2] = 1.0;
+    node.bounds[3] = 1.0;
+    node.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                 LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
+    node.actions = actions;
+    node.action_count = 1;
+    node.numeric_value = value;
+    node.numeric_min = 0.0;
+    node.numeric_max = 16.0;
+    node.numeric_increment = 1.0;
+    (void)libliui_agency_world_set_node(world, &node);
+}
+
+struct AcceptanceAgency {
+    libliui_agency_world *world = nullptr;
+    libliui_agency_server *server = nullptr;
+    Window *window = nullptr;
+    Capture *capture = nullptr;
+    float *blur_radius = nullptr;
+
+    ~AcceptanceAgency() {
+        if (server != nullptr) {
+            libliui_agency_server_destroy(server);
+        }
+        if (world != nullptr) {
+            libliui_agency_world_destroy(world);
+        }
+    }
+
+    bool request_capture() {
+        if (window == nullptr || capture == nullptr) {
+            return false;
+        }
+        if (capture->requested) {
+            return true;
+        }
+        auto requested = window->capture_next(
+            [this](std::uint32_t width, std::uint32_t height,
+                   std::span<const std::uint8_t> pixels) {
+                capture->width = width;
+                capture->height = height;
+                capture->pixels.assign(pixels.begin(), pixels.end());
+                capture->valid =
+                    width != 0 && height != 0 &&
+                    pixels.size() ==
+                        static_cast<std::size_t>(width) * height * 4u;
+                capture->called.store(true, std::memory_order_release);
+            });
+        capture->requested = requested.has_value();
+        return capture->requested;
+    }
+};
+
+libliui_result LIBLIUI_CALL acceptance_agency_action(
+    void *userdata, const char *node, const char *action,
+    const char *args_json) {
+    auto *runtime = static_cast<AcceptanceAgency *>(userdata);
+    if (runtime == nullptr || runtime->world == nullptr ||
+        runtime->window == nullptr || runtime->blur_radius == nullptr ||
+        node == nullptr || action == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (std::strcmp(node, "acceptance.paint_blur") != 0 ||
+        std::strcmp(action, "set_value") != 0) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    const char *value_key =
+        args_json != nullptr ? std::strstr(args_json, "\"value\"") : nullptr;
+    const char *colon = value_key != nullptr ? std::strchr(value_key, ':')
+                                             : nullptr;
+    if (colon == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    char *end = nullptr;
+    const double value = std::strtod(colon + 1, &end);
+    if (end == colon + 1) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *runtime->blur_radius =
+        static_cast<float>(std::clamp(value, 0.0, 16.0));
+    set_acceptance_blur_node(runtime->world, *runtime->blur_radius);
+    if (!runtime->request_capture()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    (void)runtime->window->request_frame();
+    return LIBLIUI_RESULT_OK;
+}
+
+struct AcceptancePump {
+    std::jthread thread;
+
+    static void LIBLIUI_CALL poll_task(void *userdata) {
+        auto *runtime = static_cast<AcceptanceAgency *>(userdata);
+        if (runtime != nullptr && runtime->server != nullptr) {
+            (void)libliui_agency_server_poll(runtime->server, 0);
+        }
+    }
+
+    void start(Application &application, AcceptanceAgency *runtime) {
+        thread = std::jthread([&application, runtime](std::stop_token token) {
+            while (!token.stop_requested()) {
+                (void)application.post(&AcceptancePump::poll_task, runtime);
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(16));
+            }
+        });
+    }
+};
+
+int run_acceptance(bool require_wayland, const std::string &output,
+                   const std::string &agency_socket) {
     auto application = Application::create(Backend::Wayland);
     if (!application) {
         if (require_wayland) {
@@ -116,6 +240,7 @@ int run_acceptance(bool require_wayland, const std::string &output) {
     }
 
     bool draw_ok = true;
+    float blur_radius = 6.0f;
     std::optional<Image> image;
     std::optional<Material> material;
     std::optional<Layer> layer;
@@ -337,7 +462,7 @@ int run_acceptance(bool require_wayland, const std::string &output) {
                 "paint blur path failed");
         Paint blur_paint = Paint::solid(Color{0.0f, 0.0f, 1.0f, 1.0f});
         blur_paint.flags = LIBLIUI_CORE_PAINT_FILTER_BLUR << 2;
-        blur_paint.filter_radius = 6.0f;
+        blur_paint.filter_radius = blur_radius;
         require(libliui::core::fill_path_paint(canvas, blur_path, blur_paint)
                     .has_value(),
                 "paint blur fill failed");
@@ -410,26 +535,63 @@ int run_acceptance(bool require_wayland, const std::string &output) {
     }
 
     Capture capture;
-    const auto requested = window->capture_next(
-        [&](std::uint32_t width, std::uint32_t height,
-            std::span<const std::uint8_t> pixels) {
-            capture.width = width;
-            capture.height = height;
-            capture.pixels.assign(pixels.begin(), pixels.end());
-            capture.valid =
-                width != 0 && height != 0 &&
-                pixels.size() == static_cast<std::size_t>(width) * height * 4u;
-            capture.called.store(true, std::memory_order_release);
-        });
-    capture.requested = requested.has_value();
-    if (!capture.requested) {
-        fail("frame capture request failed");
-        return 1;
+    std::optional<AcceptancePump> agency_pump;
+    std::unique_ptr<AcceptanceAgency> agency;
+    if (!agency_socket.empty()) {
+        auto runtime = std::make_unique<AcceptanceAgency>();
+        runtime->window = &*window;
+        runtime->capture = &capture;
+        runtime->blur_radius = &blur_radius;
+        libliui_agency_world_desc world_desc{};
+        world_desc.struct_size =
+            static_cast<std::uint32_t>(sizeof(world_desc));
+        world_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
+        world_desc.app_name = "libliui canvas acceptance";
+        world_desc.app_version = "0.1";
+        libliui_agency_world_create(&world_desc, &runtime->world);
+        if (runtime->world != nullptr) {
+            set_acceptance_blur_node(runtime->world, blur_radius);
+            (void)libliui_agency_world_set_action_handler(
+                runtime->world, acceptance_agency_action, runtime.get());
+            libliui_agency_grant grant{};
+            grant.struct_size = static_cast<std::uint32_t>(sizeof(grant));
+            grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+            grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                                 LIBLIUI_AGENCY_CAPABILITY_ACT;
+            libliui_agency_server_desc server_desc{};
+            server_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(server_desc));
+            server_desc.socket_path = agency_socket.c_str();
+            server_desc.grant = &grant;
+            server_desc.max_clients = 4;
+            if (libliui_agency_server_create(runtime->world, &server_desc,
+                                             &runtime->server) !=
+                    LIBLIUI_RESULT_OK ||
+                runtime->server == nullptr) {
+                fail("acceptance Agency server creation failed");
+                return 1;
+            }
+        } else {
+            fail("acceptance Agency world creation failed");
+            return 1;
+        }
+        agency = std::move(runtime);
+        agency_pump.emplace();
+        agency_pump->start(*application, agency.get());
+    } else {
+        AcceptanceAgency direct;
+        direct.window = &*window;
+        direct.capture = &capture;
+        if (!direct.request_capture()) {
+            fail("frame capture request failed");
+            return 1;
+        }
     }
 
     std::jthread watchdog([&](std::stop_token stop) {
-        const auto deadline =
-            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(agency_socket.empty() ? 5
+                                                                         : 10);
         while (!stop.stop_requested() &&
                !capture.called.load(std::memory_order_acquire) &&
                std::chrono::steady_clock::now() < deadline) {
@@ -445,6 +607,8 @@ int run_acceptance(bool require_wayland, const std::string &output) {
     const auto run = application->run();
     watchdog.request_stop();
     watchdog.join();
+    agency_pump.reset();
+    agency.reset();
     capture.called.store(true, std::memory_order_release);
 
     if (!run) {
@@ -534,15 +698,18 @@ int run_acceptance(bool require_wayland, const std::string &output) {
 int main(int argc, char **argv) {
     bool require_wayland = false;
     std::string output;
+    std::string agency_socket;
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--require-wayland") {
             require_wayland = true;
         } else if (std::string_view(argv[i]) == "--output" && i + 1 < argc) {
             output = argv[++i];
+        } else if (std::string_view(argv[i]) == "--agency" && i + 1 < argc) {
+            agency_socket = argv[++i];
         }
     }
     try {
-        return run_acceptance(require_wayland, output);
+        return run_acceptance(require_wayland, output, agency_socket);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "acceptance exception: %s\n", error.what());
         return 1;

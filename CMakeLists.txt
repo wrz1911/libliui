@@ -1704,7 +1704,7 @@ target_link_libraries(libliui_ui_gallery PRIVATE
 add_executable(libliui_agent_canvas_acceptance
     examples/canvas-acceptance/main.cpp)
 target_link_libraries(libliui_agent_canvas_acceptance PRIVATE
-    libliui_core libliui_ui Threads::Threads)
+    libliui_agency libliui_core libliui_ui Threads::Threads)
 target_compile_options(libliui_agent_canvas_acceptance PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)

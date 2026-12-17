@@ -65,6 +65,20 @@
 - 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
 - 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
 
+## 2026-12-17 Canvas 验收接入外部 Agent（Round 64）
+
+- `examples/canvas-acceptance` 新增 `--agency SOCKET`：创建 World，节点
+  `acceptance.paint_blur`（slider 0..16，set_value），action handler 更新
+  Paint blur 半径并调用 `Window::capture_next`；安装 `Application::post` 驱动的
+  server_poll 线程；非 agency 模式仍自动捕获。
+- 新增 `tests/core/test_canvas_acceptance_agency.py` + CTest
+  `acceptance.canvas_agency`：外部 Agent hello/observe/act，设置 12，程序 exit 0
+  并输出 1350×780 PPM；无 Wayland 时 SKIP。
+- 文档 AGENT-ACCEPTANCE / AGENCY-PROTOCOL / Canvas contract / 实现状态、
+  决策 B-380；dev 全量 57/57（新增 acceptance.canvas_agency）。
+- 未做：任意场景由 Agent 生成/控制；GPU stencil、旧 Canvas 状态变换、设备丢失
+  重建。
+
 ## 2026-12-17 公开契约验收扩展（Round 63）
 
 - `examples/canvas-acceptance` 增加 Paint additive、Paint blur、Layer

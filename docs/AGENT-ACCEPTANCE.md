@@ -37,6 +37,20 @@ WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 \
 `--output` 可选，输出 PPM 供人工查看。没有 Wayland 时普通 CTest 运行会输出
 SKIP 并成功退出；带 `--require-wayland` 则失败。
 
+### 外部 Agent 控制
+
+验收程序支持：
+
+```sh
+build/libliui_agent_canvas_acceptance --require-wayland \
+  --agency /tmp/canvas-acceptance.sock --output /tmp/canvas.ppm
+```
+
+World 暴露节点 `acceptance.paint_blur`（slider，numeric 0..16）。外部 Agent
+连接后执行 `set_value`，action handler 更新场景 Paint blur 半径并调用
+`Window::capture_next`，随后程序退出并输出 PPM。CTest
+`acceptance.canvas_agency` 使用真实 UDS Agent 验证这一链路；无 Wayland 时 SKIP。
+
 ## Agency render 端到端样例
 
 `examples/agency-window-render/main.cpp` 是第二类验收：只依赖公开 Core/UI/Agency
@@ -57,5 +71,5 @@ CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这�
   新 Agent 生成成功；后续应让外部 Agent 在仅给定公开文档/头文件的条件下重复。
 - Agency `render.snapshot` 尚未接入；本程序直接使用公开窗口捕获 API。
 - 仍缺少 Material Paint、自定义顶点/UBO、GPU stencil、旧 Canvas 绘制函数
-  状态变换等完整对象能力；当前场景仍是固定的公开契约 fixture，不是外部 Agent
-  自主生成过程本身。
+  状态变换等完整对象能力；现在是“公开契约固定场景 + 外部 Agent 控制参数并触发
+  捕获”，还不是任意新 Agent 自主生成完整程序。

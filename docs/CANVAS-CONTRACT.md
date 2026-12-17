@@ -89,7 +89,8 @@
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收
   `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/
   Material/Text/UI 与 Layer/Paint blend、Paint blur、路径裁剪，并在真实捕获
-  缩放下断言关键区域像素；
+  缩放下断言关键区域像素；`--agency SOCKET` 允许外部 Agent 设置 Paint blur
+  节点并触发捕获；
 - **尚未实现**：Paint 的 shadow/color-matrix/glow 等其他 filter；Material 的
   设备丢失重建策略；GPU stencil
   填充，以及旧绘制函数的状态
