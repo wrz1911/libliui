@@ -139,6 +139,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 - Notepad 注册 World 命令 `document.new` / `document.save`，`describe` 可发现，
   `command` 可执行；Notepad grant 含 `command` 与 `time` 能力。
+- 奇门 grant 含 `time`；Agency pump 以 16ms 推进 World 时钟，Qimen 的
+  AnimatedFloat、菜单高亮与动画起始时间使用 `libliui_agency_world_time`，
+  暂停/步进时动画冻结/精确步进；
 - UI bridge 的 focus 动作支持 `focus_filter(userdata, ui_id, role)`：宿主
   可按节点裁掉自己无法聚焦的节点；奇门启用 FOCUS_ACTIONS + filter，工具栏/
   时间字段/宫位/分栏/历史行映射到现有自定义焦点状态，编辑器按钮不声明 focus；

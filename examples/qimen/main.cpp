@@ -65,6 +65,18 @@ using libliui::ui::TextRole;
 using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
 
+libliui_agency_world *frame_world = nullptr;
+
+std::chrono::steady_clock::time_point qimen_now() {
+    if (frame_world != nullptr) {
+        const double milliseconds = libliui_agency_world_time(frame_world);
+        return std::chrono::steady_clock::time_point{
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double, std::milli>(milliseconds))};
+    }
+    return std::chrono::steady_clock::now();
+}
+
 constexpr float window_width = 1120.0f;
 constexpr float window_height = 820.0f;
 constexpr int palace_grid[3][3] = {{4, 9, 2}, {3, 5, 7}, {8, 1, 6}};
@@ -1681,6 +1693,7 @@ struct QimenAgencyRuntime {
     libliui_agency_atspi *atspi = nullptr;
     AppState *state = nullptr;
     std::optional<libliui::core::Window> *window = nullptr;
+    std::chrono::steady_clock::time_point last_tick{};
 
     ~QimenAgencyRuntime() {
         if (server != nullptr) {
@@ -1974,6 +1987,18 @@ struct QimenAgencyPump {
         if (runtime == nullptr) {
             return;
         }
+        if (runtime->world != nullptr) {
+            const auto now = std::chrono::steady_clock::now();
+            if (runtime->last_tick.time_since_epoch().count() != 0) {
+                const double elapsed =
+                    std::chrono::duration_cast<
+                        std::chrono::duration<double, std::milli>>(
+                        now - runtime->last_tick)
+                        .count();
+                (void)libliui_agency_world_advance(runtime->world, elapsed);
+            }
+            runtime->last_tick = now;
+        }
         if (runtime->server != nullptr) {
             (void)libliui_agency_server_poll(runtime->server, 0);
         }
@@ -2040,7 +2065,7 @@ struct FramePump {
 };
 
 void AppState::begin_animation() {
-    animation_start = std::chrono::steady_clock::now();
+    animation_start = qimen_now();
     if (pump) {
         pump->request();
     }
@@ -2058,7 +2083,7 @@ void set_pan_menu_hover(AppState &state, int index) {
     }
     state.pan_menu_index = index;
     state.pan_menu_highlight.animate(
-        static_cast<float>(index), std::chrono::steady_clock::now());
+        static_cast<float>(index), qimen_now());
     state.request_animation();
 }
 
@@ -3729,7 +3754,7 @@ void draw_pan_menu(libliui::ui::Canvas &canvas, const AppState &state) {
     (void)canvas.fill(panel, 8.0f, ThemeColor::elevated);
     (void)canvas.stroke(panel, 8.0f, 1.0f, ThemeColor::border);
     const float highlight =
-        state.pan_menu_highlight.value(std::chrono::steady_clock::now());
+        state.pan_menu_highlight.value(qimen_now());
     if (highlight >= 0.0f) {
         const Rect pill{panel.x + 4.0f,
                         panel.y + 4.0f + highlight * 32.0f,
@@ -3852,7 +3877,7 @@ void set_time_menu_hover(AppState &state, int index) {
     }
     state.time_menu_hover = index;
     state.time_menu_highlight.animate(
-        static_cast<float>(index), std::chrono::steady_clock::now());
+        static_cast<float>(index), qimen_now());
     state.request_animation();
 }
 
@@ -3933,7 +3958,7 @@ void draw_time_menu(libliui::ui::Canvas &canvas, const AppState &state) {
     (void)canvas.stroke(*panel, 6.0f, 1.0f, ThemeColor::border);
     const int current = time_field_value(state, state.time_menu_field);
     const float highlight =
-        state.time_menu_highlight.value(std::chrono::steady_clock::now());
+        state.time_menu_highlight.value(qimen_now());
     const float visible_highlight =
         highlight - static_cast<float>(state.time_menu_first);
     if (visible_highlight >= 0.0f &&
@@ -4097,7 +4122,7 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     if (state.animation_start) {
         const auto elapsed =
             std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - *state.animation_start)
+                qimen_now() - *state.animation_start)
                 .count();
         if (elapsed >= 0 && elapsed < 300) {
             selection_pulse =
@@ -5472,7 +5497,8 @@ int main(int argc, char **argv) {
                 grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
                 grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                                      LIBLIUI_AGENCY_CAPABILITY_ACT |
-                                     LIBLIUI_AGENCY_CAPABILITY_INPUT;
+                                     LIBLIUI_AGENCY_CAPABILITY_INPUT |
+                                     LIBLIUI_AGENCY_CAPABILITY_TIME;
                 libliui_agency_server_desc server_desc{};
                 server_desc.struct_size =
                     static_cast<std::uint32_t>(sizeof(server_desc));
@@ -5497,6 +5523,9 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (agency) {
+        frame_world = agency->world;
+    }
     FramePump pump;
     state.pump = &pump;
     pump.start(*application, *window);
@@ -5514,6 +5543,7 @@ int main(int argc, char **argv) {
         quit_thread->join();
     }
     agency_pump.reset();
+    frame_world = nullptr;
     if (agency) {
         agency.reset();
     }

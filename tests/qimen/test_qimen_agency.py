@@ -94,7 +94,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui Qimen":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act", "input"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "input", "time"]:
                 print(f"unexpected grant: {hello}", file=sys.stderr)
                 return 1
 
@@ -218,6 +218,38 @@ def main() -> int:
             )
             if updated.get("actions") != ["focus", "set_value"]:
                 print(f"slider action changed: {updated}", file=sys.stderr)
+                return 1
+
+            pause_response = agent.call(
+                "time.control", {"action": "pause"}
+            )
+            if pause_response["result"].get("paused") is not True:
+                print(f"time.control pause failed: {pause_response}",
+                      file=sys.stderr)
+                return 1
+            paused_time = pause_response["result"]["time"]
+            time.sleep(0.15)
+            paused_snapshot = agent.call("observe.snapshot")["result"]
+            if paused_snapshot.get("time") != paused_time:
+                print(f"World time advanced while paused: "
+                      f"{paused_time} -> {paused_snapshot.get('time')}",
+                      file=sys.stderr)
+                return 1
+            step_response = agent.call(
+                "time.control", {"action": "step", "ms": 250}
+            )
+            stepped_time = step_response["result"]["time"]
+            if abs(stepped_time - paused_time - 250.0) > 0.01:
+                print(f"time.control step did not advance by 250ms: "
+                      f"{paused_time} -> {stepped_time}", file=sys.stderr)
+                return 1
+            agent.call("time.control", {"action": "resume"})
+            time.sleep(0.2)
+            resumed_snapshot = agent.call("observe.snapshot")["result"]
+            if resumed_snapshot.get("time", 0.0) <= stepped_time:
+                print(f"World time did not advance after resume: "
+                      f"{stepped_time} -> {resumed_snapshot.get('time')}",
+                      file=sys.stderr)
                 return 1
 
             agent.close()

@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-19 Qimen 接入 World Time（新目标 Round 24）
+
+- Qimen 增加 frame_world 与 qimen_now()：AnimatedFloat、菜单高亮、动画起始
+  在 Agency 存在时读取 World time；Agency pump 每 16ms 以真实耗时推进 World；
+  grant 增加 TIME；无 server/AT-SPI 时 qimen_now 仍回退 steady clock。
+- Qimen Agent 验收 capabilities 变为 observe/act/input/time；新增 pause、
+  150ms 稳定性、step 250ms、resume 后继续增长的断言。
+- 文档、决策 B-404；dev 61/61，Qimen 3/3，真实 Agent 时间控制验收通过。
+- 未做：Qimen 文本选区/滚动；World 唯一真源；设备丢失重建。
+
 ## 2026-12-19 Canvas AT-SPI 写回（新目标 Round 23）
 
 - `acceptance.canvas_atspi` 扩展：AT Value 写 12 -> World 的 set_value ->
