@@ -457,6 +457,7 @@ header libliui/core/layer.h
   function libliui_core_layer_create : libliui_result (libliui_core_canvas *, libliui_core_layer **)
   function libliui_core_layer_destroy : void (libliui_core_layer *)
   function libliui_core_layer_set_alpha : libliui_result (libliui_core_layer *, float)
+  function libliui_core_layer_set_mask : libliui_result (libliui_core_layer *, const libliui_core_path *)
 header libliui/core/path.h
   enum libliui_core_paint_kind underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_SOLID = 1

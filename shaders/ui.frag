@@ -317,6 +317,26 @@ void main() {
         if (p.color.a < 0.95) {
             o = dither(o, alpha);
         }
+    } else if (kind == KIND_MASKED_LAYER) {
+        // A previously rendered offscreen layer clipped by a path alpha mask.
+        // rect is the layer rect; params.xy/zw is the mask rect in buffer
+        // pixels; info.y is the mask texture; info.w is the layer texture.
+        float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
+        vec2 layer_uv = clamp((local + half_size) /
+                                  max(p.rect.zw, vec2(1.0)),
+                              vec2(0.0), vec2(1.0));
+        vec2 mask_uv = (v_pos - p.params.xy) /
+                       max(p.params.zw, vec2(1e-5));
+        float mask_inside = step(0.0, min(mask_uv.x, mask_uv.y)) *
+                            step(max(mask_uv.x, mask_uv.y), 1.0);
+        float mask = texture(textures[nonuniformEXT(p.info.y)],
+                             clamp(mask_uv, vec2(0.0), vec2(1.0))).a *
+                     mask_inside;
+        o = texture(textures[nonuniformEXT(p.info.w)], layer_uv) * mask *
+            p.color * cov;
+        if (p.color.a < 0.95) {
+            o = dither(o, cov);
+        }
     } else {
         float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
         vec2 sz = max(p.rect.zw, vec2(1.0));

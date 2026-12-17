@@ -16,10 +16,10 @@ void main() {
     vec4 extra = vec4(0.0);
     if (kind == KIND_RECT || kind == KIND_SHADOW || kind == KIND_IMAGE ||
         kind == KIND_MASK_GRADIENT || kind == KIND_MASK_RADIAL_GRADIENT ||
-        kind == KIND_MASK_IMAGE) {
+        kind == KIND_MASK_IMAGE || kind == KIND_MASKED_LAYER) {
         float pad = kind == KIND_SHADOW ? 3.0 * p.params.y : 1.0;
         if (p.params.w != 0.0 && kind != KIND_MASK_RADIAL_GRADIENT &&
-            kind != KIND_MASK_IMAGE) {
+            kind != KIND_MASK_IMAGE && kind != KIND_MASKED_LAYER) {
             float ca = cos(p.params.w), sa = sin(p.params.w);
             vec2 hs = r.zw * 0.5;
             vec2 rot_hs = vec2(abs(ca) * hs.x + abs(sa) * hs.y, abs(sa) * hs.x + abs(ca) * hs.y);

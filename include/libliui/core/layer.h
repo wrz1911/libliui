@@ -5,6 +5,7 @@
 #include "libliui/core/canvas.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/path.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,6 +27,14 @@ libliui_core_layer_create(libliui_core_canvas *canvas,
 LIBLIUI_API void libliui_core_layer_destroy(libliui_core_layer *layer);
 LIBLIUI_API libliui_result
 libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha);
+/*
+ * Sets a path mask for the layer composite. Mask coordinates are in the
+ * Canvas local space at begin_layer; pass NULL to clear the mask. The path is
+ * copied, so it may be destroyed after this call.
+ */
+LIBLIUI_API libliui_result
+libliui_core_layer_set_mask(libliui_core_layer *layer,
+                            const libliui_core_path *mask);
 
 LIBLIUI_API libliui_result
 libliui_core_canvas_begin_layer(libliui_core_canvas *canvas,

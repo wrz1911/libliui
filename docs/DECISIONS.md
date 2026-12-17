@@ -372,6 +372,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-325 | Paint image：`libliui_core_paint` 追加 image 指针（先复用旧 `libliui_core_texture`），image 矩形 in path-local；`KIND_MASK_IMAGE` 使用 mask + image 两个 texture slot（info.y/info.w）、buffer→local 逆线性映射与 path-local UV；矩形外透明 | 不新增独立 Image 对象前先打通 image paint；与径向共享逆仿射；struct_size 分级兼容旧 solid/linear/radial 调用；B-324 |
 | B-326 | Layer v0：full-content render texture，begin_layer/end_layer 交换 Painter 捕获后通过 image 合成；layer alpha 组透明；父 clip/alpha 在合成时生效，父 transform 在 end 恢复；空层清屏，禁止嵌套；C++ Layer | 组透明必须先离屏再统一 alpha（Skia/WHATWG 经验）；路径/Paint 可复用现有 mask 与 image 管线；bounds/mask/filter 与嵌套后续；B-325、B-320 |
 | B-327 | Layer bounds：新增 `canvas_begin_layer_bounds` / C++ `begin_layer(...,Rect)`；bounds 为当前 Canvas 局部坐标，transform 后取 AABB，层子 Painter 以 -bounds 原点捕获，end 按 AABB 合成；纹理按区域分配/必要时重建 | full-content Layer 对小区域合成太贵；保持父 clip/alpha 合成语义；蒙版/filter/嵌套后续；B-326 |
+| B-328 | Layer path mask：`layer_set_mask(path)` 复制路径，在 begin 的 Canvas 局部坐标/变换下经 PathMaskCache 生成 mask；新增 `KIND_MASKED_LAYER`，同 pass 采样 mask alpha 与 layer texture；空 mask 使整层透明；C++ Layer::set_mask/clear_mask | 复用现有 path coverage，避免 CPU 重新合成；mask 仅 alpha，filter/blend/nested 后续；B-327、B-320 |
 
 ## 3. 继承自 Lyren
 

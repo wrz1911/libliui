@@ -2584,6 +2584,18 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 13
+
+- Layer path mask：`libliui_core_layer_set_mask(layer, path)` / C++ `Layer::
+  set_mask/clear_mask`；set_mask 复制 Path，mask 坐标系为 begin 时的 Canvas
+  局部坐标（使用 begin 保存的 transform）。end 用 PathMaskCache 生成 mask，
+  通过 `KIND_MASKED_LAYER=10` 合成：p.rect=layer rect，p.params=mask rect
+  (buffer)，info.y=mask texture，info.w=layer texture；mask alpha × layer×tint。
+  空/无 coverage mask 不合成（整层透明）；set_mask 之后的原 path 可销毁。
+- 测试：Wayland bounds 层测试加入 mask path；全量 dev 39/39；KWin/Wayland 通过。
+- 仍未做：Layer filter/blend/nested；mask 目前仅 Path alpha；Paint filter。
+- 下一步：Layer filter/blend 或 Paint filter；然后 Text/Material/新 Image 对象。
+
 ## 2026-12-17 Canvas Core Round 12
 
 - Layer bounds：`libliui_core_canvas_begin_layer_bounds` 与 C++ `begin_layer(

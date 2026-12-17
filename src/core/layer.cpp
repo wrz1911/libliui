@@ -3,8 +3,10 @@
 #include <cmath>
 #include <memory>
 #include <new>
+#include <optional>
 
 #include "libliui/core/layer.h"
+#include "path_internal.hpp"
 #include "ui/painter.hpp"
 
 struct libliui_core_layer {
@@ -19,6 +21,7 @@ struct libliui_core_layer {
     float scale = 1.0f;
     float alpha = 1.0f;
     std::unique_ptr<libliui::ui::Painter> painter;
+    std::optional<libliui::geom::Path> mask_path;
 
     ~libliui_core_layer() {
         if (renderer != nullptr && texture != 0) {
@@ -81,6 +84,26 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha) {
     }
     layer->alpha = alpha;
     return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_layer_set_mask(libliui_core_layer *layer,
+                            const libliui_core_path *mask) {
+    if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    try {
+        if (mask == nullptr) {
+            layer->mask_path.reset();
+        } else {
+            layer->mask_path = mask->path;
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
 }
 
 namespace {
@@ -209,10 +232,25 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
         canvas->clip_depth =
             static_cast<std::uint32_t>(parent->clip_depth());
         if (layer->alpha > 0.0f) {
-            parent->image(
-                libliui::ui::Rect{layer->x, layer->y, layer->width, layer->height},
-                layer->texture, 0.0f,
-                libliui::ui::Color{1.0f, 1.0f, 1.0f, layer->alpha});
+            const libliui::ui::Rect layer_rect{layer->x, layer->y,
+                                               layer->width, layer->height};
+            if (layer->mask_path.has_value()) {
+                const auto mask = canvas->path_masks->get(
+                    *layer->mask_path, canvas->scale, canvas->transform);
+                if (mask.has_value()) {
+                    parent->masked_layer(
+                        layer_rect, layer->texture, mask->texture,
+                        libliui::ui::Rect{static_cast<float>(mask->x),
+                                          static_cast<float>(mask->y),
+                                          static_cast<float>(mask->width),
+                                          static_cast<float>(mask->height)},
+                        libliui::ui::Color{1.0f, 1.0f, 1.0f, layer->alpha});
+                }
+            } else {
+                parent->image(layer_rect, layer->texture, 0.0f,
+                              libliui::ui::Color{1.0f, 1.0f, 1.0f,
+                                                 layer->alpha});
+            }
         }
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {

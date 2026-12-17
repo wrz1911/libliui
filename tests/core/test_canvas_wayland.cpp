@@ -61,6 +61,7 @@ struct Results {
     bool layer_fill = false;
     bool layer_end = false;
     bool layer_bounds = false;
+    bool layer_mask = false;
     bool state_stack = false;
     bool clip = false;
     bool measure = false;
@@ -251,6 +252,14 @@ int main(int argc, char **argv) {
                 libliui::core::fill_path(canvas, bounded_path,
                                          Color{0.2f, 0.7f, 0.9f, 0.8f})
                     .has_value();
+            Path bounded_mask;
+            bounded_mask.move_to(140.0f, 115.0f).value();
+            bounded_mask.line_to(175.0f, 115.0f).value();
+            bounded_mask.line_to(175.0f, 140.0f).value();
+            bounded_mask.line_to(140.0f, 140.0f).value();
+            bounded_mask.close().value();
+            results.layer_mask =
+                created_bounded_layer->set_mask(bounded_mask).has_value();
             const bool ended =
                 libliui::core::end_layer(canvas).has_value();
             const bool restored = canvas.restore().has_value();
@@ -452,6 +461,7 @@ int main(int argc, char **argv) {
     CHECK(results.layer_fill);
     CHECK(results.layer_end);
     CHECK(results.layer_bounds);
+    CHECK(results.layer_mask);
     CHECK(results.state_stack);
     CHECK(results.clip);
     CHECK(results.measure);

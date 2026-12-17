@@ -409,6 +409,33 @@ namespace libliui::ui {
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
     }
 
+    void Painter::masked_layer(Rect layer, gfx::TextureId layer_texture,
+                               gfx::TextureId mask_texture, Rect mask,
+                               Color tint) {
+        if (layer.w <= 0 || layer.h <= 0 || mask.w <= 0 || mask.h <= 0 ||
+            tint.a * alpha_ <= 1.f / 512.f) {
+            return;
+        }
+        const float lx0 = (layer.x + ox_) * scale_;
+        const float ly0 = (layer.y + oy_) * scale_;
+        const float lx1 = (layer.right() + ox_) * scale_;
+        const float ly1 = (layer.bottom() + oy_) * scale_;
+        if (clipped_out(lx0, ly0, lx1, ly1)) {
+            return;
+        }
+        const float mx0 = (mask.x + ox_) * scale_;
+        const float my0 = (mask.y + oy_) * scale_;
+        const float mx1 = (mask.right() + ox_) * scale_;
+        const float my1 = (mask.bottom() + oy_) * scale_;
+        auto &p = emit(gfx::Kind::masked_layer, lx0, ly0, lx1, ly1);
+        premul(p.color, tint);
+        p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
+        p.info[1] = mask_texture;
+        p.info[3] = layer_texture;
+        p.radii.fill(0.0f);
+        p.params = {mx0, my0, mx1 - mx0, my1 - my0};
+    }
+
     void Painter::texture_shadow(Rect r, gfx::TextureId shadow_tex,
                                  Color color, float offset_x,
                                  float offset_y, float source_width,

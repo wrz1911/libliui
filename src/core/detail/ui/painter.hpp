@@ -109,6 +109,11 @@ namespace libliui::ui {
                         float image_x1, float image_y1, float origin_x,
                         float origin_y, float inv_xx, float inv_xy,
                         float inv_yx, float inv_yy);
+        // Composites an offscreen layer through a path mask. Both rects are
+        // window logical coordinates; their intersection behavior is handled by
+        // the shader's mask coverage and the layer primitive's coverage.
+        void masked_layer(Rect layer, gfx::TextureId layer_texture,
+                          gfx::TextureId mask_texture, Rect mask, Color tint);
         void icon(std::string_view name, Rect r, Color color);
         // Arc inscribed in r; angles in radians, clockwise from 12 o'clock.
         void arc(Rect r, float thickness, float start, float sweep, Color color);

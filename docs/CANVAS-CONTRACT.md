@@ -38,7 +38,7 @@
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
   clip 恢复与禁止嵌套；
-- **尚未实现**：Layer 的蒙版、filter/blend 与嵌套；Paint 的
+- **尚未实现**：Layer 的 filter/blend 与嵌套（已支持路径 alpha mask）；Paint 的
   filter/blend；新的独立 Image 对象（当前 image paint 借用旧 texture）、Text、
   Material、GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
   对象身份关联。
