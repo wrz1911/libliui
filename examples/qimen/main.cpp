@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -145,6 +146,8 @@ constexpr std::array<qimen::PanType, 6> pan_types{
     qimen::PanType::ShanXiang, qimen::PanType::ChuanRen,
     qimen::PanType::MingLi};
 
+struct FramePump;
+
 struct AppState {
     enum class FocusTarget {
         toolbar,
@@ -176,6 +179,10 @@ struct AppState {
     std::size_t note_entry = 0;
     std::string note_buffer;
     bool chart_loaded = false;
+    FramePump *pump = nullptr;
+    std::optional<std::chrono::steady_clock::time_point> animation_start;
+
+    void begin_animation();
 
     qimen::PanType pan_type() const { return pan_types[pan_index]; }
 
@@ -559,6 +566,7 @@ void move_selected_palace(AppState &state, int delta_row, int delta_column) {
     row = std::clamp(row + delta_row, 0, 2);
     column = std::clamp(column + delta_column, 0, 2);
     state.selected_palace = palace_grid[row][column];
+    state.begin_animation();
 }
 
 void cycle_focus(AppState &state, bool reverse) {
@@ -629,6 +637,58 @@ std::optional<int> palace_at(const BoardGeometry &geometry, float x, float y) {
     return palace_grid[row][column];
 }
 
+struct FramePump {
+    std::jthread thread;
+    std::atomic<std::int64_t> deadline_ns{0};
+
+    static void LIBLIUI_CALL frame_task(void *userdata) {
+        const auto *window =
+            static_cast<const libliui::core::Window *>(userdata);
+        if (window) {
+            (void)window->request_frame();
+        }
+    }
+
+    void start(libliui::core::Application &application,
+               const libliui::core::Window &window) {
+        thread = std::jthread(
+            [this, &application, &window](std::stop_token token) {
+                while (!token.stop_requested()) {
+                    const auto now =
+                        std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now()
+                                .time_since_epoch())
+                            .count();
+                    if (now < deadline_ns.load()) {
+                        (void)application.post(
+                            &FramePump::frame_task,
+                            const_cast<libliui::core::Window *>(&window));
+                        std::this_thread::sleep_for(
+                            std::chrono::milliseconds(16));
+                    } else {
+                        std::this_thread::sleep_for(
+                            std::chrono::milliseconds(50));
+                    }
+                }
+            });
+    }
+
+    void request() {
+        const auto now =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        deadline_ns.store(now + 300000000LL);
+    }
+};
+
+void AppState::begin_animation() {
+    animation_start = std::chrono::steady_clock::now();
+    if (pump) {
+        pump->request();
+    }
+}
+
 DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
                      ThemeColor color = ThemeColor::text) {
     DocumentRun run;
@@ -639,7 +699,8 @@ DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
 }
 
 void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
-                const qimen::ChartData &chart, int selected_palace) {
+                const qimen::ChartData &chart, int selected_palace,
+                const Theme &theme, float selection_pulse) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     const BoardGeometry geometry = board_geometry(rect);
@@ -659,6 +720,14 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
             (void)canvas.stroke(inner, 10.0f, 1.0f,
                                 selected ? ThemeColor::accent
                                          : ThemeColor::border);
+            if (selected && selection_pulse > 0.0f) {
+                const auto accent = theme.color(ThemeColor::accent);
+                if (accent) {
+                    libliui::core::Color glow = *accent;
+                    glow.a *= 0.35f * selection_pulse;
+                    (void)canvas.base().fill_rect(inner, glow, 10.0f);
+                }
+            }
             const float x = cell.x + 14.0f;
             (void)canvas.draw_text(x, cell.y + 32.0f,
                                    "宫 " + std::to_string(number),
@@ -1026,6 +1095,18 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     libliui::ui::Canvas canvas(base, theme);
     (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                       ThemeColor::bg);
+    const libliui::core::Color shade{
+        0.0f, 0.0f, 0.0f, theme.is_dark() ? 0.16f : 0.04f};
+    const libliui::core::Color clear{0.0f, 0.0f, 0.0f, 0.0f};
+    const float edge = 88.0f;
+    (void)canvas.base().fill_rect_gradient(
+        {0.0f, 0.0f, size->width, edge}, shade, clear);
+    (void)canvas.base().fill_rect_gradient(
+        {0.0f, size->height - edge, size->width, edge}, clear, shade);
+    (void)canvas.base().fill_rect_gradient_horizontal(
+        {0.0f, 0.0f, edge, size->height}, shade, clear);
+    (void)canvas.base().fill_rect_gradient_horizontal(
+        {size->width - edge, 0.0f, edge, size->height}, clear, shade);
     (void)canvas.draw_text(28.0f, 48.0f, "奇门 · 原生切片",
                            TextRole::display, ThemeColor::text);
     draw_toolbar(canvas, state);
@@ -1039,11 +1120,22 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     (void)canvas.draw_text(28.0f, 74.0f, subtitle, TextRole::body,
                            ThemeColor::text_dim);
     const Rect main = main_rect(size->width, size->height);
+    float selection_pulse = 0.0f;
+    if (state.animation_start) {
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - *state.animation_start)
+                .count();
+        if (elapsed >= 0 && elapsed < 300) {
+            selection_pulse =
+                1.0f - static_cast<float>(elapsed) / 300.0f;
+        }
+    }
     const SplitterDesc splitter = state.splitter();
     const auto geometry = libliui::ui::splitter_layout(splitter, main);
     if (geometry) {
         draw_board(canvas, geometry->first, *state.chart,
-                   state.selected_palace);
+                   state.selected_palace, theme, selection_pulse);
         if (state.show_history) {
             if (state.note_editing) {
                 draw_note_editor(canvas, geometry->second, state);
@@ -1140,6 +1232,7 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                     if (palace) {
                         state.focus = AppState::FocusTarget::board;
                         state.selected_palace = *palace;
+                        state.begin_animation();
                     } else {
                         const auto hit = libliui::ui::hit_splitter(
                             state.splitter(), main, event.x, event.y);
@@ -1420,6 +1513,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     window.emplace(std::move(*created));
+
+    FramePump pump;
+    state.pump = &pump;
+    pump.start(*application, *window);
 
     std::optional<std::jthread> quit_thread;
     if (quit_after_ms != 0) {
