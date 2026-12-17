@@ -301,6 +301,15 @@ libliui_core_canvas_text_metrics(libliui_core_canvas *canvas,
                                  libliui_core_text_metrics *out_metrics);
 
 /*
+ * Optional text-only glyph supersampling. factor is in [1, 4] and defaults
+ * to 1; glyphs are rasterized at factor times the target resolution and
+ * downsampled. This is independent of the window's device scale.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_set_text_oversample(libliui_core_canvas *canvas,
+                                        float factor);
+
+/*
  * Draws a built-in or registered SVG icon centered in rect. Unknown icon names
  * draw nothing and still return OK.
  */

@@ -409,6 +409,12 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    set_text_oversample(float factor) const {
+        return to_expected(
+            libliui_core_canvas_set_text_oversample(handle_, factor));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     draw_icon(std::string_view name, Rect rect, Color color) const {
         if (name.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));

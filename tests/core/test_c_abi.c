@@ -117,6 +117,8 @@ int main(void) {
     CHECK(libliui_core_canvas_pop_clip(NULL) == LIBLIUI_RESULT_INVALID_STATE);
     CHECK(libliui_core_canvas_measure_text(NULL, "a", 1, &canvas_style, &measured) ==
           LIBLIUI_RESULT_INVALID_STATE);
+    CHECK(libliui_core_canvas_set_text_oversample(NULL, 2.0f) ==
+          LIBLIUI_RESULT_INVALID_STATE);
     libliui_shadow shadow = {0};
     shadow.struct_size = sizeof(shadow);
     shadow.color = (libliui_color){0.0f, 0.0f, 0.0f, 0.5f};

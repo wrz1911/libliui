@@ -95,6 +95,7 @@ header libliui/core/canvas.h
   function libliui_core_canvas_measure_text : libliui_result (libliui_core_canvas *, const char *, uint32_t, const libliui_text_style *, float *)
   function libliui_core_canvas_pop_clip : libliui_result (libliui_core_canvas *)
   function libliui_core_canvas_push_clip : libliui_result (libliui_core_canvas *, libliui_rect)
+  function libliui_core_canvas_set_text_oversample : libliui_result (libliui_core_canvas *, float)
   function libliui_core_canvas_stroke_rect : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float)
   function libliui_core_canvas_stroke_rect_rotated : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float, float)
   function libliui_core_canvas_text_metrics : libliui_result (libliui_core_canvas *, const libliui_text_style *, libliui_core_text_metrics *)

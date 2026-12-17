@@ -884,3 +884,10 @@ libliui_core_canvas_draw_icon
 - 渲染层新增 `mask_shadow` primitive（源 rect 边界裁剪）；**纹理/图片阴影与单色文字 glyph 阴影统一使用预模糊 alpha 副本**：文字走独立 shadow atlas（缓存 glyph+size+blur），纹理在首次 `draw_texture_shadow` 时按 blur 生成并缓存 R8 shadow texture，shader 均一次采样，避免采样矩阵点阵；彩色 glyph 仍保留 mask_shadow fallback；现有 `Kind::shadow` 圆角矩形路径保留；
 - 默认关闭：没有调用新 API 时现有 UI/文字没有阴影；Button/Select 仍使用自己的圆角矩形阴影，不改变默认外观；
 - C++ `core::TextStyle` 增加 `Shadow` 值成员；`Canvas::draw_text` 在 `shadow.color.a > 0` 时转调新 ABI，measure/text_metrics 不受阴影影响；
+
+## 25. 文本字形超采样（0.1.0 新增）
+
+- 新增 `libliui_core_canvas_set_text_oversample`（C）与 `Canvas::set_text_oversample`（C++ 封装）；每帧 Canvas 设置，默认 1.0，范围 [1, 4]，越界返回 INVALID_ARGUMENT；
+- 仅作用于文字 glyph：按 `目标像素 × factor` 生成字形栅格，再缩回目标尺寸；不改变文字 shaping、测量和布局；
+- 与系统 DPR 解耦，用户可在 1～4 之间连续选择；阴影预模糊 atlas 同步按超采样分辨率生成，阴影参数语义不变；
+- 不修改任何已有结构体或符号，只是追加符号；不改变图片/图标/控件默认渲染。

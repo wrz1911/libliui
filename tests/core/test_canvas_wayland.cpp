@@ -41,6 +41,7 @@ struct Results {
     bool texture_drawn = false;
     bool texture_shadow = false;
     bool text_shadow = false;
+    bool text_oversample = false;
     bool clip = false;
     bool measure = false;
     bool metrics = false;
@@ -173,6 +174,8 @@ int main(int argc, char **argv) {
         results.double_pop =
             !double_pop && double_pop.error().code == LIBLIUI_RESULT_INVALID_STATE;
 
+        results.text_oversample =
+            canvas.set_text_oversample(2.0f).has_value();
         const auto measured =
             canvas.measure_text("libliui", TextStyle{.size = 16.0f, .color = color});
         results.measure = measured.has_value();
@@ -242,6 +245,7 @@ int main(int argc, char **argv) {
     CHECK(results.texture_drawn);
     CHECK(results.texture_shadow);
     CHECK(results.text_shadow);
+    CHECK(results.text_oversample);
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.metrics);

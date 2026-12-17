@@ -414,13 +414,19 @@ namespace libliui::ui {
             return;
         }
         const float px = style.size * scale_;
+        const float oversample =
+            std::clamp(text_oversample_, 1.0f, 4.0f);
+        const float raster_px = px * oversample;
+        const float inv_oversample = 1.0f / oversample;
         const float bx = (x + ox_) * scale_, by = snap(baseline + oy_);
         const auto &c = clip_;
         if (zoom_ == 1.f && lifts_.empty() && (by - px * 1.6f >= c[3] || by + px * 0.8f <= c[1])) {
             return;
         }
         const bool subpixel = zoom_ == 1.f && px < 24.f;
-        const uint32_t q = text::Atlas::quantize_size(px);
+        const uint32_t q = text::Atlas::quantize_size(raster_px);
+        const int max_subpixel =
+            std::max(0, static_cast<int>(std::lround(4.0f * oversample)) - 1);
         std::array<float, 4> fg_premul{};
         premul(fg_premul, color);
         std::array<float, 4> wipe_premul{};
@@ -443,14 +449,21 @@ namespace libliui::ui {
                 continue;
             }
             const float whole = std::floor(pen);
-            const int sub = subpixel ? std::min(3, static_cast<int>((pen - whole) * 4.f)) : 0;
+            const int sub =
+                subpixel ? std::min(
+                               max_subpixel,
+                               static_cast<int>((pen - whole) * 4.f *
+                                                oversample))
+                         : 0;
             const auto &e = atlas_->glyph_q(g.face, g.gid, q, sub);
             if (!e.w) {
                 continue;
             }
-            float x0 = whole + e.left;
-            float y0 = (g.y == 0.f ? by : by - std::round(g.y * px)) - e.top;
-            float gw = e.w, gh = e.h;
+            float x0 = whole + e.left * inv_oversample;
+            float y0 = (g.y == 0.f ? by : by - std::round(g.y * px)) -
+                       e.top * inv_oversample;
+            float gw = e.w * inv_oversample;
+            float gh = e.h * inv_oversample;
             if (has_lifts) {
                 if (g.cluster < prev_cluster) {
                     lift_idx = static_cast<size_t>(std::ranges::upper_bound(lifts_, g.cluster, {}, &Lift::from) - lifts_.begin());
@@ -465,8 +478,10 @@ namespace libliui::ui {
                     y0 -= l.dy * scale_;
                     if (float swell = l.scale; swell != 1.f) {
                         // The glyph keeps its raster and swells about its centre and the baseline.
+                        const float raw_gw = gw;
                         gw *= swell, gh *= swell;
-                        x0 += (e.w - gw) * 0.5f, y0 = by + (y0 - by) * swell;
+                        x0 += (raw_gw - gw) * 0.5f,
+                        y0 = by + (y0 - by) * swell;
                     }
                 }
             }
@@ -487,15 +502,16 @@ namespace libliui::ui {
                 if (preblurred) {
                     const text::AtlasEntry shadow_entry =
                         atlas_->glyph_shadow(g.face, g.gid, q,
-                                             sub, blur_px);
+                                             sub, blur_px * oversample);
                     if (shadow_entry.w != 0) {
                         const float pad =
-                            (shadow_entry.w - e.w) * 0.5f * zoom_;
+                            (shadow_entry.w - e.w) * 0.5f *
+                            inv_oversample * zoom_;
                         auto &sp = dest.emplace_back();
                         sp.rect = {zx0 + offset_x - pad,
                                    zy0 + offset_y - pad,
-                                   shadow_entry.w * zoom_,
-                                   shadow_entry.h * zoom_};
+                                   shadow_entry.w * inv_oversample * zoom_,
+                                   shadow_entry.h * inv_oversample * zoom_};
                         sp.clip = clip_;
                         premul(sp.color, style.shadow_color);
                         const float sinv = atlas_->shadow_inv_size();

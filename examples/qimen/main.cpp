@@ -277,6 +277,7 @@ struct AppState {
     float chuanren_scroll = 0.0f;
     bool show_help = false;
     bool text_shadow = false;
+    float text_oversample = 1.0f;
     float shadow_density = 0.55f;
     float shadow_offset_x = 0.0f;
     float shadow_offset_y = 2.0f;
@@ -3680,6 +3681,7 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
         return;
     }
     libliui::ui::Canvas canvas(base, theme);
+    (void)canvas.base().set_text_oversample(state.text_oversample);
     (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                       ThemeColor::bg);
     const libliui::core::Color shade{
@@ -4385,6 +4387,7 @@ int main(int argc, char **argv) {
     bool start_name_editor = false;
     bool start_chuanren_editor = false;
     bool start_text_shadow = false;
+    float start_text_oversample = 1.0f;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -4421,16 +4424,30 @@ int main(int argc, char **argv) {
             start_text_shadow = true;
             continue;
         }
+        if (argument == "--font-oversample" && i + 1 < argc) {
+            char *end = nullptr;
+            const float value = std::strtof(argv[++i], &end);
+            if (end == argv[i] || *end != '\0' || !std::isfinite(value) ||
+                value < 1.0f || value > 4.0f) {
+                std::fprintf(stderr,
+                             "invalid --font-oversample value (1..4)\n");
+                return 2;
+            }
+            start_text_oversample = value;
+            continue;
+        }
         std::fprintf(stderr,
                      "usage: %s [--quit-after-ms N] [--mingli-dayun] "
                      "[--chuanren-ring] [--xinpan-editor] "
-                     "[--name-editor] [--chuanren-params] [--text-shadow]\n",
+                     "[--name-editor] [--chuanren-params] [--text-shadow] "
+                     "[--font-oversample 1..4]\n",
                      argv[0]);
         return 2;
     }
 
     AppState state;
     state.text_shadow = start_text_shadow;
+    state.text_oversample = start_text_oversample;
     state.load_storage();
     if (!state.chart_loaded) {
         state.options.time = qimen::CivilTime{

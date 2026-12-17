@@ -59,6 +59,11 @@ namespace libliui::ui {
             return scale_;
         }
 
+        void set_text_oversample(float factor) {
+            text_oversample_ = std::clamp(factor, 1.0f, 4.0f);
+        }
+        float text_oversample() const { return text_oversample_; }
+
         void rect(Rect r, Color fill, float radius = 0);
         void rect(Rect r, Color fill, float radius, Color border, float border_width, float angle = 0);
         void rect(Rect r, Color fill, const std::array<float, 4> &radii);
@@ -234,6 +239,7 @@ namespace libliui::ui {
         std::array<float, 4> clip_{};
         float scale_ = 1, ox_ = 0, oy_ = 0, alpha_ = 1;
         float zoom_ = 1, zx_ = 0, zy_ = 0; // zx_, zy_ in buffer pixels
+        float text_oversample_ = 1.0f;     // optional 1..4x glyph supersampling
         bool deferring_ = false;
         bool recording_ = false;
         std::vector<gfx::Prim> prims_, deferred_;

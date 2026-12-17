@@ -919,3 +919,15 @@ libliui_core_canvas_text_metrics(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INTERNAL;
     }
 }
+extern "C" libliui_result
+libliui_core_canvas_set_text_oversample(libliui_core_canvas *canvas,
+                                        float factor) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!std::isfinite(factor) || factor < 1.0f || factor > 4.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    canvas->painter->set_text_oversample(factor);
+    return LIBLIUI_RESULT_OK;
+}

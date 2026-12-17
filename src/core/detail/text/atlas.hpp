@@ -35,7 +35,8 @@ namespace libliui::text {
             return size > 0.f ? static_cast<uint32_t>(size * 4.f + 0.5f) : 0u;
         }
 
-        // size in buffer pixels; subpixel is the quarter-pixel horizontal offset (0..3).
+        // size in buffer pixels; subpixel is a quarter-pixel horizontal offset
+        // at the raster size (0..15, normally 0..3; supersampling uses more steps).
         const AtlasEntry &glyph(uint16_t face, uint32_t gid, float size, int subpixel) {
             return glyph_q(face, gid, quantize_size(size), subpixel);
         }
@@ -44,7 +45,10 @@ namespace libliui::text {
             if (color) {
                 subpixel = 0; // bitmaps do not shift by a fraction of a pixel
             }
-            const uint64_t key = static_cast<uint64_t>(face) << 50 | static_cast<uint64_t>(gid) << 24 | static_cast<uint64_t>(q) << 2 | static_cast<uint64_t>(subpixel);
+            const uint64_t key = static_cast<uint64_t>(face) << 50 |
+                                 static_cast<uint64_t>(gid) << 24 |
+                                 static_cast<uint64_t>(q) << 4 |
+                                 static_cast<uint64_t>(subpixel & 0xf);
             const Sheet &sheet = color ? color_ : mono_;
             if (const AtlasEntry *hit = sheet.glyphs.find(key)) {
                 return *hit;

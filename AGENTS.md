@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：文本字形超采样：Canvas 级 1..4 factor，默认 1；字形按
+  高分辨率栅格后缩回，不改变 shaping/测量；阴影 atlas 同步；仅文字；
+  新增 `libliui_core_canvas_set_text_oversample` 追加 ABI。
 - 2026-12-17：图片/纹理阴影也统一为预模糊 alpha 副本：纹理创建保留
   alpha；draw_texture_shadow 按 blur 缓存 R8 shadow texture；与文字共享
   blur_alpha_mask；彩色 glyph 仍 mask fallback。
