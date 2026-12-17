@@ -1708,6 +1708,8 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
         add_block({text_run("山向", TextRole::heading,
                             ThemeColor::accent)});
         add_block({text_run(summary, TextRole::body, ThemeColor::text)});
+        add_block({text_run("[ ] 向度 · , . 副盘 · - = 年",
+                            TextRole::caption, ThemeColor::text_dim)});
     }
     if (chart.pan_type == qimen::PanType::ChuanRen && chart.chuan_ren) {
         const qimen::ChuanRenData &chuan = *chart.chuan_ren;
@@ -2529,6 +2531,55 @@ int main(int argc, char **argv) {
                         (void)window->request_frame();
                     }
                     return;
+                }
+                if (state.chart &&
+                    state.chart->pan_type == qimen::PanType::ShanXiang) {
+                    bool changed = false;
+                    if (event.keysym == XKB_KEY_bracketleft ||
+                        event.keysym == XKB_KEY_bracketright) {
+                        const int delta =
+                            event.keysym == XKB_KEY_bracketleft ? -5 : 5;
+                        state.options.degree =
+                            (state.options.degree + delta + 360) % 360;
+                        changed = true;
+                    } else if (event.keysym == XKB_KEY_comma ||
+                               event.keysym == XKB_KEY_period) {
+                        const int delta =
+                            event.keysym == XKB_KEY_comma ? -1 : 1;
+                        state.options.shanxiang_variant =
+                            std::clamp(state.options.shanxiang_variant +
+                                           delta,
+                                       0, 12);
+                        changed = true;
+                    } else if (event.keysym == XKB_KEY_minus ||
+                               event.keysym == XKB_KEY_equal) {
+                        const int current =
+                            state.options.shanxiang_year > 0
+                                ? state.options.shanxiang_year
+                                : state.options.time.year;
+                        state.options.shanxiang_year = std::clamp(
+                            current +
+                                (event.keysym == XKB_KEY_minus ? -1 : 1),
+                            1900, 2200);
+                        changed = true;
+                    }
+                    if (changed) {
+                        if (state.rebuild()) {
+                            state.status =
+                                "山向 " +
+                                std::to_string(state.options.degree) +
+                                "° · 副盘 " +
+                                std::to_string(
+                                    state.options.shanxiang_variant) +
+                                " · 年 " +
+                                std::to_string(
+                                    state.options.shanxiang_year);
+                        }
+                        if (window) {
+                            (void)window->request_frame();
+                        }
+                        return;
+                    }
                 }
                 if (event.keysym == XKB_KEY_Tab ||
                     event.keysym == XKB_KEY_ISO_Left_Tab) {
