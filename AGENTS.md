@@ -58,6 +58,16 @@
 - 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
   vertex + sample fragment 证明自定义顶点确实经管线执行。
 
+## 2026-12-17 AT-SPI 文本选区/滚动验收（Round 55）
+
+- 真实 AT-SPI fixture 增加 text scroll action 与节点 description 状态；Python
+  AT-SPI 测试在 Value 之外调用 Text.AddSelection（0..3）与
+  Text.ScrollSubstringTo(0,3,ANYWHERE)，验证 adapter 生成
+  set_text_selection/scroll args 并更新节点，客户端读回选区数量与 description。
+- 未改生产逻辑（Round 51 已实现 action 路由）；补齐了真实客户端覆盖与文档/
+  决策 B-371；全量 dev 56/56。
+- 未做：复杂文本滚动坐标、AT 文本选区坐标与 UTF-8 边界跨进程用例。
+
 ## 2026-12-17 Material UBO（Round 54）
 
 - Material 新增每材质 256B std140 uniform buffer（set 1 binding 0）：

@@ -21,7 +21,8 @@
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到现有 AT-SPI bridge；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
-  set_value 与文本选区/滚动 -> World action 回传；Notepad 的 `--atspi` 已切到
+  set_value 与文本选区/滚动 -> set_text_selection/scroll World action 回传；
+  真实 AT-SPI 客户端测试覆盖 Value、文本选区和文本滚动；Notepad 的 `--atspi` 已切到
   该 World 投影路径（UI tree -> World -> AT-SPI），CTest
   `ui_agency.notepad_atspi` 用真实总线客户端验证菜单/对话框；UI preview 的
   `--atspi` 同样走 World 投影，CTest `ui_agency.preview_atspi` 用真实总线

@@ -13,6 +13,7 @@ namespace {
     std::atomic<int> action_count{0};
     std::atomic<int> value_count{0};
     std::atomic<int> selection_count{0};
+    std::atomic<int> scroll_count{0};
     std::atomic<double> pending_value{25.0};
     std::atomic<std::uint32_t> pending_caret{0};
     std::atomic<std::uint32_t> pending_anchor{0};
@@ -38,6 +39,9 @@ namespace {
                 }
             } catch (...) {
             }
+        } else if (std::strcmp(node, "editor") == 0 &&
+                   std::strcmp(action, "scroll") == 0) {
+            scroll_count.fetch_add(1);
         } else if (std::strcmp(node, "editor") == 0 &&
                    std::strcmp(action, "set_text_selection") == 0) {
             try {
@@ -88,7 +92,7 @@ namespace {
     }
 
     void set_editor(libliui_agency_world *world, std::uint32_t caret,
-                    std::uint32_t anchor) {
+                    std::uint32_t anchor, const char *description) {
         const char *actions[] = {"set_text_selection", "scroll"};
         libliui_agency_node_desc editor{};
         editor.struct_size = sizeof(editor);
@@ -96,6 +100,7 @@ namespace {
         editor.parent = "root";
         editor.role = "text_field";
         editor.name = "Editor";
+        editor.description = description;
         editor.value = "hello world";
         editor.actions = actions;
         editor.action_count = 2;
@@ -158,7 +163,7 @@ int main(int argc, char **argv) {
     libliui_agency_world_set_node(world, &root);
     set_button(world, "OK Button");
     set_slider(world, 25.0);
-    set_editor(world, 0, 0);
+    set_editor(world, 0, 0, "idle");
 
     libliui_agency_atspi_desc adapter_desc{};
     adapter_desc.struct_size = sizeof(adapter_desc);
@@ -193,9 +198,17 @@ int main(int argc, char **argv) {
             std::fflush(stdout);
         }
         if (selection_count.exchange(0) > 0) {
-            set_editor(world, pending_caret.load(), pending_anchor.load());
+            set_editor(world, pending_caret.load(), pending_anchor.load(),
+                       "idle");
             libliui_agency_atspi_sync(adapter);
             std::printf("SELECTION\n");
+            std::fflush(stdout);
+        }
+        if (scroll_count.exchange(0) > 0) {
+            set_editor(world, pending_caret.load(), pending_anchor.load(),
+                       "scrolled");
+            libliui_agency_atspi_sync(adapter);
+            std::printf("SCROLL\n");
             std::fflush(stdout);
         }
         usleep(50000);

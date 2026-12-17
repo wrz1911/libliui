@@ -150,6 +150,42 @@ def main() -> int:
             print("AT-SPI Value did not update the World", file=sys.stderr)
             return 1
 
+        text_iface = editor.get_text_iface()
+        if not text_iface.add_selection(0, 3):
+            print("AT-SPI text selection was rejected", file=sys.stderr)
+            return 1
+        deadline = time.monotonic() + 5.0
+        selected = False
+        while time.monotonic() < deadline:
+            try:
+                if text_iface.get_n_selections() == 1:
+                    selected = True
+                    break
+            except Exception:
+                break
+            time.sleep(0.05)
+        if not selected:
+            print("AT-SPI text selection did not update the World", file=sys.stderr)
+            return 1
+
+        if not text_iface.scroll_substring_to(
+                0, 3, Atspi.ScrollType.ANYWHERE):
+            print("AT-SPI text scroll was rejected", file=sys.stderr)
+            return 1
+        deadline = time.monotonic() + 5.0
+        scrolled = False
+        while time.monotonic() < deadline:
+            try:
+                if (editor.get_description() or "") == "scrolled":
+                    scrolled = True
+                    break
+            except Exception:
+                break
+            time.sleep(0.05)
+        if not scrolled:
+            print("AT-SPI text scroll did not update the World", file=sys.stderr)
+            return 1
+
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             if process.poll() is not None:

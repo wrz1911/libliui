@@ -34,8 +34,8 @@
   CMake 导出目标一并安装。
 - AT-SPI 兼容投影已实现为可选库 `libliui_agency_atspi`；真实总线 + 客户端
   集成测试 `agency.atspi` 覆盖节点树查询、DoAction -> World action -> 节点更新，
-  以及 AT Value 写入 -> World set_value action -> 节点数值更新；文本选区/滚动
-  World action 与激活同路径；Notepad `--atspi` 已改为 UI tree → World →
+  以及 AT Value 写入 -> World set_value action -> 节点数值更新、文本选区 ->
+  set_text_selection、文本滚动 -> scroll（均经真实总线客户端验证）；Notepad `--atspi` 已改为 UI tree → World →
   AT-SPI 投影，真实 AT-SPI 客户端测试 `ui_agency.notepad_atspi` 覆盖
   “帮助”→“关于 Notepad”对话框；UI preview 的 `--atspi` 也已切换到同一
   World 投影，`ui_agency.preview_atspi` 覆盖 AT Value 写入；
