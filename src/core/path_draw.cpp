@@ -272,9 +272,6 @@ namespace {
         if (!canvas_ready(canvas) || material == nullptr) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
-        if (canvas->active_layer != nullptr) {
-            return LIBLIUI_RESULT_INVALID_STATE;
-        }
         if (material->renderer != canvas->renderer || material->id == 0) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
@@ -457,7 +454,7 @@ libliui_core_canvas_push_clip_path(libliui_core_canvas *canvas,
     if (!canvas_ready(canvas) || path == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (canvas->active_layer != nullptr || canvas->path_clip_layer != nullptr) {
+    if (canvas->path_clip_layer != nullptr) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     libliui_core_layer *layer = nullptr;
@@ -480,7 +477,8 @@ libliui_core_canvas_push_clip_path(libliui_core_canvas *canvas,
 
 extern "C" libliui_result
 libliui_core_canvas_pop_clip_path(libliui_core_canvas *canvas) {
-    if (!canvas_ready(canvas) || canvas->path_clip_layer == nullptr) {
+    if (!canvas_ready(canvas) || canvas->path_clip_layer == nullptr ||
+        canvas->active_layer != canvas->path_clip_layer) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     libliui_core_layer *layer = canvas->path_clip_layer;

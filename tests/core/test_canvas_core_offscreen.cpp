@@ -222,6 +222,52 @@ int main() {
         check(near(clip_outside.r, 255) && near(clip_outside.b, 0) &&
                   clip_outside.a >= 250,
               "path clip removes drawing outside the path");
+        libliui_core_layer *clip_outer = nullptr;
+        check(libliui_core_layer_create(&helper, &clip_outer) ==
+                      LIBLIUI_RESULT_OK &&
+                  clip_outer != nullptr,
+              "path clip outer layer can be created");
+        if (clip_outer != nullptr) {
+            const auto clipped_layer_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_begin_layer(&canvas, clip_outer) ==
+                              LIBLIUI_RESULT_OK,
+                          "path clip outer layer can begin");
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                              LIBLIUI_RESULT_OK,
+                          "path clip outer background succeeds");
+                    check(libliui_core_canvas_push_clip_path(
+                              &canvas, clip_triangle) == LIBLIUI_RESULT_OK,
+                          "path clip can be pushed inside a layer");
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              libliui_color{0.0f, 0.0f, 1.0f, 1.0f}, 0.0f) ==
+                              LIBLIUI_RESULT_OK,
+                          "path clip inside a layer fills");
+                    check(libliui_core_canvas_pop_clip_path(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "path clip inside a layer pops");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "path clip outer layer can end");
+                });
+            const auto clipped_layer_inside =
+                pixel_at(clipped_layer_image, 60, 40);
+            const auto clipped_layer_outside =
+                pixel_at(clipped_layer_image, 110, 110);
+            check(near(clipped_layer_inside.b, 255) &&
+                      near(clipped_layer_inside.r, 0) &&
+                      clipped_layer_inside.a >= 250 &&
+                      near(clipped_layer_outside.r, 255) &&
+                      near(clipped_layer_outside.b, 0) &&
+                      clipped_layer_outside.a >= 250,
+                  "path clip inside a layer keeps its shape and background");
+            libliui_core_layer_destroy(clip_outer);
+        }
         libliui_core_path_destroy(clip_triangle);
 
         const auto solid = solid_paint(0.25f, 0.5f, 0.75f, 1.0f);
@@ -672,6 +718,36 @@ int main() {
                       near(material_stroke_pixel.b, 191) &&
                       material_stroke_pixel.a >= 240,
                   "material stroke paint colors the stroke band");
+
+            libliui_core_layer *material_paint_outer = nullptr;
+            check(libliui_core_layer_create(&helper, &material_paint_outer) ==
+                          LIBLIUI_RESULT_OK &&
+                      material_paint_outer != nullptr,
+                  "material paint outer layer can be created");
+            if (material_paint_outer != nullptr) {
+                const auto material_paint_layer_image =
+                    render([&](libliui_core_canvas &canvas) {
+                        check(libliui_core_canvas_begin_layer(
+                                  &canvas, material_paint_outer) ==
+                                  LIBLIUI_RESULT_OK,
+                              "material paint outer layer can begin");
+                        check(libliui_core_canvas_fill_path_paint(
+                                  &canvas, rect, &material_paint) ==
+                                  LIBLIUI_RESULT_OK,
+                              "material paint runs inside a layer");
+                        check(libliui_core_canvas_end_layer(&canvas) ==
+                                  LIBLIUI_RESULT_OK,
+                              "material paint outer layer can end");
+                    });
+                const auto material_paint_layer_pixel =
+                    pixel_at(material_paint_layer_image, 64, 64);
+                check(near(material_paint_layer_pixel.r, 64) &&
+                          near(material_paint_layer_pixel.g, 128) &&
+                          near(material_paint_layer_pixel.b, 191) &&
+                          material_paint_layer_pixel.a >= 240,
+                      "material paint inside a layer composites correctly");
+                libliui_core_layer_destroy(material_paint_outer);
+            }
             libliui_core_material_destroy(extra_material);
         }
 

@@ -46,6 +46,16 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 组合限制放宽（Round 42）
+
+- 移除 Material Paint 临时层不能进入已有 Layer 的检查；移除路径裁剪不能进入
+  已有 Layer 的检查；移除 Layer begin 对 path_clip_layer 的拒绝。
+- 保留路径裁剪单层限制：path_clip_layer != nullptr 时重复 push 拒绝；
+  pop_clip_path 要求 active_layer == path_clip_layer，防止误结束其他嵌套层。
+- 离屏测试新增：Material Paint 在 outer Layer 内合成；路径裁剪在 outer Layer
+  内保持三角形内外像素；已有嵌套材质、Material Paint、路径裁剪测试通过。
+- 文档、决策 B-358；公开 ABI 无变化；全量 dev 50/50 通过。
+
 ## 2026-12-17 Renderer 有序 job 队列与嵌套材质（Round 41）
 
 - Renderer 合并 `renders_` / `material_renders_` 为 `jobs_`（RenderJob）：

@@ -53,7 +53,7 @@
 - Material Paint（fill + stroke）：`LIBLIUI_CORE_PAINT_MATERIAL` /
   `libliui_core_paint.material_object` / C++ `paint_from_material`；通过临时
   Layer、路径 mask 和 Material filter 填充/描边路径；描边使用内部 stroke
-  outline Path 作为 mask；已有 Layer 内使用返回 invalid state；
+  outline Path 作为 mask；可在已有 Layer 内使用（临时层成为嵌套 Layer）；
 - 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；
@@ -65,8 +65,9 @@
   CTest `acceptance.agency_render`；
 - 仍未实现：内置 PNG/BGRA 编码与离屏挂接、多客户端 UDS server、UI 事件循环集成；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
-  Renderer 延迟释放被 Layer 拥有且仍被当前 draw 引用的纹理，修复在帧回调内
-  销毁 Layer 后合成丢失的问题；离屏测试覆盖三角形裁剪与旧 `fill_rect`；
+  可置于已有 Layer 内，但路径裁剪不可嵌套；Renderer 延迟释放被 Layer 拥有且
+  仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏
+  测试覆盖三角形裁剪、旧 `fill_rect` 与 Layer 内裁剪；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
   miter/round/bevel joins）经缓存式 CPU 掩码接入现有 GPU 图像管线；Canvas

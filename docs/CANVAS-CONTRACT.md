@@ -47,8 +47,9 @@
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
   路径裁剪 v0：`libliui_core_canvas_push_clip_path` / `pop_clip_path`（C++26
-  `push_clip_path` / `pop_clip_path`），用临时全画布 Layer + Path mask；只允许
-  单层、不得嵌套在已有 Layer/路径裁剪内，必须成对调用；
+  `push_clip_path` / `pop_clip_path`），用临时全画布 Layer + Path mask；可放在
+  已有 Layer 内，但路径裁剪本身仍不可嵌套，必须成对调用，且 pop 时当前活跃层
+  必须是该路径裁剪层；
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
 - Material v0：公开 `libliui_core_material` / C++ `Material`，由活动 Canvas 创建
   自定义 SPIR-V fragment shader（固定全屏顶点阶段、`textures[nonuniformEXT(
@@ -59,8 +60,8 @@
   Pipeline 固定 RGBA16F；另支持 Material Paint（`LIBLIUI_CORE_PAINT_MATERIAL` /
   `libliui_core_paint.material_object` / C++ `paint_from_material`）在路径填充
   与描边时通过临时 Layer + 路径 mask 施加材质，shader 的 source 是白色路径
-  覆盖/描边覆盖；不能在已有 Layer 内使用。尚无顶点 shader、UBO/动态 uniform
-  数组与缓存/重建策略；
+  覆盖/描边覆盖；可以在已有 Layer 内使用（临时层成为嵌套 Layer）。尚无顶点
+  shader、UBO/动态 uniform 数组与缓存/重建策略；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，

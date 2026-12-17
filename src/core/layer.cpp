@@ -154,8 +154,7 @@ namespace {
                                     libliui_core_layer *layer, float x,
                                     float y, float width, float height) {
         if (!valid_canvas(canvas) || layer == nullptr ||
-            layer->renderer != canvas->renderer || canvas->painter == nullptr ||
-            canvas->path_clip_layer != nullptr) {
+            layer->renderer != canvas->renderer || canvas->painter == nullptr) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
         for (const libliui_core_canvas::LayerFrame &frame :
