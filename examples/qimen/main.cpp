@@ -1712,6 +1712,48 @@ libliui_result LIBLIUI_CALL qimen_agency_ui_action(
         activate_a11y_node(*runtime->state, ui_id, *runtime->window);
         return LIBLIUI_RESULT_OK;
     }
+    if (std::strcmp(action, "set_text") == 0) {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json
+                                                           : "{}");
+            if (!args.is_object() || !args.contains("text") ||
+                !args["text"].is_string()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const std::string text = args["text"].get<std::string>();
+            if (ui_id >= 130 && ui_id < 135) {
+                char *end = nullptr;
+                const long value = std::strtol(text.c_str(), &end, 10);
+                if (end == text.c_str() || *end != '\0') {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                constexpr std::array<long, 5> minimum{1900, 1, 1, 0, 0};
+                constexpr std::array<long, 5> maximum{2200, 12, 31, 23, 59};
+                const std::size_t field = static_cast<std::size_t>(ui_id - 130);
+                if (value < minimum[field] || value > maximum[field]) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const double normalized =
+                    static_cast<double>(value - minimum[field]) /
+                    static_cast<double>(maximum[field] - minimum[field]);
+                activate_a11y_value(*runtime->state, ui_id, normalized,
+                                    *runtime->window);
+                return LIBLIUI_RESULT_OK;
+            }
+            if (ui_id == 604) {
+                runtime->state->note_buffer = text;
+            } else if (ui_id == 605) {
+                runtime->state->name_buffer = text;
+            } else {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            (*runtime->window)->request_frame();
+            return LIBLIUI_RESULT_OK;
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
     if (std::strcmp(action, "set_value") == 0) {
         if (ui_id != 400) {
             return LIBLIUI_RESULT_UNSUPPORTED;

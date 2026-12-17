@@ -107,6 +107,43 @@ def main() -> int:
                 ),
                 time.monotonic() + 8,
             )
+            year = next(
+                (
+                    node
+                    for node in nodes
+                    if node.get("role") == "text_field"
+                    and node.get("name") == "年"
+                ),
+                None,
+            )
+            if year is None or "set_text" not in (year.get("actions") or []):
+                print(f"Qimen year text field missing: {year}", file=sys.stderr)
+                return 1
+            agent.call(
+                "act",
+                {
+                    "node": year["id"],
+                    "action": "set_text",
+                    "args": {"text": "2031"},
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == year["id"]
+                    and node.get("value") == "2031"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+            )
+            updated_year = next(
+                node for node in nodes if node.get("id") == year["id"]
+            )
+            if updated_year.get("value") != "2031":
+                print(f"Qimen set_text did not update year: {updated_year}",
+                      file=sys.stderr)
+                return 1
+
             slider = next(
                 node
                 for node in nodes

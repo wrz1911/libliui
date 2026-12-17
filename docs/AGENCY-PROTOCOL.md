@@ -131,8 +131,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   Agent 可观察盘面/控件并用 `set_value` 调整“主分栏”；Agent 线程通过
   `Application::post` 回到 UI 线程执行 `server_poll` 与 `atspi_process`；
   AT-SPI 也由同一 World 投影，`qimen.atspi` 用真实客户端把“主分栏”slider
-  写成 0.5；CTest `qimen.agency` / `qimen.atspi` 仅在启用
-  `LIBLIUI_BUILD_QIMEN_EXAMPLE` 的构建中注册；
+  写成 0.5；`set_text` 可写入奇门年/月/日/时/分字段与历史备注、命理姓名，
+  文本选区/滚动仍返回 unsupported；CTest `qimen.agency` / `qimen.atspi`
+  仅在启用 `LIBLIUI_BUILD_QIMEN_EXAMPLE` 的构建中注册；
 - `libliui_agency_server_poll(server, timeout_ms)`：宿主事件循环入口；单次
   非阻塞/短超时 poll 步进（`timeout_ms >= 0`），handler 在调用线程执行，因此
   UI 宿主可在帧首用 timeout=0 调用并保持 UI 线程亲和性；`serve()` 与

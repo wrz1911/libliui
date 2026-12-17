@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 奇门 set_text 写回（新目标 Round 10）
+
+- Qimen action handler 增加 set_text：130..134 时间字段解析整数、范围校验后经
+  activate_a11y_value 重排；604 历史备注 / 605 命理姓名直接写 buffer；其他
+  text role 返回 unsupported。选区/滚动仍未接入。
+- 验证：`qimen.agency` 外部 Agent 将“年”字段 set_text 为 2031，World 节点
+  value 读回一致；原有滑块/AT-SPI 验收保持；dev 与 Qimen 回归待确认。
+- 文档、决策 B-390。
+- 未做：奇门 focus/选区/滚动；World 作为 UI 真源；设备丢失重建。
+
 ## 2026-12-17 World Time 接入真实 UI（新目标 Round 9）
 
 - Agency 新增 `libliui_agency_world_is_paused` / `world_rate`；Notepad 与 UI

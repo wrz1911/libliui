@@ -89,7 +89,8 @@
   slider 均可通过 `set_value` 更新；CTest `ui_agency.notepad` /
   `ui_agency.preview` 验证真实控件更新；无 Wayland 时 SKIP；奇门原生切片
   支持 `--agency SOCKET`，通过 `Application::post` 在 UI 线程 poll，Agent 可
-  观察并把“主分栏” slider 从 0.64 调到 0.5，CTest `qimen.agency` 仅随
+  观察并把“主分栏” slider 从 0.64 调到 0.5；`set_text` 覆盖时间字段与
+  历史备注/命理姓名，CTest `qimen.agency` 仅随
   `LIBLIUI_BUILD_QIMEN_EXAMPLE` 构建注册；同一 World 也投影到 AT-SPI，
   `qimen.atspi` 覆盖真实客户端 Value 写入；根窗口节点 parent 修正为 0，
   使 World root 可被 AT-SPI adapter 识别；
