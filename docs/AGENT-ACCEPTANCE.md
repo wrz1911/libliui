@@ -51,8 +51,10 @@ World 暴露节点 `acceptance.paint_blur`（slider，numeric 0..16）。外部 
 `Window::capture_next`，随后程序退出并输出 PPM。程序同时通过
 `libliui_canvas_agency` 发布 `acceptance:canvas*` 状态节点和
 `acceptance:object:blur` 语义对象；外部 Agent 可在同一快照中观察 Canvas 尺寸、
-transform、alpha、层/裁切深度与对象 bounds。CTest `acceptance.canvas_agency`
-使用真实 UDS Agent 验证这一链路；无 Wayland 时 SKIP。
+transform、alpha、层/裁切深度与对象 bounds，并通过对象声明的 `set_value`
+action 控制 Paint blur（宿主经 `libliui_canvas_agency_dispatch_action_args`
+回写后触发捕获）。CTest `acceptance.canvas_agency` 使用真实 UDS Agent 验证这一
+链路；无 Wayland 时 SKIP。
 
 ## Agency render 端到端样例
 

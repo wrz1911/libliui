@@ -130,6 +130,7 @@ void set_acceptance_blur_node(libliui_agency_world *world, double value) {
 struct AcceptanceAgency {
     libliui_agency_world *world = nullptr;
     libliui_canvas_agency *canvas_bridge = nullptr;
+    libliui_canvas_agency_object blur_object{};
     libliui_agency_server *server = nullptr;
     Window *window = nullptr;
     Capture *capture = nullptr;
@@ -145,6 +146,25 @@ struct AcceptanceAgency {
         if (world != nullptr) {
             libliui_agency_world_destroy(world);
         }
+    }
+
+    libliui_result apply_blur(double value) {
+        if (window == nullptr || blur_radius == nullptr ||
+            canvas_bridge == nullptr || world == nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        *blur_radius = static_cast<float>(std::clamp(value, 0.0, 16.0));
+        set_acceptance_blur_node(world, *blur_radius);
+        blur_object.numeric_value = *blur_radius;
+        if (libliui_canvas_agency_set_objects(canvas_bridge, &blur_object,
+                                              1) != LIBLIUI_RESULT_OK) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (!request_capture()) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        (void)window->request_frame();
+        return LIBLIUI_RESULT_OK;
     }
 
     bool request_capture() {
@@ -171,6 +191,32 @@ struct AcceptanceAgency {
     }
 };
 
+libliui_result LIBLIUI_CALL acceptance_canvas_object_action(
+    void *userdata, const char *node, const char *action,
+    const char *args_json) {
+    auto *runtime = static_cast<AcceptanceAgency *>(userdata);
+    if (runtime == nullptr || node == nullptr || action == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (std::strcmp(node, "acceptance:object:blur") != 0 ||
+        std::strcmp(action, "set_value") != 0) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    const char *value_key =
+        args_json != nullptr ? std::strstr(args_json, "\"value\"") : nullptr;
+    const char *colon = value_key != nullptr ? std::strchr(value_key, ':')
+                                             : nullptr;
+    if (colon == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    char *end = nullptr;
+    const double value = std::strtod(colon + 1, &end);
+    if (end == colon + 1) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return runtime->apply_blur(value);
+}
+
 libliui_result LIBLIUI_CALL acceptance_agency_action(
     void *userdata, const char *node, const char *action,
     const char *args_json) {
@@ -179,6 +225,15 @@ libliui_result LIBLIUI_CALL acceptance_agency_action(
         runtime->window == nullptr || runtime->blur_radius == nullptr ||
         node == nullptr || action == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (runtime->canvas_bridge != nullptr) {
+        const libliui_result object_result =
+            libliui_canvas_agency_dispatch_action_args(
+                runtime->canvas_bridge, node, action, args_json,
+                acceptance_canvas_object_action, runtime);
+        if (object_result != LIBLIUI_RESULT_UNSUPPORTED) {
+            return object_result;
+        }
     }
     if (std::strcmp(node, "acceptance.paint_blur") != 0 ||
         std::strcmp(action, "set_value") != 0) {
@@ -196,14 +251,7 @@ libliui_result LIBLIUI_CALL acceptance_agency_action(
     if (end == colon + 1) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    *runtime->blur_radius =
-        static_cast<float>(std::clamp(value, 0.0, 16.0));
-    set_acceptance_blur_node(runtime->world, *runtime->blur_radius);
-    if (!runtime->request_capture()) {
-        return LIBLIUI_RESULT_INVALID_STATE;
-    }
-    (void)runtime->window->request_frame();
-    return LIBLIUI_RESULT_OK;
+    return runtime->apply_blur(value);
 }
 
 struct AcceptancePump {
@@ -568,15 +616,26 @@ int run_acceptance(bool require_wayland, const std::string &output,
                     runtime->world, &canvas_bridge_desc,
                     &runtime->canvas_bridge) == LIBLIUI_RESULT_OK &&
                 runtime->canvas_bridge != nullptr) {
-                libliui_canvas_agency_object object{};
-                object.struct_size =
-                    static_cast<std::uint32_t>(sizeof(object));
-                object.id = "blur";
-                object.role = "group";
-                object.name = "Blur sample";
-                object.bounds = libliui_rect{720.0f, 70.0f, 100.0f, 30.0f};
+                static const char *const blur_actions[] = {"set_value"};
+                runtime->blur_object.struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(runtime->blur_object));
+                runtime->blur_object.id = "blur";
+                runtime->blur_object.role = "slider";
+                runtime->blur_object.name = "Blur sample";
+                runtime->blur_object.bounds =
+                    libliui_rect{720.0f, 70.0f, 100.0f, 30.0f};
+                runtime->blur_object.flags =
+                    LIBLIUI_AGENCY_NODE_HAS_NUMERIC |
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                runtime->blur_object.actions = blur_actions;
+                runtime->blur_object.action_count = 1;
+                runtime->blur_object.numeric_value = blur_radius;
+                runtime->blur_object.numeric_min = 0.0;
+                runtime->blur_object.numeric_max = 16.0;
+                runtime->blur_object.numeric_increment = 1.0;
                 (void)libliui_canvas_agency_set_objects(
-                    runtime->canvas_bridge, &object, 1);
+                    runtime->canvas_bridge, &runtime->blur_object, 1);
                 frame_canvas_bridge = runtime->canvas_bridge;
             }
             (void)libliui_agency_world_set_action_handler(

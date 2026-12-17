@@ -72,7 +72,7 @@
   （含 Layer/Paint additive、Paint blur、路径裁剪；按真实捕获缩放断言像素）；
   `--agency SOCKET` 暴露 `acceptance.paint_blur` slider，外部 Agent 设置后触发
   窗口捕获；同一 World 还通过 `libliui_canvas_agency` 发布 Canvas 状态与语义
-  对象；CTest `acceptance.canvas_agency`；
+  对象，并通过对象 action 回写 blur；CTest `acceptance.canvas_agency`；
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；
 - Agency `render.snapshot`：通过 `libliui_agency_world_set_render_handler` 注册

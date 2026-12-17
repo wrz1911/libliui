@@ -44,7 +44,7 @@
   + AT-SPI 客户端，需要 Wayland 与无障碍总线）、`qimen.agency` / `qimen.atspi`
   （可选 Qimen 构建的外部 Agent 与真实 AT-SPI 客户端验收）、
   `acceptance.canvas_agency`（公开契约 Canvas 场景的外部 Agent 参数控制、Canvas
-  状态/对象观察与窗口捕获），以及真实总线
+  状态/对象观察、语义对象 action 回写与窗口捕获），以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
 - 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
   一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render

@@ -90,6 +90,17 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Canvas 对象 action 真实闭环（新目标 Round 14）
+
+- `canvas-acceptance` 的 `acceptance:object:blur` 升级为 slider 语义对象，
+  声明 numeric 0..16 与 `set_value` action；宿主 action handler 先调用
+  `libliui_canvas_agency_dispatch_action_args`，回调经 `apply_blur` 更新对象
+  numeric、原自定义节点、触发捕获。
+- 外部 Agent 验收改为对对象节点执行 `set_value`，并断言 role/action/numeric/
+  bounds；PPM 捕获成功。既有 `acceptance.paint_blur` 节点保留。
+- 文档、决策 B-394；dev 59/59，Canvas 验收外部 Agent 手工通过。
+- 未做：World 作为 Canvas/UI 唯一真源；设备丢失重建；GPU stencil。
+
 ## 2026-12-17 text/ime 输入注入（新目标 Round 13）
 
 - 公共 `libliui_core_window_inject_text_input` 与内部 wl Window
