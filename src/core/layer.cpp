@@ -28,6 +28,7 @@ struct libliui_core_layer {
     std::uint32_t filter_height = 0;
     std::unique_ptr<libliui::ui::Painter> painter;
     std::optional<libliui::geom::Path> mask_path;
+    bool nested = false;
 
     ~libliui_core_layer() {
         if (renderer != nullptr) {
@@ -122,6 +123,9 @@ libliui_core_layer_set_material(libliui_core_layer *layer,
         layer->material_id = 0;
         return LIBLIUI_RESULT_OK;
     }
+    if (layer->nested) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     if (material->renderer != layer->renderer || material->id == 0) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
@@ -154,9 +158,25 @@ namespace {
                                     libliui_core_layer *layer, float x,
                                     float y, float width, float height) {
         if (!valid_canvas(canvas) || layer == nullptr ||
-            canvas->active_layer != nullptr ||
-            layer->renderer != canvas->renderer || canvas->painter == nullptr) {
+            layer->renderer != canvas->renderer || canvas->painter == nullptr ||
+            canvas->path_clip_layer != nullptr) {
             return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        for (const libliui_core_canvas::LayerFrame &frame :
+             canvas->layer_stack) {
+            if (frame.active_layer == layer) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+        }
+        if (canvas->active_layer == layer) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        const bool nested = canvas->active_layer != nullptr;
+        if (nested && layer->material_id != 0) {
+            // Renderer material jobs currently run after all render-texture
+            // jobs, so only top-level layer filters keep their dependency
+            // order. Reject nested material layers instead of misordering.
+            return LIBLIUI_RESULT_UNSUPPORTED;
         }
         if (!std::isfinite(x) || !std::isfinite(y) ||
             !std::isfinite(width) || !std::isfinite(height) ||
@@ -186,11 +206,20 @@ namespace {
             layer->scale = canvas->scale;
 
             auto sub = canvas->painter->make_capture(canvas->scale, -x, -y);
+            canvas->layer_stack.push_back(
+                libliui_core_canvas::LayerFrame{
+                    .painter = canvas->painter,
+                    .parent_painter = canvas->parent_painter,
+                    .active_layer = canvas->active_layer,
+                    .transform = canvas->transform,
+                    .transform_stack = canvas->transform_stack.size(),
+                    .clip_depth = canvas->clip_depth});
             canvas->parent_painter = canvas->painter;
             canvas->active_layer = layer;
             canvas->parent_transform = canvas->transform;
             canvas->parent_transform_stack = canvas->transform_stack.size();
             layer->painter = std::move(sub);
+            layer->nested = nested;
             canvas->painter = layer->painter.get();
             canvas->clip_depth = 0;
             return LIBLIUI_RESULT_OK;
@@ -265,15 +294,19 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
                 libliui::gfx::Kind::rect);
             dest.push_back(transparent);
         }
+        const libliui_core_canvas::LayerFrame frame =
+            canvas->layer_stack.back();
         layer->painter.reset();
-        canvas->painter = parent;
-        canvas->parent_painter = nullptr;
-        canvas->active_layer = nullptr;
-        canvas->transform = canvas->parent_transform;
-        canvas->transform_stack.resize(canvas->parent_transform_stack);
-        canvas->parent_transform_stack = 0;
-        canvas->clip_depth =
-            static_cast<std::uint32_t>(parent->clip_depth());
+        canvas->painter = frame.painter;
+        canvas->parent_painter = frame.parent_painter;
+        canvas->active_layer = frame.active_layer;
+        canvas->transform = frame.transform;
+        canvas->transform_stack.resize(frame.transform_stack);
+        canvas->parent_transform = frame.transform;
+        canvas->parent_transform_stack = frame.transform_stack;
+        canvas->clip_depth = frame.clip_depth;
+        canvas->layer_stack.pop_back();
+        layer->nested = false;
         libliui::gfx::TextureId composite_texture = layer->texture;
         if (layer->material_id != 0 && layer->filter_texture == 0) {
             layer->filter_texture = layer->renderer->create_render_texture(

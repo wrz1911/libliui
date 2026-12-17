@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 嵌套 Layer（Round 40）
+
+- Canvas 增加 `LayerFrame` 栈，保存/恢复父 painter、parent_painter、
+  active_layer、transform、transform_stack、clip_depth；`begin_layer` 允许在
+  已有 Layer 内再开 Layer，`end_layer` 按栈恢复；同层对象重复/递归 begin 拒绝。
+- 嵌套子层设置 Material filter 时 begin 返回 UNSUPPORTED（renderer material
+  job 排序尚未支持嵌套）；顶层 Layer Material 仍工作。
+- 离屏测试：outer alpha=0.5 + inner solid 嵌套合成，验证 (32,64,96,128)；
+  Wayland 测试改为真实创建第二个内层 Layer 并成功 begin/end。
+- 文档、决策 B-356；公开 ABI 无变化；全量 dev 50/50 通过。
+- 未做：嵌套子层 Material filter 的 renderer 依赖排序、Layer blend、已有 Layer
+  内 Material Paint/路径裁剪。
+
 ## 2026-12-17 Material Paint 描边（Round 39）
 
 - 在 Round 38 的延迟纹理释放修复后，重新启用 Material 描边：`stroke_impl`

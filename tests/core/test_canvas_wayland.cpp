@@ -106,6 +106,7 @@ int main(int argc, char **argv) {
     Results results;
     std::optional<Texture> texture;
     std::optional<Layer> layer;
+    std::optional<Layer> nested_layer;
     std::optional<Layer> bounded_layer;
     Window::Callbacks callbacks;
     callbacks.frame = [&](Canvas &canvas) {
@@ -224,8 +225,16 @@ int main(int argc, char **argv) {
             results.layer_begin =
                 created_layer->set_alpha(0.6f).has_value() &&
                 libliui::core::begin_layer(canvas, *created_layer).has_value();
+            auto created_nested = Layer::create(canvas);
             results.layer_nesting =
-                !libliui::core::begin_layer(canvas, *created_layer).has_value();
+                created_nested.has_value() &&
+                libliui::core::begin_layer(canvas, *created_nested).has_value();
+            if (created_nested) {
+                results.layer_nesting =
+                    results.layer_nesting &&
+                    libliui::core::end_layer(canvas).has_value();
+                nested_layer.emplace(std::move(*created_nested));
+            }
             Path layer_path;
             layer_path.move_to(180.0f, 180.0f).value();
             layer_path.line_to(280.0f, 180.0f).value();

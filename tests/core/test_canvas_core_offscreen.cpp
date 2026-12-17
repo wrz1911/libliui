@@ -402,6 +402,49 @@ int main() {
             libliui_core_layer_destroy(layer);
         }
 
+        libliui_core_layer *nested_outer = nullptr;
+        libliui_core_layer *nested_inner = nullptr;
+        check(libliui_core_layer_create(&helper, &nested_outer) ==
+                      LIBLIUI_RESULT_OK &&
+                  nested_outer != nullptr &&
+                  libliui_core_layer_create(&helper, &nested_inner) ==
+                      LIBLIUI_RESULT_OK &&
+                  nested_inner != nullptr,
+              "nested layers can be created");
+        if (nested_outer != nullptr && nested_inner != nullptr) {
+            check(libliui_core_layer_set_alpha(nested_outer, 0.5f) ==
+                      LIBLIUI_RESULT_OK,
+                  "nested outer layer alpha can be set");
+            const auto nested_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, nested_outer) ==
+                          LIBLIUI_RESULT_OK,
+                      "nested outer layer can begin");
+                check(libliui_core_canvas_begin_layer(&canvas, nested_inner) ==
+                          LIBLIUI_RESULT_OK,
+                      "nested inner layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "nested inner layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "nested inner layer can end");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "nested outer layer can end");
+            });
+            const auto nested_pixel = pixel_at(nested_image, 64, 64);
+            check(near(nested_pixel.r, 32) && near(nested_pixel.g, 64) &&
+                      near(nested_pixel.b, 96) && nested_pixel.a > 115 &&
+                      nested_pixel.a < 140,
+                  "nested layers composite through the outer alpha and mask");
+        }
+        if (nested_inner != nullptr) {
+            libliui_core_layer_destroy(nested_inner);
+        }
+        if (nested_outer != nullptr) {
+            libliui_core_layer_destroy(nested_outer);
+        }
+
         libliui_core_path *blur_rect = make_rect(48.0f, 48.0f, 32.0f, 32.0f);
         libliui_core_layer *blur_layer = nullptr;
         check(libliui_core_layer_create(&helper, &blur_layer) ==
