@@ -58,6 +58,20 @@
 - 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
   vertex + sample fragment 证明自定义顶点确实经管线执行。
 
+## 2026-12-17 AT-SPI 投影写回 World action（Round 51）
+
+- `libliui_agency_atspi_process` 不再 noop：Value 请求按节点 numeric min/max 从
+  AT 归一化值映射为 World `set_value` args；文本 selection/scroll 构造
+  `set_text_selection`/`scroll` args 并调用 `libliui_agency_world_invoke_action`；
+  目标节点 actions 未声明对应动作时忽略。
+- Fixture：slider 加 set_value action；新增 text_field editor；action handler 解析
+  args 并更新 World 节点；真实 AT-SPI Python 测试用 `slider.set_current_value(50)`
+  验证 AT Value -> World 更新 -> AT 读回。
+- 文档、决策 B-367；公开 ABI 无变化；带真实会话/无障碍总线手工测试通过；
+  全量 dev 54/54。
+- 未做：把 Notepad/UI preview 的 `--atspi` 路径切到该 World 投影；文本选区
+  AT 客户端端到端用例。
+
 ## 2026-12-17 Material 自定义顶点 shader（Round 50）
 
 - 新 C ABI `libliui_core_material_create_with_vertex` 与 C++

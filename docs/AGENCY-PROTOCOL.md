@@ -35,9 +35,10 @@
   帧；CTest `acceptance.agency_render`；
 - 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、UI preview 等更多宿主接入
   `server_poll`；
-- AT-SPI 投影当前 v0 限制：角色/状态/文本/动作以及 Description、HelpText、
-  Value 属性已映射；激活请求路由到 World 的点击/toggle 类动作，文本选区/滚动与
-  Value 写入请求暂时清空不转发。
+- AT-SPI 投影：角色/状态/文本/动作以及 Description、HelpText、Value 属性已映射；
+  激活请求路由到 World 的 click/toggle 类动作；Value 写入从 AT 归一化值映射到
+  节点 numeric 范围后走 `set_value`，文本选区/滚动走 `set_text_selection`/
+  `scroll` World action；AT 客户端通过 Value 接口更新 World 节点有真实总线测试。
 
 公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
 入口；stdio/UDS 是当前的无头与本地开发传输。协议文档仍是 v0 约束，实现会按

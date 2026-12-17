@@ -99,14 +99,23 @@ def main() -> int:
             return 1
 
         window = app.get_child_at_index(0)
-        button = window.get_child_at_index(0) if window is not None else None
-        slider = window.get_child_at_index(1) if window is not None else None
+        def find_child(name: str):
+            if window is None:
+                return None
+            for index in range(window.get_child_count()):
+                child = window.get_child_at_index(index)
+                if child is not None and (child.get_name() or "") == name:
+                    return child
+            return None
+        button = find_child("OK Button")
+        slider = find_child("Amount Slider")
+        editor = find_child("Editor")
         if (window is None or button is None or slider is None or
+                editor is None or
                 window.get_name() != "Fixture Window" or
-                button.get_name() != "OK Button" or
                 button.get_role_name() != "button" or
-                slider.get_name() != "Amount Slider" or
-                slider.get_role_name() != "slider"):
+                slider.get_role_name() != "slider" or
+                editor.get_role_name() not in ("text", "text field", "entry")):
             print("unexpected AT-SPI tree", file=sys.stderr)
             return 1
         if (slider.get_description() != "Adjust the amount" or
@@ -122,6 +131,23 @@ def main() -> int:
 
         if not button.do_action(0):
             print("AT-SPI DoAction was rejected", file=sys.stderr)
+            return 1
+
+        if not slider.set_current_value(50.0):
+            print("AT-SPI Value write was rejected", file=sys.stderr)
+            return 1
+        deadline = time.monotonic() + 5.0
+        updated_value = False
+        while time.monotonic() < deadline:
+            try:
+                if abs(slider.get_current_value() - 50.0) < 0.001:
+                    updated_value = True
+                    break
+            except Exception:
+                break
+            time.sleep(0.05)
+        if not updated_value:
+            print("AT-SPI Value did not update the World", file=sys.stderr)
             return 1
 
         deadline = time.monotonic() + 5.0

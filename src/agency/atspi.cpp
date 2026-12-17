@@ -217,18 +217,88 @@ struct libliui_agency_atspi {
     std::unordered_map<std::string, std::uint64_t> ids;
     std::unordered_map<std::uint64_t, std::string> reverse_ids;
     std::unordered_map<std::uint64_t, std::vector<std::string>> actions;
+    std::unordered_map<std::uint64_t, std::pair<double, double>> numeric_ranges;
 };
 
 namespace {
 
-void LIBLIUI_CALL noop_value(void *, std::uint64_t, double) {}
+bool has_action(const libliui_agency_atspi *adapter, std::uint64_t id,
+                std::string_view action) {
+    const auto found = adapter->actions.find(id);
+    return found != adapter->actions.end() &&
+           std::ranges::find(found->second, std::string(action)) !=
+               found->second.end();
+}
 
-void LIBLIUI_CALL noop_text_selection(void *, std::uint64_t, std::uint32_t,
-                                      std::uint32_t) {}
+const std::string *world_node_id(const libliui_agency_atspi *adapter,
+                                 std::uint64_t id) {
+    const auto found = adapter->reverse_ids.find(id);
+    return found == adapter->reverse_ids.end() ? nullptr : &found->second;
+}
 
-void LIBLIUI_CALL noop_text_scroll(void *, std::uint64_t, std::uint32_t,
-                                   std::uint32_t, std::uint32_t, std::uint32_t,
-                                   std::int32_t, std::int32_t) {}
+void LIBLIUI_CALL value_node(void *userdata, std::uint64_t id,
+                             double normalized) {
+    auto *adapter = static_cast<libliui_agency_atspi *>(userdata);
+    if (adapter == nullptr || adapter->world == nullptr ||
+        !has_action(adapter, id, "set_value")) {
+        return;
+    }
+    const std::string *node = world_node_id(adapter, id);
+    if (node == nullptr || !std::isfinite(normalized)) {
+        return;
+    }
+    double minimum = 0.0;
+    double maximum = 1.0;
+    if (const auto range = adapter->numeric_ranges.find(id);
+        range != adapter->numeric_ranges.end()) {
+        minimum = range->second.first;
+        maximum = range->second.second;
+    }
+    const double value =
+        minimum + std::clamp(normalized, 0.0, 1.0) * (maximum - minimum);
+    const Json args{{"value", value}};
+    (void)libliui_agency_world_invoke_action(adapter->world,
+                                              node->c_str(), "set_value",
+                                              args.dump().c_str(), nullptr);
+}
+
+void LIBLIUI_CALL text_selection_node(void *userdata, std::uint64_t id,
+                                      std::uint32_t caret,
+                                      std::uint32_t anchor) {
+    auto *adapter = static_cast<libliui_agency_atspi *>(userdata);
+    if (adapter == nullptr || adapter->world == nullptr ||
+        !has_action(adapter, id, "set_text_selection")) {
+        return;
+    }
+    const std::string *node = world_node_id(adapter, id);
+    if (node == nullptr) {
+        return;
+    }
+    const Json args{{"caret", caret}, {"anchor", anchor}};
+    (void)libliui_agency_world_invoke_action(
+        adapter->world, node->c_str(), "set_text_selection",
+        args.dump().c_str(), nullptr);
+}
+
+void LIBLIUI_CALL text_scroll_node(void *userdata, std::uint64_t id,
+                                   std::uint32_t start, std::uint32_t end,
+                                   std::uint32_t type, std::uint32_t to_point,
+                                   std::int32_t x, std::int32_t y) {
+    auto *adapter = static_cast<libliui_agency_atspi *>(userdata);
+    if (adapter == nullptr || adapter->world == nullptr ||
+        !has_action(adapter, id, "scroll")) {
+        return;
+    }
+    const std::string *node = world_node_id(adapter, id);
+    if (node == nullptr) {
+        return;
+    }
+    const Json args{{"start", start}, {"end", end}, {"type", type},
+                    {"to_point", to_point != 0}, {"x", x}, {"y", y}};
+    (void)libliui_agency_world_invoke_action(adapter->world, node->c_str(),
+                                              "scroll", args.dump().c_str(),
+                                              nullptr);
+}
 
 void LIBLIUI_CALL activate_node(void *userdata, std::uint64_t id) {
     auto *adapter = static_cast<libliui_agency_atspi *>(userdata);
@@ -278,6 +348,7 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
         adapter->ids.clear();
         adapter->reverse_ids.clear();
         adapter->actions.clear();
+        adapter->numeric_ranges.clear();
         adapter->next_id = 1;
         return libliui_ui_a11y_update(adapter->bridge, nullptr, 0);
     }
@@ -287,6 +358,7 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
         adapter->ids.clear();
         adapter->reverse_ids.clear();
         adapter->actions.clear();
+        adapter->numeric_ranges.clear();
         adapter->next_id = 1;
     }
 
@@ -315,6 +387,7 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
     std::vector<NodeData> data;
     data.reserve(nodes.size());
     std::unordered_map<std::uint64_t, std::vector<std::string>> next_actions;
+    std::unordered_map<std::uint64_t, std::pair<double, double>> next_numeric;
     for (const Json &node : nodes) {
         const std::string id = string_field(node, "id");
         if (id.empty()) {
@@ -398,6 +471,7 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
                 out.numeric_min = minimum;
                 out.numeric_max = maximum;
                 out.numeric_increment = increment;
+                next_numeric[out.id] = {minimum, maximum};
             }
         }
         out.help_text = string_field(node, "help_text");
@@ -454,6 +528,7 @@ libliui_result sync_impl(libliui_agency_atspi *adapter) {
         static_cast<std::uint32_t>(public_nodes.size()));
     if (update == LIBLIUI_RESULT_OK) {
         adapter->actions = std::move(next_actions);
+        adapter->numeric_ranges = std::move(next_numeric);
     }
     return update;
 }
@@ -565,11 +640,11 @@ libliui_agency_atspi_process(libliui_agency_atspi *adapter) {
     if (adapter == nullptr || adapter->bridge == nullptr) {
         return;
     }
-    libliui_ui_a11y_take_value_requests(adapter->bridge, noop_value, nullptr);
-    libliui_ui_a11y_take_text_selection_requests(adapter->bridge,
-                                                 noop_text_selection, nullptr);
-    libliui_ui_a11y_take_text_scroll_requests(adapter->bridge, noop_text_scroll,
-                                              nullptr);
+    libliui_ui_a11y_take_value_requests(adapter->bridge, value_node, adapter);
+    libliui_ui_a11y_take_text_selection_requests(
+        adapter->bridge, text_selection_node, adapter);
+    libliui_ui_a11y_take_text_scroll_requests(
+        adapter->bridge, text_scroll_node, adapter);
     libliui_ui_a11y_take_activation_requests(adapter->bridge, activate_node,
                                              adapter);
 }

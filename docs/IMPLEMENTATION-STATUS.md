@@ -33,7 +33,9 @@
   `agency.abi_headers`；`libliui_agency.pc` 和
   CMake 导出目标一并安装。
 - AT-SPI 兼容投影已实现为可选库 `libliui_agency_atspi`；真实总线 + 客户端
-  集成测试 `agency.atspi` 覆盖节点树查询与 DoAction -> World action -> 节点更新；
+  集成测试 `agency.atspi` 覆盖节点树查询、DoAction -> World action -> 节点更新，
+  以及 AT Value 写入 -> World set_value action -> 节点数值更新；文本选区/滚动
+  World action 与激活同路径；
 - UI→World 无障碍适配已实现为可选库 `libliui_ui_agency`（`include/libliui/
   ui_agency/bridge.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
   节点，处理匿名节点稳定 key、parent、a11y 字段、重复同步无事件与消失节点

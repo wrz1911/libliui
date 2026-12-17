@@ -19,10 +19,13 @@ typedef struct libliui_agency_atspi_desc {
 /*
  * Optional AT-SPI compatibility projection of an Agency World. The adapter
  * mirrors World nodes into the existing accessibility bridge (no second
- * semantic tree) and routes AT activation requests back to World actions.
- * The World must outlive the adapter. start() is optional and fails when no
- * accessibility bus is available; sync() can be used before start(), and a
- * successful start() also refreshes the projection once.
+ * semantic tree) and routes AT requests back to World actions: activation uses
+ * a click/toggle action; Value writes use set_value (normalized AT value mapped
+ * to the node's numeric range); text selection/scroll use set_text_selection
+ * and scroll with their argument objects. The World must outlive the adapter.
+ * start() is optional and fails when no accessibility bus is available; sync()
+ * can be used before start(), and a successful start() refreshes the projection
+ * once.
  */
 LIBLIUI_AGENCY_ATSPI_API libliui_result
 libliui_agency_atspi_create(libliui_agency_world *world,

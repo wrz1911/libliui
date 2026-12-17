@@ -108,7 +108,7 @@ set_tests_properties(core.path PROPERTIES TIMEOUT 15)
 add_executable(libliui_agency_atspi_test test_agency_atspi.cpp)
 add_executable(libliui_agency_atspi_fixture agency_atspi_fixture.cpp)
 target_link_libraries(libliui_agency_atspi_fixture PRIVATE
-    libliui_agency_atspi libliui_agency)
+    libliui_agency_atspi libliui_agency nlohmann_json::nlohmann_json)
 target_compile_options(libliui_agency_atspi_fixture PRIVATE
     -Wno-missing-field-initializers
     -Wno-keyword-macro)

@@ -1,21 +1,67 @@
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <unistd.h>
+
+#include <nlohmann/json.hpp>
 
 #include "libliui/agency/agency.h"
 #include "libliui/agency/atspi.h"
 
 namespace {
     std::atomic<int> action_count{0};
+    std::atomic<int> value_count{0};
+    std::atomic<int> selection_count{0};
+    std::atomic<double> pending_value{25.0};
+    std::atomic<std::uint32_t> pending_caret{0};
+    std::atomic<std::uint32_t> pending_anchor{0};
 
-    libliui_result LIBLIUI_CALL on_action(void *, const char *, const char *,
-                                          const char *) {
-        action_count.fetch_add(1);
+    libliui_result LIBLIUI_CALL on_action(void *, const char *node,
+                                          const char *action,
+                                          const char *args_json) {
+        if (node == nullptr || action == nullptr) {
+            return LIBLIUI_RESULT_OK;
+        }
+        if (std::strcmp(node, "ok") == 0) {
+            action_count.fetch_add(1);
+        } else if (std::strcmp(node, "amount") == 0 &&
+                   std::strcmp(action, "set_value") == 0) {
+            try {
+                const auto args =
+                    nlohmann::json::parse(args_json != nullptr ? args_json
+                                                               : "{}");
+                if (args.is_object() && args.contains("value") &&
+                    args["value"].is_number()) {
+                    pending_value.store(args["value"].get<double>());
+                    value_count.fetch_add(1);
+                }
+            } catch (...) {
+            }
+        } else if (std::strcmp(node, "editor") == 0 &&
+                   std::strcmp(action, "set_text_selection") == 0) {
+            try {
+                const auto args =
+                    nlohmann::json::parse(args_json != nullptr ? args_json
+                                                               : "{}");
+                if (args.is_object() && args.contains("caret") &&
+                    args.contains("anchor") &&
+                    args["caret"].is_number_integer() &&
+                    args["anchor"].is_number_integer()) {
+                    pending_caret.store(
+                        args["caret"].get<std::uint32_t>());
+                    pending_anchor.store(
+                        args["anchor"].get<std::uint32_t>());
+                    selection_count.fetch_add(1);
+                }
+            } catch (...) {
+            }
+        }
         return LIBLIUI_RESULT_OK;
     }
 
-    void set_slider(libliui_agency_world *world) {
+    void set_slider(libliui_agency_world *world, double value) {
+        const char *actions[] = {"set_value"};
         libliui_agency_node_desc slider{};
         slider.struct_size = sizeof(slider);
         slider.id = "amount";
@@ -24,6 +70,8 @@ namespace {
         slider.name = "Amount Slider";
         slider.description = "Adjust the amount";
         slider.help_text = "Use arrow keys";
+        slider.actions = actions;
+        slider.action_count = 1;
         slider.bounds[0] = 10.0;
         slider.bounds[1] = 70.0;
         slider.bounds[2] = 200.0;
@@ -32,11 +80,35 @@ namespace {
                        LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE |
                        LIBLIUI_AGENCY_NODE_ACTIVE |
                        LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
-        slider.numeric_value = 25.0;
+        slider.numeric_value = value;
         slider.numeric_min = 0.0;
         slider.numeric_max = 100.0;
         slider.numeric_increment = 5.0;
         libliui_agency_world_set_node(world, &slider);
+    }
+
+    void set_editor(libliui_agency_world *world, std::uint32_t caret,
+                    std::uint32_t anchor) {
+        const char *actions[] = {"set_text_selection", "scroll"};
+        libliui_agency_node_desc editor{};
+        editor.struct_size = sizeof(editor);
+        editor.id = "editor";
+        editor.parent = "root";
+        editor.role = "text_field";
+        editor.name = "Editor";
+        editor.value = "hello world";
+        editor.actions = actions;
+        editor.action_count = 2;
+        editor.bounds[0] = 10.0;
+        editor.bounds[1] = 110.0;
+        editor.bounds[2] = 240.0;
+        editor.bounds[3] = 30.0;
+        editor.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                       LIBLIUI_AGENCY_NODE_HAS_TEXT |
+                       LIBLIUI_AGENCY_NODE_EDITABLE;
+        editor.caret = caret;
+        editor.anchor = anchor;
+        libliui_agency_world_set_node(world, &editor);
     }
 
     void set_button(libliui_agency_world *world, const char *name) {
@@ -85,7 +157,8 @@ int main(int argc, char **argv) {
     root.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
     libliui_agency_world_set_node(world, &root);
     set_button(world, "OK Button");
-    set_slider(world);
+    set_slider(world, 25.0);
+    set_editor(world, 0, 0);
 
     libliui_agency_atspi_desc adapter_desc{};
     adapter_desc.struct_size = sizeof(adapter_desc);
@@ -111,6 +184,18 @@ int main(int argc, char **argv) {
             set_button(world, "Clicked");
             libliui_agency_atspi_sync(adapter);
             std::printf("ACTION\n");
+            std::fflush(stdout);
+        }
+        if (value_count.exchange(0) > 0) {
+            set_slider(world, pending_value.load());
+            libliui_agency_atspi_sync(adapter);
+            std::printf("VALUE\n");
+            std::fflush(stdout);
+        }
+        if (selection_count.exchange(0) > 0) {
+            set_editor(world, pending_caret.load(), pending_anchor.load());
+            libliui_agency_atspi_sync(adapter);
+            std::printf("SELECTION\n");
             std::fflush(stdout);
         }
         usleep(50000);
