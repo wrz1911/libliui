@@ -34,6 +34,7 @@ struct Entry {
     std::uint64_t id = 0;
     std::string title;
     std::string text;
+    std::string artifact_id;
 };
 
 struct SessionSummary {
@@ -53,6 +54,13 @@ struct SessionSearchHit {
     std::string title;
     std::string snippet;
     double score = 0.0;
+};
+
+struct ArtifactInfo {
+    std::string id;
+    std::uint64_t size = 0;
+    std::string media_type;
+    std::int64_t created_at = 0;
 };
 
 /*
@@ -123,6 +131,13 @@ public:
     search(std::string_view query,
            std::optional<std::string_view> session_id = std::nullopt,
            std::size_t limit = 20) const;
+
+    [[nodiscard]] std::expected<ArtifactInfo, std::string>
+    put_artifact(std::string_view data,
+                 std::string_view media_type = "text/plain");
+    [[nodiscard]] std::expected<std::string, std::string>
+    read_artifact(std::string_view id, std::uint64_t offset = 0,
+                  std::uint64_t max_bytes = 1048576) const;
 
 private:
     SessionStore() = default;

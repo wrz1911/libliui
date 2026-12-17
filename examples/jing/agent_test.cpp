@@ -160,6 +160,40 @@ int main() {
     check(saw_finished, "agent emitted turn completion");
 
     {
+        jing::AgentSettings bounded_settings = settings;
+        bounded_settings.context_char_budget = 150;
+        nlohmann::json old_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            old_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'h')}});
+        }
+        bool bounded_request_seen = false;
+        auto bounded_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            const auto &messages = request.at("messages");
+            bounded_request_seen = true;
+            check(messages.size() < 4,
+                  "model context is bounded by the char budget");
+            check(!messages.empty() &&
+                      messages.back().value("role", "") == "user" &&
+                      messages.back().value("content", "") ==
+                          "最新愿望",
+                  "bounded context keeps the newest user wish");
+            return assistant_text_response("上下文已裁剪。");
+        };
+        jing::Agent bounded_agent(
+            bounded_settings, bounded_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(bounded_agent.set_history(old_history),
+              "set long Agent history");
+        check(bounded_agent.run_turn("最新愿望"),
+              "bounded context turn completes");
+        check(bounded_request_seen, "bounded context model was called");
+    }
+
+    {
         const std::filesystem::path path =
             std::filesystem::temp_directory_path() /
             ("libliui-jing-file-test-" +

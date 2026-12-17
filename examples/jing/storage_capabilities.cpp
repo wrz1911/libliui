@@ -187,4 +187,42 @@ create_storage_snapshot(const std::filesystem::path &source,
     return std::unexpected("没有可用的快照 provider");
 }
 
+std::expected<bool, std::string>
+copy_file_reflink(const std::filesystem::path &source,
+                  const std::filesystem::path &destination) {
+    const int source_fd =
+        ::open(source.c_str(), O_RDONLY | O_CLOEXEC);
+    if (source_fd < 0) {
+        return std::unexpected(
+            std::string("不能读取源文件: ") + std::strerror(errno));
+    }
+    std::error_code error;
+    std::filesystem::remove(destination, error);
+    const int destination_fd =
+        ::open(destination.c_str(),
+               O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (destination_fd < 0) {
+        const int open_error = errno;
+        (void)::close(source_fd);
+        return std::unexpected(
+            std::string("不能创建目标文件: ") +
+            std::strerror(open_error));
+    }
+    const int cloned = ::ioctl(destination_fd, FICLONE, source_fd);
+    (void)::close(source_fd);
+    if (cloned == 0) {
+        (void)::close(destination_fd);
+        return true;
+    }
+    (void)::close(destination_fd);
+    std::filesystem::remove(destination, error);
+    std::filesystem::copy_file(
+        source, destination,
+        std::filesystem::copy_options::overwrite_existing, error);
+    if (error) {
+        return std::unexpected("文件复制失败: " + error.message());
+    }
+    return false;
+}
+
 } // namespace jing

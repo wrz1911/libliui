@@ -5,7 +5,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
+#include <fcntl.h>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -13,6 +15,7 @@
 #include <string_view>
 #include <utility>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include <sqlite3.h>
 
@@ -20,6 +23,8 @@ namespace jing {
 namespace {
 
 std::atomic<std::uint64_t> session_counter{0};
+constexpr std::size_t inline_text_limit = 16u * 1024u;
+constexpr std::size_t artifact_preview_bytes = 2048u;
 
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -245,6 +250,34 @@ std::string trim_copy(std::string_view text) {
     return std::string(text);
 }
 
+std::string artifact_preview(std::string_view text,
+                             std::string_view id) {
+    const std::size_t limit =
+        std::min(text.size(), artifact_preview_bytes);
+    std::size_t used = 0;
+    while (used < limit) {
+        const unsigned char first =
+            static_cast<unsigned char>(text[used]);
+        std::size_t length = 1;
+        if ((first & 0xE0u) == 0xC0u) {
+            length = 2;
+        } else if ((first & 0xF0u) == 0xE0u) {
+            length = 3;
+        } else if ((first & 0xF8u) == 0xF0u) {
+            length = 4;
+        }
+        if (used + length > limit) {
+            break;
+        }
+        used += length;
+    }
+    std::string preview(text.substr(0, used));
+    preview += "\n…[artifact ";
+    preview += id;
+    preview += "]";
+    return preview;
+}
+
 } // namespace
 
 std::expected<SessionStore, std::string>
@@ -348,6 +381,7 @@ bool SessionStore::ensure_schema() {
             kind TEXT NOT NULL,
             title TEXT NOT NULL,
             text TEXT NOT NULL,
+            artifact_id TEXT,
             UNIQUE(session_id, seq)
         );
         CREATE INDEX IF NOT EXISTS events_session_seq
@@ -356,13 +390,38 @@ bool SessionStore::ensure_schema() {
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             history TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS artifacts(
+            id TEXT PRIMARY KEY,
+            size INTEGER NOT NULL,
+            media_type TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
             tokenize='trigram'
         );
     )SQL";
-    return exec_sql(db_, schema, &error);
+    if (!exec_sql(db_, schema, &error)) {
+        return false;
+    }
+    Statement columns(db_, "PRAGMA table_info(events)");
+    if (!columns) {
+        return false;
+    }
+    bool has_artifact = false;
+    while (columns.step_row()) {
+        if (column_text(columns.get(), 1) == "artifact_id") {
+            has_artifact = true;
+            break;
+        }
+    }
+    if (!has_artifact) {
+        return exec_sql(db_,
+                        "ALTER TABLE events ADD COLUMN artifact_id TEXT;",
+                        &error);
+    }
+    return true;
 }
 
 bool SessionStore::reload_sessions() {
@@ -465,7 +524,8 @@ bool SessionStore::load_current(std::string_view id) {
     std::vector<Entry> entries;
     Statement events(
         db_,
-        "SELECT seq, ts, channel, kind, title, text FROM events "
+        "SELECT seq, ts, channel, kind, title, text, artifact_id "
+        "FROM events "
         "WHERE session_id = ? ORDER BY seq");
     if (!events) {
         return false;
@@ -481,6 +541,7 @@ bool SessionStore::load_current(std::string_view id) {
         entry.kind = parse_kind(column_text(events.get(), 3));
         entry.title = column_text(events.get(), 4);
         entry.text = column_text(events.get(), 5);
+        entry.artifact_id = column_text(events.get(), 6);
         max_id = std::max(max_id, entry.id);
         entries.push_back(std::move(entry));
     }
@@ -514,6 +575,147 @@ bool SessionStore::switch_to(std::string_view id) {
     return load_current(id);
 }
 
+std::expected<ArtifactInfo, std::string>
+SessionStore::put_artifact(std::string_view data,
+                           std::string_view media_type) {
+    if (db_ == nullptr) {
+        return std::unexpected("会话数据库未打开");
+    }
+    std::string id;
+    {
+        Statement id_statement(
+            db_, "SELECT lower(hex(randomblob(16)))");
+        if (!id_statement || !id_statement.step_row()) {
+            return std::unexpected("不能生成 artifact id");
+        }
+        id = column_text(id_statement.get(), 0);
+    }
+    const std::filesystem::path blob_dir = root_ / "blobs";
+    std::error_code error;
+    std::filesystem::create_directories(blob_dir, error);
+    if (error) {
+        return std::unexpected("不能创建 blob 目录: " +
+                               error.message());
+    }
+    const std::filesystem::path temporary =
+        blob_dir / (id + ".tmp");
+    const std::filesystem::path final_path = blob_dir / id;
+    const int fd = ::open(temporary.c_str(),
+                          O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
+                          0600);
+    if (fd < 0) {
+        return std::unexpected(
+            std::string("不能创建 blob 文件: ") + std::strerror(errno));
+    }
+    bool written = true;
+    std::size_t offset = 0;
+    while (offset < data.size()) {
+        const ssize_t count =
+            ::write(fd, data.data() + offset, data.size() - offset);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            written = false;
+            break;
+        }
+        if (count == 0) {
+            written = false;
+            break;
+        }
+        offset += static_cast<std::size_t>(count);
+    }
+    if (written) {
+        written = ::fsync(fd) == 0;
+    }
+    (void)::close(fd);
+    if (!written || ::rename(temporary.c_str(), final_path.c_str()) !=
+                       0) {
+        std::filesystem::remove(temporary, error);
+        std::filesystem::remove(final_path, error);
+        return std::unexpected("不能写入 blob 文件");
+    }
+    const std::int64_t created = now_ms();
+    Statement insert(
+        db_,
+        "INSERT INTO artifacts(id, size, media_type, created_at) "
+        "VALUES(?, ?, ?, ?)");
+    if (!insert) {
+        std::filesystem::remove(final_path, error);
+        return std::unexpected("不能记录 artifact 元数据");
+    }
+    insert.bind_text(1, id);
+    insert.bind_int64(2, static_cast<std::int64_t>(data.size()));
+    insert.bind_text(3, media_type);
+    insert.bind_int64(4, created);
+    if (!insert.step_done()) {
+        std::filesystem::remove(final_path, error);
+        return std::unexpected("不能记录 artifact 元数据");
+    }
+    ArtifactInfo info;
+    info.id = std::move(id);
+    info.size = data.size();
+    info.media_type = std::string(media_type);
+    info.created_at = created;
+    return info;
+}
+
+std::expected<std::string, std::string>
+SessionStore::read_artifact(std::string_view id,
+                            std::uint64_t offset,
+                            std::uint64_t max_bytes) const {
+    if (db_ == nullptr) {
+        return std::unexpected("会话数据库未打开");
+    }
+    Statement lookup(
+        db_, "SELECT size FROM artifacts WHERE id = ?");
+    if (!lookup) {
+        return std::unexpected("不能查询 artifact");
+    }
+    lookup.bind_text(1, id);
+    if (!lookup.step_row()) {
+        return std::unexpected("artifact 不存在");
+    }
+    const std::uint64_t size = static_cast<std::uint64_t>(
+        sqlite3_column_int64(lookup.get(), 0));
+    if (offset >= size || max_bytes == 0) {
+        return std::string();
+    }
+    const std::uint64_t available = size - offset;
+    const std::size_t wanted = static_cast<std::size_t>(
+        std::min<std::uint64_t>(available, max_bytes));
+    const int fd = ::open((root_ / "blobs" / std::string(id)).c_str(),
+                          O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return std::unexpected(
+            std::string("不能读取 artifact: ") + std::strerror(errno));
+    }
+    std::string data(wanted, '\0');
+    std::size_t received = 0;
+    while (received < wanted) {
+        const ssize_t count = ::pread(
+            fd, data.data() + received, wanted - received,
+            static_cast<off_t>(offset + received));
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            const int error = errno;
+            (void)::close(fd);
+            return std::unexpected(
+                std::string("不能读取 artifact: ") +
+                std::strerror(error));
+        }
+        if (count == 0) {
+            break;
+        }
+        received += static_cast<std::size_t>(count);
+    }
+    (void)::close(fd);
+    data.resize(received);
+    return data;
+}
+
 bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
                           std::string title, std::string text) {
     if (current_id_.empty()) {
@@ -529,6 +731,14 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     if (had_title && kind == Entry::Kind::user && !entry.text.empty()) {
         current_title_ = session_title_from(entry.text);
     }
+    if (entry.text.size() > inline_text_limit) {
+        auto artifact = put_artifact(entry.text);
+        if (!artifact) {
+            return false;
+        }
+        entry.artifact_id = artifact->id;
+        entry.text = artifact_preview(entry.text, artifact->id);
+    }
     const std::int64_t updated = now_ms();
     const bool ok = [&]() -> bool {
         if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
@@ -536,8 +746,8 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         }
         Statement insert(
             db_,
-            "INSERT INTO events(session_id, seq, ts, channel, kind, title, text) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?)");
+            "INSERT INTO events(session_id, seq, ts, channel, kind, title, "
+            "text, artifact_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
         if (!insert) {
             return false;
         }
@@ -548,6 +758,7 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         insert.bind_text(5, kind_name(entry.kind));
         insert.bind_text(6, entry.title);
         insert.bind_text(7, entry.text);
+        insert.bind_text(8, entry.artifact_id);
         if (!insert.step_done()) {
             return false;
         }

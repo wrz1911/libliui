@@ -288,6 +288,11 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
+- 超过 16 KiB 的事件正文自动存入 `blobs/<id>`，事件只保存
+  `artifact_id + 预览`；`SessionStore::read_artifact()` 可按范围读回原文；
+- Agent 设置 `context_char_budget`（默认 240000）限制模型请求上下文；
+  超限时保留最近消息和完整工具调用对，并附加“较早消息已省略”的系统提示；
+  完整历史仍在 SQLite/artifact 中；
 - 中文/英文全文检索使用 FTS5 `trigram`，短于 3 个字符的查询回退到 LIKE；
 - 检索 API 支持当前会话或指定会话过滤，默认留空时扫描全部会话；
 - SQLite 使用 WAL 和 `synchronous=FULL`，会话切换只加载一个会话的事件，
@@ -295,6 +300,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 旧 `sessions/<id>.jsonl` 在数据库为空时自动迁移，原文件只读保留；
 - `SessionStore::checkpoint()` 可显式截断 WAL，供快照前使用；
   `SessionStore::snapshot()` 只有在状态目录是 btrfs 子卷时才会创建只读快照。
+- `storage_capabilities.*` 提供文件系统类型、reflink、btrfs 子卷/快照探测，
+  以及 `copy_file_reflink()`（支持时 `FICLONE`，否则普通复制）；
 
 文件系统能力通过 `examples/jing/storage_capabilities.*` 探测：ext4/xfs 等
 普通文件系统走 SQLite WAL 的完整可靠路径；检测到 btrfs 时额外提供子卷

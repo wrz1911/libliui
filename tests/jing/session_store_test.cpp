@@ -152,6 +152,37 @@ int main() {
         std::filesystem::remove_all(legacy_root, error);
     }
 
+    {
+        const std::filesystem::path artifact_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-artifact-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(artifact_root, error);
+        auto opened =
+            jing::SessionStore::open(artifact_root.string());
+        check(opened.has_value(), "open artifact store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "create artifact session");
+            const std::string large(40000, 'x');
+            check(store.append(jing::Entry::Channel::system,
+                               jing::Entry::Kind::tool, "large output",
+                               large),
+                  "append large entry");
+            check(!store.entries().empty() &&
+                      !store.entries().back().artifact_id.empty() &&
+                      store.entries().back().text.size() < large.size(),
+                  "large entry is replaced by an artifact reference");
+            if (!store.entries().empty()) {
+                const auto bytes = store.read_artifact(
+                    store.entries().back().artifact_id, 0, 100000);
+                check(bytes && *bytes == large,
+                      "artifact range read returns full bytes");
+            }
+        }
+        std::filesystem::remove_all(artifact_root, error);
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

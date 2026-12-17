@@ -1,5 +1,7 @@
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <unistd.h>
 
@@ -53,6 +55,25 @@ int main() {
             directory, directory.string() + ".snapshot");
         check(!snapshot.has_value(),
               "unsupported filesystem rejects snapshot");
+    }
+    {
+        const std::filesystem::path source = directory / "source";
+        const std::filesystem::path destination = directory / "copy";
+        {
+            std::ofstream file(source);
+            file << "reflink-or-copy";
+        }
+        const auto copied =
+            jing::copy_file_reflink(source, destination);
+        check(copied.has_value(), "file copy with reflink fallback");
+        if (copied) {
+            std::ifstream file(destination);
+            const std::string content(
+                (std::istreambuf_iterator<char>(file)),
+                std::istreambuf_iterator<char>());
+            check(content == "reflink-or-copy",
+                  "reflink fallback preserves file content");
+        }
     }
     std::filesystem::remove_all(directory, error);
     return failures == 0 ? 0 : 1;

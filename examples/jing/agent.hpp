@@ -32,6 +32,7 @@ struct AgentSettings {
     std::uint32_t shell_observe_ms = 400;
     std::uint32_t shell_poll_wait_ms = 500;
     std::string tools_dir;
+    std::size_t context_char_budget = 240000;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
 };
@@ -133,6 +134,7 @@ private:
     void cleanup_files();
     void cleanup_tool_runs();
     nlohmann::json dynamic_tools();
+    nlohmann::json context_history(bool &truncated) const;
 
     AgentSettings settings_;
     ModelFn model_;

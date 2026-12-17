@@ -1229,6 +1229,51 @@ nlohmann::json Agent::dynamic_tools() {
     return tools;
 }
 
+nlohmann::json Agent::context_history(bool &truncated) const {
+    truncated = false;
+    nlohmann::json result = nlohmann::json::array();
+    if (settings_.context_char_budget == 0 || history_.empty()) {
+        for (const auto &message : history_) {
+            result.push_back(message);
+        }
+        return result;
+    }
+    std::size_t start = history_.size();
+    std::size_t used = 0;
+    for (std::size_t index = history_.size(); index > 0; --index) {
+        const auto &message = history_[index - 1];
+        const std::size_t estimate = message.dump().size() + 8;
+        if (start < history_.size() &&
+            used + estimate > settings_.context_char_budget) {
+            break;
+        }
+        used += estimate;
+        start = index - 1;
+    }
+    while (start < history_.size() &&
+           history_[start].value("role", "") == "tool") {
+        bool found = false;
+        std::size_t index = start;
+        while (index > 0) {
+            --index;
+            if (history_[index].value("role", "") == "assistant" &&
+                history_[index].contains("tool_calls")) {
+                start = index;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            start = 0;
+        }
+    }
+    truncated = start > 0;
+    for (std::size_t index = start; index < history_.size(); ++index) {
+        result.push_back(history_[index]);
+    }
+    return result;
+}
+
 std::string Agent::tool_create(std::string_view arguments) {
     if (!tool_store_) {
         return tool_store_error_.empty()
@@ -1492,7 +1537,16 @@ bool Agent::run_turn_impl(std::string_view wish) {
         nlohmann::json messages = nlohmann::json::array();
         messages.push_back({{"role", "system"},
                             {"content", settings_.system_prompt}});
-        for (const auto &message : history_) {
+        bool context_truncated = false;
+        const nlohmann::json context = context_history(context_truncated);
+        if (context_truncated) {
+            messages.push_back(
+                {{"role", "system"},
+                 {"content",
+                  "较早的消息已从当前模型上下文中省略以控制上下文长度；"
+                  "完整事件日志仍保存在本机会话存储中。"}});
+        }
+        for (const auto &message : context) {
             messages.push_back(message);
         }
         nlohmann::json request = {
