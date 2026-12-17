@@ -1523,6 +1523,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 九宫格 pointer 命中、选中宫位高亮与右侧宫位详情联动；
 - 历史 JSON 保存/读取、设置 JSON 暗色/分栏比例、损坏 JSON 安全回退；
 - List 固定行高命中辅助：首行/次行命中与越界 miss；
+- 历史收藏 round-trip（favorite 字段）、历史面板右键收藏与 List 命中；
 - 应用层通过公开 `Window::Callbacks::pointer` 调用 `hit_splitter` 和
   `splitter_drag_ratio`，不接入内部 Ui；
 - 本机虚拟 KWin 会话验证 KWin rc=0、app rc=0、`rendered 2 frame(s)`；

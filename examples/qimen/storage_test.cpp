@@ -13,6 +13,8 @@ int main() {
     qimen_app::HistoryEntry entry;
     entry.title = "test";
     entry.created_at = "2026-12-17 14:00:00";
+    entry.favorite = true;
+    entry.note = "note";
     entry.options.time = qimen::CivilTime{
         .year = 2026, .month = 9, .day = 23, .hour = 0, .minute = 6,
         .second = 0};
@@ -25,7 +27,8 @@ int main() {
     ok = ok && loaded.size() == 1 && loaded[0].title == "test" &&
          loaded[0].options.pan_type == qimen::PanType::Ke &&
          loaded[0].options.custom_ju == 3 &&
-         loaded[0].options.custom_ju_yinyang == "阴";
+         loaded[0].options.custom_ju_yinyang == "阴" &&
+         loaded[0].favorite && loaded[0].note == "note";
 
     const auto settings_path = directory / "settings.json";
     ok = ok &&

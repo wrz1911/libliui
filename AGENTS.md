@@ -1067,6 +1067,8 @@
   Document block/byte 位置与选择高亮（25% accent），DocumentTable cell
   row/column 命中，Splitter 拖动 ratio；应用仍持有输入/焦点/选择状态；
   ABI/头快照、安装 smoke、测试与文档更新。
+- 2026-12-17：奇门历史收藏：历史面板右键命中条目切换 favorite 并保存，
+  List check 图标显示；storage 测试覆盖 favorite round-trip。
 - 2026-12-17：奇门原生只读垂直切片：新增可选
   `LIBLIUI_BUILD_QIMEN_EXAMPLE` 示例，使用独立 libqimen/tyme、公开
   core/UI、Document/DocumentTable/Splitter；固定真实 ChartData，KWin

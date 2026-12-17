@@ -272,6 +272,22 @@ Rect history_list_rect(const Rect &panel) {
                 std::max(1.0f, panel.height - 86.0f)};
 }
 
+std::optional<std::size_t>
+history_hit_index(const AppState &state, const Rect &panel, float x, float y) {
+    const std::vector<libliui::ui::ListItem> items = history_items(state);
+    if (items.empty()) {
+        return std::nullopt;
+    }
+    const libliui::ui::ListDesc desc{.items = items};
+    const auto hit = libliui::ui::hit_list(desc, history_list_rect(panel), x, y);
+    if (!hit || !hit->hit || hit->index < 0 ||
+        hit->index >= int(items.size())) {
+        return std::nullopt;
+    }
+    return state.history.size() - 1 -
+           static_cast<std::size_t>(hit->index);
+}
+
 struct BoardGeometry {
     float origin_x = 0.0f;
     float origin_y = 0.0f;
@@ -583,7 +599,8 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
                   const AppState &state) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
-    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f, "历史记录",
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
+                           "历史记录（右键收藏）",
                            TextRole::heading, ThemeColor::accent);
     const std::vector<libliui::ui::ListItem> items = history_items(state);
     if (items.empty()) {
@@ -681,6 +698,21 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
     if (event.type == PointerEventType::press &&
+        event.button == PointerButton::right && state.show_history) {
+        const auto geometry =
+            libliui::ui::splitter_layout(state.splitter(), main);
+        if (geometry && contains(geometry->second, event.x, event.y)) {
+            const auto index = history_hit_index(
+                state, geometry->second, event.x, event.y);
+            if (index) {
+                qimen_app::HistoryEntry &entry = state.history[*index];
+                entry.favorite = !entry.favorite;
+                state.status = entry.favorite ? "已收藏历史" : "已取消收藏";
+                (void)qimen_app::save_history(state.history_path,
+                                              state.history);
+            }
+        }
+    } else if (event.type == PointerEventType::press &&
         event.button == PointerButton::left) {
         if (contains(time_prev_hour, event.x, event.y)) {
             if (shift_time(state.options.time, -1)) {
@@ -717,20 +749,10 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             if (geometry) {
                 if (state.show_history &&
                     contains(geometry->second, event.x, event.y)) {
-                    const std::vector<libliui::ui::ListItem> items =
-                        history_items(state);
-                    if (!items.empty()) {
-                        const libliui::ui::ListDesc desc{.items = items};
-                        const auto hit = libliui::ui::hit_list(
-                            desc, history_list_rect(geometry->second),
-                            event.x, event.y);
-                        if (hit && hit->hit && hit->index >= 0 &&
-                            hit->index < int(items.size())) {
-                            const std::size_t history_index =
-                                state.history.size() - 1 -
-                                static_cast<std::size_t>(hit->index);
-                            state.load_history_at(history_index);
-                        }
+                    const auto index = history_hit_index(
+                        state, geometry->second, event.x, event.y);
+                    if (index) {
+                        state.load_history_at(*index);
                     }
                 } else {
                     const auto palace = palace_at(
