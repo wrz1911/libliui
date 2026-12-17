@@ -77,6 +77,21 @@ target_compile_options(libliui_core_path_test PRIVATE
 add_test(NAME core.path COMMAND libliui_core_path_test)
 set_tests_properties(core.path PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_agency_atspi_test test_agency_atspi.cpp)
+add_executable(libliui_agency_atspi_fixture agency_atspi_fixture.cpp)
+target_link_libraries(libliui_agency_atspi_fixture PRIVATE
+    libliui_agency_atspi libliui_agency)
+target_compile_options(libliui_agency_atspi_fixture PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-keyword-macro)
+target_link_libraries(libliui_agency_atspi_test PRIVATE
+    libliui_agency_atspi libliui_agency)
+target_compile_options(libliui_agency_atspi_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME agency.atspi_api COMMAND libliui_agency_atspi_test)
+set_tests_properties(agency.atspi_api PROPERTIES TIMEOUT 20)
+
 add_executable(libliui_agency_world_test test_agency.cpp)
 target_link_libraries(libliui_agency_world_test PRIVATE libliui_agency_internal)
 target_include_directories(libliui_agency_world_test PRIVATE
@@ -147,6 +162,14 @@ add_test(NAME agency.abi_symbols
         -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_abi.txt
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
 set_tests_properties(agency.abi_symbols PROPERTIES TIMEOUT 10)
+add_test(NAME agency_atspi.abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_agency_atspi>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_atspi_abi.txt
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
+set_tests_properties(agency_atspi.abi_symbols PROPERTIES TIMEOUT 10)
+
 
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -171,6 +194,11 @@ if(Python3_Interpreter_FOUND)
             --surface agency
             --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_agency_abi_headers.txt)
     set_tests_properties(agency.abi_headers PROPERTIES TIMEOUT 20)
+    add_test(NAME agency.atspi
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_atspi.py
+            $<TARGET_FILE:libliui_agency_atspi_fixture>)
+    set_tests_properties(agency.atspi PROPERTIES TIMEOUT 30)
     add_test(NAME agency.stdio
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_stdio.py

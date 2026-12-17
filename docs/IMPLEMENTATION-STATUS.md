@@ -22,7 +22,9 @@
 - 已加入验证：`agency.c_abi`、`agency.stdio`、`agency.unix`、
   `agency.abi_symbols`、`agency.abi_headers`；`libliui_agency.pc` 和
   CMake 导出目标一并安装。
-- 仍未实现：AT-SPI 投影、render 帧、多客户端 UDS server、UI 事件循环集成；
+- AT-SPI 兼容投影已实现为可选库 `libliui_agency_atspi`；真实总线 + 客户端
+  集成测试 `agency.atspi` 覆盖节点树查询与 DoAction -> World action -> 节点更新；
+- 仍未实现：render 帧、多客户端 UDS server、UI 事件循环集成；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
   miter/round/bevel joins）经缓存式 CPU 掩码接入现有 GPU 图像管线；Canvas

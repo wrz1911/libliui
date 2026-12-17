@@ -75,7 +75,8 @@ def main() -> int:
         ):
             name, value = match.group(1), match.group(2)
             if name in {"LIBLIUI_API", "LIBLIUI_CALL", "LIBLIUI_UI_API",
-                        "LIBLIUI_AGENCY_API", "LIBLIUI_UI_CALENDAR_API",
+                        "LIBLIUI_AGENCY_API", "LIBLIUI_AGENCY_ATSPI_API",
+                        "LIBLIUI_UI_CALENDAR_API",
                         "LIBLIUI_IMAGE_API", "LIBLIUI_NET_API",
                         "LIBLIUI_ICONS_API", "LIBLIUI_MEDIA_CORE_API",
                         "LIBLIUI_MEDIA_AUDIO_DECODE_API",

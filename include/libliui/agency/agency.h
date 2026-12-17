@@ -118,6 +118,19 @@ libliui_agency_world_add_command(libliui_agency_world *world,
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_emit_event(libliui_agency_world *world, const char *type,
                                 const char *target, const char *changes_json);
+/*
+ * Host-side action invocation. The node and action are validated against the
+ * same World that sessions observe; this call does not require a Session and
+ * is intended for the host/AT projection, not as an agent authorization
+ * bypass. args_json may be NULL or empty for an empty object. When
+ * out_result_json is non-NULL it receives the handler's result object and must
+ * be released with libliui_agency_string_free.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_invoke_action(libliui_agency_world *world,
+                                   const char *node, const char *action,
+                                   const char *args_json,
+                                   char **out_result_json);
 
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_set_action_handler(libliui_agency_world *world,

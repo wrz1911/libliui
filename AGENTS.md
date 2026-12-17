@@ -2584,6 +2584,28 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Agency Core Round 18
+
+- AT-SPI 兼容投影：新增可选库 `libliui_agency_atspi`（`include/libliui/agency/
+  atspi.h`、`src/agency/atspi.cpp`），依赖现有 `libliui_agency` 与 `libliui_ui`
+  a11y bridge；`libliui_agency_world_invoke_action` 作为 host 侧 action 入口。
+- 实现：读取 World 快照 JSON（nlohmann）；World 节点使用稳定投影数字 id（根
+  窗口也非零，挂在合成应用根下）；角色/状态/文本/动作映射到 `libliui_ui_a11y_node`；
+  AT activation 请求由 adapter 选出 click/invoke/activate/toggle 或首个 World
+  action，调用 `world_invoke_action`；start 成功后自动 sync；Value/文本选区/滚动
+  请求目前清空不转发。`atspi_export.h`、version script、pc 文件和安装目标已加。
+- 测试：`agency.atspi_api`（World 快照同步、重复 sync、动作 API、无总线 start
+  失败清理）；`agency.atspi`（真实 AT-SPI 总线 + Python Atspi 客户端）验证
+  application→window→button 树、节点名/角色、DoAction 后 World handler 执行并
+  把按钮重命名为 Clicked；全量待跑。
+- 调研记录（2026-12-17）：
+  - [GTK AT-SPI context](https://chromium.googlesource.com/external/github.com/GNOME/gtk/+/refs/tags/upstream/4.2.0/gtk/a11y/gtkatspicontext.c#2)：AT-SPI 树几乎镜像控件树，D-Bus 对象通过 Parent/GetChildAtIndex 连接。
+  - [GTK AT-SPI root](https://chromium.googlesource.com/external/github.com/GNOME/gtk/+/refs/tags/upstream/4.2.0/gtk/a11y/gtkatspiroot.c#2)：应用先注册 Application/Accessible，再 Socket.Embed。
+  - [AT-SPI walkthrough](https://www.freedesktop.org/wiki/Accessibility/Walkthrough/?__goaway_challenge=meta-refresh&__goaway_id=245a08c195c0d5c79b42b9d15df7f70d#1)：屏幕阅读器通过 D-Bus 按 object path 请求 Text/Property/Action。
+  - 结论：适配层应镜像 World 且保留稳定投影 id；根路径是合成应用根，World 根窗口须作为其子节点；AT-SPI 无批量请求，复用现有 bridge 的 snapshot/cache 路径而不是逐节点桥。
+- 仍未做：Value/文本选区转发、AT 角色扩展、render 帧、多客户端 UDS、UI 事件循环；
+  Material、新 Image 对象、Text 字形缓存、Agent 端到端验收。
+
 ## 2026-12-17 Canvas Core Round 17
 
 - Layer blur filter：`libliui_core_layer_set_blur(layer, radius)` / C++

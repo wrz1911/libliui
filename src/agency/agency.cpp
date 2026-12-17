@@ -403,9 +403,9 @@ libliui_result libliui_agency_world_add_command(
 }
 
 libliui_result libliui_agency_world_emit_event(libliui_agency_world *world,
-                                                const char *type,
-                                                const char *target,
-                                                const char *changes_json) {
+                                               const char *type,
+                                               const char *target,
+                                               const char *changes_json) {
     if (world == nullptr || type == nullptr || type[0] == '\0') {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -419,6 +419,49 @@ libliui_result libliui_agency_world_emit_event(libliui_agency_world *world,
             return parse_result;
         }
         world->model.emit_event(type, or_empty(target), std::move(changes));
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_agency_world_invoke_action(libliui_agency_world *world,
+                                   const char *node, const char *action,
+                                   const char *args_json,
+                                   char **out_result_json) {
+    if (world == nullptr || node == nullptr || action == nullptr ||
+        node[0] == '\0' || action[0] == '\0') {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (out_result_json != nullptr) {
+        *out_result_json = nullptr;
+    }
+    try {
+        Json args;
+        std::string error;
+        const libliui_result parsed =
+            parse_object(args_json, args, error, "args");
+        if (parsed != LIBLIUI_RESULT_OK) {
+            world->fail(parsed, error);
+            return parsed;
+        }
+        Json result;
+        std::string model_error;
+        if (!world->model.invoke_action(node, action, args, result,
+                                        model_error)) {
+            world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT, model_error);
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (out_result_json != nullptr) {
+            const libliui_result allocated =
+                allocate_json(result, out_result_json, error);
+            if (allocated != LIBLIUI_RESULT_OK) {
+                world->fail(allocated, error);
+                return allocated;
+            }
+        }
         return LIBLIUI_RESULT_OK;
     } catch (const std::exception &exception) {
         world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());

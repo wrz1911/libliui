@@ -1,0 +1,6 @@
+libliui_agency_atspi_create
+libliui_agency_atspi_destroy
+libliui_agency_atspi_process
+libliui_agency_atspi_start
+libliui_agency_atspi_stop
+libliui_agency_atspi_sync

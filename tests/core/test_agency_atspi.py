@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Optional end-to-end AT-SPI projection test.
+
+The CTest environment does not necessarily have a session/accessibility bus,
+so the script derives the usual /run/user/<uid> addresses and skips cleanly
+when Atspi, GI, or the bus is unavailable.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def skip(reason: str) -> int:
+    print(f"SKIP: {reason}")
+    return 0
+
+
+def find_application(desktop, name: str):
+    for index in range(desktop.get_child_count()):
+        child = desktop.get_child_at_index(index)
+        if child is not None and (child.get_name() or "") == name:
+            return child
+    return None
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: test_agency_atspi.py FIXTURE", file=sys.stderr)
+        return 2
+    fixture = Path(sys.argv[1])
+    if not fixture.exists():
+        print(f"missing fixture: {fixture}", file=sys.stderr)
+        return 2
+
+    uid = os.getuid()
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{uid}"))
+    session_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    if not session_bus:
+        bus_socket = runtime / "bus"
+        if not bus_socket.exists():
+            return skip("no session bus")
+        session_bus = f"unix:path={bus_socket}"
+    if not (runtime / "at-spi" / "bus_0").exists():
+        return skip("no accessibility bus")
+
+    env = os.environ.copy()
+    env["XDG_RUNTIME_DIR"] = str(runtime)
+    env["DBUS_SESSION_BUS_ADDRESS"] = session_bus
+    # Atspi itself connects during import/init, so this client process needs the
+    # same session address as the child fixture.
+    os.environ["XDG_RUNTIME_DIR"] = str(runtime)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = session_bus
+
+    try:
+        import gi
+
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi
+    except Exception as error:
+        return skip(f"Atspi/GI unavailable: {error}")
+
+    name = f"libliui-atspi-fixture-{os.getpid()}"
+    process = subprocess.Popen(
+        [str(fixture), name],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+    try:
+        try:
+            Atspi.init()
+            desktop = Atspi.get_desktop(0)
+        except Exception as error:
+            return skip(f"AT-SPI desktop unavailable: {error}")
+
+        app = None
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                if process.returncode == 3:
+                    return skip("accessibility bus unavailable in fixture")
+                stderr = process.stderr.read() if process.stderr is not None else ""
+                print(f"fixture exited early ({process.returncode}): {stderr}",
+                      file=sys.stderr)
+                return 1
+            app = find_application(desktop, name)
+            if app is not None:
+                break
+            time.sleep(0.05)
+        if app is None:
+            print("AT-SPI application was not registered", file=sys.stderr)
+            return 1
+
+        window = app.get_child_at_index(0)
+        button = window.get_child_at_index(0) if window is not None else None
+        if (window is None or button is None or
+                window.get_name() != "Fixture Window" or
+                button.get_name() != "OK Button" or
+                button.get_role_name() != "button"):
+            print("unexpected AT-SPI tree", file=sys.stderr)
+            return 1
+
+        if not button.do_action(0):
+            print("AT-SPI DoAction was rejected", file=sys.stderr)
+            return 1
+
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                break
+            try:
+                if button.get_name() == "Clicked":
+                    return 0
+            except Exception:
+                break
+            time.sleep(0.05)
+        print("World action did not update the AT-SPI projection", file=sys.stderr)
+        return 1
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=1.0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

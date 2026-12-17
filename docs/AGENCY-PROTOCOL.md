@@ -16,9 +16,15 @@
 - 传输：`session_serve_stdio` 与单客户端 `session_serve_unix`；
 - 授权：`libliui_agency_grant`、`session_create_with_grant`；`session.hello`
   只能在 grant 允许的 Profile 内协商，方法按 capability 执行；
+- AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
+  atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到现有 AT-SPI bridge；
+  支持节点/角色/状态/文本/动作映射与 AT DoAction -> World action 回传；
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`（真实子进程）、
-  `agency.abi_symbols`、`agency.abi_headers`；
-- 仍未实现：AT-SPI 投影、render 帧、多客户端 UDS server、宿主 UI 事件循环集成。
+  `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`，以及真实总线
+  + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
+- 仍未实现：render 帧、多客户端 UDS server、宿主 UI 事件循环集成；
+- AT-SPI 投影当前 v0 限制：只映射现有 bridge 的角色/动作语义；激活请求路由到
+  World 的点击/toggle 类动作，文本选区/滚动与 Value 请求暂时清空不转发。
 
 公共 C ABI 通过 `libliui_agency_session_handle_json` 提供传输无关的 JSON-RPC
 入口；stdio/UDS 是当前的无头与本地开发传输。协议文档仍是 v0 约束，实现会按
@@ -315,7 +321,10 @@ v0 类型：`pointer`、`key`、`text`、`ime`、`touch`、`wheel`。原始输�
 - 由同一个 World 投影，不另造语义树。
 
 系统 AT 适配器是兼容投影，可以按部署选择开启或关闭；它不是 Agent 能力的前置
-条件，也不是底层世界之外的第二个真相。
+条件，也不是底层世界之外的第二个真相。当前兼容实现是可选库
+`libliui_agency_atspi`：它读取同一个 World 快照、使用固定数字投影 id，把根窗口
+放在合成应用根之下，并把 AT `DoAction` 路由回 World action handler；World
+字符串 id 仍是语义身份，数字 id 只属于该 AT 投影。
 
 ### Agent Profile
 

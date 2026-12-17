@@ -1,0 +1,46 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "libliui/agency/agency.h"
+#include "libliui/agency/atspi_export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct libliui_agency_atspi libliui_agency_atspi;
+
+typedef struct libliui_agency_atspi_desc {
+    uint32_t struct_size; /* sizeof(libliui_agency_atspi_desc) */
+    const char *application_name;
+} libliui_agency_atspi_desc;
+
+/*
+ * Optional AT-SPI compatibility projection of an Agency World. The adapter
+ * mirrors World nodes into the existing accessibility bridge (no second
+ * semantic tree) and routes AT activation requests back to World actions.
+ * The World must outlive the adapter. start() is optional and fails when no
+ * accessibility bus is available; sync() can be used before start(), and a
+ * successful start() also refreshes the projection once.
+ */
+LIBLIUI_AGENCY_ATSPI_API libliui_result
+libliui_agency_atspi_create(libliui_agency_world *world,
+                            const libliui_agency_atspi_desc *desc,
+                            libliui_agency_atspi **out_adapter);
+LIBLIUI_AGENCY_ATSPI_API void
+libliui_agency_atspi_destroy(libliui_agency_atspi *adapter);
+LIBLIUI_AGENCY_ATSPI_API libliui_result
+libliui_agency_atspi_start(libliui_agency_atspi *adapter);
+LIBLIUI_AGENCY_ATSPI_API void
+libliui_agency_atspi_stop(libliui_agency_atspi *adapter);
+/* Refreshes the bridge from a fresh World snapshot. */
+LIBLIUI_AGENCY_ATSPI_API libliui_result
+libliui_agency_atspi_sync(libliui_agency_atspi *adapter);
+/* Drains queued AT requests and invokes the corresponding World actions. */
+LIBLIUI_AGENCY_ATSPI_API void
+libliui_agency_atspi_process(libliui_agency_atspi *adapter);
+
+#ifdef __cplusplus
+}
+#endif

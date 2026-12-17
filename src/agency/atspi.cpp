@@ -1,0 +1,538 @@
+#include "libliui/agency/atspi.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <new>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "libliui/ui/accessibility.h"
+
+namespace {
+
+using Json = nlohmann::json;
+
+constexpr std::uint32_t known_flags =
+    LIBLIUI_UI_A11Y_FLAG_FOCUSED | LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE |
+    LIBLIUI_UI_A11Y_FLAG_DISABLED | LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+    LIBLIUI_UI_A11Y_FLAG_CHECKED | LIBLIUI_UI_A11Y_FLAG_SELECTED |
+    LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC | LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
+    LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE | LIBLIUI_UI_A11Y_FLAG_ACTIVE;
+
+std::uint32_t clamp_length(std::size_t size) {
+    return static_cast<std::uint32_t>(
+        std::min<std::size_t>(size,
+                              std::numeric_limits<std::uint32_t>::max()));
+}
+
+std::string string_field(const Json &object, const char *key) {
+    if (!object.is_object()) {
+        return {};
+    }
+    const auto iterator = object.find(key);
+    if (iterator == object.end() || !iterator->is_string()) {
+        return {};
+    }
+    return iterator->get<std::string>();
+}
+
+bool bool_field(const Json &object, const char *key) {
+    if (!object.is_object()) {
+        return false;
+    }
+    const auto iterator = object.find(key);
+    return iterator != object.end() && iterator->is_boolean() &&
+           iterator->get<bool>();
+}
+
+double number_field(const Json &object, const char *key, double fallback) {
+    if (!object.is_object()) {
+        return fallback;
+    }
+    const auto iterator = object.find(key);
+    if (iterator == object.end() || !iterator->is_number()) {
+        return fallback;
+    }
+    const double value = iterator->get<double>();
+    return std::isfinite(value) ? value : fallback;
+}
+
+std::uint32_t map_role(std::string_view role) {
+    if (role == "window") {
+        return LIBLIUI_UI_A11Y_ROLE_WINDOW;
+    }
+    if (role == "label") {
+        return LIBLIUI_UI_A11Y_ROLE_LABEL;
+    }
+    if (role == "button") {
+        return LIBLIUI_UI_A11Y_ROLE_BUTTON;
+    }
+    if (role == "link") {
+        return LIBLIUI_UI_A11Y_ROLE_LINK;
+    }
+    if (role == "toggle_button") {
+        return LIBLIUI_UI_A11Y_ROLE_TOGGLE_BUTTON;
+    }
+    if (role == "switch") {
+        return LIBLIUI_UI_A11Y_ROLE_SWITCH;
+    }
+    if (role == "check_box") {
+        return LIBLIUI_UI_A11Y_ROLE_CHECK_BOX;
+    }
+    if (role == "slider") {
+        return LIBLIUI_UI_A11Y_ROLE_SLIDER;
+    }
+    if (role == "text_field" || role == "entry") {
+        return LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD;
+    }
+    if (role == "text_area" || role == "text") {
+        return LIBLIUI_UI_A11Y_ROLE_TEXT_AREA;
+    }
+    if (role == "password_text" || role == "password") {
+        return LIBLIUI_UI_A11Y_ROLE_PASSWORD_TEXT;
+    }
+    if (role == "tab_list") {
+        return LIBLIUI_UI_A11Y_ROLE_PAGE_TAB_LIST;
+    }
+    if (role == "tab") {
+        return LIBLIUI_UI_A11Y_ROLE_PAGE_TAB;
+    }
+    if (role == "radio_button" || role == "radio") {
+        return LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON;
+    }
+    if (role == "group" || role == "grouping" || role == "generic") {
+        return LIBLIUI_UI_A11Y_ROLE_GROUPING;
+    }
+    if (role == "scroll_pane") {
+        return LIBLIUI_UI_A11Y_ROLE_SCROLL_PANE;
+    }
+    if (role == "menu") {
+        return LIBLIUI_UI_A11Y_ROLE_MENU;
+    }
+    if (role == "menu_item") {
+        return LIBLIUI_UI_A11Y_ROLE_MENU_ITEM;
+    }
+    if (role == "dialog") {
+        return LIBLIUI_UI_A11Y_ROLE_DIALOG;
+    }
+    return LIBLIUI_UI_A11Y_ROLE_GENERIC;
+}
+
+struct NodeData {
+    std::uint64_t id = 0;
+    std::uint64_t parent = 0;
+    std::uint32_t role = LIBLIUI_UI_A11Y_ROLE_GENERIC;
+    std::string name;
+    std::string value;
+    std::string description;
+    libliui_rect rect{};
+    std::uint32_t flags = 0;
+    std::uint32_t caret = 0;
+    std::uint32_t anchor = 0;
+    std::vector<std::string> actions;
+};
+
+std::vector<std::string> actions_field(const Json &object) {
+    std::vector<std::string> actions;
+    if (!object.is_object()) {
+        return actions;
+    }
+    const auto iterator = object.find("actions");
+    if (iterator == object.end() || !iterator->is_array()) {
+        return actions;
+    }
+    for (const Json &action : *iterator) {
+        if (action.is_string()) {
+            actions.push_back(action.get<std::string>());
+        }
+    }
+    return actions;
+}
+
+std::vector<Json> snapshot_nodes(const Json &snapshot) {
+    std::vector<Json> nodes;
+    if (!snapshot.is_object()) {
+        return nodes;
+    }
+    const auto iterator = snapshot.find("nodes");
+    if (iterator == snapshot.end() || !iterator->is_array()) {
+        return nodes;
+    }
+    nodes.reserve(iterator->size());
+    for (const Json &node : *iterator) {
+        if (node.is_object()) {
+            nodes.push_back(node);
+        }
+    }
+    return nodes;
+}
+
+std::string root_node_id(const std::vector<Json> &nodes) {
+    for (const Json &node : nodes) {
+        if (string_field(node, "parent").empty()) {
+            return string_field(node, "id");
+        }
+    }
+    return {};
+}
+
+std::uint64_t clamp_u32(std::uint64_t value) {
+    return std::min<std::uint64_t>(
+        value, std::numeric_limits<std::uint32_t>::max());
+}
+
+std::string choose_action(const std::vector<std::string> &actions) {
+    static constexpr std::string_view preferred[] = {"click", "invoke",
+                                                      "activate", "toggle"};
+    for (const std::string_view candidate : preferred) {
+        if (std::ranges::find(actions, std::string(candidate)) !=
+            actions.end()) {
+            return std::string(candidate);
+        }
+    }
+    return actions.empty() ? std::string() : actions.front();
+}
+
+} // namespace
+
+struct libliui_agency_atspi {
+    libliui_agency_world *world = nullptr;
+    libliui_ui_a11y *bridge = nullptr;
+    std::string root_id;
+    std::uint64_t next_id = 1;
+    std::unordered_map<std::string, std::uint64_t> ids;
+    std::unordered_map<std::uint64_t, std::string> reverse_ids;
+    std::unordered_map<std::uint64_t, std::vector<std::string>> actions;
+};
+
+namespace {
+
+void LIBLIUI_CALL noop_value(void *, std::uint64_t, double) {}
+
+void LIBLIUI_CALL noop_text_selection(void *, std::uint64_t, std::uint32_t,
+                                      std::uint32_t) {}
+
+void LIBLIUI_CALL noop_text_scroll(void *, std::uint64_t, std::uint32_t,
+                                   std::uint32_t, std::uint32_t, std::uint32_t,
+                                   std::int32_t, std::int32_t) {}
+
+void LIBLIUI_CALL activate_node(void *userdata, std::uint64_t id) {
+    auto *adapter = static_cast<libliui_agency_atspi *>(userdata);
+    if (adapter == nullptr || adapter->world == nullptr) {
+        return;
+    }
+    const auto node = adapter->reverse_ids.find(id);
+    const auto actions = adapter->actions.find(id);
+    if (node == adapter->reverse_ids.end() ||
+        actions == adapter->actions.end() || actions->second.empty()) {
+        return;
+    }
+    const std::string action = choose_action(actions->second);
+    if (action.empty()) {
+        return;
+    }
+    (void)libliui_agency_world_invoke_action(adapter->world, node->second.c_str(),
+                                              action.c_str(), "{}", nullptr);
+}
+
+libliui_result sync_impl(libliui_agency_atspi *adapter) {
+    char *snapshot_text = nullptr;
+    const libliui_result snapshot_result =
+        libliui_agency_world_snapshot_json(adapter->world, &snapshot_text);
+    if (snapshot_result != LIBLIUI_RESULT_OK) {
+        return snapshot_result;
+    }
+    struct FreeText {
+        char *text = nullptr;
+        ~FreeText() {
+            if (text != nullptr) {
+                libliui_agency_string_free(text);
+            }
+        }
+    } free_text{snapshot_text};
+
+    Json snapshot;
+    try {
+        snapshot = Json::parse(snapshot_text);
+    } catch (...) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const std::vector<Json> nodes = snapshot_nodes(snapshot);
+    const std::string root = root_node_id(nodes);
+    if (root.empty()) {
+        adapter->root_id.clear();
+        adapter->ids.clear();
+        adapter->reverse_ids.clear();
+        adapter->actions.clear();
+        adapter->next_id = 1;
+        return libliui_ui_a11y_update(adapter->bridge, nullptr, 0);
+    }
+
+    if (adapter->root_id != root) {
+        adapter->root_id = root;
+        adapter->ids.clear();
+        adapter->reverse_ids.clear();
+        adapter->actions.clear();
+        adapter->next_id = 1;
+    }
+
+    std::vector<std::string> node_ids;
+    node_ids.reserve(nodes.size());
+    for (const Json &node : nodes) {
+        std::string id = string_field(node, "id");
+        if (id.empty()) {
+            continue;
+        }
+        node_ids.push_back(std::move(id));
+    }
+    if (!adapter->ids.contains(root)) {
+        const std::uint64_t numeric = adapter->next_id++;
+        adapter->ids[root] = numeric;
+        adapter->reverse_ids[numeric] = root;
+    }
+    for (const std::string &id : node_ids) {
+        if (!adapter->ids.contains(id)) {
+            const std::uint64_t numeric = adapter->next_id++;
+            adapter->ids[id] = numeric;
+            adapter->reverse_ids[numeric] = id;
+        }
+    }
+
+    std::vector<NodeData> data;
+    data.reserve(nodes.size());
+    std::unordered_map<std::uint64_t, std::vector<std::string>> next_actions;
+    for (const Json &node : nodes) {
+        const std::string id = string_field(node, "id");
+        if (id.empty()) {
+            continue;
+        }
+        const auto numeric = adapter->ids.find(id);
+        if (numeric == adapter->ids.end()) {
+            continue;
+        }
+        NodeData out;
+        out.id = numeric->second;
+        out.parent = 0;
+        const std::string parent = string_field(node, "parent");
+        if (!parent.empty()) {
+            const auto parent_id = adapter->ids.find(parent);
+            if (parent_id != adapter->ids.end()) {
+                out.parent = parent_id->second;
+            }
+        }
+        out.role = static_cast<std::uint32_t>(map_role(
+            string_field(node, "role")));
+        out.name = string_field(node, "name");
+        out.value = string_field(node, "value");
+        out.description = string_field(node, "description");
+        const auto bounds = node.find("bounds");
+        if (bounds != node.end() && bounds->is_array() &&
+            bounds->size() == 4) {
+            out.rect.x = (*bounds)[0].is_number() ? (*bounds)[0].get<float>()
+                                                  : 0.0f;
+            out.rect.y = (*bounds)[1].is_number() ? (*bounds)[1].get<float>()
+                                                  : 0.0f;
+            out.rect.width =
+                (*bounds)[2].is_number() ? (*bounds)[2].get<float>() : 0.0f;
+            out.rect.height =
+                (*bounds)[3].is_number() ? (*bounds)[3].get<float>() : 0.0f;
+            if (!std::isfinite(out.rect.x) || !std::isfinite(out.rect.y) ||
+                !std::isfinite(out.rect.width) ||
+                !std::isfinite(out.rect.height)) {
+                out.rect = {};
+            }
+        }
+        const Json state =
+            node.contains("state") && node["state"].is_object()
+                ? node["state"]
+                : Json::object();
+        if (bool_field(state, "focused")) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_FOCUSED |
+                         LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE;
+        }
+        if (bool_field(state, "disabled")) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_DISABLED;
+        }
+        if (bool_field(state, "focusable")) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_FOCUSABLE;
+        }
+        if (bool_field(state, "checked")) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_CHECKED;
+        }
+        if (bool_field(state, "selected")) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_SELECTED;
+        }
+        const auto text = node.find("text");
+        if (text != node.end() && text->is_object()) {
+            out.flags |= LIBLIUI_UI_A11Y_FLAG_HAS_TEXT;
+            if (bool_field(*text, "editable")) {
+                out.flags |= LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE;
+            }
+            const Json &caret_json = *text;
+            out.caret = static_cast<std::uint32_t>(
+                clamp_u32(static_cast<std::uint64_t>(
+                    number_field(caret_json, "caret", 0.0))));
+            out.anchor = static_cast<std::uint32_t>(
+                clamp_u32(static_cast<std::uint64_t>(
+                    number_field(caret_json, "anchor", 0.0))));
+        }
+        out.flags &= known_flags;
+        out.actions = actions_field(node);
+        next_actions[out.id] = out.actions;
+        data.push_back(std::move(out));
+    }
+
+    std::vector<libliui_ui_a11y_node> public_nodes;
+    public_nodes.reserve(data.size());
+    for (const NodeData &node : data) {
+        libliui_ui_a11y_node out{};
+        out.struct_size = sizeof(out);
+        out.id = node.id;
+        out.parent = node.parent;
+        out.role = node.role;
+        out.name = node.name.empty() ? nullptr : node.name.c_str();
+        out.name_length = clamp_length(node.name.size());
+        out.value = node.value.empty() ? nullptr : node.value.c_str();
+        out.value_length = clamp_length(node.value.size());
+        out.description =
+            node.description.empty() ? nullptr : node.description.c_str();
+        out.description_length = clamp_length(node.description.size());
+        out.rect = node.rect;
+        out.flags = node.flags;
+        out.text_caret = node.caret;
+        out.text_anchor = node.anchor;
+        public_nodes.push_back(out);
+    }
+    const libliui_result update = libliui_ui_a11y_update(
+        adapter->bridge, public_nodes.data(),
+        static_cast<std::uint32_t>(public_nodes.size()));
+    if (update == LIBLIUI_RESULT_OK) {
+        adapter->actions = std::move(next_actions);
+    }
+    return update;
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_agency_atspi_create(libliui_agency_world *world,
+                            const libliui_agency_atspi_desc *desc,
+                            libliui_agency_atspi **out_adapter) {
+    if (out_adapter == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_adapter = nullptr;
+    if (world == nullptr ||
+        (desc != nullptr && desc->struct_size < sizeof(*desc))) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        libliui_ui_a11y_desc bridge_desc{};
+        bridge_desc.struct_size = sizeof(bridge_desc);
+        const char *name = desc != nullptr ? desc->application_name : nullptr;
+        bridge_desc.application_name = name;
+        bridge_desc.application_name_length =
+            name == nullptr
+                ? 0u
+                : static_cast<std::uint32_t>(
+                      std::char_traits<char>::length(name));
+        libliui_ui_a11y *bridge = nullptr;
+        const libliui_result bridge_result =
+            libliui_ui_a11y_create(&bridge_desc, &bridge);
+        if (bridge_result != LIBLIUI_RESULT_OK) {
+            return bridge_result;
+        }
+        std::unique_ptr<libliui_ui_a11y, decltype(&libliui_ui_a11y_destroy)>
+            bridge_guard{bridge, &libliui_ui_a11y_destroy};
+        auto adapter = std::make_unique<libliui_agency_atspi>();
+        adapter->world = world;
+        adapter->bridge = bridge_guard.get();
+        *out_adapter = adapter.release();
+        bridge_guard.release();
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void libliui_agency_atspi_destroy(libliui_agency_atspi *adapter) {
+    if (adapter == nullptr) {
+        return;
+    }
+    if (adapter->bridge != nullptr) {
+        libliui_ui_a11y_stop(adapter->bridge);
+        libliui_ui_a11y_destroy(adapter->bridge);
+    }
+    delete adapter;
+}
+
+extern "C" libliui_result
+libliui_agency_atspi_start(libliui_agency_atspi *adapter) {
+    if (adapter == nullptr || adapter->bridge == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui_result start = libliui_ui_a11y_start(adapter->bridge);
+    if (start != LIBLIUI_RESULT_OK) {
+        return start;
+    }
+    try {
+        const libliui_result sync = sync_impl(adapter);
+        if (sync != LIBLIUI_RESULT_OK) {
+            libliui_ui_a11y_stop(adapter->bridge);
+            return sync;
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        libliui_ui_a11y_stop(adapter->bridge);
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        libliui_ui_a11y_stop(adapter->bridge);
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void libliui_agency_atspi_stop(libliui_agency_atspi *adapter) {
+    if (adapter != nullptr && adapter->bridge != nullptr) {
+        libliui_ui_a11y_stop(adapter->bridge);
+    }
+}
+
+extern "C" libliui_result
+libliui_agency_atspi_sync(libliui_agency_atspi *adapter) {
+    if (adapter == nullptr || adapter->world == nullptr ||
+        adapter->bridge == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        return sync_impl(adapter);
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_agency_atspi_process(libliui_agency_atspi *adapter) {
+    if (adapter == nullptr || adapter->bridge == nullptr) {
+        return;
+    }
+    libliui_ui_a11y_take_value_requests(adapter->bridge, noop_value, nullptr);
+    libliui_ui_a11y_take_text_selection_requests(adapter->bridge,
+                                                 noop_text_selection, nullptr);
+    libliui_ui_a11y_take_text_scroll_requests(adapter->bridge, noop_text_scroll,
+                                              nullptr);
+    libliui_ui_a11y_take_activation_requests(adapter->bridge, activate_node,
+                                             adapter);
+}
