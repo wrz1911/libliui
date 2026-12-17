@@ -90,6 +90,17 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-19 UI 文本动作与 preview 输入（新目标 Round 20）
+
+- UI bridge 新增 `LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL`：文本角色保留
+  set_text，未设置 flag 时行为不变；奇门启用，year 节点 actions 变为 ["set_text"]。
+- UI preview text_input 回调将 commit/preedit/delete 写入 FrameInput，input
+  handler 支持 text/ime，render_frame 末尾 consumed；真实 Agent focus + inject
+  " typed" 后 value 读回。
+- 文档、决策 B-400、UI Agency ABI 头快照已更新；dev 60/60，Qimen 3/3，UI
+  preview/Qimen 手工验收通过。
+- 未做：奇门 focus 与选区真实实现；输入 API 结果；设备丢失重建。
+
 ## 2026-12-17 Server 运行期授权钩子（新目标 Round 19）
 
 - `libliui_agency_server_desc` 追加 `authorize`/`authorize_userdata`；accept 在

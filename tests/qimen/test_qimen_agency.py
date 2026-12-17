@@ -116,7 +116,7 @@ def main() -> int:
                 ),
                 None,
             )
-            if year is None or "set_text" not in (year.get("actions") or []):
+            if year is None or year.get("actions") != ["set_text"]:
                 print(f"Qimen year text field missing: {year}", file=sys.stderr)
                 return 1
             agent.call(

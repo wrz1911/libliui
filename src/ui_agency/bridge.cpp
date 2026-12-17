@@ -200,7 +200,8 @@ namespace {
 
     std::vector<std::string> actions_for(std::uint64_t id,
                                          std::uint32_t role,
-                                         bool focusable, bool focus_actions) {
+                                         bool focusable, bool focus_actions,
+                                         bool text_selection_scroll) {
         if (id == 0) {
             return {};
         }
@@ -228,8 +229,10 @@ namespace {
             case LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD:
             case LIBLIUI_UI_A11Y_ROLE_TEXT_AREA:
             case LIBLIUI_UI_A11Y_ROLE_PASSWORD_TEXT:
-                actions.push_back("set_text_selection");
-                actions.push_back("scroll");
+                if (text_selection_scroll) {
+                    actions.push_back("set_text_selection");
+                    actions.push_back("scroll");
+                }
                 actions.push_back("set_text");
                 break;
             default:
@@ -246,6 +249,7 @@ struct libliui_ui_agency {
     std::set<std::string> mirrored;
     std::unordered_map<std::string, ActionBinding> actions;
     bool focus_actions = false;
+    bool text_selection_scroll = true;
 };
 
 extern "C" libliui_result
@@ -276,7 +280,8 @@ libliui_ui_agency_create(libliui_agency_world *world,
                 sizeof(desc->flags)) {
         flags = desc->flags;
     }
-    if ((flags & ~LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS) != 0u) {
+    if ((flags & ~(LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS |
+                   LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL)) != 0u) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     try {
@@ -285,6 +290,8 @@ libliui_ui_agency_create(libliui_agency_world *world,
         bridge->prefix = std::move(prefix);
         bridge->focus_actions =
             (flags & LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS) != 0u;
+        bridge->text_selection_scroll =
+            (flags & LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL) == 0u;
         *out_bridge = bridge.release();
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
@@ -359,7 +366,7 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             out.actions = actions_for(
                 node.id, node.role,
                 (node.flags & LIBLIUI_UI_A11Y_FLAG_FOCUSABLE) != 0u,
-                bridge->focus_actions);
+                bridge->focus_actions, bridge->text_selection_scroll);
             if (!out.actions.empty()) {
                 next_actions[out.key] =
                     ActionBinding{node.id, out.actions};

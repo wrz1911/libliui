@@ -135,6 +135,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 - Notepad 注册 World 命令 `document.new` / `document.save`，`describe` 可发现，
   `command` 可执行；Notepad grant 含 `command` 与 `time` 能力。
+- UI bridge 新增 `LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL`：文本角色
+  仍声明 `set_text`，但不声明宿主未实现的 `set_text_selection`/`scroll`；奇门
+  使用该 flag；UI preview 的 text_input 回调已接入，可经 `input.inject` 的
+  text/ime 输入文本；
 - Notepad/UI preview 支持 World `input.inject`（Notepad 键盘/文本，UI preview
   指针），奇门通过公共 `libliui_core_window_inject_*` 支持 pointer/key/text/ime；
   三者 grant 均含 `input`（Notepad 还含 `command`/`time`）。

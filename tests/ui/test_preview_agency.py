@@ -256,6 +256,30 @@ def main() -> int:
                       f"{replaced_text}", file=sys.stderr)
                 return 1
 
+            agent.call(
+                "act", {"node": text_area["id"], "action": "focus"}
+            )
+            agent.call(
+                "input.inject",
+                {"event": {"type": "text", "commit": " typed"}},
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == text_area["id"]
+                    and (node.get("value") or "").endswith(" typed")
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            typed_text = next(
+                node for node in nodes if node.get("id") == text_area["id"]
+            )
+            if not (typed_text.get("value") or "").endswith(" typed"):
+                print(f"injected text did not edit preview: {typed_text}",
+                      file=sys.stderr)
+                return 1
+
             # World time drives the Ui clock through the 16ms host poll.
             pause_response = agent.call(
                 "time.control", {"action": "pause"}

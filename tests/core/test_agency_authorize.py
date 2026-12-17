@@ -70,11 +70,15 @@ def main() -> int:
         try:
             sock = connect_with_retry(denied_path, time.monotonic() + 5)
             try:
-                sock.sendall(hello_bytes())
                 try:
-                    response = sock.recv(1)
-                except ConnectionResetError:
+                    sock.sendall(hello_bytes())
+                except (BrokenPipeError, ConnectionResetError):
                     response = b""
+                else:
+                    try:
+                        response = sock.recv(1)
+                    except ConnectionResetError:
+                        response = b""
             finally:
                 sock.close()
         finally:

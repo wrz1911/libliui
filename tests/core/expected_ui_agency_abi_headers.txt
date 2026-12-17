@@ -6,6 +6,7 @@ headers:
 header libliui/ui_agency/bridge.h
   enum libliui_ui_agency_desc_flag underlying=unsigned int size=4 align=4
     LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS = 1
+    LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL = 2
   struct libliui_ui_agency incomplete
   struct libliui_ui_agency_desc size=24 align=8
     field struct_size : uint32_t @byte=0

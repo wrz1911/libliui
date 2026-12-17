@@ -268,6 +268,19 @@ libliui_result LIBLIUI_CALL preview_input(
             runtime->window->inject_key(key);
             return LIBLIUI_RESULT_OK;
         }
+        if (type == "text" || type == "ime") {
+            wl::TextInputEvent text{};
+            const std::string fallback =
+                type == "text" ? event.value("text", std::string())
+                               : std::string();
+            text.commit = event.value("commit", fallback);
+            text.preedit = event.value("preedit", std::string());
+            text.preedit_cursor = event.value("preedit_cursor", -1);
+            text.delete_before = event.value("delete_before", 0u);
+            text.delete_after = event.value("delete_after", 0u);
+            runtime->window->inject_text_input(text);
+            return LIBLIUI_RESULT_OK;
+        }
         return LIBLIUI_RESULT_UNSUPPORTED;
     } catch (...) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -535,7 +548,17 @@ int main(int argc, char **argv) {
                     }
                 },
             .focus = [&](bool) {},
-            .text_input = [&](const wl::TextInputEvent &) {},
+            .text_input = [&](const wl::TextInputEvent &event) {
+                input.delete_before += event.delete_before;
+                input.delete_after += event.delete_after;
+                input.commit += event.commit;
+                input.preedit.emplace(event.preedit);
+                input.preedit_cursor = event.preedit_cursor;
+                dirty = true;
+                if (window && schedule_render) {
+                    schedule_render();
+                }
+            },
             .touch =
                 [&](const wl::TouchEvent &event) {
                     wl::TouchEvent local = event;
@@ -645,6 +668,7 @@ int main(int argc, char **argv) {
                 }
             }
 
+            input.consumed();
             const std::array<float, 4> clear{0.0f, 0.0f, 0.0f, 1.0f};
             renderer.draw(*target, painter.prims(), clear, [&] {
                 window->prepare_present();

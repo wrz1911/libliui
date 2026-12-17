@@ -5388,6 +5388,8 @@ int main(int argc, char **argv) {
             bridge_desc.struct_size =
                 static_cast<std::uint32_t>(sizeof(bridge_desc));
             bridge_desc.id_prefix = "qimen";
+            bridge_desc.flags =
+                LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL;
             libliui_ui_agency_create(runtime->world, &bridge_desc,
                                      &runtime->bridge);
         }
