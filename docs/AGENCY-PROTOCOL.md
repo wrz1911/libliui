@@ -97,9 +97,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   时删除 socket 路径；`stop()` 可跨线程唤醒阻塞的 `serve()`；
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
-  `libliui_ui_agency_dispatch_action` 回到 `Ui::request_activate`；CTest
-  `ui_agency.notepad` 用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察到
-  对话框（无 Wayland 时该测试 SKIP）；
+  `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /
+  `request_text_selection` / `request_text_scroll`；CTest `ui_agency.notepad`
+  用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察对话框，以及设置
+  text_area 选区（无 Wayland 时该测试 SKIP）；
 - `libliui_agency_server_poll(server, timeout_ms)`：宿主事件循环入口；单次
   非阻塞/短超时 poll 步进（`timeout_ms >= 0`），handler 在调用线程执行，因此
   UI 宿主可在帧首用 timeout=0 调用并保持 UI 线程亲和性；`serve()` 与
@@ -396,10 +397,18 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
 - 同步 role、name、description、value、rect、focus/focus_visible、disabled、
   focusable、checked、selected、active、text/caret/anchor、numeric、help_text；
 - 镜像现有 UI 无障碍桥的一动作规则：button/link/radio/page_tab/menu_item →
-  `click`，toggle_button/check_box/switch → `toggle`；id 0 节点不暴露动作；
+  `click`，toggle_button/check_box/switch → `toggle`；slider → `set_value`；
+  text_field/text_area/password_text → `set_text_selection`、`scroll`；id 0
+  节点不暴露动作；
 - `libliui_ui_agency_dispatch_action(bridge, node_id, action, callback, userdata)`
   供宿主 World action handler 调用，将动作解析回原 UI 节点 id；非镜像节点或
   动作返回 `UNSUPPORTED`，宿主可继续自己的分发。适配层不安装 action handler；
+- `libliui_ui_agency_dispatch_action_args(...)` 增加参数透传回调，args 约定：
+  `set_value` → `{"value": number}`（节点 numeric min..max）；
+  `set_text_selection` → `{"caret": uint, "anchor": uint}`（UTF-8 byte offset）；
+  `scroll` → `{"start": uint, "end": uint, "type": 0..6, "to_point": bool,
+  "x": number, "y": number}`；桥只校验 node/action 镜像存在性，由宿主解析并
+  应用到 UI；
 - 适配层不拥有 World，保留 World 中其他节点；使用线程与 World 相同。
 - 现有的内部 `Ui::accessibility()` 树可以通过内部转换辅助
   `export_public_accessibility()` 转成公共节点快照后同步；公开 ABI 仍以

@@ -1,5 +1,6 @@
 #include "libliui/ui_agency/bridge.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -154,7 +155,7 @@ namespace {
         double numeric_min = 0.0;
         double numeric_max = 1.0;
         double numeric_increment = 0.01;
-        std::string action;
+        std::vector<std::string> actions;
     };
 
     std::uint32_t public_flags(std::uint32_t flags) noexcept {
@@ -194,12 +195,13 @@ namespace {
 
     struct ActionBinding {
         std::uint64_t ui_id = 0;
-        std::string action;
+        std::vector<std::string> actions;
     };
 
-    const char *action_for(std::uint64_t id, std::uint32_t role) {
+    std::vector<std::string> actions_for(std::uint64_t id,
+                                         std::uint32_t role) {
         if (id == 0) {
-            return nullptr;
+            return {};
         }
         switch (role) {
             case LIBLIUI_UI_A11Y_ROLE_BUTTON:
@@ -207,13 +209,19 @@ namespace {
             case LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON:
             case LIBLIUI_UI_A11Y_ROLE_PAGE_TAB:
             case LIBLIUI_UI_A11Y_ROLE_MENU_ITEM:
-                return "click";
+                return {"click"};
             case LIBLIUI_UI_A11Y_ROLE_TOGGLE_BUTTON:
             case LIBLIUI_UI_A11Y_ROLE_CHECK_BOX:
             case LIBLIUI_UI_A11Y_ROLE_SWITCH:
-                return "toggle";
+                return {"toggle"};
+            case LIBLIUI_UI_A11Y_ROLE_SLIDER:
+                return {"set_value"};
+            case LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD:
+            case LIBLIUI_UI_A11Y_ROLE_TEXT_AREA:
+            case LIBLIUI_UI_A11Y_ROLE_PASSWORD_TEXT:
+                return {"set_text_selection", "scroll"};
             default:
-                return nullptr;
+                return {};
         }
     }
 
@@ -320,10 +328,10 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             out.numeric_min = node.numeric_min;
             out.numeric_max = node.numeric_max;
             out.numeric_increment = node.numeric_increment;
-            if (const char *action = action_for(node.id, node.role);
-                action != nullptr) {
-                out.action = action;
-                next_actions[out.key] = ActionBinding{node.id, out.action};
+            out.actions = actions_for(node.id, node.role);
+            if (!out.actions.empty()) {
+                next_actions[out.key] =
+                    ActionBinding{node.id, out.actions};
             }
             next.insert(out.key);
             mapped.push_back(std::move(out));
@@ -352,10 +360,15 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             desc.numeric_min = node.numeric_min;
             desc.numeric_max = node.numeric_max;
             desc.numeric_increment = node.numeric_increment;
-            const char *actions[1] = {node.action.c_str()};
-            if (!node.action.empty()) {
-                desc.actions = actions;
-                desc.action_count = 1;
+            std::vector<const char *> action_ptrs;
+            action_ptrs.reserve(node.actions.size());
+            for (const std::string &action : node.actions) {
+                action_ptrs.push_back(action.c_str());
+            }
+            if (!action_ptrs.empty()) {
+                desc.actions = action_ptrs.data();
+                desc.action_count =
+                    static_cast<std::uint32_t>(action_ptrs.size());
             }
             const libliui_result result =
                 libliui_agency_world_set_node(bridge->world, &desc);
@@ -390,11 +403,36 @@ libliui_ui_agency_dispatch_action(libliui_ui_agency *bridge,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     const auto found = bridge->actions.find(node_id);
-    if (found == bridge->actions.end() || found->second.action != action) {
+    if (found == bridge->actions.end() ||
+        std::find(found->second.actions.begin(), found->second.actions.end(),
+                  action) == found->second.actions.end()) {
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
     try {
         return callback(userdata, found->second.ui_id, action);
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_ui_agency_dispatch_action_args(
+    libliui_ui_agency *bridge, const char *node_id, const char *action,
+    const char *args_json, libliui_ui_agency_action_args_fn callback,
+    void *userdata) {
+    if (bridge == nullptr || node_id == nullptr || node_id[0] == '\0' ||
+        action == nullptr || action[0] == '\0' || callback == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto found = bridge->actions.find(node_id);
+    if (found == bridge->actions.end() ||
+        std::find(found->second.actions.begin(), found->second.actions.end(),
+                  action) == found->second.actions.end()) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    try {
+        return callback(userdata, found->second.ui_id, action,
+                        args_json != nullptr ? args_json : "{}");
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }

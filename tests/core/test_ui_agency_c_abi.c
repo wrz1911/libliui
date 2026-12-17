@@ -57,6 +57,24 @@ static libliui_result LIBLIUI_CALL on_ui_action(void *userdata,
     return LIBLIUI_RESULT_OK;
 }
 
+typedef struct ActionArgsRoute {
+    int calls;
+    uint64_t ui_id;
+    char action[32];
+    char args[96];
+} ActionArgsRoute;
+
+static libliui_result LIBLIUI_CALL on_ui_action_args(
+    void *userdata, uint64_t ui_id, const char *action,
+    const char *args_json) {
+    ActionArgsRoute *route = (ActionArgsRoute *)userdata;
+    route->calls += 1;
+    route->ui_id = ui_id;
+    snprintf(route->action, sizeof(route->action), "%s", action);
+    snprintf(route->args, sizeof(route->args), "%s", args_json);
+    return LIBLIUI_RESULT_OK;
+}
+
 static libliui_result LIBLIUI_CALL on_world_action(
     void *userdata, const char *node, const char *action,
     const char *args_json) {
@@ -100,7 +118,7 @@ int main(void) {
         return 1;
     }
 
-    libliui_ui_a11y_node nodes[6] = {0};
+    libliui_ui_a11y_node nodes[7] = {0};
     nodes[0] = make_node(1, 0, LIBLIUI_UI_A11Y_ROLE_WINDOW, "Demo Window");
     nodes[0].flags = LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
                      LIBLIUI_UI_A11Y_FLAG_ACTIVE;
@@ -128,8 +146,15 @@ int main(void) {
     nodes[5] = make_node(4, 1, LIBLIUI_UI_A11Y_ROLE_CHECK_BOX, "Enable");
     nodes[5].flags = LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
                      LIBLIUI_UI_A11Y_FLAG_CHECKED;
+    nodes[6] = make_node(5, 1, LIBLIUI_UI_A11Y_ROLE_TEXT_AREA, "Editor");
+    nodes[6].value = "text";
+    nodes[6].value_length = (uint32_t)strlen(nodes[6].value);
+    nodes[6].flags = LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
+                     LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE;
+    nodes[6].text_caret = 1;
+    nodes[6].text_anchor = 0;
 
-    CHECK(libliui_ui_agency_sync(bridge, nodes, 6) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_ui_agency_sync(bridge, nodes, 7) == LIBLIUI_RESULT_OK);
     char *snapshot = world_snapshot(world);
     CHECK(snapshot != NULL);
     if (snapshot != NULL) {
@@ -147,6 +172,8 @@ int main(void) {
         CHECK(count_occurrences(snapshot, "\"id\":\"testui:a:") == 2);
         CHECK(strstr(snapshot, "\"actions\":[\"click\"]") != NULL);
         CHECK(strstr(snapshot, "\"actions\":[\"toggle\"]") != NULL);
+        CHECK(strstr(snapshot, "\"actions\":[\"set_value\"]") != NULL);
+        CHECK(strstr(snapshot, "\"actions\":[\"set_text_selection\",\"scroll\"]") != NULL);
         libliui_agency_string_free(snapshot);
         snapshot = NULL;
     }
@@ -205,6 +232,29 @@ int main(void) {
     CHECK(libliui_ui_agency_dispatch_action(
               bridge, "testui:p:2", "toggle", on_ui_action, &route) ==
           LIBLIUI_RESULT_UNSUPPORTED);
+    ActionArgsRoute args_route = {0};
+    CHECK(libliui_ui_agency_dispatch_action_args(
+              bridge, "testui:p:3", "set_value", "{\"value\":25}",
+              on_ui_action_args, &args_route) == LIBLIUI_RESULT_OK);
+    CHECK(args_route.calls == 1 && args_route.ui_id == 3 &&
+          strcmp(args_route.action, "set_value") == 0 &&
+          strcmp(args_route.args, "{\"value\":25}") == 0);
+    CHECK(libliui_ui_agency_dispatch_action_args(
+              bridge, "testui:p:5", "set_text_selection",
+              "{\"caret\":2,\"anchor\":0}", on_ui_action_args,
+              &args_route) == LIBLIUI_RESULT_OK);
+    CHECK(args_route.calls == 2 && args_route.ui_id == 5 &&
+          strcmp(args_route.action, "set_text_selection") == 0);
+    CHECK(libliui_ui_agency_dispatch_action_args(
+              bridge, "testui:p:3", "set_text_selection", NULL,
+              on_ui_action_args, &args_route) ==
+          LIBLIUI_RESULT_UNSUPPORTED);
+    CHECK(libliui_ui_agency_dispatch_action_args(
+              bridge, "testui:p:2", "click", NULL, on_ui_action_args,
+              &args_route) == LIBLIUI_RESULT_OK);
+    CHECK(args_route.calls == 3 && args_route.ui_id == 2 &&
+          strcmp(args_route.action, "click") == 0 &&
+          strcmp(args_route.args, "{}") == 0);
     CHECK(libliui_ui_agency_dispatch_action(
               bridge, "testui:p:3", "click", on_ui_action, &route) ==
           LIBLIUI_RESULT_UNSUPPORTED);
@@ -216,7 +266,7 @@ int main(void) {
     }
 
     const uint64_t stable_seq = libliui_agency_world_seq(world);
-    CHECK(libliui_ui_agency_sync(bridge, nodes, 6) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_ui_agency_sync(bridge, nodes, 7) == LIBLIUI_RESULT_OK);
     CHECK(libliui_agency_world_seq(world) == stable_seq);
 
     CHECK(libliui_ui_agency_sync(bridge, nodes, 0) == LIBLIUI_RESULT_OK);

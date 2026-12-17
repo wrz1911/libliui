@@ -112,6 +112,34 @@ def main() -> int:
                 ),
                 time.monotonic() + 5,
             )
+            text_area = next(
+                (node for node in nodes if node.get("role") == "text_area"),
+                None,
+            )
+            if text_area is None or text_area.get("actions") != [
+                "set_text_selection",
+                "scroll",
+            ]:
+                print(f"text area actions missing: {text_area}", file=sys.stderr)
+                return 1
+            agent.call(
+                "act",
+                {
+                    "node": text_area["id"],
+                    "action": "set_text_selection",
+                    "args": {"caret": 2, "anchor": 0},
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "text_area"
+                    and node.get("text", {}).get("caret") == 2
+                    and node.get("text", {}).get("anchor") == 0
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
             help_node = next(
                 node
                 for node in nodes

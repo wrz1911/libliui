@@ -46,6 +46,20 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 UI 文本/数值动作写回（Round 47）
+
+- `libliui_ui_agency` 动作表从单动作改为 vector：slider -> set_value；
+  text_field/text_area/password_text -> set_text_selection、scroll；button 等
+  仍 click/toggle；匿名 id 0 节点无动作。
+- 新 C ABI `libliui_ui_agency_dispatch_action_args`（参数保留回调）：桥只验证
+  node/action 镜像并透传 args_json；新增 `libliui_ui_agency_action_args_fn`。
+  args 约定写入 bridge.h 与 AGENCY-PROTOCOL。
+- Notepad action handler 改为 args 版本：click/toggle -> request_activate；
+  set_text_selection -> request_text_selection；scroll -> request_text_scroll。
+- 测试：C ABI 断言 set_value/text actions 与 args 透传；Notepad 外部 Agent
+  验收增加 text_area 选区（caret 0 -> 2）；全量 dev 53/53。
+- 文档、决策 B-363、ui_agency ABI 快照更新。
+
 ## 2026-12-17 Notepad 接入 Agency World（Round 46）
 
 - Notepad 新增 `--agency SOCKET`：创建 live World（应用名 `libliui Notepad`）、

@@ -58,10 +58,10 @@ typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_fn)(
 
 /*
  * Routes a World action back to the mirrored UI node. The mirror exposes the
- * same one-shot interaction as the existing UI accessibility bridge:
- * button/link/radio/page-tab/menu-item -> "click", and
- * toggle-button/check-box/switch -> "toggle"; nodes without a UI id or with
- * other roles expose no action.
+ * same one-shot interactions as the UI accessibility bridge plus value/text
+ * actions: slider -> set_value, text_field/text_area/password_text ->
+ * set_text_selection and scroll; nodes without a UI id or with other roles
+ * expose no action.
  *
  * A host World action handler should call this first and return its result;
  * LIBLIUI_RESULT_UNSUPPORTED means the node/action is not a mirrored UI
@@ -74,6 +74,26 @@ libliui_ui_agency_dispatch_action(libliui_ui_agency *bridge,
                                   const char *action,
                                   libliui_ui_agency_action_fn callback,
                                   void *userdata);
+
+typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_args_fn)(
+    void *userdata, uint64_t ui_id, const char *action,
+    const char *args_json);
+
+/*
+ * Argument-preserving variant of dispatch_action for slider/text actions.
+ * The bridge validates only that the node/action pair is mirrored; args_json
+ * is passed through unchanged (null is treated as "{}"). Conventional args:
+ *   set_value: {"value": number} in the node's numeric min..max;
+ *   set_text_selection: {"caret": uint, "anchor": uint} UTF-8 byte offsets;
+ *   scroll: {"start": uint, "end": uint, "type": 0..6, "to_point": bool,
+ *            "x": number, "y": number} (type uses TextScrollType values).
+ * The host callback owns parsing and applies the request to its UI.
+ */
+LIBLIUI_UI_AGENCY_API libliui_result
+libliui_ui_agency_dispatch_action_args(
+    libliui_ui_agency *bridge, const char *node_id, const char *action,
+    const char *args_json, libliui_ui_agency_action_args_fn callback,
+    void *userdata);
 
 #ifdef __cplusplus
 }

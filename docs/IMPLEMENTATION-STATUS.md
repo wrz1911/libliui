@@ -37,8 +37,9 @@
 - UI→World 无障碍适配已实现为可选库 `libliui_ui_agency`（`include/libliui/
   ui_agency/bridge.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
   节点，处理匿名节点稳定 key、parent、a11y 字段、重复同步无事件与消失节点
-  清理；镜像 UI 现有 click/toggle 动作，`dispatch_action` 供宿主 action handler
-  路由回 UI id（不安装 handler）；
+  清理；镜像 UI 现有 click/toggle 动作与 slider `set_value`、text
+  `set_text_selection`/`scroll`，`dispatch_action` / `dispatch_action_args` 供
+  宿主 action handler 路由回 UI id（不安装 handler）；
 - 内部 `Ui::accessibility()` 节点可用 `export_public_accessibility()`
   （UI internal）转换为公共快照；真实 Ui 控件→World→动作回写测试
   `ui_agency.ui_bridge` 已覆盖，并进一步验证 Agent Session 通过
@@ -69,8 +70,9 @@
   “真实窗口帧捕获 → 宿主 provider → Agency render.snapshot → 同一 base64 帧”；
   CTest `acceptance.agency_render`；
 - 真实宿主：Notepad `--agency SOCKET` 每帧同步 `Ui` 无障碍树到 World，并在
-  UI 线程以 `server_poll(0)` 驱动 Agency；外部 Agent 可观察并点击菜单/按钮，
-  CTest `ui_agency.notepad` 验证“帮助”→“关于 Notepad”对话框；无 Wayland 时 SKIP；
+  UI 线程以 `server_poll(0)` 驱动 Agency；外部 Agent 可观察并点击菜单/按钮、
+  设置文本选区；CTest `ui_agency.notepad` 验证“帮助”→“关于 Notepad”对话框与
+  text_area caret 更新；无 Wayland 时 SKIP；
 - 仍未实现：内置 PNG/BGRA 编码与离屏挂接、UI preview 等更多宿主接入 `server_poll`；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且

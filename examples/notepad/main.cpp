@@ -17,6 +17,8 @@
 
 #include <sys/epoll.h>
 
+#include <nlohmann/json.hpp>
+
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "a11y/atspi_bridge.hpp"
@@ -98,15 +100,71 @@ struct NotepadAgencyRuntime {
     }
 };
 
-libliui_result LIBLIUI_CALL notepad_ui_action(void *userdata,
-                                               std::uint64_t ui_id,
-                                               const char *action) {
-    (void)action;
+libliui_result LIBLIUI_CALL notepad_ui_action_args(
+    void *userdata, std::uint64_t ui_id, const char *action,
+    const char *args_json) {
     auto *runtime = static_cast<NotepadAgencyRuntime *>(userdata);
-    if (runtime == nullptr || runtime->ui == nullptr) {
+    if (runtime == nullptr || runtime->ui == nullptr || action == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
-    runtime->ui->request_activate(static_cast<Id>(ui_id));
+    const std::string_view action_name(action);
+    if (action_name == "click" || action_name == "toggle") {
+        runtime->ui->request_activate(static_cast<Id>(ui_id));
+    } else if (action_name == "set_text_selection") {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+            if (!args.is_object() || !args.contains("caret") ||
+                !args.contains("anchor") ||
+                !args["caret"].is_number_integer() ||
+                !args["anchor"].is_number_integer()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const auto caret = args["caret"].get<std::int64_t>();
+            const auto anchor = args["anchor"].get<std::int64_t>();
+            if (caret < 0 || anchor < 0) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            runtime->ui->request_text_selection(
+                static_cast<Id>(ui_id), static_cast<std::size_t>(caret),
+                static_cast<std::size_t>(anchor));
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    } else if (action_name == "scroll") {
+        try {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json : "{}");
+            if (!args.is_object() || !args.contains("start") ||
+                !args.contains("end") || !args["start"].is_number_integer() ||
+                !args["end"].is_number_integer()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const auto start = args["start"].get<std::int64_t>();
+            const auto end = args["end"].get<std::int64_t>();
+            std::int64_t type = 6;
+            if (args.contains("type")) {
+                if (!args["type"].is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                type = args["type"].get<std::int64_t>();
+            }
+            if (start < 0 || end < 0 || type < 0 || type > 6) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const bool to_point = args.value("to_point", false);
+            const float x = args.value("x", 0.0);
+            const float y = args.value("y", 0.0);
+            runtime->ui->request_text_scroll(
+                static_cast<Id>(ui_id), static_cast<std::size_t>(start),
+                static_cast<std::size_t>(end), to_point,
+                static_cast<libliui::ui::TextScrollType>(type), x, y);
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    } else {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
     if (runtime->schedule_render != nullptr &&
         *runtime->schedule_render) {
         (*runtime->schedule_render)();
@@ -118,13 +176,13 @@ libliui_result LIBLIUI_CALL notepad_world_action(void *userdata,
                                                   const char *node,
                                                   const char *action,
                                                   const char *args_json) {
-    (void)args_json;
     auto *runtime = static_cast<NotepadAgencyRuntime *>(userdata);
     if (runtime == nullptr || runtime->bridge == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
-    return libliui_ui_agency_dispatch_action(
-        runtime->bridge, node, action, notepad_ui_action, runtime);
+    return libliui_ui_agency_dispatch_action_args(
+        runtime->bridge, node, action, args_json, notepad_ui_action_args,
+        runtime);
 }
 
 bool read_file(const std::string &path, std::string &text, std::string &error) {
