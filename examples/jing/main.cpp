@@ -135,6 +135,10 @@ constexpr std::array<std::string_view, 4> kReasoningEfforts{
     "none", "low", "high", "max"};
 constexpr std::array<std::string_view, 4> kReasoningLabels{
     "关闭", "低", "高", "最大"};
+constexpr std::array<std::string_view, 3> kPermissionKeys{
+    "read_only", "workspace_write", "full_access"};
+constexpr std::array<std::string_view, 3> kPermissionLabels{
+    "可查看", "工作区内修改", "完全权限"};
 
 Rect model_settings_button_rect() {
     const Rect panel = input_panel_rect();
@@ -145,6 +149,15 @@ Rect model_settings_button_rect() {
                 200.0f, composer_toolbar_height};
 }
 
+Rect permission_settings_button_rect() {
+    const Rect model = model_settings_button_rect();
+    const Rect panel = input_panel_rect();
+    return Rect{model.x - 8.0f - 130.0f,
+                panel.y + composer_height - 12.0f -
+                    composer_toolbar_height,
+                130.0f, composer_toolbar_height};
+}
+
 Rect model_menu_rect() {
     const Rect panel = input_panel_rect();
     const Rect button = model_settings_button_rect();
@@ -152,6 +165,22 @@ Rect model_menu_rect() {
     const float x = std::clamp(
         button.x - 30.0f, panel.x, panel.x + panel.width - width);
     return Rect{x, panel.y - 294.0f, width, 286.0f};
+}
+
+Rect permission_menu_rect() {
+    const Rect panel = input_panel_rect();
+    const Rect button = permission_settings_button_rect();
+    const float width = 300.0f;
+    const float height = 168.0f;
+    const float x = std::clamp(
+        button.x - 30.0f, panel.x, panel.x + panel.width - width);
+    return Rect{x, panel.y - height - 8.0f, width, height};
+}
+
+Rect permission_menu_row_rect(int index) {
+    const Rect menu = permission_menu_rect();
+    return Rect{menu.x + 8.0f, menu.y + 36.0f + index * 40.0f,
+                menu.width - 16.0f, 36.0f};
 }
 
 Rect model_menu_model_row_rect(int index) {
@@ -772,6 +801,7 @@ public:
     std::shared_ptr<jing::DeepSeekAccount> account;
     std::string default_model = "deepseek-flash";
     std::string default_reasoning_effort = "high";
+    std::string default_permission_mode = "workspace_write";
     std::string status;
     unsigned frame_count = 0;
 
@@ -788,6 +818,13 @@ public:
                 : session_store->reasoning_effort_setting();
         agent->set_model(model);
         agent->set_reasoning_effort(effort);
+        const std::string mode_key =
+            session_store->permission_mode_setting().empty()
+                ? default_permission_mode
+                : session_store->permission_mode_setting();
+        agent->set_permission_mode(
+            jing::parse_permission_mode(mode_key).value_or(
+                jing::PermissionMode::workspace_write));
     }
 
     void notify_account_changed() {
@@ -864,6 +901,7 @@ public:
         (void)agent->set_history(nlohmann::json::array());
         apply_session_settings();
         model_menu_open_ = false;
+        permission_menu_open_ = false;
         input_.clear();
         preedit_.clear();
         approval_command_.reset();
@@ -896,6 +934,7 @@ public:
         (void)agent->set_history(session_store->agent_history());
         apply_session_settings();
         model_menu_open_ = false;
+        permission_menu_open_ = false;
         clear_published_messages();
         input_.clear();
         preedit_.clear();
@@ -1141,6 +1180,7 @@ public:
         input_.clear();
         preedit_.clear();
         model_menu_open_ = false;
+        permission_menu_open_ = false;
         busy_ = true;
         status = "景正在思考…";
         append_entry(Entry::Channel::conversation, Entry::Kind::user,
@@ -1286,6 +1326,35 @@ public:
         request_frame();
     }
 
+    void select_permission_mode(jing::PermissionMode mode) {
+        if (busy_ || !agent || !session_store) {
+            return;
+        }
+        const std::string key(jing::permission_mode_key(mode));
+        if (!session_store->set_model_settings(agent->model(),
+                                               agent->reasoning_effort()) ||
+            !session_store->set_permission_mode(key)) {
+            status = "无法保存权限设置";
+            request_frame();
+            return;
+        }
+        agent->set_permission_mode(mode);
+        permission_menu_open_ = false;
+        status = "权限已切换为 " + permission_label(mode);
+        request_frame();
+    }
+
+    std::string permission_label(jing::PermissionMode mode) const {
+        const std::string_view key = jing::permission_mode_key(mode);
+        for (std::size_t index = 0;
+             index < kPermissionKeys.size(); ++index) {
+            if (kPermissionKeys[index] == key) {
+                return std::string(kPermissionLabels[index]);
+            }
+        }
+        return std::string(key);
+    }
+
     std::string reasoning_label(std::string_view effort) const {
         for (std::size_t index = 0;
              index < kReasoningEfforts.size(); ++index) {
@@ -1337,6 +1406,31 @@ public:
                 std::string(kReasoningLabels[index]) + " (" +
                     std::string(kReasoningEfforts[index]) + ")",
                 TextRole::body,
+                selected ? ThemeColor::accent : ThemeColor::text);
+        }
+    }
+
+    void draw_permission_menu(libliui::ui::Canvas &canvas) {
+        const Rect menu = permission_menu_rect();
+        (void)canvas.fill(menu, 12.0f, ThemeColor::elevated);
+        (void)canvas.stroke(menu, 12.0f, 1.0f, ThemeColor::border);
+        (void)canvas.draw_text(menu.x + 14.0f, menu.y + 25.0f, "权限",
+                               TextRole::label, ThemeColor::text_dim);
+        const jing::PermissionMode current =
+            agent ? agent->permission_mode()
+                  : jing::PermissionMode::workspace_write;
+        for (std::size_t index = 0; index < kPermissionKeys.size();
+             ++index) {
+            const Rect row =
+                permission_menu_row_rect(static_cast<int>(index));
+            const bool selected =
+                kPermissionKeys[index] == jing::permission_mode_key(current);
+            if (selected) {
+                (void)canvas.fill(row, 8.0f, ThemeColor::surface);
+            }
+            (void)canvas.draw_text(
+                row.x + 10.0f, row.y + 24.0f,
+                std::string(kPermissionLabels[index]), TextRole::body,
                 selected ? ThemeColor::accent : ThemeColor::text);
         }
     }
@@ -1442,6 +1536,33 @@ public:
             }
             return;
         }
+        if (permission_menu_open_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                bool selected = false;
+                for (std::size_t index = 0;
+                     index < kPermissionKeys.size(); ++index) {
+                    if (contains(
+                            permission_menu_row_rect(
+                                static_cast<int>(index)),
+                            event.x, event.y)) {
+                        const auto mode =
+                            jing::parse_permission_mode(
+                                kPermissionKeys[index]);
+                        if (mode) {
+                            select_permission_mode(*mode);
+                        }
+                        selected = true;
+                        break;
+                    }
+                }
+                if (!selected) {
+                    permission_menu_open_ = false;
+                    request_frame();
+                }
+            }
+            return;
+        }
         if (model_menu_open_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
@@ -1505,6 +1626,7 @@ public:
         if (contains(sidebar_settings_rect(), event.x, event.y)) {
             account_panel_open_ = true;
             model_menu_open_ = false;
+            permission_menu_open_ = false;
             request_frame();
             return;
         }
@@ -1541,9 +1663,19 @@ public:
             send_wish();
             return;
         }
+        if (contains(permission_settings_button_rect(), event.x,
+                     event.y)) {
+            if (!busy_) {
+                permission_menu_open_ = !permission_menu_open_;
+                model_menu_open_ = false;
+                request_frame();
+            }
+            return;
+        }
         if (contains(model_settings_button_rect(), event.x, event.y)) {
             if (!busy_) {
                 model_menu_open_ = !model_menu_open_;
+                permission_menu_open_ = false;
                 request_frame();
             }
             return;
@@ -1577,6 +1709,11 @@ public:
         }
         if (model_menu_open_ && event.keysym == XKB_KEY_Escape) {
             model_menu_open_ = false;
+            request_frame();
+            return;
+        }
+        if (permission_menu_open_ && event.keysym == XKB_KEY_Escape) {
+            permission_menu_open_ = false;
             request_frame();
             return;
         }
@@ -1816,6 +1953,18 @@ public:
                   : default_reasoning_effort;
         const std::string model_button_label =
             model_name + " · " + reasoning_label(effort_name);
+        const std::string permission_button_label = permission_label(
+            agent ? agent->permission_mode()
+                  : jing::PermissionMode::workspace_write);
+        libliui::ui::ButtonDesc permission_button;
+        permission_button.label = permission_button_label;
+        permission_button.kind = libliui::ui::ButtonKind::secondary;
+        permission_button.state =
+            busy_ ? libliui::ui::ButtonState::disabled
+                  : libliui::ui::ButtonState::none;
+        permission_button.height = composer_toolbar_height;
+        (void)libliui::ui::draw_button(
+            canvas, permission_settings_button_rect(), permission_button);
         model_button.label = model_button_label;
         model_button.kind = libliui::ui::ButtonKind::secondary;
         model_button.state = busy_ ? libliui::ui::ButtonState::disabled
@@ -1831,10 +1980,20 @@ public:
                          : libliui::ui::ButtonState::none;
         send.height = composer_toolbar_height;
         (void)libliui::ui::draw_button(canvas, send_button_rect(), send);
+        const jing::PermissionMode footer_mode =
+            agent ? agent->permission_mode()
+                  : jing::PermissionMode::workspace_write;
+        const std::string approval_hint =
+            footer_mode == jing::PermissionMode::full_access
+                ? "完全权限 · 不再弹审批"
+                : (footer_mode == jing::PermissionMode::read_only
+                       ? "可查看 · 只读"
+                       : "工作区内修改 · shell 仍需审批");
         const std::string footer =
-            session_store && session_store->has_older_entries()
-                ? "PageUp 加载更早 · Enter 发送 · 工具调用由你确认"
-                : "Enter 发送 · 工具调用由你确认";
+            (session_store && session_store->has_older_entries()
+                 ? "PageUp 加载更早 · "
+                 : std::string{}) +
+            "Enter 发送 · " + approval_hint;
         (void)canvas.draw_text(panel.x + 4.0f,
                                panel.y + panel.height + 18.0f, footer,
                                TextRole::caption, ThemeColor::text_dim);
@@ -1912,7 +2071,11 @@ public:
                 "Enter 允许执行 · Esc 拒绝", TextRole::caption,
                 ThemeColor::text_dim);
         }
-        if (model_menu_open_ && !account_panel_open_) {
+        if (permission_menu_open_ && !account_panel_open_) {
+            draw_permission_menu(canvas);
+        }
+        if (model_menu_open_ && !account_panel_open_ &&
+            !permission_menu_open_) {
             draw_model_menu(canvas);
         }
         if (account_panel_open_) {
@@ -2568,6 +2731,7 @@ private:
     std::mutex account_state_mutex_;
     std::string account_error_;
     bool model_menu_open_ = false;
+    bool permission_menu_open_ = false;
     bool account_panel_open_ = false;
 
     libliui_agency_host *host_ = nullptr;
@@ -2702,6 +2866,14 @@ int main(int argc, char **argv) {
     }
     settings.system_prompt = build_system_prompt(environment);
     settings.tools_dir = session_root() + "/tools";
+    {
+        std::error_code workspace_error;
+        const auto cwd =
+            std::filesystem::current_path(workspace_error);
+        if (!workspace_error) {
+            settings.workspace_root = cwd;
+        }
+    }
 
     auto application =
         libliui::core::Application::create(
@@ -2735,6 +2907,8 @@ int main(int argc, char **argv) {
     app.account = jing::DeepSeekAccount::open(session_root());
     app.default_model = settings.model;
     app.default_reasoning_effort = settings.reasoning_effort;
+    app.default_permission_mode =
+        std::string(jing::permission_mode_key(settings.permission_mode));
     settings.search_sessions =
         [&app](std::string_view query, std::string_view session_id,
                std::size_t limit) -> std::string {
@@ -3012,7 +3186,7 @@ int main(int argc, char **argv) {
     (void)window->set_app_id("libliui-jing");
     (void)window->set_decoration_mode(
         libliui::core::DecorationMode::server_side);
-    (void)window->set_min_size(900u, 560u);
+    (void)window->set_min_size(1024u, 600u);
     if (fullscreen_requested) {
         (void)window->set_fullscreen(true);
     }

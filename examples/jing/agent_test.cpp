@@ -1049,5 +1049,171 @@ int main() {
               "process observation sequence completed");
     }
 
+    {
+        const std::filesystem::path base =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-permission-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code permission_error;
+        std::filesystem::remove_all(base, permission_error);
+        const std::filesystem::path workspace = base / "workspace";
+        std::filesystem::create_directories(workspace, permission_error);
+        const std::filesystem::path inside = workspace / "inside.txt";
+        const std::filesystem::path outside = base / "outside.txt";
+        {
+            std::ofstream file(inside);
+            file << "read-only-test";
+        }
+
+        int read_only_calls = 0;
+        int read_only_approvals = 0;
+        auto read_only_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++read_only_calls;
+            const std::string observation = tool_content(request);
+            if (read_only_calls == 1) {
+                nlohmann::json arguments;
+                arguments["path"] = inside.string();
+                return assistant_tool_response(
+                    "perm-read-open", "fs_open", arguments);
+            }
+            if (read_only_calls == 2) {
+                check(observation.find("\"handle\":\"file-1\"") !=
+                          std::string::npos,
+                      "read-only fs_open still allows reads");
+                nlohmann::json arguments;
+                arguments["path"] = inside.string();
+                arguments["write"] = true;
+                arguments["create"] = true;
+                return assistant_tool_response(
+                    "perm-read-write", "fs_open", arguments);
+            }
+            if (read_only_calls == 3) {
+                check(observation.find("可查看") != std::string::npos,
+                      "read-only denies file mutation");
+                nlohmann::json arguments;
+                arguments["command"] = "true";
+                return assistant_tool_response(
+                    "perm-read-shell", "shell", arguments);
+            }
+            check(observation.find("可查看") != std::string::npos,
+                  "read-only denies shell execution");
+            return assistant_text_response("只读权限检查完成。");
+        };
+        jing::AgentSettings read_only_settings = settings;
+        read_only_settings.permission_mode =
+            jing::PermissionMode::read_only;
+        read_only_settings.workspace_root = workspace;
+        jing::Agent read_only_agent(
+            read_only_settings, read_only_model,
+            [&](std::string_view) {
+                ++read_only_approvals;
+                return true;
+            },
+            [](const jing::AgentEvent &) {});
+        check(read_only_agent.run_turn("检查只读权限"),
+              "read-only permission turn completes");
+        check(read_only_calls == 4 &&
+                  read_only_approvals == 0,
+              "read-only never prompts for approval");
+
+        int workspace_calls = 0;
+        std::vector<std::string> workspace_approvals;
+        auto workspace_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++workspace_calls;
+            const std::string observation = tool_content(request);
+            if (workspace_calls == 1) {
+                nlohmann::json arguments;
+                arguments["path"] = inside.string();
+                arguments["write"] = true;
+                arguments["create"] = true;
+                return assistant_tool_response(
+                    "perm-work-inside", "fs_open", arguments);
+            }
+            if (workspace_calls == 2) {
+                check(observation.find("\"handle\":\"file-1\"") !=
+                          std::string::npos,
+                      "workspace file writes are auto-approved");
+                nlohmann::json arguments;
+                arguments["path"] = outside.string();
+                arguments["write"] = true;
+                arguments["create"] = true;
+                return assistant_tool_response(
+                    "perm-work-outside", "fs_open", arguments);
+            }
+            if (workspace_calls == 3) {
+                check(observation.find("\"handle\":\"file-2\"") !=
+                          std::string::npos,
+                      "outside workspace writes succeed after approval");
+                nlohmann::json arguments;
+                arguments["command"] = "true";
+                return assistant_tool_response(
+                    "perm-work-shell", "shell", arguments);
+            }
+            return assistant_text_response("工作区权限检查完成。");
+        };
+        jing::AgentSettings workspace_settings = settings;
+        workspace_settings.permission_mode =
+            jing::PermissionMode::workspace_write;
+        workspace_settings.workspace_root = workspace;
+        jing::Agent workspace_agent(
+            workspace_settings, workspace_model,
+            [&](std::string_view action) {
+                workspace_approvals.emplace_back(action);
+                return true;
+            },
+            [](const jing::AgentEvent &) {});
+        check(workspace_agent.run_turn("检查工作区权限"),
+              "workspace-write permission turn completes");
+        check(workspace_calls == 4 &&
+                  workspace_approvals.size() == 2,
+              "workspace mode only prompts outside writes and shell");
+
+        int full_calls = 0;
+        int full_approvals = 0;
+        auto full_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++full_calls;
+            const std::string observation = tool_content(request);
+            if (full_calls == 1) {
+                nlohmann::json arguments;
+                arguments["path"] = outside.string();
+                arguments["write"] = true;
+                arguments["create"] = true;
+                return assistant_tool_response(
+                    "perm-full-open", "fs_open", arguments);
+            }
+            if (full_calls == 2) {
+                check(observation.find("\"handle\":\"file-1\"") !=
+                          std::string::npos,
+                      "full access writes files without approval");
+                nlohmann::json arguments;
+                arguments["command"] = "true";
+                return assistant_tool_response(
+                    "perm-full-shell", "shell", arguments);
+            }
+            check(observation.find("exit_code") != std::string::npos,
+                  "full access shells out without approval");
+            return assistant_text_response("完全权限检查完成。");
+        };
+        jing::AgentSettings full_settings = settings;
+        full_settings.permission_mode =
+            jing::PermissionMode::full_access;
+        full_settings.workspace_root = workspace;
+        jing::Agent full_agent(
+            full_settings, full_model,
+            [&](std::string_view) {
+                ++full_approvals;
+                return true;
+            },
+            [](const jing::AgentEvent &) {});
+        check(full_agent.run_turn("检查完全权限"),
+              "full-access permission turn completes");
+        check(full_calls == 3 && full_approvals == 0,
+              "full access never opens approval prompts");
+        std::filesystem::remove_all(base, permission_error);
+    }
+
     return failures == 0 ? 0 : 1;
 }

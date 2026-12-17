@@ -1289,6 +1289,39 @@ Agent::~Agent() {
     cleanup_watches();
 }
 
+bool Agent::within_workspace(std::string_view path) const {
+    if (settings_.workspace_root.empty() || path.empty()) {
+        return false;
+    }
+    std::error_code error;
+    const auto root = std::filesystem::weakly_canonical(
+        settings_.workspace_root, error);
+    if (error) {
+        return false;
+    }
+    std::filesystem::path target(path);
+    if (target.is_relative()) {
+        const auto cwd = std::filesystem::current_path(error);
+        if (error) {
+            return false;
+        }
+        target = cwd / target;
+    }
+    const auto resolved =
+        std::filesystem::weakly_canonical(target, error);
+    if (error) {
+        return false;
+    }
+    auto root_it = root.begin();
+    auto target_it = resolved.begin();
+    for (; root_it != root.end(); ++root_it, ++target_it) {
+        if (target_it == resolved.end() || *root_it != *target_it) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void Agent::emit(AgentEventKind kind, std::string title,
                  std::string text) const {
     if (!event_) {
@@ -1423,7 +1456,11 @@ std::string Agent::run_shell(std::string_view arguments) {
         tty_cols = static_cast<int>(
             parsed["cols"].get<std::int64_t>());
     }
-    if (approval_ && !approval_(command)) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能执行 shell 命令。";
+    }
+    if (settings_.permission_mode == PermissionMode::workspace_write &&
+        approval_ && !approval_(command)) {
         return "用户拒绝执行此命令。";
     }
     if (cancelled_.load()) {
@@ -1909,8 +1946,19 @@ std::string Agent::fs_open(std::string_view arguments) {
     action += options.write ? " [write]" : "";
     action += options.create ? " [create]" : "";
     action += options.truncate ? " [truncate]" : "";
-    if (approval_ && !approval_(action)) {
-        return "用户拒绝打开该文件。";
+    const bool mutating =
+        options.write || options.create || options.truncate;
+    if (mutating) {
+        if (settings_.permission_mode == PermissionMode::read_only) {
+            return "当前权限为“可查看”，不能修改文件。";
+        }
+        if (settings_.permission_mode ==
+                PermissionMode::workspace_write &&
+            !within_workspace(path)) {
+            if (!approval_ || !approval_(action)) {
+                return "工作区外修改需要审批，当前未获允许。";
+            }
+        }
     }
     if (cancelled_.load()) {
         return "操作已取消。";
@@ -1989,6 +2037,9 @@ std::string Agent::fs_read(std::string_view arguments) {
 }
 
 std::string Agent::fs_write(std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能修改文件。";
+    }
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(arguments);
@@ -2041,6 +2092,9 @@ std::string Agent::fs_write(std::string_view arguments) {
 }
 
 std::string Agent::fs_truncate(std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能修改文件。";
+    }
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(arguments);
@@ -2663,6 +2717,9 @@ nlohmann::json Agent::context_history(bool &truncated) const {
 }
 
 std::string Agent::tool_create(std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能创建或修改工具。";
+    }
     if (!tool_store_) {
         return tool_store_error_.empty()
                    ? "工具存储未配置"
@@ -2699,6 +2756,9 @@ std::string Agent::tool_create(std::string_view arguments) {
 }
 
 std::string Agent::tool_update(std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能创建或修改工具。";
+    }
     if (!tool_store_) {
         return tool_store_error_.empty()
                    ? "工具存储未配置"
@@ -2805,6 +2865,9 @@ std::string Agent::tool_inspect(std::string_view arguments) {
 
 std::string Agent::run_self_tool(const SelfTool &tool,
                                  std::string_view arguments) {
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "当前权限为“可查看”，不能执行自定义工具。";
+    }
     if (!tool_store_) {
         return "工具存储未配置";
     }

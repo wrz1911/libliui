@@ -336,7 +336,8 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       next_entry_id_(other.next_entry_id_),
       current_entry_count_(other.current_entry_count_),
       model_(std::move(other.model_)),
-      reasoning_effort_(std::move(other.reasoning_effort_)) {}
+      reasoning_effort_(std::move(other.reasoning_effort_)),
+      permission_mode_(std::move(other.permission_mode_)) {}
 
 SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
     if (this != &other) {
@@ -357,6 +358,7 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         current_entry_count_ = other.current_entry_count_;
         model_ = std::move(other.model_);
         reasoning_effort_ = std::move(other.reasoning_effort_);
+        permission_mode_ = std::move(other.permission_mode_);
     }
     return *this;
 }
@@ -399,7 +401,8 @@ bool SessionStore::ensure_schema() {
         CREATE TABLE IF NOT EXISTS session_settings(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             model TEXT NOT NULL,
-            reasoning_effort TEXT NOT NULL
+            reasoning_effort TEXT NOT NULL,
+            permission_mode TEXT NOT NULL DEFAULT 'workspace_write'
         );
         CREATE TABLE IF NOT EXISTS artifacts(
             id TEXT PRIMARY KEY,
@@ -428,9 +431,29 @@ bool SessionStore::ensure_schema() {
         }
     }
     if (!has_artifact) {
-        return exec_sql(db_,
-                        "ALTER TABLE events ADD COLUMN artifact_id TEXT;",
-                        &error);
+        if (!exec_sql(db_,
+                      "ALTER TABLE events ADD COLUMN artifact_id TEXT;",
+                      &error)) {
+            return false;
+        }
+    }
+    Statement settings_columns(db_, "PRAGMA table_info(session_settings)");
+    if (!settings_columns) {
+        return false;
+    }
+    bool has_permission_mode = false;
+    while (settings_columns.step_row()) {
+        if (column_text(settings_columns.get(), 1) == "permission_mode") {
+            has_permission_mode = true;
+            break;
+        }
+    }
+    if (!has_permission_mode) {
+        return exec_sql(
+            db_,
+            "ALTER TABLE session_settings ADD COLUMN permission_mode "
+            "TEXT NOT NULL DEFAULT 'workspace_write';",
+            &error);
     }
     return true;
 }
@@ -498,6 +521,7 @@ bool SessionStore::create_new() {
     current_entry_count_ = 0;
     model_.clear();
     reasoning_effort_.clear();
+    permission_mode_.clear();
     next_entry_id_ = 1;
     Statement statement(
         db_,
@@ -596,16 +620,19 @@ bool SessionStore::load_current(std::string_view id,
     }
     model_.clear();
     reasoning_effort_.clear();
+    permission_mode_.clear();
     {
         Statement settings(
             db_,
-            "SELECT model, reasoning_effort FROM session_settings "
+            "SELECT model, reasoning_effort, permission_mode "
+            "FROM session_settings "
             "WHERE session_id = ?");
         if (settings) {
             settings.bind_text(1, id);
             if (settings.step_row()) {
                 model_ = column_text(settings.get(), 0);
                 reasoning_effort_ = column_text(settings.get(), 1);
+                permission_mode_ = column_text(settings.get(), 2);
             }
         }
     }
@@ -653,6 +680,39 @@ bool SessionStore::set_model_settings(std::string model,
     }
     model_ = std::move(model);
     reasoning_effort_ = std::move(reasoning_effort);
+    return true;
+}
+
+bool SessionStore::set_permission_mode(std::string permission_mode) {
+    if (db_ == nullptr || current_id_.empty() ||
+        permission_mode.empty()) {
+        return false;
+    }
+    const std::string model =
+        model_.empty() ? "deepseek-flash" : model_;
+    const std::string effort =
+        reasoning_effort_.empty() ? "high" : reasoning_effort_;
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_settings(session_id, model, "
+            "reasoning_effort, permission_mode) VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET "
+            "permission_mode = excluded.permission_mode");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_text(2, model);
+        statement.bind_text(3, effort);
+        statement.bind_text(4, permission_mode);
+        if (!statement.step_done()) {
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
+    permission_mode_ = std::move(permission_mode);
     return true;
 }
 

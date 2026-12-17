@@ -145,8 +145,12 @@ public:
     [[nodiscard]] const std::string &reasoning_effort_setting() const noexcept {
         return reasoning_effort_;
     }
+    [[nodiscard]] const std::string &permission_mode_setting() const noexcept {
+        return permission_mode_;
+    }
     bool set_model_settings(std::string model,
                             std::string reasoning_effort);
+    bool set_permission_mode(std::string permission_mode);
 
     [[nodiscard]] std::expected<ArtifactInfo, std::string>
     put_artifact(std::string_view data,
@@ -178,6 +182,7 @@ private:
     std::size_t current_entry_count_ = 0;
     std::string model_;
     std::string reasoning_effort_;
+    std::string permission_mode_;
 };
 
 } // namespace jing

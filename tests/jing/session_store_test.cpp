@@ -234,6 +234,10 @@ int main() {
             check(store.model_setting() == "deepseek-v4-pro" &&
                       store.reasoning_effort_setting() == "max",
                   "per-session model settings are readable");
+            check(store.set_permission_mode("full_access"),
+                  "save per-session permission mode");
+            check(store.permission_mode_setting() == "full_access",
+                  "per-session permission mode is readable");
             check(store.switch_to(id, 5),
                   "switch with a five-entry window");
             check(store.entries().size() == 5,
@@ -250,6 +254,8 @@ int main() {
             check(store.model_setting() == "deepseek-v4-pro" &&
                       store.reasoning_effort_setting() == "max",
                   "per-session model settings survive reload");
+            check(store.permission_mode_setting() == "full_access",
+                  "per-session permission mode survives reload");
             check(store.load_previous_entries(3) == 3,
                   "load previous entries page");
             check(store.entries().size() == 8 &&

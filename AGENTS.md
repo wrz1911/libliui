@@ -83,6 +83,8 @@
   - DeepSeek 账号登录通过 browser OAuth/PKCE（`platform.deepseek.com/auth-api/v0/dsh/*`）
     保存 token；模型请求优先用 `x-dsh-auth-token`，否则回退 API key。
     账号面板在左栏“设置”；发送钮左侧管理当前会话的模型/思考强度。
+  - 发送钮左侧还有权限模式（`read_only`/`workspace_write`/`full_access`），
+    按会话保存；工作区取进程启动目录，完全权限跳过 shell/文件写入审批。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

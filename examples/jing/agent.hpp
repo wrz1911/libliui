@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -23,10 +24,44 @@
 
 namespace jing {
 
+enum class PermissionMode {
+    read_only,
+    workspace_write,
+    full_access,
+};
+
+inline std::string_view permission_mode_key(PermissionMode mode) noexcept {
+    switch (mode) {
+    case PermissionMode::read_only:
+        return "read_only";
+    case PermissionMode::workspace_write:
+        return "workspace_write";
+    case PermissionMode::full_access:
+        return "full_access";
+    }
+    return "workspace_write";
+}
+
+inline std::optional<PermissionMode>
+parse_permission_mode(std::string_view key) noexcept {
+    if (key == "read_only") {
+        return PermissionMode::read_only;
+    }
+    if (key == "workspace_write") {
+        return PermissionMode::workspace_write;
+    }
+    if (key == "full_access") {
+        return PermissionMode::full_access;
+    }
+    return std::nullopt;
+}
+
 struct AgentSettings {
     std::string endpoint = "https://api.deepseek.com/chat/completions";
     std::string model = "deepseek-flash";
     std::string reasoning_effort = "high";
+    PermissionMode permission_mode = PermissionMode::workspace_write;
+    std::filesystem::path workspace_root;
     std::string account_token;
     std::string account_client_version = "0.3.0-rc.2";
     std::string api_key;
@@ -141,11 +176,17 @@ public:
             settings_.reasoning_effort = std::move(effort);
         }
     }
+    void set_permission_mode(PermissionMode mode) {
+        settings_.permission_mode = mode;
+    }
     [[nodiscard]] const std::string &model() const noexcept {
         return settings_.model;
     }
     [[nodiscard]] const std::string &reasoning_effort() const noexcept {
         return settings_.reasoning_effort;
+    }
+    [[nodiscard]] PermissionMode permission_mode() const noexcept {
+        return settings_.permission_mode;
     }
 
 private:
@@ -194,6 +235,7 @@ private:
     void cleanup_watches();
     nlohmann::json dynamic_tools();
     nlohmann::json context_history(bool &truncated) const;
+    [[nodiscard]] bool within_workspace(std::string_view path) const;
 
     AgentSettings settings_;
     ModelFn model_;
