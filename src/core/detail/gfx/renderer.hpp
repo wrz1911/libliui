@@ -58,6 +58,7 @@ namespace libliui::gfx {
     static_assert(alignof(Prim) == 16);
 
     using TextureId = uint32_t;
+    using MaterialId = uint32_t;
 
     // An offscreen RGBA8 transfer buffer. Its mapping can move to an encoder once the GPU fence has signalled.
     struct Readback {
@@ -124,6 +125,14 @@ namespace libliui::gfx {
         void upload(TextureId tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels, uint32_t pitch);
         // The queue owns the primitives through submission. Reuse each render texture's storage on later frames.
         std::vector<Prim> &render_texture(TextureId tex);
+        // Material v0: a custom fragment shader (SPIR-V) used as an offscreen
+        // filter. The built-in fullscreen vertex stage supplies v_uv; the
+        // shader samples the bindless texture array with pc.source_index.
+        MaterialId create_material(std::span<const std::uint8_t> fragment_spirv);
+        void destroy_material(MaterialId material);
+        // Queues a filter pass: source render texture -> destination render
+        // texture, using material. Returns false when the material is invalid.
+        bool apply_material(TextureId dest, TextureId source, MaterialId material);
         // Drops pending staged uploads for tex before a draw (used when resetting an atlas sheet mid-frame).
         void discard_uploads(TextureId tex);
         void destroy_texture(TextureId tex);
@@ -171,6 +180,14 @@ namespace libliui::gfx {
             TextureId tex;
             std::vector<Prim> prims;
         };
+        struct Material {
+            VkPipeline pipeline = VK_NULL_HANDLE;
+        };
+        struct MaterialRender {
+            TextureId dest = 0;
+            TextureId source = 0;
+            MaterialId material = 0;
+        };
         struct Copy {
             TextureId tex;
             uint32_t chunk;
@@ -215,6 +232,7 @@ namespace libliui::gfx {
         void record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, size_t prim_count,
                          const std::array<float, 4> &clear);
         void record_renders(VkCommandBuffer cmd, VkDeviceAddress prims_addr, size_t prim_offset);
+        void record_material_renders(VkCommandBuffer cmd);
         void record_uploads(VkCommandBuffer cmd);
         Staging acquire_staging(size_t want_bytes);
         void destroy_staging(const Staging &st);
@@ -230,6 +248,9 @@ namespace libliui::gfx {
         VkDescriptorPool desc_pool_ = VK_NULL_HANDLE;
         VkDescriptorSet set_ = VK_NULL_HANDLE;
         VkPipelineLayout layout_ = VK_NULL_HANDLE;
+        VkPipelineLayout filter_layout_ = VK_NULL_HANDLE;
+        std::vector<std::unique_ptr<Material>> materials_;
+        std::vector<MaterialRender> material_renders_;
         VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE;
         std::vector<std::pair<VkFormat, VkPipeline>> pipelines_;
         std::vector<std::unique_ptr<Target>> targets_;

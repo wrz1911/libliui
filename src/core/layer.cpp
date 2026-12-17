@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "libliui/core/layer.h"
+#include "material_internal.hpp"
 #include "path_internal.hpp"
 #include "ui/painter.hpp"
 
@@ -21,12 +22,21 @@ struct libliui_core_layer {
     float scale = 1.0f;
     float alpha = 1.0f;
     float blur = 0.0f;
+    libliui::gfx::MaterialId material_id = 0;
+    libliui::gfx::TextureId filter_texture = 0;
+    std::uint32_t filter_width = 0;
+    std::uint32_t filter_height = 0;
     std::unique_ptr<libliui::ui::Painter> painter;
     std::optional<libliui::geom::Path> mask_path;
 
     ~libliui_core_layer() {
-        if (renderer != nullptr && texture != 0) {
-            renderer->destroy_texture(texture);
+        if (renderer != nullptr) {
+            if (texture != 0) {
+                renderer->destroy_texture(texture);
+            }
+            if (filter_texture != 0) {
+                renderer->destroy_texture(filter_texture);
+            }
         }
     }
 };
@@ -96,6 +106,23 @@ libliui_core_layer_set_blur(libliui_core_layer *layer, float radius) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     layer->blur = radius;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_layer_set_material(libliui_core_layer *layer,
+                                const libliui_core_material *material) {
+    if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (material == nullptr) {
+        layer->material_id = 0;
+        return LIBLIUI_RESULT_OK;
+    }
+    if (material->renderer != layer->renderer || material->id == 0) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    layer->material_id = material->id;
     return LIBLIUI_RESULT_OK;
 }
 
@@ -244,6 +271,26 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
         canvas->parent_transform_stack = 0;
         canvas->clip_depth =
             static_cast<std::uint32_t>(parent->clip_depth());
+        libliui::gfx::TextureId composite_texture = layer->texture;
+        if (layer->material_id != 0 && layer->filter_texture == 0) {
+            layer->filter_texture = layer->renderer->create_render_texture(
+                layer->pixel_width, layer->pixel_height);
+            layer->filter_width = layer->pixel_width;
+            layer->filter_height = layer->pixel_height;
+        } else if (layer->material_id != 0 &&
+                   (layer->filter_width != layer->pixel_width ||
+                    layer->filter_height != layer->pixel_height)) {
+            layer->renderer->destroy_texture(layer->filter_texture);
+            layer->filter_texture = layer->renderer->create_render_texture(
+                layer->pixel_width, layer->pixel_height);
+            layer->filter_width = layer->pixel_width;
+            layer->filter_height = layer->pixel_height;
+        }
+        if (layer->material_id != 0 && layer->filter_texture != 0 &&
+            layer->renderer->apply_material(layer->filter_texture, layer->texture,
+                                            layer->material_id)) {
+            composite_texture = layer->filter_texture;
+        }
         if (layer->alpha > 0.0f) {
             const libliui::ui::Rect layer_rect{layer->x, layer->y,
                                                layer->width, layer->height};
@@ -265,17 +312,17 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
             const libliui::ui::Color tint{1.0f, 1.0f, 1.0f, layer->alpha};
             if (layer->blur > 0.0f) {
                 if (!wants_mask || mask_texture != 0) {
-                    parent->filtered_layer(layer_rect, layer->texture,
+                    parent->filtered_layer(layer_rect, composite_texture,
                                            mask_texture, mask_rect, tint,
                                            layer->blur);
                 }
             } else if (wants_mask) {
                 if (mask_texture != 0) {
-                    parent->masked_layer(layer_rect, layer->texture,
+                    parent->masked_layer(layer_rect, composite_texture,
                                          mask_texture, mask_rect, tint);
                 }
             } else {
-                parent->image(layer_rect, layer->texture, 0.0f, tint);
+                parent->image(layer_rect, composite_texture, 0.0f, tint);
             }
         }
         return LIBLIUI_RESULT_OK;

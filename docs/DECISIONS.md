@@ -377,6 +377,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-330 | Text v0：`libliui_core_text` / C++ `Text`；创建复制 runs/styles/tags/max_width，无需 Canvas；measure/draw/hit/position/selection 复用现有 text-runs；布局仍依赖 Canvas 字体/shaper，暂不缓存 BuiltLayout | 对应 Pango 可复用 Layout 但需随上下文更新；SkTextBlob 是不可变字形容器，未来可在此基础上加缓存；B-329、B-320 |
 | B-331 | Layer blur filter：`layer_set_blur(radius)` 逻辑像素；合成时新增 `KIND_FILTERED_LAYER`，9×9 2D 高斯近似（采样步距 radius/4），可选 path mask、tint、dither；不改层内容；C++ `Layer::set_blur` | GPU blur 常见做法是 separable/mipmap 近似；本项目先做单 pass 近似，避免额外 target 与 pass；像素测试验证中心/扩散；后续可替换为 separable 两 pass；B-328、B-327 |
 | B-332 | Agency AT-SPI 投影：独立可选库 `libliui_agency_atspi`，复用现有 AT-SPI bridge；World 快照映射为 a11y 节点，AT DoAction 经 host 侧 `libliui_agency_world_invoke_action` 回 World handler；世界节点使用投影数字 id，根窗口不作为合成应用根 | 复用已验证 D-Bus 细节，保持 Agency 不依赖旧 UI；真实 AT-SPI 集成测试验证树与动作；Value/文本选区 v0 暂不转发；B-331、A-26 |
+| B-333 | Material v0：自定义 SPIR-V fragment shader + 固定全屏顶点 shader + filter pipeline layout；复用全局 bindless texture descriptor set，push constant `{vec4 params; uint source_index;}`；Layer 保存 MaterialId，end 前创建 RGBA16F filter texture 并排队 material pass；公开 C++ Material / set_layer_material | 先打通“自定义 GPU 成像法则”的垂直路径，不阻塞 Paint/顶点/参数扩展；Shader 接口需公开文档；当前只用于 Layer filter，Material 需活到引用帧结束；B-331、A-26 |
 
 ## 3. 继承自 Lyren
 

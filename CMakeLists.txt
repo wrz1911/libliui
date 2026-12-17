@@ -319,7 +319,7 @@ add_wayland_protocols(libliui_core_internal_objects
     ${WP_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
     ${WP_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
-add_shaders(libliui_core_internal_objects shaders/ui.vert shaders/ui.frag)
+add_shaders(libliui_core_internal_objects shaders/ui.vert shaders/ui.frag shaders/material.vert)
 
 # Internal Agency Core prototype. Public C ABI and transports wrap this model
 # once the World/Protocol semantics settle.
@@ -388,6 +388,7 @@ target_sources(libliui_core PRIVATE
     src/core/canvas.cpp
     src/core/canvas_state.cpp
     src/core/layer.cpp
+    src/core/material.cpp
     src/core/text.cpp
     src/core/path.cpp
     src/core/path_draw.cpp
@@ -410,6 +411,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/canvas.cpp
         src/core/canvas_state.cpp
         src/core/layer.cpp
+        src/core/material.cpp
         src/core/text.cpp
         src/core/path.cpp
         src/core/path_draw.cpp

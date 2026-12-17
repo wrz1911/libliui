@@ -11,6 +11,8 @@
 #include "internal.hpp"
 #include "libliui/core/canvas.h"
 #include "libliui/core/layer.h"
+#include "libliui/core/material.h"
+#include "libliui/core/material.hpp"
 #include "libliui/core/path.h"
 #include "libliui/core/text.h"
 #include "text/atlas.hpp"
@@ -21,6 +23,9 @@
 #include "wl/display.hpp"
 
 namespace {
+    alignas(4) static const unsigned char material_swap_spv[] = {
+#embed "material_swap.frag.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -312,6 +317,47 @@ int main() {
             libliui_core_layer_destroy(blur_layer);
         }
         libliui_core_path_destroy(blur_rect);
+
+        libliui_core_material *swap_material = nullptr;
+        check(libliui_core_material_create(&helper, material_swap_spv,
+                                           sizeof(material_swap_spv),
+                                           &swap_material) ==
+                      LIBLIUI_RESULT_OK &&
+                  swap_material != nullptr,
+              "custom material can be created from SPIR-V");
+        libliui_core_layer *material_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &material_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  material_layer != nullptr,
+              "material layer can be created");
+        if (swap_material != nullptr && material_layer != nullptr) {
+            check(libliui_core_layer_set_material(material_layer,
+                                                  swap_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "material can be attached to a layer");
+            const auto material_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, material_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "material layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "material layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "material layer can end");
+            });
+            const auto material_pixel = pixel_at(material_image, 64, 64);
+            check(near(material_pixel.r, 191) &&
+                      near(material_pixel.g, 128) &&
+                      near(material_pixel.b, 64) && material_pixel.a >= 240,
+                  "custom material swaps red and blue in the composited layer");
+        }
+        if (material_layer != nullptr) {
+            libliui_core_layer_destroy(material_layer);
+        }
+        if (swap_material != nullptr) {
+            libliui_core_material_destroy(swap_material);
+        }
 
         libliui_core_text_run text_run{};
         text_run.struct_size = sizeof(text_run);

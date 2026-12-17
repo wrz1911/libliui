@@ -2584,6 +2584,28 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 19
+
+- Material v0：`libliui_core_material` / C++ `Material`、`layer_set_material`；
+  自定义 SPIR-V fragment shader 作为 Layer filter。固定 `shaders/material.vert`
+  全屏顶点阶段；fragment shader 使用 set 0 binding 0 `textures[]`、push constant
+  `{vec4 params; uint source_index;}`，以 `textures[nonuniformEXT(pc.source_index)]`
+  采样源 Layer；输出 premultiplied RGBA。
+- Renderer：`MaterialId`/materials 列表、filter pipeline layout（与全局 texture
+  descriptor set 兼容）、RGBA16F filter pipeline；Layer end 创建/复用 filter
+  texture，排队 material pass；`record_renders` 在普通 render texture 之后执行
+  material pass；主 pass 再合成 filter texture。Layer 仍支持 mask、blur、alpha
+  组合。当前 Material 参数固定 0，没有 Paint/顶点/uniform API。
+- 测试：离屏测试加入 test shader `tests/shaders/material_swap.frag`（交换 R/B），
+  期望 Layer 内容 (0.25,0.5,0.75) 输出 (0.75,0.5,0.25)，通过；全量 dev 44/44，
+  KWin/Wayland 离屏与 Canvas 测试均通过；Core ABI 头文件 13 个。
+- 调研记录（2026-12-17）：
+  - [Skia SkSL & Runtime Effects](https://docs.skia.org/docs/user/sksl/#1)：自定义着色器作为可绑定对象，支持 uniform/sampler，而不是只为每个效果加固定图元。
+  - [Godot 高级后期处理](https://docs.godotengine.org/zh-cn/4.x/tutorials/shaders/advanced_postprocessing.html#1)：全屏四边形 + 自定义 shader 是通用后处理路径。
+  - [Bevy fullscreen_material](https://github.com/bevyengine/bevy/blob/91fe6bd1/crates/bevy_core_pipeline/src/fullscreen_material.rs#1)：独立 fullscreen material pipeline。
+  - 结论：Material 先走独立 filter pipeline/全屏 pass 是低风险垂直切片；本实现复用 descriptor table，避免新增描述符池；后续扩 Paint/vertex/uniform 时保留同一 Material 对象。
+- 下一步：Material 参数/Paint 集成、Image 对象、Text 字形缓存、Agent 验收。
+
 ## 2026-12-17 Agency Core Round 18
 
 - AT-SPI 兼容投影：新增可选库 `libliui_agency_atspi`（`include/libliui/agency/

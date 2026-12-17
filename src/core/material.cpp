@@ -1,0 +1,67 @@
+#include "internal.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <span>
+
+#include "libliui/core/material.h"
+#include "material_internal.hpp"
+
+namespace {
+    bool valid_canvas(const libliui_core_canvas *canvas) {
+        return canvas != nullptr && canvas->active &&
+               canvas->painter != nullptr && canvas->renderer != nullptr;
+    }
+} // namespace
+
+extern "C" libliui_result
+libliui_core_material_create(libliui_core_canvas *canvas,
+                             const std::uint8_t *fragment_spirv,
+                             std::size_t fragment_spirv_size,
+                             libliui_core_material **out_material) {
+    if (out_material == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_material = nullptr;
+    if (!valid_canvas(canvas) || fragment_spirv == nullptr ||
+        fragment_spirv_size == 0 || fragment_spirv_size % 4u != 0u) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const libliui::gfx::MaterialId id =
+            canvas->renderer->create_material(
+                std::span<const std::uint8_t>(fragment_spirv,
+                                               fragment_spirv_size));
+        if (id == 0) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        try {
+            auto material = std::make_unique<libliui_core_material>();
+            material->renderer = canvas->renderer;
+            material->id = id;
+            *out_material = material.release();
+            return LIBLIUI_RESULT_OK;
+        } catch (...) {
+            canvas->renderer->destroy_material(id);
+            throw;
+        }
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_core_material_destroy(libliui_core_material *material) {
+    if (material == nullptr) {
+        return;
+    }
+    if (material->renderer != nullptr && material->id != 0) {
+        // A filter pipeline may still be referenced by an in-flight command
+        // buffer; wait for the renderer before destroying the pipeline.
+        material->renderer->wait_idle();
+        material->renderer->destroy_material(material->id);
+    }
+    delete material;
+}

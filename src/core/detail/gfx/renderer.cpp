@@ -20,12 +20,21 @@ namespace libliui::gfx {
     alignas(4) static const unsigned char frag_spv[] = {
 #embed "ui.frag.spv"
     };
+    alignas(4) static const unsigned char material_vert_spv[] = {
+#embed "material.vert.spv"
+    };
 
     constexpr uint32_t max_textures = 1024;
 
     struct PushConstants {
         VkDeviceAddress prims;
         std::array<float, 2> screen;
+    };
+
+    struct alignas(16) FilterPush {
+        std::array<float, 4> params{};
+        std::uint32_t source_index = 0;
+        std::uint32_t reserved[3]{};
     };
 
     static void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access,
@@ -92,6 +101,14 @@ namespace libliui::gfx {
         VkPipelineLayoutCreateInfo pli{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set_layout_, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr};
         check(vkCreatePipelineLayout(dev, &pli, nullptr, &layout_));
+        VkPushConstantRange filter_pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(FilterPush)};
+        VkPipelineLayoutCreateInfo filter_pli{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            .setLayoutCount = 1,
+            .pSetLayouts = &set_layout_,
+            .pushConstantRangeCount = 1,
+            .pPushConstantRanges = &filter_pcr};
+        check(vkCreatePipelineLayout(dev, &filter_pli, nullptr, &filter_layout_));
     }
 
     Renderer::~Renderer() {
@@ -131,6 +148,13 @@ namespace libliui::gfx {
         for (auto &[f, p] : pipelines_) {
             vkDestroyPipeline(dev, p, nullptr);
         }
+        for (auto &m : materials_) {
+            if (m && m->pipeline != VK_NULL_HANDLE) {
+                vkDestroyPipeline(dev, m->pipeline, nullptr);
+            }
+        }
+        materials_.clear();
+        vkDestroyPipelineLayout(dev, filter_layout_, nullptr);
         vkDestroyPipelineLayout(dev, layout_, nullptr);
         vkDestroyDescriptorPool(dev, desc_pool_, nullptr);
         vkDestroyDescriptorSetLayout(dev, set_layout_, nullptr);
@@ -198,6 +222,206 @@ namespace libliui::gfx {
         vkDestroyShaderModule(dev, fs, nullptr);
         pipelines_.emplace_back(format, p);
         return p;
+    }
+
+    MaterialId Renderer::create_material(
+        std::span<const std::uint8_t> fragment_spirv) {
+        if (fragment_spirv.empty() || fragment_spirv.size() % 4u != 0u) {
+            return 0;
+        }
+        VkDevice dev = ctx_.device;
+        std::vector<std::uint32_t> fragment(fragment_spirv.size() / 4u);
+        std::memcpy(fragment.data(), fragment_spirv.data(), fragment_spirv.size());
+        auto module = [&](const void *code, std::size_t size,
+                          VkShaderModule *out) {
+            VkShaderModuleCreateInfo ci{.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                        .codeSize = size,
+                                        .pCode = static_cast<const std::uint32_t *>(code)};
+            return vkCreateShaderModule(dev, &ci, nullptr, out);
+        };
+        VkShaderModule vertex = VK_NULL_HANDLE;
+        VkShaderModule fragment_module = VK_NULL_HANDLE;
+        if (module(material_vert_spv, sizeof material_vert_spv, &vertex) !=
+            VK_SUCCESS) {
+            return 0;
+        }
+        if (module(fragment.data(), fragment.size() * 4u, &fragment_module) !=
+            VK_SUCCESS) {
+            vkDestroyShaderModule(dev, vertex, nullptr);
+            return 0;
+        }
+        const std::array stages = std::to_array<VkPipelineShaderStageCreateInfo>({
+            {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+             .stage = VK_SHADER_STAGE_VERTEX_BIT,
+             .module = vertex,
+             .pName = "main"},
+            {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+             .module = fragment_module,
+             .pName = "main"},
+        });
+        VkPipelineVertexInputStateCreateInfo vi{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineInputAssemblyStateCreateInfo ia{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+            .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
+        VkPipelineViewportStateCreateInfo vp{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+            .viewportCount = 1,
+            .scissorCount = 1};
+        VkPipelineRasterizationStateCreateInfo rs{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .cullMode = VK_CULL_MODE_NONE,
+            .lineWidth = 1.0f};
+        VkPipelineMultisampleStateCreateInfo ms{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+            .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+        VkPipelineColorBlendAttachmentState blend{
+            .blendEnable = VK_FALSE, .colorWriteMask = 0xfu};
+        VkPipelineColorBlendStateCreateInfo cb{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            .attachmentCount = 1,
+            .pAttachments = &blend};
+        std::array dynamic = {VK_DYNAMIC_STATE_VIEWPORT,
+                              VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo ds{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+            .dynamicStateCount = static_cast<std::uint32_t>(dynamic.size()),
+            .pDynamicStates = dynamic.data()};
+        constexpr VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        VkPipelineRenderingCreateInfo ri{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+            .colorAttachmentCount = 1,
+            .pColorAttachmentFormats = &format};
+        VkGraphicsPipelineCreateInfo gp{
+            .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+            .pNext = &ri,
+            .stageCount = static_cast<std::uint32_t>(stages.size()),
+            .pStages = stages.data(),
+            .pVertexInputState = &vi,
+            .pInputAssemblyState = &ia,
+            .pViewportState = &vp,
+            .pRasterizationState = &rs,
+            .pMultisampleState = &ms,
+            .pColorBlendState = &cb,
+            .pDynamicState = &ds,
+            .layout = filter_layout_};
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        const VkResult created =
+            vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr,
+                                      &pipeline);
+        vkDestroyShaderModule(dev, vertex, nullptr);
+        vkDestroyShaderModule(dev, fragment_module, nullptr);
+        if (created != VK_SUCCESS) {
+            return 0;
+        }
+        auto material = std::make_unique<Material>();
+        material->pipeline = pipeline;
+        materials_.push_back(std::move(material));
+        return static_cast<MaterialId>(materials_.size());
+    }
+
+    void Renderer::destroy_material(MaterialId material_id) {
+        if (material_id == 0 || material_id > materials_.size()) {
+            return;
+        }
+        auto &material = materials_[material_id - 1];
+        if (material && material->pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(ctx_.device, material->pipeline, nullptr);
+            material->pipeline = VK_NULL_HANDLE;
+        }
+        material.reset();
+    }
+
+    bool Renderer::apply_material(TextureId dest, TextureId source,
+                                  MaterialId material_id) {
+        if (material_id == 0 || material_id > materials_.size() ||
+            !materials_[material_id - 1] ||
+            materials_[material_id - 1]->pipeline == VK_NULL_HANDLE ||
+            dest >= textures_.size() || source >= textures_.size()) {
+            return false;
+        }
+        material_renders_.push_back({dest, source, material_id});
+        return true;
+    }
+
+    void Renderer::record_material_renders(VkCommandBuffer cmd) {
+        for (const MaterialRender &job : material_renders_) {
+            if (job.material == 0 || job.material > materials_.size() ||
+                !materials_[job.material - 1] ||
+                job.dest >= textures_.size() || job.source >= textures_.size()) {
+                continue;
+            }
+            Material &material = *materials_[job.material - 1];
+            Texture &dest = textures_[job.dest];
+            Texture &source = textures_[job.source];
+            if (material.pipeline == VK_NULL_HANDLE || dest.image == VK_NULL_HANDLE ||
+                source.image == VK_NULL_HANDLE) {
+                continue;
+            }
+            if (source.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+                image_barrier(cmd, source.image, source.layout,
+                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                              source.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                                  ? VK_PIPELINE_STAGE_2_NONE
+                                  : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                              source.layout == VK_IMAGE_LAYOUT_UNDEFINED
+                                  ? 0
+                                  : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                              VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+                source.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
+            const VkImageLayout old = dest.layout;
+            image_barrier(cmd, dest.image, old,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          old == VK_IMAGE_LAYOUT_UNDEFINED
+                              ? VK_PIPELINE_STAGE_2_NONE
+                              : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                          old == VK_IMAGE_LAYOUT_UNDEFINED
+                              ? 0
+                              : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            VkRenderingAttachmentInfo attachment{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = dest.view,
+                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+            VkRenderingInfo rendering{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                .renderArea = {{0, 0}, {dest.width, dest.height}},
+                .layerCount = 1,
+                .colorAttachmentCount = 1,
+                .pColorAttachments = &attachment};
+            vkCmdBeginRendering(cmd, &rendering);
+            VkViewport viewport{0, 0, static_cast<float>(dest.width),
+                                static_cast<float>(dest.height), 0, 1};
+            VkRect2D scissor{{0, 0}, {dest.width, dest.height}};
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              material.pipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    filter_layout_, 0, 1, &set_, 0, nullptr);
+            FilterPush push{};
+            push.source_index = job.source;
+            vkCmdPushConstants(cmd, filter_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0, sizeof push, &push);
+            vkCmdDraw(cmd, 4, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+            image_barrier(cmd, dest.image,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            dest.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
+        material_renders_.clear();
     }
 
     Target *Renderer::create_target(wl_display *display, wl_surface *surface) {
@@ -432,6 +656,7 @@ namespace libliui::gfx {
             prim_offset += r.prims.size();
             r.prims.clear();
         }
+        record_material_renders(cmd);
     }
 
     void Renderer::record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr,

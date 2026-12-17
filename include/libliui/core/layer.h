@@ -5,6 +5,7 @@
 #include "libliui/core/canvas.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/material.h"
 #include "libliui/core/path.h"
 
 #ifdef __cplusplus
@@ -41,6 +42,10 @@ libliui_core_layer_set_blur(libliui_core_layer *layer, float radius);
 LIBLIUI_API libliui_result
 libliui_core_layer_set_mask(libliui_core_layer *layer,
                             const libliui_core_path *mask);
+/* NULL clears the filter; otherwise the material must use the same renderer. */
+LIBLIUI_API libliui_result
+libliui_core_layer_set_material(libliui_core_layer *layer,
+                                const libliui_core_material *material);
 
 LIBLIUI_API libliui_result
 libliui_core_canvas_begin_layer(libliui_core_canvas *canvas,
