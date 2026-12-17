@@ -816,3 +816,10 @@ libliui_core_canvas_draw_icon
 - merge 后的单元格用合并区域绘制，隐藏单元格不绘制；行高由单行单元格和
   跨行内容需求确定；命中返回合并区域的 origin row/column；
 - 无新符号；C++26 `DocumentTableCell` 增加 `row_span`/`column_span`。
+
+## 17. DocumentTable 单元格矩形（0.1.0 新增）
+
+- `libliui_ui_document_table_cell_rect` 将 row/column 解析为合并后的表格内
+  坐标矩形，并返回 origin row/column；隐藏单元格解析到所属合并区域；
+- C++26 `document_table_cell_rect` 返回 `DocumentTableCellRect`；坐标相对
+  表格 top-left；仍是调用方持有的无状态查询。

@@ -416,6 +416,16 @@ int document_table_failures() {
                                spanned_layout.height}) ==
                   LIBLIUI_RESULT_OK,
               "row span draw");
+        libliui_rect cell_rect{};
+        uint32_t origin_row = 9;
+        uint32_t origin_column = 9;
+        check(libliui_ui_document_table_cell_rect(
+                  &canvas, &spanned, 1, 0, &hit, &cell_rect,
+                  &origin_row, &origin_column) == LIBLIUI_RESULT_OK &&
+                  hit && origin_row == 0 && origin_column == 0 &&
+                  cell_rect.width == 100.0f &&
+                  cell_rect.height == spanned_layout.height,
+              "row span cell rect resolves origin");
     }
     {
         const uint32_t column_spans[4] = {2, 1, 1, 1};
@@ -438,6 +448,15 @@ int document_table_failures() {
                                spanned_layout.height}) ==
                   LIBLIUI_RESULT_OK,
               "column span draw");
+        libliui_rect cell_rect{};
+        uint32_t origin_row = 9;
+        uint32_t origin_column = 9;
+        check(libliui_ui_document_table_cell_rect(
+                  &canvas, &spanned, 0, 1, &hit, &cell_rect,
+                  &origin_row, &origin_column) == LIBLIUI_RESULT_OK &&
+                  hit && origin_row == 0 && origin_column == 0 &&
+                  cell_rect.width == 200.0f,
+              "column span cell rect resolves origin");
     }
 
     libliui_ui_theme_destroy(theme);

@@ -42,6 +42,16 @@ struct DocumentTableCellHit {
     std::uint32_t column = 0;
 };
 
+struct DocumentTableCellRect {
+    bool hit = false;
+    float x = 0.0f;
+    float y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+    std::uint32_t row = 0;
+    std::uint32_t column = 0;
+};
+
 namespace detail {
 
 struct DocumentTableView {
@@ -200,6 +210,29 @@ document_table_cell_at(const Canvas &canvas, const DocumentTableDesc &desc,
         return std::unexpected(make_error(result));
     }
     return DocumentTableCellHit{hit, row, column};
+}
+
+inline std::expected<DocumentTableCellRect, Error>
+document_table_cell_rect(const Canvas &canvas, const DocumentTableDesc &desc,
+                         std::uint32_t row, std::uint32_t column) {
+    auto view = detail::make_document_table_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_document_table_desc public_desc =
+        detail::public_document_table_desc(desc, *view);
+    bool hit = false;
+    libliui_rect rect{};
+    std::uint32_t origin_row = 0;
+    std::uint32_t origin_column = 0;
+    const libliui_result result = libliui_ui_document_table_cell_rect(
+        canvas.native_handle(), &public_desc, row, column, &hit, &rect,
+        &origin_row, &origin_column);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return DocumentTableCellRect{hit, rect.x, rect.y, rect.width, rect.height,
+                                 origin_row, origin_column};
 }
 
 } // namespace libliui::ui

@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：公开 DocumentTable cell_rect：`libliui_ui_document_table_cell_rect`
+  返回合并矩形与 origin row/column（隐藏单元格解析到 origin）；C++
+  `document_table_cell_rect`；补 ABI 符号/头快照与 ui.canvas_cpp 测试。
 - 2026-12-17：奇门历史删除：历史面板底部“删除”按钮与 Delete 键删除
   选中条目，选中项/分页钳制，写回 history.json；KWin 渲染通过，但 fake
   input 点击按钮坐标未验证删除（历史文件未变化）。

@@ -50,6 +50,7 @@
   仅迁移当前 App 使用的字段，旧 `settings.ini` 不迁移；
 - [ ] 表格排序/编辑/滚动能力；
 - [x] 公开 DocumentTable 跨行/跨列字段与合并布局/绘制/命中；排序/编辑/滚动仍待完善；
+- [x] 公开 DocumentTable cell_rect 查询，供后续表格编辑/滚动使用；
 - [x] App 层键盘焦点/导航：Tab/Shift+Tab 在工具栏按钮、九宫、历史列表间切换；
   左右选择工具按钮并 Enter/Space 激活，方向键移动九宫选中宫，历史列表
   上下选择/Enter 载入；焦点视觉使用 ButtonState::focused / List focused；

@@ -549,6 +549,7 @@ header libliui/ui/document_table.h
   typedef libliui_ui_document_table_desc = struct libliui_ui_document_table_desc
   typedef libliui_ui_document_table_layout = struct libliui_ui_document_table_layout
   function libliui_ui_document_table_cell_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, float, float, _Bool *, uint32_t *, uint32_t *)
+  function libliui_ui_document_table_cell_rect : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, uint32_t, uint32_t, _Bool *, libliui_rect *, uint32_t *, uint32_t *)
   function libliui_ui_document_table_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_rect)
   function libliui_ui_document_table_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, float, float, _Bool *, const char **, uint32_t *)
   function libliui_ui_document_table_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_ui_document_table_layout *)

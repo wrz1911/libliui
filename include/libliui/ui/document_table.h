@@ -71,6 +71,18 @@ libliui_ui_document_table_cell_at(const libliui_ui_canvas *canvas,
                                   float x, float y, bool *out_hit,
                                   uint32_t *out_row, uint32_t *out_column);
 
+/*
+ * Resolves a cell to its merged rectangle relative to the table's top-left.
+ * Hidden cells resolve to the origin cell of their span.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_table_cell_rect(const libliui_ui_canvas *canvas,
+                                    const libliui_ui_document_table_desc *desc,
+                                    uint32_t row, uint32_t column,
+                                    bool *out_hit, libliui_rect *out_rect,
+                                    uint32_t *out_origin_row,
+                                    uint32_t *out_origin_column);
+
 #ifdef __cplusplus
 }
 #endif

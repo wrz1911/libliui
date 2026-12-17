@@ -534,3 +534,71 @@ libliui_ui_document_table_cell_at(const libliui_ui_canvas *canvas,
         return LIBLIUI_RESULT_OK;
     });
 }
+
+extern "C" libliui_result
+libliui_ui_document_table_cell_rect(const libliui_ui_canvas *canvas,
+                                    const libliui_ui_document_table_desc *desc,
+                                    std::uint32_t row,
+                                    std::uint32_t column, bool *out_hit,
+                                    libliui_rect *out_rect,
+                                    std::uint32_t *out_origin_row,
+                                    std::uint32_t *out_origin_column) {
+    if (!valid_canvas(canvas) || !valid_table(desc) || out_hit == nullptr ||
+        out_rect == nullptr || out_origin_row == nullptr ||
+        out_origin_column == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hit = false;
+    *out_rect = libliui_rect{0.0f, 0.0f, 0.0f, 0.0f};
+    *out_origin_row = 0;
+    *out_origin_column = 0;
+    return guarded([&] {
+        if (row >= desc->row_count || column >= desc->column_count) {
+            return LIBLIUI_RESULT_OK;
+        }
+        TableGeometry geometry;
+        if (!build_table_geometry(*desc, geometry)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        std::vector<float> row_heights;
+        const libliui_result result =
+            measure_rows(canvas, *desc, geometry, row_heights);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        std::vector<float> row_prefix(desc->row_count + 1, 0.0f);
+        for (std::uint32_t r = 0; r < desc->row_count; ++r) {
+            row_prefix[r + 1] = row_prefix[r] + row_heights[r];
+        }
+        std::vector<float> column_prefix(desc->column_count + 1, 0.0f);
+        for (std::uint32_t c = 0; c < desc->column_count; ++c) {
+            column_prefix[c + 1] =
+                column_prefix[c] + desc->column_widths[c];
+        }
+        for (std::uint32_t r = 0; r < desc->row_count; ++r) {
+            for (std::uint32_t c = 0; c < desc->column_count; ++c) {
+                const std::size_t index =
+                    static_cast<std::size_t>(r) * desc->column_count + c;
+                if (geometry.covered[index] != 0) {
+                    continue;
+                }
+                const std::uint32_t rows = geometry.row_spans[index];
+                const std::uint32_t columns =
+                    geometry.column_spans[index];
+                if (row < r || row >= r + rows || column < c ||
+                    column >= c + columns) {
+                    continue;
+                }
+                *out_hit = true;
+                *out_origin_row = r;
+                *out_origin_column = c;
+                *out_rect = libliui_rect{
+                    column_prefix[c], row_prefix[r],
+                    column_prefix[c + columns] - column_prefix[c],
+                    row_prefix[r + rows] - row_prefix[r]};
+                return LIBLIUI_RESULT_OK;
+            }
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
