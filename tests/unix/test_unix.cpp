@@ -1,6 +1,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -32,6 +35,53 @@ int main() {
               "environment lists detected tools");
         check(environment->find("user:") != std::string::npos,
               "environment lists the current user");
+    }
+
+    {
+        const std::filesystem::path directory =
+            std::filesystem::temp_directory_path() /
+            "libliui-unix-capability-test";
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
+        const std::filesystem::path descriptor =
+            directory / "fixture.json";
+        {
+            std::ofstream file(descriptor);
+            file << R"({
+                "id": "test.capability",
+                "title": "Fixture capability",
+                "description": "A fixture capability for prompt testing.",
+                "commands": ["sh"],
+                "prompt": "Use sh for fixture work."
+            })";
+        }
+        const std::string previous =
+            std::getenv("LIBLIUI_UNIX_CAPABILITY_DIR") != nullptr
+                ? std::string(
+                      std::getenv("LIBLIUI_UNIX_CAPABILITY_DIR"))
+                : std::string();
+        (void)::setenv("LIBLIUI_UNIX_CAPABILITY_DIR",
+                       directory.c_str(), 1);
+        const auto with_capability = environment_description();
+        if (previous.empty()) {
+            (void)::unsetenv("LIBLIUI_UNIX_CAPABILITY_DIR");
+        } else {
+            (void)::setenv("LIBLIUI_UNIX_CAPABILITY_DIR",
+                           previous.c_str(), 1);
+        }
+        std::filesystem::remove_all(directory, error);
+        check(with_capability.has_value(),
+              "capability environment description succeeds");
+        if (with_capability) {
+            check(with_capability->find("test.capability") !=
+                      std::string::npos,
+                  "capability descriptor is detected");
+            check(with_capability->find("Fixture capability") !=
+                      std::string::npos,
+                  "capability title is in the prompt");
+            check(with_capability->find("sh") != std::string::npos,
+                  "capability commands are in the prompt");
+        }
     }
 
     {

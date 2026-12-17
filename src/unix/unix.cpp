@@ -12,8 +12,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <poll.h>
 #include <pwd.h>
@@ -21,10 +25,13 @@
 #include <spawn.h>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <sys/types.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include <nlohmann/json.hpp>
 
 extern char **environ;
 
@@ -153,6 +160,167 @@ void append_group(std::string &text, std::string_view label,
     }
 }
 
+struct CapabilityDescriptor {
+    std::string id;
+    std::string title;
+    std::string description;
+    std::string prompt;
+    std::vector<std::string> commands;
+};
+
+std::vector<std::filesystem::path> capability_directories() {
+    std::vector<std::filesystem::path> directories;
+    const auto add = [&](std::string_view value) {
+        if (value.empty()) {
+            return;
+        }
+        const std::filesystem::path path{std::string(value)};
+        if (std::find(directories.begin(), directories.end(), path) ==
+            directories.end()) {
+            directories.push_back(path);
+        }
+    };
+    if (const char *value = std::getenv("LIBLIUI_UNIX_CAPABILITY_DIR")) {
+        const std::string_view list(value);
+        std::size_t start = 0;
+        while (start <= list.size()) {
+            const std::size_t end = list.find(':', start);
+            add(list.substr(
+                start, end == std::string_view::npos
+                           ? std::string_view::npos
+                           : end - start));
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    }
+    const std::string home =
+        [&] {
+            const char *value = std::getenv("HOME");
+            return value != nullptr ? std::string(value) : std::string();
+        }();
+    if (const char *value = std::getenv("XDG_CONFIG_HOME")) {
+        if (*value != '\0') {
+            add(std::string(value) + "/libliui/unix/capabilities");
+        }
+    } else if (!home.empty()) {
+        add(home + "/.config/libliui/unix/capabilities");
+    }
+    if (!home.empty()) {
+        add(home + "/.local/share/libliui/unix/capabilities");
+    }
+#ifdef LIBLIUI_UNIX_BUILD_CAPABILITY_DIR
+    add(LIBLIUI_UNIX_BUILD_CAPABILITY_DIR);
+#endif
+    add("/usr/local/share/libliui/unix/capabilities");
+    add("/usr/share/libliui/unix/capabilities");
+    return directories;
+}
+
+std::optional<CapabilityDescriptor>
+read_capability_descriptor(const std::filesystem::path &path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return std::nullopt;
+    }
+    std::string content((std::istreambuf_iterator<char>(file)),
+                        std::istreambuf_iterator<char>());
+    if (content.empty()) {
+        return std::nullopt;
+    }
+    try {
+        const nlohmann::json value = nlohmann::json::parse(content);
+        if (!value.is_object() ||
+            !value.contains("id") || !value["id"].is_string() ||
+            value["id"].get<std::string>().empty() ||
+            !value.contains("commands") ||
+            !value["commands"].is_array()) {
+            return std::nullopt;
+        }
+        CapabilityDescriptor descriptor;
+        descriptor.id = value["id"].get<std::string>();
+        descriptor.title = value.value("title", descriptor.id);
+        descriptor.description =
+            value.value("description", std::string());
+        descriptor.prompt = value.value("prompt", std::string());
+        for (const auto &command : value["commands"]) {
+            if (!command.is_string() ||
+                command.get<std::string>().empty()) {
+                return std::nullopt;
+            }
+            descriptor.commands.push_back(command.get<std::string>());
+        }
+        if (descriptor.commands.empty()) {
+            return std::nullopt;
+        }
+        return descriptor;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+std::string capability_prompt() {
+    std::map<std::string, CapabilityDescriptor> descriptors;
+    std::error_code error;
+    for (const std::filesystem::path &directory :
+         capability_directories()) {
+        if (!std::filesystem::is_directory(directory, error)) {
+            error.clear();
+            continue;
+        }
+        for (const std::filesystem::directory_entry &entry :
+             std::filesystem::directory_iterator(directory, error)) {
+            if (error) {
+                break;
+            }
+            if (entry.path().extension() != ".json") {
+                continue;
+            }
+            auto descriptor =
+                read_capability_descriptor(entry.path());
+            if (!descriptor) {
+                continue;
+            }
+            if (!descriptors.contains(descriptor->id)) {
+                descriptors.emplace(descriptor->id,
+                                    std::move(*descriptor));
+            }
+        }
+        error.clear();
+    }
+    std::string text;
+    for (const auto &[id, descriptor] : descriptors) {
+        std::string available_commands;
+        for (const std::string &command : descriptor.commands) {
+            if (!available(command)) {
+                continue;
+            }
+            if (!available_commands.empty()) {
+                available_commands += ", ";
+            }
+            available_commands += command;
+        }
+        if (available_commands.empty()) {
+            continue;
+        }
+        text += "  ";
+        text += id;
+        text += " (";
+        text += descriptor.title;
+        text += "): ";
+        text += descriptor.description;
+        if (!descriptor.prompt.empty()) {
+            text += " ";
+            text += descriptor.prompt;
+        }
+        text += " [commands: ";
+        text += available_commands;
+        text += "]\n";
+    }
+    return text;
+}
+
 std::string environment_text() {
     std::string text = "Native Linux/UNIX environment.\n";
     utsname name{};
@@ -216,6 +384,11 @@ std::string environment_text() {
                  {"soffice", "libreoffice", "pandoc", "pdftotext"});
     append_group(text, "media", {"ffmpeg", "ffprobe"});
     append_group(text, "network", {"ip", "ss", "curl"});
+    const std::string capabilities = capability_prompt();
+    if (!capabilities.empty()) {
+        text += "detected capabilities:\n";
+        text += capabilities;
+    }
     (void)os;
     (void)machine;
     return text;

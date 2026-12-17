@@ -1,0 +1,7 @@
+{
+  "id": "documents.libreoffice",
+  "title": "LibreOffice",
+  "description": "Office document conversion and inspection.",
+  "commands": ["soffice", "libreoffice"],
+  "prompt": "Use soffice --headless --convert-to <format> for scripted document conversion."
+}

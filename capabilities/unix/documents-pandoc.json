@@ -1,0 +1,7 @@
+{
+  "id": "documents.pandoc",
+  "title": "Pandoc",
+  "description": "Convert Markdown, HTML, and document formats.",
+  "commands": ["pandoc"],
+  "prompt": "Use pandoc with explicit -f/-t/-o arguments; inspect --help for supported formats."
+}

@@ -939,7 +939,9 @@ if(LIBLIUI_BUILD_UNIX)
         VERSION ${PROJECT_VERSION}
         SOVERSION ${PROJECT_VERSION_MAJOR})
     target_compile_features(libliui_unix PUBLIC cxx_std_26)
-    target_compile_definitions(libliui_unix PRIVATE LIBLIUI_UNIX_BUILD=1)
+    target_compile_definitions(libliui_unix PRIVATE
+        LIBLIUI_UNIX_BUILD=1
+        LIBLIUI_UNIX_BUILD_CAPABILITY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/capabilities/unix")
     target_include_directories(libliui_unix
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -1898,6 +1900,10 @@ if(LIBLIUI_BUILD_UNIX)
 endif()
 if(LIBLIUI_BUILD_UNIXD)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_unixd)
+endif()
+if(LIBLIUI_BUILD_UNIX)
+    install(DIRECTORY capabilities/unix/
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/libliui/unix/capabilities)
 endif()
 if(LIBLIUI_BUILD_ICONS)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_icons)

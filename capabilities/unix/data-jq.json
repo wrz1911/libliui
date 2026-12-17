@@ -1,0 +1,7 @@
+{
+  "id": "data.jq",
+  "title": "jq",
+  "description": "Query and transform JSON documents.",
+  "commands": ["jq"],
+  "prompt": "Use jq filters as argv data; avoid relying on shell word splitting."
+}

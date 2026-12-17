@@ -1,0 +1,7 @@
+{
+  "id": "media.ffmpeg",
+  "title": "FFmpeg",
+  "description": "Transcode, inspect, and process audio/video files.",
+  "commands": ["ffmpeg", "ffprobe"],
+  "prompt": "Use ffprobe to inspect streams and ffmpeg for conversion; prefer explicit codec and format options."
+}

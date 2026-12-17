@@ -1,0 +1,7 @@
+{
+  "id": "search.ripgrep",
+  "title": "ripgrep",
+  "description": "Fast recursive text search over source trees.",
+  "commands": ["rg"],
+  "prompt": "Use rg with explicit paths and globs; JSON output is available with --json."
+}

@@ -65,6 +65,23 @@ unit 文件见
 
 协议面向本机 UDS；它不是直接暴露到局域网的认证协议。
 
+### 能力描述
+
+环境响应中的 `detected capabilities` 来自声明式能力文件：
+
+```text
+capabilities/unix/documents-libreoffice.json
+capabilities/unix/documents-pandoc.json
+capabilities/unix/media-ffmpeg.json
+capabilities/unix/search-ripgrep.json
+capabilities/unix/data-jq.json
+```
+
+每个描述只包含能力 ID、标题、说明、可执行文件名和提示词；是否存在由
+`PATH` 探测决定。模型看到的是真实存在的系统能力，而不是一组固定工具类。
+安装后文件位于 `$prefix/share/libliui/unix/capabilities`；开发和用户配置
+可用 `LIBLIUI_UNIX_CAPABILITY_DIR`（冒号分隔目录）追加描述。
+
 ## 认证与远程访问
 
 本机：
@@ -131,3 +148,14 @@ C++ 使用 `libliui::native::ServiceClient::connect(path)`，随后调用
 `jing.agency_remote` 另行验证景从 `--unix-socket` 调用服务端、服务端再调用
 真实 shell 的完整路径；它仍使用本地 UDS 和假模型，不是对真实 SSH 登录的
 替代品。
+
+SSH/PAM 路径的真实传输验收（不改系统 sshd 配置）：
+
+```sh
+tests/integration/ssh_unixd.sh build
+```
+
+该脚本生成临时 host/client key，在当前用户下启动临时 sshd（`UsePAM yes`），
+通过 SSH streamlocal forwarding 连接 `libliui-unixd`，再运行
+`libliui_unix_client_test`。它验证的是 SSH 密钥登录下的 SSH/PAM 账号会话
+路径；没有验证密码登录，也没有修改系统账号或 `/etc/ssh`。

@@ -62,7 +62,6 @@
 
 | 模块/目标 | 位置 | 职责 |
 |---|---|---|
-| 能力注册表 | `libliui_unix` 内部 | 汇总探测到的系统工具与声明式能力，生成提示词片段；扩展能力由能力描述或原生插件提供 |
 | `libliui_unix_plugins` | 后续可选 | 需要结构化句柄、PTY、桌面会话等能力时的原生插件 |
 
 Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，才把稳定部分提取
@@ -94,6 +93,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 当前首版状态：
 
 - `libliui_unix` 环境探测与 shell 执行已有 C ABI、C++ 封装、ABI 与测试；
+- `libliui_unix` 支持声明式能力描述：`capabilities/unix/*.json` 中的
+  `LibreOffice`、`pandoc`、`ffmpeg`、`ripgrep`、`jq` 等按命令探测后写入
+  环境提示词，也可通过 `LIBLIUI_UNIX_CAPABILITY_DIR` 添加额外描述；
 - `libliui_jing` 已能打开原生窗口，接收愿望文本，调用 OpenAI-compatible
   `/chat/completions`，并通过用户确认后调用 shell；
 - 景可用 `--agency SOCKET` 向外部 Agent 投影 World：观察窗口/愿望/状态/
@@ -114,7 +116,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `libliui-unixd` 首版 UDS 服务已完成，协议和 `SO_PEERCRED` 认证有测试；
   `libliui_unix` 已提供服务客户端 C ABI/C++ 封装，景可用 `--unix-socket`
   把环境和 shell 切换到该服务；SSH/PAM 接入边界见
-  [`UNIXD.md`](UNIXD.md)，真实 SSH 账号路径尚未自动化验证。
+  [`UNIXD.md`](UNIXD.md)；临时 sshd + `UsePAM=yes` + SSH streamlocal 转发
+  路径已用密钥登录验证，密码登录路径尚未验证。
 
 后续阶段：
 
@@ -200,6 +203,11 @@ export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
 
 远程客户端通过 SSH 登录系统账号（sshd/PAM），再把远端 UDS 转发到本机路径，
 然后让景使用该本地路径；服务端不保存密码、不开放明文 TCP。
+本地可用临时 sshd 做可复现验证：
+
+```sh
+tests/integration/ssh_unixd.sh build
+```
 
 也支持 `DEEPSEEK_API_KEY` 作为 API key 的后备来源。模型认为需要执行命令时，
 窗口会显示待批准命令；只有点击“允许执行”后才会调用 `libliui_unix`。
