@@ -27,6 +27,14 @@ LIBLIUI_API void libliui_core_text_destroy(libliui_core_text *text);
 LIBLIUI_API libliui_result
 libliui_core_text_get_max_width(const libliui_core_text *text,
                                 float *out_max_width);
+/*
+ * Returns the concatenated UTF-8 text of all runs. The pointer is owned by the
+ * Text object and remains valid until it is destroyed. Empty text yields a
+ * non-null pointer with length 0.
+ */
+LIBLIUI_API libliui_result
+libliui_core_text_get_utf8(const libliui_core_text *text,
+                           const char **out_utf8, uint32_t *out_length);
 
 LIBLIUI_API libliui_result
 libliui_core_text_measure(const libliui_core_text *text,

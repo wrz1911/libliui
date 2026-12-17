@@ -8,7 +8,7 @@ header libliui/canvas_agency/bridge.h
   struct libliui_canvas_agency_desc size=16 align=8
     field struct_size : uint32_t @byte=0
     field id_prefix : const char * @byte=8
-  struct libliui_canvas_agency_object size=144 align=8
+  struct libliui_canvas_agency_object size=152 align=8
     field struct_size : uint32_t @byte=0
     field id : const char * @byte=8
     field role : const char * @byte=16
@@ -26,6 +26,7 @@ header libliui/canvas_agency/bridge.h
     field numeric_min : double @byte=120
     field numeric_max : double @byte=128
     field numeric_increment : double @byte=136
+    field text : const libliui_core_text * @byte=144
   typedef libliui_canvas_agency = struct libliui_canvas_agency
   typedef libliui_canvas_agency_action_args_fn = libliui_result (*)(void *, const char *, const char *, const char *)
   typedef libliui_canvas_agency_action_fn = libliui_result (*)(void *, const char *, const char *)

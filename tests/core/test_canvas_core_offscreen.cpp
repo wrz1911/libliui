@@ -284,12 +284,36 @@ int main() {
             object.numeric_min = 0.0;
             object.numeric_max = 10.0;
             object.numeric_increment = 1.0;
+
+            libliui_text_style label_style{};
+            label_style.struct_size = sizeof(label_style);
+            label_style.size = 16.0f;
+            label_style.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            libliui_core_text_run label_run{};
+            label_run.struct_size = sizeof(label_run);
+            label_run.utf8 = "Hello";
+            label_run.utf8_length = 5;
+            label_run.style = label_style;
+            libliui_core_text *label = nullptr;
+            check(libliui_core_text_create(&label_run, 1, 120.0f, &label) ==
+                          LIBLIUI_RESULT_OK &&
+                      label != nullptr,
+                  "Canvas Agency label Text can be created");
+            libliui_canvas_agency_object text_object{};
+            text_object.struct_size =
+                static_cast<std::uint32_t>(sizeof(text_object));
+            text_object.id = "label";
+            text_object.name = "Canvas label";
+            text_object.bounds = libliui_rect{10.0f, 60.0f, 0.0f, 0.0f};
+            text_object.text = label;
+            const libliui_canvas_agency_object objects[] = {object,
+                                                            text_object};
             check(libliui_canvas_agency_set_objects(
-                      state_bridge, &object, 1) == LIBLIUI_RESULT_OK &&
+                      state_bridge, objects, 2) == LIBLIUI_RESULT_OK &&
                       libliui_canvas_agency_sync(state_bridge,
                                                  &state_canvas) ==
                           LIBLIUI_RESULT_OK,
-                  "Canvas Agency semantic object can be declared");
+                  "Canvas Agency semantic objects can be declared");
             snapshot = nullptr;
             check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
                       LIBLIUI_RESULT_OK &&
@@ -308,6 +332,26 @@ int main() {
                           text.find("\"actions\":[\"click\"]") !=
                               std::string::npos,
                       "Canvas Agency object projects transformed bounds and actions");
+                libliui_agency_string_free(snapshot);
+            }
+            snapshot = nullptr;
+            check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
+                      LIBLIUI_RESULT_OK &&
+                      snapshot != nullptr,
+                  "Canvas Agency Text snapshot can be read");
+            if (snapshot != nullptr) {
+                const std::string text = snapshot;
+                check(text.find("\"id\":\"statetest:object:label\"") !=
+                          std::string::npos &&
+                          text.find("\"role\":\"text\"") !=
+                              std::string::npos &&
+                          text.find("\"value\":\"Hello\"") !=
+                              std::string::npos &&
+                          text.find("\"bounds\":[20.0,80.0,") !=
+                              std::string::npos &&
+                          text.find("\"text\":{") !=
+                              std::string::npos,
+                      "Canvas Agency Text object derives value, role, bounds and text state");
                 libliui_agency_string_free(snapshot);
             }
             CanvasActionRoute route;
@@ -350,6 +394,9 @@ int main() {
                 check(std::strstr(snapshot, "statetest:object:") == nullptr,
                       "Canvas Agency removes cleared object nodes");
                 libliui_agency_string_free(snapshot);
+            }
+            if (label != nullptr) {
+                libliui_core_text_destroy(label);
             }
             libliui_canvas_agency_destroy(state_bridge);
             snapshot = nullptr;

@@ -98,7 +98,8 @@
 - Canvas 状态/对象桥（可选模块 `libliui_canvas_agency`）已实现：按
   `<prefix>:canvas*` 结构把 width/height/scale/alpha/transform/layer_depth/
   clip_depth 投影为 World 节点；应用可声明语义对象并投影为
-  `<prefix>:object:*`，含变换后 bounds、actions 与 action 路由；Core 的
+  `<prefix>:object:*`，含变换后 bounds、actions 与 action 路由；对象可携带
+  内建 Text，自动测量并发布 value/role/text 状态；Core 的
   `get_layer_depth` / `get_clip_depth` 提供状态读取；测试
   `core.canvas_core_offscreen` 覆盖节点、状态更新、对象 bounds/identity、
   action dispatch 与销毁清理；

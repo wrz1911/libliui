@@ -4,6 +4,7 @@
 
 #include "libliui/agency/agency.h"
 #include "libliui/core/canvas.h"
+#include "libliui/core/text.h"
 #include "libliui/canvas_agency/export.h"
 
 #ifdef __cplusplus
@@ -58,6 +59,13 @@ typedef struct libliui_canvas_agency_object {
     double numeric_min;
     double numeric_max;
     double numeric_increment;
+    /*
+     * Optional built-in Text object. When set, sync measures its layout on the
+     * active Canvas and uses bounds.x/y as the draw origin; role defaults to
+     * "text", value defaults to its UTF-8 text and HAS_TEXT is added. The Text
+     * object must remain alive through the sync calls that publish it.
+     */
+    const libliui_core_text *text;
 } libliui_canvas_agency_object;
 
 typedef libliui_result (LIBLIUI_CALL *libliui_canvas_agency_action_fn)(

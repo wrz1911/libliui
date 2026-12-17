@@ -74,6 +74,7 @@ libliui_result guarded(Fn &&fn) {
 
 struct libliui_core_text {
     std::vector<StoredRun> runs;
+    std::string utf8;
     float max_width = 0.0f;
 };
 
@@ -103,6 +104,9 @@ libliui_core_text_create(const libliui_core_text_run *runs,
             stored.tag = source.tag;
             text->runs.push_back(std::move(stored));
         }
+        for (const StoredRun &stored : text->runs) {
+            text->utf8 += stored.text;
+        }
         *out_text = text.release();
         return LIBLIUI_RESULT_OK;
     });
@@ -119,6 +123,17 @@ libliui_core_text_get_max_width(const libliui_core_text *text,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     *out_max_width = text->max_width;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_text_get_utf8(const libliui_core_text *text,
+                           const char **out_utf8, uint32_t *out_length) {
+    if (text == nullptr || out_utf8 == nullptr || out_length == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_utf8 = text->utf8.c_str();
+    *out_length = static_cast<uint32_t>(text->utf8.size());
     return LIBLIUI_RESULT_OK;
 }
 

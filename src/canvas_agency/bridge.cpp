@@ -124,6 +124,7 @@ namespace {
         double numeric_min = 0.0;
         double numeric_max = 1.0;
         double numeric_increment = 0.01;
+        const libliui_core_text *text = nullptr;
     };
 
     bool valid_object(const libliui_canvas_agency_object &desc) {
@@ -169,6 +170,7 @@ namespace {
         object.numeric_min = desc.numeric_min;
         object.numeric_max = desc.numeric_max;
         object.numeric_increment = desc.numeric_increment;
+        object.text = desc.text;
         return object;
     }
 
@@ -358,14 +360,46 @@ libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
             for (const std::string &action : object.actions) {
                 actions.push_back(action.c_str());
             }
-            const std::array<double, 4> object_bounds =
+            const char *role = object.role.empty() ? "text"
+                                                   : object.role.c_str();
+            std::string value = object.value;
+            std::uint32_t flags = object.flags;
+            std::array<double, 4> object_bounds =
                 transform_bounds(matrix, object.bounds);
+            if (object.text != nullptr) {
+                libliui_core_text_layout layout{};
+                layout.struct_size =
+                    static_cast<std::uint32_t>(sizeof(layout));
+                if (libliui_core_text_measure(object.text, canvas, &layout) !=
+                    LIBLIUI_RESULT_OK) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const char *utf8 = nullptr;
+                std::uint32_t utf8_length = 0;
+                if (libliui_core_text_get_utf8(object.text, &utf8,
+                                                &utf8_length) !=
+                    LIBLIUI_RESULT_OK) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (object.value.empty()) {
+                    value.assign(utf8 != nullptr ? utf8 : "",
+                                 utf8_length);
+                }
+                if (object.role.empty()) {
+                    role = "text";
+                }
+                flags |= LIBLIUI_AGENCY_NODE_HAS_TEXT;
+                libliui_rect local = object.bounds;
+                local.width = layout.width;
+                local.height = layout.height;
+                object_bounds = transform_bounds(matrix, local);
+            }
             result = writer.set(
-                id, root, object.role.c_str(), object.name.c_str(),
-                object.value.c_str(), object_bounds, object.flags,
-                object.numeric_value, object.numeric_min,
-                object.numeric_max, object.numeric_increment,
-                object.description.c_str(), object.help_text.c_str(),
+                id, root, role, object.name.c_str(), value.c_str(),
+                object_bounds, flags, object.numeric_value,
+                object.numeric_min, object.numeric_max,
+                object.numeric_increment, object.description.c_str(),
+                object.help_text.c_str(),
                 actions.empty() ? nullptr : actions.data(),
                 static_cast<std::uint32_t>(actions.size()), object.caret,
                 object.anchor);

@@ -45,6 +45,13 @@ int main() {
         check(libliui_core_text_get_max_width(text, nullptr) ==
                   LIBLIUI_RESULT_INVALID_ARGUMENT,
               "Text getter validates its output");
+        const char *utf8 = nullptr;
+        std::uint32_t utf8_length = 0;
+        check(libliui_core_text_get_utf8(text, &utf8, &utf8_length) ==
+                      LIBLIUI_RESULT_OK &&
+                  utf8 != nullptr && utf8_length == 5 &&
+                  std::string_view(utf8, utf8_length) == "Hello",
+              "Text exposes concatenated UTF-8 content");
         libliui_core_text_destroy(text);
     }
 
@@ -79,6 +86,8 @@ int main() {
         check(width.has_value() &&
                   std::fabs(*width - 120.0f) < 1e-4f,
               "C++ Text wrapper exposes max_width");
+        check(cpp_text->utf8() == "Hello",
+              "C++ Text wrapper exposes UTF-8 content");
     }
     if (failures != 0) {
         return 1;

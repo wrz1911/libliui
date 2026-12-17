@@ -576,6 +576,7 @@ header libliui/core/text.h
   function libliui_core_text_destroy : void (libliui_core_text *)
   function libliui_core_text_draw : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, libliui_core_text_layout *)
   function libliui_core_text_get_max_width : libliui_result (const libliui_core_text *, float *)
+  function libliui_core_text_get_utf8 : libliui_result (const libliui_core_text *, const char **, uint32_t *)
   function libliui_core_text_hit_test : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, _Bool *, uint32_t *)
   function libliui_core_text_measure : libliui_result (const libliui_core_text *, libliui_core_canvas *, libliui_core_text_layout *)
   function libliui_core_text_position : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, _Bool *, uint32_t *)

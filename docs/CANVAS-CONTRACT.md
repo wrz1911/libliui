@@ -50,7 +50,9 @@
   （`<prefix>:canvas*`），供 Agent 调试和 AT 投影复用；应用还可用
   `libliui_canvas_agency_set_objects` 声明语义对象（本地 bounds、role/name/value、
   actor/numeric 状态），桥按当前 Canvas 变换投影为 `<prefix>:object:*` 节点，
-  并通过 `dispatch_action*` 把已声明 action 路由回宿主；桥不改变绘制语义；
+  并通过 `dispatch_action*` 把已声明 action 路由回宿主；对象可直接带
+  `libliui_core_text`，同步时自动测量布局、提取 UTF-8 value 并以 text 语义
+  发布；桥不改变绘制语义；
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧 `fill_rect*`/`stroke_rect*`/gradient/shimmer/wave/arc/
@@ -96,7 +98,7 @@
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
   clip 恢复与嵌套 Layer；离屏测试覆盖嵌套路径裁剪交集、嵌套子层 Material filter
   的 job 顺序；
-  `core.text_object` 覆盖 Text 对象创建、校验和
+  `core.text_object` 覆盖 Text 对象创建、校验、UTF-8 内容读取和
   路径裁剪内外像素；离屏测试同时覆盖 Layer/临时 Layer 纹理的延迟释放；
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收
   `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/

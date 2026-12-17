@@ -90,6 +90,19 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Text 对象进入 World 语义（新目标 Round 6）
+
+- Core Text 新增 `libliui_core_text_get_utf8`（借用文本，生命周期随对象）与
+  C++ `Text::utf8()`；`core.text_object` 覆盖内容读取。
+- `libliui_canvas_agency_object` 末尾增加 `const libliui_core_text *text`：sync
+  测量布局、以 bounds.x/y 为绘制原点写回测量后的 AABB、自动提取 UTF-8 value、
+  默认 role=text，并发布 text 状态；Text 对象须在发布期间存活。
+- 测试：离屏测试声明普通 button 对象与 Text 对象，断言 Text 节点
+  role/value/bounds/text 状态；现有 box bounds/action 测试保持。ABI 快照更新。
+- 文档、决策 B-386；dev 全量 59/59，ABI 快照更新。
+- 未做：Text 的 set_text_selection/scroll 真实回写；Path/Layer 内建身份；
+  旧 UI World 真源；设备丢失重建。
+
 ## 2026-12-17 Canvas 验收接入 Canvas Agency（新目标 Round 5）
 
 - `examples/canvas-acceptance --agency` 增加 `libliui_canvas_agency` 桥：World 中

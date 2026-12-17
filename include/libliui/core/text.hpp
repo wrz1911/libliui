@@ -66,6 +66,17 @@ public:
         return handle_;
     }
 
+    [[nodiscard]] std::string_view utf8() const {
+        const char *data = nullptr;
+        std::uint32_t length = 0;
+        if (libliui_core_text_get_utf8(handle_, &data, &length) !=
+                LIBLIUI_RESULT_OK ||
+            data == nullptr) {
+            return {};
+        }
+        return std::string_view(data, length);
+    }
+
     [[nodiscard]] std::expected<float, Error> max_width() const {
         float value = 0.0f;
         const libliui_result result =

@@ -28,7 +28,8 @@
   `--atspi` 同样走 World 投影，CTest `ui_agency.preview_atspi` 用真实总线
   客户端验证 slider Value 写入；
 - Canvas 状态/对象投影（可选 `libliui_canvas_agency`）：Canvas 尺寸、transform、
-  alpha、层/clip 深度和语义对象进入同一 World；对象动作由宿主 World action
+  alpha、层/clip 深度和语义对象进入同一 World；对象可携带内建
+  `libliui_core_text`，自动发布测量后的 text 节点；对象动作由宿主 World action
   handler 调用 `libliui_canvas_agency_dispatch_action*` 校验并回写；
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端 serve）、`agency.server_poll`（同一测试用 poll 步进）、
