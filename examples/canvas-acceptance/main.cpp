@@ -119,6 +119,7 @@ int run_acceptance(bool require_wayland, const std::string &output) {
     std::optional<Image> image;
     std::optional<Material> material;
     std::optional<Layer> layer;
+    std::optional<Layer> blend_layer;
     const std::array<std::uint8_t, 64> image_pixels{
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255,
@@ -312,11 +313,95 @@ int run_acceptance(bool require_wayland, const std::string &output) {
             require(text->draw(canvas, 400.0f, 480.0f).has_value(),
                     "text object draw failed");
         }
+
+        // New-contract feature strip: Paint blend, Paint blur, Layer blend and
+        // path clipping, kept clear of the older scene so pixels are stable.
+        Path paint_base;
+        Path paint_blue;
+        require(make_path(paint_base, 720.0f, 20.0f, 140.0f, 40.0f) &&
+                    make_path(paint_blue, 740.0f, 30.0f, 100.0f, 20.0f),
+                "paint blend paths failed");
+        require(libliui::core::fill_path(
+                    canvas, paint_base, Color{1.0f, 0.0f, 0.0f, 1.0f})
+                    .has_value(),
+                "paint blend base failed");
+        Paint additive_paint = Paint::solid(Color{0.0f, 0.0f, 1.0f, 1.0f});
+        additive_paint.flags = LIBLIUI_CORE_PAINT_BLEND_ADD;
+        require(libliui::core::fill_path_paint(canvas, paint_blue,
+                                               additive_paint)
+                    .has_value(),
+                "additive paint fill failed");
+
+        Path blur_path;
+        require(make_path(blur_path, 720.0f, 70.0f, 100.0f, 30.0f),
+                "paint blur path failed");
+        Paint blur_paint = Paint::solid(Color{0.0f, 0.0f, 1.0f, 1.0f});
+        blur_paint.flags = LIBLIUI_CORE_PAINT_FILTER_BLUR << 2;
+        blur_paint.filter_radius = 6.0f;
+        require(libliui::core::fill_path_paint(canvas, blur_path, blur_paint)
+                    .has_value(),
+                "paint blur fill failed");
+
+        Path blend_base;
+        Path blend_content;
+        require(make_path(blend_base, 720.0f, 120.0f, 140.0f, 50.0f) &&
+                    make_path(blend_content, 720.0f, 120.0f, 140.0f, 50.0f),
+                "layer blend paths failed");
+        require(libliui::core::fill_path(
+                    canvas, blend_base, Color{0.0f, 0.0f, 1.0f, 1.0f})
+                    .has_value(),
+                "layer blend base failed");
+        if (!blend_layer) {
+            auto created = Layer::create(canvas);
+            require(created.has_value(), "blend layer creation failed");
+            if (created) {
+                blend_layer.emplace(std::move(*created));
+            }
+        }
+        if (blend_layer) {
+            require(blend_layer->set_blend(LIBLIUI_CORE_LAYER_BLEND_ADD)
+                        .has_value(),
+                    "blend layer mode failed");
+            require(libliui::core::begin_layer(
+                        canvas, *blend_layer,
+                        Rect{720.0f, 120.0f, 140.0f, 50.0f})
+                        .has_value(),
+                    "blend layer begin failed");
+            require(libliui::core::fill_path(
+                        canvas, blend_content, Color{0.0f, 1.0f, 0.0f, 1.0f})
+                        .has_value(),
+                    "blend layer content failed");
+            require(libliui::core::end_layer(canvas).has_value(),
+                    "blend layer end failed");
+        }
+
+        Path clip_region;
+        Path clip_triangle;
+        require(make_path(clip_region, 720.0f, 180.0f, 140.0f, 60.0f),
+                "clip region failed");
+        require(clip_triangle.move_to(720.0f, 240.0f).has_value() &&
+                    clip_triangle.line_to(790.0f, 180.0f).has_value() &&
+                    clip_triangle.line_to(860.0f, 240.0f).has_value() &&
+                    clip_triangle.close().has_value(),
+                "clip triangle failed");
+        require(libliui::core::fill_path(
+                    canvas, clip_region, Color{1.0f, 0.0f, 0.0f, 1.0f})
+                    .has_value(),
+                "clip base failed");
+        require(libliui::core::push_clip_path(canvas, clip_triangle)
+                    .has_value(),
+                "path clip push failed");
+        require(libliui::core::fill_path(
+                    canvas, clip_region, Color{0.0f, 1.0f, 0.0f, 1.0f})
+                    .has_value(),
+                "path clip fill failed");
+        require(libliui::core::pop_clip_path(canvas).has_value(),
+                "path clip pop failed");
     };
 
     auto window = Window::create(
         *application,
-        Window::Options{.width = 760, .height = 520,
+        Window::Options{.width = 900, .height = 520,
                         .title = "libliui canvas acceptance"},
         std::move(callbacks));
     if (!window) {
@@ -393,6 +478,44 @@ int run_acceptance(bool require_wayland, const std::string &output) {
     }
     if (nonblack < 1000 || warm < 100 || cool < 100) {
         fail("captured scene lacks expected warm/cool content");
+        return 1;
+    }
+    auto pixel_at = [&](float logical_x, float logical_y) {
+        const auto x = static_cast<std::uint32_t>(
+            logical_x * static_cast<float>(capture.width) / 900.0f);
+        const auto y = static_cast<std::uint32_t>(
+            logical_y * static_cast<float>(capture.height) / 520.0f);
+        const std::size_t index =
+            (static_cast<std::size_t>(y) * capture.width + x) * 4u;
+        return std::array<int, 4>{
+            capture.pixels[index], capture.pixels[index + 1],
+            capture.pixels[index + 2], capture.pixels[index + 3]};
+    };
+    auto near = [](int value, int expected) {
+        return value >= expected - 12 && value <= expected + 12;
+    };
+    const auto additive = pixel_at(790, 40);
+    if (!near(additive[0], 255) || !near(additive[1], 0) ||
+        !near(additive[2], 255)) {
+        fail("Paint additive region did not produce magenta");
+        return 1;
+    }
+    const auto blur_center = pixel_at(770, 85);
+    if (!near(blur_center[0], 255) || !near(blur_center[2], 0)) {
+        fail("Paint blur region did not keep a blue core");
+        return 1;
+    }
+    const auto layer_add = pixel_at(790, 145);
+    if (!near(layer_add[0], 255) || !near(layer_add[1], 255) ||
+        !near(layer_add[2], 0)) {
+        fail("Layer additive region did not produce cyan");
+        return 1;
+    }
+    const auto clip_inside = pixel_at(790, 220);
+    const auto clip_outside = pixel_at(730, 190);
+    if (!near(clip_inside[1], 255) || near(clip_inside[2], 255) ||
+        !near(clip_outside[2], 255) || near(clip_outside[1], 255)) {
+        fail("Path clip region did not clip the green fill");
         return 1;
     }
     if (!output.empty() && !write_ppm(output, capture)) {

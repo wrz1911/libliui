@@ -68,6 +68,7 @@
   Layer、路径 mask 和 Material filter 填充/描边路径；描边使用内部 stroke
   outline Path 作为 mask；可在已有 Layer 内使用（临时层成为嵌套 Layer）；
 - 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI
+  （含 Layer/Paint additive、Paint blur、路径裁剪；按真实捕获缩放断言像素）
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；
 - Agency `render.snapshot`：通过 `libliui_agency_world_set_render_handler` 注册

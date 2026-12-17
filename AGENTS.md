@@ -65,6 +65,17 @@
 - 结论：混合因子/操作不同即需要不同管线；一次 draw 内切换 blend 需按图元顺序分成连续批次切换 pipeline；预乘 source-over 使用 ONE/ONE_MINUS_SRC_ALPHA，multiply/screen 使用对应颜色因子、alpha 仍按 source-over。
 - 对本项目：Layer composite prim 用 Prim flags 编码 blend；Renderer 按连续段绑定 normal/additive/multiply/screen pipeline，保持原图元顺序。
 
+## 2026-12-17 公开契约验收扩展（Round 63）
+
+- `examples/canvas-acceptance` 增加 Paint additive、Paint blur、Layer
+  additive、Path clip 区域；窗口改为 900×520 逻辑像素；新增按捕获缩放换算的
+  像素断言（additive 品红、blur 蓝色核心、layer additive 青色、clip 内外红/绿）。
+- 运行环境捕获 1350×780（HiDPI 1.5x），验收通过；继续只包含公开头文件。
+- 文档 AGENT-ACCEPTANCE / Canvas contract / 实现状态、决策 B-379；CTest
+  `acceptance.canvas_public` 已在 Wayland 手工验证；dev 全量 56/56。
+- 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
+  旧 Canvas 状态变换、Material Paint 的验收覆盖。
+
 ## 2026-12-17 Paint blur filter v0（Round 62）
 
 - `libliui_core_paint.flags` bits 2..3 选择 filter，新增 enum

@@ -20,7 +20,9 @@
   - 自制 SPIR-V fragment shader 的自定义 Material，作为 Layer filter；
   - Canvas save/translate/rotate/restore 状态变换；
   - Text 对象布局与绘制；
-  - 用 `Window::capture_next` 捕获真实窗口帧，扫描非黑、暖色和冷色像素。
+  - Paint additive blend、Paint blur filter、Layer additive blend、Path clip；
+  - 用 `Window::capture_next` 捕获真实窗口帧，扫描非黑、暖色和冷色像素，并按
+    逻辑坐标在真实捕获缩放后断言 additive/blur/layer/clip 区域像素。
 - 着色器接口按 Material 公共契约编写，由构建期 `glslc` 编译；验收程序不包含
   内部 renderer/Painter 头文件。
 
@@ -54,4 +56,6 @@ CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这�
 - 这个验收证明公开 API 能组合出复杂场景并读回真实像素，不等于已证明任意
   新 Agent 生成成功；后续应让外部 Agent 在仅给定公开文档/头文件的条件下重复。
 - Agency `render.snapshot` 尚未接入；本程序直接使用公开窗口捕获 API。
-- 仍缺少 Material Paint、GPU stencil、旧 Canvas 变换等完整对象能力。
+- 仍缺少 Material Paint、自定义顶点/UBO、GPU stencil、旧 Canvas 绘制函数
+  状态变换等完整对象能力；当前场景仍是固定的公开契约 fixture，不是外部 Agent
+  自主生成过程本身。
