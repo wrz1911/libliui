@@ -63,6 +63,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - Splitter 也参与键盘焦点：Tab 聚焦后左右键调整比例并持久化；
 - 视觉：窗口暗角 backdrop、选中宫 300ms accent 闪光；Application::post 帧泵；
   光标随控件/拖动/备注区域变化，窗口标题跟随盘面；
+  C 键复制盘面可访问摘要到系统剪贴板；
 - 历史/设置：历史保存当前选项到 `$XDG_DATA_HOME/libliui-qimen/history.json`，
   读取最近一条；主题、分栏比例及最后一次时间/盘型/局数保存到
   `$XDG_CONFIG_HOME/libliui-qimen/settings.json`；JSON 写入使用临时文件

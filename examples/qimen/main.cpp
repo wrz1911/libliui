@@ -2547,6 +2547,19 @@ int main(int argc, char **argv) {
                     }
                     return;
                 }
+                if (event.keysym == XKB_KEY_c) {
+                    if (state.chart && window) {
+                        const std::string summary =
+                            state.chart->to_accessible_summary();
+                        state.status = window->copy_text(summary)
+                                           ? "已复制盘面摘要"
+                                           : "复制摘要失败";
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
                 if (state.chart &&
                     state.chart->pan_type == qimen::PanType::ShanXiang) {
                     bool changed = false;
