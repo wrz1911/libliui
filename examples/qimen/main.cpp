@@ -1023,14 +1023,22 @@ struct BoardGeometry {
     float origin_x = 0.0f;
     float origin_y = 0.0f;
     float cell = 0.0f;
+    float board_x = 0.0f;
+    float board_y = 0.0f;
+    float board_size = 0.0f;
+    float band = 0.0f;
 };
 
 BoardGeometry board_geometry(const Rect &rect) {
     const float pad = 18.0f;
-    const float grid =
+    const float board =
         std::min(rect.width - pad * 2.0f, rect.height - pad * 2.0f);
-    return BoardGeometry{rect.x + (rect.width - grid) * 0.5f,
-                         rect.y + (rect.height - grid) * 0.5f, grid / 3.0f};
+    const float band = 30.0f;
+    const float grid = std::max(1.0f, board - band * 2.0f);
+    const float board_x = rect.x + (rect.width - board) * 0.5f;
+    const float board_y = rect.y + (rect.height - board) * 0.5f;
+    return BoardGeometry{board_x + band, board_y + band, grid / 3.0f,
+                         board_x, board_y, board, band};
 }
 
 Rect board_cell(const BoardGeometry &geometry, int row, int column) {
@@ -1629,7 +1637,25 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     const BoardGeometry geometry = board_geometry(rect);
-    const float cell_size = geometry.cell;
+    const auto draw_symbol = [&](const std::optional<std::string> &value,
+                                 float anchor_x, float baseline,
+                                 int align, TextRole role,
+                                 ThemeColor color) {
+        if (!value || value->empty()) {
+            return;
+        }
+        float width = 0.0f;
+        if (const auto measured = canvas.measure_text(*value, role, color)) {
+            width = *measured;
+        }
+        float x = anchor_x;
+        if (align == 2) {
+            x -= width;
+        } else if (align == 1) {
+            x -= width * 0.5f;
+        }
+        (void)canvas.draw_text(x, baseline, *value, role, color);
+    };
 
     for (int row = 0; row < 3; ++row) {
         for (int column = 0; column < 3; ++column) {
@@ -1654,64 +1680,102 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
                     (void)canvas.base().fill_rect(inner, glow, 10.0f);
                 }
             }
-            const float x = cell.x + 14.0f;
-            (void)canvas.draw_text(x, cell.y + 32.0f,
-                                   "宫 " + std::to_string(number),
-                                   TextRole::caption, ThemeColor::text_dim);
-            (void)canvas.draw_text(x, cell.y + 70.0f, palace.display_name(),
-                                   TextRole::title, ThemeColor::text);
-            std::string middle;
-            if (palace.deity) {
-                middle += *palace.deity;
+            if (number == 5) {
+                continue;
             }
-            if (palace.star) {
-                if (!middle.empty()) {
-                    middle += " · ";
-                }
-                middle += *palace.star;
-            }
-            if (palace.gate) {
-                if (!middle.empty()) {
-                    middle += " · ";
-                }
-                middle += *palace.gate;
-            }
-            (void)canvas.draw_text(x, cell.y + 106.0f, middle,
-                                   TextRole::body, ThemeColor::accent);
-            std::string stems;
-            if (palace.heaven_stem) {
-                stems += "天 " + *palace.heaven_stem;
-            }
-            if (palace.earth_stem) {
-                if (!stems.empty()) {
-                    stems += "   ";
-                }
-                stems += "地 " + *palace.earth_stem;
-            }
-            if (palace.hidden_stem) {
-                if (!stems.empty()) {
-                    stems += "   ";
-                }
-                stems += "暗 " + *palace.hidden_stem;
-            }
-            (void)canvas.draw_text(x, cell.y + 140.0f, stems,
-                                   TextRole::body, ThemeColor::text);
-            std::string marks;
+            const float pad = 10.0f;
+            const float row_height = inner.height / 3.0f;
+            const float top_baseline =
+                inner.y + row_height * 0.5f + 7.0f;
+            const float middle_baseline =
+                inner.y + row_height * 1.5f + 7.0f;
+            const float bottom_baseline =
+                inner.y + row_height * 2.5f + 7.0f;
+            const float left_x = inner.x + pad;
+            const float center_x = inner.x + inner.width * 0.5f;
+            const float right_x = inner.x + inner.width - pad;
+            const bool gate_po = palace.is_gate_po();
+            draw_symbol(palace.deity, left_x, top_baseline, 0,
+                        TextRole::title, ThemeColor::text);
+            draw_symbol(palace.four_corner_word, center_x, top_baseline,
+                        1, TextRole::title, ThemeColor::accent);
             if (palace.is_kong) {
-                marks += "空";
+                const float diameter = 14.0f;
+                const float circle_x = right_x - diameter * 0.5f;
+                const float circle_y =
+                    inner.y + row_height * 0.5f;
+                (void)canvas.draw_arc(
+                    Rect{circle_x - diameter * 0.5f,
+                         circle_y - diameter * 0.5f, diameter, diameter},
+                    1.2f, 0.0f, 6.283185f, ThemeColor::danger);
             }
-            if (palace.is_ma) {
-                if (!marks.empty()) {
-                    marks += " · ";
-                }
-                marks += "马";
-            }
-            if (!marks.empty()) {
-                (void)canvas.draw_text(x, cell.y + cell_size - 18.0f,
-                                       marks, TextRole::caption,
-                                       ThemeColor::danger);
-            }
+            draw_symbol(palace.heaven_stem, left_x, middle_baseline, 0,
+                        TextRole::title,
+                        palace.heaven_state != qimen::SiHai::None
+                            ? ThemeColor::danger
+                            : ThemeColor::text);
+            draw_symbol(palace.human_deity, center_x, middle_baseline, 1,
+                        TextRole::title, ThemeColor::text_dim);
+            draw_symbol(palace.star, right_x, middle_baseline, 2,
+                        TextRole::title, ThemeColor::text);
+            draw_symbol(palace.earth_stem, left_x, bottom_baseline, 0,
+                        TextRole::title,
+                        palace.earth_state != qimen::SiHai::None
+                            ? ThemeColor::danger
+                            : ThemeColor::text);
+            draw_symbol(palace.earth_deity, center_x, bottom_baseline, 1,
+                        TextRole::title, ThemeColor::text_dim);
+            draw_symbol(palace.gate, right_x, bottom_baseline, 2,
+                        TextRole::title,
+                        gate_po ? ThemeColor::danger : ThemeColor::text);
         }
+    }
+    const auto draw_hidden = [&](int palace, float center_x,
+                                 float center_y) {
+        const std::string &text =
+            chart.hidden_stems[static_cast<std::size_t>(palace - 1)];
+        if (text.empty()) {
+            return;
+        }
+        float width = 0.0f;
+        if (const auto measured =
+                canvas.measure_text(text, TextRole::body,
+                                    ThemeColor::text_dim)) {
+            width = *measured;
+        }
+        (void)canvas.draw_text(center_x - width * 0.5f,
+                               center_y + 5.0f, text, TextRole::body,
+                               ThemeColor::text_dim);
+    };
+    draw_hidden(9, geometry.board_x + geometry.board_size * 0.5f,
+                geometry.board_y + geometry.band * 0.5f);
+    draw_hidden(1, geometry.board_x + geometry.board_size * 0.5f,
+                geometry.board_y + geometry.board_size -
+                    geometry.band * 0.5f);
+    static constexpr std::array<int, 3> left_palaces{4, 3, 8};
+    static constexpr std::array<int, 3> right_palaces{2, 7, 6};
+    for (int row = 0; row < 3; ++row) {
+        const float cy = geometry.origin_y +
+                         geometry.cell * (row + 0.5f);
+        draw_hidden(left_palaces[static_cast<std::size_t>(row)],
+                    geometry.board_x + geometry.band * 0.5f, cy);
+        draw_hidden(right_palaces[static_cast<std::size_t>(row)],
+                    geometry.board_x + geometry.board_size -
+                        geometry.band * 0.5f,
+                    cy);
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (chart.ma_markers[static_cast<std::size_t>(i)].empty()) {
+            continue;
+        }
+        const float x = (i == 1 || i == 3)
+                            ? geometry.board_x + geometry.board_size - 14.0f
+                            : geometry.board_x + 14.0f;
+        const float y = (i >= 2)
+                            ? geometry.board_y + geometry.board_size - 14.0f
+                            : geometry.board_y + 18.0f;
+        (void)canvas.draw_text(x, y, "马", TextRole::body,
+                               ThemeColor::danger);
     }
 }
 
