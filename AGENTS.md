@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：公开无障碍节点快照桥接：`libliui_ui_a11y_*`（create/
+  start/stop/update/destroy）与 C++ `AccessibilityBridge`；复用内部 AT-SPI
+  bridge；App 尚未发布节点树；新增 ABI 符号/头快照与测试。
 - 2026-12-17：奇门帮助面板：F1 切换右侧快捷键说明，Esc 在帮助可见
   时先关闭帮助；KWin 渲染通过。
 - 2026-12-17：奇门盘面摘要复制：C 调用公开 Window::copy_text，复制

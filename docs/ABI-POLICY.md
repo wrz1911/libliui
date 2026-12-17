@@ -831,3 +831,13 @@ libliui_core_canvas_draw_icon
   false；不需要 canvas；
 - C++26 `document_table_cell_neighbor` 返回 `DocumentTableCellNeighbor`；
   仅提供导航几何，焦点/事件仍由调用方持有。
+
+## 19. 公开无障碍节点快照（0.1.0 新增）
+
+- `libliui_ui_a11y_create/destroy/start/stop/update`：调用方以扁平
+  `libliui_ui_a11y_node` 快照发布角色/名称/值/矩形/状态/文本信息；
+  库内部复用现有 AT-SPI bridge，不暴露内部 UI 状态机；
+- `libliui_ui_a11y` 是不可复制的 opaque handle；字符串和矩形只在
+  update 调用期间借用；错误输入返回 INVALID_ARGUMENT；
+- C++26 `AccessibilityBridge` 提供 RAII 封装；测试覆盖 create/update/
+  非法角色/未知 flags 和析构。

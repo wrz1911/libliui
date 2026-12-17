@@ -165,3 +165,8 @@ libliui_ui_search_field_draw
 libliui_ui_search_field_measure
 libliui_ui_scroll_area_draw
 libliui_ui_scroll_area_measure
+libliui_ui_a11y_create
+libliui_ui_a11y_destroy
+libliui_ui_a11y_start
+libliui_ui_a11y_stop
+libliui_ui_a11y_update

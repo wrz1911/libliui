@@ -6,6 +6,8 @@
 #include "internal.hpp"
 #include "libliui/ui/document.h"
 #include "libliui/ui/document_table.h"
+#include "libliui/ui/accessibility.h"
+#include "libliui/ui/accessibility.hpp"
 #include "libliui/ui/date_time_picker.hpp"
 #include "libliui/ui/list.hpp"
 #include "libliui/ui/splitter.h"
@@ -275,6 +277,42 @@ int date_time_picker_failures() {
           "picker separator miss");
     check(outside && !outside->hit && outside->field == 5,
           "picker outside miss");
+    return failures - before;
+}
+
+int a11y_failures() {
+    const int before = failures;
+    libliui_ui_a11y_desc desc{};
+    desc.struct_size = sizeof(desc);
+    desc.application_name = "test";
+    desc.application_name_length = 4;
+    libliui_ui_a11y *bridge = nullptr;
+    check(libliui_ui_a11y_create(&desc, &bridge) == LIBLIUI_RESULT_OK &&
+              bridge != nullptr,
+          "a11y bridge create");
+    libliui_ui_a11y_node node{};
+    node.struct_size = sizeof(node);
+    node.id = 1;
+    node.parent = 0;
+    node.role = LIBLIUI_UI_A11Y_ROLE_WINDOW;
+    node.name = "window";
+    node.name_length = 6;
+    node.rect = libliui_rect{0.0f, 0.0f, 100.0f, 80.0f};
+    check(libliui_ui_a11y_update(bridge, &node, 1) == LIBLIUI_RESULT_OK,
+          "a11y bridge update");
+    node.role = 99;
+    check(libliui_ui_a11y_update(bridge, &node, 1) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "a11y bridge rejects bad role");
+    node.role = LIBLIUI_UI_A11Y_ROLE_WINDOW;
+    node.flags = 1u << 30;
+    check(libliui_ui_a11y_update(bridge, &node, 1) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "a11y bridge rejects unknown flags");
+    libliui_ui_a11y_stop(bridge);
+    libliui_ui_a11y_destroy(bridge);
+    const auto cpp = libliui::ui::AccessibilityBridge::create("test");
+    check(cpp.has_value(), "a11y C++ bridge create");
     return failures - before;
 }
 

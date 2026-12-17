@@ -73,7 +73,8 @@
 - [x] App 层键盘焦点/导航：Tab/Shift+Tab 在工具栏按钮、九宫、历史列表间切换；
   左右选择工具按钮并 Enter/Space 激活，方向键移动九宫选中宫，历史列表
   上下选择/Enter 载入；焦点视觉使用 ButtonState::focused / List focused；
-- [ ] 公开交互/焦点/无障碍层（App 层焦点尚未冻结为 libliui 公共接口）；
+- [~] 公开无障碍桥接已暴露：`libliui_ui_a11y_*` + C++ RAII；App 尚未发布
+  自身节点树；公开交互/焦点仍是 App 层状态。
 - [x] 主题切换已接入；App 层窗口 backdrop 轻暗角 + 选中宫 300ms accent 闪光动画
   （Application::post 帧泵，不新增 libliui ABI）；原生 Wayland/Vulkan backdrop
   与通用动画 API 仍待后续；

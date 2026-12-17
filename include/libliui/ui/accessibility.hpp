@@ -1,0 +1,77 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "libliui/ui/accessibility.h"
+#include "libliui/ui/error.hpp"
+
+namespace libliui::ui {
+
+class AccessibilityBridge {
+public:
+    AccessibilityBridge(const AccessibilityBridge &) = delete;
+    AccessibilityBridge &operator=(const AccessibilityBridge &) = delete;
+
+    AccessibilityBridge(AccessibilityBridge &&other) noexcept
+        : handle_(std::exchange(other.handle_, nullptr)) {}
+
+    AccessibilityBridge &
+    operator=(AccessibilityBridge &&other) noexcept {
+        if (this != &other) {
+            if (handle_ != nullptr) {
+                libliui_ui_a11y_destroy(handle_);
+            }
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+
+    ~AccessibilityBridge() {
+        if (handle_ != nullptr) {
+            libliui_ui_a11y_destroy(handle_);
+        }
+    }
+
+    [[nodiscard]] static std::expected<AccessibilityBridge, Error>
+    create(std::string_view application_name = "libliui") {
+        libliui_ui_a11y_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.application_name = application_name.empty()
+                                    ? nullptr
+                                    : application_name.data();
+        desc.application_name_length =
+            static_cast<std::uint32_t>(application_name.size());
+        libliui_ui_a11y *handle = nullptr;
+        const libliui_result result =
+            libliui_ui_a11y_create(&desc, &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return AccessibilityBridge{handle};
+    }
+
+    [[nodiscard]] std::expected<void, Error> start() const {
+        return to_expected(libliui_ui_a11y_start(handle_));
+    }
+
+    void stop() const {
+        libliui_ui_a11y_stop(handle_);
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    update(std::span<const libliui_ui_a11y_node> nodes) const {
+        return to_expected(libliui_ui_a11y_update(
+            handle_, nodes.data(), static_cast<std::uint32_t>(nodes.size())));
+    }
+
+private:
+    explicit AccessibilityBridge(libliui_ui_a11y *handle) noexcept
+        : handle_(handle) {}
+    libliui_ui_a11y *handle_ = nullptr;
+};
+
+} // namespace libliui::ui

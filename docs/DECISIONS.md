@@ -313,6 +313,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-269 | 奇门命理性别：显示乾造/坤造；`[`/`]` 切换 options.gender 并重排 | 补齐命理基础选项；命理姓名/出生时间等后续；不新增 ABI；B-17、B-134 |
 | B-270 | 奇门盘面摘要复制：C 快捷键调用 Window::copy_text 复制 ChartData::to_accessible_summary() | 提供可访问文本摘要的 App 入口；不是完整 AT-SPI 节点暴露；不新增 ABI；B-17、B-134 |
 | B-271 | 奇门帮助面板：F1 切换右侧快捷键说明，Esc 优先关闭帮助 | 让分散快捷键可发现；不新增 ABI；B-17、B-134 |
+| B-272 | 公开无障碍节点快照桥接：`libliui_ui_a11y_*` 接受扁平节点（角色/名称/值/矩形/状态/文本）并复用内部 AT-SPI bridge；C++ `AccessibilityBridge` | 将无障碍从纯边界推进到可发布的公开能力；App 节点树和 DoAction/Value 请求暴露后续；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

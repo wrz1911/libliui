@@ -9,9 +9,12 @@
 - 控件描述符由调用方提供；
 - hovered/focused/pressed/checked 等状态是调用方传入的位或索引；
 - 公开 API 不接收输入事件，不维护控件状态机，不提供焦点遍历、键盘导航、
-  默认取消、浮层焦点陷阱、roving focus 或无障碍语义；
-- 公开 API 现在提供少量**无状态几何/命中辅助**（Splitter、List、
+  默认取消、浮层焦点陷阱或 roving focus；
+- 公开 API 提供少量**无状态几何/命中辅助**（Splitter、List、
   DocumentTable、DateTimePicker、文本/文档位置与选择），结果由调用方保存；
+- `libliui_ui_a11y_*` 提供可选的**扁平无障碍节点快照桥接**（应用提供
+  节点/角色/名称/矩形/状态，库负责 AT-SPI 节点发布；动作请求的公开消费后续再提供）；它不
+  接管应用焦点、键盘或控件状态，也不替代应用层交互模型。
 - 公开 API 不安装内部 AT-SPI bridge；`libliui_ui_internal` 与
   `libliui_ui_atspi` 是不安装、不导出的内部目标。
 

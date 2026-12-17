@@ -1,0 +1,105 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "libliui/core/canvas.h"
+#include "libliui/core/error.h"
+#include "libliui/ui/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum libliui_ui_a11y_role {
+    LIBLIUI_UI_A11Y_ROLE_GENERIC = 0,
+    LIBLIUI_UI_A11Y_ROLE_WINDOW,
+    LIBLIUI_UI_A11Y_ROLE_LABEL,
+    LIBLIUI_UI_A11Y_ROLE_BUTTON,
+    LIBLIUI_UI_A11Y_ROLE_LINK,
+    LIBLIUI_UI_A11Y_ROLE_TOGGLE_BUTTON,
+    LIBLIUI_UI_A11Y_ROLE_CHECK_BOX,
+    LIBLIUI_UI_A11Y_ROLE_SWITCH,
+    LIBLIUI_UI_A11Y_ROLE_SLIDER,
+    LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD,
+    LIBLIUI_UI_A11Y_ROLE_TEXT_AREA,
+    LIBLIUI_UI_A11Y_ROLE_PASSWORD_TEXT,
+    LIBLIUI_UI_A11Y_ROLE_PAGE_TAB_LIST,
+    LIBLIUI_UI_A11Y_ROLE_PAGE_TAB,
+    LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON,
+    LIBLIUI_UI_A11Y_ROLE_GROUPING,
+    LIBLIUI_UI_A11Y_ROLE_SCROLL_PANE,
+    LIBLIUI_UI_A11Y_ROLE_MENU,
+    LIBLIUI_UI_A11Y_ROLE_MENU_ITEM,
+    LIBLIUI_UI_A11Y_ROLE_DIALOG
+} libliui_ui_a11y_role;
+
+typedef enum libliui_ui_a11y_node_flags {
+    LIBLIUI_UI_A11Y_FLAG_NONE = 0,
+    LIBLIUI_UI_A11Y_FLAG_FOCUSED = 1u << 0,
+    LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE = 1u << 1,
+    LIBLIUI_UI_A11Y_FLAG_DISABLED = 1u << 2,
+    LIBLIUI_UI_A11Y_FLAG_FOCUSABLE = 1u << 3,
+    LIBLIUI_UI_A11Y_FLAG_CHECKED = 1u << 4,
+    LIBLIUI_UI_A11Y_FLAG_SELECTED = 1u << 5,
+    LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC = 1u << 6,
+    LIBLIUI_UI_A11Y_FLAG_HAS_TEXT = 1u << 7,
+    LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE = 1u << 8,
+    LIBLIUI_UI_A11Y_FLAG_ACTIVE = 1u << 9
+} libliui_ui_a11y_node_flags;
+
+/*
+ * Public accessibility snapshot node. Strings/rects are borrowed for the
+ * duration of libliui_ui_a11y_update(). Non-window nodes should reference a
+ * parent node id from the same snapshot; id 0 is reserved for the root.
+ */
+typedef struct libliui_ui_a11y_node {
+    uint32_t struct_size; /* sizeof(libliui_ui_a11y_node) */
+    uint64_t id;
+    uint64_t parent;
+    uint32_t role; /* libliui_ui_a11y_role */
+    const char *name;
+    uint32_t name_length;
+    const char *value;
+    uint32_t value_length;
+    libliui_rect rect;
+    uint32_t flags; /* libliui_ui_a11y_node_flags */
+    double numeric_value;
+    double numeric_min;
+    double numeric_max;
+    double numeric_increment;
+    const char *description;
+    uint32_t description_length;
+    const char *help_text;
+    uint32_t help_text_length;
+    uint32_t text_caret;
+    uint32_t text_anchor;
+    uint32_t text_rect_count;
+    const libliui_rect *text_rects;
+} libliui_ui_a11y_node;
+
+typedef struct libliui_ui_a11y_desc {
+    uint32_t struct_size; /* sizeof(libliui_ui_a11y_desc) */
+    const char *application_name;
+    uint32_t application_name_length;
+} libliui_ui_a11y_desc;
+
+typedef struct libliui_ui_a11y libliui_ui_a11y;
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_a11y_create(const libliui_ui_a11y_desc *desc,
+                       libliui_ui_a11y **out_bridge);
+
+LIBLIUI_UI_API void libliui_ui_a11y_destroy(libliui_ui_a11y *bridge);
+
+LIBLIUI_UI_API libliui_result libliui_ui_a11y_start(libliui_ui_a11y *bridge);
+
+LIBLIUI_UI_API void libliui_ui_a11y_stop(libliui_ui_a11y *bridge);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_a11y_update(libliui_ui_a11y *bridge,
+                       const libliui_ui_a11y_node *nodes,
+                       uint32_t node_count);
+
+#ifdef __cplusplus
+}
+#endif

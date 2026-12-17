@@ -432,6 +432,8 @@ target_link_libraries(libliui_ui_internal PUBLIC libliui_core_internal)
 target_link_libraries(libliui_ui_internal PRIVATE ICU::uc ICU::i18n)
 
 set(LIBLIUI_UI_PUBLIC_SOURCES
+    src/ui/detail/a11y/atspi_bridge.cpp
+    src/ui/public/accessibility.cpp
     src/ui/public/button.cpp
     src/ui/public/breadcrumb.cpp
     src/ui/public/card.cpp
@@ -495,6 +497,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/detail/i18n/catalog.cpp
     src/ui/detail/ui/layout.cpp
     src/ui/detail/ui/theme.cpp
+    src/core/detail/core/utf8.cpp
     src/core/detail/ui/types.cpp)
 add_library(libliui_ui SHARED ${LIBLIUI_UI_PUBLIC_SOURCES})
 add_library(libliui::ui ALIAS libliui_ui)
@@ -519,7 +522,8 @@ target_compile_options(libliui_ui PRIVATE
     -Wno-keyword-macro)
 target_link_libraries(libliui_ui
     PUBLIC libliui_core
-    PRIVATE ICU::uc ICU::i18n)
+    PRIVATE ICU::uc ICU::i18n PkgConfig::SYSTEMD Threads::Threads
+            PkgConfig::FREETYPE PkgConfig::HARFBUZZ)
 target_link_options(libliui_ui PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ui/libliui_ui.map")
 set_property(TARGET libliui_ui APPEND PROPERTY
@@ -548,7 +552,8 @@ if(LIBLIUI_BUILD_STATIC)
         -Wno-keyword-macro)
     target_link_libraries(libliui_ui_static
         PUBLIC libliui_core_static
-        PRIVATE ICU::uc ICU::i18n)
+        PRIVATE ICU::uc ICU::i18n PkgConfig::SYSTEMD Threads::Threads
+                PkgConfig::FREETYPE PkgConfig::HARFBUZZ)
 endif()
 
 add_library(libliui_ui_atspi STATIC
