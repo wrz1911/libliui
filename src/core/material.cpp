@@ -7,6 +7,7 @@
 #include <span>
 
 #include "libliui/core/material.h"
+#include "image_internal.hpp"
 #include "material_internal.hpp"
 
 namespace {
@@ -87,6 +88,28 @@ libliui_core_material_set_extra_params(libliui_core_material *material,
     return material->renderer != nullptr &&
                    material->renderer->set_material_extra_params(
                        material->id, {params[0], params[1], params[2]})
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_INVALID_STATE;
+}
+
+extern "C" libliui_result
+libliui_core_material_set_texture(libliui_core_material *material,
+                                  std::uint32_t slot,
+                                  const libliui_core_image *image) {
+    if (material == nullptr || slot >= 4u) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (material->renderer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (image != nullptr &&
+        (image->renderer != material->renderer || image->id == 0)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    const libliui::gfx::TextureId texture =
+        image == nullptr ? 0 : image->id;
+    return material->renderer->set_material_texture(material->id, slot,
+                                                     texture)
                ? LIBLIUI_RESULT_OK
                : LIBLIUI_RESULT_INVALID_STATE;
 }

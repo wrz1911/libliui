@@ -32,6 +32,9 @@ namespace {
     alignas(4) static const unsigned char material_extra_spv[] = {
 #embed "material_extra.frag.spv"
     };
+    alignas(4) static const unsigned char material_texture_spv[] = {
+#embed "material_texture.frag.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -491,6 +494,68 @@ int main() {
         }
         if (extra_material != nullptr) {
             libliui_core_material_destroy(extra_material);
+        }
+
+        libliui_core_image *material_texture_image = nullptr;
+        const std::uint8_t texture_pixels[16] = {
+            255, 0, 0, 255, 255, 0, 0, 255,
+            255, 0, 0, 255, 255, 0, 0, 255};
+        check(libliui_core_image_create(&helper, 2, 2, texture_pixels, 0,
+                                        LIBLIUI_CORE_IMAGE_FILTER_NEAREST,
+                                        &material_texture_image) ==
+                      LIBLIUI_RESULT_OK &&
+                  material_texture_image != nullptr,
+              "extra material texture image can be created");
+        libliui_core_material *texture_material = nullptr;
+        check(libliui_core_material_create(&helper, material_texture_spv,
+                                           sizeof(material_texture_spv),
+                                           &texture_material) ==
+                      LIBLIUI_RESULT_OK &&
+                  texture_material != nullptr,
+              "material with extra texture slots can be created");
+        libliui_core_layer *texture_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &texture_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  texture_layer != nullptr,
+              "extra texture material layer can be created");
+        if (texture_material != nullptr && texture_layer != nullptr &&
+            material_texture_image != nullptr) {
+            check(libliui_core_material_set_texture(
+                      texture_material, 0, material_texture_image) ==
+                      LIBLIUI_RESULT_OK,
+                  "material texture slot accepts an Image");
+            check(libliui_core_material_set_texture(
+                      texture_material, 4, material_texture_image) ==
+                      LIBLIUI_RESULT_INVALID_ARGUMENT,
+                  "material texture slots reject out-of-range slots");
+            check(libliui_core_layer_set_material(texture_layer,
+                                                  texture_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "texture material can be attached to a layer");
+            const auto texture_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, texture_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "texture material layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "texture material layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "texture material layer can end");
+            });
+            const auto texture_pixel = pixel_at(texture_image, 64, 64);
+            check(near(texture_pixel.r, 255) && near(texture_pixel.g, 0) &&
+                      near(texture_pixel.b, 0) && texture_pixel.a >= 240,
+                  "material extra texture slot samples the bound Image");
+        }
+        if (texture_layer != nullptr) {
+            libliui_core_layer_destroy(texture_layer);
+        }
+        if (texture_material != nullptr) {
+            libliui_core_material_destroy(texture_material);
+        }
+        if (material_texture_image != nullptr) {
+            libliui_core_image_destroy(material_texture_image);
         }
 
         libliui_core_text_run text_run{};

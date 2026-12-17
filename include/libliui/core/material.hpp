@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "libliui/core/canvas.hpp"
+#include "libliui/core/image.hpp"
 #include "libliui/core/layer.hpp"
 #include "libliui/core/material.h"
 
@@ -66,6 +67,18 @@ public:
         const float values[3] = {params[0], params[1], params[2]};
         return to_expected(
             libliui_core_material_set_extra_params(handle_, values));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    set_texture(std::uint32_t slot, const Image &image) const {
+        return to_expected(libliui_core_material_set_texture(
+            handle_, slot, image.native_handle()));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    clear_texture(std::uint32_t slot) const {
+        return to_expected(libliui_core_material_set_texture(handle_, slot,
+                                                              nullptr));
     }
 
 private:

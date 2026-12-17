@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Material 纹理槽（Round 35）
+
+- Renderer FilterPush 扩为 48 字节：前 32 字节保持 params/source_index/
+  extra0..2，新增 4 个 uint 纹理索引 extra_texture0..3；Pipeline layout push
+  range 由 sizeof(FilterPush) 自动为 48。新增
+  `Renderer::set_material_texture`、`libliui_core_material_set_texture`、
+  C++ `Material::set_texture/clear_texture`；Image 必须同 Renderer 且生命周期
+  长于引用它的 material pass，slot 0..3，null 清除。
+- 新增 `tests/shaders/material_texture.frag`，离屏测试创建 2x2 红色 Image，绑定
+  slot 0，验证采样结果；旧 material_swap/material_extra shader 仍通过。
+- 文档、决策 B-350、Core ABI 符号/头文件快照更新；全量 dev 50/50 通过。
+- 后续：完整 uniform/顶点 shader/Material Paint、GPU stencil、Layer 嵌套。
+
 ## 2026-12-17 Material 额外 push constant 参数（Round 34）
 
 - `FilterPush` 原有 reserved[3]（12 字节）改为 `extra0/1/2` 三个 float；新增

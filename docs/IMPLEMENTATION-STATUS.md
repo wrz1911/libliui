@@ -43,6 +43,10 @@
 - Material push constant 增加 `extra0/1/2` 三个标量参数（`libliui_core_material_
   set_extra_params` / C++ `Material::set_extra_params`）；复用既有 12 字节预留
   空间，不改变管线布局或旧 shader 兼容性；离屏测试用独立 shader 验证；
+- Material 增加 4 个纹理槽：`libliui_core_material_set_texture` /
+  C++ `Material::set_texture/clear_texture` 绑定 Image；push block 扩展为 48 字节
+  的 `extra_texture0..3`；离屏测试用独立 shader 采样绑定 Image，旧 20/32 字节
+  shader 仍兼容；
 - 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；

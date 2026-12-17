@@ -134,6 +134,8 @@ namespace libliui::gfx {
                                  const std::array<float, 4> &params);
         bool set_material_extra_params(MaterialId material,
                                        const std::array<float, 3> &params);
+        bool set_material_texture(MaterialId material, std::uint32_t slot,
+                                  TextureId texture);
         // Queues a filter pass: source render texture -> destination render
         // texture, using material. Returns false when the material is invalid.
         bool apply_material(TextureId dest, TextureId source, MaterialId material);
@@ -188,6 +190,7 @@ namespace libliui::gfx {
             VkPipeline pipeline = VK_NULL_HANDLE;
             std::array<float, 4> params{1.0f, 1.0f, 1.0f, 1.0f};
             std::array<float, 3> extra{1.0f, 1.0f, 1.0f};
+            std::array<TextureId, 4> extra_textures{};
         };
         struct MaterialRender {
             TextureId dest = 0;

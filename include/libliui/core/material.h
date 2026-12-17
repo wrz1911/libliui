@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "libliui/core/canvas.h"
+#include "libliui/core/image.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
 
@@ -19,9 +20,10 @@ typedef struct libliui_core_material libliui_core_material;
  * shader must use the framework's pipeline layout:
  *   set 0 binding 0: sampler2D textures[];
  *   push constant: struct { vec4 params; uint source_index; };
- *     The framework's 32-byte push block also reserves float extra0,
- *     extra1 and extra2 at byte offsets 20, 24 and 28. Shaders may ignore
- *     them or declare them after source_index.
+ *     The framework's push block also carries float extra0, extra1 and
+ *     extra2 at byte offsets 20, 24 and 28, and four uint texture indices
+ *     extra_texture0..3 at offsets 32, 36, 40 and 44. Shaders may ignore the
+ *     extra fields or declare the ones they use; the block is 48 bytes.
  *   final output: vec4 premultiplied color.
  * The shader can sample the source layer with
  * textures[nonuniformEXT(pc.source_index)] (GL_EXT_nonuniform_qualifier).
@@ -55,6 +57,16 @@ libliui_core_material_set_params(libliui_core_material *material,
 LIBLIUI_API libliui_result
 libliui_core_material_set_extra_params(libliui_core_material *material,
                                        const float params[3]);
+/*
+ * Binds an Image to material texture slot 0..3; the shader reads the id from
+ * extra_texture<slot> and samples textures[nonuniformEXT(id)]. Passing NULL
+ * clears the slot. The image must outlive every render pass using this
+ * material. Slot changes take effect on the next material filter pass.
+ */
+LIBLIUI_API libliui_result
+libliui_core_material_set_texture(libliui_core_material *material,
+                                  uint32_t slot,
+                                  const libliui_core_image *image);
 
 #ifdef __cplusplus
 }
