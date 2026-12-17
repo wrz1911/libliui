@@ -406,6 +406,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-357 | Renderer 将 render-texture job 与 material job 合并为有序 `RenderJob` 队列：每帧按 Layer end 顺序执行，draw 后清空；嵌套子层 Material filter 依赖顺序正确 | 原实现所有 render-texture 先于所有 material，嵌套会错序；统一队列后按创建/结束顺序执行，嵌套材质与 Material Paint 路径都可扩展；B-356、B-354 |
 | B-358 | 解除 Material Paint 与路径裁剪的“不得进入已有 Layer”限制：Material Paint 临时层可嵌套、路径裁剪层可嵌套；路径裁剪仍不可嵌套路径裁剪，pop 要求 active_layer 等于 path_clip_layer | 基于 B-356 嵌套 Layer 与 B-357 有序 job 队列，使组合绘制完整；保留路径裁剪单层语义，避免 pop 误结束其他层；B-352、B-353、B-357 |
 | B-359 | 路径裁剪支持嵌套：Canvas 用 `path_clip_layers` 栈记录每个临时 Layer；push 可嵌套，pop 只允许结束栈顶且当前活跃层相同的裁剪层 | 复用已支持的嵌套 Layer 与有序 job；保留 pop 顺序安全；B-353、B-358 |
+| B-360 | 多客户端 UDS server：`libliui_agency_server_create/serve/stop/destroy`；每个同 UID 客户端独立 Session、共享 World、可选 Grant；NDJSON 每连接缓冲，输入/输出上限 1 MiB/4 MiB，默认 8、上限 128 客户端；启动清理失效 socket，eventfd 唤醒 stop | 补齐 Agency 传输层从单客户端到多客户端；单线程串行避免 World 数据竞争，比在 C ABI 中引入线程模型更简单；UI 线程亲和性仍由宿主事件循环负责；B-360/A-26 |
 
 ## 3. 继承自 Lyren
 

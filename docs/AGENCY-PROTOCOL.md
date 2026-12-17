@@ -13,14 +13,16 @@
   测试 `core.agency_world`；
 - 公共：`libliui_agency` 共享库与 `include/libliui/agency/agency.h`，C ABI
   覆盖节点/命令/事件/时间/会话/JSON-RPC 处理；
-- 传输：`session_serve_stdio` 与单客户端 `session_serve_unix`；
+- 传输：`session_serve_stdio`、单客户端 `session_serve_unix`、多客户端
+  `libliui_agency_server_*`（每客户端独立 Session、共享 World、可选 Grant）；
 - 授权：`libliui_agency_grant`、`session_create_with_grant`；`session.hello`
   只能在 grant 允许的 Profile 内协商，方法按 capability 执行；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到现有 AT-SPI bridge；
   支持节点/角色/状态/文本/动作映射与 AT DoAction -> World action 回传；
-- 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`（真实子进程）、
-  `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`，以及真实总线
+- 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
+  （真实子进程多客户端）、`agency.abi_symbols`、`agency.abi_headers`、
+  `agency.atspi_api`，以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
 - 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
   一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render
@@ -29,8 +31,7 @@
 - 端到端样例：`examples/agency-window-render` 用公开 API 捕获真实窗口帧，
   经宿主 provider 返回 base64 BGRA8，再经 `render.snapshot` 取回并核对同一
   帧；CTest `acceptance.agency_render`；
-- 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、多客户端 UDS server、宿主 UI
-  事件循环集成；
+- 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、宿主 UI 事件循环集成；
 - AT-SPI 投影当前 v0 限制：角色/状态/文本/动作以及 Description、HelpText、
   Value 属性已映射；激活请求路由到 World 的点击/toggle 类动作，文本选区/滚动与
   Value 写入请求暂时清空不转发。
@@ -81,10 +82,20 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - 无头、嵌入测试、Agent 拉起的开发实例：stdio；
 - 默认仅本地；跨机器/云端传输是部署层选择，不属于协议核心。
 
-当前公开的 UDS 传输是单客户端 v0：socket 以 `0600` 创建，接受后校验
-`SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；包含 socket 的目录权限
-由宿主负责（生产环境应为 `0700`）。这些是本地 IPC 的基础卫生，不替代宿主在
-创建 Session 前作出的用户授权。
+当前公开的 UDS 传输有两层：
+
+- `session_serve_unix`：单客户端阻塞 v0；socket 以 `0600` 创建，接受后校验
+  `SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；
+- `libliui_agency_server_create/serve/stop/destroy`：多客户端 v0；同一 UID 的
+  多个客户端各自获得独立 Session，共享同一个 World；`server_desc.grant` 为空
+  时沿用开发期全权路径，非空时每个 Session 使用该 Grant；默认最多 8 个客户端
+  （上限 128，字段可省略）；每连接独立 NDJSON 输入/输出缓冲，单行/输入上限
+  1 MiB、输出缓冲上限 4 MiB，超过则断开；启动时探测并清理失效 socket，退出
+  时删除 socket 路径；`stop()` 可跨线程唤醒阻塞的 `serve()`；
+- 两者均为本地 IPC 卫生（同 UID、socket 权限、目录权限由宿主负责），不替代
+  宿主在创建 Session 前作出的用户授权。多客户端 `serve()` 为单线程串行处理，
+  handler 运行在 serve 线程；UI 宿主若要求 UI 线程亲和性，需自行提供事件循环
+  集成，不能把 action handler 直接绑定到非线程安全的 UI。
 
 每个请求带 `id`，事件作为没有 `id` 的 JSON-RPC notification 发送。
 

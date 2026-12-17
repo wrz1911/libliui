@@ -46,6 +46,28 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 多客户端 Agency UDS Server（Round 44）
+
+- 新增公共 C ABI：`libliui_agency_server_desc`、`server_create`、`server_destroy`、
+  `server_serve`、`server_stop`。每客户端独立 Session（`server-N`），共享 World；
+  `grant == NULL` 为开发全权，否则复制并使用 Grant；默认 8/上限 128 客户端。
+- 实现：非阻塞 listen/accept4、poll、每连接 NDJSON 输入/输出缓冲、SO_PEERCRED
+  同 UID、1 MiB 输入/4 MiB 输出上限、eventfd stop、启动探测 stale socket 并
+  unlink、serve 结束删除 socket；单线程串行处理，handler 在 serve 线程。
+- 测试：新增 `agency_server_fixture` + `test_agency_server.py`（CTest
+  `agency.server`）：stale socket、双客户端独立 session、共享 time/World、
+  分片 NDJSON、客户端断连后继续、stop 后 socket 清理；全量 dev 51/51。
+- 文档、决策 B-360、Agency ABI 符号/头文件快照更新；仍未做 UI 事件循环集成、
+  PNG/BGRA 编码。
+
+## 2026-12-17 Agency 多客户端 UDS 调研（Round 44）
+
+- 来源：AIWG IPC ADR <https://raw.githubusercontent.com/jmagly/aiwg/1057059692c0adebfb7bb5f3aa427d0ea0f01e95/.aiwg/architecture/adrs/ADR-ipc-protocol.md>；
+  Linux `unix(7)` SO_PEERCRED <https://lore.kernel.org/linux-man/ZYQsYametqHWshUZ@debian/t.atom#1>。
+- 结论：JSON-RPC over UDS 采用 NDJSON，每连接独立输入缓冲，按 `\n` 切帧，保留不完整尾行；多客户端事件驱动、状态变更单线程串行；socket 权限 0600；启动清理 stale socket；EPIPE/ECONNRESET 不崩溃；连接退出需清理 session。
+- 对本项目：现有 `session_serve_unix` 是阻塞单客户端；新增多客户端 server 使用 poll + 非阻塞读写 + 每客户端输入/输出缓冲，`stop()` 用 wake fd；采用 SO_PEERCRED 仅允许同 UID；不引入独立线程模型，handler 仍在 serve 线程，UI 线程亲和性限制需文档说明。
+- 注意：该 ADR 未实现背压与请求大小上限；本项目需显式限制行缓冲与每客户端输出，避免慢客户端占满内存。
+
 ## 2026-12-17 嵌套路径裁剪（Round 43）
 
 - Canvas `path_clip_layer` 单指针改为 `path_clip_layers` 栈；push_clip_path 可在

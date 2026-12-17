@@ -17,14 +17,17 @@
   位于 `src/core/detail/agency`。
 - 已实现：节点稳定 ID、快照、命令描述、动作/输入/命令 handler、虚拟时间
   暂停/步进、Profile 能力差异、订阅事件通知、JSON-RPC 请求/响应、
-  `session_handle_json`、`session_serve_stdio`、单客户端 `session_serve_unix`。
+  `session_handle_json`、`session_serve_stdio`、单客户端 `session_serve_unix`、
+  多客户端 `libliui_agency_server_*`（每客户端独立 Session、共享 World、可选
+  Grant、单 serve 线程、输入/输出上限与 eventfd stop）。
 - World 节点已带无障碍语义：`focus_visible`、`active`、`numeric`
   (value/min/max/increment)、`help_text`；C ABI 追加字段且旧
   `struct_size` 仍可读；Agency→AT-SPI 投影测试覆盖 slider
   Description/HelpText/Value/active；
 - 授权：`libliui_agency_grant` 与 `session_create_with_grant`；
   `session.hello` 只能协商 grant 允许的 Profile，方法按 capability 门禁。
-- 已加入验证：`agency.c_abi`、`agency.stdio`、`agency.unix`、
+- 已加入验证：`agency.c_abi`、`agency.stdio`、`agency.unix`、`agency.server`
+  （真实子进程多客户端、分片 NDJSON、共享 World、断连与 stop）、
   `agency.abi_symbols`、`agency.abi_headers`；`libliui_agency.pc` 和
   CMake 导出目标一并安装。
 - AT-SPI 兼容投影已实现为可选库 `libliui_agency_atspi`；真实总线 + 客户端
@@ -63,7 +66,7 @@
 - 端到端 render 样例：`examples/agency-window-render` 只用公开 API 验证
   “真实窗口帧捕获 → 宿主 provider → Agency render.snapshot → 同一 base64 帧”；
   CTest `acceptance.agency_render`；
-- 仍未实现：内置 PNG/BGRA 编码与离屏挂接、多客户端 UDS server、UI 事件循环集成；
+- 仍未实现：内置 PNG/BGRA 编码与离屏挂接、UI 事件循环集成；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏

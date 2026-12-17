@@ -12,6 +12,7 @@ extern "C" {
 
 typedef struct libliui_agency_world libliui_agency_world;
 typedef struct libliui_agency_session libliui_agency_session;
+typedef struct libliui_agency_server libliui_agency_server;
 
 typedef enum libliui_agency_mode {
     LIBLIUI_AGENCY_MODE_HEADLESS = 1,
@@ -259,6 +260,38 @@ libliui_agency_session_serve_stdio(libliui_agency_session *session);
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_session_serve_unix(libliui_agency_session *session,
                                   const char *socket_path);
+
+/*
+ * Multi-client Unix socket server (v0). Each accepted same-UID client gets an
+ * independent Session with the same optional grant; all sessions share the
+ * World. Requests are processed sequentially on the serve thread with
+ * newline-delimited JSON-RPC, per-client input/output buffers, and bounded
+ * buffers. Passing grant = NULL uses the development full-authority path;
+ * otherwise grant is copied and requires at least one profile. max_clients = 0
+ * selects the default (8). The server path is created with mode 0600 and
+ * removed when serve returns/destroy runs. The World and action handlers must
+ * outlive the server; handlers run on the serve thread. destroy must not run
+ * concurrently with serve; stop() then join/return serve first.
+ */
+typedef struct libliui_agency_server_desc {
+    uint32_t struct_size;
+    const char *socket_path;
+    const libliui_agency_grant *grant;
+    uint32_t max_clients;
+} libliui_agency_server_desc;
+
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_create(libliui_agency_world *world,
+                             const libliui_agency_server_desc *desc,
+                             libliui_agency_server **out_server);
+LIBLIUI_AGENCY_API void
+libliui_agency_server_destroy(libliui_agency_server *server);
+/* Blocks until stop() is called or a transport error occurs. One call only. */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_server_serve(libliui_agency_server *server);
+/* Thread-safe; wakes a blocked serve(). */
+LIBLIUI_AGENCY_API void
+libliui_agency_server_stop(libliui_agency_server *server);
 
 #ifdef __cplusplus
 }

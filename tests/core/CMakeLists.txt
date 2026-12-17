@@ -41,6 +41,11 @@ target_link_libraries(libliui_agency_unix_fixture PRIVATE libliui_agency)
 target_compile_options(libliui_agency_unix_fixture PRIVATE
     -Wno-keyword-macro)
 
+add_executable(libliui_agency_server_fixture agency_server_fixture.cpp)
+target_link_libraries(libliui_agency_server_fixture PRIVATE libliui_agency)
+target_compile_options(libliui_agency_server_fixture PRIVATE
+    -Wno-keyword-macro)
+
 add_executable(libliui_agency_c_abi_test test_agency_c_abi.c)
 target_link_libraries(libliui_agency_c_abi_test PRIVATE libliui_agency)
 set_target_properties(libliui_agency_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
@@ -246,6 +251,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_unix.py
             $<TARGET_FILE:libliui_agency_unix_fixture>)
     set_tests_properties(agency.unix PROPERTIES TIMEOUT 20)
+    add_test(NAME agency.server
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_server.py
+            $<TARGET_FILE:libliui_agency_server_fixture>)
+    set_tests_properties(agency.server PROPERTIES TIMEOUT 30)
 endif()
 
 if(LIBLIUI_BUILD_STATIC)

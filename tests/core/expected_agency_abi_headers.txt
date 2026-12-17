@@ -60,6 +60,12 @@ header libliui/agency/agency.h
     field numeric_min : double @byte=144
     field numeric_max : double @byte=152
     field numeric_increment : double @byte=160
+  struct libliui_agency_server incomplete
+  struct libliui_agency_server_desc size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field socket_path : const char * @byte=8
+    field grant : const libliui_agency_grant * @byte=16
+    field max_clients : uint32_t @byte=24
   struct libliui_agency_session incomplete
   struct libliui_agency_world incomplete
   struct libliui_agency_world_desc size=24 align=8
@@ -78,9 +84,15 @@ header libliui/agency/agency.h
   typedef libliui_agency_node_flag = enum libliui_agency_node_flag
   typedef libliui_agency_profile = enum libliui_agency_profile
   typedef libliui_agency_render_fn = libliui_result (*)(void *, char **)
+  typedef libliui_agency_server = struct libliui_agency_server
+  typedef libliui_agency_server_desc = struct libliui_agency_server_desc
   typedef libliui_agency_session = struct libliui_agency_session
   typedef libliui_agency_world = struct libliui_agency_world
   typedef libliui_agency_world_desc = struct libliui_agency_world_desc
+  function libliui_agency_server_create : libliui_result (libliui_agency_world *, const libliui_agency_server_desc *, libliui_agency_server **)
+  function libliui_agency_server_destroy : void (libliui_agency_server *)
+  function libliui_agency_server_serve : libliui_result (libliui_agency_server *)
+  function libliui_agency_server_stop : void (libliui_agency_server *)
   function libliui_agency_session_create : libliui_result (libliui_agency_world *, const char *, libliui_agency_session **)
   function libliui_agency_session_create_with_grant : libliui_result (libliui_agency_world *, const char *, const libliui_agency_grant *, libliui_agency_session **)
   function libliui_agency_session_destroy : void (libliui_agency_session *)

@@ -1,0 +1,85 @@
+#include <cstdio>
+#include <iostream>
+#include <string>
+#include <thread>
+
+#include "libliui/agency/agency.h"
+
+int main(int argc, char **argv) {
+    if (argc != 2) {
+        std::fprintf(stderr, "usage: %s SOCKET_PATH\n", argv[0]);
+        return 2;
+    }
+    libliui_agency_world_desc world_desc = {};
+    world_desc.struct_size = sizeof(world_desc);
+    world_desc.mode = LIBLIUI_AGENCY_MODE_HEADLESS;
+    world_desc.app_name = "agency-server-fixture";
+    world_desc.app_version = "0.1";
+    libliui_agency_world *world = nullptr;
+    if (libliui_agency_world_create(&world_desc, &world) !=
+        LIBLIUI_RESULT_OK) {
+        return 1;
+    }
+
+    libliui_agency_node_desc root = {};
+    root.struct_size = sizeof(root);
+    root.id = "root";
+    root.role = "window";
+    root.name = "Agency Server Fixture";
+    if (libliui_agency_world_set_node(world, &root) != LIBLIUI_RESULT_OK) {
+        libliui_agency_world_destroy(world);
+        return 1;
+    }
+    libliui_agency_node_desc editor = {};
+    editor.struct_size = sizeof(editor);
+    editor.id = "editor";
+    editor.parent = "root";
+    editor.role = "text_area";
+    editor.name = "Editor";
+    editor.value = "shared world";
+    editor.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT |
+                   LIBLIUI_AGENCY_NODE_EDITABLE;
+    if (libliui_agency_world_set_node(world, &editor) !=
+        LIBLIUI_RESULT_OK) {
+        libliui_agency_world_destroy(world);
+        return 1;
+    }
+
+    libliui_agency_grant grant = {};
+    grant.struct_size = sizeof(grant);
+    grant.profiles =
+        LIBLIUI_AGENCY_PROFILE_AGENT | LIBLIUI_AGENCY_PROFILE_AT;
+    grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                         LIBLIUI_AGENCY_CAPABILITY_ACT |
+                         LIBLIUI_AGENCY_CAPABILITY_INPUT |
+                         LIBLIUI_AGENCY_CAPABILITY_COMMAND |
+                         LIBLIUI_AGENCY_CAPABILITY_TIME |
+                         LIBLIUI_AGENCY_CAPABILITY_RENDER;
+    libliui_agency_server_desc server_desc = {};
+    server_desc.struct_size = sizeof(server_desc);
+    server_desc.socket_path = argv[1];
+    server_desc.grant = &grant;
+    server_desc.max_clients = 4;
+    libliui_agency_server *server = nullptr;
+    if (libliui_agency_server_create(world, &server_desc, &server) !=
+        LIBLIUI_RESULT_OK) {
+        libliui_agency_world_destroy(world);
+        return 1;
+    }
+
+    libliui_result served = LIBLIUI_RESULT_INTERNAL;
+    std::thread serving([&] {
+        served = libliui_agency_server_serve(server);
+    });
+    std::string line;
+    std::getline(std::cin, line);
+    libliui_agency_server_stop(server);
+    serving.join();
+    libliui_agency_server_destroy(server);
+    libliui_agency_world_destroy(world);
+    if (served != LIBLIUI_RESULT_OK) {
+        std::fprintf(stderr, "server serve failed: %d\n", (int)served);
+        return 1;
+    }
+    return 0;
+}
