@@ -49,6 +49,33 @@ namespace {
         return LIBLIUI_RESULT_OK;
     }
 
+    struct WorldActionState {
+        libliui_ui_agency *bridge = nullptr;
+        libliui::ui::Ui *ui = nullptr;
+        int calls = 0;
+        std::uint64_t ui_id = 0;
+    };
+
+    libliui_result LIBLIUI_CALL on_ui_action(void *userdata,
+                                             std::uint64_t ui_id,
+                                             const char *) {
+        auto *state = static_cast<WorldActionState *>(userdata);
+        ++state->calls;
+        state->ui_id = ui_id;
+        state->ui->request_activate(static_cast<libliui::ui::Id>(ui_id));
+        return LIBLIUI_RESULT_OK;
+    }
+
+    libliui_result LIBLIUI_CALL on_world_action(void *userdata,
+                                                const char *node,
+                                                const char *action,
+                                                const char *args_json) {
+        (void)args_json;
+        auto *state = static_cast<WorldActionState *>(userdata);
+        return libliui_ui_agency_dispatch_action(
+            state->bridge, node, action, on_ui_action, state);
+    }
+
     bool contains(const std::string &text, const std::string &needle) {
         return text.find(needle) != std::string::npos;
     }
@@ -166,22 +193,102 @@ int main() {
         libliui_agency_string_free(snapshot);
     }
 
-    ActionState action_state;
     const std::string button_key =
         "ui-test:p:" + std::to_string(button_id);
-    check(libliui_ui_agency_dispatch_action(
-              bridge, button_key.c_str(), "click", on_action,
-              &action_state) == LIBLIUI_RESULT_OK &&
-              action_state.calls == 1 &&
-              action_state.ui_id == button_id &&
-              action_state.action == "click",
-          "World action routes back to the original Ui id");
     const std::string toggle_key =
         "ui-test:p:" + std::to_string(toggle_id);
+
+    WorldActionState world_action;
+    world_action.bridge = bridge;
+    world_action.ui = &ui;
+    check(libliui_agency_world_set_action_handler(
+              world, on_world_action, &world_action) == LIBLIUI_RESULT_OK,
+          "host World action handler can route UI actions");
+
+    libliui_agency_session *session = nullptr;
+    check(libliui_agency_session_create(world, "ui-agency-session",
+                                         &session) == LIBLIUI_RESULT_OK &&
+              session != nullptr,
+          "Agent session can be created for the UI World");
+    if (session != nullptr) {
+        char *response = nullptr;
+        char *notifications = nullptr;
+        check(libliui_agency_session_handle_json(
+                  session,
+                  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.1\","
+                  "\"profile\":\"agent\"}}",
+                  &response, &notifications) == LIBLIUI_RESULT_OK &&
+                  response != nullptr,
+              "Agent session hello succeeds");
+        if (response != nullptr) {
+            libliui_agency_string_free(response);
+            response = nullptr;
+        }
+        if (notifications != nullptr) {
+            libliui_agency_string_free(notifications);
+            notifications = nullptr;
+        }
+
+        check(libliui_agency_session_handle_json(
+                  session,
+                  "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"observe.snapshot\"}",
+                  &response, &notifications) == LIBLIUI_RESULT_OK &&
+                  response != nullptr,
+              "Agent can observe the UI World");
+        if (response != nullptr) {
+            const std::string text(response);
+            check(contains(text, "\"id\":\"" + button_key + "\"") &&
+                      contains(text, "\"name\":\"Agency Button\""),
+                  "Agent snapshot includes the real Ui button");
+            libliui_agency_string_free(response);
+            response = nullptr;
+        }
+        if (notifications != nullptr) {
+            libliui_agency_string_free(notifications);
+            notifications = nullptr;
+        }
+
+        const std::string act_request =
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"act\","
+            "\"params\":{\"node\":\"" + button_key +
+            "\",\"action\":\"click\"}}";
+        check(libliui_agency_session_handle_json(
+                  session, act_request.c_str(), &response,
+                  &notifications) == LIBLIUI_RESULT_OK &&
+                  response != nullptr &&
+                  contains(response, "\"result\"") &&
+                  !contains(response, "\"error\""),
+              "Agent act reaches the real Ui button through World");
+        if (response != nullptr) {
+            libliui_agency_string_free(response);
+            response = nullptr;
+        }
+        if (notifications != nullptr) {
+            libliui_agency_string_free(notifications);
+            notifications = nullptr;
+        }
+
+        // The action callback queued Ui::request_activate(); render the next
+        // real Ui frame and verify the button consumes that activation.
+        FrameInput next_input;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        ui.begin(painter, theme, 400.0f, 300.0f, 0.0, next_input);
+        const bool button_clicked =
+            ui.button(button_id, Rect{16.0f, 16.0f, 140.0f, 36.0f},
+                      "Agency Button");
+        ui.end();
+        check(world_action.calls == 1 && world_action.ui_id == button_id &&
+                  button_clicked,
+              "Agent act activates the real Ui control on the next frame");
+        libliui_agency_session_destroy(session);
+    }
+
+    ActionState action_state;
     check(libliui_ui_agency_dispatch_action(
               bridge, toggle_key.c_str(), "toggle", on_action,
               &action_state) == LIBLIUI_RESULT_OK &&
-              action_state.calls == 2 &&
+              action_state.calls == 1 &&
               action_state.ui_id == toggle_id &&
               action_state.action == "toggle",
           "switch action routes back with the toggle name");

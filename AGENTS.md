@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Agent 操作真实 Ui 闭环（Round 33）
+
+- 扩展 `tests/ui/test_ui_agency_bridge.cpp`：在真实 Ui 节点同步后用公开 Agency
+  C ABI 创建 Session，hello + `observe.snapshot` 看到 button；发送 JSON-RPC
+  `act`(testui/actual button)，World action handler 调
+  `libliui_ui_agency_dispatch_action`，UI 回调调 `Ui::request_activate`；下一帧
+  重绘按钮并验证 clicked=true。
+- 验证 Agent 通过同一 World 观察和操作真实 Ui，而非只读镜像；仍走
+  `session_handle_json` 内存入口，未接 UDS/应用事件循环。
+- 文档与决策 B-348；公开 ABI 无变化；全量 dev 50/50 通过。
+- 下一步：把同样闭环接到 Notepad/预览等真实应用，或补 Value/文本选区/滚动
+  写回与真 UDS/事件循环。
+
 ## 2026-12-17 真实 Ui 无障碍树接入 World（Round 32）
 
 - `src/ui/detail/ui/accessibility.hpp` 新增 `PublicAccessibility` 与

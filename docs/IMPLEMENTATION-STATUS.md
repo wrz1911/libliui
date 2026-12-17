@@ -36,7 +36,8 @@
   路由回 UI id（不安装 handler）；
 - 内部 `Ui::accessibility()` 节点可用 `export_public_accessibility()`
   （UI internal）转换为公共快照；真实 Ui 控件→World→动作回写测试
-  `ui_agency.ui_bridge` 已覆盖；
+  `ui_agency.ui_bridge` 已覆盖，并进一步验证 Agent Session 通过
+  `observe.snapshot`/`act` 操作真实 Ui，动作在下一帧触发控件激活；
 - 公开窗口帧捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`
   请求下一帧的一次性 BGRA8 读回；为 Agent 验收与 `render.snapshot` 提供像素基础；
 - 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI

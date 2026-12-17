@@ -380,6 +380,9 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
 - 现有的内部 `Ui::accessibility()` 树可以通过内部转换辅助
   `export_public_accessibility()` 转成公共节点快照后同步；公开 ABI 仍以
   `libliui_ui_a11y_node` 为边界。
+- 真实 Ui 集成测试 `ui_agency.ui_bridge` 覆盖完整闭环：内部 Ui 节点 →
+  World → Agent Session 的 `observe.snapshot` 与 `act` → 宿主 action handler
+  → UI id → `Ui::request_activate` → 下一帧真实控件激活。
 
 ### Agent Profile
 
