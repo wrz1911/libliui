@@ -44,6 +44,8 @@
   transform/clip）；Renderer 按每帧层结束的顺序执行 render-texture job 与
   material job，因此嵌套子层 Material filter 也保持依赖顺序；Layer 必须活到
   合成帧结束且使用前需已有 Active Canvas。
+- Canvas 状态可观察并可由 Agent/AT 两扇门操作：公开验收同时验证 UDS Agent
+  与 AT-SPI 客户端通过同一 World 读取/写回语义对象；
 - Canvas 状态可观察：`libliui_core_canvas_get_layer_depth` /
   `get_clip_depth` 返回当前层与裁切深度；可选模块 `libliui_canvas_agency`
   将 Canvas 尺寸、缩放、alpha、变换、层深和 clip 深投影为稳定 World 节点

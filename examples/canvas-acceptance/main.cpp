@@ -718,8 +718,7 @@ int run_acceptance(bool require_wayland, const std::string &output,
                 : std::chrono::seconds(agency_socket.empty() ? 5 : 10);
         const auto deadline = std::chrono::steady_clock::now() + wait;
         while (!stop.stop_requested() &&
-               !(capture.called.load(std::memory_order_acquire) &&
-                 !atspi_requested) &&
+               !capture.called.load(std::memory_order_acquire) &&
                std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
@@ -751,7 +750,11 @@ int run_acceptance(bool require_wayland, const std::string &output,
         return 1;
     }
     if (atspi_requested) {
-        std::printf("Canvas AT-SPI projection probe completed\n");
+        if (capture.called.load(std::memory_order_acquire) && capture.valid) {
+            std::printf("Canvas AT-SPI action applied and captured\n");
+        } else {
+            std::printf("Canvas AT-SPI projection probe completed\n");
+        }
         return 0;
     }
 

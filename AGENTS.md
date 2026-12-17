@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-19 Canvas AT-SPI 写回（新目标 Round 23）
+
+- `acceptance.canvas_atspi` 扩展：AT Value 写 12 -> World 的 set_value ->
+  宿主 apply_blur 更新 numeric/自定义节点 -> 触发 capture；watchdog 改为
+  捕获即停；无动作仍按 quit-after 结束观察模式。
+- 新验收断言写回成功、应用在 4s 内因捕获退出、stdout 标明 action applied and
+  captured；保留读取 min/max/current 的断言。
+- 文档、决策 B-403；dev 61/61，Qimen 3/3，真实 AT-SPI 写回验收通过。
+- 未做：Canvas 其他 action 经 AT 写回；World 唯一真源；设备丢失重建。
+
 ## 2026-12-19 Canvas AT-SPI 门（新目标 Round 22）
 
 - Canvas 公开验收增加 `--atspi`/`--quit-after-ms` 观察模式；验收内部创建

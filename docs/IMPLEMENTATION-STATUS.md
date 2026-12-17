@@ -76,7 +76,8 @@
   `--agency SOCKET` 暴露 `acceptance.paint_blur` slider，外部 Agent 设置后触发
   窗口捕获；同一 World 还通过 `libliui_canvas_agency` 发布 Canvas 状态与语义
   对象，并通过对象 action 回写 blur；`--atspi` 模式把同一 World 投影到
-  AT-SPI，CTest `acceptance.canvas_atspi` 用真实客户端读取对象；CTest
+  AT-SPI，CTest `acceptance.canvas_atspi` 用真实客户端读取并经 Value 写回对象
+  action 后捕获；CTest
   `acceptance.canvas_agency`；
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；

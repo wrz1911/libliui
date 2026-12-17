@@ -118,15 +118,23 @@ def main() -> int:
                   file=sys.stderr)
             return 1
 
+        if not slider.set_current_value(12.0):
+            print("Canvas AT-SPI Value write was rejected", file=sys.stderr)
+            return 1
         try:
-            exit_code = process.wait(timeout=8)
+            exit_code = process.wait(timeout=4)
         except subprocess.TimeoutExpired:
-            print("canvas acceptance did not exit after probe", file=sys.stderr)
+            print("Canvas AT-SPI Value did not trigger capture", file=sys.stderr)
+            return 1
+        stdout = process.stdout.read() if process.stdout else ""
+        if "Canvas AT-SPI action applied and captured" not in stdout:
+            print(f"Canvas AT-SPI action was not applied: {stdout}",
+                  file=sys.stderr)
             return 1
         if exit_code != 0:
             print(f"canvas acceptance exited with {exit_code}", file=sys.stderr)
             return 1
-        print("Canvas AT-SPI World projection test passed")
+        print("Canvas AT-SPI World action projection test passed")
         return 0
     finally:
         if process.poll() is None:
