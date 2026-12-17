@@ -10,6 +10,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "libliui/unix/unix.hpp"
+
 namespace jing {
 
 struct AgentSettings {
@@ -40,6 +42,9 @@ using ApprovalFn = std::function<bool(std::string_view command)>;
 using EventFn = std::function<void(const AgentEvent &event)>;
 using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
     const nlohmann::json &request)>;
+using ShellRunner =
+    std::function<std::expected<libliui::native::RunResult, std::string>(
+        std::string_view command, std::uint32_t timeout_ms)>;
 
 /*
  * OpenAI-compatible chat-completions request. The caller owns endpoint/model/
@@ -56,7 +61,7 @@ perform_openai(const AgentSettings &settings,
 class Agent {
 public:
     Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
-          EventFn event);
+          EventFn event, ShellRunner shell = {});
 
     Agent(const Agent &) = delete;
     Agent &operator=(const Agent &) = delete;
@@ -79,6 +84,7 @@ private:
     ModelFn model_;
     ApprovalFn approval_;
     EventFn event_;
+    ShellRunner shell_;
     nlohmann::json history_ = nlohmann::json::array();
     std::atomic_bool cancelled_{false};
 };

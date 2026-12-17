@@ -105,16 +105,21 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
   `wish.submit` → 模型 tool call → `jing.approval` → `approval.allow` →
   真实 shell 执行 → 结果回显；
+- `jing.agency_remote` 在同样的闭环中额外启动 `libliui-unixd`，让景通过
+  `--unix-socket` 在真实服务中执行 shell；
+- `unixd.protocol` 包含服务协议、`SO_PEERCRED` 认证、超时与客户端
+  `libliui_unix_client_*` 验证；
 - 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
   `DEEPSEEK_API_KEY`；
 - `libliui-unixd` 首版 UDS 服务已完成，协议和 `SO_PEERCRED` 认证有测试；
-  SSH/PAM 远程接入边界见 [`UNIXD.md`](UNIXD.md)，景的 `--unix-socket`
-  远端切换尚未接入。
+  `libliui_unix` 已提供服务客户端 C ABI/C++ 封装，景可用 `--unix-socket`
+  把环境和 shell 切换到该服务；SSH/PAM 接入边界见
+  [`UNIXD.md`](UNIXD.md)，真实 SSH 账号路径尚未自动化验证。
 
 后续阶段：
 
 1. 扩展景的 World 语义与 AT-SPI 覆盖；
-2. 景通过 `--unix-socket` 切换远端能力，并验证 SSH/PAM 远程接入；
+2. 通过 SSH/PAM 转发真实账号路径验证远程接入；
 3. 能力描述、插件、权限审批和运行审计；
 4. 需要时增加 PTY、桌面输入/屏幕捕获等原生能力。
 
@@ -185,6 +190,16 @@ export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
 
 `--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny` 命令和
 `jing.wish` 的 `set_text` action；`--atspi` 可为同一 World 注册 AT-SPI 投影。
+
+通过 `libliui-unixd` 执行系统能力：
+
+```sh
+./build-jing/libliui_unixd --socket /tmp/jing-unix.sock &
+./build-jing/libliui_jing --unix-socket /tmp/jing-unix.sock
+```
+
+远程客户端通过 SSH 登录系统账号（sshd/PAM），再把远端 UDS 转发到本机路径，
+然后让景使用该本地路径；服务端不保存密码、不开放明文 TCP。
 
 也支持 `DEEPSEEK_API_KEY` 作为 API key 的后备来源。模型认为需要执行命令时，
 窗口会显示待批准命令；只有点击“允许执行”后才会调用 `libliui_unix`。

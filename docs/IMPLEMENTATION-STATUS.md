@@ -375,7 +375,8 @@
   独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
 - 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
   原生 shell 执行、输出/退出码/超时结果，独立共享 target、C ABI/C++26 封装与
-  `unix.abi_*` 基线；不依赖 core/UI/Agent，不包含远程与 PAM；
+  `unix.abi_*` 基线；同时提供服务客户端 C ABI/C++ 封装；不依赖
+  core/UI/Agent，不包含 PAM 密码协议；
 - 可选 `libliui_unixd`：本地 UDS 能力服务，逐行 JSON 协议、SO_PEERCRED
   同 uid 认证、环境探测与 shell 执行、超时/退出码/输出转发；systemd user
   unit、SSH/PAM 转发边界和验收见 [`UNIXD.md`](UNIXD.md)；

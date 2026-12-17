@@ -89,6 +89,22 @@ sshd 进程发起，因此 `libliui-unixd` 看到的是该用户的本地 UDS �
 TLS + PAM 认证 helper + 短期 token；网关转发到本机 UDS，不应修改
 `libliui-unixd` 的本机信任模型。
 
+## 客户端
+
+`libliui_unix` 同时提供客户端 C ABI 与 C++ 封装：
+
+```c
+libliui_unix_client *client = NULL;
+libliui_unix_client_connect("/run/user/1000/libliui/unix.sock", &client);
+libliui_unix_client_environment(client, &text, &text_length);
+libliui_unix_client_shell_run(client, command, command_length, timeout_ms,
+                              &result);
+```
+
+C++ 使用 `libliui::native::ServiceClient::connect(path)`，随后调用
+`environment()` 和 `shell_run()`。景的 `--unix-socket PATH` 正是使用这个
+客户端；没有该参数时仍走进程内 `libliui_unix` 的本地 provider。
+
 ## 安全边界
 
 - 只监听 UDS；默认 socket 模式 0600；
@@ -111,3 +127,7 @@ TLS + PAM 认证 helper + 短期 token；网关转发到本机 UDS，不应修�
 
 该测试不模拟跨 uid 拒绝，也不启动真实 sshd；SSH/PAM 路径是系统账号层面的
 部署约定，而不是本服务内的密码实现。
+
+`jing.agency_remote` 另行验证景从 `--unix-socket` 调用服务端、服务端再调用
+真实 shell 的完整路径；它仍使用本地 UDS 和假模型，不是对真实 SSH 登录的
+替代品。

@@ -44,7 +44,8 @@
   `libliui_unix`。`libliui_unix` 首版已提供环境探测、能力清单与 shell 执行；
   景首版窗口、Agent Loop 与 `--agency` World 控制面已在 `examples/jing`
   落地；`libliui-unixd` 首版 UDS 服务和协议测试已落地，远程经 SSH/PAM
-  转发；景的远端能力切换、真实模型验证仍在建设。
+  转发；景已可用 `--unix-socket` 切换到服务端能力；真实 SSH/PAM 账号路径与
+  真实模型验证仍在建设。
  计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。

@@ -1,8 +1,11 @@
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_executable(libliui_unix_client_test test_unix_client.cpp)
+    target_link_libraries(libliui_unix_client_test PRIVATE libliui_unix)
     add_test(NAME unixd.protocol
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_unixd.py
-            $<TARGET_FILE:libliui_unixd>)
+            $<TARGET_FILE:libliui_unixd>
+            $<TARGET_FILE:libliui_unix_client_test>)
     set_tests_properties(unixd.protocol PROPERTIES TIMEOUT 30)
 endif()

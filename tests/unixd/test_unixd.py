@@ -40,8 +40,11 @@ def call(sock: socket.socket, request: dict) -> dict:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: test_unixd.py <libliui-unixd>", file=sys.stderr)
+    if len(sys.argv) not in (2, 3):
+        print(
+            "usage: test_unixd.py <libliui-unixd> [<unix-client-test>]",
+            file=sys.stderr,
+        )
         return 2
     with tempfile.TemporaryDirectory(prefix="libliui-unixd-") as directory:
         path = os.path.join(directory, "unix.sock")
@@ -120,6 +123,21 @@ def main() -> int:
             if not second_hello["result"].get("protocol"):
                 print("second client failed", file=sys.stderr)
                 return 1
+            if len(sys.argv) == 3:
+                client = subprocess.run(
+                    [sys.argv[2], path],
+                    timeout=10,
+                    check=False,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                if client.returncode != 0:
+                    print(
+                        f"unix client test failed: {client.stderr}",
+                        file=sys.stderr,
+                    )
+                    return 1
         finally:
             if sock is not None:
                 sock.close()

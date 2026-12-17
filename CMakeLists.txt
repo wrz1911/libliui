@@ -927,7 +927,9 @@ if(LIBLIUI_BUILD_NET)
 endif()
 
 if(LIBLIUI_BUILD_UNIX)
-    add_library(libliui_unix SHARED src/unix/unix.cpp)
+    add_library(libliui_unix SHARED
+        src/unix/unix.cpp
+        src/unix/client.cpp)
     add_library(libliui::unix ALIAS libliui_unix)
     set_target_properties(libliui_unix PROPERTIES
         CXX_VISIBILITY_PRESET hidden
@@ -942,6 +944,8 @@ if(LIBLIUI_BUILD_UNIX)
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_unix PRIVATE
+        nlohmann_json::nlohmann_json)
     target_link_options(libliui_unix PRIVATE
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/unix/libliui_unix.map")
     set_property(TARGET libliui_unix APPEND PROPERTY

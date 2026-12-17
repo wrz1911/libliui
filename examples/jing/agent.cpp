@@ -128,9 +128,10 @@ perform_openai(const AgentSettings &settings,
 }
 
 Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
-             EventFn event)
+             EventFn event, ShellRunner shell)
     : settings_(std::move(settings)), model_(std::move(model)),
-      approval_(std::move(approval)), event_(std::move(event)) {}
+      approval_(std::move(approval)), event_(std::move(event)),
+      shell_(std::move(shell)) {}
 
 void Agent::emit(AgentEventKind kind, std::string title,
                  std::string text) const {
@@ -160,11 +161,21 @@ std::string Agent::run_shell_tool(std::string_view arguments) {
     if (cancelled_.load()) {
         return "操作已取消。";
     }
-    auto result =
-        libliui::native::shell_run(command, settings_.shell_timeout_ms);
+    std::expected<libliui::native::RunResult, std::string> result;
+    if (shell_) {
+        result = shell_(command, settings_.shell_timeout_ms);
+    } else {
+        auto local =
+            libliui::native::shell_run(command, settings_.shell_timeout_ms);
+        if (!local) {
+            result = std::unexpected(
+                std::string(local.error().message));
+        } else {
+            result = std::move(*local);
+        }
+    }
     if (!result) {
-        return std::string("shell 执行失败: ") +
-               std::string(result.error().message);
+        return std::string("shell 执行失败: ") + result.error();
     }
     return shell_result_text(*result);
 }

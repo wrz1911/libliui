@@ -9,6 +9,7 @@
 #include <cstring>
 #include <deque>
 #include <exception>
+#include <expected>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1076,6 +1077,7 @@ int main(int argc, char **argv) {
     std::string model;
     std::string endpoint;
     std::string agency_socket;
+    std::string unix_socket;
     bool atspi_requested = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
@@ -1110,11 +1112,16 @@ int main(int argc, char **argv) {
             atspi_requested = true;
             continue;
         }
+        if (argument == "--unix-socket" && i + 1 < argc) {
+            unix_socket = std::string(argv[++i]);
+            continue;
+        }
         if (argument == "--help") {
             std::fprintf(stderr,
                          "usage: %s [--quit-after-ms N] [--wish TEXT] "
                          "[--model NAME] [--endpoint URL] "
-                         "[--agency SOCKET] [--atspi]\n",
+                         "[--agency SOCKET] [--atspi] "
+                         "[--unix-socket PATH]\n",
                          argv[0]);
             return 0;
         }
@@ -1123,7 +1130,33 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    const std::string environment = environment_text();
+    std::optional<libliui::native::ServiceClient> unix_client;
+    if (!unix_socket.empty()) {
+        auto connected =
+            libliui::native::ServiceClient::connect(unix_socket);
+        if (!connected) {
+            std::fprintf(stderr, "unixd connect %s failed: %.*s\n",
+                         unix_socket.c_str(),
+                         static_cast<int>(connected.error().message.size()),
+                         connected.error().message.data());
+            return 1;
+        }
+        unix_client.emplace(std::move(*connected));
+    }
+    std::string environment;
+    if (unix_client) {
+        auto remote_environment = unix_client->environment();
+        if (!remote_environment) {
+            std::fprintf(stderr, "unixd environment failed: %.*s\n",
+                         static_cast<int>(
+                             remote_environment.error().message.size()),
+                         remote_environment.error().message.data());
+            return 1;
+        }
+        environment = std::move(*remote_environment);
+    } else {
+        environment = environment_text();
+    }
     jing::AgentSettings settings;
     settings.endpoint = endpoint.empty()
                             ? (env_or("JING_ENDPOINT").empty()
@@ -1174,6 +1207,27 @@ int main(int argc, char **argv) {
         },
         [&app](const jing::AgentEvent &event) {
             app.enqueue_agent(event);
+        },
+        [&unix_client](
+            std::string_view command, std::uint32_t timeout_ms)
+            -> std::expected<libliui::native::RunResult,
+                             std::string> {
+            if (unix_client) {
+                auto result =
+                    unix_client->shell_run(command, timeout_ms);
+                if (!result) {
+                    return std::unexpected(
+                        std::string(result.error().message));
+                }
+                return std::move(*result);
+            }
+            auto result =
+                libliui::native::shell_run(command, timeout_ms);
+            if (!result) {
+                return std::unexpected(
+                    std::string(result.error().message));
+            }
+            return std::move(*result);
         });
 
     std::optional<libliui::core::Window> window;

@@ -53,6 +53,31 @@ libliui_unix_shell_run(const char *command, uint32_t command_length,
 LIBLIUI_UNIX_API void
 libliui_unix_run_result_destroy(libliui_unix_run_result *result);
 
+/*
+ * Client for a per-user libliui-unixd socket. Authentication is performed by
+ * the daemon with SO_PEERCRED; this API never sends a password. A client
+ * handle is not thread-safe and should be used by one request producer.
+ */
+typedef struct libliui_unix_client libliui_unix_client;
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_connect(const char *socket_path,
+                            libliui_unix_client **out_client);
+
+LIBLIUI_UNIX_API void
+libliui_unix_client_destroy(libliui_unix_client *client);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_environment(libliui_unix_client *client,
+                               char **out_text, uint32_t *out_length);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_shell_run(libliui_unix_client *client,
+                              const char *command,
+                              uint32_t command_length,
+                              uint32_t timeout_ms,
+                              libliui_unix_run_result *out_result);
+
 #ifdef __cplusplus
 }
 #endif

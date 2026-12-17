@@ -133,14 +133,18 @@ def wait_for(nodes_fn, predicate, deadline, description):
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: test_jing_agency.py <jing>", file=sys.stderr)
+    if len(sys.argv) not in (2, 3):
+        print(
+            "usage: test_jing_agency.py <jing> [<libliui-unixd>]",
+            file=sys.stderr,
+        )
         return 2
     if not os.environ.get("WAYLAND_DISPLAY"):
         print("SKIP: no Wayland session")
         return 0
     with tempfile.TemporaryDirectory(prefix="libliui-jing-agency-") as directory:
         socket_path = os.path.join(directory, "jing.sock")
+        daemon_socket = os.path.join(directory, "unixd.sock")
         output_path = Path(directory) / "tool-result"
         command = f"printf e2e-ok > {output_path}"
         model = ModelServer(command)
@@ -152,14 +156,29 @@ def main() -> int:
                 "JING_MODEL": "fake-model",
             }
         )
+        daemon = None
+        if len(sys.argv) == 3:
+            daemon = subprocess.Popen(
+                [sys.argv[2], "--socket", daemon_socket],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            probe = connect_with_retry(
+                daemon_socket, time.monotonic() + 8
+            )
+            probe.close()
+        arguments = [
+            sys.argv[1],
+            "--agency",
+            socket_path,
+            "--quit-after-ms",
+            "12000",
+        ]
+        if daemon is not None:
+            arguments += ["--unix-socket", daemon_socket]
         process = subprocess.Popen(
-            [
-                sys.argv[1],
-                "--agency",
-                socket_path,
-                "--quit-after-ms",
-                "12000",
-            ],
+            arguments,
             env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -294,6 +313,13 @@ def main() -> int:
                 process.kill()
                 process.wait(timeout=3)
             model.close()
+            if daemon is not None:
+                daemon.terminate()
+                try:
+                    daemon.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    daemon.kill()
+                    daemon.wait(timeout=3)
     return 0
 
 

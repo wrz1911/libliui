@@ -10,4 +10,12 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_agency.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.agency PROPERTIES TIMEOUT 30)
+    if(TARGET libliui_unixd)
+        add_test(NAME jing.agency_remote
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_agency.py
+                $<TARGET_FILE:libliui_jing>
+                $<TARGET_FILE:libliui_unixd>)
+        set_tests_properties(jing.agency_remote PROPERTIES TIMEOUT 30)
+    endif()
 endif()

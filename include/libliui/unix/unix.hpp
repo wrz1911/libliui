@@ -5,6 +5,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "libliui/unix/unix.h"
 
@@ -90,5 +91,120 @@ shell_run(std::string_view command, std::uint32_t timeout_ms = 30000) {
     }
     return output;
 }
+
+/*
+ * Client for libliui-unixd. It exposes the same environment/shell result
+ * shapes as the local functions above. The primitive service protocol is
+ * authenticated by the daemon using SO_PEERCRED.
+ */
+class ServiceClient {
+public:
+    static std::expected<ServiceClient, Error>
+    connect(std::string_view socket_path) {
+        if (socket_path.find('\0') != std::string_view::npos) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        const std::string path(socket_path);
+        libliui_unix_client *handle = nullptr;
+        const libliui_result result =
+            libliui_unix_client_connect(path.c_str(), &handle);
+        if (result != LIBLIUI_RESULT_OK || handle == nullptr) {
+            return std::unexpected(make_error(
+                result == LIBLIUI_RESULT_OK
+                    ? LIBLIUI_RESULT_PLATFORM
+                    : result));
+        }
+        return ServiceClient(handle);
+    }
+
+    ServiceClient(ServiceClient &&other) noexcept
+        : handle_(std::exchange(other.handle_, nullptr)) {}
+
+    ServiceClient &operator=(ServiceClient &&other) noexcept {
+        if (this != &other) {
+            reset();
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+
+    ServiceClient(const ServiceClient &) = delete;
+    ServiceClient &operator=(const ServiceClient &) = delete;
+
+    ~ServiceClient() { reset(); }
+
+    [[nodiscard]] std::expected<std::string, Error>
+    environment() const {
+        if (handle_ == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        char *text = nullptr;
+        std::uint32_t length = 0;
+        const libliui_result result =
+            libliui_unix_client_environment(handle_, &text, &length);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        std::string output;
+        if (text != nullptr && length != 0) {
+            output.assign(text, length);
+        }
+        libliui_unix_text_destroy(text);
+        return output;
+    }
+
+    [[nodiscard]] std::expected<RunResult, Error>
+    shell_run(std::string_view command,
+              std::uint32_t timeout_ms = 30000) const {
+        if (handle_ == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        if (command.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        detail::ResultOwner owner;
+        const libliui_result result = libliui_unix_client_shell_run(
+            handle_, command.data(),
+            static_cast<std::uint32_t>(command.size()), timeout_ms,
+            &owner.value);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        RunResult output;
+        output.exit_code = owner.value.exit_code;
+        output.term_signal = owner.value.term_signal;
+        output.timed_out = owner.value.timed_out;
+        output.truncated = owner.value.truncated;
+        if (owner.value.stdout_text != nullptr &&
+            owner.value.stdout_length != 0) {
+            output.stdout_text.assign(owner.value.stdout_text,
+                                      owner.value.stdout_length);
+        }
+        if (owner.value.stderr_text != nullptr &&
+            owner.value.stderr_length != 0) {
+            output.stderr_text.assign(owner.value.stderr_text,
+                                      owner.value.stderr_length);
+        }
+        return output;
+    }
+
+private:
+    explicit ServiceClient(libliui_unix_client *handle) noexcept
+        : handle_(handle) {}
+
+    void reset() noexcept {
+        if (handle_ != nullptr) {
+            libliui_unix_client_destroy(handle_);
+            handle_ = nullptr;
+        }
+    }
+
+    libliui_unix_client *handle_ = nullptr;
+};
 
 } // namespace libliui::native
