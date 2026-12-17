@@ -1053,6 +1053,11 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：第二验证源完成：OpenWrt 路由器 i5-6402P（x86-64-v3）上的
+  Arch 容器通过 `scripts/ci.sh` 全部 10 个预设（32/47/36/53/35/51/35/51/
+  88/121）与文档链接检查（29/197）；GitHub Actions 同一代码回归也成功
+  （含安装 smoke、asan、media-asan）。记录 docs/CI.md；Docker 29 legacy
+  builder 的签名校验挂起通过 run+commit 规避，CPU 已锁最高性能。
 - 2026-12-17：公开 UI 边界复核：新增 `docs/PUBLIC-UI-CONTRACT.md`，
   明确 v0.1 只冻结 draw-only 测量/绘制子集；交互/焦点/命中测试/无障碍由
   应用层负责，未来公开交互层作为独立设计阶段；ABI-POLICY 增补 v0.1 冻结

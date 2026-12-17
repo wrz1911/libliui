@@ -43,3 +43,24 @@ LIBLIUI_CI_PRESETS="dev static media-static" bash scripts/ci.sh
   [`TESTING.md`](TESTING.md) 手工运行；
 - 安装 smoke test 已自动化，默认覆盖 `static` 与 `media-static`；
 - 物理触控、真实数位板、真实 DnD 的手动验证继续保留在长期目标文末 TODO。
+
+## 第二验证源：本地 x86-64-v3 路由器
+
+除 GitHub Actions 外，本机另用一台 OpenWrt x86_64 路由器验证 x86-64-v3
+最低硬件基线：
+
+- 主机：Intel i5-6402P，4 核，8GB 内存，`/mnt/data` 约 207GB；
+- 系统：OpenWrt SNAPSHOT，内核 6.18.67；CPU 临时/启动锁定最高性能；
+- Docker：29.6.1；数据目录 `/mnt/data/docker`；关闭默认 bridge/iptables，
+  CI 容器使用 host 网络；
+- 容器：Arch Linux 原生仓库（与本机相同的国内 mirrorlist，不使用 cachyos
+  仓库），包含 clang 23、lld、shaderc、noto-fonts 和媒体依赖；
+- 工作流：`git archive` 同步源码，`docker run --network host ... bash
+  scripts/ci.sh`；同一提交的 10 个预设全部通过：32、47、36、53、35、51、
+  35、51、88、121，文档链接检查 29 个 Markdown、197 个链接、0 缺失；
+- 该路由器上的 Docker 29 legacy builder 曾在镜像签名校验处挂起，因此 CI 镜像
+  通过 `docker run` + `docker commit` 更新；这属于 OpenWrt Docker 打包与
+  legacy builder 兼容问题，不是硬件或内核版本不足。
+
+该环境提供第二个独立回归来源，不要求 GitHub Actions 能访问局域网主机；
+物理触控等真实设备验证仍按 TODO 延后。
