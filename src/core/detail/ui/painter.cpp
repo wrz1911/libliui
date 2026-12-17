@@ -350,8 +350,9 @@ namespace libliui::ui {
         }
         const float pad = blur + 2.0f;
         auto &p = emit(gfx::Kind::mask_shadow, x0 + offset_x - pad,
-                       y0 + offset_y - pad, w + pad * 2.0f,
-                       h + pad * 2.0f);
+                       y0 + offset_y - pad,
+                       x0 + offset_x + w + pad,
+                       y0 + offset_y + h + pad);
         premul(p.color, color);
         p.uv = {uv.x, uv.y, uv.right(), uv.bottom()};
         p.radii = {pad, 0.0f, w, h};
