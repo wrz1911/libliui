@@ -211,11 +211,11 @@ void main() {
             mask = mask_sample(p.uv, source_local, source_size,
                                p.info.y, p.info.z);
         } else {
-            const float step = blur * 0.5;
+            const float step = blur * 0.125;
             const float sigma = max(blur * 0.5, 0.5);
             float weight_sum = 0.0;
-            for (int y = -2; y <= 2; ++y) {
-                for (int x = -2; x <= 2; ++x) {
+            for (int y = -8; y <= 8; ++y) {
+                for (int x = -8; x <= 8; ++x) {
                     const vec2 offset =
                         vec2(float(x), float(y)) * step;
                     const float weight =
@@ -229,8 +229,7 @@ void main() {
             }
             mask /= max(weight_sum, 1e-5);
         }
-        o = dither(p.color * clamp(mask, 0.0, 1.0),
-                   clamp(mask, 0.0, 1.0));
+        o = p.color * clamp(mask, 0.0, 1.0);
     } else {
         float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
         vec2 sz = max(p.rect.zw, vec2(1.0));
