@@ -821,5 +821,57 @@ int main() {
               "shell signal sequence completed");
     }
 
+    {
+        int process_calls = 0;
+        const int self_pid = static_cast<int>(::getpid());
+        auto process_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++process_calls;
+            const std::string observation = tool_content(request);
+            if (process_calls == 1) {
+                nlohmann::json arguments;
+                arguments["pid"] = self_pid;
+                return assistant_tool_response("call-proc-inspect",
+                                               "process_inspect", arguments);
+            }
+            if (process_calls == 2) {
+                check(observation.find(
+                          "\"pid\":" + std::to_string(self_pid)) !=
+                          std::string::npos,
+                      "process_inspect returns the pid");
+                check(observation.find("cmdline") != std::string::npos,
+                      "process_inspect returns command metadata");
+                nlohmann::json arguments;
+                arguments["limit"] = 5;
+                return assistant_tool_response("call-proc-list",
+                                               "process_list", arguments);
+            }
+            if (process_calls == 3) {
+                check(observation.find("processes") !=
+                          std::string::npos,
+                      "process_list returns process entries");
+                nlohmann::json arguments;
+                arguments["pid"] = self_pid;
+                arguments["limit"] = 20;
+                return assistant_tool_response("call-proc-tree",
+                                               "process_tree", arguments);
+            }
+            check(observation.find("nodes") != std::string::npos &&
+                      observation.find(
+                          "\"pid\":" + std::to_string(self_pid)) !=
+                          std::string::npos,
+                  "process_tree returns the requested process");
+            return assistant_text_response("进程观察完成。");
+        };
+        jing::Agent processes(
+            settings, process_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(processes.run_turn("观察进程"),
+              "process observation turn completes");
+        check(process_calls == 4,
+              "process observation sequence completed");
+    }
+
     return failures == 0 ? 0 : 1;
 }

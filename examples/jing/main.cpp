@@ -256,6 +256,9 @@ std::string build_system_prompt(const std::string &environment) {
         "fs_watch_poll 读取事件，fs_watch_close 关闭；recursive: true 会补上"
         "现有与新建子目录。inotify 队列溢出时结果会带 overflow: true，"
         "此时应重新扫描，不要假设没有丢失事件。\n\n"
+        "需要查看本机进程时使用 process_list、process_inspect、process_tree "
+        "读取 /proc；shell 的 running 结果会带 pid，可直接检查进程树。"
+        "远端 unixd provider 的进程不在本机 /proc 中。\n\n"
         "原则是：能用系统已有工具命令完成的低频或复杂操作，优先调用 shell "
         "工具复用它们（如 find、rg、sed、mv、rm、mkdir、tar、curl、git）；"
         "高频、流式或需要精确句柄控制的操作才用原生接口（fs_list、文件句柄、"
@@ -338,6 +341,73 @@ struct DocumentBuilder {
         return libliui::ui::DocumentDesc{.blocks = blocks};
     }
 };
+
+void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
+                      Entry::Channel channel);
+
+struct EntryViewCache {
+    std::string session_id;
+    float width = 0.0f;
+    std::size_t processed = 0;
+    std::vector<std::size_t> indices;
+    std::vector<float> heights;
+    std::vector<float> offsets;
+    float total_height = 0.0f;
+
+    void clear() {
+        processed = 0;
+        indices.clear();
+        heights.clear();
+        offsets.clear();
+        total_height = 0.0f;
+    }
+
+    void update(const libliui::ui::Canvas &canvas,
+                const std::vector<Entry> &entries,
+                Entry::Channel channel, float new_width,
+                std::string_view new_session_id) {
+        if (session_id != new_session_id || width != new_width ||
+            entries.size() < processed) {
+            session_id = std::string(new_session_id);
+            width = new_width;
+            clear();
+        }
+        for (std::size_t index = processed; index < entries.size();
+             ++index) {
+            const Entry &entry = entries[index];
+            if (entry.channel != channel) {
+                continue;
+            }
+            DocumentBuilder builder;
+            add_entry_blocks(builder, entry, channel);
+            std::vector<libliui::ui::DocumentBlock> blocks;
+            const auto document = builder.make(blocks);
+            const auto layout =
+                libliui::ui::measure_document(canvas, document, new_width);
+            const float height =
+                layout ? std::max(1.0f, layout->height) : 1.0f;
+            indices.push_back(index);
+            heights.push_back(height);
+            offsets.push_back(total_height);
+            total_height += height;
+        }
+        processed = entries.size();
+    }
+};
+
+void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
+                      Entry::Channel channel) {
+    const ThemeColor title_color =
+        entry.kind == Entry::Kind::error
+            ? ThemeColor::danger
+            : (channel == Entry::Channel::system ||
+               entry.kind == Entry::Kind::tool)
+                  ? ThemeColor::text_dim
+                  : ThemeColor::accent;
+    const ThemeColor text_color = ThemeColor::text;
+    builder.add(entry.title, TextRole::label, title_color, 12.0f, 2.0f);
+    builder.add(entry.text, TextRole::body, text_color, 0.0f, 8.0f);
+}
 
 std::string session_time_label(std::int64_t milliseconds) {
     if (milliseconds <= 0) {
@@ -424,47 +494,40 @@ std::string file_tool_label(std::string_view name) {
     if (name == "fs_watch_close") {
         return "文件 · 关闭监听";
     }
+    if (name == "process_list") {
+        return "进程 · 列表";
+    }
+    if (name == "process_inspect") {
+        return "进程 · 查看";
+    }
+    if (name == "process_tree") {
+        return "进程 · 树";
+    }
     return {};
 }
 
 void draw_entries_view(libliui::ui::Canvas &canvas,
                        const std::vector<Entry> &entries,
+                       EntryViewCache &cache,
                        Entry::Channel channel, Rect viewport,
                        std::string_view empty_text, float &scroll,
-                       bool &scroll_to_bottom) {
+                       bool &scroll_to_bottom,
+                       std::string_view session_id) {
+    cache.update(canvas, entries, channel,
+                 std::max(1.0f, viewport.width), session_id);
     DocumentBuilder builder;
-    bool any = false;
-    for (const Entry &entry : entries) {
-        if (entry.channel != channel) {
-            continue;
-        }
-        any = true;
-        const ThemeColor title_color =
-            entry.kind == Entry::Kind::error
-                ? ThemeColor::danger
-                : (channel == Entry::Channel::system ||
-                   entry.kind == Entry::Kind::tool)
-                      ? ThemeColor::text_dim
-                      : ThemeColor::accent;
-        const ThemeColor text_color =
-            channel == Entry::Channel::system
-                ? ThemeColor::text
-                : ThemeColor::text;
-        builder.add(entry.title, TextRole::label, title_color, 12.0f,
-                    2.0f);
-        builder.add(entry.text, TextRole::body, text_color, 0.0f, 8.0f);
-    }
-    if (!any) {
-        builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
-    }
-    std::vector<libliui::ui::DocumentBlock> blocks;
-    const libliui::ui::DocumentDesc document = builder.make(blocks);
-    const auto layout =
-        libliui::ui::measure_document(canvas, document, viewport.width);
-    if (!layout) {
-        return;
-    }
-    const float height = std::max(1.0f, layout->height);
+    builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
+    std::vector<libliui::ui::DocumentBlock> empty_blocks;
+    const libliui::ui::DocumentDesc empty_document =
+        builder.make(empty_blocks);
+    const auto empty_layout = libliui::ui::measure_document(
+        canvas, empty_document, std::max(1.0f, viewport.width));
+    const bool no_entries = cache.indices.empty();
+    const float height =
+        no_entries
+            ? std::max(1.0f,
+                       empty_layout ? empty_layout->height : 1.0f)
+            : std::max(1.0f, cache.total_height);
     const float max_scroll = std::max(0.0f, height - viewport.height);
     if (scroll_to_bottom) {
         scroll = max_scroll;
@@ -479,11 +542,38 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
     area.height = viewport.height;
     area.content = [&](libliui::ui::Canvas &content_canvas,
                        Rect content_rect) {
-        (void)libliui::ui::draw_document(
-            content_canvas,
-            Rect{content_rect.x, content_rect.y, content_rect.width,
-                 height},
-            document);
+        if (no_entries) {
+            (void)libliui::ui::draw_document(
+                content_canvas,
+                Rect{content_rect.x, content_rect.y, content_rect.width,
+                     height},
+                empty_document);
+            return;
+        }
+        const std::size_t count = cache.indices.size();
+        auto start = std::upper_bound(
+            cache.offsets.begin(), cache.offsets.end(), scroll);
+        std::size_t index = static_cast<std::size_t>(
+            start - cache.offsets.begin());
+        if (index > 0) {
+            --index;
+        }
+        while (index < count &&
+               cache.offsets[index] < scroll + viewport.height) {
+            const Entry &entry = entries[cache.indices[index]];
+            DocumentBuilder entry_builder;
+            add_entry_blocks(entry_builder, entry, channel);
+            std::vector<libliui::ui::DocumentBlock> entry_blocks;
+            const libliui::ui::DocumentDesc entry_document =
+                entry_builder.make(entry_blocks);
+            (void)libliui::ui::draw_document(
+                content_canvas,
+                Rect{content_rect.x,
+                     content_rect.y + cache.offsets[index],
+                     content_rect.width, cache.heights[index]},
+                entry_document);
+            ++index;
+        }
     };
     (void)libliui::ui::draw_scroll_area(canvas, viewport, area);
 }
@@ -1114,11 +1204,15 @@ public:
         const std::vector<Entry> empty_entries;
         const std::vector<Entry> &entries =
             session_store ? session_store->entries() : empty_entries;
-        draw_entries_view(canvas, entries, Entry::Channel::conversation,
+        const std::string current_session =
+            session_store ? session_store->current_id() : std::string{};
+        draw_entries_view(canvas, entries, conversation_view_cache_,
+                          Entry::Channel::conversation,
                           conversation_rect(),
                           "说出你的愿望，景会在这里推理并回答。",
                           conversation_scroll_,
-                          conversation_scroll_to_bottom_);
+                          conversation_scroll_to_bottom_,
+                          current_session);
 
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 20.0f, ThemeColor::elevated);
@@ -1169,10 +1263,12 @@ public:
                  20.0f},
                 live);
         }
-        draw_entries_view(canvas, entries, Entry::Channel::system,
+        draw_entries_view(canvas, entries, system_view_cache_,
+                          Entry::Channel::system,
                           system_rect(),
                           "系统调用、shell 命令和输入输出会显示在这里。",
-                          system_scroll_, system_scroll_to_bottom_);
+                          system_scroll_, system_scroll_to_bottom_,
+                          current_session);
 
         if (approval_command_) {
             (void)canvas.base().fill_rect(
@@ -1845,6 +1941,8 @@ private:
     float conversation_scroll_ = 0.0f;
     float system_scroll_ = 0.0f;
     float sidebar_scroll_ = 0.0f;
+    EntryViewCache conversation_view_cache_;
+    EntryViewCache system_view_cache_;
     bool conversation_scroll_to_bottom_ = false;
     bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;

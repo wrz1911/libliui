@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <poll.h>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -65,9 +66,14 @@ std::string shell_result_text(
 
 std::string running_job_text(std::string_view job_id,
                              std::string_view stdout_text,
-                             std::string_view stderr_text) {
+                             std::string_view stderr_text,
+                             std::int32_t pid = 0) {
     std::string text = "status: running\njob_id: ";
     text += job_id;
+    if (pid > 0) {
+        text += "\npid: ";
+        text += std::to_string(pid);
+    }
     text += "\nstdout:\n";
     text += truncate_text(stdout_text, max_tool_output_chars);
     text += "\nstderr:\n";
@@ -341,6 +347,36 @@ nlohmann::json tools_description() {
           {{"type", "string"},
            {"description", "Watch id returned by fs_watch."}}}},
         nlohmann::json::array({"watch_id"}));
+    nlohmann::json process_list_tool = function_tool(
+        "process_list",
+        "List local Linux processes from /proc with pid, ppid, process "
+        "group, state, command line, threads, and memory size. Read-only; "
+        "this observes the current machine, not a remote unixd host.",
+        {{"limit",
+          {{"type", "integer"},
+           {"description", "Maximum processes (default 200)."}}}},
+        nlohmann::json::array());
+    nlohmann::json process_inspect_tool = function_tool(
+        "process_inspect",
+        "Inspect one local proc entry: state, command, exe, cwd, process "
+        "group, threads, start time, and memory. Use the pid from a shell "
+        "job or process_tree.",
+        {{"pid",
+          {{"type", "integer"},
+           {"description", "Local process id."}}}},
+        nlohmann::json::array({"pid"}));
+    nlohmann::json process_tree_tool = function_tool(
+        "process_tree",
+        "Return a local /proc ancestor/descendant traversal. With pid, "
+        "start at that process; otherwise start at roots. Nodes include "
+        "depth and process metadata.",
+        {{"pid",
+          {{"type", "integer"},
+           {"description", "Optional root pid."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description", "Maximum nodes (default 200)."}}}},
+        nlohmann::json::array());
     nlohmann::json tool_create_tool = function_tool(
         "tool_create",
         "Create a persistent custom tool authored by the Agent. The script "
@@ -455,6 +491,9 @@ nlohmann::json tools_description() {
         std::move(fs_watch_tool),
         std::move(fs_watch_poll_tool),
         std::move(fs_watch_close_tool),
+        std::move(process_list_tool),
+        std::move(process_inspect_tool),
+        std::move(process_tree_tool),
         std::move(tool_create_tool),
         std::move(tool_update_tool),
         std::move(tool_list_tool),
@@ -731,6 +770,144 @@ std::string read_text_file(const std::filesystem::path &path) {
     }
     return std::string((std::istreambuf_iterator<char>(file)),
                        std::istreambuf_iterator<char>());
+}
+
+struct ProcInfo {
+    int pid = 0;
+    int ppid = 0;
+    int pgrp = 0;
+    std::string state;
+    std::string comm;
+    std::string cmdline;
+    long long threads = 0;
+    unsigned long long start_time = 0;
+    unsigned long long virtual_bytes = 0;
+    long long rss_pages = 0;
+    std::string exe;
+    std::string cwd;
+};
+
+bool read_proc_info(int pid, ProcInfo &info) {
+    const std::string stat =
+        read_text_file("/proc/" + std::to_string(pid) + "/stat");
+    if (stat.empty()) {
+        return false;
+    }
+    const auto open = stat.find('(');
+    const auto close = stat.rfind(')');
+    if (open == std::string::npos || close == std::string::npos ||
+        close <= open || close + 2 >= stat.size()) {
+        return false;
+    }
+    info.pid = pid;
+    info.comm = stat.substr(open + 1, close - open - 1);
+    std::istringstream stream(stat.substr(close + 2));
+    long long ppid = 0;
+    long long pgrp = 0;
+    long long session = 0;
+    long long tty = 0;
+    long long tpgid = 0;
+    long long flags = 0;
+    long long minflt = 0;
+    long long cminflt = 0;
+    long long majflt = 0;
+    long long cmajflt = 0;
+    long long utime = 0;
+    long long stime = 0;
+    long long cutime = 0;
+    long long cstime = 0;
+    long long priority = 0;
+    long long nice = 0;
+    long long itrealvalue = 0;
+    stream >> info.state >> ppid >> pgrp >> session >> tty >> tpgid >>
+        flags >> minflt >> cminflt >> majflt >> cmajflt >> utime >>
+        stime >> cutime >> cstime >> priority >> nice >> info.threads >>
+        itrealvalue >> info.start_time >> info.virtual_bytes >>
+        info.rss_pages;
+    if (stream.fail()) {
+        return false;
+    }
+    info.ppid = static_cast<int>(ppid);
+    info.pgrp = static_cast<int>(pgrp);
+    std::string cmdline = read_text_file(
+        "/proc/" + std::to_string(pid) + "/cmdline");
+    for (char &character : cmdline) {
+        if (character == '\0') {
+            character = ' ';
+        }
+    }
+    while (!cmdline.empty() && cmdline.back() == ' ') {
+        cmdline.pop_back();
+    }
+    info.cmdline = cmdline.empty() ? info.comm : std::move(cmdline);
+    std::error_code error;
+    const auto exe = std::filesystem::read_symlink(
+        "/proc/" + std::to_string(pid) + "/exe", error);
+    if (!error) {
+        info.exe = exe.string();
+    }
+    error.clear();
+    const auto cwd = std::filesystem::read_symlink(
+        "/proc/" + std::to_string(pid) + "/cwd", error);
+    if (!error) {
+        info.cwd = cwd.string();
+    }
+    return true;
+}
+
+nlohmann::json proc_json(const ProcInfo &info) {
+    nlohmann::json value = nlohmann::json::object();
+    value["pid"] = info.pid;
+    value["ppid"] = info.ppid;
+    value["pgrp"] = info.pgrp;
+    value["state"] = info.state;
+    value["comm"] = info.comm;
+    value["cmdline"] = info.cmdline;
+    value["threads"] = info.threads;
+    value["start_time"] = info.start_time;
+    value["virtual_bytes"] = info.virtual_bytes;
+    value["rss_pages"] = info.rss_pages;
+    if (!info.exe.empty()) {
+        value["exe"] = info.exe;
+    }
+    if (!info.cwd.empty()) {
+        value["cwd"] = info.cwd;
+    }
+    return value;
+}
+
+std::vector<ProcInfo> scan_proc() {
+    std::vector<ProcInfo> result;
+    std::error_code error;
+    for (const auto &entry :
+         std::filesystem::directory_iterator("/proc", error)) {
+        if (error) {
+            break;
+        }
+        const std::string name = entry.path().filename().string();
+        if (name.empty()) {
+            continue;
+        }
+        bool numeric = true;
+        for (const char character : name) {
+            if (!std::isdigit(static_cast<unsigned char>(character))) {
+                numeric = false;
+                break;
+            }
+        }
+        if (!numeric) {
+            continue;
+        }
+        ProcInfo info;
+        if (read_proc_info(std::stoi(name), info)) {
+            result.push_back(std::move(info));
+        }
+    }
+    std::sort(result.begin(), result.end(),
+              [](const ProcInfo &left, const ProcInfo &right) {
+                  return left.pid < right.pid;
+              });
+    return result;
 }
 
 bool write_text_file(const std::filesystem::path &path,
@@ -1041,8 +1218,9 @@ std::string Agent::run_shell(std::string_view arguments) {
     job->pending_stdout.clear();
     std::string err = std::move(job->pending_stderr);
     job->pending_stderr.clear();
+    const std::int32_t pid = job->pid;
     lock.unlock();
-    return running_job_text(job->id, out, err);
+    return running_job_text(job->id, out, err, pid);
 }
 
 std::string Agent::poll_shell(std::string_view arguments) {
@@ -1096,8 +1274,9 @@ std::string Agent::poll_shell(std::string_view arguments) {
     job->pending_stdout.clear();
     std::string err = std::move(job->pending_stderr);
     job->pending_stderr.clear();
+    const std::int32_t pid = job->pid;
     lock.unlock();
-    return running_job_text(job_id, out, err);
+    return running_job_text(job_id, out, err, pid);
 }
 
 std::string Agent::stop_shell(std::string_view arguments) {
@@ -1862,6 +2041,157 @@ std::string Agent::fs_watch_close(std::string_view arguments) {
     return result.dump();
 }
 
+std::string Agent::process_list(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 process_list 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object()) {
+        return "process_list 参数必须是对象";
+    }
+    std::size_t limit = 200;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 1000) {
+            return "limit 必须在 1..1000 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    nlohmann::json processes = nlohmann::json::array();
+    const std::vector<ProcInfo> scanned = scan_proc();
+    for (const ProcInfo &info : scanned) {
+        if (processes.size() >= limit) {
+            break;
+        }
+        processes.push_back(proc_json(info));
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["processes"] = std::move(processes);
+    result["total_seen"] = scanned.size();
+    result["truncated"] = scanned.size() > limit;
+    return result.dump();
+}
+
+std::string Agent::process_inspect(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 process_inspect 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("pid") ||
+        !parsed["pid"].is_number_integer() ||
+        parsed["pid"].get<std::int64_t>() <= 0) {
+        return "process_inspect 需要正整数参数 pid";
+    }
+    const int pid =
+        static_cast<int>(parsed["pid"].get<std::int64_t>());
+    ProcInfo info;
+    if (!read_proc_info(pid, info)) {
+        return "进程不存在或不可读取: " + std::to_string(pid);
+    }
+    return proc_json(info).dump();
+}
+
+std::string Agent::process_tree(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 process_tree 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object()) {
+        return "process_tree 参数必须是对象";
+    }
+    std::size_t limit = 200;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 1000) {
+            return "limit 必须在 1..1000 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    int root_pid = -1;
+    if (parsed.contains("pid")) {
+        if (!parsed["pid"].is_number_integer() ||
+            parsed["pid"].get<std::int64_t>() <= 0) {
+            return "pid 必须是正整数";
+        }
+        root_pid = static_cast<int>(
+            parsed["pid"].get<std::int64_t>());
+    }
+    std::map<int, ProcInfo> by_pid;
+    std::map<int, std::vector<int>> children;
+    std::vector<ProcInfo> scanned = scan_proc();
+    for (const ProcInfo &info : scanned) {
+        by_pid[info.pid] = info;
+        children[info.ppid].push_back(info.pid);
+    }
+    for (auto &entry : children) {
+        std::sort(entry.second.begin(), entry.second.end());
+    }
+    if (root_pid > 0 && !by_pid.contains(root_pid)) {
+        return "进程不存在或不可读取: " +
+               std::to_string(root_pid);
+    }
+    std::vector<int> roots;
+    if (root_pid > 0) {
+        roots.push_back(root_pid);
+    } else {
+        for (const auto &[pid, info] : by_pid) {
+            if (info.ppid <= 0 || !by_pid.contains(info.ppid)) {
+                roots.push_back(pid);
+            }
+        }
+    }
+    nlohmann::json nodes = nlohmann::json::array();
+    std::vector<int> stack;
+    for (auto iterator = roots.rbegin(); iterator != roots.rend();
+         ++iterator) {
+        stack.push_back(*iterator);
+    }
+    while (!stack.empty() && nodes.size() < limit) {
+        const int pid = stack.back();
+        stack.pop_back();
+        const auto found = by_pid.find(pid);
+        if (found == by_pid.end()) {
+            continue;
+        }
+        nlohmann::json node = proc_json(found->second);
+        int depth = 0;
+        int parent = found->second.ppid;
+        while (parent > 0 && by_pid.contains(parent) &&
+               depth < 128) {
+            ++depth;
+            parent = by_pid.at(parent).ppid;
+        }
+        node["depth"] = depth;
+        nodes.push_back(std::move(node));
+        const auto child_list = children.find(pid);
+        if (child_list != children.end()) {
+            for (auto child = child_list->second.rbegin();
+                 child != child_list->second.rend(); ++child) {
+                stack.push_back(*child);
+            }
+        }
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["nodes"] = std::move(nodes);
+    result["truncated"] = scanned.size() > limit || !stack.empty();
+    return result.dump();
+}
+
 void Agent::cleanup_files() { files_.clear(); }
 
 void Agent::cleanup_watches() {
@@ -2277,6 +2607,15 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "fs_watch_close") {
         return fs_watch_close(arguments);
+    }
+    if (name == "process_list") {
+        return process_list(arguments);
+    }
+    if (name == "process_inspect") {
+        return process_inspect(arguments);
+    }
+    if (name == "process_tree") {
+        return process_tree(arguments);
     }
     if (name == "tool_create") {
         return tool_create(arguments);

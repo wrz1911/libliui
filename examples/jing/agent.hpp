@@ -135,6 +135,9 @@ private:
     [[nodiscard]] std::string fs_watch(std::string_view arguments);
     [[nodiscard]] std::string fs_watch_poll(std::string_view arguments);
     [[nodiscard]] std::string fs_watch_close(std::string_view arguments);
+    [[nodiscard]] std::string process_list(std::string_view arguments);
+    [[nodiscard]] std::string process_inspect(std::string_view arguments);
+    [[nodiscard]] std::string process_tree(std::string_view arguments);
     [[nodiscard]] std::string tool_create(std::string_view arguments);
     [[nodiscard]] std::string tool_update(std::string_view arguments);
     [[nodiscard]] std::string tool_list(std::string_view arguments);

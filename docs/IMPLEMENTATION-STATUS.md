@@ -404,6 +404,10 @@
 - 自动快照：每轮 Agent 完成后根据 `detect_storage_capabilities` 结果调用
   `SessionStore::automatic_snapshot(7)`；仅 btrfs 子卷生效，保留最近 7 个
   只读快照，其他文件系统为空操作；
+- 进程观测：`process_list`/`process_inspect`/`process_tree` 读取本机
+  `/proc`；shell running 结果带 pid；测试 `jing.agent`；
+- UI 长会话窗口化：每个条目单独测量并缓存高度，滚动时只构建/绘制可见
+  条目，流式追加只测量新条目；当前仍会把会话条目加载进内存；
 - 景的会话存储：SQLite WAL 事件表、FTS5 trigram 中文检索、检索范围过滤、
   Agent 历史恢复、旧 JSONL 一次性迁移，以及文件系统能力探测/btrfs 子卷
   快照接口；超过 16 KiB 的事件正文自动转为 `artifact_id + preview`；

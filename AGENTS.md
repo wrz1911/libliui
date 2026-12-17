@@ -69,6 +69,10 @@
     (https://kernel.googlesource.com/pub/scm/docs/man-pages/man-pages/+/refs/tags/man-pages-6.7/man7/inotify.7)。
   - 每轮 Agent 结束调用 `SessionStore::automatic_snapshot(7)`：只有状态目录
     是 btrfs 子卷才创建只读快照并保留 7 个；普通文件系统是空操作。
+  - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
+    `/proc`；这些工具不跨 unixd 远端主机。
+  - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
+    但仍会全量加载当前会话条目。
   计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。

@@ -61,6 +61,7 @@
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复与 JSONL 迁移 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
 | 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`，底层使用 Linux inotify |
+| 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
 
 ### 计划新增
@@ -124,6 +125,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `session.read`；
 - `jing.agent` 验证 `fs_watch` 创建后新文件产生的事件、`fs_watch_poll`
   返回路径/事件名和 `fs_watch_close` 释放；
+- `jing.agent` 验证 `process_inspect`、`process_list`、`process_tree` 的
+  本机进程观测；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
@@ -269,6 +272,8 @@ tests/integration/ssh_unixd.sh build
   当前会话高亮；
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
+- 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
+  只测量新增条目，不再每帧为整段会话重建文档。
 
 ### Agent 的实时控制
 
@@ -374,6 +379,8 @@ World 消息投影。
 - 等待文件事件使用 `fs_watch`/`fs_watch_poll`/`fs_watch_close`。inotify
   不是递归的：`recursive: true` 会补上现有子目录，并在新目录创建/移入时
   立即补 watch 和扫描；队列溢出返回 `overflow: true`，此时应重新扫描。
+- 查看本机进程使用 `process_list`/`process_inspect`/`process_tree` 读取
+  `/proc`；shell 的运行中结果会带 `pid`，便于和进程观测对应。
 - 不为每个系统命令再造包装工具，系统命令的生态就是能力库。
 
 当前原生文件句柄属于景进程所在的本地文件系统；`--unix-socket` 的远端
