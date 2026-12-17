@@ -333,7 +333,8 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       current_title_(std::move(other.current_title_)),
       created_at_(other.created_at_),
       updated_at_(other.updated_at_),
-      next_entry_id_(other.next_entry_id_) {}
+      next_entry_id_(other.next_entry_id_),
+      current_entry_count_(other.current_entry_count_) {}
 
 SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
     if (this != &other) {
@@ -351,6 +352,7 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         created_at_ = other.created_at_;
         updated_at_ = other.updated_at_;
         next_entry_id_ = other.next_entry_id_;
+        current_entry_count_ = other.current_entry_count_;
     }
     return *this;
 }
@@ -463,12 +465,12 @@ void SessionStore::update_current_summary() {
         summary.title = current_title_;
         summary.created_at = created_at_;
         summary.updated_at = updated_at_;
-        summary.entry_count = entries_.size();
+        summary.entry_count = current_entry_count_;
         summaries_.push_back(std::move(summary));
     } else {
         found->title = current_title_;
         found->updated_at = updated_at_;
-        found->entry_count = entries_.size();
+        found->entry_count = current_entry_count_;
     }
     std::sort(summaries_.begin(), summaries_.end(),
               [](const SessionSummary &left,
@@ -484,6 +486,7 @@ bool SessionStore::create_new() {
     updated_at_ = created_at_;
     entries_.clear();
     history_ = nlohmann::json::array();
+    current_entry_count_ = 0;
     next_entry_id_ = 1;
     Statement statement(
         db_,
@@ -505,7 +508,8 @@ bool SessionStore::create_new() {
     return true;
 }
 
-bool SessionStore::load_current(std::string_view id) {
+bool SessionStore::load_current(std::string_view id,
+                                std::size_t entry_window) {
     Statement session(db_,
                       "SELECT title, created_at, updated_at FROM sessions "
                       "WHERE id = ?");
@@ -521,16 +525,33 @@ bool SessionStore::load_current(std::string_view id) {
         sqlite3_column_int64(session.get(), 1);
     const std::int64_t updated =
         sqlite3_column_int64(session.get(), 2);
+    std::size_t total_entries = 0;
+    {
+        Statement count(
+            db_,
+            "SELECT COUNT(*) FROM events WHERE session_id = ?");
+        if (count) {
+            count.bind_text(1, id);
+            if (count.step_row()) {
+                total_entries = static_cast<std::size_t>(
+                    sqlite3_column_int64(count.get(), 0));
+            }
+        }
+    }
     std::vector<Entry> entries;
     Statement events(
         db_,
         "SELECT seq, ts, channel, kind, title, text, artifact_id "
         "FROM events "
-        "WHERE session_id = ? ORDER BY seq");
+        "WHERE session_id = ? ORDER BY seq DESC LIMIT ?");
     if (!events) {
         return false;
     }
     events.bind_text(1, id);
+    events.bind_int64(
+        2, entry_window == 0
+               ? -1
+               : static_cast<std::int64_t>(entry_window));
     std::uint64_t max_id = 0;
     while (events.step_row()) {
         Entry entry;
@@ -545,6 +566,7 @@ bool SessionStore::load_current(std::string_view id) {
         max_id = std::max(max_id, entry.id);
         entries.push_back(std::move(entry));
     }
+    std::reverse(entries.begin(), entries.end());
     nlohmann::json history = nlohmann::json::array();
     Statement state(db_,
                     "SELECT history FROM session_state WHERE session_id = ?");
@@ -567,12 +589,14 @@ bool SessionStore::load_current(std::string_view id) {
     updated_at_ = updated;
     entries_ = std::move(entries);
     history_ = std::move(history);
+    current_entry_count_ = total_entries;
     next_entry_id_ = max_id + 1;
     return true;
 }
 
-bool SessionStore::switch_to(std::string_view id) {
-    return load_current(id);
+bool SessionStore::switch_to(std::string_view id,
+                             std::size_t entry_window) {
+    return load_current(id, entry_window);
 }
 
 std::expected<ArtifactInfo, std::string>
@@ -797,6 +821,7 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         return false;
     }
     entries_.push_back(std::move(entry));
+    current_entry_count_++;
     next_entry_id_++;
     updated_at_ = updated;
     update_current_summary();

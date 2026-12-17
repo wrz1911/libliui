@@ -210,6 +210,42 @@ int main() {
         std::filesystem::remove_all(artifact_root, error);
     }
 
+    {
+        const std::filesystem::path window_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-window-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(window_root, error);
+        auto opened =
+            jing::SessionStore::open(window_root.string());
+        check(opened.has_value(), "open window test store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "create window test session");
+            const std::string id = store.current_id();
+            for (int index = 0; index < 10; ++index) {
+                check(store.append(jing::Entry::Channel::conversation,
+                                   jing::Entry::Kind::user, "message",
+                                   "line " + std::to_string(index)),
+                      "append window test entry");
+            }
+            check(store.switch_to(id, 5),
+                  "switch with a five-entry window");
+            check(store.entries().size() == 5,
+                  "only the tail window is loaded");
+            check(!store.entries().empty() &&
+                      store.entries().front().id == 6 &&
+                      store.entries().back().id == 10,
+                  "tail window contains the newest events");
+            check(!store.sessions().empty() &&
+                      store.sessions().front().entry_count == 10,
+                  "summary keeps the full event count");
+            check(store.read_entries(id, 0, 100).size() == 10,
+                  "full history remains readable by range");
+        }
+        std::filesystem::remove_all(window_root, error);
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

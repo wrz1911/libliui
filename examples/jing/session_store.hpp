@@ -118,7 +118,7 @@ public:
     }
 
     bool create_new();
-    bool switch_to(std::string_view id);
+    bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text);
     bool set_agent_history(nlohmann::json history);
@@ -152,7 +152,7 @@ private:
     bool migrate_legacy();
     bool reload_sessions();
     void update_current_summary();
-    bool load_current(std::string_view id);
+    bool load_current(std::string_view id, std::size_t entry_window = 1000);
 
     std::filesystem::path root_;
     std::filesystem::path sessions_dir_;
@@ -165,6 +165,7 @@ private:
     std::int64_t created_at_ = 0;
     std::int64_t updated_at_ = 0;
     std::uint64_t next_entry_id_ = 1;
+    std::size_t current_entry_count_ = 0;
 };
 
 } // namespace jing
