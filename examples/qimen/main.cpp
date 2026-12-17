@@ -168,6 +168,7 @@ struct AppState {
     std::vector<qimen_app::HistoryEntry> history;
     std::string status;
     std::optional<std::size_t> history_selected;
+    std::size_t history_first = 0;
     FocusTarget focus = FocusTarget::toolbar;
     int toolbar_focus = 0;
     bool note_editing = false;
@@ -261,6 +262,7 @@ struct AppState {
         entry.options = options;
         history.push_back(std::move(entry));
         history_selected = history.size() - 1;
+        history_first = 0;
         if (history.size() > 50) {
             history.erase(history.begin(),
                           history.begin() +
@@ -336,13 +338,42 @@ struct AppState {
     bool show_history = false;
 };
 
+std::size_t history_first_clamped(const AppState &state) {
+    const std::size_t max_first =
+        state.history.size() > 8 ? state.history.size() - 8 : 0;
+    return std::min(state.history_first, max_first);
+}
+
+void ensure_history_visible(AppState &state) {
+    if (!state.history_selected || state.history.empty()) {
+        return;
+    }
+    const std::size_t size = state.history.size();
+    const std::size_t first = history_first_clamped(state);
+    const std::size_t top = size - 1 - first;
+    const std::size_t bottom = top >= 7 ? top - 7 : 0;
+    if (*state.history_selected > top) {
+        state.history_first = size - 1 - *state.history_selected;
+    } else if (*state.history_selected < bottom) {
+        state.history_first =
+            size > 1 + *state.history_selected
+                ? size - 1 - *state.history_selected - 7
+                : 0;
+    }
+    const std::size_t max_first = size > 8 ? size - 8 : 0;
+    state.history_first = std::min(state.history_first, max_first);
+}
+
 std::vector<libliui::ui::ListItem> history_items(const AppState &state) {
     std::vector<libliui::ui::ListItem> items;
-    const std::size_t shown = std::min<std::size_t>(state.history.size(), 8);
+    const std::size_t first = history_first_clamped(state);
+    const std::size_t top = state.history.size() - 1 - first;
+    const std::size_t shown =
+        std::min<std::size_t>(state.history.size() - first, 8);
     items.reserve(shown);
     for (std::size_t n = 0; n < shown; ++n) {
-        const qimen_app::HistoryEntry &entry =
-            state.history[state.history.size() - 1 - n];
+        const std::size_t index = top - n;
+        const qimen_app::HistoryEntry &entry = state.history[index];
         libliui::ui::ListItem item;
         item.label = entry.title.empty() ? std::string_view("奇门记录")
                                          : std::string_view(entry.title);
@@ -351,7 +382,7 @@ std::vector<libliui::ui::ListItem> history_items(const AppState &state) {
                           : std::string_view(entry.created_at);
         item.icon = entry.favorite ? "check" : "";
         if (state.history_selected &&
-            *state.history_selected == state.history.size() - 1 - n) {
+            *state.history_selected == index) {
             item.flags = libliui::ui::ListItemFlag::selected;
         }
         items.push_back(item);
@@ -376,7 +407,7 @@ history_hit_index(const AppState &state, const Rect &panel, float x, float y) {
         hit->index >= int(items.size())) {
         return std::nullopt;
     }
-    return state.history.size() - 1 -
+    return state.history.size() - 1 - history_first_clamped(state) -
            static_cast<std::size_t>(hit->index);
 }
 
@@ -809,7 +840,7 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
-                           "历史记录（右键收藏）",
+                           "历史记录（右键收藏 · 滚轮翻页）",
                            TextRole::heading, ThemeColor::accent);
     const std::vector<libliui::ui::ListItem> items = history_items(state);
     if (items.empty()) {
@@ -820,10 +851,17 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
     }
     libliui::ui::ListDesc desc{.items = items};
     if (state.focus == AppState::FocusTarget::history) {
-        desc.focused =
-            state.history_selected
-                ? int(state.history.size() - 1 - *state.history_selected)
-                : 0;
+        if (state.history_selected) {
+            const std::size_t first = history_first_clamped(state);
+            if (*state.history_selected >= first &&
+                *state.history_selected < state.history.size()) {
+                desc.focused = int(state.history.size() - 1 - first -
+                                   *state.history_selected);
+            }
+        }
+        if (desc.focused < 0 || desc.focused >= int(items.size())) {
+            desc.focused = 0;
+        }
     }
     const auto measured = libliui::ui::measure_list(canvas, desc);
     if (!measured) {
@@ -947,6 +985,25 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
 void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
+    if (event.wheel && state.show_history) {
+        const auto geometry =
+            libliui::ui::splitter_layout(state.splitter(), main);
+        if (geometry && contains(geometry->second, event.x, event.y)) {
+            const std::size_t first = history_first_clamped(state);
+            if (event.scroll_y > 0.0f) {
+                state.history_first = first + 1;
+            } else if (event.scroll_y < 0.0f && first > 0) {
+                state.history_first = first - 1;
+            }
+            const std::size_t max_first =
+                state.history.size() > 8 ? state.history.size() - 8 : 0;
+            state.history_first = std::min(state.history_first, max_first);
+            if (window) {
+                (void)window->request_frame();
+            }
+        }
+        return;
+    }
     if (event.type == PointerEventType::press &&
         event.button == PointerButton::right && state.show_history) {
         const auto geometry =
@@ -1190,6 +1247,21 @@ int main(int argc, char **argv) {
                 if (state.focus == AppState::FocusTarget::history) {
                     if (state.history.empty()) {
                         state.status = "没有历史记录";
+                    } else if (event.keysym == XKB_KEY_Page_Up ||
+                               event.keysym == XKB_KEY_Page_Down) {
+                        const std::size_t first =
+                            history_first_clamped(state);
+                        const std::size_t max_first =
+                            state.history.size() > 8
+                                ? state.history.size() - 8
+                                : 0;
+                        if (event.keysym == XKB_KEY_Page_Down) {
+                            state.history_first =
+                                std::min(first + 8, max_first);
+                        } else {
+                            state.history_first =
+                                first > 8 ? first - 8 : 0;
+                        }
                     } else if (!state.history_selected) {
                         if (event.keysym == XKB_KEY_Return ||
                             event.keysym == XKB_KEY_KP_Enter ||
@@ -1198,15 +1270,18 @@ int main(int argc, char **argv) {
                         } else {
                             state.history_selected =
                                 state.history.size() - 1;
+                            ensure_history_visible(state);
                         }
                     } else {
                         const std::size_t current = *state.history_selected;
                         if (event.keysym == XKB_KEY_Up &&
                             current + 1 < state.history.size()) {
                             state.history_selected = current + 1;
+                            ensure_history_visible(state);
                         } else if (event.keysym == XKB_KEY_Down &&
                                    current > 0) {
                             state.history_selected = current - 1;
+                            ensure_history_visible(state);
                         } else if (event.keysym == XKB_KEY_Return ||
                                    event.keysym == XKB_KEY_KP_Enter ||
                                    event.keysym == XKB_KEY_space) {

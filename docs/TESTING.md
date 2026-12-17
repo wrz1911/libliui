@@ -1525,6 +1525,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - List 固定行高命中辅助：首行/次行命中与越界 miss；
 - 历史收藏 round-trip（favorite 字段）、历史面板右键收藏与 List 命中；
 - 历史备注编辑：公开 TextField + App 层 text_input/KeyEvent（Enter 保存、Esc 取消）；
+- 历史列表分页/滚动：history_first 偏移、滚轮/PageUp/PageDown 翻页与键盘选中可见性；
 - App 层键盘焦点：Tab/Shift+Tab 焦点循环、工具栏 Enter 激活、九宫方向键移动、历史列表选择/载入；
 - 旧版历史迁移：legacy 路径条目导入新 history.json，保留标题/收藏/备注/盘型/时间；
 - 应用层通过公开 `Window::Callbacks::pointer` 调用 `hit_splitter` 和

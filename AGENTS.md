@@ -1067,6 +1067,9 @@
   Document block/byte 位置与选择高亮（25% accent），DocumentTable cell
   row/column 命中，Splitter 拖动 ratio；应用仍持有输入/焦点/选择状态；
   ABI/头快照、安装 smoke、测试与文档更新。
+- 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
+  翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
+  12 条历史 + 历史面板点击在 KWin 中渲染。
 - 2026-12-17：奇门切片 App 层键盘焦点：Tab/Shift+Tab 在工具栏按钮/
   九宫/历史列表切换，Left/Right 选按钮，Enter/Space 激活，九宫方向键
   移动选中宫，历史列表上下选择/Enter 载入；焦点视觉用 ButtonState::focused
