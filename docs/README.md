@@ -34,6 +34,8 @@
 - [`ROADMAP.md`](ROADMAP.md)：历史路线图；新方向实施顺序以总纲中的近期落地为准；
 - [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：现有公开 UI 控件的交互/
   无障碍边界（真实应用与改造对象）；
+- [`UI-ELEMENT-REFERENCE.md`](UI-ELEMENT-REFERENCE.md)：HeroUI v3 快速 UI 元素
+  设计参考（只借鉴经验，不移植架构/代码）；
 - [`UI-FOUNDATION.md`](UI-FOUNDATION.md)：现有 UI 基础与 HiDPI/布局记录；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述；

@@ -46,6 +46,25 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 外部调研：HeroUI v3（用户称 hero3）
+
+- 目的：参考如何快速创建 UI 元素，不复制代码。HeroUI 是 Web/React 组件库，
+  libliui 是原生 Vulkan 即时模式框架，两者架构不同。
+- 记录文档：`docs/UI-ELEMENT-REFERENCE.md`；索引见 `docs/README.md`。
+- 结论（以官方 v3 发布说明/设计原则为准）：
+  - compound components：黑盒拆成可替换/移动/样式的真实子部件；
+  - 渐进式披露：同一组件支持一行式简单用法和完整子部件用法；
+  - 样式与实现分离、headless、语义变体（primary/secondary/tertiary/danger）；
+  - 可访问性/键盘/焦点由行为层内置；主题走语义 token；
+  - Agent 工具：llms.txt、MCP、Agent Skills、DESIGN.md；动画倾向原生 CSS。
+- 对本项目：只借鉴“快速元素层的渐进式组合、语义意图优先、样式与行为分离、
+  真实应用验收、Agent 可读文档”；不做 React/context/CSS/Tailwind 或组件
+  状态机移植。后续快速元素层仍以 World/Agency/Canvas 为语义和绘制基础。
+- 来源：[Introducing HeroUI v3](https://heroui.com/en/docs/react/releases/v3-0-0)、
+  [GitHub 原文](https://github.com/heroui-inc/heroui/blob/c3373a1557c469dc823d78e56d53f0abaad89135/apps/docs/content/docs/en/react/releases/v3-0-0.mdx#L1)、
+  [Design Principles](https://heroui.com/en/docs/react/getting-started/design-principles)、
+  [Composition](https://heroui.com/en/docs/react/getting-started/composition)。
+
 ## 当前实现基线
 
 - 2026-12-16：`libliui_core` 已有可构建的 CMake 工程和第一版 C ABI：

@@ -42,6 +42,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | A-26 | Canvas 完备性以三个闭包定义：表达闭包、扩展闭包、Agent 可学习闭包；新对象模型为 Canvas/Path/Paint/Layer/Image/Text/Material；Material/自定义 GPU 管线为正式目标；旧函数保留兼容包装 | 用户（2026-12-17） |
 | A-27 | README 只承担项目入口、身份与阅读地图；技术指标、实现盘点与测试命令迁入文档目录 | 用户（2026-12-17） |
 | A-28 | 旧核心原地改造，不另起炉灶：现有 `libliui_core` / `libliui_ui` 不抛弃，继续作为工程本体，World/Canvas/Agency 通过原地改造和增量模块落地；现有控件、Notepad、奇门、UI 预览是首批真实应用与验收载体，不是待绕开的兼容包袱；仍不以 Notepad 为唯一设计中心 | 用户（2026-12-17）澄清；补充/修订 A-24 中“旧默认控件降为参考套件”的弃置含义 |
+| A-29 | 快速 UI 元素层参考 HeroUI v3 的组合/渐进式披露、语义变体、样式与行为分离、Agent 友好文档经验；只做设计参考，不移植其代码、React/Tailwind/CSS、React context 或组件树；现有 UI 继续作为真实应用与验收载体 | 用户（2026-12-17）要求调研 hero3（HeroUI v3）；详见 docs/UI-ELEMENT-REFERENCE.md；A-28 |
 
 ## 2. Agent 决定（用户已授权）
 
