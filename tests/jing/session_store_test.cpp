@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include "session_store.hpp"
+#include "session_recall.hpp"
 
 namespace {
 
@@ -88,6 +89,18 @@ int main() {
         check(!scoped_hits.empty() &&
                   scoped_hits.front().session_id == second_id,
               "search can be scoped to one session");
+        const auto search_json = jing::session_search_json(
+            store, "第二个", std::nullopt, 5);
+        const auto parsed_search = nlohmann::json::parse(search_json);
+        check(parsed_search.contains("hits") &&
+                  !parsed_search["hits"].empty(),
+              "session search JSON helper returns hits");
+        const auto read_json = jing::session_read_json(
+            store, first_id, 0, 10);
+        const auto parsed_read = nlohmann::json::parse(read_json);
+        check(parsed_read.contains("entries") &&
+                  parsed_read["entries"].size() == 3,
+              "session read JSON helper returns events");
     }
 
     {
@@ -178,6 +191,16 @@ int main() {
                     store.entries().back().artifact_id, 0, 100000);
                 check(bytes && *bytes == large,
                       "artifact range read returns full bytes");
+                const auto artifact_json = jing::artifact_read_json(
+                    store, store.entries().back().artifact_id, 0,
+                    100000);
+                const auto parsed_artifact =
+                    nlohmann::json::parse(artifact_json);
+                check(parsed_artifact.value("bytes", 0) ==
+                          large.size() &&
+                          parsed_artifact.value("encoding", "") ==
+                              "utf8",
+                      "artifact JSON helper returns range metadata");
             }
         }
         std::filesystem::remove_all(artifact_root, error);

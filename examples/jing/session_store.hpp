@@ -131,6 +131,9 @@ public:
     search(std::string_view query,
            std::optional<std::string_view> session_id = std::nullopt,
            std::size_t limit = 20) const;
+    [[nodiscard]] std::vector<Entry>
+    read_entries(std::string_view session_id, std::uint64_t after_seq = 0,
+                 std::size_t limit = 50) const;
 
     [[nodiscard]] std::expected<ArtifactInfo, std::string>
     put_artifact(std::string_view data,

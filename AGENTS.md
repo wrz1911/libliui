@@ -58,7 +58,9 @@
   `tool_create`/`tool_update` 创建并迭代自己的 manifest + bash 工具。
   会话存储已迁移到 SQLite WAL + FTS5 trigram，保留旧 JSONL 导入；文件系统
   能力单独探测，btrfs 子卷才启用快照；大事件正文落 `blobs/`，Agent 请求
-  使用有界上下文窗口。
+  使用有界上下文窗口；被裁剪的历史可通过 `session_search`、
+  `session_read`、`artifact_read`（以及 World 的 `session.search`/
+  `session.read`/`artifact.read`）按需回查。
   计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。

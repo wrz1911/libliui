@@ -298,6 +298,50 @@ nlohmann::json tools_description() {
           {{"type", "string"},
            {"description", "Existing custom tool name."}}}},
         nlohmann::json::array({"name"}));
+    nlohmann::json session_search_tool = function_tool(
+        "session_search",
+        "Search the local SQLite session log with FTS5 (Chinese trigram and "
+        "English). Leave session_id empty to search all local sessions, or "
+        "pass a session id to narrow the scope. Results are compact hits with "
+        "seq and snippet; use session_read/artifact_read to expand.",
+        {{"query",
+          {{"type", "string"},
+           {"description", "Search text (at least 3 chars uses FTS5)."}}},
+         {"session_id",
+          {{"type", "string"},
+           {"description", "Optional session id to restrict the search."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description", "Maximum hits (default 20)."}}}},
+        nlohmann::json::array({"query"}));
+    nlohmann::json session_read_tool = function_tool(
+        "session_read",
+        "Read a bounded range of events from a session log by seq. Use after "
+        "session_search to recall earlier context or inspect another session.",
+        {{"session_id",
+          {{"type", "string"},
+           {"description", "Session id returned by session_search."}}},
+         {"after_seq",
+          {{"type", "integer"},
+           {"description", "Return events with seq greater than this."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description", "Maximum events (default 50)."}}}},
+        nlohmann::json::array({"session_id"}));
+    nlohmann::json artifact_read_tool = function_tool(
+        "artifact_read",
+        "Read a byte range from a large session artifact by artifact_id. "
+        "Returns UTF-8 data or base64 with offset and byte count.",
+        {{"artifact_id",
+          {{"type", "string"},
+           {"description", "Artifact id stored on an event."}}},
+         {"offset",
+          {{"type", "integer"},
+           {"description", "Byte offset (default 0)."}}},
+         {"max_bytes",
+          {{"type", "integer"},
+           {"description", "Maximum bytes (default 1048576)."}}}},
+        nlohmann::json::array({"artifact_id"}));
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -315,6 +359,9 @@ nlohmann::json tools_description() {
         std::move(tool_update_tool),
         std::move(tool_list_tool),
         std::move(tool_inspect_tool),
+        std::move(session_search_tool),
+        std::move(session_read_tool),
+        std::move(artifact_read_tool),
     });
 }
 
@@ -1449,6 +1496,116 @@ std::string Agent::run_self_tool(const SelfTool &tool,
     return run_shell(shell_arguments.dump());
 }
 
+std::string Agent::session_search(std::string_view arguments) {
+    if (!settings_.search_sessions) {
+        return "会话检索未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 session_search 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("query") ||
+        !parsed["query"].is_string()) {
+        return "session_search 需要字符串参数 query";
+    }
+    std::string session_id;
+    if (parsed.contains("session_id")) {
+        if (!parsed["session_id"].is_string()) {
+            return "session_id 必须是字符串";
+        }
+        session_id = parsed["session_id"].get<std::string>();
+    }
+    std::size_t limit = 20;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 100) {
+            return "limit 必须在 1..100 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.search_sessions(
+        parsed["query"].get<std::string>(), session_id, limit);
+}
+
+std::string Agent::session_read(std::string_view arguments) {
+    if (!settings_.read_session) {
+        return "会话读取未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 session_read 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("session_id") ||
+        !parsed["session_id"].is_string()) {
+        return "session_read 需要字符串参数 session_id";
+    }
+    std::uint64_t after_seq = 0;
+    if (parsed.contains("after_seq")) {
+        if (!parsed["after_seq"].is_number_integer() ||
+            parsed["after_seq"].get<std::int64_t>() < 0) {
+            return "after_seq 必须是非负整数";
+        }
+        after_seq = parsed["after_seq"].get<std::uint64_t>();
+    }
+    std::size_t limit = 50;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 200) {
+            return "limit 必须在 1..200 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.read_session(
+        parsed["session_id"].get<std::string>(), after_seq, limit);
+}
+
+std::string Agent::artifact_read(std::string_view arguments) {
+    if (!settings_.read_artifact) {
+        return "artifact 读取未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 artifact_read 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("artifact_id") ||
+        !parsed["artifact_id"].is_string()) {
+        return "artifact_read 需要字符串参数 artifact_id";
+    }
+    std::uint64_t offset = 0;
+    if (parsed.contains("offset")) {
+        if (!parsed["offset"].is_number_integer() ||
+            parsed["offset"].get<std::int64_t>() < 0) {
+            return "offset 必须是非负整数";
+        }
+        offset = parsed["offset"].get<std::uint64_t>();
+    }
+    std::uint64_t max_bytes = 1048576;
+    if (parsed.contains("max_bytes")) {
+        if (!parsed["max_bytes"].is_number_integer() ||
+            parsed["max_bytes"].get<std::int64_t>() < 0) {
+            return "max_bytes 必须是非负整数";
+        }
+        max_bytes = parsed["max_bytes"].get<std::uint64_t>();
+        if (max_bytes > 16u * 1024u * 1024u) {
+            return "max_bytes 不能超过 16 MiB";
+        }
+    }
+    return settings_.read_artifact(
+        parsed["artifact_id"].get<std::string>(), offset, max_bytes);
+}
+
 std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments) {
     if (name == "shell") {
@@ -1495,6 +1652,15 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "tool_inspect") {
         return tool_inspect(arguments);
+    }
+    if (name == "session_search") {
+        return session_search(arguments);
+    }
+    if (name == "session_read") {
+        return session_read(arguments);
+    }
+    if (name == "artifact_read") {
+        return artifact_read(arguments);
     }
     if (tool_store_) {
         if (const auto tool = tool_store_->find(name)) {
@@ -1544,7 +1710,8 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 {{"role", "system"},
                  {"content",
                   "较早的消息已从当前模型上下文中省略以控制上下文长度；"
-                  "完整事件日志仍保存在本机会话存储中。"}});
+                  "完整事件日志保存在本机会话存储中，可用 session_search、"
+                  "session_read 和 artifact_read 按需检索。"}});
         }
         for (const auto &message : context) {
             messages.push_back(message);

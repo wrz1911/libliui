@@ -466,6 +466,87 @@ int main() {
     }
 
     {
+        jing::AgentSettings recall_settings = settings;
+        std::string searched_query;
+        std::string searched_scope;
+        std::string read_id;
+        std::string artifact_id;
+        recall_settings.search_sessions =
+            [&](std::string_view query, std::string_view session_id,
+                std::size_t limit) -> std::string {
+            searched_query = std::string(query);
+            searched_scope = std::string(session_id);
+            return R"({"hits":[{"session_id":"sess-1","seq":4,"limit":)" +
+                   std::to_string(limit) + R"(}]})";
+        };
+        recall_settings.read_session =
+            [&](std::string_view session_id, std::uint64_t after_seq,
+                std::size_t limit) -> std::string {
+            read_id = std::string(session_id);
+            return R"({"session_id":")" + std::string(session_id) +
+                   R"(","after_seq":)" + std::to_string(after_seq) +
+                   R"(,"limit":)" + std::to_string(limit) +
+                   R"(,"entries":[{"seq":5,"text":"recalled"}]})";
+        };
+        recall_settings.read_artifact =
+            [&](std::string_view id, std::uint64_t offset,
+                std::uint64_t max_bytes) -> std::string {
+            artifact_id = std::string(id);
+            return R"({"artifact_id":")" + std::string(id) +
+                   R"(","offset":)" + std::to_string(offset) +
+                   R"(,"bytes":3,"encoding":"utf8","data":"big"})";
+        };
+        int recall_calls = 0;
+        auto recall_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++recall_calls;
+            const std::string observation = tool_content(request);
+            if (recall_calls == 1) {
+                nlohmann::json arguments;
+                arguments["query"] = "old memory";
+                arguments["session_id"] = "sess-1";
+                arguments["limit"] = 5;
+                return assistant_tool_response("call-search",
+                                               "session_search", arguments);
+            }
+            if (recall_calls == 2) {
+                check(observation.find("sess-1") != std::string::npos,
+                      "session_search returned a hit");
+                check(searched_query == "old memory" &&
+                          searched_scope == "sess-1",
+                      "session_search forwarded query and scope");
+                nlohmann::json arguments;
+                arguments["session_id"] = "sess-1";
+                arguments["after_seq"] = 2;
+                return assistant_tool_response("call-read",
+                                               "session_read", arguments);
+            }
+            if (recall_calls == 3) {
+                check(observation.find("recalled") != std::string::npos,
+                      "session_read returned events");
+                check(read_id == "sess-1", "session_read forwarded id");
+                nlohmann::json arguments;
+                arguments["artifact_id"] = "artifact-1";
+                arguments["offset"] = 10;
+                return assistant_tool_response("call-artifact",
+                                               "artifact_read", arguments);
+            }
+            check(observation.find("big") != std::string::npos,
+                  "artifact_read returned data");
+            check(artifact_id == "artifact-1",
+                  "artifact_read forwarded id");
+            return assistant_text_response("回忆完成。");
+        };
+        jing::Agent recall_agent(
+            recall_settings, recall_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(recall_agent.run_turn("回忆以前"),
+              "recall tools turn completes");
+        check(recall_calls == 4, "recall tool sequence completed");
+    }
+
+    {
         jing::AgentSettings stop_settings = settings;
         stop_settings.shell_observe_ms = 50;
         int stop_calls = 0;

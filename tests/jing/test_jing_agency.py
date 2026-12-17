@@ -357,6 +357,47 @@ def main() -> int:
                 time.monotonic() + 8,
                 "session history restored",
             )
+            search = agent.call(
+                "command",
+                {
+                    "name": "session.search",
+                    "args": {
+                        "query": "外部提愿",
+                        "session_id": original_session,
+                    },
+                },
+            )
+            hits = search["result"]["result"].get("hits", [])
+            if not any(
+                hit.get("session_id") == original_session
+                and hit.get("seq")
+                for hit in hits
+            ):
+                print(
+                    f"session.search returned no hit: {search}",
+                    file=sys.stderr,
+                )
+                return 1
+            read = agent.call(
+                "command",
+                {
+                    "name": "session.read",
+                    "args": {
+                        "session_id": original_session,
+                        "after_seq": 0,
+                        "limit": 10,
+                    },
+                },
+            )
+            entries = read["result"]["result"].get("entries", [])
+            if not any(
+                entry.get("text") == "外部提愿" for entry in entries
+            ):
+                print(
+                    f"session.read returned wrong entries: {read}",
+                    file=sys.stderr,
+                )
+                return 1
         finally:
             if agent is not None:
                 agent.close()

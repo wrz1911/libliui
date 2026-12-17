@@ -1864,6 +1864,7 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing
         examples/jing/main.cpp
         examples/jing/agent.cpp
+        examples/jing/session_recall.cpp
         examples/jing/session_store.cpp
         examples/jing/storage_capabilities.cpp
         examples/jing/tool_store.cpp)
@@ -1877,6 +1878,7 @@ if(LIBLIUI_BUILD_JING)
 
     add_executable(libliui_jing_session_test
         tests/jing/session_store_test.cpp
+        examples/jing/session_recall.cpp
         examples/jing/session_store.cpp
         examples/jing/storage_capabilities.cpp)
     target_include_directories(libliui_jing_session_test PRIVATE

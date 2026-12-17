@@ -59,6 +59,7 @@
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复与 JSONL 迁移 |
+| 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
 
 ### 计划新增
@@ -117,6 +118,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `fs_close` 直接操作原生文件句柄，以及 `fs_list` 使用原生目录遍历；
 - `jing.agent` 验证 Agent 创建自定义工具、自动出现在下一轮工具列表、
   执行、更新脚本并递增版本、再次执行；
+- `jing.agent` 验证 `session_search`/`session_read`/`artifact_read` 的参数
+  转发与结果消费；`jing.agency` 验证 World 的 `session.search` 和
+  `session.read`；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
@@ -311,6 +315,19 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以
 `jing.message.*` 的 `role=log` 节点投影，因此外部 Agent 也可以观察系统流。
+
+Agent 与外部 Agent 都可以按需回忆历史：
+
+```text
+session_search(query, session_id?, limit?)    # 默认搜索全部本地会话
+session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
+artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
+
+World: session.search / session.read / artifact.read
+```
+
+上下文被裁剪时，系统提示会告诉模型使用这些工具回查，而不是要求用户重述。
+这与 SQLite FTS5 和 artifact 存储使用同一份数据，不另建一套历史副本。
 
 ## 11. 原生文件句柄
 

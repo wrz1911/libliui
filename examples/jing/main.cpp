@@ -26,6 +26,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "agent.hpp"
+#include "session_recall.hpp"
 #include "session_store.hpp"
 #include "libliui/agency/agency.h"
 #include "libliui/agency_host/host.h"
@@ -258,6 +259,10 @@ std::string build_system_prompt(const std::string &environment) {
         "tool_inspect 查看既有工具。工具脚本的第一个参数是 JSON 参数文件路径；"
         "stdout 是结果，退出码是状态。自定义工具的执行仍会走 shell 作业审批和"
         "实时输出，因此可以用 shell_poll/shell_stop 控制。\n\n"
+        "回忆历史时不要要求用户重述：session_search 使用本地 FTS5 搜索会话"
+        "（默认搜索全部本地会话，可用 session_id 限定范围），session_read 按 "
+        "seq 读取一段事件，artifact_read 读取大结果 artifact 的字节范围。"
+        "当前上下文被裁剪时优先按需检索，不要把整段历史一次性塞回上下文。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
@@ -660,6 +665,18 @@ public:
         static constexpr char kIdArgs[] =
             "{\"type\":\"object\",\"properties\":{\"id\":"
             "{\"type\":\"string\"}},\"required\":[\"id\"]}";
+        static constexpr char kSearchArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"query\":"
+            "{\"type\":\"string\"},\"session_id\":{\"type\":\"string\"},"
+            "\"limit\":{\"type\":\"integer\"}},\"required\":[\"query\"]}";
+        static constexpr char kReadArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"session_id\":"
+            "{\"type\":\"string\"},\"after_seq\":{\"type\":\"integer\"},"
+            "\"limit\":{\"type\":\"integer\"}},\"required\":[\"session_id\"]}";
+        static constexpr char kArtifactArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"artifact_id\":"
+            "{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},"
+            "\"max_bytes\":{\"type\":\"integer\"}},\"required\":[\"artifact_id\"]}";
         const libliui_agency_command_desc commands[] = {
             libliui_agency_command_desc{
                 .struct_size =
@@ -701,6 +718,30 @@ public:
                 .description = "Open a prior conversation session",
                 .arguments_json = kIdArgs,
                 .example_json = "{\"id\":\"...\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.search",
+                .description = "Search local session events with FTS5",
+                .arguments_json = kSearchArgs,
+                .example_json = "{\"query\":\"...\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.read",
+                .description = "Read session events by seq range",
+                .arguments_json = kReadArgs,
+                .example_json = "{\"session_id\":\"...\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "artifact.read",
+                .description = "Read a local session artifact range",
+                .arguments_json = kArtifactArgs,
+                .example_json = "{\"artifact_id\":\"...\"}"},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -1283,6 +1324,117 @@ private:
                 }
                 result["id"] = app->session_store->current_id();
                 result["title"] = app->session_store->current_title();
+            } else if (std::strcmp(name, "session.search") == 0) {
+                if (!app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("query") ||
+                    !args["query"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                std::optional<std::string_view> scope;
+                if (args.contains("session_id")) {
+                    if (!args["session_id"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    const std::string &value =
+                        args["session_id"].get_ref<const std::string &>();
+                    if (!value.empty()) {
+                        scope = value;
+                    }
+                }
+                std::size_t limit = 20;
+                if (args.contains("limit")) {
+                    if (!args["limit"].is_number_integer()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    const auto value = args["limit"].get<std::int64_t>();
+                    if (value < 1 || value > 100) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    limit = static_cast<std::size_t>(value);
+                }
+                result = nlohmann::json::parse(
+                    jing::session_search_json(
+                        *app->session_store,
+                        args["query"].get<std::string>(), scope, limit));
+            } else if (std::strcmp(name, "session.read") == 0) {
+                if (!app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("session_id") ||
+                    !args["session_id"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                std::uint64_t after_seq = 0;
+                if (args.contains("after_seq")) {
+                    if (!args["after_seq"].is_number_integer() ||
+                        args["after_seq"].get<std::int64_t>() < 0) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    after_seq = args["after_seq"].get<std::uint64_t>();
+                }
+                std::size_t limit = 50;
+                if (args.contains("limit")) {
+                    if (!args["limit"].is_number_integer()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    const auto value = args["limit"].get<std::int64_t>();
+                    if (value < 1 || value > 200) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    limit = static_cast<std::size_t>(value);
+                }
+                result = nlohmann::json::parse(
+                    jing::session_read_json(
+                        *app->session_store,
+                        args["session_id"].get<std::string>(), after_seq,
+                        limit));
+            } else if (std::strcmp(name, "artifact.read") == 0) {
+                if (!app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() ||
+                    !args.contains("artifact_id") ||
+                    !args["artifact_id"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                std::uint64_t offset = 0;
+                if (args.contains("offset")) {
+                    if (!args["offset"].is_number_integer() ||
+                        args["offset"].get<std::int64_t>() < 0) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    offset = args["offset"].get<std::uint64_t>();
+                }
+                std::uint64_t max_bytes = 1048576;
+                if (args.contains("max_bytes")) {
+                    if (!args["max_bytes"].is_number_integer() ||
+                        args["max_bytes"].get<std::int64_t>() < 0) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    max_bytes = args["max_bytes"].get<std::uint64_t>();
+                    if (max_bytes > 16u * 1024u * 1024u) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                }
+                result = nlohmann::json::parse(
+                    jing::artifact_read_json(
+                        *app->session_store,
+                        args["artifact_id"].get<std::string>(), offset,
+                        max_bytes));
             } else {
                 return LIBLIUI_RESULT_UNSUPPORTED;
             }
@@ -1815,6 +1967,37 @@ int main(int argc, char **argv) {
     }
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
+    settings.search_sessions =
+        [&app](std::string_view query, std::string_view session_id,
+               std::size_t limit) -> std::string {
+        if (!app.session_store) {
+            return R"({"error":"session store unavailable"})";
+        }
+        std::optional<std::string_view> scope;
+        if (!session_id.empty()) {
+            scope = session_id;
+        }
+        return jing::session_search_json(*app.session_store, query,
+                                         scope, limit);
+    };
+    settings.read_session =
+        [&app](std::string_view session_id, std::uint64_t after_seq,
+               std::size_t limit) -> std::string {
+        if (!app.session_store) {
+            return R"({"error":"session store unavailable"})";
+        }
+        return jing::session_read_json(*app.session_store, session_id,
+                                       after_seq, limit);
+    };
+    settings.read_artifact =
+        [&app](std::string_view artifact_id, std::uint64_t offset,
+               std::uint64_t max_bytes) -> std::string {
+        if (!app.session_store) {
+            return R"({"error":"session store unavailable"})";
+        }
+        return jing::artifact_read_json(*app.session_store, artifact_id,
+                                        offset, max_bytes);
+    };
     app.status = "模型 " + settings.model +
                  (settings.api_key.empty()
                       ? " · 未配置 JING_API_KEY"

@@ -936,6 +936,40 @@ SessionStore::search(std::string_view query,
     return hits;
 }
 
+std::vector<Entry> SessionStore::read_entries(
+    std::string_view session_id, std::uint64_t after_seq,
+    std::size_t limit) const {
+    std::vector<Entry> entries;
+    if (db_ == nullptr || session_id.empty()) {
+        return entries;
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 50 : limit, 1, 200);
+    Statement statement(
+        db_,
+        "SELECT seq, ts, channel, kind, title, text, artifact_id "
+        "FROM events WHERE session_id = ? AND seq > ? "
+        "ORDER BY seq LIMIT ?");
+    if (!statement) {
+        return entries;
+    }
+    statement.bind_text(1, session_id);
+    statement.bind_int64(2, static_cast<std::int64_t>(after_seq));
+    statement.bind_int64(3, static_cast<std::int64_t>(limit));
+    while (statement.step_row()) {
+        Entry entry;
+        entry.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        entry.channel =
+            parse_channel(column_text(statement.get(), 2));
+        entry.kind = parse_kind(column_text(statement.get(), 3));
+        entry.title = column_text(statement.get(), 4);
+        entry.text = column_text(statement.get(), 5);
+        entry.artifact_id = column_text(statement.get(), 6);
+        entries.push_back(std::move(entry));
+    }
+    return entries;
+}
+
 bool SessionStore::migrate_legacy() {
     Statement count_statement(db_, "SELECT COUNT(*) FROM sessions");
     if (!count_statement || !count_statement.step_row()) {

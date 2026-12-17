@@ -33,6 +33,14 @@ struct AgentSettings {
     std::uint32_t shell_poll_wait_ms = 500;
     std::string tools_dir;
     std::size_t context_char_budget = 240000;
+    std::function<std::string(std::string_view, std::string_view,
+                              std::size_t)>
+        search_sessions;
+    std::function<std::string(std::string_view, std::uint64_t, std::size_t)>
+        read_session;
+    std::function<std::string(std::string_view, std::uint64_t,
+                              std::uint64_t)>
+        read_artifact;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
 };
@@ -125,6 +133,9 @@ private:
     [[nodiscard]] std::string tool_update(std::string_view arguments);
     [[nodiscard]] std::string tool_list(std::string_view arguments);
     [[nodiscard]] std::string tool_inspect(std::string_view arguments);
+    [[nodiscard]] std::string session_search(std::string_view arguments);
+    [[nodiscard]] std::string session_read(std::string_view arguments);
+    [[nodiscard]] std::string artifact_read(std::string_view arguments);
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>

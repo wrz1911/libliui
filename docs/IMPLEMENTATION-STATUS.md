@@ -400,6 +400,9 @@
   快照接口；超过 16 KiB 的事件正文自动转为 `artifact_id + preview`；
   Agent 模型上下文有 `context_char_budget`；测试 `jing.sessions`、
   `jing.storage`；
+- 景的会话检索：Agent 工具 `session_search`/`session_read`/`artifact_read`
+  和 World 命令 `session.search`/`session.read`/`artifact.read`，复用同一
+  SQLite FTS5/artifact 数据；测试 `jing.agent`、`jing.agency`；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/
