@@ -576,3 +576,35 @@ libliui_unix_client_shell_run_stream_ex(
                              callback, userdata, continue_fn,
                              continue_userdata, out_result);
 }
+
+extern "C" libliui_result
+libliui_unix_client_request_json(libliui_unix_client *client,
+                                 const char *request_json,
+                                 uint32_t request_length,
+                                 char **out_result,
+                                 uint32_t *out_length) {
+    if (client == nullptr || request_json == nullptr ||
+        out_result == nullptr || out_length == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_result = nullptr;
+    *out_length = 0;
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(
+            std::string(request_json, request_length));
+        if (!parsed.is_object()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const auto response = request(client, parsed);
+        if (!response) {
+            return response.error();
+        }
+        const std::string text = response->dump();
+        if (!allocate_text(text, out_result, out_length)) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}

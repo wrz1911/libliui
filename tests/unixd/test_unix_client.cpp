@@ -27,6 +27,14 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "environment failed\n");
         return 1;
     }
+    const auto raw_environment =
+        client->request_json(R"({"op":"environment"})");
+    if (!raw_environment ||
+        raw_environment->find("Native Linux/UNIX environment.") ==
+            std::string::npos) {
+        std::fprintf(stderr, "raw request failed\n");
+        return 1;
+    }
     const auto shell = client->shell_run("printf client-ok");
     if (!shell || shell->exit_code != 0 ||
         shell->stdout_text != "client-ok") {

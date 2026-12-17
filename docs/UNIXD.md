@@ -152,6 +152,16 @@ C++ 使用 `libliui::native::ServiceClient::connect(path)`，随后调用
 `--unix-socket PATH` 正是使用这个客户端；没有该参数时仍走进程内
 `libliui_unix` 的本地 provider。
 
+有状态 session 的原始操作通过：
+
+```c
+libliui_unix_client_request_json(client, request_json, request_length,
+                                 &result_json, &result_length);
+```
+
+发送和接收 JSON result；C++ ServiceClient 对应 `request_json()`。它让
+`shell.start/poll/input/signal/stop` 等新操作无需继续扩展大量专用 C ABI。
+
 流式入口：
 
 ```c

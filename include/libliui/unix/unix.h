@@ -152,6 +152,18 @@ libliui_unix_client_shell_run_stream_ex(
     libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
     libliui_unix_run_result *out_result);
 
+/*
+ * Send one JSON request object and return the JSON "result" object.
+ * Release the result with libliui_unix_text_destroy. Used for stateful
+ * session operations such as shell.start/poll/input/signal/stop.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_request_json(libliui_unix_client *client,
+                                 const char *request_json,
+                                 uint32_t request_length,
+                                 char **out_result,
+                                 uint32_t *out_length);
+
 #ifdef __cplusplus
 }
 #endif

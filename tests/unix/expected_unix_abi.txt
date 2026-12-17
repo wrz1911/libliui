@@ -1,6 +1,7 @@
 libliui_unix_client_connect
 libliui_unix_client_destroy
 libliui_unix_client_environment
+libliui_unix_client_request_json
 libliui_unix_client_shell_run
 libliui_unix_client_shell_run_stream
 libliui_unix_client_shell_run_stream_ex

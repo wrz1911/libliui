@@ -272,6 +272,35 @@ public:
         return detail::take_result(owner.value);
     }
 
+    [[nodiscard]] std::expected<std::string, Error>
+    request_json(std::string_view request) const {
+        if (handle_ == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        if (request.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        char *result = nullptr;
+        std::uint32_t length = 0;
+        const libliui_result code =
+            libliui_unix_client_request_json(
+                handle_, request.data(),
+                static_cast<std::uint32_t>(request.size()), &result,
+                &length);
+        if (code != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(code));
+        }
+        std::string output;
+        if (result != nullptr && length != 0) {
+            output.assign(result, length);
+        }
+        libliui_unix_text_destroy(result);
+        return output;
+    }
+
 private:
     explicit ServiceClient(libliui_unix_client *handle) noexcept
         : handle_(handle) {}
