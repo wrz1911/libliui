@@ -7,6 +7,7 @@
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
 #include "libliui/core/image.h"
+#include "libliui/core/material.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,7 +45,8 @@ typedef enum libliui_core_paint_kind {
     LIBLIUI_CORE_PAINT_SOLID = 1,
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2,
     LIBLIUI_CORE_PAINT_RADIAL_GRADIENT = 3,
-    LIBLIUI_CORE_PAINT_IMAGE = 4
+    LIBLIUI_CORE_PAINT_IMAGE = 4,
+    LIBLIUI_CORE_PAINT_MATERIAL = 5
 } libliui_core_paint_kind;
 
 /*
@@ -70,6 +72,7 @@ typedef struct libliui_core_paint {
      * (struct_size without image_object) keep using image. */
     const libliui_core_texture *image;      /* legacy compatibility resource */
     const libliui_core_image *image_object; /* preferred Image object */
+    const libliui_core_material *material_object; /* material Paint (fill only) */
 } libliui_core_paint;
 
 /*

@@ -5,6 +5,8 @@
 #include <new>
 
 #include "image_internal.hpp"
+#include "material_internal.hpp"
+#include "libliui/core/layer.h"
 #include "libliui/core/path.h"
 #include "path_internal.hpp"
 #include "ui/painter.hpp"
@@ -22,6 +24,7 @@ namespace {
         float radius = 0.0f;
         const libliui_core_texture *image = nullptr;
         const libliui_core_image *image_object = nullptr;
+        const libliui_core_material *material = nullptr;
     };
 
     bool valid_color(libliui_color color) {
@@ -45,6 +48,7 @@ namespace {
                 out.radial = false;
                 out.image = nullptr;
                 out.image_object = nullptr;
+                out.material = nullptr;
                 return true;
             case LIBLIUI_CORE_PAINT_LINEAR_GRADIENT:
                 if (!valid_color(paint->color) ||
@@ -63,6 +67,7 @@ namespace {
                 out.radial = false;
                 out.image = nullptr;
                 out.image_object = nullptr;
+                out.material = nullptr;
                 return true;
             case LIBLIUI_CORE_PAINT_RADIAL_GRADIENT:
                 if (paint->struct_size <
@@ -82,7 +87,23 @@ namespace {
                 out.radial = true;
                 out.image = nullptr;
                 out.image_object = nullptr;
+                out.material = nullptr;
                 return true;
+            case LIBLIUI_CORE_PAINT_MATERIAL: {
+                constexpr std::size_t kPaintMaterialSize =
+                    offsetof(libliui_core_paint, material_object) +
+                    sizeof(paint->material_object);
+                if (paint->struct_size < kPaintMaterialSize ||
+                    paint->material_object == nullptr) {
+                    return false;
+                }
+                out.material = paint->material_object;
+                out.gradient = false;
+                out.radial = false;
+                out.image = nullptr;
+                out.image_object = nullptr;
+                return true;
+            }
             case LIBLIUI_CORE_PAINT_IMAGE: {
                 constexpr std::size_t kPaintImageSize =
                     offsetof(libliui_core_paint, image_object);
@@ -110,6 +131,7 @@ namespace {
                 out.y1 = paint->y1;
                 out.image = image;
                 out.image_object = image_object;
+                out.material = nullptr;
                 out.gradient = false;
                 out.radial = false;
                 return true;
@@ -242,6 +264,44 @@ namespace {
         return true;
     }
 
+    libliui_result fill_material_impl(libliui_core_canvas *canvas,
+                                      const libliui_core_path *path,
+                                      const libliui_core_material *material) {
+        if (!canvas_ready(canvas) || material == nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (canvas->active_layer != nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (material->renderer != canvas->renderer || material->id == 0) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        libliui_core_layer *layer = nullptr;
+        libliui_result result = libliui_core_layer_create(canvas, &layer);
+        if (result != LIBLIUI_RESULT_OK || layer == nullptr) {
+            return result == LIBLIUI_RESULT_OK ? LIBLIUI_RESULT_INVALID_STATE
+                                               : result;
+        }
+        result = libliui_core_layer_set_mask(layer, path);
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_layer_set_material(layer, material);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_canvas_begin_layer(canvas, layer);
+        }
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_core_canvas_fill_path(
+                canvas, path, libliui_color{1.0f, 1.0f, 1.0f, 1.0f});
+            const libliui_result ended =
+                libliui_core_canvas_end_layer(canvas);
+            if (result == LIBLIUI_RESULT_OK) {
+                result = ended;
+            }
+        }
+        libliui_core_layer_destroy(layer);
+        return result;
+    }
+
     libliui_result fill_impl(libliui_core_canvas *canvas,
                               const libliui_core_path *path,
                               const PaintData &paint) {
@@ -250,6 +310,9 @@ namespace {
         }
         if (path == nullptr) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (paint.material != nullptr) {
+            return fill_material_impl(canvas, path, paint.material);
         }
         try {
             const auto mask = canvas->path_masks->get(
@@ -278,6 +341,9 @@ namespace {
         if (path == nullptr || !std::isfinite(style.width) ||
             style.width <= 0.0) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (paint.material != nullptr) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
         }
         try {
             const auto mask = canvas->path_masks->get_stroke(

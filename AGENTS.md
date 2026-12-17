@@ -46,6 +46,20 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Material Paint（Round 37）
+
+- 新增 `LIBLIUI_CORE_PAINT_MATERIAL` 与 `libliui_core_paint.material_object`，
+  C++ `PaintKind::material` 与 `paint_from_material(Material)`（定义在
+  material.hpp，避免 path.hpp/material.hpp/layer.hpp 循环依赖）。
+- 填充路径时内部创建临时 Layer，设置路径 mask 与 Layer material，向 layer 填
+  白色路径覆盖，再由 Material filter 输出；source texture 是该白色路径覆盖；
+  `fill_path_paint` 支持，`stroke_path_paint` 返回 UNSUPPORTED，已有 active
+  Layer 内返回 invalid state。
+- 离屏测试用 material_extra（extra=0.25/0.5/0.75）作为 Material Paint，验证
+  填充像素；C ABI/头文件快照更新；文档与决策 B-352。
+- 全量 dev 50/50 通过。
+- 未做：Material stroke、已有 Layer 内 Material Paint、顶点 shader/UBO。
+
 ## 2026-12-17 Material uniform 槽（Round 36）
 
 - FilterPush 再扩展 4 个 vec4 uniform 槽（偏移 48..111，总 112 字节）；新增

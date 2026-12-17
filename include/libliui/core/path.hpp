@@ -147,7 +147,8 @@ enum class PaintKind : std::uint32_t {
     solid = LIBLIUI_CORE_PAINT_SOLID,
     linear_gradient = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT,
     radial_gradient = LIBLIUI_CORE_PAINT_RADIAL_GRADIENT,
-    image = LIBLIUI_CORE_PAINT_IMAGE
+    image = LIBLIUI_CORE_PAINT_IMAGE,
+    material = LIBLIUI_CORE_PAINT_MATERIAL
 };
 
 struct Paint {
@@ -161,6 +162,7 @@ struct Paint {
     float radius = 0.0f;
     const libliui_core_texture *image = nullptr;
     const libliui_core_image *image_object = nullptr;
+    const libliui_core_material *material_object = nullptr;
 
     static Paint solid(Color color) {
         Paint paint;
@@ -222,6 +224,7 @@ struct Paint {
         paint.y1 = rect.y + rect.height;
         return paint;
     }
+
 };
 
 // Canvas::fill_path is intentionally a free helper for now; the C++ Canvas
@@ -248,7 +251,8 @@ fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
         0u,
         paint.radius,
         paint.image,
-        paint.image_object};
+        paint.image_object,
+        paint.material_object};
     return to_expected(libliui_core_canvas_fill_path_paint(
         canvas.native_handle(), path.native_handle(), &public_paint));
 }
@@ -290,7 +294,8 @@ stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
         0u,
         paint.radius,
         paint.image,
-        paint.image_object};
+        paint.image_object,
+        paint.material_object};
     const libliui_core_stroke_style public_style{
         sizeof(libliui_core_stroke_style),
         style.width,

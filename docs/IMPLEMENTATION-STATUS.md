@@ -50,6 +50,10 @@
 - Material 增加 4 个 `vec4` uniform 槽：`libliui_core_material_set_uniform` /
   C++ `Material::set_uniform`；push block 扩展到 112 字节的 `uniforms[4]`；
   离屏测试用独立 shader 验证 uniform0，旧 20/32/48 字节 shader 仍兼容；
+- Material Paint（fill）：`LIBLIUI_CORE_PAINT_MATERIAL` /
+  `libliui_core_paint.material_object` / C++ `paint_from_material`；通过临时
+  Layer、路径 mask 和 Material filter 填充路径；描边 Material 返回
+  `UNSUPPORTED`，已有 Layer 内使用返回 invalid state；
 - 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；

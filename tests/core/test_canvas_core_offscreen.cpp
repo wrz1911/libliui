@@ -496,6 +496,33 @@ int main() {
             libliui_core_layer_destroy(extra_layer);
         }
         if (extra_material != nullptr) {
+            libliui_core_paint material_paint{};
+            material_paint.struct_size = sizeof(material_paint);
+            material_paint.kind = LIBLIUI_CORE_PAINT_MATERIAL;
+            material_paint.material_object = extra_material;
+            const auto material_paint_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &material_paint) == LIBLIUI_RESULT_OK,
+                      "material fill paint runs through a temporary layer");
+            });
+            const auto material_paint_pixel =
+                pixel_at(material_paint_image, 64, 64);
+            check(near(material_paint_pixel.r, 64) &&
+                      near(material_paint_pixel.g, 128) &&
+                      near(material_paint_pixel.b, 191) &&
+                      material_paint_pixel.a >= 240,
+                  "material paint colors the path through its shader");
+
+            libliui_core_stroke_style style{};
+            style.struct_size = sizeof(style);
+            style.width = 2.0f;
+            style.cap = LIBLIUI_CORE_STROKE_CAP_ROUND;
+            style.join = LIBLIUI_CORE_STROKE_JOIN_ROUND;
+            style.miter_limit = 4.0f;
+            check(libliui_core_canvas_stroke_path_paint(
+                      &helper, rect, &material_paint, &style) ==
+                      LIBLIUI_RESULT_UNSUPPORTED,
+                  "material stroke paint is explicitly unsupported");
             libliui_core_material_destroy(extra_material);
         }
 

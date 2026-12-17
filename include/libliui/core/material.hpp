@@ -94,6 +94,16 @@ private:
     libliui_core_material *handle_ = nullptr;
 };
 
+// Material Paint fills a path through a temporary Layer filter. The shader
+// receives white path coverage as source and shares the material's params,
+// extra params, uniforms and texture slots. Stroke material is unsupported.
+inline Paint paint_from_material(const Material &material) {
+    Paint paint;
+    paint.kind = PaintKind::material;
+    paint.material_object = material.native_handle();
+    return paint;
+}
+
 [[nodiscard]] inline std::expected<void, Error>
 set_layer_material(const Layer &layer, const Material &material) {
     return to_expected(libliui_core_layer_set_material(
