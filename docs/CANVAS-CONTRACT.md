@@ -106,8 +106,9 @@
 缓存后复用；描边用局部几何并集（caps/joins 多边形）再复用填充栅格化。算法上保留原始曲线命令，
 按需自适应展平；边界用曲线导数极值精确计算；填充命中与掩码都按 winding /
 even-odd 统计，因此支持多轮廓、孔和自交，不要求先做布尔运算。Canvas 状态栈的
-save/restore 语义对齐常见 2D Canvas：保存变换、clip 与 alpha；但旧绘制函数
-尚未跟随变换，这是迁移期的明确缺口。CPU 掩码是正确、可缓存的 v0 渲染路径，
+save/restore 语义对齐常见 2D Canvas：保存变换、clip 与 alpha；旧绘制函数
+已通过临时 Layer + 内置仿射 Material 与 Path/Paint 共享同一变换语义；仅 GPU
+stencil 路径尚未完成。CPU 掩码是正确、可缓存的 v0 渲染路径，
 不是最终性能上限；后续 GPU 路径不会走“对任意路径直接耳切”的路线（耳切要求
 简单多边形，任意自交/孔洞路径需要可靠预处理），优先评估 stencil-then-cover。
 
