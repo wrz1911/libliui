@@ -1535,6 +1535,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 帮助面板：F1 显示/隐藏、Esc 关闭帮助；编译和 KWin 渲染；
 - 公开无障碍桥接：create/update、非法角色/未知 flags 拒绝、C++ RAII 析构；
 - App 无障碍节点发布：窗口/工具栏/时间字段/九宫/分栏/摘要节点；create/update 路径；
+- 公开无障碍动作请求：take_activation_requests 回调空队列与 App 动作路由；
 - DateTimePicker 字段命中：年/月/分钟命中、分隔符和区域外 miss；
 - DocumentTable 跨行/跨列：合并单元格 measure/draw/cell_at 返回 origin；隐藏单元格不命中；
 - DocumentTable cell_rect：跨行/跨列隐藏单元格解析 origin 和合并矩形；

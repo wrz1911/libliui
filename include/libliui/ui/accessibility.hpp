@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -66,6 +67,24 @@ public:
     update(std::span<const libliui_ui_a11y_node> nodes) const {
         return to_expected(libliui_ui_a11y_update(
             handle_, nodes.data(), static_cast<std::uint32_t>(nodes.size())));
+    }
+
+    void take_activation_requests(
+        const std::function<void(std::uint64_t)> &callback) const {
+        struct Context {
+            const std::function<void(std::uint64_t)> *callback;
+        };
+        Context context{&callback};
+        libliui_ui_a11y_take_activation_requests(
+            handle_,
+            [](void *userdata, std::uint64_t id) {
+                const auto *context = static_cast<Context *>(userdata);
+                if (context != nullptr && context->callback != nullptr &&
+                    *context->callback) {
+                    (*context->callback)(id);
+                }
+            },
+            &context);
     }
 
 private:

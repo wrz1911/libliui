@@ -309,6 +309,14 @@ int a11y_failures() {
     check(libliui_ui_a11y_update(bridge, &node, 1) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "a11y bridge rejects unknown flags");
+    int activation_count = 0;
+    libliui_ui_a11y_take_activation_requests(
+        bridge,
+        [](void *userdata, std::uint64_t) {
+            ++*static_cast<int *>(userdata);
+        },
+        &activation_count);
+    check(activation_count == 0, "a11y bridge has no synthetic actions");
     libliui_ui_a11y_stop(bridge);
     libliui_ui_a11y_destroy(bridge);
     const auto cpp = libliui::ui::AccessibilityBridge::create("test");

@@ -238,3 +238,17 @@ libliui_ui_a11y_update(libliui_ui_a11y *bridge,
         return LIBLIUI_RESULT_INTERNAL;
     }
 }
+
+extern "C" void
+libliui_ui_a11y_take_activation_requests(
+    libliui_ui_a11y *bridge, libliui_ui_a11y_activation_fn callback,
+    void *userdata) {
+    if (bridge == nullptr || callback == nullptr) {
+        return;
+    }
+    const std::vector<std::uint64_t> ids =
+        bridge->bridge.take_activation_requests();
+    for (const std::uint64_t id : ids) {
+        callback(userdata, id);
+    }
+}

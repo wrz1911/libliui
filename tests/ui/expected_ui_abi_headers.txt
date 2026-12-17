@@ -127,6 +127,7 @@ header libliui/ui/accessibility.h
     field text_rect_count : uint32_t @byte=148
     field text_rects : const libliui_rect * @byte=152
   typedef libliui_ui_a11y = struct libliui_ui_a11y
+  typedef libliui_ui_a11y_activation_fn = void (*)(void *, uint64_t)
   typedef libliui_ui_a11y_desc = struct libliui_ui_a11y_desc
   typedef libliui_ui_a11y_node = struct libliui_ui_a11y_node
   typedef libliui_ui_a11y_node_flags = enum libliui_ui_a11y_node_flags
@@ -135,6 +136,7 @@ header libliui/ui/accessibility.h
   function libliui_ui_a11y_destroy : void (libliui_ui_a11y *)
   function libliui_ui_a11y_start : libliui_result (libliui_ui_a11y *)
   function libliui_ui_a11y_stop : void (libliui_ui_a11y *)
+  function libliui_ui_a11y_take_activation_requests : void (libliui_ui_a11y *, libliui_ui_a11y_activation_fn, void *)
   function libliui_ui_a11y_update : libliui_result (libliui_ui_a11y *, const libliui_ui_a11y_node *, uint32_t)
 header libliui/ui/accordion.h
   enum libliui_ui_accordion_section_flag underlying=unsigned int size=4 align=4

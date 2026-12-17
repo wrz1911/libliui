@@ -315,6 +315,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-271 | 奇门帮助面板：F1 切换右侧快捷键说明，Esc 优先关闭帮助 | 让分散快捷键可发现；不新增 ABI；B-17、B-134 |
 | B-272 | 公开无障碍节点快照桥接：`libliui_ui_a11y_*` 接受扁平节点（角色/名称/值/矩形/状态/文本）并复用内部 AT-SPI bridge；C++ `AccessibilityBridge` | 将无障碍从纯边界推进到可发布的公开能力；App 节点树和 DoAction/Value 请求暴露后续；B-17、B-134 |
 | B-273 | 奇门 App 无障碍节点树：窗口/工具栏/时间字段/九宫/分栏/盘面摘要通过公开 `libliui_ui_a11y_*` 发布；动作请求暂未消费 | 打通公开桥接的真实 App 消费；DoAction/Value/Text 和语音动作后续；B-17、B-134 |
+| B-274 | 公开无障碍 DoAction 请求：`libliui_ui_a11y_take_activation_requests` 回调取出节点 id；App 路由按钮/宫位/焦点动作 | 让 AT-SPI 动作能驱动已有 App 状态；Value/Text 请求后续；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

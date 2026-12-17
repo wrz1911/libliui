@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：公开无障碍 DoAction 请求：`take_activation_requests` 回调
+  取出队列；C++ `AccessibilityBridge` 封装；奇门 App 将按钮/宫位/焦点 id
+  路由到现有动作；Value/Text 请求公开消费后续。
 - 2026-12-17：奇门 App 无障碍节点树：创建公开 AccessibilityBridge，帧内
   发布窗口/存盘读盘/盘型按钮/时间字段/九宫/分栏/盘面摘要节点；start
   失败不影响 UI；KWin 渲染通过。

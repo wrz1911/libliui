@@ -100,6 +100,19 @@ libliui_ui_a11y_update(libliui_ui_a11y *bridge,
                        const libliui_ui_a11y_node *nodes,
                        uint32_t node_count);
 
+typedef void (LIBLIUI_CALL *libliui_ui_a11y_activation_fn)(
+    void *userdata, uint64_t node_id);
+
+/*
+ * Drains queued AT-SPI DoAction node ids and invokes the callback on the
+ * caller's thread. The callback must not call back into the bridge; the id
+ * is the id supplied in libliui_ui_a11y_node.
+ */
+LIBLIUI_UI_API void
+libliui_ui_a11y_take_activation_requests(libliui_ui_a11y *bridge,
+                                         libliui_ui_a11y_activation_fn callback,
+                                         void *userdata);
+
 #ifdef __cplusplus
 }
 #endif

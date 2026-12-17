@@ -841,3 +841,10 @@ libliui_core_canvas_draw_icon
   update 调用期间借用；错误输入返回 INVALID_ARGUMENT；
 - C++26 `AccessibilityBridge` 提供 RAII 封装；测试覆盖 create/update/
   非法角色/未知 flags 和析构。
+
+## 20. 无障碍动作请求消费（0.1.0 新增）
+
+- `libliui_ui_a11y_take_activation_requests` 取出队列中的 AT-SPI DoAction
+  node id，并在调用线程逐个回调；回调不得重入 bridge；
+- C++26 `AccessibilityBridge::take_activation_requests` 提供 std::function
+  封装；Value/Text 请求仍由内部 bridge 排队，公开消费后续。

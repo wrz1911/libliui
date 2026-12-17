@@ -1050,6 +1050,40 @@ void publish_a11y(const AppState &state,
     (void)bridge->update(nodes);
 }
 
+void activate_a11y_node(AppState &state, std::uint64_t id,
+                        const std::optional<libliui::core::Window> &window) {
+    if (id == 100) {
+        state.save_archive_file();
+    } else if (id == 101) {
+        state.load_archive_file();
+    } else if (id == 102 && state.chart &&
+               state.chart->pan_type == qimen::PanType::MingLi) {
+        state.show_mingli_dayun = !state.show_mingli_dayun;
+        state.mingli_scroll = 0.0f;
+    } else if (id == 103 && state.chart &&
+               state.chart->pan_type == qimen::PanType::ChuanRen) {
+        state.show_chuanren_ring = !state.show_chuanren_ring;
+        state.chuanren_scroll = 0.0f;
+    } else if (id >= 110 &&
+               id < 110 + toolbar_rects.size()) {
+        state.focus = AppState::FocusTarget::toolbar;
+        state.toolbar_focus = static_cast<int>(id - 110);
+        activate_toolbar(state, state.toolbar_focus, window);
+    } else if (id >= 130 && id < 135) {
+        state.focus = AppState::FocusTarget::time;
+        state.time_field = static_cast<std::uint32_t>(id - 130);
+    } else if (id >= 300 && id <= 308) {
+        state.focus = AppState::FocusTarget::board;
+        state.selected_palace = static_cast<int>(id - 300);
+        state.begin_animation();
+    } else if (id == 400) {
+        state.focus = AppState::FocusTarget::splitter;
+    }
+    if (window) {
+        (void)window->request_frame();
+    }
+}
+
 struct FramePump {
     std::jthread thread;
     std::atomic<std::int64_t> deadline_ns{0};
@@ -2684,6 +2718,12 @@ int main(int argc, char **argv) {
         .frame =
             [&](Canvas &canvas) {
                 ++state.frame_count;
+                if (a11y) {
+                    a11y->take_activation_requests(
+                        [&](std::uint64_t id) {
+                            activate_a11y_node(state, id, window);
+                        });
+                }
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);
                 update_window_title(state, window);
                 publish_a11y(state, a11y);
