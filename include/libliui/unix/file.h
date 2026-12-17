@@ -16,6 +16,7 @@ extern "C" {
  * failure errno carries the system error when one is available.
  */
 typedef struct libliui_unix_file libliui_unix_file;
+typedef struct libliui_unix_directory libliui_unix_directory;
 
 typedef enum libliui_unix_file_open_flags {
     LIBLIUI_UNIX_FILE_READ = 1u << 0,
@@ -69,6 +70,27 @@ libliui_unix_file_truncate(libliui_unix_file *file, uint64_t length);
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_file_get_stat(libliui_unix_file *file,
                            libliui_unix_file_stat *out_stat);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_sync(libliui_unix_file *file, bool data_only);
+
+/*
+ * Native directory iteration. Names are returned as raw bytes without a NUL
+ * terminator; name_capacity is caller-provided. "." and ".." are skipped.
+ * next succeeds with *out_name_length == 0 at end of directory, or with
+ * INVALID_ARGUMENT and errno=ERANGE when the name does not fit.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_directory_open(const char *path, uint32_t path_length,
+                            libliui_unix_directory **out_directory);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_directory_next(libliui_unix_directory *directory,
+                            char *out_name, uint32_t name_capacity,
+                            uint32_t *out_name_length, uint32_t *out_kind);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_directory_close(libliui_unix_directory *directory);
 
 #ifdef __cplusplus
 }

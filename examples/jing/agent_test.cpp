@@ -218,9 +218,20 @@ int main() {
                       "fs_stat returned file size");
                 nlohmann::json arguments;
                 arguments["handle"] = "file-1";
+                return assistant_tool_response("call-sync", "fs_sync",
+                                               arguments);
+            }
+            if (file_calls == 6) {
+                check(observation.find("\"synced\":true") !=
+                          std::string::npos,
+                      "fs_sync flushed the file handle");
+                nlohmann::json arguments;
+                arguments["handle"] = "file-1";
                 return assistant_tool_response("call-close", "fs_close",
                                                arguments);
             }
+            check(observation.find("closed") != std::string::npos,
+                  "fs_close closed the file handle");
             return assistant_text_response("文件已处理。");
         };
         jing::Agent file_agent(
@@ -232,7 +243,7 @@ int main() {
             [](const jing::AgentEvent &) {});
         check(file_agent.run_turn("用原生句柄写文件"),
               "file tool turn completes");
-        check(file_calls == 6, "file tools completed their sequence");
+        check(file_calls == 7, "file tools completed their sequence");
         check(file_approvals.size() == 1 &&
                   file_approvals.front().find(path.string()) !=
                       std::string::npos,
@@ -307,6 +318,47 @@ int main() {
         }
         check(saw_job_output,
               "long shell emitted live output while running");
+    }
+
+    {
+        const std::filesystem::path directory =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-list-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code list_error;
+        std::filesystem::remove_all(directory, list_error);
+        std::filesystem::create_directories(directory, list_error);
+        {
+            std::ofstream(directory / "one") << "one";
+        }
+        int list_calls = 0;
+        auto list_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++list_calls;
+            const std::string observation = tool_content(request);
+            if (list_calls == 1) {
+                nlohmann::json arguments;
+                arguments["path"] = directory.string();
+                arguments["limit"] = 10;
+                return assistant_tool_response("call-list", "fs_list",
+                                               arguments);
+            }
+            check(observation.find("\"name\":\"one\"") !=
+                      std::string::npos,
+                  "fs_list returned the directory entry");
+            check(observation.find("\"kind\":\"regular\"") !=
+                      std::string::npos,
+                  "fs_list returned entry kind");
+            return assistant_text_response("目录已列出。");
+        };
+        jing::Agent list_agent(
+            settings, list_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(list_agent.run_turn("列出目录"),
+              "fs_list turn completes");
+        check(list_calls == 2, "fs_list used the native directory path");
+        std::filesystem::remove_all(directory, list_error);
     }
 
     {

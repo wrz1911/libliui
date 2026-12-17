@@ -218,6 +218,31 @@ nlohmann::json tools_description() {
           {{"type", "string"},
            {"description", "Handle returned by fs_open."}}}},
         nlohmann::json::array({"handle"}));
+    nlohmann::json fs_list_tool = function_tool(
+        "fs_list",
+        "Iterate a directory with native readdir and return entries. This is "
+        "a hot path in Jing; use it instead of ls when the Agent needs a "
+        "structured listing. Use shell tools for one-off complex operations.",
+        {{"path",
+          {{"type", "string"},
+           {"description", "Directory path to list."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description",
+            "Maximum entries to return (default 512, max 4096)."}}}},
+        nlohmann::json::array({"path"}));
+    nlohmann::json fs_sync_tool = function_tool(
+        "fs_sync",
+        "Flush an open file handle with fsync or fdatasync. Use after a "
+        "sequence of writes when durability matters.",
+        {{"handle",
+          {{"type", "string"},
+           {"description", "Handle returned by fs_open."}}},
+         {"data_only",
+          {{"type", "boolean"},
+           {"description",
+            "Use fdatasync instead of fsync (default false)."}}}},
+        nlohmann::json::array({"handle"}));
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -229,6 +254,8 @@ nlohmann::json tools_description() {
         std::move(fs_truncate_tool),
         std::move(fs_stat_tool),
         std::move(fs_close_tool),
+        std::move(fs_list_tool),
+        std::move(fs_sync_tool),
     });
 }
 
@@ -372,18 +399,23 @@ bool valid_utf8(std::string_view text) {
     return true;
 }
 
+const char *file_kind_name(std::uint32_t kind_value) {
+    if (kind_value == LIBLIUI_UNIX_FILE_REGULAR) {
+        return "regular";
+    }
+    if (kind_value == LIBLIUI_UNIX_FILE_DIRECTORY) {
+        return "directory";
+    }
+    if (kind_value == LIBLIUI_UNIX_FILE_SYMLINK) {
+        return "symlink";
+    }
+    return "other";
+}
+
 nlohmann::json file_stat_json(
     const libliui::native::FileStat &stat) {
     nlohmann::json value = nlohmann::json::object();
-    const char *kind = "other";
-    if (stat.kind == LIBLIUI_UNIX_FILE_REGULAR) {
-        kind = "regular";
-    } else if (stat.kind == LIBLIUI_UNIX_FILE_DIRECTORY) {
-        kind = "directory";
-    } else if (stat.kind == LIBLIUI_UNIX_FILE_SYMLINK) {
-        kind = "symlink";
-    }
-    value["kind"] = kind;
+    value["kind"] = file_kind_name(stat.kind);
     value["mode"] = stat.mode;
     value["uid"] = stat.uid;
     value["gid"] = stat.gid;
@@ -976,6 +1008,98 @@ std::string Agent::fs_close(std::string_view arguments) {
     return "closed: " + handle;
 }
 
+std::string Agent::fs_list(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_list 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("path") ||
+        !parsed["path"].is_string()) {
+        return "fs_list 需要字符串参数 path";
+    }
+    std::uint32_t limit = 512;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 0 || value > 4096) {
+            return "limit 必须在 0..4096 之间";
+        }
+        limit = static_cast<std::uint32_t>(value);
+    }
+    const std::string path = parsed["path"].get<std::string>();
+    auto directory = libliui::native::Directory::open(path);
+    if (!directory) {
+        return "目录打开失败: " + directory.error().message;
+    }
+    nlohmann::json entries = nlohmann::json::array();
+    bool truncated = false;
+    for (;;) {
+        const auto entry = directory->next();
+        if (!entry) {
+            return "目录读取失败: " + entry.error().message;
+        }
+        if (!*entry) {
+            break;
+        }
+        if (entries.size() >= limit) {
+            truncated = true;
+            break;
+        }
+        nlohmann::json item = nlohmann::json::object();
+        item["kind"] = file_kind_name((*entry)->kind);
+        if (valid_utf8((*entry)->name)) {
+            item["name"] = (*entry)->name;
+        } else {
+            item["name_base64"] =
+                base64_encode((*entry)->name);
+        }
+        entries.push_back(std::move(item));
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["path"] = path;
+    result["entries"] = std::move(entries);
+    result["truncated"] = truncated;
+    return result.dump();
+}
+
+std::string Agent::fs_sync(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_sync 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("handle") ||
+        !parsed["handle"].is_string()) {
+        return "fs_sync 需要字符串参数 handle";
+    }
+    bool data_only = false;
+    if (parsed.contains("data_only")) {
+        if (!parsed["data_only"].is_boolean()) {
+            return "data_only 必须是布尔值";
+        }
+        data_only = parsed["data_only"].get<bool>();
+    }
+    const std::string handle = parsed["handle"].get<std::string>();
+    const auto found = files_.find(handle);
+    if (found == files_.end()) {
+        return "未知文件句柄: " + handle;
+    }
+    const auto synced = found->second->sync(data_only);
+    if (!synced) {
+        return "文件同步失败: " + synced.error().message;
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["handle"] = handle;
+    result["data_only"] = data_only;
+    result["synced"] = true;
+    return result.dump();
+}
+
 void Agent::cleanup_files() { files_.clear(); }
 
 std::string Agent::run_tool(std::string_view name,
@@ -1006,6 +1130,12 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "fs_close") {
         return fs_close(arguments);
+    }
+    if (name == "fs_list") {
+        return fs_list(arguments);
+    }
+    if (name == "fs_sync") {
+        return fs_sync(arguments);
     }
     return "不支持的工具: " +
            (name.empty() ? std::string{"<empty>"} : std::string(name));

@@ -115,6 +115,8 @@ private:
     [[nodiscard]] std::string fs_truncate(std::string_view arguments);
     [[nodiscard]] std::string fs_stat(std::string_view arguments);
     [[nodiscard]] std::string fs_close(std::string_view arguments);
+    [[nodiscard]] std::string fs_list(std::string_view arguments);
+    [[nodiscard]] std::string fs_sync(std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>
     find_job(std::string_view id);
     [[nodiscard]] std::vector<std::string> running_job_ids();

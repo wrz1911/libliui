@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -7,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unistd.h>
+#include <vector>
 
 #include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
@@ -145,8 +147,41 @@ int main() {
             const auto tail = file->read(0, 16);
             check(tail && tail->data == "abXY" && tail->eof,
                   "native file read after truncate");
+            check(file->sync().has_value(), "native file fsync");
         }
         std::filesystem::remove(path, error);
+    }
+    {
+        const std::filesystem::path directory_path =
+            std::filesystem::temp_directory_path() /
+            ("libliui-unix-dir-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code error;
+        std::filesystem::remove_all(directory_path, error);
+        std::filesystem::create_directories(directory_path, error);
+        {
+            std::ofstream(directory_path / "a") << "a";
+            std::ofstream(directory_path / "b") << "b";
+        }
+        auto directory = Directory::open(directory_path.string());
+        check(directory.has_value(), "native directory open");
+        if (directory) {
+            std::vector<std::string> names;
+            for (;;) {
+                const auto entry = directory->next();
+                if (!entry) {
+                    break;
+                }
+                if (!*entry) {
+                    break;
+                }
+                names.push_back((*entry)->name);
+            }
+            std::sort(names.begin(), names.end());
+            check(names == std::vector<std::string>({"a", "b"}),
+                  "native directory lists entries");
+        }
+        std::filesystem::remove_all(directory_path, error);
     }
     {
         std::string streamed_stdout;

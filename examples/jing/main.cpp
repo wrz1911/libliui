@@ -244,9 +244,14 @@ std::string build_system_prompt(const std::string &environment) {
         "任务留在后台直接结束。\n\n"
         "文件操作直接使用原生文件描述符工具：fs_open 取得 handle 并在打开时"
         "请求一次用户审批，fs_read/fs_write 用显式字节偏移读写，fs_truncate "
-        "调整长度，fs_stat 查看 fstat，结束时 fs_close。不要依赖整文件读写的"
+        "调整长度，fs_stat 查看 fstat，fs_sync 落盘，fs_list 做高频目录遍历，"
+        "结束时 fs_close。不要依赖整文件读写的"
         "传统工具，也不要为了看一眼文件就启动 shell 命令；大文件按范围读取。"
         "文件句柄在本轮结束时自动关闭。\n\n"
+        "原则是：能用系统已有工具命令完成的低频或复杂操作，优先调用 shell "
+        "工具复用它们（如 find、rg、sed、mv、rm、mkdir、tar、curl、git）；"
+        "高频、流式或需要精确句柄控制的操作才用原生接口（fs_list、文件句柄、"
+        "shell 作业 poll/stop）。不要为每个系统工具再造一层包装。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
@@ -385,6 +390,12 @@ std::string file_tool_label(std::string_view name) {
     }
     if (name == "fs_close") {
         return "文件 · 关闭";
+    }
+    if (name == "fs_list") {
+        return "文件 · 列表";
+    }
+    if (name == "fs_sync") {
+        return "文件 · 同步";
     }
     return {};
 }

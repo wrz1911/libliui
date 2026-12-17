@@ -54,7 +54,7 @@
 | `libliui_canvas_agency` | Canvas → World 投影 |
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
-| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close）；PTY/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
 | 景的会话存储 | `examples/jing/session_store.*`：追加式会话日志、会话元数据、Agent 历史恢复与会话列表 |
@@ -102,7 +102,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `LibreOffice`、`pandoc`、`ffmpeg`、`ripgrep`、`jq` 等按命令探测后写入
   环境提示词，也可通过 `LIBLIUI_UNIX_CAPABILITY_DIR` 添加额外描述；
 - `libliui_unix` 已提供原生文件句柄 C ABI/C++ 封装：`openat`/`pread`/
-  `pwrite`/`ftruncate`/`fstat`/`close`，不做整文件缓存；
+  `pwrite`/`ftruncate`/`fstat`/`close`/`fsync`，以及目录句柄
+  `opendir`/`readdir`，不做整文件缓存；
 - `libliui_jing` 已能打开原生窗口，接收愿望文本，调用 OpenAI-compatible
   `/chat/completions`，并通过用户确认后调用 shell；
 - 景可用 `--agency SOCKET` 向外部 Agent 投影 World：观察窗口/愿望/状态/
@@ -111,8 +112,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `jing.agent` 使用 fake model 和真实 `libliui_unix` shell 验证工具闭环；
 - `jing.agent` 还验证长命令返回 `running`、模型用 `shell_poll` 继续观察、
   用 `shell_stop` 提前终止以及停止后快速返回；
-- `jing.agent` 还验证 `fs_open`/`fs_read`/`fs_write`/`fs_stat`/`fs_close`
-  直接操作原生文件句柄；
+- `jing.agent` 还验证 `fs_open`/`fs_read`/`fs_write`/`fs_stat`/`fs_sync`/
+  `fs_close` 直接操作原生文件句柄，以及 `fs_list` 使用原生目录遍历；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
@@ -303,11 +304,22 @@ sessions/<id>.agent.json   Agent 的 OpenAI-compatible 消息历史
 - `fs_truncate`：`ftruncate` 调整当前长度；
 - `fs_stat`：`fstat` 返回类型、大小、权限、uid/gid 与 mtime；
 - `fs_close`：关闭 fd；本轮结束时未关闭的 handle 会自动清理。
+- `fs_sync`：`fsync` 或 `fdatasync`，在需要落盘时使用；
+- `fs_list`：直接使用 `opendir`/`readdir` 的目录句柄，返回类型和名字；
+  高频目录遍历不启动 `ls`。
 
 `fs_read` 返回 JSON：UTF-8 内容用 `data`，二进制内容用 `data_base64`，
 并带回 `offset`、`bytes`、`eof`。文件打开、状态和读写操作在右侧系统面板中
 以 `文件 · 打开/读取/写入/状态` 显示，和 shell 任务使用同一份系统流与
 World 消息投影。
+
+能力路由原则：
+
+- 低频或复杂的系统工具操作先复用 shell：`find`、`rg`、`sed`、`mv`、`rm`、
+  `mkdir`、`tar`、`curl`、`git` 等；
+- 高频、流式或需要精确控制的路径走原生接口：文件句柄、目录遍历、`fsync`、
+  shell 作业的 `shell_poll`/`shell_stop`；
+- 不为每个系统命令再造包装工具，系统命令的生态就是能力库。
 
 当前原生文件句柄属于景进程所在的本地文件系统；`--unix-socket` 的远端
 `libliui-unixd` 仍提供 shell 能力，远端文件句柄 provider 是下一步工作。

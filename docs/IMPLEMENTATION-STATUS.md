@@ -375,8 +375,8 @@
   独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
 - 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
   原生 shell 执行、输出/退出码/超时结果、逐段输出与可取消流，独立共享 target、C ABI/C++26 封装与
-  `unix.abi_*` 基线；原生文件句柄 open/pread/pwrite/ftruncate/fstat/close
-  C ABI/C++ 封装；同时提供服务客户端 C ABI/C++ 封装；不依赖
+  `unix.abi_*` 基线；原生文件句柄 open/pread/pwrite/ftruncate/fstat/close/fsync
+  与目录句柄 open/next/close C ABI/C++ 封装；同时提供服务客户端 C ABI/C++ 封装；不依赖
   core/UI/Agent；声明式能力描述（LibreOffice/pandoc/ffmpeg/ripgrep/jq）按
   PATH 探测后进入环境提示词；不包含 PAM 密码协议；
 - 可选 `libliui_unixd`：本地 UDS 能力服务，逐行 JSON 协议、SO_PEERCRED
@@ -386,8 +386,9 @@
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
   服务端窗口装饰、会话列表与 Agent 历史恢复、右侧实时 shell 流；shell
   任务支持 Agent 的 `shell_poll`/`shell_stop` 和用户停止按钮；文件操作
-  通过 `fs_open`/`fs_read`/`fs_write`/`fs_truncate`/`fs_stat`/`fs_close`
-  直接使用原生 fd；可选
+  通过 `fs_open`/`fs_read`/`fs_write`/`fs_truncate`/`fs_stat`/`fs_sync`/
+  `fs_close`/`fs_list` 直接使用原生 fd/目录句柄；低频复杂操作继续复用
+  shell 工具；可选
   `--agency` World 投影（愿望/状态/审批/会话/对话与系统消息节点、`set_text`
   action、`wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试

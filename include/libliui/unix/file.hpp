@@ -5,6 +5,7 @@
 #include <cstring>
 #include <expected>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -194,6 +195,20 @@ public:
         return output;
     }
 
+    [[nodiscard]] std::expected<void, FileError>
+    sync(bool data_only = false) const {
+        if (handle_ == nullptr) {
+            return std::unexpected(
+                make_file_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        const libliui_result result =
+            libliui_unix_file_sync(handle_, data_only);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_file_error(result));
+        }
+        return {};
+    }
+
 private:
     explicit File(libliui_unix_file *handle) noexcept
         : handle_(handle) {}
@@ -206,6 +221,90 @@ private:
     }
 
     libliui_unix_file *handle_ = nullptr;
+};
+
+struct DirectoryEntry {
+    std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
+    std::string name;
+};
+
+class Directory {
+public:
+    static std::expected<Directory, FileError>
+    open(std::string_view path) {
+        if (path.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(make_file_error(
+                LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_unix_directory *handle = nullptr;
+        const libliui_result result = libliui_unix_directory_open(
+            path.data(), static_cast<std::uint32_t>(path.size()),
+            &handle);
+        if (result != LIBLIUI_RESULT_OK || handle == nullptr) {
+            return std::unexpected(
+                make_file_error(result == LIBLIUI_RESULT_OK
+                                    ? LIBLIUI_RESULT_PLATFORM
+                                    : result));
+        }
+        return Directory(handle);
+    }
+
+    Directory(Directory &&other) noexcept
+        : handle_(std::exchange(other.handle_, nullptr)) {}
+
+    Directory &operator=(Directory &&other) noexcept {
+        if (this != &other) {
+            reset();
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+
+    Directory(const Directory &) = delete;
+    Directory &operator=(const Directory &) = delete;
+
+    ~Directory() { reset(); }
+
+    [[nodiscard]] std::expected<std::optional<DirectoryEntry>, FileError>
+    next() const {
+        if (handle_ == nullptr) {
+            return std::unexpected(
+                make_file_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        char name[1024];
+        std::uint32_t length = 0;
+        std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
+        const libliui_result result = libliui_unix_directory_next(
+            handle_, name, sizeof(name), &length, &kind);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_file_error(result));
+        }
+        if (length == 0) {
+            return std::optional<DirectoryEntry>{};
+        }
+        if (length > sizeof(name)) {
+            return std::unexpected(make_file_error(
+                LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        DirectoryEntry entry;
+        entry.kind = kind;
+        entry.name.assign(name, length);
+        return entry;
+    }
+
+private:
+    explicit Directory(libliui_unix_directory *handle) noexcept
+        : handle_(handle) {}
+
+    void reset() noexcept {
+        if (handle_ != nullptr) {
+            (void)libliui_unix_directory_close(handle_);
+            handle_ = nullptr;
+        }
+    }
+
+    libliui_unix_directory *handle_ = nullptr;
 };
 
 } // namespace libliui::native

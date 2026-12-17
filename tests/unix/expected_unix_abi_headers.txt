@@ -15,6 +15,7 @@ header libliui/unix/file.h
     LIBLIUI_UNIX_FILE_WRITE = 2
     LIBLIUI_UNIX_FILE_CREATE = 4
     LIBLIUI_UNIX_FILE_TRUNCATE = 8
+  struct libliui_unix_directory incomplete
   struct libliui_unix_file incomplete
   struct libliui_unix_file_stat size=40 align=8
     field struct_size : uint32_t @byte=0
@@ -24,14 +25,19 @@ header libliui/unix/file.h
     field gid : uint32_t @byte=16
     field size : uint64_t @byte=24
     field mtime_ms : int64_t @byte=32
+  typedef libliui_unix_directory = struct libliui_unix_directory
   typedef libliui_unix_file = struct libliui_unix_file
   typedef libliui_unix_file_kind = enum libliui_unix_file_kind
   typedef libliui_unix_file_open_flags = enum libliui_unix_file_open_flags
   typedef libliui_unix_file_stat = struct libliui_unix_file_stat
+  function libliui_unix_directory_close : libliui_result (libliui_unix_directory *)
+  function libliui_unix_directory_next : libliui_result (libliui_unix_directory *, char *, uint32_t, uint32_t *, uint32_t *)
+  function libliui_unix_directory_open : libliui_result (const char *, uint32_t, libliui_unix_directory **)
   function libliui_unix_file_close : libliui_result (libliui_unix_file *)
   function libliui_unix_file_get_stat : libliui_result (libliui_unix_file *, libliui_unix_file_stat *)
   function libliui_unix_file_open : libliui_result (const char *, uint32_t, uint32_t, libliui_unix_file **)
   function libliui_unix_file_read : libliui_result (libliui_unix_file *, uint64_t, uint8_t *, uint32_t, uint32_t *, _Bool *)
+  function libliui_unix_file_sync : libliui_result (libliui_unix_file *, _Bool)
   function libliui_unix_file_truncate : libliui_result (libliui_unix_file *, uint64_t)
   function libliui_unix_file_write : libliui_result (libliui_unix_file *, uint64_t, const uint8_t *, uint32_t, uint32_t *)
 header libliui/unix/unix.h

@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
 #include <limits>
 #include <new>
@@ -16,6 +17,10 @@ struct libliui_unix_file {
     int fd = -1;
 };
 
+struct libliui_unix_directory {
+    DIR *dir = nullptr;
+};
+
 namespace {
 
 libliui_result platform_error(int error) {
@@ -26,6 +31,19 @@ libliui_result platform_error(int error) {
 bool valid_path(const char *path, std::uint32_t length) noexcept {
     return path != nullptr && length != 0 &&
            std::memchr(path, '\0', length) == nullptr;
+}
+
+std::uint32_t file_kind_from_mode(mode_t mode) noexcept {
+    if (S_ISREG(mode)) {
+        return LIBLIUI_UNIX_FILE_REGULAR;
+    }
+    if (S_ISDIR(mode)) {
+        return LIBLIUI_UNIX_FILE_DIRECTORY;
+    }
+    if (S_ISLNK(mode)) {
+        return LIBLIUI_UNIX_FILE_SYMLINK;
+    }
+    return LIBLIUI_UNIX_FILE_OTHER;
 }
 
 } // namespace
@@ -204,15 +222,7 @@ libliui_unix_file_get_stat(libliui_unix_file *file,
     if (::fstat(file->fd, &info) != 0) {
         return platform_error(errno);
     }
-    std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
-    if (S_ISREG(info.st_mode)) {
-        kind = LIBLIUI_UNIX_FILE_REGULAR;
-    } else if (S_ISDIR(info.st_mode)) {
-        kind = LIBLIUI_UNIX_FILE_DIRECTORY;
-    } else if (S_ISLNK(info.st_mode)) {
-        kind = LIBLIUI_UNIX_FILE_SYMLINK;
-    }
-    out_stat->kind = kind;
+    out_stat->kind = file_kind_from_mode(info.st_mode);
     out_stat->mode = static_cast<std::uint32_t>(info.st_mode);
     out_stat->uid = static_cast<std::uint32_t>(info.st_uid);
     out_stat->gid = static_cast<std::uint32_t>(info.st_gid);
@@ -220,5 +230,130 @@ libliui_unix_file_get_stat(libliui_unix_file *file,
     out_stat->mtime_ms =
         static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1000 +
         static_cast<std::int64_t>(info.st_mtim.tv_nsec / 1000000);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_unix_file_sync(libliui_unix_file *file, bool data_only) {
+    if (file == nullptr || file->fd < 0) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    for (;;) {
+        const int result =
+            data_only ? ::fdatasync(file->fd) : ::fsync(file->fd);
+        if (result == 0) {
+            return LIBLIUI_RESULT_OK;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        return platform_error(errno);
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_directory_open(const char *path, uint32_t path_length,
+                            libliui_unix_directory **out_directory) {
+    if (out_directory == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_directory = nullptr;
+    if (!valid_path(path, path_length)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const std::string path_string(path, path_length);
+        DIR *dir = ::opendir(path_string.c_str());
+        if (dir == nullptr) {
+            return platform_error(errno);
+        }
+        auto *handle = new (std::nothrow) libliui_unix_directory;
+        if (handle == nullptr) {
+            (void)::closedir(dir);
+            return platform_error(ENOMEM);
+        }
+        handle->dir = dir;
+        *out_directory = handle;
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return platform_error(ENOMEM);
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_directory_next(libliui_unix_directory *directory,
+                            char *out_name, uint32_t name_capacity,
+                            uint32_t *out_name_length,
+                            uint32_t *out_kind) {
+    if (directory == nullptr || directory->dir == nullptr ||
+        out_name_length == nullptr || out_kind == nullptr ||
+        (out_name == nullptr && name_capacity != 0)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_name_length = 0;
+    *out_kind = LIBLIUI_UNIX_FILE_OTHER;
+    for (;;) {
+        errno = 0;
+        const dirent *entry = ::readdir(directory->dir);
+        if (entry == nullptr) {
+            if (errno != 0) {
+                return platform_error(errno);
+            }
+            return LIBLIUI_RESULT_OK;
+        }
+        if (std::strcmp(entry->d_name, ".") == 0 ||
+            std::strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+        const std::size_t length = std::strlen(entry->d_name);
+        if (length > std::numeric_limits<std::uint32_t>::max()) {
+            errno = EOVERFLOW;
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        if (length > name_capacity) {
+            *out_name_length =
+                static_cast<std::uint32_t>(length);
+            errno = ERANGE;
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (length != 0) {
+            std::memcpy(out_name, entry->d_name, length);
+        }
+        *out_name_length = static_cast<std::uint32_t>(length);
+        std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
+        if (entry->d_type == DT_REG) {
+            kind = LIBLIUI_UNIX_FILE_REGULAR;
+        } else if (entry->d_type == DT_DIR) {
+            kind = LIBLIUI_UNIX_FILE_DIRECTORY;
+        } else if (entry->d_type == DT_LNK) {
+            kind = LIBLIUI_UNIX_FILE_SYMLINK;
+        } else if (entry->d_type == DT_UNKNOWN) {
+            struct stat info {};
+            if (::fstatat(::dirfd(directory->dir), entry->d_name,
+                          &info, AT_SYMLINK_NOFOLLOW) == 0) {
+                kind = file_kind_from_mode(info.st_mode);
+            }
+        }
+        *out_kind = kind;
+        return LIBLIUI_RESULT_OK;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_directory_close(libliui_unix_directory *directory) {
+    if (directory == nullptr || directory->dir == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    DIR *dir = directory->dir;
+    directory->dir = nullptr;
+    delete directory;
+    if (::closedir(dir) != 0) {
+        return platform_error(errno);
+    }
     return LIBLIUI_RESULT_OK;
 }
