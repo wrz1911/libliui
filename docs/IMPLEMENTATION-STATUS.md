@@ -87,7 +87,8 @@
 - 端到端 render 样例：`examples/agency-window-render` 只用公开 API 验证
   “真实窗口帧捕获 → 宿主 provider → Agency render.snapshot → 同一 base64 帧”；
   CTest `acceptance.agency_render`；
-- 真实宿主：Notepad 注册 `document.new` / `document.save` World 命令并经
+- 真实宿主：奇门注册 `time.shift` / `history.save` World 命令；Notepad 注册
+  `document.new` / `document.save` World 命令并经
   `command` 执行，grant 含 `command`/`time`；Notepad 与 UI preview 均支持
   `--agency SOCKET`，每帧同步 `Ui` 无障碍树
   到 World，并在 UI 线程以 `server_poll(0)` 驱动 Agency；外部 Agent 可观察并
