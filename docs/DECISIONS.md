@@ -354,6 +354,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-311 | 文本 4x 超采样盒式降采样：3x 3×3、4x 2×2 双线性组（覆盖 4×4），2x 单次采样；atlas 边距 2 texel；Notepad 加 --text-oversample | 单次双线性在 4x 只采 2×2，造成锯齿；盒过滤按输出像素覆盖平均；B-306 |
 | B-312 | Notepad 格式→阴影：可拖动浮层面板；字号、超采样、文本阴影开关、预览；内部 Ui::text_area 支持可切换 TextStyle 阴影 | 让字体渲染设置集中并可实时预览阴影；无公开 ABI；B-311 |
 | B-313 | 文本阴影性能：阴影 mask 独立于正文 text_oversample，按目标分辨率栅格/模糊且去掉阴影亚像素相位；面板字号整数吸附 | 4× 正文阴影按高分辨率 CPU 模糊并随每次字号变化重建，4× 面积×半径使主线程卡顿；阴影是低频效果，目标分辨率足够；B-312、B-311 |
+| B-314 | 默认外观过渡：Ui::appearance / appearance_color，pace::steady 175ms + ease::standard，遵循 theme.motion，首次直取目标、重定向续接；阴影开关渐变 alpha/blur/offset | 让渲染状态变化默认自然；不改变控件 ABI；B-312、B-313 |
 
 ## 3. 继承自 Lyren
 

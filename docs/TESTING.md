@@ -1582,3 +1582,4 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 输入法 preedit：`ui.accessibility` 覆盖空 preedit 清空文本区合成几何；Notepad 的 text-input-v3 回调空 preedit 必须传给编辑器。
 - Notepad 阴影面板：格式 → 阴影... 打开可拖动浮层；字号/超采样/文本阴影开关/预览；内部 text_area 阴影只作用于正文；AT-SPI 开关与 4x 文本截图确认。
 - 文本阴影性能：4× 正文 + 编辑器阴影，面板字号逐值变化；阴影 mask 目标分辨率，开关阴影的 CPU 成本接近空阴影；整数字号吸附。
+- 默认外观过渡：`ui.input` 覆盖 `Ui::appearance` 首次直取目标、后者从当前值插值、`theme.motion=0` 立即完成；阴影开关的 alpha/blur/offset 走该路径。

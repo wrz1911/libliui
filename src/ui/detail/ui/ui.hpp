@@ -360,6 +360,16 @@ namespace libliui::ui {
         float anim_zero(Id id, float target, float ms = 160, Bezier curve = ease::standard) {
             return animate(id, target, ms, curve, true);
         }
+        // Default transition for render-state changes. Use this for any custom-painted property (opacity,
+        // shadow strength, scale, colors) instead of hard switching; the first call takes the target, later
+        // target changes interpolate from the current value. theme.motion=0 makes it instant.
+        float appearance(Id id, float target, float ms = pace::steady, Bezier curve = ease::standard) {
+            return anim(id, target, ms, curve);
+        }
+        Color appearance_color(Id id, Color target, float ms = pace::steady, Bezier curve = ease::standard) {
+            return Color{anim(sub_id(id, 0), target.r, ms, curve), anim(sub_id(id, 1), target.g, ms, curve),
+                         anim(sub_id(id, 2), target.b, ms, curve), anim(sub_id(id, 3), target.a, ms, curve)};
+        }
         // Position and velocity stay continuous when retargeted. response_ms reaches 99% of a step; bounce (0..1)
         // overshoots a little.
         double spring_d(Id id, double target, float response_ms = 280, float bounce = 0) {

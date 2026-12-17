@@ -549,10 +549,19 @@ int main(int argc, char **argv) {
             ui.begin(painter, theme, w, h, now_seconds(), input);
             ui.accessibility_window(ui.id("notepad-window"), {0, 0, w, h},
                                     "Notepad");
+            // Appearance changes go through the default transition (the
+            // framework contract): shadow alpha, blur and offset grow/fade
+            // together instead of popping in on a single frame.
+            const float shadow_mix = ui.appearance(
+                ui.id("notepad-shadow-mix"),
+                state.text_shadow ? 1.0f : 0.0f);
+            const float shadow_alpha =
+                (state.dark ? 0.72f : 0.42f) * shadow_mix;
             ui.set_text_area_shadow(
-                state.text_shadow,
-                Color{0.0f, 0.0f, 0.0f, state.dark ? 0.72f : 0.42f}, 0.0f,
-                2.0f, 3.0f);
+                shadow_mix > 0.001f,
+                Color{0.0f, 0.0f, 0.0f, shadow_alpha}, 0.0f,
+                2.0f * shadow_mix,
+                std::max(0.5f, 3.0f * shadow_mix));
             if (!state.initial_focus) {
                 ui.focus_id(ui.id("editor"));
                 state.initial_focus = true;
@@ -571,12 +580,15 @@ int main(int argc, char **argv) {
                                           theme.style(
                                               libliui::ui::type::display,
                                               theme.text);
-                                      if (state.text_shadow) {
+                                      if (shadow_mix > 0.001f) {
                                           about_title.shadow_color =
                                               Color{0.0f, 0.0f, 0.0f,
-                                                    0.45f};
-                                          about_title.shadow_offset_y = 2.0f;
-                                          about_title.shadow_blur = 4.0f;
+                                                    0.45f * shadow_mix};
+                                          about_title.shadow_offset_y =
+                                              2.0f * shadow_mix;
+                                          about_title.shadow_blur =
+                                              std::max(0.5f,
+                                                       4.0f * shadow_mix);
                                       }
                                       modal.painter().text(
                                           inner.x, inner.y + 34.0f,
@@ -975,12 +987,13 @@ int main(int argc, char **argv) {
                         panel.painter().rect(preview, t.surface, 8.0f);
                         TextStyle preview_style =
                             t.style(libliui::ui::type::body, t.text);
-                        if (state.text_shadow) {
+                        if (shadow_mix > 0.001f) {
                             preview_style.shadow_color =
-                                Color{0.0f, 0.0f, 0.0f,
-                                      state.dark ? 0.72f : 0.42f};
-                            preview_style.shadow_offset_y = 2.0f;
-                            preview_style.shadow_blur = 3.0f;
+                                Color{0.0f, 0.0f, 0.0f, shadow_alpha};
+                            preview_style.shadow_offset_y =
+                                2.0f * shadow_mix;
+                            preview_style.shadow_blur =
+                                std::max(0.5f, 3.0f * shadow_mix);
                         }
                         panel.painter().text(
                             preview.x + 12.0f, preview.y + 42.0f,

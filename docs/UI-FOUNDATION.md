@@ -416,8 +416,12 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 3. **输入一致性**：指针、滚轮、键盘、IME、剪贴板事件与布局使用同一套逻辑
    坐标系；scale 变化后无需重写事件路径；双击/多击状态由 Ui 与公共 core
    指针事件按相同阈值派生。
-4. **动画与减弱动效**：保留 spring/cubic-bezier；主题 `motion=0` 让动画
-   立即完成；`core/system_appearance` 读取 XDG portal `reduced-motion`，
+4. **动画与减弱动效**：保留 spring/cubic-bezier；所有自绘元素改变渲染状态
+   （阴影、透明度、颜色、缩放、几何/显隐）时默认走 `Ui::appearance` /
+   `Ui::appearance_color`：`pace::steady`（175ms）+ `ease::standard`，
+   首次调用直接取目标、后续从当前值续接，`theme.motion` 缩放，`motion=0`
+   立即完成；不硬切。阴影开关的透明度/模糊/偏移就是按该路径过渡。
+   `core/system_appearance` 读取 XDG portal `reduced-motion`，
    `AppearanceWatcher` 订阅 SettingChanged，内部预览启动时和运行时都映射到
    主题。
 5. **对比度与状态**：hover/press/focus/disabled 状态在 Paper/Obsidian 两套

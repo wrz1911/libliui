@@ -79,6 +79,41 @@ int main() {
     check(supplied.double_clicked && supplied.click_count == 2,
           "platform-supplied double click is preserved");
 
+    // Default render-state transition: first call takes the target, later
+    // changes interpolate from the current value; reduced motion is instant.
+    Ui transition_ui;
+    const auto appearance_frame = [&](double now, float target) {
+        FrameInput input;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        transition_ui.begin(painter, theme, 400.0f, 300.0f, now, input);
+        const float value = transition_ui.appearance(77, target);
+        transition_ui.end();
+        return value;
+    };
+    const float appearance_initial = appearance_frame(0.0, 0.0f);
+    const float appearance_start = appearance_frame(0.0, 1.0f);
+    const float appearance_mid = appearance_frame(0.0875, 1.0f);
+    const float appearance_end = appearance_frame(0.175, 1.0f);
+    check(near(appearance_initial, 0.0f) && near(appearance_start, 0.0f) &&
+              appearance_mid > 0.0f && appearance_mid < 1.0f &&
+              near(appearance_end, 1.0f),
+          "appearance transitions animate from the current value and settle");
+
+    Ui instant_ui;
+    Theme instant_theme = theme;
+    instant_theme.motion = 0;
+    auto instant_frame = [&](float target) {
+        FrameInput input;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        instant_ui.begin(painter, instant_theme, 400.0f, 300.0f, 0.0, input);
+        (void)instant_ui.appearance(78, 0.0f);
+        const float value = instant_ui.appearance(78, target);
+        instant_ui.end();
+        return value;
+    };
+    check(near(instant_frame(0.0f), 0.0f) && near(instant_frame(1.0f), 1.0f),
+          "reduced motion makes appearance transitions instant");
+
     Ui drag_ui;
     auto drag_frame = [&](double now, float x, float y, bool left_down, bool press, bool release) {
         FrameInput input;

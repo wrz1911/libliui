@@ -1088,6 +1088,10 @@
 - 2026-12-17：新增原生 Notepad Demo（`examples/notepad`）：内部即时 UI 做
   文本编辑/IME/剪贴板，core Canvas 自绘标题与超采样/字影；顶部路径栏
   作为轻量文件打开/保存，无公共 ABI 变化；`libliui_notepad_demo`。
+- 2026-12-17：默认外观过渡规范：内部 Ui 新增 `appearance`/`appearance_color`
+  （默认 pace::steady 175ms + ease::standard，theme.motion 缩放，首次直取目标，
+  重定向从当前值续接，motion=0 立即）；阴影开关的 alpha/blur/offset 已接入，
+  今后自绘元素改变颜色/透明度/缩放/显隐必须走同一路径，不能硬切。
 - 2026-12-17：修复阴影下拖动字号卡顿：阴影 mask 从正文超采样分辨率解耦，
   固定目标分辨率栅格+模糊、去掉阴影亚像素相位；4× 正文仍保留。面板字号
   整数吸附。Debug/4× 粗略测量逐字号阴影开关 CPU 成本一致（约 11ms/次），
