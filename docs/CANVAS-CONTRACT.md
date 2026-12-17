@@ -52,7 +52,9 @@
   actor/numeric 状态），桥按当前 Canvas 变换投影为 `<prefix>:object:*` 节点，
   并通过 `dispatch_action*` 把已声明 action 路由回宿主；对象可直接带
   `libliui_core_text`，同步时自动测量布局、提取 UTF-8 value 并以 text 语义
-  发布；桥不改变绘制语义；
+  发布；对象也可直接带 `libliui_core_layer`（与 text 互斥），同步时自动读取
+  layer state，发布 role=layer、变换后 bounds 与 alpha/blur/blend/flags 的
+  value JSON；桥不改变绘制语义；
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧 `fill_rect*`/`stroke_rect*`/gradient/shimmer/wave/arc/
