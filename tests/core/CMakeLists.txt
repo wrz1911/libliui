@@ -31,6 +31,17 @@ target_compile_options(libliui_core_input_wayland_test PRIVATE
 add_test(NAME core.input_wayland COMMAND libliui_core_input_wayland_test)
 set_tests_properties(core.input_wayland PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_agency_world_test test_agency.cpp)
+target_link_libraries(libliui_agency_world_test PRIVATE libliui_agency_internal)
+target_include_directories(libliui_agency_world_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_agency_world_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.agency_world COMMAND libliui_agency_world_test)
+set_tests_properties(core.agency_world PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_core_window_state_test test_window_state.cpp)
 target_link_libraries(libliui_core_window_state_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_window_state_test PRIVATE

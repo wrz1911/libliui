@@ -4,6 +4,14 @@
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
 > 同一个 **World**，而不是写两套接口。
 
+## 实现状态（2026-12-17）
+
+内部引擎已落地：`src/core/detail/agency/world.{hpp,cpp}` 与
+`protocol.{hpp,cpp}`，测试 `core.agency_world`。它实现了 World/Node/Command/
+Event/Time 的内部模型、JSON-RPC 处理器、Profile 能力差异与事件通知队列；
+**尚未实现**公共 C ABI、Unix socket/stdio transport、真实 Session/Grant 执行、
+AT-SPI 投影以及 render。协议文档仍是 v0 约束，实现会按上述顺序补齐。
+
 ## 1. 目标
 
 LAP 让一个程序从第一天就暴露自己的 **World**：

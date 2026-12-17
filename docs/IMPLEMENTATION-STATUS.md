@@ -9,6 +9,17 @@
 > 参考套件处理，不再是框架定位中心。构建、测试和示例命令也收在本文件，
 > README 只保留入口级信息。
 
+## 新方向实现进度（2026-12-17）
+
+- Agency Core 内部原型已建立：`src/core/detail/agency` 的 World/Node/Command/
+  Event/Time 模型与 JSON-RPC Protocol 处理器，测试 `core.agency_world`；
+- 已实现：节点稳定 ID、快照、命令描述、动作/输入/命令 handler、虚拟时间
+  暂停/步进、Profile 能力差异、订阅事件通知；
+- 仍未实现：公共 C ABI、Unix socket/stdio transport、真正 Session/Grant 执行、
+  AT-SPI 投影、离屏渲染帧；
+- Canvas Core 尚未开始实现；旧 `libliui_core` / `libliui_ui` 仍是当前主构建。
+- 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
+
 ## 定位
 
 `libliui` 是一个原生即时模式 GUI 库，面向需要直接控制窗口、输入、渲染和

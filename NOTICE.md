@@ -54,6 +54,13 @@ Wayland/Vulkan/文本/即时模式 UI 实现：
 可选 `libliui_icons` 模块也复用同一份 nanosvg 头文件做 SVG 栅格化；它不导入
 额外图标资产或 Lyren 应用图标。
 
+## nlohmann_json
+
+内部 Agency Core 的 JSON-RPC 编解码使用系统
+[nlohmann_json](https://github.com/nlohmann/json)（3.12.0），MIT License，
+Copyright (c) 2013-2022 Niels Lohmann。它只作为头文件构建依赖，不修改源码；
+许可证副本见 [`licenses/nlohmann-json-MIT.txt`](licenses/nlohmann-json-MIT.txt)。
+
 ## wlr-layer-shell 协议
 
 `protocols/wlr-layer-shell-unstable-v1.xml` 内嵌的 `<copyright>` 块归
@@ -153,6 +160,7 @@ float32 PCM；libsndfile 保持动态链接，许可证为 LGPL-2.1-or-later，�
 | libfontconfig | `fontconfig` | HPND AND Unicode-DFS-2016 |
 | libvulkan | `vulkan-icd-loader` | Apache-2.0 |
 | libsystemd | `systemd-libs` | LGPL-2.1-or-later、CC0-1.0、GPL-2.0-or-later WITH Linux-syscall-note |
+| nlohmann_json | `nlohmann-json`（仅 Agency Core 协议实现构建依赖） | MIT（见 [`licenses/nlohmann-json-MIT.txt`](licenses/nlohmann-json-MIT.txt)） |
 | libpng | `libpng`（可选 `libliui_image`） | libpng-2.0（见 [`licenses/libpng-2.0.txt`](licenses/libpng-2.0.txt)） |
 | libcurl | `curl`（可选 `libliui_net`） | curl（见 [`licenses/curl.txt`](licenses/curl.txt)） |
 | libsndfile | `libsndfile`（可选 `libliui_media_audio_decode`） | LGPL-2.1-or-later（见 [`licenses/libsndfile-COPYING.txt`](licenses/libsndfile-COPYING.txt)） |

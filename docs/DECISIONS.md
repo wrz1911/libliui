@@ -360,6 +360,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-313 | 文本阴影性能：阴影 mask 独立于正文 text_oversample，按目标分辨率栅格/模糊且去掉阴影亚像素相位；面板字号整数吸附 | 4× 正文阴影按高分辨率 CPU 模糊并随每次字号变化重建，4× 面积×半径使主线程卡顿；阴影是低频效果，目标分辨率足够；B-312、B-311 |
 | B-314 | 默认外观过渡：Ui::appearance / appearance_color，pace::steady 175ms + ease::standard，遵循 theme.motion，首次直取目标、重定向续接；阴影开关渐变 alpha/blur/offset | 让渲染状态变化默认自然；不改变控件 ABI；B-312、B-313 |
 | B-315 | 新方向 Phase 0：重写 README 并把原技术指标迁入 docs/IMPLEMENTATION-STATUS.md；新增 PRINCIPLES / AGENCY-PROTOCOL / CANVAS-CONTRACT v0；docs/README 重排；ARCHITECTURE 标为迁移期 | 先冻结总纲、Agent/无障碍共同协议与 Canvas 模型，再进入内核实现；A-24～A-27 |
+| B-316 | Agency Core 内部原型：World/Node/Command/Event/Time 模型 + JSON-RPC Protocol 处理器；节点改动强制经 set_node 生成事件；Agent/AT Profile 能力差异；nlohmann_json 构建依赖 | 先验证 World 与协议语义，再做公共 C ABI/transport；避免可变节点绕过事件；A-25、B-315 |
 
 ## 3. 继承自 Lyren
 

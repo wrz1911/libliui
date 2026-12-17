@@ -1,0 +1,182 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace libliui::agency {
+
+    // Ordered JSON keeps snapshots stable across runs and easier to diff in tests.
+    using Json = nlohmann::ordered_json;
+
+    struct WorldDesc {
+        std::string app_name = "libliui-app";
+        std::string app_version = "0.1";
+        bool headless = true;
+    };
+
+    struct Node {
+        std::string id;
+        std::string parent;
+        std::string role = "generic";
+        std::string name;
+        std::string description;
+        std::string value;
+        std::array<double, 4> bounds{};
+        bool focused = false;
+        bool disabled = false;
+        bool focusable = false;
+        bool checked = false;
+        bool selected = false;
+        bool has_text = false;
+        bool editable = false;
+        std::uint64_t caret = 0;
+        std::uint64_t anchor = 0;
+        std::vector<std::string> actions;
+        Json extensions = Json::object();
+
+        bool operator==(const Node &) const = default;
+    };
+
+    struct Command {
+        std::string name;
+        std::string description;
+        Json arguments = Json::object();
+        Json example;
+
+        bool operator==(const Command &) const = default;
+    };
+
+    struct Event {
+        std::uint64_t seq = 0;
+        double time_ms = 0.0;
+        std::string type;
+        std::string target;
+        Json changes = Json::object();
+    };
+
+    // Policy handlers are intentionally supplied by the host application. A
+    // handler must mutate World through set_node/emit_event before returning;
+    // the protocol engine never reaches into an application's private state.
+    using ActionHandler = std::function<bool(std::string_view node,
+                                             std::string_view action,
+                                             const Json &args, Json &result,
+                                             std::string &error)>;
+    using CommandHandler = std::function<bool(std::string_view name,
+                                              const Json &args, Json &result,
+                                              std::string &error)>;
+    using InputHandler = std::function<bool(const Json &event,
+                                            std::string &error)>;
+
+    // Internal Agency Core v0. The public C ABI and transports (stdio/Unix
+    // socket) wrap this model in later steps; keeping the semantic object free
+    // of transport concerns lets screen, AT and Agent all project the same
+    // truth.
+    class World {
+    public:
+        explicit World(WorldDesc desc = {});
+
+        const std::string &app_name() const {
+            return app_name_;
+        }
+        const std::string &app_version() const {
+            return app_version_;
+        }
+        bool headless() const {
+            return headless_;
+        }
+
+        std::uint64_t seq() const {
+            return seq_;
+        }
+        double time_ms() const {
+            return time_ms_;
+        }
+        bool paused() const {
+            return paused_;
+        }
+        double rate() const {
+            return rate_;
+        }
+
+        // Stable semantic node updates. A change increments seq and appends a
+        // node.added / node.changed / node.removed event; no-op replacements do
+        // not create phantom events.
+        bool set_node(Node node);
+        bool remove_node(std::string_view id);
+        // Read-only by construction: every mutation goes through set_node so
+        // the event sequence and all projections stay coherent.
+        const Node *node(std::string_view id) const;
+
+        bool add_command(Command command);
+        const Command *command(std::string_view name) const;
+        const std::vector<Command> &commands() const {
+            return commands_;
+        }
+        const std::vector<Event> &events() const {
+            return events_;
+        }
+
+        // Hosts can publish events that are not node snapshots (commands,
+        // input, application-specific notices).
+        std::uint64_t emit_event(std::string_view type,
+                                 std::string_view target, Json changes = {});
+
+        bool invoke_action(std::string_view node, std::string_view action,
+                           const Json &args, Json &result, std::string &error);
+        bool invoke_command(std::string_view name, const Json &args,
+                            Json &result, std::string &error);
+        bool inject_input(const Json &event, std::string &error);
+
+        void set_action_handler(ActionHandler handler) {
+            action_handler_ = std::move(handler);
+        }
+        void set_command_handler(CommandHandler handler) {
+            command_handler_ = std::move(handler);
+        }
+        void set_input_handler(InputHandler handler) {
+            input_handler_ = std::move(handler);
+        }
+
+        // Time control. live worlds advance via advance(); headless worlds are
+        // typically paused and advanced by step().
+        void pause() {
+            paused_ = true;
+        }
+        void resume() {
+            paused_ = false;
+        }
+        void set_rate(double rate);
+        void advance(double elapsed_ms);
+        void step(double ms);
+
+        Json snapshot() const;
+        Json describe() const;
+
+    private:
+        Json node_json(const Node &node) const;
+        Json children_json(std::string_view id) const;
+        Json command_json(const Command &command) const;
+
+        std::string app_name_;
+        std::string app_version_;
+        bool headless_ = true;
+        std::uint64_t seq_ = 0;
+        double time_ms_ = 0.0;
+        bool paused_ = true;
+        double rate_ = 1.0;
+        std::vector<Node> nodes_;
+        std::vector<Command> commands_;
+        std::vector<Event> events_;
+
+        ActionHandler action_handler_;
+        CommandHandler command_handler_;
+        InputHandler input_handler_;
+    };
+
+} // namespace libliui::agency

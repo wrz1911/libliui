@@ -1,0 +1,273 @@
+#include "agency/world.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <utility>
+
+namespace libliui::agency {
+
+    World::World(WorldDesc desc)
+    : app_name_(std::move(desc.app_name)),
+      app_version_(std::move(desc.app_version)),
+      headless_(desc.headless),
+      paused_(desc.headless) {}
+
+    Json World::node_json(const Node &node) const {
+        Json out = Json::object();
+        out["id"] = node.id;
+        if (!node.parent.empty()) {
+            out["parent"] = node.parent;
+        }
+        out["role"] = node.role;
+        out["name"] = node.name;
+        out["description"] = node.description;
+        out["value"] = node.value;
+        out["bounds"] = Json::array({node.bounds[0], node.bounds[1],
+                                     node.bounds[2], node.bounds[3]});
+        out["state"] = Json{{"focused", node.focused},
+                            {"disabled", node.disabled},
+                            {"focusable", node.focusable},
+                            {"checked", node.checked},
+                            {"selected", node.selected}};
+        out["actions"] = node.actions;
+        if (node.has_text) {
+            out["text"] = Json{{"caret", node.caret},
+                               {"anchor", node.anchor},
+                               {"editable", node.editable}};
+        }
+        out["extensions"] = node.extensions;
+        return out;
+    }
+
+    Json World::children_json(std::string_view id) const {
+        Json out = Json::array();
+        for (const Node &node : nodes_) {
+            if (node.parent == id) {
+                out.push_back(node.id);
+            }
+        }
+        return out;
+    }
+
+    Json World::command_json(const Command &command) const {
+        Json out = Json::object();
+        out["name"] = command.name;
+        out["description"] = command.description;
+        out["arguments"] = command.arguments;
+        if (!command.example.is_null()) {
+            out["example"] = command.example;
+        }
+        return out;
+    }
+
+    bool World::set_node(Node node) {
+        if (node.id.empty()) {
+            return false;
+        }
+        auto it = std::ranges::find_if(
+            nodes_, [&](const Node &existing) { return existing.id == node.id; });
+        if (it == nodes_.end()) {
+            nodes_.push_back(std::move(node));
+            emit_event("node.added", nodes_.back().id,
+                       {{"node", node_json(nodes_.back())}});
+            return true;
+        }
+        if (*it == node) {
+            return false;
+        }
+        *it = std::move(node);
+        emit_event("node.changed", it->id, {{"node", node_json(*it)}});
+        return true;
+    }
+
+    bool World::remove_node(std::string_view id) {
+        auto it = std::ranges::find_if(
+            nodes_, [&](const Node &existing) { return existing.id == id; });
+        if (it == nodes_.end()) {
+            return false;
+        }
+        const std::string removed_id = it->id;
+        nodes_.erase(it);
+        emit_event("node.removed", removed_id);
+        return true;
+    }
+
+    const Node *World::node(std::string_view id) const {
+        const auto it = std::ranges::find_if(
+            nodes_, [&](const Node &existing) { return existing.id == id; });
+        return it == nodes_.end() ? nullptr : &*it;
+    }
+
+    bool World::add_command(Command command) {
+        if (command.name.empty()) {
+            return false;
+        }
+        auto it = std::ranges::find_if(
+            commands_, [&](const Command &existing) {
+                return existing.name == command.name;
+            });
+        if (it == commands_.end()) {
+            commands_.push_back(command);
+            emit_event("command.added", command.name,
+                       {{"command", command_json(command)}});
+            return true;
+        }
+        if (*it == command) {
+            return false;
+        }
+        *it = std::move(command);
+        emit_event("command.changed", it->name,
+                   {{"command", command_json(*it)}});
+        return true;
+    }
+
+    const Command *World::command(std::string_view name) const {
+        const auto it = std::ranges::find_if(
+            commands_, [&](const Command &existing) {
+                return existing.name == name;
+            });
+        return it == commands_.end() ? nullptr : &*it;
+    }
+
+    std::uint64_t World::emit_event(std::string_view type,
+                                    std::string_view target, Json changes) {
+        Event event;
+        event.seq = ++seq_;
+        event.time_ms = time_ms_;
+        event.type = std::string(type);
+        event.target = std::string(target);
+        event.changes = std::move(changes);
+        events_.push_back(std::move(event));
+        return seq_;
+    }
+
+    bool World::invoke_action(std::string_view node_id,
+                              std::string_view action, const Json &args,
+                              Json &result, std::string &error) {
+        const Node *target_node = node(node_id);
+        if (target_node == nullptr) {
+            error = "unknown node: " + std::string(node_id);
+            return false;
+        }
+        if (std::ranges::find(target_node->actions, action) ==
+            target_node->actions.end()) {
+            error = "unsupported action: " + std::string(action);
+            return false;
+        }
+        if (!action_handler_) {
+            error = "no action handler";
+            return false;
+        }
+        if (!action_handler_(node_id, action, args, result, error)) {
+            if (error.empty()) {
+                error = "action failed";
+            }
+            return false;
+        }
+        return true;
+    }
+
+    bool World::invoke_command(std::string_view name, const Json &args,
+                               Json &result, std::string &error) {
+        if (command(name) == nullptr) {
+            error = "unknown command: " + std::string(name);
+            return false;
+        }
+        if (!command_handler_) {
+            error = "no command handler";
+            return false;
+        }
+        if (!command_handler_(name, args, result, error)) {
+            if (error.empty()) {
+                error = "command failed";
+            }
+            return false;
+        }
+        return true;
+    }
+
+    bool World::inject_input(const Json &event, std::string &error) {
+        if (!input_handler_) {
+            error = "no input handler";
+            return false;
+        }
+        if (!input_handler_(event, error)) {
+            if (error.empty()) {
+                error = "input rejected";
+            }
+            return false;
+        }
+        return true;
+    }
+
+    void World::set_rate(double rate) {
+        rate_ = std::max(0.0, rate);
+    }
+
+    void World::advance(double elapsed_ms) {
+        if (!paused_ && elapsed_ms > 0.0) {
+            time_ms_ += elapsed_ms * rate_;
+        }
+    }
+
+    void World::step(double ms) {
+        if (ms > 0.0) {
+            time_ms_ += ms * rate_;
+        }
+    }
+
+    Json World::snapshot() const {
+        Json nodes = Json::array();
+        std::string window;
+        std::string focus;
+        for (const Node &node : nodes_) {
+            if (window.empty() && node.parent.empty()) {
+                window = node.id;
+            }
+            if (focus.empty() && node.focused) {
+                focus = node.id;
+            }
+            Json out = node_json(node);
+            out["children"] = children_json(node.id);
+            nodes.push_back(std::move(out));
+        }
+        Json out = Json::object();
+        out["seq"] = seq_;
+        out["time"] = time_ms_;
+        out["mode"] = headless_ ? "headless" : "live";
+        if (!window.empty()) {
+            out["window"] = window;
+        }
+        if (!focus.empty()) {
+            out["focus"] = focus;
+        }
+        out["nodes"] = std::move(nodes);
+        Json command_list = Json::array();
+        for (const Command &command : commands_) {
+            command_list.push_back(command_json(command));
+        }
+        out["commands"] = std::move(command_list);
+        return out;
+    }
+
+    Json World::describe() const {
+        std::set<std::string> roles;
+        for (const Node &node : nodes_) {
+            roles.insert(node.role);
+        }
+        Json role_list = Json::array();
+        for (const std::string &role : roles) {
+            role_list.push_back(role);
+        }
+        Json command_list = Json::array();
+        for (const Command &command : commands_) {
+            command_list.push_back(command_json(command));
+        }
+        return Json{{"app", Json{{"name", app_name_}, {"version", app_version_}}},
+                    {"mode", headless_ ? "headless" : "live"},
+                    {"roles", std::move(role_list)},
+                    {"commands", std::move(command_list)}};
+    }
+
+} // namespace libliui::agency

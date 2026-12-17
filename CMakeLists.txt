@@ -92,6 +92,7 @@ find_package(PkgConfig REQUIRED)
 find_package(ICU REQUIRED COMPONENTS uc i18n)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd>=262)
 find_package(Threads REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 find_program(LIBLIUI_LLD ld.lld REQUIRED)
 add_link_options(-fuse-ld=lld)
 
@@ -315,6 +316,20 @@ add_wayland_protocols(libliui_core_internal_objects
     ${WP_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
 add_shaders(libliui_core_internal_objects shaders/ui.vert shaders/ui.frag)
+
+# Internal Agency Core prototype. Public C ABI and transports wrap this model
+# once the World/Protocol semantics settle.
+add_library(libliui_agency_internal STATIC
+    src/core/detail/agency/world.cpp
+    src/core/detail/agency/protocol.cpp)
+set_target_properties(libliui_agency_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(libliui_agency_internal PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+target_compile_features(libliui_agency_internal PUBLIC cxx_std_26)
+target_compile_options(libliui_agency_internal PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-keyword-macro)
+target_link_libraries(libliui_agency_internal PUBLIC nlohmann_json::nlohmann_json)
 
 # Internal static archive used by the shared core and by the in-tree UI layer.
 add_library(libliui_core_internal STATIC
@@ -1591,7 +1606,6 @@ endif()
 
 if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
     find_package(qimen CONFIG REQUIRED)
-    find_package(nlohmann_json CONFIG REQUIRED)
     add_executable(libliui_qimen_native_slice
         examples/qimen/main.cpp
         examples/qimen/storage.cpp)

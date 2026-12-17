@@ -1,0 +1,351 @@
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+#include "agency/protocol.hpp"
+#include "agency/world.hpp"
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+bool near(double a, double b, double eps = 0.0001) {
+    return std::abs(a - b) <= eps;
+}
+
+const libliui::agency::Json *find_node(const libliui::agency::Json &snapshot,
+                                       std::string_view id) {
+    if (!snapshot.contains("nodes") || !snapshot["nodes"].is_array()) {
+        return nullptr;
+    }
+    for (const auto &node : snapshot["nodes"]) {
+        if (node.value("id", std::string()) == id) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+int main() {
+    using namespace libliui::agency;
+
+    World world(WorldDesc{.app_name = "agency-demo",
+                          .app_version = "0.1",
+                          .headless = true});
+
+    Node root;
+    root.id = "root";
+    root.role = "window";
+    root.name = "Agency Demo";
+    root.actions = {"focus"};
+    root.focusable = true;
+    check(world.set_node(root), "root node is added");
+
+    Node editor;
+    editor.id = "editor";
+    editor.parent = "root";
+    editor.role = "text_area";
+    editor.name = "Editor";
+    editor.description = "Document text";
+    editor.value = "hello";
+    editor.bounds = {12.0, 34.0, 840.0, 620.0};
+    editor.has_text = true;
+    editor.editable = true;
+    editor.caret = 5;
+    editor.anchor = 5;
+    editor.focusable = true;
+    editor.actions = {"focus", "set_text", "set_text_selection"};
+    check(world.set_node(editor), "editor node is added");
+    check(!world.set_node(editor), "an identical node update is a no-op");
+
+    Command save;
+    save.name = "save";
+    save.description = "Save the document";
+    save.arguments = Json{{"type", "object"},
+                          {"properties",
+                           Json{{"path", Json{{"type", "string"}}}}}};
+    save.example = Json{{"path", "notes.txt"}};
+    check(world.add_command(save), "save command is registered");
+    check(!world.add_command(save), "identical command is a no-op");
+
+    world.set_action_handler([&](std::string_view node_id,
+                                 std::string_view action, const Json &args,
+                                 Json &result, std::string &error) -> bool {
+        const Node *current = world.node(node_id);
+        if (current == nullptr) {
+            error = "missing node";
+            return false;
+        }
+        Node target = *current;
+        if (action == "focus") {
+            target.focused = true;
+            world.set_node(target);
+            result["focused"] = true;
+            return true;
+        }
+        if (action == "set_text") {
+            target.value = args.value("value", std::string());
+            target.caret = target.anchor = target.value.size();
+            world.set_node(target);
+            result["length"] = target.value.size();
+            return true;
+        }
+        if (action == "set_text_selection") {
+            target.caret = args.value("caret", std::uint64_t{0});
+            target.anchor = args.value("anchor", std::uint64_t{0});
+            world.set_node(target);
+            result["caret"] = target.caret;
+            return true;
+        }
+        error = "unsupported";
+        return false;
+    });
+    world.set_command_handler([&](std::string_view name, const Json &args,
+                                  Json &result, std::string &error) -> bool {
+        if (name != "save") {
+            error = "unknown";
+            return false;
+        }
+        const std::string path = args.value("path", std::string("notes.txt"));
+        world.emit_event("command.finished", "save", Json{{"path", path}});
+        result["saved"] = path;
+        return true;
+    });
+    world.set_input_handler([&](const Json &event, std::string &) -> bool {
+        world.emit_event("input", "editor", event);
+        return true;
+    });
+
+    Protocol protocol(world);
+
+    Json hello = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 1},
+        {"method", "session.hello"},
+        {"params", Json{{"protocol", "libliui-agency/0.1"},
+                        {"profile", "agent"}}},
+    });
+    check(hello.contains("result") &&
+              hello["result"].value("profile", std::string()) == "agent" &&
+              hello["result"].value("mode", std::string()) == "headless" &&
+              hello["result"].contains("capabilities") &&
+              hello["result"]["capabilities"].is_array(),
+          "session.hello returns profile, mode and capabilities");
+    check(hello["result"].contains("app") &&
+              hello["result"]["app"].value("name", std::string()) ==
+                  "agency-demo",
+          "session.hello reports app identity");
+
+    Json describe = protocol.handle(
+        Json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "describe"}});
+    check(describe.contains("result") &&
+              describe["result"].contains("methods") &&
+              describe["result"]["methods"].is_array() &&
+              describe["result"].contains("commands") &&
+              describe["result"]["commands"].size() == 1,
+          "describe exposes methods and command manifest");
+    check(describe["result"].contains("roles") &&
+              describe["result"]["roles"].is_array(),
+          "describe exposes node roles");
+
+    Json snapshot = protocol.handle(
+        Json{{"jsonrpc", "2.0"}, {"id", 3}, {"method", "observe.snapshot"}});
+    const Json *snapshot_editor =
+        find_node(snapshot["result"], editor.id);
+    check(snapshot_editor != nullptr &&
+              snapshot_editor->value("value", std::string()) == "hello" &&
+              snapshot_editor->contains("children") &&
+              snapshot_editor->value("name", std::string()) == "Editor",
+          "snapshot returns stable node semantics and children");
+    const Json *snapshot_root = find_node(snapshot["result"], root.id);
+    check(snapshot_root != nullptr && snapshot_root->contains("children") &&
+              snapshot_root->value("role", std::string()) == "window",
+          "snapshot keeps the root and its child list");
+    check(snapshot["result"].value("window", std::string()) == "root",
+          "snapshot names the root window");
+
+    Json subscribe = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 4},
+        {"method", "observe.subscribe"},
+    });
+    check(subscribe.contains("result") &&
+              subscribe["result"].value("subscribed", false),
+          "observe.subscribe acknowledges the subscription");
+
+    Json focus = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 5},
+        {"method", "act"},
+        {"params", Json{{"node", "editor"}, {"action", "focus"}}},
+    });
+    check(focus.contains("result") &&
+              focus["result"]["result"].value("focused", false),
+          "act invokes a semantic action through the host");
+    Json focused_snapshot = protocol.handle(
+        Json{{"jsonrpc", "2.0"}, {"id", 6}, {"method", "observe.snapshot"}});
+    const Json *focused_editor =
+        find_node(focused_snapshot["result"], editor.id);
+    check(focused_editor != nullptr &&
+              focused_editor->contains("state") &&
+              (*focused_editor)["state"].value("focused", false) &&
+              focused_snapshot["result"].value("focus", std::string()) ==
+                  "editor",
+          "semantic action updates the same World snapshot");
+
+    auto notifications = protocol.take_notifications();
+    bool saw_node_changed = false;
+    for (const Json &notification : notifications) {
+        if (notification.value("method", std::string()) == "observe.event" &&
+            notification["params"].value("type", std::string()) ==
+                "node.changed") {
+            saw_node_changed = true;
+        }
+    }
+    check(saw_node_changed,
+          "observe.subscribe delivers a node change notification");
+
+    Json save_result = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 7},
+        {"method", "command"},
+        {"params", Json{{"name", "save"},
+                        {"args", Json{{"path", "notes.txt"}}}}},
+    });
+    check(save_result.contains("result") &&
+              save_result["result"]["result"].value("saved", std::string()) ==
+                  "notes.txt",
+          "command invokes an application verb");
+    auto save_notifications = protocol.take_notifications();
+    bool saw_command_finished = false;
+    for (const Json &notification : save_notifications) {
+        if (notification.value("method", std::string()) == "observe.event" &&
+            notification["params"].value("type", std::string()) ==
+                "command.finished") {
+            saw_command_finished = true;
+        }
+    }
+    check(saw_command_finished,
+          "application events are delivered as protocol notifications");
+
+    Json input = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 8},
+        {"method", "input.inject"},
+        {"params", Json{{"event", Json{{"type", "key"},
+                                       {"key", "Return"},
+                                       {"pressed", true}}}}},
+    });
+    check(input.contains("result") &&
+              input["result"].value("accepted", false),
+          "input.inject accepts native input events");
+    auto input_notifications = protocol.take_notifications();
+    bool saw_input = false;
+    for (const Json &notification : input_notifications) {
+        if (notification.value("method", std::string()) == "observe.event" &&
+            notification["params"].value("type", std::string()) == "input") {
+            saw_input = true;
+        }
+    }
+    check(saw_input, "input is observable through the same World");
+
+    Json pause = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 9},
+        {"method", "time.control"},
+        {"params", Json{{"action", "pause"}}},
+    });
+    check(pause.contains("result") &&
+              pause["result"].value("paused", false),
+          "time.control pauses the World");
+    Json step = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 10},
+        {"method", "time.control"},
+        {"params", Json{{"action", "step"}, {"ms", 16.0}}},
+    });
+    check(step.contains("result") &&
+              near(step["result"].value("time", 0.0), 16.0),
+          "time.control steps the virtual clock");
+    world.resume();
+    world.advance(4.0);
+    check(near(world.time_ms(), 20.0),
+          "a live World advances by elapsed time while resumed");
+
+    Json unknown = protocol.handle(
+        Json{{"jsonrpc", "2.0"}, {"id", 11}, {"method", "nope"}});
+    check(unknown.contains("error") &&
+              unknown["error"].value("code", 0) == -32601,
+          "unknown protocol methods produce a JSON-RPC error");
+    Json bad_action = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 12},
+        {"method", "act"},
+        {"params", Json{{"node", "editor"}, {"action", "explode"}}},
+    });
+    check(bad_action.contains("error") &&
+              bad_action["error"].value("code", 0) == -32001,
+          "unsupported semantic actions produce an action error");
+    Json bad_profile = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 13},
+        {"method", "session.hello"},
+        {"params", Json{{"protocol", "libliui-agency/0.1"},
+                        {"profile", "robot"}}},
+    });
+    check(bad_profile.contains("error") &&
+              bad_profile["error"].value("code", 0) == -32602,
+          "unknown profiles are rejected");
+    Protocol at_protocol(world, "s-at");
+    Json at_hello = at_protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 20},
+        {"method", "session.hello"},
+        {"params", Json{{"protocol", "libliui-agency/0.1"},
+                        {"profile", "at"}}},
+    });
+    bool at_has_input = false;
+    if (at_hello.contains("result") &&
+        at_hello["result"].contains("capabilities")) {
+        for (const Json &capability : at_hello["result"]["capabilities"]) {
+            if (capability == "input") {
+                at_has_input = true;
+            }
+        }
+    }
+    check(!at_has_input, "AT profile does not grant raw input");
+    Json at_input = at_protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 21},
+        {"method", "input.inject"},
+        {"params", Json{{"event", Json{{"type", "key"}}}}},
+    });
+    check(at_input.contains("error") &&
+              at_input["error"].value("code", 0) == -32001,
+          "AT profile cannot use raw input injection");
+
+    Json bad_render = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 14},
+        {"method", "render.snapshot"},
+    });
+    check(bad_render.contains("error") &&
+              bad_render["error"].value("code", 0) == -32000,
+          "render.snapshot reports an unattached renderer");
+
+    if (failures != 0) {
+        return 1;
+    }
+    std::printf("Agency World/Protocol test passed\n");
+    return 0;
+}

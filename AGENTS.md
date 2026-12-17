@@ -2584,6 +2584,21 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Agency Core Round 1
+
+- 新增内部 `libliui_agency_internal` 目标与 `src/core/detail/agency/`：
+  `World`（节点/命令/事件/时间/稳定 seq/只读节点视图 + `set_node` 唯一写入口）
+  与 `Protocol`（JSON-RPC 2.0 handler，session.hello/describe/observe/act/input/
+  command/time/render/session）。Agent Profile 才有 raw input/command/time/render；
+  AT Profile 只有 observe/act。
+- 新测试 `core.agency_world`（`tests/core/test_agency.cpp）覆盖节点稳定 ID/快照、
+  命令、动作、输入、事件通知、虚拟时间、Profile 限制与错误码。
+- 当前只是内部引擎：公共 C ABI、Unix socket/stdio transport、真正 Session/Grant、
+  AT-SPI 投影、render 均未做；Canvas Core 尚未开始。Agency 内部模型使用系统
+  nlohmann_json（许可证已登记）。
+- 下一步：Agency Core 公共 C ABI + stdio transport，随后 UDS/headless host，
+  再不先碰 Notepad。
+
 ## 2026-12-17 新总纲与 README 迁移
 
 - 用户确认新方向：不预设控件；Canvas 可扩展绘图最大化；Agent 友好与无障碍
