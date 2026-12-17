@@ -23,7 +23,7 @@
 
 #include "libliui/core/application.hpp"
 #include "libliui/agency/agency.h"
-#include "libliui/agency/atspi.h"
+#include "libliui/agency_host/host.h"
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui_agency/projection.h"
@@ -1687,27 +1687,17 @@ void activate_a11y_value(AppState &state, std::uint64_t id,
 }
 
 struct QimenAgencyRuntime {
-    libliui_agency_world *world = nullptr;
+    libliui_agency_host *host = nullptr;
     libliui_ui_agency *bridge = nullptr;
-    libliui_agency_server *server = nullptr;
-    libliui_agency_atspi *atspi = nullptr;
     AppState *state = nullptr;
     std::optional<libliui::core::Window> *window = nullptr;
-    std::chrono::steady_clock::time_point last_tick{};
 
     ~QimenAgencyRuntime() {
-        if (server != nullptr) {
-            libliui_agency_server_destroy(server);
-        }
-        if (atspi != nullptr) {
-            libliui_agency_atspi_stop(atspi);
-            libliui_agency_atspi_destroy(atspi);
-        }
         if (bridge != nullptr) {
             libliui_ui_agency_destroy(bridge);
         }
-        if (world != nullptr) {
-            libliui_agency_world_destroy(world);
+        if (host != nullptr) {
+            libliui_agency_host_destroy(host);
         }
     }
 };
@@ -2037,27 +2027,10 @@ struct QimenAgencyPump {
 
     static void LIBLIUI_CALL poll_task(void *userdata) {
         auto *runtime = static_cast<QimenAgencyRuntime *>(userdata);
-        if (runtime == nullptr) {
+        if (runtime == nullptr || runtime->host == nullptr) {
             return;
         }
-        if (runtime->world != nullptr) {
-            const auto now = std::chrono::steady_clock::now();
-            if (runtime->last_tick.time_since_epoch().count() != 0) {
-                const double elapsed =
-                    std::chrono::duration_cast<
-                        std::chrono::duration<double, std::milli>>(
-                        now - runtime->last_tick)
-                        .count();
-                (void)libliui_agency_world_advance(runtime->world, elapsed);
-            }
-            runtime->last_tick = now;
-        }
-        if (runtime->server != nullptr) {
-            (void)libliui_agency_server_poll(runtime->server, 0);
-        }
-        if (runtime->atspi != nullptr) {
-            libliui_agency_atspi_process(runtime->atspi);
-        }
+        (void)libliui_agency_host_tick(runtime->host);
     }
 
     void start(libliui::core::Application &application,
@@ -4910,9 +4883,6 @@ int main(int argc, char **argv) {
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);
                 update_window_title(state, window);
                 publish_a11y(state, agency ? agency->bridge : nullptr);
-                if (agency != nullptr && agency->atspi != nullptr) {
-                    (void)libliui_agency_atspi_sync(agency->atspi);
-                }
             },
         .close = {},
         .pointer =
@@ -5503,93 +5473,85 @@ int main(int argc, char **argv) {
         auto runtime = std::make_unique<QimenAgencyRuntime>();
         runtime->state = &state;
         runtime->window = &window;
-        libliui_agency_world_desc world_desc{};
-        world_desc.struct_size =
-            static_cast<std::uint32_t>(sizeof(world_desc));
-        world_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
-        world_desc.app_name = "libliui Qimen";
-        world_desc.app_version = "0.1";
-        libliui_agency_world_create(&world_desc, &runtime->world);
-        if (runtime->world != nullptr) {
-            libliui_ui_agency_desc bridge_desc{};
-            bridge_desc.struct_size =
-                static_cast<std::uint32_t>(sizeof(bridge_desc));
-            bridge_desc.id_prefix = "qimen";
-            bridge_desc.flags =
-                LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS |
-                LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL;
-            bridge_desc.focus_filter = qimen_focus_filter;
-            libliui_ui_agency_create(runtime->world, &bridge_desc,
-                                     &runtime->bridge);
+
+        libliui_agency_grant grant{};
+        grant.struct_size = static_cast<std::uint32_t>(sizeof(grant));
+        grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+        grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                             LIBLIUI_AGENCY_CAPABILITY_ACT |
+                             LIBLIUI_AGENCY_CAPABILITY_INPUT |
+                             LIBLIUI_AGENCY_CAPABILITY_COMMAND |
+                             LIBLIUI_AGENCY_CAPABILITY_TIME;
+        libliui_agency_server_desc server_desc{};
+        if (agency_socket) {
+            server_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(server_desc));
+            server_desc.socket_path = agency_socket->c_str();
+            server_desc.grant = &grant;
+            server_desc.max_clients = 4;
         }
-        if (runtime->world != nullptr && runtime->bridge != nullptr) {
-            static constexpr const char *kTimeShiftArgs =
-                "{\"type\":\"object\",\"required\":[\"hours\"]}";
-            const libliui_agency_command_desc time_shift_command{
-                .struct_size = sizeof(libliui_agency_command_desc),
-                .name = "time.shift",
-                .description = "Shift the chart time by whole hours",
-                .arguments_json = kTimeShiftArgs,
-                .example_json = "{\"hours\":1}"};
-            const libliui_agency_command_desc history_save_command{
-                .struct_size = sizeof(libliui_agency_command_desc),
-                .name = "history.save",
-                .description = "Save the current chart into history",
-                .arguments_json = "{}",
-                .example_json = "{}"};
-            (void)libliui_agency_world_add_command(
-                runtime->world, &time_shift_command);
-            (void)libliui_agency_world_add_command(
-                runtime->world, &history_save_command);
-            std::uint64_t command_route_token = 0;
-            (void)libliui_agency_world_add_command_result_handler(
-                runtime->world, qimen_command_result, runtime.get(),
-                &command_route_token);
-            (void)libliui_agency_world_set_action_handler(
-                runtime->world, qimen_agency_world_action, runtime.get());
-            (void)libliui_agency_world_set_input_handler(
-                runtime->world, qimen_input, runtime.get());
-            libliui_agency_atspi_desc atspi_desc{};
-            atspi_desc.struct_size =
-                static_cast<std::uint32_t>(sizeof(atspi_desc));
-            atspi_desc.application_name = "libliui qimen";
-            if (libliui_agency_atspi_create(runtime->world, &atspi_desc,
-                                            &runtime->atspi) !=
-                    LIBLIUI_RESULT_OK ||
-                runtime->atspi == nullptr ||
-                libliui_agency_atspi_start(runtime->atspi) !=
-                    LIBLIUI_RESULT_OK) {
-                std::fprintf(stderr, "atspi unavailable: libliui qimen\n");
-                if (runtime->atspi != nullptr) {
-                    libliui_agency_atspi_destroy(runtime->atspi);
-                    runtime->atspi = nullptr;
-                }
+
+        libliui_agency_host_desc host_desc{};
+        host_desc.struct_size =
+            static_cast<std::uint32_t>(sizeof(host_desc));
+        host_desc.app_name = "libliui Qimen";
+        host_desc.app_version = "0.1";
+        host_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
+        host_desc.server = agency_socket ? &server_desc : nullptr;
+        host_desc.atspi_application_name = "libliui qimen";
+        if (libliui_agency_host_create(&host_desc, &runtime->host) ==
+                LIBLIUI_RESULT_OK &&
+            runtime->host != nullptr) {
+            libliui_agency_world *world =
+                libliui_agency_host_world(runtime->host);
+            if (world != nullptr) {
+                libliui_ui_agency_desc bridge_desc{};
+                bridge_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(bridge_desc));
+                bridge_desc.id_prefix = "qimen";
+                bridge_desc.flags =
+                    LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS |
+                    LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL;
+                bridge_desc.focus_filter = qimen_focus_filter;
+                libliui_ui_agency_create(world, &bridge_desc,
+                                         &runtime->bridge);
             }
-            if (agency_socket) {
-                libliui_agency_grant grant{};
-                grant.struct_size =
-                    static_cast<std::uint32_t>(sizeof(grant));
-                grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
-                grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                                     LIBLIUI_AGENCY_CAPABILITY_ACT |
-                                     LIBLIUI_AGENCY_CAPABILITY_INPUT |
-                                     LIBLIUI_AGENCY_CAPABILITY_COMMAND |
-                                     LIBLIUI_AGENCY_CAPABILITY_TIME;
-                libliui_agency_server_desc server_desc{};
-                server_desc.struct_size =
-                    static_cast<std::uint32_t>(sizeof(server_desc));
-                server_desc.socket_path = agency_socket->c_str();
-                server_desc.grant = &grant;
-                server_desc.max_clients = 4;
-                if (libliui_agency_server_create(runtime->world, &server_desc,
-                                                 &runtime->server) !=
-                        LIBLIUI_RESULT_OK ||
-                    runtime->server == nullptr) {
+            if (world != nullptr && runtime->bridge != nullptr) {
+                static constexpr const char *kTimeShiftArgs =
+                    "{\"type\":\"object\",\"required\":[\"hours\"]}";
+                const libliui_agency_command_desc time_shift_command{
+                    .struct_size = sizeof(libliui_agency_command_desc),
+                    .name = "time.shift",
+                    .description = "Shift the chart time by whole hours",
+                    .arguments_json = kTimeShiftArgs,
+                    .example_json = "{\"hours\":1}"};
+                const libliui_agency_command_desc history_save_command{
+                    .struct_size = sizeof(libliui_agency_command_desc),
+                    .name = "history.save",
+                    .description = "Save the current chart into history",
+                    .arguments_json = "{}",
+                    .example_json = "{}"};
+                (void)libliui_agency_world_add_command(
+                    world, &time_shift_command);
+                (void)libliui_agency_world_add_command(
+                    world, &history_save_command);
+                std::uint64_t command_route_token = 0;
+                (void)libliui_agency_world_add_command_result_handler(
+                    world, qimen_command_result, runtime.get(),
+                    &command_route_token);
+                (void)libliui_agency_world_set_action_handler(
+                    world, qimen_agency_world_action, runtime.get());
+                (void)libliui_agency_world_set_input_handler(
+                    world, qimen_input, runtime.get());
+                if (!libliui_agency_host_atspi_available(runtime->host)) {
+                    std::fprintf(stderr,
+                                 "atspi unavailable: libliui qimen\n");
+                }
+                if (agency_socket &&
+                    !libliui_agency_host_has_server(runtime->host)) {
                     std::fprintf(stderr, "qimen agency unavailable: %s\n",
                                  agency_socket->c_str());
                 }
-            }
-            if (runtime->server != nullptr || runtime->atspi != nullptr) {
                 agency = std::move(runtime);
                 agency_pump.emplace();
                 agency_pump->start(*application, agency.get());
@@ -5600,7 +5562,7 @@ int main(int argc, char **argv) {
     }
 
     if (agency) {
-        frame_world = agency->world;
+        frame_world = libliui_agency_host_world(agency->host);
     }
     FramePump pump;
     state.pump = &pump;

@@ -76,9 +76,8 @@ Agent 场景；它也可以独立于具体窗口或渲染后端运行。
 - 不拥有 UI/Canvas 状态，不安装 action/command/input handler，也不替代各投影
   模块的同步与回写语义。
 
-Notepad 与 UI preview 使用它作为组合根；Qimen 与 Canvas acceptance 目前仍自行
-创建 World、server/AT-SPI 与 tick。应用仍然注册自己的语义 handler，并负责从
-UI/Canvas 状态到投影的同步。
+Notepad、UI preview、Qimen 与 Canvas acceptance 均使用它作为组合根。应用仍然
+注册自己的语义 handler，并负责从 UI/Canvas 状态到投影的同步。
 
 ## 3. 公共接口与内部实现
 

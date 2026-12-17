@@ -1758,8 +1758,8 @@ target_link_libraries(libliui_ui_gallery PRIVATE
 add_executable(libliui_agent_canvas_acceptance
     examples/canvas-acceptance/main.cpp)
 target_link_libraries(libliui_agent_canvas_acceptance PRIVATE
-    libliui_agency libliui_agency_atspi libliui_canvas_agency libliui_core
-    libliui_ui Threads::Threads)
+    libliui_agency libliui_agency_host libliui_agency_atspi
+    libliui_canvas_agency libliui_core libliui_ui Threads::Threads)
 target_compile_options(libliui_agent_canvas_acceptance PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)
@@ -1786,8 +1786,9 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
         examples/qimen/main.cpp
         examples/qimen/storage.cpp)
     target_link_libraries(libliui_qimen_native_slice PRIVATE
-        libliui_ui libliui_core libliui_agency libliui_ui_agency
-        libliui_agency_atspi Qimen::Core nlohmann_json::nlohmann_json
+        libliui_ui libliui_core libliui_agency libliui_agency_host
+        libliui_ui_agency libliui_agency_atspi Qimen::Core
+        nlohmann_json::nlohmann_json
         Threads::Threads)
     target_compile_options(libliui_qimen_native_slice PRIVATE
         -Wno-missing-field-initializers

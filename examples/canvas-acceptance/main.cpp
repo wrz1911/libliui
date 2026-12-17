@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "libliui/agency/agency.h"
-#include "libliui/agency/atspi.h"
+#include "libliui/agency_host/host.h"
 #include "libliui/canvas_agency/projection.h"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
@@ -129,32 +129,24 @@ void set_acceptance_blur_node(libliui_agency_world *world, double value) {
 }
 
 struct AcceptanceAgency {
-    libliui_agency_world *world = nullptr;
+    libliui_agency_host *host = nullptr;
     libliui_canvas_agency *canvas_bridge = nullptr;
     libliui_canvas_agency_object blur_object{};
-    libliui_agency_server *server = nullptr;
-    libliui_agency_atspi *atspi = nullptr;
     Window *window = nullptr;
     Capture *capture = nullptr;
     float *blur_radius = nullptr;
 
     ~AcceptanceAgency() {
-        if (atspi != nullptr) {
-            libliui_agency_atspi_stop(atspi);
-            libliui_agency_atspi_destroy(atspi);
-        }
-        if (server != nullptr) {
-            libliui_agency_server_destroy(server);
-        }
         if (canvas_bridge != nullptr) {
             libliui_canvas_agency_destroy(canvas_bridge);
         }
-        if (world != nullptr) {
-            libliui_agency_world_destroy(world);
+        if (host != nullptr) {
+            libliui_agency_host_destroy(host);
         }
     }
 
     libliui_result apply_blur(double value) {
+        libliui_agency_world *world = libliui_agency_host_world(host);
         if (window == nullptr || blur_radius == nullptr ||
             canvas_bridge == nullptr || world == nullptr) {
             return LIBLIUI_RESULT_INVALID_STATE;
@@ -227,7 +219,8 @@ libliui_result LIBLIUI_CALL acceptance_agency_action(
     void *userdata, const char *node, const char *action,
     const char *args_json) {
     auto *runtime = static_cast<AcceptanceAgency *>(userdata);
-    if (runtime == nullptr || runtime->world == nullptr ||
+    if (runtime == nullptr ||
+        libliui_agency_host_world(runtime->host) == nullptr ||
         runtime->window == nullptr || runtime->blur_radius == nullptr ||
         node == nullptr || action == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
@@ -268,12 +261,8 @@ struct AcceptancePump {
         if (runtime == nullptr) {
             return;
         }
-        if (runtime->server != nullptr) {
-            (void)libliui_agency_server_poll(runtime->server, 0);
-        }
-        if (runtime->atspi != nullptr) {
-            (void)libliui_agency_atspi_sync(runtime->atspi);
-            libliui_agency_atspi_process(runtime->atspi);
+        if (runtime->host != nullptr) {
+            (void)libliui_agency_host_tick(runtime->host);
         }
     }
 
@@ -613,90 +602,77 @@ int run_acceptance(bool require_wayland, const std::string &output,
         runtime->window = &*window;
         runtime->capture = &capture;
         runtime->blur_radius = &blur_radius;
-        libliui_agency_world_desc world_desc{};
-        world_desc.struct_size =
-            static_cast<std::uint32_t>(sizeof(world_desc));
-        world_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
-        world_desc.app_name = "libliui canvas acceptance";
-        world_desc.app_version = "0.1";
-        libliui_agency_world_create(&world_desc, &runtime->world);
-        if (runtime->world != nullptr) {
-            set_acceptance_blur_node(runtime->world, blur_radius);
-            libliui_canvas_agency_desc canvas_bridge_desc{};
-            canvas_bridge_desc.struct_size =
-                static_cast<std::uint32_t>(sizeof(canvas_bridge_desc));
-            canvas_bridge_desc.id_prefix = "acceptance";
-            if (libliui_canvas_agency_create(
-                    runtime->world, &canvas_bridge_desc,
-                    &runtime->canvas_bridge) == LIBLIUI_RESULT_OK &&
-                runtime->canvas_bridge != nullptr) {
-                static const char *const blur_actions[] = {"set_value"};
-                runtime->blur_object.struct_size =
-                    static_cast<std::uint32_t>(
-                        sizeof(runtime->blur_object));
-                runtime->blur_object.id = "blur";
-                runtime->blur_object.role = "slider";
-                runtime->blur_object.name = "Blur sample";
-                runtime->blur_object.bounds =
-                    libliui_rect{720.0f, 70.0f, 100.0f, 30.0f};
-                runtime->blur_object.flags =
-                    LIBLIUI_AGENCY_NODE_HAS_NUMERIC |
-                    LIBLIUI_AGENCY_NODE_FOCUSABLE;
-                runtime->blur_object.actions = blur_actions;
-                runtime->blur_object.action_count = 1;
-                runtime->blur_object.numeric_value = blur_radius;
-                runtime->blur_object.numeric_min = 0.0;
-                runtime->blur_object.numeric_max = 16.0;
-                runtime->blur_object.numeric_increment = 1.0;
-                (void)libliui_canvas_agency_set_objects(
-                    runtime->canvas_bridge, &runtime->blur_object, 1);
-                frame_canvas_bridge = runtime->canvas_bridge;
-            }
-            (void)libliui_agency_world_set_action_handler(
-                runtime->world, acceptance_agency_action, runtime.get());
-            if (!agency_socket.empty()) {
-                libliui_agency_grant grant{};
-                grant.struct_size =
-                    static_cast<std::uint32_t>(sizeof(grant));
-                grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
-                grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                                     LIBLIUI_AGENCY_CAPABILITY_ACT;
-                libliui_agency_server_desc server_desc{};
-                server_desc.struct_size =
-                    static_cast<std::uint32_t>(sizeof(server_desc));
-                server_desc.socket_path = agency_socket.c_str();
-                server_desc.grant = &grant;
-                server_desc.max_clients = 4;
-                if (libliui_agency_server_create(runtime->world, &server_desc,
-                                                 &runtime->server) !=
-                        LIBLIUI_RESULT_OK ||
-                    runtime->server == nullptr) {
-                    fail("acceptance Agency server creation failed");
-                    return 1;
-                }
-            }
-            if (atspi_requested) {
-                libliui_agency_atspi_desc atspi_desc{};
-                atspi_desc.struct_size =
-                    static_cast<std::uint32_t>(sizeof(atspi_desc));
-                atspi_desc.application_name = "libliui canvas acceptance";
-                if (libliui_agency_atspi_create(
-                        runtime->world, &atspi_desc, &runtime->atspi) !=
-                        LIBLIUI_RESULT_OK ||
-                    runtime->atspi == nullptr ||
-                    libliui_agency_atspi_start(runtime->atspi) !=
-                        LIBLIUI_RESULT_OK) {
-                    std::fprintf(stderr,
-                                 "atspi unavailable: libliui canvas acceptance\n");
-                    if (runtime->atspi != nullptr) {
-                        libliui_agency_atspi_destroy(runtime->atspi);
-                        runtime->atspi = nullptr;
-                    }
-                }
-            }
-        } else {
+
+        libliui_agency_grant grant{};
+        grant.struct_size = static_cast<std::uint32_t>(sizeof(grant));
+        grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+        grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                             LIBLIUI_AGENCY_CAPABILITY_ACT;
+        libliui_agency_server_desc server_desc{};
+        if (!agency_socket.empty()) {
+            server_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(server_desc));
+            server_desc.socket_path = agency_socket.c_str();
+            server_desc.grant = &grant;
+            server_desc.max_clients = 4;
+        }
+        libliui_agency_host_desc host_desc{};
+        host_desc.struct_size =
+            static_cast<std::uint32_t>(sizeof(host_desc));
+        host_desc.app_name = "libliui canvas acceptance";
+        host_desc.app_version = "0.1";
+        host_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
+        host_desc.server = agency_socket.empty() ? nullptr : &server_desc;
+        host_desc.atspi_application_name =
+            atspi_requested ? "libliui canvas acceptance" : nullptr;
+        if (libliui_agency_host_create(&host_desc, &runtime->host) !=
+                LIBLIUI_RESULT_OK ||
+            runtime->host == nullptr) {
             fail("acceptance Agency world creation failed");
             return 1;
+        }
+        libliui_agency_world *world =
+            libliui_agency_host_world(runtime->host);
+        if (world == nullptr) {
+            fail("acceptance Agency world creation failed");
+            return 1;
+        }
+        set_acceptance_blur_node(world, blur_radius);
+        libliui_canvas_agency_desc canvas_bridge_desc{};
+        canvas_bridge_desc.struct_size =
+            static_cast<std::uint32_t>(sizeof(canvas_bridge_desc));
+        canvas_bridge_desc.id_prefix = "acceptance";
+        if (libliui_canvas_agency_create(
+                world, &canvas_bridge_desc, &runtime->canvas_bridge) ==
+                LIBLIUI_RESULT_OK &&
+            runtime->canvas_bridge != nullptr) {
+            static const char *const blur_actions[] = {"set_value"};
+            runtime->blur_object.struct_size =
+                static_cast<std::uint32_t>(sizeof(runtime->blur_object));
+            runtime->blur_object.id = "blur";
+            runtime->blur_object.role = "slider";
+            runtime->blur_object.name = "Blur sample";
+            runtime->blur_object.bounds =
+                libliui_rect{720.0f, 70.0f, 100.0f, 30.0f};
+            runtime->blur_object.flags =
+                LIBLIUI_AGENCY_NODE_HAS_NUMERIC |
+                LIBLIUI_AGENCY_NODE_FOCUSABLE;
+            runtime->blur_object.actions = blur_actions;
+            runtime->blur_object.action_count = 1;
+            runtime->blur_object.numeric_value = blur_radius;
+            runtime->blur_object.numeric_min = 0.0;
+            runtime->blur_object.numeric_max = 16.0;
+            runtime->blur_object.numeric_increment = 1.0;
+            (void)libliui_canvas_agency_set_objects(
+                runtime->canvas_bridge, &runtime->blur_object, 1);
+            frame_canvas_bridge = runtime->canvas_bridge;
+        }
+        (void)libliui_agency_world_set_action_handler(
+            world, acceptance_agency_action, runtime.get());
+        if (atspi_requested &&
+            !libliui_agency_host_atspi_available(runtime->host)) {
+            std::fprintf(stderr,
+                         "atspi unavailable: libliui canvas acceptance\n");
         }
         agency = std::move(runtime);
         agency_pump.emplace();

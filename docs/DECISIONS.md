@@ -462,6 +462,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | B-407 | 新增可选模块 `libliui_agency_host`：创建并拥有 World、可选 server 与 AT-SPI，提供 UI 线程 tick（推进 World 时间、server_poll、AT-SPI sync/process）；Notepad 与 UI preview 迁移，移除各自 World/server/AT-SPI 所有权与重复 poll；host 不安装 handler、不拥有语义状态 | 将应用侧组合根公共化，减少跨应用接线漂移；host 依赖 agency_atspi，因此是可选的 GUI 组合模块，core/ui/agency 不反向依赖 host；B-399、B-397、A-30 |
 
+| B-408 | Qimen 与 Canvas acceptance 迁移到 `libliui_agency_host`；四个真实应用（Notepad、UI preview、Qimen、Canvas acceptance）统一使用 Host 的 World、server/AT-SPI 与 tick；`libliui_agency_window_render_demo` 仍直接使用 Agency render provider | 完成组合根的统一落地，消除四个应用重复的 server/AT-SPI/时间接线；render demo 是 provider 示例，仍直接使用 Agency 内核 | B-407、A-30 |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |
