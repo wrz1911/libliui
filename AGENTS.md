@@ -76,7 +76,8 @@
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
     `shell` 的 `stdin: true`。PTY 复用同一套 job_id 控制。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
-    会话切换默认只加载最近 1000 条到 UI/World，Agent 历史单独全量恢复。
+    会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
+    Agent 历史单独全量恢复。
   计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。

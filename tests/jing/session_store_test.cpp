@@ -240,6 +240,18 @@ int main() {
             check(!store.sessions().empty() &&
                       store.sessions().front().entry_count == 10,
                   "summary keeps the full event count");
+            check(store.has_older_entries(),
+                  "tail window reports older entries");
+            check(store.load_previous_entries(3) == 3,
+                  "load previous entries page");
+            check(store.entries().size() == 8 &&
+                      store.entries().front().id == 3,
+                  "older entries are prepended in seq order");
+            check(store.load_previous_entries(10) == 2,
+                  "load remaining older entries");
+            check(store.entries().size() == 10 &&
+                      !store.has_older_entries(),
+                  "older entries are exhausted");
             check(store.read_entries(id, 0, 100).size() == 10,
                   "full history remains readable by range");
         }

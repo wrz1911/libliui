@@ -142,8 +142,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `jing.sessions` 还验证 SQLite WAL 持久化、FTS5 中文检索、检索范围过滤和
   旧 JSONL/Agent 历史迁移；`jing.storage` 验证文件系统类型探测、reflink
   探测与快照能力判断；
-- `jing.sessions` 验证 `switch_to(id, window)` 只加载最近窗口、总数保留，
-  以及 `read_entries` 仍可读取完整历史；
+- `jing.sessions` 验证 `switch_to(id, window)` 只加载最近窗口、
+  `load_previous_entries` 分页前插，以及 `read_entries` 仍可读取完整历史；
 - `jing.storage_snapshot` 在 HOME 为 btrfs 时使用 fake `btrfs` 验证
   `automatic_snapshot` 的路径与保留逻辑；非 btrfs 自动跳过；
 - 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
@@ -327,7 +327,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 检索 API 支持当前会话或指定会话过滤，默认留空时扫描全部会话；
 - SQLite 使用 WAL 和 `synchronous=FULL`；会话切换默认只加载最近 1000 条
   到 UI/World，更早事件仍保存在 SQLite，可用 `session_read`/
-  `session_search` 完整回查；Agent 历史存在 `session_state` 并单独恢复；
+  `session_search` 完整回查；UI 中按 PageUp 可每次向前加载 500 条；
+  Agent 历史存在 `session_state` 并单独恢复；
 - 旧 `sessions/<id>.jsonl` 在数据库为空时自动迁移，原文件只读保留；
 - `SessionStore::checkpoint()` 可显式截断 WAL，供快照前使用；
   `SessionStore::snapshot()` 只有在状态目录是 btrfs 子卷时才会创建只读快照。

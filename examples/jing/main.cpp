@@ -679,6 +679,26 @@ public:
         return true;
     }
 
+    bool load_older_conversation() {
+        if (!session_store ||
+            !session_store->has_older_entries()) {
+            return false;
+        }
+        if (session_store->load_previous_entries(500) == 0) {
+            return false;
+        }
+        conversation_view_cache_.clear();
+        system_view_cache_.clear();
+        clear_published_messages();
+        conversation_scroll_ = 0.0f;
+        system_scroll_ = 0.0f;
+        conversation_scroll_to_bottom_ = false;
+        system_scroll_to_bottom_ = false;
+        status = "已加载更早消息";
+        request_frame();
+        return true;
+    }
+
     void enqueue_agent(const jing::AgentEvent &event) {
         {
             std::lock_guard lock(queue_mutex_);
@@ -1040,6 +1060,9 @@ public:
         if (event.keysym == XKB_KEY_Escape && input_focused_) {
             set_input_focus(false);
         }
+        if (event.keysym == XKB_KEY_Page_Up) {
+            (void)load_older_conversation();
+        }
     }
 
     void handle_text(const TextInputEvent &event) {
@@ -1236,9 +1259,12 @@ public:
                          : libliui::ui::ButtonState::none;
         send.height = 40.0f;
         (void)libliui::ui::draw_button(canvas, send_button_rect(), send);
+        const std::string footer =
+            session_store && session_store->has_older_entries()
+                ? "PageUp 加载更早 · Enter 发送 · 工具调用由你确认"
+                : "Enter 发送 · 工具调用由你确认";
         (void)canvas.draw_text(panel.x + 16.0f,
-                               panel.y + panel.height - 13.0f,
-                               "Enter 发送 · 工具调用由你确认",
+                               panel.y + panel.height - 13.0f, footer,
                                TextRole::caption, ThemeColor::text_dim);
 
         (void)canvas.draw_text(right.x + 18.0f, right.y + 42.0f, "系统",

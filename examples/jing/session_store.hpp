@@ -137,6 +137,8 @@ public:
     [[nodiscard]] std::vector<Entry>
     read_entries(std::string_view session_id, std::uint64_t after_seq = 0,
                  std::size_t limit = 50) const;
+    [[nodiscard]] bool has_older_entries() const;
+    std::size_t load_previous_entries(std::size_t limit = 500);
 
     [[nodiscard]] std::expected<ArtifactInfo, std::string>
     put_artifact(std::string_view data,

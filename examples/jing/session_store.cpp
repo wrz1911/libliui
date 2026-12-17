@@ -1049,6 +1049,60 @@ std::vector<Entry> SessionStore::read_entries(
     return entries;
 }
 
+bool SessionStore::has_older_entries() const {
+    if (db_ == nullptr || current_id_.empty() || entries_.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "SELECT 1 FROM events WHERE session_id = ? AND seq < ? LIMIT 1");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, current_id_);
+    statement.bind_int64(
+        2, static_cast<std::int64_t>(entries_.front().id));
+    return statement.step_row();
+}
+
+std::size_t SessionStore::load_previous_entries(std::size_t limit) {
+    if (db_ == nullptr || current_id_.empty() || entries_.empty()) {
+        return 0;
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 500 : limit, 1, 2000);
+    const std::uint64_t before = entries_.front().id;
+    std::vector<Entry> older;
+    Statement statement(
+        db_,
+        "SELECT seq, ts, channel, kind, title, text, artifact_id "
+        "FROM events WHERE session_id = ? AND seq < ? "
+        "ORDER BY seq DESC LIMIT ?");
+    if (!statement) {
+        return 0;
+    }
+    statement.bind_text(1, current_id_);
+    statement.bind_int64(2, static_cast<std::int64_t>(before));
+    statement.bind_int64(3, static_cast<std::int64_t>(limit));
+    while (statement.step_row()) {
+        Entry entry;
+        entry.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        entry.channel =
+            parse_channel(column_text(statement.get(), 2));
+        entry.kind = parse_kind(column_text(statement.get(), 3));
+        entry.title = column_text(statement.get(), 4);
+        entry.text = column_text(statement.get(), 5);
+        entry.artifact_id = column_text(statement.get(), 6);
+        older.push_back(std::move(entry));
+    }
+    if (older.empty()) {
+        return 0;
+    }
+    std::reverse(older.begin(), older.end());
+    entries_.insert(entries_.begin(), older.begin(), older.end());
+    return older.size();
+}
+
 bool SessionStore::migrate_legacy() {
     Statement count_statement(db_, "SELECT COUNT(*) FROM sessions");
     if (!count_statement || !count_statement.step_row()) {
