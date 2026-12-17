@@ -19,7 +19,7 @@
 - 授权：`libliui_agency_grant`、`session_create_with_grant`；`session.hello`
   只能在 grant 允许的 Profile 内协商，方法按 capability 执行；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
-  atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到现有 AT-SPI bridge；
+  atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到 AT-SPI 投影；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
   set_value 与文本选区/滚动/整段文本 -> set_text_selection/scroll/set_text
   World action 回传；
@@ -144,10 +144,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - 奇门 grant 含 `time`；Agency pump 以 16ms 推进 World 时钟，Qimen 的
   AnimatedFloat、菜单高亮与动画起始时间使用 `libliui_agency_world_time`，
   暂停/步进时动画冻结/精确步进；
-- UI bridge 的 focus 动作支持 `focus_filter(userdata, ui_id, role)`：宿主
+- UI 投影的 focus 动作支持 `focus_filter(userdata, ui_id, role)`：宿主
   可按节点裁掉自己无法聚焦的节点；奇门启用 FOCUS_ACTIONS + filter，工具栏/
   时间字段/宫位/分栏/历史行映射到现有自定义焦点状态，编辑器按钮不声明 focus；
-- UI bridge 新增 `LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL`：文本角色
+- UI 投影新增 `LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL`：文本角色
   仍声明 `set_text`，但不声明宿主未实现的 `set_text_selection`/`scroll`；奇门
   使用该 flag；UI preview 的 text_input 回调已接入，可经 `input.inject` 的
   text/ime 输入文本；
@@ -390,7 +390,7 @@ v0 事件字段：
 
 World 的 action/command/input 均可通过
 `libliui_agency_world_add_*_handler` 注册有序 handler，返回
-`LIBLIUI_RESULT_UNSUPPORTED` 表示交给下一个 handler；首个 OK 生效。旧的
+`LIBLIUI_RESULT_UNSUPPORTED` 表示交给下一个 handler；首个 OK 生效。原有的
 `set_*_handler` 作为所有新增 handler 之后的 fallback。token 用于
 `remove_*_handler`，userdata 生命周期由宿主保证。action/command 还可用
 `libliui_agency_world_add_*_result_handler` 返回 JSON 对象结果（host 分配、
@@ -476,9 +476,9 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
 现有公开 UI 无障碍快照（`libliui_ui_a11y_node`）可以通过可选库
 `libliui_ui_agency` 汇入 Agency World：
 
-- `libliui_ui_agency_create(world, desc, &bridge)`：绑定 World；`id_prefix`
+- `libliui_ui_agency_create(world, desc, &projection)`：绑定 World；`id_prefix`
   用于隔离共享 World 中多个 UI/应用节点命名空间，缺省为 `ui`；
-- `libliui_ui_agency_sync(bridge, nodes, count)`：更新镜像节点，删除上次
+- `libliui_ui_agency_sync(projection, nodes, count)`：更新镜像节点，删除上次
   同步存在、本次消失的节点；空快照会清空镜像；重复同步同一快照不产生事件；
 - 非零 UI id 映射为 `<prefix>:p:<id>`；id 0 的匿名节点（例如 label）使用
   parent/role/name 派生 key 并加出现序号，保持同一快照内稳定；parent id 为
@@ -492,7 +492,7 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
   `LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS`，focusable（非 window）节点额外提供
   `focus`；id 0
   节点不暴露动作；
-- `libliui_ui_agency_dispatch_action(bridge, node_id, action, callback, userdata)`
+- `libliui_ui_agency_dispatch_action(projection, node_id, action, callback, userdata)`
   供宿主 World action handler 调用，将动作解析回原 UI 节点 id；非镜像节点或
   动作返回 `UNSUPPORTED`，宿主可继续自己的分发。适配层不安装 action handler；
 - `libliui_ui_agency_dispatch_action_args(...)` 增加参数透传回调，args 约定：
@@ -505,7 +505,7 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
 - 现有的内部 `Ui::accessibility()` 树可以通过内部转换辅助
   `export_public_accessibility()` 转成公共节点快照后同步；公开 ABI 仍以
   `libliui_ui_a11y_node` 为边界。
-- 真实 Ui 集成测试 `ui_agency.ui_bridge` 覆盖完整闭环：内部 Ui 节点 →
+- 真实 Ui 集成测试 `ui_agency.projection` 覆盖完整闭环：内部 Ui 节点 →
   World → Agent Session 的 `observe.snapshot` 与 `act` → 宿主 action handler
   → UI id → `Ui::request_activate` → 下一帧真实控件激活。
 

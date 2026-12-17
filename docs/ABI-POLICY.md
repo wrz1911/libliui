@@ -836,7 +836,7 @@ libliui_core_canvas_draw_icon
 
 - `libliui_ui_a11y_create/destroy/start/stop/update`：调用方以扁平
   `libliui_ui_a11y_node` 快照发布角色/名称/值/矩形/状态/文本信息；
-  库内部复用现有 AT-SPI bridge，不暴露内部 UI 状态机；
+  库内部复用现有 AT-SPI 实现，不暴露内部 UI 状态机；
 - `libliui_ui_a11y` 是不可复制的 opaque handle；字符串和矩形只在
   update 调用期间借用；错误输入返回 INVALID_ARGUMENT；
 - C++26 `AccessibilityBridge` 提供 RAII 封装；测试覆盖 create/update/
@@ -845,9 +845,9 @@ libliui_core_canvas_draw_icon
 ## 20. 无障碍动作请求消费（0.1.0 新增）
 
 - `libliui_ui_a11y_take_activation_requests` 取出队列中的 AT-SPI DoAction
-  node id，并在调用线程逐个回调；回调不得重入 bridge；
+  node id，并在调用线程逐个回调；回调不得重入投影；
 - C++26 `AccessibilityBridge::take_activation_requests` 提供 std::function
-  封装；Value/Text 请求仍由内部 bridge 排队，公开消费后续。
+  封装；Value/Text 请求仍由内部投影排队，公开消费后续。
 
 ## 21. 无障碍 Value 请求消费（0.1.0 新增）
 

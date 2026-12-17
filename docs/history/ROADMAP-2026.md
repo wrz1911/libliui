@@ -4,15 +4,15 @@
 > 公开输入/IME、cursor 和剪贴板接口、首批布局/碰撞/HiDPI 基础已补齐；
 > 后续基础项和公开 UI API 待补齐。
 > 开发方式为
-> 事件驱动、需求型（见 [`DEVELOPMENT.md`](DEVELOPMENT.md)）。按依赖关系推进，
+> 事件驱动、需求型（见 [`DEVELOPMENT.md`](../DEVELOPMENT.md)）。按依赖关系推进，
 > 不设时间表。
-> 剩余基础 UI 长期目标汇总见 [`LONG-TERM-GOALS.md`](LONG-TERM-GOALS.md)。
+> 剩余基础 UI 长期目标汇总见 [`LONG-TERM-GOALS-2026.md`](LONG-TERM-GOALS-2026.md)。
 
 ## 阶段 0：设计与归属（完成）
 
 - 写清目标、非目标、决策和 Lyren 原作者决定的引用；
 - 冻结公共 API/ABI 的基线、命名、模块边界和平台约束；
-- 补齐 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) 中启动实现前必须确认的项。
+- 补齐 [`OPEN-QUESTIONS.md`](../OPEN-QUESTIONS.md) 中启动实现前必须确认的项。
 
 ## 阶段 1：库层骨架（退出条件已满足）
 

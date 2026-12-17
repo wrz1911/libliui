@@ -20,7 +20,7 @@
 
 #include "libliui/agency/agency.h"
 #include "libliui/agency/atspi.h"
-#include "libliui/canvas_agency/bridge.h"
+#include "libliui/canvas_agency/projection.h"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/image.hpp"

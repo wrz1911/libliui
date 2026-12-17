@@ -474,7 +474,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   与 text_area 还会写入 `text_rects`，GetCharacterExtents/GetRangeExtents/
   GetOffsetAtPoint 优先使用实际排版盒；GetBoundedRanges 使用这些盒子和
   NONE/MIN/MAX/BOTH 裁剪类型；label/label_block 的隐藏和截断字符会清空
-  对应 text_rects，桥接几何查询此时返回空盒而不回退；text_box/text_area
+  对应 text_rects，投影几何查询此时返回空盒而不回退；text_box/text_area
   在有 IME preedit 时用 rendered 文本排版并映射回节点文本码点。真实 Orca
   51.2 已验证：识别 active window，`PresentTitle` 和 flat-review `SayAll`
   读取窗口标题、按钮、输入框值和正文；入口
@@ -628,7 +628,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   hovered/focused、显式换行正文与 ELEVATED 卡片；不含点击事件；
 - 公开 Popover 只做绘制：title/message/icon、显式换行、宽度可设与
   ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责；
-- 可选 `libliui_ui_calendar`（tyme 桥接）：公历/农历、月网格数据、四柱/
+- 可选 `libliui_ui_calendar`（tyme 集成）：公历/农历、月网格数据、四柱/
   五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
   日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时
   基础 UI 不受影响。

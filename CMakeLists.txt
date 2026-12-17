@@ -618,7 +618,7 @@ if(LIBLIUI_BUILD_STATIC)
 endif()
 
 # Optional compatibility projection from Agency World into the existing
-# AT-SPI bridge. It is a separate library so Agency Core stays independent of
+# AT-SPI projection. It is a separate library so Agency Core stays independent of
 # the legacy UI toolkit.
 add_library(libliui_agency_atspi SHARED
     src/agency/atspi.cpp)
@@ -646,11 +646,11 @@ target_link_options(libliui_agency_atspi PRIVATE
 set_property(TARGET libliui_agency_atspi APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency/libliui_agency_atspi.map")
 
-# Optional bridge from the existing UI accessibility snapshot into Agency
+# Optional projection from the existing UI accessibility snapshot into Agency
 # World. It is separate from Agency Core and from the AT-SPI projection so
 # applications can adopt it without pulling in the accessibility bus.
 add_library(libliui_ui_agency SHARED
-    src/ui_agency/bridge.cpp)
+    src/ui_agency/projection.cpp)
 add_library(libliui::ui_agency ALIAS libliui_ui_agency)
 set_target_properties(libliui_ui_agency PROPERTIES
     CXX_VISIBILITY_PRESET hidden
@@ -676,7 +676,7 @@ set_property(TARGET libliui_ui_agency APPEND PROPERTY
 
 # Optional projection of Canvas state into Agency World.
 add_library(libliui_canvas_agency SHARED
-    src/canvas_agency/bridge.cpp)
+    src/canvas_agency/projection.cpp)
 add_library(libliui::canvas_agency ALIAS libliui_canvas_agency)
 set_target_properties(libliui_canvas_agency PROPERTIES
     CXX_VISIBILITY_PRESET hidden

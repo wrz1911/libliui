@@ -1,4 +1,4 @@
-#include "libliui/ui_agency/bridge.h"
+#include "libliui/ui_agency/projection.h"
 
 #include <algorithm>
 #include <array>
@@ -267,11 +267,11 @@ struct libliui_ui_agency {
 extern "C" libliui_result
 libliui_ui_agency_create(libliui_agency_world *world,
                          const libliui_ui_agency_desc *desc,
-                         libliui_ui_agency **out_bridge) {
-    if (out_bridge == nullptr) {
+                         libliui_ui_agency **out_projection) {
+    if (out_projection == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    *out_bridge = nullptr;
+    *out_projection = nullptr;
     if (world == nullptr ||
         (desc != nullptr &&
          desc->struct_size <
@@ -297,21 +297,21 @@ libliui_ui_agency_create(libliui_agency_world *world,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     try {
-        auto bridge = std::make_unique<libliui_ui_agency>();
-        bridge->world = world;
-        bridge->prefix = std::move(prefix);
-        bridge->focus_actions =
+        auto projection = std::make_unique<libliui_ui_agency>();
+        projection->world = world;
+        projection->prefix = std::move(prefix);
+        projection->focus_actions =
             (flags & LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS) != 0u;
-        bridge->text_selection_scroll =
+        projection->text_selection_scroll =
             (flags & LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL) == 0u;
         if (desc != nullptr &&
             desc->struct_size >=
                 offsetof(libliui_ui_agency_desc, focus_filter) +
                     sizeof(desc->focus_filter)) {
-            bridge->focus_filter = desc->focus_filter;
-            bridge->focus_filter_userdata = desc->focus_filter_userdata;
+            projection->focus_filter = desc->focus_filter;
+            projection->focus_filter_userdata = desc->focus_filter_userdata;
         }
-        *out_bridge = bridge.release();
+        *out_projection = projection.release();
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -320,15 +320,15 @@ libliui_ui_agency_create(libliui_agency_world *world,
     }
 }
 
-extern "C" void libliui_ui_agency_destroy(libliui_ui_agency *bridge) {
-    delete bridge;
+extern "C" void libliui_ui_agency_destroy(libliui_ui_agency *projection) {
+    delete projection;
 }
 
 extern "C" libliui_result
-libliui_ui_agency_sync(libliui_ui_agency *bridge,
+libliui_ui_agency_sync(libliui_ui_agency *projection,
                        const libliui_ui_a11y_node *nodes,
                        std::uint32_t node_count) {
-    if (bridge == nullptr || bridge->world == nullptr ||
+    if (projection == nullptr || projection->world == nullptr ||
         (node_count != 0 && nodes == nullptr)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -354,9 +354,9 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
 
             MappedNode out;
             if (node.id != 0) {
-                out.key = bridge->prefix + ":p:" + std::to_string(node.id);
+                out.key = projection->prefix + ":p:" + std::to_string(node.id);
             } else {
-                std::string base = bridge->prefix + ":a:" +
+                std::string base = projection->prefix + ":a:" +
                                    std::to_string(node.parent) + ":" +
                                    std::to_string(node.role) + ":" +
                                    hex64(fnv1a(borrowed(node.name, node.name_length)));
@@ -366,7 +366,7 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             out.parent =
                 node.parent == 0
                     ? std::string{}
-                    : bridge->prefix + ":p:" + std::to_string(node.parent);
+                    : projection->prefix + ":p:" + std::to_string(node.parent);
             out.role = role_name(node.role);
             out.name = borrowed(node.name, node.name_length);
             out.value = borrowed(node.value, node.value_length);
@@ -385,8 +385,8 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             out.actions = actions_for(
                 node.id, node.role,
                 (node.flags & LIBLIUI_UI_A11Y_FLAG_FOCUSABLE) != 0u,
-                bridge->focus_actions, bridge->text_selection_scroll,
-                bridge->focus_filter, bridge->focus_filter_userdata);
+                projection->focus_actions, projection->text_selection_scroll,
+                projection->focus_filter, projection->focus_filter_userdata);
             if (!out.actions.empty()) {
                 next_actions[out.key] =
                     ActionBinding{node.id, out.actions};
@@ -429,20 +429,20 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
                     static_cast<std::uint32_t>(action_ptrs.size());
             }
             const libliui_result result =
-                libliui_agency_world_set_node(bridge->world, &desc);
+                libliui_agency_world_set_node(projection->world, &desc);
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
             }
         }
 
-        for (const std::string &old_key : bridge->mirrored) {
+        for (const std::string &old_key : projection->mirrored) {
             if (!next.contains(old_key)) {
-                (void)libliui_agency_world_remove_node(bridge->world,
+                (void)libliui_agency_world_remove_node(projection->world,
                                                        old_key.c_str());
             }
         }
-        bridge->mirrored = std::move(next);
-        bridge->actions = std::move(next_actions);
+        projection->mirrored = std::move(next);
+        projection->actions = std::move(next_actions);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -452,16 +452,16 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
 }
 
 extern "C" libliui_result
-libliui_ui_agency_dispatch_action(libliui_ui_agency *bridge,
+libliui_ui_agency_dispatch_action(libliui_ui_agency *projection,
                                   const char *node_id, const char *action,
                                   libliui_ui_agency_action_fn callback,
                                   void *userdata) {
-    if (bridge == nullptr || node_id == nullptr || node_id[0] == '\0' ||
+    if (projection == nullptr || node_id == nullptr || node_id[0] == '\0' ||
         action == nullptr || action[0] == '\0' || callback == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    const auto found = bridge->actions.find(node_id);
-    if (found == bridge->actions.end() ||
+    const auto found = projection->actions.find(node_id);
+    if (found == projection->actions.end() ||
         std::find(found->second.actions.begin(), found->second.actions.end(),
                   action) == found->second.actions.end()) {
         return LIBLIUI_RESULT_UNSUPPORTED;
@@ -475,15 +475,15 @@ libliui_ui_agency_dispatch_action(libliui_ui_agency *bridge,
 
 extern "C" libliui_result
 libliui_ui_agency_dispatch_action_args(
-    libliui_ui_agency *bridge, const char *node_id, const char *action,
+    libliui_ui_agency *projection, const char *node_id, const char *action,
     const char *args_json, libliui_ui_agency_action_args_fn callback,
     void *userdata) {
-    if (bridge == nullptr || node_id == nullptr || node_id[0] == '\0' ||
+    if (projection == nullptr || node_id == nullptr || node_id[0] == '\0' ||
         action == nullptr || action[0] == '\0' || callback == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    const auto found = bridge->actions.find(node_id);
-    if (found == bridge->actions.end() ||
+    const auto found = projection->actions.find(node_id);
+    if (found == projection->actions.end() ||
         std::find(found->second.actions.begin(), found->second.actions.end(),
                   action) == found->second.actions.end()) {
         return LIBLIUI_RESULT_UNSUPPORTED;

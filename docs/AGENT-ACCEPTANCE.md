@@ -70,13 +70,13 @@ WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000   build/libliui_agency_
 ```
 
 CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这个样例
-验证的是协议/编码/宿主桥接；它使用 `bgra8` base64，不包含内置 PNG 编码。
+验证的是协议/编码/宿主投影；它使用 `bgra8` base64，不包含内置 PNG 编码。
 
 ## 当前边界
 
 - 这个验收证明公开 API 能组合出复杂场景并读回真实像素，不等于已证明任意
   新 Agent 生成成功；后续应让外部 Agent 在仅给定公开文档/头文件的条件下重复。
 - Agency `render.snapshot` 尚未接入；本程序直接使用公开窗口捕获 API。
-- 仍缺少 Material Paint、自定义顶点/UBO、GPU stencil 与该验收场景对旧 Canvas
+- 仍缺少 Material Paint、自定义顶点/UBO、GPU stencil 与该验收场景对Canvas 固定函数
   状态变换的覆盖；现在是“公开契约固定场景 + 外部 Agent 控制参数并触发捕获”，
   还不是任意新 Agent 自主生成完整程序。

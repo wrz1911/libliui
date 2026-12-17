@@ -561,10 +561,10 @@ KWin scripting 接口；不注册进 CTest。
 目录加载、复数与格式化；C ABI/C++26 封装由 `ui.i18n_c`/`ui.i18n_cpp`
 覆盖，并受 `ui.abi_symbols`/`ui.abi_headers` 基线保护。
 
-## 19. AT-SPI 桥接测试（2026-12-16）
+## 19. AT-SPI 投影测试（2026-12-16）
 
 `tests/integration/atspi_bridge.sh [build-dir]` 在私有
-`dbus-run-session` 中运行 `libliui_ui_atspi_bridge_test`。测试程序启动桥接、
+`dbus-run-session` 中运行 `libliui_ui_atspi_bridge_test`。测试程序启动投影、
 等待 `org.a11y.atspi.Registry` 接受 `Embed`，发布包含根级 label、dialog、
 dialog 内按钮、根级按钮和 switch 的语义树，再用独立 sd-bus 客户端查询根
 `Name`/角色、`GetChildren`、节点角色/名称、`focused`/`focusable`/`checked`
@@ -590,7 +590,7 @@ Component 测试验证节点 `GetInterfaces` 声明 Component，并检查：
 Action 测试验证可操作按钮声明 Action、`NActions=1`、`GetActions` 返回
 `("Click", "", "")`、`GetName(0)` 为 `click`、switch 的 action 为
 `toggle`，dialog/label 不声明 Action；dialog 的 `DoAction` 返回 false，
-button 的 `DoAction` 返回 true 并让桥接队列出现 Ui id 102，随后
+button 的 `DoAction` 返回 true 并让投影队列出现 Ui id 102，随后
 `take_activation_requests()` 将其取走并清空。`ui.focus` 另验证
 `Ui::request_activate` 在下一帧可激活多个不同匹配控件且只消费一次；预览监听
 `activation_fd` 并把取出的 id 交给该方法。
@@ -695,7 +695,7 @@ D-Bus 客户端经 registry 枚举应用并定位滑块节点，读取 Value 属
 32/47 项。另在 KWin 虚拟会话中运行
 `libliui_ui_preview_demo --atspi --quit-after-ms 800`，退出码 0；该烟测只
 覆盖预览接入与启动；libatspi 客户端枚举已做手工验证，真实 Orca 51.2
-端到端见第 21 节。当前桥接提供
+端到端见第 21 节。当前投影提供
 Accessible/Application 查询、根 Socket 的 `Embedded`/`Unembed` 握手方法、
 Application `Id` 写入、稳定对象路径、`Cache` 接口（GetItems 与
 AddAccessible/RemoveAccessible/Ready）和
@@ -1533,7 +1533,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - App 光标状态：时间选择器/工具按钮/宫位/历史面板/Splitter/备注编辑对应 cursor；窗口标题随盘面更新；
 - 复制盘面摘要：C 调用 Window::copy_text，状态显示成功/失败；
 - 帮助面板：F1 显示/隐藏、Esc 关闭帮助；编译和 KWin 渲染；
-- 公开无障碍桥接：create/update、非法角色/未知 flags 拒绝、C++ RAII 析构；
+- 公开无障碍接口：create/update、非法角色/未知 flags 拒绝、C++ RAII 析构；
 - Select 默认外观：阴影+上下渐变+内描边；时间/盘型选择器实际窗口截图；
 - 按钮默认外观：阴影+上下渐变+内描边；状态提示 y=82 独立行不与按钮重叠；实际窗口截图；
 - 下拉 hover 高亮：绝对选项索引减去 first 后映射可见行；滚动/长列表不越界；

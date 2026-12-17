@@ -49,12 +49,12 @@ libliui 预设的是**法**，不预设**形**。
 
 框架提供法，应用生成形。框架不该规定所有应用都要长成同一种界面；也不该让每个应用重新发明文字编辑、输入法、焦点、无障碍和 GPU 合成。
 
-现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开默认控件，既是当前实现，也是新理念的首批真实应用；它们不是要被抛弃的旧物，而是要在原地改造成 World/Canvas/Agency 语义，并继续作为验收载体。控件不是 libliui 的身份中心，新的框架投资集中在两个内核：
+现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开控件，是框架的参考控件集，与核心语义共用同一个 World。它们不是 libliui 的身份中心，也不规定应用必须采用的视觉语言。框架投资集中在两个内核：
 
 - **Agency Core**：让 Agent 与无障碍使用同一个原生 World；
 - **Canvas Core**：把可扩展的绘图能力做到真正完备。
 
-Notepad、奇门、控件预览等已实现 UI 是首批真实应用与验收载体，不是唯一设计起点；通用能力仍先进入内核，再回到这些应用中验证。
+Notepad、奇门、UI preview 是仓库内的参考应用，用于验证同一组公共机制如何被使用；通用能力进入内核后，再在这些应用中验证。
 
 ## Agent 友好就是无障碍
 
@@ -69,7 +69,7 @@ Agent 与无障碍共享同一组基本条件：稳定身份、语义状态、�
 
 开发期由开发者授权，运行期由使用者授权。授权是礼，是把世界交给另一个心智的动作，不是层层隐私审查；对需要它的人，Agent 的眼睛和手是义肢，不是摄像头。
 
-协议草案与边界见 **[Agency Protocol](docs/AGENCY-PROTOCOL.md)**，总纲见 **[Principles](docs/PRINCIPLES.md)**。
+协议与边界见 **[Agency Protocol](docs/AGENCY-PROTOCOL.md)**，总纲见 **[Principles](docs/PRINCIPLES.md)**。
 
 ## Canvas 要真正完备
 
@@ -89,12 +89,12 @@ Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正�
 
 ## 当前状态
 
-libliui 正处于方向确认后的原地改造期，而不是 1.0 完成态。
+libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
 
-- 现有代码以 `libliui_core` / `libliui_ui` 两层为主，包含大量公开默认控件；它们是当前工程的实现本体与改造起点，不是待丢弃的迁移代码。
-- 新的总纲、Agency Protocol 与 Canvas Contract 已作为 v0 文档建立；新内核通过既有层的原地改造与增量模块形成，不是与现有实现并行的另一套产品。
-- 后续实施顺序：规范冻结 → Agency Core 与 Canvas Core 继续补齐 → 把现有 UI、旧 Canvas 路径和无障碍路径原地改造成同一语义 → Material 扩展与一致性验证；Notepad、奇门和现有 UI 同时作为验收应用。
-- 新公开 ABI 尚未冻结；现有 ABI 与实现细节记在实现现状文档，避免在 README 中冒充“设计”。
+- 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
+- UI 与 Canvas 通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。
+- Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。
+- 公共接口遵循 ABI-POLICY；开发期允许调整边界，但每次变更同时更新 ABI 快照、契约和文档。
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 
@@ -122,14 +122,17 @@ ctest --preset dev
 | 你想了解 | 先读 |
 |---|---|
 | 为什么做 libliui，“离为火”是什么 | [Principles](docs/PRINCIPLES.md) |
+| 当前分层、模块依赖与运行时 | [Architecture](docs/ARCHITECTURE.md) |
+| 模块清单与可选模块 | [Modules](docs/MODULES.md) |
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
 | 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |
 | 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
-| 现有架构（持续原地改造） | [Architecture](docs/ARCHITECTURE.md) |
+| 当前架构与模块拓扑 | [Architecture](docs/ARCHITECTURE.md) |
 | 平台、ABI、API 风格 | [Platforms](docs/PLATFORMS.md)、[ABI Policy](docs/ABI-POLICY.md)、[API Style](docs/API-STYLE.md) |
 | 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
 | 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |
 | 来源、版权与 Lyren 关系 | [Provenance](docs/PROVENANCE.md) |
+| 早期路线图、设计调研与逐轮记录 | [History](docs/history/README.md) |
 
 ## 明确不做
 

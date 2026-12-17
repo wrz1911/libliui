@@ -1,143 +1,151 @@
-# libliui 架构（当前实现，持续原地改造）
+# libliui 架构
 
-> **改造说明（2026-12-17）**：本文描述现有 `libliui_core` / `libliui_ui`
-> 代码结构，它们是当前工程本体和改造起点，不是要抛弃的旧架构，也不是与
-> 新方向并行的另一套产品。新方向以 [PRINCIPLES.md](PRINCIPLES.md) 的
-> “一个 World，两扇门”为准；Canvas Core 与 Agency Core 通过旧层原地改造和
-> 增量模块形成。现有默认控件是当前实现与首批真实应用，会继续作为改造和
-> 验收对象。
->
-> 当前实现范围、构建和测试命令见
-> [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md)。
+> 本文描述当前实现与模块拓扑。设计依据见
+> [PRINCIPLES.md](PRINCIPLES.md)；Agent/AT 协议见
+> [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)；绘图契约见
+> [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。历史路线图与迁移记录在
+> [`history/`](history/README.md)，不属于当前架构规范。
 
-`libliui` 只有两个公共层：**库层 `libliui_core`** 和 **UI 层 `libliui_ui`**。
-其余内容都是模块，不是第三层。
+## 1. 设计中心：一个 World
 
-## 1. 依赖方向
+libliui 让屏幕、离屏、无障碍和 Agent 指向同一个 **World**：
+
+- **Canvas** 是像：对象、几何、图像、文字、图层、材质及其合成；
+- **Agency** 是义：对象身份、语义、动作、命令、输入、事件与授权；
+- **Time** 是脉：World 的连续时间，可暂停、步进和恢复；
+- **Grant** 是礼：决定哪个 Profile、哪些能力可以进入 World。
+
+World 不是第三层 API，不出现在具体的窗口、控件或渲染对象里。它是可选的
+语义内核模块 `libliui_agency`，由 UI、Canvas 和 AT-SPI 通过投影模块接入。
+
+## 2. 模块拓扑
+
+### 2.1 公共层
+
+| 模块 | 职责 | 依赖 |
+|---|---|---|
+| `libliui_core` | 平台、运行时、Wayland、Vulkan、文本、Canvas | Linux 平台库、Vulkan、文本库 |
+| `libliui_ui` | 即时模式 UI、布局、主题、测量与绘制、无障碍节点 | `libliui_core` |
+
+依赖只能自上而下：`libliui_ui` 使用 `libliui_core` 的公共接口，`libliui_core`
+不依赖 `libliui_ui` 或任何可选模块。
+
+### 2.2 World 内核
+
+| 模块 | 职责 | 依赖 |
+|---|---|---|
+| `libliui_agency` | World / Node / Event / Command / Session / Grant / Time / JSON-RPC / handler 路由 | 仅内部 JSON |
+
+`libliui_agency` 不依赖 core 或 ui，因此 World 可用于无头、离屏、测试、AT 和
+Agent 场景；它也可以独立于具体窗口或渲染后端运行。
+
+### 2.3 World 投影模块
+
+投影模块是正式的可选模块。它们把具体领域的对象和状态翻译成 World 中的
+身份、属性、动作和事件，不建立第二套语义模型：
+
+| 模块 | 职责 | 依赖 |
+|---|---|---|
+| `libliui_ui_agency` | UI 无障碍快照 → World 节点；World action → UI 请求 | `libliui_agency`、`libliui_ui` |
+| `libliui_canvas_agency` | Canvas 状态与语义对象 → World；对象 action → 宿主回调 | `libliui_agency`、`libliui_core` |
+| `libliui_agency_atspi` | World → AT-SPI 树与动作；AT 写回 → World action | `libliui_agency`、`libliui_ui` |
 
 ```text
-应用 / 可选模块
-      │
-      ▼
-libliui_ui          即时模式 UI 框架
-      │
-      ▼
-libliui_core        平台、运行时、Vulkan、文本、2D 绘制
-      │
-      ▼
-Linux：Wayland + systemd + Vulkan
+                    libliui_agency（World）
+                  ▲          ▲            ▲
+      libliui_ui_agency  libliui_canvas_agency  libliui_agency_atspi
+            │                │                  │
+        libliui_ui       libliui_core          libliui_ui
+            │
+        libliui_core
 ```
 
-依赖只能自上而下：
+`libliui_agency_atspi` 复用 UI 层内已有的 AT-SPI D-Bus 实现，因此当前依赖
+`libliui_ui`；Agency 内核本身仍不依赖 UI 或 core。投影模块不拥有 World，也不
+安放宿主私有状态；宿主创建、持有并同步它们。
 
-- `libliui_ui` 只能包含 `libliui_core` 的公共头；
-- `libliui_core` 不得包含 `libliui_ui` 或任何模块的头；
-- 可选模块可以依赖 core 或 ui，但不能被 core/ui 反向依赖；
-- 应用可以只使用 core，也可以同时使用 core 和 ui。
+## 3. 公共接口与内部实现
 
-## 2. 库层 `libliui_core`
+公共 C ABI 和 C++26 封装是库的稳定边界：
 
-库层提供机制，不规定控件和界面语义。
+- `libliui_core` 导出窗口、Canvas、输入、文本、图像、图层与材质接口，
+  内部由 `src/core/detail` 的 Wayland、Vulkan、文本和绘制实现提供；
+- `libliui_ui` 导出测量、绘制、主题和公共无障碍节点接口，内部即时模式 UI
+  提供布局、焦点、文本编辑、输入与控件语义；
+- 公共头不出现 Wayland、Vulkan、systemd 或编译器专属类型；
+- 仓库内应用可以直接使用内部即时模式 UI 构建交互式界面；公共 UI 边界提供
+  可复用的绘制/测量子集和公共无障碍快照类型。
 
-| 部分 | 职责 |
-|---|---|
-| base | 基础类型、几何、颜色、错误、版本、UTF-8、生命周期辅助 |
-| runtime | 应用生命周期、窗口调度、帧节奏、主线程任务 |
-| platform/wayland | 原生 Wayland 窗口、输入、IME、剪贴板、显示器与缩放 |
-| render/vulkan | Vulkan 上下文、表面、交换链、2D 图元、纹理、着色器 |
-| text | 字体发现、HarfBuzz 整形、FreeType 栅格化、字形图集、换行 |
-| canvas | 供上层使用的 2D 绘制、裁剪、文本绘制、图片绘制 |
-| input | 指针、键盘、滚轮、触摸、IME、剪贴板及事件模型 |
+UI 与 Canvas 的语义通过公共节点和公共对象结构进入 World。投影模块不读取
+应用私有字段，也不要求应用把内部对象布局暴露给 World。
 
-Linux 上事件循环使用 systemd `sd-event`；D-Bus/portal 集成使用 `sd-bus`。
-这些属于 `core` 的 Linux 平台实现，不进入公共跨平台类型。
-
-库层可以单独使用：调用方可以自己组织界面，只使用窗口、输入、Canvas 和文本。
-
-## 3. UI 层 `libliui_ui`
-
-UI 层建立在库层公开接口之上，提供即时模式框架：
-
-- `Ui` 上下文与每帧状态；
-- 布局、裁剪、滚动和焦点；
-- 按钮、输入框、标签页、滑块、菜单、模态框、提示等通用控件；
-- 文本编辑与 IME 组合输入；
-- 主题 token 和两套内置主题（Light/Dark）；
-- 控件 ID、交互反馈和封装在树上的状态；
-- 应用/widget 之间可选的覆盖层与浮层。
-
-UI 层不直接调用 Wayland、Vulkan 或 systemd API；它只通过 core 的公共接口取得
-窗口、Canvas、输入事件和平台信息。
-
-## 4. 应用与帧模型
+## 4. 运行时模型
 
 ```text
-Application
-  └─ Window（可多个，初期先做单窗口模型）
-       └─ frame callback
-            ├─ Ui::begin(frame_input)
-            ├─ 用户布局与控件
-            ├─ Canvas 绘制
-            └─ present
+Application / Window / frame
+        │
+        ├─ Ui / Canvas / 参考应用状态
+        │        │ sync
+        │        ▼
+        │      World ────────────── Agent / AT-SPI
+        │        │ action / command / input
+        │        ▼
+        └─ 宿主路由 → Ui 请求 / Canvas 回写 / 输入注入
 ```
 
-框架的运行约束：
+- 窗口、输入、UI 和渲染回调默认在事件循环线程执行；
+- 帧节奏按需调度，动画显式请求新帧；
+- World handler 在调用它的线程运行，宿主负责 UI 线程亲和性；
+- 时间控制、服务器轮询和 AT-SPI 请求处理由宿主的事件循环驱动；
+- 窗口输入注入与真实 Wayland 输入汇入同一窗口回调路径；
+- AT-SPI 与 Agent 对同一 World action 使用相同验证和路由。
 
-- 窗口、输入、UI 和渲染回调默认都在事件循环线程执行；
-- 窗口由应用显式创建和销毁，资源不通过全局单例隐藏；
-- 事件循环驱动 Wayland 的 fd 与定时器，并在需要时触发重绘；
-- 帧节奏支持按需重绘；动画明确请求新帧，不默认空转；
-- 回调不得把 C++ 异常抛过公共 ABI；C++ 封装层负责转换成错误结果。
+### 4.1 状态归属
 
-## 5. 公共头与命名空间
+- UI 维持输入、焦点、文本编辑、滚动和控件即时状态；
+- Canvas 维持绘制状态栈、图层、路径、图像、文字和材质资源；
+- 应用维持产品状态与业务规则；
+- World 维持稳定节点、语义动作、命令、事件、虚拟时间、会话和授权；
+- 投影模块把状态映射到 World，并在动作写回时把请求交给宿主。
+
+世界身份来自稳定节点 ID：UI 节点使用 UI id 或确定性匿名 key，Canvas 对象
+使用声明 ID；Text、Layer、Path、Image 可携带内建元数据，由投影模块生成
+bounds、角色和状态描述。
+
+## 5. 参考应用与验收
+
+- **Notepad**：即时模式文本应用，支持选区、IME、文本写回、命令、时间和输入注入；
+- **UI preview**：控件与主题预览，验证 UI 快照、焦点、文本、数值和时间；
+- **Qimen**：复杂领域 UI，验证应用状态、历史、笔记、时间、焦点和动作；
+- **Canvas acceptance**：只使用公开头文件的 Canvas/UI 场景，验证绘制、对象
+  身份、Agent 操作、窗口捕获与 AT-SPI 写回。
+
+这些应用不是核心的身份中心；它们验证同一组公共机制和投影语义。
+
+## 6. 平台与 ABI
+
+- Linux 第一平台：Wayland、systemd `sd-event`/`sd-bus`、Vulkan 1.3；
+- Arch Linux rolling、Clang、C++26、libstdc++、x86-64-v3；
+- 公共边界使用 C ABI，C++26 封装是主要调用方式；详细规则见
+  [ABI-POLICY.md](ABI-POLICY.md) 和 [API-STYLE.md](API-STYLE.md)；
+- 当前开发期允许在更新 ABI 快照、契约和迁移说明后调整公共边界；
+- 平台细节见 [PLATFORMS.md](PLATFORMS.md)。
+
+## 7. 源目录
 
 ```text
-include/
-  libliui/core/      库层 C ABI 与 C++26 封装
-  libliui/ui/        UI 层的 C ABI 与 C++26 封装
-```
-
-- C++ 命名空间：`libliui::core`、`libliui::ui`；
-- 公共库目标：`libliui_core`、`libliui_ui`，导出名 `libliui::core`、
-  `libliui::ui`；
-- C ABI 前缀：`libliui_core_*`、`libliui_ui_*`；
-- 公共头不出现 Wayland、Vulkan、systemd 或具体编译器的类型。
-
-## 6. 目录草案
-
-```text
+include/libliui/
+  core/           库层公共 C ABI 与 C++ 封装
+  ui/             UI 层公共 C ABI 与 C++ 封装
+  agency/         World、协议、传输与 AT-SPI C ABI
+  ui_agency/      UI → World 投影
+  canvas_agency/  Canvas → World 投影
 src/
-  core/
-    base/
-    runtime/
-    platform/wayland/
-    render/vulkan/
-    text/
-    canvas/
-    input/
-  ui/
-    ui/
-    layout/
-    widgets/
-    text_edit/
-    theme/
-    overlay/
-  modules/
+  core/detail/    Wayland、Vulkan、文本、Canvas 实现
+  ui/detail/      即时模式 UI、布局、文本编辑、无障碍
+  agency/         Agency C ABI、传输、AT-SPI
+  ui_agency/      UI → World 投影实现
+  canvas_agency/  Canvas → World 投影实现
+tests/            公共 ABI、离屏、Wayland、投影、AT-SPI 与应用验收
+examples/         参考应用与公开契约验收
 ```
-
-`platform/win32`、`platform/cocoa` 和相应渲染接入以后作为扩展后端加入；
-core/ui 公共头不为它们改变。Linux 当前不保留 X11 目录或分支。
-
-## 7. 平台和图形边界
-
-- 平台后端负责窗口、输入、IME、剪贴板、显示器/DPI 和系统服务；
-- 渲染后端负责 Vulkan，不把 Vulkan 对象暴露给 UI 层；
-- 平台后端向 core 提供可创建 Vulkan surface 的抽象入口；公共 API 只暴露窗口
-  和 Canvas 等抽象；
-- 原生句柄互操作以后通过扩展接口提供，不放进基础 ABI。
-
-## 8. 参考实现
-
-Lyren 的 `src/wl`、`src/gfx`、`src/text`、`src/ui` 与 `src/core` 是主要参考，
-来源和具体继承关系见 [`PROVENANCE.md`](PROVENANCE.md)。Lyren 的播放器、音频、
-网络和音乐界面不直接进入 core/ui。

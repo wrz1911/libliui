@@ -1,5 +1,9 @@
 # 决策记录
 
+> 说明：本文是 libliui 的决策记录，包含项目演进过程中的历史表述（如早期的
+> “改造期”“桥接层”等）。当前模块拓扑与术语以
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) 和 [`README.md`](README.md) 为准。
+
 本文件记录已经确定的高层决定。来源分为：
 
 - **用户**：用户明确给出的项目约束；
@@ -42,7 +46,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | A-26 | Canvas 完备性以三个闭包定义：表达闭包、扩展闭包、Agent 可学习闭包；新对象模型为 Canvas/Path/Paint/Layer/Image/Text/Material；Material/自定义 GPU 管线为正式目标；旧函数保留兼容包装 | 用户（2026-12-17） |
 | A-27 | README 只承担项目入口、身份与阅读地图；技术指标、实现盘点与测试命令迁入文档目录 | 用户（2026-12-17） |
 | A-28 | 旧核心原地改造，不另起炉灶：现有 `libliui_core` / `libliui_ui` 不抛弃，继续作为工程本体，World/Canvas/Agency 通过原地改造和增量模块落地；现有控件、Notepad、奇门、UI 预览是首批真实应用与验收载体，不是待绕开的兼容包袱；仍不以 Notepad 为唯一设计中心 | 用户（2026-12-17）澄清；补充/修订 A-24 中“旧默认控件降为参考套件”的弃置含义 |
-| A-29 | 快速 UI 元素层参考 HeroUI v3 的组合/渐进式披露、语义变体、样式与行为分离、Agent 友好文档经验；只做设计参考，不移植其代码、React/Tailwind/CSS、React context 或组件树；现有 UI 继续作为真实应用与验收载体 | 用户（2026-12-17）要求调研 hero3（HeroUI v3）；详见 docs/UI-ELEMENT-REFERENCE.md；A-28 |
+| A-29 | 快速 UI 元素层参考 HeroUI v3 的组合/渐进式披露、语义变体、样式与行为分离、Agent 友好文档经验；只做设计参考，不移植其代码、React/Tailwind/CSS、React context 或组件树；现有 UI 继续作为真实应用与验收载体 | 用户（2026-12-17）要求调研 hero3（HeroUI v3）；详见 docs/history/UI-ELEMENT-REFERENCE-2026.md；A-28 |
+| A-30 | 开发期允许为架构自洽进行公共头路径和模块命名的破坏性调整；当前文档统一为现在时的架构 / 契约 / 模块叙事，历史路线图、长期清单、调研与逐轮记录统一归档 | 用户（2026-12-17）确认；B-406 |
 
 ## 2. Agent 决定（用户已授权）
 
@@ -452,6 +457,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-371 | AT-SPI 文本写回验收：真实总线客户端分别调用 Value、Text.AddSelection 与 Text.ScrollSubstringTo，验证 adapter 构造 args 并命中 World action；fixture 用节点更新回读状态 | 关闭 B-367 仅实现未验证的缺口；证明 AT 文本操作与 Agent 共用 World action 语义；B-367 |
 | B-368 | Notepad `--atspi` 切换到 Agency World 投影：移除内部 UI AtspiBridge 路径，创建 World/UI bridge/AT-SPI adapter；16ms 定时器同时处理 server_poll 与 atspi_process；每帧 sync UI bridge 后 sync adapter | 让真实应用的无障碍路径汇入同一 World；AT 写回（Value/文本/激活）复用 World action；B-367、B-362 |
 | B-369 | UI preview `--atspi` 切换到 Agency World 投影：移除内部 UI AtspiBridge 路径；与 `--agency` 共享 World、UI bridge、atspi adapter 和 16ms timer | 让两个已接入 World 的真实应用都使用统一的无障碍投影；保留旧 UI AtspiBridge 仅作为测试/内部遗留路径；B-368、B-367 |
+
+| B-406 | World 投影模块正式化：`ui_agency/bridge.h` → `ui_agency/projection.h`，`canvas_agency/bridge.h` → `canvas_agency/projection.h`，源文件与测试同步改名，ABI 头快照重建；历史规划/调研/AGENTS 轮次归档到 docs/history；主文档改为当前架构 | 消除“桥接层/改造期”的过渡叙事，统一模块表达；投影模块仍保持可选依赖方向；B-397、B-402、A-30 |
 
 ## 3. 继承自 Lyren
 

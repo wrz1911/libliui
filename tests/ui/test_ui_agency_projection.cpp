@@ -6,7 +6,7 @@
 
 #include "libliui/agency/agency.h"
 #include "libliui/ui/accessibility.h"
-#include "libliui/ui_agency/bridge.h"
+#include "libliui/ui_agency/projection.h"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
 #include "ui/accessibility.hpp"

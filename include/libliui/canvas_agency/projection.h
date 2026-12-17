@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 /*
- * Optional projection of Canvas state into Agency World. The bridge owns no
+ * Optional projection of Canvas state into Agency World. The projection owns no
  * Canvas; callers invoke sync() on their UI thread while the Canvas is active.
  * Node ids are stable under the configured prefix:
  *   <prefix>:canvas            group, bounds = logical Canvas size
@@ -27,7 +27,7 @@ extern "C" {
  *   <prefix>:canvas:transform  value = [xx,xy,yx,yy,tx,ty]
  *   <prefix>:canvas:layer_depth numeric
  *   <prefix>:canvas:clip_depth  numeric
- * The World must outlive the bridge; destroy() removes these nodes.
+ * The World must outlive the projection; destroy() removes these nodes.
  */
 typedef struct libliui_canvas_agency libliui_canvas_agency;
 
@@ -98,36 +98,36 @@ typedef libliui_result (LIBLIUI_CALL *libliui_canvas_agency_action_args_fn)(
 LIBLIUI_CANVAS_AGENCY_API libliui_result
 libliui_canvas_agency_create(libliui_agency_world *world,
                              const libliui_canvas_agency_desc *desc,
-                             libliui_canvas_agency **out_bridge);
+                             libliui_canvas_agency **out_projection);
 
 LIBLIUI_CANVAS_AGENCY_API void
-libliui_canvas_agency_destroy(libliui_canvas_agency *bridge);
+libliui_canvas_agency_destroy(libliui_canvas_agency *projection);
 
 LIBLIUI_CANVAS_AGENCY_API libliui_result
-libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
+libliui_canvas_agency_sync(libliui_canvas_agency *projection,
                            libliui_core_canvas *canvas);
 
 /* Replaces the semantic object set; count == 0 clears it. */
 LIBLIUI_CANVAS_AGENCY_API libliui_result
 libliui_canvas_agency_set_objects(
-    libliui_canvas_agency *bridge,
+    libliui_canvas_agency *projection,
     const libliui_canvas_agency_object *objects, uint32_t count);
 
 /*
  * Validates a mirrored object action and routes it to a host callback. The
  * node_id is the full World id (<prefix>:object:<id>). Unknown objects/actions
- * return LIBLIUI_RESULT_UNSUPPORTED; NULL bridge/ids return
+ * return LIBLIUI_RESULT_UNSUPPORTED; NULL projection/ids return
  * LIBLIUI_RESULT_INVALID_ARGUMENT. These functions do not install a World
  * action handler; the host owns that handler and dispatches to these helpers.
  */
 LIBLIUI_CANVAS_AGENCY_API libliui_result
 libliui_canvas_agency_dispatch_action(
-    libliui_canvas_agency *bridge, const char *node_id, const char *action,
+    libliui_canvas_agency *projection, const char *node_id, const char *action,
     libliui_canvas_agency_action_fn callback, void *userdata);
 
 LIBLIUI_CANVAS_AGENCY_API libliui_result
 libliui_canvas_agency_dispatch_action_args(
-    libliui_canvas_agency *bridge, const char *node_id, const char *action,
+    libliui_canvas_agency *projection, const char *node_id, const char *action,
     const char *args_json, libliui_canvas_agency_action_args_fn callback,
     void *userdata);
 

@@ -88,7 +88,7 @@
 - [x] App 层键盘焦点/导航：Tab/Shift+Tab 在工具栏按钮、九宫、历史列表间切换；
   左右选择工具按钮并 Enter/Space 激活，方向键移动九宫选中宫，历史列表
   上下选择/Enter 载入；焦点视觉使用 ButtonState::focused / List focused；
-- [x] 公开无障碍桥接已暴露：`libliui_ui_a11y_*` + C++ RAII；App 发布窗口/
+- [x] 公开无障碍接口已暴露：`libliui_ui_a11y_*` + C++ RAII；App 发布窗口/
   工具按钮/时间字段/九宫/分栏/盘面摘要/历史动作与行/备注/姓名/心盘/穿壬
   编辑器节点；DoAction、normalized Value、Text 选择/滚动请求均有公开消费
   回调；备注文本选择状态尚未接入。

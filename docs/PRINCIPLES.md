@@ -57,10 +57,9 @@ Canvas 与 Agency 同级。文字、输入、IME、焦点、无障碍、时间�
 **不预设控件，不等于不预设法则。** 没有法，自绘自由只会变成碎片。
 
 现有 `Button`、`Select`、`List`、`DateTimePicker` 等公开默认控件是同一框架的
-既有实现和真实应用，正在被原地改造成 World/Canvas/Agency 语义，不是要抛弃的
-兼容包袱；它们仍不是 libliui 的身份中心。Notepad、奇门和 UI 预览是首批真实
-应用与验收载体，不是唯一设计起点；通用能力仍先进入内核，再回到这些应用中
-验证。
+现有控件和应用共享同一套 World/Canvas/Agency 语义；它们是框架的参考实现，
+不是 libliui 的身份中心。Notepad、奇门和 UI preview 是参考应用；通用能力
+先进入内核，再回到这些应用中验证。
 
 ## 4. Agent 友好就是无障碍
 

@@ -1,22 +1,18 @@
-# 实现现状（当前基线，持续原地改造）
+# 实现现状
 
-> **本文由原 README 的技术指标与实现盘点迁移而来（2026-12-17）。**
->
-> 它记录的是现有代码基线的实现范围：`libliui_core` / `libliui_ui` 两层、
-> 已有公开控件和测试。它们是当前工程本体和改造起点，不是要抛弃的旧实现。
-> 新总纲见 [PRINCIPLES.md](PRINCIPLES.md)、
-> [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 与
-> [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)；现有公开默认控件是当前实现与
-> 首批真实应用，会继续作为验收载体，仍不是框架定位中心。构建、测试和示例
-> 命令也收在本文件，README 只保留入口级信息。
+本文记录当前代码基线的实现范围、构建与测试入口。设计依据见
+[PRINCIPLES.md](PRINCIPLES.md)，模块拓扑见
+[ARCHITECTURE.md](ARCHITECTURE.md)，Agent/Canvas 契约见
+[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 与
+[CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。
 
-## 新方向实现进度（2026-12-17）
+## Agency、Canvas 与投影实现状态
 
 - Agency Core 内部模型、公共 C ABI、Grant 与传输已建立：`libliui_agency`
   共享库、`include/libliui/agency/agency.h`、`src/agency/agency.cpp`；内部实现
   位于 `src/core/detail/agency`。
 - 已实现：节点稳定 ID、快照、命令描述、动作/输入/命令 handler（支持新增
-  handler 的顺序路由、legacy fallback 与 action/command JSON 结果）、虚拟时间
+  handler 的顺序路由、fallback 与 action/command JSON 结果）、虚拟时间
   暂停/步进、Profile 能力差异、订阅事件通知、JSON-RPC 请求/响应、
   `session_handle_json`、`session_serve_stdio`、单客户端 `session_serve_unix`、
   多客户端 `libliui_agency_server_*`（每客户端独立 Session、共享 World、可选
@@ -25,7 +21,7 @@
   `server_poll` 允许
   宿主在自有线程以 0/短超时步进（handler 在调用线程，保持 UI 线程亲和性）。
 - World 节点已带无障碍语义：`focus_visible`、`active`、`numeric`
-  (value/min/max/increment)、`help_text`；C ABI 追加字段且旧
+  (value/min/max/increment)、`help_text`；C ABI 追加字段且较早
   `struct_size` 仍可读；Agency→AT-SPI 投影测试覆盖 slider
   Description/HelpText/Value/active；
 - 授权：`libliui_agency_grant` 与 `session_create_with_grant`；
@@ -45,7 +41,7 @@
   的 AT-SPI 也已切到同一 World 投影，`qimen.atspi` 用真实 AT-SPI 客户端把
   “主分栏”slider 写入 0.5 并读回（需启用可选 Qimen 构建）；
 - UI→World 无障碍适配已实现为可选库 `libliui_ui_agency`（`include/libliui/
-  ui_agency/bridge.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
+  ui_agency/projection.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
   节点，处理匿名节点稳定 key、parent、a11y 字段、重复同步无事件与消失节点
   清理；镜像 UI 现有 click/toggle 动作与 slider `set_value`、text
   `set_text_selection`/`scroll`/`set_text`（opt-in 时 focusable 节点另有 `focus`），
@@ -53,20 +49,20 @@
   宿主 action handler 路由回 UI id（不安装 handler）；
 - 内部 `Ui::accessibility()` 节点可用 `export_public_accessibility()`
   （UI internal）转换为公共快照；真实 Ui 控件→World→动作回写测试
-  `ui_agency.ui_bridge` 已覆盖，并进一步验证 Agent Session 通过
+  `ui_agency.projection` 已覆盖，并进一步验证 Agent Session 通过
   `observe.snapshot`/`act` 操作真实 Ui，动作在下一帧触发控件激活；
 - 公开窗口帧捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`
   请求下一帧的一次性 BGRA8 读回；为 Agent 验收与 `render.snapshot` 提供像素基础；
 - Material push constant 增加 `extra0/1/2` 三个标量参数（`libliui_core_material_
   set_extra_params` / C++ `Material::set_extra_params`）；复用既有 12 字节预留
-  空间，不改变管线布局或旧 shader 兼容性；离屏测试用独立 shader 验证；
+  空间，不改变管线布局或既有 shader 兼容性；离屏测试用独立 shader 验证；
 - Material 增加 4 个纹理槽：`libliui_core_material_set_texture` /
   C++ `Material::set_texture/clear_texture` 绑定 Image；push block 扩展为 48 字节
-  的 `extra_texture0..3`；离屏测试用独立 shader 采样绑定 Image，旧 20/32 字节
+  的 `extra_texture0..3`；离屏测试用独立 shader 采样绑定 Image，20/32 字节
   shader 仍兼容；
 - Material 增加 4 个 `vec4` uniform 槽：`libliui_core_material_set_uniform` /
   C++ `Material::set_uniform`；push block 扩展到 112 字节的 `uniforms[4]`；
-  离屏测试用独立 shader 验证 uniform0，旧 20/32/48 字节 shader 仍兼容；
+  离屏测试用独立 shader 验证 uniform0，20/32/48 字节 shader 仍兼容；
 - Material Paint（fill + stroke）：`LIBLIUI_CORE_PAINT_MATERIAL` /
   `libliui_core_paint.material_object` / C++ `paint_from_material`；通过临时
   Layer、路径 mask 和 Material filter 填充/描边路径；描边使用内部 stroke
@@ -95,7 +91,7 @@
   点击菜单/按钮、设置文本选区、整段替换文本与 opt-in 聚焦；World `input.inject`
   已接通 Notepad/UI preview（内部 wl 窗口）和奇门（公共 core Window 注入），
   v0 支持 pointer/key/text/ime（三个真实应用的 text_input 回调均已接入）；
-  UI bridge 提供文本选区/滚动动作 opt-out，奇门只声明 set_text；focus 动作
+  UI 投影提供文本选区/滚动动作 opt-out，奇门只声明 set_text；focus 动作
   支持按节点过滤，奇门只对自己实现的焦点目标声明 focus；Notepad/UI preview
   用 World 时间作为 Ui 帧时钟，16ms poll 按墙钟推进；奇门 AnimatedFloat 与菜单
   高亮也改用 World 时间（Agency pump 推进），Agent `time.control`
@@ -112,7 +108,7 @@
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏
-  测试覆盖嵌套路径裁剪交集、旧 `fill_rect` 与 Layer 内裁剪；
+  测试覆盖嵌套路径裁剪交集、既有 `fill_rect` 与 Layer 内裁剪；
 - Canvas 状态/对象桥（可选模块 `libliui_canvas_agency`）已实现：按
   `<prefix>:canvas*` 结构把 width/height/scale/alpha/transform/layer_depth/
   clip_depth 投影为 World 节点；应用可声明语义对象并投影为
@@ -127,9 +123,9 @@
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
   miter/round/bevel joins）经缓存式 CPU 掩码接入现有 GPU 图像管线；Canvas
-  `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态；旧
+  `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态；既有
   draw* 函数在非单位变换下经临时 Layer + 内置仿射 Material 统一跟随变换；
-  旧 `push_clip` 矩形也接入 Path clip 层并由 clip 类型栈匹配，单位变换仍快；
+  `push_clip` 矩形也接入 Path clip 层并由 clip 类型栈匹配，单位变换仍走快路径；
   Paint v0 支持 solid、linear-gradient 与
   radial-gradient（Path-local 端点/中心/半径、mask shader 合成、radial 精确
   逆仿射）与 image（复用 `libliui_core_texture`，第二 texture slot）；测试
@@ -145,7 +141,7 @@
   normal/additive/multiply/screen 混合模式，且 Renderer 统一有序 job 队列支持
   嵌套子层 Material filter；新增离屏像素回归
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有
-  text-runs 操作）已实现；旧 `libliui_core` / `libliui_ui` 仍是当前主构建。
+  text-runs 操作）已实现；`libliui_core` / `libliui_ui` 是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 
 ## 定位
@@ -162,7 +158,7 @@
 | C++ 接口 | 强制 C++26；公共接口只使用标准 C++26，不依赖 GCC/MSVC 私有扩展 |
 | CPU 基线 | x86-64-v3；更低 CPU 不支持，不保留运行时回退 |
 | 第一平台 | Linux（仅滚动发行版；当前基线 Arch Linux rolling）：Wayland + systemd + Vulkan |
-| Linux 回退 | 无 X11、无旧框架、无旧事件循环回退；不支持非滚动发行版 |
+| Linux 回退 | 无 X11、无外部 UI 框架回退、无其他事件循环回退；不支持非滚动发行版 |
 | Windows | 当前不实现、不承诺；仅定义最低支持：Windows 11 26H2+、Windows SDK 26H2、Clang + libstdc++、Win32、Vulkan；低于 26H2 不支持 |
 | macOS | 以后评估，预留 Cocoa + MoltenVK 后端 |
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
@@ -238,7 +234,7 @@
 - 本项目用 systemd `sd-event` 重写的事件循环；
 - 链接进公开 `libliui_core`，不导出内部符号；
 - 即时模式 UI 栈（`src/ui/detail`）已作为内部静态目标 `libliui_ui_internal`
-  迁移：`Ui`、按钮/输入框/菜单/模态/提示/滑块/标签页/开关/滚动、单行/多行
+  实现：`Ui`、按钮/输入框/菜单/模态/提示/滑块/标签页/开关/滚动、单行/多行
   文本编辑、cubic-bezier/spring 动画、`Frames` 帧调度、通用快捷键解析/录制/
   匹配、Paper/Obsidian 通用主题与 85 个通用图标；清单见
   [`src/ui/detail/LYREN-EXTRACT.md`](../src/ui/detail/LYREN-EXTRACT.md)；
@@ -364,7 +360,7 @@
   显式换行正文与内容测量；
 - 公开 UI Popover 绘制：title/message/icon、显式换行、固定宽度测量、
   ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责；
-- 可选 `libliui_ui_calendar`：tyme4cpp 桥接，公历/农历互转、42 格月历数据、
+- 可选 `libliui_ui_calendar`：tyme4cpp 集成，公历/农历互转、42 格月历数据、
   独立农历月网格、四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选表、
   日级黄历数据与 420px 黄历卡片、黄历 JSON/中文文本导出、日期范围关键字
   搜索，以及九宫八卦扩展计算钩子；预设
@@ -423,8 +419,8 @@
   标题/艺术家/专辑/uri 的 ASCII 大小写不敏感搜索；
 - 可选 `libliui_media_metadata`：TagLib 读取标题/艺术家/专辑/流派/年份/
   音轨号与时长/码率/采样率/声道数；
-- 主任务以 `docs/LONG-TERM-GOALS.md` 为准；公开 UI 交互/无障碍语义、
-  Windows 与真实触控等硬件手动验证列为延后 TODO，详见该文档末尾。
+- 公开 UI 交互/无障碍语义、Windows 与真实触控等硬件手动验证仍列为后续工作；
+  历史长期清单见 [`history/LONG-TERM-GOALS-2026.md`](history/LONG-TERM-GOALS-2026.md)。
 
 ![libliui 阶段 1 Wayland 窗口](images/stage1-wayland-window.png)
 
@@ -497,7 +493,7 @@
   菜单项；
 - 内部无障碍语义：可选的逐帧语义节点（按钮、标签、输入、开关、滑块、
   chip、link、tabs 与菜单项的角色、名称、值、焦点与状态），dialog/menu/
-  tab list/segmented/scroll 带父子层级；内部 AT-SPI 桥接基础
+  tab list/segmented/scroll 带父子层级；内部 AT-SPI 投影基础
   （`libliui_ui_atspi`，预览用 `--atspi` 启用）已可注册、发布语义树及
   焦点/状态/子节点变化事件，并提供 Component 的矩形、坐标、命中与图层
   查询、PropertyChange（accessible-name/role/parent/value）与 Action 接口

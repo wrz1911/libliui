@@ -14,7 +14,7 @@
 #include "internal.hpp"
 #include "libliui/agency/agency.h"
 #include "libliui/core/canvas.h"
-#include "libliui/canvas_agency/bridge.h"
+#include "libliui/canvas_agency/projection.h"
 #include "libliui/core/image.h"
 #include "libliui/core/image.hpp"
 #include "libliui/core/layer.h"

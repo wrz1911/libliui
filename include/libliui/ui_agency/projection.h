@@ -33,7 +33,7 @@ typedef struct libliui_ui_agency_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_agency_desc) */
     /*
      * Prefix for World node ids. NULL or empty selects "ui". Choose a unique
-     * prefix when several UI bridges or application nodes share one World.
+     * prefix when several UI projections or application nodes share one World.
      */
     const char *id_prefix;
     /* Appended; older callers may end the struct before this field. */
@@ -50,28 +50,28 @@ typedef struct libliui_ui_agency_desc {
  * an occurrence suffix. Parents with id 0 become World roots.
  *
  * sync() updates every mirror node and removes keys that disappeared since
- * the previous sync, so an empty snapshot clears the mirror. The bridge does
+ * the previous sync, so an empty snapshot clears the mirror. The projection does
  * not own the World and does not install World action handlers; it preserves
  * other World nodes. A node's actions are not inferred in v0.
  *
  * All calls use the caller's thread, like the rest of Agency Core. The World
- * must remain alive while the bridge is used.
+ * must remain alive while the projection is used.
  */
 LIBLIUI_UI_AGENCY_API libliui_result
 libliui_ui_agency_create(libliui_agency_world *world,
                          const libliui_ui_agency_desc *desc,
-                         libliui_ui_agency **out_bridge);
+                         libliui_ui_agency **out_projection);
 
 LIBLIUI_UI_AGENCY_API void
-libliui_ui_agency_destroy(libliui_ui_agency *bridge);
+libliui_ui_agency_destroy(libliui_ui_agency *projection);
 
 /*
  * Synchronises one UI accessibility snapshot. node_count == 0 clears all
- * nodes previously mirrored by this bridge. The node array and its borrowed
+ * nodes previously mirrored by this projection. The node array and its borrowed
  * strings only need to remain valid for the duration of this call.
  */
 LIBLIUI_UI_AGENCY_API libliui_result
-libliui_ui_agency_sync(libliui_ui_agency *bridge,
+libliui_ui_agency_sync(libliui_ui_agency *projection,
                        const libliui_ui_a11y_node *nodes,
                        uint32_t node_count);
 
@@ -80,7 +80,7 @@ typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_fn)(
 
 /*
  * Routes a World action back to the mirrored UI node. The mirror exposes the
- * same one-shot interactions as the UI accessibility bridge plus value/text
+ * same one-shot interactions as the UI accessibility projection plus value/text
  * actions: slider -> set_value, text_field/text_area/password_text ->
  * set_text_selection and scroll; nodes without a UI id or with other roles
  * expose no action.
@@ -91,7 +91,7 @@ typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_fn)(
  * caller's thread and receives the original UI node id.
  */
 LIBLIUI_UI_AGENCY_API libliui_result
-libliui_ui_agency_dispatch_action(libliui_ui_agency *bridge,
+libliui_ui_agency_dispatch_action(libliui_ui_agency *projection,
                                   const char *node_id,
                                   const char *action,
                                   libliui_ui_agency_action_fn callback,
@@ -103,7 +103,7 @@ typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_args_fn)(
 
 /*
  * Argument-preserving variant of dispatch_action for slider/text actions.
- * The bridge validates only that the node/action pair is mirrored; args_json
+ * The projection validates only that the node/action pair is mirrored; args_json
  * is passed through unchanged (null is treated as "{}"). Conventional args:
  *   set_value: {"value": number} in the node's numeric min..max;
  *   set_text_selection: {"caret": uint, "anchor": uint} UTF-8 byte offsets;
@@ -115,7 +115,7 @@ typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_args_fn)(
  */
 LIBLIUI_UI_AGENCY_API libliui_result
 libliui_ui_agency_dispatch_action_args(
-    libliui_ui_agency *bridge, const char *node_id, const char *action,
+    libliui_ui_agency *projection, const char *node_id, const char *action,
     const char *args_json, libliui_ui_agency_action_args_fn callback,
     void *userdata);
 

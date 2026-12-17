@@ -234,15 +234,15 @@ target_compile_options(libliui_ui_accessibility_test PRIVATE
 add_test(NAME ui.accessibility COMMAND libliui_ui_accessibility_test)
 set_tests_properties(ui.accessibility PROPERTIES TIMEOUT 30)
 
-add_executable(libliui_ui_agency_bridge_test test_ui_agency_bridge.cpp)
-target_link_libraries(libliui_ui_agency_bridge_test PRIVATE
+add_executable(libliui_ui_agency_projection_test test_ui_agency_projection.cpp)
+target_link_libraries(libliui_ui_agency_projection_test PRIVATE
     libliui_ui_internal libliui_ui_agency libliui_agency)
-target_compile_options(libliui_ui_agency_bridge_test PRIVATE
+target_compile_options(libliui_ui_agency_projection_test PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
-add_test(NAME ui_agency.ui_bridge COMMAND libliui_ui_agency_bridge_test)
-set_tests_properties(ui_agency.ui_bridge PROPERTIES TIMEOUT 30)
+add_test(NAME ui_agency.projection COMMAND libliui_ui_agency_projection_test)
+set_tests_properties(ui_agency.projection PROPERTIES TIMEOUT 30)
 
 add_test(NAME ui_agency.notepad
     COMMAND ${Python3_EXECUTABLE}

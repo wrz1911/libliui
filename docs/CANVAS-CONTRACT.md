@@ -61,7 +61,7 @@
   桥不改变绘制语义；
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
-  变换与 alpha；旧 `fill_rect*`/`stroke_rect*`/gradient/shimmer/wave/arc/
+  变换与 alpha；既有 `fill_rect*`/`stroke_rect*`/gradient/shimmer/wave/arc/
   shadow/texture/icon/text 绘制函数统一通过临时 Layer + 内置仿射 Material
   跟随同一 Canvas 变换（非单位变换时），并继续跟随 alpha/clip；旧
   `push_clip` 矩形在非单位变换下转为 Path clip 层，`pop_clip` 按 clip 类型
@@ -113,7 +113,7 @@
   节点并触发捕获；
 - **尚未实现**：Paint 的 shadow/color-matrix/glow 等其他 filter；Material 的
   设备丢失重建策略；GPU stencil
-  填充，以及旧绘制函数的状态
+  填充，以及既有绘制函数的状态
   变换兼容和与 Agency 的
   对象身份关联。
 
@@ -121,7 +121,7 @@
 缓存后复用；描边用局部几何并集（caps/joins 多边形）再复用填充栅格化。算法上保留原始曲线命令，
 按需自适应展平；边界用曲线导数极值精确计算；填充命中与掩码都按 winding /
 even-odd 统计，因此支持多轮廓、孔和自交，不要求先做布尔运算。Canvas 状态栈的
-save/restore 语义对齐常见 2D Canvas：保存变换、clip 与 alpha；旧绘制函数
+save/restore 语义对齐常见 2D Canvas：保存变换、clip 与 alpha；既有绘制函数
 已通过临时 Layer + 内置仿射 Material 与 Path/Paint 共享同一变换语义；仅 GPU
 stencil 路径尚未完成。CPU 掩码是正确、可缓存的 v0 渲染路径，
 不是最终性能上限；后续 GPU 路径不会走“对任意路径直接耳切”的路线（耳切要求
@@ -303,12 +303,12 @@ Canvas 的完备性因此不是“再加十种形状”，而是让应用和 Age
 
 ## 9. ABI 与兼容
 
-- 现有公开 `libliui_core_canvas_*` 固定函数是当前兼容入口和改造入口；
+- 现有公开 `libliui_core_canvas_*` 固定函数是当前固定入口；
   它们保留并逐步成为新对象模型的薄包装，不是要废弃的另一套渲染器；新对象
   模型通过新的公共 API/版本化头引入；
 - 新句柄是不透明对象，生命周期显式；不暴露内部结构体布局；
 - 现有函数保留为便利封装/兼容层，并继续服务现有 UI 路径；不能静默移除已有符号；
-- 旧函数与新模型共享同一 Canvas 状态和资源，不建立两套渲染器；
+- 固定函数与对象模型共享同一 Canvas 状态和资源，不建立两套渲染器；
 - C ABI 与 C++26 封装保持同一语义；公共头由 ABI 快照和 C11 编译测试约束；
 - 任何崩溃安全、线程约束、资源关闭顺序都必须在 API 文档中明确。
 

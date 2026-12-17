@@ -1,4 +1,4 @@
-#include "libliui/canvas_agency/bridge.h"
+#include "libliui/canvas_agency/projection.h"
 
 #include <algorithm>
 #include <array>
@@ -246,11 +246,11 @@ struct libliui_canvas_agency {
 extern "C" libliui_result
 libliui_canvas_agency_create(libliui_agency_world *world,
                              const libliui_canvas_agency_desc *desc,
-                             libliui_canvas_agency **out_bridge) {
-    if (out_bridge == nullptr) {
+                             libliui_canvas_agency **out_projection) {
+    if (out_projection == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    *out_bridge = nullptr;
+    *out_projection = nullptr;
     if (world == nullptr ||
         (desc != nullptr && desc->struct_size < sizeof(*desc))) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -263,10 +263,10 @@ libliui_canvas_agency_create(libliui_agency_world *world,
         }
     }
     try {
-        auto bridge = std::make_unique<libliui_canvas_agency>();
-        bridge->world = world;
-        bridge->prefix = std::move(prefix);
-        *out_bridge = bridge.release();
+        auto projection = std::make_unique<libliui_canvas_agency>();
+        projection->world = world;
+        projection->prefix = std::move(prefix);
+        *out_projection = projection.release();
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -276,36 +276,36 @@ libliui_canvas_agency_create(libliui_agency_world *world,
 }
 
 extern "C" void
-libliui_canvas_agency_destroy(libliui_canvas_agency *bridge) {
-    if (bridge == nullptr) {
+libliui_canvas_agency_destroy(libliui_canvas_agency *projection) {
+    if (projection == nullptr) {
         return;
     }
-    if (bridge->world != nullptr) {
-        for (const std::string &object_id : bridge->published_objects) {
+    if (projection->world != nullptr) {
+        for (const std::string &object_id : projection->published_objects) {
             const std::string id =
-                make_object_id(bridge->prefix, object_id);
-            (void)libliui_agency_world_remove_node(bridge->world, id.c_str());
+                make_object_id(projection->prefix, object_id);
+            (void)libliui_agency_world_remove_node(projection->world, id.c_str());
         }
-        bridge->published_objects.clear();
-        const std::string state = make_id(bridge->prefix, ":state");
+        projection->published_objects.clear();
+        const std::string state = make_id(projection->prefix, ":state");
         const std::array<const char *, 7> children = {
             ":transform", ":clip_depth", ":layer_depth", ":alpha",
             ":scale", ":height", ":width"};
         for (const char *suffix : children) {
-            const std::string id = make_id(bridge->prefix, suffix);
-            (void)libliui_agency_world_remove_node(bridge->world, id.c_str());
+            const std::string id = make_id(projection->prefix, suffix);
+            (void)libliui_agency_world_remove_node(projection->world, id.c_str());
         }
-        (void)libliui_agency_world_remove_node(bridge->world, state.c_str());
-        const std::string root = make_id(bridge->prefix, "");
-        (void)libliui_agency_world_remove_node(bridge->world, root.c_str());
+        (void)libliui_agency_world_remove_node(projection->world, state.c_str());
+        const std::string root = make_id(projection->prefix, "");
+        (void)libliui_agency_world_remove_node(projection->world, root.c_str());
     }
-    delete bridge;
+    delete projection;
 }
 
 extern "C" libliui_result
-libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
+libliui_canvas_agency_sync(libliui_canvas_agency *projection,
                            libliui_core_canvas *canvas) {
-    if (bridge == nullptr || bridge->world == nullptr || canvas == nullptr) {
+    if (projection == nullptr || projection->world == nullptr || canvas == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     float width = 0.0f;
@@ -327,9 +327,9 @@ libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     try {
-        NodeWriter writer{bridge->world};
-        const std::string root = make_id(bridge->prefix, "");
-        const std::string state = make_id(bridge->prefix, ":state");
+        NodeWriter writer{projection->world};
+        const std::string root = make_id(projection->prefix, "");
+        const std::string state = make_id(projection->prefix, ":state");
         const std::array<double, 4> bounds = {
             0.0, 0.0, static_cast<double>(width),
             static_cast<double>(height)};
@@ -343,47 +343,47 @@ libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        result = set_numeric(writer, bridge->prefix, state, ":width", "Width",
+        result = set_numeric(writer, projection->prefix, state, ":width", "Width",
                              width, 0.0, 1000000.0, 1.0);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        result = set_numeric(writer, bridge->prefix, state, ":height",
+        result = set_numeric(writer, projection->prefix, state, ":height",
                              "Height", height, 0.0, 1000000.0, 1.0);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        result = set_numeric(writer, bridge->prefix, state, ":scale", "Scale",
+        result = set_numeric(writer, projection->prefix, state, ":scale", "Scale",
                              scale, 0.0, 16.0, 0.1);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        result = set_numeric(writer, bridge->prefix, state, ":alpha", "Alpha",
+        result = set_numeric(writer, projection->prefix, state, ":alpha", "Alpha",
                              alpha, 0.0, 1.0, 0.01);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
         const std::string transform = transform_value(matrix);
-        result = writer.set(make_id(bridge->prefix, ":transform"), state,
+        result = writer.set(make_id(projection->prefix, ":transform"), state,
                             "label", "Transform", transform.c_str());
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        result = set_numeric(writer, bridge->prefix, state, ":layer_depth",
+        result = set_numeric(writer, projection->prefix, state, ":layer_depth",
                              "Layer depth", layer_depth, 0.0, 1024.0, 1.0);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
-        result = set_numeric(writer, bridge->prefix, state, ":clip_depth",
+        result = set_numeric(writer, projection->prefix, state, ":clip_depth",
                              "Clip depth", clip_depth, 0.0, 1024.0, 1.0);
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
 
         std::set<std::string> current_objects;
-        for (const Object &object : bridge->objects) {
+        for (const Object &object : projection->objects) {
             const std::string id =
-                make_object_id(bridge->prefix, object.id);
+                make_object_id(projection->prefix, object.id);
             current_objects.insert(object.id);
             std::vector<const char *> actions;
             actions.reserve(object.actions.size());
@@ -532,15 +532,15 @@ libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
                 return result;
             }
         }
-        for (const std::string &old_id : bridge->published_objects) {
+        for (const std::string &old_id : projection->published_objects) {
             if (current_objects.find(old_id) == current_objects.end()) {
                 const std::string id =
-                    make_object_id(bridge->prefix, old_id);
-                (void)libliui_agency_world_remove_node(bridge->world,
+                    make_object_id(projection->prefix, old_id);
+                (void)libliui_agency_world_remove_node(projection->world,
                                                        id.c_str());
             }
         }
-        bridge->published_objects = std::move(current_objects);
+        projection->published_objects = std::move(current_objects);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -551,9 +551,9 @@ libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
 
 extern "C" libliui_result
 libliui_canvas_agency_set_objects(
-    libliui_canvas_agency *bridge,
+    libliui_canvas_agency *projection,
     const libliui_canvas_agency_object *objects, std::uint32_t count) {
-    if (bridge == nullptr ||
+    if (projection == nullptr ||
         (count != 0 && objects == nullptr)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -571,7 +571,7 @@ libliui_canvas_agency_set_objects(
             }
             copied.push_back(copy_object(objects[i]));
         }
-        bridge->objects = std::move(copied);
+        projection->objects = std::move(copied);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
@@ -582,14 +582,14 @@ libliui_canvas_agency_set_objects(
 
 namespace {
 
-    const Object *find_object(const libliui_canvas_agency *bridge,
+    const Object *find_object(const libliui_canvas_agency *projection,
                               const char *node_id,
                               const char *action) {
-        if (bridge == nullptr || node_id == nullptr || action == nullptr) {
+        if (projection == nullptr || node_id == nullptr || action == nullptr) {
             return nullptr;
         }
-        for (const Object &object : bridge->objects) {
-            if (make_object_id(bridge->prefix, object.id) != node_id) {
+        for (const Object &object : projection->objects) {
+            if (make_object_id(projection->prefix, object.id) != node_id) {
                 continue;
             }
             for (const std::string &declared : object.actions) {
@@ -606,13 +606,13 @@ namespace {
 
 extern "C" libliui_result
 libliui_canvas_agency_dispatch_action(
-    libliui_canvas_agency *bridge, const char *node_id, const char *action,
+    libliui_canvas_agency *projection, const char *node_id, const char *action,
     libliui_canvas_agency_action_fn callback, void *userdata) {
-    if (bridge == nullptr || node_id == nullptr || action == nullptr ||
+    if (projection == nullptr || node_id == nullptr || action == nullptr ||
         callback == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (find_object(bridge, node_id, action) == nullptr) {
+    if (find_object(projection, node_id, action) == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
     return callback(userdata, node_id, action);
@@ -620,14 +620,14 @@ libliui_canvas_agency_dispatch_action(
 
 extern "C" libliui_result
 libliui_canvas_agency_dispatch_action_args(
-    libliui_canvas_agency *bridge, const char *node_id, const char *action,
+    libliui_canvas_agency *projection, const char *node_id, const char *action,
     const char *args_json, libliui_canvas_agency_action_args_fn callback,
     void *userdata) {
-    if (bridge == nullptr || node_id == nullptr || action == nullptr ||
+    if (projection == nullptr || node_id == nullptr || action == nullptr ||
         callback == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (find_object(bridge, node_id, action) == nullptr) {
+    if (find_object(projection, node_id, action) == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
     }
     return callback(userdata, node_id, action,

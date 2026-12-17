@@ -1,28 +1,30 @@
 # 模块
 
-> 状态：部分实现。`libliui_image` 已提供 PNG 子集；其余模块仍按草案推进。
-> 模块名称和 CMake 选项保持“核心/可选分离”的边界。
->
-> **改造说明（2026-12-17）**：现有 `libliui_core` / `libliui_ui` 与下方
-> “两层必需层”描述是当前实现和改造基础，不抛弃；公共 `libliui_agency`
-> （Agency Core，World/会话/JSON-RPC）等模块按新方向增量加入，并反过来驱动
-> 既有层改造。Canvas Core 与现有控件层的最终打包方式尚未冻结，以
-> [PRINCIPLES.md](PRINCIPLES.md) 和 [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)
-> 为准。
+> 状态：模块按独立增量开发；`libliui_image` 已提供 PNG 子集，媒体、网络等
+> 模块按各自能力实现。模块名称和 CMake 选项保持“核心/独立模块”的边界。
 
-## 1. 必需层与可选模块
+## 1. 公共层、World 内核与 World 投影
 
-只有两层是公共框架本体：
+公共机制由两层组成：
 
 | 目标 | 类型 | 依赖 | 说明 |
 |---|---|---|---|
-| `libliui_core` | 必需 | Linux 平台库、Vulkan、文本库 | 库层；可选静态归档 |
-| `libliui_ui` | 默认构建 | `libliui_core` | UI 层 |
+| `libliui_core` | 默认必需 | Linux 平台库、Vulkan、文本库 | 平台、Canvas、文本与渲染机制；可选静态归档 |
+| `libliui_ui` | 默认构建 | `libliui_core` | 即时模式 UI、布局、主题、测量与无障碍节点 |
 
-其他全部是可选模块。核心和 UI 层不能依赖这些模块，也不能因为关闭模块而改变
-公共 ABI。
+World 与投影是独立模块，core/ui 不反向依赖它们：
 
-## 2. 可选模块草案
+| 目标 | 角色 | 依赖 | 说明 |
+|---|---|---|---|
+| `libliui_agency` | World 语义内核 | 内部 JSON | World / Node / Event / Command / Session / Grant / Time / JSON-RPC |
+| `libliui_ui_agency` | UI → World 投影 | `libliui_agency`、`libliui_ui` | 公共 UI 无障碍快照与动作进入 World |
+| `libliui_canvas_agency` | Canvas → World 投影 | `libliui_agency`、`libliui_core` | Canvas 状态、语义对象与对象 action 进入 World |
+| `libliui_agency_atspi` | World → AT-SPI 投影 | `libliui_agency`、`libliui_ui` | World 与系统无障碍树的双向语义映射 |
+
+这些投影模块不是临时接入层：它们定义 UI、Canvas 与 AT-SPI 如何参与同一个
+World。宿主创建投影并负责同步、动作路由和生命周期。
+
+## 2. 领域与可选模块
 
 | 目标 | 内容 | 依赖/说明 |
 |---|---|---|
@@ -47,14 +49,14 @@
 | `libliui_media_providers` | 本地 provider 搜索（基于 media_local） | 依赖 media_core/media_local；保留在可选模块；支持静态归档 |
 | `libliui_media_local` | 本地音频文件扫描 + TagLib 元数据 | 依赖 media_core 与系统 TagLib；支持静态归档 |
 | `libliui_media_ui` | NowPlaying 卡片（公开 UI Label/Progress/Canvas） | 依赖 `libliui_ui`；不进入 GUI 核心；支持静态归档 |
-| `libliui_ui_calendar` | 传统历法/黄历桥接（tyme）：农历、四柱/五柱、先天候选、黄历数据与卡片 | 依赖 `libliui_ui` 与 tyme；不进入 GUI 核心；支持静态归档 |
+| `libliui_ui_calendar` | 传统历法/黄历集成（tyme）：农历、四柱/五柱、先天候选、黄历数据与卡片 | 依赖 `libliui_ui` 与 tyme；不进入 GUI 核心；支持静态归档 |
 
 Lyren 的音频、解码、网络和 provider 代码可以作为这些模块的来源；Lyren 的
 完整播放器应用外壳仍保持独立，不用公共库的“核心”身份强行吸收。
 
 ## 3. 构建开关
 
-建议的核心开关：
+常用构建开关：
 
 ```cmake
 option(LIBLIUI_BUILD_UI "Build the immediate-mode UI layer" ON)
@@ -331,7 +333,7 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `media.accounts.abi_symbols`/`media.accounts.abi_headers`；预设
   `media`/`media-static` 同时开启 accounts。
 
-### 5.13 `libliui_ui_calendar`（传统历法/黄历桥接）
+### 5.13 `libliui_ui_calendar`（传统历法/黄历集成）
 
 - 构建开关：`LIBLIUI_BUILD_UI_CALENDAR`（默认 `OFF`）；目标
   `libliui_ui_calendar`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
@@ -339,7 +341,7 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 公共边界：`include/libliui/ui/calendar.h`/`calendar.hpp`，C ABI
   `libliui_ui_calendar_*` 与 C++26 `SolarDateTime`/`LunarDate`/
   `BaziChart`/`AlmanacDay` 等；
-- 语义：tyme4cpp 桥接公历/农历、42 格公历月网格与独立农历月网格、
+- 语义：tyme4cpp 集成公历/农历、42 格公历月网格与独立农历月网格、
   四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选、日级黄历数据与
   420px 黄历卡片；
   `compute_extra` 为九宫八卦等未来算法提供 provider 钩子，无 provider
