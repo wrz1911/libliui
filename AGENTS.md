@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：新增原生 Notepad Demo（`examples/notepad`）：内部即时 UI 做
+  文本编辑/IME/剪贴板，core Canvas 自绘标题与超采样/字影；顶部路径栏
+  作为轻量文件打开/保存，无公共 ABI 变化；`libliui_notepad_demo`。
 - 2026-12-17：文本字形超采样：Canvas 级 1..4 factor，默认 1；字形按
   高分辨率栅格后缩回，不改变 shaping/测量；阴影 atlas 同步；仅文字；
   新增 `libliui_core_canvas_set_text_oversample` 追加 ABI。

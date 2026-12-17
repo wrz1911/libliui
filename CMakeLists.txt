@@ -1562,6 +1562,14 @@ target_compile_options(libliui_ui_preview_demo PRIVATE
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
 
+add_executable(libliui_notepad_demo examples/notepad/main.cpp)
+target_link_libraries(libliui_notepad_demo PRIVATE
+    libliui_ui_internal libliui_ui_atspi Threads::Threads)
+target_compile_options(libliui_notepad_demo PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+
 add_executable(libliui_wayland_text_public_demo examples/wayland-text-public/main.c)
 target_link_libraries(libliui_wayland_text_public_demo PRIVATE libliui_core Threads::Threads)
 

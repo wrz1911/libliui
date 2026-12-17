@@ -39,3 +39,5 @@
 
 引用 Lyren 的位置、许可证和“不作为核心继承”的应用专用内容统一放在
 [`PROVENANCE.md`](PROVENANCE.md)，避免在各文档里混写归属。
+16. [`NOTEPAD.md`](NOTEPAD.md)：原生 Notepad Demo：文本编辑、IME、剪贴板、
+    文件路径栏、主题、字影、1–4× 超采样与 AT-SPI。
