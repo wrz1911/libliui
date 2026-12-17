@@ -463,23 +463,53 @@ namespace libliui::ui {
                 continue;
             }
             if (style.has_shadow()) {
-                const bool color_glyph = e.color;
-                const float shadow_inv =
-                    color_glyph ? atlas_->color_inv_size()
-                                : atlas_->inv_size();
-                const gfx::TextureId shadow_texture =
-                    color_glyph ? atlas_->color_texture()
-                                : atlas_->texture();
-                const Rect shadow_uv{
-                    e.x * shadow_inv, e.y * shadow_inv,
-                    (e.x + e.w) * shadow_inv,
-                    (e.y + e.h) * shadow_inv};
-                mask_shadow_buffer(
-                    zx0, zy0, zw, zh, shadow_texture, shadow_uv,
-                    style.shadow_color,
-                    style.shadow_offset_x * scale_ * zoom_,
-                    style.shadow_offset_y * scale_ * zoom_,
-                    style.shadow_blur * scale_ * zoom_, color_glyph);
+                const float offset_x =
+                    style.shadow_offset_x * scale_ * zoom_;
+                const float offset_y =
+                    style.shadow_offset_y * scale_ * zoom_;
+                const float blur_px =
+                    style.shadow_blur * scale_ * zoom_;
+                const bool preblurred = !e.color && blur_px > 0.0f;
+                if (preblurred) {
+                    const text::AtlasEntry shadow_entry =
+                        atlas_->glyph_shadow(g.face, g.gid, q,
+                                             sub, blur_px);
+                    if (shadow_entry.w != 0) {
+                        const float pad =
+                            (shadow_entry.w - e.w) * 0.5f * zoom_;
+                        auto &sp = dest.emplace_back();
+                        sp.rect = {zx0 + offset_x - pad,
+                                   zy0 + offset_y - pad,
+                                   shadow_entry.w * zoom_,
+                                   shadow_entry.h * zoom_};
+                        sp.clip = clip_;
+                        premul(sp.color, style.shadow_color);
+                        const float sinv = atlas_->shadow_inv_size();
+                        sp.uv = {shadow_entry.x * sinv,
+                                 shadow_entry.y * sinv,
+                                 (shadow_entry.x + shadow_entry.w) * sinv,
+                                 (shadow_entry.y + shadow_entry.h) * sinv};
+                        sp.info[0] =
+                            static_cast<std::uint32_t>(gfx::Kind::glyph);
+                        sp.info[1] = atlas_->shadow_texture();
+                    }
+                } else {
+                    const bool color_glyph = e.color;
+                    const float shadow_inv =
+                        color_glyph ? atlas_->color_inv_size()
+                                    : atlas_->inv_size();
+                    const gfx::TextureId shadow_texture =
+                        color_glyph ? atlas_->color_texture()
+                                    : atlas_->texture();
+                    const Rect shadow_uv{
+                        e.x * shadow_inv, e.y * shadow_inv,
+                        (e.x + e.w) * shadow_inv,
+                        (e.y + e.h) * shadow_inv};
+                    mask_shadow_buffer(
+                        zx0, zy0, zw, zh, shadow_texture, shadow_uv,
+                        style.shadow_color, offset_x, offset_y,
+                        blur_px, color_glyph);
+                }
             }
             if (e.color) {
                 // Emoji keep their own colours and take only the text's alpha, unless they are a silhouette.

@@ -5,8 +5,10 @@
 #include "text/atlas.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 #include "gfx/image.hpp"
 #include "text/icons.hpp"
@@ -20,7 +22,7 @@ namespace libliui::text {
     }
 
     Atlas::~Atlas() {
-        for (const Sheet *s : {&mono_, &color_}) {
+        for (const Sheet *s : {&mono_, &color_, &shadow_}) {
             if (s->size) {
                 renderer_.destroy_texture(s->texture);
             }
@@ -91,6 +93,9 @@ namespace libliui::text {
         full.glyphs.clear();
         if (&full != &color_) {
             icons_.clear();
+        }
+        if (&full == &shadow_) {
+            shadow_glyphs_.clear();
         }
         reset_ = true;
     }
@@ -193,6 +198,147 @@ namespace libliui::text {
             entry = add(mono_, size, size, 0, size, coverage.data(), size);
         }
         return icons_.emplace(CacheKey(key), entry).first->second;
+    }
+
+    const AtlasEntry &Atlas::glyph_shadow(uint16_t face, uint32_t gid,
+                                          uint32_t q, int subpixel,
+                                          float blur) {
+        const std::array<std::uint32_t, 5> key{
+            face, gid, q, static_cast<std::uint32_t>(subpixel),
+            static_cast<std::uint32_t>(
+                std::lround(std::max(blur, 0.0f) * 4.0f))};
+        const CacheKey::View view{
+            std::string_view(reinterpret_cast<const char *>(key.data()),
+                             sizeof(key)),
+            0u};
+        if (const auto hit = shadow_glyphs_.find(view);
+            hit != shadow_glyphs_.end()) {
+            return hit->second;
+        }
+        Face &f = fonts_.face(face);
+        AtlasEntry entry;
+        if (f.ft) {
+            if (f.last_q != q) {
+                FT_Set_Char_Size(f.ft, 0, FT_F26Dot6(q * 16), 0, 0);
+                f.last_q = q;
+            }
+            if (!FT_Load_Glyph(f.ft, gid,
+                               FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP)) {
+                FT_GlyphSlot slot = f.ft->glyph;
+                if (slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+                    FT_Outline_Translate(&slot->outline, subpixel * 16, 0);
+                }
+                if (!FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT)) {
+                    const FT_Bitmap &bitmap = slot->bitmap;
+                    if (bitmap.width != 0 && bitmap.rows != 0 &&
+                        bitmap.pixel_mode == FT_PIXEL_MODE_GRAY) {
+                        if (!shadow_.size) {
+                            shadow_.size = 2048;
+                            shadow_.inv_size = 1.0f / 2048.0f;
+                            shadow_.texture = renderer_.create_texture(
+                                shadow_.size, shadow_.size,
+                                shadow_.format, true);
+                        }
+                        const int radius =
+                            std::max(1, static_cast<int>(std::ceil(blur)));
+                        const int pad = radius + 2;
+                        const int width =
+                            static_cast<int>(bitmap.width) + pad * 2;
+                        const int height =
+                            static_cast<int>(bitmap.rows) + pad * 2;
+                        std::vector<std::uint8_t> source(
+                            static_cast<std::size_t>(width) *
+                                static_cast<std::size_t>(height),
+                            0);
+                        for (int row = 0; row < static_cast<int>(bitmap.rows);
+                             ++row) {
+                            std::memcpy(
+                                &source[(static_cast<std::size_t>(row + pad) *
+                                             width) +
+                                        pad],
+                                bitmap.buffer +
+                                    static_cast<std::ptrdiff_t>(row) *
+                                        bitmap.pitch,
+                                static_cast<std::size_t>(bitmap.width));
+                        }
+                        const float sigma = std::max(blur * 0.5f, 0.5f);
+                        std::vector<float> kernel(
+                            static_cast<std::size_t>(radius * 2 + 1));
+                        float total = 0.0f;
+                        for (int i = -radius; i <= radius; ++i) {
+                            const float value =
+                                std::exp(-0.5f * static_cast<float>(i * i) /
+                                         (sigma * sigma));
+                            kernel[static_cast<std::size_t>(i + radius)] =
+                                value;
+                            total += value;
+                        }
+                        for (float &value : kernel) {
+                            value /= total;
+                        }
+                        std::vector<float> horizontal(
+                            static_cast<std::size_t>(width) *
+                                static_cast<std::size_t>(height),
+                            0.0f);
+                        for (int y = 0; y < height; ++y) {
+                            for (int x = 0; x < width; ++x) {
+                                float value = 0.0f;
+                                for (int i = -radius; i <= radius; ++i) {
+                                    const int sx = x + i;
+                                    if (sx < 0 || sx >= width) {
+                                        continue;
+                                    }
+                                    value +=
+                                        static_cast<float>(
+                                            source[static_cast<std::size_t>(y) *
+                                                       width +
+                                                   static_cast<std::size_t>(sx)]) *
+                                        kernel[static_cast<std::size_t>(
+                                            i + radius)];
+                                }
+                                horizontal[static_cast<std::size_t>(y) *
+                                               width +
+                                           static_cast<std::size_t>(x)] =
+                                    value;
+                            }
+                        }
+                        std::vector<std::uint8_t> output(
+                            static_cast<std::size_t>(width) *
+                                static_cast<std::size_t>(height),
+                            0);
+                        for (int y = 0; y < height; ++y) {
+                            for (int x = 0; x < width; ++x) {
+                                float value = 0.0f;
+                                for (int i = -radius; i <= radius; ++i) {
+                                    const int sy = y + i;
+                                    if (sy < 0 || sy >= height) {
+                                        continue;
+                                    }
+                                    value +=
+                                        horizontal[static_cast<std::size_t>(sy) *
+                                                       width +
+                                                   static_cast<std::size_t>(x)] *
+                                        kernel[static_cast<std::size_t>(
+                                            i + radius)];
+                                }
+                                output[static_cast<std::size_t>(y) *
+                                           width +
+                                       static_cast<std::size_t>(x)] =
+                                    static_cast<std::uint8_t>(
+                                        std::clamp(
+                                            std::lround(value), 0L, 255L));
+                            }
+                        }
+                        entry = add(
+                            shadow_, width, height,
+                            static_cast<int>(slot->bitmap_left) - pad,
+                            static_cast<int>(slot->bitmap_top) + pad,
+                            output.data(), width);
+                    }
+                }
+            }
+        }
+        return shadow_glyphs_.emplace(CacheKey(view), entry).first->second;
     }
 
 } // namespace libliui::text

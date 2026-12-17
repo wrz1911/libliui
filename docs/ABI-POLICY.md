@@ -881,6 +881,6 @@ libliui_core_canvas_draw_icon
 
 - 新增 `libliui_shadow` 共享描述：`color`（alpha 为浓度）、`offset_x/offset_y`（逻辑像素位置）、`blur`（逻辑像素扩散/模糊半径，0 为硬阴影）；`struct_size` 追加；
 - 新增 `libliui_core_canvas_draw_text_shadow`（单行文字）和 `libliui_core_canvas_draw_texture_shadow`（纹理 alpha mask）符号；`libliui_text_style` 与 `libliui_core_text_run` 的布局**保持不变**，避免内嵌结构体偏移变化；
-- 渲染层新增 `mask_shadow` primitive（5×5 高斯采样 + 源 rect 边界裁剪）；文字 glyph 和纹理共用该路径，字形 atlas 不串字；现有 `Kind::shadow` 圆角矩形路径保留；
+- 渲染层新增 `mask_shadow` primitive（源 rect 边界裁剪）；纹理/彩色 glyph 阴影使用 17×17 高斯采样；单色文字 glyph 阴影使用独立的**预模糊 shadow atlas**（CPU 一次性高斯模糊，缓存 glyph+size+blur），一次采样得到平滑边缘投影，避免采样矩阵点阵；现有 `Kind::shadow` 圆角矩形路径保留；
 - 默认关闭：没有调用新 API 时现有 UI/文字没有阴影；Button/Select 仍使用自己的圆角矩形阴影，不改变默认外观；
 - C++ `core::TextStyle` 增加 `Shadow` 值成员；`Canvas::draw_text` 在 `shadow.color.a > 0` 时转调新 ABI，measure/text_metrics 不受阴影影响；

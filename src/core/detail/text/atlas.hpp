@@ -53,6 +53,19 @@ namespace libliui::text {
         }
         const AtlasEntry &icon(std::string_view name, int size);
 
+        // Pre-blurred glyph coverage for text shadows. blur is in buffer pixels;
+        // the entry includes symmetric padding so the caller only offsets it.
+        const AtlasEntry &glyph_shadow(uint16_t face, uint32_t gid,
+                                       uint32_t q, int subpixel,
+                                       float blur);
+
+        gfx::TextureId shadow_texture() const {
+            return shadow_.texture;
+        }
+        float shadow_inv_size() const {
+            return shadow_.inv_size;
+        }
+
         gfx::TextureId texture() const {
             return mono_.texture;
         }
@@ -142,7 +155,9 @@ namespace libliui::text {
         Sheet mono_{VK_FORMAT_R8_UNORM, 1024, 2048, 1.f / 1024.f}, color_{VK_FORMAT_B8G8R8A8_UNORM, 0, 1024, 0.f};
         bool reset_ = false;
         CacheMap<AtlasEntry> icons_;
+        CacheMap<AtlasEntry> shadow_glyphs_;
         std::vector<uint8_t> scratch_;
+        Sheet shadow_{VK_FORMAT_R8_UNORM, 0, 2048, 0.f};
     };
 
 } // namespace libliui::text

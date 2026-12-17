@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：单色文字阴影响应“边缘投影”：新增独立 shadow atlas，
+  CPU 预模糊 glyph mask（按 glyph/size/blur 缓存），Painter 仅一次 glyph 采样；
+  不再使用 mask_shadow 网格叠影。纹理/彩色 glyph 仍保留 mask 路径。
 - 2026-12-17：阴影质量：5×5 高斯采样产生矩阵点阵；改为 17×17
   稠密高斯（step=blur/8）并取消阴影 dither；默认截图平滑通过。
 - 2026-12-17：修复文字/纹理阴影不可见：mask_shadow_buffer 把宽高误传为
