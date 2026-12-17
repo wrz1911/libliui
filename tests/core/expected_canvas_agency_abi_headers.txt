@@ -8,8 +8,32 @@ header libliui/canvas_agency/bridge.h
   struct libliui_canvas_agency_desc size=16 align=8
     field struct_size : uint32_t @byte=0
     field id_prefix : const char * @byte=8
+  struct libliui_canvas_agency_object size=144 align=8
+    field struct_size : uint32_t @byte=0
+    field id : const char * @byte=8
+    field role : const char * @byte=16
+    field name : const char * @byte=24
+    field value : const char * @byte=32
+    field description : const char * @byte=40
+    field help_text : const char * @byte=48
+    field bounds : libliui_rect @byte=56
+    field flags : uint32_t @byte=72
+    field actions : const char *const * @byte=80
+    field action_count : uint32_t @byte=88
+    field caret : uint64_t @byte=96
+    field anchor : uint64_t @byte=104
+    field numeric_value : double @byte=112
+    field numeric_min : double @byte=120
+    field numeric_max : double @byte=128
+    field numeric_increment : double @byte=136
   typedef libliui_canvas_agency = struct libliui_canvas_agency
+  typedef libliui_canvas_agency_action_args_fn = libliui_result (*)(void *, const char *, const char *, const char *)
+  typedef libliui_canvas_agency_action_fn = libliui_result (*)(void *, const char *, const char *)
   typedef libliui_canvas_agency_desc = struct libliui_canvas_agency_desc
+  typedef libliui_canvas_agency_object = struct libliui_canvas_agency_object
   function libliui_canvas_agency_create : libliui_result (libliui_agency_world *, const libliui_canvas_agency_desc *, libliui_canvas_agency **)
   function libliui_canvas_agency_destroy : void (libliui_canvas_agency *)
+  function libliui_canvas_agency_dispatch_action : libliui_result (libliui_canvas_agency *, const char *, const char *, libliui_canvas_agency_action_fn, void *)
+  function libliui_canvas_agency_dispatch_action_args : libliui_result (libliui_canvas_agency *, const char *, const char *, const char *, libliui_canvas_agency_action_args_fn, void *)
+  function libliui_canvas_agency_set_objects : libliui_result (libliui_canvas_agency *, const libliui_canvas_agency_object *, uint32_t)
   function libliui_canvas_agency_sync : libliui_result (libliui_canvas_agency *, libliui_core_canvas *)

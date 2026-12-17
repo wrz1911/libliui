@@ -94,11 +94,13 @@
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏
   测试覆盖嵌套路径裁剪交集、旧 `fill_rect` 与 Layer 内裁剪；
-- Canvas 状态桥（可选模块 `libliui_canvas_agency`）已实现：按 `<prefix>:canvas*`
-  结构把 width/height/scale/alpha/transform/layer_depth/clip_depth 投影为
-  World 节点；`libliui_core_canvas_get_layer_depth` / `get_clip_depth` 提供
-  状态读取；桥只读 Canvas，不改变绘制语义；测试 `core.canvas_core_offscreen`
-  覆盖节点、状态更新与销毁清理；
+- Canvas 状态/对象桥（可选模块 `libliui_canvas_agency`）已实现：按
+  `<prefix>:canvas*` 结构把 width/height/scale/alpha/transform/layer_depth/
+  clip_depth 投影为 World 节点；应用可声明语义对象并投影为
+  `<prefix>:object:*`，含变换后 bounds、actions 与 action 路由；Core 的
+  `get_layer_depth` / `get_clip_depth` 提供状态读取；测试
+  `core.canvas_core_offscreen` 覆盖节点、状态更新、对象 bounds/identity、
+  action dispatch 与销毁清理；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
   miter/round/bevel joins）经缓存式 CPU 掩码接入现有 GPU 图像管线；Canvas

@@ -1,3 +1,6 @@
 libliui_canvas_agency_create
 libliui_canvas_agency_destroy
+libliui_canvas_agency_dispatch_action
+libliui_canvas_agency_dispatch_action_args
+libliui_canvas_agency_set_objects
 libliui_canvas_agency_sync

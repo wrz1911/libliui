@@ -131,6 +131,34 @@ namespace {
         return paint;
     }
 
+    struct CanvasActionRoute {
+        int calls = 0;
+        std::string node;
+        std::string action;
+        std::string args;
+    };
+
+    libliui_result LIBLIUI_CALL record_canvas_action_simple(
+        void *userdata, const char *node, const char *action) {
+        auto *route = static_cast<CanvasActionRoute *>(userdata);
+        ++route->calls;
+        route->node = node != nullptr ? node : "";
+        route->action = action != nullptr ? action : "";
+        route->args.clear();
+        return LIBLIUI_RESULT_OK;
+    }
+
+    libliui_result LIBLIUI_CALL record_canvas_action(
+        void *userdata, const char *node, const char *action,
+        const char *args_json) {
+        auto *route = static_cast<CanvasActionRoute *>(userdata);
+        ++route->calls;
+        route->node = node != nullptr ? node : "";
+        route->action = action != nullptr ? action : "";
+        route->args = args_json != nullptr ? args_json : "";
+        return LIBLIUI_RESULT_OK;
+    }
+
     void count_text_rect(void *userdata, libliui_rect) {
         ++*static_cast<int *>(userdata);
     }
@@ -237,6 +265,90 @@ int main() {
                 const std::string text = snapshot;
                 check(text.find("[1,0,0,1,10,20]") != std::string::npos,
                       "Canvas Agency transform node follows state changes");
+                libliui_agency_string_free(snapshot);
+            }
+            static const char *const object_actions[] = {"click"};
+            libliui_canvas_agency_object object{};
+            object.struct_size =
+                static_cast<std::uint32_t>(sizeof(object));
+            object.id = "box";
+            object.role = "button";
+            object.name = "Canvas box";
+            object.value = "box-value";
+            object.bounds = libliui_rect{0.0f, 0.0f, 100.0f, 50.0f};
+            object.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                           LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
+            object.actions = object_actions;
+            object.action_count = 1;
+            object.numeric_value = 3.0;
+            object.numeric_min = 0.0;
+            object.numeric_max = 10.0;
+            object.numeric_increment = 1.0;
+            check(libliui_canvas_agency_set_objects(
+                      state_bridge, &object, 1) == LIBLIUI_RESULT_OK &&
+                      libliui_canvas_agency_sync(state_bridge,
+                                                 &state_canvas) ==
+                          LIBLIUI_RESULT_OK,
+                  "Canvas Agency semantic object can be declared");
+            snapshot = nullptr;
+            check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
+                      LIBLIUI_RESULT_OK &&
+                      snapshot != nullptr,
+                  "Canvas Agency object snapshot can be read");
+            if (snapshot != nullptr) {
+                const std::string text = snapshot;
+                check(text.find("\"id\":\"statetest:object:box\"") !=
+                          std::string::npos &&
+                          text.find("\"name\":\"Canvas box\"") !=
+                              std::string::npos &&
+                          text.find("\"role\":\"button\"") !=
+                              std::string::npos &&
+                          text.find("\"bounds\":[10.0,20.0,100.0,50.0]") !=
+                              std::string::npos &&
+                          text.find("\"actions\":[\"click\"]") !=
+                              std::string::npos,
+                      "Canvas Agency object projects transformed bounds and actions");
+                libliui_agency_string_free(snapshot);
+            }
+            CanvasActionRoute route;
+            check(libliui_canvas_agency_dispatch_action_args(
+                      state_bridge, "statetest:object:box", "click",
+                      "{\"tag\":7}", record_canvas_action, &route) ==
+                          LIBLIUI_RESULT_OK &&
+                      route.calls == 1 &&
+                      route.node == "statetest:object:box" &&
+                      route.action == "click" &&
+                      route.args == "{\"tag\":7}",
+                  "Canvas Agency object action dispatches to host");
+            check(libliui_canvas_agency_dispatch_action(
+                      state_bridge, "statetest:object:box", "click",
+                      record_canvas_action_simple, &route) ==
+                          LIBLIUI_RESULT_OK &&
+                      route.calls == 2 &&
+                      route.node == "statetest:object:box" &&
+                      route.action == "click" &&
+                      route.args.empty(),
+                  "Canvas Agency basic action dispatches to host");
+            check(libliui_canvas_agency_dispatch_action(
+                      state_bridge, "statetest:object:box", "toggle",
+                      record_canvas_action_simple, &route) ==
+                      LIBLIUI_RESULT_UNSUPPORTED &&
+                      route.calls == 2,
+                  "Canvas Agency rejects undeclared object actions");
+            check(libliui_canvas_agency_set_objects(state_bridge, nullptr, 0) ==
+                      LIBLIUI_RESULT_OK &&
+                      libliui_canvas_agency_sync(state_bridge,
+                                                 &state_canvas) ==
+                          LIBLIUI_RESULT_OK,
+                  "Canvas Agency object set can be cleared");
+            snapshot = nullptr;
+            check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
+                      LIBLIUI_RESULT_OK &&
+                      snapshot != nullptr,
+                  "Canvas Agency cleared-object snapshot can be read");
+            if (snapshot != nullptr) {
+                check(std::strstr(snapshot, "statetest:object:") == nullptr,
+                      "Canvas Agency removes cleared object nodes");
                 libliui_agency_string_free(snapshot);
             }
             libliui_canvas_agency_destroy(state_bridge);

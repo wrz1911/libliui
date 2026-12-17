@@ -32,6 +32,40 @@ typedef struct libliui_canvas_agency_desc {
     const char *id_prefix; /* NULL selects "canvas" */
 } libliui_canvas_agency_desc;
 
+/*
+ * A semantic object declared by the application for the current Canvas. Bounds
+ * are in Canvas-local logical coordinates and are transformed by the current
+ * Canvas matrix when published. `id` becomes <prefix>:object:<id>; strings and
+ * the actions array are copied by set_objects. Flags use
+ * libliui_agency_node_flag values. Actions are matched exactly and routed by
+ * dispatch_action / dispatch_action_args to the host callback.
+ */
+typedef struct libliui_canvas_agency_object {
+    uint32_t struct_size;
+    const char *id;
+    const char *role;
+    const char *name;
+    const char *value;
+    const char *description;
+    const char *help_text;
+    libliui_rect bounds;
+    uint32_t flags;
+    const char *const *actions;
+    uint32_t action_count;
+    uint64_t caret;
+    uint64_t anchor;
+    double numeric_value;
+    double numeric_min;
+    double numeric_max;
+    double numeric_increment;
+} libliui_canvas_agency_object;
+
+typedef libliui_result (LIBLIUI_CALL *libliui_canvas_agency_action_fn)(
+    void *userdata, const char *node_id, const char *action);
+typedef libliui_result (LIBLIUI_CALL *libliui_canvas_agency_action_args_fn)(
+    void *userdata, const char *node_id, const char *action,
+    const char *args_json);
+
 LIBLIUI_CANVAS_AGENCY_API libliui_result
 libliui_canvas_agency_create(libliui_agency_world *world,
                              const libliui_canvas_agency_desc *desc,
@@ -43,6 +77,30 @@ libliui_canvas_agency_destroy(libliui_canvas_agency *bridge);
 LIBLIUI_CANVAS_AGENCY_API libliui_result
 libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
                            libliui_core_canvas *canvas);
+
+/* Replaces the semantic object set; count == 0 clears it. */
+LIBLIUI_CANVAS_AGENCY_API libliui_result
+libliui_canvas_agency_set_objects(
+    libliui_canvas_agency *bridge,
+    const libliui_canvas_agency_object *objects, uint32_t count);
+
+/*
+ * Validates a mirrored object action and routes it to a host callback. The
+ * node_id is the full World id (<prefix>:object:<id>). Unknown objects/actions
+ * return LIBLIUI_RESULT_UNSUPPORTED; NULL bridge/ids return
+ * LIBLIUI_RESULT_INVALID_ARGUMENT. These functions do not install a World
+ * action handler; the host owns that handler and dispatches to these helpers.
+ */
+LIBLIUI_CANVAS_AGENCY_API libliui_result
+libliui_canvas_agency_dispatch_action(
+    libliui_canvas_agency *bridge, const char *node_id, const char *action,
+    libliui_canvas_agency_action_fn callback, void *userdata);
+
+LIBLIUI_CANVAS_AGENCY_API libliui_result
+libliui_canvas_agency_dispatch_action_args(
+    libliui_canvas_agency *bridge, const char *node_id, const char *action,
+    const char *args_json, libliui_canvas_agency_action_args_fn callback,
+    void *userdata);
 
 #ifdef __cplusplus
 }

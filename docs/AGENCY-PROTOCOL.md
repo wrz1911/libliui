@@ -27,6 +27,9 @@
   `ui_agency.notepad_atspi` 用真实总线客户端验证菜单/对话框；UI preview 的
   `--atspi` 同样走 World 投影，CTest `ui_agency.preview_atspi` 用真实总线
   客户端验证 slider Value 写入；
+- Canvas 状态/对象投影（可选 `libliui_canvas_agency`）：Canvas 尺寸、transform、
+  alpha、层/clip 深度和语义对象进入同一 World；对象动作由宿主 World action
+  handler 调用 `libliui_canvas_agency_dispatch_action*` 校验并回写；
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端 serve）、`agency.server_poll`（同一测试用 poll 步进）、
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`、`ui_agency.notepad`

@@ -90,6 +90,20 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Canvas 语义对象进入 World（新目标 Round 4）
+
+- `libliui_canvas_agency` 扩展对象 API：`set_objects` 校验并复制应用语义对象
+  （id/role/name/value/description/help/actions/flags/caret/numeric，bounds 为
+  Canvas 局部逻辑坐标）；sync 按当前 transform 转 AABB 并发布
+  `<prefix>:object:<id>` 节点；`dispatch_action` / `dispatch_action_args` 校验
+  action 后回调宿主；clear/object 删除同步移除旧节点。
+- 测试：离屏测试声明 button 对象，断言 `[1,0,0,1,10,20]` 下 bounds 为
+  `[10,20,100,50]`、actions 节点、args 路由与未声明 action 拒绝、clear 清理；
+  ABI 快照更新。
+- 文档、决策 B-384；dev 全量 59/59，Canvas Agency ABI 符号/头文件快照更新。
+- 未做：Canvas 对象动作到真实 UI/Canvas 绘制回写的应用集成；Text/Path/Layer
+  内建对象自动身份；设备丢失重建。
+
 ## 2026-12-17 Canvas 状态进入 World（新目标 Round 3）
 
 - 新增可选模块 `libliui_canvas_agency` / `include/libliui/canvas_agency/bridge.h`；

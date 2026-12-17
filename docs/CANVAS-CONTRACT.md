@@ -47,8 +47,10 @@
 - Canvas 状态可观察：`libliui_core_canvas_get_layer_depth` /
   `get_clip_depth` 返回当前层与裁切深度；可选模块 `libliui_canvas_agency`
   将 Canvas 尺寸、缩放、alpha、变换、层深和 clip 深投影为稳定 World 节点
-  （`<prefix>:canvas*`），供 Agent 调试和 AT 投影复用；它只读 Canvas 状态，
-  不改变绘制语义；
+  （`<prefix>:canvas*`），供 Agent 调试和 AT 投影复用；应用还可用
+  `libliui_canvas_agency_set_objects` 声明语义对象（本地 bounds、role/name/value、
+  actor/numeric 状态），桥按当前 Canvas 变换投影为 `<prefix>:object:*` 节点，
+  并通过 `dispatch_action*` 把已声明 action 路由回宿主；桥不改变绘制语义；
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧 `fill_rect*`/`stroke_rect*`/gradient/shimmer/wave/arc/
