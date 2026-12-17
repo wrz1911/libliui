@@ -36,6 +36,7 @@ namespace libliui::gfx {
         std::uint32_t source_index = 0;
         std::array<float, 3> extra{1.0f, 1.0f, 1.0f};
         std::array<std::uint32_t, 4> extra_textures{};
+        std::array<std::array<float, 4>, 4> uniforms{};
     };
 
     static void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access,
@@ -345,6 +346,19 @@ namespace libliui::gfx {
         return true;
     }
 
+    bool Renderer::set_material_uniform(
+        MaterialId material_id, std::uint32_t slot,
+        const std::array<float, 4> &values) {
+        if (material_id == 0 || material_id > materials_.size() ||
+            !materials_[material_id - 1] ||
+            materials_[material_id - 1]->pipeline == VK_NULL_HANDLE ||
+            slot >= 4u) {
+            return false;
+        }
+        materials_[material_id - 1]->uniforms[slot] = values;
+        return true;
+    }
+
     bool Renderer::set_material_texture(MaterialId material_id,
                                         std::uint32_t slot, TextureId texture) {
         if (material_id == 0 || material_id > materials_.size() ||
@@ -449,6 +463,7 @@ namespace libliui::gfx {
             push.source_index = job.source;
             push.extra = material.extra;
             push.extra_textures = material.extra_textures;
+            push.uniforms = material.uniforms;
             vkCmdPushConstants(cmd, filter_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof push, &push);
             vkCmdDraw(cmd, 4, 1, 0, 0);

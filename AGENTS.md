@@ -46,6 +46,17 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Material uniform 槽（Round 36）
+
+- FilterPush 再扩展 4 个 vec4 uniform 槽（偏移 48..111，总 112 字节）；新增
+  `Renderer::set_material_uniform`、`libliui_core_material_set_uniform`、
+  C++ `Material::set_uniform`；slot 0..3，默认 (0,0,0,0)，必须有限。
+- 新 shader `tests/shaders/material_uniform.frag` 与离屏像素测试：设置
+  uniform0=(0.25,0.5,0.75,1)，输出 (64,128,191)；旧 swap/extra/texture shader
+  在 112 字节 push range 下仍通过。
+- 文档、决策 B-351、Core ABI 符号/头文件快照更新；全量 dev 50/50 通过。
+- 后续：UBO/动态 uniform 数组、顶点 shader、Material Paint、GPU stencil。
+
 ## 2026-12-17 Material 纹理槽（Round 35）
 
 - Renderer FilterPush 扩为 48 字节：前 32 字节保持 params/source_index/

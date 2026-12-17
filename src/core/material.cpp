@@ -93,6 +93,26 @@ libliui_core_material_set_extra_params(libliui_core_material *material,
 }
 
 extern "C" libliui_result
+libliui_core_material_set_uniform(libliui_core_material *material,
+                                  std::uint32_t slot,
+                                  const float values[4]) {
+    if (material == nullptr || slot >= 4u || values == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (!std::isfinite(values[i])) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
+    return material->renderer != nullptr &&
+                   material->renderer->set_material_uniform(
+                       material->id, slot,
+                       {values[0], values[1], values[2], values[3]})
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_INVALID_STATE;
+}
+
+extern "C" libliui_result
 libliui_core_material_set_texture(libliui_core_material *material,
                                   std::uint32_t slot,
                                   const libliui_core_image *image) {

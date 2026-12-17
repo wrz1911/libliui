@@ -481,6 +481,7 @@ header libliui/core/material.h
   function libliui_core_material_set_extra_params : libliui_result (libliui_core_material *, const float *)
   function libliui_core_material_set_params : libliui_result (libliui_core_material *, const float *)
   function libliui_core_material_set_texture : libliui_result (libliui_core_material *, uint32_t, const libliui_core_image *)
+  function libliui_core_material_set_uniform : libliui_result (libliui_core_material *, uint32_t, const float *)
 header libliui/core/path.h
   enum libliui_core_paint_kind underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_SOLID = 1

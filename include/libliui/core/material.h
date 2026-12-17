@@ -21,9 +21,10 @@ typedef struct libliui_core_material libliui_core_material;
  *   set 0 binding 0: sampler2D textures[];
  *   push constant: struct { vec4 params; uint source_index; };
  *     The framework's push block also carries float extra0, extra1 and
- *     extra2 at byte offsets 20, 24 and 28, and four uint texture indices
- *     extra_texture0..3 at offsets 32, 36, 40 and 44. Shaders may ignore the
- *     extra fields or declare the ones they use; the block is 48 bytes.
+ *     extra2 at byte offsets 20, 24 and 28, four uint texture indices
+ *     extra_texture0..3 at offsets 32, 36, 40 and 44, and four vec4 uniform
+ *     slots uniform0..3 at offsets 48 through 111. Shaders may ignore the
+ *     extra fields or declare the ones they use; the block is 112 bytes.
  *   final output: vec4 premultiplied color.
  * The shader can sample the source layer with
  * textures[nonuniformEXT(pc.source_index)] (GL_EXT_nonuniform_qualifier).
@@ -67,6 +68,14 @@ LIBLIUI_API libliui_result
 libliui_core_material_set_texture(libliui_core_material *material,
                                   uint32_t slot,
                                   const libliui_core_image *image);
+/*
+ * Sets one of four vec4 uniform slots (uniform0..uniform3) in the material
+ * push block. Values must be finite; defaults are (0, 0, 0, 0).
+ */
+LIBLIUI_API libliui_result
+libliui_core_material_set_uniform(libliui_core_material *material,
+                                  uint32_t slot,
+                                  const float values[4]);
 
 #ifdef __cplusplus
 }

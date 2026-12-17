@@ -48,14 +48,16 @@
 - Material v0：公开 `libliui_core_material` / C++ `Material`，由活动 Canvas 创建
   自定义 SPIR-V fragment shader（固定全屏顶点阶段、`textures[nonuniformEXT(
   pc.source_index)]`、`{vec4 params; uint source_index;}` 前导字段，以及
-  同一 push block 偏移 20/24/28 的 `extra0/1/2` 标量和偏移 32..44 的
-  `extra_texture0..3` 纹理槽），通过 `libliui_core_layer_set_material` 作为
-  Layer 合成前的 GPU filter；材质 Pipeline 固定 RGBA16F，当前仅支持 Layer
-  filter；尚无 Paint 材质、顶点 shader、完整 uniform 体系与缓存/重建策略；
+  同一 push block 偏移 20/24/28 的 `extra0/1/2` 标量、偏移 32..44 的
+  `extra_texture0..3` 纹理槽，以及偏移 48..111 的 4 个 `vec4` uniform 槽），
+  通过 `libliui_core_layer_set_material` 作为 Layer 合成前的 GPU filter；材质
+  Pipeline 固定 RGBA16F，当前仅支持 Layer filter；尚无 Paint 材质、顶点 shader、
+  UBO/动态 uniform 数组与缓存/重建策略；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
-  params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样）的像素；
+  params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样，
+  uniform0 vec4 可独立着色）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
@@ -66,8 +68,8 @@
   Material/Text/UI 并捕获真实窗口帧；
 - **尚未实现**：Layer 的 blend 与嵌套（已支持路径 alpha mask、blur filter 与
   Material filter）；Paint 的 filter/blend；Material 的 Paint 路径、顶点 shader、
-  完整 uniform 体系与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换兼容
-  和与 Agency 的
+  UBO/动态 uniform 数组与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换
+  兼容和与 Agency 的
   对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，

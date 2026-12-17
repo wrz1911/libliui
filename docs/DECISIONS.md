@@ -397,6 +397,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-348 | 真实 Ui 集成测试扩展为 Agent JSON-RPC 闭环：Session observe/act → World action handler → `libliui_ui_agency_dispatch_action` → Ui::request_activate → 下一帧控件激活 | 证明现有 Ui 语义可被 Agent 经同一 World 观察和操作，而非仅镜像数据；仍使用 `session_handle_json`，未接 UDS/应用事件循环；B-345–B-347 |
 | B-349 | Material push constant 预留 12 字节扩展为 `extra0/1/2`，新增 `libliui_core_material_set_extra_params` / C++ `set_extra_params`；默认 (1,1,1) | 在不改变 Material 管线布局与旧 shader 的前提下开放额外标量参数；不宣称完整 uniform/纹理体系；B-337、A-26 |
 | B-350 | Material 增加 4 个纹理槽：`libliui_core_material_set_texture` / C++ `Material::set_texture/clear_texture` 绑定 Image；push constant 扩展为 48 字节含 `extra_texture0..3` | 在既有 bindless 纹理表上直接引用 Image，无需改描述符布局；旧 shader 在更大 push range 下仍通过验证；Image 生命周期由宿主保证；B-349、A-26 |
+| B-351 | Material push constant 再扩展 4 个 vec4 uniform 槽（偏移 48..111，块 112 字节），API `libliui_core_material_set_uniform` / C++ `set_uniform` | 在不改变 descriptor layout 的情况下给 shader 提供通用常量；仍非 UBO/动态 uniform 数组；旧 shader 兼容通过验证；B-350、A-26 |
 
 ## 3. 继承自 Lyren
 

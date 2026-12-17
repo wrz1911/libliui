@@ -69,6 +69,7 @@ libliui_core_material_destroy
 libliui_core_material_set_extra_params
 libliui_core_material_set_params
 libliui_core_material_set_texture
+libliui_core_material_set_uniform
 libliui_core_path_bounds
 libliui_core_path_clear
 libliui_core_path_close

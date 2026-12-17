@@ -35,6 +35,9 @@ namespace {
     alignas(4) static const unsigned char material_texture_spv[] = {
 #embed "material_texture.frag.spv"
     };
+    alignas(4) static const unsigned char material_uniform_spv[] = {
+#embed "material_uniform.frag.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -556,6 +559,55 @@ int main() {
         }
         if (material_texture_image != nullptr) {
             libliui_core_image_destroy(material_texture_image);
+        }
+
+        libliui_core_material *uniform_material = nullptr;
+        check(libliui_core_material_create(&helper, material_uniform_spv,
+                                           sizeof(material_uniform_spv),
+                                           &uniform_material) ==
+                      LIBLIUI_RESULT_OK &&
+                  uniform_material != nullptr,
+              "material with uniform slots can be created");
+        libliui_core_layer *uniform_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &uniform_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  uniform_layer != nullptr,
+              "uniform material layer can be created");
+        if (uniform_material != nullptr && uniform_layer != nullptr) {
+            const float uniform_values[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+            check(libliui_core_material_set_uniform(
+                      uniform_material, 0, uniform_values) ==
+                      LIBLIUI_RESULT_OK,
+                  "material uniform slot can be updated");
+            check(libliui_core_material_set_uniform(
+                      uniform_material, 4, uniform_values) ==
+                      LIBLIUI_RESULT_INVALID_ARGUMENT,
+                  "material uniform slots reject out-of-range slots");
+            check(libliui_core_layer_set_material(uniform_layer,
+                                                  uniform_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "uniform material can be attached to a layer");
+            const auto uniform_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, uniform_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "uniform material layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "uniform material layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "uniform material layer can end");
+            });
+            const auto uniform_pixel = pixel_at(uniform_image, 64, 64);
+            check(near(uniform_pixel.r, 64) && near(uniform_pixel.g, 128) &&
+                      near(uniform_pixel.b, 191) && uniform_pixel.a >= 240,
+                  "material uniform slot reaches the shader");
+        }
+        if (uniform_layer != nullptr) {
+            libliui_core_layer_destroy(uniform_layer);
+        }
+        if (uniform_material != nullptr) {
+            libliui_core_material_destroy(uniform_material);
         }
 
         libliui_core_text_run text_run{};

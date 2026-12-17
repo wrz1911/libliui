@@ -70,6 +70,14 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    set_uniform(std::uint32_t slot,
+                const std::array<float, 4> &values) const {
+        const float data[4] = {values[0], values[1], values[2], values[3]};
+        return to_expected(
+            libliui_core_material_set_uniform(handle_, slot, data));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     set_texture(std::uint32_t slot, const Image &image) const {
         return to_expected(libliui_core_material_set_texture(
             handle_, slot, image.native_handle()));
