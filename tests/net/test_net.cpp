@@ -142,6 +142,18 @@ int main() {
     check(simple_get.has_value() && simple_get->status_code == 200,
           "C++ get helper");
 
+    std::string streamed;
+    auto streamed_response = perform_stream(
+        request, [&](std::string_view chunk) {
+            streamed.append(chunk);
+            return true;
+        });
+    check(streamed_response.has_value() &&
+              streamed_response->status_code == 200 &&
+              streamed_response->body == "hello" &&
+              streamed == "hello",
+          "C++ streaming GET invokes the chunk callback");
+
     libliui_net_request public_request{};
     public_request.struct_size = sizeof(public_request);
     public_request.method = "GET";

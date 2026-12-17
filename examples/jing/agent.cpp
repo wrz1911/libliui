@@ -1168,11 +1168,9 @@ bool valid_header_value(std::string_view value) {
     return true;
 }
 
-} // namespace
-
-std::expected<nlohmann::json, std::string>
-perform_openai(const AgentSettings &settings,
-               const nlohmann::json &request) {
+std::expected<libliui::net::Request, std::string>
+build_model_request(const AgentSettings &settings,
+                    const nlohmann::json &request) {
     if (settings.api_key.empty() && settings.account_token.empty()) {
         return std::unexpected(
             "未配置模型凭据：请连接 DeepSeek 账号或设置 JING_API_KEY / "
@@ -1222,7 +1220,19 @@ perform_openai(const AgentSettings &settings,
     http.body = std::move(body);
     http.timeout_ms = settings.http_timeout_ms;
     http.follow_redirects = false;
-    auto response = libliui::net::perform(http);
+    return http;
+}
+
+} // namespace
+
+std::expected<nlohmann::json, std::string>
+perform_openai(const AgentSettings &settings,
+               const nlohmann::json &request) {
+    auto http = build_model_request(settings, request);
+    if (!http) {
+        return std::unexpected(http.error());
+    }
+    auto response = libliui::net::perform(*http);
     if (!response) {
         return std::unexpected("模型请求失败: " +
                                std::string(response.error().message));
@@ -1232,6 +1242,333 @@ perform_openai(const AgentSettings &settings,
             "模型 API 返回 HTTP " +
             std::to_string(response->status_code) + ": " +
             truncate_text(response->body, 2000));
+    }
+    try {
+        return nlohmann::json::parse(response->body);
+    } catch (const std::exception &error) {
+        return std::unexpected(std::string("模型响应不是合法 JSON: ") +
+                               error.what());
+    }
+}
+
+namespace {
+
+class ChatCompletionStream {
+public:
+    void consume(std::string_view chunk, const ModelDeltaFn &on_delta) {
+        if (mode_ == Mode::unknown) {
+            prefix_.append(chunk);
+            const std::size_t first =
+                prefix_.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos) {
+                return;
+            }
+            const std::string_view view(prefix_);
+            if (view[first] == '{' || view[first] == '[') {
+                mode_ = Mode::json;
+                prefix_.clear();
+                return;
+            }
+            if (view.substr(first, 5) == "data:" ||
+                view.substr(first, 6) == "event:" ||
+                view.substr(first, 2) == "id:" ||
+                view.substr(first, 6) == "retry:" ||
+                view[first] == ':') {
+                mode_ = Mode::sse;
+                consume_sse(prefix_, on_delta);
+                prefix_.clear();
+                return;
+            }
+            if (prefix_.size() < 8) {
+                return;
+            }
+            mode_ = Mode::sse;
+            consume_sse(prefix_, on_delta);
+            prefix_.clear();
+            return;
+        }
+        if (mode_ == Mode::sse) {
+            consume_sse(chunk, on_delta);
+        }
+    }
+
+    void finalize(const ModelDeltaFn &on_delta) {
+        if (mode_ == Mode::sse) {
+            if (!line_.empty()) {
+                handle_line(line_, on_delta);
+                line_.clear();
+            }
+            process_event(on_delta);
+        } else if (mode_ == Mode::unknown && !prefix_.empty()) {
+            std::string leftover = std::move(prefix_);
+            prefix_.clear();
+            consume(leftover, on_delta);
+        }
+    }
+
+    [[nodiscard]] bool sse() const noexcept {
+        return mode_ == Mode::sse;
+    }
+
+    [[nodiscard]] const std::string &error() const noexcept {
+        return error_;
+    }
+
+    [[nodiscard]] nlohmann::json response() const {
+        nlohmann::json message = {
+            {"role", "assistant"},
+            {"content", content_},
+        };
+        if (!tools_.empty()) {
+            nlohmann::json calls = nlohmann::json::array();
+            for (const auto &[index, tool] : tools_) {
+                (void)index;
+                nlohmann::json call = {
+                    {"id", tool.id.empty()
+                               ? "call-" + std::to_string(index)
+                               : tool.id},
+                    {"type", "function"},
+                    {"function", {{"name", tool.name},
+                                  {"arguments", tool.arguments}}},
+                };
+                calls.push_back(std::move(call));
+            }
+            message["tool_calls"] = std::move(calls);
+        }
+        nlohmann::json choice = {
+            {"index", 0},
+            {"message", std::move(message)},
+        };
+        if (!finish_reason_.empty()) {
+            choice["finish_reason"] = finish_reason_;
+        }
+        nlohmann::json result = {
+            {"choices", nlohmann::json::array({std::move(choice)})},
+        };
+        if (!id_.empty()) {
+            result["id"] = id_;
+        }
+        if (!model_.empty()) {
+            result["model"] = model_;
+        }
+        if (created_ != 0) {
+            result["created"] = created_;
+        }
+        if (!usage_.is_null()) {
+            result["usage"] = usage_;
+        }
+        return result;
+    }
+
+private:
+    enum class Mode {
+        unknown,
+        sse,
+        json,
+    };
+
+    struct ToolCall {
+        std::string id;
+        std::string name;
+        std::string arguments;
+    };
+
+    void consume_sse(std::string_view chunk, const ModelDeltaFn &on_delta) {
+        line_.append(chunk);
+        for (;;) {
+            const std::size_t newline = line_.find('\n');
+            if (newline == std::string::npos) {
+                break;
+            }
+            std::string current = line_.substr(0, newline);
+            line_.erase(0, newline + 1);
+            if (!current.empty() && current.back() == '\r') {
+                current.pop_back();
+            }
+            handle_line(current, on_delta);
+        }
+    }
+
+    void handle_line(const std::string &line, const ModelDeltaFn &on_delta) {
+        if (line.empty()) {
+            process_event(on_delta);
+            return;
+        }
+        if (line.rfind("data:", 0) == 0) {
+            std::string_view value(line);
+            value.remove_prefix(5);
+            if (!value.empty() && value.front() == ' ') {
+                value.remove_prefix(1);
+            }
+            if (!event_data_.empty()) {
+                event_data_.push_back('\n');
+            }
+            event_data_.append(value);
+        }
+    }
+
+    void process_event(const ModelDeltaFn &on_delta) {
+        if (event_data_.empty()) {
+            return;
+        }
+        const std::string payload = std::move(event_data_);
+        event_data_.clear();
+        if (payload == "[DONE]") {
+            done_ = true;
+            return;
+        }
+        try {
+            const nlohmann::json value = nlohmann::json::parse(payload);
+            if (!value.is_object()) {
+                return;
+            }
+            if (value.contains("error") && value["error"].is_object()) {
+                error_ = value["error"].value(
+                    "message", "模型流返回错误");
+                return;
+            }
+            if (value.contains("id") && value["id"].is_string()) {
+                id_ = value["id"].get<std::string>();
+            }
+            if (value.contains("model") && value["model"].is_string()) {
+                model_ = value["model"].get<std::string>();
+            }
+            if (value.contains("created") &&
+                value["created"].is_number_integer()) {
+                created_ = value["created"].get<std::int64_t>();
+            }
+            if (value.contains("usage") && value["usage"].is_object()) {
+                usage_ = value["usage"];
+            }
+            if (!value.contains("choices") ||
+                !value["choices"].is_array()) {
+                return;
+            }
+            for (const auto &choice : value["choices"]) {
+                if (!choice.is_object()) {
+                    continue;
+                }
+                if (choice.contains("finish_reason") &&
+                    choice["finish_reason"].is_string()) {
+                    finish_reason_ =
+                        choice["finish_reason"].get<std::string>();
+                }
+                if (!choice.contains("delta") ||
+                    !choice["delta"].is_object()) {
+                    continue;
+                }
+                const auto &delta = choice["delta"];
+                if (delta.contains("reasoning_content") &&
+                    delta["reasoning_content"].is_string()) {
+                    const std::string text =
+                        delta["reasoning_content"].get<std::string>();
+                    if (!text.empty()) {
+                        reasoning_.append(text);
+                        if (on_delta) {
+                            on_delta(ModelDeltaKind::reasoning, text);
+                        }
+                    }
+                }
+                if (delta.contains("content") &&
+                    delta["content"].is_string()) {
+                    const std::string text =
+                        delta["content"].get<std::string>();
+                    if (!text.empty()) {
+                        content_.append(text);
+                        if (on_delta) {
+                            on_delta(ModelDeltaKind::content, text);
+                        }
+                    }
+                }
+                if (!delta.contains("tool_calls") ||
+                    !delta["tool_calls"].is_array()) {
+                    continue;
+                }
+                for (const auto &call : delta["tool_calls"]) {
+                    if (!call.is_object()) {
+                        continue;
+                    }
+                    const std::size_t index =
+                        call.value("index", static_cast<std::size_t>(0));
+                    auto &target = tools_[index];
+                    if (call.contains("id") && call["id"].is_string()) {
+                        target.id = call["id"].get<std::string>();
+                    }
+                    if (!call.contains("function") ||
+                        !call["function"].is_object()) {
+                        continue;
+                    }
+                    const auto &function = call["function"];
+                    if (function.contains("name") &&
+                        function["name"].is_string()) {
+                        const std::string name =
+                            function["name"].get<std::string>();
+                        if (!name.empty()) {
+                            target.name = name;
+                        }
+                    }
+                    if (function.contains("arguments") &&
+                        function["arguments"].is_string()) {
+                        target.arguments +=
+                            function["arguments"].get<std::string>();
+                    }
+                }
+            }
+        } catch (...) {
+            error_ = "模型流返回了无效 JSON";
+        }
+    }
+
+    Mode mode_ = Mode::unknown;
+    std::string prefix_;
+    std::string line_;
+    std::string event_data_;
+    std::string error_;
+    std::string id_;
+    std::string model_;
+    std::string content_;
+    std::string reasoning_;
+    std::string finish_reason_;
+    std::int64_t created_ = 0;
+    nlohmann::json usage_;
+    std::map<std::size_t, ToolCall> tools_;
+    bool done_ = false;
+};
+
+} // namespace
+
+std::expected<nlohmann::json, std::string>
+perform_openai_stream(const AgentSettings &settings,
+                      const nlohmann::json &request,
+                      const ModelDeltaFn &on_delta) {
+    nlohmann::json stream_request = request;
+    stream_request["stream"] = true;
+    auto http = build_model_request(settings, stream_request);
+    if (!http) {
+        return std::unexpected(http.error());
+    }
+    ChatCompletionStream stream;
+    auto response = libliui::net::perform_stream(
+        *http, [&](std::string_view chunk) {
+            stream.consume(chunk, on_delta);
+            return true;
+        });
+    if (!response) {
+        return std::unexpected("模型请求失败: " +
+                               std::string(response.error().message));
+    }
+    if (!is_ok_status(response->status_code)) {
+        return std::unexpected(
+            "模型 API 返回 HTTP " +
+            std::to_string(response->status_code) + ": " +
+            truncate_text(response->body, 2000));
+    }
+    stream.finalize(on_delta);
+    if (!stream.error().empty()) {
+        return std::unexpected(stream.error());
+    }
+    if (stream.sse()) {
+        return stream.response();
     }
     try {
         return nlohmann::json::parse(response->body);
@@ -3153,11 +3490,12 @@ bool Agent::run_turn_impl(std::string_view wish) {
             {"messages", std::move(messages)},
             {"tools", tools},
             {"tool_choice", "auto"},
-            {"stream", false},
+            {"stream", true},
         };
         if (!settings_.reasoning_effort.empty()) {
             request["reasoning_effort"] = settings_.reasoning_effort;
         }
+        emit(AgentEventKind::model_started, "景", {});
         auto response = model_(request);
         if (!response) {
             emit(AgentEventKind::error, "景",

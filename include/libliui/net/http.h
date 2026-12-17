@@ -42,12 +42,32 @@ typedef struct libliui_net_response {
     uint32_t headers_length;
 } libliui_net_response;
 
+typedef bool (LIBLIUI_CALL *libliui_net_chunk_fn)(
+    void *userdata, const void *data, uint32_t length);
+
+/*
+ * Streaming variant. The same request semantics as libliui_net_http_perform
+ * apply; on_chunk observes each body chunk as it arrives. Returning false
+ * aborts the transfer. The complete response is still captured in
+ * out_response so callers can inspect status, headers, or fallback bodies.
+ */
+typedef struct libliui_net_stream_request {
+    uint32_t struct_size; /* sizeof(libliui_net_stream_request) */
+    const libliui_net_request *request;
+    libliui_net_chunk_fn on_chunk;
+    void *userdata;
+} libliui_net_stream_request;
+
 LIBLIUI_NET_API const char *
 libliui_net_result_message(libliui_result result);
 
 LIBLIUI_NET_API libliui_result
 libliui_net_http_perform(const libliui_net_request *request,
                          libliui_net_response *out_response);
+
+LIBLIUI_NET_API libliui_result
+libliui_net_http_stream(const libliui_net_stream_request *request,
+                        libliui_net_response *out_response);
 
 LIBLIUI_NET_API void
 libliui_net_response_destroy(libliui_net_response *response);

@@ -85,6 +85,9 @@ struct AgentSettings {
 
 enum class AgentEventKind {
     assistant_message,
+    assistant_delta,
+    reasoning_delta,
+    model_started,
     tool_call,
     tool_output,
     tool_result,
@@ -102,6 +105,11 @@ using ApprovalFn = std::function<bool(std::string_view command)>;
 using EventFn = std::function<void(const AgentEvent &event)>;
 using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
     const nlohmann::json &request)>;
+enum class ModelDeltaKind {
+    reasoning,
+    content,
+};
+using ModelDeltaFn = std::function<void(ModelDeltaKind, std::string_view)>;
 using ShellStream = std::function<bool(bool stderr,
                                        std::string_view chunk)>;
 using ShellContinue = std::function<bool()>;
@@ -135,6 +143,11 @@ using ShellRunner = std::function<std::expected<
 [[nodiscard]] std::expected<nlohmann::json, std::string>
 perform_openai(const AgentSettings &settings,
                const nlohmann::json &request);
+
+[[nodiscard]] std::expected<nlohmann::json, std::string>
+perform_openai_stream(const AgentSettings &settings,
+                      const nlohmann::json &request,
+                      const ModelDeltaFn &on_delta);
 
 /*
  * Synchronous minimal Agent loop. It is intended to run on a worker thread;

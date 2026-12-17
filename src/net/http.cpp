@@ -60,7 +60,10 @@ struct CurlHandle {
 struct Capture {
     std::string body;
     std::string headers;
+    libliui_net_chunk_fn on_chunk = nullptr;
+    void *chunk_userdata = nullptr;
     bool oom = false;
+    bool chunk_failed = false;
 };
 
 size_t write_body(char *data, size_t size, size_t count, void *userdata) {
@@ -70,6 +73,12 @@ size_t write_body(char *data, size_t size, size_t count, void *userdata) {
         capture->body.append(data, bytes);
     } catch (...) {
         capture->oom = true;
+        return 0;
+    }
+    if (capture->on_chunk != nullptr &&
+        !capture->on_chunk(capture->chunk_userdata, data,
+                           static_cast<std::uint32_t>(bytes))) {
+        capture->chunk_failed = true;
         return 0;
     }
     return bytes;
@@ -155,9 +164,12 @@ libliui_net_result_message(libliui_result result) {
     return "unknown network error";
 }
 
-extern "C" libliui_result
-libliui_net_http_perform(const libliui_net_request *request,
-                         libliui_net_response *out_response) {
+namespace {
+
+libliui_result
+perform_http(const libliui_net_request *request,
+             libliui_net_response *out_response,
+             libliui_net_chunk_fn on_chunk, void *chunk_userdata) {
     if (out_response == nullptr ||
         out_response->struct_size < sizeof(*out_response) ||
         !valid_request(request) || request->url == nullptr ||
@@ -192,6 +204,8 @@ libliui_net_http_perform(const libliui_net_request *request,
             return LIBLIUI_RESULT_OUT_OF_MEMORY;
         }
         Capture capture;
+        capture.on_chunk = on_chunk;
+        capture.chunk_userdata = chunk_userdata;
         const bool has_body = request->body_length != 0;
         const std::uint32_t timeout =
             request->timeout_ms != 0 ? request->timeout_ms
@@ -230,6 +244,9 @@ libliui_net_http_perform(const libliui_net_request *request,
         const CURLcode perform_result = curl_easy_perform(easy.value);
         if (capture.oom) {
             return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        if (capture.chunk_failed) {
+            return LIBLIUI_RESULT_INTERNAL;
         }
         if (perform_result != CURLE_OK) {
             if (perform_result == CURLE_URL_MALFORMAT) {
@@ -276,6 +293,26 @@ libliui_net_http_perform(const libliui_net_request *request,
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_net_http_perform(const libliui_net_request *request,
+                         libliui_net_response *out_response) {
+    return perform_http(request, out_response, nullptr, nullptr);
+}
+
+extern "C" libliui_result
+libliui_net_http_stream(const libliui_net_stream_request *request,
+                        libliui_net_response *out_response) {
+    if (request == nullptr ||
+        request->struct_size < sizeof(*request) ||
+        request->request == nullptr || request->on_chunk == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return perform_http(request->request, out_response,
+                        request->on_chunk, request->userdata);
 }
 
 extern "C" void

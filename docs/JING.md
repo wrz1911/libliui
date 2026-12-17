@@ -53,7 +53,7 @@
 | `libliui_ui_agency` | UI → World 投影 |
 | `libliui_canvas_agency` | Canvas → World 投影 |
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
-| `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
+| `libliui_net` | 可选 HTTP(S) 客户端，支持同步请求与分块流式回调，用于模型 API 与会话下载 |
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY C ABI 仍待后续，景的 `shell_tty` 在 examples 层使用 POSIX PTY；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
@@ -317,6 +317,14 @@ tests/integration/ssh_unixd.sh build
 - 英文/输入法关闭状态使用按键文本输入；中文输入法预编辑和提交会接管
   同一段文本，并撤回按键回退文本，避免拼音重复进入输入框；
 - 会话/系统面板的竖向滚动条支持点击轨道跳转和拖动滑块，滚轮滚动仍然可用；
+- 模型请求使用 SSE 流式响应；`delta.reasoning_content`、`delta.content`
+  与 `delta.tool_calls` 在 Agent 中累积成最终响应，同时把推理/回答增量送入
+  界面；聊天区在输入框上方显示实时过程面板：
+  - 正在分析请求 / 正在思考下一步；
+  - 正在读取文件 / 正在写入文件 / 正在运行命令等工具分类；
+  - 当前命令或文件路径；
+  - 最新的推理段落或正在生成的回答文本；
+  过程面板占用会话视口高度，工具完成后显示“正在思考下一步”，本轮结束后消失。
 - 左侧栏：景品牌、“新对话”按钮和会话列表；会话行显示标题、消息数量与时间，
   当前会话高亮；
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；

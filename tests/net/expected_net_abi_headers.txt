@@ -23,8 +23,16 @@ header libliui/net/http.h
     field body_length : uint32_t @byte=16
     field headers : void * @byte=24
     field headers_length : uint32_t @byte=32
+  struct libliui_net_stream_request size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field request : const libliui_net_request * @byte=8
+    field on_chunk : libliui_net_chunk_fn @byte=16
+    field userdata : void * @byte=24
+  typedef libliui_net_chunk_fn = _Bool (*)(void *, const void *, uint32_t)
   typedef libliui_net_request = struct libliui_net_request
   typedef libliui_net_response = struct libliui_net_response
+  typedef libliui_net_stream_request = struct libliui_net_stream_request
   function libliui_net_http_perform : libliui_result (const libliui_net_request *, libliui_net_response *)
+  function libliui_net_http_stream : libliui_result (const libliui_net_stream_request *, libliui_net_response *)
   function libliui_net_response_destroy : void (libliui_net_response *)
   function libliui_net_result_message : const char *(libliui_result)

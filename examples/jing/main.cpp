@@ -95,6 +95,7 @@ Rect right_rect() {
 constexpr float composer_height = 104.0f;
 constexpr float composer_bottom_margin = 28.0f;
 constexpr float composer_toolbar_height = 34.0f;
+constexpr float live_panel_height = 148.0f;
 constexpr std::uint32_t key_mod_shift = 1u;
 constexpr std::uint32_t key_mod_ctrl = 2u;
 constexpr std::uint32_t key_mod_alt = 4u;
@@ -512,6 +513,99 @@ std::size_t next_word(std::string_view text, std::size_t position) {
         position = next;
     }
     return position;
+}
+
+std::string last_paragraph(std::string_view text,
+                           std::size_t max_bytes) {
+    while (!text.empty() &&
+           std::isspace(static_cast<unsigned char>(text.back()))) {
+        text.remove_suffix(1);
+    }
+    const std::size_t paragraph_break = text.rfind("\n\n");
+    if (paragraph_break != std::string_view::npos) {
+        text.remove_prefix(paragraph_break + 2);
+    }
+    while (!text.empty() &&
+           std::isspace(static_cast<unsigned char>(text.front()))) {
+        text.remove_prefix(1);
+    }
+    if (text.size() <= max_bytes) {
+        return std::string(text);
+    }
+    std::size_t start = text.size() - max_bytes;
+    while (start < text.size() &&
+           (static_cast<unsigned char>(text[start]) & 0xC0u) == 0x80u) {
+        ++start;
+    }
+    return "…" + std::string(text.substr(start));
+}
+
+void append_live_text(std::string &target, std::string_view text,
+                      std::size_t limit) {
+    target.append(text.data(), text.size());
+    if (target.size() <= limit) {
+        return;
+    }
+    std::size_t start = target.size() - limit;
+    while (start < target.size() &&
+           (static_cast<unsigned char>(target[start]) & 0xC0u) == 0x80u) {
+        ++start;
+    }
+    target.erase(0, start);
+}
+
+std::string live_tool_title(std::string_view tool,
+                            std::string_view arguments) {
+    if (tool == "shell" || tool == "shell_tty") {
+        return "正在运行命令";
+    }
+    if (tool == "shell_poll" || tool == "shell_stop" ||
+        tool == "shell_input" || tool == "shell_signal") {
+        return "正在处理命令";
+    }
+    if (tool == "fs_open") {
+        try {
+            const nlohmann::json parsed =
+                nlohmann::json::parse(arguments);
+            if (parsed.is_object()) {
+                const bool write = parsed.value("write", false);
+                const bool create = parsed.value("create", false);
+                const bool truncate = parsed.value("truncate", false);
+                if (write || create || truncate) {
+                    return "正在写入文件";
+                }
+            }
+        } catch (...) {
+        }
+        return "正在读取文件";
+    }
+    if (tool == "fs_write" || tool == "fs_truncate") {
+        return "正在写入文件";
+    }
+    if (tool == "fs_list") {
+        return "正在读取目录";
+    }
+    if (tool == "fs_read" || tool == "fs_stat" ||
+        tool == "fs_watch" || tool == "fs_watch_poll") {
+        return "正在读取文件";
+    }
+    if (tool == "tool_create") {
+        return "正在创建工具";
+    }
+    if (tool == "tool_update") {
+        return "正在更新工具";
+    }
+    if (tool == "process_list" || tool == "process_inspect" ||
+        tool == "process_tree") {
+        return "正在查看进程";
+    }
+    if (tool == "session_search") {
+        return "正在检索会话";
+    }
+    if (tool == "session_read" || tool == "artifact_read") {
+        return "正在读取会话";
+    }
+    return "正在调用工具";
 }
 
 std::string env_or(const char *name) {
@@ -1165,6 +1259,28 @@ public:
         return best;
     }
 
+    Rect conversation_viewport_rect() const {
+        Rect viewport = conversation_rect();
+        if (live_process_active_) {
+            viewport.height = std::max(
+                120.0f, viewport.height - live_panel_height - 8.0f);
+        }
+        return viewport;
+    }
+
+    Rect live_process_panel_rect() const {
+        if (!live_process_active_) {
+            return Rect{};
+        }
+        const Rect base = conversation_rect();
+        const Rect viewport = conversation_viewport_rect();
+        return Rect{base.x, viewport.y + viewport.height + 8.0f,
+                    base.width,
+                    std::max(40.0f,
+                             base.y + base.height -
+                                 (viewport.y + viewport.height + 8.0f))};
+    }
+
     bool begin_scroll_drag(float x, float y) {
         const auto attempt = [&](Rect viewport, float content_height,
                                  float &scroll, bool &scroll_to_bottom,
@@ -1200,7 +1316,7 @@ public:
             request_frame();
             return true;
         };
-        if (attempt(conversation_rect(),
+        if (attempt(conversation_viewport_rect(),
                     conversation_view_cache_.last_content_height,
                     conversation_scroll_,
                     conversation_scroll_to_bottom_,
@@ -1219,7 +1335,7 @@ public:
         float *scroll = nullptr;
         bool *scroll_to_bottom = nullptr;
         if (scroll_drag_target_ == ScrollDragTarget::conversation) {
-            viewport = conversation_rect();
+            viewport = conversation_viewport_rect();
             content_height =
                 conversation_view_cache_.last_content_height;
             scroll = &conversation_scroll_;
@@ -1576,6 +1692,14 @@ public:
         input_clear_state();
         model_menu_open_ = false;
         permission_menu_open_ = false;
+        live_process_active_ = false;
+        live_process_has_work_ = false;
+        live_command_running_ = false;
+        live_process_title_.clear();
+        live_process_detail_.clear();
+        live_command_detail_.clear();
+        live_reasoning_.clear();
+        live_assistant_.clear();
         busy_ = true;
         status = "景正在思考…";
         append_entry(Entry::Channel::conversation, Entry::Kind::user,
@@ -1966,6 +2090,50 @@ public:
         }
     }
 
+    void draw_live_process_panel(libliui::ui::Canvas &canvas) {
+        if (!live_process_active_) {
+            return;
+        }
+        const Rect panel = live_process_panel_rect();
+        if (panel.width <= 0.0f || panel.height <= 0.0f) {
+            return;
+        }
+        (void)canvas.fill(panel, 12.0f, ThemeColor::elevated);
+        (void)canvas.stroke(panel, 12.0f, 1.0f, ThemeColor::line);
+        (void)canvas.draw_text(
+            panel.x + 14.0f, panel.y + 24.0f,
+            live_process_title_.empty() ? "正在分析请求"
+                                        : live_process_title_,
+            TextRole::label, ThemeColor::accent);
+        if (!live_process_detail_.empty()) {
+            (void)canvas.draw_text(
+                panel.x + 14.0f, panel.y + 46.0f,
+                truncate_text(live_process_detail_, 140),
+                TextRole::caption, ThemeColor::text_dim);
+        }
+        std::string content;
+        if (!live_assistant_.empty()) {
+            content = last_paragraph(live_assistant_, 1000);
+        } else {
+            content = last_paragraph(live_reasoning_, 1000);
+        }
+        if (content.empty()) {
+            (void)canvas.draw_text(panel.x + 14.0f, panel.y + 76.0f,
+                                   "…", TextRole::body,
+                                   ThemeColor::text_dim);
+            return;
+        }
+        DocumentBuilder builder;
+        builder.add(content, TextRole::body, ThemeColor::text);
+        std::vector<libliui::ui::DocumentBlock> blocks;
+        const libliui::ui::DocumentDesc document = builder.make(blocks);
+        (void)libliui::ui::draw_document(
+            canvas,
+            Rect{panel.x + 14.0f, panel.y + 58.0f, panel.width - 28.0f,
+                 panel.height - 68.0f},
+            document);
+    }
+
     void draw_account_panel(libliui::ui::Canvas &canvas) {
         const Rect panel = account_panel_rect();
         const auto size = canvas.base().size();
@@ -2165,7 +2333,8 @@ public:
             if (contains(sidebar_rect(), event.x, event.y)) {
                 sidebar_scroll_ += event.scroll_y * 36.0f;
                 sidebar_scroll_ = std::max(0.0f, sidebar_scroll_);
-            } else if (contains(conversation_rect(), event.x, event.y)) {
+            } else if (contains(conversation_viewport_rect(), event.x,
+                                event.y)) {
                 conversation_scroll_ += event.scroll_y * 48.0f;
                 conversation_scroll_to_bottom_ = false;
             } else if (contains(right_rect(), event.x, event.y)) {
@@ -2610,11 +2779,12 @@ public:
             session_store ? session_store->current_id() : std::string{};
         draw_entries_view(canvas, entries, conversation_view_cache_,
                           Entry::Channel::conversation,
-                          conversation_rect(),
+                          conversation_viewport_rect(),
                           "说出你的愿望，景会在这里推理并回答。",
                           conversation_scroll_,
                           conversation_scroll_to_bottom_,
                           current_session);
+        draw_live_process_panel(canvas);
 
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
@@ -3168,7 +3338,7 @@ private:
         }
         set_node(approval_node);
 
-        const Rect chat = conversation_rect();
+        const Rect chat = conversation_viewport_rect();
         const Rect system = system_rect();
         const std::vector<Entry> empty_entries;
         const std::vector<Entry> &entries =
@@ -3228,10 +3398,50 @@ private:
             }
             const jing::AgentEvent &event = queued.agent;
             switch (event.kind) {
+                case jing::AgentEventKind::model_started:
+                    if (!live_process_active_) {
+                        conversation_scroll_to_bottom_ = true;
+                    }
+                    live_process_active_ = true;
+                    if (live_command_running_) {
+                        live_process_title_ = "正在运行命令";
+                        live_process_detail_ = live_command_detail_;
+                    } else {
+                        live_process_title_ =
+                            live_process_has_work_ ? "正在思考下一步"
+                                                   : "正在分析请求";
+                        live_process_detail_.clear();
+                    }
+                    live_reasoning_.clear();
+                    live_assistant_.clear();
+                    status = "景正在思考…";
+                    break;
+                case jing::AgentEventKind::reasoning_delta:
+                    if (!live_process_active_) {
+                        live_process_active_ = true;
+                        live_process_title_ = "正在分析请求";
+                        conversation_scroll_to_bottom_ = true;
+                    }
+                    append_live_text(live_reasoning_, event.text, 32000);
+                    status = "景正在思考…";
+                    break;
+                case jing::AgentEventKind::assistant_delta:
+                    if (!live_process_active_) {
+                        live_process_active_ = true;
+                        live_process_title_ = "正在回答";
+                        conversation_scroll_to_bottom_ = true;
+                    }
+                    append_live_text(live_assistant_, event.text, 32000);
+                    if (!live_command_running_) {
+                        live_process_title_ = "正在回答";
+                    }
+                    status = "景正在回答…";
+                    break;
                 case jing::AgentEventKind::assistant_message:
                     append_entry(Entry::Channel::conversation,
                                  Entry::Kind::assistant, "景",
                                  event.text);
+                    live_assistant_.clear();
                     conversation_scroll_to_bottom_ = true;
                     status = "待命";
                     break;
@@ -3295,6 +3505,18 @@ private:
                                  call_title,
                                  display);
                     system_scroll_to_bottom_ = true;
+                    live_process_active_ = true;
+                    live_process_has_work_ = true;
+                    live_process_title_ =
+                        live_tool_title(event.title, event.text);
+                    live_process_detail_ =
+                        truncate_text(display, 180);
+                    if (event.title == "shell" ||
+                        event.title == "shell_tty") {
+                        live_command_running_ = true;
+                        live_command_detail_ = live_process_detail_;
+                    }
+                    live_assistant_.clear();
                     status = "等待工具结果";
                     break;
                 }
@@ -3329,6 +3551,30 @@ private:
                                  result_title,
                                  event.text);
                     system_scroll_to_bottom_ = true;
+                    live_process_active_ = true;
+                    live_process_has_work_ = true;
+                    if ((event.title == "shell" ||
+                         event.title == "shell_tty" ||
+                         event.title == "shell_poll") &&
+                        event.text.find("status: running") !=
+                            std::string::npos) {
+                        live_command_running_ = true;
+                        live_command_detail_ =
+                            truncate_text(event.text, 180);
+                        live_process_title_ = "正在运行命令";
+                        live_process_detail_ = live_command_detail_;
+                    } else {
+                        if (event.title == "shell" ||
+                            event.title == "shell_tty" ||
+                            event.title == "shell_poll" ||
+                            event.title == "shell_stop") {
+                            live_command_running_ = false;
+                            live_command_detail_.clear();
+                        }
+                        live_process_title_ = "正在思考下一步";
+                        live_process_detail_.clear();
+                    }
+                    live_assistant_.clear();
                     status = "景正在思考…";
                     break;
                 }
@@ -3342,6 +3588,14 @@ private:
                 case jing::AgentEventKind::turn_finished:
                     busy_ = false;
                     status = "待命";
+                    live_process_active_ = false;
+                    live_process_has_work_ = false;
+                    live_command_running_ = false;
+                    live_process_title_.clear();
+                    live_process_detail_.clear();
+                    live_command_detail_.clear();
+                    live_reasoning_.clear();
+                    live_assistant_.clear();
                     persist_agent_history();
                     if (session_store) {
                         auto snapshot =
@@ -3420,6 +3674,14 @@ private:
     bool model_menu_open_ = false;
     bool permission_menu_open_ = false;
     bool account_panel_open_ = false;
+    bool live_process_active_ = false;
+    bool live_process_has_work_ = false;
+    bool live_command_running_ = false;
+    std::string live_process_title_;
+    std::string live_process_detail_;
+    std::string live_command_detail_;
+    std::string live_reasoning_;
+    std::string live_assistant_;
 
     libliui_agency_host *host_ = nullptr;
     libliui_agency_world *world_ = nullptr;
@@ -3804,7 +4066,19 @@ int main(int argc, char **argv) {
             if (account) {
                 current.account_token = account->token();
             }
-            return jing::perform_openai(current, request);
+            return jing::perform_openai_stream(
+                current, request,
+                [&app](jing::ModelDeltaKind kind,
+                       std::string_view text) {
+                    jing::AgentEvent event;
+                    event.kind =
+                        kind == jing::ModelDeltaKind::reasoning
+                            ? jing::AgentEventKind::reasoning_delta
+                            : jing::AgentEventKind::assistant_delta;
+                    event.title = "景";
+                    event.text = std::string(text);
+                    app.enqueue_agent(event);
+                });
         },
         [&app](std::string_view command) {
             return app.request_approval(command);

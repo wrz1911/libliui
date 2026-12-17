@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -34,6 +35,27 @@ struct Response {
     std::string headers;
     std::string body;
 };
+
+namespace detail {
+struct StreamBridge {
+    const std::function<bool(std::string_view)> *on_chunk = nullptr;
+};
+
+inline bool LIBLIUI_CALL stream_bridge(void *userdata,
+                                       const void *data,
+                                       std::uint32_t length) {
+    auto *bridge = static_cast<StreamBridge *>(userdata);
+    if (bridge == nullptr || bridge->on_chunk == nullptr) {
+        return false;
+    }
+    try {
+        return (*bridge->on_chunk)(
+            std::string_view(static_cast<const char *>(data), length));
+    } catch (...) {
+        return false;
+    }
+}
+} // namespace detail
 
 inline std::expected<Response, Error>
 perform(const Request &request) {
@@ -78,6 +100,68 @@ perform(const Request &request) {
     }
     if (public_response.body != nullptr && public_response.body_length != 0) {
         const auto *bytes = static_cast<const char *>(public_response.body);
+        response.body.assign(bytes, public_response.body_length);
+    }
+    libliui_net_response_destroy(&public_response);
+    return response;
+}
+
+inline std::expected<Response, Error>
+perform_stream(const Request &request,
+               const std::function<bool(std::string_view)> &on_chunk) {
+    if (!on_chunk ||
+        request.method.size() > std::numeric_limits<std::uint32_t>::max() ||
+        request.url.size() > std::numeric_limits<std::uint32_t>::max() ||
+        request.headers.size() > std::numeric_limits<std::uint32_t>::max() ||
+        request.body.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    libliui_net_request public_request{};
+    public_request.struct_size = sizeof(public_request);
+    public_request.method =
+        request.method.empty() ? nullptr : request.method.data();
+    public_request.method_length =
+        static_cast<std::uint32_t>(request.method.size());
+    public_request.url =
+        request.url.empty() ? nullptr : request.url.data();
+    public_request.url_length =
+        static_cast<std::uint32_t>(request.url.size());
+    public_request.headers =
+        request.headers.empty() ? nullptr : request.headers.data();
+    public_request.headers_length =
+        static_cast<std::uint32_t>(request.headers.size());
+    public_request.body =
+        request.body.empty() ? nullptr : request.body.data();
+    public_request.body_length =
+        static_cast<std::uint32_t>(request.body.size());
+    public_request.timeout_ms = request.timeout_ms;
+    public_request.follow_redirects = request.follow_redirects;
+    detail::StreamBridge bridge{&on_chunk};
+    libliui_net_stream_request public_stream{};
+    public_stream.struct_size = sizeof(public_stream);
+    public_stream.request = &public_request;
+    public_stream.on_chunk = &detail::stream_bridge;
+    public_stream.userdata = &bridge;
+    libliui_net_response public_response{};
+    public_response.struct_size = sizeof(public_response);
+    const libliui_result result = libliui_net_http_stream(
+        &public_stream, &public_response);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    Response response;
+    response.status_code = public_response.status_code;
+    if (public_response.headers != nullptr &&
+        public_response.headers_length != 0) {
+        const auto *bytes =
+            static_cast<const char *>(public_response.headers);
+        response.headers.assign(bytes, public_response.headers_length);
+    }
+    if (public_response.body != nullptr &&
+        public_response.body_length != 0) {
+        const auto *bytes =
+            static_cast<const char *>(public_response.body);
         response.body.assign(bytes, public_response.body_length);
     }
     libliui_net_response_destroy(&public_response);

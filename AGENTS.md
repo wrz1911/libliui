@@ -87,6 +87,9 @@
     按会话保存；工作区取进程启动目录，完全权限跳过 shell/文件写入审批。
   - 景的输入框是自绘编辑器（光标/选区/鼠标定位/剪贴板快捷键），会话和系统
     滚动条支持拖动；输入与滚动状态由 `examples/jing/main.cpp` 自己维护。
+  - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
+    Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
+    聊天区用实时过程面板显示思考、文件操作和命令状态。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

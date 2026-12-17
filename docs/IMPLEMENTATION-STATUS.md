@@ -371,7 +371,8 @@
   `calendar`/`calendar-static`（需要 tyme）；
 - 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
-- 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、
+- 可选 `libliui_net`：基于 libcurl 的 HTTP(S) 请求，支持同步响应和分块流式
+  回调（`libliui_net_http_stream` / `perform_stream`）、状态码/响应头/响应体、
   独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
 - 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
   原生 shell 执行、输出/退出码/超时结果、逐段输出与可取消流，独立共享 target、C ABI/C++26 封装与
@@ -442,6 +443,9 @@
   Ctrl+方向键/ A/C/V/X、Backspace/Delete、鼠标点击与拖动选择，长文本横向滚动；
 - 输入回退：英文/关闭输入法时直接使用按键文本；中文预编辑/提交到达时
   移除对应的按键回退文本，兼容两种文本输入来源；
+- 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
+  Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta` 事件；聊天区显示
+  “正在分析请求/正在读取文件/正在运行命令”等过程面板与最新推理/回答文本；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
