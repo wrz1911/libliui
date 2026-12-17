@@ -21,6 +21,8 @@
 
 #include "a11y/atspi_bridge.hpp"
 #include "core/loop.hpp"
+#include "libliui/agency/agency.h"
+#include "libliui/ui_agency/bridge.h"
 #include "gfx/context.hpp"
 #include "gfx/renderer.hpp"
 #include "text/atlas.hpp"
@@ -28,6 +30,7 @@
 #include "text/shaper.hpp"
 #include "ui/pointer_input.hpp"
 #include "ui/tablet_pointer.hpp"
+#include "ui/accessibility.hpp"
 #include "ui/theme.hpp"
 #include "ui/touch_pointer.hpp"
 #include "ui/ui.hpp"
@@ -75,6 +78,55 @@ struct NotepadState {
     float shadow_panel_grab_y = 0.0f;
 };
 
+struct NotepadAgencyRuntime {
+    libliui_agency_world *world = nullptr;
+    libliui_ui_agency *bridge = nullptr;
+    libliui_agency_server *server = nullptr;
+    libliui::ui::Ui *ui = nullptr;
+    std::function<void()> *schedule_render = nullptr;
+
+    ~NotepadAgencyRuntime() {
+        if (server != nullptr) {
+            libliui_agency_server_destroy(server);
+        }
+        if (bridge != nullptr) {
+            libliui_ui_agency_destroy(bridge);
+        }
+        if (world != nullptr) {
+            libliui_agency_world_destroy(world);
+        }
+    }
+};
+
+libliui_result LIBLIUI_CALL notepad_ui_action(void *userdata,
+                                               std::uint64_t ui_id,
+                                               const char *action) {
+    (void)action;
+    auto *runtime = static_cast<NotepadAgencyRuntime *>(userdata);
+    if (runtime == nullptr || runtime->ui == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    runtime->ui->request_activate(static_cast<Id>(ui_id));
+    if (runtime->schedule_render != nullptr &&
+        *runtime->schedule_render) {
+        (*runtime->schedule_render)();
+    }
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result LIBLIUI_CALL notepad_world_action(void *userdata,
+                                                  const char *node,
+                                                  const char *action,
+                                                  const char *args_json) {
+    (void)args_json;
+    auto *runtime = static_cast<NotepadAgencyRuntime *>(userdata);
+    if (runtime == nullptr || runtime->bridge == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    return libliui_ui_agency_dispatch_action(
+        runtime->bridge, node, action, notepad_ui_action, runtime);
+}
+
 bool read_file(const std::string &path, std::string &text, std::string &error) {
     std::ifstream input(path, std::ios::binary);
     if (!input) {
@@ -119,6 +171,7 @@ std::string count_text(std::string_view text) {
 int main(int argc, char **argv) {
     unsigned quit_after_ms = 0;
     bool atspi_requested = false;
+    std::optional<std::string> agency_socket;
     float initial_oversample = 2.0f;
     std::string initial_path = "notes.txt";
     for (int i = 1; i < argc; ++i) {
@@ -137,6 +190,10 @@ int main(int argc, char **argv) {
             atspi_requested = true;
             continue;
         }
+        if (argument == "--agency" && i + 1 < argc) {
+            agency_socket = std::string(argv[++i]);
+            continue;
+        }
         if (argument == "--text-oversample" && i + 1 < argc) {
             char *end = nullptr;
             const float value = std::strtof(argv[++i], &end);
@@ -151,7 +208,7 @@ int main(int argc, char **argv) {
         if (!argument.empty() && argument.front() == '-') {
             std::fprintf(stderr,
                          "usage: %s [--quit-after-ms N] [--atspi] "
-                         "[--text-oversample 1..4] [file]\n",
+                         "[--agency SOCKET] [--text-oversample 1..4] [file]\n",
                          argv[0]);
             return 2;
         }
@@ -200,15 +257,19 @@ int main(int argc, char **argv) {
         libliui::ui::TabletPointer tablet_pointer;
 
         std::unique_ptr<libliui::ui::a11y::AtspiBridge> atspi;
-        if (atspi_requested) {
+        if (atspi_requested || agency_socket.has_value()) {
             ui.set_accessibility_enabled(true);
+        }
+        if (atspi_requested) {
             atspi = std::make_unique<libliui::ui::a11y::AtspiBridge>();
             std::string bridge_error;
             if (!atspi->start(&bridge_error, "libliui notepad")) {
                 std::fprintf(stderr, "atspi unavailable: %s\n",
                              bridge_error.c_str());
                 atspi.reset();
-                ui.set_accessibility_enabled(false);
+                if (!agency_socket.has_value()) {
+                    ui.set_accessibility_enabled(false);
+                }
             }
         }
 
@@ -227,6 +288,7 @@ int main(int argc, char **argv) {
         std::string last_title;
         std::optional<std::string> pending_paste;
         std::unique_ptr<libliui::wl::Window> window;
+        std::unique_ptr<NotepadAgencyRuntime> agency;
         libliui::gfx::Target *target = nullptr;
         std::function<void()> schedule_render;
         std::function<void()> render_frame;
@@ -1027,6 +1089,13 @@ int main(int argc, char **argv) {
             if (atspi) {
                 atspi->update(ui.accessibility());
             }
+            if (agency) {
+                auto public_nodes =
+                    libliui::ui::export_public_accessibility(ui.accessibility());
+                (void)libliui_ui_agency_sync(
+                    agency->bridge, public_nodes.nodes.data(),
+                    static_cast<std::uint32_t>(public_nodes.nodes.size()));
+            }
             if (ui.copy) {
                 if (display.clipboard) {
                     (void)display.clipboard->set_text(
@@ -1125,6 +1194,65 @@ int main(int argc, char **argv) {
                            }
                            schedule_render();
                        });
+        }
+
+        std::function<void()> poll_agency;
+        if (agency_socket) {
+            auto runtime = std::make_unique<NotepadAgencyRuntime>();
+            runtime->ui = &ui;
+            runtime->schedule_render = &schedule_render;
+            libliui_agency_world_desc world_desc{};
+            world_desc.struct_size =
+                static_cast<std::uint32_t>(sizeof(world_desc));
+            world_desc.mode = LIBLIUI_AGENCY_MODE_LIVE;
+            world_desc.app_name = "libliui Notepad";
+            world_desc.app_version = "0.1";
+            libliui_agency_world_create(&world_desc, &runtime->world);
+            if (runtime->world != nullptr) {
+                libliui_ui_agency_desc bridge_desc{};
+                bridge_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(bridge_desc));
+                bridge_desc.id_prefix = "notepad";
+                libliui_ui_agency_create(runtime->world, &bridge_desc,
+                                         &runtime->bridge);
+            }
+            if (runtime->world != nullptr && runtime->bridge != nullptr) {
+                (void)libliui_agency_world_set_action_handler(
+                    runtime->world, notepad_world_action, runtime.get());
+                libliui_agency_grant grant{};
+                grant.struct_size =
+                    static_cast<std::uint32_t>(sizeof(grant));
+                grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
+                grant.capabilities =
+                    LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
+                    LIBLIUI_AGENCY_CAPABILITY_ACT;
+                libliui_agency_server_desc server_desc{};
+                server_desc.struct_size =
+                    static_cast<std::uint32_t>(sizeof(server_desc));
+                server_desc.socket_path = agency_socket->c_str();
+                server_desc.grant = &grant;
+                server_desc.max_clients = 4;
+                if (libliui_agency_server_create(runtime->world, &server_desc,
+                                                 &runtime->server) ==
+                        LIBLIUI_RESULT_OK &&
+                    runtime->server != nullptr) {
+                    agency = std::move(runtime);
+                    poll_agency = [&] {
+                        if (!agency || agency->server == nullptr) {
+                            return;
+                        }
+                        (void)libliui_agency_server_poll(agency->server, 0);
+                        loop.after(std::chrono::milliseconds(16), poll_agency);
+                    };
+                    loop.after(std::chrono::milliseconds(16), poll_agency);
+                } else {
+                    std::fprintf(stderr,
+                                 "notepad agency unavailable: %s\n",
+                                 agency_socket->c_str());
+                }
+            } else {
+                std::fprintf(stderr, "notepad agency world unavailable\n");
+            }
         }
 
         if (quit_after_ms > 0) {

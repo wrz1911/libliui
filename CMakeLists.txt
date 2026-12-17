@@ -1680,7 +1680,8 @@ target_compile_options(libliui_ui_preview_demo PRIVATE
 
 add_executable(libliui_notepad_demo examples/notepad/main.cpp)
 target_link_libraries(libliui_notepad_demo PRIVATE
-    libliui_ui_internal libliui_ui_atspi Threads::Threads)
+    libliui_ui_internal libliui_ui_atspi libliui_agency libliui_ui_agency
+    Threads::Threads)
 target_compile_options(libliui_notepad_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers

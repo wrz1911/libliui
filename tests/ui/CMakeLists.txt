@@ -244,6 +244,12 @@ target_compile_options(libliui_ui_agency_bridge_test PRIVATE
 add_test(NAME ui_agency.ui_bridge COMMAND libliui_ui_agency_bridge_test)
 set_tests_properties(ui_agency.ui_bridge PROPERTIES TIMEOUT 30)
 
+add_test(NAME ui_agency.notepad
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_notepad_agency.py
+        $<TARGET_FILE:libliui_notepad_demo>)
+set_tests_properties(ui_agency.notepad PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_ui_atspi_bridge_test test_atspi_bridge.cpp)
 target_link_libraries(libliui_ui_atspi_bridge_test PRIVATE
     libliui_ui_atspi PkgConfig::SYSTEMD Threads::Threads)

@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Real Notepad + Agency socket external-agent acceptance test."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def connect_with_retry(path: str, deadline: float) -> socket.socket:
+    while time.monotonic() < deadline:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            sock.connect(path)
+            return sock
+        except OSError:
+            sock.close()
+            time.sleep(0.03)
+    raise TimeoutError(f"no Unix socket listener at {path}")
+
+
+class Agent:
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.stream = sock.makefile("r", encoding="utf-8", newline="\n")
+        self.next_id = 1
+
+    def call(self, method: str, params: dict | None = None) -> dict:
+        request = {
+            "jsonrpc": "2.0",
+            "id": self.next_id,
+            "method": method,
+        }
+        self.next_id += 1
+        if params is not None:
+            request["params"] = params
+        self.sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        line = self.stream.readline()
+        if not line:
+            raise RuntimeError("Agency connection closed")
+        response = json.loads(line)
+        if "error" in response:
+            raise RuntimeError(f"{method} failed: {response}")
+        return response
+
+    def snapshot(self) -> list[dict]:
+        return self.call("observe.snapshot")["result"]["nodes"]
+
+    def close(self) -> None:
+        self.stream.close()
+        self.sock.close()
+
+
+def wait_for(nodes_fn, predicate, deadline):
+    while time.monotonic() < deadline:
+        nodes = nodes_fn()
+        if predicate(nodes):
+            return nodes
+        time.sleep(0.05)
+    raise TimeoutError("expected UI state did not appear")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: test_notepad_agency.py <notepad>", file=sys.stderr)
+        return 2
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        print("SKIP: no Wayland session")
+        return 0
+
+    notepad = sys.argv[1]
+    with tempfile.TemporaryDirectory(prefix="libliui-notepad-agency-") as directory:
+        socket_path = os.path.join(directory, "notepad.sock")
+        process = subprocess.Popen(
+            [
+                notepad,
+                "--agency",
+                socket_path,
+                "--quit-after-ms",
+                "4000",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        agent = None
+        try:
+            sock = connect_with_retry(socket_path, time.monotonic() + 5)
+            agent = Agent(sock)
+            hello = agent.call(
+                "session.hello",
+                {"protocol": "libliui-agency/0.1", "profile": "agent"},
+            )
+            if hello["result"]["app"]["name"] != "libliui Notepad":
+                print(f"unexpected app: {hello}", file=sys.stderr)
+                return 1
+            if hello["result"]["capabilities"] != ["observe", "act"]:
+                print(f"unexpected grant capabilities: {hello}", file=sys.stderr)
+                return 1
+
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "button" and node.get("name") == "帮助"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            help_node = next(
+                node
+                for node in nodes
+                if node.get("role") == "button" and node.get("name") == "帮助"
+            )
+            if help_node.get("actions") != ["click"]:
+                print(f"help button has no click action: {help_node}", file=sys.stderr)
+                return 1
+            agent.call("act", {"node": help_node["id"], "action": "click"})
+
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "menu_item"
+                    and node.get("name") == "关于 Notepad"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            about_item = next(
+                node
+                for node in nodes
+                if node.get("role") == "menu_item"
+                and node.get("name") == "关于 Notepad"
+            )
+            if about_item.get("actions") != ["click"]:
+                print(f"about item has no click action: {about_item}", file=sys.stderr)
+                return 1
+            agent.call("act", {"node": about_item["id"], "action": "click"})
+
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "dialog"
+                    and node.get("name") == "关于 Notepad"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            agent.close()
+            agent = None
+            try:
+                exit_code = process.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                print("Notepad did not exit after --quit-after-ms", file=sys.stderr)
+                return 1
+            if exit_code != 0:
+                print(f"Notepad exited with {exit_code}", file=sys.stderr)
+                return 1
+            if os.path.exists(socket_path):
+                print("Notepad socket was not removed on exit", file=sys.stderr)
+                return 1
+        finally:
+            if agent is not None:
+                agent.close()
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+        print("Notepad Agency acceptance test passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

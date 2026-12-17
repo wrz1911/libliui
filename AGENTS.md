@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Notepad 接入 Agency World（Round 46）
+
+- Notepad 新增 `--agency SOCKET`：创建 live World（应用名 `libliui Notepad`）、
+  Agent Grant（observe/act）server；每帧 `export_public_accessibility(ui.accessibility())`
+  -> `libliui_ui_agency_sync`；World action handler 经
+  `libliui_ui_agency_dispatch_action` -> `Ui::request_activate`，每 16ms
+  `libliui_agency_server_poll(server, 0)`，保证 UI 线程亲和性。
+- `--agency` 同时打开 UI accessibility；AT-SPI 失败时若启用 agency 不关闭它。
+- 真实外部 Agent 验证：connect socket -> hello -> snapshot；点击“帮助”按钮 ->
+  菜单项“关于 Notepad” -> 观察到 dialog；CTest `ui_agency.notepad` 固化
+  （无 Wayland 时 SKIP）；带 Wayland 手工运行通过；全量 dev 53/53。
+- 文档、决策 B-362；未改公开 ABI。
+
 ## 2026-12-17 Agency Server poll 驱动入口（Round 45）
 
 - 新增公共 `libliui_agency_server_poll(server, timeout_ms)`；客户端连接状态从

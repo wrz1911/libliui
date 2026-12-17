@@ -23,7 +23,8 @@
   支持节点/角色/状态/文本/动作映射与 AT DoAction -> World action 回传；
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端 serve）、`agency.server_poll`（同一测试用 poll 步进）、
-  `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`，以及真实总线
+  `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`、`ui_agency.notepad`
+  （真实 Notepad + 外部 Agent，需要 Wayland），以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
 - 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
   一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render
@@ -32,8 +33,8 @@
 - 端到端样例：`examples/agency-window-render` 用公开 API 捕获真实窗口帧，
   经宿主 provider 返回 base64 BGRA8，再经 `render.snapshot` 取回并核对同一
   帧；CTest `acceptance.agency_render`；
-- 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、Notepad/UI preview 等实际
-  宿主接入 `server_poll`；
+- 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、UI preview 等更多宿主接入
+  `server_poll`；
 - AT-SPI 投影当前 v0 限制：角色/状态/文本/动作以及 Description、HelpText、
   Value 属性已映射；激活请求路由到 World 的点击/toggle 类动作，文本选区/滚动与
   Value 写入请求暂时清空不转发。
@@ -94,6 +95,11 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   （上限 128，字段可省略）；每连接独立 NDJSON 输入/输出缓冲，单行/输入上限
   1 MiB、输出缓冲上限 4 MiB，超过则断开；启动时探测并清理失效 socket，退出
   时删除 socket 路径；`stop()` 可跨线程唤醒阻塞的 `serve()`；
+- 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
+  驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
+  `libliui_ui_agency_dispatch_action` 回到 `Ui::request_activate`；CTest
+  `ui_agency.notepad` 用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察到
+  对话框（无 Wayland 时该测试 SKIP）；
 - `libliui_agency_server_poll(server, timeout_ms)`：宿主事件循环入口；单次
   非阻塞/短超时 poll 步进（`timeout_ms >= 0`），handler 在调用线程执行，因此
   UI 宿主可在帧首用 timeout=0 调用并保持 UI 线程亲和性；`serve()` 与

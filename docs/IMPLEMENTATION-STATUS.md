@@ -68,8 +68,10 @@
 - 端到端 render 样例：`examples/agency-window-render` 只用公开 API 验证
   “真实窗口帧捕获 → 宿主 provider → Agency render.snapshot → 同一 base64 帧”；
   CTest `acceptance.agency_render`；
-- 仍未实现：内置 PNG/BGRA 编码与离屏挂接、Notepad/UI preview 等实际宿主接入
-  `server_poll`；
+- 真实宿主：Notepad `--agency SOCKET` 每帧同步 `Ui` 无障碍树到 World，并在
+  UI 线程以 `server_poll(0)` 驱动 Agency；外部 Agent 可观察并点击菜单/按钮，
+  CTest `ui_agency.notepad` 验证“帮助”→“关于 Notepad”对话框；无 Wayland 时 SKIP；
+- 仍未实现：内置 PNG/BGRA 编码与离屏挂接、UI preview 等更多宿主接入 `server_poll`；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏
