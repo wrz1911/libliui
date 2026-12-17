@@ -23,6 +23,9 @@ namespace libliui::gfx {
     alignas(4) static const unsigned char material_vert_spv[] = {
 #embed "material.vert.spv"
     };
+    alignas(4) static const unsigned char legacy_transform_spv[] = {
+#embed "legacy_transform.frag.spv"
+    };
 
     constexpr uint32_t max_textures = 1024;
     constexpr uint32_t max_materials = 256;
@@ -607,6 +610,35 @@ namespace libliui::gfx {
         return true;
     }
 
+    bool Renderer::apply_material_with_uniforms(
+        TextureId dest, TextureId source, MaterialId material_id,
+        const std::array<std::array<float, 4>, 4> &uniforms) {
+        if (material_id == 0 || material_id > materials_.size() ||
+            !materials_[material_id - 1] ||
+            materials_[material_id - 1]->pipeline == VK_NULL_HANDLE ||
+            dest >= textures_.size() || source >= textures_.size()) {
+            return false;
+        }
+        RenderJob job;
+        job.material_pass = true;
+        job.dest = dest;
+        job.source = source;
+        job.material = material_id;
+        job.uniforms = uniforms;
+        job.has_uniforms = true;
+        jobs_.push_back(std::move(job));
+        return true;
+    }
+
+    MaterialId Renderer::legacy_transform_material() {
+        if (legacy_transform_material_ == 0) {
+            legacy_transform_material_ = create_material(
+                std::span<const std::uint8_t>(legacy_transform_spv,
+                                               sizeof legacy_transform_spv));
+        }
+        return legacy_transform_material_;
+    }
+
     void Renderer::record_material_job(VkCommandBuffer cmd,
                                        const RenderJob &job) {
         {
@@ -680,7 +712,7 @@ namespace libliui::gfx {
             push.source_index = job.source;
             push.extra = material.extra;
             push.extra_textures = material.extra_textures;
-            push.uniforms = material.uniforms;
+            push.uniforms = job.has_uniforms ? job.uniforms : material.uniforms;
             vkCmdPushConstants(cmd, filter_layout_,
                                VK_SHADER_STAGE_VERTEX_BIT |
                                    VK_SHADER_STAGE_FRAGMENT_BIT,

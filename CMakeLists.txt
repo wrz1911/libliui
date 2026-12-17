@@ -319,7 +319,9 @@ add_wayland_protocols(libliui_core_internal_objects
     ${WP_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
     ${WP_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml
     ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)
-add_shaders(libliui_core_internal_objects shaders/ui.vert shaders/ui.frag shaders/material.vert)
+add_shaders(libliui_core_internal_objects
+    shaders/ui.vert shaders/ui.frag shaders/material.vert
+    shaders/legacy_transform.frag)
 
 # Internal Agency Core prototype. Public C ABI and transports wrap this model
 # once the World/Protocol semantics settle.

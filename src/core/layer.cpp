@@ -24,6 +24,8 @@ struct libliui_core_layer {
     float blur = 0.0f;
     libliui_core_layer_blend blend_mode = LIBLIUI_CORE_LAYER_BLEND_NORMAL;
     libliui::gfx::MaterialId material_id = 0;
+    std::array<std::array<float, 4>, 4> material_uniforms{};
+    bool has_material_uniforms = false;
     libliui::gfx::TextureId filter_texture = 0;
     std::uint32_t filter_width = 0;
     std::uint32_t filter_height = 0;
@@ -162,6 +164,18 @@ libliui_core_layer_set_mask(libliui_core_layer *layer,
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+libliui_result libliui_core_layer_configure_transform(
+    libliui_core_layer *layer, libliui::gfx::MaterialId material_id,
+    const std::array<std::array<float, 4>, 4> &uniforms) {
+    if (layer == nullptr || material_id == 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    layer->material_id = material_id;
+    layer->material_uniforms = uniforms;
+    layer->has_material_uniforms = true;
+    return LIBLIUI_RESULT_OK;
 }
 
 namespace {
@@ -324,8 +338,13 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
             layer->filter_height = layer->pixel_height;
         }
         if (layer->material_id != 0 && layer->filter_texture != 0 &&
-            layer->renderer->apply_material(layer->filter_texture, layer->texture,
-                                            layer->material_id)) {
+            (layer->has_material_uniforms
+                 ? layer->renderer->apply_material_with_uniforms(
+                       layer->filter_texture, layer->texture,
+                       layer->material_id, layer->material_uniforms)
+                 : layer->renderer->apply_material(
+                       layer->filter_texture, layer->texture,
+                       layer->material_id))) {
             composite_texture = layer->filter_texture;
         }
         if (layer->alpha > 0.0f) {

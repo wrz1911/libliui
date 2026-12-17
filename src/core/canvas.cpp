@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "libliui/core/canvas.h"
+#include "libliui/core/layer.h"
 #include "gfx/mask_blur.hpp"
 #include "text/icons.hpp"
 #include "ui/painter.hpp"
@@ -75,6 +76,129 @@ libliui::ui::TextStyle make_text_style(const libliui_text_style *style,
     }
     return result;
 }
+
+namespace {
+    bool legacy_transform_identity(const libliui::geom::Affine &transform) {
+        constexpr double epsilon = 1.0e-9;
+        return std::abs(transform.xx - 1.0) <= epsilon &&
+               std::abs(transform.xy) <= epsilon &&
+               std::abs(transform.yx) <= epsilon &&
+               std::abs(transform.yy - 1.0) <= epsilon &&
+               std::abs(transform.tx) <= epsilon &&
+               std::abs(transform.ty) <= epsilon;
+    }
+
+    bool legacy_transform_invert(const libliui::geom::Affine &transform,
+                                 libliui::geom::Affine &inverse) {
+        const double determinant =
+            transform.xx * transform.yy - transform.xy * transform.yx;
+        if (!std::isfinite(determinant) ||
+            std::abs(determinant) <= 1.0e-12) {
+            return false;
+        }
+        inverse.xx = transform.yy / determinant;
+        inverse.xy = -transform.xy / determinant;
+        inverse.yx = -transform.yx / determinant;
+        inverse.yy = transform.xx / determinant;
+        inverse.tx = -(inverse.xx * transform.tx +
+                       inverse.xy * transform.ty);
+        inverse.ty = -(inverse.yx * transform.tx +
+                       inverse.yy * transform.ty);
+        return std::isfinite(inverse.xx) && std::isfinite(inverse.xy) &&
+               std::isfinite(inverse.yx) && std::isfinite(inverse.yy) &&
+               std::isfinite(inverse.tx) && std::isfinite(inverse.ty);
+    }
+
+    bool legacy_transform_needed(const libliui_core_canvas *canvas) {
+        return canvas != nullptr && !canvas->legacy_transform_disabled &&
+               !legacy_transform_identity(canvas->transform);
+    }
+
+    struct LegacyTransformSuspension {
+        libliui_core_canvas *canvas = nullptr;
+        bool previous = false;
+
+        explicit LegacyTransformSuspension(libliui_core_canvas *value)
+        : canvas(value), previous(value->legacy_transform_disabled) {
+            canvas->legacy_transform_disabled = true;
+        }
+
+        ~LegacyTransformSuspension() {
+            canvas->legacy_transform_disabled = previous;
+        }
+    };
+
+    template <typename Draw>
+    libliui_result legacy_transform_draw(libliui_core_canvas *canvas,
+                                          Draw &&draw) {
+        try {
+            libliui::geom::Affine inverse;
+            if (!legacy_transform_invert(canvas->transform, inverse)) {
+                return LIBLIUI_RESULT_OK;
+            }
+            const libliui::gfx::MaterialId material =
+                canvas->renderer != nullptr
+                    ? canvas->renderer->legacy_transform_material()
+                    : 0;
+            if (material == 0) {
+                return LIBLIUI_RESULT_INTERNAL;
+            }
+            const double width = canvas->width;
+            const double height = canvas->height;
+            if (!(width > 0.0) || !(height > 0.0)) {
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            std::array<std::array<float, 4>, 4> uniforms{};
+            uniforms[0] = {
+                static_cast<float>(inverse.xx),
+                static_cast<float>(inverse.xy * height / width),
+                static_cast<float>(inverse.tx / width), 0.0f};
+            uniforms[1] = {
+                static_cast<float>(inverse.yx * width / height),
+                static_cast<float>(inverse.yy),
+                static_cast<float>(inverse.ty / height), 0.0f};
+
+            libliui_core_layer *layer = nullptr;
+            libliui_result result =
+                libliui_core_layer_create(canvas, &layer);
+            if (result != LIBLIUI_RESULT_OK || layer == nullptr) {
+                return result == LIBLIUI_RESULT_OK
+                           ? LIBLIUI_RESULT_INVALID_STATE
+                           : result;
+            }
+            struct LayerCleanup {
+                libliui_core_layer *layer = nullptr;
+                ~LayerCleanup() {
+                    if (layer != nullptr) {
+                        libliui_core_layer_destroy(layer);
+                    }
+                }
+            } cleanup{layer};
+            result = libliui_core_layer_configure_transform(
+                layer, material, uniforms);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            result = libliui_core_canvas_begin_layer(canvas, layer);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+            libliui_result draw_result = LIBLIUI_RESULT_OK;
+            {
+                LegacyTransformSuspension suspension(canvas);
+                draw_result = draw();
+            }
+            const libliui_result end_result =
+                libliui_core_canvas_end_layer(canvas);
+            return draw_result != LIBLIUI_RESULT_OK ? draw_result
+                                                    : end_result;
+        } catch (const std::bad_alloc &) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        } catch (...) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    }
+} // namespace
 
 libliui_result draw_text_impl(libliui_core_canvas *canvas, float x,
                               float baseline, const char *utf8,
@@ -185,6 +309,12 @@ libliui_core_canvas_fill_rect(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
 
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_fill_rect(canvas, rect, color, radius);
+        });
+    }
+
     try {
         canvas->painter->rect(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -210,6 +340,12 @@ libliui_core_canvas_stroke_rect(libliui_core_canvas *canvas,
     if (!valid_rect(rect) || !valid_color(color) || !std::isfinite(radius) || radius < 0.0f ||
         !std::isfinite(width) || width <= 0.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_stroke_rect(canvas, rect, color, radius, width);
+        });
     }
 
     try {
@@ -240,6 +376,12 @@ libliui_core_canvas_fill_rect_rotated(libliui_core_canvas *canvas,
         radius < 0.0f || !std::isfinite(angle)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_fill_rect_rotated(canvas, rect, color, radius, angle);
+        });
+    }
+
     try {
         canvas->painter->rect(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -269,6 +411,12 @@ libliui_core_canvas_fill_rect_radii(libliui_core_canvas *canvas,
         radii[3] < 0.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_fill_rect_radii(canvas, rect, color, radii);
+        });
+    }
+
     try {
         canvas->painter->rect(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -297,6 +445,12 @@ libliui_core_canvas_stroke_rect_rotated(libliui_core_canvas *canvas,
         !std::isfinite(angle)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_stroke_rect_rotated(canvas, rect, color, radius, width, angle);
+        });
+    }
+
     try {
         canvas->painter->rect(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -323,6 +477,12 @@ libliui_core_canvas_fill_rect_gradient(libliui_core_canvas *canvas,
     if (!valid_rect(rect) || !valid_color(top) || !valid_color(bottom) ||
         !std::isfinite(radius) || radius < 0.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_fill_rect_gradient(canvas, rect, top, bottom, radius);
+        });
     }
 
     try {
@@ -353,6 +513,12 @@ libliui_core_canvas_fill_rect_gradient_horizontal(
         !std::isfinite(radius) || radius < 0.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_fill_rect_gradient_horizontal(canvas, rect, left, right, radius);
+        });
+    }
+
     try {
         canvas->painter->hgradient(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -382,6 +548,12 @@ libliui_core_canvas_fill_rect_gradient_angled(
         !std::isfinite(angle)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_fill_rect_gradient_angled(canvas, rect, start, end, radius, angle);
+        });
+    }
+
     try {
         canvas->painter->gradient(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -413,6 +585,12 @@ libliui_core_canvas_draw_shimmer(libliui_core_canvas *canvas,
         !std::isfinite(band->half_width) || band->half_width <= 0.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_shimmer(canvas, rect, base, highlight, radius, band);
+        });
+    }
+
     try {
         libliui::ui::Shimmer shimmer{};
         shimmer.dx = band->dx;
@@ -451,6 +629,12 @@ libliui_core_canvas_draw_wave(libliui_core_canvas *canvas,
         wavelength <= 0.0f || !std::isfinite(phase)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_wave(canvas, rect, filled, amplitude, wavelength, phase, color, rest);
+        });
+    }
+
     try {
         canvas->painter->wave(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -474,6 +658,12 @@ libliui_core_canvas_draw_hairline(libliui_core_canvas *canvas,
     }
     if (!valid_rect(rect) || !valid_color(color)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_hairline(canvas, rect, color);
+        });
     }
 
     try {
@@ -501,6 +691,12 @@ libliui_core_canvas_draw_arc(libliui_core_canvas *canvas,
     if (!valid_rect(rect) || !valid_color(color) || !std::isfinite(thickness) ||
         thickness <= 0.0f || !std::isfinite(start_angle) || !std::isfinite(sweep_angle)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_arc(canvas, rect, thickness, start_angle, sweep_angle, color);
+        });
     }
 
     try {
@@ -532,6 +728,12 @@ libliui_core_canvas_draw_shadow(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
 
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_shadow(canvas, rect, color, radius, blur);
+        });
+    }
+
     try {
         canvas->painter->shadow(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -561,6 +763,12 @@ libliui_core_canvas_draw_shadow_rotated(libliui_core_canvas *canvas,
         !std::isfinite(angle)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_shadow_rotated(canvas, rect, color, radius, blur, angle);
+        });
+    }
+
     try {
         canvas->painter->shadow(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -588,6 +796,12 @@ libliui_core_canvas_draw_shadow_cutout(libliui_core_canvas *canvas,
         radius < 0.0f || !std::isfinite(blur) || blur <= 0.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_shadow_cutout(canvas, rect, color, radius, blur);
+        });
+    }
+
     try {
         canvas->painter->shadow(
             libliui::ui::Rect{rect.x, rect.y, rect.width, rect.height},
@@ -707,6 +921,12 @@ libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
         !std::isfinite(angle)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_texture(canvas, texture, rect, tint, radius, angle);
+        });
+    }
+
     canvas->painter->image(
         {rect.x, rect.y, rect.width, rect.height}, texture->id, radius,
         {tint.r, tint.g, tint.b, tint.a}, {0.0f, 0.0f, 1.0f, 1.0f}, false,
@@ -726,6 +946,12 @@ libliui_core_canvas_draw_texture_shadow(
         texture->alpha.empty()) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_texture_shadow(canvas, texture, rect, shadow);
+        });
+    }
+
     const float scale_x = static_cast<float>(texture->width) / rect.width;
     const float scale_y = static_cast<float>(texture->height) / rect.height;
     const float blur_source = shadow->blur * std::max(scale_x, scale_y);
@@ -832,6 +1058,12 @@ libliui_core_canvas_draw_icon(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
 
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_icon(canvas, name, name_length, rect, color);
+        });
+    }
+
     try {
         canvas->painter->icon(
             std::string_view(name, name_length),
@@ -852,6 +1084,12 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
                               const char *utf8,
                               std::uint32_t utf8_length,
                               const libliui_text_style *style) {
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_text(canvas, x, baseline, utf8, utf8_length, style);
+        });
+    }
+
     return draw_text_impl(canvas, x, baseline, utf8, utf8_length, style,
                           nullptr);
 }
@@ -862,6 +1100,12 @@ libliui_core_canvas_draw_text_shadow(libliui_core_canvas *canvas, float x,
                                      std::uint32_t utf8_length,
                                      const libliui_text_style *style,
                                      const libliui_shadow *shadow) {
+    if (legacy_transform_needed(canvas)) {
+        return legacy_transform_draw(canvas, [&]() {
+            return libliui_core_canvas_draw_text_shadow(canvas, x, baseline, utf8, utf8_length, style, shadow);
+        });
+    }
+
     return draw_text_impl(canvas, x, baseline, utf8, utf8_length, style,
                           shadow);
 }

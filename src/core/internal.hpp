@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,9 @@ class Painter;
 }
 
 struct libliui_core_layer;
+libliui_result libliui_core_layer_configure_transform(
+    libliui_core_layer *layer, libliui::gfx::MaterialId material_id,
+    const std::array<std::array<float, 4>, 4> &uniforms);
 
 struct WaylandState {
     libliui::wl::Display display;
@@ -61,6 +65,7 @@ struct libliui_core_canvas {
     std::uint32_t clip_depth = 0;
     libliui::geom::Affine transform;
     std::vector<libliui::geom::Affine> transform_stack;
+    bool legacy_transform_disabled = false;
     libliui::ui::Painter *parent_painter = nullptr;
     libliui_core_layer *active_layer = nullptr;
     std::vector<libliui_core_layer *> path_clip_layers;

@@ -146,6 +146,11 @@ namespace libliui::gfx {
         // Queues a filter pass: source render texture -> destination render
         // texture, using material. Returns false when the material is invalid.
         bool apply_material(TextureId dest, TextureId source, MaterialId material);
+        bool apply_material_with_uniforms(
+            TextureId dest, TextureId source, MaterialId material,
+            const std::array<std::array<float, 4>, 4> &uniforms);
+        // Internal built-in affine filter used by legacy Canvas draw wrappers.
+        MaterialId legacy_transform_material();
         // Drops pending staged uploads for tex before a draw (used when resetting an atlas sheet mid-frame).
         void discard_uploads(TextureId tex);
         void destroy_texture(TextureId tex);
@@ -203,6 +208,8 @@ namespace libliui::gfx {
             TextureId dest = 0;
             TextureId source = 0;
             MaterialId material = 0;
+            std::array<std::array<float, 4>, 4> uniforms{};
+            bool has_uniforms = false;
         };
         struct PipelineEntry {
             VkFormat format = VK_FORMAT_UNDEFINED;
@@ -295,6 +302,7 @@ namespace libliui::gfx {
         VkPipelineLayout layout_ = VK_NULL_HANDLE;
         VkPipelineLayout filter_layout_ = VK_NULL_HANDLE;
         std::vector<std::unique_ptr<Material>> materials_;
+        MaterialId legacy_transform_material_ = 0;
         std::vector<MaterialProgram> material_programs_;
         VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE;
         std::vector<PipelineEntry> pipelines_;

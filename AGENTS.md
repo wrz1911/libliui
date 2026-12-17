@@ -90,6 +90,19 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 旧 Canvas 状态变换统一（新目标 Round 1）
+
+- 旧 Canvas draw* 函数在非单位 `canvas->transform` 下统一走临时全画布 Layer +
+  内置仿射 Material：`legacy_transform.frag` 用 inverse UV 矩阵采样；Renderer 新增
+  隐藏材质 `legacy_transform_material()` 与 material job 的 per-job uniform 快照；
+  Layer 内部增加 transform material 配置入口。
+- 接入旧 `fill_rect*`/`stroke_rect*`/gradient/shimmer/wave/hairline/arc/shadow*/
+  texture/icon/text；身份变换仍走原快路径；旧 `push_clip` 矩形暂保持屏幕坐标。
+- 离屏测试新增旧 fill_rect 旋转+缩放、旧 draw_texture 平移+缩放像素断言；
+  既有 Path/Paint/Layer/Material 与公开验收测试继续通过。
+- 文档、决策 B-381；公开 ABI 无变化；全量 dev 57/57，Qimen 三项 3/3。
+- 未做：旧 push_clip 矩形变换、Canvas 对象 World 身份、设备丢失重建。
+
 ## 2026-12-17 Paint blur filter v0（Round 62）
 
 - `libliui_core_paint.flags` bits 2..3 选择 filter，新增 enum

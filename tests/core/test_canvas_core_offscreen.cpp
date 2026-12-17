@@ -231,6 +231,36 @@ int main() {
                 libliui_core_path_destroy(inner_clip);
             }
         });
+        const auto legacy_transform_image =
+            render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_save(&canvas) == LIBLIUI_RESULT_OK,
+                      "legacy transform save succeeds");
+                check(libliui_core_canvas_translate(&canvas, 64.0f, 64.0f) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy transform translate succeeds");
+                check(libliui_core_canvas_rotate(&canvas, 0.78539816339f) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy transform rotate succeeds");
+                check(libliui_core_canvas_fill_rect(
+                          &canvas,
+                          libliui_rect{-20.0f, -20.0f, 40.0f, 40.0f},
+                          libliui_color{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy transformed fill succeeds");
+                check(libliui_core_canvas_restore(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "legacy transform restore succeeds");
+            });
+        const auto legacy_center = pixel_at(legacy_transform_image, 64, 64);
+        const auto legacy_tip = pixel_at(legacy_transform_image, 64, 89);
+        const auto legacy_outside =
+            pixel_at(legacy_transform_image, 89, 89);
+        check(near(legacy_center.r, 255) && near(legacy_center.g, 0) &&
+                  near(legacy_tip.r, 255) && legacy_tip.a >= 250 &&
+                  legacy_outside.r < 40 &&
+                  legacy_outside.a < 40,
+              "legacy fill_rect follows Canvas state transform");
+
         const auto clip_inside = pixel_at(clip_image, 60, 50);
         const auto clip_outer_only = pixel_at(clip_image, 25, 30);
         const auto clip_outside = pixel_at(clip_image, 110, 110);
@@ -464,6 +494,36 @@ int main() {
             check(image_pixel.r >= 240 && image_pixel.g < 20 &&
                       image_pixel.b < 20 && image_pixel.a >= 240,
                   "image paint samples the red texture");
+            const auto legacy_texture_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_save(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "legacy texture save succeeds");
+                    check(libliui_core_canvas_translate(&canvas, 64.0f,
+                                                        64.0f) ==
+                              LIBLIUI_RESULT_OK &&
+                              libliui_core_canvas_scale(&canvas, 2.0f,
+                                                        2.0f) ==
+                                  LIBLIUI_RESULT_OK,
+                          "legacy texture transform succeeds");
+                    check(libliui_core_canvas_draw_texture(
+                              &canvas, image_texture,
+                              libliui_rect{0.0f, 0.0f, 8.0f, 8.0f},
+                              libliui_color{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
+                              0.0f) == LIBLIUI_RESULT_OK,
+                          "legacy transformed texture draw succeeds");
+                    check(libliui_core_canvas_restore(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "legacy texture restore succeeds");
+                });
+            const auto legacy_texture_inside =
+                pixel_at(legacy_texture_image, 70, 70);
+            const auto legacy_texture_outside =
+                pixel_at(legacy_texture_image, 60, 60);
+            check(near(legacy_texture_inside.r, 255) &&
+                      legacy_texture_inside.a >= 250 &&
+                      legacy_texture_outside.r < 40,
+                  "legacy draw_texture follows Canvas state transform");
             libliui_core_texture_destroy(image_texture);
         }
 
