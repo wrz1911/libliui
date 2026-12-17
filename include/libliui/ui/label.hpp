@@ -76,4 +76,15 @@ draw_label(const Canvas &canvas, core::Rect rect, const LabelDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line label for the common case; LabelDesc remains the full escape hatch.
+inline std::expected<void, Error>
+draw_label(const Canvas &canvas, core::Rect rect, std::string_view text,
+           TextRole role = TextRole::label,
+           ThemeColor color = ThemeColor::text,
+           LabelAlign align = LabelAlign::left) {
+    return draw_label(canvas, rect,
+                      LabelDesc{.text = text, .role = role, .color = color,
+                                .align = align});
+}
+
 } // namespace libliui::ui

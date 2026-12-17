@@ -72,6 +72,7 @@ struct Results {
     bool frame = false;
     bool measured = false;
     bool drawn = false;
+    bool quick_drawn = false;
     bool invalid_height = false;
     bool invalid_rect = false;
     bool toggle_drawn = false;
@@ -264,6 +265,23 @@ int main(int argc, char **argv) {
             !ui::draw_button(canvas, core::Rect{0.0f, 0.0f, 0.0f, 40.0f},
                              primary)
                  .has_value();
+        results.quick_drawn =
+            ui::draw_button(canvas, core::Rect{760.0f, 40.0f, 160.0f, 40.0f},
+                            "Quick button")
+                    .has_value() &&
+            ui::draw_label(canvas, core::Rect{760.0f, 96.0f, 180.0f, 28.0f},
+                           "Quick label")
+                    .has_value() &&
+            ui::draw_toggle(canvas, core::Rect{760.0f, 132.0f, 49.0f, 28.0f},
+                            true)
+                    .has_value() &&
+            ui::draw_checkbox(canvas,
+                              core::Rect{760.0f, 168.0f, 180.0f, 28.0f},
+                              "Quick check", true)
+                    .has_value() &&
+            ui::draw_card(canvas, core::Rect{760.0f, 204.0f, 200.0f, 100.0f},
+                          "Quick card", "Body", "Footer")
+                    .has_value();
         results.toggle_drawn =
             ui::draw_toggle(canvas, core::Rect{240.0f, 40.0f, 49.0f, 28.0f},
                             ui::ToggleDesc{.on = true,
@@ -1246,6 +1264,10 @@ int main(int argc, char **argv) {
     }
     if (!results.toggle_drawn) {
         std::fprintf(stderr, "FAIL: toggle draw\n");
+        ++failures;
+    }
+    if (!results.quick_drawn) {
+        std::fprintf(stderr, "FAIL: quick element draws\n");
         ++failures;
     }
     if (!results.slider_drawn) {

@@ -46,7 +46,21 @@
 | Agent 友好文档 | 公开契约之外，后续可追加 machine-readable 控件清单/DESIGN 文档 | MCP server、Agent Skills 不是当前必须项 |
 | 渐进式使用 | 常见元素要“一行能画”，但简单路径不能剥夺用户对 Canvas/Layer/Material 的控制 | 用便利层锁死底层对象 |
 
-## 4. 建议的落点（后续实现方向）
+## 4. 第一版快速入口（已落地）
+
+本轮先只改现有 C++ 封装，不新增 C ABI、不建立组件实例或状态树：
+
+- `draw_button(canvas, rect, label, kind = primary, state = none)`
+- `draw_label(canvas, rect, text, role = label, color = text, align = left)`
+- `draw_card(canvas, rect, title, message = {}, footer = {})`
+- `draw_toggle(canvas, rect, on, state = none)`
+- `draw_checkbox(canvas, rect, label, checked = false, state = none)`
+
+这些重载只是既有 `*Desc` 描述符 + `draw_*` API 的便捷形式；需要图标、自定义高度、
+组合 parts 时继续传完整描述符。底层仍调用原来的 `libliui_ui_*` 绘制、主题和
+无障碍边界。真实窗口测试覆盖快速入口调用。
+
+## 5. 建议的落点（后续实现方向）
 
 1. **快速元素层**：在现有 `libliui_ui` 上提供简洁的“一行创建”绘制入口；复杂
    用法通过显式的 part/descriptor 展开，底层仍是 Canvas/World 对象。
@@ -59,7 +73,7 @@
 5. **不引入第二套状态**：快速元素的交互、焦点、文本、无障碍状态仍走现有
    World/Agency/Canvas 语义；不新建组件私有的平行状态树。
 
-## 5. 来源
+## 6. 来源
 
 - [Introducing HeroUI v3](https://heroui.com/en/docs/react/releases/v3-0-0)：
   compound components、渐进式披露、样式/实现分离、headless、可访问性和

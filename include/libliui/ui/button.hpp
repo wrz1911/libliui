@@ -95,4 +95,14 @@ draw_button(const Canvas &canvas, core::Rect rect, const ButtonDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// Progressive disclosure: one-line common case; use ButtonDesc for icon,
+// height, or custom composition without switching APIs.
+inline std::expected<void, Error>
+draw_button(const Canvas &canvas, core::Rect rect, std::string_view label,
+            ButtonKind kind = ButtonKind::primary,
+            ButtonState state = ButtonState::none) {
+    return draw_button(canvas, rect,
+                       ButtonDesc{.label = label, .kind = kind, .state = state});
+}
+
 } // namespace libliui::ui

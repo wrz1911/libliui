@@ -46,6 +46,22 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 现有 UI 快速元素第一切片（Round 22）
+
+- 按 A-29/用户“旧核心原地改造、HeroUI v3 仅作快速 UI 元素参考”的方向，
+  在现有 C++ 头文件增加一行式重载：
+  `draw_button(label, kind, state)`、`draw_label(text, role, color, align)`、
+  `draw_card(title, message, footer)`、`draw_toggle(on, state)`、`draw_checkbox(label,
+  checked, state)`；完整 `*Desc` API 保留为渐进式披露的逃逸口。无 C ABI 变化。
+- 快速入口底层仍调用原 `libliui_ui_*` 绘制/主题实现；不引入组件状态树、React
+  context、CSS/Tailwind 或新语义树。
+- 测试：`tests/ui/test_button_wayland.cpp` 增加五个快速入口绘制检查；KWin/
+  Wayland 手动运行通过；全量 dev 44/44 通过。
+- 文档：`docs/UI-ELEMENT-REFERENCE.md` 增加“第一版快速入口”章节；决策记录
+  B-336。
+- 后续：更多元素/度量入口、语义变体（danger 等）、把现有 UI 控件逐步接到
+  Canvas Core 状态；Notepad/奇门作为验收应用。
+
 ## 2026-12-17 外部调研：HeroUI v3（用户称 hero3）
 
 - 目的：参考如何快速创建 UI 元素，不复制代码。HeroUI 是 Web/React 组件库，

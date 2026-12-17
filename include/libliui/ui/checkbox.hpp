@@ -81,4 +81,14 @@ draw_checkbox(const Canvas &canvas, core::Rect rect,
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line checkbox; CheckboxDesc remains for height and combined states.
+inline std::expected<void, Error>
+draw_checkbox(const Canvas &canvas, core::Rect rect, std::string_view label,
+              bool checked = false,
+              CheckboxState state = CheckboxState::none) {
+    return draw_checkbox(canvas, rect,
+                         CheckboxDesc{.label = label, .state = state,
+                                      .checked = checked});
+}
+
 } // namespace libliui::ui

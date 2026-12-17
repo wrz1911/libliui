@@ -86,4 +86,13 @@ draw_card(const Canvas &canvas, core::Rect rect, const CardDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line card for title/body/footer; CardDesc adds icon and width control.
+inline std::expected<void, Error>
+draw_card(const Canvas &canvas, core::Rect rect, std::string_view title,
+          std::string_view message = {}, std::string_view footer = {}) {
+    return draw_card(canvas, rect,
+                     CardDesc{.title = title, .message = message,
+                              .footer = footer});
+}
+
 } // namespace libliui::ui

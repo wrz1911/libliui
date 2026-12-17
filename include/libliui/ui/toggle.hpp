@@ -63,4 +63,11 @@ draw_toggle(const Canvas &canvas, core::Rect rect, const ToggleDesc &desc) {
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
 }
 
+// One-line toggle; ToggleDesc remains for height and combined states.
+inline std::expected<void, Error>
+draw_toggle(const Canvas &canvas, core::Rect rect, bool on,
+            ToggleState state = ToggleState::none) {
+    return draw_toggle(canvas, rect, ToggleDesc{.on = on, .state = state});
+}
+
 } // namespace libliui::ui
