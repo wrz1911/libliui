@@ -444,7 +444,8 @@
 - 输入回退：英文/关闭输入法时直接使用按键文本；中文预编辑/提交到达时
   移除对应的按键回退文本，兼容两种文本输入来源；
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
-  Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta` 事件；聊天区显示
+  Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta`/`tool_call_delta`
+  事件；聊天区显示
   “正在分析请求/正在读取文件/正在运行命令”等过程面板与最新推理/回答文本；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8

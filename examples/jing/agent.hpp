@@ -87,6 +87,7 @@ enum class AgentEventKind {
     assistant_message,
     assistant_delta,
     reasoning_delta,
+    tool_call_delta,
     model_started,
     tool_call,
     tool_output,
@@ -108,6 +109,7 @@ using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
 enum class ModelDeltaKind {
     reasoning,
     content,
+    tool_call,
 };
 using ModelDeltaFn = std::function<void(ModelDeltaKind, std::string_view)>;
 using ShellStream = std::function<bool(bool stderr,

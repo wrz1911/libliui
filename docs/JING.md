@@ -319,7 +319,8 @@ tests/integration/ssh_unixd.sh build
 - 会话/系统面板的竖向滚动条支持点击轨道跳转和拖动滑块，滚轮滚动仍然可用；
 - 模型请求使用 SSE 流式响应；`delta.reasoning_content`、`delta.content`
   与 `delta.tool_calls` 在 Agent 中累积成最终响应，同时把推理/回答增量送入
-  界面；聊天区在输入框上方显示实时过程面板：
+  界面，工具调用参数增量也会发送 `tool_call_delta` 事件；聊天区在输入框上方
+  显示实时过程面板：
   - 正在分析请求 / 正在思考下一步；
   - 正在读取文件 / 正在写入文件 / 正在运行命令等工具分类；
   - 当前命令或文件路径；

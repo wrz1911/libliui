@@ -1491,11 +1491,27 @@ private:
                     const std::size_t index =
                         call.value("index", static_cast<std::size_t>(0));
                     auto &target = tools_[index];
+                    bool changed = false;
+                    std::string arguments_delta;
                     if (call.contains("id") && call["id"].is_string()) {
-                        target.id = call["id"].get<std::string>();
+                        const std::string id =
+                            call["id"].get<std::string>();
+                        if (!id.empty() && target.id != id) {
+                            target.id = id;
+                            changed = true;
+                        }
                     }
                     if (!call.contains("function") ||
                         !call["function"].is_object()) {
+                        if (changed && on_delta) {
+                            nlohmann::json event = {
+                                {"index", index},
+                                {"id", target.id},
+                                {"name", target.name},
+                            };
+                            on_delta(ModelDeltaKind::tool_call,
+                                     event.dump());
+                        }
                         continue;
                     }
                     const auto &function = call["function"];
@@ -1503,14 +1519,31 @@ private:
                         function["name"].is_string()) {
                         const std::string name =
                             function["name"].get<std::string>();
-                        if (!name.empty()) {
+                        if (!name.empty() && target.name != name) {
                             target.name = name;
+                            changed = true;
                         }
                     }
                     if (function.contains("arguments") &&
                         function["arguments"].is_string()) {
-                        target.arguments +=
+                        arguments_delta =
                             function["arguments"].get<std::string>();
+                        if (!arguments_delta.empty()) {
+                            target.arguments += arguments_delta;
+                            changed = true;
+                        }
+                    }
+                    if (changed && on_delta) {
+                        nlohmann::json event = {
+                            {"index", index},
+                            {"id", target.id},
+                            {"name", target.name},
+                        };
+                        if (!arguments_delta.empty()) {
+                            event["arguments_delta"] = arguments_delta;
+                        }
+                        on_delta(ModelDeltaKind::tool_call,
+                                 event.dump());
                     }
                 }
             }

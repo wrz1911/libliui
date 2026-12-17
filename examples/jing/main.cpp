@@ -608,6 +608,18 @@ std::string live_tool_title(std::string_view tool,
     return "正在调用工具";
 }
 
+std::string live_tool_prepare_title(std::string_view tool,
+                                    std::string_view arguments) {
+    if (tool.empty()) {
+        return "正在准备调用工具";
+    }
+    const std::string current = live_tool_title(tool, arguments);
+    if (current.rfind("正在", 0) == 0) {
+        return "正在准备" + current.substr(std::string("正在").size());
+    }
+    return "正在准备调用工具";
+}
+
 std::string env_or(const char *name) {
     const char *value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string();
@@ -3437,6 +3449,30 @@ private:
                     }
                     status = "景正在回答…";
                     break;
+                case jing::AgentEventKind::tool_call_delta:
+                {
+                    std::string tool_name;
+                    std::string arguments;
+                    try {
+                        const nlohmann::json delta =
+                            nlohmann::json::parse(event.text);
+                        if (delta.is_object()) {
+                            tool_name = delta.value("name", "");
+                            arguments =
+                                delta.value("arguments_delta", "");
+                        }
+                    } catch (...) {
+                    }
+                    live_process_active_ = true;
+                    live_process_title_ =
+                        live_tool_prepare_title(tool_name, arguments);
+                    live_process_detail_ =
+                        tool_name.empty() ? std::string{}
+                                          : "工具: " + tool_name;
+                    live_assistant_.clear();
+                    status = "景正在准备工具…";
+                    break;
+                }
                 case jing::AgentEventKind::assistant_message:
                     append_entry(Entry::Channel::conversation,
                                  Entry::Kind::assistant, "景",
@@ -4071,10 +4107,13 @@ int main(int argc, char **argv) {
                 [&app](jing::ModelDeltaKind kind,
                        std::string_view text) {
                     jing::AgentEvent event;
-                    event.kind =
-                        kind == jing::ModelDeltaKind::reasoning
-                            ? jing::AgentEventKind::reasoning_delta
-                            : jing::AgentEventKind::assistant_delta;
+                    if (kind == jing::ModelDeltaKind::reasoning) {
+                        event.kind = jing::AgentEventKind::reasoning_delta;
+                    } else if (kind == jing::ModelDeltaKind::content) {
+                        event.kind = jing::AgentEventKind::assistant_delta;
+                    } else {
+                        event.kind = jing::AgentEventKind::tool_call_delta;
+                    }
                     event.title = "景";
                     event.text = std::string(text);
                     app.enqueue_agent(event);
