@@ -142,3 +142,31 @@ libliui_ui_date_time_picker_draw(
     }
     return LIBLIUI_RESULT_OK;
 }
+
+extern "C" libliui_result
+libliui_ui_date_time_picker_field_at(libliui_rect rect, float x, float y,
+                                     bool *out_hit, std::uint32_t *out_field) {
+    if (!valid_rect(rect) || out_hit == nullptr || out_field == nullptr ||
+        !std::isfinite(x) || !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hit = false;
+    *out_field = field_count;
+    if (y < rect.y || y >= rect.y + rect.height) {
+        return LIBLIUI_RESULT_OK;
+    }
+    float field_x = rect.x;
+    for (std::uint32_t field = 0; field < field_count; ++field) {
+        const float width = field == 0 ? year_width : field_width;
+        if (x >= field_x && x < field_x + width) {
+            *out_hit = true;
+            *out_field = field;
+            return LIBLIUI_RESULT_OK;
+        }
+        field_x += width;
+        if (field + 1 < field_count) {
+            field_x += separator_width;
+        }
+    }
+    return LIBLIUI_RESULT_OK;
+}

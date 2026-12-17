@@ -1070,6 +1070,10 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：公开 DateTimePicker 字段命中 + App 直接时间选择器：
+  `libliui_ui_date_time_picker_field_at` 返回 year/month/day/hour/minute
+  字段（5=miss）；App 头部绘制公开 DateTimePicker，Tab 进入时间焦点，左右
+  换字段、上下调整并重排；更新 ABI 符号/头快照、PUBLIC-UI-CONTRACT。
 - 2026-12-17：奇门切片视觉：窗口边缘暗角 backdrop；选中宫 300ms
   accent 闪光，Application::post 帧泵（16ms/300ms deadline）驱动；KWin
   fake input 点击宫位后 rendered 11 frames；不新增 libliui ABI。

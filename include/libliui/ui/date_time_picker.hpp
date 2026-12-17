@@ -37,6 +37,11 @@ struct DateTimePickerSize {
     float height = 0.0f;
 };
 
+struct DateTimePickerFieldHit {
+    bool hit = false;
+    std::uint32_t field = 5;
+};
+
 namespace detail {
 inline std::expected<libliui_ui_date_time_picker_desc, Error>
 make_date_time_picker_desc(const DateTimePickerDesc &desc) {
@@ -87,6 +92,19 @@ draw_date_time_picker(const Canvas &canvas, core::Rect rect,
     return to_expected(libliui_ui_date_time_picker_draw(
         canvas.native_handle(), &*public_desc,
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
+}
+
+inline std::expected<DateTimePickerFieldHit, Error>
+date_time_picker_field_at(core::Rect rect, float x, float y) {
+    bool hit = false;
+    std::uint32_t field = 5;
+    const libliui_result result = libliui_ui_date_time_picker_field_at(
+        libliui_rect{rect.x, rect.y, rect.width, rect.height}, x, y, &hit,
+        &field);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return DateTimePickerFieldHit{hit, field};
 }
 
 } // namespace libliui::ui

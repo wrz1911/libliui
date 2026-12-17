@@ -6,6 +6,7 @@
 #include "internal.hpp"
 #include "libliui/ui/document.h"
 #include "libliui/ui/document_table.h"
+#include "libliui/ui/date_time_picker.hpp"
 #include "libliui/ui/list.hpp"
 #include "libliui/ui/splitter.h"
 #include "text/fonts.hpp"
@@ -251,6 +252,29 @@ int list_failures() {
           "list second row hit");
     check(miss && !miss->hit && miss->index == -1,
           "list miss clears index");
+    return failures - before;
+}
+
+int date_time_picker_failures() {
+    const int before = failures;
+    const libliui::core::Rect rect{10.0f, 20.0f, 372.0f, 40.0f};
+    const auto year =
+        libliui::ui::date_time_picker_field_at(rect, 20.0f, 30.0f);
+    const auto month =
+        libliui::ui::date_time_picker_field_at(rect, 112.0f, 30.0f);
+    const auto minute =
+        libliui::ui::date_time_picker_field_at(rect, 328.0f, 30.0f);
+    const auto separator =
+        libliui::ui::date_time_picker_field_at(rect, 98.0f, 30.0f);
+    const auto outside =
+        libliui::ui::date_time_picker_field_at(rect, 20.0f, 100.0f);
+    check(year && year->hit && year->field == 0, "picker year field");
+    check(month && month->hit && month->field == 1, "picker month field");
+    check(minute && minute->hit && minute->field == 4, "picker minute field");
+    check(separator && !separator->hit && separator->field == 5,
+          "picker separator miss");
+    check(outside && !outside->hit && outside->field == 5,
+          "picker outside miss");
     return failures - before;
 }
 

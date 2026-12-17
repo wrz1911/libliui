@@ -461,6 +461,7 @@ header libliui/ui/date_time_picker.h
   typedef libliui_ui_date_time_picker_desc = struct libliui_ui_date_time_picker_desc
   typedef libliui_ui_date_time_picker_state = enum libliui_ui_date_time_picker_state
   function libliui_ui_date_time_picker_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_date_time_picker_desc *, libliui_rect)
+  function libliui_ui_date_time_picker_field_at : libliui_result (libliui_rect, float, float, _Bool *, uint32_t *)
   function libliui_ui_date_time_picker_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_date_time_picker_desc *, float *, float *)
 header libliui/ui/dialog.h
   struct libliui_ui_dialog_desc size=72 align=8

@@ -22,6 +22,7 @@
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
+#include "libliui/ui/date_time_picker.hpp"
 #include "libliui/ui/document.hpp"
 #include "libliui/ui/document_table.hpp"
 #include "libliui/ui/list.hpp"
@@ -66,6 +67,7 @@ constexpr Rect load_button{762.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
 constexpr Rect history_button{944.0f, 90.0f, 72.0f, 32.0f};
 constexpr Rect note_button{1024.0f, 90.0f, 72.0f, 32.0f};
+constexpr Rect time_picker_rect{720.0f, 24.0f, 372.0f, 40.0f};
 constexpr std::array<Rect, 11> toolbar_rects{
     time_prev_hour, time_next_hour, time_prev_day, time_next_day,
     pan_button,     ju_button,      save_button,     load_button,
@@ -151,6 +153,7 @@ struct FramePump;
 struct AppState {
     enum class FocusTarget {
         toolbar,
+        time,
         board,
         history,
     };
@@ -180,9 +183,41 @@ struct AppState {
     std::string note_buffer;
     bool chart_loaded = false;
     FramePump *pump = nullptr;
+    std::uint32_t time_field = 0;
     std::optional<std::chrono::steady_clock::time_point> animation_start;
 
     void begin_animation();
+
+    void adjust_time_field(int delta) {
+        qimen::CivilTime &time = options.time;
+        switch (time_field) {
+        case 0:
+            time.year = std::clamp(time.year + delta, 1900, 2200);
+            break;
+        case 1:
+            time.month = std::clamp(time.month + delta, 1, 12);
+            break;
+        case 2:
+            time.day = std::clamp(time.day + delta, 1, 31);
+            break;
+        case 3:
+            time.hour = (time.hour + delta + 24) % 24;
+            break;
+        case 4:
+            time.minute = (time.minute + delta + 60) % 60;
+            break;
+        default:
+            break;
+        }
+        const auto last = std::chrono::year_month_day_last{
+            std::chrono::year{time.year},
+            std::chrono::month_day_last{
+                std::chrono::month{unsigned(time.month)}}};
+        const int max_day = int(unsigned(last.day()));
+        time.day = std::clamp(time.day, 1, max_day);
+        time.second = 0;
+        (void)rebuild();
+    }
 
     qimen::PanType pan_type() const { return pan_types[pan_index]; }
 
@@ -576,13 +611,19 @@ void cycle_focus(AppState &state, bool reverse) {
             if (state.toolbar_focus + 1 < int(toolbar_rects.size())) {
                 ++state.toolbar_focus;
             } else {
-                state.focus = AppState::FocusTarget::board;
+                state.focus = AppState::FocusTarget::time;
             }
         } else if (state.toolbar_focus > 0) {
             --state.toolbar_focus;
         } else {
             state.focus = has_history ? AppState::FocusTarget::history
                                       : AppState::FocusTarget::board;
+        }
+    } else if (state.focus == AppState::FocusTarget::time) {
+        state.focus = reverse ? AppState::FocusTarget::toolbar
+                              : AppState::FocusTarget::board;
+        if (reverse) {
+            state.toolbar_focus = int(toolbar_rects.size()) - 1;
         }
     } else if (state.focus == AppState::FocusTarget::board) {
         if (!reverse) {
@@ -592,8 +633,7 @@ void cycle_focus(AppState &state, bool reverse) {
                 state.toolbar_focus = 0;
             }
         } else {
-            state.focus = AppState::FocusTarget::toolbar;
-            state.toolbar_focus = int(toolbar_rects.size()) - 1;
+            state.focus = AppState::FocusTarget::time;
         }
     } else if (!reverse) {
         state.focus = AppState::FocusTarget::toolbar;
@@ -1109,6 +1149,22 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
         {size->width - edge, 0.0f, edge, size->height}, clear, shade);
     (void)canvas.draw_text(28.0f, 48.0f, "奇门 · 原生切片",
                            TextRole::display, ThemeColor::text);
+    libliui::ui::DateTimePickerDesc picker;
+    picker.year = state.options.time.year;
+    picker.month =
+        static_cast<std::uint32_t>(state.options.time.month);
+    picker.day = static_cast<std::uint32_t>(state.options.time.day);
+    picker.hour =
+        static_cast<std::uint32_t>(state.options.time.hour);
+    picker.minute =
+        static_cast<std::uint32_t>(state.options.time.minute);
+    picker.state = state.focus == AppState::FocusTarget::time
+                       ? libliui::ui::DateTimePickerState::focused
+                       : libliui::ui::DateTimePickerState::none;
+    picker.focus_field =
+        state.focus == AppState::FocusTarget::time ? state.time_field : 5;
+    (void)libliui::ui::draw_date_time_picker(canvas, time_picker_rect,
+                                             picker);
     draw_toolbar(canvas, state);
     if (!state.chart) {
         (void)canvas.draw_text(28.0f, 154.0f, "排盘不可用：请检查时间或盘型",
@@ -1192,13 +1248,23 @@ void handle_pointer(AppState &state, const PointerEvent &event,
     } else if (event.type == PointerEventType::press &&
         event.button == PointerButton::left) {
         bool toolbar_hit = false;
-        for (int i = 0; i < int(toolbar_rects.size()); ++i) {
-            if (contains(toolbar_rects[i], event.x, event.y)) {
-                state.focus = AppState::FocusTarget::toolbar;
-                state.toolbar_focus = i;
-                activate_toolbar(state, i, window);
-                toolbar_hit = true;
-                break;
+        if (contains(time_picker_rect, event.x, event.y)) {
+            const auto field = libliui::ui::date_time_picker_field_at(
+                time_picker_rect, event.x, event.y);
+            if (field && field->hit) {
+                state.focus = AppState::FocusTarget::time;
+                state.time_field = field->field;
+            }
+            toolbar_hit = true;
+        } else {
+            for (int i = 0; i < int(toolbar_rects.size()); ++i) {
+                if (contains(toolbar_rects[i], event.x, event.y)) {
+                    state.focus = AppState::FocusTarget::toolbar;
+                    state.toolbar_focus = i;
+                    activate_toolbar(state, i, window);
+                    toolbar_hit = true;
+                    break;
+                }
             }
         }
         if (!toolbar_hit) {
@@ -1390,6 +1456,23 @@ int main(int argc, char **argv) {
                     event.keysym == XKB_KEY_ISO_Left_Tab) {
                     cycle_focus(state,
                                 event.keysym == XKB_KEY_ISO_Left_Tab);
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.focus == AppState::FocusTarget::time) {
+                    if (event.keysym == XKB_KEY_Left) {
+                        state.time_field =
+                            (state.time_field + 4) % 5;
+                    } else if (event.keysym == XKB_KEY_Right) {
+                        state.time_field =
+                            (state.time_field + 1) % 5;
+                    } else if (event.keysym == XKB_KEY_Up) {
+                        state.adjust_time_field(1);
+                    } else if (event.keysym == XKB_KEY_Down) {
+                        state.adjust_time_field(-1);
+                    }
                     if (window) {
                         (void)window->request_frame();
                     }

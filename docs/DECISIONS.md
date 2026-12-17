@@ -291,6 +291,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-247 | 奇门设置恢复上一盘：settings.json 增加 chart 对象（时间/盘型/自定义局数/阴阳）；启动时恢复，rebuild 后写回 | 启动即回到上次盘面；不替代历史，不新增 libliui ABI；B-17、B-134 |
 | B-248 | 奇门历史导出/导入：历史面板底部按钮导出到 `$XDG_DATA_HOME/libliui-qimen/qimen-history.json`；导入按 createdAt+title 去重合并并写回 history.json | 补齐历史备份/迁移入口；复用 JSON 存储，不新增 libliui ABI；B-17、B-134 |
 | B-249 | 奇门切片视觉：App 层窗口暗角 backdrop；选中宫 300ms accent 闪光，Application::post 帧泵驱动；不新增 libliui ABI | 先有视觉反馈/backdrop 体验；原生 Vulkan backdrop 与通用动画 API 仍后续；B-17、B-134 |
+| B-250 | DateTimePicker 字段命中 + App 直接时间选择器：`libliui_ui_date_time_picker_field_at` 返回字段 0..4/5；App 时间焦点左右换字段、上下调整并重排 | 公开无状态命中辅助；状态/编辑仍由 App 持有；不改变 draw-only 边界；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

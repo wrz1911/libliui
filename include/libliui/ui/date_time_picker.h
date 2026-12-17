@@ -45,6 +45,14 @@ libliui_ui_date_time_picker_draw(
     const libliui_ui_canvas *canvas,
     const libliui_ui_date_time_picker_desc *desc, libliui_rect rect);
 
+/*
+ * Hit-tests one of the five fields in a picker rect: 0=year, 1=month,
+ * 2=day, 3=hour, 4=minute, 5=none. Values and popup editing stay caller-owned.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_date_time_picker_field_at(libliui_rect rect, float x, float y,
+                                     bool *out_hit, uint32_t *out_field);
+
 #ifdef __cplusplus
 }
 #endif
