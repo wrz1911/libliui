@@ -20,7 +20,9 @@
   暂停/步进、Profile 能力差异、订阅事件通知、JSON-RPC 请求/响应、
   `session_handle_json`、`session_serve_stdio`、单客户端 `session_serve_unix`、
   多客户端 `libliui_agency_server_*`（每客户端独立 Session、共享 World、可选
-  Grant、单 serve 线程、输入/输出上限与 eventfd stop）；`server_poll` 允许
+  Grant、单 serve 线程、输入/输出上限与 eventfd stop）；server 支持每连接
+  运行期授权回调（peer uid/pid + 请求 grant，拒绝则不创建 Session）；
+  `server_poll` 允许
   宿主在自有线程以 0/短超时步进（handler 在调用线程，保持 UI 线程亲和性）。
 - World 节点已带无障碍语义：`focus_visible`、`active`、`numeric`
   (value/min/max/increment)、`help_text`；C ABI 追加字段且旧

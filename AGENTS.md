@@ -90,6 +90,17 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Server 运行期授权钩子（新目标 Round 19）
+
+- `libliui_agency_server_desc` 追加 `authorize`/`authorize_userdata`；accept 在
+  SO_PEERCRED、容量检查后、创建 Session 前调用授权回调，传 peer uid/pid 和
+  请求 grant（开发期全权路径为 NULL）；仅 OK 放行，拒绝立即关闭连接。
+- 夹具按 `LIBLIUI_AUTHORIZE` 允许/拒绝；新增真实 socket 测试验证拒绝无 hello
+  响应、允许正常 hello；CTest 新增 agency.authorize。
+- 文档、决策 B-399、Agency ABI 头快照已更新；dev 60/60，Qimen 3/3，真实
+  socket 授权测试通过。
+- 未做：授权粒度到 capability/hello；授权 UI；设备丢失重建。
+
 ## 2026-12-17 handler JSON 结果（新目标 Round 18）
 
 - 新增 action/command result handler（`char **out_result_json`），与普通

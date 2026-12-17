@@ -110,6 +110,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 - `session_serve_unix`：单客户端阻塞 v0；socket 以 `0600` 创建，接受后校验
   `SO_PEERCRED` 与宿主同 UID，路径在客户端连接后移除；
+- `libliui_agency_server_desc.authorize`：每个连接在创建 Session 前调用一次，
+  参数为 peer uid/pid 与请求的 grant（开发期全权路径为 NULL）；返回 OK 才允许，
+  其他结果立即关闭连接、不创建 Session。回调在 serve 线程运行，由宿主实现
+  运行期用户授权/拒绝；
 - `libliui_agency_server_create/serve/stop/destroy`：多客户端 v0；同一 UID 的
   多个客户端各自获得独立 Session，共享同一个 World；`server_desc.grant` 为空
   时沿用开发期全权路径，非空时每个 Session 使用该 Grant；默认最多 8 个客户端

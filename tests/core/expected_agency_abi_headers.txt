@@ -60,12 +60,18 @@ header libliui/agency/agency.h
     field numeric_min : double @byte=144
     field numeric_max : double @byte=152
     field numeric_increment : double @byte=160
+  struct libliui_agency_peer size=12 align=4
+    field struct_size : uint32_t @byte=0
+    field uid : uint32_t @byte=4
+    field pid : uint32_t @byte=8
   struct libliui_agency_server incomplete
-  struct libliui_agency_server_desc size=32 align=8
+  struct libliui_agency_server_desc size=48 align=8
     field struct_size : uint32_t @byte=0
     field socket_path : const char * @byte=8
     field grant : const libliui_agency_grant * @byte=16
     field max_clients : uint32_t @byte=24
+    field authorize : libliui_agency_authorize_fn @byte=32
+    field authorize_userdata : void * @byte=40
   struct libliui_agency_session incomplete
   struct libliui_agency_world incomplete
   struct libliui_agency_world_desc size=24 align=8
@@ -75,6 +81,7 @@ header libliui/agency/agency.h
     field app_version : const char * @byte=16
   typedef libliui_agency_action_fn = libliui_result (*)(void *, const char *, const char *, const char *)
   typedef libliui_agency_action_result_fn = libliui_result (*)(void *, const char *, const char *, const char *, char **)
+  typedef libliui_agency_authorize_fn = libliui_result (*)(void *, const libliui_agency_peer *, const libliui_agency_grant *)
   typedef libliui_agency_capability = enum libliui_agency_capability
   typedef libliui_agency_command_desc = struct libliui_agency_command_desc
   typedef libliui_agency_command_fn = libliui_result (*)(void *, const char *, const char *)
@@ -84,6 +91,7 @@ header libliui/agency/agency.h
   typedef libliui_agency_mode = enum libliui_agency_mode
   typedef libliui_agency_node_desc = struct libliui_agency_node_desc
   typedef libliui_agency_node_flag = enum libliui_agency_node_flag
+  typedef libliui_agency_peer = struct libliui_agency_peer
   typedef libliui_agency_profile = enum libliui_agency_profile
   typedef libliui_agency_render_fn = libliui_result (*)(void *, char **)
   typedef libliui_agency_server = struct libliui_agency_server

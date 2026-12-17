@@ -330,11 +330,30 @@ libliui_agency_session_serve_unix(libliui_agency_session *session,
  * outlive the server; handlers run on the serve thread. destroy must not run
  * concurrently with serve; stop() then join/return serve first.
  */
+typedef struct libliui_agency_peer {
+    uint32_t struct_size;
+    uint32_t uid;
+    uint32_t pid;
+} libliui_agency_peer;
+
+/*
+ * Runtime authorization hook for server connections. The host may ask the
+ * user and return OK to create a Session or any other result to reject the
+ * peer. It runs once per accepted connection on the serve thread with the
+ * requested server grant (NULL for the development full-authority path).
+ * Rejected peers never receive a Session and are closed immediately.
+ */
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_authorize_fn)(
+    void *userdata, const libliui_agency_peer *peer,
+    const libliui_agency_grant *requested_grant);
+
 typedef struct libliui_agency_server_desc {
     uint32_t struct_size;
     const char *socket_path;
     const libliui_agency_grant *grant;
     uint32_t max_clients;
+    libliui_agency_authorize_fn authorize;
+    void *authorize_userdata;
 } libliui_agency_server_desc;
 
 LIBLIUI_AGENCY_API libliui_result

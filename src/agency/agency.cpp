@@ -558,6 +558,8 @@ struct libliui_agency_server {
     libliui_agency_grant grant {};
     bool has_grant = false;
     std::uint32_t max_clients = kServerDefaultClients;
+    libliui_agency_authorize_fn authorize = nullptr;
+    void *authorize_userdata = nullptr;
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> serving{false};
     bool socket_bound = false;
@@ -721,6 +723,26 @@ namespace {
                 if (clients.size() >= server->max_clients) {
                     ::close(fd);
                     continue;
+                }
+                if (server->authorize != nullptr) {
+                    libliui_agency_peer peer{};
+                    peer.struct_size =
+                        static_cast<std::uint32_t>(sizeof(peer));
+                    peer.uid = credentials.uid;
+                    peer.pid = credentials.pid;
+                    const libliui_agency_grant *requested =
+                        server->has_grant ? &server->grant : nullptr;
+                    libliui_result decision = LIBLIUI_RESULT_UNSUPPORTED;
+                    try {
+                        decision = server->authorize(
+                            server->authorize_userdata, &peer, requested);
+                    } catch (...) {
+                        decision = LIBLIUI_RESULT_INTERNAL;
+                    }
+                    if (decision != LIBLIUI_RESULT_OK) {
+                        ::close(fd);
+                        continue;
+                    }
                 }
                 const std::string session_id =
                     "server-" + std::to_string(server->next_session++);
@@ -1774,6 +1796,14 @@ libliui_result libliui_agency_server_create(
     if (max_clients > kServerMaxClients) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    libliui_agency_authorize_fn authorize = nullptr;
+    void *authorize_userdata = nullptr;
+    if (desc->struct_size >=
+        offsetof(libliui_agency_server_desc, authorize) +
+            sizeof(desc->authorize)) {
+        authorize = desc->authorize;
+        authorize_userdata = desc->authorize_userdata;
+    }
     libliui_agency_grant grant {};
     bool has_grant = false;
     if (desc->grant != nullptr) {
@@ -1794,6 +1824,8 @@ libliui_result libliui_agency_server_create(
         server->world = world;
         server->socket_path = desc->socket_path;
         server->max_clients = max_clients;
+        server->authorize = authorize;
+        server->authorize_userdata = authorize_userdata;
         server->grant = grant;
         server->has_grant = has_grant;
 

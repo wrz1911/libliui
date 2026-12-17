@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -8,6 +9,17 @@
 #include <unistd.h>
 
 #include "libliui/agency/agency.h"
+
+static libliui_result authorize_peer(void *, const libliui_agency_peer *peer,
+                                     const libliui_agency_grant *grant) {
+    (void)peer;
+    (void)grant;
+    const char *mode = std::getenv("LIBLIUI_AUTHORIZE");
+    if (mode != nullptr && std::strcmp(mode, "deny") == 0) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    return LIBLIUI_RESULT_OK;
+}
 
 int main(int argc, char **argv) {
     if (argc != 2 && !(argc == 3 && std::strcmp(argv[2], "poll") == 0)) {
@@ -64,6 +76,9 @@ int main(int argc, char **argv) {
     server_desc.socket_path = argv[1];
     server_desc.grant = &grant;
     server_desc.max_clients = 4;
+    if (std::getenv("LIBLIUI_AUTHORIZE") != nullptr) {
+        server_desc.authorize = authorize_peer;
+    }
     libliui_agency_server *server = nullptr;
     if (libliui_agency_server_create(world, &server_desc, &server) !=
         LIBLIUI_RESULT_OK) {
