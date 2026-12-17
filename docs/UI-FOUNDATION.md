@@ -155,6 +155,8 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   路由到公开 `libliui_core_window_callbacks.touch` 与 C++ `Callbacks::touch`；
   `libliui_core_touch_event` 使用窗口内容逻辑坐标，取消事件带最后坐标和
   serial 0；surface 销毁或 seat 失去 touch capability 时清理活动触点；
+- 内部 `Ui::text_area` 支持可切换的 `TextStyle` 阴影（`set_text_area_shadow`），
+  由 Notepad 的“格式 → 阴影...”面板开关控制；只影响编辑器正文；
 - UI 触控映射：`ui::TouchPointer` 消费窗口内容坐标的 `wl::TouchEvent`；
   单指 down/move/up 转为左键按压/拖动/释放（沿用 Ui 的 6 像素拖拽阈值），
   cancel 清除未生效按压且不合成 release；第二指按下时撤销尚未生效的指针

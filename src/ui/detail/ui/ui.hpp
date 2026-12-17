@@ -290,6 +290,17 @@ namespace libliui::ui {
             focus_visible_ = false;
             redraw_ = true;
         }
+        // Optional text shadow for the multiline editor. Shadow geometry is in
+        // window geometry pixels; alpha 0 disables it. Only text_area uses it.
+        void set_text_area_shadow(bool enabled, Color color, float offset_x,
+                                  float offset_y, float blur) {
+            text_area_shadow_enabled_ = enabled;
+            text_area_shadow_color_ = color;
+            text_area_shadow_offset_x_ = offset_x;
+            text_area_shadow_offset_y_ = offset_y;
+            text_area_shadow_blur_ = blur;
+            redraw_ = true;
+        }
         void push_id(Id i) {
             ids_.push_back(i);
         }
@@ -779,6 +790,11 @@ namespace libliui::ui {
         float menu_x_ = 0, menu_y_ = 0;
         bool menu_focus_scope_ = false;
         bool menu_focus_drawing_ = false;
+        bool text_area_shadow_enabled_ = false;
+        Color text_area_shadow_color_{0, 0, 0, 0};
+        float text_area_shadow_offset_x_ = 0.0f;
+        float text_area_shadow_offset_y_ = 0.0f;
+        float text_area_shadow_blur_ = 0.0f;
         double menu_time_ = 0, menu_closed_ = -1;
         Rect popover_rect_;
         std::move_only_function<void(Ui &, Rect)> popover_;

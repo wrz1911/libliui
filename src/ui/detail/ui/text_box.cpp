@@ -693,6 +693,12 @@ namespace libliui::ui {
             scroll_request = take_text_scroll(id);
         }
         TextStyle st = t.style(type::body, t.text);
+        if (text_area_shadow_enabled_ && text_area_shadow_color_.a > 0.0f) {
+            st.shadow_color = text_area_shadow_color_;
+            st.shadow_offset_x = text_area_shadow_offset_x_;
+            st.shadow_offset_y = text_area_shadow_offset_y_;
+            st.shadow_blur = text_area_shadow_blur_;
+        }
         const float line_h = std::round(st.size * t.area_line_ratio);
         Rect inner = framed ? r.inset(t.area_pad) : r;
         const float line_width = wrap ? inner.w : 1.0e9f;

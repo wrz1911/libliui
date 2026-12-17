@@ -55,7 +55,7 @@ struct NotepadState {
     std::string saved_text;
     std::string status = "就绪";
     bool dark = false;
-    bool title_shadow = true;
+    bool text_shadow = false;
     bool word_wrap = false;
     bool show_status = true;
     float font_size = 14.0f;
@@ -67,6 +67,12 @@ struct NotepadState {
     std::string find_text;
     std::size_t find_cursor = 0;
     bool initial_focus = false;
+    bool shadow_panel_open = false;
+    bool shadow_panel_dragging = false;
+    float shadow_panel_x = 720.0f;
+    float shadow_panel_y = 72.0f;
+    float shadow_panel_grab_x = 0.0f;
+    float shadow_panel_grab_y = 0.0f;
 };
 
 bool read_file(const std::string &path, std::string &text, std::string &error) {
@@ -543,6 +549,10 @@ int main(int argc, char **argv) {
             ui.begin(painter, theme, w, h, now_seconds(), input);
             ui.accessibility_window(ui.id("notepad-window"), {0, 0, w, h},
                                     "Notepad");
+            ui.set_text_area_shadow(
+                state.text_shadow,
+                Color{0.0f, 0.0f, 0.0f, state.dark ? 0.72f : 0.42f}, 0.0f,
+                2.0f, 3.0f);
             if (!state.initial_focus) {
                 ui.focus_id(ui.id("editor"));
                 state.initial_focus = true;
@@ -561,7 +571,7 @@ int main(int argc, char **argv) {
                                           theme.style(
                                               libliui::ui::type::display,
                                               theme.text);
-                                      if (state.title_shadow) {
+                                      if (state.text_shadow) {
                                           about_title.shadow_color =
                                               Color{0.0f, 0.0f, 0.0f,
                                                     0.45f};
@@ -804,6 +814,15 @@ int main(int argc, char **argv) {
             format_menu.push_back(
                 {.label = "文本超采样", .submenu = true,
                  .children = std::move(oversample_items)});
+            format_menu.push_back(menu_separator());
+            format_menu.push_back(
+                {.label = "阴影...",
+                 .action = [&] {
+                     state.shadow_panel_open = true;
+                     if (window) {
+                         schedule_render();
+                     }
+                 }});
             menu_button("menu-format", "格式", 120.0f, 56.0f,
                         std::move(format_menu));
 
@@ -827,6 +846,144 @@ int main(int argc, char **argv) {
                  }});
             menu_button("menu-help", "帮助", 232.0f, 56.0f,
                         std::move(help_menu));
+
+            constexpr float shadow_panel_w = 360.0f;
+            constexpr float shadow_panel_h = 256.0f;
+            if (state.shadow_panel_open) {
+                state.shadow_panel_x = std::clamp(
+                    state.shadow_panel_x, 8.0f,
+                    std::max(8.0f, w - shadow_panel_w - 8.0f));
+                state.shadow_panel_y = std::clamp(
+                    state.shadow_panel_y, 8.0f,
+                    std::max(8.0f, h - shadow_panel_h - 8.0f));
+                ui.set_popover(
+                    {state.shadow_panel_x, state.shadow_panel_y,
+                     shadow_panel_w, shadow_panel_h},
+                    [&](libliui::ui::Ui &panel, Rect r) {
+                        const Theme &t = panel.theme();
+                        panel.painter().shadow(
+                            {r.x, r.y + 6.0f, r.w, r.h}, 14.0f, 28.0f,
+                            t.shadow.with_alpha(0.75f));
+                        panel.painter().rect(r, t.elevated, 14.0f,
+                                             t.surface_edge(1.3f), 1.0f);
+                        const auto drag = panel.interact(
+                            panel.id("notepad-shadow-drag"),
+                            {r.x, r.y, r.w - 40.0f, 36.0f}, false, false);
+                        if (drag.pressed) {
+                            state.shadow_panel_dragging = true;
+                            state.shadow_panel_grab_x =
+                                input.x - state.shadow_panel_x;
+                            state.shadow_panel_grab_y =
+                                input.y - state.shadow_panel_y;
+                        }
+                        if (state.shadow_panel_dragging) {
+                            if (input.left_down) {
+                                state.shadow_panel_x = std::clamp(
+                                    input.x - state.shadow_panel_grab_x,
+                                    8.0f,
+                                    std::max(8.0f,
+                                             w - shadow_panel_w - 8.0f));
+                                state.shadow_panel_y = std::clamp(
+                                    input.y - state.shadow_panel_grab_y,
+                                    8.0f,
+                                    std::max(8.0f,
+                                             h - shadow_panel_h - 8.0f));
+                                changed = true;
+                            } else {
+                                state.shadow_panel_dragging = false;
+                            }
+                        }
+                        if (drag.hovered || state.shadow_panel_dragging) {
+                            panel.cursor = libliui::wl::Cursor::pointer;
+                        }
+                        panel.label(
+                            {r.x + 16.0f, r.y + 6.0f, r.w - 64.0f, 24.0f},
+                            "字体渲染与阴影 · 拖动标题栏",
+                            t.style(libliui::ui::type::heading, t.text));
+                        if (panel.button(
+                                panel.id("notepad-shadow-close"),
+                                {r.right() - 36.0f, r.y + 5.0f, 28.0f,
+                                 28.0f},
+                                "×", ButtonKind::ghost)) {
+                            state.shadow_panel_open = false;
+                            state.shadow_panel_dragging = false;
+                            changed = true;
+                        }
+                        const TextStyle body =
+                            t.style(libliui::ui::type::body, t.text);
+                        float font_t = std::clamp(
+                            (state.font_size - 10.0f) / 22.0f, 0.0f,
+                            1.0f);
+                        panel.label(
+                            {r.x + 16.0f, r.y + 44.0f, 100.0f, 24.0f},
+                            "字号 " + std::to_string(
+                                           static_cast<int>(
+                                               std::lround(
+                                                   state.font_size))),
+                            body);
+                        if (panel.slider(
+                                panel.id("notepad-shadow-font"),
+                                {r.x + 120.0f, r.y + 46.0f,
+                                 r.w - 144.0f, 22.0f},
+                                font_t)) {
+                            state.font_size = 10.0f + font_t * 22.0f;
+                            changed = true;
+                        }
+                        int selected = std::clamp(
+                            static_cast<int>(
+                                std::lround(state.oversample)) -
+                                1,
+                            0, 3);
+                        const std::array<std::string_view, 4> choices{
+                            "1×", "2×", "3×", "4×"};
+                        panel.label(
+                            {r.x + 16.0f, r.y + 82.0f, 100.0f, 24.0f},
+                            "超采样", body);
+                        if (panel.segmented(
+                                panel.id("notepad-shadow-oversample"),
+                                {r.x + 120.0f, r.y + 82.0f,
+                                 r.w - 144.0f, 28.0f},
+                                choices, selected)) {
+                            state.oversample =
+                                static_cast<float>(selected + 1);
+                            changed = true;
+                        }
+                        bool shadow_on = state.text_shadow;
+                        panel.label(
+                            {r.x + 16.0f, r.y + 122.0f, 180.0f, 24.0f},
+                            "文本阴影", body);
+                        if (panel.toggle(
+                                panel.id("notepad-shadow-toggle"),
+                                {r.right() - 64.0f, r.y + 120.0f, 48.0f,
+                                 24.0f},
+                                shadow_on)) {
+                            state.text_shadow = shadow_on;
+                            changed = true;
+                        }
+                        panel.label(
+                            {r.x + 16.0f, r.y + 154.0f, r.w - 32.0f,
+                             18.0f},
+                            "预览",
+                            t.style(libliui::ui::type::caption,
+                                    t.text_dim));
+                        const Rect preview{r.x + 16.0f, r.y + 176.0f,
+                                           r.w - 32.0f, 64.0f};
+                        panel.painter().rect(preview, t.surface, 8.0f);
+                        TextStyle preview_style =
+                            t.style(libliui::ui::type::body, t.text);
+                        if (state.text_shadow) {
+                            preview_style.shadow_color =
+                                Color{0.0f, 0.0f, 0.0f,
+                                      state.dark ? 0.72f : 0.42f};
+                            preview_style.shadow_offset_y = 2.0f;
+                            preview_style.shadow_blur = 3.0f;
+                        }
+                        panel.painter().text(
+                            preview.x + 12.0f, preview.y + 42.0f,
+                            "字体 Aa 阴影", preview_style);
+                    },
+                    true, true);
+            }
 
             const std::string before_edit = state.text;
             ui.text_area(ui.id("editor"), editor, state.text,
