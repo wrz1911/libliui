@@ -1067,6 +1067,10 @@
   Document block/byte 位置与选择高亮（25% accent），DocumentTable cell
   row/column 命中，Splitter 拖动 ratio；应用仍持有输入/焦点/选择状态；
   ABI/头快照、安装 smoke、测试与文档更新。
+- 2026-12-17：奇门历史备注编辑：公开 TextField + 应用层 text_input/KeyEvent，
+  Enter 保存、Esc 取消，写回 history.json；H/N/S 快捷键打开历史、编辑备注、
+  保存当前历史；KWin 帧数与指针测试通过，uinput/wtype 键盘注入在虚拟
+  KWin 会话未送达（虚拟键盘协议不支持），备注键盘路径未做真机交互验证。
 - 2026-12-17：奇门历史收藏：历史面板右键命中条目切换 favorite 并保存，
   List check 图标显示；storage 测试覆盖 favorite round-trip。
 - 2026-12-17：奇门原生只读垂直切片：新增可选

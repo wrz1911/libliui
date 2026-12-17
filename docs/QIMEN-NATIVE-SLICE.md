@@ -63,6 +63,8 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   读取最近一条；主题与分栏比例保存到
   `$XDG_CONFIG_HOME/libliui-qimen/settings.json`；JSON 写入使用临时文件
   后 rename；
+  历史面板显示最近 8 条，点击载入、右键收藏；备注用公开 TextField 编辑，
+  H/N/S 分别为打开历史、编辑备注、保存当前历史；
 - 只使用公开 `libliui_core`/`libliui_ui` C++26 封装，不包含内部 UI。
 
 ## 再次暴露出的真实缺口

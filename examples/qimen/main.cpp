@@ -25,6 +25,7 @@
 #include "libliui/ui/document_table.hpp"
 #include "libliui/ui/list.hpp"
 #include "libliui/ui/splitter.hpp"
+#include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 
 #include "qimen/engine/chart_data_factory.h"
@@ -63,6 +64,7 @@ constexpr Rect save_button{680.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect load_button{762.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
 constexpr Rect history_button{944.0f, 90.0f, 72.0f, 32.0f};
+constexpr Rect note_button{1024.0f, 90.0f, 72.0f, 32.0f};
 
 Rect main_rect(float width, float height) {
     return Rect{28.0f, 136.0f, width - 56.0f, height - 164.0f};
@@ -71,6 +73,39 @@ Rect main_rect(float width, float height) {
 bool contains(const Rect &rect, float x, float y) {
     return x >= rect.x && x < rect.x + rect.width && y >= rect.y &&
            y < rect.y + rect.height;
+}
+
+void erase_last_codepoint(std::string &value) {
+    if (value.empty()) {
+        return;
+    }
+    value.pop_back();
+    while (!value.empty() &&
+           (static_cast<unsigned char>(value.back()) & 0xC0u) == 0x80u) {
+        value.pop_back();
+    }
+}
+
+void enable_note_input(const std::optional<libliui::core::Window> &window) {
+    if (!window) {
+        return;
+    }
+    libliui::core::TextInputState input;
+    input.enabled = true;
+    input.x = 600;
+    input.y = 300;
+    input.w = 300;
+    input.h = 40;
+    (void)window->set_text_input(input);
+}
+
+void disable_note_input(const std::optional<libliui::core::Window> &window) {
+    if (!window) {
+        return;
+    }
+    libliui::core::TextInputState input;
+    input.enabled = false;
+    (void)window->set_text_input(input);
 }
 
 bool shift_time(qimen::CivilTime &time, int delta_hours) {
@@ -122,6 +157,10 @@ struct AppState {
     std::filesystem::path settings_path;
     std::vector<qimen_app::HistoryEntry> history;
     std::string status;
+    std::optional<std::size_t> history_selected;
+    bool note_editing = false;
+    std::size_t note_entry = 0;
+    std::string note_buffer;
 
     qimen::PanType pan_type() const { return pan_types[pan_index]; }
 
@@ -204,6 +243,7 @@ struct AppState {
         entry.created_at = qimen_app::current_timestamp();
         entry.options = options;
         history.push_back(std::move(entry));
+        history_selected = history.size() - 1;
         if (history.size() > 50) {
             history.erase(history.begin(),
                           history.begin() +
@@ -228,6 +268,7 @@ struct AppState {
             return;
         }
         options = history[index].options;
+        history_selected = index;
         pan_index =
             qimen::pan_type_value(options.pan_type) - 1;
         if (pan_index < 0 || pan_index >= int(pan_types.size())) {
@@ -243,6 +284,36 @@ struct AppState {
         }
         show_history = false;
         status = rebuild() ? "已载入历史" : "载入历史失败";
+    }
+
+    void start_note_edit() {
+        if (history.empty()) {
+            status = "没有历史记录";
+            return;
+        }
+        note_entry = history_selected.value_or(history.size() - 1);
+        if (note_entry >= history.size()) {
+            note_entry = history.size() - 1;
+        }
+        note_buffer = history[note_entry].note;
+        note_editing = true;
+        show_history = true;
+        status = "编辑历史备注";
+    }
+
+    void finish_note_edit(bool save) {
+        if (!note_editing) {
+            return;
+        }
+        note_editing = false;
+        if (save && note_entry < history.size()) {
+            history[note_entry].note = note_buffer;
+            history_selected = note_entry;
+            (void)qimen_app::save_history(history_path, history);
+            status = "备注已保存";
+        } else {
+            status = "已取消备注";
+        }
     }
 
     bool show_history = false;
@@ -262,6 +333,10 @@ std::vector<libliui::ui::ListItem> history_items(const AppState &state) {
                           ? std::string_view("无时间")
                           : std::string_view(entry.created_at);
         item.icon = entry.favorite ? "check" : "";
+        if (state.history_selected &&
+            *state.history_selected == state.history.size() - 1 - n) {
+            item.flags = libliui::ui::ListItemFlag::selected;
+        }
         items.push_back(item);
     }
     return items;
@@ -619,6 +694,31 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
     (void)libliui::ui::draw_list(canvas, list_rect, desc);
 }
 
+void draw_note_editor(libliui::ui::Canvas &canvas, const Rect &rect,
+                      const AppState &state) {
+    (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
+    (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f, "历史备注",
+                           TextRole::heading, ThemeColor::accent);
+    if (state.note_entry < state.history.size()) {
+        const std::string &title = state.history[state.note_entry].title;
+        (void)canvas.draw_text(rect.x + 22.0f, rect.y + 68.0f, title,
+                               TextRole::body, ThemeColor::text_dim);
+    }
+    libliui::ui::TextFieldDesc field;
+    field.value = state.note_buffer;
+    field.placeholder = "输入备注";
+    field.state = libliui::ui::TextFieldState::focused;
+    field.height = 40.0f;
+    (void)libliui::ui::draw_text_field(
+        canvas,
+        Rect{rect.x + 22.0f, rect.y + 86.0f, rect.width - 44.0f, 40.0f},
+        field);
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 152.0f,
+                           "Enter 保存 · Esc 取消", TextRole::caption,
+                           ThemeColor::text_dim);
+}
+
 void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     const auto button = [&](const Rect &rect, std::string_view label) {
         libliui::ui::ButtonDesc desc;
@@ -648,6 +748,7 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     button(load_button, "载入");
     button(theme_button, state.dark ? "主题：暗" : "主题：亮");
     button(history_button, state.show_history ? "返回" : "历史");
+    button(note_button, state.note_editing ? "保存" : "备注");
     if (!state.error.empty()) {
         (void)canvas.draw_text(680.0f, 130.0f,
                                "排盘失败：" + state.error,
@@ -685,7 +786,11 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
         draw_board(canvas, geometry->first, *state.chart,
                    state.selected_palace);
         if (state.show_history) {
-            draw_history(canvas, geometry->second, state);
+            if (state.note_editing) {
+                draw_note_editor(canvas, geometry->second, state);
+            } else {
+                draw_history(canvas, geometry->second, state);
+            }
         } else {
             draw_details(canvas, geometry->second, *state.chart,
                          state.selected_palace);
@@ -742,7 +847,22 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             state.dark = !state.dark;
             state.persist_settings();
         } else if (contains(history_button, event.x, event.y)) {
-            state.show_history = !state.show_history;
+            if (state.note_editing) {
+                state.finish_note_edit(false);
+                disable_note_input(window);
+            } else {
+                state.show_history = !state.show_history;
+            }
+        } else if (contains(note_button, event.x, event.y)) {
+            if (state.note_editing) {
+                state.finish_note_edit(true);
+                disable_note_input(window);
+            } else {
+                state.start_note_edit();
+                if (state.note_editing) {
+                    enable_note_input(window);
+                }
+            }
         } else {
             const auto geometry =
                 libliui::ui::splitter_layout(state.splitter(), main);
@@ -861,12 +981,55 @@ int main(int argc, char **argv) {
         .pointer_constraint = {},
         .key =
             [&](const libliui::core::KeyEvent &event) {
-                if (event.pressed && event.keysym == XKB_KEY_Escape) {
+                if (!event.pressed) {
+                    return;
+                }
+                if (state.note_editing) {
+                    if (event.keysym == XKB_KEY_Escape) {
+                        state.finish_note_edit(false);
+                        disable_note_input(window);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter) {
+                        state.finish_note_edit(true);
+                        disable_note_input(window);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (event.keysym == XKB_KEY_Escape) {
                     (void)application->stop();
+                } else if (event.keysym == XKB_KEY_h) {
+                    state.show_history = !state.show_history;
+                } else if (event.keysym == XKB_KEY_n) {
+                    state.start_note_edit();
+                    if (state.note_editing) {
+                        enable_note_input(window);
+                    }
+                } else if (event.keysym == XKB_KEY_s) {
+                    state.save_history_entry();
+                }
+                if (window) {
+                    (void)window->request_frame();
                 }
             },
-        .focus = {},
-        .text_input = {},
+            .focus = {},
+        .text_input =
+            [&](const libliui::core::TextInputEvent &event) {
+                if (!state.note_editing) {
+                    return;
+                }
+                if (!event.commit.empty()) {
+                    state.note_buffer.append(event.commit);
+                }
+                for (std::uint32_t i = 0; i < event.delete_before; ++i) {
+                    erase_last_codepoint(state.note_buffer);
+                }
+                if (window) {
+                    (void)window->request_frame();
+                }
+            },
         .paste = {},
         .state = {},
     };
