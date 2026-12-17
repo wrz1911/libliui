@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "gfx/image.hpp"
+#include "gfx/mask_blur.hpp"
 #include "text/icons.hpp"
 
 namespace libliui::text {
@@ -239,101 +240,23 @@ namespace libliui::text {
                                 shadow_.size, shadow_.size,
                                 shadow_.format, true);
                         }
-                        const int radius =
-                            std::max(1, static_cast<int>(std::ceil(blur)));
-                        const int pad = radius + 2;
-                        const int width =
-                            static_cast<int>(bitmap.width) + pad * 2;
-                        const int height =
-                            static_cast<int>(bitmap.rows) + pad * 2;
-                        std::vector<std::uint8_t> source(
-                            static_cast<std::size_t>(width) *
-                                static_cast<std::size_t>(height),
-                            0);
-                        for (int row = 0; row < static_cast<int>(bitmap.rows);
-                             ++row) {
-                            std::memcpy(
-                                &source[(static_cast<std::size_t>(row + pad) *
-                                             width) +
-                                        pad],
-                                bitmap.buffer +
-                                    static_cast<std::ptrdiff_t>(row) *
-                                        bitmap.pitch,
-                                static_cast<std::size_t>(bitmap.width));
+                        const gfx::BlurredMask blurred =
+                            gfx::blur_alpha_mask(
+                                bitmap.buffer,
+                                static_cast<int>(bitmap.width),
+                                static_cast<int>(bitmap.rows),
+                                bitmap.pitch, 0, 1, blur);
+                        if (blurred.width != 0 && blurred.height != 0) {
+                            entry = add(
+                                shadow_, static_cast<int>(blurred.width),
+                                static_cast<int>(blurred.height),
+                                static_cast<int>(slot->bitmap_left) -
+                                    static_cast<int>(blurred.pad),
+                                static_cast<int>(slot->bitmap_top) +
+                                    static_cast<int>(blurred.pad),
+                                blurred.pixels.data(),
+                                static_cast<int>(blurred.width));
                         }
-                        const float sigma = std::max(blur * 0.5f, 0.5f);
-                        std::vector<float> kernel(
-                            static_cast<std::size_t>(radius * 2 + 1));
-                        float total = 0.0f;
-                        for (int i = -radius; i <= radius; ++i) {
-                            const float value =
-                                std::exp(-0.5f * static_cast<float>(i * i) /
-                                         (sigma * sigma));
-                            kernel[static_cast<std::size_t>(i + radius)] =
-                                value;
-                            total += value;
-                        }
-                        for (float &value : kernel) {
-                            value /= total;
-                        }
-                        std::vector<float> horizontal(
-                            static_cast<std::size_t>(width) *
-                                static_cast<std::size_t>(height),
-                            0.0f);
-                        for (int y = 0; y < height; ++y) {
-                            for (int x = 0; x < width; ++x) {
-                                float value = 0.0f;
-                                for (int i = -radius; i <= radius; ++i) {
-                                    const int sx = x + i;
-                                    if (sx < 0 || sx >= width) {
-                                        continue;
-                                    }
-                                    value +=
-                                        static_cast<float>(
-                                            source[static_cast<std::size_t>(y) *
-                                                       width +
-                                                   static_cast<std::size_t>(sx)]) *
-                                        kernel[static_cast<std::size_t>(
-                                            i + radius)];
-                                }
-                                horizontal[static_cast<std::size_t>(y) *
-                                               width +
-                                           static_cast<std::size_t>(x)] =
-                                    value;
-                            }
-                        }
-                        std::vector<std::uint8_t> output(
-                            static_cast<std::size_t>(width) *
-                                static_cast<std::size_t>(height),
-                            0);
-                        for (int y = 0; y < height; ++y) {
-                            for (int x = 0; x < width; ++x) {
-                                float value = 0.0f;
-                                for (int i = -radius; i <= radius; ++i) {
-                                    const int sy = y + i;
-                                    if (sy < 0 || sy >= height) {
-                                        continue;
-                                    }
-                                    value +=
-                                        horizontal[static_cast<std::size_t>(sy) *
-                                                       width +
-                                                   static_cast<std::size_t>(x)] *
-                                        kernel[static_cast<std::size_t>(
-                                            i + radius)];
-                                }
-                                output[static_cast<std::size_t>(y) *
-                                           width +
-                                       static_cast<std::size_t>(x)] =
-                                    static_cast<std::uint8_t>(
-                                        std::clamp(
-                                            std::lround(value), 0L, 255L));
-                            }
-                        }
-                        entry = add(
-                            shadow_, width, height,
-                            static_cast<int>(slot->bitmap_left) - pad,
-                            static_cast<int>(slot->bitmap_top) + pad,
-                            output.data(), width);
                     }
                 }
             }

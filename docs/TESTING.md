@@ -1538,6 +1538,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 按钮默认外观：阴影+上下渐变+内描边；状态提示 y=82 独立行不与按钮重叠；实际窗口截图；
 - 下拉 hover 高亮：绝对选项索引减去 first 后映射可见行；滚动/长列表不越界；
 - 交互动画：时间/盘型下拉 hover pill 140ms 插值、工具栏/宫位 hover 状态；App 帧泵驱动；
+- 图片/纹理阴影统一：创建纹理保留 alpha；`draw_texture_shadow` 按 blur 生成/缓存 R8 预模糊 shadow texture，shader 一次采样；color glyph 保留 17×17 mask fallback；Wayland canvas 测试通过；
 - 文字阴影质量：单色 glyph 走预模糊 shadow atlas（按 glyph+size+blur 缓存，一次采样），实际截图确认无矩阵点阵；纹理阴影保留 17×17 mask 采样；
 - 阴影质量：mask_shadow 使用 17×17 高斯核（step=blur/8）+ 去除阴影 dither，避免 5×5 稀疏采样矩阵点阵；默认截图确认平滑；
 - 文字/纹理阴影：mask_shadow rect 使用 x0/y0/x1/y1 角点（修复负宽高导致阴影不可见）；截图确认强阴影可见；

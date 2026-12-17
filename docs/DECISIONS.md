@@ -345,6 +345,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-302 | 修复 mask_shadow 不可见：emit() 需要 x0/y0/x1/y1 角点，原实现传宽高导致负 rect 被裁剪 | 修复文字/纹理阴影渲染；无 ABI 变化；B-299 |
 | B-303 | 阴影采样从 5×5 稀疏高斯改为 17×17 稠密高斯并取消阴影 dither | 修复点阵/矩阵观感；阴影仍只在显式开启时使用；B-299 |
 | B-304 | 单色文字阴影改为预模糊 shadow atlas：glyph+size+blur 缓存，CPU 高斯一次生成，shader 单次采样；纹理/彩色 glyph 仍用 mask_shadow 17×17 | 边缘投影而非网格采样叠影；无公共 ABI 变化；B-299、B-303 |
+| B-305 | 纹理/图片阴影统一预模糊：纹理创建时保留 alpha；按 texture+blur 缓存 R8 shadow texture；文字/纹理共用 blur_alpha_mask 与单次采样；color glyph 仍 fallback | 统一“影分身”思路，图片/图标同样获得平滑边缘投影；无公共 ABI 变化；B-304 |
 
 ## 3. 继承自 Lyren
 

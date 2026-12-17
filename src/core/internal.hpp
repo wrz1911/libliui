@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "core/loop.hpp"
 #include "gfx/context.hpp"
@@ -52,11 +53,25 @@ struct libliui_core_canvas {
     std::uint32_t clip_depth = 0;
 };
 
+struct libliui_core_texture_shadow {
+    libliui::gfx::TextureId id = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t pad = 0;
+    std::uint32_t blur_q = 0;
+    float source_width = 0.0f;
+    float source_height = 0.0f;
+};
+
 struct libliui_core_texture {
     libliui::gfx::Renderer *renderer = nullptr;
     libliui::gfx::TextureId id = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    // Coverage is retained so image/icon shadows can reuse the same
+    // pre-blurred alpha-mask path as text glyphs.
+    std::vector<std::uint8_t> alpha;
+    std::vector<libliui_core_texture_shadow> shadows;
 };
 
 struct ColorInfoData {

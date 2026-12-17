@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "libliui/core/canvas.h"
+#include "gfx/mask_blur.hpp"
 #include "text/icons.hpp"
 #include "ui/painter.hpp"
 
@@ -666,6 +667,13 @@ libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
     texture->height = height;
     bool created = false;
     try {
+        texture->alpha.resize(static_cast<std::size_t>(width) * height);
+        for (std::uint32_t y = 0; y < height; ++y) {
+            for (std::uint32_t x = 0; x < width; ++x) {
+                texture->alpha[static_cast<std::size_t>(y) * width + x] =
+                    pixels[static_cast<std::size_t>(y) * pitch + x * 4u + 3u];
+            }
+        }
         texture->id = canvas->renderer->create_texture(
             width, height, VK_FORMAT_R8G8B8A8_UNORM, true);
         created = true;
@@ -714,14 +722,70 @@ libliui_core_canvas_draw_texture_shadow(
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (texture == nullptr || texture->renderer != canvas->renderer ||
-        !valid_rect(rect) || !valid_shadow(shadow)) {
+        !valid_rect(rect) || !valid_shadow(shadow) ||
+        texture->alpha.empty()) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    const float scale_x = static_cast<float>(texture->width) / rect.width;
+    const float scale_y = static_cast<float>(texture->height) / rect.height;
+    const float blur_source = shadow->blur * std::max(scale_x, scale_y);
+    const std::uint32_t blur_q = static_cast<std::uint32_t>(
+        std::max(0.0f, std::round(blur_source * 4.0f)));
+    auto *cache = const_cast<libliui_core_texture *>(texture);
+    const libliui_core_texture_shadow *cached = nullptr;
+    for (const auto &entry : cache->shadows) {
+        if (entry.blur_q == blur_q) {
+            cached = &entry;
+            break;
+        }
+    }
+    if (cached == nullptr) {
+        try {
+            const auto mask = libliui::gfx::blur_alpha_mask(
+                texture->alpha.data(), static_cast<int>(texture->width),
+                static_cast<int>(texture->height),
+                static_cast<int>(texture->width), 0, 1,
+                static_cast<float>(blur_q) / 4.0f);
+            if (mask.width == 0 || mask.height == 0) {
+                return LIBLIUI_RESULT_INTERNAL;
+            }
+            libliui_core_texture_shadow entry;
+            entry.id = canvas->renderer->create_texture(
+                mask.width, mask.height, VK_FORMAT_R8_UNORM, true);
+            bool created = true;
+            try {
+                canvas->renderer->upload(
+                    entry.id, 0, 0, mask.width, mask.height,
+                    mask.pixels.data(), mask.width);
+            } catch (...) {
+                canvas->renderer->destroy_texture(entry.id);
+                created = false;
+                throw;
+            }
+            if (!created) {
+                return LIBLIUI_RESULT_INTERNAL;
+            }
+            entry.width = mask.width;
+            entry.height = mask.height;
+            entry.pad = mask.pad;
+            entry.blur_q = blur_q;
+            entry.source_width = static_cast<float>(texture->width);
+            entry.source_height = static_cast<float>(texture->height);
+            cache->shadows.push_back(entry);
+            cached = &cache->shadows.back();
+        } catch (const std::bad_alloc &) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        } catch (...) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    }
     canvas->painter->texture_shadow(
-        {rect.x, rect.y, rect.width, rect.height}, texture->id,
+        {rect.x, rect.y, rect.width, rect.height}, cached->id,
         libliui::ui::Color{shadow->color.r, shadow->color.g,
                            shadow->color.b, shadow->color.a},
-        shadow->offset_x, shadow->offset_y, shadow->blur);
+        shadow->offset_x, shadow->offset_y, cached->source_width,
+        cached->source_height, static_cast<float>(cached->width),
+        static_cast<float>(cached->height), static_cast<float>(cached->pad));
     return LIBLIUI_RESULT_OK;
 }
 
@@ -732,6 +796,9 @@ libliui_core_texture_destroy(libliui_core_texture *texture) {
     }
     try {
         if (texture->renderer != nullptr) {
+            for (const libliui_core_texture_shadow &shadow : texture->shadows) {
+                texture->renderer->destroy_texture(shadow.id);
+            }
             texture->renderer->destroy_texture(texture->id);
         }
     } catch (...) {

@@ -326,17 +326,31 @@ namespace libliui::ui {
         }
     }
 
-    void Painter::texture_shadow(Rect r, gfx::TextureId tex, Color color,
-                                 float offset_x, float offset_y, float blur) {
-        if (r.w <= 0.0f || r.h <= 0.0f) {
+    void Painter::texture_shadow(Rect r, gfx::TextureId shadow_tex,
+                                 Color color, float offset_x,
+                                 float offset_y, float source_width,
+                                 float source_height, float mask_width,
+                                 float mask_height, float pad) {
+        if (r.w <= 0.0f || r.h <= 0.0f ||
+            color.a * alpha_ <= 1.0f / 512.0f ||
+            source_width <= 0.0f || source_height <= 0.0f) {
             return;
         }
-        const float x0 = (r.x + ox_) * scale_;
-        const float y0 = (r.y + oy_) * scale_;
-        mask_shadow_buffer(x0, y0, r.w * scale_, r.h * scale_, tex,
-                           {0.0f, 0.0f, 1.0f, 1.0f}, color,
-                           offset_x * scale_, offset_y * scale_,
-                           blur * scale_, true);
+        const float sx = r.w / source_width;
+        const float sy = r.h / source_height;
+        const float x = r.x + offset_x - pad * sx;
+        const float y = r.y + offset_y - pad * sy;
+        const float x0 = (x + ox_) * scale_;
+        const float y0 = (y + oy_) * scale_;
+        const float x1 = (x + mask_width * sx + ox_) * scale_;
+        const float y1 = (y + mask_height * sy + oy_) * scale_;
+        if (clipped_out(x0, y0, x1, y1)) {
+            return;
+        }
+        auto &p = emit(gfx::Kind::glyph, x0, y0, x1, y1);
+        premul(p.color, color);
+        p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
+        p.info[1] = shadow_tex;
     }
 
     void Painter::mask_shadow_buffer(float x0, float y0, float w, float h,

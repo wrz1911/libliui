@@ -69,9 +69,14 @@ namespace libliui::ui {
         void hgradient(Rect r, Color left, Color right, float radius = 0);
         void shimmer(Rect r, Color base, Color highlight, float radius, Shimmer band);
         void shadow(Rect r, float radius, float blur, Color color, bool cutout = false, std::optional<Rect> hole = std::nullopt, float angle = 0);
-        // Soft alpha-mask shadow for a texture; the caller draws the texture itself.
-        void texture_shadow(Rect r, gfx::TextureId tex, Color color,
-                            float offset_x, float offset_y, float blur);
+        // Pre-blurred alpha-mask shadow for a texture; the caller draws the
+        // texture itself. source_width/source_height describe the original
+        // texture; mask_width/mask_height/pad describe the blurred R8 copy.
+        void texture_shadow(Rect r, gfx::TextureId shadow_tex, Color color,
+                            float offset_x, float offset_y,
+                            float source_width, float source_height,
+                            float mask_width, float mask_height,
+                            float pad);
         // uv selects the part of the texture that fills r. dither breaks 8-bit banding on smooth low-res layers.
         void image(Rect r, gfx::TextureId tex, float radius, Color tint = {1, 1, 1, 1}, Rect uv = {0, 0, 1, 1}, bool dither = false, float angle = 0);
         void icon(std::string_view name, Rect r, Color color);
