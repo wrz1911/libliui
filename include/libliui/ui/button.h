@@ -14,7 +14,9 @@ extern "C" {
 typedef enum libliui_ui_button_kind {
     LIBLIUI_UI_BUTTON_PRIMARY = 0,
     LIBLIUI_UI_BUTTON_SECONDARY,
-    LIBLIUI_UI_BUTTON_GHOST
+    LIBLIUI_UI_BUTTON_GHOST,
+    LIBLIUI_UI_BUTTON_TONAL,
+    LIBLIUI_UI_BUTTON_DANGER
 } libliui_ui_button_kind;
 
 typedef enum libliui_ui_button_state {

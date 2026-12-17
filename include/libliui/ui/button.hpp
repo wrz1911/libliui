@@ -16,6 +16,8 @@ enum class ButtonKind : std::uint32_t {
     primary = LIBLIUI_UI_BUTTON_PRIMARY,
     secondary = LIBLIUI_UI_BUTTON_SECONDARY,
     ghost = LIBLIUI_UI_BUTTON_GHOST,
+    tonal = LIBLIUI_UI_BUTTON_TONAL,
+    danger = LIBLIUI_UI_BUTTON_DANGER,
 };
 
 enum class ButtonState : std::uint32_t {

@@ -383,6 +383,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-334 | Material params：`libliui_core_material_set_params` / C++ `Material::set_params`，4 个 finite float，默认 (1,1,1,1)；Renderer Material 保存并由 filter push constant 传给 shader；Material 全局、影响所有使用它的 pass | 让已编译 shader 可参数化而不是每个效果重编；不引入新的 uniform buffer/绑定；后续扩展纹理/更多参数；B-333 |
 | B-335 | Image v0：`libliui_core_image` / C++ `Image`，不可变预乘 RGBA8 GPU 图像，nearest/linear 采样；`libliui_core_paint` 末尾追加 `image_object`，旧 `image` texture 字段与旧 struct_size 继续兼容 | 保留 Texture 迁移桥，不破坏既有 Paint；新对象先承担资源与采样，不加入编码/可变更新；采样目前随 Image 固定；对应 SkImage 的不可变资源理念；B-334、B-333 |
 | B-336 | 快速 UI 元素第一切片：给现有 C++ `Button/Label/Card/Toggle/Checkbox` 增加一行式 `draw_*` 重载并保留完整 Desc；只改源码头，底层绘制/主题/无障碍不变，无 C ABI 变化 | 落实 A-29 的渐进式披露，不改旧 UI 架构；后续可扩展更多元素和语义变体；A-29、A-28 |
+| B-337 | 公开 Button 语义变体追加 `tonal` 与 `danger`：C 枚举在 GHOST 后追加；公开与 SplitButton/MenuButton 校验、配色同步；C++ ButtonKind 与快速入口自动获得；无新符号 | 对齐 HeroUI 的语义意图原则，同时复用内部 UI 已存在的 tonal/danger 语义；旧 primary/secondary/ghost 不变；A-29、B-336 |
 
 ## 3. 继承自 Lyren
 

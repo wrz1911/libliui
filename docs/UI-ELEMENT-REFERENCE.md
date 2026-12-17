@@ -60,6 +60,17 @@
 组合 parts 时继续传完整描述符。底层仍调用原来的 `libliui_ui_*` 绘制、主题和
 无障碍边界。真实窗口测试覆盖快速入口调用。
 
+### 语义变体
+
+本轮把内部已有的按钮语义补到公开层：
+
+- `ButtonKind::tonal`：`libliui_ui_button_kind` 的 `TONAL`，强调色着色背景，
+  用于列表内重复的主要动作；
+- `ButtonKind::danger`：`libliui_ui_button_kind` 的 `DANGER`，用于不可撤销动作。
+
+`Primary` / `Secondary` / `Ghost` 保留；`SplitButton` / `MenuButton` 使用同一
+kind 校验并同步绘制。
+
 ## 5. 建议的落点（后续实现方向）
 
 1. **快速元素层**：在现有 `libliui_ui` 上提供简洁的“一行创建”绘制入口；复杂

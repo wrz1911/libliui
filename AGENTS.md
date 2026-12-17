@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 现有 UI 语义变体（Round 23）
+
+- 公开 `libliui_ui_button_kind` 追加 `TONAL`、`DANGER`（位于 GHOST 之后）；
+  C++ `ButtonKind` 同步；`src/ui/public/button.cpp` 增加 tonal 的 accent 13%
+  着色背景、danger 的危险色背景与对应前景/描边；split_button/menu_button 的
+  kind 校验与配色同步。
+- 快速入口 `draw_button(..., kind)` 自动支持 tonal/danger；真实 Wayland
+  UI 测试增加危险/tonal 按钮绘制检查。C ABI 无新符号，UI 头文件快照更新。
+- 文档：UI-ELEMENT-REFERENCE 记录语义变体；UI-FOUNDATION、B-337、本记忆。
+- 结论沿用 HeroUI v3 的“语义意图优先”，但复用内部已存在语义，不引入新组件
+  模型或样式语言。
+- 下一步：更多旧控件语义/无障碍汇合、旧 Canvas 变换改造、快速元素度量入口。
+
 ## 2026-12-17 现有 UI 快速元素第一切片（Round 22）
 
 - 按 A-29/用户“旧核心原地改造、HeroUI v3 仅作快速 UI 元素参考”的方向，

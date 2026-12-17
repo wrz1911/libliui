@@ -31,7 +31,7 @@ bool valid_desc(const libliui_ui_menu_button_desc *desc) noexcept {
     return desc != nullptr && desc->struct_size >= sizeof(*desc) &&
            desc->label != nullptr && desc->label_length != 0 &&
            (desc->icon != nullptr || desc->icon_length == 0) &&
-           desc->kind <= LIBLIUI_UI_BUTTON_GHOST &&
+           desc->kind <= LIBLIUI_UI_BUTTON_DANGER &&
            (desc->state & ~known_state) == 0 &&
            std::isfinite(desc->height) && desc->height >= 0.0f;
 }
@@ -89,8 +89,11 @@ libliui_ui_menu_button_draw(const libliui_ui_canvas *canvas,
         (desc->state & LIBLIUI_UI_BUTTON_STATE_DISABLED) != 0;
     const libliui_ui_theme_color_token color =
         disabled ? LIBLIUI_UI_THEME_COLOR_FAINT
-        : desc->kind == LIBLIUI_UI_BUTTON_PRIMARY
+        : (desc->kind == LIBLIUI_UI_BUTTON_PRIMARY ||
+           desc->kind == LIBLIUI_UI_BUTTON_DANGER)
             ? LIBLIUI_UI_THEME_COLOR_ON_ACCENT
+        : desc->kind == LIBLIUI_UI_BUTTON_TONAL
+            ? LIBLIUI_UI_THEME_COLOR_ACCENT
             : LIBLIUI_UI_THEME_COLOR_TEXT;
     const std::string_view chevron = "chevron-down";
     return libliui_ui_canvas_draw_icon(

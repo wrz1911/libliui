@@ -37,7 +37,7 @@ bool valid_desc(const libliui_ui_split_button_desc *desc) noexcept {
     return desc != nullptr && desc->struct_size >= sizeof(*desc) &&
            desc->label != nullptr && desc->label_length != 0 &&
            (desc->icon != nullptr || desc->icon_length == 0) &&
-           desc->kind <= LIBLIUI_UI_BUTTON_GHOST &&
+           desc->kind <= LIBLIUI_UI_BUTTON_DANGER &&
            valid_state(desc->main_state) && valid_state(desc->arrow_state) &&
            std::isfinite(desc->height) && desc->height >= 0.0f;
 }
@@ -70,6 +70,20 @@ libliui_result fill_radii_theme(const libliui_ui_canvas *canvas,
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }
+    return libliui_core_canvas_fill_rect_radii(canvas->core, rect, color,
+                                              radii.data());
+}
+
+libliui_result fill_tint(const libliui_ui_canvas *canvas, libliui_rect rect,
+                         float radius, const std::array<float, 4> &radii,
+                         libliui_ui_theme_color_token token, float alpha) {
+    libliui_color color{};
+    const libliui_result result =
+        libliui_ui_theme_color(canvas->theme, token, &color);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    color.a *= alpha;
     return libliui_core_canvas_fill_rect_radii(canvas->core, rect, color,
                                               radii.data());
 }
@@ -128,12 +142,20 @@ libliui_ui_split_button_draw(const libliui_ui_canvas *canvas,
     const bool has_background =
         desc->kind != LIBLIUI_UI_BUTTON_GHOST;
     if (has_background) {
-        const libliui_ui_theme_color_token background =
-            disabled ? LIBLIUI_UI_THEME_COLOR_FILL
-            : desc->kind == LIBLIUI_UI_BUTTON_PRIMARY
-                ? LIBLIUI_UI_THEME_COLOR_ACCENT
-                : LIBLIUI_UI_THEME_COLOR_FILL;
-        result = libliui_ui_canvas_fill(canvas, rect, radius, background);
+        if (!disabled && desc->kind == LIBLIUI_UI_BUTTON_TONAL) {
+            result = fill_tint(canvas, rect, radius,
+                               {radius, radius, radius, radius},
+                               LIBLIUI_UI_THEME_COLOR_ACCENT, 0.13f);
+        } else {
+            const libliui_ui_theme_color_token background =
+                disabled ? LIBLIUI_UI_THEME_COLOR_FILL
+                : desc->kind == LIBLIUI_UI_BUTTON_PRIMARY
+                    ? LIBLIUI_UI_THEME_COLOR_ACCENT
+                : desc->kind == LIBLIUI_UI_BUTTON_DANGER
+                    ? LIBLIUI_UI_THEME_COLOR_DANGER
+                    : LIBLIUI_UI_THEME_COLOR_FILL;
+            result = libliui_ui_canvas_fill(canvas, rect, radius, background);
+        }
         if (result != LIBLIUI_RESULT_OK) {
             return result;
         }
@@ -167,14 +189,16 @@ libliui_ui_split_button_draw(const libliui_ui_canvas *canvas,
     libliui_color divider{};
     result = libliui_ui_theme_color(
         canvas->theme,
-        desc->kind == LIBLIUI_UI_BUTTON_PRIMARY && !disabled
+        (desc->kind == LIBLIUI_UI_BUTTON_PRIMARY ||
+         desc->kind == LIBLIUI_UI_BUTTON_DANGER) && !disabled
             ? LIBLIUI_UI_THEME_COLOR_ON_ACCENT
             : LIBLIUI_UI_THEME_COLOR_LINE,
         &divider);
     if (result != LIBLIUI_RESULT_OK) {
         return result;
     }
-    if (desc->kind == LIBLIUI_UI_BUTTON_PRIMARY && !disabled) {
+    if ((desc->kind == LIBLIUI_UI_BUTTON_PRIMARY ||
+         desc->kind == LIBLIUI_UI_BUTTON_DANGER) && !disabled) {
         divider.a *= 0.35f;
     }
     result = libliui_core_canvas_fill_rect(
@@ -188,8 +212,11 @@ libliui_ui_split_button_draw(const libliui_ui_canvas *canvas,
     }
     const libliui_ui_theme_color_token foreground =
         disabled ? LIBLIUI_UI_THEME_COLOR_FAINT
-        : desc->kind == LIBLIUI_UI_BUTTON_PRIMARY
+        : (desc->kind == LIBLIUI_UI_BUTTON_PRIMARY ||
+           desc->kind == LIBLIUI_UI_BUTTON_DANGER)
             ? LIBLIUI_UI_THEME_COLOR_ON_ACCENT
+        : desc->kind == LIBLIUI_UI_BUTTON_TONAL
+            ? LIBLIUI_UI_THEME_COLOR_ACCENT
             : LIBLIUI_UI_THEME_COLOR_TEXT;
     libliui_text_style style{};
     result = libliui_ui_canvas_text_style(

@@ -281,6 +281,12 @@ int main(int argc, char **argv) {
                     .has_value() &&
             ui::draw_card(canvas, core::Rect{760.0f, 204.0f, 200.0f, 100.0f},
                           "Quick card", "Body", "Footer")
+                    .has_value() &&
+            ui::draw_button(canvas, core::Rect{760.0f, 320.0f, 160.0f, 40.0f},
+                            "Danger", ui::ButtonKind::danger)
+                    .has_value() &&
+            ui::draw_button(canvas, core::Rect{760.0f, 368.0f, 160.0f, 40.0f},
+                            "Tonal", ui::ButtonKind::tonal)
                     .has_value();
         results.toggle_drawn =
             ui::draw_toggle(canvas, core::Rect{240.0f, 40.0f, 49.0f, 28.0f},

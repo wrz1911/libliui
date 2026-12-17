@@ -610,6 +610,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - core Canvas 追加文本超采样开关（1..4×）；只作用于文字 glyph，默认关闭/1×；
 - `libliui_shadow` 是 core Canvas 的共享阴影描述；文字用 `draw_text_shadow`，纹理用 `draw_texture_shadow`，renderer 共享 mask-shadow primitive；默认关闭；
 - 公开 Button 默认外观再加立体层次：轻阴影、上下渐变和内描边；hover/pressed/focus/disabled 语义不变；
+- 公开 Button 语义变体追加 `tonal`（强调色着色背景）与 `danger`（危险动作）；
+  `SplitButton` / `MenuButton` 的 kind 校验与配色同步；C++ 快速入口直接使用；
 - 公开 Select 默认外观同步立体层次：轻阴影、上下渐变和内描边；hover/focused/disabled 语义不变；
 - 公开 DateTimePicker 只做绘制：年/月/日/时/分五段 select 样式、单字段
   焦点与 disabled；测量按字体/主题计算字段宽度（自适应、避免截断），并

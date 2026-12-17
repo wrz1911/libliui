@@ -243,6 +243,8 @@ header libliui/ui/button.h
     LIBLIUI_UI_BUTTON_PRIMARY = 0
     LIBLIUI_UI_BUTTON_SECONDARY = 1
     LIBLIUI_UI_BUTTON_GHOST = 2
+    LIBLIUI_UI_BUTTON_TONAL = 3
+    LIBLIUI_UI_BUTTON_DANGER = 4
   enum libliui_ui_button_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_BUTTON_STATE_NONE = 0
     LIBLIUI_UI_BUTTON_STATE_HOVERED = 1

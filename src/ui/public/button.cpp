@@ -22,7 +22,20 @@ bool valid_rect(libliui_rect rect) noexcept {
 }
 
 bool valid_kind(std::uint32_t kind) noexcept {
-    return kind <= LIBLIUI_UI_BUTTON_GHOST;
+    return kind <= LIBLIUI_UI_BUTTON_DANGER;
+}
+
+libliui_result fill_tint(const libliui_ui_canvas *canvas, libliui_rect rect,
+                         float radius, libliui_ui_theme_color_token token,
+                         float alpha) {
+    libliui_color color{};
+    const libliui_result result =
+        libliui_ui_theme_color(canvas->theme, token, &color);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    color.a *= alpha;
+    return libliui_core_canvas_fill_rect(canvas->core, rect, color, radius);
 }
 
 bool valid_state(std::uint32_t state) noexcept {
@@ -120,6 +133,14 @@ libliui_ui_button_draw(const libliui_ui_canvas *canvas,
             has_background = false;
             foreground = LIBLIUI_UI_THEME_COLOR_TEXT;
             break;
+        case LIBLIUI_UI_BUTTON_TONAL:
+            background = LIBLIUI_UI_THEME_COLOR_ACCENT;
+            foreground = LIBLIUI_UI_THEME_COLOR_ACCENT;
+            break;
+        case LIBLIUI_UI_BUTTON_DANGER:
+            background = LIBLIUI_UI_THEME_COLOR_DANGER;
+            foreground = LIBLIUI_UI_THEME_COLOR_ON_ACCENT;
+            break;
         default:
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -143,6 +164,9 @@ libliui_ui_button_draw(const libliui_ui_canvas *canvas,
             result = libliui_ui_canvas_fill_gradient(
                 canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_ACCENT,
                 LIBLIUI_UI_THEME_COLOR_PRESS);
+        } else if (!disabled && desc->kind == LIBLIUI_UI_BUTTON_TONAL) {
+            result = fill_tint(canvas, rect, radius,
+                               LIBLIUI_UI_THEME_COLOR_ACCENT, 0.13f);
         } else if (!disabled &&
                    desc->kind == LIBLIUI_UI_BUTTON_SECONDARY) {
             result = libliui_ui_canvas_fill_gradient(
@@ -158,7 +182,8 @@ libliui_ui_button_draw(const libliui_ui_canvas *canvas,
         if (!disabled) {
             result = libliui_ui_canvas_stroke(
                 canvas, rect, radius, 1.0f,
-                desc->kind == LIBLIUI_UI_BUTTON_PRIMARY
+                (desc->kind == LIBLIUI_UI_BUTTON_PRIMARY ||
+                 desc->kind == LIBLIUI_UI_BUTTON_DANGER)
                     ? LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE
                     : LIBLIUI_UI_THEME_COLOR_BORDER);
             if (result != LIBLIUI_RESULT_OK) {
