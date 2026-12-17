@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门盘面存盘/读盘：storage 增加 save_archive/load_archive
+  （chart.json，选项 JSON）；头部“存盘”/“读盘”按钮读取/恢复时间/盘型/局数；
+  storage 测试覆盖 archive round-trip，KWin 渲染通过。
 - 2026-12-17：奇门 Splitter 键盘焦点：Tab 焦点链加入 Splitter，左右键
   调整 ratio（0.1..0.9）并 persist_settings；指针命中手柄同步焦点；
   使用 SplitterState::focused。KWin 渲染通过。

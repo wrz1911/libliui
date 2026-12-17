@@ -115,6 +115,7 @@ StoragePaths default_paths() {
         data / "libliui-qimen" / "history.json",
         data / "DiTianTai" / "YinPanQiMen" / "history.json",
         data / "libliui-qimen" / "qimen-history.json",
+        data / "libliui-qimen" / "chart.json",
         config / "libliui-qimen" / "settings.json"};
 }
 
@@ -241,6 +242,33 @@ bool save_settings(const std::filesystem::path &path, const Settings &settings) 
         root["chart"] = nullptr;
     }
     return write_json(path, root);
+}
+
+bool save_archive(const std::filesystem::path &path,
+                  const qimen::ChartDataOptions &options) {
+    nlohmann::json root;
+    root["version"] = 1;
+    root["options"] = options_to_json(options);
+    return write_json(path, root);
+}
+
+std::optional<qimen::ChartDataOptions>
+load_archive(const std::filesystem::path &path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        return std::nullopt;
+    }
+    try {
+        nlohmann::json root;
+        input >> root;
+        if (!root.is_object() || root.value("version", 0) != 1 ||
+            !root.contains("options")) {
+            return std::nullopt;
+        }
+        return options_from_json(root["options"]);
+    } catch (const std::exception &) {
+        return std::nullopt;
+    }
 }
 
 std::string current_timestamp() {

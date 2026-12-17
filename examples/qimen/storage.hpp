@@ -13,6 +13,7 @@ struct StoragePaths {
     std::filesystem::path history;
     std::filesystem::path legacy_history;
     std::filesystem::path export_history;
+    std::filesystem::path archive;
     std::filesystem::path settings;
 };
 
@@ -40,6 +41,11 @@ load_history_with_migration(const StoragePaths &paths, bool *migrated = nullptr)
 
 std::optional<Settings> load_settings(const std::filesystem::path &path);
 bool save_settings(const std::filesystem::path &path, const Settings &settings);
+
+bool save_archive(const std::filesystem::path &path,
+                  const qimen::ChartDataOptions &options);
+std::optional<qimen::ChartDataOptions>
+load_archive(const std::filesystem::path &path);
 
 std::string current_timestamp();
 

@@ -43,10 +43,18 @@ int main() {
          settings->chart->custom_ju == 3 &&
          settings->chart->custom_ju_yinyang == "阴";
 
+    const auto archive_path = directory / "chart.json";
+    ok = ok && qimen_app::save_archive(archive_path, entry.options);
+    const auto archive = qimen_app::load_archive(archive_path);
+    ok = ok && archive && archive->pan_type == qimen::PanType::Ke &&
+         archive->custom_ju == 3 && archive->custom_ju_yinyang == "阴" &&
+         archive->time.year == 2026;
+
     const qimen_app::StoragePaths migration_paths{
         directory / "migrated" / "history.json",
         directory / "legacy-history.json",
         directory / "export-history.json",
+        directory / "archive.json",
         directory / "settings.json"};
     ok = ok &&
          qimen_app::save_history(migration_paths.legacy_history, {entry});

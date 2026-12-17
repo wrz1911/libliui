@@ -68,6 +68,8 @@ constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
 constexpr Rect history_button{944.0f, 90.0f, 72.0f, 32.0f};
 constexpr Rect note_button{1024.0f, 90.0f, 72.0f, 32.0f};
 constexpr Rect time_picker_rect{720.0f, 24.0f, 372.0f, 40.0f};
+constexpr Rect archive_save_button{500.0f, 24.0f, 80.0f, 32.0f};
+constexpr Rect archive_load_button{588.0f, 24.0f, 80.0f, 32.0f};
 constexpr std::array<Rect, 11> toolbar_rects{
     time_prev_hour, time_next_hour, time_prev_day, time_next_day,
     pan_button,     ju_button,      save_button,     load_button,
@@ -175,6 +177,7 @@ struct AppState {
     unsigned frame_count = 0;
     std::filesystem::path history_path;
     std::filesystem::path export_history_path;
+    std::filesystem::path archive_path;
     std::filesystem::path settings_path;
     std::vector<qimen_app::HistoryEntry> history;
     std::string status;
@@ -286,6 +289,7 @@ struct AppState {
         const qimen_app::StoragePaths paths = qimen_app::default_paths();
         history_path = paths.history;
         export_history_path = paths.export_history;
+        archive_path = paths.archive;
         settings_path = paths.settings;
         if (const auto settings = qimen_app::load_settings(settings_path)) {
             dark = settings->dark;
@@ -469,6 +473,41 @@ struct AppState {
         status = qimen_app::save_history(history_path, history)
                      ? "历史已删除"
                      : "历史删除失败";
+    }
+
+    void save_archive_file() {
+        if (archive_path.empty()) {
+            return;
+        }
+        status = qimen_app::save_archive(archive_path, options)
+                     ? "盘面已存盘"
+                     : "存盘失败";
+    }
+
+    void load_archive_file() {
+        if (archive_path.empty()) {
+            return;
+        }
+        const auto archive = qimen_app::load_archive(archive_path);
+        if (!archive) {
+            status = "没有可读取的存盘";
+            return;
+        }
+        options = *archive;
+        pan_index = qimen::pan_type_value(options.pan_type) - 1;
+        if (pan_index < 0 || pan_index >= int(pan_types.size())) {
+            pan_index = 0;
+        }
+        if (options.custom_ju > 0) {
+            const bool yin = options.custom_ju_yinyang &&
+                             *options.custom_ju_yinyang == "阴";
+            ju_index = (yin ? 9 : 0) + options.custom_ju;
+        } else {
+            ju_index = 0;
+        }
+        show_history = false;
+        chart_loaded = true;
+        status = rebuild() ? "盘面已读盘" : "读盘失败";
     }
 
     bool show_history = false;
@@ -719,7 +758,9 @@ void update_cursor(AppState &state,
                    const std::optional<libliui::core::Window> &window,
                    const PointerEvent &event) {
     libliui::core::Cursor desired = libliui::core::Cursor::arrow;
-    if (contains(time_picker_rect, event.x, event.y)) {
+    if (contains(archive_save_button, event.x, event.y) ||
+        contains(archive_load_button, event.x, event.y) ||
+        contains(time_picker_rect, event.x, event.y)) {
         desired = libliui::core::Cursor::pointer;
     } else {
         for (const Rect &rect : toolbar_rects) {
@@ -1250,6 +1291,15 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
         {size->width - edge, 0.0f, edge, size->height}, clear, shade);
     (void)canvas.draw_text(28.0f, 48.0f, "奇门 · 原生切片",
                            TextRole::display, ThemeColor::text);
+    const auto header_button = [&](const Rect &rect, std::string_view label) {
+        libliui::ui::ButtonDesc desc;
+        desc.label = label;
+        desc.kind = libliui::ui::ButtonKind::secondary;
+        desc.height = rect.height;
+        (void)libliui::ui::draw_button(canvas, rect, desc);
+    };
+    header_button(archive_save_button, "存盘");
+    header_button(archive_load_button, "读盘");
     libliui::ui::DateTimePickerDesc picker;
     picker.year = state.options.time.year;
     picker.month =
@@ -1350,7 +1400,13 @@ void handle_pointer(AppState &state, const PointerEvent &event,
     } else if (event.type == PointerEventType::press &&
         event.button == PointerButton::left) {
         bool toolbar_hit = false;
-        if (contains(time_picker_rect, event.x, event.y)) {
+        if (contains(archive_save_button, event.x, event.y)) {
+            state.save_archive_file();
+            toolbar_hit = true;
+        } else if (contains(archive_load_button, event.x, event.y)) {
+            state.load_archive_file();
+            toolbar_hit = true;
+        } else if (contains(time_picker_rect, event.x, event.y)) {
             const auto field = libliui::ui::date_time_picker_field_at(
                 time_picker_rect, event.x, event.y);
             if (field && field->hit) {

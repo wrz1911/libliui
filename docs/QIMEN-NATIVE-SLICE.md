@@ -69,6 +69,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   后 rename；
   历史面板显示最近 8 条，点击载入、右键收藏，滚轮/PageUp/PageDown 翻页；备注用公开 TextField 编辑，
   历史面板导出/导入到 `$XDG_DATA_HOME/libliui-qimen/qimen-history.json`；
+  头部存盘/读盘按钮保存/恢复当前盘到 `$XDG_DATA_HOME/libliui-qimen/chart.json`；
   历史面板“删除”或 Delete 键删除选中条目；
   H/N/S 分别为打开历史、编辑备注、保存当前历史；
   新历史为空时从旧 `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json`
