@@ -93,6 +93,12 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    set_uniform_buffer(std::span<const float> values) const {
+        return to_expected(libliui_core_material_set_uniform_buffer(
+            handle_, values.data(), values.size()));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     set_texture(std::uint32_t slot, const Image &image) const {
         return to_expected(libliui_core_material_set_texture(
             handle_, slot, image.native_handle()));

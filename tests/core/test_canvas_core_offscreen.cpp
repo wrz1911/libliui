@@ -44,6 +44,9 @@ namespace {
     alignas(4) static const unsigned char material_sample_frag_spv[] = {
 #embed "material_sample.frag.spv"
     };
+    alignas(4) static const unsigned char material_ubo_spv[] = {
+#embed "material_ubo.frag.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -713,6 +716,49 @@ int main() {
         }
         if (mirror_material != nullptr) {
             libliui_core_material_destroy(mirror_material);
+        }
+
+        libliui_core_material *ubo_material = nullptr;
+        check(libliui_core_material_create(&helper, material_ubo_spv,
+                                           sizeof(material_ubo_spv),
+                                           &ubo_material) ==
+                      LIBLIUI_RESULT_OK &&
+                  ubo_material != nullptr,
+              "material with a uniform buffer can be created");
+        libliui_core_layer *ubo_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &ubo_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  ubo_layer != nullptr,
+              "material UBO layer can be created");
+        if (ubo_material != nullptr && ubo_layer != nullptr) {
+            const float ubo_color[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+            check(libliui_core_material_set_uniform_buffer(
+                      ubo_material, ubo_color, 4) == LIBLIUI_RESULT_OK,
+                  "material uniform buffer can be uploaded");
+            check(libliui_core_layer_set_material(ubo_layer, ubo_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "material UBO can be attached to a layer");
+            const auto ubo_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, ubo_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "material UBO layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "material UBO source can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "material UBO layer can end");
+            });
+            const auto ubo_pixel = pixel_at(ubo_image, 64, 64);
+            check(near(ubo_pixel.r, 64) && near(ubo_pixel.g, 128) &&
+                      near(ubo_pixel.b, 191) && ubo_pixel.a >= 240,
+                  "material UBO colors the filtered output");
+        }
+        if (ubo_layer != nullptr) {
+            libliui_core_layer_destroy(ubo_layer);
+        }
+        if (ubo_material != nullptr) {
+            libliui_core_material_destroy(ubo_material);
         }
 
         libliui_core_material *extra_material = nullptr;

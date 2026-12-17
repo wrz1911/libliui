@@ -58,6 +58,17 @@
 - 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
   vertex + sample fragment 证明自定义顶点确实经管线执行。
 
+## 2026-12-17 Material UBO（Round 54）
+
+- Material 新增每材质 256B std140 uniform buffer（set 1 binding 0）：
+  Renderer 创建 uniform descriptor set layout/pool；Material 创建 buffer/map/set；
+  `libliui_core_material_set_uniform_buffer` / C++ `set_uniform_buffer` 上传前缀并
+  零填充；material job 绑定 set 0 与 set 1；销毁释放 buffer/map/descriptor。
+- 测试：material_ubo.frag 声明 set=1 binding=0 UBO 并着色输出；offline 像素
+  (64,128,191) 验证 UBO 值。既有 material shader（无 set 1 声明）继续通过。
+- 文档、决策 B-370、Core ABI 快照；全量 dev 56/56。
+- 未做：动态 uniform offset/数组、材质缓存/重建。
+
 ## 2026-12-17 UI preview `--atspi` 切换到 World 投影（Round 53）
 
 - UI preview 移除内部 `ui::a11y::AtspiBridge`；`--atspi` 创建 World + UI agency
@@ -84,6 +95,13 @@
 - 文档、决策 B-368；公开 ABI 无变化；带 Wayland + AT-SPI 总线手工运行通过；
   全量 dev 55/55。
 - 未做：UI preview `--atspi` 切换、AT text selection/scroll 的真实客户端用例。
+
+## 2026-12-17 Material UBO 调研（Round 54）
+
+- 来源：Vulkan 描述符绑定规范 <https://docs.vulkan.org/spec/latest/chapters/descriptorsets.html#14>；
+  Vulkanised 2026 modularity 资料 <https://vulkan.org/user/pages/09.events/vulkanised-2026/1715-Kerem-Tuncer-UniversityOfVienna-1.pdf#1>。
+- 结论：shader 访问的所有 set 必须在 draw 前绑定；descriptor set 更新不能与使用并发；每材质独立 descriptor set 可安全承载低频材质 UBO；host-visible/coherent 适合小 UBO。
+- 对本项目：set 0 保持 bindless textures，set 1 binding 0 每材质 256B std140 UBO；descriptor pool 支持 free set；创建/销毁与 set_uniform_buffer 都只操作材质自己的资源。
 
 ## 2026-12-17 AT-SPI 投影写回 World action（Round 51）
 

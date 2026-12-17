@@ -27,6 +27,10 @@ typedef struct libliui_core_material libliui_core_material;
  *     extra_texture0..3 at offsets 32, 36, 40 and 44, and four vec4 uniform
  *     slots uniform0..3 at offsets 48 through 111. Shaders may ignore the
  *     extra fields or declare the ones they use; the block is 112 bytes.
+ *   set 1 binding 0: a 256-byte per-material std140 uniform buffer,
+ *     exposed to the vertex and fragment stages; shaders may declare their
+ *     own block layout and read data uploaded with
+ *     libliui_core_material_set_uniform_buffer.
  *   final output: vec4 premultiplied color.
  * The shader can sample the source layer with
  * textures[nonuniformEXT(pc.source_index)] (GL_EXT_nonuniform_qualifier).
@@ -92,6 +96,16 @@ LIBLIUI_API libliui_result
 libliui_core_material_set_uniform(libliui_core_material *material,
                                   uint32_t slot,
                                   const float values[4]);
+/*
+ * Uploads the material's 256-byte uniform buffer (set 1, binding 0, std140).
+ * value_count is the number of floats (at most 64); the buffer is zero-padded
+ * after the supplied prefix. Values must be finite. The buffer is available to
+ * the vertex and fragment stages of material filter passes.
+ */
+LIBLIUI_API libliui_result
+libliui_core_material_set_uniform_buffer(libliui_core_material *material,
+                                         const float *values,
+                                         size_t value_count);
 
 #ifdef __cplusplus
 }

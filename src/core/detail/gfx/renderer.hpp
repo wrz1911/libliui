@@ -138,6 +138,8 @@ namespace libliui::gfx {
                                        const std::array<float, 3> &params);
         bool set_material_uniform(MaterialId material, std::uint32_t slot,
                                   const std::array<float, 4> &values);
+        bool set_material_uniform_buffer(MaterialId material,
+                                         std::span<const float> values);
         bool set_material_texture(MaterialId material, std::uint32_t slot,
                                   TextureId texture);
         // Queues a filter pass: source render texture -> destination render
@@ -204,6 +206,10 @@ namespace libliui::gfx {
             std::array<float, 3> extra{1.0f, 1.0f, 1.0f};
             std::array<TextureId, 4> extra_textures{};
             std::array<std::array<float, 4>, 4> uniforms{};
+            VkBuffer uniform_buffer = VK_NULL_HANDLE;
+            VkDeviceMemory uniform_memory = VK_NULL_HANDLE;
+            void *uniform_map = nullptr;
+            VkDescriptorSet uniform_set = VK_NULL_HANDLE;
         };
         struct Copy {
             TextureId tex;
@@ -259,11 +265,15 @@ namespace libliui::gfx {
         void mark_all_completed();
         void poll_completed();
         VkPipeline pipeline_for(VkFormat format);
+        bool create_material_uniform(Material &material);
+        void release_material_uniform(Material &material);
 
         Context &ctx_;
         VkCommandPool pool_ = VK_NULL_HANDLE;
         VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
+        VkDescriptorSetLayout material_set_layout_ = VK_NULL_HANDLE;
         VkDescriptorPool desc_pool_ = VK_NULL_HANDLE;
+        VkDescriptorPool material_desc_pool_ = VK_NULL_HANDLE;
         VkDescriptorSet set_ = VK_NULL_HANDLE;
         VkPipelineLayout layout_ = VK_NULL_HANDLE;
         VkPipelineLayout filter_layout_ = VK_NULL_HANDLE;

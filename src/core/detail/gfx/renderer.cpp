@@ -25,6 +25,8 @@ namespace libliui::gfx {
     };
 
     constexpr uint32_t max_textures = 1024;
+    constexpr uint32_t max_materials = 256;
+    constexpr VkDeviceSize material_uniform_bytes = 256;
 
     struct PushConstants {
         VkDeviceAddress prims;
@@ -103,13 +105,38 @@ namespace libliui::gfx {
         VkPipelineLayoutCreateInfo pli{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set_layout_, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr};
         check(vkCreatePipelineLayout(dev, &pli, nullptr, &layout_));
+        VkDescriptorSetLayoutBinding ubo_binding{
+            .binding = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .descriptorCount = 1,
+            .stageFlags =
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT};
+        VkDescriptorSetLayoutCreateInfo ubo_layout{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = 1,
+            .pBindings = &ubo_binding};
+        check(vkCreateDescriptorSetLayout(dev, &ubo_layout, nullptr,
+                                          &material_set_layout_));
+        VkDescriptorPoolSize ubo_pool_size{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                           max_materials};
+        VkDescriptorPoolCreateInfo ubo_pool{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+            .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
+            .maxSets = max_materials,
+            .poolSizeCount = 1,
+            .pPoolSizes = &ubo_pool_size};
+        check(vkCreateDescriptorPool(dev, &ubo_pool, nullptr,
+                                     &material_desc_pool_));
+
         VkPushConstantRange filter_pcr{
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
             sizeof(FilterPush)};
+        const VkDescriptorSetLayout filter_sets[] = {set_layout_,
+                                                     material_set_layout_};
         VkPipelineLayoutCreateInfo filter_pli{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-            .setLayoutCount = 1,
-            .pSetLayouts = &set_layout_,
+            .setLayoutCount = 2,
+            .pSetLayouts = filter_sets,
             .pushConstantRangeCount = 1,
             .pPushConstantRanges = &filter_pcr};
         check(vkCreatePipelineLayout(dev, &filter_pli, nullptr, &filter_layout_));
@@ -153,13 +180,18 @@ namespace libliui::gfx {
             vkDestroyPipeline(dev, p, nullptr);
         }
         for (auto &m : materials_) {
-            if (m && m->pipeline != VK_NULL_HANDLE) {
-                vkDestroyPipeline(dev, m->pipeline, nullptr);
+            if (m) {
+                if (m->pipeline != VK_NULL_HANDLE) {
+                    vkDestroyPipeline(dev, m->pipeline, nullptr);
+                }
+                release_material_uniform(*m);
             }
         }
         materials_.clear();
         vkDestroyPipelineLayout(dev, filter_layout_, nullptr);
         vkDestroyPipelineLayout(dev, layout_, nullptr);
+        vkDestroyDescriptorPool(dev, material_desc_pool_, nullptr);
+        vkDestroyDescriptorSetLayout(dev, material_set_layout_, nullptr);
         vkDestroyDescriptorPool(dev, desc_pool_, nullptr);
         vkDestroyDescriptorSetLayout(dev, set_layout_, nullptr);
         vkDestroySampler(dev, nearest_, nullptr);
@@ -340,6 +372,10 @@ namespace libliui::gfx {
         }
         auto material = std::make_unique<Material>();
         material->pipeline = pipeline;
+        if (!create_material_uniform(*material)) {
+            vkDestroyPipeline(dev, pipeline, nullptr);
+            return 0;
+        }
         materials_.push_back(std::move(material));
         return static_cast<MaterialId>(materials_.size());
     }
@@ -379,6 +415,91 @@ namespace libliui::gfx {
         return true;
     }
 
+    bool Renderer::create_material_uniform(Material &material) {
+        VkDevice dev = ctx_.device;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        std::tie(buffer, memory) = create_buffer(
+            material_uniform_bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        void *map = nullptr;
+        if (vkMapMemory(dev, memory, 0, material_uniform_bytes, 0, &map) !=
+            VK_SUCCESS) {
+            vkDestroyBuffer(dev, buffer, nullptr);
+            vkFreeMemory(dev, memory, nullptr);
+            return false;
+        }
+        std::memset(map, 0, material_uniform_bytes);
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        VkDescriptorSetAllocateInfo allocate{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = material_desc_pool_,
+            .descriptorSetCount = 1,
+            .pSetLayouts = &material_set_layout_};
+        if (vkAllocateDescriptorSets(dev, &allocate, &set) != VK_SUCCESS) {
+            vkUnmapMemory(dev, memory);
+            vkDestroyBuffer(dev, buffer, nullptr);
+            vkFreeMemory(dev, memory, nullptr);
+            return false;
+        }
+        VkDescriptorBufferInfo info{
+            .buffer = buffer, .offset = 0, .range = material_uniform_bytes};
+        VkWriteDescriptorSet write{
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = set,
+            .dstBinding = 0,
+            .descriptorCount = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .pBufferInfo = &info};
+        vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
+        material.uniform_buffer = buffer;
+        material.uniform_memory = memory;
+        material.uniform_map = map;
+        material.uniform_set = set;
+        return true;
+    }
+
+    void Renderer::release_material_uniform(Material &material) {
+        VkDevice dev = ctx_.device;
+        if (material.uniform_map != nullptr &&
+            material.uniform_memory != VK_NULL_HANDLE) {
+            vkUnmapMemory(dev, material.uniform_memory);
+            material.uniform_map = nullptr;
+        }
+        if (material.uniform_buffer != VK_NULL_HANDLE) {
+            vkDestroyBuffer(dev, material.uniform_buffer, nullptr);
+            material.uniform_buffer = VK_NULL_HANDLE;
+        }
+        if (material.uniform_memory != VK_NULL_HANDLE) {
+            vkFreeMemory(dev, material.uniform_memory, nullptr);
+            material.uniform_memory = VK_NULL_HANDLE;
+        }
+        if (material.uniform_set != VK_NULL_HANDLE &&
+            material_desc_pool_ != VK_NULL_HANDLE) {
+            vkFreeDescriptorSets(dev, material_desc_pool_, 1,
+                                 &material.uniform_set);
+            material.uniform_set = VK_NULL_HANDLE;
+        }
+    }
+
+    bool Renderer::set_material_uniform_buffer(
+        MaterialId material_id, std::span<const float> values) {
+        if (material_id == 0 || material_id > materials_.size() ||
+            !materials_[material_id - 1] ||
+            values.size() > material_uniform_bytes / sizeof(float)) {
+            return false;
+        }
+        Material &material = *materials_[material_id - 1];
+        if (material.uniform_map == nullptr) {
+            return false;
+        }
+        std::memset(material.uniform_map, 0, material_uniform_bytes);
+        if (!values.empty()) {
+            std::memcpy(material.uniform_map, values.data(),
+                        values.size() * sizeof(float));
+        }
+        return true;
+    }
+
     bool Renderer::set_material_texture(MaterialId material_id,
                                         std::uint32_t slot, TextureId texture) {
         if (material_id == 0 || material_id > materials_.size() ||
@@ -402,6 +523,9 @@ namespace libliui::gfx {
         if (material && material->pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(ctx_.device, material->pipeline, nullptr);
             material->pipeline = VK_NULL_HANDLE;
+        }
+        if (material) {
+            release_material_uniform(*material);
         }
         material.reset();
     }
@@ -484,6 +608,11 @@ namespace libliui::gfx {
                               material.pipeline);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                     filter_layout_, 0, 1, &set_, 0, nullptr);
+            if (material.uniform_set != VK_NULL_HANDLE) {
+                vkCmdBindDescriptorSets(
+                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, filter_layout_, 1, 1,
+                    &material.uniform_set, 0, nullptr);
+            }
             FilterPush push{};
             push.params = material.params;
             push.source_index = job.source;
