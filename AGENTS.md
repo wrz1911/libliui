@@ -1053,6 +1053,10 @@
   `libliui_ui_calendar_search`/C++26 `search_almanac`；闭区间逐日计算黄历，
   对字段/神煞/宜忌做 ASCII 不区分大小写子串匹配并回调，out_matches 可空；
   扩展 ui_calendar ABI 与测试、文档；不包含设置/打印排版。
+- 2026-12-17：公开 UI 边界复核：新增 `docs/PUBLIC-UI-CONTRACT.md`，
+  明确 v0.1 只冻结 draw-only 测量/绘制子集；交互/焦点/命中测试/无障碍由
+  应用层负责，未来公开交互层作为独立设计阶段；ABI-POLICY 增补 v0.1 冻结
+  证据清单；内部 `libliui_ui_internal`/`libliui_ui_atspi` 不属于公开 ABI。
 - 2026-12-17：可靠性目标继续：新增 `media.stress`（1000 次 headless
   Application/Player/Library 生命周期）与 `libliui_media_bench`
   （M3U/LRC/JSON/布局/Player/Library/Application CPU 计时）；新增 Release

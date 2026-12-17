@@ -13,6 +13,7 @@
 3. [`ARCHITECTURE.md`](ARCHITECTURE.md)：两层结构、模块与依赖方向；
 4. [`PLATFORMS.md`](PLATFORMS.md)：Linux 第一平台、Wayland/systemd 基线和未来平台；
 5. [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md)：公共 ABI 与调用风格；
+   公开 UI 交互/无障碍边界见 [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)；
 6. [`MODULES.md`](MODULES.md)：必需层和可选模块；
 7. [`THEMING.md`](THEMING.md)：仅 Light / Dark 的主题模型；
 8. [`TESTING.md`](TESTING.md)：验证与验收方式；[`CI.md`](CI.md) 与 [`PERFORMANCE.md`](PERFORMANCE.md) 分别记录回归门禁与性能基线；

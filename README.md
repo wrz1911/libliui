@@ -605,6 +605,7 @@ systemd 版本的配置。
 - [架构](docs/ARCHITECTURE.md)
 - [平台基线](docs/PLATFORMS.md)
 - [ABI 策略](docs/ABI-POLICY.md)
+- [公开 UI 交互/无障碍边界](docs/PUBLIC-UI-CONTRACT.md)
 - [API 风格](docs/API-STYLE.md)
 - [模块](docs/MODULES.md)
 - [主题](docs/THEMING.md)
