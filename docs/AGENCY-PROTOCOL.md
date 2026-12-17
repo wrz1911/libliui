@@ -371,8 +371,11 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
   0 的节点成为 World 根；
 - 同步 role、name、description、value、rect、focus/focus_visible、disabled、
   focusable、checked、selected、active、text/caret/anchor、numeric、help_text；
-- v0 不推断 action，也不安装 World action handler；动作回写与 AT 桥切换仍由
-  应用逐步接入；
+- 镜像现有 UI 无障碍桥的一动作规则：button/link/radio/page_tab/menu_item →
+  `click`，toggle_button/check_box/switch → `toggle`；id 0 节点不暴露动作；
+- `libliui_ui_agency_dispatch_action(bridge, node_id, action, callback, userdata)`
+  供宿主 World action handler 调用，将动作解析回原 UI 节点 id；非镜像节点或
+  动作返回 `UNSUPPORTED`，宿主可继续自己的分发。适配层不安装 action handler；
 - 适配层不拥有 World，保留 World 中其他节点；使用线程与 World 相同。
 
 ### Agent Profile

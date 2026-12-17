@@ -40,6 +40,32 @@ static int count_occurrences(const char *text, const char *needle) {
     return count;
 }
 
+typedef struct ActionRoute {
+    libliui_ui_agency *bridge;
+    int calls;
+    uint64_t ui_id;
+    char action[16];
+} ActionRoute;
+
+static libliui_result LIBLIUI_CALL on_ui_action(void *userdata,
+                                                uint64_t ui_id,
+                                                const char *action) {
+    ActionRoute *route = (ActionRoute *)userdata;
+    route->calls += 1;
+    route->ui_id = ui_id;
+    snprintf(route->action, sizeof(route->action), "%s", action);
+    return LIBLIUI_RESULT_OK;
+}
+
+static libliui_result LIBLIUI_CALL on_world_action(
+    void *userdata, const char *node, const char *action,
+    const char *args_json) {
+    (void)args_json;
+    ActionRoute *route = (ActionRoute *)userdata;
+    return libliui_ui_agency_dispatch_action(route->bridge, node, action,
+                                              on_ui_action, route);
+}
+
 static char *world_snapshot(libliui_agency_world *world) {
     char *snapshot = NULL;
     CHECK(world != NULL &&
@@ -74,7 +100,7 @@ int main(void) {
         return 1;
     }
 
-    libliui_ui_a11y_node nodes[5] = {0};
+    libliui_ui_a11y_node nodes[6] = {0};
     nodes[0] = make_node(1, 0, LIBLIUI_UI_A11Y_ROLE_WINDOW, "Demo Window");
     nodes[0].flags = LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
                      LIBLIUI_UI_A11Y_FLAG_ACTIVE;
@@ -99,8 +125,11 @@ int main(void) {
     nodes[4].numeric_increment = 5.0;
     nodes[4].help_text = "Use arrow keys";
     nodes[4].help_text_length = (uint32_t)strlen(nodes[4].help_text);
+    nodes[5] = make_node(4, 1, LIBLIUI_UI_A11Y_ROLE_CHECK_BOX, "Enable");
+    nodes[5].flags = LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                     LIBLIUI_UI_A11Y_FLAG_CHECKED;
 
-    CHECK(libliui_ui_agency_sync(bridge, nodes, 5) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_ui_agency_sync(bridge, nodes, 6) == LIBLIUI_RESULT_OK);
     char *snapshot = world_snapshot(world);
     CHECK(snapshot != NULL);
     if (snapshot != NULL) {
@@ -116,15 +145,84 @@ int main(void) {
         CHECK(strstr(snapshot, "\"numeric\":{\"value\":25.0") != NULL);
         CHECK(strstr(snapshot, "\"id\":\"testui:p:3\"") != NULL);
         CHECK(count_occurrences(snapshot, "\"id\":\"testui:a:") == 2);
+        CHECK(strstr(snapshot, "\"actions\":[\"click\"]") != NULL);
+        CHECK(strstr(snapshot, "\"actions\":[\"toggle\"]") != NULL);
         libliui_agency_string_free(snapshot);
         snapshot = NULL;
     }
 
+    ActionRoute route = {0};
+    route.bridge = bridge;
+    CHECK(libliui_agency_world_set_action_handler(world, on_world_action,
+                                                   &route) ==
+          LIBLIUI_RESULT_OK);
+    libliui_agency_session *session = NULL;
+    CHECK(libliui_agency_session_create(world, "ui-agency", &session) ==
+              LIBLIUI_RESULT_OK &&
+          session != NULL);
+    char *response = NULL;
+    char *notifications = NULL;
+    if (session != NULL) {
+        CHECK(libliui_agency_session_handle_json(
+                  session,
+                  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.hello\","
+                  "\"params\":{\"protocol\":\"libliui-agency/0.1\","
+                  "\"profile\":\"agent\"}}",
+                  &response, &notifications) == LIBLIUI_RESULT_OK);
+        CHECK(response != NULL && strstr(response, "\"result\"") != NULL);
+        libliui_agency_string_free(response);
+        response = NULL;
+        if (notifications != NULL) {
+            libliui_agency_string_free(notifications);
+            notifications = NULL;
+        }
+        CHECK(libliui_agency_session_handle_json(
+                  session,
+                  "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"act\","
+                  "\"params\":{\"node\":\"testui:p:2\","
+                  "\"action\":\"click\"}}",
+                  &response, &notifications) == LIBLIUI_RESULT_OK);
+        CHECK(response != NULL && strstr(response, "\"result\"") != NULL &&
+              strstr(response, "\"error\"") == NULL);
+        CHECK(route.calls == 1 && route.ui_id == 2 &&
+              strcmp(route.action, "click") == 0);
+        libliui_agency_string_free(response);
+        response = NULL;
+        if (notifications != NULL) {
+            libliui_agency_string_free(notifications);
+            notifications = NULL;
+        }
+    }
+    CHECK(libliui_ui_agency_dispatch_action(
+              bridge, "testui:p:2", "click", on_ui_action, &route) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(route.calls == 2);
+    CHECK(libliui_ui_agency_dispatch_action(
+              bridge, "testui:p:4", "toggle", on_ui_action, &route) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(route.calls == 3 && route.ui_id == 4 &&
+          strcmp(route.action, "toggle") == 0);
+    CHECK(libliui_ui_agency_dispatch_action(
+              bridge, "testui:p:2", "toggle", on_ui_action, &route) ==
+          LIBLIUI_RESULT_UNSUPPORTED);
+    CHECK(libliui_ui_agency_dispatch_action(
+              bridge, "testui:p:3", "click", on_ui_action, &route) ==
+          LIBLIUI_RESULT_UNSUPPORTED);
+    CHECK(libliui_ui_agency_dispatch_action(
+              NULL, "testui:p:2", "click", on_ui_action, &route) ==
+          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    if (session != NULL) {
+        libliui_agency_session_destroy(session);
+    }
+
     const uint64_t stable_seq = libliui_agency_world_seq(world);
-    CHECK(libliui_ui_agency_sync(bridge, nodes, 5) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_ui_agency_sync(bridge, nodes, 6) == LIBLIUI_RESULT_OK);
     CHECK(libliui_agency_world_seq(world) == stable_seq);
 
     CHECK(libliui_ui_agency_sync(bridge, nodes, 0) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_ui_agency_dispatch_action(
+              bridge, "testui:p:2", "click", on_ui_action, &route) ==
+          LIBLIUI_RESULT_UNSUPPORTED);
     snapshot = world_snapshot(world);
     CHECK(snapshot != NULL && strstr(snapshot, "testui:") == NULL);
     if (snapshot != NULL) {

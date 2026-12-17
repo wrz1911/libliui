@@ -392,6 +392,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-343 | 扩展一行式 UI 快速入口到 Badge/Avatar/Chip/Link/Progress；只加 C++ inline 重载，不改 C ABI | 延续渐进式披露和语义参数优先；复杂图标/高度/role 组合仍走 `*Desc`；B-337、A-28 |
 | B-344 | World 节点扩展 `focus_visible/active/numeric/help_text`，C ABI 描述符追加字段并允许旧 `struct_size`；AT-SPI 投影映射 Description/HelpText/Value/active | 为 UI a11y→World 合流提供语义容量；Value 写入请求仍不转发；B-341、A-29 |
 | B-345 | 新增可选模块 `libliui_ui_agency`：把公开 UI a11y 快照镜像进 Agency World；非零 id 用 `<prefix>:p:<id>`，id 0 节点用 parent/role/name 派生 key+序号；同步删除消失节点；v0 不推断 actions | 以公共 UI 无障碍节点为边界汇入同一 World，不依赖 UI 内部类型、不复制第二套语义；动作回写留待后续；B-344、A-29 |
+| B-346 | `libliui_ui_agency` 镜像 UI 动作：button/link/radio/page_tab/menu_item → click，toggle_button/check_box/switch → toggle；`dispatch_action` 供宿主 action handler 路由回 UI id，不抢装 handler | 保持 UI 现有动作语义、保留宿主 dispatch；Agent JSON-RPC `act` 经 World 校验动作后到达 UI 回调；B-345、B-344 |
 
 ## 3. 继承自 Lyren
 

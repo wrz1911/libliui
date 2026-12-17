@@ -53,6 +53,28 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
                        const libliui_ui_a11y_node *nodes,
                        uint32_t node_count);
 
+typedef libliui_result (LIBLIUI_CALL *libliui_ui_agency_action_fn)(
+    void *userdata, uint64_t ui_id, const char *action);
+
+/*
+ * Routes a World action back to the mirrored UI node. The mirror exposes the
+ * same one-shot interaction as the existing UI accessibility bridge:
+ * button/link/radio/page-tab/menu-item -> "click", and
+ * toggle-button/check-box/switch -> "toggle"; nodes without a UI id or with
+ * other roles expose no action.
+ *
+ * A host World action handler should call this first and return its result;
+ * LIBLIUI_RESULT_UNSUPPORTED means the node/action is not a mirrored UI
+ * action, so the host may continue its own dispatch. The callback runs on the
+ * caller's thread and receives the original UI node id.
+ */
+LIBLIUI_UI_AGENCY_API libliui_result
+libliui_ui_agency_dispatch_action(libliui_ui_agency *bridge,
+                                  const char *node_id,
+                                  const char *action,
+                                  libliui_ui_agency_action_fn callback,
+                                  void *userdata);
+
 #ifdef __cplusplus
 }
 #endif

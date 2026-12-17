@@ -1,3 +1,4 @@
 libliui_ui_agency_create
 libliui_ui_agency_destroy
+libliui_ui_agency_dispatch_action
 libliui_ui_agency_sync

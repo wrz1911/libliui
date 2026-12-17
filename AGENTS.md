@@ -46,6 +46,23 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 UI→World 动作回写（Round 31）
+
+- `libliui_ui_agency` 现在按现有 UI AT-SPI 桥的同一规则在镜像节点上暴露动作：
+  button/link/radio_button/page_tab/menu_item -> "click"，
+  toggle_button/check_box/switch -> "toggle"；id 0 节点无动作。action map 随
+  sync 更新、随 stale key 清理。
+- 新 C ABI `libliui_ui_agency_action_fn` 与
+  `libliui_ui_agency_dispatch_action`：宿主在 World action handler 中调用，
+  把 `<prefix>:p:<id>` 和动作解析回 UI id 并调用宿主回调；非镜像节点/错误
+  动作返回 UNSUPPORTED；不安装、不覆盖 World action handler。
+- C ABI 测试新增 session.hello + JSON-RPC `act` 全链路：World 校验 node action，
+  宿主 handler 调 dispatch，UI 回调收到 ui_id/action；并覆盖 click/toggle、
+  错误动作、零节点清理后失效。
+- ABI 符号/头文件快照、协议文档、实现状态、决策 B-346 更新；全量 dev 49/49 通过。
+- 未做：内部 Ui::accessibility() 到公共节点的转换辅助、现有 AT-SPI 路径切源；
+  下一步优先提供转换辅助/集成示例。
+
 ## 2026-12-17 UI 无障碍节点汇入 Agency World（Round 30）
 
 - 新增可选共享库 `libliui_ui_agency`（头 `include/libliui/ui_agency/bridge.h`）：

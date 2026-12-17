@@ -154,6 +154,7 @@ namespace {
         double numeric_min = 0.0;
         double numeric_max = 1.0;
         double numeric_increment = 0.01;
+        std::string action;
     };
 
     std::uint32_t public_flags(std::uint32_t flags) noexcept {
@@ -191,12 +192,38 @@ namespace {
         return out;
     }
 
+    struct ActionBinding {
+        std::uint64_t ui_id = 0;
+        std::string action;
+    };
+
+    const char *action_for(std::uint64_t id, std::uint32_t role) {
+        if (id == 0) {
+            return nullptr;
+        }
+        switch (role) {
+            case LIBLIUI_UI_A11Y_ROLE_BUTTON:
+            case LIBLIUI_UI_A11Y_ROLE_LINK:
+            case LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON:
+            case LIBLIUI_UI_A11Y_ROLE_PAGE_TAB:
+            case LIBLIUI_UI_A11Y_ROLE_MENU_ITEM:
+                return "click";
+            case LIBLIUI_UI_A11Y_ROLE_TOGGLE_BUTTON:
+            case LIBLIUI_UI_A11Y_ROLE_CHECK_BOX:
+            case LIBLIUI_UI_A11Y_ROLE_SWITCH:
+                return "toggle";
+            default:
+                return nullptr;
+        }
+    }
+
 } // namespace
 
 struct libliui_ui_agency {
     libliui_agency_world *world = nullptr;
     std::string prefix;
     std::set<std::string> mirrored;
+    std::unordered_map<std::string, ActionBinding> actions;
 };
 
 extern "C" libliui_result
@@ -255,6 +282,7 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
         std::set<std::string> next;
         std::unordered_set<std::uint64_t> explicit_ids;
         std::unordered_map<std::string, std::uint32_t> anonymous_occurrence;
+        std::unordered_map<std::string, ActionBinding> next_actions;
 
         for (std::uint32_t i = 0; i < node_count; ++i) {
             const libliui_ui_a11y_node &node = nodes[i];
@@ -292,6 +320,11 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             out.numeric_min = node.numeric_min;
             out.numeric_max = node.numeric_max;
             out.numeric_increment = node.numeric_increment;
+            if (const char *action = action_for(node.id, node.role);
+                action != nullptr) {
+                out.action = action;
+                next_actions[out.key] = ActionBinding{node.id, out.action};
+            }
             next.insert(out.key);
             mapped.push_back(std::move(out));
         }
@@ -319,6 +352,11 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             desc.numeric_min = node.numeric_min;
             desc.numeric_max = node.numeric_max;
             desc.numeric_increment = node.numeric_increment;
+            const char *actions[1] = {node.action.c_str()};
+            if (!node.action.empty()) {
+                desc.actions = actions;
+                desc.action_count = 1;
+            }
             const libliui_result result =
                 libliui_agency_world_set_node(bridge->world, &desc);
             if (result != LIBLIUI_RESULT_OK) {
@@ -333,9 +371,30 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             }
         }
         bridge->mirrored = std::move(next);
+        bridge->actions = std::move(next_actions);
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_ui_agency_dispatch_action(libliui_ui_agency *bridge,
+                                  const char *node_id, const char *action,
+                                  libliui_ui_agency_action_fn callback,
+                                  void *userdata) {
+    if (bridge == nullptr || node_id == nullptr || node_id[0] == '\0' ||
+        action == nullptr || action[0] == '\0' || callback == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto found = bridge->actions.find(node_id);
+    if (found == bridge->actions.end() || found->second.action != action) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    try {
+        return callback(userdata, found->second.ui_id, action);
     } catch (...) {
         return LIBLIUI_RESULT_INTERNAL;
     }
