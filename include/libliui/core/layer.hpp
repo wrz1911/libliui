@@ -65,6 +65,13 @@ begin_layer(const Canvas &canvas, const Layer &layer) {
 }
 
 [[nodiscard]] inline std::expected<void, Error>
+begin_layer(const Canvas &canvas, const Layer &layer, Rect bounds) {
+    return to_expected(libliui_core_canvas_begin_layer_bounds(
+        canvas.native_handle(), layer.native_handle(),
+        libliui_rect{bounds.x, bounds.y, bounds.width, bounds.height}));
+}
+
+[[nodiscard]] inline std::expected<void, Error>
 end_layer(const Canvas &canvas) {
     return to_expected(libliui_core_canvas_end_layer(canvas.native_handle()));
 }

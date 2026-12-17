@@ -12,6 +12,8 @@ struct libliui_core_layer {
     libliui::gfx::TextureId texture = 0;
     std::uint32_t pixel_width = 0;
     std::uint32_t pixel_height = 0;
+    float x = 0.0f;
+    float y = 0.0f;
     float width = 0.0f;
     float height = 0.0f;
     float scale = 1.0f;
@@ -81,51 +83,98 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha) {
     return LIBLIUI_RESULT_OK;
 }
 
+namespace {
+    libliui_result begin_layer_impl(libliui_core_canvas *canvas,
+                                    libliui_core_layer *layer, float x,
+                                    float y, float width, float height) {
+        if (!valid_canvas(canvas) || layer == nullptr ||
+            canvas->active_layer != nullptr ||
+            layer->renderer != canvas->renderer || canvas->painter == nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (!std::isfinite(x) || !std::isfinite(y) ||
+            !std::isfinite(width) || !std::isfinite(height) ||
+            width <= 0.0f || height <= 0.0f ||
+            !std::isfinite(canvas->scale) || canvas->scale <= 0.0f) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        try {
+            const std::uint32_t pixel_width = static_cast<std::uint32_t>(
+                std::max(1.0f, std::ceil(width * canvas->scale)));
+            const std::uint32_t pixel_height = static_cast<std::uint32_t>(
+                std::max(1.0f, std::ceil(height * canvas->scale)));
+            if (layer->texture == 0 || layer->pixel_width != pixel_width ||
+                layer->pixel_height != pixel_height) {
+                if (layer->texture != 0) {
+                    layer->renderer->destroy_texture(layer->texture);
+                }
+                layer->texture = layer->renderer->create_render_texture(
+                    pixel_width, pixel_height);
+                layer->pixel_width = pixel_width;
+                layer->pixel_height = pixel_height;
+            }
+            layer->x = x;
+            layer->y = y;
+            layer->width = width;
+            layer->height = height;
+            layer->scale = canvas->scale;
+
+            auto sub = canvas->painter->make_capture(canvas->scale, -x, -y);
+            canvas->parent_painter = canvas->painter;
+            canvas->active_layer = layer;
+            canvas->parent_transform = canvas->transform;
+            canvas->parent_transform_stack = canvas->transform_stack.size();
+            layer->painter = std::move(sub);
+            canvas->painter = layer->painter.get();
+            canvas->clip_depth = 0;
+            return LIBLIUI_RESULT_OK;
+        } catch (const std::bad_alloc &) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        } catch (...) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    }
+} // namespace
+
 extern "C" libliui_result
 libliui_core_canvas_begin_layer(libliui_core_canvas *canvas,
                                 libliui_core_layer *layer) {
-    if (!valid_canvas(canvas) || layer == nullptr ||
-        canvas->active_layer != nullptr || layer->renderer != canvas->renderer ||
-        canvas->painter == nullptr) {
+    if (canvas == nullptr) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
-    if (canvas->width <= 0.0f || canvas->height <= 0.0f ||
-        !std::isfinite(canvas->scale) || canvas->scale <= 0.0f) {
-        return LIBLIUI_RESULT_INVALID_STATE;
-    }
-    try {
-        const std::uint32_t pixel_width = static_cast<std::uint32_t>(
-            std::max(1.0f, std::ceil(canvas->width * canvas->scale)));
-        const std::uint32_t pixel_height = static_cast<std::uint32_t>(
-            std::max(1.0f, std::ceil(canvas->height * canvas->scale)));
-        if (layer->texture == 0 || layer->pixel_width != pixel_width ||
-            layer->pixel_height != pixel_height) {
-            if (layer->texture != 0) {
-                layer->renderer->destroy_texture(layer->texture);
-            }
-            layer->texture = layer->renderer->create_render_texture(
-                pixel_width, pixel_height);
-            layer->pixel_width = pixel_width;
-            layer->pixel_height = pixel_height;
-        }
-        layer->width = canvas->width;
-        layer->height = canvas->height;
-        layer->scale = canvas->scale;
+    return begin_layer_impl(canvas, layer, 0.0f, 0.0f, canvas->width,
+                            canvas->height);
+}
 
-        auto sub = canvas->painter->make_capture(canvas->scale);
-        canvas->parent_painter = canvas->painter;
-        canvas->active_layer = layer;
-        canvas->parent_transform = canvas->transform;
-        canvas->parent_transform_stack = canvas->transform_stack.size();
-        layer->painter = std::move(sub);
-        canvas->painter = layer->painter.get();
-        canvas->clip_depth = 0;
-        return LIBLIUI_RESULT_OK;
-    } catch (const std::bad_alloc &) {
-        return LIBLIUI_RESULT_OUT_OF_MEMORY;
-    } catch (...) {
-        return LIBLIUI_RESULT_INTERNAL;
+extern "C" libliui_result
+libliui_core_canvas_begin_layer_bounds(libliui_core_canvas *canvas,
+                                       libliui_core_layer *layer,
+                                       libliui_rect bounds) {
+    if (canvas == nullptr || !valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (!std::isfinite(bounds.x) || !std::isfinite(bounds.y) ||
+        !std::isfinite(bounds.width) || !std::isfinite(bounds.height) ||
+        bounds.width <= 0.0f || bounds.height <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui::geom::Point p0 =
+        canvas->transform.apply(libliui::geom::Point{bounds.x, bounds.y});
+    const libliui::geom::Point p1 = canvas->transform.apply(
+        libliui::geom::Point{bounds.x + bounds.width, bounds.y});
+    const libliui::geom::Point p2 = canvas->transform.apply(
+        libliui::geom::Point{bounds.x + bounds.width,
+                             bounds.y + bounds.height});
+    const libliui::geom::Point p3 = canvas->transform.apply(
+        libliui::geom::Point{bounds.x, bounds.y + bounds.height});
+    const double min_x = std::min({p0.x, p1.x, p2.x, p3.x});
+    const double min_y = std::min({p0.y, p1.y, p2.y, p3.y});
+    const double max_x = std::max({p0.x, p1.x, p2.x, p3.x});
+    const double max_y = std::max({p0.y, p1.y, p2.y, p3.y});
+    return begin_layer_impl(canvas, layer, static_cast<float>(min_x),
+                            static_cast<float>(min_y),
+                            static_cast<float>(max_x - min_x),
+                            static_cast<float>(max_y - min_y));
 }
 
 extern "C" libliui_result
@@ -161,7 +210,7 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
             static_cast<std::uint32_t>(parent->clip_depth());
         if (layer->alpha > 0.0f) {
             parent->image(
-                libliui::ui::Rect{0.0f, 0.0f, layer->width, layer->height},
+                libliui::ui::Rect{layer->x, layer->y, layer->width, layer->height},
                 layer->texture, 0.0f,
                 libliui::ui::Color{1.0f, 1.0f, 1.0f, layer->alpha});
         }

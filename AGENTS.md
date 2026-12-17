@@ -2584,6 +2584,21 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 12
+
+- Layer bounds：`libliui_core_canvas_begin_layer_bounds` 与 C++ `begin_layer(
+  canvas, layer, Rect)`；bounds 为当前 Canvas 局部坐标，经 canvas->transform
+  四角变 AABB；子 Painter `make_capture(scale, -x, -y)`；纹理只覆盖区域，end
+  在 AABB 位置合成。Layer 结构增加 x/y，begin 时必要时重建 texture。bounds
+  测试带 Canvas save/translate/begin/end/restore。
+- 文档：Layer v0 支持 full-content 或局部 bounds；仍无 mask/filter/blend/
+  nested。全量 dev 39/39；KWin/Wayland 通过；ABI 快照新增 11 头文件/符号。
+- 调研延续：SkCanvas saveLayerAlpha 带 bounds 参数并在 restore 应用 alpha；
+  本项目将 bounds 看作离屏区域（不是逐绘制 clip），AABB 外的绘制被纹理自然
+  裁掉；父 clip/alpha 在合成时应用。
+- 下一步：Layer mask/filter，或 Paint filter/blend；之后新 Image 对象/Text/
+  Material。
+
 ## 2026-12-17 Canvas Core Round 11
 
 - Layer v0：`include/libliui/core/layer.h/.hpp`、`src/core/layer.cpp`。

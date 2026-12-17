@@ -56,7 +56,8 @@ namespace libliui::ui {
         // Creates an empty sub-painter with the same text/font resources, used
         // by Canvas Core offscreen layers. Coordinates start at the layer
         // origin; Canvas state is not inherited.
-        std::unique_ptr<Painter> make_capture(float scale) const;
+        std::unique_ptr<Painter> make_capture(float scale, float origin_x = 0.0f,
+                                              float origin_y = 0.0f) const;
         std::span<const gfx::Prim> prims() const {
             return prims_;
         }

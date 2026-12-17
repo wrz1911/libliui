@@ -452,6 +452,7 @@ header libliui/core/layer.h
   struct libliui_core_layer incomplete
   typedef libliui_core_layer = struct libliui_core_layer
   function libliui_core_canvas_begin_layer : libliui_result (libliui_core_canvas *, libliui_core_layer *)
+  function libliui_core_canvas_begin_layer_bounds : libliui_result (libliui_core_canvas *, libliui_core_layer *, libliui_rect)
   function libliui_core_canvas_end_layer : libliui_result (libliui_core_canvas *)
   function libliui_core_layer_create : libliui_result (libliui_core_canvas *, libliui_core_layer **)
   function libliui_core_layer_destroy : void (libliui_core_layer *)

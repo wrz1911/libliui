@@ -60,6 +60,7 @@ struct Results {
     bool layer_nesting = false;
     bool layer_fill = false;
     bool layer_end = false;
+    bool layer_bounds = false;
     bool state_stack = false;
     bool clip = false;
     bool measure = false;
@@ -97,6 +98,7 @@ int main(int argc, char **argv) {
     Results results;
     std::optional<Texture> texture;
     std::optional<Layer> layer;
+    std::optional<Layer> bounded_layer;
     Window::Callbacks callbacks;
     callbacks.frame = [&](Canvas &canvas) {
         if (results.frame) {
@@ -229,6 +231,32 @@ int main(int argc, char **argv) {
             results.layer_end =
                 libliui::core::end_layer(canvas).has_value();
             layer.emplace(std::move(*created_layer));
+        }
+
+        auto created_bounded_layer = Layer::create(canvas);
+        if (created_bounded_layer) {
+            const bool saved = canvas.save().has_value();
+            const bool translated = canvas.translate(40.0f, 40.0f).has_value();
+            const bool began =
+                libliui::core::begin_layer(canvas, *created_bounded_layer,
+                                           Rect{120.0f, 100.0f, 80.0f, 60.0f})
+                    .has_value();
+            Path bounded_path;
+            bounded_path.move_to(130.0f, 110.0f).value();
+            bounded_path.line_to(180.0f, 110.0f).value();
+            bounded_path.line_to(180.0f, 145.0f).value();
+            bounded_path.line_to(130.0f, 145.0f).value();
+            bounded_path.close().value();
+            const bool filled =
+                libliui::core::fill_path(canvas, bounded_path,
+                                         Color{0.2f, 0.7f, 0.9f, 0.8f})
+                    .has_value();
+            const bool ended =
+                libliui::core::end_layer(canvas).has_value();
+            const bool restored = canvas.restore().has_value();
+            results.layer_bounds =
+                saved && translated && began && filled && ended && restored;
+            bounded_layer.emplace(std::move(*created_bounded_layer));
         }
 
         results.state_stack = canvas.save().has_value();
@@ -374,6 +402,7 @@ int main(int argc, char **argv) {
         (void)libliui_core_application_stop(raw);
     });
     const auto run = application->run();
+    bounded_layer.reset();
     layer.reset();
     texture.reset();
     if (!run) {
@@ -422,6 +451,7 @@ int main(int argc, char **argv) {
     CHECK(results.layer_nesting);
     CHECK(results.layer_fill);
     CHECK(results.layer_end);
+    CHECK(results.layer_bounds);
     CHECK(results.state_stack);
     CHECK(results.clip);
     CHECK(results.measure);

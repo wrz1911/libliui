@@ -30,6 +30,16 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha);
 LIBLIUI_API libliui_result
 libliui_core_canvas_begin_layer(libliui_core_canvas *canvas,
                                 libliui_core_layer *layer);
+/*
+ * Bounds variant: bounds is in the current Canvas local coordinate space and
+ * is transformed to a window-space AABB for the offscreen region. The AABB is
+ * inherited by layer setup; it is not a per-draw clip, but the render texture
+ * naturally clips content outside its region.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_begin_layer_bounds(libliui_core_canvas *canvas,
+                                       libliui_core_layer *layer,
+                                       libliui_rect bounds);
 LIBLIUI_API libliui_result
 libliui_core_canvas_end_layer(libliui_core_canvas *canvas);
 
