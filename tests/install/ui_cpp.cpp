@@ -1,4 +1,5 @@
 #include "libliui/ui/document.hpp"
+#include "libliui/ui/splitter.hpp"
 #include "libliui/ui/theme.hpp"
 
 int main() {

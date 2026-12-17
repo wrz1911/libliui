@@ -753,3 +753,18 @@ libliui_core_canvas_draw_icon
   仅做描述符转换和 `std::expected` 错误映射；
 - 这些新增函数是追加 ABI；ABI 符号/头快照与安装后 C++ 消费者 smoke 同步
   更新。
+
+## 12. 可调分栏（0.1.0 新增）
+
+- `libliui_ui_splitter_desc` 以 `struct_size` 版本化；orientation 为
+  HORIZONTAL（左右分栏）或 VERTICAL（上下分栏），ratio 为首栏占去除
+  thickness 后空间的 [0,1] 比例，state 为 hovered/focused/dragging 位掩码；
+  `thickness <= 0` 使用 8 逻辑像素；
+- `libliui_ui_splitter_layout` 返回 first/second/handle 三个矩形，不依赖活动
+  canvas，供应用自己的布局和滚动容器复用；
+- `libliui_ui_splitter_hit` 把命中区域至少扩展为 8 逻辑像素（细 handle 也
+  可抓取）；拖动、焦点和 ratio 持久化由应用负责；
+- `libliui_ui_splitter_draw` 只绘制 handle（非活动=surface edge，hover=
+  text dim，focus/drag=accent）；不绘制两栏内容、不接收事件，不实现
+  键盘调整或 AT-SPI；C++26 封装提供 `SplitterDesc/SplitterGeometry` 与
+  `layout/draw/hit`。

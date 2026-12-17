@@ -1463,3 +1463,16 @@ ctest --preset dev -R '^(core\.cpp_application|ui\.canvas_cpp)$'
   的 C ABI；ABI 符号与头快照同步更新；
 - 当前仍是 draw-only 文档：光标、选择、焦点、链接点击事件和 AT-SPI 语义
   由应用层或后续阶段负责。
+
+## 50. 公开 Splitter（2026-12-17）
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev -R '^ui\.canvas_cpp$'
+```
+
+- `ui.canvas_cpp` 内测试水平/垂直分栏几何、ratio 计算、handle 命中与
+  面板 miss、非法 ratio 拒绝；`splitter.h` 头快照/符号已加入 ABI 基线；
+- `draw` 只绘制主题化 handle；应用负责拖动、焦点/键盘和 ratio 持久化，
+  当前没有公开事件或无障碍语义。

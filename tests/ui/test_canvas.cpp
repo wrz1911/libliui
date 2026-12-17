@@ -4,6 +4,7 @@
 #include "libliui/ui/canvas.hpp"
 
 int document_failures();
+int splitter_failures();
 
 namespace {
 
@@ -47,5 +48,6 @@ int main() {
     check(!text_style(*light, TextRole::body, static_cast<ThemeColor>(99)),
           "C++ rejects invalid theme color");
     failures += document_failures();
+    failures += splitter_failures();
     return failures == 0 ? 0 : 1;
 }

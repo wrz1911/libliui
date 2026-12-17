@@ -476,6 +476,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/slider.cpp
     src/ui/public/split_button.cpp
     src/ui/public/spinner.cpp
+    src/ui/public/splitter.cpp
     src/ui/public/status_bar.cpp
     src/ui/public/stepper.cpp
     src/ui/public/table.cpp

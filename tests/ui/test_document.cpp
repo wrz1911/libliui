@@ -3,6 +3,7 @@
 
 #include "internal.hpp"
 #include "libliui/ui/document.h"
+#include "libliui/ui/splitter.h"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
 #include "ui/painter.hpp"
@@ -153,4 +154,49 @@ int document_failures() {
 
     libliui_ui_theme_destroy(theme);
     return failures;
+}
+
+int splitter_failures() {
+    const int before = failures;
+    libliui_ui_splitter_desc desc{};
+    desc.struct_size = sizeof(desc);
+    desc.orientation = LIBLIUI_UI_SPLITTER_HORIZONTAL;
+    desc.ratio = 0.5f;
+    desc.thickness = 6.0f;
+    const libliui_rect rect{10.0f, 20.0f, 210.0f, 110.0f};
+    libliui_ui_splitter_geometry geometry{};
+    geometry.struct_size = sizeof(geometry);
+    check(libliui_ui_splitter_layout(&desc, rect, &geometry) ==
+              LIBLIUI_RESULT_OK,
+          "splitter layout");
+    check(geometry.first.x == 10.0f && geometry.first.y == 20.0f &&
+              geometry.first.width == 102.0f &&
+              geometry.first.height == 110.0f,
+          "horizontal first pane");
+    check(geometry.handle.x == 112.0f && geometry.handle.width == 6.0f &&
+              geometry.second.x == 118.0f &&
+              geometry.second.width == 102.0f,
+          "horizontal handle and second pane");
+    bool hit = false;
+    check(libliui_ui_splitter_hit(&desc, rect, 114.0f, 50.0f, &hit) ==
+              LIBLIUI_RESULT_OK &&
+              hit,
+          "splitter handle hit");
+    check(libliui_ui_splitter_hit(&desc, rect, 20.0f, 50.0f, &hit) ==
+              LIBLIUI_RESULT_OK &&
+              !hit,
+          "splitter pane miss");
+    desc.orientation = LIBLIUI_UI_SPLITTER_VERTICAL;
+    check(libliui_ui_splitter_layout(&desc, rect, &geometry) ==
+              LIBLIUI_RESULT_OK,
+          "vertical splitter layout");
+    check(geometry.first.height == 52.0f &&
+              geometry.handle.height == 6.0f &&
+              geometry.second.height == 52.0f,
+          "vertical pane sizes");
+    desc.ratio = 1.5f;
+    check(libliui_ui_splitter_layout(&desc, rect, &geometry) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "invalid splitter ratio");
+    return failures - before;
 }

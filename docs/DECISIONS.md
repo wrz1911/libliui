@@ -274,6 +274,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-230 | 第二验证源：OpenWrt x86-64-v3 路由器 Arch 容器跑通全部 10 预设；GitHub Actions 同步成功（含安装 smoke、asan、media-asan） | 双环境独立回归建立；路由器 Docker legacy builder 问题用 run+commit 规避；A-22/B-17、B-134 |
 | B-231 | 核心富文本排版基础：`libliui_text_style` bold/underline flag；`libliui_core_text_run` 段落 measure/draw/hit-test；复用 UAX #9/#14、HarfBuzz；per-run role/color/bold/underline/tag；C++26 `TextRun/TextLayout/TextHit`；`shape_directed` 内部实现 | 为 App 层富文本提供通用 core 基础；不引入 Qt/Pango；颜色不拆 shaping；`text_layout` 头/符号基线追加；B-17、B-134 |
 | B-232 | 公开 UI Document：只读 block/run 文档模型，主题 role/color、段落间距/缩进、自动折行、run link 命中，`measure/draw/link_at` + C++26 封装 | 优先满足奇门 App 的详情/帮助/说明文本需求；draw-only、无光标/选择/焦点/AT-SPI；复用 core text_layout；B-17、B-134 |
+| B-233 | 公开 UI Splitter：水平/垂直分栏、ratio、三矩形几何、8px 最小命中带、非活动/hover/focus/drag handle；C++26 封装；应用负责拖动/焦点/持久化 | 满足奇门 App 的主分栏布局需求；draw-only、无事件/无障碍；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -49,6 +49,7 @@ headers:
   libliui/ui/slider.h
   libliui/ui/spinner.h
   libliui/ui/split_button.h
+  libliui/ui/splitter.h
   libliui/ui/status_bar.h
   libliui/ui/stepper.h
   libliui/ui/table.h
@@ -1057,6 +1058,33 @@ header libliui/ui/split_button.h
   typedef libliui_ui_split_button_desc = struct libliui_ui_split_button_desc
   function libliui_ui_split_button_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_split_button_desc *, libliui_rect)
   function libliui_ui_split_button_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_split_button_desc *, float *, float *)
+header libliui/ui/splitter.h
+  enum libliui_ui_splitter_orientation underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SPLITTER_HORIZONTAL = 0
+    LIBLIUI_UI_SPLITTER_VERTICAL = 1
+  enum libliui_ui_splitter_state underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SPLITTER_STATE_NONE = 0
+    LIBLIUI_UI_SPLITTER_STATE_HOVERED = 1
+    LIBLIUI_UI_SPLITTER_STATE_FOCUSED = 2
+    LIBLIUI_UI_SPLITTER_STATE_DRAGGING = 4
+  struct libliui_ui_splitter_desc size=20 align=4
+    field struct_size : uint32_t @byte=0
+    field orientation : uint32_t @byte=4
+    field state : uint32_t @byte=8
+    field ratio : float @byte=12
+    field thickness : float @byte=16
+  struct libliui_ui_splitter_geometry size=52 align=4
+    field struct_size : uint32_t @byte=0
+    field first : libliui_rect @byte=4
+    field second : libliui_rect @byte=20
+    field handle : libliui_rect @byte=36
+  typedef libliui_ui_splitter_desc = struct libliui_ui_splitter_desc
+  typedef libliui_ui_splitter_geometry = struct libliui_ui_splitter_geometry
+  typedef libliui_ui_splitter_orientation = enum libliui_ui_splitter_orientation
+  typedef libliui_ui_splitter_state = enum libliui_ui_splitter_state
+  function libliui_ui_splitter_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_splitter_desc *, libliui_rect)
+  function libliui_ui_splitter_hit : libliui_result (const libliui_ui_splitter_desc *, libliui_rect, float, float, _Bool *)
+  function libliui_ui_splitter_layout : libliui_result (const libliui_ui_splitter_desc *, libliui_rect, libliui_ui_splitter_geometry *)
 header libliui/ui/status_bar.h
   struct libliui_ui_status_bar_desc size=40 align=8
     field struct_size : uint32_t @byte=0

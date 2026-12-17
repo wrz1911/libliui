@@ -1059,6 +1059,9 @@
   UI 新增只读 `Document` block/run 模型、主题 role/color、自动折行、link
   命中与 C++26 封装；draw-only，无光标/选择/焦点/AT-SPI。测试并入
   `core.cpp_application` 与 `ui.canvas_cpp`，ABI 快照已更新。
+- 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
+  horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
+  拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。
 - 2026-12-17：第二验证源完成：OpenWrt 路由器 i5-6402P（x86-64-v3）上的
   Arch 容器通过 `scripts/ci.sh` 全部 10 个预设（32/47/36/53/35/51/35/51/
   88/121）与文档链接检查（29/197）；GitHub Actions 同一代码回归也成功
