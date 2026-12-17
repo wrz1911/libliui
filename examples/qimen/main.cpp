@@ -970,6 +970,96 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
     }
 }
 
+void draw_mingli_table(libliui::ui::Canvas &canvas, const Rect &rect,
+                       const qimen::ChartData &chart, float width,
+                       float y) {
+    if (!chart.ming_li) {
+        return;
+    }
+    const qimen::MingLiData &mingli = *chart.ming_li;
+    constexpr std::size_t columns = 5;
+    std::vector<std::string> texts;
+    texts.reserve(9 * columns);
+    const auto add_row = [&](std::string label,
+                             const std::array<std::string, 4> &values) {
+        texts.push_back(std::move(label));
+        for (const std::string &value : values) {
+            texts.push_back(value);
+        }
+    };
+    texts.emplace_back("柱");
+    for (std::size_t i = 0; i < 4; ++i) {
+        texts.push_back(i < chart.pillar_labels.size()
+                            ? chart.pillar_labels[i]
+                            : std::string{});
+    }
+    add_row("十神", mingli.ten_gods);
+    std::array<std::string, 4> pillars;
+    for (std::size_t i = 0; i < 4; ++i) {
+        pillars[i] = i < chart.pillars.size() ? chart.pillars[i]
+                                              : std::string{};
+    }
+    add_row("四柱", pillars);
+    add_row("藏干", mingli.hidden_stems);
+    add_row("纳音", mingli.na_yin);
+    add_row("地势", mingli.stage);
+    add_row("自坐", mingli.self_sit);
+    add_row("空亡", mingli.kong);
+    std::array<std::string, 4> shen_sha;
+    for (std::size_t i = 0; i < 4; ++i) {
+        std::string &joined = shen_sha[i];
+        for (const auto &[name, nature] :
+             mingli.pillar_shen_sha[i]) {
+            (void)nature;
+            if (!joined.empty()) {
+                joined += ' ';
+            }
+            joined += name;
+        }
+    }
+    add_row("神煞", shen_sha);
+
+    std::vector<DocumentRun> table_runs;
+    std::vector<DocumentBlock> table_blocks;
+    std::vector<DocumentTableCell> cells;
+    std::vector<float> widths;
+    const std::size_t cell_count = texts.size();
+    table_runs.reserve(cell_count);
+    table_blocks.reserve(cell_count);
+    cells.reserve(cell_count);
+    widths.reserve(columns);
+    for (std::size_t i = 0; i < cell_count; ++i) {
+        const bool header = i < columns;
+        table_runs.push_back(text_run(
+            texts[i], header ? TextRole::caption : TextRole::body,
+            header ? ThemeColor::accent : ThemeColor::text));
+        DocumentBlock block;
+        block.runs = std::span<const DocumentRun>(&table_runs[i], 1);
+        table_blocks.push_back(block);
+        DocumentTableCell cell;
+        cell.document.blocks =
+            std::span<const DocumentBlock>(&table_blocks[i], 1);
+        cells.push_back(cell);
+    }
+    const float label_width = 72.0f;
+    const float value_width = (width - label_width) / 4.0f;
+    widths.push_back(label_width);
+    for (std::size_t i = 0; i < 4; ++i) {
+        widths.push_back(value_width);
+    }
+    DocumentTableDesc table;
+    table.column_widths = widths;
+    table.cells = cells;
+    table.row_count = 9;
+    table.pad_x = 4.0f;
+    table.pad_y = 3.0f;
+    const auto layout = libliui::ui::measure_document_table(canvas, table);
+    if (layout) {
+        (void)libliui::ui::draw_document_table(
+            canvas, Rect{rect.x, y, width, layout->height}, table);
+    }
+}
+
 void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
                   const qimen::ChartData &chart, int selected_palace) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
@@ -1101,6 +1191,15 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
         const Rect document_rect{rect.x + pad, rect.y + pad, width,
                                  std::max(layout->height, 1.0f)};
         (void)libliui::ui::draw_document(canvas, document_rect, desc);
+    }
+
+    if (chart.pan_type == qimen::PanType::MingLi && chart.ming_li &&
+        layout) {
+        const float table_y = rect.y + pad + layout->height + 16.0f;
+        draw_mingli_table(
+            canvas, Rect{rect.x + pad, table_y, width, 0.0f}, chart,
+            width, table_y);
+        return;
     }
 
     const std::size_t column_count =

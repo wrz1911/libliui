@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门命理主表：MingLi 盘用公开 DocumentTable 绘制 5 列
+  9 行主表（十神/四柱/藏干/纳音/地势/自坐/空亡/神煞）；预置 panType=6
+  的设置文件在 KWin 渲染通过；验证 libqimen MingLiData 有数据。
 - 2026-12-17：奇门盘面存盘/读盘：storage 增加 save_archive/load_archive
   （chart.json，选项 JSON）；头部“存盘”/“读盘”按钮读取/恢复时间/盘型/局数；
   storage 测试覆盖 archive round-trip，KWin 渲染通过。
