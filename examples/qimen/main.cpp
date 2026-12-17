@@ -231,6 +231,8 @@ struct AppState {
     int xinpan_palace = 1;
     int xinpan_field = 0;
     qimen::XinPanCell xinpan_cell;
+    std::optional<qimen::XinPanFillResult> xinpan_fill;
+    std::array<std::optional<qimen::XinPanCell>, 9> xinpan_cells{};
     mutable std::array<Rect, 5> xinpan_prev_rects;
     mutable std::array<Rect, 5> xinpan_next_rects;
     mutable Rect xinpan_cancel_rect;
@@ -244,6 +246,9 @@ struct AppState {
     void begin_animation();
 
     void adjust_time_field(int delta) {
+        if (options.pan_type == qimen::PanType::Xin) {
+            clear_xinpan_edits();
+        }
         qimen::CivilTime &time = editable_time();
         switch (time_field) {
         case 0:
@@ -294,6 +299,13 @@ struct AppState {
         return options.time;
     }
 
+    void clear_xinpan_edits() {
+        xinpan_fill.reset();
+        for (auto &cell : xinpan_cells) {
+            cell.reset();
+        }
+    }
+
     bool rebuild() {
         options.pan_type = pan_type();
         if (options.pan_type != qimen::PanType::MingLi) {
@@ -321,12 +333,29 @@ struct AppState {
         }
         chart = std::move(*result);
         error.clear();
+        if (chart->pan_type == qimen::PanType::Xin) {
+            if (xinpan_fill) {
+                (void)qimen::apply_xinpan_fill(*chart, *xinpan_fill);
+            } else {
+                for (int palace = 1; palace <= 9; ++palace) {
+                    const auto &cell = xinpan_cells[static_cast<std::size_t>(
+                        palace - 1)];
+                    if (cell) {
+                        (void)qimen::apply_xinpan_cell(*chart, palace,
+                                                       *cell);
+                    }
+                }
+            }
+        }
         persist_settings();
         return true;
     }
 
     void cycle_pan() {
         pan_index = (pan_index + 1) % int(pan_types.size());
+        if (pan_type() != qimen::PanType::Xin) {
+            clear_xinpan_edits();
+        }
         if (!qimen::pan_type_supports_custom_ju(pan_type())) {
             ju_index = 0;
         }
@@ -338,6 +367,7 @@ struct AppState {
             return;
         }
         ju_index = (ju_index + 1) % 19;
+        clear_xinpan_edits();
         (void)rebuild();
     }
 
@@ -407,6 +437,10 @@ struct AppState {
         entry.title = chart ? chart->solar_text : "奇门";
         entry.created_at = qimen_app::current_timestamp();
         entry.options = options;
+        if (options.pan_type == qimen::PanType::Xin) {
+            entry.xinpan_fill = xinpan_fill;
+            entry.xinpan_cells = xinpan_cells;
+        }
         history.push_back(std::move(entry));
         history_selected = history.size() - 1;
         history_first = 0;
@@ -434,6 +468,12 @@ struct AppState {
             return;
         }
         options = history[index].options;
+        if (options.pan_type == qimen::PanType::Xin) {
+            xinpan_fill = history[index].xinpan_fill;
+            xinpan_cells = history[index].xinpan_cells;
+        } else {
+            clear_xinpan_edits();
+        }
         history_selected = index;
         pan_index =
             qimen::pan_type_value(options.pan_type) - 1;
@@ -601,6 +641,7 @@ struct AppState {
             return;
         }
         options = *archive;
+        clear_xinpan_edits();
         pan_index = qimen::pan_type_value(options.pan_type) - 1;
         if (pan_index < 0 || pan_index >= int(pan_types.size())) {
             pan_index = 0;
@@ -730,21 +771,25 @@ void activate_toolbar(AppState &state, int index,
                       const std::optional<libliui::core::Window> &window) {
     switch (index) {
     case 0:
+        state.clear_xinpan_edits();
         if (shift_time(state.editable_time(), -1)) {
             (void)state.rebuild();
         }
         break;
     case 1:
+        state.clear_xinpan_edits();
         if (shift_time(state.editable_time(), 1)) {
             (void)state.rebuild();
         }
         break;
     case 2:
+        state.clear_xinpan_edits();
         if (shift_time(state.editable_time(), -24)) {
             (void)state.rebuild();
         }
         break;
     case 3:
+        state.clear_xinpan_edits();
         if (shift_time(state.editable_time(), 24)) {
             (void)state.rebuild();
         }
@@ -1290,6 +1335,9 @@ void activate_a11y_value(AppState &state, std::uint64_t id,
         const std::size_t field = static_cast<std::size_t>(id - 130);
         const int adjusted = static_cast<int>(std::lround(
             minimum[field] + value * (maximum[field] - minimum[field])));
+        if (state.options.pan_type == qimen::PanType::Xin) {
+            state.clear_xinpan_edits();
+        }
         qimen::CivilTime &time = state.editable_time();
         switch (field) {
         case 0:
@@ -2205,14 +2253,18 @@ bool apply_xinpan_editor(AppState &state, bool compute_all) {
             state.status = "心盘：" + fill.error;
             return false;
         }
-        if (!qimen::apply_xinpan_fill(chart, fill)) {
+        state.xinpan_fill = fill;
+        state.xinpan_cells.fill(std::nullopt);
+        if (!state.rebuild()) {
             state.status = "心盘：推算全盘失败";
             return false;
         }
         state.status = "心盘：已按此宫推算全盘";
     } else {
-        if (!qimen::apply_xinpan_cell(chart, state.xinpan_palace,
-                                      state.xinpan_cell)) {
+        state.xinpan_cells[static_cast<std::size_t>(
+            state.xinpan_palace - 1)] = state.xinpan_cell;
+        state.xinpan_fill.reset();
+        if (!state.rebuild()) {
             state.status = "心盘：单宫编辑失败";
             return false;
         }

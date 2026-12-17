@@ -1,11 +1,13 @@
 #pragma once
 
 #include <filesystem>
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "qimen/engine/chart_data_factory.h"
+#include "qimen/engine/xinpan.h"
 
 namespace qimen_app {
 
@@ -23,6 +25,8 @@ struct HistoryEntry {
     std::string note;
     bool favorite = false;
     qimen::ChartDataOptions options;
+    std::optional<qimen::XinPanFillResult> xinpan_fill;
+    std::array<std::optional<qimen::XinPanCell>, 9> xinpan_cells{};
 };
 
 struct Settings {

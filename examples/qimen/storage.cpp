@@ -90,6 +90,34 @@ nlohmann::json options_to_json(const qimen::ChartDataOptions &options) {
     return result;
 }
 
+nlohmann::json xinpan_cell_to_json(const qimen::XinPanCell &cell) {
+    return nlohmann::json{
+        {"deity", cell.deity},
+        {"heavenStem", cell.heaven_stem},
+        {"heavenStem2", cell.heaven_stem2},
+        {"earthStem", cell.earth_stem},
+        {"earthStem2", cell.earth_stem2},
+        {"star", cell.star},
+        {"gate", cell.gate},
+    };
+}
+
+std::optional<qimen::XinPanCell>
+xinpan_cell_from_json(const nlohmann::json &value) {
+    if (!value.is_object()) {
+        return std::nullopt;
+    }
+    qimen::XinPanCell cell;
+    cell.deity = value.value("deity", "");
+    cell.heaven_stem = value.value("heavenStem", "");
+    cell.heaven_stem2 = value.value("heavenStem2", "");
+    cell.earth_stem = value.value("earthStem", "");
+    cell.earth_stem2 = value.value("earthStem2", "");
+    cell.star = value.value("star", "");
+    cell.gate = value.value("gate", "");
+    return cell;
+}
+
 std::optional<qimen::ChartDataOptions>
 options_from_json(const nlohmann::json &object) {
     if (!object.is_object()) {
@@ -199,6 +227,68 @@ std::vector<HistoryEntry> load_history(const std::filesystem::path &path) {
             entry.note = value.value("note", "");
             entry.favorite = value.value("favorite", false);
             entry.options = *options;
+            if (value.contains("xinpanFill") &&
+                !value["xinpanFill"].is_null()) {
+                const auto &fill_value = value["xinpanFill"];
+                if (!fill_value.is_object() ||
+                    !fill_value.contains("cells") ||
+                    !fill_value["cells"].is_array() ||
+                    !fill_value.contains("anGan") ||
+                    !fill_value["anGan"].is_array() ||
+                    fill_value["cells"].size() != 9 ||
+                    fill_value["anGan"].size() != 9) {
+                    continue;
+                }
+                qimen::XinPanFillResult fill;
+                fill.ju_gong = fill_value.value("juGong", 0);
+                if (fill.ju_gong < 0 || fill.ju_gong > 9) {
+                    continue;
+                }
+                bool fill_ok = true;
+                for (std::size_t i = 0; i < 9; ++i) {
+                    const auto cell =
+                        xinpan_cell_from_json(fill_value["cells"][i]);
+                    if (!cell) {
+                        fill_ok = false;
+                        break;
+                    }
+                    fill.cells[i] = *cell;
+                    if (!fill_value["anGan"][i].is_string()) {
+                        fill_ok = false;
+                        break;
+                    }
+                    fill.an_gan[i] =
+                        fill_value["anGan"][i].get<std::string>();
+                }
+                if (!fill_ok) {
+                    continue;
+                }
+                entry.xinpan_fill = std::move(fill);
+            }
+            if (value.contains("xinpanCells") &&
+                !value["xinpanCells"].is_null()) {
+                const auto &cells_value = value["xinpanCells"];
+                if (!cells_value.is_array() ||
+                    cells_value.size() != 9) {
+                    continue;
+                }
+                bool cells_ok = true;
+                for (std::size_t i = 0; i < 9; ++i) {
+                    if (cells_value[i].is_null()) {
+                        continue;
+                    }
+                    const auto cell = xinpan_cell_from_json(
+                        cells_value[i]);
+                    if (!cell) {
+                        cells_ok = false;
+                        break;
+                    }
+                    entry.xinpan_cells[i] = *cell;
+                }
+                if (!cells_ok) {
+                    continue;
+                }
+            }
             result.push_back(std::move(entry));
             if (result.size() >= 50) {
                 break;
@@ -225,6 +315,33 @@ bool save_history(const std::filesystem::path &path,
         value["createdAt"] = entry.created_at;
         value["note"] = entry.note;
         value["favorite"] = entry.favorite;
+        if (entry.xinpan_fill && entry.xinpan_fill->error.empty()) {
+            nlohmann::json cells = nlohmann::json::array();
+            nlohmann::json an_gan = nlohmann::json::array();
+            for (const auto &cell : entry.xinpan_fill->cells) {
+                cells.push_back(xinpan_cell_to_json(cell));
+            }
+            for (const auto &stem : entry.xinpan_fill->an_gan) {
+                an_gan.push_back(stem);
+            }
+            value["xinpanFill"] = {
+                {"juGong", entry.xinpan_fill->ju_gong},
+                {"cells", std::move(cells)},
+                {"anGan", std::move(an_gan)},
+            };
+        }
+        bool has_cells = false;
+        for (const auto &cell : entry.xinpan_cells) {
+            has_cells = has_cells || cell.has_value();
+        }
+        if (has_cells) {
+            nlohmann::json cells = nlohmann::json::array();
+            for (const auto &cell : entry.xinpan_cells) {
+                cells.push_back(cell ? xinpan_cell_to_json(*cell)
+                                     : nlohmann::json(nullptr));
+            }
+            value["xinpanCells"] = std::move(cells);
+        }
         root["entries"].push_back(std::move(value));
     }
     return write_json(path, root);

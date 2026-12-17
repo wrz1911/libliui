@@ -26,6 +26,18 @@ int main() {
     entry.options.mingli_time = qimen::CivilTime{
         .year = 1990, .month = 6, .day = 15, .hour = 8, .minute = 30,
         .second = 0};
+    qimen::XinPanCell xinpan_cell;
+    xinpan_cell.deity = "符";
+    xinpan_cell.star = "心";
+    xinpan_cell.gate = "开";
+    xinpan_cell.heaven_stem = "戊";
+    xinpan_cell.earth_stem = "己";
+    entry.xinpan_cells[0] = xinpan_cell;
+    qimen::XinPanFillResult fill;
+    fill.ju_gong = 3;
+    fill.cells[0] = xinpan_cell;
+    fill.an_gan[0] = "戊";
+    entry.xinpan_fill = fill;
 
     bool ok = qimen_app::save_history(history_path, {entry});
     const auto loaded = qimen_app::load_history(history_path);
@@ -37,6 +49,10 @@ int main() {
          loaded[0].options.name == "测试" &&
          loaded[0].options.mingli_time &&
          loaded[0].options.mingli_time->year == 1990 &&
+         loaded[0].xinpan_fill &&
+         loaded[0].xinpan_fill->ju_gong == 3 &&
+         loaded[0].xinpan_cells[0] &&
+         loaded[0].xinpan_cells[0]->gate == "开" &&
          loaded[0].favorite && loaded[0].note == "note";
 
     const auto settings_path = directory / "settings.json";
