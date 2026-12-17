@@ -126,6 +126,8 @@ struct libliui_core_window {
     std::unique_ptr<libliui::wl::Window> native;
     libliui::gfx::Target *target = nullptr;
     libliui_core_window_callbacks callbacks{};
+    libliui_core_window_capture_fn capture = nullptr;
+    void *capture_userdata = nullptr;
     bool dirty = true;
     bool render_scheduled = false;
     bool ready = false;

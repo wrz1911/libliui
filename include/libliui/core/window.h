@@ -250,6 +250,21 @@ LIBLIUI_API void libliui_core_window_destroy(libliui_core_window *window);
  * the event-loop thread; other threads are not supported yet.
  */
 LIBLIUI_API libliui_result libliui_core_window_request_frame(libliui_core_window *window);
+typedef void (LIBLIUI_CALL *libliui_core_window_capture_fn)(
+    void *userdata, const uint8_t *bgra, uint32_t width, uint32_t height);
+
+/*
+ * Requests a one-shot readback of the next rendered window frame. The callback
+ * runs on the window owner thread after the frame is presented and receives
+ * tightly packed premultiplied BGRA8 pixels for the whole window buffer. The
+ * pointer is valid only during the callback; the callback must not destroy the
+ * window. If a capture is already pending or the window is not ready, returns
+ * LIBLIUI_RESULT_INVALID_STATE.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_capture_next(libliui_core_window *window,
+                                 libliui_core_window_capture_fn callback,
+                                 void *userdata);
 
 /* Replaces the window title. The title bytes need not be NUL-terminated. */
 LIBLIUI_API libliui_result

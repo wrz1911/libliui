@@ -22,7 +22,9 @@
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`（真实子进程）、
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`，以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
-- 仍未实现：render 帧、多客户端 UDS server、宿主 UI 事件循环集成；
+- 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
+  一次性读取下一帧 BGRA8 像素；Agency 的 `render.snapshot` 协议接入仍未完成；
+- 仍未实现：Agent render 帧协议接入、多客户端 UDS server、宿主 UI 事件循环集成；
 - AT-SPI 投影当前 v0 限制：只映射现有 bridge 的角色/动作语义；激活请求路由到
   World 的点击/toggle 类动作，文本选区/滚动与 Value 请求暂时清空不转发。
 

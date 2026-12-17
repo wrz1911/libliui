@@ -211,6 +211,24 @@ public:
         return to_expected(libliui_core_window_request_frame(handle_));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    capture_next(std::function<void(std::uint32_t, std::uint32_t,
+                                    std::span<const std::uint8_t>)> callback) const {
+        if (!callback || state_ == nullptr || state_->capture_pending) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        state_->capture = std::move(callback);
+        state_->capture_pending = true;
+        const libliui_result result = libliui_core_window_capture_next(
+            handle_, &Window::on_capture, state_.get());
+        if (result != LIBLIUI_RESULT_OK) {
+            state_->capture = {};
+            state_->capture_pending = false;
+        }
+        return to_expected(result);
+    }
+
     [[nodiscard]] std::expected<void, Error> set_title(std::string_view title) const {
         if (title.size() > std::numeric_limits<std::uint32_t>::max()) {
             return std::unexpected(make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
@@ -430,7 +448,33 @@ public:
 private:
     struct State {
         Callbacks callbacks;
+        std::function<void(std::uint32_t, std::uint32_t,
+                           std::span<const std::uint8_t>)>
+            capture;
+        bool capture_pending = false;
     };
+
+    static void LIBLIUI_CALL on_capture(void *userdata, const std::uint8_t *bgra,
+                                        std::uint32_t width,
+                                        std::uint32_t height) {
+        auto *state = static_cast<State *>(userdata);
+        if (state == nullptr) {
+            return;
+        }
+        state->capture_pending = false;
+        auto callback = std::move(state->capture);
+        state->capture = {};
+        if (!callback) {
+            return;
+        }
+        try {
+            callback(width, height,
+                     std::span<const std::uint8_t>(
+                         bgra, static_cast<std::size_t>(width) * height * 4u));
+        } catch (...) {
+            // C callbacks must not propagate across the ABI.
+        }
+    }
 
     struct PreferredCallbackState {
         std::function<void(const PreferredColorEvent &)> callback;

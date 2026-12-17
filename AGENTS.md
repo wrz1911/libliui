@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 公开窗口帧捕获（Round 24）
+
+- 公共窗口：`libliui_core_window_capture_next(window, callback, userdata)` /
+  C++ `Window::capture_next`，一次性捕获下一帧 premultiplied BGRA8 像素。
+  C++ 用 `Window::State` 持有 `std::function`，C callback 在 owner thread 的
+  present 之后调用；`libliui_core_window` 保存 capture 指针，frame 回调结束后
+  下发给 Renderer::capture_next；已 pending 或未 ready 返回 invalid state。
+- 测试：`test_canvas_wayland` 请求捕获并验证回调尺寸、字节数、存在非黑像素；
+  真实 KWin/Wayland 通过；全量 dev 44/44 通过；Core ABI 头文件 14 个。
+- 文档/ABI：实现现状与 Agency 协议记录捕获基础；Core ABI 符号/头文件快照更新。
+- 后续：把公开捕获接入 Agency `render.snapshot`/Agent 端到端验收；窗口捕获的
+  编码/多帧/节流策略后续再定。
+
 ## 2026-12-17 现有 UI 语义变体（Round 23）
 
 - 公开 `libliui_ui_button_kind` 追加 `TONAL`、`DANGER`（位于 GHOST 之后）；

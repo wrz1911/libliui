@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -66,6 +67,12 @@ struct Results {
     bool clip = false;
     bool measure = false;
     bool metrics = false;
+    bool capture_requested = false;
+    bool capture_called = false;
+    bool capture_nonblack = false;
+    std::uint32_t capture_width = 0;
+    std::uint32_t capture_height = 0;
+    std::size_t capture_bytes = 0;
     int bad_stroke = -1;
     int bad_arc = -1;
     int bad_clip = -1;
@@ -406,6 +413,23 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    results.capture_requested =
+        window->capture_next(
+            [&](std::uint32_t width, std::uint32_t height,
+                std::span<const std::uint8_t> pixels) {
+                results.capture_called = true;
+                results.capture_width = width;
+                results.capture_height = height;
+                results.capture_bytes = pixels.size();
+                for (const std::uint8_t byte : pixels) {
+                    if (byte != 0) {
+                        results.capture_nonblack = true;
+                        break;
+                    }
+                }
+            })
+            .has_value();
+
     libliui_core_application *raw = application->native_handle();
     raw->loop->after(std::chrono::milliseconds(1000), [raw] {
         (void)libliui_core_application_stop(raw);
@@ -466,6 +490,14 @@ int main(int argc, char **argv) {
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.metrics);
+    CHECK(results.capture_requested);
+    CHECK(results.capture_called);
+    CHECK(results.capture_width > 0);
+    CHECK(results.capture_height > 0);
+    CHECK(results.capture_bytes ==
+          static_cast<std::size_t>(results.capture_width) *
+              results.capture_height * 4u);
+    CHECK(results.capture_nonblack);
     CHECK(results.bad_stroke);
     CHECK(results.bad_arc);
     CHECK(results.bad_clip);

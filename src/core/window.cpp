@@ -814,6 +814,23 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
         }
         canvas.active = false;
 
+        if (window->capture != nullptr) {
+            libliui_core_window_capture_fn callback =
+                std::exchange(window->capture, nullptr);
+            void *userdata =
+                std::exchange(window->capture_userdata, nullptr);
+            state.renderer.capture_next(
+                *window->target,
+                [callback, userdata](uint8_t *pixels, uint32_t width,
+                                     uint32_t height) {
+                    try {
+                        callback(userdata, pixels, width, height);
+                    } catch (...) {
+                        // C callbacks must not propagate across the ABI.
+                    }
+                });
+        }
+
         const std::array<float, 4> clear{0.0f, 0.0f, 0.0f, 1.0f};
         state.renderer.draw(*window->target, painter.prims(), clear, [window] {
             window->native->prepare_present();
@@ -929,6 +946,27 @@ extern "C" void libliui_core_window_destroy(libliui_core_window *window) {
     if (it != app->windows.end() && it->second.get() == window) {
         app->windows.erase(it);
     }
+}
+
+extern "C" libliui_result
+libliui_core_window_capture_next(libliui_core_window *window,
+                                 libliui_core_window_capture_fn callback,
+                                 void *userdata) {
+    if (window == nullptr || window->app == nullptr || callback == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    libliui_core_application *app = window->app;
+    if (app->owner != std::this_thread::get_id()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (find_window(app, window->id) != window || !window->ready ||
+        window->capture != nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    window->capture = callback;
+    window->capture_userdata = userdata;
+    schedule_window_render(app, window->id);
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result libliui_core_window_request_frame(libliui_core_window *window) {

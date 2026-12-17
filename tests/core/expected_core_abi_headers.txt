@@ -671,6 +671,7 @@ header libliui/core/window.h
   typedef libliui_core_decoration_mode = enum libliui_core_decoration_mode
   typedef libliui_core_window = struct libliui_core_window
   typedef libliui_core_window_callbacks = struct libliui_core_window_callbacks
+  typedef libliui_core_window_capture_fn = void (*)(void *, const uint8_t *, uint32_t, uint32_t)
   typedef libliui_core_window_close_fn = void (*)(void *)
   typedef libliui_core_window_color_fn = void (*)(libliui_core_window *, const libliui_core_color_event *, void *)
   typedef libliui_core_window_desc = struct libliui_core_window_desc
@@ -689,6 +690,7 @@ header libliui/core/window.h
   typedef libliui_core_window_tablet_pad_fn = void (*)(libliui_core_window *, const libliui_core_tablet_pad_event *, void *)
   typedef libliui_core_window_text_input_fn = void (*)(libliui_core_window *, const libliui_core_text_input_event *, void *)
   typedef libliui_core_window_touch_fn = void (*)(libliui_core_window *, const libliui_core_touch_event *, void *)
+  function libliui_core_window_capture_next : libliui_result (libliui_core_window *, libliui_core_window_capture_fn, void *)
   function libliui_core_window_copy_text : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_copy_text_primary : libliui_result (libliui_core_window *, const char *, uint32_t)
   function libliui_core_window_create : libliui_result (libliui_core_application *, const libliui_core_window_desc *, const libliui_core_window_callbacks *, libliui_core_window **)
