@@ -3,6 +3,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cctype>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -242,7 +243,9 @@ std::string build_system_prompt(const std::string &environment) {
         "shell 工具会先启动命令并观察一小段时间。若结果包含 status: running "
         "和 job_id，必须使用 shell_poll 继续查看新输出，直到 finished，或者在"
         "输出已经显示命令偏离愿望时使用 shell_stop 立即停止；不要把运行中的"
-        "任务留在后台直接结束。\n\n"
+        "任务留在后台直接结束。交互式命令启动时传 stdin: true，之后用 "
+        "shell_input 写入或 eof，用 shell_signal 发送 INT/TERM/KILL 等信号；"
+        "远端 unixd provider 目前不提供 stdin/信号。\n\n"
         "文件操作直接使用原生文件描述符工具：fs_open 取得 handle 并在打开时"
         "请求一次用户审批，fs_read/fs_write 用显式字节偏移读写，fs_truncate "
         "调整长度，fs_stat 查看 fstat，fs_sync 落盘，fs_list 做高频目录遍历，"
@@ -1692,10 +1695,18 @@ private:
                         const nlohmann::json arguments =
                             nlohmann::json::parse(event.text);
                         if (event.title == "shell_poll" ||
-                            event.title == "shell_stop") {
-                            call_title = event.title == "shell_poll"
-                                             ? "shell · 监控"
-                                             : "shell · 停止";
+                            event.title == "shell_stop" ||
+                            event.title == "shell_input" ||
+                            event.title == "shell_signal") {
+                            if (event.title == "shell_poll") {
+                                call_title = "shell · 监控";
+                            } else if (event.title == "shell_stop") {
+                                call_title = "shell · 停止";
+                            } else if (event.title == "shell_input") {
+                                call_title = "shell · 输入";
+                            } else {
+                                call_title = "shell · 信号";
+                            }
                             if (arguments.is_object() &&
                                 arguments.contains("job_id") &&
                                 arguments["job_id"].is_string()) {
@@ -1747,6 +1758,10 @@ private:
                         result_title = "shell · 监控结果";
                     } else if (event.title == "shell_stop") {
                         result_title = "shell · 停止结果";
+                    } else if (event.title == "shell_input") {
+                        result_title = "shell · 输入结果";
+                    } else if (event.title == "shell_signal") {
+                        result_title = "shell · 信号结果";
                     } else if (!file_tool_label(event.title).empty()) {
                         result_title =
                             file_tool_label(event.title) + "结果";
@@ -1830,6 +1845,7 @@ private:
 } // namespace
 
 int main(int argc, char **argv) {
+    std::signal(SIGPIPE, SIG_IGN);
     unsigned quit_after_ms = 0;
     std::optional<std::string> initial_wish;
     std::string model;
@@ -2002,6 +2018,32 @@ int main(int argc, char **argv) {
                  (settings.api_key.empty()
                       ? " · 未配置 JING_API_KEY"
                       : " · 待命");
+    jing::ShellRunner shell_runner;
+    if (!unix_socket.empty()) {
+        shell_runner =
+            [unix_socket](
+                std::string_view command, std::uint32_t timeout_ms,
+                jing::ShellStream stream,
+                jing::ShellContinue continue_run)
+            -> std::expected<libliui::native::RunResult,
+                             std::string> {
+            auto client =
+                libliui::native::ServiceClient::connect(unix_socket);
+            if (!client) {
+                return std::unexpected(
+                    "unixd connect failed: " +
+                    std::string(client.error().message));
+            }
+            auto result = client->shell_run_stream(
+                command, timeout_ms, std::move(stream),
+                std::move(continue_run));
+            if (!result) {
+                return std::unexpected(
+                    std::string(result.error().message));
+            }
+            return std::move(*result);
+        };
+    }
     app.agent = std::make_unique<jing::Agent>(
         settings,
         [settings, &app](const nlohmann::json &request)
@@ -2017,38 +2059,7 @@ int main(int argc, char **argv) {
         [&app](const jing::AgentEvent &event) {
             app.enqueue_agent(event);
         },
-        [unix_socket](
-            std::string_view command, std::uint32_t timeout_ms,
-            jing::ShellStream stream,
-            jing::ShellContinue continue_run)
-            -> std::expected<libliui::native::RunResult,
-                             std::string> {
-            if (!unix_socket.empty()) {
-                auto client =
-                    libliui::native::ServiceClient::connect(unix_socket);
-                if (!client) {
-                    return std::unexpected(
-                        "unixd connect failed: " +
-                        std::string(client.error().message));
-                }
-                auto result = client->shell_run_stream(
-                    command, timeout_ms, std::move(stream),
-                    std::move(continue_run));
-                if (!result) {
-                    return std::unexpected(
-                        std::string(result.error().message));
-                }
-                return std::move(*result);
-            }
-            auto result = libliui::native::shell_run_stream(
-                command, timeout_ms, std::move(stream),
-                std::move(continue_run));
-            if (!result) {
-                return std::unexpected(
-                    std::string(result.error().message));
-            }
-            return std::move(*result);
-        });
+        std::move(shell_runner));
     (void)app.agent->set_history(app.session_store->agent_history());
 
     std::optional<libliui::core::Window> window;

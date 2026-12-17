@@ -626,5 +626,134 @@ int main() {
               "missing API key is reported before a network request");
     }
 
+    {
+        int interactive_calls = 0;
+        std::string job_id;
+        auto interactive_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++interactive_calls;
+            const std::string observation = tool_content(request);
+            if (interactive_calls == 1) {
+                nlohmann::json arguments;
+                arguments["command"] = "cat";
+                arguments["stdin"] = true;
+                arguments["observe_ms"] = 50;
+                return assistant_tool_response("call-stdin-shell",
+                                               "shell", arguments);
+            }
+            if (interactive_calls == 2) {
+                const auto position = observation.find("job_id: ");
+                check(position != std::string::npos,
+                      "interactive shell returns a job id");
+                if (position != std::string::npos) {
+                    const auto end = observation.find('\n', position + 8);
+                    job_id = observation.substr(
+                        position + 8,
+                        end == std::string::npos
+                            ? std::string::npos
+                            : end - (position + 8));
+                }
+                check(!job_id.empty(),
+                      "interactive job id is observable");
+                nlohmann::json arguments;
+                arguments["job_id"] = job_id;
+                arguments["data"] = "from-stdin\n";
+                arguments["eof"] = true;
+                return assistant_tool_response("call-stdin-input",
+                                               "shell_input", arguments);
+            }
+            if (interactive_calls == 3) {
+                check(observation.find("written") != std::string::npos,
+                      "shell_input reports written bytes");
+                nlohmann::json arguments;
+                arguments["job_id"] = job_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-stdin-poll",
+                                               "shell_poll", arguments);
+            }
+            if (observation.find("exit_code:") == std::string::npos) {
+                nlohmann::json arguments;
+                arguments["job_id"] = job_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-stdin-poll-more",
+                                               "shell_poll", arguments);
+            }
+            check(observation.find("from-stdin") != std::string::npos,
+                  "shell stdin reaches the child process");
+            return assistant_text_response("交互完成。");
+        };
+        jing::Agent interactive(
+            settings, interactive_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(interactive.run_turn("给 stdin 喂数据"),
+              "interactive shell turn completes");
+        check(interactive_calls >= 4 &&
+                  interactive_calls <= 7,
+              "interactive shell sequence completed");
+    }
+
+    {
+        int signal_calls = 0;
+        std::string signal_job_id;
+        auto signal_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++signal_calls;
+            const std::string observation = tool_content(request);
+            if (signal_calls == 1) {
+                return assistant_shell_response("call-signal-shell",
+                                                "sleep 5");
+            }
+            if (signal_calls == 2) {
+                const auto position = observation.find("job_id: ");
+                if (position != std::string::npos) {
+                    const auto end = observation.find(
+                        '\n', position + 8);
+                    signal_job_id = observation.substr(
+                        position + 8,
+                        end == std::string::npos
+                            ? std::string::npos
+                            : end - (position + 8));
+                }
+                nlohmann::json arguments;
+                arguments["job_id"] = signal_job_id;
+                arguments["signal"] = "KILL";
+                return assistant_tool_response("call-signal",
+                                               "shell_signal", arguments);
+            }
+            if (signal_calls == 3) {
+                check(observation.find("\"sent\":true") !=
+                          std::string::npos,
+                      "shell_signal reports delivery");
+                nlohmann::json arguments;
+                arguments["job_id"] = signal_job_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-signal-poll",
+                                               "shell_poll", arguments);
+            }
+            if (observation.find("exit_code:") == std::string::npos &&
+                observation.find("未知 job_id") == std::string::npos) {
+                nlohmann::json arguments;
+                arguments["job_id"] = signal_job_id;
+                arguments["wait_ms"] = 1000;
+                return assistant_tool_response("call-signal-poll-more",
+                                               "shell_poll", arguments);
+            }
+            return assistant_text_response("信号已发送。");
+        };
+        jing::Agent signaled(
+            settings, signal_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        const auto started = std::chrono::steady_clock::now();
+        check(signaled.run_turn("终止长命令"),
+              "shell signal turn completes");
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        check(elapsed < std::chrono::seconds(2),
+              "shell_signal terminates sleep promptly");
+        check(signal_calls >= 4,
+              "shell signal sequence completed");
+    }
+
     return failures == 0 ? 0 : 1;
 }

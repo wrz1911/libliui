@@ -58,6 +58,7 @@ header libliui/unix/unix.h
   typedef libliui_unix_client = struct libliui_unix_client
   typedef libliui_unix_run_result = struct libliui_unix_run_result
   typedef libliui_unix_shell_continue_fn = _Bool (*)(void *)
+  typedef libliui_unix_shell_started_fn = void (*)(void *, int32_t)
   typedef libliui_unix_shell_stream_fn = _Bool (*)(void *, libliui_unix_stream_kind, const char *, uint32_t)
   typedef libliui_unix_stream_kind = enum libliui_unix_stream_kind
   function libliui_unix_client_connect : libliui_result (const char *, libliui_unix_client **)
@@ -72,4 +73,5 @@ header libliui/unix/unix.h
   function libliui_unix_shell_run : libliui_result (const char *, uint32_t, uint32_t, libliui_unix_run_result *)
   function libliui_unix_shell_run_stream : libliui_result (const char *, uint32_t, uint32_t, libliui_unix_shell_stream_fn, void *, libliui_unix_run_result *)
   function libliui_unix_shell_run_stream_ex : libliui_result (const char *, uint32_t, uint32_t, libliui_unix_shell_stream_fn, void *, libliui_unix_shell_continue_fn, void *, libliui_unix_run_result *)
+  function libliui_unix_shell_run_stream_io : libliui_result (const char *, uint32_t, uint32_t, int32_t, libliui_unix_shell_stream_fn, void *, libliui_unix_shell_continue_fn, void *, libliui_unix_shell_started_fn, void *, libliui_unix_run_result *)
   function libliui_unix_text_destroy : void (char *)

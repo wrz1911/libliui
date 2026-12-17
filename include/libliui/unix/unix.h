@@ -68,6 +68,9 @@ typedef bool (LIBLIUI_CALL *libliui_unix_shell_stream_fn)(
 typedef bool (LIBLIUI_CALL *libliui_unix_shell_continue_fn)(
     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_unix_shell_started_fn)(
+    void *userdata, int32_t pid);
+
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_shell_run_stream(const char *command, uint32_t command_length,
                               uint32_t timeout_ms,
@@ -84,6 +87,20 @@ libliui_unix_shell_run_stream_ex(const char *command,
                                  libliui_unix_shell_continue_fn continue_fn,
                                  void *continue_userdata,
                                  libliui_unix_run_result *out_result);
+
+/*
+ * Full-duplex variant. stdin_fd is the read end of a caller-created pipe
+ * (or -1 for /dev/null); this call takes ownership and closes it after the
+ * spawn attempt. started_fn receives the child process-group id.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_shell_run_stream_io(
+    const char *command, uint32_t command_length, uint32_t timeout_ms,
+    int32_t stdin_fd,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
+    libliui_unix_shell_started_fn started_fn, void *started_userdata,
+    libliui_unix_run_result *out_result);
 
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_shell_run(const char *command, uint32_t command_length,

@@ -276,6 +276,13 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 - 命令仍在运行：返回 `status: running` 和 `job_id`；
 - 模型必须使用 `shell_poll` 继续读取新输出，直到任务完成；
 - 如果输出表明命令偏离愿望，模型可以调用 `shell_stop` 立刻终止。
+- 交互式命令启动时传 `stdin: true`，之后用 `shell_input` 写入 UTF-8/base64
+  或发送 `eof`；`shell_signal` 可向该任务进程组发送
+  `INT`/`TERM`/`KILL`/`HUP`/`QUIT`/`USR1`/`USR2`。
+- 底层 native API 为 `libliui_unix_shell_run_stream_io`，新增 stdin fd 与
+  started(pid) 回调；`libliui_unix` ABI 快照已更新。远端 unixd 的
+  `ServiceClient` 尚未暴露 stdin/信号，设置 `--unix-socket` 时这两个工具
+  会明确返回不支持。
 
 如果模型在有任务未结束时直接给出最终回答，Agent 会追加提醒并继续下一轮，
 而不是留下后台进程。右侧窗口的“停止”按钮是同一控制路径的用户入口，会向
@@ -356,7 +363,7 @@ World 消息投影。
 - 低频或复杂的系统工具操作先复用 shell：`find`、`rg`、`sed`、`mv`、`rm`、
   `mkdir`、`tar`、`curl`、`git` 等；
 - 高频、流式或需要精确控制的路径走原生接口：文件句柄、目录遍历、`fsync`、
-  shell 作业的 `shell_poll`/`shell_stop`；
+  shell 作业的 `shell_poll`/`shell_stop`/`shell_input`/`shell_signal`；
 - 不为每个系统命令再造包装工具，系统命令的生态就是能力库。
 
 当前原生文件句柄属于景进程所在的本地文件系统；`--unix-socket` 的远端

@@ -35,6 +35,7 @@ struct RunResult {
 using StreamCallback = std::function<bool(bool stderr,
                                           std::string_view chunk)>;
 using ContinueCallback = std::function<bool()>;
+using StartedCallback = std::function<void(std::int32_t pid)>;
 
 namespace detail {
 
@@ -112,7 +113,9 @@ shell_run(std::string_view command, std::uint32_t timeout_ms = 30000) {
 [[nodiscard]] inline std::expected<RunResult, Error>
 shell_run_stream(std::string_view command, std::uint32_t timeout_ms,
                  StreamCallback callback,
-                 ContinueCallback continue_callback = {}) {
+                 ContinueCallback continue_callback = {},
+                 std::int32_t stdin_fd = -1,
+                 StartedCallback started_callback = {}) {
     if (command.size() > std::numeric_limits<std::uint32_t>::max()) {
         return std::unexpected(
             make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
@@ -128,11 +131,17 @@ shell_run_stream(std::string_view command, std::uint32_t timeout_ms,
     const auto continue_trampoline = +[](void *userdata) -> bool {
         return (*static_cast<ContinueCallback *>(userdata))();
     };
-    const libliui_result result = libliui_unix_shell_run_stream_ex(
+    const auto started_trampoline =
+        +[](void *userdata, std::int32_t pid) {
+            (*static_cast<StartedCallback *>(userdata))(pid);
+        };
+    const libliui_result result = libliui_unix_shell_run_stream_io(
         command.data(), static_cast<std::uint32_t>(command.size()),
-        timeout_ms, trampoline, &callback,
+        timeout_ms, stdin_fd, trampoline, &callback,
         continue_callback ? continue_trampoline : nullptr,
-        &continue_callback, &owner.value);
+        &continue_callback,
+        started_callback ? started_trampoline : nullptr,
+        &started_callback, &owner.value);
     if (result != LIBLIUI_RESULT_OK) {
         return std::unexpected(make_error(result));
     }

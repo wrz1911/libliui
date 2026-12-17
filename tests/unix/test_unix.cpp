@@ -1,9 +1,11 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fcntl.h>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -236,6 +238,35 @@ int main() {
         check(result.has_value(), "cancelled shell returns a result");
         check(elapsed < std::chrono::seconds(2),
               "stream cancellation terminates a silent command promptly");
+    }
+    {
+        std::array<int, 2> pipe_fds{-1, -1};
+        check(::pipe(pipe_fds.data()) == 0,
+              "stdin pipe creation");
+        if (pipe_fds[0] >= 0) {
+            const std::string_view input = "hello from stdin\n";
+            bool wrote = ::write(pipe_fds[1], input.data(),
+                                 input.size()) ==
+                         static_cast<ssize_t>(input.size());
+            (void)::close(pipe_fds[1]);
+            std::string output;
+            std::int32_t child_pid = 0;
+            auto result = shell_run_stream(
+                "cat", 5000,
+                [&](bool, std::string_view chunk) {
+                    output.append(chunk);
+                    return true;
+                },
+                {}, pipe_fds[0],
+                [&](std::int32_t pid) { child_pid = pid; });
+            check(wrote, "write stdin pipe");
+            check(result.has_value() && result->exit_code == 0,
+                  "shell stdin pipe reaches cat");
+            check(output == input,
+                  "shell reads stdin bytes");
+            check(child_pid > 0,
+                  "shell started callback reports process-group id");
+        }
     }
 
     char *text = nullptr;

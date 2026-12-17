@@ -1,11 +1,16 @@
 #include "agent.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
 #include <chrono>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <filesystem>
+#include <fcntl.h>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -15,6 +20,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <signal.h>
+#include <unistd.h>
 
 #include "libliui/net/http.hpp"
 #include "libliui/unix/unix.hpp"
@@ -101,7 +108,12 @@ nlohmann::json tools_description() {
            {{"type", "integer"},
             {"description",
              "How long to wait before returning a running job; defaults "
-             "to the application setting."}}}}},
+             "to the application setting."}}},
+          {"stdin",
+           {{"type", "boolean"},
+            {"description",
+             "Keep stdin open so shell_input can feed the command. "
+             "Default false (stdin is /dev/null)."}}}}},
         {"required", nlohmann::json::array({"command"})},
     };
 
@@ -137,6 +149,49 @@ nlohmann::json tools_description() {
            {{"type", "string"},
             {"description", "The job_id to stop."}}}}},
         {"required", nlohmann::json::array({"job_id"})},
+    };
+
+    nlohmann::json input;
+    input["name"] = "shell_input";
+    input["description"] =
+        "Write bytes to a running interactive shell job started with "
+        "stdin: true, or close its stdin with eof: true. Use data for "
+        "UTF-8 text or data_base64 for arbitrary bytes.";
+    input["parameters"] = {
+        {"type", "object"},
+        {"properties",
+         {{"job_id",
+           {{"type", "string"},
+            {"description", "The job started with stdin: true."}}},
+          {"data",
+           {{"type", "string"},
+            {"description", "UTF-8 bytes to write."}}},
+          {"data_base64",
+           {{"type", "string"},
+            {"description", "Base64 bytes to write."}}},
+          {"eof",
+           {{"type", "boolean"},
+            {"description", "Close stdin after writing data."}}}}},
+        {"required", nlohmann::json::array({"job_id"})},
+    };
+
+    nlohmann::json signal;
+    signal["name"] = "shell_signal";
+    signal["description"] =
+        "Send a POSIX signal (INT, TERM, KILL, HUP, QUIT, USR1, USR2) to "
+        "the process group of a running local shell job. Use shell_stop "
+        "for the normal user-approved cancellation path.";
+    signal["parameters"] = {
+        {"type", "object"},
+        {"properties",
+         {{"job_id",
+           {{"type", "string"},
+            {"description", "The target shell job."}}},
+          {"signal",
+           {{"type", "string"},
+            {"description",
+             "Signal name: INT, TERM, KILL, HUP, QUIT, USR1, or USR2."}}}}},
+        {"required", nlohmann::json::array({"job_id", "signal"})},
     };
 
     nlohmann::json fs_open_tool = function_tool(
@@ -347,6 +402,8 @@ nlohmann::json tools_description() {
         {{"type", "function"}, {"function", shell}},
         {{"type", "function"}, {"function", poll}},
         {{"type", "function"}, {"function", stop}},
+        {{"type", "function"}, {"function", input}},
+        {{"type", "function"}, {"function", signal}},
         std::move(fs_open_tool),
         std::move(fs_read_tool),
         std::move(fs_write_tool),
@@ -623,6 +680,8 @@ struct Agent::ShellJob {
     std::condition_variable cv;
     std::string pending_stdout;
     std::string pending_stderr;
+    std::int32_t pid = 0;
+    int stdin_write_fd = -1;
     bool finished = false;
     bool stop_requested = false;
     std::expected<libliui::native::RunResult, std::string> result;
@@ -733,6 +792,16 @@ std::string Agent::run_shell(std::string_view arguments) {
         }
         observe_ms = static_cast<std::uint32_t>(value);
     }
+    bool use_stdin = false;
+    if (parsed.contains("stdin")) {
+        if (!parsed["stdin"].is_boolean()) {
+            return "stdin 必须是布尔值";
+        }
+        use_stdin = parsed["stdin"].get<bool>();
+    }
+    if (use_stdin && shell_) {
+        return "当前 shell provider 不支持 stdin 输入";
+    }
     if (approval_ && !approval_(command)) {
         return "用户拒绝执行此命令。";
     }
@@ -742,11 +811,30 @@ std::string Agent::run_shell(std::string_view arguments) {
     auto job = std::make_shared<ShellJob>();
     job->id = "shell-" + std::to_string(next_job_id_++);
     job->command = command;
+    int stdin_read = -1;
+    if (use_stdin) {
+        std::array<int, 2> pipe_fds{-1, -1};
+        if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
+            return std::string("不能创建 stdin 管道: ") +
+                   std::strerror(errno);
+        }
+        const int flags = ::fcntl(pipe_fds[1], F_GETFL, 0);
+        if (flags < 0 ||
+            ::fcntl(pipe_fds[1], F_SETFL, flags | O_NONBLOCK) != 0) {
+            const int error = errno;
+            (void)::close(pipe_fds[0]);
+            (void)::close(pipe_fds[1]);
+            return std::string("不能配置 stdin 管道: ") +
+                   std::strerror(error);
+        }
+        stdin_read = pipe_fds[0];
+        job->stdin_write_fd = pipe_fds[1];
+    }
     {
         std::lock_guard lock(jobs_mutex_);
         jobs_[job->id] = job;
     }
-    job->worker = std::jthread([this, raw = job.get()]() {
+    job->worker = std::jthread([this, raw = job.get(), stdin_read]() {
         ShellJob *job = raw;
         const auto stream =
             [this, job](bool stderr, std::string_view chunk) -> bool {
@@ -770,6 +858,10 @@ std::string Agent::run_shell(std::string_view arguments) {
             std::lock_guard lock(job->mutex);
             return !job->stop_requested && !cancelled_.load();
         };
+        const auto started = [job](std::int32_t pid) {
+            std::lock_guard lock(job->mutex);
+            job->pid = pid;
+        };
         std::expected<libliui::native::RunResult, std::string> result;
         if (shell_) {
             result = shell_(job->command, settings_.shell_timeout_ms,
@@ -777,7 +869,7 @@ std::string Agent::run_shell(std::string_view arguments) {
         } else {
             auto local = libliui::native::shell_run_stream(
                 job->command, settings_.shell_timeout_ms, stream,
-                continue_run);
+                continue_run, stdin_read, started);
             if (!local) {
                 result = std::unexpected(
                     std::string(local.error().message));
@@ -789,6 +881,10 @@ std::string Agent::run_shell(std::string_view arguments) {
             std::lock_guard lock(job->mutex);
             job->result = std::move(result);
             job->finished = true;
+            if (job->stdin_write_fd >= 0) {
+                (void)::close(job->stdin_write_fd);
+                job->stdin_write_fd = -1;
+            }
         }
         job->cv.notify_all();
     });
@@ -907,6 +1003,165 @@ std::string Agent::stop_shell(std::string_view arguments) {
         return "shell 执行失败: " + result.error();
     }
     return std::string("cancelled: true\n") + shell_result_text(*result);
+}
+
+std::string Agent::shell_input(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 shell_input 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("job_id") ||
+        !parsed["job_id"].is_string()) {
+        return "shell_input 需要字符串参数 job_id";
+    }
+    std::string data;
+    bool has_data = false;
+    if (parsed.contains("data")) {
+        if (!parsed["data"].is_string()) {
+            return "data 必须是字符串";
+        }
+        data = parsed["data"].get<std::string>();
+        has_data = true;
+    }
+    if (parsed.contains("data_base64")) {
+        if (!parsed["data_base64"].is_string()) {
+            return "data_base64 必须是字符串";
+        }
+        if (has_data) {
+            return "data 与 data_base64 只能提供一个";
+        }
+        const auto decoded =
+            base64_decode(parsed["data_base64"].get<std::string>());
+        if (!decoded) {
+            return "data_base64 不是合法 base64";
+        }
+        data = *decoded;
+        has_data = true;
+    }
+    bool eof = false;
+    if (parsed.contains("eof")) {
+        if (!parsed["eof"].is_boolean()) {
+            return "eof 必须是布尔值";
+        }
+        eof = parsed["eof"].get<bool>();
+    }
+    if (!has_data && !eof) {
+        return "shell_input 需要 data、data_base64 或 eof";
+    }
+    const std::string job_id = parsed["job_id"].get<std::string>();
+    auto job = find_job(job_id);
+    if (!job) {
+        return "未知 job_id: " + job_id;
+    }
+    std::lock_guard lock(job->mutex);
+    if (job->finished) {
+        return "任务已结束，不能再写入 stdin";
+    }
+    if (job->stdin_write_fd < 0) {
+        return "该任务未启用 stdin；启动 shell 时请传 stdin: true";
+    }
+    std::size_t written = 0;
+    while (written < data.size()) {
+        const ssize_t count = ::write(
+            job->stdin_write_fd, data.data() + written,
+            data.size() - written);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                nlohmann::json result = nlohmann::json::object();
+                result["job_id"] = job_id;
+                result["written"] = written;
+                result["remaining"] = data.size() - written;
+                result["status"] = "blocked";
+                return result.dump();
+            }
+            return std::string("写入 stdin 失败: ") +
+                   std::strerror(errno);
+        }
+        if (count == 0) {
+            return "写入 stdin 返回 0";
+        }
+        written += static_cast<std::size_t>(count);
+    }
+    if (eof) {
+        (void)::close(job->stdin_write_fd);
+        job->stdin_write_fd = -1;
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["job_id"] = job_id;
+    result["written"] = written;
+    result["eof"] = eof;
+    result["status"] = "ok";
+    return result.dump();
+}
+
+std::string Agent::shell_signal(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 shell_signal 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("job_id") ||
+        !parsed["job_id"].is_string() ||
+        !parsed.contains("signal") ||
+        !parsed["signal"].is_string()) {
+        return "shell_signal 需要字符串参数 job_id 和 signal";
+    }
+    std::string signal_name =
+        parsed["signal"].get<std::string>();
+    for (char &character : signal_name) {
+        character = static_cast<char>(
+            std::toupper(static_cast<unsigned char>(character)));
+    }
+    int signal_number = 0;
+    if (signal_name == "INT") {
+        signal_number = SIGINT;
+    } else if (signal_name == "TERM") {
+        signal_number = SIGTERM;
+    } else if (signal_name == "KILL") {
+        signal_number = SIGKILL;
+    } else if (signal_name == "HUP") {
+        signal_number = SIGHUP;
+    } else if (signal_name == "QUIT") {
+        signal_number = SIGQUIT;
+    } else if (signal_name == "USR1") {
+        signal_number = SIGUSR1;
+    } else if (signal_name == "USR2") {
+        signal_number = SIGUSR2;
+    } else {
+        return "不支持的信号名: " + signal_name;
+    }
+    const std::string job_id = parsed["job_id"].get<std::string>();
+    auto job = find_job(job_id);
+    if (!job) {
+        return "未知 job_id: " + job_id;
+    }
+    std::int32_t pid = 0;
+    {
+        std::lock_guard lock(job->mutex);
+        if (job->finished) {
+            return "任务已结束，不能发送信号";
+        }
+        pid = job->pid;
+    }
+    if (pid <= 0) {
+        return "任务尚未启动或当前 shell provider 不支持信号";
+    }
+    if (::kill(-pid, signal_number) != 0) {
+        return std::string("发送信号失败: ") +
+               std::strerror(errno);
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["job_id"] = job_id;
+    result["pid"] = pid;
+    result["signal"] = signal_name;
+    result["sent"] = true;
+    return result.dump();
 }
 
 std::string Agent::fs_open(std::string_view arguments) {
@@ -1616,6 +1871,12 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "shell_stop") {
         return stop_shell(arguments);
+    }
+    if (name == "shell_input") {
+        return shell_input(arguments);
+    }
+    if (name == "shell_signal") {
+        return shell_signal(arguments);
     }
     if (name == "fs_open") {
         return fs_open(arguments);

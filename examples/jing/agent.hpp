@@ -121,6 +121,8 @@ private:
     [[nodiscard]] std::string run_shell(std::string_view arguments);
     [[nodiscard]] std::string poll_shell(std::string_view arguments);
     [[nodiscard]] std::string stop_shell(std::string_view arguments);
+    [[nodiscard]] std::string shell_input(std::string_view arguments);
+    [[nodiscard]] std::string shell_signal(std::string_view arguments);
     [[nodiscard]] std::string fs_open(std::string_view arguments);
     [[nodiscard]] std::string fs_read(std::string_view arguments);
     [[nodiscard]] std::string fs_write(std::string_view arguments);

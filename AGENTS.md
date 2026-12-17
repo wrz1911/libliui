@@ -51,7 +51,8 @@
   I/O），会话使用追加日志与 Agent 历史恢复，`examples/jing/session_store.*`；
   右侧 shell 流来自 `libliui_unix_shell_run_stream` 与
   `shell.run.stream`；Agent 的 shell 是任务式执行，模型用
-  `shell_poll`/`shell_stop` 在命令结束前监控和中断，UI 有同一停止入口；
+  `shell_poll`/`shell_stop` 在命令结束前监控和中断，`shell_input`/`shell_signal`
+  提供本地 stdin 与进程组信号，UI 有同一停止入口；
   文件操作改用 `fs_open`/`fs_read`/`fs_write`/`fs_truncate`/`fs_stat`/`fs_sync`/
   `fs_close` 的原生 fd 句柄，目录遍历使用 `fs_list` 原生目录句柄，不再提供
   传统整文件读写工具；低频复杂操作仍复用 shell 系统工具；Agent 还可用
