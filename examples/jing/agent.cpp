@@ -7,6 +7,7 @@
 #include <exception>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -61,6 +62,20 @@ std::string running_job_text(std::string_view job_id,
     text += "\nCall shell_poll with this job_id to observe new output, "
             "or shell_stop to interrupt it.";
     return text;
+}
+
+nlohmann::json function_tool(std::string name, std::string description,
+                             nlohmann::json properties,
+                             nlohmann::json required) {
+    nlohmann::json function;
+    function["name"] = std::move(name);
+    function["description"] = std::move(description);
+    function["parameters"] = {
+        {"type", "object"},
+        {"properties", std::move(properties)},
+        {"required", std::move(required)},
+    };
+    return {{"type", "function"}, {"function", std::move(function)}};
 }
 
 nlohmann::json tools_description() {
@@ -121,10 +136,99 @@ nlohmann::json tools_description() {
         {"required", nlohmann::json::array({"job_id"})},
     };
 
+    nlohmann::json fs_open_tool = function_tool(
+        "fs_open",
+        "Open a native file descriptor with explicit POSIX flags and return "
+        "a persistent handle. This requires user approval once; subsequent "
+        "read/write/stat/truncate operations on the handle use pread/pwrite "
+        "without another prompt. Close the handle when done.",
+        {{"path",
+          {{"type", "string"},
+           {"description", "File path to open."}}},
+         {"read",
+          {{"type", "boolean"},
+           {"description", "Open for reading (default true)."}}},
+         {"write",
+          {{"type", "boolean"},
+           {"description", "Open for writing (default false)."}}},
+         {"create",
+          {{"type", "boolean"},
+           {"description",
+            "Create the file if missing; requires write."}}},
+         {"truncate",
+          {{"type", "boolean"},
+           {"description",
+            "Truncate on open; requires write."}}}},
+        nlohmann::json::array({"path"}));
+    nlohmann::json fs_read_tool = function_tool(
+        "fs_read",
+        "Read a byte range from an open file handle with pread. Returns "
+        "JSON with offset, bytes, eof, and either UTF-8 data or base64.",
+        {{"handle",
+          {{"type", "string"},
+           {"description", "Handle returned by fs_open."}}},
+         {"offset",
+          {{"type", "integer"},
+           {"description", "Byte offset (default 0)."}}},
+         {"length",
+          {{"type", "integer"},
+           {"description",
+            "Maximum bytes to read (default 65536, max 1048576)."}}}},
+        nlohmann::json::array({"handle"}));
+    nlohmann::json fs_write_tool = function_tool(
+        "fs_write",
+        "Write bytes at an explicit offset on an open file handle with "
+        "pwrite. Use data for UTF-8 text or data_base64 for arbitrary bytes. "
+        "Does not truncate; use fs_truncate afterward when shrinking.",
+        {{"handle",
+          {{"type", "string"},
+           {"description", "Handle returned by fs_open."}}},
+         {"offset",
+          {{"type", "integer"},
+           {"description", "Byte offset (default 0)."}}},
+         {"data",
+          {{"type", "string"},
+           {"description", "UTF-8 text to write."}}},
+         {"data_base64",
+          {{"type", "string"},
+           {"description", "Base64-encoded bytes to write."}}}},
+        nlohmann::json::array({"handle"}));
+    nlohmann::json fs_truncate_tool = function_tool(
+        "fs_truncate",
+        "Set the current length of an open file handle with ftruncate.",
+        {{"handle",
+          {{"type", "string"},
+           {"description", "Handle returned by fs_open."}}},
+         {"length",
+          {{"type", "integer"},
+           {"description", "New length in bytes."}}}},
+        nlohmann::json::array({"handle", "length"}));
+    nlohmann::json fs_stat_tool = function_tool(
+        "fs_stat",
+        "Return fstat metadata for an open file handle: kind, mode, uid, "
+        "gid, size, and mtime.",
+        {{"handle",
+          {{"type", "string"},
+           {"description", "Handle returned by fs_open."}}}},
+        nlohmann::json::array({"handle"}));
+    nlohmann::json fs_close_tool = function_tool(
+        "fs_close",
+        "Close an open file handle and release its file descriptor.",
+        {{"handle",
+          {{"type", "string"},
+           {"description", "Handle returned by fs_open."}}}},
+        nlohmann::json::array({"handle"}));
+
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
         {{"type", "function"}, {"function", poll}},
         {{"type", "function"}, {"function", stop}},
+        std::move(fs_open_tool),
+        std::move(fs_read_tool),
+        std::move(fs_write_tool),
+        std::move(fs_truncate_tool),
+        std::move(fs_stat_tool),
+        std::move(fs_close_tool),
     });
 }
 
@@ -134,6 +238,158 @@ std::string response_content(const nlohmann::json &message) {
         return {};
     }
     return message["content"].get<std::string>();
+}
+
+std::string base64_encode(std::string_view input) {
+    static constexpr char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string output;
+    output.reserve((input.size() + 2) / 3 * 4);
+    std::size_t index = 0;
+    while (index + 2 < input.size()) {
+        const unsigned a =
+            static_cast<unsigned char>(input[index++]);
+        const unsigned b =
+            static_cast<unsigned char>(input[index++]);
+        const unsigned c =
+            static_cast<unsigned char>(input[index++]);
+        output.push_back(alphabet[a >> 2]);
+        output.push_back(alphabet[((a & 0x03u) << 4) | (b >> 4)]);
+        output.push_back(alphabet[((b & 0x0fu) << 2) | (c >> 6)]);
+        output.push_back(alphabet[c & 0x3fu]);
+    }
+    if (index < input.size()) {
+        const unsigned a =
+            static_cast<unsigned char>(input[index++]);
+        output.push_back(alphabet[a >> 2]);
+        if (index < input.size()) {
+            const unsigned b =
+                static_cast<unsigned char>(input[index]);
+            output.push_back(
+                alphabet[((a & 0x03u) << 4) | (b >> 4)]);
+            output.push_back(alphabet[(b & 0x0fu) << 2]);
+        } else {
+            output.push_back(alphabet[(a & 0x03u) << 4]);
+        }
+        output.push_back('=');
+        output.push_back('=');
+    }
+    return output;
+}
+
+int base64_value(unsigned char character) {
+    if (character >= 'A' && character <= 'Z') {
+        return character - 'A';
+    }
+    if (character >= 'a' && character <= 'z') {
+        return character - 'a' + 26;
+    }
+    if (character >= '0' && character <= '9') {
+        return character - '0' + 52;
+    }
+    if (character == '+') {
+        return 62;
+    }
+    if (character == '/') {
+        return 63;
+    }
+    return -1;
+}
+
+std::optional<std::string> base64_decode(std::string_view input) {
+    if (input.size() % 4 != 0) {
+        return std::nullopt;
+    }
+    std::string output;
+    output.reserve(input.size() / 4 * 3);
+    for (std::size_t index = 0; index < input.size(); index += 4) {
+        const bool pad_third = input[index + 2] == '=';
+        const bool pad_fourth = input[index + 3] == '=';
+        if (pad_third && !pad_fourth) {
+            return std::nullopt;
+        }
+        const int a = base64_value(
+            static_cast<unsigned char>(input[index]));
+        const int b = base64_value(
+            static_cast<unsigned char>(input[index + 1]));
+        const int c = pad_third
+                          ? 0
+                          : base64_value(
+                                static_cast<unsigned char>(
+                                    input[index + 2]));
+        const int d = pad_fourth
+                          ? 0
+                          : base64_value(
+                                static_cast<unsigned char>(
+                                    input[index + 3]));
+        if (a < 0 || b < 0 || c < 0 || d < 0) {
+            return std::nullopt;
+        }
+        output.push_back(static_cast<char>((a << 2) | (b >> 4)));
+        if (!pad_third) {
+            output.push_back(
+                static_cast<char>(((b & 0x0f) << 4) | (c >> 2)));
+        }
+        if (!pad_fourth && !pad_third) {
+            output.push_back(
+                static_cast<char>(((c & 0x03) << 6) | d));
+        }
+    }
+    return output;
+}
+
+bool valid_utf8(std::string_view text) {
+    std::size_t index = 0;
+    while (index < text.size()) {
+        const unsigned char first =
+            static_cast<unsigned char>(text[index]);
+        if (first < 0x80) {
+            ++index;
+            continue;
+        }
+        std::size_t extra = 0;
+        if ((first & 0xE0u) == 0xC0u) {
+            extra = 1;
+        } else if ((first & 0xF0u) == 0xE0u) {
+            extra = 2;
+        } else if ((first & 0xF8u) == 0xF0u) {
+            extra = 3;
+        } else {
+            return false;
+        }
+        if (index + extra >= text.size()) {
+            return false;
+        }
+        for (std::size_t offset = 1; offset <= extra; ++offset) {
+            if ((static_cast<unsigned char>(
+                     text[index + offset]) &
+                 0xC0u) != 0x80u) {
+                return false;
+            }
+        }
+        index += extra + 1;
+    }
+    return true;
+}
+
+nlohmann::json file_stat_json(
+    const libliui::native::FileStat &stat) {
+    nlohmann::json value = nlohmann::json::object();
+    const char *kind = "other";
+    if (stat.kind == LIBLIUI_UNIX_FILE_REGULAR) {
+        kind = "regular";
+    } else if (stat.kind == LIBLIUI_UNIX_FILE_DIRECTORY) {
+        kind = "directory";
+    } else if (stat.kind == LIBLIUI_UNIX_FILE_SYMLINK) {
+        kind = "symlink";
+    }
+    value["kind"] = kind;
+    value["mode"] = stat.mode;
+    value["uid"] = stat.uid;
+    value["gid"] = stat.gid;
+    value["size"] = stat.size;
+    value["mtime_ms"] = stat.mtime_ms;
+    return value;
 }
 
 bool is_ok_status(std::uint32_t status) {
@@ -208,7 +464,10 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
       approval_(std::move(approval)), event_(std::move(event)),
       shell_(std::move(shell)) {}
 
-Agent::~Agent() { cleanup_jobs(); }
+Agent::~Agent() {
+    cleanup_jobs();
+    cleanup_files();
+}
 
 void Agent::emit(AgentEventKind kind, std::string title,
                  std::string text) const {
@@ -469,6 +728,256 @@ std::string Agent::stop_shell(std::string_view arguments) {
     return std::string("cancelled: true\n") + shell_result_text(*result);
 }
 
+std::string Agent::fs_open(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_open 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("path") ||
+        !parsed["path"].is_string()) {
+        return "fs_open 需要字符串参数 path";
+    }
+    libliui::native::FileOpenOptions options;
+    const auto read_bool = [&](const char *name, bool fallback,
+                               bool &out) -> bool {
+        if (!parsed.contains(name)) {
+            out = fallback;
+            return true;
+        }
+        if (!parsed[name].is_boolean()) {
+            return false;
+        }
+        out = parsed[name].get<bool>();
+        return true;
+    };
+    if (!read_bool("read", true, options.read) ||
+        !read_bool("write", false, options.write) ||
+        !read_bool("create", false, options.create) ||
+        !read_bool("truncate", false, options.truncate)) {
+        return "fs_open 的 read/write/create/truncate 必须是布尔值";
+    }
+    if (!options.read && !options.write) {
+        return "fs_open 至少要开启 read 或 write";
+    }
+    if ((options.create || options.truncate) && !options.write) {
+        return "fs_open 的 create/truncate 需要 write=true";
+    }
+    const std::string path = parsed["path"].get<std::string>();
+    std::string action = "fs_open ";
+    action += path;
+    action += options.read ? " [read]" : "";
+    action += options.write ? " [write]" : "";
+    action += options.create ? " [create]" : "";
+    action += options.truncate ? " [truncate]" : "";
+    if (approval_ && !approval_(action)) {
+        return "用户拒绝打开该文件。";
+    }
+    if (cancelled_.load()) {
+        return "操作已取消。";
+    }
+    auto file = libliui::native::File::open(path, options);
+    if (!file) {
+        return "文件打开失败: " + file.error().message;
+    }
+    const std::string handle =
+        "file-" + std::to_string(next_file_id_++);
+    const auto info = file->stat();
+    files_.emplace(
+        handle,
+        std::make_unique<libliui::native::File>(std::move(*file)));
+    nlohmann::json result = nlohmann::json::object();
+    result["handle"] = handle;
+    result["path"] = path;
+    if (info) {
+        result["stat"] = file_stat_json(*info);
+    }
+    return result.dump();
+}
+
+std::string Agent::fs_read(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_read 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("handle") ||
+        !parsed["handle"].is_string()) {
+        return "fs_read 需要字符串参数 handle";
+    }
+    std::uint64_t offset = 0;
+    if (parsed.contains("offset")) {
+        if (!parsed["offset"].is_number_integer() ||
+            parsed["offset"].get<std::int64_t>() < 0) {
+            return "offset 必须是非负整数";
+        }
+        offset = parsed["offset"].get<std::uint64_t>();
+    }
+    std::uint32_t length = 65536;
+    if (parsed.contains("length")) {
+        if (!parsed["length"].is_number_integer()) {
+            return "length 必须是整数";
+        }
+        const auto value = parsed["length"].get<std::int64_t>();
+        if (value < 0 || value > 1048576) {
+            return "length 必须在 0..1048576 之间";
+        }
+        length = static_cast<std::uint32_t>(value);
+    }
+    const std::string handle = parsed["handle"].get<std::string>();
+    const auto found = files_.find(handle);
+    if (found == files_.end()) {
+        return "未知文件句柄: " + handle;
+    }
+    const auto read = found->second->read(offset, length);
+    if (!read) {
+        return "文件读取失败: " + read.error().message;
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["handle"] = handle;
+    result["offset"] = offset;
+    result["bytes"] = read->data.size();
+    result["eof"] = read->eof;
+    if (valid_utf8(read->data)) {
+        result["encoding"] = "utf8";
+        result["data"] = read->data;
+    } else {
+        result["encoding"] = "base64";
+        result["data_base64"] = base64_encode(read->data);
+    }
+    return result.dump();
+}
+
+std::string Agent::fs_write(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_write 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("handle") ||
+        !parsed["handle"].is_string()) {
+        return "fs_write 需要字符串参数 handle";
+    }
+    std::uint64_t offset = 0;
+    if (parsed.contains("offset")) {
+        if (!parsed["offset"].is_number_integer() ||
+            parsed["offset"].get<std::int64_t>() < 0) {
+            return "offset 必须是非负整数";
+        }
+        offset = parsed["offset"].get<std::uint64_t>();
+    }
+    std::optional<std::string> bytes;
+    if (parsed.contains("data_base64")) {
+        if (!parsed["data_base64"].is_string()) {
+            return "data_base64 必须是字符串";
+        }
+        bytes = base64_decode(parsed["data_base64"].get<std::string>());
+        if (!bytes) {
+            return "data_base64 不是合法 base64";
+        }
+    } else if (parsed.contains("data") && parsed["data"].is_string()) {
+        bytes = parsed["data"].get<std::string>();
+    } else {
+        return "fs_write 需要 data 或 data_base64";
+    }
+    const std::string handle = parsed["handle"].get<std::string>();
+    const auto found = files_.find(handle);
+    if (found == files_.end()) {
+        return "未知文件句柄: " + handle;
+    }
+    const auto view = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t *>(bytes->data()),
+        bytes->size());
+    const auto written = found->second->write(offset, view);
+    if (!written) {
+        return "文件写入失败: " + written.error().message;
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["handle"] = handle;
+    result["offset"] = offset;
+    result["written"] = *written;
+    return result.dump();
+}
+
+std::string Agent::fs_truncate(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_truncate 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("handle") ||
+        !parsed["handle"].is_string() ||
+        !parsed.contains("length") ||
+        !parsed["length"].is_number_integer() ||
+        parsed["length"].get<std::int64_t>() < 0) {
+        return "fs_truncate 需要 handle 和非负整数 length";
+    }
+    const std::string handle = parsed["handle"].get<std::string>();
+    const auto found = files_.find(handle);
+    if (found == files_.end()) {
+        return "未知文件句柄: " + handle;
+    }
+    const auto truncated = found->second->truncate(
+        parsed["length"].get<std::uint64_t>());
+    if (!truncated) {
+        return "文件截断失败: " + truncated.error().message;
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["handle"] = handle;
+    result["length"] = parsed["length"];
+    return result.dump();
+}
+
+std::string Agent::fs_stat(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_stat 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("handle") ||
+        !parsed["handle"].is_string()) {
+        return "fs_stat 需要字符串参数 handle";
+    }
+    const std::string handle = parsed["handle"].get<std::string>();
+    const auto found = files_.find(handle);
+    if (found == files_.end()) {
+        return "未知文件句柄: " + handle;
+    }
+    const auto info = found->second->stat();
+    if (!info) {
+        return "文件状态读取失败: " + info.error().message;
+    }
+    nlohmann::json result = file_stat_json(*info);
+    result["handle"] = handle;
+    return result.dump();
+}
+
+std::string Agent::fs_close(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 fs_close 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("handle") ||
+        !parsed["handle"].is_string()) {
+        return "fs_close 需要字符串参数 handle";
+    }
+    const std::string handle = parsed["handle"].get<std::string>();
+    const std::size_t removed = files_.erase(handle);
+    if (removed == 0) {
+        return "未知文件句柄: " + handle;
+    }
+    return "closed: " + handle;
+}
+
+void Agent::cleanup_files() { files_.clear(); }
+
 std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments) {
     if (name == "shell") {
@@ -480,6 +989,24 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "shell_stop") {
         return stop_shell(arguments);
     }
+    if (name == "fs_open") {
+        return fs_open(arguments);
+    }
+    if (name == "fs_read") {
+        return fs_read(arguments);
+    }
+    if (name == "fs_write") {
+        return fs_write(arguments);
+    }
+    if (name == "fs_truncate") {
+        return fs_truncate(arguments);
+    }
+    if (name == "fs_stat") {
+        return fs_stat(arguments);
+    }
+    if (name == "fs_close") {
+        return fs_close(arguments);
+    }
     return "不支持的工具: " +
            (name.empty() ? std::string{"<empty>"} : std::string(name));
 }
@@ -487,6 +1014,7 @@ std::string Agent::run_tool(std::string_view name,
 bool Agent::run_turn(std::string_view wish) {
     const bool result = run_turn_impl(wish);
     cleanup_jobs();
+    cleanup_files();
     return result;
 }
 

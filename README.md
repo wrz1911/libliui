@@ -93,7 +93,7 @@ libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 
 
 - 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
 - `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已使用。
-- `libliui_unix` 是可选的系统能力模块，首版提供原生 UNIX 环境探测、工具能力清单、shell 执行与逐段输出；它不进入 `libliui_core` / `libliui_ui`。
+- `libliui_unix` 是可选的系统能力模块，首版提供原生 UNIX 环境探测、工具能力清单、shell 作业流与原生文件句柄；它不进入 `libliui_core` / `libliui_ui`。
 - `libliui-unixd` 是可选本地 UDS 能力服务，使用 `SO_PEERCRED` 认证，支持环境、shell 与流式输出；景可用 `--unix-socket` 切换到服务端能力，远程通过 SSH/PAM 转发同一个 socket。它不承担 Agent/UI 语义。
 - UI 与 Canvas 通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。
 - Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。

@@ -6,7 +6,9 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 
+#include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
 
 namespace {
@@ -93,6 +95,58 @@ int main() {
             check(result->stderr_text.empty(), "shell hello stderr");
             check(!result->timed_out, "shell hello not timed out");
         }
+    }
+    {
+        const std::filesystem::path path =
+            std::filesystem::temp_directory_path() /
+            ("libliui-unix-file-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code error;
+        std::filesystem::remove(path, error);
+        FileOpenOptions options;
+        options.read = true;
+        options.write = true;
+        options.create = true;
+        options.truncate = true;
+        auto file = File::open(path.string(), options);
+        check(file.has_value(), "native file open");
+        if (file) {
+            const std::string payload("abc\0def", 7);
+            const std::span<const std::uint8_t> bytes(
+                reinterpret_cast<const std::uint8_t *>(
+                    payload.data()),
+                payload.size());
+            const auto written = file->write(0, bytes);
+            check(written && *written == payload.size(),
+                  "native file pwrite");
+            const auto read = file->read(0, 16);
+            check(read && read->data == payload,
+                  "native file pread");
+            const auto info = file->stat();
+            check(info && info->kind == LIBLIUI_UNIX_FILE_REGULAR &&
+                      info->size == payload.size(),
+                  "native file fstat");
+            const std::string replacement = "XY";
+            check(file->write(2,
+                              std::span<const std::uint8_t>(
+                                  reinterpret_cast<const std::uint8_t *>(
+                                      replacement.data()),
+                                  replacement.size()))
+                      .has_value(),
+                  "native file offset write");
+            const auto modified = file->read(0, 16);
+            check(modified && modified->data == "abXYdef",
+                  "native file preserves untouched bytes");
+            const auto truncated = file->truncate(4);
+            check(truncated.has_value(), "native file ftruncate");
+            const auto after = file->stat();
+            check(after && after->size == 4,
+                  "native file truncate size");
+            const auto tail = file->read(0, 16);
+            check(tail && tail->data == "abXY" && tail->eof,
+                  "native file read after truncate");
+        }
+        std::filesystem::remove(path, error);
     }
     {
         std::string streamed_stdout;

@@ -16,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
 
 namespace jing {
@@ -108,10 +109,17 @@ private:
     [[nodiscard]] std::string run_shell(std::string_view arguments);
     [[nodiscard]] std::string poll_shell(std::string_view arguments);
     [[nodiscard]] std::string stop_shell(std::string_view arguments);
+    [[nodiscard]] std::string fs_open(std::string_view arguments);
+    [[nodiscard]] std::string fs_read(std::string_view arguments);
+    [[nodiscard]] std::string fs_write(std::string_view arguments);
+    [[nodiscard]] std::string fs_truncate(std::string_view arguments);
+    [[nodiscard]] std::string fs_stat(std::string_view arguments);
+    [[nodiscard]] std::string fs_close(std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>
     find_job(std::string_view id);
     [[nodiscard]] std::vector<std::string> running_job_ids();
     void cleanup_jobs();
+    void cleanup_files();
 
     AgentSettings settings_;
     ModelFn model_;
@@ -124,6 +132,9 @@ private:
     std::mutex jobs_mutex_;
     std::map<std::string, std::shared_ptr<ShellJob>> jobs_;
     std::uint64_t next_job_id_ = 1;
+    std::map<std::string, std::unique_ptr<libliui::native::File>>
+        files_;
+    std::uint64_t next_file_id_ = 1;
 };
 
 } // namespace jing

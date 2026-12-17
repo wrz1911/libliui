@@ -1,0 +1,75 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "libliui/core/error.h"
+#include "libliui/unix/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Native file handles. The C ABI talks directly to openat/pread/pwrite/
+ * ftruncate/fstat; there is no whole-file bridge or content cache. On
+ * failure errno carries the system error when one is available.
+ */
+typedef struct libliui_unix_file libliui_unix_file;
+
+typedef enum libliui_unix_file_open_flags {
+    LIBLIUI_UNIX_FILE_READ = 1u << 0,
+    LIBLIUI_UNIX_FILE_WRITE = 1u << 1,
+    LIBLIUI_UNIX_FILE_CREATE = 1u << 2,
+    LIBLIUI_UNIX_FILE_TRUNCATE = 1u << 3
+} libliui_unix_file_open_flags;
+
+typedef enum libliui_unix_file_kind {
+    LIBLIUI_UNIX_FILE_REGULAR = 0,
+    LIBLIUI_UNIX_FILE_DIRECTORY = 1,
+    LIBLIUI_UNIX_FILE_SYMLINK = 2,
+    LIBLIUI_UNIX_FILE_OTHER = 3
+} libliui_unix_file_kind;
+
+typedef struct libliui_unix_file_stat {
+    uint32_t struct_size;
+    uint32_t kind;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint64_t size;
+    int64_t mtime_ms;
+} libliui_unix_file_stat;
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_open(const char *path, uint32_t path_length,
+                       uint32_t flags, libliui_unix_file **out_file);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_close(libliui_unix_file *file);
+
+/*
+ * pread/pwrite use explicit byte offsets so one handle can serve sequential
+ * and random access. read sets *out_eof when the returned range reaches the
+ * current end of the file (or the handle is at EOF). capacity is in bytes.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_read(libliui_unix_file *file, uint64_t offset,
+                       uint8_t *out_data, uint32_t capacity,
+                       uint32_t *out_length, bool *out_eof);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_write(libliui_unix_file *file, uint64_t offset,
+                        const uint8_t *data, uint32_t length,
+                        uint32_t *out_written);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_truncate(libliui_unix_file *file, uint64_t length);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_file_get_stat(libliui_unix_file *file,
+                           libliui_unix_file_stat *out_stat);
+
+#ifdef __cplusplus
+}
+#endif

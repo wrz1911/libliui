@@ -242,6 +242,11 @@ std::string build_system_prompt(const std::string &environment) {
         "和 job_id，必须使用 shell_poll 继续查看新输出，直到 finished，或者在"
         "输出已经显示命令偏离愿望时使用 shell_stop 立即停止；不要把运行中的"
         "任务留在后台直接结束。\n\n"
+        "文件操作直接使用原生文件描述符工具：fs_open 取得 handle 并在打开时"
+        "请求一次用户审批，fs_read/fs_write 用显式字节偏移读写，fs_truncate "
+        "调整长度，fs_stat 查看 fstat，结束时 fs_close。不要依赖整文件读写的"
+        "传统工具，也不要为了看一眼文件就启动 shell 命令；大文件按范围读取。"
+        "文件句柄在本轮结束时自动关闭。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
@@ -360,6 +365,28 @@ std::string ellipsize_utf8(std::string_view text,
         }
     }
     return std::string(text);
+}
+
+std::string file_tool_label(std::string_view name) {
+    if (name == "fs_open") {
+        return "文件 · 打开";
+    }
+    if (name == "fs_read") {
+        return "文件 · 读取";
+    }
+    if (name == "fs_write") {
+        return "文件 · 写入";
+    }
+    if (name == "fs_truncate") {
+        return "文件 · 截断";
+    }
+    if (name == "fs_stat") {
+        return "文件 · 状态";
+    }
+    if (name == "fs_close") {
+        return "文件 · 关闭";
+    }
+    return {};
 }
 
 void draw_entries_view(libliui::ui::Canvas &canvas,
@@ -1085,7 +1112,7 @@ public:
                                    ThemeColor::text);
             (void)canvas.draw_text(
                 dialog.x + 24.0f, dialog.y + 74.0f,
-                "景想要在当前机器上执行下面的 shell 命令：",
+                "景想要在当前机器上执行下面的系统操作：",
                 TextRole::body, ThemeColor::text_dim);
             DocumentBuilder command_builder;
             command_builder.add(*approval_command_, TextRole::body,
@@ -1402,7 +1429,7 @@ private:
         approval_node.parent = "jing.window";
         approval_node.role = "dialog";
         approval_node.name = "工具审批";
-        approval_node.description = "当前等待确认的 shell 命令";
+        approval_node.description = "当前等待确认的系统操作";
         approval_node.value =
             approval_command_ ? approval_command_->c_str() : "";
         approval_node.bounds[0] = approval_panel_rect().x;
@@ -1487,6 +1514,11 @@ private:
                 {
                     std::string display = event.text;
                     std::string call_title = event.title + " · 命令";
+                    const std::string file_label =
+                        file_tool_label(event.title);
+                    if (!file_label.empty()) {
+                        call_title = file_label;
+                    }
                     try {
                         const nlohmann::json arguments =
                             nlohmann::json::parse(event.text);
@@ -1507,6 +1539,18 @@ private:
                             arguments["command"].is_string()) {
                             display =
                                 arguments["command"].get<std::string>();
+                        } else if (!file_label.empty() &&
+                                   arguments.is_object()) {
+                            if (arguments.contains("path") &&
+                                arguments["path"].is_string()) {
+                                display = arguments["path"]
+                                              .get<std::string>();
+                            } else if (arguments.contains("handle") &&
+                                       arguments["handle"].is_string()) {
+                                display = "handle: " +
+                                          arguments["handle"]
+                                              .get<std::string>();
+                            }
                         }
                     } catch (...) {
                     }
@@ -1534,6 +1578,9 @@ private:
                         result_title = "shell · 监控结果";
                     } else if (event.title == "shell_stop") {
                         result_title = "shell · 停止结果";
+                    } else if (!file_tool_label(event.title).empty()) {
+                        result_title =
+                            file_tool_label(event.title) + "结果";
                     }
                     append_entry(Entry::Channel::system,
                                  Entry::Kind::tool,

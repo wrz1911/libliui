@@ -929,7 +929,8 @@ endif()
 if(LIBLIUI_BUILD_UNIX)
     add_library(libliui_unix SHARED
         src/unix/unix.cpp
-        src/unix/client.cpp)
+        src/unix/client.cpp
+        src/unix/file.cpp)
     add_library(libliui::unix ALIAS libliui_unix)
     set_target_properties(libliui_unix PROPERTIES
         CXX_VISIBILITY_PRESET hidden

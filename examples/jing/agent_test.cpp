@@ -3,8 +3,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -154,6 +158,92 @@ int main() {
     check(saw_tool_output, "agent emitted live tool output");
     check(saw_assistant, "agent emitted assistant text");
     check(saw_finished, "agent emitted turn completion");
+
+    {
+        const std::filesystem::path path =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-file-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code file_error;
+        std::filesystem::remove(path, file_error);
+        int file_calls = 0;
+        std::vector<std::string> file_approvals;
+        auto file_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++file_calls;
+            const std::string observation = tool_content(request);
+            if (file_calls == 1) {
+                nlohmann::json arguments;
+                arguments["path"] = path.string();
+                arguments["read"] = true;
+                arguments["write"] = true;
+                arguments["create"] = true;
+                return assistant_tool_response("call-open", "fs_open",
+                                               arguments);
+            }
+            if (file_calls == 2) {
+                check(observation.find("\"handle\":\"file-1\"") !=
+                          std::string::npos,
+                      "fs_open returned a native file handle");
+                nlohmann::json arguments;
+                arguments["handle"] = "file-1";
+                arguments["offset"] = 0;
+                arguments["data"] = "native-file";
+                return assistant_tool_response("call-write", "fs_write",
+                                               arguments);
+            }
+            if (file_calls == 3) {
+                check(observation.find("\"written\":11") !=
+                          std::string::npos,
+                      "fs_write reported bytes written");
+                nlohmann::json arguments;
+                arguments["handle"] = "file-1";
+                arguments["offset"] = 0;
+                arguments["length"] = 64;
+                return assistant_tool_response("call-read", "fs_read",
+                                               arguments);
+            }
+            if (file_calls == 4) {
+                check(observation.find("native-file") !=
+                          std::string::npos,
+                      "fs_read returned file content");
+                nlohmann::json arguments;
+                arguments["handle"] = "file-1";
+                return assistant_tool_response("call-stat", "fs_stat",
+                                               arguments);
+            }
+            if (file_calls == 5) {
+                check(observation.find("\"size\":11") !=
+                          std::string::npos,
+                      "fs_stat returned file size");
+                nlohmann::json arguments;
+                arguments["handle"] = "file-1";
+                return assistant_tool_response("call-close", "fs_close",
+                                               arguments);
+            }
+            return assistant_text_response("文件已处理。");
+        };
+        jing::Agent file_agent(
+            settings, file_model,
+            [&](std::string_view action) {
+                file_approvals.emplace_back(action);
+                return true;
+            },
+            [](const jing::AgentEvent &) {});
+        check(file_agent.run_turn("用原生句柄写文件"),
+              "file tool turn completes");
+        check(file_calls == 6, "file tools completed their sequence");
+        check(file_approvals.size() == 1 &&
+                  file_approvals.front().find(path.string()) !=
+                      std::string::npos,
+              "file open was approved by path");
+        std::ifstream file(path);
+        std::string content((std::istreambuf_iterator<char>(file)),
+                            std::istreambuf_iterator<char>());
+        check(content == "native-file",
+              "native file tool wrote the requested bytes");
+        std::filesystem::remove(path, file_error);
+    }
 
     {
         jing::AgentSettings job_settings = settings;
