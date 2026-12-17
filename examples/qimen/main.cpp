@@ -31,6 +31,7 @@
 #include "libliui/ui/scroll_area.hpp"
 #include "libliui/ui/select.hpp"
 #include "libliui/ui/splitter.hpp"
+#include "libliui/ui/slider.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 
@@ -74,6 +75,7 @@ constexpr Rect load_button{762.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
 constexpr Rect history_button{944.0f, 90.0f, 72.0f, 32.0f};
 constexpr Rect note_button{1024.0f, 90.0f, 72.0f, 32.0f};
+constexpr Rect shadow_toggle_button{500.0f, 64.0f, 80.0f, 24.0f};
 constexpr Rect time_picker_default_rect{720.0f, 24.0f, 372.0f, 40.0f};
 constexpr Rect archive_save_button{500.0f, 24.0f, 80.0f, 32.0f};
 constexpr Rect archive_load_button{588.0f, 24.0f, 80.0f, 32.0f};
@@ -275,6 +277,13 @@ struct AppState {
     float chuanren_scroll = 0.0f;
     bool show_help = false;
     bool text_shadow = false;
+    float shadow_density = 0.55f;
+    float shadow_offset_x = 0.0f;
+    float shadow_offset_y = 2.0f;
+    float shadow_blur = 4.0f;
+    int shadow_drag = -1;
+    int shadow_hover = -1;
+    bool shadow_toggle_hover = false;
     bool pan_menu_open = false;
     int pan_menu_index = 0;
     int time_menu_field = -1;
@@ -738,6 +747,74 @@ struct AppState {
     bool show_history = false;
 };
 
+constexpr int shadow_slider_count = 4;
+constexpr float shadow_panel_width = 340.0f;
+constexpr float shadow_panel_height = 204.0f;
+
+Rect shadow_panel_rect() {
+    return Rect{window_width - 28.0f - shadow_panel_width, 136.0f,
+                shadow_panel_width, shadow_panel_height};
+}
+
+Rect shadow_slider_rect(int index) {
+    const Rect panel = shadow_panel_rect();
+    return Rect{panel.x + 122.0f, panel.y + 44.0f + index * 38.0f,
+                panel.width - 138.0f, 28.0f};
+}
+
+int shadow_slider_at(const AppState &state, float x, float y) {
+    if (!state.text_shadow || !contains(shadow_panel_rect(), x, y)) {
+        return -1;
+    }
+    for (int i = 0; i < shadow_slider_count; ++i) {
+        if (contains(shadow_slider_rect(i), x, y)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+float shadow_slider_value(const AppState &state, int index) {
+    switch (index) {
+    case 0:
+        return state.shadow_density;
+    case 1:
+        return (state.shadow_offset_x + 8.0f) / 16.0f;
+    case 2:
+        return (state.shadow_offset_y + 8.0f) / 16.0f;
+    case 3:
+        return state.shadow_blur / 12.0f;
+    default:
+        return 0.0f;
+    }
+}
+
+void set_shadow_slider(AppState &state, int index, float value) {
+    const float t = std::clamp(value, 0.0f, 1.0f);
+    switch (index) {
+    case 0:
+        state.shadow_density = t;
+        break;
+    case 1:
+        state.shadow_offset_x = -8.0f + t * 16.0f;
+        break;
+    case 2:
+        state.shadow_offset_y = -8.0f + t * 16.0f;
+        break;
+    case 3:
+        state.shadow_blur = t * 12.0f;
+        break;
+    default:
+        break;
+    }
+}
+
+void drag_shadow_slider(AppState &state, int index, float x) {
+    const Rect slider = shadow_slider_rect(index);
+    set_shadow_slider(state, index,
+                      (x - slider.x) / std::max(1.0f, slider.width));
+}
+
 std::vector<std::size_t> history_order(const AppState &state) {
     std::vector<std::size_t> order;
     order.reserve(state.history.size());
@@ -1068,6 +1145,7 @@ void update_cursor(AppState &state,
     libliui::core::Cursor desired = libliui::core::Cursor::arrow;
     if (contains(archive_save_button, event.x, event.y) ||
         contains(archive_load_button, event.x, event.y) ||
+        contains(shadow_toggle_button, event.x, event.y) ||
         (state.chart &&
          state.chart->pan_type == qimen::PanType::MingLi &&
          contains(mingli_dayun_button, event.x, event.y)) ||
@@ -1083,6 +1161,14 @@ void update_cursor(AppState &state,
                 break;
             }
         }
+    }
+    if (state.text_shadow &&
+        contains(shadow_panel_rect(), event.x, event.y)) {
+        desired = state.shadow_drag >= 0
+                      ? libliui::core::Cursor::grabbing
+                      : (shadow_slider_at(state, event.x, event.y) >= 0
+                             ? libliui::core::Cursor::pointer
+                             : libliui::core::Cursor::arrow);
     }
     const Rect main = main_rect(window_width, window_height);
     const auto geometry =
@@ -1633,7 +1719,7 @@ DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
 
 void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
                 const qimen::ChartData &chart, int selected_palace,
-                int hovered_palace, bool text_shadow,
+                int hovered_palace, const AppState &state,
                 const Theme &theme, float selection_pulse) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
@@ -1646,12 +1732,13 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
             return;
         }
         libliui::core::TextStyle styled = *style;
-        if (text_shadow) {
+        if (state.text_shadow) {
             styled.shadow = libliui::core::Shadow{
-                .color = libliui::core::Color{0.0f, 0.0f, 0.0f, 0.55f},
-                .offset_x = 0.0f,
-                .offset_y = 2.0f,
-                .blur = 4.0f};
+                .color = libliui::core::Color{0.0f, 0.0f, 0.0f,
+                                              state.shadow_density},
+                .offset_x = state.shadow_offset_x,
+                .offset_y = state.shadow_offset_y,
+                .blur = state.shadow_blur};
         }
         (void)canvas.base().draw_text(x, baseline, text, styled);
     };
@@ -3208,6 +3295,8 @@ void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
                   TextRole::body, ThemeColor::text)});
     add({text_run("历史：右键收藏 · 滚轮翻页 · 删除 · 排序",
                   TextRole::body, ThemeColor::text)});
+    add({text_run("字影：顶部“字影”按钮开启，拖动面板滑块调节浓度/位置/扩散",
+                  TextRole::body, ThemeColor::text)});
     add({text_run("F1 切换本帮助 · 方向键在焦点区域导航",
                   TextRole::body, ThemeColor::text_dim)});
     DocumentDesc desc;
@@ -3518,6 +3607,47 @@ void draw_time_menu(libliui::ui::Canvas &canvas, const AppState &state) {
     }
 }
 
+void draw_shadow_controls(libliui::ui::Canvas &canvas,
+                          const AppState &state) {
+    if (!state.text_shadow) {
+        return;
+    }
+    const Rect panel = shadow_panel_rect();
+    (void)canvas.fill(panel, 10.0f, ThemeColor::elevated);
+    (void)canvas.stroke(panel, 10.0f, 1.0f, ThemeColor::border);
+    (void)canvas.draw_text(panel.x + 16.0f, panel.y + 28.0f,
+                           "字影调节", TextRole::heading,
+                           ThemeColor::accent);
+    static constexpr std::array<std::string_view, shadow_slider_count>
+        labels{"浓度", "阴影 X", "阴影 Y", "扩散"};
+    const float values[shadow_slider_count]{
+        state.shadow_density, state.shadow_offset_x,
+        state.shadow_offset_y, state.shadow_blur};
+    const char *formats[shadow_slider_count]{"%.2f", "%.1f", "%.1f",
+                                             "%.1f"};
+    for (int i = 0; i < shadow_slider_count; ++i) {
+        const Rect row = shadow_slider_rect(i);
+        char value[32]{};
+        std::snprintf(value, sizeof(value), formats[i], values[i]);
+        const std::string label =
+            std::string(labels[static_cast<std::size_t>(i)]) + " " +
+            value;
+        (void)canvas.draw_text(panel.x + 16.0f, row.y + 19.0f,
+                               label, TextRole::body, ThemeColor::text);
+        libliui::ui::SliderDesc slider;
+        slider.value = shadow_slider_value(state, i);
+        slider.width = row.width;
+        slider.height = row.height;
+        slider.accent = true;
+        if (state.shadow_drag == i) {
+            slider.state = libliui::ui::SliderState::pressed;
+        } else if (state.shadow_hover == i) {
+            slider.state = libliui::ui::SliderState::hovered;
+        }
+        (void)libliui::ui::draw_slider(canvas, row, slider);
+    }
+}
+
 void draw(Canvas &base, const Theme &theme, const AppState &state) {
     const auto size = base.size();
     if (!size) {
@@ -3549,6 +3679,17 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     };
     header_button(archive_save_button, "存盘");
     header_button(archive_load_button, "读盘");
+    libliui::ui::ButtonDesc shadow_button;
+    shadow_button.label = "字影";
+    shadow_button.kind = state.text_shadow
+                             ? libliui::ui::ButtonKind::primary
+                             : libliui::ui::ButtonKind::secondary;
+    if (state.shadow_toggle_hover) {
+        shadow_button.state = libliui::ui::ButtonState::hovered;
+    }
+    shadow_button.height = shadow_toggle_button.height;
+    (void)libliui::ui::draw_button(canvas, shadow_toggle_button,
+                                   shadow_button);
     if (state.chart &&
         state.chart->pan_type == qimen::PanType::MingLi) {
         header_button(mingli_dayun_button,
@@ -3613,7 +3754,7 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     if (geometry) {
         draw_board(canvas, geometry->first, *state.chart,
                    state.selected_palace, state.hovered_palace,
-                   state.text_shadow, theme, selection_pulse);
+                   state, theme, selection_pulse);
         if (state.show_help) {
             draw_help(canvas, geometry->second, state);
         } else if (state.name_editing) {
@@ -3644,12 +3785,75 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     (void)libliui::ui::draw_splitter(canvas, main, splitter);
     draw_pan_menu(canvas, state);
     draw_time_menu(canvas, state);
+    draw_shadow_controls(canvas, state);
 }
 
 void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
     update_cursor(state, window, event);
+    state.shadow_toggle_hover =
+        contains(shadow_toggle_button, event.x, event.y);
+    if (state.shadow_drag >= 0) {
+        if (event.type == PointerEventType::move) {
+            drag_shadow_slider(state, state.shadow_drag, event.x);
+            if (window) {
+                (void)window->request_frame();
+            }
+            return;
+        }
+        if (event.type == PointerEventType::release) {
+            state.shadow_drag = -1;
+            if (window) {
+                (void)window->request_frame();
+            }
+            return;
+        }
+    }
+    if (event.type == PointerEventType::press &&
+        event.button == PointerButton::left &&
+        contains(shadow_toggle_button, event.x, event.y)) {
+        state.text_shadow = !state.text_shadow;
+        state.pan_menu_open = false;
+        state.time_menu_field = -1;
+        state.shadow_drag = -1;
+        state.shadow_hover = -1;
+        if (window) {
+            (void)window->request_frame();
+        }
+        return;
+    }
+    if (state.text_shadow) {
+        if (event.type == PointerEventType::move) {
+            state.shadow_hover =
+                shadow_slider_at(state, event.x, event.y);
+            if (contains(shadow_panel_rect(), event.x, event.y)) {
+                if (window) {
+                    (void)window->request_frame();
+                }
+                return;
+            }
+        }
+        if (event.type == PointerEventType::press &&
+            event.button == PointerButton::left) {
+            const int index =
+                shadow_slider_at(state, event.x, event.y);
+            if (index >= 0) {
+                state.shadow_drag = index;
+                drag_shadow_slider(state, index, event.x);
+                if (window) {
+                    (void)window->request_frame();
+                }
+                return;
+            }
+            if (contains(shadow_panel_rect(), event.x, event.y)) {
+                if (window) {
+                    (void)window->request_frame();
+                }
+                return;
+            }
+        }
+    }
     if (state.time_menu_field >= 0) {
         const auto panel = time_menu_panel(state);
         if (panel && event.wheel &&

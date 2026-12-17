@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：Demo 字影拖动控件：顶部“字影”按钮开关阴影，浮动面板复用
+  公开 Slider 绘制；拖动浓度/阴影 X/Y/扩散并实时改变九宫字形阴影；
+  仅 App 层，无 ABI 变化；实际窗口截图。
 - 2026-12-17：共享原生阴影能力：新增 `libliui_shadow`、
   `libliui_core_canvas_draw_text_shadow`、`libliui_core_canvas_draw_texture_shadow`；
   renderer 新增 mask_shadow primitive，文字 glyph 与纹理共用；保持
