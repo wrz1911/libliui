@@ -67,6 +67,8 @@
     watch 建立前内部可能已有文件，必须立即扫描；事件队列会溢出，看到
     `overflow: true` 要重新扫描。参考 man7/inotify(7)
     (https://kernel.googlesource.com/pub/scm/docs/man-pages/man-pages/+/refs/tags/man-pages-6.7/man7/inotify.7)。
+  - 每轮 Agent 结束调用 `SessionStore::automatic_snapshot(7)`：只有状态目录
+    是 btrfs 子卷才创建只读快照并保留 7 个；普通文件系统是空操作。
   计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。

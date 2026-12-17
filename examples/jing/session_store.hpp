@@ -126,6 +126,9 @@ public:
     bool checkpoint();
     [[nodiscard]] std::expected<void, std::string>
     snapshot(const std::filesystem::path &destination);
+    [[nodiscard]] std::expected<std::optional<std::filesystem::path>,
+                                std::string>
+    automatic_snapshot(std::size_t keep = 7);
 
     [[nodiscard]] std::vector<SessionSearchHit>
     search(std::string_view query,

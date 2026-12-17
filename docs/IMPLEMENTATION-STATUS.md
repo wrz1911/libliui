@@ -401,6 +401,9 @@
 - 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
   inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
   `jing.agent`；
+- 自动快照：每轮 Agent 完成后根据 `detect_storage_capabilities` 结果调用
+  `SessionStore::automatic_snapshot(7)`；仅 btrfs 子卷生效，保留最近 7 个
+  只读快照，其他文件系统为空操作；
 - 景的会话存储：SQLite WAL 事件表、FTS5 trigram 中文检索、检索范围过滤、
   Agent 历史恢复、旧 JSONL 一次性迁移，以及文件系统能力探测/btrfs 子卷
   快照接口；超过 16 KiB 的事件正文自动转为 `artifact_id + preview`；

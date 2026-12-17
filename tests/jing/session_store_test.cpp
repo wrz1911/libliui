@@ -177,7 +177,9 @@ int main() {
         if (opened) {
             jing::SessionStore store = std::move(*opened);
             check(store.create_new(), "create artifact session");
-            const std::string large(40000, 'x');
+            const std::string large =
+                "intro " + std::string(40000, 'x') +
+                " unique-tail-token";
             check(store.append(jing::Entry::Channel::system,
                                jing::Entry::Kind::tool, "large output",
                                large),
@@ -191,6 +193,8 @@ int main() {
                     store.entries().back().artifact_id, 0, 100000);
                 check(bytes && *bytes == large,
                       "artifact range read returns full bytes");
+                check(!store.search("unique-tail-token").empty(),
+                      "large artifact full text enters FTS");
                 const auto artifact_json = jing::artifact_read_json(
                     store, store.entries().back().artifact_id, 0,
                     100000);

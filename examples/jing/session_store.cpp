@@ -731,6 +731,7 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     if (had_title && kind == Entry::Kind::user && !entry.text.empty()) {
         current_title_ = session_title_from(entry.text);
     }
+    const std::string search_text = entry.text;
     if (entry.text.size() > inline_text_limit) {
         auto artifact = put_artifact(entry.text);
         if (!artifact) {
@@ -771,7 +772,7 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         }
         fts.bind_int64(1, row_id);
         fts.bind_text(2, entry.title);
-        fts.bind_text(3, entry.text);
+        fts.bind_text(3, search_text);
         if (!fts.step_done()) {
             return false;
         }
@@ -845,6 +846,59 @@ SessionStore::snapshot(const std::filesystem::path &destination) {
         return std::unexpected("SQLite WAL checkpoint 失败");
     }
     return create_storage_snapshot(root_, destination);
+}
+
+std::expected<std::optional<std::filesystem::path>, std::string>
+SessionStore::automatic_snapshot(std::size_t keep) {
+    auto capabilities = detect_storage_capabilities(root_);
+    if (!capabilities) {
+        return std::unexpected(capabilities.error());
+    }
+    if (!capabilities->snapshot_supported) {
+        return std::optional<std::filesystem::path>{};
+    }
+    if (!checkpoint()) {
+        return std::unexpected("SQLite WAL checkpoint 失败");
+    }
+    const std::filesystem::path snapshots_dir =
+        root_.parent_path() /
+        (root_.filename().string() + ".snapshots");
+    std::error_code error;
+    std::filesystem::create_directories(snapshots_dir, error);
+    if (error) {
+        return std::unexpected("不能创建快照目录: " + error.message());
+    }
+    const std::string base =
+        "snapshot-" + std::to_string(now_ms());
+    std::filesystem::path destination = snapshots_dir / base;
+    for (std::size_t suffix = 1;
+         std::filesystem::exists(destination, error); ++suffix) {
+        destination =
+            snapshots_dir / (base + "-" + std::to_string(suffix));
+    }
+    auto created = create_storage_snapshot(root_, destination);
+    if (!created) {
+        return std::unexpected(created.error());
+    }
+    if (keep > 0) {
+        std::vector<std::filesystem::path> snapshots;
+        for (const auto &entry :
+             std::filesystem::directory_iterator(snapshots_dir, error)) {
+            if (error || !entry.is_directory(error)) {
+                continue;
+            }
+            if (entry.path().filename().string().starts_with(
+                    "snapshot-")) {
+                snapshots.push_back(entry.path());
+            }
+        }
+        std::sort(snapshots.begin(), snapshots.end());
+        while (snapshots.size() > keep) {
+            (void)delete_storage_snapshot(snapshots.front());
+            snapshots.erase(snapshots.begin());
+        }
+    }
+    return destination;
 }
 
 std::vector<SessionSearchHit>

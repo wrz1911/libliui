@@ -225,4 +225,14 @@ copy_file_reflink(const std::filesystem::path &source,
     return false;
 }
 
+std::expected<void, std::string>
+delete_storage_snapshot(const std::filesystem::path &snapshot) {
+    if (run_quiet("btrfs",
+                  {"btrfs", "subvolume", "delete",
+                   snapshot.string()}) != 0) {
+        return std::unexpected("btrfs 快照删除失败");
+    }
+    return {};
+}
+
 } // namespace jing

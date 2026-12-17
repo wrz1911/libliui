@@ -304,6 +304,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
 - 超过 16 KiB 的事件正文自动存入 `blobs/<id>`，事件只保存
   `artifact_id + 预览`；`SessionStore::read_artifact()` 可按范围读回原文；
+  FTS5 索引保存完整正文，因此检索和 snippet 不只覆盖预览；
 - Agent 设置 `context_char_budget`（默认 240000）限制模型请求上下文；
   超限时保留最近消息和完整工具调用对，并附加“较早消息已省略”的系统提示；
   完整历史仍在 SQLite/artifact 中；
@@ -314,6 +315,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 旧 `sessions/<id>.jsonl` 在数据库为空时自动迁移，原文件只读保留；
 - `SessionStore::checkpoint()` 可显式截断 WAL，供快照前使用；
   `SessionStore::snapshot()` 只有在状态目录是 btrfs 子卷时才会创建只读快照。
+- 每轮 Agent 完成后，景会调用 `automatic_snapshot(7)`：如果状态目录是
+  btrfs 子卷，就在同级 `<state>.snapshots/` 下创建只读快照并保留最近 7 个；
+  普通 ext4 等文件系统直接返回空操作，不会伪造成功。
 - `storage_capabilities.*` 提供文件系统类型、reflink、btrfs 子卷/快照探测，
   以及 `copy_file_reflink()`（支持时 `FICLONE`，否则普通复制）；
 

@@ -31,6 +31,9 @@ detect_storage_capabilities(const std::filesystem::path &directory);
 create_storage_snapshot(const std::filesystem::path &source,
                         const std::filesystem::path &destination);
 
+[[nodiscard]] std::expected<void, std::string>
+delete_storage_snapshot(const std::filesystem::path &snapshot);
+
 /*
  * Copy a regular file with FICLONE when available, falling back to a normal
  * copy otherwise. Returns true when the reflink path was used.

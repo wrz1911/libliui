@@ -1798,6 +1798,17 @@ private:
                     busy_ = false;
                     status = "待命";
                     persist_agent_history();
+                    if (session_store) {
+                        auto snapshot =
+                            session_store->automatic_snapshot(7);
+                        if (!snapshot) {
+                            append_entry(
+                                Entry::Channel::system,
+                                Entry::Kind::error, "快照 · 错误",
+                                snapshot.error());
+                            system_scroll_to_bottom_ = true;
+                        }
+                    }
                     break;
             }
         }
