@@ -1,6 +1,6 @@
 # 景（jing）——实现愿望的窗口
 
-> 状态：项目已立项，首版实施中。景不是 libliui 核心的一部分；它是建立在
+> 状态：首版垂直切片已可运行。景不是 libliui 核心的一部分；它是建立在
 > `libliui_ui` 与可选 `libliui_unix` 之上的原生应用。
 
 ## 1. 定位
@@ -54,6 +54,7 @@
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+| `libliui_jing`（`examples/jing`） | 首版景窗口：愿望输入、对话、fake/HTTP 模型路径、shell 工具审批与执行 |
 
 ### 计划新增
 
@@ -62,10 +63,9 @@
 | 能力注册表 | `libliui_unix` 内部 | 汇总探测到的系统工具与声明式能力，生成提示词片段；扩展能力由能力描述或原生插件提供 |
 | `libliui-unixd` | 后续可选服务 | systemd 托管的 UDS server、会话/授权、PAM/SSH 和远程能力；不包含 UI、聊天和 Agent 语义 |
 | `libliui_unix_plugins` | 后续可选 | 需要结构化句柄、PTY、桌面会话等能力时的原生插件 |
-| `libliui_jing` | 首版放在 `examples/jing` | 景应用：原生窗口、模型对话、Agent Loop、工具调用、审批与显示 |
 
-Agent Loop 首版在景应用内实现。只有出现第二个复用者时，才把稳定部分提取为
-独立的 `libliui_agent` 模块；不先建立无人使用的框架。
+Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，才把稳定部分提取
+为独立的 `libliui_agent` 模块；不先建立无人使用的框架。
 
 ## 4. 首版垂直切片
 
@@ -74,7 +74,7 @@ Agent Loop 首版在景应用内实现。只有出现第二个复用者时，才
 1. `libliui_unix`：
    - 检测当前用户、主机、shell、cwd 与已安装的系统工具；
    - 生成原生环境提示词；
-   - 直接通过 POSIX 启动 shell/进程并捕获输出、退出码与超时；
+   - 直接通过 POSIX 启动 shell 并捕获输出、退出码与超时；
    - 提供稳定的 C ABI 与 C++ 封装，ABI/功能测试通过；
    - 不打开窗口，不依赖 UI，不引入 Node.js。
 2. 景：
@@ -89,6 +89,18 @@ Agent Loop 首版在景应用内实现。只有出现第二个复用者时，才
    - 至少一次真实模型 API 调用；
    - 至少一次原生 shell 工具执行与回显；
    - 更新 README、架构、模块与实现现状文档。
+
+当前首版状态：
+
+- `libliui_unix` 环境探测与 shell 执行已有 C ABI、C++ 封装、ABI 与测试；
+- `libliui_jing` 已能打开原生窗口，接收愿望文本，调用 OpenAI-compatible
+  `/chat/completions`，并通过用户确认后调用 shell；
+- `jing.agent` 使用 fake model 和真实 `libliui_unix` shell 验证工具闭环；
+- `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
+  模型 HTTP 与退出路径；
+- 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
+  `DEEPSEEK_API_KEY`；
+- 景还没有自己的 World/Agency 投影；这是后续阶段。
 
 后续阶段：
 
@@ -136,3 +148,34 @@ Session 真正可用的能力。
 首版在 libliui 仓库内以 `examples/jing` 落地，构建目标名 `libliui_jing`，
 这样可以复用仓库内的即时模式 UI 与现有 ABI/测试体系。稳定后的应用可以
 抽离为独立的 jing 项目，届时只依赖公开 libliui 包与 `libliui_unix`。
+
+## 9. 运行首版
+
+使用预设：
+
+```sh
+cmake --preset jing
+cmake --build --preset jing -j 4
+```
+
+当前要求 `LIBLIUI_BUILD_NET=ON`、`LIBLIUI_BUILD_UNIX=ON`、`LIBLIUI_BUILD_JING=ON`。
+模型配置：
+
+```sh
+export JING_API_KEY='...'
+export JING_MODEL=deepseek-chat          # 默认
+export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
+./build-jing/libliui_jing
+```
+
+也支持 `DEEPSEEK_API_KEY` 作为 API key 的后备来源。模型认为需要执行命令时，
+窗口会显示待批准命令；只有点击“允许执行”后才会调用 `libliui_unix`。
+
+调试和冒烟参数：
+
+```sh
+./build-jing/libliui_jing --wish '查看当前目录' --quit-after-ms 5000
+```
+
+`--wish` 会在窗口启动后自动提交一个愿望；`--quit-after-ms` 用于限定运行时间。
+`--model NAME` 与 `--endpoint URL` 可覆盖环境变量。

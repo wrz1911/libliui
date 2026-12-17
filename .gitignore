@@ -4,6 +4,7 @@ build-image/
 build-image-static/
 build-net/
 build-net-static/
+build-jing/
 build-icons/
 build-icons-static/
 build-media/

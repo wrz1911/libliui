@@ -98,9 +98,9 @@ libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 
 - Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。
 - 公共接口遵循 ABI-POLICY；开发期允许调整边界，但每次变更同时更新 ABI 快照、契约和文档。
 
-正在建设的原生 Agent 应用“景（jing）”——实现愿望的窗口——以 `libliui_ui`
-和可选的 `libliui_unix` 为基础，项目定义与首版垂直切片见
-[docs/JING.md](docs/JING.md)。
+首版原生 Agent 应用“景（jing）”——实现愿望的窗口——已经可以运行：它以
+`libliui_ui` 和可选的 `libliui_unix` 为基础，提供愿望输入、模型对话、shell
+工具审批与执行。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 
@@ -120,6 +120,17 @@ ctest --preset dev
 ./build/libliui_notepad_demo
 ./build/libliui_ui_preview_demo
 ```
+
+原生 Agent 应用“景”需要可选网络和 UNIX 能力模块：
+
+```sh
+cmake --preset jing
+cmake --build --preset jing -j 4
+./build-jing/libliui_jing
+```
+
+模型 API key 通过 `JING_API_KEY`（或 `DEEPSEEK_API_KEY`）提供；完整配置和
+工具审批说明见 [docs/JING.md](docs/JING.md)。
 
 更多可选模块、静态构建、ASan、Wayland 集成和离屏图形回归见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md) 与 [Testing](docs/TESTING.md)。
 

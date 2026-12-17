@@ -58,6 +58,7 @@ option(LIBLIUI_BUILD_STATIC "Build and install the static libliui_core archive" 
 option(LIBLIUI_BUILD_IMAGE "Build the optional PNG image module" OFF)
 option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_UNIX "Build the optional native UNIX capability module" OFF)
+option(LIBLIUI_BUILD_JING "Build the native Jing Agent application and tests" OFF)
 option(LIBLIUI_BUILD_ICONS "Build the optional SVG icon rasterization module" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build the optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build the optional libsndfile audio decoder module" OFF)
@@ -1834,6 +1835,31 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/qimen/test_qimen_atspi.py
             $<TARGET_FILE:libliui_qimen_native_slice>)
     set_tests_properties(qimen.atspi PROPERTIES TIMEOUT 30)
+endif()
+
+if(LIBLIUI_BUILD_JING)
+    if(NOT LIBLIUI_BUILD_NET OR NOT LIBLIUI_BUILD_UNIX)
+        message(FATAL_ERROR
+            "LIBLIUI_BUILD_JING requires LIBLIUI_BUILD_NET and LIBLIUI_BUILD_UNIX")
+    endif()
+    add_executable(libliui_jing_agent_test
+        examples/jing/agent_test.cpp
+        examples/jing/agent.cpp)
+    target_link_libraries(libliui_jing_agent_test PRIVATE
+        libliui_unix libliui_net nlohmann_json::nlohmann_json
+        Threads::Threads)
+    add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
+    set_tests_properties(jing.agent PROPERTIES TIMEOUT 30)
+
+    add_executable(libliui_jing
+        examples/jing/main.cpp
+        examples/jing/agent.cpp)
+    target_link_libraries(libliui_jing PRIVATE
+        libliui_ui libliui_core libliui_unix libliui_net
+        nlohmann_json::nlohmann_json Threads::Threads)
+    target_compile_options(libliui_jing PRIVATE
+        -Wno-missing-field-initializers
+        -Wno-missing-designated-field-initializers)
 endif()
 
 set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_agency_host libliui_ui_agency libliui_canvas_agency)

@@ -42,7 +42,8 @@
   和完备性工作。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
   `libliui_unix`。`libliui_unix` 首版已提供环境探测、能力清单与 shell 执行；
-  景应用与后续 `libliui-unixd` 仍在建设。计划中的模块、首版垂直切片和边界见
+  景首版窗口和 Agent Loop 已在 `examples/jing` 落地；后续 `libliui-unixd`、
+  World 投影和真实模型验证仍在建设。计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。
 
