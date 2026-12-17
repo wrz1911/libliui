@@ -1073,6 +1073,8 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：穿壬参数编辑器无障碍：字段 1130..1134、按钮 1100..1121；
+  DoAction 路由到字段切换/应用/取消；--chuanren-params KWin 渲染通过。
 - 2026-12-17：穿壬起课参数编辑器：F3 打开；用神/贵人/年命/起课法/
   自选局五项，方向键/Tab 切字段，左右改值，Enter 应用，Esc 取消；
   --chuanren-params KWin 渲染通过。

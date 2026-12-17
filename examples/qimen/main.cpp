@@ -1067,6 +1067,8 @@ const std::string *xinpan_value(const qimen::XinPanCell &cell,
                                 int field);
 void cycle_xinpan_value(AppState &state, int delta);
 bool apply_xinpan_editor(AppState &state, bool compute_all);
+void cycle_chuanren_value(AppState &state, int delta);
+bool apply_chuanren_editor(AppState &state);
 
 void publish_a11y(const AppState &state,
                   const std::optional<libliui::ui::AccessibilityBridge> &bridge) {
@@ -1319,6 +1321,32 @@ void publish_a11y(const AppState &state,
         add(1022, LIBLIUI_UI_A11Y_ROLE_BUTTON, "推算全盘",
             state.xinpan_compute_rect, LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
     }
+    if (state.show_chuanren_editor && state.chart &&
+        state.chart->pan_type == qimen::PanType::ChuanRen) {
+        static constexpr std::array<const char *, 5> labels{
+            "用神", "贵人取法", "年命", "起课法", "自选局"};
+        for (int field = 0; field < 5; ++field) {
+            const std::string value =
+                state.chuanren_buffer[static_cast<std::size_t>(field)];
+            add(1130 + field, LIBLIUI_UI_A11Y_ROLE_LABEL,
+                std::string(labels[field]) + " " +
+                    (value.empty() ? "（空）" : value),
+                Rect{0.0f, 0.0f, 1.0f, 1.0f},
+                LIBLIUI_UI_A11Y_FLAG_HAS_TEXT);
+            add(1100 + field, LIBLIUI_UI_A11Y_ROLE_BUTTON,
+                std::string(labels[field]) + " 上一个",
+                state.chuanren_prev_rects[static_cast<std::size_t>(field)],
+                LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+            add(1110 + field, LIBLIUI_UI_A11Y_ROLE_BUTTON,
+                std::string(labels[field]) + " 下一个",
+                state.chuanren_next_rects[static_cast<std::size_t>(field)],
+                LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+        }
+        add(1120, LIBLIUI_UI_A11Y_ROLE_BUTTON, "应用",
+            state.chuanren_apply_rect, LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+        add(1121, LIBLIUI_UI_A11Y_ROLE_BUTTON, "取消",
+            state.chuanren_cancel_rect, LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+    }
     (void)bridge->update(nodes);
 }
 
@@ -1380,6 +1408,16 @@ void activate_a11y_node(AppState &state, std::uint64_t id,
         state.show_xinpan_editor = false;
     } else if (id == 1022) {
         (void)apply_xinpan_editor(state, true);
+    } else if (id >= 1100 && id < 1105) {
+        state.chuanren_field = static_cast<int>(id - 1100);
+        cycle_chuanren_value(state, -1);
+    } else if (id >= 1110 && id < 1115) {
+        state.chuanren_field = static_cast<int>(id - 1110);
+        cycle_chuanren_value(state, 1);
+    } else if (id == 1120) {
+        (void)apply_chuanren_editor(state);
+    } else if (id == 1121) {
+        state.show_chuanren_editor = false;
     }
     if (window) {
         (void)window->request_frame();

@@ -68,6 +68,7 @@
 - [x] 穿壬外环：ChuanRen 盘头部“外环/主表”切换；5 列 DocumentTable 显示 12 位天盘支/干/天将/建除，ScrollArea 滚动；
 - [x] 命理表键盘焦点：Tab 进入运程表，方向键移动单元格，Enter 选择大运/流年；
 - [x] 心盘单宫编辑器：E 打开，方向键/Tab 选字段、左右改值，Enter 应用、F5 推算全盘、Esc 取消；
+- [x] 穿壬参数编辑器无障碍：字段/上一个/下一个/应用/取消节点，DoAction 可驱动；
 - [x] 穿壬起课参数编辑器：F3 打开，方向键/Tab 选字段、左右改值，Enter 应用、Esc 取消；
 - [x] 选项 JSON 持久化补齐：degree/shanxiangVariant/shanxiangYear/guiRen/shiKe/ziJu/jinkouJiangMode/yongShen/nianMing；
 - [x] 心盘存档持久化：单盘存盘/读盘记录 xinpanFill/xinpanCells，旧存档缺省兼容；
