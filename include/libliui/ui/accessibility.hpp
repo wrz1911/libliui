@@ -105,6 +105,54 @@ public:
             &context);
     }
 
+    void take_text_selection_requests(
+        const std::function<void(std::uint64_t, std::uint32_t,
+                                 std::uint32_t)> &callback) const {
+        struct Context {
+            const std::function<void(std::uint64_t, std::uint32_t,
+                                     std::uint32_t)> *callback;
+        };
+        Context context{&callback};
+        libliui_ui_a11y_take_text_selection_requests(
+            handle_,
+            [](void *userdata, std::uint64_t id, std::uint32_t caret,
+               std::uint32_t anchor) {
+                const auto *context = static_cast<Context *>(userdata);
+                if (context != nullptr && context->callback != nullptr &&
+                    *context->callback) {
+                    (*context->callback)(id, caret, anchor);
+                }
+            },
+            &context);
+    }
+
+    void take_text_scroll_requests(
+        const std::function<void(std::uint64_t, std::uint32_t,
+                                 std::uint32_t, std::uint32_t,
+                                 std::uint32_t, std::int32_t,
+                                 std::int32_t)> &callback) const {
+        struct Context {
+            const std::function<void(std::uint64_t, std::uint32_t,
+                                     std::uint32_t, std::uint32_t,
+                                     std::uint32_t, std::int32_t,
+                                     std::int32_t)> *callback;
+        };
+        Context context{&callback};
+        libliui_ui_a11y_take_text_scroll_requests(
+            handle_,
+            [](void *userdata, std::uint64_t id, std::uint32_t start,
+               std::uint32_t end, std::uint32_t type,
+               std::uint32_t to_point, std::int32_t x, std::int32_t y) {
+                const auto *context = static_cast<Context *>(userdata);
+                if (context != nullptr && context->callback != nullptr &&
+                    *context->callback) {
+                    (*context->callback)(id, start, end, type, to_point,
+                                         x, y);
+                }
+            },
+            &context);
+    }
+
 private:
     explicit AccessibilityBridge(libliui_ui_a11y *handle) noexcept
         : handle_(handle) {}

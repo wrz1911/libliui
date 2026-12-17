@@ -325,6 +325,25 @@ int a11y_failures() {
         },
         &value_count);
     check(value_count == 0, "a11y bridge has no synthetic values");
+    int text_selection_count = 0;
+    libliui_ui_a11y_take_text_selection_requests(
+        bridge,
+        [](void *userdata, std::uint64_t, std::uint32_t, std::uint32_t) {
+            ++*static_cast<int *>(userdata);
+        },
+        &text_selection_count);
+    check(text_selection_count == 0,
+          "a11y bridge has no synthetic text selections");
+    int text_scroll_count = 0;
+    libliui_ui_a11y_take_text_scroll_requests(
+        bridge,
+        [](void *userdata, std::uint64_t, std::uint32_t, std::uint32_t,
+           std::uint32_t, std::uint32_t, std::int32_t, std::int32_t) {
+            ++*static_cast<int *>(userdata);
+        },
+        &text_scroll_count);
+    check(text_scroll_count == 0,
+          "a11y bridge has no synthetic text scrolls");
     libliui_ui_a11y_stop(bridge);
     libliui_ui_a11y_destroy(bridge);
     const auto cpp = libliui::ui::AccessibilityBridge::create("test");

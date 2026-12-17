@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
+  `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
+  纯追加 ABI，未改已有节点结构。
 - 2026-12-17：奇门历史面板无障碍：历史动作 600..603 与可见行 700+历史
   index 节点；App 动作路由导出/导入/删除/排序与载入；KWin 渲染通过。
 - 2026-12-17：公开无障碍 Value 请求：`take_value_requests` 回调提供

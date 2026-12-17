@@ -857,3 +857,12 @@ libliui_core_canvas_draw_icon
 - C++26 `AccessibilityBridge::take_value_requests` 封装；
 - App 将 slider id 400 映射为分栏比例，将时间字段 id 130..134 映射为
   年月日时分并重排；Text/TextSelection 请求公开消费后续。
+
+## 22. 无障碍 Text 请求消费（0.1.0 新增）
+
+- `libliui_ui_a11y_take_text_selection_requests` 回调 node id + caret/anchor
+  UTF-8 字节偏移；`libliui_ui_a11y_take_text_scroll_requests` 回调
+  start/end/type/to_point/x/y；
+- 仅追加导出符号与 C++ `AccessibilityBridge` 方法，不改已有节点结构/语义；
+- App 在备注编辑时以节点 604 发布 TEXT_FIELD（HAS_TEXT/TEXT_EDITABLE），
+  当前消费回调清空队列，未修改备注文本选择状态。

@@ -920,7 +920,9 @@ void publish_a11y(const AppState &state,
                          bool numeric = false, double numeric_value = 0.0,
                          double numeric_min = 0.0,
                          double numeric_max = 1.0,
-                         double numeric_increment = 0.02) {
+                         double numeric_increment = 0.02,
+                         std::uint32_t text_caret = 0,
+                         std::uint32_t text_anchor = 0) {
         names.push_back(std::move(name));
         libliui_ui_a11y_node node{};
         node.struct_size = sizeof(node);
@@ -937,6 +939,8 @@ void publish_a11y(const AppState &state,
         }
         node.rect = rect(area);
         node.flags = flags;
+        node.text_caret = text_caret;
+        node.text_anchor = text_anchor;
         if (numeric) {
             node.flags |= LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC;
             node.numeric_value = numeric_value;
@@ -1087,6 +1091,20 @@ void publish_a11y(const AppState &state,
                          ? LIBLIUI_UI_A11Y_FLAG_FOCUSED
                          : 0u));
         }
+    }
+    if (geometry && state.show_history && state.note_editing) {
+        const std::size_t length = state.note_buffer.size();
+        add(604, LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD, "历史备注",
+            Rect{geometry->second.x + 22.0f,
+                 geometry->second.y + 86.0f,
+                 geometry->second.width - 44.0f, 40.0f},
+            LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                LIBLIUI_UI_A11Y_FLAG_FOCUSED |
+                LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
+                LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE,
+            state.note_buffer, false, 0.0, 0.0, 1.0, 0.02,
+            static_cast<std::uint32_t>(length),
+            static_cast<std::uint32_t>(length));
     }
     (void)bridge->update(nodes);
 }
@@ -2834,6 +2852,14 @@ int main(int argc, char **argv) {
                         [&](std::uint64_t id, double value) {
                             activate_a11y_value(state, id, value, window);
                         });
+                    a11y->take_text_selection_requests(
+                        [](std::uint64_t, std::uint32_t,
+                           std::uint32_t) {});
+                    a11y->take_text_scroll_requests(
+                        [](std::uint64_t, std::uint32_t,
+                           std::uint32_t, std::uint32_t,
+                           std::uint32_t, std::int32_t,
+                           std::int32_t) {});
                 }
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);
                 update_window_title(state, window);

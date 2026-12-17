@@ -1538,6 +1538,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 公开无障碍动作请求：take_activation_requests 回调空队列与 App 动作路由；
 - 公开无障碍 Value 请求：take_value_requests 回调空队列与 App 分栏/时间路由；
 - 历史面板无障碍：动作按钮 600..603 与可见历史行 700+index；KWin 渲染；
+- 公开无障碍 Text 请求：text_selection/text_scroll 回调空队列；备注输入节点 604；
 - DateTimePicker 字段命中：年/月/分钟命中、分隔符和区域外 miss；
 - DocumentTable 跨行/跨列：合并单元格 measure/draw/cell_at 返回 origin；隐藏单元格不命中；
 - DocumentTable cell_rect：跨行/跨列隐藏单元格解析 origin 和合并矩形；

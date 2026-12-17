@@ -266,3 +266,36 @@ libliui_ui_a11y_take_value_requests(
         callback(userdata, request.id, request.value);
     }
 }
+
+extern "C" void
+libliui_ui_a11y_take_text_selection_requests(
+    libliui_ui_a11y *bridge, libliui_ui_a11y_text_selection_fn callback,
+    void *userdata) {
+    if (bridge == nullptr || callback == nullptr) {
+        return;
+    }
+    const std::vector<libliui::ui::a11y::TextSelectionRequest> requests =
+        bridge->bridge.take_text_selection_requests();
+    for (const auto &request : requests) {
+        callback(userdata, request.id,
+                 static_cast<std::uint32_t>(request.caret),
+                 static_cast<std::uint32_t>(request.anchor));
+    }
+}
+
+extern "C" void
+libliui_ui_a11y_take_text_scroll_requests(
+    libliui_ui_a11y *bridge, libliui_ui_a11y_text_scroll_fn callback,
+    void *userdata) {
+    if (bridge == nullptr || callback == nullptr) {
+        return;
+    }
+    const std::vector<libliui::ui::a11y::TextScrollRequest> requests =
+        bridge->bridge.take_text_scroll_requests();
+    for (const auto &request : requests) {
+        callback(userdata, request.id,
+                 static_cast<std::uint32_t>(request.start),
+                 static_cast<std::uint32_t>(request.end), request.type,
+                 request.to_point ? 1u : 0u, request.x, request.y);
+    }
+}

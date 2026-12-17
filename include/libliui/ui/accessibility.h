@@ -125,6 +125,23 @@ libliui_ui_a11y_take_value_requests(libliui_ui_a11y *bridge,
                                     libliui_ui_a11y_value_fn callback,
                                     void *userdata);
 
+typedef void (LIBLIUI_CALL *libliui_ui_a11y_text_selection_fn)(
+    void *userdata, uint64_t node_id, uint32_t caret, uint32_t anchor);
+
+LIBLIUI_UI_API void
+libliui_ui_a11y_take_text_selection_requests(
+    libliui_ui_a11y *bridge, libliui_ui_a11y_text_selection_fn callback,
+    void *userdata);
+
+typedef void (LIBLIUI_CALL *libliui_ui_a11y_text_scroll_fn)(
+    void *userdata, uint64_t node_id, uint32_t start, uint32_t end,
+    uint32_t type, uint32_t to_point, int32_t x, int32_t y);
+
+LIBLIUI_UI_API void
+libliui_ui_a11y_take_text_scroll_requests(libliui_ui_a11y *bridge,
+                                          libliui_ui_a11y_text_scroll_fn callback,
+                                          void *userdata);
+
 #ifdef __cplusplus
 }
 #endif
