@@ -158,6 +158,7 @@ struct AppState {
         toolbar,
         time,
         board,
+        splitter,
         history,
     };
 
@@ -273,6 +274,9 @@ struct AppState {
                           ? SplitterState::dragging
                           : (hover ? SplitterState::hovered
                                    : SplitterState::none);
+        if (focus == FocusTarget::splitter) {
+            value.state = value.state | SplitterState::focused;
+        }
         value.ratio = ratio;
         value.thickness = 8.0f;
         return value;
@@ -645,7 +649,7 @@ void cycle_focus(AppState &state, bool reverse) {
             --state.toolbar_focus;
         } else {
             state.focus = has_history ? AppState::FocusTarget::history
-                                      : AppState::FocusTarget::board;
+                                      : AppState::FocusTarget::splitter;
         }
     } else if (state.focus == AppState::FocusTarget::time) {
         state.focus = reverse ? AppState::FocusTarget::toolbar
@@ -655,19 +659,25 @@ void cycle_focus(AppState &state, bool reverse) {
         }
     } else if (state.focus == AppState::FocusTarget::board) {
         if (!reverse) {
+            state.focus = AppState::FocusTarget::splitter;
+        } else {
+            state.focus = AppState::FocusTarget::time;
+        }
+    } else if (state.focus == AppState::FocusTarget::splitter) {
+        if (!reverse) {
             state.focus = has_history ? AppState::FocusTarget::history
                                       : AppState::FocusTarget::toolbar;
             if (!has_history) {
                 state.toolbar_focus = 0;
             }
         } else {
-            state.focus = AppState::FocusTarget::time;
+            state.focus = AppState::FocusTarget::board;
         }
     } else if (!reverse) {
         state.focus = AppState::FocusTarget::toolbar;
         state.toolbar_focus = 0;
     } else {
-        state.focus = AppState::FocusTarget::board;
+        state.focus = AppState::FocusTarget::splitter;
     }
 }
 
@@ -1402,6 +1412,7 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                             state.splitter(), main, event.x, event.y);
                         state.dragging = hit.value_or(false);
                         if (state.dragging) {
+                            state.focus = AppState::FocusTarget::splitter;
                             const auto next = libliui::ui::splitter_drag_ratio(
                                 state.splitter(), main, event.x, event.y);
                             if (next) {
@@ -1571,6 +1582,21 @@ int main(int argc, char **argv) {
                         state.adjust_time_field(1);
                     } else if (event.keysym == XKB_KEY_Down) {
                         state.adjust_time_field(-1);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.focus == AppState::FocusTarget::splitter) {
+                    if (event.keysym == XKB_KEY_Left) {
+                        state.ratio =
+                            std::max(0.1f, state.ratio - 0.02f);
+                        state.persist_settings();
+                    } else if (event.keysym == XKB_KEY_Right) {
+                        state.ratio =
+                            std::min(0.9f, state.ratio + 0.02f);
+                        state.persist_settings();
                     }
                     if (window) {
                         (void)window->request_frame();

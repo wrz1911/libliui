@@ -60,6 +60,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 应用层用 `Window::Callbacks::pointer` 实现 handle 拖动，调用
   `hit_splitter`/`splitter_drag_ratio`；Escape 退出；
 - 应用层键盘焦点：Tab/Shift+Tab 在工具按钮/九宫/历史列表间切换，方向键移动选中宫，Enter/Space 激活；焦点视觉使用公开 focused 状态；
+- Splitter 也参与键盘焦点：Tab 聚焦后左右键调整比例并持久化；
 - 视觉：窗口暗角 backdrop、选中宫 300ms accent 闪光；Application::post 帧泵；
   光标随控件/拖动/备注区域变化，窗口标题跟随盘面；
 - 历史/设置：历史保存当前选项到 `$XDG_DATA_HOME/libliui-qimen/history.json`，

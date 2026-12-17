@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门 Splitter 键盘焦点：Tab 焦点链加入 Splitter，左右键
+  调整 ratio（0.1..0.9）并 persist_settings；指针命中手柄同步焦点；
+  使用 SplitterState::focused。KWin 渲染通过。
 - 2026-12-17：奇门 App 光标与标题：工具按钮/时间选择器/宫位/历史面板
   pointer，Splitter e-resize，备注编辑 text；窗口标题随盘面时间/盘型更新；
   使用公开 Window::set_cursor/set_title；KWin 渲染通过。
