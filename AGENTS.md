@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：修复多设备输入仲裁：空闲 TouchPointer/TabletPointer 不再写入
+  鼠标 FrameInput，避免 `left_down` 被清掉导致 Notepad 菜单按钮按下后无点击；
+  `ui.input` 增加回归。
 - 2026-12-17：Notepad 改经典菜单式：去掉工具栏/大标题，文件/编辑/格式/查看/
   帮助菜单、模态路径打开/另存为、撤销重做、查找/F3、自动换行、字体大小、
   超采样、状态栏；内部 Ui 补 `text_area(wrap)` 与 `focus_id`；无公开 ABI。

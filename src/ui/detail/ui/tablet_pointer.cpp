@@ -88,11 +88,15 @@ void TabletPointer::apply(FrameInput &input) {
     for (const PointerAction &action : pending_actions_) {
         input.actions.push_back(action);
     }
-    input.x = x_;
-    input.y = y_;
-    input.inside = inside_;
-    input.left_down = down_;
-    input.pressure = pressure_;
+    // Same arbitration rule as TouchPointer: only an in-proximity pen or an
+    // active press may override the mouse state supplied by PointerInput.
+    if (inside_ || down_ || press_pending_ || pressure_ != 0.0f) {
+        input.x = x_;
+        input.y = y_;
+        input.inside = true;
+        input.left_down = down_;
+        input.pressure = pressure_;
+    }
     pending_actions_.clear();
     press_pending_ = false;
 }

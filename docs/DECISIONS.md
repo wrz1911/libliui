@@ -349,6 +349,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-306 | 文本 glyph 超采样：Canvas 级 1..4 连续 factor，按 factor× 目标像素栅格化后缩回；默认 1；只影响文字，阴影 atlas 同步 | 解决字体清晰度/DPR 解耦痛点；无结构体 ABI 变化；B-17、B-134 |
 | B-307 | 原生 Notepad Demo：内部即时 UI 编辑器 + core Canvas 标题/阴影/超采样；路径栏打开/保存；Ctrl 快捷键、主题、AT-SPI | 作为框架产品级 App 样例，覆盖编辑/IME/剪贴板与自绘效果；无公共 ABI 变化；B-306、B-134 |
 | B-308 | Notepad 经典菜单化：文件/编辑/格式/查看/帮助菜单、模态路径对话框、撤销重做、查找/F3、自动换行、字体大小、超采样、状态栏；内部 Ui 补 text_area wrap 与 focus_id | 让 Demo 覆盖传统桌面应用菜单/文件/编辑流程，并补底层缺口；仅内部 UI，无公开 ABI；B-307 |
+| B-309 | 多设备输入仲裁：空闲 TouchPointer/TabletPointer 不写入鼠标 x/y/inside/left_down/pressure；`ui.input` 回归 | idle 适配器覆盖鼠标输入会让 Ui 在按压帧末清 active，导致 Notepad 菜单无法点击；只让激活设备写公共字段；B-308 |
 
 ## 3. 继承自 Lyren
 

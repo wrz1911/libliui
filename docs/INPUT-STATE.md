@@ -143,6 +143,14 @@ press/release、motion 更新坐标、pressure 写入 `FrameInput::pressure`；
 proximity-out 会取消尚未生效的 tip press。工具侧按钮仍通过 core 事件
 处理，pad 见上一节。
 
+多个适配器共用同一个 `FrameInput` 时，**空闲的触摸/数位板适配器不得写入
+`x/y/inside/left_down/pressure`**：这些字段属于已经生效的指针设备。否则
+一个空闲触摸屏或笔会在每个鼠标按压帧结束时把 `left_down` 覆盖成 false，
+`Ui` 随即清掉 active，释放时不会产生点击。`TouchPointer::apply` 仅在
+`down_` 或滚动激活时写入，`TabletPointer::apply` 仅在 proximity、按下、
+待生效按压或非零压力时写入；`ui.input` 增加了“鼠标按下经空闲
+TouchPointer/TabletPointer 后仍能点击”的回归断言。
+
 ## 7. 明确不在本表内
 
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，

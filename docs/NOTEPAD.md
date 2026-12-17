@@ -50,6 +50,10 @@ cmake --build --preset dev --target libliui_notepad_demo -j 4
 - Notepad 需要的文件路径模态框、菜单栏、撤销/重做和查找在 App 层完成，
   没有为了 Demo 新增公开控件 ABI。
 
+排查期间还修复了内部输入仲裁：空闲的触摸/数位板适配器不再覆盖鼠标
+`FrameInput` 字段；否则菜单按钮按下后 `left_down` 被清掉，释放不会成为
+点击。`ui.input` 增加回归测试。
+
 ## 边界
 
 - 暂未实现打印、页面设置、替换和富文本；

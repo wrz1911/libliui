@@ -146,14 +146,20 @@ void TouchPointer::apply(FrameInput &input) {
     }
     const bool scrolling = mode_ == Mode::scroll || scroll_stop_ ||
                            scroll_x_ != 0.0f || scroll_y_ != 0.0f;
-    input.x = x_;
-    input.y = y_;
-    input.inside = down_ || scrolling;
-    input.left_down = down_;
-    input.scroll_x = scroll_x_;
-    input.scroll_y = scroll_y_;
-    input.wheel = false;
-    input.scroll_stop = scroll_stop_;
+    // A touch adapter with no active contact must not overwrite the mouse
+    // state that PointerInput already put into the frame. Otherwise an idle
+    // touchscreen makes every mouse click read left_down=false and cancels the
+    // press at the end of the frame.
+    if (down_ || scrolling) {
+        input.x = x_;
+        input.y = y_;
+        input.inside = true;
+        input.left_down = down_;
+        input.scroll_x = scroll_x_;
+        input.scroll_y = scroll_y_;
+        input.wheel = false;
+        input.scroll_stop = scroll_stop_;
+    }
     pending_actions_.clear();
     scroll_x_ = 0.0f;
     scroll_y_ = 0.0f;

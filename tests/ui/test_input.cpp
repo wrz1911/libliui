@@ -387,6 +387,62 @@ int main() {
               near(pressure_input.pressure, 0.75f),
           "tablet pressure and hover coordinates are forwarded");
 
+    // Idle touch/tablet adapters must not clobber the mouse state that
+    // PointerInput has already placed in the frame. Without this, an idle
+    // touchscreen or pen makes every mouse press read left_down=false.
+    FrameInput arbitration_input;
+    PointerInput arbitration_pointer;
+    arbitration_pointer.on_pointer(PointerEvent{
+        .type = PointerEvent::enter, .x = 40.0f, .y = 18.0f});
+    arbitration_pointer.on_pointer(PointerEvent{
+        .type = PointerEvent::press, .x = 40.0f, .y = 18.0f,
+        .button = BTN_LEFT});
+    arbitration_pointer.apply(arbitration_input);
+    check(arbitration_input.left_down && arbitration_input.inside,
+          "pointer press owns the frame while touch and tablet are idle");
+    TouchPointer idle_touch;
+    idle_touch.apply(arbitration_input);
+    check(arbitration_input.left_down && arbitration_input.inside &&
+              near(arbitration_input.x, 40.0f) &&
+              near(arbitration_input.y, 18.0f),
+          "idle touch adapter leaves mouse press and hover intact");
+    TabletPointer idle_tablet;
+    idle_tablet.apply(arbitration_input);
+    check(arbitration_input.left_down && arbitration_input.inside &&
+              near(arbitration_input.x, 40.0f) &&
+              near(arbitration_input.y, 18.0f),
+          "idle tablet adapter leaves mouse press and hover intact");
+
+    // End-to-end version of the same rule: an idle touch/tablet adapter must
+    // not clear Ui's active button between the press and release frames.
+    Ui arbitration_ui;
+    PointerInput click_pointer;
+    TouchPointer click_touch;
+    TabletPointer click_tablet;
+    auto click_frame = [&](const PointerEvent &event) {
+        click_pointer.on_pointer(event);
+        FrameInput input;
+        click_pointer.apply(input);
+        click_touch.apply(input);
+        click_tablet.apply(input);
+        painter.begin(1.0f, 0.0f, 0.0f);
+        arbitration_ui.begin(painter, theme, 200.0f, 100.0f, 0.0, input);
+        const auto result =
+            arbitration_ui.interact(1, Rect{0, 0, 100, 100}, true, true);
+        arbitration_ui.end();
+        return result;
+    };
+    click_frame(PointerEvent{
+        .type = PointerEvent::enter, .x = 10.0f, .y = 10.0f});
+    const auto click_press = click_frame(PointerEvent{
+        .type = PointerEvent::press, .x = 10.0f, .y = 10.0f,
+        .button = BTN_LEFT});
+    const auto click_release = click_frame(PointerEvent{
+        .type = PointerEvent::release, .x = 10.0f, .y = 10.0f,
+        .button = BTN_LEFT});
+    check(click_press.pressed && click_release.clicked,
+          "mouse button click survives idle touch/tablet adapters");
+
     if (failures != 0) {
         return 1;
     }
