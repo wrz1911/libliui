@@ -33,10 +33,15 @@ int main() {
     const auto settings_path = directory / "settings.json";
     ok = ok &&
          qimen_app::save_settings(settings_path,
-                                  qimen_app::Settings{false, 0.42f});
+                                  qimen_app::Settings{false, 0.42f,
+                                                      entry.options});
     const auto settings = qimen_app::load_settings(settings_path);
     ok = ok && settings && !settings->dark &&
-         std::fabs(settings->splitter_ratio - 0.42f) < 0.001f;
+         std::fabs(settings->splitter_ratio - 0.42f) < 0.001f &&
+         settings->chart &&
+         settings->chart->pan_type == qimen::PanType::Ke &&
+         settings->chart->custom_ju == 3 &&
+         settings->chart->custom_ju_yinyang == "阴";
 
     const qimen_app::StoragePaths migration_paths{
         directory / "migrated" / "history.json",

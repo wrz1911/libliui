@@ -174,6 +174,7 @@ struct AppState {
     bool note_editing = false;
     std::size_t note_entry = 0;
     std::string note_buffer;
+    bool chart_loaded = false;
 
     qimen::PanType pan_type() const { return pan_types[pan_index]; }
 
@@ -197,6 +198,7 @@ struct AppState {
         }
         chart = std::move(*result);
         error.clear();
+        persist_settings();
         return true;
     }
 
@@ -235,6 +237,23 @@ struct AppState {
         if (const auto settings = qimen_app::load_settings(settings_path)) {
             dark = settings->dark;
             ratio = settings->splitter_ratio;
+            if (settings->chart) {
+                options = *settings->chart;
+                pan_index =
+                    qimen::pan_type_value(options.pan_type) - 1;
+                if (pan_index < 0 || pan_index >= int(pan_types.size())) {
+                    pan_index = 0;
+                }
+                if (options.custom_ju > 0) {
+                    const bool yin =
+                        options.custom_ju_yinyang &&
+                        *options.custom_ju_yinyang == "阴";
+                    ju_index = (yin ? 9 : 0) + options.custom_ju;
+                } else {
+                    ju_index = 0;
+                }
+                chart_loaded = true;
+            }
         }
         bool migrated = false;
         history =
@@ -249,7 +268,7 @@ struct AppState {
             return;
         }
         (void)qimen_app::save_settings(
-            settings_path, qimen_app::Settings{dark, ratio});
+            settings_path, qimen_app::Settings{dark, ratio, options});
     }
 
     void save_history_entry() {
@@ -1111,9 +1130,11 @@ int main(int argc, char **argv) {
 
     AppState state;
     state.load_storage();
-    state.options.time = qimen::CivilTime{
-        .year = 2026, .month = 9, .day = 23, .hour = 0, .minute = 6,
-        .second = 0};
+    if (!state.chart_loaded) {
+        state.options.time = qimen::CivilTime{
+            .year = 2026, .month = 9, .day = 23, .hour = 0, .minute = 6,
+            .second = 0};
+    }
     if (!state.rebuild()) {
         std::fprintf(stderr, "qimen create_chart_data failed: %s\n",
                      state.error.c_str());

@@ -208,6 +208,13 @@ std::optional<Settings> load_settings(const std::filesystem::path &path) {
         Settings settings;
         settings.dark = root.value("dark", true);
         settings.splitter_ratio = root.value("splitterRatio", 0.64f);
+        if (root.contains("chart") && root["chart"].is_object()) {
+            const auto chart = options_from_json(root["chart"]);
+            if (!chart) {
+                return std::nullopt;
+            }
+            settings.chart = *chart;
+        }
         if (!(settings.splitter_ratio >= 0.0f &&
               settings.splitter_ratio <= 1.0f)) {
             return std::nullopt;
@@ -227,6 +234,11 @@ bool save_settings(const std::filesystem::path &path, const Settings &settings) 
     root["version"] = 1;
     root["dark"] = settings.dark;
     root["splitterRatio"] = settings.splitter_ratio;
+    if (settings.chart) {
+        root["chart"] = options_to_json(*settings.chart);
+    } else {
+        root["chart"] = nullptr;
+    }
     return write_json(path, root);
 }
 

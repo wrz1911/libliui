@@ -26,6 +26,7 @@ struct HistoryEntry {
 struct Settings {
     bool dark = true;
     float splitter_ratio = 0.64f;
+    std::optional<qimen::ChartDataOptions> chart;
 };
 
 StoragePaths default_paths();
