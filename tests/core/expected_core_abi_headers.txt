@@ -452,6 +452,7 @@ header libliui/core/path.h
     LIBLIUI_CORE_PAINT_SOLID = 1
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2
     LIBLIUI_CORE_PAINT_RADIAL_GRADIENT = 3
+    LIBLIUI_CORE_PAINT_IMAGE = 4
   enum libliui_core_path_fill_rule underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PATH_FILL_NON_ZERO = 1
     LIBLIUI_CORE_PATH_FILL_EVEN_ODD = 2
@@ -463,7 +464,7 @@ header libliui/core/path.h
     LIBLIUI_CORE_STROKE_JOIN_MITER = 1
     LIBLIUI_CORE_STROKE_JOIN_ROUND = 2
     LIBLIUI_CORE_STROKE_JOIN_BEVEL = 3
-  struct libliui_core_paint size=64 align=4
+  struct libliui_core_paint size=72 align=8
     field struct_size : uint32_t @byte=0
     field kind : uint32_t @byte=4
     field color : libliui_color @byte=8
@@ -474,6 +475,7 @@ header libliui/core/path.h
     field y1 : float @byte=52
     field flags : uint32_t @byte=56
     field radius : float @byte=60
+    field image : const libliui_core_texture * @byte=64
   struct libliui_core_path incomplete
   struct libliui_core_stroke_style size=20 align=4
     field struct_size : uint32_t @byte=0

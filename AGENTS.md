@@ -2584,6 +2584,23 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 10
+
+- Paint image：`libliui_core_paint_kind` 增加 IMAGE；C++ `Paint::from_image(
+  Texture, Rect, tint)`；`libliui_core_paint` 追加 `image` 指针，struct_size
+  分级：solid/linear 基线、radial 至 image 前、image 完整尺寸。
+- 渲染：`KIND_MASK_IMAGE=9`；`info[1]` mask、`info[3]` image；Painter::mask_image；
+  shader 用 path-local 逆线性映射把 buffer delta 还原到 local，再以 image rect
+  求 UV；mask alpha × image × tint；矩形外透明。vertex 对 radial/image 跳过
+  rotation 分支（params.w 用作逆矩阵）。
+- 测试：Wayland 测试加入 image paint fill（现有 2x2 texture）；全量 dev 39/39；
+  KWin/Wayland 通过；尚无像素级 image paint 断言。
+- 备注：当前 image 源是旧 `libliui_core_texture` 桥接，不是新的 Image 对象；
+  Paint filter/blend 未做。
+- 下一步：Paint filter 或 Layer；新 Image 对象与 texture 所有权模型。
+- 调研延续前两轮：mask alpha 与 paint 在 shader 组合、image texture 作为第二个
+  sampler 是常见 GPU 2D 路径；当前实现遵循，但尚未做多 texture batching 优化。
+
 ## 2026-12-17 Canvas Core Round 9
 
 - Paint radial-gradient：公共 `libliui_core_paint` 追加 `radius`（旧 struct_size

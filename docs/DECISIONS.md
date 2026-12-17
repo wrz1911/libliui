@@ -369,6 +369,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-322 | Path 描边样式：局部坐标线段四边形 + caps（butt/round/square）/joins（miter/round/bevel）多边形并集，non-zero 填充；miter limit fallback bevel；闭合描边保持内部镂空，仿射变换作用于整个描边；公共 `libliui_core_stroke_style` / `stroke_path_style` | 比距离场更好扩展与几何正确性；复用 Fill 掩码；B-321、B-319 |
 | B-323 | Paint v0：`libliui_core_paint` 支持 solid / linear-gradient；渐变端点 path-local，经 Canvas transform 到窗口空间；新增 `KIND_MASK_GRADIENT` shader primitive，从 mask texture 取 alpha 并同 pass 插值渐变；`fill_path_paint` / `stroke_path_paint` | 复用覆盖率 mask，避免为每个路径/paint 重新烘焙颜色；linear 可精确跟随仿射；radial/image 后续；B-322、B-320 |
 | B-324 | Paint radial-gradient：`libliui_core_paint` 追加 radius 字段；新增 `KIND_MASK_RADIAL_GRADIENT`；Painter 同时传入中心（窗口/buffer）、local radius 与 buffer→local 逆线性矩阵；shader 在 path-local 空间计算半径并按 mask alpha 合成 | radial 在非均匀 affine 下仍是正确椭圆；不引入 CPU 渐变重烘焙；旧 struct 尺寸对 solid/linear 保持兼容；B-323 |
+| B-325 | Paint image：`libliui_core_paint` 追加 image 指针（先复用旧 `libliui_core_texture`），image 矩形 in path-local；`KIND_MASK_IMAGE` 使用 mask + image 两个 texture slot（info.y/info.w）、buffer→local 逆线性映射与 path-local UV；矩形外透明 | 不新增独立 Image 对象前先打通 image paint；与径向共享逆仿射；struct_size 分级兼容旧 solid/linear/radial 调用；B-324 |
 
 ## 3. 继承自 Lyren
 

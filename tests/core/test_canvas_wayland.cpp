@@ -51,6 +51,7 @@ struct Results {
     bool paint_fill = false;
     bool paint_stroke = false;
     bool radial_paint = false;
+    bool image_paint = false;
     bool legacy_paint_size = false;
     bool state_stack = false;
     bool clip = false;
@@ -260,6 +261,15 @@ int main(int argc, char **argv) {
             libliui::core::fill_path_paint(canvas, transformed_path,
                                            radial_paint)
                 .has_value();
+        if (texture) {
+            const auto image_paint = libliui::core::Paint::from_image(
+                *texture, {0.0f, 0.0f, 60.0f, 40.0f},
+                Color{1.0f, 1.0f, 1.0f, 0.9f});
+            results.image_paint =
+                libliui::core::fill_path_paint(canvas, transformed_path,
+                                               image_paint)
+                    .has_value();
+        }
         libliui_core_paint legacy_paint{};
         legacy_paint.struct_size =
             static_cast<std::uint32_t>(offsetof(libliui_core_paint, radius));
@@ -373,6 +383,7 @@ int main(int argc, char **argv) {
     CHECK(results.paint_fill);
     CHECK(results.paint_stroke);
     CHECK(results.radial_paint);
+    CHECK(results.image_paint);
     CHECK(results.legacy_paint_size);
     CHECK(results.state_stack);
     CHECK(results.clip);

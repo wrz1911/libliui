@@ -145,7 +145,8 @@ struct StrokeStyle {
 enum class PaintKind : std::uint32_t {
     solid = LIBLIUI_CORE_PAINT_SOLID,
     linear_gradient = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT,
-    radial_gradient = LIBLIUI_CORE_PAINT_RADIAL_GRADIENT
+    radial_gradient = LIBLIUI_CORE_PAINT_RADIAL_GRADIENT,
+    image = LIBLIUI_CORE_PAINT_IMAGE
 };
 
 struct Paint {
@@ -157,6 +158,7 @@ struct Paint {
     float x1 = 0.0f;
     float y1 = 0.0f;
     float radius = 0.0f;
+    const libliui_core_texture *image = nullptr;
 
     static Paint solid(Color color) {
         Paint paint;
@@ -189,6 +191,22 @@ struct Paint {
         paint.radius = radius;
         return paint;
     }
+
+    // The texture must outlive every draw that uses this Paint. The image is
+    // placed in path-local coordinates and clipped to rect; outside rect is
+    // transparent.
+    static Paint from_image(const Texture &texture, Rect rect,
+                            Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f}) {
+        Paint paint;
+        paint.kind = PaintKind::image;
+        paint.color = tint;
+        paint.image = texture.native_handle();
+        paint.x0 = rect.x;
+        paint.y0 = rect.y;
+        paint.x1 = rect.x + rect.width;
+        paint.y1 = rect.y + rect.height;
+        return paint;
+    }
 };
 
 // Canvas::fill_path is intentionally a free helper for now; the C++ Canvas
@@ -213,7 +231,8 @@ fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
         paint.x1,
         paint.y1,
         0u,
-        paint.radius};
+        paint.radius,
+        paint.image};
     return to_expected(libliui_core_canvas_fill_path_paint(
         canvas.native_handle(), path.native_handle(), &public_paint));
 }
@@ -253,7 +272,8 @@ stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
         paint.x1,
         paint.y1,
         0u,
-        paint.radius};
+        paint.radius,
+        paint.image};
     const libliui_core_stroke_style public_style{
         sizeof(libliui_core_stroke_style),
         style.width,

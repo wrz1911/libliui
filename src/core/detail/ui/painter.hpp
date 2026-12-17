@@ -95,6 +95,14 @@ namespace libliui::ui {
                                   Color end, float cx, float cy, float radius,
                                   float inv_xx, float inv_xy, float inv_yx,
                                   float inv_yy);
+        // Mask alpha times an image placed in path-local space. origin_x/y is
+        // the window-space position of path-local (0,0); the inverse map
+        // converts buffer deltas to local deltas.
+        void mask_image(Rect r, gfx::TextureId mask, gfx::TextureId image,
+                        Color tint, float image_x0, float image_y0,
+                        float image_x1, float image_y1, float origin_x,
+                        float origin_y, float inv_xx, float inv_xy,
+                        float inv_yx, float inv_yy);
         void icon(std::string_view name, Rect r, Color color);
         // Arc inscribed in r; angles in radians, clockwise from 12 o'clock.
         void arc(Rect r, float thickness, float start, float sweep, Color color);

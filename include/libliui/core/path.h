@@ -42,14 +42,16 @@ typedef struct libliui_core_stroke_style {
 typedef enum libliui_core_paint_kind {
     LIBLIUI_CORE_PAINT_SOLID = 1,
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2,
-    LIBLIUI_CORE_PAINT_RADIAL_GRADIENT = 3
+    LIBLIUI_CORE_PAINT_RADIAL_GRADIENT = 3,
+    LIBLIUI_CORE_PAINT_IMAGE = 4
 } libliui_core_paint_kind;
 
 /*
  * Paint value shared by Canvas Core fills/strokes. Gradient endpoints and
  * radial centers/radii are in path-local logical coordinates and are
  * transformed with the current Canvas state. `radius` was appended for radial
- * gradients; older callers may pass a smaller struct_size for solid/linear.
+ * gradients and `image` for image paint; older callers may pass a smaller
+ * struct_size for the features they use.
  */
 typedef struct libliui_core_paint {
     uint32_t struct_size;
@@ -62,6 +64,7 @@ typedef struct libliui_core_paint {
     float y1;
     uint32_t flags;
     float radius;
+    const libliui_core_texture *image;
 } libliui_core_paint;
 
 /*

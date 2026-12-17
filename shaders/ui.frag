@@ -295,6 +295,28 @@ void main() {
         if (p.color.a < 0.95 || p.color2.a < 0.95) {
             o = dither(o, alpha);
         }
+    } else if (kind == KIND_MASK_IMAGE) {
+        // A tinted path mask plus a user-space image. uv.xy is the buffer
+        // origin of path-local (0,0); radii.xy/zw are the local image rect;
+        // params.xy/zw are the inverse buffer-to-local linear map. Image
+        // texture is in info.w, mask texture in info.y.
+        vec2 sz = max(p.rect.zw, vec2(1.0));
+        vec2 uv = mix(vec2(0.0), vec2(1.0),
+                      clamp((local + half_size) / sz, vec2(0.0), vec2(1.0)));
+        float alpha = texture(textures[nonuniformEXT(p.info.y)], uv).a;
+        vec2 delta = v_pos - p.uv.xy;
+        vec2 local_pos = vec2(p.params.x * delta.x + p.params.y * delta.y,
+                              p.params.z * delta.x + p.params.w * delta.y);
+        vec2 size = p.radii.zw - p.radii.xy;
+        vec2 iuv = (local_pos - p.radii.xy) / size;
+        float inside = step(0.0, min(iuv.x, iuv.y)) *
+                       step(max(iuv.x, iuv.y), 1.0);
+        vec4 image = texture(textures[nonuniformEXT(p.info.w)],
+                             clamp(iuv, vec2(0.0), vec2(1.0)));
+        o = image * inside * p.color * alpha;
+        if (p.color.a < 0.95) {
+            o = dither(o, alpha);
+        }
     } else {
         float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
         vec2 sz = max(p.rect.zw, vec2(1.0));

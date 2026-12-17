@@ -29,9 +29,10 @@
   `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态，旧绘制
   函数仅跟随 alpha/clip；Paint v0 支持 solid、linear-gradient 与
   radial-gradient（Path-local 端点/中心/半径、mask shader 合成、radial 精确
-  逆仿射）；测试 `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 的
-  image/filter、Layer/Image/Text/Material 仍未开始；旧 `libliui_core` /
-  `libliui_ui` 仍是当前主构建。
+  逆仿射）与 image（复用 `libliui_core_texture`，第二 texture slot）；测试
+  `core.path` 与真实 KWin/Wayland Canvas 测试；Paint filter/blend、新的 Image
+  对象、Layer/Image/Text/Material 仍未开始；旧 `libliui_core` / `libliui_ui`
+  仍是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 
 ## 定位

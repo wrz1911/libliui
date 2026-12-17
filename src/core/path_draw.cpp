@@ -19,6 +19,7 @@ namespace {
         float x1 = 0.0f;
         float y1 = 0.0f;
         float radius = 0.0f;
+        const libliui_core_texture *image = nullptr;
     };
 
     bool valid_color(libliui_color color) {
@@ -58,7 +59,8 @@ namespace {
                 out.radial = false;
                 return true;
             case LIBLIUI_CORE_PAINT_RADIAL_GRADIENT:
-                if (paint->struct_size < sizeof(libliui_core_paint) ||
+                if (paint->struct_size <
+                        offsetof(libliui_core_paint, image) ||
                     !valid_color(paint->color) ||
                     !valid_color(paint->color2) ||
                     !std::isfinite(paint->x0) || !std::isfinite(paint->y0) ||
@@ -72,6 +74,24 @@ namespace {
                 out.radius = paint->radius;
                 out.gradient = true;
                 out.radial = true;
+                out.image = nullptr;
+                return true;
+            case LIBLIUI_CORE_PAINT_IMAGE:
+                if (paint->struct_size < sizeof(libliui_core_paint) ||
+                    !valid_color(paint->color) || paint->image == nullptr ||
+                    !std::isfinite(paint->x0) || !std::isfinite(paint->y0) ||
+                    !std::isfinite(paint->x1) || !std::isfinite(paint->y1) ||
+                    paint->x1 <= paint->x0 || paint->y1 <= paint->y0) {
+                    return false;
+                }
+                out.color = paint->color;
+                out.x0 = paint->x0;
+                out.y0 = paint->y0;
+                out.x1 = paint->x1;
+                out.y1 = paint->y1;
+                out.image = paint->image;
+                out.gradient = false;
+                out.radial = false;
                 return true;
             default:
                 return false;
@@ -154,6 +174,31 @@ namespace {
                 paint.radius, static_cast<float>(inv_xx),
                 static_cast<float>(inv_xy), static_cast<float>(inv_yx),
                 static_cast<float>(inv_yy));
+        } else if (paint.image != nullptr) {
+            if (paint.image->renderer != canvas->renderer ||
+                paint.image->id == 0) {
+                return false;
+            }
+            const libliui::geom::Affine &transform = canvas->transform;
+            const double det = transform.xx * transform.yy -
+                               transform.xy * transform.yx;
+            if (!std::isfinite(det) || std::abs(det) < 1.0e-12 ||
+                !std::isfinite(canvas->scale) || canvas->scale == 0.0f) {
+                return false;
+            }
+            const double inv_scale = 1.0 / canvas->scale;
+            const double inv_xx = transform.yy / det * inv_scale;
+            const double inv_xy = -transform.xy / det * inv_scale;
+            const double inv_yx = -transform.yx / det * inv_scale;
+            const double inv_yy = transform.xx / det * inv_scale;
+            const libliui::geom::Point origin =
+                transform.apply(libliui::geom::Point{0.0, 0.0});
+            canvas->painter->mask_image(
+                rect, mask.texture, paint.image->id, start, paint.x0,
+                paint.y0, paint.x1, paint.y1,
+                static_cast<float>(origin.x), static_cast<float>(origin.y),
+                static_cast<float>(inv_xx), static_cast<float>(inv_xy),
+                static_cast<float>(inv_yx), static_cast<float>(inv_yy));
         } else if (paint.gradient) {
             const libliui::geom::Point from = canvas->transform.apply(
                 libliui::geom::Point{paint.x0, paint.y0});
