@@ -1207,6 +1207,7 @@ struct Agent::ShellJob {
     std::int32_t pid = 0;
     int stdin_write_fd = -1;
     bool tty = false;
+    std::shared_ptr<ShellControl> control;
     bool finished = false;
     bool stop_requested = false;
     std::expected<libliui::native::RunResult, std::string> result;
@@ -1381,9 +1382,6 @@ std::string Agent::run_shell(std::string_view arguments) {
     if (tty && shell_) {
         return "当前 shell provider 不支持 PTY";
     }
-    if (use_stdin && shell_) {
-        return "当前 shell provider 不支持 stdin 输入";
-    }
     if (approval_ && !approval_(command)) {
         return "用户拒绝执行此命令。";
     }
@@ -1412,7 +1410,7 @@ std::string Agent::run_shell(std::string_view arguments) {
         (void)::fcntl(write_fd, F_SETFD, FD_CLOEXEC);
         job->stdin_write_fd = write_fd;
         job->tty = true;
-    } else if (use_stdin) {
+    } else if (use_stdin && !shell_) {
         std::array<int, 2> pipe_fds{-1, -1};
         if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
             return std::string("不能创建 stdin 管道: ") +
@@ -1434,10 +1432,12 @@ std::string Agent::run_shell(std::string_view arguments) {
         std::lock_guard lock(jobs_mutex_);
         jobs_[job->id] = job;
     }
+    job->control = std::make_shared<ShellControl>();
     const std::string pty_shell = tty ? pty_shell_path() : std::string{};
     job->worker = std::jthread(
         [this, raw = job.get(), stdin_read, tty, pty_master,
-         pty_slave, pty_shell]() {
+         pty_slave, pty_shell, control = job->control, use_stdin,
+         tty_rows, tty_cols]() {
         ShellJob *job = raw;
         const auto stream =
             [this, job](bool stderr, std::string_view chunk) -> bool {
@@ -1477,8 +1477,14 @@ std::string Agent::run_shell(std::string_view arguments) {
                 result = std::move(*pty);
             }
         } else if (shell_) {
-            result = shell_(job->command, settings_.shell_timeout_ms,
-                            stream, continue_run);
+            ShellRequest request;
+            request.command = job->command;
+            request.timeout_ms = settings_.shell_timeout_ms;
+            request.tty = false;
+            request.stdin = use_stdin;
+            request.rows = tty_rows;
+            request.cols = tty_cols;
+            result = shell_(request, stream, continue_run, *control);
         } else {
             auto local = libliui::native::shell_run_stream(
                 job->command, settings_.shell_timeout_ms, stream,
@@ -1670,6 +1676,19 @@ std::string Agent::shell_input(std::string_view arguments) {
     if (!job) {
         return "未知 job_id: " + job_id;
     }
+    if (job->control && job->control->input) {
+        const auto outcome = job->control->input(
+            std::string_view(data), eof);
+        if (!outcome) {
+            return "远端 shell_input 失败: " + outcome.error();
+        }
+        nlohmann::json result = nlohmann::json::object();
+        result["job_id"] = job_id;
+        result["written"] = data.size();
+        result["eof"] = eof;
+        result["status"] = "ok";
+        return result.dump();
+    }
     std::lock_guard lock(job->mutex);
     if (job->finished) {
         return "任务已结束，不能再写入 stdin";
@@ -1769,6 +1788,17 @@ std::string Agent::shell_signal(std::string_view arguments) {
     auto job = find_job(job_id);
     if (!job) {
         return "未知 job_id: " + job_id;
+    }
+    if (job->control && job->control->signal) {
+        const auto outcome = job->control->signal(signal_name);
+        if (!outcome) {
+            return "远端 shell_signal 失败: " + outcome.error();
+        }
+        nlohmann::json result = nlohmann::json::object();
+        result["job_id"] = job_id;
+        result["signal"] = signal_name;
+        result["sent"] = true;
+        return result.dump();
     }
     std::int32_t pid = 0;
     {

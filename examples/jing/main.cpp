@@ -187,6 +187,94 @@ std::string trim_copy(std::string_view text) {
     return std::string(text.substr(begin, end - begin));
 }
 
+std::string base64_encode_main(std::string_view input) {
+    static constexpr char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string output;
+    output.reserve((input.size() + 2) / 3 * 4);
+    std::size_t index = 0;
+    while (index + 2 < input.size()) {
+        const unsigned a = static_cast<unsigned char>(input[index++]);
+        const unsigned b = static_cast<unsigned char>(input[index++]);
+        const unsigned c = static_cast<unsigned char>(input[index++]);
+        output.push_back(alphabet[a >> 2]);
+        output.push_back(alphabet[((a & 0x03u) << 4) | (b >> 4)]);
+        output.push_back(alphabet[((b & 0x0fu) << 2) | (c >> 6)]);
+        output.push_back(alphabet[c & 0x3fu]);
+    }
+    if (index < input.size()) {
+        const unsigned a = static_cast<unsigned char>(input[index++]);
+        output.push_back(alphabet[a >> 2]);
+        if (index < input.size()) {
+            const unsigned b =
+                static_cast<unsigned char>(input[index]);
+            output.push_back(alphabet[((a & 0x03u) << 4) | (b >> 4)]);
+            output.push_back(alphabet[(b & 0x0fu) << 2]);
+        } else {
+            output.push_back(alphabet[(a & 0x03u) << 4]);
+        }
+        output.push_back('=');
+        output.push_back('=');
+    }
+    return output;
+}
+
+std::optional<std::string> base64_decode_main(std::string_view input) {
+    if (input.size() % 4 != 0) {
+        return std::nullopt;
+    }
+    const auto value = [](unsigned char character) -> int {
+        if (character >= 'A' && character <= 'Z') {
+            return character - 'A';
+        }
+        if (character >= 'a' && character <= 'z') {
+            return character - 'a' + 26;
+        }
+        if (character >= '0' && character <= '9') {
+            return character - '0' + 52;
+        }
+        if (character == '+') {
+            return 62;
+        }
+        if (character == '/') {
+            return 63;
+        }
+        return -1;
+    };
+    std::string output;
+    output.reserve(input.size() / 4 * 3);
+    for (std::size_t index = 0; index < input.size(); index += 4) {
+        const char third = input[index + 2];
+        const char fourth = input[index + 3];
+        const bool pad_third = third == '=';
+        const bool pad_fourth = fourth == '=';
+        if (pad_third && !pad_fourth) {
+            return std::nullopt;
+        }
+        const int a = value(static_cast<unsigned char>(input[index]));
+        const int b = value(static_cast<unsigned char>(input[index + 1]));
+        const int c = pad_third
+                          ? 0
+                          : value(static_cast<unsigned char>(third));
+        const int d = pad_fourth
+                          ? 0
+                          : value(static_cast<unsigned char>(fourth));
+        if (a < 0 || b < 0 || c < 0 || d < 0) {
+            return std::nullopt;
+        }
+        output.push_back(static_cast<char>((a << 2) | (b >> 4)));
+        if (!pad_third) {
+            output.push_back(
+                static_cast<char>(((b & 0x0f) << 4) | (c >> 2)));
+        }
+        if (!pad_fourth && !pad_third) {
+            output.push_back(
+                static_cast<char>(((c & 0x03) << 6) | d));
+        }
+    }
+    return output;
+}
+
 void erase_last_codepoint(std::string &value) {
     if (value.empty()) {
         return;
@@ -247,7 +335,8 @@ std::string build_system_prompt(const std::string &environment) {
         "shell_input 写入或 eof，用 shell_signal 发送 INT/TERM/KILL 等信号；"
         "需要终端语义、合并 stdout/stderr 或真实 PTY 时用 shell_tty，"
         "再用 shell_input/shell_poll/shell_signal/shell_stop 控制；"
-        "远端 unixd provider 目前不提供 stdin/信号/PTY。\n\n"
+        "远端 unixd provider 通过持久 session 支持 stdin 与信号；PTY 暂不"
+        "支持。\n\n"
         "文件操作直接使用原生文件描述符工具：fs_open 取得 handle 并在打开时"
         "请求一次用户审批，fs_read/fs_write 用显式字节偏移读写，fs_truncate "
         "调整长度，fs_stat 查看 fstat，fs_sync 落盘，fs_list 做高频目录遍历，"
@@ -2177,11 +2266,15 @@ int main(int argc, char **argv) {
     if (!unix_socket.empty()) {
         shell_runner =
             [unix_socket](
-                std::string_view command, std::uint32_t timeout_ms,
+                const jing::ShellRequest &request,
                 jing::ShellStream stream,
-                jing::ShellContinue continue_run)
+                jing::ShellContinue continue_run,
+                jing::ShellControl &control)
             -> std::expected<libliui::native::RunResult,
                              std::string> {
+            if (request.tty) {
+                return std::unexpected("远端 shell provider 暂不支持 PTY");
+            }
             auto client =
                 libliui::native::ServiceClient::connect(unix_socket);
             if (!client) {
@@ -2189,14 +2282,143 @@ int main(int argc, char **argv) {
                     "unixd connect failed: " +
                     std::string(client.error().message));
             }
-            auto result = client->shell_run_stream(
-                command, timeout_ms, std::move(stream),
-                std::move(continue_run));
-            if (!result) {
+            nlohmann::json start;
+            start["op"] = "shell.start";
+            start["command"] = request.command;
+            start["timeout_ms"] = request.timeout_ms;
+            start["stdin"] = request.stdin;
+            const auto started = client->request_json(start.dump());
+            if (!started) {
                 return std::unexpected(
-                    std::string(result.error().message));
+                    "unixd shell.start failed: " +
+                    std::string(started.error().message));
             }
-            return std::move(*result);
+            std::string job_id;
+            try {
+                job_id = nlohmann::json::parse(*started)
+                             .value("job_id", "");
+            } catch (...) {
+            }
+            if (job_id.empty()) {
+                return std::unexpected("unixd shell.start returned no job id");
+            }
+            control.input =
+                [unix_socket, job_id](
+                    std::string_view data,
+                    bool eof) -> std::expected<void, std::string> {
+                auto control_client =
+                    libliui::native::ServiceClient::connect(unix_socket);
+                if (!control_client) {
+                    return std::unexpected(
+                        std::string(control_client.error().message));
+                }
+                nlohmann::json input;
+                input["op"] = "shell.input";
+                input["job_id"] = job_id;
+                input["data_base64"] = base64_encode_main(data);
+                input["eof"] = eof;
+                const auto response =
+                    control_client->request_json(input.dump());
+                if (!response) {
+                    return std::unexpected(
+                        std::string(response.error().message));
+                }
+                return {};
+            };
+            control.signal =
+                [unix_socket, job_id](
+                    std::string_view signal) -> std::expected<void, std::string> {
+                auto control_client =
+                    libliui::native::ServiceClient::connect(unix_socket);
+                if (!control_client) {
+                    return std::unexpected(
+                        std::string(control_client.error().message));
+                }
+                nlohmann::json request_json;
+                request_json["op"] = "shell.signal";
+                request_json["job_id"] = job_id;
+                request_json["signal"] = std::string(signal);
+                const auto response =
+                    control_client->request_json(request_json.dump());
+                if (!response) {
+                    return std::unexpected(
+                        std::string(response.error().message));
+                }
+                return {};
+            };
+            bool stop_sent = false;
+            for (;;) {
+                if (!continue_run() && !stop_sent) {
+                    nlohmann::json stop;
+                    stop["op"] = "shell.stop";
+                    stop["job_id"] = job_id;
+                    (void)client->request_json(stop.dump());
+                    stop_sent = true;
+                }
+                nlohmann::json poll;
+                poll["op"] = "shell.poll";
+                poll["job_id"] = job_id;
+                poll["wait_ms"] = 100;
+                poll["max_events"] = 100;
+                const auto polled = client->request_json(poll.dump());
+                if (!polled) {
+                    return std::unexpected(
+                        "unixd shell.poll failed: " +
+                        std::string(polled.error().message));
+                }
+                nlohmann::json response;
+                try {
+                    response = nlohmann::json::parse(*polled);
+                } catch (...) {
+                    return std::unexpected("unixd shell.poll returned invalid JSON");
+                }
+                for (const auto &event :
+                     response.value("events",
+                                    nlohmann::json::array())) {
+                    if (!event.is_object() ||
+                        event.value("event", "") != "shell.output") {
+                        continue;
+                    }
+                    const auto data = base64_decode_main(
+                        event.value("data_base64", ""));
+                    if (!data) {
+                        return std::unexpected(
+                            "unixd shell.output has invalid base64");
+                    }
+                    if (!data->empty() &&
+                        !stream(event.value("stream", "stdout") == "stderr",
+                                *data)) {
+                        if (!stop_sent) {
+                            nlohmann::json stop;
+                            stop["op"] = "shell.stop";
+                            stop["job_id"] = job_id;
+                            (void)client->request_json(stop.dump());
+                            stop_sent = true;
+                        }
+                    }
+                }
+                if (!response.value("finished", false)) {
+                    continue;
+                }
+                libliui::native::RunResult result;
+                const auto final =
+                    response.value("result", nlohmann::json::object());
+                result.exit_code = final.value("exit_code", -1);
+                result.term_signal = final.value("term_signal", 0);
+                result.timed_out = final.value("timed_out", false);
+                result.truncated = final.value("truncated", false);
+                const auto stdout = base64_decode_main(
+                    final.value("stdout_base64", ""));
+                const auto stderr = base64_decode_main(
+                    final.value("stderr_base64", ""));
+                if (!stdout || !stderr) {
+                    return std::unexpected(
+                        "unixd shell result has invalid base64");
+                }
+                result.stdout_text = *stdout;
+                result.stderr_text = *stderr;
+                return result;
+            }
         };
     }
     app.agent = std::make_unique<jing::Agent>(

@@ -77,7 +77,8 @@
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
     `shell` 的 `stdin: true`。PTY 复用同一套 job_id 控制。
   - unixd 已新增 `shell.start`/`poll`/`input`/`signal`/`stop` 持久作业协议
-    （普通管道 stdin/信号）；ServiceClient 和 PTY 远端接入尚未完成。
+    （普通管道 stdin/信号），ServiceClient/景远端 ShellRunner 已接入；
+    远端 PTY 尚未完成。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

@@ -67,10 +67,28 @@ using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
 using ShellStream = std::function<bool(bool stderr,
                                        std::string_view chunk)>;
 using ShellContinue = std::function<bool()>;
-using ShellRunner =
-    std::function<std::expected<libliui::native::RunResult, std::string>(
-        std::string_view command, std::uint32_t timeout_ms,
-        ShellStream stream, ShellContinue continue_run)>;
+
+struct ShellControl {
+    std::function<std::expected<void, std::string>(std::string_view data,
+                                                   bool eof)>
+        input;
+    std::function<std::expected<void, std::string>(std::string_view signal)>
+        signal;
+};
+
+struct ShellRequest {
+    std::string command;
+    std::uint32_t timeout_ms = 30000;
+    bool tty = false;
+    bool stdin = false;
+    int rows = 24;
+    int cols = 80;
+};
+
+using ShellRunner = std::function<std::expected<
+    libliui::native::RunResult, std::string>(
+    const ShellRequest &request, ShellStream stream,
+    ShellContinue continue_run, ShellControl &control)>;
 
 /*
  * OpenAI-compatible chat-completions request. The caller owns endpoint/model/

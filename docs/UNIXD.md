@@ -89,8 +89,8 @@ unit 文件见
 - `shell.signal` 向进程组发送信号；
 - `shell.stop` 请求取消。
 
-这条会话通道目前支持普通管道 stdin/信号，还没有在服务端接入 PTY；PTY 的
-服务端实现和客户端/景接入仍是后续步骤。
+这条会话通道支持普通管道 stdin/信号；服务端 PTY 以及景的远端 `shell_tty`
+仍未接入。
 
 协议面向本机 UDS；它不是直接暴露到局域网的认证协议。
 
@@ -161,6 +161,8 @@ libliui_unix_client_request_json(client, request_json, request_length,
 
 发送和接收 JSON result；C++ ServiceClient 对应 `request_json()`。它让
 `shell.start/poll/input/signal/stop` 等新操作无需继续扩展大量专用 C ABI。
+景的远端 `ShellRunner` 已使用这条 session 路径支持 stdin 和信号；PTY
+尚未接入。
 
 流式入口：
 
