@@ -45,6 +45,11 @@ unit 文件见
 {"op":"environment"}
 {"op":"shell.run","command":"printf hello","timeout_ms":30000}
 {"op":"shell.run.stream","command":"printf hello","timeout_ms":30000}
+{"op":"shell.start","command":"cat","timeout_ms":30000,"stdin":true}
+{"op":"shell.poll","job_id":"session-1","wait_ms":250}
+{"op":"shell.input","job_id":"session-1","data_base64":"aGkK","eof":true}
+{"op":"shell.signal","job_id":"session-1","signal":"TERM"}
+{"op":"shell.stop","job_id":"session-1"}
 ```
 
 响应始终为一行 JSON。成功时：
@@ -75,6 +80,17 @@ unit 文件见
 
 事件块边界由底层 `read` 决定，可能拆分 UTF-8 或一行文本；客户端必须按字节
 累积。`shell.run` 保持非流式兼容，`hello` 的 `capabilities` 同时列出两者。
+
+`shell.start` 返回持久作业 id，后续操作不再阻塞整条连接：
+
+- `shell.poll` 等待/收集 `shell.output` 事件，返回 `events`、`finished`、
+  `pid`，结束后附最终结果；
+- `shell.input` 向 stdin 管道写入 base64 数据，`eof` 关闭 stdin；
+- `shell.signal` 向进程组发送信号；
+- `shell.stop` 请求取消。
+
+这条会话通道目前支持普通管道 stdin/信号，还没有在服务端接入 PTY；PTY 的
+服务端实现和客户端/景接入仍是后续步骤。
 
 协议面向本机 UDS；它不是直接暴露到局域网的认证协议。
 
@@ -172,6 +188,7 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - socket 创建与 0600 权限；
 - `hello`、`environment`、`shell.run`；
 - `shell.run.stream` 的事件行与最终结果；
+- `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - 非法 JSON、缺少 `op`、字段错误；

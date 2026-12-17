@@ -145,6 +145,119 @@ def main() -> int:
                 )
                 return 1
 
+            started = call(
+                sock,
+                {
+                    "op": "shell.start",
+                    "command": "cat",
+                    "timeout_ms": 5000,
+                    "stdin": True,
+                },
+            )["result"]
+            job_id = started.get("job_id")
+            if not job_id:
+                print(f"shell.start returned no job_id: {started}", file=sys.stderr)
+                return 1
+            before_input = call(
+                sock,
+                {
+                    "op": "shell.poll",
+                    "job_id": job_id,
+                    "wait_ms": 50,
+                },
+            )["result"]
+            if before_input.get("finished"):
+                print(f"shell session exited too early: {before_input}", file=sys.stderr)
+                return 1
+            wrote = call(
+                sock,
+                {
+                    "op": "shell.input",
+                    "job_id": job_id,
+                    "data_base64": base64.b64encode(b"remote-stdin\n").decode(),
+                    "eof": True,
+                },
+            )["result"]
+            if wrote.get("written") != len(b"remote-stdin\n"):
+                print(f"shell.input wrote wrong size: {wrote}", file=sys.stderr)
+                return 1
+            session_text = b""
+            finished = None
+            for _ in range(50):
+                polled = call(
+                    sock,
+                    {
+                        "op": "shell.poll",
+                        "job_id": job_id,
+                        "wait_ms": 100,
+                    },
+                )["result"]
+                for event in polled.get("events", []):
+                    if event.get("event") == "shell.output":
+                        session_text += base64.b64decode(
+                            event["data_base64"]
+                        )
+                if polled.get("finished"):
+                    finished = polled
+                    break
+            if finished is None or b"remote-stdin" not in session_text:
+                print(
+                    f"shell session input/output wrong: {session_text} {finished}",
+                    file=sys.stderr,
+                )
+                return 1
+            signalled = call(
+                sock,
+                {
+                    "op": "shell.start",
+                    "command": "sleep 5",
+                    "timeout_ms": 5000,
+                    "stdin": False,
+                },
+            )["result"]
+            sleep_id = signalled.get("job_id")
+            if not sleep_id:
+                print(f"shell.start sleep returned no job_id: {signalled}", file=sys.stderr)
+                return 1
+            for _ in range(50):
+                ready = call(
+                    sock,
+                    {
+                        "op": "shell.poll",
+                        "job_id": sleep_id,
+                        "wait_ms": 100,
+                    },
+                )["result"]
+                if ready.get("pid"):
+                    break
+            else:
+                print("shell session never reported pid", file=sys.stderr)
+                return 1
+            call(
+                sock,
+                {
+                    "op": "shell.signal",
+                    "job_id": sleep_id,
+                    "signal": "TERM",
+                },
+            )
+            sleep_finished = None
+            for _ in range(50):
+                polled = call(
+                    sock,
+                    {
+                        "op": "shell.poll",
+                        "job_id": sleep_id,
+                        "wait_ms": 100,
+                    },
+                )["result"]
+                if polled.get("finished"):
+                    sleep_finished = polled
+                    break
+            if sleep_finished is None:
+                print("shell.signal did not finish sleep", file=sys.stderr)
+                return 1
+
             timed = call(
                 sock,
                 {

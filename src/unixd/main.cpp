@@ -12,12 +12,19 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cctype>
 #include <csignal>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
+#include <fcntl.h>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
@@ -148,6 +155,49 @@ std::string base64_encode(std::string_view input) {
     return output;
 }
 
+int base64_value(unsigned char character) {
+    if (character >= 'A' && character <= 'Z') {
+        return character - 'A';
+    }
+    if (character >= 'a' && character <= 'z') {
+        return character - 'a' + 26;
+    }
+    if (character >= '0' && character <= '9') {
+        return character - '0' + 52;
+    }
+    if (character == '+') {
+        return 62;
+    }
+    if (character == '/') {
+        return 63;
+    }
+    return -1;
+}
+
+std::string base64_decode(std::string_view input) {
+    std::string output;
+    int accumulator = 0;
+    int bits = 0;
+    for (const char character : input) {
+        if (character == '=') {
+            break;
+        }
+        const int value = base64_value(
+            static_cast<unsigned char>(character));
+        if (value < 0) {
+            return {};
+        }
+        accumulator = (accumulator << 6) | value;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            output.push_back(static_cast<char>(
+                (accumulator >> bits) & 0xFF));
+        }
+    }
+    return output;
+}
+
 std::string_view output_view(const char *text, std::uint32_t length) {
     return text != nullptr ? std::string_view(text, length)
                            : std::string_view();
@@ -167,6 +217,375 @@ bool send_shell_result(int fd, libliui_unix_run_result &result) {
         output_view(result.stderr_text, result.stderr_length));
     response["result"] = std::move(value);
     libliui_unix_run_result_destroy(&result);
+    return send_line(fd, response);
+}
+
+struct ShellSession {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<nlohmann::json> events;
+    bool finished = false;
+    bool stop = false;
+    int pid = 0;
+    int input_fd = -1;
+    std::string error;
+    nlohmann::json result;
+};
+
+std::mutex sessions_mutex;
+std::map<std::string, std::shared_ptr<ShellSession>> sessions;
+std::uint64_t next_session_id = 1;
+
+bool LIBLIUI_CALL session_stream(
+    void *userdata, libliui_unix_stream_kind stream,
+    const char *data, std::uint32_t length) {
+    auto *session = static_cast<ShellSession *>(userdata);
+    if (session == nullptr || data == nullptr || length == 0) {
+        return session != nullptr;
+    }
+    nlohmann::json event;
+    event["event"] = "shell.output";
+    event["stream"] =
+        stream == LIBLIUI_UNIX_STREAM_STDERR ? "stderr" : "stdout";
+    event["data_base64"] = base64_encode(
+        std::string_view(data, static_cast<std::size_t>(length)));
+    {
+        std::lock_guard lock(session->mutex);
+        session->events.push_back(std::move(event));
+    }
+    session->cv.notify_all();
+    return true;
+}
+
+bool LIBLIUI_CALL session_continue(void *userdata) {
+    auto *session = static_cast<ShellSession *>(userdata);
+    std::lock_guard lock(session->mutex);
+    return !session->stop;
+}
+
+void LIBLIUI_CALL session_started(void *userdata, std::int32_t pid) {
+    auto *session = static_cast<ShellSession *>(userdata);
+    std::lock_guard lock(session->mutex);
+    session->pid = pid;
+}
+
+std::string run_result_json(libliui_unix_run_result &result) {
+    nlohmann::json value;
+    value["exit_code"] = result.exit_code;
+    value["term_signal"] = result.term_signal;
+    value["timed_out"] = result.timed_out;
+    value["truncated"] = result.truncated;
+    value["stdout_base64"] = base64_encode(
+        output_view(result.stdout_text, result.stdout_length));
+    value["stderr_base64"] = base64_encode(
+        output_view(result.stderr_text, result.stderr_length));
+    libliui_unix_run_result_destroy(&result);
+    return value.dump();
+}
+
+bool handle_session_start(int fd, const nlohmann::json &request) {
+    if (!request.contains("command") ||
+        !request["command"].is_string()) {
+        return send_error(fd, "shell.start requires a string command",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const std::string command =
+        request["command"].get<std::string>();
+    if (command.find('\0') != std::string::npos) {
+        return send_error(fd, "shell.start command contains NUL",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::uint32_t timeout_ms = 30000;
+    if (request.contains("timeout_ms")) {
+        if (!request["timeout_ms"].is_number_integer()) {
+            return send_error(fd, "timeout_ms must be an integer",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        const auto value =
+            request["timeout_ms"].get<std::int64_t>();
+        if (value < 0 ||
+            static_cast<std::uint64_t>(value) > UINT32_MAX) {
+            return send_error(fd, "timeout_ms is out of range",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        timeout_ms = static_cast<std::uint32_t>(value);
+    }
+    const bool open_stdin = request.value("stdin", true);
+    auto session = std::make_shared<ShellSession>();
+    int stdin_read = -1;
+    if (open_stdin) {
+        std::array<int, 2> pipe_fds{-1, -1};
+        if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
+            return send_error(fd, "shell.start cannot create stdin pipe",
+                              LIBLIUI_RESULT_PLATFORM);
+        }
+        const int flags = ::fcntl(pipe_fds[1], F_GETFL, 0);
+        if (flags < 0 ||
+            ::fcntl(pipe_fds[1], F_SETFL, flags | O_NONBLOCK) != 0) {
+            (void)::close(pipe_fds[0]);
+            (void)::close(pipe_fds[1]);
+            return send_error(fd, "shell.start cannot configure stdin",
+                              LIBLIUI_RESULT_PLATFORM);
+        }
+        stdin_read = pipe_fds[0];
+        session->input_fd = pipe_fds[1];
+    }
+    std::string id;
+    {
+        std::lock_guard lock(sessions_mutex);
+        id = "session-" + std::to_string(next_session_id++);
+        sessions[id] = session;
+    }
+    std::thread([session, id, command, timeout_ms,
+                 stdin_read]() {
+        libliui_unix_run_result result{};
+        result.struct_size = sizeof(result);
+        const libliui_result code =
+            libliui_unix_shell_run_stream_io(
+                command.data(), static_cast<std::uint32_t>(command.size()),
+                timeout_ms, stdin_read, &session_stream, session.get(),
+                &session_continue, session.get(), &session_started,
+                session.get(), &result);
+        {
+            std::lock_guard lock(session->mutex);
+            if (code != LIBLIUI_RESULT_OK) {
+                session->error = libliui_unix_result_message(code);
+                libliui_unix_run_result_destroy(&result);
+            } else {
+                session->result = nlohmann::json::parse(
+                    run_result_json(result));
+            }
+            session->finished = true;
+            if (session->input_fd >= 0) {
+                (void)::close(session->input_fd);
+                session->input_fd = -1;
+            }
+        }
+        session->cv.notify_all();
+        (void)id;
+    }).detach();
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = {{"job_id", id}};
+    return send_line(fd, response);
+}
+
+std::shared_ptr<ShellSession> find_session(
+    const nlohmann::json &request, int fd, bool &ok) {
+    ok = true;
+    if (!request.contains("job_id") ||
+        !request["job_id"].is_string()) {
+        (void)send_error(fd, "shell session requires job_id",
+                         LIBLIUI_RESULT_INVALID_ARGUMENT);
+        ok = false;
+        return nullptr;
+    }
+    std::lock_guard lock(sessions_mutex);
+    const auto found =
+        sessions.find(request["job_id"].get<std::string>());
+    if (found == sessions.end()) {
+        (void)send_error(fd, "unknown shell session",
+                         LIBLIUI_RESULT_INVALID_ARGUMENT);
+        ok = false;
+        return nullptr;
+    }
+    return found->second;
+}
+
+bool handle_session_poll(int fd, const nlohmann::json &request) {
+    bool ok = false;
+    auto session = find_session(request, fd, ok);
+    if (!ok) {
+        return false;
+    }
+    std::uint32_t wait_ms = 250;
+    if (request.contains("wait_ms")) {
+        if (!request["wait_ms"].is_number_integer()) {
+            return send_error(fd, "wait_ms must be an integer",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        const auto value = request["wait_ms"].get<std::int64_t>();
+        if (value < 0 || value > 5000) {
+            return send_error(fd, "wait_ms is out of range",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        wait_ms = static_cast<std::uint32_t>(value);
+    }
+    const std::size_t max_events =
+        request.value("max_events", 100);
+    if (max_events < 1 || max_events > 1000) {
+        return send_error(fd, "max_events is out of range",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    nlohmann::json events = nlohmann::json::array();
+    nlohmann::json final_result;
+    std::string error;
+    bool finished = false;
+    bool remove = false;
+    int pid = 0;
+    {
+        std::unique_lock lock(session->mutex);
+        session->cv.wait_for(
+            lock, std::chrono::milliseconds(wait_ms), [&] {
+                return !session->events.empty() || session->finished;
+            });
+        while (!session->events.empty() &&
+               events.size() < max_events) {
+            events.push_back(std::move(session->events.front()));
+            session->events.pop_front();
+        }
+        finished = session->finished;
+        pid = session->pid;
+        if (finished) {
+            final_result = session->result;
+            error = session->error;
+            remove = session->events.empty();
+        }
+    }
+    if (remove) {
+        std::lock_guard lock(sessions_mutex);
+        if (request.contains("job_id")) {
+            sessions.erase(request["job_id"].get<std::string>());
+        }
+    }
+    nlohmann::json response;
+    response["ok"] = true;
+    nlohmann::json result;
+    if (request.contains("job_id")) {
+        result["job_id"] = request["job_id"];
+    }
+    result["events"] = std::move(events);
+    result["finished"] = finished;
+    if (pid > 0) {
+        result["pid"] = pid;
+    }
+    if (finished) {
+        if (!error.empty()) {
+            result["error"] = error;
+        } else {
+            result["result"] = std::move(final_result);
+        }
+    }
+    response["result"] = std::move(result);
+    return send_line(fd, response);
+}
+
+bool handle_session_input(int fd, const nlohmann::json &request) {
+    bool ok = false;
+    auto session = find_session(request, fd, ok);
+    if (!ok) {
+        return false;
+    }
+    if (!request.contains("data_base64") ||
+        !request["data_base64"].is_string()) {
+        return send_error(fd, "shell.input requires data_base64",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const std::string text = base64_decode(
+        request["data_base64"].get<std::string>());
+    if (text.empty() && !request["data_base64"].get<std::string>().empty()) {
+        return send_error(fd, "invalid base64",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::size_t written = 0;
+    {
+        std::lock_guard lock(session->mutex);
+        if (session->input_fd < 0) {
+            return send_error(fd, "shell session has no stdin",
+                              LIBLIUI_RESULT_INVALID_STATE);
+        }
+        while (written < text.size()) {
+            const ssize_t count = ::write(
+                session->input_fd, text.data() + written,
+                text.size() - written);
+            if (count < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    break;
+                }
+                return send_error(fd, "shell.input write failed",
+                                  LIBLIUI_RESULT_PLATFORM);
+            }
+            written += static_cast<std::size_t>(count);
+        }
+        if (request.value("eof", false)) {
+            (void)::close(session->input_fd);
+            session->input_fd = -1;
+        }
+    }
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = {{"written", written}};
+    return send_line(fd, response);
+}
+
+int signal_number_from_name(std::string name) {
+    for (char &character : name) {
+        character = static_cast<char>(
+            std::toupper(static_cast<unsigned char>(character)));
+    }
+    if (name == "INT") return SIGINT;
+    if (name == "TERM") return SIGTERM;
+    if (name == "KILL") return SIGKILL;
+    if (name == "HUP") return SIGHUP;
+    if (name == "QUIT") return SIGQUIT;
+    if (name == "USR1") return SIGUSR1;
+    if (name == "USR2") return SIGUSR2;
+    return 0;
+}
+
+bool handle_session_signal(int fd, const nlohmann::json &request) {
+    bool ok = false;
+    auto session = find_session(request, fd, ok);
+    if (!ok) {
+        return false;
+    }
+    if (!request.contains("signal") ||
+        !request["signal"].is_string()) {
+        return send_error(fd, "shell.signal requires a string signal",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const int number = signal_number_from_name(
+        request["signal"].get<std::string>());
+    if (number == 0) {
+        return send_error(fd, "unsupported signal",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    int pid = 0;
+    {
+        std::lock_guard lock(session->mutex);
+        pid = session->pid;
+    }
+    if (pid <= 0) {
+        return send_error(fd, "shell session has no pid",
+                          LIBLIUI_RESULT_INVALID_STATE);
+    }
+    if (::kill(-pid, number) != 0) {
+        return send_error(fd, "shell.signal failed",
+                          LIBLIUI_RESULT_PLATFORM);
+    }
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = {{"pid", pid}, {"signal", number}};
+    return send_line(fd, response);
+}
+
+bool handle_session_stop(int fd, const nlohmann::json &request) {
+    bool ok = false;
+    auto session = find_session(request, fd, ok);
+    if (!ok) {
+        return false;
+    }
+    {
+        std::lock_guard lock(session->mutex);
+        session->stop = true;
+    }
+    session->cv.notify_all();
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = {{"stopping", true}};
     return send_line(fd, response);
 }
 
@@ -312,7 +731,9 @@ bool handle_hello(int fd, const nlohmann::json &request) {
     value["pid"] = static_cast<std::int64_t>(::getpid());
     value["capabilities"] =
         nlohmann::json::array(
-            {"environment", "shell.run", "shell.run.stream"});
+            {"environment", "shell.run", "shell.run.stream",
+             "shell.start", "shell.poll", "shell.input",
+             "shell.signal", "shell.stop"});
     response["result"] = std::move(value);
     return send_line(fd, response);
 }
@@ -335,6 +756,21 @@ bool handle_request(int fd, const nlohmann::json &request) {
     }
     if (op == "shell.run.stream") {
         return handle_shell(fd, request, true);
+    }
+    if (op == "shell.start") {
+        return handle_session_start(fd, request);
+    }
+    if (op == "shell.poll") {
+        return handle_session_poll(fd, request);
+    }
+    if (op == "shell.input") {
+        return handle_session_input(fd, request);
+    }
+    if (op == "shell.signal") {
+        return handle_session_signal(fd, request);
+    }
+    if (op == "shell.stop") {
+        return handle_session_stop(fd, request);
     }
     return send_error(fd, "unsupported operation",
                       LIBLIUI_RESULT_UNSUPPORTED);
