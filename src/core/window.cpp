@@ -777,6 +777,7 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
         }
 
         state.renderer.resize(*window->target, bw, bh);
+        state.path_masks.begin_frame();
         state.atlas.begin_frame();
         state.shaper.begin_frame(libliui::text::Shaper::Surface::window);
 

@@ -707,6 +707,25 @@ namespace libliui::ui {
         clips_.pop_back();
     }
 
+    void Painter::push_state() {
+        states_.push_back(PaintState{clip_, clips_, alpha_});
+    }
+
+    bool Painter::pop_state() {
+        if (states_.empty()) {
+            return false;
+        }
+        clip_ = states_.back().clip;
+        clips_ = std::move(states_.back().clips);
+        alpha_ = states_.back().alpha;
+        states_.pop_back();
+        return true;
+    }
+
+    std::size_t Painter::clip_depth() const {
+        return clips_.size();
+    }
+
     // Line breaking at spaces and around CJK characters, from a single shaping pass. The lines point into s.
     void Painter::wrap_into(std::vector<std::string_view> &out, std::string_view s, float size, float width, uint8_t features,
                             bool balanced, uint16_t face) {

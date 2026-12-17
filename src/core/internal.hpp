@@ -17,6 +17,7 @@
 #include "wl/display.hpp"
 #include "wl/window.hpp"
 #include "ui/path_mask.hpp"
+#include "geom/transform.hpp"
 
 #include "libliui/core/application.h"
 #include "libliui/core/canvas.h"
@@ -55,6 +56,8 @@ struct libliui_core_canvas {
     float scale = 1;
     bool active = false;
     std::uint32_t clip_depth = 0;
+    libliui::geom::Affine transform;
+    std::vector<libliui::geom::Affine> transform_stack;
 };
 
 struct libliui_core_texture_shadow {

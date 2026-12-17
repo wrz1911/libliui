@@ -14,9 +14,11 @@ namespace libliui::ui {
     } // namespace
 
     bool PathMaskCache::Key::operator<(const Key &other) const {
-        return std::tie(path, instance, generation, fill_rule, scale) <
+        return std::tie(path, instance, generation, fill_rule, scale, transform,
+                        kind, stroke_width) <
                std::tie(other.path, other.instance, other.generation,
-                        other.fill_rule, other.scale);
+                        other.fill_rule, other.scale, other.transform,
+                        other.kind, other.stroke_width);
     }
 
     PathMaskCache::PathMaskCache(gfx::Renderer &renderer)
@@ -29,6 +31,12 @@ namespace libliui::ui {
         }
     }
 
+    void PathMaskCache::begin_frame() {
+        while (entries_.size() > kMaxEntries) {
+            erase_oldest();
+        }
+    }
+
     void PathMaskCache::erase_oldest() {
         if (entries_.empty()) {
             return;
@@ -38,15 +46,36 @@ namespace libliui::ui {
         entries_.erase(it);
     }
 
-    std::optional<PathMaskTexture> PathMaskCache::get(const geom::Path &path,
-                                                       double scale) {
-        const Key key{&path, path.instance_id(), path.generation(),
-                      static_cast<std::uint32_t>(path.fill_rule()), scale};
+    std::optional<PathMaskTexture> PathMaskCache::get(
+        const geom::Path &path, double scale, const geom::Affine &transform) {
+        return get_impl(path, scale, transform, Kind::fill, 0.0);
+    }
+
+    std::optional<PathMaskTexture> PathMaskCache::get_stroke(
+        const geom::Path &path, double width, double scale,
+        const geom::Affine &transform) {
+        return get_impl(path, scale, transform, Kind::stroke, width);
+    }
+
+    std::optional<PathMaskTexture> PathMaskCache::get_impl(
+        const geom::Path &path, double scale, const geom::Affine &transform,
+        Kind kind, double width) {
+        const Key key{&path,
+                      path.instance_id(),
+                      path.generation(),
+                      static_cast<std::uint32_t>(path.fill_rule()),
+                      scale,
+                      transform,
+                      kind,
+                      width};
         const auto found = entries_.find(key);
         if (found != entries_.end()) {
             return found->second.texture;
         }
-        const auto mask = geom::rasterize_fill(path, scale);
+        const auto mask =
+            kind == Kind::fill
+                ? geom::rasterize_fill(path, scale, transform)
+                : geom::rasterize_stroke(path, width, scale, transform);
         if (!mask.has_value()) {
             return std::nullopt;
         }
@@ -86,9 +115,6 @@ namespace libliui::ui {
         result.width = static_cast<double>(mask->width) / scale;
         result.height = static_cast<double>(mask->height) / scale;
 
-        if (entries_.size() >= kMaxEntries) {
-            erase_oldest();
-        }
         entries_.emplace(key, Entry{result});
         return result;
     }

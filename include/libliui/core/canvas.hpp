@@ -28,6 +28,15 @@ struct Color {
     float a = 1.0f;
 };
 
+struct Matrix {
+    float xx = 1.0f;
+    float xy = 0.0f;
+    float yx = 0.0f;
+    float yy = 1.0f;
+    float tx = 0.0f;
+    float ty = 0.0f;
+};
+
 struct Shadow {
     Color color{0.0f, 0.0f, 0.0f, 0.0f};
     float offset_x = 0.0f;
@@ -324,6 +333,51 @@ public:
             handle_, texture.native_handle(),
             libliui_rect{rect.x, rect.y, rect.width, rect.height},
             &c_shadow));
+    }
+
+    [[nodiscard]] std::expected<void, Error> save() const {
+        return to_expected(libliui_core_canvas_save(handle_));
+    }
+
+    [[nodiscard]] std::expected<void, Error> restore() const {
+        return to_expected(libliui_core_canvas_restore(handle_));
+    }
+
+    [[nodiscard]] std::expected<void, Error> translate(float x, float y) const {
+        return to_expected(libliui_core_canvas_translate(handle_, x, y));
+    }
+
+    [[nodiscard]] std::expected<void, Error> scale(float x, float y) const {
+        return to_expected(libliui_core_canvas_scale(handle_, x, y));
+    }
+
+    [[nodiscard]] std::expected<void, Error> rotate(float radians) const {
+        return to_expected(libliui_core_canvas_rotate(handle_, radians));
+    }
+
+    [[nodiscard]] std::expected<void, Error> set_alpha(float alpha) const {
+        return to_expected(libliui_core_canvas_set_alpha(handle_, alpha));
+    }
+
+    [[nodiscard]] std::expected<float, Error> alpha() const {
+        float value = 0.0f;
+        const libliui_result result =
+            libliui_core_canvas_get_alpha(handle_, &value);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return value;
+    }
+
+    [[nodiscard]] std::expected<Matrix, Error> transform() const {
+        libliui_core_matrix matrix{};
+        const libliui_result result =
+            libliui_core_canvas_get_transform(handle_, &matrix);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Matrix{matrix.xx, matrix.xy, matrix.yx,
+                      matrix.yy, matrix.tx, matrix.ty};
     }
 
     [[nodiscard]] std::expected<void, Error> push_clip(Rect rect) const {

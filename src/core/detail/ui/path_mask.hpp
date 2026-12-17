@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "geom/path.hpp"
+#include "geom/transform.hpp"
 #include "gfx/renderer.hpp"
 
 namespace libliui::ui {
@@ -27,19 +28,35 @@ namespace libliui::ui {
         PathMaskCache(const PathMaskCache &) = delete;
         PathMaskCache &operator=(const PathMaskCache &) = delete;
 
-        // On a miss, rasterizes at device scale and uploads an R8-ish coverage
-        // texture (stored as white RGBA with alpha coverage) for tinted image
-        // composition. Returns nullopt for an empty/invalid/huge path.
+        // On a miss, rasterizes at device scale and uploads a coverage texture
+        // (white RGBA with alpha coverage) for tinted image composition.
+        // Returns nullopt for an empty/invalid/huge path.
         std::optional<PathMaskTexture> get(const geom::Path &path,
-                                            double scale);
+                                            double scale,
+                                            const geom::Affine &transform = {});
+        std::optional<PathMaskTexture> get_stroke(const geom::Path &path,
+                                                   double width, double scale,
+                                                   const geom::Affine &transform = {});
+
+        // Evicts excess entries only before a frame starts, when none of the
+        // current frame's primitives can still reference those textures.
+        void begin_frame();
 
     private:
+        enum class Kind : std::uint8_t {
+            fill,
+            stroke
+        };
+
         struct Key {
             const geom::Path *path = nullptr;
             std::uint64_t instance = 0;
             std::uint64_t generation = 0;
             std::uint32_t fill_rule = 0;
             double scale = 1.0;
+            geom::Affine transform{};
+            Kind kind = Kind::fill;
+            double stroke_width = 0.0;
 
             bool operator<(const Key &other) const;
         };
@@ -48,6 +65,10 @@ namespace libliui::ui {
             PathMaskTexture texture;
         };
 
+        std::optional<PathMaskTexture> get_impl(const geom::Path &path,
+                                                double scale,
+                                                const geom::Affine &transform,
+                                                Kind kind, double width);
         void erase_oldest();
 
         gfx::Renderer &renderer_;

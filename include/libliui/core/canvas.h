@@ -44,6 +44,19 @@ typedef struct libliui_color {
     float a;
 } libliui_color;
 
+/*
+ * 2D affine transform: x' = xx*x + xy*y + tx, y' = yx*x + yy*y + ty.
+ * Window coordinates have y down, so positive rotation is clockwise.
+ */
+typedef struct libliui_core_matrix {
+    float xx;
+    float xy;
+    float yx;
+    float yy;
+    float tx;
+    float ty;
+} libliui_core_matrix;
+
 #define LIBLIUI_TEXT_STYLE_BOLD (1u << 0)
 #define LIBLIUI_TEXT_STYLE_UNDERLINE (1u << 1)
 
@@ -72,6 +85,28 @@ typedef struct libliui_core_text_metrics {
     float descent;
     float line_height;
 } libliui_core_text_metrics;
+
+/*
+ * Canvas Core state stack. save/restore cover the affine transform and the
+ * Painter clip + global alpha state. Legacy rectangle/text/image functions
+ * currently honor clip/alpha but not the affine transform; Path fill/stroke
+ * honor all three.
+ */
+LIBLIUI_API libliui_result libliui_core_canvas_save(libliui_core_canvas *canvas);
+LIBLIUI_API libliui_result libliui_core_canvas_restore(libliui_core_canvas *canvas);
+LIBLIUI_API libliui_result
+libliui_core_canvas_translate(libliui_core_canvas *canvas, float x, float y);
+LIBLIUI_API libliui_result
+libliui_core_canvas_scale(libliui_core_canvas *canvas, float x, float y);
+LIBLIUI_API libliui_result
+libliui_core_canvas_rotate(libliui_core_canvas *canvas, float radians);
+LIBLIUI_API libliui_result
+libliui_core_canvas_set_alpha(libliui_core_canvas *canvas, float alpha);
+LIBLIUI_API libliui_result
+libliui_core_canvas_get_alpha(const libliui_core_canvas *canvas, float *out_alpha);
+LIBLIUI_API libliui_result
+libliui_core_canvas_get_transform(const libliui_core_canvas *canvas,
+                                  libliui_core_matrix *out_matrix);
 
 /* Logical window content size and the current scale factor. */
 LIBLIUI_API libliui_result

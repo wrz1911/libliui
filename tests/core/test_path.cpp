@@ -4,6 +4,7 @@
 
 #include "libliui/core/path.hpp"
 #include "geom/path_mask.hpp"
+#include "geom/transform.hpp"
 
 namespace {
 
@@ -134,6 +135,104 @@ int main() {
           "line_to requires an open subpath");
     check(!invalid.move_to(std::nanf(""), 0.0f).has_value(),
           "non-finite coordinates are rejected");
+
+    auto alpha_at = [](const libliui::geom::Mask &mask, double x,
+                       double y) -> int {
+        const int px = static_cast<int>(std::floor((x - mask.origin_x) *
+                                                   mask.scale));
+        const int py = static_cast<int>(std::floor((y - mask.origin_y) *
+                                                   mask.scale));
+        if (px < 0 || py < 0 || px >= static_cast<int>(mask.width) ||
+            py >= static_cast<int>(mask.height)) {
+            return 0;
+        }
+        return mask.alpha[static_cast<std::size_t>(py) * mask.width + px];
+    };
+
+    libliui::geom::Path mask_rect;
+    mask_rect.move_to(0.0, 0.0);
+    mask_rect.line_to(10.0, 0.0);
+    mask_rect.line_to(10.0, 10.0);
+    mask_rect.line_to(0.0, 10.0);
+    mask_rect.close();
+    auto rect_mask = libliui::geom::rasterize_fill(mask_rect, 1.0);
+    check(rect_mask.has_value(), "rectangle produces a fill mask");
+    if (rect_mask.has_value()) {
+        check(alpha_at(*rect_mask, 5.0, 5.0) == 255,
+              "rectangle mask is opaque inside");
+        check(alpha_at(*rect_mask, -1.0, 5.0) == 0,
+              "rectangle mask is transparent outside");
+        check(alpha_at(*rect_mask, 0.0, 5.0) > 0,
+              "rectangle mask includes the left boundary");
+    }
+
+    libliui::geom::Path mask_hole;
+    mask_hole.move_to(0.0, 0.0);
+    mask_hole.line_to(20.0, 0.0);
+    mask_hole.line_to(20.0, 20.0);
+    mask_hole.line_to(0.0, 20.0);
+    mask_hole.close();
+    mask_hole.move_to(5.0, 5.0);
+    mask_hole.line_to(5.0, 15.0);
+    mask_hole.line_to(15.0, 15.0);
+    mask_hole.line_to(15.0, 5.0);
+    mask_hole.close();
+    auto hole_mask = libliui::geom::rasterize_fill(mask_hole, 1.0);
+    check(hole_mask.has_value(), "hole path produces a fill mask");
+    if (hole_mask.has_value()) {
+        check(alpha_at(*hole_mask, 10.0, 10.0) == 0,
+              "opposite-winding inner contour is a mask hole");
+        check(alpha_at(*hole_mask, 2.0, 2.0) == 255,
+              "mask ring is opaque outside the hole");
+    }
+    mask_hole.set_fill_rule(libliui::geom::FillRule::even_odd);
+    auto even_odd_mask = libliui::geom::rasterize_fill(mask_hole, 1.0);
+    check(even_odd_mask.has_value(), "even-odd path produces a fill mask");
+    if (even_odd_mask.has_value()) {
+        check(alpha_at(*even_odd_mask, 2.0, 2.0) == 255,
+              "even-odd mask keeps the ring");
+    }
+
+    auto scaled_mask = libliui::geom::rasterize_fill(mask_rect, 2.0);
+    check(scaled_mask.has_value() && scaled_mask->width > 20,
+          "mask resolution follows the target scale");
+    if (scaled_mask.has_value()) {
+        check(alpha_at(*scaled_mask, 5.0, 5.0) == 255,
+              "scaled mask is opaque inside the shape");
+    }
+
+    auto moved_mask = libliui::geom::rasterize_fill(
+        mask_rect, 1.0, libliui::geom::Affine::translation(30.0, 40.0));
+    check(moved_mask.has_value(), "translated path produces a fill mask");
+    if (moved_mask.has_value()) {
+        check(alpha_at(*moved_mask, 35.0, 45.0) == 255,
+              "translated path mask lands at the transformed position");
+        check(alpha_at(*moved_mask, 5.0, 5.0) == 0,
+              "translated path leaves the original position empty");
+    }
+
+    libliui::geom::Path stroke_line;
+    stroke_line.move_to(0.0, 10.0);
+    stroke_line.line_to(20.0, 10.0);
+    auto stroke = libliui::geom::rasterize_stroke(stroke_line, 2.0, 1.0);
+    check(stroke.has_value(), "an open line produces a stroke mask");
+    if (stroke.has_value()) {
+        check(alpha_at(*stroke, 10.0, 10.0) == 255,
+              "stroke center is opaque");
+        check(alpha_at(*stroke, 10.0, 13.0) == 0,
+              "stroke mask stays near the line");
+        check(alpha_at(*stroke, 0.1, 10.0) > 200,
+              "open stroke gets a round cap");
+    }
+    auto translated_stroke = libliui::geom::rasterize_stroke(
+        stroke_line, 2.0, 1.0,
+        libliui::geom::Affine::translation(10.0, 20.0));
+    check(translated_stroke.has_value(),
+          "translated stroke produces a mask");
+    if (translated_stroke.has_value()) {
+        check(alpha_at(*translated_stroke, 20.0, 30.0) == 255,
+              "translated stroke is opaque at its new center");
+    }
 
     if (failures != 0) {
         return 1;

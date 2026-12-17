@@ -365,6 +365,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-318 | Agency Core Grant 与 UDS：`libliui_agency_grant`（profiles/capabilities）与 `session_create_with_grant`；`session.hello` 只能协商授权 Profile，所有方法按 capability 门禁；单客户端 UDS（0600、同 UID SO_PEERCRED、连接后 unlink）。C 测试与真实 UDS 子进程测试 | 授权是 Session 创建时的宿主决定；UDS 只做本地 IPC 卫生，不替代用户授权；参考 AT-SPI/D-Bus 与本地 capability daemon 的 0600/peer 验证经验；B-317 |
 | B-319 | Canvas Core Path v0：内部 `geom::Path` 保留曲线命令，按需自适应展平；精确导数极值边界；直接 winding/even-odd 填充命中，支持多轮廓/孔/自交；公共 `libliui_core_path_*` 与 C++26 `Path`；测试 `core.path` | 先用可靠几何语义固定 Path 对象，再接 GPU；不做对任意路径直接耳切的地基；ABI 追加，旧 Canvas 函数保留；B-315、A-26 |
 | B-320 | Canvas Path 填充 v0：4x 垂直超采样 + 水平解析覆盖的 CPU 覆盖率掩码；按 path 实例/版本/填充规则/scale 缓存为纹理，经现有图像 shader 合成；`libliui_core_canvas_fill_path` / C++ `fill_path` 接入窗口 | 先让任意路径可用且 AA 正确，再评估 GPU stencil；掩码可复用于阴影/图层；不接耳切；B-319 |
+| B-321 | Canvas 状态栈与 Path 描边：`save/restore` 保存仿射变换、Painter clip 与 alpha；`translate/scale/rotate/set_alpha`；Path 填充/描边使用状态；描边用距离场覆盖率（round join/cap），非均匀变换按 max stretch 近似；真实 Wayland 测试覆盖 | 先确立可组合状态语义；旧图元仅跟随 alpha/clip、变换待迁移；描边 caps/joins 选项与 GPU 优化后续；B-320、B-319 |
 
 ## 3. 继承自 Lyren
 

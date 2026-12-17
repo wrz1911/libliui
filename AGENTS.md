@@ -2584,6 +2584,27 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 6
+
+- Canvas 状态：内部 `Affine`；Canvas 保存 transform，Painter 增加 clip/alpha
+  状态栈；公共 `canvas_save/restore/translate/scale/rotate/set_alpha/get_alpha/
+  get_transform` 与 C++ 方法；`save/restore` 覆盖变换、clip、alpha。
+  `clip_depth` 在 restore 后与 Painter sync；真实 Wayland 测试覆盖 save→clip→
+  restore→pop 失败。
+- Path 填充/描边使用当前 Canvas transform；描边 `geom::rasterize_stroke`
+  是距离场覆盖率，round join/cap、开放/闭合轮廓；非均匀变换按 max stretch
+  近似。PathMaskCache key 增加 transform、kind、stroke width。
+- 旧 fill_rect/text/image 目前只跟随 alpha/clip；尚未跟随变换（迁移期缺口，
+  文档明确）。测试 `core.path` 已补填充/变换/描边掩码；Wayland 测试已补
+  state stack、Path fill/stroke、clip 恢复。全量 dev 39/39。
+- 调研记录（2026-12-17）：
+  - [SkCanvas save/restore](https://chromium.journaldev.googlesource.com/skia/+/ffb3d688b0e76ad7d1517657b00e4525cc603f40/site/user/api/SkCanvas_Reference.md#2)：save/restore 同时恢复 Matrix、Clip、Draw Filter；状态栈应配对。
+  - [JavaFX BasicStroke](https://cr.openjdk.org/%7Elbourges/marlinFX/marlinFX-8188062.0/raw_files/new/modules/javafx.graphics/src/main/java/com/sun/prism/BasicStroke.java#2)：cap/join（butt/round/square、miter/round/bevel）与 miter 累积需要独立处理。
+  - [距离场 AA](https://patentimages.storage.googleapis.com/64/e4/69/8ec0cfef40853a/US20220051381A1.pdf#2)：单次距离采样即可得到平滑边缘。
+  - 对本项目：状态栈先覆盖 transform/clip/alpha；描边先用距离场 round cap/join，
+    后续再补 cap/join 选项与 GPU 方案；不要把“状态只影响 Path”误当成最终状态。
+- 下一步：Path 描边样式/裁剪命中与旧图元状态迁移；之后 Paint/Layer/Material。
+
 ## 2026-12-17 Canvas Core Round 5
 
 - 新增 `geom::rasterize_fill`：4x 垂直超采样 + 水平解析覆盖的 CPU AA 掩码，

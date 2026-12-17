@@ -133,4 +133,12 @@ fill_path(const Canvas &canvas, const Path &path, Color color) {
         libliui_color{color.r, color.g, color.b, color.a}));
 }
 
+[[nodiscard]] inline std::expected<void, Error>
+stroke_path(const Canvas &canvas, const Path &path, Color color,
+            float width) {
+    return to_expected(libliui_core_canvas_stroke_path(
+        canvas.native_handle(), path.native_handle(),
+        libliui_color{color.r, color.g, color.b, color.a}, width));
+}
+
 } // namespace libliui::core

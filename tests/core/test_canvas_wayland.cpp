@@ -45,6 +45,8 @@ struct Results {
     bool text_shadow = false;
     bool text_oversample = false;
     bool path_fill = false;
+    bool path_stroke = false;
+    bool state_stack = false;
     bool clip = false;
     bool measure = false;
     bool metrics = false;
@@ -190,6 +192,68 @@ int main(int argc, char **argv) {
             libliui::core::fill_path(canvas, path,
                                      Color{0.15f, 0.65f, 0.45f, 0.9f})
                 .has_value();
+
+        results.state_stack = canvas.save().has_value();
+        results.state_stack =
+            results.state_stack &&
+            canvas.translate(30.0f, 20.0f).has_value();
+        results.state_stack =
+            results.state_stack && canvas.scale(1.25f, 1.25f).has_value();
+        results.state_stack =
+            results.state_stack && canvas.rotate(0.35f).has_value();
+        results.state_stack =
+            results.state_stack && canvas.set_alpha(0.75f).has_value();
+        if (const auto current_transform = canvas.transform();
+            current_transform.has_value()) {
+            results.state_stack =
+                results.state_stack &&
+                std::fabs(current_transform->tx - 30.0f) < 0.001f &&
+                std::fabs(current_transform->ty - 20.0f) < 0.001f;
+        } else {
+            results.state_stack = false;
+        }
+        Path transformed_path;
+        transformed_path.move_to(0.0f, 0.0f).value();
+        transformed_path.line_to(60.0f, 0.0f).value();
+        transformed_path.line_to(60.0f, 40.0f).value();
+        transformed_path.close().value();
+        results.state_stack =
+            results.state_stack &&
+            libliui::core::fill_path(canvas, transformed_path,
+                                     Color{0.9f, 0.7f, 0.2f, 0.8f})
+                .has_value();
+        results.path_stroke =
+            libliui::core::stroke_path(canvas, transformed_path,
+                                       Color{0.2f, 0.4f, 0.9f, 1.0f}, 3.0f)
+                .has_value();
+        results.state_stack =
+            results.state_stack && canvas.restore().has_value();
+        if (const auto restored_transform = canvas.transform();
+            restored_transform.has_value()) {
+            results.state_stack =
+                results.state_stack &&
+                std::fabs(restored_transform->tx) < 0.001f &&
+                std::fabs(restored_transform->ty) < 0.001f;
+        } else {
+            results.state_stack = false;
+        }
+        if (const auto restored_alpha = canvas.alpha();
+            restored_alpha.has_value()) {
+            results.state_stack =
+                results.state_stack &&
+                std::fabs(*restored_alpha - 1.0f) < 0.001f;
+        } else {
+            results.state_stack = false;
+        }
+        results.state_stack =
+            results.state_stack && canvas.save().has_value();
+        results.state_stack =
+            results.state_stack &&
+            canvas.push_clip({20.0f, 20.0f, 40.0f, 40.0f}).has_value();
+        results.state_stack =
+            results.state_stack && canvas.restore().has_value();
+        results.state_stack =
+            results.state_stack && !canvas.pop_clip().has_value();
         const auto measured =
             canvas.measure_text("libliui", TextStyle{.size = 16.0f, .color = color});
         results.measure = measured.has_value();
@@ -261,6 +325,8 @@ int main(int argc, char **argv) {
     CHECK(results.text_shadow);
     CHECK(results.text_oversample);
     CHECK(results.path_fill);
+    CHECK(results.path_stroke);
+    CHECK(results.state_stack);
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.metrics);

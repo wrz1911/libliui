@@ -183,6 +183,11 @@ namespace libliui::ui {
 
         void push_clip(Rect r);
         void pop_clip();
+        // Canvas Core state: save/restore clip and alpha. Canvas additionally
+        // tracks its own affine transform.
+        void push_state();
+        bool pop_state();
+        std::size_t clip_depth() const;
         // Multiplies the alpha of everything drawn afterwards (fades of popups and toasts).
         void set_alpha(float a) {
             alpha_ = a;
@@ -244,6 +249,12 @@ namespace libliui::ui {
         bool recording_ = false;
         std::vector<gfx::Prim> prims_, deferred_;
         std::vector<std::array<float, 4>> clips_;
+        struct PaintState {
+            std::array<float, 4> clip;
+            std::vector<std::array<float, 4>> clips;
+            float alpha = 1.0f;
+        };
+        std::vector<PaintState> states_;
         struct Wipe {
             float at, soft;
             Color rest;

@@ -74,6 +74,16 @@ libliui_core_canvas_fill_path(libliui_core_canvas *canvas,
                               const libliui_core_path *path,
                               libliui_color color);
 
+/*
+ * Strokes path with the current Canvas transform and alpha. v0 uses round
+ * joins and round caps; width is in path-local logical units. Non-uniform
+ * transform/scale uses the maximum axis stretch for stroke width.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_stroke_path(libliui_core_canvas *canvas,
+                                const libliui_core_path *path,
+                                libliui_color color, float width);
+
 #ifdef __cplusplus
 }
 #endif

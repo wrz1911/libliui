@@ -24,9 +24,10 @@
   CMake 导出目标一并安装。
 - 仍未实现：AT-SPI 投影、render 帧、多客户端 UDS server、UI 事件循环集成；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
-  C++26 `Path`；Path 填充经缓存式 CPU 覆盖率掩码接入现有 GPU 图像管线
-  （`libliui_core_canvas_fill_path` / `fill_path`）；测试 `core.path` 与真实
-  KWin/Wayland Canvas 测试；Path 描边、Canvas 状态栈、Paint/Layer/Image/Text/
+  C++26 `Path`；Path 填充和描边经缓存式 CPU 掩码接入现有 GPU 图像管线
+  （`fill_path` / `stroke_path`）；Canvas `save/restore`、变换、clip、alpha
+  状态栈已实现，Path 绘制跟随状态，旧绘制函数仅跟随 alpha/clip；测试
+  `core.path` 与真实 KWin/Wayland Canvas 测试；Paint/Layer/Image/Text/
   Material 仍未开始；旧 `libliui_core` / `libliui_ui` 仍是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 

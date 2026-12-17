@@ -305,6 +305,7 @@ namespace libliui::geom {
                             current.points.push_back(start);
                         }
                         if (current.points.size() >= 2) {
+                            current.closed = true;
                             contours.push_back(std::move(current));
                         }
                         current = Contour{};

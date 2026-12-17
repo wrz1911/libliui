@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "geom/path.hpp"
+#include "geom/transform.hpp"
 
 namespace libliui::geom {
 
@@ -29,5 +30,19 @@ namespace libliui::geom {
      */
     std::optional<Mask> rasterize_fill(const Path &path, double scale,
                                        double pad_pixels = 1.0);
+    std::optional<Mask> rasterize_fill(const Path &path, double scale,
+                                       const Affine &transform,
+                                       double pad_pixels = 1.0);
+
+    /*
+     * Distance-field stroke mask (v0: round joins and round caps). width is in
+     * path-local logical units; the transform and scale convert it to device
+     * pixels. Non-uniform transforms use the maximum axis stretch, so stroke
+     * width under shear/non-uniform scale is approximate. Closed contours have
+     * no caps; open contours get round caps.
+     */
+    std::optional<Mask> rasterize_stroke(const Path &path, double width,
+                                         double scale, const Affine &transform = {},
+                                         double pad_pixels = 1.0);
 
 } // namespace libliui::geom

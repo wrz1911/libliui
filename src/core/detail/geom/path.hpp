@@ -25,6 +25,7 @@ namespace libliui::geom {
 
     struct Contour {
         std::vector<Point> points;
+        bool closed = false;
     };
 
     // Reusable vector path core. It keeps authored commands (curves are not
