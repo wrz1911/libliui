@@ -12,6 +12,7 @@
 #include "libliui/core/canvas.h"
 #include "libliui/core/layer.h"
 #include "libliui/core/path.h"
+#include "libliui/core/text.h"
 #include "text/atlas.hpp"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
@@ -98,6 +99,10 @@ namespace {
         paint.x1 = x1;
         paint.y1 = y1;
         return paint;
+    }
+
+    void count_text_rect(void *userdata, libliui_rect) {
+        ++*static_cast<int *>(userdata);
     }
 
     libliui_core_paint radial_paint(float r0, float g0, float b0, float a0,
@@ -273,6 +278,66 @@ int main() {
                 libliui_core_path_destroy(mask);
             }
             libliui_core_layer_destroy(layer);
+        }
+
+        libliui_core_text_run text_run{};
+        text_run.struct_size = sizeof(text_run);
+        text_run.utf8 = "H";
+        text_run.utf8_length = 1;
+        text_run.style.struct_size = sizeof(text_run.style);
+        text_run.style.size = 20.0f;
+        text_run.style.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+        text_run.tag = 42;
+        libliui_core_text *text_object = nullptr;
+        check(libliui_core_text_create(&text_run, 1, 200.0f, &text_object) ==
+                      LIBLIUI_RESULT_OK &&
+                  text_object != nullptr,
+              "text object can be created without a canvas");
+        if (text_object != nullptr) {
+            float max_width = 0.0f;
+            check(libliui_core_text_get_max_width(text_object, &max_width) ==
+                          LIBLIUI_RESULT_OK &&
+                      near(static_cast<int>(max_width), 200),
+                  "text object preserves max_width");
+            const auto text_image = render([&](libliui_core_canvas &canvas) {
+                libliui_core_text_layout measured{};
+                measured.struct_size = sizeof(measured);
+                check(libliui_core_text_measure(text_object, &canvas, &measured) ==
+                              LIBLIUI_RESULT_OK &&
+                          measured.width > 0.0f && measured.height > 0.0f &&
+                          measured.line_count > 0,
+                      "text object measures through the canvas");
+                libliui_core_text_layout drawn{};
+                drawn.struct_size = sizeof(drawn);
+                check(libliui_core_text_draw(text_object, &canvas, 40.0f,
+                                              40.0f, &drawn) ==
+                              LIBLIUI_RESULT_OK &&
+                          drawn.width > 0.0f,
+                      "text object draws through the canvas");
+                bool hit = false;
+                std::uint32_t tag = 0;
+                check(libliui_core_text_hit_test(text_object, &canvas, 1.0f,
+                                                  drawn.height * 0.5f, &hit,
+                                                  &tag) == LIBLIUI_RESULT_OK,
+                      "text object hit-test runs");
+                bool position_hit = false;
+                std::uint32_t offset = 1;
+                check(libliui_core_text_position(text_object, &canvas, 1.0f,
+                                                 drawn.height * 0.5f,
+                                                 &position_hit, &offset) ==
+                              LIBLIUI_RESULT_OK &&
+                          offset <= 1,
+                      "text object position runs");
+                int rect_count = 0;
+                check(libliui_core_text_selection(text_object, &canvas, 0, 1,
+                                                  count_text_rect,
+                                                  &rect_count) ==
+                              LIBLIUI_RESULT_OK &&
+                          rect_count > 0,
+                      "text object emits selection rectangles");
+            });
+            (void)text_image;
+            libliui_core_text_destroy(text_object);
         }
 
         libliui_core_path_destroy(rect);

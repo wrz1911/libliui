@@ -61,6 +61,11 @@ add_test(NAME core.canvas_core_offscreen
     COMMAND libliui_canvas_core_offscreen_test)
 set_tests_properties(core.canvas_core_offscreen PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_core_text_object_test test_text_object.cpp)
+target_link_libraries(libliui_core_text_object_test PRIVATE libliui_core)
+add_test(NAME core.text_object COMMAND libliui_core_text_object_test)
+set_tests_properties(core.text_object PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_core_path_test test_path.cpp)
 target_link_libraries(libliui_core_path_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_path_test PRIVATE

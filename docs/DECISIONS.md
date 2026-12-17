@@ -374,6 +374,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-327 | Layer bounds：新增 `canvas_begin_layer_bounds` / C++ `begin_layer(...,Rect)`；bounds 为当前 Canvas 局部坐标，transform 后取 AABB，层子 Painter 以 -bounds 原点捕获，end 按 AABB 合成；纹理按区域分配/必要时重建 | full-content Layer 对小区域合成太贵；保持父 clip/alpha 合成语义；蒙版/filter/嵌套后续；B-326 |
 | B-328 | Layer path mask：`layer_set_mask(path)` 复制路径，在 begin 的 Canvas 局部坐标/变换下经 PathMaskCache 生成 mask；新增 `KIND_MASKED_LAYER`，同 pass 采样 mask alpha 与 layer texture；空 mask 使整层透明；C++ Layer::set_mask/clear_mask | 复用现有 path coverage，避免 CPU 重新合成；mask 仅 alpha，filter/blend/nested 后续；B-327、B-320 |
 | B-329 | Canvas Core 离屏像素回归：`core.canvas_core_offscreen` 用真实 Renderer 断言 solid/linear/radial/image Paint 与 Layer alpha+mask 的 RGBA | 补此前只有 API/shader 编译验证的缺口；实际像素确认 tint×alpha、gradient 方向、mask 裁剪；B-326、B-325、B-323 |
+| B-330 | Text v0：`libliui_core_text` / C++ `Text`；创建复制 runs/styles/tags/max_width，无需 Canvas；measure/draw/hit/position/selection 复用现有 text-runs；布局仍依赖 Canvas 字体/shaper，暂不缓存 BuiltLayout | 对应 Pango 可复用 Layout 但需随上下文更新；SkTextBlob 是不可变字形容器，未来可在此基础上加缓存；B-329、B-320 |
 
 ## 3. 继承自 Lyren
 

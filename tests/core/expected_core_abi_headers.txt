@@ -9,6 +9,7 @@ headers:
   libliui/core/input.h
   libliui/core/layer.h
   libliui/core/path.h
+  libliui/core/text.h
   libliui/core/text_layout.h
   libliui/core/version.h
   libliui/core/window.h
@@ -518,6 +519,17 @@ header libliui/core/path.h
   function libliui_core_path_move_to : libliui_result (libliui_core_path *, float, float)
   function libliui_core_path_quad_to : libliui_result (libliui_core_path *, float, float, float, float)
   function libliui_core_path_set_fill_rule : libliui_result (libliui_core_path *, uint32_t)
+header libliui/core/text.h
+  struct libliui_core_text incomplete
+  typedef libliui_core_text = struct libliui_core_text
+  function libliui_core_text_create : libliui_result (const libliui_core_text_run *, uint32_t, float, libliui_core_text **)
+  function libliui_core_text_destroy : void (libliui_core_text *)
+  function libliui_core_text_draw : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, libliui_core_text_layout *)
+  function libliui_core_text_get_max_width : libliui_result (const libliui_core_text *, float *)
+  function libliui_core_text_hit_test : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, _Bool *, uint32_t *)
+  function libliui_core_text_measure : libliui_result (const libliui_core_text *, libliui_core_canvas *, libliui_core_text_layout *)
+  function libliui_core_text_position : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, _Bool *, uint32_t *)
+  function libliui_core_text_selection : libliui_result (const libliui_core_text *, libliui_core_canvas *, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
 header libliui/core/text_layout.h
   struct libliui_core_text_layout size=16 align=4
     field struct_size : uint32_t @byte=0

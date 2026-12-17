@@ -2584,6 +2584,24 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 16
+
+- Text v0：`include/libliui/core/text.h/.hpp`、`src/core/text.cpp`；
+  `libliui_core_text_create/destroy/get_max_width/measure/draw/hit_test/position/
+  selection`，C++ `Text::create/measure/draw/hit_test/position_at/selection_rects`。
+  对象拥有复制后的 runs/styles/tags/max_width，可在无 Canvas 时创建；所有布局/
+  绘制/命中操作复用 `libliui_core_canvas_*_text_runs`，布局仍随调用 Canvas 的
+  字体/shaper 环境变化，暂不缓存 BuiltLayout/字形。
+- 测试：新增 `tests/core/test_text_object.cpp`（无 GPU；创建、拷贝、
+  max_width、非法参数、C++ wrapper），离屏测试加入 Text measure/draw/hit/
+  position/selection；全量 dev 41/41；KWin/Wayland 通过；ABI 快照更新。
+- 调研记录（2026-12-17）：
+  - [PangoCairo create_layout](https://docs.gtk.org/PangoCairo/func.create_layout.html#1)：layout 可被复用做测量和绘制；变换或目标 surface 变化时需要 update layout。
+  - [SkTextBlob](https://skia.googlesource.com/skia/+/db80cbe34ad7ea44aea86e47d76034cfa716afd7/include/core/SkTextBlob.h#1)：多个文本 run 组合成不可变容器，包含 glyph、paint、position，可求保守 bounds。
+  - 结论：本项目 Text v0 先做不可变 run descriptor，布局在 Canvas 上实时求值，后续可演进为缓存字形/BuiltLayout 的 SkTextBlob 式对象；不把字体环境偷偷绑定到无 Canvas 对象。
+- 仍未做：Text 布局/字形缓存、Text 的 Paint/filter、Material、新 Image 对象、Layer
+  filter/blend/nested、Agency AT-SPI 与 Agent 端到端验收。
+
 ## 2026-12-17 Canvas Core Round 15（含离屏像素回归）
 
 - 新增 `tests/core/test_canvas_core_offscreen.cpp`，链接 core/internal，使用

@@ -20,6 +20,10 @@
   alpha；radial 用逆线性矩阵在 path-local 空间求半径；image 复用现有
   `libliui_core_texture`，使用第二个 texture slot（`info.w`）与逆仿射 UV，矩形外
   透明；`fill_path_paint` / `stroke_path_paint` 已接入；
+- Text v0：`libliui_core_text_*` / C++ `Text` 是不依赖 Canvas 的不可变段落对象，
+  创建时复制 runs、样式、tag 与 max_width；measure/draw/hit_test/position/
+  selection 委托现有 text-runs 内核。布局和 shaping 仍由调用时的 Canvas 字体/
+  shaping 环境决定；当前尚未缓存字形或 BuiltLayout；
 - 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
   join、miter limit；用局部坐标的“线段四边形 + cap/join 多边形”并集再按
@@ -40,9 +44,10 @@
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
-  clip 恢复与禁止嵌套；
+  clip 恢复与禁止嵌套；`core.text_object` 覆盖 Text 对象创建、校验和
+  所有权，离屏测试覆盖 measure/draw/hit/position/selection；
 - **尚未实现**：Layer 的 filter/blend 与嵌套（已支持路径 alpha mask）；Paint 的
-  filter/blend；新的独立 Image 对象（当前 image paint 借用旧 texture）、Text、
+  filter/blend；新的独立 Image 对象（当前 image paint 借用旧 texture）、
   Material、GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
   对象身份关联。
 
