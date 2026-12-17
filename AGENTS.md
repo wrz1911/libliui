@@ -90,6 +90,19 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Canvas 状态进入 World（新目标 Round 3）
+
+- 新增可选模块 `libliui_canvas_agency` / `include/libliui/canvas_agency/bridge.h`；
+  `sync` 把 Canvas width/height/scale/alpha/transform/layer_depth/clip_depth
+  投影为 `<prefix>:canvas*` 节点，destroy 清理节点。Core 新增
+  `libliui_core_canvas_get_layer_depth` / `get_clip_depth` 及 C++ 包装。
+- 测试：离屏测试创建 World + bridge，断言节点存在、translate 后 transform
+  节点变化、destroy 后节点移除；ABI 符号/头文件快照
+  `canvas_agency.abi_*`；Core ABI 快照更新。
+- 文档、决策 B-383；dev 全量 59/59（新增两组 ABI 测试）。
+- 未做：Canvas 对象（Text/Path/Layer）的稳定 World 身份与操作语义、Canvas
+  action/command 回写；设备丢失重建。
+
 ## 2026-12-17 旧矩形 clip 变换统一（新目标 Round 2）
 
 - 非单位 Canvas transform 下旧 `push_clip(rect)` 转为局部矩形 Path + Path clip

@@ -107,6 +107,17 @@ libliui_core_canvas_get_alpha(const libliui_core_canvas *canvas, float *out_alph
 LIBLIUI_API libliui_result
 libliui_core_canvas_get_transform(const libliui_core_canvas *canvas,
                                   libliui_core_matrix *out_matrix);
+/*
+ * Current Canvas state depths for inspection/debugging. layer_depth counts
+ * active Layers (including path-clip Layers); clip_depth counts the active
+ * Painter clip rectangles plus path-clip Layers.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_get_layer_depth(const libliui_core_canvas *canvas,
+                                    uint32_t *out_depth);
+LIBLIUI_API libliui_result
+libliui_core_canvas_get_clip_depth(const libliui_core_canvas *canvas,
+                                   uint32_t *out_depth);
 
 /* Logical window content size and the current scale factor. */
 LIBLIUI_API libliui_result

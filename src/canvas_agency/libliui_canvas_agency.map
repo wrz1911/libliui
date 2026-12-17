@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_canvas_agency_*;
+    local:
+        *;
+};

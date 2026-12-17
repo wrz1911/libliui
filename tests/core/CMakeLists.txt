@@ -62,7 +62,7 @@ set_tests_properties(ui_agency.c_abi PROPERTIES TIMEOUT 15)
 
 add_executable(libliui_canvas_core_offscreen_test test_canvas_core_offscreen.cpp)
 target_link_libraries(libliui_canvas_core_offscreen_test PRIVATE
-    libliui_core libliui_core_internal)
+    libliui_core libliui_core_internal libliui_agency libliui_canvas_agency)
 target_include_directories(libliui_canvas_core_offscreen_test PRIVATE
     ${PROJECT_SOURCE_DIR}/src/core
     ${PROJECT_SOURCE_DIR}/src/core/detail)
@@ -211,6 +211,13 @@ add_test(NAME ui_agency.abi_symbols
         -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_ui_agency_abi.txt
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
 set_tests_properties(ui_agency.abi_symbols PROPERTIES TIMEOUT 10)
+add_test(NAME canvas_agency.abi_symbols
+    COMMAND ${CMAKE_COMMAND}
+        -DNM=${CMAKE_NM}
+        -DLIBRARY=$<TARGET_FILE:libliui_canvas_agency>
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/expected_canvas_agency_abi.txt
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_symbols.cmake)
+set_tests_properties(canvas_agency.abi_symbols PROPERTIES TIMEOUT 10)
 
 
 
@@ -244,6 +251,14 @@ if(Python3_Interpreter_FOUND)
             --surface ui_agency
             --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_ui_agency_abi_headers.txt)
     set_tests_properties(ui_agency.abi_headers PROPERTIES TIMEOUT 20)
+    add_test(NAME canvas_agency.abi_headers
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/abi_header_snapshot.py
+            --root ${PROJECT_SOURCE_DIR}
+            --clang ${CMAKE_C_COMPILER}
+            --surface canvas_agency
+            --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_canvas_agency_abi_headers.txt)
+    set_tests_properties(canvas_agency.abi_headers PROPERTIES TIMEOUT 20)
     add_test(NAME agency.atspi
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_agency_atspi.py

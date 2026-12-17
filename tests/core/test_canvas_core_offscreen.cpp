@@ -4,13 +4,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include "core/loop.hpp"
 #include "gfx/context.hpp"
 #include "gfx/renderer.hpp"
 #include "internal.hpp"
+#include "libliui/agency/agency.h"
 #include "libliui/core/canvas.h"
+#include "libliui/canvas_agency/bridge.h"
 #include "libliui/core/image.h"
 #include "libliui/core/image.hpp"
 #include "libliui/core/layer.h"
@@ -171,6 +175,85 @@ int main() {
         helper.height = static_cast<float>(kHeight);
         helper.scale = 1.0f;
         helper.active = true;
+
+        libliui_agency_world_desc world_desc{};
+        world_desc.struct_size = static_cast<std::uint32_t>(
+            sizeof(world_desc));
+        world_desc.mode = LIBLIUI_AGENCY_MODE_HEADLESS;
+        world_desc.app_name = "canvas-agency-test";
+        world_desc.app_version = "0.1";
+        libliui_agency_world *state_world = nullptr;
+        check(libliui_agency_world_create(&world_desc, &state_world) ==
+                      LIBLIUI_RESULT_OK &&
+                  state_world != nullptr,
+              "Canvas Agency test world can be created");
+        libliui_canvas_agency_desc state_bridge_desc{};
+        state_bridge_desc.struct_size = static_cast<std::uint32_t>(
+            sizeof(state_bridge_desc));
+        state_bridge_desc.id_prefix = "statetest";
+        libliui_canvas_agency *state_bridge = nullptr;
+        if (state_world != nullptr) {
+            check(libliui_canvas_agency_create(
+                      state_world, &state_bridge_desc, &state_bridge) ==
+                          LIBLIUI_RESULT_OK &&
+                      state_bridge != nullptr,
+                  "Canvas Agency bridge can be created");
+        }
+        if (state_bridge != nullptr) {
+            libliui_core_canvas state_canvas = helper;
+            check(libliui_canvas_agency_sync(state_bridge, &state_canvas) ==
+                      LIBLIUI_RESULT_OK,
+                  "Canvas Agency state can be synchronized");
+            char *snapshot = nullptr;
+            check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
+                      LIBLIUI_RESULT_OK &&
+                      snapshot != nullptr,
+                  "Canvas Agency world snapshot can be read");
+            if (snapshot != nullptr) {
+                const std::string text = snapshot;
+                check(text.find("\"id\":\"statetest:canvas\"") !=
+                          std::string::npos &&
+                          text.find("\"id\":\"statetest:canvas:state\"") !=
+                              std::string::npos &&
+                          text.find("\"id\":\"statetest:canvas:scale\"") !=
+                              std::string::npos &&
+                          text.find("\"id\":\"statetest:canvas:transform\"") !=
+                              std::string::npos &&
+                          text.find("[1,0,0,1,0,0]") != std::string::npos,
+                      "Canvas Agency projects size, scale, transform and depth nodes");
+                libliui_agency_string_free(snapshot);
+            }
+            check(libliui_core_canvas_translate(&state_canvas, 10.0f, 20.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                      libliui_canvas_agency_sync(state_bridge, &state_canvas) ==
+                          LIBLIUI_RESULT_OK,
+                  "Canvas Agency sync follows Canvas state changes");
+            snapshot = nullptr;
+            check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
+                      LIBLIUI_RESULT_OK &&
+                      snapshot != nullptr,
+                  "Canvas Agency updated snapshot can be read");
+            if (snapshot != nullptr) {
+                const std::string text = snapshot;
+                check(text.find("[1,0,0,1,10,20]") != std::string::npos,
+                      "Canvas Agency transform node follows state changes");
+                libliui_agency_string_free(snapshot);
+            }
+            libliui_canvas_agency_destroy(state_bridge);
+            snapshot = nullptr;
+            check(libliui_agency_world_snapshot_json(state_world, &snapshot) ==
+                      LIBLIUI_RESULT_OK &&
+                      snapshot != nullptr,
+                  "Canvas Agency world snapshot after destroy can be read");
+            if (snapshot != nullptr) {
+                check(std::strstr(snapshot, "statetest:") == nullptr,
+                      "Canvas Agency destroy removes its nodes");
+                libliui_agency_string_free(snapshot);
+            }
+        }
+        if (state_world != nullptr) {
+            libliui_agency_world_destroy(state_world);
+        }
 
         auto render = [&](auto &&draw) {
             return painter.render_offscreen(

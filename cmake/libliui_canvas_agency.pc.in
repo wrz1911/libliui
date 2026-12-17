@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_canvas_agency
+Description: libliui projection of Canvas state into Agency World
+Version: @PROJECT_VERSION@
+Requires: libliui_agency libliui_core
+Libs: -L${libdir} -llibliui_canvas_agency
+Cflags: -I${includedir}

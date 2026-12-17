@@ -1,0 +1,3 @@
+libliui_canvas_agency_create
+libliui_canvas_agency_destroy
+libliui_canvas_agency_sync

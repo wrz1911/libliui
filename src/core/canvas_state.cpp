@@ -131,3 +131,30 @@ extern "C" libliui_result libliui_core_canvas_get_transform(
         static_cast<float>(transform.tx), static_cast<float>(transform.ty)};
     return LIBLIUI_RESULT_OK;
 }
+
+extern "C" libliui_result
+libliui_core_canvas_get_layer_depth(const libliui_core_canvas *canvas,
+                                    uint32_t *out_depth) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (out_depth == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_depth = static_cast<uint32_t>(canvas->layer_stack.size());
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_canvas_get_clip_depth(const libliui_core_canvas *canvas,
+                                   uint32_t *out_depth) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (out_depth == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_depth = canvas->clip_depth +
+                 static_cast<uint32_t>(canvas->path_clip_layers.size());
+    return LIBLIUI_RESULT_OK;
+}

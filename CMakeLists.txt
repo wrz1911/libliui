@@ -674,6 +674,32 @@ target_link_options(libliui_ui_agency PRIVATE
 set_property(TARGET libliui_ui_agency APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui_agency/libliui_ui_agency.map")
 
+# Optional projection of Canvas state into Agency World.
+add_library(libliui_canvas_agency SHARED
+    src/canvas_agency/bridge.cpp)
+add_library(libliui::canvas_agency ALIAS libliui_canvas_agency)
+set_target_properties(libliui_canvas_agency PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+    EXPORT_NAME canvas_agency
+    OUTPUT_NAME libliui_canvas_agency
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+target_compile_features(libliui_canvas_agency PUBLIC cxx_std_26)
+target_compile_definitions(libliui_canvas_agency PRIVATE LIBLIUI_CANVAS_AGENCY_BUILD=1)
+target_include_directories(libliui_canvas_agency
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_compile_options(libliui_canvas_agency PRIVATE
+    -Wno-keyword-macro)
+target_link_libraries(libliui_canvas_agency
+    PRIVATE libliui_agency libliui_core)
+target_link_options(libliui_canvas_agency PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/canvas_agency/libliui_canvas_agency.map")
+set_property(TARGET libliui_canvas_agency APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/canvas_agency/libliui_canvas_agency.map")
+
 add_library(libliui_ui_atspi STATIC
     src/ui/detail/a11y/atspi_bridge.cpp)
 set_target_properties(libliui_ui_atspi PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -1759,7 +1785,7 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
     set_tests_properties(qimen.atspi PROPERTIES TIMEOUT 30)
 endif()
 
-set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_ui_agency)
+set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_ui_agency libliui_canvas_agency)
 if(LIBLIUI_BUILD_IMAGE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)
     if(LIBLIUI_BUILD_STATIC)
@@ -1967,6 +1993,9 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency_atspi.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 configure_file(cmake/libliui_ui_agency.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_agency.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_agency.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+configure_file(cmake/libliui_canvas_agency.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_canvas_agency.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_canvas_agency.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 if(LIBLIUI_BUILD_STATIC)
     configure_file(cmake/libliui_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc @ONLY)

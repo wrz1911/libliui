@@ -380,6 +380,26 @@ public:
                       matrix.yy, matrix.tx, matrix.ty};
     }
 
+    [[nodiscard]] std::expected<std::uint32_t, Error> layer_depth() const {
+        std::uint32_t depth = 0;
+        const libliui_result result =
+            libliui_core_canvas_get_layer_depth(handle_, &depth);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return depth;
+    }
+
+    [[nodiscard]] std::expected<std::uint32_t, Error> clip_depth() const {
+        std::uint32_t depth = 0;
+        const libliui_result result =
+            libliui_core_canvas_get_clip_depth(handle_, &depth);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return depth;
+    }
+
     [[nodiscard]] std::expected<void, Error> push_clip(Rect rect) const {
         return to_expected(libliui_core_canvas_push_clip(
             handle_,
