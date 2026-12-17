@@ -255,6 +255,7 @@ set(LIBLIUI_CORE_INTERNAL_SOURCES
     src/core/detail/core/utf8.cpp
     src/core/detail/gfx/context.cpp
     src/core/detail/gfx/image_support.cpp
+    src/core/detail/geom/path.cpp
     src/core/detail/gfx/renderer.cpp
     src/core/detail/text/atlas.cpp
     src/core/detail/text/bidi.cpp
@@ -382,6 +383,7 @@ target_sources(libliui_core PRIVATE
     src/core/color.cpp
     src/core/window.cpp
     src/core/canvas.cpp
+    src/core/path.cpp
     src/core/text_layout.cpp)
 target_include_directories(libliui_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
@@ -399,6 +401,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/color.cpp
         src/core/window.cpp
         src/core/canvas.cpp
+        src/core/path.cpp
         src/core/text_layout.cpp
         $<TARGET_OBJECTS:libliui_core_internal_objects>)
     add_library(libliui::core_static ALIAS libliui_core_static)

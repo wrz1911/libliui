@@ -47,6 +47,15 @@ set_target_properties(libliui_agency_c_abi_test PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME agency.c_abi COMMAND libliui_agency_c_abi_test)
 set_tests_properties(agency.c_abi PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_core_path_test test_path.cpp)
+target_link_libraries(libliui_core_path_test PRIVATE libliui_core)
+target_compile_options(libliui_core_path_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.path COMMAND libliui_core_path_test)
+set_tests_properties(core.path PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_agency_world_test test_agency.cpp)
 target_link_libraries(libliui_agency_world_test PRIVATE libliui_agency_internal)
 target_include_directories(libliui_agency_world_test PRIVATE

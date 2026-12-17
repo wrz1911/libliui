@@ -363,6 +363,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-316 | Agency Core 内部原型：World/Node/Command/Event/Time 模型 + JSON-RPC Protocol 处理器；节点改动强制经 set_node 生成事件；Agent/AT Profile 能力差异；nlohmann_json 构建依赖 | 先验证 World 与协议语义，再做公共 C ABI/transport；避免可变节点绕过事件；A-25、B-315 |
 | B-317 | Agency Core 公共 C ABI：`libliui_agency` 共享库；节点/命令/事件/时间/会话、JSON-RPC handle、stdio 传输；C11 + stdio 子进程 + ABI 符号/头文件快照测试 | 把内部 World/Protocol 变成可链接、可安装、受 ABI 约束的公共入口；UDS/Grant/AT 投影后续再接；B-316 |
 | B-318 | Agency Core Grant 与 UDS：`libliui_agency_grant`（profiles/capabilities）与 `session_create_with_grant`；`session.hello` 只能协商授权 Profile，所有方法按 capability 门禁；单客户端 UDS（0600、同 UID SO_PEERCRED、连接后 unlink）。C 测试与真实 UDS 子进程测试 | 授权是 Session 创建时的宿主决定；UDS 只做本地 IPC 卫生，不替代用户授权；参考 AT-SPI/D-Bus 与本地 capability daemon 的 0600/peer 验证经验；B-317 |
+| B-319 | Canvas Core Path v0：内部 `geom::Path` 保留曲线命令，按需自适应展平；精确导数极值边界；直接 winding/even-odd 填充命中，支持多轮廓/孔/自交；公共 `libliui_core_path_*` 与 C++26 `Path`；测试 `core.path` | 先用可靠几何语义固定 Path 对象，再接 GPU；不做对任意路径直接耳切的地基；ABI 追加，旧 Canvas 函数保留；B-315、A-26 |
 
 ## 3. 继承自 Lyren
 

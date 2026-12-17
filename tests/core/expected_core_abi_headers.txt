@@ -7,6 +7,7 @@ headers:
   libliui/core/error.h
   libliui/core/export.h
   libliui/core/input.h
+  libliui/core/path.h
   libliui/core/text_layout.h
   libliui/core/version.h
   libliui/core/window.h
@@ -430,6 +431,25 @@ header libliui/core/input.h
   typedef libliui_core_text_input_state = struct libliui_core_text_input_state
   typedef libliui_core_touch_event = struct libliui_core_touch_event
   typedef libliui_core_touch_event_type = enum libliui_core_touch_event_type
+header libliui/core/path.h
+  enum libliui_core_path_fill_rule underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_PATH_FILL_NON_ZERO = 1
+    LIBLIUI_CORE_PATH_FILL_EVEN_ODD = 2
+  struct libliui_core_path incomplete
+  typedef libliui_core_path = struct libliui_core_path
+  typedef libliui_core_path_fill_rule = enum libliui_core_path_fill_rule
+  function libliui_core_path_bounds : libliui_result (const libliui_core_path *, libliui_rect *)
+  function libliui_core_path_clear : libliui_result (libliui_core_path *)
+  function libliui_core_path_close : libliui_result (libliui_core_path *)
+  function libliui_core_path_contains : libliui_result (const libliui_core_path *, float, float, float, _Bool *)
+  function libliui_core_path_create : libliui_result (libliui_core_path **)
+  function libliui_core_path_cubic_to : libliui_result (libliui_core_path *, float, float, float, float, float, float)
+  function libliui_core_path_destroy : void (libliui_core_path *)
+  function libliui_core_path_get_fill_rule : libliui_result (const libliui_core_path *, uint32_t *)
+  function libliui_core_path_line_to : libliui_result (libliui_core_path *, float, float)
+  function libliui_core_path_move_to : libliui_result (libliui_core_path *, float, float)
+  function libliui_core_path_quad_to : libliui_result (libliui_core_path *, float, float, float, float)
+  function libliui_core_path_set_fill_rule : libliui_result (libliui_core_path *, uint32_t)
 header libliui/core/text_layout.h
   struct libliui_core_text_layout size=16 align=4
     field struct_size : uint32_t @byte=0

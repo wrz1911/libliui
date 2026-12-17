@@ -2584,6 +2584,25 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 4
+
+- 新增内部 `libliui::geom::Path`（`src/core/detail/geom/path.{hpp,cpp}`）与公共
+  `include/libliui/core/path.h` / `path.hpp`；C ABI `libliui_core_path_*`，
+  C++26 `libliui::core::Path`。
+- 语义：保留 move/line/quad/cubic/close 命令；`clear`；non-zero/even-odd；
+  精确曲线极值边界；按 tolerance 自适应展平后填充命中。支持多轮廓、孔、
+  自交；open subpath 按 SVG fill 隐式闭合。Public API 不收/传 path 写指针
+  以外绕过。
+- 测试 `core.path` 覆盖矩形、贝塞尔边界、孔洞和两种填充规则；Core ABI
+  符号/头文件快照已更新。
+- 尚未做：路径 GPU fill/stroke、Canvas 状态栈、Paint/Layer/Image/Text/
+  Material、World 关联。
+- 调研记录（2026-12-17）：
+  - [Path preprocessing](https://raw.githubusercontent.com/PetarKirov/sparkles/refs/heads/main/docs/research/manim/rendering-backends/path-ops.md#1)：ear clipping 只适用于简单多边形；孔/自交需要布尔预处理或别的 fill 方法。
+  - [Skia stencil-and-cover](https://skia.googlesource.com/skia/+/4e3cab7919258df8d6fd884298e28b20e4288060/src/gpu/ops/GrStencilAndCoverPathRenderer.cpp#1)：GPU 路径可用 stencil-then-cover + MSAA，避免任意路径耳切。
+  - [Skia Flatten](https://chromium.googlesource.com/experimental/external/gob/skia/skia/+/0b6488a8123559cb72c03b987c2d717047bcac21/src/gpu/graphite/sparse_strips/Flatten.h#1)：均匀采样展平不是最优；应按曲线平坦度自适应细分。
+  - 本项目结论：先用 winding/even-odd 的 CPU 命中与自适应展平固定 Path；后续 GPU 方案优先 stencil-then-cover，不对任意路径直接做耳切。
+
 ## 2026-12-17 Agency Core Round 3
 
 - 实现 Grant 模型：内部 `Protocol` 接收 Grant（profiles/capabilities），

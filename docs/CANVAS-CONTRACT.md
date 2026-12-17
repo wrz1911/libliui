@@ -1,8 +1,26 @@
 # libliui Canvas Core 契约 v0
 
-> 状态：设计契约 0.1（2026-12-17）。不是已实现的 ABI。
+> 状态：设计契约 0.1（2026-12-17）。Path 几何内核已有 v0 实现，其余对象与
+> 渲染路径仍按本契约推进。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。Canvas 是 World 的像之门；它与
 > Agency 同级，不是控件库，也不是一组固定图元函数的集合。
+
+## 实现状态（2026-12-17）
+
+- 内部 `libliui::geom::Path`（`src/core/detail/geom/path.{hpp,cpp}`）与公共
+  `libliui_core_path` C ABI、C++26 `libliui::core::Path` 已落地；
+- 支持 `move_to / line_to / quad_to / cubic_to / close`、`clear`、填充规则设为
+  `non-zero` / `even-odd`、精确曲线边界、按曲线展平容差做填充命中测试；
+- 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
+  non-zero/even-odd 差异、边界与错误；
+- **尚未实现**：路径填充/描边渲染、Canvas 状态栈与变换、Paint、Layer、Image、
+  Text、Material，以及与 Agency 的对象身份关联。
+
+当前只实现几何与填充语义，**没有**把 Path 接进 GPU 绘制。算法上保留原始曲线
+命令，按需自适应展平；边界用曲线导数极值精确计算；填充命中直接按 winding /
+even-odd 统计，因此支持多轮廓、孔和自交，不要求先做布尔运算。GPU 路径不会
+走“对任意路径直接耳切”的路线（耳切要求简单多边形，任意自交/孔洞路径需要
+可靠预处理）；后续优先评估 stencil-then-cover 类方案。
 
 ## 1. 目标
 
