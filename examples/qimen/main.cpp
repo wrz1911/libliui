@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -17,6 +18,7 @@
 
 #include "libliui/core/application.hpp"
 #include "libliui/core/window.hpp"
+#include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/document.hpp"
 #include "libliui/ui/document_table.hpp"
@@ -45,11 +47,121 @@ using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
 
 constexpr float window_width = 1120.0f;
-constexpr float window_height = 780.0f;
+constexpr float window_height = 820.0f;
+
+constexpr Rect time_prev_hour{28.0f, 90.0f, 66.0f, 32.0f};
+constexpr Rect time_next_hour{102.0f, 90.0f, 66.0f, 32.0f};
+constexpr Rect time_prev_day{176.0f, 90.0f, 66.0f, 32.0f};
+constexpr Rect time_next_day{250.0f, 90.0f, 66.0f, 32.0f};
+constexpr Rect pan_button{348.0f, 90.0f, 156.0f, 32.0f};
+constexpr Rect ju_button{512.0f, 90.0f, 150.0f, 32.0f};
 
 Rect main_rect(float width, float height) {
-    return Rect{28.0f, 96.0f, width - 56.0f, height - 128.0f};
+    return Rect{28.0f, 136.0f, width - 56.0f, height - 164.0f};
 }
+
+bool contains(const Rect &rect, float x, float y) {
+    return x >= rect.x && x < rect.x + rect.width && y >= rect.y &&
+           y < rect.y + rect.height;
+}
+
+bool shift_time(qimen::CivilTime &time, int delta_hours) {
+    using namespace std::chrono;
+    const year_month_day date{year{time.year}, month{unsigned(time.month)},
+                              day{unsigned(time.day)}};
+    if (!date.ok()) {
+        return false;
+    }
+    const auto point = sys_days{date} + hours{time.hour} +
+                       minutes{time.minute} + seconds{time.second} +
+                       hours{delta_hours};
+    const sys_days day_point = floor<days>(point);
+    const year_month_day result{day_point};
+    if (int(result.year()) < 1900 || int(result.year()) > 2200) {
+        return false;
+    }
+    const auto time_of_day = point - day_point;
+    const auto h = duration_cast<hours>(time_of_day);
+    const auto m = duration_cast<minutes>(time_of_day - h);
+    const auto s = duration_cast<seconds>(time_of_day - h - m);
+    time.year = int(result.year());
+    time.month = unsigned(result.month());
+    time.day = unsigned(result.day());
+    time.hour = int(h.count());
+    time.minute = int(m.count());
+    time.second = int(s.count());
+    return true;
+}
+
+constexpr std::array<qimen::PanType, 6> pan_types{
+    qimen::PanType::Shi, qimen::PanType::Ke, qimen::PanType::Xin,
+    qimen::PanType::ShanXiang, qimen::PanType::ChuanRen,
+    qimen::PanType::MingLi};
+
+struct AppState {
+    qimen::ChartDataOptions options;
+    std::optional<qimen::ChartData> chart;
+    std::string error;
+    int pan_index = 0;
+    int ju_index = 0;
+    float ratio = 0.64f;
+    bool dragging = false;
+    bool hover = false;
+    unsigned frame_count = 0;
+
+    qimen::PanType pan_type() const { return pan_types[pan_index]; }
+
+    bool rebuild() {
+        options.pan_type = pan_type();
+        const bool custom_ju =
+            qimen::pan_type_supports_custom_ju(options.pan_type);
+        options.custom_ju =
+            custom_ju && ju_index > 0 ? (ju_index - 1) % 9 + 1 : 0;
+        if (custom_ju && ju_index > 9) {
+            options.custom_ju_yinyang = "阴";
+        } else if (custom_ju && ju_index > 0) {
+            options.custom_ju_yinyang = "阳";
+        } else {
+            options.custom_ju_yinyang.reset();
+        }
+        auto result = qimen::create_chart_data(options);
+        if (!result) {
+            error = result.error();
+            return false;
+        }
+        chart = std::move(*result);
+        error.clear();
+        return true;
+    }
+
+    void cycle_pan() {
+        pan_index = (pan_index + 1) % int(pan_types.size());
+        if (!qimen::pan_type_supports_custom_ju(pan_type())) {
+            ju_index = 0;
+        }
+        (void)rebuild();
+    }
+
+    void cycle_ju() {
+        if (!qimen::pan_type_supports_custom_ju(pan_type())) {
+            return;
+        }
+        ju_index = (ju_index + 1) % 19;
+        (void)rebuild();
+    }
+
+    SplitterDesc splitter() const {
+        SplitterDesc value;
+        value.orientation = SplitterOrientation::horizontal;
+        value.state = dragging
+                          ? SplitterState::dragging
+                          : (hover ? SplitterState::hovered
+                                   : SplitterState::none);
+        value.ratio = ratio;
+        value.thickness = 8.0f;
+        return value;
+    }
+};
 
 DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
                      ThemeColor color = ThemeColor::text) {
@@ -262,8 +374,39 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
     }
 }
 
-void draw(Canvas &base, const Theme &theme, const qimen::ChartData &chart,
-          float ratio, bool dragging, bool hover) {
+void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
+    const auto button = [&](const Rect &rect, std::string_view label) {
+        libliui::ui::ButtonDesc desc;
+        desc.label = label;
+        desc.kind = libliui::ui::ButtonKind::secondary;
+        desc.height = rect.height;
+        (void)libliui::ui::draw_button(canvas, rect, desc);
+    };
+    button(time_prev_hour, "-1时");
+    button(time_next_hour, "+1时");
+    button(time_prev_day, "-1日");
+    button(time_next_day, "+1日");
+    const std::string pan_label =
+        std::string("盘型：") +
+        std::string(qimen::pan_type_display_name(state.pan_type()));
+    button(pan_button, pan_label);
+    std::string ju_label = "局：自动";
+    if (qimen::pan_type_supports_custom_ju(state.pan_type()) &&
+        state.ju_index > 0) {
+        const int ju = (state.ju_index - 1) % 9 + 1;
+        ju_label = std::string("局：") +
+                   (state.ju_index > 9 ? "阴遁 " : "阳遁 ") +
+                   std::to_string(ju) + "局";
+    }
+    button(ju_button, ju_label);
+    if (!state.error.empty()) {
+        (void)canvas.draw_text(680.0f, 112.0f,
+                               "排盘失败：" + state.error,
+                               TextRole::caption, ThemeColor::danger);
+    }
+}
+
+void draw(Canvas &base, const Theme &theme, const AppState &state) {
     const auto size = base.size();
     if (!size) {
         return;
@@ -271,27 +414,83 @@ void draw(Canvas &base, const Theme &theme, const qimen::ChartData &chart,
     libliui::ui::Canvas canvas(base, theme);
     (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                       ThemeColor::bg);
-    (void)canvas.draw_text(28.0f, 48.0f, "奇门 · 原生只读切片",
+    (void)canvas.draw_text(28.0f, 48.0f, "奇门 · 原生切片",
                            TextRole::display, ThemeColor::text);
+    draw_toolbar(canvas, state);
+    if (!state.chart) {
+        (void)canvas.draw_text(28.0f, 154.0f, "排盘不可用：请检查时间或盘型",
+                               TextRole::body, ThemeColor::danger);
+        return;
+    }
     const std::string subtitle =
-        chart.solar_text + "  ·  " + chart.lunar_text;
+        state.chart->solar_text + "  ·  " + state.chart->lunar_text;
     (void)canvas.draw_text(28.0f, 74.0f, subtitle, TextRole::body,
                            ThemeColor::text_dim);
     const Rect main = main_rect(size->width, size->height);
-    SplitterDesc splitter;
-    splitter.orientation = SplitterOrientation::horizontal;
-    splitter.state = dragging
-                         ? SplitterState::dragging
-                         : (hover ? SplitterState::hovered
-                                  : SplitterState::none);
-    splitter.ratio = ratio;
-    splitter.thickness = 8.0f;
+    const SplitterDesc splitter = state.splitter();
     const auto geometry = libliui::ui::splitter_layout(splitter, main);
     if (geometry) {
-        draw_board(canvas, geometry->first, chart);
-        draw_details(canvas, geometry->second, chart);
+        draw_board(canvas, geometry->first, *state.chart);
+        draw_details(canvas, geometry->second, *state.chart);
     }
     (void)libliui::ui::draw_splitter(canvas, main, splitter);
+}
+
+void handle_pointer(AppState &state, const PointerEvent &event,
+                    const std::optional<libliui::core::Window> &window) {
+    const Rect main = main_rect(window_width, window_height);
+    if (event.type == PointerEventType::press &&
+        event.button == PointerButton::left) {
+        if (contains(time_prev_hour, event.x, event.y)) {
+            if (shift_time(state.options.time, -1)) {
+                (void)state.rebuild();
+            }
+        } else if (contains(time_next_hour, event.x, event.y)) {
+            if (shift_time(state.options.time, 1)) {
+                (void)state.rebuild();
+            }
+        } else if (contains(time_prev_day, event.x, event.y)) {
+            if (shift_time(state.options.time, -24)) {
+                (void)state.rebuild();
+            }
+        } else if (contains(time_next_day, event.x, event.y)) {
+            if (shift_time(state.options.time, 24)) {
+                (void)state.rebuild();
+            }
+        } else if (contains(pan_button, event.x, event.y)) {
+            state.cycle_pan();
+        } else if (contains(ju_button, event.x, event.y)) {
+            state.cycle_ju();
+        } else {
+            const auto hit = libliui::ui::hit_splitter(
+                state.splitter(), main, event.x, event.y);
+            state.dragging = hit.value_or(false);
+            if (state.dragging) {
+                const auto next = libliui::ui::splitter_drag_ratio(
+                    state.splitter(), main, event.x, event.y);
+                if (next) {
+                    state.ratio = *next;
+                }
+            }
+        }
+    } else if (event.type == PointerEventType::release) {
+        state.dragging = false;
+    } else if (event.type == PointerEventType::move) {
+        if (state.dragging) {
+            const auto next = libliui::ui::splitter_drag_ratio(
+                state.splitter(), main, event.x, event.y);
+            if (next) {
+                state.ratio = *next;
+            }
+        } else {
+            const auto hit = libliui::ui::hit_splitter(
+                state.splitter(), main, event.x, event.y);
+            state.hover = hit.value_or(false);
+        }
+    }
+    if (window) {
+        (void)window->request_frame();
+    }
 }
 
 } // namespace
@@ -314,14 +513,13 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    qimen::ChartDataOptions options;
-    options.time = qimen::CivilTime{.year = 2026, .month = 9, .day = 23,
-                                    .hour = 0, .minute = 6, .second = 0};
-    options.pan_type = qimen::PanType::Shi;
-    const auto chart = qimen::create_chart_data(options);
-    if (!chart) {
+    AppState state;
+    state.options.time = qimen::CivilTime{
+        .year = 2026, .month = 9, .day = 23, .hour = 0, .minute = 6,
+        .second = 0};
+    if (!state.rebuild()) {
         std::fprintf(stderr, "qimen create_chart_data failed: %s\n",
-                     chart.error().c_str());
+                     state.error.c_str());
         return 1;
     }
 
@@ -337,58 +535,17 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    float ratio = 0.64f;
-    bool dragging = false;
-    bool hover = false;
-    unsigned frame_count = 0;
     std::optional<libliui::core::Window> window;
-    const auto splitter = [&] {
-        SplitterDesc value;
-        value.orientation = SplitterOrientation::horizontal;
-        value.ratio = ratio;
-        value.thickness = 8.0f;
-        return value;
-    };
     libliui::core::Window::Callbacks callbacks{
         .frame =
             [&](Canvas &canvas) {
-                ++frame_count;
-                draw(canvas, *theme, *chart, ratio, dragging, hover);
+                ++state.frame_count;
+                draw(canvas, *theme, state);
             },
         .close = {},
         .pointer =
             [&](const PointerEvent &event) {
-                const Rect main = main_rect(window_width, window_height);
-                if (event.type == PointerEventType::press &&
-                    event.button == PointerButton::left) {
-                    const auto hit = libliui::ui::hit_splitter(
-                        splitter(), main, event.x, event.y);
-                    dragging = hit.value_or(false);
-                    if (dragging) {
-                        const auto next = libliui::ui::splitter_drag_ratio(
-                            splitter(), main, event.x, event.y);
-                        if (next) {
-                            ratio = *next;
-                        }
-                    }
-                } else if (event.type == PointerEventType::release) {
-                    dragging = false;
-                } else if (event.type == PointerEventType::move) {
-                    if (dragging) {
-                        const auto next = libliui::ui::splitter_drag_ratio(
-                            splitter(), main, event.x, event.y);
-                        if (next) {
-                            ratio = *next;
-                        }
-                    } else {
-                        const auto hit = libliui::ui::hit_splitter(
-                            splitter(), main, event.x, event.y);
-                        hover = hit.value_or(false);
-                    }
-                }
-                if (window) {
-                    (void)window->request_frame();
-                }
+                handle_pointer(state, event, window);
             },
         .touch = {},
         .tablet = {},
@@ -437,8 +594,8 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "application_run failed\n");
         return 1;
     }
-    std::fprintf(stderr, "rendered %u frame(s)\n", frame_count);
-    if (frame_count == 0) {
+    std::fprintf(stderr, "rendered %u frame(s)\n", state.frame_count);
+    if (state.frame_count == 0) {
         std::fprintf(stderr, "qimen slice rendered no frames\n");
         return 1;
     }

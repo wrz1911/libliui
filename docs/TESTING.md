@@ -1519,6 +1519,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 
 - 使用真实 `qimen::create_chart_data` 的 2026-09-23 00:06 时盘；
 - 3x3 九宫、Document 详情、DocumentTable 四柱、Splitter 主分栏；
+- 时间 -1 时/+1 时/-1 日/+1 日、盘型循环、局数自动/阳遁/阴遁循环与重排；
 - 应用层通过公开 `Window::Callbacks::pointer` 调用 `hit_splitter` 和
   `splitter_drag_ratio`，不接入内部 Ui；
 - 本机虚拟 KWin 会话验证 KWin rc=0、app rc=0、`rendered 2 frame(s)`；

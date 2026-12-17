@@ -278,6 +278,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-234 | 公开 UI DocumentTable：row-major Document cells、显式列宽、按内容测行高、selected HOVER 底、整格/run link 命中，`measure/draw/link_at` + C++26 封装 | 满足奇门命理表的富文本单元格需求；不含 span/排序/编辑/滚动/选择事件；复用 Document；B-17、B-134 |
 | B-235 | 公开交互辅助：core run 段落字节位置命中/bidi 选择矩形；Document block/byte 位置与选择绘制；DocumentTable cell 命中；Splitter 拖动 ratio；C++26 封装 | 为应用层提供无状态交互几何，不让库拥有事件/焦点/AT-SPI；bidi 选择按视觉段；不改变既有 ABI；B-17、B-134 |
 | B-236 | 奇门原生只读垂直切片：`LIBLIUI_BUILD_QIMEN_EXAMPLE` 可选示例，固定真实 ChartData、3x3 九宫、Document 详情、DocumentTable 四柱、Splitter 指针拖动；不引入 Qt | 验证 libqimen 与公开 libliui 组合；暴露时间选择/宫位联动/AT-SPI/持久化等 App 缺口；示例默认关闭；B-17、B-134 |
+| B-237 | 奇门切片 App 状态第一批：时间 ±1 时/±1 日、盘型循环、自动/阳遁/阴遁局数循环与重排；排盘失败保留上一盘并显示错误；工具栏用公开 Button 绘制 + 应用层 pointer 命中 | 先打通真实产品操作闭环；应用状态留 App 层；不新增 libliui ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 
