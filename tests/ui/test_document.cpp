@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string_view>
@@ -5,6 +6,7 @@
 #include "internal.hpp"
 #include "libliui/ui/document.h"
 #include "libliui/ui/document_table.h"
+#include "libliui/ui/list.hpp"
 #include "libliui/ui/splitter.h"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
@@ -229,6 +231,26 @@ int splitter_failures() {
     check(libliui_ui_splitter_layout(&desc, rect, &geometry) ==
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "invalid splitter ratio");
+    return failures - before;
+}
+
+int list_failures() {
+    const int before = failures;
+    const std::array<libliui::ui::ListItem, 2> items{
+        libliui::ui::ListItem{.label = "First", .detail = "2026-12-17"},
+        libliui::ui::ListItem{.label = "Second", .detail = "2026-12-16"},
+    };
+    const libliui::ui::ListDesc list{.items = items};
+    const libliui::core::Rect rect{10.0f, 20.0f, 220.0f, 120.0f};
+    const auto first = libliui::ui::hit_list(list, rect, 30.0f, 40.0f);
+    const auto second = libliui::ui::hit_list(list, rect, 30.0f, 80.0f);
+    const auto miss = libliui::ui::hit_list(list, rect, 30.0f, 200.0f);
+    check(first && first->hit && first->index == 0,
+          "list first row hit");
+    check(second && second->hit && second->index == 1,
+          "list second row hit");
+    check(miss && !miss->hit && miss->index == -1,
+          "list miss clears index");
     return failures - before;
 }
 

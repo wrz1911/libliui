@@ -799,3 +799,11 @@ libliui_core_canvas_draw_icon
   clamp 后 ratio；
 - 这些是查询/几何/绘制辅助，不拥有输入事件、不维护焦点或选择状态，不提供
   AT-SPI；应用按 pointer/keyboard 事件调用并保存自己的状态。
+
+## 15. List 命中辅助（0.1.0 新增）
+
+- `libliui_ui_list_item_at` 对 draw-only List 的 48px 固定行高与 8px 面板
+  内边距做几何命中，返回 item index（miss 为 -1）；不依赖 canvas/theme，
+  desc 仍按既有完整校验；
+- C++26 `hit_list` 返回 `ListHit{hit,index}`；这是查询辅助，List 仍不拥有
+  点击事件或选中状态。

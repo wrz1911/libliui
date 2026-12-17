@@ -23,6 +23,7 @@
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/document.hpp"
 #include "libliui/ui/document_table.hpp"
+#include "libliui/ui/list.hpp"
 #include "libliui/ui/splitter.hpp"
 #include "libliui/ui/theme.hpp"
 
@@ -61,6 +62,7 @@ constexpr Rect ju_button{512.0f, 90.0f, 150.0f, 32.0f};
 constexpr Rect save_button{680.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect load_button{762.0f, 90.0f, 74.0f, 32.0f};
 constexpr Rect theme_button{844.0f, 90.0f, 92.0f, 32.0f};
+constexpr Rect history_button{944.0f, 90.0f, 72.0f, 32.0f};
 
 Rect main_rect(float width, float height) {
     return Rect{28.0f, 136.0f, width - 56.0f, height - 164.0f};
@@ -217,7 +219,15 @@ struct AppState {
             status = "没有历史记录";
             return;
         }
-        options = history.back().options;
+        load_history_at(history.size() - 1);
+    }
+
+    void load_history_at(std::size_t index) {
+        if (index >= history.size()) {
+            status = "没有历史记录";
+            return;
+        }
+        options = history[index].options;
         pan_index =
             qimen::pan_type_value(options.pan_type) - 1;
         if (pan_index < 0 || pan_index >= int(pan_types.size())) {
@@ -231,9 +241,36 @@ struct AppState {
         } else {
             ju_index = 0;
         }
-        status = rebuild() ? "已载入最近历史" : "载入历史失败";
+        show_history = false;
+        status = rebuild() ? "已载入历史" : "载入历史失败";
     }
+
+    bool show_history = false;
 };
+
+std::vector<libliui::ui::ListItem> history_items(const AppState &state) {
+    std::vector<libliui::ui::ListItem> items;
+    const std::size_t shown = std::min<std::size_t>(state.history.size(), 8);
+    items.reserve(shown);
+    for (std::size_t n = 0; n < shown; ++n) {
+        const qimen_app::HistoryEntry &entry =
+            state.history[state.history.size() - 1 - n];
+        libliui::ui::ListItem item;
+        item.label = entry.title.empty() ? std::string_view("奇门记录")
+                                         : std::string_view(entry.title);
+        item.detail = entry.created_at.empty()
+                          ? std::string_view("无时间")
+                          : std::string_view(entry.created_at);
+        item.icon = entry.favorite ? "check" : "";
+        items.push_back(item);
+    }
+    return items;
+}
+
+Rect history_list_rect(const Rect &panel) {
+    return Rect{panel.x + 22.0f, panel.y + 64.0f, panel.width - 44.0f,
+                std::max(1.0f, panel.height - 86.0f)};
+}
 
 struct BoardGeometry {
     float origin_x = 0.0f;
@@ -542,6 +579,29 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
     }
 }
 
+void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
+                  const AppState &state) {
+    (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
+    (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f, "历史记录",
+                           TextRole::heading, ThemeColor::accent);
+    const std::vector<libliui::ui::ListItem> items = history_items(state);
+    if (items.empty()) {
+        (void)canvas.draw_text(rect.x + 22.0f, rect.y + 76.0f,
+                               "暂无历史记录", TextRole::body,
+                               ThemeColor::text_dim);
+        return;
+    }
+    const libliui::ui::ListDesc desc{.items = items};
+    const auto measured = libliui::ui::measure_list(canvas, desc);
+    if (!measured) {
+        return;
+    }
+    const Rect list_rect{rect.x + 22.0f, rect.y + 64.0f, rect.width - 44.0f,
+                         measured->height};
+    (void)libliui::ui::draw_list(canvas, list_rect, desc);
+}
+
 void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     const auto button = [&](const Rect &rect, std::string_view label) {
         libliui::ui::ButtonDesc desc;
@@ -570,6 +630,7 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     button(save_button, "保存");
     button(load_button, "载入");
     button(theme_button, state.dark ? "主题：暗" : "主题：亮");
+    button(history_button, state.show_history ? "返回" : "历史");
     if (!state.error.empty()) {
         (void)canvas.draw_text(680.0f, 130.0f,
                                "排盘失败：" + state.error,
@@ -606,8 +667,12 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     if (geometry) {
         draw_board(canvas, geometry->first, *state.chart,
                    state.selected_palace);
-        draw_details(canvas, geometry->second, *state.chart,
-                     state.selected_palace);
+        if (state.show_history) {
+            draw_history(canvas, geometry->second, state);
+        } else {
+            draw_details(canvas, geometry->second, *state.chart,
+                         state.selected_palace);
+        }
     }
     (void)libliui::ui::draw_splitter(canvas, main, splitter);
 }
@@ -644,23 +709,44 @@ void handle_pointer(AppState &state, const PointerEvent &event,
         } else if (contains(theme_button, event.x, event.y)) {
             state.dark = !state.dark;
             state.persist_settings();
+        } else if (contains(history_button, event.x, event.y)) {
+            state.show_history = !state.show_history;
         } else {
             const auto geometry =
                 libliui::ui::splitter_layout(state.splitter(), main);
             if (geometry) {
-                const auto palace = palace_at(board_geometry(geometry->first),
-                                              event.x, event.y);
-                if (palace) {
-                    state.selected_palace = *palace;
+                if (state.show_history &&
+                    contains(geometry->second, event.x, event.y)) {
+                    const std::vector<libliui::ui::ListItem> items =
+                        history_items(state);
+                    if (!items.empty()) {
+                        const libliui::ui::ListDesc desc{.items = items};
+                        const auto hit = libliui::ui::hit_list(
+                            desc, history_list_rect(geometry->second),
+                            event.x, event.y);
+                        if (hit && hit->hit && hit->index >= 0 &&
+                            hit->index < int(items.size())) {
+                            const std::size_t history_index =
+                                state.history.size() - 1 -
+                                static_cast<std::size_t>(hit->index);
+                            state.load_history_at(history_index);
+                        }
+                    }
                 } else {
-                    const auto hit = libliui::ui::hit_splitter(
-                        state.splitter(), main, event.x, event.y);
-                    state.dragging = hit.value_or(false);
-                    if (state.dragging) {
-                        const auto next = libliui::ui::splitter_drag_ratio(
+                    const auto palace = palace_at(
+                        board_geometry(geometry->first), event.x, event.y);
+                    if (palace) {
+                        state.selected_palace = *palace;
+                    } else {
+                        const auto hit = libliui::ui::hit_splitter(
                             state.splitter(), main, event.x, event.y);
-                        if (next) {
-                            state.ratio = *next;
+                        state.dragging = hit.value_or(false);
+                        if (state.dragging) {
+                            const auto next = libliui::ui::splitter_drag_ratio(
+                                state.splitter(), main, event.x, event.y);
+                            if (next) {
+                                state.ratio = *next;
+                            }
                         }
                     }
                 }

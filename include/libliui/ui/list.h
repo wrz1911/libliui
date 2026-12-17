@@ -46,6 +46,16 @@ libliui_ui_list_draw(const libliui_ui_canvas *canvas,
                      const libliui_ui_list_desc *desc,
                      libliui_rect rect);
 
+/*
+ * Hit-tests a row of the draw-only list. out_index is the row index, or -1
+ * when out_hit is false. The geometry matches the fixed 48 px row layout and
+ * 8 px panel padding used by libliui_ui_list_draw.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_list_item_at(const libliui_ui_list_desc *desc, libliui_rect rect,
+                        float x, float y, bool *out_hit,
+                        int32_t *out_index);
+
 #ifdef __cplusplus
 }
 #endif

@@ -44,6 +44,11 @@ struct ListSize {
     float height = 0.0f;
 };
 
+struct ListHit {
+    bool hit = false;
+    int index = -1;
+};
+
 namespace detail {
 struct ListView {
     std::vector<const char *> labels;
@@ -140,6 +145,25 @@ draw_list(const Canvas &canvas, core::Rect rect, const ListDesc &desc) {
     return to_expected(libliui_ui_list_draw(
         canvas.native_handle(), &public_desc,
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
+}
+
+inline std::expected<ListHit, Error>
+hit_list(const ListDesc &desc, core::Rect rect, float x, float y) {
+    auto view = detail::make_list_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    const libliui_ui_list_desc public_desc =
+        detail::public_list_desc(desc, *view);
+    bool hit = false;
+    std::int32_t index = -1;
+    const libliui_result result = libliui_ui_list_item_at(
+        &public_desc, libliui_rect{rect.x, rect.y, rect.width, rect.height}, x,
+        y, &hit, &index);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return ListHit{hit, index};
 }
 
 } // namespace libliui::ui

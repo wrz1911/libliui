@@ -766,6 +766,7 @@ header libliui/ui/list.h
   typedef libliui_ui_list_desc = struct libliui_ui_list_desc
   typedef libliui_ui_list_item_flag = enum libliui_ui_list_item_flag
   function libliui_ui_list_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_list_desc *, libliui_rect)
+  function libliui_ui_list_item_at : libliui_result (const libliui_ui_list_desc *, libliui_rect, float, float, _Bool *, int32_t *)
   function libliui_ui_list_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_list_desc *, float *, float *)
 header libliui/ui/menu.h
   enum libliui_ui_menu_item_flag underlying=unsigned int size=4 align=4

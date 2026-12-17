@@ -281,6 +281,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-237 | 奇门切片 App 状态第一批：时间 ±1 时/±1 日、盘型循环、自动/阳遁/阴遁局数循环与重排；排盘失败保留上一盘并显示错误；工具栏用公开 Button 绘制 + 应用层 pointer 命中 | 先打通真实产品操作闭环；应用状态留 App 层；不新增 libliui ABI；B-17、B-134 |
 | B-238 | 奇门切片宫位交互：九宫格 pointer 命中、选中宫位高亮、右侧 Document 宫位详情与盘型标题联动 | 打通盘面到详情的 App 层闭环；geometry/点击共用 palette 网格；不新增 libliui ABI；B-17、B-134 |
 | B-239 | 奇门切片历史/设置持久化：App 层 JSON（nlohmann_json），历史保存当前时间/盘型/局数并载入最近一条；设置保存暗/亮主题与 Splitter 比例；临时文件+rename，损坏安全回退 | 先建立可恢复状态闭环；历史列表/收藏/笔记/迁移仍后续；不进入 libliui ABI；B-17、B-134 |
+| B-240 | 公开 List 命中辅助：`libliui_ui_list_item_at` 按固定行高/padding 返回 item index；App 历史面板用 List 绘制最近 8 条并点击载入 | 为 List 提供无状态交互几何；不新增事件/选择所有权；历史收藏/备注后续；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

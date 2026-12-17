@@ -279,3 +279,28 @@ libliui_ui_list_draw(const libliui_ui_canvas *canvas,
     }
     return finish(LIBLIUI_RESULT_OK);
 }
+
+extern "C" libliui_result
+libliui_ui_list_item_at(const libliui_ui_list_desc *desc, libliui_rect rect,
+                        float x, float y, bool *out_hit,
+                        std::int32_t *out_index) {
+    if (!valid_desc(desc) || !valid_rect(rect) || out_hit == nullptr ||
+        out_index == nullptr || !std::isfinite(x) || !std::isfinite(y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hit = false;
+    *out_index = -1;
+    const float left = rect.x + list_padding;
+    const float right = rect.x + rect.width - list_padding;
+    const float top = rect.y + list_padding;
+    if (x < left || x >= right || y < top) {
+        return LIBLIUI_RESULT_OK;
+    }
+    const int index = static_cast<int>((y - top) / row_height);
+    if (index < 0 || index >= static_cast<int>(desc->item_count)) {
+        return LIBLIUI_RESULT_OK;
+    }
+    *out_hit = true;
+    *out_index = index;
+    return LIBLIUI_RESULT_OK;
+}

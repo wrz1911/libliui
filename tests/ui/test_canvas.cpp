@@ -6,6 +6,7 @@
 int document_failures();
 int splitter_failures();
 int document_table_failures();
+int list_failures();
 
 namespace {
 
@@ -51,5 +52,6 @@ int main() {
     failures += document_failures();
     failures += splitter_failures();
     failures += document_table_failures();
+    failures += list_failures();
     return failures == 0 ? 0 : 1;
 }

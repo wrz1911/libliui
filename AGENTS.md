@@ -1089,6 +1089,9 @@
   最近一条；`$XDG_CONFIG_HOME/libliui-qimen/settings.json` 保存主题与
   Splitter 比例；临时文件+rename 写入，JSON 损坏/无效值安全回退；新增
   `qimen.storage` 测试（可选 qimen 构建）。
+- 2026-12-17：公开 List 命中辅助与 App 历史面板：`libliui_ui_list_item_at`
+  按 48px 行高/8px padding 命中；C++26 `hit_list`；历史面板最近 8 条用
+  List 绘制、点击载入；`ui.canvas_cpp` 与 KWin 验证。
 - 2026-12-17：公开 UI Splitter：`libliui_ui_splitter_layout/draw/hit`、
   horizontal/vertical、ratio、三矩形几何与 8px 最小命中带；只绘制 handle，
   拖动/焦点/持久化由应用负责；ABI/头快照、安装 smoke、测试与文档更新。
