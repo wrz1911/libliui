@@ -46,6 +46,20 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 真实 Ui 无障碍树接入 World（Round 32）
+
+- `src/ui/detail/ui/accessibility.hpp` 新增 `PublicAccessibility` 与
+  `export_public_accessibility()`：把内部 AccessibleNode 转成公共
+  `libliui_ui_a11y_node`，复制字段与文本几何；字符串借用 source，几何借用
+  返回快照；实现位于 `src/ui/detail/ui/accessibility_export.cpp`，加入
+  `libliui_ui_internal`（同时公开 include/ 头路径给内部消费者）。
+- 新真实 Ui 集成测试 `tests/ui/test_ui_agency_bridge.cpp`：绘制 window/
+  button/label/slider/toggle，转换 Snapshot，经 `libliui_ui_agency_sync` 写入
+  Agency World，验证按钮 click、switch toggle、slider numeric、匿名 label；
+  `dispatch_action` 回写 ui id 通过。CTest `ui_agency.ui_bridge`。
+- 文档/决策 B-347；公开 C ABI/头文件快照无变化。全量 dev 50/50 通过。
+- 未做：现有内部 AT-SPI 路径切到 World 源、Notepad/Qimen 实际接入。
+
 ## 2026-12-17 UI→World 动作回写（Round 31）
 
 - `libliui_ui_agency` 现在按现有 UI AT-SPI 桥的同一规则在镜像节点上暴露动作：

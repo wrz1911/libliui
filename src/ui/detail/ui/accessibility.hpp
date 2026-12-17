@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "libliui/ui/accessibility.h"
 #include "ui/painter.hpp"
 
 namespace libliui::ui {
@@ -63,5 +64,17 @@ struct AccessibleNode {
 };
 
 const char *accessible_role_name(AccessibleRole role);
+
+// Converts the internal per-frame accessibility tree into the public snapshot
+// shape used by the UI accessibility bridge and the UI->Agency adapter.
+// String and text-rect pointers borrow from `nodes` and from the returned
+// snapshot respectively; keep both alive while the public nodes are in use.
+struct PublicAccessibility {
+    std::vector<libliui_ui_a11y_node> nodes;
+    std::vector<libliui_rect> text_rects;
+};
+
+PublicAccessibility export_public_accessibility(
+    const std::vector<AccessibleNode> &nodes);
 
 } // namespace libliui::ui

@@ -377,6 +377,9 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
   供宿主 World action handler 调用，将动作解析回原 UI 节点 id；非镜像节点或
   动作返回 `UNSUPPORTED`，宿主可继续自己的分发。适配层不安装 action handler；
 - 适配层不拥有 World，保留 World 中其他节点；使用线程与 World 相同。
+- 现有的内部 `Ui::accessibility()` 树可以通过内部转换辅助
+  `export_public_accessibility()` 转成公共节点快照后同步；公开 ABI 仍以
+  `libliui_ui_a11y_node` 为边界。
 
 ### Agent Profile
 

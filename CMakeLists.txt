@@ -459,6 +459,7 @@ endif()
 # Internal immediate-mode UI layer being migrated from Lyren. The public
 # libliui_ui target/ABI will wrap this once the generic API is settled.
 add_library(libliui_ui_internal STATIC
+    src/ui/detail/ui/accessibility_export.cpp
     src/ui/detail/ui/frames.cpp
     src/ui/detail/i18n/catalog.cpp
     src/ui/detail/ui/layout.cpp
@@ -476,6 +477,7 @@ add_library(libliui_ui_internal STATIC
     src/ui/detail/ui/widgets.cpp)
 set_target_properties(libliui_ui_internal PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(libliui_ui_internal PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/detail)
 target_include_directories(libliui_ui_internal PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
