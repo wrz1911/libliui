@@ -341,6 +341,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-298 | 默认 Select 立体外观：轻阴影+上下渐变+内描边，时间选择器与盘型下拉统一 | 让 Select 与 Button 的默认立体层次一致；状态语义/ABI 不变；B-17、B-134 |
 | B-299 | 共享原生阴影：`libliui_shadow` + text/texture shadow 新符号；renderer mask_shadow 5×5 alpha mask blur；默认关闭；不改变 `libliui_text_style`/`text_run` 布局 | 字体不是唯一消费者；文字和纹理共用 GPU mask 模糊；旧结构体布局保持追加 ABI；B-17、B-134 |
 | B-300 | Demo 字影控件：顶部字影按钮打开浮动面板，复用公开 Slider 绘制 + App 层拖动；实时改浓度/offsetX/offsetY/blur | 验证原生阴影参数可选择；控件在 App 层，无 ABI 变化；B-299 |
+| B-301 | 字影面板标题栏拖动：面板位置状态 + press/move/release，clamp 到窗口内；滑块与面板拖动互斥 | 演示自绘 Canvas 控件可拖动/可放置；App 层，无 ABI；B-300 |
 
 ## 3. 继承自 Lyren
 

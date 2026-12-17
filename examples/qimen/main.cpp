@@ -284,6 +284,11 @@ struct AppState {
     int shadow_drag = -1;
     int shadow_hover = -1;
     bool shadow_toggle_hover = false;
+    float shadow_panel_x = 752.0f;
+    float shadow_panel_y = 136.0f;
+    bool shadow_panel_dragging = false;
+    float shadow_panel_drag_x = 0.0f;
+    float shadow_panel_drag_y = 0.0f;
     bool pan_menu_open = false;
     int pan_menu_index = 0;
     int time_menu_field = -1;
@@ -751,23 +756,29 @@ constexpr int shadow_slider_count = 4;
 constexpr float shadow_panel_width = 340.0f;
 constexpr float shadow_panel_height = 204.0f;
 
-Rect shadow_panel_rect() {
-    return Rect{window_width - 28.0f - shadow_panel_width, 136.0f,
+Rect shadow_panel_rect(const AppState &state) {
+    return Rect{state.shadow_panel_x, state.shadow_panel_y,
                 shadow_panel_width, shadow_panel_height};
 }
 
-Rect shadow_slider_rect(int index) {
-    const Rect panel = shadow_panel_rect();
+Rect shadow_title_rect(const AppState &state) {
+    const Rect panel = shadow_panel_rect(state);
+    return Rect{panel.x, panel.y, panel.width, 38.0f};
+}
+
+Rect shadow_slider_rect(const AppState &state, int index) {
+    const Rect panel = shadow_panel_rect(state);
     return Rect{panel.x + 122.0f, panel.y + 44.0f + index * 38.0f,
                 panel.width - 138.0f, 28.0f};
 }
 
 int shadow_slider_at(const AppState &state, float x, float y) {
-    if (!state.text_shadow || !contains(shadow_panel_rect(), x, y)) {
+    if (!state.text_shadow ||
+        !contains(shadow_panel_rect(state), x, y)) {
         return -1;
     }
     for (int i = 0; i < shadow_slider_count; ++i) {
-        if (contains(shadow_slider_rect(i), x, y)) {
+        if (contains(shadow_slider_rect(state, i), x, y)) {
             return i;
         }
     }
@@ -810,9 +821,18 @@ void set_shadow_slider(AppState &state, int index, float value) {
 }
 
 void drag_shadow_slider(AppState &state, int index, float x) {
-    const Rect slider = shadow_slider_rect(index);
+    const Rect slider = shadow_slider_rect(state, index);
     set_shadow_slider(state, index,
                       (x - slider.x) / std::max(1.0f, slider.width));
+}
+
+void move_shadow_panel(AppState &state, float x, float y) {
+    state.shadow_panel_x =
+        std::clamp(x, 8.0f,
+                   window_width - shadow_panel_width - 8.0f);
+    state.shadow_panel_y =
+        std::clamp(y, 8.0f,
+                   window_height - shadow_panel_height - 8.0f);
 }
 
 std::vector<std::size_t> history_order(const AppState &state) {
@@ -1163,12 +1183,18 @@ void update_cursor(AppState &state,
         }
     }
     if (state.text_shadow &&
-        contains(shadow_panel_rect(), event.x, event.y)) {
-        desired = state.shadow_drag >= 0
-                      ? libliui::core::Cursor::grabbing
-                      : (shadow_slider_at(state, event.x, event.y) >= 0
-                             ? libliui::core::Cursor::pointer
-                             : libliui::core::Cursor::arrow);
+        contains(shadow_panel_rect(state), event.x, event.y)) {
+        if (state.shadow_drag >= 0 ||
+            state.shadow_panel_dragging) {
+            desired = libliui::core::Cursor::grabbing;
+        } else if (shadow_slider_at(state, event.x, event.y) >= 0) {
+            desired = libliui::core::Cursor::pointer;
+        } else if (contains(shadow_title_rect(state), event.x,
+                            event.y)) {
+            desired = libliui::core::Cursor::grabbing;
+        } else {
+            desired = libliui::core::Cursor::arrow;
+        }
     }
     const Rect main = main_rect(window_width, window_height);
     const auto geometry =
@@ -3295,7 +3321,7 @@ void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
                   TextRole::body, ThemeColor::text)});
     add({text_run("历史：右键收藏 · 滚轮翻页 · 删除 · 排序",
                   TextRole::body, ThemeColor::text)});
-    add({text_run("字影：顶部“字影”按钮开启，拖动面板滑块调节浓度/位置/扩散",
+    add({text_run("字影：顶部“字影”按钮开启，标题栏可拖动面板，滑块调节浓度/位置/扩散",
                   TextRole::body, ThemeColor::text)});
     add({text_run("F1 切换本帮助 · 方向键在焦点区域导航",
                   TextRole::body, ThemeColor::text_dim)});
@@ -3612,11 +3638,11 @@ void draw_shadow_controls(libliui::ui::Canvas &canvas,
     if (!state.text_shadow) {
         return;
     }
-    const Rect panel = shadow_panel_rect();
+    const Rect panel = shadow_panel_rect(state);
     (void)canvas.fill(panel, 10.0f, ThemeColor::elevated);
     (void)canvas.stroke(panel, 10.0f, 1.0f, ThemeColor::border);
-    (void)canvas.draw_text(panel.x + 16.0f, panel.y + 28.0f,
-                           "字影调节", TextRole::heading,
+    (void)canvas.draw_text(panel.x + 16.0f, panel.y + 26.0f,
+                           "字影调节 · 拖动标题栏", TextRole::heading,
                            ThemeColor::accent);
     static constexpr std::array<std::string_view, shadow_slider_count>
         labels{"浓度", "阴影 X", "阴影 Y", "扩散"};
@@ -3626,7 +3652,7 @@ void draw_shadow_controls(libliui::ui::Canvas &canvas,
     const char *formats[shadow_slider_count]{"%.2f", "%.1f", "%.1f",
                                              "%.1f"};
     for (int i = 0; i < shadow_slider_count; ++i) {
-        const Rect row = shadow_slider_rect(i);
+        const Rect row = shadow_slider_rect(state, i);
         char value[32]{};
         std::snprintf(value, sizeof(value), formats[i], values[i]);
         const std::string label =
@@ -3792,8 +3818,6 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
     update_cursor(state, window, event);
-    state.shadow_toggle_hover =
-        contains(shadow_toggle_button, event.x, event.y);
     if (state.shadow_drag >= 0) {
         if (event.type == PointerEventType::move) {
             drag_shadow_slider(state, state.shadow_drag, event.x);
@@ -3810,24 +3834,35 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             return;
         }
     }
-    if (event.type == PointerEventType::press &&
-        event.button == PointerButton::left &&
-        contains(shadow_toggle_button, event.x, event.y)) {
-        state.text_shadow = !state.text_shadow;
-        state.pan_menu_open = false;
-        state.time_menu_field = -1;
-        state.shadow_drag = -1;
-        state.shadow_hover = -1;
-        if (window) {
-            (void)window->request_frame();
+    if (state.shadow_panel_dragging) {
+        if (event.type == PointerEventType::move) {
+            move_shadow_panel(state,
+                              event.x - state.shadow_panel_drag_x,
+                              event.y - state.shadow_panel_drag_y);
+            if (window) {
+                (void)window->request_frame();
+            }
+            return;
         }
-        return;
+        if (event.type == PointerEventType::release) {
+            state.shadow_panel_dragging = false;
+            if (window) {
+                (void)window->request_frame();
+            }
+            return;
+        }
     }
+    const bool over_panel =
+        state.text_shadow &&
+        contains(shadow_panel_rect(state), event.x, event.y);
+    state.shadow_toggle_hover =
+        contains(shadow_toggle_button, event.x, event.y) &&
+        !over_panel;
     if (state.text_shadow) {
         if (event.type == PointerEventType::move) {
             state.shadow_hover =
                 shadow_slider_at(state, event.x, event.y);
-            if (contains(shadow_panel_rect(), event.x, event.y)) {
+            if (over_panel) {
                 if (window) {
                     (void)window->request_frame();
                 }
@@ -3846,13 +3881,39 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                 }
                 return;
             }
-            if (contains(shadow_panel_rect(), event.x, event.y)) {
+            if (over_panel &&
+                contains(shadow_title_rect(state), event.x, event.y)) {
+                state.shadow_panel_dragging = true;
+                state.shadow_panel_drag_x =
+                    event.x - state.shadow_panel_x;
+                state.shadow_panel_drag_y =
+                    event.y - state.shadow_panel_y;
+                if (window) {
+                    (void)window->request_frame();
+                }
+                return;
+            }
+            if (over_panel) {
                 if (window) {
                     (void)window->request_frame();
                 }
                 return;
             }
         }
+    }
+    if (event.type == PointerEventType::press &&
+        event.button == PointerButton::left &&
+        contains(shadow_toggle_button, event.x, event.y)) {
+        state.text_shadow = !state.text_shadow;
+        state.pan_menu_open = false;
+        state.time_menu_field = -1;
+        state.shadow_drag = -1;
+        state.shadow_hover = -1;
+        state.shadow_panel_dragging = false;
+        if (window) {
+            (void)window->request_frame();
+        }
+        return;
     }
     if (state.time_menu_field >= 0) {
         const auto panel = time_menu_panel(state);
