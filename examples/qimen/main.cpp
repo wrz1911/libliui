@@ -1045,6 +1045,12 @@ void update_window_title(AppState &state,
     }
 }
 
+std::span<const std::string_view> xinpan_choices(int field);
+const std::string *xinpan_value(const qimen::XinPanCell &cell,
+                                int field);
+void cycle_xinpan_value(AppState &state, int delta);
+bool apply_xinpan_editor(AppState &state, bool compute_all);
+
 void publish_a11y(const AppState &state,
                   const std::optional<libliui::ui::AccessibilityBridge> &bridge) {
     if (!bridge) {
@@ -1265,6 +1271,37 @@ void publish_a11y(const AppState &state,
             static_cast<std::uint32_t>(length),
             static_cast<std::uint32_t>(length));
     }
+    if (state.show_xinpan_editor && state.chart &&
+        state.chart->pan_type == qimen::PanType::Xin) {
+        static constexpr std::array<const char *, 5> labels{
+            "八神", "九星", "八门", "天盘干", "地盘干"};
+        for (int field = 0; field < 5; ++field) {
+            const std::string *field_value =
+                xinpan_value(state.xinpan_cell, field);
+            const std::string name =
+                field_value != nullptr && !field_value->empty()
+                    ? std::string(labels[field]) + " " + *field_value
+                    : std::string(labels[field]) + " （空）";
+            add(1030 + field, LIBLIUI_UI_A11Y_ROLE_LABEL,
+                name,
+                Rect{0.0f, 0.0f, 1.0f, 1.0f},
+                LIBLIUI_UI_A11Y_FLAG_HAS_TEXT);
+            add(1000 + field, LIBLIUI_UI_A11Y_ROLE_BUTTON,
+                std::string(labels[field]) + " 上一个",
+                state.xinpan_prev_rects[static_cast<std::size_t>(field)],
+                LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+            add(1010 + field, LIBLIUI_UI_A11Y_ROLE_BUTTON,
+                std::string(labels[field]) + " 下一个",
+                state.xinpan_next_rects[static_cast<std::size_t>(field)],
+                LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+        }
+        add(1020, LIBLIUI_UI_A11Y_ROLE_BUTTON, "应用",
+            state.xinpan_apply_rect, LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+        add(1021, LIBLIUI_UI_A11Y_ROLE_BUTTON, "取消",
+            state.xinpan_cancel_rect, LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+        add(1022, LIBLIUI_UI_A11Y_ROLE_BUTTON, "推算全盘",
+            state.xinpan_compute_rect, LIBLIUI_UI_A11Y_FLAG_FOCUSABLE);
+    }
     (void)bridge->update(nodes);
 }
 
@@ -1307,13 +1344,25 @@ void activate_a11y_node(AppState &state, std::uint64_t id,
         } else {
             state.toggle_history_sort();
         }
-    } else if (id >= 700) {
+    } else if (id >= 700 && id < 1000) {
         const std::size_t index =
             static_cast<std::size_t>(id - 700);
         if (index < state.history.size()) {
             state.focus = AppState::FocusTarget::history;
             state.load_history_at(index);
         }
+    } else if (id >= 1000 && id < 1005) {
+        state.xinpan_field = static_cast<int>(id - 1000);
+        cycle_xinpan_value(state, -1);
+    } else if (id >= 1010 && id < 1015) {
+        state.xinpan_field = static_cast<int>(id - 1010);
+        cycle_xinpan_value(state, 1);
+    } else if (id == 1020) {
+        (void)apply_xinpan_editor(state, false);
+    } else if (id == 1021) {
+        state.show_xinpan_editor = false;
+    } else if (id == 1022) {
+        (void)apply_xinpan_editor(state, true);
     }
     if (window) {
         (void)window->request_frame();

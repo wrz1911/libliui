@@ -86,6 +86,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   运程表支持键盘焦点单元格与 Enter 选择大运/流年；
   心盘支持单宫编辑、应用与以此宫推算全盘；
   心盘编辑结果随历史记录保存/导入/导出；
+  心盘编辑器字段/按钮可通过无障碍动作驱动；
   命理盘“运程”视图使用 DocumentTable + ScrollArea 显示大运/流年；
   运程视图还显示流月表；
   点击流月行设置选中年份/月份并高亮；

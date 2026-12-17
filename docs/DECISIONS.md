@@ -324,6 +324,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-280 | 命理出生时间：命理盘时间选择器编辑 `options.mingli_time`；JSON 增 gender/name/mingliTime 字段；旧文件缺省回退 time | 让命理使用独立出生时间并持久化；App 层变更、无 ABI 变化；B-17、B-134 |
 | B-281 | 命理姓名编辑：F2 TextField、Enter 保存/Esc 取消、写入 options.name；无障碍节点 605 | 补齐命理输入；姓名长度/校验仍由 App 缓冲与存储负责；不新增 ABI；B-17、B-134 |
 | B-282 | 心盘编辑历史持久化：HistoryEntry 保存/恢复 xinpanFill/xinpanCells；rebuild 重放；时间/局/盘型切换清空 | 让心盘编辑可随历史导入导出；设置/存档 JSON 不持久化心盘编辑；不新增 ABI；B-17、B-134 |
+| B-283 | 心盘编辑器无障碍节点：字段 1030..1034、按钮 1000..1022；DoAction 驱动字段切换/应用/取消/推算全盘 | 扩展 App 节点树；无 ABI 变化；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

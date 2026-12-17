@@ -1073,6 +1073,8 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：心盘编辑器无障碍：发布字段 1030..1034 与按钮 1000..1022；
+  DoAction 路由到字段切换/应用/取消/推算全盘；--xinpan-editor KWin 渲染通过。
 - 2026-12-17：奇门心盘编辑历史持久化：HistoryEntry 增 xinpanFill/
   xinpanCells；App 在 rebuild 后重放；时间/局/盘型切换清空；历史保存/
   导入/导出往返；storage test 通过。
