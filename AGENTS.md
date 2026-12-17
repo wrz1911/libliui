@@ -1070,6 +1070,10 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门历史导出/导入：历史面板底部按钮导出到
+  `$XDG_DATA_HOME/libliui-qimen/qimen-history.json`，导入按
+  createdAt+title 去重合并；复用存储 JSON；KWin 渲染通过（fake input 点击导出
+  未验证到导出文件，按钮几何/点击路径待后续交互测试）。
 - 2026-12-17：奇门设置恢复上一盘：settings.json 增加 chart 对象（时间/
   盘型/自定义局数/阴阳），启动时恢复上次选择；rebuild 时写回；storage
   测试覆盖 chart round-trip。

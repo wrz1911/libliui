@@ -12,6 +12,7 @@ namespace qimen_app {
 struct StoragePaths {
     std::filesystem::path history;
     std::filesystem::path legacy_history;
+    std::filesystem::path export_history;
     std::filesystem::path settings;
 };
 

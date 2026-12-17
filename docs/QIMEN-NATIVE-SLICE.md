@@ -65,6 +65,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   `$XDG_CONFIG_HOME/libliui-qimen/settings.json`；JSON 写入使用临时文件
   后 rename；
   历史面板显示最近 8 条，点击载入、右键收藏，滚轮/PageUp/PageDown 翻页；备注用公开 TextField 编辑，
+  历史面板导出/导入到 `$XDG_DATA_HOME/libliui-qimen/qimen-history.json`；
   H/N/S 分别为打开历史、编辑备注、保存当前历史；
   新历史为空时从旧 `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json`
   导入当前字段子集；

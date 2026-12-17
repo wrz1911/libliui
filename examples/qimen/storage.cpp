@@ -114,6 +114,7 @@ StoragePaths default_paths() {
     return StoragePaths{
         data / "libliui-qimen" / "history.json",
         data / "DiTianTai" / "YinPanQiMen" / "history.json",
+        data / "libliui-qimen" / "qimen-history.json",
         config / "libliui-qimen" / "settings.json"};
 }
 

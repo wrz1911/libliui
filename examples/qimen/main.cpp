@@ -164,6 +164,7 @@ struct AppState {
     bool dark = true;
     unsigned frame_count = 0;
     std::filesystem::path history_path;
+    std::filesystem::path export_history_path;
     std::filesystem::path settings_path;
     std::vector<qimen_app::HistoryEntry> history;
     std::string status;
@@ -233,6 +234,7 @@ struct AppState {
     void load_storage() {
         const qimen_app::StoragePaths paths = qimen_app::default_paths();
         history_path = paths.history;
+        export_history_path = paths.export_history;
         settings_path = paths.settings;
         if (const auto settings = qimen_app::load_settings(settings_path)) {
             dark = settings->dark;
@@ -354,6 +356,47 @@ struct AppState {
         }
     }
 
+    void export_history_file() {
+        if (export_history_path.empty()) {
+            return;
+        }
+        status = qimen_app::save_history(export_history_path, history)
+                     ? "历史已导出"
+                     : "历史导出失败";
+    }
+
+    void import_history_file() {
+        if (export_history_path.empty()) {
+            return;
+        }
+        const auto imported = qimen_app::load_history(export_history_path);
+        if (imported.empty()) {
+            status = "没有可导入的历史";
+            return;
+        }
+        for (const qimen_app::HistoryEntry &entry : imported) {
+            const bool duplicate = std::any_of(
+                history.begin(), history.end(),
+                [&](const qimen_app::HistoryEntry &existing) {
+                    return existing.created_at == entry.created_at &&
+                           existing.title == entry.title;
+                });
+            if (!duplicate) {
+                history.push_back(entry);
+            }
+        }
+        if (history.size() > 50) {
+            history.erase(
+                history.begin(),
+                history.begin() +
+                    static_cast<std::ptrdiff_t>(history.size() - 50));
+        }
+        history_first = 0;
+        status = qimen_app::save_history(history_path, history)
+                     ? "历史已导入"
+                     : "历史导入失败";
+    }
+
     bool show_history = false;
 };
 
@@ -412,6 +455,11 @@ std::vector<libliui::ui::ListItem> history_items(const AppState &state) {
 Rect history_list_rect(const Rect &panel) {
     return Rect{panel.x + 22.0f, panel.y + 64.0f, panel.width - 44.0f,
                 std::max(1.0f, panel.height - 86.0f)};
+}
+
+Rect history_action_rect(const Rect &panel, int index) {
+    return Rect{panel.x + 22.0f + index * 92.0f,
+                panel.y + std::max(1.0f, panel.height - 52.0f), 84.0f, 32.0f};
 }
 
 std::optional<std::size_t>
@@ -866,29 +914,38 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
         (void)canvas.draw_text(rect.x + 22.0f, rect.y + 76.0f,
                                "暂无历史记录", TextRole::body,
                                ThemeColor::text_dim);
-        return;
-    }
-    libliui::ui::ListDesc desc{.items = items};
-    if (state.focus == AppState::FocusTarget::history) {
-        if (state.history_selected) {
-            const std::size_t first = history_first_clamped(state);
-            if (*state.history_selected >= first &&
-                *state.history_selected < state.history.size()) {
-                desc.focused = int(state.history.size() - 1 - first -
-                                   *state.history_selected);
+    } else {
+        libliui::ui::ListDesc desc{.items = items};
+        if (state.focus == AppState::FocusTarget::history) {
+            if (state.history_selected) {
+                const std::size_t first = history_first_clamped(state);
+                if (*state.history_selected >= first &&
+                    *state.history_selected < state.history.size()) {
+                    desc.focused = int(state.history.size() - 1 - first -
+                                       *state.history_selected);
+                }
+            }
+            if (desc.focused < 0 || desc.focused >= int(items.size())) {
+                desc.focused = 0;
             }
         }
-        if (desc.focused < 0 || desc.focused >= int(items.size())) {
-            desc.focused = 0;
+        const auto measured = libliui::ui::measure_list(canvas, desc);
+        if (measured) {
+            const Rect list_rect{rect.x + 22.0f, rect.y + 64.0f,
+                                 rect.width - 44.0f, measured->height};
+            (void)libliui::ui::draw_list(canvas, list_rect, desc);
         }
     }
-    const auto measured = libliui::ui::measure_list(canvas, desc);
-    if (!measured) {
-        return;
-    }
-    const Rect list_rect{rect.x + 22.0f, rect.y + 64.0f, rect.width - 44.0f,
-                         measured->height};
-    (void)libliui::ui::draw_list(canvas, list_rect, desc);
+    const auto action = [&](int index, std::string_view label) {
+        libliui::ui::ButtonDesc button;
+        button.label = label;
+        button.kind = libliui::ui::ButtonKind::secondary;
+        button.height = 32.0f;
+        (void)libliui::ui::draw_button(
+            canvas, history_action_rect(rect, index), button);
+    };
+    action(0, "导出");
+    action(1, "导入");
 }
 
 void draw_note_editor(libliui::ui::Canvas &canvas, const Rect &rect,
@@ -1058,11 +1115,24 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             if (geometry) {
                 if (state.show_history &&
                     contains(geometry->second, event.x, event.y)) {
-                    const auto index = history_hit_index(
-                        state, geometry->second, event.x, event.y);
-                    if (index) {
+                    if (!state.note_editing &&
+                        contains(history_action_rect(geometry->second, 0),
+                                 event.x, event.y)) {
                         state.focus = AppState::FocusTarget::history;
-                        state.load_history_at(*index);
+                        state.export_history_file();
+                    } else if (!state.note_editing &&
+                               contains(
+                                   history_action_rect(geometry->second, 1),
+                                   event.x, event.y)) {
+                        state.focus = AppState::FocusTarget::history;
+                        state.import_history_file();
+                    } else if (!state.note_editing) {
+                        const auto index = history_hit_index(
+                            state, geometry->second, event.x, event.y);
+                        if (index) {
+                            state.focus = AppState::FocusTarget::history;
+                            state.load_history_at(*index);
+                        }
                     }
                 } else {
                     const auto palace = palace_at(

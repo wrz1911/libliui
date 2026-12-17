@@ -46,6 +46,7 @@ int main() {
     const qimen_app::StoragePaths migration_paths{
         directory / "migrated" / "history.json",
         directory / "legacy-history.json",
+        directory / "export-history.json",
         directory / "settings.json"};
     ok = ok &&
          qimen_app::save_history(migration_paths.legacy_history, {entry});
