@@ -149,6 +149,9 @@ constexpr std::array<qimen::PanType, 6> pan_types{
     qimen::PanType::MingLi};
 
 struct FramePump;
+struct AppState;
+
+void ensure_history_visible(AppState &state);
 
 struct AppState {
     enum class FocusTarget {
@@ -437,6 +440,29 @@ struct AppState {
         status = qimen_app::save_history(history_path, history)
                      ? "历史已导入"
                      : "历史导入失败";
+    }
+
+    void delete_history_selected() {
+        if (!history_selected || *history_selected >= history.size()) {
+            status = "未选择历史";
+            return;
+        }
+        const std::size_t removed = *history_selected;
+        history.erase(history.begin() +
+                      static_cast<std::ptrdiff_t>(removed));
+        if (history.empty()) {
+            history_selected.reset();
+            history_first = 0;
+        } else {
+            history_selected = std::min(removed, history.size() - 1);
+            const std::size_t max_first =
+                history.size() > 8 ? history.size() - 8 : 0;
+            history_first = std::min(history_first, max_first);
+            ensure_history_visible(*this);
+        }
+        status = qimen_app::save_history(history_path, history)
+                     ? "历史已删除"
+                     : "历史删除失败";
     }
 
     bool show_history = false;
@@ -1055,6 +1081,7 @@ void draw_history(libliui::ui::Canvas &canvas, const Rect &rect,
     };
     action(0, "导出");
     action(1, "导入");
+    action(2, "删除");
 }
 
 void draw_note_editor(libliui::ui::Canvas &canvas, const Rect &rect,
@@ -1284,6 +1311,12 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                                    event.x, event.y)) {
                         state.focus = AppState::FocusTarget::history;
                         state.import_history_file();
+                    } else if (!state.note_editing &&
+                               contains(
+                                   history_action_rect(geometry->second, 2),
+                                   event.x, event.y)) {
+                        state.focus = AppState::FocusTarget::history;
+                        state.delete_history_selected();
                     } else if (!state.note_editing) {
                         const auto index = history_hit_index(
                             state, geometry->second, event.x, event.y);
@@ -1514,6 +1547,8 @@ int main(int argc, char **argv) {
                 if (state.focus == AppState::FocusTarget::history) {
                     if (state.history.empty()) {
                         state.status = "没有历史记录";
+                    } else if (event.keysym == XKB_KEY_Delete) {
+                        state.delete_history_selected();
                     } else if (event.keysym == XKB_KEY_Page_Up ||
                                event.keysym == XKB_KEY_Page_Down) {
                         const std::size_t first =

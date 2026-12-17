@@ -1527,6 +1527,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 历史备注编辑：公开 TextField + App 层 text_input/KeyEvent（Enter 保存、Esc 取消）；
 - 历史列表分页/滚动：history_first 偏移、滚轮/PageUp/PageDown 翻页与键盘选中可见性；
 - 历史导出/导入：qimen-history.json round-trip、按 createdAt+title 去重合并；
+- 历史删除：选中条目删除后写回 history.json，选中项/分页钳制；
 - App 动画/backdrop：选中宫 300ms 闪光、Application::post 帧泵、窗口暗角绘制；
 - DateTimePicker 字段命中：年/月/分钟命中、分隔符和区域外 miss；
 - DocumentTable 跨行/跨列：合并单元格 measure/draw/cell_at 返回 origin；隐藏单元格不命中；

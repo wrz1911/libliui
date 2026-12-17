@@ -38,6 +38,7 @@
   历史列表/收藏/笔记与迁移仍待完善；
 - [x] 历史面板：最近 8 条历史记录用公开 List 绘制，点击条目载入；
   右键条目切换收藏并写回 history.json；
+- [x] 历史删除：历史面板“删除”按钮或 Delete 键删除选中条目并写回；
 - [x] 历史导出/导入：历史面板导出到 `$XDG_DATA_HOME/libliui-qimen/qimen-history.json`，
   导入按 createdAt+title 去重后合并并写回 history.json；
 - [x] 历史列表滚动：最近 8 条为一页，滚轮/PageUp/PageDown 翻页；

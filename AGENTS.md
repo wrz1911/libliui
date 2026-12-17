@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门历史删除：历史面板底部“删除”按钮与 Delete 键删除
+  选中条目，选中项/分页钳制，写回 history.json；KWin 渲染通过，但 fake
+  input 点击按钮坐标未验证删除（历史文件未变化）。
 - 2026-12-17：公开 DateTimePicker 字段命中 + App 直接时间选择器：
   `libliui_ui_date_time_picker_field_at` 返回 year/month/day/hour/minute
   字段（5=miss）；App 头部绘制公开 DateTimePicker，Tab 进入时间焦点，左右
