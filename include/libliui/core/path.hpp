@@ -144,7 +144,8 @@ struct StrokeStyle {
 
 enum class PaintKind : std::uint32_t {
     solid = LIBLIUI_CORE_PAINT_SOLID,
-    linear_gradient = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT
+    linear_gradient = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT,
+    radial_gradient = LIBLIUI_CORE_PAINT_RADIAL_GRADIENT
 };
 
 struct Paint {
@@ -155,6 +156,7 @@ struct Paint {
     float y0 = 0.0f;
     float x1 = 0.0f;
     float y1 = 0.0f;
+    float radius = 0.0f;
 
     static Paint solid(Color color) {
         Paint paint;
@@ -173,6 +175,18 @@ struct Paint {
         paint.y0 = y0;
         paint.x1 = x1;
         paint.y1 = y1;
+        return paint;
+    }
+
+    static Paint radial_gradient(Color start, Color end, float cx, float cy,
+                                 float radius) {
+        Paint paint;
+        paint.kind = PaintKind::radial_gradient;
+        paint.color = start;
+        paint.color2 = end;
+        paint.x0 = cx;
+        paint.y0 = cy;
+        paint.radius = radius;
         return paint;
     }
 };
@@ -198,7 +212,8 @@ fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
         paint.y0,
         paint.x1,
         paint.y1,
-        0u};
+        0u,
+        paint.radius};
     return to_expected(libliui_core_canvas_fill_path_paint(
         canvas.native_handle(), path.native_handle(), &public_paint));
 }
@@ -237,7 +252,8 @@ stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
         paint.y0,
         paint.x1,
         paint.y1,
-        0u};
+        0u,
+        paint.radius};
     const libliui_core_stroke_style public_style{
         sizeof(libliui_core_stroke_style),
         style.width,

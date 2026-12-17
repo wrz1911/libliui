@@ -14,10 +14,11 @@
 - 路径填充：`libliui_core_canvas_fill_path` / C++26 `fill_path` 已接入窗口
   Canvas；缓存式 CPU 覆盖率掩码（4x 垂直超采样 + 水平解析覆盖）作为图像
   纹理经现有 GPU 管线合成，按 path/generation/fill-rule/scale/变换缓存；
-- Paint v0：`libliui_core_paint` / C++26 `Paint`，支持 solid 与
-  linear-gradient；渐变端点在 path-local 坐标，随 Canvas 变换；mask texture
-  提供覆盖率，新 shader primitive 在同一个 pass 中计算渐变并乘以 mask alpha；
-  `fill_path_paint` / `stroke_path_paint` 已接入；
+- Paint v0：`libliui_core_paint` / C++26 `Paint`，支持 solid、linear-gradient
+  与 radial-gradient；渐变端点/中心/半径在 path-local 坐标，随 Canvas 变换；
+  mask texture 提供覆盖率，新 shader primitive 在同一个 pass 中计算渐变并乘以
+  mask alpha；radial 用逆线性矩阵在 path-local 空间求半径，非均匀仿射保持
+  正确椭圆形状；`fill_path_paint` / `stroke_path_paint` 已接入；
 - 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
   join、miter limit；用局部坐标的“线段四边形 + cap/join 多边形”并集再按
@@ -29,9 +30,8 @@
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边与 clip 恢复；
-- **尚未实现**：Paint 的 radial-gradient/image/filter，Layer、Image、Text、
-  Material、GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
-  对象身份关联。
+- **尚未实现**：Paint 的 image/filter，Layer、Image、Text、Material、GPU
+  stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，
 缓存后复用；描边用局部几何并集（caps/joins 多边形）再复用填充栅格化。算法上保留原始曲线命令，

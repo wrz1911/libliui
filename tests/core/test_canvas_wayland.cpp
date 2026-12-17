@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <optional>
 #include <string_view>
@@ -49,6 +50,8 @@ struct Results {
     bool styled_stroke = false;
     bool paint_fill = false;
     bool paint_stroke = false;
+    bool radial_paint = false;
+    bool legacy_paint_size = false;
     bool state_stack = false;
     bool clip = false;
     bool measure = false;
@@ -250,6 +253,22 @@ int main(int argc, char **argv) {
             libliui::core::stroke_path_paint(canvas, transformed_path,
                                              gradient_paint, style)
                 .has_value();
+        const auto radial_paint = libliui::core::Paint::radial_gradient(
+            Color{1.0f, 0.9f, 0.2f, 0.95f},
+            Color{0.1f, 0.2f, 0.7f, 0.95f}, 30.0f, 20.0f, 45.0f);
+        results.radial_paint =
+            libliui::core::fill_path_paint(canvas, transformed_path,
+                                           radial_paint)
+                .has_value();
+        libliui_core_paint legacy_paint{};
+        legacy_paint.struct_size =
+            static_cast<std::uint32_t>(offsetof(libliui_core_paint, radius));
+        legacy_paint.kind = LIBLIUI_CORE_PAINT_SOLID;
+        legacy_paint.color = libliui_color{0.3f, 0.6f, 0.9f, 0.8f};
+        results.legacy_paint_size =
+            libliui_core_canvas_fill_path_paint(
+                canvas.native_handle(), transformed_path.native_handle(),
+                &legacy_paint) == LIBLIUI_RESULT_OK;
         results.state_stack =
             results.state_stack && canvas.restore().has_value();
         if (const auto restored_transform = canvas.transform();
@@ -353,6 +372,8 @@ int main(int argc, char **argv) {
     CHECK(results.styled_stroke);
     CHECK(results.paint_fill);
     CHECK(results.paint_stroke);
+    CHECK(results.radial_paint);
+    CHECK(results.legacy_paint_size);
     CHECK(results.state_stack);
     CHECK(results.clip);
     CHECK(results.measure);

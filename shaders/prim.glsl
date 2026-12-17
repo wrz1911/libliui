@@ -10,6 +10,7 @@ const uint KIND_ARC = 4u;
 const uint KIND_WAVE = 5u;
 const uint KIND_MASK_SHADOW = 6u;
 const uint KIND_MASK_GRADIENT = 7u;
+const uint KIND_MASK_RADIAL_GRADIENT = 8u;
 const uint FLAG_GRADIENT = 1u;
 const uint FLAG_CUTOUT = 2u;
 const uint FLAG_HGRADIENT = 4u;

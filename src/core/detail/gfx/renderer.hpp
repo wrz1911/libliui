@@ -23,7 +23,8 @@ namespace libliui::gfx {
         arc = 4,
         wave = 5,
         mask_shadow = 6,
-        mask_gradient = 7
+        mask_gradient = 7,
+        mask_radial_gradient = 8
     };
     enum Flag : uint32_t {
         flag_gradient = 1,

@@ -2584,6 +2584,21 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 9
+
+- Paint radial-gradient：公共 `libliui_core_paint` 追加 `radius`（旧 struct_size
+  的 solid/linear 仍接受，radial 要求完整尺寸）；C++ `Paint::radial_gradient`；
+  PaintData 增加 radial；`fill_path_paint` / `stroke_path_paint` 支持。
+- 渲染：`Kind::mask_radial_gradient=8`；Painter::mask_radial_gradient 传
+  center（buffer）、local radius、buffer→local 逆线性矩阵（A^-1 / scale）；
+  shader 在 path-local 空间求半径并乘以 mask alpha。vertex 对 radial 明确跳过
+  rotation 逻辑（params.w 被复用为逆矩阵分量）。
+- 测试：Wayland 加入 radial fill（在 state transform 下）；全量 dev 39/39；
+  KWin/Wayland 通过；尚无像素级 radial 渐变色断言。
+- 备注：radial image/filter 仍未做；Paint image 需要第二个 texture binding 与
+  image UV 语义，是下一步设计点。
+- 下一步：Paint image/filter 或 Layer；同时补像素级 Paint/渐变回归。
+
 ## 2026-12-17 Canvas Core Round 8
 
 - Paint v0：公共 `libliui_core_paint`（struct_size/kind/color/color2/

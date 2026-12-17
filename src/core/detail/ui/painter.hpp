@@ -88,6 +88,13 @@ namespace libliui::ui {
         // coordinates in the Painter's window space.
         void mask_gradient(Rect r, gfx::TextureId mask, Color start, Color end,
                            float x0, float y0, float x1, float y1);
+        // Mask alpha times a radial gradient evaluated in path-local space.
+        // cx/cy are window-space center coordinates; radius is local. The
+        // inverse map converts buffer-space deltas back to local deltas.
+        void mask_radial_gradient(Rect r, gfx::TextureId mask, Color start,
+                                  Color end, float cx, float cy, float radius,
+                                  float inv_xx, float inv_xy, float inv_yx,
+                                  float inv_yy);
         void icon(std::string_view name, Rect r, Color color);
         // Arc inscribed in r; angles in radians, clockwise from 12 o'clock.
         void arc(Rect r, float thickness, float start, float sweep, Color color);

@@ -278,6 +278,23 @@ void main() {
         if (p.color.a < 0.95 || p.color2.a < 0.95) {
             o = dither(o, alpha);
         }
+    } else if (kind == KIND_MASK_RADIAL_GRADIENT) {
+        // A tinted path mask plus a radial gradient evaluated in path-local
+        // space. radii.xy is the buffer-space center, radii.z the local radius,
+        // params.xy/zw the inverse buffer-to-local linear map.
+        vec2 sz = max(p.rect.zw, vec2(1.0));
+        vec2 uv = mix(p.uv.xy, p.uv.zw,
+                      clamp((local + half_size) / sz, vec2(0.0), vec2(1.0)));
+        float alpha = texture(textures[nonuniformEXT(p.info.y)], uv).a;
+        vec2 delta = v_pos - p.radii.xy;
+        vec2 local_pos = vec2(p.params.x * delta.x + p.params.y * delta.y,
+                              p.params.z * delta.x + p.params.w * delta.y);
+        float t = clamp(length(local_pos) / max(p.radii.z, 1e-5), 0.0, 1.0);
+        vec4 c = mix(p.color, p.color2, t);
+        o = c * alpha;
+        if (p.color.a < 0.95 || p.color2.a < 0.95) {
+            o = dither(o, alpha);
+        }
     } else {
         float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
         vec2 sz = max(p.rect.zw, vec2(1.0));
