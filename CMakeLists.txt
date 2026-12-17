@@ -387,6 +387,7 @@ target_sources(libliui_core PRIVATE
     src/core/window.cpp
     src/core/canvas.cpp
     src/core/canvas_state.cpp
+    src/core/layer.cpp
     src/core/path.cpp
     src/core/path_draw.cpp
     src/core/text_layout.cpp)
@@ -407,6 +408,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/window.cpp
         src/core/canvas.cpp
         src/core/canvas_state.cpp
+        src/core/layer.cpp
         src/core/path.cpp
         src/core/path_draw.cpp
         src/core/text_layout.cpp

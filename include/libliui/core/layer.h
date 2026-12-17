@@ -1,0 +1,38 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "libliui/core/canvas.h"
+#include "libliui/core/error.h"
+#include "libliui/core/export.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct libliui_core_layer libliui_core_layer;
+
+/*
+ * Layer v0 is a full-content offscreen render target. Create it from an active
+ * Canvas and keep it alive past the frame that composites it. During
+ * begin_layer/end_layer, drawing is redirected to the layer; end_layer
+ * composites it at (0,0) with the layer alpha. Layers cannot be nested.
+ * Parent transform is inherited for drawing but restored at end; parent clip
+ * and alpha apply when the layer is composited, not while it records.
+ */
+LIBLIUI_API libliui_result
+libliui_core_layer_create(libliui_core_canvas *canvas,
+                          libliui_core_layer **out);
+LIBLIUI_API void libliui_core_layer_destroy(libliui_core_layer *layer);
+LIBLIUI_API libliui_result
+libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha);
+
+LIBLIUI_API libliui_result
+libliui_core_canvas_begin_layer(libliui_core_canvas *canvas,
+                                libliui_core_layer *layer);
+LIBLIUI_API libliui_result
+libliui_core_canvas_end_layer(libliui_core_canvas *canvas);
+
+#ifdef __cplusplus
+}
+#endif

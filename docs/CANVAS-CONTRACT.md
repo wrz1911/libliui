@@ -24,16 +24,23 @@
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
   join、miter limit；用局部坐标的“线段四边形 + cap/join 多边形”并集再按
   non-zero 填充，闭合轮廓保持内部镂空，仿射变换作为整体作用于描边几何；
+- Layer v0：`libliui_core_layer_*` / C++ `Layer`；`begin_layer`/`end_layer`
+  将后续绘制捕获到 full-content 离屏 render texture，再以 image 合成回父 Canvas；
+  `layer_set_alpha` 为组透明度；空层会触发清屏；父 Canvas 的 clip/alpha 在合成
+  时生效，父 transform 在层内继承并在 end 恢复；禁止嵌套；Layer 必须活到
+  合成帧结束且使用前需已有 Active Canvas。
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
-  KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边与 clip 恢复；
-- **尚未实现**：Paint 的 filter/blend；新的独立 Image 对象（当前 image paint
-  借用旧 texture）、Layer、Text、Material、GPU stencil 填充，以及旧绘制函数的
-  状态变换兼容和与 Agency 的对象身份关联。
+  KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
+  clip 恢复与禁止嵌套；
+- **尚未实现**：Layer 的任意 bounds、蒙版、filter/blend 与嵌套；Paint 的
+  filter/blend；新的独立 Image 对象（当前 image paint 借用旧 texture）、Text、
+  Material、GPU stencil 填充，以及旧绘制函数的状态变换兼容和与 Agency 的
+  对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，
 缓存后复用；描边用局部几何并集（caps/joins 多边形）再复用填充栅格化。算法上保留原始曲线命令，

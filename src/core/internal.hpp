@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -27,6 +28,8 @@
 namespace libliui::ui {
 class Painter;
 }
+
+struct libliui_core_layer;
 
 struct WaylandState {
     libliui::wl::Display display;
@@ -58,6 +61,10 @@ struct libliui_core_canvas {
     std::uint32_t clip_depth = 0;
     libliui::geom::Affine transform;
     std::vector<libliui::geom::Affine> transform_stack;
+    libliui::ui::Painter *parent_painter = nullptr;
+    libliui_core_layer *active_layer = nullptr;
+    libliui::geom::Affine parent_transform;
+    std::size_t parent_transform_stack = 0;
 };
 
 struct libliui_core_texture_shadow {

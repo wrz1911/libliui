@@ -2584,6 +2584,27 @@ ctest --preset calendar
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
 
+## 2026-12-17 Canvas Core Round 11
+
+- Layer v0：`include/libliui/core/layer.h/.hpp`、`src/core/layer.cpp`。
+  `libliui_core_layer_create/destroy/set_alpha`，`canvas_begin_layer`/
+  `canvas_end_layer`；C++ Layer / begin_layer / end_layer。
+- 实现：全内容离屏 `create_render_texture`；begin 用 `Painter::make_capture`
+  生成独立子 Painter 并交换 canvas->painter；end 把 prims 拷入
+  `renderer->render_texture` 并添加透明 clear prim（空层也清屏），再用 image
+  合成；layer alpha 在合成时应用。Canvas 保存 parent painter / transform /
+  transform stack / clip_depth；end 恢复 transform，丢弃层内 transform 变更；
+  父 clip/alpha 在合成时由父 Painter 应用；禁止嵌套（begin 时 active_layer）。
+- 测试：Wayland 测试加入 Layer::create、set_alpha、begin、Path fill、end、
+  嵌套 begin 拒绝；全量 dev 39/39；KWin/Wayland 通过；无像素级 layer 断言。
+- 调研记录（2026-12-17）：
+  - [SkCanvas saveLayerAlpha](https://chromium.journaldev.googlesource.com/skia/+/aff329b8e9b239bca1d93b13a914fbef45ccf7fe/docs/SkCanvas_Reference.bmh#4)：saveLayerAlpha 分配离屏，alpha 在 restore 应用；save 保存 Matrix/Clip。
+  - [WHATWG Canvas group discussion](https://lists.w3.org/Archives/Public/public-canvas-api/2014AprJun/0004.html#1)：组应先把子项以 100% 绘制到离屏，再整体应用透明度。
+  - [Android Canvas saveLayer](https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/refs/heads/oreo-release/graphics/java/android/graphics/Canvas.java#2)：所有绘制重定向到离屏，restore 时才绘制回。
+  - 结论：Layer 必须先离屏后按 alpha 合成；当前 v0 只有 full-content、无 bounds/
+    mask/filter/blend、无嵌套；父 transform 恢复、父 clip/alpha 在合成。
+- 下一步：Layer bounds/mask/filter；新 Image 对象；Text/Material。
+
 ## 2026-12-17 Canvas Core Round 10
 
 - Paint image：`libliui_core_paint_kind` 增加 IMAGE；C++ `Paint::from_image(

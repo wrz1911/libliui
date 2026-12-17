@@ -9,6 +9,7 @@
 #include "internal.hpp"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
+#include "libliui/core/layer.hpp"
 #include "libliui/core/path.hpp"
 #include "libliui/core/window.hpp"
 
@@ -18,6 +19,7 @@ using libliui::core::Application;
 using libliui::core::Backend;
 using libliui::core::Canvas;
 using libliui::core::Color;
+using libliui::core::Layer;
 using libliui::core::Rect;
 using libliui::core::Path;
 using libliui::core::TextStyle;
@@ -53,6 +55,11 @@ struct Results {
     bool radial_paint = false;
     bool image_paint = false;
     bool legacy_paint_size = false;
+    bool layer_create = false;
+    bool layer_begin = false;
+    bool layer_nesting = false;
+    bool layer_fill = false;
+    bool layer_end = false;
     bool state_stack = false;
     bool clip = false;
     bool measure = false;
@@ -89,6 +96,7 @@ int main(int argc, char **argv) {
 
     Results results;
     std::optional<Texture> texture;
+    std::optional<Layer> layer;
     Window::Callbacks callbacks;
     callbacks.frame = [&](Canvas &canvas) {
         if (results.frame) {
@@ -199,6 +207,29 @@ int main(int argc, char **argv) {
             libliui::core::fill_path(canvas, path,
                                      Color{0.15f, 0.65f, 0.45f, 0.9f})
                 .has_value();
+
+        auto created_layer = Layer::create(canvas);
+        results.layer_create = created_layer.has_value();
+        if (created_layer) {
+            results.layer_begin =
+                created_layer->set_alpha(0.6f).has_value() &&
+                libliui::core::begin_layer(canvas, *created_layer).has_value();
+            results.layer_nesting =
+                !libliui::core::begin_layer(canvas, *created_layer).has_value();
+            Path layer_path;
+            layer_path.move_to(180.0f, 180.0f).value();
+            layer_path.line_to(280.0f, 180.0f).value();
+            layer_path.line_to(280.0f, 260.0f).value();
+            layer_path.line_to(180.0f, 260.0f).value();
+            layer_path.close().value();
+            results.layer_fill =
+                libliui::core::fill_path(canvas, layer_path,
+                                         Color{0.9f, 0.2f, 0.3f, 1.0f})
+                    .has_value();
+            results.layer_end =
+                libliui::core::end_layer(canvas).has_value();
+            layer.emplace(std::move(*created_layer));
+        }
 
         results.state_stack = canvas.save().has_value();
         results.state_stack =
@@ -343,6 +374,7 @@ int main(int argc, char **argv) {
         (void)libliui_core_application_stop(raw);
     });
     const auto run = application->run();
+    layer.reset();
     texture.reset();
     if (!run) {
         std::fprintf(stderr, "application run failed\n");
@@ -385,6 +417,11 @@ int main(int argc, char **argv) {
     CHECK(results.radial_paint);
     CHECK(results.image_paint);
     CHECK(results.legacy_paint_size);
+    CHECK(results.layer_create);
+    CHECK(results.layer_begin);
+    CHECK(results.layer_nesting);
+    CHECK(results.layer_fill);
+    CHECK(results.layer_end);
     CHECK(results.state_stack);
     CHECK(results.clip);
     CHECK(results.measure);

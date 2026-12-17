@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -52,6 +53,10 @@ namespace libliui::ui {
         gfx::Readback render_offscreen(gfx::Renderer &renderer, uint32_t width, uint32_t height, float scale, std::function_ref<void(Painter &)> paint);
         // Captures primitives for a low-res sub-pass without disturbing the current frame.
         void capture(std::vector<gfx::Prim> &dest, float scale, std::function_ref<void(Painter &)> paint);
+        // Creates an empty sub-painter with the same text/font resources, used
+        // by Canvas Core offscreen layers. Coordinates start at the layer
+        // origin; Canvas state is not inherited.
+        std::unique_ptr<Painter> make_capture(float scale) const;
         std::span<const gfx::Prim> prims() const {
             return prims_;
         }

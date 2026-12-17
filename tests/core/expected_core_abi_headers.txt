@@ -7,6 +7,7 @@ headers:
   libliui/core/error.h
   libliui/core/export.h
   libliui/core/input.h
+  libliui/core/layer.h
   libliui/core/path.h
   libliui/core/text_layout.h
   libliui/core/version.h
@@ -447,6 +448,14 @@ header libliui/core/input.h
   typedef libliui_core_text_input_state = struct libliui_core_text_input_state
   typedef libliui_core_touch_event = struct libliui_core_touch_event
   typedef libliui_core_touch_event_type = enum libliui_core_touch_event_type
+header libliui/core/layer.h
+  struct libliui_core_layer incomplete
+  typedef libliui_core_layer = struct libliui_core_layer
+  function libliui_core_canvas_begin_layer : libliui_result (libliui_core_canvas *, libliui_core_layer *)
+  function libliui_core_canvas_end_layer : libliui_result (libliui_core_canvas *)
+  function libliui_core_layer_create : libliui_result (libliui_core_canvas *, libliui_core_layer **)
+  function libliui_core_layer_destroy : void (libliui_core_layer *)
+  function libliui_core_layer_set_alpha : libliui_result (libliui_core_layer *, float)
 header libliui/core/path.h
   enum libliui_core_paint_kind underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_SOLID = 1

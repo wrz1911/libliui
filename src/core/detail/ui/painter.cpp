@@ -68,6 +68,13 @@ namespace libliui::ui {
         dest = std::move(sub.prims_);
     }
 
+    std::unique_ptr<Painter> Painter::make_capture(float scale) const {
+        auto sub = std::make_unique<Painter>(shaper_, fonts_);
+        sub->atlas_ = atlas_;
+        sub->begin(scale, 0.0f, 0.0f);
+        return sub;
+    }
+
     void Painter::begin(float scale, float origin_x, float origin_y) {
         prims_.clear();
         deferred_.clear();
