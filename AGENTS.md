@@ -90,6 +90,18 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-19 Qimen focus 与 UI 节点过滤（新目标 Round 21）
+
+- UI bridge desc 追加可选 focus_filter；在 FOCUS_ACTIONS 下可按 ui id/role 裁定
+  focus 声明，旧调用方无字段时保持原行为。奇门启用 FOCUS_ACTIONS + filter，
+  只对 toolbar/时间/宫位/分栏/历史行声明 focus，编辑器按钮不声明；focus action
+  映射到现有自定义焦点状态，不触发激活。
+- 真实 Agent 验收：年字段 focus 后 World focused=true，year actions 为
+  ["focus","set_text"]，slider actions 为 ["focus","set_value"]。
+- 文档、决策 B-401、UI Agency ABI 头快照已更新；dev 60/60，Qimen 3/3，真实
+  Agent focus 验收通过。
+- 未做：奇门文本选区/滚动真实实现；Qimen 编辑器 focus；World 唯一真源。
+
 ## 2026-12-19 UI 文本动作与 preview 输入（新目标 Round 20）
 
 - UI bridge 新增 `LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL`：文本角色保留

@@ -135,6 +135,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 - Notepad 注册 World 命令 `document.new` / `document.save`，`describe` 可发现，
   `command` 可执行；Notepad grant 含 `command` 与 `time` 能力。
+- UI bridge 的 focus 动作支持 `focus_filter(userdata, ui_id, role)`：宿主
+  可按节点裁掉自己无法聚焦的节点；奇门启用 FOCUS_ACTIONS + filter，工具栏/
+  时间字段/宫位/分栏/历史行映射到现有自定义焦点状态，编辑器按钮不声明 focus；
 - UI bridge 新增 `LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL`：文本角色
   仍声明 `set_text`，但不声明宿主未实现的 `set_text_selection`/`scroll`；奇门
   使用该 flag；UI preview 的 text_input 回调已接入，可经 `input.inject` 的

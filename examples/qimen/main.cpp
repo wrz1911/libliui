@@ -1699,6 +1699,48 @@ struct QimenAgencyRuntime {
     }
 };
 
+bool focus_a11y_node(AppState &state, std::uint64_t id) {
+    if (id >= 110 && id < 110 + toolbar_rects.size()) {
+        state.focus = AppState::FocusTarget::toolbar;
+        state.toolbar_focus = static_cast<int>(id - 110);
+        return true;
+    }
+    if (id >= 130 && id < 135) {
+        state.focus = AppState::FocusTarget::time;
+        state.time_field = static_cast<std::uint32_t>(id - 130);
+        return true;
+    }
+    if (id >= 300 && id <= 308) {
+        state.focus = AppState::FocusTarget::board;
+        state.selected_palace = static_cast<int>(id - 300);
+        return true;
+    }
+    if (id == 400) {
+        state.focus = AppState::FocusTarget::splitter;
+        return true;
+    }
+    if (id >= 700 && id < 1000) {
+        const std::size_t index = static_cast<std::size_t>(id - 700);
+        if (index >= state.history.size()) {
+            return false;
+        }
+        state.focus = AppState::FocusTarget::history;
+        state.history_selected = index;
+        return true;
+    }
+    return false;
+}
+
+bool LIBLIUI_CALL qimen_focus_filter(void *userdata, std::uint64_t id,
+                                     std::uint32_t role) {
+    (void)userdata;
+    (void)role;
+    return (id >= 110 && id < 110 + toolbar_rects.size()) ||
+           (id >= 130 && id < 135) ||
+           (id >= 300 && id <= 308) || id == 400 ||
+           (id >= 700 && id < 1000);
+}
+
 libliui_result LIBLIUI_CALL qimen_agency_ui_action(
     void *userdata, std::uint64_t ui_id, const char *action,
     const char *args_json) {
@@ -1706,6 +1748,13 @@ libliui_result LIBLIUI_CALL qimen_agency_ui_action(
     if (runtime == nullptr || runtime->state == nullptr ||
         runtime->window == nullptr || action == nullptr) {
         return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (std::strcmp(action, "focus") == 0) {
+        if (!focus_a11y_node(*runtime->state, ui_id)) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        (*runtime->window)->request_frame();
+        return LIBLIUI_RESULT_OK;
     }
     if (std::strcmp(action, "click") == 0 ||
         std::strcmp(action, "toggle") == 0) {
@@ -5389,7 +5438,9 @@ int main(int argc, char **argv) {
                 static_cast<std::uint32_t>(sizeof(bridge_desc));
             bridge_desc.id_prefix = "qimen";
             bridge_desc.flags =
+                LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS |
                 LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL;
+            bridge_desc.focus_filter = qimen_focus_filter;
             libliui_ui_agency_create(runtime->world, &bridge_desc,
                                      &runtime->bridge);
         }

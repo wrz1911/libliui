@@ -116,9 +116,21 @@ def main() -> int:
                 ),
                 None,
             )
-            if year is None or year.get("actions") != ["set_text"]:
+            if year is None or year.get("actions") != ["focus", "set_text"]:
                 print(f"Qimen year text field missing: {year}", file=sys.stderr)
                 return 1
+            agent.call(
+                "act", {"node": year["id"], "action": "focus"}
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == year["id"]
+                    and node.get("state", {}).get("focused")
+                    for node in value
+                ),
+                time.monotonic() + 8,
+            )
             agent.call(
                 "act",
                 {
@@ -180,7 +192,7 @@ def main() -> int:
                 if node.get("role") == "slider"
                 and node.get("name") == "主分栏"
             )
-            if slider.get("actions") != ["set_value"]:
+            if slider.get("actions") != ["focus", "set_value"]:
                 print(f"slider actions missing: {slider}", file=sys.stderr)
                 return 1
             agent.call(
@@ -204,7 +216,7 @@ def main() -> int:
             updated = next(
                 node for node in nodes if node.get("id") == slider["id"]
             )
-            if updated.get("actions") != ["set_value"]:
+            if updated.get("actions") != ["focus", "set_value"]:
                 print(f"slider action changed: {updated}", file=sys.stderr)
                 return 1
 

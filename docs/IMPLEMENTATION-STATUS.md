@@ -91,7 +91,8 @@
   点击菜单/按钮、设置文本选区、整段替换文本与 opt-in 聚焦；World `input.inject`
   已接通 Notepad/UI preview（内部 wl 窗口）和奇门（公共 core Window 注入），
   v0 支持 pointer/key/text/ime（三个真实应用的 text_input 回调均已接入）；
-  UI bridge 提供文本选区/滚动动作 opt-out，奇门只声明 set_text；Notepad/UI preview
+  UI bridge 提供文本选区/滚动动作 opt-out，奇门只声明 set_text；focus 动作
+  支持按节点过滤，奇门只对自己实现的焦点目标声明 focus；Notepad/UI preview
   用 World 时间作为 Ui 帧时钟，16ms poll 按墙钟推进，Agent `time.control`
   pause/step/resume 可冻结和步进；Notepad 的 shadow slider 与 UI preview 的
   slider 均可通过 `set_value` 更新；CTest `ui_agency.notepad` /

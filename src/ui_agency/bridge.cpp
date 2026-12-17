@@ -201,13 +201,23 @@ namespace {
     std::vector<std::string> actions_for(std::uint64_t id,
                                          std::uint32_t role,
                                          bool focusable, bool focus_actions,
-                                         bool text_selection_scroll) {
+                                         bool text_selection_scroll,
+                                         libliui_ui_agency_focus_filter_fn focus_filter,
+                                         void *focus_filter_userdata) {
         if (id == 0) {
             return {};
         }
         std::vector<std::string> actions;
-        if (focus_actions && focusable &&
-            role != LIBLIUI_UI_A11Y_ROLE_WINDOW) {
+        bool wants_focus = focus_actions && focusable &&
+                           role != LIBLIUI_UI_A11Y_ROLE_WINDOW;
+        if (wants_focus && focus_filter != nullptr) {
+            try {
+                wants_focus = focus_filter(focus_filter_userdata, id, role);
+            } catch (...) {
+                wants_focus = false;
+            }
+        }
+        if (wants_focus) {
             actions.push_back("focus");
         }
         switch (role) {
@@ -250,6 +260,8 @@ struct libliui_ui_agency {
     std::unordered_map<std::string, ActionBinding> actions;
     bool focus_actions = false;
     bool text_selection_scroll = true;
+    libliui_ui_agency_focus_filter_fn focus_filter = nullptr;
+    void *focus_filter_userdata = nullptr;
 };
 
 extern "C" libliui_result
@@ -292,6 +304,13 @@ libliui_ui_agency_create(libliui_agency_world *world,
             (flags & LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS) != 0u;
         bridge->text_selection_scroll =
             (flags & LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL) == 0u;
+        if (desc != nullptr &&
+            desc->struct_size >=
+                offsetof(libliui_ui_agency_desc, focus_filter) +
+                    sizeof(desc->focus_filter)) {
+            bridge->focus_filter = desc->focus_filter;
+            bridge->focus_filter_userdata = desc->focus_filter_userdata;
+        }
         *out_bridge = bridge.release();
         return LIBLIUI_RESULT_OK;
     } catch (const std::bad_alloc &) {
@@ -366,7 +385,8 @@ libliui_ui_agency_sync(libliui_ui_agency *bridge,
             out.actions = actions_for(
                 node.id, node.role,
                 (node.flags & LIBLIUI_UI_A11Y_FLAG_FOCUSABLE) != 0u,
-                bridge->focus_actions, bridge->text_selection_scroll);
+                bridge->focus_actions, bridge->text_selection_scroll,
+                bridge->focus_filter, bridge->focus_filter_userdata);
             if (!out.actions.empty()) {
                 next_actions[out.key] =
                     ActionBinding{node.id, out.actions};

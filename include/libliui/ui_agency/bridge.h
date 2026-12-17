@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "libliui/agency/agency.h"
@@ -21,6 +22,13 @@ typedef enum libliui_ui_agency_desc_flag {
     LIBLIUI_UI_AGENCY_DESC_NO_TEXT_SELECTION_SCROLL = 1u << 1
 } libliui_ui_agency_desc_flag;
 
+/*
+ * Optional per-node filter for the focus action. It is only consulted when
+ * LIBLIUI_UI_AGENCY_DESC_FOCUS_ACTIONS is set and the node is focusable.
+ */
+typedef bool (LIBLIUI_CALL *libliui_ui_agency_focus_filter_fn)(
+    void *userdata, uint64_t ui_id, uint32_t role);
+
 typedef struct libliui_ui_agency_desc {
     uint32_t struct_size; /* sizeof(libliui_ui_agency_desc) */
     /*
@@ -30,6 +38,9 @@ typedef struct libliui_ui_agency_desc {
     const char *id_prefix;
     /* Appended; older callers may end the struct before this field. */
     uint32_t flags; /* bitmask of libliui_ui_agency_desc_flag */
+    /* Appended; NULL means every focusable non-window node gets focus. */
+    libliui_ui_agency_focus_filter_fn focus_filter;
+    void *focus_filter_userdata;
 } libliui_ui_agency_desc;
 
 /*
