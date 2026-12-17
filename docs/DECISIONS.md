@@ -391,6 +391,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-342 | Agency render 端到端验收：真实窗口 public capture → 宿主 provider 的 base64 BGRA8 JSON → Agency `render.snapshot` 返回同一数据；CTest `acceptance.agency_render` | 证明窗口捕获、provider、协议与 C ABI 连通；编码仍由宿主完成；不把示例当作外部 Agent 成功率证明；B-341、B-338 |
 | B-343 | 扩展一行式 UI 快速入口到 Badge/Avatar/Chip/Link/Progress；只加 C++ inline 重载，不改 C ABI | 延续渐进式披露和语义参数优先；复杂图标/高度/role 组合仍走 `*Desc`；B-337、A-28 |
 | B-344 | World 节点扩展 `focus_visible/active/numeric/help_text`，C ABI 描述符追加字段并允许旧 `struct_size`；AT-SPI 投影映射 Description/HelpText/Value/active | 为 UI a11y→World 合流提供语义容量；Value 写入请求仍不转发；B-341、A-29 |
+| B-345 | 新增可选模块 `libliui_ui_agency`：把公开 UI a11y 快照镜像进 Agency World；非零 id 用 `<prefix>:p:<id>`，id 0 节点用 parent/role/name 派生 key+序号；同步删除消失节点；v0 不推断 actions | 以公共 UI 无障碍节点为边界汇入同一 World，不依赖 UI 内部类型、不复制第二套语义；动作回写留待后续；B-344、A-29 |
 
 ## 3. 继承自 Lyren
 

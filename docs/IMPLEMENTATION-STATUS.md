@@ -29,6 +29,10 @@
   CMake 导出目标一并安装。
 - AT-SPI 兼容投影已实现为可选库 `libliui_agency_atspi`；真实总线 + 客户端
   集成测试 `agency.atspi` 覆盖节点树查询与 DoAction -> World action -> 节点更新；
+- UI→World 无障碍适配已实现为可选库 `libliui_ui_agency`（`include/libliui/
+  ui_agency/bridge.h`）：将公开 `libliui_ui_a11y_node` 快照映射为 Agency World
+  节点，处理匿名节点稳定 key、parent、a11y 字段、重复同步无事件与消失节点
+  清理；v0 不推断动作或安装 action handler；
 - 公开窗口帧捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`
   请求下一帧的一次性 BGRA8 读回；为 Agent 验收与 `render.snapshot` 提供像素基础；
 - 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI

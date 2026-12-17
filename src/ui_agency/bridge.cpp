@@ -1,0 +1,342 @@
+#include "libliui/ui_agency/bridge.h"
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+#include <memory>
+#include <new>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace {
+
+    constexpr std::uint32_t kKnownA11yFlags =
+        LIBLIUI_UI_A11Y_FLAG_FOCUSED |
+        LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE |
+        LIBLIUI_UI_A11Y_FLAG_DISABLED |
+        LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+        LIBLIUI_UI_A11Y_FLAG_CHECKED |
+        LIBLIUI_UI_A11Y_FLAG_SELECTED |
+        LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC |
+        LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
+        LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE |
+        LIBLIUI_UI_A11Y_FLAG_ACTIVE;
+
+    bool valid_text(const char *text, std::uint32_t length) noexcept {
+        return length == 0 || text != nullptr;
+    }
+
+    bool valid_rect(const libliui_rect &rect) noexcept {
+        return std::isfinite(rect.x) && std::isfinite(rect.y) &&
+               std::isfinite(rect.width) && std::isfinite(rect.height);
+    }
+
+    bool valid_node(const libliui_ui_a11y_node &node) noexcept {
+        if (node.struct_size < sizeof(node) ||
+            node.role > LIBLIUI_UI_A11Y_ROLE_DIALOG ||
+            (node.flags & ~kKnownA11yFlags) != 0u ||
+            !valid_text(node.name, node.name_length) ||
+            !valid_text(node.value, node.value_length) ||
+            !valid_text(node.description, node.description_length) ||
+            !valid_text(node.help_text, node.help_text_length) ||
+            !valid_rect(node.rect) ||
+            !std::isfinite(node.numeric_value) ||
+            !std::isfinite(node.numeric_min) ||
+            !std::isfinite(node.numeric_max) ||
+            !std::isfinite(node.numeric_increment) ||
+            (node.text_rect_count != 0 && node.text_rects == nullptr)) {
+            return false;
+        }
+        if (node.text_rects != nullptr) {
+            for (std::uint32_t i = 0; i < node.text_rect_count; ++i) {
+                if (!valid_rect(node.text_rects[i])) {
+                    return false;
+                }
+            }
+        }
+        if ((node.flags & LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC) != 0u &&
+            (node.numeric_min > node.numeric_max ||
+             node.numeric_increment < 0.0)) {
+            return false;
+        }
+        return true;
+    }
+
+    const char *role_name(std::uint32_t role) {
+        switch (role) {
+            case LIBLIUI_UI_A11Y_ROLE_GENERIC:
+                return "generic";
+            case LIBLIUI_UI_A11Y_ROLE_WINDOW:
+                return "window";
+            case LIBLIUI_UI_A11Y_ROLE_LABEL:
+                return "label";
+            case LIBLIUI_UI_A11Y_ROLE_BUTTON:
+                return "button";
+            case LIBLIUI_UI_A11Y_ROLE_LINK:
+                return "link";
+            case LIBLIUI_UI_A11Y_ROLE_TOGGLE_BUTTON:
+                return "toggle_button";
+            case LIBLIUI_UI_A11Y_ROLE_CHECK_BOX:
+                return "check_box";
+            case LIBLIUI_UI_A11Y_ROLE_SWITCH:
+                return "switch";
+            case LIBLIUI_UI_A11Y_ROLE_SLIDER:
+                return "slider";
+            case LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD:
+                return "text_field";
+            case LIBLIUI_UI_A11Y_ROLE_TEXT_AREA:
+                return "text_area";
+            case LIBLIUI_UI_A11Y_ROLE_PASSWORD_TEXT:
+                return "password_text";
+            case LIBLIUI_UI_A11Y_ROLE_PAGE_TAB_LIST:
+                return "tab_list";
+            case LIBLIUI_UI_A11Y_ROLE_PAGE_TAB:
+                return "tab";
+            case LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON:
+                return "radio_button";
+            case LIBLIUI_UI_A11Y_ROLE_GROUPING:
+                return "grouping";
+            case LIBLIUI_UI_A11Y_ROLE_SCROLL_PANE:
+                return "scroll_pane";
+            case LIBLIUI_UI_A11Y_ROLE_MENU:
+                return "menu";
+            case LIBLIUI_UI_A11Y_ROLE_MENU_ITEM:
+                return "menu_item";
+            case LIBLIUI_UI_A11Y_ROLE_DIALOG:
+                return "dialog";
+        }
+        return "generic";
+    }
+
+    std::uint64_t fnv1a(std::string_view text) noexcept {
+        std::uint64_t hash = 1469598103934665603ull;
+        for (const unsigned char byte : text) {
+            hash ^= byte;
+            hash *= 1099511628211ull;
+        }
+        return hash;
+    }
+
+    std::string hex64(std::uint64_t value) {
+        std::array<char, 17> buffer{};
+        std::snprintf(buffer.data(), buffer.size(), "%016llx",
+                      static_cast<unsigned long long>(value));
+        return std::string(buffer.data());
+    }
+
+    std::string borrowed(const char *text, std::uint32_t length) {
+        return text == nullptr || length == 0
+                   ? std::string{}
+                   : std::string(text, static_cast<std::size_t>(length));
+    }
+
+    struct MappedNode {
+        std::string key;
+        std::string parent;
+        std::string role;
+        std::string name;
+        std::string value;
+        std::string description;
+        std::string help_text;
+        std::array<double, 4> bounds{};
+        std::uint32_t flags = 0;
+        std::uint64_t caret = 0;
+        std::uint64_t anchor = 0;
+        double numeric_value = 0.0;
+        double numeric_min = 0.0;
+        double numeric_max = 1.0;
+        double numeric_increment = 0.01;
+    };
+
+    std::uint32_t public_flags(std::uint32_t flags) noexcept {
+        std::uint32_t out = 0;
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_FOCUSED) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_FOCUSED;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_FOCUS_VISIBLE) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_DISABLED) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_DISABLED;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_FOCUSABLE) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_FOCUSABLE;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_CHECKED) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_CHECKED;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_SELECTED) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_SELECTED;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_HAS_TEXT) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_HAS_TEXT;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_EDITABLE;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_ACTIVE) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_ACTIVE;
+        }
+        return out;
+    }
+
+} // namespace
+
+struct libliui_ui_agency {
+    libliui_agency_world *world = nullptr;
+    std::string prefix;
+    std::set<std::string> mirrored;
+};
+
+extern "C" libliui_result
+libliui_ui_agency_create(libliui_agency_world *world,
+                         const libliui_ui_agency_desc *desc,
+                         libliui_ui_agency **out_bridge) {
+    if (out_bridge == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_bridge = nullptr;
+    if (world == nullptr ||
+        (desc != nullptr && desc->struct_size < sizeof(*desc))) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::string prefix = "ui";
+    if (desc != nullptr && desc->id_prefix != nullptr) {
+        prefix = desc->id_prefix;
+        if (prefix.empty()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
+    try {
+        auto bridge = std::make_unique<libliui_ui_agency>();
+        bridge->world = world;
+        bridge->prefix = std::move(prefix);
+        *out_bridge = bridge.release();
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void libliui_ui_agency_destroy(libliui_ui_agency *bridge) {
+    delete bridge;
+}
+
+extern "C" libliui_result
+libliui_ui_agency_sync(libliui_ui_agency *bridge,
+                       const libliui_ui_a11y_node *nodes,
+                       std::uint32_t node_count) {
+    if (bridge == nullptr || bridge->world == nullptr ||
+        (node_count != 0 && nodes == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        for (std::uint32_t i = 0; i < node_count; ++i) {
+            if (!valid_node(nodes[i])) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
+
+        std::vector<MappedNode> mapped;
+        mapped.reserve(node_count);
+        std::set<std::string> next;
+        std::unordered_set<std::uint64_t> explicit_ids;
+        std::unordered_map<std::string, std::uint32_t> anonymous_occurrence;
+
+        for (std::uint32_t i = 0; i < node_count; ++i) {
+            const libliui_ui_a11y_node &node = nodes[i];
+            if (node.id != 0 && !explicit_ids.insert(node.id).second) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+
+            MappedNode out;
+            if (node.id != 0) {
+                out.key = bridge->prefix + ":p:" + std::to_string(node.id);
+            } else {
+                std::string base = bridge->prefix + ":a:" +
+                                   std::to_string(node.parent) + ":" +
+                                   std::to_string(node.role) + ":" +
+                                   hex64(fnv1a(borrowed(node.name, node.name_length)));
+                const std::uint32_t occurrence = ++anonymous_occurrence[base];
+                out.key = base + ":" + std::to_string(occurrence);
+            }
+            out.parent =
+                node.parent == 0
+                    ? std::string{}
+                    : bridge->prefix + ":p:" + std::to_string(node.parent);
+            out.role = role_name(node.role);
+            out.name = borrowed(node.name, node.name_length);
+            out.value = borrowed(node.value, node.value_length);
+            out.description =
+                borrowed(node.description, node.description_length);
+            out.help_text = borrowed(node.help_text, node.help_text_length);
+            out.bounds = {node.rect.x, node.rect.y, node.rect.width,
+                          node.rect.height};
+            out.flags = public_flags(node.flags);
+            out.caret = node.text_caret;
+            out.anchor = node.text_anchor;
+            out.numeric_value = node.numeric_value;
+            out.numeric_min = node.numeric_min;
+            out.numeric_max = node.numeric_max;
+            out.numeric_increment = node.numeric_increment;
+            next.insert(out.key);
+            mapped.push_back(std::move(out));
+        }
+
+        for (const MappedNode &node : mapped) {
+            libliui_agency_node_desc desc{};
+            desc.struct_size = sizeof(desc);
+            desc.id = node.key.c_str();
+            desc.parent = node.parent.empty() ? nullptr : node.parent.c_str();
+            desc.role = node.role.c_str();
+            desc.name = node.name.empty() ? nullptr : node.name.c_str();
+            desc.description =
+                node.description.empty() ? nullptr : node.description.c_str();
+            desc.value = node.value.empty() ? nullptr : node.value.c_str();
+            desc.bounds[0] = node.bounds[0];
+            desc.bounds[1] = node.bounds[1];
+            desc.bounds[2] = node.bounds[2];
+            desc.bounds[3] = node.bounds[3];
+            desc.flags = node.flags;
+            desc.caret = node.caret;
+            desc.anchor = node.anchor;
+            desc.help_text =
+                node.help_text.empty() ? nullptr : node.help_text.c_str();
+            desc.numeric_value = node.numeric_value;
+            desc.numeric_min = node.numeric_min;
+            desc.numeric_max = node.numeric_max;
+            desc.numeric_increment = node.numeric_increment;
+            const libliui_result result =
+                libliui_agency_world_set_node(bridge->world, &desc);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+        }
+
+        for (const std::string &old_key : bridge->mirrored) {
+            if (!next.contains(old_key)) {
+                (void)libliui_agency_world_remove_node(bridge->world,
+                                                       old_key.c_str());
+            }
+        }
+        bridge->mirrored = std::move(next);
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}

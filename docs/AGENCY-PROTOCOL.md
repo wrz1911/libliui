@@ -357,6 +357,24 @@ JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编�
 放在合成应用根之下，并把 AT `DoAction` 路由回 World action handler；World
 字符串 id 仍是语义身份，数字 id 只属于该 AT 投影。
 
+### UI 无障碍节点汇入
+
+现有公开 UI 无障碍快照（`libliui_ui_a11y_node`）可以通过可选库
+`libliui_ui_agency` 汇入 Agency World：
+
+- `libliui_ui_agency_create(world, desc, &bridge)`：绑定 World；`id_prefix`
+  用于隔离共享 World 中多个 UI/应用节点命名空间，缺省为 `ui`；
+- `libliui_ui_agency_sync(bridge, nodes, count)`：更新镜像节点，删除上次
+  同步存在、本次消失的节点；空快照会清空镜像；重复同步同一快照不产生事件；
+- 非零 UI id 映射为 `<prefix>:p:<id>`；id 0 的匿名节点（例如 label）使用
+  parent/role/name 派生 key 并加出现序号，保持同一快照内稳定；parent id 为
+  0 的节点成为 World 根；
+- 同步 role、name、description、value、rect、focus/focus_visible、disabled、
+  focusable、checked、selected、active、text/caret/anchor、numeric、help_text；
+- v0 不推断 action，也不安装 World action handler；动作回写与 AT 桥切换仍由
+  应用逐步接入；
+- 适配层不拥有 World，保留 World 中其他节点；使用线程与 World 相同。
+
 ### Agent Profile
 
 面向开发、测试、自动化和智能助手：

@@ -642,6 +642,34 @@ target_link_options(libliui_agency_atspi PRIVATE
 set_property(TARGET libliui_agency_atspi APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agency/libliui_agency_atspi.map")
 
+# Optional bridge from the existing UI accessibility snapshot into Agency
+# World. It is separate from Agency Core and from the AT-SPI projection so
+# applications can adopt it without pulling in the accessibility bus.
+add_library(libliui_ui_agency SHARED
+    src/ui_agency/bridge.cpp)
+add_library(libliui::ui_agency ALIAS libliui_ui_agency)
+set_target_properties(libliui_ui_agency PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+    EXPORT_NAME ui_agency
+    OUTPUT_NAME libliui_ui_agency
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR})
+target_compile_features(libliui_ui_agency PUBLIC cxx_std_26)
+target_compile_definitions(libliui_ui_agency PRIVATE LIBLIUI_UI_AGENCY_BUILD=1)
+target_include_directories(libliui_ui_agency
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_compile_options(libliui_ui_agency PRIVATE
+    -Wno-keyword-macro)
+target_link_libraries(libliui_ui_agency
+    PRIVATE libliui_agency libliui_ui)
+target_link_options(libliui_ui_agency PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ui_agency/libliui_ui_agency.map")
+set_property(TARGET libliui_ui_agency APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui_agency/libliui_ui_agency.map")
+
 add_library(libliui_ui_atspi STATIC
     src/ui/detail/a11y/atspi_bridge.cpp)
 set_target_properties(libliui_ui_atspi PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -1714,7 +1742,7 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
     set_tests_properties(qimen.storage PROPERTIES TIMEOUT 15)
 endif()
 
-set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi)
+set(LIBLIUI_INSTALL_TARGETS libliui_core libliui_ui libliui_agency libliui_agency_atspi libliui_ui_agency)
 if(LIBLIUI_BUILD_IMAGE)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_image)
     if(LIBLIUI_BUILD_STATIC)
@@ -1919,6 +1947,9 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 configure_file(cmake/libliui_agency_atspi.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency_atspi.pc @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_agency_atspi.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+configure_file(cmake/libliui_ui_agency.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_agency.pc @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_agency.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 if(LIBLIUI_BUILD_STATIC)
     configure_file(cmake/libliui_core_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_core_static.pc @ONLY)

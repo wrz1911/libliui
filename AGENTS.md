@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 UI 无障碍节点汇入 Agency World（Round 30）
+
+- 新增可选共享库 `libliui_ui_agency`（头 `include/libliui/ui_agency/bridge.h`）：
+  `/create` 绑定 World 和 prefix，`/sync` 把 `libliui_ui_a11y_node` 数组镜像为
+  World 节点并清理上次存在本次消失的 key，`/destroy` 释放。
+- key：非零 UI id -> `<prefix>:p:<id>`；id 0 匿名节点 -> parent/role/name 的
+  FNV-1a 基础 key + 出现序号；parent 0 -> World 根。复制全部字段
+  (focus_visible/active/numeric/help_text/text 等)，不设置 actions。
+- C ABI 测试覆盖首次同步、稳定 seq 的重复同步、零节点清空、非法参数/数值拒绝；
+  ABI 符号与头文件快照新增 `ui_agency` surface；全量 dev 49/49 通过。
+- 未做：动作回写/action handler 安装、内部 `Ui::accessibility()` 到公共节点的
+  转换辅助、把现有 AT-SPI 路径切到 World 源；下一步优先动作回写与集成示例。
+
 ## 2026-12-17 World 无障碍语义扩展（Round 29）
 
 - Agency World `Node` 新增 `focus_visible`、`active`、`has_numeric`、
