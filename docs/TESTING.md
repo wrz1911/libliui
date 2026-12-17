@@ -1534,6 +1534,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 复制盘面摘要：C 调用 Window::copy_text，状态显示成功/失败；
 - 帮助面板：F1 显示/隐藏、Esc 关闭帮助；编译和 KWin 渲染；
 - 公开无障碍桥接：create/update、非法角色/未知 flags 拒绝、C++ RAII 析构；
+- 交互动画：时间/盘型下拉 hover pill 140ms 插值、工具栏/宫位 hover 状态；App 帧泵驱动；
 - 时间选择器：按字体/主题自适应宽度、字段宽高不截断；点击字段打开下拉列表（年 1900..2200、月/日/时/分）；
 - Demo 盘型范围：仅时盘/刻盘；盘型使用公开 Select 触发器和 App 下拉弹层；
 - 窗口装饰：qimen App 请求 server-side decoration 与 app_id；KWin 实际截图确认标题栏/最小化/最大化/关闭；

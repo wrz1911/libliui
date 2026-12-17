@@ -157,6 +157,42 @@ bool shift_time(qimen::CivilTime &time, int delta_hours) {
 constexpr std::array<qimen::PanType, 2> pan_types{
     qimen::PanType::Shi, qimen::PanType::Ke};
 
+struct AnimatedFloat {
+    float from = 0.0f;
+    float to = 0.0f;
+    std::optional<std::chrono::steady_clock::time_point> start;
+
+    float value(std::chrono::steady_clock::time_point now) const {
+        if (!start || from == to) {
+            return to;
+        }
+        const float elapsed =
+            static_cast<float>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now - *start)
+                    .count());
+        const float t = std::clamp(elapsed / 140.0f, 0.0f, 1.0f);
+        const float eased = t * t * (3.0f - 2.0f * t);
+        return from + (to - from) * eased;
+    }
+
+    void jump(float target) {
+        from = to = target;
+        start.reset();
+    }
+
+    void animate(float target,
+                 std::chrono::steady_clock::time_point now) {
+        from = value(now);
+        to = target;
+        if (from == to) {
+            start.reset();
+        } else {
+            start = now;
+        }
+    }
+};
+
 Rect pan_menu_rect() {
     return Rect{pan_button.x, pan_button.y + pan_button.height + 4.0f,
                 pan_button.width, 76.0f};
@@ -189,6 +225,7 @@ struct AppState {
     int pan_index = 0;
     int ju_index = 0;
     int selected_palace = 1;
+    int hovered_palace = -1;
     float ratio = 0.64f;
     bool dragging = false;
     bool hover = false;
@@ -242,6 +279,9 @@ struct AppState {
     int time_menu_field = -1;
     int time_menu_first = 0;
     int time_menu_hover = 0;
+    AnimatedFloat time_menu_highlight;
+    AnimatedFloat pan_menu_highlight;
+    int hovered_toolbar = -1;
     bool show_xinpan_editor = false;
     int xinpan_palace = 1;
     int xinpan_field = 0;
@@ -267,6 +307,7 @@ struct AppState {
     std::string window_title;
 
     void begin_animation();
+    void request_animation();
 
     void adjust_time_field(int delta) {
         if (options.pan_type == qimen::PanType::Xin) {
@@ -833,6 +874,8 @@ void activate_toolbar(AppState &state, int index,
         state.pan_menu_open = !state.pan_menu_open;
         state.time_menu_field = -1;
         state.pan_menu_index = state.pan_index;
+        state.pan_menu_highlight.jump(
+            static_cast<float>(state.pan_index));
         state.focus = AppState::FocusTarget::toolbar;
         state.toolbar_focus = 4;
         break;
@@ -1554,6 +1597,22 @@ void AppState::begin_animation() {
     }
 }
 
+void AppState::request_animation() {
+    if (pump) {
+        pump->request();
+    }
+}
+
+void set_pan_menu_hover(AppState &state, int index) {
+    if (index == state.pan_menu_index) {
+        return;
+    }
+    state.pan_menu_index = index;
+    state.pan_menu_highlight.animate(
+        static_cast<float>(index), std::chrono::steady_clock::now());
+    state.request_animation();
+}
+
 DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
                      ThemeColor color = ThemeColor::text) {
     DocumentRun run;
@@ -1565,6 +1624,7 @@ DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
 
 void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
                 const qimen::ChartData &chart, int selected_palace,
+                int hovered_palace,
                 const Theme &theme, float selection_pulse) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
@@ -1579,9 +1639,10 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
             const Rect inner{cell.x + 3.0f, cell.y + 3.0f,
                              cell.width - 6.0f, cell.height - 6.0f};
             const bool selected = number == selected_palace;
+            const bool hovered = number == hovered_palace;
             (void)canvas.fill(inner, 10.0f,
-                              selected ? ThemeColor::hover
-                                       : ThemeColor::elevated);
+                              selected || hovered ? ThemeColor::hover
+                                                   : ThemeColor::elevated);
             (void)canvas.stroke(inner, 10.0f, 1.0f,
                                 selected ? ThemeColor::accent
                                          : ThemeColor::border);
@@ -3091,6 +3152,8 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
         if (state.focus == AppState::FocusTarget::toolbar &&
             state.toolbar_focus == index) {
             desc.state = libliui::ui::ButtonState::focused;
+        } else if (state.hovered_toolbar == index) {
+            desc.state = libliui::ui::ButtonState::hovered;
         }
         desc.height = rect.height;
         (void)libliui::ui::draw_button(canvas, rect, desc);
@@ -3107,6 +3170,8 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     if (state.focus == AppState::FocusTarget::toolbar &&
         state.toolbar_focus == 4) {
         pan_select.state = libliui::ui::SelectState::focused;
+    } else if (state.hovered_toolbar == 4) {
+        pan_select.state = libliui::ui::SelectState::hovered;
     }
     (void)libliui::ui::draw_select(canvas, pan_button, pan_select);
     std::string ju_label = "局：自动";
@@ -3140,18 +3205,23 @@ void draw_pan_menu(libliui::ui::Canvas &canvas, const AppState &state) {
     const Rect panel = pan_menu_rect();
     (void)canvas.fill(panel, 8.0f, ThemeColor::elevated);
     (void)canvas.stroke(panel, 8.0f, 1.0f, ThemeColor::border);
+    const float highlight =
+        state.pan_menu_highlight.value(std::chrono::steady_clock::now());
+    if (highlight >= 0.0f) {
+        const Rect pill{panel.x + 4.0f,
+                        panel.y + 4.0f + highlight * 32.0f,
+                        panel.width - 8.0f, 28.0f};
+        (void)canvas.fill(pill, 6.0f, ThemeColor::hover);
+        (void)canvas.stroke(pill, 6.0f, 1.0f, ThemeColor::accent);
+    }
     for (int i = 0; i < int(pan_types.size()); ++i) {
-        libliui::ui::ButtonDesc item;
-        item.label = qimen::pan_type_display_name(pan_types[i]);
-        item.kind = i == state.pan_menu_index
-                        ? libliui::ui::ButtonKind::primary
-                        : libliui::ui::ButtonKind::secondary;
-        item.height = 28.0f;
-        if (i == state.pan_menu_index) {
-            item.state = libliui::ui::ButtonState::focused;
-        }
-        (void)libliui::ui::draw_button(
-            canvas, pan_menu_item_rect(i), item);
+        const Rect row = pan_menu_item_rect(i);
+        (void)canvas.draw_text(
+            row.x + 8.0f, row.y + 20.0f,
+            qimen::pan_type_display_name(pan_types[i]),
+            TextRole::body,
+            i == state.pan_index ? ThemeColor::accent
+                                 : ThemeColor::text);
     }
 }
 
@@ -3245,11 +3315,22 @@ void open_time_menu(AppState &state, int field) {
     }
     state.time_menu_field = field;
     state.time_menu_hover = index;
+    state.time_menu_highlight.jump(static_cast<float>(index));
     state.time_menu_first =
         std::max(0, index - time_menu_rows / 2);
     state.time_menu_first = std::clamp(
         state.time_menu_first, 0,
         std::max(0, int(values.size()) - time_menu_rows));
+}
+
+void set_time_menu_hover(AppState &state, int index) {
+    if (index == state.time_menu_hover) {
+        return;
+    }
+    state.time_menu_hover = index;
+    state.time_menu_highlight.animate(
+        static_cast<float>(index), std::chrono::steady_clock::now());
+    state.request_animation();
 }
 
 void move_time_menu(AppState &state, int delta) {
@@ -3258,8 +3339,9 @@ void move_time_menu(AppState &state, int delta) {
     if (values.empty()) {
         return;
     }
-    state.time_menu_hover = std::clamp(
+    const int next = std::clamp(
         state.time_menu_hover + delta, 0, int(values.size()) - 1);
+    set_time_menu_hover(state, next);
     if (state.time_menu_hover < state.time_menu_first) {
         state.time_menu_first = state.time_menu_hover;
     }
@@ -3327,22 +3409,31 @@ void draw_time_menu(libliui::ui::Canvas &canvas, const AppState &state) {
     (void)canvas.fill(*panel, 6.0f, ThemeColor::elevated);
     (void)canvas.stroke(*panel, 6.0f, 1.0f, ThemeColor::border);
     const int current = time_field_value(state, state.time_menu_field);
+    const float highlight =
+        state.time_menu_highlight.value(std::chrono::steady_clock::now());
+    if (highlight >= static_cast<float>(state.time_menu_first) &&
+        highlight < static_cast<float>(state.time_menu_first +
+                                       time_menu_rows)) {
+        const Rect pill{
+            panel->x + 4.0f,
+            panel->y + 4.0f + highlight * time_menu_row_height,
+            panel->width - 8.0f, time_menu_row_height - 2.0f};
+        (void)canvas.fill(pill, 5.0f, ThemeColor::hover);
+        (void)canvas.stroke(pill, 5.0f, 1.0f, ThemeColor::accent);
+    }
     for (int row = 0; row < time_menu_rows; ++row) {
         const int index = state.time_menu_first + row;
         if (index >= int(values.size())) {
             break;
         }
-        libliui::ui::ButtonDesc item;
-        item.label = std::to_string(values[static_cast<std::size_t>(index)]);
-        item.kind = values[static_cast<std::size_t>(index)] == current
-                        ? libliui::ui::ButtonKind::primary
-                        : libliui::ui::ButtonKind::secondary;
-        if (index == state.time_menu_hover) {
-            item.state = libliui::ui::ButtonState::focused;
-        }
-        item.height = time_menu_row_height - 2.0f;
-        (void)libliui::ui::draw_button(
-            canvas, time_menu_row_rect(*panel, row), item);
+        const Rect row_rect = time_menu_row_rect(*panel, row);
+        (void)canvas.draw_text(
+            row_rect.x + 8.0f, row_rect.y + 20.0f,
+            std::to_string(values[static_cast<std::size_t>(index)]),
+            TextRole::body,
+            values[static_cast<std::size_t>(index)] == current
+                ? ThemeColor::accent
+                : ThemeColor::text);
     }
 }
 
@@ -3440,7 +3531,8 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     const auto geometry = libliui::ui::splitter_layout(splitter, main);
     if (geometry) {
         draw_board(canvas, geometry->first, *state.chart,
-                   state.selected_palace, theme, selection_pulse);
+                   state.selected_palace, state.hovered_palace, theme,
+                   selection_pulse);
         if (state.show_help) {
             draw_help(canvas, geometry->second, state);
         } else if (state.name_editing) {
@@ -3487,6 +3579,25 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             }
             return;
         }
+        if (panel && event.type == PointerEventType::move) {
+            const float local_y =
+                event.y - panel->y - 4.0f;
+            if (local_y >= 0.0f) {
+                const int row =
+                    static_cast<int>(local_y / time_menu_row_height);
+                const int index = state.time_menu_first + row;
+                const std::vector<int> values =
+                    time_field_values(state, state.time_menu_field);
+                if (row >= 0 && row < time_menu_rows &&
+                    index >= 0 && index < int(values.size())) {
+                    set_time_menu_hover(state, index);
+                }
+            }
+            if (window) {
+                (void)window->request_frame();
+            }
+            return;
+        }
         if (panel && event.type == PointerEventType::press &&
             event.button == PointerButton::left) {
             bool selected = false;
@@ -3513,6 +3624,19 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             }
             return;
         }
+    }
+    if (state.pan_menu_open &&
+        event.type == PointerEventType::move) {
+        for (int i = 0; i < int(pan_types.size()); ++i) {
+            if (contains(pan_menu_item_rect(i), event.x, event.y)) {
+                set_pan_menu_hover(state, i);
+                break;
+            }
+        }
+        if (window) {
+            (void)window->request_frame();
+        }
+        return;
     }
     if (state.pan_menu_open &&
         event.type == PointerEventType::press &&
@@ -3878,6 +4002,26 @@ void handle_pointer(AppState &state, const PointerEvent &event,
             const auto hit = libliui::ui::hit_splitter(
                 state.splitter(), main, event.x, event.y);
             state.hover = hit.value_or(false);
+            int hovered = -1;
+            for (int i = 0; i < int(toolbar_rects.size()); ++i) {
+                if (contains(toolbar_rects[i], event.x, event.y)) {
+                    hovered = i;
+                    break;
+                }
+            }
+            state.hovered_toolbar = hovered;
+            state.hovered_palace = -1;
+            const auto geometry = libliui::ui::splitter_layout(
+                state.splitter(), main);
+            if (geometry &&
+                contains(geometry->first, event.x, event.y)) {
+                const BoardGeometry board =
+                    board_geometry(geometry->first);
+                if (const auto palace =
+                        palace_at(board, event.x, event.y)) {
+                    state.hovered_palace = *palace;
+                }
+            }
         }
     }
     if (window) {
@@ -4138,9 +4282,10 @@ int main(int argc, char **argv) {
                         const int count = int(pan_types.size());
                         const int delta =
                             event.keysym == XKB_KEY_Up ? -1 : 1;
-                        state.pan_menu_index =
+                        set_pan_menu_hover(
+                            state,
                             (state.pan_menu_index + delta + count) %
-                            count;
+                                count);
                     } else if (event.keysym == XKB_KEY_Return ||
                                event.keysym == XKB_KEY_KP_Enter ||
                                event.keysym == XKB_KEY_space) {
