@@ -40,6 +40,9 @@
   `observe.snapshot`/`act` 操作真实 Ui，动作在下一帧触发控件激活；
 - 公开窗口帧捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`
   请求下一帧的一次性 BGRA8 读回；为 Agent 验收与 `render.snapshot` 提供像素基础；
+- Material push constant 增加 `extra0/1/2` 三个标量参数（`libliui_core_material_
+  set_extra_params` / C++ `Material::set_extra_params`）；复用既有 12 字节预留
+  空间，不改变管线布局或旧 shader 兼容性；离屏测试用独立 shader 验证；
 - 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；

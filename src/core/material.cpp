@@ -73,6 +73,24 @@ libliui_core_material_set_params(libliui_core_material *material,
                : LIBLIUI_RESULT_INVALID_STATE;
 }
 
+extern "C" libliui_result
+libliui_core_material_set_extra_params(libliui_core_material *material,
+                                       const float params[3]) {
+    if (material == nullptr || params == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (!std::isfinite(params[i])) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
+    return material->renderer != nullptr &&
+                   material->renderer->set_material_extra_params(
+                       material->id, {params[0], params[1], params[2]})
+               ? LIBLIUI_RESULT_OK
+               : LIBLIUI_RESULT_INVALID_STATE;
+}
+
 extern "C" void
 libliui_core_material_destroy(libliui_core_material *material) {
     if (material == nullptr) {

@@ -65,7 +65,9 @@ target_compile_options(libliui_canvas_core_offscreen_test PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
-add_shaders(libliui_canvas_core_offscreen_test tests/shaders/material_swap.frag)
+add_shaders(libliui_canvas_core_offscreen_test
+    tests/shaders/material_swap.frag
+    tests/shaders/material_extra.frag)
 add_test(NAME core.canvas_core_offscreen
     COMMAND libliui_canvas_core_offscreen_test)
 set_tests_properties(core.canvas_core_offscreen PROPERTIES TIMEOUT 30)

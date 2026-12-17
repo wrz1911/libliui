@@ -34,7 +34,7 @@ namespace libliui::gfx {
     struct alignas(16) FilterPush {
         std::array<float, 4> params{};
         std::uint32_t source_index = 0;
-        std::uint32_t reserved[3]{};
+        std::array<float, 3> extra{1.0f, 1.0f, 1.0f};
     };
 
     static void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access,
@@ -333,6 +333,17 @@ namespace libliui::gfx {
         return true;
     }
 
+    bool Renderer::set_material_extra_params(
+        MaterialId material_id, const std::array<float, 3> &params) {
+        if (material_id == 0 || material_id > materials_.size() ||
+            !materials_[material_id - 1] ||
+            materials_[material_id - 1]->pipeline == VK_NULL_HANDLE) {
+            return false;
+        }
+        materials_[material_id - 1]->extra = params;
+        return true;
+    }
+
     void Renderer::destroy_material(MaterialId material_id) {
         if (material_id == 0 || material_id > materials_.size()) {
             return;
@@ -420,6 +431,7 @@ namespace libliui::gfx {
             FilterPush push{};
             push.params = material.params;
             push.source_index = job.source;
+            push.extra = material.extra;
             vkCmdPushConstants(cmd, filter_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof push, &push);
             vkCmdDraw(cmd, 4, 1, 0, 0);

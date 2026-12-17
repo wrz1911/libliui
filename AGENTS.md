@@ -46,6 +46,19 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Material 额外 push constant 参数（Round 34）
+
+- `FilterPush` 原有 reserved[3]（12 字节）改为 `extra0/1/2` 三个 float；新增
+  `Renderer::set_material_extra_params`、`libliui_core_material_set_extra_params`、
+  C++ `Material::set_extra_params`；默认 (1,1,1)，参数必须有限。
+- push constant 范围仍 32 字节，前导布局 `{vec4 params; uint source_index;}`
+  不变，旧 shader 可忽略 extra；新 shader 可在 source_index 后声明
+  `float extra0;float extra1;float extra2;`。
+- 新增 `tests/shaders/material_extra.frag` 与离屏像素测试：extra=(0.25,0.5,0.75)
+  产出 (64,128,191)；原 Material swap/params 测试保持通过。
+- 文档、决策 B-349、Core ABI 符号/头文件快照更新；全量 dev 50/50 通过。
+- 后续：纹理参数、完整 uniform、Material Paint/顶点 shader。
+
 ## 2026-12-17 Agent 操作真实 Ui 闭环（Round 33）
 
 - 扩展 `tests/ui/test_ui_agency_bridge.cpp`：在真实 Ui 节点同步后用公开 Agency

@@ -47,14 +47,15 @@
   掩码缓存仅在帧开始时淘汰，避免当前帧已发出的 texture 引用被销毁；
 - Material v0：公开 `libliui_core_material` / C++ `Material`，由活动 Canvas 创建
   自定义 SPIR-V fragment shader（固定全屏顶点阶段、`textures[nonuniformEXT(
-  pc.source_index)]` 与 `{vec4 params; uint source_index;}` push constant），
-  通过 `libliui_core_layer_set_material` 作为 Layer 合成前的 GPU filter；材质
-  Pipeline 固定 RGBA16F，当前仅支持 Layer filter，尚无 Paint 材质、顶点 shader、
-  uniform 参数 API 与缓存/重建策略；
+  pc.source_index)]`、`{vec4 params; uint source_index;}` 前导字段，以及
+  同一 push block 预留偏移 20/24/28 的 `extra0/1/2` 标量），通过
+  `libliui_core_layer_set_material` 作为 Layer 合成前的 GPU filter；材质
+  Pipeline 固定 RGBA16F，当前仅支持 Layer filter；尚无 Paint 材质、顶点 shader、
+  额外纹理参数、完整 uniform 体系与缓存/重建策略；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
-  （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B 且
-  params 可倍率着色）的像素；
+  （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
+  params 可倍率着色，extra0/1/2 可独立着色）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
@@ -65,8 +66,8 @@
   Material/Text/UI 并捕获真实窗口帧；
 - **尚未实现**：Layer 的 blend 与嵌套（已支持路径 alpha mask、blur filter 与
   Material filter）；Paint 的 filter/blend；Material 的 Paint 路径、顶点 shader、
-  额外 uniform/纹理参数与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换
-  兼容和与 Agency 的
+  纹理参数、完整 uniform 体系与重建策略；GPU stencil 填充，以及旧绘制函数的
+  状态变换兼容和与 Agency 的
   对象身份关联。
 
 当前几何/命中是 CPU 内核；填充先用 CPU 覆盖率掩码接入现有 GPU 图像管线，

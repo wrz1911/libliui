@@ -61,6 +61,13 @@ public:
             libliui_core_material_set_params(handle_, values));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    set_extra_params(const std::array<float, 3> &params) const {
+        const float values[3] = {params[0], params[1], params[2]};
+        return to_expected(
+            libliui_core_material_set_extra_params(handle_, values));
+    }
+
 private:
     explicit Material(libliui_core_material *handle) noexcept : handle_(handle) {}
     libliui_core_material *handle_ = nullptr;

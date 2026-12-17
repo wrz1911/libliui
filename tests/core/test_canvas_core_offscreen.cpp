@@ -29,6 +29,9 @@ namespace {
     alignas(4) static const unsigned char material_swap_spv[] = {
 #embed "material_swap.frag.spv"
     };
+    alignas(4) static const unsigned char material_extra_spv[] = {
+#embed "material_extra.frag.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -443,6 +446,51 @@ int main() {
         }
         if (swap_material != nullptr) {
             libliui_core_material_destroy(swap_material);
+        }
+
+        libliui_core_material *extra_material = nullptr;
+        check(libliui_core_material_create(&helper, material_extra_spv,
+                                           sizeof(material_extra_spv),
+                                           &extra_material) ==
+                      LIBLIUI_RESULT_OK &&
+                  extra_material != nullptr,
+              "material with extra push-constant fields can be created");
+        libliui_core_layer *extra_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &extra_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  extra_layer != nullptr,
+              "extra-parameter material layer can be created");
+        if (extra_material != nullptr && extra_layer != nullptr) {
+            const float extra_params[3] = {0.25f, 0.5f, 0.75f};
+            check(libliui_core_material_set_extra_params(extra_material,
+                                                          extra_params) ==
+                      LIBLIUI_RESULT_OK,
+                  "material extra parameters can be updated");
+            check(libliui_core_layer_set_material(extra_layer,
+                                                  extra_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "extra material can be attached to a layer");
+            const auto extra_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_begin_layer(&canvas, extra_layer) ==
+                          LIBLIUI_RESULT_OK,
+                      "extra material layer can begin");
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "extra material layer content can be drawn");
+                check(libliui_core_canvas_end_layer(&canvas) ==
+                          LIBLIUI_RESULT_OK,
+                      "extra material layer can end");
+            });
+            const auto extra_pixel = pixel_at(extra_image, 64, 64);
+            check(near(extra_pixel.r, 64) && near(extra_pixel.g, 128) &&
+                      near(extra_pixel.b, 191) && extra_pixel.a >= 240,
+                  "material extra push-constant parameters reach the shader");
+        }
+        if (extra_layer != nullptr) {
+            libliui_core_layer_destroy(extra_layer);
+        }
+        if (extra_material != nullptr) {
+            libliui_core_material_destroy(extra_material);
         }
 
         libliui_core_text_run text_run{};

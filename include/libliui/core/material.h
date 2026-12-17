@@ -19,6 +19,9 @@ typedef struct libliui_core_material libliui_core_material;
  * shader must use the framework's pipeline layout:
  *   set 0 binding 0: sampler2D textures[];
  *   push constant: struct { vec4 params; uint source_index; };
+ *     The framework's 32-byte push block also reserves float extra0,
+ *     extra1 and extra2 at byte offsets 20, 24 and 28. Shaders may ignore
+ *     them or declare them after source_index.
  *   final output: vec4 premultiplied color.
  * The shader can sample the source layer with
  * textures[nonuniformEXT(pc.source_index)] (GL_EXT_nonuniform_qualifier).
@@ -44,6 +47,14 @@ libliui_core_material_destroy(libliui_core_material *material);
 LIBLIUI_API libliui_result
 libliui_core_material_set_params(libliui_core_material *material,
                                  const float params[4]);
+/*
+ * Sets three additional scalar shader parameters (extra0, extra1, extra2).
+ * Values must be finite; default is (1, 1, 1). They occupy the framework push
+ * constant block's existing padding, so the pipeline layout does not change.
+ */
+LIBLIUI_API libliui_result
+libliui_core_material_set_extra_params(libliui_core_material *material,
+                                       const float params[3]);
 
 #ifdef __cplusplus
 }

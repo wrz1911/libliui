@@ -66,6 +66,7 @@ libliui_core_layer_set_mask
 libliui_core_layer_set_material
 libliui_core_material_create
 libliui_core_material_destroy
+libliui_core_material_set_extra_params
 libliui_core_material_set_params
 libliui_core_path_bounds
 libliui_core_path_clear
