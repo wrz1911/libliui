@@ -28,7 +28,6 @@ struct libliui_core_layer {
     std::uint32_t filter_height = 0;
     std::unique_ptr<libliui::ui::Painter> painter;
     std::optional<libliui::geom::Path> mask_path;
-    bool nested = false;
 
     ~libliui_core_layer() {
         if (renderer != nullptr) {
@@ -123,9 +122,6 @@ libliui_core_layer_set_material(libliui_core_layer *layer,
         layer->material_id = 0;
         return LIBLIUI_RESULT_OK;
     }
-    if (layer->nested) {
-        return LIBLIUI_RESULT_UNSUPPORTED;
-    }
     if (material->renderer != layer->renderer || material->id == 0) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
@@ -171,13 +167,6 @@ namespace {
         if (canvas->active_layer == layer) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
-        const bool nested = canvas->active_layer != nullptr;
-        if (nested && layer->material_id != 0) {
-            // Renderer material jobs currently run after all render-texture
-            // jobs, so only top-level layer filters keep their dependency
-            // order. Reject nested material layers instead of misordering.
-            return LIBLIUI_RESULT_UNSUPPORTED;
-        }
         if (!std::isfinite(x) || !std::isfinite(y) ||
             !std::isfinite(width) || !std::isfinite(height) ||
             width <= 0.0f || height <= 0.0f ||
@@ -219,7 +208,6 @@ namespace {
             canvas->parent_transform = canvas->transform;
             canvas->parent_transform_stack = canvas->transform_stack.size();
             layer->painter = std::move(sub);
-            layer->nested = nested;
             canvas->painter = layer->painter.get();
             canvas->clip_depth = 0;
             return LIBLIUI_RESULT_OK;
@@ -306,7 +294,6 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
         canvas->parent_transform_stack = frame.transform_stack;
         canvas->clip_depth = frame.clip_depth;
         canvas->layer_stack.pop_back();
-        layer->nested = false;
         libliui::gfx::TextureId composite_texture = layer->texture;
         if (layer->material_id != 0 && layer->filter_texture == 0) {
             layer->filter_texture = layer->renderer->create_render_texture(

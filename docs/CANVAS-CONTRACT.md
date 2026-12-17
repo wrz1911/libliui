@@ -40,8 +40,9 @@
   复制几何）；`layer_set_blur` 在合成时施加 Gaussian blur（逻辑像素，9×9 2D 近似，
   不改层内容）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
   在层内继承并在 end 恢复；Layer 支持嵌套（Canvas 用 Layer 状态栈恢复父 painter/
-  transform/clip），嵌套子层暂不支持 Material filter（begin 返回
-  UNSUPPORTED）；Layer 必须活到合成帧结束且使用前需已有 Active Canvas。
+  transform/clip）；Renderer 按每帧层结束的顺序执行 render-texture job 与
+  material job，因此嵌套子层 Material filter 也保持依赖顺序；Layer 必须活到
+  合成帧结束且使用前需已有 Active Canvas。
 - Canvas 状态栈：`save/restore` 保存仿射变换、clip 与 Painter 全局 alpha；
   `translate/scale/rotate/set_alpha/get_transform`；Path 填充/描边使用当前
   变换与 alpha；旧矩形/text/image 函数目前只跟随 alpha/clip，尚未跟随变换；
@@ -69,13 +70,14 @@
 - 测试 `core.path` 覆盖矩形、二次/三次贝塞尔、反向轮廓孔、同向轮廓的
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
-  clip 恢复与嵌套 Layer；`core.text_object` 覆盖 Text 对象创建、校验和
+  clip 恢复与嵌套 Layer；离屏测试覆盖嵌套子层 Material filter 的 job 顺序；
+  `core.text_object` 覆盖 Text 对象创建、校验和
   路径裁剪内外像素；离屏测试同时覆盖 Layer/临时 Layer 纹理的延迟释放；
   所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收
   `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/
   Material/Text/UI 并捕获真实窗口帧；
 - **尚未实现**：Layer 的 blend（已支持路径 alpha mask、blur filter、Material
-  filter、嵌套与嵌套子层的材质限制）；Paint 的 filter/blend；Material 的顶点 shader、UBO/动态
+  filter、嵌套与嵌套子层 Material filter）；Paint 的 filter/blend；Material 的顶点 shader、UBO/动态
   uniform 数组与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换兼容和与
   Agency 的
   对象身份关联。

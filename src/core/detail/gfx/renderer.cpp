@@ -394,23 +394,29 @@ namespace libliui::gfx {
             dest >= textures_.size() || source >= textures_.size()) {
             return false;
         }
-        material_renders_.push_back({dest, source, material_id});
+        RenderJob job;
+        job.material_pass = true;
+        job.dest = dest;
+        job.source = source;
+        job.material = material_id;
+        jobs_.push_back(std::move(job));
         return true;
     }
 
-    void Renderer::record_material_renders(VkCommandBuffer cmd) {
-        for (const MaterialRender &job : material_renders_) {
+    void Renderer::record_material_job(VkCommandBuffer cmd,
+                                       const RenderJob &job) {
+        {
             if (job.material == 0 || job.material > materials_.size() ||
                 !materials_[job.material - 1] ||
                 job.dest >= textures_.size() || job.source >= textures_.size()) {
-                continue;
+                return;
             }
             Material &material = *materials_[job.material - 1];
             Texture &dest = textures_[job.dest];
             Texture &source = textures_[job.source];
             if (material.pipeline == VK_NULL_HANDLE || dest.image == VK_NULL_HANDLE ||
                 source.image == VK_NULL_HANDLE) {
-                continue;
+                return;
             }
             if (source.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
                 image_barrier(cmd, source.image, source.layout,
@@ -477,7 +483,6 @@ namespace libliui::gfx {
                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             dest.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         }
-        material_renders_.clear();
     }
 
     Target *Renderer::create_target(wl_display *display, wl_surface *surface) {
@@ -698,21 +703,28 @@ namespace libliui::gfx {
     }
 
     void Renderer::record_renders(VkCommandBuffer cmd, VkDeviceAddress prims_addr, size_t prim_offset) {
-        for (auto &r : renders_) {
-            if (r.prims.empty()) {
+        for (RenderJob &job : jobs_) {
+            if (job.material_pass) {
+                record_material_job(cmd, job);
                 continue;
             }
-            Texture &t = textures_[r.tex];
+            if (job.prims.empty()) {
+                continue;
+            }
+            Texture &t = textures_[job.tex];
             const bool fresh = t.layout == VK_IMAGE_LAYOUT_UNDEFINED;
-            draw_pass(cmd, t.image, t.view, t.format, t.width, t.height, prims_addr + prim_offset * sizeof(Prim), r.prims.size(), {}, VK_IMAGE_LAYOUT_UNDEFINED,
+            draw_pass(cmd, t.image, t.view, t.format, t.width, t.height, prims_addr + prim_offset * sizeof(Prim), job.prims.size(), {}, VK_IMAGE_LAYOUT_UNDEFINED,
                       fresh ? VK_PIPELINE_STAGE_2_NONE : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
             image_barrier(cmd, t.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             t.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            prim_offset += r.prims.size();
-            r.prims.clear();
+            prim_offset += job.prims.size();
+            job.prims.clear();
         }
-        record_material_renders(cmd);
+        // Jobs are rebuilt for each draw. Clearing after the pass avoids stale
+        // texture dependencies and makes nested layer/material ordering depend
+        // only on the current frame's layer-end order.
+        jobs_.clear();
     }
 
     void Renderer::record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr,
@@ -724,8 +736,10 @@ namespace libliui::gfx {
 
     VkResult Renderer::write_prims(Target::Slot &s, std::span<const Prim> prims) {
         size_t total = prims.size();
-        for (const auto &r : renders_) {
-            total += r.prims.size();
+        for (const RenderJob &job : jobs_) {
+            if (!job.material_pass) {
+                total += job.prims.size();
+            }
         }
         if (total == 0) {
             return VK_SUCCESS;
@@ -748,10 +762,11 @@ namespace libliui::gfx {
             std::memcpy(dst, prims.data(), prims.size_bytes());
             dst += prims.size();
         }
-        for (const auto &r : renders_) {
-            if (!r.prims.empty()) {
-                std::memcpy(dst, r.prims.data(), r.prims.size() * sizeof(Prim));
-                dst += r.prims.size();
+        for (const RenderJob &job : jobs_) {
+            if (!job.material_pass && !job.prims.empty()) {
+                std::memcpy(dst, job.prims.data(),
+                            job.prims.size() * sizeof(Prim));
+                dst += job.prims.size();
             }
         }
         return VK_SUCCESS;
@@ -1103,12 +1118,16 @@ namespace libliui::gfx {
 
     std::vector<Prim> &Renderer::render_texture(TextureId tex) {
         ++texture_version_;
-        auto it = std::ranges::find(renders_, tex, &Render::tex);
-        if (it == renders_.end()) {
-            return renders_.emplace_back(tex).prims;
+        for (RenderJob &job : jobs_) {
+            if (!job.material_pass && job.tex == tex) {
+                job.prims.clear();
+                return job.prims;
+            }
         }
-        it->prims.clear();
-        return it->prims;
+        RenderJob job;
+        job.tex = tex;
+        jobs_.push_back(std::move(job));
+        return jobs_.back().prims;
     }
 
     void Renderer::destroy_staging(const Staging &st) {
@@ -1281,8 +1300,11 @@ namespace libliui::gfx {
     void Renderer::destroy_texture(TextureId id) {
         Texture t = textures_[id];
         discard_uploads(id);
-        std::erase_if(renders_, [id](const Render &r) {
-            return r.tex == id;
+        std::erase_if(jobs_, [id](const RenderJob &job) {
+            if (job.material_pass) {
+                return job.dest == id || job.source == id;
+            }
+            return job.tex == id;
         });
         textures_[id] = {};
         if (submitted_ == completed_) {

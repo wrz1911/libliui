@@ -46,6 +46,18 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 Renderer 有序 job 队列与嵌套材质（Round 41）
+
+- Renderer 合并 `renders_` / `material_renders_` 为 `jobs_`（RenderJob）：
+  render-texture job 与 material job 按 Layer end 调用顺序执行；每帧 draw 后清空，
+  避免跨帧顺序污染；`write_prims`、destroy_texture、render_texture、
+  apply_material 全部改用 unified jobs。
+- 移除嵌套子层 Material filter 限制；离屏测试 outer/inner 嵌套，inner 用
+  swap_material（params 重置为 1），验证 (191,128,64) 像素，确认 inner filter
+  在 outer composite 前执行。
+- 文档、决策 B-357；公开 ABI 无变化；全量 dev 50/50 通过。
+- 后续：Material Paint/路径裁剪进入已有 Layer 的限制可基于嵌套材质继续放宽。
+
 ## 2026-12-17 嵌套 Layer（Round 40）
 
 - Canvas 增加 `LayerFrame` 栈，保存/恢复父 painter、parent_painter、

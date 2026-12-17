@@ -403,6 +403,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-354 | Layer 拥有的纹理改为延迟到当前 Renderer draw 提交完成后销毁；`DestroyTexture` 在帧回调内调用会立即移除 render job，导致临时 Layer/Material Paint/路径裁剪合成丢失 | 修复帧回调中销毁临时 Layer 时的资源生命周期竞态；纹理在下一轮 draw 完成后进入原有 retired 流程；B-352、B-353 |
 | B-355 | Material Paint 支持描边：内部 geom stroke outline Path 作为临时 Layer 的 mask 与白色覆盖，复用 Material filter | 在延迟纹理释放修复后，描边轮廓方案恢复可靠；fill/stroke 共用 Material Paint；仍不支持已有 Layer 内嵌套；B-352、B-354 |
 | B-356 | Layer 支持嵌套：Canvas 用 Layer 状态栈保存/恢复父 painter、parent_painter、active_layer、transform、transform stack、clip_depth；嵌套子层禁止 Material filter 返回 UNSUPPORTED | 满足 Layer 作为可嵌套离屏组；Renderer material job 目前在所有 render-texture job 后执行，嵌套子层材质会破坏依赖顺序，故先明确拒绝；B-326、B-327、B-354 |
+| B-357 | Renderer 将 render-texture job 与 material job 合并为有序 `RenderJob` 队列：每帧按 Layer end 顺序执行，draw 后清空；嵌套子层 Material filter 依赖顺序正确 | 原实现所有 render-texture 先于所有 material，嵌套会错序；统一队列后按创建/结束顺序执行，嵌套材质与 Material Paint 路径都可扩展；B-356、B-354 |
 
 ## 3. 继承自 Lyren
 

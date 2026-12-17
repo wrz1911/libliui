@@ -535,6 +535,60 @@ int main() {
         if (material_layer != nullptr) {
             libliui_core_layer_destroy(material_layer);
         }
+        libliui_core_layer *nested_material_outer = nullptr;
+        libliui_core_layer *nested_material_inner = nullptr;
+        check(libliui_core_layer_create(&helper, &nested_material_outer) ==
+                      LIBLIUI_RESULT_OK &&
+                  nested_material_outer != nullptr &&
+                  libliui_core_layer_create(&helper, &nested_material_inner) ==
+                      LIBLIUI_RESULT_OK &&
+                  nested_material_inner != nullptr,
+              "nested material layers can be created");
+        if (swap_material != nullptr && nested_material_outer != nullptr &&
+            nested_material_inner != nullptr) {
+            const float full_params[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            check(libliui_core_material_set_params(swap_material,
+                                                    full_params) ==
+                      LIBLIUI_RESULT_OK,
+                  "nested inner material params reset");
+            check(libliui_core_layer_set_material(nested_material_inner,
+                                                  swap_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "nested inner material can be attached");
+            const auto nested_material_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_begin_layer(
+                              &canvas, nested_material_outer) ==
+                              LIBLIUI_RESULT_OK,
+                          "nested material outer can begin");
+                    check(libliui_core_canvas_begin_layer(
+                              &canvas, nested_material_inner) ==
+                              LIBLIUI_RESULT_OK,
+                          "nested material inner can begin");
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                          "nested material inner content can be drawn");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "nested material inner can end");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "nested material outer can end");
+                });
+            const auto nested_material_pixel =
+                pixel_at(nested_material_image, 64, 64);
+            check(near(nested_material_pixel.r, 191) &&
+                      near(nested_material_pixel.g, 128) &&
+                      near(nested_material_pixel.b, 64) &&
+                      nested_material_pixel.a >= 240,
+                  "nested inner material filter runs before outer composite");
+        }
+        if (nested_material_inner != nullptr) {
+            libliui_core_layer_destroy(nested_material_inner);
+        }
+        if (nested_material_outer != nullptr) {
+            libliui_core_layer_destroy(nested_material_outer);
+        }
         if (swap_material != nullptr) {
             libliui_core_material_destroy(swap_material);
         }

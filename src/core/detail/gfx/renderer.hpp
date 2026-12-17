@@ -188,9 +188,13 @@ namespace libliui::gfx {
             uint8_t texel = 1;
         };
         static_assert(sizeof(Texture) == 64);
-        struct Render {
-            TextureId tex;
+        struct RenderJob {
+            bool material_pass = false;
+            TextureId tex = 0;
             std::vector<Prim> prims;
+            TextureId dest = 0;
+            TextureId source = 0;
+            MaterialId material = 0;
         };
         struct Material {
             VkPipeline pipeline = VK_NULL_HANDLE;
@@ -198,11 +202,6 @@ namespace libliui::gfx {
             std::array<float, 3> extra{1.0f, 1.0f, 1.0f};
             std::array<TextureId, 4> extra_textures{};
             std::array<std::array<float, 4>, 4> uniforms{};
-        };
-        struct MaterialRender {
-            TextureId dest = 0;
-            TextureId source = 0;
-            MaterialId material = 0;
         };
         struct Copy {
             TextureId tex;
@@ -248,7 +247,7 @@ namespace libliui::gfx {
         void record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, size_t prim_count,
                          const std::array<float, 4> &clear);
         void record_renders(VkCommandBuffer cmd, VkDeviceAddress prims_addr, size_t prim_offset);
-        void record_material_renders(VkCommandBuffer cmd);
+        void record_material_job(VkCommandBuffer cmd, const RenderJob &job);
         void record_uploads(VkCommandBuffer cmd);
         Staging acquire_staging(size_t want_bytes);
         void destroy_staging(const Staging &st);
@@ -267,7 +266,6 @@ namespace libliui::gfx {
         VkPipelineLayout layout_ = VK_NULL_HANDLE;
         VkPipelineLayout filter_layout_ = VK_NULL_HANDLE;
         std::vector<std::unique_ptr<Material>> materials_;
-        std::vector<MaterialRender> material_renders_;
         VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE;
         std::vector<std::pair<VkFormat, VkPipeline>> pipelines_;
         std::vector<std::unique_ptr<Target>> targets_;
@@ -278,7 +276,7 @@ namespace libliui::gfx {
         std::vector<TextureId> deferred_textures_;
         uint64_t texture_version_ = 0;
         std::vector<Copy> copies_;
-        std::vector<Render> renders_;
+        std::vector<RenderJob> jobs_;
         std::vector<VkBufferImageCopy> upload_regions_;
         std::vector<VkImageMemoryBarrier2> upload_barriers_;
         std::vector<Staging> staging_chunks_;
