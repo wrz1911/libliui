@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：Demo 范围收敛：`pan_types` 改为时盘/刻盘两种；工具栏盘型
+  使用公开 `Select` 触发器 + App 下拉弹层（时盘/刻盘），不再循环六盘型；
+  帮助面板移除未暴露盘型说明；命理/穿壬/山向/心盘代码保留作后续扩展。
 - 2026-12-17：窗口装饰补齐：qimen App 创建窗口后调用公开
   `set_decoration_mode(server_side)`，并设置 `app_id=libliui-qimen`；KWin
   实际截图确认标题栏/最小化/最大化/关闭出现。core 默认 CSD 约定未改。

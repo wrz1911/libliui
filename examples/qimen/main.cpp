@@ -29,6 +29,7 @@
 #include "libliui/ui/document_table.hpp"
 #include "libliui/ui/list.hpp"
 #include "libliui/ui/scroll_area.hpp"
+#include "libliui/ui/select.hpp"
 #include "libliui/ui/splitter.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
@@ -153,10 +154,19 @@ bool shift_time(qimen::CivilTime &time, int delta_hours) {
     return true;
 }
 
-constexpr std::array<qimen::PanType, 6> pan_types{
-    qimen::PanType::Shi, qimen::PanType::Ke, qimen::PanType::Xin,
-    qimen::PanType::ShanXiang, qimen::PanType::ChuanRen,
-    qimen::PanType::MingLi};
+constexpr std::array<qimen::PanType, 2> pan_types{
+    qimen::PanType::Shi, qimen::PanType::Ke};
+
+Rect pan_menu_rect() {
+    return Rect{pan_button.x, pan_button.y + pan_button.height + 4.0f,
+                pan_button.width, 76.0f};
+}
+
+Rect pan_menu_item_rect(int index) {
+    const Rect panel = pan_menu_rect();
+    return Rect{panel.x + 6.0f, panel.y + 6.0f + index * 32.0f,
+                panel.width - 12.0f, 28.0f};
+}
 
 struct FramePump;
 struct AppState;
@@ -227,6 +237,8 @@ struct AppState {
     bool show_chuanren_ring = false;
     float chuanren_scroll = 0.0f;
     bool show_help = false;
+    bool pan_menu_open = false;
+    int pan_menu_index = 0;
     bool show_xinpan_editor = false;
     int xinpan_palace = 1;
     int xinpan_field = 0;
@@ -323,6 +335,7 @@ struct AppState {
         }
         show_xinpan_editor = false;
         show_chuanren_editor = false;
+        pan_menu_open = false;
         const bool custom_ju =
             qimen::pan_type_supports_custom_ju(options.pan_type);
         options.custom_ju =
@@ -812,7 +825,10 @@ void activate_toolbar(AppState &state, int index,
         }
         break;
     case 4:
-        state.cycle_pan();
+        state.pan_menu_open = !state.pan_menu_open;
+        state.pan_menu_index = state.pan_index;
+        state.focus = AppState::FocusTarget::toolbar;
+        state.toolbar_focus = 4;
         break;
     case 5:
         state.cycle_ju();
@@ -3036,17 +3052,7 @@ void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
                   TextRole::body, ThemeColor::text)});
     add({text_run("Tab 焦点 · Enter/Space 激活 · Esc 退出/关闭帮助",
                   TextRole::body, ThemeColor::text)});
-    add({text_run("山向：[ ] 向度 · , . 副盘 · - = 年",
-                  TextRole::body, ThemeColor::text)});
-    add({text_run("穿壬：[ ] 贵人 · , . 时/刻 · - = 自选局",
-                  TextRole::body, ThemeColor::text)});
-    add({text_run("穿壬：F3 打开起课参数编辑器",
-                  TextRole::body, ThemeColor::text)});
-    add({text_run("命理：运程/主表 · 点击大运/流年/流月/流日",
-                  TextRole::body, ThemeColor::text)});
-    add({text_run("命理：F2 编辑姓名 · 时间选择器编辑出生时间",
-                  TextRole::body, ThemeColor::text)});
-    add({text_run("心盘：选择宫位后 E 单宫编辑 · F5 推算全盘",
+    add({text_run("盘型：工具栏下拉列表选择时盘/刻盘",
                   TextRole::body, ThemeColor::text)});
     add({text_run("历史：右键收藏 · 滚轮翻页 · 删除 · 排序",
                   TextRole::body, ThemeColor::text)});
@@ -3082,10 +3088,16 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     button(1, time_next_hour, "+1时");
     button(2, time_prev_day, "-1日");
     button(3, time_next_day, "+1日");
-    const std::string pan_label =
-        std::string("盘型：") +
-        std::string(qimen::pan_type_display_name(state.pan_type()));
-    button(4, pan_button, pan_label);
+    libliui::ui::SelectDesc pan_select;
+    pan_select.value =
+        qimen::pan_type_display_name(state.pan_type());
+    pan_select.placeholder = "盘型";
+    pan_select.width = pan_button.width;
+    if (state.focus == AppState::FocusTarget::toolbar &&
+        state.toolbar_focus == 4) {
+        pan_select.state = libliui::ui::SelectState::focused;
+    }
+    (void)libliui::ui::draw_select(canvas, pan_button, pan_select);
     std::string ju_label = "局：自动";
     if (qimen::pan_type_supports_custom_ju(state.pan_type()) &&
         state.ju_index > 0) {
@@ -3107,6 +3119,28 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     } else if (!state.status.empty()) {
         (void)canvas.draw_text(680.0f, 130.0f, state.status,
                                TextRole::caption, ThemeColor::text_dim);
+    }
+}
+
+void draw_pan_menu(libliui::ui::Canvas &canvas, const AppState &state) {
+    if (!state.pan_menu_open) {
+        return;
+    }
+    const Rect panel = pan_menu_rect();
+    (void)canvas.fill(panel, 8.0f, ThemeColor::elevated);
+    (void)canvas.stroke(panel, 8.0f, 1.0f, ThemeColor::border);
+    for (int i = 0; i < int(pan_types.size()); ++i) {
+        libliui::ui::ButtonDesc item;
+        item.label = qimen::pan_type_display_name(pan_types[i]);
+        item.kind = i == state.pan_menu_index
+                        ? libliui::ui::ButtonKind::primary
+                        : libliui::ui::ButtonKind::secondary;
+        item.height = 28.0f;
+        if (i == state.pan_menu_index) {
+            item.state = libliui::ui::ButtonState::focused;
+        }
+        (void)libliui::ui::draw_button(
+            canvas, pan_menu_item_rect(i), item);
     }
 }
 
@@ -3223,12 +3257,35 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
         }
     }
     (void)libliui::ui::draw_splitter(canvas, main, splitter);
+    draw_pan_menu(canvas, state);
 }
 
 void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
     update_cursor(state, window, event);
+    if (state.pan_menu_open &&
+        event.type == PointerEventType::press &&
+        event.button == PointerButton::left) {
+        bool selected = false;
+        for (int i = 0; i < int(pan_types.size()); ++i) {
+            if (contains(pan_menu_item_rect(i), event.x, event.y)) {
+                state.pan_index = i;
+                state.pan_menu_index = i;
+                state.pan_menu_open = false;
+                (void)state.rebuild();
+                selected = true;
+                break;
+            }
+        }
+        if (!selected) {
+            state.pan_menu_open = false;
+        }
+        if (window) {
+            (void)window->request_frame();
+        }
+        return;
+    }
     if (event.wheel && state.show_history) {
         const auto geometry =
             libliui::ui::splitter_layout(state.splitter(), main);
@@ -3795,6 +3852,29 @@ int main(int argc, char **argv) {
                     } else if (event.keysym == XKB_KEY_Return ||
                                event.keysym == XKB_KEY_KP_Enter) {
                         (void)apply_chuanren_editor(state);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.pan_menu_open) {
+                    if (event.keysym == XKB_KEY_Escape) {
+                        state.pan_menu_open = false;
+                    } else if (event.keysym == XKB_KEY_Up ||
+                               event.keysym == XKB_KEY_Down) {
+                        const int count = int(pan_types.size());
+                        const int delta =
+                            event.keysym == XKB_KEY_Up ? -1 : 1;
+                        state.pan_menu_index =
+                            (state.pan_menu_index + delta + count) %
+                            count;
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter ||
+                               event.keysym == XKB_KEY_space) {
+                        state.pan_index = state.pan_menu_index;
+                        state.pan_menu_open = false;
+                        (void)state.rebuild();
                     }
                     if (window) {
                         (void)window->request_frame();
