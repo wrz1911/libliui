@@ -5,6 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -243,6 +246,58 @@ nlohmann::json tools_description() {
            {"description",
             "Use fdatasync instead of fsync (default false)."}}}},
         nlohmann::json::array({"handle"}));
+    nlohmann::json tool_create_tool = function_tool(
+        "tool_create",
+        "Create a persistent custom tool authored by the Agent. The script "
+        "runs with /bin/bash and receives the path to a JSON arguments file "
+        "as its first argument. After creation the tool is added to the "
+        "model's tool list on the next step. Use tool_update to iterate.",
+        {{"name",
+          {{"type", "string"},
+           {"description",
+            "Tool name ([A-Za-z0-9_]+); shell_/fs_/tool_ prefixes are reserved."}}},
+         {"description",
+          {{"type", "string"},
+           {"description", "What the tool does and when to use it."}}},
+         {"parameters",
+          {{"type", "object"},
+           {"description",
+            "JSON schema object describing tool arguments."}}},
+         {"script",
+          {{"type", "string"},
+           {"description",
+            "Bash script body; read the JSON args file from \"$1\"."}}}},
+        nlohmann::json::array(
+            {"name", "description", "parameters", "script"}));
+    nlohmann::json tool_update_tool = function_tool(
+        "tool_update",
+        "Iterate an Agent-authored tool. Providing script, parameters, or "
+        "description creates a new version and archives the previous files.",
+        {{"name",
+          {{"type", "string"},
+           {"description", "Existing custom tool name."}}},
+         {"description",
+          {{"type", "string"},
+           {"description", "New description (optional)."}}},
+         {"parameters",
+          {{"type", "object"},
+           {"description", "New JSON schema object (optional)."}}},
+         {"script",
+          {{"type", "string"},
+           {"description", "New bash script body (optional)."}}}},
+        nlohmann::json::array({"name"}));
+    nlohmann::json tool_list_tool = function_tool(
+        "tool_list",
+        "List Agent-authored tools, their versions, descriptions, and paths.",
+        nlohmann::json::object(), nlohmann::json::array());
+    nlohmann::json tool_inspect_tool = function_tool(
+        "tool_inspect",
+        "Read the current manifest, script, and directory of an "
+        "Agent-authored tool so it can be iterated.",
+        {{"name",
+          {{"type", "string"},
+           {"description", "Existing custom tool name."}}}},
+        nlohmann::json::array({"name"}));
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -256,6 +311,10 @@ nlohmann::json tools_description() {
         std::move(fs_close_tool),
         std::move(fs_list_tool),
         std::move(fs_sync_tool),
+        std::move(tool_create_tool),
+        std::move(tool_update_tool),
+        std::move(tool_list_tool),
+        std::move(tool_inspect_tool),
     });
 }
 
@@ -424,6 +483,39 @@ nlohmann::json file_stat_json(
     return value;
 }
 
+std::string shell_quote(std::string_view value) {
+    std::string quoted = "'";
+    for (const char character : value) {
+        if (character == '\'') {
+            quoted += "'\\''";
+        } else {
+            quoted.push_back(character);
+        }
+    }
+    quoted.push_back('\'');
+    return quoted;
+}
+
+std::string read_text_file(const std::filesystem::path &path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return {};
+    }
+    return std::string((std::istreambuf_iterator<char>(file)),
+                       std::istreambuf_iterator<char>());
+}
+
+bool write_text_file(const std::filesystem::path &path,
+                     std::string_view text) {
+    std::ofstream file(path,
+                       std::ios::binary | std::ios::trunc);
+    if (!file) {
+        return false;
+    }
+    file.write(text.data(), static_cast<std::streamsize>(text.size()));
+    return static_cast<bool>(file);
+}
+
 bool is_ok_status(std::uint32_t status) {
     return status >= 200 && status < 300;
 }
@@ -494,11 +586,21 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
              EventFn event, ShellRunner shell)
     : settings_(std::move(settings)), model_(std::move(model)),
       approval_(std::move(approval)), event_(std::move(event)),
-      shell_(std::move(shell)) {}
+      shell_(std::move(shell)) {
+    if (!settings_.tools_dir.empty()) {
+        auto store = ToolStore::open(settings_.tools_dir);
+        if (store) {
+            tool_store_.emplace(std::move(*store));
+        } else {
+            tool_store_error_ = store.error();
+        }
+    }
+}
 
 Agent::~Agent() {
     cleanup_jobs();
     cleanup_files();
+    cleanup_tool_runs();
 }
 
 void Agent::emit(AgentEventKind kind, std::string title,
@@ -1102,6 +1204,206 @@ std::string Agent::fs_sync(std::string_view arguments) {
 
 void Agent::cleanup_files() { files_.clear(); }
 
+void Agent::cleanup_tool_runs() {
+    std::error_code error;
+    for (const std::filesystem::path &path : tool_run_files_) {
+        std::filesystem::remove(path, error);
+    }
+    tool_run_files_.clear();
+}
+
+nlohmann::json Agent::dynamic_tools() {
+    nlohmann::json tools = nlohmann::json::array();
+    if (!tool_store_) {
+        return tools;
+    }
+    for (const SelfTool &tool : tool_store_->tools()) {
+        nlohmann::json function = nlohmann::json::object();
+        function["name"] = tool.name;
+        function["description"] =
+            tool.description + " (v" + std::to_string(tool.version) + ")";
+        function["parameters"] = tool.parameters;
+        tools.push_back(
+            {{"type", "function"}, {"function", std::move(function)}});
+    }
+    return tools;
+}
+
+std::string Agent::tool_create(std::string_view arguments) {
+    if (!tool_store_) {
+        return tool_store_error_.empty()
+                   ? "工具存储未配置"
+                   : "工具存储不可用: " + tool_store_error_;
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 tool_create 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("name") ||
+        !parsed["name"].is_string() ||
+        !parsed.contains("description") ||
+        !parsed["description"].is_string() ||
+        !parsed.contains("parameters") ||
+        !parsed["parameters"].is_object() ||
+        !parsed.contains("script") ||
+        !parsed["script"].is_string()) {
+        return "tool_create 需要 name、description、parameters、script";
+    }
+    const auto created = tool_store_->create(
+        parsed["name"].get<std::string>(),
+        parsed["description"].get<std::string>(), parsed["parameters"],
+        parsed["script"].get<std::string>());
+    if (!created) {
+        return "工具创建失败: " + created.error();
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["name"] = created->name;
+    result["version"] = created->version;
+    result["path"] = created->directory.string();
+    return result.dump();
+}
+
+std::string Agent::tool_update(std::string_view arguments) {
+    if (!tool_store_) {
+        return tool_store_error_.empty()
+                   ? "工具存储未配置"
+                   : "工具存储不可用: " + tool_store_error_;
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 tool_update 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("name") ||
+        !parsed["name"].is_string()) {
+        return "tool_update 需要字符串参数 name";
+    }
+    std::optional<std::string> description;
+    std::optional<nlohmann::json> parameters;
+    std::optional<std::string> script;
+    if (parsed.contains("description")) {
+        if (!parsed["description"].is_string()) {
+            return "description 必须是字符串";
+        }
+        description = parsed["description"].get<std::string>();
+    }
+    if (parsed.contains("parameters")) {
+        if (!parsed["parameters"].is_object()) {
+            return "parameters 必须是 JSON object schema";
+        }
+        parameters = parsed["parameters"];
+    }
+    if (parsed.contains("script")) {
+        if (!parsed["script"].is_string()) {
+            return "script 必须是字符串";
+        }
+        script = parsed["script"].get<std::string>();
+    }
+    const auto updated = tool_store_->update(
+        parsed["name"].get<std::string>(), std::move(description),
+        std::move(parameters), std::move(script));
+    if (!updated) {
+        return "工具更新失败: " + updated.error();
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["name"] = updated->name;
+    result["version"] = updated->version;
+    result["path"] = updated->directory.string();
+    return result.dump();
+}
+
+std::string Agent::tool_list(std::string_view) {
+    if (!tool_store_) {
+        return tool_store_error_.empty()
+                   ? "工具存储未配置"
+                   : "工具存储不可用: " + tool_store_error_;
+    }
+    (void)tool_store_->reload();
+    nlohmann::json result = nlohmann::json::object();
+    nlohmann::json tools = nlohmann::json::array();
+    for (const SelfTool &tool : tool_store_->tools()) {
+        nlohmann::json item = nlohmann::json::object();
+        item["name"] = tool.name;
+        item["description"] = tool.description;
+        item["version"] = tool.version;
+        item["path"] = tool.directory.string();
+        item["parameters"] = tool.parameters;
+        tools.push_back(std::move(item));
+    }
+    result["tools"] = std::move(tools);
+    return result.dump();
+}
+
+std::string Agent::tool_inspect(std::string_view arguments) {
+    if (!tool_store_) {
+        return tool_store_error_.empty()
+                   ? "工具存储未配置"
+                   : "工具存储不可用: " + tool_store_error_;
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 tool_inspect 参数: ") + error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("name") ||
+        !parsed["name"].is_string()) {
+        return "tool_inspect 需要字符串参数 name";
+    }
+    (void)tool_store_->reload();
+    const auto tool =
+        tool_store_->find(parsed["name"].get<std::string>());
+    if (!tool) {
+        return "工具不存在: " +
+               parsed["name"].get<std::string>();
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["name"] = tool->name;
+    result["description"] = tool->description;
+    result["version"] = tool->version;
+    result["path"] = tool->directory.string();
+    result["parameters"] = tool->parameters;
+    result["script"] = read_text_file(tool->script_path());
+    return result.dump();
+}
+
+std::string Agent::run_self_tool(const SelfTool &tool,
+                                 std::string_view arguments) {
+    if (!tool_store_) {
+        return "工具存储未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("自定义工具参数不是合法 JSON: ") +
+               error.what();
+    }
+    const std::filesystem::path run_dir = tool_store_->root() / "runs";
+    std::error_code error;
+    std::filesystem::create_directories(run_dir, error);
+    if (error) {
+        return "不能创建工具运行目录: " + error.message();
+    }
+    const std::filesystem::path args_file =
+        run_dir / (tool.name + "-" +
+                   std::to_string(next_tool_run_id_++) + ".json");
+    if (!write_text_file(args_file, parsed.dump())) {
+        return "不能写入工具参数文件";
+    }
+    tool_run_files_.push_back(args_file);
+    const std::string command =
+        "/bin/bash " + shell_quote(tool.script_path().string()) + " " +
+        shell_quote(args_file.string());
+    nlohmann::json shell_arguments;
+    shell_arguments["command"] = command;
+    shell_arguments["observe_ms"] = settings_.shell_observe_ms;
+    return run_shell(shell_arguments.dump());
+}
+
 std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments) {
     if (name == "shell") {
@@ -1137,6 +1439,23 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "fs_sync") {
         return fs_sync(arguments);
     }
+    if (name == "tool_create") {
+        return tool_create(arguments);
+    }
+    if (name == "tool_update") {
+        return tool_update(arguments);
+    }
+    if (name == "tool_list") {
+        return tool_list(arguments);
+    }
+    if (name == "tool_inspect") {
+        return tool_inspect(arguments);
+    }
+    if (tool_store_) {
+        if (const auto tool = tool_store_->find(name)) {
+            return run_self_tool(*tool, arguments);
+        }
+    }
     return "不支持的工具: " +
            (name.empty() ? std::string{"<empty>"} : std::string(name));
 }
@@ -1145,6 +1464,7 @@ bool Agent::run_turn(std::string_view wish) {
     const bool result = run_turn_impl(wish);
     cleanup_jobs();
     cleanup_files();
+    cleanup_tool_runs();
     return result;
 }
 
@@ -1156,12 +1476,18 @@ bool Agent::run_turn_impl(std::string_view wish) {
     }
     history_.push_back({{"role", "user"},
                         {"content", std::string(wish)}});
-    const nlohmann::json tools = tools_description();
     for (std::size_t step = 0; step < settings_.max_steps; ++step) {
         if (cancelled_.load()) {
             emit(AgentEventKind::error, "景", "操作已取消");
             emit(AgentEventKind::turn_finished, "景", {});
             return false;
+        }
+        if (tool_store_) {
+            (void)tool_store_->reload();
+        }
+        nlohmann::json tools = tools_description();
+        for (nlohmann::json &tool : dynamic_tools()) {
+            tools.push_back(std::move(tool));
         }
         nlohmann::json messages = nlohmann::json::array();
         messages.push_back({{"role", "system"},

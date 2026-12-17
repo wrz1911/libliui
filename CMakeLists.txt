@@ -1852,7 +1852,8 @@ if(LIBLIUI_BUILD_JING)
     endif()
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
-        examples/jing/agent.cpp)
+        examples/jing/agent.cpp
+        examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing_agent_test PRIVATE
         libliui_unix libliui_net nlohmann_json::nlohmann_json
         Threads::Threads)
@@ -1862,7 +1863,8 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing
         examples/jing/main.cpp
         examples/jing/agent.cpp
-        examples/jing/session_store.cpp)
+        examples/jing/session_store.cpp
+        examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net

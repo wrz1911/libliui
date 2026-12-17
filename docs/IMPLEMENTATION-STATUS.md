@@ -388,7 +388,8 @@
   任务支持 Agent 的 `shell_poll`/`shell_stop` 和用户停止按钮；文件操作
   通过 `fs_open`/`fs_read`/`fs_write`/`fs_truncate`/`fs_stat`/`fs_sync`/
   `fs_close`/`fs_list` 直接使用原生 fd/目录句柄；低频复杂操作继续复用
-  shell 工具；可选
+  shell 工具；Agent 可用 `tool_create`/`tool_update` 持久化并迭代
+  manifest + bash 脚本工具，动态进入工具列表；可选
   `--agency` World 投影（愿望/状态/审批/会话/对话与系统消息节点、`set_text`
   action、`wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试

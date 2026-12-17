@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -18,6 +19,7 @@
 
 #include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
+#include "tool_store.hpp"
 
 namespace jing {
 
@@ -29,6 +31,7 @@ struct AgentSettings {
     std::uint32_t shell_timeout_ms = 30000;
     std::uint32_t shell_observe_ms = 400;
     std::uint32_t shell_poll_wait_ms = 500;
+    std::string tools_dir;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
 };
@@ -117,11 +120,19 @@ private:
     [[nodiscard]] std::string fs_close(std::string_view arguments);
     [[nodiscard]] std::string fs_list(std::string_view arguments);
     [[nodiscard]] std::string fs_sync(std::string_view arguments);
+    [[nodiscard]] std::string tool_create(std::string_view arguments);
+    [[nodiscard]] std::string tool_update(std::string_view arguments);
+    [[nodiscard]] std::string tool_list(std::string_view arguments);
+    [[nodiscard]] std::string tool_inspect(std::string_view arguments);
+    [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
+                                            std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>
     find_job(std::string_view id);
     [[nodiscard]] std::vector<std::string> running_job_ids();
     void cleanup_jobs();
     void cleanup_files();
+    void cleanup_tool_runs();
+    nlohmann::json dynamic_tools();
 
     AgentSettings settings_;
     ModelFn model_;
@@ -137,6 +148,10 @@ private:
     std::map<std::string, std::unique_ptr<libliui::native::File>>
         files_;
     std::uint64_t next_file_id_ = 1;
+    std::optional<ToolStore> tool_store_;
+    std::string tool_store_error_;
+    std::vector<std::filesystem::path> tool_run_files_;
+    std::uint64_t next_tool_run_id_ = 1;
 };
 
 } // namespace jing

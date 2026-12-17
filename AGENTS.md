@@ -54,7 +54,8 @@
   `shell_poll`/`shell_stop` 在命令结束前监控和中断，UI 有同一停止入口；
   文件操作改用 `fs_open`/`fs_read`/`fs_write`/`fs_truncate`/`fs_stat`/`fs_sync`/
   `fs_close` 的原生 fd 句柄，目录遍历使用 `fs_list` 原生目录句柄，不再提供
-  传统整文件读写工具；低频复杂操作仍复用 shell 系统工具。
+  传统整文件读写工具；低频复杂操作仍复用 shell 系统工具；Agent 还可用
+  `tool_create`/`tool_update` 创建并迭代自己的 manifest + bash 工具。
   计划中的模块、首版垂直切片和边界见
   [`docs/JING.md`](docs/JING.md)；景的应用目标不进入 `libliui_core`/
   `libliui_ui`，无头能力模块也不承担 Agent/聊天语义。

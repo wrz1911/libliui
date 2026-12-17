@@ -252,6 +252,12 @@ std::string build_system_prompt(const std::string &environment) {
         "工具复用它们（如 find、rg、sed、mv、rm、mkdir、tar、curl、git）；"
         "高频、流式或需要精确句柄控制的操作才用原生接口（fs_list、文件句柄、"
         "shell 作业 poll/stop）。不要为每个系统工具再造一层包装。\n\n"
+        "你可以创建并持续迭代自己的工具：用 tool_create 写入 manifest 和 "
+        "/bin/bash 脚本，工具会出现在下一次模型请求的工具列表中；用 "
+        "tool_update 修改脚本、参数 schema 或描述并递增版本，用 tool_list、"
+        "tool_inspect 查看既有工具。工具脚本的第一个参数是 JSON 参数文件路径；"
+        "stdout 是结果，退出码是状态。自定义工具的执行仍会走 shell 作业审批和"
+        "实时输出，因此可以用 shell_poll/shell_stop 控制。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
@@ -1778,6 +1784,7 @@ int main(int argc, char **argv) {
         settings.api_key = env_or("DEEPSEEK_API_KEY");
     }
     settings.system_prompt = build_system_prompt(environment);
+    settings.tools_dir = session_root() + "/tools";
 
     auto application =
         libliui::core::Application::create(

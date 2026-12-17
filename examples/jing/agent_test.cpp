@@ -257,6 +257,76 @@ int main() {
     }
 
     {
+        const std::filesystem::path tools_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-tool-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::error_code tool_error;
+        std::filesystem::remove_all(tools_root, tool_error);
+        jing::AgentSettings tool_settings = settings;
+        tool_settings.tools_dir = tools_root.string();
+        int tool_calls = 0;
+        std::vector<std::string> tool_approvals;
+        auto tool_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++tool_calls;
+            const std::string observation = tool_content(request);
+            if (tool_calls == 1) {
+                nlohmann::json arguments;
+                arguments["name"] = "hello_tool";
+                arguments["description"] = "prints a version marker";
+                arguments["parameters"] = {
+                    {"type", "object"},
+                    {"properties", nlohmann::json::object()},
+                    {"required", nlohmann::json::array()},
+                };
+                arguments["script"] = "printf 'v1\\n'";
+                return assistant_tool_response("call-create",
+                                               "tool_create", arguments);
+            }
+            if (tool_calls == 2) {
+                check(request["tools"].dump().find("hello_tool") !=
+                          std::string::npos,
+                      "created tool enters the model tool list");
+                return assistant_tool_response(
+                    "call-v1", "hello_tool", nlohmann::json::object());
+            }
+            if (tool_calls == 3) {
+                check(observation.find("v1") != std::string::npos,
+                      "self tool v1 executes through bash");
+                nlohmann::json arguments;
+                arguments["name"] = "hello_tool";
+                arguments["script"] = "printf 'v2\\n'";
+                return assistant_tool_response("call-update",
+                                               "tool_update", arguments);
+            }
+            if (tool_calls == 4) {
+                check(observation.find("\"version\":2") !=
+                          std::string::npos,
+                      "tool_update increments the version");
+                return assistant_tool_response(
+                    "call-v2", "hello_tool", nlohmann::json::object());
+            }
+            check(observation.find("v2") != std::string::npos,
+                  "self tool v2 executes after iteration");
+            return assistant_text_response("工具已迭代。");
+        };
+        jing::Agent tool_agent(
+            tool_settings, tool_model,
+            [&](std::string_view action) {
+                tool_approvals.emplace_back(action);
+                return true;
+            },
+            [](const jing::AgentEvent &) {});
+        check(tool_agent.run_turn("创建并迭代一个自己的工具"),
+              "self tool turn completes");
+        check(tool_calls == 5, "self tool create/use/update/use sequence");
+        check(tool_approvals.size() == 2,
+              "each self tool execution asks for approval");
+        std::filesystem::remove_all(tools_root, tool_error);
+    }
+
+    {
         jing::AgentSettings job_settings = settings;
         job_settings.shell_observe_ms = 50;
         int job_calls = 0;

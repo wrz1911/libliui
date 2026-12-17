@@ -57,6 +57,7 @@
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
+| 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：追加式会话日志、会话元数据、Agent 历史恢复与会话列表 |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
 
@@ -114,6 +115,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   用 `shell_stop` 提前终止以及停止后快速返回；
 - `jing.agent` 还验证 `fs_open`/`fs_read`/`fs_write`/`fs_stat`/`fs_sync`/
   `fs_close` 直接操作原生文件句柄，以及 `fs_list` 使用原生目录遍历；
+- `jing.agent` 验证 Agent 创建自定义工具、自动出现在下一轮工具列表、
+  执行、更新脚本并递增版本、再次执行；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
@@ -323,3 +326,32 @@ World 消息投影。
 
 当前原生文件句柄属于景进程所在的本地文件系统；`--unix-socket` 的远端
 `libliui-unixd` 仍提供 shell 能力，远端文件句柄 provider 是下一步工作。
+
+## 12. Agent 自编辑工具
+
+Agent 可以在运行时创建和迭代自己的工具，不需要重新编译景：
+
+```text
+tool_create(name, description, parameters, script)
+tool_update(name, description?, parameters?, script?)
+tool_list()
+tool_inspect(name)
+```
+
+工具包保存在 `$JING_STATE_DIR/tools/<name>/`：
+
+```text
+manifest.json     模型看到的 name / description / parameters / version
+run.sh            bash 脚本
+versions/vN/      更新前的 manifest 和脚本
+```
+
+`parameters` 是传给模型的 JSON schema。`run.sh` 由 `/bin/bash` 执行，第一个
+参数是本次调用 JSON 参数的临时文件路径，stdout 是结果，退出码是状态。
+`tool_update` 会归档旧版本并递增 `version`；下一次模型请求会重新读取工具
+存储，因此新工具/新版本立即进入工具列表。
+
+自定义工具的执行不另走一套：它复用 shell 作业、用户审批、流式输出和
+`shell_poll`/`shell_stop` 控制。生成的内容可以继续调用系统工具，也可以
+使用景的原生文件、目录和 shell 句柄。工具包跨会话保留在本机，模型可以通过
+`tool_list` / `tool_inspect` 继续迭代。

@@ -134,7 +134,8 @@ cmake --build --preset jing -j 4
 
 模型 API key 通过 `JING_API_KEY`（或 `DEEPSEEK_API_KEY`）提供；完整配置、
 工具审批、Agent 的实时 poll/stop 控制流和原生文件/目录句柄说明见
-[docs/JING.md](docs/JING.md)。
+[docs/JING.md](docs/JING.md)。Agent 可以创建、更新并动态加载自己的
+`manifest + bash` 工具。
 
 更多可选模块、静态构建、ASan、Wayland 集成和离屏图形回归见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md) 与 [Testing](docs/TESTING.md)。
 
