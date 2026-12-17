@@ -438,6 +438,9 @@
   审批；完全权限不弹审批；模式随会话持久化；
 - 景的三栏布局：无外圈卡片/栏间空隙，1px 细线隔开侧栏、会话和系统栏；
   栏宽随窗口与全屏缩放，会话列/输入卡分别限制为 880px/912px 并保持居中对齐；
+- 输入框自由编辑：可见光标、选区、方向键/Home/End、Shift 选择、
+  Ctrl+方向键/ A/C/V/X、Backspace/Delete、鼠标点击与拖动选择，长文本横向滚动；
+- 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

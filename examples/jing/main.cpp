@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cctype>
 #include <csignal>
@@ -94,6 +95,47 @@ Rect right_rect() {
 constexpr float composer_height = 104.0f;
 constexpr float composer_bottom_margin = 28.0f;
 constexpr float composer_toolbar_height = 34.0f;
+constexpr std::uint32_t key_mod_shift = 1u;
+constexpr std::uint32_t key_mod_ctrl = 2u;
+constexpr float scrollbar_thickness = 12.0f;
+
+struct InputPrefixPosition {
+    std::size_t offset = 0;
+    float width = 0.0f;
+};
+
+enum class ScrollDragTarget {
+    none,
+    conversation,
+    system,
+};
+
+struct ScrollBarMetrics {
+    Rect track;
+    float thumb_size = 0.0f;
+    float travel = 0.0f;
+    float max_scroll = 0.0f;
+};
+
+ScrollBarMetrics vertical_scrollbar_metrics(Rect viewport,
+                                            float content_height) {
+    ScrollBarMetrics metrics;
+    metrics.max_scroll =
+        std::max(0.0f, content_height - viewport.height);
+    metrics.track = Rect{viewport.x + viewport.width - scrollbar_thickness,
+                         viewport.y, scrollbar_thickness,
+                         viewport.height};
+    const float extent =
+        content_height > 0.0f
+            ? std::clamp(viewport.height / content_height, 0.05f, 1.0f)
+            : 1.0f;
+    metrics.thumb_size = std::clamp(
+        std::max(24.0f, extent * viewport.height), 1.0f,
+        viewport.height);
+    metrics.travel =
+        std::max(0.0f, viewport.height - metrics.thumb_size);
+    return metrics;
+}
 
 Rect input_panel_rect() {
     const Rect center = center_rect();
@@ -394,15 +436,80 @@ std::optional<std::string> base64_decode_main(std::string_view input) {
     return output;
 }
 
-void erase_last_codepoint(std::string &value) {
-    if (value.empty()) {
-        return;
+std::size_t previous_codepoint(std::string_view text,
+                               std::size_t position) {
+    if (position > text.size()) {
+        position = text.size();
     }
-    value.pop_back();
-    while (!value.empty() &&
-           (static_cast<unsigned char>(value.back()) & 0xC0u) == 0x80u) {
-        value.pop_back();
+    if (position == 0) {
+        return 0;
     }
+    --position;
+    while (position > 0 &&
+           (static_cast<unsigned char>(text[position]) & 0xC0u) == 0x80u) {
+        --position;
+    }
+    return position;
+}
+
+std::size_t next_codepoint(std::string_view text, std::size_t position) {
+    if (position >= text.size()) {
+        return text.size();
+    }
+    ++position;
+    while (position < text.size() &&
+           (static_cast<unsigned char>(text[position]) & 0xC0u) == 0x80u) {
+        ++position;
+    }
+    return position;
+}
+
+bool ascii_space(char character) {
+    return character == ' ' || character == '\t' ||
+           character == '\n' || character == '\r' ||
+           character == '\f' || character == '\v';
+}
+
+std::size_t previous_word(std::string_view text, std::size_t position) {
+    if (position > text.size()) {
+        position = text.size();
+    }
+    while (position > 0) {
+        const std::size_t previous = previous_codepoint(text, position);
+        if (!ascii_space(text[previous])) {
+            break;
+        }
+        position = previous;
+    }
+    while (position > 0) {
+        const std::size_t previous = previous_codepoint(text, position);
+        if (ascii_space(text[previous])) {
+            break;
+        }
+        position = previous;
+    }
+    return position;
+}
+
+std::size_t next_word(std::string_view text, std::size_t position) {
+    if (position > text.size()) {
+        position = text.size();
+    }
+    while (position < text.size()) {
+        const std::size_t next = next_codepoint(text, position);
+        if (!ascii_space(text[position])) {
+            break;
+        }
+        position = next;
+    }
+    while (position < text.size()) {
+        const std::size_t next = next_codepoint(text, position);
+        if (ascii_space(text[position])) {
+            break;
+        }
+        position = next;
+    }
+    return position;
 }
 
 std::string env_or(const char *name) {
@@ -562,6 +669,7 @@ struct EntryViewCache {
     std::vector<float> heights;
     std::vector<float> offsets;
     float total_height = 0.0f;
+    float last_content_height = 0.0f;
 
     void clear() {
         processed = 0;
@@ -569,6 +677,7 @@ struct EntryViewCache {
         heights.clear();
         offsets.clear();
         total_height = 0.0f;
+        last_content_height = 0.0f;
     }
 
     void update(const libliui::ui::Canvas &canvas,
@@ -722,15 +831,17 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        std::string_view empty_text, float &scroll,
                        bool &scroll_to_bottom,
                        std::string_view session_id) {
+    const float content_width =
+        std::max(1.0f, viewport.width - scrollbar_thickness);
     cache.update(canvas, entries, channel,
-                 std::max(1.0f, viewport.width), session_id);
+                 content_width, session_id);
     DocumentBuilder builder;
     builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
     std::vector<libliui::ui::DocumentBlock> empty_blocks;
     const libliui::ui::DocumentDesc empty_document =
         builder.make(empty_blocks);
     const auto empty_layout = libliui::ui::measure_document(
-        canvas, empty_document, std::max(1.0f, viewport.width));
+        canvas, empty_document, content_width);
     const bool no_entries = cache.indices.empty();
     const float height =
         no_entries
@@ -738,13 +849,14 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        empty_layout ? empty_layout->height : 1.0f)
             : std::max(1.0f, cache.total_height);
     const float max_scroll = std::max(0.0f, height - viewport.height);
+    cache.last_content_height = height;
     if (scroll_to_bottom) {
         scroll = max_scroll;
         scroll_to_bottom = false;
     }
     scroll = std::clamp(scroll, 0.0f, max_scroll);
     libliui::ui::ScrollAreaDesc area;
-    area.content_width = viewport.width;
+    area.content_width = content_width;
     area.content_height = height;
     area.offset_y = scroll;
     area.width = viewport.width;
@@ -845,8 +957,212 @@ public:
     }
 
     void set_input_text(std::string text) {
+        input_clear_state();
         input_ = std::move(text);
+        input_cursor_ = input_.size();
+        input_anchor_ = input_cursor_;
+        request_frame();
+    }
+
+    void input_clear_state() {
+        input_.clear();
         preedit_.clear();
+        preedit_cursor_ = -1;
+        input_cursor_ = 0;
+        input_anchor_ = 0;
+        input_scroll_x_ = 0.0f;
+        input_dragging_ = false;
+        input_prefix_positions_.clear();
+    }
+
+    [[nodiscard]] bool input_has_selection() const {
+        return input_cursor_ != input_anchor_;
+    }
+
+    [[nodiscard]] std::pair<std::size_t, std::size_t>
+    input_selection() const {
+        return std::minmax(input_anchor_, input_cursor_);
+    }
+
+    void input_set_cursor(std::size_t position, bool extend) {
+        position = std::min(position, input_.size());
+        input_cursor_ = position;
+        if (!extend) {
+            input_anchor_ = position;
+        }
+        preedit_.clear();
+        preedit_cursor_ = -1;
+    }
+
+    void input_insert_text(std::string_view text) {
+        std::string single_line;
+        single_line.reserve(text.size());
+        for (const char character : text) {
+            single_line.push_back(character == '\n' || character == '\r'
+                                      ? ' '
+                                      : character);
+        }
+        const auto [begin, end] = input_selection();
+        input_.erase(begin, end - begin);
+        input_.insert(begin, single_line);
+        input_cursor_ = begin + single_line.size();
+        input_anchor_ = input_cursor_;
+        preedit_.clear();
+        preedit_cursor_ = -1;
+        input_prefix_positions_.clear();
+    }
+
+    bool input_erase_selection() {
+        const auto [begin, end] = input_selection();
+        if (begin == end) {
+            return false;
+        }
+        input_.erase(begin, end - begin);
+        input_cursor_ = begin;
+        input_anchor_ = begin;
+        return true;
+    }
+
+    void input_delete_backward() {
+        if (input_erase_selection()) {
+            preedit_.clear();
+            return;
+        }
+        if (input_cursor_ == 0) {
+            return;
+        }
+        const std::size_t previous =
+            previous_codepoint(input_, input_cursor_);
+        input_.erase(previous, input_cursor_ - previous);
+        input_cursor_ = previous;
+        input_anchor_ = previous;
+        preedit_.clear();
+    }
+
+    void input_delete_forward() {
+        if (input_erase_selection()) {
+            preedit_.clear();
+            return;
+        }
+        if (input_cursor_ >= input_.size()) {
+            return;
+        }
+        const std::size_t next =
+            next_codepoint(input_, input_cursor_);
+        input_.erase(input_cursor_, next - input_cursor_);
+        input_anchor_ = input_cursor_;
+        preedit_.clear();
+    }
+
+    void input_select_all() {
+        input_anchor_ = 0;
+        input_cursor_ = input_.size();
+        preedit_.clear();
+    }
+
+    std::size_t input_offset_from_x(float x) const {
+        if (input_.empty() || input_prefix_positions_.empty()) {
+            return 0;
+        }
+        const Rect field = input_field_rect();
+        const float local =
+            x - (field.x + 14.0f) + input_scroll_x_;
+        std::size_t best = input_prefix_positions_.front().offset;
+        float best_distance =
+            std::abs(input_prefix_positions_.front().width - local);
+        for (const InputPrefixPosition &position :
+             input_prefix_positions_) {
+            const float distance =
+                std::abs(position.width - local);
+            if (distance < best_distance) {
+                best_distance = distance;
+                best = position.offset;
+            }
+        }
+        return best;
+    }
+
+    bool begin_scroll_drag(float x, float y) {
+        const auto attempt = [&](Rect viewport, float content_height,
+                                 float &scroll, bool &scroll_to_bottom,
+                                 ScrollDragTarget target) -> bool {
+            if (content_height <= viewport.height) {
+                return false;
+            }
+            const ScrollBarMetrics metrics =
+                vertical_scrollbar_metrics(viewport, content_height);
+            if (!contains(metrics.track, x, y)) {
+                return false;
+            }
+            const float value =
+                metrics.max_scroll > 0.0f
+                    ? std::clamp(scroll / metrics.max_scroll, 0.0f, 1.0f)
+                    : 0.0f;
+            const float thumb_top =
+                metrics.track.y + value * metrics.travel;
+            if (y >= thumb_top &&
+                y <= thumb_top + metrics.thumb_size) {
+                scroll_drag_grab_ = y - thumb_top;
+            } else {
+                scroll_drag_grab_ = metrics.thumb_size * 0.5f;
+                if (metrics.travel > 0.0f) {
+                    const float top = std::clamp(
+                        y - metrics.track.y - scroll_drag_grab_,
+                        0.0f, metrics.travel);
+                    scroll = top / metrics.travel * metrics.max_scroll;
+                }
+            }
+            scroll_drag_target_ = target;
+            scroll_to_bottom = false;
+            request_frame();
+            return true;
+        };
+        if (attempt(conversation_rect(),
+                    conversation_view_cache_.last_content_height,
+                    conversation_scroll_,
+                    conversation_scroll_to_bottom_,
+                    ScrollDragTarget::conversation)) {
+            return true;
+        }
+        return attempt(system_rect(),
+                       system_view_cache_.last_content_height,
+                       system_scroll_, system_scroll_to_bottom_,
+                       ScrollDragTarget::system);
+    }
+
+    void update_scroll_drag(float y) {
+        Rect viewport;
+        float content_height = 0.0f;
+        float *scroll = nullptr;
+        bool *scroll_to_bottom = nullptr;
+        if (scroll_drag_target_ == ScrollDragTarget::conversation) {
+            viewport = conversation_rect();
+            content_height =
+                conversation_view_cache_.last_content_height;
+            scroll = &conversation_scroll_;
+            scroll_to_bottom = &conversation_scroll_to_bottom_;
+        } else if (scroll_drag_target_ == ScrollDragTarget::system) {
+            viewport = system_rect();
+            content_height = system_view_cache_.last_content_height;
+            scroll = &system_scroll_;
+            scroll_to_bottom = &system_scroll_to_bottom_;
+        } else {
+            return;
+        }
+        if (scroll == nullptr || content_height <= viewport.height) {
+            scroll_drag_target_ = ScrollDragTarget::none;
+            return;
+        }
+        const ScrollBarMetrics metrics =
+            vertical_scrollbar_metrics(viewport, content_height);
+        if (metrics.travel <= 0.0f) {
+            return;
+        }
+        const float top = std::clamp(
+            y - scroll_drag_grab_ - metrics.track.y, 0.0f,
+            metrics.travel);
+        *scroll = top / metrics.travel * metrics.max_scroll;
+        *scroll_to_bottom = false;
         request_frame();
     }
 
@@ -876,8 +1192,7 @@ public:
         if (session_store->has_current() &&
             session_store->entries().empty() &&
             session_store->current_title() == "新对话") {
-            input_.clear();
-            preedit_.clear();
+            input_clear_state();
             conversation_scroll_ = 0.0f;
             system_scroll_ = 0.0f;
             status = "新对话";
@@ -902,8 +1217,7 @@ public:
         apply_session_settings();
         model_menu_open_ = false;
         permission_menu_open_ = false;
-        input_.clear();
-        preedit_.clear();
+        input_clear_state();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
@@ -936,8 +1250,7 @@ public:
         model_menu_open_ = false;
         permission_menu_open_ = false;
         clear_published_messages();
-        input_.clear();
-        preedit_.clear();
+        input_clear_state();
         approval_command_.reset();
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
@@ -1177,8 +1490,7 @@ public:
         if (worker_.joinable()) {
             worker_.join();
         }
-        input_.clear();
-        preedit_.clear();
+        input_clear_state();
         model_menu_open_ = false;
         permission_menu_open_ = false;
         busy_ = true;
@@ -1363,6 +1675,142 @@ public:
             }
         }
         return std::string(effort);
+    }
+
+    std::vector<InputPrefixPosition> measure_input_prefixes(
+        const libliui::ui::Canvas &canvas,
+        std::string_view text) const {
+        std::vector<InputPrefixPosition> positions;
+        positions.push_back({0, 0.0f});
+        float width = 0.0f;
+        for (std::size_t position = 0; position < text.size();) {
+            const std::size_t next = next_codepoint(text, position);
+            const auto measured = canvas.measure_text(
+                text.substr(position, next - position),
+                TextRole::label, ThemeColor::text);
+            width += measured ? *measured : 0.0f;
+            positions.push_back({next, width});
+            position = next;
+        }
+        return positions;
+    }
+
+    static float prefix_width(
+        const std::vector<InputPrefixPosition> &positions,
+        std::size_t offset) {
+        float width = 0.0f;
+        for (const InputPrefixPosition &position : positions) {
+            if (position.offset > offset) {
+                break;
+            }
+            width = position.width;
+        }
+        return width;
+    }
+
+    void draw_input_editor(libliui::ui::Canvas &canvas,
+                           const Theme &theme, const Rect &field) {
+        (void)canvas.fill(field, 20.0f, ThemeColor::fill);
+        if (input_focused_) {
+            (void)canvas.stroke(field, 20.0f, 1.0f, ThemeColor::accent);
+        }
+        std::string display = input_;
+        if (!preedit_.empty()) {
+            display.insert(input_cursor_, preedit_);
+        }
+        input_prefix_positions_ =
+            measure_input_prefixes(canvas, input_);
+        const auto display_prefixes =
+            measure_input_prefixes(canvas, display);
+        std::size_t caret_position = input_cursor_;
+        if (!preedit_.empty()) {
+            if (preedit_cursor_ >= 0) {
+                caret_position += std::min(
+                    preedit_.size(),
+                    static_cast<std::size_t>(preedit_cursor_));
+            } else {
+                caret_position += preedit_.size();
+            }
+        }
+        const float inner_left = field.x + 14.0f;
+        const float inner_right = field.x + field.width - 14.0f;
+        const float inner_width =
+            std::max(1.0f, inner_right - inner_left);
+        const float caret_width =
+            prefix_width(display_prefixes, caret_position);
+        const float total_width =
+            display_prefixes.empty() ? 0.0f
+                                     : display_prefixes.back().width;
+        const float max_scroll =
+            std::max(0.0f, total_width - inner_width);
+        input_scroll_x_ =
+            std::clamp(input_scroll_x_, 0.0f, max_scroll);
+        if (input_focused_) {
+            if (caret_width - input_scroll_x_ > inner_width - 2.0f) {
+                input_scroll_x_ =
+                    std::max(0.0f, caret_width - (inner_width - 2.0f));
+            } else if (caret_width < input_scroll_x_) {
+                input_scroll_x_ = caret_width;
+            }
+            input_scroll_x_ =
+                std::clamp(input_scroll_x_, 0.0f, max_scroll);
+        }
+        const auto text_style = canvas.text_style(
+            TextRole::label, ThemeColor::text);
+        if (!text_style) {
+            return;
+        }
+        const auto metrics = canvas.base().text_metrics(*text_style);
+        const float line_height =
+            metrics ? metrics->line_height : field.height;
+        const float ascent = metrics ? metrics->ascent : 0.0f;
+        const float baseline =
+            field.y + (field.height - line_height) * 0.5f + ascent;
+        (void)canvas.base().push_clip(
+            Rect{field.x + 1.0f, field.y + 1.0f, field.width - 2.0f,
+                 field.height - 2.0f});
+        if (input_focused_ && preedit_.empty() &&
+            input_has_selection()) {
+            const auto [begin, end] = input_selection();
+            const float x1 =
+                inner_left + prefix_width(display_prefixes, begin) -
+                input_scroll_x_;
+            const float x2 =
+                inner_left + prefix_width(display_prefixes, end) -
+                input_scroll_x_;
+            if (x2 > x1) {
+                const auto accent =
+                    theme.color(ThemeColor::accent);
+                if (accent) {
+                    libliui::core::Color selection = *accent;
+                    selection.a = 0.25f;
+                    (void)canvas.base().fill_rect(
+                        Rect{x1, field.y + 10.0f, x2 - x1, 20.0f},
+                        selection, 0.0f);
+                }
+            }
+        }
+        const float text_x = inner_left - input_scroll_x_;
+        if (input_.empty() && preedit_.empty()) {
+            const auto placeholder_style = canvas.text_style(
+                TextRole::label, ThemeColor::faint);
+            if (placeholder_style) {
+                (void)canvas.base().draw_text(
+                    text_x, baseline, "说出你的愿望…",
+                    *placeholder_style);
+            }
+        } else {
+            (void)canvas.base().draw_text(text_x, baseline, display,
+                                          *text_style);
+        }
+        if (input_focused_) {
+            const float caret_x =
+                inner_left + caret_width - input_scroll_x_;
+            (void)canvas.fill(
+                Rect{caret_x, field.y + 10.0f, 2.0f, 20.0f}, 1.0f,
+                ThemeColor::accent);
+        }
+        (void)canvas.base().pop_clip();
     }
 
     void draw_model_menu(libliui::ui::Canvas &canvas) {
@@ -1607,20 +2055,48 @@ public:
             }
             return;
         }
+        if (scroll_drag_target_ != ScrollDragTarget::none) {
+            if (event.type == PointerEventType::move) {
+                update_scroll_drag(event.y);
+                return;
+            }
+            if (event.type == PointerEventType::release) {
+                scroll_drag_target_ = ScrollDragTarget::none;
+                request_frame();
+                return;
+            }
+        }
+        if (input_dragging_) {
+            if (event.type == PointerEventType::move) {
+                input_cursor_ = input_offset_from_x(event.x);
+                request_frame();
+                return;
+            }
+            if (event.type == PointerEventType::release) {
+                input_dragging_ = false;
+                request_frame();
+                return;
+            }
+        }
         if (event.type == PointerEventType::scroll) {
             if (contains(sidebar_rect(), event.x, event.y)) {
                 sidebar_scroll_ += event.scroll_y * 36.0f;
                 sidebar_scroll_ = std::max(0.0f, sidebar_scroll_);
             } else if (contains(conversation_rect(), event.x, event.y)) {
                 conversation_scroll_ += event.scroll_y * 48.0f;
+                conversation_scroll_to_bottom_ = false;
             } else if (contains(right_rect(), event.x, event.y)) {
                 system_scroll_ += event.scroll_y * 48.0f;
+                system_scroll_to_bottom_ = false;
             }
             request_frame();
             return;
         }
         if (event.type != PointerEventType::press ||
             event.button != PointerButton::left) {
+            return;
+        }
+        if (begin_scroll_drag(event.x, event.y)) {
             return;
         }
         if (contains(sidebar_settings_rect(), event.x, event.y)) {
@@ -1680,15 +2156,43 @@ public:
             }
             return;
         }
-        if (contains(input_field_rect(), event.x, event.y) ||
-            contains(input_panel_rect(), event.x, event.y)) {
-            set_input_focus(true);
+        if (contains(input_field_rect(), event.x, event.y)) {
+            if (!input_focused_) {
+                set_input_focus(true);
+            }
+            const std::size_t offset =
+                input_offset_from_x(event.x);
+            const bool extend =
+                (input_modifiers_ & key_mod_shift) != 0;
+            preedit_.clear();
+            preedit_cursor_ = -1;
+            if (!extend) {
+                input_anchor_ = offset;
+            }
+            input_cursor_ = offset;
+            input_dragging_ = true;
+            request_frame();
+            return;
+        }
+        if (contains(input_panel_rect(), event.x, event.y)) {
+            if (!input_focused_) {
+                set_input_focus(true);
+            }
+            preedit_.clear();
+            preedit_cursor_ = -1;
+            input_cursor_ = input_.size();
+            input_anchor_ = input_cursor_;
+            input_dragging_ = false;
+            request_frame();
             return;
         }
         set_input_focus(false);
     }
 
     void handle_key(const KeyEvent &event) {
+        if (input_focused_) {
+            input_modifiers_ = event.mods;
+        }
         if (!event.pressed) {
             return;
         }
@@ -1717,6 +2221,88 @@ public:
             request_frame();
             return;
         }
+        if (account_panel_open_ || model_menu_open_ ||
+            permission_menu_open_) {
+            return;
+        }
+        if (input_focused_) {
+            const bool ctrl =
+                (event.mods & key_mod_ctrl) != 0;
+            const bool shift =
+                (event.mods & key_mod_shift) != 0;
+            if (event.keysym == XKB_KEY_Left ||
+                event.keysym == XKB_KEY_Right ||
+                event.keysym == XKB_KEY_Home ||
+                event.keysym == XKB_KEY_End) {
+                std::size_t target = input_cursor_;
+                if (!shift && input_has_selection()) {
+                    const auto [begin, end] = input_selection();
+                    target = event.keysym == XKB_KEY_Left ||
+                                     event.keysym == XKB_KEY_Home
+                                 ? begin
+                                 : end;
+                } else if (event.keysym == XKB_KEY_Left) {
+                    target = ctrl ? previous_word(input_, input_cursor_)
+                                  : previous_codepoint(
+                                        input_, input_cursor_);
+                } else if (event.keysym == XKB_KEY_Right) {
+                    target = ctrl ? next_word(input_, input_cursor_)
+                                  : next_codepoint(input_,
+                                                   input_cursor_);
+                } else if (event.keysym == XKB_KEY_Home) {
+                    target = 0;
+                } else {
+                    target = input_.size();
+                }
+                input_set_cursor(target, shift);
+                request_frame();
+                return;
+            }
+            if (event.keysym == XKB_KEY_BackSpace) {
+                input_delete_backward();
+                request_frame();
+                return;
+            }
+            if (event.keysym == XKB_KEY_Delete) {
+                input_delete_forward();
+                request_frame();
+                return;
+            }
+            if (ctrl && event.keysym == XKB_KEY_a) {
+                input_select_all();
+                request_frame();
+                return;
+            }
+            if (ctrl && event.keysym == XKB_KEY_c) {
+                if (input_has_selection() && window != nullptr) {
+                    const auto [begin, end] = input_selection();
+                    (void)window->copy_text(
+                        std::string_view(input_).substr(
+                            begin, end - begin));
+                }
+                return;
+            }
+            if (ctrl && event.keysym == XKB_KEY_x) {
+                if (input_has_selection()) {
+                    const auto [begin, end] = input_selection();
+                    if (window != nullptr) {
+                        (void)window->copy_text(
+                            std::string_view(input_).substr(
+                                begin, end - begin));
+                    }
+                    (void)input_erase_selection();
+                    preedit_.clear();
+                    request_frame();
+                }
+                return;
+            }
+            if (ctrl && event.keysym == XKB_KEY_v) {
+                if (window != nullptr) {
+                    (void)window->request_paste_text();
+                }
+                return;
+            }
+        }
         if (event.keysym == XKB_KEY_Return ||
             event.keysym == XKB_KEY_KP_Enter) {
             if (input_focused_ && !event.repeat) {
@@ -1736,18 +2322,25 @@ public:
         if (!input_focused_) {
             return;
         }
-        preedit_.assign(event.preedit);
-        if (!event.commit.empty()) {
-            input_.append(event.commit);
+        if (account_panel_open_ || model_menu_open_ ||
+            permission_menu_open_) {
+            return;
         }
-        for (std::uint32_t i = 0; i < event.delete_before; ++i) {
-            erase_last_codepoint(input_);
-        }
-        for (std::uint32_t i = 0; i < event.delete_after; ++i) {
-            if (!input_.empty()) {
-                erase_last_codepoint(input_);
+        if (event.delete_before != 0 || event.delete_after != 0) {
+            if (!input_erase_selection()) {
+                for (std::uint32_t i = 0; i < event.delete_before; ++i) {
+                    input_delete_backward();
+                }
+                for (std::uint32_t i = 0; i < event.delete_after; ++i) {
+                    input_delete_forward();
+                }
             }
         }
+        if (!event.commit.empty()) {
+            input_insert_text(event.commit);
+        }
+        preedit_.assign(event.preedit);
+        preedit_cursor_ = event.preedit_cursor;
         request_frame();
     }
 
@@ -1755,7 +2348,11 @@ public:
         if (!input_focused_) {
             return;
         }
-        input_.append(text);
+        if (account_panel_open_ || model_menu_open_ ||
+            permission_menu_open_) {
+            return;
+        }
+        input_insert_text(text);
         request_frame();
     }
 
@@ -1923,28 +2520,7 @@ public:
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
         (void)canvas.stroke(panel, 16.0f, 1.0f, ThemeColor::line);
-        const std::string field_value = input_ + preedit_;
-        libliui::ui::TextFieldDesc field;
-        field.value = field_value;
-        field.placeholder = "说出你的愿望…";
-        field.state = input_focused_
-                          ? libliui::ui::TextFieldState::focused
-                          : libliui::ui::TextFieldState::none;
-        field.height = 40.0f;
-        (void)libliui::ui::draw_text_field(canvas, input_field_rect(),
-                                            field);
-        if (input_focused_) {
-            const Rect field_rect = input_field_rect();
-            const auto text_width = canvas.measure_text(
-                field_value, TextRole::label, ThemeColor::text);
-            const float measured = text_width ? *text_width : 0.0f;
-            const float caret_x = std::min(
-                field_rect.x + 14.0f + measured + 1.0f,
-                field_rect.x + field_rect.width - 42.0f);
-            (void)canvas.fill(
-                Rect{caret_x, field_rect.y + 10.0f, 2.0f, 20.0f}, 1.0f,
-                ThemeColor::accent);
-        }
+        draw_input_editor(canvas, theme, input_field_rect());
         libliui::ui::ButtonDesc model_button;
         const std::string model_name =
             agent ? agent->model() : default_model;
@@ -2696,6 +3272,7 @@ private:
         input_focused_ = focused;
         if (!focused) {
             preedit_.clear();
+            input_dragging_ = false;
         }
         if (window != nullptr) {
             libliui::core::TextInputState state;
@@ -2714,7 +3291,16 @@ private:
 
     std::string input_;
     std::string preedit_;
+    int preedit_cursor_ = -1;
+    std::size_t input_cursor_ = 0;
+    std::size_t input_anchor_ = 0;
+    float input_scroll_x_ = 0.0f;
+    bool input_dragging_ = false;
+    std::uint32_t input_modifiers_ = 0;
+    std::vector<InputPrefixPosition> input_prefix_positions_;
     bool input_focused_ = false;
+    ScrollDragTarget scroll_drag_target_ = ScrollDragTarget::none;
+    float scroll_drag_grab_ = 0.0f;
     bool busy_ = false;
     float conversation_scroll_ = 0.0f;
     float system_scroll_ = 0.0f;
