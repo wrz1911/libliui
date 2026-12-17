@@ -1,13 +1,14 @@
-# 实现现状（迁移期快照）
+# 实现现状（当前基线，持续原地改造）
 
 > **本文由原 README 的技术指标与实现盘点迁移而来（2026-12-17）。**
 >
 > 它记录的是现有代码基线的实现范围：`libliui_core` / `libliui_ui` 两层、
-> 已有公开控件和测试。新总纲见 [PRINCIPLES.md](PRINCIPLES.md)、
+> 已有公开控件和测试。它们是当前工程本体和改造起点，不是要抛弃的旧实现。
+> 新总纲见 [PRINCIPLES.md](PRINCIPLES.md)、
 > [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 与
-> [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)；现有公开默认控件按迁移期
-> 参考套件处理，不再是框架定位中心。构建、测试和示例命令也收在本文件，
-> README 只保留入口级信息。
+> [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)；现有公开默认控件是当前实现与
+> 首批真实应用，会继续作为验收载体，仍不是框架定位中心。构建、测试和示例
+> 命令也收在本文件，README 只保留入口级信息。
 
 ## 新方向实现进度（2026-12-17）
 

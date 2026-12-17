@@ -1,8 +1,8 @@
 # libliui 文档
 
-这里是 libliui 的设计与实现地图。项目正在从旧的 `libliui_core` /
-`libliui_ui` 结构迁移到以 **World** 为中心、以 **Canvas** 和 **Agency**
-为两扇门的原生框架；迁移期的实现清单单独归档。
+这里是 libliui 的设计与实现地图。项目正在把现有的 `libliui_core` /
+`libliui_ui` 原地改造成以 **World** 为中心、以 **Canvas** 和 **Agency**
+为两扇门的原生框架；既有实现是当前本体和改造基础，不是并行替换的旧产品。
 
 ## 先读什么
 
@@ -15,8 +15,8 @@
    Path / Paint / Layer / Image / Text / Material；ABI 边界与验收。
 4. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
    构建/测试命令、可选模块与示例入口。原 README 的技术盘点已迁到此文。
-5. [`ARCHITECTURE.md`](ARCHITECTURE.md)：迁移期的 `libliui_core` /
-   `libliui_ui` 结构说明；新方向以总纲和两份契约为准。
+5. [`ARCHITECTURE.md`](ARCHITECTURE.md)：现有 `libliui_core` / `libliui_ui`
+   结构说明与原地改造方向；新方向以总纲和两份契约为准。
 6. [`DECISIONS.md`](DECISIONS.md)：决定清单与来源；[`PROVENANCE.md`](PROVENANCE.md)：
    来源、作者决定与许可。
 
@@ -32,12 +32,13 @@
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程；
 - [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)：仍需补齐的事项；
 - [`ROADMAP.md`](ROADMAP.md)：历史路线图；新方向实施顺序以总纲中的近期落地为准；
-- [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：旧公开 UI 控件的交互/
-  无障碍边界（迁移期）；
-- [`UI-FOUNDATION.md`](UI-FOUNDATION.md)：旧 UI 基础与 HiDPI/布局记录；
+- [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：现有公开 UI 控件的交互/
+  无障碍边界（真实应用与改造对象）；
+- [`UI-FOUNDATION.md`](UI-FOUNDATION.md)：现有 UI 基础与 HiDPI/布局记录；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述；
-- [`LONG-TERM-GOALS.md`](LONG-TERM-GOALS.md)：旧长期目标清单（迁移期）。
+- [`LONG-TERM-GOALS.md`](LONG-TERM-GOALS.md)：现有长期目标清单（继续作为
+  应用验收）。
 
 ## 应用与域模块
 

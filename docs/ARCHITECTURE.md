@@ -1,9 +1,11 @@
-# libliui 架构（迁移期快照）
+# libliui 架构（当前实现，持续原地改造）
 
-> **迁移期说明（2026-12-17）**：本文描述现有 `libliui_core` / `libliui_ui`
-> 代码结构，供迁移审计使用，不是新总纲的最终架构。新方向以
-> [PRINCIPLES.md](PRINCIPLES.md) 的“一个 World，两扇门”为准，新的两个内核
-> 为 Canvas Core 与 Agency Core；现有默认控件是迁移期参考套件。
+> **改造说明（2026-12-17）**：本文描述现有 `libliui_core` / `libliui_ui`
+> 代码结构，它们是当前工程本体和改造起点，不是要抛弃的旧架构，也不是与
+> 新方向并行的另一套产品。新方向以 [PRINCIPLES.md](PRINCIPLES.md) 的
+> “一个 World，两扇门”为准；Canvas Core 与 Agency Core 通过旧层原地改造和
+> 增量模块形成。现有默认控件是当前实现与首批真实应用，会继续作为改造和
+> 验收对象。
 >
 > 当前实现范围、构建和测试命令见
 > [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md)。

@@ -3,11 +3,12 @@
 > 状态：部分实现。`libliui_image` 已提供 PNG 子集；其余模块仍按草案推进。
 > 模块名称和 CMake 选项保持“核心/可选分离”的边界。
 >
-> **迁移期说明（2026-12-17）**：新方向新增公共 `libliui_agency`（Agency Core，
-> World/会话/JSON-RPC）作为独立目标；旧的 `libliui_core` / `libliui_ui`
-> 与下方“两层必需层”描述仍是迁移期结构。Canvas Core 与旧控件兼容层的最终
-> 打包方式尚未冻结，以 [PRINCIPLES.md](PRINCIPLES.md) 和
-> [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md) 为准。
+> **改造说明（2026-12-17）**：现有 `libliui_core` / `libliui_ui` 与下方
+> “两层必需层”描述是当前实现和改造基础，不抛弃；公共 `libliui_agency`
+> （Agency Core，World/会话/JSON-RPC）等模块按新方向增量加入，并反过来驱动
+> 既有层改造。Canvas Core 与现有控件层的最终打包方式尚未冻结，以
+> [PRINCIPLES.md](PRINCIPLES.md) 和 [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)
+> 为准。
 
 ## 1. 必需层与可选模块
 

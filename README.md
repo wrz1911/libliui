@@ -49,12 +49,12 @@ libliui 预设的是**法**，不预设**形**。
 
 框架提供法，应用生成形。框架不该规定所有应用都要长成同一种界面；也不该让每个应用重新发明文字编辑、输入法、焦点、无障碍和 GPU 合成。
 
-现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开默认控件，是迁移期的参考套件与兼容层，不是 libliui 的身份中心。新的框架投资集中在两个内核：
+现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开默认控件，既是当前实现，也是新理念的首批真实应用；它们不是要被抛弃的旧物，而是要在原地改造成 World/Canvas/Agency 语义，并继续作为验收载体。控件不是 libliui 的身份中心，新的框架投资集中在两个内核：
 
 - **Agency Core**：让 Agent 与无障碍使用同一个原生 World；
 - **Canvas Core**：把可扩展的绘图能力做到真正完备。
 
-Notepad、奇门、控件预览都是消费者与验证程序，不是设计起点。
+Notepad、奇门、控件预览等已实现 UI 是首批真实应用与验收载体，不是唯一设计起点；通用能力仍先进入内核，再回到这些应用中验证。
 
 ## Agent 友好就是无障碍
 
@@ -89,12 +89,12 @@ Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正�
 
 ## 当前状态
 
-libliui 正处于方向确认后的迁移期，而不是 1.0 完成态。
+libliui 正处于方向确认后的原地改造期，而不是 1.0 完成态。
 
-- 现有代码仍以 `libliui_core` / `libliui_ui` 两层为主，包含大量公开默认控件；它们是迁移期实现和兼容基线。
-- 新的总纲、Agency Protocol 与 Canvas Contract 已作为 v0 文档建立；新内核尚未完成。
-- 后续实施顺序：规范冻结 → Agency Core（World / 协议 / 无头） → Canvas Core（状态 / Path / Paint / Layer） → Material 扩展与一致性验证。
-- 新公开 ABI 尚未冻结；旧 ABI 与旧实现细节记在实现现状文档，避免在 README 中冒充“设计”。
+- 现有代码以 `libliui_core` / `libliui_ui` 两层为主，包含大量公开默认控件；它们是当前工程的实现本体与改造起点，不是待丢弃的迁移代码。
+- 新的总纲、Agency Protocol 与 Canvas Contract 已作为 v0 文档建立；新内核通过既有层的原地改造与增量模块形成，不是与现有实现并行的另一套产品。
+- 后续实施顺序：规范冻结 → Agency Core 与 Canvas Core 继续补齐 → 把现有 UI、旧 Canvas 路径和无障碍路径原地改造成同一语义 → Material 扩展与一致性验证；Notepad、奇门和现有 UI 同时作为验收应用。
+- 新公开 ABI 尚未冻结；现有 ABI 与实现细节记在实现现状文档，避免在 README 中冒充“设计”。
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 
@@ -125,7 +125,7 @@ ctest --preset dev
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
 | 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |
 | 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
-| 迁移期旧架构 | [Architecture](docs/ARCHITECTURE.md) |
+| 现有架构（持续原地改造） | [Architecture](docs/ARCHITECTURE.md) |
 | 平台、ABI、API 风格 | [Platforms](docs/PLATFORMS.md)、[ABI Policy](docs/ABI-POLICY.md)、[API Style](docs/API-STYLE.md) |
 | 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
 | 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |

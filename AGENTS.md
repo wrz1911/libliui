@@ -9,13 +9,16 @@
   图像与交互框架，不是 Qt/GTK 式预设控件库。World 为本体，Canvas（像）与
   Agency（义，Agent+无障碍同一协议）为两扇同级门，Time 为脉，用户授权为礼。
   权威文档：`README.md`、`docs/PRINCIPLES.md`、`docs/AGENCY-PROTOCOL.md`、
-  `docs/CANVAS-CONTRACT.md`。当前旧 `libliui_core`/`libliui_ui` 与默认控件是
-  迁移期实现/参考套件；新内核为 Agency Core 与 Canvas Core。先写规范，再实现；
-  不先写 Notepad 特例。旧控件子集和长期目标见 `docs/IMPLEMENTATION-STATUS.md`
-  与 `docs/LONG-TERM-GOALS.md`，不再作为开发主轴。
+  `docs/CANVAS-CONTRACT.md`。**2026-12-17 用户澄清**：现有
+  `libliui_core`/`libliui_ui` 与默认控件不抛弃，原地改造成 World/Canvas/
+  Agency 语义；现有 UI、Notepad、奇门、预览是新理念的首批真实应用与验收载体，
+  仍不是唯一设计中心。新内核通过旧层改造和增量模块形成，不是并行替换的另
+  一套产品。先写规范，再实现；通用能力先进入内核，再回到真实应用验证。
+  UI 既有清单和长期目标见 `docs/IMPLEMENTATION-STATUS.md` 与
+  `docs/LONG-TERM-GOALS.md`。
 - `libliui`（离为火）是独立通用 GUI 库；现有实现以 `libliui_core` /
-  `libliui_ui` 两层存在，依赖只能从 UI 指向 core（迁移期结构，新的方向以
-  `PRINCIPLES.md` 为准）。
+  `libliui_ui` 两层存在，依赖只能从 UI 指向 core（当前结构，持续原地改造；
+  新语义以 `PRINCIPLES.md` 为准）。
 - 当前只做 Linux；Linux 完成后才处理 Windows。Windows 仅定义最低支持：
   Windows 11 26H2、Windows SDK 26H2、Clang + libstdc++。
 - Linux：仅滚动发行版，当前验收基线 Arch Linux rolling；Wayland only，无 X11；
@@ -30,6 +33,18 @@
   同时更新 `NOTICE.md`、`docs/PROVENANCE.md`，并保留版权/许可证。
 - 开发方式是**事件驱动、需求型**：保留可扩展基础，按真实 issue/PR 和奇门 App
   的缺口增量开发；进入 core/ui 的功能必须通用化。见 `docs/DEVELOPMENT.md`。
+
+## 2026-12-17 方向澄清：旧核心原地改造
+
+- 用户明确：旧 `libliui_core`/`libliui_ui` 不用抛弃，原地改造；之前实现的
+  UI（控件、Notepad、奇门、预览）是新设计理念的实际应用和验收载体，不是
+  被绕开的旧物。新模块是同一工程的增量，不是与现有核心并行的另一套产品。
+- 记录到 `README.md`、`docs/PRINCIPLES.md`、`docs/ARCHITECTURE.md`、
+  `docs/MODULES.md`、`docs/README.md`、`docs/IMPLEMENTATION-STATUS.md`、
+  `docs/LONG-TERM-GOALS.md`、`docs/CANVAS-CONTRACT.md` 与决策 A-28。
+- 后续改造优先级：旧 Canvas 绘制路径接入新状态/对象；现有 UI 控件改用 Canvas
+  Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
+  应用，而不是设计中轴。
 
 ## 当前实现基线
 
@@ -2836,7 +2851,8 @@ CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libs
 - Path 填充/描边使用当前 Canvas transform；描边 `geom::rasterize_stroke`
   是距离场覆盖率，round join/cap、开放/闭合轮廓；非均匀变换按 max stretch
   近似。PathMaskCache key 增加 transform、kind、stroke width。
-- 旧 fill_rect/text/image 目前只跟随 alpha/clip；尚未跟随变换（迁移期缺口，
+- 旧 fill_rect/text/image 目前只跟随 alpha/clip；尚未跟随变换（改造期缺口，
+  现有 UI 路径仍在使用，需要优先迁移，
   文档明确）。测试 `core.path` 已补填充/变换/描边掩码；Wayland 测试已补
   state stack、Path fill/stroke、clip 恢复。全量 dev 39/39。
 - 调研记录（2026-12-17）：
