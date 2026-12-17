@@ -75,6 +75,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   命理盘使用公开 DocumentTable 绘制十神/四柱/藏干/纳音等主表；
   命理盘“运程”视图使用 DocumentTable + ScrollArea 显示大运/流年；
   运程视图还显示流月表；
+  点击流月行设置选中年份/月份并高亮；
   点击大运/流年行切换选择并高亮选中行；
   穿壬盘“外环”视图显示 12 位天盘支/干/天将/建除；
   山向/穿壬显示盘型摘要（向度/山名/黄泉/年；贵人/用神/年命/三传）；

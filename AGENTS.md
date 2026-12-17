@@ -1070,6 +1070,8 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门命理流月选择：缓存流月表行矩形，pointer 按滚动偏移
+  命中；点击流月行设置 mingli_month/mingli_year 并高亮选中月；KWin 渲染通过。
 - 2026-12-17：奇门命理流月表：运程视图追加 4 列流月表（公历月/节气/干支），
   与流年表共同置于 ScrollArea；KWin panType=6 --mingli-dayun 渲染通过。
 - 2026-12-17：公开 DocumentTable cell_neighbor：`cell_neighbor` 按

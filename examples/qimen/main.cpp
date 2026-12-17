@@ -199,12 +199,17 @@ struct AppState {
     float mingli_scroll = 0.0f;
     int mingli_dayun = -1;
     int mingli_year = -1;
+    int mingli_month = -1;
     mutable Rect mingli_viewport;
     mutable float mingli_content_height = 0.0f;
     mutable std::vector<Rect> mingli_row_rects;
     mutable std::vector<int> mingli_year_values;
     mutable std::size_t mingli_dayun_count = 0;
     mutable std::size_t mingli_year_start = 0;
+    mutable float mingli_month_top = 0.0f;
+    mutable int mingli_month_show_year = 0;
+    mutable std::vector<Rect> mingli_month_rows;
+    mutable std::vector<int> mingli_month_values;
     bool show_chuanren_ring = false;
     float chuanren_scroll = 0.0f;
     std::uint32_t time_field = 0;
@@ -1142,7 +1147,8 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     }
     const qimen::analysis::MingLiViewData view =
         qimen::analysis::build_mingli_view(
-            chart, state.mingli_dayun, state.mingli_year, -1, -1,
+            chart, state.mingli_dayun, state.mingli_year,
+            state.mingli_month, -1,
             state.options.now_year);
     const std::size_t dayun_count = view.dayun.dayuns.size();
     const std::size_t year_count = view.dayun.years.size();
@@ -1293,6 +1299,15 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
             DocumentTableCell cell;
             cell.document.blocks =
                 std::span<const DocumentBlock>(&month_blocks[i], 1);
+            if (!header) {
+                const std::size_t month_index = i / 4 - 1;
+                if (month_index < months.size() &&
+                    state.mingli_month > 0 &&
+                    months[month_index].solar_m ==
+                        state.mingli_month) {
+                    cell.selected = true;
+                }
+            }
             month_cells.push_back(cell);
         }
         month_widths = {44.0f, 60.0f, 76.0f,
@@ -1308,7 +1323,31 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
         if (month_layout) {
             month_height = month_layout->height;
         }
+        state.mingli_month_top = layout->height + 8.0f;
+        state.mingli_month_show_year =
+            view.month ? view.month->show_year : 0;
+        state.mingli_month_rows.clear();
+        state.mingli_month_values.clear();
+        for (std::size_t row = 1; row <= months.size(); ++row) {
+            const auto cell = libliui::ui::document_table_cell_rect(
+                canvas, month_table,
+                static_cast<std::uint32_t>(row), 0);
+            if (cell && cell->hit) {
+                state.mingli_month_rows.push_back(
+                    Rect{cell->x, cell->y, cell->width, cell->height});
+            } else {
+                state.mingli_month_rows.push_back(Rect{});
+            }
+            state.mingli_month_values.push_back(months[row - 1].solar_m);
+        }
+    } else {
+        state.mingli_month_top = 0.0f;
+        state.mingli_month_show_year = 0;
+        state.mingli_month_rows.clear();
+        state.mingli_month_values.clear();
     }
+    state.mingli_content_height =
+        layout->height + (has_month ? month_height + 8.0f : 0.0f);
     const auto content = [&table, &month_table, &has_month, month_height,
                           layout](libliui::ui::Canvas &content_canvas,
                                   Rect content_rect) {
@@ -2060,6 +2099,7 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                         event.y - state.mingli_viewport.y + offset;
                     const float content_x =
                         event.x - state.mingli_viewport.x;
+                    bool row_hit = false;
                     for (std::size_t row = 0;
                          row < state.mingli_row_rects.size(); ++row) {
                         const Rect &row_rect =
@@ -2082,7 +2122,33 @@ void handle_pointer(AppState &state, const PointerEvent &event,
                                 state.mingli_year_values
                                     [row - state.mingli_year_start];
                         }
+                        row_hit = true;
                         break;
+                    }
+                    if (!row_hit) {
+                        const float month_y =
+                            content_y - state.mingli_month_top;
+                        for (std::size_t row = 0;
+                             row < state.mingli_month_rows.size(); ++row) {
+                            const Rect &row_rect =
+                                state.mingli_month_rows[row];
+                            if (content_x < row_rect.x ||
+                                content_x >=
+                                    row_rect.x + row_rect.width ||
+                                month_y < row_rect.y ||
+                                month_y >=
+                                    row_rect.y + row_rect.height) {
+                                continue;
+                            }
+                            if (row <
+                                state.mingli_month_values.size()) {
+                                state.mingli_month =
+                                    state.mingli_month_values[row];
+                                state.mingli_year =
+                                    state.mingli_month_show_year;
+                            }
+                            break;
+                        }
                     }
                 } else {
                     const auto palace = palace_at(
