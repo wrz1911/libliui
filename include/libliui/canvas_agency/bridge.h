@@ -4,7 +4,9 @@
 
 #include "libliui/agency/agency.h"
 #include "libliui/core/canvas.h"
+#include "libliui/core/image.h"
 #include "libliui/core/layer.h"
+#include "libliui/core/path.h"
 #include "libliui/core/text.h"
 #include "libliui/canvas_agency/export.h"
 
@@ -75,6 +77,16 @@ typedef struct libliui_canvas_agency_object {
      * must remain alive through the sync calls that publish it.
      */
     const libliui_core_layer *layer;
+    /*
+     * Optional built-in Path/Image carriers. At most one of text, layer, path
+     * and image may be set. Path uses the exact path bounds and defaults role
+     * to "path"/name to "Path". Image keeps explicit object bounds; if both
+     * width and height are zero it uses the intrinsic image size, defaults
+     * role to "image"/name to "Image", and publishes intrinsic dimensions as a
+     * JSON value when no value is supplied. Resources must outlive sync calls.
+     */
+    const libliui_core_path *path;
+    const libliui_core_image *image;
 } libliui_canvas_agency_object;
 
 typedef libliui_result (LIBLIUI_CALL *libliui_canvas_agency_action_fn)(

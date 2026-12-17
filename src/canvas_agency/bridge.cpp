@@ -89,6 +89,13 @@ namespace {
         return std::string(buffer.data());
     }
 
+    std::string image_value(uint32_t width, uint32_t height) {
+        std::array<char, 96> buffer{};
+        std::snprintf(buffer.data(), buffer.size(),
+                      "{\"width\":%u,\"height\":%u}", width, height);
+        return std::string(buffer.data());
+    }
+
     std::string layer_value(const libliui_core_layer_state &state) {
         std::array<char, 256> buffer{};
         std::snprintf(
@@ -137,12 +144,18 @@ namespace {
         double numeric_increment = 0.01;
         const libliui_core_text *text = nullptr;
         const libliui_core_layer *layer = nullptr;
+        const libliui_core_path *path = nullptr;
+        const libliui_core_image *image = nullptr;
     };
 
     bool valid_object(const libliui_canvas_agency_object &desc) {
         if (desc.struct_size < sizeof(desc) || desc.id == nullptr ||
-            desc.id[0] == '\0' || (desc.text != nullptr &&
-                                  desc.layer != nullptr) ||
+            desc.id[0] == '\0' ||
+            (static_cast<unsigned>(desc.text != nullptr) +
+                 static_cast<unsigned>(desc.layer != nullptr) +
+                 static_cast<unsigned>(desc.path != nullptr) +
+                 static_cast<unsigned>(desc.image != nullptr) >
+             1) ||
             !finite_rect(desc.bounds) ||
             (desc.action_count != 0 && desc.actions == nullptr) ||
             (desc.flags & ~kKnownObjectFlags) != 0u) {
@@ -186,6 +199,8 @@ namespace {
         object.numeric_increment = desc.numeric_increment;
         object.text = desc.text;
         object.layer = desc.layer;
+        object.path = desc.path;
+        object.image = desc.image;
         return object;
     }
 
@@ -429,6 +444,68 @@ libliui_canvas_agency_sync(libliui_canvas_agency *bridge,
                 }
                 object_bounds = transform_bounds(matrix,
                                                   layer_state.bounds);
+                result = writer.set(
+                    id, root, role, name, value.c_str(), object_bounds,
+                    flags, object.numeric_value, object.numeric_min,
+                    object.numeric_max, object.numeric_increment,
+                    object.description.c_str(), object.help_text.c_str(),
+                    actions.empty() ? nullptr : actions.data(),
+                    static_cast<std::uint32_t>(actions.size()),
+                    object.caret, object.anchor);
+                if (result != LIBLIUI_RESULT_OK) {
+                    return result;
+                }
+                continue;
+            } else if (object.path != nullptr) {
+                libliui_rect path_bounds{};
+                if (libliui_core_path_bounds(object.path, &path_bounds) !=
+                    LIBLIUI_RESULT_OK) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (object.role.empty()) {
+                    role = "path";
+                }
+                const char *name = object.name.c_str();
+                if (object.name.empty()) {
+                    name = "Path";
+                }
+                object_bounds = transform_bounds(matrix, path_bounds);
+                result = writer.set(
+                    id, root, role, name, value.c_str(), object_bounds,
+                    flags, object.numeric_value, object.numeric_min,
+                    object.numeric_max, object.numeric_increment,
+                    object.description.c_str(), object.help_text.c_str(),
+                    actions.empty() ? nullptr : actions.data(),
+                    static_cast<std::uint32_t>(actions.size()),
+                    object.caret, object.anchor);
+                if (result != LIBLIUI_RESULT_OK) {
+                    return result;
+                }
+                continue;
+            } else if (object.image != nullptr) {
+                uint32_t image_width = 0;
+                uint32_t image_height = 0;
+                if (libliui_core_image_get_size(object.image, &image_width,
+                                                &image_height) !=
+                    LIBLIUI_RESULT_OK) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                if (object.role.empty()) {
+                    role = "image";
+                }
+                const char *name = object.name.c_str();
+                if (object.name.empty()) {
+                    name = "Image";
+                }
+                if (object.value.empty()) {
+                    value = image_value(image_width, image_height);
+                }
+                libliui_rect local = object.bounds;
+                if (local.width == 0.0f && local.height == 0.0f) {
+                    local.width = static_cast<float>(image_width);
+                    local.height = static_cast<float>(image_height);
+                }
+                object_bounds = transform_bounds(matrix, local);
                 result = writer.set(
                     id, root, role, name, value.c_str(), object_bounds,
                     flags, object.numeric_value, object.numeric_min,

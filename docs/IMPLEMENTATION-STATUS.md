@@ -109,7 +109,9 @@
   clip_depth 投影为 World 节点；应用可声明语义对象并投影为
   `<prefix>:object:*`，含变换后 bounds、actions 与 action 路由；对象可携带
   内建 Text，自动测量并发布 value/role/text 状态；也可携带 Layer，自动发布
-  role=layer、变换后 bounds 与 alpha/blur/blend/flags 的 value JSON；Core 的
+  role=layer、变换后 bounds 与 alpha/blur/blend/flags 的 value JSON；Path 发布
+  role=path 与精确 bounds，Image 发布 role=image、放置 bounds/内在尺寸与宽高
+  JSON；Core 的
   `get_layer_depth` / `get_clip_depth` 提供状态读取；测试
   `core.canvas_core_offscreen` 覆盖节点、状态更新、对象 bounds/identity、
   action dispatch 与销毁清理；

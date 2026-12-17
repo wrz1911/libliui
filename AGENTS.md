@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Path/Image 进入 Canvas 对象模型（新目标 Round 16）
+
+- CanvasAgency 对象新增 `path`/`image` 载体，text/layer/path/image 最多一个；
+  Path 自动用精确路径 bounds 发布 role=path，Image 用显式放置 bounds 或内在
+  尺寸发布 role=image 与宽高 JSON。
+- 离屏测试建 opened path (0,0)-(10,20) 与 4x8 Image：World 节点 role/name/
+  bounds（变换后）和 Image 宽高 value 均匹配。
+- 文档、决策 B-396、CanvasAgency ABI 头快照；dev 59/59，Qimen 3/3。
+- 未做：World 唯一真源；设备丢失重建；GPU stencil。
+
 ## 2026-12-17 Layer 进入 Canvas 对象模型（新目标 Round 15）
 
 - Core 新增 `libliui_core_layer_get_state`（bounds/alpha/blur/blend/flags）；

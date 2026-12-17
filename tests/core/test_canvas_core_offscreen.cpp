@@ -437,6 +437,101 @@ int main() {
                       "Canvas Agency Layer can end");
                 libliui_core_layer_destroy(state_layer);
             }
+            libliui_core_path *state_path = nullptr;
+            check(libliui_core_path_create(&state_path) == LIBLIUI_RESULT_OK &&
+                      state_path != nullptr &&
+                      libliui_core_path_move_to(state_path, 0.0f, 0.0f) ==
+                          LIBLIUI_RESULT_OK &&
+                      libliui_core_path_line_to(state_path, 10.0f, 20.0f) ==
+                          LIBLIUI_RESULT_OK,
+                  "Canvas Agency Path can be created");
+            if (state_path != nullptr) {
+                libliui_canvas_agency_object path_object{};
+                path_object.struct_size = static_cast<std::uint32_t>(
+                    sizeof(path_object));
+                path_object.id = "shape";
+                path_object.name = "State path";
+                path_object.path = state_path;
+                check(libliui_canvas_agency_set_objects(
+                          state_bridge, &path_object, 1) ==
+                              LIBLIUI_RESULT_OK &&
+                          libliui_canvas_agency_sync(state_bridge,
+                                                     &state_canvas) ==
+                              LIBLIUI_RESULT_OK,
+                      "Canvas Agency Path object can be synchronized");
+                snapshot = nullptr;
+                check(libliui_agency_world_snapshot_json(state_world,
+                                                          &snapshot) ==
+                              LIBLIUI_RESULT_OK &&
+                          snapshot != nullptr,
+                      "Canvas Agency Path snapshot can be read");
+                if (snapshot != nullptr) {
+                    const std::string text = snapshot;
+                    check(text.find("\"id\":\"statetest:object:shape\"") !=
+                              std::string::npos &&
+                              text.find("\"role\":\"path\"") !=
+                                  std::string::npos &&
+                              text.find("\"name\":\"State path\"") !=
+                                  std::string::npos &&
+                              text.find("\"bounds\":[10.0,20.0,10.0,20.0]") !=
+                                  std::string::npos,
+                          "Canvas Agency Path projects role, name and transformed bounds");
+                    libliui_agency_string_free(snapshot);
+                }
+                check(libliui_canvas_agency_set_objects(state_bridge, nullptr,
+                                                        0) ==
+                          LIBLIUI_RESULT_OK,
+                      "Canvas Agency Path object can be cleared");
+                libliui_core_path_destroy(state_path);
+            }
+            std::array<std::uint8_t, 4u * 8u * 4u> state_image_pixels{};
+            libliui_core_image *state_image = nullptr;
+            check(libliui_core_image_create(
+                      &state_canvas, 4, 8, state_image_pixels.data(), 0,
+                      LIBLIUI_CORE_IMAGE_FILTER_NEAREST, &state_image) ==
+                          LIBLIUI_RESULT_OK &&
+                      state_image != nullptr,
+                  "Canvas Agency Image can be created");
+            if (state_image != nullptr) {
+                libliui_canvas_agency_object image_object{};
+                image_object.struct_size = static_cast<std::uint32_t>(
+                    sizeof(image_object));
+                image_object.id = "bitmap";
+                image_object.name = "State bitmap";
+                image_object.image = state_image;
+                check(libliui_canvas_agency_set_objects(
+                          state_bridge, &image_object, 1) ==
+                              LIBLIUI_RESULT_OK &&
+                          libliui_canvas_agency_sync(state_bridge,
+                                                     &state_canvas) ==
+                              LIBLIUI_RESULT_OK,
+                      "Canvas Agency Image object can be synchronized");
+                snapshot = nullptr;
+                check(libliui_agency_world_snapshot_json(state_world,
+                                                          &snapshot) ==
+                              LIBLIUI_RESULT_OK &&
+                          snapshot != nullptr,
+                      "Canvas Agency Image snapshot can be read");
+                if (snapshot != nullptr) {
+                    const std::string text = snapshot;
+                    check(text.find("\"id\":\"statetest:object:bitmap\"") !=
+                              std::string::npos &&
+                              text.find("\"role\":\"image\"") !=
+                                  std::string::npos &&
+                              text.find("\"bounds\":[10.0,20.0,4.0,8.0]") !=
+                                  std::string::npos &&
+                              text.find("\"value\":\"{\\\"width\\\":4,"
+                                        "\\\"height\\\":8}\"") !=
+                                  std::string::npos,
+                          "Canvas Agency Image projects role, intrinsic bounds and dimensions");
+                    libliui_agency_string_free(snapshot);
+                }
+                check(libliui_canvas_agency_set_objects(state_bridge, nullptr,
+                                                        0) ==
+                          LIBLIUI_RESULT_OK,
+                      "Canvas Agency Image object can be cleared");
+                libliui_core_image_destroy(state_image);
+            }
             check(libliui_canvas_agency_set_objects(state_bridge, nullptr, 0) ==
                       LIBLIUI_RESULT_OK &&
                       libliui_canvas_agency_sync(state_bridge,

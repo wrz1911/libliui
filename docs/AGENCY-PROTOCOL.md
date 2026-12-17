@@ -119,7 +119,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - Canvas Agency 对象可携带 `libliui_core_text` 或 `libliui_core_layer`：文本对象
   自动测量布局并发布 value/caret/anchor；Layer 对象自动读取 layer state，发布
   role=layer、变换后的 bounds 和 value JSON（alpha/blur/blend/flags，未显式给出
-  时），二者不能同时设置；
+  时）；Path 自动使用精确路径 bounds，Image 自动使用显式放置 bounds 或内在
+  宽高；text/layer/path/image 最多设置一个；
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
   `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /
