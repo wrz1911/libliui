@@ -3253,11 +3253,11 @@ void draw_toolbar(libliui::ui::Canvas &canvas, const AppState &state) {
     button(9, history_button, state.show_history ? "返回" : "历史");
     button(10, note_button, state.note_editing ? "保存" : "备注");
     if (!state.error.empty()) {
-        (void)canvas.draw_text(680.0f, 130.0f,
+        (void)canvas.draw_text(680.0f, 82.0f,
                                "排盘失败：" + state.error,
                                TextRole::caption, ThemeColor::danger);
     } else if (!state.status.empty()) {
-        (void)canvas.draw_text(680.0f, 130.0f, state.status,
+        (void)canvas.draw_text(680.0f, 82.0f, state.status,
                                TextRole::caption, ThemeColor::text_dim);
     }
 }

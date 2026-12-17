@@ -130,10 +130,40 @@ libliui_ui_button_draw(const libliui_ui_canvas *canvas,
     }
     const float radius = rounded_radius(canvas->theme, rect.height);
     if (has_background) {
-        const libliui_result result = libliui_ui_canvas_fill(
-            canvas, rect, radius, background);
+        if (!disabled) {
+            const libliui_result shadow = libliui_ui_canvas_draw_shadow(
+                canvas, rect, radius, 2.5f,
+                LIBLIUI_UI_THEME_COLOR_SHADOW);
+            if (shadow != LIBLIUI_RESULT_OK) {
+                return shadow;
+            }
+        }
+        libliui_result result = LIBLIUI_RESULT_OK;
+        if (!disabled && desc->kind == LIBLIUI_UI_BUTTON_PRIMARY) {
+            result = libliui_ui_canvas_fill_gradient(
+                canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_ACCENT,
+                LIBLIUI_UI_THEME_COLOR_PRESS);
+        } else if (!disabled &&
+                   desc->kind == LIBLIUI_UI_BUTTON_SECONDARY) {
+            result = libliui_ui_canvas_fill_gradient(
+                canvas, rect, radius, LIBLIUI_UI_THEME_COLOR_HOVER,
+                LIBLIUI_UI_THEME_COLOR_FILL);
+        } else {
+            result = libliui_ui_canvas_fill(canvas, rect, radius,
+                                            background);
+        }
         if (result != LIBLIUI_RESULT_OK) {
             return result;
+        }
+        if (!disabled) {
+            result = libliui_ui_canvas_stroke(
+                canvas, rect, radius, 1.0f,
+                desc->kind == LIBLIUI_UI_BUTTON_PRIMARY
+                    ? LIBLIUI_UI_THEME_COLOR_SURFACE_EDGE
+                    : LIBLIUI_UI_THEME_COLOR_BORDER);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
         }
     }
     if (!disabled && (pressed || hovered)) {
