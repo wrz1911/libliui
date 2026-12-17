@@ -90,6 +90,19 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 输入注入接通旧窗口（新目标 Round 12）
+
+- Core 公共 Window 新增 `libliui_core_window_inject_pointer/key`；内部
+  `libliui::wl::Window` 增加 `inject_pointer/key` 调用既有回调。
+- Notepad/UI preview 实现 World input handler：解析 pointer/key v0 JSON，
+  pointer 坐标补窗口 margin 后注入内部 wl Window；Qimen 用公共 Window 注入。
+  三者 grant 加 INPUT capability；Notepad 键注入 Ctrl+N 清空文本、UI preview
+  指针点击 slider 改值、Qimen 'h' 打开历史面板均通过真实 Agent 验收。
+- 文档、决策 B-392、Core ABI 快照更新；dev 59/59，Qimen 3/3，Notepad/UI
+  preview/Qimen 手工验收通过。
+- 未做：text/ime/touch 输入类型；pointer mods/click_count；命令结果 JSON；
+  设备丢失重建。
+
 ## 2026-12-17 Notepad World 命令（新目标 Round 11）
 
 - Notepad runtime 保存 state/save/new_document，World 注册 `document.new` /

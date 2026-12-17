@@ -94,7 +94,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui Qimen":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "input"]:
                 print(f"unexpected grant: {hello}", file=sys.stderr)
                 return 1
 
@@ -143,6 +143,36 @@ def main() -> int:
                 print(f"Qimen set_text did not update year: {updated_year}",
                       file=sys.stderr)
                 return 1
+
+            agent.call(
+                "input.inject",
+                {
+                    "event": {
+                        "type": "key",
+                        "phase": "press",
+                        "keysym": 0x68,
+                    }
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("role") == "button"
+                    and node.get("name") == "导出"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+            )
+            agent.call(
+                "input.inject",
+                {
+                    "event": {
+                        "type": "key",
+                        "phase": "press",
+                        "keysym": 0x68,
+                    }
+                },
+            )
 
             slider = next(
                 node

@@ -250,6 +250,19 @@ LIBLIUI_API void libliui_core_window_destroy(libliui_core_window *window);
  * the event-loop thread; other threads are not supported yet.
  */
 LIBLIUI_API libliui_result libliui_core_window_request_frame(libliui_core_window *window);
+
+/*
+ * Synthesizes pointer/key input through the same Window callbacks as real
+ * compositor input. Coordinates are window-content logical pixels; callers
+ * must run on the application thread. struct_size must cover the full event.
+ * These are host-level hooks; Agency hosts expose them through input.inject.
+ */
+LIBLIUI_API libliui_result
+libliui_core_window_inject_pointer(libliui_core_window *window,
+                                   const libliui_core_pointer_event *event);
+LIBLIUI_API libliui_result
+libliui_core_window_inject_key(libliui_core_window *window,
+                               const libliui_core_key_event *event);
 typedef void (LIBLIUI_CALL *libliui_core_window_capture_fn)(
     void *userdata, const uint8_t *bgra, uint32_t width, uint32_t height);
 

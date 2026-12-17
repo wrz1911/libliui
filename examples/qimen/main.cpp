@@ -1781,6 +1781,109 @@ libliui_result LIBLIUI_CALL qimen_agency_ui_action(
     return LIBLIUI_RESULT_UNSUPPORTED;
 }
 
+libliui_result LIBLIUI_CALL qimen_input(
+    void *userdata, const char *event_json) {
+    auto *runtime = static_cast<QimenAgencyRuntime *>(userdata);
+    if (runtime == nullptr || runtime->window == nullptr ||
+        !runtime->window->has_value() || event_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const nlohmann::json event = nlohmann::json::parse(event_json);
+        if (!event.is_object() || !event.contains("type") ||
+            !event["type"].is_string()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const std::string type = event["type"].get<std::string>();
+        libliui_core_window *handle =
+            (*runtime->window)->native_handle();
+        if (handle == nullptr) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+        if (type == "pointer") {
+            libliui_core_pointer_event pointer{};
+            pointer.struct_size =
+                static_cast<std::uint32_t>(sizeof(pointer));
+            const std::string phase =
+                event.value("phase", std::string("move"));
+            if (phase == "enter") {
+                pointer.type = LIBLIUI_CORE_POINTER_ENTER;
+            } else if (phase == "leave") {
+                pointer.type = LIBLIUI_CORE_POINTER_LEAVE;
+            } else if (phase == "move" || phase == "motion") {
+                pointer.type = LIBLIUI_CORE_POINTER_MOVE;
+            } else if (phase == "press") {
+                pointer.type = LIBLIUI_CORE_POINTER_PRESS;
+            } else if (phase == "release") {
+                pointer.type = LIBLIUI_CORE_POINTER_RELEASE;
+            } else if (phase == "scroll") {
+                pointer.type = LIBLIUI_CORE_POINTER_SCROLL;
+            } else if (phase == "relative_motion") {
+                pointer.type = LIBLIUI_CORE_POINTER_RELATIVE_MOVE;
+            } else {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const double x = event.value("x", 0.0);
+            const double y = event.value("y", 0.0);
+            const double scroll_x = event.value("scroll_x", 0.0);
+            const double scroll_y = event.value("scroll_y", 0.0);
+            if (!std::isfinite(x) || !std::isfinite(y) ||
+                !std::isfinite(scroll_x) || !std::isfinite(scroll_y)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            pointer.x = static_cast<float>(x);
+            pointer.y = static_cast<float>(y);
+            pointer.scroll_x = static_cast<float>(scroll_x);
+            pointer.scroll_y = static_cast<float>(scroll_y);
+            pointer.time = event.value("time", 0u);
+            pointer.wheel = event.value("wheel", false);
+            pointer.stop = event.value("stop", false);
+            pointer.cancelled = event.value("cancelled", false);
+            if (event.contains("button")) {
+                if (!event["button"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string button =
+                    event["button"].get<std::string>();
+                if (button == "left") {
+                    pointer.button = LIBLIUI_CORE_POINTER_BUTTON_LEFT;
+                } else if (button == "right") {
+                    pointer.button = LIBLIUI_CORE_POINTER_BUTTON_RIGHT;
+                } else if (button == "middle") {
+                    pointer.button = LIBLIUI_CORE_POINTER_BUTTON_MIDDLE;
+                } else {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+            }
+            return libliui_core_window_inject_pointer(handle, &pointer);
+        }
+        if (type == "key") {
+            libliui_core_key_event key{};
+            key.struct_size =
+                static_cast<std::uint32_t>(sizeof(key));
+            const std::string phase =
+                event.value("phase", std::string("press"));
+            if (phase != "press" && phase != "release") {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            key.pressed = phase == "press";
+            key.keysym = event.value("keysym", 0u);
+            key.mods = event.value("mods", 0u);
+            key.serial = event.value("serial", 0u);
+            key.repeat = event.value("repeat", false);
+            const std::string text =
+                event.value("text", std::string());
+            key.text = text.empty() ? nullptr : text.c_str();
+            key.text_length =
+                static_cast<std::uint32_t>(text.size());
+            return libliui_core_window_inject_key(handle, &key);
+        }
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    } catch (...) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}
+
 libliui_result LIBLIUI_CALL qimen_agency_world_action(
     void *userdata, const char *node, const char *action,
     const char *args_json) {
@@ -5270,6 +5373,8 @@ int main(int argc, char **argv) {
         if (runtime->world != nullptr && runtime->bridge != nullptr) {
             (void)libliui_agency_world_set_action_handler(
                 runtime->world, qimen_agency_world_action, runtime.get());
+            (void)libliui_agency_world_set_input_handler(
+                runtime->world, qimen_input, runtime.get());
             libliui_agency_atspi_desc atspi_desc{};
             atspi_desc.struct_size =
                 static_cast<std::uint32_t>(sizeof(atspi_desc));
@@ -5292,7 +5397,8 @@ int main(int argc, char **argv) {
                     static_cast<std::uint32_t>(sizeof(grant));
                 grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
                 grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
-                                     LIBLIUI_AGENCY_CAPABILITY_ACT;
+                                     LIBLIUI_AGENCY_CAPABILITY_ACT |
+                                     LIBLIUI_AGENCY_CAPABILITY_INPUT;
                 libliui_agency_server_desc server_desc{};
                 server_desc.struct_size =
                     static_cast<std::uint32_t>(sizeof(server_desc));

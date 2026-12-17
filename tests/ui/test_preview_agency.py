@@ -94,7 +94,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui UI preview":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act", "time"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "input", "time"]:
                 print(f"unexpected grant capabilities: {hello}", file=sys.stderr)
                 return 1
 
@@ -118,6 +118,40 @@ def main() -> int:
                 "set_text",
             ]:
                 print(f"text area actions missing: {text_area}", file=sys.stderr)
+                return 1
+
+            bounds = slider.get("bounds") or [0.0, 0.0, 1.0, 1.0]
+            click_x = bounds[0] + bounds[2] * 0.5
+            click_y = bounds[1] + bounds[3] * 0.5
+            for phase in ("press", "release"):
+                agent.call(
+                    "input.inject",
+                    {
+                        "event": {
+                            "type": "pointer",
+                            "phase": phase,
+                            "x": click_x,
+                            "y": click_y,
+                            "button": "left",
+                        }
+                    },
+                )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == slider["id"]
+                    and abs(node.get("numeric", {}).get("value", -1) - 50.0)
+                    < 5.0
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            clicked_slider = next(
+                node for node in nodes if node.get("id") == slider["id"]
+            )
+            if abs(clicked_slider.get("numeric", {}).get("value", -1) - 50.0) >= 5.0:
+                print(f"injected pointer did not move slider: {clicked_slider}",
+                      file=sys.stderr)
                 return 1
 
             agent.call(

@@ -100,7 +100,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui Notepad":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act", "command", "time"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "input", "command", "time"]:
                 print(f"unexpected grant capabilities: {hello}", file=sys.stderr)
                 return 1
 
@@ -283,6 +283,51 @@ def main() -> int:
             )
             if (reset_text.get("value") or "") != "":
                 print(f"document.new did not clear the editor: {reset_text}",
+                      file=sys.stderr)
+                return 1
+
+            agent.call(
+                "act",
+                {
+                    "node": text_area["id"],
+                    "action": "set_text",
+                    "args": {"text": "Injected key target"},
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == text_area["id"]
+                    and node.get("value") == "Injected key target"
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            agent.call(
+                "input.inject",
+                {
+                    "event": {
+                        "type": "key",
+                        "phase": "press",
+                        "keysym": 0x6e,
+                        "mods": 2,
+                    }
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == text_area["id"]
+                    and (node.get("value") or "") == ""
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            injected_text = next(
+                node for node in nodes if node.get("id") == text_area["id"]
+            )
+            if (injected_text.get("value") or "") != "":
+                print(f"injected Ctrl+N did not clear editor: {injected_text}",
                       file=sys.stderr)
                 return 1
 

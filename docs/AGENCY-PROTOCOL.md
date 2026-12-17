@@ -126,6 +126,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 - Notepad 注册 World 命令 `document.new` / `document.save`，`describe` 可发现，
   `command` 可执行；Notepad grant 含 `command` 与 `time` 能力。
+- Notepad/UI preview 支持 World `input.inject`（Notepad 键盘、UI preview 指针），
+  奇门通过公共 `libliui_core_window_inject_pointer/key` 支持输入注入；三者 grant
+  均含 `input`（Notepad 还含 `command`/`time`）。
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
   text_area 选区与整段文本替换、World time pause/step/resume；CTest
   `ui_agency.preview` 验证 `set_value`、`set_text_selection`、`set_text` 与
@@ -339,9 +342,21 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 }}
 ```
 
-v0 类型：`pointer`、`key`、`text`、`ime`、`touch`、`wheel`。原始输入与语义
-`act` 的差别只是粒度，不是两套世界。需要精确模拟用户或测试输入仲裁时使用
-`input.inject`；需要稳定控制对象时使用 `act` 和 `command`。
+v0 已实现 `pointer` 与 `key` 两个基础类型；`text` / `ime` / `touch` 仍返回
+unsupported。原始输入与语义 `act` 的差别只是粒度，不是两套世界。需要精确模拟
+用户或测试输入仲裁时使用 `input.inject`；需要稳定控制对象时使用 `act` 和
+`command`。
+
+v0 事件字段：
+
+- pointer：`phase` = `enter`/`leave`/`move`（或 `motion`）/`press`/`release`/
+  `scroll`/`relative_motion`；`x,y` 为窗口内容逻辑像素；`button` =
+  `left`/`right`/`middle`；scroll 可用 `scroll_x`/`scroll_y`/`wheel`/`stop`；
+  可选 `cancelled`/`time`/`serial`。指针修饰键和 click_count 暂不传递。
+- key：`phase` = `press`/`release`；`keysym` 为 XKB keysym 数值；`mods` 使用
+  shift=1、ctrl=2、alt=4、super=8；可选 `text`、`repeat`、`serial`。
+- 宿主收到事件后经 `libliui_core_window_inject_pointer/key` 或内部 wl 窗口
+  注入，走与真实输入相同的窗口回调；命令式语义仍应优先使用 `act` / `command`。
 
 ### `command`
 
@@ -494,7 +509,8 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 ## 10. v0 未决项
 
-- `input.inject` 的完整事件 schema 与键名/键码约定；
+- `input.inject` pointer/key v0 已实现；text/ime/touch、指针 mods 与完整键名
+  映射仍待补；
 - 大帧图像与 artifact/blob 的传输、压缩和生命周期；
 - `describe` 的 schema 是否采用 JSON Schema 2020-12 的子集；
 - `time.control` 的 replay/记录格式和确定性边界；

@@ -71,6 +71,18 @@ namespace libliui::wl {
         std::pair<int, int> normal_size() const {
             return {normal_w_, normal_h_};
         }
+        // Synthetic input hooks used by Agency hosts; they call the same
+        // window callbacks as compositor input without touching Wayland state.
+        void inject_pointer(const PointerEvent &event) {
+            if (cb_.pointer) {
+                cb_.pointer(event);
+            }
+        }
+        void inject_key(const KeyEvent &event) {
+            if (cb_.key) {
+                cb_.key(event);
+            }
+        }
         int margin() const {
             return margin_;
         }

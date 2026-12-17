@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include <sys/epoll.h>
+#include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "core/loop.hpp"
@@ -152,6 +153,7 @@ void draw_panel(Ui &ui, const Theme &theme, Rect panel, Id base, PanelState &sta
 
 struct PreviewAgencyRuntime {
     libliui_agency_world *world = nullptr;
+    wl::Window *window = nullptr;
     libliui_ui_agency *bridge = nullptr;
     libliui_agency_server *server = nullptr;
     libliui_agency_atspi *atspi = nullptr;
@@ -174,6 +176,103 @@ struct PreviewAgencyRuntime {
         }
     }
 };
+
+libliui_result LIBLIUI_CALL preview_input(
+    void *userdata, const char *event_json) {
+    auto *runtime = static_cast<PreviewAgencyRuntime *>(userdata);
+    if (runtime == nullptr || runtime->window == nullptr ||
+        event_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const nlohmann::json event = nlohmann::json::parse(event_json);
+        if (!event.is_object() || !event.contains("type") ||
+            !event["type"].is_string()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const std::string type = event["type"].get<std::string>();
+        if (type == "pointer") {
+            wl::PointerEvent pointer{};
+            const std::string phase =
+                event.value("phase", std::string("move"));
+            if (phase == "enter") {
+                pointer.type = wl::PointerEvent::enter;
+            } else if (phase == "leave") {
+                pointer.type = wl::PointerEvent::leave;
+            } else if (phase == "move" || phase == "motion") {
+                pointer.type = wl::PointerEvent::motion;
+            } else if (phase == "press") {
+                pointer.type = wl::PointerEvent::press;
+            } else if (phase == "release") {
+                pointer.type = wl::PointerEvent::release;
+            } else if (phase == "scroll") {
+                pointer.type = wl::PointerEvent::scroll;
+            } else if (phase == "relative_motion") {
+                pointer.type = wl::PointerEvent::relative_motion;
+            } else {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const double x = event.value("x", 0.0);
+            const double y = event.value("y", 0.0);
+            const double dx = event.value("scroll_x", 0.0);
+            const double dy = event.value("scroll_y", 0.0);
+            if (!std::isfinite(x) || !std::isfinite(y) ||
+                !std::isfinite(dx) || !std::isfinite(dy)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            if (event.contains("button")) {
+                if (!event["button"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string button =
+                    event["button"].get<std::string>();
+                if (button == "left") {
+                    pointer.button = BTN_LEFT;
+                } else if (button == "right") {
+                    pointer.button = BTN_RIGHT;
+                } else if (button == "middle") {
+                    pointer.button = BTN_MIDDLE;
+                } else {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+            }
+            pointer.x = static_cast<float>(x) +
+                        static_cast<float>(runtime->window->margin());
+            pointer.y = static_cast<float>(y) +
+                        static_cast<float>(runtime->window->margin());
+            pointer.dx = static_cast<float>(dx);
+            pointer.dy = static_cast<float>(dy);
+            pointer.wheel = event.value("wheel", false);
+            pointer.stop = event.value("stop", false);
+            pointer.cancelled = event.value("cancelled", false);
+            pointer.serial = event.value("serial", 0u);
+            pointer.time = event.value("time", 0u);
+            pointer.relative_x = event.value("relative_x", 0.0f);
+            pointer.relative_y = event.value("relative_y", 0.0f);
+            runtime->window->inject_pointer(pointer);
+            return LIBLIUI_RESULT_OK;
+        }
+        if (type == "key") {
+            wl::KeyEvent key{};
+            const std::string phase =
+                event.value("phase", std::string("press"));
+            if (phase != "press" && phase != "release") {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            key.pressed = phase == "press";
+            key.keysym = event.value("keysym", 0u);
+            key.mods = event.value("mods", 0u);
+            key.serial = event.value("serial", 0u);
+            key.repeat = event.value("repeat", false);
+            key.text = event.value("text", std::string());
+            runtime->window->inject_key(key);
+            return LIBLIUI_RESULT_OK;
+        }
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    } catch (...) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}
 
 libliui_result LIBLIUI_CALL preview_ui_action_args(
     void *userdata, std::uint64_t ui_id, const char *action,
@@ -583,6 +682,7 @@ int main(int argc, char **argv) {
         if (agency_socket || atspi_requested) {
             auto runtime = std::make_unique<PreviewAgencyRuntime>();
             runtime->ui = &ui;
+            runtime->window = window.get();
             runtime->schedule_render = &schedule_render;
             libliui_agency_world_desc world_desc{};
             world_desc.struct_size =
@@ -604,6 +704,8 @@ int main(int argc, char **argv) {
             if (runtime->world != nullptr && runtime->bridge != nullptr) {
                 (void)libliui_agency_world_set_action_handler(
                     runtime->world, preview_world_action, runtime.get());
+                (void)libliui_agency_world_set_input_handler(
+                    runtime->world, preview_input, runtime.get());
                 if (atspi_requested) {
                     libliui_agency_atspi_desc atspi_desc{};
                     atspi_desc.struct_size =
@@ -630,6 +732,7 @@ int main(int argc, char **argv) {
                     grant.capabilities =
                         LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                         LIBLIUI_AGENCY_CAPABILITY_ACT |
+                        LIBLIUI_AGENCY_CAPABILITY_INPUT |
                         LIBLIUI_AGENCY_CAPABILITY_TIME;
                     libliui_agency_server_desc server_desc{};
                     server_desc.struct_size =

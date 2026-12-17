@@ -969,6 +969,63 @@ libliui_core_window_capture_next(libliui_core_window *window,
     return LIBLIUI_RESULT_OK;
 }
 
+extern "C" libliui_result
+libliui_core_window_inject_pointer(
+    libliui_core_window *window, const libliui_core_pointer_event *event) {
+    if (window == nullptr || event == nullptr ||
+        event->struct_size < sizeof(*event) ||
+        event->type > LIBLIUI_CORE_POINTER_RELATIVE_MOVE ||
+        event->button > LIBLIUI_CORE_POINTER_BUTTON_OTHER ||
+        event->click_count > 4 ||
+        !std::isfinite(event->x) || !std::isfinite(event->y) ||
+        !std::isfinite(event->scroll_x) ||
+        !std::isfinite(event->scroll_y) ||
+        !std::isfinite(event->relative_x) ||
+        !std::isfinite(event->relative_y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    libliui_core_pointer_event public_event = *event;
+    public_event.struct_size = sizeof(public_event);
+    if (window->callbacks.pointer != nullptr) {
+        try {
+            window->callbacks.pointer(window, &public_event,
+                                      window->callbacks.pointer_userdata);
+        } catch (...) {
+            // C callbacks must not propagate exceptions across the ABI.
+        }
+    }
+    schedule_after_input(window->app, window->id);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_window_inject_key(libliui_core_window *window,
+                               const libliui_core_key_event *event) {
+    if (window == nullptr || event == nullptr ||
+        event->struct_size < sizeof(*event) ||
+        (event->text_length != 0 && event->text == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    libliui_core_key_event public_event = *event;
+    public_event.struct_size = sizeof(public_event);
+    if (window->callbacks.key != nullptr) {
+        try {
+            window->callbacks.key(window, &public_event,
+                                  window->callbacks.key_userdata);
+        } catch (...) {
+            // C callbacks must not propagate exceptions across the ABI.
+        }
+    }
+    schedule_after_input(window->app, window->id);
+    return LIBLIUI_RESULT_OK;
+}
+
 extern "C" libliui_result libliui_core_window_request_frame(libliui_core_window *window) {
     if (window == nullptr || window->app == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
