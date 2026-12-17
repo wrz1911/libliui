@@ -100,8 +100,17 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui Notepad":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act", "time"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "command", "time"]:
                 print(f"unexpected grant capabilities: {hello}", file=sys.stderr)
+                return 1
+
+            manifest = agent.call("describe")["result"]
+            command_names = {
+                command.get("name")
+                for command in manifest.get("commands", [])
+            }
+            if not {"document.new", "document.save"} <= command_names:
+                print(f"Notepad commands missing: {manifest}", file=sys.stderr)
                 return 1
 
             nodes = wait_for(
@@ -253,6 +262,30 @@ def main() -> int:
                     ),
                     time.monotonic() + 5,
                 )
+            command_result = agent.call(
+                "command", {"name": "document.new", "args": {}}
+            )
+            if "error" in command_result:
+                print(f"document.new command failed: {command_result}",
+                      file=sys.stderr)
+                return 1
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == text_area["id"]
+                    and (node.get("value") or "") == ""
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            reset_text = next(
+                node for node in nodes if node.get("id") == text_area["id"]
+            )
+            if (reset_text.get("value") or "") != "":
+                print(f"document.new did not clear the editor: {reset_text}",
+                      file=sys.stderr)
+                return 1
+
             help_node = next(
                 node
                 for node in nodes

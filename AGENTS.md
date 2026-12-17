@@ -90,6 +90,15 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 Notepad World 命令（新目标 Round 11）
+
+- Notepad runtime 保存 state/save/new_document，World 注册 `document.new` /
+  `document.save` 命令并设置 command handler；grant 增加 COMMAND。
+- 真实 Agent 验收：`describe` 可见两命令；`command document.new` 清空编辑器并由
+  World text_area value 读回；UI preview 不授予 command（无命令）。
+- 文档、决策 B-391；dev 59/59，Qimen 3/3，Notepad 真实 Agent 验收通过。
+- 未做：更多应用命令、命令参数/结果 JSON、输入注入；设备丢失重建。
+
 ## 2026-12-17 奇门 set_text 写回（新目标 Round 10）
 
 - Qimen action handler 增加 set_text：130..134 时间字段解析整数、范围校验后经

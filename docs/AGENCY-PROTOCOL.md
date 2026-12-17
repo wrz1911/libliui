@@ -123,6 +123,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   用外部 Agent 经 UDS 点击“帮助”→“关于 Notepad”并观察对话框、设置
   text_area 选区，以及打开“格式”→“阴影...”后设置 slider 数值（无 Wayland 时
   该测试 SKIP）；
+
+- Notepad 注册 World 命令 `document.new` / `document.save`，`describe` 可发现，
+  `command` 可执行；Notepad grant 含 `command` 与 `time` 能力。
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
   text_area 选区与整段文本替换、World time pause/step/resume；CTest
   `ui_agency.preview` 验证 `set_value`、`set_text_selection`、`set_text` 与

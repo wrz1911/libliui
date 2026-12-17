@@ -86,7 +86,10 @@ struct NotepadAgencyRuntime {
     libliui_agency_server *server = nullptr;
     libliui_agency_atspi *atspi = nullptr;
     libliui::ui::Ui *ui = nullptr;
+    NotepadState *state = nullptr;
     std::function<void()> *schedule_render = nullptr;
+    std::function<void()> save_document;
+    std::function<void()> new_document;
 
     ~NotepadAgencyRuntime() {
         if (server != nullptr) {
@@ -211,6 +214,30 @@ libliui_result LIBLIUI_CALL notepad_ui_action_args(
         (*runtime->schedule_render)();
     }
     return LIBLIUI_RESULT_OK;
+}
+
+libliui_result LIBLIUI_CALL notepad_command(
+    void *userdata, const char *name, const char *args_json) {
+    (void)args_json;
+    auto *runtime = static_cast<NotepadAgencyRuntime *>(userdata);
+    if (runtime == nullptr || name == nullptr) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    if (std::strcmp(name, "document.new") == 0) {
+        if (!runtime->new_document) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        runtime->new_document();
+        return LIBLIUI_RESULT_OK;
+    }
+    if (std::strcmp(name, "document.save") == 0) {
+        if (!runtime->save_document) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        runtime->save_document();
+        return LIBLIUI_RESULT_OK;
+    }
+    return LIBLIUI_RESULT_UNSUPPORTED;
 }
 
 libliui_result LIBLIUI_CALL notepad_world_action(void *userdata,
@@ -1252,7 +1279,10 @@ int main(int argc, char **argv) {
         if (agency_socket || atspi_requested) {
             auto runtime = std::make_unique<NotepadAgencyRuntime>();
             runtime->ui = &ui;
+            runtime->state = &state;
             runtime->schedule_render = &schedule_render;
+            runtime->save_document = save;
+            runtime->new_document = new_document;
             libliui_agency_world_desc world_desc{};
             world_desc.struct_size =
                 static_cast<std::uint32_t>(sizeof(world_desc));
@@ -1271,6 +1301,25 @@ int main(int argc, char **argv) {
                                          &runtime->bridge);
             }
             if (runtime->world != nullptr && runtime->bridge != nullptr) {
+                static constexpr const char *kNoArgs = "{}";
+                const libliui_agency_command_desc new_command{
+                    .struct_size = sizeof(libliui_agency_command_desc),
+                    .name = "document.new",
+                    .description = "Start a new Notepad document",
+                    .arguments_json = kNoArgs,
+                    .example_json = kNoArgs};
+                const libliui_agency_command_desc save_command{
+                    .struct_size = sizeof(libliui_agency_command_desc),
+                    .name = "document.save",
+                    .description = "Save the current Notepad document",
+                    .arguments_json = kNoArgs,
+                    .example_json = kNoArgs};
+                (void)libliui_agency_world_add_command(runtime->world,
+                                                       &new_command);
+                (void)libliui_agency_world_add_command(runtime->world,
+                                                       &save_command);
+                (void)libliui_agency_world_set_command_handler(
+                    runtime->world, notepad_command, runtime.get());
                 (void)libliui_agency_world_set_action_handler(
                     runtime->world, notepad_world_action, runtime.get());
                 if (atspi_requested) {
@@ -1299,7 +1348,8 @@ int main(int argc, char **argv) {
                     grant.capabilities =
                         LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                         LIBLIUI_AGENCY_CAPABILITY_ACT |
-                        LIBLIUI_AGENCY_CAPABILITY_TIME;
+                        LIBLIUI_AGENCY_CAPABILITY_TIME |
+                        LIBLIUI_AGENCY_CAPABILITY_COMMAND;
                     libliui_agency_server_desc server_desc{};
                     server_desc.struct_size =
                         static_cast<std::uint32_t>(sizeof(server_desc));
