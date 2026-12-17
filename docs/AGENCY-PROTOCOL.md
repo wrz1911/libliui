@@ -20,11 +20,16 @@
   只能在 grant 允许的 Profile 内协商，方法按 capability 执行；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到现有 AT-SPI bridge；
-  支持节点/角色/状态/文本/动作映射与 AT DoAction -> World action 回传；
+  支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
+  set_value 与文本选区/滚动 -> World action 回传；Notepad 的 `--atspi` 已切到
+  该 World 投影路径（UI tree -> World -> AT-SPI），CTest
+  `ui_agency.notepad_atspi` 用真实总线客户端验证菜单/对话框；
 - 测试：`agency.c_abi`（C11）、`agency.stdio`、`agency.unix`、`agency.server`
   （真实子进程多客户端 serve）、`agency.server_poll`（同一测试用 poll 步进）、
   `agency.abi_symbols`、`agency.abi_headers`、`agency.atspi_api`、`ui_agency.notepad`
-  与 `ui_agency.preview`（真实 Notepad/UI preview + 外部 Agent，需要 Wayland），以及真实总线
+  与 `ui_agency.preview`（真实 Notepad/UI preview + 外部 Agent，需要 Wayland）、
+  `ui_agency.notepad_atspi`（真实 Notepad + AT-SPI 客户端，需要 Wayland 与
+  无障碍总线），以及真实总线
   + 客户端 `agency.atspi` 集成测试（fixture + Python Atspi）；
 - 公开窗口帧捕获已提供（`libliui_core_window_capture_next` / C++ `Window::capture_next`）：
   一次性读取下一帧 BGRA8 像素；Agency `render.snapshot` 已接入宿主 render

@@ -58,6 +58,20 @@
 - 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
   vertex + sample fragment 证明自定义顶点确实经管线执行。
 
+## 2026-12-17 Notepad `--atspi` 切换到 World 投影（Round 52）
+
+- Notepad 移除内部 `ui::a11y::AtspiBridge`；`--atspi` 与/或 `--agency` 时创建
+  World + UI agency bridge；`--atspi` 创建 `libliui_agency_atspi` 并 start；
+  帧内 UI bridge sync 后 adapter sync；16ms timer 处理 `server_poll` 与
+  `atspi_process`。
+- AT-SPI activation/Value/text 均经 World action 回到 UI；Agency 外部 Agent
+  流程保持不变。真实 AT-SPI 客户端验收：`ui_agency.notepad_atspi` 找到
+  `libliui notepad`，点击“帮助”→“关于 Notepad”，确认 dialog 出现；带
+  session/accessibility 总线的手工运行通过。Agency 验收也通过。
+- 文档、决策 B-368；公开 ABI 无变化；带 Wayland + AT-SPI 总线手工运行通过；
+  全量 dev 55/55。
+- 未做：UI preview `--atspi` 切换、AT text selection/scroll 的真实客户端用例。
+
 ## 2026-12-17 AT-SPI 投影写回 World action（Round 51）
 
 - `libliui_agency_atspi_process` 不再 noop：Value 请求按节点 numeric min/max 从
