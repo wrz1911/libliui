@@ -1,638 +1,144 @@
 # libliui（离为火）
 
-> **状态：阶段 1 库层退出条件已满足；阶段 2 UI 层迁移与原生基础加固进行中。**
->
-> libliui 是从 Lyren（弦间）的自研 GUI 架构中提炼、重新设计公共边界的原生
-> C++26 GUI 库。当前 `libliui_core` 已有 headless 与 Wayland 后端、公开
-> Window/Canvas C ABI、C++26 封装、sd-event 运行时、Vulkan 1.3 与中文文本
-> 渲染；公开输入/IME、cursor 与剪贴板接口已接入；内部即时模式 UI 栈（控件、
-> 动画、文本编辑、帧调度、通用主题）已迁移并编译；流式非重叠布局与 HiDPI
-> 验证、内容测量、基础焦点/激活、输入状态与窗口生命周期 API 已加入；
-> 核心与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/Splitter/StatusBar/AppBar/SearchField/ScrollArea/Image/Document/DocumentTable 子集支持可选的静态归档（系统依赖保持动态）；
-> `libliui_ui` 公开 API 已建立并公开本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog C ABI/C++26 封装与公开
-> UI demo；公开控件已全部提供 draw-only 子集，交互/无障碍语义列为延后 TODO。
+> **以 Vulkan 为炉，以 World 为本体，以 Canvas 为像，以 Agency 为义的原生图像与交互框架。**
 
-开发方式为**事件驱动、需求型**：库保留可扩展基础，按真实 issue/PR 和奇门 App
-的使用缺口继续开发；用例进入核心前必须通用化。见
-[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)。
+libliui 不是一个带着预设按钮、菜单和视觉规范的 UI 库。它从一个更早的问题出发：
 
-剩余基础 UI 的长期目标和每轮收尾规则见
-[`docs/LONG-TERM-GOALS.md`](docs/LONG-TERM-GOALS.md)。
+> 程序如何成为一个图像能够成立、任何心智都能够看见并进入的世界？
 
-## 定位
+传统 UI 工具包从控件出发：按钮应该多高，菜单应该几层，对话框应该如何布局。libliui 从图像和行动出发：屏幕上的像如何被画出来，像的意义如何被理解，人的手、辅助技术的手、Agent 的手如何进入同一幅像。
 
-`libliui` 是一个原生即时模式 GUI 库，面向需要直接控制窗口、输入、渲染和
-界面行为的桌面程序。它把“库层”和“UI 层”分开，并提供可独立开关的模块。
+## 离为火
 
-| 项 | 设计基线 |
-|---|---|
-| 名称 | libliui（离为火） |
-| 语言 | C++26，强制，不降级 |
-| 编译器 | Clang 23+；Linux 使用 `clang++`；未来 Windows 也使用 Clang（target 实施时确定） |
-| C++ 标准库 | libstdc++ |
-| C++ 接口 | 强制 C++26；公共接口只使用标准 C++26，不依赖 GCC/MSVC 私有扩展 |
-| CPU 基线 | x86-64-v3；更低 CPU 不支持，不保留运行时回退 |
-| 第一平台 | Linux（仅滚动发行版；当前基线 Arch Linux rolling）：Wayland + systemd + Vulkan |
-| Linux 回退 | 无 X11、无旧框架、无旧事件循环回退；不支持非滚动发行版 |
-| Windows | 当前不实现、不承诺；仅定义最低支持：Windows 11 26H2+、Windows SDK 26H2、Clang + libstdc++、Win32、Vulkan；低于 26H2 不支持 |
-| macOS | 以后评估，预留 Cocoa + MoltenVK 后端 |
-| 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
-| UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
-| ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
-| ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`、`media.oauth_accounts.abi_*`、`media.lyrics.abi_*`、`media.playlist.abi_*`、`media.cover.abi_*`、`media.library.abi_*`、`media.metadata.abi_*`） |
-| 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集 `liblibliui_ui.a`，系统依赖仍动态 |
-| 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image（PNG）、net（同步 HTTP(S)）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）、media net（远端 provider JSON 搜索）、media accounts（内存账号注册表）、media accounts keyring（libsecret 持久化）、media oauth（OAuth 2.0 PKCE 辅助）、media oauth accounts（token 与账号绑定）、media lyrics（LRC 歌词解析）、media playlist（M3U/M3U8 播放列表）、media cover（内嵌封面提取）、media library（内存媒体库）、media metadata（TagLib 元数据读取）已提供 |
-| 许可证 | MIT，见 [`LICENSE`](LICENSE) |
+“离”不是离开，而是**附丽**。《彖传》说：“离，丽也。日月丽乎天，百谷草木丽乎土。”火没有自己的形体，它依附于薪柴而明；光没有自己的形体，它依附于物而成像。离卦 ☲ 外阳内阴，是外明而中虚：能照万物，是因为中心不自满。
 
-## 当前实现（0.1.0）
+“离为火”对 libliui 有几层含义：
 
-**公开库 `libliui_core`**
+- **离为文明**：界面不是装饰，是有纹样的光。
+- **离为图像**：框架的对象是“像”；奇门里离宫配景门，对应文书、影像、屏幕、电脑与影视。
+- **离为电、为光**：GPU 原本为图像而生，后来承担 AI 计算。Vulkan 之名来自火神，libliui 从一开始就立在这团火上。
+- **离中虚**：大模型没有固定的身体，它的中心是空的；Agent 必须借一个世界来获得形体，程序就是它暂时的身体。
 
-- 共享库，C ABI + 头文件式 C++26 封装；
-- Application：`create/destroy/run/stop/post`；后端支持 `Headless` 与
-  `Wayland`，内部由 systemd `sd-event` 统一驱动，支持跨线程 post 和 stop；
-- Window：`create/destroy/request_frame/set_title/set_app_id/set_icon_name/set_icon_pixels/request_activation`；
-  `get_state`、状态回调
-  （configure/scale）、`set_min_size`、`set_size`、最小化、最大化、全屏；
-  `set_decoration_mode`、`set_shadow`；
-  maximize/fullscreen 恢复与 tiled 状态有 KWin 行为测试；
-  带帧回调和关闭回调；
-- Input：指针、触控（down/move/up/cancel）、键盘、焦点、text-input-v3 IME
-  回调；`set_text_input` 设置光标/周围文本状态；`set_cursor`；copy text
-  与异步 request paste text。
-  指针焦点丢失时会合成带 `cancelled` 的 release；事件及其字符串只在回调
-  期间有效，指针坐标为窗口内容逻辑坐标；主选区（middle-click）另有
-  `copy_text_primary` / `request_paste_text_primary`，paste 事件带 source；
-- Canvas：在帧回调内有效的 `get_size`、`fill_rect`/`stroke_rect`/
-  `fill_rect_gradient`、旋转填充/描边（`*_rect_rotated`）、四角独立圆角
-  填充（`fill_rect_radii`）、横向渐变
-  （`fill_rect_gradient_horizontal`）、任意角度渐变
-  （`fill_rect_gradient_angled`）、shimmer 高光带（`draw_shimmer`）、
-  wave 波形进度（`draw_wave`）、`draw_hairline`/`draw_arc`、`draw_text`/
-  `measure_text`/`text_metrics`、`draw_icon`、`draw_shadow`/旋转阴影/
-  cutout 阴影、
-  `push_clip`/`pop_clip`、预乘 RGBA8 纹理创建/绘制/销毁
-  （`create_texture`/`draw_texture`/`Texture`）；
-- Icons：85 个内置通用图标，运行时 `register_icon`/`unregister_icon`，
-  以及帧回调内的 `draw_icon`；
-- HDR/宽色域窗口图像描述：`set_color_mode` 支持 DEFAULT、Windows-scRGB
-  线性、Windows-BT.2100 PQ 与 Display P3，异步 color 回调；支持输出枚举与输出图像描述
-  查询（primaries/transfer/luminances/target/ICC 字段）与窗口 preferred
-  color feedback；支持 named primaries/transfer + 可选 luminances 的自定义
-  参数化描述与 ICC profile API（KWin 尚未支持，Weston 15.0.1 成功路径已验证），详见
-  [`docs/COLOR-MANAGEMENT.md`](docs/COLOR-MANAGEMENT.md)；
-- C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
-  `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
-  `register_icon`/`unregister_icon` 以及
-  `Error`/`std::expected`；
-- 共享库只导出 `libliui_core_*` 符号，并与
-  `tests/core/expected_core_abi.txt` 的排序基线自动比较（`core.abi_symbols`）；
-  公共 C 头另由 `core.abi_headers` 比较函数签名、typedef、枚举值、版本宏和
-  结构体布局快照；
-  C ABI 头用 C11 编译测试，C++26 封装用 Clang 测试；安装导出
-  `libliui::core`，启用静态选项时还导出 `libliui::core_static` 与
-  `liblibliui_core.a`。
+因此 libliui 不规定火应烧成什么器形。它只建立让火足够纯、足够自由、足够可扩展的炉膛。
 
-**内部实现 `libliui_core_internal`（静态库，不单独安装）**
+## 一个世界，两扇门
 
-- 从 Lyren 固定提交提取的 Wayland、Vulkan、HarfBuzz/FreeType/Fontconfig 文本
-  和 Painter，清单见
-  [`src/core/detail/LYREN-EXTRACT.md`](src/core/detail/LYREN-EXTRACT.md)；
-- 文本 grapheme 分段与行断使用系统 libunibreak 7（UAX #29 / UAX #14，
-  zlib/libpng 许可，
-  见 [`licenses/unibreak-zlib.txt`](licenses/unibreak-zlib.txt)）；
-- Unicode 双向级别分析使用系统 FriBidi（LGPL-2.1-or-later，动态链接），
-  许可证副本见 [`licenses/fribidi-LGPL-2.1-or-later.txt`](licenses/fribidi-LGPL-2.1-or-later.txt)；
-- 内部 UI 的本地化格式化使用系统 ICU（Unicode-3.0，动态链接），许可证副本见
-  [`licenses/icu-UNICODE-LICENSE.txt`](licenses/icu-UNICODE-LICENSE.txt)；
-- 本项目用 systemd `sd-event` 重写的事件循环；
-- 链接进公开 `libliui_core`，不导出内部符号；
-- 即时模式 UI 栈（`src/ui/detail`）已作为内部静态目标 `libliui_ui_internal`
-  迁移：`Ui`、按钮/输入框/菜单/模态/提示/滑块/标签页/开关/滚动、单行/多行
-  文本编辑、cubic-bezier/spring 动画、`Frames` 帧调度、通用快捷键解析/录制/
-  匹配、Paper/Obsidian 通用主题与 85 个通用图标；清单见
-  [`src/ui/detail/LYREN-EXTRACT.md`](src/ui/detail/LYREN-EXTRACT.md)；
-- C 演示 `libliui_wayland_text_public_demo` 与 C++ 演示
-  `libliui_wayland_text_cpp_demo` 使用公开 ABI，在 KWin 虚拟 Wayland 会话中
-  显示 960×600 窗口并用 Vulkan 1.3 渲染 Obsidian/Paper 两套主题与中文文本；
-- 公开 `libliui_ui` 本地化 C ABI/C++26 封装（locale/catalog、ICU
-  MessageFormat、数字/日期格式）与 `ui.abi_symbols`/`ui.abi_headers`
-  基线；工具链导出 `libliui_ui` 共享库与 pkg-config；`LIBLIUI_BUILD_STATIC=ON`
-  还提供 `libliui_ui_static`；
-- 公开 `libliui_ui` 主题 token C ABI/C++26 封装与 `libliui_ui_public_demo`：
-  只用公开 UI Canvas/Button/Theme/Locale 绘制，点击按钮切换亮暗主题；
-- 公开 UI 纯几何布局 API：`flow`、`grid`、宽度分类、浮层定位、像素吸附、
-  重叠判定和最小命中目标，含 C ABI 与 C++26 封装；
-- 公开 UI Canvas API：主题感知文本角色/颜色 token、填充/描边、焦点环、分隔线、
-  图标、阴影、渐变、圆弧与文本测量；`libliui_ui_public_demo` 已改用公开 UI
-  Canvas 绘制；
-- 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
-  `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
-- 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26
-  `measure_toggle`/`draw_toggle`，支持 on/off 与状态/焦点环；
-- 公开 UI Slider 子集：`libliui_ui_slider_measure`/`draw` 与 C++26
-  `measure_slider`/`draw_slider`，支持归一化值、accent/普通填充与状态；
-- 公开 UI Chip 子集：`libliui_ui_chip_measure`/`draw` 与 C++26
-  `measure_chip`/`draw_chip`，支持 label/lead/trail 图标、selected 与状态；
-- 公开 UI Checkbox 子集：`libliui_ui_checkbox_measure`/`draw` 与 C++26
-  `measure_checkbox`/`draw_checkbox`，支持 label、checked、check 图标与状态；
-- 公开 UI TextField 子集：`libliui_ui_text_field_measure`/`draw` 与 C++26
-  `measure_text_field`/`draw_text_field`，支持 value/placeholder/icon/shortcut/
-  secret 与焦点/裁剪；
-- 公开 UI Link 子集：`libliui_ui_link_measure`/`draw` 与 C++26
-  `measure_link`/`draw_link`，支持 text role/color、hover 下划线与 focus；
-- 公开 UI Tabs 子集：`libliui_ui_tabs_measure`/`draw` 与 C++26
-  `measure_tabs`/`draw_tabs`，支持 label 数组、selected/hovered 与 focus；
-- 公开 UI Segmented 子集：`libliui_ui_segmented_measure`/`draw` 与 C++26
-  `measure_segmented`/`draw_segmented`，支持 equal/proportional 与选中滑块；
-- 公开 UI Spinner/Skeleton 绘制：`libliui_ui_spinner_draw`/
-  `libliui_ui_skeleton_draw`、UI Canvas 主题色 arc 与 C++26 封装；
-- 公开 UI Menu 绘制：`libliui_ui_menu_measure`/`draw`，label/icon/flags、
-  checked/danger/disabled/separator、hover/focused 行高亮；
-- 公开 UI Tooltip/Toast 绘制：提示气泡与通知卡片测量/绘制、图标/error 色；
-- 公开 UI Dialog 绘制：标题、显式换行 detail、primary/ghost 按钮、阴影与
-  clip；
-- 公开 UI TextArea 绘制：显式换行多行文本、placeholder、状态、固定测量
-  宽度与焦点环；
-- 公开 UI Select 绘制：value/placeholder、hover/focus/disabled、chevron、
-  焦点环与测量；
-- 公开 UI Label 绘制：text role/theme color、左/中/右对齐、显式换行、测量
-  与 clip；
-- 公开 UI Scrollbar 绘制：垂直/水平、value/extent、hover/dragging/
-  disabled、轨道与滑块几何；
-- 公开 UI Progress 绘制：确定值进度、轨道/填充与 disabled；
-- 公开 UI Badge 绘制：neutral/accent/danger tone、20px 高、居中 label、
-  胶囊背景；
-- 公开 UI Radio 绘制：圆形按钮、checked 内点、hover/pressed/focus/disabled
-  与标签；
-- 公开 UI Avatar 绘制：圆形头像、initials label、neutral/accent/danger
-  tone、默认 32px；
-- 公开 UI Banner 绘制：可选 title/message/icon、tone、显式换行与 360px
-  宽卡片；
-- 公开 UI Icon 绘制：name/size/theme color、默认 20px；
-- 公开 UI IconButton 绘制：active/hover/pressed/focus/disabled、图标尺寸
-  与 36px 默认按钮、焦点环；
-- 公开 UI NumberInput 绘制：减/加按钮、格式化数值、单位后缀、边界禁用、
-  hover/focus 与焦点环；
-- 公开 UI Stepper 绘制：已完成/当前/未完成节点、数字/check、连接线与
-  居中标签；
-- 公开 UI ProgressRing 绘制：限定值环形进度、LINE 轨道、ACCENT/FAINT
-  前景、默认 64px/4px；
-- 公开 UI Rating 绘制：star-fill/star、value/maximum、ACCENT/TEXT_DIM/
-  FAINT、hover/focus/disabled 与焦点环；
-- 公开 UI ColorSwatch 绘制：sRGB 填充、selected/hovered/focused/disabled、
-  圆角色块与焦点环；
-- 公开 UI Card 绘制：title/message/footer/icon、显式换行、ELEVATED 内联
-  卡片与测量；
-- 公开 UI Timeline 绘制：time/title/body、active/disabled、连接线/圆点与
-  标签测量；
-- 公开 UI TreeView 绘制：depth 缩进、has-children/expanded chevron、
-  label/detail/icon、selected/disabled、hover/focused 与 40px 行高；
-- 公开 UI RangeSlider 绘制：low/high、min/max、区间高亮、双滑块、
-  hover/focused/disabled 与焦点环；
-- 公开 UI MenuButton 绘制：Button + 尾部 chevron、label/icon、
-  primary/secondary/ghost、hover/pressed/focus/disabled；
-- 公开 UI ColorPalette 绘制：sRGB 色块网格、columns、selected/hovered/
-  focused、宽度/高度测量与焦点环；
-- 公开 UI MenuBar 绘制：条目、selected/open、hovered/focused、disabled、
-  SURFACE 顶栏与焦点环；
-- 公开 UI SplitButton 绘制：主操作区/箭头区独立状态、主按钮 + 分隔线 +
-  chevron、primary/secondary/ghost 与 focus/disabled；
-- 公开 UI StatusBar 绘制：左右可选文本、SURFACE 条、底部分隔线与内容
-  测量；
-- 公开 UI AppBar 绘制：title/subtitle、leading/trailing icon、可设高度、
-  底部边框与内容测量；
-- 公开 UI SearchField 绘制：搜索图标、value/placeholder、清除图标、
-  hover/focused/disabled 与焦点描边；
-- 公开 UI 控件画廊示例：`examples/ui-gallery` 在同一 Wayland 窗口组合
-  AppBar/MenuBar/Breadcrumb/Pagination/SearchField/NumberInput/RangeSlider/
-  ColorPalette/ProgressRing/Rating/Card/Accordion/List/Table/TreeView/
-  Timeline/ScrollArea/按钮/StatusBar；
-- 奇门原生只读切片：`examples/qimen` 可选接入独立 `libqimen`，渲染真实
-  九宫盘面、Document 详情、DocumentTable 四柱和 Splitter；见
-  [`QIMEN-NATIVE-SLICE.md`](docs/QIMEN-NATIVE-SLICE.md)；
-- 公开 UI ScrollArea 绘制：内容回调、viewport 裁切、纵横 scrollbar、
-  偏移钳制与嵌套使用；
-- 公开 UI Image 绘制：公开 core 纹理、默认纹理尺寸、圆角与着色；
-- 公开 UI CalendarGrid 绘制：7 列月网格、公历/农历双行标签、today/selected/
-  disabled、周起始日、336×288 测量；
-- 公开 UI PillarStrip 绘制：1..5 柱（年/月/日/时/刻）、标题与两字竖排，
-  对应四柱/五柱显示；
-- 公开 UI DateTimePicker 绘制：年-月-日 时:分 五段选择器、focus/disabled、
-  372×40 测量；
-- 公开 UI List 绘制：主文本/副文本/图标、selected/disabled、hover/focused、
-  48px 行高、卡片测量与 clip；
-- 公开 UI Table 绘制：表头/列宽/行主文本、hovered/focused/selected 行、
-  32px 表头 + 36px 行高、列内 clip；
-- 公开 UI Breadcrumb 绘制：labels/separator、当前项 accent、hovered 项；
-- 公开 UI Pagination 绘制：前后翻页按钮、当前页/总页文本、边界禁用与
-  hovered/focused 按钮；
-- 公开 UI Accordion 绘制：折叠分组、展开/禁用、chevron、hover/focus、
-  显式换行正文与内容测量；
-- 公开 UI Popover 绘制：title/message/icon、显式换行、固定宽度测量、
-  ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责；
-- 可选 `libliui_ui_calendar`：tyme4cpp 桥接，公历/农历互转、42 格月历数据、
-  独立农历月网格、四柱/五柱（含刻柱）、年上取月/日上取时/时上取刻候选表、
-  日级黄历数据与 420px 黄历卡片、黄历 JSON/中文文本导出、日期范围关键字
-  搜索，以及九宫八卦扩展计算钩子；预设
-  `calendar`/`calendar-static`（需要 tyme）；
-- 可选 `libliui_image`：PNG 解码/编码与预乘 RGBA8 像素访问，独立共享/静态
-  target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
-- 可选 `libliui_net`：基于 libcurl 的同步 HTTP(S) 请求、状态码/响应头/响应体、
-  独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
-- 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
-  输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
-- 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/
-  seek，独立共享/静态 target、C ABI/C++26 封装与 `media.abi_*` 基线；
-- 可选 `libliui_media_audio_decode`：libsndfile 文件解码为交错 float32 PCM，
-  独立共享/静态 target、C ABI/C++26 封装与 `media.audio_decode.abi_*` 基线；
-- 可选 `libliui_media_player`：在 media_core 之上维护队列、当前索引、
-  repeat/off/all/one 与 next/previous/finish 推进，独立共享/静态 target、
-  C ABI/C++26 封装与 `media.player.abi_*` 基线；
-- 可选 `libliui_media_local`：TagLib 扫描本地音频文件并回调 path/URI/
-  title/artist/时长，独立共享/静态 target、C ABI/C++26 封装与
-  `media.local.abi_*` 基线；
-- 可选 `libliui_media_audio_output`：PipeWire 拉取回调式 float32 音频输出、
-  start/stop/state，独立共享/静态 target、C ABI/C++26 封装与
-  `media.audio_output.abi_*` 基线；
-- 可选 `libliui_media_ui`：NowPlaying 卡片（公开 UI Label/Progress/Canvas），
-  独立共享/静态 target、C ABI/C++26 封装与 `media_ui.abi_*` 基线；
-- 可选 `libliui_media_providers`：基于 media_local 的本地 provider
-  查询（title/artist/path ASCII 大小写不敏感过滤），独立共享/静态 target、
-  C ABI/C++26 封装与 `media.providers.abi_*` 基线；
-- 可选 `libliui_media_net`：基于 libliui_net 的远端 provider JSON 查询
-  （`tracks` 数组、URL 编码 `q` 参数、可选 headers、回调轨道），独立
-  共享/静态 target、C ABI/C++26 封装与 `media.net.abi_*` 基线；
-- 可选 `libliui_media_accounts`：内存账号注册表（id/provider/label/token、
-  set/replace/remove/count/get/find、token 擦除），独立共享/静态 target、
-  C ABI/C++26 封装与 `media.accounts.abi_*` 基线；不做 OAuth；
-- 可选 `libliui_media_accounts_keyring`：基于 libsecret 默认集合保存/加载
-  账号，token 作为 keyring secret；独立共享/静态 target、C ABI/C++26 封装
-  与 `media.accounts_keyring.abi_*` 基线；
-- 可选 `libliui_media_oauth`：OAuth 2.0 PKCE S256 verifier/challenge、
-  authorization URL、授权码交换与 refresh token（经 libliui_net）；不做
-  令牌存储；提供 127.0.0.1:0 loopback 回调监听、state 生成/常量时间比较与
-  xdg-open 浏览器启动，以及完整授权码流程编排；token JSON 序列化/反序列化
-  便于写入账号注册表/keyring；token 含 expires_at 与 refresh_due 判断；
-  RFC 8414 authorization server metadata discovery；
-- 可选 `libliui_media_oauth_accounts`：把 OAuth token JSON 绑定到账号注册表
-  的 token 字段，按 id 取回，到期时刷新并写回账号；与 keyring 模块组合
-  可持久化；
-- 可选 `libliui_media_lyrics`：LRC 时间标签/元数据解析、多时间标签展开、
-  offset 语义、按时间查找当前句；
-- 可选 `libliui_media_playlist`：M3U/M3U8 解析与格式化，支持 EXTINF
-  时长/标题、注释跳过、字符串往返与文件加载/保存；
-- playlist/library 均可转换为 `libliui_media_core_track` 数组，直接供
-  `libliui_media_player_set_queue` 使用；
-- 可选 `libliui_media_cover`：经 TagLib 通用 PICTURE 属性提取首张内嵌封面
-  字节/MIME/描述/图片类型；
-- 可选 `libliui_media_library`：内存媒体库按 uri 增改删除/查找，
-  标题/艺术家/专辑/uri 的 ASCII 大小写不敏感搜索；
-- 可选 `libliui_media_metadata`：TagLib 读取标题/艺术家/专辑/流派/年份/
-  音轨号与时长/码率/采样率/声道数；
-- 主任务以 `docs/LONG-TERM-GOALS.md` 为准；公开 UI 交互/无障碍语义、
-  Windows 与真实触控等硬件手动验证列为延后 TODO，详见该文档末尾。
+libliui 的核心是一个 **World**：程序真实存在的世界，包含对象、语义、状态、文本、焦点、输入、动作、事件、时间与授权。
 
-![libliui 阶段 1 Wayland 窗口](docs/images/stage1-wayland-window.png)
+World 有两扇同级的门：
 
-上图是 KWin 虚拟 Wayland 会话中的实际窗口截图；深色面板为 Obsidian 色值，
-浅色面板为 Paper 色值，中文由 HarfBuzz/FreeType/Fontconfig 渲染。
+```text
+                    ┌── Canvas  像：World 如何被看见
+World ──────────────┼── Agency  义：World 如何被理解、操作、进入
+                    └── Time    脉：World 如何连续地变化
+```
 
-**内部 UI 预览（`libliui_ui_internal`，尚未暴露公开 ABI）**
+- **Canvas Core**：图像之门。目标是让任何图像都能被表达、被操作，并且应用可以定义框架没有预想过的 GPU 材质与效果。
+- **Agency Core**：语义与行动之门。人、键盘、屏幕阅读器、Agent、未来的其他心智，都通过这里观察和行动。
+- **Time**：世界的时间轴。状态变化默认连续，Agent 和测试可以暂停、步进、回放。
+- **Grant**：用户授权。开发期由开发者全开；运行期由使用者决定谁能进入这个世界。
 
-![libliui_ui 内部预览](docs/images/stage2-ui-preview.png)
+Canvas 和 Agency 不是上下级。它们共同指向同一个 World：一个是像，一个是义；文字、输入、IME、焦点、无障碍与 Agent 都是这个世界的同级能力。
 
-上图在 KWin 虚拟 Wayland 会话中由内部 UI 栈绘制：两套内置主题、按钮、开关、
-滑块、标签页、分段控件、文本框、文本域、通用图标、spinner 和骨架屏均已
-正常渲染。程序退出码 0；该演示不使用公开 `libliui_ui` API。
+## 法由框架，形由应用
 
-**UI 基础（进行中）**
+libliui 预设的是**法**，不预设**形**。
 
-![1.5x HiDPI UI 预览](docs/images/stage2-ui-hidpi-1.5x.png)
+- **法**：身份、语义、时间、焦点、文本与 IME、输入仲裁、无障碍、连续过渡、质量的按角色分层；
+- **形**：按钮长什么样、菜单如何展开、布局如何、产品如何说话。
 
-已加入原生 UI 基础：
+框架提供法，应用生成形。框架不该规定所有应用都要长成同一种界面；也不该让每个应用重新发明文字编辑、输入法、焦点、无障碍和 GPU 合成。
 
-- `layout::flow`：行/列、自动换行、padding/gap、min/max、grow/shrink、溢出
-  标记、主轴 justify/space-between；布局结果按构造保证不重叠，另有
-  `overlaps`/`find_overlap` 碰撞检测；
-- `layout::grid`：按容器宽度自动决定列数的等宽网格、行高自适应/固定下限，
-  以及交叉轴 start/center/end 对齐；
-- 自适应面板演示：窄窗口（`--width 900`）下两套主题面板从并排自动变为上下
-  两行，窗口高度 680→1262，布局仍不重叠；
-- `layout::snap_to_pixel` 物理像素吸附，测试覆盖 1x/1.25x/1.5x/2x 且吸附后无
-  重叠；
-- `layout::with_min_hit_target` 最小命中目标辅助（默认 28 逻辑像素）；
-  `with_hit_target` 标记交互项后由 `flow`/`grid` 自动强制；
-- 浮层定位 `layout::place_floating`：优先下方/上方翻转、跨轴平移、视口 clamp
-  与超大尺寸收缩；tooltip 和锚点式 popover 使用；
-- 容器宽度分类 `layout::width_class`：compact/medium/expanded 断点，阈值
-  可配置；预览据此选择堆叠或并排布局；
-- 布局调试覆盖层 `Ui::debug_layout`（项/重叠/裁剪/溢出）与 flow/grid
-  黄金布局快照测试；
-- 滚动调试覆盖层 `Ui::debug_scroll`（可见区、当前/目标偏移、滚轮目标）；
-- 1 物理像素 hairline：`Painter::hairline` 按横/竖方向保持单物理像素，
-  菜单分隔线使用；
-- 内容测量基础 `Ui::measure_text` / `measure_wrapped_text` / `measure_button`：
-  文本宽度、行盒、换行尺寸和按钮尺寸；预览按钮宽度已由测量驱动；
-- 按钮、芯片、图标按钮和文本域测量；文本域行高/padding 已使用主题 token；
-- 交互控件测量补齐 toggle、slider、tabs、segmented、text_box，并提供各自
-  默认高度；文本框测量覆盖图标、清空按钮、快捷键与 secret；
-- `layout::flow_measured` / `grid_measured`：把内容测量回调接入行列布局与
-  自适应网格；flow 在 grow/shrink 后按最终主轴尺寸二次测量交叉轴；
-- 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
-  Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；模态焦点
-  关闭后恢复，完全裁剪项不进入焦点链，部分裁剪焦点环按控件 clip 裁剪；
-  slider 支持键盘增减/Home/End；滚动区
-  内焦点项（含嵌套滚动）自动逐层滚入视口；自定义绘制控件可查询
-  `focus-visible`，焦点环样式使用 Theme token；聚焦项消失后焦点自动清理；
-  tabs/segmented 使用单一 Tab 停靠点的 roving focus；base 层支持默认/取消
-  按钮与焦点激活优先；
-- 系统辅助功能：启动时读取 XDG portal 的 `reduced-motion`/`contrast`，
-  并通过 `AppearanceWatcher` 订阅 SettingChanged 运行时热切换；映射到
-  `Theme::motion=0` 或高对比度主题；内部预览已应用；
-- 本地化基础：`i18n::Locale` 环境 locale 选择/BCP 47 归一与子标签回退，
-  `i18n::Catalog` 载入 `[locale]` 消息目录，ICU MessageFormat 处理复数/
-  文本/数字/日期，`format_number`/`format_date` 提供直接格式化；catalog
-  可接入 `Ui::translate`；
-- 多行文本块 `Ui::label_block`：按矩形宽高/最大行数限制可见行，末行溢出
-  显示省略号，并返回可见行数与截断标志；
-- popover 可启用焦点陷阱：`set_popover(..., focus_trap=true)` 后浮层内控件
-  进入键盘焦点链，Tab 循环、Enter/Space 激活，关闭时恢复原焦点；
-- 菜单、popover、模态关闭后均恢复打开前焦点与焦点可见性；
-- 菜单支持递归子菜单：`MenuItem::children` 与多层焦点/滚动状态，Right/Enter
-  打开子菜单、Left 返回父项，子菜单内独立导航与 typeahead，指针点击父子
-  菜单项；
-- 内部无障碍语义：可选的逐帧语义节点（按钮、标签、输入、开关、滑块、
-  chip、link、tabs 与菜单项的角色、名称、值、焦点与状态），dialog/menu/
-  tab list/segmented/scroll 带父子层级；内部 AT-SPI 桥接基础
-  （`libliui_ui_atspi`，预览用 `--atspi` 启用）已可注册、发布语义树及
-  焦点/状态/子节点变化事件，并提供 Component 的矩形、坐标、命中与图层
-  查询、PropertyChange（accessible-name/role/parent/value）与 Action 接口
-  （DoAction 转为 Ui 激活请求）；滑块节点声明 Value 接口，CurrentValue
-  写入经 value_fd 队列到 `Ui::request_value`；Description/HelpText 属性与
-  accessible-description/help-text 事件已接入，按钮 tip 可作为描述、文本框
-  shortcut 可作为帮助文本；Text 查询、光标/选区修改队列与
-  ScrollSubstringTo/ToPoint 滚动队列均已接入；应用还导出 Cache 接口（GetItems、
-  AddAccessible/RemoveAccessible、Ready，状态为两个 uint32 位掩码字），
-  libatspi 客户端可枚举并遍历树；Text 字符/范围/点几何使用实际排版矩形；
-  GetBoundedRanges 使用相同几何；隐藏/截断和 IME preedit 几何均已映射到
-  真实排版；Orca 51.2 真实进程已验证 active window 识别与 flat-review
-  SayAll 读取；
-- 输入状态：Ui 从帧时间与位置派生左键双击；文本框双击选词路径随之可用；
-- 多击状态：`Interaction.click_count` 1–4，文本框三击全选/选行、四击及以上
-  选择逻辑段落；
-- 公开指针事件追加 `click_count`/`double_click`，左键连续点击按时间/距离
-  推导，最多 4 击；
-- 拖拽阈值：按下后最大位移超过 6 逻辑像素产生 `dragged`，释放不再合成点击；
-- UI 触控映射：`ui::TouchPointer` 将单指触摸映射为左键按下/拖动/释放，
-  触摸取消不合成点击；第二指中止指针按压并进入双指滚动，全部抬起后恢复
-  指针；预览已接入；
-- UI 输入适配器：`ui::PointerInput` 与 `ui::TabletPointer` 把指针/数位板
-  事件转换为 FrameInput；取消 release 不点击，数位板压力进入
-  `FrameInput.pressure`；预览已接入鼠标和数位板回调；
-- 数位板：绑定 `tablet-v2`，tool 按 frame 缓冲、pad/group/ring/strip/dial
-  按各自 frame 缓冲；公开 C/C++ 回调携带 tool 压力和 pad 按钮/mode/
-  ring/strip/dial 值；UI 笔输入映射已接入；
-- 拖放接收：窗口注册 drag 回调后接受 `text/uri-list` 或文本类型，公开
-  C/C++ 回调提供 enter/motion/leave/drop、坐标、serial、MIME 与原始
-  payload；
-- 拖放源：窗口 `start_drag` 使用当前指针按压 serial，公开 C/C++ 回调
-  报告 drop_performed/finished/cancelled；
-- 公开 UI 主题：light/dark、high_contrast、颜色与度量 token 的 C ABI 及
-  C++26 `Theme` 封装；追加 wood/fire/earth/metal/water 五行文字色 token；
-  `libliui_ui_public_demo` 在 Wayland 中展示主题/本地化；
-- 公开 UI 布局：`flow`/`grid` 纯几何布局、宽度分类、浮层定位、像素吸附和
-  重叠判定；C ABI/C++26 封装不依赖 GPU 或字体测量；
-- 指针约束：绑定 `pointer-constraints-v1`/`relative-pointer-v1`，公开
-  lock/confine 与状态回调、`RELATIVE_MOVE` 指针事件；真实 lock/confine
-  端到端仍待有 pointer capability 的会话；
-- 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
-- 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
-  鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；
-  线程局部单条 grapheme 缓存（小文本精确比较，大文本 128 位指纹 + 边界
-  数量上限）；bidi 级别/run 分析使用系统 FriBidi（UAX #9）；
-  显示 Shaper 按 bidi level 分段并视觉排序；文本框光标/点击命中/选区按
-  bidi run 映射，run 边界按前后字符亲和定位，跨方向选区按视觉区间高亮；
-  方向键在视觉 grapheme 序列上移动并携带亲和（Shift 可扩展选区），多行
-  在视觉行边沿跨到相邻行视觉对边；复杂 shaping cluster 内的光标优先使用
-  字体 ligature caret 数据，缺失或数量不符时按字形跨度比例插值；
-- KWin 虚拟输出真实 `scale=1.5` 验证：compositor 发送
-  `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
-  1800×1200，字体/图标清晰且无重叠。
+现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开默认控件，是迁移期的参考套件与兼容层，不是 libliui 的身份中心。新的框架投资集中在两个内核：
 
-详见 [`docs/UI-FOUNDATION.md`](docs/UI-FOUNDATION.md)。
+- **Agency Core**：让 Agent 与无障碍使用同一个原生 World；
+- **Canvas Core**：把可扩展的绘图能力做到真正完备。
 
-![窄窗口自适应预览](docs/images/stage2-ui-adaptive-narrow.png)
+Notepad、奇门、控件预览都是消费者与验证程序，不是设计起点。
 
-构建与测试：
+## Agent 友好就是无障碍
+
+Agent 与无障碍共享同一组基本条件：稳定身份、语义状态、可观察性、可执行性、文本与焦点、时间、授权。它们的区别只是 Profile：
+
+- **AT Profile**：标准 role / state / action / event，供屏幕阅读器和系统无障碍使用；
+- **Agent Profile**：完整观察、原始输入、应用命令、帧读取、时间步进、暂停与回放。
+
+两者共用同一个 World。屏幕、离屏、系统无障碍、Agent 都是这个世界的投影；系统 AT-SPI/UI Automation 是兼容投影，不是第二个真源。Agent 不依赖截图猜坐标，也不依赖操作系统无障碍树。
+
+无头模式是“没有屏幕的世界”；离屏模式是“没有窗口的世界”；无障碍模式是“不依赖视觉的世界”。它们的原始用途是让一个 Agent 能够完整地观察和操作程序。
+
+开发期由开发者授权，运行期由使用者授权。授权是礼，是把世界交给另一个心智的动作，不是层层隐私审查；对需要它的人，Agent 的眼睛和手是义肢，不是摄像头。
+
+协议草案与边界见 **[Agency Protocol](docs/AGENCY-PROTOCOL.md)**，总纲见 **[Principles](docs/PRINCIPLES.md)**。
+
+## Canvas 要真正完备
+
+Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正闭包的对象模型：
+
+- Canvas：目标、坐标、DPI、颜色空间与状态栈；
+- Path：路径、填充、描边、裁剪与命中；
+- Paint：纯色、渐变、图片、混合与滤波；
+- Layer：离屏、分组透明度、遮罩与合成；
+- Image：图像、采样、色彩空间与资源；
+- Text：shaping、布局与字形；
+- Material：应用自定义的 GPU 材质、着色器与绘制管线。
+
+“完备”意味着：在目标范围内，任何图像都能由同一组基本对象组合出来；应用能扩展出框架没有预想的材质与效果；一个只读过公开规范、示例与测试的 Agent，能写出复杂绘图程序而不需要知道隐藏约定。
+
+没有 Material 这条扩展路径，Canvas 仍然只是一个传统 2D 库，不能发挥 Vulkan 的意义。契约见 **[Canvas Contract](docs/CANVAS-CONTRACT.md)**。
+
+## 当前状态
+
+libliui 正处于方向确认后的迁移期，而不是 1.0 完成态。
+
+- 现有代码仍以 `libliui_core` / `libliui_ui` 两层为主，包含大量公开默认控件；它们是迁移期实现和兼容基线。
+- 新的总纲、Agency Protocol 与 Canvas Contract 已作为 v0 文档建立；新内核尚未完成。
+- 后续实施顺序：规范冻结 → Agency Core（World / 协议 / 无头） → Canvas Core（状态 / Path / Paint / Layer） → Material 扩展与一致性验证。
+- 新公开 ABI 尚未冻结；旧 ABI 与旧实现细节记在实现现状文档，避免在 README 中冒充“设计”。
+
+现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
+
+## 构建当前代码
+
+当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3。
 
 ```sh
 cmake --preset dev
-cmake --build --preset dev
+cmake --build --preset dev -j 4
 ctest --preset dev
 ```
 
-可选静态核心（系统依赖仍动态链接；默认关闭）：
+运行现有参考程序：
 
 ```sh
-cmake --preset static
-cmake --build --preset static
-ctest --preset static
+./build/libliui_notepad_demo
+./build/libliui_ui_preview_demo
 ```
 
-可选 PNG 图片模块（默认关闭；`image-static` 同时检验共享/静态归档）：
+更多可选模块、静态构建、ASan、Wayland 集成和离屏图形回归见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md) 与 [Testing](docs/TESTING.md)。
 
-```sh
-cmake --preset image
-cmake --build --preset image
-ctest --preset image
+## 阅读路径
 
-cmake --preset image-static
-cmake --build --preset image-static
-ctest --preset image-static
-```
+| 你想了解 | 先读 |
+|---|---|
+| 为什么做 libliui，“离为火”是什么 | [Principles](docs/PRINCIPLES.md) |
+| Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
+| 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |
+| 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
+| 迁移期旧架构 | [Architecture](docs/ARCHITECTURE.md) |
+| 平台、ABI、API 风格 | [Platforms](docs/PLATFORMS.md)、[ABI Policy](docs/ABI-POLICY.md)、[API Style](docs/API-STYLE.md) |
+| 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
+| 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |
+| 来源、版权与 Lyren 关系 | [Provenance](docs/PROVENANCE.md) |
 
-可选同步 HTTP 网络模块（默认关闭；`net-static` 同时检验共享/静态归档）：
+## 明确不做
 
-```sh
-cmake --preset net
-cmake --build --preset net
-ctest --preset net
+- 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 等外部 UI/窗口框架；
+- 不把现代 GUI 界面的视觉规范写进框架核心；
+- 不支持 X11，不提供 OpenGL/旧事件循环/旧 CPU 回退；
+- 不把播放器或某个应用的专属界面写进 GUI 核心；
+- 不把 libliui 做成某一个大模型的封闭前端。协议必须对任何有行动能力的心智开放。
 
-cmake --preset net-static
-cmake --build --preset net-static
-ctest --preset net-static
-```
+## 来源与许可
 
-可选 SVG 图标模块（默认关闭；`icons-static` 同时检验共享/静态归档）：
-
-```sh
-cmake --preset icons
-cmake --build --preset icons
-ctest --preset icons
-
-cmake --preset icons-static
-cmake --build --preset icons-static
-ctest --preset icons-static
-```
-
-可选传统历法 UI 模块（默认关闭；需要可用的 tyme CMake 包，`tyme4cpp`
-本机构建时需启用 PIC 以链接共享模块；`calendar-static` 同时检验共享/静态
-归档）：
-
-```sh
-CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar
-cmake --build --preset calendar
-ctest --preset calendar
-
-CMAKE_PREFIX_PATH=/path/to/tyme-install cmake --preset calendar-static
-cmake --build --preset calendar-static
-ctest --preset calendar-static
-```
-
-可选媒体模块（默认关闭；包含 media core、libsndfile 音频解码、media player、
-TagLib 本地扫描、PipeWire 音频输出、media UI、本地 provider、远端 JSON
-provider 搜索、内存账号注册表、libsecret keyring 与 OAuth 2.0 PKCE，
-`media-static` 同时检验共享/静态归档）：
-
-```sh
-cmake --preset media
-cmake --build --preset media
-ctest --preset media
-
-cmake --preset media-static
-cmake --build --preset media-static
-ctest --preset media-static
-```
-
-ASan + UBSan 回归（核心/公开 UI 与全部可选媒体模块）：
-
-```sh
-cmake --preset asan
-cmake --build --preset asan
-ctest --preset asan
-
-cmake --preset media-asan
-cmake --build --preset media-asan
-ctest --preset media-asan
-```
-
-运行时缩放集成测试（KWin 虚拟输出 + 外部 `kscreen-doctor`，不注册进 CTest）：
-
-```sh
-tests/integration/runtime_scale.sh build 1.5
-```
-
-自动回归（10 个核心/可选/静态预设 + 文档链接）：
-
-```sh
-bash scripts/ci.sh
-```
-
-安装到临时前缀并构建外部 C/C++ 消费者：
-
-```sh
-bash scripts/install_smoke.sh
-```
-
-当前 CI 范围与限制见 [`docs/CI.md`](docs/CI.md)。
-
-多输出 DPI 测试（两个 KWin 虚拟输出，1.0x → 1.5x，脚本移动跨输出窗口）：
-
-```sh
-tests/integration/multi_output_dpi.sh build
-```
-
-图形回归测试（离屏 Vulkan 固定 UI 场景 + 分块签名基线；`ui.graphics` 无
-Wayland 时在 CTest 中跳过）：
-
-```sh
-tests/integration/graphic_regression.sh build
-# 有意改变渲染/场景时更新基线：
-tests/integration/graphic_regression.sh build --update
-```
-
-安装后可链接 `libliui::core_static`；也可以用
-`pkg-config --cflags --libs libliui_core_static`。静态归档只包含项目自身
-代码，不包含 glibc/libsystemd/Vulkan loader 等系统库；C 调用方需要注意
-C++ 运行时和链接器语言。完整边界、许可证判断和消费方式见
-[`docs/STATIC-LINKING.md`](docs/STATIC-LINKING.md)。
-
-在现有 Wayland 会话中运行公开 API 演示：
-
-```sh
-./build/libliui_wayland_text_public_demo --quit-after-ms 5000
-./build/libliui_wayland_text_cpp_demo --quit-after-ms 5000
-./build/libliui_ui_public_demo --quit-after-ms 5000  # 公开 UI 主题/本地化 demo
-./build-calendar/libliui_ui_calendar_demo --quit-after-ms 5000  # 黄历/四柱 demo（需 calendar 构建）
-./build/libliui_ui_preview_demo --quit-after-ms 5000  # 内部 UI 栈预览
-./build/libliui_ui_preview_demo --atspi --quit-after-ms 5000  # 同时注册 AT-SPI 语义树
-```
-
-`--atspi` 通过 session bus 启动 accessibility bus 并向 AT-SPI registry 注册；
-没有可用 accessibility bus 时打印 `atspi unavailable` 并继续运行。当前只
-发布可查询语义树、Component 信息、焦点/状态/子节点/属性变化事件和 Action
-接口，以及滑块节点的 Value 接口（CurrentValue 写入队列到下帧）；Text 接口
-提供只读查询、光标/选区修改与 ScrollSubstringTo/ToPoint 滚动队列；另导出
-Cache GetItems/增量信号，供 libatspi 屏幕阅读器客户端批量同步树。
-
-当前唯一验收环境是 Arch Linux rolling + Clang 23+ + C++26 + libstdc++ +
-x86-64-v3 + libsystemd 262+。`dev` preset 已固定使用 Clang/Clang++ 与 Ninja；
-CMake 会拒绝非 Linux、非 Clang、非 x86-64-v3、非 C++26/libstdc++ 或不满足
-systemd 版本的配置。
-
-## 边界
-
-明确不做：
-
-- 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 等 UI 或窗口框架；
-- 不支持 X11，不提供 X11/XWayland 后端；
-- 不提供 OpenGL、D3D 渲染回退；
-- 不支持低于 x86-64-v3 的 CPU，也不支持非滚动 Linux 发行版；
-- 不支持 Windows 11 26H2 以下版本，也不以 MSVC 编译器为基线；
-- 不把播放器或某个应用的专属界面写进 GUI 核心。
-
-`libliui` 不是 Lyren 的官方分支，也不代表 Lyren 原作者对本项目背书。两者的
-来源关系、继承的架构决定和许可义务见
-[`docs/PROVENANCE.md`](docs/PROVENANCE.md) 与 [`NOTICE.md`](NOTICE.md)。
-目前已提取的 Lyren 源码来自提交
-`f1760fbb8da774f95e0cb39ff081160d7a2abad6`，MIT 许可和 huxint 版权已随源码
-保留；不是原作者背书。
-
-## 文档
-
-- [文档索引](docs/README.md)
-- [决策记录](docs/DECISIONS.md)
-- [来源与原作者决定](docs/PROVENANCE.md)
-- [架构](docs/ARCHITECTURE.md)
-- [平台基线](docs/PLATFORMS.md)
-- [ABI 策略](docs/ABI-POLICY.md)
-- [公开 UI 交互/无障碍边界](docs/PUBLIC-UI-CONTRACT.md)
-- [API 风格](docs/API-STYLE.md)
-- [模块](docs/MODULES.md)
-- [主题](docs/THEMING.md)
-- [测试](docs/TESTING.md)
-- [持续集成](docs/CI.md)
-- [性能基线](docs/PERFORMANCE.md)
-- [路线图](docs/ROADMAP.md)
-- [待补充与实现清单](docs/OPEN-QUESTIONS.md)
-- [开发方式：事件驱动、需求型](docs/DEVELOPMENT.md)
-- [原生 UI 基础：HiDPI、布局与碰撞检测](docs/UI-FOUNDATION.md)
-- [传统历法：农历、四柱/刻柱与先天规则](docs/TRADITIONAL-CALENDAR.md)
-- [输入、焦点与覆盖层状态表](docs/INPUT-STATE.md)
-
-## 与现有项目的关系
-
-- **Lyren**：原始架构来源和可选媒体模块来源；媒体、播放器、网络等模块可作为
-  可选组件保留。见 `docs/PROVENANCE.md`。
-- **libqimen / tyme**：独立的领域库，不依赖 `libliui`；可选
-  `libliui_ui_calendar` 模块通过 tyme4cpp 的公共 CMake 包组合其历法数据，
-  未来奇门原生 App 继续在应用层组合其余领域能力。
-- **yinpanqimen-qt**：现有 Qt 实现保留为参照，不因本库的设计而改动。
-
-## 当前阶段
-
-阶段 0（设计与归属）已完成；阶段 1（库层骨架）进行中。本轮已完成 CMake/
-ABI 基础、sd-event 事件循环、headless 后端及测试。下一步接入原生 Wayland
-窗口与 Vulkan 渲染，再补文本、Canvas 和最小示例。
+libliui 不是 Lyren 的官方分支，也不代表 Lyren 原作者背书。架构来源、继承内容、许可证与固定提交见 [Provenance](docs/PROVENANCE.md) 和 [NOTICE.md](NOTICE.md)。本项目使用 MIT 许可证，见 [LICENSE](LICENSE)。

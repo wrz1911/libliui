@@ -37,6 +37,10 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | A-21 | 开发方式采用事件驱动、需求型：保留可扩展基础能力，依据真实 issue/PR 和奇门 App 的使用缺口增量扩展；功能进入核心前必须通用化 | 用户 |
 | A-22 | 在公开 UI API 变复杂之前，先把原生 GUI 基础做稳：HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局、控件不挤在一起；并补尺寸约束、溢出、最小命中目标、焦点/输入一致性等基础。基础稳定且真实需求明确后再冻结公开 UI ABI | 用户（2026-12-16） |
 | A-23 | 静态链接作为可选构建能力：适合的项目核心代码可提供静态归档；系统依赖和许可证/运行时不合适的模块保持动态或独立构建；不承诺完全静态可执行文件，但核心静态支持不能缺失 | 用户（2026-12-16） |
+| A-24 | 方向重构：libliui 定位为 Vulkan 原生图像与交互框架，不是 Qt/GTK 式预设控件库；World 为本体，Canvas（像）与 Agency（义）为同级两扇门；现有默认控件降为迁移期参考套件；后续工程重点是 Canvas 可扩展绘图能力 | 用户（2026-12-17） |
+| A-25 | Agent 友好与无障碍统一为 Agency：同一 World、AT/Agent 两种 Profile；协议原生、不依赖系统无障碍；系统 AT 是可选兼容投影；开发期完全开放，运行期以用户授权为准 | 用户（2026-12-17） |
+| A-26 | Canvas 完备性以三个闭包定义：表达闭包、扩展闭包、Agent 可学习闭包；新对象模型为 Canvas/Path/Paint/Layer/Image/Text/Material；Material/自定义 GPU 管线为正式目标；旧函数保留兼容包装 | 用户（2026-12-17） |
+| A-27 | README 只承担项目入口、身份与阅读地图；技术指标、实现盘点与测试命令迁入文档目录 | 用户（2026-12-17） |
 
 ## 2. Agent 决定（用户已授权）
 
@@ -355,6 +359,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-312 | Notepad 格式→阴影：可拖动浮层面板；字号、超采样、文本阴影开关、预览；内部 Ui::text_area 支持可切换 TextStyle 阴影 | 让字体渲染设置集中并可实时预览阴影；无公开 ABI；B-311 |
 | B-313 | 文本阴影性能：阴影 mask 独立于正文 text_oversample，按目标分辨率栅格/模糊且去掉阴影亚像素相位；面板字号整数吸附 | 4× 正文阴影按高分辨率 CPU 模糊并随每次字号变化重建，4× 面积×半径使主线程卡顿；阴影是低频效果，目标分辨率足够；B-312、B-311 |
 | B-314 | 默认外观过渡：Ui::appearance / appearance_color，pace::steady 175ms + ease::standard，遵循 theme.motion，首次直取目标、重定向续接；阴影开关渐变 alpha/blur/offset | 让渲染状态变化默认自然；不改变控件 ABI；B-312、B-313 |
+| B-315 | 新方向 Phase 0：重写 README 并把原技术指标迁入 docs/IMPLEMENTATION-STATUS.md；新增 PRINCIPLES / AGENCY-PROTOCOL / CANVAS-CONTRACT v0；docs/README 重排；ARCHITECTURE 标为迁移期 | 先冻结总纲、Agent/无障碍共同协议与 Canvas 模型，再进入内核实现；A-24～A-27 |
 
 ## 3. 继承自 Lyren
 

@@ -4,12 +4,18 @@
 
 - GitHub 远端为 `wrz1911/libliui`（`origin`，分支 `main`）。用户授权
   **每轮完成后直接提交并推送**，无需再询问；提交前仍必须构建、测试、更新相关
-  文档并保证不是半成品。剩余基础 UI 长期目标见
-  `docs/LONG-TERM-GOALS.md`，按其中的建议顺序推进；公开 `libliui_ui` 初始
-  边界已建立并冻结本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集，其余 UI API 仍按
-  基础项推进。
-- `libliui`（离为火）是独立通用 GUI 库，两个公共层：
-  `libliui_core` / `libliui_ui`，依赖只能从 UI 指向 core。
+  文档并保证不是半成品。
+- **2026-12-17 新总纲（用户确认）**：`libliui`（离为火）定位为 Vulkan 原生
+  图像与交互框架，不是 Qt/GTK 式预设控件库。World 为本体，Canvas（像）与
+  Agency（义，Agent+无障碍同一协议）为两扇同级门，Time 为脉，用户授权为礼。
+  权威文档：`README.md`、`docs/PRINCIPLES.md`、`docs/AGENCY-PROTOCOL.md`、
+  `docs/CANVAS-CONTRACT.md`。当前旧 `libliui_core`/`libliui_ui` 与默认控件是
+  迁移期实现/参考套件；新内核为 Agency Core 与 Canvas Core。先写规范，再实现；
+  不先写 Notepad 特例。旧控件子集和长期目标见 `docs/IMPLEMENTATION-STATUS.md`
+  与 `docs/LONG-TERM-GOALS.md`，不再作为开发主轴。
+- `libliui`（离为火）是独立通用 GUI 库；现有实现以 `libliui_core` /
+  `libliui_ui` 两层存在，依赖只能从 UI 指向 core（迁移期结构，新的方向以
+  `PRINCIPLES.md` 为准）。
 - 当前只做 Linux；Linux 完成后才处理 Windows。Windows 仅定义最低支持：
   Windows 11 26H2、Windows SDK 26H2、Clang + libstdc++。
 - Linux：仅滚动发行版，当前验收基线 Arch Linux rolling；Wayland only，无 X11；
@@ -2577,3 +2583,17 @@ ctest --preset calendar
 
 CMake 会拒绝非 Linux、非 x86-64-v3、非 Clang 23+、非 C++26 或非 libstdc++ 的
 配置。
+
+## 2026-12-17 新总纲与 README 迁移
+
+- 用户确认新方向：不预设控件；Canvas 可扩展绘图最大化；Agent 友好与无障碍
+  共用 World；系统 AT 只是投影；开发期全开，运行期只以用户授权为门。
+- README 重写为入口：`README.md` 只保留身份、哲学、架构、状态与阅读地图；
+  原 500+ 行技术指标/实现盘点迁入 `docs/IMPLEMENTATION-STATUS.md`，构建、可选
+  模块和测试命令随之归档。
+- 新增 `docs/PRINCIPLES.md`（总纲）、`docs/AGENCY-PROTOCOL.md`（Agency
+  Protocol v0，JSON-RPC over UDS/stdio，World/Node/Command/Profile/Time/
+  Grant）、`docs/CANVAS-CONTRACT.md`（Canvas Core v0，Path/Paint/Layer/
+  Image/Text/Material，完备用三个闭包定义）。
+- `docs/README.md` 重排阅读顺序；`docs/ARCHITECTURE.md` 明确标为迁移期旧结构。
+  下一步按规范实现 Agency Core 与 Canvas Core，不先做 Notepad 特例。

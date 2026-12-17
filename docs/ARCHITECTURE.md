@@ -1,7 +1,12 @@
-# libliui 架构
+# libliui 架构（迁移期快照）
 
-> 状态：设计基线。库层基础已开始实现，当前实现范围见仓库根目录
-> [`README.md`](../README.md)。
+> **迁移期说明（2026-12-17）**：本文描述现有 `libliui_core` / `libliui_ui`
+> 代码结构，供迁移审计使用，不是新总纲的最终架构。新方向以
+> [PRINCIPLES.md](PRINCIPLES.md) 的“一个 World，两扇门”为准，新的两个内核
+> 为 Canvas Core 与 Agency Core；现有默认控件是迁移期参考套件。
+>
+> 当前实现范围、构建和测试命令见
+> [IMPLEMENTATION-STATUS.md](IMPLEMENTATION-STATUS.md)。
 
 `libliui` 只有两个公共层：**库层 `libliui_core`** 和 **UI 层 `libliui_ui`**。
 其余内容都是模块，不是第三层。

@@ -1,0 +1,334 @@
+# libliui Agency Protocol（LAP）v0
+
+> 状态：**设计草案 0.1**。不是已实现的 ABI。实现与测试之前，先冻结协议语义。
+> 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
+> 同一个 **World**，而不是写两套接口。
+
+## 1. 目标
+
+LAP 让一个程序从第一天就暴露自己的 **World**：
+
+- 一个心智可以观察程序的所有输出；
+- 一个心智可以施加程序的所有输入；
+- 这种能力不依赖屏幕、窗口焦点或操作系统无障碍 API；
+- 同一个 World 同时生成屏幕图像、HTML/AT 语义、离屏帧和 Agent 视图；
+- 开发期由开发者全开；运行期由使用者授权。
+
+“完整控制”的边界是：
+
+> 人类通过程序界面能观察和操作的全部对象、状态、动作与输入，以及应用显式
+> 声明的命令；不包括任意进程内存、系统 API 或越权窗口。
+
+无头、离屏、无障碍、Agent 操控不是四种模式，而是同一个 World 的投影。
+
+## 2. 术语
+
+| 术语 | 含义 |
+|---|---|
+| World | 应用的语义现实：节点、状态、命令、事件、时间与授权 |
+| Node | World 中稳定身份的语义对象：角色、名称、值、状态、边界、动作、子节点 |
+| Command | 应用自己的动词，例如 `save`、`open`、`set_theme` |
+| Profile | 同一个 World 的访问侧面：`at`、`agent` |
+| Session | 一个客户端连接及其授权上下文 |
+| Grant | 使用者或开发者给 Session 的进入许可 |
+| Projection | World 的表现：屏幕、离屏图像、AT 语义树、Agent 协议 |
+
+Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏幕、AT 和 Agent
+视图中必须是同一个 ID。是否跨进程重启稳定由应用决定，但协议推荐持久化
+稳定 ID。
+
+## 3. 传输与消息
+
+传输：**JSON-RPC 2.0**，以 UTF-8 JSON 每行一条消息，经 Unix domain socket
+或 stdio 传输。
+
+- 有窗口的运行期：Unix domain socket；
+- 无头、嵌入测试、Agent 拉起的开发实例：stdio；
+- 默认仅本地；跨机器/云端传输是部署层选择，不属于协议核心。
+
+每个请求带 `id`，事件作为没有 `id` 的 JSON-RPC notification 发送。
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"observe.snapshot","params":{}}
+```
+
+## 4. Session 与授权
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{
+  "protocol":"libliui-agency/0.1",
+  "profile":"agent",
+  "client":{"name":"example-agent","version":"0.1"}
+}}
+```
+
+响应：
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{
+  "protocol":"libliui-agency/0.1",
+  "session":"s-17",
+  "mode":"live",
+  "profile":"agent",
+  "capabilities":["observe","act","input","command","time","render"],
+  "app":{"name":"notepad","version":"0.1"}
+}}
+```
+
+- 开发实例：开发者拥有此世界，可以直接建立完整 Session。
+- 运行实例：由使用者授权后建立 Session；授权是 Session 建立时的行为，
+  不是每个动作前的审批弹窗。
+- 授权不通过协议内的“隐私问卷”完成，而由宿主（应用、操作系统或用户显式
+  开关）决定。协议只携带结果：`capabilities`。
+- Agent 与 AT 的授权彼此独立；它们共享 World，不共享信任。
+
+## 5. World 模型
+
+### 5.1 节点
+
+```json
+{
+  "id":"editor",
+  "parent":"notepad-window",
+  "role":"text_area",
+  "name":"编辑器",
+  "description":"文档正文",
+  "value":"hello\n世界",
+  "bounds":[12, 34, 840, 620],
+  "state":{"focused":true,"disabled":false,"checked":false,"selected":false},
+  "actions":["focus","set_text","set_text_selection","scroll"],
+  "text":{"caret":3,"anchor":0,"editable":true},
+  "children":[],
+  "extensions":{}
+}
+```
+
+- `role`、`name`、`description`、`value` 是语义真源；`bounds` 是投影信息，
+  可用于视觉操作与 AT Component。
+- `actions` 是此节点显式支持的动作，不从角色猜测；
+- `extensions` 保留应用私有数据，AT/Agent 可以忽略；
+- 文本节点支持 `caret`、`anchor`、`editable`；文本内容与视觉样式来自同一份
+  状态。
+
+### 5.2 命令
+
+`describe` 返回的命令描述的一部分：
+
+```json
+{
+  "name":"save",
+  "description":"保存当前文档",
+  "arguments":{
+    "path":{"type":"string","optional":true}
+  },
+  "example":{"path":"notes.txt"}
+}
+```
+
+命令是应用语言的动词，不是 UI 自动化脚本。人类点击按钮、键盘触发、Agent
+调用 `command`，最终都必须走同一个应用动作，而不是三份实现。
+
+### 5.3 快照
+
+```json
+{
+  "seq":42,
+  "time":1280.5,
+  "mode":"live",
+  "window":"notepad-window",
+  "focus":"editor",
+  "nodes":[
+    {"id":"notepad-window","role":"window","name":"Notepad","children":["editor"]},
+    {"id":"editor","parent":"notepad-window","role":"text_area","name":"编辑器"}
+  ],
+  "commands":[
+    {"name":"save","description":"保存当前文档"}
+  ]
+}
+```
+
+- `seq` 单调递增；快照在任何 `seq` 上都是原子的；
+- `time` 是 World 使用的单调虚拟/实时毫秒数；
+- 节点树根由 `window` 指向；无头实例仍然有根节点，只是没有显示器投影。
+
+## 6. 方法
+
+### `describe`
+
+返回协议版本、Profile、节点角色、命令清单、参数 schema、方法清单和示例。
+它不是“给人类看的自述”，而是给 Agent 做接口检查的 manifest。
+
+开发者对 Agent 说“帮我看一下这个程序的接口调用是不是很简单”时，Agent 的
+第一步就是读 `describe`，然后用 `observe` + `act` 做一个最小操作，再判断
+动作是否正交、是否需要坐标或隐式约定。
+
+### `observe.snapshot`
+
+参数：
+
+```json
+{"include":["nodes","commands","focus"]}
+```
+
+返回一个 World 快照。`include` 可省略；省略时返回完整 World。图像不混在
+快照里，使用 `render.snapshot` 单独请求，避免每次状态读取都携带像素。
+
+### `observe.subscribe`
+
+订阅事件。响应先确认订阅，之后服务器用 notification 发送：
+
+```json
+{"jsonrpc":"2.0","method":"observe.event","params":{
+  "seq":43,
+  "time":1291.0,
+  "type":"node.changed",
+  "target":"editor",
+  "changes":{"value":"hello\n世界!"}
+}}
+```
+
+v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.changed`、
+`text.changed`、`command.finished`、`time.changed`。事件和快照使用同一个
+`seq`，客户端可以先快照后订阅，并忽略 `seq` 不大于快照的事件。
+
+### `act`
+
+语义动作，不依赖鼠标坐标：
+
+```json
+{"jsonrpc":"2.0","id":9,"method":"act","params":{
+  "node":"editor","action":"set_text_selection","args":{"caret":0,"anchor":5}
+}}
+```
+
+动作由 Node 的 `actions` 声明。v0 约定集合：
+
+- `focus`
+- `invoke`
+- `set_value`
+- `set_text`
+- `set_text_selection`
+- `scroll`
+- `set_checked`
+
+动作全部进入应用的同一套状态机、撤销栈、焦点和无障碍路径；不能有“Agent
+专用旁路”。动作结果包含应用后的新 `seq`；失败返回 JSON-RPC 错误或应用级
+`action_failed`。
+
+### `input.inject`
+
+原生输入注入，走与真实输入相同的仲裁与事件路径：
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"input.inject","params":{
+  "event":{"type":"pointer","phase":"press","x":248,"y":112,"button":"left"}
+}}
+```
+
+v0 类型：`pointer`、`key`、`text`、`ime`、`touch`、`wheel`。原始输入与语义
+`act` 的差别只是粒度，不是两套世界。需要精确模拟用户或测试输入仲裁时使用
+`input.inject`；需要稳定控制对象时使用 `act` 和 `command`。
+
+### `command`
+
+应用动作：
+
+```json
+{"jsonrpc":"2.0","id":11,"method":"command","params":{
+  "name":"save","args":{"path":"notes.txt"}
+}}
+```
+
+### `time.control`
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"time.control","params":{
+  "action":"pause"
+}}
+```
+
+动作：`pause`、`resume`、`step`、`set_rate`、`replay`（v0 至少支持前三个）。
+`step` 参数为 `{"ms":16}` 或 `{"frames":1}`。暂停时所有计时器、动画、过渡、
+延迟事件与输入播放都使用 World 的虚拟时钟；`render.snapshot` 观察当前帧。
+无头实例默认从暂停状态开始；运行实例默认随事件循环运行。
+
+### `render.snapshot`
+
+```json
+{"jsonrpc":"2.0","id":13,"method":"render.snapshot","params":{
+  "target":"window",
+  "format":"png"
+}}
+```
+
+返回帧尺寸、编码和图像数据引用。v0 允许本地 `base64` PNG 作为最小实现；
+大图或连续帧应改用可配置的本地 artifact/blob 通道。无头实例只有在应用提供
+离屏渲染器时才支持此方法。
+
+### `session.close`
+
+关闭 Session。应用应撤销该 Session 的授权、清除其订阅，不改变其他 Session
+或 World 本身。
+
+## 7. 两个 Profile
+
+### AT Profile
+
+面向屏幕阅读器、键盘、开关、语音和其他辅助技术：
+
+- `observe` 节点语义、焦点、文本、选区；
+- `act` 标准动作；
+- 标准 role/state/action 到 AT-SPI / UI Automation / AX 等系统协议的映射；
+- 不要求 frame/time/render；
+- 由同一个 World 投影，不另造语义树。
+
+系统 AT 适配器是兼容投影，可以按部署选择开启或关闭；它不是 Agent 能力的前置
+条件，也不是底层世界之外的第二个真相。
+
+### Agent Profile
+
+面向开发、测试、自动化和智能助手：
+
+- 完整 `describe` / `observe`；
+- `act`、`input.inject`、`command`；
+- `time.control`、`render.snapshot`；
+- 完整帧、事件和输入控制；开发实例默认开放，运行实例需要使用者授权。
+
+Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一个 Agency。
+
+## 8. 一致性与错误
+
+- 一个 World 只有一份权威状态；屏幕、AT、Agent 不各自保存副本。
+- 每个快照绑定 `seq`；动作、输入、事件按 `seq` 可排序；输入和动作在应用
+  线程上串行生效。
+- 语义动作必须经过与人类操作相同的状态机、焦点和输入仲裁；不得有 Agent
+  专用逻辑。
+- 未知方法：JSON-RPC `-32601`；参数错误：`-32602`；动作不支持：
+  `-32001`，错误数据包含 `{"target":...,"action":...,"reason":"unsupported"}`。
+- 动作执行失败不回滚已经发生的副作用；需要事务的应用应提供显式原子命令，
+  而不是假装每个动作都可回滚。
+
+## 9. 验收
+
+1. **开发者检查**：一个只读 `describe`、`observe.snapshot` 的 Agent 能指出
+   接口的正交性、必需步骤、是否有坐标/隐藏约定。
+2. **一端操控**：用户通过语言让 Agent 完成“打开文档、改字号、切换主题、保存”，
+   Agent 不需要系统无障碍树或屏幕坐标。
+3. **AT 等价**：同一 World 的节点、焦点、文本、动作能被 AT Profile 映射到
+   标准无障碍语义，不出现两棵树。
+4. **无头可控**：没有窗口和显示器的情况下，`describe`、`observe`、`act`、
+   `input`、`time.control` 仍可工作；`render` 是可选的图像投影。
+5. **开发期全开**：开发 Agent 可以在无授权摩擦的 Session 中观察、控制、步进、
+   截帧；运行期同一接口由使用者授权。
+
+## 10. v0 未决项
+
+- `input.inject` 的完整事件 schema 与键名/键码约定；
+- 大帧图像与 artifact/blob 的传输、压缩和生命周期；
+- `describe` 的 schema 是否采用 JSON Schema 2020-12 的子集；
+- `time.control` 的 replay/记录格式和确定性边界；
+- AT Profile 到各平台无障碍 API 的逐字段映射；
+- 多 Session、多 Agent 同时连接时的动作排序与冲突策略。
+
+这些未决项不妨碍先实现最小 World：稳定 Node、`describe`、快照/事件、
+语义动作、原始输入、用户授权、无头模式和虚拟时间。
