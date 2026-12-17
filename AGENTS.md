@@ -1067,6 +1067,10 @@
   Document block/byte 位置与选择高亮（25% accent），DocumentTable cell
   row/column 命中，Splitter 拖动 ratio；应用仍持有输入/焦点/选择状态；
   ABI/头快照、安装 smoke、测试与文档更新。
+- 2026-12-17：奇门历史跨版本迁移：新历史为空时读取旧
+  `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json` 并写入新路径；
+  仅迁移当前字段子集（extra 字段丢弃）；旧 settings.ini 不迁移；storage
+  测试与 KWin 启动迁移验证。
 - 2026-12-17：奇门历史备注编辑：公开 TextField + 应用层 text_input/KeyEvent，
   Enter 保存、Esc 取消，写回 history.json；H/N/S 快捷键打开历史、编辑备注、
   保存当前历史；KWin 帧数与指针测试通过，uinput/wtype 键盘注入在虚拟

@@ -111,8 +111,10 @@ StoragePaths default_paths() {
         env_path("XDG_DATA_HOME", home / ".local" / "share");
     const std::filesystem::path config =
         env_path("XDG_CONFIG_HOME", home / ".config");
-    return StoragePaths{data / "libliui-qimen" / "history.json",
-                        config / "libliui-qimen" / "settings.json"};
+    return StoragePaths{
+        data / "libliui-qimen" / "history.json",
+        data / "DiTianTai" / "YinPanQiMen" / "history.json",
+        config / "libliui-qimen" / "settings.json"};
 }
 
 std::vector<HistoryEntry> load_history(const std::filesystem::path &path) {
@@ -171,6 +173,25 @@ bool save_history(const std::filesystem::path &path,
         root["entries"].push_back(std::move(value));
     }
     return write_json(path, root);
+}
+
+std::vector<HistoryEntry>
+load_history_with_migration(const StoragePaths &paths, bool *migrated) {
+    if (migrated != nullptr) {
+        *migrated = false;
+    }
+    std::vector<HistoryEntry> entries = load_history(paths.history);
+    if (!entries.empty()) {
+        return entries;
+    }
+    std::vector<HistoryEntry> legacy = load_history(paths.legacy_history);
+    if (legacy.empty()) {
+        return entries;
+    }
+    if (save_history(paths.history, legacy) && migrated != nullptr) {
+        *migrated = true;
+    }
+    return legacy;
 }
 
 std::optional<Settings> load_settings(const std::filesystem::path &path) {

@@ -11,6 +11,7 @@ namespace qimen_app {
 
 struct StoragePaths {
     std::filesystem::path history;
+    std::filesystem::path legacy_history;
     std::filesystem::path settings;
 };
 
@@ -32,6 +33,8 @@ StoragePaths default_paths();
 std::vector<HistoryEntry> load_history(const std::filesystem::path &path);
 bool save_history(const std::filesystem::path &path,
                   const std::vector<HistoryEntry> &entries);
+std::vector<HistoryEntry>
+load_history_with_migration(const StoragePaths &paths, bool *migrated = nullptr);
 
 std::optional<Settings> load_settings(const std::filesystem::path &path);
 bool save_settings(const std::filesystem::path &path, const Settings &settings);

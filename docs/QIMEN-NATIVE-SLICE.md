@@ -65,6 +65,8 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   后 rename；
   历史面板显示最近 8 条，点击载入、右键收藏；备注用公开 TextField 编辑，
   H/N/S 分别为打开历史、编辑备注、保存当前历史；
+  新历史为空时从旧 `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json`
+  导入当前字段子集；
 - 只使用公开 `libliui_core`/`libliui_ui` C++26 封装，不包含内部 UI。
 
 ## 再次暴露出的真实缺口

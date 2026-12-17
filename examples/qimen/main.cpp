@@ -223,7 +223,12 @@ struct AppState {
             dark = settings->dark;
             ratio = settings->splitter_ratio;
         }
-        history = qimen_app::load_history(history_path);
+        bool migrated = false;
+        history =
+            qimen_app::load_history_with_migration(paths, &migrated);
+        if (migrated) {
+            status = "已导入旧版历史";
+        }
     }
 
     void persist_settings() {

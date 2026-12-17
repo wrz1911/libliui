@@ -37,7 +37,10 @@
   右键条目切换收藏并写回 history.json；
 - [x] 历史备注：公开 TextField + 应用层 text_input/KeyEvent 编辑备注，
   Enter 保存、Esc 取消并写回 history.json；H/N/S 快捷键打开历史、编辑备注、
-  保存当前历史；跨版本迁移仍待完善；
+  保存当前历史；
+- [x] 旧版历史导入：若新历史为空，从
+  `$XDG_DATA_HOME/DiTianTai/YinPanQiMen/history.json` 读取并写入新路径；
+  仅迁移当前 App 使用的字段，旧 `settings.ini` 不迁移；
 - [ ] 跨行跨列/排序/编辑/滚动表格能力；
 - [ ] 公开交互/焦点/无障碍层；
 - [ ] 主题/动画/backdrop。

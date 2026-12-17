@@ -37,6 +37,18 @@ int main() {
     const auto settings = qimen_app::load_settings(settings_path);
     ok = ok && settings && !settings->dark &&
          std::fabs(settings->splitter_ratio - 0.42f) < 0.001f;
+
+    const qimen_app::StoragePaths migration_paths{
+        directory / "migrated" / "history.json",
+        directory / "legacy-history.json",
+        directory / "settings.json"};
+    ok = ok &&
+         qimen_app::save_history(migration_paths.legacy_history, {entry});
+    bool migrated = false;
+    const auto imported =
+        qimen_app::load_history_with_migration(migration_paths, &migrated);
+    ok = ok && migrated && imported.size() == 1 &&
+         qimen_app::load_history(migration_paths.history).size() == 1;
     std::filesystem::remove_all(directory);
     std::printf("%s\n", ok ? "storage ok" : "storage FAIL");
     return ok ? 0 : 1;
