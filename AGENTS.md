@@ -1070,6 +1070,9 @@
 - 2026-12-17：奇门历史列表滚动：最近 8 条一页，滚轮/PageUp/PageDown
   翻页，键盘选中时自动保证可见；history_first 偏移不改变存储格式；
   12 条历史 + 历史面板点击在 KWin 中渲染。
+- 2026-12-17：奇门穿壬外环：ChuanRen 盘头部“外环/主表”切换；5 列
+  DocumentTable 显示 12 位天盘支/干/天将/建除，ScrollArea 滚动；新增
+  --chuanren-ring 启动参数；KWin 渲染通过。
 - 2026-12-17：奇门命理大运/流年：MingLi 盘头部“运程/主表”按钮切换；
   5 列 DocumentTable（类别/年/年龄/干支/十神神煞）显示大运与流年，
   ScrollArea 滚动；新增 --mingli-dayun 启动参数用于验证；KWin 渲染通过。

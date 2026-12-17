@@ -55,6 +55,7 @@
 - [x] 公开 DocumentTable 跨行/跨列字段与合并布局/绘制/命中；排序/编辑/滚动仍待完善；
 - [x] 公开 DocumentTable cell_rect 查询，供后续表格编辑/滚动使用；
 - [x] 盘型摘要：山向显示向度/山名/黄泉/年，穿壬显示贵人/用神/年命/三传；
+- [x] 穿壬外环：ChuanRen 盘头部“外环/主表”切换；5 列 DocumentTable 显示 12 位天盘支/干/天将/建除，ScrollArea 滚动；
 - [x] 命理大运/流年：MingLi 盘头部“运程/主表”切换；5 列 DocumentTable 显示大运与流年，ScrollArea 滚动；
 - [x] 命理盘主表：使用公开 DocumentTable 显示 十神/四柱/藏干/纳音/地势/自坐/空亡/神煞；
 - [x] Splitter 焦点：Tab 可在 Splitter 聚焦，左右键调整比例并持久化；

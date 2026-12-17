@@ -301,6 +301,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-257 | 奇门盘型摘要：山向向度/山名/黄泉/年，穿壬贵人/用神/年命/三传加入右侧 Document | 让非时/刻盘有可读摘要；穿壬十二位外圈和三传完整表格后续；不新增 ABI；B-17、B-134 |
 | B-258 | 奇门历史排序：收藏优先/最近优先切换；history_order 统一列表/命中/分页/选中可见性 | 提升历史查找；排序只在内存，不改 history.json 顺序；不新增 ABI；B-17、B-134 |
 | B-259 | 奇门命理大运/流年：MingLi 盘“运程/主表”切换；5 列 DocumentTable + ScrollArea，支持 --mingli-dayun 启动参数 | 补齐命理下钻第一层并展示表格滚动；流月/流日/流时后续；不新增 ABI；B-17、B-134 |
+| B-260 | 奇门穿壬外环：ChuanRen 盘“外环/主表”切换；5 列 DocumentTable + ScrollArea 显示 12 位天盘支/干/天将/建除；--chuanren-ring 验证参数 | 补齐穿壬外环展示并继续表格滚动；外环图上盘面绘制和交互后续；不新增 ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 
