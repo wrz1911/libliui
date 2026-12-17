@@ -450,7 +450,9 @@ void kill_process_group(pid_t pid, int signal) {
 
 CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                          libliui_unix_shell_stream_fn callback = nullptr,
-                         void *userdata = nullptr) {
+                         void *userdata = nullptr,
+                         libliui_unix_shell_continue_fn continue_fn = nullptr,
+                         void *continue_userdata = nullptr) {
     CommandOutcome outcome;
     outcome.value.struct_size = sizeof(outcome.value);
     outcome.value.exit_code = -1;
@@ -561,6 +563,8 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
     bool err_open = true;
     bool reaped = false;
     bool timed_out = false;
+    bool stop_requested = false;
+    bool cancel_started = false;
     bool kill_sent = false;
     int status = 0;
     std::chrono::steady_clock::time_point kill_deadline{};
@@ -568,6 +572,10 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
 
     while (!(reaped && !out_open && !err_open)) {
         const auto now = std::chrono::steady_clock::now();
+        if (!reaped && !stop_requested && continue_fn != nullptr &&
+            !continue_fn(continue_userdata)) {
+            stop_requested = true;
+        }
         if (!reaped) {
             const pid_t waited = ::waitpid(pid, &status, WNOHANG);
             if (waited == pid) {
@@ -591,7 +599,18 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                 kill_sent = true;
             }
         }
-        if (reaped && timed_out) {
+        if (!reaped && stop_requested) {
+            if (!cancel_started) {
+                cancel_started = true;
+                kill_deadline = now + std::chrono::milliseconds(200);
+                kill_process_group(pid, SIGTERM);
+            }
+            if (now >= kill_deadline && !kill_sent) {
+                kill_process_group(pid, SIGKILL);
+                kill_sent = true;
+            }
+        }
+        if (reaped && (timed_out || stop_requested)) {
             break;
         }
         if (reaped && (out_open || err_open) &&
@@ -632,9 +651,13 @@ CommandOutcome run_shell(std::string_view command, std::uint32_t timeout_ms,
                     append_capture(capture, buffer.data(),
                                    static_cast<std::size_t>(count_read));
                     if (callback != nullptr) {
-                        callback(userdata, stream, buffer.data(),
-                                 static_cast<std::uint32_t>(
-                                     count_read));
+                        if (!callback(
+                                userdata, stream, buffer.data(),
+                                static_cast<std::uint32_t>(
+                                    count_read))) {
+                            stop_requested = true;
+                            return;
+                        }
                     }
                 } else if (count_read == 0) {
                     close_if_open(fd);
@@ -706,6 +729,8 @@ libliui_result run_shell_result(const char *command,
                                 uint32_t timeout_ms,
                                 libliui_unix_shell_stream_fn callback,
                                 void *userdata,
+                                libliui_unix_shell_continue_fn continue_fn,
+                                void *continue_userdata,
                                 libliui_unix_run_result *out_result) {
     if (out_result == nullptr ||
         out_result->struct_size < sizeof(*out_result) ||
@@ -726,7 +751,8 @@ libliui_result run_shell_result(const char *command,
     try {
         CommandOutcome outcome =
             run_shell(std::string_view(command, command_length),
-                      timeout_ms, callback, userdata);
+                      timeout_ms, callback, userdata, continue_fn,
+                      continue_userdata);
         if (outcome.result != LIBLIUI_RESULT_OK) {
             return outcome.result;
         }
@@ -802,7 +828,7 @@ libliui_unix_shell_run(const char *command, uint32_t command_length,
                        uint32_t timeout_ms,
                        libliui_unix_run_result *out_result) {
     return run_shell_result(command, command_length, timeout_ms, nullptr,
-                            nullptr, out_result);
+                            nullptr, nullptr, nullptr, out_result);
 }
 
 extern "C" libliui_result
@@ -813,7 +839,18 @@ libliui_unix_shell_run_stream(const char *command,
                               void *userdata,
                               libliui_unix_run_result *out_result) {
     return run_shell_result(command, command_length, timeout_ms, callback,
-                            userdata, out_result);
+                            userdata, nullptr, nullptr, out_result);
+}
+
+extern "C" libliui_result
+libliui_unix_shell_run_stream_ex(
+    const char *command, uint32_t command_length, uint32_t timeout_ms,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
+    libliui_unix_run_result *out_result) {
+    return run_shell_result(command, command_length, timeout_ms, callback,
+                            userdata, continue_fn, continue_userdata,
+                            out_result);
 }
 
 extern "C" void

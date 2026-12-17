@@ -102,6 +102,7 @@ int main() {
             [&](bool stderr, std::string_view chunk) {
                 (stderr ? streamed_stderr : streamed_stdout)
                     .append(chunk);
+                return true;
             });
         check(result.has_value(), "streaming shell run succeeds");
         if (result) {
@@ -132,6 +133,20 @@ int main() {
         }
         check(elapsed < std::chrono::seconds(3),
               "shell timeout terminates promptly");
+    }
+    {
+        const auto started = std::chrono::steady_clock::now();
+        const auto result = shell_run_stream(
+            "sleep 5", 5000,
+            [](bool, std::string_view) { return true; },
+            [&] {
+                return std::chrono::steady_clock::now() - started <
+                       std::chrono::milliseconds(100);
+            });
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        check(result.has_value(), "cancelled shell returns a result");
+        check(elapsed < std::chrono::seconds(2),
+              "stream cancellation terminates a silent command promptly");
     }
 
     char *text = nullptr;

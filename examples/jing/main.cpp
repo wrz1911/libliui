@@ -134,6 +134,12 @@ Rect system_rect() {
                 panel.height - 100.0f};
 }
 
+Rect system_action_rect() {
+    const Rect panel = right_rect();
+    return Rect{panel.x + panel.width - 92.0f, panel.y + 20.0f, 74.0f,
+                30.0f};
+}
+
 Rect approval_panel_rect() {
     return Rect{(window_width - 620.0f) * 0.5f,
                 (window_height - 280.0f) * 0.5f, 620.0f, 280.0f};
@@ -232,6 +238,10 @@ std::string build_system_prompt(const std::string &environment) {
         " 执行，输出、退出码和错误都会真实返回。不要编造命令结果；看到工具"
         "结果后再继续。优先使用系统中已有的工具，不需要 Node.js 或"
         " JavaScript 层。\n\n"
+        "shell 工具会先启动命令并观察一小段时间。若结果包含 status: running "
+        "和 job_id，必须使用 shell_poll 继续查看新输出，直到 finished，或者在"
+        "输出已经显示命令偏离愿望时使用 shell_stop 立即停止；不要把运行中的"
+        "任务留在后台直接结束。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
@@ -777,6 +787,13 @@ public:
             (void)new_conversation();
             return;
         }
+        if (busy_ && agent &&
+            contains(system_action_rect(), event.x, event.y)) {
+            agent->stop_all_shells();
+            status = "已请求停止运行中的 shell";
+            request_frame();
+            return;
+        }
         if (contains(sidebar_session_viewport(), event.x, event.y) &&
             session_store) {
             const Rect viewport = sidebar_session_viewport();
@@ -1032,15 +1049,25 @@ public:
         (void)canvas.draw_text(right.x + 18.0f, right.y + 62.0f,
                                "控制 · shell I/O", TextRole::caption,
                                ThemeColor::text_dim);
-        libliui::ui::LabelDesc live;
-        live.text = "实时";
-        live.role = TextRole::caption;
-        live.color = ThemeColor::accent;
-        live.align = libliui::ui::LabelAlign::right;
-        (void)libliui::ui::draw_label(
-            canvas,
-            {right.x + right.width - 80.0f, right.y + 24.0f, 60.0f, 20.0f},
-            live);
+        if (busy_ && agent) {
+            libliui::ui::ButtonDesc stop;
+            stop.label = "停止";
+            stop.kind = libliui::ui::ButtonKind::secondary;
+            stop.height = 30.0f;
+            (void)libliui::ui::draw_button(canvas, system_action_rect(),
+                                           stop);
+        } else {
+            libliui::ui::LabelDesc live;
+            live.text = "实时";
+            live.role = TextRole::caption;
+            live.color = ThemeColor::accent;
+            live.align = libliui::ui::LabelAlign::right;
+            (void)libliui::ui::draw_label(
+                canvas,
+                {right.x + right.width - 80.0f, right.y + 24.0f, 60.0f,
+                 20.0f},
+                live);
+        }
         draw_entries_view(canvas, entries, Entry::Channel::system,
                           system_rect(),
                           "系统调用、shell 命令和输入输出会显示在这里。",
@@ -1459,10 +1486,23 @@ private:
                 case jing::AgentEventKind::tool_call:
                 {
                     std::string display = event.text;
+                    std::string call_title = event.title + " · 命令";
                     try {
                         const nlohmann::json arguments =
                             nlohmann::json::parse(event.text);
-                        if (arguments.is_object() &&
+                        if (event.title == "shell_poll" ||
+                            event.title == "shell_stop") {
+                            call_title = event.title == "shell_poll"
+                                             ? "shell · 监控"
+                                             : "shell · 停止";
+                            if (arguments.is_object() &&
+                                arguments.contains("job_id") &&
+                                arguments["job_id"].is_string()) {
+                                display = "job_id: " +
+                                          arguments["job_id"]
+                                              .get<std::string>();
+                            }
+                        } else if (arguments.is_object() &&
                             arguments.contains("command") &&
                             arguments["command"].is_string()) {
                             display =
@@ -1472,7 +1512,7 @@ private:
                     }
                     append_entry(Entry::Channel::system,
                                  Entry::Kind::tool,
-                                 event.title + " · 命令",
+                                 call_title,
                                  display);
                     system_scroll_to_bottom_ = true;
                     status = "等待工具结果";
@@ -1488,13 +1528,21 @@ private:
                     system_scroll_to_bottom_ = true;
                     break;
                 case jing::AgentEventKind::tool_result:
+                {
+                    std::string result_title = event.title + " · 结果";
+                    if (event.title == "shell_poll") {
+                        result_title = "shell · 监控结果";
+                    } else if (event.title == "shell_stop") {
+                        result_title = "shell · 停止结果";
+                    }
                     append_entry(Entry::Channel::system,
                                  Entry::Kind::tool,
-                                 event.title + " · 结果",
+                                 result_title,
                                  event.text);
                     system_scroll_to_bottom_ = true;
                     status = "景正在思考…";
                     break;
+                }
                 case jing::AgentEventKind::error:
                     append_entry(Entry::Channel::conversation,
                                  Entry::Kind::error, "注意",
@@ -1721,14 +1769,23 @@ int main(int argc, char **argv) {
         [&app](const jing::AgentEvent &event) {
             app.enqueue_agent(event);
         },
-        [&unix_client](
+        [unix_socket](
             std::string_view command, std::uint32_t timeout_ms,
-            jing::ShellStream stream)
+            jing::ShellStream stream,
+            jing::ShellContinue continue_run)
             -> std::expected<libliui::native::RunResult,
                              std::string> {
-            if (unix_client) {
-                auto result = unix_client->shell_run_stream(
-                    command, timeout_ms, std::move(stream));
+            if (!unix_socket.empty()) {
+                auto client =
+                    libliui::native::ServiceClient::connect(unix_socket);
+                if (!client) {
+                    return std::unexpected(
+                        "unixd connect failed: " +
+                        std::string(client.error().message));
+                }
+                auto result = client->shell_run_stream(
+                    command, timeout_ms, std::move(stream),
+                    std::move(continue_run));
                 if (!result) {
                     return std::unexpected(
                         std::string(result.error().message));
@@ -1736,7 +1793,8 @@ int main(int argc, char **argv) {
                 return std::move(*result);
             }
             auto result = libliui::native::shell_run_stream(
-                command, timeout_ms, std::move(stream));
+                command, timeout_ms, std::move(stream),
+                std::move(continue_run));
             if (!result) {
                 return std::unexpected(
                     std::string(result.error().message));

@@ -1,12 +1,18 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -20,6 +26,8 @@ struct AgentSettings {
     std::string api_key;
     std::string system_prompt;
     std::uint32_t shell_timeout_ms = 30000;
+    std::uint32_t shell_observe_ms = 400;
+    std::uint32_t shell_poll_wait_ms = 500;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
 };
@@ -43,12 +51,13 @@ using ApprovalFn = std::function<bool(std::string_view command)>;
 using EventFn = std::function<void(const AgentEvent &event)>;
 using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
     const nlohmann::json &request)>;
-using ShellStream = std::function<void(bool stderr,
+using ShellStream = std::function<bool(bool stderr,
                                        std::string_view chunk)>;
+using ShellContinue = std::function<bool()>;
 using ShellRunner =
     std::function<std::expected<libliui::native::RunResult, std::string>(
         std::string_view command, std::uint32_t timeout_ms,
-        ShellStream stream)>;
+        ShellStream stream, ShellContinue continue_run)>;
 
 /*
  * OpenAI-compatible chat-completions request. The caller owns endpoint/model/
@@ -69,10 +78,12 @@ public:
 
     Agent(const Agent &) = delete;
     Agent &operator=(const Agent &) = delete;
+    ~Agent();
 
     [[nodiscard]] bool run_turn(std::string_view wish);
 
     void cancel() noexcept { cancelled_.store(true); }
+    void stop_all_shells();
     [[nodiscard]] bool cancelled() const noexcept {
         return cancelled_.load();
     }
@@ -88,16 +99,31 @@ public:
     }
 
 private:
+    struct ShellJob;
+
     void emit(AgentEventKind kind, std::string title, std::string text) const;
-    [[nodiscard]] std::string run_shell_tool(std::string_view arguments);
+    [[nodiscard]] bool run_turn_impl(std::string_view wish);
+    [[nodiscard]] std::string run_tool(std::string_view name,
+                                       std::string_view arguments);
+    [[nodiscard]] std::string run_shell(std::string_view arguments);
+    [[nodiscard]] std::string poll_shell(std::string_view arguments);
+    [[nodiscard]] std::string stop_shell(std::string_view arguments);
+    [[nodiscard]] std::shared_ptr<ShellJob>
+    find_job(std::string_view id);
+    [[nodiscard]] std::vector<std::string> running_job_ids();
+    void cleanup_jobs();
 
     AgentSettings settings_;
     ModelFn model_;
     ApprovalFn approval_;
     EventFn event_;
     ShellRunner shell_;
+    mutable std::mutex event_mutex_;
     nlohmann::json history_ = nlohmann::json::array();
     std::atomic_bool cancelled_{false};
+    std::mutex jobs_mutex_;
+    std::map<std::string, std::shared_ptr<ShellJob>> jobs_;
+    std::uint64_t next_job_id_ = 1;
 };
 
 } // namespace jing

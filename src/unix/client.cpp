@@ -12,6 +12,7 @@
 #include <limits>
 #include <new>
 #include <optional>
+#include <poll.h>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
@@ -143,6 +144,60 @@ bool read_line(int fd, std::string &buffer, std::string &line) {
     }
 }
 
+enum class InterruptibleLineStatus {
+    line,
+    eof,
+    cancelled,
+    error,
+};
+
+InterruptibleLineStatus read_line_interruptible(
+    int fd, std::string &buffer, std::string &line,
+    libliui_unix_shell_continue_fn continue_fn,
+    void *continue_userdata) {
+    for (;;) {
+        const std::size_t newline = buffer.find('\n');
+        if (newline != std::string::npos) {
+            line.assign(buffer.data(), newline);
+            buffer.erase(0, newline + 1);
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            return InterruptibleLineStatus::line;
+        }
+        if (buffer.size() >= max_frame_bytes) {
+            return InterruptibleLineStatus::error;
+        }
+        if (continue_fn != nullptr &&
+            !continue_fn(continue_userdata)) {
+            return InterruptibleLineStatus::cancelled;
+        }
+        pollfd descriptor{fd, POLLIN, 0};
+        const int polled = ::poll(&descriptor, 1, 100);
+        if (polled < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return InterruptibleLineStatus::error;
+        }
+        if (polled == 0) {
+            continue;
+        }
+        char chunk[4096];
+        const ssize_t count = ::recv(fd, chunk, sizeof(chunk), 0);
+        if (count == 0) {
+            return InterruptibleLineStatus::eof;
+        }
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return InterruptibleLineStatus::error;
+        }
+        buffer.append(chunk, static_cast<std::size_t>(count));
+    }
+}
+
 libliui_result error_code(int code) {
     if (code == LIBLIUI_RESULT_OK ||
         code == LIBLIUI_RESULT_INVALID_ARGUMENT ||
@@ -201,7 +256,9 @@ std::expected<nlohmann::json, libliui_result>
 request_streaming(libliui_unix_client *client,
                   const nlohmann::json &request_json,
                   libliui_unix_shell_stream_fn callback,
-                  void *userdata) {
+                  void *userdata,
+                  libliui_unix_shell_continue_fn continue_fn,
+                  void *continue_userdata) {
     if (client == nullptr || client->fd < 0) {
         return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
     }
@@ -210,7 +267,14 @@ request_streaming(libliui_unix_client *client,
     }
     for (;;) {
         std::string line;
-        if (!read_line(client->fd, client->buffer, line)) {
+        const auto line_status = read_line_interruptible(
+            client->fd, client->buffer, line, continue_fn,
+            continue_userdata);
+        if (line_status == InterruptibleLineStatus::cancelled) {
+            (void)::shutdown(client->fd, SHUT_RDWR);
+            return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
+        }
+        if (line_status != InterruptibleLineStatus::line) {
             return std::unexpected(LIBLIUI_RESULT_PLATFORM);
         }
         nlohmann::json response;
@@ -246,8 +310,13 @@ request_streaming(libliui_unix_client *client,
                     response["stream"].get<std::string>() == "stderr"
                         ? LIBLIUI_UNIX_STREAM_STDERR
                         : LIBLIUI_UNIX_STREAM_STDOUT;
-                callback(userdata, stream, data->data(),
-                         static_cast<std::uint32_t>(data->size()));
+                if (!callback(userdata, stream, data->data(),
+                              static_cast<std::uint32_t>(
+                                  data->size()))) {
+                    (void)::shutdown(client->fd, SHUT_RDWR);
+                    return std::unexpected(
+                        LIBLIUI_RESULT_INVALID_STATE);
+                }
             }
             continue;
         }
@@ -309,6 +378,48 @@ libliui_result apply_shell_result(const nlohmann::json &result,
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     }
     return LIBLIUI_RESULT_OK;
+}
+
+libliui_result shell_stream_impl(
+    libliui_unix_client *client, const char *command,
+    uint32_t command_length, uint32_t timeout_ms,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn,
+    void *continue_userdata, libliui_unix_run_result *out_result) {
+    if (out_result == nullptr ||
+        out_result->struct_size < sizeof(*out_result) ||
+        (command == nullptr && command_length != 0)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_result->exit_code = -1;
+    out_result->term_signal = 0;
+    out_result->timed_out = false;
+    out_result->truncated = false;
+    out_result->stdout_text = nullptr;
+    out_result->stdout_length = 0;
+    out_result->stderr_text = nullptr;
+    out_result->stderr_length = 0;
+    if (client == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request_json;
+        request_json["op"] = "shell.run.stream";
+        request_json["command"] =
+            std::string(command != nullptr ? command : "",
+                        command_length);
+        request_json["timeout_ms"] = timeout_ms;
+        const auto response = request_streaming(
+            client, request_json, callback, userdata, continue_fn,
+            continue_userdata);
+        if (!response) {
+            return response.error();
+        }
+        return apply_shell_result(*response, out_result);
+    } catch (...) {
+        libliui_unix_run_result_destroy(out_result);
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
 }
 
 } // namespace
@@ -449,37 +560,19 @@ libliui_unix_client_shell_run_stream(
     uint32_t command_length, uint32_t timeout_ms,
     libliui_unix_shell_stream_fn callback, void *userdata,
     libliui_unix_run_result *out_result) {
-    if (out_result == nullptr ||
-        out_result->struct_size < sizeof(*out_result) ||
-        (command == nullptr && command_length != 0)) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    out_result->exit_code = -1;
-    out_result->term_signal = 0;
-    out_result->timed_out = false;
-    out_result->truncated = false;
-    out_result->stdout_text = nullptr;
-    out_result->stdout_length = 0;
-    out_result->stderr_text = nullptr;
-    out_result->stderr_length = 0;
-    if (client == nullptr) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    try {
-        nlohmann::json request_json;
-        request_json["op"] = "shell.run.stream";
-        request_json["command"] =
-            std::string(command != nullptr ? command : "",
-                        command_length);
-        request_json["timeout_ms"] = timeout_ms;
-        const auto response =
-            request_streaming(client, request_json, callback, userdata);
-        if (!response) {
-            return response.error();
-        }
-        return apply_shell_result(*response, out_result);
-    } catch (...) {
-        libliui_unix_run_result_destroy(out_result);
-        return LIBLIUI_RESULT_OUT_OF_MEMORY;
-    }
+    return shell_stream_impl(client, command, command_length, timeout_ms,
+                             callback, userdata, nullptr, nullptr,
+                             out_result);
+}
+
+extern "C" libliui_result
+libliui_unix_client_shell_run_stream_ex(
+    libliui_unix_client *client, const char *command,
+    uint32_t command_length, uint32_t timeout_ms,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn,
+    void *continue_userdata, libliui_unix_run_result *out_result) {
+    return shell_stream_impl(client, command, command_length, timeout_ms,
+                             callback, userdata, continue_fn,
+                             continue_userdata, out_result);
 }

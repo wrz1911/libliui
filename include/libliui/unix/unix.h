@@ -54,11 +54,19 @@ typedef enum libliui_unix_stream_kind {
  * Shell output callback. The data is borrowed for the duration of the call,
  * is not NUL-terminated, and may contain bytes in arbitrary chunks. The
  * callback runs on the thread that called shell_run_stream; it must not
- * block for long or destroy the result.
+ * block for long or destroy the result. Return false to request termination
+ * of the process group; the call still returns a normal result object.
  */
-typedef void (LIBLIUI_CALL *libliui_unix_shell_stream_fn)(
+typedef bool (LIBLIUI_CALL *libliui_unix_shell_stream_fn)(
     void *userdata, libliui_unix_stream_kind stream, const char *data,
     uint32_t length);
+
+/*
+ * Polled while a streaming command is running (including silent commands).
+ * Return false to request termination of the process group.
+ */
+typedef bool (LIBLIUI_CALL *libliui_unix_shell_continue_fn)(
+    void *userdata);
 
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_shell_run_stream(const char *command, uint32_t command_length,
@@ -66,6 +74,16 @@ libliui_unix_shell_run_stream(const char *command, uint32_t command_length,
                               libliui_unix_shell_stream_fn callback,
                               void *userdata,
                               libliui_unix_run_result *out_result);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_shell_run_stream_ex(const char *command,
+                                 uint32_t command_length,
+                                 uint32_t timeout_ms,
+                                 libliui_unix_shell_stream_fn callback,
+                                 void *userdata,
+                                 libliui_unix_shell_continue_fn continue_fn,
+                                 void *continue_userdata,
+                                 libliui_unix_run_result *out_result);
 
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_shell_run(const char *command, uint32_t command_length,
@@ -108,6 +126,14 @@ libliui_unix_client_shell_run_stream(libliui_unix_client *client,
                                      libliui_unix_shell_stream_fn callback,
                                      void *userdata,
                                      libliui_unix_run_result *out_result);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_shell_run_stream_ex(
+    libliui_unix_client *client, const char *command,
+    uint32_t command_length, uint32_t timeout_ms,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
+    libliui_unix_run_result *out_result);
 
 #ifdef __cplusplus
 }

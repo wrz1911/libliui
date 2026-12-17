@@ -54,7 +54,7 @@
 | `libliui_canvas_agency` | Canvas → World 投影 |
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选同步 HTTP(S) 客户端，首版用于模型 API |
-| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行与逐段输出；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消的流式执行；PTY/fs/插件仍待后续；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 工具审批与流式执行 |
 | 景的会话存储 | `examples/jing/session_store.*`：追加式会话日志、会话元数据、Agent 历史恢复与会话列表 |
@@ -96,7 +96,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 
 - `libliui_unix` 环境探测与 shell 执行已有 C ABI、C++ 封装、ABI 与测试；
 - `libliui_unix` 已提供逐段 stdout/stderr 流，`libliui-unixd` 通过
-  `shell.run.stream` 事件转发，景的右侧系统窗口实时显示；
+  `shell.run.stream` 事件转发，景的右侧系统窗口实时显示；流式执行可接收
+  取消回调，终止整个进程组；
 - `libliui_unix` 支持声明式能力描述：`capabilities/unix/*.json` 中的
   `LibreOffice`、`pandoc`、`ffmpeg`、`ripgrep`、`jq` 等按命令探测后写入
   环境提示词，也可通过 `LIBLIUI_UNIX_CAPABILITY_DIR` 添加额外描述；
@@ -106,6 +107,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   审批/对话，调用 `set_text` action 和 `wish.submit`、`approval.allow`、
   `approval.deny` 命令；`--atspi` 可选择注册 AT-SPI 投影；
 - `jing.agent` 使用 fake model 和真实 `libliui_unix` shell 验证工具闭环；
+- `jing.agent` 还验证长命令返回 `running`、模型用 `shell_poll` 继续观察、
+  用 `shell_stop` 提前终止以及停止后快速返回；
 - `jing.ui_smoke` 在 Wayland 会话中用本地 OpenAI-compatible 假服务验证窗口、
   模型 HTTP 与退出路径；
 - `jing.agency` 使用外部 Agent、本地假模型和 `--agency` 验证双平面闭环：
@@ -249,6 +252,22 @@ tests/integration/ssh_unixd.sh build
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
 
+### Agent 的实时控制
+
+shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，最多观察一小段
+时间：
+
+- 命令已经完成：直接返回结果；
+- 命令仍在运行：返回 `status: running` 和 `job_id`；
+- 模型必须使用 `shell_poll` 继续读取新输出，直到任务完成；
+- 如果输出表明命令偏离愿望，模型可以调用 `shell_stop` 立刻终止。
+
+如果模型在有任务未结束时直接给出最终回答，Agent 会追加提醒并继续下一轮，
+而不是留下后台进程。右侧窗口的“停止”按钮是同一控制路径的用户入口，会向
+运行中的任务发送终止请求。stdout/stderr 事件仍实时进入系统栏；模型的
+`shell_poll` 也会拿到同一批字节，因此 Agent 和用户看到的是同一条控制流。
+这套行为不依赖 DSH 的同步工具返回：模型在命令结束前就有机会判断是否跑偏。
+
 会话存储位于 `$JING_STATE_DIR`，未设置时依次使用
 `$XDG_STATE_HOME/libliui/jing` 或 `~/.local/state/libliui/jing`：
 
@@ -265,4 +284,4 @@ sessions/<id>.agent.json   Agent 的 OpenAI-compatible 消息历史
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以
-`jing.message.*` 的 `role=log` 节点投影，因此 Agent 也可以观察系统流。
+`jing.message.*` 的 `role=log` 节点投影，因此外部 Agent 也可以观察系统流。

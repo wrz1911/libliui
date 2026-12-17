@@ -150,6 +150,12 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 `libliui::native::StreamCallback`，景的 Agent 把每个 chunk 作为系统面板
 事件送到 UI 线程。
 
+流回调返回 `false` 可以请求终止；静默命令另有
+`libliui_unix_shell_run_stream_ex` 的轮询回调（`ContinueCallback`），运行
+循环会周期性检查它并终止进程组。这个能力用于 Agent 的 `shell_stop` 和
+界面停止按钮；`shell.run.stream` 协议本身仍是只读输出流。远端停止由客户端
+的 continue 回调触发：客户端关闭该流连接，服务端检测到对端关闭后终止进程组。
+
 ## 安全边界
 
 - 只监听 UDS；默认 socket 模式 0600；
@@ -166,6 +172,7 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - socket 创建与 0600 权限；
 - `hello`、`environment`、`shell.run`；
 - `shell.run.stream` 的事件行与最终结果；
+- 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - 非法 JSON、缺少 `op`、字段错误；
 - 同一用户第二个连接；

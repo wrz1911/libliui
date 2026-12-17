@@ -175,13 +175,13 @@ struct ShellStreamContext {
     bool ok = true;
 };
 
-void LIBLIUI_CALL send_shell_stream_chunk(
+bool LIBLIUI_CALL send_shell_stream_chunk(
     void *userdata, libliui_unix_stream_kind stream,
     const char *data, uint32_t length) {
     auto *context = static_cast<ShellStreamContext *>(userdata);
     if (context == nullptr || !context->ok || data == nullptr ||
         length == 0) {
-        return;
+        return context != nullptr && context->ok;
     }
     nlohmann::json event;
     event["event"] = "shell.output";
@@ -192,6 +192,36 @@ void LIBLIUI_CALL send_shell_stream_chunk(
     if (!send_line(context->fd, event)) {
         context->ok = false;
     }
+    return context->ok;
+}
+
+bool peer_closed(int fd) {
+    pollfd descriptor{fd, POLLIN | POLLHUP | POLLERR, 0};
+    const int polled = ::poll(&descriptor, 1, 0);
+    if (polled < 0) {
+        return false;
+    }
+    if (polled == 0) {
+        return false;
+    }
+    if ((descriptor.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) {
+        return true;
+    }
+    if ((descriptor.revents & POLLIN) != 0) {
+        char byte = 0;
+        const ssize_t peeked =
+            ::recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+        if (peeked == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool LIBLIUI_CALL send_shell_stream_continue(void *userdata) {
+    auto *context = static_cast<ShellStreamContext *>(userdata);
+    return context != nullptr && context->ok &&
+           !peer_closed(context->fd);
 }
 
 bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
@@ -227,10 +257,11 @@ bool handle_shell(int fd, const nlohmann::json &request, bool stream) {
     context.fd = fd;
     const libliui_result code =
         stream
-            ? libliui_unix_shell_run_stream(
+            ? libliui_unix_shell_run_stream_ex(
                   command.data(),
                   static_cast<std::uint32_t>(command.size()),
                   timeout_ms, &send_shell_stream_chunk, &context,
+                  &send_shell_stream_continue, &context,
                   &result)
             : libliui_unix_shell_run(
                   command.data(),

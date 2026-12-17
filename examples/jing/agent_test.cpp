@@ -1,5 +1,6 @@
 #include "agent.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <string>
@@ -45,6 +46,26 @@ nlohmann::json assistant_shell_response(std::string id,
     arguments["command"] = std::move(command);
     nlohmann::json function;
     function["name"] = "shell";
+    function["arguments"] = arguments.dump();
+    nlohmann::json call;
+    call["id"] = std::move(id);
+    call["type"] = "function";
+    call["function"] = std::move(function);
+    nlohmann::json message;
+    message["role"] = "assistant";
+    message["content"] = "";
+    message["tool_calls"] =
+        nlohmann::json::array({std::move(call)});
+    nlohmann::json response;
+    response["choices"] =
+        nlohmann::json::array({nlohmann::json{{"message", message}}});
+    return response;
+}
+
+nlohmann::json assistant_tool_response(std::string id, std::string name,
+                                       const nlohmann::json &arguments) {
+    nlohmann::json function;
+    function["name"] = std::move(name);
     function["arguments"] = arguments.dump();
     nlohmann::json call;
     call["id"] = std::move(id);
@@ -133,6 +154,112 @@ int main() {
     check(saw_tool_output, "agent emitted live tool output");
     check(saw_assistant, "agent emitted assistant text");
     check(saw_finished, "agent emitted turn completion");
+
+    {
+        jing::AgentSettings job_settings = settings;
+        job_settings.shell_observe_ms = 50;
+        int job_calls = 0;
+        std::vector<jing::AgentEvent> job_events;
+        auto job_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++job_calls;
+            const std::string observation = tool_content(request);
+            if (job_calls == 1) {
+                nlohmann::json arguments;
+                arguments["command"] =
+                    "printf first; sleep 0.25; printf second";
+                arguments["observe_ms"] = 50;
+                return assistant_tool_response("call-start", "shell",
+                                               arguments);
+            }
+            if (job_calls == 2) {
+                check(observation.find("status: running") !=
+                          std::string::npos,
+                      "long shell returns a running job");
+                check(observation.find("job_id: shell-1") !=
+                          std::string::npos,
+                      "running shell includes its job id");
+                nlohmann::json arguments;
+                arguments["job_id"] = "shell-1";
+                arguments["wait_ms"] = 2000;
+                return assistant_tool_response("call-poll", "shell_poll",
+                                               arguments);
+            }
+            if (observation.find("status: running") !=
+                std::string::npos) {
+                nlohmann::json arguments;
+                arguments["job_id"] = "shell-1";
+                arguments["wait_ms"] = 2000;
+                return assistant_tool_response("call-poll-again",
+                                               "shell_poll", arguments);
+            }
+            check(observation.find("second") != std::string::npos,
+                  "shell_poll returns output after execution");
+            check(observation.find("exit_code: 0") !=
+                      std::string::npos,
+                  "shell_poll returns final status");
+            return assistant_text_response("监控完成。");
+        };
+        jing::Agent job_agent(
+            job_settings, job_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                job_events.push_back(value);
+            });
+        check(job_agent.run_turn("监控长命令"),
+              "job shell turn completes");
+        check(job_calls >= 3, "job shell used shell_poll");
+        bool saw_job_output = false;
+        for (const auto &item : job_events) {
+            saw_job_output =
+                saw_job_output ||
+                item.kind == jing::AgentEventKind::tool_output;
+        }
+        check(saw_job_output,
+              "long shell emitted live output while running");
+    }
+
+    {
+        jing::AgentSettings stop_settings = settings;
+        stop_settings.shell_observe_ms = 50;
+        int stop_calls = 0;
+        auto stop_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++stop_calls;
+            const std::string observation = tool_content(request);
+            if (stop_calls == 1) {
+                nlohmann::json arguments;
+                arguments["command"] = "sleep 2";
+                arguments["observe_ms"] = 50;
+                return assistant_tool_response("call-stop-start", "shell",
+                                               arguments);
+            }
+            if (stop_calls == 2) {
+                check(observation.find("status: running") !=
+                          std::string::npos,
+                      "sleep returns a running job");
+                nlohmann::json arguments;
+                arguments["job_id"] = "shell-1";
+                return assistant_tool_response("call-stop", "shell_stop",
+                                               arguments);
+            }
+            check(observation.find("cancelled: true") !=
+                      std::string::npos,
+                  "shell_stop reports cancellation");
+            return assistant_text_response("已停止。");
+        };
+        jing::Agent stop_agent(
+            stop_settings, stop_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        const auto started = std::chrono::steady_clock::now();
+        check(stop_agent.run_turn("停止长命令"),
+              "shell stop turn completes");
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        check(elapsed < std::chrono::seconds(1),
+              "shell_stop terminates sleep promptly");
+        check(stop_calls == 3, "shell_stop used the job id");
+    }
 
     {
         std::vector<jing::AgentEvent> denial_events;
