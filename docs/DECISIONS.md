@@ -322,6 +322,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-278 | 心盘单宫编辑器：E 打开；五字段键盘/按钮编辑；Enter 应用单宫、F5 以锚点宫推算全盘；Esc 取消 | 让心盘从只读变为可编辑；编辑结果只作用于当前 ChartData，不写回 options/history；不新增 ABI；B-17、B-134 |
 | B-279 | 命理运程表键盘焦点：FocusTarget::mingli，方向键移动单元格，Enter 选择大运/流年，绘制焦点环 | 补齐表格键盘导航的 App 层语义；排序/编辑仍由 App 数据层负责；不新增 ABI；B-17、B-134 |
 | B-280 | 命理出生时间：命理盘时间选择器编辑 `options.mingli_time`；JSON 增 gender/name/mingliTime 字段；旧文件缺省回退 time | 让命理使用独立出生时间并持久化；App 层变更、无 ABI 变化；B-17、B-134 |
+| B-281 | 命理姓名编辑：F2 TextField、Enter 保存/Esc 取消、写入 options.name；无障碍节点 605 | 补齐命理输入；姓名长度/校验仍由 App 缓冲与存储负责；不新增 ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

@@ -1073,6 +1073,9 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：奇门命理姓名：F2 打开 TextField 编辑器，Enter 保存/
+  Esc 取消；写入 options.name 并 rebuild；无障碍节点 605；--name-editor
+  KWin 渲染通过。
 - 2026-12-17：奇门命理出生时间：命理盘的时间选择器/工具栏/无障碍字段
   编辑 options.mingli_time；历史/设置/存盘 JSON 增 gender/name/mingliTime；
   storage test 与 KWin panType=6 渲染通过。

@@ -198,6 +198,8 @@ struct AppState {
     bool note_editing = false;
     std::size_t note_entry = 0;
     std::string note_buffer;
+    bool name_editing = false;
+    std::string name_buffer;
     bool chart_loaded = false;
     FramePump *pump = nullptr;
     bool show_mingli_dayun = false;
@@ -477,6 +479,34 @@ struct AppState {
             status = "备注已保存";
         } else {
             status = "已取消备注";
+        }
+    }
+
+    void start_name_edit() {
+        if (options.pan_type != qimen::PanType::MingLi) {
+            status = "姓名仅用于命理盘";
+            return;
+        }
+        name_buffer = options.name.value_or("");
+        name_editing = true;
+        status = "编辑命理姓名";
+    }
+
+    void finish_name_edit(bool save) {
+        if (!name_editing) {
+            return;
+        }
+        name_editing = false;
+        if (save) {
+            if (name_buffer.empty()) {
+                options.name.reset();
+            } else {
+                options.name = name_buffer;
+            }
+            (void)rebuild();
+            status = "姓名已保存";
+        } else {
+            status = "已取消姓名编辑";
         }
     }
 
@@ -1173,6 +1203,20 @@ void publish_a11y(const AppState &state,
                 LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
                 LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE,
             state.note_buffer, false, 0.0, 0.0, 1.0, 0.02,
+            static_cast<std::uint32_t>(length),
+            static_cast<std::uint32_t>(length));
+    }
+    if (geometry && state.name_editing) {
+        const std::size_t length = state.name_buffer.size();
+        add(605, LIBLIUI_UI_A11Y_ROLE_TEXT_FIELD, "命理姓名",
+            Rect{geometry->second.x + 22.0f,
+                 geometry->second.y + 76.0f,
+                 geometry->second.width - 44.0f, 40.0f},
+            LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                LIBLIUI_UI_A11Y_FLAG_FOCUSED |
+                LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
+                LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE,
+            state.name_buffer, false, 0.0, 0.0, 1.0, 0.02,
             static_cast<std::uint32_t>(length),
             static_cast<std::uint32_t>(length));
     }
@@ -2608,6 +2652,27 @@ void draw_note_editor(libliui::ui::Canvas &canvas, const Rect &rect,
                            ThemeColor::text_dim);
 }
 
+void draw_name_editor(libliui::ui::Canvas &canvas, const Rect &rect,
+                      const AppState &state) {
+    (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
+    (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
+                           "命理姓名", TextRole::heading,
+                           ThemeColor::accent);
+    libliui::ui::TextFieldDesc field;
+    field.value = state.name_buffer;
+    field.placeholder = "姓名（可空）";
+    field.state = libliui::ui::TextFieldState::focused;
+    field.height = 40.0f;
+    (void)libliui::ui::draw_text_field(
+        canvas,
+        Rect{rect.x + 22.0f, rect.y + 76.0f, rect.width - 44.0f, 40.0f},
+        field);
+    (void)canvas.draw_text(rect.x + 22.0f, rect.y + 142.0f,
+                           "Enter 保存 · Esc 取消", TextRole::caption,
+                           ThemeColor::text_dim);
+}
+
 void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
                const AppState &state) {
     (void)state;
@@ -2637,6 +2702,8 @@ void draw_help(libliui::ui::Canvas &canvas, const Rect &rect,
     add({text_run("穿壬：[ ] 贵人 · , . 时/刻 · - = 自选局",
                   TextRole::body, ThemeColor::text)});
     add({text_run("命理：运程/主表 · 点击大运/流年/流月/流日",
+                  TextRole::body, ThemeColor::text)});
+    add({text_run("命理：F2 编辑姓名 · 时间选择器编辑出生时间",
                   TextRole::body, ThemeColor::text)});
     add({text_run("心盘：选择宫位后 E 单宫编辑 · F5 推算全盘",
                   TextRole::body, ThemeColor::text)});
@@ -2789,6 +2856,8 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
                    state.selected_palace, theme, selection_pulse);
         if (state.show_help) {
             draw_help(canvas, geometry->second, state);
+        } else if (state.name_editing) {
+            draw_name_editor(canvas, geometry->second, state);
         } else if (state.show_xinpan_editor) {
             draw_xinpan_editor(canvas, geometry->second, state);
         } else if (state.show_history) {
@@ -3140,6 +3209,7 @@ int main(int argc, char **argv) {
     bool start_dayun = false;
     bool start_chuanren_ring = false;
     bool start_xinpan_editor = false;
+    bool start_name_editor = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -3164,9 +3234,14 @@ int main(int argc, char **argv) {
             start_xinpan_editor = true;
             continue;
         }
+        if (argument == "--name-editor") {
+            start_name_editor = true;
+            continue;
+        }
         std::fprintf(stderr,
                      "usage: %s [--quit-after-ms N] [--mingli-dayun] "
-                     "[--chuanren-ring] [--xinpan-editor]\n",
+                     "[--chuanren-ring] [--xinpan-editor] "
+                     "[--name-editor]\n",
                      argv[0]);
         return 2;
     }
@@ -3192,6 +3267,10 @@ int main(int argc, char **argv) {
     if (start_xinpan_editor && state.chart &&
         state.chart->pan_type == qimen::PanType::Xin) {
         open_xinpan_editor(state);
+    }
+    if (start_name_editor && state.chart &&
+        state.chart->pan_type == qimen::PanType::MingLi) {
+        state.start_name_edit();
     }
 
     auto application =
@@ -3265,6 +3344,20 @@ int main(int argc, char **argv) {
                     }
                     return;
                 }
+                if (state.name_editing) {
+                    if (event.keysym == XKB_KEY_Escape) {
+                        state.finish_name_edit(false);
+                        disable_note_input(window);
+                    } else if (event.keysym == XKB_KEY_Return ||
+                               event.keysym == XKB_KEY_KP_Enter) {
+                        state.finish_name_edit(true);
+                        disable_note_input(window);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
                 if (state.show_xinpan_editor) {
                     if (event.keysym == XKB_KEY_Escape) {
                         state.show_xinpan_editor = false;
@@ -3319,6 +3412,19 @@ int main(int argc, char **argv) {
                     event.keysym == XKB_KEY_e) {
                     state.show_help = false;
                     open_xinpan_editor(state);
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
+                if (state.chart &&
+                    state.chart->pan_type == qimen::PanType::MingLi &&
+                    event.keysym == XKB_KEY_F2) {
+                    state.show_help = false;
+                    state.start_name_edit();
+                    if (state.name_editing) {
+                        enable_note_input(window);
+                    }
                     if (window) {
                         (void)window->request_frame();
                     }
@@ -3656,6 +3762,19 @@ int main(int argc, char **argv) {
             .focus = {},
         .text_input =
             [&](const libliui::core::TextInputEvent &event) {
+                if (state.name_editing) {
+                    if (!event.commit.empty()) {
+                        state.name_buffer.append(event.commit);
+                    }
+                    for (std::uint32_t i = 0;
+                         i < event.delete_before; ++i) {
+                        erase_last_codepoint(state.name_buffer);
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
+                }
                 if (!state.note_editing) {
                     return;
                 }
@@ -3685,6 +3804,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     window.emplace(std::move(*created));
+    if (state.name_editing) {
+        enable_note_input(window);
+    }
 
     if (auto bridge =
             libliui::ui::AccessibilityBridge::create("libliui qimen");
