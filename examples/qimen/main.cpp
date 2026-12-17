@@ -626,7 +626,11 @@ struct AppState {
         if (archive_path.empty()) {
             return;
         }
-        status = qimen_app::save_archive(archive_path, options)
+        qimen_app::ArchiveData archive;
+        archive.options = options;
+        archive.xinpan_fill = xinpan_fill;
+        archive.xinpan_cells = xinpan_cells;
+        status = qimen_app::save_archive(archive_path, archive)
                      ? "盘面已存盘"
                      : "存盘失败";
     }
@@ -635,13 +639,18 @@ struct AppState {
         if (archive_path.empty()) {
             return;
         }
-        const auto archive = qimen_app::load_archive(archive_path);
+        const auto archive =
+            qimen_app::load_archive_data(archive_path);
         if (!archive) {
             status = "没有可读取的存盘";
             return;
         }
-        options = *archive;
-        clear_xinpan_edits();
+        options = archive->options;
+        xinpan_fill = archive->xinpan_fill;
+        xinpan_cells = archive->xinpan_cells;
+        if (options.pan_type != qimen::PanType::Xin) {
+            clear_xinpan_edits();
+        }
         pan_index = qimen::pan_type_value(options.pan_type) - 1;
         if (pan_index < 0 || pan_index >= int(pan_types.size())) {
             pan_index = 0;

@@ -69,6 +69,7 @@
 - [x] 命理表键盘焦点：Tab 进入运程表，方向键移动单元格，Enter 选择大运/流年；
 - [x] 心盘单宫编辑器：E 打开，方向键/Tab 选字段、左右改值，Enter 应用、F5 推算全盘、Esc 取消；
 - [x] 选项 JSON 持久化补齐：degree/shanxiangVariant/shanxiangYear/guiRen/shiKe/ziJu/jinkouJiangMode/yongShen/nianMing；
+- [x] 心盘存档持久化：单盘存盘/读盘记录 xinpanFill/xinpanCells，旧存档缺省兼容；
 - [x] 心盘编辑器无障碍：字段/上一个/下一个/应用/取消/推算全盘节点，动作回调可驱动编辑器；
 - [x] 心盘编辑历史持久化：HistoryEntry 保存/恢复 xinpanFill/xinpanCells；单宫/推算全盘可随历史 JSON 导出导入；
 - [x] 命理姓名：F2 打开姓名编辑（TextField），Enter 保存、Esc 取消，写入 options.name 并重排；

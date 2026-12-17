@@ -99,6 +99,17 @@ int main() {
          archive->gender == "坤造" && archive->name == "测试" &&
          archive->degree == 45 && archive->shi_ke == "刻家" &&
          archive->mingli_time;
+    qimen_app::ArchiveData archive_data;
+    archive_data.options = entry.options;
+    archive_data.xinpan_fill = entry.xinpan_fill;
+    archive_data.xinpan_cells = entry.xinpan_cells;
+    ok = ok && qimen_app::save_archive(archive_path, archive_data);
+    const auto loaded_archive = qimen_app::load_archive_data(archive_path);
+    ok = ok && loaded_archive && loaded_archive->options.degree == 45 &&
+         loaded_archive->xinpan_fill &&
+         loaded_archive->xinpan_fill->ju_gong == 3 &&
+         loaded_archive->xinpan_cells[0] &&
+         loaded_archive->xinpan_cells[0]->star == "心";
 
     const qimen_app::StoragePaths migration_paths{
         directory / "migrated" / "history.json",

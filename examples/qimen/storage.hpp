@@ -35,6 +35,12 @@ struct Settings {
     std::optional<qimen::ChartDataOptions> chart;
 };
 
+struct ArchiveData {
+    qimen::ChartDataOptions options;
+    std::optional<qimen::XinPanFillResult> xinpan_fill;
+    std::array<std::optional<qimen::XinPanCell>, 9> xinpan_cells{};
+};
+
 StoragePaths default_paths();
 
 std::vector<HistoryEntry> load_history(const std::filesystem::path &path);
@@ -48,8 +54,12 @@ bool save_settings(const std::filesystem::path &path, const Settings &settings);
 
 bool save_archive(const std::filesystem::path &path,
                   const qimen::ChartDataOptions &options);
+bool save_archive(const std::filesystem::path &path,
+                  const ArchiveData &archive);
 std::optional<qimen::ChartDataOptions>
 load_archive(const std::filesystem::path &path);
+std::optional<ArchiveData>
+load_archive_data(const std::filesystem::path &path);
 
 std::string current_timestamp();
 

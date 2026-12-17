@@ -1073,6 +1073,8 @@
 - 2026-12-17：公开无障碍 Text 请求：`take_text_selection_requests` /
   `take_text_scroll_requests` 回调；奇门备注编辑发布 604 TEXT_FIELD；
   纯追加 ABI，未改已有节点结构。
+- 2026-12-17：心盘存档持久化：ArchiveData 增 xinpanFill/xinpanCells；
+  存盘写字段，读盘恢复并重放；旧存档缺省兼容；storage test 通过。
 - 2026-12-17：奇门选项持久化补齐：设置/历史/存档 JSON 增 degree、
   shanxiangVariant、shanxiangYear、guiRen、shiKe、ziJu、jinkouJiangMode、
   yongShen、nianMing 并进行范围校验；storage test 通过。

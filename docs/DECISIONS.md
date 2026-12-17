@@ -326,6 +326,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-282 | 心盘编辑历史持久化：HistoryEntry 保存/恢复 xinpanFill/xinpanCells；rebuild 重放；时间/局/盘型切换清空 | 让心盘编辑可随历史导入导出；设置/存档 JSON 不持久化心盘编辑；不新增 ABI；B-17、B-134 |
 | B-283 | 心盘编辑器无障碍节点：字段 1030..1034、按钮 1000..1022；DoAction 驱动字段切换/应用/取消/推算全盘 | 扩展 App 节点树；无 ABI 变化；B-17、B-134 |
 | B-284 | 奇门选项持久化补齐：设置/历史/存档 JSON 增山向/穿壬/金口诀字段并校验；缺省回退默认值 | 修复快捷参数重启丢失；无 ABI 变化；B-17、B-134 |
+| B-285 | 心盘存档持久化：ArchiveData 保存/读取 xinpanFill/xinpanCells；旧存档缺省兼容 | 补齐单盘存档编辑往返；设置 JSON 不存心盘编辑；无 ABI 变化；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

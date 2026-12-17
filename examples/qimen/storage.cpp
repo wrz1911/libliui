@@ -135,6 +135,74 @@ xinpan_cell_from_json(const nlohmann::json &value) {
     return cell;
 }
 
+nlohmann::json xinpan_fill_to_json(const qimen::XinPanFillResult &fill) {
+    nlohmann::json cells = nlohmann::json::array();
+    nlohmann::json an_gan = nlohmann::json::array();
+    for (const auto &cell : fill.cells) {
+        cells.push_back(xinpan_cell_to_json(cell));
+    }
+    for (const auto &stem : fill.an_gan) {
+        an_gan.push_back(stem);
+    }
+    return nlohmann::json{{"juGong", fill.ju_gong},
+                          {"cells", std::move(cells)},
+                          {"anGan", std::move(an_gan)}};
+}
+
+std::optional<qimen::XinPanFillResult>
+xinpan_fill_from_json(const nlohmann::json &value) {
+    if (!value.is_object() || !value.contains("cells") ||
+        !value["cells"].is_array() || !value.contains("anGan") ||
+        !value["anGan"].is_array() || value["cells"].size() != 9 ||
+        value["anGan"].size() != 9) {
+        return std::nullopt;
+    }
+    qimen::XinPanFillResult fill;
+    fill.ju_gong = value.value("juGong", 0);
+    if (fill.ju_gong < 0 || fill.ju_gong > 9) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < 9; ++i) {
+        const auto cell = xinpan_cell_from_json(value["cells"][i]);
+        if (!cell || !value["anGan"][i].is_string()) {
+            return std::nullopt;
+        }
+        fill.cells[i] = *cell;
+        fill.an_gan[i] = value["anGan"][i].get<std::string>();
+    }
+    return fill;
+}
+
+nlohmann::json
+xinpan_cells_to_json(const std::array<std::optional<qimen::XinPanCell>, 9>
+                         &cells) {
+    nlohmann::json array = nlohmann::json::array();
+    for (const auto &cell : cells) {
+        array.push_back(cell ? xinpan_cell_to_json(*cell)
+                             : nlohmann::json(nullptr));
+    }
+    return array;
+}
+
+bool xinpan_cells_from_json(
+    const nlohmann::json &value,
+    std::array<std::optional<qimen::XinPanCell>, 9> &cells) {
+    if (!value.is_array() || value.size() != 9) {
+        return false;
+    }
+    for (std::size_t i = 0; i < 9; ++i) {
+        if (value[i].is_null()) {
+            continue;
+        }
+        const auto cell = xinpan_cell_from_json(value[i]);
+        if (!cell) {
+            return false;
+        }
+        cells[i] = *cell;
+    }
+    return true;
+}
+
 std::optional<qimen::ChartDataOptions>
 options_from_json(const nlohmann::json &object) {
     if (!object.is_object()) {
@@ -468,14 +536,41 @@ bool save_settings(const std::filesystem::path &path, const Settings &settings) 
 
 bool save_archive(const std::filesystem::path &path,
                   const qimen::ChartDataOptions &options) {
+    ArchiveData archive;
+    archive.options = options;
+    return save_archive(path, archive);
+}
+
+bool save_archive(const std::filesystem::path &path,
+                  const ArchiveData &archive) {
     nlohmann::json root;
     root["version"] = 1;
-    root["options"] = options_to_json(options);
+    root["options"] = options_to_json(archive.options);
+    if (archive.xinpan_fill && archive.xinpan_fill->error.empty()) {
+        root["xinpanFill"] = xinpan_fill_to_json(*archive.xinpan_fill);
+    }
+    bool has_cells = false;
+    for (const auto &cell : archive.xinpan_cells) {
+        has_cells = has_cells || cell.has_value();
+    }
+    if (has_cells) {
+        root["xinpanCells"] =
+            xinpan_cells_to_json(archive.xinpan_cells);
+    }
     return write_json(path, root);
 }
 
 std::optional<qimen::ChartDataOptions>
 load_archive(const std::filesystem::path &path) {
+    const auto archive = load_archive_data(path);
+    if (!archive) {
+        return std::nullopt;
+    }
+    return archive->options;
+}
+
+std::optional<ArchiveData>
+load_archive_data(const std::filesystem::path &path) {
     std::ifstream input(path, std::ios::binary);
     if (!input) {
         return std::nullopt;
@@ -487,7 +582,29 @@ load_archive(const std::filesystem::path &path) {
             !root.contains("options")) {
             return std::nullopt;
         }
-        return options_from_json(root["options"]);
+        const auto options = options_from_json(root["options"]);
+        if (!options) {
+            return std::nullopt;
+        }
+        ArchiveData archive;
+        archive.options = *options;
+        if (root.contains("xinpanFill") &&
+            !root["xinpanFill"].is_null()) {
+            const auto fill =
+                xinpan_fill_from_json(root["xinpanFill"]);
+            if (!fill) {
+                return std::nullopt;
+            }
+            archive.xinpan_fill = *fill;
+        }
+        if (root.contains("xinpanCells") &&
+            !root["xinpanCells"].is_null()) {
+            if (!xinpan_cells_from_json(root["xinpanCells"],
+                                        archive.xinpan_cells)) {
+                return std::nullopt;
+            }
+        }
+        return archive;
     } catch (const std::exception &) {
         return std::nullopt;
     }
