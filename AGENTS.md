@@ -58,6 +58,17 @@
 - 对本项目：新增 create_with_vertex；默认仍用内置固定顶点；测试用 mirror
   vertex + sample fragment 证明自定义顶点确实经管线执行。
 
+## 2026-12-17 Material pipeline 缓存（Round 56）
+
+- Renderer 新增 `material_programs_`，按 vertex/fragment SPIR-V 字节查找共享
+  VkPipeline；命中时不创建 shader module/pipeline；Material 只保存非 owning
+  pipeline 引用。Material 销毁只释放 UBO/descriptor；Renderer 析构统一销毁缓存
+  pipeline。新增内部 `material_pipeline_count()` 供测试。
+- 离屏测试：创建重复 material_swap，断言 pipeline 计数不增加；既有材质/UBO/
+  顶点测试通过。
+- 文档、决策 B-372；公开 ABI 无变化；全量 dev 56/56。
+- 未做：设备丢失后重建、跨进程 VkPipelineCache 持久化。
+
 ## 2026-12-17 AT-SPI 文本选区/滚动验收（Round 55）
 
 - 真实 AT-SPI fixture 增加 text scroll action 与节点 description 状态；Python
@@ -67,6 +78,13 @@
 - 未改生产逻辑（Round 51 已实现 action 路由）；补齐了真实客户端覆盖与文档/
   决策 B-371；全量 dev 56/56。
 - 未做：复杂文本滚动坐标、AT 文本选区坐标与 UTF-8 边界跨进程用例。
+
+## 2026-12-17 Material pipeline 缓存调研（Round 56）
+
+- 来源：Vulkan 官方 Pipeline Management 样例 <https://docs.vulkan.org/samples/latest/samples/performance/pipeline_cache/README.html>；
+  SwiftShader VkPipelineCache 的 SPIR-V key 设计 <https://swiftshader.googlesource.com/SwiftShader.git/+/5aa3ef64770d6065183b9637fc44065ef7e7566b/src/Vulkan/VkPipelineCache.hpp#1>。
+- 结论：按 shader 二进制 + pipeline 状态去重可避免重复创建；缓存生命周期需比单个材质更长；设备/驱动级 VkPipelineCache 与进程内对象缓存是两层不同问题。
+- 对本项目：Renderer 进程内按 vertex/fragment SPIR-V 字节缓存 VkPipeline；Material 只存非 owning 引用；设备丢失重建未做。
 
 ## 2026-12-17 Material UBO（Round 54）
 

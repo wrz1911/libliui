@@ -155,6 +155,9 @@ namespace libliui::gfx {
         uint64_t texture_version() const {
             return texture_version_;
         }
+        std::size_t material_pipeline_count() const {
+            return material_programs_.size();
+        }
 
         void wait_idle();
         // Releases idle pooled host staging buffers (called when UI is idle or hidden to tray).
@@ -199,6 +202,11 @@ namespace libliui::gfx {
             TextureId dest = 0;
             TextureId source = 0;
             MaterialId material = 0;
+        };
+        struct MaterialProgram {
+            std::vector<std::uint8_t> vertex;
+            std::vector<std::uint8_t> fragment;
+            VkPipeline pipeline = VK_NULL_HANDLE;
         };
         struct Material {
             VkPipeline pipeline = VK_NULL_HANDLE;
@@ -278,6 +286,7 @@ namespace libliui::gfx {
         VkPipelineLayout layout_ = VK_NULL_HANDLE;
         VkPipelineLayout filter_layout_ = VK_NULL_HANDLE;
         std::vector<std::unique_ptr<Material>> materials_;
+        std::vector<MaterialProgram> material_programs_;
         VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE;
         std::vector<std::pair<VkFormat, VkPipeline>> pipelines_;
         std::vector<std::unique_ptr<Target>> targets_;

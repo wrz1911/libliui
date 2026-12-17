@@ -181,13 +181,16 @@ namespace libliui::gfx {
         }
         for (auto &m : materials_) {
             if (m) {
-                if (m->pipeline != VK_NULL_HANDLE) {
-                    vkDestroyPipeline(dev, m->pipeline, nullptr);
-                }
                 release_material_uniform(*m);
             }
         }
         materials_.clear();
+        for (MaterialProgram &program : material_programs_) {
+            if (program.pipeline != VK_NULL_HANDLE) {
+                vkDestroyPipeline(dev, program.pipeline, nullptr);
+            }
+        }
+        material_programs_.clear();
         vkDestroyPipelineLayout(dev, filter_layout_, nullptr);
         vkDestroyPipelineLayout(dev, layout_, nullptr);
         vkDestroyDescriptorPool(dev, material_desc_pool_, nullptr);
@@ -273,107 +276,131 @@ namespace libliui::gfx {
              vertex_spirv.size() % 4u != 0u)) {
             return 0;
         }
-        VkDevice dev = ctx_.device;
-        std::vector<std::uint32_t> fragment(fragment_spirv.size() / 4u);
-        std::memcpy(fragment.data(), fragment_spirv.data(), fragment_spirv.size());
-        auto module = [&](const void *code, std::size_t size,
-                          VkShaderModule *out) {
-            VkShaderModuleCreateInfo ci{.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-                                        .codeSize = size,
-                                        .pCode = static_cast<const std::uint32_t *>(code)};
-            return vkCreateShaderModule(dev, &ci, nullptr, out);
-        };
-        VkShaderModule vertex = VK_NULL_HANDLE;
-        VkShaderModule fragment_module = VK_NULL_HANDLE;
-        if (vertex_spirv.empty()) {
-            if (module(material_vert_spv, sizeof material_vert_spv,
-                       &vertex) != VK_SUCCESS) {
-                return 0;
-            }
-        } else {
-            std::vector<std::uint32_t> vertex_code(vertex_spirv.size() / 4u);
-            std::memcpy(vertex_code.data(), vertex_spirv.data(),
-                        vertex_spirv.size());
-            if (module(vertex_code.data(), vertex_spirv.size(), &vertex) !=
-                VK_SUCCESS) {
-                return 0;
-            }
-        }
-        if (module(fragment.data(), fragment.size() * 4u, &fragment_module) !=
-            VK_SUCCESS) {
-            vkDestroyShaderModule(dev, vertex, nullptr);
-            return 0;
-        }
-        const std::array stages = std::to_array<VkPipelineShaderStageCreateInfo>({
-            {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-             .stage = VK_SHADER_STAGE_VERTEX_BIT,
-             .module = vertex,
-             .pName = "main"},
-            {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-             .module = fragment_module,
-             .pName = "main"},
-        });
-        VkPipelineVertexInputStateCreateInfo vi{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        VkPipelineInputAssemblyStateCreateInfo ia{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-            .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
-        VkPipelineViewportStateCreateInfo vp{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-            .viewportCount = 1,
-            .scissorCount = 1};
-        VkPipelineRasterizationStateCreateInfo rs{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-            .polygonMode = VK_POLYGON_MODE_FILL,
-            .cullMode = VK_CULL_MODE_NONE,
-            .lineWidth = 1.0f};
-        VkPipelineMultisampleStateCreateInfo ms{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-            .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
-        VkPipelineColorBlendAttachmentState blend{
-            .blendEnable = VK_FALSE, .colorWriteMask = 0xfu};
-        VkPipelineColorBlendStateCreateInfo cb{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-            .attachmentCount = 1,
-            .pAttachments = &blend};
-        std::array dynamic = {VK_DYNAMIC_STATE_VIEWPORT,
-                              VK_DYNAMIC_STATE_SCISSOR};
-        VkPipelineDynamicStateCreateInfo ds{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-            .dynamicStateCount = static_cast<std::uint32_t>(dynamic.size()),
-            .pDynamicStates = dynamic.data()};
-        constexpr VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT;
-        VkPipelineRenderingCreateInfo ri{
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-            .colorAttachmentCount = 1,
-            .pColorAttachmentFormats = &format};
-        VkGraphicsPipelineCreateInfo gp{
-            .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-            .pNext = &ri,
-            .stageCount = static_cast<std::uint32_t>(stages.size()),
-            .pStages = stages.data(),
-            .pVertexInputState = &vi,
-            .pInputAssemblyState = &ia,
-            .pViewportState = &vp,
-            .pRasterizationState = &rs,
-            .pMultisampleState = &ms,
-            .pColorBlendState = &cb,
-            .pDynamicState = &ds,
-            .layout = filter_layout_};
+        std::vector<std::uint8_t> vertex_key(vertex_spirv.begin(),
+                                             vertex_spirv.end());
+        std::vector<std::uint8_t> fragment_key(fragment_spirv.begin(),
+                                               fragment_spirv.end());
         VkPipeline pipeline = VK_NULL_HANDLE;
-        const VkResult created =
-            vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr,
-                                      &pipeline);
-        vkDestroyShaderModule(dev, vertex, nullptr);
-        vkDestroyShaderModule(dev, fragment_module, nullptr);
-        if (created != VK_SUCCESS) {
-            return 0;
+        for (const MaterialProgram &program : material_programs_) {
+            if (program.vertex == vertex_key &&
+                program.fragment == fragment_key) {
+                pipeline = program.pipeline;
+                break;
+            }
+        }
+        if (pipeline == VK_NULL_HANDLE) {
+            VkDevice dev = ctx_.device;
+            std::vector<std::uint32_t> fragment(fragment_spirv.size() / 4u);
+            std::memcpy(fragment.data(), fragment_spirv.data(),
+                        fragment_spirv.size());
+            auto module = [&](const void *code, std::size_t size,
+                              VkShaderModule *out) {
+                VkShaderModuleCreateInfo ci{
+                    .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                    .codeSize = size,
+                    .pCode = static_cast<const std::uint32_t *>(code)};
+                return vkCreateShaderModule(dev, &ci, nullptr, out);
+            };
+            VkShaderModule vertex = VK_NULL_HANDLE;
+            VkShaderModule fragment_module = VK_NULL_HANDLE;
+            if (vertex_spirv.empty()) {
+                if (module(material_vert_spv, sizeof material_vert_spv,
+                           &vertex) != VK_SUCCESS) {
+                    return 0;
+                }
+            } else {
+                std::vector<std::uint32_t> vertex_code(
+                    vertex_spirv.size() / 4u);
+                std::memcpy(vertex_code.data(), vertex_spirv.data(),
+                            vertex_spirv.size());
+                if (module(vertex_code.data(), vertex_spirv.size(), &vertex) !=
+                    VK_SUCCESS) {
+                    return 0;
+                }
+            }
+            if (module(fragment.data(), fragment.size() * 4u,
+                       &fragment_module) != VK_SUCCESS) {
+                vkDestroyShaderModule(dev, vertex, nullptr);
+                return 0;
+            }
+            const std::array stages =
+                std::to_array<VkPipelineShaderStageCreateInfo>({
+                    {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                     .stage = VK_SHADER_STAGE_VERTEX_BIT,
+                     .module = vertex,
+                     .pName = "main"},
+                    {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                     .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+                     .module = fragment_module,
+                     .pName = "main"},
+                });
+            VkPipelineVertexInputStateCreateInfo vi{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+            VkPipelineInputAssemblyStateCreateInfo ia{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
+            VkPipelineViewportStateCreateInfo vp{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+                .viewportCount = 1,
+                .scissorCount = 1};
+            VkPipelineRasterizationStateCreateInfo rs{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                .polygonMode = VK_POLYGON_MODE_FILL,
+                .cullMode = VK_CULL_MODE_NONE,
+                .lineWidth = 1.0f};
+            VkPipelineMultisampleStateCreateInfo ms{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+            VkPipelineColorBlendAttachmentState blend{
+                .blendEnable = VK_FALSE, .colorWriteMask = 0xfu};
+            VkPipelineColorBlendStateCreateInfo cb{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+                .attachmentCount = 1,
+                .pAttachments = &blend};
+            std::array dynamic = {VK_DYNAMIC_STATE_VIEWPORT,
+                                  VK_DYNAMIC_STATE_SCISSOR};
+            VkPipelineDynamicStateCreateInfo ds{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+                .dynamicStateCount = static_cast<std::uint32_t>(dynamic.size()),
+                .pDynamicStates = dynamic.data()};
+            constexpr VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT;
+            VkPipelineRenderingCreateInfo ri{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+                .colorAttachmentCount = 1,
+                .pColorAttachmentFormats = &format};
+            VkGraphicsPipelineCreateInfo gp{
+                .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+                .pNext = &ri,
+                .stageCount = static_cast<std::uint32_t>(stages.size()),
+                .pStages = stages.data(),
+                .pVertexInputState = &vi,
+                .pInputAssemblyState = &ia,
+                .pViewportState = &vp,
+                .pRasterizationState = &rs,
+                .pMultisampleState = &ms,
+                .pColorBlendState = &cb,
+                .pDynamicState = &ds,
+                .layout = filter_layout_};
+            const VkResult created =
+                vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr,
+                                          &pipeline);
+            vkDestroyShaderModule(dev, vertex, nullptr);
+            vkDestroyShaderModule(dev, fragment_module, nullptr);
+            if (created != VK_SUCCESS) {
+                return 0;
+            }
+            try {
+                material_programs_.push_back(
+                    MaterialProgram{std::move(vertex_key),
+                                    std::move(fragment_key), pipeline});
+            } catch (...) {
+                vkDestroyPipeline(dev, pipeline, nullptr);
+                throw;
+            }
         }
         auto material = std::make_unique<Material>();
         material->pipeline = pipeline;
         if (!create_material_uniform(*material)) {
-            vkDestroyPipeline(dev, pipeline, nullptr);
             return 0;
         }
         materials_.push_back(std::move(material));
@@ -520,12 +547,9 @@ namespace libliui::gfx {
             return;
         }
         auto &material = materials_[material_id - 1];
-        if (material && material->pipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(ctx_.device, material->pipeline, nullptr);
-            material->pipeline = VK_NULL_HANDLE;
-        }
         if (material) {
             release_material_uniform(*material);
+            material->pipeline = VK_NULL_HANDLE;
         }
         material.reset();
     }

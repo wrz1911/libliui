@@ -552,6 +552,22 @@ int main() {
                       LIBLIUI_RESULT_OK &&
                   swap_material != nullptr,
               "custom material can be created from SPIR-V");
+        const std::size_t material_pipelines_before_duplicate =
+            renderer.material_pipeline_count();
+        libliui_core_material *swap_material_duplicate = nullptr;
+        check(libliui_core_material_create(&helper, material_swap_spv,
+                                           sizeof(material_swap_spv),
+                                           &swap_material_duplicate) ==
+                      LIBLIUI_RESULT_OK &&
+                  swap_material_duplicate != nullptr,
+              "duplicate material creation succeeds");
+        check(renderer.material_pipeline_count() ==
+                  material_pipelines_before_duplicate,
+              "duplicate material shaders reuse the cached pipeline");
+        if (swap_material_duplicate != nullptr) {
+            libliui_core_material_destroy(swap_material_duplicate);
+        }
+
         libliui_core_layer *material_layer = nullptr;
         check(libliui_core_layer_create(&helper, &material_layer) ==
                       LIBLIUI_RESULT_OK &&
