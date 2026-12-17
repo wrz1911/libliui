@@ -8,10 +8,12 @@ const uint KIND_GLYPH = 2u;
 const uint KIND_IMAGE = 3u;
 const uint KIND_ARC = 4u;
 const uint KIND_WAVE = 5u;
+const uint KIND_MASK_SHADOW = 6u;
 const uint FLAG_GRADIENT = 1u;
 const uint FLAG_CUTOUT = 2u;
 const uint FLAG_HGRADIENT = 4u;
 const uint FLAG_SHIMMER = 8u;
+const uint FLAG_ALPHA_MASK = 16u;
 
 struct Prim {
     vec4 rect;   // x, y, w, h in buffer pixels
@@ -24,7 +26,8 @@ struct Prim {
     vec4 params; // rect: x border width (or with FLAG_SHIMMER: xy axis / half-width, z centre / half-width), w angle;
                  // shadow: y sigma, w angle; image: w angle (clockwise radians about centre);
                  // arc: thickness, start, sweep; wave: thickness, amplitude, wavelength, phase;
-                 // glyph with FLAG_GRADIENT: wipe x, half its width
+                 // glyph with FLAG_GRADIENT: wipe x, half its width;
+                 // mask_shadow: x blur radius, radii: x padding, z/w source size
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Prims {

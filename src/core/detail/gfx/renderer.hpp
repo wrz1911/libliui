@@ -21,13 +21,15 @@ namespace libliui::gfx {
         glyph = 2,
         image = 3,
         arc = 4,
-        wave = 5
+        wave = 5,
+        mask_shadow = 6
     };
     enum Flag : uint32_t {
         flag_gradient = 1,
         flag_cutout = 2,
         flag_hgradient = 4,
-        flag_shimmer = 8
+        flag_shimmer = 8,
+        flag_alpha_mask = 16
     };
 
     // One instanced quad; layout matches shaders/prim.glsl. Coordinates are buffer pixels, colours premultiplied.
@@ -43,7 +45,8 @@ namespace libliui::gfx {
         // rect: border width (or with flag_shimmer: xy axis / half-width, z centre / half-width), w angle;
         // shadow: _, sigma, _, angle; image: _, _, _, angle (clockwise radians about centre);
         // arc: thickness, start, sweep (radians, clockwise from 12 o'clock);
-        // wave: thickness, amplitude, wavelength, phase; glyph with flag_gradient: wipe x, half its width
+        // wave: thickness, amplitude, wavelength, phase; glyph with flag_gradient: wipe x, half its width;
+        // mask_shadow: x blur radius, radii: x padding, z/w source size
         std::array<float, 4> params;
     };
     static_assert(sizeof(Prim) == 128);

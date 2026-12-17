@@ -274,6 +274,7 @@ struct AppState {
     bool show_chuanren_ring = false;
     float chuanren_scroll = 0.0f;
     bool show_help = false;
+    bool text_shadow = false;
     bool pan_menu_open = false;
     int pan_menu_index = 0;
     int time_menu_field = -1;
@@ -1632,11 +1633,28 @@ DocumentRun text_run(std::string_view text, TextRole role = TextRole::body,
 
 void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
                 const qimen::ChartData &chart, int selected_palace,
-                int hovered_palace,
+                int hovered_palace, bool text_shadow,
                 const Theme &theme, float selection_pulse) {
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     const BoardGeometry geometry = board_geometry(rect);
+    const auto draw_text = [&](float x, float baseline,
+                                std::string_view text, TextRole role,
+                                ThemeColor color) {
+        const auto style = canvas.text_style(role, color);
+        if (!style) {
+            return;
+        }
+        libliui::core::TextStyle styled = *style;
+        if (text_shadow) {
+            styled.shadow = libliui::core::Shadow{
+                .color = libliui::core::Color{0.0f, 0.0f, 0.0f, 0.55f},
+                .offset_x = 0.0f,
+                .offset_y = 2.0f,
+                .blur = 4.0f};
+        }
+        (void)canvas.base().draw_text(x, baseline, text, styled);
+    };
     const auto draw_symbol = [&](const std::optional<std::string> &value,
                                  float anchor_x, float baseline,
                                  int align, TextRole role,
@@ -1654,7 +1672,7 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
         } else if (align == 1) {
             x -= width * 0.5f;
         }
-        (void)canvas.draw_text(x, baseline, *value, role, color);
+        draw_text(x, baseline, *value, role, color);
     };
 
     for (int row = 0; row < 3; ++row) {
@@ -1743,9 +1761,8 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
                                     ThemeColor::text_dim)) {
             width = *measured;
         }
-        (void)canvas.draw_text(center_x - width * 0.5f,
-                               center_y + 5.0f, text, TextRole::body,
-                               ThemeColor::text_dim);
+        draw_text(center_x - width * 0.5f, center_y + 5.0f, text,
+                  TextRole::body, ThemeColor::text_dim);
     };
     draw_hidden(9, geometry.board_x + geometry.board_size * 0.5f,
                 geometry.board_y + geometry.band * 0.5f);
@@ -1774,8 +1791,7 @@ void draw_board(libliui::ui::Canvas &canvas, const Rect &rect,
         const float y = (i >= 2)
                             ? geometry.board_y + geometry.board_size - 14.0f
                             : geometry.board_y + 18.0f;
-        (void)canvas.draw_text(x, y, "马", TextRole::body,
-                               ThemeColor::danger);
+        draw_text(x, y, "马", TextRole::body, ThemeColor::danger);
     }
 }
 
@@ -3596,8 +3612,8 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
     const auto geometry = libliui::ui::splitter_layout(splitter, main);
     if (geometry) {
         draw_board(canvas, geometry->first, *state.chart,
-                   state.selected_palace, state.hovered_palace, theme,
-                   selection_pulse);
+                   state.selected_palace, state.hovered_palace,
+                   state.text_shadow, theme, selection_pulse);
         if (state.show_help) {
             draw_help(canvas, geometry->second, state);
         } else if (state.name_editing) {
@@ -4103,6 +4119,7 @@ int main(int argc, char **argv) {
     bool start_xinpan_editor = false;
     bool start_name_editor = false;
     bool start_chuanren_editor = false;
+    bool start_text_shadow = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -4135,15 +4152,20 @@ int main(int argc, char **argv) {
             start_chuanren_editor = true;
             continue;
         }
+        if (argument == "--text-shadow") {
+            start_text_shadow = true;
+            continue;
+        }
         std::fprintf(stderr,
                      "usage: %s [--quit-after-ms N] [--mingli-dayun] "
                      "[--chuanren-ring] [--xinpan-editor] "
-                     "[--name-editor] [--chuanren-params]\n",
+                     "[--name-editor] [--chuanren-params] [--text-shadow]\n",
                      argv[0]);
         return 2;
     }
 
     AppState state;
+    state.text_shadow = start_text_shadow;
     state.load_storage();
     if (!state.chart_loaded) {
         state.options.time = qimen::CivilTime{

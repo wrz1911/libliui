@@ -30,6 +30,14 @@ struct TextStyle {
     std::uint8_t features = 0;
     bool silhouette = false;            // colour glyphs take the colour as a solid shape
     std::uint16_t face = text::no_face; // optional direct face override
+    Color shadow_color{0, 0, 0, 0};     // alpha 0 disables
+    float shadow_offset_x = 0;
+    float shadow_offset_y = 0;
+    float shadow_blur = 0;
+
+    bool has_shadow() const {
+        return shadow_color.a > 0.0f;
+    }
 };
 
 // Logical-pixel rectangle shared by layout, measurement, and painting.

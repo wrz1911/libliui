@@ -876,3 +876,11 @@ libliui_core_canvas_draw_icon
 - 新增 `libliui_ui_date_time_picker_field_rect` / C++26
   `date_time_picker_field_rect`，按已测量 rect 返回字段定位；这是追加
   符号，不改变已有 desc/struct_size；弹层与选中行为仍由 App 持有。
+
+## 24. 共享文字/纹理阴影（0.1.0 新增）
+
+- 新增 `libliui_shadow` 共享描述：`color`（alpha 为浓度）、`offset_x/offset_y`（逻辑像素位置）、`blur`（逻辑像素扩散/模糊半径，0 为硬阴影）；`struct_size` 追加；
+- 新增 `libliui_core_canvas_draw_text_shadow`（单行文字）和 `libliui_core_canvas_draw_texture_shadow`（纹理 alpha mask）符号；`libliui_text_style` 与 `libliui_core_text_run` 的布局**保持不变**，避免内嵌结构体偏移变化；
+- 渲染层新增 `mask_shadow` primitive（5×5 高斯采样 + 源 rect 边界裁剪）；文字 glyph 和纹理共用该路径，字形 atlas 不串字；现有 `Kind::shadow` 圆角矩形路径保留；
+- 默认关闭：没有调用新 API 时现有 UI/文字没有阴影；Button/Select 仍使用自己的圆角矩形阴影，不改变默认外观；
+- C++ `core::TextStyle` 增加 `Shadow` 值成员；`Canvas::draw_text` 在 `shadow.color.a > 0` 时转调新 ABI，measure/text_metrics 不受阴影影响；

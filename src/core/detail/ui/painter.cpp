@@ -326,6 +326,42 @@ namespace libliui::ui {
         }
     }
 
+    void Painter::texture_shadow(Rect r, gfx::TextureId tex, Color color,
+                                 float offset_x, float offset_y, float blur) {
+        if (r.w <= 0.0f || r.h <= 0.0f) {
+            return;
+        }
+        const float x0 = (r.x + ox_) * scale_;
+        const float y0 = (r.y + oy_) * scale_;
+        mask_shadow_buffer(x0, y0, r.w * scale_, r.h * scale_, tex,
+                           {0.0f, 0.0f, 1.0f, 1.0f}, color,
+                           offset_x * scale_, offset_y * scale_,
+                           blur * scale_, true);
+    }
+
+    void Painter::mask_shadow_buffer(float x0, float y0, float w, float h,
+                                     gfx::TextureId tex, Rect uv,
+                                     Color color, float offset_x,
+                                     float offset_y, float blur,
+                                     bool alpha_mask) {
+        if (w <= 0.0f || h <= 0.0f ||
+            color.a * alpha_ <= 1.0f / 512.0f) {
+            return;
+        }
+        const float pad = blur + 2.0f;
+        auto &p = emit(gfx::Kind::mask_shadow, x0 + offset_x - pad,
+                       y0 + offset_y - pad, w + pad * 2.0f,
+                       h + pad * 2.0f);
+        premul(p.color, color);
+        p.uv = {uv.x, uv.y, uv.right(), uv.bottom()};
+        p.radii = {pad, 0.0f, w, h};
+        p.params[0] = blur;
+        p.info[1] = tex;
+        if (alpha_mask) {
+            p.info[2] = gfx::flag_alpha_mask;
+        }
+    }
+
     void Painter::arc(Rect r, float thickness, float start, float sweep, Color color) {
         if (r.w <= 0 || r.h <= 0 || color.a * alpha_ <= 1.f / 512.f) {
             return;
@@ -356,7 +392,10 @@ namespace libliui::ui {
     void Painter::glyphs(const text::Shaped &shaped, size_t first, size_t count,
                          float x, float baseline, const TextStyle &style) {
         const Color color = style.color;
-        if (!atlas_ || count == 0 || std::max(color.a, wipe_ ? wipe_->rest.a : 0.f) * alpha_ == 0) {
+        if (!atlas_ || count == 0 ||
+            std::max({color.a, wipe_ ? wipe_->rest.a : 0.f,
+                      style.has_shadow() ? style.shadow_color.a : 0.f}) *
+                    alpha_ == 0) {
             return;
         }
         const float px = style.size * scale_;
@@ -421,6 +460,25 @@ namespace libliui::ui {
             const float zw = gw * zoom_, zh = gh * zoom_;
             if (clipped_out(zx0, zy0, zx0 + zw, zy0 + zh, e.color ? 1.f : 0.f)) {
                 continue;
+            }
+            if (style.has_shadow()) {
+                const bool color_glyph = e.color;
+                const float shadow_inv =
+                    color_glyph ? atlas_->color_inv_size()
+                                : atlas_->inv_size();
+                const gfx::TextureId shadow_texture =
+                    color_glyph ? atlas_->color_texture()
+                                : atlas_->texture();
+                const Rect shadow_uv{
+                    e.x * shadow_inv, e.y * shadow_inv,
+                    (e.x + e.w) * shadow_inv,
+                    (e.y + e.h) * shadow_inv};
+                mask_shadow_buffer(
+                    zx0, zy0, zw, zh, shadow_texture, shadow_uv,
+                    style.shadow_color,
+                    style.shadow_offset_x * scale_ * zoom_,
+                    style.shadow_offset_y * scale_ * zoom_,
+                    style.shadow_blur * scale_ * zoom_, color_glyph);
             }
             if (e.color) {
                 // Emoji keep their own colours and take only the text's alpha, unless they are a silhouette.

@@ -1538,6 +1538,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 按钮默认外观：阴影+上下渐变+内描边；状态提示 y=82 独立行不与按钮重叠；实际窗口截图；
 - 下拉 hover 高亮：绝对选项索引减去 first 后映射可见行；滚动/长列表不越界；
 - 交互动画：时间/盘型下拉 hover pill 140ms 插值、工具栏/宫位 hover 状态；App 帧泵驱动；
+- 原生文字/纹理阴影：`libliui_shadow` 共享描述；`draw_text_shadow`/`draw_texture_shadow`；mask_shadow 5×5 模糊、glyph atlas 边界裁剪；默认关闭；`--text-shadow` 截图验证；
 - 九宫布局：中宫留空，八宫三行符号（八神/星/门、天地干、人地八神/四维字/空亡圈），暗干带与驿马角标；KWin 截图核对；
 - 时间选择器：按字体/主题自适应宽度、字段宽高不截断；点击字段打开下拉列表（年 1900..2200、月/日/时/分）；
 - Demo 盘型范围：仅时盘/刻盘；盘型使用公开 Select 触发器和 App 下拉弹层；

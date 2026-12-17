@@ -47,6 +47,18 @@ typedef struct libliui_color {
 #define LIBLIUI_TEXT_STYLE_BOLD (1u << 0)
 #define LIBLIUI_TEXT_STYLE_UNDERLINE (1u << 1)
 
+/*
+ * Optional soft shadow. color.a is the density, offset is in logical pixels,
+ * and blur is the blur/spread radius in logical pixels (0 = hard copy).
+ */
+typedef struct libliui_shadow {
+    uint32_t struct_size; /* sizeof(libliui_shadow) */
+    libliui_color color;
+    float offset_x;
+    float offset_y;
+    float blur;
+} libliui_shadow;
+
 typedef struct libliui_text_style {
     uint32_t struct_size; /* sizeof(libliui_text_style) */
     uint32_t flags;       /* LIBLIUI_TEXT_STYLE_* bits; unknown bits are rejected */
@@ -230,6 +242,16 @@ libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
                                  libliui_rect rect, libliui_color tint,
                                  float radius, float angle);
 
+/*
+ * Draws only the soft shadow of a texture's alpha mask. The caller can then
+ * draw the texture itself with draw_texture; this keeps the effect reusable
+ * for images, icons, and future alpha-mask sources.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_texture_shadow(
+    libliui_core_canvas *canvas, const libliui_core_texture *texture,
+    libliui_rect rect, const libliui_shadow *shadow);
+
 LIBLIUI_API libliui_result
 libliui_core_texture_get_size(const libliui_core_texture *texture,
                               uint32_t *out_width, uint32_t *out_height);
@@ -251,6 +273,18 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
                               const char *utf8,
                               uint32_t utf8_length,
                               const libliui_text_style *style);
+
+/*
+ * Same as draw_text, with an optional shared soft shadow. Passing NULL for
+ * shadow is equivalent to draw_text; the text style layout is unchanged.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_draw_text_shadow(libliui_core_canvas *canvas,
+                                     float x, float baseline,
+                                     const char *utf8,
+                                     uint32_t utf8_length,
+                                     const libliui_text_style *style,
+                                     const libliui_shadow *shadow);
 
 /* Measures one line of UTF-8 text in logical pixels without drawing it. */
 LIBLIUI_API libliui_result

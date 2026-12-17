@@ -28,12 +28,29 @@ struct Color {
     float a = 1.0f;
 };
 
+struct Shadow {
+    Color color{0.0f, 0.0f, 0.0f, 0.0f};
+    float offset_x = 0.0f;
+    float offset_y = 0.0f;
+    float blur = 0.0f;
+};
+
 struct TextStyle {
     float size = 14.0f;
     Color color;
     bool bold = false;
     bool underline = false;
+    Shadow shadow;
 };
+
+namespace detail {
+inline libliui_shadow public_shadow(const Shadow &shadow) {
+    return libliui_shadow{sizeof(libliui_shadow),
+                          libliui_color{shadow.color.r, shadow.color.g,
+                                        shadow.color.b, shadow.color.a},
+                          shadow.offset_x, shadow.offset_y, shadow.blur};
+}
+} // namespace detail
 
 struct TextMetrics {
     float ascent = 0.0f;
@@ -299,6 +316,16 @@ public:
             libliui_color{tint.r, tint.g, tint.b, tint.a}, radius, angle));
     }
 
+    [[nodiscard]] std::expected<void, Error>
+    draw_texture_shadow(Rect rect, const Texture &texture,
+                        Shadow shadow) const {
+        const libliui_shadow c_shadow = detail::public_shadow(shadow);
+        return to_expected(libliui_core_canvas_draw_texture_shadow(
+            handle_, texture.native_handle(),
+            libliui_rect{rect.x, rect.y, rect.width, rect.height},
+            &c_shadow));
+    }
+
     [[nodiscard]] std::expected<void, Error> push_clip(Rect rect) const {
         return to_expected(libliui_core_canvas_push_clip(
             handle_,
@@ -320,13 +347,17 @@ public:
                         (style.underline ? LIBLIUI_TEXT_STYLE_UNDERLINE : 0u);
         c_style.size = style.size;
         c_style.color = libliui_color{style.color.r, style.color.g, style.color.b, style.color.a};
+        if (style.shadow.color.a > 0.0f) {
+            const libliui_shadow c_shadow =
+                detail::public_shadow(style.shadow);
+            return to_expected(libliui_core_canvas_draw_text_shadow(
+                handle_, x, baseline, text.data(),
+                static_cast<std::uint32_t>(text.size()), &c_style,
+                &c_shadow));
+        }
         return to_expected(libliui_core_canvas_draw_text(
-            handle_,
-            x,
-            baseline,
-            text.data(),
-            static_cast<std::uint32_t>(text.size()),
-            &c_style));
+            handle_, x, baseline, text.data(),
+            static_cast<std::uint32_t>(text.size()), &c_style));
     }
 
     [[nodiscard]] std::expected<float, Error>

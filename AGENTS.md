@@ -1076,6 +1076,11 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：共享原生阴影能力：新增 `libliui_shadow`、
+  `libliui_core_canvas_draw_text_shadow`、`libliui_core_canvas_draw_texture_shadow`；
+  renderer 新增 mask_shadow primitive，文字 glyph 与纹理共用；保持
+  `libliui_text_style`/`libliui_core_text_run` 布局不变（不能把 shadow 直接塞进
+  text_style，否则 text_run 的 tag 偏移破坏 ABI）；默认关闭。
 - 2026-12-17：默认 Select 立体外观：与 Button 同样增加软阴影、上下
   渐变和内描边；时间选择器字段与盘型下拉触发器同步采用；无 ABI 变化。
 - 2026-12-17：按钮默认外观与状态提示：Button 绘制增加轻阴影、上下

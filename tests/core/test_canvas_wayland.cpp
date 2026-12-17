@@ -39,6 +39,8 @@ struct Results {
     bool shadow_cutout = false;
     bool texture_created = false;
     bool texture_drawn = false;
+    bool texture_shadow = false;
+    bool text_shadow = false;
     bool clip = false;
     bool measure = false;
     bool metrics = false;
@@ -139,6 +141,16 @@ int main(int argc, char **argv) {
         auto created = canvas.create_texture(2, 2, pixels);
         results.texture_created = created.has_value();
         if (created) {
+            results.texture_shadow =
+                canvas
+                    .draw_texture_shadow(
+                        {300.0f, 230.0f, 64.0f, 64.0f}, *created,
+                        libliui::core::Shadow{
+                            .color = Color{0.0f, 0.0f, 0.0f, 0.5f},
+                            .offset_x = 2.0f,
+                            .offset_y = 3.0f,
+                            .blur = 4.0f})
+                    .has_value();
             results.texture_drawn =
                 canvas.draw_texture({300.0f, 230.0f, 64.0f, 64.0f},
                                     *created, Color{1.0f, 1.0f, 1.0f, 1.0f},
@@ -173,6 +185,15 @@ int main(int argc, char **argv) {
             results.descent = metrics->descent;
             results.line_height = metrics->line_height;
         }
+        TextStyle shadow_style{.size = 16.0f, .color = color};
+        shadow_style.shadow = libliui::core::Shadow{
+            .color = Color{0.0f, 0.0f, 0.0f, 0.5f},
+            .offset_x = 1.0f,
+            .offset_y = 2.0f,
+            .blur = 3.0f};
+        results.text_shadow =
+            canvas.draw_text(20.0f, 270.0f, "shadow", shadow_style)
+                .has_value();
     };
 
     auto window = Window::create(
@@ -219,6 +240,8 @@ int main(int argc, char **argv) {
     CHECK(results.shadow_cutout);
     CHECK(results.texture_created);
     CHECK(results.texture_drawn);
+    CHECK(results.texture_shadow);
+    CHECK(results.text_shadow);
     CHECK(results.clip);
     CHECK(results.measure);
     CHECK(results.metrics);

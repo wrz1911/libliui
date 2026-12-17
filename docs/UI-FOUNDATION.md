@@ -601,6 +601,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 公开 PillarStrip 只做绘制：1..5 柱标题 + 两字竖排，供四柱/五柱显示；
 - 公开主题追加 wood/fire/earth/metal/water 五行文字色 token；PillarStrip
   每柱可选两个字符颜色 token，旧 struct_size 仍回退为 text 色；
+- `libliui_shadow` 是 core Canvas 的共享阴影描述；文字用 `draw_text_shadow`，纹理用 `draw_texture_shadow`，renderer 共享 mask-shadow primitive；默认关闭；
 - 公开 Button 默认外观再加立体层次：轻阴影、上下渐变和内描边；hover/pressed/focus/disabled 语义不变；
 - 公开 Select 默认外观同步立体层次：轻阴影、上下渐变和内描边；hover/focused/disabled 语义不变；
 - 公开 DateTimePicker 只做绘制：年/月/日/时/分五段 select 样式、单字段

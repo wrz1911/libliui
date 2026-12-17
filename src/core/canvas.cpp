@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <new>
 #include <optional>
@@ -29,18 +30,92 @@ bool valid_color(libliui_color color) noexcept {
            std::isfinite(color.b) && std::isfinite(color.a);
 }
 
+bool valid_shadow(const libliui_shadow *shadow) noexcept {
+    return shadow != nullptr &&
+           shadow->struct_size >= sizeof(*shadow) &&
+           valid_color(shadow->color) &&
+           std::isfinite(shadow->offset_x) &&
+           std::isfinite(shadow->offset_y) &&
+           std::isfinite(shadow->blur) && shadow->blur >= 0.0f;
+}
+
 bool valid_text_style(const libliui_text_style *style) noexcept {
     constexpr std::uint32_t known_flags =
         LIBLIUI_TEXT_STYLE_BOLD | LIBLIUI_TEXT_STYLE_UNDERLINE;
     return style != nullptr && style->struct_size >= sizeof(*style) &&
            (style->flags & ~known_flags) == 0 &&
-           std::isfinite(style->size) && style->size > 0.0f && valid_color(style->color);
+           std::isfinite(style->size) && style->size > 0.0f &&
+           valid_color(style->color);
 }
 
 std::uint8_t text_features(std::uint32_t flags) noexcept {
     return (flags & LIBLIUI_TEXT_STYLE_BOLD) != 0
                ? libliui::text::semibold
                : 0;
+}
+
+libliui::ui::TextStyle make_text_style(const libliui_text_style *style,
+                                       const libliui_shadow *shadow = nullptr) {
+    libliui::ui::TextStyle result{
+        .size = style->size,
+        .color = libliui::ui::Color{style->color.r, style->color.g,
+                                    style->color.b, style->color.a},
+        .features = text_features(style->flags),
+        .silhouette = false,
+        .face = libliui::text::no_face,
+    };
+    if (shadow != nullptr && shadow->color.a > 0.0f) {
+        result.shadow_color =
+            libliui::ui::Color{shadow->color.r, shadow->color.g,
+                               shadow->color.b, shadow->color.a};
+        result.shadow_offset_x = shadow->offset_x;
+        result.shadow_offset_y = shadow->offset_y;
+        result.shadow_blur = shadow->blur;
+    }
+    return result;
+}
+
+libliui_result draw_text_impl(libliui_core_canvas *canvas, float x,
+                              float baseline, const char *utf8,
+                              std::uint32_t utf8_length,
+                              const libliui_text_style *style,
+                              const libliui_shadow *shadow) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!valid_text_style(style) ||
+        (shadow != nullptr && !valid_shadow(shadow))) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (!std::isfinite(x) || !std::isfinite(baseline)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (utf8 == nullptr && utf8_length != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        const libliui::ui::TextStyle text_style =
+            make_text_style(style, shadow);
+        const std::string_view text =
+            utf8 == nullptr ? std::string_view{}
+                            : std::string_view(utf8, utf8_length);
+        const float width =
+            canvas->painter->text(x, baseline, text, text_style);
+        if ((style->flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0 &&
+            width > 0.0f && !text.empty()) {
+            const float thickness =
+                std::max(1.0f, 1.0f / std::max(1.0f, canvas->painter->scale()));
+            canvas->painter->rect(
+                {x, baseline + canvas->painter->descent(style->size) * 0.45f,
+                 width, thickness},
+                text_style.color);
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
 }
 
 } // namespace
@@ -631,6 +706,25 @@ libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
     return LIBLIUI_RESULT_OK;
 }
 
+extern "C" libliui_result
+libliui_core_canvas_draw_texture_shadow(
+    libliui_core_canvas *canvas, const libliui_core_texture *texture,
+    libliui_rect rect, const libliui_shadow *shadow) {
+    if (!valid_canvas(canvas)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (texture == nullptr || texture->renderer != canvas->renderer ||
+        !valid_rect(rect) || !valid_shadow(shadow)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    canvas->painter->texture_shadow(
+        {rect.x, rect.y, rect.width, rect.height}, texture->id,
+        libliui::ui::Color{shadow->color.r, shadow->color.g,
+                           shadow->color.b, shadow->color.a},
+        shadow->offset_x, shadow->offset_y, shadow->blur);
+    return LIBLIUI_RESULT_OK;
+}
+
 extern "C" void
 libliui_core_texture_destroy(libliui_core_texture *texture) {
     if (texture == nullptr) {
@@ -691,44 +785,18 @@ libliui_core_canvas_draw_text(libliui_core_canvas *canvas,
                               const char *utf8,
                               std::uint32_t utf8_length,
                               const libliui_text_style *style) {
-    if (!valid_canvas(canvas)) {
-        return LIBLIUI_RESULT_INVALID_STATE;
-    }
-    if (!valid_text_style(style)) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    if (!std::isfinite(x) || !std::isfinite(baseline)) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
-    if (utf8 == nullptr && utf8_length != 0) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
-    }
+    return draw_text_impl(canvas, x, baseline, utf8, utf8_length, style,
+                          nullptr);
+}
 
-    try {
-        const libliui::ui::TextStyle text_style{
-            .size = style->size,
-            .color = libliui::ui::Color{style->color.r, style->color.g, style->color.b, style->color.a},
-            .features = text_features(style->flags),
-            .silhouette = false,
-            .face = libliui::text::no_face,
-        };
-        const std::string_view text = utf8 == nullptr ? std::string_view{} : std::string_view(utf8, utf8_length);
-        const float width = canvas->painter->text(x, baseline, text, text_style);
-        if ((style->flags & LIBLIUI_TEXT_STYLE_UNDERLINE) != 0 &&
-            width > 0.0f && !text.empty()) {
-            const float thickness =
-                std::max(1.0f, 1.0f / std::max(1.0f, canvas->painter->scale()));
-            canvas->painter->rect(
-                {x, baseline + canvas->painter->descent(style->size) * 0.45f,
-                 width, thickness},
-                text_style.color);
-        }
-        return LIBLIUI_RESULT_OK;
-    } catch (const std::bad_alloc &) {
-        return LIBLIUI_RESULT_OUT_OF_MEMORY;
-    } catch (...) {
-        return LIBLIUI_RESULT_INTERNAL;
-    }
+extern "C" libliui_result
+libliui_core_canvas_draw_text_shadow(libliui_core_canvas *canvas, float x,
+                                     float baseline, const char *utf8,
+                                     std::uint32_t utf8_length,
+                                     const libliui_text_style *style,
+                                     const libliui_shadow *shadow) {
+    return draw_text_impl(canvas, x, baseline, utf8, utf8_length, style,
+                          shadow);
 }
 
 extern "C" libliui_result
@@ -748,13 +816,7 @@ libliui_core_canvas_measure_text(libliui_core_canvas *canvas,
     }
 
     try {
-        const libliui::ui::TextStyle text_style{
-            .size = style->size,
-            .color = libliui::ui::Color{style->color.r, style->color.g, style->color.b, style->color.a},
-            .features = text_features(style->flags),
-            .silhouette = false,
-            .face = libliui::text::no_face,
-        };
+        const libliui::ui::TextStyle text_style = make_text_style(style);
         const std::string_view text = utf8 == nullptr ? std::string_view{} : std::string_view(utf8, utf8_length);
         *out_width = canvas->painter->measure(text, text_style);
         return LIBLIUI_RESULT_OK;

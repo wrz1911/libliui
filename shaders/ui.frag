@@ -98,6 +98,18 @@ float sd_arc(vec2 p, vec2 sc, float ra, float rb) {
     return ((sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra)) - rb;
 }
 
+float mask_sample(vec4 uv_rect, vec2 local, vec2 source_size,
+                  uint texture_index, uint flags) {
+    if (local.x < 0.0 || local.y < 0.0 ||
+        local.x > source_size.x || local.y > source_size.y) {
+        return 0.0;
+    }
+    vec2 uv = mix(uv_rect.xy, uv_rect.zw, local / source_size);
+    vec4 sample_value =
+        texture(textures[nonuniformEXT(texture_index)], uv);
+    return (flags & FLAG_ALPHA_MASK) != 0u ? sample_value.a : sample_value.r;
+}
+
 void main() {
     Prim p = pc.prims.p[v_index];
     vec2 half_size = p.rect.zw * 0.5;
@@ -189,6 +201,36 @@ void main() {
         float d = x != v_pos.x ? length(v_pos - vec2(x, y)) : abs(v_pos.y - y) / sqrt(1.0 + slope * slope);
         float played = clamp(at - v_pos.x + 0.5, 0.0, 1.0);
         o = mix(p.color2, p.color, played) * clamp(0.5 - (d - th * 0.5), 0.0, 1.0);
+    } else if (kind == KIND_MASK_SHADOW) {
+        const vec2 pad = vec2(p.radii.x);
+        const vec2 source_local = v_pos - p.rect.xy - pad;
+        const vec2 source_size = max(vec2(p.radii.z, p.radii.w), vec2(1.0));
+        const float blur = max(p.params.x, 0.0);
+        float mask = 0.0;
+        if (blur <= 0.0) {
+            mask = mask_sample(p.uv, source_local, source_size,
+                               p.info.y, p.info.z);
+        } else {
+            const float step = blur * 0.5;
+            const float sigma = max(blur * 0.5, 0.5);
+            float weight_sum = 0.0;
+            for (int y = -2; y <= 2; ++y) {
+                for (int x = -2; x <= 2; ++x) {
+                    const vec2 offset =
+                        vec2(float(x), float(y)) * step;
+                    const float weight =
+                        exp(-0.5 * dot(offset, offset) /
+                            (sigma * sigma));
+                    mask += weight *
+                            mask_sample(p.uv, source_local + offset,
+                                        source_size, p.info.y, p.info.z);
+                    weight_sum += weight;
+                }
+            }
+            mask /= max(weight_sum, 1e-5);
+        }
+        o = dither(p.color * clamp(mask, 0.0, 1.0),
+                   clamp(mask, 0.0, 1.0));
     } else {
         float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
         vec2 sz = max(p.rect.zw, vec2(1.0));

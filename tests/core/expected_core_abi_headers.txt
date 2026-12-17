@@ -53,6 +53,12 @@ header libliui/core/canvas.h
     field y : float @byte=4
     field width : float @byte=8
     field height : float @byte=12
+  struct libliui_shadow size=32 align=4
+    field struct_size : uint32_t @byte=0
+    field color : libliui_color @byte=4
+    field offset_x : float @byte=20
+    field offset_y : float @byte=24
+    field blur : float @byte=28
   struct libliui_text_style size=28 align=4
     field struct_size : uint32_t @byte=0
     field flags : uint32_t @byte=4
@@ -64,6 +70,7 @@ header libliui/core/canvas.h
   typedef libliui_core_text_metrics = struct libliui_core_text_metrics
   typedef libliui_core_texture = struct libliui_core_texture
   typedef libliui_rect = struct libliui_rect
+  typedef libliui_shadow = struct libliui_shadow
   typedef libliui_text_style = struct libliui_text_style
   function libliui_core_canvas_create_texture : libliui_result (libliui_core_canvas *, uint32_t, uint32_t, const uint8_t *, uint32_t, libliui_core_texture **)
   function libliui_core_canvas_draw_arc : libliui_result (libliui_core_canvas *, libliui_rect, float, float, float, libliui_color)
@@ -74,7 +81,9 @@ header libliui/core/canvas.h
   function libliui_core_canvas_draw_shadow_rotated : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float, float, float)
   function libliui_core_canvas_draw_shimmer : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, libliui_color, float, const libliui_core_shimmer *)
   function libliui_core_canvas_draw_text : libliui_result (libliui_core_canvas *, float, float, const char *, uint32_t, const libliui_text_style *)
+  function libliui_core_canvas_draw_text_shadow : libliui_result (libliui_core_canvas *, float, float, const char *, uint32_t, const libliui_text_style *, const libliui_shadow *)
   function libliui_core_canvas_draw_texture : libliui_result (libliui_core_canvas *, const libliui_core_texture *, libliui_rect, libliui_color, float, float)
+  function libliui_core_canvas_draw_texture_shadow : libliui_result (libliui_core_canvas *, const libliui_core_texture *, libliui_rect, const libliui_shadow *)
   function libliui_core_canvas_draw_wave : libliui_result (libliui_core_canvas *, libliui_rect, float, float, float, float, libliui_color, libliui_color)
   function libliui_core_canvas_fill_rect : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, float)
   function libliui_core_canvas_fill_rect_gradient : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color, libliui_color, float)
