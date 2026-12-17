@@ -1076,6 +1076,9 @@
 - 2026-12-17：阶段集中验证（代码 ee40993）：本地/路由器 121/121、
   GitHub CI success、install smoke 7/7；通用表格编辑状态机与原生 backdrop
   记为后续边界；App/公开无障碍/历史存档主链路已完成。
+- 2026-12-17：修复 Notepad 输入法切回英文残留 preedit：text-input-v3 每次 done
+  复位置空 preedit 是权威状态，回调不能把空串 reset 成“无更新”；改为始终
+  emplace 事件值，并加 `ui.accessibility` 空 preedit 回归。
 - 2026-12-17：修复多设备输入仲裁：空闲 TouchPointer/TabletPointer 不再写入
   鼠标 FrameInput，避免 `left_down` 被清掉导致 Notepad 菜单按钮按下后无点击；
   `ui.input` 增加回归。

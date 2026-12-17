@@ -600,6 +600,26 @@ int main() {
                   after_area_preedit->text_rects[0].x,
           "text area preedit geometry maps underlying code points");
 
+    // A done batch with empty preedit clears composition. This is the state
+    // an IME sends when it switches back to English.
+    FrameInput clear_area_input;
+    clear_area_input.preedit = std::string();
+    clear_area_input.preedit_cursor = -1;
+    painter.begin(1.0f, 0.0f, 0.0f);
+    preedit_area_ui.begin(painter, theme, 400.0f, 300.0f, 2.0 / 60.0,
+                          clear_area_input);
+    preedit_area_ui.text_area(preedit_area, Rect{0, 0, 240, 80},
+                              preedit_area_text, "Preedit", false);
+    preedit_area_ui.end();
+    const auto *cleared_area = node_by_id(
+        preedit_area_ui.accessibility(), preedit_area,
+        AccessibleRole::text_area);
+    check(cleared_area != nullptr && cleared_area->value == "AB" &&
+              cleared_area->text_rects.size() == 2 &&
+              std::abs(cleared_area->text_rects[0].x - area_base_x) <
+                  0.01f,
+          "empty preedit clears text area composition");
+
     if (failures != 0) {
         return 1;
     }

@@ -431,13 +431,13 @@ int main(int argc, char **argv) {
                 input.delete_before += event.delete_before;
                 input.delete_after += event.delete_after;
                 input.commit += event.commit;
-                if (event.preedit.empty()) {
-                    input.preedit.reset();
-                    input.preedit_cursor = -1;
-                } else {
-                    input.preedit = event.preedit;
-                    input.preedit_cursor = event.preedit_cursor;
-                }
+                // text-input-v3 resets preedit state on every done event.
+                // An empty preedit is therefore authoritative and must reach
+                // the editor as an empty value, not as "no update"; otherwise
+                // switching an IME back to English leaves the old composition
+                // visible in the field.
+                input.preedit.emplace(event.preedit);
+                input.preedit_cursor = event.preedit_cursor;
                 schedule_render();
             },
             .touch = [&](const libliui::wl::TouchEvent &event) {

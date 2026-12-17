@@ -19,6 +19,8 @@ Demo。它刻意保持菜单式界面：窗口标题栏（服务端装饰）、�
 - Wayland text-input-v3 preedit / commit；
 - 剪贴板复制/剪切/粘贴；
 - 路径文件对话框、AT-SPI 无障碍节点；
+- 每次 text-input-v3 `done` 的 preedit 都作为权威状态写入，切回英文（空
+  preedit）会清掉编辑器里的合成文本；
 - 初始焦点直接落到编辑区。
 
 App 层补充：

@@ -151,6 +151,17 @@ proximity-out 会取消尚未生效的 tip press。工具侧按钮仍通过 core
 待生效按压或非零压力时写入；`ui.input` 增加了“鼠标按下经空闲
 TouchPointer/TabletPointer 后仍能点击”的回归断言。
 
+### text-input-v3 的 preedit 清空语义
+
+`zwp_text_input_v3` 的 preedit/commit/delete 状态是双缓冲的，每次 `done`
+都会用 pending 状态替换当前状态并复位。因此一个 `done` 批次里的空
+`preedit_string`（或根本没有新的 preedit）表示**清空合成文本**，不是
+“没有更新”。应用层把空的 `wl::TextInputEvent::preedit` 转成
+`FrameInput::preedit.reset()` 会保留内部编辑器旧的 `box.preedit`，表现为
+输入法切回英文后输入框仍停留在中文合成态。Notepad 现在始终把事件值写入
+`FrameInput::preedit`（包括空串），`ui.accessibility` 也覆盖了空 preedit
+清空文本区合成几何的回归。
+
 ## 7. 明确不在本表内
 
 - 显式指针捕获、跨窗口/越界拖拽：Wayland 没有客户端可用的显式 grab，

@@ -1579,3 +1579,4 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - 本机虚拟 KWin 会话验证 KWin rc=0、app rc=0、`rendered 2 frame(s)`；
 - 该示例默认关闭，不改变默认 CI 预设；需要独立 libqimen/tyme 包。
 - 输入仲裁：`ui.input` 覆盖空闲 TouchPointer/TabletPointer 不覆盖鼠标 `left_down/x/y/inside`，以及鼠标按压经空闲适配器后仍能点击。
+- 输入法 preedit：`ui.accessibility` 覆盖空 preedit 清空文本区合成几何；Notepad 的 text-input-v3 回调空 preedit 必须传给编辑器。
