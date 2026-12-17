@@ -1967,6 +1967,59 @@ libliui_result LIBLIUI_CALL qimen_input(
     }
 }
 
+libliui_result LIBLIUI_CALL qimen_command_result(
+    void *userdata, const char *name, const char *args_json,
+    char **out_result_json) {
+    auto *runtime = static_cast<QimenAgencyRuntime *>(userdata);
+    if (runtime == nullptr || runtime->state == nullptr ||
+        runtime->window == nullptr || name == nullptr ||
+        out_result_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_result_json = nullptr;
+    try {
+        nlohmann::json result = nlohmann::json::object();
+        if (std::strcmp(name, "time.shift") == 0) {
+            const nlohmann::json args =
+                nlohmann::json::parse(args_json != nullptr ? args_json
+                                                           : "{}");
+            if (!args.is_object() || !args.contains("hours") ||
+                !args["hours"].is_number_integer()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const int hours = args["hours"].get<int>();
+            runtime->state->clear_xinpan_edits();
+            if (!shift_time(runtime->state->editable_time(), hours) ||
+                !runtime->state->rebuild()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const qimen::CivilTime &time =
+                runtime->state->effective_time();
+            result["year"] = time.year;
+            result["month"] = time.month;
+            result["day"] = time.day;
+            result["hour"] = time.hour;
+            result["minute"] = time.minute;
+        } else if (std::strcmp(name, "history.save") == 0) {
+            runtime->state->save_history_entry();
+            result["entries"] = runtime->state->history.size();
+        } else {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        const std::string text = result.dump();
+        char *out = static_cast<char *>(std::malloc(text.size() + 1));
+        if (out == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        std::memcpy(out, text.c_str(), text.size() + 1);
+        *out_result_json = out;
+        (void)(*runtime->window)->request_frame();
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}
+
 libliui_result LIBLIUI_CALL qimen_agency_world_action(
     void *userdata, const char *node, const char *action,
     const char *args_json) {
@@ -5470,6 +5523,28 @@ int main(int argc, char **argv) {
                                      &runtime->bridge);
         }
         if (runtime->world != nullptr && runtime->bridge != nullptr) {
+            static constexpr const char *kTimeShiftArgs =
+                "{\"type\":\"object\",\"required\":[\"hours\"]}";
+            const libliui_agency_command_desc time_shift_command{
+                .struct_size = sizeof(libliui_agency_command_desc),
+                .name = "time.shift",
+                .description = "Shift the chart time by whole hours",
+                .arguments_json = kTimeShiftArgs,
+                .example_json = "{\"hours\":1}"};
+            const libliui_agency_command_desc history_save_command{
+                .struct_size = sizeof(libliui_agency_command_desc),
+                .name = "history.save",
+                .description = "Save the current chart into history",
+                .arguments_json = "{}",
+                .example_json = "{}"};
+            (void)libliui_agency_world_add_command(
+                runtime->world, &time_shift_command);
+            (void)libliui_agency_world_add_command(
+                runtime->world, &history_save_command);
+            std::uint64_t command_route_token = 0;
+            (void)libliui_agency_world_add_command_result_handler(
+                runtime->world, qimen_command_result, runtime.get(),
+                &command_route_token);
             (void)libliui_agency_world_set_action_handler(
                 runtime->world, qimen_agency_world_action, runtime.get());
             (void)libliui_agency_world_set_input_handler(
@@ -5498,6 +5573,7 @@ int main(int argc, char **argv) {
                 grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                                      LIBLIUI_AGENCY_CAPABILITY_ACT |
                                      LIBLIUI_AGENCY_CAPABILITY_INPUT |
+                                     LIBLIUI_AGENCY_CAPABILITY_COMMAND |
                                      LIBLIUI_AGENCY_CAPABILITY_TIME;
                 libliui_agency_server_desc server_desc{};
                 server_desc.struct_size =

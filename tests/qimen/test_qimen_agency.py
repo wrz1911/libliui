@@ -94,7 +94,7 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui Qimen":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act", "input", "time"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "input", "command", "time"]:
                 print(f"unexpected grant: {hello}", file=sys.stderr)
                 return 1
 
@@ -154,6 +154,21 @@ def main() -> int:
             if updated_year.get("value") != "2031":
                 print(f"Qimen set_text did not update year: {updated_year}",
                       file=sys.stderr)
+                return 1
+
+            manifest = agent.call("describe")["result"]
+            command_names = {
+                command.get("name")
+                for command in manifest.get("commands", [])
+            }
+            if not {"time.shift", "history.save"} <= command_names:
+                print(f"Qimen commands missing: {manifest}", file=sys.stderr)
+                return 1
+            shift_response = agent.call(
+                "command", {"name": "time.shift", "args": {"hours": 1}}
+            )
+            if shift_response.get("result", {}).get("result", {}).get("hour") != 1:
+                print(f"time.shift failed: {shift_response}", file=sys.stderr)
                 return 1
 
             agent.call(

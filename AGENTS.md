@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-19 Qimen World 命令（新目标 Round 25）
+
+- 奇门注册并设置 `time.shift`/`history.save` command result handler：time.shift
+  解析整数 hours、清理 xinpan 编辑、shift_time + rebuild，结果返回时间字段；
+  history.save 调用现有 save_history_entry 并返回条目数；grant 加 COMMAND。
+- Qimen 真实 Agent 验收：describe 可见两命令；command time.shift hours=1 返回
+  hour=1；capabilities 为 observe/act/input/command/time。
+- 文档、决策 B-405；dev 61/61，Qimen 3/3，真实 Agent 验收通过。
+- 未做：Qimen 文本选区/滚动；World 唯一真源；设备丢失重建。
+
 ## 2026-12-19 Qimen 接入 World Time（新目标 Round 24）
 
 - Qimen 增加 frame_world 与 qimen_now()：AnimatedFloat、菜单高亮、动画起始

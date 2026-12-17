@@ -139,6 +139,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 - Notepad 注册 World 命令 `document.new` / `document.save`，`describe` 可发现，
   `command` 可执行；Notepad grant 含 `command` 与 `time` 能力。
+- 奇门注册 World 命令 `time.shift`（`hours` 整数，返回年/月/日/时/分）和
+  `history.save`（返回历史条目数），可通过 `describe` 发现；
 - 奇门 grant 含 `time`；Agency pump 以 16ms 推进 World 时钟，Qimen 的
   AnimatedFloat、菜单高亮与动画起始时间使用 `libliui_agency_world_time`，
   暂停/步进时动画冻结/精确步进；
