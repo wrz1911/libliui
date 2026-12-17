@@ -39,6 +39,8 @@
 - [`UI-FOUNDATION.md`](UI-FOUNDATION.md)：现有 UI 基础与 HiDPI/布局记录；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述；
+- [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md)：只读公开契约的 Canvas/UI
+  复杂场景验收与真实帧检查。
 - [`LONG-TERM-GOALS.md`](LONG-TERM-GOALS.md)：现有长期目标清单（继续作为
   应用验收）。
 

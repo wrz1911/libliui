@@ -1,0 +1,43 @@
+# Agent 公开契约验收
+
+> 状态：v0（2026-12-17）。目标是验证：只读公开头文件和公开文档，不依赖 `src/`
+> 内部头文件，也能生成并运行一个较复杂的 Canvas/UI 程序，并从真实窗口帧
+> 验证结果。
+
+## 验收程序
+
+- 源码：`examples/canvas-acceptance/main.cpp`
+- 入口：`build/libliui_agent_canvas_acceptance`
+- CTest：`acceptance.canvas_public`
+- 只使用公开头文件：
+  - Canvas：Application / Window / Canvas / Path / Paint / Layer / Image / Text /
+    Material / 公开窗口帧捕获；
+  - UI：Theme、快捷 Button / Label / Card / Toggle / Checkbox。
+- 场景内容包括：
+  - 主题背景与快速 UI 元素；
+  - 曲线 Path + 线性渐变 Paint + styled stroke；
+  - 通过公开 Image 对象和 Image Paint 绘制纹理；
+  - 自制 SPIR-V fragment shader 的自定义 Material，作为 Layer filter；
+  - Canvas save/translate/rotate/restore 状态变换；
+  - Text 对象布局与绘制；
+  - 用 `Window::capture_next` 捕获真实窗口帧，扫描非黑、暖色和冷色像素。
+- 着色器接口按 Material 公共契约编写，由构建期 `glslc` 编译；验收程序不包含
+  内部 renderer/Painter 头文件。
+
+## 运行
+
+```sh
+WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 \
+  build/libliui_agent_canvas_acceptance --require-wayland \
+  --output /tmp/libliui-canvas-acceptance.ppm
+```
+
+`--output` 可选，输出 PPM 供人工查看。没有 Wayland 时普通 CTest 运行会输出
+SKIP 并成功退出；带 `--require-wayland` 则失败。
+
+## 当前边界
+
+- 这个验收证明公开 API 能组合出复杂场景并读回真实像素，不等于已证明任意
+  新 Agent 生成成功；后续应让外部 Agent 在仅给定公开文档/头文件的条件下重复。
+- Agency `render.snapshot` 尚未接入；本程序直接使用公开窗口捕获 API。
+- 仍缺少 Material Paint、GPU stencil、旧 Canvas 变换等完整对象能力。

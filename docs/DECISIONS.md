@@ -385,6 +385,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-336 | 快速 UI 元素第一切片：给现有 C++ `Button/Label/Card/Toggle/Checkbox` 增加一行式 `draw_*` 重载并保留完整 Desc；只改源码头，底层绘制/主题/无障碍不变，无 C ABI 变化 | 落实 A-29 的渐进式披露，不改旧 UI 架构；后续可扩展更多元素和语义变体；A-29、A-28 |
 | B-337 | 公开 Button 语义变体追加 `tonal` 与 `danger`：C 枚举在 GHOST 后追加；公开与 SplitButton/MenuButton 校验、配色同步；C++ ButtonKind 与快速入口自动获得；无新符号 | 对齐 HeroUI 的语义意图原则，同时复用内部 UI 已存在的 tonal/danger 语义；旧 primary/secondary/ghost 不变；A-29、B-336 |
 | B-338 | 公开窗口捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`，复用 Renderer 的 premultiplied BGRA8 一次性读回；捕获在下一帧 present 后、owner thread 回调；未接入 Agency render.snapshot | 为 Agent 验收与离屏/画面验证提供公开入口；接口复用内部 capture_next，不改变绘制路径；B-337、A-29 |
+| B-339 | 公开契约验收：`examples/canvas-acceptance` 只使用公开头文件组合 Path/Paint/Image/Layer/Material/Text/UI 和窗口捕获，验证实际帧像素；CTest `acceptance.canvas_public` | 把“Agent 只凭公开契约”从原则变成可执行样例；不等于外部 Agent 成功率的统计；A-29、B-338 |
+| B-340 | 修复 Path 覆盖 mask 在 `KIND_IMAGE` 分支未预乘：`Painter::image` 增加 alpha_mask 标记，shader 将白色 RGB+alpha 覆盖率转为预乘 RGBA；Path 实心填充/描边传该标记 | 验收中发现 mask AABB 整块着色；修复后新增三角形 mask 外透明回归；已有 image 纹理不受影响；B-339、A-26 |
 
 ## 3. 继承自 Lyren
 

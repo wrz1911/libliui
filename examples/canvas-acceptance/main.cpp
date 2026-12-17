@@ -1,0 +1,398 @@
+// Public-contract acceptance scene. This file intentionally includes only
+// public libliui headers: it is the "an agent can build a complex Canvas/UI
+// program from the contract" fixture, not an internal test.
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "libliui/core/application.hpp"
+#include "libliui/core/canvas.hpp"
+#include "libliui/core/image.hpp"
+#include "libliui/core/layer.hpp"
+#include "libliui/core/material.hpp"
+#include "libliui/core/path.hpp"
+#include "libliui/core/text.hpp"
+#include "libliui/core/window.hpp"
+#include "libliui/ui/button.hpp"
+#include "libliui/ui/card.hpp"
+#include "libliui/ui/checkbox.hpp"
+#include "libliui/ui/label.hpp"
+#include "libliui/ui/theme.hpp"
+#include "libliui/ui/toggle.hpp"
+
+namespace {
+
+using libliui::core::Application;
+using libliui::core::Backend;
+using libliui::core::Canvas;
+using libliui::core::Color;
+using libliui::core::Image;
+using libliui::core::ImageFilter;
+using libliui::core::Layer;
+using libliui::core::Material;
+using libliui::core::Paint;
+using libliui::core::Path;
+using libliui::core::Rect;
+using libliui::core::StrokeStyle;
+using libliui::core::Text;
+using libliui::core::TextStyle;
+using libliui::core::Window;
+using libliui::ui::Theme;
+using libliui::ui::ThemeColor;
+using libliui::ui::ThemeKind;
+
+alignas(4) static const unsigned char acceptance_swap_spv[] = {
+#embed "acceptance_swap.frag.spv"
+};
+
+struct Capture {
+    bool requested = false;
+    std::atomic<bool> called{false};
+    bool valid = false;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<std::uint8_t> pixels;
+};
+
+void fail(const char *message) {
+    std::fprintf(stderr, "acceptance: %s\n", message);
+}
+
+bool make_path(Path &path, float x, float y, float width, float height) {
+    return path.move_to(x, y).has_value() &&
+           path.line_to(x + width, y).has_value() &&
+           path.line_to(x + width, y + height).has_value() &&
+           path.line_to(x, y + height).has_value() &&
+           path.close().has_value();
+}
+
+bool write_ppm(const std::string &filename, const Capture &capture) {
+    std::ofstream stream(filename, std::ios::binary);
+    if (!stream) {
+        return false;
+    }
+    stream << "P6\n" << capture.width << " " << capture.height << "\n255\n";
+    for (std::size_t i = 0; i + 3 < capture.pixels.size(); i += 4) {
+        const char rgb[3] = {
+            static_cast<char>(capture.pixels[i + 2]),
+            static_cast<char>(capture.pixels[i + 1]),
+            static_cast<char>(capture.pixels[i]),
+        };
+        stream.write(rgb, sizeof(rgb));
+    }
+    return static_cast<bool>(stream);
+}
+
+int run_acceptance(bool require_wayland, const std::string &output) {
+    auto application = Application::create(Backend::Wayland);
+    if (!application) {
+        if (require_wayland) {
+            std::fprintf(stderr, "acceptance: no Wayland session\n");
+            return 1;
+        }
+        std::printf("SKIP: Canvas acceptance needs a Wayland session\n");
+        return 0;
+    }
+    auto theme = Theme::create(ThemeKind::dark);
+    if (!theme) {
+        fail("theme creation failed");
+        return 1;
+    }
+
+    bool draw_ok = true;
+    std::optional<Image> image;
+    std::optional<Material> material;
+    std::optional<Layer> layer;
+    const std::array<std::uint8_t, 64> image_pixels{
+        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255,
+        0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 255, 0, 0, 255};
+
+    Window::Callbacks callbacks;
+    callbacks.frame = [&](Canvas &canvas) {
+        if (!draw_ok) {
+            return;
+        }
+        const auto size = canvas.size();
+        if (!size) {
+            draw_ok = false;
+            return;
+        }
+        libliui::ui::Canvas ui(canvas, *theme);
+
+        auto require = [&](bool value, const char *message) {
+            if (!value) {
+                fail(message);
+                draw_ok = false;
+            }
+        };
+
+        require(ui.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
+                        ThemeColor::bg)
+                    .has_value(),
+                "background fill failed");
+        require(libliui::ui::draw_label(
+                    ui, {24.0f, 20.0f, 360.0f, 36.0f}, "Contract-only canvas",
+                    libliui::ui::TextRole::title, ThemeColor::text)
+                    .has_value(),
+                "quick label failed");
+        require(libliui::ui::draw_button(ui, {24.0f, 66.0f, 140.0f, 40.0f},
+                                         "Save")
+                    .has_value(),
+                "quick primary button failed");
+        require(libliui::ui::draw_button(ui, {176.0f, 66.0f, 140.0f, 40.0f},
+                                         "Delete",
+                                         libliui::ui::ButtonKind::danger)
+                    .has_value(),
+                "quick danger button failed");
+        require(libliui::ui::draw_checkbox(
+                    ui, {24.0f, 116.0f, 180.0f, 28.0f}, "Checked", true)
+                    .has_value(),
+                "quick checkbox failed");
+        require(libliui::ui::draw_toggle(
+                    ui, {230.0f, 116.0f, 49.0f, 28.0f}, true)
+                    .has_value(),
+                "quick toggle failed");
+        require(libliui::ui::draw_card(
+                    ui, {24.0f, 160.0f, 300.0f, 130.0f}, "Contract card",
+                    "A public-API acceptance scene", "Footer")
+                    .has_value(),
+                "quick card failed");
+
+        Path gradient;
+        require(gradient.move_to(380.0f, 80.0f).has_value() &&
+                    gradient.cubic_to(460.0f, 50.0f, 560.0f, 50.0f,
+                                      650.0f, 100.0f)
+                        .has_value() &&
+                    gradient.quad_to(700.0f, 155.0f, 650.0f, 210.0f)
+                        .has_value() &&
+                    gradient.cubic_to(570.0f, 255.0f, 460.0f, 255.0f,
+                                      400.0f, 210.0f)
+                        .has_value() &&
+                    gradient.quad_to(350.0f, 150.0f, 380.0f, 80.0f)
+                        .has_value() &&
+                    gradient.close().has_value(),
+                "gradient path construction failed");
+        const Paint gradient_paint = Paint::linear_gradient(
+            Color{1.0f, 0.1f, 0.06f, 1.0f},
+            Color{0.05f, 0.35f, 1.0f, 1.0f}, 380.0f, 80.0f, 690.0f, 230.0f);
+        require(libliui::core::fill_path_paint(canvas, gradient,
+                                               gradient_paint)
+                    .has_value(),
+                "gradient path fill failed");
+        require(libliui::core::stroke_path_style(
+                    canvas, gradient, Color{0.95f, 0.85f, 0.35f, 1.0f},
+                    StrokeStyle{.width = 3.0f})
+                    .has_value(),
+                "path stroke failed");
+
+        if (!image) {
+            auto created = Image::create(canvas, 4, 4, image_pixels, 0,
+                                         ImageFilter::linear);
+            require(created.has_value(), "image object creation failed");
+            if (created) {
+                image.emplace(std::move(*created));
+            }
+        }
+        if (image) {
+            Path image_path;
+            require(make_path(image_path, 400.0f, 300.0f, 180.0f, 110.0f),
+                    "image path construction failed");
+            const Paint image_paint = Paint::from_image(
+                *image, Rect{400.0f, 300.0f, 180.0f, 110.0f});
+            require(libliui::core::fill_path_paint(canvas, image_path,
+                                                   image_paint)
+                        .has_value(),
+                    "image paint failed");
+        }
+
+        if (!material) {
+            auto created = Material::create(
+                canvas, std::span<const std::uint8_t>(
+                            acceptance_swap_spv, sizeof acceptance_swap_spv));
+            require(created.has_value(), "material creation failed");
+            if (created) {
+                material.emplace(std::move(*created));
+            }
+        }
+        if (!layer) {
+            auto created = Layer::create(canvas);
+            require(created.has_value(), "layer creation failed");
+            if (created) {
+                layer.emplace(std::move(*created));
+            }
+        }
+        if (material && layer) {
+            require(libliui::core::set_layer_material(*layer, *material)
+                        .has_value(),
+                    "layer material binding failed");
+            require(libliui::core::begin_layer(
+                        canvas, *layer, Rect{24.0f, 320.0f, 300.0f, 110.0f})
+                        .has_value(),
+                    "layer begin failed");
+            Path panel;
+            require(make_path(panel, 24.0f, 320.0f, 300.0f, 110.0f),
+                    "material panel path failed");
+            require(libliui::core::fill_path(
+                        canvas, panel, Color{0.25f, 0.5f, 0.75f, 1.0f})
+                        .has_value(),
+                    "material panel fill failed");
+            require(libliui::core::end_layer(canvas).has_value(),
+                    "layer end failed");
+        }
+
+        if (!canvas.save().has_value()) {
+            require(false, "canvas save failed");
+        } else {
+            require(canvas.translate(610.0f, 350.0f).has_value() &&
+                        canvas.rotate(0.35f).has_value(),
+                    "canvas transform failed");
+            Path star;
+            require(star.move_to(-42.0f, -30.0f).has_value() &&
+                        star.line_to(42.0f, -30.0f).has_value() &&
+                        star.line_to(42.0f, 30.0f).has_value() &&
+                        star.line_to(-42.0f, 30.0f).has_value() &&
+                        star.close().has_value(),
+                    "transform path construction failed");
+            require(libliui::core::fill_path(
+                        canvas, star, Color{0.9f, 0.2f, 0.55f, 1.0f})
+                        .has_value(),
+                    "transformed path fill failed");
+            require(canvas.restore().has_value(), "canvas restore failed");
+        }
+
+        TextStyle text_style;
+        text_style.size = 20.0f;
+        text_style.color = Color{0.92f, 0.92f, 0.96f, 1.0f};
+        auto text = Text::create(
+            "Text object: public contract scene", text_style, 620.0f);
+        require(text.has_value(), "text object creation failed");
+        if (text) {
+            require(text->draw(canvas, 400.0f, 480.0f).has_value(),
+                    "text object draw failed");
+        }
+    };
+
+    auto window = Window::create(
+        *application,
+        Window::Options{.width = 760, .height = 520,
+                        .title = "libliui canvas acceptance"},
+        std::move(callbacks));
+    if (!window) {
+        fail("window creation failed");
+        return 1;
+    }
+
+    Capture capture;
+    const auto requested = window->capture_next(
+        [&](std::uint32_t width, std::uint32_t height,
+            std::span<const std::uint8_t> pixels) {
+            capture.width = width;
+            capture.height = height;
+            capture.pixels.assign(pixels.begin(), pixels.end());
+            capture.valid =
+                width != 0 && height != 0 &&
+                pixels.size() == static_cast<std::size_t>(width) * height * 4u;
+            capture.called.store(true, std::memory_order_release);
+        });
+    capture.requested = requested.has_value();
+    if (!capture.requested) {
+        fail("frame capture request failed");
+        return 1;
+    }
+
+    std::jthread watchdog([&](std::stop_token stop) {
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!stop.stop_requested() &&
+               !capture.called.load(std::memory_order_acquire) &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (!stop.stop_requested()) {
+            // Stop on success as well as timeout; the window stays open
+            // until the event loop is asked to quit.
+            (void)application->stop();
+        }
+    });
+
+    const auto run = application->run();
+    watchdog.request_stop();
+    watchdog.join();
+    capture.called.store(true, std::memory_order_release);
+
+    if (!run) {
+        fail("application run failed");
+        return 1;
+    }
+    if (!draw_ok) {
+        return 1;
+    }
+    if (!capture.called.load(std::memory_order_acquire) || !capture.valid) {
+        fail("frame capture did not complete");
+        return 1;
+    }
+
+    std::size_t nonblack = 0;
+    std::size_t warm = 0;
+    std::size_t cool = 0;
+    for (std::size_t i = 0; i + 3 < capture.pixels.size(); i += 4) {
+        const int blue = capture.pixels[i];
+        const int green = capture.pixels[i + 1];
+        const int red = capture.pixels[i + 2];
+        if (red + green + blue > 30) {
+            ++nonblack;
+        }
+        if (red > blue + 30 && red > green + 10) {
+            ++warm;
+        }
+        if (blue > red + 30 && blue > green + 10) {
+            ++cool;
+        }
+    }
+    if (nonblack < 1000 || warm < 100 || cool < 100) {
+        fail("captured scene lacks expected warm/cool content");
+        return 1;
+    }
+    if (!output.empty() && !write_ppm(output, capture)) {
+        fail("could not write PPM output");
+        return 1;
+    }
+
+    std::printf("Canvas public-contract acceptance passed: %ux%u, "
+                "nonblack=%zu warm=%zu cool=%zu\n",
+                capture.width, capture.height, nonblack, warm, cool);
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    bool require_wayland = false;
+    std::string output;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--require-wayland") {
+            require_wayland = true;
+        } else if (std::string_view(argv[i]) == "--output" && i + 1 < argc) {
+            output = argv[++i];
+        }
+    }
+    try {
+        return run_acceptance(require_wayland, output);
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "acceptance exception: %s\n", error.what());
+        return 1;
+    }
+}

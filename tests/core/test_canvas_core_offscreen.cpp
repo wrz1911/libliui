@@ -184,6 +184,31 @@ int main() {
                   near(solid_pixel.b, 191) && solid_pixel.a >= 250,
               "solid paint produces the expected RGB");
 
+        libliui_core_path *triangle = nullptr;
+        check(libliui_core_path_create(&triangle) == LIBLIUI_RESULT_OK &&
+                  triangle != nullptr &&
+                  libliui_core_path_move_to(triangle, 20.0f, 20.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(triangle, 100.0f, 20.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(triangle, 60.0f, 100.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_close(triangle) == LIBLIUI_RESULT_OK,
+              "triangle path can be constructed");
+        const auto triangle_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_path_paint(&canvas, triangle, &solid) ==
+                      LIBLIUI_RESULT_OK,
+                  "triangle fill succeeds");
+        });
+        const auto triangle_inside = pixel_at(triangle_image, 60, 40);
+        const auto triangle_outside = pixel_at(triangle_image, 80, 90);
+        check(triangle_inside.a >= 250,
+              "triangle mask fills the interior");
+        check(triangle_outside.r == 0 && triangle_outside.g == 0 &&
+                  triangle_outside.b == 0 && triangle_outside.a == 0,
+              "triangle mask does not tint its bounding box");
+        libliui_core_path_destroy(triangle);
+
         const auto linear = linear_paint(1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
                                          1.0f, 1.0f, 16.0f, 64.0f, 112.0f,
                                          64.0f);

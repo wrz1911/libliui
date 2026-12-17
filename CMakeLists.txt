@@ -1669,6 +1669,16 @@ add_executable(libliui_ui_gallery examples/ui-gallery/main.cpp)
 target_link_libraries(libliui_ui_gallery PRIVATE
     libliui_ui libliui_core Threads::Threads)
 
+add_executable(libliui_agent_canvas_acceptance
+    examples/canvas-acceptance/main.cpp)
+target_link_libraries(libliui_agent_canvas_acceptance PRIVATE
+    libliui_core libliui_ui Threads::Threads)
+target_compile_options(libliui_agent_canvas_acceptance PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_shaders(libliui_agent_canvas_acceptance
+    examples/shaders/acceptance_swap.frag)
+
 if(LIBLIUI_BUILD_UI_CALENDAR)
     add_executable(libliui_ui_calendar_demo examples/ui-calendar/main.cpp)
     target_link_libraries(libliui_ui_calendar_demo PRIVATE

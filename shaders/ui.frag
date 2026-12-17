@@ -385,7 +385,13 @@ void main() {
         vec2 sz = max(p.rect.zw, vec2(1.0));
         vec2 pad = min(vec2(0.5) / sz, vec2(0.5));
         vec2 uv = mix(p.uv.xy, p.uv.zw, clamp((local + half_size) / sz, pad, vec2(1.0) - pad));
-        o = texture(textures[nonuniformEXT(p.info.y)], uv) * p.color * cov;
+        vec4 sampled = texture(textures[nonuniformEXT(p.info.y)], uv);
+        if ((p.info.z & FLAG_ALPHA_MASK) != 0u) {
+            // Coverage textures carry white RGB plus alpha coverage; convert
+            // them to premultiplied rgba before tinting.
+            sampled = vec4(sampled.rgb * sampled.a, sampled.a);
+        }
+        o = sampled * p.color * cov;
         if (p.color.a < 0.95 || (p.info.z & FLAG_GRADIENT) != 0u) {
             o = dither(o, cov);
         }

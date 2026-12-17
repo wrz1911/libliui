@@ -316,7 +316,7 @@ namespace libliui::ui {
         }
     }
 
-    void Painter::image(Rect r, gfx::TextureId tex, float radius, Color tint, Rect uv, bool dither, float angle) {
+    void Painter::image(Rect r, gfx::TextureId tex, float radius, Color tint, Rect uv, bool dither, float angle, bool alpha_mask) {
         if (r.w <= 0 || r.h <= 0 || tint.a * alpha_ <= 1.f / 512.f) {
             return;
         }
@@ -331,7 +331,10 @@ namespace libliui::ui {
         p.params[3] = angle;
         p.info[1] = tex;
         if (dither) {
-            p.info[2] = gfx::flag_gradient;
+            p.info[2] |= gfx::flag_gradient;
+        }
+        if (alpha_mask) {
+            p.info[2] |= gfx::flag_alpha_mask;
         }
     }
 

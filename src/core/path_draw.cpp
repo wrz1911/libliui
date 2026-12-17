@@ -235,7 +235,9 @@ namespace {
                 static_cast<float>(from.x), static_cast<float>(from.y),
                 static_cast<float>(to.x), static_cast<float>(to.y));
         } else {
-            canvas->painter->image(rect, mask.texture, 0.0f, start);
+            canvas->painter->image(rect, mask.texture, 0.0f, start,
+                                   {0.0f, 0.0f, 1.0f, 1.0f}, false, 0.0f,
+                                   true);
         }
         return true;
     }

@@ -89,7 +89,7 @@ namespace libliui::ui {
                             float mask_width, float mask_height,
                             float pad);
         // uv selects the part of the texture that fills r. dither breaks 8-bit banding on smooth low-res layers.
-        void image(Rect r, gfx::TextureId tex, float radius, Color tint = {1, 1, 1, 1}, Rect uv = {0, 0, 1, 1}, bool dither = false, float angle = 0);
+        void image(Rect r, gfx::TextureId tex, float radius, Color tint = {1, 1, 1, 1}, Rect uv = {0, 0, 1, 1}, bool dither = false, float angle = 0, bool alpha_mask = false);
         // Mask alpha times a linear gradient. Gradient points are logical
         // coordinates in the Painter's window space.
         void mask_gradient(Rect r, gfx::TextureId mask, Color start, Color end,

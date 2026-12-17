@@ -46,6 +46,24 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 公开契约验收与 mask 预乘修复（Round 25）
+
+- 新增 `examples/canvas-acceptance/main.cpp`：只包含公开头文件，组合
+  Canvas/Path/Paint/Image/Layer/Material/Text、快速 UI 和 `Window::capture_next`，
+  绘制复杂场景并验证真实捕获帧的像素（非黑/暖/冷）。CTest
+  `acceptance.canvas_public`；`--output` 可导 PPM。示例 shader 在
+  `examples/shaders/acceptance_swap.frag`，构建期编译并通过 #embed 嵌入。
+- 验收过程中发现并修复 Path 覆盖率 mask 在 image 分支未预乘：`Painter::image`
+  新增 `alpha_mask` 参数，Path 实心填充/描边走该分支；shader 在
+  `FLAG_ALPHA_MASK` 时把 mask RGB 乘 alpha，修复整个 mask AABB 被着色的大矩形
+  缺陷。offscreen 测试新增三角形带外透明回归。
+- 文档：`docs/AGENT-ACCEPTANCE.md`、docs 索引、Canvas 契约、实现状态、决策
+  B-339/B-340。全量 dev 45/45；真实 KWin/Wayland 手动验收通过
+  (`--require-wayland --output`)，CTest 无 Wayland 时 SKIP；`--output` PPM 已人工
+  查看渐变曲线、图像、材质滤镜、文字与快速 UI 元素。
+- 结论：公开契约已能产出复杂绘图程序并可验证像素；仍需外部 Agent 实测、
+  Agency render.snapshot、旧 UI/Canvas 深度迁移。
+
 ## 2026-12-17 公开窗口帧捕获（Round 24）
 
 - 公共窗口：`libliui_core_window_capture_next(window, callback, userdata)` /

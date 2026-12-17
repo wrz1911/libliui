@@ -60,7 +60,9 @@
   non-zero/even-odd 差异、边界、错误、覆盖率掩码、变换与描边；真实
   KWin/Wayland Canvas 测试覆盖状态栈、Path 填充/描边、Paint、Layer 捕获/合成、
   clip 恢复与禁止嵌套；`core.text_object` 覆盖 Text 对象创建、校验和
-  所有权，离屏测试覆盖 measure/draw/hit/position/selection；
+  所有权，离屏测试覆盖 measure/draw/hit/position/selection；公开契约验收
+  `examples/canvas-acceptance` 只用公开头文件组合 Path/Paint/Image/Layer/
+  Material/Text/UI 并捕获真实窗口帧；
 - **尚未实现**：Layer 的 blend 与嵌套（已支持路径 alpha mask、blur filter 与
   Material filter）；Paint 的 filter/blend；Material 的 Paint 路径、顶点 shader、
   额外 uniform/纹理参数与重建策略；GPU stencil 填充，以及旧绘制函数的状态变换

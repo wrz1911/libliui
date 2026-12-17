@@ -27,6 +27,9 @@
   集成测试 `agency.atspi` 覆盖节点树查询与 DoAction -> World action -> 节点更新；
 - 公开窗口帧捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`
   请求下一帧的一次性 BGRA8 读回；为 Agent 验收与后续 `render.snapshot` 提供像素基础；
+- 公开契约验收：`examples/canvas-acceptance` 只读公开头文件绘制复杂 Canvas/UI
+  场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
+  [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；
 - 仍未实现：Agency render 帧协议接入、多客户端 UDS server、UI 事件循环集成；
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充和 styled 描边（butt/round/square caps，
