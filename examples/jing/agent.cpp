@@ -1379,9 +1379,6 @@ std::string Agent::run_shell(std::string_view arguments) {
         tty_cols = static_cast<int>(
             parsed["cols"].get<std::int64_t>());
     }
-    if (tty && shell_) {
-        return "当前 shell provider 不支持 PTY";
-    }
     if (approval_ && !approval_(command)) {
         return "用户拒绝执行此命令。";
     }
@@ -1395,6 +1392,9 @@ std::string Agent::run_shell(std::string_view arguments) {
     int pty_master = -1;
     std::string pty_slave;
     if (tty) {
+        job->tty = true;
+    }
+    if (tty && !shell_) {
         auto master = open_pty_master(tty_rows, tty_cols, pty_slave);
         if (!master) {
             return master.error();
@@ -1409,7 +1409,6 @@ std::string Agent::run_shell(std::string_view arguments) {
         }
         (void)::fcntl(write_fd, F_SETFD, FD_CLOEXEC);
         job->stdin_write_fd = write_fd;
-        job->tty = true;
     } else if (use_stdin && !shell_) {
         std::array<int, 2> pipe_fds{-1, -1};
         if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
@@ -1466,7 +1465,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             job->pid = pid;
         };
         std::expected<libliui::native::RunResult, std::string> result;
-        if (tty) {
+        if (tty && !shell_) {
             auto pty = run_pty_stream(
                 job->command, pty_shell, pty_slave, pty_master,
                 settings_.shell_timeout_ms, stream, continue_run,
@@ -1480,7 +1479,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             ShellRequest request;
             request.command = job->command;
             request.timeout_ms = settings_.shell_timeout_ms;
-            request.tty = false;
+            request.tty = tty;
             request.stdin = use_stdin;
             request.rows = tty_rows;
             request.cols = tty_cols;

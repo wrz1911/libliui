@@ -335,8 +335,7 @@ std::string build_system_prompt(const std::string &environment) {
         "shell_input 写入或 eof，用 shell_signal 发送 INT/TERM/KILL 等信号；"
         "需要终端语义、合并 stdout/stderr 或真实 PTY 时用 shell_tty，"
         "再用 shell_input/shell_poll/shell_signal/shell_stop 控制；"
-        "远端 unixd provider 通过持久 session 支持 stdin 与信号；PTY 暂不"
-        "支持。\n\n"
+        "远端 unixd provider 通过持久 session 支持 stdin、信号与 PTY。\n\n"
         "文件操作直接使用原生文件描述符工具：fs_open 取得 handle 并在打开时"
         "请求一次用户审批，fs_read/fs_write 用显式字节偏移读写，fs_truncate "
         "调整长度，fs_stat 查看 fstat，fs_sync 落盘，fs_list 做高频目录遍历，"
@@ -2272,9 +2271,6 @@ int main(int argc, char **argv) {
                 jing::ShellControl &control)
             -> std::expected<libliui::native::RunResult,
                              std::string> {
-            if (request.tty) {
-                return std::unexpected("远端 shell provider 暂不支持 PTY");
-            }
             auto client =
                 libliui::native::ServiceClient::connect(unix_socket);
             if (!client) {
@@ -2287,6 +2283,9 @@ int main(int argc, char **argv) {
             start["command"] = request.command;
             start["timeout_ms"] = request.timeout_ms;
             start["stdin"] = request.stdin;
+            start["tty"] = request.tty;
+            start["rows"] = request.rows;
+            start["cols"] = request.cols;
             const auto started = client->request_json(start.dump());
             if (!started) {
                 return std::unexpected(

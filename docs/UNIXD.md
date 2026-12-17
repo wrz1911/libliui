@@ -89,8 +89,9 @@ unit 文件见
 - `shell.signal` 向进程组发送信号；
 - `shell.stop` 请求取消。
 
-这条会话通道支持普通管道 stdin/信号；服务端 PTY 以及景的远端 `shell_tty`
-仍未接入。
+这条会话通道支持普通管道 stdin/信号，也支持 `tty: true` 的 POSIX PTY
+（合并 stdout/stderr、Ctrl-D、窗口大小）；景的远端 `shell_tty` 已接到该
+模式。
 
 协议面向本机 UDS；它不是直接暴露到局域网的认证协议。
 

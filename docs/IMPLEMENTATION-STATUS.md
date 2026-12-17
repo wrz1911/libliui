@@ -397,11 +397,15 @@
   `jing.agency_remote`；
 - 本地 shell 作业支持 `shell_input`（stdin，`stdin: true`）和
   `shell_signal`（进程组 INT/TERM/KILL 等）；native ABI 新增
-  `libliui_unix_shell_run_stream_io`，远端 unixd 暂不支持这两项；
+  `libliui_unix_shell_run_stream_io`；unixd 通过持久 session 支持 stdio
+  与信号；
 - 原生 PTY：`shell_tty` 使用 `posix_openpt`/`grantpt`/`unlockpt` 创建伪终端，
   子进程 `setsid`/`TIOCSCTTY`，合并 stdout/stderr 并复用 shell job 的
   poll/input/signal/stop；`shell_input eof` 在 PTY 发送 Ctrl-D；测试
   `jing.agent`；
+- 远端 session PTY：unixd `shell.start` 的 `tty: true` 走服务端 POSIX PTY，
+  景的 `--unix-socket` shell_tty 已接入；协议测试覆盖 PTY 输入、Ctrl-D 与
+  输出；
 - 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
   inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
   `jing.agent` 覆盖普通事件、递归和真实队列溢出；

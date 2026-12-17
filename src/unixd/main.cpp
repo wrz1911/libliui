@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -20,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <fcntl.h>
 #include <map>
@@ -30,7 +32,10 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <sys/un.h>
+#include <termios.h>
 #include <thread>
 #include <unistd.h>
 
@@ -226,6 +231,7 @@ struct ShellSession {
     std::deque<nlohmann::json> events;
     bool finished = false;
     bool stop = false;
+    bool pty = false;
     int pid = 0;
     int input_fd = -1;
     std::string error;
@@ -269,6 +275,205 @@ void LIBLIUI_CALL session_started(void *userdata, std::int32_t pid) {
     session->pid = pid;
 }
 
+std::string pty_shell_path() {
+    const char *shell = std::getenv("SHELL");
+    if (shell != nullptr && *shell != '\0') {
+        return shell;
+    }
+    return "/bin/sh";
+}
+
+std::expected<int, std::string> open_pty_master(int rows, int cols,
+                                                std::string &slave_name) {
+    const int master =
+        ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (master < 0) {
+        return std::unexpected(
+            std::string("posix_openpt failed: ") +
+            std::strerror(errno));
+    }
+    if (::grantpt(master) != 0 || ::unlockpt(master) != 0) {
+        const int error = errno;
+        (void)::close(master);
+        return std::unexpected(
+            std::string("grantpt/unlockpt failed: ") +
+            std::strerror(error));
+    }
+    const char *name = ::ptsname(master);
+    if (name == nullptr) {
+        const int error = errno;
+        (void)::close(master);
+        return std::unexpected(
+            std::string("ptsname failed: ") + std::strerror(error));
+    }
+    slave_name = name;
+    winsize window{};
+    window.ws_row = static_cast<unsigned short>(std::clamp(rows, 1, 500));
+    window.ws_col = static_cast<unsigned short>(std::clamp(cols, 1, 500));
+    (void)::ioctl(master, TIOCSWINSZ, &window);
+    return master;
+}
+
+void run_pty_session(std::shared_ptr<ShellSession> session,
+                     std::string command, std::string shell_path,
+                     std::string slave_name, int master_fd,
+                     std::uint32_t timeout_ms) {
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        std::lock_guard lock(session->mutex);
+        session->error = "pty fork failed";
+        session->finished = true;
+        session->input_fd = -1;
+        (void)::close(master_fd);
+        session->cv.notify_all();
+        return;
+    }
+    if (pid == 0) {
+        (void)::setsid();
+        const int slave =
+            ::open(slave_name.c_str(), O_RDWR | O_NOCTTY);
+        if (slave < 0) {
+            ::_exit(127);
+        }
+        (void)::ioctl(slave, TIOCSCTTY, 0);
+        (void)::dup2(slave, STDIN_FILENO);
+        (void)::dup2(slave, STDOUT_FILENO);
+        (void)::dup2(slave, STDERR_FILENO);
+        if (slave > 2) {
+            (void)::close(slave);
+        }
+        (void)::close(master_fd);
+        (void)::signal(SIGPIPE, SIG_DFL);
+        ::execl(shell_path.c_str(), shell_path.c_str(), "-c",
+                command.c_str(), static_cast<char *>(nullptr));
+        ::_exit(127);
+    }
+    {
+        std::lock_guard lock(session->mutex);
+        session->pid = pid;
+    }
+    const int flags = ::fcntl(master_fd, F_GETFL, 0);
+    if (flags >= 0) {
+        (void)::fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
+    }
+    std::string output;
+    bool timed_out = false;
+    bool cancelled = false;
+    bool reaped = false;
+    bool term_sent = false;
+    bool kill_sent = false;
+    int status = 0;
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(timeout_ms);
+    auto kill_deadline = deadline;
+    while (!reaped) {
+        std::array<char, 8192> buffer{};
+        for (;;) {
+            const ssize_t count =
+                ::read(master_fd, buffer.data(), buffer.size());
+            if (count > 0) {
+                const std::string_view chunk(
+                    buffer.data(), static_cast<std::size_t>(count));
+                output.append(chunk);
+                nlohmann::json event;
+                event["event"] = "shell.output";
+                event["stream"] = "stdout";
+                event["data_base64"] = base64_encode(chunk);
+                {
+                    std::lock_guard lock(session->mutex);
+                    session->events.push_back(std::move(event));
+                }
+                session->cv.notify_all();
+                continue;
+            }
+            if (count < 0 && errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+        if (waited == pid) {
+            reaped = true;
+            break;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!timed_out && now >= deadline) {
+            timed_out = true;
+        }
+        {
+            std::lock_guard lock(session->mutex);
+            if (session->stop) {
+                cancelled = true;
+            }
+        }
+        if (timed_out || cancelled) {
+            if (!term_sent) {
+                (void)::kill(-pid, SIGTERM);
+                term_sent = true;
+                kill_deadline = now + std::chrono::milliseconds(300);
+            } else if (!kill_sent && now >= kill_deadline) {
+                (void)::kill(-pid, SIGKILL);
+                kill_sent = true;
+            }
+        }
+        pollfd descriptor{master_fd, POLLIN, 0};
+        const int ready = ::poll(&descriptor, 1, 50);
+        if (ready < 0 && errno != EINTR) {
+            break;
+        }
+    }
+    for (;;) {
+        std::array<char, 8192> buffer{};
+        const ssize_t count =
+            ::read(master_fd, buffer.data(), buffer.size());
+        if (count > 0) {
+            const std::string_view chunk(
+                buffer.data(), static_cast<std::size_t>(count));
+            output.append(chunk);
+            nlohmann::json event;
+            event["event"] = "shell.output";
+            event["stream"] = "stdout";
+            event["data_base64"] = base64_encode(chunk);
+            {
+                std::lock_guard lock(session->mutex);
+                session->events.push_back(std::move(event));
+            }
+            session->cv.notify_all();
+            continue;
+        }
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            pollfd descriptor{master_fd, POLLIN, 0};
+            const int ready = ::poll(&descriptor, 1, 10);
+            if (ready <= 0) {
+                break;
+            }
+            continue;
+        }
+        break;
+    }
+    {
+        std::lock_guard lock(session->mutex);
+        nlohmann::json result;
+        result["exit_code"] =
+            WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        result["term_signal"] =
+            WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+        result["timed_out"] = timed_out;
+        result["truncated"] = false;
+        result["stdout_base64"] = base64_encode(output);
+        result["stderr_base64"] = "";
+        session->result = std::move(result);
+        session->finished = true;
+        session->input_fd = -1;
+    }
+    (void)::close(master_fd);
+    session->cv.notify_all();
+}
+
 std::string run_result_json(libliui_unix_run_result &result) {
     nlohmann::json value;
     value["exit_code"] = result.exit_code;
@@ -310,10 +515,42 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         }
         timeout_ms = static_cast<std::uint32_t>(value);
     }
-    const bool open_stdin = request.value("stdin", true);
+    const bool tty = request.value("tty", false);
+    int rows = 24;
+    int cols = 80;
+    if (request.contains("rows")) {
+        if (!request["rows"].is_number_integer() ||
+            request["rows"].get<std::int64_t>() < 1 ||
+            request["rows"].get<std::int64_t>() > 500) {
+            return send_error(fd, "rows is out of range",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        rows = static_cast<int>(request["rows"].get<std::int64_t>());
+    }
+    if (request.contains("cols")) {
+        if (!request["cols"].is_number_integer() ||
+            request["cols"].get<std::int64_t>() < 1 ||
+            request["cols"].get<std::int64_t>() > 500) {
+            return send_error(fd, "cols is out of range",
+                              LIBLIUI_RESULT_INVALID_ARGUMENT);
+        }
+        cols = static_cast<int>(request["cols"].get<std::int64_t>());
+    }
+    const bool open_stdin = !tty && request.value("stdin", true);
     auto session = std::make_shared<ShellSession>();
     int stdin_read = -1;
-    if (open_stdin) {
+    int pty_master = -1;
+    std::string pty_slave;
+    if (tty) {
+        auto master = open_pty_master(rows, cols, pty_slave);
+        if (!master) {
+            return send_error(fd, master.error(),
+                              LIBLIUI_RESULT_PLATFORM);
+        }
+        pty_master = *master;
+        session->input_fd = pty_master;
+        session->pty = true;
+    } else if (open_stdin) {
         std::array<int, 2> pipe_fds{-1, -1};
         if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
             return send_error(fd, "shell.start cannot create stdin pipe",
@@ -336,34 +573,44 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
         id = "session-" + std::to_string(next_session_id++);
         sessions[id] = session;
     }
-    std::thread([session, id, command, timeout_ms,
-                 stdin_read]() {
-        libliui_unix_run_result result{};
-        result.struct_size = sizeof(result);
-        const libliui_result code =
-            libliui_unix_shell_run_stream_io(
-                command.data(), static_cast<std::uint32_t>(command.size()),
-                timeout_ms, stdin_read, &session_stream, session.get(),
-                &session_continue, session.get(), &session_started,
-                session.get(), &result);
-        {
-            std::lock_guard lock(session->mutex);
-            if (code != LIBLIUI_RESULT_OK) {
-                session->error = libliui_unix_result_message(code);
-                libliui_unix_run_result_destroy(&result);
-            } else {
-                session->result = nlohmann::json::parse(
-                    run_result_json(result));
+    if (tty) {
+        std::thread([session, command, timeout_ms, pty_master,
+                     pty_slave]() {
+            run_pty_session(std::move(session), command,
+                            pty_shell_path(), pty_slave, pty_master,
+                            timeout_ms);
+        }).detach();
+    } else {
+        std::thread([session, id, command, timeout_ms,
+                     stdin_read]() {
+            libliui_unix_run_result result{};
+            result.struct_size = sizeof(result);
+            const libliui_result code =
+                libliui_unix_shell_run_stream_io(
+                    command.data(),
+                    static_cast<std::uint32_t>(command.size()),
+                    timeout_ms, stdin_read, &session_stream,
+                    session.get(), &session_continue, session.get(),
+                    &session_started, session.get(), &result);
+            {
+                std::lock_guard lock(session->mutex);
+                if (code != LIBLIUI_RESULT_OK) {
+                    session->error = libliui_unix_result_message(code);
+                    libliui_unix_run_result_destroy(&result);
+                } else {
+                    session->result = nlohmann::json::parse(
+                        run_result_json(result));
+                }
+                session->finished = true;
+                if (session->input_fd >= 0) {
+                    (void)::close(session->input_fd);
+                    session->input_fd = -1;
+                }
             }
-            session->finished = true;
-            if (session->input_fd >= 0) {
-                (void)::close(session->input_fd);
-                session->input_fd = -1;
-            }
-        }
-        session->cv.notify_all();
-        (void)id;
-    }).detach();
+            session->cv.notify_all();
+            (void)id;
+        }).detach();
+    }
     nlohmann::json response;
     response["ok"] = true;
     response["result"] = {{"job_id", id}};
@@ -511,8 +758,21 @@ bool handle_session_input(int fd, const nlohmann::json &request) {
             written += static_cast<std::size_t>(count);
         }
         if (request.value("eof", false)) {
-            (void)::close(session->input_fd);
-            session->input_fd = -1;
+            if (session->pty) {
+                const char eot = '\x04';
+                while (::write(session->input_fd, &eot, 1) < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        break;
+                    }
+                    break;
+                }
+            } else {
+                (void)::close(session->input_fd);
+                session->input_fd = -1;
+            }
         }
     }
     nlohmann::json response;

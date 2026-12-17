@@ -258,6 +258,66 @@ def main() -> int:
                 print("shell.signal did not finish sleep", file=sys.stderr)
                 return 1
 
+            tty_started = call(
+                sock,
+                {
+                    "op": "shell.start",
+                    "command": "cat",
+                    "timeout_ms": 5000,
+                    "tty": True,
+                },
+            )["result"]
+            tty_id = tty_started.get("job_id")
+            if not tty_id:
+                print(f"shell.start tty returned no job_id: {tty_started}", file=sys.stderr)
+                return 1
+            for _ in range(50):
+                ready = call(
+                    sock,
+                    {
+                        "op": "shell.poll",
+                        "job_id": tty_id,
+                        "wait_ms": 100,
+                    },
+                )["result"]
+                if ready.get("pid"):
+                    break
+            else:
+                print("PTY session never reported pid", file=sys.stderr)
+                return 1
+            call(
+                sock,
+                {
+                    "op": "shell.input",
+                    "job_id": tty_id,
+                    "data_base64": base64.b64encode(b"tty-remote\n").decode(),
+                    "eof": True,
+                },
+            )
+            tty_text = b""
+            tty_finished = None
+            for _ in range(50):
+                polled = call(
+                    sock,
+                    {
+                        "op": "shell.poll",
+                        "job_id": tty_id,
+                        "wait_ms": 100,
+                    },
+                )["result"]
+                for event in polled.get("events", []):
+                    if event.get("event") == "shell.output":
+                        tty_text += base64.b64decode(event["data_base64"])
+                if polled.get("finished"):
+                    tty_finished = polled
+                    break
+            if tty_finished is None or b"tty-remote" not in tty_text:
+                print(
+                    f"PTY session output wrong: {tty_text} {tty_finished}",
+                    file=sys.stderr,
+                )
+                return 1
+
             timed = call(
                 sock,
                 {

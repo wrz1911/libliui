@@ -298,7 +298,8 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 - 底层 native API 为 `libliui_unix_shell_run_stream_io`，新增 stdin fd 与
   started(pid) 回调；`libliui_unix` ABI 快照已更新。远端 unixd 通过
   `shell.start/poll/input/signal/stop` 持久 session 支持 stdin 与信号；
-  ServiceClient 和景的远端 ShellRunner 已接入这条路径；远端 PTY 仍未接入。
+  ServiceClient 和景的远端 ShellRunner 已接入这条路径；`tty: true` 的
+  session 也在服务端使用 POSIX PTY。
 - `shell_tty` 启动真实伪终端：子进程 `setsid` 并接管 slave 为控制终端，
   stdout/stderr 合流，行规程和回显生效；默认 24×80，可传 `rows`/`cols`。
   它仍返回同一套 `job_id`，由 `shell_poll`/`shell_input`/`shell_signal`/
