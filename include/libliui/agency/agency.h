@@ -163,6 +163,36 @@ libliui_agency_world_set_input_handler(libliui_agency_world *world,
                                        void *userdata);
 
 /*
+ * Ordered multi-handler routing. Added handlers run in registration order
+ * before the legacy handler installed by set_action/command/input_handler.
+ * A handler returning LIBLIUI_RESULT_UNSUPPORTED declines the request; any
+ * other non-OK result is an error. The first OK handler wins. Tokens are
+ * opaque, non-zero and per-World; remove handlers before releasing their
+ * userdata. Host callbacks still run on the World's calling thread.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_add_action_handler(libliui_agency_world *world,
+                                        libliui_agency_action_fn handler,
+                                        void *userdata, uint64_t *out_token);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_remove_action_handler(libliui_agency_world *world,
+                                           uint64_t token);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_add_command_handler(libliui_agency_world *world,
+                                         libliui_agency_command_fn handler,
+                                         void *userdata, uint64_t *out_token);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_remove_command_handler(libliui_agency_world *world,
+                                            uint64_t token);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_add_input_handler(libliui_agency_world *world,
+                                       libliui_agency_input_fn handler,
+                                       void *userdata, uint64_t *out_token);
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_remove_input_handler(libliui_agency_world *world,
+                                          uint64_t token);
+
+/*
  * Attaches a render snapshot provider to a World. The handler writes a
  * NUL-terminated JSON object to *out_json; on success the pointer must be
  * allocated with malloc() and is released by Agency with free(). The result

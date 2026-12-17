@@ -366,6 +366,14 @@ v0 事件字段：
   wl 窗口注入，走与真实输入相同的窗口回调；命令式语义仍应优先使用
   `act` / `command`。
 
+### 多 handler 路由
+
+World 的 action/command/input 均可通过
+`libliui_agency_world_add_*_handler` 注册有序 handler，返回
+`LIBLIUI_RESULT_UNSUPPORTED` 表示交给下一个 handler；首个 OK 生效。旧的
+`set_*_handler` 作为所有新增 handler 之后的 fallback。token 用于
+`remove_*_handler`，userdata 生命周期由宿主保证。
+
 ### `command`
 
 应用动作：

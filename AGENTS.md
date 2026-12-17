@@ -90,6 +90,16 @@
 - 未做：外部 Agent 自主生成/控制该场景（仍是固定 fixture）；GPU stencil、
   旧 Canvas 状态变换、Material Paint 的验收覆盖。
 
+## 2026-12-17 World 多 handler 路由（新目标 Round 17）
+
+- Agency World 的 action/command/input 新增 add/remove handler（token），
+  新 handler 先于旧 set_*_handler；UNSUPPORTED 表示继续，首个 OK 生效，其他
+  错误直接返回。分发器在 C ABI wrapper 层组合，不改变内部 World 语义。
+- C ABI 测试覆盖：两个 action/command/input route 的第一个 decline、第二个
+  accept；移除 accept 后旧 handler 回退；token 移除。
+- 文档、决策 B-397、Agency ABI 快照已更新；dev 59/59，Qimen 3/3。
+- 未做：handler 返回结果 JSON；按节点/命令前缀自动路由；World 唯一真源。
+
 ## 2026-12-17 Path/Image 进入 Canvas 对象模型（新目标 Round 16）
 
 - CanvasAgency 对象新增 `path`/`image` 载体，text/layer/path/image 最多一个；

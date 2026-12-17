@@ -51,6 +51,69 @@ static libliui_result on_input(void *userdata, const char *event_json) {
     return LIBLIUI_RESULT_OK;
 }
 
+static int g_route_action_decline;
+static int g_route_action_accept;
+static int g_route_command_decline;
+static int g_route_command_accept;
+static int g_route_input_decline;
+static int g_route_input_accept;
+
+static libliui_result on_action_decline(void *userdata, const char *node,
+                                        const char *action,
+                                        const char *args_json) {
+    (void)userdata;
+    (void)node;
+    (void)action;
+    (void)args_json;
+    ++g_route_action_decline;
+    return LIBLIUI_RESULT_UNSUPPORTED;
+}
+
+static libliui_result on_action_accept(void *userdata, const char *node,
+                                       const char *action,
+                                       const char *args_json) {
+    (void)userdata;
+    (void)node;
+    (void)action;
+    (void)args_json;
+    ++g_route_action_accept;
+    return LIBLIUI_RESULT_OK;
+}
+
+static libliui_result on_command_decline(void *userdata, const char *name,
+                                         const char *args_json) {
+    (void)userdata;
+    (void)name;
+    (void)args_json;
+    ++g_route_command_decline;
+    return LIBLIUI_RESULT_UNSUPPORTED;
+}
+
+static libliui_result on_command_accept(void *userdata, const char *name,
+                                        const char *args_json) {
+    (void)userdata;
+    (void)args_json;
+    ++g_route_command_accept;
+    return strcmp(name, "save") == 0 ? LIBLIUI_RESULT_OK
+                                      : LIBLIUI_RESULT_UNSUPPORTED;
+}
+
+static libliui_result on_input_decline(void *userdata,
+                                       const char *event_json) {
+    (void)userdata;
+    (void)event_json;
+    ++g_route_input_decline;
+    return LIBLIUI_RESULT_UNSUPPORTED;
+}
+
+static libliui_result on_input_accept(void *userdata,
+                                      const char *event_json) {
+    (void)userdata;
+    (void)event_json;
+    ++g_route_input_accept;
+    return LIBLIUI_RESULT_OK;
+}
+
 static libliui_result on_render(void *userdata, char **out_json) {
     (void)userdata;
     ++g_render_calls;
@@ -225,6 +288,39 @@ int main(void) {
     libliui_agency_string_free(response);
     response = NULL;
 
+    uint64_t action_decline_token = 0;
+    uint64_t action_accept_token = 0;
+    CHECK(libliui_agency_world_add_action_handler(
+              world, on_action_decline, NULL, &action_decline_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_add_action_handler(
+              world, on_action_accept, NULL, &action_accept_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":31,\"method\":\"act\","
+              "\"params\":{\"node\":\"editor\",\"action\":\"focus\"}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"result\"") != NULL);
+    CHECK(g_route_action_decline == 1 && g_route_action_accept == 1 &&
+          g_action_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_action_handler(
+              world, action_accept_token) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":32,\"method\":\"act\","
+              "\"params\":{\"node\":\"editor\",\"action\":\"focus\"}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"result\"") != NULL);
+    CHECK(g_route_action_decline == 2 && g_route_action_accept == 1 &&
+          g_action_calls == 2);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_action_handler(
+              world, action_decline_token) == LIBLIUI_RESULT_OK);
+
     CHECK(libliui_agency_session_handle_json(
               session,
               "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"observe.subscribe\"}",
@@ -241,6 +337,39 @@ int main(void) {
     CHECK(g_command_calls == 1);
     libliui_agency_string_free(response);
     response = NULL;
+
+    uint64_t command_decline_token = 0;
+    uint64_t command_accept_token = 0;
+    CHECK(libliui_agency_world_add_command_handler(
+              world, on_command_decline, NULL, &command_decline_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_add_command_handler(
+              world, on_command_accept, NULL, &command_accept_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":51,\"method\":\"command\","
+              "\"params\":{\"name\":\"save\",\"args\":{}}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"result\"") != NULL);
+    CHECK(g_route_command_decline == 1 && g_route_command_accept == 1 &&
+          g_command_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_command_handler(
+              world, command_accept_token) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":52,\"method\":\"command\","
+              "\"params\":{\"name\":\"save\",\"args\":{}}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"result\"") != NULL);
+    CHECK(g_route_command_decline == 2 && g_route_command_accept == 1 &&
+          g_command_calls == 2);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_command_handler(
+              world, command_decline_token) == LIBLIUI_RESULT_OK);
     CHECK(notifications != NULL && strstr(notifications, "observe.event") != NULL);
     libliui_agency_string_free(notifications);
     notifications = NULL;
@@ -254,6 +383,39 @@ int main(void) {
     CHECK(g_input_calls == 1);
     libliui_agency_string_free(response);
     response = NULL;
+
+    uint64_t input_decline_token = 0;
+    uint64_t input_accept_token = 0;
+    CHECK(libliui_agency_world_add_input_handler(
+              world, on_input_decline, NULL, &input_decline_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_world_add_input_handler(
+              world, on_input_accept, NULL, &input_accept_token) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":61,\"method\":\"input.inject\","
+              "\"params\":{\"event\":{\"type\":\"key\"}}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"accepted\":true") != NULL);
+    CHECK(g_route_input_decline == 1 && g_route_input_accept == 1 &&
+          g_input_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_input_handler(
+              world, input_accept_token) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":62,\"method\":\"input.inject\","
+              "\"params\":{\"event\":{\"type\":\"key\"}}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"accepted\":true") != NULL);
+    CHECK(g_route_input_decline == 2 && g_route_input_accept == 1 &&
+          g_input_calls == 2);
+    libliui_agency_string_free(response);
+    response = NULL;
+    CHECK(libliui_agency_world_remove_input_handler(
+              world, input_decline_token) == LIBLIUI_RESULT_OK);
 
     CHECK(libliui_agency_session_handle_json(
               session,
