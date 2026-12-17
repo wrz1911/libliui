@@ -1057,6 +1057,37 @@ void publish_a11y(const AppState &state,
             geometry->second, LIBLIUI_UI_A11Y_FLAG_HAS_TEXT,
             state.chart->to_accessible_summary());
     }
+    if (geometry && state.show_history && !state.note_editing) {
+        const std::array<const char *, 4> history_actions{
+            "导出", "导入", "删除",
+            state.history_sort_favorites ? "最近优先" : "收藏优先"};
+        for (std::size_t i = 0; i < history_actions.size(); ++i) {
+            add(600 + i, LIBLIUI_UI_A11Y_ROLE_BUTTON, history_actions[i],
+                history_action_rect(geometry->second, static_cast<int>(i)));
+        }
+        const std::vector<std::size_t> order = history_order(state);
+        const std::size_t first = history_first_clamped(state);
+        const std::size_t visible =
+            std::min<std::size_t>(8, order.size() - std::min(first, order.size()));
+        for (std::size_t row = 0; row < visible; ++row) {
+            const std::size_t index = order[first + row];
+            const qimen_app::HistoryEntry &entry = state.history[index];
+            const bool selected = state.history_selected &&
+                                  *state.history_selected == index;
+            add(700 + index, LIBLIUI_UI_A11Y_ROLE_MENU_ITEM,
+                entry.title + " · " + entry.created_at,
+                Rect{geometry->second.x + 22.0f,
+                     geometry->second.y + 64.0f + row * 48.0f,
+                     geometry->second.width - 44.0f, 48.0f},
+                LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
+                    (selected ? LIBLIUI_UI_A11Y_FLAG_SELECTED : 0u) |
+                    (selected &&
+                             state.focus ==
+                                 AppState::FocusTarget::history
+                         ? LIBLIUI_UI_A11Y_FLAG_FOCUSED
+                         : 0u));
+        }
+    }
     (void)bridge->update(nodes);
 }
 
@@ -1088,6 +1119,24 @@ void activate_a11y_node(AppState &state, std::uint64_t id,
         state.begin_animation();
     } else if (id == 400) {
         state.focus = AppState::FocusTarget::splitter;
+    } else if (id >= 600 && id < 604) {
+        state.focus = AppState::FocusTarget::history;
+        if (id == 600) {
+            state.export_history_file();
+        } else if (id == 601) {
+            state.import_history_file();
+        } else if (id == 602) {
+            state.delete_history_selected();
+        } else {
+            state.toggle_history_sort();
+        }
+    } else if (id >= 700) {
+        const std::size_t index =
+            static_cast<std::size_t>(id - 700);
+        if (index < state.history.size()) {
+            state.focus = AppState::FocusTarget::history;
+            state.load_history_at(index);
+        }
     }
     if (window) {
         (void)window->request_frame();
