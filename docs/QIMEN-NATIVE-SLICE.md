@@ -73,6 +73,7 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
   历史面板“删除”或 Delete 键删除选中条目；
   历史面板支持收藏优先/最近优先排序；
   命理盘使用公开 DocumentTable 绘制十神/四柱/藏干/纳音等主表；
+  命理盘显示乾造/坤造并支持 [ ] 切换；
   命理盘“运程”视图使用 DocumentTable + ScrollArea 显示大运/流年；
   运程视图还显示流月表；
   点击流月行设置选中年份/月份并高亮；

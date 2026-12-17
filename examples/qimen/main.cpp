@@ -1658,6 +1658,18 @@ void draw_details(libliui::ui::Canvas &canvas, const Rect &rect,
         std::string(qimen::pan_type_display_name(chart.pan_type)) +
         " · 奇门";
     add_block({text_run(chart_title, TextRole::display, ThemeColor::text)});
+    if (chart.pan_type == qimen::PanType::MingLi && chart.ming_li) {
+        const std::string zao =
+            chart.ming_li->gender == "女" ||
+                    chart.ming_li->gender == "坤造"
+                ? "坤造"
+                : "乾造";
+        add_block({
+            text_run(zao, TextRole::body, ThemeColor::accent),
+            text_run("  [ ] 性别", TextRole::caption,
+                     ThemeColor::text_dim),
+        });
+    }
     add_block({
         text_run(chart.solar_text, TextRole::body, ThemeColor::text),
         text_run(" · ", TextRole::body, ThemeColor::text_dim),
@@ -2643,6 +2655,22 @@ int main(int argc, char **argv) {
                         }
                         return;
                     }
+                }
+                if (state.chart &&
+                    state.chart->pan_type == qimen::PanType::MingLi &&
+                    (event.keysym == XKB_KEY_bracketleft ||
+                     event.keysym == XKB_KEY_bracketright)) {
+                    state.options.gender =
+                        state.options.gender == "坤造" ? "乾造"
+                                                       : "坤造";
+                    if (state.rebuild()) {
+                        state.status =
+                            "命理 " + state.options.gender;
+                    }
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                    return;
                 }
                 if (event.keysym == XKB_KEY_Tab ||
                     event.keysym == XKB_KEY_ISO_Left_Tab) {
