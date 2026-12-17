@@ -91,6 +91,9 @@
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮
     推理与工具过程保存为 `process` 条目，实时面板消失后历史仍可查看。
+  - 景的 `web_search` 工具调用 DeepSeek Search API，使用当前账号 token 或
+    API key；查询由模型给出，结果由景合并并作为外部资料返回，不是模型自带
+    的联网能力。测试时可用 `JING_SEARCH_ENDPOINT` 指向假搜索服务。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

@@ -56,7 +56,7 @@
 | `libliui_net` | 可选 HTTP(S) 客户端，支持同步请求与分块流式回调，用于模型 API 与会话下载 |
 | `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY C ABI 仍待后续，景的 `shell_tty` 在 examples 层使用 POSIX PTY；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
-| `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
+| `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业、原生文件句柄与 web_search 工具 |
 | DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
 | 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复与 JSONL 迁移 |
@@ -220,8 +220,16 @@ cmake --build --preset jing -j 4
 export JING_API_KEY='...'              # 可选；已连接 DeepSeek 账号时优先使用账号
 export JING_MODEL=deepseek-flash       # 默认
 export JING_ENDPOINT='https://api.deepseek.com/chat/completions'
+export JING_SEARCH_ENDPOINT='https://api.deepseek.com/v1/tools/search' # 可选
 ./build-jing/libliui_jing
 ```
+
+`web_search` 是一个 DSH 式的 Agent 工具：模型给出 1-5 个查询词，景调用
+DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源，
+把标题、URL、摘要和日期返回给模型；来源内容作为外部不可信资料并提示模型
+用 Markdown 链接引用。搜索请求复用当前 DeepSeek 账号 token 或 API key，
+不需要 shell 审批。`JING_SEARCH_ENDPOINT` / `--search-endpoint` 可覆盖
+搜索服务地址，便于本地测试。
 
 也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
 
@@ -411,6 +419,7 @@ Agent 与外部 Agent 都可以按需回忆历史：
 session_search(query, session_id?, limit?)    # 默认搜索全部本地会话
 session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
 artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
+web_search(queries[])                         # 联网搜索 1-5 个查询，合并最多 10 个来源
 
 World: session.search / session.read / artifact.read
 ```

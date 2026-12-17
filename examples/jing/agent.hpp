@@ -65,6 +65,8 @@ struct AgentSettings {
     std::string account_token;
     std::string account_client_version = "0.3.0-rc.2";
     std::string api_key;
+    std::string search_endpoint =
+        "https://api.deepseek.com/v1/tools/search";
     std::string system_prompt;
     std::uint32_t shell_timeout_ms = 30000;
     std::uint32_t shell_observe_ms = 400;
@@ -194,6 +196,9 @@ public:
     void set_permission_mode(PermissionMode mode) {
         settings_.permission_mode = mode;
     }
+    void set_account_token(std::string token) {
+        settings_.account_token = std::move(token);
+    }
     [[nodiscard]] const std::string &model() const noexcept {
         return settings_.model;
     }
@@ -239,6 +244,7 @@ private:
     [[nodiscard]] std::string session_search(std::string_view arguments);
     [[nodiscard]] std::string session_read(std::string_view arguments);
     [[nodiscard]] std::string artifact_read(std::string_view arguments);
+    [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>

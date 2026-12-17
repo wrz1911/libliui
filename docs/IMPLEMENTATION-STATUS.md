@@ -448,6 +448,10 @@
   事件；聊天区显示
   “正在分析请求/正在读取文件/正在运行命令”等过程面板与最新推理/回答文本，
   并在最终回答前把推理和工具过程保存为聊天的 `process` 条目；
+- 景的联网搜索：Agent 工具 `web_search(queries[])` 调用 DeepSeek Search API，
+  复用账号 token 或 API key，合并去重最多 10 个来源并返回标题、URL、摘要、
+  日期；支持 `JING_SEARCH_ENDPOINT` / `--search-endpoint` 覆盖；外部内容
+  带不可信提示并持久化到工具结果和过程条目；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；

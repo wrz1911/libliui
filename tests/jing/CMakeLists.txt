@@ -23,4 +23,9 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_stream.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.stream PROPERTIES TIMEOUT 30)
+    add_test(NAME jing.web_search
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_web_search.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.web_search PROPERTIES TIMEOUT 30)
 endif()
