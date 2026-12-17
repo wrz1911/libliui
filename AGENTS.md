@@ -46,6 +46,18 @@
   Core；现有无障碍/语义树与新 Agency World 合流；Notepad/奇门作为持续验收
   应用，而不是设计中轴。
 
+## 2026-12-17 render 端到端样例（Round 27）
+
+- 新增 `examples/agency-window-render/main.cpp`：只用公开 Core/UI/Agency 头文件，
+  创建真实窗口并请求下一帧；捕获回调把整帧编码为 base64 BGRA8；注册
+  `libliui_agency_world_set_render_handler` 后，用 `session.hello` +
+  `render.snapshot` 取回结果，并核对宽高、encoding 与完整 base64 字符串。
+- CTest `acceptance.agency_render`；真实 KWin/Wayland 运行通过，窗口 320x220
+  逻辑捕获为 480x330，base64=844800 字符；无 Wayland 时 SKIP。
+- 文档更新 Agency 协议、实现状态、验收文档与决策 B-342。
+- 结论：真实帧→宿主 provider→Agency 协议→C ABI 返回的端到端链路已打通；
+  尚未实现内置 PNG 编码/离屏挂接、多客户端 UDS 与 Agent 实际驱动绘制的闭环。
+
 ## 2026-12-17 Agency render.snapshot 接入（Round 26）
 
 - World 新增 `RenderHandler` 与 `World::render_snapshot`；Protocol 的

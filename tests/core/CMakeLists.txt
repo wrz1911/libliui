@@ -71,6 +71,10 @@ add_test(NAME acceptance.canvas_public
     COMMAND libliui_agent_canvas_acceptance)
 set_tests_properties(acceptance.canvas_public PROPERTIES TIMEOUT 30)
 
+add_test(NAME acceptance.agency_render
+    COMMAND libliui_agency_window_render_demo)
+set_tests_properties(acceptance.agency_render PROPERTIES TIMEOUT 30)
+
 add_executable(libliui_core_path_test test_path.cpp)
 target_link_libraries(libliui_core_path_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_path_test PRIVATE

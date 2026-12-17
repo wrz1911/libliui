@@ -35,6 +35,20 @@ WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 \
 `--output` 可选，输出 PPM 供人工查看。没有 Wayland 时普通 CTest 运行会输出
 SKIP 并成功退出；带 `--require-wayland` 则失败。
 
+## Agency render 端到端样例
+
+`examples/agency-window-render/main.cpp` 是第二类验收：只依赖公开 Core/UI/Agency
+头文件，创建一个真实窗口并请求捕获下一帧，把捕获帧经
+`libliui_agency_world_set_render_handler` 暴露给 Agency，然后通过
+`render.snapshot` 取回并核对同一个 base64 BGRA8 数据。
+
+```sh
+WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000   build/libliui_agency_window_render_demo --require-wayland
+```
+
+CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这个样例
+验证的是协议/编码/宿主桥接；它使用 `bgra8` base64，不包含内置 PNG 编码。
+
 ## 当前边界
 
 - 这个验收证明公开 API 能组合出复杂场景并读回真实像素，不等于已证明任意
