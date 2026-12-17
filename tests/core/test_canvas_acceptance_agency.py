@@ -124,14 +124,16 @@ def main() -> int:
                       file=sys.stderr)
                 return 1
             if (canvas_object.get("name") != "Blur sample" or
-                    canvas_object.get("bounds") != [720.0, 70.0, 100.0, 30.0]):
+                    canvas_object.get("bounds") != [720.0, 70.0, 100.0, 30.0] or
+                    canvas_object.get("actions") != ["set_value"] or
+                    canvas_object.get("numeric", {}).get("max") != 16.0):
                 print(f"acceptance Canvas object projection wrong: "
                       f"{canvas_object}", file=sys.stderr)
                 return 1
             agent.call(
                 "act",
                 {
-                    "node": "acceptance.paint_blur",
+                    "node": "acceptance:object:blur",
                     "action": "set_value",
                     "args": {"value": 12},
                 },
