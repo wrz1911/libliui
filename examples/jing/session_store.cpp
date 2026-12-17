@@ -83,6 +83,8 @@ std::string kind_name(Entry::Kind kind) {
             return "user";
         case Entry::Kind::assistant:
             return "assistant";
+        case Entry::Kind::process:
+            return "process";
         case Entry::Kind::tool:
             return "tool";
         case Entry::Kind::error:
@@ -99,6 +101,9 @@ Entry::Channel parse_channel(std::string_view value) {
 Entry::Kind parse_kind(std::string_view value) {
     if (value == "user") {
         return Entry::Kind::user;
+    }
+    if (value == "process") {
+        return Entry::Kind::process;
     }
     if (value == "tool") {
         return Entry::Kind::tool;

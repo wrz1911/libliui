@@ -96,6 +96,7 @@ constexpr float composer_height = 104.0f;
 constexpr float composer_bottom_margin = 28.0f;
 constexpr float composer_toolbar_height = 34.0f;
 constexpr float live_panel_height = 148.0f;
+constexpr std::size_t process_text_limit = 15000;
 constexpr std::uint32_t key_mod_shift = 1u;
 constexpr std::uint32_t key_mod_ctrl = 2u;
 constexpr std::uint32_t key_mod_alt = 4u;
@@ -620,6 +621,30 @@ std::string live_tool_prepare_title(std::string_view tool,
     return "正在准备调用工具";
 }
 
+std::string tool_step_label(std::string_view tool,
+                            std::string_view arguments) {
+    std::string label = live_tool_title(tool, arguments);
+    if (label.rfind("正在", 0) == 0) {
+        label.erase(0, std::string("正在").size());
+    }
+    return label;
+}
+
+std::string process_text_for_entry(std::string_view text) {
+    std::string output = trim_copy(text);
+    if (output.size() <= process_text_limit) {
+        return output;
+    }
+    std::size_t cut = process_text_limit;
+    while (cut > 0 &&
+           (static_cast<unsigned char>(output[cut]) & 0xC0u) == 0x80u) {
+        --cut;
+    }
+    output.resize(cut);
+    output += "\n…（过程过长，已截断）";
+    return output;
+}
+
 std::string env_or(const char *name) {
     const char *value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string();
@@ -827,7 +852,8 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
         entry.kind == Entry::Kind::error
             ? ThemeColor::danger
             : (channel == Entry::Channel::system ||
-               entry.kind == Entry::Kind::tool)
+               entry.kind == Entry::Kind::tool ||
+               entry.kind == Entry::Kind::process)
                   ? ThemeColor::text_dim
                   : ThemeColor::accent;
     const ThemeColor text_color = ThemeColor::text;
@@ -1712,6 +1738,8 @@ public:
         live_command_detail_.clear();
         live_reasoning_.clear();
         live_assistant_.clear();
+        turn_process_log_.clear();
+        turn_process_labels_.clear();
         busy_ = true;
         status = "景正在思考…";
         append_entry(Entry::Channel::conversation, Entry::Kind::user,
@@ -2951,6 +2979,37 @@ private:
         world_dirty_ = true;
     }
 
+    void flush_turn_process() {
+        if (turn_process_log_.empty()) {
+            turn_process_labels_.clear();
+            return;
+        }
+        std::string title = "思考过程";
+        if (!turn_process_labels_.empty()) {
+            title += " · ";
+            for (std::size_t index = 0;
+                 index < turn_process_labels_.size(); ++index) {
+                if (index != 0) {
+                    title += "、";
+                }
+                title += turn_process_labels_[index];
+            }
+        }
+        std::string text =
+            process_text_for_entry(turn_process_log_);
+        if (text.empty()) {
+            turn_process_log_.clear();
+            turn_process_labels_.clear();
+            return;
+        }
+        turn_process_log_.clear();
+        turn_process_labels_.clear();
+        append_entry(Entry::Channel::conversation,
+                     Entry::Kind::process, std::move(title),
+                     std::move(text));
+        conversation_scroll_to_bottom_ = true;
+    }
+
     void persist_agent_history() {
         if (session_store && agent && session_store->has_current()) {
             if (session_store->set_agent_history(agent->history())) {
@@ -3435,6 +3494,7 @@ private:
                         conversation_scroll_to_bottom_ = true;
                     }
                     append_live_text(live_reasoning_, event.text, 32000);
+                    turn_process_log_.append(event.text);
                     status = "景正在思考…";
                     break;
                 case jing::AgentEventKind::assistant_delta:
@@ -3474,6 +3534,7 @@ private:
                     break;
                 }
                 case jing::AgentEventKind::assistant_message:
+                    flush_turn_process();
                     append_entry(Entry::Channel::conversation,
                                  Entry::Kind::assistant, "景",
                                  event.text);
@@ -3541,6 +3602,30 @@ private:
                                  call_title,
                                  display);
                     system_scroll_to_bottom_ = true;
+                    {
+                        const std::string step_label =
+                            tool_step_label(event.title, event.text);
+                        if (std::find(turn_process_labels_.begin(),
+                                      turn_process_labels_.end(),
+                                      step_label) ==
+                            turn_process_labels_.end()) {
+                            turn_process_labels_.push_back(step_label);
+                        }
+                        if (!turn_process_log_.empty()) {
+                            if (turn_process_log_.back() != '\n') {
+                                turn_process_log_ += '\n';
+                            }
+                            turn_process_log_ += '\n';
+                        }
+                        turn_process_log_ += "[工具] ";
+                        turn_process_log_ += step_label;
+                        if (!display.empty()) {
+                            turn_process_log_ += " · ";
+                            turn_process_log_ +=
+                                truncate_text(display, 300);
+                        }
+                        turn_process_log_ += '\n';
+                    }
                     live_process_active_ = true;
                     live_process_has_work_ = true;
                     live_process_title_ =
@@ -3587,6 +3672,16 @@ private:
                                  result_title,
                                  event.text);
                     system_scroll_to_bottom_ = true;
+                    {
+                        if (!turn_process_log_.empty() &&
+                            turn_process_log_.back() != '\n') {
+                            turn_process_log_ += '\n';
+                        }
+                        turn_process_log_ += "[结果] ";
+                        turn_process_log_ +=
+                            truncate_text(event.text, 500);
+                        turn_process_log_ += "\n";
+                    }
                     live_process_active_ = true;
                     live_process_has_work_ = true;
                     if ((event.title == "shell" ||
@@ -3622,6 +3717,7 @@ private:
                     status = "出错";
                     break;
                 case jing::AgentEventKind::turn_finished:
+                    flush_turn_process();
                     busy_ = false;
                     status = "待命";
                     live_process_active_ = false;
@@ -3718,6 +3814,8 @@ private:
     std::string live_command_detail_;
     std::string live_reasoning_;
     std::string live_assistant_;
+    std::string turn_process_log_;
+    std::vector<std::string> turn_process_labels_;
 
     libliui_agency_host *host_ = nullptr;
     libliui_agency_world *world_ = nullptr;

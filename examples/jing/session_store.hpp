@@ -20,6 +20,7 @@ struct Entry {
     enum class Kind {
         user,
         assistant,
+        process,
         tool,
         error,
     };

@@ -446,7 +446,8 @@
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
   Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta`/`tool_call_delta`
   事件；聊天区显示
-  “正在分析请求/正在读取文件/正在运行命令”等过程面板与最新推理/回答文本；
+  “正在分析请求/正在读取文件/正在运行命令”等过程面板与最新推理/回答文本，
+  并在最终回答前把推理和工具过程保存为聊天的 `process` 条目；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；

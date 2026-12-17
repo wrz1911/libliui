@@ -89,7 +89,8 @@
     滚动条支持拖动；输入与滚动状态由 `examples/jing/main.cpp` 自己维护。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
-    聊天区用实时过程面板显示思考、文件操作和命令状态。
+    聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮
+    推理与工具过程保存为 `process` 条目，实时面板消失后历史仍可查看。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

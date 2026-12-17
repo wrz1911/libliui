@@ -100,6 +100,8 @@ std::string kind_name(Entry::Kind kind) {
             return "user";
         case Entry::Kind::assistant:
             return "assistant";
+        case Entry::Kind::process:
+            return "process";
         case Entry::Kind::tool:
             return "tool";
         case Entry::Kind::error:

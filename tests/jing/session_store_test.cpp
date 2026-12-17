@@ -50,6 +50,10 @@ int main() {
         check(store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::assistant, "景", "完成"),
               "append assistant entry");
+        check(store.append(jing::Entry::Channel::conversation,
+                           jing::Entry::Kind::process, "思考过程",
+                           "先分析一下请求"),
+              "append process entry");
         nlohmann::json history = nlohmann::json::array();
         history.push_back({{"role", "user"}, {"content", "第一个愿望"}});
         check(store.set_agent_history(history),
@@ -65,7 +69,7 @@ int main() {
                            jing::Entry::Kind::user, "你", "第二个愿望"),
               "append second session entry");
         check(store.switch_to(first_id), "switch back to first session");
-        check(store.entries().size() == 3,
+        check(store.entries().size() == 4,
               "first session entries restored");
         check(store.entries().front().channel ==
                   jing::Entry::Channel::conversation &&
@@ -99,7 +103,7 @@ int main() {
             store, first_id, 0, 10);
         const auto parsed_read = nlohmann::json::parse(read_json);
         check(parsed_read.contains("entries") &&
-                  parsed_read["entries"].size() == 3,
+                  parsed_read["entries"].size() == 4,
               "session read JSON helper returns events");
     }
 
@@ -115,8 +119,10 @@ int main() {
               "sessions persist across reopen");
         check(store.switch_to(first_id),
               "switch to persisted session");
-        check(store.entries().size() == 3,
+        check(store.entries().size() == 4,
               "persisted entries restored");
+        check(store.entries()[3].kind == jing::Entry::Kind::process,
+              "persisted process entry restored");
         check(store.current_title() == "第一个愿望",
               "persisted title restored");
         check(store.agent_history().size() == 1,

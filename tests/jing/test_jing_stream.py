@@ -102,11 +102,22 @@ def main() -> int:
             "SELECT text FROM events WHERE kind = 'assistant' "
             "ORDER BY seq DESC LIMIT 1"
         ).fetchone()
+        process = database.execute(
+            "SELECT title, text FROM events WHERE kind = 'process' "
+            "ORDER BY seq ASC LIMIT 1"
+        ).fetchone()
         database.close()
     finally:
         state.cleanup()
     if row is None or row[0] != "流式回答。":
         print(f"unexpected streamed assistant content: {row!r}", file=sys.stderr)
+        return 1
+    if (
+        process is None
+        or process[0] != "思考过程"
+        or "先分析一下请求。" not in process[1]
+    ):
+        print(f"unexpected persisted process entry: {process!r}", file=sys.stderr)
         return 1
     return 0
 
