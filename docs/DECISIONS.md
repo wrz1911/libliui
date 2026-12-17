@@ -304,6 +304,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-260 | 奇门穿壬外环：ChuanRen 盘“外环/主表”切换；5 列 DocumentTable + ScrollArea 显示 12 位天盘支/干/天将/建除；--chuanren-ring 验证参数 | 补齐穿壬外环展示并继续表格滚动；外环图上盘面绘制和交互后续；不新增 ABI；B-17、B-134 |
 | B-261 | 命理大运/流年选择：缓存表格行矩形，pointer 按 ScrollArea offset 命中；点击大运/流年更新 mingli_dayun/mingli_year 并高亮选中行 | 让运程视图可下钻；流月/流日/流时后续；不新增 ABI；B-17、B-134 |
 | B-262 | DocumentTable cell_neighbor：up/down/left/right 无状态移动，隐藏单元格解析 origin，边界 miss；C++ 封装 | 为表格键盘焦点/选择提供导航几何；不拥有焦点/事件；B-17、B-134 |
+| B-263 | 命理流月表：运程视图追加 4 列流月（公历月/节气/干支），与流年表共同置于 ScrollArea | 补齐流月展示；流月点击下钻流日/流时后续；不新增 ABI；B-17、B-134 |
 
 ## 3. 继承自 Lyren
 

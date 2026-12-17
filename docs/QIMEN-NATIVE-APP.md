@@ -56,6 +56,7 @@
 - [x] 公开 DocumentTable cell_rect 查询，供后续表格编辑/滚动使用；
 - [x] 公开 DocumentTable cell_neighbor 导航查询；
 - [x] 盘型摘要：山向显示向度/山名/黄泉/年，穿壬显示贵人/用神/年命/三传；
+- [x] 命理流月表：运程视图在流年表下追加 4 列流月（公历月/节气/干支），随 ScrollArea 滚动；
 - [x] 大运/流年选择：点击大运行切换大运并重建流年列表，点击流年行选中年份；选中行高亮；
 - [x] 穿壬外环：ChuanRen 盘头部“外环/主表”切换；5 列 DocumentTable 显示 12 位天盘支/干/天将/建除，ScrollArea 滚动；
 - [x] 命理大运/流年：MingLi 盘头部“运程/主表”切换；5 列 DocumentTable 显示大运与流年，ScrollArea 滚动；

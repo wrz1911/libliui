@@ -1135,7 +1135,7 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
     (void)canvas.fill(rect, 16.0f, ThemeColor::surface);
     (void)canvas.stroke(rect, 16.0f, 1.0f, ThemeColor::border);
     (void)canvas.draw_text(rect.x + 22.0f, rect.y + 42.0f,
-                           "大运 · 流年（滚轮翻页）", TextRole::heading,
+                           "大运 · 流年 · 流月（滚轮翻页）", TextRole::heading,
                            ThemeColor::accent);
     if (!chart.ming_li) {
         return;
@@ -1249,14 +1249,84 @@ void draw_mingli_dayun(libliui::ui::Canvas &canvas, const Rect &rect,
             state.mingli_row_rects.push_back(Rect{});
         }
     }
-    const auto content = [&table](libliui::ui::Canvas &content_canvas,
+    std::vector<std::string> month_texts;
+    std::vector<DocumentRun> month_runs;
+    std::vector<DocumentBlock> month_blocks;
+    std::vector<DocumentTableCell> month_cells;
+    std::vector<float> month_widths;
+    DocumentTableDesc month_table;
+    float month_height = 0.0f;
+    const bool has_month =
+        view.month && !view.month->months.empty();
+    if (has_month) {
+        const auto &months = view.month->months;
+        month_texts.reserve((months.size() + 1) * 4);
+        const auto add_month_row = [&](std::string a, std::string b,
+                                       std::string c, std::string d) {
+            month_texts.push_back(std::move(a));
+            month_texts.push_back(std::move(b));
+            month_texts.push_back(std::move(c));
+            month_texts.push_back(std::move(d));
+        };
+        add_month_row("流月", "公历月", "节气", "干支");
+        for (const qimen::LiuYueItem &item : months) {
+            add_month_row(
+                std::to_string(item.solar_m) + "月",
+                std::to_string(item.jie_m) + "/" +
+                    std::to_string(item.jie_d),
+                item.jie, item.gz);
+        }
+        month_runs.reserve(month_texts.size());
+        month_blocks.reserve(month_texts.size());
+        month_cells.reserve(month_texts.size());
+        month_widths.reserve(4);
+        for (std::size_t i = 0; i < month_texts.size(); ++i) {
+            const bool header = i < 4;
+            month_runs.push_back(text_run(
+                month_texts[i],
+                header ? TextRole::caption : TextRole::body,
+                header ? ThemeColor::accent : ThemeColor::text));
+            DocumentBlock block;
+            block.runs =
+                std::span<const DocumentRun>(&month_runs[i], 1);
+            month_blocks.push_back(block);
+            DocumentTableCell cell;
+            cell.document.blocks =
+                std::span<const DocumentBlock>(&month_blocks[i], 1);
+            month_cells.push_back(cell);
+        }
+        month_widths = {44.0f, 60.0f, 76.0f,
+                        std::max(48.0f, width - 180.0f)};
+        month_table.column_widths = month_widths;
+        month_table.cells = month_cells;
+        month_table.row_count =
+            static_cast<std::uint32_t>(months.size() + 1);
+        month_table.pad_x = 4.0f;
+        month_table.pad_y = 3.0f;
+        const auto month_layout =
+            libliui::ui::measure_document_table(canvas, month_table);
+        if (month_layout) {
+            month_height = month_layout->height;
+        }
+    }
+    const auto content = [&table, &month_table, &has_month, month_height,
+                          layout](libliui::ui::Canvas &content_canvas,
                                   Rect content_rect) {
         (void)libliui::ui::draw_document_table(content_canvas, content_rect,
                                                table);
+        if (has_month) {
+            (void)libliui::ui::draw_document_table(
+                content_canvas,
+                Rect{content_rect.x,
+                     content_rect.y + layout->height + 8.0f,
+                     content_rect.width, month_height},
+                month_table);
+        }
     };
     libliui::ui::ScrollAreaDesc scroll;
     scroll.content_width = width;
-    scroll.content_height = layout->height;
+    scroll.content_height =
+        layout->height + (has_month ? month_height + 8.0f : 0.0f);
     scroll.offset_y = state.mingli_scroll;
     scroll.width = width;
     scroll.height = std::max(1.0f, rect.height - 86.0f);
