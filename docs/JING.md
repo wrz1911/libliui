@@ -58,7 +58,7 @@
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业与原生文件句柄工具 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
-| 景的会话存储 | `examples/jing/session_store.*`：追加式会话日志、会话元数据、Agent 历史恢复与会话列表 |
+| 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复与 JSONL 迁移 |
 | 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
 
 ### 计划新增
@@ -127,6 +127,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `unixd.protocol` 包含服务协议、`SO_PEERCRED` 认证、超时与客户端
   `libliui_unix_client_*`、`shell.run.stream` 验证；
 - `jing.sessions` 验证会话元数据、追加日志、Agent 历史与重新打开；
+- `jing.sessions` 还验证 SQLite WAL 持久化、FTS5 中文检索、检索范围过滤和
+  旧 JSONL/Agent 历史迁移；`jing.storage` 验证文件系统类型探测、reflink
+  探测与快照能力判断；
 - 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
   `DEEPSEEK_API_KEY`；
 - `libliui-unixd` 首版 UDS 服务已完成，协议和 `SO_PEERCRED` 认证有测试；
@@ -280,15 +283,23 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 `$XDG_STATE_HOME/libliui/jing` 或 `~/.local/state/libliui/jing`：
 
 ```text
-sessions/<id>.meta.json    标题、创建/更新时间、条目数
-sessions/<id>.jsonl        追加式对话与系统事件
-sessions/<id>.agent.json   Agent 的 OpenAI-compatible 消息历史
+jing.sqlite3               SQLite WAL：sessions / events / session_state / FTS5
+sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
-- 当前会话的条目与 Agent 历史在内存中，切换会话时只读取一个会话文件；
-- 会话列表只读取小元数据文件，不加载所有历史；
-- 切换会话会把对应的 Agent 历史直接装回 Agent，因此后续模型请求可以继续；
-- 文件名时间戳、标题、消息和 Agent 历史都保存在本机，不依赖 DSH。
+- 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
+- 中文/英文全文检索使用 FTS5 `trigram`，短于 3 个字符的查询回退到 LIKE；
+- 检索 API 支持当前会话或指定会话过滤，默认留空时扫描全部会话；
+- SQLite 使用 WAL 和 `synchronous=FULL`，会话切换只加载一个会话的事件，
+  Agent 历史存在 `session_state`；
+- 旧 `sessions/<id>.jsonl` 在数据库为空时自动迁移，原文件只读保留；
+- `SessionStore::checkpoint()` 可显式截断 WAL，供快照前使用；
+  `SessionStore::snapshot()` 只有在状态目录是 btrfs 子卷时才会创建只读快照。
+
+文件系统能力通过 `examples/jing/storage_capabilities.*` 探测：ext4/xfs 等
+普通文件系统走 SQLite WAL 的完整可靠路径；检测到 btrfs 时额外提供子卷
+快照和 reflink 能力。当前本机 `/home/wrz` 是 btrfs 但不是子卷，因此不会
+自动创建快照。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以

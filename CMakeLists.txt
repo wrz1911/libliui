@@ -1850,6 +1850,7 @@ if(LIBLIUI_BUILD_JING)
         message(FATAL_ERROR
             "LIBLIUI_BUILD_JING requires LIBLIUI_BUILD_NET and LIBLIUI_BUILD_UNIX")
     endif()
+    find_package(SQLite3 REQUIRED)
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
         examples/jing/agent.cpp
@@ -1864,24 +1865,34 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/main.cpp
         examples/jing/agent.cpp
         examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net
-        nlohmann_json::nlohmann_json Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)
 
     add_executable(libliui_jing_session_test
         tests/jing/session_store_test.cpp
-        examples/jing/session_store.cpp)
+        examples/jing/session_store.cpp
+        examples/jing/storage_capabilities.cpp)
     target_include_directories(libliui_jing_session_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     target_link_libraries(libliui_jing_session_test PRIVATE
-        nlohmann_json::nlohmann_json Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
     add_test(NAME jing.sessions COMMAND libliui_jing_session_test)
     set_tests_properties(jing.sessions PROPERTIES TIMEOUT 20)
+
+    add_executable(libliui_jing_storage_test
+        tests/jing/storage_capabilities_test.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_storage_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    add_test(NAME jing.storage COMMAND libliui_jing_storage_test)
+    set_tests_properties(jing.storage PROPERTIES TIMEOUT 20)
 endif()
 
 if(LIBLIUI_BUILD_UNIXD)

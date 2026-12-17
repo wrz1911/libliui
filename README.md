@@ -109,7 +109,7 @@ Light 三栏界面、会话恢复、模型对话、shell 工具审批与实时�
 
 ## 构建当前代码
 
-当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3；Agency Core 构建另外需要 `nlohmann-json` 头文件包。
+当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3；Agency Core 构建另外需要 `nlohmann-json` 头文件包，景的会话存储需要 SQLite3（含 FTS5 trigram）。
 
 ```sh
 cmake --preset dev

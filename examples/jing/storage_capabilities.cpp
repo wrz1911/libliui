@@ -1,0 +1,190 @@
+#include "storage_capabilities.hpp"
+
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <linux/magic.h>
+#include <spawn.h>
+#include <string>
+#include <string_view>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+extern char **environ;
+
+namespace jing {
+namespace {
+
+std::string fs_type_name(long type) {
+    switch (type) {
+        case EXT4_SUPER_MAGIC:
+            return "ext4";
+        case BTRFS_SUPER_MAGIC:
+            return "btrfs";
+        case XFS_SUPER_MAGIC:
+            return "xfs";
+        case 0x2FC12FC1L:
+            return "zfs";
+        case TMPFS_MAGIC:
+            return "tmpfs";
+        case 0x794C7630L:
+            return "overlay";
+        default:
+            return "unknown";
+    }
+}
+
+int run_quiet(const char *program, std::vector<std::string> args) {
+    std::vector<char *> argv;
+    argv.reserve(args.size() + 1);
+    for (std::string &argument : args) {
+        argv.push_back(argument.data());
+    }
+    argv.push_back(nullptr);
+    posix_spawn_file_actions_t actions;
+    if (::posix_spawn_file_actions_init(&actions) != 0) {
+        return -1;
+    }
+    bool ok =
+        ::posix_spawn_file_actions_addopen(
+            &actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0) == 0 &&
+        ::posix_spawn_file_actions_addopen(
+            &actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0;
+    pid_t pid = -1;
+    int result = -1;
+    if (ok) {
+        result = ::posix_spawnp(&pid, program, &actions, nullptr,
+                                argv.data(), environ);
+    }
+    ::posix_spawn_file_actions_destroy(&actions);
+    if (!ok || result != 0 || pid <= 0) {
+        return -1;
+    }
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            return -1;
+        }
+    }
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    return -1;
+}
+
+bool probe_reflink(const std::filesystem::path &directory) {
+    const std::filesystem::path source =
+        directory / (".jing-reflink-src-" +
+                     std::to_string(static_cast<long long>(::getpid())));
+    const std::filesystem::path target =
+        directory / (".jing-reflink-dst-" +
+                     std::to_string(static_cast<long long>(::getpid())));
+    std::error_code error;
+    std::filesystem::remove(source, error);
+    std::filesystem::remove(target, error);
+    int source_fd = -1;
+    int target_fd = -1;
+    bool supported = false;
+    {
+        source_fd = ::open(source.c_str(),
+                           O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+        target_fd = ::open(target.c_str(),
+                           O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+        if (source_fd >= 0 && target_fd >= 0) {
+            const char byte = 'x';
+            if (::write(source_fd, &byte, 1) == 1) {
+                supported = ::ioctl(target_fd, FICLONE, source_fd) == 0;
+            }
+        }
+    }
+    if (source_fd >= 0) {
+        (void)::close(source_fd);
+    }
+    if (target_fd >= 0) {
+        (void)::close(target_fd);
+    }
+    std::filesystem::remove(source, error);
+    std::filesystem::remove(target, error);
+    return supported;
+}
+
+} // namespace
+
+std::expected<StorageCapabilities, std::string>
+detect_storage_capabilities(const std::filesystem::path &directory) {
+    struct statfs info {};
+    if (::statfs(directory.c_str(), &info) != 0) {
+        return std::unexpected(
+            std::string("statfs failed: ") + std::strerror(errno));
+    }
+    StorageCapabilities capabilities;
+    capabilities.fs_type = fs_type_name(
+        static_cast<long>(info.f_type));
+    capabilities.reflink = probe_reflink(directory);
+    if (capabilities.fs_type == "btrfs") {
+        capabilities.btrfs_subvolume =
+            run_quiet("btrfs", {"btrfs", "subvolume", "show",
+                                directory.string()}) == 0;
+        capabilities.snapshot_supported =
+            capabilities.btrfs_subvolume;
+        capabilities.snapshot_kind =
+            capabilities.snapshot_supported ? "btrfs" : "";
+    }
+    return capabilities;
+}
+
+std::expected<void, std::string>
+create_storage_snapshot(const std::filesystem::path &source,
+                        const std::filesystem::path &destination) {
+    auto capabilities = detect_storage_capabilities(source);
+    if (!capabilities) {
+        return std::unexpected(capabilities.error());
+    }
+    if (!capabilities->snapshot_supported) {
+        return std::unexpected(
+            "当前状态目录不支持文件系统快照（需要 btrfs 子卷）");
+    }
+    std::error_code error;
+    const std::filesystem::path parent = destination.parent_path();
+    if (!parent.empty()) {
+        std::filesystem::create_directories(parent, error);
+        if (error) {
+            return std::unexpected(
+                "不能创建快照父目录: " + error.message());
+        }
+    }
+    if (std::filesystem::exists(destination, error)) {
+        return std::unexpected("快照目标已存在: " +
+                               destination.string());
+    }
+    if (capabilities->snapshot_kind == "btrfs") {
+        const int source_fd = ::open(
+            source.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (source_fd >= 0) {
+            const int synced = ::syncfs(source_fd);
+            const int sync_error = errno;
+            (void)::close(source_fd);
+            if (synced != 0) {
+                return std::unexpected(
+                    std::string("syncfs failed: ") +
+                    std::strerror(sync_error));
+            }
+        }
+        if (const int status =
+                run_quiet("btrfs",
+                          {"btrfs", "subvolume", "snapshot", "-r",
+                           source.string(), destination.string()});
+            status != 0) {
+            return std::unexpected("btrfs 快照失败");
+        }
+        return {};
+    }
+    return std::unexpected("没有可用的快照 provider");
+}
+
+} // namespace jing

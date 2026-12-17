@@ -395,6 +395,9 @@
   `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency` 与
   `jing.agency_remote`；
+- 景的会话存储：SQLite WAL 事件表、FTS5 trigram 中文检索、检索范围过滤、
+  Agent 历史恢复、旧 JSONL 一次性迁移，以及文件系统能力探测/btrfs 子卷
+  快照接口；测试 `jing.sessions`、`jing.storage`；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

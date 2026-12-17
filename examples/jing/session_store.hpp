@@ -3,11 +3,16 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
+
+#include "storage_capabilities.hpp"
+
+struct sqlite3;
 
 namespace jing {
 
@@ -39,23 +44,38 @@ struct SessionSummary {
     std::size_t entry_count = 0;
 };
 
+struct SessionSearchHit {
+    std::string session_id;
+    std::uint64_t seq = 0;
+    std::int64_t timestamp = 0;
+    std::string channel;
+    std::string kind;
+    std::string title;
+    std::string snippet;
+    double score = 0.0;
+};
+
 /*
- * Append-only, per-session transcript store.
+ * Native SQLite event store.
  *
- * The active session keeps its entries and Agent history in memory. Session
- * switching reads one small JSONL file and the current Agent history file;
- * metadata is kept per session so the sidebar does not need to load every
- * transcript. This is the callback path for session recall.
+ * Events are append-only per session; full-text search uses FTS5 with the
+ * trigram tokenizer (Chinese/English substring friendly). The active
+ * session's entries stay in memory for the current UI/Agent path; switching
+ * loads one session's rows instead of parsing a growing JSONL file.
+ *
+ * Legacy sessions/<id>.{meta.json,jsonl,agent.json} are imported once when
+ * the database has no sessions.
  */
 class SessionStore {
 public:
     static std::expected<SessionStore, std::string>
     open(std::string_view root);
 
-    SessionStore(SessionStore &&) noexcept = default;
-    SessionStore &operator=(SessionStore &&) noexcept = default;
+    SessionStore(SessionStore &&other) noexcept;
+    SessionStore &operator=(SessionStore &&other) noexcept;
     SessionStore(const SessionStore &) = delete;
     SessionStore &operator=(const SessionStore &) = delete;
+    ~SessionStore();
 
     [[nodiscard]] const std::vector<SessionSummary> &
     sessions() const noexcept {
@@ -85,6 +105,9 @@ public:
     [[nodiscard]] bool has_current() const noexcept {
         return !current_id_.empty();
     }
+    [[nodiscard]] std::filesystem::path database_path() const {
+        return root_ / "jing.sqlite3";
+    }
 
     bool create_new();
     bool switch_to(std::string_view id);
@@ -92,18 +115,27 @@ public:
                 std::string title, std::string text);
     bool set_agent_history(nlohmann::json history);
     bool save_agent_history();
+    bool checkpoint();
+    [[nodiscard]] std::expected<void, std::string>
+    snapshot(const std::filesystem::path &destination);
+
+    [[nodiscard]] std::vector<SessionSearchHit>
+    search(std::string_view query,
+           std::optional<std::string_view> session_id = std::nullopt,
+           std::size_t limit = 20) const;
 
 private:
     SessionStore() = default;
 
-    void reload_sessions();
+    bool ensure_schema();
+    bool migrate_legacy();
+    bool reload_sessions();
     void update_current_summary();
-    bool write_meta();
-    bool write_history();
     bool load_current(std::string_view id);
 
     std::filesystem::path root_;
     std::filesystem::path sessions_dir_;
+    sqlite3 *db_ = nullptr;
     std::vector<SessionSummary> summaries_;
     std::vector<Entry> entries_;
     nlohmann::json history_ = nlohmann::json::array();

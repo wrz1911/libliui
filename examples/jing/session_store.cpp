@@ -8,9 +8,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <unistd.h>
+
+#include <sqlite3.h>
 
 namespace jing {
 namespace {
@@ -100,24 +104,6 @@ Entry::Kind parse_kind(std::string_view value) {
     return Entry::Kind::assistant;
 }
 
-bool write_text_atomic(const std::filesystem::path &path,
-                       std::string_view text) {
-    const std::filesystem::path temporary = path.string() + ".tmp";
-    {
-        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            return false;
-        }
-        file.write(text.data(), static_cast<std::streamsize>(text.size()));
-        if (!file) {
-            return false;
-        }
-    }
-    std::error_code error;
-    std::filesystem::rename(temporary, path, error);
-    return !error;
-}
-
 std::string read_file(const std::filesystem::path &path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
@@ -127,59 +113,280 @@ std::string read_file(const std::filesystem::path &path) {
                        std::istreambuf_iterator<char>());
 }
 
+bool exec_sql(sqlite3 *db, const char *sql, std::string *error = nullptr) {
+    if (db == nullptr) {
+        if (error != nullptr) {
+            *error = "database is not open";
+        }
+        return false;
+    }
+    char *message = nullptr;
+    const int result =
+        sqlite3_exec(db, sql, nullptr, nullptr, &message);
+    if (result != SQLITE_OK) {
+        if (error != nullptr) {
+            *error = message != nullptr ? message
+                                        : sqlite3_errmsg(db);
+        }
+        sqlite3_free(message);
+        return false;
+    }
+    return true;
+}
+
+class Statement {
+public:
+    Statement(sqlite3 *db, const char *sql)
+        : db_(db) {
+        if (db_ != nullptr &&
+            sqlite3_prepare_v2(db_, sql, -1, &statement_, nullptr) !=
+                SQLITE_OK) {
+            statement_ = nullptr;
+        }
+    }
+    Statement(const Statement &) = delete;
+    Statement &operator=(const Statement &) = delete;
+    ~Statement() {
+        if (statement_ != nullptr) {
+            sqlite3_finalize(statement_);
+        }
+    }
+
+    [[nodiscard]] sqlite3_stmt *get() const noexcept {
+        return statement_;
+    }
+    explicit operator bool() const noexcept {
+        return statement_ != nullptr;
+    }
+
+    void bind_text(int index, std::string_view value) {
+        sqlite3_bind_text(statement_, index, value.data(),
+                          static_cast<int>(value.size()),
+                          SQLITE_TRANSIENT);
+    }
+    void bind_int64(int index, std::int64_t value) {
+        sqlite3_bind_int64(statement_, index, value);
+    }
+
+    bool step_done() {
+        return sqlite3_step(statement_) == SQLITE_DONE;
+    }
+    bool step_row() {
+        return sqlite3_step(statement_) == SQLITE_ROW;
+    }
+
+private:
+    sqlite3 *db_ = nullptr;
+    sqlite3_stmt *statement_ = nullptr;
+};
+
+std::string column_text(sqlite3_stmt *statement, int column) {
+    const unsigned char *text =
+        sqlite3_column_text(statement, column);
+    if (text == nullptr) {
+        return {};
+    }
+    return std::string(
+        reinterpret_cast<const char *>(text),
+        static_cast<std::size_t>(
+            sqlite3_column_bytes(statement, column)));
+}
+
+std::string escape_like(std::string_view input) {
+    std::string escaped;
+    escaped.reserve(input.size());
+    for (const char character : input) {
+        if (character == '\\' || character == '%' ||
+            character == '_') {
+            escaped.push_back('\\');
+        }
+        escaped.push_back(character);
+    }
+    return escaped;
+}
+
+std::string escape_fts(std::string_view input) {
+    std::string escaped;
+    escaped.reserve(input.size());
+    for (const char character : input) {
+        if (character == '"') {
+            escaped.push_back('"');
+        }
+        escaped.push_back(character);
+    }
+    return escaped;
+}
+
+std::size_t utf8_codepoints(std::string_view text) {
+    std::size_t count = 0;
+    for (const char character : text) {
+        if ((static_cast<unsigned char>(character) & 0xC0u) != 0x80u) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+std::string trim_copy(std::string_view text) {
+    while (!text.empty() &&
+           (static_cast<unsigned char>(text.front()) == ' ' ||
+            static_cast<unsigned char>(text.front()) == '\t' ||
+            static_cast<unsigned char>(text.front()) == '\n' ||
+            static_cast<unsigned char>(text.front()) == '\r')) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() &&
+           (static_cast<unsigned char>(text.back()) == ' ' ||
+            static_cast<unsigned char>(text.back()) == '\t' ||
+            static_cast<unsigned char>(text.back()) == '\n' ||
+            static_cast<unsigned char>(text.back()) == '\r')) {
+        text.remove_suffix(1);
+    }
+    return std::string(text);
+}
+
 } // namespace
 
 std::expected<SessionStore, std::string>
 SessionStore::open(std::string_view root) {
     SessionStore store;
-    store.root_ = std::filesystem::path(std::string(root));
-    store.sessions_dir_ = store.root_ / "sessions";
     std::error_code error;
-    std::filesystem::create_directories(store.sessions_dir_, error);
+    store.root_ =
+        std::filesystem::absolute(std::filesystem::path(std::string(root)),
+                                  error);
+    if (error) {
+        return std::unexpected("不能解析会话目录: " + error.message());
+    }
+    store.sessions_dir_ = store.root_ / "sessions";
+    std::filesystem::create_directories(store.root_, error);
     if (error) {
         return std::unexpected("不能创建会话目录: " + error.message());
+    }
+    const std::string database_path =
+        (store.root_ / "jing.sqlite3").string();
+    const int opened = sqlite3_open_v2(
+        database_path.c_str(), &store.db_,
+        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
+            SQLITE_OPEN_FULLMUTEX,
+        nullptr);
+    if (opened != SQLITE_OK) {
+        const std::string message =
+            store.db_ != nullptr ? sqlite3_errmsg(store.db_)
+                                 : "sqlite open failed";
+        return std::unexpected("不能打开会话数据库: " + message);
+    }
+    sqlite3_busy_timeout(store.db_, 5000);
+    std::string sql_error;
+    if (!exec_sql(store.db_, "PRAGMA journal_mode=WAL;", &sql_error) ||
+        !exec_sql(store.db_, "PRAGMA synchronous=FULL;", &sql_error) ||
+        !exec_sql(store.db_, "PRAGMA foreign_keys=ON;", &sql_error) ||
+        !store.ensure_schema() || !store.migrate_legacy()) {
+        return std::unexpected("会话数据库初始化失败: " +
+                               (sql_error.empty() ? "schema/migration error"
+                                                  : sql_error));
     }
     store.reload_sessions();
     return store;
 }
 
-void SessionStore::reload_sessions() {
+SessionStore::SessionStore(SessionStore &&other) noexcept
+    : root_(std::move(other.root_)),
+      sessions_dir_(std::move(other.sessions_dir_)),
+      db_(std::exchange(other.db_, nullptr)),
+      summaries_(std::move(other.summaries_)),
+      entries_(std::move(other.entries_)),
+      history_(std::move(other.history_)),
+      current_id_(std::move(other.current_id_)),
+      current_title_(std::move(other.current_title_)),
+      created_at_(other.created_at_),
+      updated_at_(other.updated_at_),
+      next_entry_id_(other.next_entry_id_) {}
+
+SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
+    if (this != &other) {
+        if (db_ != nullptr) {
+            sqlite3_close(db_);
+        }
+        root_ = std::move(other.root_);
+        sessions_dir_ = std::move(other.sessions_dir_);
+        db_ = std::exchange(other.db_, nullptr);
+        summaries_ = std::move(other.summaries_);
+        entries_ = std::move(other.entries_);
+        history_ = std::move(other.history_);
+        current_id_ = std::move(other.current_id_);
+        current_title_ = std::move(other.current_title_);
+        created_at_ = other.created_at_;
+        updated_at_ = other.updated_at_;
+        next_entry_id_ = other.next_entry_id_;
+    }
+    return *this;
+}
+
+SessionStore::~SessionStore() {
+    if (db_ != nullptr) {
+        sqlite3_close(db_);
+        db_ = nullptr;
+    }
+}
+
+bool SessionStore::ensure_schema() {
+    std::string error;
+    const char *schema = R"SQL(
+        CREATE TABLE IF NOT EXISTS sessions(
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            entry_count INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS events(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            seq INTEGER NOT NULL,
+            ts INTEGER NOT NULL,
+            channel TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            text TEXT NOT NULL,
+            UNIQUE(session_id, seq)
+        );
+        CREATE INDEX IF NOT EXISTS events_session_seq
+            ON events(session_id, seq);
+        CREATE TABLE IF NOT EXISTS session_state(
+            session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+            history TEXT NOT NULL
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
+            title,
+            text,
+            tokenize='trigram'
+        );
+    )SQL";
+    return exec_sql(db_, schema, &error);
+}
+
+bool SessionStore::reload_sessions() {
     summaries_.clear();
-    std::error_code error;
-    for (const auto &entry :
-         std::filesystem::directory_iterator(sessions_dir_, error)) {
-        if (error) {
-            break;
-        }
-        if (entry.path().extension() != ".json") {
-            continue;
-        }
-        const std::string filename = entry.path().filename().string();
-        if (!filename.ends_with(".meta.json")) {
-            continue;
-        }
-        try {
-            const nlohmann::json meta =
-                nlohmann::json::parse(read_file(entry.path()));
-            SessionSummary summary;
-            summary.id = view_string(meta, "id");
-            summary.title = view_string(meta, "title");
-            summary.created_at = meta.value("created_at", std::int64_t{0});
-            summary.updated_at = meta.value("updated_at", std::int64_t{0});
-            summary.entry_count =
-                meta.value("entry_count", std::uint64_t{0});
-            if (!summary.id.empty()) {
-                summaries_.push_back(std::move(summary));
-            }
-        } catch (...) {
-            continue;
+    Statement statement(
+        db_,
+        "SELECT id, title, created_at, updated_at, entry_count "
+        "FROM sessions ORDER BY updated_at DESC, id DESC");
+    if (!statement) {
+        return false;
+    }
+    while (statement.step_row()) {
+        SessionSummary summary;
+        summary.id = column_text(statement.get(), 0);
+        summary.title = column_text(statement.get(), 1);
+        summary.created_at = sqlite3_column_int64(statement.get(), 2);
+        summary.updated_at = sqlite3_column_int64(statement.get(), 3);
+        summary.entry_count = static_cast<std::size_t>(
+            sqlite3_column_int64(statement.get(), 4));
+        if (!summary.id.empty()) {
+            summaries_.push_back(std::move(summary));
         }
     }
-    std::sort(summaries_.begin(), summaries_.end(),
-              [](const SessionSummary &left,
-                 const SessionSummary &right) {
-                  return left.updated_at > right.updated_at;
-              });
+    return true;
 }
 
 void SessionStore::update_current_summary() {
@@ -211,28 +418,6 @@ void SessionStore::update_current_summary() {
               });
 }
 
-bool SessionStore::write_meta() {
-    if (current_id_.empty()) {
-        return false;
-    }
-    nlohmann::json meta;
-    meta["id"] = current_id_;
-    meta["title"] = current_title_;
-    meta["created_at"] = created_at_;
-    meta["updated_at"] = updated_at_;
-    meta["entry_count"] = entries_.size();
-    return write_text_atomic(
-        sessions_dir_ / (current_id_ + ".meta.json"), meta.dump());
-}
-
-bool SessionStore::write_history() {
-    if (current_id_.empty()) {
-        return false;
-    }
-    return write_text_atomic(
-        sessions_dir_ / (current_id_ + ".agent.json"), history_.dump());
-}
-
 bool SessionStore::create_new() {
     current_id_ = new_session_id();
     current_title_ = "新对话";
@@ -241,7 +426,19 @@ bool SessionStore::create_new() {
     entries_.clear();
     history_ = nlohmann::json::array();
     next_entry_id_ = 1;
-    if (!write_meta()) {
+    Statement statement(
+        db_,
+        "INSERT INTO sessions(id, title, created_at, updated_at, entry_count) "
+        "VALUES(?, ?, ?, ?, 0)");
+    if (!statement) {
+        current_id_.clear();
+        return false;
+    }
+    statement.bind_text(1, current_id_);
+    statement.bind_text(2, current_title_);
+    statement.bind_int64(3, created_at_);
+    statement.bind_int64(4, updated_at_);
+    if (!statement.step_done()) {
         current_id_.clear();
         return false;
     }
@@ -250,57 +447,63 @@ bool SessionStore::create_new() {
 }
 
 bool SessionStore::load_current(std::string_view id) {
-    auto found = std::find_if(
-        summaries_.begin(), summaries_.end(),
-        [&](const SessionSummary &summary) { return summary.id == id; });
-    if (found == summaries_.end()) {
+    Statement session(db_,
+                      "SELECT title, created_at, updated_at FROM sessions "
+                      "WHERE id = ?");
+    if (!session) {
         return false;
     }
-    std::vector<Entry> entries;
-    std::ifstream file(sessions_dir_ /
-                           (found->id + ".jsonl"),
-                       std::ios::binary);
-    std::string line;
-    while (std::getline(file, line)) {
-        if (line.empty()) {
-            continue;
-        }
-        try {
-            const nlohmann::json value = nlohmann::json::parse(line);
-            Entry entry;
-            entry.channel =
-                parse_channel(view_string(value, "channel"));
-            entry.kind = parse_kind(view_string(value, "kind"));
-            entry.id =
-                value.value("id", std::uint64_t{entries.size() + 1});
-            entry.title = view_string(value, "title");
-            entry.text = view_string(value, "text");
-            entries.push_back(std::move(entry));
-        } catch (...) {
-            continue;
-        }
+    session.bind_text(1, id);
+    if (!session.step_row()) {
+        return false;
     }
+    const std::string title = column_text(session.get(), 0);
+    const std::int64_t created =
+        sqlite3_column_int64(session.get(), 1);
+    const std::int64_t updated =
+        sqlite3_column_int64(session.get(), 2);
+    std::vector<Entry> entries;
+    Statement events(
+        db_,
+        "SELECT seq, ts, channel, kind, title, text FROM events "
+        "WHERE session_id = ? ORDER BY seq");
+    if (!events) {
+        return false;
+    }
+    events.bind_text(1, id);
     std::uint64_t max_id = 0;
-    for (const Entry &entry : entries) {
+    while (events.step_row()) {
+        Entry entry;
+        entry.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(events.get(), 0));
+        entry.channel =
+            parse_channel(column_text(events.get(), 2));
+        entry.kind = parse_kind(column_text(events.get(), 3));
+        entry.title = column_text(events.get(), 4);
+        entry.text = column_text(events.get(), 5);
         max_id = std::max(max_id, entry.id);
+        entries.push_back(std::move(entry));
     }
     nlohmann::json history = nlohmann::json::array();
-    const std::string history_text =
-        read_file(sessions_dir_ / (found->id + ".agent.json"));
-    if (!history_text.empty()) {
-        try {
-            const nlohmann::json parsed =
-                nlohmann::json::parse(history_text);
-            if (parsed.is_array()) {
-                history = parsed;
+    Statement state(db_,
+                    "SELECT history FROM session_state WHERE session_id = ?");
+    if (state) {
+        state.bind_text(1, id);
+        if (state.step_row()) {
+            try {
+                const nlohmann::json parsed =
+                    nlohmann::json::parse(column_text(state.get(), 0));
+                if (parsed.is_array()) {
+                    history = parsed;
+                }
+            } catch (...) {
             }
-        } catch (...) {
         }
     }
-    current_id_ = found->id;
-    current_title_ = found->title;
-    created_at_ = found->created_at;
-    updated_at_ = found->updated_at;
+    current_id_ = std::string(id);
+    current_title_ = title;
+    created_at_ = created;
+    updated_at_ = updated;
     entries_ = std::move(entries);
     history_ = std::move(history);
     next_entry_id_ = max_id + 1;
@@ -317,39 +520,73 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         return false;
     }
     Entry entry;
-    entry.id = next_entry_id_++;
+    entry.id = next_entry_id_;
     entry.channel = channel;
     entry.kind = kind;
     entry.title = std::move(title);
     entry.text = std::move(text);
-    if (current_title_ == "新对话" &&
-        kind == Entry::Kind::user &&
-        !entry.text.empty()) {
+    const bool had_title = current_title_ == "新对话";
+    if (had_title && kind == Entry::Kind::user && !entry.text.empty()) {
         current_title_ = session_title_from(entry.text);
     }
-    entries_.push_back(std::move(entry));
-    updated_at_ = now_ms();
-    if (!write_meta()) {
+    const std::int64_t updated = now_ms();
+    const bool ok = [&]() -> bool {
+        if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+            return false;
+        }
+        Statement insert(
+            db_,
+            "INSERT INTO events(session_id, seq, ts, channel, kind, title, text) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)");
+        if (!insert) {
+            return false;
+        }
+        insert.bind_text(1, current_id_);
+        insert.bind_int64(2, static_cast<std::int64_t>(entry.id));
+        insert.bind_int64(3, updated);
+        insert.bind_text(4, channel_name(entry.channel));
+        insert.bind_text(5, kind_name(entry.kind));
+        insert.bind_text(6, entry.title);
+        insert.bind_text(7, entry.text);
+        if (!insert.step_done()) {
+            return false;
+        }
+        const std::int64_t row_id = sqlite3_last_insert_rowid(db_);
+        Statement fts(
+            db_,
+            "INSERT INTO events_fts(rowid, title, text) VALUES(?, ?, ?)");
+        if (!fts) {
+            return false;
+        }
+        fts.bind_int64(1, row_id);
+        fts.bind_text(2, entry.title);
+        fts.bind_text(3, entry.text);
+        if (!fts.step_done()) {
+            return false;
+        }
+        Statement update(
+            db_,
+            "UPDATE sessions SET title = ?, updated_at = ?, "
+            "entry_count = entry_count + 1 WHERE id = ?");
+        if (!update) {
+            return false;
+        }
+        update.bind_text(1, current_title_);
+        update.bind_int64(2, updated);
+        update.bind_text(3, current_id_);
+        return update.step_done();
+    }();
+    if (!ok) {
+        exec_sql(db_, "ROLLBACK;");
         return false;
     }
-    const Entry &saved = entries_.back();
-    nlohmann::json line;
-    line["id"] = saved.id;
-    line["channel"] = channel_name(saved.channel);
-    line["kind"] = kind_name(saved.kind);
-    line["title"] = saved.title;
-    line["text"] = saved.text;
-    {
-        std::ofstream file(sessions_dir_ / (current_id_ + ".jsonl"),
-                           std::ios::binary | std::ios::app);
-        if (!file) {
-            return false;
-        }
-        file << line.dump() << '\n';
-        if (!file) {
-            return false;
-        }
+    if (!exec_sql(db_, "COMMIT;")) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
     }
+    entries_.push_back(std::move(entry));
+    next_entry_id_++;
+    updated_at_ = updated;
     update_current_summary();
     return true;
 }
@@ -363,7 +600,290 @@ bool SessionStore::set_agent_history(nlohmann::json history) {
 }
 
 bool SessionStore::save_agent_history() {
-    return write_history();
+    if (current_id_.empty()) {
+        return false;
+    }
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_state(session_id, history) VALUES(?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET history = excluded.history");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_text(2, history_.dump());
+        return statement.step_done();
+    } catch (...) {
+        return false;
+    }
+}
+
+bool SessionStore::checkpoint() {
+    if (db_ == nullptr) {
+        return false;
+    }
+    return sqlite3_wal_checkpoint_v2(db_, nullptr,
+                                     SQLITE_CHECKPOINT_TRUNCATE, nullptr,
+                                     nullptr) == SQLITE_OK;
+}
+
+std::expected<void, std::string>
+SessionStore::snapshot(const std::filesystem::path &destination) {
+    if (!checkpoint()) {
+        return std::unexpected("SQLite WAL checkpoint 失败");
+    }
+    return create_storage_snapshot(root_, destination);
+}
+
+std::vector<SessionSearchHit>
+SessionStore::search(std::string_view query,
+                     std::optional<std::string_view> session_id,
+                     std::size_t limit) const {
+    std::vector<SessionSearchHit> hits;
+    if (db_ == nullptr) {
+        return hits;
+    }
+    const std::string text = trim_copy(query);
+    if (text.empty()) {
+        return hits;
+    }
+    limit = std::clamp<std::size_t>(limit == 0 ? 20 : limit, 1, 100);
+    if (utf8_codepoints(text) >= 3) {
+        std::string sql;
+        sql.reserve(320);
+        sql += "SELECT e.session_id, e.seq, e.ts, e.channel, e.kind, "
+               "e.title, snippet(events_fts, 1, '[', ']', '…', 12), "
+               "bm25(events_fts) FROM events_fts "
+               "JOIN events e ON e.id = events_fts.rowid "
+               "WHERE events_fts MATCH ?";
+        if (session_id && !session_id->empty()) {
+            sql += " AND e.session_id = ?";
+        }
+        sql += " ORDER BY bm25(events_fts) LIMIT ?";
+        Statement statement(db_, sql.c_str());
+        if (statement) {
+            const std::string match = "\"" + escape_fts(text) + "\"";
+            statement.bind_text(1, match);
+            int bind = 2;
+            if (session_id && !session_id->empty()) {
+                statement.bind_text(bind++, *session_id);
+            }
+            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
+            while (statement.step_row()) {
+                SessionSearchHit hit;
+                hit.session_id = column_text(statement.get(), 0);
+                hit.seq = static_cast<std::uint64_t>(
+                    sqlite3_column_int64(statement.get(), 1));
+                hit.timestamp =
+                    sqlite3_column_int64(statement.get(), 2);
+                hit.channel = column_text(statement.get(), 3);
+                hit.kind = column_text(statement.get(), 4);
+                hit.title = column_text(statement.get(), 5);
+                hit.snippet = column_text(statement.get(), 6);
+                hit.score = sqlite3_column_double(statement.get(), 7);
+                hits.push_back(std::move(hit));
+            }
+        }
+    }
+    if (hits.empty()) {
+        std::string sql =
+            "SELECT session_id, seq, ts, channel, kind, title, "
+            "substr(text, 1, 240), 0.0 FROM events "
+            "WHERE (title LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\')";
+        if (session_id && !session_id->empty()) {
+            sql += " AND session_id = ?";
+        }
+        sql += " ORDER BY ts DESC, seq DESC LIMIT ?";
+        Statement statement(db_, sql.c_str());
+        if (statement) {
+            const std::string pattern =
+                "%" + escape_like(text) + "%";
+            statement.bind_text(1, pattern);
+            statement.bind_text(2, pattern);
+            int bind = 3;
+            if (session_id && !session_id->empty()) {
+                statement.bind_text(bind++, *session_id);
+            }
+            statement.bind_int64(bind, static_cast<std::int64_t>(limit));
+            while (statement.step_row()) {
+                SessionSearchHit hit;
+                hit.session_id = column_text(statement.get(), 0);
+                hit.seq = static_cast<std::uint64_t>(
+                    sqlite3_column_int64(statement.get(), 1));
+                hit.timestamp =
+                    sqlite3_column_int64(statement.get(), 2);
+                hit.channel = column_text(statement.get(), 3);
+                hit.kind = column_text(statement.get(), 4);
+                hit.title = column_text(statement.get(), 5);
+                hit.snippet = column_text(statement.get(), 6);
+                hit.score = sqlite3_column_double(statement.get(), 7);
+                hits.push_back(std::move(hit));
+            }
+        }
+    }
+    return hits;
+}
+
+bool SessionStore::migrate_legacy() {
+    Statement count_statement(db_, "SELECT COUNT(*) FROM sessions");
+    if (!count_statement || !count_statement.step_row()) {
+        return false;
+    }
+    if (sqlite3_column_int64(count_statement.get(), 0) != 0) {
+        return true;
+    }
+    std::error_code error;
+    if (!std::filesystem::is_directory(sessions_dir_, error)) {
+        return true;
+    }
+    if (!exec_sql(db_, "BEGIN IMMEDIATE;")) {
+        return false;
+    }
+    bool ok = true;
+    for (const auto &entry :
+         std::filesystem::directory_iterator(sessions_dir_, error)) {
+        if (error || !ok) {
+            break;
+        }
+        const std::string name = entry.path().filename().string();
+        if (!name.ends_with(".meta.json")) {
+            continue;
+        }
+        try {
+            const nlohmann::json meta =
+                nlohmann::json::parse(read_file(entry.path()));
+            const std::string id = view_string(meta, "id");
+            if (id.empty()) {
+                continue;
+            }
+            const std::string title =
+                view_string(meta, "title").empty()
+                    ? "新对话"
+                    : view_string(meta, "title");
+            const std::int64_t created =
+                meta.value("created_at", std::int64_t{0});
+            const std::int64_t updated =
+                meta.value("updated_at", created);
+            std::vector<Entry> entries;
+            std::ifstream file(
+                sessions_dir_ / (id + ".jsonl"), std::ios::binary);
+            std::string line;
+            while (std::getline(file, line)) {
+                if (line.empty()) {
+                    continue;
+                }
+                try {
+                    const nlohmann::json value =
+                        nlohmann::json::parse(line);
+                    Entry item;
+                    item.channel =
+                        parse_channel(view_string(value, "channel"));
+                    item.kind =
+                        parse_kind(view_string(value, "kind"));
+                    item.id = value.value(
+                        "id", std::uint64_t{entries.size() + 1});
+                    item.title = view_string(value, "title");
+                    item.text = view_string(value, "text");
+                    entries.push_back(std::move(item));
+                } catch (...) {
+                    continue;
+                }
+            }
+            Statement insert_session(
+                db_,
+                "INSERT INTO sessions(id, title, created_at, updated_at, "
+                "entry_count) VALUES(?, ?, ?, ?, ?)");
+            if (!insert_session) {
+                ok = false;
+                break;
+            }
+            insert_session.bind_text(1, id);
+            insert_session.bind_text(2, title);
+            insert_session.bind_int64(3, created);
+            insert_session.bind_int64(4, updated);
+            insert_session.bind_int64(
+                5, static_cast<std::int64_t>(entries.size()));
+            if (!insert_session.step_done()) {
+                ok = false;
+                break;
+            }
+            for (const Entry &item : entries) {
+                Statement insert(
+                    db_,
+                    "INSERT INTO events(session_id, seq, ts, channel, kind, "
+                    "title, text) VALUES(?, ?, ?, ?, ?, ?, ?)");
+                if (!insert) {
+                    ok = false;
+                    break;
+                }
+                insert.bind_text(1, id);
+                insert.bind_int64(2, static_cast<std::int64_t>(item.id));
+                insert.bind_int64(3, updated);
+                insert.bind_text(4, channel_name(item.channel));
+                insert.bind_text(5, kind_name(item.kind));
+                insert.bind_text(6, item.title);
+                insert.bind_text(7, item.text);
+                if (!insert.step_done()) {
+                    ok = false;
+                    break;
+                }
+                Statement fts(
+                    db_,
+                    "INSERT INTO events_fts(rowid, title, text) VALUES(?, ?, ?)");
+                if (!fts) {
+                    ok = false;
+                    break;
+                }
+                fts.bind_int64(1, sqlite3_last_insert_rowid(db_));
+                fts.bind_text(2, item.title);
+                fts.bind_text(3, item.text);
+                if (!fts.step_done()) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) {
+                break;
+            }
+            const std::string history_text =
+                read_file(sessions_dir_ / (id + ".agent.json"));
+            if (!history_text.empty()) {
+                try {
+                    const nlohmann::json history =
+                        nlohmann::json::parse(history_text);
+                    if (history.is_array()) {
+                        Statement insert_state(
+                            db_,
+                            "INSERT INTO session_state(session_id, history) "
+                            "VALUES(?, ?)");
+                        if (!insert_state) {
+                            ok = false;
+                            break;
+                        }
+                        insert_state.bind_text(1, id);
+                        insert_state.bind_text(2, history.dump());
+                        if (!insert_state.step_done()) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                } catch (...) {
+                }
+            }
+        } catch (...) {
+            continue;
+        }
+    }
+    if (!ok) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    if (!exec_sql(db_, "COMMIT;")) {
+        exec_sql(db_, "ROLLBACK;");
+        return false;
+    }
+    return true;
 }
 
 } // namespace jing

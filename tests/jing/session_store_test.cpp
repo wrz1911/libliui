@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <unistd.h>
 
@@ -74,6 +75,19 @@ int main() {
               "Agent history restored");
         check(store.sessions().size() == 2,
               "two sessions listed");
+        check(store.checkpoint(), "SQLite WAL checkpoint");
+        const auto chinese_hits = store.search("第二个");
+        check(!chinese_hits.empty() &&
+                  chinese_hits.front().session_id == second_id,
+              "FTS5 trigram finds Chinese session events");
+        const auto short_hits = store.search("愿望");
+        check(short_hits.size() >= 2,
+              "short Chinese query falls back to LIKE");
+        const auto scoped_hits =
+            store.search("愿望", second_id);
+        check(!scoped_hits.empty() &&
+                  scoped_hits.front().session_id == second_id,
+              "search can be scoped to one session");
     }
 
     {
@@ -94,6 +108,48 @@ int main() {
               "persisted title restored");
         check(store.agent_history().size() == 1,
               "persisted Agent history restored");
+    }
+
+    {
+        const std::filesystem::path legacy_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-legacy-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(legacy_root, error);
+        const std::filesystem::path sessions =
+            legacy_root / "sessions";
+        std::filesystem::create_directories(sessions, error);
+        const std::string id = "legacy-session";
+        {
+            std::ofstream meta(sessions / (id + ".meta.json"));
+            meta << R"({"id":"legacy-session","title":"旧会话",
+                        "created_at":1000,"updated_at":2000,
+                        "entry_count":2})";
+            std::ofstream log(sessions / (id + ".jsonl"));
+            log << R"({"id":1,"channel":"conversation","kind":"user","title":"你","text":"旧的本地日志"})"
+                << '\n';
+            log << R"({"id":2,"channel":"conversation","kind":"assistant","title":"景","text":"迁移成功"})"
+                << '\n';
+            std::ofstream history(sessions / (id + ".agent.json"));
+            history << R"([{"role":"user","content":"旧的本地日志"}])";
+        }
+        auto opened =
+            jing::SessionStore::open(legacy_root.string());
+        check(opened.has_value(), "open legacy migration store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.sessions().size() == 1 &&
+                      store.sessions().front().id == id,
+                  "legacy session metadata migrated");
+            check(store.switch_to(id), "legacy session switches");
+            check(store.entries().size() == 2,
+                  "legacy JSONL entries migrated");
+            check(store.agent_history().size() == 1,
+                  "legacy Agent history migrated");
+            check(!store.search("旧的本地日志").empty(),
+                  "migrated entries enter the FTS index");
+        }
+        std::filesystem::remove_all(legacy_root, error);
     }
 
     std::filesystem::remove_all(root, error);
