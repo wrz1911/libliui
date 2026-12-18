@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "journal_query.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -55,10 +57,15 @@ std::string truncate_text(std::string_view text, std::size_t limit) {
 }
 
 std::string shell_result_text(
-    const libliui::native::RunResult &result) {
+    const libliui::native::RunResult &result,
+    std::int32_t pid = 0) {
     std::string text;
     text += "exit_code: ";
     text += std::to_string(result.exit_code);
+    if (pid > 0) {
+        text += "\npid: ";
+        text += std::to_string(pid);
+    }
     if (result.term_signal != 0) {
         text += "\nterm_signal: ";
         text += std::to_string(result.term_signal);
@@ -510,6 +517,90 @@ nlohmann::json tools_description() {
           {{"type", "integer"},
            {"description", "Maximum bytes (default 1048576)."}}}},
         nlohmann::json::array({"artifact_id"}));
+    nlohmann::json operation_search_tool = function_tool(
+        "operation_search",
+        "Search Jing's structured local operation ledger across all "
+        "sessions. Returns tool/command/args/workspace/cwd, start and "
+        "finish timestamps in Unix milliseconds, boot_id, and pid. Use "
+        "the returned time/boot/pid values to correlate with "
+        "journal_query. Results are newest first; limit is 1..100; "
+        "large args are truncated with args_truncated=true.",
+        {{"query",
+          {{"type", "string"},
+           {"description",
+            "Optional case-insensitive substring filter over tool, "
+            "command, args, workspace, cwd, and call_id."}}},
+         {"workspace",
+          {{"type", "string"},
+           {"description",
+            "Optional exact workspace_root path (the default "
+            "backup/workspace is ~/jing)."}}},
+         {"since_ms",
+          {{"type", "integer"},
+           {"description",
+            "Optional minimum started_at in Unix milliseconds."}}},
+         {"until_ms",
+          {{"type", "integer"},
+           {"description",
+            "Optional maximum started_at in Unix milliseconds."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description", "Maximum operations (default 20, max 100)."}}}},
+        nlohmann::json::array());
+    nlohmann::json journal_query_tool = function_tool(
+        "journal_query",
+        "Query the local systemd journal on demand with sd-journal. "
+        "Logs stay in systemd and are never copied into Jing's SQLite. "
+        "Returns compact entries in chronological order with timestamp, "
+        "boot_id, pid, comm, units, priority and message. Use "
+        "operation_search to correlate an operation's time, boot_id and "
+        "pid with system logs. If since and until are both omitted the "
+        "last 24 hours are scanned; pass since=\"@0\" to search all "
+        "available history intentionally.",
+        {{"since",
+          {{"type", "string"},
+           {"description",
+            "Start time: relative like -15m or 2h, now, Unix seconds "
+            "(10 digits), Unix milliseconds (13 digits), @seconds, or "
+            "YYYY-MM-DD HH:MM:SS (local time)."}}},
+         {"until",
+          {{"type", "string"},
+           {"description",
+            "End time in the same formats as since; a date includes "
+            "the whole local day."}}},
+         {"scope",
+          {{"type", "string"},
+           {"enum", {"system", "user", "all"}},
+           {"description",
+            "Journal scope (default system)."}}},
+         {"boot",
+          {{"type", "string"},
+           {"description",
+            "all, current, or a 32-hex boot id (hyphens accepted)."}}},
+         {"unit",
+          {{"type", "string"},
+           {"description",
+            "Exact systemd unit; matches _SYSTEMD_UNIT or "
+            "_SYSTEMD_USER_UNIT."}}},
+         {"comm",
+          {{"type", "string"},
+           {"description",
+            "Exact short process name (_COMM), e.g. sh or sshd."}}},
+         {"pid",
+          {{"type", "integer"},
+           {"description", "Exact process id."}}},
+         {"priority",
+          {{"type", "integer"},
+           {"description",
+            "Maximum syslog priority to include: 0 (emerg)..7 (debug)."}}},
+         {"query",
+          {{"type", "string"},
+           {"description",
+            "Case-insensitive substring filter over MESSAGE."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description", "Maximum entries (default 20, max 200)."}}}},
+        nlohmann::json::array());
     nlohmann::json web_search_tool = function_tool(
         "web_search",
         "Search the web for current information. Pass 1-5 search queries; "
@@ -552,6 +643,8 @@ nlohmann::json tools_description() {
         std::move(session_search_tool),
         std::move(session_read_tool),
         std::move(artifact_read_tool),
+        std::move(operation_search_tool),
+        std::move(journal_query_tool),
         std::move(web_search_tool),
     });
 }
@@ -2149,6 +2242,7 @@ std::string Agent::run_shell(std::string_view arguments) {
                      [&] { return job->finished; });
     if (job->finished) {
         auto result = job->result;
+        const std::int32_t pid = job->pid;
         lock.unlock();
         {
             std::lock_guard jobs_lock(jobs_mutex_);
@@ -2157,7 +2251,7 @@ std::string Agent::run_shell(std::string_view arguments) {
         if (!result) {
             return "shell 执行失败: " + result.error();
         }
-        return shell_result_text(*result);
+        return shell_result_text(*result, pid);
     }
     std::string out = std::move(job->pending_stdout);
     job->pending_stdout.clear();
@@ -2203,6 +2297,7 @@ std::string Agent::poll_shell(std::string_view arguments) {
         });
     if (job->finished) {
         auto result = job->result;
+        const std::int32_t pid = job->pid;
         const bool stopped = job->stop_requested;
         lock.unlock();
         {
@@ -2213,7 +2308,7 @@ std::string Agent::poll_shell(std::string_view arguments) {
             return "shell 执行失败: " + result.error();
         }
         return std::string(stopped ? "cancelled: true\n" : "") +
-               shell_result_text(*result);
+               shell_result_text(*result, pid);
     }
     std::string out = std::move(job->pending_stdout);
     job->pending_stdout.clear();
@@ -2252,6 +2347,7 @@ std::string Agent::stop_shell(std::string_view arguments) {
         return "status: stopping\njob_id: " + job_id;
     }
     auto result = job->result;
+    const std::int32_t pid = job->pid;
     lock.unlock();
     {
         std::lock_guard jobs_lock(jobs_mutex_);
@@ -2260,7 +2356,8 @@ std::string Agent::stop_shell(std::string_view arguments) {
     if (!result) {
         return "shell 执行失败: " + result.error();
     }
-    return std::string("cancelled: true\n") + shell_result_text(*result);
+    return std::string("cancelled: true\n") +
+           shell_result_text(*result, pid);
 }
 
 std::string Agent::shell_input(std::string_view arguments) {
@@ -3793,6 +3890,167 @@ std::string Agent::artifact_read(std::string_view arguments) {
         parsed["artifact_id"].get<std::string>(), offset, max_bytes);
 }
 
+std::string Agent::operation_search(std::string_view arguments) {
+    if (!settings_.search_operations) {
+        return "操作账本检索未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 operation_search 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object()) {
+        return "operation_search 需要 JSON object 参数";
+    }
+    auto optional_string = [&](const char *name,
+                               std::string &value)
+        -> std::optional<std::string> {
+        if (!parsed.contains(name)) {
+            return std::nullopt;
+        }
+        if (!parsed[name].is_string()) {
+            return std::string(name) + " 必须是字符串";
+        }
+        value = parsed[name].get<std::string>();
+        return std::nullopt;
+    };
+    std::string query;
+    std::string workspace;
+    if (auto error = optional_string("query", query)) {
+        return *error;
+    }
+    if (auto error = optional_string("workspace", workspace)) {
+        return *error;
+    }
+    std::int64_t since_ms = 0;
+    std::int64_t until_ms = 0;
+    if (parsed.contains("since_ms")) {
+        if (!parsed["since_ms"].is_number_integer() ||
+            parsed["since_ms"].get<std::int64_t>() < 0) {
+            return "since_ms 必须是非负整数";
+        }
+        since_ms = parsed["since_ms"].get<std::int64_t>();
+    }
+    if (parsed.contains("until_ms")) {
+        if (!parsed["until_ms"].is_number_integer() ||
+            parsed["until_ms"].get<std::int64_t>() < 0) {
+            return "until_ms 必须是非负整数";
+        }
+        until_ms = parsed["until_ms"].get<std::int64_t>();
+    }
+    if (since_ms > 0 && until_ms > 0 && since_ms > until_ms) {
+        return "since_ms 不能晚于 until_ms";
+    }
+    std::size_t limit = 20;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 100) {
+            return "limit 必须在 1..100 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.search_operations(
+        query, workspace, since_ms, until_ms, limit);
+}
+
+std::string Agent::journal_query(std::string_view arguments) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 journal_query 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object()) {
+        return "journal_query 需要 JSON object 参数";
+    }
+    jing::JournalQuery query;
+    auto read_string = [&](const char *name,
+                           std::string &value) -> std::string {
+        if (!parsed.contains(name)) {
+            return {};
+        }
+        if (!parsed[name].is_string()) {
+            return std::string(name) + " 必须是字符串";
+        }
+        value = parsed[name].get<std::string>();
+        return {};
+    };
+    if (auto error = read_string("scope", query.scope);
+        !error.empty()) {
+        return error;
+    }
+    if (auto error = read_string("boot", query.boot);
+        !error.empty()) {
+        return error;
+    }
+    if (auto error = read_string("since", query.since);
+        !error.empty()) {
+        return error;
+    }
+    if (auto error = read_string("until", query.until);
+        !error.empty()) {
+        return error;
+    }
+    if (auto error = read_string("unit", query.unit);
+        !error.empty()) {
+        return error;
+    }
+    if (auto error = read_string("comm", query.comm);
+        !error.empty()) {
+        return error;
+    }
+    if (auto error = read_string("query", query.query);
+        !error.empty()) {
+        return error;
+    }
+    if (query.scope.empty()) {
+        query.scope = "system";
+    }
+    if (parsed.contains("pid")) {
+        if (!parsed["pid"].is_number_integer() ||
+            parsed["pid"].get<std::int64_t>() < 0 ||
+            parsed["pid"].get<std::int64_t>() >
+                std::numeric_limits<std::int32_t>::max()) {
+            return "pid 必须是非负整数";
+        }
+        query.pid = static_cast<std::int32_t>(
+            parsed["pid"].get<std::int64_t>());
+    }
+    if (parsed.contains("priority")) {
+        if (!parsed["priority"].is_number_integer()) {
+            return "priority 必须是整数";
+        }
+        const auto value = parsed["priority"].get<std::int64_t>();
+        if (value < -1 || value > 7) {
+            return "priority 必须在 0..7 之间";
+        }
+        query.priority = static_cast<std::int32_t>(value);
+    }
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 200) {
+            return "limit 必须在 1..200 之间";
+        }
+        query.limit = static_cast<std::size_t>(value);
+    } else {
+        query.limit = 20;
+    }
+    auto result = jing::query_journal(query);
+    if (!result) {
+        return "journal_query 失败: " + result.error();
+    }
+    return jing::journal_result_json(*result);
+}
+
 std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments) {
     if (name == "shell") {
@@ -3875,6 +4133,12 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "artifact_read") {
         return artifact_read(arguments);
+    }
+    if (name == "operation_search") {
+        return operation_search(arguments);
+    }
+    if (name == "journal_query") {
+        return journal_query(arguments);
     }
     if (name == "web_search") {
         return web_search(arguments);

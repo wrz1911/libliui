@@ -62,6 +62,7 @@ struct SessionSearchHit {
 
 struct Operation {
     std::uint64_t id = 0;
+    std::string session_id;
     std::string call_id;
     std::string tool;
     std::string command;
@@ -72,6 +73,8 @@ struct Operation {
     std::int64_t finished_at = 0;
     std::uint64_t event_seq = 0;
     std::uint64_t result_seq = 0;
+    std::string boot_id;
+    std::int32_t pid = 0;
 };
 
 struct BackupInfo {
@@ -168,9 +171,16 @@ public:
                          std::string_view cwd,
                          std::uint64_t event_seq);
     bool finish_operation(std::string_view call_id,
-                          std::uint64_t result_seq);
+                          std::uint64_t result_seq,
+                          std::int32_t pid = 0);
     [[nodiscard]] std::optional<Operation>
     operation(std::string_view call_id) const;
+    [[nodiscard]] std::vector<Operation>
+    search_operations(std::string_view query,
+                      std::string_view workspace,
+                      std::int64_t since_ms,
+                      std::int64_t until_ms,
+                      std::size_t limit = 20) const;
     bool add_backup(std::string_view kind,
                     std::string_view target,
                     std::string_view source,

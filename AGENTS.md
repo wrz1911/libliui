@@ -142,8 +142,18 @@
     用标准 git 在外部裸仓提交，外部仓不能在备份源内；`backups` 表记录
     kind/source/target/ref/session_id/time，无变化不产生新提交。
   - 景的操作账本：`operations` 表用 `call_id` 配对 tool_call/tool_result，
-    记录 tool、command、args、workspace_root、cwd、起止时间与事件序号；
-    UI/RPC 两条事件路径都写入；尚未做回忆查询/备份引用。
+    记录 tool、command、args、workspace_root、cwd、起止时间与事件序号，
+    并记录 `/proc/sys/kernel/random/boot_id`（统一为 32 位小写）与从 shell
+    结果解析的 pid；UI/RPC 两条事件路径都写入。Agent 工具
+    `operation_search`（跨会话、command/workspace/时间过滤）通过
+    `AgentSettings::search_operations` 回调读同一张表；恢复写 tool=restore。
+  - systemd journal 查询：`examples/jing/journal_query.cpp` 用 `sd-journal`
+    按需读取，不复制进 SQLite；Agent 工具 `journal_query` 支持 scope
+    system/user/all、boot current/id、unit、comm、pid、priority 阈值、消息
+    子串、since/until（相对/绝对/ISO/now/@0）和 limit。省略时间默认最近
+    24h；按时间正序返回格式化时间/realtime_usec/boot_id/pid/comm/unit/
+    priority/message；日志是外部不可信数据。`jing.journal` 用
+    systemd-cat 写唯一消息并查询；`jing.agent` 验证 operation_search 回调。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

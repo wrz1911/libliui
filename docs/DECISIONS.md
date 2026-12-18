@@ -492,6 +492,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-424 | 外部 Git 备份用标准 `git --git-dir=<bare> --work-tree=<source> add/commit`（无源目录内 `.git`，Git 路径由 `run_process` 直接 argv 调用）；手动按钮和每轮结束的自动备份共用同一实现，开关存 `git_backup_enabled`，`backups` 表记录提交引用；备份库不能位于备份源内，无变化不建新提交 | 复用原生 Git 而非定义私有备份格式；备份目标和范围可配置，默认源仍是 `~/jing`，避免项目内 `.git` 和家目录敏感文件被意外纳入，B-421、B-423 |
 | B-425 | btrfs 工作区快照用独立 root helper + `pkexec`（Polkit/PAM），不写任意 root shell；helper 白名单 ensure-subvolume/snapshot/delete/list 并校验调用者 UID、家目录、子卷/权限/名称；空的工作区目录可由 helper 原地转换为子卷；快照目录为状态目录下 `snapshots/`，UI 删除需两次点击确认；自动快照为 opt-in | `~/jing` 初始不是子卷而快照不包含嵌套子卷，必须提供一次初始化；本地只读快照保留敏感历史且不是异地备份，所以不自动开启、删除提权并保留人工确认，B-421、B-424 |
 | B-426 | 恢复页签先做只读差异比较（Git diff / btrfs rsync dry-run），支持勾选单文件或恢复全部；恢复前强制创建 Git `pre-restore` 提交或 btrfs `pre-restore` 只读快照，失败即中止；恢复只覆盖备份内文件、不删除新增文件；恢复记录写入 `operations`（tool=restore，事件序号 0）且无 Agent 恢复命令 | 满足“用户主动、分层恢复、恢复前安全备份、账本可追溯”；保留用户恢复后的新文件避免不可逆删除，并让系统级/离线恢复留在后续阶段，B-421、B-422、B-425 |
+| B-427 | 用 libsystemd `sd-journal` 直接查询 journal，不复制进 SQLite；`journal_query` 支持时间/boot/unit/comm/pid/priority/消息过滤，默认只查最近 24 小时；`operation_search` 读取结构化账本；操作增加 boot_id 和从 shell 结果解析的 pid | systemd journal 是外部、会轮转的日志源，按需查询避免重复保存；默认窗口防止无界扫描；boot_id/pid/时间让操作账本可关联系统日志，B-422、B-424、B-426 |
 
 ## 3. 继承自 Lyren
 

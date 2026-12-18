@@ -87,6 +87,9 @@ struct AgentSettings {
     std::function<std::string(std::string_view, std::uint64_t,
                               std::uint64_t)>
         read_artifact;
+    std::function<std::string(std::string_view, std::string_view,
+                              std::int64_t, std::int64_t, std::size_t)>
+        search_operations;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
     std::uint64_t context_window_tokens = 1048576;
@@ -285,6 +288,8 @@ private:
     [[nodiscard]] std::string session_search(std::string_view arguments);
     [[nodiscard]] std::string session_read(std::string_view arguments);
     [[nodiscard]] std::string artifact_read(std::string_view arguments);
+    [[nodiscard]] std::string operation_search(std::string_view arguments);
+    [[nodiscard]] std::string journal_query(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();

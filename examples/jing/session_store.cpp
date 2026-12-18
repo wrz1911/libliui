@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -31,6 +32,29 @@ std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch())
         .count();
+}
+
+std::string read_boot_id() {
+    std::ifstream input("/proc/sys/kernel/random/boot_id");
+    std::string value;
+    if (!std::getline(input, value)) {
+        return {};
+    }
+    while (!value.empty() &&
+           (value.back() == '\n' || value.back() == '\r' ||
+            value.back() == ' ')) {
+        value.pop_back();
+    }
+    std::string normalized;
+    normalized.reserve(value.size());
+    for (const char character : value) {
+        if (character != '-') {
+            normalized.push_back(
+                static_cast<char>(std::tolower(
+                    static_cast<unsigned char>(character))));
+        }
+    }
+    return normalized;
 }
 
 std::string new_session_id() {
@@ -477,6 +501,8 @@ bool SessionStore::ensure_schema() {
             finished_at INTEGER,
             event_seq INTEGER NOT NULL DEFAULT 0,
             result_seq INTEGER,
+            boot_id TEXT NOT NULL DEFAULT '',
+            pid INTEGER,
             UNIQUE(session_id, call_id)
         );
         CREATE INDEX IF NOT EXISTS operations_session_time
@@ -571,11 +597,46 @@ bool SessionStore::ensure_schema() {
         }
     }
     if (!has_permission_mode) {
-        return exec_sql(
-            db_,
-            "ALTER TABLE session_settings ADD COLUMN permission_mode "
-            "TEXT NOT NULL DEFAULT 'workspace_write';",
-            &error);
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE session_settings ADD COLUMN permission_mode "
+                "TEXT NOT NULL DEFAULT 'workspace_write';",
+                &error)) {
+            return false;
+        }
+    }
+    Statement operation_columns(
+        db_, "PRAGMA table_info(operations)");
+    if (!operation_columns) {
+        return false;
+    }
+    bool has_boot_id = false;
+    bool has_pid = false;
+    while (operation_columns.step_row()) {
+        const std::string name =
+            column_text(operation_columns.get(), 1);
+        if (name == "boot_id") {
+            has_boot_id = true;
+        } else if (name == "pid") {
+            has_pid = true;
+        }
+    }
+    if (!has_boot_id) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE operations ADD COLUMN boot_id "
+                "TEXT NOT NULL DEFAULT '';",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_pid) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE operations ADD COLUMN pid INTEGER;",
+                &error)) {
+            return false;
+        }
     }
     return true;
 }
@@ -1082,14 +1143,15 @@ bool SessionStore::begin_operation(std::string_view call_id,
     Statement statement(
         db_,
         "INSERT INTO operations(session_id, call_id, tool, command, "
-        "args, workspace_root, cwd, started_at, event_seq) "
-        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "args, workspace_root, cwd, started_at, event_seq, boot_id, "
+        "pid) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) "
         "ON CONFLICT(session_id, call_id) DO UPDATE SET "
         "tool = excluded.tool, command = excluded.command, "
         "args = excluded.args, workspace_root = excluded.workspace_root, "
         "cwd = excluded.cwd, started_at = excluded.started_at, "
         "finished_at = NULL, result_seq = NULL, "
-        "event_seq = excluded.event_seq");
+        "event_seq = excluded.event_seq, "
+        "boot_id = excluded.boot_id, pid = NULL");
     if (!statement) {
         return false;
     }
@@ -1102,25 +1164,30 @@ bool SessionStore::begin_operation(std::string_view call_id,
     statement.bind_text(7, cwd);
     statement.bind_int64(8, now_ms());
     statement.bind_int64(9, static_cast<std::int64_t>(event_seq));
+    statement.bind_text(10, read_boot_id());
     return statement.step_done();
 }
 
 bool SessionStore::finish_operation(std::string_view call_id,
-                                    std::uint64_t result_seq) {
+                                    std::uint64_t result_seq,
+                                    std::int32_t pid) {
     if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
         return false;
     }
     Statement statement(
         db_,
-        "UPDATE operations SET finished_at = ?, result_seq = ? "
+        "UPDATE operations SET finished_at = ?, result_seq = ?, "
+        "pid = CASE WHEN ? > 0 THEN ? ELSE pid END "
         "WHERE session_id = ? AND call_id = ?");
     if (!statement) {
         return false;
     }
     statement.bind_int64(1, now_ms());
     statement.bind_int64(2, static_cast<std::int64_t>(result_seq));
-    statement.bind_text(3, current_id_);
-    statement.bind_text(4, call_id);
+    statement.bind_int64(3, pid);
+    statement.bind_int64(4, pid);
+    statement.bind_text(5, current_id_);
+    statement.bind_text(6, call_id);
     return statement.step_done();
 }
 
@@ -1131,8 +1198,9 @@ SessionStore::operation(std::string_view call_id) const {
     }
     Statement statement(
         db_,
-        "SELECT id, call_id, tool, command, args, workspace_root, cwd, "
-        "started_at, finished_at, event_seq, result_seq "
+        "SELECT id, session_id, call_id, tool, command, args, "
+        "workspace_root, cwd, started_at, finished_at, event_seq, "
+        "result_seq, boot_id, pid "
         "FROM operations WHERE session_id = ? AND call_id = ?");
     if (!statement) {
         return std::nullopt;
@@ -1145,19 +1213,117 @@ SessionStore::operation(std::string_view call_id) const {
     Operation result;
     result.id = static_cast<std::uint64_t>(
         sqlite3_column_int64(statement.get(), 0));
-    result.call_id = column_text(statement.get(), 1);
-    result.tool = column_text(statement.get(), 2);
-    result.command = column_text(statement.get(), 3);
-    result.args = column_text(statement.get(), 4);
-    result.workspace_root = column_text(statement.get(), 5);
-    result.cwd = column_text(statement.get(), 6);
-    result.started_at = sqlite3_column_int64(statement.get(), 7);
-    result.finished_at = sqlite3_column_int64(statement.get(), 8);
+    result.session_id = column_text(statement.get(), 1);
+    result.call_id = column_text(statement.get(), 2);
+    result.tool = column_text(statement.get(), 3);
+    result.command = column_text(statement.get(), 4);
+    result.args = column_text(statement.get(), 5);
+    result.workspace_root = column_text(statement.get(), 6);
+    result.cwd = column_text(statement.get(), 7);
+    result.started_at = sqlite3_column_int64(statement.get(), 8);
+    result.finished_at = sqlite3_column_int64(statement.get(), 9);
     result.event_seq = static_cast<std::uint64_t>(
-        sqlite3_column_int64(statement.get(), 9));
-    result.result_seq = static_cast<std::uint64_t>(
         sqlite3_column_int64(statement.get(), 10));
+    result.result_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 11));
+    result.boot_id = column_text(statement.get(), 12);
+    result.pid = static_cast<std::int32_t>(
+        sqlite3_column_int64(statement.get(), 13));
     return result;
+}
+
+std::vector<Operation>
+SessionStore::search_operations(std::string_view query,
+                                std::string_view workspace,
+                                std::int64_t since_ms,
+                                std::int64_t until_ms,
+                                std::size_t limit) const {
+    std::vector<Operation> results;
+    if (db_ == nullptr || limit == 0) {
+        return results;
+    }
+    std::string sql =
+        "SELECT id, session_id, call_id, tool, command, args, "
+        "workspace_root, cwd, started_at, finished_at, event_seq, "
+        "result_seq, boot_id, pid FROM operations";
+    std::vector<std::string> conditions;
+    if (!workspace.empty()) {
+        conditions.push_back("workspace_root = ?");
+    }
+    if (since_ms > 0) {
+        conditions.push_back("started_at >= ?");
+    }
+    if (until_ms > 0) {
+        conditions.push_back("started_at <= ?");
+    }
+    if (!query.empty()) {
+        conditions.push_back(
+            "(instr(lower(tool), lower(?)) > 0 OR "
+            "instr(lower(command), lower(?)) > 0 OR "
+            "instr(lower(args), lower(?)) > 0 OR "
+            "instr(lower(workspace_root), lower(?)) > 0 OR "
+            "instr(lower(cwd), lower(?)) > 0 OR "
+            "instr(lower(call_id), lower(?)) > 0)");
+    }
+    if (!conditions.empty()) {
+        sql += " WHERE ";
+        for (std::size_t index = 0; index < conditions.size();
+             ++index) {
+            if (index > 0) {
+                sql += " AND ";
+            }
+            sql += conditions[index];
+        }
+    }
+    sql += " ORDER BY started_at DESC, id DESC LIMIT ?";
+    Statement statement(db_, sql.c_str());
+    if (!statement) {
+        return results;
+    }
+    int bind_index = 1;
+    if (!workspace.empty()) {
+        statement.bind_text(bind_index++, workspace);
+    }
+    if (since_ms > 0) {
+        statement.bind_int64(bind_index++, since_ms);
+    }
+    if (until_ms > 0) {
+        statement.bind_int64(bind_index++, until_ms);
+    }
+    if (!query.empty()) {
+        for (int repeat = 0; repeat < 6; ++repeat) {
+            statement.bind_text(bind_index++, query);
+        }
+    }
+    statement.bind_int64(
+        bind_index,
+        static_cast<std::int64_t>(
+            std::min<std::size_t>(limit, 200)));
+    while (statement.step_row()) {
+        Operation operation;
+        operation.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        operation.session_id = column_text(statement.get(), 1);
+        operation.call_id = column_text(statement.get(), 2);
+        operation.tool = column_text(statement.get(), 3);
+        operation.command = column_text(statement.get(), 4);
+        operation.args = column_text(statement.get(), 5);
+        operation.workspace_root = column_text(statement.get(), 6);
+        operation.cwd = column_text(statement.get(), 7);
+        operation.started_at =
+            sqlite3_column_int64(statement.get(), 8);
+        operation.finished_at =
+            sqlite3_column_int64(statement.get(), 9);
+        operation.event_seq = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 10));
+        operation.result_seq = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 11));
+        operation.boot_id = column_text(statement.get(), 12);
+        operation.pid = static_cast<std::int32_t>(
+            sqlite3_column_int64(statement.get(), 13));
+        results.push_back(std::move(operation));
+    }
+    return results;
 }
 
 bool SessionStore::add_backup(std::string_view kind,

@@ -1857,10 +1857,11 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
         examples/jing/agent.cpp
+        examples/jing/journal_query.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing_agent_test PRIVATE
         libliui_unix libliui_net nlohmann_json::nlohmann_json
-        Threads::Threads)
+        PkgConfig::SYSTEMD Threads::Threads)
     add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
     set_tests_properties(jing.agent PROPERTIES TIMEOUT 30)
 
@@ -1869,6 +1870,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/agent.cpp
         examples/jing/backup.cpp
         examples/jing/deepseek_account.cpp
+        examples/jing/journal_query.cpp
         examples/jing/recovery.cpp
         examples/jing/session_recall.cpp
         examples/jing/session_store.cpp
@@ -1877,7 +1879,8 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3
+        PkgConfig::SYSTEMD Threads::Threads)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)
@@ -1921,6 +1924,17 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     add_test(NAME jing.recovery COMMAND libliui_jing_recovery_test)
     set_tests_properties(jing.recovery PROPERTIES TIMEOUT 30)
+
+    add_executable(libliui_jing_journal_test
+        tests/jing/journal_query_test.cpp
+        examples/jing/journal_query.cpp
+        examples/jing/backup.cpp)
+    target_include_directories(libliui_jing_journal_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_journal_test PRIVATE
+        PkgConfig::SYSTEMD)
+    add_test(NAME jing.journal COMMAND libliui_jing_journal_test)
+    set_tests_properties(jing.journal PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_storage_test
         tests/jing/storage_capabilities_test.cpp

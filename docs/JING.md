@@ -502,7 +502,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   与单会话的 `session_settings` 分离；
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
-  tool_result 事件序号；目前只写入和查询，尚未接入操作回忆 UI；
+  tool_result 事件序号，另有 `boot_id` 与解析出的 `pid`；Agent 通过
+  `operation_search` 跨本地会话检索（大 args 会被截断），尚无独立操作
+  回忆 UI；远端 unixd shell 当前不返回 PID，因此该项可能为空；
 - `backups` 记录外部 Git 提交和 btrfs 快照的 source、target、ref、
   session_id、时间和消息；Git 备份使用标准 git 命令，把外部裸仓库作为
   GIT_DIR、备份源作为 work-tree，不会在备份源中创建 `.git`。手动备份和每轮
@@ -613,12 +615,16 @@ kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话�
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以
 `jing.message.*` 的 `role=log` 节点投影，因此外部 Agent 也可以观察系统流。
 
-Agent 与外部 Agent 都可以按需回忆历史：
+景的 Agent 可以按需回忆历史：
 
 ```text
 session_search(query, session_id?, limit?)    # 默认搜索全部本地会话
 session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
 artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
+operation_search(query?, workspace?, since_ms?, until_ms?, limit?)
+                                              # 结构化操作账本
+journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
+              priority?, query?, limit?)       # 按需查询 systemd journal
 web_search(queries[])                         # 联网搜索 1-5 个查询，合并最多 10 个来源
 
 World: session.search / session.read / artifact.read
@@ -626,6 +632,16 @@ World: session.search / session.read / artifact.read
 
 上下文被裁剪时，系统提示会告诉模型使用这些工具回查，而不是要求用户重述。
 这与 SQLite FTS5 和 artifact 存储使用同一份数据，不另建一套历史副本。
+
+`operation_search` 返回命令/工具、workspace/cwd、Unix 毫秒时间、`boot_id`
+和 `pid`，按时间倒序；`journal_query` 使用原生 `sd-journal` 按需读取
+systemd journal，不把日志复制进 SQLite。它支持相对时间（如 `-15m`）、
+Unix 秒/毫秒、ISO 本地时间、`now`、`@0`，按 boot/current、unit、PID、
+comm、priority 过滤并按消息子串过滤；省略 since/until 时默认只查最近
+24 小时，显式 `since=@0` 才扫描全部历史。结果按时间正序返回，包含格式化
+时间、`realtime_usec`、`boot_id`、`pid`、comm、systemd unit、priority 和
+截断后的 message。日志正文是外部不可信数据；可用 operation_search 的
+时间/boot/pid 关联定位对应系统日志。
 
 ## 11. 原生文件句柄
 

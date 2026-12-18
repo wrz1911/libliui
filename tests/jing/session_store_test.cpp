@@ -51,14 +51,22 @@ int main() {
         check(operation && operation->tool == "shell" &&
                   operation->command == "printf hello" &&
                   operation->workspace_root == "/home/test/jing" &&
-                  operation->event_seq == 7,
+                  operation->event_seq == 7 &&
+                  !operation->boot_id.empty(),
               "read operation");
-        check(store.finish_operation("call-test", 9),
+        check(store.finish_operation("call-test", 9, 4321),
               "finish operation");
         operation = store.operation("call-test");
         check(operation && operation->result_seq == 9 &&
-                  operation->finished_at > 0,
+                  operation->finished_at > 0 &&
+                  operation->pid == 4321,
               "finished operation");
+        const auto operations = store.search_operations(
+            "printf", "/home/test/jing", 0, 0, 10);
+        check(operations.size() == 1 &&
+                  operations[0].call_id == "call-test" &&
+                  operations[0].session_id == store.current_id(),
+              "search operations");
         check(store.add_backup("git", "/tmp/backup.git",
                                "/home/test/jing", "abc123",
                                "test backup", store.current_id()),

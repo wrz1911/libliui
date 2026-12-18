@@ -451,8 +451,13 @@
   `jing.agency` 通过输入注入查询与点击结果验收；
 - 景的操作账本：`operations` 表通过 `call_id` 配对 UI/RPC 的
   tool_call/tool_result，记录 tool/command/args/workspace_root/cwd、起止
-  时间与事件序号；`jing.agency` 与 `jing.rpc` 校验 shell 操作落库；路径/
-  备份引用/回忆查询与设置界面仍待后续；
+  时间、事件序号、boot_id 与 pid；Agent 工具 `operation_search` 可跨
+  本地会话查询；`jing.agency`/`jing.rpc` 校验 shell 落库，`jing.agent`
+  校验 operation_search 回调；尚未做独立操作回忆 UI；
+- systemd journal：Agent 工具 `journal_query` 用 libsystemd `sd-journal`
+  按需查询外部日志，支持时间/boot/unit/comm/pid/priority/消息过滤和
+  默认 24 小时窗口；不复制进 SQLite；`jing.journal` 通过 systemd-cat
+  写入并查询唯一消息；
 - DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
   OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
   优先使用 `x-dsh-auth-token`，否则回退 API key；

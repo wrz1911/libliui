@@ -596,7 +596,8 @@ def main() -> int:
                 )
                 try:
                     operation = database.execute(
-                        "SELECT tool, command, workspace_root, result_seq "
+                        "SELECT tool, command, workspace_root, result_seq, "
+                        "pid, boot_id "
                         "FROM operations ORDER BY id DESC LIMIT 1"
                     ).fetchone()
                 finally:
@@ -610,6 +611,8 @@ def main() -> int:
                 or operation[1] != command
                 or operation[2] != os.path.join(directory, "workspace")
                 or not operation[3]
+                or (len(sys.argv) != 3 and not operation[4])
+                or not operation[5]
             ):
                 print(
                     f"operation ledger mismatch: {operation!r}",

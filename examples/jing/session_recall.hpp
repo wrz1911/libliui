@@ -24,4 +24,11 @@ artifact_read_json(const SessionStore &store,
                    std::string_view artifact_id, std::uint64_t offset,
                    std::uint64_t max_bytes);
 
+[[nodiscard]] std::string
+operation_search_json(const SessionStore &store,
+                      std::string_view query,
+                      std::string_view workspace,
+                      std::int64_t since_ms, std::int64_t until_ms,
+                      std::size_t limit);
+
 } // namespace jing

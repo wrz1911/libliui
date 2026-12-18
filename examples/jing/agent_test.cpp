@@ -727,6 +727,59 @@ int main() {
     }
 
     {
+        jing::AgentSettings operation_settings = settings;
+        std::string operation_query;
+        std::string operation_workspace;
+        std::int64_t operation_since = 0;
+        std::int64_t operation_until = 0;
+        std::size_t operation_limit = 0;
+        operation_settings.search_operations =
+            [&](std::string_view query, std::string_view workspace,
+                std::int64_t since_ms, std::int64_t until_ms,
+                std::size_t limit) -> std::string {
+            operation_query = std::string(query);
+            operation_workspace = std::string(workspace);
+            operation_since = since_ms;
+            operation_until = until_ms;
+            operation_limit = limit;
+            return R"({"operations":[{"tool":"shell","command":"ls"}]})";
+        };
+        int operation_calls = 0;
+        auto operation_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++operation_calls;
+            const std::string observation = tool_content(request);
+            if (operation_calls == 1) {
+                nlohmann::json arguments;
+                arguments["query"] = "ls";
+                arguments["workspace"] = "/tmp/work";
+                arguments["since_ms"] = 1000;
+                arguments["until_ms"] = 2000;
+                arguments["limit"] = 7;
+                return assistant_tool_response(
+                    "call-operation", "operation_search", arguments);
+            }
+            check(observation.find("operations") != std::string::npos,
+                  "operation_search returned JSON");
+            check(operation_query == "ls" &&
+                      operation_workspace == "/tmp/work" &&
+                      operation_since == 1000 &&
+                      operation_until == 2000 &&
+                      operation_limit == 7,
+                  "operation_search forwarded filters");
+            return assistant_text_response("操作回忆完成。");
+        };
+        jing::Agent operation_agent(
+            operation_settings, operation_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(operation_agent.run_turn("回忆操作"),
+              "operation search turn completes");
+        check(operation_calls == 2,
+              "operation search sequence completed");
+    }
+
+    {
         jing::AgentSettings stop_settings = settings;
         stop_settings.shell_observe_ms = 50;
         int stop_calls = 0;

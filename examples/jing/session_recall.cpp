@@ -80,6 +80,21 @@ bool valid_utf8(std::string_view text) {
     return true;
 }
 
+std::string truncate_utf8(std::string value, std::size_t limit) {
+    if (value.size() <= limit) {
+        return value;
+    }
+    std::size_t cut = limit;
+    while (cut > 0 &&
+           (static_cast<unsigned char>(value[cut]) & 0xC0u) ==
+               0x80u) {
+        --cut;
+    }
+    value.resize(cut);
+    value += "…";
+    return value;
+}
+
 std::string dump_json(const nlohmann::json &value) {
     try {
         return value.dump(2, ' ', false,
@@ -191,6 +206,45 @@ std::string artifact_read_json(const SessionStore &store,
         result["encoding"] = "base64";
         result["data_base64"] = base64_encode(*bytes);
     }
+    return dump_json(result);
+}
+
+std::string operation_search_json(const SessionStore &store,
+                                  std::string_view query,
+                                  std::string_view workspace,
+                                  std::int64_t since_ms,
+                                  std::int64_t until_ms,
+                                  std::size_t limit) {
+    nlohmann::json result = nlohmann::json::object();
+    const auto operations = store.search_operations(
+        query, workspace, since_ms, until_ms, limit);
+    nlohmann::json items = nlohmann::json::array();
+    for (const jing::Operation &operation : operations) {
+        const bool args_truncated = operation.args.size() > 2048;
+        nlohmann::json item = {
+            {"id", operation.id},
+            {"session_id", operation.session_id},
+            {"call_id", operation.call_id},
+            {"tool", operation.tool},
+            {"command", operation.command},
+            {"args", truncate_utf8(operation.args, 2048)},
+            {"args_truncated", args_truncated},
+            {"workspace_root", operation.workspace_root},
+            {"cwd", operation.cwd},
+            {"started_at", operation.started_at},
+            {"finished_at",
+             operation.finished_at > 0
+                 ? nlohmann::json(operation.finished_at)
+                 : nlohmann::json(nullptr)},
+            {"event_seq", operation.event_seq},
+            {"result_seq", operation.result_seq},
+            {"boot_id", operation.boot_id},
+            {"pid", operation.pid},
+        };
+        items.push_back(std::move(item));
+    }
+    result["operations"] = std::move(items);
+    result["count"] = operations.size();
     return dump_json(result);
 }
 
