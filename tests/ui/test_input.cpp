@@ -338,6 +338,19 @@ int main() {
               !pointer_cancelled_same_frame.released &&
               !pointer_cancelled_same_frame.clicked,
           "cancelled release drops a same-frame pending press");
+    const auto pointer_supplied = pointer_frame(0.7, {
+        PointerEvent{.type = PointerEvent::press, .x = 10.0f, .y = 10.0f,
+                     .button = BTN_LEFT, .mods = libliui::wl::mod_ctrl,
+                     .click_count = 2, .double_click = true},
+    });
+    check(pointer_supplied.double_clicked &&
+              pointer_supplied.click_count == 2 &&
+              pointer_supplied.mods == libliui::wl::mod_ctrl,
+          "platform-supplied pointer click/modifier fields reach UI");
+    (void)pointer_frame(0.8, {
+        PointerEvent{.type = PointerEvent::release, .x = 10.0f, .y = 10.0f,
+                     .button = BTN_LEFT},
+    });
 
     Ui pointer_scroll_ui;
     PointerInput pointer_scroll;

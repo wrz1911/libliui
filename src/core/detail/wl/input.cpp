@@ -613,7 +613,8 @@ namespace libliui::wl {
             wp_cursor_shape_device_v1_set_shape(cursor_device_, serial, static_cast<uint32_t>(cursor_));
         }
         if (pointer_focus_) {
-            pointer_focus_->on_pointer({.type = PointerEvent::enter, .x = x, .y = y, .serial = serial});
+            pointer_focus_->on_pointer({.type = PointerEvent::enter, .x = x, .y = y,
+                                        .serial = serial, .mods = mods_});
         }
     }
 
@@ -622,12 +623,13 @@ namespace libliui::wl {
             for (const uint32_t button : pressed_buttons_) {
                 pointer_focus_->on_pointer({.type = PointerEvent::release, .x = px_, .y = py_,
                                             .button = button, .time = pointer_time_,
-                                            .cancelled = true});
+                                            .mods = mods_, .cancelled = true});
             }
         }
         pressed_buttons_.clear();
         if (pointer_focus_) {
-            pointer_focus_->on_pointer({.type = PointerEvent::leave, .x = px_, .y = py_});
+            pointer_focus_->on_pointer({.type = PointerEvent::leave, .x = px_, .y = py_,
+                                        .mods = mods_});
         }
         pointer_focus_ = nullptr;
     }
@@ -636,7 +638,8 @@ namespace libliui::wl {
         pointer_time_ = time;
         px_ = x, py_ = y;
         if (pointer_focus_) {
-            pointer_focus_->on_pointer({.type = PointerEvent::motion, .x = x, .y = y, .time = time});
+            pointer_focus_->on_pointer({.type = PointerEvent::motion, .x = x, .y = y,
+                                        .time = time, .mods = mods_});
         }
     }
 
@@ -649,6 +652,7 @@ namespace libliui::wl {
             .x = px_,
             .y = py_,
             .time = time,
+            .mods = mods_,
             .relative_x = dx,
             .relative_y = dy,
         });
@@ -665,7 +669,10 @@ namespace libliui::wl {
             std::erase(pressed_buttons_, button);
         }
         if (pointer_focus_) {
-            pointer_focus_->on_pointer({.type = pressed ? PointerEvent::press : PointerEvent::release, .x = px_, .y = py_, .button = button, .serial = serial, .time = time});
+            pointer_focus_->on_pointer({.type = pressed ? PointerEvent::press : PointerEvent::release,
+                                        .x = px_, .y = py_, .button = button,
+                                        .serial = serial, .time = time,
+                                        .mods = mods_});
         }
     }
 
@@ -686,7 +693,8 @@ namespace libliui::wl {
 
     void Input::pointer_frame() {
         if (pointer_focus_ && (has_axis_ || axis_stop_)) {
-            PointerEvent e{.type = PointerEvent::scroll, .x = px_, .y = py_, .stop = axis_stop_};
+            PointerEvent e{.type = PointerEvent::scroll, .x = px_, .y = py_,
+                           .mods = mods_, .stop = axis_stop_};
             // Wheel notches become a fixed distance; touchpad motion is already in surface pixels.
             constexpr float notch_px = 48;
             const int v120_y = has_axis120_ ? axis120_[0] : axis_discrete_[0] * 120;

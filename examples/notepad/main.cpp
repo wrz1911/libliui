@@ -282,6 +282,9 @@ libliui_result LIBLIUI_CALL notepad_input(
             pointer.time = event.value("time", 0u);
             pointer.relative_x = event.value("relative_x", 0.0f);
             pointer.relative_y = event.value("relative_y", 0.0f);
+            pointer.mods = event.value("mods", 0u);
+            pointer.click_count = event.value("click_count", 0u);
+            pointer.double_click = event.value("double_click", false);
             runtime->window->inject_pointer(pointer);
             return LIBLIUI_RESULT_OK;
         }

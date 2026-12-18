@@ -394,7 +394,8 @@ v0 事件字段：
   `scroll`/`relative_motion`；`x,y` 为窗口内容逻辑像素；`button` =
   `left`/`right`/`middle`；scroll 可用 `scroll_x`/`scroll_y`/`wheel`/`stop`；
   可选 `cancelled`/`time`/`serial`/`mods`/`click_count`/`double_click`；
-  宿主输入适配层可以忽略尚未实现的扩展字段（景已透传修饰键和点击计数）。
+  可选 `relative_x`/`relative_y`；景、Notepad、UI preview、Qimen 均解析
+  这些字段并传给各自的指针输入/窗口注入路径。
 - key：`phase` = `press`/`release`；`keysym` 为 XKB keysym 数值，或提供
   `key` 字符串作为 xkbcommon keysym 名（`keysym` 非 0 时优先，大小写不敏感）；
   `mods` 使用 shift=1、ctrl=2、alt=4、super=8；可选 `text`、`repeat`、`serial`。
@@ -570,7 +571,7 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 ## 10. v0 未决项
 
 - `input.inject` pointer/key/text/ime/touch v0 已实现；touch 目前只在
-  Notepad/UI preview 接入，景与奇门待补；指针扩展字段与其余宿主接入仍待补；
+  Notepad/UI preview 接入，景与奇门及其余宿主接入仍待补；
 - 大帧图像与 artifact/blob 的传输、压缩和生命周期；
 - `describe` 的 schema 是否采用 JSON Schema 2020-12 的子集；
 - `time.control` 的 replay/记录格式和确定性边界；

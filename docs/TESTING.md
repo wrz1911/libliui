@@ -2072,3 +2072,28 @@ ctest --test-dir build-qimen -R '^qimen\.agency$' \
   导出/隐藏状态；`ui_agency.preview` 继续覆盖指针/触摸/文本/IME；
 - 2026-12-19 实测四个目标测试与 Qimen 可选测试通过；全 15 个公共预设
   通过且计数不变；`scripts/check_docs_links.py` 与 `git diff --check` 通过。
+
+## 72. Agency v0 指针扩展字段（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_core libliui_ui \
+  libliui_ui_input_test libliui_jing libliui_notepad_demo \
+  libliui_ui_preview_demo
+# 需要真实 Wayland 会话
+ctest --test-dir build -R \
+  '^(ui\.input|ui_agency\.(notepad|preview)|jing\.agency)$' \
+  --output-on-failure
+# Qimen 可选宿主：构建后运行 qimen.agency
+```
+
+- 内部 `wl::PointerEvent` 增加 `mods`/`click_count`/`double_click`；真实
+  Wayland 输入填充当前修饰键；`PointerInput` 将事件字段写入既有
+  `PointerAction`（不新增状态机）；
+- 景、Notepad、UI preview、Qimen 的 `input.inject` pointer 解析这些可选
+  字段；UI preview 指针点击验收附带 `mods/click_count/double_click`；
+- `ui.input` 验证平台提供的双击/点击次数/修饰键到达 `Ui`；
+  `ui_agency.notepad`、`ui_agency.preview`、`jing.agency` 与
+  `qimen.agency` 回归通过；
+- 2026-12-19 实测以上测试通过；全 15 个公共预设通过且计数不变；
+  `scripts/check_docs_links.py` 与 `git diff --check` 通过。

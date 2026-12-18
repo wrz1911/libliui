@@ -133,6 +133,9 @@ def main() -> int:
                             "x": click_x,
                             "y": click_y,
                             "button": "left",
+                            "mods": 0,
+                            "click_count": 1,
+                            "double_click": False,
                         }
                     },
                 )

@@ -68,6 +68,9 @@ void PointerInput::on_pointer(const wl::PointerEvent &event) {
                 .y = event.y,
                 .button = event.button,
                 .press = press,
+                .double_click = event.double_click,
+                .click_count = event.click_count,
+                .mods = event.mods,
             });
             break;
         }

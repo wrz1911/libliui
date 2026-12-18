@@ -1892,6 +1892,11 @@ libliui_result LIBLIUI_CALL qimen_input(
             pointer.wheel = event.value("wheel", false);
             pointer.stop = event.value("stop", false);
             pointer.cancelled = event.value("cancelled", false);
+            pointer.mods = event.value("mods", 0u);
+            pointer.click_count = event.value("click_count", 0u);
+            pointer.double_click = event.value("double_click", false);
+            pointer.relative_x = event.value("relative_x", 0.0f);
+            pointer.relative_y = event.value("relative_y", 0.0f);
             if (event.contains("button")) {
                 if (!event["button"].is_string()) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;

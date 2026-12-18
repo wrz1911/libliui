@@ -50,6 +50,9 @@ namespace libliui::wl {
         uint32_t button = 0;
         uint32_t serial = 0;
         uint32_t time = 0;
+        uint32_t mods = 0;
+        uint32_t click_count = 0;
+        bool double_click = false;
         float dx = 0, dy = 0; // scroll distance in logical pixels
         bool wheel = false;   // mouse wheel notches rather than touchpad motion
         bool stop = false;    // touchpad fingers lifted

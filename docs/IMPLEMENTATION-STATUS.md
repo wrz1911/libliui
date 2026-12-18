@@ -269,6 +269,10 @@
   `keysym` 为 0/缺失时解析 `key` 字符串（xkbcommon、大小写不敏感）；
   `ui_agency.notepad` 的 Ctrl+N、`qimen.agency` 的 h 与 `jing.agency` 的
   Escape 使用键名验收（B-478）；
+- Agency 指针扩展字段：内部 `wl::PointerEvent` 增加
+  `mods`/`click_count`/`double_click` 并由真实输入填充；
+  `PointerInput` 写入 UI 既有 `PointerAction` 字段；景、Notepad、
+  UI preview、Qimen 的 `input.inject` 都解析这些字段（B-479）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
