@@ -56,6 +56,7 @@
 #include "libliui/ui/canvas.hpp"
 #include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/document.hpp"
+#include "libliui/ui/document_flow.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/scroll_area.hpp"
 #include "libliui/ui/scrollbar.hpp"
@@ -1545,6 +1546,9 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                       Entry::Channel channel, bool show_channel = false);
 
 struct EntryViewCache {
+    std::optional<libliui::ui::DocumentFlow> flow;
+    libliui::ui::DocumentHitTester *tester = nullptr;
+    const std::vector<Entry> *source = nullptr;
     std::string session_id;
     float width = 0.0f;
     bool include_all_channels = false;
@@ -1552,27 +1556,36 @@ struct EntryViewCache {
     Entry::Channel entry_channel = Entry::Channel::conversation;
     std::size_t processed = 0;
     std::vector<std::size_t> indices;
-    std::vector<float> heights;
-    std::vector<float> offsets;
-    std::vector<std::uint8_t> fresh;
-    std::size_t stale = 0;
-    float total_height = 0.0f;
     float last_content_height = 0.0f;
 
-    void clear() {
-        processed = 0;
-        indices.clear();
-        heights.clear();
-        offsets.clear();
-        fresh.clear();
-        stale = 0;
-        total_height = 0.0f;
-        last_content_height = 0.0f;
+    EntryViewCache() {
+        auto created = libliui::ui::DocumentFlow::create();
+        if (!created) {
+            return;
+        }
+        flow.emplace(std::move(*created));
+        (void)flow->set_callbacks(
+            [this](std::uint32_t slot, float content_width) {
+                return measure_flow(slot, content_width);
+            },
+            [this](std::uint32_t slot, float content_width, float x,
+                   float y) {
+                return position_flow(slot, content_width, x, y);
+            });
     }
+    EntryViewCache(const EntryViewCache &) = delete;
+    EntryViewCache &operator=(const EntryViewCache &) = delete;
+    EntryViewCache(EntryViewCache &&) = delete;
+    EntryViewCache &operator=(EntryViewCache &&) = delete;
 
-    [[nodiscard]] float measure_entry(
-        const libliui::ui::Canvas &canvas,
-        const Entry &entry) const {
+    [[nodiscard]] std::expected<float, libliui::ui::Error>
+    measure_flow(std::uint32_t slot, float content_width) const {
+        if (source == nullptr || tester == nullptr ||
+            slot >= indices.size() || indices[slot] >= source->size()) {
+            return std::unexpected(
+                libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
+        }
+        const Entry &entry = (*source)[indices[slot]];
         DocumentBuilder builder;
         add_entry_blocks(
             builder, entry,
@@ -1580,92 +1593,101 @@ struct EntryViewCache {
             show_channel);
         std::vector<libliui::ui::DocumentBlock> blocks;
         const auto document = builder.make(blocks);
-        const auto layout =
-            libliui::ui::measure_document(canvas, document, width);
-        return layout ? std::max(1.0f, layout->height) : 1.0f;
+        const auto layout = tester->measure(document, content_width);
+        if (!layout) {
+            return std::unexpected(layout.error());
+        }
+        return std::max(1.0f, layout->height);
     }
 
-    void measure_slot(const libliui::ui::Canvas &canvas,
-                      const std::vector<Entry> &entries,
-                      std::size_t slot) {
-        if (slot >= indices.size() || fresh[slot] != 0) {
-            return;
+    [[nodiscard]] std::expected<libliui::ui::DocumentFlowHit,
+                                libliui::ui::Error>
+    position_flow(std::uint32_t slot, float content_width, float x,
+                  float y) const {
+        if (source == nullptr || tester == nullptr ||
+            slot >= indices.size() || indices[slot] >= source->size()) {
+            return std::unexpected(
+                libliui::ui::make_error(LIBLIUI_RESULT_INVALID_STATE));
         }
-        const Entry &entry = entries[indices[slot]];
-        const float height = measure_entry(canvas, entry);
-        const float delta = height - heights[slot];
-        heights[slot] = height;
-        fresh[slot] = 1;
-        --stale;
-        if (delta != 0.0f) {
-            total_height += delta;
-            for (std::size_t next = slot + 1; next < offsets.size();
-                 ++next) {
-                offsets[next] += delta;
-            }
+        const Entry &entry = (*source)[indices[slot]];
+        DocumentBuilder builder;
+        add_entry_blocks(
+            builder, entry,
+            include_all_channels ? entry.channel : entry_channel,
+            show_channel);
+        std::vector<libliui::ui::DocumentBlock> blocks;
+        const auto document = builder.make(blocks);
+        const auto position =
+            tester->position_at(document, content_width, x, y);
+        if (!position) {
+            return std::unexpected(position.error());
+        }
+        libliui::ui::DocumentFlowHit hit;
+        hit.hit = position->hit;
+        hit.block = position->block;
+        hit.byte_offset = position->byte_offset;
+        return hit;
+    }
+
+    void clear() {
+        processed = 0;
+        indices.clear();
+        last_content_height = 0.0f;
+        source = nullptr;
+        if (flow) {
+            (void)flow->clear();
         }
     }
 
     void ensure_visible(const libliui::ui::Canvas &canvas,
                         const std::vector<Entry> &entries,
                         float scroll, float viewport_height) {
-        if (indices.empty() || stale == 0) {
+        (void)canvas;
+        if (!flow || indices.empty()) {
             return;
         }
-        const float target =
-            std::max(0.0f, scroll) + std::max(1.0f, viewport_height);
-        for (std::size_t slot = 0; slot < indices.size(); ++slot) {
-            if (fresh[slot] == 0) {
-                measure_slot(canvas, entries, slot);
-            }
-            if (offsets[slot] + heights[slot] >= target) {
-                break;
-            }
-        }
+        source = &entries;
+        (void)flow->set_viewport_height(viewport_height);
+        (void)flow->set_scroll(scroll);
+        (void)flow->ensure_visible();
     }
 
     void ensure_all(const libliui::ui::Canvas &canvas,
                     const std::vector<Entry> &entries) {
-        if (stale == 0) {
+        (void)canvas;
+        if (!flow || indices.empty()) {
             return;
         }
-        for (std::size_t slot = 0; slot < indices.size(); ++slot) {
-            if (fresh[slot] == 0) {
-                measure_slot(canvas, entries, slot);
-            }
-        }
+        source = &entries;
+        (void)flow->measure_all();
     }
 
     [[nodiscard]] bool has_pending() const {
-        return stale != 0;
+        if (!flow) {
+            return false;
+        }
+        const auto metrics = flow->metrics();
+        return metrics && metrics->stale_count != 0;
     }
 
     bool advance_background(const libliui::ui::Canvas &canvas,
                             const std::vector<Entry> &entries,
                             std::chrono::milliseconds budget) {
-        if (stale == 0) {
+        (void)canvas;
+        if (!flow || indices.empty()) {
             return false;
         }
-        // The caller has already made the visible prefix exact, so every
-        // remaining stale entry is below the viewport. Measuring them here
-        // cannot move content the user is looking at.
-        const auto start = std::chrono::steady_clock::now();
-        for (std::size_t slot = 0; slot < indices.size(); ++slot) {
-            if (fresh[slot] != 0) {
-                continue;
-            }
-            measure_slot(canvas, entries, slot);
-            if (std::chrono::steady_clock::now() - start >= budget) {
-                break;
-            }
-        }
-        return has_pending();
+        source = &entries;
+        const auto pending = flow->advance_background(
+            static_cast<std::uint32_t>(
+                std::max<std::int64_t>(0, budget.count())));
+        return pending ? *pending : has_pending();
     }
 
-    void update(const libliui::ui::Canvas &canvas,
-                const std::vector<Entry> &entries,
+    void update(const std::vector<Entry> &entries,
                 Entry::Channel channel, float new_width,
                 std::string_view new_session_id,
+                libliui::ui::DocumentHitTester *document_tester,
                 bool all_channels = false,
                 bool show_channel_prefix = false) {
         if (session_id != new_session_id ||
@@ -1679,15 +1701,11 @@ struct EntryViewCache {
             show_channel = show_channel_prefix;
             entry_channel = channel;
             clear();
-        } else if (width != new_width) {
-            // Keep the previous heights as estimates for this frame. Only the
-            // visible prefix is remeasured synchronously; the rest is filled
-            // in by background frames so resizing does not stall on the whole
-            // session.
+        } else {
             width = new_width;
-            fresh.assign(fresh.size(), 0);
-            stale = fresh.size();
         }
+        source = &entries;
+        tester = document_tester;
         for (std::size_t index = processed; index < entries.size();
              ++index) {
             const Entry &entry = entries[index];
@@ -1695,14 +1713,81 @@ struct EntryViewCache {
                 entry.channel != entry_channel) {
                 continue;
             }
-            const float height = measure_entry(canvas, entry);
             indices.push_back(index);
-            heights.push_back(height);
-            offsets.push_back(total_height);
-            fresh.push_back(1);
-            total_height += height;
+        }
+        if (flow) {
+            (void)flow->update(
+                static_cast<std::uint32_t>(indices.size()), width);
         }
         processed = entries.size();
+    }
+
+    [[nodiscard]] std::size_t entry_count() const {
+        return indices.size();
+    }
+
+    [[nodiscard]] bool entry_metrics(std::size_t slot, float &offset,
+                                     float &height) const {
+        if (!flow || slot >= indices.size()) {
+            return false;
+        }
+        const auto metrics = flow->entry_metrics(
+            static_cast<std::uint32_t>(slot));
+        if (!metrics) {
+            return false;
+        }
+        offset = metrics->offset;
+        height = metrics->height;
+        return true;
+    }
+
+    [[nodiscard]] float total_height() const {
+        if (!flow) {
+            return 0.0f;
+        }
+        const auto metrics = flow->metrics();
+        return metrics ? metrics->total_height : 0.0f;
+    }
+
+    [[nodiscard]] std::size_t slot_at_or_before(float content_y) const {
+        if (indices.empty()) {
+            return 0;
+        }
+        std::size_t low = 0;
+        std::size_t high = indices.size();
+        while (low < high) {
+            const std::size_t middle = low + (high - low) / 2;
+            float offset = 0.0f;
+            float height = 0.0f;
+            if (!entry_metrics(middle, offset, height)) {
+                break;
+            }
+            if (offset <= content_y) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low == 0 ? 0 : low - 1;
+    }
+
+    bool position_at(const std::vector<Entry> &entries, float x, float y,
+                     float scroll, float viewport_height,
+                     TextPoint &point) {
+        if (!flow || indices.empty()) {
+            return false;
+        }
+        source = &entries;
+        (void)flow->set_viewport_height(viewport_height);
+        (void)flow->set_scroll(scroll);
+        const auto position = flow->position_at(x, y);
+        if (!position || !position->hit ||
+            position->entry >= indices.size()) {
+            return false;
+        }
+        point = TextPoint{indices[position->entry], position->block,
+                          position->byte_offset};
+        return true;
     }
 };
 
@@ -1992,6 +2077,7 @@ std::string file_tool_label(std::string_view name) {
 void draw_entries_view(libliui::ui::Canvas &canvas,
                        const std::vector<Entry> &entries,
                        EntryViewCache &cache,
+                       libliui::ui::DocumentHitTester *tester,
                        Entry::Channel channel, Rect viewport,
                        std::string_view empty_text, float &scroll,
                        bool &scroll_to_bottom,
@@ -2002,7 +2088,7 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        bool show_channel_prefix = false) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
-    cache.update(canvas, entries, channel, content_width, session_id,
+    cache.update(entries, channel, content_width, session_id, tester,
                  include_all_channels, show_channel_prefix);
     if (scroll_to_bottom) {
         cache.ensure_all(canvas, entries);
@@ -2018,12 +2104,12 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
         builder.make(empty_blocks);
     const auto empty_layout = libliui::ui::measure_document(
         canvas, empty_document, content_width);
-    const bool no_entries = cache.indices.empty();
+    const bool no_entries = cache.entry_count() == 0;
     const float height =
         no_entries
             ? std::max(1.0f,
                        empty_layout ? empty_layout->height : 1.0f)
-            : std::max(1.0f, cache.total_height);
+            : std::max(1.0f, cache.total_height());
     const float max_scroll = std::max(0.0f, height - viewport.height);
     cache.last_content_height = height;
     if (scroll_to_bottom) {
@@ -2054,16 +2140,17 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                 empty_document);
             return;
         }
-        const std::size_t count = cache.indices.size();
-        auto start = std::upper_bound(
-            cache.offsets.begin(), cache.offsets.end(), scroll);
-        std::size_t index = static_cast<std::size_t>(
-            start - cache.offsets.begin());
-        if (index > 0) {
-            --index;
-        }
-        while (index < count &&
-               cache.offsets[index] < scroll + viewport.height) {
+        const std::size_t count = cache.entry_count();
+        std::size_t index = cache.slot_at_or_before(scroll);
+        while (index < count) {
+            float offset = 0.0f;
+            float entry_height = 0.0f;
+            if (!cache.entry_metrics(index, offset, entry_height)) {
+                break;
+            }
+            if (offset >= scroll + viewport.height) {
+                break;
+            }
             const Entry &entry = entries[cache.indices[index]];
             DocumentBuilder entry_builder;
             add_entry_blocks(
@@ -2074,8 +2161,8 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
             const libliui::ui::DocumentDesc entry_document =
                 entry_builder.make(entry_blocks);
             const Rect entry_rect{
-                content_rect.x, content_rect.y + cache.offsets[index],
-                content_rect.width, cache.heights[index]};
+                content_rect.x, content_rect.y + offset,
+                content_rect.width, entry_height};
             const auto entry_selection =
                 selection != nullptr
                     ? document_selection_for_entry(
@@ -3234,7 +3321,12 @@ public:
                 entries[entry_index].id != trajectory_jump_seq_) {
                 continue;
             }
-            const float target = trajectory_view_cache_.offsets[index];
+            float target = 0.0f;
+            float height = 0.0f;
+            if (!trajectory_view_cache_.entry_metrics(index, target,
+                                                      height)) {
+                continue;
+            }
             trajectory_scroll_ = target;
             trajectory_scroll_target_ = target;
             trajectory_scroll_to_bottom_ = false;
@@ -6312,6 +6404,21 @@ public:
                                  session_store->entries());
     }
 
+    libliui::ui::DocumentHitTester *document_hit_tester() {
+        if (!hit_tester_) {
+            if (theme_ == nullptr) {
+                return nullptr;
+            }
+            auto tester = DocumentHitTester::create(*theme_);
+            if (!tester) {
+                return nullptr;
+            }
+            hit_tester_ = std::make_unique<DocumentHitTester>(
+                std::move(*tester));
+        }
+        return hit_tester_.get();
+    }
+
     bool text_position_at(Entry::Channel channel, float x, float y,
                           TextPoint &point, bool trajectory = false) {
         if (!session_store) {
@@ -6325,7 +6432,7 @@ public:
         if (!contains(viewport, x, y)) {
             return false;
         }
-        const EntryViewCache &cache =
+        EntryViewCache &cache =
             trajectory ? trajectory_view_cache_
                        : (channel == Entry::Channel::conversation
                               ? conversation_view_cache_
@@ -6335,49 +6442,10 @@ public:
                        : (channel == Entry::Channel::conversation
                               ? conversation_scroll_
                               : system_scroll_);
-        const float local_y = y - viewport.y + scroll;
         const auto &entries = session_store->entries();
-        for (std::size_t index = 0;
-             index < cache.indices.size(); ++index) {
-            if (local_y < cache.offsets[index] ||
-                local_y >= cache.offsets[index] +
-                               cache.heights[index]) {
-                continue;
-            }
-            const std::size_t entry_index = cache.indices[index];
-            if (entry_index >= entries.size()) {
-                return false;
-            }
-            if (!hit_tester_) {
-                if (theme_ == nullptr) {
-                    return false;
-                }
-                auto tester = DocumentHitTester::create(*theme_);
-                if (!tester) {
-                    return false;
-                }
-                hit_tester_ = std::make_unique<DocumentHitTester>(
-                    std::move(*tester));
-            }
-            DocumentBuilder builder;
-            add_entry_blocks(
-                builder, entries[entry_index],
-                trajectory ? entries[entry_index].channel : channel,
-                trajectory);
-            std::vector<libliui::ui::DocumentBlock> blocks;
-            const libliui::ui::DocumentDesc document =
-                builder.make(blocks);
-            const auto position = hit_tester_->position_at(
-                document, cache.width, x - viewport.x,
-                local_y - cache.offsets[index]);
-            if (!position || !position->hit) {
-                return false;
-            }
-            point = TextPoint{entry_index, position->block,
-                              position->byte_offset};
-            return true;
-        }
-        return false;
+        return cache.position_at(entries, x - viewport.x,
+                                 y - viewport.y, scroll, viewport.height,
+                                 point);
     }
 
     std::uint64_t branchable_entry_at(
@@ -6402,11 +6470,14 @@ public:
             trajectory ? trajectory_scroll_ : conversation_scroll_;
         const float local_y = y - viewport.y + scroll;
         const auto &entries = session_store->entries();
-        for (std::size_t index = 0;
-             index < cache.indices.size(); ++index) {
-            if (local_y < cache.offsets[index] ||
-                local_y >= cache.offsets[index] +
-                               cache.heights[index]) {
+        for (std::size_t index = 0; index < cache.entry_count();
+             ++index) {
+            float offset = 0.0f;
+            float height = 0.0f;
+            if (!cache.entry_metrics(index, offset, height)) {
+                continue;
+            }
+            if (local_y < offset || local_y >= offset + height) {
                 continue;
             }
             const std::size_t entry_index = cache.indices[index];
@@ -7773,6 +7844,7 @@ public:
         window_width = size->width;
         window_height = size->height;
         theme_ = &theme;
+        auto *document_tester = document_hit_tester();
         libliui::ui::Canvas canvas(base, theme);
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                           ThemeColor::bg);
@@ -8169,6 +8241,7 @@ public:
         }
         if (center_tab_ == CenterTab::trajectory) {
             draw_entries_view(canvas, entries, trajectory_view_cache_,
+                              document_tester,
                               Entry::Channel::conversation,
                               conversation_viewport_rect(),
                               "还没有轨迹事件。",
@@ -8182,6 +8255,7 @@ public:
             resolve_trajectory_jump(entries);
         } else {
             draw_entries_view(canvas, entries, conversation_view_cache_,
+                              document_tester,
                               Entry::Channel::conversation,
                               conversation_viewport_rect(),
                               "说出你的愿望，景会在这里推理并回答。",
@@ -8302,6 +8376,7 @@ public:
                 live);
         }
         draw_entries_view(canvas, entries, system_view_cache_,
+                          document_tester,
                           Entry::Channel::system,
                           system_rect(),
                           "系统调用、shell 命令和输入输出会显示在这里。",

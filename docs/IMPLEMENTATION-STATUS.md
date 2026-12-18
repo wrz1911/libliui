@@ -279,7 +279,8 @@
 - 公开 UI 多条目文档流：`libliui_ui_document_flow_*` 与 C++26
   `ui::DocumentFlow`，调用方通过回调提供条目高度和位置；管理宽度重排、
   可见/后台测量、viewport/scroll、pointer hit 和跨条目 selection/drag；
-  不拥有文档、不绘制；景的 `EntryViewCache` 迁移待完成；
+  不拥有文档、不绘制；景的 `EntryViewCache` 已改为该对象的适配器，应用层
+  滚动动画和跨通道选区语义仍由景持有；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

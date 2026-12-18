@@ -960,4 +960,5 @@ libliui_core_canvas_draw_icon
 - C++26 `ui::DocumentFlow` 封装回调为 `std::function`，并提供
   `DocumentFlowMetrics/EntryMetrics/Position/Selection`；
 - 以上均为追加接口，同步 ABI 符号/头快照与 `ui.document_flow` 测试；
-  景的现有 `EntryViewCache` 迁移属于后续阶段。
+  景的 `EntryViewCache` 已改为该公共对象的适配器；应用层滚动动画与跨通道
+  `TextSelection` 语义仍由景持有。

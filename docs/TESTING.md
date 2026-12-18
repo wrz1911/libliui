@@ -1642,4 +1642,5 @@ ctest --test-dir build -R \
 - scroll 上下界 clamp、viewport 高度、pointer hit 与当前宽度/滚动偏移；
 - 跨条目 selection 的 begin/extend/end、选区清除、回调替换与失效清理；
 - 条目截断、测量回调失败时不提交部分新增条目、参数与越界校验；
-- 这是 A7 公共 API 阶段；景的 `EntryViewCache` 迁移尚未包含在本节。
+- 景的 `EntryViewCache` 已改为该公共对象适配器，保留应用层滚动动画与跨通道
+  选区；实际 Wayland 会话下 `jing.ui_smoke` 与 `jing.agency` 通过。
