@@ -104,6 +104,7 @@ struct libliui_core_texture {
     libliui::gfx::TextureId id = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::uint32_t color_space = 0;
     // Coverage is retained so image/icon shadows can reuse the same
     // pre-blurred alpha-mask path as text glyphs.
     std::vector<std::uint8_t> alpha;

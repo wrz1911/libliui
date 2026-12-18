@@ -360,9 +360,9 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 后续仍需补：
 
-- 非 sRGB 公共纹理入口与默认 SDR 的线性工作空间；内置 HDR/宽色域窗口的
-  线性 BT.2020 工作空间、最终合成与 scRGB/PQ/Display P3 输出已实现
-  （B-468）。
+- 默认 SDR 的线性工作空间；内置 HDR/宽色域窗口的线性 BT.2020 工作空间、
+  最终合成与 scRGB/PQ/Display P3 输出已实现（B-468），非 sRGB
+  Texture/Image 入口已实现（B-469）。
 
 ## 8. 布局、碰撞检测与溢出
 

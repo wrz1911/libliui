@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace libliui::gfx {
 
@@ -15,6 +16,14 @@ namespace libliui::gfx {
         display_p3 = 3,
     };
 
+    enum class SourceColorSpace : std::uint32_t {
+        srgb = 0,
+        scrgb_linear = 1,
+        bt2100_pq = 2,
+        display_p3 = 3,
+        linear_bt2020 = 4,
+    };
+
     inline constexpr float sdr_reference_white_nits = 203.0f;
     inline constexpr float scrgb_reference_divisor = 80.0f;
     inline constexpr float scrgb_sdr_white = sdr_reference_white_nits /
@@ -22,6 +31,41 @@ namespace libliui::gfx {
 
     inline float finite_or_zero(float value) noexcept {
         return std::isfinite(value) ? value : 0.0f;
+    }
+
+    inline float half_to_float(std::uint16_t value) noexcept {
+        const std::uint32_t sign =
+            (static_cast<std::uint32_t>(value) & 0x8000u) << 16;
+        int exponent =
+            static_cast<int>((value >> 10) & 0x1Fu);
+        std::uint32_t mantissa = value & 0x3FFu;
+        std::uint32_t bits = 0;
+        if (exponent == 0) {
+            if (mantissa == 0) {
+                bits = sign;
+            } else {
+                exponent = 1;
+                while ((mantissa & 0x400u) == 0) {
+                    mantissa <<= 1;
+                    --exponent;
+                }
+                mantissa &= 0x3FFu;
+                bits = sign |
+                       (static_cast<std::uint32_t>(exponent + 127 - 15)
+                        << 23) |
+                       (mantissa << 13);
+            }
+        } else if (exponent == 31) {
+            bits = sign | 0x7F800000u | (mantissa << 13);
+        } else {
+            bits = sign |
+                   (static_cast<std::uint32_t>(exponent + 127 - 15)
+                    << 23) |
+                   (mantissa << 13);
+        }
+        float result = 0.0f;
+        std::memcpy(&result, &bits, sizeof(result));
+        return result;
     }
 
     inline float srgb_decode_component(float component) noexcept {

@@ -1797,9 +1797,38 @@ bash tests/integration/color_wayland.sh build
   纹理转换到工作空间、做线性混合并经过最终合成，捕获中心回到约 92
   （SDR/custom 路径约 64；若图像未转换或未线性混合会明显偏亮）；四种
   模式通过；
-- 暂未新增非 sRGB 公共纹理 API；当前只验证 sRGB 图像/纹理在 HDR 线性
-  路径中的转换；
+- HDR 线性路径的 sRGB 图像/纹理转换已验证；非 sRGB Texture/Image 的公共
+  入口见第 62 节；
 - 全 15 个公共预设通过（计数与 B-467 后基线相同）；ASan/UBSan 为
+  `asan` 72/72、`media-asan` 128/128；`static`、`media-static`、
+  `file-picker-static` 安装消费者烟测通过；`git diff --check` 与文档链接
+  检查通过。
+
+## 62. 非 sRGB Texture/Image（B2 阶段二B，2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 \
+  --target libliui_canvas_core_offscreen_test libliui_color_e2e_test
+ctest --test-dir build -R '^core\.(abi_symbols|abi_headers|abi_inventory)$' \
+  --output-on-failure
+# 需要真实 Wayland 会话
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' \
+  --output-on-failure
+bash tests/integration/color_wayland.sh build
+```
+
+- `core.canvas_core_offscreen` 通过公开 C 描述符创建 Display P3 Texture，
+  用 `libliui_core_canvas_draw_texture` 生成 Prim，并通过
+  `render_offscreen_color` 验证：P3 工作空间输出返回原编码值，默认 SDR
+  输出与 CPU 逆转换一致；再创建 Display P3 Image 并通过 Paint 在 SDR 中
+  验证转换；同时检查 RGBA16F 纹理创建和非法描述符拒绝；
+- `libliui_core_canvas_create_texture`/`libliui_core_image_create` 仍保持
+  sRGB/RGBA8 快捷语义；`Canvas::create_texture_ex`/`Image::create_ex` 提供
+  C++ 封装；
+- core ABI 符号/头快照更新，公共 C 头仍为 119 个；
+- `color_wayland.sh` 的四模式线性工作空间捕获继续通过。
+- 全 15 个公共预设通过（计数与阶段二A 后基线相同）；ASan/UBSan 为
   `asan` 72/72、`media-asan` 128/128；`static`、`media-static`、
   `file-picker-static` 安装消费者烟测通过；`git diff --check` 与文档链接
   检查通过。

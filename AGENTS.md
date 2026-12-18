@@ -93,8 +93,8 @@
 - B2 重排（B-466）：`DocumentFlow` 追加 `update_anchored`/
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
-  B2 仍需处理非 sRGB 公共纹理入口、默认 SDR 的线性工作空间、HDR 亮度/
-  像素验证和应用级重新栅格化策略。
+  B2 仍需处理默认 SDR 的线性工作空间、HDR 亮度/像素验证、
+  color-representation 扩展和应用级重新栅格化策略。
 - B2 HDR 输出首阶段（B-467）：保持预乘 sRGB 工作空间；内置 scRGB、BT.2100
   PQ、Display P3 交换链改用 `R16G16B16A16_SFLOAT` +
   `VK_COLOR_SPACE_PASS_THROUGH_EXT`，`ui.frag` 做最终输出编码；HDR 参考白
@@ -104,8 +104,14 @@
   工作空间（1.0=203 cd/m²），每交换链槽位一个 RGBA16F 中间帧，经最终
   合成 pass 编码到 scRGB/PQ/Display P3；默认 SDR 保持 sRGB 路径。HDR
   路径转换 sRGB 图元与 sRGB 图像/纹理样本；图层/material 中间结果属于
-  工作空间；窗口捕获逆变换回 SDR sRGB；不新增公共 ABI。尚未提供非 sRGB
-  公共纹理创建 API，默认 SDR 也未切线性工作空间。
+  工作空间；窗口捕获逆变换回 SDR sRGB；不新增公共 ABI。非 sRGB 公共纹理
+  创建 API 已由 B-469 补齐；默认 SDR 仍未切线性工作空间。
+- B2 非 sRGB Texture/Image（B-469）：`canvas.h`/`image.h` 追加源颜色空间、
+  像素格式、扩展描述符和 `*_create_ex`；支持预乘 RGBA8/RGBA16F 与
+  SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020；Painter 通过
+  Prim 位域把源颜色空间传到 shader，HDR 路径转线性 BT.2020 工作空间，
+  SDR 路径转 sRGB 并裁剪。旧 `*_create` 保持 sRGB/RGBA8 快捷语义；C++
+  `Canvas::create_texture_ex`/`Image::create_ex` 同步；不改已有 ABI。
 - HDR 色彩调研：[Wayland color-management protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml)
   明确 Windows-scRGB 允许负值/>1、需浮点格式，1.0≈80 cd/m²、参考白建议
   2.5375≈203 cd/m²；Windows-BT.2100 参考白同为 203 cd/m²。Vulkan WSI 的

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <optional>
@@ -896,20 +897,47 @@ libliui_core_canvas_pop_clip(libliui_core_canvas *canvas) {
     return LIBLIUI_RESULT_INVALID_STATE;
 }
 
-extern "C" libliui_result
-libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
-                                   std::uint32_t width,
-                                   std::uint32_t height,
-                                   const std::uint8_t *pixels,
-                                   std::uint32_t pitch,
-                                   libliui_core_texture **out_texture) {
+namespace {
+
+bool texture_source_format(std::uint32_t color_space,
+                           std::uint32_t pixel_format,
+                           std::uint32_t &bytes_per_pixel,
+                           VkFormat &format) noexcept {
+    if (color_space > LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020) {
+        return false;
+    }
+    if (pixel_format == LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM) {
+        bytes_per_pixel = 4;
+        format = VK_FORMAT_R8G8B8A8_UNORM;
+        return true;
+    }
+    if (pixel_format == LIBLIUI_CORE_PIXEL_FORMAT_RGBA16_SFLOAT) {
+        bytes_per_pixel = 8;
+        format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        return true;
+    }
+    return false;
+}
+
+libliui_result create_texture_impl(
+    libliui_core_canvas *canvas, std::uint32_t width,
+    std::uint32_t height, const void *pixels, std::uint32_t pitch,
+    std::uint32_t color_space, std::uint32_t pixel_format,
+    libliui_core_texture **out_texture) {
     if (!valid_canvas(canvas) || out_texture == nullptr || width == 0 ||
-        height == 0 || pixels == nullptr || canvas->renderer == nullptr) {
+        height == 0 || pixels == nullptr ||
+        canvas->renderer == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     *out_texture = nullptr;
+    std::uint32_t bytes_per_pixel = 0;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    if (!texture_source_format(color_space, pixel_format,
+                               bytes_per_pixel, format)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
     const std::uint64_t row_bytes =
-        static_cast<std::uint64_t>(width) * 4u;
+        static_cast<std::uint64_t>(width) * bytes_per_pixel;
     if (row_bytes > std::numeric_limits<std::uint32_t>::max()) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -927,17 +955,40 @@ libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
     texture->generation = canvas->renderer->generation();
     texture->width = width;
     texture->height = height;
+    texture->color_space = color_space;
     bool created = false;
     try {
         texture->alpha.resize(static_cast<std::size_t>(width) * height);
-        for (std::uint32_t y = 0; y < height; ++y) {
-            for (std::uint32_t x = 0; x < width; ++x) {
-                texture->alpha[static_cast<std::size_t>(y) * width + x] =
-                    pixels[static_cast<std::size_t>(y) * pitch + x * 4u + 3u];
+        const auto *source = static_cast<const std::uint8_t *>(pixels);
+        if (pixel_format == LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM) {
+            for (std::uint32_t y = 0; y < height; ++y) {
+                for (std::uint32_t x = 0; x < width; ++x) {
+                    texture->alpha[
+                        static_cast<std::size_t>(y) * width + x] =
+                        source[static_cast<std::size_t>(y) * pitch +
+                               x * 4u + 3u];
+                }
+            }
+        } else {
+            for (std::uint32_t y = 0; y < height; ++y) {
+                for (std::uint32_t x = 0; x < width; ++x) {
+                    const std::size_t offset =
+                        static_cast<std::size_t>(y) * pitch + x * 8u;
+                    std::uint16_t half_alpha = 0;
+                    std::memcpy(&half_alpha, source + offset + 6u, 2u);
+                    const float alpha = std::clamp(
+                        libliui::gfx::finite_or_zero(
+                            libliui::gfx::half_to_float(half_alpha)),
+                        0.0f, 1.0f);
+                    texture->alpha[
+                        static_cast<std::size_t>(y) * width + x] =
+                        static_cast<std::uint8_t>(
+                            std::lround(alpha * 255.0f));
+                }
             }
         }
         texture->id = canvas->renderer->create_texture(
-            width, height, VK_FORMAT_R8G8B8A8_UNORM, true);
+            width, height, format, true);
         created = true;
         canvas->renderer->upload(texture->id, 0, 0, width, height, pixels,
                                  pitch);
@@ -956,6 +1007,37 @@ libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
         delete texture;
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
+                                   std::uint32_t width,
+                                   std::uint32_t height,
+                                   const std::uint8_t *pixels,
+                                   std::uint32_t pitch,
+                                   libliui_core_texture **out_texture) {
+    return create_texture_impl(
+        canvas, width, height, pixels, pitch,
+        LIBLIUI_CORE_COLOR_SPACE_SRGB,
+        LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM, out_texture);
+}
+
+extern "C" libliui_result
+libliui_core_canvas_create_texture_ex(
+    libliui_core_canvas *canvas, const libliui_core_texture_desc *desc,
+    libliui_core_texture **out_texture) {
+    if (desc == nullptr || out_texture == nullptr ||
+        desc->struct_size < sizeof(*desc)) {
+        if (out_texture != nullptr) {
+            *out_texture = nullptr;
+        }
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return create_texture_impl(
+        canvas, desc->width, desc->height, desc->pixels, desc->pitch,
+        desc->color_space, desc->pixel_format, out_texture);
 }
 
 extern "C" libliui_result
@@ -980,7 +1062,7 @@ libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
     canvas->painter->image(
         {rect.x, rect.y, rect.width, rect.height}, texture->id, radius,
         {tint.r, tint.g, tint.b, tint.a}, {0.0f, 0.0f, 1.0f, 1.0f}, false,
-        angle);
+        angle, false, 0u, texture->color_space);
     return LIBLIUI_RESULT_OK;
 }
 

@@ -89,7 +89,11 @@ namespace libliui::ui {
                             float mask_width, float mask_height,
                             float pad);
         // uv selects the part of the texture that fills r. dither breaks 8-bit banding on smooth low-res layers.
-        void image(Rect r, gfx::TextureId tex, float radius, Color tint = {1, 1, 1, 1}, Rect uv = {0, 0, 1, 1}, bool dither = false, float angle = 0, bool alpha_mask = false, std::uint32_t blend_mode = 0);
+        void image(Rect r, gfx::TextureId tex, float radius,
+                   Color tint = {1, 1, 1, 1}, Rect uv = {0, 0, 1, 1},
+                   bool dither = false, float angle = 0,
+                   bool alpha_mask = false, std::uint32_t blend_mode = 0,
+                   std::uint32_t color_space = 0);
         // Mask alpha times a linear gradient. Gradient points are logical
         // coordinates in the Painter's window space.
         void mask_gradient(Rect r, gfx::TextureId mask, Color start, Color end,
@@ -111,7 +115,8 @@ namespace libliui::ui {
                         float image_x1, float image_y1, float origin_x,
                         float origin_y, float inv_xx, float inv_xy,
                         float inv_yx, float inv_yy,
-                        std::uint32_t blend_mode = 0);
+                        std::uint32_t blend_mode = 0,
+                        std::uint32_t image_color_space = 0);
         // Composites an offscreen layer through a path mask. Both rects are
         // window logical coordinates; their intersection behavior is handled by
         // the shader's mask coverage and the layer primitive's coverage.

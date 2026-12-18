@@ -28,6 +28,19 @@ struct Color {
     float a = 1.0f;
 };
 
+enum class ColorSpace : std::uint32_t {
+    srgb = LIBLIUI_CORE_COLOR_SPACE_SRGB,
+    scrgb_linear = LIBLIUI_CORE_COLOR_SPACE_SCRGB_LINEAR,
+    bt2100_pq = LIBLIUI_CORE_COLOR_SPACE_BT2100_PQ,
+    display_p3 = LIBLIUI_CORE_COLOR_SPACE_DISPLAY_P3,
+    linear_bt2020 = LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020,
+};
+
+enum class PixelFormat : std::uint32_t {
+    rgba8 = LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM,
+    rgba16f = LIBLIUI_CORE_PIXEL_FORMAT_RGBA16_SFLOAT,
+};
+
 struct Matrix {
     float xx = 1.0f;
     float xy = 0.0f;
@@ -309,6 +322,47 @@ public:
         libliui_core_texture *texture = nullptr;
         const libliui_result result = libliui_core_canvas_create_texture(
             handle_, width, height, pixels.data(), pitch, &texture);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Texture{texture};
+    }
+
+    [[nodiscard]] std::expected<Texture, Error>
+    create_texture_ex(std::uint32_t width, std::uint32_t height,
+                      std::span<const std::uint8_t> pixels,
+                      std::uint32_t pitch, ColorSpace color_space,
+                      PixelFormat pixel_format) const {
+        const std::uint64_t bytes_per_pixel =
+            pixel_format == PixelFormat::rgba8
+                ? 4u
+                : pixel_format == PixelFormat::rgba16f ? 8u : 0u;
+        if (width == 0 || height == 0 || bytes_per_pixel == 0) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        const std::uint64_t row =
+            static_cast<std::uint64_t>(width) * bytes_per_pixel;
+        const std::uint64_t stride = pitch == 0 ? row : pitch;
+        if (row > std::numeric_limits<std::uint32_t>::max() ||
+            stride < row ||
+            static_cast<std::uint64_t>(pixels.size()) <
+                static_cast<std::uint64_t>(height) * stride) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_texture_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.width = width;
+        desc.height = height;
+        desc.color_space = static_cast<std::uint32_t>(color_space);
+        desc.pixel_format = static_cast<std::uint32_t>(pixel_format);
+        desc.pitch = pitch;
+        desc.pixels = pixels.data();
+        libliui_core_texture *texture = nullptr;
+        const libliui_result result =
+            libliui_core_canvas_create_texture_ex(
+                handle_, &desc, &texture);
         if (result != LIBLIUI_RESULT_OK) {
             return std::unexpected(make_error(result));
         }

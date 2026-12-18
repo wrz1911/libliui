@@ -242,6 +242,10 @@ namespace {
             const libliui::gfx::TextureId image_id =
                 paint.image_object != nullptr ? paint.image_object->id
                                               : paint.image->id;
+            const std::uint32_t image_color_space =
+                paint.image_object != nullptr
+                    ? paint.image_object->color_space
+                    : paint.image->color_space;
             libliui::gfx::Renderer *image_renderer =
                 paint.image_object != nullptr ? paint.image_object->renderer
                                               : paint.image->renderer;
@@ -277,7 +281,7 @@ namespace {
                 static_cast<float>(origin.x), static_cast<float>(origin.y),
                 static_cast<float>(inv_xx), static_cast<float>(inv_xy),
                 static_cast<float>(inv_yx), static_cast<float>(inv_yy),
-                paint.blend);
+                paint.blend, image_color_space);
         } else if (paint.gradient) {
             const libliui::geom::Point from = canvas->transform.apply(
                 libliui::geom::Point{paint.x0, paint.y0});

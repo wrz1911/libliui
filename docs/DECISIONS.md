@@ -534,6 +534,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-466 | B2 应用级滚动锚定/深度视口局部重排：`DocumentFlow` 追加 `update_anchored`/`clear_scroll_anchor`；锚点激活时 `ensure_visible`/`position_at` 从锚点局部测量，后台重测上方条目按高度差调整 scroll；景宽变化使用锚定更新并同步 scroll，显式滚动/底部跳转清除锚点 | 用户选择先推进 B2 应用级重排并允许冻结后的兼容追加；解决深视口宽度变化仍从条目 0 同步测量的性能问题；不改变已有 ABI，只追加两个函数；B-447、B-465 |
 | B-467 | B2 HDR/宽色域输出编码：用户选择分阶段方案；先保持 sRGB 工作空间，内置 scRGB/BT.2100 PQ/Display P3 选择 RGBA16F 交换链并在 shader 做输出编码（HDR 参考白 203 cd/m²），窗口捕获逆变换回 SDR sRGB；非 sRGB 纹理与线性宽色域工作空间留待下阶段 | 用户确认先做 sRGB 工作+输出编码；解决图像描述与像素编码不一致，不新增公共 ABI；阶段限制为 PQ/P3 输出空间混合、sRGB 输入范围和 custom/ICC 仍仅元数据；B2、B-466、COLOR-MANAGEMENT.md |
 | B-468 | B2 HDR 线性工作空间：用户选择先为内置 HDR/宽色域窗口启用线性 BT.2020 工作空间（1.0=203 cd/m²），默认 SDR 保持 sRGB；每交换链槽位 RGBA16F 中间帧经最终合成分支编码到 scRGB/PQ/Display P3；HDR 路径将 sRGB 图元与图像/纹理转换到工作空间；捕获转换回 SDR sRGB | 用户选择先覆盖 HDR/宽色域窗口以避免改变默认 SDR 的像素基线与性能；非 sRGB 公共纹理入口、默认 SDR 线性工作空间和 tone mapping 留后续；不新增公共 ABI；B-467、B-466 |
+| B-469 | B2 非 sRGB Texture/Image：新增 `libliui_core_color_space`/`libliui_core_pixel_format`、Texture/Image 扩展描述符与 `create_ex` 入口；支持预乘 RGBA8/RGBA16F 及 SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020 源颜色空间；采样转换到当前工作空间，SDR 裁剪到 sRGB，HDR 保留线性 BT.2020；旧 create 函数保持 sRGB/RGBA8 快捷语义；C++ 封装同步 | 用户允许 B2 兼容追加；补齐非 sRGB 纹理入口；不修改已有 ABI 符号/结构布局；color-representation 和默认 SDR 线性工作空间留后续；B-467、B-468 |
 
 ## 3. 继承自 Lyren
 

@@ -1921,6 +1921,150 @@ int main() {
         check(std::abs(linear_p3_pixel[0] - 0.4962272f) < 0.002f,
               "linear working space produces Display P3 output");
 
+        const std::uint8_t p3_texture_pixels[16] = {
+            128, 64, 64, 255, 128, 64, 64, 255,
+            128, 64, 64, 255, 128, 64, 64, 255};
+        libliui_core_texture_desc p3_texture_desc{};
+        p3_texture_desc.struct_size = sizeof(p3_texture_desc);
+        p3_texture_desc.width = 2;
+        p3_texture_desc.height = 2;
+        p3_texture_desc.color_space =
+            LIBLIUI_CORE_COLOR_SPACE_DISPLAY_P3;
+        p3_texture_desc.pixel_format =
+            LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM;
+        p3_texture_desc.pixels = p3_texture_pixels;
+        libliui_core_texture *p3_texture = nullptr;
+        check(libliui_core_canvas_create_texture_ex(
+                  &helper, &p3_texture_desc, &p3_texture) ==
+                      LIBLIUI_RESULT_OK &&
+                  p3_texture != nullptr,
+              "Display P3 texture can be created");
+        if (p3_texture != nullptr) {
+            std::vector<libliui::gfx::Prim> texture_prims;
+            painter.capture(
+                texture_prims, 1.0f, [&](libliui::ui::Painter &p) {
+                    libliui_core_canvas canvas{};
+                    canvas.painter = &p;
+                    canvas.renderer = &renderer;
+                    canvas.path_masks = &masks;
+                    canvas.width = static_cast<float>(kWidth);
+                    canvas.height = static_cast<float>(kHeight);
+                    canvas.scale = 1.0f;
+                    canvas.active = true;
+                    check(libliui_core_canvas_draw_texture(
+                              &canvas, p3_texture,
+                              libliui_rect{
+                                  0.0f, 0.0f,
+                                  static_cast<float>(kWidth),
+                                  static_cast<float>(kHeight)},
+                              libliui_color{1.0f, 1.0f, 1.0f, 1.0f},
+                              0.0f, 0.0f) == LIBLIUI_RESULT_OK,
+                          "Display P3 texture draw succeeds");
+                });
+            const auto p3_target_pixels = renderer.render_offscreen_color(
+                kWidth, kHeight, texture_prims,
+                libliui::gfx::OutputColorSpace::display_p3, true);
+            const auto p3_target_center =
+                color_pixel(p3_target_pixels, 64, 64);
+            check(std::abs(p3_target_center[0] -
+                           (128.0f / 255.0f)) < 0.01f &&
+                      std::abs(p3_target_center[1] -
+                               (64.0f / 255.0f)) < 0.01f,
+                  "Display P3 texture round-trips through P3 output");
+            const auto sdr_pixels = renderer.render_offscreen_color(
+                kWidth, kHeight, texture_prims,
+                libliui::gfx::OutputColorSpace::srgb, false);
+            const auto sdr_center = color_pixel(sdr_pixels, 64, 64);
+            const auto expected_srgb =
+                libliui::gfx::decode_output_color(
+                    {128.0f / 255.0f, 64.0f / 255.0f,
+                     64.0f / 255.0f},
+                    libliui::gfx::OutputColorSpace::display_p3);
+            check(std::abs(sdr_center[0] - expected_srgb[0]) < 0.01f &&
+                      std::abs(sdr_center[1] - expected_srgb[1]) < 0.01f,
+                  "Display P3 texture converts to sRGB working space");
+            libliui_core_texture_destroy(p3_texture);
+        }
+        libliui_core_texture_desc bad_texture = p3_texture_desc;
+        bad_texture.color_space = 99;
+        libliui_core_texture *bad_texture_handle = nullptr;
+        check(libliui_core_canvas_create_texture_ex(
+                  &helper, &bad_texture, &bad_texture_handle) ==
+                      LIBLIUI_RESULT_INVALID_ARGUMENT &&
+                  bad_texture_handle == nullptr,
+              "texture descriptor rejects unknown color spaces");
+        const std::uint16_t half_pixels[16] = {
+            0x3C00, 0x3C00, 0x3C00, 0x3C00,
+            0x3C00, 0x3C00, 0x3C00, 0x3C00,
+            0x3C00, 0x3C00, 0x3C00, 0x3C00,
+            0x3C00, 0x3C00, 0x3C00, 0x3C00};
+        libliui_core_texture_desc float_texture_desc = p3_texture_desc;
+        float_texture_desc.color_space =
+            LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020;
+        float_texture_desc.pixel_format =
+            LIBLIUI_CORE_PIXEL_FORMAT_RGBA16_SFLOAT;
+        float_texture_desc.pixels = half_pixels;
+        libliui_core_texture *float_texture = nullptr;
+        check(libliui_core_canvas_create_texture_ex(
+                  &helper, &float_texture_desc, &float_texture) ==
+                      LIBLIUI_RESULT_OK &&
+                  float_texture != nullptr,
+              "RGBA16F linear texture can be created");
+        if (float_texture != nullptr) {
+            libliui_core_texture_destroy(float_texture);
+        }
+
+        libliui_core_image_desc p3_image_desc{};
+        p3_image_desc.struct_size = sizeof(p3_image_desc);
+        p3_image_desc.width = 2;
+        p3_image_desc.height = 2;
+        p3_image_desc.color_space =
+            LIBLIUI_CORE_COLOR_SPACE_DISPLAY_P3;
+        p3_image_desc.pixel_format =
+            LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM;
+        p3_image_desc.filter = LIBLIUI_CORE_IMAGE_FILTER_LINEAR;
+        p3_image_desc.pixels = p3_texture_pixels;
+        libliui_core_image *p3_image = nullptr;
+        check(libliui_core_image_create_ex(
+                  &helper, &p3_image_desc, &p3_image) ==
+                      LIBLIUI_RESULT_OK &&
+                  p3_image != nullptr,
+              "Display P3 Image can be created");
+        if (p3_image != nullptr) {
+            libliui_core_paint p3_paint{};
+            p3_paint.struct_size = sizeof(p3_paint);
+            p3_paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+            p3_paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            p3_paint.image_object = p3_image;
+            p3_paint.x0 = 0.0f;
+            p3_paint.y0 = 0.0f;
+            p3_paint.x1 = static_cast<float>(kWidth);
+            p3_paint.y1 = static_cast<float>(kHeight);
+            const auto p3_image_render =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &p3_paint) ==
+                              LIBLIUI_RESULT_OK,
+                          "Display P3 Image paint succeeds");
+                });
+            const auto image_center = pixel_at(p3_image_render, 64, 64);
+            const auto expected_srgb =
+                libliui::gfx::decode_output_color(
+                    {128.0f / 255.0f, 64.0f / 255.0f,
+                     64.0f / 255.0f},
+                    libliui::gfx::OutputColorSpace::display_p3);
+            check(near(image_center.r,
+                       static_cast<int>(std::lround(
+                           expected_srgb[0] * 255.0f)),
+                       4) &&
+                      near(image_center.g,
+                           static_cast<int>(std::lround(
+                               expected_srgb[1] * 255.0f)),
+                           4),
+                  "Display P3 Image converts to sRGB in SDR rendering");
+            libliui_core_image_destroy(p3_image);
+        }
+
         libliui_core_path_destroy(rect);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "exception: %s\n", error.what());

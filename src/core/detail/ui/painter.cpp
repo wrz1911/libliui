@@ -318,7 +318,8 @@ namespace libliui::ui {
 
     void Painter::image(Rect r, gfx::TextureId tex, float radius, Color tint,
                         Rect uv, bool dither, float angle, bool alpha_mask,
-                        std::uint32_t blend_mode) {
+                        std::uint32_t blend_mode,
+                        std::uint32_t color_space) {
         if (r.w <= 0 || r.h <= 0 || tint.a * alpha_ <= 1.f / 512.f) {
             return;
         }
@@ -339,6 +340,10 @@ namespace libliui::ui {
             p.info[2] |= gfx::flag_alpha_mask;
         }
         p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        if (color_space != 0) {
+            p.info[2] |=
+                (color_space & 7u) << gfx::flag_source_color_shift;
+        }
     }
 
     void Painter::mask_gradient(Rect r, gfx::TextureId mask, Color start,
@@ -397,7 +402,8 @@ namespace libliui::ui {
                              float image_x1, float image_y1, float origin_x,
                              float origin_y, float inv_xx, float inv_xy,
                              float inv_yx, float inv_yy,
-                             std::uint32_t blend_mode) {
+                             std::uint32_t blend_mode,
+                             std::uint32_t image_color_space) {
         if (r.w <= 0 || r.h <= 0 || tint.a * alpha_ <= 1.f / 512.f ||
             image_x1 <= image_x0 || image_y1 <= image_y0) {
             return;
@@ -416,6 +422,10 @@ namespace libliui::ui {
         p.info[1] = mask;
         p.info[3] = image;
         p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        if (image_color_space != 0) {
+            p.info[2] |=
+                (image_color_space & 7u) << gfx::flag_source_color_shift;
+        }
         p.radii = {image_x0, image_y0, image_x1, image_y1};
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
     }

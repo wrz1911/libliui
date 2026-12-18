@@ -170,3 +170,23 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - B2 阶段二A（B-468）同样未新增公共符号或公共头；只把内置 HDR/宽色域
   窗口切换到线性 BT.2020 工作空间、RGBA16F 中间帧和最终合成，默认 SDR
   路径不变；公共头声明快照不变。
+
+## 10. 冻结后兼容追加：B2 非 sRGB Texture/Image（2026-12-18）
+
+- 公共 `canvas.h` 追加 `libliui_core_color_space`、
+  `libliui_core_pixel_format`、`libliui_core_texture_desc` 和
+  `libliui_core_canvas_create_texture_ex`；`image.h` 追加
+  `libliui_core_image_desc` 和 `libliui_core_image_create_ex`；未修改已有
+  符号或结构体布局，公共 C 头仍为 119 个，共享 target 仍为 30 个；
+- 原有 create 函数保持 sRGB/RGBA8 语义并委托新实现；带 `struct_size`
+  的描述符支持 RGBA8_UNORM/RGBA16_SFLOAT 和 SRGB、SCRGB_LINEAR、
+  BT2100_PQ、DISPLAY_P3、LINEAR_BT2020；C++26 `Canvas::create_texture_ex`/
+  `Image::create_ex` 同步；
+- `core.abi_symbols` 与 `core.abi_headers` 已更新并通过；`core.abi_inventory`
+  仍报告 119 headers/30 shared targets；GPU 用例覆盖 Display P3 Texture、
+  Display P3 Image、RGBA16F 创建与非法描述符；非 sRGB 采样转换不在默认
+  SDR 中保留宽色域/亮度，也不改变 `color-representation` 协议覆盖范围；
+- 全 15 个公共预设通过（计数与阶段二A 后基线相同）；ASan/UBSan 为
+  `asan` 72/72、`media-asan` 128/128；安装消费者烟测与
+  `tests/integration/color_wayland.sh` 四模式通过；默认 SDR 的宽色域/亮度
+  裁剪仍按本阶段限制记录。

@@ -20,6 +20,7 @@ const uint FLAG_CUTOUT = 2u;
 const uint FLAG_HGRADIENT = 4u;
 const uint FLAG_SHIMMER = 8u;
 const uint FLAG_ALPHA_MASK = 16u;
+const uint FLAG_SOURCE_COLOR_SPACE_SHIFT = 8u;
 
 struct Prim {
     vec4 rect;   // x, y, w, h in buffer pixels

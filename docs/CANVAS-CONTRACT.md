@@ -199,8 +199,8 @@ Canvas Core 的最小模型由以下同级对象组成：
 
 - 窗口输出编码由应用通过 `Window::set_color_mode` 选择；内置 HDR/宽色域
   窗口使用预乘线性 BT.2020 工作空间和最终合成（B-468），默认 SDR 窗口
-  仍使用预乘 sRGB 工作空间；显式离屏目标颜色空间和非 sRGB 纹理的公共
-  入口尚未公开；
+  仍使用预乘 sRGB 工作空间；非 sRGB Texture/Image 通过带 color_space 与
+  pixel_format 的扩展描述符创建（B-469），显式离屏目标颜色空间仍未公开；
 - sRGB/线性空间、alpha 预乘约定、宽色域/hdr 能力应在公共契约中明确；
 - 渐变色带、透明度与低分辨率图层的 banding 允许通过 dither 处理，但必须
   是可见的、可关闭的策略，而不是随机混入像素。

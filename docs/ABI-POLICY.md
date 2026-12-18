@@ -1052,3 +1052,21 @@ libliui_core_canvas_draw_icon
   `clear_scroll_anchor()` 同步；
 - 景的 `EntryViewCache` 在宽度变化时调用锚定更新并同步 `DocumentFlow` 的
   scroll；用户滚动和跳到底部仍走显式滚动路径，随后清除锚点。
+
+## 33. Texture/Image 源颜色空间与像素格式（0.1.0 冻结后兼容追加）
+
+- `canvas.h` 追加 `libliui_core_color_space`（SRGB、SCRGB_LINEAR、
+  BT2100_PQ、DISPLAY_P3、LINEAR_BT2020）与 `libliui_core_pixel_format`
+  （RGBA8_UNORM、RGBA16_SFLOAT）；输入像素按声明空间预乘；
+- `canvas.h` 追加 `libliui_core_texture_desc` 与
+  `libliui_core_canvas_create_texture_ex`；`image.h` 追加
+  `libliui_core_image_desc` 与 `libliui_core_image_create_ex`；描述符以
+  `struct_size` 起始，pitch 为字节数，0 表示按纹理格式宽度计算；
+- 原有 `libliui_core_canvas_create_texture`/`libliui_core_image_create`
+  保持 sRGB/RGBA8 语义并委托新实现；RGBA16F 为 IEEE-754 binary16 RGBA，
+  行内预乘；
+- `ui.frag` 按 Prim 高位的源颜色空间标志在采样时转换：HDR/宽色域窗口
+  转到线性 BT.2020 工作空间，默认 SDR 窗口转到 sRGB 并裁剪；RGBA16F
+  的 legacy Texture alpha 仍被提取用于既有阴影路径；
+- C++26 `Canvas::create_texture_ex` 与 `Image::create_ex` 只做源码级封装；
+  新符号进入 core 符号/头快照，未改变已有符号、枚举或结构布局。

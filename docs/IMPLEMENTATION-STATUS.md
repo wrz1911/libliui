@@ -230,6 +230,12 @@
   使用线性 BT.2020 工作空间、RGBA16F 中间帧和最终合成，输出到
   scRGB/BT.2100 PQ/Display P3（HDR 参考白 203 cd/m²）；非默认模式捕获会
   转换回 SDR sRGB（B-468）；
+- 非 sRGB Texture/Image：`libliui_core_canvas_create_texture_ex`/
+  `libliui_core_image_create_ex` 与 C++ `Canvas::create_texture_ex`/
+  `Image::create_ex` 接收预乘 RGBA8/RGBA16F 与 SRGB、SCRGB_LINEAR、
+  BT2100_PQ、DISPLAY_P3、LINEAR_BT2020 源颜色空间；采样时转换到当前工作
+  空间，SDR 路径裁剪到 sRGB，HDR 路径保留线性 BT.2020 工作空间范围
+  （B-469）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
@@ -303,8 +309,8 @@
 - B2 状态：用户选择的应用级滚动锚定/深度视口局部重排已实现（B-466）；
   sRGB 工作空间下的 HDR/宽色域输出格式与编码已实现（B-467）；内置
   HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成已实现（B-468）；
-  非 sRGB 公共纹理入口、HDR 亮度/像素验证和默认 SDR 的线性工作空间/
-  重新栅格化策略仍开放；
+  非 sRGB Texture/Image 公共入口已实现（B-469）；HDR 亮度/像素验证、
+  默认 SDR 的线性工作空间和重新栅格化策略仍开放；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

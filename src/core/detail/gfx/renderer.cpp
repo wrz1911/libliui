@@ -61,41 +61,6 @@ namespace libliui::gfx {
         vkCmdPipelineBarrier2(cmd, &dep);
     }
 
-    static float half_to_float(std::uint16_t value) noexcept {
-        const std::uint32_t sign =
-            (static_cast<std::uint32_t>(value) & 0x8000u) << 16;
-        int exponent =
-            static_cast<int>((value >> 10) & 0x1Fu);
-        std::uint32_t mantissa = value & 0x3FFu;
-        std::uint32_t bits = 0;
-        if (exponent == 0) {
-            if (mantissa == 0) {
-                bits = sign;
-            } else {
-                exponent = 1;
-                while ((mantissa & 0x400u) == 0) {
-                    mantissa <<= 1;
-                    --exponent;
-                }
-                mantissa &= 0x3FFu;
-                bits = sign |
-                       (static_cast<std::uint32_t>(exponent + 127 - 15)
-                        << 23) |
-                       (mantissa << 13);
-            }
-        } else if (exponent == 31) {
-            bits = sign | 0x7F800000u | (mantissa << 13);
-        } else {
-            bits = sign |
-                   (static_cast<std::uint32_t>(exponent + 127 - 15)
-                    << 23) |
-                   (mantissa << 13);
-        }
-        float result = 0.0f;
-        std::memcpy(&result, &bits, sizeof(result));
-        return result;
-    }
-
     static std::uint8_t to_unorm8(float value) noexcept {
         if (!std::isfinite(value)) {
             return 0;

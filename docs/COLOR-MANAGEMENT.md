@@ -162,13 +162,22 @@ HDR/宽色域窗口启用线性 BT.2020 工作空间。当前行为：
   仍只设置图像描述，不自动变换 Canvas 内容；
 - 窗口当前已应用的 color mode 在每次渲染时映射到对应路径；`APPLIED`
   回调仍触发一帧重绘；
+- 新增公开 `libliui_core_image_create_ex` 与
+  `libliui_core_canvas_create_texture_ex`（及 C++
+  `Image::create_ex`/`Canvas::create_texture_ex`）：接受预乘 RGBA8/RGBA16F
+  以及 SRGB、SCRGB_LINEAR、BT2100_PQ、DISPLAY_P3、LINEAR_BT2020 源颜色
+  空间。采样时转换到当前工作空间：HDR/宽色域窗口保留线性 BT.2020 工作
+  空间范围，默认 SDR 路径转换到 sRGB 并裁剪超出 SDR 的部分；
+  `libliui_core_image_create`/`...create_texture` 保持 sRGB/RGBA8 快捷语义；
 - 非默认内置模式的窗口捕获会按同一逆变换转换回 SDR sRGB 的预乘 BGRA8；
   参考白与输出模式相同（HDR 为 203 cd/m²）；
 - 阶段限制：默认 SDR 仍以 sRGB 混合；切换 color mode 时复用应用持有的
   图层/material 结果需要应用自行失效或重建（其内容属于旧工作空间），
   material 自定义 shader 在 HDR 路径收到线性工作空间数据；
-  `CUSTOM`/`ICC`、tone mapping、非 sRGB 公共纹理入口和
-  color-representation 扩展尚未接入。若 WSI 不提供
+  `libliui_core_material_set_texture` 绑定的 Image 在 material shader 内
+  不会自动应用本阶段的新源颜色空间转换，材质 shader 需自行处理；
+  `CUSTOM`/`ICC`、tone mapping 和 color-representation 扩展尚未接入。
+  若 WSI 不提供
   `R16G16B16A16_SFLOAT` + `PASS_THROUGH_EXT`，renderer 会记录错误并回退
   sRGB 路径；若中间帧目标分配失败，则该帧回退为直接输出编码路径。
 
@@ -181,18 +190,18 @@ HDR/宽色域窗口启用线性 BT.2020 工作空间。当前行为：
 - `tests/core/test_color_pipeline.cpp` 校验 sRGB/scRGB/BT.2100/Display P3
   的正逆转换、203 cd/m² 参考白，以及 sRGB↔线性 BT.2020 工作空间转换；
   GPU 侧在 `core.canvas_core_offscreen` 的 Wayland 用例中检查 sRGB、线性
-  scRGB、PQ 与 P3 的 sRGB 工作/线性工作 shader 输出及预乘 alpha。
+  scRGB、PQ 与 P3 的 sRGB 工作/线性工作 shader 输出及预乘 alpha，并校验
+  Display P3 Texture/Image 的源颜色空间转换与 RGBA16F 纹理创建。
 
 ## 7. 未覆盖
 
 - 色调映射与亮度测量、输出 HDR 信号的逐像素验证；
-- 非 sRGB 纹理的公开创建/像素格式 API、纹理色彩空间元数据，以及
-  color-representation 扩展集成；
+- color-representation 扩展集成；
 - 默认 SDR 窗口统一到线性工作空间（当前仅内置 HDR/宽色域窗口启用）。
 
 因此长期目标中的 HDR 项已完成“窗口内容图像描述与 compositor 接受”、
 “输出图像描述查询/窗口 preferred feedback/自定义参数化 image
 description/ICC 创建 API”、sRGB 工作空间的输出编码，以及内置
 HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成子集；真实 HDR/宽色域
-显示器会话与 Weston ICC 成功路径均已验证，色彩精确/亮度测量、非 sRGB
-公共纹理入口和默认 SDR 的线性工作空间仍标记未验证。
+显示器会话与 Weston ICC 成功路径均已验证，色彩精确/亮度测量、默认 SDR
+的线性工作空间和 color-representation 扩展仍标记未验证。

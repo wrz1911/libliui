@@ -70,7 +70,9 @@ int main(int argc, char **argv) {
             constexpr std::array<std::uint8_t, 16> pixels{
                 128, 128, 128, 255, 128, 128, 128, 255,
                 128, 128, 128, 255, 128, 128, 128, 255};
-            auto created = canvas.create_texture(2, 2, pixels);
+            auto created = canvas.create_texture_ex(
+                2, 2, pixels, 0, libliui::core::ColorSpace::srgb,
+                libliui::core::PixelFormat::rgba8);
             if (created) {
                 pattern.emplace(std::move(*created));
             }

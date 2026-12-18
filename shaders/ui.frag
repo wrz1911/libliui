@@ -119,6 +119,77 @@ vec4 working_from_srgb3(vec4 c) {
     return vec4(working * a, a);
 }
 
+vec3 pq_decode3(vec3 e) {
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    vec3 p = pow(clamp(e, vec3(0.0), vec3(1.0)), vec3(1.0 / m2));
+    vec3 numerator = max(p - c1, vec3(0.0));
+    vec3 denominator = max(c2 - c3 * p, vec3(1e-5));
+    return pow(numerator / denominator, vec3(1.0 / m1));
+}
+
+vec3 linear_display_p3_to_linear_srgb3(vec3 c) {
+    return vec3(dot(c, vec3(1.2249402, -0.2249402, 0.0)),
+                dot(c, vec3(-0.0420569, 1.0420570, 0.0)),
+                dot(c, vec3(-0.0196376, -0.0786360, 1.0982736)));
+}
+
+vec3 linear_display_p3_to_bt2020_3(vec3 c) {
+    return vec3(dot(c, vec3(0.7538330, 0.1985974, 0.0475696)),
+                dot(c, vec3(0.0457439, 0.9417772, 0.0124789)),
+                dot(c, vec3(-0.0012103, 0.0176017, 0.9836086)));
+}
+
+vec4 source_to_working3(vec4 c, uint space) {
+    if (space == 0u) {
+        return working_from_srgb3(c);
+    }
+    const float a = c.a;
+    const vec3 straight = a > 1e-5 ? c.rgb / a : vec3(0.0);
+    vec3 working = straight;
+    if (space == 1u) {
+        working = linear_srgb_to_bt2020(straight / 2.5375);
+    } else if (space == 2u) {
+        working = pq_decode3(clamp(straight, 0.0, 1.0)) *
+                  (10000.0 / 203.0);
+    } else if (space == 3u) {
+        vec3 linear_p3 = pow(max(clamp(straight, 0.0, 1.0), 0.0),
+                             vec3(2.2));
+        working = linear_display_p3_to_bt2020_3(linear_p3);
+    }
+    return vec4(working * a, a);
+}
+
+vec4 source_to_srgb3(vec4 c, uint space) {
+    if (space == 0u) {
+        return c;
+    }
+    const float a = c.a;
+    const vec3 straight = a > 1e-5 ? c.rgb / a : vec3(0.0);
+    vec3 linear = straight;
+    if (space == 1u) {
+        linear = straight / 2.5375;
+    } else if (space == 2u) {
+        linear = linear_bt2020_to_linear_srgb3(
+            pq_decode3(clamp(straight, 0.0, 1.0)) *
+            (10000.0 / 203.0));
+    } else if (space == 3u) {
+        linear = linear_display_p3_to_linear_srgb3(
+            pow(max(clamp(straight, 0.0, 1.0), 0.0), vec3(2.2)));
+    } else if (space == 4u) {
+        linear = linear_bt2020_to_linear_srgb3(straight);
+    }
+    return vec4(linear_srgb_encode3(clamp(linear, 0.0, 1.0)) * a, a);
+}
+
+vec4 source_to_working_space(vec4 c, uint space) {
+    return k_working_linear ? source_to_working3(c, space)
+                            : source_to_srgb3(c, space);
+}
+
 vec4 encode_output(vec4 c) {
     if (k_output_color_space == 0u) {
         return c;
@@ -409,9 +480,9 @@ void main() {
                        step(max(iuv.x, iuv.y), 1.0);
         vec4 image = texture(textures[nonuniformEXT(p.info.w)],
                              clamp(iuv, vec2(0.0), vec2(1.0)));
-        if (k_working_linear) {
-            image = working_from_srgb3(image);
-        }
+        const uint source_space =
+            (p.info.z >> FLAG_SOURCE_COLOR_SPACE_SHIFT) & 7u;
+        image = source_to_working_space(image, source_space);
         o = image * inside * p.color * alpha;
         if (p.color.a < 0.95) {
             o = dither(o, alpha);
@@ -492,9 +563,9 @@ void main() {
             // them to premultiplied rgba before tinting.
             sampled = vec4(sampled.rgb * sampled.a, sampled.a);
         }
-        if (k_working_linear) {
-            sampled = working_from_srgb3(sampled);
-        }
+        const uint source_space =
+            (p.info.z >> FLAG_SOURCE_COLOR_SPACE_SHIFT) & 7u;
+        sampled = source_to_working_space(sampled, source_space);
         o = sampled * p.color * cov;
         if (p.color.a < 0.95 || (p.info.z & FLAG_GRADIENT) != 0u) {
             o = dither(o, cov);

@@ -14,6 +14,25 @@ typedef struct libliui_core_canvas libliui_core_canvas;
 typedef struct libliui_core_texture libliui_core_texture;
 
 /*
+ * Texture/image source color spaces. Pixels are premultiplied in the
+ * declared space. SRGB and DISPLAY_P3 use SDR white as 1.0; SCRGB_LINEAR
+ * uses Windows-scRGB (1.0 = 80 cd/m²); BT2100_PQ is absolute ST.2084/BT.2020;
+ * LINEAR_BT2020 uses linear BT.2020 with 1.0 = 203 cd/m².
+ */
+typedef enum libliui_core_color_space {
+    LIBLIUI_CORE_COLOR_SPACE_SRGB = 0,
+    LIBLIUI_CORE_COLOR_SPACE_SCRGB_LINEAR = 1,
+    LIBLIUI_CORE_COLOR_SPACE_BT2100_PQ = 2,
+    LIBLIUI_CORE_COLOR_SPACE_DISPLAY_P3 = 3,
+    LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020 = 4
+} libliui_core_color_space;
+
+typedef enum libliui_core_pixel_format {
+    LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM = 0,
+    LIBLIUI_CORE_PIXEL_FORMAT_RGBA16_SFLOAT = 1
+} libliui_core_pixel_format;
+
+/*
  * Registers an application SVG icon under name. Registered names override the
  * built-in generic icon set. Icons already rasterized at a given size are
  * cached; register or replace icons before their first use.
@@ -283,6 +302,30 @@ libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
                                    uint32_t width, uint32_t height,
                                    const uint8_t *pixels, uint32_t pitch,
                                    libliui_core_texture **out_texture);
+
+/*
+ * Extended texture descriptor. pixels contains tightly-packed premultiplied
+ * rows in color_space and pixel_format. pitch is bytes per row; 0 means
+ * width * (4 for RGBA8, 8 for RGBA16F). RGBA16F rows contain IEEE-754 binary16
+ * RGBA components. Color-space conversion is applied when sampled by the
+ * renderer; SDR paths convert HDR/wide-gamut sources to sRGB with clipping,
+ * while built-in HDR/WCG windows use the linear BT.2020 working space.
+ */
+typedef struct libliui_core_texture_desc {
+    uint32_t struct_size; /* sizeof(libliui_core_texture_desc) */
+    uint32_t width;
+    uint32_t height;
+    uint32_t color_space;  /* libliui_core_color_space */
+    uint32_t pixel_format; /* libliui_core_pixel_format */
+    uint32_t pitch;        /* bytes per row; 0 = width * texel size */
+    const void *pixels;    /* premultiplied pixels */
+} libliui_core_texture_desc;
+
+LIBLIUI_API libliui_result
+libliui_core_canvas_create_texture_ex(
+    libliui_core_canvas *canvas,
+    const libliui_core_texture_desc *desc,
+    libliui_core_texture **out_texture);
 
 /* Draw a texture with optional rounded corners, tint and clockwise rotation. */
 LIBLIUI_API libliui_result

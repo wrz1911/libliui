@@ -35,6 +35,15 @@ header libliui/core/application.h
 header libliui/core/canvas.h
   macro LIBLIUI_TEXT_STYLE_BOLD = (1u << 0)
   macro LIBLIUI_TEXT_STYLE_UNDERLINE = (1u << 1)
+  enum libliui_core_color_space underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_COLOR_SPACE_SRGB = 0
+    LIBLIUI_CORE_COLOR_SPACE_SCRGB_LINEAR = 1
+    LIBLIUI_CORE_COLOR_SPACE_BT2100_PQ = 2
+    LIBLIUI_CORE_COLOR_SPACE_DISPLAY_P3 = 3
+    LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020 = 4
+  enum libliui_core_pixel_format underlying=unsigned int size=4 align=4
+    LIBLIUI_CORE_PIXEL_FORMAT_RGBA8_UNORM = 0
+    LIBLIUI_CORE_PIXEL_FORMAT_RGBA16_SFLOAT = 1
   struct libliui_color size=16 align=4
     field r : float @byte=0
     field g : float @byte=4
@@ -60,6 +69,14 @@ header libliui/core/canvas.h
     field descent : float @byte=8
     field line_height : float @byte=12
   struct libliui_core_texture incomplete
+  struct libliui_core_texture_desc size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field width : uint32_t @byte=4
+    field height : uint32_t @byte=8
+    field color_space : uint32_t @byte=12
+    field pixel_format : uint32_t @byte=16
+    field pitch : uint32_t @byte=20
+    field pixels : const void * @byte=24
   struct libliui_rect size=16 align=4
     field x : float @byte=0
     field y : float @byte=4
@@ -78,14 +95,18 @@ header libliui/core/canvas.h
     field color : libliui_color @byte=12
   typedef libliui_color = struct libliui_color
   typedef libliui_core_canvas = struct libliui_core_canvas
+  typedef libliui_core_color_space = enum libliui_core_color_space
   typedef libliui_core_matrix = struct libliui_core_matrix
+  typedef libliui_core_pixel_format = enum libliui_core_pixel_format
   typedef libliui_core_shimmer = struct libliui_core_shimmer
   typedef libliui_core_text_metrics = struct libliui_core_text_metrics
   typedef libliui_core_texture = struct libliui_core_texture
+  typedef libliui_core_texture_desc = struct libliui_core_texture_desc
   typedef libliui_rect = struct libliui_rect
   typedef libliui_shadow = struct libliui_shadow
   typedef libliui_text_style = struct libliui_text_style
   function libliui_core_canvas_create_texture : libliui_result (libliui_core_canvas *, uint32_t, uint32_t, const uint8_t *, uint32_t, libliui_core_texture **)
+  function libliui_core_canvas_create_texture_ex : libliui_result (libliui_core_canvas *, const libliui_core_texture_desc *, libliui_core_texture **)
   function libliui_core_canvas_draw_arc : libliui_result (libliui_core_canvas *, libliui_rect, float, float, float, libliui_color)
   function libliui_core_canvas_draw_hairline : libliui_result (libliui_core_canvas *, libliui_rect, libliui_color)
   function libliui_core_canvas_draw_icon : libliui_result (libliui_core_canvas *, const char *, uint32_t, libliui_rect, libliui_color)
@@ -236,9 +257,20 @@ header libliui/core/image.h
     LIBLIUI_CORE_IMAGE_FILTER_NEAREST = 0
     LIBLIUI_CORE_IMAGE_FILTER_LINEAR = 1
   struct libliui_core_image incomplete
+  struct libliui_core_image_desc size=40 align=8
+    field struct_size : uint32_t @byte=0
+    field width : uint32_t @byte=4
+    field height : uint32_t @byte=8
+    field color_space : uint32_t @byte=12
+    field pixel_format : uint32_t @byte=16
+    field filter : uint32_t @byte=20
+    field pitch : uint32_t @byte=24
+    field pixels : const void * @byte=32
   typedef libliui_core_image = struct libliui_core_image
+  typedef libliui_core_image_desc = struct libliui_core_image_desc
   typedef libliui_core_image_filter = enum libliui_core_image_filter
   function libliui_core_image_create : libliui_result (libliui_core_canvas *, uint32_t, uint32_t, const uint8_t *, uint32_t, libliui_core_image_filter, libliui_core_image **)
+  function libliui_core_image_create_ex : libliui_result (libliui_core_canvas *, const libliui_core_image_desc *, libliui_core_image **)
   function libliui_core_image_destroy : void (libliui_core_image *)
   function libliui_core_image_get_size : libliui_result (const libliui_core_image *, uint32_t *, uint32_t *)
 header libliui/core/input.h

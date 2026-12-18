@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <span>
 #include <utility>
 
@@ -43,6 +44,49 @@ public:
         const libliui_result result = libliui_core_image_create(
             canvas.native_handle(), width, height, pixels.data(), pitch,
             static_cast<libliui_core_image_filter>(filter), &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return Image(handle);
+    }
+
+    static std::expected<Image, Error>
+    create_ex(const Canvas &canvas, std::uint32_t width,
+              std::uint32_t height,
+              std::span<const std::uint8_t> pixels, std::uint32_t pitch,
+              ImageFilter filter, ColorSpace color_space,
+              PixelFormat pixel_format) {
+        const std::uint64_t bytes_per_pixel =
+            pixel_format == PixelFormat::rgba8
+                ? 4u
+                : pixel_format == PixelFormat::rgba16f ? 8u : 0u;
+        if (width == 0 || height == 0 || bytes_per_pixel == 0) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        const std::uint64_t row =
+            static_cast<std::uint64_t>(width) * bytes_per_pixel;
+        const std::uint64_t stride = pitch == 0 ? row : pitch;
+        if (row > std::numeric_limits<std::uint32_t>::max() ||
+            stride < row ||
+            static_cast<std::uint64_t>(pixels.size()) <
+                static_cast<std::uint64_t>(height) * stride) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_image_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.width = width;
+        desc.height = height;
+        desc.color_space = static_cast<std::uint32_t>(color_space);
+        desc.pixel_format = static_cast<std::uint32_t>(pixel_format);
+        desc.filter = static_cast<std::uint32_t>(filter);
+        desc.pitch = pitch;
+        desc.pixels = pixels.data();
+        libliui_core_image *handle = nullptr;
+        const libliui_result result =
+            libliui_core_image_create_ex(
+                canvas.native_handle(), &desc, &handle);
         if (result != LIBLIUI_RESULT_OK) {
             return std::unexpected(make_error(result));
         }
