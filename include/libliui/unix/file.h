@@ -5,6 +5,7 @@
 
 #include "libliui/core/error.h"
 #include "libliui/unix/export.h"
+#include "libliui/unix/unix.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -91,6 +92,62 @@ libliui_unix_directory_next(libliui_unix_directory *directory,
 
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_directory_close(libliui_unix_directory *directory);
+
+/*
+ * Remote file handles served by libliui-unixd. Handles belong to one client
+ * connection and become invalid when closed or when the client is destroyed.
+ * open/read/write/stat/sync/truncate mirror the local file API. One remote
+ * read or write transfers at most 8 MiB of payload; larger requests return
+ * INVALID_ARGUMENT. errno carries the remote system error when available.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_open(libliui_unix_client *client,
+                              const char *path, uint32_t path_length,
+                              uint32_t flags, uint64_t *out_handle);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_close(libliui_unix_client *client,
+                               uint64_t handle);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_read(libliui_unix_client *client, uint64_t handle,
+                              uint64_t offset, uint8_t *out_data,
+                              uint32_t capacity, uint32_t *out_length,
+                              bool *out_eof);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_write(libliui_unix_client *client, uint64_t handle,
+                               uint64_t offset, const uint8_t *data,
+                               uint32_t length, uint32_t *out_written);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_truncate(libliui_unix_client *client,
+                                  uint64_t handle, uint64_t length);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_get_stat(libliui_unix_client *client,
+                                  uint64_t handle,
+                                  libliui_unix_file_stat *out_stat);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_file_sync(libliui_unix_client *client, uint64_t handle,
+                              bool data_only);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_directory_open(libliui_unix_client *client,
+                                   const char *path, uint32_t path_length,
+                                   uint64_t *out_handle);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_directory_next(libliui_unix_client *client,
+                                   uint64_t handle, char *out_name,
+                                   uint32_t name_capacity,
+                                   uint32_t *out_name_length,
+                                   uint32_t *out_kind);
+
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_client_directory_close(libliui_unix_client *client,
+                                    uint64_t handle);
 
 #ifdef __cplusplus
 }

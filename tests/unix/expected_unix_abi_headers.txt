@@ -30,6 +30,16 @@ header libliui/unix/file.h
   typedef libliui_unix_file_kind = enum libliui_unix_file_kind
   typedef libliui_unix_file_open_flags = enum libliui_unix_file_open_flags
   typedef libliui_unix_file_stat = struct libliui_unix_file_stat
+  function libliui_unix_client_directory_close : libliui_result (libliui_unix_client *, uint64_t)
+  function libliui_unix_client_directory_next : libliui_result (libliui_unix_client *, uint64_t, char *, uint32_t, uint32_t *, uint32_t *)
+  function libliui_unix_client_directory_open : libliui_result (libliui_unix_client *, const char *, uint32_t, uint64_t *)
+  function libliui_unix_client_file_close : libliui_result (libliui_unix_client *, uint64_t)
+  function libliui_unix_client_file_get_stat : libliui_result (libliui_unix_client *, uint64_t, libliui_unix_file_stat *)
+  function libliui_unix_client_file_open : libliui_result (libliui_unix_client *, const char *, uint32_t, uint32_t, uint64_t *)
+  function libliui_unix_client_file_read : libliui_result (libliui_unix_client *, uint64_t, uint64_t, uint8_t *, uint32_t, uint32_t *, _Bool *)
+  function libliui_unix_client_file_sync : libliui_result (libliui_unix_client *, uint64_t, _Bool)
+  function libliui_unix_client_file_truncate : libliui_result (libliui_unix_client *, uint64_t, uint64_t)
+  function libliui_unix_client_file_write : libliui_result (libliui_unix_client *, uint64_t, uint64_t, const uint8_t *, uint32_t, uint32_t *)
   function libliui_unix_directory_close : libliui_result (libliui_unix_directory *)
   function libliui_unix_directory_next : libliui_result (libliui_unix_directory *, char *, uint32_t, uint32_t *, uint32_t *)
   function libliui_unix_directory_open : libliui_result (const char *, uint32_t, libliui_unix_directory **)

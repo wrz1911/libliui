@@ -236,6 +236,11 @@ public:
 
     ~ServiceClient() { reset(); }
 
+    // Non-owning handle for interoperating with the C ABI.
+    [[nodiscard]] libliui_unix_client *native_handle() const noexcept {
+        return handle_;
+    }
+
     [[nodiscard]] std::expected<std::string, Error>
     environment() const {
         if (handle_ == nullptr) {

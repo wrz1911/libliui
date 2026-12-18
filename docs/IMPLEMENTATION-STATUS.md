@@ -246,6 +246,12 @@
   清除图标缓存并重新栅格化；字形/图标按物理尺寸缓存，scale 变化自然重建；
   景检测 `Theme` 对象变化时清理布局缓存、命中测试器与输入布局，并文档化
   应用自有栅格缓存必须包含物理 scale/主题/资源版本（B-472）；
+- 远端 unixd 文件句柄 provider：`libliui-unixd` 增加 `file.open/read/write/
+  truncate/stat/sync/close` 与 `directory.open/next/close`，句柄按连接隔离；
+  `libliui_unix` 增加对应 `libliui_unix_client_file_*`/
+  `libliui_unix_client_directory_*` C ABI 与 `RemoteFile`/`RemoteDirectory`
+  C++ 封装，单次读写 8 MiB，系统错误携带 errno（B-473）；景的 `fs_*`
+  仍未接入该 provider；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
@@ -459,11 +465,14 @@
   原生 shell 执行、输出/退出码/超时结果、逐段输出与可取消流、PTY 命令执行
   与 pid/master-fd 回调，独立共享 target、C ABI/C++26 封装与
   `unix.abi_*` 基线；原生文件句柄 open/pread/pwrite/ftruncate/fstat/close/fsync
-  与目录句柄 open/next/close C ABI/C++ 封装；同时提供服务客户端 C ABI/C++ 封装；不依赖
+  与目录句柄 open/next/close C ABI/C++ 封装；远端 unixd 客户端文件/目录
+  句柄 open/read/write/truncate/stat/sync/close 与目录 open/next/close
+  C ABI/C++ `RemoteFile`/`RemoteDirectory` 封装；同时提供服务客户端 C ABI/C++ 封装；不依赖
   core/UI/Agent；声明式能力描述（LibreOffice/pandoc/ffmpeg/ripgrep/jq）按
   PATH 探测后进入环境提示词；不包含 PAM 密码协议；
 - 可选 `libliui_unixd`：本地 UDS 能力服务，逐行 JSON 协议、SO_PEERCRED
-  同 uid 认证、环境探测、shell 执行与流式输出、超时/退出码/输出转发；systemd user
+  同 uid 认证、环境探测、shell 执行与流式输出、超时/退出码/输出转发、
+  按连接隔离的远端文件/目录句柄（单次 8 MiB、系统错误携带 errno）；systemd user
   unit、SSH/PAM 转发边界和验收见 [`UNIXD.md`](UNIXD.md)；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型

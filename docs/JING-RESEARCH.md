@@ -1209,8 +1209,9 @@ journal 关联如何区分本机与远端；本轮只研究，不改变行为。
   `operation_context_journal_json` 直接用 `operation.boot_id` 调本地
   `query_journal`，所以当前远端操作实际会以本机 boot id 去查本机 journal，
   存在误归因窗口。
-- 远端文件句柄 provider 尚未实现（`JING.md` 已说明），因此 fs_* /
-  process_* 是本地；只有 shell 可能由 unixd 执行。
+- `libliui_unix` 已提供远端文件/目录句柄 provider（`RemoteFile`/
+  `RemoteDirectory` 与对应 C ABI），但景的 fs_* / process_* 尚未接入该
+  provider，因此仍是本地；只有 shell 可能由 unixd 执行。
 
 ### 外部约束
 

@@ -1,6 +1,7 @@
 // C ABI client for the optional libliui-unixd service.
 
 #include "libliui/unix/unix.h"
+#include "libliui/unix/file.h"
 
 #include <nlohmann/json.hpp>
 
@@ -28,6 +29,7 @@ namespace {
 
 constexpr std::string_view protocol_name = "libliui-unix/0.1";
 constexpr std::size_t max_frame_bytes = 16u * 1024u * 1024u;
+constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
 
 int base64_value(unsigned char character) {
     if (character >= 'A' && character <= 'Z') {
@@ -83,6 +85,39 @@ std::optional<std::string> base64_decode(std::string_view input) {
         if (!pad_fourth && !pad_third) {
             output.push_back(
                 static_cast<char>(((c & 0x03) << 6) | d));
+        }
+    }
+    return output;
+}
+
+std::string base64_encode(std::string_view input) {
+    static constexpr char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string output;
+    output.reserve((input.size() + 2u) / 3u * 4u);
+    std::size_t index = 0;
+    while (index + 2 < input.size()) {
+        const unsigned a = static_cast<unsigned char>(input[index++]);
+        const unsigned b = static_cast<unsigned char>(input[index++]);
+        const unsigned c = static_cast<unsigned char>(input[index++]);
+        output.push_back(alphabet[a >> 2]);
+        output.push_back(alphabet[((a & 3u) << 4) | (b >> 4)]);
+        output.push_back(alphabet[((b & 15u) << 2) | (c >> 6)]);
+        output.push_back(alphabet[c & 63u]);
+    }
+    if (index < input.size()) {
+        const unsigned a = static_cast<unsigned char>(input[index++]);
+        if (index < input.size()) {
+            const unsigned b = static_cast<unsigned char>(input[index++]);
+            output.push_back(alphabet[a >> 2]);
+            output.push_back(alphabet[((a & 3u) << 4) | (b >> 4)]);
+            output.push_back(alphabet[(b & 15u) << 2]);
+            output.push_back('=');
+        } else {
+            output.push_back(alphabet[a >> 2]);
+            output.push_back(alphabet[(a & 3u) << 4]);
+            output.push_back('=');
+            output.push_back('=');
         }
     }
     return output;
@@ -250,6 +285,52 @@ request(libliui_unix_client *client, const nlohmann::json &request_json) {
         return std::unexpected(LIBLIUI_RESULT_INTERNAL);
     }
     return validate_response(response);
+}
+
+std::expected<nlohmann::json, libliui_result>
+request_detailed(libliui_unix_client *client,
+                 const nlohmann::json &request_json,
+                 int &remote_error) {
+    remote_error = 0;
+    if (client == nullptr || client->fd < 0) {
+        return std::unexpected(LIBLIUI_RESULT_INVALID_STATE);
+    }
+    if (!send_line(client->fd, request_json)) {
+        remote_error = errno;
+        return std::unexpected(LIBLIUI_RESULT_PLATFORM);
+    }
+    std::string line;
+    if (!read_line(client->fd, client->buffer, line)) {
+        remote_error = errno;
+        return std::unexpected(LIBLIUI_RESULT_PLATFORM);
+    }
+    nlohmann::json response;
+    try {
+        response = nlohmann::json::parse(line);
+    } catch (...) {
+        return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+    }
+    if (!response.is_object() || !response.contains("ok") ||
+        !response["ok"].is_boolean()) {
+        return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+    }
+    if (!response["ok"].get<bool>()) {
+        int code = static_cast<int>(LIBLIUI_RESULT_PLATFORM);
+        if (response.contains("code") &&
+            response["code"].is_number_integer()) {
+            code = response["code"].get<int>();
+        }
+        if (response.contains("errno") &&
+            response["errno"].is_number_integer()) {
+            remote_error = response["errno"].get<int>();
+        }
+        return std::unexpected(error_code(code));
+    }
+    if (!response.contains("result") ||
+        !response["result"].is_object()) {
+        return std::unexpected(LIBLIUI_RESULT_INTERNAL);
+    }
+    return response["result"];
 }
 
 std::expected<nlohmann::json, libliui_result>
@@ -606,5 +687,393 @@ libliui_unix_client_request_json(libliui_unix_client *client,
         return LIBLIUI_RESULT_OK;
     } catch (...) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}
+
+namespace {
+
+bool remote_u64(const nlohmann::json &object, const char *name,
+                std::uint64_t &out) {
+    if (!object.contains(name) || !object[name].is_number_integer()) {
+        return false;
+    }
+    if (object[name].is_number_unsigned()) {
+        out = object[name].get<std::uint64_t>();
+        return true;
+    }
+    const auto value = object[name].get<std::int64_t>();
+    if (value < 0) {
+        return false;
+    }
+    out = static_cast<std::uint64_t>(value);
+    return true;
+}
+
+libliui_result remote_status(libliui_result code, int remote_error) {
+    if (code != LIBLIUI_RESULT_OK && remote_error != 0) {
+        errno = remote_error;
+    }
+    return code;
+}
+
+bool valid_remote_path(const char *path, std::uint32_t length) {
+    return path != nullptr && length != 0 &&
+           std::memchr(path, '\0', length) == nullptr;
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_unix_client_file_open(libliui_unix_client *client,
+                              const char *path, uint32_t path_length,
+                              uint32_t flags, uint64_t *out_handle) {
+    if (client == nullptr || out_handle == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_handle = 0;
+    if (!valid_remote_path(path, path_length)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "file.open";
+        request["path"] = std::string(path, path_length);
+        request["flags"] = flags;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        std::uint64_t handle = 0;
+        if (!remote_u64(*result, "handle", handle)) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        *out_handle = handle;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_file_close(libliui_unix_client *client,
+                               uint64_t handle) {
+    if (client == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "file.close";
+        request["handle"] = handle;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_file_read(libliui_unix_client *client, uint64_t handle,
+                              uint64_t offset, uint8_t *out_data,
+                              uint32_t capacity, uint32_t *out_length,
+                              bool *out_eof) {
+    if (client == nullptr || out_length == nullptr || out_eof == nullptr ||
+        (capacity != 0 && out_data == nullptr) ||
+        capacity > max_remote_file_io) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_length = 0;
+    *out_eof = false;
+    try {
+        nlohmann::json request;
+        request["op"] = "file.read";
+        request["handle"] = handle;
+        request["offset"] = offset;
+        request["capacity"] = capacity;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        if (!result->contains("data_base64") ||
+            !(*result)["data_base64"].is_string() ||
+            !result->contains("eof") || !(*result)["eof"].is_boolean()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        std::optional<std::string> data =
+            base64_decode((*result)["data_base64"].get<std::string>());
+        if (!data || data->size() > capacity) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        if (!data->empty()) {
+            std::memcpy(out_data, data->data(), data->size());
+        }
+        *out_length = static_cast<std::uint32_t>(data->size());
+        *out_eof = (*result)["eof"].get<bool>();
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_file_write(libliui_unix_client *client, uint64_t handle,
+                               uint64_t offset, const uint8_t *data,
+                               uint32_t length, uint32_t *out_written) {
+    if (client == nullptr || out_written == nullptr ||
+        (length != 0 && data == nullptr) ||
+        length > max_remote_file_io) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_written = 0;
+    try {
+        nlohmann::json request;
+        request["op"] = "file.write";
+        request["handle"] = handle;
+        request["offset"] = offset;
+        std::string_view bytes;
+        if (length != 0) {
+            bytes = std::string_view(
+                reinterpret_cast<const char *>(data), length);
+        }
+        request["data_base64"] = base64_encode(bytes);
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        std::uint64_t written = 0;
+        if (!remote_u64(*result, "written", written) ||
+            written > length) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        *out_written = static_cast<std::uint32_t>(written);
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_file_truncate(libliui_unix_client *client,
+                                  uint64_t handle, uint64_t length) {
+    if (client == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "file.truncate";
+        request["handle"] = handle;
+        request["length"] = length;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_file_get_stat(libliui_unix_client *client,
+                                  uint64_t handle,
+                                  libliui_unix_file_stat *out_stat) {
+    if (client == nullptr || out_stat == nullptr ||
+        out_stat->struct_size < sizeof(*out_stat)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "file.stat";
+        request["handle"] = handle;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        std::uint64_t kind = 0;
+        std::uint64_t mode = 0;
+        std::uint64_t uid = 0;
+        std::uint64_t gid = 0;
+        std::uint64_t size = 0;
+        std::int64_t mtime = 0;
+        if (!remote_u64(*result, "kind", kind) ||
+            !remote_u64(*result, "mode", mode) ||
+            !remote_u64(*result, "uid", uid) ||
+            !remote_u64(*result, "gid", gid) ||
+            !remote_u64(*result, "size", size) ||
+            !result->contains("mtime_ms") ||
+            !(*result)["mtime_ms"].is_number_integer() ||
+            kind > std::numeric_limits<std::uint32_t>::max() ||
+            mode > std::numeric_limits<std::uint32_t>::max() ||
+            uid > std::numeric_limits<std::uint32_t>::max() ||
+            gid > std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        mtime = (*result)["mtime_ms"].get<std::int64_t>();
+        out_stat->kind = static_cast<std::uint32_t>(kind);
+        out_stat->mode = static_cast<std::uint32_t>(mode);
+        out_stat->uid = static_cast<std::uint32_t>(uid);
+        out_stat->gid = static_cast<std::uint32_t>(gid);
+        out_stat->size = size;
+        out_stat->mtime_ms = mtime;
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_file_sync(libliui_unix_client *client, uint64_t handle,
+                              bool data_only) {
+    if (client == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "file.sync";
+        request["handle"] = handle;
+        request["data_only"] = data_only;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_directory_open(libliui_unix_client *client,
+                                   const char *path, uint32_t path_length,
+                                   uint64_t *out_handle) {
+    if (client == nullptr || out_handle == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_handle = 0;
+    if (!valid_remote_path(path, path_length)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "directory.open";
+        request["path"] = std::string(path, path_length);
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        std::uint64_t handle = 0;
+        if (!remote_u64(*result, "handle", handle)) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        *out_handle = handle;
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_directory_next(libliui_unix_client *client,
+                                   uint64_t handle, char *out_name,
+                                   uint32_t name_capacity,
+                                   uint32_t *out_name_length,
+                                   uint32_t *out_kind) {
+    if (client == nullptr || out_name_length == nullptr ||
+        out_kind == nullptr ||
+        (out_name == nullptr && name_capacity != 0)) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_name_length = 0;
+    *out_kind = LIBLIUI_UNIX_FILE_OTHER;
+    try {
+        nlohmann::json request;
+        request["op"] = "directory.next";
+        request["handle"] = handle;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        if (!result->contains("done") || !(*result)["done"].is_boolean()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        if ((*result)["done"].get<bool>()) {
+            return LIBLIUI_RESULT_OK;
+        }
+        if (!result->contains("name_base64") ||
+            !(*result)["name_base64"].is_string() ||
+            !result->contains("kind") ||
+            !(*result)["kind"].is_number_integer()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        std::optional<std::string> name =
+            base64_decode((*result)["name_base64"].get<std::string>());
+        if (!name) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        const auto kind = (*result)["kind"].get<std::int64_t>();
+        if (kind < 0 ||
+            kind > std::numeric_limits<std::uint32_t>::max()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        if (name->size() > name_capacity) {
+            *out_name_length =
+                static_cast<std::uint32_t>(name->size());
+            errno = ERANGE;
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        if (!name->empty()) {
+            std::memcpy(out_name, name->data(), name->size());
+        }
+        *out_name_length = static_cast<std::uint32_t>(name->size());
+        *out_kind = static_cast<std::uint32_t>(kind);
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" libliui_result
+libliui_unix_client_directory_close(libliui_unix_client *client,
+                                    uint64_t handle) {
+    if (client == nullptr) {
+        errno = EINVAL;
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    try {
+        nlohmann::json request;
+        request["op"] = "directory.close";
+        request["handle"] = handle;
+        int remote_error = 0;
+        const auto result = request_detailed(client, request, remote_error);
+        if (!result) {
+            return remote_status(result.error(), remote_error);
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
     }
 }

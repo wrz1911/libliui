@@ -1071,3 +1071,18 @@ libliui_core_canvas_draw_icon
   的 legacy Texture alpha 仍被提取用于既有阴影路径；
 - C++26 `Canvas::create_texture_ex` 与 `Image::create_ex` 只做源码级封装；
   新符号进入 core 符号/头快照，未改变已有符号、枚举或结构布局。
+
+## 34. 远端 unixd 文件句柄（0.1.0 冻结后兼容追加）
+
+- `file.h` 追加 `libliui_unix_client_file_open/read/write/truncate/
+  get_stat/sync/close` 与 `libliui_unix_client_directory_open/next/close`；
+  句柄是 `uint64_t`，仅属于打开它的客户端连接，客户端销毁或连接关闭后
+  失效；单次远程读写载荷上限 8 MiB，系统错误响应可携带远端 `errno`；
+- `libliui-unixd` 追加 `file.*` 与 `directory.*` NDJSON 操作、对应
+  `hello` 能力名称和按连接释放的句柄表；`file.open` 的 flags 与本地
+  `libliui_unix_file_open_flags` 相同；目录 next 返回 base64 名称与 kind；
+- C++26 `file.hpp` 追加 `RemoteFile`/`RemoteDirectory`，`unix.hpp` 追加
+  `ServiceClient::native_handle()`；它们只做源码级封装，不进入 C 符号；
+- 未修改任何已有 C 符号、结构体布局或枚举值；新增符号/头快照与
+  `unixd.protocol` 测试同步。本次只提供 provider，景的 fs_* 远端路由与
+  远端工作区语义不在本追加内。

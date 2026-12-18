@@ -1186,8 +1186,10 @@ World 消息投影。
   `/proc`；shell 的运行中结果会带 `pid`，便于和进程观测对应。
 - 不为每个系统命令再造包装工具，系统命令的生态就是能力库。
 
-当前原生文件句柄属于景进程所在的本地文件系统；`--unix-socket` 的远端
-`libliui-unixd` 仍提供 shell 能力，远端文件句柄 provider 是下一步工作。
+当前景的 `fs_*` 工具仍使用本机 `libliui_unix` 原生文件/目录句柄；
+`--unix-socket` 的远端 `libliui-unixd` 已提供 shell 能力，`libliui_unix`
+也已提供远端文件/目录句柄 C ABI 与 C++ `RemoteFile`/`RemoteDirectory`，
+但景尚未把远端 provider 接入工作区与审批路径。
 
 ## 12. Agent 自编辑工具
 

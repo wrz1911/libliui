@@ -1,7 +1,8 @@
 # libliui-unixd
 
 `libliui-unixd` 是 libliui 的可选本地系统能力服务。它不是 Agent Host，不包含
-UI、聊天、模型或 World 语义；只提供 `libliui_unix` 的环境探测和 shell 执行。
+UI、聊天、模型或 World 语义；提供 `libliui_unix` 的环境探测、shell 执行，
+以及按连接隔离的远端文件/目录句柄。
 
 它默认只监听当前用户的 Unix domain socket。本机认证使用 `SO_PEERCRED`，
 远程认证交给系统 sshd/PAM；服务自身不保存密码，也不开放未加密的 TCP 端口。
@@ -50,6 +51,16 @@ unit 文件见
 {"op":"shell.input","job_id":"session-1","data_base64":"aGkK","eof":true}
 {"op":"shell.signal","job_id":"session-1","signal":"TERM"}
 {"op":"shell.stop","job_id":"session-1"}
+{"op":"file.open","path":"/home/user/project.txt","flags":15}
+{"op":"file.read","handle":1,"offset":0,"capacity":65536}
+{"op":"file.write","handle":1,"offset":0,"data_base64":"aGk="}
+{"op":"file.truncate","handle":1,"length":3}
+{"op":"file.stat","handle":1}
+{"op":"file.sync","handle":1,"data_only":true}
+{"op":"file.close","handle":1}
+{"op":"directory.open","path":"/home/user"}
+{"op":"directory.next","handle":2}
+{"op":"directory.close","handle":2}
 ```
 
 响应始终为一行 JSON。成功时：
@@ -92,6 +103,16 @@ unit 文件见
 这条会话通道支持普通管道 stdin/信号，也支持 `tty: true` 的 POSIX PTY
 （合并 stdout/stderr、Ctrl-D、窗口大小）；景的远端 `shell_tty` 已接到该
 模式。
+
+`file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
+WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
+按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
+数据并返回 `written`。单次读写的载荷上限为 8 MiB，超过上限返回
+`INVALID_ARGUMENT`。`file.stat` 返回 kind/mode/uid/gid/size/mtime_ms。
+目录使用 `directory.open`/`directory.next`/`directory.close`，`next` 返回
+base64 名称和 kind，`done: true` 表示结束。文件与目录句柄都按连接隔离；
+连接关闭时服务端释放该连接的全部句柄。文件/目录操作的系统错误响应还会
+携带数值 `errno`，客户端用它设置 `errno`。
 
 协议面向本机 UDS；它不是直接暴露到局域网的认证协议。
 
@@ -153,6 +174,34 @@ C++ 使用 `libliui::native::ServiceClient::connect(path)`，随后调用
 `--unix-socket PATH` 正是使用这个客户端；没有该参数时仍走进程内
 `libliui_unix` 的本地 provider。
 
+远端文件句柄 C ABI：
+
+```c
+libliui_unix_client_file_open(client, path, path_length, flags, &handle);
+libliui_unix_client_file_read(client, handle, offset, data, capacity,
+                              &length, &eof);
+libliui_unix_client_file_write(client, handle, offset, data, length,
+                               &written);
+libliui_unix_client_file_truncate(client, handle, length);
+libliui_unix_client_file_get_stat(client, handle, &stat);
+libliui_unix_client_file_sync(client, handle, data_only);
+libliui_unix_client_file_close(client, handle);
+libliui_unix_client_directory_open(client, path, path_length, &handle);
+libliui_unix_client_directory_next(client, handle, name, capacity,
+                                   &length, &kind);
+libliui_unix_client_directory_close(client, handle);
+```
+
+这些句柄属于传入的客户端连接，`client` 销毁时连接上的句柄随之失效；
+操作失败时，远端提供系统错误的情况下 `errno` 携带该错误。C++26 对应
+`libliui::native::RemoteFile` 与 `RemoteDirectory`，用法与本地
+`File`/`Directory` 一致，但创建时必须传入 `ServiceClient`，且该客户端必须
+比远端句柄活得更久。`ServiceClient::native_handle()` 只提供非拥有句柄，
+便于 C++ 与 C ABI 混用。单次远程读写载荷上限为 8 MiB。
+
+当前景的原生 `fs_*` 工具仍使用本地文件/目录句柄；上述远端 provider 尚未
+接入景的工作区与审批路径，接入时需另行确定远端工作区根。
+
 有状态 session 的原始操作通过：
 
 ```c
@@ -189,7 +238,8 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 
 - 只监听 UDS；默认 socket 模式 0600；
 - 只接受与服务进程相同有效 uid 的对端；
-- 命令以服务用户的权限执行，不自动提权；
+- 命令和文件/目录操作以服务用户的权限执行，不自动提权；服务端不额外施加
+  路径沙箱，路径审批由上层客户端负责；
 - PAM/系统账号认证由 sshd 负责，服务不保存密码、不支持明文密码协议；
 - 服务不包含 Agent 的工具授权 UI；需要审批的调用仍由上层客户端处理；
 - 远程网络暴露、多用户账号映射和特权 helper 属于后续独立网关工作。
@@ -200,6 +250,8 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 
 - socket 创建与 0600 权限；
 - `hello`、`environment`、`shell.run`；
+- 文件 open/read/write/truncate/stat/sync/close 与目录 open/next/close；
+- 文件/目录句柄按连接隔离，另一连接不能使用已打开的句柄；
 - `shell.run.stream` 的事件行与最终结果；
 - `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；
 - 流式客户端取消与静默命令的进程组终止；

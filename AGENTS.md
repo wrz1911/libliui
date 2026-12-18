@@ -181,7 +181,9 @@
   `UsePAM yes` 会话已由临时 sshd 集成脚本验证（密码登录仍未验证）；真实
   模型账号 token 已在独立临时 RPC 实例中验证（模型调用、备份/恢复/演练与
   operation_context）；`libliui_unix` 已有声明式能力描述，系统工具按 PATH
-  探测后进入提示词；景现在是默认 Light 三栏界面（会话栏/推理对话/实时系统
+  探测后进入提示词；`libliui_unix` 已提供远端 unixd 文件/目录句柄
+  provider（C ABI 与 `RemoteFile`/`RemoteDirectory`），景的 fs_* 仍未接入
+  该 provider、继续使用本地句柄；景现在是默认 Light 三栏界面（会话栏/推理对话/实时系统
   I/O），会话使用追加日志与 Agent 历史恢复，`examples/jing/session_store.*`；
   右侧 shell 流来自 `libliui_unix_shell_run_stream` 与
   `shell.run.stream`；Agent 的 shell 是任务式执行，模型用

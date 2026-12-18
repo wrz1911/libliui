@@ -24,6 +24,7 @@
 #include <expected>
 #include <filesystem>
 #include <fcntl.h>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -38,15 +39,19 @@
 #include <termios.h>
 #include <thread>
 #include <unistd.h>
+#include <unordered_map>
+#include <vector>
 
 #include <poll.h>
 
 #include "libliui/unix/unix.h"
+#include "libliui/unix/file.h"
 
 namespace {
 
 constexpr std::string_view protocol_name = "libliui-unix/0.1";
 constexpr std::size_t max_frame_bytes = 16u * 1024u * 1024u;
+constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
 
 volatile std::sig_atomic_t stop_requested = 0;
 
@@ -974,6 +979,388 @@ bool handle_environment(int fd) {
     return send_line(fd, response);
 }
 
+bool send_result(int fd, nlohmann::json result) {
+    nlohmann::json response;
+    response["ok"] = true;
+    response["result"] = std::move(result);
+    return send_line(fd, response);
+}
+
+bool send_file_error(int fd, std::string_view operation,
+                     libliui_result code, int error) {
+    std::string message(operation);
+    if (error != 0) {
+        message += ": ";
+        message += std::strerror(error);
+    }
+    nlohmann::json response;
+    response["ok"] = false;
+    response["error"] = std::move(message);
+    response["code"] = static_cast<int>(code);
+    if (error != 0) {
+        response["errno"] = error;
+    }
+    return send_line(fd, response);
+}
+
+bool remote_u64(const nlohmann::json &request, const char *name,
+                std::uint64_t &out) {
+    if (!request.contains(name) || !request[name].is_number_integer()) {
+        return false;
+    }
+    if (request[name].is_number_unsigned()) {
+        out = request[name].get<std::uint64_t>();
+        return true;
+    }
+    const auto value = request[name].get<std::int64_t>();
+    if (value < 0) {
+        return false;
+    }
+    out = static_cast<std::uint64_t>(value);
+    return true;
+}
+
+bool remote_bool(const nlohmann::json &request, const char *name,
+                 bool fallback, bool &out) {
+    if (!request.contains(name)) {
+        out = fallback;
+        return true;
+    }
+    if (!request[name].is_boolean()) {
+        return false;
+    }
+    out = request[name].get<bool>();
+    return true;
+}
+
+bool remote_path(const nlohmann::json &request, std::string &out) {
+    if (!request.contains("path") || !request["path"].is_string()) {
+        return false;
+    }
+    out = request["path"].get<std::string>();
+    return !out.empty() &&
+           out.find('\0') == std::string::npos;
+}
+
+bool valid_remote_base64(std::string_view input) {
+    if (input.empty()) {
+        return true;
+    }
+    if (input.size() % 4 != 0) {
+        return false;
+    }
+    std::size_t padding = 0;
+    if (input.back() == '=') {
+        ++padding;
+    }
+    if (input.size() >= 2 && input[input.size() - 2] == '=') {
+        ++padding;
+    }
+    for (std::size_t index = 0; index < input.size(); ++index) {
+        if (index >= input.size() - padding) {
+            if (input[index] != '=') {
+                return false;
+            }
+            continue;
+        }
+        if (base64_value(static_cast<unsigned char>(input[index])) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+struct RemoteFileSet {
+    std::unordered_map<std::uint64_t, libliui_unix_file *> files;
+    std::unordered_map<std::uint64_t, libliui_unix_directory *> directories;
+    std::uint64_t next_handle = 1;
+
+    ~RemoteFileSet() {
+        for (auto &[id, file] : files) {
+            (void)id;
+            (void)libliui_unix_file_close(file);
+        }
+        for (auto &[id, directory] : directories) {
+            (void)id;
+            (void)libliui_unix_directory_close(directory);
+        }
+    }
+};
+
+bool handle_file_open(int fd, RemoteFileSet &state,
+                      const nlohmann::json &request) {
+    std::string path;
+    std::uint64_t flags = 0;
+    if (!remote_path(request, path) ||
+        !remote_u64(request, "flags", flags) ||
+        flags > std::numeric_limits<std::uint32_t>::max()) {
+        return send_error(fd, "file.open requires path and integer flags",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    libliui_unix_file *raw = nullptr;
+    const libliui_result opened = libliui_unix_file_open(
+        path.data(), static_cast<std::uint32_t>(path.size()),
+        static_cast<std::uint32_t>(flags), &raw);
+    const int error = errno;
+    if (opened != LIBLIUI_RESULT_OK || raw == nullptr) {
+        return send_file_error(fd, "file.open failed", opened, error);
+    }
+    std::unique_ptr<libliui_unix_file, decltype(&libliui_unix_file_close)>
+        file(raw, &libliui_unix_file_close);
+    const std::uint64_t handle = state.next_handle++;
+    state.files.emplace(handle, raw);
+    file.release();
+    return send_result(fd, nlohmann::json{{"handle", handle}});
+}
+
+bool handle_file_read(int fd, RemoteFileSet &state,
+                      const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    std::uint64_t offset = 0;
+    std::uint64_t capacity = 0;
+    if (!remote_u64(request, "handle", handle) ||
+        !remote_u64(request, "offset", offset) ||
+        !remote_u64(request, "capacity", capacity) ||
+        capacity > max_remote_file_io ||
+        capacity > std::numeric_limits<std::uint32_t>::max()) {
+        return send_error(fd, "file.read requires handle, offset and bounded capacity",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.files.find(handle);
+    if (found == state.files.end()) {
+        return send_error(fd, "unknown file handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::string data(static_cast<std::size_t>(capacity), '\0');
+    std::uint32_t length = 0;
+    bool eof = false;
+    const libliui_result code = libliui_unix_file_read(
+        found->second, offset,
+        reinterpret_cast<std::uint8_t *>(data.data()),
+        static_cast<std::uint32_t>(capacity), &length, &eof);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "file.read failed", code, error);
+    }
+    data.resize(length);
+    return send_result(
+        fd, nlohmann::json{{"data_base64", base64_encode(data)},
+                           {"length", length},
+                           {"eof", eof}});
+}
+
+bool handle_file_write(int fd, RemoteFileSet &state,
+                       const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    std::uint64_t offset = 0;
+    if (!remote_u64(request, "handle", handle) ||
+        !remote_u64(request, "offset", offset) ||
+        !request.contains("data_base64") ||
+        !request["data_base64"].is_string() ||
+        !valid_remote_base64(
+            request["data_base64"].get_ref<const std::string &>())) {
+        return send_error(fd, "file.write requires handle, offset and base64 data",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.files.find(handle);
+    if (found == state.files.end()) {
+        return send_error(fd, "unknown file handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::string data = base64_decode(
+        request["data_base64"].get_ref<const std::string &>());
+    if (data.size() > max_remote_file_io) {
+        return send_error(fd, "file.write payload is too large",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::uint32_t written = 0;
+    const libliui_result code = libliui_unix_file_write(
+        found->second, offset,
+        reinterpret_cast<const std::uint8_t *>(data.data()),
+        static_cast<std::uint32_t>(data.size()), &written);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "file.write failed", code, error);
+    }
+    return send_result(fd, nlohmann::json{{"written", written}});
+}
+
+bool handle_file_truncate(int fd, RemoteFileSet &state,
+                          const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    std::uint64_t length = 0;
+    if (!remote_u64(request, "handle", handle) ||
+        !remote_u64(request, "length", length)) {
+        return send_error(fd, "file.truncate requires handle and length",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.files.find(handle);
+    if (found == state.files.end()) {
+        return send_error(fd, "unknown file handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const libliui_result code =
+        libliui_unix_file_truncate(found->second, length);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "file.truncate failed", code, error);
+    }
+    return send_result(fd, nlohmann::json::object());
+}
+
+bool handle_file_stat(int fd, RemoteFileSet &state,
+                      const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    if (!remote_u64(request, "handle", handle)) {
+        return send_error(fd, "file.stat requires handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.files.find(handle);
+    if (found == state.files.end()) {
+        return send_error(fd, "unknown file handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    libliui_unix_file_stat info{};
+    info.struct_size = sizeof(info);
+    const libliui_result code =
+        libliui_unix_file_get_stat(found->second, &info);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "file.stat failed", code, error);
+    }
+    return send_result(
+        fd, nlohmann::json{{"kind", info.kind},
+                           {"mode", info.mode},
+                           {"uid", info.uid},
+                           {"gid", info.gid},
+                           {"size", info.size},
+                           {"mtime_ms", info.mtime_ms}});
+}
+
+bool handle_file_sync(int fd, RemoteFileSet &state,
+                      const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    bool data_only = false;
+    if (!remote_u64(request, "handle", handle) ||
+        !remote_bool(request, "data_only", false, data_only)) {
+        return send_error(fd, "file.sync requires handle and optional bool data_only",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.files.find(handle);
+    if (found == state.files.end()) {
+        return send_error(fd, "unknown file handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const libliui_result code =
+        libliui_unix_file_sync(found->second, data_only);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "file.sync failed", code, error);
+    }
+    return send_result(fd, nlohmann::json::object());
+}
+
+bool handle_file_close(int fd, RemoteFileSet &state,
+                       const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    if (!remote_u64(request, "handle", handle)) {
+        return send_error(fd, "file.close requires handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.files.find(handle);
+    if (found == state.files.end()) {
+        return send_error(fd, "unknown file handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    libliui_unix_file *file = found->second;
+    state.files.erase(found);
+    const libliui_result code = libliui_unix_file_close(file);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "file.close failed", code, error);
+    }
+    return send_result(fd, nlohmann::json::object());
+}
+
+bool handle_directory_open(int fd, RemoteFileSet &state,
+                           const nlohmann::json &request) {
+    std::string path;
+    if (!remote_path(request, path)) {
+        return send_error(fd, "directory.open requires path",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    libliui_unix_directory *raw = nullptr;
+    const libliui_result opened = libliui_unix_directory_open(
+        path.data(), static_cast<std::uint32_t>(path.size()), &raw);
+    const int error = errno;
+    if (opened != LIBLIUI_RESULT_OK || raw == nullptr) {
+        return send_file_error(fd, "directory.open failed", opened, error);
+    }
+    std::unique_ptr<libliui_unix_directory,
+                    decltype(&libliui_unix_directory_close)>
+        directory(raw, &libliui_unix_directory_close);
+    const std::uint64_t handle = state.next_handle++;
+    state.directories.emplace(handle, raw);
+    directory.release();
+    return send_result(fd, nlohmann::json{{"handle", handle}});
+}
+
+bool handle_directory_next(int fd, RemoteFileSet &state,
+                           const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    if (!remote_u64(request, "handle", handle)) {
+        return send_error(fd, "directory.next requires handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.directories.find(handle);
+    if (found == state.directories.end()) {
+        return send_error(fd, "unknown directory handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    std::array<char, 4096> name{};
+    std::uint32_t length = 0;
+    std::uint32_t kind = LIBLIUI_UNIX_FILE_OTHER;
+    const libliui_result code = libliui_unix_directory_next(
+        found->second, name.data(), name.size(), &length, &kind);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "directory.next failed", code, error);
+    }
+    if (length == 0) {
+        return send_result(fd, nlohmann::json{{"done", true}});
+    }
+    return send_result(
+        fd, nlohmann::json{
+                {"done", false},
+                {"name_base64",
+                 base64_encode(std::string_view(name.data(), length))},
+                {"length", length},
+                {"kind", kind}});
+}
+
+bool handle_directory_close(int fd, RemoteFileSet &state,
+                            const nlohmann::json &request) {
+    std::uint64_t handle = 0;
+    if (!remote_u64(request, "handle", handle)) {
+        return send_error(fd, "directory.close requires handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    const auto found = state.directories.find(handle);
+    if (found == state.directories.end()) {
+        return send_error(fd, "unknown directory handle",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    libliui_unix_directory *directory = found->second;
+    state.directories.erase(found);
+    const libliui_result code =
+        libliui_unix_directory_close(directory);
+    const int error = errno;
+    if (code != LIBLIUI_RESULT_OK) {
+        return send_file_error(fd, "directory.close failed", code, error);
+    }
+    return send_result(fd, nlohmann::json::object());
+}
+
 bool handle_hello(int fd, const nlohmann::json &request) {
     if (request.contains("protocol")) {
         if (!request["protocol"].is_string() ||
@@ -993,12 +1380,16 @@ bool handle_hello(int fd, const nlohmann::json &request) {
         nlohmann::json::array(
             {"environment", "shell.run", "shell.run.stream",
              "shell.start", "shell.poll", "shell.input",
-             "shell.signal", "shell.stop"});
+             "shell.signal", "shell.stop", "file.open", "file.read",
+             "file.write", "file.truncate", "file.stat", "file.sync",
+             "file.close", "directory.open", "directory.next",
+             "directory.close"});
     response["result"] = std::move(value);
     return send_line(fd, response);
 }
 
-bool handle_request(int fd, const nlohmann::json &request) {
+bool handle_request(int fd, RemoteFileSet &files,
+                    const nlohmann::json &request) {
     if (!request.is_object() || !request.contains("op") ||
         !request["op"].is_string()) {
         return send_error(fd, "request must be an object with op",
@@ -1032,6 +1423,36 @@ bool handle_request(int fd, const nlohmann::json &request) {
     if (op == "shell.stop") {
         return handle_session_stop(fd, request);
     }
+    if (op == "file.open") {
+        return handle_file_open(fd, files, request);
+    }
+    if (op == "file.read") {
+        return handle_file_read(fd, files, request);
+    }
+    if (op == "file.write") {
+        return handle_file_write(fd, files, request);
+    }
+    if (op == "file.truncate") {
+        return handle_file_truncate(fd, files, request);
+    }
+    if (op == "file.stat") {
+        return handle_file_stat(fd, files, request);
+    }
+    if (op == "file.sync") {
+        return handle_file_sync(fd, files, request);
+    }
+    if (op == "file.close") {
+        return handle_file_close(fd, files, request);
+    }
+    if (op == "directory.open") {
+        return handle_directory_open(fd, files, request);
+    }
+    if (op == "directory.next") {
+        return handle_directory_next(fd, files, request);
+    }
+    if (op == "directory.close") {
+        return handle_directory_close(fd, files, request);
+    }
     return send_error(fd, "unsupported operation",
                       LIBLIUI_RESULT_UNSUPPORTED);
 }
@@ -1049,6 +1470,7 @@ void serve_client(int fd) {
     }
     std::string buffer;
     std::string line;
+    RemoteFileSet files;
     for (;;) {
         const ReadStatus status = read_line(fd, buffer, line);
         if (status == ReadStatus::eof) {
@@ -1073,7 +1495,7 @@ void serve_client(int fd) {
             continue;
         }
         try {
-            if (!handle_request(fd, request)) {
+            if (!handle_request(fd, files, request)) {
                 break;
             }
         } catch (...) {

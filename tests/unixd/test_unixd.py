@@ -86,6 +86,8 @@ def main() -> int:
                 return 1
             if "environment" not in hello.get("capabilities", []) or (
                 "shell.run" not in hello.get("capabilities", [])
+                or "file.open" not in hello.get("capabilities", [])
+                or "directory.open" not in hello.get("capabilities", [])
             ):
                 print(f"capabilities missing: {hello}", file=sys.stderr)
                 return 1
@@ -342,10 +344,41 @@ def main() -> int:
                 second,
                 {"op": "hello", "protocol": "libliui-unix/0.1"},
             )
-            second.close()
             if not second_hello["result"].get("protocol"):
                 print("second client failed", file=sys.stderr)
                 return 1
+            handle = call(
+                sock,
+                {
+                    "op": "file.open",
+                    "path": os.path.join(directory, "shared"),
+                    "flags": 15,
+                },
+            )["result"]["handle"]
+            second.sendall(
+                (
+                    json.dumps(
+                        {
+                            "op": "file.read",
+                            "handle": handle,
+                            "offset": 0,
+                            "capacity": 8,
+                        }
+                    )
+                    + "\n"
+                ).encode("utf-8")
+            )
+            second_stream = second.makefile(
+                "r", encoding="utf-8", newline="\n"
+            )
+            inaccessible = json.loads(second_stream.readline())
+            if inaccessible.get("ok"):
+                print(
+                    f"file handles leaked across connections: {inaccessible}",
+                    file=sys.stderr,
+                )
+                return 1
+            second.close()
             if len(sys.argv) == 3:
                 client = subprocess.run(
                     [sys.argv[2], path],
