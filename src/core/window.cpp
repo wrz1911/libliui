@@ -1091,6 +1091,33 @@ libliui_core_window_inject_text_input(
     return LIBLIUI_RESULT_OK;
 }
 
+extern "C" libliui_result
+libliui_core_window_inject_touch(
+    libliui_core_window *window,
+    const libliui_core_touch_event *event) {
+    if (window == nullptr || event == nullptr ||
+        event->struct_size < sizeof(*event) ||
+        event->type > LIBLIUI_CORE_TOUCH_CANCEL ||
+        !std::isfinite(event->x) || !std::isfinite(event->y)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (window->app == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    libliui_core_touch_event public_event = *event;
+    public_event.struct_size = sizeof(public_event);
+    if (window->callbacks.touch != nullptr) {
+        try {
+            window->callbacks.touch(window, &public_event,
+                                    window->callbacks.touch_userdata);
+        } catch (...) {
+            // C callbacks must not propagate exceptions across the ABI.
+        }
+    }
+    schedule_after_input(window->app, window->id);
+    return LIBLIUI_RESULT_OK;
+}
+
 extern "C" libliui_result libliui_core_window_request_frame(libliui_core_window *window) {
     if (window == nullptr || window->app == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;

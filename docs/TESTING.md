@@ -1992,3 +1992,28 @@ tests/integration/ssh_unixd_password.sh build
   不被修改，bind mount 仅存在于子命名空间，退出后清理 sshd、unixd 与 tunnel；
 - 2026-12-19 实测脚本通过；`libliui_unix_client_test` 同时覆盖该转发链路上的
   远端文件/目录句柄。
+
+## 69. 公共窗口触摸注入与 Agency touch（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_core_input_wayland_test \
+  libliui_ui_preview_demo libliui_notepad_demo
+# 需要真实 Wayland 会话
+ctest --test-dir build -R \
+  '^(core\.input_wayland|ui_agency\.preview|ui_agency\.notepad)$' \
+  --output-on-failure
+ctest --test-dir build -R '^(core\.abi_symbols|core\.abi_headers)$'
+```
+
+- `core.input_wayland` 验证公共 C++ `Window::inject_touch` 的 down/move/up
+  序列、坐标和 serial/time 原样到达窗口 touch 回调；
+- `ui_agency.notepad` 通过 `input.inject` 的 touch down/up 触发“帮助”菜单；
+  `ui_agency.preview` 通过 touch 将滑块从指针点击后的中点移动到约 25%；
+- 发现并修复 UI preview 的输入合并顺序：先 `pointer_input.apply` 再
+  `touch_pointer.apply`，避免触摸状态被随后的鼠标状态覆盖；
+- 新增 core 符号进入 `core.abi_symbols`/`core.abi_headers`；公共 C 头数量
+  和共享 target 数量不变；景/奇门仍未接入 touch（返回 unsupported）；
+- 2026-12-19 实测三个 Wayland 测试与 core ABI 测试通过；全 15 个公共预设
+  计数不变；ASan/UBSan 为 `asan` 72/72、`media-asan` 128/128；
+  `scripts/check_docs_links.py` 与 `git diff --check` 通过。

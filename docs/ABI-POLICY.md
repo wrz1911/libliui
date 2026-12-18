@@ -1086,3 +1086,15 @@ libliui_core_canvas_draw_icon
 - 未修改任何已有 C 符号、结构体布局或枚举值；新增符号/头快照与
   `unixd.protocol` 测试同步。本次只提供 provider，景的 fs_* 远端路由与
   远端工作区语义不在本追加内。
+
+## 35. 公共窗口触摸注入（0.1.0 冻结后兼容追加）
+
+- `window.h` 追加 `libliui_core_window_inject_touch`：校验 `struct_size`、
+  down/move/up/cancel 类型与有限坐标，经与 compositor 输入相同的窗口
+  touch 回调投递并调度 after-input；不新增输入状态机；
+- C++26 `Window::inject_touch(const TouchEvent &)` 只做源码级封装；现有
+  pointer/key/text 注入签名、结构体布局和枚举未改；
+- 该追加使公共窗口注入覆盖触摸；Notepad/UI preview 的 Agency
+  `input.inject` 接入触摸，景与奇门仍未接入触摸。行为测试见 core 输入
+  Wayland 测试和 `ui_agency.notepad`/`ui_agency.preview`；
+- 新增符号进入 core 符号/头快照，公共 C 头数量与共享 target 数量不变。

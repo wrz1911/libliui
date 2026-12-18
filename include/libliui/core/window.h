@@ -258,10 +258,11 @@ LIBLIUI_API void libliui_core_window_destroy(libliui_core_window *window);
 LIBLIUI_API libliui_result libliui_core_window_request_frame(libliui_core_window *window);
 
 /*
- * Synthesizes pointer/key input through the same Window callbacks as real
- * compositor input. Coordinates are window-content logical pixels; callers
- * must run on the application thread. struct_size must cover the full event.
- * These are host-level hooks; Agency hosts expose them through input.inject.
+ * Synthesizes pointer/key/touch input through the same Window callbacks as
+ * real compositor input. Coordinates are window-content logical pixels;
+ * callers must run on the application thread. struct_size must cover the full
+ * event. These are host-level hooks; Agency hosts expose them through
+ * input.inject.
  */
 LIBLIUI_API libliui_result
 libliui_core_window_inject_pointer(libliui_core_window *window,
@@ -273,6 +274,10 @@ LIBLIUI_API libliui_result
 libliui_core_window_inject_text_input(
     libliui_core_window *window,
     const libliui_core_text_input_event *event);
+LIBLIUI_API libliui_result
+libliui_core_window_inject_touch(
+    libliui_core_window *window,
+    const libliui_core_touch_event *event);
 typedef void (LIBLIUI_CALL *libliui_core_window_capture_fn)(
     void *userdata, const uint8_t *bgra, uint32_t width, uint32_t height);
 

@@ -288,6 +288,20 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    inject_touch(const TouchEvent &event) const {
+        libliui_core_touch_event public_event{};
+        public_event.struct_size = sizeof(public_event);
+        public_event.type = static_cast<std::uint32_t>(event.type);
+        public_event.id = event.id;
+        public_event.x = event.x;
+        public_event.y = event.y;
+        public_event.serial = event.serial;
+        public_event.time = event.time;
+        return to_expected(libliui_core_window_inject_touch(
+            handle_, &public_event));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     capture_next(std::function<void(std::uint32_t, std::uint32_t,
                                     std::span<const std::uint8_t>)> callback) const {
         if (!callback || state_ == nullptr || state_->capture_pending) {

@@ -256,6 +256,11 @@
   `pam_permit` + `sshd` 密码登录/转发脚本，验证 OpenSSH 密码认证、PAM
   会话与 streamlocal forwarding；不改宿主 PAM/账号，不验证真实系统密码
   或宿主 PAM 策略（B-475）；
+- 公共窗口触摸注入：新增 `libliui_core_window_inject_touch` 与 C++26
+  `Window::inject_touch`；Notepad/UI preview 的 Agency `input.inject` 支持
+  touch 并接入现有 `TouchPointer`；UI preview 合并输入时先应用 pointer
+  再应用 touch，避免触摸状态被鼠标状态覆盖；景与奇门仍未接入触摸
+  （B-476）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

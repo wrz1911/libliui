@@ -88,6 +88,11 @@ namespace libliui::wl {
                 cb_.text_input(event);
             }
         }
+        void inject_touch(const TouchEvent &event) {
+            if (cb_.touch) {
+                cb_.touch(event);
+            }
+        }
         int margin() const {
             return margin_;
         }

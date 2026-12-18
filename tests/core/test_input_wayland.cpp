@@ -99,6 +99,7 @@ struct InjectionContext {
     int paste_requested = -1;
     int start_drag_without_press = -1;
     int pointer_constraint_result = -1;
+    int touch_injection_ok = -1;
 };
 
 void LIBLIUI_CALL inject_events(void *userdata) {
@@ -292,6 +293,36 @@ void LIBLIUI_CALL inject_events(void *userdata) {
         const auto invalid_cursor = context->cpp_window->set_cursor(static_cast<Cursor>(999));
         context->cursor_invalid_code = invalid_cursor ? 0 : static_cast<int>(invalid_cursor.error().code);
         context->paste_requested = context->cpp_window->request_paste_text().has_value() ? 1 : 0;
+        TouchEvent touch;
+        touch.type = TouchEventType::down;
+        touch.id = 17;
+        touch.x = 12.5f;
+        touch.y = 13.5f;
+        touch.serial = 910;
+        touch.time = 4700;
+        const auto touch_down =
+            context->cpp_window->inject_touch(touch);
+        context->touch_injection_ok = touch_down ? 1 : 0;
+        if (touch_down) {
+            touch.type = TouchEventType::move;
+            touch.x = 14.5f;
+            touch.y = 15.5f;
+            touch.serial = 0;
+            touch.time = 4701;
+            if (!context->cpp_window->inject_touch(touch)) {
+                context->touch_injection_ok = 0;
+            }
+        }
+        if (context->touch_injection_ok == 1) {
+            touch.type = TouchEventType::up;
+            touch.x = 14.5f;
+            touch.y = 15.5f;
+            touch.serial = 911;
+            touch.time = 4702;
+            if (!context->cpp_window->inject_touch(touch)) {
+                context->touch_injection_ok = 0;
+            }
+        }
     }
 
     // A compositor may send wl_pointer.leave while buttons are still held.
@@ -495,6 +526,7 @@ int main(int argc, char **argv) {
     CHECK(context.cursor_valid == 1);
     CHECK(context.cursor_invalid_code == LIBLIUI_RESULT_INVALID_ARGUMENT);
     CHECK(context.paste_requested == 1);
+    CHECK(context.touch_injection_ok == 1);
     CHECK(!captured.pastes.empty());
     CHECK(context.start_drag_without_press == LIBLIUI_RESULT_INVALID_STATE);
     int expected_constraint = LIBLIUI_RESULT_UNSUPPORTED;
@@ -539,8 +571,8 @@ int main(int argc, char **argv) {
         CHECK(text_input->delete_before == 1);
     }
 
-    CHECK(captured.touches.size() == 6);
-    if (captured.touches.size() == 6) {
+    CHECK(captured.touches.size() == 9);
+    if (captured.touches.size() == 9) {
         const auto &down = captured.touches[0];
         CHECK(down.type == TouchEventType::down && down.id == 3 &&
               down.x == 40.0f && down.y == 30.0f && down.serial == 700 && down.time == 4000);
@@ -563,6 +595,21 @@ int main(int argc, char **argv) {
         CHECK(cancel.type == TouchEventType::cancel && cancel.id == 4 &&
               cancel.x == 65.0f && cancel.y == 25.0f && cancel.serial == 0 &&
               cancel.time == 4003);
+        const auto &injected_down = captured.touches[6];
+        CHECK(injected_down.type == TouchEventType::down &&
+              injected_down.id == 17 &&
+              injected_down.x == 12.5f && injected_down.y == 13.5f &&
+              injected_down.serial == 910 && injected_down.time == 4700);
+        const auto &injected_move = captured.touches[7];
+        CHECK(injected_move.type == TouchEventType::move &&
+              injected_move.id == 17 &&
+              injected_move.x == 14.5f && injected_move.y == 15.5f &&
+              injected_move.serial == 0 && injected_move.time == 4701);
+        const auto &injected_up = captured.touches[8];
+        CHECK(injected_up.type == TouchEventType::up &&
+              injected_up.id == 17 &&
+              injected_up.x == 14.5f && injected_up.y == 15.5f &&
+              injected_up.serial == 911 && injected_up.time == 4702);
     }
 
     CHECK(captured.tablets.size() == 2);

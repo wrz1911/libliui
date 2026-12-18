@@ -369,7 +369,27 @@ def main() -> int:
             if help_node.get("actions") != ["focus", "click"]:
                 print(f"help button has no click action: {help_node}", file=sys.stderr)
                 return 1
-            agent.call("act", {"node": help_node["id"], "action": "click"})
+            help_bounds = help_node.get("bounds") or [0.0, 0.0, 1.0, 1.0]
+            help_x = help_bounds[0] + help_bounds[2] * 0.5
+            help_y = help_bounds[1] + help_bounds[3] * 0.5
+            for phase, serial, timestamp in (
+                ("down", 6001, 6000),
+                ("up", 6002, 6010),
+            ):
+                agent.call(
+                    "input.inject",
+                    {
+                        "event": {
+                            "type": "touch",
+                            "phase": phase,
+                            "id": 9,
+                            "x": help_x,
+                            "y": help_y,
+                            "serial": serial,
+                            "time": timestamp,
+                        }
+                    },
+                )
 
             nodes = wait_for(
                 agent.snapshot,

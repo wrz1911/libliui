@@ -153,6 +153,42 @@ def main() -> int:
                 print(f"injected pointer did not move slider: {clicked_slider}",
                       file=sys.stderr)
                 return 1
+            touch_x = bounds[0] + bounds[2] * 0.25
+            for phase, serial, timestamp in (
+                ("down", 5001, 5000),
+                ("up", 5002, 5010),
+            ):
+                agent.call(
+                    "input.inject",
+                    {
+                        "event": {
+                            "type": "touch",
+                            "phase": phase,
+                            "id": 7,
+                            "x": touch_x,
+                            "y": click_y,
+                            "serial": serial,
+                            "time": timestamp,
+                        }
+                    },
+                )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == slider["id"]
+                    and abs(node.get("numeric", {}).get("value", -1) - 25.0)
+                    < 8.0
+                    for node in value
+                ),
+                time.monotonic() + 5,
+            )
+            touched_slider = next(
+                node for node in nodes if node.get("id") == slider["id"]
+            )
+            if abs(touched_slider.get("numeric", {}).get("value", -1) - 25.0) >= 8.0:
+                print(f"injected touch did not move slider: {touched_slider}",
+                      file=sys.stderr)
+                return 1
 
             agent.call(
                 "act",

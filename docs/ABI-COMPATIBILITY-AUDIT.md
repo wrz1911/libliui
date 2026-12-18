@@ -201,3 +201,26 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - 后续 B-472 只增加内部图标注册表版本号、Atlas 图标缓存失效与景的
   `Theme` 变化缓存清理；公共 C 头注释更新为可运行时替换图标，但未新增
   符号或头文件，公共 ABI/库存数量不变。
+
+## 11. 冻结后兼容追加：B4 远端 unixd 文件句柄（B-473）
+
+- `file.h` 追加 10 个 `libliui_unix_client_file_*` /
+  `libliui_unix_client_directory_*` 导出函数；句柄为 `uint64_t` 且按连接
+  隔离；未修改既有符号、结构体布局或枚举值，公共 C 头仍为 119 个、共享
+  target 仍为 30 个；
+- C++ `file.hpp` 的 `RemoteFile`/`RemoteDirectory`、`unix.hpp` 的
+  `ServiceClient::native_handle()` 是源码级追加，不进入 C 符号基线；
+- `unixd.protocol` 覆盖协议、C++ 封装、跨连接句柄隔离与错误映射；
+  `unix.abi_symbols`/`unix.abi_headers` 已更新并通过；未改变 v0.1 冻结的
+  既有 C ABI。
+
+## 12. 冻结后兼容追加：公共窗口触摸注入（B-476）
+
+- `window.h` 追加 `libliui_core_window_inject_touch`，与既有
+  pointer/key/text_input 注入同形：校验 `struct_size`、枚举范围和有限坐标
+  后调用窗口 touch 回调；未修改既有符号或结构体布局；
+- C++26 `Window::inject_touch` 为源码级封装；Notepad/UI preview 的
+  Agency `input.inject` 接入触摸，公共 C 头数量与共享 target 数量不变；
+- `core.input_wayland` 验证公共注入的 down/move/up 序列与坐标；Notepad 用
+  触摸触发帮助菜单，UI preview 用触摸移动滑块；`core.abi_symbols`/
+  `core.abi_headers` 已更新并通过。

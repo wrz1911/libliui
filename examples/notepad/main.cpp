@@ -284,6 +284,45 @@ libliui_result LIBLIUI_CALL notepad_input(
             runtime->window->inject_pointer(pointer);
             return LIBLIUI_RESULT_OK;
         }
+        if (type == "touch") {
+            libliui::wl::TouchEvent touch{};
+            const std::string phase =
+                event.value("phase", std::string("move"));
+            if (phase == "down") {
+                touch.type = libliui::wl::TouchEvent::down;
+            } else if (phase == "move") {
+                touch.type = libliui::wl::TouchEvent::move;
+            } else if (phase == "up") {
+                touch.type = libliui::wl::TouchEvent::up;
+            } else if (phase == "cancel") {
+                touch.type = libliui::wl::TouchEvent::cancel;
+            } else {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            if (event.contains("id")) {
+                if (!event["id"].is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const auto id = event["id"].get<std::int64_t>();
+                if (id < 0 || id > 4294967295LL) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                touch.id = static_cast<std::uint32_t>(id);
+            }
+            const double x = event.value("x", 0.0);
+            const double y = event.value("y", 0.0);
+            if (!std::isfinite(x) || !std::isfinite(y)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            touch.x = static_cast<float>(x) +
+                      static_cast<float>(runtime->window->margin());
+            touch.y = static_cast<float>(y) +
+                      static_cast<float>(runtime->window->margin());
+            touch.serial = event.value("serial", 0u);
+            touch.time = event.value("time", 0u);
+            runtime->window->inject_touch(touch);
+            return LIBLIUI_RESULT_OK;
+        }
         if (type == "key") {
             libliui::wl::KeyEvent key{};
             const std::string phase =
