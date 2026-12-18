@@ -27,6 +27,22 @@ def main() -> int:
         return 2
     helper = Path(sys.argv[1]).resolve()
     home = Path.home()
+    help_result = subprocess.run(
+        [str(helper), "--help"],
+        capture_output=True,
+        text=True,
+    )
+    usage = help_result.stdout
+    if (
+        help_result.returncode != 0
+        or "snapshot-prune" not in usage
+        or "prune <snapshot-root>" not in usage
+    ):
+        print(
+            f"helper does not advertise snapshot-prune/prune: {usage!r}",
+            file=sys.stderr,
+        )
+        return 1
     if shutil.which("unshare") is None or shutil.which("btrfs") is None:
         print("SKIP: unshare or btrfs is unavailable")
         return 0

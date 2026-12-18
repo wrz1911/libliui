@@ -579,8 +579,6 @@ bool SessionStore::ensure_schema() {
             created_at INTEGER NOT NULL,
             PRIMARY KEY(session_id, entry_seq)
         );
-        CREATE INDEX IF NOT EXISTS sessions_parent
-            ON sessions(parent_id);
         CREATE TABLE IF NOT EXISTS session_settings(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             model TEXT NOT NULL,
@@ -922,6 +920,13 @@ bool SessionStore::ensure_schema() {
             "workspace_root, cwd, call_id) "
             "SELECT id, tool, command, args, workspace_root, cwd, "
             "call_id FROM operations;",
+            &error)) {
+        return false;
+    }
+    if (!exec_sql(
+            db_,
+            "CREATE INDEX IF NOT EXISTS sessions_parent "
+            "ON sessions(parent_id);",
             &error)) {
         return false;
     }

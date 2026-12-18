@@ -227,8 +227,10 @@
     `docs/JING-CONSOLIDATION.md` 对照文档目标分层。已修 jobs 长期增长
     （finished job 保留最近 2000，worker 完成/启动时清理）与 SQLite
     `string_view` 空值被绑定为 NULL 的问题（`SessionStore::bind_text`）。
+    旧库 migration 回归补入 `jing.sessions`：补 `sessions_parent` 索引
+    必须等 `parent_id` 列存在；jobs 重启中断/清理补入 `jing.jobs`。
     真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
-    仍需重新安装并补自动化验证。
+    仍需重新安装，目前测试只检查帮助输出，真实删除未自动验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

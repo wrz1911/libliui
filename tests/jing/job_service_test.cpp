@@ -181,6 +181,23 @@ int main() {
               !store.job(old_job).has_value(),
           "pruning retains only the newest finished job");
 
+    const std::string interrupted_id = store.create_job(
+        "test", "{}", store.current_id(), "call-interrupted");
+    check(store.start_job(interrupted_id),
+          "create a running job before restart");
+    {
+        jing::AsyncBackupJobs restarted(
+            store, [&] { return config; });
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(20));
+        const auto interrupted = store.job(interrupted_id);
+        check(interrupted.has_value() &&
+                  interrupted->status == "failed" &&
+                  interrupted->error.find("interrupted") !=
+                      std::string::npos,
+              "restart marks an unfinished job failed");
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

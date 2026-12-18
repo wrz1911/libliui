@@ -85,6 +85,13 @@
    - 修复：`bind_text` 对空输入统一绑定 `""`。
    - 由 `jing.jobs` 的 jobs 清理测试覆盖。
 
+3. **旧库补列顺序错误**
+   - `ensure_schema()` 原先在补 `sessions.parent_id` 之前就创建
+     `sessions_parent` 索引；真正的旧库没有该列，重新打开会失败。
+   - 修复：索引移到补列之后创建。
+   - 由 `jing.sessions` 的旧 SQLite schema 回归测试覆盖（先删新列，
+     再重开检查列和数据恢复）。
+
 ### 3.2 仍需优先加固
 
 | 风险 | 建议 |
@@ -122,7 +129,9 @@
 
 1. 重新安装更新后的 root helper 并验证 `snapshot-prune`/`prune`；在此之前
    保留旧 helper 降级逻辑。
-2. 自动化验证：旧数据库迁移、jobs 重启中断、jobs 清理、helper 批量 prune。
+2. 自动化验证：旧数据库迁移已补 `jing.sessions`；jobs 重启中断和 jobs 清理
+   已补 `jing.jobs`；helper 目前只自动检查 `snapshot-prune`/`prune` 出现在
+   帮助输出中，真实 root 删除仍需手工/系统级验证。
 3. 修正文档与真实状态不一致处（已同步：真实模型账号 token 已验证；本机
    helper 手动安装/快照观察与自动化测试边界）。
 

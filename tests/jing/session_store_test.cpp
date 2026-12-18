@@ -2,8 +2,13 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <unistd.h>
+
+#include <sqlite3.h>
 
 #include "session_store.hpp"
 #include "session_recall.hpp"
@@ -19,6 +24,63 @@ void check(bool condition, const char *message) {
     }
 }
 
+bool exec_sql(const std::filesystem::path &database,
+              const std::string &sql) {
+    sqlite3 *db = nullptr;
+    if (::sqlite3_open(database.c_str(), &db) != SQLITE_OK ||
+        db == nullptr) {
+        if (db != nullptr) {
+            ::sqlite3_close(db);
+        }
+        return false;
+    }
+    char *message = nullptr;
+    const int result = ::sqlite3_exec(
+        db, sql.c_str(), nullptr, nullptr, &message);
+    if (message != nullptr) {
+        ::sqlite3_free(message);
+    }
+    ::sqlite3_close(db);
+    return result == SQLITE_OK;
+}
+
+bool has_column(const std::filesystem::path &database,
+                std::string_view table, std::string_view column) {
+    sqlite3 *db = nullptr;
+    if (::sqlite3_open_v2(database.c_str(), &db,
+                          SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK ||
+        db == nullptr) {
+        if (db != nullptr) {
+            ::sqlite3_close(db);
+        }
+        return false;
+    }
+    const std::string sql =
+        "PRAGMA table_info(" + std::string(table) + ")";
+    sqlite3_stmt *statement = nullptr;
+    bool found = false;
+    if (::sqlite3_prepare_v2(db, sql.c_str(), -1, &statement,
+                             nullptr) == SQLITE_OK &&
+        statement != nullptr) {
+        while (::sqlite3_step(statement) == SQLITE_ROW) {
+            const unsigned char *name =
+                ::sqlite3_column_text(statement, 1);
+            if (name != nullptr &&
+                std::string_view(
+                    reinterpret_cast<const char *>(name)) ==
+                    column) {
+                found = true;
+                break;
+            }
+        }
+    }
+    if (statement != nullptr) {
+        ::sqlite3_finalize(statement);
+    }
+    ::sqlite3_close(db);
+    return found;
+}
+
 } // namespace
 
 int main() {
@@ -27,6 +89,112 @@ int main() {
         ("libliui-jing-session-test-" +
          std::to_string(static_cast<long long>(::getpid())));
     std::error_code error;
+    {
+        const std::filesystem::path migration_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-schema-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(migration_root, error);
+        std::string migrated_session;
+        {
+            auto opened =
+                jing::SessionStore::open(migration_root.string());
+            check(opened.has_value(), "open schema test store");
+            if (opened) {
+                jing::SessionStore store = std::move(*opened);
+                check(store.create_new(), "create schema test session");
+                migrated_session = store.current_id();
+                check(store.append(jing::Entry::Channel::conversation,
+                                   jing::Entry::Kind::user, "你",
+                                   "迁移前事件"),
+                      "append schema test event");
+                check(store.begin_operation(
+                          "call-schema", "shell", "printf hello",
+                          "{}", "/tmp", "/tmp",
+                          store.newest_entry_id()) &&
+                          store.finish_operation(
+                              "call-schema",
+                              store.newest_entry_id(), 1234),
+                      "create schema test operation");
+                check(store.add_backup_record(
+                          "git", "/tmp/repo", "/tmp/workspace",
+                          "deadbeef", "schema test backup",
+                          migrated_session, 0, "agent")
+                          .has_value(),
+                      "create schema test backup");
+                check(store.set_permission_mode("full_access"),
+                      "write schema test permission mode");
+            }
+        }
+        const std::filesystem::path database =
+            migration_root / "jing.sqlite3";
+        const bool downgraded = exec_sql(
+            database,
+            "DROP INDEX IF EXISTS sessions_parent;"
+            "ALTER TABLE sessions DROP COLUMN parent_id;"
+            "ALTER TABLE sessions DROP COLUMN archived;"
+            "ALTER TABLE events DROP COLUMN artifact_id;"
+            "ALTER TABLE session_settings DROP COLUMN permission_mode;"
+            "ALTER TABLE operations DROP COLUMN boot_id;"
+            "ALTER TABLE operations DROP COLUMN pid;"
+            "ALTER TABLE backups DROP COLUMN origin;"
+            "ALTER TABLE backups DROP COLUMN turn_anchor_seq;"
+            "ALTER TABLE backups DROP COLUMN verified_at;"
+            "ALTER TABLE backups DROP COLUMN verification;"
+            "ALTER TABLE backups DROP COLUMN deleted_at;"
+            "ALTER TABLE backups DROP COLUMN deletion_note;");
+        check(downgraded, "simulate old SQLite schema");
+        auto reopened =
+            jing::SessionStore::open(migration_root.string());
+        check(reopened.has_value(), "reopen old SQLite schema");
+        if (reopened) {
+            jing::SessionStore store = std::move(*reopened);
+            check(store.switch_to(migrated_session),
+                  "switch to schema test session");
+            const auto backup = store.latest_backup("git");
+            check(backup && backup->ref == "deadbeef" &&
+                      backup->origin == "manual" &&
+                      backup->verification.empty(),
+                  "schema migration restores backup columns");
+            const auto operation =
+                store.operation("call-schema");
+            check(operation && operation->tool == "shell" &&
+                      operation->boot_id.empty() &&
+                      operation->pid == 0,
+                  "schema migration restores operation columns");
+            check(store.permission_mode_setting() ==
+                      "workspace_write",
+                  "schema migration restores permission mode");
+            check(store.entries().size() == 1 &&
+                      store.entries().front().artifact_id.empty(),
+                  "schema migration preserves events");
+            const auto sessions = store.sessions();
+            check(!sessions.empty() &&
+                      sessions.front().parent_id.empty() &&
+                      !sessions.front().archived,
+                  "schema migration restores session columns");
+            for (const auto &[table, column] :
+                 std::initializer_list<
+                     std::pair<std::string_view, std::string_view>>{
+                     {"events", "artifact_id"},
+                     {"sessions", "parent_id"},
+                     {"sessions", "archived"},
+                     {"session_settings", "permission_mode"},
+                     {"operations", "boot_id"},
+                     {"operations", "pid"},
+                     {"backups", "origin"},
+                     {"backups", "turn_anchor_seq"},
+                     {"backups", "verified_at"},
+                     {"backups", "verification"},
+                     {"backups", "deleted_at"},
+                     {"backups", "deletion_note"}}) {
+                check(has_column(database, table, column),
+                      "schema migration adds expected column");
+            }
+        }
+        std::filesystem::remove_all(migration_root, error);
+    }
+
     std::filesystem::remove_all(root, error);
 
     std::string first_id;
