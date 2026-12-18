@@ -667,17 +667,47 @@ sudo install -D -o root -g root -m 0755 \
 btrfs 子卷属性、快照目录权限和快照名格式，删除只允许 `jing-` 前缀的目标。
 UI 删除快照需要两次点击确认（按钮变为“确认删除”），helper 再校验目标。
 
-“自动快照”默认关闭；开启后每轮 Agent 结束尝试创建快照，每次操作仍会经过
-Polkit 认证（当前没有常驻 root 进程）。快照是本地、只读的历史版本，会保留
+“自动快照”默认关闭；开启后每轮 Agent 结束尝试创建快照。默认情况下每次
+特权 helper 操作经过 Polkit 认证；设置面板“备份”页可开启“备份授权缓存”，
+通过受控的 root helper 服务减少重复授权（见下）。快照是本地、只读的历史版本，会保留
 已删除的敏感数据，也不替代异地备份。`jing.backup_helper` 在支持用户命名空间
 和 btrfs 家目录测试时验证子卷初始化、只读快照创建与列表；删除真实快照
 需要 root/Polkit，未在自动测试中执行。
 
+### 备份授权缓存与常驻 helper
+
+设置面板的“备份”页有“备份授权缓存：开/关”（app_settings
+`btrfs_helper_authorization_cache`，默认关）。关闭时仍按旧路径：每次
+btrfs helper 操作由 `pkexec` 单独认证一次。
+
+开启后，第一次实际 helper 操作在需要时启动一个受 TTL 限制的 root helper
+服务：
+
+- 应用通过 `pkexec systemd-run --unit=... --property=RuntimeMaxSec=1800 ...`
+  启动 `helper serve <uid> 1800`；
+- 服务只在抽象 Unix socket `libliui-jing-backup-<uid>` 上接受同 uid 连接；
+  对端 uid 由 `SO_PEERCRED` 校验；
+- 每个请求由服务 fork/exec 同一个 helper，只接受
+  ensure-subvolume/snapshot/snapshot-prune/prune/delete/list 白名单操作，
+  并按请求方 uid 设置 PKEXEC_UID；
+- 授权缓存默认有效 1800 秒；TTL 到期或用户在设置中关闭时停止，下次操作
+  再请求一次授权；
+- 缓存开启但服务无法启动/不可用时，helper 操作直接报错，不静默再弹一次
+  `pkexec`；
+- 这只缓存本次授权的 helper 能力，不改变 `/etc/polkit-1` 规则，也不缓存
+  其他 `pkexec` 命令。
+
+该服务依赖本机 `systemd-run`；如果没有 systemd-run 或 Polkit，授权缓存
+会启动失败，关闭缓存即可回到每次授权。helper daemon 不跨登录/重启永久
+常驻，退出后没有文件残留。`jing.backup_helper` 在用户命名空间验证
+`serve` 的 ping/list/shutdown 协议，真实 systemd-run/Polkit 启动需在本机
+重新安装 helper 后验证。
+
 自动快照使用 `jing-auto-` 名称；保留策略按时间桶只保留一份：最近 24 小时
 每小时、14 天每日、8 周每周、6 个月每月。`jing-pre-restore-` 保留最近
 7 天每日一份并始终保留最新一份；`manual` 和 Agent 的 `ai` 快照不自动
-清理。启用保留且新 helper 支持 `snapshot-prune` 时，创建快照的同一
-`pkexec` 进程会提交清理列表；旧 helper 不带清理能力，应用会在 retention
+清理。启用保留且新 helper 支持 `snapshot-prune` 时，同一次 helper 调用
+会提交清理列表；旧 helper 不带清理能力，应用会在 retention
 启用时按 `btrfs_auto_snapshot_cap`（默认 64）停止自动快照，避免无界增长。
 磁盘剩余低于 256 MiB 时跳过自动 Git/btrfs 备份。更新 helper 后需重新
 安装到 `/usr/local/libexec/libliui_jing_backup_helper` 才能启用自动清理。

@@ -1898,6 +1898,8 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/storage_capabilities.cpp)
     target_include_directories(libliui_jing_backup_helper PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_backup_helper PRIVATE
+        nlohmann_json::nlohmann_json)
     install(TARGETS libliui_jing_backup_helper
         RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 

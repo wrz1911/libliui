@@ -37,6 +37,7 @@ def main() -> int:
         help_result.returncode != 0
         or "snapshot-prune" not in usage
         or "prune <snapshot-root>" not in usage
+        or "serve <uid>" not in usage
     ):
         print(
             f"helper does not advertise snapshot-prune/prune: {usage!r}",
@@ -53,6 +54,7 @@ def main() -> int:
     source = base / "source"
     snapshots = base / "snapshots"
     passwd = base / "passwd"
+    client = base / "client.py"
     source.mkdir()
     lines = Path("/etc/passwd").read_text(encoding="utf-8").splitlines()
     mapped = []
@@ -63,6 +65,50 @@ def main() -> int:
             line = ":".join(fields)
         mapped.append(line)
     passwd.write_text("\n".join(mapped) + "\n", encoding="utf-8")
+    client.write_text(
+        r'''
+import json
+import socket
+import sys
+import time
+
+socket_name = sys.argv[1].encode()
+
+def call(obj):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(b"\0" + socket_name)
+    sock.sendall(json.dumps(obj).encode("utf-8") + b"\n")
+    data = b""
+    while not data.endswith(b"\n"):
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+    sock.close()
+    return json.loads(data.decode("utf-8"))
+
+for attempt in range(100):
+    try:
+        ping = call({"ping": True})
+        break
+    except Exception:
+        if attempt == 99:
+            raise
+        time.sleep(0.05)
+if not ping.get("ok"):
+    raise SystemExit(2)
+result = call({"args": ["list", sys.argv[2]]})
+if (
+    not result.get("ok")
+    or result.get("exit_code") != 0
+    or sys.argv[3] not in result.get("output", "")
+):
+    raise SystemExit(3)
+if not call({"shutdown": True}).get("ok"):
+    raise SystemExit(4)
+''',
+        encoding="utf-8",
+    )
 
     quote = shlex.quote
     script = f"""
@@ -121,6 +167,38 @@ fi
                   file=sys.stderr)
             return 1
         print("backup helper: ensure-subvolume, snapshot, list verified")
+        daemon_script = f"""
+set -e
+mount --bind {quote(str(passwd))} /etc/passwd
+export PKEXEC_UID=0
+{quote(str(helper))} serve 0 15 >/dev/null 2>&1 &
+daemon=$!
+python3 {quote(str(client))} {quote("libliui-jing-backup-0")} {quote(str(snapshots))} {quote(snapshot.name)}
+wait $daemon
+"""
+        daemon_result = subprocess.run(
+            [
+                "unshare",
+                "-Ur",
+                "--mount",
+                "--propagation",
+                "private",
+                "bash",
+                "-c",
+                daemon_script,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if daemon_result.returncode != 0:
+            print(
+                "helper daemon integration failed: "
+                + (daemon_result.stdout + daemon_result.stderr).strip(),
+                file=sys.stderr,
+            )
+            return 1
+        print("backup helper: serve ping/list/shutdown verified")
         return 0
     finally:
         if snapshots.exists():
@@ -138,6 +216,11 @@ fi
         if passwd.exists():
             try:
                 passwd.unlink()
+            except OSError:
+                pass
+        if client.exists():
+            try:
+                client.unlink()
             except OSError:
                 pass
         if base.exists():

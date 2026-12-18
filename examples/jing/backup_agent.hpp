@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -20,7 +21,26 @@ struct BackupAgentConfig {
     std::string helper_path;
     std::string helper_error;
     std::string pkexec_path;
+    bool helper_service = false;
 };
+
+struct HelperProcessResult {
+    int exit_code = -1;
+    std::string output;
+};
+
+/*
+ * Run one whitelisted helper operation. With helper_service enabled the
+ * call first uses the root helper daemon (if reachable), starting it via
+ * Polkit/systemd-run once; otherwise it falls back to per-call pkexec.
+ * A daemon authorization lasts kBackupHelperAuthCacheSeconds.
+ */
+[[nodiscard]] std::expected<HelperProcessResult, std::string>
+run_backup_helper(const BackupAgentConfig &config,
+                  const std::vector<std::string> &arguments);
+
+[[nodiscard]] std::expected<void, std::string>
+shutdown_backup_helper();
 
 struct JobObserver {
     std::function<void(std::string_view stage, int percent)> progress;

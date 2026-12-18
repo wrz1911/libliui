@@ -1,23 +1,35 @@
 #include "backup.hpp"
+#include "backup_helper_protocol.hpp"
 #include "storage_capabilities.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cstddef>
 #include <fcntl.h>
 #include <filesystem>
 #include <iostream>
 #include <limits>
+#include <optional>
+#include <poll.h>
 #include <pwd.h>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -379,6 +391,383 @@ std::vector<std::string> prune_snapshots(
     return failures;
 }
 
+constexpr std::size_t kHelperRequestLimit = 64u * 1024u;
+constexpr std::size_t kHelperOutputLimit = 4u * 1024u * 1024u;
+
+bool allowed_helper_operation(std::string_view operation) {
+    return operation == "ensure-subvolume" ||
+           operation == "snapshot" ||
+           operation == "snapshot-prune" ||
+           operation == "prune" ||
+           operation == "delete" ||
+           operation == "list";
+}
+
+std::string self_executable(const char *argv0) {
+    char buffer[4096];
+    const ssize_t length =
+        ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+    if (length > 0) {
+        buffer[length] = '\0';
+        return buffer;
+    }
+    return argv0 != nullptr ? argv0 : "";
+}
+
+std::string uid_text(uid_t uid) {
+    return std::to_string(
+        static_cast<unsigned long long>(uid));
+}
+
+bool send_all(int fd, std::string_view data) {
+    while (!data.empty()) {
+        const ssize_t sent =
+            ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
+        if (sent < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (sent == 0) {
+            return false;
+        }
+        data.remove_prefix(static_cast<std::size_t>(sent));
+    }
+    return true;
+}
+
+void send_helper_json(int fd, const nlohmann::json &value) {
+    std::string line = value.dump(
+        -1, ' ', false, nlohmann::json::error_handler_t::replace);
+    line.push_back('\n');
+    (void)send_all(fd, line);
+}
+
+std::optional<std::string> read_helper_request(int fd) {
+    std::string data;
+    for (;;) {
+        if (data.find('\n') != std::string::npos) {
+            break;
+        }
+        pollfd descriptor{fd, POLLIN, 0};
+        const int ready = ::poll(&descriptor, 1, 5000);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return std::nullopt;
+        }
+        if (ready == 0) {
+            return std::nullopt;
+        }
+        char buffer[4096];
+        const ssize_t count =
+            ::read(fd, buffer, sizeof(buffer));
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return std::nullopt;
+        }
+        if (count == 0) {
+            break;
+        }
+        data.append(buffer, static_cast<std::size_t>(count));
+        if (data.size() > kHelperRequestLimit) {
+            return std::nullopt;
+        }
+    }
+    const auto newline = data.find('\n');
+    if (newline != std::string::npos) {
+        data.resize(newline);
+    }
+    return data;
+}
+
+std::expected<std::pair<int, std::string>, std::string>
+run_helper_child(const std::string &self, uid_t allowed_uid,
+                 const std::vector<std::string> &arguments) {
+    if (arguments.empty() ||
+        !allowed_helper_operation(arguments.front())) {
+        return std::unexpected("不允许的 helper 操作");
+    }
+    int pipe_fds[2];
+    if (::pipe2(pipe_fds, O_CLOEXEC) != 0) {
+        return std::unexpected(
+            std::string("不能创建 helper 管道: ") +
+            std::strerror(errno));
+    }
+    std::vector<char *> argv;
+    argv.reserve(arguments.size() + 2);
+    argv.push_back(const_cast<char *>(self.c_str()));
+    for (const std::string &argument : arguments) {
+        argv.push_back(const_cast<char *>(argument.c_str()));
+    }
+    argv.push_back(nullptr);
+    const std::string pkexec_uid = uid_text(allowed_uid);
+    const pid_t child = ::fork();
+    if (child < 0) {
+        const int error = errno;
+        ::close(pipe_fds[0]);
+        ::close(pipe_fds[1]);
+        return std::unexpected(
+            std::string("不能启动 helper 子进程: ") +
+            std::strerror(error));
+    }
+    if (child == 0) {
+        (void)::close(pipe_fds[0]);
+        if (::dup2(pipe_fds[1], STDOUT_FILENO) < 0 ||
+            ::dup2(pipe_fds[1], STDERR_FILENO) < 0) {
+            _exit(127);
+        }
+        (void)::close(pipe_fds[1]);
+        (void)::setenv("PKEXEC_UID", pkexec_uid.c_str(), 1);
+        ::execv(self.c_str(), argv.data());
+        _exit(127);
+    }
+    (void)::close(pipe_fds[1]);
+    std::string output;
+    bool read_ok = true;
+    for (;;) {
+        char buffer[4096];
+        const ssize_t count =
+            ::read(pipe_fds[0], buffer, sizeof(buffer));
+        if (count > 0) {
+            if (output.size() < kHelperOutputLimit) {
+                const std::size_t room =
+                    kHelperOutputLimit - output.size();
+                output.append(
+                    buffer,
+                    std::min<std::size_t>(
+                        static_cast<std::size_t>(count), room));
+            }
+            continue;
+        }
+        if (count == 0) {
+            break;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        read_ok = false;
+        break;
+    }
+    (void)::close(pipe_fds[0]);
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) {
+            return std::unexpected(
+                std::string("等待 helper 子进程失败: ") +
+                std::strerror(errno));
+        }
+    }
+    if (!read_ok) {
+        return std::unexpected("读取 helper 子进程输出失败");
+    }
+    int exit_code = 127;
+    if (WIFEXITED(status)) {
+        exit_code = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        exit_code = 128 + WTERMSIG(status);
+    }
+    return std::pair{exit_code, std::move(output)};
+}
+
+int serve_helper(const std::string &self, uid_t allowed_uid,
+                 int ttl_seconds) {
+    if (::geteuid() != 0) {
+        std::fprintf(stderr,
+                     "jing-backup-helper: serve 需要 root\n");
+        return 1;
+    }
+    if (const char *launcher_uid = std::getenv("PKEXEC_UID");
+        launcher_uid != nullptr && *launcher_uid != '\0') {
+        unsigned long value = 0;
+        const std::string_view text(launcher_uid);
+        const auto [end, parse_error] = std::from_chars(
+            text.data(), text.data() + text.size(), value);
+        if (parse_error != std::errc() ||
+            end != text.data() + text.size() ||
+            value != static_cast<unsigned long>(allowed_uid)) {
+            std::fprintf(stderr,
+                         "jing-backup-helper: 授权用户不匹配\n");
+            return 1;
+        }
+    }
+    if (::getpwuid(allowed_uid) == nullptr) {
+        std::fprintf(stderr,
+                     "jing-backup-helper: 用户不存在\n");
+        return 1;
+    }
+    const std::string socket_name =
+        jing::backup_helper_socket_name(allowed_uid);
+    const int listen_fd =
+        ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (listen_fd < 0) {
+        std::fprintf(stderr,
+                     "jing-backup-helper: 不能创建 socket: %s\n",
+                     std::strerror(errno));
+        return 1;
+    }
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    address.sun_path[0] = '\0';
+    if (socket_name.size() + 1 >= sizeof(address.sun_path)) {
+        std::fprintf(stderr, "jing-backup-helper: socket 名过长\n");
+        ::close(listen_fd);
+        return 1;
+    }
+    std::memcpy(address.sun_path + 1, socket_name.data(),
+                socket_name.size());
+    const socklen_t address_length = static_cast<socklen_t>(
+        offsetof(sockaddr_un, sun_path) + 1 + socket_name.size());
+    if (::bind(listen_fd,
+               reinterpret_cast<const sockaddr *>(&address),
+               address_length) != 0) {
+        std::fprintf(stderr,
+                     "jing-backup-helper: 不能绑定 socket: %s\n",
+                     std::strerror(errno));
+        ::close(listen_fd);
+        return 1;
+    }
+    if (::listen(listen_fd, 8) != 0) {
+        std::fprintf(stderr,
+                     "jing-backup-helper: listen 失败: %s\n",
+                     std::strerror(errno));
+        ::close(listen_fd);
+        return 1;
+    }
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::seconds(std::max(1, ttl_seconds));
+    bool shutdown = false;
+    while (!shutdown &&
+           std::chrono::steady_clock::now() < deadline) {
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now());
+        const int wait_ms = static_cast<int>(
+            std::clamp<std::int64_t>(remaining.count(), 1, 1000));
+        pollfd descriptor{listen_fd, POLLIN, 0};
+        const int ready = ::poll(&descriptor, 1, wait_ms);
+        if (ready <= 0) {
+            continue;
+        }
+        const int client =
+            ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
+        if (client < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        ucred credentials{};
+        socklen_t credentials_length = sizeof(credentials);
+        if (::getsockopt(client, SOL_SOCKET, SO_PEERCRED,
+                         &credentials,
+                         &credentials_length) != 0 ||
+            credentials.uid != allowed_uid) {
+            send_helper_json(
+                client,
+                nlohmann::json{{"ok", false},
+                               {"exit_code", -1},
+                               {"error", "调用者 UID 不允许"}});
+            ::close(client);
+            continue;
+        }
+        const auto request_text = read_helper_request(client);
+        if (!request_text) {
+            send_helper_json(
+                client,
+                nlohmann::json{{"ok", false},
+                               {"exit_code", -1},
+                               {"error", "无效的 helper 请求"}});
+            ::close(client);
+            continue;
+        }
+        nlohmann::json request;
+        try {
+            request = nlohmann::json::parse(*request_text);
+        } catch (const std::exception &error) {
+            send_helper_json(
+                client,
+                nlohmann::json{{"ok", false},
+                               {"exit_code", -1},
+                               {"error", error.what()}});
+            ::close(client);
+            continue;
+        }
+        if (!request.is_object()) {
+            send_helper_json(
+                client,
+                nlohmann::json{{"ok", false},
+                               {"exit_code", -1},
+                               {"error", "请求必须是 JSON object"}});
+            ::close(client);
+            continue;
+        }
+        if (request.value("shutdown", false)) {
+            send_helper_json(
+                client, nlohmann::json{{"ok", true}});
+            shutdown = true;
+            ::close(client);
+            break;
+        }
+        if (request.value("ping", false)) {
+            send_helper_json(
+                client,
+                nlohmann::json{{"ok", true}, {"pong", true}});
+            ::close(client);
+            continue;
+        }
+        std::vector<std::string> arguments;
+        if (request.contains("args") &&
+            request["args"].is_array()) {
+            for (const auto &item : request["args"]) {
+                if (!item.is_string()) {
+                    arguments.clear();
+                    break;
+                }
+                arguments.push_back(item.get<std::string>());
+            }
+        }
+        if (arguments.empty()) {
+            send_helper_json(
+                client,
+                nlohmann::json{{"ok", false},
+                               {"exit_code", -1},
+                               {"error", "请求缺少 args"}});
+            ::close(client);
+            continue;
+        }
+        auto result =
+            run_helper_child(self, allowed_uid, arguments);
+        if (!result) {
+            send_helper_json(
+                client,
+                nlohmann::json{{"ok", false},
+                               {"exit_code", -1},
+                               {"error", result.error()}});
+        } else {
+            const bool ok = result->first == 0;
+            send_helper_json(
+                client,
+                nlohmann::json{
+                    {"ok", ok},
+                    {"exit_code", result->first},
+                    {"output", result->second},
+                    {"error",
+                     ok ? std::string{}
+                        : std::string("helper 子进程失败")},
+                });
+        }
+        ::close(client);
+    }
+    ::close(listen_fd);
+    return 0;
+}
+
 void print_usage(const char *program) {
     std::printf(
         "usage: %s <operation> [arguments]\n"
@@ -388,7 +777,8 @@ void print_usage(const char *program) {
         "<delete-name>...\n"
         "  prune <snapshot-root> <delete-name>...\n"
         "  delete <snapshot-root> <snapshot-name>\n"
-        "  list <snapshot-root>\n",
+        "  list <snapshot-root>\n"
+        "  serve <uid> [ttl-seconds]\n",
         program);
 }
 
@@ -404,6 +794,46 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         print_usage(argv[0]);
         return 2;
+    }
+    if (std::string_view(argv[1]) == "serve") {
+        if (argc != 3 && argc != 4) {
+            print_usage(argv[0]);
+            return 2;
+        }
+        unsigned long uid_value = 0;
+        const std::string_view uid_arg(argv[2]);
+        const auto [uid_end, uid_error] = std::from_chars(
+            uid_arg.data(), uid_arg.data() + uid_arg.size(),
+            uid_value);
+        if (uid_error != std::errc() ||
+            uid_end != uid_arg.data() + uid_arg.size() ||
+            uid_value >
+                static_cast<unsigned long>(
+                    std::numeric_limits<uid_t>::max())) {
+            std::fprintf(stderr,
+                         "jing-backup-helper: uid 无效\n");
+            return 2;
+        }
+        long long ttl_value =
+            jing::kBackupHelperAuthCacheSeconds;
+        if (argc == 4) {
+            const std::string_view ttl_arg(argv[3]);
+            const auto [ttl_end, ttl_error] = std::from_chars(
+                ttl_arg.data(), ttl_arg.data() + ttl_arg.size(),
+                ttl_value);
+            if (ttl_error != std::errc() ||
+                ttl_end != ttl_arg.data() + ttl_arg.size() ||
+                ttl_value < 1 || ttl_value > 86400) {
+                std::fprintf(
+                    stderr,
+                    "jing-backup-helper: ttl-seconds 必须在 1..86400\n");
+                return 2;
+            }
+        }
+        return serve_helper(
+            self_executable(argv[0]),
+            static_cast<uid_t>(uid_value),
+            static_cast<int>(ttl_value));
     }
     auto identity = current_identity();
     if (!identity) {

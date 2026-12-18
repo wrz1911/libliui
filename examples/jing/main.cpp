@@ -451,6 +451,12 @@ Rect git_backup_run_rect() {
                 34.0f};
 }
 
+Rect git_helper_cache_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 230.0f, panel.y + 308.0f, 190.0f,
+                34.0f};
+}
+
 Rect btrfs_init_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 24.0f, panel.y + 202.0f, 180.0f,
@@ -1304,6 +1310,9 @@ jing::BackupAgentConfig make_backup_agent_config(
         config.helper_error = helper.error();
     }
     config.pkexec_path = pkexec_program();
+    config.helper_service =
+        store.app_setting("btrfs_helper_authorization_cache")
+            .value_or("0") == "1";
     return config;
 }
 
@@ -3967,6 +3976,38 @@ public:
         request_frame();
     }
 
+    bool helper_auth_cache_enabled() const {
+        return session_store &&
+               session_store
+                       ->app_setting(
+                           "btrfs_helper_authorization_cache")
+                       .value_or("0") == "1";
+    }
+
+    void toggle_helper_auth_cache() {
+        if (!session_store) {
+            return;
+        }
+        const bool enabled = !helper_auth_cache_enabled();
+        (void)session_store->set_app_setting(
+            "btrfs_helper_authorization_cache",
+            enabled ? "1" : "0");
+        if (!enabled) {
+            if (auto stopped = jing::shutdown_backup_helper();
+                !stopped) {
+                helper_auth_note_ =
+                    "缓存已关闭；服务关闭提示: " + stopped.error();
+            } else {
+                helper_auth_note_ = "备份授权缓存已关闭";
+            }
+        } else {
+            helper_auth_note_ =
+                "缓存已开启：下一次 btrfs 操作会请求一次授权，"
+                "之后 30 分钟内免重复授权";
+        }
+        request_frame();
+    }
+
     std::string backup_source_path() const {
         if (session_store) {
             if (const auto saved =
@@ -4362,6 +4403,8 @@ public:
             request_frame();
             return;
         }
+        const auto helper_config =
+            make_backup_agent_config(*session_store, source);
         const bool retention =
             snapshot_retention_enabled();
         const bool can_prune =
@@ -4397,7 +4440,7 @@ public:
                 }
             }
         }
-        std::vector<std::string> arguments = {pkexec, *helper};
+        std::vector<std::string> arguments;
         std::vector<std::string> prune_names;
         switch (operation) {
             case SnapshotOperation::initialize_subvolume:
@@ -4447,12 +4490,15 @@ public:
             snapshot_result_.reset();
         }
         snapshot_note_ = "等待 Polkit 授权…";
+        if (helper_config.helper_service) {
+            snapshot_note_ = "正在执行 btrfs 快照操作…";
+        }
         request_frame();
         const std::uint64_t turn_anchor_seq =
             session_store->newest_entry_id();
         const std::uint64_t turn_start_seq = turn_start_seq_;
         snapshot_thread_ = std::jthread(
-            [this, operation, arguments, source,
+            [this, operation, arguments, source, helper_config,
              snapshot_name, turn_anchor_seq, turn_start_seq,
              automatic, prune_names](std::stop_token) {
                 SnapshotOutcome outcome;
@@ -4465,7 +4511,8 @@ public:
                     automatic ? "auto" : "manual";
                 try {
                     const auto result =
-                        jing::run_process(arguments);
+                        jing::run_backup_helper(helper_config,
+                                                arguments);
                     if (!result) {
                         outcome.message = result.error();
                     } else {
@@ -4753,6 +4800,7 @@ public:
             return;
         }
         std::vector<std::string> pre_restore_helper;
+        jing::BackupAgentConfig pre_restore_config;
         if (backup.kind == "btrfs") {
             if (!jing::is_btrfs_subvolume_root(destination)) {
                 recovery_note_ =
@@ -4772,8 +4820,10 @@ public:
                 request_frame();
                 return;
             }
+            pre_restore_config = make_backup_agent_config(
+                *session_store, destination);
             pre_restore_helper = {
-                pkexec, *helper, "snapshot", destination,
+                "snapshot", destination,
                 snapshot_root_path().string(), "pre-restore"};
         } else if (backup.kind != "git") {
             recovery_note_ = "不支持的备份类型";
@@ -4821,7 +4871,7 @@ public:
         request_frame();
         recovery_thread_ = std::jthread(
             [this, backup, destination, paths, all,
-             pre_restore_helper, call_id,
+             pre_restore_helper, pre_restore_config, call_id,
              pre_restore_message](std::stop_token) {
                 RecoveryOutcome outcome;
                 outcome.task = RecoveryTask::restore;
@@ -4855,7 +4905,9 @@ public:
                     }
                 } else if (backup.kind == "btrfs") {
                     const auto pre =
-                        jing::run_process(pre_restore_helper);
+                        jing::run_backup_helper(
+                            pre_restore_config,
+                            pre_restore_helper);
                     if (!pre) {
                         outcome.message = pre.error();
                     } else if (pre->exit_code != 0) {
@@ -5614,6 +5666,22 @@ public:
                 }
                 (void)libliui::ui::draw_button(
                     canvas, git_backup_run_rect(), run);
+                const auto helper = resolve_backup_helper();
+                libliui::ui::ButtonDesc helper_cache;
+                helper_cache.label =
+                    std::string("备份授权缓存：") +
+                    (helper_auth_cache_enabled() ? "开" : "关");
+                helper_cache.kind =
+                    libliui::ui::ButtonKind::secondary;
+                helper_cache.height = 34.0f;
+                if (!helper || snapshot_busy_.load() ||
+                    busy_) {
+                    helper_cache.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, git_helper_cache_rect(),
+                    helper_cache);
                 std::string backup_note = backup_note_;
                 if (backup_note.empty() && session_store) {
                     const auto latest =
@@ -5635,6 +5703,17 @@ public:
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 362.0f,
                     truncate_text(backup_note, 78),
+                    TextRole::caption, ThemeColor::text_dim);
+                std::string helper_note = helper_auth_note_;
+                if (helper_note.empty()) {
+                    helper_note =
+                        helper_auth_cache_enabled()
+                            ? "授权缓存开启：下次 btrfs 授权后 30 分钟内免重复授权。"
+                            : "未开启授权缓存：btrfs 操作每次经 Polkit 授权。";
+                }
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 402.0f,
+                    truncate_text(helper_note, 78),
                     TextRole::caption, ThemeColor::text_dim);
                 break;
             }
@@ -5712,7 +5791,9 @@ public:
                     note = helper.error();
                 }
                 if (note.empty()) {
-                    note = "手动快照经 Polkit 授权；快照为只读。";
+                    note = helper_auth_cache_enabled()
+                               ? "快照经授权缓存或 Polkit 授权；快照为只读。"
+                               : "手动快照经 Polkit 授权；快照为只读。";
                 }
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 246.0f,
@@ -6560,6 +6641,12 @@ public:
                                         event.y) &&
                                !busy_ && !git_backup_busy_.load()) {
                         start_git_backup();
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::backup &&
+                               contains(git_helper_cache_rect(),
+                                        event.x, event.y) &&
+                               !busy_ && !snapshot_busy_.load()) {
+                        toggle_helper_auth_cache();
                     } else if (!switched_tab &&
                                settings_tab_ ==
                                    SettingsTab::snapshots &&
@@ -9823,6 +9910,7 @@ private:
     std::mutex git_backup_mutex_;
     std::optional<GitBackupOutcome> git_backup_result_;
     std::string backup_note_;
+    std::string helper_auth_note_;
     std::jthread snapshot_thread_;
     std::atomic_bool snapshot_busy_{false};
     std::mutex snapshot_mutex_;

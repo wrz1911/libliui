@@ -112,11 +112,16 @@
     `${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper`（当前
     `/usr/local/libexec/`，`JING_BACKUP_HELPER` 可覆盖）；应用只调用
     root 拥有且 group/other 不可写的 helper，经 `pkexec` 走 Polkit/PAM。
-    helper 白名单 `ensure-subvolume/snapshot/delete/list`，校验 PKEXEC_UID、
-    家目录、源子卷、root 所有 0755 快照目录和 `jing-` 名称；快照目录是
-    状态目录下 `snapshots/`。`jing.backup_helper` 在用户命名空间验证
-    初始化/快照/列表（跳过无 userns 或非 btrfs 环境）；真实删除需
-    root/Polkit，未在自动测试中覆盖。
+    helper 白名单 `ensure-subvolume/snapshot/snapshot-prune/prune/delete/list`，
+    校验 PKEXEC_UID、家目录、源子卷、root 所有 0755 快照目录和 `jing-`
+    名称；快照目录是状态目录下 `snapshots/`。`jing.backup_helper` 在用户
+    命名空间验证初始化/快照/列表（跳过无 userns 或非 btrfs 环境）；真实
+    删除需 root/Polkit，未在自动测试中覆盖。备份页签有
+    `btrfs_helper_authorization_cache` 开关：开启后首次 helper 操作通过
+    `pkexec systemd-run` 起 1800 秒 TTL 的 root `helper serve`，uid 专属
+    抽象 socket + SO_PEERCRED，仅同 uid；每请求 fork/exec helper 白名单并
+    设 PKEXEC_UID；关闭/到期即退出，不改 Polkit 规则；缓存开启时服务启动
+    失败直接报错。`serve` 的 ping/list/shutdown 已在用户命名空间测试。
   - 设置面板“恢复”页签：从 `backups` 中过滤目标仍存在的 Git/btrfs 备份，
     先只读比较（Git `diff --name-only`；btrfs `rsync -anc -i`），可勾选
     差异文件后“恢复选中/恢复全部”。Agent 无恢复命令，只能用户界面触发。

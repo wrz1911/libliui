@@ -13,6 +13,11 @@
 > 设计目标；下列脱敏/guard/沙箱风险只记录现状，不作为持续加固项。
 > 详见 `JING.md` §6.1 与 `DECISIONS.md` B-436。
 
+> 后续范围（2026-12-18，B-440）：btrfs 操作级 checkpoint 不单独实现，
+> 统一用 Git checkpoint + btrfs 自动快照；继续做 helper 授权缓存、Git/状态
+> 保留、数据容量/冷归档降级和远端 journal 归因研究；定时验证、异地/加密、
+> 在线状态恢复和语义回忆不做或暂缓。helper 授权缓存已按 B-439 落地。
+
 ## 0. 当前结论
 
 主线闭环已经存在，并且经过了真实景聊天 AI 的独立验证：
@@ -64,16 +69,16 @@
 |---|---|
 | 新版 root helper 安装 | 本机安装的 helper 可能仍是旧版本；`snapshot-prune`/`prune` 自动清理需要重新安装后才生效 |
 | 真实 root/Polkit 删除 | 真实 root 删除和 PAM 认证没有自动化测试；用户命名空间只能验证创建/列表，删除受权限限制 |
-| btrfs 操作级 checkpoint | 操作级恢复目前只有 Git checkpoint；btrfs 后端未实现 |
-| 常驻 root helper 服务 | 自动 btrfs 仍经 `pkexec`；批量 prune 和最小间隔只是受控削减，不是常驻授权 |
+| btrfs 操作级 checkpoint | 不采纳：B-440 决定统一用 Git checkpoint + btrfs 自动快照 |
+| 常驻 root helper 服务 | B-439 已实现 1800 秒 TTL 授权缓存 helper（默认关）；没有永久 systemd unit |
 | Git 历史自动保留 | Git 备份仍只靠 maintenance/无变化不提交，不做历史裁剪；长期会随工作区变更增长 |
 | 状态备份自动保留 | 状态备份只有 blobs 硬链接去重，没有 state backup 数量/时间桶清理 |
-| 定时验证/演练 | `backup_verify`/`backup_drill` 仍需 Agent/用户触发，没有周期调度与告警 |
-| 异地/加密 | 无 btrfs send 异地、无加密状态/Git 备份；本地快照不替代异地备份 |
+| 定时验证/演练 | 不做（B-440）：`backup_verify`/`backup_drill` 仍由 Agent/用户触发 |
+| 异地/加密 | 暂缓/不做（B-440）：无 btrfs send 异地、无加密状态/Git 备份 |
 | 冷归档/容量配额 | sessions/events/operations/blobs 没有冷归档、大小阈值或自动降级 |
 | 远端 journal 关联 | 远端 unixd 的 boot_id/PID 不一定是目标主机值；operation 目前没有 host/remote 字段，journal 关联可能误归因 |
-| 在线恢复状态 | 状态备份只能停景后离线恢复（这是当前安全边界，不应当假装在线） |
-| 语义回忆 | 没有摘要/向量/图索引；向量检索按此前决定继续暂缓 |
+| 在线恢复状态 | 保留离线恢复（B-440），不做在线替换 |
+| 语义回忆 | 暂缓（B-440）：摘要/向量/图索引不做 |
 
 ## 3. 需要加固
 

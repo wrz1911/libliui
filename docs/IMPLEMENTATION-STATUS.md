@@ -488,6 +488,12 @@
   guard 阻断 shell/写路径触碰备份库/快照根/状态备份及 helper delete/
   prune；快照删除写 deleted_at；operations command/args 常见秘密脱敏；
   `jing.retention` 验收策略；
+- 备份授权缓存：备份页签 `btrfs_helper_authorization_cache` 开关；helper
+  新增 `serve`，通过 `pkexec systemd-run` 启动 1800 秒 TTL 的临时 root
+  服务，uid 专属抽象 socket + SO_PEERCRED，请求经白名单 helper 子进程
+  执行；缓存关闭/TTL 到期退出，不改 Polkit 规则；`jing.backup_helper`
+  验证用户命名空间下的 ping/list/shutdown；真实 systemd-run/Polkit
+  启动仍需本机重新安装 helper 后验证；
 - 异步 job：jobs 表 + 默认 3 worker 与 git/btrfs/state 资源锁；
   backup_run/recovery_apply/backup_verify/backup_drill 返回 job_id，
   job_poll 查询阶段进度，job_cancel 取消排队或安全阶段停止；自动备份以

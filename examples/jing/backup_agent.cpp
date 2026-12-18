@@ -1,6 +1,7 @@
 #include "backup_agent.hpp"
 
 #include "backup.hpp"
+#include "backup_helper_protocol.hpp"
 #include "recovery.hpp"
 #include "session_store.hpp"
 #include "state_backup.hpp"
@@ -16,14 +17,19 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <optional>
+#include <poll.h>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 namespace jing {
@@ -492,12 +498,9 @@ helper_snapshot(const BackupAgentConfig &config,
                 ? "root 快照 helper 未配置"
                 : config.helper_error);
     }
-    if (config.pkexec_path.empty()) {
-        return std::unexpected("未找到 pkexec");
-    }
-    const auto result = run_process(
-        {config.pkexec_path, config.helper_path, "snapshot",
-         source, config.snapshot_root.string(),
+    auto result = run_backup_helper(
+        config,
+        {"snapshot", source, config.snapshot_root.string(),
          std::string(label)});
     if (!result) {
         return std::unexpected(result.error());
@@ -536,6 +539,274 @@ std::string source_root(const SessionStore &store,
 }
 
 } // namespace
+
+namespace {
+
+int helper_service_connect(uid_t uid) {
+    const std::string name = backup_helper_socket_name(uid);
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    address.sun_path[0] = '\0';
+    if (name.size() + 1 >= sizeof(address.sun_path)) {
+        ::close(fd);
+        return -1;
+    }
+    std::memcpy(address.sun_path + 1, name.data(), name.size());
+    const socklen_t length = static_cast<socklen_t>(
+        offsetof(sockaddr_un, sun_path) + 1 + name.size());
+    if (::connect(fd,
+                  reinterpret_cast<const sockaddr *>(&address),
+                  length) != 0) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+bool helper_socket_send(int fd, std::string_view data) {
+    while (!data.empty()) {
+        const ssize_t sent =
+            ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
+        if (sent < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (sent == 0) {
+            return false;
+        }
+        data.remove_prefix(static_cast<std::size_t>(sent));
+    }
+    return true;
+}
+
+std::expected<std::optional<nlohmann::json>, std::string>
+helper_service_request(uid_t uid, const nlohmann::json &request) {
+    const int fd = helper_service_connect(uid);
+    if (fd < 0) {
+        return std::optional<nlohmann::json>{};
+    }
+    std::string line = request.dump(
+        -1, ' ', false, nlohmann::json::error_handler_t::replace);
+    line.push_back('\n');
+    if (!helper_socket_send(fd, line)) {
+        ::close(fd);
+        return std::unexpected("向备份授权服务发送请求失败");
+    }
+    std::string data;
+    for (;;) {
+        pollfd descriptor{fd, POLLIN, 0};
+        const int ready = ::poll(&descriptor, 1, 300000);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            ::close(fd);
+            return std::unexpected("等待备份授权服务响应失败");
+        }
+        if (ready == 0) {
+            ::close(fd);
+            return std::unexpected("等待备份授权服务响应超时");
+        }
+        char buffer[4096];
+        const ssize_t count =
+            ::recv(fd, buffer, sizeof(buffer), 0);
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            ::close(fd);
+            return std::unexpected("读取备份授权服务响应失败");
+        }
+        if (count == 0) {
+            break;
+        }
+        data.append(buffer, static_cast<std::size_t>(count));
+        if (data.size() > 4u * 1024u * 1024u ||
+            data.find('\n') != std::string::npos) {
+            break;
+        }
+    }
+    ::close(fd);
+    const auto newline = data.find('\n');
+    if (newline != std::string::npos) {
+        data.resize(newline);
+    }
+    if (data.empty()) {
+        return std::unexpected("备份授权服务没有返回内容");
+    }
+    try {
+        nlohmann::json response = nlohmann::json::parse(data);
+        if (!response.is_object()) {
+            return std::unexpected("备份授权服务返回了无效 JSON");
+        }
+        return std::optional<nlohmann::json>{std::move(response)};
+    } catch (const std::exception &error) {
+        return std::unexpected(
+            std::string("不能解析备份授权服务响应: ") +
+            error.what());
+    }
+}
+
+std::expected<HelperProcessResult, std::string>
+helper_process_result(const nlohmann::json &response) {
+    if (!response.is_object()) {
+        return std::unexpected("备份授权服务返回了无效响应");
+    }
+    const int exit_code =
+        response.value("exit_code", -1);
+    if (exit_code < 0) {
+        return std::unexpected(
+            response.value("error",
+                           std::string("备份授权服务执行失败")));
+    }
+    HelperProcessResult result;
+    result.exit_code = exit_code;
+    result.output = response.value("output", std::string{});
+    return result;
+}
+
+std::expected<HelperProcessResult, std::string>
+run_direct_backup_helper(const BackupAgentConfig &config,
+                         const std::vector<std::string> &arguments) {
+    if (config.helper_path.empty()) {
+        return std::unexpected(
+            config.helper_error.empty()
+                ? "root 快照 helper 未配置"
+                : config.helper_error);
+    }
+    if (config.pkexec_path.empty()) {
+        return std::unexpected("未找到 pkexec");
+    }
+    std::vector<std::string> command{
+        config.pkexec_path, config.helper_path};
+    command.insert(command.end(), arguments.begin(), arguments.end());
+    auto result = run_process(command);
+    if (!result) {
+        return std::unexpected(result.error());
+    }
+    return HelperProcessResult{result->exit_code, result->output};
+}
+
+std::expected<void, std::string>
+start_helper_service(const BackupAgentConfig &config, uid_t uid) {
+    if (config.helper_path.empty()) {
+        return std::unexpected(
+            config.helper_error.empty()
+                ? "root 快照 helper 未配置"
+                : config.helper_error);
+    }
+    if (config.pkexec_path.empty()) {
+        return std::unexpected("未找到 pkexec");
+    }
+    std::error_code error;
+    const std::string systemd_run = "/usr/bin/systemd-run";
+    if (!std::filesystem::is_regular_file(systemd_run, error) ||
+        error) {
+        return std::unexpected(
+            "未找到 systemd-run，不能启动备份授权缓存");
+    }
+    const std::string ttl =
+        std::to_string(kBackupHelperAuthCacheSeconds);
+    const std::string uid_text =
+        std::to_string(static_cast<unsigned long long>(uid));
+    const std::string unit =
+        "libliui-jing-backup-" + uid_text + "-" +
+        std::to_string(static_cast<long long>(::getpid())) + "-" +
+        std::to_string(now_ms());
+    auto started = run_process(
+        {config.pkexec_path, systemd_run, "--quiet", "--collect",
+         "--unit=" + unit,
+         "--property=RuntimeMaxSec=" + ttl, "--",
+         config.helper_path, "serve", uid_text, ttl});
+    if (!started) {
+        return std::unexpected(started.error());
+    }
+    if (started->exit_code != 0) {
+        const std::string output = trim_copy(started->output);
+        return std::unexpected(
+            output.empty()
+                ? "备份授权缓存服务启动失败"
+                : output);
+    }
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        auto ping = helper_service_request(
+            uid, nlohmann::json{{"ping", true}});
+        if (ping && ping->has_value() &&
+            (*ping)->value("ok", false)) {
+            return {};
+        }
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(50));
+    }
+    return std::unexpected(
+        "备份授权缓存服务未就绪；可能授权已取消");
+}
+
+} // namespace
+
+std::expected<HelperProcessResult, std::string>
+run_backup_helper(const BackupAgentConfig &config,
+                  const std::vector<std::string> &arguments) {
+    if (!config.helper_service) {
+        return run_direct_backup_helper(config, arguments);
+    }
+    const uid_t uid = ::getuid();
+    const nlohmann::json request{{"args", arguments}};
+    static std::mutex start_mutex;
+    auto response = helper_service_request(uid, request);
+    if (!response) {
+        return std::unexpected(response.error());
+    }
+    if (response->has_value()) {
+        return helper_process_result(**response);
+    }
+    {
+        std::lock_guard lock(start_mutex);
+        response = helper_service_request(uid, request);
+        if (!response) {
+            return std::unexpected(response.error());
+        }
+        if (!response->has_value()) {
+            auto started = start_helper_service(config, uid);
+            if (!started) {
+                return std::unexpected(started.error());
+            }
+            response = helper_service_request(uid, request);
+            if (!response) {
+                return std::unexpected(response.error());
+            }
+        }
+    }
+    if (!response || !response->has_value()) {
+        return std::unexpected(
+            "备份授权缓存服务不可用");
+    }
+    return helper_process_result(**response);
+}
+
+std::expected<void, std::string> shutdown_backup_helper() {
+    const uid_t uid = ::getuid();
+    auto response = helper_service_request(
+        uid, nlohmann::json{{"shutdown", true}});
+    if (!response) {
+        return std::unexpected(response.error());
+    }
+    if (!response->has_value()) {
+        return {};
+    }
+    if (!(*response)->value("ok", false)) {
+        return std::unexpected(
+            (*response)->value("error",
+                               std::string("备份授权缓存服务关闭失败")));
+    }
+    return {};
+}
 
 std::string backup_status_json(const SessionStore &store,
                                const BackupAgentConfig &config,
