@@ -90,6 +90,91 @@ int main() {
          std::to_string(static_cast<long long>(::getpid())));
     std::error_code error;
     {
+        const std::filesystem::path turn_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-turn-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(turn_root, error);
+        auto opened =
+            jing::SessionStore::open(turn_root.string());
+        check(opened.has_value(), "open turn ownership test store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(),
+                  "create turn ownership test session");
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "第一轮"),
+                  "append first turn user message");
+            check(store.append(jing::Entry::Channel::system,
+                               jing::Entry::Kind::tool, "shell",
+                               "{}"),
+                  "append first turn tool event");
+            const std::uint64_t first_op_seq =
+                store.newest_entry_id();
+            check(store.begin_operation(
+                      "call-turn-1", "shell", "echo 1", "{}",
+                      "/tmp", "/tmp", first_op_seq) &&
+                      store.finish_operation(
+                          "call-turn-1", first_op_seq),
+                  "create first turn operation");
+            check(store.append(jing::Entry::Channel::system,
+                               jing::Entry::Kind::tool, "shell",
+                               "{}"),
+                  "append second first turn tool event");
+            const std::uint64_t second_op_seq =
+                store.newest_entry_id();
+            check(store.begin_operation(
+                      "call-turn-2", "shell", "echo 2", "{}",
+                      "/tmp", "/tmp", second_op_seq) &&
+                      store.finish_operation(
+                          "call-turn-2", second_op_seq),
+                  "create second first turn operation");
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景",
+                               "第一轮回答"),
+                  "append first turn assistant message");
+            const std::uint64_t first_anchor =
+                store.newest_entry_id();
+            const auto first_turn =
+                store.operations_in_current_turn(
+                    store.current_id(), first_anchor);
+            check(first_turn.size() == 2 &&
+                      first_turn[0].call_id == "call-turn-1" &&
+                      first_turn[1].call_id == "call-turn-2",
+                  "turn helper returns all operations in a turn");
+
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你",
+                               "第二轮"),
+                  "append second turn user message");
+            check(store.append(jing::Entry::Channel::system,
+                               jing::Entry::Kind::tool, "shell",
+                               "{}"),
+                  "append second turn tool event");
+            const std::uint64_t third_op_seq =
+                store.newest_entry_id();
+            check(store.begin_operation(
+                      "call-turn-3", "shell", "echo 3", "{}",
+                      "/tmp", "/tmp", third_op_seq) &&
+                      store.finish_operation(
+                          "call-turn-3", third_op_seq),
+                  "create second turn operation");
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景",
+                               "第二轮回答"),
+                  "append second turn assistant message");
+            const auto second_turn =
+                store.operations_in_current_turn(
+                    store.current_id(), store.newest_entry_id());
+            check(second_turn.size() == 1 &&
+                      second_turn[0].call_id == "call-turn-3",
+                  "turn helper excludes prior turn operations");
+        }
+        std::filesystem::remove_all(turn_root, error);
+    }
+
+    {
         const std::filesystem::path migration_root =
             std::filesystem::temp_directory_path() /
             ("libliui-jing-schema-test-" +

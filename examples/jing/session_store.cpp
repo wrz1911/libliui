@@ -1684,6 +1684,78 @@ SessionStore::latest_operation(std::string_view session_id,
 }
 
 std::vector<Operation>
+SessionStore::operations_in_current_turn(
+    std::string_view session_id,
+    std::uint64_t turn_anchor_seq) const {
+    std::vector<Operation> results;
+    if (db_ == nullptr || session_id.empty() ||
+        turn_anchor_seq == 0) {
+        return results;
+    }
+    std::uint64_t last_user_seq = 0;
+    {
+        Statement user(
+            db_,
+            "SELECT COALESCE(MAX(seq), 0) FROM events "
+            "WHERE session_id = ? AND kind = 'user' AND seq <= ?");
+        if (!user) {
+            return results;
+        }
+        user.bind_text(1, session_id);
+        user.bind_int64(
+            2, static_cast<std::int64_t>(turn_anchor_seq));
+        if (!user.step_row()) {
+            return results;
+        }
+        last_user_seq = static_cast<std::uint64_t>(
+            sqlite3_column_int64(user.get(), 0));
+    }
+    if (last_user_seq == 0) {
+        return results;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, session_id, call_id, tool, command, args, "
+        "workspace_root, cwd, started_at, finished_at, event_seq, "
+        "result_seq, boot_id, pid FROM operations "
+        "WHERE session_id = ? AND event_seq > ? AND event_seq <= ? "
+        "ORDER BY event_seq ASC, id ASC");
+    if (!statement) {
+        return results;
+    }
+    statement.bind_text(1, session_id);
+    statement.bind_int64(
+        2, static_cast<std::int64_t>(last_user_seq));
+    statement.bind_int64(
+        3, static_cast<std::int64_t>(turn_anchor_seq));
+    while (statement.step_row()) {
+        Operation operation;
+        operation.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        operation.session_id = column_text(statement.get(), 1);
+        operation.call_id = column_text(statement.get(), 2);
+        operation.tool = column_text(statement.get(), 3);
+        operation.command = column_text(statement.get(), 4);
+        operation.args = column_text(statement.get(), 5);
+        operation.workspace_root = column_text(statement.get(), 6);
+        operation.cwd = column_text(statement.get(), 7);
+        operation.started_at =
+            sqlite3_column_int64(statement.get(), 8);
+        operation.finished_at =
+            sqlite3_column_int64(statement.get(), 9);
+        operation.event_seq = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 10));
+        operation.result_seq = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 11));
+        operation.boot_id = column_text(statement.get(), 12);
+        operation.pid = static_cast<std::int32_t>(
+            sqlite3_column_int64(statement.get(), 13));
+        results.push_back(std::move(operation));
+    }
+    return results;
+}
+
+std::vector<Operation>
 SessionStore::search_operations(std::string_view query,
                                 std::string_view workspace,
                                 std::int64_t since_ms,

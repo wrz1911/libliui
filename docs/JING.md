@@ -766,8 +766,9 @@ backup:<backup_id>
 `ref_value`（实际提交/快照名）。
 `operation_context` 会返回操作本身、邻近事件、通过 `backup_links` 显式
 关联的 created/restored/pre_restore/checkpoint/turn_backup 备份，以及按
-boot_id/时间窗查询的 journal；自动 Git/btrfs/状态备份按 turn 锚点挂到该
-锚点前最后一个 operation。journal 内容仍是外部不可信数据。
+boot_id/时间窗查询的 journal；自动 Git/btrfs/状态备份会挂到本轮
+（锚点前最后一条用户消息之后）的全部 operation；没有用户事件的旧数据
+退回锚点前最后一个 operation。journal 内容仍是外部不可信数据。
 
 ## 11. 原生文件句柄
 

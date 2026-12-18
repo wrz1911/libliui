@@ -45,7 +45,7 @@
 | 旧备份分页/搜索 | 完成 | `backup_search`、`jing.backup_agent` |
 | 恢复演练（临时目录，不改 live 工作区） | 完成；btrfs drill 未单独端到端验证 | `backup_drill`、`jing.jobs` |
 | 异步 backup/recovery/verify/drill jobs | 完成 | `job_service.*`、`jobs`、`jing.jobs` |
-| 自动备份关联到 operation | 完成（关联 turn 锚点前最后一个 operation） | `turn_backup`、`operation_context` |
+| 自动备份关联到 operation | 完成（关联本轮全部 operation；无用户事件时退回最后一个） | `turn_backup`、`operation_context` |
 | 操作级 Git checkpoint | 完成 | `before_tool`、`origin=checkpoint`、真实 AI 测试 |
 | 受保护路径 guard/删除审计/operations 脱敏 | 完成，但属于 best-effort | `backup_guard_*`、`deleted_at`、秘密脱敏测试 |
 | 真实模型/工具交互 | 完成 | 独立临时景 RPC 实例 + 真实账号 token；见提交 `7b2b825` |
@@ -110,6 +110,11 @@
      时跑 journal 查询。
    - `jing.memory` 验证预计算 journal 的上下文入口。
 
+7. **自动备份只关联 turn 的最后一个 operation**
+   - 现在按“锚点前最后一条 user 事件”截取本轮，并链接本轮全部
+     operation；没有 user 事件时仍退回最后一个 operation。
+   - `jing.sessions` 覆盖同一轮两个 operation 与跨轮隔离。
+
 ### 3.2 仍需优先加固
 
 | 风险 | 建议 |
@@ -119,7 +124,6 @@
 | checkpoint 分类启发式 | 只读/写 shell 分类是保守启发式，可能误判/漏判；自定义工具默认当写操作为安全，但不能承诺精确 |
 | guard 不是沙箱 | shell 可通过相对路径/间接命令绕过；事件日志仍保存原始工具参数，脱敏只覆盖 operations |
 | jobs/操作结果体积 | job result 直接存 SQLite；大结果没有截断/外置策略，长期可能膨胀 |
-| 自动备份与 turn 关联 | 只关联到 turn 锚点前最后一个 operation；一个 turn 多个操作时看不到同一 turn 的所有备份 |
 | 并发测试 | 旧库列迁移已补回归；“空 string_view”、会话索引顺序等说明还需要更多并发、锁和空值回归测试 |
 | schema 版本 | 目前靠列探测迁移，没有 `user_version`/原子迁移；未来新增列需要统一迁移流程 |
 
@@ -152,9 +156,8 @@
 
 ### P1
 
-1. operation_context 补同一 turn 的所有备份或明确只关联 last operation。
-2. 增加自动验证/演练调度与失败可见性。
-3. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。
+1. 增加自动验证/演练调度与失败可见性。
+2. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。
 
 ### P2（只有需求明确后才做）
 

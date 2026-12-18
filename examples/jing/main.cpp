@@ -4151,15 +4151,24 @@ public:
             session_id.empty()) {
             return;
         }
-        const auto operation =
-            session_store->latest_operation(session_id,
-                                            turn_anchor_seq);
-        if (!operation) {
+        const auto operations =
+            session_store->operations_in_current_turn(
+                session_id, turn_anchor_seq);
+        if (!operations.empty()) {
+            for (const auto &operation : operations) {
+                (void)session_store->link_backup(
+                    session_id, operation.call_id, backup_id,
+                    "turn_backup");
+            }
             return;
         }
-        (void)session_store->link_backup(
-            session_id, operation->call_id, backup_id,
-            "turn_backup");
+        const auto operation = session_store->latest_operation(
+            session_id, turn_anchor_seq);
+        if (operation) {
+            (void)session_store->link_backup(
+                session_id, operation->call_id, backup_id,
+                "turn_backup");
+        }
     }
 
     bool snapshot_retention_enabled() const {
