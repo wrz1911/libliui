@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -1565,6 +1566,66 @@ std::vector<std::filesystem::path> protected_roots(
     return roots;
 }
 
+void add_protected_token(std::vector<std::string> &tokens,
+                         const std::filesystem::path &path) {
+    if (path.empty()) {
+        return;
+    }
+    const std::string text = path.lexically_normal().string();
+    if (text.empty() || text == ".") {
+        return;
+    }
+    if (std::find(tokens.begin(), tokens.end(), text) ==
+        tokens.end()) {
+        tokens.push_back(text);
+    }
+}
+
+std::vector<std::string> protected_command_tokens(
+    const BackupAgentConfig &config) {
+    std::vector<std::string> tokens;
+    const std::filesystem::path home =
+        std::getenv("HOME") != nullptr
+            ? std::filesystem::path(std::getenv("HOME"))
+            : std::filesystem::path{};
+    for (const auto &root : protected_roots(config)) {
+        add_protected_token(tokens, root);
+        std::error_code error;
+        const auto canonical =
+            std::filesystem::weakly_canonical(root, error);
+        if (!error) {
+            add_protected_token(tokens, canonical);
+        }
+        if (!config.backup_source.empty()) {
+            const auto relative =
+                root.lexically_normal().lexically_relative(
+                    config.backup_source.lexically_normal());
+            if (!relative.empty() && relative != ".") {
+                add_protected_token(tokens, relative);
+            }
+        }
+        if (!home.empty()) {
+            const auto relative =
+                root.lexically_normal().lexically_relative(
+                    home.lexically_normal());
+            if (!relative.empty() && relative != "." &&
+                relative.begin()->string() != "..") {
+                const std::string tail = relative.string();
+                for (const char *prefix :
+                     {"~/", "$HOME/", "${HOME}/"}) {
+                    const std::string text =
+                        std::string(prefix) + tail;
+                    if (std::find(tokens.begin(), tokens.end(),
+                                  text) == tokens.end()) {
+                        tokens.push_back(text);
+                    }
+                }
+            }
+        }
+    }
+    return tokens;
+}
+
 std::string lower_ascii(std::string_view text) {
     std::string result(text);
     for (char &character : result) {
@@ -1612,16 +1673,26 @@ std::string backup_guard_shell_command(
         lowered.find("delete") != std::string::npos) {
         return "禁止通过 shell 删除 btrfs 快照";
     }
-    if (!config.helper_path.empty() &&
-        command.find(config.helper_path) != std::string_view::npos &&
-        (lowered.find("delete") != std::string::npos ||
-         lowered.find("prune") != std::string::npos)) {
-        return "禁止通过 shell 调用备份 helper 删除快照";
+    if (!config.helper_path.empty()) {
+        const std::string helper_name =
+            std::filesystem::path(config.helper_path)
+                .filename()
+                .string();
+        const bool mentions_helper =
+            command.find(config.helper_path) !=
+                std::string_view::npos ||
+            (!helper_name.empty() &&
+             command.find(helper_name) !=
+                 std::string_view::npos);
+        if (mentions_helper &&
+            (lowered.find("delete") != std::string::npos ||
+             lowered.find("prune") != std::string::npos)) {
+            return "禁止通过 shell 调用备份 helper 删除快照";
+        }
     }
-    for (const auto &root : protected_roots(config)) {
-        const std::string text = root.lexically_normal().string();
-        if (!text.empty() &&
-            command.find(text) != std::string_view::npos) {
+    for (const std::string &text :
+         protected_command_tokens(config)) {
+        if (command.find(text) != std::string_view::npos) {
             return "该命令涉及备份/快照受保护路径；"
                    "请使用 backup_* 工具检查，删除只能由用户在设置中确认";
         }

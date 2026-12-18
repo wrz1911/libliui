@@ -744,8 +744,10 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   自动创建 Git checkpoint，写入 backups.origin=checkpoint，并以
   `backup_links.role=checkpoint` 链接到该 operation；只读 shell/工具跳过；
 - Agent 的 shell 和写路径检查会拒绝触及 Git 仓库、快照目录或状态备份目录
-  的写入；`btrfs subvolume delete` 和 helper 的 delete/prune 也会被拒绝。
-  这是 best-effort 工具层边界，不是文件系统沙箱；
+  的写入；shell 检查同时识别工作区/家目录相对路径及 `~`、`$HOME`、
+  `${HOME}` 变体，并在出现 helper 文件名时拒绝 delete/prune；
+  `btrfs subvolume delete` 也会被拒绝。这是 best-effort 工具层边界，
+  仍可通过间接命令/编码绕过，不是文件系统沙箱；
 - operations 的 command/args 写入前会对常见 password/token/secret/
   Authorization/Bearer/api_key 等值脱敏；事件日志中的原始工具文本仍
   单独存在；

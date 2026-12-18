@@ -237,6 +237,8 @@
     再短锁组装；新增 `operation_journal_json` 与预计算 journal 入口。
     自动备份 `turn_backup` 改为挂本轮（最后一条 user 事件后）全部
     operation，无 user 事件时退回最后一个；`operations_in_current_turn`。
+    shell guard 识别受保护根的相对路径、`~`/`$HOME` 变体和 helper
+    basename；仍只是 best-effort，不是沙箱。
     真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
     仍需重新安装，目前测试只检查帮助输出，真实删除未自动验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、

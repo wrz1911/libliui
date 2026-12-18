@@ -4,6 +4,7 @@
 #include "state_backup.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -337,6 +338,38 @@ int main() {
                config, "rm -rf " + repository.string())
                .empty(),
           "shell touching git repository is rejected");
+    const std::filesystem::path relative_repository =
+        repository.lexically_normal().lexically_relative(
+            workspace.lexically_normal());
+    check(!relative_repository.empty() &&
+              !jing::backup_guard_shell_command(
+                   config, "rm -rf " +
+                               relative_repository.string())
+                   .empty(),
+          "relative path to a protected root is rejected");
+    const char *home = std::getenv("HOME");
+    if (home != nullptr) {
+        jing::BackupAgentConfig home_config = config;
+        home_config.state_backup_directory =
+            std::filesystem::path(home) / "libliui-guard-test";
+        check(!jing::backup_guard_shell_command(
+                   home_config,
+                   "rm -rf ~/libliui-guard-test")
+                   .empty() &&
+                  !jing::backup_guard_shell_command(
+                       home_config,
+                       "rm -rf $HOME/libliui-guard-test")
+                       .empty(),
+              "home-relative protected paths are rejected");
+    }
+    jing::BackupAgentConfig helper_config = config;
+    helper_config.helper_path =
+        "/usr/local/libexec/libliui_jing_backup_helper";
+    check(!jing::backup_guard_shell_command(
+               helper_config,
+               "libliui_jing_backup_helper prune /tmp/snapshot")
+               .empty(),
+          "helper basename delete/prune invocation is rejected");
     check(!jing::backup_guard_shell_command(
                config, "btrfs subvolume delete /tmp/gone")
                .empty(),
