@@ -628,6 +628,10 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   hovered/focused、显式换行正文与 ELEVATED 卡片；不含点击事件；
 - 公开 Popover 只做绘制：title/message/icon、显式换行、宽度可设与
   ELEVATED 浮层卡片；定位/箭头/关闭由调用方负责；
+- 公开 `ui::TextEdit` 是例外于 draw-only 的有状态控制器：C ABI 管理文本、
+  grapheme 选区、撤销/重做、IME preedit 与按键回退，公共 core 字素边界
+  API 提供相同的 UAX #29 语义；不含视觉换行、滚动、主题、窗口或键位映射；
+  景的多行输入框已改用该控制器；
 - 可选 `libliui_ui_calendar`（tyme 集成）：公历/农历、月网格数据、四柱/
   五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
   日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时

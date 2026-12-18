@@ -149,6 +149,9 @@
   与 `tests/ui/expected_ui_abi.txt` 精确比较；
 - `ui.abi_headers`：用同一 libclang 工具和 `--surface ui` 快照
   `include/libliui/ui/*.h`，与 `tests/ui/expected_ui_abi_headers.txt` 精确比较；
+- `ui.text_edit`：公共 `ui::TextEdit` 的单行/多行插入、grapheme 删除、
+  选区/选词、撤销/重做边界、IME preedit 与 commit 批次、按键回退合并和
+  公共 core 字素边界 API；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/

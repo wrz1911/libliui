@@ -6,8 +6,11 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
+
+#include "text/grapheme.hpp"
 
 namespace {
 
@@ -213,4 +216,64 @@ libliui_core_text_selection(const libliui_core_text *text,
             canvas, views.data(), static_cast<std::uint32_t>(views.size()),
             text->max_width, start_byte, end_byte, on_rect, userdata);
     });
+}
+
+extern "C" libliui_result
+libliui_core_text_grapheme_next(const char *utf8, std::uint32_t length,
+                                std::uint32_t offset,
+                                std::uint32_t *out_offset) {
+    if (out_offset == nullptr ||
+        (length != 0 && utf8 == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::string_view text =
+        utf8 == nullptr ? std::string_view{} : std::string_view(utf8, length);
+    *out_offset = static_cast<std::uint32_t>(
+        libliui::text::grapheme::next(text, offset));
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_text_grapheme_prev(const char *utf8, std::uint32_t length,
+                                std::uint32_t offset,
+                                std::uint32_t *out_offset) {
+    if (out_offset == nullptr ||
+        (length != 0 && utf8 == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::string_view text =
+        utf8 == nullptr ? std::string_view{} : std::string_view(utf8, length);
+    *out_offset = static_cast<std::uint32_t>(
+        libliui::text::grapheme::prev(text, offset));
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_text_grapheme_floor(const char *utf8, std::uint32_t length,
+                                 std::uint32_t offset,
+                                 std::uint32_t *out_offset) {
+    if (out_offset == nullptr ||
+        (length != 0 && utf8 == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::string_view text =
+        utf8 == nullptr ? std::string_view{} : std::string_view(utf8, length);
+    *out_offset = static_cast<std::uint32_t>(
+        libliui::text::grapheme::floor(text, offset));
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_core_text_grapheme_ceil(const char *utf8, std::uint32_t length,
+                                std::uint32_t offset,
+                                std::uint32_t *out_offset) {
+    if (out_offset == nullptr ||
+        (length != 0 && utf8 == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const std::string_view text =
+        utf8 == nullptr ? std::string_view{} : std::string_view(utf8, length);
+    *out_offset = static_cast<std::uint32_t>(
+        libliui::text::grapheme::ceil(text, offset));
+    return LIBLIUI_RESULT_OK;
 }

@@ -294,7 +294,7 @@ def main() -> int:
                 {
                     "node": "jing.wish",
                     "action": "set_text_selection",
-                    "args": {"caret": 0, "anchor": 2},
+                    "args": {"caret": 0, "anchor": 3},
                 },
             )
             wait_for(
@@ -302,7 +302,7 @@ def main() -> int:
                 lambda value: any(
                     node.get("id") == "jing.wish"
                     and node.get("text", {}).get("caret") == 0
-                    and node.get("text", {}).get("anchor") == 2
+                    and node.get("text", {}).get("anchor") == 3
                     for node in value
                 ),
                 time.monotonic() + 8,
@@ -344,6 +344,30 @@ def main() -> int:
                 ),
                 time.monotonic() + 8,
                 "wish text injection",
+            )
+            agent.call(
+                "input.inject",
+                {
+                    "event": {
+                        "type": "ime",
+                        "preedit": "ni",
+                        "preedit_cursor": 2,
+                    }
+                },
+            )
+            agent.call(
+                "input.inject",
+                {"event": {"type": "ime", "commit": "好"}},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("value") == "来自外部 Agent 的愿望!好"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "wish ime commit",
             )
 
             nodes = wait_for(

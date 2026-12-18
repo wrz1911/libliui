@@ -47,6 +47,18 @@
   的文本 measure/hit/position/selection；`libliui_ui_document_hit_tester_*` 与
   C++26 `DocumentHitTester` 借用主题并复用该上下文，支持 Document
   measure/position_at/link_at。景已改用后者，不再链接 `libliui_core_internal`。
+- 公共多行文本控制器：`libliui_ui_text_edit_*` / C++26 `ui::TextEdit`
+  管理文本、grapheme 选区、撤销/重做、IME preedit、按键文本回退和单行/
+  多行插入；`apply_text_input` 按 delete→commit→preedit 顺序并最多产生一次
+  撤销快照。`libliui_core_text_grapheme_next/prev/floor/ceil` 暴露公共
+  UAX #29 边界，供公共 UI 和外部调用方使用。控制器不包含布局、键位映射或
+  window/theme 依赖；景的多行输入框已改用该控制器，景仍保留换行布局、
+  滚动和键位映射。
+- IME/撤销设计的参考：preedit 不是文档内容也不进入 undo；一次 IME commit
+  及其前面的 fallback 删除应作为一个事务。参考
+  [gpui-kit input state](https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/state.rs)
+  与
+  [buiy editing-and-ime](https://github.com/intendednull/buiy/blob/main/docs/specs/2026-06-09-buiy-text-rendering-design/editing-and-ime.md)。
 - 设备丢失重建、GPU stencil、Paint 其余 filter 与更细粒度授权属于后续可靠性
   和完备性工作。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
@@ -97,7 +109,8 @@
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。
-    输入与滚动状态由 `examples/jing/main.cpp` 维护。
+    文本、选区、撤销、IME preedit 与按键回退由公共 `libliui::ui::TextEdit`
+    维护；`examples/jing/main.cpp` 只维护换行布局、滚动和键位映射。
   - 会话区和系统区正文支持鼠标拖选与高亮，右键“复制”复制选区片段；无选区
     时禁用。命中用公共 `libliui::ui::DocumentHitTester`（借用主题、由核心
     离屏文本上下文支撑，不创建 Canvas），选区端点保存在 entry/block/byte

@@ -271,7 +271,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 `session.fork_from`、`session.export`
 命令和 `jing.wish` 的
 `focus` / `set_text` / `set_text_selection` action；`jing.tab.chat` 与
-`jing.tab.trajectory` 也暴露 `invoke` action。World 的 `input.inject` 已接入
+`jing.tab.trajectory` 也暴露 `invoke` action；`set_text_selection` 的字节偏移
+吸附到 UTF-8 字素边界。World 的 `input.inject` 已接入
 景窗口：指针（含按压/释放/滚轮和中键）、键盘、文本与 IME 事件经
 `libliui::core::Window::inject_*` 走与真实输入相同的窗口回调；`--atspi`
 可为同一 World 注册 AT-SPI 投影。`jing.chat` 与 `jing.log` 是 `scroll_pane`
@@ -377,7 +378,9 @@ session.fork_from / session.list
   Ctrl+方向键按词移动、Backspace/Delete、Ctrl+Backspace/Delete 按词删除、
   Ctrl+Z/Y 与 Ctrl+Shift+Z 撤销/重做、Ctrl+A/C/V/X、鼠标点击定位、
   拖动选择、双击选词、三击选行；右键输入框弹出撤销/重做/剪切/复制/
-  粘贴/全选菜单；输入框支持 IME 预编辑与滚轮纵向滚动；
+  粘贴/全选菜单；输入框支持 IME 预编辑与滚轮纵向滚动；文本、选区、撤销/
+  重做、IME preedit 与按键回退由公共 `ui::TextEdit` 维护，换行布局、滚动
+  与键位映射由景维护；
 - 英文/输入法关闭状态使用按键文本输入；中文输入法预编辑和提交会接管
   同一段文本，并撤回按键回退文本，避免拼音重复进入输入框；
 - 会话/系统面板的竖向滚动条支持点击轨道跳转和拖动滑块，滚轮滚动仍然可用；

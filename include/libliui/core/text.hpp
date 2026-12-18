@@ -13,6 +13,54 @@
 
 namespace libliui::core {
 
+inline std::expected<std::uint32_t, Error>
+grapheme_next(std::string_view text, std::uint32_t offset) {
+    std::uint32_t result = 0;
+    const libliui_result status = libliui_core_text_grapheme_next(
+        text.empty() ? nullptr : text.data(),
+        static_cast<std::uint32_t>(text.size()), offset, &result);
+    if (status != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(status));
+    }
+    return result;
+}
+
+inline std::expected<std::uint32_t, Error>
+grapheme_prev(std::string_view text, std::uint32_t offset) {
+    std::uint32_t result = 0;
+    const libliui_result status = libliui_core_text_grapheme_prev(
+        text.empty() ? nullptr : text.data(),
+        static_cast<std::uint32_t>(text.size()), offset, &result);
+    if (status != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(status));
+    }
+    return result;
+}
+
+inline std::expected<std::uint32_t, Error>
+grapheme_floor(std::string_view text, std::uint32_t offset) {
+    std::uint32_t result = 0;
+    const libliui_result status = libliui_core_text_grapheme_floor(
+        text.empty() ? nullptr : text.data(),
+        static_cast<std::uint32_t>(text.size()), offset, &result);
+    if (status != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(status));
+    }
+    return result;
+}
+
+inline std::expected<std::uint32_t, Error>
+grapheme_ceil(std::string_view text, std::uint32_t offset) {
+    std::uint32_t result = 0;
+    const libliui_result status = libliui_core_text_grapheme_ceil(
+        text.empty() ? nullptr : text.data(),
+        static_cast<std::uint32_t>(text.size()), offset, &result);
+    if (status != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(status));
+    }
+    return result;
+}
+
 class Text {
 public:
     Text() = default;

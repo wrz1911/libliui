@@ -12,8 +12,8 @@
   选区与 Canvas 状态；
 - 授权粒度：在连接级 allow/deny 之外，是否以及如何在 `session.hello` 时按
   请求的 Profile/capability 授权，以及运行期授权界面；
-- 公共 UI 交互 API：是否有外部消费者需要公开焦点、键盘导航、文本编辑与
-  浮层语义，还是继续保持 draw-only 子集并追加独立交互边界；
+- 公共 UI 交互 API：文本编辑已由 `ui::TextEdit` 控制器覆盖（见 B-419）；
+  焦点、键盘导航与浮层语义是否继续公开，或保持由应用/World 持有；
 - 文件选择器采用 XDG portal 还是自绘方案；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；

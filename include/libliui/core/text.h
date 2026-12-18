@@ -58,6 +58,23 @@ libliui_core_text_selection(const libliui_core_text *text,
                             uint32_t end_byte, libliui_core_text_rect_fn on_rect,
                             void *userdata);
 
+/*
+ * UAX #29 extended grapheme boundaries in UTF-8 byte offsets. Offsets are
+ * clamped to length. The text pointer is borrowed for the call only.
+ */
+LIBLIUI_API libliui_result
+libliui_core_text_grapheme_next(const char *utf8, uint32_t length,
+                                uint32_t offset, uint32_t *out_offset);
+LIBLIUI_API libliui_result
+libliui_core_text_grapheme_prev(const char *utf8, uint32_t length,
+                                uint32_t offset, uint32_t *out_offset);
+LIBLIUI_API libliui_result
+libliui_core_text_grapheme_floor(const char *utf8, uint32_t length,
+                                 uint32_t offset, uint32_t *out_offset);
+LIBLIUI_API libliui_result
+libliui_core_text_grapheme_ceil(const char *utf8, uint32_t length,
+                                uint32_t offset, uint32_t *out_offset);
+
 #ifdef __cplusplus
 }
 #endif

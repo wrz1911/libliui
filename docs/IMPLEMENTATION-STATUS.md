@@ -149,6 +149,8 @@
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有
   text-runs 操作）已实现；新增无 Canvas 的
   `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文；
+  `libliui_core_text_grapheme_next/prev/floor/ceil` 提供公共 UAX #29
+  字素边界；
   `libliui_core` / `libliui_ui` 是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 
@@ -264,6 +266,10 @@
   `DocumentHitTester`，借用主题、持有离屏文本上下文，可在帧外 measure/
   position_at/link_at；景的会话与控制流选区已改用该公共对象，不再链接
   `libliui_core_internal`；
+- 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
+  `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
+  文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；
+  景的输入框已迁移，布局/滚动/键位仍在应用层；
 - 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
   `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26
@@ -463,6 +469,7 @@
   首尾、Shift 选择、Ctrl+方向键、Backspace/Delete、Ctrl+Backspace/Delete、
   Ctrl+Z/Y 与 Ctrl+Shift+Z 撤销/重做、Ctrl+A/C/V/X、鼠标点击/拖动/双击
   选词/三击选行，以及输入框右键菜单（撤销/重做/剪切/复制/粘贴/全选）；
+  文本/选区/撤销/IME 状态由公共 `ui::TextEdit` 维护；
 - 输入回退：英文/关闭输入法时直接使用按键文本；中文预编辑/提交到达时
   移除对应的按键回退文本，兼容两种文本输入来源；
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，

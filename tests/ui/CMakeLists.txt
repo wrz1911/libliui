@@ -59,6 +59,11 @@ target_link_libraries(libliui_ui_i18n_test PRIVATE libliui_ui)
 add_test(NAME ui.i18n_cpp COMMAND libliui_ui_i18n_test)
 set_tests_properties(ui.i18n_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_text_edit_test test_text_edit.cpp)
+target_link_libraries(libliui_ui_text_edit_test PRIVATE libliui_ui)
+add_test(NAME ui.text_edit COMMAND libliui_ui_text_edit_test)
+set_tests_properties(ui.text_edit PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_theme_c_test test_theme_c.c)
 target_link_libraries(libliui_ui_theme_c_test PRIVATE libliui_ui)
 add_test(NAME ui.theme_c COMMAND libliui_ui_theme_c_test)

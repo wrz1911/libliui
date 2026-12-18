@@ -483,6 +483,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-416 | 景侧栏会话列表按 `parent_id` 生成父子森林、按更新时间排序并缩进；`sessions_parent` 索引；消息右键菜单增加“从此消息分支”，分支前把原消息退回输入 | 在现有 SQLite `parent_id` 上呈现真正的分支树，并把消息级分支接到同一存储/Agent 路径；B-415、B-410 |
 
 | B-417 | 景侧栏新增单行会话搜索框与范围切换，复用 `SessionStore::search` 的 FTS5/trigram 与短查询 LIKE 回退；结果点击/Enter 打开会话、加载更早事件并切换到轨迹定位；`jing.search` World 节点同步查询和结果数 | 把已有会话检索能力接进界面与可测试控制面，不复制索引或新建搜索服务；输入仍走现有窗口回调，B-416、B-408 |
+| B-418 | 公共 core 文本 ABI 追加 `libliui_core_text_grapheme_next/prev/floor/ceil`，用 UTF-8 字节偏移暴露 UAX #29 边界；调用方借用文本指针，偏移越界钳制 | 公共文本控件需要与内部 TextEdit 一致的字素语义，但不能调用隐藏的 core 内部符号；同步 core ABI 快照，B-24、B-409 |
+| B-419 | 公共 UI 增加有状态 `libliui_ui_text_edit_*` 与 C++26 `ui::TextEdit`（opaque handle、描述结构体、`struct_size`、UTF-8 字节偏移、create/destroy），管理文本、grapheme 选区、撤销/重做、IME preedit、按键文本回退和多行/单行插入；`apply_text_input` 按协议顺序处理 delete→commit→preedit 并合并为单个撤销快照；不包含布局、主题、窗口或键位映射 | 把景私有的多行编辑器状态和 IME/undo 逻辑下沉到公共 libui，同时保留应用对视觉换行、滚动和快捷键的所有权；公共 C ABI 作为稳定边界，B-417、B-418、B-17 |
 
 ## 3. 继承自 Lyren
 

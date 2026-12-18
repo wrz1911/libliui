@@ -57,6 +57,7 @@ headers:
   libliui/ui/table.h
   libliui/ui/tabs.h
   libliui/ui/text_area.h
+  libliui/ui/text_edit.h
   libliui/ui/text_field.h
   libliui/ui/theme.h
   libliui/ui/timeline.h
@@ -1300,6 +1301,42 @@ header libliui/ui/text_area.h
   typedef libliui_ui_text_area_state = enum libliui_ui_text_area_state
   function libliui_ui_text_area_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_area_desc *, libliui_rect)
   function libliui_ui_text_area_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_area_desc *, float *, float *)
+header libliui/ui/text_edit.h
+  enum libliui_ui_text_edit_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_TEXT_EDIT_NONE = 0
+    LIBLIUI_UI_TEXT_EDIT_MULTILINE = 1
+  struct libliui_ui_text_edit incomplete
+  struct libliui_ui_text_edit_desc size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field flags : uint32_t @byte=4
+    field max_undo : uint32_t @byte=8
+    field reserved : uint32_t @byte=12
+  typedef libliui_ui_text_edit = struct libliui_ui_text_edit
+  typedef libliui_ui_text_edit_desc = struct libliui_ui_text_edit_desc
+  typedef libliui_ui_text_edit_flag = enum libliui_ui_text_edit_flag
+  function libliui_ui_text_edit_apply_text_input : libliui_result (libliui_ui_text_edit *, const libliui_core_text_input_event *, _Bool *)
+  function libliui_ui_text_edit_can_redo : libliui_result (const libliui_ui_text_edit *, _Bool *)
+  function libliui_ui_text_edit_can_undo : libliui_result (const libliui_ui_text_edit *, _Bool *)
+  function libliui_ui_text_edit_clear_preedit : libliui_result (libliui_ui_text_edit *)
+  function libliui_ui_text_edit_create : libliui_result (const libliui_ui_text_edit_desc *, libliui_ui_text_edit **)
+  function libliui_ui_text_edit_delete_backward : libliui_result (libliui_ui_text_edit *, _Bool)
+  function libliui_ui_text_edit_delete_forward : libliui_result (libliui_ui_text_edit *, _Bool)
+  function libliui_ui_text_edit_destroy : void (libliui_ui_text_edit *)
+  function libliui_ui_text_edit_discard_key_fallback : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)
+  function libliui_ui_text_edit_erase_selection : libliui_result (libliui_ui_text_edit *, _Bool *)
+  function libliui_ui_text_edit_get_preedit : libliui_result (const libliui_ui_text_edit *, const char **, uint32_t *, int32_t *)
+  function libliui_ui_text_edit_get_selection : libliui_result (const libliui_ui_text_edit *, uint32_t *, uint32_t *)
+  function libliui_ui_text_edit_get_text : libliui_result (const libliui_ui_text_edit *, const char **, uint32_t *)
+  function libliui_ui_text_edit_insert_key_text : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)
+  function libliui_ui_text_edit_insert_text : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)
+  function libliui_ui_text_edit_redo : libliui_result (libliui_ui_text_edit *, _Bool *)
+  function libliui_ui_text_edit_select_all : libliui_result (libliui_ui_text_edit *)
+  function libliui_ui_text_edit_select_paragraph : libliui_result (libliui_ui_text_edit *, uint32_t)
+  function libliui_ui_text_edit_select_word : libliui_result (libliui_ui_text_edit *, uint32_t)
+  function libliui_ui_text_edit_set_preedit : libliui_result (libliui_ui_text_edit *, const char *, uint32_t, int32_t)
+  function libliui_ui_text_edit_set_selection : libliui_result (libliui_ui_text_edit *, uint32_t, uint32_t)
+  function libliui_ui_text_edit_set_text : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)
+  function libliui_ui_text_edit_undo : libliui_result (libliui_ui_text_edit *, _Bool *)
 header libliui/ui/text_field.h
   enum libliui_ui_text_field_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_TEXT_FIELD_STATE_NONE = 0

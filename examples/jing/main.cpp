@@ -44,6 +44,7 @@
 #include "libliui/ui/document.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/scroll_area.hpp"
+#include "libliui/ui/text_edit.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/unix/unix.hpp"
@@ -61,6 +62,7 @@ using libliui::ui::TextRole;
 using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
 using libliui::ui::DocumentHitTester;
+using libliui::ui::TextEdit;
 
 using Entry = jing::Entry;
 
@@ -128,12 +130,6 @@ struct InputLayoutLine {
     std::size_t start = 0;
     std::size_t end = 0;
     std::vector<InputPrefixPosition> prefixes;
-};
-
-struct InputSnapshot {
-    std::string text;
-    std::size_t cursor = 0;
-    std::size_t anchor = 0;
 };
 
 enum class ScrollDragTarget {
@@ -1473,7 +1469,11 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
 
 class App {
 public:
-    App() = default;
+    App() {
+        if (auto created = TextEdit::create(true)) {
+            input_edit_.emplace(std::move(*created));
+        }
+    }
     App(const App &) = delete;
     App &operator=(const App &) = delete;
     ~App() { shutdown(); }
@@ -1531,24 +1531,23 @@ public:
 
     void set_input_text(std::string text) {
         input_clear_state();
-        input_ = std::move(text);
-        input_cursor_ = input_.size();
-        input_anchor_ = input_cursor_;
+        if (input_edit_) {
+            (void)input_edit_->set_text(text);
+        }
         request_frame();
     }
 
+    std::string_view input_text() const {
+        return input_edit_ ? input_edit_->text() : std::string_view{};
+    }
+
     void input_clear_state() {
-        input_.clear();
-        preedit_.clear();
-        preedit_cursor_ = -1;
-        input_cursor_ = 0;
-        input_anchor_ = 0;
+        if (input_edit_) {
+            (void)input_edit_->set_text(std::string_view{});
+        }
         input_scroll_line_ = 0;
         input_dragging_ = false;
-        key_text_history_.clear();
         input_layout_.clear();
-        input_undo_.clear();
-        input_redo_.clear();
     }
 
     bool search_has_selection() const {
@@ -1720,233 +1719,90 @@ public:
     }
 
     [[nodiscard]] bool input_has_selection() const {
-        return input_cursor_ != input_anchor_;
+        return input_edit_ && input_edit_->has_selection();
     }
 
     [[nodiscard]] std::pair<std::size_t, std::size_t>
     input_selection() const {
-        return std::minmax(input_anchor_, input_cursor_);
-    }
-
-    void input_record_undo() {
-        const InputSnapshot snapshot{input_, input_cursor_,
-                                     input_anchor_};
-        input_undo_.push_back(snapshot);
-        if (input_undo_.size() > 200) {
-            input_undo_.erase(input_undo_.begin());
+        if (!input_edit_) {
+            return {0, 0};
         }
-        input_redo_.clear();
-    }
-
-    void input_apply_snapshot(InputSnapshot snapshot) {
-        input_ = std::move(snapshot.text);
-        input_cursor_ = std::min(snapshot.cursor, input_.size());
-        input_anchor_ = std::min(snapshot.anchor, input_.size());
-        preedit_.clear();
-        preedit_cursor_ = -1;
-        key_text_history_.clear();
-        input_layout_.clear();
+        return std::minmax(input_edit_->anchor(), input_edit_->cursor());
     }
 
     void input_undo() {
-        if (input_undo_.empty()) {
-            return;
+        if (input_edit_) {
+            (void)input_edit_->undo();
+            input_layout_.clear();
         }
-        input_redo_.push_back(
-            InputSnapshot{input_, input_cursor_, input_anchor_});
-        InputSnapshot snapshot = std::move(input_undo_.back());
-        input_undo_.pop_back();
-        input_apply_snapshot(std::move(snapshot));
     }
 
     void input_redo() {
-        if (input_redo_.empty()) {
-            return;
+        if (input_edit_) {
+            (void)input_edit_->redo();
+            input_layout_.clear();
         }
-        input_undo_.push_back(
-            InputSnapshot{input_, input_cursor_, input_anchor_});
-        InputSnapshot snapshot = std::move(input_redo_.back());
-        input_redo_.pop_back();
-        input_apply_snapshot(std::move(snapshot));
     }
 
     void input_set_cursor(std::size_t position, bool extend) {
-        position = std::min(position, input_.size());
-        input_cursor_ = position;
-        if (!extend) {
-            input_anchor_ = position;
+        if (!input_edit_) {
+            return;
         }
-        key_text_history_.clear();
-        preedit_.clear();
-        preedit_cursor_ = -1;
+        position = std::min(position, input_edit_->text().size());
+        (void)input_edit_->set_selection(
+            extend ? input_edit_->anchor() : position, position);
     }
 
     void input_insert_text(std::string_view text) {
-        std::string normalized;
-        normalized.reserve(text.size());
-        for (std::size_t index = 0; index < text.size(); ++index) {
-            const char character = text[index];
-            if (character == '\r') {
-                if (index + 1 < text.size() && text[index + 1] == '\n') {
-                    continue;
-                }
-                normalized.push_back('\n');
-            } else {
-                normalized.push_back(character);
-            }
-        }
-        if (normalized.empty()) {
+        if (!input_edit_) {
             return;
         }
-        input_record_undo();
-        const auto [begin, end] = input_selection();
-        input_.erase(begin, end - begin);
-        input_.insert(begin, normalized);
-        input_cursor_ = begin + normalized.size();
-        input_anchor_ = input_cursor_;
-        preedit_.clear();
-        preedit_cursor_ = -1;
-        key_text_history_.clear();
+        (void)input_edit_->insert_text(text);
         input_layout_.clear();
     }
 
     void input_insert_key_text(std::string_view text) {
-        if (text.empty()) {
+        if (!input_edit_) {
             return;
         }
-        input_record_undo();
-        if (input_has_selection()) {
-            (void)input_erase_selection();
-            key_text_history_.clear();
-        }
-        input_.insert(input_cursor_, text.data(), text.size());
-        input_cursor_ += text.size();
-        input_anchor_ = input_cursor_;
-        key_text_history_.append(text.data(), text.size());
-        preedit_.clear();
-        preedit_cursor_ = -1;
+        (void)input_edit_->insert_key_text(text);
         input_layout_.clear();
     }
 
     void input_discard_key_fallback(std::string_view composition) {
-        if (key_text_history_.empty()) {
-            return;
+        if (input_edit_) {
+            (void)input_edit_->discard_key_fallback(composition);
+            input_layout_.clear();
         }
-        std::string normalized;
-        normalized.reserve(composition.size());
-        for (const unsigned char character : composition) {
-            if (character >= 'A' && character <= 'Z') {
-                normalized.push_back(
-                    static_cast<char>(character - 'A' + 'a'));
-            } else if ((character >= 'a' && character <= 'z') ||
-                       (character >= '0' && character <= '9')) {
-                normalized.push_back(static_cast<char>(character));
-            }
-        }
-        std::size_t history_position = key_text_history_.size();
-        std::size_t composition_position = normalized.size();
-        std::size_t start = history_position;
-        while (history_position > 0 && composition_position > 0) {
-            const unsigned char character =
-                static_cast<unsigned char>(
-                    key_text_history_[history_position - 1]);
-            char lower = static_cast<char>(character);
-            if (character >= 'A' && character <= 'Z') {
-                lower = static_cast<char>(character - 'A' + 'a');
-            }
-            if ((lower >= 'a' && lower <= 'z') ||
-                (lower >= '0' && lower <= '9')) {
-                if (lower != normalized[composition_position - 1]) {
-                    start = key_text_history_.size();
-                    break;
-                }
-                --history_position;
-                --composition_position;
-                start = history_position;
-            } else {
-                --history_position;
-            }
-        }
-        if (composition_position != 0) {
-            start = key_text_history_.size();
-        }
-        const std::size_t remove_length =
-            key_text_history_.size() - start;
-        if (composition_position == 0 && remove_length > 0 &&
-            input_cursor_ == input_.size() &&
-            input_.size() >= remove_length &&
-            input_.compare(input_.size() - remove_length, remove_length,
-                           key_text_history_, start,
-                           remove_length) == 0) {
-            input_record_undo();
-            input_.erase(input_.size() - remove_length);
-            input_cursor_ -= remove_length;
-            input_anchor_ = input_cursor_;
-        }
-        key_text_history_.clear();
     }
 
     bool input_erase_selection() {
-        const auto [begin, end] = input_selection();
-        if (begin == end) {
+        if (!input_edit_) {
             return false;
         }
-        input_.erase(begin, end - begin);
-        input_cursor_ = begin;
-        input_anchor_ = begin;
-        key_text_history_.clear();
+        const auto erased = input_edit_->erase_selection();
         input_layout_.clear();
-        return true;
+        return erased && *erased;
     }
 
     void input_delete_backward() {
-        if (input_has_selection()) {
-            input_record_undo();
-            (void)input_erase_selection();
-            preedit_.clear();
+        if (input_edit_) {
+            (void)input_edit_->delete_backward();
             input_layout_.clear();
-            return;
         }
-        if (input_cursor_ == 0) {
-            return;
-        }
-        input_record_undo();
-        const std::size_t previous =
-            previous_codepoint(input_, input_cursor_);
-        input_.erase(previous, input_cursor_ - previous);
-        input_cursor_ = previous;
-        input_anchor_ = previous;
-        key_text_history_.clear();
-        preedit_.clear();
-        input_layout_.clear();
     }
 
     void input_delete_forward() {
-        if (input_has_selection()) {
-            input_record_undo();
-            (void)input_erase_selection();
-            preedit_.clear();
+        if (input_edit_) {
+            (void)input_edit_->delete_forward();
             input_layout_.clear();
-            return;
         }
-        if (input_cursor_ >= input_.size()) {
-            return;
-        }
-        input_record_undo();
-        const std::size_t next =
-            next_codepoint(input_, input_cursor_);
-        input_.erase(input_cursor_, next - input_cursor_);
-        input_anchor_ = input_cursor_;
-        key_text_history_.clear();
-        preedit_.clear();
-        input_layout_.clear();
     }
 
     void input_select_all() {
-        input_anchor_ = 0;
-        input_cursor_ = input_.size();
-        key_text_history_.clear();
-        preedit_.clear();
+        if (input_edit_) {
+            (void)input_edit_->select_all();
+        }
     }
 
     std::vector<InputLayoutLine> input_layout_lines(
@@ -2039,7 +1895,7 @@ public:
     }
 
     std::size_t input_offset_from_point(float x, float y) const {
-        if (input_.empty() || input_layout_.empty()) {
+        if (input_text().empty() || input_layout_.empty()) {
             return 0;
         }
         const Rect field = input_field_rect();
@@ -2057,15 +1913,16 @@ public:
     }
 
     void input_move_vertical(int delta, bool extend) {
-        if (input_layout_.empty()) {
+        if (input_layout_.empty() || !input_edit_) {
             return;
         }
+        const std::size_t cursor = input_edit_->cursor();
         const std::size_t current_line =
-            input_line_for_offset(input_layout_, input_cursor_);
+            input_line_for_offset(input_layout_, cursor);
         const InputLayoutLine &line = input_layout_[current_line];
         const float x = prefix_width(
             line.prefixes,
-            input_cursor_ - std::min(input_cursor_, line.start));
+            cursor - std::min(cursor, line.start));
         int target = static_cast<int>(current_line) + delta;
         target = std::clamp(
             target, 0, static_cast<int>(input_layout_.size()) - 1);
@@ -2075,106 +1932,33 @@ public:
     }
 
     void input_delete_word_backward() {
-        if (input_has_selection()) {
-            input_record_undo();
-            (void)input_erase_selection();
+        if (input_edit_) {
+            (void)input_edit_->delete_backward(true);
             input_layout_.clear();
-            return;
         }
-        if (input_cursor_ == 0) {
-            return;
-        }
-        input_record_undo();
-        const std::size_t target =
-            previous_word(input_, input_cursor_);
-        input_.erase(target, input_cursor_ - target);
-        input_cursor_ = target;
-        input_anchor_ = target;
-        preedit_.clear();
-        key_text_history_.clear();
-        input_layout_.clear();
     }
 
     void input_delete_word_forward() {
-        if (input_has_selection()) {
-            input_record_undo();
-            (void)input_erase_selection();
+        if (input_edit_) {
+            (void)input_edit_->delete_forward(true);
             input_layout_.clear();
-            return;
         }
-        if (input_cursor_ >= input_.size()) {
-            return;
-        }
-        input_record_undo();
-        const std::size_t target = next_word(input_, input_cursor_);
-        input_.erase(input_cursor_, target - input_cursor_);
-        input_anchor_ = input_cursor_;
-        preedit_.clear();
-        key_text_history_.clear();
-        input_layout_.clear();
     }
 
     void input_select_word_at(std::size_t offset) {
-        if (input_.empty()) {
-            return;
+        if (input_edit_) {
+            (void)input_edit_->select_word(offset);
         }
-        offset = std::min(offset, input_.size());
-        const auto is_space = [&](std::size_t position) {
-            return position < input_.size() &&
-                   std::isspace(
-                       static_cast<unsigned char>(input_[position])) != 0;
-        };
-        if (offset == input_.size()) {
-            offset = previous_codepoint(input_, offset);
-        }
-        std::size_t begin = offset;
-        if (is_space(begin)) {
-            while (begin > 0) {
-                const std::size_t previous =
-                    previous_codepoint(input_, begin);
-                if (!is_space(previous)) {
-                    break;
-                }
-                begin = previous;
-            }
-            std::size_t end = begin;
-            while (is_space(end)) {
-                end = next_codepoint(input_, end);
-            }
-            input_anchor_ = begin;
-            input_cursor_ = end;
-        } else {
-            while (begin > 0) {
-                const std::size_t previous =
-                    previous_codepoint(input_, begin);
-                if (is_space(previous)) {
-                    break;
-                }
-                begin = previous;
-            }
-            std::size_t end = begin;
-            while (end < input_.size() && !is_space(end)) {
-                end = next_codepoint(input_, end);
-            }
-            input_anchor_ = begin;
-            input_cursor_ = end;
-        }
-        preedit_.clear();
-        preedit_cursor_ = -1;
-        key_text_history_.clear();
     }
 
     void input_select_line_at(std::size_t offset) {
-        if (input_layout_.empty()) {
+        if (input_layout_.empty() || !input_edit_) {
             return;
         }
         const std::size_t index =
             input_line_for_offset(input_layout_, offset);
-        input_anchor_ = input_layout_[index].start;
-        input_cursor_ = input_layout_[index].end;
-        preedit_.clear();
-        preedit_cursor_ = -1;
-        key_text_history_.clear();
+        (void)input_edit_->set_selection(input_layout_[index].start,
+                                         input_layout_[index].end);
     }
 
     Rect conversation_viewport_rect() const {
@@ -2543,7 +2327,7 @@ public:
         if (wish.empty()) {
             return false;
         }
-        input_ = std::move(wish);
+        set_input_text(std::move(wish));
         send_wish();
         return true;
     }
@@ -2683,7 +2467,7 @@ public:
         turn_cancelled_ = false;
         set_input_text(std::move(selected_text));
         set_input_focus(true);
-        prefill = input_;
+        prefill = std::string(input_text());
         status = "已从消息创建分支；可编辑后发送";
         request_frame();
         return true;
@@ -3206,7 +2990,7 @@ public:
         if (!agent) {
             return;
         }
-        std::string wish = trim_copy(input_);
+        std::string wish = trim_copy(input_text());
         if (wish.empty()) {
             return;
         }
@@ -3481,9 +3265,17 @@ public:
         if (input_focused_) {
             (void)canvas.stroke(field, 20.0f, 1.0f, ThemeColor::accent);
         }
-        std::string display = input_;
-        if (!preedit_.empty()) {
-            display.insert(input_cursor_, preedit_);
+        const std::string_view preedit =
+            input_edit_ ? input_edit_->preedit() : std::string_view{};
+        const std::size_t cursor =
+            input_edit_ ? input_edit_->cursor() : 0;
+        const std::size_t anchor =
+            input_edit_ ? input_edit_->anchor() : 0;
+        const std::int32_t preedit_cursor =
+            input_edit_ ? input_edit_->preedit_cursor() : -1;
+        std::string display(input_text());
+        if (!preedit.empty()) {
+            display.insert(cursor, preedit);
         }
         const float inner_left = field.x + 14.0f;
         const float inner_width =
@@ -3507,22 +3299,23 @@ public:
                    line_height));
         const auto display_lines =
             input_layout_lines(canvas, display, inner_width);
-        input_layout_ = input_layout_lines(canvas, input_, inner_width);
+        input_layout_ =
+            input_layout_lines(canvas, input_text(), inner_width);
         const auto map_to_display = [&](std::size_t position) {
-            return position <= input_cursor_
+            return position <= cursor
                        ? position
-                       : position + preedit_.size();
+                       : position + preedit.size();
         };
         const std::size_t display_anchor =
-            map_to_display(input_anchor_);
-        std::size_t display_cursor = input_cursor_;
-        if (!preedit_.empty()) {
+            map_to_display(anchor);
+        std::size_t display_cursor = cursor;
+        if (!preedit.empty()) {
             const std::size_t preedit_position =
-                preedit_cursor_ >= 0
-                    ? std::min(preedit_.size(),
+                preedit_cursor >= 0
+                    ? std::min(preedit.size(),
                                static_cast<std::size_t>(
-                                   preedit_cursor_))
-                    : preedit_.size();
+                                   preedit_cursor))
+                    : preedit.size();
             display_cursor += preedit_position;
         }
         const auto [selection_begin, selection_end] =
@@ -3547,7 +3340,7 @@ public:
         (void)canvas.base().push_clip(
             Rect{field.x + 1.0f, field.y + 1.0f, field.width - 2.0f,
                  field.height - 2.0f});
-        if (input_.empty() && preedit_.empty()) {
+        if (input_text().empty() && preedit.empty()) {
             const auto placeholder_style = canvas.text_style(
                 TextRole::label, ThemeColor::faint);
             if (placeholder_style) {
@@ -4068,16 +3861,16 @@ public:
         }
         switch (index) {
             case 0:
-                return !input_undo_.empty();
+                return input_edit_ && input_edit_->can_undo();
             case 1:
-                return !input_redo_.empty();
+                return input_edit_ && input_edit_->can_redo();
             case 2:
             case 3:
                 return input_has_selection();
             case 4:
                 return window != nullptr;
             case 5:
-                return !input_.empty();
+                return !input_text().empty();
             default:
                 return false;
         }
@@ -4140,14 +3933,11 @@ public:
                         const auto [begin, end] = input_selection();
                         if (window != nullptr) {
                             (void)window->copy_text(
-                                std::string_view(input_).substr(
+                                input_text().substr(
                                     begin, end - begin));
                         }
                         if (index == 2) {
-                            input_record_undo();
                             (void)input_erase_selection();
-                            preedit_.clear();
-                            preedit_cursor_ = -1;
                             input_layout_.clear();
                         }
                         status = index == 2 ? "已剪切" : "已复制";
@@ -4417,8 +4207,9 @@ public:
                 if (!input_focused_) {
                     set_input_focus(true);
                 }
-                preedit_.clear();
-                preedit_cursor_ = -1;
+                if (input_edit_) {
+                    (void)input_edit_->clear_preedit();
+                }
                 text_context_menu_target_ =
                     TextContextMenuTarget::input;
                 text_context_menu_branch_entry_ = 0;
@@ -4494,8 +4285,11 @@ public:
         }
         if (input_dragging_) {
             if (event.type == PointerEventType::move) {
-                input_cursor_ = input_offset_from_point(event.x,
-                                                        event.y);
+                if (input_edit_) {
+                    (void)input_edit_->set_selection(
+                        input_edit_->anchor(),
+                        input_offset_from_point(event.x, event.y));
+                }
                 request_frame();
                 return;
             }
@@ -4674,28 +4468,22 @@ public:
                 input_offset_from_point(event.x, event.y);
             if (event.click_count >= 3) {
                 input_select_line_at(offset);
-                preedit_.clear();
-                preedit_cursor_ = -1;
                 input_dragging_ = false;
                 request_frame();
                 return;
             }
             if (event.click_count == 2 || event.double_click) {
                 input_select_word_at(offset);
-                preedit_.clear();
-                preedit_cursor_ = -1;
                 input_dragging_ = false;
                 request_frame();
                 return;
             }
             const bool extend =
                 (input_modifiers_ & key_mod_shift) != 0;
-            preedit_.clear();
-            preedit_cursor_ = -1;
-            if (!extend) {
-                input_anchor_ = offset;
+            if (input_edit_) {
+                (void)input_edit_->set_selection(
+                    extend ? input_edit_->anchor() : offset, offset);
             }
-            input_cursor_ = offset;
             input_dragging_ = true;
             request_frame();
             return;
@@ -4704,10 +4492,10 @@ public:
             if (!input_focused_) {
                 set_input_focus(true);
             }
-            preedit_.clear();
-            preedit_cursor_ = -1;
-            input_cursor_ = input_.size();
-            input_anchor_ = input_cursor_;
+            if (input_edit_) {
+                const std::size_t end = input_edit_->text().size();
+                (void)input_edit_->set_selection(end, end);
+            }
             input_dragging_ = false;
             request_frame();
             return;
@@ -4909,7 +4697,8 @@ public:
             }
             return;
         }
-        if (input_focused_ && !preedit_.empty()) {
+        if (input_focused_ && input_edit_ &&
+            !input_edit_->preedit().empty()) {
             return;
         }
         if (input_focused_) {
@@ -4928,7 +4717,8 @@ public:
                 event.keysym == XKB_KEY_Right ||
                 event.keysym == XKB_KEY_Home ||
                 event.keysym == XKB_KEY_End) {
-                std::size_t target = input_cursor_;
+                std::size_t target =
+                    input_edit_ ? input_edit_->cursor() : 0;
                 if (!shift && input_has_selection()) {
                     const auto [begin, end] = input_selection();
                     target = event.keysym == XKB_KEY_Left ||
@@ -4936,29 +4726,33 @@ public:
                                  ? begin
                                  : end;
                 } else if (event.keysym == XKB_KEY_Left) {
-                    target = ctrl ? previous_word(input_, input_cursor_)
+                    target = ctrl ? previous_word(input_text(),
+                                                  input_edit_->cursor())
                                   : previous_codepoint(
-                                        input_, input_cursor_);
+                                        input_text(),
+                                        input_edit_->cursor());
                 } else if (event.keysym == XKB_KEY_Right) {
-                    target = ctrl ? next_word(input_, input_cursor_)
-                                  : next_codepoint(input_,
-                                                   input_cursor_);
+                    target = ctrl ? next_word(input_text(),
+                                              input_edit_->cursor())
+                                  : next_codepoint(
+                                        input_text(),
+                                        input_edit_->cursor());
                 } else if (event.keysym == XKB_KEY_Home) {
                     if (ctrl || input_layout_.empty()) {
                         target = 0;
                     } else {
                         const std::size_t line =
                             input_line_for_offset(input_layout_,
-                                                  input_cursor_);
+                                                  input_edit_->cursor());
                         target = input_layout_[line].start;
                     }
                 } else {
                     if (ctrl || input_layout_.empty()) {
-                        target = input_.size();
+                        target = input_text().size();
                     } else {
                         const std::size_t line =
                             input_line_for_offset(input_layout_,
-                                                  input_cursor_);
+                                                  input_edit_->cursor());
                         target = input_layout_[line].end;
                     }
                 }
@@ -5011,7 +4805,7 @@ public:
                 if (input_has_selection() && window != nullptr) {
                     const auto [begin, end] = input_selection();
                     (void)window->copy_text(
-                        std::string_view(input_).substr(
+                        input_text().substr(
                             begin, end - begin));
                 }
                 return;
@@ -5019,15 +4813,13 @@ public:
             if (ctrl && event.keysym == XKB_KEY_x) {
                 if (input_has_selection()) {
                     const auto [begin, end] = input_selection();
-                    input_record_undo();
                     if (window != nullptr) {
                         (void)window->copy_text(
-                            std::string_view(input_).substr(
+                            input_text().substr(
                                 begin, end - begin));
                     }
                     (void)input_erase_selection();
                     input_layout_.clear();
-                    preedit_.clear();
                     request_frame();
                 }
                 return;
@@ -5111,27 +4903,10 @@ public:
             permission_menu_open_) {
             return;
         }
-        const std::string previous_preedit = preedit_;
-        if (event.delete_before != 0 || event.delete_after != 0) {
-            if (!input_erase_selection()) {
-                for (std::uint32_t i = 0; i < event.delete_before; ++i) {
-                    input_delete_backward();
-                }
-                for (std::uint32_t i = 0; i < event.delete_after; ++i) {
-                    input_delete_forward();
-                }
-            }
+        if (input_edit_) {
+            (void)input_edit_->apply_text_input(event);
+            input_layout_.clear();
         }
-        if (!event.commit.empty()) {
-            input_discard_key_fallback(
-                previous_preedit.empty() ? event.commit
-                                         : previous_preedit);
-            input_insert_text(event.commit);
-        } else if (!event.preedit.empty()) {
-            input_discard_key_fallback(event.preedit);
-        }
-        preedit_.assign(event.preedit);
-        preedit_cursor_ = event.preedit_cursor;
         request_frame();
     }
 
@@ -5606,7 +5381,7 @@ public:
         libliui::ui::ButtonDesc send;
         send.label = busy_ ? "追加" : "发送";
         send.kind = libliui::ui::ButtonKind::primary;
-        send.state = (!has_non_space(input_))
+        send.state = (!has_non_space(input_text()))
                          ? libliui::ui::ButtonState::disabled
                          : libliui::ui::ButtonState::none;
         send.height = composer_toolbar_height;
@@ -6163,15 +5938,15 @@ private:
                 if (caret < 0 || anchor < 0) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
-                app->input_cursor_ = std::min<std::size_t>(
-                    static_cast<std::size_t>(caret),
-                    app->input_.size());
-                app->input_anchor_ = std::min<std::size_t>(
-                    static_cast<std::size_t>(anchor),
-                    app->input_.size());
-                app->preedit_.clear();
-                app->preedit_cursor_ = -1;
-                app->key_text_history_.clear();
+                if (app->input_edit_) {
+                    (void)app->input_edit_->set_selection(
+                        std::min<std::size_t>(
+                            static_cast<std::size_t>(anchor),
+                            app->input_edit_->text().size()),
+                        std::min<std::size_t>(
+                            static_cast<std::size_t>(caret),
+                            app->input_edit_->text().size()));
+                }
                 app->input_layout_.clear();
                 app->input_dragging_ = false;
                 app->request_frame();
@@ -6457,7 +6232,9 @@ private:
         wish_node.role = "text_field";
         wish_node.name = "愿望";
         wish_node.description = "输入要交给景的愿望";
-        wish_node.value = input_.c_str();
+        const std::string_view wish_text = input_text();
+        wish_node.value =
+            wish_text.empty() ? "" : wish_text.data();
         const Rect field = input_field_rect();
         wish_node.bounds[0] = field.x;
         wish_node.bounds[1] = field.y;
@@ -6468,8 +6245,10 @@ private:
             LIBLIUI_AGENCY_NODE_EDITABLE |
             LIBLIUI_AGENCY_NODE_FOCUSABLE |
             (input_focused_ ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
-        wish_node.caret = input_cursor_;
-        wish_node.anchor = input_anchor_;
+        wish_node.caret =
+            input_edit_ ? input_edit_->cursor() : 0;
+        wish_node.anchor =
+            input_edit_ ? input_edit_->anchor() : 0;
         wish_node.actions = wish_actions;
         wish_node.action_count = 3;
         set_node(wish_node);
@@ -7079,7 +6858,7 @@ private:
                         const std::vector<std::string> recovered =
                             agent->take_pending_messages();
                         if (!recovered.empty()) {
-                            std::string merged = input_;
+                            std::string merged(input_text());
                             for (const std::string &message : recovered) {
                                 if (!merged.empty()) {
                                     merged.push_back('\n');
@@ -7119,8 +6898,9 @@ private:
         }
         input_focused_ = focused;
         if (!focused) {
-            preedit_.clear();
-            key_text_history_.clear();
+            if (input_edit_) {
+                (void)input_edit_->clear_preedit();
+            }
             input_dragging_ = false;
         }
         if (window != nullptr) {
@@ -7144,9 +6924,9 @@ private:
         }
         if (focused) {
             input_focused_ = false;
-            preedit_.clear();
-            preedit_cursor_ = -1;
-            key_text_history_.clear();
+            if (input_edit_) {
+                (void)input_edit_->clear_preedit();
+            }
             input_dragging_ = false;
             search_focused_ = true;
             search_cursor_ =
@@ -7178,20 +6958,13 @@ private:
         request_frame();
     }
 
-    std::string input_;
-    std::string preedit_;
-    std::string key_text_history_;
-    int preedit_cursor_ = -1;
-    std::size_t input_cursor_ = 0;
-    std::size_t input_anchor_ = 0;
+    std::optional<TextEdit> input_edit_;
     bool input_dragging_ = false;
     std::uint32_t input_modifiers_ = 0;
     std::size_t input_scroll_line_ = 0;
     std::size_t input_visible_lines_ = 1;
     float input_line_height_ = 22.0f;
     std::vector<InputLayoutLine> input_layout_;
-    std::vector<InputSnapshot> input_undo_;
-    std::vector<InputSnapshot> input_redo_;
     bool input_focused_ = false;
     std::string search_query_;
     std::string search_preedit_;
