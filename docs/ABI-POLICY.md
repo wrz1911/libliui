@@ -353,7 +353,7 @@ libliui_core_canvas_draw_icon
   `LinkState`、`LinkSize`、`TabsDesc`、`TabsState`、`TabsSize`，以及可选
   net 的 `Request`/`Response`，以及 `SegmentedDesc`、`SegmentedState`、
   `SegmentedSize`、`SpinnerDesc`、`SkeletonDesc`、`MenuItem`、
-  `MenuItemFlag`、`MenuDesc`、`MenuSize`、`TooltipDesc`、`TooltipSize`、
+  `MenuItemFlag`、`MenuDesc`、`MenuSize`、`MenuHit`、`TooltipDesc`、`TooltipSize`、
   `ToastDesc`、`ToastSize`、`DialogDesc`、`DialogSize`、`TextAreaDesc`、
   `TextAreaState`、`TextAreaSize`、`SelectDesc`、`SelectState`、
   `SelectSize`、`LabelDesc`、`LabelAlign`、`LabelSize`，以及可选 icons 的
@@ -454,7 +454,8 @@ libliui_core_canvas_draw_icon
   只负责绘制；
 - `libliui_ui_menu_desc` 以 `struct_size` 版本化；labels/icons/label_lengths/
   icon_lengths/flags 是并行调用方数组，hovered/focused 允许 -1；Menu 只做
-  绘制，不处理弹出或键盘语义；
+  绘制，不处理弹出或键盘语义；`libliui_ui_menu_item_rect`/`item_at`
+  提供与绘制一致的扁平条目几何与命中，不保存 open/focus/hover 状态；
 - `libliui_ui_tooltip_desc`/`libliui_ui_toast_desc` 以 `struct_size` 版本化；
   Tooltip 文本非空，Toast 文本非空且 icon 可空（默认 info）；二者只做绘制；
 - `libliui_ui_dialog_desc` 以 `struct_size` 版本化；title 非空，detail 使用

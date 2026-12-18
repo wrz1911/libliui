@@ -295,7 +295,9 @@
 - 公开 UI Spinner/Skeleton 绘制：`libliui_ui_spinner_draw`/
   `libliui_ui_skeleton_draw`、UI Canvas 主题色 arc 与 C++26 封装；
 - 公开 UI Menu 绘制：`libliui_ui_menu_measure`/`draw`，label/icon/flags、
-  checked/danger/disabled/separator、hover/focused 行高亮；
+  checked/danger/disabled/separator、hover/focused 行高亮；新增无状态
+  `libliui_ui_menu_item_rect`/`item_at` 条目几何与命中，定位继续复用
+  `libliui_ui_layout_place_floating`；
 - 公开 UI Tooltip/Toast 绘制：提示气泡与通知卡片测量/绘制、图标/error 色；
 - 公开 UI Dialog 绘制：标题、显式换行 detail、primary/ghost 按钮、阴影与
   clip；

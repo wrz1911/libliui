@@ -891,6 +891,8 @@ header libliui/ui/menu.h
   typedef libliui_ui_menu_desc = struct libliui_ui_menu_desc
   typedef libliui_ui_menu_item_flag = enum libliui_ui_menu_item_flag
   function libliui_ui_menu_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, libliui_rect)
+  function libliui_ui_menu_item_at : libliui_result (const libliui_ui_menu_desc *, libliui_rect, float, float, _Bool *, int32_t *)
+  function libliui_ui_menu_item_rect : libliui_result (const libliui_ui_menu_desc *, libliui_rect, uint32_t, libliui_rect *)
   function libliui_ui_menu_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_menu_desc *, float *, float *)
 header libliui/ui/menu_bar.h
   enum libliui_ui_menu_bar_item_flag underlying=unsigned int size=4 align=4

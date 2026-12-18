@@ -81,7 +81,59 @@ bool has_icons(const libliui_ui_menu_desc *desc) noexcept {
     return false;
 }
 
+libliui_rect item_band(const libliui_ui_menu_desc &desc, libliui_rect rect,
+                       std::uint32_t index) noexcept {
+    float y = rect.y + menu_padding;
+    for (std::uint32_t i = 0; i < index; ++i) {
+        y += (desc.flags[i] & LIBLIUI_UI_MENU_ITEM_SEPARATOR) != 0
+                 ? separator_height
+                 : item_height;
+    }
+    const bool separator =
+        (desc.flags[index] & LIBLIUI_UI_MENU_ITEM_SEPARATOR) != 0;
+    return libliui_rect{rect.x + menu_padding, y,
+                        std::max(0.0f, rect.width - 18.0f),
+                        separator ? separator_height : item_height};
+}
+
 } // namespace
+
+extern "C" libliui_result
+libliui_ui_menu_item_rect(const libliui_ui_menu_desc *desc,
+                          libliui_rect rect, uint32_t index,
+                          libliui_rect *out_rect) {
+    if (!valid_desc(desc) || !valid_rect(rect) || index >= desc->item_count ||
+        out_rect == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_rect = item_band(*desc, rect, index);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_ui_menu_item_at(const libliui_ui_menu_desc *desc,
+                        libliui_rect rect, float x, float y,
+                        bool *out_hit, int32_t *out_index) {
+    if (!valid_desc(desc) || !valid_rect(rect) || !std::isfinite(x) ||
+        !std::isfinite(y) || out_hit == nullptr || out_index == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_hit = false;
+    *out_index = -1;
+    for (std::uint32_t i = 0; i < desc->item_count; ++i) {
+        if ((desc->flags[i] & LIBLIUI_UI_MENU_ITEM_SEPARATOR) != 0) {
+            continue;
+        }
+        const libliui_rect band = item_band(*desc, rect, i);
+        if (x >= band.x && x < band.x + band.width && y >= band.y &&
+            y < band.y + band.height) {
+            *out_hit = true;
+            *out_index = static_cast<int32_t>(i);
+            break;
+        }
+    }
+    return LIBLIUI_RESULT_OK;
+}
 
 extern "C" libliui_result
 libliui_ui_menu_measure(const libliui_ui_canvas *canvas,

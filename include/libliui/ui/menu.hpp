@@ -44,6 +44,11 @@ struct MenuSize {
     float height = 0.0f;
 };
 
+struct MenuHit {
+    bool hit = false;
+    int index = -1;
+};
+
 namespace detail {
 struct MenuView {
     std::vector<const char *> labels;
@@ -133,6 +138,72 @@ draw_menu(const Canvas &canvas, core::Rect rect, const MenuDesc &desc) {
     return to_expected(libliui_ui_menu_draw(
         canvas.native_handle(), &public_desc,
         libliui_rect{rect.x, rect.y, rect.width, rect.height}));
+}
+
+/*
+ * Stateless flat-menu geometry/hit. Positioning is caller-side and can reuse
+ * layout::place_floating with the measured MenuSize.
+ */
+inline std::expected<core::Rect, Error>
+menu_item_rect(const MenuDesc &desc, core::Rect rect, std::uint32_t index) {
+    auto view = detail::make_menu_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    libliui_ui_menu_desc public_desc{};
+    public_desc.struct_size = sizeof(public_desc);
+    public_desc.labels =
+        view->labels.empty() ? nullptr : view->labels.data();
+    public_desc.label_lengths =
+        view->label_lengths.empty() ? nullptr : view->label_lengths.data();
+    public_desc.icons = view->icons.empty() ? nullptr : view->icons.data();
+    public_desc.icon_lengths =
+        view->icon_lengths.empty() ? nullptr : view->icon_lengths.data();
+    public_desc.flags = view->flags.empty() ? nullptr : view->flags.data();
+    public_desc.item_count =
+        static_cast<std::uint32_t>(view->labels.size());
+    public_desc.hovered = desc.hovered;
+    public_desc.focused = desc.focused;
+    libliui_rect band{};
+    const libliui_result result = libliui_ui_menu_item_rect(
+        &public_desc,
+        libliui_rect{rect.x, rect.y, rect.width, rect.height}, index, &band);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return core::Rect{band.x, band.y, band.width, band.height};
+}
+
+inline std::expected<MenuHit, Error>
+hit_menu(const MenuDesc &desc, core::Rect rect, float x, float y) {
+    auto view = detail::make_menu_view(desc);
+    if (!view) {
+        return std::unexpected(view.error());
+    }
+    libliui_ui_menu_desc public_desc{};
+    public_desc.struct_size = sizeof(public_desc);
+    public_desc.labels =
+        view->labels.empty() ? nullptr : view->labels.data();
+    public_desc.label_lengths =
+        view->label_lengths.empty() ? nullptr : view->label_lengths.data();
+    public_desc.icons = view->icons.empty() ? nullptr : view->icons.data();
+    public_desc.icon_lengths =
+        view->icon_lengths.empty() ? nullptr : view->icon_lengths.data();
+    public_desc.flags = view->flags.empty() ? nullptr : view->flags.data();
+    public_desc.item_count =
+        static_cast<std::uint32_t>(view->labels.size());
+    public_desc.hovered = desc.hovered;
+    public_desc.focused = desc.focused;
+    bool hit = false;
+    std::int32_t index = -1;
+    const libliui_result result = libliui_ui_menu_item_at(
+        &public_desc,
+        libliui_rect{rect.x, rect.y, rect.width, rect.height}, x, y, &hit,
+        &index);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return MenuHit{hit, static_cast<int>(index)};
 }
 
 } // namespace libliui::ui

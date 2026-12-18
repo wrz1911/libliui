@@ -516,6 +516,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-448 | 阶段决定：libliui 进入稳定维护阶段；不再新增功能，只做缺陷修复、性能/稳定性、安全、测试、文档与工具链兼容维护；保持现有公共 C ABI/API 稳定，确需破坏性变更须用户明确确认并同步 ABI 快照、契约、示例与文档；新增功能须用户明确要求；沿用现有模块边界，不做顺手重构 | 用户（2026-12-18）明确“不是新增功能了，进入稳定维护阶段”；覆盖 A-30 中“开发期允许破坏性调整”的当前适用性，避免把维护工作扩张为功能开发 |
 | B-449 | 稳定维护长期目标（用户批准）：执行 `docs/MAINTENANCE.md` 的 A1/A2/A3/A5/B1/B2 小项/B5/C1；允许这些目标所需的最小公共 API/ABI 追加；A4/A6/A7/B3/B2 大项/B4 及需用户决定事项暂缓；不改变 B-448 不新增其他功能 | 用户（2026-12-18）批准改进/维护项并允许少量新 ABI，要求先列长期目标、完成推荐项，需用户决定的暂缓 |
 | B-450 | 公开 UI 滚动无状态辅助（A2）：新增 `libliui_ui_scrollbar_layout`/`hit`/`drag_value` 与 `libliui_ui_scroll_area_layout` 及 C++ 封装；只返回轨道、滑块、视口、偏移和命中数据，不保存滚动/拖拽状态；景滚动条拖动改用这些辅助 | 执行 B-449 的 A2；景原来自行计算滚动条几何与点击/拖动换算，两个应用可复用无状态结果；几何与 `scrollbar_draw`/`scroll_area_draw` 共用实现，保持绘制与命中一致 |
+| B-451 | 公开 UI 扁平菜单无状态辅助（A3）：新增 `libliui_ui_menu_item_rect`/`item_at` 与 C++ `menu_item_rect`/`hit_menu`；条目/分隔线几何与 `menu_draw` 一致，仅非分隔项可命中，定位继续使用 `libliui_ui_layout_place_floating`；不保存 open/focus/hover 或外点关闭状态 | 执行 B-449 的 A3；景和奇门都在应用层重复计算菜单条目命中，公共 Menu 只有 measure/draw；先补扁平菜单几何，分组标题/滚动菜单和完整交互另设计 |
 
 ## 3. 继承自 Lyren
 

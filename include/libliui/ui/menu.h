@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "libliui/core/error.h"
@@ -34,6 +35,24 @@ typedef struct libliui_ui_menu_desc {
     int32_t hovered;
     int32_t focused;
 } libliui_ui_menu_desc;
+
+/*
+ * Stateless item geometry and hit testing matching menu_draw's flat layout:
+ * 6px inner padding, 34px item rows and 9px separator bands. item_rect
+ * returns the band for any index; item_at reports only selectable
+ * non-separator rows. Menu positioning remains caller-side; use
+ * libliui_ui_layout_place_floating with the measured menu size. No open,
+ * focus, hover or dismissal state is stored here.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_menu_item_rect(const libliui_ui_menu_desc *desc,
+                          libliui_rect rect, uint32_t index,
+                          libliui_rect *out_rect);
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_menu_item_at(const libliui_ui_menu_desc *desc,
+                        libliui_rect rect, float x, float y,
+                        bool *out_hit, int32_t *out_index);
 
 LIBLIUI_UI_API libliui_result
 libliui_ui_menu_measure(const libliui_ui_canvas *canvas,
