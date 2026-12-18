@@ -111,6 +111,9 @@
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。
     文本、选区、撤销、IME preedit 与按键回退由公共 `libliui::ui::TextEdit`
     维护；`examples/jing/main.cpp` 只维护换行布局、滚动和键位映射。
+    `set_text_input` 按折行/滚动/preedit 计算真实光标矩形并同步
+    surrounding/cursor/anchor，搜索框也按自身光标位置发送，不能退回整个
+    输入框作为候选窗锚点。
   - 会话区和系统区正文支持鼠标拖选与高亮，右键“复制”复制选区片段；无选区
     时禁用。命中用公共 `libliui::ui::DocumentHitTester`（借用主题、由核心
     离屏文本上下文支撑，不创建 Canvas），选区端点保存在 entry/block/byte

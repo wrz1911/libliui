@@ -3403,6 +3403,9 @@ public:
                 text_top +
                 static_cast<float>(caret_line - first_line) *
                     line_height;
+            input_caret_rect_ =
+                Rect{caret_x, caret_y, 2.0f,
+                     std::max(1.0f, line_height)};
             (void)canvas.fill(
                 Rect{caret_x, caret_y + 2.0f, 2.0f,
                      std::max(1.0f, line_height - 4.0f)},
@@ -5043,6 +5046,9 @@ public:
                 const float caret_x = std::min(
                     field.x + pad + (width ? *width : 0.0f),
                     field.x + field.width - 4.0f);
+                search_caret_rect_ =
+                    Rect{caret_x, field.y + 8.0f, 2.0f,
+                         field.height - 16.0f};
                 (void)canvas.fill(
                     Rect{caret_x, field.y + 8.0f, 2.0f,
                          field.height - 16.0f},
@@ -5525,6 +5531,7 @@ public:
         if (account_panel_open_) {
             draw_account_panel(canvas);
         }
+        sync_text_input_state();
         sync_world();
     }
 
@@ -6889,6 +6896,57 @@ private:
         }
     }
 
+    void sync_text_input_state() {
+        if (window == nullptr) {
+            return;
+        }
+        libliui::core::TextInputState state;
+        if (search_focused_) {
+            state.enabled = true;
+            Rect caret = search_caret_rect_;
+            if (caret.width <= 0.0f || caret.height <= 0.0f) {
+                const Rect field = sidebar_search_field_rect();
+                caret = Rect{field.x + 10.0f, field.y + 8.0f,
+                             2.0f, field.height - 16.0f};
+            }
+            state.x = static_cast<std::int32_t>(std::lround(caret.x));
+            state.y = static_cast<std::int32_t>(std::lround(caret.y));
+            state.w = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(caret.width)));
+            state.h = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(caret.height)));
+            state.surrounding = search_query_;
+            state.cursor = static_cast<std::int32_t>(search_cursor_);
+            state.anchor = static_cast<std::int32_t>(search_anchor_);
+        } else if (input_focused_) {
+            state.enabled = true;
+            Rect caret = input_caret_rect_;
+            if (caret.width <= 0.0f || caret.height <= 0.0f) {
+                const Rect field = input_field_rect();
+                caret = Rect{field.x + 14.0f, field.y + 10.0f,
+                             2.0f, 22.0f};
+            }
+            state.x = static_cast<std::int32_t>(std::lround(caret.x));
+            state.y = static_cast<std::int32_t>(std::lround(caret.y));
+            state.w = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(caret.width)));
+            state.h = std::max(
+                1, static_cast<std::int32_t>(
+                       std::lround(caret.height)));
+            state.surrounding = input_text();
+            if (input_edit_) {
+                state.cursor = static_cast<std::int32_t>(
+                    input_edit_->cursor());
+                state.anchor = static_cast<std::int32_t>(
+                    input_edit_->anchor());
+            }
+        }
+        (void)window->set_text_input(state);
+    }
+
     void set_input_focus(bool focused) {
         if (focused && search_focused_) {
             search_focused_ = false;
@@ -6903,18 +6961,7 @@ private:
             }
             input_dragging_ = false;
         }
-        if (window != nullptr) {
-            libliui::core::TextInputState state;
-            state.enabled = focused;
-            if (focused) {
-                const Rect field = input_field_rect();
-                state.x = static_cast<std::int32_t>(field.x);
-                state.y = static_cast<std::int32_t>(field.y);
-                state.w = static_cast<std::int32_t>(field.width);
-                state.h = static_cast<std::int32_t>(field.height);
-            }
-            (void)window->set_text_input(state);
-        }
+        sync_text_input_state();
         request_frame();
     }
 
@@ -6933,16 +6980,7 @@ private:
                 std::min(search_cursor_, search_query_.size());
             search_anchor_ =
                 std::min(search_anchor_, search_query_.size());
-            if (window != nullptr) {
-                libliui::core::TextInputState state;
-                state.enabled = true;
-                const Rect field = sidebar_search_field_rect();
-                state.x = static_cast<std::int32_t>(field.x);
-                state.y = static_cast<std::int32_t>(field.y);
-                state.w = static_cast<std::int32_t>(field.width);
-                state.h = static_cast<std::int32_t>(field.height);
-                (void)window->set_text_input(state);
-            }
+            sync_text_input_state();
             request_frame();
             return;
         }
@@ -6950,11 +6988,7 @@ private:
         search_preedit_.clear();
         search_preedit_cursor_ = -1;
         search_key_text_history_.clear();
-        if (window != nullptr && !input_focused_) {
-            libliui::core::TextInputState state;
-            state.enabled = false;
-            (void)window->set_text_input(state);
-        }
+        sync_text_input_state();
         request_frame();
     }
 
@@ -6965,6 +6999,8 @@ private:
     std::size_t input_visible_lines_ = 1;
     float input_line_height_ = 22.0f;
     std::vector<InputLayoutLine> input_layout_;
+    Rect input_caret_rect_{};
+    Rect search_caret_rect_{};
     bool input_focused_ = false;
     std::string search_query_;
     std::string search_preedit_;

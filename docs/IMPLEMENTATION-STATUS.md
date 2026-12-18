@@ -472,6 +472,9 @@
   文本/选区/撤销/IME 状态由公共 `ui::TextEdit` 维护；
 - 输入回退：英文/关闭输入法时直接使用按键文本；中文预编辑/提交到达时
   移除对应的按键回退文本，兼容两种文本输入来源；
+- 输入法候选窗光标跟随：输入框按折行、纵向滚动和 preedit 光标计算
+  `set_text_input` 光标矩形，并同步周围文本/光标/锚点；搜索框按自身光标
+  位置发送；
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
   Agent 发出 `model_started`/`reasoning_delta`/`assistant_delta`/`tool_call_delta`
   事件；聊天区显示
