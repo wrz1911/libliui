@@ -294,4 +294,42 @@ namespace libliui::gfx {
         return linear_bt2020;
     }
 
+    inline float output_luminance_nits(
+        const std::array<float, 3> &encoded,
+        OutputColorSpace color_space) noexcept {
+        switch (color_space) {
+        case OutputColorSpace::srgb: {
+            const std::array<float, 3> linear = srgb_to_linear(encoded);
+            return (0.2126390f * linear[0] + 0.7151687f * linear[1] +
+                    0.0721923f * linear[2]) *
+                   sdr_reference_white_nits;
+        }
+        case OutputColorSpace::scrgb_linear:
+            return (0.2126390f * encoded[0] + 0.7151687f * encoded[1] +
+                    0.0721923f * encoded[2]) *
+                   scrgb_reference_divisor;
+        case OutputColorSpace::bt2100_pq: {
+            const std::array<float, 3> linear{
+                pq_decode_component(encoded[0]) * 10000.0f,
+                pq_decode_component(encoded[1]) * 10000.0f,
+                pq_decode_component(encoded[2]) * 10000.0f};
+            return 0.2627002f * linear[0] + 0.6779981f * linear[1] +
+                   0.0593017f * linear[2];
+        }
+        case OutputColorSpace::display_p3: {
+            const std::array<float, 3> linear{
+                std::pow(std::max(finite_or_zero(encoded[0]), 0.0f),
+                         2.2f),
+                std::pow(std::max(finite_or_zero(encoded[1]), 0.0f),
+                         2.2f),
+                std::pow(std::max(finite_or_zero(encoded[2]), 0.0f),
+                         2.2f)};
+            return (0.2289746f * linear[0] + 0.6917385f * linear[1] +
+                    0.0792869f * linear[2]) *
+                   sdr_reference_white_nits;
+        }
+        }
+        return 0.0f;
+    }
+
 } // namespace libliui::gfx

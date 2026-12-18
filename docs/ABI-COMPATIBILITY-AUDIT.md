@@ -190,3 +190,5 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
   `asan` 72/72、`media-asan` 128/128；安装消费者烟测与
   `tests/integration/color_wayland.sh` 四模式通过；默认 SDR 的宽色域/亮度
   裁剪仍按本阶段限制记录。
+- 后续 B-470 只增加内部 `Renderer::capture_next_raw` 与验证工具目标，未
+  新增公共符号或公共头，公共 ABI/库存数量不变。

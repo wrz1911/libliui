@@ -187,6 +187,10 @@ HDR/宽色域窗口启用线性 BT.2020 工作空间。当前行为：
   display-p3 和 custom 设置颜色描述，并在 `APPLIED` 后捕获 0.25 灰色背景
   上的 0.5 sRGB 灰色纹理，再叠加 0.5 alpha 黑色，检查线性工作空间中的
   纹理转换、线性混合以及往返 sRGB 捕获；本轮四种模式均通过；
+- `tests/integration/hdr_raw_wayland.sh` 在 KWin 虚拟会话中运行内部验证
+  工具，对 scrgb/bt2100/display-p3 的白色与 0.5 灰色读取实际 RGBA16F
+  交换链原始像素，校验格式、编码值与名义亮度（白色 203 cd/m²、灰色约
+  43.45 cd/m²）；
 - `tests/core/test_color_pipeline.cpp` 校验 sRGB/scRGB/BT.2100/Display P3
   的正逆转换、203 cd/m² 参考白，以及 sRGB↔线性 BT.2020 工作空间转换；
   GPU 侧在 `core.canvas_core_offscreen` 的 Wayland 用例中检查 sRGB、线性
@@ -195,7 +199,8 @@ HDR/宽色域窗口启用线性 BT.2020 工作空间。当前行为：
 
 ## 7. 未覆盖
 
-- 色调映射与亮度测量、输出 HDR 信号的逐像素验证；
+- 真实显示器的亮度/色彩测量与 tone mapping；软件层的原始输出逐像素与
+  名义亮度校验已由 `libliui_hdr_raw_verify_test` 覆盖；
 - color-representation 扩展集成；
 - 默认 SDR 窗口统一到线性工作空间（当前仅内置 HDR/宽色域窗口启用）。
 
@@ -204,4 +209,5 @@ HDR/宽色域窗口启用线性 BT.2020 工作空间。当前行为：
 description/ICC 创建 API”、sRGB 工作空间的输出编码，以及内置
 HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成子集；真实 HDR/宽色域
 显示器会话与 Weston ICC 成功路径均已验证，色彩精确/亮度测量、默认 SDR
-的线性工作空间和 color-representation 扩展仍标记未验证。
+显示器的亮度/色彩测量、tone mapping、默认 SDR 的线性工作空间和
+color-representation 扩展仍标记未验证。

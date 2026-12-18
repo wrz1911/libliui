@@ -22,11 +22,12 @@
   后续若要把这些语义公开，需另立设计与公共 ABI 阶段；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
-- B2 大项剩余：默认 SDR 的线性工作空间、色调映射与亮度/输出像素验证、
-  应用级重新栅格化策略和 color-representation 扩展仍待决定；应用级滚动
-  锚定/深度视口局部重排（B-466）、HDR 输出编码/格式（B-467）、内置
-  HDR/宽色域窗口的线性工作空间/最终合成（B-468）以及非 sRGB Texture/
-  Image 源颜色空间入口（B-469）已完成；
+- B2 大项剩余：默认 SDR 的线性工作空间、真实显示器亮度/色彩测量与
+  tone mapping、应用级重新栅格化策略和 color-representation 扩展仍待
+  决定；应用级滚动锚定/深度视口局部重排（B-466）、HDR 输出编码/格式
+  （B-467）、内置 HDR/宽色域窗口的线性工作空间/最终合成（B-468）、
+  非 sRGB Texture/Image 源颜色空间入口（B-469）和软件层 HDR 原始输出/
+  名义亮度验证（B-470）已完成；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
 - GPU stencil、Paint 的 shadow/color-matrix/glow filter、自定义顶点/UBO 的
   更多一致性和验证。

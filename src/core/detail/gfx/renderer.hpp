@@ -112,6 +112,14 @@ namespace libliui::gfx {
         bool stale = true;
     };
 
+    struct RawReadback {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        OutputColorSpace output_color_space = OutputColorSpace::srgb;
+        std::span<const std::uint8_t> pixels;
+    };
+
     class Renderer {
     public:
         explicit Renderer(Context &ctx);
@@ -197,6 +205,14 @@ namespace libliui::gfx {
         void capture_next(const Target &t, std::move_only_function<void(uint8_t *bgra, uint32_t width, uint32_t height)> fn) {
             capture_target_ = &t;
             capture_ = std::move(fn);
+        }
+        // Internal validation hook: the next draw of t also reads the raw
+        // swapchain pixels (R16F or BGRA8) without display-encoded conversion.
+        void capture_next_raw(
+            const Target &t,
+            std::move_only_function<void(const RawReadback &)> fn) {
+            raw_capture_target_ = &t;
+            raw_capture_ = std::move(fn);
         }
 
     private:
@@ -364,6 +380,8 @@ namespace libliui::gfx {
         uint64_t submitted_ = 0, completed_ = 0;
         std::move_only_function<void(uint8_t *, uint32_t, uint32_t)> capture_;
         const Target *capture_target_ = nullptr;
+        std::move_only_function<void(const RawReadback &)> raw_capture_;
+        const Target *raw_capture_target_ = nullptr;
         bool working_linear_ = false;
         bool initialized_ = false;
         std::uint64_t generation_ = 0;

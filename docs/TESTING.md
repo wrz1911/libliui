@@ -1832,3 +1832,30 @@ bash tests/integration/color_wayland.sh build
   `asan` 72/72、`media-asan` 128/128；`static`、`media-static`、
   `file-picker-static` 安装消费者烟测通过；`git diff --check` 与文档链接
   检查通过。
+
+## 63. HDR 原始输出与名义亮度验证（B2，2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_hdr_raw_verify_test
+bash tests/integration/hdr_raw_wayland.sh build
+```
+
+- 内部工具 `tests/integration/hdr_raw_verify.cpp` 创建普通 Wayland 窗口，
+  设置内置 scrgb/bt2100/display-p3 颜色模式，在 `APPLIED` 后通过
+  `Renderer::capture_next_raw` 读取下一帧的原始交换链像素，不做 SDR
+  显示编码逆转换；窗口内容为 sRGB 白色（1.0）或 0.5 灰色；
+- 工具校验目标格式为 `VK_FORMAT_R16G16B16A16_SFLOAT`、目标输出颜色空间、
+  中心像素预乘 RGBA16F 编码值与 CPU 预期一致，并按输出颜色空间计算
+  名义亮度；期望白色 203 cd/m²、0.5 灰色 43.45 cd/m²；
+- 2026-12-18 在 KWin 虚拟会话实测：
+  `scrgb` 白色编码 2.5371（202.97 nits）、灰色 0.5430（43.44 nits）；
+  `bt2100` 白色编码 0.5806（202.76 nits）、灰色 0.4268（43.33 nits）；
+  `display-p3` 白色 1.0000（203.00 nits）、灰色 0.4961（43.42 nits）；
+  六组均返回 0；
+- 这是软件层的实际交换链原始输出与名义亮度验证；真实显示器的光度/色度
+  测量、tone mapping 和 visual HDR 画质评估仍需要硬件测量条件，不能由该
+  工具替代；工具不注册到 CTest，避免无显示 CI 失败，也不改变 CTest 计数。
+- 全 15 个公共预设通过且计数不变；ASan/UBSan 为 `asan` 72/72、
+  `media-asan` 128/128；安装消费者烟测通过；`color_wayland.sh` 四模式
+  通过；`git diff --check` 与文档链接检查通过。

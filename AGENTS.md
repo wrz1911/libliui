@@ -93,7 +93,9 @@
 - B2 重排（B-466）：`DocumentFlow` 追加 `update_anchored`/
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
-  B2 仍需处理默认 SDR 的线性工作空间、HDR 亮度/像素验证、
+  用户在 B2 颜色管理主线后选择按顺序推进 HDR 原始输出/名义亮度验证、
+  默认 SDR 的线性工作空间和应用级重新栅格化，B4 暂缓。B2 仍需处理默认
+  SDR 线性工作空间、真实显示器亮度/色彩测量与 tone mapping、
   color-representation 扩展和应用级重新栅格化策略。
 - B2 HDR 输出首阶段（B-467）：保持预乘 sRGB 工作空间；内置 scRGB、BT.2100
   PQ、Display P3 交换链改用 `R16G16B16A16_SFLOAT` +
@@ -112,6 +114,11 @@
   Prim 位域把源颜色空间传到 shader，HDR 路径转线性 BT.2020 工作空间，
   SDR 路径转 sRGB 并裁剪。旧 `*_create` 保持 sRGB/RGBA8 快捷语义；C++
   `Canvas::create_texture_ex`/`Image::create_ex` 同步；不改已有 ABI。
+- B2 HDR 原始输出验证（B-470）：`Renderer::capture_next_raw` 读取实际 RGBA16F
+  交换链原始像素；`tests/integration/hdr_raw_verify.cpp` +
+  `tests/integration/hdr_raw_wayland.sh` 在 KWin 虚拟会话校验
+  scrgb/bt2100/display-p3 白色/0.5 灰的编码值和名义亮度（203/43.45 nits）；
+  工具仅软件层验证，真实显示亮度/色彩测量与 tone mapping 仍需硬件。
 - HDR 色彩调研：[Wayland color-management protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml)
   明确 Windows-scRGB 允许负值/>1、需浮点格式，1.0≈80 cd/m²、参考白建议
   2.5375≈203 cd/m²；Windows-BT.2100 参考白同为 203 cd/m²。Vulkan WSI 的

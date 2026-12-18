@@ -1409,9 +1409,13 @@ namespace libliui::gfx {
                         t.width, t.height, s.prims_addr, prims, clear,
                         t.output_color_space, linear_working);
         }
+        const bool raw_capture =
+            raw_capture_ && raw_capture_target_ == &t;
+        const bool bgra_capture =
+            capture_ && capture_target_ == &t;
         VkBuffer readback = VK_NULL_HANDLE;
         VkDeviceMemory readback_mem = VK_NULL_HANDLE;
-        if (capture_ && capture_target_ == &t) {
+        if (raw_capture || bgra_capture) {
             const VkDeviceSize readback_pixel_size =
                 t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
             std::tie(readback, readback_mem) = copy_to_host(
@@ -1470,13 +1474,28 @@ namespace libliui::gfx {
             void *map;
             check(vkMapMemory(dev, readback_mem, 0, VK_WHOLE_SIZE, 0, &map));
             auto *pixels = static_cast<uint8_t *>(map);
-            if (t.format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+            const std::size_t pixel_bytes =
+                t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8u : 4u;
+            if (raw_capture) {
+                RawReadback raw{
+                    .width = t.width,
+                    .height = t.height,
+                    .format = t.format,
+                    .output_color_space = t.output_color_space,
+                    .pixels = std::span<const std::uint8_t>(
+                        pixels,
+                        static_cast<std::size_t>(t.width) * t.height *
+                            pixel_bytes)};
+                std::exchange(raw_capture_, nullptr)(raw);
+            }
+            if (bgra_capture &&
+                t.format == VK_FORMAT_R16G16B16A16_SFLOAT) {
                 std::vector<std::uint8_t> bgra;
                 convert_capture_rgba16f(pixels, t.width, t.height,
                                         t.output_color_space, bgra);
                 std::exchange(capture_, nullptr)(bgra.data(), t.width,
                                                  t.height);
-            } else {
+            } else if (bgra_capture) {
                 if (t.format == VK_FORMAT_R8G8B8A8_UNORM) {
                     for (size_t i = 0;
                          i < static_cast<size_t>(t.width) * t.height * 4;

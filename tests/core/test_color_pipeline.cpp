@@ -34,6 +34,7 @@ int color_pipeline_failures() {
     using libliui::gfx::OutputColorSpace;
     using libliui::gfx::decode_output_color;
     using libliui::gfx::encode_output_color;
+    using libliui::gfx::output_luminance_nits;
     using libliui::gfx::srgb_decode_component;
     using libliui::gfx::srgb_encode_component;
 
@@ -96,6 +97,21 @@ int color_pipeline_failures() {
             check(near_rgb(working_encoded, encoded, 0.002f),
                   "linear working output matches sRGB working output");
         }
+    }
+    for (const OutputColorSpace space : {
+             OutputColorSpace::srgb,
+             OutputColorSpace::scrgb_linear,
+             OutputColorSpace::bt2100_pq,
+             OutputColorSpace::display_p3}) {
+        const auto white =
+            encode_output_color({1.0f, 1.0f, 1.0f}, space);
+        check(near(output_luminance_nits(white, space), 203.0f, 0.2f),
+              "white output encodes 203 cd/m²");
+        const auto gray =
+            encode_output_color({0.5f, 0.5f, 0.5f}, space);
+        check(near(output_luminance_nits(gray, space), 43.4504f,
+                   0.2f),
+              "mid-gray output encodes 43.45 cd/m²");
     }
     return failures;
 }
