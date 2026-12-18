@@ -299,6 +299,26 @@ tests/integration/ssh_unixd.sh build
 `--model NAME` 与 `--endpoint URL` 可覆盖环境变量。
 `--fullscreen` 以全屏方式启动，用于验证布局随窗口缩放。
 
+`--mode rpc`（别名 `--rpc`）运行无 Wayland 的 JSONL 会话接口：它复用同一套
+Agent、SessionStore、DeepSeek 账号和本地 shell，只把 Agent 事件/命令改为
+stdin/stdout JSONL：
+
+```text
+{"id":1,"type":"prompt","text":"..."}
+{"id":2,"type":"approval","allow":true}
+{"id":3,"type":"get_state"}
+{"id":4,"type":"session.new"} / session.open / session.fork / session.list
+{"id":5,"type":"session.export"}
+{"id":6,"type":"shutdown"}
+```
+
+事件输出为 `{"type":"event","event":"assistant_message","title":"景",
+"text":"..."}`，审批请求是 `{"type":"approval_request","command":"..."}`；
+命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
+`prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
+`session.export` 返回 JSONL/HTML 路径。RPC 模式当前使用本机 shell，不接入
+`--unix-socket` 的远端 ShellRunner，也不启动窗口或 Agency server。
+
 界面检查可以用窗口自身的公开捕获接口输出 PPM：
 
 ```sh
@@ -516,3 +536,12 @@ versions/vN/      更新前的 manifest 和脚本
 `shell_poll`/`shell_stop` 控制。生成的内容可以继续调用系统工具，也可以
 使用景的原生文件、目录和 shell 句柄。工具包跨会话保留在本机，模型可以通过
 `tool_list` / `tool_inspect` 继续迭代。
+
+## 13. JSONL/RPC 模式
+
+`libliui_jing --mode rpc` 是会话级编程接口：没有 Wayland 窗口，stdin 读取
+JSONL 命令，stdout 写入 JSONL 事件、响应和审批请求；它复用 Agent 循环、SQLite
+会话、DeepSeek 凭据、压缩与工具审批，不另建一套模型运行时。RPC 模式中的
+`prompt` 会写入会话用户条目，`assistant_message`/工具结果/压缩会写回 SQLite，
+`turn_finished` 保存 Agent 历史；`session.fork`/`session.export` 与窗口模式共用
+同一套存储实现。当前 RPC 的 shell 使用本机能力，不转发到 `--unix-socket` 远端。

@@ -465,6 +465,10 @@
 - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 生成完整
   可见事件（还原 artifact）；侧栏“导出”按钮与 `session.export` 命令写入
   `$JING_STATE_DIR/exports/<id>.jsonl` 和 `.html`；
+- 景的 JSONL/RPC：`libliui_jing --mode rpc`（`--rpc`）无 Wayland 运行，标准
+  输入接收 prompt/approval/get_state/session.*/shutdown，标准输出发出
+  response、Agent event 与 approval_request；复用 Agent 循环、SessionStore、
+  DeepSeek 凭据、压缩和审批，并持久化用户/助手/工具事件；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；

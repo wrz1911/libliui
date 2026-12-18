@@ -15,6 +15,7 @@
 #include <exception>
 #include <expected>
 #include <fstream>
+#include <iostream>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -4155,6 +4156,512 @@ private:
     std::atomic_bool shutting_down_{false};
 };
 
+std::string rpc_event_name(jing::AgentEventKind kind) {
+    switch (kind) {
+        case jing::AgentEventKind::assistant_message:
+            return "assistant_message";
+        case jing::AgentEventKind::assistant_delta:
+            return "assistant_delta";
+        case jing::AgentEventKind::reasoning_delta:
+            return "reasoning_delta";
+        case jing::AgentEventKind::tool_call_delta:
+            return "tool_call_delta";
+        case jing::AgentEventKind::usage:
+            return "usage";
+        case jing::AgentEventKind::compaction:
+            return "compaction";
+        case jing::AgentEventKind::model_started:
+            return "model_started";
+        case jing::AgentEventKind::tool_call:
+            return "tool_call";
+        case jing::AgentEventKind::tool_output:
+            return "tool_output";
+        case jing::AgentEventKind::tool_result:
+            return "tool_result";
+        case jing::AgentEventKind::error:
+            return "error";
+        case jing::AgentEventKind::turn_finished:
+            return "turn_finished";
+    }
+    return "unknown";
+}
+
+int run_rpc_mode(jing::AgentSettings settings) {
+    auto opened = jing::SessionStore::open(session_root());
+    if (!opened) {
+        std::fprintf(stderr, "session store failed: %s\n",
+                     opened.error().c_str());
+        return 1;
+    }
+    jing::SessionStore store = std::move(*opened);
+    if (store.sessions().empty()) {
+        (void)store.create_new();
+    } else {
+        (void)store.switch_to(store.sessions().front().id);
+    }
+    auto account = jing::DeepSeekAccount::open(session_root());
+    const std::string base_model = settings.model;
+    const std::string base_effort = settings.reasoning_effort;
+    const jing::PermissionMode base_permission =
+        settings.permission_mode;
+    std::mutex output_mutex;
+    auto emit = [&](const nlohmann::json &value) {
+        const std::string line = value.dump(
+            -1, ' ', false,
+            nlohmann::json::error_handler_t::replace);
+        std::lock_guard lock(output_mutex);
+        std::fwrite(line.data(), 1, line.size(), stdout);
+        std::fputc('\n', stdout);
+        std::fflush(stdout);
+    };
+    auto response = [&](const nlohmann::json &id, bool ok,
+                        nlohmann::json data = nlohmann::json::object(),
+                        std::string error = {}) {
+        nlohmann::json value = {
+            {"type", "response"},
+            {"id", id},
+            {"ok", ok},
+        };
+        if (ok) {
+            value["data"] = std::move(data);
+        } else {
+            value["error"] = std::move(error);
+        }
+        emit(value);
+    };
+    std::mutex store_mutex;
+    settings.search_sessions =
+        [&](std::string_view query, std::string_view session_id,
+            std::size_t limit) -> std::string {
+        std::lock_guard lock(store_mutex);
+        std::optional<std::string_view> scope;
+        if (!session_id.empty()) {
+            scope = session_id;
+        }
+        return jing::session_search_json(store, query, scope, limit);
+    };
+    settings.read_session =
+        [&](std::string_view session_id, std::uint64_t after_seq,
+            std::size_t limit) -> std::string {
+        std::lock_guard lock(store_mutex);
+        return jing::session_read_json(store, session_id, after_seq,
+                                      limit);
+    };
+    settings.read_artifact =
+        [&](std::string_view artifact_id, std::uint64_t offset,
+            std::uint64_t max_bytes) -> std::string {
+        std::lock_guard lock(store_mutex);
+        return jing::artifact_read_json(store, artifact_id, offset,
+                                       max_bytes);
+    };
+
+    std::atomic<bool> running{false};
+    std::atomic<bool> shutting_down{false};
+    std::thread worker;
+    std::mutex approval_mutex;
+    std::condition_variable approval_cv;
+    bool approval_pending = false;
+    bool approval_decided = false;
+    bool approval_granted = false;
+    std::string approval_command;
+    auto delta_callback =
+        [&](jing::ModelDeltaKind kind, std::string_view text) {
+            std::string event = "assistant_delta";
+            if (kind == jing::ModelDeltaKind::reasoning) {
+                event = "reasoning_delta";
+            } else if (kind == jing::ModelDeltaKind::tool_call) {
+                event = "tool_call_delta";
+            }
+            emit({{"type", "event"},
+                  {"event", event},
+                  {"title", "景"},
+                  {"text", std::string(text)}});
+        };
+    auto model = [&](const nlohmann::json &request)
+        -> std::expected<nlohmann::json, std::string> {
+        jing::AgentSettings current = settings;
+        if (account) {
+            current.account_token = account->token();
+        }
+        return jing::perform_openai_stream(current, request,
+                                            delta_callback);
+    };
+    auto approval = [&](std::string_view command) -> bool {
+        {
+            std::lock_guard lock(approval_mutex);
+            if (shutting_down.load()) {
+                return false;
+            }
+            approval_command = std::string(command);
+            approval_pending = true;
+            approval_decided = false;
+            approval_granted = false;
+        }
+        emit({{"type", "approval_request"},
+              {"command", approval_command}});
+        std::unique_lock lock(approval_mutex);
+        approval_cv.wait(lock, [&] {
+            return approval_decided || shutting_down.load();
+        });
+        const bool allowed =
+            approval_granted && !shutting_down.load();
+        approval_pending = false;
+        return allowed;
+    };
+    auto event = [&](const jing::AgentEvent &value) {
+        {
+            std::lock_guard lock(store_mutex);
+            switch (value.kind) {
+                case jing::AgentEventKind::assistant_message:
+                    (void)store.append(jing::Entry::Channel::conversation,
+                                       jing::Entry::Kind::assistant,
+                                       "景", value.text);
+                    break;
+                case jing::AgentEventKind::tool_call:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::tool,
+                                       value.title, value.text);
+                    break;
+                case jing::AgentEventKind::tool_result:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::tool,
+                                       value.title + " · 结果",
+                                       value.text);
+                    break;
+                case jing::AgentEventKind::tool_output:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::tool,
+                                       value.title == "stderr"
+                                           ? "shell · stderr"
+                                           : "shell · stdout",
+                                       value.text);
+                    break;
+                case jing::AgentEventKind::error:
+                    (void)store.append(jing::Entry::Channel::conversation,
+                                       jing::Entry::Kind::error, "注意",
+                                       value.text);
+                    break;
+                case jing::AgentEventKind::compaction:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::process,
+                                       "上下文 · 压缩", value.text);
+                    break;
+                case jing::AgentEventKind::turn_finished:
+                    (void)store.save_agent_history();
+                    running.store(false);
+                    break;
+                default:
+                    break;
+            }
+        }
+        emit({{"type", "event"},
+              {"event", rpc_event_name(value.kind)},
+              {"title", value.title},
+              {"text", value.text}});
+    };
+    {
+        std::lock_guard lock(store_mutex);
+        std::string model_name = store.model_setting();
+        if (model_name.empty()) {
+            model_name = base_model;
+        }
+        std::string effort = store.reasoning_effort_setting();
+        if (effort.empty()) {
+            effort = base_effort;
+        }
+        const auto permission = jing::parse_permission_mode(
+            store.permission_mode_setting());
+        settings.model = model_name;
+        settings.reasoning_effort = effort;
+        settings.permission_mode =
+            permission.value_or(base_permission);
+    }
+    auto agent = std::make_unique<jing::Agent>(
+        settings, model, approval, event);
+    (void)agent->set_history(store.agent_history());
+    auto apply_session_settings = [&]() {
+        std::string model_name = store.model_setting();
+        if (model_name.empty()) {
+            model_name = base_model;
+        }
+        std::string effort = store.reasoning_effort_setting();
+        if (effort.empty()) {
+            effort = base_effort;
+        }
+        const auto permission = jing::parse_permission_mode(
+            store.permission_mode_setting());
+        settings.model = model_name;
+        settings.reasoning_effort = effort;
+        settings.permission_mode =
+            permission.value_or(base_permission);
+        agent->set_model(settings.model);
+        agent->set_reasoning_effort(settings.reasoning_effort);
+        agent->set_permission_mode(settings.permission_mode);
+        agent->set_history(store.agent_history());
+    };
+    apply_session_settings();
+
+    auto write_export = [&](std::string_view content,
+                            const std::filesystem::path &path) {
+        std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+        if (!stream) {
+            return false;
+        }
+        stream.write(content.data(),
+                     static_cast<std::streamsize>(content.size()));
+        return stream.good();
+    };
+    auto stop_worker = [&]() {
+        {
+            std::lock_guard lock(approval_mutex);
+            if (approval_pending) {
+                approval_decided = true;
+                approval_granted = false;
+            }
+        }
+        approval_cv.notify_all();
+        if (running.load()) {
+            agent->stop_all_shells();
+            agent->cancel();
+        }
+        if (worker.joinable()) {
+            worker.join();
+        }
+        std::lock_guard lock(store_mutex);
+        (void)store.save_agent_history();
+    };
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty()) {
+            continue;
+        }
+        nlohmann::json command;
+        try {
+            command = nlohmann::json::parse(line);
+        } catch (const std::exception &error) {
+            response(nullptr, false, nlohmann::json::object(),
+                     std::string("无效 JSON: ") + error.what());
+            continue;
+        }
+        if (!command.is_object()) {
+            response(nullptr, false, nlohmann::json::object(),
+                     "命令必须是 JSON object");
+            continue;
+        }
+        const nlohmann::json id =
+            command.contains("id") ? command["id"] : nlohmann::json(nullptr);
+        const std::string type = command.value("type", "");
+        if (type == "prompt") {
+            if (!command.contains("text") ||
+                !command["text"].is_string()) {
+                response(id, false, nlohmann::json::object(),
+                         "prompt 需要字符串 text");
+                continue;
+            }
+            const std::string text =
+                command["text"].get<std::string>();
+            if (!has_non_space(text)) {
+                response(id, false, nlohmann::json::object(),
+                         "prompt 不能为空");
+                continue;
+            }
+            if (running.load()) {
+                if (!agent->enqueue_message(text)) {
+                    response(id, false, nlohmann::json::object(),
+                             "无法追加消息");
+                    continue;
+                }
+                {
+                    std::lock_guard lock(store_mutex);
+                    (void)store.append(jing::Entry::Channel::conversation,
+                                       jing::Entry::Kind::user, "你",
+                                       text);
+                }
+                response(id, true, {{"accepted", true},
+                                    {"queued", true}});
+                continue;
+            }
+            if (worker.joinable()) {
+                worker.join();
+            }
+            {
+                std::lock_guard lock(store_mutex);
+                if (!store.append(jing::Entry::Channel::conversation,
+                                  jing::Entry::Kind::user, "你",
+                                  text)) {
+                    response(id, false, nlohmann::json::object(),
+                             "无法写入用户消息");
+                    continue;
+                }
+            }
+            if (account) {
+                agent->set_account_token(account->token());
+            }
+            running.store(true);
+            response(id, true, {{"accepted", true}});
+            worker = std::thread([&, text] {
+                try {
+                    (void)agent->run_turn(text);
+                } catch (const std::exception &error) {
+                    emit({{"type", "event"},
+                          {"event", "error"},
+                          {"title", "景"},
+                          {"text", std::string("内部错误: ") +
+                                       error.what()}});
+                } catch (...) {
+                    emit({{"type", "event"},
+                          {"event", "error"},
+                          {"title", "景"},
+                          {"text", "内部错误"}});
+                }
+                running.store(false);
+            });
+            continue;
+        }
+        if (type == "approval") {
+            std::lock_guard lock(approval_mutex);
+            if (!approval_pending) {
+                response(id, false, nlohmann::json::object(),
+                         "没有待处理的审批");
+                continue;
+            }
+            approval_granted = command.value("allow", false);
+            approval_decided = true;
+            approval_cv.notify_all();
+            response(id, true, {{"resolved", true},
+                                {"allowed", approval_granted}});
+            continue;
+        }
+        if (type == "get_state") {
+            std::lock_guard lock(store_mutex);
+            response(id, true,
+                     {{"session_id", store.current_id()},
+                      {"title", store.current_title()},
+                      {"busy", running.load()},
+                      {"model", settings.model},
+                      {"reasoning_effort", settings.reasoning_effort},
+                      {"permission_mode",
+                       std::string(jing::permission_mode_key(
+                           settings.permission_mode))}});
+            continue;
+        }
+        if (type == "session.list") {
+            std::lock_guard lock(store_mutex);
+            nlohmann::json sessions = nlohmann::json::array();
+            for (const auto &summary : store.sessions()) {
+                sessions.push_back({
+                    {"id", summary.id},
+                    {"title", summary.title},
+                    {"parent_id", summary.parent_id},
+                    {"entry_count", summary.entry_count},
+                    {"updated_at", summary.updated_at},
+                });
+            }
+            response(id, true, {{"sessions", sessions},
+                                {"current", store.current_id()}});
+            continue;
+        }
+        if (type == "session.new" || type == "session.open" ||
+            type == "session.fork") {
+            if (running.load()) {
+                response(id, false, nlohmann::json::object(),
+                         "当前回合仍在运行");
+                continue;
+            }
+            if (worker.joinable()) {
+                worker.join();
+            }
+            bool ok = false;
+            {
+                std::lock_guard lock(store_mutex);
+                if (type == "session.new") {
+                    ok = store.create_new();
+                } else if (type == "session.fork") {
+                    ok = store.fork_current();
+                } else if (command.contains("id") &&
+                           command["id"].is_string()) {
+                    ok = store.switch_to(
+                        command["id"].get<std::string>());
+                }
+                if (ok) {
+                    apply_session_settings();
+                }
+            }
+            if (!ok) {
+                response(id, false, nlohmann::json::object(),
+                         "会话操作失败");
+                continue;
+            }
+            response(id, true,
+                     {{"id", store.current_id()},
+                      {"title", store.current_title()}});
+            continue;
+        }
+        if (type == "session.export") {
+            std::string jsonl_text;
+            std::string html_text;
+            std::string current;
+            {
+                std::lock_guard lock(store_mutex);
+                current = store.current_id();
+                const auto jsonl = store.export_jsonl(current);
+                const auto html = store.export_html(current);
+                if (!jsonl || !html) {
+                    response(id, false, nlohmann::json::object(),
+                             jsonl ? html.error() : jsonl.error());
+                    continue;
+                }
+                jsonl_text = *jsonl;
+                html_text = *html;
+            }
+            const std::filesystem::path directory =
+                store.root() / "exports";
+            std::error_code error;
+            std::filesystem::create_directories(directory, error);
+            const std::filesystem::path jsonl_path =
+                directory / (current + ".jsonl");
+            const std::filesystem::path html_path =
+                directory / (current + ".html");
+            if (error || !write_export(jsonl_text, jsonl_path) ||
+                !write_export(html_text, html_path)) {
+                response(id, false, nlohmann::json::object(),
+                         "写入导出文件失败");
+                continue;
+            }
+            response(id, true, {{"jsonl", jsonl_path.string()},
+                                {"html", html_path.string()}});
+            continue;
+        }
+        if (type == "shutdown") {
+            response(id, true, {{"shutting_down", true}});
+            shutting_down.store(true);
+            {
+                std::lock_guard lock(approval_mutex);
+                if (approval_pending) {
+                    approval_decided = true;
+                    approval_granted = false;
+                }
+            }
+            approval_cv.notify_all();
+            stop_worker();
+            break;
+        }
+        response(id, false, nlohmann::json::object(),
+                 "未知 RPC 命令: " + type);
+    }
+    shutting_down.store(true);
+    {
+        std::lock_guard lock(approval_mutex);
+        if (approval_pending) {
+            approval_decided = true;
+            approval_granted = false;
+        }
+    }
+    approval_cv.notify_all();
+    stop_worker();
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -4164,6 +4671,7 @@ int main(int argc, char **argv) {
     std::string model;
     std::string endpoint;
     std::string search_endpoint;
+    std::string mode;
     std::string agency_socket;
     std::string unix_socket;
     std::string screenshot_path;
@@ -4198,6 +4706,14 @@ int main(int argc, char **argv) {
             search_endpoint = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--mode" && i + 1 < argc) {
+            mode = std::string(argv[++i]);
+            continue;
+        }
+        if (argument == "--rpc") {
+            mode = "rpc";
+            continue;
+        }
         if (argument == "--agency" && i + 1 < argc) {
             agency_socket = std::string(argv[++i]);
             continue;
@@ -4223,6 +4739,7 @@ int main(int argc, char **argv) {
                          "usage: %s [--quit-after-ms N] [--wish TEXT] "
                          "[--model NAME] [--endpoint URL] "
                          "[--search-endpoint URL] "
+                         "[--mode rpc] "
                          "[--agency SOCKET] [--atspi] "
                          "[--fullscreen] [--unix-socket PATH] "
                          "[--screenshot PATH]\n",
@@ -4231,6 +4748,11 @@ int main(int argc, char **argv) {
         }
         std::fprintf(stderr, "unknown argument: %.*s\n",
                      static_cast<int>(argument.size()), argument.data());
+        return 2;
+    }
+
+    if (!mode.empty() && mode != "rpc") {
+        std::fprintf(stderr, "unsupported mode: %s\n", mode.c_str());
         return 2;
     }
 
@@ -4290,6 +4812,10 @@ int main(int argc, char **argv) {
         if (!workspace_error) {
             settings.workspace_root = cwd;
         }
+    }
+
+    if (mode == "rpc") {
+        return run_rpc_mode(settings);
     }
 
     auto application =

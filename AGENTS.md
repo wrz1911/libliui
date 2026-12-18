@@ -111,6 +111,10 @@
   - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 和侧栏
     “导出”按钮、`session.export` 命令写入状态目录的 exports/，导出可见事件
     并从 artifact 还原大正文。
+  - 景的 JSONL/RPC：`--mode rpc`/`--rpc` 无窗口运行，stdio JSONL 支持
+    prompt、approval、get_state、session.new/open/fork/list/export、shutdown；
+    复用同一 Agent/SessionStore/DeepSeek 凭据；RPC 当前用本机 shell，不走
+    unixd 远端 shell。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。
