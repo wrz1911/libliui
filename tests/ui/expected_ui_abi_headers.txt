@@ -575,6 +575,7 @@ header libliui/ui/document.h
     field struct_size : uint32_t @byte=0
     field blocks : const libliui_ui_document_block * @byte=8
     field block_count : uint32_t @byte=16
+  struct libliui_ui_document_hit_tester incomplete
   struct libliui_ui_document_layout size=16 align=4
     field struct_size : uint32_t @byte=0
     field width : float @byte=4
@@ -602,12 +603,18 @@ header libliui/ui/document.h
     field end_byte : uint32_t @byte=16
   typedef libliui_ui_document_block = struct libliui_ui_document_block
   typedef libliui_ui_document_desc = struct libliui_ui_document_desc
+  typedef libliui_ui_document_hit_tester = struct libliui_ui_document_hit_tester
   typedef libliui_ui_document_layout = struct libliui_ui_document_layout
   typedef libliui_ui_document_position = struct libliui_ui_document_position
   typedef libliui_ui_document_run = struct libliui_ui_document_run
   typedef libliui_ui_document_selection = struct libliui_ui_document_selection
   function libliui_ui_document_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, libliui_rect)
   function libliui_ui_document_draw_selection : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, libliui_rect, const libliui_ui_document_selection *)
+  function libliui_ui_document_hit_tester_create : libliui_result (const libliui_ui_theme *, libliui_ui_document_hit_tester **)
+  function libliui_ui_document_hit_tester_destroy : void (libliui_ui_document_hit_tester *)
+  function libliui_ui_document_hit_tester_link_at : libliui_result (const libliui_ui_document_hit_tester *, const libliui_ui_document_desc *, float, float, float, _Bool *, const char **, uint32_t *)
+  function libliui_ui_document_hit_tester_measure : libliui_result (const libliui_ui_document_hit_tester *, const libliui_ui_document_desc *, float, libliui_ui_document_layout *)
+  function libliui_ui_document_hit_tester_position_at : libliui_result (const libliui_ui_document_hit_tester *, const libliui_ui_document_desc *, float, float, float, libliui_ui_document_position *)
   function libliui_ui_document_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, float, float, _Bool *, const char **, uint32_t *)
   function libliui_ui_document_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, libliui_ui_document_layout *)
   function libliui_ui_document_position_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, float, float, libliui_ui_document_position *)

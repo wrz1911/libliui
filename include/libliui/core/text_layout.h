@@ -94,6 +94,40 @@ libliui_core_canvas_text_runs_selection(
     uint32_t run_count, float max_width, uint32_t start_byte,
     uint32_t end_byte, libliui_core_text_rect_fn on_rect, void *userdata);
 
+/*
+ * Reusable offscreen text context. It owns default font fallback and shaping
+ * state but no Window, GPU surface, or Canvas. Use it to measure, hit-test,
+ * position, and select wrapped runs outside a frame callback. Calls are not
+ * thread-safe. Destroy on the same thread that created it.
+ */
+typedef struct libliui_core_text_context libliui_core_text_context;
+
+LIBLIUI_API libliui_result
+libliui_core_text_context_create(libliui_core_text_context **out_context);
+LIBLIUI_API void
+libliui_core_text_context_destroy(libliui_core_text_context *context);
+LIBLIUI_API libliui_result
+libliui_core_text_context_measure(libliui_core_text_context *context,
+                                  const libliui_core_text_run *runs,
+                                  uint32_t run_count, float max_width,
+                                  libliui_core_text_layout *out_layout);
+LIBLIUI_API libliui_result
+libliui_core_text_context_hit_test(libliui_core_text_context *context,
+                                   const libliui_core_text_run *runs,
+                                   uint32_t run_count, float max_width,
+                                   float x, float y, bool *out_hit,
+                                   uint32_t *out_tag);
+LIBLIUI_API libliui_result
+libliui_core_text_context_text_runs_position(
+    libliui_core_text_context *context, const libliui_core_text_run *runs,
+    uint32_t run_count, float max_width, float x, float y, bool *out_hit,
+    uint32_t *out_byte_offset);
+LIBLIUI_API libliui_result
+libliui_core_text_context_text_runs_selection(
+    libliui_core_text_context *context, const libliui_core_text_run *runs,
+    uint32_t run_count, float max_width, uint32_t start_byte,
+    uint32_t end_byte, libliui_core_text_rect_fn on_rect, void *userdata);
+
 #ifdef __cplusplus
 }
 #endif

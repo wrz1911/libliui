@@ -596,6 +596,7 @@ header libliui/core/text.h
   function libliui_core_text_position : libliui_result (const libliui_core_text *, libliui_core_canvas *, float, float, _Bool *, uint32_t *)
   function libliui_core_text_selection : libliui_result (const libliui_core_text *, libliui_core_canvas *, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
 header libliui/core/text_layout.h
+  struct libliui_core_text_context incomplete
   struct libliui_core_text_layout size=16 align=4
     field struct_size : uint32_t @byte=0
     field width : float @byte=4
@@ -607,6 +608,7 @@ header libliui/core/text_layout.h
     field utf8_length : uint32_t @byte=16
     field style : libliui_text_style @byte=20
     field tag : uint32_t @byte=48
+  typedef libliui_core_text_context = struct libliui_core_text_context
   typedef libliui_core_text_layout = struct libliui_core_text_layout
   typedef libliui_core_text_rect_fn = void (*)(void *, libliui_rect)
   typedef libliui_core_text_run = struct libliui_core_text_run
@@ -615,6 +617,12 @@ header libliui/core/text_layout.h
   function libliui_core_canvas_measure_text_runs : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
   function libliui_core_canvas_text_runs_position : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
   function libliui_core_canvas_text_runs_selection : libliui_result (libliui_core_canvas *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
+  function libliui_core_text_context_create : libliui_result (libliui_core_text_context **)
+  function libliui_core_text_context_destroy : void (libliui_core_text_context *)
+  function libliui_core_text_context_hit_test : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
+  function libliui_core_text_context_measure : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, libliui_core_text_layout *)
+  function libliui_core_text_context_text_runs_position : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, float, float, _Bool *, uint32_t *)
+  function libliui_core_text_context_text_runs_selection : libliui_result (libliui_core_text_context *, const libliui_core_text_run *, uint32_t, float, uint32_t, uint32_t, libliui_core_text_rect_fn, void *)
 header libliui/core/version.h
   macro LIBLIUI_CORE_ABI_MAJOR = 0
   macro LIBLIUI_CORE_ABI_MINOR = 1

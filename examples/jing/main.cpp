@@ -47,10 +47,6 @@
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/unix/unix.hpp"
-#include "internal.hpp"
-#include "text/fonts.hpp"
-#include "text/shaper.hpp"
-#include "ui/painter.hpp"
 
 namespace {
 
@@ -64,69 +60,9 @@ using libliui::core::TextInputEvent;
 using libliui::ui::TextRole;
 using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
+using libliui::ui::DocumentHitTester;
 
 using Entry = jing::Entry;
-
-class DocumentHitTester {
-public:
-    DocumentHitTester()
-        : shaper_(fonts_), painter_(shaper_, fonts_) {
-        core_canvas_.painter = &painter_;
-        core_canvas_.active = true;
-        core_canvas_.width = 2048.0f;
-        core_canvas_.height = 2048.0f;
-        core_canvas_.scale = 1.0f;
-        if (libliui_ui_theme_create(LIBLIUI_UI_THEME_LIGHT, &theme_) !=
-            LIBLIUI_RESULT_OK) {
-            theme_ = nullptr;
-            return;
-        }
-        libliui_ui_canvas_init(&canvas_, &core_canvas_, theme_);
-    }
-
-    DocumentHitTester(const DocumentHitTester &) = delete;
-    DocumentHitTester &operator=(const DocumentHitTester &) = delete;
-
-    ~DocumentHitTester() {
-        if (theme_ != nullptr) {
-            libliui_ui_theme_destroy(theme_);
-        }
-    }
-
-    bool position(const libliui::ui::DocumentDesc &desc,
-                  float max_width, float x, float y,
-                  libliui::ui::DocumentPosition &out) const {
-        if (theme_ == nullptr) {
-            return false;
-        }
-        auto view = libliui::ui::detail::make_document_view(desc);
-        if (!view) {
-            return false;
-        }
-        const libliui_ui_document_desc public_desc =
-            libliui::ui::detail::public_document_desc(desc, *view);
-        libliui_ui_document_position position{};
-        position.struct_size = sizeof(position);
-        const libliui_result result =
-            libliui_ui_document_position_at(
-                &canvas_, &public_desc, max_width, x, y, &position);
-        if (result != LIBLIUI_RESULT_OK || !position.hit) {
-            return false;
-        }
-        out.hit = true;
-        out.block = position.block;
-        out.byte_offset = position.byte_offset;
-        return true;
-    }
-
-private:
-    libliui::text::Fonts fonts_;
-    libliui::text::Shaper shaper_;
-    libliui::ui::Painter painter_;
-    libliui_core_canvas core_canvas_{};
-    libliui_ui_theme *theme_ = nullptr;
-    libliui_ui_canvas canvas_{};
-};
 
 struct TextPoint {
     std::size_t entry = 0;
@@ -1468,6 +1404,7 @@ public:
 
     libliui::core::Application *application = nullptr;
     libliui::core::Window *window = nullptr;
+    const Theme *theme_ = nullptr;
     std::unique_ptr<jing::Agent> agent;
     std::unique_ptr<jing::SessionStore> session_store;
     std::shared_ptr<jing::DeepSeekAccount> account;
@@ -3540,7 +3477,15 @@ public:
                 return false;
             }
             if (!hit_tester_) {
-                hit_tester_ = std::make_unique<DocumentHitTester>();
+                if (theme_ == nullptr) {
+                    return false;
+                }
+                auto tester = DocumentHitTester::create(*theme_);
+                if (!tester) {
+                    return false;
+                }
+                hit_tester_ = std::make_unique<DocumentHitTester>(
+                    std::move(*tester));
             }
             DocumentBuilder builder;
             add_entry_blocks(
@@ -3550,14 +3495,14 @@ public:
             std::vector<libliui::ui::DocumentBlock> blocks;
             const libliui::ui::DocumentDesc document =
                 builder.make(blocks);
-            libliui::ui::DocumentPosition position;
-            if (!hit_tester_->position(
-                    document, cache.width, x - viewport.x,
-                    local_y - cache.offsets[index], position)) {
+            const auto position = hit_tester_->position_at(
+                document, cache.width, x - viewport.x,
+                local_y - cache.offsets[index]);
+            if (!position || !position->hit) {
                 return false;
             }
-            point = TextPoint{entry_index, position.block,
-                              position.byte_offset};
+            point = TextPoint{entry_index, position->block,
+                              position->byte_offset};
             return true;
         }
         return false;
@@ -4507,6 +4452,7 @@ public:
         }
         window_width = size->width;
         window_height = size->height;
+        theme_ = &theme;
         libliui::ui::Canvas canvas(base, theme);
         sync_world();
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
@@ -6842,6 +6788,7 @@ int main(int argc, char **argv) {
 
     App app;
     app.application = &*application;
+    app.theme_ = &*theme;
     auto store = jing::SessionStore::open(session_root());
     if (!store) {
         std::fprintf(stderr, "session store failed: %s\n",

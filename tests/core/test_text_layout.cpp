@@ -202,5 +202,45 @@ int text_layout_failures() {
               &collector) == LIBLIUI_RESULT_INVALID_ARGUMENT,
           "selection out of range rejected");
 
+    libliui_core_text_context *context = nullptr;
+    check(libliui_core_text_context_create(&context) ==
+              LIBLIUI_RESULT_OK &&
+              context != nullptr,
+          "create offscreen text context");
+    if (context != nullptr) {
+        libliui_core_text_layout context_layout{};
+        context_layout.struct_size = sizeof(context_layout);
+        check(libliui_core_text_context_measure(
+                  context, simple, 2, 400.0f, &context_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "context measure");
+        check(context_layout.line_count == layout.line_count &&
+                  context_layout.height == layout.height &&
+                  context_layout.width == layout.width,
+              "context measure matches canvas");
+        check(libliui_core_text_context_hit_test(
+                  context, mixed, 2, 400.0f, 1.0f, layout.height * 0.5f,
+                  &hit, &tag) == LIBLIUI_RESULT_OK &&
+                  hit && tag == 7,
+              "context hit test");
+        check(libliui_core_text_context_text_runs_position(
+                  context, simple, 2, 400.0f, 1000.0f,
+                  layout.height * 0.5f, &hit, &byte_offset) ==
+                  LIBLIUI_RESULT_OK &&
+                  hit && byte_offset == 11,
+              "context position");
+        collector.rects.clear();
+        check(libliui_core_text_context_text_runs_selection(
+                  context, simple, 2, 400.0f, 0, 5, collect_rect,
+                  &collector) == LIBLIUI_RESULT_OK &&
+                  !collector.rects.empty(),
+              "context selection");
+        check(libliui_core_text_context_measure(
+                  nullptr, simple, 2, 400.0f, &context_layout) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "context null rejected");
+        libliui_core_text_context_destroy(context);
+    }
+
     return failures;
 }

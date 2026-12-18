@@ -398,7 +398,8 @@ target_sources(libliui_core PRIVATE
     src/core/text.cpp
     src/core/path.cpp
     src/core/path_draw.cpp
-    src/core/text_layout.cpp)
+    src/core/text_layout.cpp
+    src/core/text_context.cpp)
 target_include_directories(libliui_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
 target_link_libraries(libliui_core PRIVATE libliui_core_internal)
@@ -420,6 +421,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/material.cpp
         src/core/image.cpp
         src/core/text.cpp
+        src/core/text_context.cpp
         src/core/path.cpp
         src/core/path_draw.cpp
         src/core/text_layout.cpp
@@ -1872,11 +1874,7 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads
-        libliui_core_internal)
-    target_include_directories(libliui_jing PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/core
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)

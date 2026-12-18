@@ -5,6 +5,7 @@
 #include <limits>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "libliui/core/canvas.hpp"
@@ -232,5 +233,124 @@ document_link_at(const Canvas &canvas, const DocumentDesc &desc,
     }
     return DocumentLink{true, std::string_view(link, link_length)};
 }
+
+/*
+ * Offscreen document hit tester. It borrows the theme, owns its shaping
+ * context, and never draws; use it from event handlers when no frame Canvas
+ * exists. Construct once and reuse. Calls are not thread-safe.
+ */
+class DocumentHitTester {
+public:
+    DocumentHitTester(const DocumentHitTester &) = delete;
+    DocumentHitTester &operator=(const DocumentHitTester &) = delete;
+
+    DocumentHitTester(DocumentHitTester &&other) noexcept
+    : handle_(std::exchange(other.handle_, nullptr)) {}
+
+    DocumentHitTester &operator=(DocumentHitTester &&other) noexcept {
+        if (this != &other) {
+            if (handle_ != nullptr) {
+                libliui_ui_document_hit_tester_destroy(handle_);
+            }
+            handle_ = std::exchange(other.handle_, nullptr);
+        }
+        return *this;
+    }
+
+    ~DocumentHitTester() {
+        if (handle_ != nullptr) {
+            libliui_ui_document_hit_tester_destroy(handle_);
+        }
+    }
+
+    static std::expected<DocumentHitTester, Error>
+    create(const Theme &theme) {
+        libliui_ui_document_hit_tester *handle = nullptr;
+        const libliui_result result =
+            libliui_ui_document_hit_tester_create(
+                theme.native_handle(), &handle);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (handle == nullptr) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_OUT_OF_MEMORY));
+        }
+        return DocumentHitTester(handle);
+    }
+
+    [[nodiscard]] std::expected<DocumentLayout, Error>
+    measure(const DocumentDesc &desc, float max_width) const {
+        auto view = detail::make_document_view(desc);
+        if (!view) {
+            return std::unexpected(view.error());
+        }
+        const libliui_ui_document_desc public_desc =
+            detail::public_document_desc(desc, *view);
+        libliui_ui_document_layout layout{};
+        layout.struct_size = sizeof(layout);
+        const libliui_result result =
+            libliui_ui_document_hit_tester_measure(
+                handle_, &public_desc, max_width, &layout);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return DocumentLayout{layout.width, layout.height,
+                              layout.line_count};
+    }
+
+    [[nodiscard]] std::expected<DocumentPosition, Error>
+    position_at(const DocumentDesc &desc, float max_width, float x,
+                float y) const {
+        auto view = detail::make_document_view(desc);
+        if (!view) {
+            return std::unexpected(view.error());
+        }
+        const libliui_ui_document_desc public_desc =
+            detail::public_document_desc(desc, *view);
+        libliui_ui_document_position position{};
+        position.struct_size = sizeof(position);
+        const libliui_result result =
+            libliui_ui_document_hit_tester_position_at(
+                handle_, &public_desc, max_width, x, y, &position);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return DocumentPosition{position.hit, position.block,
+                                position.byte_offset};
+    }
+
+    [[nodiscard]] std::expected<DocumentLink, Error>
+    link_at(const DocumentDesc &desc, float max_width, float x,
+            float y) const {
+        auto view = detail::make_document_view(desc);
+        if (!view) {
+            return std::unexpected(view.error());
+        }
+        const libliui_ui_document_desc public_desc =
+            detail::public_document_desc(desc, *view);
+        bool hit = false;
+        const char *link = nullptr;
+        std::uint32_t link_length = 0;
+        const libliui_result result =
+            libliui_ui_document_hit_tester_link_at(
+                handle_, &public_desc, max_width, x, y, &hit, &link,
+                &link_length);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        if (!hit || link == nullptr || link_length == 0) {
+            return DocumentLink{};
+        }
+        return DocumentLink{true, std::string_view(link, link_length)};
+    }
+
+private:
+    explicit DocumentHitTester(
+        libliui_ui_document_hit_tester *handle) noexcept
+    : handle_(handle) {}
+
+    libliui_ui_document_hit_tester *handle_ = nullptr;
+};
 
 } // namespace libliui::ui

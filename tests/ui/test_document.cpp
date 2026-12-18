@@ -183,6 +183,47 @@ int document_failures() {
               LIBLIUI_RESULT_INVALID_ARGUMENT,
           "invalid role rejected");
 
+    libliui_ui_document_hit_tester *tester = nullptr;
+    check(libliui_ui_document_hit_tester_create(theme, &tester) ==
+              LIBLIUI_RESULT_OK &&
+              tester != nullptr,
+          "offscreen document tester create");
+    if (tester != nullptr) {
+        libliui_ui_document_layout tester_layout{};
+        tester_layout.struct_size = sizeof(tester_layout);
+        check(libliui_ui_document_hit_tester_measure(
+                  tester, &link_desc, 400.0f, &tester_layout) ==
+                  LIBLIUI_RESULT_OK,
+              "offscreen document measure");
+        check(tester_layout.width == layout.width &&
+                  tester_layout.height == layout.height &&
+                  tester_layout.line_count == layout.line_count,
+              "offscreen measure matches canvas");
+        position.hit = false;
+        position.byte_offset = 99;
+        check(libliui_ui_document_hit_tester_position_at(
+                  tester, &link_desc, 400.0f, 0.0f,
+                  tester_layout.height * 0.5f, &position) ==
+                  LIBLIUI_RESULT_OK &&
+                  position.hit && position.block == 0 &&
+                  position.byte_offset == 0,
+              "offscreen document position");
+        check(libliui_ui_document_hit_tester_link_at(
+                  tester, &link_desc, 400.0f, 1.0f,
+                  tester_layout.height * 0.5f, &hit, &link,
+                  &link_length) == LIBLIUI_RESULT_OK &&
+                  hit && link_length == 22,
+              "offscreen document link");
+        libliui_ui_document_hit_tester *invalid_tester =
+            reinterpret_cast<libliui_ui_document_hit_tester *>(1);
+        check(libliui_ui_document_hit_tester_create(
+                  nullptr, &invalid_tester) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT &&
+                  invalid_tester == nullptr,
+              "offscreen tester rejects null theme");
+        libliui_ui_document_hit_tester_destroy(tester);
+    }
+
     libliui_ui_theme_destroy(theme);
     return failures;
 }

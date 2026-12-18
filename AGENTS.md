@@ -43,6 +43,10 @@
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
 - 第一个 World 权威域：焦点；随后再推进文本、选区与 Canvas 状态。
+- 公共帧外文本与 Document 布局：`libliui_core_text_context_*` 提供无 Canvas
+  的文本 measure/hit/position/selection；`libliui_ui_document_hit_tester_*` 与
+  C++26 `DocumentHitTester` 借用主题并复用该上下文，支持 Document
+  measure/position_at/link_at。景已改用后者，不再链接 `libliui_core_internal`。
 - 设备丢失重建、GPU stencil、Paint 其余 filter 与更细粒度授权属于后续可靠性
   和完备性工作。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
@@ -95,8 +99,9 @@
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。
     输入与滚动状态由 `examples/jing/main.cpp` 维护。
   - 会话区和系统区正文支持鼠标拖选与高亮，右键“复制”复制选区片段；无选区
-    时禁用。命中用 `DocumentHitTester`（独立 Canvas + Document position API），
-    选区端点保存在 entry/block/byte 坐标；两区复用缓存与剪贴板路径。
+    时禁用。命中用公共 `libliui::ui::DocumentHitTester`（借用主题、由核心
+    离屏文本上下文支撑，不创建 Canvas），选区端点保存在 entry/block/byte
+    坐标；两区复用缓存与剪贴板路径。景不再链接 `libliui_core_internal`。
   - 景的滚轮值本身是像素距离（滚轮一格 48px），不要再乘 48；会话/系统/侧栏
     用目标值 + 16ms 滚动泵平滑逼近。中键按住在会话或控制流背景拖动可平移内容，
     使用抓取光标；滚动条拖动也同步目标值。

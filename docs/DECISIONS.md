@@ -466,6 +466,12 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | B-408 | Qimen 与 Canvas acceptance 迁移到 `libliui_agency_host`；四个真实应用（Notepad、UI preview、Qimen、Canvas acceptance）统一使用 Host 的 World、server/AT-SPI 与 tick；`libliui_agency_window_render_demo` 仍直接使用 Agency render provider | 完成组合根的统一落地，消除四个应用重复的 server/AT-SPI/时间接线；render demo 是 provider 示例，仍直接使用 Agency 内核 | B-407、A-30 |
 
+| B-409 | 新增 `libliui_core_text_context_*`：拥有默认字体回退与 shaping 状态、但不依赖 Window/GPU/Canvas 的可复用离屏文本上下文，提供 measure/hit/position/selection；C++ `DocumentHitTester` 通过它实现帧外命中 | 让文本布局与命中可以在事件处理阶段复用真实字体/排版逻辑，不再要求临时自建 Canvas；不改变原有 Canvas 文本 API，B-408、A-30 |
+
+| B-410 | 新增 `libliui_ui_document_hit_tester_*` 与 C++26 `DocumentHitTester`：借用主题、持有核心离屏文本上下文，提供 measure/position_at/link_at；景的会话/控制流选区改用该公共对象，并移除其对 `libliui_core_internal` 的直接链接 | 把景验证过的 Document 布局/命中能力下沉到公共 libui，减少应用内部依赖；不把 Document 绘制移出 Canvas，B-409、B-408 |
+
+| B-411 | 公共 `libliui::core::Window` 增加 `inject_pointer/key/text_input` C++ 封装；景接入 World `input.inject`，并暴露 `jing.wish` 的 focus/set_text_selection 与 `jing.tab.*` 的 invoke 动作 | 让外部 Agent 经同一输入/World 路径调试和驱动原生窗口；减少 C ABI 直调，不改公开 C ABI，B-409、B-407 |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |

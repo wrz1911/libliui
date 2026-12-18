@@ -111,6 +111,38 @@ libliui_ui_document_link_at(const libliui_ui_canvas *canvas,
                             float max_width, float x, float y, bool *out_hit,
                             const char **out_link, uint32_t *out_link_length);
 
+/*
+ * Offscreen document layout and hit-testing object for event handling outside
+ * a frame callback. It borrows the immutable theme, owns an offscreen text
+ * shaping context, and never draws. The caller must keep the theme alive while
+ * the tester lives. Calls are not thread-safe.
+ */
+typedef struct libliui_ui_document_hit_tester
+    libliui_ui_document_hit_tester;
+
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_hit_tester_create(
+    const libliui_ui_theme *theme,
+    libliui_ui_document_hit_tester **out_tester);
+LIBLIUI_UI_API void
+libliui_ui_document_hit_tester_destroy(
+    libliui_ui_document_hit_tester *tester);
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_hit_tester_measure(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_desc *desc, float max_width,
+    libliui_ui_document_layout *out_layout);
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_hit_tester_position_at(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_desc *desc, float max_width, float x, float y,
+    libliui_ui_document_position *out_position);
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_hit_tester_link_at(
+    const libliui_ui_document_hit_tester *tester,
+    const libliui_ui_document_desc *desc, float max_width, float x, float y,
+    bool *out_hit, const char **out_link, uint32_t *out_link_length);
+
 #ifdef __cplusplus
 }
 #endif

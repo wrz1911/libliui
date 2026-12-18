@@ -147,7 +147,9 @@
   normal/additive/multiply/screen 混合模式，且 Renderer 统一有序 job 队列支持
   嵌套子层 Material filter；新增离屏像素回归
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有
-  text-runs 操作）已实现；`libliui_core` / `libliui_ui` 是当前主构建。
+  text-runs 操作）已实现；新增无 Canvas 的
+  `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文；
+  `libliui_core` / `libliui_ui` 是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 
 ## 定位
@@ -258,6 +260,10 @@
 - 公开 UI Canvas API：主题感知文本角色/颜色 token、填充/描边、焦点环、分隔线、
   图标、阴影、渐变、圆弧与文本测量；`libliui_ui_public_demo` 已改用公开 UI
   Canvas 绘制；
+- 公开 UI Document 离屏布局/命中：`libliui_ui_document_hit_tester_*` 与 C++26
+  `DocumentHitTester`，借用主题、持有离屏文本上下文，可在帧外 measure/
+  position_at/link_at；景的会话与控制流选区已改用该公共对象，不再链接
+  `libliui_core_internal`；
 - 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
   `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26
