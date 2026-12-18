@@ -40,4 +40,9 @@ if(Python3_Interpreter_FOUND)
                 $<TARGET_FILE:libliui_jing_backup_helper>)
         set_tests_properties(jing.backup_helper PROPERTIES TIMEOUT 40)
     endif()
+    add_test(NAME jing.recovery_ui
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_recovery.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.recovery_ui PROPERTIES TIMEOUT 40)
 endif()

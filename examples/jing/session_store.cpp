@@ -1217,6 +1217,39 @@ SessionStore::latest_backup(std::string_view kind) const {
     return result;
 }
 
+std::vector<BackupInfo>
+SessionStore::recent_backups(std::size_t limit) const {
+    std::vector<BackupInfo> results;
+    if (db_ == nullptr || limit == 0) {
+        return results;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, kind, source, target, ref, message, session_id, "
+        "created_at FROM backups ORDER BY created_at DESC, id DESC "
+        "LIMIT ?");
+    if (!statement) {
+        return results;
+    }
+    statement.bind_int64(
+        1, static_cast<std::int64_t>(
+               std::min<std::size_t>(limit, 1000)));
+    while (statement.step_row()) {
+        BackupInfo backup;
+        backup.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        backup.kind = column_text(statement.get(), 1);
+        backup.source = column_text(statement.get(), 2);
+        backup.target = column_text(statement.get(), 3);
+        backup.ref = column_text(statement.get(), 4);
+        backup.message = column_text(statement.get(), 5);
+        backup.session_id = column_text(statement.get(), 6);
+        backup.created_at = sqlite3_column_int64(statement.get(), 7);
+        results.push_back(std::move(backup));
+    }
+    return results;
+}
+
 bool SessionStore::load_current(std::string_view id,
                                 std::size_t entry_window) {
     Statement session(db_,

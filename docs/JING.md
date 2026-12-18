@@ -237,10 +237,10 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 
 也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
 
-- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份”三个页签；
-  账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录选择器指定
-  `workspace_root` 与 `git_backup_path`；备份页签还可开关自动 Git 备份和
-  立即执行一次 Git 备份；
+- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份 / 快照 / 恢复”
+  五个页签；账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录
+  选择器指定 `workspace_root` 与 `git_backup_path`；备份页签还可开关自动
+  Git 备份和立即执行一次 Git 备份；恢复页签用于只读比较和用户主动恢复；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
@@ -265,7 +265,7 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 工作区路径保存在 `app_settings.workspace_root`，默认备份范围
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
 工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
-和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理已接入，恢复操作尚未接入。
+和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复页签已接入。
 
 外部 Agent 控制：
 
@@ -507,7 +507,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   session_id、时间和消息；Git 备份使用标准 git 命令，把外部裸仓库作为
   GIT_DIR、备份源作为 work-tree，不会在备份源中创建 `.git`。手动备份和每轮
   结束后的自动备份（`git_backup_enabled`）共用同一路径，无新变化时不创建
-  新提交；
+  新提交；恢复前创建的 `pre-restore` 备份也写入此表；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
@@ -584,6 +584,30 @@ Polkit 认证（当前没有常驻 root 进程）。快照是本地、只读的�
 已删除的敏感数据，也不替代异地备份。`jing.backup_helper` 在支持用户命名空间
 和 btrfs 家目录测试时验证子卷初始化、只读快照创建与列表；删除真实快照
 需要 root/Polkit，未在自动测试中执行。
+
+### 用户主动恢复
+
+“恢复”页签列出 `backups` 表中目标仍存在的 Git 备份和 btrfs 快照。点击
+一行后先做只读比较（Git 用 `git diff --name-only`，btrfs 快照用
+`rsync -anc -i` 的 dry-run），列出当前工作区相对该备份修改或缺失的文件；
+此时不会写入工作区。文件列表支持滚轮、逐项勾选，底部提供“恢复选中”和
+“恢复全部备份文件”；Agent 没有恢复命令，恢复只能由用户通过界面发起。
+
+恢复前一定先留安全备份，失败则中止恢复：
+
+- Git 备份：在选中的外部 bare repo 中为当前工作区创建一个 `pre-restore`
+  提交（无变化时沿用现有 HEAD）；
+- btrfs 快照：通过 `pkexec` helper 为当前工作区创建 `pre-restore` 只读快照。
+
+安全备份也会写入 `backups`（`pre-restore` 消息），随后才执行恢复：Git 用
+`git checkout <commit> -- ...`，btrfs 快照用 `rsync -aI`（选中文件使用
+relative 路径）。恢复使用当前工作区作为目标，恢复全部只覆盖备份中存在的
+文件，**不会删除**当前工作区后来新增的文件。
+
+每次恢复在 `operations` 表中记录一条 `tool = restore` 的操作，包含备份
+kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话事件，因此
+`event_seq/result_seq` 为 0。快照比较/恢复依赖 `rsync`；Git 恢复保留备份
+库中的提交。系统级/离线恢复尚未实现。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以

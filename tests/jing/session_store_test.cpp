@@ -68,6 +68,14 @@ int main() {
                   backup->source == "/home/test/jing" &&
                   backup->target == "/tmp/backup.git",
               "read latest backup");
+        check(store.add_backup("btrfs", "/tmp/snapshots/jing-one",
+                               "/home/test/jing", "jing-one",
+                               "snapshot", store.current_id()),
+              "add second backup reference");
+        const auto recent = store.recent_backups(2);
+        check(recent.size() == 2 && recent[0].kind == "btrfs" &&
+                  recent[1].kind == "git",
+              "recent backups are newest first");
         first_id = store.current_id();
         check(store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::user, "你", "第一个愿望"),

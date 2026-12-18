@@ -179,6 +179,8 @@ public:
                     std::string_view session_id = {});
     [[nodiscard]] std::optional<BackupInfo>
     latest_backup(std::string_view kind) const;
+    [[nodiscard]] std::vector<BackupInfo>
+    recent_backups(std::size_t limit = 32) const;
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text,

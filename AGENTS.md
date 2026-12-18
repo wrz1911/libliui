@@ -111,6 +111,15 @@
     状态目录下 `snapshots/`。`jing.backup_helper` 在用户命名空间验证
     初始化/快照/列表（跳过无 userns 或非 btrfs 环境）；真实删除需
     root/Polkit，未在自动测试中覆盖。
+  - 设置面板“恢复”页签：从 `backups` 中过滤目标仍存在的 Git/btrfs 备份，
+    先只读比较（Git `diff --name-only`；btrfs `rsync -anc -i`），可勾选
+    差异文件后“恢复选中/恢复全部”。Agent 无恢复命令，只能用户界面触发。
+    恢复前必须先建安全备份：Git 在选中 bare repo 建 `pre-restore` 提交；
+    btrfs 经 pkexec helper 建 `pre-restore` 只读快照；安全备份失败则不恢复。
+    恢复本身用 `git checkout` / `rsync -aI`，不删除当前新增文件；恢复写
+    operations（tool=restore，event/result seq 为 0），pre-restore 写
+    backups。`jing.recovery` 验后端，`jing.recovery_ui` 用界面点击验 Git
+    单文件恢复/账本/安全备份；btrfs 快照恢复与系统级/离线恢复仍未全验。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
@@ -126,7 +135,7 @@
     路径存 `app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖；默认备份
     范围 `app_settings.backup_source` 初始化为同一路径；完全权限跳过
     shell/文件写入审批。
-    设置面板含账号/工作区/备份页签，使用 kdialog（或 zenity）原生目录选择器；
+    设置面板含账号/工作区/备份/快照/恢复页签，使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
     仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，
     自动 Git 备份开关存 `git_backup_enabled`。备份页签可手动/每轮结束自动

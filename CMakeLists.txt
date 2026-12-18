@@ -1869,6 +1869,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/agent.cpp
         examples/jing/backup.cpp
         examples/jing/deepseek_account.cpp
+        examples/jing/recovery.cpp
         examples/jing/session_recall.cpp
         examples/jing/session_store.cpp
         examples/jing/storage_capabilities.cpp
@@ -1911,6 +1912,15 @@ if(LIBLIUI_BUILD_JING)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
     add_test(NAME jing.backup COMMAND libliui_jing_backup_test)
     set_tests_properties(jing.backup PROPERTIES TIMEOUT 20)
+
+    add_executable(libliui_jing_recovery_test
+        tests/jing/recovery_test.cpp
+        examples/jing/backup.cpp
+        examples/jing/recovery.cpp)
+    target_include_directories(libliui_jing_recovery_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    add_test(NAME jing.recovery COMMAND libliui_jing_recovery_test)
+    set_tests_properties(jing.recovery PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_storage_test
         tests/jing/storage_capabilities_test.cpp

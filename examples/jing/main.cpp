@@ -34,6 +34,7 @@
 #include "agent.hpp"
 #include "backup.hpp"
 #include "deepseek_account.hpp"
+#include "recovery.hpp"
 #include "session_recall.hpp"
 #include "session_store.hpp"
 #include "storage_capabilities.hpp"
@@ -45,6 +46,7 @@
 #include "libliui/core/window.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/canvas.hpp"
+#include "libliui/ui/checkbox.hpp"
 #include "libliui/ui/document.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/scroll_area.hpp"
@@ -168,6 +170,7 @@ enum class SettingsTab {
     workspace,
     backup,
     snapshots,
+    recovery,
 };
 
 enum class PathPickerTarget {
@@ -203,6 +206,25 @@ struct SnapshotOutcome {
     std::string snapshot;
     std::string source;
     std::string message;
+};
+
+enum class RecoveryTask {
+    compare,
+    restore,
+};
+
+struct RecoveryOutcome {
+    RecoveryTask task = RecoveryTask::compare;
+    bool ok = false;
+    bool files_ready = false;
+    std::vector<jing::RecoveryFile> files;
+    std::string message;
+    std::string operation_call_id;
+    std::string pre_restore_kind;
+    std::string pre_restore_source;
+    std::string pre_restore_target;
+    std::string pre_restore_ref;
+    bool pre_restore_changed = false;
 };
 
 struct ScrollBarMetrics {
@@ -351,8 +373,8 @@ Rect sidebar_settings_rect() {
 }
 
 Rect account_panel_rect() {
-    const float width = std::min(560.0f, window_width - 32.0f);
-    const float height = std::min(520.0f, window_height - 32.0f);
+    const float width = std::min(640.0f, window_width - 32.0f);
+    const float height = std::min(560.0f, window_height - 32.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
@@ -432,6 +454,40 @@ Rect snapshot_delete_rect(int index) {
                 panel.y + 294.0f +
                     static_cast<float>(index) * 34.0f,
                 100.0f, 30.0f};
+}
+
+Rect recovery_backup_row_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f,
+                panel.y + 172.0f +
+                    static_cast<float>(index) * 34.0f,
+                panel.width - 48.0f, 30.0f};
+}
+
+Rect recovery_file_row_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f,
+                panel.y + 172.0f +
+                    static_cast<float>(index) * 34.0f,
+                panel.width - 48.0f, 30.0f};
+}
+
+Rect recovery_restore_selected_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 426.0f, 180.0f,
+                38.0f};
+}
+
+Rect recovery_restore_all_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 216.0f, panel.y + 426.0f, 180.0f,
+                38.0f};
+}
+
+Rect recovery_back_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 408.0f, panel.y + 426.0f, 180.0f,
+                38.0f};
 }
 
 Rect sidebar_new_chat_rect() {
@@ -3403,6 +3459,10 @@ public:
             snapshot_thread_.request_stop();
             snapshot_thread_.join();
         }
+        if (recovery_thread_.joinable()) {
+            recovery_thread_.request_stop();
+            recovery_thread_.join();
+        }
         if (agent) {
             agent->cancel();
         }
@@ -3952,6 +4012,362 @@ public:
         request_frame();
     }
 
+    std::vector<jing::BackupInfo> recovery_backups() const {
+        std::vector<jing::BackupInfo> result;
+        if (!session_store) {
+            return result;
+        }
+        for (auto &backup : session_store->recent_backups(64)) {
+            std::error_code error;
+            if (backup.kind == "git") {
+                if (!std::filesystem::is_regular_file(
+                        std::filesystem::path(backup.target) / "HEAD",
+                        error) ||
+                    error) {
+                    continue;
+                }
+            } else if (backup.kind == "btrfs") {
+                if (!std::filesystem::is_directory(backup.target,
+                                                   error) ||
+                    error) {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            result.push_back(std::move(backup));
+        }
+        return result;
+    }
+
+    void start_recovery_compare(const jing::BackupInfo &backup) {
+        if (recovery_busy_.load()) {
+            return;
+        }
+        if (recovery_thread_.joinable()) {
+            recovery_thread_.join();
+        }
+        recovery_backup_ = backup;
+        recovery_files_.clear();
+        recovery_selected_.clear();
+        recovery_scroll_ = 0;
+        recovery_note_ = "正在读取备份差异…";
+        recovery_busy_.store(true);
+        request_frame();
+        const std::string destination = backup_source_path();
+        recovery_thread_ = std::jthread(
+            [this, backup, destination](std::stop_token) {
+                RecoveryOutcome outcome;
+                outcome.task = RecoveryTask::compare;
+                if (destination.empty()) {
+                    outcome.message = "没有可用的恢复目标";
+                } else if (backup.kind == "git") {
+                    auto files = jing::git_changed_files(
+                        backup.target, destination, backup.ref);
+                    if (files) {
+                        outcome.ok = true;
+                        outcome.files_ready = true;
+                        outcome.files = std::move(*files);
+                    } else {
+                        outcome.message = files.error();
+                    }
+                } else if (backup.kind == "btrfs") {
+                    auto files = jing::snapshot_changed_files(
+                        backup.target, destination);
+                    if (files) {
+                        outcome.ok = true;
+                        outcome.files_ready = true;
+                        outcome.files = std::move(*files);
+                    } else {
+                        outcome.message = files.error();
+                    }
+                } else {
+                    outcome.message = "不支持的备份类型";
+                }
+                {
+                    std::lock_guard lock(recovery_mutex_);
+                    recovery_result_ = std::move(outcome);
+                }
+                wake_ui();
+            });
+    }
+
+    void start_recovery_restore(bool all) {
+        if (recovery_busy_.load() || !recovery_backup_ ||
+            !session_store) {
+            return;
+        }
+        if (busy_) {
+            recovery_note_ =
+                "当前任务运行中，完成后再恢复";
+            request_frame();
+            return;
+        }
+        if (git_backup_busy_.load() || snapshot_busy_.load() ||
+            path_picker_busy_.load()) {
+            recovery_note_ =
+                "其他备份操作进行中，完成后再恢复";
+            request_frame();
+            return;
+        }
+        const jing::BackupInfo backup = *recovery_backup_;
+        std::vector<std::string> paths;
+        if (!all) {
+            for (std::size_t index = 0;
+                 index < recovery_files_.size() &&
+                 index < recovery_selected_.size();
+                 ++index) {
+                if (recovery_selected_[index] != 0) {
+                    paths.push_back(recovery_files_[index].path);
+                }
+            }
+            if (paths.empty()) {
+                recovery_note_ = "请先勾选要恢复的文件";
+                request_frame();
+                return;
+            }
+        }
+        const std::string destination = backup_source_path();
+        if (destination.empty()) {
+            recovery_note_ = "没有可用的恢复目标";
+            request_frame();
+            return;
+        }
+        std::vector<std::string> pre_restore_helper;
+        if (backup.kind == "btrfs") {
+            if (!jing::is_btrfs_subvolume_root(destination)) {
+                recovery_note_ =
+                    "当前工作区不是 btrfs 子卷，无法创建恢复前快照";
+                request_frame();
+                return;
+            }
+            auto helper = resolve_backup_helper();
+            if (!helper) {
+                recovery_note_ = helper.error();
+                request_frame();
+                return;
+            }
+            const std::string pkexec = pkexec_program();
+            if (pkexec.empty()) {
+                recovery_note_ = "未找到 pkexec";
+                request_frame();
+                return;
+            }
+            pre_restore_helper = {
+                pkexec, *helper, "snapshot", destination,
+                snapshot_root_path().string(), "pre-restore"};
+        } else if (backup.kind != "git") {
+            recovery_note_ = "不支持的备份类型";
+            request_frame();
+            return;
+        }
+
+        if (recovery_thread_.joinable()) {
+            recovery_thread_.join();
+        }
+        const std::int64_t now =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now()
+                    .time_since_epoch())
+                .count();
+        const std::string call_id =
+            "restore-" + std::to_string(now) + "-" +
+            std::to_string(++recovery_operation_counter_);
+        std::string selected_paths;
+        for (const std::string &path : paths) {
+            if (!selected_paths.empty()) {
+                selected_paths.push_back('\n');
+            }
+            selected_paths += path;
+        }
+        std::error_code cwd_error;
+        const auto cwd =
+            std::filesystem::current_path(cwd_error);
+        if (!session_store->begin_operation(
+                call_id, "restore",
+                "restore " + backup.kind + " " + backup.ref +
+                    (all ? " all" : " selected"),
+                all ? std::string("all") : selected_paths,
+                destination,
+                cwd_error ? std::string{} : cwd.string(), 0)) {
+            recovery_note_ = "无法记录恢复操作";
+            request_frame();
+            return;
+        }
+        const std::string pre_restore_message =
+            "pre-restore " + std::to_string(now);
+        recovery_busy_.store(true);
+        recovery_note_ =
+            "正在恢复（先创建恢复前安全备份）…";
+        request_frame();
+        recovery_thread_ = std::jthread(
+            [this, backup, destination, paths, all,
+             pre_restore_helper, call_id,
+             pre_restore_message](std::stop_token) {
+                RecoveryOutcome outcome;
+                outcome.task = RecoveryTask::restore;
+                outcome.operation_call_id = call_id;
+                bool pre_restore_ok = false;
+                if (backup.kind == "git") {
+                    std::error_code error;
+                    if (!std::filesystem::is_regular_file(
+                            std::filesystem::path(backup.target) /
+                                "HEAD",
+                            error) ||
+                        error) {
+                        outcome.message = "Git 备份库不存在";
+                    } else {
+                        const auto pre = jing::create_git_backup(
+                            destination, backup.target,
+                            pre_restore_message);
+                        if (!pre) {
+                            outcome.message = pre.error();
+                        } else {
+                            outcome.pre_restore_kind = "git";
+                            outcome.pre_restore_source = destination;
+                            outcome.pre_restore_target =
+                                backup.target;
+                            outcome.pre_restore_ref = pre->commit;
+                            outcome.pre_restore_changed =
+                                pre->changed;
+                            pre_restore_ok = true;
+                        }
+                    }
+                } else if (backup.kind == "btrfs") {
+                    const auto pre =
+                        jing::run_process(pre_restore_helper);
+                    if (!pre) {
+                        outcome.message = pre.error();
+                    } else if (pre->exit_code != 0) {
+                        const std::string output =
+                            trim_copy(pre->output);
+                        outcome.message =
+                            output.empty()
+                                ? "Polkit 授权取消或恢复前快照失败"
+                                : output;
+                    } else {
+                        const std::string created =
+                            trim_copy(pre->output);
+                        if (created.empty()) {
+                            outcome.message =
+                                "恢复前快照未返回路径";
+                        } else {
+                            outcome.pre_restore_kind = "btrfs";
+                            outcome.pre_restore_source = destination;
+                            outcome.pre_restore_target = created;
+                            outcome.pre_restore_ref =
+                                std::filesystem::path(created)
+                                    .filename()
+                                    .string();
+                            outcome.pre_restore_changed = true;
+                            pre_restore_ok = true;
+                        }
+                    }
+                }
+                if (pre_restore_ok) {
+                    std::expected<void, std::string> restored;
+                    if (backup.kind == "git") {
+                        restored = jing::restore_git_files(
+                            backup.target, destination, backup.ref,
+                            paths, all);
+                    } else {
+                        restored = jing::restore_snapshot_files(
+                            backup.target, destination, paths, all);
+                    }
+                    if (!restored) {
+                        outcome.message = restored.error();
+                    } else {
+                        outcome.ok = true;
+                        outcome.message = all
+                                              ? "已恢复全部备份文件"
+                                              : "已恢复选中文件";
+                        std::expected<
+                            std::vector<jing::RecoveryFile>,
+                            std::string>
+                            files;
+                        if (backup.kind == "git") {
+                            files = jing::git_changed_files(
+                                backup.target, destination,
+                                backup.ref);
+                        } else {
+                            files = jing::snapshot_changed_files(
+                                backup.target, destination);
+                        }
+                        if (files) {
+                            outcome.files_ready = true;
+                            outcome.files = std::move(*files);
+                        }
+                    }
+                }
+                {
+                    std::lock_guard lock(recovery_mutex_);
+                    recovery_result_ = std::move(outcome);
+                }
+                wake_ui();
+            });
+    }
+
+    void apply_recovery_outcome(const RecoveryOutcome &outcome) {
+        recovery_busy_.store(false);
+        if (outcome.task == RecoveryTask::compare) {
+            if (!outcome.ok) {
+                recovery_files_.clear();
+                recovery_selected_.clear();
+                recovery_scroll_ = 0;
+                recovery_note_ =
+                    truncate_text("比较失败: " + outcome.message,
+                                  120);
+            } else {
+                recovery_files_ = outcome.files;
+                recovery_selected_.assign(
+                    recovery_files_.size(), 0);
+                recovery_scroll_ = 0;
+                recovery_note_ =
+                    recovery_files_.empty()
+                        ? "当前工作区与备份一致"
+                        : "共 " +
+                              std::to_string(
+                                  recovery_files_.size()) +
+                              " 个差异；勾选后恢复";
+            }
+            request_frame();
+            return;
+        }
+
+        if (session_store && !outcome.pre_restore_ref.empty()) {
+            const bool record_pre_restore =
+                outcome.pre_restore_kind == "btrfs" ||
+                outcome.pre_restore_changed;
+            if (record_pre_restore) {
+                (void)session_store->add_backup(
+                    outcome.pre_restore_kind,
+                    outcome.pre_restore_target,
+                    outcome.pre_restore_source,
+                    outcome.pre_restore_ref, "pre-restore",
+                    session_store->current_id());
+            }
+        }
+        if (outcome.files_ready) {
+            recovery_files_ = outcome.files;
+            recovery_selected_.assign(recovery_files_.size(), 0);
+            recovery_scroll_ = 0;
+        }
+        if (!outcome.operation_call_id.empty() && session_store) {
+            (void)session_store->finish_operation(
+                outcome.operation_call_id, 0);
+        }
+        if (outcome.ok) {
+            recovery_note_ =
+                outcome.message + "；已创建恢复前安全备份";
+            status = "恢复完成";
+        } else {
+            recovery_note_ =
+                truncate_text("恢复失败: " + outcome.message, 120);
+            status = "恢复失败";
+        }
+        request_frame();
+    }
+
     void select_model_settings(std::string model, std::string effort) {
         if (busy_ || !agent || !session_store) {
             return;
@@ -4320,8 +4736,8 @@ public:
         (void)canvas.draw_text(panel.x + 24.0f, panel.y + 42.0f,
                                "设置", TextRole::title,
                                ThemeColor::text);
-        static constexpr std::array<std::string_view, 4> tabs = {
-            "账号", "工作区", "备份", "快照"};
+        static constexpr std::array<std::string_view, 5> tabs = {
+            "账号", "工作区", "备份", "快照", "恢复"};
         for (std::size_t index = 0; index < tabs.size(); ++index) {
             const Rect tab = settings_tab_rect(
                 static_cast<int>(index));
@@ -4329,7 +4745,8 @@ public:
                 (index == 0 && settings_tab_ == SettingsTab::account) ||
                 (index == 1 && settings_tab_ == SettingsTab::workspace) ||
                 (index == 2 && settings_tab_ == SettingsTab::backup) ||
-                (index == 3 && settings_tab_ == SettingsTab::snapshots);
+                (index == 3 && settings_tab_ == SettingsTab::snapshots) ||
+                (index == 4 && settings_tab_ == SettingsTab::recovery);
             (void)canvas.draw_text(
                 tab.x + 10.0f, tab.y + 20.0f, tabs[index],
                 TextRole::label,
@@ -4640,6 +5057,178 @@ public:
                             static_cast<int>(index)),
                         remove);
                 }
+                break;
+            }
+            case SettingsTab::recovery: {
+                if (!recovery_backup_) {
+                    const auto backups = recovery_backups();
+                    (void)canvas.draw_text(
+                        panel.x + 24.0f, panel.y + 122.0f,
+                        "恢复 · 选择备份", TextRole::label,
+                        ThemeColor::text_dim);
+                    std::string hint =
+                        backups.empty()
+                            ? "尚无可用备份记录"
+                            : "只读比较；恢复前自动创建安全备份，点击一行查看差异";
+                    if (backups.size() > 8) {
+                        hint += "（显示最近 8 个）";
+                    }
+                    (void)canvas.draw_text(
+                        panel.x + 24.0f, panel.y + 146.0f,
+                        truncate_text(hint, 92),
+                        TextRole::caption, ThemeColor::text_dim);
+                    const std::size_t visible =
+                        std::min<std::size_t>(backups.size(), 8);
+                    for (std::size_t index = 0; index < visible;
+                         ++index) {
+                        const Rect row =
+                            recovery_backup_row_rect(
+                                static_cast<int>(index));
+                        const auto &backup = backups[index];
+                        std::string label =
+                            (backup.kind == "git"
+                                 ? "Git"
+                                 : backup.kind == "btrfs"
+                                       ? "btrfs"
+                                       : backup.kind) +
+                            std::string(" · ") +
+                            truncate_text(backup.ref, 16) +
+                            " · " +
+                            entry_time_label(backup.created_at);
+                        if (!backup.source.empty()) {
+                            label += " · " +
+                                     std::filesystem::path(
+                                         backup.source)
+                                         .filename()
+                                         .string();
+                        }
+                        (void)canvas.draw_text(
+                            row.x + 4.0f, row.y + 20.0f,
+                            truncate_text(label, 92),
+                            TextRole::caption, ThemeColor::text);
+                    }
+                    if (backups.empty()) {
+                        (void)canvas.draw_text(
+                            panel.x + 24.0f, panel.y + 196.0f,
+                            "创建 Git 备份或 btrfs 快照后会出现在这里",
+                            TextRole::caption,
+                            ThemeColor::text_dim);
+                    }
+                    break;
+                }
+                const auto &backup = *recovery_backup_;
+                std::string header =
+                    "恢复 · " +
+                    (backup.kind == "git" ? "Git" : backup.kind) +
+                    " " + truncate_text(backup.ref, 20);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 122.0f,
+                    truncate_text(header, 88), TextRole::label,
+                    ThemeColor::text_dim);
+                std::string note = recovery_note_;
+                if (note.empty()) {
+                    note = "恢复目标: " + backup_source_path() +
+                           "；恢复前自动创建安全备份";
+                }
+                if (recovery_files_.size() > 7) {
+                    note += "（滚轮查看更多）";
+                }
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 146.0f,
+                    truncate_text(note, 92), TextRole::caption,
+                    ThemeColor::text_dim);
+                constexpr std::size_t visible_files = 7;
+                const std::size_t max_scroll =
+                    recovery_files_.size() > visible_files
+                        ? recovery_files_.size() - visible_files
+                        : 0;
+                if (recovery_scroll_ > max_scroll) {
+                    recovery_scroll_ = max_scroll;
+                }
+                for (std::size_t row_index = 0;
+                     row_index < visible_files; ++row_index) {
+                    const std::size_t file_index =
+                        recovery_scroll_ + row_index;
+                    if (file_index >= recovery_files_.size()) {
+                        break;
+                    }
+                    const Rect row = recovery_file_row_rect(
+                        static_cast<int>(row_index));
+                    const jing::RecoveryFile &file =
+                        recovery_files_[file_index];
+                    const bool selected =
+                        file_index < recovery_selected_.size() &&
+                        recovery_selected_[file_index] != 0;
+                    if (selected) {
+                        (void)canvas.fill(row, 6.0f,
+                                          ThemeColor::surface);
+                    }
+                    std::string label = file.path;
+                    if (!file.exists_in_workspace) {
+                        label += "（当前缺失）";
+                    }
+                    libliui::ui::CheckboxDesc checkbox;
+                    checkbox.label = label;
+                    checkbox.checked = selected;
+                    checkbox.height = 30.0f;
+                    if (recovery_busy_.load() || busy_) {
+                        checkbox.state =
+                            libliui::ui::CheckboxState::disabled;
+                    }
+                    (void)libliui::ui::draw_checkbox(
+                        canvas, row, checkbox);
+                }
+                if (recovery_files_.empty() &&
+                    !recovery_busy_.load()) {
+                    (void)canvas.draw_text(
+                        panel.x + 24.0f, panel.y + 200.0f,
+                        "当前没有需要恢复的差异",
+                        TextRole::caption, ThemeColor::text_dim);
+                }
+                std::size_t selected_count = 0;
+                for (const char selected : recovery_selected_) {
+                    if (selected != 0) {
+                        ++selected_count;
+                    }
+                }
+                libliui::ui::ButtonDesc restore_selected;
+                restore_selected.label =
+                    "恢复选中 (" +
+                    std::to_string(selected_count) + ")";
+                restore_selected.kind =
+                    libliui::ui::ButtonKind::primary;
+                restore_selected.height = 38.0f;
+                if (selected_count == 0 || recovery_busy_.load() ||
+                    busy_) {
+                    restore_selected.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, recovery_restore_selected_rect(),
+                    restore_selected);
+                libliui::ui::ButtonDesc restore_all;
+                restore_all.label = "恢复全部备份文件";
+                restore_all.kind =
+                    libliui::ui::ButtonKind::secondary;
+                restore_all.height = 38.0f;
+                if (recovery_files_.empty() ||
+                    recovery_busy_.load() || busy_) {
+                    restore_all.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, recovery_restore_all_rect(),
+                    restore_all);
+                libliui::ui::ButtonDesc back;
+                back.label = "返回列表";
+                back.kind = libliui::ui::ButtonKind::secondary;
+                back.height = 38.0f;
+                if (recovery_busy_.load()) {
+                    back.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, recovery_back_rect(), back);
                 break;
             }
         }
@@ -5100,7 +5689,7 @@ public:
                 } else if (contains(account_panel_rect(), event.x,
                                     event.y)) {
                     bool switched_tab = false;
-                    for (int index = 0; index < 4; ++index) {
+                    for (int index = 0; index < 5; ++index) {
                         if (!contains(settings_tab_rect(index), event.x,
                                       event.y)) {
                             continue;
@@ -5110,7 +5699,9 @@ public:
                             : index == 1 ? SettingsTab::workspace
                                          : index == 2
                                                ? SettingsTab::backup
-                                               : SettingsTab::snapshots;
+                                               : index == 3
+                                                     ? SettingsTab::snapshots
+                                                     : SettingsTab::recovery;
                         switched_tab = true;
                         break;
                     }
@@ -5206,11 +5797,86 @@ public:
                             }
                             break;
                         }
+                    } else if (!switched_tab &&
+                               settings_tab_ ==
+                                   SettingsTab::recovery &&
+                               !recovery_busy_.load()) {
+                        if (!recovery_backup_) {
+                            const auto backups =
+                                recovery_backups();
+                            for (int index = 0; index < 8;
+                                 ++index) {
+                                if (!contains(
+                                        recovery_backup_row_rect(
+                                            index),
+                                        event.x, event.y) ||
+                                    index >= static_cast<int>(
+                                                 backups.size())) {
+                                    continue;
+                                }
+                                start_recovery_compare(
+                                    backups[static_cast<std::size_t>(
+                                        index)]);
+                                break;
+                            }
+                        } else if (contains(
+                                       recovery_back_rect(),
+                                       event.x, event.y)) {
+                            recovery_backup_.reset();
+                            recovery_files_.clear();
+                            recovery_selected_.clear();
+                            recovery_scroll_ = 0;
+                            recovery_note_.clear();
+                        } else if (contains(
+                                       recovery_restore_selected_rect(),
+                                       event.x, event.y)) {
+                            start_recovery_restore(false);
+                        } else if (contains(
+                                       recovery_restore_all_rect(),
+                                       event.x, event.y)) {
+                            start_recovery_restore(true);
+                        } else {
+                            for (int row = 0; row < 7; ++row) {
+                                if (!contains(
+                                        recovery_file_row_rect(row),
+                                        event.x, event.y)) {
+                                    continue;
+                                }
+                                const std::size_t index =
+                                    recovery_scroll_ +
+                                    static_cast<std::size_t>(row);
+                                if (index < recovery_files_.size() &&
+                                    index <
+                                        recovery_selected_.size()) {
+                                    recovery_selected_[index] =
+                                        recovery_selected_[index] == 0
+                                            ? 1
+                                            : 0;
+                                }
+                                break;
+                            }
+                        }
                     }
                 } else if (!contains(account_panel_rect(), event.x,
                                      event.y)) {
                     account_panel_open_ = false;
                     snapshot_delete_pending_.clear();
+                }
+                request_frame();
+            } else if (event.type == PointerEventType::scroll &&
+                       settings_tab_ == SettingsTab::recovery &&
+                       recovery_backup_ &&
+                       !recovery_busy_.load()) {
+                if (recovery_files_.size() > 7) {
+                    const std::size_t max_scroll =
+                        recovery_files_.size() - 7;
+                    if (event.scroll_y > 0.0f &&
+                        recovery_scroll_ < max_scroll) {
+                        ++recovery_scroll_;
+                    } else if (event.scroll_y < 0.0f &&
+                               recovery_scroll_ > 0) {
+                        --recovery_scroll_;
+                    }
                 }
                 request_frame();
             }
@@ -7702,6 +8368,17 @@ private:
         if (snapshot_outcome) {
             apply_snapshot_outcome(*snapshot_outcome);
         }
+        std::optional<RecoveryOutcome> recovery_outcome;
+        {
+            std::lock_guard lock(recovery_mutex_);
+            if (recovery_result_) {
+                recovery_outcome = std::move(*recovery_result_);
+                recovery_result_.reset();
+            }
+        }
+        if (recovery_outcome) {
+            apply_recovery_outcome(*recovery_outcome);
+        }
         std::deque<QueuedEvent> events;
         {
             std::lock_guard lock(queue_mutex_);
@@ -8305,6 +8982,16 @@ private:
     std::optional<SnapshotOutcome> snapshot_result_;
     std::string snapshot_note_;
     std::string snapshot_delete_pending_;
+    std::optional<jing::BackupInfo> recovery_backup_;
+    std::vector<jing::RecoveryFile> recovery_files_;
+    std::vector<char> recovery_selected_;
+    std::size_t recovery_scroll_ = 0;
+    std::string recovery_note_;
+    std::jthread recovery_thread_;
+    std::atomic_bool recovery_busy_{false};
+    std::mutex recovery_mutex_;
+    std::optional<RecoveryOutcome> recovery_result_;
+    std::uint64_t recovery_operation_counter_ = 0;
     bool model_menu_open_ = false;
     bool permission_menu_open_ = false;
     bool account_panel_open_ = false;
