@@ -144,8 +144,12 @@
     设置到带 `parent_id` 的新会话，侧栏有“分支”按钮和 `session.fork`；
     `fork_from_entry()` + `user_checkpoints` 支持从历史用户消息之前分叉：
     初始发送在启动回合前写检查点，排队消息由 `queued_message` 事件携带
-    消息前历史；命令 `session.fork_from`、消息右键菜单和 RPC 共用该路径；
+   消息前历史；命令 `session.fork_from`、消息右键菜单和 RPC 共用该路径；
     侧栏按父子深度缩进成树。
+  - 景的搜索界面：侧栏自带单行搜索框（Ctrl+F/Esc、IME、选择/剪贴板），
+    查询当前或全部会话的 FTS5 结果并按事件批量加载；结果点击/Enter 打开
+    会话、切轨迹 Tab、load older 后按 seq 滚动定位；`jing.search` World 节点
+    暴露焦点/文本和结果数量，测试在 `jing.agency`。
   - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 和侧栏
     “导出”按钮、`session.export` 命令写入状态目录的 exports/，导出可见事件
     并从 artifact 还原大正文。

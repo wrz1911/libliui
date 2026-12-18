@@ -482,6 +482,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | B-416 | 景侧栏会话列表按 `parent_id` 生成父子森林、按更新时间排序并缩进；`sessions_parent` 索引；消息右键菜单增加“从此消息分支”，分支前把原消息退回输入 | 在现有 SQLite `parent_id` 上呈现真正的分支树，并把消息级分支接到同一存储/Agent 路径；B-415、B-410 |
 
+| B-417 | 景侧栏新增单行会话搜索框与范围切换，复用 `SessionStore::search` 的 FTS5/trigram 与短查询 LIKE 回退；结果点击/Enter 打开会话、加载更早事件并切换到轨迹定位；`jing.search` World 节点同步查询和结果数 | 把已有会话检索能力接进界面与可测试控制面，不复制索引或新建搜索服务；输入仍走现有窗口回调，B-416、B-408 |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |

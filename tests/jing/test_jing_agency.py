@@ -735,6 +735,89 @@ def main() -> int:
                 time.monotonic() + 8,
                 "turn after abort",
             )
+            agent.call(
+                "act",
+                {"node": "jing.search", "action": "focus"},
+            )
+            search_nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.search"
+                    and node.get("state", {}).get("focused") is True
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "search focus",
+            )
+            agent.call(
+                "input.inject",
+                {"event": {"type": "text", "text": "取消测试"}},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.search"
+                    and node.get("value") == "取消测试"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "search text input",
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.search"
+                    and "FTS 搜索结果 1 条"
+                    in node.get("description", "")
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "search results",
+            )
+            search_node = next(
+                node for node in search_nodes
+                if node.get("id") == "jing.search"
+            )
+            search_bounds = search_node["bounds"]
+            result_x = search_bounds[0] + 60.0
+            result_y = search_bounds[1] + 42.0 + 30.0
+            for phase, payload in (
+                ("move", {}),
+                ("press", {"button": "left"}),
+                ("release", {"button": "left"}),
+            ):
+                agent.call(
+                    "input.inject",
+                    {
+                        "event": {
+                            "type": "pointer",
+                            "phase": phase,
+                            "x": result_x,
+                            "y": result_y,
+                            **payload,
+                        }
+                    },
+                )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.tab.trajectory"
+                    and node.get("state", {}).get("selected") is True
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "search trajectory jump",
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.status"
+                    and node.get("value") == "已定位到搜索结果"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "search jump settled",
+            )
             fork = agent.call(
                 "command",
                 {

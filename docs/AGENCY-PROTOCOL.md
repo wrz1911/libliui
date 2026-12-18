@@ -160,7 +160,8 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   `libliui::core::Window::inject_pointer/key/text_input` 注入真实输入路径。
   `jing.chat` / `jing.log` 暴露 `scroll` action 与 numeric 滚动偏移/范围；
   `wish.cancel` 中断当前回合而不关闭 Agent；`session.fork_from` 从指定
-  历史用户消息之前创建分支。
+  历史用户消息之前创建分支；`jing.search` 节点提供搜索框查询值、结果数量
+  描述与 `focus`/`set_text` action。
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
   text_area 选区与整段文本替换、World time pause/step/resume；CTest
   `ui_agency.preview` 验证 `set_value`、`set_text_selection`、`set_text` 与

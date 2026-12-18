@@ -440,6 +440,9 @@
 - 景的会话检索：Agent 工具 `session_search`/`session_read`/`artifact_read`
   和 World 命令 `session.search`/`session.read`/`artifact.read`，复用同一
   SQLite FTS5/artifact 数据；测试 `jing.agent`、`jing.agency`；
+- 景的会话搜索界面：左侧 FTS 搜索框、当前/全部范围切换、结果列表、Enter/
+  点击结果打开会话与轨迹定位；`jing.search` World 节点暴露查询和结果数量，
+  `jing.agency` 通过输入注入查询与点击结果验收；
 - DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
   OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
   优先使用 `x-dsh-auth-token`，否则回退 API key；

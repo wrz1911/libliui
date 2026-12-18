@@ -338,6 +338,24 @@ Rect sidebar_fork_rect() {
                 sidebar.y + 130.0f, 64.0f, 26.0f};
 }
 
+Rect sidebar_search_rect() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + 14.0f, sidebar.y + 164.0f,
+                sidebar.width - 28.0f, 34.0f};
+}
+
+Rect sidebar_search_field_rect() {
+    const Rect search = sidebar_search_rect();
+    return Rect{search.x, search.y, search.width - 50.0f,
+                search.height};
+}
+
+Rect sidebar_search_scope_rect() {
+    const Rect search = sidebar_search_rect();
+    return Rect{search.x + search.width - 44.0f, search.y + 3.0f,
+                44.0f, 28.0f};
+}
+
 Rect sidebar_export_rect() {
     const Rect fork = sidebar_fork_rect();
     return Rect{fork.x - 8.0f - 64.0f, fork.y, 64.0f, 26.0f};
@@ -345,9 +363,11 @@ Rect sidebar_export_rect() {
 
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
-    return Rect{sidebar.x + 10.0f, sidebar.y + 164.0f,
-                sidebar.width - 20.0f, sidebar.height - 232.0f};
+    return Rect{sidebar.x + 10.0f, sidebar.y + 206.0f,
+                sidebar.width - 20.0f, sidebar.height - 274.0f};
 }
+
+constexpr float search_result_height = 64.0f;
 
 struct SidebarSessionItem {
     bool header = false;
@@ -1531,6 +1551,174 @@ public:
         input_redo_.clear();
     }
 
+    bool search_has_selection() const {
+        return search_cursor_ != search_anchor_;
+    }
+
+    std::pair<std::size_t, std::size_t> search_selection() const {
+        return std::minmax(search_anchor_, search_cursor_);
+    }
+
+    void search_set_cursor(std::size_t target, bool extend) {
+        target = std::min(target, search_query_.size());
+        search_cursor_ = target;
+        if (!extend) {
+            search_anchor_ = target;
+        }
+    }
+
+    void search_discard_key_fallback(std::string_view composition) {
+        if (search_key_text_history_.empty()) {
+            return;
+        }
+        std::string normalized;
+        normalized.reserve(composition.size());
+        for (const unsigned char character : composition) {
+            if (character >= 'A' && character <= 'Z') {
+                normalized.push_back(
+                    static_cast<char>(character - 'A' + 'a'));
+            } else if ((character >= 'a' && character <= 'z') ||
+                       (character >= '0' && character <= '9')) {
+                normalized.push_back(static_cast<char>(character));
+            }
+        }
+        std::size_t history_position = search_key_text_history_.size();
+        std::size_t composition_position = normalized.size();
+        std::size_t start = history_position;
+        while (history_position > 0 && composition_position > 0) {
+            const unsigned char character =
+                static_cast<unsigned char>(
+                    search_key_text_history_[history_position - 1]);
+            char lower = static_cast<char>(character);
+            if (character >= 'A' && character <= 'Z') {
+                lower = static_cast<char>(character - 'A' + 'a');
+            }
+            if ((lower >= 'a' && lower <= 'z') ||
+                (lower >= '0' && lower <= '9')) {
+                if (lower != normalized[composition_position - 1]) {
+                    start = search_key_text_history_.size();
+                    break;
+                }
+                --history_position;
+                --composition_position;
+                start = history_position;
+            } else {
+                --history_position;
+            }
+        }
+        if (composition_position != 0) {
+            start = search_key_text_history_.size();
+        }
+        const std::size_t remove_length =
+            search_key_text_history_.size() - start;
+        if (composition_position == 0 && remove_length > 0 &&
+            search_cursor_ == search_query_.size() &&
+            search_query_.size() >= remove_length &&
+            search_query_.compare(
+                search_query_.size() - remove_length, remove_length,
+                search_key_text_history_, start, remove_length) == 0) {
+            search_query_.erase(search_query_.size() - remove_length);
+            search_cursor_ -= remove_length;
+            search_anchor_ = search_cursor_;
+        }
+        search_key_text_history_.clear();
+    }
+
+    void search_insert_text(std::string_view text) {
+        std::string normalized;
+        normalized.reserve(text.size());
+        for (const char character : text) {
+            normalized.push_back(
+                character == '\n' || character == '\r' ? ' ' : character);
+        }
+        if (normalized.empty()) {
+            return;
+        }
+        const auto [begin, end] = search_selection();
+        search_query_.erase(begin, end - begin);
+        search_query_.insert(begin, normalized);
+        search_cursor_ = begin + normalized.size();
+        search_anchor_ = search_cursor_;
+        search_preedit_.clear();
+        search_preedit_cursor_ = -1;
+        search_refresh();
+    }
+
+    void search_delete_backward() {
+        if (search_has_selection()) {
+            const auto [begin, end] = search_selection();
+            search_query_.erase(begin, end - begin);
+            search_cursor_ = begin;
+            search_anchor_ = begin;
+        } else if (search_cursor_ > 0) {
+            const std::size_t previous =
+                previous_codepoint(search_query_, search_cursor_);
+            search_query_.erase(previous,
+                                search_cursor_ - previous);
+            search_cursor_ = previous;
+            search_anchor_ = previous;
+        }
+        search_preedit_.clear();
+        search_preedit_cursor_ = -1;
+        search_refresh();
+    }
+
+    void search_delete_forward() {
+        if (search_has_selection()) {
+            const auto [begin, end] = search_selection();
+            search_query_.erase(begin, end - begin);
+            search_cursor_ = begin;
+            search_anchor_ = begin;
+        } else if (search_cursor_ < search_query_.size()) {
+            const std::size_t next =
+                next_codepoint(search_query_, search_cursor_);
+            search_query_.erase(search_cursor_, next - search_cursor_);
+        }
+        search_preedit_.clear();
+        search_preedit_cursor_ = -1;
+        search_refresh();
+    }
+
+    bool search_active() const {
+        return !trim_copy(search_query_).empty();
+    }
+
+    std::string session_title_for(std::string_view id) const {
+        if (session_store) {
+            for (const jing::SessionSummary &summary :
+                 session_store->sessions()) {
+                if (summary.id == id) {
+                    return summary.title.empty() ? "新对话"
+                                                 : summary.title;
+                }
+            }
+        }
+        return std::string(id);
+    }
+
+    void search_refresh() {
+        search_hits_.clear();
+        if (!session_store) {
+            request_frame();
+            return;
+        }
+        const std::string query = trim_copy(search_query_);
+        if (query.empty()) {
+            request_frame();
+            return;
+        }
+        std::optional<std::string_view> scope;
+        if (search_current_only_ && session_store->has_current()) {
+            scope = session_store->current_id();
+        }
+        search_hits_ = session_store->search(query, scope, 50);
+        if (search_active()) {
+            sidebar_scroll_ = 0.0f;
+            sidebar_scroll_target_ = 0.0f;
+        }
+        request_frame();
+    }
+
     [[nodiscard]] bool input_has_selection() const {
         return input_cursor_ != input_anchor_;
     }
@@ -2030,6 +2218,14 @@ public:
     }
 
     float sidebar_max_scroll() const {
+        if (search_active()) {
+            const float content =
+                static_cast<float>(search_hits_.size()) *
+                search_result_height;
+            return std::max(
+                0.0f, content -
+                          sidebar_session_viewport().height + 8.0f);
+        }
         if (!session_store) {
             return 0.0f;
         }
@@ -2656,6 +2852,84 @@ public:
         status = "已打开会话";
         set_input_focus(true);
         return true;
+    }
+
+    bool entry_loaded(std::uint64_t seq) const {
+        if (!session_store) {
+            return false;
+        }
+        const auto &entries = session_store->entries();
+        return std::any_of(
+            entries.begin(), entries.end(),
+            [&](const Entry &entry) { return entry.id == seq; });
+    }
+
+    bool open_search_hit(std::size_t index) {
+        if (!session_store || index >= search_hits_.size()) {
+            return false;
+        }
+        if (busy_) {
+            status = "当前任务运行中，完成后再打开搜索结果";
+            request_frame();
+            return false;
+        }
+        const jing::SessionSearchHit hit = search_hits_[index];
+        if (hit.session_id != session_store->current_id()) {
+            if (!open_conversation(hit.session_id)) {
+                return false;
+            }
+        } else {
+            if (worker_.joinable()) {
+                worker_.join();
+            }
+            if (search_focused_) {
+                set_search_focus(false);
+                set_input_focus(true);
+            }
+        }
+        while (!entry_loaded(hit.seq) &&
+               session_store->has_older_entries()) {
+            if (!load_older_conversation()) {
+                break;
+            }
+        }
+        if (!entry_loaded(hit.seq)) {
+            status = "搜索命中不在已加载的会话记录中";
+            request_frame();
+            return false;
+        }
+        center_tab_ = CenterTab::trajectory;
+        clear_text_selection();
+        trajectory_jump_seq_ = hit.seq;
+        trajectory_scroll_to_bottom_ = false;
+        status = "正在定位搜索命中…";
+        request_frame();
+        return true;
+    }
+
+    void resolve_trajectory_jump(
+        const std::vector<Entry> &entries) {
+        if (trajectory_jump_seq_ == 0) {
+            return;
+        }
+        for (std::size_t index = 0;
+             index < trajectory_view_cache_.indices.size(); ++index) {
+            const std::size_t entry_index =
+                trajectory_view_cache_.indices[index];
+            if (entry_index >= entries.size() ||
+                entries[entry_index].id != trajectory_jump_seq_) {
+                continue;
+            }
+            const float target = trajectory_view_cache_.offsets[index];
+            trajectory_scroll_ = target;
+            trajectory_scroll_target_ = target;
+            trajectory_scroll_to_bottom_ = false;
+            settle_scroll_animation();
+            trajectory_jump_seq_ = 0;
+            status = "已定位到搜索结果";
+            request_frame();
+            return;
+        }
     }
 
     bool load_older_conversation() {
@@ -3909,7 +4183,7 @@ public:
 
     bool sidebar_session_at(float x, float y, std::string &id,
                             bool &archived) const {
-        if (!session_store ||
+        if (!session_store || search_active() ||
             !contains(sidebar_session_viewport(), x, y)) {
             return false;
         }
@@ -3930,6 +4204,27 @@ public:
                 return true;
             }
             row_y += item.height;
+        }
+        return false;
+    }
+
+    bool sidebar_search_result_at(float x, float y,
+                                  std::size_t &index) const {
+        if (!search_active() ||
+            !contains(sidebar_session_viewport(), x, y)) {
+            return false;
+        }
+        const Rect view = sidebar_session_viewport();
+        for (std::size_t candidate = 0;
+             candidate < search_hits_.size(); ++candidate) {
+            const float top =
+                view.y + static_cast<float>(candidate) *
+                             search_result_height -
+                sidebar_scroll_;
+            if (y >= top && y < top + search_result_height) {
+                index = candidate;
+                return true;
+            }
         }
         return false;
     }
@@ -4099,6 +4394,10 @@ public:
         }
         if (event.type == PointerEventType::press &&
             event.button == PointerButton::right) {
+            if (search_focused_ &&
+                !contains(sidebar_search_rect(), event.x, event.y)) {
+                set_search_focus(false);
+            }
             std::string id;
             bool archived = false;
             if (sidebar_session_at(event.x, event.y, id, archived)) {
@@ -4262,6 +4561,34 @@ public:
         if (event.type != PointerEventType::press ||
             event.button != PointerButton::left) {
             return;
+        }
+        if (contains(sidebar_search_field_rect(), event.x,
+                     event.y)) {
+            if (!search_focused_) {
+                search_cursor_ = search_query_.size();
+                search_anchor_ = search_cursor_;
+                set_search_focus(true);
+            }
+            request_frame();
+            return;
+        }
+        if (contains(sidebar_search_scope_rect(), event.x,
+                     event.y)) {
+            search_current_only_ = !search_current_only_;
+            search_refresh();
+            return;
+        }
+        if (search_active()) {
+            std::size_t hit_index = 0;
+            if (sidebar_search_result_at(event.x, event.y,
+                                         hit_index)) {
+                (void)open_search_hit(hit_index);
+                return;
+            }
+        }
+        if (search_focused_ &&
+            !contains(sidebar_search_rect(), event.x, event.y)) {
+            set_search_focus(false);
         }
         if (begin_scroll_drag(event.x, event.y)) {
             return;
@@ -4444,6 +4771,144 @@ public:
             permission_menu_open_) {
             return;
         }
+        const bool search_ctrl = (event.mods & key_mod_ctrl) != 0;
+        if (search_ctrl &&
+            (event.keysym == XKB_KEY_f ||
+             event.keysym == XKB_KEY_F)) {
+            if (!search_focused_) {
+                search_anchor_ = 0;
+                search_cursor_ = search_query_.size();
+                set_search_focus(true);
+            }
+            return;
+        }
+        if (search_focused_) {
+            if (!search_preedit_.empty()) {
+                return;
+            }
+            if (event.keysym == XKB_KEY_Escape) {
+                set_search_focus(false);
+                return;
+            }
+            if (event.keysym == XKB_KEY_Return ||
+                event.keysym == XKB_KEY_KP_Enter) {
+                if (!search_hits_.empty()) {
+                    (void)open_search_hit(0);
+                } else {
+                    search_refresh();
+                }
+                return;
+            }
+            const bool shift =
+                (event.mods & key_mod_shift) != 0;
+            if (event.keysym == XKB_KEY_Left ||
+                event.keysym == XKB_KEY_Right ||
+                event.keysym == XKB_KEY_Home ||
+                event.keysym == XKB_KEY_End) {
+                std::size_t target = search_cursor_;
+                if (!shift && search_has_selection()) {
+                    const auto [begin, end] = search_selection();
+                    target = event.keysym == XKB_KEY_Left ||
+                                     event.keysym == XKB_KEY_Home
+                                 ? begin
+                                 : end;
+                } else if (event.keysym == XKB_KEY_Left) {
+                    target = search_ctrl
+                                 ? previous_word(search_query_,
+                                                 search_cursor_)
+                                 : previous_codepoint(search_query_,
+                                                      search_cursor_);
+                } else if (event.keysym == XKB_KEY_Right) {
+                    target = search_ctrl
+                                 ? next_word(search_query_,
+                                             search_cursor_)
+                                 : next_codepoint(search_query_,
+                                                  search_cursor_);
+                } else if (event.keysym == XKB_KEY_Home) {
+                    target = 0;
+                } else {
+                    target = search_query_.size();
+                }
+                search_set_cursor(target, shift);
+                request_frame();
+                return;
+            }
+            if (search_ctrl && event.keysym == XKB_KEY_a) {
+                search_anchor_ = 0;
+                search_cursor_ = search_query_.size();
+                request_frame();
+                return;
+            }
+            if (search_ctrl &&
+                (event.keysym == XKB_KEY_c ||
+                 event.keysym == XKB_KEY_x)) {
+                if (search_has_selection()) {
+                    const auto [begin, end] = search_selection();
+                    if (window != nullptr) {
+                        (void)window->copy_text(
+                            std::string_view(search_query_)
+                                .substr(begin, end - begin));
+                    }
+                    if (event.keysym == XKB_KEY_x) {
+                        search_query_.erase(begin, end - begin);
+                        search_cursor_ = begin;
+                        search_anchor_ = begin;
+                        search_refresh();
+                    }
+                }
+                request_frame();
+                return;
+            }
+            if (search_ctrl && event.keysym == XKB_KEY_v) {
+                if (window != nullptr) {
+                    (void)window->request_paste_text();
+                }
+                return;
+            }
+            if (event.keysym == XKB_KEY_BackSpace) {
+                if (search_ctrl) {
+                    if (search_has_selection()) {
+                        search_delete_backward();
+                    } else {
+                        const std::size_t target =
+                            previous_word(search_query_, search_cursor_);
+                        search_query_.erase(
+                            target, search_cursor_ - target);
+                        search_cursor_ = target;
+                        search_anchor_ = target;
+                        search_refresh();
+                    }
+                } else {
+                    search_delete_backward();
+                }
+                request_frame();
+                return;
+            }
+            if (event.keysym == XKB_KEY_Delete) {
+                if (search_ctrl && !search_has_selection()) {
+                    const std::size_t target =
+                        next_word(search_query_, search_cursor_);
+                    search_query_.erase(search_cursor_,
+                                        target - search_cursor_);
+                    search_refresh();
+                } else {
+                    search_delete_forward();
+                }
+                request_frame();
+                return;
+            }
+            const bool alt = (event.mods & key_mod_alt) != 0;
+            const bool super = (event.mods & key_mod_super) != 0;
+            if (!search_ctrl && !alt && !super &&
+                !event.text.empty()) {
+                search_key_text_history_.append(
+                    event.text.data(), event.text.size());
+                search_insert_text(event.text);
+                request_frame();
+                return;
+            }
+            return;
+        }
         if (input_focused_ && !preedit_.empty()) {
             return;
         }
@@ -4602,6 +5067,43 @@ public:
     }
 
     void handle_text(const TextInputEvent &event) {
+        if (search_focused_) {
+            if (account_panel_open_ || model_menu_open_ ||
+                permission_menu_open_) {
+                return;
+            }
+            const std::string previous_preedit = search_preedit_;
+            if (event.delete_before != 0 || event.delete_after != 0) {
+                if (search_has_selection()) {
+                    const auto [begin, end] = search_selection();
+                    search_query_.erase(begin, end - begin);
+                    search_cursor_ = begin;
+                    search_anchor_ = begin;
+                } else {
+                    for (std::uint32_t index = 0;
+                         index < event.delete_before; ++index) {
+                        search_delete_backward();
+                    }
+                    for (std::uint32_t index = 0;
+                         index < event.delete_after; ++index) {
+                        search_delete_forward();
+                    }
+                }
+            }
+            if (!event.commit.empty()) {
+                search_discard_key_fallback(
+                    previous_preedit.empty() ? event.commit
+                                             : previous_preedit);
+                search_insert_text(event.commit);
+            } else if (!event.preedit.empty()) {
+                search_discard_key_fallback(event.preedit);
+            }
+            search_preedit_.assign(event.preedit);
+            search_preedit_cursor_ = event.preedit_cursor;
+            search_refresh();
+            request_frame();
+            return;
+        }
         if (!input_focused_) {
             return;
         }
@@ -4634,6 +5136,15 @@ public:
     }
 
     void handle_paste(std::string_view text) {
+        if (search_focused_) {
+            if (account_panel_open_ || model_menu_open_ ||
+                permission_menu_open_) {
+                return;
+            }
+            search_insert_text(text);
+            request_frame();
+            return;
+        }
         if (!input_focused_) {
             return;
         }
@@ -4693,8 +5204,10 @@ public:
         new_chat.height = 38.0f;
         (void)libliui::ui::draw_button(canvas, sidebar_new_chat_rect(),
                                        new_chat);
+        const std::string sidebar_heading =
+            search_active() ? std::string("搜索") : std::string("会话");
         (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 146.0f,
-                               "会话", TextRole::label,
+                               sidebar_heading, TextRole::label,
                                ThemeColor::text_dim);
         {
             libliui::ui::ButtonDesc export_button;
@@ -4721,15 +5234,77 @@ public:
             (void)libliui::ui::draw_button(
                 canvas, sidebar_fork_rect(), fork_button);
         }
+        {
+            std::string shown = search_query_;
+            if (!search_preedit_.empty()) {
+                const std::size_t at =
+                    std::min(search_cursor_, shown.size());
+                shown.insert(at, search_preedit_);
+            }
+            libliui::ui::TextFieldDesc search_desc;
+            search_desc.value = shown;
+            search_desc.placeholder = "搜索会话…";
+            search_desc.state =
+                search_focused_
+                    ? libliui::ui::TextFieldState::focused
+                    : libliui::ui::TextFieldState::none;
+            search_desc.height = 34.0f;
+            const Rect field = sidebar_search_field_rect();
+            (void)libliui::ui::draw_text_field(canvas, field,
+                                                search_desc);
+            if (search_focused_) {
+                float pad = 10.0f;
+                if (const auto metric =
+                        theme.metric(
+                            libliui::ui::ThemeMetric::field_pad_x)) {
+                    pad = *metric;
+                }
+                const std::size_t caret_bytes = std::min(
+                    search_cursor_ + search_preedit_.size(),
+                    shown.size());
+                const auto width = canvas.measure_text(
+                    shown.substr(0, caret_bytes), TextRole::label,
+                    ThemeColor::text);
+                const float caret_x = std::min(
+                    field.x + pad + (width ? *width : 0.0f),
+                    field.x + field.width - 4.0f);
+                (void)canvas.fill(
+                    Rect{caret_x, field.y + 8.0f, 2.0f,
+                         field.height - 16.0f},
+                    0.0f, ThemeColor::accent);
+            }
+            const Rect scope = sidebar_search_scope_rect();
+            (void)canvas.fill(
+                scope, 8.0f,
+                search_current_only_ ? ThemeColor::accent
+                                     : ThemeColor::fill);
+            (void)canvas.stroke(scope, 8.0f, 1.0f,
+                                ThemeColor::line);
+            (void)canvas.draw_text(
+                scope.x + 8.0f, scope.y + 19.0f,
+                search_current_only_ ? "当前" : "全部",
+                TextRole::caption,
+                search_current_only_ ? ThemeColor::on_accent
+                                     : ThemeColor::text_dim);
+        }
 
         const std::vector<jing::SessionSummary> empty_sessions;
         const auto &sessions = session_store ? session_store->sessions()
                                              : empty_sessions;
         const Rect session_view = sidebar_session_viewport();
-        const auto session_items = sidebar_session_items(sessions);
+        const bool searching = search_active();
+        const auto session_items =
+            searching ? std::vector<SidebarSessionItem>{}
+                      : sidebar_session_items(sessions);
         float session_content = 0.0f;
-        for (const SidebarSessionItem &item : session_items) {
-            session_content += item.height;
+        if (searching) {
+            session_content =
+                static_cast<float>(search_hits_.size()) *
+                search_result_height;
+        } else {
+            for (const SidebarSessionItem &item : session_items) {
+                session_content += item.height;
+            }
         }
         const float max_sidebar_scroll =
             std::max(0.0f, session_content - session_view.height + 8.0f);
@@ -4739,6 +5314,72 @@ public:
             std::clamp(sidebar_scroll_target_, 0.0f,
                        max_sidebar_scroll);
         (void)canvas.base().push_clip(session_view);
+        if (searching) {
+            if (search_hits_.empty()) {
+                libliui::ui::LabelDesc empty;
+                empty.text = "没有匹配结果";
+                empty.role = TextRole::caption;
+                empty.color = ThemeColor::text_dim;
+                (void)libliui::ui::draw_label(
+                    canvas,
+                    {session_view.x + 10.0f, session_view.y + 8.0f,
+                     session_view.width - 20.0f, 22.0f},
+                    empty);
+            } else {
+                for (std::size_t index = 0;
+                     index < search_hits_.size(); ++index) {
+                    const float top =
+                        session_view.y - sidebar_scroll_ +
+                        static_cast<float>(index) *
+                            search_result_height;
+                    if (top + search_result_height <
+                            session_view.y ||
+                        top > session_view.y + session_view.height) {
+                        continue;
+                    }
+                    const jing::SessionSearchHit &hit =
+                        search_hits_[index];
+                    const Rect row{session_view.x, top,
+                                   session_view.width,
+                                   search_result_height};
+                    const bool current =
+                        session_store &&
+                        hit.session_id == session_store->current_id();
+                    if (current) {
+                        (void)canvas.fill(row, 8.0f, ThemeColor::fill);
+                    }
+                    const std::string session_title =
+                        session_title_for(hit.session_id);
+                    const std::string event_title =
+                        hit.title.empty()
+                            ? (hit.channel == "system" ? "控制流"
+                                                       : "聊天")
+                            : hit.title;
+                    (void)canvas.draw_text(
+                        row.x + 8.0f, row.y + 17.0f,
+                        ellipsize_utf8(
+                            session_title + " · " + event_title, 18),
+                        TextRole::label,
+                        current ? ThemeColor::accent
+                                : ThemeColor::text);
+                    const std::string time =
+                        entry_time_label(hit.timestamp);
+                    const std::string meta =
+                        (time.empty() ? std::string{}
+                                      : time + " · ") +
+                        (hit.channel == "system" ? "控制流"
+                                                 : "聊天");
+                    (void)canvas.draw_text(
+                        row.x + 8.0f, row.y + 36.0f,
+                        ellipsize_utf8(meta, 22), TextRole::caption,
+                        ThemeColor::text_dim);
+                    (void)canvas.draw_text(
+                        row.x + 8.0f, row.y + 54.0f,
+                        ellipsize_utf8(hit.snippet, 30),
+                        TextRole::caption, ThemeColor::text_dim);
+                }
+            }
+        } else {
         float item_y = session_view.y - sidebar_scroll_;
         for (const SidebarSessionItem &item : session_items) {
             const float item_height = item.height;
@@ -4813,6 +5454,7 @@ public:
                 {row.x + 50.0f + depth_indent, row.y + 30.0f,
                  row.width - 60.0f - depth_indent, 18.0f},
                 detail);
+        }
         }
         (void)canvas.base().pop_clip();
         libliui::ui::ButtonDesc settings_button;
@@ -4917,6 +5559,7 @@ public:
                               trajectory_scroll_to_bottom_,
                               current_session, &text_selection_,
                               &trajectory_scroll_target_, true, true);
+            resolve_trajectory_jump(entries);
         } else {
             draw_entries_view(canvas, entries, conversation_view_cache_,
                               Entry::Channel::conversation,
@@ -5460,6 +6103,40 @@ private:
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
         }
+        if (std::strcmp(node, "jing.search") == 0 &&
+            std::strcmp(action, "set_text") == 0) {
+            try {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("text") ||
+                    !args["text"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->search_query_ =
+                    args["text"].get<std::string>();
+                app->search_cursor_ = app->search_query_.size();
+                app->search_anchor_ = app->search_cursor_;
+                app->search_preedit_.clear();
+                app->search_preedit_cursor_ = -1;
+                app->search_key_text_history_.clear();
+                app->search_refresh();
+                app->request_frame();
+                app->sync_world();
+                return LIBLIUI_RESULT_OK;
+            } catch (...) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
+        if (std::strcmp(node, "jing.search") == 0 &&
+            std::strcmp(action, "focus") == 0) {
+            app->search_cursor_ = app->search_query_.size();
+            app->search_anchor_ = app->search_cursor_;
+            app->set_search_focus(true);
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
+        }
         if (std::strcmp(node, "jing.wish") == 0 &&
             std::strcmp(action, "focus") == 0) {
             app->set_input_focus(true);
@@ -5914,6 +6591,37 @@ private:
         session_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
         set_node(session_node);
 
+        static const char *search_actions[] = {"focus", "set_text"};
+        libliui_agency_node_desc search_node{};
+        search_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(search_node));
+        search_node.id = "jing.search";
+        search_node.parent = "jing.window";
+        search_node.role = "text_field";
+        search_node.name = "搜索";
+        const std::string search_description =
+            search_active()
+                ? std::string("FTS 搜索结果 ") +
+                      std::to_string(search_hits_.size()) + " 条"
+                : std::string("搜索当前或全部会话");
+        search_node.description = search_description.c_str();
+        search_node.value = search_query_.c_str();
+        const Rect search_field = sidebar_search_field_rect();
+        search_node.bounds[0] = search_field.x;
+        search_node.bounds[1] = search_field.y;
+        search_node.bounds[2] = search_field.width;
+        search_node.bounds[3] = search_field.height;
+        search_node.flags =
+            LIBLIUI_AGENCY_NODE_HAS_TEXT |
+            LIBLIUI_AGENCY_NODE_EDITABLE |
+            LIBLIUI_AGENCY_NODE_FOCUSABLE |
+            (search_focused_ ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
+        search_node.actions = search_actions;
+        search_node.action_count = 2;
+        search_node.caret = search_cursor_;
+        search_node.anchor = search_anchor_;
+        set_node(search_node);
+
         static const char *approval_actions[] = {"allow", "deny"};
         libliui_agency_node_desc approval_node{};
         approval_node.struct_size =
@@ -5997,6 +6705,9 @@ private:
                 if (!approval_waiting ||
                     (agent && agent->stop_requested())) {
                     continue;
+                }
+                if (search_focused_) {
+                    set_search_focus(false);
                 }
                 approval_command_ = std::move(queued.command);
                 status = "等待你的确认";
@@ -6400,6 +7111,12 @@ private:
     }
 
     void set_input_focus(bool focused) {
+        if (focused && search_focused_) {
+            search_focused_ = false;
+            search_preedit_.clear();
+            search_preedit_cursor_ = -1;
+            search_key_text_history_.clear();
+        }
         input_focused_ = focused;
         if (!focused) {
             preedit_.clear();
@@ -6421,6 +7138,46 @@ private:
         request_frame();
     }
 
+    void set_search_focus(bool focused) {
+        if (search_focused_ == focused) {
+            return;
+        }
+        if (focused) {
+            input_focused_ = false;
+            preedit_.clear();
+            preedit_cursor_ = -1;
+            key_text_history_.clear();
+            input_dragging_ = false;
+            search_focused_ = true;
+            search_cursor_ =
+                std::min(search_cursor_, search_query_.size());
+            search_anchor_ =
+                std::min(search_anchor_, search_query_.size());
+            if (window != nullptr) {
+                libliui::core::TextInputState state;
+                state.enabled = true;
+                const Rect field = sidebar_search_field_rect();
+                state.x = static_cast<std::int32_t>(field.x);
+                state.y = static_cast<std::int32_t>(field.y);
+                state.w = static_cast<std::int32_t>(field.width);
+                state.h = static_cast<std::int32_t>(field.height);
+                (void)window->set_text_input(state);
+            }
+            request_frame();
+            return;
+        }
+        search_focused_ = false;
+        search_preedit_.clear();
+        search_preedit_cursor_ = -1;
+        search_key_text_history_.clear();
+        if (window != nullptr && !input_focused_) {
+            libliui::core::TextInputState state;
+            state.enabled = false;
+            (void)window->set_text_input(state);
+        }
+        request_frame();
+    }
+
     std::string input_;
     std::string preedit_;
     std::string key_text_history_;
@@ -6436,6 +7193,16 @@ private:
     std::vector<InputSnapshot> input_undo_;
     std::vector<InputSnapshot> input_redo_;
     bool input_focused_ = false;
+    std::string search_query_;
+    std::string search_preedit_;
+    std::string search_key_text_history_;
+    std::size_t search_cursor_ = 0;
+    std::size_t search_anchor_ = 0;
+    int search_preedit_cursor_ = -1;
+    std::vector<jing::SessionSearchHit> search_hits_;
+    bool search_focused_ = false;
+    bool search_current_only_ = false;
+    std::uint64_t trajectory_jump_seq_ = 0;
     ScrollDragTarget scroll_drag_target_ = ScrollDragTarget::none;
     float scroll_drag_grab_ = 0.0f;
     bool busy_ = false;
