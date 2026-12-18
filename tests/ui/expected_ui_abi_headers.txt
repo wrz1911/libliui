@@ -20,6 +20,7 @@ headers:
   libliui/ui/date_time_picker.h
   libliui/ui/dialog.h
   libliui/ui/document.h
+  libliui/ui/document_flow.h
   libliui/ui/document_table.h
   libliui/ui/export.h
   libliui/ui/i18n.h
@@ -620,6 +621,66 @@ header libliui/ui/document.h
   function libliui_ui_document_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, float, float, _Bool *, const char **, uint32_t *)
   function libliui_ui_document_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, libliui_ui_document_layout *)
   function libliui_ui_document_position_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_desc *, float, float, float, libliui_ui_document_position *)
+header libliui/ui/document_flow.h
+  struct libliui_ui_document_flow incomplete
+  struct libliui_ui_document_flow_entry_metrics size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field height : float @byte=4
+    field offset : float @byte=8
+    field fresh : _Bool @byte=12
+  struct libliui_ui_document_flow_metrics size=32 align=4
+    field struct_size : uint32_t @byte=0
+    field entry_count : uint32_t @byte=4
+    field stale_count : uint32_t @byte=8
+    field width : float @byte=12
+    field viewport_height : float @byte=16
+    field scroll : float @byte=20
+    field total_height : float @byte=24
+    field max_scroll : float @byte=28
+  struct libliui_ui_document_flow_position size=20 align=4
+    field struct_size : uint32_t @byte=0
+    field hit : _Bool @byte=4
+    field entry : uint32_t @byte=8
+    field block : uint32_t @byte=12
+    field byte_offset : uint32_t @byte=16
+  struct libliui_ui_document_flow_selection size=32 align=4
+    field struct_size : uint32_t @byte=0
+    field active : _Bool @byte=4
+    field dragging : _Bool @byte=5
+    field anchor_entry : uint32_t @byte=8
+    field anchor_block : uint32_t @byte=12
+    field anchor_byte : uint32_t @byte=16
+    field cursor_entry : uint32_t @byte=20
+    field cursor_block : uint32_t @byte=24
+    field cursor_byte : uint32_t @byte=28
+  typedef libliui_ui_document_flow = struct libliui_ui_document_flow
+  typedef libliui_ui_document_flow_entry_metrics = struct libliui_ui_document_flow_entry_metrics
+  typedef libliui_ui_document_flow_measure_fn = libliui_result (*)(void *, uint32_t, float, float *)
+  typedef libliui_ui_document_flow_metrics = struct libliui_ui_document_flow_metrics
+  typedef libliui_ui_document_flow_position = struct libliui_ui_document_flow_position
+  typedef libliui_ui_document_flow_position_fn = libliui_result (*)(void *, uint32_t, float, float, float, _Bool *, uint32_t *, uint32_t *)
+  typedef libliui_ui_document_flow_selection = struct libliui_ui_document_flow_selection
+  function libliui_ui_document_flow_advance_background : libliui_result (libliui_ui_document_flow *, uint32_t, _Bool *)
+  function libliui_ui_document_flow_clear : libliui_result (libliui_ui_document_flow *)
+  function libliui_ui_document_flow_create : libliui_result (libliui_ui_document_flow **)
+  function libliui_ui_document_flow_destroy : void (libliui_ui_document_flow *)
+  function libliui_ui_document_flow_ensure_visible : libliui_result (libliui_ui_document_flow *)
+  function libliui_ui_document_flow_get_entry_metrics : libliui_result (const libliui_ui_document_flow *, uint32_t, libliui_ui_document_flow_entry_metrics *)
+  function libliui_ui_document_flow_get_metrics : libliui_result (const libliui_ui_document_flow *, libliui_ui_document_flow_metrics *)
+  function libliui_ui_document_flow_get_selection : libliui_result (const libliui_ui_document_flow *, libliui_ui_document_flow_selection *)
+  function libliui_ui_document_flow_invalidate : libliui_result (libliui_ui_document_flow *, uint32_t, uint32_t)
+  function libliui_ui_document_flow_measure_all : libliui_result (libliui_ui_document_flow *)
+  function libliui_ui_document_flow_position_at : libliui_result (libliui_ui_document_flow *, float, float, libliui_ui_document_flow_position *)
+  function libliui_ui_document_flow_scroll_by : libliui_result (libliui_ui_document_flow *, float)
+  function libliui_ui_document_flow_scroll_to_bottom : libliui_result (libliui_ui_document_flow *)
+  function libliui_ui_document_flow_selection_begin : libliui_result (libliui_ui_document_flow *, float, float, _Bool *)
+  function libliui_ui_document_flow_selection_clear : libliui_result (libliui_ui_document_flow *)
+  function libliui_ui_document_flow_selection_end : libliui_result (libliui_ui_document_flow *)
+  function libliui_ui_document_flow_selection_extend : libliui_result (libliui_ui_document_flow *, float, float, _Bool *)
+  function libliui_ui_document_flow_set_callbacks : libliui_result (libliui_ui_document_flow *, libliui_ui_document_flow_measure_fn, libliui_ui_document_flow_position_fn, void *)
+  function libliui_ui_document_flow_set_scroll : libliui_result (libliui_ui_document_flow *, float)
+  function libliui_ui_document_flow_set_viewport_height : libliui_result (libliui_ui_document_flow *, float)
+  function libliui_ui_document_flow_update : libliui_result (libliui_ui_document_flow *, uint32_t, float)
 header libliui/ui/document_table.h
   macro LIBLIUI_UI_DOCUMENT_TABLE_CELL_SELECTED = (1u << 0)
   enum libliui_ui_document_table_move underlying=unsigned int size=4 align=4

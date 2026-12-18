@@ -15,8 +15,10 @@
 - 授权粒度：在连接级 allow/deny 之外，是否以及如何在 `session.hello` 时按
   请求的 Profile/capability 授权，以及运行期授权界面；
 - 公共 UI 交互 API：文本编辑状态与离屏视觉布局/光标/选区几何已分别由
-  `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；焦点、键盘
-  导航与浮层语义是否继续公开，或保持由应用/World 持有；
+  `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
+  流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`
+  覆盖（见 B-461）；焦点、键盘导航与浮层语义是否继续公开，或保持由
+  应用/World 持有；
 - 文件选择器采用 XDG portal 还是自绘方案；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；

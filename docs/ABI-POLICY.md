@@ -942,3 +942,22 @@ libliui_core_canvas_draw_icon
 - C++26 封装新增 `ui::TextLayout` 与 `TextLayoutMetrics/TextPosition/
   TextAffinity`；`TextEdit` 增加 `native_handle()` 供跨对象查询。以上均为
   追加接口，同步 ABI 符号/头快照与测试，不改变 `ui::TextEdit` 状态语义。
+
+## 29. 多条目文档流（0.1.0 新增）
+
+- 新增 `libliui_ui_document_flow` 与 `libliui_ui_document_flow_measure_fn` /
+  `libliui_ui_document_flow_position_fn` 回调：调用方持有条目文档，按 flow
+  entry slot 返回条目高度和命中 block/byte；回调同时收到当前内容宽度；
+  位置回调的 x 相对条目内容左侧、y 相对条目顶部；
+- `libliui_ui_document_flow` 管理条目高度/偏移、宽度变化后的旧高度估算、
+  可见前缀精确重排、`advance_background` 软预算补测、viewport/scroll、
+  pointer hit 与跨条目 selection/drag 状态；条目的新增、截断、失效和
+  callbacks 更换各自有显式失效/清理语义；
+- `libliui_ui_document_flow_position_at` 使用 viewport 顶部/内容左侧坐标，
+  内部应用 scroll；`selection_begin/extend/end/clear` 管理跨越多个 flow 槽位
+  的选择状态，位置以 flow entry slot 表达；不拥有文档文本、不绘制、不处理
+  焦点、键盘、剪贴板或完整输入路由；
+- C++26 `ui::DocumentFlow` 封装回调为 `std::function`，并提供
+  `DocumentFlowMetrics/EntryMetrics/Position/Selection`；
+- 以上均为追加接口，同步 ABI 符号/头快照与 `ui.document_flow` 测试；
+  景的现有 `EntryViewCache` 迁移属于后续阶段。

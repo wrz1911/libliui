@@ -161,6 +161,9 @@
   选区/选词、撤销/重做边界、IME preedit 与 commit 批次、按键回退合并和
   公共 core 字素边界 API；离屏 `TextLayout` 的 measure/caret/selection/
   position、bidi 亲和与 preedit 几何；
+- `ui.document_flow`：公共多条目文档流的回调测量、宽度重排估算、可见前缀
+  精确重排、后台预算、scroll clamp、pointer hit、跨条目 selection/drag、
+  失效/回调替换与失败回调回滚；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -1623,3 +1626,20 @@ ctest --test-dir build -R \
 - ABI 符号/头快照覆盖新增的 core caret 与 `libliui_ui_text_layout_*` 符号；
 - 不验证实际窗口渲染、滚动或焦点管理：布局对象只提供离屏几何，输入/滚动
   状态仍由应用持有。
+
+## 55. 公共多条目文档流（2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4
+ctest --test-dir build -R \
+  '^(ui\.document_flow|ui\.abi_symbols|ui\.abi_headers)$' \
+  --output-on-failure
+```
+
+- 回调测量新条目、宽度变化保留高度估算、可见前缀按 viewport 测量、预算 0
+  仍至少补测一个条目；
+- scroll 上下界 clamp、viewport 高度、pointer hit 与当前宽度/滚动偏移；
+- 跨条目 selection 的 begin/extend/end、选区清除、回调替换与失效清理；
+- 条目截断、测量回调失败时不提交部分新增条目、参数与越界校验；
+- 这是 A7 公共 API 阶段；景的 `EntryViewCache` 迁移尚未包含在本节。
