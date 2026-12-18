@@ -163,6 +163,14 @@
     24h；按时间正序返回格式化时间/realtime_usec/boot_id/pid/comm/unit/
     priority/message；日志是外部不可信数据。`jing.journal` 用
     systemd-cat 写唯一消息并查询；`jing.agent` 验证 operation_search 回调。
+  - 记忆/备份打通研究（2026-12-18）：见
+    `docs/JING-MEMORY-SYSTEM-RESEARCH.md`。结论：AI 目前看得到会话/操作/
+    journal，看不到 Git/btrfs/状态备份与恢复；优先做统一只读工具
+    （backup_status、memory_search、operation_context）、backup_links 与
+    operation FTS、异步 job 化写操作，再做长期保留/冷归档；向量检索继续
+    暂缓。实测当前状态库约 3.1 MiB（337 events/2 operations/3 backups），
+    但 operations 检索已是全表扫描，自动 btrfs/Git 与状态备份没有完整
+    retention/去重。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

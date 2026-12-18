@@ -43,6 +43,8 @@
 
 - [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口、libliui 的真实
   应用段与所需模块；
+- [`JING-MEMORY-SYSTEM-RESEARCH.md`](JING-MEMORY-SYSTEM-RESEARCH.md)：
+  景的备份/操作账本/回溯打通、性能与长期数据增长研究；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
   SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与
