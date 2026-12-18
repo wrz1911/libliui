@@ -501,6 +501,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-433 | 操作级安全：Agent 写类操作前 Git checkpoint 并 link role=checkpoint；受保护路径 guard 拒绝 fs/shell 触碰备份库/快照根/状态备份；阻断 shell 的 btrfs subvolume delete 与 helper delete/prune；删除快照写 deleted_at；operations command/args 常见秘密脱敏 | 覆盖 Bash 副作用恢复，把“AI 不能删除备份”从工具约定加固为工具层检查；事件日志/通用 shell 仍不是完整沙箱，不能承诺绝对隔离，B-430、B-431 |
 | B-434 | 备份/恢复/验证异步化：jobs 表持久化任务，单 worker 执行，Agent 三工具返回 job_id 并用 job_poll 查询；重启把 queued/running 标 failed；自动备份按 turn 锚点挂 turn_backup 关系到最后一个 operation；自动快照加最小间隔（默认 300s） | 避免 Polkit/长任务阻塞模型回合，并让自动备份直接出现在 operation_context；不引入常驻 root daemon，批量 prune 与间隔是当前受控的 Polkit 交互削减方案，B-431、B-432 |
 | B-435 | 旧备份与恢复演练：backup_search 使用 SQL 过滤 query/kind/before_id 分页，memory_search 复用全量备份搜索；backup_drill 作为异步 job 将 Git/btrfs/状态备份真正恢复到临时目录并核对（Git archive/tar、rsync、SQLite quick_check），成功记录 verified_at/restore drill ok 后清理临时副本 | 让长期历史可发现、可验证；演练不触碰 live 工作区，不增加 AI 删除能力，B-430、B-431、B-434 |
+| B-436 | 记忆/日志定位：会话、操作账本、备份、artifact、jobs、journal 引用是景本体的拓展与机器记忆，只用于后续回看、恢复和溯源；项目关注存储安全（不丢、不坏、可校验、可恢复、删除可审计、恢复前有安全点），不把隐私/信息泄露防护作为设计目标；不承诺防同 uid/root/物理接触/网络外传，不做沙箱、全面脱敏、字段级访问控制、加密存储或防篡改档案；现有 guard/脱敏/审批只降低误操作与运营风险 | 明确“存储安全 ≠ 信息泄露安全”，避免把机器记忆误演成隐私产品；需要保密时由 OS 权限、磁盘加密、账号隔离和共享前人工清理负责；B-430、B-433 |
 
 ## 3. 继承自 Lyren
 

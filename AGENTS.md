@@ -187,6 +187,12 @@
     统一 memory_search、operation_context、backup_links 与 operation FTS；
     剩余重点：异步 job、长期保留/冷归档、操作级 checkpoint；向量检索继续
     暂缓。自动 btrfs/Git 与状态备份仍没有完整 retention/去重。
+  - 记忆定位（2026-12-18）：日志、操作账本、备份、artifact、jobs 和
+    journal 引用是景本体的拓展/机器记忆，只为回顾、恢复和溯源；这是
+    存储安全（完整性、可恢复、删除可审计），不是信息泄露安全。项目
+    不承诺隐私/保密，不做沙箱、全面脱敏、字段级访问控制、加密存储或
+    防篡改档案；现有 guard/脱敏/审批仅降低误操作与运营风险。详见
+    `docs/JING.md` §6.1 与 `docs/DECISIONS.md` B-436。
   - 同类实现对照（2026-12-18）：见
     `docs/JING-MEMORY-COMPARISON.md`。结论：checkpoint（Claude Code/
     Cursor/Aider）、memory（Mem0/Letta/Zep/OpenHands）、审计

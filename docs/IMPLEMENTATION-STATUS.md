@@ -463,6 +463,10 @@
   备份并创建三类备份；恢复前自动 pre-restore，恢复需要 workspace-write；
   没有删除备份/快照的 Agent 工具；状态备份只能离线恢复；`jing.agent`
   和 `jing.backup_agent` 验收；
+- 记忆/日志定位：日志、操作账本、备份、artifact、jobs 和 journal 引用
+  是机器记忆，只服务于回顾、恢复和溯源；项目关注存储安全与可恢复性，
+  不把隐私/信息泄露防护、全面脱敏、加密存储、沙箱或防篡改档案作为
+  设计目标（`JING.md` §6.1、`DECISIONS.md` B-436）；
 - 记忆闭环与索引：`memory_search` 统一检索 events/operations/backups，
   `operation_context` 聚合操作、邻近事件、显式备份链接和 journal 窗口；
   `operations_fts`（FTS5 trigram + 触发器）与短查询回退；备份记录

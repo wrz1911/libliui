@@ -6,6 +6,13 @@
 记录和真实交互测试，整理已有设计目标的完成状态。**不新增面向用户的新特性**；
 只修既有契约、验证缺口、安全边界、生命周期和文档偏差。
 
+> 安全范围校准（2026-12-18）：本清单中的日志、操作账本、备份、artifact、
+> jobs 和 journal 引用属于“机器记忆”，只为回顾、恢复和溯源服务。这里的
+> 安全是**存储安全与恢复安全**，不是**信息泄露安全**。项目不承诺隐私/
+> 保密，不以沙箱、全面脱敏、字段级访问控制、加密存储或防篡改档案为
+> 设计目标；下列脱敏/guard/沙箱风险只记录现状，不作为持续加固项。
+> 详见 `JING.md` §6.1 与 `DECISIONS.md` B-436。
+
 ## 0. 当前结论
 
 主线闭环已经存在，并且经过了真实景聊天 AI 的独立验证：
@@ -47,7 +54,7 @@
 | 异步 backup/recovery/verify/drill jobs | 完成 | `job_service.*`、`jobs`、`jing.jobs` |
 | 自动备份关联到 operation | 完成（关联本轮全部 operation；无用户事件时退回最后一个） | `turn_backup`、`operation_context` |
 | 操作级 Git checkpoint | 完成 | `before_tool`、`origin=checkpoint`、真实 AI 测试 |
-| 受保护路径 guard/删除审计/operations 脱敏 | 完成，但属于 best-effort | `backup_guard_*`、`deleted_at`、秘密脱敏测试 |
+| 受保护路径 guard/删除审计/operations 脱敏 | 完成，但属于 best-effort、非隐私目标 | `backup_guard_*`、`deleted_at`、秘密脱敏测试 |
 | 真实模型/工具交互 | 完成 | 独立临时景 RPC 实例 + 真实账号 token；见提交 `7b2b825` |
 
 ## 2. 尚未完成（不能宣称完成）
@@ -128,6 +135,8 @@
      脱敏规则；用户/助手消息、process/error 事件、Agent 历史仍保留原始
      文本，既存事件与 artifact 不追溯重写。
    - `jing.sessions` 覆盖工具事件脱敏。
+   - 此项与 guard 都属于误操作/运营风险的 best-effort 现状；不承诺全面
+     脱敏或保密，不继续扩展为隐私安全设计。
 
 10. **恢复演练临时目录可预测**
     - 原实现按 PID+时间戳拼目录名；现在由 `mkdtemp` 创建（0700），避免
@@ -141,7 +150,7 @@
 | jobs worker pool/取消/进度 | 已改为默认 3 worker + git/btrfs/state 资源锁；queued 立即取消，running 在安全阶段停止，进度按阶段写入 jobs。仍无跨进程 claim/lease、进程树强杀和结果体积上限 |
 | 自动快照时间桶和 helper 新命令 | 需要补 `snapshot-prune`/`prune` 的 helper 集成测试；旧 helper 降级路径已写但未自动验证 |
 | checkpoint 分类启发式 | 只读/写 shell 分类是保守启发式，可能误判/漏判；自定义工具默认当写操作为安全，但不能承诺精确 |
-| guard 不是沙箱 | 直接相对路径/home 变体已补，但间接命令、变量展开和编码仍可能绕过；tool 事件已脱敏，但 Agent 历史与非 tool 事件仍未全量脱敏 |
+| guard 不是沙箱（非目标） | 直接相对路径/home 变体已补，但间接命令、变量展开和编码仍可能绕过；不把 guard/脱敏当隐私承诺，不再为“像沙箱”继续加码 |
 | jobs/操作结果体积 | job result 直接存 SQLite；大结果没有截断/外置策略，长期可能膨胀 |
 | 并发测试 | 旧库列迁移已补回归；“空 string_view”、会话索引顺序等说明还需要更多并发、锁和空值回归测试 |
 | schema 版本 | 目前靠列探测迁移，没有 `user_version`/原子迁移；未来新增列需要统一迁移流程 |
@@ -176,8 +185,8 @@
 ### P1
 
 1. 增加自动验证/演练调度与失败可见性。
-2. Agent 运行时/持久化历史、用户/助手消息和非 tool 事件仍未脱敏；
-   继续明确边界，避免把 operations/tool 事件脱敏误当成全量历史脱敏。
+2. 【非目标】Agent 运行时/持久化历史、用户/助手消息和非 tool 事件未做
+   全面脱敏；文档已明确它不是保密系统，不再作为加固任务。
 
 ### P2（只有需求明确后才做）
 

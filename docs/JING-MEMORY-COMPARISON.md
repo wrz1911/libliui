@@ -26,8 +26,9 @@
    或 MCP；
 3. **OS 原生恢复物**：外部 Git 裸仓、btrfs 快照、普通目录备份、离线恢复
    脚本；没有私有快照格式；
-4. **安全边界清楚**：Agent 无删除工具、状态备份排除凭据、恢复前自动
-   pre-restore、btrfs helper 白名单和路径/UID 校验；
+4. **数据处置与恢复边界清楚**：Agent 无删除工具、状态备份排除凭据、
+   恢复前自动 pre-restore、btrfs helper 白名单和路径/UID 校验；
+   这些是存储/恢复与数据选择边界，不是隐私或信息泄露防护承诺；
 5. **本地自主**：不依赖 MCP、云端记忆、向量数据库或第三方 Agent memory
    服务；SQLite、Git、btrfs、rsync、libsystemd 都是本机原语。
 
