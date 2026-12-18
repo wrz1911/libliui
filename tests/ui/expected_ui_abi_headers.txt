@@ -23,6 +23,7 @@ headers:
   libliui/ui/document_flow.h
   libliui/ui/document_table.h
   libliui/ui/export.h
+  libliui/ui/file_picker.h
   libliui/ui/i18n.h
   libliui/ui/icon.h
   libliui/ui/icon_button.h
@@ -714,6 +715,57 @@ header libliui/ui/document_table.h
   function libliui_ui_document_table_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_rect)
   function libliui_ui_document_table_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, float, float, _Bool *, const char **, uint32_t *)
   function libliui_ui_document_table_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_ui_document_table_layout *)
+header libliui/ui/export.h
+  macro LIBLIUI_UI_FILE_PICKER_API = __attribute__((visibility("default")))
+  macro LIBLIUI_UI_FILE_PICKER_API = __declspec(dllexport)
+  macro LIBLIUI_UI_FILE_PICKER_API = __declspec(dllimport)
+header libliui/ui/file_picker.h
+  enum libliui_ui_file_picker_mode underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_FILE_PICKER_OPEN_FILES = 0
+    LIBLIUI_UI_FILE_PICKER_SAVE_FILE = 1
+    LIBLIUI_UI_FILE_PICKER_SELECT_FOLDER = 2
+  enum libliui_ui_file_picker_status underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_FILE_PICKER_STATUS_NONE = 0
+    LIBLIUI_UI_FILE_PICKER_STATUS_ACCEPTED = 1
+    LIBLIUI_UI_FILE_PICKER_STATUS_CANCELLED = 2
+  struct libliui_ui_file_picker incomplete
+  struct libliui_ui_file_picker_desc size=112 align=8
+    field struct_size : uint32_t @byte=0
+    field mode : uint32_t @byte=4
+    field title : const char * @byte=8
+    field title_length : uint32_t @byte=16
+    field directory : const char * @byte=24
+    field directory_length : uint32_t @byte=32
+    field file_name : const char * @byte=40
+    field file_name_length : uint32_t @byte=48
+    field filters : const char *const * @byte=56
+    field filter_lengths : const uint32_t * @byte=64
+    field filter_count : uint32_t @byte=72
+    field accept_label : const char * @byte=80
+    field accept_label_length : uint32_t @byte=88
+    field cancel_label : const char * @byte=96
+    field cancel_label_length : uint32_t @byte=104
+    field multiple : _Bool @byte=108
+    field show_hidden : _Bool @byte=109
+  struct libliui_ui_file_picker_result size=12 align=4
+    field struct_size : uint32_t @byte=0
+    field status : uint32_t @byte=4
+    field path_count : uint32_t @byte=8
+  typedef libliui_ui_file_picker = struct libliui_ui_file_picker
+  typedef libliui_ui_file_picker_desc = struct libliui_ui_file_picker_desc
+  typedef libliui_ui_file_picker_mode = enum libliui_ui_file_picker_mode
+  typedef libliui_ui_file_picker_result = struct libliui_ui_file_picker_result
+  typedef libliui_ui_file_picker_status = enum libliui_ui_file_picker_status
+  function libliui_ui_file_picker_create : libliui_result (const libliui_ui_file_picker_desc *, libliui_ui_file_picker **)
+  function libliui_ui_file_picker_destroy : void (libliui_ui_file_picker *)
+  function libliui_ui_file_picker_draw : libliui_result (const libliui_ui_canvas *, libliui_ui_file_picker *, libliui_rect)
+  function libliui_ui_file_picker_get_directory : libliui_result (const libliui_ui_file_picker *, const char **, uint32_t *)
+  function libliui_ui_file_picker_get_path : libliui_result (const libliui_ui_file_picker *, uint32_t, const char **, uint32_t *)
+  function libliui_ui_file_picker_get_result : libliui_result (const libliui_ui_file_picker *, libliui_ui_file_picker_result *)
+  function libliui_ui_file_picker_key : libliui_result (libliui_ui_file_picker *, const libliui_core_key_event *, _Bool *)
+  function libliui_ui_file_picker_pointer : libliui_result (libliui_ui_file_picker *, const libliui_core_pointer_event *, _Bool *)
+  function libliui_ui_file_picker_set_directory : libliui_result (libliui_ui_file_picker *, const char *, uint32_t)
+  function libliui_ui_file_picker_text_input : libliui_result (libliui_ui_file_picker *, const libliui_core_text_input_event *, _Bool *)
 header libliui/ui/i18n.h
   enum libliui_ui_message_argument_kind underlying=unsigned int size=4 align=4
     LIBLIUI_UI_MESSAGE_ARGUMENT_TEXT = 0

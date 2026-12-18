@@ -254,6 +254,33 @@
         "LIBLIUI_BUILD_UI_CALENDAR": "ON",
         "LIBLIUI_BUILD_STATIC": "ON"
       }
+    },
+    {
+      "name": "file-picker",
+      "displayName": "libliui development with optional self-drawn file picker module (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-file-picker",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_UI_FILE_PICKER": "ON"
+      }
+    },
+    {
+      "name": "file-picker-static",
+      "displayName": "libliui development with self-drawn file picker module and optional static archives (Clang 23+, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-file-picker-static",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "LIBLIUI_BUILD_UI_FILE_PICKER": "ON",
+        "LIBLIUI_BUILD_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -320,6 +347,14 @@
     {
       "name": "calendar-static",
       "configurePreset": "calendar-static"
+    },
+    {
+      "name": "file-picker",
+      "configurePreset": "file-picker"
+    },
+    {
+      "name": "file-picker-static",
+      "configurePreset": "file-picker-static"
     }
   ],
   "testPresets": [

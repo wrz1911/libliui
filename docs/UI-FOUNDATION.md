@@ -653,6 +653,10 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   高度/偏移缓存、viewport/scroll、pointer hit 和跨条目 selection/drag
   状态，文档内容由调用方通过回调提供；不拥有文本、不绘制，也不处理焦点、
   键盘或剪贴板；
+- 可选 `libliui_ui_file_picker` 提供公共 UI 内的自绘文件选择器：支持打开
+  多选、保存、选择目录、路径/过滤/文件名输入、懒加载目录树和键盘/IME
+  文本输入；应用负责绘制矩形和事件转发，不打开独立窗口、不接入 XDG
+  portal，也不处理 flatpak Document portal 授权；
 - 可选 `libliui_ui_calendar`（tyme 集成）：公历/农历、月网格数据、四柱/
   五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
   日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时

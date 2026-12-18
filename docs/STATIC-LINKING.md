@@ -271,6 +271,7 @@ pkg-config --cflags --libs libliui_media_providers_static
 pkg-config --cflags --libs libliui_media_net_static
 pkg-config --cflags --libs libliui_media_accounts_static
 pkg-config --cflags --libs libliui_ui_calendar_static
+pkg-config --cflags --libs libliui_ui_file_picker_static
 ```
 
 `libliui_core_static.pc` 会把 `${libdir}/liblibliui_core.a`、系统依赖以及
@@ -316,6 +317,9 @@ LGPL 2.1 第 6 条对静态链接要求提供可再链接的完整对应材料�
   控件 API 扩展时沿用同一模式；
 - `libliui_ui_calendar` 也提供静态归档 `libliui_ui_calendar_static`，静态
   归档依赖 `libliui_ui_static` 与 tyme；共享模块需要 tyme 静态库带 PIC；
+- `libliui_ui_file_picker` 也提供静态归档
+  `libliui_ui_file_picker_static`，静态归档依赖 `libliui_ui_static` 与
+  系统 xkbcommon；
 - 图片、网络、图标、媒体基础、音频解码、播放器、本地扫描和音频输出模块已声明支持
   静态；其余可选模块分别声明是否支持
   静态，不要求全部支持；

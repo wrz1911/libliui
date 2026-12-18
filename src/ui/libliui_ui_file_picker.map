@@ -1,0 +1,6 @@
+{
+    global:
+        libliui_ui_file_picker_*;
+    local:
+        *;
+};

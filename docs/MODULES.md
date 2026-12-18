@@ -34,7 +34,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 | `libliui_unix` | 原生 UNIX 环境探测、能力清单、shell 执行与 PTY 命令执行 | 首版可选模块；不依赖核心、UI、Agent；不要求 systemd；独立 C ABI |
 | `libliui_unixd` | 本地 UDS 能力服务：环境探测、shell 执行、SO_PEERCRED 认证 | 可选共享服务；不依赖 UI/Agent；远程通过 SSH/PAM 转发；见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
-| `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |
+| `libliui_ui_file_picker` | 自绘文件选择器（打开/保存/选择目录、路径/过滤/文件名输入、目录树、多选、键盘/IME） | 依赖 `libliui_ui` 与 XKB；不使用 XDG portal/GTK；支持静态归档 |
 | `libliui_media_core` | 单曲目元数据、播放状态基础（无解码/输出/队列） | 独立 target；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_decode` | 音频文件解码（当前 libsndfile） | 独立 libsndfile 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_media_audio_output` | 拉取回调式 float32 音频输出 | 依赖系统 PipeWire；支持静态归档 |
@@ -79,7 +79,7 @@ option(LIBLIUI_BUILD_NET "Build optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_UNIX "Build optional native UNIX capability module" OFF)
 option(LIBLIUI_BUILD_UNIXD "Build optional libliui-unixd service" OFF)
 option(LIBLIUI_BUILD_ICONS "Build optional icon support" OFF)
-option(LIBLIUI_BUILD_PORTAL "Build optional Linux portal integration" OFF)
+option(LIBLIUI_BUILD_UI_FILE_PICKER "Build optional self-drawn file picker UI module" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build optional media core module" OFF)
 option(LIBLIUI_BUILD_MEDIA_AUDIO_DECODE "Build optional libsndfile audio decoder module" OFF)
 option(LIBLIUI_BUILD_MEDIA_PLAYER "Build optional media queue/player module" OFF)
@@ -108,6 +108,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 | `media-static` | `media` 预设并同时构建共享/静态 `core`、`ui`、`net`、`media_core`、`media_audio_decode`、`media_player`、`media_local`、`media_audio_output`、`media_ui`、`media_providers`、`media_net`、`media_accounts`、`media_accounts_keyring`、`media_oauth`、`media_oauth_accounts`、`media_lyrics`、`media_playlist`、`media_cover`、`media_library`、`media_metadata` |
 | `calendar` | `libliui_core` + `libliui_ui` + `libliui_ui_calendar`（共享；需要 tyme CMake 包） |
 | `calendar-static` | `calendar` 预设并同时构建共享/静态 `core`、`ui`、`ui_calendar` |
+| `file-picker` | `libliui_core` + `libliui_ui` + `libliui_ui_file_picker`（共享） |
+| `file-picker-static` | `file-picker` 预设并同时构建共享/静态 `core`、`ui`、`ui_file_picker` |
 | `everything` | 全部可选模块 |
 
 规则：
@@ -512,3 +514,22 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
 - 测试：`media.metadata`/`media.static_metadata`、
   `media.metadata.abi_symbols`/`.abi_headers`；预设 `media`/`media-static`
   同时开启 metadata。
+
+### 5.22 `libliui_ui_file_picker`（自绘文件选择器）
+
+- 构建开关：`LIBLIUI_BUILD_UI_FILE_PICKER`（默认 `OFF`）；目标
+  `libliui_ui_file_picker`，开启 `LIBLIUI_BUILD_STATIC` 时同时提供
+  `libliui_ui_file_picker_static`；
+- 公共边界：`include/libliui/ui/file_picker.h`/`.hpp`，C ABI
+  `libliui_ui_file_picker_*` 与 C++26 `FilePicker`/`FilePickerOptions`/
+  `FilePickerResult`；
+- 语义：应用在窗口内提供 bounds 并转发 pointer/key/text-input；支持打开
+  多选、保存、选择目录、路径输入、过滤输入、保存文件名、懒加载目录树、
+  目录导航、键盘/IME 文本输入和指针选择；结果是 accepted/cancelled 及
+  借用路径数组；
+- 边界：同步扫描目录；不打开独立窗口、不接管应用焦点、不提供模态遮罩或
+  AT-SPI；不使用 XDG portal，不处理 flatpak Document portal 授权；原
+  `libliui_portal` 目标与 `LIBLIUI_BUILD_PORTAL` 声明已删除；
+- 依赖：`libliui_ui` 与 xkbcommon；共享与静态 target；测试
+  `ui.file_picker`、`ui_file_picker.abi_symbols`/`.abi_headers`；
+  预设 `file-picker`/`file-picker-static`。

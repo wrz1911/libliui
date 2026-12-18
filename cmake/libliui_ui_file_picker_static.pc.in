@@ -1,0 +1,11 @@
+prefix=@LIBLIUI_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@LIBLIUI_PC_LIBDIR@
+includedir=@LIBLIUI_PC_INCLUDEDIR@
+
+Name: libliui_ui_file_picker_static
+Description: libliui optional self-drawn file picker UI module (static)
+Version: @PROJECT_VERSION@
+Requires: libliui_ui_static
+Libs: -L${libdir} -llibliui_ui_file_picker
+Cflags: -I${includedir}

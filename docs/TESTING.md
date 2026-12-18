@@ -164,6 +164,8 @@
 - `ui.document_flow`：公共多条目文档流的回调测量、宽度重排估算、可见前缀
   精确重排、后台预算、scroll clamp、pointer hit、跨条目 selection/drag、
   失效/回调替换与失败回调回滚；
+- `ui.file_picker`：可选自绘文件选择器的 C ABI/C++ 封装、打开/保存/选目录、
+  路径/过滤/文件名输入、目录树/键盘导航、pointer 命中、结果路径与目录读取；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -1644,3 +1646,21 @@ ctest --test-dir build -R \
 - 条目截断、测量回调失败时不提交部分新增条目、参数与越界校验；
 - 景的 `EntryViewCache` 已改为该公共对象适配器，保留应用层滚动动画与跨通道
   选区；实际 Wayland 会话下 `jing.ui_smoke` 与 `jing.agency` 通过。
+
+## 56. 自绘文件选择器模块（2026-12-18）
+
+```sh
+cmake --preset file-picker
+cmake --build build-file-picker -j 4
+ctest --test-dir build-file-picker -R \
+  '^(ui\.file_picker|ui_file_picker\.abi_symbols|ui_file_picker\.abi_headers)$' \
+  --output-on-failure
+```
+
+- 头文件/模块目标由 `LIBLIUI_BUILD_UI_FILE_PICKER` 启用，默认构建不拉入该
+  可选模块；
+- 测试用临时目录验证打开、保存、选择目录；pointer 命中文件行后 Enter 接受；
+  Ctrl+F 过滤、IME text-input commit、返回结果路径、C++ `ui::FilePicker`
+  创建与目录读取；
+- 模块 ABI 符号与公共 UI 头快照同步；不测试 XDG portal、flatpak Document
+  portal 授权或实际窗口外观；目录扫描当前为同步实现。

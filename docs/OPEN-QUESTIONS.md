@@ -19,7 +19,7 @@
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`
   覆盖（见 B-461）；焦点、键盘导航与浮层语义是否继续公开，或保持由
   应用/World 持有；
-- 文件选择器采用 XDG portal 还是自绘方案；
+- 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
 - GPU stencil、Paint 的 shadow/color-matrix/glow filter、自定义顶点/UBO 的

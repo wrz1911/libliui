@@ -226,6 +226,10 @@ libliui_core_canvas_draw_icon
   `ui_calendar.abi_headers` 复用 `include/libliui/ui/*.h` 头快照
   [`tests/ui/expected_ui_abi_headers.txt`](../tests/ui/expected_ui_abi_headers.txt)；
   日历头文件在模块关闭时仍安装，但对应 target 不构建、不保证符号；
+- `libliui_ui_file_picker` 使用版本脚本只导出
+  `libliui_ui_file_picker_*` 符号；`ui_file_picker.abi_symbols`/`.abi_headers`
+  比较 `tests/ui_file_picker/expected_ui_file_picker_abi.txt` 与公共 UI
+  头快照；模块关闭时头文件仍安装，但 target 不构建、不保证符号；
 - `libliui_image` 使用同样的版本脚本规则只导出 `libliui_image_*`；
   `image.abi_symbols`/`image.abi_headers` 分别比较
   [`tests/image/expected_image_abi.txt`](../tests/image/expected_image_abi.txt)
@@ -962,3 +966,20 @@ libliui_core_canvas_draw_icon
 - 以上均为追加接口，同步 ABI 符号/头快照与 `ui.document_flow` 测试；
   景的 `EntryViewCache` 已改为该公共对象的适配器；应用层滚动动画与跨通道
   `TextSelection` 语义仍由景持有。
+
+## 30. 自绘文件选择器（0.1.0 新增）
+
+- 可选模块 `libliui_ui_file_picker`（`LIBLIUI_BUILD_UI_FILE_PICKER`）新增
+  `libliui_ui_file_picker_*` C ABI 与 C++26 `ui::FilePicker`；不支持
+  `libliui_portal` 或 `LIBLIUI_BUILD_PORTAL`（原模块文档声明已删除）；
+- `libliui_ui_file_picker_desc` 以 `struct_size` 版本化，mode 支持打开多选/
+  保存/选择目录；directory、file_name、filters、title、accept_label、
+  cancel_label 在 create 时复制或读取；show_hidden 控制隐藏项；
+- 控制器在调用方绘制的 rect 内工作，应用在帧内调用 draw 并转发
+  pointer/key/text-input；pointer 使用最后一次 draw 的 bounds，事件坐标
+  为窗口内容坐标；结果为 accepted/cancelled 与借用路径数组；
+- 支持同步目录扫描、懒加载目录树、路径/过滤/文件名文本输入、键盘与 IME
+  text-input；不打开独立窗口、不接入 XDG portal、不处理 flatpak Document
+  portal 授权，也不绘制模态背景或接管应用焦点；
+- 以上为追加 ABI；模块符号/头快照与 `ui.file_picker` 测试同步，公共
+  `libliui_ui` 头快照包含新增的公共 C 头。

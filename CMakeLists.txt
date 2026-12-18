@@ -80,6 +80,7 @@ option(LIBLIUI_BUILD_MEDIA_LIBRARY "Build the optional in-memory media library m
 option(LIBLIUI_BUILD_QIMEN_EXAMPLE "Build the optional native Qimen app slice (requires qimen)" OFF)
 option(LIBLIUI_BUILD_MEDIA_METADATA "Build the optional TagLib metadata reader module" OFF)
 option(LIBLIUI_BUILD_UI_CALENDAR "Build the optional traditional calendar UI module (requires tyme)" OFF)
+option(LIBLIUI_BUILD_UI_FILE_PICKER "Build the optional self-drawn file picker UI module" OFF)
 
 add_compile_options(
     $<$<COMPILE_LANGUAGE:C>:-march=x86-64-v3>
@@ -1761,6 +1762,56 @@ if(LIBLIUI_BUILD_UI_CALENDAR)
     endif()
 endif()
 
+if(LIBLIUI_BUILD_UI_FILE_PICKER)
+    add_library(libliui_ui_file_picker SHARED src/ui/file_picker.cpp)
+    add_library(libliui::ui_file_picker ALIAS libliui_ui_file_picker)
+    set_target_properties(libliui_ui_file_picker PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME ui_file_picker
+        OUTPUT_NAME libliui_ui_file_picker
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_ui_file_picker PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_ui_file_picker PRIVATE
+        LIBLIUI_UI_FILE_PICKER_BUILD=1)
+    target_include_directories(libliui_ui_file_picker
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_ui_file_picker
+        PUBLIC libliui_ui
+        PRIVATE PkgConfig::XKBCOMMON)
+    target_link_options(libliui_ui_file_picker PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ui/libliui_ui_file_picker.map")
+    set_property(TARGET libliui_ui_file_picker APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/libliui_ui_file_picker.map")
+
+    if(LIBLIUI_BUILD_STATIC)
+        add_library(libliui_ui_file_picker_static STATIC
+            src/ui/file_picker.cpp)
+        add_library(libliui::ui_file_picker_static ALIAS
+            libliui_ui_file_picker_static)
+        set_target_properties(libliui_ui_file_picker_static PROPERTIES
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON
+            EXPORT_NAME ui_file_picker_static
+            OUTPUT_NAME libliui_ui_file_picker
+            POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(libliui_ui_file_picker_static PUBLIC
+            cxx_std_26)
+        target_compile_definitions(libliui_ui_file_picker_static PRIVATE
+            LIBLIUI_UI_FILE_PICKER_BUILD=1)
+        target_include_directories(libliui_ui_file_picker_static
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(libliui_ui_file_picker_static
+            PUBLIC libliui_ui_static
+            PRIVATE PkgConfig::XKBCOMMON)
+    endif()
+endif()
+
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
     libliui_ui_internal libliui_agency libliui_agency_host libliui_ui_agency
@@ -2210,6 +2261,13 @@ if(LIBLIUI_BUILD_UI_CALENDAR)
         list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_calendar_static)
     endif()
 endif()
+if(LIBLIUI_BUILD_UI_FILE_PICKER)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_ui_file_picker)
+    if(LIBLIUI_BUILD_STATIC)
+        list(APPEND LIBLIUI_INSTALL_TARGETS
+            libliui_ui_file_picker_static)
+    endif()
+endif()
 if(LIBLIUI_BUILD_STATIC)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_core_static libliui_ui_static)
 endif()
@@ -2475,6 +2533,16 @@ if(LIBLIUI_BUILD_UI_CALENDAR)
     if(LIBLIUI_BUILD_STATIC)
         configure_file(cmake/libliui_ui_calendar_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_calendar_static.pc @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_calendar_static.pc
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    endif()
+endif()
+if(LIBLIUI_BUILD_UI_FILE_PICKER)
+    configure_file(cmake/libliui_ui_file_picker.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_file_picker.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_file_picker.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(LIBLIUI_BUILD_STATIC)
+        configure_file(cmake/libliui_ui_file_picker_static.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_file_picker_static.pc @ONLY)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_ui_file_picker_static.pc
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     endif()
 endif()
