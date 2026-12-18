@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -437,6 +438,15 @@ bool SessionStore::ensure_schema() {
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             history TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS user_checkpoints(
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            entry_seq INTEGER NOT NULL,
+            history TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY(session_id, entry_seq)
+        );
+        CREATE INDEX IF NOT EXISTS sessions_parent
+            ON sessions(parent_id);
         CREATE TABLE IF NOT EXISTS session_settings(
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             model TEXT NOT NULL,
@@ -639,9 +649,28 @@ bool SessionStore::fork_current() {
     const std::string source_effort = reasoning_effort_;
     const std::string source_permission = permission_mode_;
     const nlohmann::json source_history = history_;
+    std::map<std::uint64_t, std::string> source_checkpoints;
+    {
+        Statement cp(
+            db_,
+            "SELECT entry_seq, history FROM user_checkpoints "
+            "WHERE session_id = ? ORDER BY entry_seq");
+        if (!cp) {
+            return false;
+        }
+        cp.bind_text(1, source_id);
+        while (cp.step_row()) {
+            source_checkpoints.emplace(
+                static_cast<std::uint64_t>(
+                    sqlite3_column_int64(cp.get(), 0)),
+                column_text(cp.get(), 1));
+        }
+    }
     if (!create_new()) {
         return false;
     }
+    std::vector<std::pair<std::uint64_t, std::string>>
+        copied_checkpoints;
     std::uint64_t after_seq = 0;
     for (;;) {
         const std::vector<Entry> entries =
@@ -662,10 +691,26 @@ bool SessionStore::fork_current() {
                         std::move(text), entry.timestamp)) {
                 return false;
             }
+            const auto checkpoint_found =
+                source_checkpoints.find(entry.id);
+            if (checkpoint_found != source_checkpoints.end()) {
+                copied_checkpoints.emplace_back(
+                    newest_entry_id(), checkpoint_found->second);
+            }
             after_seq = std::max(after_seq, entry.id);
         }
         if (entries.size() < 200) {
             break;
+        }
+    }
+    for (const auto &[new_seq, history_text] : copied_checkpoints) {
+        try {
+            const nlohmann::json history =
+                nlohmann::json::parse(history_text);
+            if (history.is_array()) {
+                (void)save_user_checkpoint(new_seq, history);
+            }
+        } catch (...) {
         }
     }
     if (!set_agent_history(source_history) || !save_agent_history()) {
@@ -699,6 +744,230 @@ bool SessionStore::fork_current() {
     current_parent_id_ = source_id;
     updated_at_ = updated;
     update_current_summary();
+    return true;
+}
+
+bool SessionStore::save_user_checkpoint(
+    std::uint64_t entry_seq, const nlohmann::json &history) {
+    if (db_ == nullptr || current_id_.empty() || !history.is_array()) {
+        return false;
+    }
+    Statement kind_statement(
+        db_, "SELECT kind FROM events WHERE session_id = ? AND seq = ?");
+    if (!kind_statement) {
+        return false;
+    }
+    kind_statement.bind_text(1, current_id_);
+    kind_statement.bind_int64(2, static_cast<std::int64_t>(entry_seq));
+    if (!kind_statement.step_row() ||
+        parse_kind(column_text(kind_statement.get(), 0)) !=
+            Entry::Kind::user) {
+        return false;
+    }
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO user_checkpoints(session_id, entry_seq, history, "
+            "created_at) VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(session_id, entry_seq) DO UPDATE SET "
+            "history = excluded.history, created_at = excluded.created_at");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_int64(2, static_cast<std::int64_t>(entry_seq));
+        statement.bind_text(3, history.dump());
+        statement.bind_int64(4, now_ms());
+        return statement.step_done();
+    } catch (...) {
+        return false;
+    }
+}
+
+std::optional<nlohmann::json>
+SessionStore::user_checkpoint(std::uint64_t entry_seq) const {
+    if (db_ == nullptr || current_id_.empty()) {
+        return std::nullopt;
+    }
+    Statement statement(
+        db_,
+        "SELECT history FROM user_checkpoints "
+        "WHERE session_id = ? AND entry_seq = ?");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, current_id_);
+    statement.bind_int64(2, static_cast<std::int64_t>(entry_seq));
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    try {
+        nlohmann::json history =
+            nlohmann::json::parse(column_text(statement.get(), 0));
+        if (!history.is_array()) {
+            return std::nullopt;
+        }
+        return history;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+bool SessionStore::fork_from_entry(std::uint64_t entry_seq,
+                                   std::string &prefill) {
+    if (db_ == nullptr || current_id_.empty() || entry_seq == 0) {
+        return false;
+    }
+    const std::string source_id = current_id_;
+    const std::string source_title = current_title_;
+    const std::string source_model = model_;
+    const std::string source_effort = reasoning_effort_;
+    const std::string source_permission = permission_mode_;
+    const std::optional<nlohmann::json> checkpoint =
+        user_checkpoint(entry_seq);
+    if (!checkpoint) {
+        return false;
+    }
+
+    Entry selected;
+    bool found_selected = false;
+    for (std::uint64_t after_seq = 0;;) {
+        const std::vector<Entry> batch =
+            read_entries(source_id, after_seq, 200);
+        if (batch.empty()) {
+            break;
+        }
+        for (const Entry &entry : batch) {
+            after_seq = entry.id;
+            if (entry.id < entry_seq) {
+                continue;
+            }
+            if (entry.id == entry_seq) {
+                selected = entry;
+                found_selected = true;
+                break;
+            }
+        }
+        if (found_selected || batch.size() < 200) {
+            break;
+        }
+    }
+    if (!found_selected || selected.kind != Entry::Kind::user) {
+        return false;
+    }
+    std::string selected_text = selected.text;
+    if (!selected.artifact_id.empty()) {
+        const auto full = read_artifact(selected.artifact_id, 0,
+                                        16u * 1024u * 1024u);
+        if (!full) {
+            return false;
+        }
+        selected_text = *full;
+    }
+
+    std::map<std::uint64_t, std::string> source_checkpoints;
+    {
+        Statement cp(
+            db_,
+            "SELECT entry_seq, history FROM user_checkpoints "
+            "WHERE session_id = ? AND entry_seq < ? ORDER BY entry_seq");
+        if (!cp) {
+            return false;
+        }
+        cp.bind_text(1, source_id);
+        cp.bind_int64(2, static_cast<std::int64_t>(entry_seq));
+        while (cp.step_row()) {
+            source_checkpoints.emplace(
+                static_cast<std::uint64_t>(
+                    sqlite3_column_int64(cp.get(), 0)),
+                column_text(cp.get(), 1));
+        }
+    }
+
+    if (!create_new()) {
+        return false;
+    }
+    std::vector<std::pair<std::uint64_t, std::string>>
+        copied_checkpoints;
+    std::uint64_t after_seq = 0;
+    for (;;) {
+        const std::vector<Entry> batch =
+            read_entries(source_id, after_seq, 200);
+        if (batch.empty()) {
+            break;
+        }
+        bool reached_selected = false;
+        for (const Entry &entry : batch) {
+            after_seq = entry.id;
+            if (entry.id >= entry_seq) {
+                reached_selected = true;
+                break;
+            }
+            std::string text = entry.text;
+            if (!entry.artifact_id.empty()) {
+                const auto full = read_artifact(
+                    entry.artifact_id, 0, 16u * 1024u * 1024u);
+                if (full) {
+                    text = *full;
+                }
+            }
+            if (!append(entry.channel, entry.kind, entry.title,
+                        std::move(text), entry.timestamp)) {
+                return false;
+            }
+            const auto checkpoint_found =
+                source_checkpoints.find(entry.id);
+            if (checkpoint_found != source_checkpoints.end()) {
+                copied_checkpoints.emplace_back(
+                    newest_entry_id(), checkpoint_found->second);
+            }
+        }
+        if (reached_selected || batch.size() < 200) {
+            break;
+        }
+    }
+    for (const auto &[new_seq, history_text] : copied_checkpoints) {
+        try {
+            const nlohmann::json history =
+                nlohmann::json::parse(history_text);
+            if (history.is_array()) {
+                (void)save_user_checkpoint(new_seq, history);
+            }
+        } catch (...) {
+        }
+    }
+    if (!set_agent_history(*checkpoint) || !save_agent_history()) {
+        return false;
+    }
+    if (!source_model.empty() && !source_effort.empty()) {
+        (void)set_model_settings(source_model, source_effort);
+    }
+    if (!source_permission.empty()) {
+        (void)set_permission_mode(source_permission);
+    }
+    const std::string title =
+        source_title.empty() ? "新对话 · 分支"
+                             : source_title + " · 分支";
+    const std::int64_t updated = now_ms();
+    Statement update(
+        db_,
+        "UPDATE sessions SET parent_id = ?, title = ?, updated_at = ? "
+        "WHERE id = ?");
+    if (!update) {
+        return false;
+    }
+    update.bind_text(1, source_id);
+    update.bind_text(2, title);
+    update.bind_int64(3, updated);
+    update.bind_text(4, current_id_);
+    if (!update.step_done()) {
+        return false;
+    }
+    current_title_ = title;
+    current_parent_id_ = source_id;
+    updated_at_ = updated;
+    update_current_summary();
+    prefill = std::move(selected_text);
     return true;
 }
 

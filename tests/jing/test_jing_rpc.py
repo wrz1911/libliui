@@ -237,6 +237,52 @@ def main() -> int:
         if time.monotonic() - started_abort > 3.0:
             raise RuntimeError("model request was not aborted promptly")
 
+        send({"id": 106, "type": "session.export"})
+        exported = response_for(106)
+        if not exported.get("ok"):
+            raise RuntimeError(f"fork source export failed: {exported!r}")
+        with open(exported["data"]["jsonl"], encoding="utf-8") as handle:
+            source_entries = [
+                json.loads(line)
+                for line in handle
+                if line.strip()
+            ]
+        source_seq = next(
+            (
+                entry.get("seq")
+                for entry in source_entries
+                if entry.get("type") == "entry"
+                and entry.get("text") == "测试 RPC"
+            ),
+            None,
+        )
+        if not source_seq:
+            raise RuntimeError(f"fork source entry missing: {source_entries!r}")
+        send(
+            {
+                "id": 107,
+                "type": "session.fork_from",
+                "entry_seq": source_seq,
+            }
+        )
+        forked_from = response_for(107)
+        if (
+            not forked_from.get("ok")
+            or not forked_from["data"].get("id")
+            or forked_from["data"].get("prefill") != "测试 RPC"
+        ):
+            raise RuntimeError(f"RPC fork_from failed: {forked_from!r}")
+        send(
+            {
+                "id": 108,
+                "type": "session.open",
+                "session_id": session_id,
+            }
+        )
+        reopened = response_for(108)
+        if not reopened.get("ok") or reopened["data"].get("id") != session_id:
+            raise RuntimeError(f"RPC session.open after fork failed: {reopened!r}")
+
         send({"id": 4, "type": "session.fork"})
         forked = response_for(4)
         if not forked.get("ok") or forked["data"]["id"] == session_id:

@@ -358,6 +358,92 @@ int main() {
         std::filesystem::remove_all(window_root, error);
     }
 
+    {
+        const std::filesystem::path branch_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-branch-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(branch_root, error);
+        auto opened =
+            jing::SessionStore::open(branch_root.string());
+        check(opened.has_value(), "open branch test store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "create branch test session");
+            const std::string source_id = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你", "第一愿望"),
+                  "branch test first user");
+            const std::uint64_t first_seq = store.newest_entry_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景", "回答一"),
+                  "branch test first assistant");
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "你", "第二愿望"),
+                  "branch test second user");
+            const std::uint64_t second_seq = store.newest_entry_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::assistant, "景", "回答二"),
+                  "branch test second assistant");
+            nlohmann::json empty_history = nlohmann::json::array();
+            nlohmann::json before_second = nlohmann::json::array(
+                {{{"role", "user"}, {"content", "第一愿望"}},
+                 {{"role", "assistant"}, {"content", "回答一"}}});
+            check(store.save_user_checkpoint(first_seq, empty_history),
+                  "save first user checkpoint");
+            check(store.save_user_checkpoint(second_seq, before_second),
+                  "save second user checkpoint");
+            check(!store.save_user_checkpoint(first_seq + 1, empty_history),
+                  "assistant checkpoint is rejected");
+            const auto stored_checkpoint =
+                store.user_checkpoint(second_seq);
+            check(stored_checkpoint.has_value() &&
+                      *stored_checkpoint == before_second,
+                  "user checkpoint round-trips");
+
+            check(store.fork_current(), "full fork copies checkpoints");
+            const std::string full_branch_id = store.current_id();
+            check(store.user_checkpoint(first_seq).has_value() &&
+                      store.user_checkpoint(second_seq).has_value(),
+                  "full fork preserves per-message checkpoints");
+            check(store.switch_to(source_id),
+                  "switch back after full fork");
+            std::string prefill;
+            check(store.fork_from_entry(second_seq, prefill),
+                  "fork from user message");
+            check(store.current_id() != source_id &&
+                      store.current_id() != full_branch_id,
+                  "message fork creates another branch");
+            check(prefill == "第二愿望",
+                  "message fork returns selected message as input");
+            check(store.current_title().find("分支") !=
+                      std::string::npos,
+                  "message fork title carries the branch marker");
+            check(store.entries().size() == 2 &&
+                      store.entries().front().text == "第一愿望" &&
+                      store.entries().back().text == "回答一",
+                  "message fork copies only earlier events");
+            check(store.agent_history() == before_second,
+                  "message fork restores the pre-message Agent history");
+            check(store.user_checkpoint(first_seq).has_value(),
+                  "message fork copies earlier checkpoints");
+            const auto branch_summary = std::find_if(
+                store.sessions().begin(), store.sessions().end(),
+                [&](const jing::SessionSummary &summary) {
+                    return summary.id == store.current_id();
+                });
+            check(branch_summary != store.sessions().end() &&
+                      branch_summary->parent_id == source_id,
+                  "message fork records parent session");
+            std::string ignored;
+            const std::string branch_id = store.current_id();
+            check(!store.fork_from_entry(2, ignored) &&
+                      store.current_id() == branch_id,
+                  "assistant event cannot be a branch point");
+        }
+        std::filesystem::remove_all(branch_root, error);
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

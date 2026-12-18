@@ -353,6 +353,7 @@ struct SidebarSessionItem {
     bool header = false;
     std::string label;
     std::size_t session_index = 0;
+    int depth = 0;
     float height = 0.0f;
 };
 
@@ -372,14 +373,69 @@ std::vector<SidebarSessionItem> sidebar_session_items(
                        std::to_string(count);
         header.height = 30.0f;
         items.push_back(std::move(header));
+        std::vector<std::vector<std::size_t>> children(sessions.size());
+        std::vector<std::size_t> roots;
         for (std::size_t index = 0; index < sessions.size(); ++index) {
             if (sessions[index].archived != archived) {
                 continue;
             }
+            std::size_t parent = sessions.size();
+            if (!sessions[index].parent_id.empty()) {
+                for (std::size_t candidate = 0;
+                     candidate < sessions.size(); ++candidate) {
+                    if (candidate == index ||
+                        sessions[candidate].archived != archived ||
+                        sessions[candidate].id !=
+                            sessions[index].parent_id) {
+                        continue;
+                    }
+                    parent = candidate;
+                    break;
+                }
+            }
+            if (parent == sessions.size()) {
+                roots.push_back(index);
+            } else {
+                children[parent].push_back(index);
+            }
+        }
+        const auto by_updated = [&](std::size_t left,
+                                    std::size_t right) {
+            if (sessions[left].updated_at !=
+                sessions[right].updated_at) {
+                return sessions[left].updated_at >
+                       sessions[right].updated_at;
+            }
+            return sessions[left].id > sessions[right].id;
+        };
+        std::sort(roots.begin(), roots.end(), by_updated);
+        for (auto &child : children) {
+            std::sort(child.begin(), child.end(), by_updated);
+        }
+        std::vector<bool> visited(sessions.size(), false);
+        const auto visit = [&](auto &&self, std::size_t index,
+                               int depth) -> void {
+            if (visited[index]) {
+                return;
+            }
+            visited[index] = true;
             SidebarSessionItem row;
             row.session_index = index;
+            row.depth = depth;
             row.height = 62.0f;
             items.push_back(std::move(row));
+            for (std::size_t child : children[index]) {
+                self(self, child, depth + 1);
+            }
+        };
+        for (std::size_t root : roots) {
+            visit(visit, root, 0);
+        }
+        for (std::size_t index = 0; index < sessions.size(); ++index) {
+            if (sessions[index].archived == archived &&
+                !visited[index]) {
+                visit(visit, index, 0);
+            }
         }
     };
     add_group(false, "当前会话");
@@ -2394,6 +2450,49 @@ public:
         return true;
     }
 
+    bool fork_conversation_from_entry(std::uint64_t entry_seq,
+                                      std::string &prefill) {
+        if (busy_ || !session_store || !agent) {
+            status = busy_ ? "当前任务运行中，完成后再创建分支"
+                           : "会话存储不可用";
+            request_frame();
+            return false;
+        }
+        if (worker_.joinable()) {
+            worker_.join();
+        }
+        persist_agent_history();
+        clear_published_messages();
+        std::string selected_text;
+        if (!session_store->fork_from_entry(entry_seq, selected_text)) {
+            status = "这条消息没有可用的分支快照";
+            request_frame();
+            return false;
+        }
+        (void)agent->set_history(session_store->agent_history());
+        apply_session_settings();
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        input_clear_state();
+        approval_command_.reset();
+        conversation_scroll_ = 0.0f;
+        system_scroll_ = 0.0f;
+        sidebar_scroll_ = 0.0f;
+        trajectory_scroll_ = 0.0f;
+        trajectory_scroll_to_bottom_ = false;
+        settle_scroll_animation();
+        context_usage_valid_ = false;
+        context_tokens_ = 0;
+        context_window_tokens_ = 0;
+        turn_cancelled_ = false;
+        set_input_text(std::move(selected_text));
+        set_input_focus(true);
+        prefill = input_;
+        status = "已从消息创建分支；可编辑后发送";
+        request_frame();
+        return true;
+    }
+
     bool export_conversation(std::string *jsonl_path = nullptr,
                              std::string *html_path = nullptr) {
         if (!session_store || !session_store->has_current()) {
@@ -2687,6 +2786,9 @@ public:
         static constexpr char kIdArgs[] =
             "{\"type\":\"object\",\"properties\":{\"id\":"
             "{\"type\":\"string\"}},\"required\":[\"id\"]}";
+        static constexpr char kEntryArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"entry_seq\":"
+            "{\"type\":\"integer\"}},\"required\":[\"entry_seq\"]}";
         static constexpr char kSearchArgs[] =
             "{\"type\":\"object\",\"properties\":{\"query\":"
             "{\"type\":\"string\"},\"session_id\":{\"type\":\"string\"},"
@@ -2740,6 +2842,14 @@ public:
                 .description = "Create a branch of the current conversation",
                 .arguments_json = kNoArgs,
                 .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.fork_from",
+                .description = "Branch before a historical user message",
+                .arguments_json = kEntryArgs,
+                .example_json = "{\"entry_seq\":3}"},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -2854,8 +2964,13 @@ public:
         busy_ = true;
         turn_cancelled_ = false;
         status = "景正在思考…";
-        append_entry(Entry::Channel::conversation, Entry::Kind::user,
-                     "你", wish);
+        const std::uint64_t entry_id = append_entry(
+            Entry::Channel::conversation, Entry::Kind::user, "你",
+            wish);
+        if (entry_id != 0 && agent && session_store) {
+            (void)session_store->save_user_checkpoint(
+                entry_id, agent->history());
+        }
         conversation_scroll_to_bottom_ = true;
         request_frame();
         if (agent) {
@@ -3534,6 +3649,45 @@ public:
         return false;
     }
 
+    std::uint64_t branchable_entry_at(
+        TextContextMenuTarget target, float x, float y) const {
+        if (!session_store) {
+            return 0;
+        }
+        const bool trajectory =
+            target == TextContextMenuTarget::trajectory;
+        if (!trajectory &&
+            target != TextContextMenuTarget::conversation) {
+            return 0;
+        }
+        const Rect viewport = conversation_viewport_rect();
+        if (!contains(viewport, x, y)) {
+            return 0;
+        }
+        const EntryViewCache &cache =
+            trajectory ? trajectory_view_cache_
+                       : conversation_view_cache_;
+        const float scroll =
+            trajectory ? trajectory_scroll_ : conversation_scroll_;
+        const float local_y = y - viewport.y + scroll;
+        const auto &entries = session_store->entries();
+        for (std::size_t index = 0;
+             index < cache.indices.size(); ++index) {
+            if (local_y < cache.offsets[index] ||
+                local_y >= cache.offsets[index] +
+                               cache.heights[index]) {
+                continue;
+            }
+            const std::size_t entry_index = cache.indices[index];
+            if (entry_index >= entries.size() ||
+                entries[entry_index].kind != Entry::Kind::user) {
+                return 0;
+            }
+            return entries[entry_index].id;
+        }
+        return 0;
+    }
+
     bool handle_text_selection_press(const PointerEvent &event) {
         const bool in_conversation =
             contains(conversation_viewport_rect(), event.x, event.y);
@@ -3604,12 +3758,16 @@ public:
             TextContextMenuTarget::none) {
             return 0;
         }
-        return 1;
+        return text_context_menu_branch_entry_ != 0 ? 2 : 1;
     }
 
     std::string text_context_menu_label(int index) const {
         if (text_context_menu_target_ !=
             TextContextMenuTarget::input) {
+            if (index == 1 &&
+                text_context_menu_branch_entry_ != 0) {
+                return "从此消息分支";
+            }
             return "复制";
         }
         static constexpr std::array<std::string_view, 6> labels{
@@ -3624,9 +3782,15 @@ public:
     bool text_context_menu_enabled(int index) const {
         if (text_context_menu_target_ !=
             TextContextMenuTarget::input) {
+            if (index == 1) {
+                return !busy_ && session_store &&
+                       session_store->user_checkpoint(
+                           text_context_menu_branch_entry_)
+                           .has_value();
+            }
             return !selected_text_for_target(
                         text_context_menu_target_)
-                        .empty();
+                .empty();
         }
         switch (index) {
             case 0:
@@ -3726,6 +3890,11 @@ public:
                 default:
                     break;
             }
+        } else if (index == 1 &&
+                   text_context_menu_branch_entry_ != 0) {
+            std::string prefill;
+            (void)fork_conversation_from_entry(
+                text_context_menu_branch_entry_, prefill);
         } else if (index == 0 && window != nullptr) {
             const std::string text =
                 selected_text_for_target(
@@ -3940,6 +4109,7 @@ public:
                 session_context_menu_y_ = event.y;
                 text_context_menu_target_ =
                     TextContextMenuTarget::none;
+                text_context_menu_branch_entry_ = 0;
                 model_menu_open_ = false;
                 permission_menu_open_ = false;
             } else if (contains(input_field_rect(), event.x,
@@ -3952,6 +4122,7 @@ public:
                 preedit_cursor_ = -1;
                 text_context_menu_target_ =
                     TextContextMenuTarget::input;
+                text_context_menu_branch_entry_ = 0;
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
             } else if (contains(conversation_viewport_rect(),
@@ -3961,6 +4132,9 @@ public:
                     center_tab_ == CenterTab::trajectory
                         ? TextContextMenuTarget::trajectory
                         : TextContextMenuTarget::conversation;
+                text_context_menu_branch_entry_ =
+                    branchable_entry_at(text_context_menu_target_,
+                                        event.x, event.y);
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
                 if (input_focused_) {
@@ -3970,6 +4144,7 @@ public:
                 session_context_menu_open_ = false;
                 text_context_menu_target_ =
                     TextContextMenuTarget::system;
+                text_context_menu_branch_entry_ = 0;
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
                 if (input_focused_) {
@@ -3979,6 +4154,7 @@ public:
                 session_context_menu_open_ = false;
                 text_context_menu_target_ =
                     TextContextMenuTarget::none;
+                text_context_menu_branch_entry_ = 0;
             }
             request_frame();
             return;
@@ -4608,9 +4784,10 @@ public:
             (void)libliui::ui::draw_label(
                 canvas, {icon.x, icon.y + 4.0f, icon.width, 22.0f},
                 glyph);
+            const float depth_indent =
+                static_cast<float>(std::min(item.depth, 4)) * 12.0f;
             const std::string branch_title =
-                (summary.parent_id.empty() ? std::string{} : "↳ ") +
-                (summary.title.empty() ? "新对话" : summary.title);
+                summary.title.empty() ? "新对话" : summary.title;
             const std::string summary_title =
                 ellipsize_utf8(branch_title, 9);
             libliui::ui::LabelDesc title;
@@ -4619,7 +4796,8 @@ public:
             title.color = ThemeColor::text;
             (void)libliui::ui::draw_label(
                 canvas,
-                {row.x + 50.0f, row.y + 7.0f, row.width - 60.0f, 22.0f},
+                {row.x + 50.0f + depth_indent, row.y + 7.0f,
+                 row.width - 60.0f - depth_indent, 22.0f},
                 title);
             const std::string meta =
                 (summary.parent_id.empty() ? std::string{}
@@ -4632,7 +4810,8 @@ public:
             detail.color = ThemeColor::text_dim;
             (void)libliui::ui::draw_label(
                 canvas,
-                {row.x + 50.0f, row.y + 30.0f, row.width - 60.0f, 18.0f},
+                {row.x + 50.0f + depth_indent, row.y + 30.0f,
+                 row.width - 60.0f - depth_indent, 18.0f},
                 detail);
         }
         (void)canvas.base().pop_clip();
@@ -4933,14 +5112,17 @@ public:
 
 
 private:
-    void append_entry(Entry::Channel channel, Entry::Kind kind,
-                      std::string title, std::string text) {
+    std::uint64_t append_entry(Entry::Channel channel, Entry::Kind kind,
+                               std::string title, std::string text) {
+        std::uint64_t entry_id = 0;
         if (session_store) {
             (void)session_store->append(channel, kind, std::move(title),
                                         std::move(text));
+            entry_id = session_store->newest_entry_id();
         }
         trajectory_scroll_to_bottom_ = true;
         world_dirty_ = true;
+        return entry_id;
     }
 
     void flush_turn_process() {
@@ -5084,6 +5266,29 @@ private:
                 }
                 result["id"] = app->session_store->current_id();
                 result["title"] = app->session_store->current_title();
+            } else if (std::strcmp(name, "session.fork_from") == 0) {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("entry_seq") ||
+                    !args["entry_seq"].is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::int64_t entry_seq =
+                    args["entry_seq"].get<std::int64_t>();
+                if (entry_seq <= 0) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                std::string prefill;
+                if (!app->fork_conversation_from_entry(
+                        static_cast<std::uint64_t>(entry_seq),
+                        prefill)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["id"] = app->session_store->current_id();
+                result["title"] = app->session_store->current_title();
+                result["prefill"] = prefill;
             } else if (std::strcmp(name, "session.export") == 0) {
                 std::string jsonl_path;
                 std::string html_path;
@@ -5907,11 +6112,19 @@ private:
                     status = "待命";
                     break;
                 case jing::AgentEventKind::queued_message:
-                    append_entry(Entry::Channel::conversation,
-                                 Entry::Kind::user, "你", event.text);
+                {
+                    const std::uint64_t entry_id = append_entry(
+                        Entry::Channel::conversation, Entry::Kind::user,
+                        "你", event.text);
+                    if (entry_id != 0 && session_store &&
+                        event.history.is_array()) {
+                        (void)session_store->save_user_checkpoint(
+                            entry_id, event.history);
+                    }
                     conversation_scroll_to_bottom_ = true;
                     request_frame();
                     break;
+                }
                 case jing::AgentEventKind::tool_call:
                 {
                     std::string display = event.text;
@@ -6279,6 +6492,7 @@ private:
         TextContextMenuTarget::none;
     float text_context_menu_x_ = 0.0f;
     float text_context_menu_y_ = 0.0f;
+    std::uint64_t text_context_menu_branch_entry_ = 0;
     TextSelection text_selection_;
     bool text_selection_dragging_ = false;
     std::unique_ptr<DocumentHitTester> hit_tester_;
@@ -6500,6 +6714,11 @@ int run_rpc_mode(jing::AgentSettings settings) {
                     (void)store.append(jing::Entry::Channel::conversation,
                                        jing::Entry::Kind::user, "你",
                                        value.text);
+                    if (value.history.is_array() &&
+                        store.newest_entry_id() != 0) {
+                        (void)store.save_user_checkpoint(
+                            store.newest_entry_id(), value.history);
+                    }
                     break;
                 case jing::AgentEventKind::turn_cancelled:
                     (void)store.append(jing::Entry::Channel::system,
@@ -6657,6 +6876,12 @@ int run_rpc_mode(jing::AgentSettings settings) {
                              "无法写入用户消息");
                     continue;
                 }
+                const std::uint64_t entry_id =
+                    store.newest_entry_id();
+                if (entry_id != 0) {
+                    (void)store.save_user_checkpoint(
+                        entry_id, agent->history());
+                }
             }
             if (account) {
                 agent->set_account_token(account->token());
@@ -6751,26 +6976,57 @@ int run_rpc_mode(jing::AgentSettings settings) {
             continue;
         }
         if (type == "session.new" || type == "session.open" ||
-            type == "session.fork") {
+            type == "session.fork" ||
+            type == "session.fork_from") {
             if (running.load()) {
                 response(id, false, nlohmann::json::object(),
                          "当前回合仍在运行");
                 continue;
             }
+            std::int64_t entry_seq = 0;
+            std::string open_session;
+            if (type == "session.fork_from") {
+                if (!command.contains("entry_seq") ||
+                    !command["entry_seq"].is_number_integer() ||
+                    command["entry_seq"].get<std::int64_t>() <= 0) {
+                    response(id, false, nlohmann::json::object(),
+                             "session.fork_from 需要正整数 entry_seq");
+                    continue;
+                }
+                entry_seq =
+                    command["entry_seq"].get<std::int64_t>();
+            } else if (type == "session.open") {
+                if (command.contains("session_id") &&
+                    command["session_id"].is_string()) {
+                    open_session =
+                        command["session_id"].get<std::string>();
+                } else if (command.contains("id") &&
+                           command["id"].is_string()) {
+                    open_session =
+                        command["id"].get<std::string>();
+                }
+                if (open_session.empty()) {
+                    response(id, false, nlohmann::json::object(),
+                             "session.open 需要字符串 session_id");
+                    continue;
+                }
+            }
             if (worker.joinable()) {
                 worker.join();
             }
             bool ok = false;
+            std::string prefill;
             {
                 std::lock_guard lock(store_mutex);
                 if (type == "session.new") {
                     ok = store.create_new();
                 } else if (type == "session.fork") {
                     ok = store.fork_current();
-                } else if (command.contains("id") &&
-                           command["id"].is_string()) {
-                    ok = store.switch_to(
-                        command["id"].get<std::string>());
+                } else if (type == "session.fork_from") {
+                    ok = store.fork_from_entry(
+                        static_cast<std::uint64_t>(entry_seq), prefill);
+                } else if (type == "session.open") {
+                    ok = store.switch_to(open_session);
                 }
                 if (ok) {
                     apply_session_settings();
@@ -6781,9 +7037,12 @@ int run_rpc_mode(jing::AgentSettings settings) {
                          "会话操作失败");
                 continue;
             }
-            response(id, true,
-                     {{"id", store.current_id()},
-                      {"title", store.current_title()}});
+            nlohmann::json data = {{"id", store.current_id()},
+                                   {"title", store.current_title()}};
+            if (type == "session.fork_from") {
+                data["prefill"] = prefill;
+            }
+            response(id, true, std::move(data));
             continue;
         }
         if (type == "session.export") {

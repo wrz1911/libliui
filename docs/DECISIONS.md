@@ -478,6 +478,10 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | B-414 | `libliui_net_request` 追加可选 cancel 回调（旧 struct_size 仍接受）；C++ `Request.cancelled`、libcurl 进度回调与 Agent `perform_openai_stream` 取消参数贯通 | 让模型流式请求可被当前轮 abort 及时中断，而非等待超时；B-413 |
 
+| B-415 | 新增 `user_checkpoints` 表与 `save_user_checkpoint`/`fork_from_entry`；每条用户消息保存进入历史前的 Agent 快照，`AgentEvent.history` 携带排队消息的检查点；`session.fork_from`、消息右键菜单与 RPC 共用；`fork_current` 复制检查点 | 从历史用户消息之前分叉并恢复可继续的 Agent 历史，同时保持完整分支可用；原会话不变，不新建树状事件库；B-413、B-411 |
+
+| B-416 | 景侧栏会话列表按 `parent_id` 生成父子森林、按更新时间排序并缩进；`sessions_parent` 索引；消息右键菜单增加“从此消息分支”，分支前把原消息退回输入 | 在现有 SQLite `parent_id` 上呈现真正的分支树，并把消息级分支接到同一存储/Agent 路径；B-415、B-410 |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |

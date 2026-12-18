@@ -120,9 +120,17 @@ public:
     [[nodiscard]] std::filesystem::path database_path() const {
         return root_ / "jing.sqlite3";
     }
+    [[nodiscard]] std::uint64_t newest_entry_id() const noexcept {
+        return entries_.empty() ? 0 : entries_.back().id;
+    }
 
     bool create_new();
     bool fork_current();
+    bool fork_from_entry(std::uint64_t entry_seq, std::string &prefill);
+    bool save_user_checkpoint(std::uint64_t entry_seq,
+                              const nlohmann::json &history);
+    [[nodiscard]] std::optional<nlohmann::json>
+    user_checkpoint(std::uint64_t entry_seq) const;
     bool set_archived(std::string_view id, bool archived);
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,

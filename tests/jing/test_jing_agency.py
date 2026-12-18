@@ -649,6 +649,11 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 1
+            external_seq = next(
+                entry.get("seq")
+                for entry in entries
+                if entry.get("text") == "外部提愿"
+            )
             submit_cancel = agent.call(
                 "command",
                 {"name": "wish.submit", "args": {"text": "取消测试"}},
@@ -730,6 +735,81 @@ def main() -> int:
                 time.monotonic() + 8,
                 "turn after abort",
             )
+            fork = agent.call(
+                "command",
+                {
+                    "name": "session.fork_from",
+                    "args": {"entry_seq": external_seq},
+                },
+            )
+            fork_data = fork.get("result", {}).get("result", {})
+            if (
+                not fork_data.get("id")
+                or fork_data["id"] == original_session
+                or fork_data.get("prefill") != "外部提愿"
+            ):
+                print(
+                    f"session.fork_from failed: {fork}",
+                    file=sys.stderr,
+                )
+                return 1
+            fork_id = fork_data["id"]
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.session"
+                    and node.get("description") == fork_id
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "message fork current session",
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("value") == "外部提愿"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "message fork prefill",
+            )
+            fork_entries = agent.call(
+                "command",
+                {
+                    "name": "session.read",
+                    "args": {
+                        "session_id": fork_id,
+                        "after_seq": 0,
+                        "limit": 100,
+                    },
+                },
+            )["result"]["result"]["entries"]
+            if any(
+                entry.get("seq") >= external_seq
+                for entry in fork_entries
+            ):
+                print(
+                    f"message fork copied selected message: {fork_entries}",
+                    file=sys.stderr,
+                )
+                return 1
+            sessions = agent.call(
+                "command", {"name": "session.list"}
+            )["result"]["result"]["sessions"]
+            fork_summary = next(
+                (item for item in sessions if item.get("id") == fork_id),
+                None,
+            )
+            if (
+                fork_summary is None
+                or fork_summary.get("parent_id") != original_session
+            ):
+                print(
+                    f"message fork parent missing: {fork_summary}",
+                    file=sys.stderr,
+                )
+                return 1
         finally:
             if agent is not None:
                 agent.close()

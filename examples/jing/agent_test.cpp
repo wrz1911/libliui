@@ -260,18 +260,25 @@ int main() {
         check(abort_agent_impl.run_turn("恢复后的愿望"),
               "agent accepts a new turn after abort");
         bool saw_queued = false;
+        bool saw_queued_history = false;
         bool saw_recovered = false;
         for (const jing::AgentEvent &event : abort_events) {
             saw_queued =
                 saw_queued ||
                 (event.kind == jing::AgentEventKind::queued_message &&
                  event.text == "中断后恢复");
+            if (event.kind == jing::AgentEventKind::queued_message) {
+                saw_queued_history =
+                    saw_queued_history || event.history.is_array();
+            }
             saw_recovered =
                 saw_recovered ||
                 (event.kind == jing::AgentEventKind::assistant_message &&
                  event.text == "恢复后的回答");
         }
         check(saw_queued, "recovered message emits queued_message");
+        check(saw_queued_history,
+              "queued message carries a pre-message history snapshot");
         check(saw_recovered, "agent completes a turn after abort");
         check(abort_calls == 2,
               "recovery turn issues one model request");

@@ -113,6 +113,7 @@ struct AgentEvent {
     AgentEventKind kind = AgentEventKind::turn_finished;
     std::string title;
     std::string text;
+    nlohmann::json history;
 };
 
 using ApprovalFn = std::function<bool(std::string_view command)>;
@@ -241,7 +242,8 @@ private:
     struct ShellJob;
     struct WatchJob;
 
-    void emit(AgentEventKind kind, std::string title, std::string text) const;
+    void emit(AgentEventKind kind, std::string title, std::string text,
+              nlohmann::json history = {}) const;
     [[nodiscard]] bool run_turn_impl(std::string_view wish);
     [[nodiscard]] std::string run_tool(std::string_view name,
                                        std::string_view arguments);

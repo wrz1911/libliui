@@ -482,8 +482,10 @@
   保留近期消息并继续同一轮 Agent 循环；摘要失败回退到原有裁剪；原始 SQLite
   事件不删除，Agent 发出 `compaction` 事件并在系统栏记录；
 - 景的会话分支：`sessions.parent_id`、`SessionStore::fork_current()`、
-  侧栏“分支”按钮与 `session.fork` World 命令；当前从当前状态克隆完整事件、
-  Agent 历史与会话设置，原会话保持不变，列表显示 `↳` 和分支来源；
+  `fork_from_entry()` 与 `user_checkpoints` 保存/恢复每条用户消息之前的
+  Agent 历史；侧栏“分支”按钮、`session.fork`、`session.fork_from`、
+  RPC 会话命令和消息右键菜单；完整分支保留检查点，历史分支只复制选定用户
+  消息之前的事件并返回原消息作为输入；侧栏按父子关系缩进；
 - 景的会话归档：侧栏按“当前会话/已归档”分组，右键菜单可归档/取消归档；
   `sessions.archived` 只改状态，不删除事件、Agent 历史、artifact 和 FTS；
   归档当前会话时自动切换到另一个未归档会话；

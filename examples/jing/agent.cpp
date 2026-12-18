@@ -1873,12 +1873,13 @@ bool Agent::within_workspace(std::string_view path) const {
 }
 
 void Agent::emit(AgentEventKind kind, std::string title,
-                 std::string text) const {
+                 std::string text, nlohmann::json history) const {
     if (!event_) {
         return;
     }
     std::lock_guard lock(event_mutex_);
-    event_(AgentEvent{kind, std::move(title), std::move(text)});
+    event_(AgentEvent{kind, std::move(title), std::move(text),
+                      std::move(history)});
 }
 
 void Agent::stop_all_shells() {
@@ -3919,7 +3920,7 @@ bool Agent::append_pending_messages() {
         return false;
     }
     for (std::string &message : messages) {
-        emit(AgentEventKind::queued_message, "你", message);
+        emit(AgentEventKind::queued_message, "你", message, history_);
         history_.push_back(
             {{"role", "user"}, {"content", std::move(message)}});
     }

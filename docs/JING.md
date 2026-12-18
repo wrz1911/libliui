@@ -267,7 +267,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 ```
 
 `--agency` 会提供 `wish.submit`、`wish.cancel`、`approval.allow`、`approval.deny`、
-`session.new`、`session.list`、`session.open`、`session.fork`、`session.export`
+`session.new`、`session.list`、`session.open`、`session.fork`、
+`session.fork_from`、`session.export`
 命令和 `jing.wish` 的
 `focus` / `set_text` / `set_text_selection` action；`jing.tab.chat` 与
 `jing.tab.trajectory` 也暴露 `invoke` action。World 的 `input.inject` 已接入
@@ -314,7 +315,8 @@ stdin/stdout JSONL：
 {"id":1,"type":"prompt","text":"..."}
 {"id":2,"type":"approval","allow":true}
 {"id":3,"type":"get_state"}
-{"id":4,"type":"session.new"} / session.open / session.fork / session.list
+{"id":4,"type":"session.new"} / session.open / session.fork /
+session.fork_from / session.list
 {"id":5,"type":"session.export"}
 {"id":6,"type":"abort"}
 {"id":7,"type":"shutdown"}
@@ -327,6 +329,8 @@ stdin/stdout JSONL：
 `abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
 `session.export` 返回 JSONL/HTML 路径。RPC 模式当前使用本机 shell，不接入
 `--unix-socket` 的远端 ShellRunner，也不启动窗口或 Agency server。
+`session.open` 使用独立的 `session_id` 字段（避免与 RPC 请求 `id` 冲突），
+`session.fork_from` 使用 `entry_seq` 字段。
 
 界面检查可以用窗口自身的公开捕获接口输出 PPM：
 
@@ -403,11 +407,13 @@ stdin/stdout JSONL：
   下一次请求；原始会话事件仍保留在 SQLite 中，可用 `session_search` 回查。
   压缩完成会在右侧系统栏记录“上下文 · 压缩”，底部用量在下一轮响应后下降。
 - 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“导出”和“分支”
-  按钮；“分支”复制当前会话创建一个独立分支，新会话记录 `parent_id`；“导出”
+  按钮；“分支”复制当前会话创建一个独立分支，新会话记录 `parent_id`；右键
+  用户消息还有“从此消息分支”，复制该消息之前的事件、恢复当时 Agent 历史并把
+  原消息退回输入框，方便编辑后重发；“导出”
   把当前会话写到 `$JING_STATE_DIR/exports/<id>.jsonl` 与 `.html`；
 - 会话列表按“当前会话”和“已归档”两组显示，并标出各组数量；右键点击会话行
-  弹出“归档”菜单，已归档会话显示“取消归档”；会话行以 `↳` 标出分支并显示
-  “分支 · 消息数量 · 时间”，当前会话高亮；
+  弹出“归档”菜单，已归档会话显示“取消归档”；分支按父子关系缩进成树形列表
+  并显示“分支 · 消息数量 · 时间”，当前会话高亮；
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
@@ -466,14 +472,21 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 `$XDG_STATE_HOME/libliui/jing` 或 `~/.local/state/libliui/jing`：
 
 ```text
-jing.sqlite3               SQLite WAL：sessions / events / session_state / FTS5
+jing.sqlite3               SQLite WAL：sessions / events / session_state /
+                           user_checkpoints / FTS5
 sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
-  分支当前从“当前状态”克隆，完整消息编辑式历史分支留待后续；
+  `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
+  恢复该消息之前的 Agent 历史、保留已有用户消息检查点，并把原消息文本返回
+  给调用方作为输入；`session.fork_from` 命令和右键消息菜单走同一路径；
+- `user_checkpoints` 保存每条用户消息进入 Agent 历史前的快照；初始发送由
+  界面/RPC 在启动回合前写入，排队消息由 Agent 的 `queued_message` 事件携带，
+  分支恢复只依赖 SQLite，不另建树状事件库；
+  旧版本会话没有这些快照，仍可做完整分支，但不能从历史消息回退；
 - `sessions.archived` 是归档标记，不是删除；`SessionStore::set_archived()`
   只改标记，事件、Agent 历史、artifact 和 FTS 索引都保留。归档当前会话时
   会切换到下一个未归档会话；没有未归档会话时新建当前会话；
@@ -602,5 +615,6 @@ JSONL 命令，stdout 写入 JSONL 事件、响应和审批请求；它复用 Ag
 运行中的 `prompt` 先进入 Agent 队列，被消费时通过 `queued_message` 写入会话
 用户条目；`assistant_message`/工具结果/压缩会写回 SQLite，`turn_finished`
 保存 Agent 历史。`abort` 中断当前回合并返回未消费的排队消息，`turn_cancelled`
-记录中止；`session.fork`/`session.export` 与窗口模式共用同一套存储实现。
+记录中止；`session.fork`/`session.fork_from`/`session.export` 与窗口模式共用
+同一套存储实现。
 当前 RPC 的 shell 使用本机能力，不转发到 `--unix-socket` 远端。
