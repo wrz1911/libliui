@@ -267,6 +267,13 @@ int main() {
         check(verification.value("ok", false) &&
                   !verification.value("healthy", true),
               "non-subvolume snapshot verification fails");
+        const auto drill = parse(
+            jing::backup_drill_json(store, config,
+                                    snapshot_backup->id));
+        check(drill.value("ok", false) &&
+                  drill.value("healthy", false) &&
+                  drill.value("restored_files", 0) == 2,
+              "snapshot restore drill copies files");
     }
     if (git_backup) {
         const auto drill = parse(

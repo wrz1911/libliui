@@ -43,7 +43,7 @@
 | 操作↔备份显式链接、`backup_links` | 完成 | `backup_links`、恢复/工具测试 |
 | 操作上下文聚合操作/事件/备份/journal | 完成 | `memory_service.cpp`、真实 AI 交互 |
 | 旧备份分页/搜索 | 完成 | `backup_search`、`jing.backup_agent` |
-| 恢复演练（临时目录，不改 live 工作区） | 完成；btrfs drill 未单独端到端验证 | `backup_drill`、`jing.jobs` |
+| 恢复演练（临时目录，不改 live 工作区） | 完成；Git/btrfs/state drill 均有测试 | `backup_drill`、`jing.backup_agent`、`jing.jobs` |
 | 异步 backup/recovery/verify/drill jobs | 完成 | `job_service.*`、`jobs`、`jing.jobs` |
 | 自动备份关联到 operation | 完成（关联本轮全部 operation；无用户事件时退回最后一个） | `turn_backup`、`operation_context` |
 | 操作级 Git checkpoint | 完成 | `before_tool`、`origin=checkpoint`、真实 AI 测试 |
