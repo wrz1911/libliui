@@ -107,6 +107,11 @@
     `@deepseek-ai/dsh-client-ui-trajectory` 是独立 target 投影（turn/step、
     时间概览、token/TTFT 检查器、虚拟化分页、Host 内存 tool-results），景只
     保留按 session 看事件这一层，不建新表/投影服务。
+  - 景的 `--agency` grant 含 `input`；`input.inject` 经公共 C++
+    `libliui::core::Window::inject_pointer/key/text_input` 注入真实窗口回调，
+    支持 pointer（含滚轮/中键）、key、text、ime；`jing.wish` 暴露
+    `focus`/`set_text`/`set_text_selection`，`jing.tab.chat` 与
+    `jing.tab.trajectory` 暴露 `invoke`，测试见 `jing.agency`。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮

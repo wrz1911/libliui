@@ -95,6 +95,8 @@
   点击菜单/按钮、设置文本选区、整段替换文本与 opt-in 聚焦；World `input.inject`
   已接通 Notepad/UI preview（内部 wl 窗口）和奇门（公共 core Window 注入），
   v0 支持 pointer/key/text/ime（三个真实应用的 text_input 回调均已接入）；
+  公共 C++ `libliui::core::Window` 也提供 `inject_pointer/key/text_input`
+  封装，坐标沿用窗口内容逻辑像素，并复用窗口真实回调；
   UI 投影提供文本选区/滚动动作 opt-out，奇门只声明 set_text；focus 动作
   支持按节点过滤，奇门只对自己实现的焦点目标声明 focus；Notepad/UI preview
   用 World 时间作为 Ui 帧时钟，16ms poll 按墙钟推进；奇门 AnimatedFloat 与菜单
@@ -392,8 +394,9 @@
   `fs_close`/`fs_list` 直接使用原生 fd/目录句柄；低频复杂操作继续复用
   shell 工具；Agent 可用 `tool_create`/`tool_update` 持久化并迭代
   manifest + bash 脚本工具，动态进入工具列表；可选
-  `--agency` World 投影（愿望/状态/审批/会话/对话与系统消息节点、`set_text`
-  action、`wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
+  `--agency` World 投影（愿望/状态/审批/会话/对话与系统消息节点、Tab 节点、
+  `focus`/`set_text`/`set_text_selection` action、`input.inject` 原生输入、
+  `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency` 与
   `jing.agency_remote`；

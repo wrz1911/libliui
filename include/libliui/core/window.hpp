@@ -211,6 +211,82 @@ public:
         return to_expected(libliui_core_window_request_frame(handle_));
     }
 
+    /*
+     * Synthesizes input through the same window callbacks as compositor
+     * input. Coordinates are content logical pixels; run on the application
+     * thread. These are host/Agency hooks, not a second input state machine.
+     */
+    [[nodiscard]] std::expected<void, Error>
+    inject_pointer(const PointerEvent &event) const {
+        libliui_core_pointer_event public_event{};
+        public_event.struct_size = sizeof(public_event);
+        public_event.type = static_cast<std::uint32_t>(event.type);
+        public_event.button = static_cast<std::uint32_t>(event.button);
+        public_event.mods = event.mods;
+        public_event.x = event.x;
+        public_event.y = event.y;
+        public_event.scroll_x = event.scroll_x;
+        public_event.scroll_y = event.scroll_y;
+        public_event.time = event.time;
+        public_event.wheel = event.wheel;
+        public_event.stop = event.stop;
+        public_event.click_count = event.click_count;
+        public_event.double_click = event.double_click;
+        public_event.cancelled = event.cancelled;
+        public_event.relative_x = event.relative_x;
+        public_event.relative_y = event.relative_y;
+        return to_expected(libliui_core_window_inject_pointer(
+            handle_, &public_event));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    inject_key(const KeyEvent &event) const {
+        if (event.text.size() >
+            std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_key_event public_event{};
+        public_event.struct_size = sizeof(public_event);
+        public_event.keysym = event.keysym;
+        public_event.mods = event.mods;
+        public_event.serial = event.serial;
+        public_event.pressed = event.pressed;
+        public_event.repeat = event.repeat;
+        public_event.text =
+            event.text.empty() ? nullptr : event.text.data();
+        public_event.text_length =
+            static_cast<std::uint32_t>(event.text.size());
+        return to_expected(libliui_core_window_inject_key(
+            handle_, &public_event));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
+    inject_text_input(const TextInputEvent &event) const {
+        if (event.preedit.size() >
+                std::numeric_limits<std::uint32_t>::max() ||
+            event.commit.size() >
+                std::numeric_limits<std::uint32_t>::max()) {
+            return std::unexpected(
+                make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+        }
+        libliui_core_text_input_event public_event{};
+        public_event.struct_size = sizeof(public_event);
+        public_event.preedit_cursor = event.preedit_cursor;
+        public_event.delete_before = event.delete_before;
+        public_event.delete_after = event.delete_after;
+        public_event.preedit =
+            event.preedit.empty() ? nullptr : event.preedit.data();
+        public_event.preedit_length =
+            static_cast<std::uint32_t>(event.preedit.size());
+        public_event.commit =
+            event.commit.empty() ? nullptr : event.commit.data();
+        public_event.commit_length =
+            static_cast<std::uint32_t>(event.commit.size());
+        return to_expected(libliui_core_window_inject_text_input(
+            handle_, &public_event));
+    }
+
     [[nodiscard]] std::expected<void, Error>
     capture_next(std::function<void(std::uint32_t, std::uint32_t,
                                     std::span<const std::uint8_t>)> callback) const {

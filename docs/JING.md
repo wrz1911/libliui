@@ -269,7 +269,11 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 `--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny`、
 `session.new`、`session.list`、`session.open`、`session.fork`、`session.export`
 命令和 `jing.wish` 的
-`set_text` action；`--atspi` 可为同一 World 注册 AT-SPI 投影。
+`focus` / `set_text` / `set_text_selection` action；`jing.tab.chat` 与
+`jing.tab.trajectory` 也暴露 `invoke` action。World 的 `input.inject` 已接入
+景窗口：指针（含按压/释放/滚轮和中键）、键盘、文本与 IME 事件经
+`libliui::core::Window::inject_*` 走与真实输入相同的窗口回调；`--atspi`
+可为同一 World 注册 AT-SPI 投影。
 
 通过 `libliui-unixd` 执行系统能力：
 

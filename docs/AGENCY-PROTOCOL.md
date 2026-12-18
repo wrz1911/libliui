@@ -154,6 +154,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 - Notepad/UI preview 支持 World `input.inject`（Notepad 键盘/文本，UI preview
   指针），奇门通过公共 `libliui_core_window_inject_*` 支持 pointer/key/text/ime；
   三者 grant 均含 `input`（Notepad 还含 `command`/`time`）。
+- 景也接入 World `input.inject`（pointer/key/text/ime，含滚轮/中键），grant
+  含 `input`；`jing.wish` 暴露 `focus`、`set_text`、`set_text_selection`，
+  `jing.tab.chat` / `jing.tab.trajectory` 暴露 `invoke`。宿主通过公共
+  `libliui::core::Window::inject_pointer/key/text_input` 注入真实输入路径。
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
   text_area 选区与整段文本替换、World time pause/step/resume；CTest
   `ui_agency.preview` 验证 `set_value`、`set_text_selection`、`set_text` 与
@@ -377,7 +381,8 @@ v0 事件字段：
 - pointer：`phase` = `enter`/`leave`/`move`（或 `motion`）/`press`/`release`/
   `scroll`/`relative_motion`；`x,y` 为窗口内容逻辑像素；`button` =
   `left`/`right`/`middle`；scroll 可用 `scroll_x`/`scroll_y`/`wheel`/`stop`；
-  可选 `cancelled`/`time`/`serial`。指针修饰键和 click_count 暂不传递。
+  可选 `cancelled`/`time`/`serial`/`mods`/`click_count`/`double_click`；
+  宿主输入适配层可以忽略尚未实现的扩展字段（景已透传修饰键和点击计数）。
 - key：`phase` = `press`/`release`；`keysym` 为 XKB keysym 数值；`mods` 使用
   shift=1、ctrl=2、alt=4、super=8；可选 `text`、`repeat`、`serial`。
 - text：`text`/`commit` 为待提交文本，可选 `delete_before`/`delete_after`；

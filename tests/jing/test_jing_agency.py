@@ -199,6 +199,7 @@ def main() -> int:
             if hello["result"]["capabilities"] != [
                 "observe",
                 "act",
+                "input",
                 "command",
             ]:
                 print(f"unexpected grant: {hello}", file=sys.stderr)
@@ -218,7 +219,11 @@ def main() -> int:
                 (node for node in nodes if node.get("id") == "jing.wish"),
                 None,
             )
-            if wish is None or wish.get("actions") != ["set_text"]:
+            if wish is None or not {
+                "focus",
+                "set_text",
+                "set_text_selection",
+            } <= set(wish.get("actions", [])):
                 print(f"Jing wish node missing: {wish}", file=sys.stderr)
                 return 1
             agent.call(
@@ -238,6 +243,135 @@ def main() -> int:
                 ),
                 time.monotonic() + 8,
                 "wish set_text",
+            )
+            agent.call(
+                "act",
+                {"node": "jing.wish", "action": "focus"},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("state", {}).get("focused") is True
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "wish focus action",
+            )
+            agent.call(
+                "act",
+                {
+                    "node": "jing.wish",
+                    "action": "set_text_selection",
+                    "args": {"caret": 0, "anchor": 2},
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("text", {}).get("caret") == 0
+                    and node.get("text", {}).get("anchor") == 2
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "wish selection action",
+            )
+            wish_bytes = len("来自外部 Agent 的愿望".encode("utf-8"))
+            agent.call(
+                "act",
+                {
+                    "node": "jing.wish",
+                    "action": "set_text_selection",
+                    "args": {
+                        "caret": wish_bytes,
+                        "anchor": wish_bytes,
+                    },
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("text", {}).get("caret") == wish_bytes
+                    and node.get("text", {}).get("anchor") == wish_bytes
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "wish caret reset",
+            )
+            agent.call(
+                "input.inject",
+                {"event": {"type": "text", "text": "!"}},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("value") == "来自外部 Agent 的愿望!"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "wish text injection",
+            )
+
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.tab.trajectory"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "tab nodes",
+            )
+            trajectory = next(
+                node
+                for node in nodes
+                if node.get("id") == "jing.tab.trajectory"
+            )
+            bounds = trajectory["bounds"]
+            tab_x = bounds[0] + bounds[2] * 0.5
+            tab_y = bounds[1] + bounds[3] * 0.5
+            for phase, payload in (
+                ("move", {}),
+                ("press", {"button": "left"}),
+                ("release", {"button": "left"}),
+            ):
+                agent.call(
+                    "input.inject",
+                    {
+                        "event": {
+                            "type": "pointer",
+                            "phase": phase,
+                            "x": tab_x,
+                            "y": tab_y,
+                            **payload,
+                        }
+                    },
+                )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.tab.trajectory"
+                    and node.get("state", {}).get("selected") is True
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "pointer tab selection",
+            )
+            agent.call(
+                "act",
+                {"node": "jing.tab.chat", "action": "invoke"},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.tab.chat"
+                    and node.get("state", {}).get("selected") is True
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "semantic tab selection",
             )
 
             manifest = agent.call("describe")["result"]

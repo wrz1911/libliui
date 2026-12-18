@@ -2700,6 +2700,7 @@ public:
         grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
         grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                              LIBLIUI_AGENCY_CAPABILITY_ACT |
+                             LIBLIUI_AGENCY_CAPABILITY_INPUT |
                              LIBLIUI_AGENCY_CAPABILITY_COMMAND;
         const std::string socket_path(socket);
         libliui_agency_server_desc server{};
@@ -2850,6 +2851,8 @@ public:
             world_, &App::command_result, this, &command_token);
         (void)libliui_agency_world_set_action_handler(
             world_, &App::world_action, this);
+        (void)libliui_agency_world_set_input_handler(
+            world_, &App::input_event, this);
         if (atspi_requested &&
             !libliui_agency_host_atspi_available(host_)) {
             std::fprintf(stderr, "atspi unavailable: libliui jing\n");
@@ -5277,6 +5280,64 @@ private:
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
         }
+        if (std::strcmp(node, "jing.wish") == 0 &&
+            std::strcmp(action, "focus") == 0) {
+            app->set_input_focus(true);
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
+        }
+        if (std::strcmp(node, "jing.wish") == 0 &&
+            std::strcmp(action, "set_text_selection") == 0) {
+            try {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("caret") ||
+                    !args.contains("anchor") ||
+                    !args["caret"].is_number_integer() ||
+                    !args["anchor"].is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::int64_t caret =
+                    args["caret"].get<std::int64_t>();
+                const std::int64_t anchor =
+                    args["anchor"].get<std::int64_t>();
+                if (caret < 0 || anchor < 0) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->input_cursor_ = std::min<std::size_t>(
+                    static_cast<std::size_t>(caret),
+                    app->input_.size());
+                app->input_anchor_ = std::min<std::size_t>(
+                    static_cast<std::size_t>(anchor),
+                    app->input_.size());
+                app->preedit_.clear();
+                app->preedit_cursor_ = -1;
+                app->key_text_history_.clear();
+                app->input_layout_.clear();
+                app->input_dragging_ = false;
+                app->request_frame();
+                app->sync_world();
+                return LIBLIUI_RESULT_OK;
+            } catch (...) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
+        if (std::strncmp(node, "jing.tab.", 9) == 0 &&
+            std::strcmp(action, "invoke") == 0) {
+            if (std::strcmp(node, "jing.tab.chat") == 0) {
+                app->center_tab_ = CenterTab::chat;
+            } else if (std::strcmp(node, "jing.tab.trajectory") == 0) {
+                app->center_tab_ = CenterTab::trajectory;
+            } else {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            app->clear_text_selection();
+            app->request_frame();
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
+        }
         if (std::strcmp(node, "jing.approval") == 0 &&
             (std::strcmp(action, "allow") == 0 ||
              std::strcmp(action, "deny") == 0)) {
@@ -5288,6 +5349,144 @@ private:
             return LIBLIUI_RESULT_OK;
         }
         return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+
+    static libliui_result LIBLIUI_CALL input_event(
+        void *userdata, const char *event_json) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || app->window == nullptr ||
+            event_json == nullptr) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        try {
+            const nlohmann::json event =
+                nlohmann::json::parse(event_json);
+            if (!event.is_object() || !event.contains("type") ||
+                !event["type"].is_string()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const std::string type = event["type"].get<std::string>();
+            if (type == "pointer") {
+                libliui::core::PointerEvent pointer;
+                const std::string phase =
+                    event.value("phase", std::string("move"));
+                if (phase == "enter") {
+                    pointer.type = PointerEventType::enter;
+                } else if (phase == "leave") {
+                    pointer.type = PointerEventType::leave;
+                } else if (phase == "move" ||
+                           phase == "motion") {
+                    pointer.type = PointerEventType::move;
+                } else if (phase == "press") {
+                    pointer.type = PointerEventType::press;
+                } else if (phase == "release") {
+                    pointer.type = PointerEventType::release;
+                } else if (phase == "scroll") {
+                    pointer.type = PointerEventType::scroll;
+                } else if (phase == "relative_motion") {
+                    pointer.type = PointerEventType::relative_motion;
+                } else {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const double x = event.value("x", 0.0);
+                const double y = event.value("y", 0.0);
+                const double scroll_x =
+                    event.value("scroll_x", 0.0);
+                const double scroll_y =
+                    event.value("scroll_y", 0.0);
+                if (!std::isfinite(x) || !std::isfinite(y) ||
+                    !std::isfinite(scroll_x) ||
+                    !std::isfinite(scroll_y)) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                pointer.x = static_cast<float>(x);
+                pointer.y = static_cast<float>(y);
+                pointer.scroll_x = static_cast<float>(scroll_x);
+                pointer.scroll_y = static_cast<float>(scroll_y);
+                pointer.mods = event.value("mods", 0u);
+                pointer.time = event.value("time", 0u);
+                pointer.wheel = event.value("wheel", false);
+                pointer.stop = event.value("stop", false);
+                pointer.click_count =
+                    event.value("click_count", 0u);
+                pointer.double_click =
+                    event.value("double_click", false);
+                pointer.cancelled =
+                    event.value("cancelled", false);
+                pointer.relative_x =
+                    event.value("relative_x", 0.0f);
+                pointer.relative_y =
+                    event.value("relative_y", 0.0f);
+                if (event.contains("button")) {
+                    if (!event["button"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    const std::string button =
+                        event["button"].get<std::string>();
+                    if (button == "left") {
+                        pointer.button = PointerButton::left;
+                    } else if (button == "right") {
+                        pointer.button = PointerButton::right;
+                    } else if (button == "middle") {
+                        pointer.button = PointerButton::middle;
+                    } else {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                }
+                const auto result =
+                    app->window->inject_pointer(pointer);
+                if (!result) {
+                    return result.error().code;
+                }
+            } else if (type == "key") {
+                libliui::core::KeyEvent key;
+                const std::string phase =
+                    event.value("phase", std::string("press"));
+                if (phase != "press" && phase != "release") {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                key.pressed = phase == "press";
+                key.keysym = event.value("keysym", 0u);
+                key.mods = event.value("mods", 0u);
+                key.serial = event.value("serial", 0u);
+                key.repeat = event.value("repeat", false);
+                const std::string text =
+                    event.value("text", std::string());
+                key.text = text;
+                const auto result = app->window->inject_key(key);
+                if (!result) {
+                    return result.error().code;
+                }
+            } else if (type == "text" || type == "ime") {
+                libliui::core::TextInputEvent text_event;
+                const std::string fallback =
+                    type == "text" ? event.value("text", std::string())
+                                   : std::string();
+                const std::string commit =
+                    event.value("commit", fallback);
+                const std::string preedit =
+                    event.value("preedit", std::string());
+                text_event.commit = commit;
+                text_event.preedit = preedit;
+                text_event.preedit_cursor =
+                    event.value("preedit_cursor", -1);
+                text_event.delete_before =
+                    event.value("delete_before", 0u);
+                text_event.delete_after =
+                    event.value("delete_after", 0u);
+                const auto result =
+                    app->window->inject_text_input(text_event);
+                if (!result) {
+                    return result.error().code;
+                }
+            } else {
+                return LIBLIUI_RESULT_UNSUPPORTED;
+            }
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
+        } catch (...) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
     }
 
     void start_agency_pump() {
@@ -5337,7 +5536,8 @@ private:
         window_node.flags = LIBLIUI_AGENCY_NODE_ACTIVE;
         set_node(window_node);
 
-        static const char *wish_actions[] = {"set_text"};
+        static const char *wish_actions[] = {
+            "focus", "set_text", "set_text_selection"};
         libliui_agency_node_desc wish_node{};
         wish_node.struct_size =
             static_cast<std::uint32_t>(sizeof(wish_node));
@@ -5357,9 +5557,39 @@ private:
             LIBLIUI_AGENCY_NODE_EDITABLE |
             LIBLIUI_AGENCY_NODE_FOCUSABLE |
             (input_focused_ ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
+        wish_node.caret = input_cursor_;
+        wish_node.anchor = input_anchor_;
         wish_node.actions = wish_actions;
-        wish_node.action_count = 1;
+        wish_node.action_count = 3;
         set_node(wish_node);
+
+        static const char *tab_actions[] = {"invoke"};
+        for (std::size_t index = 0; index < 2; ++index) {
+            libliui_agency_node_desc tab_node{};
+            tab_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(tab_node));
+            const bool active =
+                (index == 0 && center_tab_ == CenterTab::chat) ||
+                (index == 1 && center_tab_ == CenterTab::trajectory);
+            tab_node.id =
+                index == 0 ? "jing.tab.chat" : "jing.tab.trajectory";
+            tab_node.parent = "jing.window";
+            tab_node.role = "tab";
+            tab_node.name = index == 0 ? "聊天" : "轨迹";
+            tab_node.description =
+                index == 0 ? "当前会话的聊天记录" : "当前会话的 SQLite 轨迹";
+            const Rect tab = center_tab_rect(index);
+            tab_node.bounds[0] = tab.x;
+            tab_node.bounds[1] = tab.y;
+            tab_node.bounds[2] = tab.width;
+            tab_node.bounds[3] = tab.height;
+            tab_node.flags =
+                (active ? LIBLIUI_AGENCY_NODE_SELECTED : 0u) |
+                LIBLIUI_AGENCY_NODE_FOCUSABLE;
+            tab_node.actions = tab_actions;
+            tab_node.action_count = 1;
+            set_node(tab_node);
+        }
 
         libliui_agency_node_desc status_node{};
         status_node.struct_size =
