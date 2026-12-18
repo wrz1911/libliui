@@ -5,7 +5,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
-presets=${LIBLIUI_CI_PRESETS:-"dev static image image-static net net-static icons icons-static media media-static"}
+presets=${LIBLIUI_CI_PRESETS:-"dev static image image-static net net-static icons icons-static media media-static jing"}
 jobs=${LIBLIUI_CI_JOBS:-$(nproc)}
 
 for preset in $presets; do

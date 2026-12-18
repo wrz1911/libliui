@@ -6,7 +6,9 @@
 
 - `scripts/ci.sh` 构建并测试：
   `dev`、`static`、`image`、`image-static`、`net`、`net-static`、
-  `icons`、`icons-static`、`media`、`media-static`；
+  `icons`、`icons-static`、`media`、`media-static`、`jing`；
+  `jing` 预设同时构建 `libliui_unix`、`libliui_unixd` 与景应用；无
+  Wayland 会话时，景的窗口/Wayland 集成测试会打印 `SKIP` 并成功退出；
 - 运行 `scripts/check_docs_links.py` 校验相对 Markdown 链接；
 - `git diff --check` 检查空白错误。
 - `scripts/install_smoke.sh` 把 `static` 与 `media-static` 安装到临时前缀，

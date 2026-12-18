@@ -18,6 +18,9 @@ def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_jing_recovery.py <jing>", file=sys.stderr)
         return 2
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        print("SKIP: no Wayland session")
+        return 0
     binary = sys.argv[1]
     with tempfile.TemporaryDirectory(prefix="jing-recovery-ui-") as temporary:
         root = Path(temporary)
