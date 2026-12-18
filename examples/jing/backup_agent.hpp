@@ -27,6 +27,13 @@ backup_status_json(const SessionStore &store,
                    std::size_t limit = 50);
 
 [[nodiscard]] std::string
+backup_search_json(const SessionStore &store,
+                   std::string_view query,
+                   std::string_view kind,
+                   std::uint64_t before_id,
+                   std::size_t limit = 50);
+
+[[nodiscard]] std::string
 backup_inspect_json(const SessionStore &store,
                     const BackupAgentConfig &config,
                     std::uint64_t backup_id,
@@ -56,6 +63,15 @@ backup_run_json(SessionStore &store,
 backup_verify_json(SessionStore &store,
                    const BackupAgentConfig &config,
                    std::uint64_t backup_id);
+
+/*
+ * Restore one backup into a temporary directory, verify it there, and
+ * remove the temporary copy. Never modifies the live workspace.
+ */
+[[nodiscard]] std::string
+backup_drill_json(SessionStore &store,
+                  const BackupAgentConfig &config,
+                  std::uint64_t backup_id);
 
 /*
  * Create a pre-operation Git checkpoint for potentially mutating Agent

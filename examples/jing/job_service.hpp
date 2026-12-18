@@ -37,6 +37,9 @@ public:
     submit_verify(std::uint64_t backup_id,
                   std::string_view call_id);
     [[nodiscard]] std::string
+    submit_drill(std::uint64_t backup_id,
+                 std::string_view call_id);
+    [[nodiscard]] std::string
     submit_recovery(std::uint64_t backup_id,
                     std::vector<std::string> paths, bool all,
                     std::string_view call_id);
@@ -46,6 +49,7 @@ private:
     enum class TaskType {
         backup,
         verify,
+        drill,
         recovery,
     };
     struct Task {

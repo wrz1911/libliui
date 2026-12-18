@@ -21,6 +21,7 @@
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
+#include <unistd.h>
 
 namespace jing {
 namespace {
@@ -60,6 +61,101 @@ std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::system_clock::now().time_since_epoch())
         .count();
+}
+
+std::expected<std::filesystem::path, std::string>
+make_drill_directory(std::string_view prefix) {
+    std::error_code error;
+    const auto base =
+        std::filesystem::temp_directory_path(error);
+    if (error) {
+        return std::unexpected("不能定位临时目录");
+    }
+    const std::string stem =
+        std::string(prefix) + std::to_string(::getpid()) + "-" +
+        std::to_string(now_ms());
+    for (int suffix = 0; suffix < 100; ++suffix) {
+        const auto directory =
+            base / (suffix == 0
+                        ? stem
+                        : stem + "-" + std::to_string(suffix));
+        if (std::filesystem::create_directory(directory, error)) {
+            return directory;
+        }
+        if (error) {
+            return std::unexpected(
+                "不能创建恢复演练临时目录: " +
+                error.message());
+        }
+    }
+    return std::unexpected("不能生成唯一的恢复演练临时目录");
+}
+
+std::size_t count_regular_files(
+    const std::filesystem::path &root) {
+    std::error_code error;
+    std::size_t count = 0;
+    if (!std::filesystem::is_directory(root, error) || error) {
+        return 0;
+    }
+    for (std::filesystem::recursive_directory_iterator iterator(
+             root,
+             std::filesystem::directory_options::skip_permission_denied,
+             error),
+         end;
+         !error && iterator != end; iterator.increment(error)) {
+        if (iterator->is_regular_file(error) && !error) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+struct DrillDirectory {
+    std::filesystem::path path;
+    ~DrillDirectory() {
+        if (!path.empty()) {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    }
+};
+
+bool quick_check_sqlite(const std::filesystem::path &path,
+                        std::string &detail) {
+    sqlite3 *db = nullptr;
+    const int opened = ::sqlite3_open_v2(
+        path.c_str(), &db,
+        SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nullptr);
+    if (opened != SQLITE_OK || db == nullptr) {
+        detail = db != nullptr ? ::sqlite3_errmsg(db)
+                               : "open failed";
+        if (db != nullptr) {
+            ::sqlite3_close(db);
+        }
+        return false;
+    }
+    ::sqlite3_busy_timeout(db, 5000);
+    sqlite3_stmt *statement = nullptr;
+    const int prepared = ::sqlite3_prepare_v2(
+        db, "PRAGMA quick_check;", -1, &statement, nullptr);
+    if (prepared != SQLITE_OK || statement == nullptr) {
+        detail = ::sqlite3_errmsg(db);
+        (void)::sqlite3_finalize(statement);
+        ::sqlite3_close(db);
+        return false;
+    }
+    const int stepped = ::sqlite3_step(statement);
+    if (stepped == SQLITE_ROW) {
+        const char *text = reinterpret_cast<const char *>(
+            ::sqlite3_column_text(statement, 0));
+        detail = text == nullptr ? "" : text;
+    } else {
+        detail = ::sqlite3_errmsg(db);
+    }
+    (void)::sqlite3_finalize(statement);
+    ::sqlite3_close(db);
+    return detail == "ok";
 }
 
 bool safe_relative_path(std::string_view path) {
@@ -453,6 +549,38 @@ std::string backup_status_json(const SessionStore &store,
         {"state_restore_mode", "offline"},
         {"backups", std::move(backups)},
     };
+    return dump_json(result);
+}
+
+std::string backup_search_json(const SessionStore &store,
+                               std::string_view query,
+                               std::string_view kind,
+                               std::uint64_t before_id,
+                               std::size_t limit) {
+    if (!kind.empty() && kind != "git" && kind != "btrfs" &&
+        kind != "state") {
+        return error_json("kind 必须是 git、btrfs 或 state");
+    }
+    const std::size_t capped =
+        std::clamp<std::size_t>(limit == 0 ? 50 : limit, 1, 200);
+    bool has_more = false;
+    const auto backups = store.search_backups(
+        query, kind, before_id, capped, has_more);
+    nlohmann::json items = nlohmann::json::array();
+    for (const auto &backup : backups) {
+        items.push_back(backup_json(backup));
+    }
+    nlohmann::json result{
+        {"ok", true},
+        {"query", query},
+        {"kind", kind},
+        {"backups", std::move(items)},
+        {"has_more", has_more},
+    };
+    result["next_before_id"] =
+        backups.empty()
+            ? nlohmann::json(nullptr)
+            : nlohmann::json(backups.back().id);
     return dump_json(result);
 }
 
@@ -1057,6 +1185,135 @@ std::string backup_verify_json(SessionStore &store,
         {"backup",
          backup_json(updated ? *updated : *backup)},
     });
+}
+
+std::string backup_drill_json(SessionStore &store,
+                              const BackupAgentConfig &,
+                              std::uint64_t backup_id) {
+    const auto backup = store.backup(backup_id);
+    if (!backup) {
+        return error_json("找不到该备份");
+    }
+    std::error_code error;
+    if (!backup->target.empty() &&
+        std::filesystem::exists(backup->target, error) &&
+        !error && backup->deleted_at == 0) {
+        // Continue into the isolated drill below.
+    } else {
+        const std::string message =
+            backup->deleted_at != 0
+                ? "备份已标记删除"
+                : "备份目标不存在";
+        (void)store.mark_backup_verified(
+            backup->id, false, message);
+        return error_json(message);
+    }
+    auto directory =
+        make_drill_directory("libliui-jing-drill-");
+    if (!directory) {
+        return error_json(directory.error());
+    }
+    DrillDirectory cleanup{*directory};
+    try {
+        std::size_t restored_files = 0;
+        std::string method;
+        if (backup->kind == "git") {
+            if (!git_ref_exists(*backup)) {
+                (void)store.mark_backup_verified(
+                    backup->id, false, "Git 备份库或提交不存在");
+                return error_json("Git 备份库或提交不存在");
+            }
+            const auto archive_path =
+                *directory / "archive.tar";
+            const auto checkout = *directory / "checkout";
+            std::filesystem::create_directories(checkout, error);
+            if (error) {
+                return error_json("不能创建演练检出目录");
+            }
+            auto archived = run_process(
+                {"git",
+                 "--git-dir=" + backup->target,
+                 "archive", "--format=tar",
+                 "--output=" + archive_path.string(),
+                 backup->ref});
+            if (!archived) {
+                return error_json(archived.error());
+            }
+            if (archived->exit_code != 0) {
+                const std::string detail = trim_copy(archived->output);
+                (void)store.mark_backup_verified(
+                    backup->id, false, detail);
+                return error_json(
+                    "Git 备份导出演练失败: " + detail);
+            }
+            auto extracted = run_process(
+                {"tar", "-xf", archive_path.string(),
+                 "-C", checkout.string()});
+            if (!extracted) {
+                return error_json(extracted.error());
+            }
+            if (extracted->exit_code != 0) {
+                const std::string detail =
+                    trim_copy(extracted->output);
+                (void)store.mark_backup_verified(
+                    backup->id, false, detail);
+                return error_json(
+                    "Git 恢复演练解包失败: " + detail);
+            }
+            restored_files = count_regular_files(checkout);
+            method = "git-archive";
+        } else if (backup->kind == "btrfs" ||
+                   backup->kind == "state") {
+            auto copied = run_process(
+                {"rsync", "-a", backup->target + "/",
+                 directory->string() + "/"});
+            if (!copied) {
+                return error_json(copied.error());
+            }
+            if (copied->exit_code != 0) {
+                const std::string detail = trim_copy(copied->output);
+                (void)store.mark_backup_verified(
+                    backup->id, false, detail);
+                return error_json(detail);
+            }
+            if (backup->kind == "state") {
+                std::string detail;
+                if (!quick_check_sqlite(
+                        *directory / "jing.sqlite3", detail)) {
+                    (void)store.mark_backup_verified(
+                        backup->id, false, detail);
+                    return error_json(
+                        "状态备份恢复演练 quick_check 失败: " +
+                        detail);
+                }
+                method = "rsync-state";
+            } else {
+                method = "rsync-snapshot";
+            }
+            restored_files = count_regular_files(*directory);
+        } else {
+            return error_json("不支持的备份类型");
+        }
+        (void)store.mark_backup_verified(
+            backup->id, true, "restore drill ok");
+        const auto updated = store.backup(backup->id);
+        return dump_json(nlohmann::json{
+            {"ok", true},
+            {"healthy", true},
+            {"method", method},
+            {"restored_files", restored_files},
+            {"backup",
+             backup_json(updated ? *updated : *backup)},
+        });
+    } catch (const std::exception &exception) {
+        (void)store.mark_backup_verified(
+            backup->id, false, exception.what());
+        return error_json(exception.what());
+    } catch (...) {
+        (void)store.mark_backup_verified(
+            backup->id, false, "restore drill failed");
+        return error_json("恢复演练发生未知错误");
+    }
 }
 
 namespace {

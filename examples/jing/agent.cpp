@@ -625,6 +625,30 @@ nlohmann::json tools_description() {
            {"description",
             "Maximum recent backup records (default 20, max 200)."}}}},
         nlohmann::json::array());
+    nlohmann::json backup_search_tool = function_tool(
+        "backup_search",
+        "Search backup/snapshot records by metadata query with id "
+        "pagination, including old records beyond backup_status's recent "
+        "window. Optional kind limits to git/btrfs/state. Returns "
+        "has_more and next_before_id for the next page.",
+        {{"query",
+          {{"type", "string"},
+           {"description",
+            "Optional case-insensitive substring over kind/ref/source/"
+            "target/message/session/origin."}}},
+         {"kind",
+          {{"type", "string"},
+           {"enum", {"git", "btrfs", "state"}},
+           {"description", "Optional backup kind filter."}}},
+         {"before_id",
+          {{"type", "integer"},
+           {"description",
+            "Return records with id below this value."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description",
+            "Maximum records (default 50, max 200)."}}}},
+        nlohmann::json::array());
     nlohmann::json backup_inspect_tool = function_tool(
         "backup_inspect",
         "List files in a backup/snapshot, or read one file from it. Omit "
@@ -751,6 +775,17 @@ nlohmann::json tools_description() {
             "Job id returned by backup_run, recovery_apply or "
             "backup_verify."}}}},
         nlohmann::json::array({"job_id"}));
+    nlohmann::json backup_drill_tool = function_tool(
+        "backup_drill",
+        "Submit an asynchronous restore drill: copy/extract one backup into "
+        "an isolated temporary directory, verify it (Git archive/tar, "
+        "btrfs snapshot rsync, or state rsync + SQLite quick_check), then "
+        "remove the temporary copy without touching the live workspace. "
+        "Returns job_id; use job_poll.",
+        {{"backup_id",
+          {{"type", "integer"},
+           {"description", "Backup id from backup_status/search."}}}},
+        nlohmann::json::array({"backup_id"}));
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -783,6 +818,7 @@ nlohmann::json tools_description() {
         std::move(operation_search_tool),
         std::move(journal_query_tool),
         std::move(backup_status_tool),
+        std::move(backup_search_tool),
         std::move(backup_inspect_tool),
         std::move(recovery_preview_tool),
         std::move(recovery_apply_tool),
@@ -791,6 +827,7 @@ nlohmann::json tools_description() {
         std::move(operation_context_tool),
         std::move(backup_verify_tool),
         std::move(job_poll_tool),
+        std::move(backup_drill_tool),
         std::move(web_search_tool),
     });
 }
@@ -4239,6 +4276,62 @@ std::string Agent::backup_status(std::string_view arguments) {
     return settings_.backup_status(limit);
 }
 
+std::string Agent::backup_search(std::string_view arguments) {
+    if (!settings_.backup_search) {
+        return "备份搜索未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 backup_search 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object()) {
+        return "backup_search 需要 JSON object 参数";
+    }
+    std::string query;
+    if (parsed.contains("query")) {
+        if (!parsed["query"].is_string()) {
+            return "query 必须是字符串";
+        }
+        query = parsed["query"].get<std::string>();
+    }
+    std::string kind;
+    if (parsed.contains("kind")) {
+        if (!parsed["kind"].is_string()) {
+            return "kind 必须是字符串";
+        }
+        kind = parsed["kind"].get<std::string>();
+        if (kind != "git" && kind != "btrfs" && kind != "state") {
+            return "kind 必须是 git、btrfs 或 state";
+        }
+    }
+    std::uint64_t before_id = 0;
+    if (parsed.contains("before_id")) {
+        if (!parsed["before_id"].is_number_integer()) {
+            return "before_id 必须是整数";
+        }
+        const auto value = parsed["before_id"].get<std::int64_t>();
+        if (value < 0) {
+            return "before_id 必须是非负整数";
+        }
+        before_id = static_cast<std::uint64_t>(value);
+    }
+    std::size_t limit = 50;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 200) {
+            return "limit 必须在 1..200 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.backup_search(query, kind, before_id, limit);
+}
+
 std::string Agent::backup_inspect(std::string_view arguments) {
     if (!settings_.backup_inspect) {
         return "备份检查工具未配置";
@@ -4409,6 +4502,30 @@ std::string Agent::backup_verify(std::string_view arguments,
         return "backup_id 必须是正整数";
     }
     return settings_.backup_verify(
+        static_cast<std::uint64_t>(id), call_id);
+}
+
+std::string Agent::backup_drill(std::string_view arguments,
+                                std::string_view call_id) {
+    if (!settings_.backup_drill) {
+        return "恢复演练工具未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 backup_drill 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("backup_id") ||
+        !parsed["backup_id"].is_number_integer()) {
+        return "backup_drill 需要整数参数 backup_id";
+    }
+    const auto id = parsed["backup_id"].get<std::int64_t>();
+    if (id <= 0) {
+        return "backup_id 必须是正整数";
+    }
+    return settings_.backup_drill(
         static_cast<std::uint64_t>(id), call_id);
 }
 
@@ -4597,6 +4714,9 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "backup_status") {
         return backup_status(arguments);
     }
+    if (name == "backup_search") {
+        return backup_search(arguments);
+    }
     if (name == "backup_inspect") {
         return backup_inspect(arguments);
     }
@@ -4611,6 +4731,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "backup_verify") {
         return backup_verify(arguments, call_id);
+    }
+    if (name == "backup_drill") {
+        return backup_drill(arguments, call_id);
     }
     if (name == "memory_search") {
         return memory_search(arguments);

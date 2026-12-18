@@ -686,12 +686,14 @@ memory_search(query, limit?)                   # 会话/操作/备份统一检�
 operation_context(operation_id, journal_limit?)
                                               # 操作+事件+备份+journal
 backup_status(limit?)                          # 当前配置/helper/最近备份引用
+backup_search(query?, kind?, before_id?, limit?) # 旧备份分页搜索
 backup_inspect(backup_id, path?, max_bytes?)   # 列出或读取备份内容
 recovery_preview(backup_id, limit?)            # 只读比较 Git/btrfs 备份
 recovery_apply(backup_id, paths?, all?)        # 恢复选中或全部文件
 backup_run(kind)                              # 创建 git/btrfs/state 备份
 backup_verify(backup_id)                      # 检查备份健康并记录验证时间
 job_poll(job_id)                              # 查询异步 backup/restore/verify
+backup_drill(backup_id)                       # 临时目录真实恢复演练（异步）
 journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
               priority?, query?, limit?)       # 按需查询 systemd journal
 web_search(queries[])                         # 联网搜索 1-5 个查询，合并最多 10 个来源
@@ -726,9 +728,13 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   可能弹出系统认证；
 - `backup_verify` 实际检查 Git 仓库/提交/连接性、btrfs 子卷可读性或状态
   SQLite `quick_check`，并把 `verified_at`/`verification` 写回 backups；
-- `backup_run`、`recovery_apply`、`backup_verify` 是异步 job：返回
-  `job_id`，用 `job_poll` 轮询到 `succeeded`/`failed`；任务持久化在
-  jobs 表，长备份/恢复/Polkit 不再阻塞模型回合；
+- `backup_search` 支持按 query/kind 过滤和 `before_id` 向下分页，覆盖
+  recent window 之外的旧备份；`backup_drill` 把 Git/btrfs/状态备份实际恢复
+  到隔离临时目录并核对（Git archive/tar、rsync、SQLite quick_check），
+  完成后删除临时副本，不触碰当前工作区；它也是异步 job；
+- `backup_run`、`recovery_apply`、`backup_verify`、`backup_drill` 是异步
+  job：返回 `job_id`，用 `job_poll` 轮询到 `succeeded`/`failed`；任务
+  持久化在 jobs 表，长备份/恢复/Polkit 不再阻塞模型回合；
 - 可能修改工作区的 Agent 操作（`fs_write`/`fs_truncate`、写 flags 的
   `fs_open`、非只读 shell、`shell_input`、未知自定义工具）会在执行前
   自动创建 Git checkpoint，写入 backups.origin=checkpoint，并以

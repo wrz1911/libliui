@@ -44,15 +44,6 @@ std::string truncate_utf8(std::string value, std::size_t limit) {
     return value;
 }
 
-std::string lower_copy(std::string_view value) {
-    std::string result(value);
-    for (char &character : result) {
-        character = static_cast<char>(
-            std::tolower(static_cast<unsigned char>(character)));
-    }
-    return result;
-}
-
 std::string channel_name(Entry::Channel channel) {
     switch (channel) {
         case Entry::Channel::conversation:
@@ -168,22 +159,12 @@ std::string memory_search_json(const SessionStore &store,
         operations.push_back(operation_json(operation));
     }
     nlohmann::json backups = nlohmann::json::array();
-    const std::string needle = lower_copy(query);
-    std::size_t backup_count = 0;
-    for (const auto &backup : store.recent_backups(1000)) {
-        const std::string haystack = lower_copy(
-            backup.kind + "\n" + backup.ref + "\n" +
-            backup.source + "\n" + backup.target + "\n" +
-            backup.message + "\n" + backup.session_id);
-        if (haystack.find(needle) == std::string::npos) {
-            continue;
-        }
-        if (backup_count >= capped) {
-            break;
-        }
+    bool backup_has_more = false;
+    for (const auto &backup : store.search_backups(
+             query, "", 0, capped, backup_has_more)) {
         backups.push_back(backup_json(backup));
-        ++backup_count;
     }
+    (void)backup_has_more;
     const std::size_t event_count = events.size();
     const std::size_t operation_count = operations.size();
     const std::size_t backup_hits = backups.size();

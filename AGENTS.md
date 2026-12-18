@@ -217,6 +217,12 @@
     最小间隔；自动 Git/btrfs/状态备份在 turn 锚点挂 `turn_backup` 到最后一个
     operation。注意程序整体停止时当前运行 job 会等待完成，队列中未开始的
     标 interrupted by shutdown。
+  - 旧备份与恢复演练（2026-12-18）：`backup_search` 通过
+    `SessionStore::search_backups` 做 query/kind/before_id 分页并覆盖旧记录；
+    `memory_search` 也改用全量备份搜索。`backup_drill` 是异步 job：
+    Git archive/tar、btrfs/state rsync、状态 SQLite quick_check 到临时
+    目录，成功后写 verified_at=restore drill ok 并清理；`jing.backup_agent`
+    和 `jing.jobs` 覆盖。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

@@ -2117,6 +2117,76 @@ SessionStore::recent_backups(std::size_t limit) const {
     return results;
 }
 
+std::vector<BackupInfo>
+SessionStore::search_backups(std::string_view query,
+                             std::string_view kind,
+                             std::uint64_t before_id,
+                             std::size_t limit,
+                             bool &has_more) const {
+    has_more = false;
+    std::vector<BackupInfo> results;
+    if (db_ == nullptr) {
+        return results;
+    }
+    const std::size_t capped =
+        std::clamp<std::size_t>(limit == 0 ? 20 : limit, 1, 1000);
+    Statement statement(
+        db_,
+        "SELECT id, kind, source, target, ref, message, session_id, "
+        "created_at, origin, turn_anchor_seq, verified_at, "
+        "verification, deleted_at, deletion_note FROM backups "
+        "WHERE (? = '' OR kind = ?) "
+        "AND (? = 0 OR id < ?) "
+        "AND (? = '' OR instr(lower(kind || char(10) || ref || "
+        "char(10) || source || char(10) || target || char(10) || "
+        "message || char(10) || session_id || char(10) || origin), "
+        "lower(?)) > 0) "
+        "ORDER BY id DESC LIMIT ?");
+    if (!statement) {
+        return results;
+    }
+    int index = 1;
+    statement.bind_text(index++, kind);
+    statement.bind_text(index++, kind);
+    statement.bind_int64(index++,
+                         static_cast<std::int64_t>(before_id));
+    statement.bind_int64(index++,
+                         static_cast<std::int64_t>(before_id));
+    statement.bind_text(index++, query);
+    statement.bind_text(index++, query);
+    statement.bind_int64(
+        index,
+        static_cast<std::int64_t>(std::min<std::size_t>(
+            capped + 1, 1001)));
+    while (statement.step_row()) {
+        BackupInfo backup;
+        backup.id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        backup.kind = column_text(statement.get(), 1);
+        backup.source = column_text(statement.get(), 2);
+        backup.target = column_text(statement.get(), 3);
+        backup.ref = column_text(statement.get(), 4);
+        backup.message = column_text(statement.get(), 5);
+        backup.session_id = column_text(statement.get(), 6);
+        backup.created_at = sqlite3_column_int64(statement.get(), 7);
+        backup.origin = column_text(statement.get(), 8);
+        backup.turn_anchor_seq = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 9));
+        backup.verified_at =
+            sqlite3_column_int64(statement.get(), 10);
+        backup.verification = column_text(statement.get(), 11);
+        backup.deleted_at =
+            sqlite3_column_int64(statement.get(), 12);
+        backup.deletion_note = column_text(statement.get(), 13);
+        results.push_back(std::move(backup));
+    }
+    if (results.size() > capped) {
+        results.resize(capped);
+        has_more = true;
+    }
+    return results;
+}
+
 bool SessionStore::load_current(std::string_view id,
                                 std::size_t entry_window) {
     Statement session(db_,

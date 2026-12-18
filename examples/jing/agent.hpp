@@ -91,6 +91,9 @@ struct AgentSettings {
                               std::int64_t, std::int64_t, std::size_t)>
         search_operations;
     std::function<std::string(std::size_t)> backup_status;
+    std::function<std::string(std::string_view, std::string_view,
+                              std::uint64_t, std::size_t)>
+        backup_search;
     std::function<std::string(std::uint64_t, std::string_view,
                               std::size_t)>
         backup_inspect;
@@ -104,6 +107,8 @@ struct AgentSettings {
         backup_run;
     std::function<std::string(std::uint64_t, std::string_view)>
         backup_verify;
+    std::function<std::string(std::uint64_t, std::string_view)>
+        backup_drill;
     std::function<std::string(std::string_view, std::size_t)>
         memory_search;
     std::function<std::string(std::uint64_t, std::size_t)>
@@ -316,6 +321,7 @@ private:
     [[nodiscard]] std::string operation_search(std::string_view arguments);
     [[nodiscard]] std::string journal_query(std::string_view arguments);
     [[nodiscard]] std::string backup_status(std::string_view arguments);
+    [[nodiscard]] std::string backup_search(std::string_view arguments);
     [[nodiscard]] std::string backup_inspect(std::string_view arguments);
     [[nodiscard]] std::string recovery_preview(std::string_view arguments);
     [[nodiscard]] std::string recovery_apply(std::string_view arguments,
@@ -324,6 +330,8 @@ private:
                                          std::string_view call_id);
     [[nodiscard]] std::string backup_verify(std::string_view arguments,
                                             std::string_view call_id);
+    [[nodiscard]] std::string backup_drill(std::string_view arguments,
+                                           std::string_view call_id);
     [[nodiscard]] std::string memory_search(std::string_view arguments);
     [[nodiscard]] std::string operation_context(std::string_view arguments);
     [[nodiscard]] std::string job_poll(std::string_view arguments);

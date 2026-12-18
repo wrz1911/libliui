@@ -255,6 +255,10 @@ public:
     backup(std::uint64_t id) const;
     [[nodiscard]] std::vector<BackupInfo>
     recent_backups(std::size_t limit = 32) const;
+    [[nodiscard]] std::vector<BackupInfo>
+    search_backups(std::string_view query, std::string_view kind,
+                   std::uint64_t before_id, std::size_t limit,
+                   bool &has_more) const;
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text,

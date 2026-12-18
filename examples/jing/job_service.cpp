@@ -142,6 +142,19 @@ std::string AsyncBackupJobs::submit_verify(
         std::string(call_id), std::move(task));
 }
 
+std::string AsyncBackupJobs::submit_drill(
+    std::uint64_t backup_id, std::string_view call_id) {
+    if (backup_id == 0) {
+        return error_json("backup_id 必须是正整数");
+    }
+    Task task;
+    task.backup_id = backup_id;
+    return submit(
+        TaskType::drill, "backup.drill",
+        nlohmann::json{{"backup_id", backup_id}}.dump(),
+        std::string(call_id), std::move(task));
+}
+
 std::string AsyncBackupJobs::submit_recovery(
     std::uint64_t backup_id, std::vector<std::string> paths,
     bool all, std::string_view call_id) {
@@ -205,6 +218,10 @@ void AsyncBackupJobs::run() {
                     break;
                 case TaskType::verify:
                     result = backup_verify_json(
+                        store_, task.config, task.backup_id);
+                    break;
+                case TaskType::drill:
+                    result = backup_drill_json(
                         store_, task.config, task.backup_id);
                     break;
                 case TaskType::recovery:

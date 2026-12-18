@@ -143,6 +143,15 @@ int main() {
                   verify_result["job"]["result"].value(
                       "healthy", false),
               "async verification job succeeds");
+        const auto drill_submitted = parse(
+            jobs.submit_drill(latest->id, "call-job-drill"));
+        const auto drill_result = wait_job(
+            jobs, drill_submitted.value("job_id", ""));
+        check(drill_result["job"].value("status", "") ==
+                  "succeeded" &&
+                  drill_result["job"]["result"].value(
+                      "restored_files", 0) == 1,
+              "async restore drill job succeeds");
     }
 
     const auto missing = parse(

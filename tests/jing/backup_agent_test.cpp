@@ -260,6 +260,21 @@ int main() {
                   !verification.value("healthy", true),
               "non-subvolume snapshot verification fails");
     }
+    if (git_backup) {
+        const auto drill = parse(
+            jing::backup_drill_json(store, config, git_backup->id));
+        check(drill.value("ok", false) &&
+                  drill.value("healthy", false) &&
+                  drill.value("restored_files", 0) == 2,
+              "git backup restore drill extracts files");
+    }
+    if (state_record) {
+        const auto drill = parse(
+            jing::backup_drill_json(store, config, state_record->id));
+        check(drill.value("ok", false) &&
+                  drill.value("healthy", false),
+              "state backup restore drill verifies SQLite");
+    }
 
     write_file(workspace / "a.txt", "checkpoint\n");
     const auto checkpoint = parse(jing::operation_checkpoint_json(
@@ -314,6 +329,24 @@ int main() {
               config, "printf hello")
               .empty(),
           "ordinary shell command is not blocked");
+
+    const auto page_one = parse(jing::backup_search_json(
+        store, "", "git", 0, 1));
+    check(page_one.value("ok", false) &&
+              page_one["backups"].size() == 1 &&
+              page_one.value("has_more", false),
+          "backup search returns first page with has_more");
+    if (page_one["backups"].size() == 1) {
+        const std::uint64_t before_id =
+            page_one["backups"][0].value("id", 0);
+        const auto page_two = parse(jing::backup_search_json(
+            store, "", "git", before_id, 1));
+        check(page_two.value("ok", false) &&
+                  page_two["backups"].size() == 1 &&
+                  page_two["backups"][0].value("id", 0) <
+                      before_id,
+              "backup search paginates downward by id");
+    }
 
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;

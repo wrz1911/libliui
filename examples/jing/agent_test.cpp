@@ -782,7 +782,7 @@ int main() {
 
     {
         jing::AgentSettings backup_settings = settings;
-        backup_settings.max_steps = 12;
+        backup_settings.max_steps = 16;
         std::size_t status_limit = 0;
         std::uint64_t inspect_id = 0;
         std::string inspect_path;
@@ -802,6 +802,10 @@ int main() {
         std::uint64_t verify_id = 0;
         std::string verify_call_id;
         std::string polled_job;
+        std::string searched_kind;
+        std::uint64_t searched_before = 0;
+        std::uint64_t drill_id = 0;
+        std::string drill_call_id;
         std::vector<std::string> before_tools;
         backup_settings.backup_status =
             [&](std::size_t limit) -> std::string {
@@ -859,6 +863,21 @@ int main() {
             verify_id = id;
             verify_call_id = std::string(call_id);
             return R"({"ok":true,"healthy":true})";
+        };
+        backup_settings.backup_search =
+            [&](std::string_view, std::string_view kind,
+                std::uint64_t before_id,
+                std::size_t) -> std::string {
+            searched_kind = std::string(kind);
+            searched_before = before_id;
+            return R"({"ok":true,"backups":[]})";
+        };
+        backup_settings.backup_drill =
+            [&](std::uint64_t id,
+                std::string_view call_id) -> std::string {
+            drill_id = id;
+            drill_call_id = std::string(call_id);
+            return R"({"ok":true,"job_id":"job-drill"})";
         };
         backup_settings.job_poll =
             [&](std::string_view job_id) -> std::string {
@@ -927,6 +946,17 @@ int main() {
                     "call-job-poll", "job_poll",
                     nlohmann::json{{"job_id", "job-test"}});
             }
+            if (backup_calls == 10) {
+                return assistant_tool_response(
+                    "call-backup-search", "backup_search",
+                    nlohmann::json{{"kind", "btrfs"},
+                                   {"before_id", 123}});
+            }
+            if (backup_calls == 11) {
+                return assistant_tool_response(
+                    "call-backup-drill", "backup_drill",
+                    nlohmann::json{{"backup_id", 88}});
+            }
             return assistant_text_response("备份工具调用完成。");
         };
         jing::Agent backup_agent(
@@ -935,7 +965,7 @@ int main() {
             [](const jing::AgentEvent &) {});
         check(backup_agent.run_turn("检查并恢复备份"),
               "backup tools turn completes");
-        check(backup_calls == 10,
+        check(backup_calls == 12,
               "backup tool sequence completed");
         check(status_limit == 7 && inspect_id == 42 &&
                   inspect_path == "a.txt" &&
@@ -952,9 +982,13 @@ int main() {
                   context_journal_limit == 6 &&
                   verify_id == 77 &&
                   verify_call_id == "call-backup-verify" &&
-                  polled_job == "job-test",
+                  polled_job == "job-test" &&
+                  searched_kind == "btrfs" &&
+                  searched_before == 123 &&
+                  drill_id == 88 &&
+                  drill_call_id == "call-backup-drill",
               "backup tools forward arguments");
-        check(before_tools.size() == 9 &&
+        check(before_tools.size() == 11 &&
                   std::find(before_tools.begin(), before_tools.end(),
                             "fs_write") == before_tools.end() &&
                   std::find(before_tools.begin(), before_tools.end(),

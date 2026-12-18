@@ -500,6 +500,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-432 | 备份治理：backups 记录 origin/deleted_at/deletion_note；自动 btrfs 快照按时间桶保留，helper 新增批量 snapshot-prune/prune；旧 helper 触发 cap（默认 64）停止自动快照；自动 Git/btrfs 剩余空间低于 256 MiB 跳过；Git 仅首次 init 并 maintenance，状态 blobs 对上一份备份硬链接去重 | 防止自动备份/状态副本长期无界增长，同时保留手动/Agent 快照和 pre-restore；批量清理需重装 root helper，旧 helper 安全降级，B-429、B-431 |
 | B-433 | 操作级安全：Agent 写类操作前 Git checkpoint 并 link role=checkpoint；受保护路径 guard 拒绝 fs/shell 触碰备份库/快照根/状态备份；阻断 shell 的 btrfs subvolume delete 与 helper delete/prune；删除快照写 deleted_at；operations command/args 常见秘密脱敏 | 覆盖 Bash 副作用恢复，把“AI 不能删除备份”从工具约定加固为工具层检查；事件日志/通用 shell 仍不是完整沙箱，不能承诺绝对隔离，B-430、B-431 |
 | B-434 | 备份/恢复/验证异步化：jobs 表持久化任务，单 worker 执行，Agent 三工具返回 job_id 并用 job_poll 查询；重启把 queued/running 标 failed；自动备份按 turn 锚点挂 turn_backup 关系到最后一个 operation；自动快照加最小间隔（默认 300s） | 避免 Polkit/长任务阻塞模型回合，并让自动备份直接出现在 operation_context；不引入常驻 root daemon，批量 prune 与间隔是当前受控的 Polkit 交互削减方案，B-431、B-432 |
+| B-435 | 旧备份与恢复演练：backup_search 使用 SQL 过滤 query/kind/before_id 分页，memory_search 复用全量备份搜索；backup_drill 作为异步 job 将 Git/btrfs/状态备份真正恢复到临时目录并核对（Git archive/tar、rsync、SQLite quick_check），成功记录 verified_at/restore drill ok 后清理临时副本 | 让长期历史可发现、可验证；演练不触碰 live 工作区，不增加 AI 删除能力，B-430、B-431、B-434 |
 
 ## 3. 继承自 Lyren
 
