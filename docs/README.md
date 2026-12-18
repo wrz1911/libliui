@@ -45,6 +45,8 @@
   应用段与所需模块；
 - [`JING-MEMORY-SYSTEM-RESEARCH.md`](JING-MEMORY-SYSTEM-RESEARCH.md)：
   景的备份/操作账本/回溯打通、性能与长期数据增长研究；
+- [`JING-MEMORY-COMPARISON.md`](JING-MEMORY-COMPARISON.md)：
+  景与 Agent checkpoint、长期记忆、审计、快照/备份实现的对照；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
   SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与

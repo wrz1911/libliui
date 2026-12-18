@@ -177,6 +177,14 @@
     operation FTS、异步 job、长期保留/冷归档；向量检索继续暂缓。实测当前
     状态库约 3.1 MiB（337 events/2 operations/3 backups），但 operations
     检索仍是全表扫描，自动 btrfs/Git 与状态备份没有完整 retention/去重。
+  - 同类实现对照（2026-12-18）：见
+    `docs/JING-MEMORY-COMPARISON.md`。结论：checkpoint（Claude Code/
+    Cursor/Aider）、memory（Mem0/Letta/Zep/OpenHands）、审计
+    （agent-ledger-guard/Langfuse/OTel）和系统备份（Snapper/btrbk/restic/
+    borg）各有成熟单点；把外部 Git/btrfs/选择性状态备份、操作账本、
+    journal 与 AI 检查/恢复工具放在同一条本地来源链里的组合少见。最值得
+    补的方向是操作级 checkpoint、operation/backup 链接与统一检索、保留/
+    去重/校验/异地，以及哈希链审计；同类工具不能替代本项目的来源链。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。
