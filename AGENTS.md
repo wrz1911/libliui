@@ -63,6 +63,12 @@
   和完备性工作。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
   `libliui_unix`。`libliui_unix` 首版已提供环境探测、能力清单与 shell 执行；
+  最大区别/性能取向：景把系统能力原生链接进 Agent 进程，不做工具壳、
+  Node/DSH 工具运行时或本地 HTTP 桥；`shell_tty` 在 examples 层使用真实
+  POSIX PTY（真实控制终端/作业控制），shell/PTY 任务和原生文件句柄可跨
+  工具步骤保持，默认本地走 `libliui_unix` C ABI，`--unix-socket` 仅用于
+  服务化/远端。真实 shell 仍复用系统工具，性能不是绕过权限/审批的理由；
+  详见 `JING.md` §1.1 与 B-437。
   景首版窗口、Agent Loop 与 `--agency` World 控制面已在 `examples/jing`
   落地；`libliui-unixd` 首版 UDS 服务和协议测试已落地，远程经 SSH/PAM
   转发；景已可用 `--unix-socket` 切换到服务端能力；SSH 密钥登录下的

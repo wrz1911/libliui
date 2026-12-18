@@ -414,6 +414,10 @@
   `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency` 与
   `jing.agency_remote`；
+- 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
+  本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
+  句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
+  复制；没有统一 benchmark 时不以倍数承诺（`JING.md` §1.1、B-437）；
 - 本地 shell 作业支持 `shell_input`（stdin，`stdin: true`）和
   `shell_signal`（进程组 INT/TERM/KILL 等）；native ABI 新增
   `libliui_unix_shell_run_stream_io`；unixd 通过持久 session 支持 stdio
