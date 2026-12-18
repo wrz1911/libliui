@@ -570,7 +570,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - `app_settings` 保存全局设置（`workspace_root`、`backup_source`、
   `git_backup_path`、`git_backup_enabled`、`btrfs_snapshot_enabled`、
   `git_history_retention_enabled`、`state_backup_path`、
-  `state_retention_enabled` 等），与单会话的
+  `state_retention_enabled`、`memory_db_limit_bytes`、
+  `memory_blob_limit_bytes` 等），与单会话的
   `session_settings` 分离；
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
@@ -814,6 +815,23 @@ tools；备份记录写入 `backups`（`kind=state`）。备份目录不能位�
 `state retention`。清理会在景启动、打开开关、Agent 状态备份完成后以及
 UI 状态备份完成后的异步维护任务中执行；关闭开关不会删除任何状态备份。
 
+### 热库容量限制与写入降级
+
+`SessionStore::storage_stats()` 统计热库主文件/WAL/SHM、sessions、events、
+operations、artifact 的行数与文本字节，以及磁盘剩余空间；Agent 通过只读
+工具 `memory_status()` 读取这些数字和当前限制。两个 app_settings 控制写入：
+
+- `memory_db_limit_bytes`：热数据库（主文件+WAL+SHM）默认上限 1 GiB；
+- `memory_blob_limit_bytes`：artifact 文件总量默认上限 512 MiB；
+- 设为 0 表示该项不限制。
+
+当超过热库或 blob 限制时，`put_artifact` 返回明确错误；普通事件写入仍继续。
+若 >16 KiB 的事件本应写入 artifact，`append` 会降级为前 2 KiB 的有效 UTF-8
+预览并附加“存储降级：完整内容未保存”标记，事件不会丢失，FTS 只索引这份
+预览；`memory_status` 的 `degraded` 反映当前是否处于超限状态。这是容量
+背压，不是冷归档：当前没有自动移动旧事件/操作/artifact 到冷库，达到限制后
+旧数据不会自动删除或迁移。
+
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以
 `jing.message.*` 的 `role=log` 节点投影，因此外部 Agent 也可以观察系统流。
@@ -827,6 +845,7 @@ artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
 operation_search(query?, workspace?, since_ms?, until_ms?, limit?)
                                               # 结构化操作账本
 memory_search(query, limit?)                   # 会话/操作/备份统一检索
+memory_status()                                # 热库/事件/操作/artifact 容量与降级状态
 operation_context(operation_id, journal_limit?)
                                               # 操作+事件+备份+journal
 backup_status(limit?)                          # 当前配置/helper/最近备份引用

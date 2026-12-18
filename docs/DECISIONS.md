@@ -508,6 +508,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-440 | 后续范围选择：操作级 checkpoint 不单独实现 btrfs 后端，统一用 Git checkpoint + btrfs 自动快照；继续做授权缓存（B-439）、Git/状态保留、sessions/events/operations/blobs 容量与冷归档降级、远端 unixd journal 归因研究；明确不做定时验证/失败告警、异地/加密、在线状态恢复和语义回忆 | 按用户选择划分后续，不把明确不做的事项继续列为待办；btrfs 操作级快照的恢复价值由自动快照和手动恢复覆盖，B-436/B-439 |
 | B-441 | 状态备份自动保留：`state_retention_enabled` 默认开，始终保留最新一份和最近 24h 全部，其余按 14d 每日/8w 每周/6m 每月时间桶清理；手动/Agent/未来 auto 记录均参与；启动、开关、Agent/UI 状态备份后执行；删除 `jing-state-*` 普通目录成功后才标记 deleted_at | 状态备份目前没有 auto origin，若不包含 manual/agent 就永远不裁剪；最近 24h 全留避免刚做的恢复点被同小时策略删掉，UI 可关闭，删除记录保留 provenance；这不是 btrfs 快照的手动/Agent 保护策略，B-432/B-440 |
 | B-442 | Git 历史保留：不重写提交哈希；活动裸仓达到提交数/最老提交年龄阈值时移到 `<repo>.archives/<timestamp>/` 并重建活动仓，旧 backup 记录 target 改指向归档；归档超过保留天数且全部存活记录为 auto/checkpoint 时删除全部归档并标记 deleted_at，包含 manual/agent/pre_restore 或最新存活 Git 备份的归档保留；启动、Agent Git 备份和 UI Git 备份后异步维护；`git_history_retention_enabled` 默认开 | 解决 Git 线性历史不能按 btrfs 方式删除中间提交的问题；保留原提交哈希、手动/Agent/pre_restore 备份和最新恢复点，只裁剪可自动重建的历史；活动仓过阈即轮换，归档删除以真实旧历史为限，不把“删除自动记录”误当成重写历史；B-432/B-440/B-441 |
+| B-443 | 热库容量与降级：`SessionStore::storage_stats` + `memory_status` 只读工具；`memory_db_limit_bytes` 默认 1 GiB、`memory_blob_limit_bytes` 默认 512 MiB（0 表示不限制）；超限时 `put_artifact` 明确拒绝，`append` 对大事件回退为带“存储降级”标记的 2 KiB UTF-8 预览且不丢失事件；当前不做冷归档/旧数据自动移动 | 先把容量观测和写入背压落地，避免配额耗尽时静默丢事件或静默超限；降级保留事件存在与可检索前缀，但明确告知完整 artifact 未保存；冷归档/旧数据迁移作为后续独立阶段，不与本次写入降级混为一谈 |
 
 ## 3. 继承自 Lyren
 

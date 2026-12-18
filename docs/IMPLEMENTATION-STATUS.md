@@ -503,6 +503,11 @@
   旧归档只清理 auto/checkpoint-only 且非最新存活备份，manual/agent/
   pre_restore 保护整个归档；启动、Agent Git 备份和 UI Git 备份维护任务
   执行；`jing.backup_agent`/`jing.jobs` 覆盖；
+- 热库容量与降级：`SessionStore::storage_stats` + Agent 只读
+  `memory_status`；`memory_db_limit_bytes` 默认 1 GiB、
+  `memory_blob_limit_bytes` 默认 512 MiB；超限时 artifact 写入拒绝并
+  明确报错，大事件回退为带标记的 2 KiB 预览；`jing.session`/
+  `jing.memory` 覆盖。冷归档仍未实现；
 - 远端归因研究：`JING-REMOTE-ATTRIBUTION-RESEARCH.md` 记录现状、外部
   约束和建议（machine-id+boot_id、远端 pid 传播、operator host 字段、
   journal fail-closed）；本轮只研究，不改运行时；

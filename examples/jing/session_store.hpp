@@ -60,6 +60,25 @@ struct SessionSearchHit {
     double score = 0.0;
 };
 
+struct StorageStats {
+    std::uint64_t database_bytes = 0;
+    std::uint64_t wal_bytes = 0;
+    std::uint64_t shm_bytes = 0;
+    std::uint64_t database_total_bytes = 0;
+    std::uint64_t database_limit_bytes = 0;
+    std::uint64_t session_count = 0;
+    std::uint64_t event_count = 0;
+    std::uint64_t event_text_bytes = 0;
+    std::uint64_t operation_count = 0;
+    std::uint64_t operation_text_bytes = 0;
+    std::uint64_t artifact_count = 0;
+    std::uint64_t artifact_bytes = 0;
+    std::uint64_t artifact_limit_bytes = 0;
+    std::uint64_t free_bytes = 0;
+    bool database_over_limit = false;
+    bool artifacts_over_limit = false;
+};
+
 struct Operation {
     std::uint64_t id = 0;
     std::string session_id;
@@ -321,6 +340,7 @@ public:
     [[nodiscard]] std::expected<ArtifactInfo, std::string>
     put_artifact(std::string_view data,
                  std::string_view media_type = "text/plain");
+    [[nodiscard]] StorageStats storage_stats() const;
     [[nodiscard]] std::expected<std::string, std::string>
     read_artifact(std::string_view id, std::uint64_t offset = 0,
                   std::uint64_t max_bytes = 1048576) const;
@@ -330,6 +350,12 @@ private:
 
     bool ensure_schema();
     bool migrate_legacy();
+    [[nodiscard]] std::uint64_t database_usage_bytes() const;
+    [[nodiscard]] std::uint64_t artifact_usage_bytes() const;
+    [[nodiscard]] std::uint64_t limit_bytes(
+        std::string_view key, std::uint64_t fallback) const;
+    [[nodiscard]] bool artifact_storage_available(
+        std::size_t incoming, std::string &reason) const;
     bool reload_sessions();
     void update_current_summary();
     bool load_current(std::string_view id, std::size_t entry_window = 1000);

@@ -126,6 +126,15 @@ int main() {
         jing::operation_context_json(store, 999999, 5));
     check(!missing.value("ok", true),
           "unknown operation is rejected");
+    const auto status = parse(jing::memory_status_json(store));
+    check(status.value("ok", false) &&
+              status.value("sessions", 0) > 0 &&
+              status["events"].value("count", 0) > 0 &&
+              status["events"].value("text_bytes", 0) > 0 &&
+              status["database"].value("total_bytes", 0) > 0 &&
+              status.contains("degraded") &&
+              status.contains("free_bytes"),
+          "memory status reports hot storage accounting");
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

@@ -625,6 +625,14 @@ nlohmann::json tools_description() {
            {"description",
             "Maximum recent backup records (default 20, max 200)."}}}},
         nlohmann::json::array());
+    nlohmann::json memory_status_tool = function_tool(
+        "memory_status",
+        "Inspect local hot-storage usage: database/event/operation/"
+        "artifact sizes, configured memory limits, free disk space, and "
+        "whether current totals exceed those limits (large artifacts may "
+        "degrade to truncated previews). "
+        "Read-only; no arguments.",
+        nlohmann::json::object(), nlohmann::json::array());
     nlohmann::json backup_search_tool = function_tool(
         "backup_search",
         "Search backup/snapshot records by metadata query with id "
@@ -838,6 +846,7 @@ nlohmann::json tools_description() {
         std::move(recovery_apply_tool),
         std::move(backup_run_tool),
         std::move(memory_search_tool),
+        std::move(memory_status_tool),
         std::move(operation_context_tool),
         std::move(backup_verify_tool),
         std::move(job_poll_tool),
@@ -4291,6 +4300,24 @@ std::string Agent::backup_status(std::string_view arguments) {
     return settings_.backup_status(limit);
 }
 
+std::string Agent::memory_status(std::string_view arguments) {
+    if (!settings_.memory_status) {
+        return "容量状态工具未配置";
+    }
+    try {
+        const auto parsed =
+            arguments.empty() ? nlohmann::json::object()
+                              : nlohmann::json::parse(arguments);
+        if (!parsed.is_object()) {
+            return "memory_status 需要 JSON object 参数";
+        }
+    } catch (const std::exception &error) {
+        return std::string("无效的 memory_status 参数: ") +
+               error.what();
+    }
+    return settings_.memory_status();
+}
+
 std::string Agent::backup_search(std::string_view arguments) {
     if (!settings_.backup_search) {
         return "备份搜索未配置";
@@ -4751,6 +4778,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "backup_status") {
         return backup_status(arguments);
+    }
+    if (name == "memory_status") {
+        return memory_status(arguments);
     }
     if (name == "backup_search") {
         return backup_search(arguments);

@@ -586,6 +586,43 @@ int main() {
     }
 
     {
+        const std::filesystem::path quota_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-quota-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(quota_root, error);
+        auto opened =
+            jing::SessionStore::open(quota_root.string());
+        check(opened.has_value(), "open quota store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(), "create quota session");
+            check(store.set_app_setting(
+                      "memory_blob_limit_bytes", "100"),
+                  "set tiny artifact quota");
+            const std::string large =
+                "prefix-quota " + std::string(40000, 'q') +
+                " tail-quota-token";
+            check(store.append(jing::Entry::Channel::system,
+                               jing::Entry::Kind::tool,
+                               "quota output", large),
+                  "append large entry under quota degradation");
+            check(!store.entries().empty() &&
+                      store.entries().back().artifact_id.empty() &&
+                      store.entries().back().text.find(
+                          "存储降级") != std::string::npos,
+                  "over-quota large entry falls back to a preview");
+            check(store.search("tail-quota-token").empty(),
+                  "degraded preview does not index omitted tail");
+            const auto stats = store.storage_stats();
+            check(stats.artifact_count == 0 &&
+                      stats.artifact_limit_bytes == 100,
+                  "memory stats reflect artifact quota");
+        }
+        std::filesystem::remove_all(quota_root, error);
+    }
+
+    {
         const std::filesystem::path window_root =
             std::filesystem::temp_directory_path() /
             ("libliui-jing-window-test-" +

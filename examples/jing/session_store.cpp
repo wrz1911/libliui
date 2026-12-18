@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -28,6 +29,10 @@ namespace {
 std::atomic<std::uint64_t> session_counter{0};
 constexpr std::size_t inline_text_limit = 16u * 1024u;
 constexpr std::size_t artifact_preview_bytes = 2048u;
+constexpr std::uint64_t default_database_limit_bytes =
+    1024ull * 1024ull * 1024ull;
+constexpr std::uint64_t default_artifact_limit_bytes =
+    512ull * 1024ull * 1024ull;
 
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -442,6 +447,39 @@ std::string artifact_preview(std::string_view text,
     std::string preview(text.substr(0, used));
     preview += "\n…[artifact ";
     preview += id;
+    preview += "]";
+    return preview;
+}
+
+std::string artifact_omitted_preview(std::string_view text,
+                                     std::string_view reason) {
+    const std::size_t limit =
+        std::min(text.size(), artifact_preview_bytes);
+    std::size_t used = 0;
+    while (used < limit) {
+        const unsigned char first =
+            static_cast<unsigned char>(text[used]);
+        std::size_t length = 1;
+        if ((first & 0xE0u) == 0xC0u) {
+            length = 2;
+        } else if ((first & 0xF0u) == 0xE0u) {
+            length = 3;
+        } else if ((first & 0xF8u) == 0xF0u) {
+            length = 4;
+        }
+        if (used + length > limit) {
+            break;
+        }
+        used += length;
+    }
+    std::string preview(text.substr(0, used));
+    preview += "\n…[存储降级：完整内容未保存";
+    if (!reason.empty()) {
+        preview += "（";
+        preview += reason.substr(
+            0, std::min<std::size_t>(reason.size(), 120));
+        preview += "）";
+    }
     preview += "]";
     return preview;
 }
@@ -2768,11 +2806,173 @@ bool SessionStore::set_permission_mode(std::string permission_mode) {
     return true;
 }
 
+std::uint64_t SessionStore::limit_bytes(
+    std::string_view key, std::uint64_t fallback) const {
+    const auto value = app_setting(std::string(key));
+    if (!value || value->empty()) {
+        return fallback;
+    }
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long parsed =
+        std::strtoull(value->c_str(), &end, 10);
+    if (errno != 0 || end == value->c_str() || *end != '\0') {
+        return fallback;
+    }
+    return static_cast<std::uint64_t>(parsed);
+}
+
+std::uint64_t SessionStore::database_usage_bytes() const {
+    std::uint64_t total = 0;
+    const std::string base = database_path().string();
+    for (const char *suffix : {"", "-wal", "-shm"}) {
+        std::error_code error;
+        const std::uintmax_t size =
+            std::filesystem::file_size(base + suffix, error);
+        if (!error) {
+            total += static_cast<std::uint64_t>(size);
+        }
+    }
+    return total;
+}
+
+std::uint64_t SessionStore::artifact_usage_bytes() const {
+    if (db_ == nullptr) {
+        return 0;
+    }
+    Statement statement(
+        db_, "SELECT coalesce(sum(size), 0) FROM artifacts");
+    if (!statement || !statement.step_row()) {
+        return 0;
+    }
+    const auto value = sqlite3_column_int64(statement.get(), 0);
+    return value > 0 ? static_cast<std::uint64_t>(value) : 0;
+}
+
+bool SessionStore::artifact_storage_available(
+    std::size_t incoming, std::string &reason) const {
+    const std::uint64_t database_limit = limit_bytes(
+        "memory_db_limit_bytes", default_database_limit_bytes);
+    const std::uint64_t artifact_limit = limit_bytes(
+        "memory_blob_limit_bytes", default_artifact_limit_bytes);
+    const std::uint64_t database_bytes = database_usage_bytes();
+    if (database_limit > 0 && database_bytes >= database_limit) {
+        reason = "热数据库已达到容量限制";
+        return false;
+    }
+    if (artifact_limit > 0) {
+        const std::uint64_t artifacts = artifact_usage_bytes();
+        const std::uint64_t incoming64 =
+            static_cast<std::uint64_t>(incoming);
+        if (artifacts > artifact_limit ||
+            incoming64 > artifact_limit - artifacts) {
+            reason = "artifact/blob 存储已达到容量限制";
+            return false;
+        }
+    }
+    return true;
+}
+
+StorageStats SessionStore::storage_stats() const {
+    StorageStats stats;
+    if (db_ == nullptr) {
+        return stats;
+    }
+    stats.database_limit_bytes = limit_bytes(
+        "memory_db_limit_bytes", default_database_limit_bytes);
+    stats.artifact_limit_bytes = limit_bytes(
+        "memory_blob_limit_bytes", default_artifact_limit_bytes);
+    const std::string base = database_path().string();
+    std::error_code error;
+    const std::uintmax_t database_size =
+        std::filesystem::file_size(base, error);
+    if (!error) {
+        stats.database_bytes =
+            static_cast<std::uint64_t>(database_size);
+    }
+    error.clear();
+    const std::uintmax_t wal_size =
+        std::filesystem::file_size(base + "-wal", error);
+    if (!error) {
+        stats.wal_bytes = static_cast<std::uint64_t>(wal_size);
+    }
+    error.clear();
+    const std::uintmax_t shm_size =
+        std::filesystem::file_size(base + "-shm", error);
+    if (!error) {
+        stats.shm_bytes = static_cast<std::uint64_t>(shm_size);
+    }
+    stats.database_total_bytes = stats.database_bytes +
+                                 stats.wal_bytes + stats.shm_bytes;
+    {
+        Statement statement(db_, "SELECT count(*) FROM sessions");
+        if (statement && statement.step_row()) {
+            stats.session_count = static_cast<std::uint64_t>(
+                sqlite3_column_int64(statement.get(), 0));
+        }
+    }
+    {
+        Statement statement(
+            db_,
+            "SELECT count(*), coalesce(sum(length(text)), 0) "
+            "FROM events");
+        if (statement && statement.step_row()) {
+            stats.event_count = static_cast<std::uint64_t>(
+                sqlite3_column_int64(statement.get(), 0));
+            stats.event_text_bytes = static_cast<std::uint64_t>(
+                sqlite3_column_int64(statement.get(), 1));
+        }
+    }
+    {
+        Statement statement(
+            db_,
+            "SELECT count(*), "
+            "coalesce(sum(length(command) + length(args)), 0) "
+            "FROM operations");
+        if (statement && statement.step_row()) {
+            stats.operation_count = static_cast<std::uint64_t>(
+                sqlite3_column_int64(statement.get(), 0));
+            stats.operation_text_bytes = static_cast<std::uint64_t>(
+                sqlite3_column_int64(statement.get(), 1));
+        }
+    }
+    {
+        Statement statement(
+            db_,
+            "SELECT count(*), coalesce(sum(size), 0) "
+            "FROM artifacts");
+        if (statement && statement.step_row()) {
+            stats.artifact_count = static_cast<std::uint64_t>(
+                sqlite3_column_int64(statement.get(), 0));
+            stats.artifact_bytes = static_cast<std::uint64_t>(
+                sqlite3_column_int64(statement.get(), 1));
+        }
+    }
+    error.clear();
+    const auto space = std::filesystem::space(root_, error);
+    if (!error) {
+        stats.free_bytes =
+            static_cast<std::uint64_t>(space.available);
+    }
+    stats.database_over_limit =
+        stats.database_limit_bytes > 0 &&
+        stats.database_total_bytes >
+            stats.database_limit_bytes;
+    stats.artifacts_over_limit =
+        stats.artifact_limit_bytes > 0 &&
+        stats.artifact_bytes > stats.artifact_limit_bytes;
+    return stats;
+}
+
 std::expected<ArtifactInfo, std::string>
 SessionStore::put_artifact(std::string_view data,
                            std::string_view media_type) {
     if (db_ == nullptr) {
         return std::unexpected("会话数据库未打开");
+    }
+    std::string quota_reason;
+    if (!artifact_storage_available(data.size(), quota_reason)) {
+        return std::unexpected(quota_reason);
     }
     std::string id;
     {
@@ -2929,14 +3129,19 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     if (had_title && kind == Entry::Kind::user && !entry.text.empty()) {
         current_title_ = session_title_from(entry.text);
     }
-    const std::string search_text = entry.text;
+    std::string search_text = entry.text;
     if (entry.text.size() > inline_text_limit) {
         auto artifact = put_artifact(entry.text);
-        if (!artifact) {
-            return false;
+        if (artifact) {
+            entry.artifact_id = artifact->id;
+            entry.text =
+                artifact_preview(entry.text, artifact->id);
+        } else {
+            entry.text =
+                artifact_omitted_preview(entry.text,
+                                          artifact.error());
+            search_text = entry.text;
         }
-        entry.artifact_id = artifact->id;
-        entry.text = artifact_preview(entry.text, artifact->id);
     }
     const std::int64_t updated = now_ms();
     const bool ok = [&]() -> bool {

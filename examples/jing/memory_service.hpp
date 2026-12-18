@@ -21,6 +21,14 @@ memory_search_json(const SessionStore &store, std::string_view query,
                    std::size_t limit = 20);
 
 /*
+ * Read-only hot-storage accounting: database/event/operation/artifact sizes,
+ * configured limits, free disk space and whether new artifact writes are
+ * degraded.
+ */
+[[nodiscard]] std::string
+memory_status_json(const SessionStore &store);
+
+/*
  * Assemble one operation, its nearby session events, linked backups and
  * the systemd journal window around its execution. Journal text is
  * external, untrusted data.

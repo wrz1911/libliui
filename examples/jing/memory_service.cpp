@@ -265,6 +265,35 @@ std::string memory_search_json(const SessionStore &store,
     });
 }
 
+std::string memory_status_json(const SessionStore &store) {
+    const StorageStats stats = store.storage_stats();
+    return dump_json(nlohmann::json{
+        {"ok", true},
+        {"sessions", stats.session_count},
+        {"events",
+         {{"count", stats.event_count},
+          {"text_bytes", stats.event_text_bytes}}},
+        {"operations",
+         {{"count", stats.operation_count},
+          {"text_bytes", stats.operation_text_bytes}}},
+        {"artifacts",
+         {{"count", stats.artifact_count},
+          {"bytes", stats.artifact_bytes},
+          {"limit_bytes", stats.artifact_limit_bytes},
+          {"over_limit", stats.artifacts_over_limit}}},
+        {"database",
+         {{"main_bytes", stats.database_bytes},
+          {"wal_bytes", stats.wal_bytes},
+          {"shm_bytes", stats.shm_bytes},
+          {"total_bytes", stats.database_total_bytes},
+          {"limit_bytes", stats.database_limit_bytes},
+          {"over_limit", stats.database_over_limit}}},
+        {"free_bytes", stats.free_bytes},
+        {"degraded",
+         stats.database_over_limit || stats.artifacts_over_limit},
+    });
+}
+
 std::string operation_context_json(const SessionStore &store,
                                    std::uint64_t operation_id,
                                    std::size_t journal_limit) {

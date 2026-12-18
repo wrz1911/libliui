@@ -131,6 +131,10 @@
     为 auto/checkpoint 的归档，manual/agent/pre_restore 和最新存活 Git
     备份保护整个归档。启动、Agent Git 备份和 UI `backup.git.history`
     任务执行；归档根本身加入写路径 guard。
+    热库容量：Agent `memory_status` 读 `SessionStore::storage_stats`；
+    `memory_db_limit_bytes` 默认 1GiB、`memory_blob_limit_bytes` 默认
+    512MiB。超限时 `put_artifact` 明确拒绝，大事件回退为带“存储降级”
+    标记的 2KiB UTF-8 预览且事件不丢；冷归档/旧数据迁移仍未实现。
     远端 unixd 归因研究见 `docs/JING-REMOTE-ATTRIBUTION-RESEARCH.md`：
     hello 需未来增加 host_id/boot_id，operation 需执行 host 字段，journal
     对跨主机必须 fail-closed；当前只研究未实现。
