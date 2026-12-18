@@ -460,11 +460,14 @@
   校验 operation_search 回调；尚未做独立操作回忆 UI；
 - systemd journal：Agent 工具 `journal_query` 用 libsystemd `sd-journal`
   按需查询外部日志，支持时间/boot/unit/comm/pid/priority/消息过滤和
-  默认 24 小时窗口；不复制进 SQLite；`jing.journal` 通过 systemd-cat
+  默认 24 小时窗口和 2 秒软超时；查询不进 SQLite；`operation_context`
+  的 RPC 路径在 store 锁外查询 journal；`jing.journal` 通过 systemd-cat
   写入并查询唯一消息；
-- AI 备份/恢复工具：`backup_status`/`backup_inspect`/`recovery_preview`/
-  `recovery_apply`/`backup_run` 直接读取和恢复 Git/btrfs 备份、检查状态
-  备份并创建三类备份；恢复前自动 pre-restore，恢复需要 workspace-write；
+- AI 备份/恢复工具：`backup_status`/`backup_search`/`backup_inspect`/
+  `recovery_preview`/`recovery_apply`/`backup_run`/`backup_verify`/
+  `backup_drill` 直接读取、检查、恢复或演练 Git/btrfs/状态备份；
+  `job_poll`/`job_cancel` 管理异步任务，恢复前自动 pre-restore，恢复需要
+  workspace-write；
   没有删除备份/快照的 Agent 工具；状态备份只能离线恢复；`jing.agent`
   和 `jing.backup_agent` 验收；
 - 记忆/日志定位：日志、操作账本、备份、artifact、jobs 和 journal 引用

@@ -194,8 +194,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 
 1. 扩展景的 World 语义与 AT-SPI 覆盖；
 2. 验证 SSH 密码登录路径与更多远程部署场景；
-3. 能力描述、插件、权限审批和运行审计；
-4. 需要时增加 PTY、桌面输入/屏幕捕获等原生能力。
+3. 原生 PTY 的 `libliui_unix` C ABI、插件、桌面前台输入/屏幕捕获等后续能力；
+4. 备份/记忆的长期保留、冷归档、定时验证与 btrfs 操作级 checkpoint 等
+   收尾项（见 [`JING-CONSOLIDATION.md`](JING-CONSOLIDATION.md)）。
 
 ## 5. 系统能力语义
 

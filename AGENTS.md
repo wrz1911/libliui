@@ -175,7 +175,11 @@
     全部，恢复前自动 pre-restore；只读权限拒绝）和 `backup_run`
     （创建 git/btrfs/state 备份），另有 `backup_verify`（Git
     rev-parse/commit/fsck、btrfs 子卷、状态 SQLite quick_check，写回
-    verified_at/verification）。Agent 没有删除备份/快照的工具；状态备份
+    verified_at/verification）、`backup_search`（query/kind/before_id 分页）
+    和 `backup_drill`（临时目录真实恢复演练）。backup_run/recovery_apply/
+    backup_verify/backup_drill 返回 job_id，`job_poll` 查看 progress/status，
+    `job_cancel` 取消排队任务或请求安全阶段停止。Agent 没有删除备份/快照
+    的工具；状态备份
     只能检查、离线恢复；btrfs 创建与 pre-restore 经 pkexec helper。
     `memory_search` 统一搜索 events/operations/backups 并返回
     event:/operation:/backup: 引用；`operation_context` 返回操作、邻近事件、
@@ -221,14 +225,16 @@
     阻断 btrfs subvolume delete、helper delete/prune；operations
     command/args 做常见秘密脱敏（事件日志原始文本仍在）。`jing.retention`
     验证时间桶策略。
-  - 异步任务（2026-12-18）：jobs 表保存 queued/running/succeeded/failed
-    job；`job_service.cpp` 单 worker 执行 backup/recovery/verify，Agent 的
-    backup_run/recovery_apply/backup_verify 返回 job_id，用 job_poll 查询。
-    进程重启把未完成 job 标 failed；`jing.jobs` 验证 Git 备份、恢复、验证
-    异步链路。自动快照另有 `btrfs_auto_min_interval_seconds`（默认 300）
-    最小间隔；自动 Git/btrfs/状态备份在 turn 锚点挂 `turn_backup` 到最后一个
-    operation。注意程序整体停止时当前运行 job 会等待完成，队列中未开始的
-    标 interrupted by shutdown。
+  - 异步任务（2026-12-18；当前模型以 B-438 为准）：jobs 表保存
+    queued/running/succeeded/failed/cancelled job；`job_service.cpp` 默认
+    3 worker + git/btrfs/state 资源锁（recovery 持三类锁），
+    backup_run/recovery_apply/backup_verify/backup_drill 返回 job_id，
+    job_poll 查询 progress/cancel_requested，job_cancel 对 queued 立即取消、
+    running 在安全阶段检查。进程重启只失败 owner 不在线的未完成任务；
+    自动快照另有 `btrfs_auto_min_interval_seconds`（默认 300）最小间隔。
+    自动 Git/btrfs/状态备份在 turn 锚点挂 `turn_backup` 到本轮全部
+    operation（UI 传 turn_start_seq）。程序整体停止时当前运行 job 等待
+    完成，队列中未开始标 interrupted by shutdown。
   - 旧备份与恢复演练（2026-12-18）：`backup_search` 通过
     `SessionStore::search_backups` 做 query/kind/before_id 分页并覆盖旧记录；
     `memory_search` 也改用全量备份搜索。`backup_drill` 是异步 job：

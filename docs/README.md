@@ -41,6 +41,11 @@
 
 ## 应用与域文档
 
+> 景文档的当前口径以 [`JING.md`](JING.md) 与
+> [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 为准；
+> [`DECISIONS.md`](DECISIONS.md) 是历史决策记录，后出的 B 条目会更新前面的
+> 口径；研究、对比和巩固清单保留阶段性背景，不替代当前实现说明。
+
 - [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口、libliui 的真实
   应用段与所需模块；
 - [`JING-MEMORY-SYSTEM-RESEARCH.md`](JING-MEMORY-SYSTEM-RESEARCH.md)：

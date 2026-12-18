@@ -20,8 +20,12 @@ AI 可以检查和恢复 Git/btrfs 备份、检查状态备份并创建三类备
 受保护路径 guard、快照删除审计与 operations 秘密脱敏；异步 job、常驻
 helper、操作级 checkpoint 的 btrfs 后端与冷归档仍待后续阶段。随后又
 落地 jobs 异步 backup/recovery/verify、job_poll、自动快照最小间隔与
-auto turn_backup 关联；常驻 helper、旧备份分页/搜索、恢复演练和冷归档
-仍待后续。
+auto turn_backup 关联；随后补上旧备份分页/搜索、恢复演练、jobs 默认
+3 worker 与进度/取消、job_cancel、journal 软超时和显式 turn_start_seq。
+当前仍需后续的是常驻 helper、真实 root 删除验证、btrfs 操作级 checkpoint、
+冷归档/长期保留与语义召回；隐私/沙箱/全面脱敏不是设计目标（见
+`JING.md` §6.1）。本文第 4 节中的部分性能建议是研究阶段的建议，现状以
+`JING.md`/`IMPLEMENTATION-STATUS.md` 为准。
 
 ## 0. 结论摘要
 
@@ -371,7 +375,7 @@ system prompt 里的 Git 路径是启动时快照；设置运行期修改后，A
 | 操作检索 | `instr(lower(...))` 全表扫描，6 个字段 | `operations_fts`（trigram）+ 外部内容/触发器；只索引可搜索字段 | 百万级操作下检索仍为索引查询；限制返回摘要 |
 | 会话/操作正文重复 | `events_fts` 与正文同时增长 | 评估 external-content FTS；FTS `optimize` 按阈值执行；定期重建/冷归档 | 控制索引相对正文倍率 |
 | Git 自动备份 | 每次 `git init --bare`、`add -A`、每轮 | 初始化一次；配置/使用 `core.untrackedCache`（大工作树可选 fsmonitor）；后台 `git maintenance`；同一仓库单写队列 | 空闲/未变更备份只做轻量检测；对象库定期整理 |
-| 备份触发 | 线程忙直接跳过；无统一队列 | 单 worker + coalesce/fifo，记录 skipped/queued；长任务 job 化 | 不丢应记录的备份，不阻塞模型 |
+| 备份触发 | UI 自动备份忙时跳过；Agent 备份经 jobs 队列 | 默认 3 worker + 资源锁、progress/cancel、job_cancel；自动备份仍需 AI/用户触发 | 不丢应记录的备份，不阻塞模型 |
 | btrfs 快照 | 每次经 pkexec；按 turn 无上限 | 时间桶保留；常驻最小权限 helper/服务或受控免交互创建；删除仍走授权 | 自动快照可运行且磁盘可控 |
 | 状态备份 | 全量复制 blobs/tools | reflink/hardlink/内容寻址增量；仅复制变更或链接未变文件；保留策略 | 备份大小不再随次数线性膨胀 |
 | journal | 默认 24h；按需读 | 保持外部存储；`operation_context` 自动组装条件 | 不引入日志副本，查询可预测 |

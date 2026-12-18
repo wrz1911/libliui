@@ -22,7 +22,8 @@
 - 外部 Git 备份、btrfs helper、状态选择性备份、恢复/离线包；
 - systemd journal 按需查询；
 - `memory_search` / `operation_context` / `backup_*` Agent 工具；
-- 异步 jobs、`job_poll`、`backup_drill`；
+- 异步 jobs（默认 3 worker、阶段 progress、queued/安全阶段取消）、
+  `job_poll`、`job_cancel`、`backup_drill`；
 - 备份保留/容量边界的初步实现；
 - AI 无删除工具、状态备份离线恢复边界。
 
@@ -117,7 +118,7 @@
    - `jing.memory` 验证预计算 journal 的上下文入口。
    - journal 查询增加 2 秒软上限；超时返回部分结果并带 `timed_out`。
 
-7. **自动备份只关联 turn 的最后一个 operation**
+7. **自动备份曾只关联 turn 的最后一个 operation**
    - 现在按“锚点前最后一条 user 事件”截取本轮，并链接本轮全部
      operation；没有 user 事件时仍退回最后一个 operation。
    - UI 已在回合开始时记录用户消息 event seq，并通过
