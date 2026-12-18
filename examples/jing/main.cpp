@@ -205,6 +205,12 @@ enum class ScrollDragTarget {
     system,
 };
 
+enum class ContentPanTarget {
+    none,
+    conversation,
+    system,
+};
+
 enum class TextContextMenuTarget {
     none,
     conversation,
@@ -1281,7 +1287,8 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        std::string_view empty_text, float &scroll,
                        bool &scroll_to_bottom,
                        std::string_view session_id,
-                       const TextSelection *selection = nullptr) {
+                       const TextSelection *selection = nullptr,
+                       float *scroll_target = nullptr) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
     cache.update(canvas, entries, channel,
@@ -1303,9 +1310,16 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
     cache.last_content_height = height;
     if (scroll_to_bottom) {
         scroll = max_scroll;
+        if (scroll_target != nullptr) {
+            *scroll_target = max_scroll;
+        }
         scroll_to_bottom = false;
     }
     scroll = std::clamp(scroll, 0.0f, max_scroll);
+    if (scroll_target != nullptr) {
+        *scroll_target =
+            std::clamp(*scroll_target, 0.0f, max_scroll);
+    }
     libliui::ui::ScrollAreaDesc area;
     area.content_width = content_width;
     area.content_height = height;
@@ -1920,6 +1934,182 @@ public:
                                  (viewport.y + viewport.height + 8.0f))};
     }
 
+    float conversation_max_scroll() const {
+        return std::max(
+            0.0f, conversation_view_cache_.last_content_height -
+                      conversation_viewport_rect().height);
+    }
+
+    float system_max_scroll() const {
+        return std::max(
+            0.0f, system_view_cache_.last_content_height -
+                      system_rect().height);
+    }
+
+    float sidebar_max_scroll() const {
+        if (!session_store) {
+            return 0.0f;
+        }
+        const auto items =
+            sidebar_session_items(session_store->sessions());
+        float content = 0.0f;
+        for (const SidebarSessionItem &item : items) {
+            content += item.height;
+        }
+        return std::max(
+            0.0f, content - sidebar_session_viewport().height + 8.0f);
+    }
+
+    void settle_scroll_animation() {
+        conversation_scroll_target_ = conversation_scroll_;
+        system_scroll_target_ = system_scroll_;
+        sidebar_scroll_target_ = sidebar_scroll_;
+        scroll_animation_active_.store(false);
+    }
+
+    void start_scroll_animation() {
+        if (scroll_animation_active_.load()) {
+            return;
+        }
+        if (scroll_pump_.joinable()) {
+            scroll_pump_.join();
+        }
+        if (application == nullptr) {
+            return;
+        }
+        scroll_animation_active_.store(true);
+        scroll_animation_last_ = std::chrono::steady_clock::now();
+        scroll_pump_ = std::jthread(
+            [this](std::stop_token stop) {
+                while (!stop.stop_requested() &&
+                       !shutting_down_.load()) {
+                    if (!scroll_animation_active_.load()) {
+                        break;
+                    }
+                    (void)application->post(&App::scroll_tick_task,
+                                            this);
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(16));
+                }
+            });
+    }
+
+    static void LIBLIUI_CALL scroll_tick_task(void *userdata) {
+        auto *app = static_cast<App *>(userdata);
+        if (app == nullptr || app->shutting_down_.load()) {
+            return;
+        }
+        app->advance_scroll_animation();
+        app->request_frame();
+    }
+
+    void advance_scroll_animation() {
+        if (!scroll_animation_active_.load()) {
+            return;
+        }
+        conversation_scroll_target_ =
+            std::clamp(conversation_scroll_target_, 0.0f,
+                       conversation_max_scroll());
+        system_scroll_target_ =
+            std::clamp(system_scroll_target_, 0.0f,
+                       system_max_scroll());
+        sidebar_scroll_target_ =
+            std::clamp(sidebar_scroll_target_, 0.0f,
+                       sidebar_max_scroll());
+        conversation_scroll_ =
+            std::clamp(conversation_scroll_, 0.0f,
+                       conversation_max_scroll());
+        system_scroll_ =
+            std::clamp(system_scroll_, 0.0f, system_max_scroll());
+        sidebar_scroll_ =
+            std::clamp(sidebar_scroll_, 0.0f, sidebar_max_scroll());
+        const auto now = std::chrono::steady_clock::now();
+        const float dt = std::clamp(
+            std::chrono::duration<float>(now - scroll_animation_last_)
+                .count(),
+            0.001f, 0.05f);
+        scroll_animation_last_ = now;
+        const float factor = 1.0f - std::exp(-dt * 18.0f);
+        const auto approach = [&](float &current, float target,
+                                  float epsilon) {
+            if (std::abs(target - current) <= epsilon) {
+                current = target;
+                return;
+            }
+            current += (target - current) * factor;
+        };
+        approach(conversation_scroll_, conversation_scroll_target_,
+                 0.35f);
+        approach(system_scroll_, system_scroll_target_, 0.35f);
+        approach(sidebar_scroll_, sidebar_scroll_target_, 0.35f);
+        const bool settled =
+            std::abs(conversation_scroll_ -
+                     conversation_scroll_target_) <= 0.35f &&
+            std::abs(system_scroll_ - system_scroll_target_) <= 0.35f &&
+            std::abs(sidebar_scroll_ - sidebar_scroll_target_) <= 0.35f;
+        if (settled) {
+            conversation_scroll_ = conversation_scroll_target_;
+            system_scroll_ = system_scroll_target_;
+            sidebar_scroll_ = sidebar_scroll_target_;
+            scroll_animation_active_.store(false);
+        }
+    }
+
+    bool begin_content_pan(float x, float y) {
+        if (contains(conversation_viewport_rect(), x, y) &&
+            conversation_max_scroll() > 0.0f) {
+            content_pan_target_ = ContentPanTarget::conversation;
+            content_pan_last_y_ = y;
+            if (window != nullptr) {
+                (void)window->set_cursor(
+                    libliui::core::Cursor::grabbing);
+            }
+            return true;
+        }
+        if (contains(system_rect(), x, y) &&
+            system_max_scroll() > 0.0f) {
+            content_pan_target_ = ContentPanTarget::system;
+            content_pan_last_y_ = y;
+            if (window != nullptr) {
+                (void)window->set_cursor(
+                    libliui::core::Cursor::grabbing);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    void update_content_pan(float y) {
+        if (content_pan_target_ == ContentPanTarget::none) {
+            return;
+        }
+        const float delta = content_pan_last_y_ - y;
+        content_pan_last_y_ = y;
+        if (content_pan_target_ == ContentPanTarget::conversation) {
+            conversation_scroll_ = std::clamp(
+                conversation_scroll_ + delta, 0.0f,
+                conversation_max_scroll());
+            conversation_scroll_target_ = conversation_scroll_;
+            conversation_scroll_to_bottom_ = false;
+        } else if (content_pan_target_ ==
+                   ContentPanTarget::system) {
+            system_scroll_ = std::clamp(
+                system_scroll_ + delta, 0.0f,
+                system_max_scroll());
+            system_scroll_target_ = system_scroll_;
+            system_scroll_to_bottom_ = false;
+        }
+        request_frame();
+    }
+
+    void end_content_pan() {
+        content_pan_target_ = ContentPanTarget::none;
+        if (window != nullptr) {
+            (void)window->set_cursor(
+                libliui::core::Cursor::arrow);
+        }
+    }
+
     bool begin_scroll_drag(float x, float y) {
         const auto attempt = [&](Rect viewport, float content_height,
                                  float &scroll, bool &scroll_to_bottom,
@@ -1951,6 +2141,11 @@ public:
                 }
             }
             scroll_drag_target_ = target;
+            if (target == ScrollDragTarget::conversation) {
+                conversation_scroll_target_ = conversation_scroll_;
+            } else if (target == ScrollDragTarget::system) {
+                system_scroll_target_ = system_scroll_;
+            }
             scroll_to_bottom = false;
             request_frame();
             return true;
@@ -2000,6 +2195,12 @@ public:
             y - scroll_drag_grab_ - metrics.track.y, 0.0f,
             metrics.travel);
         *scroll = top / metrics.travel * metrics.max_scroll;
+        if (scroll_drag_target_ == ScrollDragTarget::conversation) {
+            conversation_scroll_target_ = conversation_scroll_;
+        } else if (scroll_drag_target_ ==
+                   ScrollDragTarget::system) {
+            system_scroll_target_ = system_scroll_;
+        }
         *scroll_to_bottom = false;
         request_frame();
     }
@@ -2033,6 +2234,7 @@ public:
             input_clear_state();
             conversation_scroll_ = 0.0f;
             system_scroll_ = 0.0f;
+            settle_scroll_animation();
             context_usage_valid_ = false;
             context_tokens_ = 0;
             context_window_tokens_ = 0;
@@ -2063,6 +2265,7 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        settle_scroll_animation();
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
@@ -2102,6 +2305,7 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        settle_scroll_animation();
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
@@ -2221,6 +2425,7 @@ public:
             conversation_scroll_ = 0.0f;
             system_scroll_ = 0.0f;
             sidebar_scroll_ = 0.0f;
+            settle_scroll_animation();
             context_usage_valid_ = false;
             context_tokens_ = 0;
             context_window_tokens_ = 0;
@@ -2261,6 +2466,7 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        settle_scroll_animation();
         context_usage_valid_ = false;
         context_tokens_ = 0;
         context_window_tokens_ = 0;
@@ -2282,6 +2488,7 @@ public:
         clear_published_messages();
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
+        settle_scroll_animation();
         conversation_scroll_to_bottom_ = false;
         system_scroll_to_bottom_ = false;
         status = "已加载更早消息";
@@ -2585,6 +2792,11 @@ public:
         if (agency_pump_.joinable()) {
             agency_pump_.request_stop();
             agency_pump_.join();
+        }
+        scroll_animation_active_.store(false);
+        if (scroll_pump_.joinable()) {
+            scroll_pump_.request_stop();
+            scroll_pump_.join();
         }
         if (agent) {
             agent->cancel();
@@ -3633,6 +3845,26 @@ public:
             request_frame();
             return;
         }
+        if (event.type == PointerEventType::press &&
+            event.button == PointerButton::middle) {
+            if (begin_content_pan(event.x, event.y)) {
+                return;
+            }
+            return;
+        }
+        if (content_pan_target_ != ContentPanTarget::none) {
+            if (event.type == PointerEventType::move) {
+                update_content_pan(event.y);
+                return;
+            }
+            if (event.type == PointerEventType::release ||
+                event.type == PointerEventType::leave ||
+                event.cancelled) {
+                end_content_pan();
+                request_frame();
+                return;
+            }
+        }
         if (scroll_drag_target_ != ScrollDragTarget::none) {
             if (event.type == PointerEventType::move) {
                 update_scroll_drag(event.y);
@@ -3662,15 +3894,32 @@ public:
         }
         if (event.type == PointerEventType::scroll) {
             if (contains(sidebar_rect(), event.x, event.y)) {
-                sidebar_scroll_ += event.scroll_y * 36.0f;
-                sidebar_scroll_ = std::max(0.0f, sidebar_scroll_);
+                const float previous = sidebar_scroll_target_;
+                sidebar_scroll_target_ = std::clamp(
+                    sidebar_scroll_target_ + event.scroll_y, 0.0f,
+                    sidebar_max_scroll());
+                if (sidebar_scroll_target_ != previous) {
+                    start_scroll_animation();
+                }
             } else if (contains(conversation_viewport_rect(), event.x,
                                 event.y)) {
-                conversation_scroll_ += event.scroll_y * 48.0f;
+                const float previous = conversation_scroll_target_;
+                conversation_scroll_target_ = std::clamp(
+                    conversation_scroll_target_ + event.scroll_y, 0.0f,
+                    conversation_max_scroll());
                 conversation_scroll_to_bottom_ = false;
+                if (conversation_scroll_target_ != previous) {
+                    start_scroll_animation();
+                }
             } else if (contains(right_rect(), event.x, event.y)) {
-                system_scroll_ += event.scroll_y * 48.0f;
+                const float previous = system_scroll_target_;
+                system_scroll_target_ = std::clamp(
+                    system_scroll_target_ + event.scroll_y, 0.0f,
+                    system_max_scroll());
                 system_scroll_to_bottom_ = false;
+                if (system_scroll_target_ != previous) {
+                    start_scroll_animation();
+                }
             } else if (contains(input_field_rect(), event.x,
                                 event.y)) {
                 if (event.scroll_y > 0.0f) {
@@ -4146,6 +4395,9 @@ public:
             std::max(0.0f, session_content - session_view.height + 8.0f);
         sidebar_scroll_ =
             std::clamp(sidebar_scroll_, 0.0f, max_sidebar_scroll);
+        sidebar_scroll_target_ =
+            std::clamp(sidebar_scroll_target_, 0.0f,
+                       max_sidebar_scroll);
         (void)canvas.base().push_clip(session_view);
         float item_y = session_view.y - sidebar_scroll_;
         for (const SidebarSessionItem &item : session_items) {
@@ -4261,7 +4513,8 @@ public:
                           "说出你的愿望，景会在这里推理并回答。",
                           conversation_scroll_,
                           conversation_scroll_to_bottom_,
-                          current_session, &text_selection_);
+                          current_session, &text_selection_,
+                          &conversation_scroll_target_);
         draw_live_process_panel(canvas);
 
         const Rect panel = input_panel_rect();
@@ -4378,7 +4631,8 @@ public:
                           system_rect(),
                           "系统调用、shell 命令和输入输出会显示在这里。",
                           system_scroll_, system_scroll_to_bottom_,
-                          current_session, &text_selection_);
+                          current_session, &text_selection_,
+                          &system_scroll_target_);
 
         if (approval_command_) {
             (void)canvas.base().fill_rect(
@@ -5350,6 +5604,14 @@ private:
     float conversation_scroll_ = 0.0f;
     float system_scroll_ = 0.0f;
     float sidebar_scroll_ = 0.0f;
+    float conversation_scroll_target_ = 0.0f;
+    float system_scroll_target_ = 0.0f;
+    float sidebar_scroll_target_ = 0.0f;
+    ContentPanTarget content_pan_target_ = ContentPanTarget::none;
+    float content_pan_last_y_ = 0.0f;
+    std::atomic<bool> scroll_animation_active_{false};
+    std::chrono::steady_clock::time_point scroll_animation_last_{};
+    std::jthread scroll_pump_;
     EntryViewCache conversation_view_cache_;
     EntryViewCache system_view_cache_;
     bool conversation_scroll_to_bottom_ = false;

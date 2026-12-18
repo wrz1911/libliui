@@ -97,6 +97,9 @@
   - 会话区和系统区正文支持鼠标拖选与高亮，右键“复制”复制选区片段；无选区
     时禁用。命中用 `DocumentHitTester`（独立 Canvas + Document position API），
     选区端点保存在 entry/block/byte 坐标；两区复用缓存与剪贴板路径。
+  - 景的滚轮值本身是像素距离（滚轮一格 48px），不要再乘 48；会话/系统/侧栏
+    用目标值 + 16ms 滚动泵平滑逼近。中键按住在会话或控制流背景拖动可平移内容，
+    使用抓取光标；滚动条拖动也同步目标值。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮
