@@ -1718,3 +1718,23 @@ ctest --test-dir build-file-picker -R \
   的编译与分发路径也在测试中覆盖；焦点、Tab 遍历和浮层仍由应用持有；
 - ABI 符号/头快照与 `core.abi_inventory` 同步更新（新增公共 C 头后为 119 个
   公共 C 头）。
+
+## 59. DocumentFlow 滚动锚定与景局部重排（B2，2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4
+ctest --test-dir build -R \
+  '^(ui\.document_flow|ui\.abi_symbols|ui\.abi_headers|core\.abi_inventory)$' \
+  --output-on-failure
+```
+
+- `ui.document_flow` 的锚定用例以 100 条目、宽度 100→200 的内容构造深视口
+  805px，验证 `update_anchored` 后可见测量只覆盖锚点及下方条目，锚点上方
+  条目保持陈旧；`position_at` 同样不触发上方测量；
+- 后台先测一条锚点上方条目后，`scroll` 按高度差从 805 调到 815；完成全部
+  后台补测后为 1455，锚点条目的视口偏移保持不变；`clear_scroll_anchor`
+  后背景补测不再自动调整滚动；
+- 景的 `EntryViewCache` 在宽度变化时启用锚定更新并同步 `DocumentFlow` 的
+  scroll；显式滚动会清除锚点；`jing.ui_smoke` 与 `jing.agency` 回归通过；
+- 新增 C ABI 追加函数同步进入 UI 符号/头快照；公共头数量不变（119）。

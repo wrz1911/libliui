@@ -316,7 +316,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 仍缺：
 
-- 应用级 re-layout/重新栅格化策略仍由上层实现。
+- 应用级重新栅格化策略仍由上层实现；滚动锚定/深度视口局部重排已由
+  `DocumentFlow` 提供并接入景（B-466）。
 
 ## 7. HiDPI / 分数缩放
 

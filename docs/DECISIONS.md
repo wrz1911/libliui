@@ -531,6 +531,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-463 | A6 文件选择器：用户选择自绘方案；新增可选 `libliui_ui_file_picker` 模块（C ABI 与 C++ `ui::FilePicker`），应用在窗口内绘制并转发 pointer/key/text-input；支持打开多选、保存、选择目录、路径/过滤/保存文件名输入、懒加载目录树、目录导航与键盘/IME 文本编辑；同步扫描目录；不使用 XDG portal，不处理 flatpak Document portal 授权；删除不存在的 `libliui_portal`/`LIBLIUI_BUILD_PORTAL` 文档声明 | 用户明确选择公共 UI 自绘文件选择器；保持可选模块和公共 UI 边界，不依赖 portal/GTK 或外部 kdialog/zenity 进程；文档必须与真实目标一致，B-448 |
 | B-464 | B3 方向确认：应用/UI 持有焦点、文本、选区与 Canvas 状态并作为唯一写入者同步进 World；World 只保存共享语义快照、节点/命令/事件/时间/授权并路由 action/command/input；Agency Host 保持组合根，不拥有事件循环、handler 安装或状态路由；公共 UI 增加通用事件分发，但全局焦点、键盘遍历和浮层焦点语义仍由应用/World 持有；无障碍保持公共节点/动作快照与可选 World 投影边界；v0.1 ABI 冻结推迟到完整兼容性审计之后 | 用户于 2026-12-18 在 B3 评审中选择“应用/UI 持有状态，World 只做共享语义与路由”“公开事件分发但焦点由应用持有”，并要求先做完整兼容性审计再冻结；不把内部即时模式 UI 的焦点/浮层状态机直接暴露为冻结 ABI，B-448、A4、A7、A6 |
 | B-465 | B3 收尾：实现公共 UI 通用事件分发 `libliui_ui_event_*`、有序目标分发、TextEdit/FilePicker 事件适配器；首轮兼容性审计与事件分发增量审计通过，v0.1 ABI 于 2026-12-18 冻结（0.1.0 / SOVERSION 0）；后续只允许兼容追加 | 用户确认先实现事件分发首版并增量重跑 ABI/测试审计后再冻结；事件分发不拥有焦点，特殊键位映射/焦点遍历/浮层仍由应用或 World 持有；B-464、ABI-COMPATIBILITY-AUDIT.md |
+| B-466 | B2 应用级滚动锚定/深度视口局部重排：`DocumentFlow` 追加 `update_anchored`/`clear_scroll_anchor`；锚点激活时 `ensure_visible`/`position_at` 从锚点局部测量，后台重测上方条目按高度差调整 scroll；景宽变化使用锚定更新并同步 scroll，显式滚动/底部跳转清除锚点 | 用户选择先推进 B2 应用级重排并允许冻结后的兼容追加；解决深视口宽度变化仍从条目 0 同步测量的性能问题；不改变已有 ABI，只追加两个函数；B-447、B-465 |
 
 ## 3. 继承自 Lyren
 

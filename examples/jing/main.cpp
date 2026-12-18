@@ -1640,16 +1640,42 @@ struct EntryViewCache {
     }
 
     void ensure_visible(const libliui::ui::Canvas &canvas,
-                        const std::vector<Entry> &entries,
-                        float scroll, float viewport_height) {
+                        const std::vector<Entry> &entries) {
         (void)canvas;
         if (!flow || indices.empty()) {
             return;
         }
         source = &entries;
-        (void)flow->set_viewport_height(viewport_height);
-        (void)flow->set_scroll(scroll);
         (void)flow->ensure_visible();
+    }
+
+    void sync_view(float scroll, float viewport_height) {
+        if (!flow) {
+            return;
+        }
+        const auto metrics = flow->metrics();
+        if (!metrics) {
+            return;
+        }
+        if (metrics->scroll != scroll) {
+            (void)flow->clear_scroll_anchor();
+            (void)flow->set_scroll(scroll);
+        }
+        (void)flow->set_viewport_height(viewport_height);
+    }
+
+    void clear_scroll_anchor() {
+        if (flow) {
+            (void)flow->clear_scroll_anchor();
+        }
+    }
+
+    [[nodiscard]] float flow_scroll(float fallback) const {
+        if (!flow) {
+            return fallback;
+        }
+        const auto metrics = flow->metrics();
+        return metrics ? metrics->scroll : fallback;
     }
 
     void ensure_all(const libliui::ui::Canvas &canvas,
@@ -1690,11 +1716,20 @@ struct EntryViewCache {
                 libliui::ui::DocumentHitTester *document_tester,
                 bool all_channels = false,
                 bool show_channel_prefix = false) {
-        if (session_id != new_session_id ||
+        const bool reset =
+            session_id != new_session_id ||
             include_all_channels != all_channels ||
             show_channel != show_channel_prefix ||
             entry_channel != channel ||
-            entries.size() < processed) {
+            entries.size() < processed;
+        bool width_changed = false;
+        if (!reset && flow && !indices.empty()) {
+            const auto metrics = flow->metrics();
+            width_changed =
+                metrics && metrics->width > 0.0f &&
+                metrics->width != new_width;
+        }
+        if (reset) {
             session_id = std::string(new_session_id);
             width = new_width;
             include_all_channels = all_channels;
@@ -1716,8 +1751,13 @@ struct EntryViewCache {
             indices.push_back(index);
         }
         if (flow) {
-            (void)flow->update(
-                static_cast<std::uint32_t>(indices.size()), width);
+            if (width_changed) {
+                (void)flow->update_anchored(
+                    static_cast<std::uint32_t>(indices.size()), width);
+            } else {
+                (void)flow->update(
+                    static_cast<std::uint32_t>(indices.size()), width);
+            }
         }
         processed = entries.size();
     }
@@ -1778,8 +1818,7 @@ struct EntryViewCache {
             return false;
         }
         source = &entries;
-        (void)flow->set_viewport_height(viewport_height);
-        (void)flow->set_scroll(scroll);
+        sync_view(scroll, viewport_height);
         const auto position = flow->position_at(x, y);
         if (!position || !position->hit ||
             position->entry >= indices.size()) {
@@ -2088,15 +2127,28 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        bool show_channel_prefix = false) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
+    const float previous_scroll = scroll;
+    cache.sync_view(scroll, viewport.height);
     cache.update(entries, channel, content_width, session_id, tester,
                  include_all_channels, show_channel_prefix);
     if (scroll_to_bottom) {
+        cache.clear_scroll_anchor();
         cache.ensure_all(canvas, entries);
     } else {
-        cache.ensure_visible(canvas, entries, scroll, viewport.height);
+        cache.ensure_visible(canvas, entries);
     }
     (void)cache.advance_background(
         canvas, entries, layout_background_budget);
+    if (!scroll_to_bottom) {
+        const float adjusted_scroll = cache.flow_scroll(scroll);
+        if (adjusted_scroll != scroll) {
+            scroll = adjusted_scroll;
+            if (scroll_target != nullptr &&
+                *scroll_target == previous_scroll) {
+                *scroll_target = scroll;
+            }
+        }
+    }
     DocumentBuilder builder;
     builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
     std::vector<libliui::ui::DocumentBlock> empty_blocks;

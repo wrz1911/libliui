@@ -280,7 +280,9 @@
   `ui::DocumentFlow`，调用方通过回调提供条目高度和位置；管理宽度重排、
   可见/后台测量、viewport/scroll、pointer hit 和跨条目 selection/drag；
   不拥有文档、不绘制；景的 `EntryViewCache` 已改为该对象的适配器，应用层
-  滚动动画和跨通道选区语义仍由景持有；
+  滚动动画和跨通道选区语义仍由景持有；新增 `update_anchored`/
+  `clear_scroll_anchor`，景的宽度变化会保持视口顶部条目锚点并从锚点局部
+  测量可见区，后台测量上方条目按高度差调整滚动；
 - 可选公开 UI 自绘文件选择器：`libliui_ui_file_picker_*` 与 C++26
   `ui::FilePicker`，支持打开多选/保存/选择目录、路径/过滤/文件名输入、
   懒加载目录树、键盘/IME 文本输入和 pointer/key/text-input 事件；同步扫描
@@ -295,6 +297,9 @@
   v0.1 ABI 已于 2026-12-18 冻结；见
   [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) 与
   [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)；
+- B2 状态：用户选择的应用级滚动锚定/深度视口局部重排已实现（B-466）；
+  HDR/宽色域 GPU 色彩空间、非 sRGB 纹理、HDR 亮度/像素验证和应用级重新
+  栅格化策略仍开放；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

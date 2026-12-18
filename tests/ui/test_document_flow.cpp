@@ -251,5 +251,124 @@ int main() {
               "measurement error leaves flow unchanged");
     }
 
+    {
+        constexpr std::uint32_t entry_count = 100;
+        auto make_anchor_flow = [entry_count](
+                                    DocumentFlow &anchored,
+                                    std::vector<std::uint32_t> &calls)
+            -> bool {
+            calls.assign(entry_count, 0);
+            const auto callbacks = anchored.set_callbacks(
+                [&calls](std::uint32_t entry, float width)
+                    -> std::expected<float,
+                                     libliui::ui::Error> {
+                    ++calls[entry];
+                    if (entry < 50) {
+                        return width < 150.0f ? 10.0f : 20.0f;
+                    }
+                    return width < 150.0f ? 20.0f : 30.0f;
+                },
+                [](std::uint32_t entry, float, float,
+                   float y) -> std::expected<DocumentFlowHit,
+                                             libliui::ui::Error> {
+                    DocumentFlowHit hit;
+                    hit.hit = y >= 0.0f;
+                    hit.block = entry;
+                    hit.byte_offset =
+                        static_cast<std::uint32_t>(y / 5.0f);
+                    return hit;
+                });
+            return callbacks.has_value();
+        };
+
+        auto anchored_created = DocumentFlow::create();
+        check(anchored_created.has_value(),
+              "create anchored flow");
+        if (anchored_created) {
+            DocumentFlow &anchored = *anchored_created;
+            std::vector<std::uint32_t> calls;
+            check(make_anchor_flow(anchored, calls),
+                  "anchored callbacks");
+            expect_ok(anchored.update(entry_count, 100.0f),
+                      "anchor initial update");
+            expect_ok(anchored.set_viewport_height(100.0f),
+                      "anchor viewport");
+            expect_ok(anchored.set_scroll(805.0f),
+                      "anchor initial scroll");
+            expect_ok(anchored.update_anchored(entry_count, 200.0f),
+                      "anchored width update");
+            expect_ok(anchored.ensure_visible(),
+                      "anchored ensure visible");
+            auto anchored_metrics = anchored.metrics();
+            check(anchored_metrics &&
+                      anchored_metrics->scroll == 805.0f &&
+                      anchored_metrics->stale_count == 96 &&
+                      anchored_metrics->total_height == 1540.0f,
+                  "anchored visible prefix is local");
+            bool above_unmeasured = true;
+            for (std::uint32_t entry = 0; entry < 65; ++entry) {
+                above_unmeasured =
+                    above_unmeasured && calls[entry] == 1;
+            }
+            check(above_unmeasured, "entries above anchor untouched");
+            for (std::uint32_t entry = 65; entry <= 68; ++entry) {
+                check(calls[entry] == 2,
+                      "anchor and visible followers measured");
+            }
+
+            auto position = anchored.position_at(5.0f, 5.0f);
+            check(position && position->hit &&
+                      position->entry == 65,
+                  "anchored hit test uses local visible region");
+            check(calls[0] == 1, "hit test did not measure above anchor");
+
+            auto pending = anchored.advance_background(0);
+            check(pending && *pending && calls[0] == 2,
+                  "background measures one entry");
+            anchored_metrics = anchored.metrics();
+            check(anchored_metrics &&
+                      anchored_metrics->scroll == 815.0f,
+                  "background entry above anchor preserves viewport offset");
+
+            pending = anchored.advance_background(1000);
+            anchored_metrics = anchored.metrics();
+            check(pending && !*pending && anchored_metrics &&
+                      anchored_metrics->scroll == 1455.0f &&
+                      anchored_metrics->total_height == 2500.0f,
+                  "anchored background preserves offset");
+            const auto anchor_entry = anchored.entry_metrics(65);
+            check(anchor_entry && anchor_entry->offset == 1450.0f &&
+                      anchor_entry->fresh,
+                  "anchor entry offset after full measurement");
+        }
+
+        auto cleared_created = DocumentFlow::create();
+        check(cleared_created.has_value(),
+              "create cleared-anchor flow");
+        if (cleared_created) {
+            DocumentFlow &cleared = *cleared_created;
+            std::vector<std::uint32_t> calls;
+            check(make_anchor_flow(cleared, calls),
+                  "cleared callbacks");
+            expect_ok(cleared.update(entry_count, 100.0f),
+                      "cleared initial update");
+            expect_ok(cleared.set_viewport_height(100.0f),
+                      "cleared viewport");
+            expect_ok(cleared.set_scroll(805.0f),
+                      "cleared initial scroll");
+            expect_ok(cleared.update_anchored(entry_count, 200.0f),
+                      "cleared anchored update");
+            expect_ok(cleared.ensure_visible(),
+                      "cleared ensure visible");
+            expect_ok(cleared.clear_scroll_anchor(),
+                      "clear scroll anchor");
+            expect_ok(cleared.advance_background(1000),
+                      "cleared background");
+            const auto cleared_metrics = cleared.metrics();
+            check(cleared_metrics && cleared_metrics->scroll == 805.0f,
+                  "cleared anchor does not auto-adjust scroll");
+        }
+    }
+
     return failures == 0 ? 0 : 1;
 }

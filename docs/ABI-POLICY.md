@@ -1034,3 +1034,21 @@ libliui_core_canvas_draw_icon
   同步，C++26 `event.hpp`、`TextEdit::event_target()` 和
   `FilePicker::event_target()` 只做源码级封装；
 - 本接口加入后执行增量兼容性审计；v0.1 冻结包含此接口。
+
+## 32. DocumentFlow 滚动锚定与局部重排（0.1.0 冻结后兼容追加）
+
+- `libliui_ui_document_flow_update_anchored` 在更新前捕获视口顶部条目及其
+  偏移，并按普通 `update` 语义更新条目/宽度；`clear_scroll_anchor` 清除
+  显式锚点；
+- 锚点激活时，`ensure_visible` 与 `position_at` 从锚点条目开始本地测量，
+  不再从条目 0 重测整个前缀；之后后台测量锚点上方条目时按高度差调整
+  `scroll`，保持锚点条目的视口偏移；
+- `set_scroll`、`scroll_by`、`scroll_to_bottom`、普通 `update`、回调替换和
+  `clear` 清除锚点；`set_viewport_height`、`invalidate`、`measure_all` 和
+  选择操作保留锚点。模型只按索引保持锚点，调用方不应在锚点前插入/删除条目
+  后再使用同一锚点；
+- 这是 v0.1 冻结后的兼容追加：未修改已有符号或结构体布局，新增函数进入
+  UI 符号/头快照；C++26 `DocumentFlow::update_anchored()` 与
+  `clear_scroll_anchor()` 同步；
+- 景的 `EntryViewCache` 在宽度变化时调用锚定更新并同步 `DocumentFlow` 的
+  scroll；用户滚动和跳到底部仍走显式滚动路径，随后清除锚点。

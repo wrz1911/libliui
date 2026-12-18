@@ -2,14 +2,16 @@
 
 状态：**审计完成（2026-12-18）**；**v0.1 ABI 已冻结**（B-465）。B-464 选择
 先完成完整兼容性审计，再单独确认冻结；公共 UI 通用事件分发随后按用户确认
-实现并完成增量审计。本报告记录冻结前的基线证据、发现和修复。
+实现并完成增量审计。冻结后 B2 追加 DocumentFlow 滚动锚定 API 及景接入，
+见第 9 节。本报告记录基线证据、发现、修复与兼容追加。
 
 ## 1. 范围与基线
 
 - 审计对象：当前 `0.1.0` 的公共 C ABI、公共 C++26 封装、可选模块、共享/
   静态构建、安装前缀和外部消费者；
 - 基线：A6 提交 `5bd7513`、B3 首轮审计提交 `ae470e6`；随后追加公共 UI 通用
-  事件分发 ABI 并执行增量审计。B3 未改变已有公共 C ABI 符号或结构体布局，
+  事件分发 ABI 并执行增量审计，冻结后又追加 B2 的 DocumentFlow 滚动锚定
+  API。B3/B2 均未改变已有公共 C ABI 符号或结构体布局，
   `include/libliui/agency/agency.h` 仅补充输出指针所有权注释；
 - 仓库当前没有历史 release tag，因此这是首个冻结前基线，不是与旧发布的
   二进制差异审计；
@@ -147,3 +149,18 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
   abigail-tools；对应本项目的“头快照 + 共享库符号基线 + 未来跨版本工具”分层；
 - [libabigail](https://sourceware.org/libabigail/) 提供 ELF/DWARF ABI
   对比工具；本项目当前没有历史发布可对比，故留待后续发布批次。
+
+## 9. 冻结后兼容追加：B2 滚动锚定（2026-12-18）
+
+- 新增 `libliui_ui_document_flow_update_anchored` 与
+  `libliui_ui_document_flow_clear_scroll_anchor`；未修改已有符号、结构体布局
+  或头文件集合，公共 C 头仍为 119 个，共享 target 仍为 30 个；
+- `ui.document_flow` 新增深度视口锚定用例：锚点上方条目保持陈旧、
+  `position_at` 不触发上方测量、后台高度变化按差值调整 scroll、显式
+  `clear_scroll_anchor` 后不再自动调整；C++ `DocumentFlow::update_anchored()`/
+  `clear_scroll_anchor()` 同步；
+- 景 `EntryViewCache` 在宽度变化时启用锚定更新，显式滚动和底部跳转清除
+  锚点；`jing.ui_smoke`、`jing.agency` 与全预设回归通过（计数与第 4 节相同）；
+  ASan/UBSan 仍为 `asan` 72/72、`media-asan` 128/128；
+- UI 符号/头快照已追加这两个函数；B2 的 HDR GPU 色彩空间/亮度验证和其余
+  重新栅格化策略仍不在本次追加范围。

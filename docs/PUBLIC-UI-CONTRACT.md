@@ -20,7 +20,8 @@
     选区和 position_at 几何，不绘制、不修改编辑状态（B-460）；
   - `ui::DocumentFlow` 通过调用方回调管理多条目高度/偏移、viewport/scroll、
     pointer hit 和跨条目 selection/drag 状态，不拥有文档文本、不绘制、不处理
-    焦点/键盘/剪贴板（B-461）；
+    焦点/键盘/剪贴板（B-461）；另提供 `update_anchored` 锚定视口顶部条目并
+    在后续可见/后台测量中保持其视口偏移（B-466）；
   - 可选 `libliui_ui_file_picker` 管理文件浏览器状态并在调用方给定的 bounds
     内绘制；应用向它显式转发 pointer/key/text-input，调用方仍拥有窗口、指针
     捕获和焦点路由（B-463）；

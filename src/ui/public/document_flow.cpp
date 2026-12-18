@@ -22,6 +22,9 @@ struct libliui_ui_document_flow {
     std::vector<float> offsets;
     std::vector<std::uint8_t> fresh;
     std::uint32_t stale = 0;
+    bool scroll_anchor_active = false;
+    std::uint32_t scroll_anchor_entry = 0;
+    float scroll_anchor_offset = 0.0f;
     bool selection_active = false;
     bool selection_dragging = false;
     std::uint32_t anchor_entry = 0;
@@ -64,6 +67,12 @@ void clear_selection(libliui_ui_document_flow &flow) noexcept {
     flow.cursor_byte = 0;
 }
 
+void clear_scroll_anchor(libliui_ui_document_flow &flow) noexcept {
+    flow.scroll_anchor_active = false;
+    flow.scroll_anchor_entry = 0;
+    flow.scroll_anchor_offset = 0.0f;
+}
+
 std::uint32_t stale_count(
     const libliui_ui_document_flow &flow) noexcept {
     std::uint32_t stale = 0;
@@ -86,6 +95,31 @@ float max_scroll(const libliui_ui_document_flow &flow) noexcept {
 
 void clamp_scroll(libliui_ui_document_flow &flow) noexcept {
     flow.scroll = std::clamp(flow.scroll, 0.0f, max_scroll(flow));
+}
+
+bool capture_scroll_anchor(libliui_ui_document_flow &flow) noexcept {
+    if (flow.entry_count == 0 || flow.total_height <= 0.0f) {
+        return false;
+    }
+    const float content_y =
+        std::clamp(flow.scroll, 0.0f, max_scroll(flow));
+    std::uint32_t low = 0;
+    std::uint32_t high = flow.entry_count;
+    while (low < high) {
+        const std::uint32_t middle = low + (high - low) / 2;
+        if (flow.offsets[middle] + flow.heights[middle] <= content_y) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low >= flow.entry_count) {
+        return false;
+    }
+    flow.scroll_anchor_active = true;
+    flow.scroll_anchor_entry = low;
+    flow.scroll_anchor_offset = content_y - flow.offsets[low];
+    return true;
 }
 
 bool selection_intersects(const libliui_ui_document_flow &flow,
@@ -130,6 +164,10 @@ libliui_result measure_slot(libliui_ui_document_flow &flow,
              ++next) {
             flow.offsets[next] += delta;
         }
+        if (flow.scroll_anchor_active &&
+            slot < flow.scroll_anchor_entry) {
+            flow.scroll += delta;
+        }
     }
     return LIBLIUI_RESULT_OK;
 }
@@ -144,6 +182,38 @@ libliui_result measure_prefix(libliui_ui_document_flow &flow,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     for (std::uint32_t slot = 0; slot < flow.entry_count; ++slot) {
+        if (flow.fresh[slot] == 0) {
+            const libliui_result result = measure_slot(flow, slot);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+        }
+        if (flow.offsets[slot] + flow.heights[slot] >= target) {
+            break;
+        }
+    }
+    clamp_scroll(flow);
+    return LIBLIUI_RESULT_OK;
+}
+
+libliui_result measure_visible(libliui_ui_document_flow &flow,
+                               float target) {
+    if (!flow.scroll_anchor_active) {
+        return measure_prefix(flow, target);
+    }
+    if (flow.stale == 0) {
+        clamp_scroll(flow);
+        return LIBLIUI_RESULT_OK;
+    }
+    if (flow.measure == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (flow.scroll_anchor_entry >= flow.entry_count) {
+        clear_scroll_anchor(flow);
+        return measure_prefix(flow, target);
+    }
+    for (std::uint32_t slot = flow.scroll_anchor_entry;
+         slot < flow.entry_count; ++slot) {
         if (flow.fresh[slot] == 0) {
             const libliui_result result = measure_slot(flow, slot);
             if (result != LIBLIUI_RESULT_OK) {
@@ -196,6 +266,7 @@ libliui_ui_document_flow_set_callbacks(
     flow->measure = measure;
     flow->position = position;
     flow->userdata = userdata;
+    clear_scroll_anchor(*flow);
     if (flow->entry_count != 0) {
         mark_all_stale(*flow);
         clear_selection(*flow);
@@ -214,6 +285,7 @@ libliui_ui_document_flow_update(libliui_ui_document_flow *flow,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     return guarded([&] {
+        clear_scroll_anchor(*flow);
         const std::uint32_t old_count = flow->entry_count;
         const float old_width = flow->width;
         const bool width_changed = old_count != 0 && old_width != width;
@@ -274,6 +346,53 @@ libliui_ui_document_flow_update(libliui_ui_document_flow *flow,
 }
 
 extern "C" libliui_result
+libliui_ui_document_flow_update_anchored(
+    libliui_ui_document_flow *flow, std::uint32_t entry_count,
+    float width) {
+    if (!valid_flow(flow) || !std::isfinite(width) || width <= 0.0f) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (entry_count != 0 &&
+        (flow->measure == nullptr || flow->position == nullptr)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    return guarded([&] {
+        std::uint32_t anchor_entry = 0;
+        float anchor_offset = 0.0f;
+        const bool captured = capture_scroll_anchor(*flow);
+        if (captured) {
+            anchor_entry = flow->scroll_anchor_entry;
+            anchor_offset = flow->scroll_anchor_offset;
+        }
+        clear_scroll_anchor(*flow);
+        const libliui_result result =
+            libliui_ui_document_flow_update(flow, entry_count, width);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        if (captured && anchor_entry < flow->entry_count) {
+            flow->scroll_anchor_active = true;
+            flow->scroll_anchor_entry = anchor_entry;
+            flow->scroll_anchor_offset = anchor_offset;
+            flow->scroll = std::clamp(
+                flow->offsets[anchor_entry] + anchor_offset, 0.0f,
+                max_scroll(*flow));
+        }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_ui_document_flow_clear_scroll_anchor(
+    libliui_ui_document_flow *flow) {
+    if (!valid_flow(flow)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    clear_scroll_anchor(*flow);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_ui_document_flow_clear(libliui_ui_document_flow *flow) {
     if (!valid_flow(flow)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -285,6 +404,7 @@ libliui_ui_document_flow_clear(libliui_ui_document_flow *flow) {
     flow->stale = 0;
     flow->total_height = 0.0f;
     flow->scroll = 0.0f;
+    clear_scroll_anchor(*flow);
     clear_selection(*flow);
     return LIBLIUI_RESULT_OK;
 }
@@ -327,6 +447,7 @@ libliui_ui_document_flow_set_scroll(libliui_ui_document_flow *flow,
     if (!valid_flow(flow) || !std::isfinite(scroll)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    clear_scroll_anchor(*flow);
     flow->scroll = std::clamp(scroll, 0.0f, max_scroll(*flow));
     return LIBLIUI_RESULT_OK;
 }
@@ -338,6 +459,7 @@ libliui_ui_document_flow_scroll_by(libliui_ui_document_flow *flow,
         !std::isfinite(flow->scroll + delta)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    clear_scroll_anchor(*flow);
     flow->scroll =
         std::clamp(flow->scroll + delta, 0.0f, max_scroll(*flow));
     return LIBLIUI_RESULT_OK;
@@ -349,6 +471,7 @@ libliui_ui_document_flow_scroll_to_bottom(
     if (!valid_flow(flow)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    clear_scroll_anchor(*flow);
     flow->scroll = max_scroll(*flow);
     return LIBLIUI_RESULT_OK;
 }
@@ -363,7 +486,7 @@ libliui_ui_document_flow_ensure_visible(
         const float target =
             std::max(0.0f, flow->scroll) +
             std::max(1.0f, flow->viewport_height);
-        return measure_prefix(*flow, target);
+        return measure_visible(*flow, target);
     });
 }
 
@@ -480,7 +603,7 @@ libliui_ui_document_flow_position_at(
         return LIBLIUI_RESULT_OK;
     }
     return guarded([&] {
-        const libliui_result ensured = measure_prefix(
+        const libliui_result ensured = measure_visible(
             *flow, std::max(0.0f, flow->scroll) +
                        std::max(1.0f, flow->viewport_height));
         if (ensured != LIBLIUI_RESULT_OK) {

@@ -110,6 +110,26 @@ libliui_ui_document_flow_update(libliui_ui_document_flow *flow,
                                 uint32_t entry_count, float width);
 
 /*
+ * Captures the entry at the viewport's top edge before updating, then applies
+ * the same update semantics while retaining that scroll anchor. While the
+ * anchor is active, ensure_visible and position_at measure from the anchor
+ * instead of from entry 0; later measurement of stale entries above the
+ * anchor adjusts scroll so the anchored entry keeps its viewport offset.
+ *
+ * Anchor capture is index-based in the pre-update entry list. Callers should
+ * not use this operation when entries are inserted or removed before the
+ * anchor; use update or clear the anchor explicitly instead. Plain update,
+ * callback replacement, clear, set_scroll, scroll_by and scroll_to_bottom
+ * clear an active anchor.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_flow_update_anchored(
+    libliui_ui_document_flow *flow, uint32_t entry_count, float width);
+LIBLIUI_UI_API libliui_result
+libliui_ui_document_flow_clear_scroll_anchor(
+    libliui_ui_document_flow *flow);
+
+/*
  * Drops all entries, cached layout and selection; resets scroll to 0. Width,
  * viewport height and callbacks are retained.
  */
@@ -137,9 +157,9 @@ LIBLIUI_UI_API libliui_result
 libliui_ui_document_flow_scroll_to_bottom(libliui_ui_document_flow *flow);
 
 /*
- * Measures the stale prefix through scroll + viewport_height. The visible
- * prefix stays exact while stale entries below it are left for
- * advance_background.
+ * Measures the stale visible region. With a scroll anchor, measurement starts
+ * at the anchor entry rather than entry 0; the visible region stays exact
+ * while stale entries outside it are left for advance_background.
  */
 LIBLIUI_UI_API libliui_result
 libliui_ui_document_flow_ensure_visible(libliui_ui_document_flow *flow);

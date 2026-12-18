@@ -90,6 +90,11 @@
   [llama.cpp PR #28579](https://github.com/ggml-org/llama.cpp/pull/28579) 与
   [libabigail 文档](https://sourceware.org/libabigail/)；本机当前未安装这些
   工具）。
+- B2 重排（B-466）：`DocumentFlow` 追加 `update_anchored`/
+  `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
+  条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
+  B2 仍需处理 HDR GPU 色彩空间/非 sRGB 纹理、HDR 亮度/像素验证和应用级
+  重新栅格化策略。
 - 公共帧外文本与 Document 布局：`libliui_core_text_context_*` 提供无 Canvas
   的文本 measure/hit/position/selection；`libliui_ui_document_hit_tester_*` 与
   C++26 `DocumentHitTester` 借用主题并复用该上下文，支持 Document

@@ -135,6 +135,18 @@ public:
             handle_, entry_count, width));
     }
 
+    std::expected<void, Error> update_anchored(std::uint32_t entry_count,
+                                               float width) {
+        return to_expected(
+            libliui_ui_document_flow_update_anchored(
+                handle_, entry_count, width));
+    }
+
+    std::expected<void, Error> clear_scroll_anchor() {
+        return to_expected(
+            libliui_ui_document_flow_clear_scroll_anchor(handle_));
+    }
+
     std::expected<void, Error> clear() {
         return to_expected(libliui_ui_document_flow_clear(handle_));
     }
