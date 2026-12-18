@@ -95,6 +95,11 @@
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
   B2 仍需处理 HDR GPU 色彩空间/非 sRGB 纹理、HDR 亮度/像素验证和应用级
   重新栅格化策略。
+- 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
+  锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
+  重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
+  锚点；宽度变化本身就是需要补偿的重排输入，因此不沿用 Web 规范中
+  width/height 变化抑制调整的规则。
 - 公共帧外文本与 Document 布局：`libliui_core_text_context_*` 提供无 Canvas
   的文本 measure/hit/position/selection；`libliui_ui_document_hit_tester_*` 与
   C++26 `DocumentHitTester` 借用主题并复用该上下文，支持 Document
