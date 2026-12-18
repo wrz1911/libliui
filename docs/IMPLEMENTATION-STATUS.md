@@ -476,7 +476,8 @@
   response、Agent event 与 approval_request；复用 Agent 循环、SessionStore、
   DeepSeek 凭据、压缩和审批，并持久化用户/助手/工具事件；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
-- 会话与系统条目右键菜单：点击条目弹出“复制”菜单，复制该条目正文；
+- 会话与系统文本选区：拖选正文、选区高亮，右键菜单“复制”复制选中片段；
+  无选区时复制项禁用；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/

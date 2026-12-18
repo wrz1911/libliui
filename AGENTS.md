@@ -94,8 +94,9 @@
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。
     输入与滚动状态由 `examples/jing/main.cpp` 维护。
-  - 会话区和系统区条目支持右键“复制”（复制该条目正文）；两区复用条目缓存
-    命中与剪贴板路径。会话和系统滚动条支持拖动。
+  - 会话区和系统区正文支持鼠标拖选与高亮，右键“复制”复制选区片段；无选区
+    时禁用。命中用 `DocumentHitTester`（独立 Canvas + Document position API），
+    选区端点保存在 entry/block/byte 坐标；两区复用缓存与剪贴板路径。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮

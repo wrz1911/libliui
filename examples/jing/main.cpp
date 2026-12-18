@@ -47,6 +47,10 @@
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 #include "libliui/unix/unix.hpp"
+#include "internal.hpp"
+#include "text/fonts.hpp"
+#include "text/shaper.hpp"
+#include "ui/painter.hpp"
 
 namespace {
 
@@ -62,6 +66,80 @@ using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
 
 using Entry = jing::Entry;
+
+class DocumentHitTester {
+public:
+    DocumentHitTester()
+        : shaper_(fonts_), painter_(shaper_, fonts_) {
+        core_canvas_.painter = &painter_;
+        core_canvas_.active = true;
+        core_canvas_.width = 2048.0f;
+        core_canvas_.height = 2048.0f;
+        core_canvas_.scale = 1.0f;
+        if (libliui_ui_theme_create(LIBLIUI_UI_THEME_LIGHT, &theme_) !=
+            LIBLIUI_RESULT_OK) {
+            theme_ = nullptr;
+            return;
+        }
+        libliui_ui_canvas_init(&canvas_, &core_canvas_, theme_);
+    }
+
+    DocumentHitTester(const DocumentHitTester &) = delete;
+    DocumentHitTester &operator=(const DocumentHitTester &) = delete;
+
+    ~DocumentHitTester() {
+        if (theme_ != nullptr) {
+            libliui_ui_theme_destroy(theme_);
+        }
+    }
+
+    bool position(const libliui::ui::DocumentDesc &desc,
+                  float max_width, float x, float y,
+                  libliui::ui::DocumentPosition &out) const {
+        if (theme_ == nullptr) {
+            return false;
+        }
+        auto view = libliui::ui::detail::make_document_view(desc);
+        if (!view) {
+            return false;
+        }
+        const libliui_ui_document_desc public_desc =
+            libliui::ui::detail::public_document_desc(desc, *view);
+        libliui_ui_document_position position{};
+        position.struct_size = sizeof(position);
+        const libliui_result result =
+            libliui_ui_document_position_at(
+                &canvas_, &public_desc, max_width, x, y, &position);
+        if (result != LIBLIUI_RESULT_OK || !position.hit) {
+            return false;
+        }
+        out.hit = true;
+        out.block = position.block;
+        out.byte_offset = position.byte_offset;
+        return true;
+    }
+
+private:
+    libliui::text::Fonts fonts_;
+    libliui::text::Shaper shaper_;
+    libliui::ui::Painter painter_;
+    libliui_core_canvas core_canvas_{};
+    libliui_ui_theme *theme_ = nullptr;
+    libliui_ui_canvas canvas_{};
+};
+
+struct TextPoint {
+    std::size_t entry = 0;
+    std::uint32_t block = 0;
+    std::uint32_t byte = 0;
+};
+
+struct TextSelection {
+    bool active = false;
+    Entry::Channel channel = Entry::Channel::conversation;
+    TextPoint anchor;
+    TextPoint cursor;
+};
 
 // The window is resizable/fullscreen capable; all layout below reads these
 // values so the three columns follow the compositor's current surface size.
@@ -949,6 +1027,156 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
     builder.add(entry.text, TextRole::body, text_color, 0.0f, 8.0f);
 }
 
+bool text_point_before(const TextPoint &left, const TextPoint &right) {
+    if (left.entry != right.entry) {
+        return left.entry < right.entry;
+    }
+    if (left.block != right.block) {
+        return left.block < right.block;
+    }
+    return left.byte < right.byte;
+}
+
+std::optional<libliui::ui::DocumentSelection>
+document_selection_for_entry(const TextSelection &selection,
+                             std::size_t entry_index,
+                             Entry::Channel channel,
+                             const Entry &entry) {
+    if (!selection.active || selection.channel != channel ||
+        entry.channel != channel) {
+        return std::nullopt;
+    }
+    TextPoint start = selection.anchor;
+    TextPoint end = selection.cursor;
+    if (text_point_before(end, start)) {
+        std::swap(start, end);
+    }
+    if (entry_index < start.entry || entry_index > end.entry) {
+        return std::nullopt;
+    }
+    if (start.entry == end.entry && start.block == end.block &&
+        start.byte == end.byte) {
+        return std::nullopt;
+    }
+    DocumentBuilder builder;
+    add_entry_blocks(builder, entry, channel);
+    if (builder.paragraphs.empty()) {
+        return std::nullopt;
+    }
+    const std::size_t last_block = builder.paragraphs.size() - 1;
+    const auto block_length = [&](std::size_t block) {
+        return static_cast<std::uint32_t>(
+            builder.runs[builder.paragraphs[block].run].text.size());
+    };
+    const auto clamp_byte = [&](std::size_t block,
+                                std::uint32_t byte) {
+        return std::min(byte, block_length(block));
+    };
+    std::uint32_t start_block = 0;
+    std::uint32_t start_byte = 0;
+    std::uint32_t end_block = static_cast<std::uint32_t>(last_block);
+    std::uint32_t end_byte = block_length(last_block);
+    if (start.entry == end.entry) {
+        start_block = std::min<std::uint32_t>(
+            start.block, static_cast<std::uint32_t>(last_block));
+        end_block = std::min<std::uint32_t>(
+            end.block, static_cast<std::uint32_t>(last_block));
+        start_byte = clamp_byte(start_block, start.byte);
+        end_byte = clamp_byte(end_block, end.byte);
+    } else if (entry_index == start.entry) {
+        start_block = std::min<std::uint32_t>(
+            start.block, static_cast<std::uint32_t>(last_block));
+        start_byte = clamp_byte(start_block, start.byte);
+    } else if (entry_index == end.entry) {
+        end_block = std::min<std::uint32_t>(
+            end.block, static_cast<std::uint32_t>(last_block));
+        end_byte = clamp_byte(end_block, end.byte);
+    }
+    if (start_block == end_block && start_byte >= end_byte) {
+        return std::nullopt;
+    }
+    return libliui::ui::DocumentSelection{
+        .start_block = start_block,
+        .start_byte = start_byte,
+        .end_block = end_block,
+        .end_byte = end_byte,
+    };
+}
+
+std::string extract_document_selection(
+    const DocumentBuilder &builder,
+    const libliui::ui::DocumentSelection &selection) {
+    std::string text;
+    if (selection.start_block > selection.end_block ||
+        selection.end_block >= builder.paragraphs.size()) {
+        return text;
+    }
+    for (std::uint32_t block = selection.start_block;
+         block <= selection.end_block; ++block) {
+        const DocumentBuilder::Paragraph &paragraph =
+            builder.paragraphs[block];
+        const std::string_view line = builder.runs[paragraph.run].text;
+        const std::size_t from =
+            block == selection.start_block
+                ? std::min<std::size_t>(selection.start_byte,
+                                        line.size())
+                : 0;
+        const std::size_t to =
+            block == selection.end_block
+                ? std::min<std::size_t>(selection.end_byte,
+                                        line.size())
+                : line.size();
+        if (from < to) {
+            text.append(line.substr(from, to - from));
+        }
+        if (block < selection.end_block) {
+            text.push_back('\n');
+        }
+    }
+    return text;
+}
+
+std::string selected_text_for(const TextSelection &selection,
+                              const std::vector<Entry> &entries) {
+    if (!selection.active || entries.empty()) {
+        return {};
+    }
+    TextPoint start = selection.anchor;
+    TextPoint end = selection.cursor;
+    if (text_point_before(end, start)) {
+        std::swap(start, end);
+    }
+    if (start.entry >= entries.size() ||
+        end.entry >= entries.size()) {
+        return {};
+    }
+    std::string text;
+    for (std::size_t index = start.entry; index <= end.entry;
+         ++index) {
+        if (entries[index].channel != selection.channel) {
+            continue;
+        }
+        const auto range = document_selection_for_entry(
+            selection, index, selection.channel, entries[index]);
+        if (!range) {
+            continue;
+        }
+        DocumentBuilder builder;
+        add_entry_blocks(builder, entries[index],
+                         selection.channel);
+        const std::string part =
+            extract_document_selection(builder, *range);
+        if (part.empty()) {
+            continue;
+        }
+        if (!text.empty()) {
+            text.push_back('\n');
+        }
+        text += part;
+    }
+    return text;
+}
+
 std::string session_time_label(std::int64_t milliseconds) {
     if (milliseconds <= 0) {
         return {};
@@ -1052,7 +1280,8 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        Entry::Channel channel, Rect viewport,
                        std::string_view empty_text, float &scroll,
                        bool &scroll_to_bottom,
-                       std::string_view session_id) {
+                       std::string_view session_id,
+                       const TextSelection *selection = nullptr) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
     cache.update(canvas, entries, channel,
@@ -1109,12 +1338,23 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
             std::vector<libliui::ui::DocumentBlock> entry_blocks;
             const libliui::ui::DocumentDesc entry_document =
                 entry_builder.make(entry_blocks);
-            (void)libliui::ui::draw_document(
-                content_canvas,
-                Rect{content_rect.x,
-                     content_rect.y + cache.offsets[index],
-                     content_rect.width, cache.heights[index]},
-                entry_document);
+            const Rect entry_rect{
+                content_rect.x, content_rect.y + cache.offsets[index],
+                content_rect.width, cache.heights[index]};
+            const auto entry_selection =
+                selection != nullptr
+                    ? document_selection_for_entry(
+                          *selection, cache.indices[index], channel,
+                          entry)
+                    : std::nullopt;
+            if (entry_selection) {
+                (void)libliui::ui::draw_document_selection(
+                    content_canvas, entry_rect, entry_document,
+                    *entry_selection);
+            } else {
+                (void)libliui::ui::draw_document(
+                    content_canvas, entry_rect, entry_document);
+            }
             ++index;
         }
     };
@@ -2873,6 +3113,126 @@ public:
                                TextRole::body, ThemeColor::text);
     }
 
+    std::string selected_text_for_channel(
+        Entry::Channel channel) const {
+        if (!session_store || !text_selection_.active ||
+            text_selection_.channel != channel) {
+            return {};
+        }
+        return selected_text_for(text_selection_,
+                                 session_store->entries());
+    }
+
+    bool text_position_at(Entry::Channel channel, float x, float y,
+                          TextPoint &point) {
+        if (!session_store) {
+            return false;
+        }
+        const Rect viewport =
+            channel == Entry::Channel::conversation
+                ? conversation_viewport_rect()
+                : system_rect();
+        if (!contains(viewport, x, y)) {
+            return false;
+        }
+        const EntryViewCache &cache =
+            channel == Entry::Channel::conversation
+                ? conversation_view_cache_
+                : system_view_cache_;
+        const float scroll =
+            channel == Entry::Channel::conversation
+                ? conversation_scroll_
+                : system_scroll_;
+        const float local_y = y - viewport.y + scroll;
+        const auto &entries = session_store->entries();
+        for (std::size_t index = 0;
+             index < cache.indices.size(); ++index) {
+            if (local_y < cache.offsets[index] ||
+                local_y >= cache.offsets[index] +
+                               cache.heights[index]) {
+                continue;
+            }
+            const std::size_t entry_index = cache.indices[index];
+            if (entry_index >= entries.size()) {
+                return false;
+            }
+            if (!hit_tester_) {
+                hit_tester_ = std::make_unique<DocumentHitTester>();
+            }
+            DocumentBuilder builder;
+            add_entry_blocks(builder, entries[entry_index],
+                             channel);
+            std::vector<libliui::ui::DocumentBlock> blocks;
+            const libliui::ui::DocumentDesc document =
+                builder.make(blocks);
+            libliui::ui::DocumentPosition position;
+            if (!hit_tester_->position(
+                    document, cache.width, x - viewport.x,
+                    local_y - cache.offsets[index], position)) {
+                return false;
+            }
+            point = TextPoint{entry_index, position.block,
+                              position.byte_offset};
+            return true;
+        }
+        return false;
+    }
+
+    bool handle_text_selection_press(const PointerEvent &event) {
+        const bool in_conversation =
+            contains(conversation_viewport_rect(), event.x, event.y);
+        const bool in_system =
+            !in_conversation &&
+            contains(system_rect(), event.x, event.y);
+        if (!in_conversation && !in_system) {
+            return false;
+        }
+        const Entry::Channel channel =
+            in_conversation ? Entry::Channel::conversation
+                            : Entry::Channel::system;
+        TextPoint point;
+        text_selection_ = TextSelection{};
+        text_selection_dragging_ = false;
+        if (text_position_at(channel, event.x, event.y, point)) {
+            text_selection_.active = true;
+            text_selection_.channel = channel;
+            text_selection_.anchor = point;
+            text_selection_.cursor = point;
+            text_selection_dragging_ = true;
+            if (input_focused_) {
+                set_input_focus(false);
+            }
+        }
+        request_frame();
+        return true;
+    }
+
+    bool handle_text_selection_drag(const PointerEvent &event) {
+        if (!text_selection_dragging_) {
+            return false;
+        }
+        if (event.type == PointerEventType::move) {
+            TextPoint point;
+            if (text_position_at(text_selection_.channel, event.x,
+                                 event.y, point)) {
+                text_selection_.cursor = point;
+            }
+            request_frame();
+            return true;
+        }
+        if (event.type == PointerEventType::release) {
+            text_selection_dragging_ = false;
+            request_frame();
+            return true;
+        }
+        return false;
+    }
+
+    void clear_text_selection() {
+        text_selection_ = TextSelection{};
+        text_selection_dragging_ = false;
+    }
+
     int text_context_menu_count() const {
         if (text_context_menu_target_ ==
             TextContextMenuTarget::input) {
@@ -2900,9 +3260,21 @@ public:
     }
 
     bool text_context_menu_enabled(int index) const {
+        if (text_context_menu_target_ ==
+            TextContextMenuTarget::conversation) {
+            return !selected_text_for_channel(
+                        Entry::Channel::conversation)
+                        .empty();
+        }
+        if (text_context_menu_target_ ==
+            TextContextMenuTarget::system) {
+            return !selected_text_for_channel(
+                        Entry::Channel::system)
+                        .empty();
+        }
         if (text_context_menu_target_ !=
             TextContextMenuTarget::input) {
-            return true;
+            return false;
         }
         switch (index) {
             case 0:
@@ -2962,39 +3334,6 @@ public:
         }
     }
 
-    bool context_entry_at(bool system, float x, float y,
-                          std::string &text) const {
-        if (!session_store) {
-            return false;
-        }
-        const Rect viewport =
-            system ? system_rect() : conversation_viewport_rect();
-        if (!contains(viewport, x, y)) {
-            return false;
-        }
-        const EntryViewCache &cache =
-            system ? system_view_cache_ : conversation_view_cache_;
-        const float scroll = system ? system_scroll_
-                                    : conversation_scroll_;
-        const float local = y - viewport.y + scroll;
-        const auto &entries = session_store->entries();
-        for (std::size_t index = 0;
-             index < cache.indices.size(); ++index) {
-            if (local < cache.offsets[index] ||
-                local >= cache.offsets[index] +
-                             cache.heights[index]) {
-                continue;
-            }
-            const std::size_t entry_index = cache.indices[index];
-            if (entry_index < entries.size()) {
-                text = entries[entry_index].text;
-                return true;
-            }
-            return false;
-        }
-        return false;
-    }
-
     void text_context_menu_action(int index) {
         if (text_context_menu_target_ ==
             TextContextMenuTarget::input) {
@@ -3036,8 +3375,17 @@ public:
                     break;
             }
         } else if (index == 0 && window != nullptr) {
-            (void)window->copy_text(text_context_menu_copy_);
-            status = "已复制";
+            const Entry::Channel channel =
+                text_context_menu_target_ ==
+                        TextContextMenuTarget::system
+                    ? Entry::Channel::system
+                    : Entry::Channel::conversation;
+            const std::string text =
+                selected_text_for_channel(channel);
+            if (!text.empty()) {
+                (void)window->copy_text(text);
+                status = "已复制选区";
+            }
         }
         request_frame();
     }
@@ -3258,9 +3606,8 @@ public:
                     TextContextMenuTarget::input;
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
-                text_context_menu_copy_.clear();
-            } else if (context_entry_at(false, event.x, event.y,
-                                        text_context_menu_copy_)) {
+            } else if (contains(conversation_viewport_rect(),
+                                event.x, event.y)) {
                 session_context_menu_open_ = false;
                 text_context_menu_target_ =
                     TextContextMenuTarget::conversation;
@@ -3269,8 +3616,7 @@ public:
                 if (input_focused_) {
                     set_input_focus(false);
                 }
-            } else if (context_entry_at(true, event.x, event.y,
-                                        text_context_menu_copy_)) {
+            } else if (contains(system_rect(), event.x, event.y)) {
                 session_context_menu_open_ = false;
                 text_context_menu_target_ =
                     TextContextMenuTarget::system;
@@ -3297,6 +3643,9 @@ public:
                 request_frame();
                 return;
             }
+        }
+        if (handle_text_selection_drag(event)) {
+            return;
         }
         if (input_dragging_) {
             if (event.type == PointerEventType::move) {
@@ -3341,6 +3690,10 @@ public:
         if (begin_scroll_drag(event.x, event.y)) {
             return;
         }
+        if (handle_text_selection_press(event)) {
+            return;
+        }
+        clear_text_selection();
         if (contains(sidebar_settings_rect(), event.x, event.y)) {
             account_panel_open_ = true;
             model_menu_open_ = false;
@@ -3908,7 +4261,7 @@ public:
                           "说出你的愿望，景会在这里推理并回答。",
                           conversation_scroll_,
                           conversation_scroll_to_bottom_,
-                          current_session);
+                          current_session, &text_selection_);
         draw_live_process_panel(canvas);
 
         const Rect panel = input_panel_rect();
@@ -4025,7 +4378,7 @@ public:
                           system_rect(),
                           "系统调用、shell 命令和输入输出会显示在这里。",
                           system_scroll_, system_scroll_to_bottom_,
-                          current_session);
+                          current_session, &text_selection_);
 
         if (approval_command_) {
             (void)canvas.base().fill_rect(
@@ -4141,6 +4494,7 @@ private:
     }
 
     void clear_published_messages() {
+        clear_text_selection();
         if (world_ != nullptr) {
             for (const std::string &id : published_message_ids_) {
                 (void)libliui_agency_world_remove_node(world_, id.c_str());
@@ -5032,7 +5386,9 @@ private:
         TextContextMenuTarget::none;
     float text_context_menu_x_ = 0.0f;
     float text_context_menu_y_ = 0.0f;
-    std::string text_context_menu_copy_;
+    TextSelection text_selection_;
+    bool text_selection_dragging_ = false;
+    std::unique_ptr<DocumentHitTester> hit_tester_;
 
     libliui_agency_host *host_ = nullptr;
     libliui_agency_world *world_ = nullptr;

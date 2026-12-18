@@ -1872,7 +1872,11 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net
-        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads
+        libliui_core_internal)
+    target_include_directories(libliui_jing PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)
