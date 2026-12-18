@@ -456,6 +456,9 @@
 - 景的上下文与排队：解析流式响应的 usage，在底部显示 prompt token 与
   `context_window_tokens` 的占用；运行中提交的消息通过 Agent 队列在下一步
   注入同一轮历史；`jing.agent` 覆盖排队注入；
+- 景的上下文压缩：超过 `context_char_budget` 时把较早消息生成摘要系统条目，
+  保留近期消息并继续同一轮 Agent 循环；摘要失败回退到原有裁剪；原始 SQLite
+  事件不删除，Agent 发出 `compaction` 事件并在系统栏记录；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；

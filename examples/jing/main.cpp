@@ -3573,6 +3573,13 @@ private:
                     }
                     break;
                 }
+                case jing::AgentEventKind::compaction:
+                    append_entry(Entry::Channel::system,
+                                 Entry::Kind::process, "上下文 · 压缩",
+                                 event.text);
+                    system_scroll_to_bottom_ = true;
+                    request_frame();
+                    break;
                 case jing::AgentEventKind::model_started:
                     if (!live_process_active_) {
                         conversation_scroll_to_bottom_ = true;

@@ -102,6 +102,9 @@
   - 景的底部显示上下文用量（Chat Completions prompt token / 1,048,576
     上下文窗口）；运行中可通过输入框追加消息，`Agent::enqueue_message`
     在当前模型步骤或工具结束后注入同一轮历史。
+  - 景的上下文压缩由 Agent 的 `context_char_budget` 触发：较早历史生成摘要
+    系统消息，保留近期消息，原始事件仍在 SQLite；摘要失败回退到裁剪，
+    可通过 `AgentSettings.summarize` 注入测试摘要器。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

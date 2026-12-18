@@ -74,6 +74,11 @@ struct AgentSettings {
     std::uint32_t shell_poll_wait_ms = 500;
     std::string tools_dir;
     std::size_t context_char_budget = 240000;
+    std::size_t compaction_keep_recent_chars = 60000;
+    bool compaction_enabled = true;
+    std::function<std::expected<std::string, std::string>(
+        const nlohmann::json &)>
+        summarize;
     std::function<std::string(std::string_view, std::string_view,
                               std::size_t)>
         search_sessions;
@@ -93,6 +98,7 @@ enum class AgentEventKind {
     reasoning_delta,
     tool_call_delta,
     usage,
+    compaction,
     model_started,
     tool_call,
     tool_output,
@@ -256,6 +262,7 @@ private:
     [[nodiscard]] std::string session_read(std::string_view arguments);
     [[nodiscard]] std::string artifact_read(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
+    [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);

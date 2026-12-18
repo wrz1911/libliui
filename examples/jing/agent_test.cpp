@@ -209,6 +209,7 @@ int main() {
     {
         jing::AgentSettings bounded_settings = settings;
         bounded_settings.context_char_budget = 150;
+        bounded_settings.compaction_enabled = false;
         nlohmann::json old_history = nlohmann::json::array();
         for (int index = 0; index < 8; ++index) {
             old_history.push_back(
@@ -238,6 +239,60 @@ int main() {
         check(bounded_agent.run_turn("最新愿望"),
               "bounded context turn completes");
         check(bounded_request_seen, "bounded context model was called");
+    }
+
+    {
+        jing::AgentSettings compact_settings = settings;
+        compact_settings.context_char_budget = 500;
+        compact_settings.compaction_keep_recent_chars = 100;
+        int summaries = 0;
+        compact_settings.summarize =
+            [&](const nlohmann::json &request)
+            -> std::expected<std::string, std::string> {
+            ++summaries;
+            check(request.dump().find("较早的对话消息") !=
+                      std::string::npos,
+                  "compaction request contains earlier messages");
+            return "较早对话摘要";
+        };
+        bool compacted_request_seen = false;
+        auto compact_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find(
+                        "【较早对话摘要】") != std::string::npos) {
+                    compacted_request_seen = true;
+                }
+            }
+            return assistant_text_response("摘要后继续");
+        };
+        std::vector<jing::AgentEvent> compact_events;
+        jing::Agent compact_agent(
+            compact_settings, compact_model, approval,
+            [&](const jing::AgentEvent &value) {
+                compact_events.push_back(value);
+            });
+        nlohmann::json old_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            old_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'c')}});
+        }
+        check(compact_agent.set_history(old_history),
+              "set history for compaction");
+        check(compact_agent.run_turn("新的愿望"),
+              "compacting turn completes");
+        check(summaries == 1, "compaction summarizes once");
+        check(compacted_request_seen,
+              "compacted request carries the summary");
+        bool saw_compaction = false;
+        for (const auto &value : compact_events) {
+            saw_compaction =
+                saw_compaction ||
+                value.kind == jing::AgentEventKind::compaction;
+        }
+        check(saw_compaction, "agent emitted compaction event");
     }
 
     {

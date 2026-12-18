@@ -3261,6 +3261,139 @@ nlohmann::json Agent::context_history(bool &truncated) const {
     return result;
 }
 
+bool Agent::compact_context() {
+    if (!settings_.compaction_enabled ||
+        settings_.context_char_budget == 0 ||
+        history_.size() < 2) {
+        return false;
+    }
+    const std::size_t keep_chars = std::min(
+        settings_.compaction_keep_recent_chars,
+        settings_.context_char_budget / 2);
+    if (keep_chars == 0) {
+        return false;
+    }
+    std::size_t start = history_.size();
+    std::size_t used = 0;
+    for (std::size_t index = history_.size(); index > 0; --index) {
+        const auto &message = history_[index - 1];
+        const std::size_t estimate = message.dump().size() + 8;
+        if (start < history_.size() &&
+            used + estimate > keep_chars) {
+            break;
+        }
+        used += estimate;
+        start = index - 1;
+    }
+    while (start < history_.size() &&
+           history_[start].value("role", "") == "tool") {
+        bool found = false;
+        std::size_t index = start;
+        while (index > 0) {
+            --index;
+            if (history_[index].value("role", "") == "assistant" &&
+                history_[index].contains("tool_calls")) {
+                start = index;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            start = 0;
+        }
+    }
+
+    std::size_t last_user = history_.size();
+    for (std::size_t index = history_.size(); index > 0; --index) {
+        if (history_[index - 1].value("role", "") == "user") {
+            last_user = index - 1;
+            break;
+        }
+    }
+    if (last_user == history_.size()) {
+        return false;
+    }
+    if (start > last_user) {
+        start = last_user;
+    }
+    for (std::size_t index = start; index < history_.size(); ++index) {
+        if (history_[index].value("role", "") == "user") {
+            start = index;
+            break;
+        }
+    }
+    if (start == 0 || start >= history_.size()) {
+        return false;
+    }
+
+    nlohmann::json earlier = nlohmann::json::array();
+    for (std::size_t index = 0; index < start; ++index) {
+        earlier.push_back(history_[index]);
+    }
+    if (earlier.empty()) {
+        return false;
+    }
+    nlohmann::json request = {
+        {"model", settings_.model},
+        {"messages",
+         nlohmann::json::array(
+             {{{"role", "system"},
+               {"content",
+                "你正在压缩一段正在进行的 Agent 对话。请用对话使用的语言，"
+                "写一份给后续模型阅读的紧凑摘要。保留：用户目标与约束、"
+                "已确认的决定、重要事实、文件和路径、执行的命令与关键结果、"
+                "未完成的步骤和错误。不要编造，不要输出寒暄。"}},
+              {{"role", "user"},
+               {"content",
+                "以下是较早的对话消息（JSON 数组）：\n" +
+                    earlier.dump()}}})},
+        {"stream", true},
+        {"stream_options", {{"include_usage", false}}},
+        {"temperature", 0},
+        {"max_tokens", 2048},
+        {"reasoning_effort", "none"},
+    };
+    std::expected<std::string, std::string> summary =
+        std::unexpected(std::string("未配置摘要器"));
+    if (settings_.summarize) {
+        summary = settings_.summarize(request);
+    } else {
+        auto response = perform_openai_stream(settings_, request, {});
+        if (!response) {
+            return false;
+        }
+        if (!response->is_object() ||
+            !response->contains("choices") ||
+            !(*response)["choices"].is_array() ||
+            (*response)["choices"].empty() ||
+            !(*response)["choices"][0].is_object() ||
+            !(*response)["choices"][0].contains("message") ||
+            !(*response)["choices"][0]["message"].is_object()) {
+            return false;
+        }
+        const std::string content = response_content(
+            (*response)["choices"][0]["message"]);
+        if (content.empty()) {
+            return false;
+        }
+        summary = content;
+    }
+    if (!summary || summary->empty()) {
+        return false;
+    }
+
+    nlohmann::json compacted = nlohmann::json::array();
+    compacted.push_back(
+        {{"role", "system"},
+         {"content", "【较早对话摘要】\n" + *summary}});
+    for (std::size_t index = start; index < history_.size(); ++index) {
+        compacted.push_back(history_[index]);
+    }
+    history_ = std::move(compacted);
+    emit(AgentEventKind::compaction, "上下文", *summary);
+    return true;
+}
+
 std::string Agent::tool_create(std::string_view arguments) {
     if (settings_.permission_mode == PermissionMode::read_only) {
         return "当前权限为“可查看”，不能创建或修改工具。";
@@ -3792,7 +3925,12 @@ bool Agent::run_turn_impl(std::string_view wish) {
         messages.push_back({{"role", "system"},
                             {"content", settings_.system_prompt}});
         bool context_truncated = false;
-        const nlohmann::json context = context_history(context_truncated);
+        nlohmann::json context = context_history(context_truncated);
+        if (context_truncated && settings_.compaction_enabled) {
+            if (compact_context()) {
+                context = context_history(context_truncated);
+            }
+        }
         if (context_truncated) {
             messages.push_back(
                 {{"role", "system"},
