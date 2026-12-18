@@ -110,7 +110,9 @@
   `LIBLIUI_BUILD_QIMEN_EXAMPLE` 构建注册；同一 World 也投影到 AT-SPI，
   `qimen.atspi` 覆盖真实客户端 Value 写入；根窗口节点 parent 修正为 0，
   使 World root 可被 AT-SPI adapter 识别；
-- 仍未实现：内置 PNG/BGRA 编码与离屏挂接、UI preview 等更多宿主接入 `server_poll`；
+- 仍未实现：内置 PNG 编码与离屏挂接；Notepad、UI preview、Qimen、Canvas
+  acceptance 已通过 `libliui_agency_host` 的 UI 线程 tick 接入
+  `server_poll`，`agency-window-render` 只作为 render provider 样例；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏
@@ -786,7 +788,8 @@
   重叠判定；C ABI/C++26 封装不依赖 GPU 或字体测量；
 - 指针约束：绑定 `pointer-constraints-v1`/`relative-pointer-v1`，公开
   lock/confine 与状态回调、`RELATIVE_MOVE` 指针事件；真实 lock/confine
-  端到端仍待有 pointer capability 的会话；
+  的 KWin 虚拟会话端到端已验证（TESTING §25），物理设备/真实 compositor
+  仍未端到端验证；
 - 嵌套滚动：滚轮/触控板优先滚动最内层，边界处向父容器冒泡；
 - 文本语义：grapheme cluster 边界接入 TextEdit（libunibreak，UAX #29），
   鼠标命中与选词扩展到完整 grapheme；Painter 换行使用 UAX #14（libunibreak）；

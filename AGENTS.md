@@ -106,7 +106,8 @@
   落地；`libliui-unixd` 首版 UDS 服务和协议测试已落地，远程经 SSH/PAM
   转发；景已可用 `--unix-socket` 切换到服务端能力；SSH 密钥登录下的
   `UsePAM yes` 会话已由临时 sshd 集成脚本验证（密码登录仍未验证）；真实
-  模型验证仍在建设。`libliui_unix` 已有声明式能力描述，系统工具按 PATH
+  模型账号 token 已在独立临时 RPC 实例中验证（模型调用、备份/恢复/演练与
+  operation_context）；`libliui_unix` 已有声明式能力描述，系统工具按 PATH
   探测后进入提示词；景现在是默认 Light 三栏界面（会话栏/推理对话/实时系统
   I/O），会话使用追加日志与 Agent 历史恢复，`examples/jing/session_store.*`；
   右侧 shell 流来自 `libliui_unix_shell_run_stream` 与
@@ -196,7 +197,8 @@
     `jing.state_backup` 验数据库/白名单/排除项。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
-  - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
+  - 终端语义用 `shell_tty`（经 `libliui_unix` PTY ABI 的真实 POSIX PTY，
+    独立会话/控制终端）；stdin 管道用
     `shell` 的 `stdin: true`。PTY 复用同一套 job_id 控制。
   - unixd 已新增 `shell.start`/`poll`/`input`/`signal`/`stop` 持久作业协议
     （普通管道 stdin/信号），ServiceClient/景远端 ShellRunner 已接入；

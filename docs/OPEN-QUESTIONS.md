@@ -6,8 +6,10 @@
 
 ## 1. 当前仍需决定
 
-- Agency Host / 应用组合层：如何统一 World、投影模块、server/AT-SPI、时间
-  推进、handler 路由和 UI 线程生命周期；
+- Agency Host / 应用组合层的剩余边界：`libliui_agency_host` 已统一 World、
+  可选 server/AT-SPI、时间推进与 UI 线程 tick（B-407/B-408）；尚未决定的是
+  是否进一步拥有 UI 事件循环/线程生命周期与 handler 安装，以及应用侧状态/
+  命令路由如何收敛；
 - World 权威边界：哪些语义域由 World 直接拥有，首批候选为焦点，其次是文本、
   选区与 Canvas 状态；
 - 授权粒度：在连接级 allow/deny 之外，是否以及如何在 `session.hello` 时按

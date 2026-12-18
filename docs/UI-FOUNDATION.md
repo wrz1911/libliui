@@ -141,9 +141,11 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   NONE 清除，compositor 激活/去激活经公开 C/C++ 回调报告；relative-pointer
   的 `relative_motion` 交付为独立公共指针事件类型和 `relative_x/y` 增量；
 - 渲染层不修改鼠标位置；锁定时 `wl_pointer.motion` 停止、相对运动继续，
-  应用可通过 `pointer_constraint` 回调与相对运动事件实现自定义拖拽；KWin
-  虚拟会话没有 pointer capability，因此该会话只验证参数/状态错误路径与
-  事件转换，真实锁/约束端到端仍待有 pointer 的会话；
+  应用可通过 `pointer_constraint` 回调与相对运动事件实现自定义拖拽；
+  普通 KWin 虚拟 seat 默认没有 pointer capability，只验证参数/状态错误
+  路径与事件转换；带 fake-input 注入器的 KWin 虚拟会话可建立 fake
+  pointer capability 并验证 lock/confine（`TESTING.md` §25）；物理设备/
+  真实 compositor 的端到端仍待；
 - 模态/菜单打开（以及关闭）时取消当前活动指针按压，覆盖层关闭后不会把
   残留按压释放为底层控件点击；状态转换表见
   [`INPUT-STATE.md`](INPUT-STATE.md)；
@@ -211,8 +213,9 @@ D-Bus/GSettings 读取。来源：
 
 仍缺：
 
-- 真实 pointer lock/confine 与跨窗口/越界普通拖拽端到端、真实触控设备/
-  compositor 与数位板硬件端到端验证、真实拖放端到端验证；
+- 物理 pointer lock/confine、真实触控/数位板/拖放硬件端到端验证；
+  KWin 虚拟 compositor 的触控、pointer 和跨窗口拖拽端到端已有
+  `TESTING.md` §24–26 的 fake-input 测试（不等于物理设备验证）；
 
 ## 5. 文本语义（第一批）
 
@@ -450,7 +453,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 7. **确定性测试**：逻辑布局无 GPU、可在 headless 下运行；真实 Wayland/
    HiDPI/输入测试可重复。
 8. **调试能力**：重叠/溢出检测、`Ui::debug_layout`/`Ui::debug_scroll`
-   调试覆盖层、可记录的渲染统计。
+   调试覆盖层；公开的渲染统计接口当前未提供。
 9. **无障碍语义节点**：`Ui::set_accessibility_enabled(true)` 后每帧生成
    `AccessibleNode` 列表（id、parent、AT-SPI 风格角色名、名称、值、矩形、
    focused/focus-visible、disabled、focusable、checked/selected、numeric、

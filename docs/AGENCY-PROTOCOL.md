@@ -57,8 +57,9 @@
 - 端到端样例：`examples/agency-window-render` 用公开 API 捕获真实窗口帧，
   经宿主 provider 返回 base64 BGRA8，再经 `render.snapshot` 取回并核对同一
   帧；CTest `acceptance.agency_render`；
-- 仍未实现：内置 PNG/BGRA 编码与离屏渲染器挂接、UI preview 等更多宿主接入
-  `server_poll`；
+- 仍未实现：内置 PNG 编码与离屏渲染器挂接；Notepad、UI preview、Qimen、
+  Canvas acceptance 已通过 `libliui_agency_host` 的 UI 线程 tick 接入
+  `server_poll`，`agency-window-render` 只作为 render provider 样例；
 - AT-SPI 投影：角色/状态/文本/动作以及 Description、HelpText、Value 属性已映射；
   激活请求路由到 World 的 click/toggle 类动作；Value 写入从 AT 归一化值映射到
   节点 numeric 范围后走 `set_value`，文本选区/滚动走 `set_text_selection`/

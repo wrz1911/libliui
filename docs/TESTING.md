@@ -119,10 +119,11 @@
   INVALID_STATE；真实 data_device DnD 源/目标链路仍未端到端验证；
   另注入 `wl::Window::on_pointer` 的 relative_motion，验证公开
   `PointerEventType::relative_motion` 与 `relative_x/y`；注入
-  locked/unlocked/confined/unconfined 验证 C++ 回调转换；KWin 虚拟 seat
-  只有 keyboard capability，`set_pointer_constraint` 在该会话返回
+  locked/unlocked/confined/unconfined 验证 C++ 回调转换；普通 KWin 虚拟
+  seat 只有 keyboard capability，`set_pointer_constraint` 在该会话返回
   INVALID_STATE（`wayland-info` 确认 pointer-constraints 与 relative-pointer
-  全局存在），真实 pointer lock/confine 仍未端到端验证；
+  全局存在）；带 fake-input 注入器的 KWin 虚拟会话已在 §25 验证
+  lock/confine，物理设备/真实 compositor 仍未端到端验证；
   另在 KWin 虚拟会话中以 `WAYLAND_DEBUG=client` 确认客户端绑定
   `zwp_tablet_manager_v2`、创建 `zwp_tablet_seat_v2` 并在退出时销毁；
   通过真实 Input 路径在按下按钮后触发 pointer_leave，确认合成
@@ -421,7 +422,8 @@ KWin 虚拟输出不支持 `grim` 的 wlr-screencopy 协议；真正的当前 Wa
 paste 回调收到异步结果（本次为空剪贴板）。该测试使用内部窗口注入事件，不经过
 真实合成器的鼠标/键盘设备（另含 tablet pad 公共回调注入）；注入的连续左键
 按下依次产生 click_count 1/2/3/4/1/1，double_click 与计数一致；真实设备
-测试仍待公共 UI demo 完成后补充。
+硬件端到端验证仍按 B-224 延后；KWin fake-input 的触控、pointer 与跨窗口
+拖拽端到端见第 24–26 节。
 
 同一白盒输入测试在 KWin 虚拟输出配置 `scale=1.5` 下以 `--require-wayland`
 运行，退出码 0；窗口和注入事件的逻辑坐标路径未因分数缩放改变。
@@ -443,7 +445,8 @@ KWin 的 `--scale` 只对窗口模式生效，虚拟输出需要用输出配置�
 - 截图保存在 [`images/stage2-ui-hidpi-1.5x.png`](images/stage2-ui-hidpi-1.5x.png)。
 
 该结果验证了分数缩放路径与布局在 1.5x 下的渲染；运行时 scale 变化见第 15
-节，多输出不同 DPI 等仍待后续基础项。
+节，多输出不同 DPI 的 KWin 虚拟输出集成测试见第 17 节；物理多显示器硬件
+验证仍待。
 
 2x 输出配置复测：`Virtual-0 scale=2`、虚拟输出 2400×1600，预览退出码 0；
 逻辑窗口 1120×680，截图 2400×1600，窗口边界实测 2240×1360，控件与文本无

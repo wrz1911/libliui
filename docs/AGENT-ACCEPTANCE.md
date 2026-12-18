@@ -76,7 +76,12 @@ CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这�
 
 - 这个验收证明公开 API 能组合出复杂场景并读回真实像素，不等于已证明任意
   新 Agent 生成成功；后续应让外部 Agent 在仅给定公开文档/头文件的条件下重复。
-- Agency `render.snapshot` 尚未接入；本程序直接使用公开窗口捕获 API。
-- 仍缺少 Material Paint、自定义顶点/UBO、GPU stencil 与该验收场景对Canvas 固定函数
-  状态变换的覆盖；现在是“公开契约固定场景 + 外部 Agent 控制参数并触发捕获”，
+- Agency `render.snapshot` 已接入；样例通过
+  `libliui_agency_world_set_render_handler` 注册宿主 provider，用
+  `render.snapshot` 取回同一帧；仍没有内置 PNG 编码，帧格式为 bgra8
+  base64。
+- 该验收场景尚未覆盖 Material Paint、自定义顶点/UBO、GPU stencil 与
+  Canvas 固定函数状态变换；其中 Material Paint、自定义顶点/UBO 已有独立
+  实现与测试（见 IMPLEMENTATION-STATUS），GPU stencil 尚未实现；现在是
+  “公开契约固定场景 + 外部 Agent 控制参数并触发捕获”，
   还不是任意新 Agent 自主生成完整程序。
