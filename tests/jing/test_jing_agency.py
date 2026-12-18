@@ -185,7 +185,7 @@ def main() -> int:
             {
                 "JING_ENDPOINT": model.endpoint,
                 "JING_API_KEY": "test-key",
-                "JING_MODEL": "fake-model",
+                "JING_MODEL": "deepseek-flash",
                 "JING_STATE_DIR": os.path.join(directory, "state"),
                 "JING_WORKSPACE": os.path.join(directory, "workspace"),
             }
@@ -258,6 +258,185 @@ def main() -> int:
                 "set_text_selection",
             } <= set(wish.get("actions", [])):
                 print(f"Jing wish node missing: {wish}", file=sys.stderr)
+                return 1
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: all(
+                    any(
+                        node.get("id") == node_id
+                        and "invoke" in node.get("actions", [])
+                        for node in value
+                    )
+                    for node_id in (
+                        "jing.new_chat",
+                        "jing.fork",
+                        "jing.export",
+                        "jing.settings",
+                        "jing.permission",
+                        "jing.model",
+                        "jing.send",
+                    )
+                )
+                and any(
+                    node.get("id") == "jing.sessions" for node in value
+                ),
+                time.monotonic() + 8,
+                "sidebar and composer World controls",
+            )
+            session_items = [
+                node
+                for node in nodes
+                if str(node.get("id", "")).startswith("jing.session.")
+                and node.get("id") != "jing.session"
+            ]
+            if not session_items:
+                print(f"Jing session list nodes missing: {nodes}", file=sys.stderr)
+                return 1
+            agent.call(
+                "act",
+                {"node": "jing.settings", "action": "invoke"},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.settings_panel"
+                    and node.get("role") == "dialog"
+                    for node in value
+                )
+                and any(
+                    node.get("id") == "jing.settings.tab.workspace"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "settings panel World nodes",
+            )
+            agent.call(
+                "act",
+                {
+                    "node": "jing.settings.tab.workspace",
+                    "action": "invoke",
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.settings.tab.workspace"
+                    and node.get("state", {}).get("selected") is True
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "settings tab action",
+            )
+            agent.call(
+                "act",
+                {"node": "jing.settings_panel", "action": "close"},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: not any(
+                    node.get("id") == "jing.settings_panel"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "settings panel close",
+            )
+            for node_id, mode, label in (
+                ("jing.permission", "read_only", "可查看"),
+                ("jing.permission", "workspace_write", "工作区内修改"),
+            ):
+                agent.call(
+                    "act",
+                    {"node": node_id, "action": "invoke"},
+                )
+                wait_for(
+                    agent.snapshot,
+                    lambda value: any(
+                        node.get("id") == "jing.permission_menu"
+                        for node in value
+                    ),
+                    time.monotonic() + 8,
+                    "permission menu",
+                )
+                agent.call(
+                    "act",
+                    {
+                        "node": f"jing.permission.{mode}",
+                        "action": "invoke",
+                    },
+                )
+                wait_for(
+                    agent.snapshot,
+                    lambda value: any(
+                        node.get("id") == "jing.permission"
+                        and node.get("value") == label
+                        for node in value
+                    ),
+                    time.monotonic() + 8,
+                    "permission mode action",
+                )
+            agent.call(
+                "act",
+                {"node": "jing.model", "action": "invoke"},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.model_menu"
+                    for node in value
+                )
+                and any(
+                    node.get("id") == "jing.model_option.deepseek-flash"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "model menu World nodes",
+            )
+            agent.call(
+                "act",
+                {
+                    "node": "jing.model_option.deepseek-flash",
+                    "action": "invoke",
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.model"
+                    and node.get("value") == "deepseek-flash · 高"
+                    for node in value
+                )
+                and not any(
+                    node.get("id") == "jing.model_menu" for node in value
+                ),
+                time.monotonic() + 8,
+                "model menu selection",
+            )
+            permission_response = agent.call(
+                "command",
+                {"name": "permission.set", "args": {"mode": "workspace_write"}},
+            )
+            if permission_response.get("result", {}).get("result", {}).get(
+                "mode"
+            ) != "workspace_write":
+                print(
+                    f"permission.set failed: {permission_response}",
+                    file=sys.stderr,
+                )
+                return 1
+            model_response = agent.call(
+                "command",
+                {
+                    "name": "model.set",
+                    "args": {
+                        "model": "deepseek-flash",
+                        "effort": "high",
+                    },
+                },
+            )
+            if model_response.get("result", {}).get("result", {}).get(
+                "model"
+            ) != "deepseek-flash":
+                print(f"model.set failed: {model_response}", file=sys.stderr)
                 return 1
             agent.call(
                 "act",
@@ -833,6 +1012,24 @@ def main() -> int:
                 ),
                 time.monotonic() + 8,
                 "search results",
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.search_results"
+                    for node in value
+                )
+                and any(
+                    str(node.get("id", "")).startswith(
+                        "jing.search_result."
+                    )
+                    for node in value
+                )
+                and not any(
+                    node.get("id") == "jing.sessions" for node in value
+                ),
+                time.monotonic() + 8,
+                "search result World nodes",
             )
             search_node = next(
                 node for node in search_nodes

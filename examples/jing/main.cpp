@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -346,6 +347,10 @@ constexpr std::array<std::string_view, 3> kPermissionKeys{
     "read_only", "workspace_write", "full_access"};
 constexpr std::array<std::string_view, 3> kPermissionLabels{
     "可查看", "工作区内修改", "完全权限"};
+constexpr std::array<std::string_view, 6> kSettingsTabKeys{
+    "account", "workspace", "backup", "snapshots", "recovery", "state"};
+constexpr std::array<std::string_view, 6> kSettingsTabLabels{
+    "账号", "工作区", "备份", "快照", "恢复", "状态"};
 
 Rect model_settings_button_rect() {
     const Rect panel = input_panel_rect();
@@ -3546,6 +3551,16 @@ public:
             "{\"type\":\"object\",\"properties\":{\"artifact_id\":"
             "{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},"
             "\"max_bytes\":{\"type\":\"integer\"}},\"required\":[\"artifact_id\"]}";
+        static constexpr char kPermissionArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"mode\":"
+            "{\"type\":\"string\",\"enum\":[\"read_only\","
+            "\"workspace_write\",\"full_access\"]}},\"required\":[\"mode\"]}";
+        static constexpr char kModelArgs[] =
+            "{\"type\":\"object\",\"properties\":{\"model\":"
+            "{\"type\":\"string\",\"enum\":[\"deepseek-flash\","
+            "\"deepseek-v4-pro\"]},\"effort\":{\"type\":\"string\","
+            "\"enum\":[\"none\",\"low\",\"high\",\"max\"]}},"
+            "\"required\":[\"model\",\"effort\"]}";
         const libliui_agency_command_desc commands[] = {
             libliui_agency_command_desc{
                 .struct_size =
@@ -3651,6 +3666,23 @@ public:
                 .description = "Deny the pending shell command",
                 .arguments_json = kNoArgs,
                 .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "permission.set",
+                .description = "Set the Jing file permission mode",
+                .arguments_json = kPermissionArgs,
+                .example_json = "{\"mode\":\"workspace_write\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "model.set",
+                .description = "Set the Jing model and reasoning effort",
+                .arguments_json = kModelArgs,
+                .example_json =
+                    "{\"model\":\"deepseek-flash\",\"effort\":\"high\"}"},
         };
         for (const libliui_agency_command_desc &command : commands) {
             (void)libliui_agency_world_add_command(world_, &command);
@@ -5727,9 +5759,8 @@ public:
         (void)canvas.draw_text(panel.x + 24.0f, panel.y + 42.0f,
                                "设置", TextRole::title,
                                ThemeColor::text);
-        static constexpr std::array<std::string_view, 6> tabs = {
-            "账号", "工作区", "备份", "快照", "恢复", "状态"};
-        for (std::size_t index = 0; index < tabs.size(); ++index) {
+        for (std::size_t index = 0;
+             index < kSettingsTabLabels.size(); ++index) {
             const Rect tab = settings_tab_rect(
                 static_cast<int>(index));
             const bool active =
@@ -5740,7 +5771,8 @@ public:
                 (index == 4 && settings_tab_ == SettingsTab::recovery) ||
                 (index == 5 && settings_tab_ == SettingsTab::state);
             (void)canvas.draw_text(
-                tab.x + 10.0f, tab.y + 20.0f, tabs[index],
+                tab.x + 10.0f, tab.y + 20.0f,
+                kSettingsTabLabels[index],
                 TextRole::label,
                 active ? ThemeColor::accent : ThemeColor::text_dim);
             if (active) {
@@ -8685,6 +8717,68 @@ private:
                 app->sync_world();
                 result["resolved"] = true;
                 result["allowed"] = allow;
+            } else if (std::strcmp(name, "permission.set") == 0) {
+                if (app->busy_ || !app->agent || !app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("mode") ||
+                    !args["mode"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const auto mode = jing::parse_permission_mode(
+                    args["mode"].get<std::string>());
+                if (!mode) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->select_permission_mode(*mode);
+                if (app->agent->permission_mode() != *mode) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["mode"] =
+                    std::string(jing::permission_mode_key(*mode));
+            } else if (std::strcmp(name, "model.set") == 0) {
+                if (app->busy_ || !app->agent || !app->session_store) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("model") ||
+                    !args["model"].is_string() ||
+                    !args.contains("effort") ||
+                    !args["effort"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string model =
+                    args["model"].get<std::string>();
+                const std::string effort =
+                    args["effort"].get<std::string>();
+                const bool known_model = std::any_of(
+                    kDeepSeekModels.begin(), kDeepSeekModels.end(),
+                    [&](std::string_view item) {
+                        return item == model;
+                    });
+                const bool known_effort = std::any_of(
+                    kReasoningEfforts.begin(),
+                    kReasoningEfforts.end(),
+                    [&](std::string_view item) {
+                        return item == effort;
+                    });
+                if (!known_model || !known_effort) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->select_model_settings(model, effort);
+                if (app->agent->model() != model ||
+                    app->agent->reasoning_effort() != effort) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["model"] = model;
+                result["effort"] = effort;
             } else if (std::strcmp(name, "session.new") == 0) {
                 if (!app->new_conversation()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -8890,6 +8984,221 @@ private:
         auto *app = static_cast<App *>(userdata);
         if (app == nullptr || node == nullptr || action == nullptr) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const std::string_view node_view(node);
+        const std::string_view action_view(action);
+        const auto finish = [&]() {
+            app->request_frame();
+            app->sync_world();
+            return LIBLIUI_RESULT_OK;
+        };
+        if (action_view == "invoke") {
+            if (node_view == "jing.new_chat") {
+                if (!app->new_conversation()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view == "jing.fork") {
+                if (!app->fork_conversation()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view == "jing.export") {
+                if (!app->export_conversation()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view == "jing.send") {
+                if (!has_non_space(app->input_text())) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->send_wish();
+                return finish();
+            }
+            if (node_view == "jing.stop") {
+                if (!app->cancel_current_turn()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view == "jing.settings") {
+                app->account_panel_open_ = true;
+                app->model_menu_open_ = false;
+                app->permission_menu_open_ = false;
+                return finish();
+            }
+            if (node_view == "jing.permission") {
+                if (app->busy_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->permission_menu_open_ =
+                    !app->permission_menu_open_;
+                app->model_menu_open_ = false;
+                return finish();
+            }
+            if (node_view == "jing.model") {
+                if (app->busy_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->model_menu_open_ = !app->model_menu_open_;
+                app->permission_menu_open_ = false;
+                return finish();
+            }
+            if (node_view.starts_with("jing.session.")) {
+                const std::string_view id =
+                    node_view.substr(std::string_view("jing.session.").size());
+                if (id.empty()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (app->session_store &&
+                    id == app->session_store->current_id()) {
+                    return finish();
+                }
+                if (!app->open_conversation(id)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view.starts_with("jing.search_result.")) {
+                const std::string_view suffix = node_view.substr(
+                    std::string_view("jing.search_result.").size());
+                const std::size_t dot = suffix.rfind('.');
+                if (dot == std::string_view::npos || dot == 0 ||
+                    dot + 1 >= suffix.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string session_id(suffix.substr(0, dot));
+                const std::string seq_text(suffix.substr(dot + 1));
+                std::size_t consumed = 0;
+                unsigned long long seq = 0;
+                try {
+                    seq = std::stoull(seq_text, &consumed);
+                } catch (...) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (consumed != seq_text.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                for (std::size_t index = 0;
+                     index < app->search_hits_.size(); ++index) {
+                    const jing::SessionSearchHit &hit =
+                        app->search_hits_[index];
+                    if (hit.session_id == session_id &&
+                        hit.seq == static_cast<std::uint64_t>(seq)) {
+                        if (!app->open_search_hit(index)) {
+                            return LIBLIUI_RESULT_INVALID_STATE;
+                        }
+                        return finish();
+                    }
+                }
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            if (node_view.starts_with("jing.permission.")) {
+                if (app->busy_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string suffix(
+                    node_view.substr(
+                        std::string_view("jing.permission.").size()));
+                const auto mode = jing::parse_permission_mode(suffix);
+                if (!mode) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->select_permission_mode(*mode);
+                if (!app->agent ||
+                    app->agent->permission_mode() != *mode) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view.starts_with("jing.model_option.")) {
+                if (app->busy_ || !app->agent) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string model(
+                    node_view.substr(
+                        std::string_view("jing.model_option.").size()));
+                const auto known = std::any_of(
+                    kDeepSeekModels.begin(), kDeepSeekModels.end(),
+                    [&](std::string_view item) {
+                        return item == model;
+                    });
+                if (!known) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string effort =
+                    app->agent->reasoning_effort();
+                app->select_model_settings(model, effort);
+                if (app->agent->model() != model) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view.starts_with("jing.effort_option.")) {
+                if (app->busy_ || !app->agent) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string effort(
+                    node_view.substr(
+                        std::string_view("jing.effort_option.").size()));
+                const auto known = std::any_of(
+                    kReasoningEfforts.begin(),
+                    kReasoningEfforts.end(),
+                    [&](std::string_view item) {
+                        return item == effort;
+                    });
+                if (!known) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string model = app->agent->model();
+                app->select_model_settings(model, effort);
+                if (app->agent->reasoning_effort() != effort) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
+            }
+            if (node_view.starts_with("jing.settings.tab.")) {
+                const std::string_view key = node_view.substr(
+                    std::string_view("jing.settings.tab.").size());
+                for (std::size_t index = 0;
+                     index < kSettingsTabKeys.size(); ++index) {
+                    if (kSettingsTabKeys[index] != key) {
+                        continue;
+                    }
+                    switch (index) {
+                    case 0:
+                        app->settings_tab_ = SettingsTab::account;
+                        break;
+                    case 1:
+                        app->settings_tab_ = SettingsTab::workspace;
+                        break;
+                    case 2:
+                        app->settings_tab_ = SettingsTab::backup;
+                        break;
+                    case 3:
+                        app->settings_tab_ = SettingsTab::snapshots;
+                        break;
+                    case 4:
+                        app->settings_tab_ = SettingsTab::recovery;
+                        break;
+                    case 5:
+                        app->settings_tab_ = SettingsTab::state;
+                        break;
+                    default:
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    return finish();
+                }
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
+        if (node_view == "jing.settings_panel" &&
+            action_view == "close") {
+            app->account_panel_open_ = false;
+            return finish();
         }
         if (std::strcmp(node, "jing.wish") == 0 &&
             std::strcmp(action, "set_text") == 0) {
@@ -9258,6 +9567,91 @@ private:
         window_node.flags = LIBLIUI_AGENCY_NODE_ACTIVE;
         set_node(window_node);
 
+        std::set<std::string> next_dynamic_nodes;
+        static const char *invoke_actions[] = {"invoke"};
+        const auto set_dynamic_node =
+            [&](const libliui_agency_node_desc &node) {
+                set_node(node);
+                if (node.id != nullptr) {
+                    next_dynamic_nodes.emplace(node.id);
+                }
+            };
+        const auto set_button = [&](const char *id, const Rect &bounds,
+                                    std::string_view name,
+                                    std::string_view description,
+                                    std::string_view value,
+                                    bool disabled) {
+            const std::string name_text(name);
+            const std::string description_text(description);
+            const std::string value_text(value);
+            libliui_agency_node_desc button{};
+            button.struct_size =
+                static_cast<std::uint32_t>(sizeof(button));
+            button.id = id;
+            button.parent = "jing.window";
+            button.role = "button";
+            button.name = name_text.c_str();
+            button.description = description_text.c_str();
+            button.value = value_text.c_str();
+            button.bounds[0] = bounds.x;
+            button.bounds[1] = bounds.y;
+            button.bounds[2] = bounds.width;
+            button.bounds[3] = bounds.height;
+            button.flags =
+                disabled ? LIBLIUI_AGENCY_NODE_DISABLED : 0u;
+            button.actions = invoke_actions;
+            button.action_count = 1;
+            set_node(button);
+        };
+        const jing::PermissionMode current_permission =
+            agent ? agent->permission_mode()
+                  : jing::PermissionMode::workspace_write;
+        const std::string permission_text =
+            permission_label(current_permission);
+        const std::string current_model =
+            agent ? agent->model() : default_model;
+        const std::string current_effort =
+            agent ? agent->reasoning_effort()
+                  : default_reasoning_effort;
+        const std::string model_text =
+            current_model + " · " + reasoning_label(current_effort);
+        set_button("jing.new_chat", sidebar_new_chat_rect(),
+                   "新对话", "新建会话", {}, busy_);
+        set_button("jing.fork", sidebar_fork_rect(), "分支",
+                   "创建当前会话的分支", {}, busy_);
+        set_button("jing.export", sidebar_export_rect(), "导出",
+                   "导出当前会话", {}, busy_);
+        set_button("jing.settings", sidebar_settings_rect(), "设置",
+                   "打开设置面板", {}, false);
+        set_button("jing.permission", permission_settings_button_rect(),
+                   "权限: " + permission_text, "当前权限模式",
+                   permission_text, busy_);
+        set_button("jing.model", model_settings_button_rect(),
+                   "模型: " + model_text, "当前模型与思考强度",
+                   model_text, busy_);
+        set_button("jing.send", send_button_rect(),
+                   busy_ ? "追加" : "发送",
+                   busy_ ? "追加愿望到当前回合" : "发送愿望", {},
+                   !has_non_space(input_text()));
+        if (busy_ && agent) {
+            libliui_agency_node_desc stop_node{};
+            stop_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(stop_node));
+            stop_node.id = "jing.stop";
+            stop_node.parent = "jing.window";
+            stop_node.role = "button";
+            stop_node.name = "停止";
+            stop_node.description = "停止当前回合";
+            const Rect stop = system_action_rect();
+            stop_node.bounds[0] = stop.x;
+            stop_node.bounds[1] = stop.y;
+            stop_node.bounds[2] = stop.width;
+            stop_node.bounds[3] = stop.height;
+            stop_node.actions = invoke_actions;
+            stop_node.action_count = 1;
+            set_dynamic_node(stop_node);
+        }
+
         static const char *wish_actions[] = {
             "focus", "set_text", "set_text_selection"};
         libliui_agency_node_desc wish_node{};
@@ -9461,6 +9855,329 @@ private:
         }
         set_node(approval_node);
 
+        const Rect sidebar_view = sidebar_session_viewport();
+        const std::vector<jing::SessionSummary> empty_sessions;
+        const auto &session_summaries =
+            session_store ? session_store->sessions() : empty_sessions;
+        if (!search_active()) {
+            libliui_agency_node_desc sessions_node{};
+            sessions_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(sessions_node));
+            sessions_node.id = "jing.sessions";
+            sessions_node.parent = "jing.window";
+            sessions_node.role = "group";
+            sessions_node.name = "会话";
+            sessions_node.description = "会话列表";
+            sessions_node.bounds[0] = sidebar_view.x;
+            sessions_node.bounds[1] = sidebar_view.y;
+            sessions_node.bounds[2] = sidebar_view.width;
+            sessions_node.bounds[3] = sidebar_view.height;
+            set_dynamic_node(sessions_node);
+            const auto items = sidebar_session_items(session_summaries);
+            float item_y = sidebar_view.y - sidebar_scroll_;
+            for (const SidebarSessionItem &item : items) {
+                if (item.header) {
+                    item_y += item.height;
+                    continue;
+                }
+                if (item.session_index < session_summaries.size()) {
+                    const jing::SessionSummary &summary =
+                        session_summaries[item.session_index];
+                    const std::string node_id =
+                        "jing.session." + summary.id;
+                    const std::string title =
+                        summary.title.empty() ? "新对话"
+                                              : summary.title;
+                    std::string description =
+                        summary.archived ? "已归档会话" : "会话";
+                    if (!summary.parent_id.empty()) {
+                        description += " · 分支";
+                    }
+                    description += " · " +
+                                   std::to_string(summary.entry_count) +
+                                   " 条";
+                    const std::string value = summary.id;
+                    libliui_agency_node_desc session_node{};
+                    session_node.struct_size =
+                        static_cast<std::uint32_t>(
+                            sizeof(session_node));
+                    session_node.id = node_id.c_str();
+                    session_node.parent = "jing.sessions";
+                    session_node.role = "button";
+                    session_node.name = title.c_str();
+                    session_node.description = description.c_str();
+                    session_node.value = value.c_str();
+                    session_node.bounds[0] = sidebar_view.x;
+                    session_node.bounds[1] = item_y;
+                    session_node.bounds[2] = sidebar_view.width;
+                    session_node.bounds[3] = item.height;
+                    session_node.flags =
+                        LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                        (session_store &&
+                                 summary.id == session_store->current_id()
+                             ? LIBLIUI_AGENCY_NODE_SELECTED
+                             : 0u);
+                    session_node.actions = invoke_actions;
+                    session_node.action_count = 1;
+                    set_dynamic_node(session_node);
+                }
+                item_y += item.height;
+            }
+        } else {
+            libliui_agency_node_desc results_node{};
+            results_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(results_node));
+            results_node.id = "jing.search_results";
+            results_node.parent = "jing.window";
+            results_node.role = "group";
+            results_node.name = "搜索结果";
+            const std::string results_description =
+                std::to_string(search_hits_.size()) + " 条";
+            results_node.description = results_description.c_str();
+            results_node.bounds[0] = sidebar_view.x;
+            results_node.bounds[1] = sidebar_view.y;
+            results_node.bounds[2] = sidebar_view.width;
+            results_node.bounds[3] = sidebar_view.height;
+            set_dynamic_node(results_node);
+            for (std::size_t index = 0;
+                 index < search_hits_.size(); ++index) {
+                const jing::SessionSearchHit &hit = search_hits_[index];
+                const std::string node_id =
+                    "jing.search_result." + hit.session_id + "." +
+                    std::to_string(hit.seq);
+                const std::string event_title =
+                    hit.title.empty()
+                        ? (hit.channel == "system" ? "控制流" : "聊天")
+                        : hit.title;
+                const std::string title =
+                    session_title_for(hit.session_id) + " · " +
+                    event_title;
+                const std::string description =
+                    (hit.channel == "system" ? "控制流" : "聊天") +
+                    std::string(" · 事件 ") +
+                    std::to_string(hit.seq);
+                libliui_agency_node_desc hit_node{};
+                hit_node.struct_size =
+                    static_cast<std::uint32_t>(sizeof(hit_node));
+                hit_node.id = node_id.c_str();
+                hit_node.parent = "jing.search_results";
+                hit_node.role = "button";
+                hit_node.name = title.c_str();
+                hit_node.description = description.c_str();
+                hit_node.value = hit.snippet.c_str();
+                hit_node.bounds[0] = sidebar_view.x;
+                hit_node.bounds[1] =
+                    sidebar_view.y - sidebar_scroll_ +
+                    static_cast<float>(index) * search_result_height;
+                hit_node.bounds[2] = sidebar_view.width;
+                hit_node.bounds[3] = search_result_height;
+                hit_node.flags =
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                    (session_store &&
+                             hit.session_id ==
+                                 session_store->current_id()
+                         ? LIBLIUI_AGENCY_NODE_SELECTED
+                         : 0u);
+                hit_node.actions = invoke_actions;
+                hit_node.action_count = 1;
+                set_dynamic_node(hit_node);
+            }
+        }
+
+        if (permission_menu_open_ && !account_panel_open_) {
+            libliui_agency_node_desc menu{};
+            menu.struct_size =
+                static_cast<std::uint32_t>(sizeof(menu));
+            menu.id = "jing.permission_menu";
+            menu.parent = "jing.window";
+            menu.role = "menu";
+            menu.name = "权限";
+            menu.description = "选择文件与 shell 权限模式";
+            const Rect bounds = permission_menu_rect();
+            menu.bounds[0] = bounds.x;
+            menu.bounds[1] = bounds.y;
+            menu.bounds[2] = bounds.width;
+            menu.bounds[3] = bounds.height;
+            set_dynamic_node(menu);
+            for (std::size_t index = 0;
+                 index < kPermissionKeys.size(); ++index) {
+                const std::string node_id =
+                    "jing.permission." +
+                    std::string(kPermissionKeys[index]);
+                const Rect row = permission_menu_row_rect(
+                    static_cast<int>(index));
+                libliui_agency_node_desc item{};
+                item.struct_size =
+                    static_cast<std::uint32_t>(sizeof(item));
+                item.id = node_id.c_str();
+                item.parent = "jing.permission_menu";
+                item.role = "menu_item";
+                item.name = kPermissionLabels[index].data();
+                item.description = "选择权限模式";
+                item.value = kPermissionKeys[index].data();
+                item.bounds[0] = row.x;
+                item.bounds[1] = row.y;
+                item.bounds[2] = row.width;
+                item.bounds[3] = row.height;
+                item.flags =
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                    (kPermissionKeys[index] ==
+                             jing::permission_mode_key(
+                                 current_permission)
+                         ? LIBLIUI_AGENCY_NODE_SELECTED
+                         : 0u);
+                item.actions = invoke_actions;
+                item.action_count = 1;
+                set_dynamic_node(item);
+            }
+        }
+
+        if (model_menu_open_ && !account_panel_open_ &&
+            !permission_menu_open_) {
+            libliui_agency_node_desc menu{};
+            menu.struct_size =
+                static_cast<std::uint32_t>(sizeof(menu));
+            menu.id = "jing.model_menu";
+            menu.parent = "jing.window";
+            menu.role = "menu";
+            menu.name = "模型";
+            menu.description = "选择模型与思考强度";
+            const Rect bounds = model_menu_rect();
+            menu.bounds[0] = bounds.x;
+            menu.bounds[1] = bounds.y;
+            menu.bounds[2] = bounds.width;
+            menu.bounds[3] = bounds.height;
+            set_dynamic_node(menu);
+            for (std::size_t index = 0;
+                 index < kDeepSeekModels.size(); ++index) {
+                const std::string node_id =
+                    "jing.model_option." + std::string(
+                        kDeepSeekModels[index]);
+                const Rect row = model_menu_model_row_rect(
+                    static_cast<int>(index));
+                libliui_agency_node_desc item{};
+                item.struct_size =
+                    static_cast<std::uint32_t>(sizeof(item));
+                item.id = node_id.c_str();
+                item.parent = "jing.model_menu";
+                item.role = "menu_item";
+                item.name = kDeepSeekModels[index].data();
+                item.description = "选择模型";
+                item.value = kDeepSeekModels[index].data();
+                item.bounds[0] = row.x;
+                item.bounds[1] = row.y;
+                item.bounds[2] = row.width;
+                item.bounds[3] = row.height;
+                item.flags =
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                    (current_model == kDeepSeekModels[index]
+                         ? LIBLIUI_AGENCY_NODE_SELECTED
+                         : 0u);
+                item.actions = invoke_actions;
+                item.action_count = 1;
+                set_dynamic_node(item);
+            }
+            for (std::size_t index = 0;
+                 index < kReasoningEfforts.size(); ++index) {
+                const std::string node_id =
+                    "jing.effort_option." + std::string(
+                        kReasoningEfforts[index]);
+                const Rect row = model_menu_effort_row_rect(
+                    static_cast<int>(index));
+                const std::string label =
+                    std::string(kReasoningLabels[index]) + " (" +
+                    std::string(kReasoningEfforts[index]) + ")";
+                libliui_agency_node_desc item{};
+                item.struct_size =
+                    static_cast<std::uint32_t>(sizeof(item));
+                item.id = node_id.c_str();
+                item.parent = "jing.model_menu";
+                item.role = "menu_item";
+                item.name = label.c_str();
+                item.description = "选择思考强度";
+                item.value = kReasoningEfforts[index].data();
+                item.bounds[0] = row.x;
+                item.bounds[1] = row.y;
+                item.bounds[2] = row.width;
+                item.bounds[3] = row.height;
+                item.flags =
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                    (current_effort == kReasoningEfforts[index]
+                         ? LIBLIUI_AGENCY_NODE_SELECTED
+                         : 0u);
+                item.actions = invoke_actions;
+                item.action_count = 1;
+                set_dynamic_node(item);
+            }
+        }
+
+        if (account_panel_open_) {
+            static const char *close_actions[] = {"close"};
+            libliui_agency_node_desc panel{};
+            panel.struct_size =
+                static_cast<std::uint32_t>(sizeof(panel));
+            panel.id = "jing.settings_panel";
+            panel.parent = "jing.window";
+            panel.role = "dialog";
+            panel.name = "设置";
+            panel.description = "景的设置面板";
+            const Rect bounds = account_panel_rect();
+            panel.bounds[0] = bounds.x;
+            panel.bounds[1] = bounds.y;
+            panel.bounds[2] = bounds.width;
+            panel.bounds[3] = bounds.height;
+            panel.actions = close_actions;
+            panel.action_count = 1;
+            set_dynamic_node(panel);
+            const std::string_view active_tab_key =
+                [&]() -> std::string_view {
+                switch (settings_tab_) {
+                case SettingsTab::account:
+                    return "account";
+                case SettingsTab::workspace:
+                    return "workspace";
+                case SettingsTab::backup:
+                    return "backup";
+                case SettingsTab::snapshots:
+                    return "snapshots";
+                case SettingsTab::recovery:
+                    return "recovery";
+                case SettingsTab::state:
+                    return "state";
+                }
+                return "";
+            }();
+            for (std::size_t index = 0;
+                 index < kSettingsTabKeys.size(); ++index) {
+                const std::string node_id =
+                    "jing.settings.tab." +
+                    std::string(kSettingsTabKeys[index]);
+                const Rect tab = settings_tab_rect(
+                    static_cast<int>(index));
+                const bool active =
+                    kSettingsTabKeys[index] == active_tab_key;
+                libliui_agency_node_desc tab_node{};
+                tab_node.struct_size =
+                    static_cast<std::uint32_t>(sizeof(tab_node));
+                tab_node.id = node_id.c_str();
+                tab_node.parent = "jing.settings_panel";
+                tab_node.role = "tab";
+                tab_node.name = kSettingsTabLabels[index].data();
+                tab_node.description = "设置页签";
+                const Rect tab_bounds = tab;
+                tab_node.bounds[0] = tab_bounds.x;
+                tab_node.bounds[1] = tab_bounds.y;
+                tab_node.bounds[2] = tab_bounds.width;
+                tab_node.bounds[3] = tab_bounds.height;
+                tab_node.flags =
+                    LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                    (active ? LIBLIUI_AGENCY_NODE_SELECTED : 0u);
+                tab_node.actions = invoke_actions;
+                tab_node.action_count = 1;
+                set_dynamic_node(tab_node);
+            }
+        }
+
         const Rect chat = conversation_viewport_rect();
         const Rect system = system_rect();
         const std::vector<Entry> empty_entries;
@@ -9494,6 +10211,13 @@ private:
             set_node(message);
             published_message_ids_.push_back(id);
         }
+        for (const std::string &id : dynamic_world_nodes_) {
+            if (!next_dynamic_nodes.contains(id)) {
+                (void)libliui_agency_world_remove_node(world_,
+                                                       id.c_str());
+            }
+        }
+        dynamic_world_nodes_ = std::move(next_dynamic_nodes);
     }
 
     void wake_ui() {
@@ -10218,6 +10942,7 @@ private:
     libliui_agency_world *world_ = nullptr;
     std::size_t published_entry_count_ = 0;
     std::vector<std::string> published_message_ids_;
+    std::set<std::string> dynamic_world_nodes_;
     bool world_dirty_ = true;
 
     std::mutex queue_mutex_;

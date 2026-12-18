@@ -466,6 +466,11 @@
     查询当前或全部会话的 FTS5 结果并按事件批量加载；结果点击/Enter 打开
     会话、切轨迹 Tab、load older 后按 seq 滚动定位；`jing.search` World 节点
     暴露焦点/文本和结果数量，测试在 `jing.agency`。
+  - 景的 World 还投影侧栏/设置/权限/模型/发送/停止按钮、会话列表、
+    搜索结果、权限/模型菜单与设置页签；动态节点按 UI 可见性增删，按钮/
+    页签提供 `invoke`，设置面板提供 `close`；`permission.set`/`model.set`
+    命令可直接设置权限/模型；`jing.atspi` 用真实 AT-SPI 客户端覆盖设置
+    面板与页签动作。
   - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 和侧栏
     “导出”按钮、`session.export` 命令写入状态目录的 exports/，导出可见事件
     并从 artifact 还原大正文。

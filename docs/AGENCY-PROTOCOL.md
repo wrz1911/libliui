@@ -42,7 +42,9 @@
   与 `ui_agency.preview`（真实 Notepad/UI preview + 外部 Agent，需要 Wayland）、
   `ui_agency.notepad_atspi` / `ui_agency.preview_atspi`（真实 Notepad/UI preview
   + AT-SPI 客户端，需要 Wayland 与无障碍总线）、`qimen.agency` / `qimen.atspi`
-  （可选 Qimen 构建的外部 Agent 与真实 AT-SPI 客户端验收）、
+  （可选 Qimen 构建的外部 Agent 与真实 AT-SPI 客户端验收）、景的
+  `jing.agency` / `jing.agency_remote` 与 `jing.atspi`（外部 Agent/真实
+  AT-SPI 客户端，需要 Wayland 与无障碍总线）、
 - Canvas 公开验收增加 `--atspi` 观察模式和 `acceptance.canvas_atspi`：同一
   CanvasAgency World 经 `libliui_agency_atspi` 投影，真实 AT-SPI 客户端读取
   semantic object 的 slider role/范围/值，并经 AT Value 写回触发对象 action
@@ -162,7 +164,11 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   `jing.chat` / `jing.log` 暴露 `scroll` action 与 numeric 滚动偏移/范围；
   `wish.cancel` 中断当前回合而不关闭 Agent；`session.fork_from` 从指定
   历史用户消息之前创建分支；`jing.search` 节点提供搜索框查询值、结果数量
-  描述与 `focus`/`set_text` action。
+  描述与 `focus`/`set_text` action。景还投影侧栏/设置/权限/模型控件、
+  会话列表与搜索结果、设置页签和菜单项：动态节点按 UI 可见性增删，
+  按钮与页签提供 `invoke`，面板提供 `close`；新增 `permission.set` 与
+  `model.set` 命令。同一 World 可用 `--atspi` 投影，`jing.atspi` 以真实
+  AT-SPI 客户端验证设置/页签动作。
 - UI preview 同样支持 `--agency SOCKET`：Agent 可设置 slider 数值与 CJK
   text_area 选区与整段文本替换、World time pause/step/resume；CTest
   `ui_agency.preview` 验证 `set_value`、`set_text_selection`、`set_text` 与

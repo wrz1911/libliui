@@ -106,7 +106,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`，底层使用 Linux inotify |
 | 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
 | 原生 PTY | Agent 的 `shell_tty`：独立会话/控制终端，复用同一套 shell job 控制 |
-| 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话节点、对话与系统消息、命令与 action |
+| 景的 World 投影 | `examples/jing` 内的 `--agency` 模式：愿望/状态/审批/会话列表/设置面板/权限与模型菜单/对话与系统消息、命令与 action；同一 World 可投影到 AT-SPI |
 
 ### 计划新增
 
@@ -156,8 +156,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 - `libliui_jing` 已能打开原生窗口，接收愿望文本，调用 OpenAI-compatible
   `/chat/completions`，并通过用户确认后调用 shell；
 - 景可用 `--agency SOCKET` 向外部 Agent 投影 World：观察窗口/愿望/状态/
-  审批/对话，调用 `set_text` action 和 `wish.submit`、`approval.allow`、
-  `approval.deny` 命令；`--atspi` 可选择注册 AT-SPI 投影；
+  审批/会话列表/设置/对话，调用按钮与菜单 action，以及 `wish.submit`、
+  `approval.allow`、`approval.deny`、`permission.set`、`model.set` 等
+  命令；`--atspi` 可选择注册 AT-SPI 投影；
 - `jing.agent` 使用 fake model 和真实 `libliui_unix` shell 验证工具闭环；
 - `jing.agent` 还验证长命令返回 `running`、模型用 `shell_poll` 继续观察、
   用 `shell_stop` 提前终止以及停止后快速返回；
@@ -182,6 +183,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   真实 shell 执行 → 流式输出与结果回显 → 会话新建/恢复；
 - `jing.agency_remote` 在同样的闭环中额外启动 `libliui-unixd`，让景通过
   `--unix-socket` 在真实服务中执行 shell；
+- `jing.atspi` 在 Wayland 与无障碍总线可用时启动 `--atspi`，经真实
+  AT-SPI 客户端触发“设置”按钮并切换“工作区”页签，验证 World 到 AT-SPI
+  的节点/动作闭环；不可用时打印 SKIP；
 - `unixd.protocol` 包含服务协议、`SO_PEERCRED` 认证、超时与客户端
   `libliui_unix_client_*`、`shell.run.stream` 验证；
 - `jing.sessions` 验证会话元数据、追加日志、Agent 历史与重新打开；
@@ -203,10 +207,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 
 后续阶段：
 
-1. 扩展景的 World 语义与 AT-SPI 覆盖；
-2. 验证 SSH 密码登录路径与更多远程部署场景；
-3. `libliui_unix_plugins`、桌面前台输入/屏幕捕获等后续能力；
-4. 记忆/备份的长期保留、冷归档与容量降级已实现（B-443/B-444）；定时验证
+1. 验证 SSH 密码登录路径与更多远程部署场景；
+2. `libliui_unix_plugins`、桌面前台输入/屏幕捕获等后续能力；
+3. 记忆/备份的长期保留、冷归档与容量降级已实现（B-443/B-444）；定时验证
    与恢复演练继续由用户显式触发，btrfs 操作级 checkpoint 不单独实现
    （B-440）。
 
@@ -530,6 +533,25 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 `wish.cancel` 中断当前回合但不关闭 Agent；未消费的排队消息会退回输入框。
 `jing.search` 暴露搜索框的 `focus` / `set_text` action、当前查询值和搜索结果
 数量描述，搜索输入与结果点击仍走同一界面状态。
+
+World 还暴露界面上的可操作控件，节点 ID 与布局同步：
+
+- `jing.new_chat`、`jing.fork`、`jing.export`、`jing.settings`、
+  `jing.permission`、`jing.model`、`jing.send` 是按钮，提供 `invoke` action；
+  `jing.stop` 只在本回合运行中出现；
+- `jing.sessions` 是会话列表分组，子节点 `jing.session.<id>` 提供 `invoke`
+  action 打开会话并带当前会话的 `selected` 状态；搜索激活时改为
+  `jing.search_results` 与 `jing.search_result.<session_id>.<seq>`；
+- `jing.permission_menu` / `jing.model_menu` 只在菜单打开时出现，子项
+  `jing.permission.<mode>`、`jing.model_option.<model>`、
+  `jing.effort_option.<effort>` 用 `invoke` 选择模式；
+- `jing.settings_panel`（role `dialog`）和
+  `jing.settings.tab.<account|workspace|backup|snapshots|recovery|state>`
+  只在设置面板打开时出现；面板本身提供 `close` action，页签提供 `invoke`；
+- 新增命令 `permission.set`（`mode`）与 `model.set`（`model`、`effort`），
+  便于外部 Agent 直接设置而不依赖菜单打开状态；
+- 这些动态节点的增删通过 World 节点事件反映，AT-SPI 投影使用同一份节点、
+  动作和状态；`jing.atspi` 用真实 AT-SPI 客户端验证设置面板及页签动作。
 
 通过 `libliui-unixd` 执行系统能力：
 

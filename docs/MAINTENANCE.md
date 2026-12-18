@@ -60,7 +60,7 @@
 | ID | 事项 | 暂缓原因 |
 |---|---|---|
 | B2 大项（剩余） | 真实显示器亮度/色彩测量与 tone mapping、color-representation 扩展 | 新功能/硬件验证范围较大；应用级滚动锚定（B-466）、HDR 输出编码/格式（B-467）、HDR 线性工作空间（B-468）、非 sRGB Texture/Image 入口（B-469）、原始输出/名义亮度软件校验（B-470）、默认 SDR 线性工作空间（B-471）和应用级重新栅格化（B-472）已完成 |
-| B4 | 远端 unixd 文件句柄 provider 已完成（B-473，景 `fs_*` 尚未接入）、SSH 密码路径、景 World/AT-SPI 扩展、桌面输入/屏幕捕获、`libliui_unix_plugins`、Agency v0 未决项 | 后续功能/协议阶段，不在本维护目标内；B4 由用户后续放行逐项推进 |
+| B4 | 远端 unixd 文件句柄 provider（B-473，景 `fs_*` 尚未接入）与景 World/AT-SPI 扩展（B-474）已完成、SSH 密码路径、桌面输入/屏幕捕获、`libliui_unix_plugins`、Agency v0 未决项 | 后续功能/协议阶段，不在本维护目标内；B4 由用户后续放行逐项推进 |
 
 ## 明确不做
 

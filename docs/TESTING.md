@@ -1925,3 +1925,48 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' \
   `jing.ui_smoke` 通过；全 15 个公共预设通过且计数不变；ASan/UBSan 为
   `asan` 72/72、`media-asan` 128/128；安装消费者烟测通过；
 - 未新增公共 ABI；图标替换/注销的公开头注释已更新为下一帧重新栅格化。
+
+## 66. 远端 unixd 文件句柄 provider（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_unix libliui_unixd \
+  libliui_unix_client_test
+ctest --test-dir build -R \
+  '^(unixd\.protocol|unix\.abi_symbols|unix\.abi_headers)$' \
+  --output-on-failure
+```
+
+- `unixd.protocol` 验证 `file.open/read/write/truncate/stat/sync/close` 与
+  `directory.open/next/close` 的 NDJSON 请求/响应、系统错误 `errno` 传递
+  以及文件句柄按连接隔离；C++ 测试通过 `RemoteFile`/`RemoteDirectory`
+  完成远端写入、回读、stat、sync、truncate 与目录遍历；
+- `unix.abi_symbols`/`unix.abi_headers` 验证新增的
+  `libliui_unix_client_file_*`/`_directory_*` 导出符号和公共头快照；
+  C++ `ServiceClient::native_handle()`、`RemoteFile`、`RemoteDirectory`
+  为源码级封装；
+- 2026-12-19 实测 targeted 三个测试通过；无显示 dev 全量测试通过（当时
+  仍为 99 项，随后新增的 `jing.atspi` 使 dev/jing 计数变为 100）；
+  公共预设矩阵、文档链接和 `git diff --check` 通过。
+
+## 67. 景 World/AT-SPI 扩展（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_jing
+# 需要真实 Wayland 会话
+ctest --test-dir build -R '^jing\.(agency|agency_remote|atspi)$' \
+  --output-on-failure
+```
+
+- `jing.agency` 验证外部 Agent 可观察侧栏/发送/权限/模型/设置按钮、
+  `jing.sessions` 与 `jing.session.<id>`、设置面板和页签、权限/模型菜单
+  及其 `invoke`/`close` action；`permission.set` 与 `model.set` 命令
+  可直接更新状态；
+- `jing.agency_remote` 在远端 unixd shell 闭环中复用同一 World 验收；
+- `jing.atspi` 用真实 AT-SPI 客户端触发“设置”按钮、切换到“工作区”页签
+  并验证 `selected` 状态；无 Wayland、会话总线或无障碍总线时打印 SKIP；
+- 2026-12-19 实测：真实 Wayland 会话下三个测试通过；全 15 个公共预设
+  通过，其中 dev 与 jing 由 99 增为 100，其余预设计数不变；
+  ASan/UBSan 为 `asan` 72/72、`media-asan` 128/128；
+  `scripts/check_docs_links.py` 与 `git diff --check` 通过。

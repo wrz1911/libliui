@@ -485,11 +485,12 @@
   manifest + bash 脚本工具，动态进入工具列表；可选
   `--agency` World 投影（愿望/状态/审批/会话/对话与系统消息节点、Tab 节点、
   滚动节点、`focus`/`set_text`/`set_text_selection`/`scroll` action、
+  侧栏/设置/权限/模型/发送/停止按钮、会话列表、搜索结果、菜单项和设置页签，
   `input.inject` 原生输入、
   `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
-  `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试
+  `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency` 与
-  `jing.agency_remote`；
+  `jing.agency_remote`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
