@@ -92,7 +92,16 @@ int main() {
     save.description = "Save the document";
     save.arguments = Json{{"type", "object"},
                           {"properties",
-                           Json{{"path", Json{{"type", "string"}}}}}};
+                           Json{{"path", Json{{"type", "string"}}},
+                                {"mode",
+                                 Json{{"type", "string"},
+                                      {"enum", Json::array({"fast", "safe"})}}},
+                                {"retries",
+                                 Json{{"type", "integer"},
+                                      {"minimum", 0},
+                                      {"maximum", 3}}}}},
+                          {"required", Json::array({"path"})},
+                          {"additionalProperties", false}};
     save.example = Json{{"path", "notes.txt"}};
     check(world.add_command(save), "save command is registered");
     check(!world.add_command(save), "identical command is a no-op");
@@ -257,6 +266,65 @@ int main() {
               save_result["result"]["result"].value("saved", std::string()) ==
                   "notes.txt",
           "command invokes an application verb");
+    Json missing_path = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 70},
+        {"method", "command"},
+        {"params", Json{{"name", "save"},
+                        {"args", Json{{"mode", "fast"}}}}},
+    });
+    check(missing_path.contains("error") &&
+              missing_path["error"].value("message", std::string()).find(
+                  "invalid command arguments") != std::string::npos,
+          "command schema validates required properties");
+    Json invalid_mode = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 71},
+        {"method", "command"},
+        {"params", Json{{"name", "save"},
+                        {"args", Json{{"path", "notes.txt"},
+                                      {"mode", "slow"}}}}},
+    });
+    check(invalid_mode.contains("error") &&
+              invalid_mode["error"].value("message", std::string()).find(
+                  "enum") != std::string::npos,
+          "command schema validates enum properties");
+    Json invalid_retries = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 72},
+        {"method", "command"},
+        {"params", Json{{"name", "save"},
+                        {"args", Json{{"path", "notes.txt"},
+                                      {"retries", "many"}}}}},
+    });
+    check(invalid_retries.contains("error") &&
+              invalid_retries["error"].value("message", std::string()).find(
+                  "expected integer") != std::string::npos,
+          "command schema validates property types");
+    Json low_retries = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 73},
+        {"method", "command"},
+        {"params", Json{{"name", "save"},
+                        {"args", Json{{"path", "notes.txt"},
+                                      {"retries", -1}}}}},
+    });
+    check(low_retries.contains("error") &&
+              low_retries["error"].value("message", std::string()).find(
+                  "below minimum") != std::string::npos,
+          "command schema validates numeric bounds");
+    Json extra_property = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 74},
+        {"method", "command"},
+        {"params", Json{{"name", "save"},
+                        {"args", Json{{"path", "notes.txt"},
+                                      {"extra", 1}}}}},
+    });
+    check(extra_property.contains("error") &&
+              extra_property["error"].value("message", std::string()).find(
+                  "unexpected property") != std::string::npos,
+          "command schema rejects unexpected properties");
     auto save_notifications = protocol.take_notifications();
     bool saw_command_finished = false;
     for (const Json &notification : save_notifications) {

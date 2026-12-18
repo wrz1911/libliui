@@ -546,6 +546,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-478 | B4 Agency v0 键名映射：景、Notepad、UI preview、Qimen 的 `input.inject` key 事件在 `keysym` 为 0/缺失时接受 `key` 字符串，经 xkbcommon `xkb_keysym_from_name`（大小写不敏感）解析；各宿主显式链接 xkbcommon；Notepad Ctrl+N、Qimen h、景 Escape 测试改用键名 | 用户允许继续 B4 后续功能；键名映射沿用 xkbcommon 与系统键盘语义，不新建第二套键表；数值 `keysym` 非 0 时保持优先；不新增公共 C ABI；B-476、B-448 |
 | B-479 | B4 Agency v0 指针扩展字段：内部 `wl::PointerEvent` 增加 `mods`/`click_count`/`double_click`，真实输入与四个宿主的 `input.inject` 填充；`PointerInput` 把字段写入 `PointerAction`（UI 原有动作字段）；景已支持，Notepad/UI preview/Qimen 补齐；UI preview 指针验收附带扩展字段 | 用户允许继续 B4 后续功能；复用 UI 已存在的 PointerAction 字段，不新建点击状态机；点击计数/双击仍由 UI 与平台字段共同决定；不新增公共 C ABI；B-478、B-476 |
 | B-480 | B4 Agency v0 触摸覆盖补齐：景与奇门注册公共 `Window::inject_touch` 回调并把单触点 down/move/up/cancel 映射为指针 press/move/cancelled-release，保持 `input.inject` touch 与真实触摸共用同一窗口路径；Notepad/UI preview 继续使用 `TouchPointer`；`jing.agency` 用触摸切换聊天标签，`qimen.agency` 用触摸拖动主分栏 | 用户允许继续 B4 后续功能；景/奇门没有多指手势语义，采用单触点映射而非引入第二套触摸状态机；公共 `inject_touch` 在 B-476 已加入，本次不加 ABI；B-479、B-476 |
+| B-481 | B4 Agency v0 describe schema：命令 `arguments` 采用 JSON Schema 2020-12 的受支持子集并在 World 调用命令前校验；支持 `type`/`properties`/`required`/`enum`/`minimum`/`maximum`/`additionalProperties:false`，未知关键字忽略；空 schema 接受任意对象 | 用户允许继续 B4 后续功能；采用可增量扩展的 JSON Schema 子集而非自定义 DSL；校验在 World 内执行，同时对 C API 与 JSON-RPC 生效；不加公共 ABI；B-480 |
 
 ## 3. 继承自 Lyren
 

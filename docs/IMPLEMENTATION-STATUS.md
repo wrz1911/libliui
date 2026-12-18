@@ -277,6 +277,10 @@
   单触点触摸映射为指针 press/move/cancel-release；Notepad/UI preview 继续
   使用 `TouchPointer`；`jing.agency` 与 `qimen.agency` 用触摸验收
   （B-480）；
+- Agency v0 describe schema：命令 `arguments` 采用 JSON Schema 2020-12
+  受支持子集并在 `World::invoke_command` 前校验；支持 `type`/`properties`/
+  `required`/`enum`/`minimum`/`maximum`/`additionalProperties:false`；
+  `core.agency_world` 覆盖缺参、枚举、类型、数值边界与多余字段（B-481）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

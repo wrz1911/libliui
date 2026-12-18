@@ -489,6 +489,9 @@
   - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 和侧栏
     “导出”按钮、`session.export` 命令写入状态目录的 exports/，导出可见事件
     并从 artifact 还原大正文。
+  - Agency 命令的 `describe` 参数使用 JSON Schema 2020-12 受支持子集
+    （type/properties/required/enum/minimum/maximum/additionalProperties），
+    在 `World::invoke_command` 前校验；`core.agency_world` 覆盖失败路径。
   - 景的会话归档：`sessions.archived`、`SessionStore::set_archived()`；
     侧栏按“当前会话/已归档”分组，右键会话行弹出归档/取消归档菜单；
     归档只隐藏分组、不删除事件/历史/artifact；真实删除由用户自行操作数据库。

@@ -2120,3 +2120,24 @@ ctest --test-dir build-qimen -R '^qimen\.agency$' \
 - 2026-12-19 实测 `jing.agency`、`qimen.agency` 与 Notepad/UI preview 回归
   通过；全 15 个公共预设通过且计数不变；`scripts/check_docs_links.py` 与
   `git diff --check` 通过。
+
+## 74. Agency v0 命令参数 schema 校验（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_agency libliui_agency_world_test \
+  libliui_agency_c_abi_test
+ctest --test-dir build -R '^(core\.agency_world|agency\.c_abi)$' \
+  --output-on-failure
+```
+
+- `World::invoke_command` 在调用 handler 前按命令的 `arguments` schema
+  校验参数；支持 JSON Schema 2020-12 子集：`type`、`properties`、
+  `required`、`enum`、`minimum`、`maximum`、`additionalProperties:false`；
+  未列出的关键字忽略，空 schema 接受任意对象；
+- 参数顶层仍必须是对象；校验失败返回命令错误，消息以
+  `invalid command arguments:` 开头；`describe` 原样返回 schema；
+- `core.agency_world` 新增缺必填字段、enum、错误类型、数值边界与多余字段
+  用例；`agency.c_abi` 与四个宿主的 command 流程回归通过；
+- 2026-12-19 实测目标测试通过；全 15 个公共预设通过且计数不变；
+  `scripts/check_docs_links.py` 与 `git diff --check` 通过。

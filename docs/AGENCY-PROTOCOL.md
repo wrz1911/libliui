@@ -277,7 +277,11 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   "name":"save",
   "description":"保存当前文档",
   "arguments":{
-    "path":{"type":"string","optional":true}
+    "type":"object",
+    "properties":{
+      "path":{"type":"string"}
+    },
+    "required":["path"]
   },
   "example":{"path":"notes.txt"}
 }
@@ -285,6 +289,13 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 
 命令是应用语言的动词，不是 UI 自动化脚本。人类点击按钮、键盘触发、Agent
 调用 `command`，最终都必须走同一个应用动作，而不是三份实现。
+
+`describe` 的 `arguments` 使用 JSON Schema 2020-12 的受支持子集：
+`type`（`object`/`array`/`string`/`boolean`/`integer`/`number`/`null`）、
+`properties`、`required`、`enum`、`minimum`、`maximum`，以及
+`additionalProperties:false`；未列出的关键字按忽略处理，空 schema `{}`
+接受任意对象。World 在调用命令前校验参数；失败返回命令错误，消息以
+`invalid command arguments:` 开头。命令参数顶层始终必须是对象。
 
 ### 5.3 快照
 
@@ -571,7 +582,6 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 ## 10. v0 未决项
 
 - 大帧图像与 artifact/blob 的传输、压缩和生命周期；
-- `describe` 的 schema 是否采用 JSON Schema 2020-12 的子集；
 - `time.control` 的 replay/记录格式和确定性边界；
 - AT Profile 到各平台无障碍 API 的逐字段映射；
 - 多 Session、多 Agent 同时连接时的动作排序与冲突策略。

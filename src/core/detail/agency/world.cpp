@@ -7,6 +7,167 @@
 
 namespace libliui::agency {
 
+    namespace {
+
+        bool schema_type_matches(const Json &value, std::string_view type) {
+            if (type == "object") {
+                return value.is_object();
+            }
+            if (type == "array") {
+                return value.is_array();
+            }
+            if (type == "string") {
+                return value.is_string();
+            }
+            if (type == "boolean") {
+                return value.is_boolean();
+            }
+            if (type == "integer") {
+                return value.is_number_integer() || value.is_number_unsigned();
+            }
+            if (type == "number") {
+                return value.is_number();
+            }
+            if (type == "null") {
+                return value.is_null();
+            }
+            return false;
+        }
+
+        std::string schema_path(std::string_view base, std::string_view key) {
+            if (base.empty()) {
+                return "$." + std::string(key);
+            }
+            return std::string(base) + "." + std::string(key);
+        }
+
+        bool validate_schema(const Json &value, const Json &schema,
+                             std::string_view path, std::string &error) {
+            if (!schema.is_object()) {
+                error = std::string(path) + ": schema must be an object";
+                return false;
+            }
+            if (schema.contains("type")) {
+                const Json &type = schema["type"];
+                if (!type.is_string() ||
+                    !schema_type_matches(value, type.get<std::string>())) {
+                    error = std::string(path) + ": expected " +
+                            (type.is_string() ? type.get<std::string>()
+                                              : std::string("type string"));
+                    return false;
+                }
+            }
+            if (schema.contains("enum")) {
+                const Json &allowed = schema["enum"];
+                if (!allowed.is_array()) {
+                    error = std::string(path) + ": enum must be an array";
+                    return false;
+                }
+                bool found = false;
+                for (const Json &candidate : allowed) {
+                    if (candidate == value) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    error = std::string(path) + ": value is not in enum";
+                    return false;
+                }
+            }
+            if (value.is_number()) {
+                const double number = value.get<double>();
+                if (schema.contains("minimum")) {
+                    const Json &bound = schema["minimum"];
+                    if (!bound.is_number()) {
+                        error = std::string(path) +
+                                ": minimum must be a number";
+                        return false;
+                    }
+                    if (number < bound.get<double>()) {
+                        error = std::string(path) + ": value is below minimum";
+                        return false;
+                    }
+                }
+                if (schema.contains("maximum")) {
+                    const Json &bound = schema["maximum"];
+                    if (!bound.is_number()) {
+                        error = std::string(path) +
+                                ": maximum must be a number";
+                        return false;
+                    }
+                    if (number > bound.get<double>()) {
+                        error = std::string(path) + ": value is above maximum";
+                        return false;
+                    }
+                }
+            }
+            if (value.is_object()) {
+                if (schema.contains("required")) {
+                    const Json &required = schema["required"];
+                    if (!required.is_array()) {
+                        error = std::string(path) +
+                                ": required must be an array";
+                        return false;
+                    }
+                    for (const Json &key : required) {
+                        if (!key.is_string()) {
+                            error = std::string(path) +
+                                    ": required entries must be strings";
+                            return false;
+                        }
+                        if (!value.contains(key.get<std::string>())) {
+                            error = std::string(path) + ": missing required " +
+                                    key.get<std::string>();
+                            return false;
+                        }
+                    }
+                }
+                const Json *properties = nullptr;
+                if (schema.contains("properties")) {
+                    if (!schema["properties"].is_object()) {
+                        error = std::string(path) +
+                                ": properties must be an object";
+                        return false;
+                    }
+                    properties = &schema["properties"];
+                    for (auto it = properties->begin();
+                         it != properties->end(); ++it) {
+                        if (!value.contains(it.key())) {
+                            continue;
+                        }
+                        if (!validate_schema(
+                                value[it.key()], it.value(),
+                                schema_path(path, it.key()), error)) {
+                            return false;
+                        }
+                    }
+                }
+                if (schema.contains("additionalProperties")) {
+                    const Json &additional = schema["additionalProperties"];
+                    if (!additional.is_boolean()) {
+                        error = std::string(path) +
+                                ": additionalProperties must be a boolean";
+                        return false;
+                    }
+                    if (!additional.get<bool>()) {
+                        for (auto it = value.begin(); it != value.end();
+                             ++it) {
+                            if (properties == nullptr ||
+                                !properties->contains(it.key())) {
+                                error = std::string(path) +
+                                        ": unexpected property " + it.key();
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+    } // namespace
+
     World::World(WorldDesc desc)
     : app_name_(std::move(desc.app_name)),
       app_version_(std::move(desc.app_version)),
@@ -181,8 +342,17 @@ namespace libliui::agency {
 
     bool World::invoke_command(std::string_view name, const Json &args,
                                Json &result, std::string &error) {
-        if (command(name) == nullptr) {
+        const Command *descriptor = command(name);
+        if (descriptor == nullptr) {
             error = "unknown command: " + std::string(name);
+            return false;
+        }
+        if (!args.is_object()) {
+            error = "invalid command arguments: arguments must be an object";
+            return false;
+        }
+        if (!validate_schema(args, descriptor->arguments, "$", error)) {
+            error = "invalid command arguments: " + error;
             return false;
         }
         if (!command_handler_) {
