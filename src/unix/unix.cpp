@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <expected>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -26,9 +27,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include <nlohmann/json.hpp>
@@ -407,6 +410,44 @@ bool set_nonblocking(int fd) {
     const int flags = ::fcntl(fd, F_GETFL, 0);
     return flags >= 0 &&
            ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
+}
+
+std::string pty_shell_path() {
+    const char *shell = std::getenv("SHELL");
+    if (shell != nullptr && *shell != '\0') {
+        return shell;
+    }
+    return "/bin/sh";
+}
+
+std::expected<int, std::string> open_pty_master(
+    std::uint32_t rows, std::uint32_t cols, std::string &slave_name) {
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (master < 0) {
+        return std::unexpected(
+            std::string("posix_openpt failed: ") +
+            std::strerror(errno));
+    }
+    if (::grantpt(master) != 0 || ::unlockpt(master) != 0) {
+        const int error = errno;
+        (void)::close(master);
+        return std::unexpected(
+            std::string("grantpt/unlockpt failed: ") +
+            std::strerror(error));
+    }
+    const char *name = ::ptsname(master);
+    if (name == nullptr) {
+        const int error = errno;
+        (void)::close(master);
+        return std::unexpected(
+            std::string("ptsname failed: ") + std::strerror(error));
+    }
+    slave_name = name;
+    winsize window{};
+    window.ws_row = static_cast<unsigned short>(rows == 0 ? 24 : rows);
+    window.ws_col = static_cast<unsigned short>(cols == 0 ? 80 : cols);
+    (void)::ioctl(master, TIOCSWINSZ, &window);
+    return master;
 }
 
 struct Capture {
@@ -797,6 +838,261 @@ libliui_result run_shell_result(const char *command,
     }
 }
 
+CommandOutcome run_pty(std::string_view command, std::uint32_t timeout_ms,
+                       std::uint32_t rows, std::uint32_t cols,
+                       libliui_unix_shell_stream_fn callback,
+                       void *userdata,
+                       libliui_unix_shell_continue_fn continue_fn,
+                       void *continue_userdata,
+                       libliui_unix_pty_started_fn started_fn,
+                       void *started_userdata) {
+    CommandOutcome outcome;
+    outcome.value.struct_size = sizeof(outcome.value);
+    outcome.value.exit_code = -1;
+    outcome.value.term_signal = 0;
+
+    std::string command_copy(command);
+    std::string slave_name;
+    const auto master_result = open_pty_master(rows, cols, slave_name);
+    if (!master_result) {
+        outcome.result = LIBLIUI_RESULT_PLATFORM;
+        return outcome;
+    }
+    Fd master{*master_result};
+    const std::string shell = pty_shell_path();
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        outcome.result = LIBLIUI_RESULT_PLATFORM;
+        return outcome;
+    }
+    if (pid == 0) {
+        (void)::setsid();
+        const int slave =
+            ::open(slave_name.c_str(), O_RDWR | O_NOCTTY);
+        if (slave < 0) {
+            ::_exit(127);
+        }
+        (void)::ioctl(slave, TIOCSCTTY, 0);
+        if (::dup2(slave, STDIN_FILENO) < 0 ||
+            ::dup2(slave, STDOUT_FILENO) < 0 ||
+            ::dup2(slave, STDERR_FILENO) < 0) {
+            ::_exit(127);
+        }
+        if (slave > 2) {
+            (void)::close(slave);
+        }
+        (void)::close(master.value);
+        (void)::signal(SIGPIPE, SIG_DFL);
+        ::execl(shell.c_str(), shell.c_str(), "-c",
+                command_copy.c_str(), static_cast<char *>(nullptr));
+        ::_exit(127);
+    }
+    if (!set_nonblocking(master.value)) {
+        kill_process_group(pid, SIGKILL);
+        (void)::waitpid(pid, nullptr, 0);
+        outcome.result = LIBLIUI_RESULT_PLATFORM;
+        return outcome;
+    }
+    if (started_fn != nullptr) {
+        started_fn(started_userdata, static_cast<std::int32_t>(pid),
+                   master.value);
+    }
+
+    const std::uint32_t requested_timeout =
+        timeout_ms == 0 ? default_timeout_ms : timeout_ms;
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(requested_timeout);
+    Capture capture;
+    bool reaped = false;
+    bool master_open = true;
+    bool timed_out = false;
+    bool stop_requested = false;
+    bool term_sent = false;
+    bool kill_sent = false;
+    int status = 0;
+    std::chrono::steady_clock::time_point kill_deadline{};
+    std::chrono::steady_clock::time_point drain_deadline{};
+    const auto close_master = [&] {
+        close_if_open(master);
+        master_open = false;
+    };
+    const auto drain = [&] {
+        while (master_open) {
+            std::array<char, 8192> buffer{};
+            const ssize_t count =
+                ::read(master.value, buffer.data(), buffer.size());
+            if (count > 0) {
+                append_capture(capture, buffer.data(),
+                               static_cast<std::size_t>(count));
+                if (callback != nullptr &&
+                    !callback(userdata, LIBLIUI_UNIX_STREAM_STDOUT,
+                              buffer.data(),
+                              static_cast<std::uint32_t>(count))) {
+                    stop_requested = true;
+                    return;
+                }
+                continue;
+            }
+            if (count == 0) {
+                close_master();
+                return;
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                return;
+            }
+            close_master();
+            return;
+        }
+    };
+
+    while (true) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!reaped) {
+            if (continue_fn != nullptr &&
+                !continue_fn(continue_userdata)) {
+                stop_requested = true;
+            }
+            const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+            if (waited == pid) {
+                reaped = true;
+                drain_deadline =
+                    now + std::chrono::milliseconds(500);
+            } else if (waited < 0 && errno != EINTR) {
+                reaped = true;
+                drain_deadline =
+                    now + std::chrono::milliseconds(500);
+            }
+            if (!reaped && !timed_out && now >= deadline) {
+                timed_out = true;
+            }
+            if (!reaped && (timed_out || stop_requested)) {
+                if (!term_sent) {
+                    term_sent = true;
+                    kill_sent = false;
+                    kill_process_group(pid, SIGTERM);
+                    kill_deadline =
+                        now + std::chrono::milliseconds(200);
+                } else if (!kill_sent && now >= kill_deadline) {
+                    kill_sent = true;
+                    kill_process_group(pid, SIGKILL);
+                }
+            }
+        }
+        if (master_open) {
+            drain();
+        }
+        if (reaped && !master_open) {
+            break;
+        }
+        if (reaped && master_open && now >= drain_deadline) {
+            capture.truncated = true;
+            close_master();
+            break;
+        }
+        if (!master_open && !reaped) {
+            pollfd empty{};
+            const int poll_result = ::poll(&empty, 0, 20);
+            if (poll_result < 0 && errno != EINTR) {
+                break;
+            }
+            continue;
+        }
+        if (master_open) {
+            pollfd descriptor{};
+            descriptor.fd = master.value;
+            descriptor.events = POLLIN | POLLHUP | POLLERR;
+            const int poll_result = ::poll(&descriptor, 1, 20);
+            if (poll_result < 0 && errno != EINTR) {
+                break;
+            }
+            if (poll_result > 0) {
+                drain();
+            }
+        }
+    }
+    if (!reaped) {
+        kill_process_group(pid, SIGKILL);
+        (void)::waitpid(pid, &status, 0);
+    }
+    close_master();
+    if (WIFEXITED(status)) {
+        outcome.value.exit_code = WEXITSTATUS(status);
+        outcome.value.term_signal = 0;
+    } else if (WIFSIGNALED(status)) {
+        outcome.value.exit_code = -1;
+        outcome.value.term_signal = WTERMSIG(status);
+    }
+    outcome.value.timed_out = timed_out;
+    outcome.value.truncated = capture.truncated;
+    std::uint32_t stdout_length = 0;
+    std::uint32_t stderr_length = 0;
+    outcome.value.stdout_text =
+        allocate_text(capture.text, &stdout_length);
+    outcome.value.stderr_text = allocate_text("", &stderr_length);
+    if (outcome.value.stdout_text == nullptr ||
+        outcome.value.stderr_text == nullptr) {
+        libliui_unix_run_result_destroy(&outcome.value);
+        outcome.result = LIBLIUI_RESULT_OUT_OF_MEMORY;
+        return outcome;
+    }
+    outcome.value.stdout_length = stdout_length;
+    outcome.value.stderr_length = stderr_length;
+    return outcome;
+}
+
+libliui_result run_pty_result(
+    const char *command, uint32_t command_length, uint32_t timeout_ms,
+    uint32_t rows, uint32_t cols, libliui_unix_shell_stream_fn callback,
+    void *userdata, libliui_unix_shell_continue_fn continue_fn,
+    void *continue_userdata, libliui_unix_pty_started_fn started_fn,
+    void *started_userdata, libliui_unix_run_result *out_result) {
+    if (out_result == nullptr ||
+        out_result->struct_size < sizeof(*out_result) ||
+        !valid_text(command, command_length) || rows > 500 || cols > 500) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_result->exit_code = -1;
+    out_result->term_signal = 0;
+    out_result->timed_out = false;
+    out_result->truncated = false;
+    out_result->stdout_text = nullptr;
+    out_result->stdout_length = 0;
+    out_result->stderr_text = nullptr;
+    out_result->stderr_length = 0;
+    if (command == nullptr) {
+        command = "";
+    }
+    try {
+        CommandOutcome outcome =
+            run_pty(std::string_view(command, command_length),
+                    timeout_ms, rows, cols, callback, userdata,
+                    continue_fn, continue_userdata, started_fn,
+                    started_userdata);
+        if (outcome.result != LIBLIUI_RESULT_OK) {
+            return outcome.result;
+        }
+        out_result->exit_code = outcome.value.exit_code;
+        out_result->term_signal = outcome.value.term_signal;
+        out_result->timed_out = outcome.value.timed_out;
+        out_result->truncated = outcome.value.truncated;
+        out_result->stdout_text = outcome.value.stdout_text;
+        out_result->stdout_length = outcome.value.stdout_length;
+        out_result->stderr_text = outcome.value.stderr_text;
+        out_result->stderr_length = outcome.value.stderr_length;
+        const std::uint32_t struct_size = out_result->struct_size;
+        outcome.value.stdout_text = nullptr;
+        outcome.value.stderr_text = nullptr;
+        out_result->struct_size = struct_size;
+        return LIBLIUI_RESULT_OK;
+    } catch (...) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+}
+
 } // namespace
 
 extern "C" const char *
@@ -888,6 +1184,20 @@ libliui_unix_shell_run_stream_io(
     return run_shell_result(
         command, command_length, timeout_ms, callback, userdata,
         continue_fn, continue_userdata, stdin_fd, started_fn,
+        started_userdata, out_result);
+}
+
+extern "C" libliui_result
+libliui_unix_shell_run_pty(
+    const char *command, uint32_t command_length, uint32_t timeout_ms,
+    uint32_t rows, uint32_t cols,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
+    libliui_unix_pty_started_fn started_fn, void *started_userdata,
+    libliui_unix_run_result *out_result) {
+    return run_pty_result(
+        command, command_length, timeout_ms, rows, cols, callback,
+        userdata, continue_fn, continue_userdata, started_fn,
         started_userdata, out_result);
 }
 

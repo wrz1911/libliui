@@ -517,6 +517,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-449 | 稳定维护长期目标（用户批准）：执行 `docs/MAINTENANCE.md` 的 A1/A2/A3/A5/B1/B2 小项/B5/C1；允许这些目标所需的最小公共 API/ABI 追加；A4/A6/A7/B3/B2 大项/B4 及需用户决定事项暂缓；不改变 B-448 不新增其他功能 | 用户（2026-12-18）批准改进/维护项并允许少量新 ABI，要求先列长期目标、完成推荐项，需用户决定的暂缓 |
 | B-450 | 公开 UI 滚动无状态辅助（A2）：新增 `libliui_ui_scrollbar_layout`/`hit`/`drag_value` 与 `libliui_ui_scroll_area_layout` 及 C++ 封装；只返回轨道、滑块、视口、偏移和命中数据，不保存滚动/拖拽状态；景滚动条拖动改用这些辅助 | 执行 B-449 的 A2；景原来自行计算滚动条几何与点击/拖动换算，两个应用可复用无状态结果；几何与 `scrollbar_draw`/`scroll_area_draw` 共用实现，保持绘制与命中一致 |
 | B-451 | 公开 UI 扁平菜单无状态辅助（A3）：新增 `libliui_ui_menu_item_rect`/`item_at` 与 C++ `menu_item_rect`/`hit_menu`；条目/分隔线几何与 `menu_draw` 一致，仅非分隔项可命中，定位继续使用 `libliui_ui_layout_place_floating`；不保存 open/focus/hover 或外点关闭状态 | 执行 B-449 的 A3；景和奇门都在应用层重复计算菜单条目命中，公共 Menu 只有 measure/draw；先补扁平菜单几何，分组标题/滚动菜单和完整交互另设计 |
+| B-452 | `libliui_unix` PTY C ABI（A5）：新增 `libliui_unix_shell_run_pty`、`libliui_unix_pty_started_fn` 与 C++ `shell_run_pty`；新建 POSIX PTY、合并 stdout/stderr、回调 pid 与 borrowed master fd，调用方复制 master 写入输入；`$SHELL` 回退 `/bin/sh`，rows/cols 0→24/80；景 `shell_tty` 的本地 libliui_unix 路径改用该 C++ 封装 | 执行 B-449 的 A5；景与 unixd 已各自实现 PTY，本地路径从 `examples/jing` 回收；远端 unixd `shell.start tty:true` 保持同一 shell/终端语义；景应用不再直接依赖 `posix_openpt` |
 
 ## 3. 继承自 Lyren
 

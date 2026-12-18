@@ -395,7 +395,8 @@
   `libliui_net_request.cancel` 传输取消回调（C++ `Request.cancelled`）、
   独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
 - 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
-  原生 shell 执行、输出/退出码/超时结果、逐段输出与可取消流，独立共享 target、C ABI/C++26 封装与
+  原生 shell 执行、输出/退出码/超时结果、逐段输出与可取消流、PTY 命令执行
+  与 pid/master-fd 回调，独立共享 target、C ABI/C++26 封装与
   `unix.abi_*` 基线；原生文件句柄 open/pread/pwrite/ftruncate/fstat/close/fsync
   与目录句柄 open/next/close C ABI/C++ 封装；同时提供服务客户端 C ABI/C++ 封装；不依赖
   core/UI/Agent；声明式能力描述（LibreOffice/pandoc/ffmpeg/ripgrep/jq）按
@@ -426,11 +427,12 @@
 - 本地 shell 作业支持 `shell_input`（stdin，`stdin: true`）和
   `shell_signal`（进程组 INT/TERM/KILL 等）；native ABI 新增
   `libliui_unix_shell_run_stream_io`；unixd 通过持久 session 支持 stdio
-  与信号；
-- 原生 PTY：`shell_tty` 使用 `posix_openpt`/`grantpt`/`unlockpt` 创建伪终端，
-  子进程 `setsid`/`TIOCSCTTY`，合并 stdout/stderr 并复用 shell job 的
-  poll/input/signal/stop；`shell_input eof` 在 PTY 发送 Ctrl-D；测试
-  `jing.agent`；
+  与信号；PTY 命令执行新增 `libliui_unix_shell_run_pty`，开始回调给出 pid
+  与可复制的 master fd；
+- 原生 PTY：`shell_tty` 通过 `libliui::native::shell_run_pty` 使用
+  `libliui_unix` 的 PTY ABI，子进程 `setsid`/`TIOCSCTTY`，合并
+  stdout/stderr 并复用 shell job 的 poll/input/signal/stop；`shell_input eof`
+  在 PTY 发送 Ctrl-D；测试 `unix.shell` 与 `jing.agent`；
 - 远端 session PTY：unixd `shell.start` 的 `tty: true` 走服务端 POSIX PTY，
   景的 `--unix-socket` shell_tty 已接入；协议测试覆盖 PTY 输入、Ctrl-D 与
   输出；

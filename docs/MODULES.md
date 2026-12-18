@@ -31,7 +31,7 @@ World。宿主创建投影并负责同步、动作路由和生命周期。
 |---|---|---|
 | `libliui_image` | 图片解码/编码（当前 PNG；JPEG/WebP/GIF 待后续） | 独立 libpng 依赖；core/ui 不依赖；支持静态归档 |
 | `libliui_net` | 同步 HTTP(S) 基础（当前 libcurl easy API） | 独立 libcurl 依赖；core/ui 不依赖；支持静态归档 |
-| `libliui_unix` | 原生 UNIX 环境探测、能力清单与 shell 执行 | 首版可选模块；不依赖核心、UI、Agent；不要求 systemd；独立 C ABI |
+| `libliui_unix` | 原生 UNIX 环境探测、能力清单、shell 执行与 PTY 命令执行 | 首版可选模块；不依赖核心、UI、Agent；不要求 systemd；独立 C ABI |
 | `libliui_unixd` | 本地 UDS 能力服务：环境探测、shell 执行、SO_PEERCRED 认证 | 可选共享服务；不依赖 UI/Agent；远程通过 SSH/PAM 转发；见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_icons` | SVG 图标栅格化（当前 nanosvg） | 复用 vendored nanosvg；core/ui 不依赖；支持静态归档 |
 | `libliui_portal` | 文件选择器、桌面 portal 集成 | Linux：sd-bus / XDG portal；不强制 GTK |

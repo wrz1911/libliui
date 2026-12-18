@@ -898,3 +898,16 @@ libliui_core_canvas_draw_icon
 - 3×/4× 缩回不再只取单次双线性样本，而是在 shader 中按输出像素覆盖的源 texel 做盒式平均：3× 为 3×3 个双线性 tap，4× 为 2×2 个双线性组（每组覆盖 2×2 texel），等价于完整 3×3/4×4 盒过滤；1×/2× 保持单次采样；atlas 字形边距相应扩大到 2 texel；
 - 与系统 DPR 解耦，用户可在 1～4 之间连续选择；阴影预模糊 atlas 同步按超采样分辨率生成，阴影参数语义不变；
 - 不修改任何已有结构体或符号，只是追加符号；不改变图片/图标/控件默认渲染。
+
+## 26. libliui_unix PTY 命令执行（0.1.0 新增）
+
+- 新增 `libliui_unix_shell_run_pty` 与回调类型
+  `libliui_unix_pty_started_fn`：新 POSIX PTY 运行 shell 命令，stdout/
+  stderr 合并为一条流，结果沿用 `libliui_unix_run_result`（`stdout_text`
+  存合并捕获，`stderr_text` 为空）；
+- started 回调给出子进程 pid 与借用的 master fd；调用方需复制 master
+  才能跨调用或从其他线程写入输入；库在返回时关闭自己的 master fd；
+- rows/cols 为 0 时取 24×80，超过 500 返回 INVALID_ARGUMENT；timeout 0
+  沿用 30000ms；超时/取消沿用终止进程组语义；
+- C++ `libliui::native::shell_run_pty` 提供 std::function 封装；已有
+  `shell_run*` 与 `libliui_unix_client_*` 接口不变。

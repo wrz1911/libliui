@@ -71,6 +71,14 @@ typedef bool (LIBLIUI_CALL *libliui_unix_shell_continue_fn)(
 typedef void (LIBLIUI_CALL *libliui_unix_shell_started_fn)(
     void *userdata, int32_t pid);
 
+/*
+ * Called after a PTY command has been forked. master_fd is borrowed and is
+ * valid for the duration of the call; duplicate it if it must outlive the
+ * call (for example to write terminal input from another thread).
+ */
+typedef void (LIBLIUI_CALL *libliui_unix_pty_started_fn)(
+    void *userdata, int32_t pid, int32_t master_fd);
+
 LIBLIUI_UNIX_API libliui_result
 libliui_unix_shell_run_stream(const char *command, uint32_t command_length,
                               uint32_t timeout_ms,
@@ -100,6 +108,25 @@ libliui_unix_shell_run_stream_io(
     libliui_unix_shell_stream_fn callback, void *userdata,
     libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
     libliui_unix_shell_started_fn started_fn, void *started_userdata,
+    libliui_unix_run_result *out_result);
+
+/*
+ * Run a command on a fresh POSIX PTY with its own controlling terminal.
+ * stdout and stderr are merged; callback receives LIBLIUI_UNIX_STREAM_STDOUT
+ * only. The result's stdout_text contains the merged capture and
+ * stderr_text is empty. rows/cols 0 select 24x80; values above 500 are
+ * invalid. started_fn receives the child pid and a borrowed master fd.
+ * timeout_ms == 0 selects 30000 ms. Input is supplied by writing to a
+ * duplicated master fd; the caller owns that duplicate and any terminal
+ * input state. The call owns and closes its own master fd on return.
+ */
+LIBLIUI_UNIX_API libliui_result
+libliui_unix_shell_run_pty(
+    const char *command, uint32_t command_length, uint32_t timeout_ms,
+    uint32_t rows, uint32_t cols,
+    libliui_unix_shell_stream_fn callback, void *userdata,
+    libliui_unix_shell_continue_fn continue_fn, void *continue_userdata,
+    libliui_unix_pty_started_fn started_fn, void *started_userdata,
     libliui_unix_run_result *out_result);
 
 LIBLIUI_UNIX_API libliui_result

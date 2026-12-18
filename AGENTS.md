@@ -94,10 +94,11 @@
 - 设备丢失重建、GPU stencil、Paint 其余 filter 与更细粒度授权属于后续可靠性
   和完备性工作。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
-  `libliui_unix`。`libliui_unix` 首版已提供环境探测、能力清单与 shell 执行；
+  `libliui_unix`。`libliui_unix` 已提供环境探测、能力清单、shell 执行与 PTY
+  命令执行 C ABI；
   最大区别/性能取向：景把系统能力原生链接进 Agent 进程，不做工具壳、
-  Node/DSH 工具运行时或本地 HTTP 桥；`shell_tty` 在 examples 层使用真实
-  POSIX PTY（真实控制终端/作业控制），shell/PTY 任务和原生文件句柄可跨
+  Node/DSH 工具运行时或本地 HTTP 桥；`shell_tty` 通过 `libliui_unix` PTY
+  ABI 使用真实 POSIX PTY（真实控制终端/作业控制），shell/PTY 任务和原生文件句柄可跨
   工具步骤保持，默认本地走 `libliui_unix` C ABI，`--unix-socket` 仅用于
   服务化/远端。真实 shell 仍复用系统工具，性能不是绕过权限/审批的理由；
   详见 `JING.md` §1.1 与 B-437。

@@ -19,6 +19,7 @@ libliui_unix_file_write
 libliui_unix_result_message
 libliui_unix_run_result_destroy
 libliui_unix_shell_run
+libliui_unix_shell_run_pty
 libliui_unix_shell_run_stream
 libliui_unix_shell_run_stream_ex
 libliui_unix_shell_run_stream_io

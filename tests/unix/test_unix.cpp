@@ -268,6 +268,58 @@ int main() {
                   "shell started callback reports process-group id");
         }
     }
+    {
+        const char *previous_shell = std::getenv("SHELL");
+        const std::string saved_shell =
+            previous_shell != nullptr ? previous_shell : "";
+        (void)::setenv("SHELL", "/bin/sh", 1);
+        std::string captured;
+        std::int32_t pty_pid = 0;
+        int master_copy = -1;
+        bool wrote = false;
+        const auto result = shell_run_pty(
+            "printf 'ready\\n'; cat", 5000, 24, 80,
+            [&](bool stderr, std::string_view chunk) {
+                check(!stderr, "pty output is merged stdout");
+                captured.append(chunk);
+                if (!wrote && captured.find("ready") !=
+                                  std::string::npos &&
+                    master_copy >= 0) {
+                    const std::string_view input = "hello\n\x04";
+                    wrote = ::write(master_copy, input.data(),
+                                    input.size()) ==
+                            static_cast<ssize_t>(input.size());
+                }
+                return true;
+            },
+            {},
+            [&](std::int32_t pid, std::int32_t master_fd) {
+                pty_pid = pid;
+                master_copy = ::dup(master_fd);
+                check(master_copy >= 0,
+                      "pty master can be duplicated");
+            });
+        if (master_copy >= 0) {
+            (void)::close(master_copy);
+        }
+        if (saved_shell.empty()) {
+            (void)::unsetenv("SHELL");
+        } else {
+            (void)::setenv("SHELL", saved_shell.c_str(), 1);
+        }
+        check(result.has_value(), "pty shell run succeeds");
+        check(pty_pid > 0, "pty started callback reports pid");
+        check(wrote, "pty input reaches terminal");
+        if (result) {
+            check(result->exit_code == 0, "pty exit status");
+            check(!result->timed_out, "pty not timed out");
+            check(result->stdout_text.find("hello") !=
+                      std::string::npos,
+                  "pty output includes input echo");
+            check(result->stderr_text.empty(),
+                  "pty merges stderr into stdout");
+        }
+    }
 
     char *text = nullptr;
     std::uint32_t length = 0;

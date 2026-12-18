@@ -27,9 +27,7 @@
 #include <utility>
 #include <vector>
 #include <signal.h>
-#include <termios.h>
 #include <sys/inotify.h>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1262,197 +1260,6 @@ std::vector<ProcInfo> scan_proc() {
     return result;
 }
 
-std::string pty_shell_path() {
-    const char *shell = std::getenv("SHELL");
-    if (shell != nullptr && *shell != '\0') {
-        return shell;
-    }
-    return "/bin/sh";
-}
-
-std::expected<int, std::string> open_pty_master(int rows, int cols,
-                                                std::string &slave_name) {
-    const int master =
-        ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
-    if (master < 0) {
-        return std::unexpected(
-            std::string("posix_openpt failed: ") +
-            std::strerror(errno));
-    }
-    if (::grantpt(master) != 0 || ::unlockpt(master) != 0) {
-        const int error = errno;
-        (void)::close(master);
-        return std::unexpected(
-            std::string("grantpt/unlockpt failed: ") +
-            std::strerror(error));
-    }
-    const char *name = ::ptsname(master);
-    if (name == nullptr) {
-        const int error = errno;
-        (void)::close(master);
-        return std::unexpected(
-            std::string("ptsname failed: ") + std::strerror(error));
-    }
-    slave_name = name;
-    winsize window{};
-    window.ws_row = static_cast<unsigned short>(std::clamp(rows, 1, 500));
-    window.ws_col = static_cast<unsigned short>(std::clamp(cols, 1, 500));
-    (void)::ioctl(master, TIOCSWINSZ, &window);
-    return master;
-}
-
-std::expected<libliui::native::RunResult, std::string>
-run_pty_stream(std::string command, std::string shell_path,
-               std::string slave_name, int master_fd,
-               std::uint32_t timeout_ms, ShellStream stream,
-               ShellContinue continue_run,
-               std::function<void(std::int32_t)> started) {
-    libliui::native::RunResult result;
-    result.exit_code = -1;
-    result.term_signal = 0;
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        const int error = errno;
-        (void)::close(master_fd);
-        return std::unexpected(
-            std::string("pty fork failed: ") + std::strerror(error));
-    }
-    if (pid == 0) {
-        (void)::setsid();
-        const int slave =
-            ::open(slave_name.c_str(), O_RDWR | O_NOCTTY);
-        if (slave < 0) {
-            ::_exit(127);
-        }
-        (void)::ioctl(slave, TIOCSCTTY, 0);
-        (void)::dup2(slave, STDIN_FILENO);
-        (void)::dup2(slave, STDOUT_FILENO);
-        (void)::dup2(slave, STDERR_FILENO);
-        if (slave > 2) {
-            (void)::close(slave);
-        }
-        (void)::close(master_fd);
-        (void)::signal(SIGPIPE, SIG_DFL);
-        ::execl(shell_path.c_str(), shell_path.c_str(), "-c",
-                command.c_str(), static_cast<char *>(nullptr));
-        ::_exit(127);
-    }
-    if (started) {
-        started(static_cast<std::int32_t>(pid));
-    }
-    const int flags = ::fcntl(master_fd, F_GETFL, 0);
-    if (flags >= 0) {
-        (void)::fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
-    }
-    std::string output;
-    bool timed_out = false;
-    bool cancelled = false;
-    bool reaped = false;
-    bool term_sent = false;
-    bool kill_sent = false;
-    int status = 0;
-    const auto deadline =
-        std::chrono::steady_clock::now() +
-        std::chrono::milliseconds(timeout_ms);
-    auto kill_deadline = deadline;
-    const auto drain = [&] {
-        for (;;) {
-            std::array<char, 8192> buffer{};
-            const ssize_t count =
-                ::read(master_fd, buffer.data(), buffer.size());
-            if (count > 0) {
-                output.append(buffer.data(),
-                              static_cast<std::size_t>(count));
-                if (stream &&
-                    !stream(false, std::string_view(
-                                       buffer.data(),
-                                       static_cast<std::size_t>(count)))) {
-                    cancelled = true;
-                }
-                continue;
-            }
-            if (count < 0 && errno == EINTR) {
-                continue;
-            }
-            break;
-        }
-    };
-    while (!reaped) {
-        drain();
-        const pid_t waited = ::waitpid(pid, &status, WNOHANG);
-        if (waited == pid) {
-            reaped = true;
-            break;
-        }
-        const auto now = std::chrono::steady_clock::now();
-        if (!timed_out && now >= deadline) {
-            timed_out = true;
-        }
-        if (continue_run && !continue_run()) {
-            cancelled = true;
-        }
-        if (timed_out || cancelled) {
-            if (!term_sent) {
-                (void)::kill(-pid, SIGTERM);
-                term_sent = true;
-                kill_deadline =
-                    now + std::chrono::milliseconds(300);
-            } else if (!kill_sent && now >= kill_deadline) {
-                (void)::kill(-pid, SIGKILL);
-                kill_sent = true;
-            }
-        }
-        pollfd descriptor{};
-        descriptor.fd = master_fd;
-        descriptor.events = POLLIN;
-        const int ready = ::poll(&descriptor, 1, 50);
-        if (ready < 0 && errno != EINTR) {
-            break;
-        }
-    }
-    for (;;) {
-        std::array<char, 8192> buffer{};
-        const ssize_t count =
-            ::read(master_fd, buffer.data(), buffer.size());
-        if (count > 0) {
-            output.append(buffer.data(),
-                          static_cast<std::size_t>(count));
-            if (stream &&
-                !stream(false, std::string_view(
-                                   buffer.data(),
-                                   static_cast<std::size_t>(count)))) {
-                cancelled = true;
-            }
-            continue;
-        }
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count < 0 &&
-            (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            pollfd descriptor{};
-            descriptor.fd = master_fd;
-            descriptor.events = POLLIN;
-            const int ready = ::poll(&descriptor, 1, 10);
-            if (ready <= 0) {
-                break;
-            }
-            continue;
-        }
-        break;
-    }
-    (void)::close(master_fd);
-    result.stdout_text = std::move(output);
-    result.timed_out = timed_out;
-    if (WIFEXITED(status)) {
-        result.exit_code = WEXITSTATUS(status);
-    }
-    if (WIFSIGNALED(status)) {
-        result.term_signal = WTERMSIG(status);
-    }
-    return result;
-}
-
 bool write_text_file(const std::filesystem::path &path,
                      std::string_view text) {
     std::ofstream file(path,
@@ -2334,27 +2141,10 @@ std::string Agent::run_shell(std::string_view arguments) {
     job->id = "shell-" + std::to_string(next_job_id_++);
     job->command = command;
     int stdin_read = -1;
-    int pty_master = -1;
-    std::string pty_slave;
     if (tty) {
         job->tty = true;
     }
-    if (tty && !shell_) {
-        auto master = open_pty_master(tty_rows, tty_cols, pty_slave);
-        if (!master) {
-            return master.error();
-        }
-        pty_master = *master;
-        const int write_fd = ::dup(pty_master);
-        if (write_fd < 0) {
-            const int error = errno;
-            (void)::close(pty_master);
-            return std::string("不能复制 PTY 主端: ") +
-                   std::strerror(error);
-        }
-        (void)::fcntl(write_fd, F_SETFD, FD_CLOEXEC);
-        job->stdin_write_fd = write_fd;
-    } else if (use_stdin && !shell_) {
+    if (use_stdin && !shell_) {
         std::array<int, 2> pipe_fds{-1, -1};
         if (::pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
             return std::string("不能创建 stdin 管道: ") +
@@ -2377,11 +2167,9 @@ std::string Agent::run_shell(std::string_view arguments) {
         jobs_[job->id] = job;
     }
     job->control = std::make_shared<ShellControl>();
-    const std::string pty_shell = tty ? pty_shell_path() : std::string{};
     job->worker = std::jthread(
-        [this, raw = job.get(), stdin_read, tty, pty_master,
-         pty_slave, pty_shell, control = job->control, use_stdin,
-         tty_rows, tty_cols]() {
+        [this, raw = job.get(), stdin_read, tty,
+         control = job->control, use_stdin, tty_rows, tty_cols]() {
         ShellJob *job = raw;
         const auto stream =
             [this, job](bool stderr, std::string_view chunk) -> bool {
@@ -2409,14 +2197,24 @@ std::string Agent::run_shell(std::string_view arguments) {
             std::lock_guard lock(job->mutex);
             job->pid = pid;
         };
+        const auto pty_started = [job](std::int32_t pid,
+                                       std::int32_t master_fd) {
+            std::lock_guard lock(job->mutex);
+            job->pid = pid;
+            const int write_fd = ::dup(master_fd);
+            if (write_fd >= 0) {
+                (void)::fcntl(write_fd, F_SETFD, FD_CLOEXEC);
+                job->stdin_write_fd = write_fd;
+            }
+        };
         std::expected<libliui::native::RunResult, std::string> result;
         if (tty && !shell_) {
-            auto pty = run_pty_stream(
-                job->command, pty_shell, pty_slave, pty_master,
-                settings_.shell_timeout_ms, stream, continue_run,
-                started);
+            auto pty = libliui::native::shell_run_pty(
+                job->command, settings_.shell_timeout_ms, tty_rows,
+                tty_cols, stream, continue_run, pty_started);
             if (!pty) {
-                result = std::unexpected(pty.error());
+                result = std::unexpected(
+                    std::string(pty.error().message));
             } else {
                 result = std::move(*pty);
             }

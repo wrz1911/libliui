@@ -43,9 +43,9 @@
 工具服务**。这是景相对于工具壳式 Agent 工具的最大区别，也是明显的性能
 取向：
 
-- `shell_tty` 直接使用 POSIX PTY（`posix_openpt`/`grantpt`/`unlockpt`，
-  子进程 `setsid`/`TIOCSCTTY`），保留真实控制终端、行规程、输入/回显、
-  信号和作业控制，不是模拟终端；
+- `shell_tty` 使用 `libliui_unix` 的 PTY C ABI 启动真实 POSIX PTY
+  （`posix_openpt`/`grantpt`/`unlockpt`，子进程 `setsid`/`TIOCSCTTY`），
+  保留真实控制终端、行规程、输入/回显、信号和作业控制，不是模拟终端；
 - shell/PTY 任务在一次工具调用结束后仍保留同一个 `job_id`，由
   `shell_poll`/`shell_input`/`shell_signal`/`shell_stop` 继续控制；
 - 文件操作直接使用 `openat`/`pread`/`pwrite`/`ftruncate`/`fsync` 等原生
@@ -96,7 +96,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 | `libliui_canvas_agency` | Canvas → World 投影 |
 | `libliui_agency_atspi` | World → AT-SPI 投影 |
 | `libliui_net` | 可选 HTTP(S) 客户端，支持同步请求与分块流式回调，用于模型 API 与会话下载 |
-| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；PTY C ABI 仍待后续，景的 `shell_tty` 在 examples 层使用 POSIX PTY；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
+| `libliui_unix` | 首版可选系统能力模块：环境探测、工具清单、shell 执行、逐段输出与可取消流、stdin/pid 回调、PTY 命令执行 C ABI、原生文件句柄（open/pread/pwrite/ftruncate/fstat/close/fsync）与目录句柄（opendir/readdir）；景的 `shell_tty` 使用该 PTY ABI；C++ 封装位于 `libliui::native`（避免系统 `unix` 宏） |
 | `libliui_unixd` | 首版本地 UDS 服务：环境/shell 能力、`shell.run.stream`、`SO_PEERCRED` 同 uid 认证；远程经 SSH/PAM 转发，见 [`UNIXD.md`](UNIXD.md) |
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业、原生文件句柄与 web_search 工具 |
 | DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
@@ -112,7 +112,7 @@ shell 和系统工具，不重写 bash；结构化能力存在也不等于绕过
 
 | 模块/目标 | 位置 | 职责 |
 |---|---|---|
-| `libliui_unix_plugins` | 后续可选 | 需要结构化句柄、PTY、桌面会话等能力时的原生插件 |
+| `libliui_unix_plugins` | 后续可选 | 需要更多结构化句柄、桌面会话等能力时的原生插件 |
 
 Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，才把稳定部分提取
 为独立的 `libliui_agent` 模块；不先建立无人使用的框架。
@@ -142,7 +142,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 
 当前首版状态：
 
-- `libliui_unix` 环境探测与 shell 执行已有 C ABI、C++ 封装、ABI 与测试；
+- `libliui_unix` 环境探测、shell 执行与 PTY 命令执行已有 C ABI、C++ 封装、
+  ABI 与测试；
 - `libliui_unix` 已提供逐段 stdout/stderr 流，`libliui-unixd` 通过
   `shell.run.stream` 事件转发，景的右侧系统窗口实时显示；流式执行可接收
   取消回调，终止整个进程组；
@@ -204,7 +205,7 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
 
 1. 扩展景的 World 语义与 AT-SPI 覆盖；
 2. 验证 SSH 密码登录路径与更多远程部署场景；
-3. 原生 PTY 的 `libliui_unix` C ABI、插件、桌面前台输入/屏幕捕获等后续能力；
+3. `libliui_unix_plugins`、桌面前台输入/屏幕捕获等后续能力；
 4. 记忆/备份的长期保留、冷归档与容量降级已实现（B-443/B-444）；定时验证
    与恢复演练继续由用户显式触发，btrfs 操作级 checkpoint 不单独实现
    （B-440）。
@@ -720,7 +721,9 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   started(pid) 回调；`libliui_unix` ABI 快照已更新。远端 unixd 通过
   `shell.start/poll/input/signal/stop` 持久 session 支持 stdin 与信号；
   ServiceClient 和景的远端 ShellRunner 已接入这条路径；`tty: true` 的
-  session 也在服务端使用 POSIX PTY。
+  session 也在服务端使用 POSIX PTY。本地 PTY 命令执行使用
+  `libliui_unix_shell_run_pty`，started 回调给出 pid 与可复制的 master fd；
+  `shell_run_pty` 是 C++ 封装。
 - `shell_tty` 启动真实伪终端：子进程 `setsid` 并接管 slave 为控制终端，
   stdout/stderr 合流，行规程和回显生效；默认 24×80，可传 `rows`/`cols`。
   它仍返回同一套 `job_id`，由 `shell_poll`/`shell_input`/`shell_signal`/

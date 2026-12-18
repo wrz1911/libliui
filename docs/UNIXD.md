@@ -162,8 +162,8 @@ libliui_unix_client_request_json(client, request_json, request_length,
 
 发送和接收 JSON result；C++ ServiceClient 对应 `request_json()`。它让
 `shell.start/poll/input/signal/stop` 等新操作无需继续扩展大量专用 C ABI。
-景的远端 `ShellRunner` 已使用这条 session 路径支持 stdin 和信号；PTY
-尚未接入。
+景的远端 `ShellRunner` 已使用这条 session 路径支持 stdin、信号和
+`tty: true` 的 PTY。
 
 流式入口：
 

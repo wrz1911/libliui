@@ -36,6 +36,8 @@ using StreamCallback = std::function<bool(bool stderr,
                                           std::string_view chunk)>;
 using ContinueCallback = std::function<bool()>;
 using StartedCallback = std::function<void(std::int32_t pid)>;
+using PtyStartedCallback = std::function<void(std::int32_t pid,
+                                              std::int32_t master_fd)>;
 
 namespace detail {
 
@@ -138,6 +140,50 @@ shell_run_stream(std::string_view command, std::uint32_t timeout_ms,
     const libliui_result result = libliui_unix_shell_run_stream_io(
         command.data(), static_cast<std::uint32_t>(command.size()),
         timeout_ms, stdin_fd, trampoline, &callback,
+        continue_callback ? continue_trampoline : nullptr,
+        &continue_callback,
+        started_callback ? started_trampoline : nullptr,
+        &started_callback, &owner.value);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return detail::take_result(owner.value);
+}
+
+/*
+ * Run a command on a fresh PTY. The started callback receives a borrowed
+ * master fd; duplicate it if input must be written after the call or from
+ * another thread. Output is merged into stdout.
+ */
+[[nodiscard]] inline std::expected<RunResult, Error>
+shell_run_pty(std::string_view command,
+              std::uint32_t timeout_ms = 30000,
+              std::uint32_t rows = 24, std::uint32_t cols = 80,
+              StreamCallback callback = {},
+              ContinueCallback continue_callback = {},
+              PtyStartedCallback started_callback = {}) {
+    if (command.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(
+            make_error(LIBLIUI_RESULT_INVALID_ARGUMENT));
+    }
+    detail::ResultOwner owner;
+    const auto trampoline =
+        +[](void *userdata, libliui_unix_stream_kind stream,
+            const char *data, std::uint32_t length) -> bool {
+            return detail::call_stream_callback(
+                *static_cast<StreamCallback *>(userdata), stream, data,
+                length);
+        };
+    const auto continue_trampoline = +[](void *userdata) -> bool {
+        return (*static_cast<ContinueCallback *>(userdata))();
+    };
+    const auto started_trampoline =
+        +[](void *userdata, std::int32_t pid, std::int32_t master_fd) {
+            (*static_cast<PtyStartedCallback *>(userdata))(pid, master_fd);
+        };
+    const libliui_result result = libliui_unix_shell_run_pty(
+        command.data(), static_cast<std::uint32_t>(command.size()),
+        timeout_ms, rows, cols, trampoline, &callback,
         continue_callback ? continue_trampoline : nullptr,
         &continue_callback,
         started_callback ? started_trampoline : nullptr,
