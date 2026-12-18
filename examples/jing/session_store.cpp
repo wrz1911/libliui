@@ -13,6 +13,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -164,6 +165,33 @@ std::string read_boot_id() {
         }
     }
     return normalized;
+}
+
+std::optional<std::uint64_t> process_start_ticks(pid_t pid) {
+    if (pid <= 0) {
+        return std::nullopt;
+    }
+    std::ifstream input("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    if (!std::getline(input, line)) {
+        return std::nullopt;
+    }
+    const auto close = line.rfind(')');
+    if (close == std::string::npos) {
+        return std::nullopt;
+    }
+    std::istringstream fields(line.substr(close + 1));
+    std::string token;
+    for (int index = 1; index <= 20; ++index) {
+        if (!(fields >> token)) {
+            return std::nullopt;
+        }
+    }
+    try {
+        return std::stoull(token);
+    } catch (...) {
+        return std::nullopt;
+    }
 }
 
 std::string new_session_id() {
@@ -659,7 +687,10 @@ bool SessionStore::ensure_schema() {
             call_id TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL,
             started_at INTEGER NOT NULL DEFAULT 0,
-            finished_at INTEGER NOT NULL DEFAULT 0
+            finished_at INTEGER NOT NULL DEFAULT 0,
+            owner_boot_id TEXT NOT NULL DEFAULT '',
+            owner_pid INTEGER NOT NULL DEFAULT 0,
+            owner_started_at INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS jobs_status_time
             ON jobs(status, created_at);
@@ -889,6 +920,51 @@ bool SessionStore::ensure_schema() {
                 db_,
                 "ALTER TABLE backups ADD COLUMN deletion_note "
                 "TEXT NOT NULL DEFAULT '';",
+                &error)) {
+            return false;
+        }
+    }
+    Statement job_columns(db_, "PRAGMA table_info(jobs)");
+    if (!job_columns) {
+        return false;
+    }
+    bool has_owner_boot_id = false;
+    bool has_owner_pid = false;
+    bool has_owner_started_at = false;
+    while (job_columns.step_row()) {
+        const std::string name =
+            column_text(job_columns.get(), 1);
+        if (name == "owner_boot_id") {
+            has_owner_boot_id = true;
+        } else if (name == "owner_pid") {
+            has_owner_pid = true;
+        } else if (name == "owner_started_at") {
+            has_owner_started_at = true;
+        }
+    }
+    if (!has_owner_boot_id) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE jobs ADD COLUMN owner_boot_id "
+                "TEXT NOT NULL DEFAULT '';",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_owner_pid) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE jobs ADD COLUMN owner_pid "
+                "INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_owner_started_at) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE jobs ADD COLUMN owner_started_at "
+                "INTEGER NOT NULL DEFAULT 0;",
                 &error)) {
             return false;
         }
@@ -1896,7 +1972,9 @@ std::string SessionStore::create_job(
     Statement statement(
         db_,
         "INSERT INTO jobs(id, kind, status, request, session_id, "
-        "call_id, created_at) VALUES(?, ?, 'queued', ?, ?, ?, ?)");
+        "call_id, created_at, owner_boot_id, owner_pid, "
+        "owner_started_at) "
+        "VALUES(?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)");
     if (!statement) {
         return {};
     }
@@ -1906,6 +1984,14 @@ std::string SessionStore::create_job(
     statement.bind_text(4, session_id);
     statement.bind_text(5, call_id);
     statement.bind_int64(6, now_ms());
+    statement.bind_text(7, read_boot_id());
+    statement.bind_int64(8, static_cast<std::int64_t>(::getpid()));
+    const auto started = process_start_ticks(::getpid());
+    statement.bind_int64(
+        9,
+        started
+            ? static_cast<std::int64_t>(*started)
+            : 0);
     if (!statement.step_done()) {
         return {};
     }
@@ -1989,17 +2075,59 @@ void SessionStore::fail_interrupted_jobs() {
     if (db_ == nullptr) {
         return;
     }
-    Statement statement(
-        db_,
-        "UPDATE jobs SET status = 'failed', "
-        "error = 'interrupted by process restart', "
-        "finished_at = ? "
-        "WHERE status IN ('queued', 'running')");
-    if (!statement) {
-        return;
+    const std::string boot_id = read_boot_id();
+    const pid_t self = ::getpid();
+    std::vector<std::string> interrupted;
+    {
+        Statement select(
+            db_,
+            "SELECT id, owner_boot_id, owner_pid, owner_started_at "
+            "FROM jobs WHERE status IN ('queued', 'running')");
+        if (!select) {
+            return;
+        }
+        while (select.step_row()) {
+            const std::string id = column_text(select.get(), 0);
+            const std::string owner_boot =
+                column_text(select.get(), 1);
+            const std::int64_t owner_pid =
+                sqlite3_column_int64(select.get(), 2);
+            const std::uint64_t owner_started =
+                static_cast<std::uint64_t>(
+                    sqlite3_column_int64(select.get(), 3));
+            bool owner_alive = false;
+            if (!owner_boot.empty() && owner_boot == boot_id &&
+                owner_pid > 0) {
+                if (owner_pid == static_cast<std::int64_t>(self)) {
+                    owner_alive = true;
+                } else {
+                    const auto current_start =
+                        process_start_ticks(
+                            static_cast<pid_t>(owner_pid));
+                    owner_alive =
+                        current_start &&
+                        *current_start == owner_started;
+                }
+            }
+            if (!owner_alive) {
+                interrupted.push_back(id);
+            }
+        }
     }
-    statement.bind_int64(1, now_ms());
-    (void)statement.step_done();
+    for (const std::string &id : interrupted) {
+        Statement update(
+            db_,
+            "UPDATE jobs SET status = 'failed', "
+            "error = 'interrupted by process restart', "
+            "finished_at = ? "
+            "WHERE id = ? AND status IN ('queued', 'running')");
+        if (!update) {
+            return;
+        }
+        update.bind_int64(1, now_ms());
+        update.bind_text(2, id);
+        (void)update.step_done();
+    }
 }
 
 bool SessionStore::prune_finished_jobs(std::size_t keep) {

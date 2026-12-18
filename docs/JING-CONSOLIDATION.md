@@ -98,11 +98,16 @@
    - 修复：两处都额外提供 `stable_ref` 与 `ref_value`，保留旧字段以兼容
      已接入的调用；`jing.memory`/`jing.backup_agent` 覆盖。
 
+5. **多实例启动会误失败其他实例的 jobs**
+   - jobs 增加 owner_boot_id/owner_pid/owner_started_at；启动清理只失败
+     boot 不同或 owner 进程已退出/启动时刻不匹配的任务。
+   - 由 `jing.jobs` 覆盖：同一存活 owner 的 running job 保留，stale owner
+     的 job 被标 failed。
+
 ### 3.2 仍需优先加固
 
 | 风险 | 建议 |
 |---|---|
-| jobs 多实例共用同一 state 目录 | 启动时 `fail_interrupted_jobs` 会把另一实例仍在运行的任务标失败；应加实例 owner/heartbeat 或只清理过期 owner |
 | 单个 worker 长任务阻塞后续 job | 目前 btrfs 授权等待会占住整个队列；至少需要取消/超时/owner 策略，或给 UI 可见状态 |
 | 自动快照时间桶和 helper 新命令 | 需要补 `snapshot-prune`/`prune` 的 helper 集成测试；旧 helper 降级路径已写但未自动验证 |
 | checkpoint 分类启发式 | 只读/写 shell 分类是保守启发式，可能误判/漏判；自定义工具默认当写操作为安全，但不能承诺精确 |
@@ -142,11 +147,10 @@
 
 ### P1
 
-1. jobs 多实例 owner/heartbeat 或启动清理范围限定。
-2. operation_context 补同一 turn 的所有备份或明确只关联 last operation。
-3. operation_context 的 journal 查询移出 store 长期锁，补超时/可关闭。
-4. 增加自动验证/演练调度与失败可见性。
-5. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。
+1. operation_context 补同一 turn 的所有备份或明确只关联 last operation。
+2. operation_context 的 journal 查询移出 store 长期锁，补超时/可关闭。
+3. 增加自动验证/演练调度与失败可见性。
+4. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。
 
 ### P2（只有需求明确后才做）
 

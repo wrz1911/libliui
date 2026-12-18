@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <nlohmann/json.hpp>
+#include <sqlite3.h>
 
 namespace {
 
@@ -46,6 +47,26 @@ nlohmann::json parse(const std::string &text) {
         ++failures;
         return nlohmann::json{};
     }
+}
+
+bool exec_sql(const std::filesystem::path &database,
+              const std::string &sql) {
+    sqlite3 *db = nullptr;
+    if (::sqlite3_open(database.c_str(), &db) != SQLITE_OK ||
+        db == nullptr) {
+        if (db != nullptr) {
+            ::sqlite3_close(db);
+        }
+        return false;
+    }
+    char *message = nullptr;
+    const int result = ::sqlite3_exec(
+        db, sql.c_str(), nullptr, nullptr, &message);
+    if (message != nullptr) {
+        ::sqlite3_free(message);
+    }
+    ::sqlite3_close(db);
+    return result == SQLITE_OK;
 }
 
 nlohmann::json wait_job(jing::AsyncBackupJobs &jobs,
@@ -181,21 +202,35 @@ int main() {
               !store.job(old_job).has_value(),
           "pruning retains only the newest finished job");
 
-    const std::string interrupted_id = store.create_job(
-        "test", "{}", store.current_id(), "call-interrupted");
-    check(store.start_job(interrupted_id),
-          "create a running job before restart");
+    const std::string live_id = store.create_job(
+        "test", "{}", store.current_id(), "call-live-owner");
+    const std::string stale_id = store.create_job(
+        "test", "{}", store.current_id(), "call-stale-owner");
+    check(store.start_job(live_id) && store.start_job(stale_id),
+          "create running jobs with different owners");
+    check(exec_sql(state / "jing.sqlite3",
+                   "UPDATE jobs SET owner_boot_id = 'stale-boot', "
+                   "owner_pid = 999999, owner_started_at = 1 "
+                   "WHERE id = '" +
+                       stale_id + "';"),
+          "mark one job as owned by a stale process");
     {
         jing::AsyncBackupJobs restarted(
             store, [&] { return config; });
         std::this_thread::sleep_for(
             std::chrono::milliseconds(20));
-        const auto interrupted = store.job(interrupted_id);
-        check(interrupted.has_value() &&
-                  interrupted->status == "failed" &&
-                  interrupted->error.find("interrupted") !=
+        const auto live = store.job(live_id);
+        const auto stale = store.job(stale_id);
+        check(live.has_value() &&
+                  live->status == "running",
+              "a live owner's job survives another instance startup");
+        check(stale.has_value() &&
+                  stale->status == "failed" &&
+                  stale->error.find("interrupted") !=
                       std::string::npos,
-              "restart marks an unfinished job failed");
+              "a stale owner's unfinished job is failed");
+        check(store.finish_job(live_id, true, "{}"),
+              "finish the live owner's job");
     }
 
     std::filesystem::remove_all(root, error);

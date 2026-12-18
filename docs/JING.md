@@ -523,8 +523,10 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `deleted_at`/`deletion_note` 记录审阅后的删除；
 - `jobs` 保存异步 backup/recovery/verify 任务的 kind、status、request、
   result/error、session/call_id 与时间；进程重启会把未完成的 queued/running
-  标为 failed（不自动恢复执行）；Agent 用 `job_poll` 查询；只保留最近
-  2000 条 finished job，queued/running 不清理；
+  标为 failed（不自动恢复执行）；启动清理只处理 owner_boot_id 不同、或
+  owner_pid 已退出/启动时刻不匹配的任务，owner 仍在运行的同 boot 实例
+  任务保留；Agent 用 `job_poll` 查询；只保留最近 2000 条 finished job，
+  queued/running 不清理；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、

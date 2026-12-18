@@ -142,7 +142,10 @@ int main() {
             "ALTER TABLE backups DROP COLUMN verified_at;"
             "ALTER TABLE backups DROP COLUMN verification;"
             "ALTER TABLE backups DROP COLUMN deleted_at;"
-            "ALTER TABLE backups DROP COLUMN deletion_note;");
+            "ALTER TABLE backups DROP COLUMN deletion_note;"
+            "ALTER TABLE jobs DROP COLUMN owner_boot_id;"
+            "ALTER TABLE jobs DROP COLUMN owner_pid;"
+            "ALTER TABLE jobs DROP COLUMN owner_started_at;");
         check(downgraded, "simulate old SQLite schema");
         auto reopened =
             jing::SessionStore::open(migration_root.string());
@@ -187,7 +190,10 @@ int main() {
                      {"backups", "verified_at"},
                      {"backups", "verification"},
                      {"backups", "deleted_at"},
-                     {"backups", "deletion_note"}}) {
+                     {"backups", "deletion_note"},
+                     {"jobs", "owner_boot_id"},
+                     {"jobs", "owner_pid"},
+                     {"jobs", "owner_started_at"}}) {
                 check(has_column(database, table, column),
                       "schema migration adds expected column");
             }
