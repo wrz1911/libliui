@@ -261,6 +261,60 @@ int main() {
               "non-subvolume snapshot verification fails");
     }
 
+    write_file(workspace / "a.txt", "checkpoint\n");
+    const auto checkpoint = parse(jing::operation_checkpoint_json(
+        store, config, "fs_write", "{}", "call-checkpoint"));
+    check(checkpoint.value("ok", false) &&
+              checkpoint.value("checkpointed", false),
+          "pre-operation checkpoint is created");
+    bool found_checkpoint = false;
+    for (const auto &link : store.backup_links(
+             store.current_id(), "call-checkpoint")) {
+        if (link.role == "checkpoint") {
+            found_checkpoint = true;
+        }
+    }
+    check(found_checkpoint,
+          "pre-operation checkpoint is linked to operation");
+    const auto read_only = parse(jing::operation_checkpoint_json(
+        store, config, "shell", R"({"command":"ls"})",
+        "call-read-only"));
+    check(read_only.value("ok", false) &&
+              !read_only.value("checkpointed", true),
+          "read-only shell command skips checkpoint");
+    const auto mutating = parse(jing::operation_checkpoint_json(
+        store, config, "shell",
+        R"({"command":"printf x > a.txt"})", "call-mutating"));
+    check(mutating.value("ok", false) &&
+              mutating.value("checkpointed", false),
+          "redirecting shell command gets checkpoint");
+
+    check(jing::backup_guard_write_path(
+              config, (workspace / "a.txt").string())
+              .empty(),
+          "workspace write path is not protected");
+    check(!jing::backup_guard_write_path(
+               config, (repository / "HEAD").string())
+               .empty(),
+          "git repository path is protected");
+    check(!jing::backup_guard_write_path(
+               config, (root / "state-backups" / "README.txt")
+                           .string())
+               .empty(),
+          "state backup path is protected");
+    check(!jing::backup_guard_shell_command(
+               config, "rm -rf " + repository.string())
+               .empty(),
+          "shell touching git repository is rejected");
+    check(!jing::backup_guard_shell_command(
+               config, "btrfs subvolume delete /tmp/gone")
+               .empty(),
+          "shell btrfs snapshot delete is rejected");
+    check(jing::backup_guard_shell_command(
+              config, "printf hello")
+              .empty(),
+          "ordinary shell command is not blocked");
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

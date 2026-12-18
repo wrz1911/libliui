@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <mutex>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -11,6 +12,11 @@ extern char **environ;
 
 namespace jing {
 namespace {
+
+std::mutex &git_backup_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
 
 std::string trim_git_output(std::string value) {
     while (!value.empty() &&
@@ -180,6 +186,7 @@ std::expected<GitBackupResult, std::string>
 create_git_backup(const std::filesystem::path &source,
                   const std::filesystem::path &repository,
                   const std::string &message) {
+    std::lock_guard lock(git_backup_mutex());
     std::error_code error;
     if (!std::filesystem::is_directory(source, error)) {
         return std::unexpected("Git 备份源不是目录");
@@ -209,14 +216,21 @@ create_git_backup(const std::filesystem::path &source,
         }
     }
 
-    auto initialized = run_process(
-        {"git", "init", "--bare", absolute_repo.string()});
-    if (!initialized) {
-        return std::unexpected(initialized.error());
-    }
-    if (initialized->exit_code != 0) {
-        return std::unexpected(
-            process_error("git init --bare 失败", *initialized));
+    std::error_code repository_error;
+    const bool repository_ready =
+        std::filesystem::is_regular_file(
+            absolute_repo / "HEAD", repository_error) &&
+        !repository_error;
+    if (!repository_ready) {
+        auto initialized = run_process(
+            {"git", "init", "--bare", absolute_repo.string()});
+        if (!initialized) {
+            return std::unexpected(initialized.error());
+        }
+        if (initialized->exit_code != 0) {
+            return std::unexpected(
+                process_error("git init --bare 失败", *initialized));
+        }
     }
 
     auto staged = run_process(
@@ -282,6 +296,9 @@ create_git_backup(const std::filesystem::path &source,
         }
         commit = std::move(*head);
     }
+    (void)run_process(
+        {"git", "--git-dir=" + absolute_repo.string(),
+         "maintenance", "run", "--auto"});
     return GitBackupResult{std::move(commit), changed};
 }
 

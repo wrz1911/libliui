@@ -1874,6 +1874,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/journal_query.cpp
         examples/jing/memory_service.cpp
         examples/jing/recovery.cpp
+        examples/jing/retention.cpp
         examples/jing/session_recall.cpp
         examples/jing/session_store.cpp
         examples/jing/state_backup.cpp
@@ -1982,6 +1983,14 @@ if(LIBLIUI_BUILD_JING)
         PkgConfig::SYSTEMD Threads::Threads)
     add_test(NAME jing.memory COMMAND libliui_jing_memory_test)
     set_tests_properties(jing.memory PROPERTIES TIMEOUT 30)
+
+    add_executable(libliui_jing_retention_test
+        tests/jing/retention_test.cpp
+        examples/jing/retention.cpp)
+    target_include_directories(libliui_jing_retention_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    add_test(NAME jing.retention COMMAND libliui_jing_retention_test)
+    set_tests_properties(jing.retention PROPERTIES TIMEOUT 20)
 
     add_executable(libliui_jing_storage_test
         tests/jing/storage_capabilities_test.cpp

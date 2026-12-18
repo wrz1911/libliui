@@ -92,6 +92,18 @@ int main() {
                   "backed up database has sessions");
         }
     }
+    const auto second = jing::create_state_backup(
+        state, root / "state-backups");
+    check(second.has_value(), "create second state backup");
+    if (result && second) {
+        std::error_code equivalent_error;
+        const bool shared_blob = std::filesystem::equivalent(
+            std::filesystem::path(result->path) / "blobs" / "blob-1",
+            std::filesystem::path(second->path) / "blobs" / "blob-1",
+            equivalent_error);
+        check(!equivalent_error && shared_blob,
+              "identical blob is hardlinked across state backups");
+    }
     const auto nested = jing::create_state_backup(
         state, state / "inside");
     check(!nested.has_value(), "reject state backup inside state dir");

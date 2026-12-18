@@ -195,6 +195,20 @@
     journal 与 AI 检查/恢复工具放在同一条本地来源链里的组合少见。最值得
     补的方向是操作级 checkpoint、operation/backup 链接与统一检索、保留/
     去重/校验/异地，以及哈希链审计；同类工具不能替代本项目的来源链。
+  - 备份治理（2026-12-18 起）：backups 增加 origin（manual/auto/agent/
+    pre_restore/checkpoint）、deleted_at/deletion_note；Git 备份首次才
+    init、提交后 `git maintenance run --auto`、进程内串行锁；状态备份对
+    blobs 用上一份备份硬链接去重；自动 btrfs 快照用 `jing-auto-` 前缀，
+    时间桶保留（每小时/日/周/月），pre-restore 保 7 天；helper 新增
+    snapshot-prune/prune，批量删除只经一次 helper 调用；旧 helper 下按
+    btrfs_auto_snapshot_cap（默认 64）停止自动快照；自动 Git/btrfs
+    剩余空间低于 256 MiB 跳过。更新 helper 需重装才能启用自动清理。
+  - 操作级恢复与安全：Agent before_tool 为写类操作在 Git 中建
+    checkpoint（origin=checkpoint、link role=checkpoint），只读 shell/
+    工具跳过；fs/shell 有受保护路径 guard（备份库/快照根/状态备份），
+    阻断 btrfs subvolume delete、helper delete/prune；operations
+    command/args 做常见秘密脱敏（事件日志原始文本仍在）。`jing.retention`
+    验证时间桶策略。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

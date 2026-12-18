@@ -34,6 +34,115 @@ std::int64_t now_ms() {
         .count();
 }
 
+std::string redact_sensitive(std::string_view text) {
+    if (text.empty()) {
+        return {};
+    }
+    std::string lower(text);
+    for (char &character : lower) {
+        character = static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character)));
+    }
+    static constexpr std::string_view keys[] = {
+        "password", "passwd", "token", "secret", "api_key",
+        "apikey", "api-key", "access_key", "private_key",
+        "authorization", "bearer", "credential",
+    };
+    struct Span {
+        std::size_t begin = 0;
+        std::size_t end = 0;
+    };
+    std::vector<Span> spans;
+    for (const std::string_view key : keys) {
+        std::size_t search = 0;
+        while (true) {
+            const std::size_t found = lower.find(key, search);
+            if (found == std::string::npos) {
+                break;
+            }
+            search = found + key.size();
+            if (found > 0 &&
+                std::isalnum(static_cast<unsigned char>(
+                    lower[found - 1])) != 0) {
+                continue;
+            }
+            if (search < lower.size() &&
+                (std::isalnum(static_cast<unsigned char>(
+                     lower[search])) != 0 ||
+                 lower[search] == '_')) {
+                continue;
+            }
+            std::size_t value = search;
+            if (value < text.size() &&
+                (text[value] == '"' || text[value] == '\'')) {
+                std::size_t probe = value + 1;
+                while (probe < text.size() &&
+                       (text[probe] == ' ' || text[probe] == '\t')) {
+                    ++probe;
+                }
+                if (probe < text.size() &&
+                    (text[probe] == ':' || text[probe] == '=')) {
+                    value = probe;
+                }
+            }
+            while (value < text.size() &&
+                   (text[value] == ' ' || text[value] == '\t')) {
+                ++value;
+            }
+            if (value < text.size() &&
+                (text[value] == '=' || text[value] == ':')) {
+                ++value;
+                while (value < text.size() &&
+                       (text[value] == ' ' || text[value] == '\t')) {
+                    ++value;
+                }
+            } else if (value == search) {
+                continue;
+            }
+            if (value >= text.size()) {
+                continue;
+            }
+            if (text[value] == '"' || text[value] == '\'') {
+                const char quote = text[value];
+                ++value;
+                const std::size_t end = text.find(quote, value);
+                if (end != std::string_view::npos &&
+                    end > value) {
+                    spans.push_back({value, end});
+                }
+                continue;
+            }
+            const std::size_t begin = value;
+            while (value < text.size()) {
+                const char character = text[value];
+                if (std::isspace(
+                        static_cast<unsigned char>(character)) != 0 ||
+                    character == ',' || character == ';' ||
+                    character == '&' || character == ')' ||
+                    character == ']' || character == '}') {
+                    break;
+                }
+                ++value;
+            }
+            if (value > begin) {
+                spans.push_back({begin, value});
+            }
+        }
+    }
+    if (spans.empty()) {
+        return std::string(text);
+    }
+    std::string result(text);
+    for (const auto &span : spans) {
+        for (std::size_t index = span.begin;
+             index < span.end && index < result.size();
+             ++index) {
+            result[index] = '*';
+        }
+    }
+    return result;
+}
+
 std::string read_boot_id() {
     std::ifstream input("/proc/sys/kernel/random/boot_id");
     std::string value;
@@ -518,9 +627,12 @@ bool SessionStore::ensure_schema() {
             message TEXT NOT NULL DEFAULT '',
             session_id TEXT,
             created_at INTEGER NOT NULL,
+            origin TEXT NOT NULL DEFAULT 'manual',
             turn_anchor_seq INTEGER NOT NULL DEFAULT 0,
             verified_at INTEGER NOT NULL DEFAULT 0,
-            verification TEXT NOT NULL DEFAULT ''
+            verification TEXT NOT NULL DEFAULT '',
+            deleted_at INTEGER NOT NULL DEFAULT 0,
+            deletion_note TEXT NOT NULL DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS backups_kind_time
             ON backups(kind, created_at);
@@ -693,15 +805,33 @@ bool SessionStore::ensure_schema() {
     bool has_turn_anchor = false;
     bool has_verified_at = false;
     bool has_verification = false;
+    bool has_origin = false;
+    bool has_deleted_at = false;
+    bool has_deletion_note = false;
     while (backup_columns.step_row()) {
         const std::string name =
             column_text(backup_columns.get(), 1);
         if (name == "turn_anchor_seq") {
             has_turn_anchor = true;
+        } else if (name == "origin") {
+            has_origin = true;
         } else if (name == "verified_at") {
             has_verified_at = true;
         } else if (name == "verification") {
             has_verification = true;
+        } else if (name == "deleted_at") {
+            has_deleted_at = true;
+        } else if (name == "deletion_note") {
+            has_deletion_note = true;
+        }
+    }
+    if (!has_origin) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE backups ADD COLUMN origin "
+                "TEXT NOT NULL DEFAULT 'manual';",
+                &error)) {
+            return false;
         }
     }
     if (!has_turn_anchor) {
@@ -726,6 +856,24 @@ bool SessionStore::ensure_schema() {
         if (!exec_sql(
                 db_,
                 "ALTER TABLE backups ADD COLUMN verification "
+                "TEXT NOT NULL DEFAULT '';",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_deleted_at) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE backups ADD COLUMN deleted_at "
+                "INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_deletion_note) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE backups ADD COLUMN deletion_note "
                 "TEXT NOT NULL DEFAULT '';",
                 &error)) {
             return false;
@@ -1281,8 +1429,8 @@ bool SessionStore::begin_operation(std::string_view call_id,
     statement.bind_text(1, current_id_);
     statement.bind_text(2, call_id);
     statement.bind_text(3, tool);
-    statement.bind_text(4, command);
-    statement.bind_text(5, args);
+    statement.bind_text(4, redact_sensitive(command));
+    statement.bind_text(5, redact_sensitive(args));
     statement.bind_text(6, workspace_root);
     statement.bind_text(7, cwd);
     statement.bind_int64(8, now_ms());
@@ -1539,7 +1687,8 @@ SessionStore::add_backup_record(std::string_view kind,
                                 std::string_view ref,
                                 std::string_view message,
                                 std::string_view session_id,
-                                std::uint64_t turn_anchor_seq) {
+                                std::uint64_t turn_anchor_seq,
+                                std::string_view origin) {
     if (db_ == nullptr || kind.empty() || target.empty() ||
         ref.empty()) {
         return std::nullopt;
@@ -1547,8 +1696,8 @@ SessionStore::add_backup_record(std::string_view kind,
     Statement statement(
         db_,
         "INSERT INTO backups(kind, source, target, ref, message, "
-        "session_id, created_at, turn_anchor_seq) "
-        "VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
+        "session_id, created_at, origin, turn_anchor_seq) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
     if (!statement) {
         return std::nullopt;
     }
@@ -1559,8 +1708,9 @@ SessionStore::add_backup_record(std::string_view kind,
     statement.bind_text(5, message);
     statement.bind_text(6, session_id);
     statement.bind_int64(7, now_ms());
+    statement.bind_text(8, origin.empty() ? "manual" : origin);
     statement.bind_int64(
-        8, static_cast<std::int64_t>(turn_anchor_seq));
+        9, static_cast<std::int64_t>(turn_anchor_seq));
     if (!statement.step_done()) {
         return std::nullopt;
     }
@@ -1643,6 +1793,28 @@ bool SessionStore::mark_backup_verified(
     return sqlite3_changes(db_) > 0;
 }
 
+bool SessionStore::mark_backup_deleted(
+    std::uint64_t backup_id, std::string_view note) {
+    if (db_ == nullptr || backup_id == 0) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE backups SET deleted_at = ?, deletion_note = ? "
+        "WHERE id = ? AND deleted_at = 0");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_int64(1, now_ms());
+    statement.bind_text(2, note);
+    statement.bind_int64(3,
+                         static_cast<std::int64_t>(backup_id));
+    if (!statement.step_done()) {
+        return false;
+    }
+    return sqlite3_changes(db_) > 0;
+}
+
 std::optional<BackupInfo>
 SessionStore::latest_backup(std::string_view kind) const {
     if (db_ == nullptr || kind.empty()) {
@@ -1651,7 +1823,8 @@ SessionStore::latest_backup(std::string_view kind) const {
     Statement statement(
         db_,
         "SELECT id, kind, source, target, ref, message, session_id, "
-        "created_at, turn_anchor_seq, verified_at, verification "
+        "created_at, origin, turn_anchor_seq, verified_at, verification, "
+        "deleted_at, deletion_note "
         "FROM backups WHERE kind = ? "
         "ORDER BY created_at DESC, id DESC LIMIT 1");
     if (!statement) {
@@ -1671,10 +1844,13 @@ SessionStore::latest_backup(std::string_view kind) const {
     result.message = column_text(statement.get(), 5);
     result.session_id = column_text(statement.get(), 6);
     result.created_at = sqlite3_column_int64(statement.get(), 7);
+    result.origin = column_text(statement.get(), 8);
     result.turn_anchor_seq = static_cast<std::uint64_t>(
-        sqlite3_column_int64(statement.get(), 8));
-    result.verified_at = sqlite3_column_int64(statement.get(), 9);
-    result.verification = column_text(statement.get(), 10);
+        sqlite3_column_int64(statement.get(), 9));
+    result.verified_at = sqlite3_column_int64(statement.get(), 10);
+    result.verification = column_text(statement.get(), 11);
+    result.deleted_at = sqlite3_column_int64(statement.get(), 12);
+    result.deletion_note = column_text(statement.get(), 13);
     return result;
 }
 
@@ -1686,7 +1862,8 @@ SessionStore::backup(std::uint64_t id) const {
     Statement statement(
         db_,
         "SELECT id, kind, source, target, ref, message, session_id, "
-        "created_at, turn_anchor_seq, verified_at, verification "
+        "created_at, origin, turn_anchor_seq, verified_at, verification, "
+        "deleted_at, deletion_note "
         "FROM backups WHERE id = ? LIMIT 1");
     if (!statement) {
         return std::nullopt;
@@ -1705,10 +1882,13 @@ SessionStore::backup(std::uint64_t id) const {
     result.message = column_text(statement.get(), 5);
     result.session_id = column_text(statement.get(), 6);
     result.created_at = sqlite3_column_int64(statement.get(), 7);
+    result.origin = column_text(statement.get(), 8);
     result.turn_anchor_seq = static_cast<std::uint64_t>(
-        sqlite3_column_int64(statement.get(), 8));
-    result.verified_at = sqlite3_column_int64(statement.get(), 9);
-    result.verification = column_text(statement.get(), 10);
+        sqlite3_column_int64(statement.get(), 9));
+    result.verified_at = sqlite3_column_int64(statement.get(), 10);
+    result.verification = column_text(statement.get(), 11);
+    result.deleted_at = sqlite3_column_int64(statement.get(), 12);
+    result.deletion_note = column_text(statement.get(), 13);
     return result;
 }
 
@@ -1721,7 +1901,8 @@ SessionStore::recent_backups(std::size_t limit) const {
     Statement statement(
         db_,
         "SELECT id, kind, source, target, ref, message, session_id, "
-        "created_at, turn_anchor_seq, verified_at, verification "
+        "created_at, origin, turn_anchor_seq, verified_at, verification, "
+        "deleted_at, deletion_note "
         "FROM backups ORDER BY created_at DESC, id DESC "
         "LIMIT ?");
     if (!statement) {
@@ -1741,11 +1922,15 @@ SessionStore::recent_backups(std::size_t limit) const {
         backup.message = column_text(statement.get(), 5);
         backup.session_id = column_text(statement.get(), 6);
         backup.created_at = sqlite3_column_int64(statement.get(), 7);
+        backup.origin = column_text(statement.get(), 8);
         backup.turn_anchor_seq = static_cast<std::uint64_t>(
-            sqlite3_column_int64(statement.get(), 8));
+            sqlite3_column_int64(statement.get(), 9));
         backup.verified_at =
-            sqlite3_column_int64(statement.get(), 9);
-        backup.verification = column_text(statement.get(), 10);
+            sqlite3_column_int64(statement.get(), 10);
+        backup.verification = column_text(statement.get(), 11);
+        backup.deleted_at =
+            sqlite3_column_int64(statement.get(), 12);
+        backup.deletion_note = column_text(statement.get(), 13);
         results.push_back(std::move(backup));
     }
     return results;

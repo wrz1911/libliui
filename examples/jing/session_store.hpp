@@ -86,9 +86,12 @@ struct BackupInfo {
     std::string message;
     std::string session_id;
     std::int64_t created_at = 0;
+    std::string origin = "manual";
     std::uint64_t turn_anchor_seq = 0;
     std::int64_t verified_at = 0;
     std::string verification;
+    std::int64_t deleted_at = 0;
+    std::string deletion_note;
 };
 
 struct BackupLink {
@@ -205,7 +208,8 @@ public:
                       std::string_view ref,
                       std::string_view message = {},
                       std::string_view session_id = {},
-                      std::uint64_t turn_anchor_seq = 0);
+                      std::uint64_t turn_anchor_seq = 0,
+                      std::string_view origin = "manual");
     bool link_backup(std::string_view session_id,
                      std::string_view call_id,
                      std::uint64_t backup_id,
@@ -216,6 +220,8 @@ public:
     bool mark_backup_verified(std::uint64_t backup_id,
                               bool ok,
                               std::string_view detail);
+    bool mark_backup_deleted(std::uint64_t backup_id,
+                             std::string_view note);
     [[nodiscard]] std::optional<BackupInfo>
     latest_backup(std::string_view kind) const;
     [[nodiscard]] std::optional<BackupInfo>

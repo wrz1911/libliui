@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -351,9 +352,12 @@ nlohmann::json backup_json(const BackupInfo &backup) {
         {"message", backup.message},
         {"session_id", backup.session_id},
         {"created_at", backup.created_at},
+        {"origin", backup.origin},
         {"turn_anchor_seq", backup.turn_anchor_seq},
         {"verified_at", backup.verified_at},
         {"verification", backup.verification},
+        {"deleted_at", backup.deleted_at},
+        {"deletion_note", backup.deletion_note},
         {"target_exists", target_exists},
     };
 }
@@ -652,7 +656,8 @@ std::string backup_run_json(SessionStore &store,
                 created_id = store.add_backup_record(
                         "git", config.git_repository.string(),
                         source, result->commit, "AI Git backup",
-                        session_id);
+                        session_id, store.newest_entry_id(),
+                        "agent");
                 if (!created_id) {
                     return error_json("无法记录 Git 备份");
                 }
@@ -694,7 +699,8 @@ std::string backup_run_json(SessionStore &store,
                     .string();
             const auto created_id = store.add_backup_record(
                 "state", result->path, store.root().string(),
-                ref, "AI selective state backup", session_id);
+                ref, "AI selective state backup", session_id,
+                store.newest_entry_id(), "agent");
             if (!created_id) {
                 return error_json("无法记录状态备份");
             }
@@ -727,7 +733,8 @@ std::string backup_run_json(SessionStore &store,
                     .string();
             const auto created_id = store.add_backup_record(
                 "btrfs", *created, source, ref,
-                "AI btrfs snapshot", session_id);
+                "AI btrfs snapshot", session_id,
+                store.newest_entry_id(), "agent");
             if (!created_id) {
                 return error_json("无法记录 btrfs 快照");
             }
@@ -811,7 +818,8 @@ std::string recovery_apply_json(
             if (pre->changed) {
                 const auto pre_id = store.add_backup_record(
                     "git", backup->target, source, pre->commit,
-                    "pre-restore", session_id);
+                    "pre-restore", session_id,
+                    store.newest_entry_id(), "pre_restore");
                 if (!pre_id) {
                     return error_json(
                         "无法记录恢复前 Git 安全备份");
@@ -839,7 +847,8 @@ std::string recovery_apply_json(
                     .string();
             const auto pre_id = store.add_backup_record(
                 "btrfs", *pre, source, ref,
-                "pre-restore", session_id);
+                "pre-restore", session_id,
+                store.newest_entry_id(), "pre_restore");
             if (!pre_id) {
                 return error_json(
                     "无法记录恢复前 btrfs 安全快照");
@@ -1048,6 +1057,316 @@ std::string backup_verify_json(SessionStore &store,
         {"backup",
          backup_json(updated ? *updated : *backup)},
     });
+}
+
+namespace {
+
+std::string basename_of(std::string_view word) {
+    const auto slash = word.find_last_of('/');
+    return std::string(
+        slash == std::string_view::npos
+            ? word
+            : word.substr(slash + 1));
+}
+
+std::vector<std::string> split_words(std::string_view command) {
+    std::vector<std::string> words;
+    std::size_t begin = 0;
+    while (begin < command.size()) {
+        while (begin < command.size() &&
+               std::isspace(
+                   static_cast<unsigned char>(command[begin])) != 0) {
+            ++begin;
+        }
+        if (begin >= command.size()) {
+            break;
+        }
+        std::size_t end = begin;
+        while (end < command.size() &&
+               std::isspace(
+                   static_cast<unsigned char>(command[end])) == 0) {
+            ++end;
+        }
+        words.emplace_back(command.substr(begin, end - begin));
+        begin = end;
+    }
+    return words;
+}
+
+bool is_safe_git_subcommand(std::string_view word) {
+    static constexpr std::string_view safe[] = {
+        "status", "log", "show", "diff", "rev-parse",
+        "ls-files", "grep", "describe", "shortlog", "blame",
+    };
+    return std::find(std::begin(safe), std::end(safe), word) !=
+           std::end(safe);
+}
+
+bool shell_command_is_read_only(std::string_view command) {
+    if (command.empty() ||
+        command.find_first_of("|&;><`\n\r") !=
+            std::string_view::npos ||
+        command.find("$(") != std::string_view::npos) {
+        return false;
+    }
+    const auto words = split_words(command);
+    if (words.empty()) {
+        return false;
+    }
+    const std::string program = basename_of(words[0]);
+    static constexpr std::string_view safe[] = {
+        "ls", "pwd", "cat", "head", "tail", "wc", "stat",
+        "file", "rg", "grep", "fd", "du", "df", "which",
+        "uname", "whoami", "id", "ps", "env", "printenv",
+        "true", "false", "echo", "printf", "find",
+    };
+    if (program == "git") {
+        std::size_t index = 1;
+        while (index < words.size()) {
+            if (words[index] == "-C" || words[index] == "-c" ||
+                words[index] == "--git-dir" ||
+                words[index] == "--work-tree") {
+                index += 2;
+                continue;
+            }
+            if (words[index].starts_with("-")) {
+                ++index;
+                continue;
+            }
+            return is_safe_git_subcommand(words[index]);
+        }
+        return false;
+    }
+    if (std::find(std::begin(safe), std::end(safe), program) ==
+        std::end(safe)) {
+        return false;
+    }
+    if (program == "find") {
+        for (const auto &word : words) {
+            if (word == "-delete" || word == "-exec" ||
+                word == "-execdir" || word == "-ok" ||
+                word == "-okdir" || word == "-fls" ||
+                word == "-fprint" || word == "-fprint0" ||
+                word == "-fprintf") {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool tool_requires_checkpoint(std::string_view tool,
+                              std::string_view arguments) {
+    if (tool == "fs_write" || tool == "fs_truncate" ||
+        tool == "shell_input") {
+        return true;
+    }
+    if (tool == "shell" || tool == "shell_tty") {
+        try {
+            const auto parsed = nlohmann::json::parse(arguments);
+            if (!parsed.is_object() || !parsed.contains("command") ||
+                !parsed["command"].is_string()) {
+                return true;
+            }
+            return !shell_command_is_read_only(
+                parsed["command"].get<std::string>());
+        } catch (...) {
+            return true;
+        }
+    }
+    if (tool == "fs_open") {
+        try {
+            const auto parsed = nlohmann::json::parse(arguments);
+            if (!parsed.is_object()) {
+                return true;
+            }
+            const bool write =
+                parsed.value("write", false);
+            const bool create =
+                parsed.value("create", false);
+            const bool truncate =
+                parsed.value("truncate", false);
+            return write || create || truncate;
+        } catch (...) {
+            return true;
+        }
+    }
+    static constexpr std::string_view read_only[] = {
+        "shell_poll", "shell_stop", "shell_signal",
+        "fs_read", "fs_stat", "fs_list", "fs_watch",
+        "fs_watch_poll", "fs_watch_close", "fs_close", "fs_sync",
+        "process_list", "process_inspect", "process_tree",
+        "tool_list", "tool_inspect",
+        "session_search", "session_read", "artifact_read",
+        "operation_search", "journal_query", "web_search",
+        "memory_search", "operation_context",
+        "backup_status", "backup_inspect", "recovery_preview",
+        "backup_verify", "backup_run", "recovery_apply",
+    };
+    return std::find(std::begin(read_only), std::end(read_only),
+                     tool) == std::end(read_only);
+}
+
+std::optional<std::uint64_t> find_backup_record(
+    SessionStore &store, std::string_view kind,
+    std::string_view target, std::string_view ref) {
+    for (const auto &backup : store.recent_backups(256)) {
+        if (backup.kind == kind && backup.target == target &&
+            backup.ref == ref) {
+            return backup.id;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+std::string operation_checkpoint_json(
+    SessionStore &store, const BackupAgentConfig &config,
+    std::string_view tool, std::string_view arguments,
+    std::string_view call_id) {
+    if (call_id.empty() ||
+        !tool_requires_checkpoint(tool, arguments)) {
+        return dump_json(nlohmann::json{
+            {"ok", true}, {"checkpointed", false},
+            {"reason", "not_mutating"}});
+    }
+    const std::string source =
+        source_root(store, config, BackupInfo{});
+    if (source.empty() || config.git_repository.empty()) {
+        return dump_json(nlohmann::json{
+            {"ok", true}, {"checkpointed", false},
+            {"reason", "git backup not configured"}});
+    }
+    try {
+        auto created = create_git_backup(
+            source, config.git_repository,
+            "checkpoint " + std::string(tool));
+        if (!created) {
+            return dump_json(nlohmann::json{
+                {"ok", false}, {"checkpointed", false},
+                {"error", created.error()}});
+        }
+        std::optional<std::uint64_t> backup_id =
+            find_backup_record(
+                store, "git", config.git_repository.string(),
+                created->commit);
+        if (!backup_id) {
+            backup_id = store.add_backup_record(
+                "git", config.git_repository.string(), source,
+                created->commit, "checkpoint " + std::string(tool),
+                store.current_id(), store.newest_entry_id(),
+                "checkpoint");
+        }
+        if (!backup_id) {
+            return dump_json(nlohmann::json{
+                {"ok", false}, {"checkpointed", false},
+                {"error", "无法记录 checkpoint"}});
+        }
+        (void)store.link_backup(
+            store.current_id(), call_id, *backup_id,
+            "checkpoint");
+        nlohmann::json result{
+            {"ok", true},
+            {"checkpointed", true},
+            {"changed", created->changed},
+            {"backup_id", *backup_id},
+            {"commit", created->commit},
+        };
+        if (const auto backup = store.backup(*backup_id)) {
+            result["backup"] = backup_json(*backup);
+        }
+        return dump_json(result);
+    } catch (const std::exception &error) {
+        return dump_json(nlohmann::json{
+            {"ok", false}, {"checkpointed", false},
+            {"error", error.what()}});
+    } catch (...) {
+        return dump_json(nlohmann::json{
+            {"ok", false}, {"checkpointed", false},
+            {"error", "checkpoint failed"}});
+    }
+}
+
+namespace {
+
+std::vector<std::filesystem::path> protected_roots(
+    const BackupAgentConfig &config) {
+    std::vector<std::filesystem::path> roots;
+    if (!config.git_repository.empty()) {
+        roots.push_back(config.git_repository);
+    }
+    if (!config.snapshot_root.empty()) {
+        roots.push_back(config.snapshot_root);
+    }
+    if (!config.state_backup_directory.empty()) {
+        roots.push_back(config.state_backup_directory);
+    }
+    return roots;
+}
+
+std::string lower_ascii(std::string_view text) {
+    std::string result(text);
+    for (char &character : result) {
+        character = static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character)));
+    }
+    return result;
+}
+
+} // namespace
+
+std::string backup_guard_write_path(
+    const BackupAgentConfig &config, std::string_view path) {
+    if (path.empty()) {
+        return {};
+    }
+    std::error_code error;
+    std::filesystem::path candidate(path);
+    if (candidate.is_relative()) {
+        candidate = std::filesystem::absolute(candidate, error);
+        if (error) {
+            return "不能解析受保护路径";
+        }
+    }
+    candidate = std::filesystem::weakly_canonical(candidate, error);
+    if (error) {
+        return "不能解析受保护路径";
+    }
+    for (const auto &root : protected_roots(config)) {
+        if (path_is_within(root, candidate)) {
+            return "该路径属于备份/快照受保护范围，拒绝修改";
+        }
+    }
+    return {};
+}
+
+std::string backup_guard_shell_command(
+    const BackupAgentConfig &config, std::string_view command) {
+    if (command.empty()) {
+        return {};
+    }
+    const std::string lowered = lower_ascii(command);
+    if (lowered.find("btrfs") != std::string::npos &&
+        lowered.find("subvolume") != std::string::npos &&
+        lowered.find("delete") != std::string::npos) {
+        return "禁止通过 shell 删除 btrfs 快照";
+    }
+    if (!config.helper_path.empty() &&
+        command.find(config.helper_path) != std::string_view::npos &&
+        (lowered.find("delete") != std::string::npos ||
+         lowered.find("prune") != std::string::npos)) {
+        return "禁止通过 shell 调用备份 helper 删除快照";
+    }
+    for (const auto &root : protected_roots(config)) {
+        const std::string text = root.lexically_normal().string();
+        if (!text.empty() &&
+            command.find(text) != std::string_view::npos) {
+            return "该命令涉及备份/快照受保护路径；"
+                   "请使用 backup_* 工具检查，删除只能由用户在设置中确认";
+        }
+    }
+    return {};
 }
 
 } // namespace jing

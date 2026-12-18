@@ -17,6 +17,7 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -363,11 +364,29 @@ delete_snapshot(const Identity &identity, const Path &root_input,
     return {};
 }
 
+std::vector<std::string> prune_snapshots(
+    const Identity &identity, const Path &root_input,
+    int argc, char **argv, int first_name) {
+    std::vector<std::string> failures;
+    for (int index = first_name; index < argc; ++index) {
+        const std::string name = argv[index];
+        auto removed =
+            delete_snapshot(identity, root_input, name);
+        if (!removed) {
+            failures.push_back(name + ": " + removed.error());
+        }
+    }
+    return failures;
+}
+
 void print_usage(const char *program) {
     std::printf(
         "usage: %s <operation> [arguments]\n"
         "  ensure-subvolume <path>\n"
         "  snapshot <source> <snapshot-root> [label]\n"
+        "  snapshot-prune <source> <snapshot-root> <label> "
+        "<delete-name>...\n"
+        "  prune <snapshot-root> <delete-name>...\n"
         "  delete <snapshot-root> <snapshot-name>\n"
         "  list <snapshot-root>\n",
         program);
@@ -413,6 +432,35 @@ int main(int argc, char **argv) {
             return 1;
         }
         std::printf("%s\n", result->c_str());
+        return 0;
+    }
+    if (operation == "snapshot-prune" && argc >= 6) {
+        auto created = snapshot_workspace(
+            *identity, argv[2], argv[3], argv[4]);
+        if (!created) {
+            std::fprintf(stderr, "jing-backup-helper: %s\n",
+                         created.error().c_str());
+            return 1;
+        }
+        std::printf("%s\n", created->c_str());
+        const auto failures = prune_snapshots(
+            *identity, argv[3], argc, argv, 5);
+        for (const std::string &failure : failures) {
+            std::printf("prune-failed %s\n", failure.c_str());
+        }
+        return 0;
+    }
+    if (operation == "prune" && argc >= 4) {
+        const auto failures = prune_snapshots(
+            *identity, argv[2], argc, argv, 3);
+        for (const std::string &failure : failures) {
+            std::fprintf(stderr, "jing-backup-helper: %s\n",
+                         failure.c_str());
+        }
+        if (!failures.empty()) {
+            return 1;
+        }
+        std::printf("pruned\n");
         return 0;
     }
     if (operation == "delete" && argc == 4) {

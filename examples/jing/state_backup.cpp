@@ -149,6 +149,136 @@ bool copy_tree(const std::filesystem::path &source,
     return true;
 }
 
+std::filesystem::path previous_state_backup(
+    const std::filesystem::path &directory,
+    std::string_view current_name) {
+    std::filesystem::path previous;
+    std::string previous_name;
+    std::error_code error;
+    for (std::filesystem::directory_iterator iterator(
+             directory, error),
+         end;
+         !error && iterator != end; iterator.increment(error)) {
+        const std::string name =
+            iterator->path().filename().string();
+        if (name == current_name ||
+            !name.starts_with("jing-state-") ||
+            !iterator->is_directory(error) || error) {
+            error.clear();
+            continue;
+        }
+        if (previous_name.empty() || name > previous_name) {
+            previous = iterator->path();
+            previous_name = name;
+        }
+    }
+    return previous;
+}
+
+bool copy_blobs(const std::filesystem::path &source,
+                const std::filesystem::path &destination,
+                const std::filesystem::path &previous_source,
+                std::string &error) {
+    std::error_code filesystem_error;
+    if (!std::filesystem::exists(source, filesystem_error) ||
+        filesystem_error) {
+        return true;
+    }
+    if (previous_source.empty()) {
+        return copy_tree(source, destination, error);
+    }
+    std::filesystem::create_directories(destination,
+                                        filesystem_error);
+    if (filesystem_error) {
+        error = "不能创建状态备份 blobs 目录: " +
+                filesystem_error.message();
+        return false;
+    }
+    std::filesystem::recursive_directory_iterator iterator(
+        source,
+        std::filesystem::directory_options::skip_permission_denied,
+        filesystem_error);
+    const std::filesystem::recursive_directory_iterator end;
+    for (; !filesystem_error && iterator != end;
+         iterator.increment(filesystem_error)) {
+        const auto relative =
+            std::filesystem::relative(iterator->path(), source,
+                                      filesystem_error);
+        if (filesystem_error) {
+            break;
+        }
+        const auto target = destination / relative;
+        const auto status = iterator->symlink_status(filesystem_error);
+        if (filesystem_error) {
+            break;
+        }
+        if (std::filesystem::is_directory(status)) {
+            std::filesystem::create_directories(target,
+                                                filesystem_error);
+            if (filesystem_error) {
+                break;
+            }
+            continue;
+        }
+        if (std::filesystem::is_symlink(status)) {
+            std::filesystem::create_symlink(
+                std::filesystem::read_symlink(iterator->path(),
+                                               filesystem_error),
+                target, filesystem_error);
+            if (filesystem_error) {
+                break;
+            }
+            continue;
+        }
+        if (!std::filesystem::is_regular_file(status)) {
+            continue;
+        }
+        const auto previous = previous_source / relative;
+        const auto current_size =
+            iterator->file_size(filesystem_error);
+        if (filesystem_error) {
+            break;
+        }
+        const auto previous_size =
+            std::filesystem::is_regular_file(previous,
+                                             filesystem_error)
+                ? std::filesystem::file_size(previous,
+                                             filesystem_error)
+                : 0;
+        if (!filesystem_error &&
+            previous_size == current_size &&
+            std::filesystem::is_regular_file(previous,
+                                             filesystem_error)) {
+            std::filesystem::create_hard_link(
+                previous, target, filesystem_error);
+            if (!filesystem_error) {
+                continue;
+            }
+            filesystem_error.clear();
+        }
+        std::filesystem::copy_file(
+            iterator->path(), target,
+            std::filesystem::copy_options::overwrite_existing,
+            filesystem_error);
+        if (filesystem_error) {
+            break;
+        }
+        std::filesystem::permissions(
+            target, std::filesystem::status(iterator->path()).permissions(),
+            std::filesystem::perm_options::replace,
+            filesystem_error);
+        if (filesystem_error) {
+            break;
+        }
+    }
+    if (filesystem_error) {
+        error = "不能复制状态 blobs: " +
+                filesystem_error.message();
+        return false;
+    }
+    return true;
+}
+
 std::string readme_text(
     const std::filesystem::path &state_root,
     const std::filesystem::path &backup_root) {
@@ -207,6 +337,7 @@ create_state_backup(const std::filesystem::path &state_root,
     }
     const std::filesystem::path backup =
         destination / *name;
+    const auto previous = previous_state_backup(destination, *name);
     std::filesystem::create_directory(backup, error);
     if (error) {
         return std::unexpected("不能创建状态备份目录: " +
@@ -222,7 +353,10 @@ create_state_backup(const std::filesystem::path &state_root,
         cleanup();
         return std::unexpected(failure);
     }
-    if (!copy_tree(source / "blobs", backup / "blobs", failure) ||
+    if (!copy_blobs(source / "blobs", backup / "blobs",
+                    previous.empty() ? std::filesystem::path{}
+                                     : previous / "blobs",
+                    failure) ||
         !copy_tree(source / "tools", backup / "tools", failure)) {
         cleanup();
         return std::unexpected(failure);

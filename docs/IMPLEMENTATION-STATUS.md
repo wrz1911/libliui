@@ -469,6 +469,14 @@
   `turn_anchor_seq`、`backup_links`（created/restored/pre_restore）、
   `verified_at`/`verification`；`backup_verify` 检查 Git/btrfs/状态备份；
   `jing.memory`、`jing.backup_agent` 验收；
+- 备份治理与操作级恢复：backups 增加 origin/deleted_at/
+  deletion_note；自动 btrfs 快照按时间桶保留（需更新 root helper 的
+  snapshot-prune），旧 helper 超过 cap 停止自动快照；Git 首次才
+  init、结束后 maintenance；状态备份 blobs 用上一份硬链接去重；
+  Agent 写类操作前建 Git checkpoint 并链接 operation；受保护路径
+  guard 阻断 shell/写路径触碰备份库/快照根/状态备份及 helper delete/
+  prune；快照删除写 deleted_at；operations command/args 常见秘密脱敏；
+  `jing.retention` 验收策略；
 - DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
   OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
   优先使用 `x-dsh-auth-token`，否则回退 API key；

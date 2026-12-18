@@ -2186,6 +2186,13 @@ std::string Agent::run_shell(std::string_view arguments) {
     if (command.empty()) {
         return "拒绝执行空的 shell 命令";
     }
+    if (settings_.check_shell_command) {
+        const std::string denied =
+            settings_.check_shell_command(command);
+        if (!denied.empty()) {
+            return denied;
+        }
+    }
     std::uint32_t observe_ms = settings_.shell_observe_ms;
     if (parsed.contains("observe_ms")) {
         if (!parsed["observe_ms"].is_number_integer()) {
@@ -2731,6 +2738,13 @@ std::string Agent::fs_open(std::string_view arguments) {
     const bool mutating =
         options.write || options.create || options.truncate;
     if (mutating) {
+        if (settings_.check_write_path) {
+            const std::string denied =
+                settings_.check_write_path(path);
+            if (!denied.empty()) {
+                return denied;
+            }
+        }
         if (settings_.permission_mode == PermissionMode::read_only) {
             return "当前权限为“可查看”，不能修改文件。";
         }
@@ -4763,6 +4777,12 @@ bool Agent::run_turn_impl(std::string_view wish) {
             }
             emit(AgentEventKind::tool_call, name.empty() ? "tool" : name,
                  arguments, {}, call_id);
+            if (settings_.before_tool) {
+                try {
+                    settings_.before_tool(name, arguments, call_id);
+                } catch (...) {
+                }
+            }
             const std::string result =
                 run_tool(name, arguments, call_id);
             history_.push_back({

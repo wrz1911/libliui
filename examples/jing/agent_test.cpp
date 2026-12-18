@@ -1,5 +1,6 @@
 #include "agent.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -799,6 +800,7 @@ int main() {
         std::uint64_t context_id = 0;
         std::size_t context_journal_limit = 0;
         std::uint64_t verify_id = 0;
+        std::vector<std::string> before_tools;
         backup_settings.backup_status =
             [&](std::size_t limit) -> std::string {
             status_limit = limit;
@@ -853,6 +855,11 @@ int main() {
             [&](std::uint64_t id) -> std::string {
             verify_id = id;
             return R"({"ok":true,"healthy":true})";
+        };
+        backup_settings.before_tool =
+            [&](std::string_view tool, std::string_view,
+                std::string_view) {
+            before_tools.emplace_back(tool);
         };
         int backup_calls = 0;
         auto backup_model = [&](const nlohmann::json &request)
@@ -931,6 +938,12 @@ int main() {
                   context_journal_limit == 6 &&
                   verify_id == 77,
               "backup tools forward arguments");
+        check(before_tools.size() == 8 &&
+                  std::find(before_tools.begin(), before_tools.end(),
+                            "fs_write") == before_tools.end() &&
+                  std::find(before_tools.begin(), before_tools.end(),
+                            "backup_run") != before_tools.end(),
+              "before_tool is invoked for Agent tools");
     }
 
     {

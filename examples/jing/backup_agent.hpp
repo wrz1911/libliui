@@ -57,4 +57,28 @@ backup_verify_json(SessionStore &store,
                    const BackupAgentConfig &config,
                    std::uint64_t backup_id);
 
+/*
+ * Create a pre-operation Git checkpoint for potentially mutating Agent
+ * tools and link it to the operation call_id with role=checkpoint.
+ * Read-only tools are skipped. Returns JSON describing what happened.
+ */
+[[nodiscard]] std::string
+operation_checkpoint_json(SessionStore &store,
+                          const BackupAgentConfig &config,
+                          std::string_view tool,
+                          std::string_view arguments,
+                          std::string_view call_id);
+
+/*
+ * Best-effort guards that keep Agent writes/shell commands away from
+ * backup repositories, snapshot roots and state backup directories.
+ */
+[[nodiscard]] std::string
+backup_guard_write_path(const BackupAgentConfig &config,
+                        std::string_view path);
+
+[[nodiscard]] std::string
+backup_guard_shell_command(const BackupAgentConfig &config,
+                           std::string_view command);
+
 } // namespace jing

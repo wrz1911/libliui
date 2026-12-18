@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -38,6 +39,7 @@
 #include "deepseek_account.hpp"
 #include "memory_service.hpp"
 #include "recovery.hpp"
+#include "retention.hpp"
 #include "session_recall.hpp"
 #include "session_store.hpp"
 #include "state_backup.hpp"
@@ -200,6 +202,7 @@ struct GitBackupOutcome {
     std::string message;
     std::string session_id;
     std::uint64_t turn_anchor_seq = 0;
+    std::string origin = "manual";
 };
 
 enum class SnapshotOperation {
@@ -215,6 +218,8 @@ struct SnapshotOutcome {
     std::string source;
     std::string message;
     std::uint64_t turn_anchor_seq = 0;
+    std::string origin = "manual";
+    std::vector<std::string> pruned;
 };
 
 enum class RecoveryTask {
@@ -3882,7 +3887,7 @@ public:
                 "state", outcome.path, source, name,
                 "selective state backup",
                 session_store->current_id(),
-                outcome.turn_anchor_seq);
+                outcome.turn_anchor_seq, "manual");
         }
         state_backup_note_ =
             "状态备份完成: " + outcome.path;
@@ -3965,7 +3970,8 @@ public:
         request_frame();
     }
 
-    void start_git_backup(bool announce = true) {
+    void start_git_backup(bool announce = true,
+                          bool automatic = false) {
         if (git_backup_busy_.load() || !session_store || busy_) {
             return;
         }
@@ -3989,6 +3995,14 @@ public:
             }
             request_frame();
             return;
+        }
+        if (automatic) {
+            std::string space_message;
+            if (!backup_space_available(target, space_message)) {
+                backup_note_ = space_message;
+                request_frame();
+                return;
+            }
         }
         if (git_backup_thread_.joinable()) {
             git_backup_thread_.join();
@@ -4014,13 +4028,16 @@ public:
             session_store->newest_entry_id();
         git_backup_thread_ = std::jthread(
             [this, source, target, message,
-             session_id, turn_anchor_seq](std::stop_token) {
+             session_id, turn_anchor_seq,
+             automatic](std::stop_token) {
                 GitBackupOutcome outcome;
                 outcome.source = source;
                 outcome.target = target;
                 outcome.message = message;
                 outcome.session_id = session_id;
                 outcome.turn_anchor_seq = turn_anchor_seq;
+                outcome.origin =
+                    automatic ? "auto" : "manual";
                 try {
                     const auto result = jing::create_git_backup(
                         source, target, message);
@@ -4063,7 +4080,7 @@ public:
                     "git", outcome.target, outcome.source,
                     outcome.commit, outcome.message,
                     outcome.session_id,
-                    outcome.turn_anchor_seq);
+                    outcome.turn_anchor_seq, outcome.origin);
             }
         }
         backup_note_ =
@@ -4108,8 +4125,118 @@ public:
         return names;
     }
 
+    bool snapshot_retention_enabled() const {
+        if (!session_store) {
+            return false;
+        }
+        return session_store
+                   ->app_setting("btrfs_retention_enabled")
+                   .value_or(std::string("1")) != "0";
+    }
+
+    std::vector<std::string>
+    snapshot_prune_candidates() const {
+        std::vector<jing::SnapshotRetentionEntry> entries;
+        if (!session_store) {
+            return {};
+        }
+        std::error_code error;
+        const auto root = snapshot_root_path();
+        if (!std::filesystem::is_directory(root, error) || error) {
+            return {};
+        }
+        for (const std::string &name : snapshot_names()) {
+            if (!name.starts_with("jing-auto-") &&
+                !name.starts_with("jing-pre-restore-")) {
+                continue;
+            }
+            struct stat status {};
+            const auto path = root / name;
+            if (::stat(path.c_str(), &status) != 0) {
+                continue;
+            }
+            entries.push_back({name, status.st_mtime});
+        }
+        return jing::snapshot_retention_candidates(
+            entries, std::time(nullptr));
+    }
+
+    bool helper_supports_snapshot_prune(
+        const std::string &helper) const {
+        auto result = jing::run_process({helper, "--help"});
+        return result && result->exit_code == 0 &&
+               result->output.find("snapshot-prune") !=
+                   std::string::npos;
+    }
+
+    static std::uint64_t filesystem_free_bytes(
+        std::filesystem::path path) {
+        std::error_code error;
+        while (!path.empty() &&
+               !std::filesystem::exists(path, error)) {
+            error.clear();
+            const auto parent = path.parent_path();
+            if (parent == path) {
+                return 0;
+            }
+            path = parent;
+        }
+        if (path.empty() || error) {
+            return 0;
+        }
+        struct statvfs status {};
+        if (::statvfs(path.c_str(), &status) != 0) {
+            return 0;
+        }
+        return static_cast<std::uint64_t>(status.f_bavail) *
+               static_cast<std::uint64_t>(status.f_frsize);
+    }
+
+    bool backup_space_available(
+        const std::filesystem::path &path,
+        std::string &message) const {
+        constexpr std::uint64_t minimum_free = 256ull * 1024ull * 1024ull;
+        const std::uint64_t free = filesystem_free_bytes(path);
+        if (free == 0 || free >= minimum_free) {
+            return true;
+        }
+        const std::uint64_t free_mib = free / (1024ull * 1024ull);
+        message = "备份目标剩余空间不足（" +
+                  std::to_string(free_mib) +
+                  " MiB，至少需要 256 MiB）；已跳过自动备份";
+        return false;
+    }
+
+    std::size_t auto_snapshot_count() const {
+        std::size_t count = 0;
+        for (const std::string &name : snapshot_names()) {
+            if (name.starts_with("jing-auto-")) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    std::size_t auto_snapshot_cap() const {
+        if (!session_store) {
+            return 64;
+        }
+        const auto setting =
+            session_store->app_setting("btrfs_auto_snapshot_cap");
+        if (!setting) {
+            return 64;
+        }
+        try {
+            const auto value = std::stoull(*setting);
+            return value == 0 ? 64 : static_cast<std::size_t>(value);
+        } catch (...) {
+            return 64;
+        }
+    }
+
     void start_snapshot_operation(SnapshotOperation operation,
-                                  std::string snapshot_name = {}) {
+                                  std::string snapshot_name = {},
+                                  bool automatic = false) {
         if (snapshot_busy_.load() || !session_store || busy_) {
             return;
         }
@@ -4138,18 +4265,57 @@ public:
             request_frame();
             return;
         }
+        const bool retention =
+            snapshot_retention_enabled();
+        const bool can_prune =
+            operation == SnapshotOperation::create && retention &&
+            helper_supports_snapshot_prune(*helper);
+        if (operation == SnapshotOperation::create && automatic) {
+            std::string space_message;
+            if (!backup_space_available(source, space_message)) {
+                snapshot_note_ = space_message;
+                request_frame();
+                return;
+            }
+            if (retention && !can_prune &&
+                auto_snapshot_count() >= auto_snapshot_cap()) {
+                snapshot_note_ =
+                    "自动快照已达保留上限；请更新 root helper "
+                    "以启用自动清理";
+                request_frame();
+                return;
+            }
+        }
         std::vector<std::string> arguments = {pkexec, *helper};
+        std::vector<std::string> prune_names;
         switch (operation) {
             case SnapshotOperation::initialize_subvolume:
                 arguments.push_back("ensure-subvolume");
                 arguments.push_back(source);
                 break;
             case SnapshotOperation::create:
+                if (can_prune) {
+                    auto prune =
+                        snapshot_prune_candidates();
+                    if (!prune.empty()) {
+                        prune_names = prune;
+                        arguments.push_back("snapshot-prune");
+                        arguments.push_back(source);
+                        arguments.push_back(
+                            snapshot_root_path().string());
+                        arguments.push_back(
+                            automatic ? "auto" : "manual");
+                        arguments.insert(
+                            arguments.end(), prune.begin(),
+                            prune.end());
+                        break;
+                    }
+                }
                 arguments.push_back("snapshot");
                 arguments.push_back(source);
                 arguments.push_back(
                     snapshot_root_path().string());
-                arguments.push_back("manual");
+                arguments.push_back(automatic ? "auto" : "manual");
                 break;
             case SnapshotOperation::remove:
                 if (snapshot_name.empty()) {
@@ -4175,12 +4341,15 @@ public:
             session_store->newest_entry_id();
         snapshot_thread_ = std::jthread(
             [this, operation, arguments, source,
-             snapshot_name, turn_anchor_seq](std::stop_token) {
+             snapshot_name, turn_anchor_seq,
+             automatic, prune_names](std::stop_token) {
                 SnapshotOutcome outcome;
                 outcome.operation = operation;
                 outcome.source = source;
                 outcome.snapshot = snapshot_name;
                 outcome.turn_anchor_seq = turn_anchor_seq;
+                outcome.origin =
+                    automatic ? "auto" : "manual";
                 try {
                     const auto result =
                         jing::run_process(arguments);
@@ -4194,7 +4363,50 @@ public:
                             if (operation ==
                                     SnapshotOperation::create &&
                                 !output.empty()) {
-                                outcome.snapshot = output;
+                                std::string first_line = output;
+                                if (const auto newline =
+                                        first_line.find('\n');
+                                    newline != std::string::npos) {
+                                    first_line.resize(newline);
+                                }
+                                outcome.snapshot =
+                                    trim_copy(first_line);
+                            }
+                            if (operation ==
+                                    SnapshotOperation::create &&
+                                !prune_names.empty()) {
+                                std::vector<std::string> failed;
+                                std::size_t line_begin = 0;
+                                while (line_begin < output.size()) {
+                                    std::size_t line_end =
+                                        output.find('\n', line_begin);
+                                    if (line_end ==
+                                        std::string::npos) {
+                                        line_end = output.size();
+                                    }
+                                    const std::string line =
+                                        output.substr(
+                                            line_begin,
+                                            line_end - line_begin);
+                                    line_begin = line_end + 1;
+                                    if (line.starts_with(
+                                            "prune-failed ")) {
+                                        failed.push_back(line);
+                                    }
+                                }
+                                for (const auto &name : prune_names) {
+                                    bool was_failed = false;
+                                    for (const auto &line : failed) {
+                                        if (line.find(name) !=
+                                            std::string::npos) {
+                                            was_failed = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!was_failed) {
+                                        outcome.pruned.push_back(name);
+                                    }
+                                }
                             }
                         } else if (!output.empty()) {
                             outcome.message = output;
@@ -4255,12 +4467,40 @@ public:
                         "btrfs", outcome.snapshot, outcome.source,
                         name, "btrfs snapshot",
                         session_store->current_id(),
-                        outcome.turn_anchor_seq);
+                        outcome.turn_anchor_seq, outcome.origin);
+                }
+                if (session_store) {
+                    for (const std::string &pruned :
+                         outcome.pruned) {
+                        for (const auto &backup :
+                             session_store->recent_backups(512)) {
+                            if (backup.kind == "btrfs" &&
+                                backup.ref == pruned &&
+                                backup.deleted_at == 0) {
+                                (void)session_store
+                                    ->mark_backup_deleted(
+                                        backup.id, "retention");
+                                break;
+                            }
+                        }
+                    }
                 }
                 status = "btrfs 快照已创建";
                 break;
             }
             case SnapshotOperation::remove:
+                if (session_store) {
+                    for (const auto &backup :
+                         session_store->recent_backups(512)) {
+                        if (backup.kind == "btrfs" &&
+                            backup.ref == outcome.snapshot &&
+                            backup.deleted_at == 0) {
+                            (void)session_store->mark_backup_deleted(
+                                backup.id, "settings-delete");
+                            break;
+                        }
+                    }
+                }
                 snapshot_note_ =
                     "快照已删除: " + outcome.snapshot;
                 status = "btrfs 快照已删除";
@@ -4673,7 +4913,8 @@ public:
                     outcome.pre_restore_source,
                     outcome.pre_restore_ref, "pre-restore",
                     session_store->current_id(),
-                    session_store->newest_entry_id());
+                    session_store->newest_entry_id(),
+                    "pre_restore");
                 if (pre_id && !outcome.operation_call_id.empty()) {
                     (void)session_store->link_backup(
                         session_store->current_id(),
@@ -9276,7 +9517,7 @@ private:
                             session_store->app_setting(
                                 "git_backup_path");
                         if (target && !target->empty()) {
-                            start_git_backup(false);
+                            start_git_backup(false, true);
                         }
                     }
                     if (!shutting_down_.load() &&
@@ -9287,7 +9528,7 @@ private:
                         if (!source.empty() &&
                             jing::is_btrfs_subvolume_root(source)) {
                             start_snapshot_operation(
-                                SnapshotOperation::create);
+                                SnapshotOperation::create, {}, true);
                         }
                     }
                     break;
@@ -9704,6 +9945,32 @@ int run_rpc_mode(jing::AgentSettings settings) {
             make_backup_agent_config(store,
                                      settings.workspace_root),
             backup_id);
+    };
+    settings.before_tool =
+        [&](std::string_view tool, std::string_view arguments,
+            std::string_view call_id) {
+        std::lock_guard lock(store_mutex);
+        (void)jing::operation_checkpoint_json(
+            store,
+            make_backup_agent_config(store,
+                                     settings.workspace_root),
+            tool, arguments, call_id);
+    };
+    settings.check_shell_command =
+        [&](std::string_view command) -> std::string {
+        std::lock_guard lock(store_mutex);
+        return jing::backup_guard_shell_command(
+            make_backup_agent_config(store,
+                                     settings.workspace_root),
+            command);
+    };
+    settings.check_write_path =
+        [&](std::string_view path) -> std::string {
+        std::lock_guard lock(store_mutex);
+        return jing::backup_guard_write_path(
+            make_backup_agent_config(store,
+                                     settings.workspace_root),
+            path);
     };
     settings.memory_search =
         [&](std::string_view query,
@@ -10568,6 +10835,45 @@ int main(int argc, char **argv) {
             make_backup_agent_config(*app.session_store,
                                      fallback),
             backup_id);
+    };
+    settings.before_tool =
+        [&app](std::string_view tool, std::string_view arguments,
+               std::string_view call_id) {
+        if (!app.session_store) {
+            return;
+        }
+        const auto fallback =
+            app.agent ? app.agent->workspace_root()
+                      : std::filesystem::path{};
+        (void)jing::operation_checkpoint_json(
+            *app.session_store,
+            make_backup_agent_config(*app.session_store,
+                                     fallback),
+            tool, arguments, call_id);
+    };
+    settings.check_shell_command =
+        [&app](std::string_view command) -> std::string {
+        if (!app.session_store) {
+            return {};
+        }
+        const auto fallback =
+            app.agent ? app.agent->workspace_root()
+                      : std::filesystem::path{};
+        return jing::backup_guard_shell_command(
+            make_backup_agent_config(*app.session_store, fallback),
+            command);
+    };
+    settings.check_write_path =
+        [&app](std::string_view path) -> std::string {
+        if (!app.session_store) {
+            return {};
+        }
+        const auto fallback =
+            app.agent ? app.agent->workspace_root()
+                      : std::filesystem::path{};
+        return jing::backup_guard_write_path(
+            make_backup_agent_config(*app.session_store, fallback),
+            path);
     };
     settings.memory_search =
         [&app](std::string_view query,

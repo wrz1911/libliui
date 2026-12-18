@@ -497,6 +497,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-429 | 状态页签按白名单选择性备份：SQLite online backup API 复制 jing.sqlite3，递归复制 blobs/ 与 tools/；不复制账号/设备凭据、exports/、snapshots/ 或未知文件；目标写入唯一 `jing-state-*` 目录和 README，记录 backups kind=state；状态恢复需停景后离线复制 | 状态数据与工作区备份范围不同，凭据不能被 btrfs 全目录快照或 Git 工作区备份意外带走；手工触发和离线恢复避免运行中替换 SQLite，B-421、B-426、B-428 |
 | B-430 | 把备份检查/恢复接到聊天 Agent：新增 backup_status/backup_inspect/recovery_preview/recovery_apply/backup_run；按 backup_id 使用同一份 backups 记录；恢复 Git/btrfs 前自动 pre-restore；Agent 无删除工具；状态备份只检查、需停景离线恢复；恢复受 workspace-write 权限约束 | 用户只通过聊天使用 AI，设置面板不能是 AI 能力的唯一入口；保留“用户主动删除”与状态库不可运行中替换的安全边界，B-421、B-426、B-429 |
 | B-431 | 打通操作↔备份↔回溯：`memory_search` 统一查 events/operations/backups，`operation_context` 聚合操作/事件/备份/journal；新增 `operations_fts` 与触发器（短词回退扫描）、`backup_links`（created/restored/pre_restore）、备份 `turn_anchor_seq`、`backup_verify` 写 verified_at/verification；Agent 与设置 UI 的恢复共用链接写入 | 让 AI 从聊天直接用稳定引用回溯，不再依赖猜路径或扫描全表；保留来源链和恢复前安全点，B-427、B-429、B-430 |
+| B-432 | 备份治理：backups 记录 origin/deleted_at/deletion_note；自动 btrfs 快照按时间桶保留，helper 新增批量 snapshot-prune/prune；旧 helper 触发 cap（默认 64）停止自动快照；自动 Git/btrfs 剩余空间低于 256 MiB 跳过；Git 仅首次 init 并 maintenance，状态 blobs 对上一份备份硬链接去重 | 防止自动备份/状态副本长期无界增长，同时保留手动/Agent 快照和 pre-restore；批量清理需重装 root helper，旧 helper 安全降级，B-429、B-431 |
+| B-433 | 操作级安全：Agent 写类操作前 Git checkpoint 并 link role=checkpoint；受保护路径 guard 拒绝 fs/shell 触碰备份库/快照根/状态备份；阻断 shell 的 btrfs subvolume delete 与 helper delete/prune；删除快照写 deleted_at；operations command/args 常见秘密脱敏 | 覆盖 Bash 副作用恢复，把“AI 不能删除备份”从工具约定加固为工具层检查；事件日志/通用 shell 仍不是完整沙箱，不能承诺绝对隔离，B-430、B-431 |
 
 ## 3. 继承自 Lyren
 

@@ -9,8 +9,10 @@
 `backup_inspect`、`recovery_preview`、`recovery_apply` 和 `backup_run`；
 AI 可以检查和恢复 Git/btrfs 备份、检查状态备份并创建三类备份，但没有删除
 工具。随后已落地 `memory_search`、`operation_context`、`backup_links`、
-`operations_fts`、turn 锚点和 `backup_verify`；异步 job、操作级 checkpoint、
-长期保留/冷归档仍待后续阶段。
+`operations_fts`、turn 锚点和 `backup_verify`；随后又补了自动 btrfs
+时间桶保留、Git maintenance、状态 blobs 去重、操作级 Git checkpoint、
+受保护路径 guard、快照删除审计与 operations 秘密脱敏；异步 job、常驻
+helper、操作级 checkpoint 的 btrfs 后端与冷归档仍待后续阶段。
 
 ## 0. 结论摘要
 

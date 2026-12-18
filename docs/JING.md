@@ -514,9 +514,11 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   GIT_DIR、备份源作为 work-tree，不会在备份源中创建 `.git`。手动备份和每轮
   结束后的自动备份（`git_backup_enabled`）共用同一路径，无新变化时不创建
   新提交；恢复前创建的 `pre-restore` 备份也写入此表；自动/手动备份带
-  `turn_anchor_seq` 关联到最近会话事件，`backup_links` 记录
+  `turn_anchor_seq` 关联到最近会话事件，`origin` 区分
+  manual/auto/agent/pre_restore/checkpoint，`backup_links` 记录
   operation call_id 与 backup 的 created/restored/pre_restore 关系，
-  `verified_at`/`verification` 保存最近一次健康检查结果；
+  `verified_at`/`verification` 保存最近一次健康检查结果，
+  `deleted_at`/`deletion_note` 记录审阅后的删除；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
@@ -583,7 +585,8 @@ sudo install -D -o root -g root -m 0755 \
 应用默认查找 `${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper`
 （当前构建配置为 `/usr/local/libexec/...`），也可用 `JING_BACKUP_HELPER`
 指向其他 root 拥有且 group/other 不可写的路径。helper 只接受
-`ensure-subvolume`、`snapshot`、`delete`、`list` 白名单命令，不执行 shell；
+`ensure-subvolume`、`snapshot`、`snapshot-prune`、`prune`、`delete`、
+`list` 白名单命令，不执行 shell；
 它从 `PKEXEC_UID` 取得调用者、要求路径位于调用者家目录、校验源目录归属与
 btrfs 子卷属性、快照目录权限和快照名格式，删除只允许 `jing-` 前缀的目标。
 UI 删除快照需要两次点击确认（按钮变为“确认删除”），helper 再校验目标。
@@ -593,6 +596,15 @@ Polkit 认证（当前没有常驻 root 进程）。快照是本地、只读的�
 已删除的敏感数据，也不替代异地备份。`jing.backup_helper` 在支持用户命名空间
 和 btrfs 家目录测试时验证子卷初始化、只读快照创建与列表；删除真实快照
 需要 root/Polkit，未在自动测试中执行。
+
+自动快照使用 `jing-auto-` 名称；保留策略按时间桶只保留一份：最近 24 小时
+每小时、14 天每日、8 周每周、6 个月每月。`jing-pre-restore-` 保留最近
+7 天每日一份并始终保留最新一份；`manual` 和 Agent 的 `ai` 快照不自动
+清理。启用保留且新 helper 支持 `snapshot-prune` 时，创建快照的同一
+`pkexec` 进程会提交清理列表；旧 helper 不带清理能力，应用会在 retention
+启用时按 `btrfs_auto_snapshot_cap`（默认 64）停止自动快照，避免无界增长。
+磁盘剩余低于 256 MiB 时跳过自动 Git/btrfs 备份。更新 helper 后需重新
+安装到 `/usr/local/libexec/libliui_jing_backup_helper` 才能启用自动清理。
 
 ### 用户主动恢复
 
@@ -707,8 +719,18 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   可能弹出系统认证；
 - `backup_verify` 实际检查 Git 仓库/提交/连接性、btrfs 子卷可读性或状态
   SQLite `quick_check`，并把 `verified_at`/`verification` 写回 backups；
+- 可能修改工作区的 Agent 操作（`fs_write`/`fs_truncate`、写 flags 的
+  `fs_open`、非只读 shell、`shell_input`、未知自定义工具）会在执行前
+  自动创建 Git checkpoint，写入 backups.origin=checkpoint，并以
+  `backup_links.role=checkpoint` 链接到该 operation；只读 shell/工具跳过；
+- Agent 的 shell 和写路径检查会拒绝触及 Git 仓库、快照目录或状态备份目录
+  的写入；`btrfs subvolume delete` 和 helper 的 delete/prune 也会被拒绝。
+  这是 best-effort 工具层边界，不是文件系统沙箱；
+- operations 的 command/args 写入前会对常见 password/token/secret/
+  Authorization/Bearer/api_key 等值脱敏；事件日志中的原始工具文本仍
+  单独存在；
 - **Agent 不提供删除备份/快照的工具**；删除仍只能通过设置面板由用户主动
-  两次确认。
+  两次确认；快照删除/自动清理会在 backups 记录 deleted_at/deletion_note。
 
 AI 的回溯闭环按稳定引用连接：
 

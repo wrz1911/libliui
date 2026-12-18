@@ -126,9 +126,12 @@ nlohmann::json backup_json(const BackupInfo &backup) {
         {"message", backup.message},
         {"session_id", backup.session_id},
         {"created_at", backup.created_at},
+        {"origin", backup.origin},
         {"turn_anchor_seq", backup.turn_anchor_seq},
         {"verified_at", backup.verified_at},
         {"verification", backup.verification},
+        {"deleted_at", backup.deleted_at},
+        {"deletion_note", backup.deletion_note},
         {"target_exists", target_exists},
     };
 }

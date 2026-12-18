@@ -72,6 +72,23 @@ int main() {
         check(punctuation.size() == 1 &&
                   punctuation[0].call_id == "call-test",
               "search operations with punctuation");
+        check(store.begin_operation(
+                  "call-secret", "shell",
+                  "curl -H \"Authorization: Bearer supersecret\" "
+                  "--password=hunter2",
+                  R"({"api_key":"sk-secret"})",
+                  "/home/test/jing", "/home/test/jing", 10),
+              "begin secret-bearing operation");
+        const auto secret_operation =
+            store.operation("call-secret");
+        check(secret_operation &&
+                  secret_operation->command.find("supersecret") ==
+                      std::string::npos &&
+                  secret_operation->command.find("hunter2") ==
+                      std::string::npos &&
+                  secret_operation->args.find("sk-secret") ==
+                      std::string::npos,
+              "operation command/args redact secrets");
         check(store.add_backup("git", "/tmp/backup.git",
                                "/home/test/jing", "abc123",
                                "test backup", store.current_id()),
@@ -91,12 +108,13 @@ int main() {
               "recent backups are newest first");
         const auto anchored = store.add_backup_record(
             "state", "/tmp/state-backup", "/home/test/jing",
-            "state-1", "anchored", store.current_id(), 42);
+            "state-1", "anchored", store.current_id(), 42, "auto");
         check(anchored.has_value(), "add anchored backup");
         if (anchored) {
             const auto saved = store.backup(*anchored);
-            check(saved && saved->turn_anchor_seq == 42,
-                  "backup keeps turn anchor");
+            check(saved && saved->turn_anchor_seq == 42 &&
+                      saved->origin == "auto",
+                  "backup keeps turn anchor and origin");
         }
         first_id = store.current_id();
         check(store.append(jing::Entry::Channel::conversation,

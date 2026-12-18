@@ -107,6 +107,11 @@ struct AgentSettings {
         memory_search;
     std::function<std::string(std::uint64_t, std::size_t)>
         operation_context;
+    std::function<void(std::string_view, std::string_view,
+                       std::string_view)>
+        before_tool;
+    std::function<std::string(std::string_view)> check_shell_command;
+    std::function<std::string(std::string_view)> check_write_path;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
     std::uint64_t context_window_tokens = 1048576;
