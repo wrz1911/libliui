@@ -1,7 +1,10 @@
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -49,8 +52,19 @@ int main(int argc, char **argv) {
     }
     std::atomic<bool> saw_applied{false};
     std::atomic<bool> saw_failed{false};
+    std::atomic<bool> saw_capture{false};
+    std::atomic<bool> capture_ok{true};
     std::optional<libliui::core::Window> window;
     libliui::core::Window::Callbacks callbacks;
+    callbacks.frame = [](libliui::core::Canvas &canvas) {
+        const auto size = canvas.size();
+        if (size) {
+            (void)canvas.fill_rect(
+                libliui::core::Rect{0.0f, 0.0f, size->width,
+                                    size->height},
+                libliui::core::Color{0.5f, 0.5f, 0.5f, 1.0f}, 0.0f);
+        }
+    };
     callbacks.color = [&](const libliui::core::ColorEvent &event) {
         std::fprintf(stderr, "color mode=%u type=%u cause=%u\n",
                      static_cast<unsigned>(event.mode),
@@ -59,11 +73,43 @@ int main(int argc, char **argv) {
             saw_applied.store(true);
             if (window) {
                 (void)window->request_frame();
+                const auto capture = window->capture_next(
+                    [&](std::uint32_t width, std::uint32_t height,
+                        std::span<const std::uint8_t> bgra) {
+                        bool ok =
+                            width > 0 && height > 0 &&
+                            bgra.size() ==
+                                static_cast<std::size_t>(width) *
+                                    height * 4;
+                        if (ok) {
+                            const std::size_t offset =
+                                (static_cast<std::size_t>(height / 2) *
+                                     width +
+                                 width / 2) *
+                                4;
+                            for (std::size_t channel = 0;
+                                 channel < 3; ++channel) {
+                                ok = ok &&
+                                     std::abs(static_cast<int>(
+                                                  bgra[offset + channel]) -
+                                              128) <= 12;
+                            }
+                            ok = ok && bgra[offset + 3] >= 250;
+                        }
+                        capture_ok.store(ok);
+                        saw_capture.store(true);
+                        (void)application->stop();
+                    });
+                if (!capture) {
+                    capture_ok.store(false);
+                    saw_capture.store(true);
+                    (void)application->stop();
+                }
             }
         } else {
             saw_failed.store(true);
+            (void)application->stop();
         }
-        (void)application->stop();
     };
     auto created = libliui::core::Window::create(
         *application,
@@ -105,10 +151,13 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "application run failed\n");
         return 1;
     }
-    if (!saw_applied.load() || saw_failed.load()) {
+    if (!saw_applied.load() || saw_failed.load() ||
+        !saw_capture.load() || !capture_ok.load()) {
         std::fprintf(stderr,
-                     "color mode did not apply: applied=%d failed=%d\n",
-                     saw_applied.load(), saw_failed.load());
+                     "color mode validation failed: applied=%d failed=%d "
+                     "capture=%d capture_ok=%d\n",
+                     saw_applied.load(), saw_failed.load(),
+                     saw_capture.load(), capture_ok.load());
         return 1;
     }
     std::printf("color e2e: mode applied\n");

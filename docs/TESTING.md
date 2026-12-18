@@ -1738,3 +1738,33 @@ ctest --test-dir build -R \
 - 景的 `EntryViewCache` 在宽度变化时启用锚定更新并同步 `DocumentFlow` 的
   scroll；显式滚动会清除锚点；`jing.ui_smoke` 与 `jing.agency` 回归通过；
 - 新增 C ABI 追加函数同步进入 UI 符号/头快照；公共头数量不变（119）。
+
+## 60. HDR/宽色域输出编码（B2 首阶段，2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 \
+  --target libliui_core_cpp_test libliui_canvas_core_offscreen_test \
+           libliui_color_e2e_test
+ctest --test-dir build -R '^core\.cpp_application$' --output-on-failure
+# 需要真实 Wayland 会话；无显示时 core.canvas_core_offscreen 会 SKIP
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' \
+  --output-on-failure
+bash tests/integration/color_wayland.sh build
+```
+
+- `core.cpp_application` 新增内部颜色数学测试（tests/core/test_color_pipeline.cpp），
+  校验 sRGB、scRGB、BT.2100 PQ、Display P3 的正逆转换与 203 cd/m² 参考白；
+- `core.canvas_core_offscreen` 在 Wayland 会话中通过 `Renderer` 的 RGBA16F
+  离屏路径校验 shader 输出：sRGB 不变、scRGB 中灰约 0.5431294、PQ 约
+  0.4270190、P3 约 0.4962272，以及 scRGB 预乘 alpha；
+- `tests/integration/color_e2e.cpp` 在 `APPLIED` 后请求下一次渲染捕获，
+  画面为 0.5 sRGB 灰色；KWin 虚拟会话的 scrgb/bt2100/display-p3/custom 四种
+  模式必须把捕获结果转换回约 128 的 BGRA 灰色并保持 alpha 255；
+- 本轮验证：CPU 颜色测试通过；真实 Wayland 会话下的 GPU shader 用例通过；
+  `color_wayland.sh` 四种模式通过。`core.canvas_core_offscreen` 在无显示
+  CI 中仍按原机制 SKIP，因此 HDR 交换链格式需要 Wayland/KWin 集成环境验证；
+- 全 15 个公共预设通过（计数与 B-466 后基线相同）；ASan/UBSan 为
+  `asan` 72/72、`media-asan` 128/128；`static`、`media-static`、
+  `file-picker-static` 安装消费者烟测通过；`git diff --check` 与文档链接
+  检查通过。

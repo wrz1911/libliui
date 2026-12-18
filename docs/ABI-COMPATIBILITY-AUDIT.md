@@ -164,3 +164,6 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
   ASan/UBSan 仍为 `asan` 72/72、`media-asan` 128/128；
 - UI 符号/头快照已追加这两个函数；B2 的 HDR GPU 色彩空间/亮度验证和其余
   重新栅格化策略仍不在本次追加范围。
+- 后续 B2 HDR 输出首阶段（B-467）未新增公共符号或公共头；只调整内置
+  scRGB/BT.2100 PQ/Display P3 的输出格式/编码与窗口捕获语义，公共头注释
+  更新而声明快照不变；非 sRGB 纹理和线性宽色域工作空间仍待后续。

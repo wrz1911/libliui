@@ -360,7 +360,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 后续仍需补：
 
-- HDR / 非 sRGB 色彩空间和宽色域。
+- 非 sRGB 纹理与线性宽色域工作空间；窗口输出的 scRGB/PQ/Display P3 编码与
+  RGBA16F 目标已实现（B-467）。
 
 ## 8. 布局、碰撞检测与溢出
 

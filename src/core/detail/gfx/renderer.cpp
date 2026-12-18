@@ -61,6 +61,81 @@ namespace libliui::gfx {
         vkCmdPipelineBarrier2(cmd, &dep);
     }
 
+    static float half_to_float(std::uint16_t value) noexcept {
+        const std::uint32_t sign =
+            (static_cast<std::uint32_t>(value) & 0x8000u) << 16;
+        int exponent =
+            static_cast<int>((value >> 10) & 0x1Fu);
+        std::uint32_t mantissa = value & 0x3FFu;
+        std::uint32_t bits = 0;
+        if (exponent == 0) {
+            if (mantissa == 0) {
+                bits = sign;
+            } else {
+                exponent = 1;
+                while ((mantissa & 0x400u) == 0) {
+                    mantissa <<= 1;
+                    --exponent;
+                }
+                mantissa &= 0x3FFu;
+                bits = sign |
+                       (static_cast<std::uint32_t>(exponent + 127 - 15)
+                        << 23) |
+                       (mantissa << 13);
+            }
+        } else if (exponent == 31) {
+            bits = sign | 0x7F800000u | (mantissa << 13);
+        } else {
+            bits = sign |
+                   (static_cast<std::uint32_t>(exponent + 127 - 15)
+                    << 23) |
+                   (mantissa << 13);
+        }
+        float result = 0.0f;
+        std::memcpy(&result, &bits, sizeof(result));
+        return result;
+    }
+
+    static std::uint8_t to_unorm8(float value) noexcept {
+        if (!std::isfinite(value)) {
+            return 0;
+        }
+        value = std::clamp(value, 0.0f, 1.0f);
+        return static_cast<std::uint8_t>(
+            std::lround(value * 255.0f));
+    }
+
+    static void convert_capture_rgba16f(
+        const std::uint8_t *source, std::uint32_t width,
+        std::uint32_t height, OutputColorSpace color_space,
+        std::vector<std::uint8_t> &destination) {
+        destination.resize(static_cast<std::size_t>(width) * height * 4);
+        const auto *pixels =
+            reinterpret_cast<const std::uint16_t *>(source);
+        for (std::size_t index = 0;
+             index < static_cast<std::size_t>(width) * height;
+             ++index) {
+            const std::uint16_t *rgba = pixels + index * 4;
+            const float alpha =
+                std::clamp(half_to_float(rgba[3]), 0.0f, 1.0f);
+            std::array<float, 3> straight{};
+            if (alpha > 0.0f) {
+                straight = {
+                    half_to_float(rgba[0]) / alpha,
+                    half_to_float(rgba[1]) / alpha,
+                    half_to_float(rgba[2]) / alpha,
+                };
+            }
+            const std::array<float, 3> srgb =
+                decode_output_color(straight, color_space);
+            std::uint8_t *out = destination.data() + index * 4;
+            out[0] = to_unorm8(srgb[2] * alpha);
+            out[1] = to_unorm8(srgb[1] * alpha);
+            out[2] = to_unorm8(srgb[0] * alpha);
+            out[3] = to_unorm8(alpha);
+        }
+    }
+
     static uint32_t texel_size(VkFormat f) {
         return f == VK_FORMAT_R8_UNORM ? 1 : f == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
     }
@@ -349,10 +424,12 @@ namespace libliui::gfx {
         }
     }
 
-    VkPipeline Renderer::pipeline_for(VkFormat format, uint32_t blend_mode) {
+    VkPipeline Renderer::pipeline_for(VkFormat format, uint32_t blend_mode,
+                                      OutputColorSpace output_color_space) {
         for (const PipelineEntry &entry : pipelines_) {
             if (entry.format == format &&
-                entry.blend_mode == blend_mode) {
+                entry.blend_mode == blend_mode &&
+                entry.output_color_space == output_color_space) {
                 return entry.pipeline;
             }
         }
@@ -364,10 +441,28 @@ namespace libliui::gfx {
             return m;
         };
         VkShaderModule vs = module(vert_spv, sizeof vert_spv), fs = module(frag_spv, sizeof frag_spv);
-        // Float targets hold full precision and skip 8-bit UNORM dithering so upscaled low-res layers stay smooth.
-        const VkBool32 dither = format != VK_FORMAT_R16G16B16A16_SFLOAT ? VK_TRUE : VK_FALSE;
-        const VkSpecializationMapEntry spec_entry{.constantID = 0, .offset = 0, .size = sizeof dither};
-        const VkSpecializationInfo spec{.mapEntryCount = 1, .pMapEntries = &spec_entry, .dataSize = sizeof dither, .pData = &dither};
+        // Float targets hold full precision and skip 8-bit UNORM dithering so
+        // upscaled low-res layers stay smooth. Non-sRGB outputs are already
+        // transferred to the target encoding after shading.
+        const std::array<std::uint32_t, 2> spec_data{
+            format != VK_FORMAT_R16G16B16A16_SFLOAT &&
+                    output_color_space == OutputColorSpace::srgb
+                ? 1u
+                : 0u,
+            static_cast<std::uint32_t>(output_color_space)};
+        const std::array<VkSpecializationMapEntry, 2> spec_entries{
+            VkSpecializationMapEntry{.constantID = 0,
+                                     .offset = 0,
+                                     .size = sizeof(std::uint32_t)},
+            VkSpecializationMapEntry{.constantID = 1,
+                                     .offset = sizeof(std::uint32_t),
+                                     .size = sizeof(std::uint32_t)}};
+        const VkSpecializationInfo spec{
+            .mapEntryCount = static_cast<std::uint32_t>(
+                spec_entries.size()),
+            .pMapEntries = spec_entries.data(),
+            .dataSize = sizeof(spec_data),
+            .pData = spec_data.data()};
         auto stages = std::to_array<VkPipelineShaderStageCreateInfo>({
             {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vs, .pName = "main"},
             {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fs, .pName = "main", .pSpecializationInfo = &spec},
@@ -437,7 +532,8 @@ namespace libliui::gfx {
         check(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &p));
         vkDestroyShaderModule(dev, vs, nullptr);
         vkDestroyShaderModule(dev, fs, nullptr);
-        pipelines_.push_back(PipelineEntry{format, blend_mode, p});
+        pipelines_.push_back(
+            PipelineEntry{format, blend_mode, output_color_space, p});
         return p;
     }
 
@@ -899,6 +995,17 @@ namespace libliui::gfx {
         t.stale = true;
     }
 
+    void Renderer::set_output_color_space(Target &t,
+                                          OutputColorSpace color_space) {
+        if (t.output_color_space == color_space) {
+            return;
+        }
+        t.output_color_space = color_space;
+        t.format = VK_FORMAT_UNDEFINED;
+        t.color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+        t.stale = true;
+    }
+
     void Renderer::wait_idle() {
         vkDeviceWaitIdle(ctx_.device);
         mark_all_completed();
@@ -928,8 +1035,32 @@ namespace libliui::gfx {
             vkGetPhysicalDeviceSurfaceFormatsKHR(ctx_.physical, t.surface, &n, formats.data());
             t.format = formats[0].format;
             t.color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+            if (t.output_color_space != OutputColorSpace::srgb) {
+                bool have_hdr_format = false;
+                if (ctx_.swapchain_colorspace) {
+                    for (auto &f : formats) {
+                        if (f.format ==
+                                VK_FORMAT_R16G16B16A16_SFLOAT &&
+                            f.colorSpace ==
+                                VK_COLOR_SPACE_PASS_THROUGH_EXT) {
+                            t.format = f.format;
+                            t.color_space = f.colorSpace;
+                            have_hdr_format = true;
+                            break;
+                        }
+                    }
+                }
+                if (!have_hdr_format) {
+                    log::error(
+                        "renderer: HDR output requires "
+                        "R16G16B16A16_SFLOAT with PASS_THROUGH_EXT; "
+                        "falling back to sRGB");
+                    t.output_color_space = OutputColorSpace::srgb;
+                }
+            }
             bool have_pass_through = false;
-            if (ctx_.swapchain_colorspace) {
+            if (t.output_color_space == OutputColorSpace::srgb &&
+                ctx_.swapchain_colorspace) {
                 for (auto &f : formats) {
                     if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) &&
                         f.colorSpace == VK_COLOR_SPACE_PASS_THROUGH_EXT) {
@@ -940,14 +1071,18 @@ namespace libliui::gfx {
                     }
                 }
             }
-            if (!have_pass_through) {
-            for (auto &f : formats) {
-                if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-                    t.format = f.format;
-                    t.color_space = f.colorSpace;
-                    break;
+            if (t.output_color_space == OutputColorSpace::srgb &&
+                !have_pass_through) {
+                for (auto &f : formats) {
+                    if ((f.format == VK_FORMAT_B8G8R8A8_UNORM ||
+                         f.format == VK_FORMAT_R8G8B8A8_UNORM) &&
+                        f.colorSpace ==
+                            VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+                        t.format = f.format;
+                        t.color_space = f.colorSpace;
+                        break;
+                    }
                 }
-            }
             }
         }
         VkExtent2D extent = caps.currentExtent;
@@ -1029,7 +1164,8 @@ namespace libliui::gfx {
                              std::span<const Prim> prims,
                              const std::array<float, 4> &clear,
                              VkImageLayout old_layout,
-                             VkPipelineStageFlags2 src_stage) {
+                             VkPipelineStageFlags2 src_stage,
+                             OutputColorSpace output_color_space) {
         image_barrier(cmd, image, old_layout,
                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, src_stage, 0,
                       VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1066,7 +1202,8 @@ namespace libliui::gfx {
                     ++end;
                 }
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                  pipeline_for(format, blend));
+                                  pipeline_for(format, blend,
+                                               output_color_space));
                 PushConstants pc{
                     prims_addr + begin * sizeof(Prim),
                     {static_cast<float>(width), static_cast<float>(height)}};
@@ -1115,11 +1252,14 @@ namespace libliui::gfx {
                                uint32_t width, uint32_t height,
                                VkDeviceAddress prims_addr,
                                std::span<const Prim> prims,
-                               const std::array<float, 4> &clear) {
+                               const std::array<float, 4> &clear,
+                               OutputColorSpace output_color_space) {
         record_uploads(cmd);
         record_renders(cmd, prims_addr, prims.size());
         draw_pass(cmd, image, view, format, width, height, prims_addr, prims,
-                  clear);
+                  clear, VK_IMAGE_LAYOUT_UNDEFINED,
+                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  output_color_space);
     }
 
     VkResult Renderer::write_prims(Target::Slot &s, std::span<const Prim> prims) {
@@ -1194,11 +1334,16 @@ namespace libliui::gfx {
         vkBeginCommandBuffer(cmd, &bi);
         bool uploaded = !copies_.empty();
         record_pass(cmd, t.images[index], t.views[index], t.format, t.width,
-                    t.height, s.prims_addr, prims, clear);
+                    t.height, s.prims_addr, prims, clear,
+                    t.output_color_space);
         VkBuffer readback = VK_NULL_HANDLE;
         VkDeviceMemory readback_mem = VK_NULL_HANDLE;
         if (capture_ && capture_target_ == &t) {
-            std::tie(readback, readback_mem) = copy_to_host(cmd, t.images[index], t.width, t.height);
+            const VkDeviceSize readback_pixel_size =
+                t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
+            std::tie(readback, readback_mem) = copy_to_host(
+                cmd, t.images[index], t.width, t.height,
+                readback_pixel_size);
             image_barrier(cmd, t.images[index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
                           VK_PIPELINE_STAGE_2_NONE, 0);
         } else {
@@ -1252,12 +1397,23 @@ namespace libliui::gfx {
             void *map;
             check(vkMapMemory(dev, readback_mem, 0, VK_WHOLE_SIZE, 0, &map));
             auto *pixels = static_cast<uint8_t *>(map);
-            if (t.format == VK_FORMAT_R8G8B8A8_UNORM) {
-                for (size_t i = 0; i < static_cast<size_t>(t.width) * t.height * 4; i += 4) {
-                    std::swap(pixels[i], pixels[i + 2]);
+            if (t.format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+                std::vector<std::uint8_t> bgra;
+                convert_capture_rgba16f(pixels, t.width, t.height,
+                                        t.output_color_space, bgra);
+                std::exchange(capture_, nullptr)(bgra.data(), t.width,
+                                                 t.height);
+            } else {
+                if (t.format == VK_FORMAT_R8G8B8A8_UNORM) {
+                    for (size_t i = 0;
+                         i < static_cast<size_t>(t.width) * t.height * 4;
+                         i += 4) {
+                        std::swap(pixels[i], pixels[i + 2]);
+                    }
                 }
+                std::exchange(capture_, nullptr)(pixels, t.width,
+                                                 t.height);
             }
-            std::exchange(capture_, nullptr)(pixels, t.width, t.height);
             vkUnmapMemory(dev, readback_mem);
             vkDestroyBuffer(dev, readback, nullptr);
             vkFreeMemory(dev, readback_mem, nullptr);
@@ -1265,8 +1421,14 @@ namespace libliui::gfx {
         flush_deferred_textures();
     }
 
-    std::pair<VkBuffer, VkDeviceMemory> Renderer::copy_to_host(VkCommandBuffer cmd, VkImage image, uint32_t width, uint32_t height) {
-        auto [readback, memory] = create_buffer(static_cast<VkDeviceSize>(width) * height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferMem::host_read);
+    std::pair<VkBuffer, VkDeviceMemory> Renderer::copy_to_host(
+        VkCommandBuffer cmd, VkImage image, uint32_t width,
+        uint32_t height, VkDeviceSize bytes_per_pixel) {
+        auto [readback, memory] =
+            create_buffer(static_cast<VkDeviceSize>(width) * height *
+                              bytes_per_pixel,
+                          VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                          BufferMem::host_read);
         image_barrier(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         VkBufferImageCopy region{.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {width, height, 1}};
@@ -1329,6 +1491,73 @@ namespace libliui::gfx {
         flush_deferred_textures();
         release_readback.release();
         return {width, height, {static_cast<uint8_t *>(map), {dev, readback, memory}}};
+    }
+
+    std::vector<float> Renderer::render_offscreen_color(
+        uint32_t width, uint32_t height, std::span<const Prim> prims,
+        OutputColorSpace output_color_space,
+        const std::array<float, 4> &clear) {
+        if (!width || !height) {
+            return {};
+        }
+        constexpr VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        VkDevice dev = ctx_.device;
+        Target::Slot slot;
+        init_slot(slot, 0);
+        std::experimental::scope_exit release_frame([&] {
+            release_slot(slot);
+        });
+        if (write_prims(slot, prims) != VK_SUCCESS) {
+            return {};
+        }
+        const auto target = create_image(
+            width, height, format,
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        std::experimental::scope_exit release_target([&] {
+            release_image(target);
+        });
+        auto cmd = slot.cmd;
+        VkCommandBufferBeginInfo bi{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            .flags =
+                VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+        check(vkBeginCommandBuffer(cmd, &bi));
+        record_pass(cmd, target.image, target.view, format, width, height,
+                    slot.prims_addr, prims, clear, output_color_space);
+        auto [readback, memory] =
+            copy_to_host(cmd, target.image, width, height, 8);
+        std::experimental::scope_exit release_readback([&] {
+            vkDestroyBuffer(dev, readback, nullptr);
+            vkFreeMemory(dev, memory, nullptr);
+        });
+        check(vkEndCommandBuffer(cmd));
+        VkCommandBufferSubmitInfo cbi{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+            .commandBuffer = cmd};
+        VkSubmitInfo2 si{
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+            .commandBufferInfoCount = 1,
+            .pCommandBufferInfos = &cbi};
+        check(vkQueueSubmit2(ctx_.queue, 1, &si, slot.fence));
+        check(vkWaitForFences(dev, 1, &slot.fence, VK_TRUE, UINT64_MAX));
+        release_staging_chunks();
+        poll_completed();
+        void *map = nullptr;
+        if (vkMapMemory(dev, memory, 0, VK_WHOLE_SIZE, 0, &map) !=
+            VK_SUCCESS) {
+            return {};
+        }
+        const auto *pixels =
+            static_cast<const std::uint16_t *>(map);
+        std::vector<float> result(
+            static_cast<std::size_t>(width) * height * 4);
+        for (std::size_t index = 0; index < result.size(); ++index) {
+            result[index] = half_to_float(pixels[index]);
+        }
+        vkUnmapMemory(dev, memory);
+        flush_deferred_textures();
+        return result;
     }
 
     Renderer::DeviceAlloc Renderer::alloc_device(const VkMemoryRequirements &req) {

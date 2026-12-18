@@ -1839,6 +1839,69 @@ int main() {
             libliui_core_text_destroy(text_object);
         }
 
+        auto render_color = [&](libliui::gfx::OutputColorSpace space,
+                                libliui_color color) {
+            std::vector<libliui::gfx::Prim> prims;
+            painter.capture(
+                prims, 1.0f, [&](libliui::ui::Painter &p) {
+                    libliui_core_canvas canvas{};
+                    canvas.painter = &p;
+                    canvas.renderer = &renderer;
+                    canvas.path_masks = &masks;
+                    canvas.width = static_cast<float>(kWidth);
+                    canvas.height = static_cast<float>(kHeight);
+                    canvas.scale = 1.0f;
+                    canvas.active = true;
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f,
+                                           static_cast<float>(kWidth),
+                                           static_cast<float>(kHeight)},
+                              color, 0.0f) == LIBLIUI_RESULT_OK,
+                          "color pipeline fill succeeds");
+                });
+            return renderer.render_offscreen_color(
+                kWidth, kHeight, prims, space);
+        };
+        auto color_pixel = [](const std::vector<float> &pixels, int x,
+                              int y) {
+            const std::size_t index =
+                (static_cast<std::size_t>(y) * kWidth + x) * 4;
+            return std::array<float, 4>{
+                pixels[index], pixels[index + 1], pixels[index + 2],
+                pixels[index + 3]};
+        };
+        const libliui_color gray{0.5f, 0.5f, 0.5f, 1.0f};
+        const auto srgb_pixels =
+            render_color(libliui::gfx::OutputColorSpace::srgb, gray);
+        const auto srgb_pixel = color_pixel(srgb_pixels, 64, 64);
+        check(std::abs(srgb_pixel[0] - 0.5f) < 0.002f &&
+                  std::abs(srgb_pixel[3] - 1.0f) < 0.002f,
+              "sRGB shader output is unchanged");
+        const auto scrgb_pixels = render_color(
+            libliui::gfx::OutputColorSpace::scrgb_linear, gray);
+        const auto scrgb_pixel = color_pixel(scrgb_pixels, 64, 64);
+        check(std::abs(scrgb_pixel[0] - 0.5431294f) < 0.002f &&
+                  std::abs(scrgb_pixel[3] - 1.0f) < 0.002f,
+              "scRGB shader output uses linear 203-nit encoding");
+        const auto pq_pixels = render_color(
+            libliui::gfx::OutputColorSpace::bt2100_pq, gray);
+        const auto pq_pixel = color_pixel(pq_pixels, 64, 64);
+        check(std::abs(pq_pixel[0] - 0.4270190f) < 0.002f,
+              "BT.2100 PQ shader output");
+        const auto p3_pixels = render_color(
+            libliui::gfx::OutputColorSpace::display_p3, gray);
+        const auto p3_pixel = color_pixel(p3_pixels, 64, 64);
+        check(std::abs(p3_pixel[0] - 0.4962272f) < 0.002f,
+              "Display P3 shader output");
+        const auto alpha_pixels = render_color(
+            libliui::gfx::OutputColorSpace::scrgb_linear,
+            libliui_color{0.5f, 0.5f, 0.5f, 0.5f});
+        const auto alpha_pixel = color_pixel(alpha_pixels, 64, 64);
+        check(std::abs(alpha_pixel[0] - 0.2715647f) < 0.002f &&
+                  std::abs(alpha_pixel[3] - 0.5f) < 0.002f,
+              "scRGB output keeps premultiplied alpha");
+
         libliui_core_path_destroy(rect);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "exception: %s\n", error.what());

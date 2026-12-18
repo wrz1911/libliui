@@ -142,6 +142,9 @@ namespace libliui::wl {
         bool color_mode_supported(ColorMode mode) const;
         bool color_description_supported(const ColorDescription &description) const;
         bool color_icc_supported() const;
+        ColorMode color_mode() const {
+            return color_mode_;
+        }
         // Requests HDR content encoding; image description creation is
         // asynchronous and reports through the color callback.
         bool set_color_mode(ColorMode mode);

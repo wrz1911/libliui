@@ -5,6 +5,7 @@
 #include "libliui/core/window.hpp"
 
 int text_layout_failures();
+int color_pipeline_failures();
 
 namespace {
 
@@ -68,5 +69,6 @@ int main() {
     }
 
     failures += text_layout_failures();
+    failures += color_pipeline_failures();
     return failures == 0 ? 0 : 1;
 }

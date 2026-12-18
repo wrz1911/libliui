@@ -5,7 +5,8 @@ set_tests_properties(core.c_abi PROPERTIES TIMEOUT 15)
 set_tests_properties(core.c_abi PROPERTIES ENVIRONMENT
     "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
-add_executable(libliui_core_cpp_test test_cpp_application.cpp test_text_layout.cpp)
+add_executable(libliui_core_cpp_test test_cpp_application.cpp
+    test_text_layout.cpp test_color_pipeline.cpp)
 target_link_libraries(libliui_core_cpp_test PRIVATE libliui_core libliui_core_internal Threads::Threads)
 target_include_directories(libliui_core_cpp_test PRIVATE
     ${PROJECT_SOURCE_DIR}/src/core
@@ -358,7 +359,7 @@ if(LIBLIUI_BUILD_STATIC)
         "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
     add_executable(libliui_core_static_cpp_test test_cpp_application.cpp
-        test_text_layout.cpp)
+        test_text_layout.cpp test_color_pipeline.cpp)
     target_link_libraries(libliui_core_static_cpp_test PRIVATE
         libliui_core_static libliui_core_internal Threads::Threads)
     target_include_directories(libliui_core_static_cpp_test PRIVATE

@@ -46,6 +46,20 @@ constexpr std::size_t callback_field_end(std::size_t offset, std::size_t size) n
 
 constexpr std::size_t window_callbacks_base_size = LIBLIUI_CALLBACK_FIELD_END(close_userdata);
 
+libliui::gfx::OutputColorSpace output_color_space_for(
+    libliui::wl::Window::ColorMode mode) noexcept {
+    switch (mode) {
+    case libliui::wl::Window::ColorMode::scrgb_linear:
+        return libliui::gfx::OutputColorSpace::scrgb_linear;
+    case libliui::wl::Window::ColorMode::bt2100_pq:
+        return libliui::gfx::OutputColorSpace::bt2100_pq;
+    case libliui::wl::Window::ColorMode::display_p3:
+        return libliui::gfx::OutputColorSpace::display_p3;
+    default:
+        return libliui::gfx::OutputColorSpace::srgb;
+    }
+}
+
 void copy_window_callbacks(libliui_core_window_callbacks &dst,
                            const libliui_core_window_callbacks *src) noexcept {
     dst = {};
@@ -776,6 +790,9 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
             return;
         }
 
+        state.renderer.set_output_color_space(
+            *window->target,
+            output_color_space_for(window->native->color_mode()));
         state.renderer.resize(*window->target, bw, bh);
         state.path_masks.begin_frame();
         state.atlas.begin_frame();

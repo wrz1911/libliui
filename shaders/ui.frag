@@ -5,6 +5,7 @@
 #include "prim.glsl"
 
 layout(constant_id = 0) const bool k_dither = true;
+layout(constant_id = 1) const uint k_output_color_space = 0u;
 layout(set = 0, binding = 0) uniform sampler2D textures[];
 
 layout(location = 0) in vec2 v_pos;
@@ -63,6 +64,52 @@ vec4 dither(vec4 c, float cov) {
     float nr = (ign(px) / 255.0) * w;
     rgb = clamp(rgb + nr * smoothstep(0.0, 1.5 / 255.0, rgb), vec3(0.0), vec3(a));
     return vec4(rgb, a);
+}
+
+vec3 srgb_to_linear3(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)),
+               step(vec3(0.04045), c));
+}
+
+vec3 linear_srgb_to_bt2020(vec3 c) {
+    return vec3(dot(c, vec3(0.6274039, 0.3292830, 0.0433131)),
+                dot(c, vec3(0.0690973, 0.9195404, 0.0113623)),
+                dot(c, vec3(0.0163914, 0.0880133, 0.8955953)));
+}
+
+vec3 linear_srgb_to_display_p3(vec3 c) {
+    return vec3(dot(c, vec3(0.8224620, 0.1775380, 0.0)),
+                dot(c, vec3(0.0331941, 0.9668058, 0.0)),
+                dot(c, vec3(0.0170827, 0.0723974, 0.9105199)));
+}
+
+vec3 pq_encode3(vec3 l) {
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    vec3 p = pow(max(l, vec3(0.0)), vec3(m1));
+    return pow((c1 + c2 * p) / (1.0 + c3 * p), vec3(m2));
+}
+
+vec4 encode_output(vec4 c) {
+    if (k_output_color_space == 0u) {
+        return c;
+    }
+    const float a = c.a;
+    const vec3 straight = a > 1e-5 ? c.rgb / a : vec3(0.0);
+    const vec3 linear = srgb_to_linear3(clamp(straight, 0.0, 1.0));
+    vec3 result = linear;
+    if (k_output_color_space == 1u) {
+        result = linear * 2.5375;
+    } else if (k_output_color_space == 2u) {
+        result = pq_encode3(linear_srgb_to_bt2020(linear) * 0.0203);
+    } else if (k_output_color_space == 3u) {
+        result = pow(max(linear_srgb_to_display_p3(linear), vec3(0.0)),
+                     vec3(1.0 / 2.2));
+    }
+    return vec4(result * a, a);
 }
 
 // Gaussian-blurred rounded box, after Evan Wallace's "fast rounded rectangle shadows".
@@ -396,4 +443,5 @@ void main() {
             o = dither(o, cov);
         }
     }
+    o = encode_output(o);
 }

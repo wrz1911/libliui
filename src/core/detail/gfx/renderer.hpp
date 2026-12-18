@@ -10,6 +10,7 @@
 #include <span>
 #include <vector>
 
+#include "gfx/color.hpp"
 #include "gfx/context.hpp"
 #include "gfx/image.hpp"
 
@@ -94,6 +95,7 @@ namespace libliui::gfx {
         VkSwapchainKHR swapchain = VK_NULL_HANDLE;
         VkFormat format = VK_FORMAT_UNDEFINED;
         VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+        OutputColorSpace output_color_space = OutputColorSpace::srgb;
         uint32_t width = 0, height = 0;
         uint32_t want_width = 0, want_height = 0;
         std::vector<VkImage> images;
@@ -115,10 +117,19 @@ namespace libliui::gfx {
         void destroy_target(Target *t);
         // Takes effect at the next draw.
         void resize(Target &t, uint32_t width, uint32_t height);
+        // Selects the encoding produced by the window shader and the matching
+        // swapchain format. Takes effect at the next draw.
+        void set_output_color_space(Target &t, OutputColorSpace color_space);
         // Renders and presents. before_present runs between submit and present (the present commits the surface).
         void draw(Target &t, std::span<const Prim> prims, const std::array<float, 4> &clear, std::function_ref<void()> before_present);
         // Renders primitives into an offscreen premultiplied RGBA8 image.
         Readback render_offscreen(uint32_t width, uint32_t height, std::span<const Prim> prims, const std::array<float, 4> &clear = {});
+        // Internal color-pipeline check: renders premultiplied RGBA16F values
+        // using the requested output encoding.
+        std::vector<float> render_offscreen_color(
+            uint32_t width, uint32_t height, std::span<const Prim> prims,
+            OutputColorSpace output_color_space,
+            const std::array<float, 4> &clear = {});
 
         // Bindless textures. Uploads and offscreen sub-passes are queued now and run at the start of the next draw.
         TextureId create_texture(uint32_t width, uint32_t height, VkFormat format, bool smooth);
@@ -220,6 +231,7 @@ namespace libliui::gfx {
         struct PipelineEntry {
             VkFormat format = VK_FORMAT_UNDEFINED;
             uint32_t blend_mode = 0;
+            OutputColorSpace output_color_space = OutputColorSpace::srgb;
             VkPipeline pipeline = VK_NULL_HANDLE;
         };
         struct MaterialProgram {
@@ -274,14 +286,18 @@ namespace libliui::gfx {
         void free_device(const DeviceAlloc &a);
         Texture create_image(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage);
         void release_image(const Texture &t);
-        std::pair<VkBuffer, VkDeviceMemory> copy_to_host(VkCommandBuffer cmd, VkImage image, uint32_t width, uint32_t height);
+        std::pair<VkBuffer, VkDeviceMemory> copy_to_host(
+            VkCommandBuffer cmd, VkImage image, uint32_t width,
+            uint32_t height, VkDeviceSize bytes_per_pixel = 4);
         std::pair<VkBuffer, VkDeviceMemory> create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, BufferMem mem = BufferMem::host_write);
         TextureId allocate_texture(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, bool smooth);
         void draw_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, std::span<const Prim> prims,
                        const std::array<float, 4> &clear, VkImageLayout old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-                       VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+                       VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                       OutputColorSpace output_color_space = OutputColorSpace::srgb);
         void record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, std::span<const Prim> prims,
-                         const std::array<float, 4> &clear);
+                         const std::array<float, 4> &clear,
+                         OutputColorSpace output_color_space = OutputColorSpace::srgb);
         void record_renders(VkCommandBuffer cmd, VkDeviceAddress prims_addr, size_t prim_offset);
         void record_material_job(VkCommandBuffer cmd, const RenderJob &job);
         void record_uploads(VkCommandBuffer cmd);
@@ -292,7 +308,8 @@ namespace libliui::gfx {
         void flush_deferred_textures();
         void mark_all_completed();
         void poll_completed();
-        VkPipeline pipeline_for(VkFormat format, uint32_t blend_mode);
+        VkPipeline pipeline_for(VkFormat format, uint32_t blend_mode,
+                                OutputColorSpace output_color_space);
         bool create_material_uniform(Material &material);
         void release_material_uniform(Material &material);
 

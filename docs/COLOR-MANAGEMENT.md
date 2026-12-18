@@ -141,12 +141,49 @@ compositor，Vulkan 交换链在支持时使用 `VK_COLOR_SPACE_PASS_THROUGH_EXT
 `wp_color_management_surface_v1`。Weston 的 color manager v1 通过已兼容的
 `ready` 事件回报。
 
-## 6. 未覆盖
+## 6. GPU 输出色彩空间（B2 首阶段，2026-12-18）
+
+此前 `set_color_mode` 只提交图像描述，GPU 交换链固定为 8-bit UNORM 且
+shader 始终输出 sRGB 编码，HDR/宽色域模式的像素含义与图像描述不一致。
+B2 首阶段补齐了 sRGB 工作空间下的输出编码：
+
+- `DEFAULT` 保持原有 sRGB 8-bit 路径；`SCRGB_LINEAR`、`BT2100_PQ` 和
+  `DISPLAY_P3` 选择 `VK_FORMAT_R16G16B16A16_SFLOAT` 交换链格式
+  （`VK_COLOR_SPACE_PASS_THROUGH_EXT`，图像描述仍由
+  `wp_color_management_surface_v1` 设置）；
+- `ui.frag` 增加输出编码特化：sRGB → 线性 scRGB（sRGB 白映射到
+  Windows-scRGB 的 2.5375，即 203 cd/m²）、sRGB → BT.2020 线性 + ST.2084
+  PQ（白照度 203 cd/m²）、sRGB → Display P3 线性 + gamma 2.2；非 sRGB
+  输出禁用 8-bit UNORM dither；
+- 窗口当前已应用的 color mode 在每次渲染时映射到上述输出编码；`APPLIED`
+  回调仍触发一帧重绘。`CUSTOM`/`ICC` 目前仍只设置图像描述，不自动变换
+  Canvas 内容；
+- 非默认内置模式的窗口捕获会按同一逆变换转换回 SDR sRGB 的预乘 BGRA8；
+  参考白与输出模式相同（HDR 为 203 cd/m²）；
+- 阶段限制：PQ/P3 的片元颜色在输出编码后混合，尚未建立线性宽色域工作
+  空间；sRGB 内容仍被限制在 sRGB 色域/亮度的输入范围；非 sRGB 纹理、
+  tone mapping 和 color-representation 扩展尚未接入。若 WSI 不提供
+  `R16G16B16A16_SFLOAT` + `PASS_THROUGH_EXT`，renderer 会记录错误并回退
+  sRGB 路径。
+
+验证入口：
+
+- `tests/integration/color_wayland.sh` 在 KWin 虚拟会话中对 scrgb、bt2100、
+  display-p3 和 custom 设置颜色描述，并在 `APPLIED` 后捕获 0.5 灰色帧检查
+  往返 sRGB 值；本轮四种模式均通过；
+- `tests/core/test_color_pipeline.cpp` 校验 sRGB/scRGB/BT.2100/Display P3
+  的正逆转换与 203 cd/m² 参考白；GPU 侧在
+  `core.canvas_core_offscreen` 的 Wayland 用例中检查 sRGB、线性 scRGB、
+  PQ 与 P3 的 shader 输出及预乘 alpha。
+
+## 7. 未覆盖
 
 - 色调映射与亮度测量、输出 HDR 信号的逐像素验证；
-- 非 sRGB 纹理/GPU 色彩空间与 color-representation 扩展集成。
+- 非 sRGB 纹理/GPU 纹理色彩空间、线性宽色域工作空间与
+  color-representation 扩展集成。
 
-因此长期目标中的 HDR 项完成了“窗口内容图像描述与 compositor 接受”以及
-“输出图像描述查询/窗口 preferred feedback/自定义参数化 image description/
-ICC 创建 API”子集；真实 HDR/宽色域显示器会话与 Weston ICC 成功路径均已验证，
-色彩精确/亮度测量仍标记未验证。
+因此长期目标中的 HDR 项已完成“窗口内容图像描述与 compositor 接受”、
+“输出图像描述查询/窗口 preferred feedback/自定义参数化 image
+description/ICC 创建 API”以及 sRGB 工作空间下的 GPU 输出编码/格式子集；
+真实 HDR/宽色域显示器会话与 Weston ICC 成功路径均已验证，色彩精确/亮度
+测量、线性宽色域合成和非 sRGB 纹理仍标记未验证。

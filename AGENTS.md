@@ -93,8 +93,20 @@
 - B2 重排（B-466）：`DocumentFlow` 追加 `update_anchored`/
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
-  B2 仍需处理 HDR GPU 色彩空间/非 sRGB 纹理、HDR 亮度/像素验证和应用级
+  B2 仍需处理非 sRGB 纹理/线性宽色域工作空间、HDR 亮度/像素验证和应用级
   重新栅格化策略。
+- B2 HDR 输出首阶段（B-467）：保持预乘 sRGB 工作空间；内置 scRGB、BT.2100
+  PQ、Display P3 交换链改用 `R16G16B16A16_SFLOAT` +
+  `VK_COLOR_SPACE_PASS_THROUGH_EXT`，`ui.frag` 做最终输出编码；HDR 参考白
+  203 cd/m²；窗口捕获按逆变换回 SDR sRGB；`CUSTOM`/`ICC` 仍仅图像描述。
+  阶段限制是非 sRGB 纹理、线性宽色域工作空间、PQ/P3 输出编码后的混合和
+  color-representation 扩展尚未接入。
+- HDR 色彩调研：[Wayland color-management protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml)
+  明确 Windows-scRGB 允许负值/>1、需浮点格式，1.0≈80 cd/m²、参考白建议
+  2.5375≈203 cd/m²；Windows-BT.2100 参考白同为 203 cd/m²。Vulkan WSI 的
+  `PASS_THROUGH_EXT` 可避免与协议重复创建 surface color 对象；本机 Mesa
+  在 `PASS_THROUGH_EXT` 下广告 16F/10-bit 格式，KWin 虚拟会话已通过四种
+  模式的图像描述与捕获往返验证。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

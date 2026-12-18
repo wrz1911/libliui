@@ -88,7 +88,12 @@ typedef void (LIBLIUI_CALL *libliui_core_window_pointer_constraint_fn)(
 /*
  * Color-management image-description modes. DEFAULT removes the explicit
  * description; SCRGB_LINEAR selects Windows-scRGB (extended linear sRGB);
- * BT2100_PQ selects Windows-BT.2100 (BT.2020 primaries + ST.2084 PQ).
+ * BT2100_PQ selects Windows-BT.2100 (BT.2020 primaries + ST.2084 PQ);
+ * DISPLAY_P3 selects Display P3 primaries with gamma 2.2. The three built-in
+ * non-default modes also select an RGBA16F window buffer and encode rendered
+ * sRGB content for that description; HDR modes use 203 cd/m² as sRGB white.
+ * CUSTOM and ICC API calls currently set the image description only; content
+ * must already match that description.
  */
 typedef enum libliui_core_color_mode {
     LIBLIUI_CORE_COLOR_MODE_DEFAULT = 0,
@@ -273,8 +278,10 @@ typedef void (LIBLIUI_CALL *libliui_core_window_capture_fn)(
 /*
  * Requests a one-shot readback of the next rendered window frame. The callback
  * runs on the window owner thread after the frame is presented and receives
- * tightly packed premultiplied BGRA8 pixels for the whole window buffer. The
- * pointer is valid only during the callback; the callback must not destroy the
+ * tightly packed premultiplied BGRA8 pixels for the whole window buffer. For
+ * non-default built-in color modes the output encoding is converted back to
+ * SDR sRGB using the same 203 cd/m² HDR reference white. The pointer is valid
+ * only during the callback; the callback must not destroy the
  * window. If a capture is already pending or the window is not ready, returns
  * LIBLIUI_RESULT_INVALID_STATE.
  */
@@ -423,8 +430,11 @@ libliui_core_window_set_pointer_constraint(
  * Requests an image description for the window contents. Image description
  * creation is asynchronous; the color callback receives APPLIED after the
  * description is ready and set on the surface, or FAILED. DEFAULT unsets the
- * description and reports APPLIED. Returns UNSUPPORTED when the compositor
- * lacks the required color-management features.
+ * description, restores the sRGB window path and reports APPLIED. Built-in
+ * non-default modes also select the corresponding GPU output encoding and
+ * RGBA16F surface format. Returns UNSUPPORTED when the compositor lacks the
+ * required color-management features; if the required Vulkan WSI format is
+ * unavailable the renderer logs an error and falls back to the sRGB path.
  */
 LIBLIUI_API libliui_result
 libliui_core_window_set_color_mode(libliui_core_window *window,
