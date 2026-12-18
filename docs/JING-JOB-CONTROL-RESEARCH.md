@@ -61,10 +61,10 @@
      heartbeat 和幂等操作。
 
 5. **journal 与 turn 关联后续**
-   - journal 查询已移出 store 互斥锁；仍可加查询超时/取消，但不能因此引入
-     子进程泄漏。
-   - 自动备份当前以“最后一条 user 事件”近似 turn 起点；更精确的方案是在
-     UI/RPC 启动回合时记录 turn start seq，并随自动备份 outcome 传递。
+   - journal 查询已移出 store 互斥锁；加入 2 秒软超时，超时返回部分结果
+     与 `timed_out`。
+   - 自动备份以 UI 回合启动时记录的用户消息 event seq 作为
+     `turn_start_seq`，随 outcome 传递；旧数据继续按最后 user 事件回退。
 
 ## 备注
 

@@ -260,16 +260,22 @@ std::string AsyncBackupJobs::cancel(std::string_view job_id) {
             });
         }
     }
-    (void)store_.request_job_cancel(job_id);
+    const bool requested = store_.request_job_cancel(job_id);
     cv_.notify_all();
     const auto updated = store_.job(job_id);
+    const bool finished =
+        updated &&
+        (updated->status == "succeeded" ||
+         updated->status == "failed" ||
+         updated->status == "cancelled");
     return dump_json(nlohmann::json{
         {"ok", true},
         {"job_id", std::string(job_id)},
         {"status",
          updated ? updated->status : std::string(job->status)},
-        {"cancel_requested", true},
-        {"already_finished", false},
+        {"cancel_requested",
+         updated ? updated->cancel_requested : requested},
+        {"already_finished", finished},
     });
 }
 
