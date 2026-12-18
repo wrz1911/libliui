@@ -171,7 +171,7 @@
   断点宽度分类与自定义阈值，wrapped flow/grid 黄金布局快照，
   next/previous/方向键焦点导航，以及
   `flow_measured`/`grid_measured` 的测量上下文、结果和静态回退，flow 压缩后
-  二次测量与行/列方向的交叉轴高度/宽度重算；
+  二次测量与行/列方向的交叉轴高度/宽度重算，以及 grid 行高二次测量传播；
 - `ui.measure`（无需 GPU）：空文本、字号缩放、CJK 可测量、换行行数与高度、
   显式换行、按钮/芯片/图标按钮尺寸、文本域按显式行/换行/CJK 的测量、
   toggle/slider/tabs/segmented 默认尺寸、text_box 内容/图标/清空/快捷键/

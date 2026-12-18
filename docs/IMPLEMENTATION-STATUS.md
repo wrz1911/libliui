@@ -718,7 +718,8 @@
 - 交互控件测量补齐 toggle、slider、tabs、segmented、text_box，并提供各自
   默认高度；文本框测量覆盖图标、清空按钮、快捷键与 secret；
 - `layout::flow_measured` / `grid_measured`：把内容测量回调接入行列布局与
-  自适应网格；flow 在 grow/shrink 后按最终主轴尺寸二次测量交叉轴；
+  自适应网格；flow 在 grow/shrink 后按最终主轴尺寸二次测量交叉轴，
+  grid 在行列分配后按最终 cell 宽度与行高二次测量；
 - 基础焦点系统：`Ui::interact` 登记焦点项，Tab/Shift-Tab/方向键导航，
   Enter/Space 激活，指针聚焦与通用焦点环；文本控件保留自身焦点环；模态焦点
   关闭后恢复，完全裁剪项不进入焦点链，部分裁剪焦点环按控件 clip 裁剪；

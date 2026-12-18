@@ -500,16 +500,43 @@ Result grid_measured(Rect bounds, std::span<MeasuredItem> inputs, const GridOpti
     const float measure_width = std::max(setup.cell_width, required_hit_target);
     std::vector<Item> resolved;
     resolved.reserve(inputs.size());
+    bool has_measure = false;
     for (MeasuredItem &source : inputs) {
         Item item = source.item;
         if (source.measure) {
             const Size measured = source.measure(MeasureContext{measure_width, setup.available_height});
             item.width = measured.width;
             item.height = measured.height;
+            has_measure = true;
         }
         resolved.push_back(item);
     }
-    return grid(bounds, resolved, options);
+    if (!has_measure) {
+        return grid(bounds, resolved, options);
+    }
+
+    // First arrange to obtain final row heights, without pixel snapping:
+    // remeasurement needs the allocated row height, not a rounded edge.
+    GridOptions unsnapped = options;
+    unsnapped.pixel_scale = 0;
+    const Result sized = grid(bounds, resolved, unsnapped);
+    if (sized.rects.size() != inputs.size()) {
+        return grid(bounds, resolved, options);
+    }
+
+    std::vector<Item> final_items;
+    final_items.reserve(resolved.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        Item item = resolved[i];
+        if (inputs[i].measure) {
+            const Size remeasured = inputs[i].measure(
+                MeasureContext{sized.rects[i].w, sized.rects[i].h});
+            item.width = sized.rects[i].w;
+            item.height = remeasured.height;
+        }
+        final_items.push_back(item);
+    }
+    return grid(bounds, final_items, options);
 }
 
 WidthClass width_class(float width, const Breakpoints &breakpoints) noexcept {

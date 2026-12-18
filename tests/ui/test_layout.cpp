@@ -276,14 +276,14 @@ int main() {
               near(column_result.rects[0].h, 70.0f) && near(column_result.rects[1].h, 70.0f),
           "column cross size is recomputed after compressed height allocation");
 
-    bool saw_grid_context = false;
+    std::vector<MeasureContext> grid_contexts;
     std::vector<MeasuredItem> measured_grid;
     measured_grid.reserve(3);
     for (std::size_t i = 0; i < 3; ++i) {
         MeasuredItem item;
         item.measure = [&, i](MeasureContext context) {
             if (i == 0) {
-                saw_grid_context = near(context.max_width, 160.0f) && near(context.max_height, 500.0f);
+                grid_contexts.push_back(context);
             }
             return Size{0, context.max_width > 100.0f ? 70.0f : 30.0f};
         };
@@ -295,12 +295,43 @@ int main() {
     measured_grid_options.row_gap = 10.0f;
     Result measured_grid_result =
         grid_measured(Rect{0, 0, 500, 500}, measured_grid, measured_grid_options);
-    check(saw_grid_context, "grid measurement context uses cell width");
+    check(grid_contexts.size() == 2 && near(grid_contexts[0].max_width, 160.0f) &&
+              near(grid_contexts[0].max_height, 500.0f),
+          "grid measurement context uses cell width");
+    check(near(grid_contexts[1].max_width, 160.0f) &&
+              near(grid_contexts[1].max_height, 70.0f),
+          "grid remeasurement uses allocated row height");
     check(measured_grid_result.rects.size() == 3 && no_overlap(measured_grid_result),
           "measured grid returns all items");
     check(near(measured_grid_result.rects[0].w, 160.0f) &&
               near(measured_grid_result.rects[0].h, 70.0f),
           "measured grid uses cell width and measured height");
+
+    std::vector<MeasureContext> row_height_contexts;
+    std::vector<MeasuredItem> row_height_grid;
+    MeasuredItem row_height_item;
+    row_height_item.measure = [&](MeasureContext context) {
+        row_height_contexts.push_back(context);
+        return Size{0, row_height_contexts.size() == 1 ? 20.0f : 35.0f};
+    };
+    row_height_grid.push_back(std::move(row_height_item));
+    MeasuredItem row_height_static;
+    row_height_static.item.height = 30.0f;
+    row_height_grid.push_back(std::move(row_height_static));
+    GridOptions row_height_options;
+    row_height_options.columns = 2;
+    row_height_options.gap = 10.0f;
+    row_height_options.row_gap = 0.0f;
+    const Result row_height_result =
+        grid_measured(Rect{0, 0, 800, 300}, row_height_grid, row_height_options);
+    check(row_height_contexts.size() == 2 &&
+              near(row_height_contexts[0].max_height, 300.0f) &&
+              near(row_height_contexts[1].max_height, 30.0f),
+          "grid row-height propagation reaches remeasurement");
+    check(row_height_result.rects.size() == 2 &&
+              near(row_height_result.rects[0].h, 35.0f) &&
+              near(row_height_result.rects[1].h, 35.0f),
+          "grid uses remeasured height after row allocation");
 
     FlowOptions stretch_options;
     stretch_options.stretch = true;
@@ -433,8 +464,9 @@ int main() {
     }
     const Result auto_hit_grid_measured_result =
         grid_measured(Rect{0, 0, 40, 100}, auto_hit_grid_measured, auto_grid_options);
-    check(auto_grid_widths.size() == 2 && near(auto_grid_widths[0], 28.0f) &&
-              near(auto_grid_widths[1], 28.0f),
+    check(auto_grid_widths.size() == 4 &&
+              std::all_of(auto_grid_widths.begin(), auto_grid_widths.end(),
+                          [](float width) { return near(width, 28.0f); }),
           "measured grid measures at the hit target width");
     check(near(auto_hit_grid_measured_result.rects[0].w, 28.0f) &&
               near(auto_hit_grid_measured_result.rects[0].h, 28.0f),

@@ -137,9 +137,9 @@ struct Result {
 };
 
 struct MeasureContext {
-    // Available content box for this measurement. flow_measured may call a
-    // measure callback twice: first with the whole content box, then with the
-    // final main-axis allocation and the opposite available axis.
+    // Available content box for this measurement. flow_measured and
+    // grid_measured may call a measure callback twice: first with the whole
+    // content box, then with the final main-axis allocation / row height.
     float max_width = unbounded;
     float max_height = unbounded;
 };
@@ -147,10 +147,11 @@ struct MeasureContext {
 using MeasureFunction = std::move_only_function<Size(MeasureContext)>;
 
 // A static fallback item plus an optional content measurement. The measure
-// callback receives the content box available to the layout. In flow_measured
-// it is called again after main-axis allocation with the final allocated main
-// size (width for rows, height for columns); the callback must be pure because
-// it may run more than once.
+// callback receives the content box available to the layout. In
+// flow_measured it is called again after main-axis allocation with the final
+// allocated main size (width for rows, height for columns); in grid_measured
+// it is called again with the allocated cell width and row height. The
+// callback must be pure because it may run more than once.
 struct MeasuredItem {
     Item item;
     MeasureFunction measure;
@@ -187,8 +188,9 @@ Result grid(Rect bounds, std::span<const Item> items, const GridOptions &options
 
 /*
  * grid() with content measurement. Column count/cell width are resolved
- * first, then each item measures once with the cell width and content height.
- * Per-item widths from measurement are ignored by the equal-width grid.
+ * first, then each item measures with the cell width and content height, and
+ * is measured again with its allocated cell width and row height. Per-item
+ * widths from measurement are ignored by the equal-width grid.
  */
 Result grid_measured(Rect bounds, std::span<MeasuredItem> items, const GridOptions &options = {});
 
