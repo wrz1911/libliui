@@ -54,6 +54,8 @@ using libliui::core::PointerButton;
 using libliui::core::PointerEvent;
 using libliui::core::PointerEventType;
 using libliui::core::Rect;
+using libliui::core::TouchEvent;
+using libliui::core::TouchEventType;
 using libliui::ui::DocumentBlock;
 using libliui::ui::DocumentDesc;
 using libliui::ui::DocumentRun;
@@ -249,6 +251,10 @@ struct AppState {
     float ratio = 0.64f;
     bool dragging = false;
     bool hover = false;
+    bool touch_active = false;
+    std::uint32_t touch_id = 0;
+    float touch_x = 0.0f;
+    float touch_y = 0.0f;
     bool dark = false;
     unsigned frame_count = 0;
     std::filesystem::path history_path;
@@ -1914,6 +1920,44 @@ libliui_result LIBLIUI_CALL qimen_input(
                 }
             }
             return libliui_core_window_inject_pointer(handle, &pointer);
+        }
+        if (type == "touch") {
+            libliui_core_touch_event touch{};
+            touch.struct_size =
+                static_cast<std::uint32_t>(sizeof(touch));
+            const std::string phase =
+                event.value("phase", std::string("move"));
+            if (phase == "down") {
+                touch.type = LIBLIUI_CORE_TOUCH_DOWN;
+            } else if (phase == "move") {
+                touch.type = LIBLIUI_CORE_TOUCH_MOVE;
+            } else if (phase == "up") {
+                touch.type = LIBLIUI_CORE_TOUCH_UP;
+            } else if (phase == "cancel") {
+                touch.type = LIBLIUI_CORE_TOUCH_CANCEL;
+            } else {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            if (event.contains("id")) {
+                if (!event["id"].is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const auto id = event["id"].get<std::int64_t>();
+                if (id < 0 || id > 4294967295LL) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                touch.id = static_cast<std::uint32_t>(id);
+            }
+            const double x = event.value("x", 0.0);
+            const double y = event.value("y", 0.0);
+            if (!std::isfinite(x) || !std::isfinite(y)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            touch.x = static_cast<float>(x);
+            touch.y = static_cast<float>(y);
+            touch.serial = event.value("serial", 0u);
+            touch.time = event.value("time", 0u);
+            return libliui_core_window_inject_touch(handle, &touch);
         }
         if (type == "key") {
             libliui_core_key_event key{};
@@ -4213,6 +4257,66 @@ void draw(Canvas &base, const Theme &theme, const AppState &state) {
 }
 
 void handle_pointer(AppState &state, const PointerEvent &event,
+                    const std::optional<libliui::core::Window> &window);
+
+void handle_touch(AppState &state, const TouchEvent &event,
+                  const std::optional<libliui::core::Window> &window) {
+    PointerEvent pointer;
+    pointer.time = event.time;
+    const auto dispatch = [&](const PointerEvent &value) {
+        handle_pointer(state, value, window);
+        if (window) {
+            (void)window->request_frame();
+        }
+    };
+    if (event.type == TouchEventType::down) {
+        if (state.touch_active) {
+            return;
+        }
+        state.touch_active = true;
+        state.touch_id = event.id;
+        state.touch_x = event.x;
+        state.touch_y = event.y;
+        pointer.type = PointerEventType::press;
+        pointer.button = PointerButton::left;
+        pointer.x = event.x;
+        pointer.y = event.y;
+        dispatch(pointer);
+        return;
+    }
+    if (!state.touch_active || event.id != state.touch_id) {
+        return;
+    }
+    if (event.type == TouchEventType::move) {
+        state.touch_x = event.x;
+        state.touch_y = event.y;
+        pointer.type = PointerEventType::move;
+        pointer.x = event.x;
+        pointer.y = event.y;
+        dispatch(pointer);
+        return;
+    }
+    if (event.type == TouchEventType::up) {
+        state.touch_active = false;
+        pointer.type = PointerEventType::release;
+        pointer.button = PointerButton::left;
+        pointer.x = event.x;
+        pointer.y = event.y;
+        dispatch(pointer);
+        return;
+    }
+    if (event.type == TouchEventType::cancel) {
+        state.touch_active = false;
+        pointer.type = PointerEventType::release;
+        pointer.button = PointerButton::left;
+        pointer.x = state.touch_x;
+        pointer.y = state.touch_y;
+        pointer.cancelled = true;
+        dispatch(pointer);
+    }
+}
+
+void handle_pointer(AppState &state, const PointerEvent &event,
                     const std::optional<libliui::core::Window> &window) {
     const Rect main = main_rect(window_width, window_height);
     update_cursor(state, window, event);
@@ -4907,7 +5011,10 @@ int main(int argc, char **argv) {
             [&](const PointerEvent &event) {
                 handle_pointer(state, event, window);
             },
-        .touch = {},
+        .touch =
+            [&](const TouchEvent &event) {
+                handle_touch(state, event, window);
+            },
         .tablet = {},
         .tablet_pad = {},
         .drag = {},

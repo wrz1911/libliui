@@ -545,6 +545,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-477 | B4 景远端文件工具：新增 `FileProvider`/`FileHandle` 与本地/远端实现；unixd 追加 `file.canonical`；景 `--unix-socket` 时把 `fs_open/read/write/truncate/stat/sync/close/list` 接到远端 provider，远端文件工作区根取 unixd 环境 `cwd:`，本机工作区继续用于本地备份/状态；远端模式 `fs_watch` 返回不支持，`process_*` 仍本机 | 用户允许继续 B4 后续功能；为避免新增远端工作区产品选项，采用 unixd 当前目录作为远端文件根，并保持本地工作区/备份语义；`fs_watch` 依赖 inotify，本轮不伪装远端监听；不新增公共 C ABI，只追加内部协议 `file.canonical`；B-476、B-473 |
 | B-478 | B4 Agency v0 键名映射：景、Notepad、UI preview、Qimen 的 `input.inject` key 事件在 `keysym` 为 0/缺失时接受 `key` 字符串，经 xkbcommon `xkb_keysym_from_name`（大小写不敏感）解析；各宿主显式链接 xkbcommon；Notepad Ctrl+N、Qimen h、景 Escape 测试改用键名 | 用户允许继续 B4 后续功能；键名映射沿用 xkbcommon 与系统键盘语义，不新建第二套键表；数值 `keysym` 非 0 时保持优先；不新增公共 C ABI；B-476、B-448 |
 | B-479 | B4 Agency v0 指针扩展字段：内部 `wl::PointerEvent` 增加 `mods`/`click_count`/`double_click`，真实输入与四个宿主的 `input.inject` 填充；`PointerInput` 把字段写入 `PointerAction`（UI 原有动作字段）；景已支持，Notepad/UI preview/Qimen 补齐；UI preview 指针验收附带扩展字段 | 用户允许继续 B4 后续功能；复用 UI 已存在的 PointerAction 字段，不新建点击状态机；点击计数/双击仍由 UI 与平台字段共同决定；不新增公共 C ABI；B-478、B-476 |
+| B-480 | B4 Agency v0 触摸覆盖补齐：景与奇门注册公共 `Window::inject_touch` 回调并把单触点 down/move/up/cancel 映射为指针 press/move/cancelled-release，保持 `input.inject` touch 与真实触摸共用同一窗口路径；Notepad/UI preview 继续使用 `TouchPointer`；`jing.agency` 用触摸切换聊天标签，`qimen.agency` 用触摸拖动主分栏 | 用户允许继续 B4 后续功能；景/奇门没有多指手势语义，采用单触点映射而非引入第二套触摸状态机；公共 `inject_touch` 在 B-476 已加入，本次不加 ABI；B-479、B-476 |
 
 ## 3. 继承自 Lyren
 

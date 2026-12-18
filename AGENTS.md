@@ -445,8 +445,9 @@
     宿主都解析，UI preview 验收附带这些字段。
   - 公共中心窗口另有 `libliui_core_window_inject_touch` / C++ `inject_touch`；
     Notepad/UI preview 的 Agency `input.inject` 支持 touch 并接入
-    `TouchPointer`（景/奇门仍不支持 touch）；UI preview 必须按
-    `pointer_input.apply` 后 `touch_pointer.apply` 的顺序合并输入状态。
+    `TouchPointer`；景/奇门把单触点 down/move/up/cancel 映射成指针
+    press/move/cancelled-release；UI preview 必须按 `pointer_input.apply`
+    后 `touch_pointer.apply` 的顺序合并输入状态。
   - 景的 `jing.chat` / `jing.log` 是 `scroll_pane`，暴露标准 `scroll` action
     （type 0/1 行滚动、4/5 翻页）和 numeric 偏移/范围；`sync_world()` 在 `draw`
     末尾执行，使滚动最大值与消息高度同一帧可见；`jing.agency` 同时验证

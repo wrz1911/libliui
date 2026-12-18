@@ -2097,3 +2097,26 @@ ctest --test-dir build -R \
   `qimen.agency` 回归通过；
 - 2026-12-19 实测以上测试通过；全 15 个公共预设通过且计数不变；
   `scripts/check_docs_links.py` 与 `git diff --check` 通过。
+
+## 73. Agency v0 景/奇门触摸覆盖（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_jing
+# Qimen 可选宿主另需 Qimen/tyme 前缀后构建 libliui_qimen_native_slice
+# 需要真实 Wayland 会话
+ctest --test-dir build -R '^jing\.agency$' --output-on-failure
+ctest --test-dir build-qimen -R '^qimen\.agency$' \
+  --output-on-failure
+```
+
+- 景与奇门注册公共 `Window::inject_touch` 回调；单触点 down 映射为左键
+  press，move 映射为指针 move，up 映射为 release，cancel 映射为 cancelled
+  release；第二触点被忽略；两宿主不引入多指手势；
+- `jing.agency` 用触摸 down/up 点击“聊天”标签并等待 selected；`qimen.agency`
+  用触摸 down/move/up 拖动“主分栏”滑块并验证 ratio 增大；
+- Notepad/UI preview 继续使用多指 `TouchPointer` 路径；四个宿主的
+  `input.inject` touch 字段（phase/id/x/y/serial/time）由此全部接通；
+- 2026-12-19 实测 `jing.agency`、`qimen.agency` 与 Notepad/UI preview 回归
+  通过；全 15 个公共预设通过且计数不变；`scripts/check_docs_links.py` 与
+  `git diff --check` 通过。

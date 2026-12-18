@@ -210,6 +210,49 @@ def main() -> int:
             if slider.get("actions") != ["focus", "set_value"]:
                 print(f"slider actions missing: {slider}", file=sys.stderr)
                 return 1
+            initial_ratio = slider.get("numeric", {}).get("value", -1)
+            slider_bounds = slider.get("bounds") or [0.0, 0.0, 1.0, 1.0]
+            touch_x = slider_bounds[0] + slider_bounds[2] * 0.5
+            touch_y = slider_bounds[1] + slider_bounds[3] * 0.5
+            for phase, x, serial, timestamp in (
+                ("down", touch_x, 8001, 8000),
+                ("move", touch_x + 80, 8002, 8010),
+                ("up", touch_x + 80, 8003, 8020),
+            ):
+                agent.call(
+                    "input.inject",
+                    {
+                        "event": {
+                            "type": "touch",
+                            "phase": phase,
+                            "id": 14,
+                            "x": x,
+                            "y": touch_y,
+                            "serial": serial,
+                            "time": timestamp,
+                        }
+                    },
+                )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == slider["id"]
+                    and node.get("numeric", {}).get("value", -1)
+                    > initial_ratio + 0.05
+                    for node in value
+                ),
+                time.monotonic() + 8,
+            )
+            touched_slider = next(
+                node for node in nodes if node.get("id") == slider["id"]
+            )
+            if (
+                touched_slider.get("numeric", {}).get("value", -1)
+                <= initial_ratio + 0.05
+            ):
+                print(f"touch did not move Qimen slider: {touched_slider}",
+                      file=sys.stderr)
+                return 1
             agent.call(
                 "act",
                 {

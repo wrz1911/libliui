@@ -156,12 +156,12 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   text/ime 输入文本；
 - Notepad/UI preview 支持 World `input.inject`（pointer/key/text/ime/touch；触摸经
   `TouchPointer` 转成指针/双指滚动），奇门通过公共
-  `libliui_core_window_inject_*` 支持 pointer/key/text/ime；三者 grant 均含
+  `libliui_core_window_inject_*` 支持 pointer/key/text/ime/touch；三者 grant 均含
   `input`（Notepad 还含 `command`/`time`）。
-- 景也接入 World `input.inject`（pointer/key/text/ime，含滚轮/中键），grant
+- 景也接入 World `input.inject`（pointer/key/text/ime/touch，含滚轮/中键），grant
   含 `input`；`jing.wish` 暴露 `focus`、`set_text`、`set_text_selection`，
   `jing.tab.chat` / `jing.tab.trajectory` 暴露 `invoke`。宿主通过公共
-  `libliui::core::Window::inject_pointer/key/text_input` 注入真实输入路径。
+  `libliui::core::Window::inject_pointer/key/text_input/touch` 注入真实输入路径。
   `jing.chat` / `jing.log` 暴露 `scroll` action 与 numeric 滚动偏移/范围；
   `wish.cancel` 中断当前回合而不关闭 Agent；`session.fork_from` 从指定
   历史用户消息之前创建分支；`jing.search` 节点提供搜索框查询值、结果数量
@@ -383,9 +383,8 @@ v0 事件类型：`node.added`、`node.removed`、`node.changed`、`focus.change
 }}
 ```
 
-`pointer`、`key`、`text`、`ime` 已实现；`touch` 已由 Notepad/UI preview 支持
-（经 `TouchPointer` 适配），景与奇门当前仍返回 unsupported。原始输入与语义
-`act` 的差别只是粒度，不是两套世界。需要精确模拟用户或测试输入仲裁时使用
+`pointer`、`key`、`text`、`ime`、`touch` 均已实现。原始输入与语义 `act`
+的差别只是粒度，不是两套世界。需要精确模拟用户或测试输入仲裁时使用
 `input.inject`；需要稳定控制对象时使用 `act` 和 `command`。
 
 v0 事件字段：
@@ -403,8 +402,9 @@ v0 事件字段：
 - ime：同上，并可带 `preedit`/`preedit_cursor`；
 - touch：`phase` = `down`/`move`/`up`/`cancel`；`id` 为触点 id；`x,y` 为
   窗口内容逻辑像素；可选 `serial`/`time`；宿主经公共
-  `libliui_core_window_inject_touch` 或内部 wl 窗口钩子投递，当前 Notepad/
-  UI preview 接到各自触摸适配器；
+  `libliui_core_window_inject_touch` 或内部 wl 窗口钩子投递；Notepad/
+  UI preview 接到 `TouchPointer`，景/奇门把单触点触摸映射为指针按下/移动/
+  释放（取消映射为 cancelled release）；
 - 宿主收到事件后经 `libliui_core_window_inject_pointer/key/text_input` 或内部
   wl 窗口注入，走与真实输入相同的窗口回调；命令式语义仍应优先使用
   `act` / `command`。
@@ -570,8 +570,6 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 ## 10. v0 未决项
 
-- `input.inject` pointer/key/text/ime/touch v0 已实现；touch 目前只在
-  Notepad/UI preview 接入，景与奇门及其余宿主接入仍待补；
 - 大帧图像与 artifact/blob 的传输、压缩和生命周期；
 - `describe` 的 schema 是否采用 JSON Schema 2020-12 的子集；
 - `time.control` 的 replay/记录格式和确定性边界；

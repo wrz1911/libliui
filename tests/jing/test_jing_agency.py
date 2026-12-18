@@ -702,6 +702,41 @@ def main() -> int:
                 time.monotonic() + 8,
                 "pointer tab selection",
             )
+            chat_tab = next(
+                node for node in nodes
+                if node.get("id") == "jing.tab.chat"
+            )
+            chat_bounds = chat_tab["bounds"]
+            touch_x = chat_bounds[0] + chat_bounds[2] * 0.5
+            touch_y = chat_bounds[1] + chat_bounds[3] * 0.5
+            for phase, serial, timestamp in (
+                ("down", 7001, 7000),
+                ("up", 7002, 7010),
+            ):
+                agent.call(
+                    "input.inject",
+                    {
+                        "event": {
+                            "type": "touch",
+                            "phase": phase,
+                            "id": 12,
+                            "x": touch_x,
+                            "y": touch_y,
+                            "serial": serial,
+                            "time": timestamp,
+                        }
+                    },
+                )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.tab.chat"
+                    and node.get("state", {}).get("selected") is True
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "touch tab selection",
+            )
             agent.call(
                 "act",
                 {"node": "jing.tab.chat", "action": "invoke"},

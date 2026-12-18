@@ -273,6 +273,10 @@
   `mods`/`click_count`/`double_click` 并由真实输入填充；
   `PointerInput` 写入 UI 既有 `PointerAction` 字段；景、Notepad、
   UI preview、Qimen 的 `input.inject` 都解析这些字段（B-479）；
+- Agency v0 触摸覆盖：景与奇门注册公共 `Window::inject_touch` 回调，把
+  单触点触摸映射为指针 press/move/cancel-release；Notepad/UI preview 继续
+  使用 `TouchPointer`；`jing.agency` 与 `qimen.agency` 用触摸验收
+  （B-480）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
