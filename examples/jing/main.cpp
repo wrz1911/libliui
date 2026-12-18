@@ -4122,8 +4122,8 @@ public:
                 continue;
             }
             const CenterTab target =
-                index == 0 ? CenterTab::trajectory
-                           : CenterTab::chat;
+                index == 0 ? CenterTab::chat
+                           : CenterTab::trajectory;
             if (center_tab_ != target) {
                 center_tab_ = target;
                 clear_text_selection();
@@ -4705,10 +4705,11 @@ public:
                 const Rect tab = center_tab_rect(index);
                 const bool active =
                     (index == 0 && center_tab_ ==
-                                       CenterTab::trajectory) ||
-                    (index == 1 && center_tab_ == CenterTab::chat);
+                                       CenterTab::chat) ||
+                    (index == 1 && center_tab_ ==
+                                       CenterTab::trajectory);
                 const std::string_view label =
-                    index == 0 ? "轨迹" : "聊天";
+                    index == 0 ? "聊天" : "轨迹";
                 (void)canvas.draw_text(
                     tab.x + 10.0f, tab.y + 19.0f, label,
                     TextRole::label,
@@ -5871,7 +5872,7 @@ private:
     float trajectory_scroll_ = 0.0f;
     float trajectory_scroll_target_ = 0.0f;
     bool trajectory_scroll_to_bottom_ = false;
-    CenterTab center_tab_ = CenterTab::trajectory;
+    CenterTab center_tab_ = CenterTab::chat;
     ContentPanTarget content_pan_target_ = ContentPanTarget::none;
     float content_pan_last_y_ = 0.0f;
     std::atomic<bool> scroll_animation_active_{false};
