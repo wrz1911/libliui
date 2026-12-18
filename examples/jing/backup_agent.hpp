@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -41,6 +42,17 @@ run_backup_helper(const BackupAgentConfig &config,
 
 [[nodiscard]] std::expected<void, std::string>
 shutdown_backup_helper();
+
+/*
+ * Apply time-bucket retention to recorded state backups. The newest
+ * state backup is always kept. Directories are removed only after their
+ * path is verified as a jing-state-* directory; the backup record is marked
+ * deleted only after successful removal. Respects the
+ * state_retention_enabled app setting (default on).
+ */
+[[nodiscard]] std::string
+prune_state_backups_json(SessionStore &store, bool dry_run = false,
+                         std::time_t now = 0);
 
 struct JobObserver {
     std::function<void(std::string_view stage, int percent)> progress;

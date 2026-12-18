@@ -543,6 +543,12 @@ Rect state_run_rect() {
                 34.0f};
 }
 
+Rect state_retention_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 408.0f, panel.y + 246.0f, 180.0f,
+                34.0f};
+}
+
 Rect sidebar_new_chat_rect() {
     const Rect sidebar = sidebar_rect();
     return Rect{sidebar.x + 14.0f, sidebar.y + 80.0f,
@@ -3920,6 +3926,9 @@ public:
                                  outcome.turn_anchor_seq,
                                  outcome.turn_start_seq);
             }
+            if (state_retention_enabled() && backup_jobs) {
+                (void)backup_jobs->submit_state_retention();
+            }
         }
         state_backup_note_ =
             "状态备份完成: " + outcome.path;
@@ -4005,6 +4014,30 @@ public:
                 "缓存已开启：下一次 btrfs 操作会请求一次授权，"
                 "之后 30 分钟内免重复授权";
         }
+        request_frame();
+    }
+
+    bool state_retention_enabled() const {
+        return session_store &&
+               session_store
+                       ->app_setting("state_retention_enabled")
+                       .value_or(std::string("1")) != "0";
+    }
+
+    void toggle_state_retention() {
+        if (!session_store) {
+            return;
+        }
+        const bool enabled = !state_retention_enabled();
+        (void)session_store->set_app_setting(
+            "state_retention_enabled", enabled ? "1" : "0");
+        if (enabled && backup_jobs) {
+            (void)backup_jobs->submit_state_retention();
+        }
+        state_backup_note_ =
+            enabled
+                ? "状态备份自动保留已开启，已排队清理旧备份"
+                : "状态备份自动保留已关闭";
         request_frame();
     }
 
@@ -4631,12 +4664,12 @@ public:
                         name, "btrfs snapshot",
                         session_id,
                         outcome.turn_anchor_seq, outcome.origin);
-                    if (backup_id) {
-                        link_turn_backup(*backup_id, session_id,
-                                         outcome.turn_anchor_seq,
-                                         outcome.turn_start_seq);
-                    }
-                }
+            if (backup_id) {
+                link_turn_backup(*backup_id, session_id,
+                                 outcome.turn_anchor_seq,
+                                 outcome.turn_start_seq);
+            }
+        }
                 if (session_store) {
                     for (const std::string &pruned :
                          outcome.pruned) {
@@ -5668,9 +5701,10 @@ public:
                     canvas, git_backup_run_rect(), run);
                 const auto helper = resolve_backup_helper();
                 libliui::ui::ButtonDesc helper_cache;
-                helper_cache.label =
+                const std::string helper_cache_label =
                     std::string("备份授权缓存：") +
                     (helper_auth_cache_enabled() ? "开" : "关");
+                helper_cache.label = helper_cache_label;
                 helper_cache.kind =
                     libliui::ui::ButtonKind::secondary;
                 helper_cache.height = 34.0f;
@@ -6090,6 +6124,21 @@ public:
                 }
                 (void)libliui::ui::draw_button(
                     canvas, state_run_rect(), run);
+                libliui::ui::ButtonDesc retention;
+                const std::string state_retention_label =
+                    std::string("状态自动保留：") +
+                    (state_retention_enabled() ? "开" : "关");
+                retention.label = state_retention_label;
+                retention.kind =
+                    libliui::ui::ButtonKind::secondary;
+                retention.height = 34.0f;
+                if (state_backup_busy_.load() || busy_ ||
+                    path_picker_busy_.load()) {
+                    retention.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, state_retention_rect(), retention);
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 292.0f,
                     "纳入：jing.sqlite3、blobs/、tools/",
@@ -6122,6 +6171,12 @@ public:
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 386.0f,
                     "使用 SQLite 在线备份；不复制账号/设备凭据。",
+                    TextRole::caption, ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 420.0f,
+                    state_retention_enabled()
+                        ? "自动保留：最新一份必留，其余按小时/日/周/月时间桶清理。"
+                        : "自动保留关闭：状态备份不会自动删除。",
                     TextRole::caption, ThemeColor::text_dim);
                 break;
             }
@@ -6775,6 +6830,10 @@ public:
                         } else if (contains(state_run_rect(), event.x,
                                             event.y)) {
                             start_state_backup();
+                        } else if (contains(state_retention_rect(),
+                                            event.x, event.y) &&
+                                   !busy_) {
+                            toggle_state_retention();
                         }
                     }
                 } else if (!contains(account_panel_rect(), event.x,
@@ -10034,6 +10093,7 @@ int run_rpc_mode(jing::AgentSettings settings) {
         }
         append_workspace_guidance(settings, store);
     }
+    (void)jing::prune_state_backups_json(store);
     auto account = jing::DeepSeekAccount::open(session_root());
     const std::string base_model = settings.model;
     const std::string base_effort = settings.reasoning_effort;
@@ -10941,6 +11001,7 @@ int main(int argc, char **argv) {
         }
         append_workspace_guidance(settings, *app.session_store);
     }
+    (void)jing::prune_state_backups_json(*app.session_store);
     app.account = jing::DeepSeekAccount::open(session_root());
     app.default_model = settings.model;
     app.default_reasoning_effort = settings.reasoning_effort;

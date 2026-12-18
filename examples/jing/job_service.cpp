@@ -207,6 +207,15 @@ std::string AsyncBackupJobs::submit_recovery(
         std::string(call_id), std::move(task));
 }
 
+std::string AsyncBackupJobs::submit_state_retention(
+    std::string_view call_id) {
+    Task task;
+    task.locks = {"state"};
+    return submit(
+        TaskType::state_retention, "backup.state.retention", "{}",
+        std::string(call_id), std::move(task));
+}
+
 std::string AsyncBackupJobs::poll(std::string_view job_id) {
     if (job_id.empty()) {
         return error_json("job_id 不能为空");
@@ -401,6 +410,9 @@ void AsyncBackupJobs::run() {
                         store_, task.config, task.backup_id,
                         task.paths, task.all, task.call_id,
                         &observer);
+                    break;
+                case TaskType::state_retention:
+                    result = prune_state_backups_json(store_);
                     break;
             }
         } catch (const std::exception &exception) {

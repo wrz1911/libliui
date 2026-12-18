@@ -58,5 +58,27 @@ int main() {
             std::fprintf(stderr, "candidate: %s\n", name.c_str());
         }
     }
+
+    std::vector<jing::StateBackupRetentionEntry> state_backups = {
+        {10, now, "manual"},
+        {9, now - 600, "agent"},
+        {8, now - 3600, "manual"},
+        {7, now - 2 * 86400, "manual"},
+        {6, now - 30 * 86400, "agent"},
+        {5, now - 200 * 86400, "manual"},
+        {4, now - 2 * 86400 - 3600, "agent"},
+    };
+    const auto state_candidates =
+        jing::state_backup_retention_candidates(
+            state_backups, now);
+    const std::vector<std::uint64_t> expected_state = {9, 4, 5};
+    check(state_candidates == expected_state,
+          "state retention protects newest and time buckets");
+    if (state_candidates != expected_state) {
+        for (const auto id : state_candidates) {
+            std::fprintf(stderr, "state candidate: %llu\n",
+                         static_cast<unsigned long long>(id));
+        }
+    }
     return failures == 0 ? 0 : 1;
 }

@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -402,6 +403,46 @@ int main() {
                   page_two["backups"][0].value("id", 0) <
                       before_id,
               "backup search paginates downward by id");
+    }
+
+    const auto retention_root = root / "retention-backups";
+    std::vector<std::filesystem::path> retention_paths;
+    std::vector<std::uint64_t> retention_ids;
+    for (int index = 0; index < 3; ++index) {
+        const auto created =
+            jing::create_state_backup(state, retention_root);
+        check(created.has_value(),
+              "create state backup for retention");
+        if (!created) {
+            continue;
+        }
+        retention_paths.push_back(created->path);
+        const auto id = store.add_backup_record(
+            "state", created->path, state.string(),
+            std::filesystem::path(created->path).filename().string(),
+            "retention test", store.current_id(),
+            store.newest_entry_id(), "manual");
+        check(id.has_value(), "record state backup for retention");
+        if (id) {
+            retention_ids.push_back(*id);
+        }
+    }
+    if (retention_ids.size() == 3) {
+        const auto retention = parse(
+            jing::prune_state_backups_json(
+                store, false, std::time(nullptr) + 400 * 86400));
+        check(retention.value("ok", false),
+              "prune state backups succeeds");
+        check(retention["removed"].size() >= 2,
+              "old state backups are removed");
+        const auto kept = store.backup(retention_ids.back());
+        check(kept && kept->deleted_at == 0 &&
+                  std::filesystem::is_directory(kept->target),
+              "newest state backup is retained");
+        const auto first = store.backup(retention_ids.front());
+        check(first && first->deleted_at != 0 &&
+                  !std::filesystem::exists(retention_paths.front()),
+              "old state backup is marked deleted and removed");
     }
 
     std::filesystem::remove_all(root, error);

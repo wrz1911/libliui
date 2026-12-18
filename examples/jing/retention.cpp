@@ -91,4 +91,47 @@ snapshot_retention_candidates(
     return candidates;
 }
 
+std::vector<std::uint64_t>
+state_backup_retention_candidates(
+    const std::vector<StateBackupRetentionEntry> &backups,
+    std::time_t now) {
+    std::vector<StateBackupRetentionEntry> sorted = backups;
+    std::sort(sorted.begin(), sorted.end(),
+              [](const auto &left, const auto &right) {
+                  if (left.timestamp != right.timestamp) {
+                      return left.timestamp > right.timestamp;
+                  }
+                  return left.id > right.id;
+              });
+    std::unordered_set<std::string> kept;
+    std::vector<std::uint64_t> candidates;
+    bool newest = true;
+    for (const auto &backup : sorted) {
+        const double age = std::max(
+            0.0, std::difftime(now, backup.timestamp));
+        std::string bucket;
+        if (age <= 86400.0) {
+            bucket = local_bucket(backup.timestamp, "%Y%m%d%H");
+        } else if (age <= 14.0 * 86400.0) {
+            bucket = local_bucket(backup.timestamp, "%Y%m%d");
+        } else if (age <= 56.0 * 86400.0) {
+            bucket = local_bucket(backup.timestamp, "%G%V");
+        } else if (age <= 183.0 * 86400.0) {
+            bucket = local_bucket(backup.timestamp, "%Y%m");
+        }
+        if (newest) {
+            newest = false;
+            if (!bucket.empty()) {
+                kept.insert(bucket);
+            }
+            continue;
+        }
+        if (!bucket.empty() && kept.insert(bucket).second) {
+            continue;
+        }
+        candidates.push_back(backup.id);
+    }
+    return candidates;
+}
+
 } // namespace jing

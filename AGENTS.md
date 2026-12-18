@@ -122,6 +122,12 @@
     抽象 socket + SO_PEERCRED，仅同 uid；每请求 fork/exec helper 白名单并
     设 PKEXEC_UID；关闭/到期即退出，不改 Polkit 规则；缓存开启时服务启动
     失败直接报错。`serve` 的 ping/list/shutdown 已在用户命名空间测试。
+    状态页签 `state_retention_enabled` 默认开：状态备份保留最新一份，
+    其余按 24h/14d/8w/6m 时间桶自动清理（手动/Agent 都参与；目录需为
+    `jing-state-*` 普通目录），启动、Agent 状态备份和 UI 维护任务触发。
+    远端 unixd 归因研究见 `docs/JING-REMOTE-ATTRIBUTION-RESEARCH.md`：
+    hello 需未来增加 host_id/boot_id，operation 需执行 host 字段，journal
+    对跨主机必须 fail-closed；当前只研究未实现。
   - 设置面板“恢复”页签：从 `backups` 中过滤目标仍存在的 Git/btrfs 备份，
     先只读比较（Git `diff --name-only`；btrfs `rsync -anc -i`），可勾选
     差异文件后“恢复选中/恢复全部”。Agent 无恢复命令，只能用户界面触发。

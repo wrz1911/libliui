@@ -568,12 +568,15 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
 - `app_settings` 保存全局设置（`workspace_root`、`backup_source`、
   `git_backup_path`、`git_backup_enabled`、`btrfs_snapshot_enabled`、
-  `state_backup_path`），与单会话的 `session_settings` 分离；
+  `state_backup_path`、`state_retention_enabled` 等），与单会话的
+  `session_settings` 分离；
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
   tool_result 事件序号，另有 `boot_id` 与解析出的 `pid`；Agent 通过
   `operation_search` 跨本地会话检索（大 args 会被截断），尚无独立操作
-  回忆 UI；远端 unixd shell 当前不返回 PID，因此该项可能为空。
+  回忆 UI；远端 unixd 的 `shell.poll` 已返回远端 pid，但景当前尚未把
+  它写回 Agent job，也未记录执行 host，因此远端操作的 pid 可能为空、
+  boot_id 是本机值（见 `JING-REMOTE-ATTRIBUTION-RESEARCH.md`）。
   `operations_fts` 使用 FTS5 trigram 索引 tool/command/args/workspace/
   cwd/call_id，与 operations 由触发器同步；存量 operation 在 schema
   迁移时重建索引；
@@ -771,6 +774,15 @@ kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话�
 tools；备份记录写入 `backups`（`kind=state`）。备份目录不能位于状态目录
 内。状态恢复需要先停止景，再按备份目录中的 README 离线复制数据库、blobs
 和 tools；景不自动替换运行中的数据库。
+
+状态备份自动保留（`app_settings.state_retention_enabled`，默认开，状态
+页签可切换）：始终保留最新一份，其余按最近 24 小时每小时、14 天每日、
+8 周每周、6 个月每月各保留一份，更旧或被同桶覆盖的删除。与 btrfs 快照
+不同，当前状态备份没有单独的 auto origin，手动/AI/未来 auto 记录都参与
+保留；删除前校验目标必须是绝对路径、`jing-state-*` 普通目录且不与状态
+目录重叠，删除成功后才把 `backups` 记录标记 `deleted_at` 并写
+`state retention`。清理会在景启动、打开开关、Agent 状态备份完成后以及
+UI 状态备份完成后的异步维护任务中执行；关闭开关不会删除任何状态备份。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以

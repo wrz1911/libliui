@@ -58,6 +58,8 @@
   异步 job 并发、进度与取消的调研及项目结论；
 - [`JING-HELPER-AUTH-RESEARCH.md`](JING-HELPER-AUTH-RESEARCH.md)：
   备份 helper 常驻授权、Polkit 与本地 socket 的调研及结论；
+- [`JING-REMOTE-ATTRIBUTION-RESEARCH.md`](JING-REMOTE-ATTRIBUTION-RESEARCH.md)：
+  远端 unixd 的 host/boot_id/PID 与 journal 归因调研；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
   SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与

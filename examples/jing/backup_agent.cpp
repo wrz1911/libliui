@@ -3,6 +3,7 @@
 #include "backup.hpp"
 #include "backup_helper_protocol.hpp"
 #include "recovery.hpp"
+#include "retention.hpp"
 #include "session_store.hpp"
 #include "state_backup.hpp"
 #include "storage_capabilities.hpp"
@@ -24,6 +25,8 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -808,6 +811,166 @@ std::expected<void, std::string> shutdown_backup_helper() {
     return {};
 }
 
+std::string prune_state_backups_json(SessionStore &store, bool dry_run,
+                                    std::time_t now) {
+    nlohmann::json result{
+        {"ok", true},
+        {"removed", nlohmann::json::array()},
+        {"candidates", nlohmann::json::array()},
+        {"errors", nlohmann::json::array()},
+    };
+    const bool enabled =
+        store.app_setting("state_retention_enabled")
+            .value_or(std::string("1")) != "0";
+    if (!enabled) {
+        result["disabled"] = true;
+        return dump_json(result);
+    }
+    std::vector<BackupInfo> all;
+    std::uint64_t before_id = 0;
+    for (;;) {
+        bool has_more = false;
+        auto page = store.search_backups("", "state", before_id,
+                                         1000, has_more);
+        if (page.empty()) {
+            break;
+        }
+        const std::uint64_t last_id = page.back().id;
+        all.insert(all.end(),
+                   std::make_move_iterator(page.begin()),
+                   std::make_move_iterator(page.end()));
+        if (!has_more) {
+            break;
+        }
+        before_id = last_id;
+    }
+    std::vector<BackupInfo> live;
+    std::vector<StateBackupRetentionEntry> entries;
+    for (const auto &backup : all) {
+        if (backup.kind != "state" || backup.deleted_at != 0) {
+            continue;
+        }
+        live.push_back(backup);
+        entries.push_back({
+            backup.id,
+            backup.created_at > 0
+                ? static_cast<std::time_t>(backup.created_at / 1000)
+                : 0,
+            backup.origin,
+        });
+    }
+    const std::time_t effective_now =
+        now > 0 ? now : std::time(nullptr);
+    const auto candidates =
+        state_backup_retention_candidates(entries, effective_now);
+    const std::unordered_set<std::uint64_t> candidate_ids(
+        candidates.begin(), candidates.end());
+    std::unordered_set<std::string> protected_targets;
+    std::unordered_map<std::uint64_t, BackupInfo> by_id;
+    for (const auto &backup : live) {
+        by_id[backup.id] = backup;
+        if (!candidate_ids.contains(backup.id)) {
+            protected_targets.insert(backup.target);
+        }
+    }
+    for (const auto id : candidates) {
+        result["candidates"].push_back(id);
+        const auto found = by_id.find(id);
+        if (found == by_id.end()) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "状态备份记录不可用"}});
+            continue;
+        }
+        const BackupInfo &backup = found->second;
+        if (backup.target.empty() ||
+            protected_targets.contains(backup.target)) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "目标仍被保护"}});
+            continue;
+        }
+        const std::filesystem::path target(backup.target);
+        if (!target.is_absolute() ||
+            !target.filename().string().starts_with("jing-state-")) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "目标不是状态备份目录"}});
+            continue;
+        }
+        std::error_code error;
+        const auto status =
+            std::filesystem::symlink_status(target, error);
+        if (error || !std::filesystem::is_directory(status)) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "目标不是普通目录"}});
+            continue;
+        }
+        const auto canonical_target =
+            std::filesystem::weakly_canonical(target, error);
+        if (error) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "不能解析状态备份路径"}});
+            continue;
+        }
+        const auto canonical_state =
+            std::filesystem::weakly_canonical(store.root(), error);
+        if (error ||
+            path_is_within(canonical_target, canonical_state) ||
+            path_is_within(canonical_state, canonical_target)) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "状态备份路径与状态目录重叠"}});
+            continue;
+        }
+        if (!canonical_target.filename().string().starts_with(
+                "jing-state-")) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "解析后的目标不是状态备份目录"}});
+            continue;
+        }
+        if (dry_run) {
+            continue;
+        }
+        std::uintmax_t removed = 0;
+        try {
+            removed = std::filesystem::remove_all(
+                canonical_target, error);
+        } catch (const std::exception &exception) {
+            error = std::make_error_code(
+                std::errc::io_error);
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", exception.what()}});
+            continue;
+        }
+        if (error || removed == 0) {
+            result["errors"].push_back(
+                nlohmann::json{
+                    {"id", id},
+                    {"error",
+                     error ? error.message()
+                           : std::string("没有删除任何文件")}});
+            continue;
+        }
+        if (!store.mark_backup_deleted(
+                id, "state retention")) {
+            result["errors"].push_back(
+                nlohmann::json{{"id", id},
+                               {"error", "目录已删但记录标记失败"}});
+            continue;
+        }
+        result["removed"].push_back(
+            nlohmann::json{{"id", id},
+                           {"target", backup.target}});
+    }
+    result["ok"] = result["errors"].empty();
+    return dump_json(result);
+}
+
 std::string backup_status_json(const SessionStore &store,
                                const BackupAgentConfig &config,
                                std::size_t limit) {
@@ -1108,6 +1271,7 @@ std::string backup_run_json(SessionStore &store,
             if (saved) {
                 result_json["backup"] = backup_json(*saved);
             }
+            (void)prune_state_backups_json(store);
             return dump_json(result_json);
         }
         if (kind == "state") {

@@ -46,6 +46,8 @@ public:
     submit_recovery(std::uint64_t backup_id,
                     std::vector<std::string> paths, bool all,
                     std::string_view call_id);
+    [[nodiscard]] std::string
+    submit_state_retention(std::string_view call_id = {});
     [[nodiscard]] std::string poll(std::string_view job_id);
     [[nodiscard]] std::string cancel(std::string_view job_id);
 
@@ -55,6 +57,7 @@ private:
         verify,
         drill,
         recovery,
+        state_retention,
     };
     struct Task {
         TaskType type = TaskType::backup;

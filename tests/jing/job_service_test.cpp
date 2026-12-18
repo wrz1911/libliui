@@ -380,6 +380,24 @@ int main() {
               "finish the live owner's job");
     }
 
+    {
+        jing::AsyncBackupJobs retention_jobs(
+            store, [&] { return config; });
+        const auto submitted = parse(
+            retention_jobs.submit_state_retention(
+                "call-state-retention"));
+        check(submitted.value("ok", false),
+              "submit state retention job");
+        if (submitted.value("ok", false)) {
+            const auto retained = wait_job(
+                retention_jobs,
+                submitted.value("job_id", std::string{}));
+            check(retained["job"].value("status", "") ==
+                      "succeeded",
+                  "state retention job succeeds");
+        }
+    }
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

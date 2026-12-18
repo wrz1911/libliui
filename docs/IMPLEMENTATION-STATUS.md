@@ -494,6 +494,13 @@
   执行；缓存关闭/TTL 到期退出，不改 Polkit 规则；`jing.backup_helper`
   验证用户命名空间下的 ping/list/shutdown；真实 systemd-run/Polkit
   启动仍需本机重新安装 helper 后验证；
+- 状态备份自动保留：`state_retention_enabled` 默认开；保留最新一份，
+  其余按 24h 每小时/14d 每日/8w 每周/6m 每月时间桶清理；启动、Agent
+  状态备份、UI 状态备份后的异步维护任务都触发；删除 `jing-state-*`
+  目录后才标记 deleted_at；`jing.retention`/`jing.backup_agent` 覆盖；
+- 远端归因研究：`JING-REMOTE-ATTRIBUTION-RESEARCH.md` 记录现状、外部
+  约束和建议（machine-id+boot_id、远端 pid 传播、operator host 字段、
+  journal fail-closed）；本轮只研究，不改运行时；
 - 异步 job：jobs 表 + 默认 3 worker 与 git/btrfs/state 资源锁；
   backup_run/recovery_apply/backup_verify/backup_drill 返回 job_id，
   job_poll 查询阶段进度，job_cancel 取消排队或安全阶段停止；自动备份以

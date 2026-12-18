@@ -1961,6 +1961,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/backup.cpp
         examples/jing/backup_agent.cpp
         examples/jing/recovery.cpp
+        examples/jing/retention.cpp
         examples/jing/session_store.cpp
         examples/jing/state_backup.cpp
         examples/jing/storage_capabilities.cpp)
@@ -2001,6 +2002,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/backup_agent.cpp
         examples/jing/job_service.cpp
         examples/jing/recovery.cpp
+        examples/jing/retention.cpp
         examples/jing/session_store.cpp
         examples/jing/state_backup.cpp
         examples/jing/storage_capabilities.cpp)
