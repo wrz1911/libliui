@@ -593,7 +593,7 @@ Polkit 认证（当前没有常驻 root 进程）。快照是本地、只读的�
 一行后先做只读比较（Git 用 `git diff --name-only`，btrfs 快照用
 `rsync -anc -i` 的 dry-run），列出当前工作区相对该备份修改或缺失的文件；
 此时不会写入工作区。文件列表支持滚轮、逐项勾选，底部提供“恢复选中”和
-“恢复全部备份文件”；Agent 没有恢复命令，恢复只能由用户通过界面发起。
+“恢复全部”；Agent 没有恢复命令，恢复只能由用户通过界面发起。
 
 恢复前一定先留安全备份，失败则中止恢复：
 
@@ -609,7 +609,25 @@ relative 路径）。恢复使用当前工作区作为目标，恢复全部只�
 每次恢复在 `operations` 表中记录一条 `tool = restore` 的操作，包含备份
 kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话事件，因此
 `event_seq/result_seq` 为 0。快照比较/恢复依赖 `rsync`；Git 恢复保留备份
-库中的提交。系统级/离线恢复尚未实现。
+库中的提交。
+
+### 离线恢复包
+
+恢复页签选中备份后点击“导出离线包”，通过原生目录选择器指定一个导出
+目录；导出不会修改工作区，后台执行：
+
+- Git 备份：`git bundle create <dir>/jing-recovery-git-<ref>.bundle HEAD`，
+  并写同名的 `.txt` 说明和 `.sh` 恢复脚本；bundle 包含 HEAD 历史，选中的
+  提交必须位于 HEAD 历史中（否则导出直接报错）；
+- btrfs 快照：用 `rsync -a` 将只读快照复制为
+  `<dir>/jing-recovery-btrfs-<snapshot>/`，并写 `.txt` 说明和 `.sh` 恢复
+  脚本。
+
+恢复脚本都接受一个目标目录参数：Git 脚本 `git clone` bundle 后 checkout
+所选提交；btrfs 脚本用 `rsync -a` 把导出的快照副本复制到目标目录。脚本
+和导出物本身是普通用户拥有的文件，系统级/离线恢复由用户在 live 环境或
+故障恢复环境挂载目标文件系统后主动运行；景不自动执行系统级/根文件系统
+恢复。`jing.recovery` 验证 bundle 导出、快照副本导出及两个恢复脚本。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以

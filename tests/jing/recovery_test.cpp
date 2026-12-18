@@ -100,6 +100,23 @@ int main() {
               "all restore restores deleted file");
         check(std::filesystem::exists(source / "extra.txt"),
               "all restore keeps current extra file");
+        const auto exported = jing::export_git_bundle(
+            root / "backup.git", backup->commit,
+            root / "offline-git");
+        check(exported.has_value(), "export git offline bundle");
+        if (exported) {
+            check(std::filesystem::exists(exported->artifact),
+                  "git bundle exists");
+            check(std::filesystem::exists(exported->restore_script),
+                  "git restore script exists");
+            const auto target = root / "git-offline-target";
+            const auto restored = jing::run_process(
+                {exported->restore_script, target.string()});
+            check(restored && restored->exit_code == 0,
+                  "run git offline restore script");
+            check(read_file(target / "a.txt") == "one\n",
+                  "git offline restore content");
+        }
     }
 
     const auto rsync_probe =
@@ -145,6 +162,23 @@ int main() {
           "all snapshot file restored");
     check(std::filesystem::exists(worktree / "extra.txt"),
           "snapshot all restore keeps extra file");
+
+    const auto exported =
+        jing::export_snapshot_copy(snapshot, root / "offline-btrfs");
+    check(exported.has_value(), "export snapshot offline copy");
+    if (exported) {
+        check(std::filesystem::is_directory(exported->artifact),
+              "snapshot export directory exists");
+        const auto target = root / "btrfs-offline-target";
+        const auto restored = jing::run_process(
+            {exported->restore_script, target.string()});
+        check(restored && restored->exit_code == 0,
+              "run snapshot offline restore script");
+        check(read_file(target / "a.txt") == "one\n",
+              "snapshot offline restore content");
+        check(std::filesystem::exists(target / "sub" / "keep.txt"),
+              "snapshot offline restore keeps nested file");
+    }
 
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;

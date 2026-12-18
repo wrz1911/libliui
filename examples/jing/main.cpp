@@ -177,6 +177,7 @@ enum class SettingsTab {
 enum class PathPickerTarget {
     workspace,
     git_backup,
+    recovery_export,
 };
 
 struct PathPickerResult {
@@ -212,6 +213,7 @@ struct SnapshotOutcome {
 enum class RecoveryTask {
     compare,
     restore,
+    export_offline,
 };
 
 struct RecoveryOutcome {
@@ -226,6 +228,8 @@ struct RecoveryOutcome {
     std::string pre_restore_target;
     std::string pre_restore_ref;
     bool pre_restore_changed = false;
+    std::string exported_artifact;
+    std::string restore_script;
 };
 
 struct ScrollBarMetrics {
@@ -475,19 +479,25 @@ Rect recovery_file_row_rect(int index) {
 
 Rect recovery_restore_selected_rect() {
     const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 426.0f, 180.0f,
+    return Rect{panel.x + 24.0f, panel.y + 426.0f, 140.0f,
                 38.0f};
 }
 
 Rect recovery_restore_all_rect() {
     const Rect panel = account_panel_rect();
-    return Rect{panel.x + 216.0f, panel.y + 426.0f, 180.0f,
+    return Rect{panel.x + 174.0f, panel.y + 426.0f, 140.0f,
                 38.0f};
 }
 
 Rect recovery_back_rect() {
     const Rect panel = account_panel_rect();
-    return Rect{panel.x + 408.0f, panel.y + 426.0f, 180.0f,
+    return Rect{panel.x + 324.0f, panel.y + 426.0f, 140.0f,
+                38.0f};
+}
+
+Rect recovery_export_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 474.0f, panel.y + 426.0f, 140.0f,
                 38.0f};
 }
 
@@ -3687,10 +3697,16 @@ public:
             request_frame();
             return;
         }
-        if (result.target == PathPickerTarget::workspace) {
-            (void)set_workspace_root_path(result.path);
-        } else {
-            (void)set_git_backup_path(result.path);
+        switch (result.target) {
+            case PathPickerTarget::workspace:
+                (void)set_workspace_root_path(result.path);
+                break;
+            case PathPickerTarget::git_backup:
+                (void)set_git_backup_path(result.path);
+                break;
+            case PathPickerTarget::recovery_export:
+                start_recovery_export(result.path);
+                break;
         }
     }
 
@@ -4338,6 +4354,60 @@ public:
             });
     }
 
+    void start_recovery_export(const std::string &directory) {
+        if (recovery_busy_.load() || !recovery_backup_ ||
+            !session_store) {
+            return;
+        }
+        if (directory.empty()) {
+            recovery_note_ = "已取消选择导出目录";
+            request_frame();
+            return;
+        }
+        if (git_backup_busy_.load() || snapshot_busy_.load()) {
+            recovery_note_ =
+                "其他备份操作进行中，完成后再导出";
+            request_frame();
+            return;
+        }
+        if (recovery_thread_.joinable()) {
+            recovery_thread_.join();
+        }
+        const jing::BackupInfo backup = *recovery_backup_;
+        recovery_busy_.store(true);
+        recovery_note_ = "正在导出离线恢复包…";
+        request_frame();
+        recovery_thread_ = std::jthread(
+            [this, backup, directory](std::stop_token) {
+                RecoveryOutcome outcome;
+                outcome.task = RecoveryTask::export_offline;
+                std::expected<jing::RecoveryExportResult, std::string>
+                    exported =
+                        std::unexpected(std::string("不支持的备份类型"));
+                if (backup.kind == "git") {
+                    exported = jing::export_git_bundle(
+                        backup.target, backup.ref, directory);
+                } else if (backup.kind == "btrfs") {
+                    exported = jing::export_snapshot_copy(
+                        backup.target, directory);
+                }
+                if (exported) {
+                    outcome.ok = true;
+                    outcome.exported_artifact =
+                        exported->artifact;
+                    outcome.restore_script =
+                        exported->restore_script;
+                } else {
+                    outcome.message = exported.error();
+                }
+                {
+                    std::lock_guard lock(recovery_mutex_);
+                    recovery_result_ = std::move(outcome);
+                }
+                wake_ui();
+            });
+    }
+
     void apply_recovery_outcome(const RecoveryOutcome &outcome) {
         recovery_busy_.store(false);
         if (outcome.task == RecoveryTask::compare) {
@@ -4360,6 +4430,21 @@ public:
                               std::to_string(
                                   recovery_files_.size()) +
                               " 个差异；勾选后恢复";
+            }
+            request_frame();
+            return;
+        }
+        if (outcome.task == RecoveryTask::export_offline) {
+            if (outcome.ok) {
+                recovery_note_ =
+                    "离线恢复包已导出: " +
+                    outcome.exported_artifact +
+                    "；恢复脚本: " + outcome.restore_script;
+                status = "离线恢复包已导出";
+            } else {
+                recovery_note_ = truncate_text(
+                    "离线导出失败: " + outcome.message, 120);
+                status = "离线导出失败";
             }
             request_frame();
             return;
@@ -5237,9 +5322,9 @@ public:
                 }
                 (void)libliui::ui::draw_button(
                     canvas, recovery_restore_selected_rect(),
-                    restore_selected);
+                restore_selected);
                 libliui::ui::ButtonDesc restore_all;
-                restore_all.label = "恢复全部备份文件";
+                restore_all.label = "恢复全部";
                 restore_all.kind =
                     libliui::ui::ButtonKind::secondary;
                 restore_all.height = 38.0f;
@@ -5261,6 +5346,24 @@ public:
                 }
                 (void)libliui::ui::draw_button(
                     canvas, recovery_back_rect(), back);
+                libliui::ui::ButtonDesc export_offline;
+                export_offline.label =
+                    path_picker_busy_.load()
+                        ? "选择导出目录…"
+                        : "导出离线包";
+                export_offline.kind =
+                    libliui::ui::ButtonKind::secondary;
+                export_offline.height = 38.0f;
+                if (recovery_busy_.load() ||
+                    path_picker_busy_.load() ||
+                    git_backup_busy_.load() ||
+                    snapshot_busy_.load()) {
+                    export_offline.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, recovery_export_rect(),
+                    export_offline);
                 break;
             }
         }
@@ -5867,6 +5970,12 @@ public:
                                        recovery_restore_all_rect(),
                                        event.x, event.y)) {
                             start_recovery_restore(true);
+                        } else if (contains(
+                                       recovery_export_rect(),
+                                       event.x, event.y) &&
+                                   !path_picker_busy_.load()) {
+                            start_directory_picker(
+                                PathPickerTarget::recovery_export);
                         } else {
                             for (int row = 0; row < 7; ++row) {
                                 if (!contains(

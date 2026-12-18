@@ -119,7 +119,11 @@
     恢复本身用 `git checkout` / `rsync -aI`，不删除当前新增文件；恢复写
     operations（tool=restore，event/result seq 为 0），pre-restore 写
     backups。`jing.recovery` 验后端，`jing.recovery_ui` 用界面点击验 Git
-    单文件恢复/账本/安全备份；btrfs 快照恢复与系统级/离线恢复仍未全验。
+    单文件恢复/账本/安全备份。恢复视图另有“导出离线包”：Git 用
+    `git bundle create ... HEAD`（选中提交必须是 HEAD 祖先）写
+    .bundle/.txt/.sh，btrfs 用 rsync -a 复制快照目录并写 .txt/.sh；脚本
+    接受目标目录，供 live/离线环境主动恢复。`jing.recovery` 验导出与脚本；
+    btrfs 快照真实恢复与 root/Polkit 流程仍未全验。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
