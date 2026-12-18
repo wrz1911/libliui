@@ -271,6 +271,12 @@ Rect sidebar_new_chat_rect() {
                 sidebar.width - 28.0f, 38.0f};
 }
 
+Rect sidebar_fork_rect() {
+    const Rect sidebar = sidebar_rect();
+    return Rect{sidebar.x + sidebar.width - 18.0f - 64.0f,
+                sidebar.y + 130.0f, 64.0f, 26.0f};
+}
+
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
     return Rect{sidebar.x + 10.0f, sidebar.y + 164.0f,
@@ -1497,6 +1503,45 @@ public:
         return true;
     }
 
+    bool fork_conversation() {
+        if (busy_ || !session_store || !agent) {
+            status = busy_ ? "当前任务运行中，完成后再创建分支"
+                           : "会话存储不可用";
+            request_frame();
+            return false;
+        }
+        if (session_store->entries().empty()) {
+            status = "当前会话还没有内容可分支";
+            request_frame();
+            return false;
+        }
+        if (worker_.joinable()) {
+            worker_.join();
+        }
+        persist_agent_history();
+        clear_published_messages();
+        if (!session_store->fork_current()) {
+            status = "无法创建会话分支";
+            request_frame();
+            return false;
+        }
+        (void)agent->set_history(session_store->agent_history());
+        apply_session_settings();
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        input_clear_state();
+        approval_command_.reset();
+        conversation_scroll_ = 0.0f;
+        system_scroll_ = 0.0f;
+        sidebar_scroll_ = 0.0f;
+        context_usage_valid_ = false;
+        context_tokens_ = 0;
+        context_window_tokens_ = 0;
+        status = "已创建分支";
+        set_input_focus(true);
+        return true;
+    }
+
     bool open_conversation(std::string_view id) {
         if (busy_ || !session_store || !agent) {
             status = busy_ ? "当前任务运行中，完成后再切换会话" : "会话存储不可用";
@@ -1682,6 +1727,14 @@ public:
                         sizeof(libliui_agency_command_desc)),
                 .name = "session.new",
                 .description = "Create a new conversation session",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.fork",
+                .description = "Create a branch of the current conversation",
                 .arguments_json = kNoArgs,
                 .example_json = kNoArgs},
             libliui_agency_command_desc{
@@ -2453,6 +2506,10 @@ public:
             (void)new_conversation();
             return;
         }
+        if (contains(sidebar_fork_rect(), event.x, event.y)) {
+            (void)fork_conversation();
+            return;
+        }
         if (busy_ && agent &&
             contains(system_action_rect(), event.x, event.y)) {
             agent->stop_all_shells();
@@ -2766,6 +2823,19 @@ public:
         (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 146.0f,
                                "会话", TextRole::label,
                                ThemeColor::text_dim);
+        {
+            libliui::ui::ButtonDesc fork_button;
+            fork_button.label = "分支";
+            fork_button.kind = libliui::ui::ButtonKind::secondary;
+            fork_button.height = 26.0f;
+            fork_button.state =
+                (busy_ || !session_store ||
+                 session_store->entries().empty())
+                    ? libliui::ui::ButtonState::disabled
+                    : libliui::ui::ButtonState::none;
+            (void)libliui::ui::draw_button(
+                canvas, sidebar_fork_rect(), fork_button);
+        }
 
         const std::vector<jing::SessionSummary> empty_sessions;
         const auto &sessions = session_store ? session_store->sessions()
@@ -2805,8 +2875,11 @@ public:
             (void)libliui::ui::draw_label(
                 canvas, {icon.x, icon.y + 4.0f, icon.width, 22.0f},
                 glyph);
-            const std::string summary_title = ellipsize_utf8(
-                summary.title.empty() ? "新对话" : summary.title, 9);
+            const std::string branch_title =
+                (summary.parent_id.empty() ? std::string{} : "↳ ") +
+                (summary.title.empty() ? "新对话" : summary.title);
+            const std::string summary_title =
+                ellipsize_utf8(branch_title, 9);
             libliui::ui::LabelDesc title;
             title.text = summary_title;
             title.role = TextRole::label;
@@ -2816,6 +2889,8 @@ public:
                 {row.x + 50.0f, row.y + 7.0f, row.width - 60.0f, 22.0f},
                 title);
             const std::string meta =
+                (summary.parent_id.empty() ? std::string{}
+                                           : "分支 · ") +
                 std::to_string(summary.entry_count) + " 条 · " +
                 session_time_label(summary.updated_at);
             libliui::ui::LabelDesc detail;
@@ -3180,10 +3255,17 @@ private:
                     item["created_at"] = summary.created_at;
                     item["updated_at"] = summary.updated_at;
                     item["entry_count"] = summary.entry_count;
+                    item["parent_id"] = summary.parent_id;
                     sessions.push_back(std::move(item));
                 }
                 result["sessions"] = std::move(sessions);
                 result["current"] = app->session_store->current_id();
+            } else if (std::strcmp(name, "session.fork") == 0) {
+                if (!app->fork_conversation()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["id"] = app->session_store->current_id();
+                result["title"] = app->session_store->current_title();
             } else if (std::strcmp(name, "session.open") == 0) {
                 const nlohmann::json args =
                     nlohmann::json::parse(args_json != nullptr

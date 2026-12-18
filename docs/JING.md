@@ -267,7 +267,7 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 ```
 
 `--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny`、
-`session.new`、`session.list`、`session.open` 命令和 `jing.wish` 的
+`session.new`、`session.list`、`session.open`、`session.fork` 命令和 `jing.wish` 的
 `set_text` action；`--atspi` 可为同一 World 注册 AT-SPI 投影。
 
 通过 `libliui-unixd` 执行系统能力：
@@ -350,8 +350,9 @@ tests/integration/ssh_unixd.sh build
   较早历史交给模型生成摘要，以前的摘要、近期消息和摘要后的上下文继续进入
   下一次请求；原始会话事件仍保留在 SQLite 中，可用 `session_search` 回查。
   压缩完成会在右侧系统栏记录“上下文 · 压缩”，底部用量在下一轮响应后下降。
-- 左侧栏：景品牌、“新对话”按钮和会话列表；会话行显示标题、消息数量与时间，
-  当前会话高亮；
+- 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“分支”按钮，
+  复制当前会话创建一个独立分支，新会话记录 `parent_id`；会话行以 `↳`
+  标出分支并显示“分支 · 消息数量 · 时间”，当前会话高亮；
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
@@ -394,6 +395,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
+- `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
+  会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
+  分支当前从“当前状态”克隆，完整消息编辑式历史分支留待后续；
 - 超过 16 KiB 的事件正文自动存入 `blobs/<id>`，事件只保存
   `artifact_id + 预览`；`SessionStore::read_artifact()` 可按范围读回原文；
   FTS5 索引保存完整正文，因此检索和 snippet 不只覆盖预览；

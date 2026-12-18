@@ -41,6 +41,7 @@ struct Entry {
 struct SessionSummary {
     std::string id;
     std::string title;
+    std::string parent_id;
     std::int64_t created_at = 0;
     std::int64_t updated_at = 0;
     std::size_t entry_count = 0;
@@ -119,6 +120,7 @@ public:
     }
 
     bool create_new();
+    bool fork_current();
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text);
@@ -177,6 +179,7 @@ private:
     nlohmann::json history_ = nlohmann::json::array();
     std::string current_id_;
     std::string current_title_ = "新对话";
+    std::string current_parent_id_;
     std::int64_t created_at_ = 0;
     std::int64_t updated_at_ = 0;
     std::uint64_t next_entry_id_ = 1;

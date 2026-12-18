@@ -105,6 +105,9 @@
   - 景的上下文压缩由 Agent 的 `context_char_budget` 触发：较早历史生成摘要
     系统消息，保留近期消息，原始事件仍在 SQLite；摘要失败回退到裁剪，
     可通过 `AgentSettings.summarize` 注入测试摘要器。
+  - 景的会话分支：`SessionStore::fork_current()` 复制当前事件/Agent 历史/
+    设置到带 `parent_id` 的新会话，侧栏有“分支”按钮和 `session.fork`；
+    目前是当前状态克隆，尚未做从单条用户消息回退编辑的树状分叉。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

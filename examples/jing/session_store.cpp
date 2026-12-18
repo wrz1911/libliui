@@ -336,6 +336,7 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       history_(std::move(other.history_)),
       current_id_(std::move(other.current_id_)),
       current_title_(std::move(other.current_title_)),
+      current_parent_id_(std::move(other.current_parent_id_)),
       created_at_(other.created_at_),
       updated_at_(other.updated_at_),
       next_entry_id_(other.next_entry_id_),
@@ -355,8 +356,9 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         summaries_ = std::move(other.summaries_);
         entries_ = std::move(other.entries_);
         history_ = std::move(other.history_);
-        current_id_ = std::move(other.current_id_);
-        current_title_ = std::move(other.current_title_);
+      current_id_ = std::move(other.current_id_);
+      current_title_ = std::move(other.current_title_);
+      current_parent_id_ = std::move(other.current_parent_id_);
         created_at_ = other.created_at_;
         updated_at_ = other.updated_at_;
         next_entry_id_ = other.next_entry_id_;
@@ -383,7 +385,8 @@ bool SessionStore::ensure_schema() {
             title TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
-            entry_count INTEGER NOT NULL DEFAULT 0
+            entry_count INTEGER NOT NULL DEFAULT 0,
+            parent_id TEXT
         );
         CREATE TABLE IF NOT EXISTS events(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -442,6 +445,24 @@ bool SessionStore::ensure_schema() {
             return false;
         }
     }
+    Statement session_columns(db_, "PRAGMA table_info(sessions)");
+    if (!session_columns) {
+        return false;
+    }
+    bool has_parent_id = false;
+    while (session_columns.step_row()) {
+        if (column_text(session_columns.get(), 1) == "parent_id") {
+            has_parent_id = true;
+            break;
+        }
+    }
+    if (!has_parent_id) {
+        if (!exec_sql(db_,
+                      "ALTER TABLE sessions ADD COLUMN parent_id TEXT;",
+                      &error)) {
+            return false;
+        }
+    }
     Statement settings_columns(db_, "PRAGMA table_info(session_settings)");
     if (!settings_columns) {
         return false;
@@ -467,7 +488,7 @@ bool SessionStore::reload_sessions() {
     summaries_.clear();
     Statement statement(
         db_,
-        "SELECT id, title, created_at, updated_at, entry_count "
+        "SELECT id, title, created_at, updated_at, entry_count, parent_id "
         "FROM sessions ORDER BY updated_at DESC, id DESC");
     if (!statement) {
         return false;
@@ -480,6 +501,7 @@ bool SessionStore::reload_sessions() {
         summary.updated_at = sqlite3_column_int64(statement.get(), 3);
         summary.entry_count = static_cast<std::size_t>(
             sqlite3_column_int64(statement.get(), 4));
+        summary.parent_id = column_text(statement.get(), 5);
         if (!summary.id.empty()) {
             summaries_.push_back(std::move(summary));
         }
@@ -503,11 +525,13 @@ void SessionStore::update_current_summary() {
         summary.created_at = created_at_;
         summary.updated_at = updated_at_;
         summary.entry_count = current_entry_count_;
+        summary.parent_id = current_parent_id_;
         summaries_.push_back(std::move(summary));
     } else {
         found->title = current_title_;
         found->updated_at = updated_at_;
         found->entry_count = current_entry_count_;
+        found->parent_id = current_parent_id_;
     }
     std::sort(summaries_.begin(), summaries_.end(),
               [](const SessionSummary &left,
@@ -519,6 +543,7 @@ void SessionStore::update_current_summary() {
 bool SessionStore::create_new() {
     current_id_ = new_session_id();
     current_title_ = "新对话";
+    current_parent_id_.clear();
     created_at_ = now_ms();
     updated_at_ = created_at_;
     entries_.clear();
@@ -548,10 +573,84 @@ bool SessionStore::create_new() {
     return true;
 }
 
+bool SessionStore::fork_current() {
+    if (db_ == nullptr || current_id_.empty()) {
+        return false;
+    }
+    const std::string source_id = current_id_;
+    const std::string source_title = current_title_;
+    const std::string source_model = model_;
+    const std::string source_effort = reasoning_effort_;
+    const std::string source_permission = permission_mode_;
+    const nlohmann::json source_history = history_;
+    if (!create_new()) {
+        return false;
+    }
+    std::uint64_t after_seq = 0;
+    for (;;) {
+        const std::vector<Entry> entries =
+            read_entries(source_id, after_seq, 200);
+        if (entries.empty()) {
+            break;
+        }
+        for (const Entry &entry : entries) {
+            std::string text = entry.text;
+            if (!entry.artifact_id.empty()) {
+                const auto full = read_artifact(
+                    entry.artifact_id, 0, 16u * 1024u * 1024u);
+                if (full) {
+                    text = *full;
+                }
+            }
+            if (!append(entry.channel, entry.kind, entry.title,
+                        std::move(text))) {
+                return false;
+            }
+            after_seq = std::max(after_seq, entry.id);
+        }
+        if (entries.size() < 200) {
+            break;
+        }
+    }
+    if (!set_agent_history(source_history) || !save_agent_history()) {
+        return false;
+    }
+    if (!source_model.empty() && !source_effort.empty()) {
+        (void)set_model_settings(source_model, source_effort);
+    }
+    if (!source_permission.empty()) {
+        (void)set_permission_mode(source_permission);
+    }
+    const std::string title =
+        source_title.empty() ? "新对话 · 分支"
+                             : source_title + " · 分支";
+    const std::int64_t updated = now_ms();
+    Statement update(
+        db_,
+        "UPDATE sessions SET parent_id = ?, title = ?, updated_at = ? "
+        "WHERE id = ?");
+    if (!update) {
+        return false;
+    }
+    update.bind_text(1, source_id);
+    update.bind_text(2, title);
+    update.bind_int64(3, updated);
+    update.bind_text(4, current_id_);
+    if (!update.step_done()) {
+        return false;
+    }
+    current_title_ = title;
+    current_parent_id_ = source_id;
+    updated_at_ = updated;
+    update_current_summary();
+    return true;
+}
+
 bool SessionStore::load_current(std::string_view id,
                                 std::size_t entry_window) {
     Statement session(db_,
-                      "SELECT title, created_at, updated_at FROM sessions "
+                      "SELECT title, created_at, updated_at, parent_id "
+                      "FROM sessions "
                       "WHERE id = ?");
     if (!session) {
         return false;
@@ -565,6 +664,7 @@ bool SessionStore::load_current(std::string_view id,
         sqlite3_column_int64(session.get(), 1);
     const std::int64_t updated =
         sqlite3_column_int64(session.get(), 2);
+    const std::string parent_id = column_text(session.get(), 3);
     std::size_t total_entries = 0;
     {
         Statement count(
@@ -643,6 +743,7 @@ bool SessionStore::load_current(std::string_view id,
     }
     current_id_ = std::string(id);
     current_title_ = title;
+    current_parent_id_ = parent_id;
     created_at_ = created;
     updated_at_ = updated;
     entries_ = std::move(entries);

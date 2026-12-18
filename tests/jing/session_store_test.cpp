@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -274,6 +275,32 @@ int main() {
                   "older entries are exhausted");
             check(store.read_entries(id, 0, 100).size() == 10,
                   "full history remains readable by range");
+            const std::string source_id = store.current_id();
+            const std::size_t source_entries = store.entries().size();
+            check(store.fork_current(),
+                  "fork the current session");
+            check(store.current_id() != source_id,
+                  "fork creates a new session id");
+            check(store.entries().size() == source_entries,
+                  "fork copies conversation entries");
+            check(store.current_title().find("分支") !=
+                      std::string::npos,
+                  "fork title carries the branch marker");
+            const auto branch_summary = std::find_if(
+                store.sessions().begin(), store.sessions().end(),
+                [&](const jing::SessionSummary &summary) {
+                    return summary.id == store.current_id();
+                });
+            check(branch_summary != store.sessions().end() &&
+                      branch_summary->parent_id == source_id,
+                  "fork records the parent session");
+            check(store.model_setting() == "deepseek-v4-pro" &&
+                      store.reasoning_effort_setting() == "max" &&
+                      store.permission_mode_setting() == "full_access",
+                  "fork copies session settings");
+            check(store.switch_to(source_id) &&
+                      store.entries().size() == source_entries,
+                  "source session remains intact after fork");
         }
         std::filesystem::remove_all(window_root, error);
     }
