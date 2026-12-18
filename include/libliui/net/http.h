@@ -10,6 +10,8 @@
 extern "C" {
 #endif
 
+typedef bool (LIBLIUI_CALL *libliui_net_cancel_fn)(void *userdata);
+
 /*
  * Synchronous HTTP(S) request. String fields are caller-owned UTF-8 and need
  * not be terminated; method null/0 means GET; headers are newline-separated
@@ -27,6 +29,13 @@ typedef struct libliui_net_request {
     uint32_t body_length;
     uint32_t timeout_ms;
     bool follow_redirects;
+    /*
+     * Optional transfer cancellation callback, appended to the request.
+     * Return true to abort the transfer. Callers using an older struct_size
+     * leave these fields absent and remain accepted.
+     */
+    libliui_net_cancel_fn cancel;
+    void *cancel_userdata;
 } libliui_net_request;
 
 /*

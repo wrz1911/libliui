@@ -6,6 +6,7 @@
 #include <curl/curl.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -21,6 +22,22 @@
 namespace {
 
 constexpr std::uint32_t default_timeout_ms = 30000;
+constexpr std::size_t net_request_base_size =
+    offsetof(libliui_net_request, cancel);
+
+struct TransferCancel {
+    libliui_net_cancel_fn callback = nullptr;
+    void *userdata = nullptr;
+};
+
+int transfer_progress(void *userdata, curl_off_t, curl_off_t, curl_off_t,
+                      curl_off_t) {
+    auto *cancel = static_cast<TransferCancel *>(userdata);
+    if (cancel == nullptr || cancel->callback == nullptr) {
+        return 0;
+    }
+    return cancel->callback(cancel->userdata) ? 1 : 0;
+}
 
 struct CurlList {
     curl_slist *value = nullptr;
@@ -110,7 +127,8 @@ bool valid_text(const char *text, std::uint32_t length) noexcept {
 }
 
 bool valid_request(const libliui_net_request *request) noexcept {
-    return request != nullptr && request->struct_size >= sizeof(*request) &&
+    return request != nullptr &&
+           request->struct_size >= net_request_base_size &&
            valid_text(request->method, request->method_length) &&
            valid_text(request->url, request->url_length) &&
            valid_text(request->headers, request->headers_length) &&
@@ -216,6 +234,20 @@ perform_http(const libliui_net_request *request,
                          static_cast<long>(timeout));
         curl_easy_setopt(easy.value, CURLOPT_FOLLOWLOCATION,
                          request->follow_redirects ? 1L : 0L);
+        TransferCancel cancel{};
+        if (request->struct_size >= sizeof(*request) &&
+            request->cancel != nullptr) {
+            cancel.callback = request->cancel;
+            cancel.userdata = request->cancel_userdata;
+        }
+        if (cancel.callback != nullptr) {
+            curl_easy_setopt(easy.value, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(easy.value, CURLOPT_XFERINFOFUNCTION,
+                             transfer_progress);
+            curl_easy_setopt(easy.value, CURLOPT_XFERINFODATA, &cancel);
+        } else {
+            curl_easy_setopt(easy.value, CURLOPT_NOPROGRESS, 1L);
+        }
         if (request->follow_redirects) {
             curl_easy_setopt(easy.value, CURLOPT_MAXREDIRS, 5L);
         }

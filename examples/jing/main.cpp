@@ -2598,6 +2598,9 @@ public:
         }
         {
             std::lock_guard lock(approval_mutex_);
+            if (agent && agent->stop_requested()) {
+                return false;
+            }
             approval_waiting_ = true;
             approval_granted_ = false;
         }
@@ -2609,10 +2612,16 @@ public:
         }
         wake_ui();
         std::unique_lock lock(approval_mutex_);
+        if (agent && agent->stop_requested()) {
+            approval_waiting_ = false;
+            return false;
+        }
         approval_cv_.wait(lock, [&] {
-            return !approval_waiting_ || shutting_down_.load();
+            return !approval_waiting_ || shutting_down_.load() ||
+                   (agent && agent->stop_requested());
         });
-        return approval_granted_ && !shutting_down_.load();
+        return approval_granted_ && !shutting_down_.load() &&
+               !(agent && agent->stop_requested());
     }
 
     void resolve_approval(bool allow) {
@@ -2699,6 +2708,14 @@ public:
                 .description = "Submit a wish to the Jing window",
                 .arguments_json = kWishArgs,
                 .example_json = "{\"text\":\"Hello\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "wish.cancel",
+                .description = "Stop the current Jing turn",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -2814,10 +2831,7 @@ public:
                 return;
             }
             input_clear_state();
-            append_entry(Entry::Channel::conversation, Entry::Kind::user,
-                         "你", wish);
-            conversation_scroll_to_bottom_ = true;
-            status = "已排队，当前步骤后继续";
+            status = "已排队，当前回合下一步骤继续";
             request_frame();
             return;
         }
@@ -2838,6 +2852,7 @@ public:
         turn_process_log_.clear();
         turn_process_labels_.clear();
         busy_ = true;
+        turn_cancelled_ = false;
         status = "景正在思考…";
         append_entry(Entry::Channel::conversation, Entry::Kind::user,
                      "你", wish);
@@ -2869,6 +2884,17 @@ public:
                     .text = {}});
             }
         });
+    }
+
+    bool cancel_current_turn() {
+        if (!agent || !busy_) {
+            return false;
+        }
+        agent->request_abort();
+        resolve_approval(false);
+        status = "正在停止当前回合…";
+        request_frame();
+        return true;
     }
 
     void shutdown() {
@@ -4104,9 +4130,7 @@ public:
         }
         if (busy_ && agent &&
             contains(system_action_rect(), event.x, event.y)) {
-            agent->stop_all_shells();
-            status = "已请求停止运行中的 shell";
-            request_frame();
+            (void)cancel_current_turn();
             return;
         }
         if (contains(sidebar_session_viewport(), event.x, event.y) &&
@@ -5013,6 +5037,11 @@ private:
                 }
                 result["submitted"] = true;
                 result["text"] = text;
+            } else if (std::strcmp(name, "wish.cancel") == 0) {
+                if (!app->cancel_current_turn()) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["aborting"] = true;
             } else if (std::strcmp(name, "approval.allow") == 0 ||
                        std::strcmp(name, "approval.deny") == 0) {
                 if (!app->approval_command_) {
@@ -5755,6 +5784,15 @@ private:
         }
         for (QueuedEvent &queued : events) {
             if (queued.kind == QueuedEvent::Kind::approval) {
+                bool approval_waiting = false;
+                {
+                    std::lock_guard lock(approval_mutex_);
+                    approval_waiting = approval_waiting_;
+                }
+                if (!approval_waiting ||
+                    (agent && agent->stop_requested())) {
+                    continue;
+                }
                 approval_command_ = std::move(queued.command);
                 status = "等待你的确认";
                 set_input_focus(false);
@@ -5867,6 +5905,12 @@ private:
                     live_assistant_.clear();
                     conversation_scroll_to_bottom_ = true;
                     status = "待命";
+                    break;
+                case jing::AgentEventKind::queued_message:
+                    append_entry(Entry::Channel::conversation,
+                                 Entry::Kind::user, "你", event.text);
+                    conversation_scroll_to_bottom_ = true;
+                    request_frame();
                     break;
                 case jing::AgentEventKind::tool_call:
                 {
@@ -6070,7 +6114,20 @@ private:
                     conversation_scroll_to_bottom_ = true;
                     status = "出错";
                     break;
+                case jing::AgentEventKind::turn_cancelled:
+                    turn_cancelled_ = true;
+                    append_entry(Entry::Channel::system,
+                                 Entry::Kind::process, "控制 · 停止",
+                                 event.text.empty()
+                                     ? std::string("当前回合已停止")
+                                     : event.text);
+                    system_scroll_to_bottom_ = true;
+                    status = "正在停止当前回合…";
+                    break;
                 case jing::AgentEventKind::turn_finished:
+                {
+                    const bool cancelled = turn_cancelled_;
+                    turn_cancelled_ = false;
                     flush_turn_process();
                     busy_ = false;
                     status = "待命";
@@ -6094,7 +6151,29 @@ private:
                             system_scroll_to_bottom_ = true;
                         }
                     }
+                    if (cancelled && agent) {
+                        const std::vector<std::string> recovered =
+                            agent->take_pending_messages();
+                        if (!recovered.empty()) {
+                            std::string merged = input_;
+                            for (const std::string &message : recovered) {
+                                if (!merged.empty()) {
+                                    merged.push_back('\n');
+                                }
+                                merged += message;
+                            }
+                            set_input_text(std::move(merged));
+                            set_input_focus(true);
+                            status =
+                                "已停止当前回合；" +
+                                std::to_string(recovered.size()) +
+                                " 条排队消息已退回输入";
+                        } else {
+                            status = "当前回合已停止";
+                        }
+                    }
                     break;
+                }
             }
         }
         request_frame();
@@ -6147,6 +6226,7 @@ private:
     ScrollDragTarget scroll_drag_target_ = ScrollDragTarget::none;
     float scroll_drag_grab_ = 0.0f;
     bool busy_ = false;
+    bool turn_cancelled_ = false;
     float conversation_scroll_ = 0.0f;
     float system_scroll_ = 0.0f;
     float sidebar_scroll_ = 0.0f;
@@ -6240,6 +6320,10 @@ std::string rpc_event_name(jing::AgentEventKind kind) {
             return "tool_output";
         case jing::AgentEventKind::tool_result:
             return "tool_result";
+        case jing::AgentEventKind::queued_message:
+            return "queued_message";
+        case jing::AgentEventKind::turn_cancelled:
+            return "turn_cancelled";
         case jing::AgentEventKind::error:
             return "error";
         case jing::AgentEventKind::turn_finished:
@@ -6339,19 +6423,26 @@ int run_rpc_mode(jing::AgentSettings settings) {
                   {"title", "景"},
                   {"text", std::string(text)}});
         };
+    std::unique_ptr<jing::Agent> agent;
     auto model = [&](const nlohmann::json &request)
         -> std::expected<nlohmann::json, std::string> {
+        if (agent && agent->stop_requested()) {
+            return std::unexpected(std::string("已取消"));
+        }
         jing::AgentSettings current = settings;
         if (account) {
             current.account_token = account->token();
         }
-        return jing::perform_openai_stream(current, request,
-                                            delta_callback);
+        return jing::perform_openai_stream(
+            current, request, delta_callback, [&] {
+                return agent && agent->stop_requested();
+            });
     };
     auto approval = [&](std::string_view command) -> bool {
         {
             std::lock_guard lock(approval_mutex);
-            if (shutting_down.load()) {
+            if (shutting_down.load() ||
+                (agent && agent->stop_requested())) {
                 return false;
             }
             approval_command = std::string(command);
@@ -6362,11 +6453,18 @@ int run_rpc_mode(jing::AgentSettings settings) {
         emit({{"type", "approval_request"},
               {"command", approval_command}});
         std::unique_lock lock(approval_mutex);
+        if (shutting_down.load() ||
+            (agent && agent->stop_requested())) {
+            approval_pending = false;
+            return false;
+        }
         approval_cv.wait(lock, [&] {
-            return approval_decided || shutting_down.load();
+            return approval_decided || shutting_down.load() ||
+                   (agent && agent->stop_requested());
         });
         const bool allowed =
-            approval_granted && !shutting_down.load();
+            approval_granted && !shutting_down.load() &&
+            !(agent && agent->stop_requested());
         approval_pending = false;
         return allowed;
     };
@@ -6397,6 +6495,16 @@ int run_rpc_mode(jing::AgentSettings settings) {
                                            ? "shell · stderr"
                                            : "shell · stdout",
                                        value.text);
+                    break;
+                case jing::AgentEventKind::queued_message:
+                    (void)store.append(jing::Entry::Channel::conversation,
+                                       jing::Entry::Kind::user, "你",
+                                       value.text);
+                    break;
+                case jing::AgentEventKind::turn_cancelled:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::process,
+                                       "控制 · 停止", value.text);
                     break;
                 case jing::AgentEventKind::error:
                     (void)store.append(jing::Entry::Channel::conversation,
@@ -6438,7 +6546,7 @@ int run_rpc_mode(jing::AgentSettings settings) {
         settings.permission_mode =
             permission.value_or(base_permission);
     }
-    auto agent = std::make_unique<jing::Agent>(
+    agent = std::make_unique<jing::Agent>(
         settings, model, approval, event);
     (void)agent->set_history(store.agent_history());
     auto apply_session_settings = [&]() {
@@ -6533,12 +6641,6 @@ int run_rpc_mode(jing::AgentSettings settings) {
                              "无法追加消息");
                     continue;
                 }
-                {
-                    std::lock_guard lock(store_mutex);
-                    (void)store.append(jing::Entry::Channel::conversation,
-                                       jing::Entry::Kind::user, "你",
-                                       text);
-                }
                 response(id, true, {{"accepted", true},
                                     {"queued", true}});
                 continue;
@@ -6578,6 +6680,30 @@ int run_rpc_mode(jing::AgentSettings settings) {
                 }
                 running.store(false);
             });
+            continue;
+        }
+        if (type == "abort") {
+            if (!running.load()) {
+                response(id, false, nlohmann::json::object(),
+                         "当前没有运行中的回合");
+                continue;
+            }
+            agent->request_abort();
+            {
+                std::lock_guard lock(approval_mutex);
+                if (approval_pending) {
+                    approval_decided = true;
+                    approval_granted = false;
+                }
+            }
+            approval_cv.notify_all();
+            nlohmann::json queued = nlohmann::json::array();
+            for (const std::string &message :
+                 agent->take_pending_messages()) {
+                queued.push_back(message);
+            }
+            response(id, true,
+                     {{"aborting", true}, {"queued", queued}});
             continue;
         }
         if (type == "approval") {
@@ -7117,7 +7243,8 @@ int main(int argc, char **argv) {
         [settings, &app, account = app.account](
             const nlohmann::json &request)
             -> std::expected<nlohmann::json, std::string> {
-            if (app.shutting_down()) {
+            if (app.shutting_down() ||
+                (app.agent && app.agent->stop_requested())) {
                 return std::unexpected(std::string("已取消"));
             }
             jing::AgentSettings current = settings;
@@ -7139,6 +7266,11 @@ int main(int argc, char **argv) {
                     event.title = "景";
                     event.text = std::string(text);
                     app.enqueue_agent(event);
+                },
+                [&app] {
+                    return app.shutting_down() ||
+                           (app.agent &&
+                            app.agent->stop_requested());
                 });
         },
         [&app](std::string_view command) {

@@ -28,6 +28,7 @@ struct Request {
     std::string body;
     std::uint32_t timeout_ms = 30000;
     bool follow_redirects = false;
+    std::function<bool()> cancelled;
 };
 
 struct Response {
@@ -53,6 +54,23 @@ inline bool LIBLIUI_CALL stream_bridge(void *userdata,
             std::string_view(static_cast<const char *>(data), length));
     } catch (...) {
         return false;
+    }
+}
+
+struct CancelBridge {
+    const std::function<bool()> *cancelled = nullptr;
+};
+
+inline bool LIBLIUI_CALL cancel_bridge(void *userdata) {
+    auto *bridge = static_cast<CancelBridge *>(userdata);
+    if (bridge == nullptr || bridge->cancelled == nullptr ||
+        !*bridge->cancelled) {
+        return false;
+    }
+    try {
+        return (*bridge->cancelled)();
+    } catch (...) {
+        return true;
     }
 }
 } // namespace detail
@@ -84,6 +102,11 @@ perform(const Request &request) {
         static_cast<std::uint32_t>(request.body.size());
     public_request.timeout_ms = request.timeout_ms;
     public_request.follow_redirects = request.follow_redirects;
+    detail::CancelBridge cancel_bridge{&request.cancelled};
+    public_request.cancel = request.cancelled
+                                ? &detail::cancel_bridge
+                                : nullptr;
+    public_request.cancel_userdata = &cancel_bridge;
     libliui_net_response public_response{};
     public_response.struct_size = sizeof(public_response);
     const libliui_result result = libliui_net_http_perform(
@@ -137,6 +160,11 @@ perform_stream(const Request &request,
         static_cast<std::uint32_t>(request.body.size());
     public_request.timeout_ms = request.timeout_ms;
     public_request.follow_redirects = request.follow_redirects;
+    detail::CancelBridge cancel_bridge{&request.cancelled};
+    public_request.cancel = request.cancelled
+                                ? &detail::cancel_bridge
+                                : nullptr;
+    public_request.cancel_userdata = &cancel_bridge;
     detail::StreamBridge bridge{&on_chunk};
     libliui_net_stream_request public_stream{};
     public_stream.struct_size = sizeof(public_stream);

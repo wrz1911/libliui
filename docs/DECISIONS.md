@@ -474,6 +474,10 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | B-412 | 景新增 `jing.chat` / `jing.log` 的 `scroll_pane` 节点：标准 `scroll` action（0/1 行、4/5 翻页）与 numeric 偏移/范围；`input.inject` 滚轮走同一滚动目标；World 同步移到 `draw` 末尾 | 让 Agent 可观察并驱动滚动，避免缓存最大范围比消息内容晚一帧；`jing.agency` 用滚轮注入和语义滚动验收，B-411 |
 
+| B-413 | Agent 新增可重置的 `abort_requested_`、`request_abort()`、`turn_cancelled` 与 `queued_message` 事件；排队消息在被消费时进入历史/UI；UI 停止/World `wish.cancel` 与 RPC `abort` 走同一路径，未消费队列退回输入或 abort 响应 | 让停止当前轮与关闭 Agent 解耦，且排队消息不会写入半截会话后丢失；保留当前轮已产生的历史，不新增持久表；B-412、B-411、B-409 |
+
+| B-414 | `libliui_net_request` 追加可选 cancel 回调（旧 struct_size 仍接受）；C++ `Request.cancelled`、libcurl 进度回调与 Agent `perform_openai_stream` 取消参数贯通 | 让模型流式请求可被当前轮 abort 及时中断，而非等待超时；B-413 |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |

@@ -5,6 +5,8 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -28,7 +30,9 @@ void check(bool condition, const char *message) {
 
 class HttpServer {
 public:
-    HttpServer() {
+    explicit HttpServer(
+        std::chrono::milliseconds delay = std::chrono::milliseconds(0))
+    : delay_(delay) {
         fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
         check(fd_ >= 0, "server socket");
         if (fd_ < 0) {
@@ -90,6 +94,9 @@ private:
                     break;
                 }
             }
+            if (delay_.count() > 0) {
+                std::this_thread::sleep_for(delay_);
+            }
             static constexpr std::string_view response =
                 "HTTP/1.1 200 OK\r\n"
                 "Content-Type: text/plain\r\n"
@@ -115,6 +122,7 @@ private:
     std::uint16_t port_ = 0;
     std::atomic<bool> stop_{false};
     std::jthread thread_;
+    std::chrono::milliseconds delay_{0};
 };
 
 } // namespace
@@ -154,6 +162,19 @@ int main() {
               streamed == "hello",
           "C++ streaming GET invokes the chunk callback");
 
+    HttpServer slow(std::chrono::milliseconds(2500));
+    Request cancellable;
+    cancellable.url = slow.url("/slow");
+    cancellable.timeout_ms = 5000;
+    cancellable.cancelled = [] { return true; };
+    const auto started = std::chrono::steady_clock::now();
+    auto cancelled = perform(cancellable);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    check(!cancelled.has_value(),
+          "request cancellation aborts the transfer");
+    check(elapsed < std::chrono::milliseconds(2000),
+          "request cancellation returns promptly");
+
     libliui_net_request public_request{};
     public_request.struct_size = sizeof(public_request);
     public_request.method = "GET";
@@ -178,6 +199,23 @@ int main() {
               public_response.headers == nullptr &&
               public_response.status_code == 0,
           "C ABI response destroy");
+
+    libliui_net_request legacy{};
+    legacy.struct_size = static_cast<std::uint32_t>(
+        offsetof(libliui_net_request, cancel));
+    legacy.method = "GET";
+    legacy.method_length = 3;
+    legacy.url = url.data();
+    legacy.url_length = static_cast<std::uint32_t>(url.size());
+    legacy.timeout_ms = 5000;
+    libliui_net_response legacy_response{};
+    legacy_response.struct_size = sizeof(legacy_response);
+    check(libliui_net_http_perform(&legacy, &legacy_response) ==
+                  LIBLIUI_RESULT_OK &&
+              legacy_response.status_code == 200 &&
+              legacy_response.body_length == 5,
+          "C ABI accepts the older request struct size");
+    libliui_net_response_destroy(&legacy_response);
 
     check(libliui_net_result_message(LIBLIUI_RESULT_OK) != nullptr,
           "net result message");

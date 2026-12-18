@@ -4,7 +4,7 @@ headers:
   libliui/net/export.h
   libliui/net/http.h
 header libliui/net/http.h
-  struct libliui_net_request size=80 align=8
+  struct libliui_net_request size=96 align=8
     field struct_size : uint32_t @byte=0
     field method : const char * @byte=8
     field method_length : uint32_t @byte=16
@@ -16,6 +16,8 @@ header libliui/net/http.h
     field body_length : uint32_t @byte=64
     field timeout_ms : uint32_t @byte=68
     field follow_redirects : _Bool @byte=72
+    field cancel : libliui_net_cancel_fn @byte=80
+    field cancel_userdata : void * @byte=88
   struct libliui_net_response size=40 align=8
     field struct_size : uint32_t @byte=0
     field status_code : uint32_t @byte=4
@@ -28,6 +30,7 @@ header libliui/net/http.h
     field request : const libliui_net_request * @byte=8
     field on_chunk : libliui_net_chunk_fn @byte=16
     field userdata : void * @byte=24
+  typedef libliui_net_cancel_fn = _Bool (*)(void *)
   typedef libliui_net_chunk_fn = _Bool (*)(void *, const void *, uint32_t)
   typedef libliui_net_request = struct libliui_net_request
   typedef libliui_net_response = struct libliui_net_response

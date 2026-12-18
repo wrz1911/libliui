@@ -103,6 +103,8 @@ enum class AgentEventKind {
     tool_call,
     tool_output,
     tool_result,
+    queued_message,
+    turn_cancelled,
     error,
     turn_finished,
 };
@@ -160,7 +162,8 @@ perform_openai(const AgentSettings &settings,
 [[nodiscard]] std::expected<nlohmann::json, std::string>
 perform_openai_stream(const AgentSettings &settings,
                       const nlohmann::json &request,
-                      const ModelDeltaFn &on_delta);
+                      const ModelDeltaFn &on_delta,
+                      std::function<bool()> cancelled = {});
 
 /*
  * Synchronous minimal Agent loop. It is intended to run on a worker thread;
@@ -177,8 +180,15 @@ public:
 
     [[nodiscard]] bool run_turn(std::string_view wish);
 
+    void request_abort();
     void cancel() noexcept { cancelled_.store(true); }
     void stop_all_shells();
+    [[nodiscard]] bool abort_requested() const noexcept {
+        return abort_requested_.load();
+    }
+    [[nodiscard]] bool stop_requested() const noexcept {
+        return cancelled_.load() || abort_requested_.load();
+    }
     [[nodiscard]] bool cancelled() const noexcept {
         return cancelled_.load();
     }
@@ -216,6 +226,7 @@ public:
         queued_messages_.push_back(std::move(message));
         return true;
     }
+    std::vector<std::string> take_pending_messages();
     [[nodiscard]] const std::string &model() const noexcept {
         return settings_.model;
     }
@@ -264,6 +275,8 @@ private:
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();
+    bool append_pending_messages();
+    void emit_turn_cancelled() const;
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>
@@ -287,6 +300,7 @@ private:
     std::deque<std::string> queued_messages_;
     nlohmann::json history_ = nlohmann::json::array();
     std::atomic_bool cancelled_{false};
+    std::atomic_bool abort_requested_{false};
     std::mutex jobs_mutex_;
     std::map<std::string, std::shared_ptr<ShellJob>> jobs_;
     std::uint64_t next_job_id_ = 1;

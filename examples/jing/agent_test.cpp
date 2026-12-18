@@ -207,6 +207,77 @@ int main() {
     }
 
     {
+        jing::Agent *abort_agent = nullptr;
+        int abort_calls = 0;
+        std::vector<jing::AgentEvent> abort_events;
+        auto abort_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            (void)request;
+            ++abort_calls;
+            if (abort_calls == 1) {
+                check(abort_agent != nullptr, "abort test has agent");
+                check(abort_agent->enqueue_message("中断后恢复"),
+                      "abort test queues a message");
+                abort_agent->request_abort();
+                return assistant_text_response("不应到达");
+            }
+            return assistant_text_response("恢复后的回答");
+        };
+        jing::Agent abort_agent_impl(
+            settings, abort_model, approval,
+            [&](const jing::AgentEvent &event) {
+                abort_events.push_back(event);
+            });
+        abort_agent = &abort_agent_impl;
+        check(!abort_agent_impl.run_turn("会被中断的愿望"),
+              "aborted turn returns false");
+        check(!abort_agent_impl.abort_requested(),
+              "abort flag clears after turn");
+        bool saw_cancelled = false;
+        bool saw_wrong_assistant = false;
+        for (const jing::AgentEvent &event : abort_events) {
+            saw_cancelled =
+                saw_cancelled ||
+                event.kind == jing::AgentEventKind::turn_cancelled;
+            saw_wrong_assistant =
+                saw_wrong_assistant ||
+                (event.kind == jing::AgentEventKind::assistant_message &&
+                 event.text == "不应到达");
+        }
+        check(saw_cancelled, "aborted turn emits turn_cancelled");
+        check(!saw_wrong_assistant,
+              "aborted model response is not committed");
+        std::vector<std::string> recovered =
+            abort_agent_impl.take_pending_messages();
+        check(recovered.size() == 1 &&
+                  recovered.front() == "中断后恢复",
+              "aborted turn leaves queued messages recoverable");
+        for (const std::string &message : recovered) {
+            check(abort_agent_impl.enqueue_message(message),
+                  "recovered message can be re-enqueued");
+        }
+        abort_events.clear();
+        check(abort_agent_impl.run_turn("恢复后的愿望"),
+              "agent accepts a new turn after abort");
+        bool saw_queued = false;
+        bool saw_recovered = false;
+        for (const jing::AgentEvent &event : abort_events) {
+            saw_queued =
+                saw_queued ||
+                (event.kind == jing::AgentEventKind::queued_message &&
+                 event.text == "中断后恢复");
+            saw_recovered =
+                saw_recovered ||
+                (event.kind == jing::AgentEventKind::assistant_message &&
+                 event.text == "恢复后的回答");
+        }
+        check(saw_queued, "recovered message emits queued_message");
+        check(saw_recovered, "agent completes a turn after abort");
+        check(abort_calls == 2,
+              "recovery turn issues one model request");
+    }
+
+    {
         jing::AgentSettings bounded_settings = settings;
         bounded_settings.context_char_budget = 150;
         bounded_settings.compaction_enabled = false;

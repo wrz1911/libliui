@@ -121,6 +121,12 @@
     （type 0/1 行滚动、4/5 翻页）和 numeric 偏移/范围；`sync_world()` 在 `draw`
     末尾执行，使滚动最大值与消息高度同一帧可见；`jing.agency` 同时验证
     `input.inject` 滚轮与语义 scroll。
+  - Agent 取消分成 `cancelled_`（永久关闭）与 `abort_requested_`（当前轮）；
+    `request_abort()` 可恢复，`turn_cancelled` 通知 UI/RPC，`run_turn` 结束时
+    清当前轮标志。排队消息只在 `append_pending_messages()` 进入历史时发
+    `queued_message`；中断后 UI 通过 `take_pending_messages()` 退回输入框，
+    RPC `abort` 在响应中返回 `queued`。模型 HTTP 请求带 `Request.cancelled`
+    进度取消，`net.Request` 与 Agent 都检查同一 stop 状态。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮

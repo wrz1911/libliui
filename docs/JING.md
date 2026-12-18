@@ -266,7 +266,7 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 ./build-jing/libliui_jing --agency /run/user/1000/jing.sock
 ```
 
-`--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny`、
+`--agency` 会提供 `wish.submit`、`wish.cancel`、`approval.allow`、`approval.deny`、
 `session.new`、`session.list`、`session.open`、`session.fork`、`session.export`
 命令和 `jing.wish` 的
 `focus` / `set_text` / `set_text_selection` action；`jing.tab.chat` 与
@@ -276,6 +276,7 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 可为同一 World 注册 AT-SPI 投影。`jing.chat` 与 `jing.log` 是 `scroll_pane`
 节点，暴露 `scroll` action（`type` 0 上、1 下、4 翻页上、5 翻页下），
 `numeric` 给出当前滚动偏移与最大范围；滚轮注入与语义滚动都会更新它。
+`wish.cancel` 中断当前回合但不关闭 Agent；未消费的排队消息会退回输入框。
 
 通过 `libliui-unixd` 执行系统能力：
 
@@ -315,13 +316,15 @@ stdin/stdout JSONL：
 {"id":3,"type":"get_state"}
 {"id":4,"type":"session.new"} / session.open / session.fork / session.list
 {"id":5,"type":"session.export"}
-{"id":6,"type":"shutdown"}
+{"id":6,"type":"abort"}
+{"id":7,"type":"shutdown"}
 ```
 
 事件输出为 `{"type":"event","event":"assistant_message","title":"景",
 "text":"..."}`，审批请求是 `{"type":"approval_request","command":"..."}`；
 命令响应使用 `type=response`、`id`、`ok`、`data`/`error`。运行中输入新
 `prompt` 会排队；`get_state` 报告当前会话、模型、权限和 busy 状态；
+`abort` 中断当前回合并返回未消费的排队消息；取消后可以继续提交新 `prompt`。
 `session.export` 返回 JSONL/HTML 路径。RPC 模式当前使用本机 shell，不接入
 `--unix-socket` 的远端 ShellRunner，也不启动窗口或 Agency server。
 
@@ -392,8 +395,9 @@ stdin/stdout JSONL：
   工具调用与结果还会在最终回答前写入聊天记录的 `process` 条目（标题如
   “思考过程 · 查看进程”），实时面板消失后仍可在会话历史和重新打开后查看。
 - 运行中仍可继续在输入框提交指令；发送按钮变为“追加”，消息排队到当前模型
-  步骤或工具执行结束后，作为下一条用户消息进入同一轮 Agent 循环；该消息
-  同时写入聊天历史。
+  步骤或工具执行结束后，作为下一条用户消息进入同一轮 Agent 循环；排队消息
+  在被 Agent 消费时才写入聊天历史；若当前回合被中断，未消费的排队消息退回
+  输入框，不会留下重复的用户条目。
 - 上下文超过 `context_char_budget`、即将按旧策略裁掉较早消息时，Agent 会把
   较早历史交给模型生成摘要，以前的摘要、近期消息和摘要后的上下文继续进入
   下一次请求；原始会话事件仍保留在 SQLite 中，可用 `session_search` 回查。
@@ -595,6 +599,8 @@ versions/vN/      更新前的 manifest 和脚本
 `libliui_jing --mode rpc` 是会话级编程接口：没有 Wayland 窗口，stdin 读取
 JSONL 命令，stdout 写入 JSONL 事件、响应和审批请求；它复用 Agent 循环、SQLite
 会话、DeepSeek 凭据、压缩与工具审批，不另建一套模型运行时。RPC 模式中的
-`prompt` 会写入会话用户条目，`assistant_message`/工具结果/压缩会写回 SQLite，
-`turn_finished` 保存 Agent 历史；`session.fork`/`session.export` 与窗口模式共用
-同一套存储实现。当前 RPC 的 shell 使用本机能力，不转发到 `--unix-socket` 远端。
+运行中的 `prompt` 先进入 Agent 队列，被消费时通过 `queued_message` 写入会话
+用户条目；`assistant_message`/工具结果/压缩会写回 SQLite，`turn_finished`
+保存 Agent 历史。`abort` 中断当前回合并返回未消费的排队消息，`turn_cancelled`
+记录中止；`session.fork`/`session.export` 与窗口模式共用同一套存储实现。
+当前 RPC 的 shell 使用本机能力，不转发到 `--unix-socket` 远端。

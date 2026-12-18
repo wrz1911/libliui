@@ -1602,13 +1602,18 @@ private:
 std::expected<nlohmann::json, std::string>
 perform_openai_stream(const AgentSettings &settings,
                       const nlohmann::json &request,
-                      const ModelDeltaFn &on_delta) {
+                      const ModelDeltaFn &on_delta,
+                      std::function<bool()> cancelled) {
+    if (cancelled && cancelled()) {
+        return std::unexpected(std::string("已取消"));
+    }
     nlohmann::json stream_request = request;
     stream_request["stream"] = true;
     auto http = build_model_request(settings, stream_request);
     if (!http) {
         return std::unexpected(http.error());
     }
+    http->cancelled = std::move(cancelled);
     ChatCompletionStream stream;
     auto response = libliui::net::perform_stream(
         *http, [&](std::string_view chunk) {
@@ -1887,6 +1892,11 @@ void Agent::stop_all_shells() {
     }
 }
 
+void Agent::request_abort() {
+    abort_requested_.store(true);
+    stop_all_shells();
+}
+
 std::shared_ptr<Agent::ShellJob>
 Agent::find_job(std::string_view id) {
     std::lock_guard lock(jobs_mutex_);
@@ -2008,7 +2018,7 @@ std::string Agent::run_shell(std::string_view arguments) {
         approval_ && !approval_(command)) {
         return "用户拒绝执行此命令。";
     }
-    if (cancelled_.load()) {
+    if (stop_requested()) {
         return "操作已取消。";
     }
     auto job = std::make_shared<ShellJob>();
@@ -2071,7 +2081,7 @@ std::string Agent::run_shell(std::string_view arguments) {
                 }
                 {
                     std::lock_guard lock(job->mutex);
-                    if (job->stop_requested || cancelled_.load()) {
+                    if (job->stop_requested || stop_requested()) {
                         return false;
                     }
                     (stderr ? job->pending_stderr : job->pending_stdout)
@@ -2084,7 +2094,7 @@ std::string Agent::run_shell(std::string_view arguments) {
             };
         const auto continue_run = [this, job]() -> bool {
             std::lock_guard lock(job->mutex);
-            return !job->stop_requested && !cancelled_.load();
+            return !job->stop_requested && !stop_requested();
         };
         const auto started = [job](std::int32_t pid) {
             std::lock_guard lock(job->mutex);
@@ -2505,7 +2515,7 @@ std::string Agent::fs_open(std::string_view arguments) {
             }
         }
     }
-    if (cancelled_.load()) {
+    if (stop_requested()) {
         return "操作已取消。";
     }
     auto file = libliui::native::File::open(path, options);
@@ -3358,7 +3368,9 @@ bool Agent::compact_context() {
     if (settings_.summarize) {
         summary = settings_.summarize(request);
     } else {
-        auto response = perform_openai_stream(settings_, request, {});
+        auto response = perform_openai_stream(
+            settings_, request, {},
+            [this] { return stop_requested(); });
         if (!response) {
             return false;
         }
@@ -3880,6 +3892,7 @@ bool Agent::run_turn(std::string_view wish) {
     cleanup_files();
     cleanup_tool_runs();
     cleanup_watches();
+    abort_requested_.store(false);
     return result;
 }
 
@@ -3896,24 +3909,41 @@ std::vector<std::string> Agent::take_queued_messages() {
     return messages;
 }
 
+std::vector<std::string> Agent::take_pending_messages() {
+    return take_queued_messages();
+}
+
+bool Agent::append_pending_messages() {
+    std::vector<std::string> messages = take_queued_messages();
+    if (messages.empty()) {
+        return false;
+    }
+    for (std::string &message : messages) {
+        emit(AgentEventKind::queued_message, "你", message);
+        history_.push_back(
+            {{"role", "user"}, {"content", std::move(message)}});
+    }
+    return true;
+}
+
+void Agent::emit_turn_cancelled() const {
+    emit(AgentEventKind::turn_cancelled, "景", "当前回合已停止");
+    emit(AgentEventKind::turn_finished, "景", {});
+}
+
 bool Agent::run_turn_impl(std::string_view wish) {
-    if (cancelled_.load()) {
-        emit(AgentEventKind::error, "景", "操作已取消");
-        emit(AgentEventKind::turn_finished, "景", {});
+    if (stop_requested()) {
+        emit_turn_cancelled();
         return false;
     }
     history_.push_back({{"role", "user"},
                         {"content", std::string(wish)}});
     for (std::size_t step = 0; step < settings_.max_steps; ++step) {
-        if (cancelled_.load()) {
-            emit(AgentEventKind::error, "景", "操作已取消");
-            emit(AgentEventKind::turn_finished, "景", {});
+        if (stop_requested()) {
+            emit_turn_cancelled();
             return false;
         }
-        for (std::string &message : take_queued_messages()) {
-            history_.push_back(
-                {{"role", "user"}, {"content", std::move(message)}});
-        }
+        (void)append_pending_messages();
         if (tool_store_) {
             (void)tool_store_->reload();
         }
@@ -3955,6 +3985,10 @@ bool Agent::run_turn_impl(std::string_view wish) {
         }
         emit(AgentEventKind::model_started, "景", {});
         auto response = model_(request);
+        if (stop_requested()) {
+            emit_turn_cancelled();
+            return false;
+        }
         if (!response) {
             emit(AgentEventKind::error, "景",
                  response.error().empty() ? "模型请求失败"
@@ -3990,6 +4024,10 @@ bool Agent::run_turn_impl(std::string_view wish) {
         if (!message.contains("tool_calls") ||
             !message["tool_calls"].is_array() ||
             message["tool_calls"].empty()) {
+            if (stop_requested()) {
+                emit_turn_cancelled();
+                return false;
+            }
             const std::vector<std::string> running = running_job_ids();
             if (!running.empty()) {
                 std::string reminder =
@@ -4004,19 +4042,17 @@ bool Agent::run_turn_impl(std::string_view wish) {
                     {{"role", "user"}, {"content", reminder}});
                 continue;
             }
-            const std::vector<std::string> queued =
-                take_queued_messages();
-            if (!queued.empty()) {
-                for (const std::string &message : queued) {
-                    history_.push_back(
-                        {{"role", "user"}, {"content", message}});
-                }
+            if (append_pending_messages()) {
                 continue;
             }
             emit(AgentEventKind::turn_finished, "景", {});
             return true;
         }
         for (const auto &call : message["tool_calls"]) {
+            if (stop_requested()) {
+                emit_turn_cancelled();
+                return false;
+            }
             if (!call.is_object() || !call.contains("function") ||
                 !call["function"].is_object()) {
                 emit(AgentEventKind::error, "景",
@@ -4047,9 +4083,8 @@ bool Agent::run_turn_impl(std::string_view wish) {
             });
             emit(AgentEventKind::tool_result,
                  name.empty() ? "tool" : name, result);
-            if (cancelled_.load()) {
-                emit(AgentEventKind::error, "景", "操作已取消");
-                emit(AgentEventKind::turn_finished, "景", {});
+            if (stop_requested()) {
+                emit_turn_cancelled();
                 return false;
             }
         }

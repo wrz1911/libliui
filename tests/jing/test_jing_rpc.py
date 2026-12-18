@@ -20,11 +20,42 @@ class ModelHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
-        self.rfile.read(length)
+        raw = self.rfile.read(length)
+        try:
+            request = json.loads(raw.decode("utf-8"))
+        except Exception:
+            request = {}
+        last_user = ""
+        for item in reversed(request.get("messages", [])):
+            if item.get("role") == "user":
+                last_user = str(item.get("content", ""))
+                break
         with self.lock:
             type(self).requests.append({})
             count = len(type(self).requests)
-        if count == 1:
+        if "abort-test" in last_user:
+            message = {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "rpc-abort",
+                        "type": "function",
+                        "function": {
+                            "name": "shell",
+                            "arguments": json.dumps(
+                                {"command": "printf rpc-abort"}
+                            ),
+                        },
+                    }
+                ],
+            }
+        elif "slow-abort" in last_user:
+            time.sleep(4.0)
+            message = {"role": "assistant", "content": "slow done"}
+        elif "RPC after abort" in last_user:
+            message = {"role": "assistant", "content": "RPC recovered"}
+        elif count == 1:
             message = {
                 "role": "assistant",
                 "content": "",
@@ -137,6 +168,74 @@ def main() -> int:
         )
         if finished.get("title") != "景":
             raise RuntimeError(f"unexpected turn_finished: {finished!r}")
+
+        send({"id": 100, "type": "prompt", "text": "abort-test"})
+        abort_accepted = response_for(100)
+        if not abort_accepted.get("ok"):
+            raise RuntimeError(f"abort scenario prompt failed: {abort_accepted!r}")
+        abort_approval = wait_for(
+            lambda value: value.get("type") == "approval_request"
+            and "printf rpc-abort" in value.get("command", "")
+        )
+        if not abort_approval:
+            raise RuntimeError("abort scenario approval missing")
+        send({"id": 101, "type": "prompt", "text": "queued-rpc"})
+        queued = response_for(101)
+        if not queued.get("ok") or not queued["data"].get("queued"):
+            raise RuntimeError(f"queued prompt not accepted: {queued!r}")
+        send({"id": 102, "type": "abort"})
+        aborted = response_for(102)
+        if not aborted.get("ok") or not aborted["data"].get("aborting"):
+            raise RuntimeError(f"abort failed: {aborted!r}")
+        if aborted["data"].get("queued") != ["queued-rpc"]:
+            raise RuntimeError(f"abort did not return queued messages: {aborted!r}")
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_cancelled"
+        )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+        send({"id": 103, "type": "prompt", "text": "RPC after abort"})
+        after_abort = response_for(103)
+        if not after_abort.get("ok") or not after_abort["data"].get("accepted"):
+            raise RuntimeError(f"prompt after abort failed: {after_abort!r}")
+        recovered = wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "assistant_message"
+            and value.get("text") == "RPC recovered"
+        )
+        if not recovered:
+            raise RuntimeError("RPC did not recover after abort")
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+
+        send({"id": 104, "type": "prompt", "text": "slow-abort"})
+        slow_accepted = response_for(104)
+        if not slow_accepted.get("ok") or not slow_accepted["data"].get("accepted"):
+            raise RuntimeError(f"slow prompt failed: {slow_accepted!r}")
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "model_started"
+        )
+        started_abort = time.monotonic()
+        send({"id": 105, "type": "abort"})
+        slow_aborted = response_for(105)
+        if not slow_aborted.get("ok") or not slow_aborted["data"].get("aborting"):
+            raise RuntimeError(f"model abort failed: {slow_aborted!r}")
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_cancelled"
+        )
+        wait_for(
+            lambda value: value.get("type") == "event"
+            and value.get("event") == "turn_finished"
+        )
+        if time.monotonic() - started_abort > 3.0:
+            raise RuntimeError("model request was not aborted promptly")
 
         send({"id": 4, "type": "session.fork"})
         forked = response_for(4)

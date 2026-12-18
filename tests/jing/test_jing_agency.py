@@ -71,10 +71,37 @@ class ModelServer:
                     request = json.loads(raw.decode("utf-8"))
                 except Exception:
                     request = {}
+                last_user = ""
+                for item in reversed(request.get("messages", [])):
+                    if item.get("role") == "user":
+                        last_user = str(item.get("content", ""))
+                        break
                 with outer.lock:
                     outer.requests.append(request)
                     count = len(outer.requests)
-                if count == 1:
+                if "取消测试" in last_user:
+                    message = {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-jing-cancel",
+                                "type": "function",
+                                "function": {
+                                    "name": "shell",
+                                    "arguments": json.dumps(
+                                        {"command": "printf cancel-ok"}
+                                    ),
+                                },
+                            }
+                        ],
+                    }
+                elif "排队消息恢复" in last_user:
+                    message = {
+                        "role": "assistant",
+                        "content": "恢复完成",
+                    }
+                elif count == 1:
                     message = {
                         "role": "assistant",
                         "content": "",
@@ -622,6 +649,87 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 1
+            submit_cancel = agent.call(
+                "command",
+                {"name": "wish.submit", "args": {"text": "取消测试"}},
+            )
+            if not submit_cancel.get("result", {}).get("result", {}).get(
+                "submitted"
+            ):
+                print(f"wish.submit cancel scenario failed: {submit_cancel}",
+                      file=sys.stderr)
+                return 1
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.approval"
+                    and node.get("value") == "printf cancel-ok"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "cancel scenario approval",
+            )
+            queued = agent.call(
+                "command",
+                {
+                    "name": "wish.submit",
+                    "args": {"text": "排队消息恢复"},
+                },
+            )
+            if not queued.get("result", {}).get("result", {}).get(
+                "submitted"
+            ):
+                print(f"wish.submit queue scenario failed: {queued}",
+                      file=sys.stderr)
+                return 1
+            cancelled = agent.call("command", {"name": "wish.cancel"})
+            if not cancelled.get("result", {}).get("result", {}).get(
+                "aborting"
+            ):
+                print(f"wish.cancel failed: {cancelled}",
+                      file=sys.stderr)
+                return 1
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.wish"
+                    and node.get("value") == "排队消息恢复"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "queued message returned to input",
+            )
+            if any(
+                str(node.get("id", "")).startswith("jing.message.")
+                and node.get("value") == "排队消息恢复"
+                for node in agent.snapshot()
+            ):
+                print("queued message was committed before abort",
+                      file=sys.stderr)
+                return 1
+            resumed = agent.call(
+                "command",
+                {
+                    "name": "wish.submit",
+                    "args": {"text": "排队消息恢复"},
+                },
+            )
+            if not resumed.get("result", {}).get("result", {}).get(
+                "submitted"
+            ):
+                print(f"wish.submit after abort failed: {resumed}",
+                      file=sys.stderr)
+                return 1
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    str(node.get("id", "")).startswith("jing.message.")
+                    and node.get("value") == "恢复完成"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "turn after abort",
+            )
         finally:
             if agent is not None:
                 agent.close()

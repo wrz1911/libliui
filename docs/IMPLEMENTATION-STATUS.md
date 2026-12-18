@@ -381,6 +381,7 @@
   target、C ABI/C++26 封装、`image.abi_*` 基线和来源/许可证登记；
 - 可选 `libliui_net`：基于 libcurl 的 HTTP(S) 请求，支持同步响应和分块流式
   回调（`libliui_net_http_stream` / `perform_stream`）、状态码/响应头/响应体、
+  `libliui_net_request.cancel` 传输取消回调（C++ `Request.cancelled`）、
   独立共享/静态 target、C ABI/C++26 封装与 `net.abi_*` 基线；
 - 可选 `libliui_unix`：当前用户/主机/shell/cwd 环境探测、系统工具能力清单、
   原生 shell 执行、输出/退出码/超时结果、逐段输出与可取消流，独立共享 target、C ABI/C++26 封装与
@@ -472,7 +473,11 @@
   带不可信提示并持久化到工具结果和过程条目；
 - 景的上下文与排队：解析流式响应的 usage，在底部显示 prompt token 与
   `context_window_tokens` 的占用；运行中提交的消息通过 Agent 队列在下一步
-  注入同一轮历史；`jing.agent` 覆盖排队注入；
+  注入同一轮历史，进入历史时才写会话/UI；`jing.agent` 覆盖排队注入；
+- 景的轮次中断：Agent 区分永久关闭与可恢复的当前轮 abort；UI 停止按钮、
+  World `wish.cancel` 与 RPC `abort` 共享取消路径，模型流经 `Request.cancelled`
+  进度回调中止；发出 `turn_cancelled` 后仍可开始新回合，未消费的排队消息
+  退回输入或 RPC abort 响应；`jing.agent`、`jing.agency` 与 `jing.rpc` 覆盖；
 - 景的上下文压缩：超过 `context_char_budget` 时把较早消息生成摘要系统条目，
   保留近期消息并继续同一轮 Agent 循环；摘要失败回退到原有裁剪；原始 SQLite
   事件不删除，Agent 发出 `compaction` 事件并在系统栏记录；
@@ -486,7 +491,7 @@
   可见事件（还原 artifact）；侧栏“导出”按钮与 `session.export` 命令写入
   `$JING_STATE_DIR/exports/<id>.jsonl` 和 `.html`；
 - 景的 JSONL/RPC：`libliui_jing --mode rpc`（`--rpc`）无 Wayland 运行，标准
-  输入接收 prompt/approval/get_state/session.*/shutdown，标准输出发出
+  输入接收 prompt/approval/get_state/abort/session.*/shutdown，标准输出发出
   response、Agent event 与 approval_request；复用 Agent 循环、SessionStore、
   DeepSeek 凭据、压缩和审批，并持久化用户/助手/工具事件；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
