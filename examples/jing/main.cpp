@@ -2099,6 +2099,9 @@ public:
         if (auto created = TextEdit::create(true)) {
             input_edit_.emplace(std::move(*created));
         }
+        if (auto created = TextEdit::create(false)) {
+            search_edit_.emplace(std::move(*created));
+        }
     }
     App(const App &) = delete;
     App &operator=(const App &) = delete;
@@ -2178,136 +2181,41 @@ public:
         input_layout_.clear();
     }
 
+    std::string_view search_text() const {
+        return search_edit_ ? search_edit_->text() : std::string_view{};
+    }
+
     bool search_has_selection() const {
-        return search_cursor_ != search_anchor_;
+        return search_edit_ && search_edit_->has_selection();
     }
 
     std::pair<std::size_t, std::size_t> search_selection() const {
-        return std::minmax(search_anchor_, search_cursor_);
+        if (!search_edit_) {
+            return {0, 0};
+        }
+        return std::minmax(search_edit_->anchor(),
+                           search_edit_->cursor());
     }
 
     void search_set_cursor(std::size_t target, bool extend) {
-        target = std::min(target, search_query_.size());
-        search_cursor_ = target;
-        if (!extend) {
-            search_anchor_ = target;
-        }
-    }
-
-    void search_discard_key_fallback(std::string_view composition) {
-        if (search_key_text_history_.empty()) {
+        if (!search_edit_) {
             return;
         }
-        std::string normalized;
-        normalized.reserve(composition.size());
-        for (const unsigned char character : composition) {
-            if (character >= 'A' && character <= 'Z') {
-                normalized.push_back(
-                    static_cast<char>(character - 'A' + 'a'));
-            } else if ((character >= 'a' && character <= 'z') ||
-                       (character >= '0' && character <= '9')) {
-                normalized.push_back(static_cast<char>(character));
-            }
-        }
-        std::size_t history_position = search_key_text_history_.size();
-        std::size_t composition_position = normalized.size();
-        std::size_t start = history_position;
-        while (history_position > 0 && composition_position > 0) {
-            const unsigned char character =
-                static_cast<unsigned char>(
-                    search_key_text_history_[history_position - 1]);
-            char lower = static_cast<char>(character);
-            if (character >= 'A' && character <= 'Z') {
-                lower = static_cast<char>(character - 'A' + 'a');
-            }
-            if ((lower >= 'a' && lower <= 'z') ||
-                (lower >= '0' && lower <= '9')) {
-                if (lower != normalized[composition_position - 1]) {
-                    start = search_key_text_history_.size();
-                    break;
-                }
-                --history_position;
-                --composition_position;
-                start = history_position;
-            } else {
-                --history_position;
-            }
-        }
-        if (composition_position != 0) {
-            start = search_key_text_history_.size();
-        }
-        const std::size_t remove_length =
-            search_key_text_history_.size() - start;
-        if (composition_position == 0 && remove_length > 0 &&
-            search_cursor_ == search_query_.size() &&
-            search_query_.size() >= remove_length &&
-            search_query_.compare(
-                search_query_.size() - remove_length, remove_length,
-                search_key_text_history_, start, remove_length) == 0) {
-            search_query_.erase(search_query_.size() - remove_length);
-            search_cursor_ -= remove_length;
-            search_anchor_ = search_cursor_;
-        }
-        search_key_text_history_.clear();
+        target = std::min(target, search_edit_->text().size());
+        (void)search_edit_->set_selection(
+            extend ? search_edit_->anchor() : target, target);
     }
 
     void search_insert_text(std::string_view text) {
-        std::string normalized;
-        normalized.reserve(text.size());
-        for (const char character : text) {
-            normalized.push_back(
-                character == '\n' || character == '\r' ? ' ' : character);
-        }
-        if (normalized.empty()) {
+        if (!search_edit_ || text.empty()) {
             return;
         }
-        const auto [begin, end] = search_selection();
-        search_query_.erase(begin, end - begin);
-        search_query_.insert(begin, normalized);
-        search_cursor_ = begin + normalized.size();
-        search_anchor_ = search_cursor_;
-        search_preedit_.clear();
-        search_preedit_cursor_ = -1;
-        search_refresh();
-    }
-
-    void search_delete_backward() {
-        if (search_has_selection()) {
-            const auto [begin, end] = search_selection();
-            search_query_.erase(begin, end - begin);
-            search_cursor_ = begin;
-            search_anchor_ = begin;
-        } else if (search_cursor_ > 0) {
-            const std::size_t previous =
-                previous_codepoint(search_query_, search_cursor_);
-            search_query_.erase(previous,
-                                search_cursor_ - previous);
-            search_cursor_ = previous;
-            search_anchor_ = previous;
-        }
-        search_preedit_.clear();
-        search_preedit_cursor_ = -1;
-        search_refresh();
-    }
-
-    void search_delete_forward() {
-        if (search_has_selection()) {
-            const auto [begin, end] = search_selection();
-            search_query_.erase(begin, end - begin);
-            search_cursor_ = begin;
-            search_anchor_ = begin;
-        } else if (search_cursor_ < search_query_.size()) {
-            const std::size_t next =
-                next_codepoint(search_query_, search_cursor_);
-            search_query_.erase(search_cursor_, next - search_cursor_);
-        }
-        search_preedit_.clear();
-        search_preedit_cursor_ = -1;
+        (void)search_edit_->insert_text(text);
         search_refresh();
     }
 
     bool search_active() const {
-        return !trim_copy(search_query_).empty();
+        return !trim_copy(search_text()).empty();
     }
 
     std::string session_title_for(std::string_view id) const {
@@ -2329,7 +2237,7 @@ public:
             request_frame();
             return;
         }
-        const std::string query = trim_copy(search_query_);
+        const std::string query = trim_copy(search_text());
         if (query.empty()) {
             request_frame();
             return;
@@ -7338,8 +7246,11 @@ public:
         if (contains(sidebar_search_field_rect(), event.x,
                      event.y)) {
             if (!search_focused_) {
-                search_cursor_ = search_query_.size();
-                search_anchor_ = search_cursor_;
+                if (search_edit_) {
+                    const std::size_t end =
+                        search_edit_->text().size();
+                    (void)search_edit_->set_selection(end, end);
+                }
                 set_search_focus(true);
             }
             request_frame();
@@ -7543,14 +7454,18 @@ public:
             (event.keysym == XKB_KEY_f ||
              event.keysym == XKB_KEY_F)) {
             if (!search_focused_) {
-                search_anchor_ = 0;
-                search_cursor_ = search_query_.size();
+                if (search_edit_) {
+                    (void)search_edit_->select_all();
+                }
                 set_search_focus(true);
             }
             return;
         }
         if (search_focused_) {
-            if (!search_preedit_.empty()) {
+            if (!search_edit_) {
+                return;
+            }
+            if (!search_edit_->preedit().empty()) {
                 return;
             }
             if (event.keysym == XKB_KEY_Escape) {
@@ -7572,7 +7487,8 @@ public:
                 event.keysym == XKB_KEY_Right ||
                 event.keysym == XKB_KEY_Home ||
                 event.keysym == XKB_KEY_End) {
-                std::size_t target = search_cursor_;
+                const std::string_view query = search_text();
+                std::size_t target = search_edit_->cursor();
                 if (!shift && search_has_selection()) {
                     const auto [begin, end] = search_selection();
                     target = event.keysym == XKB_KEY_Left ||
@@ -7581,28 +7497,23 @@ public:
                                  : end;
                 } else if (event.keysym == XKB_KEY_Left) {
                     target = search_ctrl
-                                 ? previous_word(search_query_,
-                                                 search_cursor_)
-                                 : previous_codepoint(search_query_,
-                                                      search_cursor_);
+                                 ? previous_word(query, target)
+                                 : previous_codepoint(query, target);
                 } else if (event.keysym == XKB_KEY_Right) {
                     target = search_ctrl
-                                 ? next_word(search_query_,
-                                             search_cursor_)
-                                 : next_codepoint(search_query_,
-                                                  search_cursor_);
+                                 ? next_word(query, target)
+                                 : next_codepoint(query, target);
                 } else if (event.keysym == XKB_KEY_Home) {
                     target = 0;
                 } else {
-                    target = search_query_.size();
+                    target = query.size();
                 }
                 search_set_cursor(target, shift);
                 request_frame();
                 return;
             }
             if (search_ctrl && event.keysym == XKB_KEY_a) {
-                search_anchor_ = 0;
-                search_cursor_ = search_query_.size();
+                (void)search_edit_->select_all();
                 request_frame();
                 return;
             }
@@ -7610,16 +7521,12 @@ public:
                 (event.keysym == XKB_KEY_c ||
                  event.keysym == XKB_KEY_x)) {
                 if (search_has_selection()) {
-                    const auto [begin, end] = search_selection();
                     if (window != nullptr) {
                         (void)window->copy_text(
-                            std::string_view(search_query_)
-                                .substr(begin, end - begin));
+                            search_edit_->selection());
                     }
                     if (event.keysym == XKB_KEY_x) {
-                        search_query_.erase(begin, end - begin);
-                        search_cursor_ = begin;
-                        search_anchor_ = begin;
+                        (void)search_edit_->erase_selection();
                         search_refresh();
                     }
                 }
@@ -7633,34 +7540,14 @@ public:
                 return;
             }
             if (event.keysym == XKB_KEY_BackSpace) {
-                if (search_ctrl) {
-                    if (search_has_selection()) {
-                        search_delete_backward();
-                    } else {
-                        const std::size_t target =
-                            previous_word(search_query_, search_cursor_);
-                        search_query_.erase(
-                            target, search_cursor_ - target);
-                        search_cursor_ = target;
-                        search_anchor_ = target;
-                        search_refresh();
-                    }
-                } else {
-                    search_delete_backward();
-                }
+                (void)search_edit_->delete_backward(search_ctrl);
+                search_refresh();
                 request_frame();
                 return;
             }
             if (event.keysym == XKB_KEY_Delete) {
-                if (search_ctrl && !search_has_selection()) {
-                    const std::size_t target =
-                        next_word(search_query_, search_cursor_);
-                    search_query_.erase(search_cursor_,
-                                        target - search_cursor_);
-                    search_refresh();
-                } else {
-                    search_delete_forward();
-                }
+                (void)search_edit_->delete_forward(search_ctrl);
+                search_refresh();
                 request_frame();
                 return;
             }
@@ -7668,9 +7555,8 @@ public:
             const bool super = (event.mods & key_mod_super) != 0;
             if (!search_ctrl && !alt && !super &&
                 !event.text.empty()) {
-                search_key_text_history_.append(
-                    event.text.data(), event.text.size());
-                search_insert_text(event.text);
+                (void)search_edit_->insert_key_text(event.text);
+                search_refresh();
                 request_frame();
                 return;
             }
@@ -7843,34 +7729,9 @@ public:
                 permission_menu_open_) {
                 return;
             }
-            const std::string previous_preedit = search_preedit_;
-            if (event.delete_before != 0 || event.delete_after != 0) {
-                if (search_has_selection()) {
-                    const auto [begin, end] = search_selection();
-                    search_query_.erase(begin, end - begin);
-                    search_cursor_ = begin;
-                    search_anchor_ = begin;
-                } else {
-                    for (std::uint32_t index = 0;
-                         index < event.delete_before; ++index) {
-                        search_delete_backward();
-                    }
-                    for (std::uint32_t index = 0;
-                         index < event.delete_after; ++index) {
-                        search_delete_forward();
-                    }
-                }
+            if (search_edit_) {
+                (void)search_edit_->apply_text_input(event);
             }
-            if (!event.commit.empty()) {
-                search_discard_key_fallback(
-                    previous_preedit.empty() ? event.commit
-                                             : previous_preedit);
-                search_insert_text(event.commit);
-            } else if (!event.preedit.empty()) {
-                search_discard_key_fallback(event.preedit);
-            }
-            search_preedit_.assign(event.preedit);
-            search_preedit_cursor_ = event.preedit_cursor;
             search_refresh();
             request_frame();
             return;
@@ -7989,11 +7850,17 @@ public:
                 canvas, sidebar_fork_rect(), fork_button);
         }
         {
-            std::string shown = search_query_;
-            if (!search_preedit_.empty()) {
+            const std::string_view query = search_text();
+            std::string shown(query);
+            const std::string_view preedit =
+                search_edit_ ? search_edit_->preedit()
+                             : std::string_view{};
+            const std::size_t cursor =
+                search_edit_ ? search_edit_->cursor() : 0;
+            if (!preedit.empty()) {
                 const std::size_t at =
-                    std::min(search_cursor_, shown.size());
-                shown.insert(at, search_preedit_);
+                    std::min(cursor, shown.size());
+                shown.insert(at, preedit);
             }
             libliui::ui::TextFieldDesc search_desc;
             search_desc.value = shown;
@@ -8014,8 +7881,7 @@ public:
                     pad = *metric;
                 }
                 const std::size_t caret_bytes = std::min(
-                    search_cursor_ + search_preedit_.size(),
-                    shown.size());
+                    cursor + preedit.size(), shown.size());
                 const auto width = canvas.measure_text(
                     shown.substr(0, caret_bytes), TextRole::label,
                     ThemeColor::text);
@@ -8917,13 +8783,14 @@ private:
                     !args["text"].is_string()) {
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
-                app->search_query_ =
-                    args["text"].get<std::string>();
-                app->search_cursor_ = app->search_query_.size();
-                app->search_anchor_ = app->search_cursor_;
-                app->search_preedit_.clear();
-                app->search_preedit_cursor_ = -1;
-                app->search_key_text_history_.clear();
+                if (app->search_edit_) {
+                    (void)app->search_edit_->clear_preedit();
+                    (void)app->search_edit_->set_text(
+                        args["text"].get<std::string>());
+                    const std::size_t end =
+                        app->search_edit_->text().size();
+                    (void)app->search_edit_->set_selection(end, end);
+                }
                 app->search_refresh();
                 app->request_frame();
                 app->sync_world();
@@ -8934,8 +8801,11 @@ private:
         }
         if (std::strcmp(node, "jing.search") == 0 &&
             std::strcmp(action, "focus") == 0) {
-            app->search_cursor_ = app->search_query_.size();
-            app->search_anchor_ = app->search_cursor_;
+            if (app->search_edit_) {
+                const std::size_t end =
+                    app->search_edit_->text().size();
+                (void)app->search_edit_->set_selection(end, end);
+            }
             app->set_search_focus(true);
             app->sync_world();
             return LIBLIUI_RESULT_OK;
@@ -9411,8 +9281,10 @@ private:
                 ? std::string("FTS 搜索结果 ") +
                       std::to_string(search_hits_.size()) + " 条"
                 : std::string("搜索当前或全部会话");
+        const std::string search_value(search_text());
         search_node.description = search_description.c_str();
-        search_node.value = search_query_.c_str();
+        search_node.value =
+            search_value.empty() ? "" : search_value.c_str();
         const Rect search_field = sidebar_search_field_rect();
         search_node.bounds[0] = search_field.x;
         search_node.bounds[1] = search_field.y;
@@ -9425,8 +9297,8 @@ private:
             (search_focused_ ? LIBLIUI_AGENCY_NODE_FOCUSED : 0u);
         search_node.actions = search_actions;
         search_node.action_count = 2;
-        search_node.caret = search_cursor_;
-        search_node.anchor = search_anchor_;
+        search_node.caret = search_edit_ ? search_edit_->cursor() : 0;
+        search_node.anchor = search_edit_ ? search_edit_->anchor() : 0;
         set_node(search_node);
 
         static const char *approval_actions[] = {"allow", "deny"};
@@ -10020,9 +9892,13 @@ private:
             state.h = std::max(
                 1, static_cast<std::int32_t>(
                        std::lround(caret.height)));
-            state.surrounding = search_query_;
-            state.cursor = static_cast<std::int32_t>(search_cursor_);
-            state.anchor = static_cast<std::int32_t>(search_anchor_);
+            state.surrounding = std::string(search_text());
+            if (search_edit_) {
+                state.cursor = static_cast<std::int32_t>(
+                    search_edit_->cursor());
+                state.anchor = static_cast<std::int32_t>(
+                    search_edit_->anchor());
+            }
         } else if (input_focused_) {
             state.enabled = true;
             Rect caret = input_caret_rect_;
@@ -10053,9 +9929,9 @@ private:
     void set_input_focus(bool focused) {
         if (focused && search_focused_) {
             search_focused_ = false;
-            search_preedit_.clear();
-            search_preedit_cursor_ = -1;
-            search_key_text_history_.clear();
+            if (search_edit_) {
+                (void)search_edit_->clear_preedit();
+            }
         }
         input_focused_ = focused;
         if (!focused) {
@@ -10079,23 +9955,20 @@ private:
             }
             input_dragging_ = false;
             search_focused_ = true;
-            search_cursor_ =
-                std::min(search_cursor_, search_query_.size());
-            search_anchor_ =
-                std::min(search_anchor_, search_query_.size());
             sync_text_input_state();
             request_frame();
             return;
         }
         search_focused_ = false;
-        search_preedit_.clear();
-        search_preedit_cursor_ = -1;
-        search_key_text_history_.clear();
+        if (search_edit_) {
+            (void)search_edit_->clear_preedit();
+        }
         sync_text_input_state();
         request_frame();
     }
 
     std::optional<TextEdit> input_edit_;
+    std::optional<TextEdit> search_edit_;
     bool input_dragging_ = false;
     std::uint32_t input_modifiers_ = 0;
     std::size_t input_scroll_line_ = 0;
@@ -10105,12 +9978,6 @@ private:
     Rect input_caret_rect_{};
     Rect search_caret_rect_{};
     bool input_focused_ = false;
-    std::string search_query_;
-    std::string search_preedit_;
-    std::string search_key_text_history_;
-    std::size_t search_cursor_ = 0;
-    std::size_t search_anchor_ = 0;
-    int search_preedit_cursor_ = -1;
     std::vector<jing::SessionSearchHit> search_hits_;
     bool search_focused_ = false;
     bool search_current_only_ = false;

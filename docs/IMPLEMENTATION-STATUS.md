@@ -269,7 +269,7 @@
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；
-  景的输入框已迁移，布局/滚动/键位仍在应用层；
+  景的输入框与搜索框已迁移（搜索框为单行），布局/滚动/键位仍在应用层；
 - 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
   `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26
@@ -565,6 +565,8 @@
   文本/选区/撤销/IME 状态由公共 `ui::TextEdit` 维护；
 - 输入回退：英文/关闭输入法时直接使用按键文本；中文预编辑/提交到达时
   移除对应的按键回退文本，兼容两种文本输入来源；
+- 搜索框与输入框共用公共 `ui::TextEdit` 的文本/选区/IME 状态；搜索框仍由
+  景绘制单行显示和搜索光标，查询变化后刷新 FTS 结果；
 - 输入法候选窗光标跟随：输入框按折行、纵向滚动和 preedit 光标计算
   `set_text_input` 光标矩形，并同步周围文本/光标/锚点；搜索框按自身光标
   位置发送；
