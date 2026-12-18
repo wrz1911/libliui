@@ -365,6 +365,7 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       current_id_(std::move(other.current_id_)),
       current_title_(std::move(other.current_title_)),
       current_parent_id_(std::move(other.current_parent_id_)),
+      current_archived_(other.current_archived_),
       created_at_(other.created_at_),
       updated_at_(other.updated_at_),
       next_entry_id_(other.next_entry_id_),
@@ -387,6 +388,7 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
       current_id_ = std::move(other.current_id_);
       current_title_ = std::move(other.current_title_);
       current_parent_id_ = std::move(other.current_parent_id_);
+      current_archived_ = other.current_archived_;
         created_at_ = other.created_at_;
         updated_at_ = other.updated_at_;
         next_entry_id_ = other.next_entry_id_;
@@ -414,7 +416,8 @@ bool SessionStore::ensure_schema() {
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
             entry_count INTEGER NOT NULL DEFAULT 0,
-            parent_id TEXT
+            parent_id TEXT,
+            archived INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS events(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -491,6 +494,25 @@ bool SessionStore::ensure_schema() {
             return false;
         }
     }
+    Statement archived_columns(db_, "PRAGMA table_info(sessions)");
+    if (!archived_columns) {
+        return false;
+    }
+    bool has_archived = false;
+    while (archived_columns.step_row()) {
+        if (column_text(archived_columns.get(), 1) == "archived") {
+            has_archived = true;
+            break;
+        }
+    }
+    if (!has_archived) {
+        if (!exec_sql(db_,
+                      "ALTER TABLE sessions ADD COLUMN archived "
+                      "INTEGER NOT NULL DEFAULT 0;",
+                      &error)) {
+            return false;
+        }
+    }
     Statement settings_columns(db_, "PRAGMA table_info(session_settings)");
     if (!settings_columns) {
         return false;
@@ -516,7 +538,8 @@ bool SessionStore::reload_sessions() {
     summaries_.clear();
     Statement statement(
         db_,
-        "SELECT id, title, created_at, updated_at, entry_count, parent_id "
+        "SELECT id, title, created_at, updated_at, entry_count, parent_id, "
+        "archived "
         "FROM sessions ORDER BY updated_at DESC, id DESC");
     if (!statement) {
         return false;
@@ -530,6 +553,8 @@ bool SessionStore::reload_sessions() {
         summary.entry_count = static_cast<std::size_t>(
             sqlite3_column_int64(statement.get(), 4));
         summary.parent_id = column_text(statement.get(), 5);
+        summary.archived =
+            sqlite3_column_int(statement.get(), 6) != 0;
         if (!summary.id.empty()) {
             summaries_.push_back(std::move(summary));
         }
@@ -554,12 +579,14 @@ void SessionStore::update_current_summary() {
         summary.updated_at = updated_at_;
         summary.entry_count = current_entry_count_;
         summary.parent_id = current_parent_id_;
+        summary.archived = current_archived_;
         summaries_.push_back(std::move(summary));
     } else {
         found->title = current_title_;
         found->updated_at = updated_at_;
         found->entry_count = current_entry_count_;
         found->parent_id = current_parent_id_;
+        found->archived = current_archived_;
     }
     std::sort(summaries_.begin(), summaries_.end(),
               [](const SessionSummary &left,
@@ -572,6 +599,7 @@ bool SessionStore::create_new() {
     current_id_ = new_session_id();
     current_title_ = "新对话";
     current_parent_id_.clear();
+    current_archived_ = false;
     created_at_ = now_ms();
     updated_at_ = created_at_;
     entries_.clear();
@@ -674,12 +702,37 @@ bool SessionStore::fork_current() {
     return true;
 }
 
+bool SessionStore::set_archived(std::string_view id, bool archived) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement update(db_, "UPDATE sessions SET archived = ? WHERE id = ?");
+    if (!update) {
+        return false;
+    }
+    update.bind_int64(1, archived ? 1 : 0);
+    update.bind_text(2, id);
+    if (!update.step_done()) {
+        return false;
+    }
+    if (id == current_id_) {
+        current_archived_ = archived;
+        update_current_summary();
+    }
+    for (SessionSummary &summary : summaries_) {
+        if (summary.id == id) {
+            summary.archived = archived;
+        }
+    }
+    return true;
+}
+
 bool SessionStore::load_current(std::string_view id,
                                 std::size_t entry_window) {
     Statement session(db_,
-                      "SELECT title, created_at, updated_at, parent_id "
-                      "FROM sessions "
-                      "WHERE id = ?");
+        "SELECT title, created_at, updated_at, parent_id, archived "
+        "FROM sessions "
+        "WHERE id = ?");
     if (!session) {
         return false;
     }
@@ -693,6 +746,8 @@ bool SessionStore::load_current(std::string_view id,
     const std::int64_t updated =
         sqlite3_column_int64(session.get(), 2);
     const std::string parent_id = column_text(session.get(), 3);
+    const bool archived =
+        sqlite3_column_int(session.get(), 4) != 0;
     std::size_t total_entries = 0;
     {
         Statement count(
@@ -772,6 +827,7 @@ bool SessionStore::load_current(std::string_view id,
     current_id_ = std::string(id);
     current_title_ = title;
     current_parent_id_ = parent_id;
+    current_archived_ = archived;
     created_at_ = created;
     updated_at_ = updated;
     entries_ = std::move(entries);

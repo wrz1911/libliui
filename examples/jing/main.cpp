@@ -289,12 +289,42 @@ Rect sidebar_session_viewport() {
                 sidebar.width - 20.0f, sidebar.height - 232.0f};
 }
 
-Rect sidebar_session_row_rect(std::size_t index, float scroll) {
-    const Rect viewport = sidebar_session_viewport();
-    return Rect{viewport.x, viewport.y +
-                                  static_cast<float>(index) * 62.0f -
-                                  scroll,
-                viewport.width, 56.0f};
+struct SidebarSessionItem {
+    bool header = false;
+    std::string label;
+    std::size_t session_index = 0;
+    float height = 0.0f;
+};
+
+std::vector<SidebarSessionItem> sidebar_session_items(
+    const std::vector<jing::SessionSummary> &sessions) {
+    std::vector<SidebarSessionItem> items;
+    const auto add_group = [&](bool archived, std::string_view label) {
+        std::size_t count = 0;
+        for (const jing::SessionSummary &summary : sessions) {
+            if (summary.archived == archived) {
+                ++count;
+            }
+        }
+        SidebarSessionItem header;
+        header.header = true;
+        header.label = std::string(label) + " · " +
+                       std::to_string(count);
+        header.height = 30.0f;
+        items.push_back(std::move(header));
+        for (std::size_t index = 0; index < sessions.size(); ++index) {
+            if (sessions[index].archived != archived) {
+                continue;
+            }
+            SidebarSessionItem row;
+            row.session_index = index;
+            row.height = 62.0f;
+            items.push_back(std::move(row));
+        }
+    };
+    add_group(false, "当前会话");
+    add_group(true, "已归档");
+    return items;
 }
 
 Rect system_rect() {
@@ -1609,6 +1639,68 @@ public:
         return true;
     }
 
+    bool archive_conversation(std::string_view id, bool archived) {
+        if (busy_ || !session_store || !agent) {
+            status = busy_ ? "当前任务运行中，完成后再归档"
+                           : "会话存储不可用";
+            request_frame();
+            return false;
+        }
+        if (id.empty()) {
+            return false;
+        }
+        if (worker_.joinable()) {
+            worker_.join();
+        }
+        persist_agent_history();
+        const std::string current = session_store->current_id();
+        if (!session_store->set_archived(id, archived)) {
+            status = "会话归档操作失败";
+            request_frame();
+            return false;
+        }
+        if (archived && id == current) {
+            std::string next;
+            for (const jing::SessionSummary &summary :
+                 session_store->sessions()) {
+                if (!summary.archived && summary.id != id) {
+                    next = summary.id;
+                    break;
+                }
+            }
+            if (!next.empty()) {
+                if (!session_store->switch_to(next)) {
+                    status = "已归档，但无法切换会话";
+                    request_frame();
+                    return false;
+                }
+            } else if (!session_store->create_new()) {
+                status = "已归档，但无法创建新会话";
+                request_frame();
+                return false;
+            }
+            (void)agent->set_history(session_store->agent_history());
+            apply_session_settings();
+            clear_published_messages();
+            input_clear_state();
+            approval_command_.reset();
+            model_menu_open_ = false;
+            permission_menu_open_ = false;
+            conversation_scroll_ = 0.0f;
+            system_scroll_ = 0.0f;
+            sidebar_scroll_ = 0.0f;
+            context_usage_valid_ = false;
+            context_tokens_ = 0;
+            context_window_tokens_ = 0;
+            status = "已归档并切换会话";
+            set_input_focus(true);
+        } else {
+            status = archived ? "已归档会话" : "已取消归档";
+        }
+        request_frame();
+        return true;
+    }
+
     bool open_conversation(std::string_view id) {
         if (busy_ || !session_store || !agent) {
             status = busy_ ? "当前任务运行中，完成后再切换会话" : "会话存储不可用";
@@ -2420,6 +2512,64 @@ public:
                                        close);
     }
 
+    Rect session_context_menu_rect() const {
+        constexpr float width = 120.0f;
+        constexpr float height = 36.0f;
+        const float x = std::clamp(
+            session_context_menu_x_, 0.0f,
+            std::max(0.0f, window_width - width));
+        const float y = std::clamp(
+            session_context_menu_y_, 0.0f,
+            std::max(0.0f, window_height - height));
+        return Rect{x, y, width, height};
+    }
+
+    Rect session_context_menu_item_rect() const {
+        const Rect menu = session_context_menu_rect();
+        return Rect{menu.x + 6.0f, menu.y + 4.0f,
+                    menu.width - 12.0f, menu.height - 8.0f};
+    }
+
+    void draw_session_context_menu(libliui::ui::Canvas &canvas) {
+        if (!session_context_menu_open_) {
+            return;
+        }
+        const Rect menu = session_context_menu_rect();
+        (void)canvas.fill(menu, 10.0f, ThemeColor::elevated);
+        (void)canvas.stroke(menu, 10.0f, 1.0f, ThemeColor::line);
+        const std::string label =
+            session_context_menu_archived_ ? "取消归档" : "归档";
+        (void)canvas.draw_text(menu.x + 12.0f, menu.y + 23.0f, label,
+                               TextRole::body, ThemeColor::text);
+    }
+
+    bool sidebar_session_at(float x, float y, std::string &id,
+                            bool &archived) const {
+        if (!session_store ||
+            !contains(sidebar_session_viewport(), x, y)) {
+            return false;
+        }
+        const auto items =
+            sidebar_session_items(session_store->sessions());
+        float row_y = sidebar_session_viewport().y - sidebar_scroll_;
+        for (const SidebarSessionItem &item : items) {
+            if (y >= row_y && y < row_y + item.height) {
+                if (item.header) {
+                    return false;
+                }
+                const auto &sessions = session_store->sessions();
+                if (item.session_index >= sessions.size()) {
+                    return false;
+                }
+                id = sessions[item.session_index].id;
+                archived = sessions[item.session_index].archived;
+                return true;
+            }
+            row_y += item.height;
+        }
+        return false;
+    }
+
     void handle_pointer(const PointerEvent &event) {
         if (approval_command_) {
             if (event.type == PointerEventType::press &&
@@ -2525,6 +2675,45 @@ public:
             }
             return;
         }
+        if (session_context_menu_open_) {
+            if (event.type == PointerEventType::press) {
+                if (event.button == PointerButton::left &&
+                    contains(session_context_menu_item_rect(),
+                             event.x, event.y)) {
+                    const std::string id = session_context_menu_id_;
+                    const bool archived = session_context_menu_archived_;
+                    session_context_menu_open_ = false;
+                    (void)archive_conversation(id, !archived);
+                    return;
+                }
+                session_context_menu_open_ = false;
+                request_frame();
+                return;
+            }
+            if (event.type == PointerEventType::scroll) {
+                session_context_menu_open_ = false;
+                request_frame();
+                return;
+            }
+        }
+        if (event.type == PointerEventType::press &&
+            event.button == PointerButton::right) {
+            std::string id;
+            bool archived = false;
+            if (sidebar_session_at(event.x, event.y, id, archived)) {
+                session_context_menu_open_ = true;
+                session_context_menu_id_ = id;
+                session_context_menu_archived_ = archived;
+                session_context_menu_x_ = event.x;
+                session_context_menu_y_ = event.y;
+                model_menu_open_ = false;
+                permission_menu_open_ = false;
+            } else {
+                session_context_menu_open_ = false;
+            }
+            request_frame();
+            return;
+        }
         if (scroll_drag_target_ != ScrollDragTarget::none) {
             if (event.type == PointerEventType::move) {
                 update_scroll_drag(event.y);
@@ -2598,19 +2787,10 @@ public:
         }
         if (contains(sidebar_session_viewport(), event.x, event.y) &&
             session_store) {
-            const Rect viewport = sidebar_session_viewport();
-            const float local =
-                event.y - viewport.y + sidebar_scroll_;
-            if (local >= 0.0f) {
-                const std::size_t index =
-                    static_cast<std::size_t>(local / 62.0f);
-                const auto &sessions = session_store->sessions();
-                if (index < sessions.size() &&
-                    contains(sidebar_session_row_rect(
-                                 index, sidebar_scroll_),
-                             event.x, event.y)) {
-                    (void)open_conversation(sessions[index].id);
-                }
+            std::string id;
+            bool archived = false;
+            if (sidebar_session_at(event.x, event.y, id, archived)) {
+                (void)open_conversation(id);
             }
             return;
         }
@@ -2932,20 +3112,41 @@ public:
         const auto &sessions = session_store ? session_store->sessions()
                                              : empty_sessions;
         const Rect session_view = sidebar_session_viewport();
-        const float session_content =
-            static_cast<float>(sessions.size()) * 62.0f;
+        const auto session_items = sidebar_session_items(sessions);
+        float session_content = 0.0f;
+        for (const SidebarSessionItem &item : session_items) {
+            session_content += item.height;
+        }
         const float max_sidebar_scroll =
             std::max(0.0f, session_content - session_view.height + 8.0f);
         sidebar_scroll_ =
             std::clamp(sidebar_scroll_, 0.0f, max_sidebar_scroll);
         (void)canvas.base().push_clip(session_view);
-        for (std::size_t index = 0; index < sessions.size(); ++index) {
-            const Rect row =
-                sidebar_session_row_rect(index, sidebar_scroll_);
-            if (row.y + row.height < session_view.y ||
-                row.y > session_view.y + session_view.height) {
+        float item_y = session_view.y - sidebar_scroll_;
+        for (const SidebarSessionItem &item : session_items) {
+            const float item_height = item.height;
+            if (item_y + item_height < session_view.y ||
+                item_y > session_view.y + session_view.height) {
+                item_y += item_height;
                 continue;
             }
+            if (item.header) {
+                libliui::ui::LabelDesc header;
+                header.text = item.label;
+                header.role = TextRole::caption;
+                header.color = ThemeColor::text_dim;
+                (void)libliui::ui::draw_label(
+                    canvas,
+                    {session_view.x + 10.0f, item_y + 4.0f,
+                     session_view.width - 20.0f, 22.0f},
+                    header);
+                item_y += item_height;
+                continue;
+            }
+            const std::size_t index = item.session_index;
+            const Rect row{session_view.x, item_y, session_view.width,
+                           56.0f};
+            item_y += item_height;
             const jing::SessionSummary &summary = sessions[index];
             const bool selected =
                 session_store && summary.id == session_store->current_id();
@@ -2994,11 +3195,6 @@ public:
                 detail);
         }
         (void)canvas.base().pop_clip();
-        if (sessions.empty()) {
-            (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 196.0f,
-                                   "还没有会话", TextRole::caption,
-                                   ThemeColor::text_dim);
-        }
         libliui::ui::ButtonDesc settings_button;
         settings_button.label = "设置";
         settings_button.kind = libliui::ui::ButtonKind::secondary;
@@ -3207,6 +3403,10 @@ public:
             !permission_menu_open_) {
             draw_model_menu(canvas);
         }
+        if (session_context_menu_open_ && !approval_command_ &&
+            !account_panel_open_) {
+            draw_session_context_menu(canvas);
+        }
         if (account_panel_open_) {
             draw_account_panel(canvas);
         }
@@ -3347,6 +3547,7 @@ private:
                     item["updated_at"] = summary.updated_at;
                     item["entry_count"] = summary.entry_count;
                     item["parent_id"] = summary.parent_id;
+                    item["archived"] = summary.archived;
                     sessions.push_back(std::move(item));
                 }
                 result["sessions"] = std::move(sessions);
@@ -4140,6 +4341,11 @@ private:
     bool context_usage_valid_ = false;
     std::uint64_t context_tokens_ = 0;
     std::uint64_t context_window_tokens_ = 0;
+    bool session_context_menu_open_ = false;
+    std::string session_context_menu_id_;
+    bool session_context_menu_archived_ = false;
+    float session_context_menu_x_ = 0.0f;
+    float session_context_menu_y_ = 0.0f;
 
     libliui_agency_host *host_ = nullptr;
     libliui_agency_world *world_ = nullptr;
@@ -4553,6 +4759,7 @@ int run_rpc_mode(jing::AgentSettings settings) {
                     {"id", summary.id},
                     {"title", summary.title},
                     {"parent_id", summary.parent_id},
+                    {"archived", summary.archived},
                     {"entry_count", summary.entry_count},
                     {"updated_at", summary.updated_at},
                 });

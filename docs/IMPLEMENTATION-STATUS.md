@@ -462,6 +462,9 @@
 - 景的会话分支：`sessions.parent_id`、`SessionStore::fork_current()`、
   侧栏“分支”按钮与 `session.fork` World 命令；当前从当前状态克隆完整事件、
   Agent 历史与会话设置，原会话保持不变，列表显示 `↳` 和分支来源；
+- 景的会话归档：侧栏按“当前会话/已归档”分组，右键菜单可归档/取消归档；
+  `sessions.archived` 只改状态，不删除事件、Agent 历史、artifact 和 FTS；
+  归档当前会话时自动切换到另一个未归档会话；
 - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 生成完整
   可见事件（还原 artifact）；侧栏“导出”按钮与 `session.export` 命令写入
   `$JING_STATE_DIR/exports/<id>.jsonl` 和 `.html`；

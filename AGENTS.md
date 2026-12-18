@@ -111,6 +111,9 @@
   - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 和侧栏
     “导出”按钮、`session.export` 命令写入状态目录的 exports/，导出可见事件
     并从 artifact 还原大正文。
+  - 景的会话归档：`sessions.archived`、`SessionStore::set_archived()`；
+    侧栏按“当前会话/已归档”分组，右键会话行弹出归档/取消归档菜单；
+    归档只隐藏分组、不删除事件/历史/artifact；真实删除由用户自行操作数据库。
   - 景的 JSONL/RPC：`--mode rpc`/`--rpc` 无窗口运行，stdio JSONL 支持
     prompt、approval、get_state、session.new/open/fork/list/export、shutdown；
     复用同一 Agent/SessionStore/DeepSeek 凭据；RPC 当前用本机 shell，不走

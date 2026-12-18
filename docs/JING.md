@@ -373,8 +373,10 @@ stdin/stdout JSONL：
   压缩完成会在右侧系统栏记录“上下文 · 压缩”，底部用量在下一轮响应后下降。
 - 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“导出”和“分支”
   按钮；“分支”复制当前会话创建一个独立分支，新会话记录 `parent_id`；“导出”
-  把当前会话写到 `$JING_STATE_DIR/exports/<id>.jsonl` 与 `.html`；会话行以
-  `↳` 标出分支并显示“分支 · 消息数量 · 时间”，当前会话高亮；
+  把当前会话写到 `$JING_STATE_DIR/exports/<id>.jsonl` 与 `.html`；
+- 会话列表按“当前会话”和“已归档”两组显示，并标出各组数量；右键点击会话行
+  弹出“归档”菜单，已归档会话显示“取消归档”；会话行以 `↳` 标出分支并显示
+  “分支 · 消息数量 · 时间”，当前会话高亮；
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
@@ -420,6 +422,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   分支当前从“当前状态”克隆，完整消息编辑式历史分支留待后续；
+- `sessions.archived` 是归档标记，不是删除；`SessionStore::set_archived()`
+  只改标记，事件、Agent 历史、artifact 和 FTS 索引都保留。归档当前会话时
+  会切换到下一个未归档会话；没有未归档会话时新建当前会话；
 - `SessionStore::export_jsonl()` / `export_html()` 导出当前会话的可见事件；
   超过内联阈值的正文会从 artifact 还原；HTML 带独立样式并转义文本，
   `session.export` 返回 JSONL/HTML 文件路径；

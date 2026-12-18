@@ -308,6 +308,30 @@ int main() {
                       store.reasoning_effort_setting() == "max" &&
                       store.permission_mode_setting() == "full_access",
                   "fork copies session settings");
+            const std::string branch_id = store.current_id();
+            check(store.set_archived(branch_id, true),
+                  "archive a session");
+            const auto archived_summary = std::find_if(
+                store.sessions().begin(), store.sessions().end(),
+                [&](const jing::SessionSummary &summary) {
+                    return summary.id == branch_id;
+                });
+            check(archived_summary != store.sessions().end() &&
+                      archived_summary->archived,
+                  "archive flag is reported");
+            check(store.read_entries(branch_id, 0, 100).size() ==
+                      source_entries,
+                  "archiving preserves session events");
+            check(store.set_archived(branch_id, false),
+                  "unarchive a session");
+            const auto restored_summary = std::find_if(
+                store.sessions().begin(), store.sessions().end(),
+                [&](const jing::SessionSummary &summary) {
+                    return summary.id == branch_id;
+                });
+            check(restored_summary != store.sessions().end() &&
+                      !restored_summary->archived,
+                  "unarchive updates the session list");
             check(store.switch_to(source_id) &&
                       store.entries().size() == source_entries,
                   "source session remains intact after fork");
