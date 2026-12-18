@@ -1,0 +1,849 @@
+#include "backup_agent.hpp"
+
+#include "backup.hpp"
+#include "recovery.hpp"
+#include "session_store.hpp"
+#include "state_backup.hpp"
+#include "storage_capabilities.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace jing {
+namespace {
+
+constexpr std::size_t kMaxInspectBytes = 4u * 1024u * 1024u;
+constexpr std::size_t kGitMaxReadBytes = 8u * 1024u * 1024u;
+constexpr std::size_t kDefaultInspectBytes = 65536;
+constexpr std::size_t kFileListLimit = 2000;
+
+std::string dump_json(const nlohmann::json &value) {
+    return value.dump(
+        -1, ' ', false,
+        nlohmann::json::error_handler_t::replace);
+}
+
+std::string error_json(std::string_view message) {
+    return dump_json(
+        nlohmann::json{{"ok", false}, {"error", message}});
+}
+
+std::string trim_copy(std::string_view input) {
+    std::size_t begin = 0;
+    std::size_t end = input.size();
+    while (begin < end &&
+           std::isspace(static_cast<unsigned char>(input[begin])) != 0) {
+        ++begin;
+    }
+    while (end > begin &&
+           std::isspace(
+               static_cast<unsigned char>(input[end - 1])) != 0) {
+        --end;
+    }
+    return std::string(input.substr(begin, end - begin));
+}
+
+std::int64_t now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+bool safe_relative_path(std::string_view path) {
+    if (path.empty() || path.front() == '/' ||
+        path.find('\0') != std::string_view::npos) {
+        return false;
+    }
+    for (const auto &component : std::filesystem::path(path)) {
+        if (component == "..") {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string base64_encode(std::string_view input) {
+    static constexpr char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        "0123456789+/";
+    std::string output;
+    output.reserve((input.size() + 2) / 3 * 4);
+    std::size_t index = 0;
+    while (index + 3 <= input.size()) {
+        const auto a = static_cast<unsigned char>(input[index]);
+        const auto b = static_cast<unsigned char>(input[index + 1]);
+        const auto c = static_cast<unsigned char>(input[index + 2]);
+        output.push_back(alphabet[a >> 2]);
+        output.push_back(alphabet[((a & 0x03u) << 4) |
+                                  (b >> 4)]);
+        output.push_back(alphabet[((b & 0x0Fu) << 2) |
+                                  (c >> 6)]);
+        output.push_back(alphabet[c & 0x3Fu]);
+        index += 3;
+    }
+    if (index == input.size()) {
+        return output;
+    }
+    const auto a = static_cast<unsigned char>(input[index]);
+    output.push_back(alphabet[a >> 2]);
+    if (index + 1 == input.size()) {
+        output.push_back(alphabet[(a & 0x03u) << 4]);
+        output.push_back('=');
+        output.push_back('=');
+    } else {
+        const auto b = static_cast<unsigned char>(input[index + 1]);
+        output.push_back(alphabet[((a & 0x03u) << 4) |
+                                  (b >> 4)]);
+        output.push_back(alphabet[(b & 0x0Fu) << 2]);
+        output.push_back('=');
+    }
+    return output;
+}
+
+bool valid_utf8(std::string_view text) {
+    std::size_t index = 0;
+    while (index < text.size()) {
+        const unsigned char first =
+            static_cast<unsigned char>(text[index]);
+        if (first < 0x80) {
+            ++index;
+            continue;
+        }
+        std::size_t extra = 0;
+        if ((first & 0xE0u) == 0xC0u) {
+            extra = 1;
+        } else if ((first & 0xF0u) == 0xE0u) {
+            extra = 2;
+        } else if ((first & 0xF8u) == 0xF0u) {
+            extra = 3;
+        } else {
+            return false;
+        }
+        if (index + extra >= text.size()) {
+            return false;
+        }
+        for (std::size_t offset = 1; offset <= extra; ++offset) {
+            if ((static_cast<unsigned char>(
+                     text[index + offset]) &
+                 0xC0u) != 0x80u) {
+                return false;
+            }
+        }
+        index += extra + 1;
+    }
+    return true;
+}
+
+struct ReadFileResult {
+    std::string bytes;
+    std::uint64_t size = 0;
+    bool truncated = false;
+};
+
+std::optional<std::filesystem::path>
+resolve_inside(const std::filesystem::path &root,
+               std::string_view relative) {
+    if (!safe_relative_path(relative)) {
+        return std::nullopt;
+    }
+    std::error_code error;
+    const auto canonical_root =
+        std::filesystem::weakly_canonical(root, error);
+    if (error) {
+        return std::nullopt;
+    }
+    const auto candidate = std::filesystem::weakly_canonical(
+        canonical_root / std::filesystem::path(relative), error);
+    if (error || !path_is_within(canonical_root, candidate)) {
+        return std::nullopt;
+    }
+    return candidate;
+}
+
+std::expected<std::string, std::string>
+git_run(const BackupInfo &backup,
+        const std::vector<std::string> &arguments) {
+    std::vector<std::string> command = {
+        "git", "--git-dir=" + backup.target};
+    command.insert(command.end(), arguments.begin(), arguments.end());
+    auto result = run_process(command);
+    if (!result) {
+        return std::unexpected(result.error());
+    }
+    if (result->exit_code != 0) {
+        return std::unexpected(
+            "git 备份检查失败: " + result->output);
+    }
+    return result->output;
+}
+
+std::expected<std::vector<std::string>, std::string>
+git_list_files(const BackupInfo &backup, std::size_t limit,
+               bool &truncated) {
+    truncated = false;
+    auto output = git_run(
+        backup, {"ls-tree", "-r", "-z", "--name-only",
+                 backup.ref});
+    if (!output) {
+        return std::unexpected(output.error());
+    }
+    std::vector<std::string> files;
+    std::size_t begin = 0;
+    while (begin < output->size()) {
+        const std::size_t end = output->find('\0', begin);
+        if (end == std::string::npos) {
+            break;
+        }
+        if (end > begin) {
+            if (files.size() >= limit) {
+                truncated = true;
+                break;
+            }
+            files.emplace_back(output->substr(begin, end - begin));
+        }
+        begin = end + 1;
+    }
+    return files;
+}
+
+std::expected<ReadFileResult, std::string>
+git_read_file(const BackupInfo &backup, std::string_view path,
+              std::size_t max_bytes) {
+    if (!safe_relative_path(path)) {
+        return std::unexpected("路径必须是备份内相对路径");
+    }
+    const std::string spec =
+        backup.ref + ":" + std::string(path);
+    auto size_output =
+        git_run(backup, {"cat-file", "-s", spec});
+    if (!size_output) {
+        return std::unexpected(size_output.error());
+    }
+    std::size_t size = 0;
+    try {
+        size = static_cast<std::size_t>(
+            std::stoull(trim_copy(*size_output)));
+    } catch (...) {
+        return std::unexpected("不能读取 Git 备份文件大小");
+    }
+    if (size > kGitMaxReadBytes) {
+        return std::unexpected("文件过大，无法在工具中读取");
+    }
+    auto output =
+        git_run(backup, {"cat-file", "blob", spec});
+    if (!output) {
+        return std::unexpected(output.error());
+    }
+    ReadFileResult result;
+    result.size = size;
+    result.bytes = std::move(*output);
+    if (result.bytes.size() > max_bytes) {
+        result.bytes.resize(max_bytes);
+        result.truncated = true;
+    }
+    return result;
+}
+
+std::expected<ReadFileResult, std::string>
+directory_read_file(const std::filesystem::path &root,
+                    std::string_view path, std::size_t max_bytes) {
+    const auto resolved = resolve_inside(root, path);
+    if (!resolved) {
+        return std::unexpected("路径越界或不存在");
+    }
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(*resolved, error) ||
+        error) {
+        return std::unexpected("备份中的路径不是普通文件");
+    }
+    const auto size =
+        std::filesystem::file_size(*resolved, error);
+    if (error) {
+        return std::unexpected("不能读取备份文件大小");
+    }
+    ReadFileResult result;
+    result.size = size;
+    std::ifstream input(*resolved, std::ios::binary);
+    if (!input) {
+        return std::unexpected("不能打开备份文件");
+    }
+    const std::size_t wanted =
+        std::min<std::size_t>(size, max_bytes);
+    result.bytes.resize(wanted);
+    if (wanted > 0) {
+        input.read(result.bytes.data(),
+                   static_cast<std::streamsize>(wanted));
+    }
+    result.truncated = size > max_bytes;
+    if (!input && !input.eof()) {
+        return std::unexpected("读取备份文件失败");
+    }
+    return result;
+}
+
+std::expected<std::vector<std::string>, std::string>
+directory_list_files(const std::filesystem::path &root,
+                     std::size_t limit, bool &truncated) {
+    truncated = false;
+    std::error_code error;
+    const auto canonical =
+        std::filesystem::weakly_canonical(root, error);
+    if (error || !std::filesystem::is_directory(canonical, error) ||
+        error) {
+        return std::unexpected("备份目录不存在");
+    }
+    std::vector<std::string> files;
+    std::filesystem::recursive_directory_iterator iterator(
+        canonical,
+        std::filesystem::directory_options::skip_permission_denied,
+        error);
+    const std::filesystem::recursive_directory_iterator end;
+    for (; !error && iterator != end;
+         iterator.increment(error)) {
+        if (!iterator->is_regular_file(error) || error) {
+            error.clear();
+            continue;
+        }
+        std::error_code relative_error;
+        const auto relative =
+            std::filesystem::relative(iterator->path(), canonical,
+                                      relative_error);
+        if (relative_error) {
+            continue;
+        }
+        if (files.size() >= limit) {
+            truncated = true;
+            break;
+        }
+        files.push_back(relative.generic_string());
+    }
+    if (error) {
+        return std::unexpected("遍历备份文件失败");
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+nlohmann::json backup_json(const BackupInfo &backup) {
+    std::error_code error;
+    const bool target_exists =
+        !backup.target.empty() &&
+        std::filesystem::exists(backup.target, error) &&
+        !error;
+    return nlohmann::json{
+        {"id", backup.id},
+        {"kind", backup.kind},
+        {"ref", backup.ref},
+        {"source", backup.source},
+        {"target", backup.target},
+        {"message", backup.message},
+        {"session_id", backup.session_id},
+        {"created_at", backup.created_at},
+        {"target_exists", target_exists},
+    };
+}
+
+std::expected<std::string, std::string>
+helper_snapshot(const BackupAgentConfig &config,
+                std::string_view label) {
+    const std::string source = config.backup_source.string();
+    if (source.empty()) {
+        return std::unexpected("没有可用的备份源");
+    }
+    if (!is_btrfs_subvolume_root(source)) {
+        return std::unexpected("备份源不是 btrfs 子卷");
+    }
+    if (config.helper_path.empty()) {
+        return std::unexpected(
+            config.helper_error.empty()
+                ? "root 快照 helper 未配置"
+                : config.helper_error);
+    }
+    if (config.pkexec_path.empty()) {
+        return std::unexpected("未找到 pkexec");
+    }
+    const auto result = run_process(
+        {config.pkexec_path, config.helper_path, "snapshot",
+         source, config.snapshot_root.string(),
+         std::string(label)});
+    if (!result) {
+        return std::unexpected(result.error());
+    }
+    if (result->exit_code != 0) {
+        const std::string output = trim_copy(result->output);
+        return std::unexpected(
+            output.empty() ? "Polkit 授权取消或快照失败" : output);
+    }
+    const std::string output = trim_copy(result->output);
+    if (output.empty()) {
+        return std::unexpected("快照 helper 未返回路径");
+    }
+    return output;
+}
+
+bool git_ref_exists(const BackupInfo &backup) {
+    return git_run(backup,
+                   {"cat-file", "-e",
+                    backup.ref + "^{commit}"})
+        .has_value();
+}
+
+std::string source_root(const SessionStore &store,
+                        const BackupAgentConfig &config,
+                        const BackupInfo &backup) {
+    if (!config.backup_source.empty()) {
+        return config.backup_source.string();
+    }
+    const auto setting =
+        store.app_setting("backup_source");
+    if (setting && !setting->empty()) {
+        return *setting;
+    }
+    return backup.source;
+}
+
+} // namespace
+
+std::string backup_status_json(const SessionStore &store,
+                               const BackupAgentConfig &config,
+                               std::size_t limit) {
+    const std::size_t capped =
+        std::clamp<std::size_t>(limit, 1, 200);
+    nlohmann::json backups = nlohmann::json::array();
+    for (const auto &backup : store.recent_backups(capped)) {
+        backups.push_back(backup_json(backup));
+    }
+    nlohmann::json result{
+        {"ok", true},
+        {"backup_source", config.backup_source.string()},
+        {"git_repository", config.git_repository.string()},
+        {"snapshot_root", config.snapshot_root.string()},
+        {"state_backup_directory",
+         config.state_backup_directory.string()},
+        {"helper_path", config.helper_path},
+        {"helper_ready",
+         !config.helper_path.empty() &&
+             config.helper_error.empty()},
+        {"helper_error", config.helper_error},
+        {"pkexec_path", config.pkexec_path},
+        {"snapshot_source_is_btrfs",
+         !config.backup_source.empty() &&
+             is_btrfs_subvolume_root(
+                 config.backup_source.string())},
+        {"deletion_available", false},
+        {"state_restore_mode", "offline"},
+        {"backups", std::move(backups)},
+    };
+    return dump_json(result);
+}
+
+std::string backup_inspect_json(const SessionStore &store,
+                                const BackupAgentConfig &config,
+                                std::uint64_t backup_id,
+                                std::string_view path,
+                                std::size_t max_bytes) {
+    const auto backup = store.backup(backup_id);
+    if (!backup) {
+        return error_json("找不到该备份");
+    }
+    const std::size_t capped_bytes =
+        std::clamp<std::size_t>(
+            max_bytes == 0 ? kDefaultInspectBytes : max_bytes,
+            1, kMaxInspectBytes);
+    try {
+        if (backup->kind == "git") {
+            if (path.empty()) {
+                bool truncated = false;
+                auto files =
+                    git_list_files(*backup, kFileListLimit,
+                                   truncated);
+                if (!files) {
+                    return error_json(files.error());
+                }
+                nlohmann::json list = nlohmann::json::array();
+                for (const auto &file : *files) {
+                    list.push_back(
+                        nlohmann::json{{"path", file}});
+                }
+                return dump_json(
+                    nlohmann::json{
+                        {"ok", true},
+                        {"backup", backup_json(*backup)},
+                        {"files", std::move(list)},
+                        {"truncated", truncated},
+                    });
+            }
+            auto read =
+                git_read_file(*backup, path, capped_bytes);
+            if (!read) {
+                return error_json(read.error());
+            }
+            nlohmann::json result{
+                {"ok", true},
+                {"backup", backup_json(*backup)},
+                {"path", path},
+                {"size", read->size},
+                {"truncated", read->truncated},
+            };
+            if (valid_utf8(read->bytes)) {
+                result["encoding"] = "utf8";
+                result["content"] = std::move(read->bytes);
+            } else {
+                result["encoding"] = "base64";
+                result["content_base64"] =
+                    base64_encode(read->bytes);
+            }
+            return dump_json(result);
+        }
+        const std::filesystem::path root(backup->target);
+        if (path.empty()) {
+            bool truncated = false;
+            auto files = directory_list_files(
+                root, kFileListLimit, truncated);
+            if (!files) {
+                return error_json(files.error());
+            }
+            nlohmann::json list = nlohmann::json::array();
+            std::error_code error;
+            for (const auto &file : *files) {
+                const auto full = root / std::filesystem::path(file);
+                const auto size =
+                    std::filesystem::file_size(full, error);
+                nlohmann::json entry{{"path", file}};
+                if (!error) {
+                    entry["size"] = size;
+                }
+                list.push_back(std::move(entry));
+            }
+            return dump_json(
+                nlohmann::json{
+                    {"ok", true},
+                    {"backup", backup_json(*backup)},
+                    {"files", std::move(list)},
+                    {"truncated", truncated},
+                });
+        }
+        auto read =
+            directory_read_file(root, path, capped_bytes);
+        if (!read) {
+            return error_json(read.error());
+        }
+        nlohmann::json result{
+            {"ok", true},
+            {"backup", backup_json(*backup)},
+            {"path", path},
+            {"size", read->size},
+            {"truncated", read->truncated},
+        };
+        if (valid_utf8(read->bytes)) {
+            result["encoding"] = "utf8";
+            result["content"] = std::move(read->bytes);
+        } else {
+            result["encoding"] = "base64";
+            result["content_base64"] =
+                base64_encode(read->bytes);
+        }
+        return dump_json(result);
+    } catch (const std::exception &error) {
+        return error_json(error.what());
+    } catch (...) {
+        return error_json("检查备份发生未知错误");
+    }
+}
+
+std::string recovery_preview_json(const SessionStore &store,
+                                  const BackupAgentConfig &config,
+                                  std::uint64_t backup_id,
+                                  std::size_t limit) {
+    const auto backup = store.backup(backup_id);
+    if (!backup) {
+        return error_json("找不到该备份");
+    }
+    if (backup->kind == "state") {
+        return error_json(
+            "状态备份只能在停止景后离线恢复；"
+            "可用 backup_inspect 查看内容");
+    }
+    if (backup->kind != "git" && backup->kind != "btrfs") {
+        return error_json("不支持的备份类型");
+    }
+    const std::string source =
+        source_root(store, config, *backup);
+    if (source.empty()) {
+        return error_json("没有可用的恢复目标");
+    }
+    try {
+        std::expected<std::vector<RecoveryFile>, std::string>
+            files;
+        if (backup->kind == "git") {
+            files = git_changed_files(
+                backup->target, source, backup->ref);
+        } else {
+            files = snapshot_changed_files(
+                backup->target, source);
+        }
+        if (!files) {
+            return error_json(files.error());
+        }
+        const std::size_t capped =
+            std::clamp<std::size_t>(limit, 1, 1000);
+        nlohmann::json list = nlohmann::json::array();
+        for (std::size_t index = 0;
+             index < files->size() && index < capped; ++index) {
+            const auto &file = (*files)[index];
+            list.push_back(
+                nlohmann::json{{"path", file.path},
+                               {"exists_in_workspace",
+                                file.exists_in_workspace}});
+        }
+        return dump_json(
+            nlohmann::json{
+                {"ok", true},
+                {"backup", backup_json(*backup)},
+                {"files", std::move(list)},
+                {"truncated", files->size() > capped},
+                {"total", files->size()},
+            });
+    } catch (const std::exception &error) {
+        return error_json(error.what());
+    } catch (...) {
+        return error_json("预览恢复发生未知错误");
+    }
+}
+
+std::string backup_run_json(SessionStore &store,
+                            const BackupAgentConfig &config,
+                            std::string_view kind) {
+    try {
+        if (kind == "git") {
+            const std::string source =
+                source_root(store, config, BackupInfo{});
+            if (source.empty() || config.git_repository.empty()) {
+                return error_json("没有设置工作区或 Git 备份目录");
+            }
+            auto result = create_git_backup(
+                source, config.git_repository,
+                "AI Git backup " + std::to_string(now_ms()));
+            if (!result) {
+                return error_json(result.error());
+            }
+            const auto latest =
+                store.latest_backup("git");
+            if (result->changed || !latest ||
+                latest->ref != result->commit) {
+                if (!store.add_backup(
+                        "git", config.git_repository.string(),
+                        source, result->commit, "AI Git backup",
+                        store.current_id())) {
+                    return error_json("无法记录 Git 备份");
+                }
+            }
+            const auto saved =
+                store.latest_backup("git");
+            nlohmann::json result_json{
+                {"ok", true},
+                {"kind", "git"},
+                {"changed", result->changed},
+                {"commit", result->commit},
+            };
+            if (saved) {
+                result_json["backup"] = backup_json(*saved);
+            }
+            return dump_json(result_json);
+        }
+        if (kind == "state") {
+            if (config.state_backup_directory.empty()) {
+                return error_json("没有设置状态备份目录");
+            }
+            auto result = create_state_backup(
+                store.root(),
+                config.state_backup_directory);
+            if (!result) {
+                return error_json(result.error());
+            }
+            const std::string ref =
+                std::filesystem::path(result->path)
+                    .filename()
+                    .string();
+            if (!store.add_backup(
+                    "state", result->path, store.root().string(),
+                    ref, "AI selective state backup",
+                    store.current_id())) {
+                return error_json("无法记录状态备份");
+            }
+            const auto saved =
+                store.latest_backup("state");
+            nlohmann::json result_json{
+                {"ok", true},
+                {"kind", "state"},
+                {"path", result->path},
+            };
+            if (saved) {
+                result_json["backup"] = backup_json(*saved);
+            }
+            return dump_json(result_json);
+        }
+        if (kind == "btrfs") {
+            auto created =
+                helper_snapshot(config, "ai");
+            if (!created) {
+                return error_json(created.error());
+            }
+            const std::string source =
+                config.backup_source.string();
+            const std::string ref =
+                std::filesystem::path(*created)
+                    .filename()
+                    .string();
+            if (!store.add_backup(
+                    "btrfs", *created, source, ref,
+                    "AI btrfs snapshot",
+                    store.current_id())) {
+                return error_json("无法记录 btrfs 快照");
+            }
+            const auto saved =
+                store.latest_backup("btrfs");
+            nlohmann::json result_json{
+                {"ok", true},
+                {"kind", "btrfs"},
+                {"path", *created},
+            };
+            if (saved) {
+                result_json["backup"] = backup_json(*saved);
+            }
+            return dump_json(result_json);
+        }
+        return error_json(
+            "kind 必须是 git、btrfs 或 state");
+    } catch (const std::exception &error) {
+        return error_json(error.what());
+    } catch (...) {
+        return error_json("创建备份发生未知错误");
+    }
+}
+
+std::string recovery_apply_json(
+    SessionStore &store, const BackupAgentConfig &config,
+    std::uint64_t backup_id, const std::vector<std::string> &paths,
+    bool all) {
+    const auto backup = store.backup(backup_id);
+    if (!backup) {
+        return error_json("找不到该备份");
+    }
+    if (backup->kind == "state") {
+        return error_json(
+            "状态备份只能在停止景后离线恢复；"
+            "可用 backup_inspect 查看内容");
+    }
+    if (backup->kind != "git" && backup->kind != "btrfs") {
+        return error_json("不支持的备份类型");
+    }
+    if (!all && paths.empty()) {
+        return error_json("需要 paths 或 all=true");
+    }
+    const std::string source =
+        source_root(store, config, *backup);
+    if (source.empty()) {
+        return error_json("没有可用的恢复目标");
+    }
+    std::error_code error;
+    if (!std::filesystem::is_directory(source, error) || error) {
+        return error_json("恢复目标目录不存在");
+    }
+    if (backup->kind == "btrfs") {
+        if (!std::filesystem::is_directory(backup->target, error) ||
+            error) {
+            return error_json("btrfs 快照不存在");
+        }
+    } else {
+        const auto head =
+            std::filesystem::path(backup->target) / "HEAD";
+        if (!std::filesystem::is_regular_file(head, error) ||
+            error || !git_ref_exists(*backup)) {
+            return error_json("Git 备份库或目标提交不存在");
+        }
+    }
+    try {
+        nlohmann::json pre_restore;
+        const std::string message =
+            "pre-restore " + std::to_string(now_ms());
+        if (backup->kind == "git") {
+            auto pre = create_git_backup(
+                source, backup->target, message);
+            if (!pre) {
+                return error_json(
+                    "恢复前 Git 安全备份失败: " + pre.error());
+            }
+            if (pre->changed) {
+                if (!store.add_backup(
+                        "git", backup->target, source, pre->commit,
+                        "pre-restore", store.current_id())) {
+                    return error_json(
+                        "无法记录恢复前 Git 安全备份");
+                }
+            }
+            pre_restore = {
+                {"kind", "git"},
+                {"commit", pre->commit},
+                {"changed", pre->changed},
+            };
+        } else {
+            auto pre = helper_snapshot(config, "pre-restore");
+            if (!pre) {
+                return error_json(
+                    "恢复前 btrfs 安全快照失败: " + pre.error());
+            }
+            const std::string ref =
+                std::filesystem::path(*pre)
+                    .filename()
+                    .string();
+            if (!store.add_backup(
+                    "btrfs", *pre, source, ref,
+                    "pre-restore", store.current_id())) {
+                return error_json(
+                    "无法记录恢复前 btrfs 安全快照");
+            }
+            pre_restore = {
+                {"kind", "btrfs"},
+                {"path", *pre},
+                {"ref", ref},
+            };
+        }
+        std::expected<void, std::string> restored;
+        if (backup->kind == "git") {
+            restored = restore_git_files(
+                backup->target, source, backup->ref, paths, all);
+        } else {
+            restored = restore_snapshot_files(
+                backup->target, source, paths, all);
+        }
+        if (!restored) {
+            return error_json(restored.error());
+        }
+        nlohmann::json result{
+            {"ok", true},
+            {"backup", backup_json(*backup)},
+            {"all", all},
+            {"paths", paths},
+            {"pre_restore", std::move(pre_restore)},
+        };
+        return dump_json(result);
+    } catch (const std::exception &error) {
+        return error_json(error.what());
+    } catch (...) {
+        return error_json("恢复发生未知错误");
+    }
+}
+
+} // namespace jing

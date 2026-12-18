@@ -90,6 +90,16 @@ struct AgentSettings {
     std::function<std::string(std::string_view, std::string_view,
                               std::int64_t, std::int64_t, std::size_t)>
         search_operations;
+    std::function<std::string(std::size_t)> backup_status;
+    std::function<std::string(std::uint64_t, std::string_view,
+                              std::size_t)>
+        backup_inspect;
+    std::function<std::string(std::uint64_t, std::size_t)>
+        recovery_preview;
+    std::function<std::string(std::uint64_t,
+                              const std::vector<std::string> &, bool)>
+        recovery_apply;
+    std::function<std::string(std::string_view)> backup_run;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
     std::uint64_t context_window_tokens = 1048576;
@@ -290,6 +300,11 @@ private:
     [[nodiscard]] std::string artifact_read(std::string_view arguments);
     [[nodiscard]] std::string operation_search(std::string_view arguments);
     [[nodiscard]] std::string journal_query(std::string_view arguments);
+    [[nodiscard]] std::string backup_status(std::string_view arguments);
+    [[nodiscard]] std::string backup_inspect(std::string_view arguments);
+    [[nodiscard]] std::string recovery_preview(std::string_view arguments);
+    [[nodiscard]] std::string recovery_apply(std::string_view arguments);
+    [[nodiscard]] std::string backup_run(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();

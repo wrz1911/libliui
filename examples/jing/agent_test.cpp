@@ -780,6 +780,106 @@ int main() {
     }
 
     {
+        jing::AgentSettings backup_settings = settings;
+        std::size_t status_limit = 0;
+        std::uint64_t inspect_id = 0;
+        std::string inspect_path;
+        std::size_t inspect_bytes = 0;
+        std::uint64_t preview_id = 0;
+        std::size_t preview_limit = 0;
+        std::uint64_t apply_id = 0;
+        std::vector<std::string> apply_paths;
+        bool apply_all = true;
+        std::string run_kind;
+        backup_settings.backup_status =
+            [&](std::size_t limit) -> std::string {
+            status_limit = limit;
+            return R"({"ok":true,"backups":[]})";
+        };
+        backup_settings.backup_inspect =
+            [&](std::uint64_t id, std::string_view path,
+                std::size_t max_bytes) -> std::string {
+            inspect_id = id;
+            inspect_path = std::string(path);
+            inspect_bytes = max_bytes;
+            return R"({"ok":true,"files":[]})";
+        };
+        backup_settings.recovery_preview =
+            [&](std::uint64_t id, std::size_t limit) -> std::string {
+            preview_id = id;
+            preview_limit = limit;
+            return R"({"ok":true,"files":[]})";
+        };
+        backup_settings.recovery_apply =
+            [&](std::uint64_t id,
+                const std::vector<std::string> &paths,
+                bool all) -> std::string {
+            apply_id = id;
+            apply_paths = paths;
+            apply_all = all;
+            return R"({"ok":true})";
+        };
+        backup_settings.backup_run =
+            [&](std::string_view kind) -> std::string {
+            run_kind = std::string(kind);
+            return R"({"ok":true})";
+        };
+        int backup_calls = 0;
+        auto backup_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++backup_calls;
+            static_cast<void>(tool_content(request));
+            if (backup_calls == 1) {
+                return assistant_tool_response(
+                    "call-backup-status", "backup_status",
+                    nlohmann::json{{"limit", 7}});
+            }
+            if (backup_calls == 2) {
+                return assistant_tool_response(
+                    "call-backup-inspect", "backup_inspect",
+                    nlohmann::json{{"backup_id", 42},
+                                   {"path", "a.txt"},
+                                   {"max_bytes", 1234}});
+            }
+            if (backup_calls == 3) {
+                return assistant_tool_response(
+                    "call-recovery-preview", "recovery_preview",
+                    nlohmann::json{{"backup_id", 42},
+                                   {"limit", 5}});
+            }
+            if (backup_calls == 4) {
+                return assistant_tool_response(
+                    "call-recovery-apply", "recovery_apply",
+                    nlohmann::json{{"backup_id", 42},
+                                   {"paths", {"a.txt"}},
+                                   {"all", false}});
+            }
+            if (backup_calls == 5) {
+                return assistant_tool_response(
+                    "call-backup-run", "backup_run",
+                    nlohmann::json{{"kind", "state"}});
+            }
+            return assistant_text_response("备份工具调用完成。");
+        };
+        jing::Agent backup_agent(
+            backup_settings, backup_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(backup_agent.run_turn("检查并恢复备份"),
+              "backup tools turn completes");
+        check(backup_calls == 6,
+              "backup tool sequence completed");
+        check(status_limit == 7 && inspect_id == 42 &&
+                  inspect_path == "a.txt" &&
+                  inspect_bytes == 1234 &&
+                  preview_id == 42 && preview_limit == 5 &&
+                  apply_id == 42 && apply_all == false &&
+                  apply_paths == std::vector<std::string>{"a.txt"} &&
+                  run_kind == "state",
+              "backup tools forward arguments");
+    }
+
+    {
         jing::AgentSettings stop_settings = settings;
         stop_settings.shell_observe_ms = 50;
         int stop_calls = 0;

@@ -163,14 +163,20 @@
     24h；按时间正序返回格式化时间/realtime_usec/boot_id/pid/comm/unit/
     priority/message；日志是外部不可信数据。`jing.journal` 用
     systemd-cat 写唯一消息并查询；`jing.agent` 验证 operation_search 回调。
+  - Agent 备份/恢复工具：`backup_agent.cpp` 提供 `backup_status`（当前配置/
+    helper/最近备份）、`backup_inspect`（Git/btrfs/state 备份文件列表或内容）、
+    `recovery_preview`（Git/btrfs 只读比较）、`recovery_apply`（恢复选中/
+    全部，恢复前自动 pre-restore；只读权限拒绝）和 `backup_run`
+    （创建 git/btrfs/state 备份）。Agent 没有删除备份/快照的工具；状态备份
+    只能检查、离线恢复；btrfs 创建与 pre-restore 经 pkexec helper。
+    `jing.agent` 验证参数转发，`jing.backup_agent` 验证列表/读取/预览/Git
+    恢复/pre-restore/创建与状态限制。
   - 记忆/备份打通研究（2026-12-18）：见
-    `docs/JING-MEMORY-SYSTEM-RESEARCH.md`。结论：AI 目前看得到会话/操作/
-    journal，看不到 Git/btrfs/状态备份与恢复；优先做统一只读工具
-    （backup_status、memory_search、operation_context）、backup_links 与
-    operation FTS、异步 job 化写操作，再做长期保留/冷归档；向量检索继续
-    暂缓。实测当前状态库约 3.1 MiB（337 events/2 operations/3 backups），
-    但 operations 检索已是全表扫描，自动 btrfs/Git 与状态备份没有完整
-    retention/去重。
+    `docs/JING-MEMORY-SYSTEM-RESEARCH.md`。已实现备份读取/恢复/创建工具，
+    剩余重点：统一 `memory_search`/`operation_context`、backup_links 与
+    operation FTS、异步 job、长期保留/冷归档；向量检索继续暂缓。实测当前
+    状态库约 3.1 MiB（337 events/2 operations/3 backups），但 operations
+    检索仍是全表扫描，自动 btrfs/Git 与状态备份没有完整 retention/去重。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

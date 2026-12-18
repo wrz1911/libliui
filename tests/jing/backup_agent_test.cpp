@@ -1,0 +1,212 @@
+#include "backup.hpp"
+#include "backup_agent.hpp"
+#include "session_store.hpp"
+#include "state_backup.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+#include <unistd.h>
+
+#include <nlohmann/json.hpp>
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+void write_file(const std::filesystem::path &path,
+                const std::string &content) {
+    std::ofstream output(path, std::ios::binary);
+    output.write(content.data(),
+                 static_cast<std::streamsize>(content.size()));
+}
+
+std::string read_file(const std::filesystem::path &path) {
+    std::ifstream input(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(input),
+                       std::istreambuf_iterator<char>());
+}
+
+nlohmann::json parse(const std::string &text) {
+    try {
+        return nlohmann::json::parse(text);
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "BAD JSON: %s\n%s\n", error.what(),
+                     text.c_str());
+        ++failures;
+        return nlohmann::json{};
+    }
+}
+
+} // namespace
+
+int main() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() /
+        ("libliui-jing-backup-agent-test-" +
+         std::to_string(static_cast<long long>(::getpid())));
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    const auto state = root / "state";
+    const auto workspace = root / "workspace";
+    const auto repository = root / "git-repository";
+    const auto snapshot = root / "snapshot";
+    std::filesystem::create_directories(state);
+    std::filesystem::create_directories(workspace);
+    auto opened = jing::SessionStore::open(state.string());
+    check(opened.has_value(), "open state store");
+    if (!opened) {
+        return 1;
+    }
+    jing::SessionStore store = std::move(*opened);
+    check(store.create_new(), "create session");
+    write_file(workspace / "a.txt", "one\n");
+    write_file(workspace / "b.txt", "two\n");
+    const auto initial =
+        jing::create_git_backup(workspace, repository, "initial");
+    check(initial.has_value() && initial->changed,
+          "create initial git backup");
+    if (!initial) {
+        return 1;
+    }
+    check(store.add_backup("git", repository.string(),
+                           workspace.string(), initial->commit,
+                           "initial", store.current_id()),
+          "record git backup");
+    const auto git_backup = store.latest_backup("git");
+    check(git_backup.has_value(), "read git backup");
+
+    std::filesystem::create_directories(snapshot);
+    std::filesystem::copy(
+        workspace, snapshot,
+        std::filesystem::copy_options::recursive,
+        error);
+    check(!error, "copy snapshot fixture");
+    check(store.add_backup("btrfs", snapshot.string(),
+                           workspace.string(), "fixture",
+                           "btrfs", store.current_id()),
+          "record snapshot backup");
+    const auto snapshot_backup = store.latest_backup("btrfs");
+    check(snapshot_backup.has_value(), "read snapshot backup");
+
+    const auto state_backup =
+        jing::create_state_backup(state, root / "state-backups");
+    check(state_backup.has_value(), "create state backup");
+    if (state_backup) {
+        check(store.add_backup(
+                  "state", state_backup->path, state.string(),
+                  std::filesystem::path(state_backup->path)
+                      .filename()
+                      .string(),
+                  "state", store.current_id()),
+              "record state backup");
+    }
+    const auto state_record = store.latest_backup("state");
+    check(state_record.has_value(), "read state backup");
+
+    jing::BackupAgentConfig config;
+    config.backup_source = workspace;
+    config.git_repository = repository;
+    config.snapshot_root = root / "snapshots";
+    config.state_backup_directory = root / "state-backups";
+    config.helper_error = "test helper unavailable";
+
+    if (git_backup) {
+        const auto status =
+            parse(jing::backup_status_json(store, config));
+        check(status.value("ok", false), "backup status ok");
+        check(status["backups"].is_array() &&
+                  !status["backups"].empty(),
+              "backup status lists backups");
+        check(!status.value("deletion_available", true),
+              "agent deletion is disabled");
+
+        const auto listing = parse(jing::backup_inspect_json(
+            store, config, git_backup->id, "", 0));
+        check(listing.value("ok", false), "git listing ok");
+        bool found_file = false;
+        for (const auto &file : listing["files"]) {
+            if (file.value("path", "") == "a.txt") {
+                found_file = true;
+            }
+        }
+        check(found_file, "git listing contains file");
+        const auto content = parse(jing::backup_inspect_json(
+            store, config, git_backup->id, "a.txt", 0));
+        check(content.value("content", "") == "one\n",
+              "git content is from backup");
+
+        write_file(workspace / "a.txt", "changed\n");
+        const auto preview = parse(
+            jing::recovery_preview_json(store, config,
+                                        git_backup->id));
+        check(preview.value("ok", false), "git preview ok");
+        check(preview["files"].size() == 1 &&
+                  preview["files"][0].value("path", "") == "a.txt",
+              "git preview reports changed file");
+        const auto applied = parse(jing::recovery_apply_json(
+            store, config, git_backup->id, {"a.txt"}, false));
+        check(applied.value("ok", false), "git restore ok");
+        check(read_file(workspace / "a.txt") == "one\n",
+              "git restore writes old content");
+        bool found_pre_restore = false;
+        for (const auto &backup : store.recent_backups(32)) {
+            if (backup.message == "pre-restore") {
+                found_pre_restore = true;
+            }
+        }
+        check(found_pre_restore, "git restore records pre-restore");
+    }
+
+    if (snapshot_backup) {
+        const auto listing = parse(jing::backup_inspect_json(
+            store, config, snapshot_backup->id, "", 0));
+        check(listing.value("ok", false),
+              "snapshot listing ok");
+        check(listing["files"].size() == 2,
+              "snapshot lists both files");
+        const auto content = parse(jing::backup_inspect_json(
+            store, config, snapshot_backup->id, "a.txt", 0));
+        check(content.value("content", "") == "one\n",
+              "snapshot content is readable");
+    }
+
+    if (state_record) {
+        const auto listing = parse(jing::backup_inspect_json(
+            store, config, state_record->id, "", 0));
+        check(listing.value("ok", false), "state listing ok");
+        const auto readme = parse(jing::backup_inspect_json(
+            store, config, state_record->id, "README.txt", 0));
+        check(readme.value("content", "").find("Jing selective") !=
+                  std::string::npos,
+              "state README is readable");
+        const auto preview = parse(
+            jing::recovery_preview_json(store, config,
+                                        state_record->id));
+        check(!preview.value("ok", true),
+              "state restore preview refused");
+    }
+
+    const auto git_run =
+        parse(jing::backup_run_json(store, config, "git"));
+    check(git_run.value("ok", false), "agent git backup run ok");
+    const auto state_run =
+        parse(jing::backup_run_json(store, config, "state"));
+    check(state_run.value("ok", false), "agent state backup run ok");
+    const auto btrfs_run =
+        parse(jing::backup_run_json(store, config, "btrfs"));
+    check(!btrfs_run.value("ok", true),
+          "btrfs without helper is refused");
+
+    std::filesystem::remove_all(root, error);
+    return failures == 0 ? 0 : 1;
+}

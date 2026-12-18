@@ -5,6 +5,12 @@
 日志与状态能力。本文不把设置面板/按钮的易用性作为约束；设置界面只是
 人工兜底入口，不是 AI 能力的来源。
 
+进展（2026-12-18）：第 3.3 节的备份工具已首先落地为 `backup_status`、
+`backup_inspect`、`recovery_preview`、`recovery_apply` 和 `backup_run`；
+AI 可以检查和恢复 Git/btrfs 备份、检查状态备份并创建三类备份，但没有删除
+工具。统一 `memory_search`、`operation_context`、`backup_links`、operation
+FTS、异步 job 和冷归档仍待后续阶段。
+
 ## 0. 结论摘要
 
 当前已经实现“底层能力很多，但 AI 看不到完整闭环”：

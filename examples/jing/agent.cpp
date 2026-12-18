@@ -614,6 +614,83 @@ nlohmann::json tools_description() {
            {"description",
             "1-5 search queries; results are merged and deduplicated."}}}},
         nlohmann::json::array({"queries"}));
+    nlohmann::json backup_status_tool = function_tool(
+        "backup_status",
+        "Inspect Jing's configured backup sources, destinations and "
+        "recent backup/snapshot references. Read-only. Use the returned "
+        "backup ids with backup_inspect, recovery_preview and "
+        "recovery_apply. The Agent cannot delete backups or snapshots.",
+        {{"limit",
+          {{"type", "integer"},
+           {"description",
+            "Maximum recent backup records (default 20, max 200)."}}}},
+        nlohmann::json::array());
+    nlohmann::json backup_inspect_tool = function_tool(
+        "backup_inspect",
+        "List files in a backup/snapshot, or read one file from it. Omit "
+        "path to list files; pass a backup-relative path to read its "
+        "contents (UTF-8 text or base64). Applies to Git, btrfs and state "
+        "backups. Read-only. Large content is truncated with "
+        "truncated=true.",
+        {{"backup_id",
+          {{"type", "integer"},
+           {"description", "Backup id from backup_status."}}},
+         {"path",
+          {{"type", "string"},
+           {"description",
+            "Optional backup-relative file path to read."}}},
+         {"max_bytes",
+          {{"type", "integer"},
+           {"description",
+            "Maximum bytes to read (default 65536, max 4194304)."}}}},
+        nlohmann::json::array({"backup_id"}));
+    nlohmann::json recovery_preview_tool = function_tool(
+        "recovery_preview",
+        "Compare a Git or btrfs backup with the current backup source "
+        "and report files that would be restored or are currently "
+        "missing. State backups require offline restore. This is a "
+        "read-only preview; use recovery_apply to restore.",
+        {{"backup_id",
+          {{"type", "integer"},
+           {"description", "Backup id from backup_status."}}},
+         {"limit",
+          {{"type", "integer"},
+           {"description",
+            "Maximum changed files to return (default 200, max 1000)."}}}},
+        nlohmann::json::array({"backup_id"}));
+    nlohmann::json recovery_apply_tool = function_tool(
+        "recovery_apply",
+        "Restore selected files or all files from a Git or btrfs backup "
+        "into the current backup source. Creates a pre-restore safety "
+        "backup first; never deletes files added later. State backups "
+        "must be restored offline with Jing stopped. Deletion of backups "
+        "is not available. Requires workspace-write permission.",
+        {{"backup_id",
+          {{"type", "integer"},
+           {"description", "Backup id from backup_status."}}},
+         {"paths",
+          {{"type", "array"},
+           {"items", {{"type", "string"}}},
+           {"description",
+            "Optional backup-relative file paths to restore."}}},
+         {"all",
+          {{"type", "boolean"},
+           {"description",
+            "Restore all files from the backup. Defaults to false."}}}},
+        nlohmann::json::array({"backup_id"}));
+    nlohmann::json backup_run_tool = function_tool(
+        "backup_run",
+        "Create a new backup now: kind=git commits the current backup "
+        "source to the configured external Git repository; kind=btrfs "
+        "creates a read-only btrfs snapshot through Jing's Polkit "
+        "helper; kind=state creates a selective SQLite+blobs+tools state "
+        "backup. Deletion is not available. btrfs creation may require "
+        "Polkit authentication.",
+        {{"kind",
+          {{"type", "string"},
+           {"enum", {"git", "btrfs", "state"}},
+           {"description", "Backup kind to create."}}}},
+        nlohmann::json::array({"kind"}));
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -645,6 +722,11 @@ nlohmann::json tools_description() {
         std::move(artifact_read_tool),
         std::move(operation_search_tool),
         std::move(journal_query_tool),
+        std::move(backup_status_tool),
+        std::move(backup_inspect_tool),
+        std::move(recovery_preview_tool),
+        std::move(recovery_apply_tool),
+        std::move(backup_run_tool),
         std::move(web_search_tool),
     });
 }
@@ -4051,6 +4133,181 @@ std::string Agent::journal_query(std::string_view arguments) {
     return jing::journal_result_json(*result);
 }
 
+std::string Agent::backup_status(std::string_view arguments) {
+    if (!settings_.backup_status) {
+        return "备份工具未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 backup_status 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object()) {
+        return "backup_status 需要 JSON object 参数";
+    }
+    std::size_t limit = 20;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 200) {
+            return "limit 必须在 1..200 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.backup_status(limit);
+}
+
+std::string Agent::backup_inspect(std::string_view arguments) {
+    if (!settings_.backup_inspect) {
+        return "备份检查工具未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 backup_inspect 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("backup_id") ||
+        !parsed["backup_id"].is_number_integer()) {
+        return "backup_inspect 需要整数参数 backup_id";
+    }
+    const auto id = parsed["backup_id"].get<std::int64_t>();
+    if (id <= 0) {
+        return "backup_id 必须是正整数";
+    }
+    std::string path;
+    if (parsed.contains("path")) {
+        if (!parsed["path"].is_string()) {
+            return "path 必须是字符串";
+        }
+        path = parsed["path"].get<std::string>();
+    }
+    std::size_t max_bytes = 65536;
+    if (parsed.contains("max_bytes")) {
+        if (!parsed["max_bytes"].is_number_integer()) {
+            return "max_bytes 必须是整数";
+        }
+        const auto value = parsed["max_bytes"].get<std::int64_t>();
+        if (value < 1 || value > 4 * 1024 * 1024) {
+            return "max_bytes 必须在 1..4194304 之间";
+        }
+        max_bytes = static_cast<std::size_t>(value);
+    }
+    return settings_.backup_inspect(
+        static_cast<std::uint64_t>(id), path, max_bytes);
+}
+
+std::string Agent::recovery_preview(std::string_view arguments) {
+    if (!settings_.recovery_preview) {
+        return "恢复预览工具未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 recovery_preview 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("backup_id") ||
+        !parsed["backup_id"].is_number_integer()) {
+        return "recovery_preview 需要整数参数 backup_id";
+    }
+    const auto id = parsed["backup_id"].get<std::int64_t>();
+    if (id <= 0) {
+        return "backup_id 必须是正整数";
+    }
+    std::size_t limit = 200;
+    if (parsed.contains("limit")) {
+        if (!parsed["limit"].is_number_integer()) {
+            return "limit 必须是整数";
+        }
+        const auto value = parsed["limit"].get<std::int64_t>();
+        if (value < 1 || value > 1000) {
+            return "limit 必须在 1..1000 之间";
+        }
+        limit = static_cast<std::size_t>(value);
+    }
+    return settings_.recovery_preview(
+        static_cast<std::uint64_t>(id), limit);
+}
+
+std::string Agent::recovery_apply(std::string_view arguments) {
+    if (!settings_.recovery_apply) {
+        return "恢复工具未配置";
+    }
+    if (settings_.permission_mode == PermissionMode::read_only) {
+        return "恢复会写入工作区；当前权限为只读，"
+               "需要 workspace-write 或 full-access";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 recovery_apply 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("backup_id") ||
+        !parsed["backup_id"].is_number_integer()) {
+        return "recovery_apply 需要整数参数 backup_id";
+    }
+    const auto id = parsed["backup_id"].get<std::int64_t>();
+    if (id <= 0) {
+        return "backup_id 必须是正整数";
+    }
+    std::vector<std::string> paths;
+    if (parsed.contains("paths")) {
+        if (!parsed["paths"].is_array()) {
+            return "paths 必须是字符串数组";
+        }
+        for (const auto &item : parsed["paths"]) {
+            if (!item.is_string()) {
+                return "paths 必须是字符串数组";
+            }
+            paths.push_back(item.get<std::string>());
+        }
+    }
+    bool all = false;
+    if (parsed.contains("all")) {
+        if (!parsed["all"].is_boolean()) {
+            return "all 必须是布尔值";
+        }
+        all = parsed["all"].get<bool>();
+    }
+    if (!all && paths.empty()) {
+        return "需要 paths 或 all=true";
+    }
+    return settings_.recovery_apply(
+        static_cast<std::uint64_t>(id), paths, all);
+}
+
+std::string Agent::backup_run(std::string_view arguments) {
+    if (!settings_.backup_run) {
+        return "备份创建工具未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 backup_run 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("kind") ||
+        !parsed["kind"].is_string()) {
+        return "backup_run 需要字符串参数 kind";
+    }
+    const std::string kind =
+        parsed["kind"].get<std::string>();
+    if (kind != "git" && kind != "btrfs" && kind != "state") {
+        return "kind 必须是 git、btrfs 或 state";
+    }
+    return settings_.backup_run(kind);
+}
+
 std::string Agent::run_tool(std::string_view name,
                             std::string_view arguments) {
     if (name == "shell") {
@@ -4139,6 +4396,21 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "journal_query") {
         return journal_query(arguments);
+    }
+    if (name == "backup_status") {
+        return backup_status(arguments);
+    }
+    if (name == "backup_inspect") {
+        return backup_inspect(arguments);
+    }
+    if (name == "recovery_preview") {
+        return recovery_preview(arguments);
+    }
+    if (name == "recovery_apply") {
+        return recovery_apply(arguments);
+    }
+    if (name == "backup_run") {
+        return backup_run(arguments);
     }
     if (name == "web_search") {
         return web_search(arguments);

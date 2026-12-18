@@ -458,6 +458,11 @@
   按需查询外部日志，支持时间/boot/unit/comm/pid/priority/消息过滤和
   默认 24 小时窗口；不复制进 SQLite；`jing.journal` 通过 systemd-cat
   写入并查询唯一消息；
+- AI 备份/恢复工具：`backup_status`/`backup_inspect`/`recovery_preview`/
+  `recovery_apply`/`backup_run` 直接读取和恢复 Git/btrfs 备份、检查状态
+  备份并创建三类备份；恢复前自动 pre-restore，恢复需要 workspace-write；
+  没有删除备份/快照的 Agent 工具；状态备份只能离线恢复；`jing.agent`
+  和 `jing.backup_agent` 验收；
 - DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
   OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
   优先使用 `x-dsh-auth-token`，否则回退 API key；

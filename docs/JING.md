@@ -658,6 +658,11 @@ session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
 artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
 operation_search(query?, workspace?, since_ms?, until_ms?, limit?)
                                               # 结构化操作账本
+backup_status(limit?)                          # 当前配置/helper/最近备份引用
+backup_inspect(backup_id, path?, max_bytes?)   # 列出或读取备份内容
+recovery_preview(backup_id, limit?)            # 只读比较 Git/btrfs 备份
+recovery_apply(backup_id, paths?, all?)        # 恢复选中或全部文件
+backup_run(kind)                              # 创建 git/btrfs/state 备份
 journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
               priority?, query?, limit?)       # 按需查询 systemd journal
 web_search(queries[])                         # 联网搜索 1-5 个查询，合并最多 10 个来源
@@ -677,6 +682,21 @@ comm、priority 过滤并按消息子串过滤；省略 since/until 时默认只
 时间、`realtime_usec`、`boot_id`、`pid`、comm、systemd unit、priority 和
 截断后的 message。日志正文是外部不可信数据；可用 operation_search 的
 时间/boot/pid 关联定位对应系统日志。
+
+AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
+
+- `backup_status` 返回当前备份源、Git 库、快照目录、状态备份目录、helper
+  状态和最近备份记录，包含稳定 `backup_id`；
+- `backup_inspect` 对 Git、btrfs 和状态备份列出文件，或读取单个相对路径；
+  文本按 UTF-8 返回，二进制返回 base64，超过上限返回 `truncated=true`；
+- `recovery_preview` 只读比较 Git 或 btrfs 备份与当前备份源；
+- `recovery_apply` 恢复选中路径或 `all=true`；恢复前自动创建 Git pre-restore
+  提交或 btrfs pre-restore 快照，并写入 backups。恢复需要 workspace-write
+  或 full-access 权限；状态备份只能在停止景后离线恢复；
+- `backup_run` 可以创建 Git、btrfs 或状态备份；btrfs 创建经 Polkit helper，
+  可能弹出系统认证；
+- **Agent 不提供删除备份/快照的工具**；删除仍只能通过设置面板由用户主动
+  两次确认。
 
 ## 11. 原生文件句柄
 

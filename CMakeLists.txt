@@ -1869,6 +1869,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/main.cpp
         examples/jing/agent.cpp
         examples/jing/backup.cpp
+        examples/jing/backup_agent.cpp
         examples/jing/deepseek_account.cpp
         examples/jing/journal_query.cpp
         examples/jing/recovery.cpp
@@ -1949,6 +1950,22 @@ if(LIBLIUI_BUILD_JING)
         nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
     add_test(NAME jing.state_backup COMMAND libliui_jing_state_backup_test)
     set_tests_properties(jing.state_backup PROPERTIES TIMEOUT 32)
+
+    add_executable(libliui_jing_backup_agent_test
+        tests/jing/backup_agent_test.cpp
+        examples/jing/backup.cpp
+        examples/jing/backup_agent.cpp
+        examples/jing/recovery.cpp
+        examples/jing/session_store.cpp
+        examples/jing/state_backup.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_backup_agent_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_backup_agent_test PRIVATE
+        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+    add_test(NAME jing.backup_agent
+        COMMAND libliui_jing_backup_agent_test)
+    set_tests_properties(jing.backup_agent PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_storage_test
         tests/jing/storage_capabilities_test.cpp
