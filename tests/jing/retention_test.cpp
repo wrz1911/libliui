@@ -71,9 +71,9 @@ int main() {
     const auto state_candidates =
         jing::state_backup_retention_candidates(
             state_backups, now);
-    const std::vector<std::uint64_t> expected_state = {9, 4, 5};
+    const std::vector<std::uint64_t> expected_state = {4, 5};
     check(state_candidates == expected_state,
-          "state retention protects newest and time buckets");
+          "state retention keeps 24h and older buckets");
     if (state_candidates != expected_state) {
         for (const auto id : state_candidates) {
             std::fprintf(stderr, "state candidate: %llu\n",

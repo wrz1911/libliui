@@ -109,10 +109,12 @@ state_backup_retention_candidates(
     for (const auto &backup : sorted) {
         const double age = std::max(
             0.0, std::difftime(now, backup.timestamp));
-        std::string bucket;
         if (age <= 86400.0) {
-            bucket = local_bucket(backup.timestamp, "%Y%m%d%H");
-        } else if (age <= 14.0 * 86400.0) {
+            newest = false;
+            continue;
+        }
+        std::string bucket;
+        if (age <= 14.0 * 86400.0) {
             bucket = local_bucket(backup.timestamp, "%Y%m%d");
         } else if (age <= 56.0 * 86400.0) {
             bucket = local_bucket(backup.timestamp, "%G%V");

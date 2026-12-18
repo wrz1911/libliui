@@ -122,8 +122,8 @@
     抽象 socket + SO_PEERCRED，仅同 uid；每请求 fork/exec helper 白名单并
     设 PKEXEC_UID；关闭/到期即退出，不改 Polkit 规则；缓存开启时服务启动
     失败直接报错。`serve` 的 ping/list/shutdown 已在用户命名空间测试。
-    状态页签 `state_retention_enabled` 默认开：状态备份保留最新一份，
-    其余按 24h/14d/8w/6m 时间桶自动清理（手动/Agent 都参与；目录需为
+    状态页签 `state_retention_enabled` 默认开：状态备份保留最新一份和最近
+    24h 全部，其余按 14d 每日/8w 每周/6m 每月时间桶自动清理（手动/Agent 都参与；目录需为
     `jing-state-*` 普通目录），启动、Agent 状态备份和 UI 维护任务触发。
     远端 unixd 归因研究见 `docs/JING-REMOTE-ATTRIBUTION-RESEARCH.md`：
     hello 需未来增加 host_id/boot_id，operation 需执行 host 字段，journal

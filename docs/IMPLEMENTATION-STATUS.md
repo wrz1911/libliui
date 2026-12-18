@@ -495,7 +495,7 @@
   验证用户命名空间下的 ping/list/shutdown；真实 systemd-run/Polkit
   启动仍需本机重新安装 helper 后验证；
 - 状态备份自动保留：`state_retention_enabled` 默认开；保留最新一份，
-  其余按 24h 每小时/14d 每日/8w 每周/6m 每月时间桶清理；启动、Agent
+  最近 24h 全部保留，其余按 14d 每日/8w 每周/6m 每月时间桶清理；启动、Agent
   状态备份、UI 状态备份后的异步维护任务都触发；删除 `jing-state-*`
   目录后才标记 deleted_at；`jing.retention`/`jing.backup_agent` 覆盖；
 - 远端归因研究：`JING-REMOTE-ATTRIBUTION-RESEARCH.md` 记录现状、外部

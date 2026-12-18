@@ -32,9 +32,10 @@ snapshot_retention_candidates(
     std::time_t now);
 
 /*
- * State backup retention: keep the newest backup unconditionally, then
- * one per hour for 24h, one per day for 14d, one per ISO week for 8 weeks
- * and one per month for 6 months. Older entries are candidates.
+ * State backup retention: keep the newest backup unconditionally, keep
+ * all backups from the last 24h, then one per day for 14d, one per ISO
+ * week for 8 weeks and one per month for 6 months. Older entries are
+ * candidates.
  *
  * Unlike btrfs snapshots, all state backup origins are eligible: manual
  * state exports otherwise have no automatic pruning path. The caller must

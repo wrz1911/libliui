@@ -1271,7 +1271,6 @@ std::string backup_run_json(SessionStore &store,
             if (saved) {
                 result_json["backup"] = backup_json(*saved);
             }
-            (void)prune_state_backups_json(store);
             return dump_json(result_json);
         }
         if (kind == "state") {
@@ -1313,6 +1312,7 @@ std::string backup_run_json(SessionStore &store,
             if (saved) {
                 result_json["backup"] = backup_json(*saved);
             }
+            (void)prune_state_backups_json(store);
             return dump_json(result_json);
         }
         if (kind == "btrfs") {
