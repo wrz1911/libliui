@@ -723,7 +723,8 @@ libliui_core_canvas_draw_icon
 - 剪贴板 paste 结果通过窗口的 `paste` 回调异步交付；窗口销毁后不再交付；
   copy 需要有效的输入 serial 和 Wayland data device；
 - 图标注册表是进程级状态，线程安全；注册名覆盖内置通用图标，注销未知名字是
-  no-op；已按尺寸栅格化的图标不会自动失效，需在首次使用前注册/替换；
+  no-op；注册/替换/注销会推进内部栅格版本，已按尺寸缓存的图标在下次绘制时
+  重新栅格化（不新增公共符号）；
 - `libliui_result` 在编译期固定为 32 位；`libliui_core_result_message` 以
   32 位无符号值接收，未知值返回 `unknown result` 而不触发越界枚举读取；
 - `libliui_ui` 的本地化句柄是不透明指针：locale/catalog 由库分配并通过

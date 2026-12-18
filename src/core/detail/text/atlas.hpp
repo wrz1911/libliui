@@ -162,6 +162,7 @@ namespace libliui::text {
         Sheet mono_{VK_FORMAT_R8_UNORM, 1024, 2048, 1.f / 1024.f}, color_{VK_FORMAT_B8G8R8A8_UNORM, 0, 1024, 0.f};
         bool reset_ = false;
         CacheMap<AtlasEntry> icons_;
+        std::uint64_t icon_revision_ = 0;
         CacheMap<AtlasEntry> shadow_glyphs_;
         std::vector<uint8_t> scratch_;
         Sheet shadow_{VK_FORMAT_R8_UNORM, 0, 2048, 0.f};

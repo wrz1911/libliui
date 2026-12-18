@@ -5,6 +5,7 @@
 #include "text/icons.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -35,6 +36,8 @@ namespace libliui::text {
             std::mutex mutex;
             std::unordered_map<std::string, std::string> svgs;
         };
+
+        std::atomic<std::uint64_t> icon_revision{0};
 
         IconRegistry &icon_registry() {
             static IconRegistry registry;
@@ -198,6 +201,7 @@ namespace libliui::text {
         IconRegistry &registry = icon_registry();
         std::lock_guard lock(registry.mutex);
         registry.svgs.insert_or_assign(std::string(name), std::string(svg));
+        icon_revision.fetch_add(1, std::memory_order_release);
         return true;
     }
 
@@ -207,7 +211,16 @@ namespace libliui::text {
         }
         IconRegistry &registry = icon_registry();
         std::lock_guard lock(registry.mutex);
-        return registry.svgs.erase(std::string(name)) != 0;
+        const bool removed =
+            registry.svgs.erase(std::string(name)) != 0;
+        if (removed) {
+            icon_revision.fetch_add(1, std::memory_order_release);
+        }
+        return removed;
+    }
+
+    std::uint64_t icon_registry_revision() noexcept {
+        return icon_revision.load(std::memory_order_acquire);
     }
 
 } // namespace libliui::text

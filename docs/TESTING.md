@@ -1895,3 +1895,33 @@ bash tests/integration/graphic_regression.sh build
 - 全 15 个公共预设通过且计数不变；ASan/UBSan 为 `asan` 72/72、
   `media-asan` 128/128；`static`、`media-static`、`file-picker-static`
   安装消费者烟测通过；`git diff --check` 与文档链接检查通过。
+
+## 65. 应用级重新栅格化策略（B2，2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_ui_core_test \
+  libliui_canvas_core_offscreen_test
+ctest --test-dir build -R '^ui\.core_state$' --output-on-failure
+# 需要真实 Wayland 会话
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' \
+  --output-on-failure
+```
+
+- `ui.core_state` 验证运行时 `register_icon`/`unregister_icon` 推进内部
+  图标栅格版本；
+- `core.canvas_core_offscreen` 注册满幅 SVG 图标并绘制，确认四角覆盖；
+  注册同名缩进 SVG 后再次绘制同一尺寸，确认角部透明、中心仍覆盖，说明
+  `Atlas::icon` 的缓存按版本失效并重新栅格化；
+- 字形/图标缓存键包含物理尺寸，scale 变化重新栅格；路径 mask 按 scale
+  缓存。景在检测到 `Theme` 对象变化时清空布局缓存、重建借用主题的
+  `DocumentHitTester` 并清输入布局；内置 light/dark/high-contrast 主题的
+  文档度量一致，scale 不使逻辑布局失效；
+- 景当前没有应用级保留栅格纹理缓存，条目仍逐帧绘制；引入保留条目的纹理
+  缓存需要新的公共离屏图像/纹理接口与产品决策，未在本次实施；
+- 当前景以固定浅色主题运行，没有运行时主题切换入口；`Theme` 变化清理
+  路径为后续主题替换保留，不改变固定主题行为；
+- 2026-12-18 实测：`ui.core_state`、`core.canvas_core_offscreen`、
+  `jing.ui_smoke` 通过；全 15 个公共预设通过且计数不变；ASan/UBSan 为
+  `asan` 72/72、`media-asan` 128/128；安装消费者烟测通过；
+- 未新增公共 ABI；图标替换/注销的公开头注释已更新为下一帧重新栅格化。

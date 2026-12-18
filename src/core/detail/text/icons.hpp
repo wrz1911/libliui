@@ -26,8 +26,10 @@ namespace libliui::text {
     bool rasterize_svg_argb(std::string_view svg, int size, std::vector<uint8_t> &argb);
 
     // Runtime icon registry. Registered names override the compiled generic set.
-    // Icons are cached by rendered size; register or replace icons before first use.
+    // Icons are cached by rendered size; registry changes invalidate cache
+    // entries so later draws rasterize the new SVG.
     bool register_icon(std::string_view name, std::string_view svg);
     bool unregister_icon(std::string_view name);
+    std::uint64_t icon_registry_revision() noexcept;
 
 } // namespace libliui::text

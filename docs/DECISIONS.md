@@ -70,7 +70,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-13 | 阶段 2 先以内部静态目标 `libliui_ui_internal` 迁移 Lyren 可复用的即时模式 UI、控件、动画、文本编辑、帧调度与通用主题；只保留 Paper/Obsidian 两套内置主题和通用图标集；应用 i18n 词库、shortcut 动作表、音乐专属部分不导入；公开 `libliui_ui` API 与 core 输入接口按需求继续补齐 | 需求驱动开发；先恢复完整能力再稳定公共边界 |
 | B-14 | 公共 Window 回调表追加指针/键盘/焦点/IME 回调；旧调用方按 `struct_size` 前缀兼容；输入事件使用 `struct_size` 版本化结构，指针坐标为窗口内容逻辑坐标，`set_text_input` 接受内容坐标并复制周围文本 | 阶段 2 前置输入/IME 基础 |
 | B-15 | 公共 cursor API 按窗口生效；剪贴板采用窗口级异步 paste 事件，不返回悬空回调；copy 要求有效输入 serial 和 data device；`Clipboard::set_text` 的内部返回值用于公共错误语义 | 将剪贴板纳入输入生命周期管理 |
-| B-16 | 图标系统增加进程级、线程安全的运行时注册表；公开 `register_icon`/`unregister_icon` 和 Canvas 图标绘制；注册名覆盖内置通用图标，已栅格化缓存不自动失效 | 为按需求增加应用图标保留扩展点 |
+| B-16 | 图标系统增加进程级、线程安全的运行时注册表；公开 `register_icon`/`unregister_icon` 和 Canvas 图标绘制；注册名覆盖内置通用图标，已栅格化缓存不自动失效（B-472 起支持运行时替换后自动失效） | 为按需求增加应用图标保留扩展点 |
 | B-17 | 原作者的 UI 功能先完整迁入内部通用实现并通过预览/输入测试；先完成 HiDPI、非重叠/碰撞检测、自适应布局等基础，之后等奇门 App、issue 或 PR 提出真实需求，再冻结公开 `libliui_ui` C ABI/C++ API。当前公开 C/C++ 边界为 core 的窗口、Canvas、输入/IME、cursor、剪贴板和图标机制 | A-21、A-22；先基础后公共 UI 边界 |
 | B-18 | UI 基础第一批：内部 `layout::flow` 提供非重叠行/列流式布局、自动换行、min/max 约束、grow/shrink、padding/gap、溢出标志；测试覆盖碰撞检测、1x–2x 像素吸附，KWin 真实 1.5x 分数缩放验证通过 | A-22；先把基础做稳 |
 | B-19 | 新增内容测量基础（`ui::Size`、`measure::text/wrapped_text/button`、`Ui::measure_*`）；布局从调用方硬编码尺寸逐步转向控件测量尺寸。先实现单行/换行文本与按钮的第一批测量，完整约束感知 Measure/Arrange 后续补 | 用户确认只关注最基础能力；测量是自适应/命中目标/文本溢出的根 |
@@ -537,6 +537,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-469 | B2 非 sRGB Texture/Image：新增 `libliui_core_color_space`/`libliui_core_pixel_format`、Texture/Image 扩展描述符与 `create_ex` 入口；支持预乘 RGBA8/RGBA16F 及 SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020 源颜色空间；采样转换到当前工作空间，SDR 裁剪到 sRGB，HDR 保留线性 BT.2020；旧 create 函数保持 sRGB/RGBA8 快捷语义；C++ 封装同步 | 用户允许 B2 兼容追加；补齐非 sRGB 纹理入口；不修改已有 ABI 符号/结构布局；color-representation 和默认 SDR 线性工作空间留后续；B-467、B-468 |
 | B-470 | B2 HDR 原始输出验证：增加内部 `Renderer::capture_next_raw` 与 `libliui_hdr_raw_verify_test`，在 KWin 虚拟会话读取实际 RGBA16F 交换链像素，校验 scrgb/PQ/P3 白色/0.5 灰的编码与名义亮度；脚本 `tests/integration/hdr_raw_wayland.sh` | 用户选择按顺序推进 HDR 原始输出验证、默认 SDR 线性工作空间和应用级重栅格化，B4 暂缓；原始交换链读取是软件验证工具，不新增公共 ABI；真实显示器亮度/色彩测量与 tone mapping 仍需硬件条件；B-469 |
 | B-471 | B2 默认 SDR 线性工作空间：所有窗口统一到线性 BT.2020 工作空间（1.0=203 cd/m²）、RGBA16F 中间帧与最终合成；DEFAULT/CUSTOM/ICC 目标最终编码 sRGB 8-bit；图层、材质、mask 与 offscreen 路径统一线性混合；源图元颜色/纹理转换；默认 8-bit 捕获直接读取最终 sRGB 像素，HDR 捕获仍逆变换；不新增公共 ABI | 用户在 B2 颜色管理主线后选择按顺序推进 HDR 原始输出验证、默认 SDR 线性工作空间和应用级重栅格化；接受默认 SDR 像素基线、性能和 UI 图形回归基线变化；真实显示器亮度/色彩测量、tone mapping、color-representation 留后续；B-468、B-470 |
+| B-472 | B2 应用级重新栅格化：图标注册表维护内部栅格版本，替换/注销后 `Atlas::icon` 丢弃图标缓存并在下次绘制重新栅格化；字形/图标缓存键包含物理尺寸，scale 变化自然重建；景在 `Theme` 对象变化时清理 `EntryViewCache`、`DocumentHitTester` 与输入布局缓存；文档化应用自有栅格缓存按 scale/主题/资源版本失效；不新增公共 ABI | 评估确认景没有应用级保留栅格纹理缓存，条目仍按帧绘制；核心栅格缓存在 scale/资源变化下需正确失效，主题颜色与覆盖度分离且内置主题度量为常量。引入保留渲染条目纹理需要新的公共离屏图像/纹理缓存 API 与产品决策，留待后续；B-466、B-471 |
 
 ## 3. 继承自 Lyren
 

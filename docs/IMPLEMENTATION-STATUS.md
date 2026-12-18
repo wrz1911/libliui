@@ -242,6 +242,10 @@
   线性 BT.2020 工作空间、每交换链槽位 RGBA16F 中间帧和最终合成；默认
   SDR 目标最终编码回 sRGB；图层、材质、mask 与 offscreen 辅助均在线性
   工作空间混合，UI 图形回归基线更新（B-471）；
+- 应用级重新栅格化：图标注册表维护内部版本，`Atlas::icon` 在版本变化时
+  清除图标缓存并重新栅格化；字形/图标按物理尺寸缓存，scale 变化自然重建；
+  景检测 `Theme` 对象变化时清理布局缓存、命中测试器与输入布局，并文档化
+  应用自有栅格缓存必须包含物理 scale/主题/资源版本（B-472）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
@@ -317,8 +321,8 @@
   HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成已实现（B-468）；
   非 sRGB Texture/Image 公共入口已实现（B-469）；实际交换链原始像素/
   名义亮度软件校验已实现（B-470）；默认 SDR 的线性工作空间已实现
-  （B-471）；真实显示器亮度/色彩测量与 tone mapping、重新栅格化策略和
-  color-representation 扩展仍开放；
+  （B-471）；应用级重新栅格化策略已实现（B-472）；真实显示器亮度/色彩
+  测量与 tone mapping 和 color-representation 扩展仍开放；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

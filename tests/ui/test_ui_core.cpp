@@ -283,7 +283,11 @@ int main() {
 
     constexpr std::string_view icon_svg =
         R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="#000000"/></svg>)";
+    const std::uint64_t icon_revision =
+        libliui::text::icon_registry_revision();
     check(libliui::text::register_icon("libliui-test-icon", icon_svg), "register runtime icon");
+    check(libliui::text::icon_registry_revision() > icon_revision,
+          "runtime icon registration advances the raster revision");
     std::vector<std::uint8_t> coverage;
     check(libliui::text::rasterize_icon("libliui-test-icon", 8, coverage), "rasterize runtime icon");
     check(coverage.size() == 64, "runtime icon size");
@@ -292,6 +296,9 @@ int main() {
           }),
           "runtime icon coverage");
     check(libliui::text::unregister_icon("libliui-test-icon"), "unregister runtime icon");
+    check(libliui::text::icon_registry_revision() >
+              icon_revision + 1,
+          "runtime icon unregistration advances the raster revision");
     check(!libliui::text::rasterize_icon("libliui-test-icon", 8, coverage), "unregistered icon absent");
 
     if (failures != 0) {

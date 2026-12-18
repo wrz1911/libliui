@@ -35,6 +35,7 @@ namespace libliui::text {
         color_ = Sheet{VK_FORMAT_B8G8R8A8_UNORM, 0, 1024, 0.f};
         shadow_ = Sheet{VK_FORMAT_R8_UNORM, 0, 2048, 0.f};
         icons_.clear();
+        icon_revision_ = icon_registry_revision();
         shadow_glyphs_.clear();
         scratch_.clear();
         mono_.texture =
@@ -106,6 +107,7 @@ namespace libliui::text {
         full.glyphs.clear();
         if (&full != &color_) {
             icons_.clear();
+            icon_revision_ = icon_registry_revision();
         }
         if (&full == &shadow_) {
             shadow_glyphs_.clear();
@@ -204,6 +206,11 @@ namespace libliui::text {
     }
 
     const AtlasEntry &Atlas::icon(std::string_view name, int size) {
+        const std::uint64_t revision = icon_registry_revision();
+        if (revision != icon_revision_) {
+            icons_.clear();
+            icon_revision_ = revision;
+        }
         CacheKey::View key{name, static_cast<uint32_t>(size)};
         if (auto it = icons_.find(key); it != icons_.end()) {
             return it->second;

@@ -198,3 +198,6 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
   公共符号或公共头；
   公共 C 头仍为 119 个、共享 target 仍为 30 个。默认 8-bit 交换链格式
   与捕获输出编码不变；UI 图形回归基线随线性混合更新。
+- 后续 B-472 只增加内部图标注册表版本号、Atlas 图标缓存失效与景的
+  `Theme` 变化缓存清理；公共 C 头注释更新为可运行时替换图标，但未新增
+  符号或头文件，公共 ABI/库存数量不变。

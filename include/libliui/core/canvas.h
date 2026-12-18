@@ -34,8 +34,9 @@ typedef enum libliui_core_pixel_format {
 
 /*
  * Registers an application SVG icon under name. Registered names override the
- * built-in generic icon set. Icons already rasterized at a given size are
- * cached; register or replace icons before their first use.
+ * built-in generic icon set. Rasterized icons are cached per physical size;
+ * replacing or unregistering a name invalidates that cache so the next draw
+ * re-rasterizes it.
  */
 LIBLIUI_API libliui_result
 libliui_core_register_icon(const char *name,

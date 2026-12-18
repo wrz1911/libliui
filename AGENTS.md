@@ -95,8 +95,7 @@
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
   用户在 B2 颜色管理主线后选择按顺序推进 HDR 原始输出/名义亮度验证、
   默认 SDR 的线性工作空间和应用级重新栅格化，B4 暂缓。B2 仍需处理真实
-  显示器亮度/色彩测量与 tone mapping、color-representation 扩展和应用级
-  重新栅格化策略。
+  显示器亮度/色彩测量与 tone mapping 和 color-representation 扩展。
 - B2 HDR 输出首阶段（B-467）：保持预乘 sRGB 工作空间；内置 scRGB、BT.2100
   PQ、Display P3 交换链改用 `R16G16B16A16_SFLOAT` +
   `VK_COLOR_SPACE_PASS_THROUGH_EXT`，`ui.frag` 做最终输出编码；HDR 参考白
@@ -125,6 +124,12 @@
   目标最终 sRGB 编码；图层/material/mask/offscreen 也在线性工作空间混合，
   material shader 参数与输出按工作空间语义；offscreen CPU 编码 sRGB，
   UI 图形回归基线更新；`hdr_raw_verify` 的 HDR 模式路径不变；不改公共 ABI。
+- B2 应用级重新栅格化（B-472）：注册/替换/注销图标推进内部版本，
+  `Atlas::icon` 检测版本后清除图标缓存并重新栅格化；字形/图标/路径 mask
+  仍按物理尺寸缓存，scale 变化自然重建。景在 `Theme` 对象变化时清空
+  `EntryViewCache`、`DocumentHitTester` 和输入布局；文档化应用自有栅格
+  缓存需按物理 scale/主题/资源版本失效。景没有保留渲染条目的纹理缓存；
+  不新增公共 ABI。
 - HDR 色彩调研：[Wayland color-management protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml)
   明确 Windows-scRGB 允许负值/>1、需浮点格式，1.0≈80 cd/m²、参考白建议
   2.5375≈203 cd/m²；Windows-BT.2100 参考白同为 203 cd/m²。Vulkan WSI 的

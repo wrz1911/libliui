@@ -2253,6 +2253,7 @@ public:
     libliui::core::Application *application = nullptr;
     libliui::core::Window *window = nullptr;
     const Theme *theme_ = nullptr;
+    const Theme *cache_theme_ = nullptr;
     std::unique_ptr<jing::Agent> agent;
     std::unique_ptr<jing::SessionStore> session_store;
     std::unique_ptr<jing::AsyncBackupJobs> backup_jobs;
@@ -2321,6 +2322,18 @@ public:
         }
         input_scroll_line_ = 0;
         input_dragging_ = false;
+        input_layout_.clear();
+    }
+
+    void reset_appearance_caches() {
+        // Scale changes keep these logical layout caches; core glyph/icon/path
+        // mask caches re-rasterize by physical size. A different theme can
+        // change style metrics, so drop theme-dependent app caches and the
+        // borrowed-theme hit tester.
+        conversation_view_cache_.clear();
+        system_view_cache_.clear();
+        trajectory_view_cache_.clear();
+        hit_tester_.reset();
         input_layout_.clear();
     }
 
@@ -7895,6 +7908,10 @@ public:
         }
         window_width = size->width;
         window_height = size->height;
+        if (cache_theme_ != &theme) {
+            cache_theme_ = &theme;
+            reset_appearance_caches();
+        }
         theme_ = &theme;
         auto *document_tester = document_hit_tester();
         libliui::ui::Canvas canvas(base, theme);

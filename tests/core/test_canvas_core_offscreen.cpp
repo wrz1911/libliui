@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/loop.hpp"
@@ -2067,6 +2068,47 @@ int main() {
                   "Display P3 Image converts to sRGB in SDR rendering");
             libliui_core_image_destroy(p3_image);
         }
+
+        constexpr std::string_view cache_icon_name =
+            "libliui-cache-replacement-test";
+        constexpr std::string_view full_icon_svg =
+            R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="0" y="0" width="24" height="24" fill="#ffffff"/></svg>)";
+        constexpr std::string_view inset_icon_svg =
+            R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="#ffffff"/></svg>)";
+        const auto draw_test_icon = [&](std::string_view svg) {
+            check(libliui_core_register_icon(
+                      cache_icon_name.data(),
+                      static_cast<std::uint32_t>(cache_icon_name.size()),
+                      svg.data(),
+                      static_cast<std::uint32_t>(svg.size())) ==
+                      LIBLIUI_RESULT_OK,
+                  "cache replacement icon can be registered");
+            return render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_draw_icon(
+                          &canvas, cache_icon_name.data(),
+                          static_cast<std::uint32_t>(
+                              cache_icon_name.size()),
+                          libliui_rect{16.0f, 16.0f, 96.0f, 96.0f},
+                          libliui_color{1.0f, 1.0f, 1.0f, 1.0f}) ==
+                          LIBLIUI_RESULT_OK,
+                      "cache replacement icon draws");
+            });
+        };
+        const auto full_icon_image = draw_test_icon(full_icon_svg);
+        const auto full_icon_corner = pixel_at(full_icon_image, 32, 32);
+        const auto full_icon_center = pixel_at(full_icon_image, 64, 64);
+        check(full_icon_corner.a >= 250 && full_icon_center.a >= 250,
+              "first icon raster fills the draw rect");
+        const auto inset_icon_image = draw_test_icon(inset_icon_svg);
+        const auto inset_icon_corner = pixel_at(inset_icon_image, 32, 32);
+        const auto inset_icon_center = pixel_at(inset_icon_image, 64, 64);
+        check(inset_icon_corner.a < 40 && inset_icon_center.a >= 250,
+              "replaced icon invalidates the cached rasterization");
+        check(libliui_core_unregister_icon(
+                  cache_icon_name.data(),
+                  static_cast<std::uint32_t>(cache_icon_name.size())) ==
+                  LIBLIUI_RESULT_OK,
+              "cache replacement icon can be unregistered");
 
         libliui_core_path_destroy(rect);
     } catch (const std::exception &error) {
