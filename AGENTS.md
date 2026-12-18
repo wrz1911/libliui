@@ -90,8 +90,12 @@
     账号面板在左栏“设置”；发送钮左侧管理当前会话的模型/思考强度。
   - 发送钮左侧还有权限模式（`read_only`/`workspace_write`/`full_access`），
     按会话保存；工作区取进程启动目录，完全权限跳过 shell/文件写入审批。
-  - 景的输入框是自绘编辑器（光标/选区/鼠标定位/剪贴板快捷键），会话和系统
-    滚动条支持拖动；输入与滚动状态由 `examples/jing/main.cpp` 自己维护。
+  - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
+    Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
+    鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。
+    输入与滚动状态由 `examples/jing/main.cpp` 维护。
+  - 会话区和系统区条目支持右键“复制”（复制该条目正文）；两区复用条目缓存
+    命中与剪贴板路径。会话和系统滚动条支持拖动。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮

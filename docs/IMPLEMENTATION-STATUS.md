@@ -440,8 +440,11 @@
   审批；完全权限不弹审批；模式随会话持久化；
 - 景的三栏布局：无外圈卡片/栏间空隙，1px 细线隔开侧栏、会话和系统栏；
   栏宽随窗口与全屏缩放，会话列/输入卡分别限制为 880px/912px 并保持居中对齐；
-- 输入框自由编辑：可见光标、选区、方向键/Home/End、Shift 选择、
-  Ctrl+方向键/ A/C/V/X、Backspace/Delete、鼠标点击与拖动选择，长文本横向滚动；
+- 输入框自由编辑：加高的多行输入框、自动换行和纵向滚动；Enter 发送、
+  Shift+Enter 换行、方向键上下跨行、Home/End 行首行尾、Ctrl+Home/End 文档
+  首尾、Shift 选择、Ctrl+方向键、Backspace/Delete、Ctrl+Backspace/Delete、
+  Ctrl+Z/Y 与 Ctrl+Shift+Z 撤销/重做、Ctrl+A/C/V/X、鼠标点击/拖动/双击
+  选词/三击选行，以及输入框右键菜单（撤销/重做/剪切/复制/粘贴/全选）；
 - 输入回退：英文/关闭输入法时直接使用按键文本；中文预编辑/提交到达时
   移除对应的按键回退文本，兼容两种文本输入来源；
 - 景的模型流式过程：Chat Completions SSE 增量累积 reasoning/content/tool_calls，
@@ -473,6 +476,7 @@
   response、Agent event 与 approval_request；复用 Agent 循环、SessionStore、
   DeepSeek 凭据、压缩和审批，并持久化用户/助手/工具事件；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
+- 会话与系统条目右键菜单：点击条目弹出“复制”菜单，复制该条目正文；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；
 - 可选 `libliui_media_core`：单曲目元数据、播放状态机与 position/duration/
