@@ -110,12 +110,14 @@ def main() -> int:
         button = find_child("OK Button")
         slider = find_child("Amount Slider")
         editor = find_child("Editor")
+        generic = find_child("Generic Node")
         if (window is None or button is None or slider is None or
-                editor is None or
+                editor is None or generic is None or
                 window.get_name() != "Fixture Window" or
                 button.get_role_name() != "button" or
                 slider.get_role_name() != "slider" or
-                editor.get_role_name() not in ("text", "text field", "entry")):
+                editor.get_role_name() not in ("text", "text field", "entry") or
+                generic.get_role_name() != "unknown"):
             print("unexpected AT-SPI tree", file=sys.stderr)
             return 1
         if (slider.get_description() != "Adjust the amount" or

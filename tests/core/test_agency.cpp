@@ -376,6 +376,9 @@ int main() {
     check(step.contains("result") &&
               near(step["result"].value("time", 0.0), 16.0),
           "time.control steps the virtual clock");
+    check(step["result"].contains("seq") &&
+              step["result"]["seq"].is_number_integer(),
+          "time.control returns the World sequence");
     world.resume();
     world.advance(4.0);
     check(near(world.time_ms(), 20.0),

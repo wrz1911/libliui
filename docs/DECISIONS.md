@@ -548,6 +548,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-480 | B4 Agency v0 触摸覆盖补齐：景与奇门注册公共 `Window::inject_touch` 回调并把单触点 down/move/up/cancel 映射为指针 press/move/cancelled-release，保持 `input.inject` touch 与真实触摸共用同一窗口路径；Notepad/UI preview 继续使用 `TouchPointer`；`jing.agency` 用触摸切换聊天标签，`qimen.agency` 用触摸拖动主分栏 | 用户允许继续 B4 后续功能；景/奇门没有多指手势语义，采用单触点映射而非引入第二套触摸状态机；公共 `inject_touch` 在 B-476 已加入，本次不加 ABI；B-479、B-476 |
 | B-481 | B4 Agency v0 describe schema：命令 `arguments` 采用 JSON Schema 2020-12 的受支持子集并在 World 调用命令前校验；支持 `type`/`properties`/`required`/`enum`/`minimum`/`maximum`/`additionalProperties:false`，未知关键字忽略；空 schema 接受任意对象 | 用户允许继续 B4 后续功能；采用可增量扩展的 JSON Schema 子集而非自定义 DSL；校验在 World 内执行，同时对 C API 与 JSON-RPC 生效；不加公共 ABI；B-480 |
 | B-482 | B4 Agency v0 多 Session 策略：同一 server 的 session 共享一个 World；服务端单线程按 poll/连接顺序完整串行处理请求，后写覆盖前写，无跨请求事务；响应 `seq` 作为顺序/过期判断；fixture 增加共享 `bump` 命令，server/server_poll 测试验证两 session 命令都落到同一 World | 用户允许继续 B4 后续功能；沿用现有单线程 poll 实现，不引入锁/队列或跨 session 事务；明确测试与文档边界；不新增公共 ABI；B-481 |
+| B-483 | B4 Agency v0 时间/AT 映射收尾：`time.control` 响应追加 `seq`；Agency `generic` 角色不再映射为 grouping，而是保持 UI a11y 的 generic/AT-SPI unknown 角色；fixture 增加 generic 节点，真实 AT-SPI 客户端断言角色 | 用户允许继续 B4 后续功能；时间控制也提供统一顺序字段；generic 不应被误读为容器；不新增公共 C ABI；B-482、B-481 |
 
 ## 3. 继承自 Lyren
 

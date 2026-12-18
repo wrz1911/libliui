@@ -258,8 +258,8 @@
 - 公共窗口触摸注入：新增 `libliui_core_window_inject_touch` 与 C++26
   `Window::inject_touch`；Notepad/UI preview 的 Agency `input.inject` 支持
   touch 并接入现有 `TouchPointer`；UI preview 合并输入时先应用 pointer
-  再应用 touch，避免触摸状态被鼠标状态覆盖；景与奇门仍未接入触摸
-  （B-476）；
+  再应用 touch，避免触摸状态被鼠标状态覆盖；景与奇门于 B-480 补齐单触点
+  映射（B-476）；
 - 景的远端文件 provider 接入：新增 `FileProvider`/`FileHandle` 与本地/
   远端实现、unixd `file.canonical`；`--unix-socket` 时 `fs_open/read/write/
   truncate/stat/sync/close/list` 走远端，远端工作区根为 unixd cwd；本机
@@ -285,6 +285,9 @@
   poll/连接顺序串行处理完整请求；fixture 的共享 `bump` 命令由
   `agency.server` 与 `agency.server_poll` 验证多个 session 都更新同一节点
   （B-482）；
+- Agency v0 时间/AT 映射收尾：`time.control` 响应包含 `seq`；Agency
+  `generic` 角色映射为 UI a11y generic（AT-SPI unknown），不再误作
+  grouping；`agency.atspi` 真实客户端断言该角色（B-483）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

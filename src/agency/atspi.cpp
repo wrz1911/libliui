@@ -109,8 +109,11 @@ std::uint32_t map_role(std::string_view role) {
     if (role == "radio_button" || role == "radio") {
         return LIBLIUI_UI_A11Y_ROLE_RADIO_BUTTON;
     }
-    if (role == "group" || role == "grouping" || role == "generic") {
+    if (role == "group" || role == "grouping") {
         return LIBLIUI_UI_A11Y_ROLE_GROUPING;
+    }
+    if (role == "generic") {
+        return LIBLIUI_UI_A11Y_ROLE_GENERIC;
     }
     if (role == "scroll_pane") {
         return LIBLIUI_UI_A11Y_ROLE_SCROLL_PANE;

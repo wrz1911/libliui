@@ -286,7 +286,8 @@ namespace libliui::agency {
                            ? result(id,
                                     Json{{"time", world_.time_ms()},
                                          {"paused", world_.paused()},
-                                         {"rate", world_.rate()}})
+                                         {"rate", world_.rate()},
+                                         {"seq", world_.seq()}})
                            : Json();
             }
             if (method == "render.snapshot") {

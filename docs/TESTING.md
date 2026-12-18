@@ -2159,3 +2159,23 @@ ctest --test-dir build -R '^agency\.server(_poll)?$' \
   editor 得到 `bumped 2`，证明两个请求都落在同一 World 且没有丢失；
 - 2026-12-19 实测 `agency.server` 与 `agency.server_poll` 通过；文档链接与
   `git diff --check` 通过。
+
+## 76. Agency v0 时间响应与 generic AT 映射（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_agency libliui_agency_atspi \
+  libliui_agency_world_test libliui_agency_atspi_fixture
+# agency.atspi 需要真实无障碍总线
+ctest --test-dir build -R '^(core\.agency_world|agency\.atspi)$' \
+  --output-on-failure
+```
+
+- `time.control` 成功响应包含 `seq`，与 `act`/`input.inject`/`command` 的
+  排序字段一致；
+- Agency AT-SPI 适配器的 `generic` 角色改为 UI a11y `GENERIC`（实际
+  AT-SPI 角色名为 `unknown`），不再落入 `GROUPING`；
+- fixture 增加 `generic` 节点；真实 AT-SPI 客户端遍历树并断言其角色；
+  `core.agency_world` 断言 time.control 响应带整数 `seq`；
+- 2026-12-19 实测两项测试通过；文档链接 47 文件/313 链接/0 missing；
+  `git diff --check` 通过。

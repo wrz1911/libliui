@@ -133,6 +133,20 @@ namespace {
         button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
         libliui_agency_world_set_node(world, &button);
     }
+
+    void set_generic(libliui_agency_world *world) {
+        libliui_agency_node_desc node{};
+        node.struct_size = sizeof(node);
+        node.id = "generic";
+        node.parent = "root";
+        node.role = "generic";
+        node.name = "Generic Node";
+        node.bounds[0] = 10.0;
+        node.bounds[1] = 150.0;
+        node.bounds[2] = 80.0;
+        node.bounds[3] = 24.0;
+        libliui_agency_world_set_node(world, &node);
+    }
 } // namespace
 
 int main(int argc, char **argv) {
@@ -164,6 +178,7 @@ int main(int argc, char **argv) {
     set_button(world, "OK Button");
     set_slider(world, 25.0);
     set_editor(world, 0, 0, "idle");
+    set_generic(world);
 
     libliui_agency_atspi_desc adapter_desc{};
     adapter_desc.struct_size = sizeof(adapter_desc);

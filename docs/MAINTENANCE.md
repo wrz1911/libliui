@@ -60,7 +60,7 @@
 | ID | 事项 | 暂缓原因 |
 |---|---|---|
 | B2 大项（剩余） | 真实显示器亮度/色彩测量与 tone mapping、color-representation 扩展 | 新功能/硬件验证范围较大；应用级滚动锚定（B-466）、HDR 输出编码/格式（B-467）、HDR 线性工作空间（B-468）、非 sRGB Texture/Image 入口（B-469）、原始输出/名义亮度软件校验（B-470）、默认 SDR 线性工作空间（B-471）和应用级重新栅格化（B-472）已完成 |
-| B4 | 远端 unixd 文件句柄 provider（B-473）与景 `fs_*` 远端接入（B-477，远端工作区根为 unixd cwd；`fs_watch` 远端不支持）、景 World/AT-SPI 扩展（B-474）、SSH 密码/PAM 代码路径验收（B-475，临时命名空间 + `pam_permit` 夹具；真实系统密码/PAM 策略未验证）、Agency v0 触摸注入（B-476，Notepad/UI preview；景/奇门于 B-480 补齐）、Agency v0 键名映射（B-478，四宿主）、Agency v0 指针扩展字段（B-479）、Agency v0 describe schema 校验（B-481）、Agency v0 多 Session 串行策略与回归（B-482）已完成；桌面输入/屏幕捕获、`libliui_unix_plugins`、Agency v0 其余未决项仍待 | 后续功能/协议阶段，不在本维护目标内；B4 由用户后续放行逐项推进 |
+| B4 | 远端 unixd 文件句柄 provider（B-473）与景 `fs_*` 远端接入（B-477，远端工作区根为 unixd cwd；`fs_watch` 远端不支持）、景 World/AT-SPI 扩展（B-474）、SSH 密码/PAM 代码路径验收（B-475，临时命名空间 + `pam_permit` 夹具；真实系统密码/PAM 策略未验证）、Agency v0 触摸注入（B-476，Notepad/UI preview；景/奇门于 B-480 补齐）、Agency v0 键名映射（B-478，四宿主）、Agency v0 指针扩展字段（B-479）、Agency v0 describe schema 校验（B-481）、Agency v0 多 Session 串行策略与回归（B-482）、时间响应 `seq` 与 generic/AT 映射（B-483）已完成；桌面输入/屏幕捕获、`libliui_unix_plugins`、Agency v0 其余未决项仍待 | 后续功能/协议阶段，不在本维护目标内；B4 由用户后续放行逐项推进 |
 
 ## 明确不做
 
