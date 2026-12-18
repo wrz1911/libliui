@@ -281,6 +281,10 @@
   受支持子集并在 `World::invoke_command` 前校验；支持 `type`/`properties`/
   `required`/`enum`/`minimum`/`maximum`/`additionalProperties:false`；
   `core.agency_world` 覆盖缺参、枚举、类型、数值边界与多余字段（B-481）；
+- Agency v0 多 Session：同一 server 的 session 共享 World，单线程按
+  poll/连接顺序串行处理完整请求；fixture 的共享 `bump` 命令由
+  `agency.server` 与 `agency.server_poll` 验证多个 session 都更新同一节点
+  （B-482）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

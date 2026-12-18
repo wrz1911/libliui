@@ -21,6 +21,36 @@ static libliui_result authorize_peer(void *, const libliui_agency_peer *peer,
     return LIBLIUI_RESULT_OK;
 }
 
+struct FixtureState {
+    libliui_agency_world *world = nullptr;
+    std::string editor_value = "shared world";
+    unsigned bumps = 0;
+};
+
+static libliui_result LIBLIUI_CALL run_command(void *userdata,
+                                               const char *name,
+                                               const char *) {
+    if (name == nullptr || std::strcmp(name, "bump") != 0) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    auto *state = static_cast<FixtureState *>(userdata);
+    if (state == nullptr || state->world == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    ++state->bumps;
+    state->editor_value = "bumped " + std::to_string(state->bumps);
+    libliui_agency_node_desc editor = {};
+    editor.struct_size = sizeof(editor);
+    editor.id = "editor";
+    editor.parent = "root";
+    editor.role = "text_area";
+    editor.name = "Editor";
+    editor.value = state->editor_value.c_str();
+    editor.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT |
+                   LIBLIUI_AGENCY_NODE_EDITABLE;
+    return libliui_agency_world_set_node(state->world, &editor);
+}
+
 int main(int argc, char **argv) {
     if (argc != 2 && !(argc == 3 && std::strcmp(argv[2], "poll") == 0)) {
         std::fprintf(stderr, "usage: %s SOCKET_PATH [poll]\n", argv[0]);
@@ -57,6 +87,22 @@ int main(int argc, char **argv) {
                    LIBLIUI_AGENCY_NODE_EDITABLE;
     if (libliui_agency_world_set_node(world, &editor) !=
         LIBLIUI_RESULT_OK) {
+        libliui_agency_world_destroy(world);
+        return 1;
+    }
+    FixtureState state;
+    state.world = world;
+    libliui_agency_command_desc bump = {};
+    bump.struct_size = sizeof(bump);
+    bump.name = "bump";
+    bump.description = "Change the shared editor value";
+    bump.arguments_json = "{\"type\":\"object\"}";
+    bump.example_json = "{}";
+    if (libliui_agency_world_add_command(world, &bump) !=
+            LIBLIUI_RESULT_OK ||
+        libliui_agency_world_set_command_handler(world, run_command,
+                                                 &state) !=
+            LIBLIUI_RESULT_OK) {
         libliui_agency_world_destroy(world);
         return 1;
     }

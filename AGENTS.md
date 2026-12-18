@@ -492,6 +492,9 @@
   - Agency 命令的 `describe` 参数使用 JSON Schema 2020-12 受支持子集
     （type/properties/required/enum/minimum/maximum/additionalProperties），
     在 `World::invoke_command` 前校验；`core.agency_world` 覆盖失败路径。
+  - 同一 Agency server 的多个 session 共享 World；服务端单线程按 poll/连接
+    顺序串行处理完整请求，后写覆盖前写，无跨请求事务；响应 `seq` 用来判断
+    顺序/过期；`agency.server` / `agency.server_poll` 用共享 `bump` 命令回归。
   - 景的会话归档：`sessions.archived`、`SessionStore::set_archived()`；
     侧栏按“当前会话/已归档”分组，右键会话行弹出归档/取消归档菜单；
     归档只隐藏分组、不删除事件/历史/artifact；真实删除由用户自行操作数据库。

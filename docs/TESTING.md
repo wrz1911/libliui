@@ -2141,3 +2141,21 @@ ctest --test-dir build -R '^(core\.agency_world|agency\.c_abi)$' \
   用例；`agency.c_abi` 与四个宿主的 command 流程回归通过；
 - 2026-12-19 实测目标测试通过；全 15 个公共预设通过且计数不变；
   `scripts/check_docs_links.py` 与 `git diff --check` 通过。
+
+## 75. Agency v0 多 Session 串行策略（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_agency_server_fixture
+ctest --test-dir build -R '^agency\.server(_poll)?$' \
+  --output-on-failure
+```
+
+- 同一 server 的多个 session 共享一个 World；服务端单线程按 poll/连接顺序
+  串行处理完整请求，后写覆盖前写，不提供跨请求事务；响应 `seq` 用于判断
+  请求顺序和快照是否过期；
+- fixture 注册共享 `bump` 命令，修改共享 editor 的 value；测试让两个
+  session 各发一次 `bump`，检查两者都得到带 `seq` 的成功响应，随后读取
+  editor 得到 `bumped 2`，证明两个请求都落在同一 World 且没有丢失；
+- 2026-12-19 实测 `agency.server` 与 `agency.server_poll` 通过；文档链接与
+  `git diff --check` 通过。

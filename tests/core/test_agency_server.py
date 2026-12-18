@@ -136,6 +136,42 @@ def main() -> int:
                 print("unexpected partial framing response", file=sys.stderr)
                 return 1
 
+            # Both sessions share one World; the server serializes complete
+            # requests and each command runs against the latest state.
+            first.sendall(
+                (json.dumps({"jsonrpc": "2.0", "id": 9,
+                             "method": "command",
+                             "params": {"name": "bump",
+                                        "args": {}}}) + "\n").encode("utf-8")
+            )
+            second.sendall(
+                (json.dumps({"jsonrpc": "2.0", "id": 10,
+                             "method": "command",
+                             "params": {"name": "bump",
+                                        "args": {}}}) + "\n").encode("utf-8")
+            )
+            first_bump = recv_lines(first, 1)[0]
+            second_bump = recv_lines(second, 1)[0]
+            for response in (first_bump, second_bump):
+                if "result" not in response or not isinstance(
+                    response["result"].get("seq"), int
+                ):
+                    print("multi-session command failed", response,
+                          file=sys.stderr)
+                    return 1
+            first.sendall(
+                (json.dumps({"jsonrpc": "2.0", "id": 11,
+                             "method": "observe.snapshot"}) + "\n").encode("utf-8")
+            )
+            after_bump = recv_lines(first, 1)[0]
+            bump_nodes = {
+                node["id"]: node for node in after_bump["result"]["nodes"]
+            }
+            if bump_nodes["editor"].get("value") != "bumped 2":
+                print("multi-session command order lost", after_bump,
+                      file=sys.stderr)
+                return 1
+
             # A disconnected client must not stop the server.
             second.close()
             clients.remove(second)
