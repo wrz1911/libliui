@@ -16,7 +16,7 @@
   浮层语义，还是继续保持 draw-only 子集并追加独立交互边界；
 - 文件选择器采用 XDG portal 还是自绘方案；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
-- Windows ABI 路线：如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
+- 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
 - 渲染器初始化中的部分 `gfx::check` 仍会中止进程，后续需要统一为可返回的
   Vulkan 错误模型；
 - 设备丢失重建、GPU stencil、Paint 的 shadow/color-matrix/glow filter、
@@ -26,15 +26,17 @@
 
 ### Windows
 
-- 最低支持：Windows 11 26H2、Windows SDK 26H2；
-- 编译器要求 Clang，标准库要求 libstdc++；
-- 具体 target/ABI 路线必须在开始 Windows 后端前确定；
-- Win32/TSF/DirectWrite 后端在 Linux 核心完成后实现和验证。
+- 仅保留评估，不承诺支持、时间表、二进制或功能等价；
+- 未来即使尝试移植，也可能只覆盖部分 Canvas/UI 功能，系统集成可能残缺；
+- 若立项，再确定 Windows 11 26H2、Windows SDK 26H2、Clang + libstdc++ 的具体
+  target/ABI 与 Win32/TSF/DirectWrite 后端路线。
 
 ### macOS
 
-- 未来评估 Cocoa + MoltenVK；
-- 当前不实现、不承诺时间表，也不改变公共 API/ABI 的基本模型。
+- 无限期延后，不进入当前范围；
+- 当前硬基线是 libstdc++ / GNU C++26 与 Linux ABI；macOS 默认生态是 libc++，
+  未来若重新评估，必须先解决工具链、ABI 与 Cocoa/MoltenVK 等系统集成问题；
+- 不承诺时间表，也不改变公共 API/ABI 的基本模型。
 
 ### 延后能力
 
@@ -46,6 +48,6 @@
 
 ## 3. 已明确不再讨论
 
-Linux 第一、Arch Linux rolling 基线、Wayland only、无 X11、systemd、
+Linux 唯一支持、Arch Linux rolling 基线、Wayland only、无 X11、systemd、
 C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT 许可、
 不使用 Qt/GTK/SDL/GLFW/GLib/ImGui。这些都是已确定约束，不再列为开放问题。

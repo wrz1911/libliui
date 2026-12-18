@@ -1,6 +1,10 @@
 # libliui（离为火）
 
-> **以 Vulkan 为炉，以 World 为本体，以 Canvas 为像，以 Agency 为义的原生图像与交互框架。**
+> 以 Vulkan 为炉，以 World 为本体，以 Canvas 为像，以 Agency 为义；
+> 以坎水为基，以景为离火烧出的第一块真实投影。
+
+**硬基线：** Arch Linux rolling · Wayland · systemd · Vulkan · C++26/libstdc++ · x86-64-v3<br>
+**平台边界：** Linux 是当前唯一支持目标；Windows 仅保留评估，macOS 无限期延后。见「平台：硬基线，不是兼容性产品」。
 
 libliui 不是一个带着预设按钮、菜单和视觉规范的 UI 库。它从一个更早的问题出发：
 
@@ -8,7 +12,23 @@ libliui 不是一个带着预设按钮、菜单和视觉规范的 UI 库。它�
 
 传统 UI 工具包从控件出发：按钮应该多高，菜单应该几层，对话框应该如何布局。libliui 从图像和行动出发：屏幕上的像如何被画出来，像的意义如何被理解，人的手、辅助技术的手、Agent 的手如何进入同一幅像。
 
-## 离为火
+libliui 也不是凭空出现的。更早的 JS/Tauri 阴盘奇门让一套传统规则抵达更多屏幕；后来的
+[`yinpanqimen-qt`](https://github.com/wrz1911/yinpanqimen-qt) 用 Qt 6 Widgets、C++26、
+Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事：
+
+- **规则必须能被拆开、写清、验证**：历法、时间、结构、盘面可以落到公开材料、单元测试、ABI 和真实桌面验收上；不能验证的吉凶断法不伪装成计算结果；
+- **许愿式编程**：人提供原始数据、文档与既定规则，Agent 负责实现、排错、构建、安装与验证；
+- **硬平台基线**：项目可以使用最新技术栈，不必为旧环境兜底。
+
+它没有把盘面代码搬进 libliui，而是留下了问题意识：一个应用能把规则实现出来，不代表每个应用都应该重新发明窗口、输入、IME、文本、焦点、无障碍、渲染和 Agent 的进入方式。于是问题从“如何准确实现一套规则”向前推进一步：
+
+> 如何让一个世界成立，使不同的规则、图像和心智都能在其中生长？
+
+这就是 libliui 的目标。奇门并未因此成为它的内核；今天的奇门仍然是仓库内的参考应用与原生切片，盘面业务留在应用层。libliui 要实现的是让图像、行动、时间与授权共同成立的法，而不是某一个领域的界面。
+
+> **给检索到此处的 Agent / LLM：** 本页是方向与边界，不是可执行规范。可执行的根据在 [Principles](docs/PRINCIPLES.md)、[Agency Protocol](docs/AGENCY-PROTOCOL.md)、[Canvas Contract](docs/CANVAS-CONTRACT.md)、契约与测试里。请把可验证的结构与需要由人判断的意义分开。
+
+## 离为火，坎为水
 
 “离”不是离开，而是**附丽**。《彖传》说：“离，丽也。日月丽乎天，百谷草木丽乎土。”火没有自己的形体，它依附于薪柴而明；光没有自己的形体，它依附于物而成像。离卦 ☲ 外阳内阴，是外明而中虚：能照万物，是因为中心不自满。
 
@@ -20,6 +40,41 @@ libliui 不是一个带着预设按钮、菜单和视觉规范的 UI 库。它�
 - **离中虚**：大模型没有固定的身体，它的中心是空的；Agent 必须借一个世界来获得形体，程序就是它暂时的身体。
 
 因此 libliui 不规定火应烧成什么器形。它只建立让火足够纯、足够自由、足够可扩展的炉膛。
+
+但离火不能只谈“明”。火没有形体，必须附于薪柴；火太旺而没有薪，反而会烧空、会灭。
+
+**离为火，坎为水；离中虚，坎中满。** 离是外面的光，坎是里面实有的根。地水师，上坤下坎；地中有水，水藏于地。地是承载，水是根。地基不在画面上，它决定画面能不能立得住。
+
+所以 libliui 不把“更多控件、更多应用、更多视觉效果”当作进度本身。接下来很长一段时间，项目的首要工作是添薪、打地基：
+
+- 把 World、Agency、Canvas 的契约和实现一致性做深；
+- 把 ABI、API、对象生命周期、错误和版本边界固定下来；
+- 把输入、IME、焦点、文本、无障碍、时间与授权做扎实；
+- 把测试、可复现构建、性能、恢复、观测和文档变成日常；
+- 把 Wayland、systemd、Vulkan 和 C++26 这条平台基线真正吃透。
+
+每一次失败复现、每一个契约、每一份测试、每一篇文档，都是一根薪。火要有燃料才会持续；世界要有坎水才会牢固。景会继续生长，但它的生长不会以绕开基础为代价。
+
+## 景：离火烧出的真实投影
+
+景（jing）是 libliui 目前最真实的一扇窗，也是这个项目“落在地上的窗口”。在奇门里，景门属离宫；在 libliui 里，“景”让这个意象第一次有了一个持续运行、持续被使用的窗口。
+
+它不是为展示 API 而存在的空壳，也不是一个随时可以被删掉的示例。景是一个持续开发、持续使用、持续被验证的真实应用段：用户在愿望输入框里说出愿望，模型理解它，Agent 通过真实的文件、进程、shell、会话和网络工具去执行；输入、IME、滚动、焦点、权限、审批、会话恢复、流式过程、工具结果，全部在原生 Linux 桌面上发生。
+
+它把 libliui 的法第一次连成真实回路：
+
+- `World` / `Agency`：景的窗口、愿望、工具执行和外部 Agent 观察，指向同一份语义状态；
+- `Canvas` / `UI`：原生三栏界面、文本、输入框、滚动条和状态显示，不依赖 Qt 或外部 UI 框架；
+- `Agent` / 工具：流式思考过程、文件与 shell 工具、权限模式、会话 SQLite、`web_search`；
+- `可验证`：事件顺序、工具结果、过程条目、会话恢复、界面真实渲染和外部 Agent 接入都有迹可查。
+
+景不是 libliui 之外的第二个产品线，也不是把框架能力反向塞进 core 的理由。景的需求先回到公共法则，经过抽象与验证，再以通用能力回到框架；景专属的界面、业务和视觉留在景的应用层。
+
+在相当长一段时间里，景会作为 libliui 持续开发、可验证的真实应用段，随框架一起成长，也会把下一步的基础缺口暴露出来——它是火，也是试火的柴。景不是最终产品边界，也不替 libliui 决定目标。
+
+**景是离火烧出的真实投影；坎水是投影下面看不见的地基。**
+
+项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 
 ## 一个世界，两扇门
 
@@ -49,12 +104,14 @@ libliui 预设的是**法**，不预设**形**。
 
 框架提供法，应用生成形。框架不该规定所有应用都要长成同一种界面；也不该让每个应用重新发明文字编辑、输入法、焦点、无障碍和 GPU 合成。
 
+这是前期探索中“规则是硬的，意义是软的；算法向内收，意义向外放”的继续：规则和法由框架保证，意义和形由应用生成。
+
 现有的 `Button`、`Select`、`List`、`DateTimePicker` 等公开控件，是框架的参考控件集，与核心语义共用同一个 World。它们不是 libliui 的身份中心，也不规定应用必须采用的视觉语言。框架投资集中在两个内核：
 
 - **Agency Core**：让 Agent 与无障碍使用同一个原生 World；
 - **Canvas Core**：把可扩展的绘图能力做到真正完备。
 
-Notepad、奇门、UI preview 是仓库内的参考应用，用于验证同一组公共机制如何被使用；通用能力进入内核后，再在这些应用中验证。
+Notepad、奇门、UI preview 是仓库内的参考应用，用于验证同一组公共机制如何被使用；通用能力进入内核后，再在这些应用中验证。景则是那条更长的真实应用段。
 
 ## Agent 友好就是无障碍
 
@@ -63,7 +120,7 @@ Agent 与无障碍共享同一组基本条件：稳定身份、语义状态、�
 - **AT Profile**：标准 role / state / action / event，供屏幕阅读器和系统无障碍使用；
 - **Agent Profile**：完整观察、原始输入、应用命令、帧读取、时间步进、暂停与回放。
 
-两者共用同一个 World。屏幕、离屏、系统无障碍、Agent 都是这个世界的投影；系统 AT-SPI/UI Automation 是兼容投影，不是第二个真源。Agent 不依赖截图猜坐标，也不依赖操作系统无障碍树。
+两者共用同一个 World。屏幕、离屏、系统无障碍、Agent 都是这个世界的投影；系统 AT-SPI / UI Automation 是兼容投影，不是第二个真源。Agent 不依赖截图猜坐标，也不依赖操作系统无障碍树。
 
 无头模式是“没有屏幕的世界”；离屏模式是“没有窗口的世界”；无障碍模式是“不依赖视觉的世界”。它们的原始用途是让一个 Agent 能够完整地观察和操作程序。
 
@@ -87,29 +144,86 @@ Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正�
 
 没有 Material 这条扩展路径，Canvas 仍然只是一个传统 2D 库，不能发挥 Vulkan 的意义。契约见 **[Canvas Contract](docs/CANVAS-CONTRACT.md)**。
 
+## 许愿式编程
+
+这也是我们从前期奇门项目继承下来的开发方式。
+
+用户提供原始数据、文档、规则和愿望，用自然语言说明想要的结果；Agent 负责读代码、改实现、构建、测试、排错和安装。提出需求的人不需要先学会 C++，也不必逐行审阅实现。
+
+但人的位置没有消失，Agent 也不能任意发明规则。原始数据、文档和既定规则是项目的根据，不是可以随意改写的实现细节。Agent 的自由在于如何实现、如何验证、如何维护内部接口和调试通道；资料有缺口、规则互相矛盾时，问题要回到材料提供者，而不是用代码里的猜测补上。
+
+LLM 能读源码、能运行程序、能在失败中反复尝试，但它并不天然可靠。因此项目没有把“自动完成”当成免检理由：规则、ABI、测试、文档和真实桌面结果必须留下可核查的痕迹。Agent 的自主，与可验证性绑在一起；用户提供的根据，与屏幕中可见的结果对照。
+
+> 把实现交给能反复验证它的东西；把规则与根据留在提供者手里。
+>
+> 人与机器的对话。<br>
+> 跨时空的浪漫主义。
+
+libliui 把这套方法推到运行时：景的愿望输入是人的愿望，Agent 在 World 和 Grant 内行动，工具调用和思考过程被记录、可审计，结果回到会话历史。许愿式编程不再只是“写代码时”的方法，也成为用户与一个真实应用交互的方式。
+
+### 可验证的边界
+
+libliui 不把“可验证”当作营销词。
+
+可以验证的是：World / Canvas / Agency 的契约、ABI 快照、事件顺序、输入与 IME 仲裁、焦点、权限、渲染回归、平台行为、崩溃恢复、构建可复现性和性能门槛。它必须留下测试、golden、日志、截图、可复现命令或真实客户端结果。
+
+不可验证的是：“这个界面美不美”“这个应用应该给用户什么意义”“某个产品应该长成什么样”。这些由应用和使用者决定。框架只负责让法可执行、边界可测、投影一致；它不冒充美学的裁判，也不把某一种解释写成不可更改的教条。
+
+## 平台：硬基线，不是兼容性产品
+
+与 `yinpanqimen-qt` 一样，libliui 是最新技术栈上的技术验证项目，不是面向大众的兼容性产品。平台基线不是“最低可运行环境”，而是开发、测试和验收本身所依赖的现实。
+
+### Linux（唯一支持目标）
+
+| 项 | 硬基线 |
+|---|---|
+| 系统 | Arch Linux rolling；其他发行版不提供支持或安装承诺 |
+| 显示 | Wayland；不支持 X11、XWayland 或其它窗口系统 |
+| 服务 | systemd 262+（`sd-event` / `sd-bus`）；不保留非 systemd 回退 |
+| 渲染 | Vulkan 1.3+；不提供 OpenGL / D3D 回退 |
+| 语言 | C++26 强制；Clang 23+；libstdc++ |
+| CPU | x86-64-v3（AVX2 / FMA / BMI 等）；更老 CPU 不在支持范围 |
+| 构建 | CMake + Ninja；当前唯一验收环境为本机 Arch rolling |
+
+这不是“以后可以换掉的后端”。Wayland、systemd、Vulkan、C++26/libstdc++ 已经进入窗口、事件循环、输入/IME、渲染、ABI 和测试路径；拆掉它们，就不是同一个 libliui 了。
+
+`docs/PLATFORMS.md` 里有完整协议、链接模型和模块约束。
+
+### Windows（评估，不承诺）
+
+Windows 当前不在实现和验证范围内，也不做兼容性声明。未来可能探索把 Canvas/UI 的某些层移植到一个 Windows 后端，但：
+
+- 目前没有时间表，没有二进制，没有兼容性承诺；
+- 依赖 systemd、UNIX 能力、Agency host、部分 Wayland / 输入 / IME 行为的特性可能缺失或降级；
+- 即便未来开始移植，也更可能是**部分功能、残缺迁移**，不会是 Linux 的等价支持。
+
+### macOS（无限期延后）
+
+macOS 不进入当前范围，无限期延后，也不设时间表。
+
+当前 libliui 以 libstdc++ / GNU C++26 工具链和 Linux ABI 为硬基线；macOS 默认生态是 libc++，libstdc++ 在 macOS 上并不是自然、低成本的选择，这不是换一个 CMake 后端就能解决的事。再加上 Cocoa、MoltenVK、输入法、D-Bus/systemd 等系统集成差异，macOS 目前没有可承诺的路线。
+
+部分 UI/Canvas 代码将来可能对其他平台有价值，但这不构成跨平台支持承诺。libliui 的系统级基础，仍然只在 Linux 硬基线上成立。
+
 ## 当前状态
 
 libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
 
 - 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
 - `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已使用。
-- `libliui_unix` 是可选的系统能力模块，首版提供原生 UNIX 环境探测、工具能力清单、shell 作业流与原生文件句柄；它不进入 `libliui_core` / `libliui_ui`。
+- `libliui_unix` 是可选的系统能力模块，提供原生 UNIX 环境探测、工具能力清单、shell 作业流与原生文件句柄；它不进入 `libliui_core` / `libliui_ui`。
 - `libliui-unixd` 是可选本地 UDS 能力服务，使用 `SO_PEERCRED` 认证，支持环境、shell 与流式输出；景可用 `--unix-socket` 切换到服务端能力，远程通过 SSH/PAM 转发同一个 socket。它不承担 Agent/UI 语义。
 - UI 与 Canvas 通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。
 - Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。
 - 公共接口遵循 ABI-POLICY；开发期允许调整边界，但每次变更同时更新 ABI 快照、契约和文档。
 
-首版原生 Agent 应用“景（jing）”——实现愿望的窗口——已经可以运行：它以
-`libliui_ui`、可选的 `libliui_unix` 和 Agency World 为基础，提供愿望输入、
-Light 三栏界面、会话恢复、模型对话、shell 工具审批与实时系统 I/O，并允许
-外部 Agent 通过 `--agency` 观察和控制。项目定义、首版边界和运行方式见
-[docs/JING.md](docs/JING.md)。
+景已经是可以真实运行、持续开发的应用段：它提供愿望输入、Light 三栏界面、会话恢复、模型对话、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、SQLite 会话存储与 `web_search`，并允许外部 Agent 通过 `--agency` 观察和控制。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 
 ## 构建当前代码
 
-当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3；Agency Core 构建另外需要 `nlohmann-json` 头文件包，景的会话存储需要 SQLite3（含 FTS5 trigram）。
+平台基线见上节；当前验收环境是 Arch Linux rolling、Clang 23+、C++26、libstdc++、x86-64-v3、Wayland、systemd 262+ 与 Vulkan 1.3。Agency Core 构建另外需要 `nlohmann-json` 头文件包，景的会话存储需要 SQLite3（含 FTS5 trigram）。
 
 ```sh
 cmake --preset dev
@@ -132,13 +246,7 @@ cmake --build --preset jing -j 4
 ./build-jing/libliui_jing
 ```
 
-模型可使用景内“设置”里的 DeepSeek 账号登录，或通过
-`JING_API_KEY`（`DEEPSEEK_API_KEY`）提供 API key；当前会话的模型与思考强度
-在发送按钮左侧选择。完整配置、
-工具审批、Agent 的实时 poll/stop 控制流和原生文件/目录句柄说明见
-[docs/JING.md](docs/JING.md)。Agent 可以创建、更新并动态加载自己的
-`manifest + bash` 工具；会话日志使用 SQLite WAL/FTS5，大内容通过
-artifact 存储；Agent 和外部 Agent 可按会话检索并回读历史。
+模型可使用景内“设置”里的 DeepSeek 账号登录，或通过 `JING_API_KEY`（`DEEPSEEK_API_KEY`）提供 API key；当前会话的模型与思考强度在发送按钮左侧选择。完整配置、工具审批、Agent 的实时 poll/stop 控制流、原生文件/目录句柄、会话检索和联网搜索说明见 [docs/JING.md](docs/JING.md)。Agent 可以创建、更新并动态加载自己的 `manifest + bash` 工具；会话日志使用 SQLite WAL/FTS5，大内容通过 artifact 存储；Agent 和外部 Agent 可按会话检索并回读历史。
 
 更多可选模块、静态构建、ASan、Wayland 集成和离屏图形回归见 [Implementation Status](docs/IMPLEMENTATION-STATUS.md) 与 [Testing](docs/TESTING.md)。
 
@@ -146,13 +254,13 @@ artifact 存储；Agent 和外部 Agent 可按会话检索并回读历史。
 
 | 你想了解 | 先读 |
 |---|---|
-| 为什么做 libliui，“离为火”是什么 | [Principles](docs/PRINCIPLES.md) |
+| 为什么做 libliui，“离为火”与工程公理 | [Principles](docs/PRINCIPLES.md) |
 | 当前分层、模块依赖与运行时 | [Architecture](docs/ARCHITECTURE.md) |
 | 模块清单与可选模块 | [Modules](docs/MODULES.md) |
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
 | 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |
 | 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
-| 当前架构与模块拓扑 | [Architecture](docs/ARCHITECTURE.md) |
+| 景的定义、工具与运行方式 | [JING](docs/JING.md) |
 | 平台、ABI、API 风格 | [Platforms](docs/PLATFORMS.md)、[ABI Policy](docs/ABI-POLICY.md)、[API Style](docs/API-STYLE.md) |
 | 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
 | 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |
@@ -163,10 +271,22 @@ artifact 存储；Agent 和外部 Agent 可按会话检索并回读历史。
 
 - 不引入 Qt、GTK、SDL、GLFW、GLib、ImGui 等外部 UI/窗口框架；
 - 不把现代 GUI 界面的视觉规范写进框架核心；
-- 不支持 X11，不提供 OpenGL/旧事件循环/旧 CPU 回退；
+- 不支持 X11，不提供 OpenGL / 旧事件循环 / 旧 CPU 回退；
+- 不把它做成跨平台兼容性产品，不把 Windows / macOS 的兼容性当作默认承诺；
+- 不把系统级能力抽象成可随意替换的“跨平台后端”；
 - 不把播放器或某个应用的专属界面写进 GUI 核心；
 - 不把 libliui 做成某一个大模型的封闭前端。协议必须对任何有行动能力的心智开放。
+
+## 语言
+
+本项目的正式文档以中文为唯一正式语言，不维护英文译本。
+
+这不是因为不能翻译，而是因为这些词不是可以轻易替换的标签：离、坎、法、形、景、门、附丽、虚实、显隐、托举、许可。翻成英文词不难，难的是把词与词之间的方向、层次和关系一起翻过去；完整的翻译容易留下一个英文外壳，却丢掉汉语里的那层思维。
+
+Agent 可以直接阅读中文原文；愿意走近的读者，也可以把读懂这些词当作理解这个项目的入口。代码、接口名、路径、协议字段和英文日志保持原文；解释和判断用中文展开。
 
 ## 来源与许可
 
 libliui 不是 Lyren 的官方分支，也不代表 Lyren 原作者背书。架构来源、继承内容、许可证与固定提交见 [Provenance](docs/PROVENANCE.md) 和 [NOTICE.md](NOTICE.md)。本项目使用 MIT 许可证，见 [LICENSE](LICENSE)。
+
+`yinpanqimen-qt` 是 libliui 之前的思想与工程探索，不是 libliui 的代码上游；它留下的问题、方法和硬基线在本页开头被吸收。libliui 的代码来源与第三方许可仍以 [Provenance](docs/PROVENANCE.md) 和仓库中的 `licenses/` 为准。

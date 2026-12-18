@@ -1,8 +1,8 @@
 # 平台基线
 
-> 状态：Linux 为第一平台和当前支持目标；Windows 与 macOS 是预留方向。
+> 状态：Linux 是唯一支持目标与硬基线；Windows 仅保留评估，不承诺支持；macOS 无限期延后。
 
-## 1. Linux（第一平台）
+## 1. Linux（唯一支持目标与硬基线）
 
 Linux 目标不是“尽量兼容各种旧桌面”，而是直接采用当前 Wayland/systemd/Vulkan
 生态的现代基线。
@@ -110,11 +110,16 @@ Linux 只支持滚动发行版；当前唯一验收环境是 Arch Linux rolling�
 Linux 第一版可选媒体播放器可使用 PipeWire；相关模块可以关闭而不影响 core/ui。
 是否要求某个可选模块与 systemd 完全绑定，按模块单独定义。
 
-## 2. Windows（预留，当前不承诺）
+## 2. Windows（评估，不承诺）
 
-Windows 当前不在实现和验证范围内，也不做兼容性声明。保留的未来基线：
+Windows 当前不在实现和验证范围内，也不做兼容性声明。未来可能探索把
+Canvas/UI 的某些层移植到一个 Windows 后端，但功能可能残缺：依赖 systemd、
+UNIX 能力、Agency host、部分 Wayland / 输入 / IME 行为的特性可能缺失或降级。
+不承诺时间表、二进制、功能等价或完整移植。
 
-| 项 | 未来基线 |
+若未来真的立项，下面的表只作为**候选评估基线**，不是支持承诺：
+
+| 项 | 候选评估基线 |
 |---|---|
 | 系统 | Windows 11 26H2+；更低版本不支持、不测试 |
 | SDK | Windows SDK 26H2（只允许该基线；旧 SDK 不支持） |
@@ -124,18 +129,22 @@ Windows 当前不在实现和验证范围内，也不做兼容性声明。保留
 | 渲染 | Vulkan |
 | 不支持 | MSVC 编译器、Windows 11 26H2 以下版本、WinUI/XAML/GDI 渲染路径 |
 
-当前只定义 Windows 最低支持，不做实现，也不开始兼容性验证；Linux 完成前不处理
-Windows。
+当前只定义候选评估基线，不做实现，也不开始兼容性验证；Linux 是唯一当前
+支持目标。
 
-将来加入 Windows 时，只增加平台后端，不修改 core/ui 公共头或 C ABI 的基本
-模型。用户要求使用 Clang + libstdc++；在 Windows 上这通常指向 MinGW-w64/GNU
-ABI 路线，而不是 `clang-cl` + MSVC STL。如何与 Windows SDK 26H2 组合需要在
-开始 Windows 后端前确定，不阻塞当前 Linux 实现。
+即便未来加入 Windows 评估，也只增加平台后端，不修改 core/ui 公共头或 C ABI
+的基本模型。用户要求使用 Clang + libstdc++；在 Windows 上这通常指向
+MinGW-w64/GNU ABI 路线，而不是 `clang-cl` + MSVC STL。如何与 Windows SDK
+26H2 组合需要在开始 Windows 后端前确定，不阻塞当前 Linux 实现。
 
-## 3. macOS（以后评估）
+## 3. macOS（无限期延后）
 
-macOS 不进入当前范围。未来通过 Cocoa 窗口后端和 MoltenVK（`VK_EXT_metal_surface`）
-接入；公共 API 与 ABI 不变。文档中不承诺时间表。
+macOS 不进入当前范围，无限期延后，也不设时间表。当前 libliui 以
+libstdc++ / GNU C++26 工具链和 Linux ABI 为硬基线；macOS 默认生态是
+libc++，libstdc++ 在 macOS 上并不是自然、低成本的选择。再加上 Cocoa、
+MoltenVK、输入法、D-Bus/systemd 等系统集成差异，当前没有可承诺的路线。
+即使未来重开评估，也必须先重新论证工具链、ABI 与后端；这不影响当前
+Linux 硬基线，也不改变公共 API/ABI 的基本模型。
 
 ## 4. 测试/无头平台
 
@@ -145,7 +154,7 @@ macOS 不进入当前范围。未来通过 Cocoa 窗口后端和 MoltenVK（`VK_
 ## 5. 明确不支持
 
 - X11 / Xlib / XCB / XWayland；
-- Windows 11 26H2 以下版本；
+- Windows 与 macOS 当前不支持（Windows 仅保留评估）；
 - x86-64-v3 以下的 CPU、非 64 位目标；
 - 非滚动 Linux 发行版；
 - GCC/MSVC 作为验证基线；

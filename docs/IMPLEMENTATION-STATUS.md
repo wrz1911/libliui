@@ -157,21 +157,21 @@
 |---|---|
 | 名称 | libliui（离为火） |
 | 语言 | C++26，强制，不降级 |
-| 编译器 | Clang 23+；Linux 使用 `clang++`；未来 Windows 也使用 Clang（target 实施时确定） |
+| 编译器 | Clang 23+；Linux 使用 `clang++`；Windows 当前不支持 |
 | C++ 标准库 | libstdc++ |
 | C++ 接口 | 强制 C++26；公共接口只使用标准 C++26，不依赖 GCC/MSVC 私有扩展 |
 | CPU 基线 | x86-64-v3；更低 CPU 不支持，不保留运行时回退 |
-| 第一平台 | Linux（仅滚动发行版；当前基线 Arch Linux rolling）：Wayland + systemd + Vulkan |
+| 支持平台 | Linux 是唯一支持目标与硬基线（仅滚动发行版；当前基线 Arch Linux rolling）：Wayland + systemd + Vulkan |
 | Linux 回退 | 无 X11、无外部 UI 框架回退、无其他事件循环回退；不支持非滚动发行版 |
-| Windows | 当前不实现、不承诺；仅定义最低支持：Windows 11 26H2+、Windows SDK 26H2、Clang + libstdc++、Win32、Vulkan；低于 26H2 不支持 |
-| macOS | 以后评估，预留 Cocoa + MoltenVK 后端 |
+| Windows | 仅保留评估，不承诺支持；未来即使探索也可能只有残缺的 UI/Canvas 移植 |
+| macOS | 无限期延后；当前 libstdc++/GNU C++26 基线与 macOS libc++ 生态不一致 |
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
 | ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`unix.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`、`media.oauth_accounts.abi_*`、`media.lyrics.abi_*`、`media.playlist.abi_*`、`media.cover.abi_*`、`media.library.abi_*`、`media.metadata.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
-| 可选模块 | image（PNG）、net（同步 HTTP(S)）、unix（原生 UNIX 环境探测与 shell 执行）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）、media net（远端 provider JSON 搜索）、media accounts（内存账号注册表）、media accounts keyring（libsecret 持久化）、media oauth（OAuth 2.0 PKCE 辅助）、media oauth accounts（token 与账号绑定）、media lyrics（LRC 歌词解析）、media playlist（M3U/M3U8 播放列表）、media cover（内嵌封面提取）、media library（内存媒体库）、media metadata（TagLib 元数据读取）已提供 |
+| 可选模块 | image（PNG）、net（同步/流式 HTTP(S)）、unix（原生 UNIX 环境探测与 shell 执行）、icons（SVG 栅格化）、ui_calendar（tyme 传统历法/四柱五柱）、media core（单曲目元数据/播放状态）、media audio decode（libsndfile）、media player（队列/状态机）、media local（TagLib 扫描）、media audio output（PipeWire）、media ui（NowPlaying 卡片）、media providers（本地 provider 搜索）、media net（远端 provider JSON 搜索）、media accounts（内存账号注册表）、media accounts keyring（libsecret 持久化）、media oauth（OAuth 2.0 PKCE 辅助）、media oauth accounts（token 与账号绑定）、media lyrics（LRC 歌词解析）、media playlist（M3U/M3U8 播放列表）、media cover（内嵌封面提取）、media library（内存媒体库）、media metadata（TagLib 元数据读取）已提供 |
 | 许可证 | MIT，见 [`LICENSE`](../LICENSE) |
 
 ## 当前实现（0.1.0）
@@ -383,7 +383,8 @@
 - 可选 `libliui_unixd`：本地 UDS 能力服务，逐行 JSON 协议、SO_PEERCRED
   同 uid 认证、环境探测、shell 执行与流式输出、超时/退出码/输出转发；systemd user
   unit、SSH/PAM 转发边界和验收见 [`UNIXD.md`](UNIXD.md)；
-- 可选 `libliui_jing`（景）：原生窗口、愿望输入、OpenAI-compatible 模型
+- 可选 `libliui_jing`（景）：libliui 当前持续开发、可验证的真实应用段与落地
+  窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
   服务端窗口装饰、会话列表与 Agent 历史恢复、右侧实时 shell 流；shell
   任务支持 Agent 的 `shell_poll`/`shell_stop` 和用户停止按钮；文件操作
@@ -503,7 +504,8 @@
   标题/艺术家/专辑/uri 的 ASCII 大小写不敏感搜索；
 - 可选 `libliui_media_metadata`：TagLib 读取标题/艺术家/专辑/流派/年份/
   音轨号与时长/码率/采样率/声道数；
-- 公开 UI 交互/无障碍语义、Windows 与真实触控等硬件手动验证仍列为后续工作；
+- 公开 UI 交互/无障碍语义、真实触控等硬件手动验证仍列为后续工作；Windows
+  仅保留评估，不承诺支持；
   历史长期清单见 [`history/LONG-TERM-GOALS-2026.md`](history/LONG-TERM-GOALS-2026.md)。
 
 ![libliui 阶段 1 Wayland 窗口](images/stage1-wayland-window.png)

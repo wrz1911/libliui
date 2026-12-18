@@ -151,7 +151,7 @@ bounds、角色和状态描述。
 
 ## 6. 平台与 ABI
 
-- Linux 第一平台：Wayland、systemd `sd-event`/`sd-bus`、Vulkan 1.3；
+- Linux 唯一支持目标与硬基线：Wayland、systemd `sd-event`/`sd-bus`、Vulkan 1.3；
 - Arch Linux rolling、Clang、C++26、libstdc++、x86-64-v3；
 - 公共边界使用 C ABI，C++26 封装是主要调用方式；详细规则见
   [ABI-POLICY.md](ABI-POLICY.md) 和 [API-STYLE.md](API-STYLE.md)；

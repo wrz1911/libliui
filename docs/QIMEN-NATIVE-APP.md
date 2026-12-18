@@ -134,4 +134,4 @@ GitHub Actions；路由器 x86-64-v3 与 GitHub CI 留到阶段末/最终**集�
 - 奇门排盘、神煞、盘型、历史业务不进入 libliui core/ui；
 - 不因为旧 Qt App 有某个控件就逐控件照搬，先完成真实 App 使用闭环；
 - 物理触控/数位板/拖放硬件手动验证继续留在长期 TODO；
-- Windows 支持仍为后续独立阶段。
+- Windows 仅保留评估，不承诺支持；未来即使探索也可能只有残缺的 UI/Canvas 移植。

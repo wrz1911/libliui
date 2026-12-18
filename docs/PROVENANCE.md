@@ -112,7 +112,8 @@ GUI 核心只保留两套通用主题（Light = Paper、Dark = Obsidian）和通
 ## 5. 本项目的原创决定
 
 `libliui` 在 Lyren 之上新增的设计——两层公共 API、C ABI 稳定边界、
-Clang/C++26 统一基线、Linux Wayland/systemd 优先策略、跨平台预留、模块开关、
+Clang/C++26 统一基线、Linux Wayland/systemd/Vulkan 硬基线、Windows 仅评估与
+macOS 无限期延后、模块开关、
 Light/Dark 主题、systemd `sd-event` 循环和公开文档体系——由本项目负责，不
 冒充 Lyren 原作者的决定。完整清单见 [`DECISIONS.md`](DECISIONS.md)。
 
@@ -126,3 +127,12 @@ Light/Dark 主题、systemd `sd-event` 循环和公开文档体系——由本�
 4. 复核每个被带入模块的第三方依赖许可证；
 5. 每次导入都在 `NOTICE.md`、本文件、源码文件头和构建依赖清单中同步登记；
 6. 没有原始作者背书时，不在文档、包名或宣传中暗示官方隶属关系。
+
+## 7. 前期探索
+
+[`yinpanqimen-qt`](https://github.com/wrz1911/yinpanqimen-qt) 是 libliui 之前的
+思想与工程探索：它把传统规则拆进 C++26 领域核心、Qt 自绘前端、Wayland/Vulkan
+桌面与可验证的测试，并实践了“许愿式编程”和硬平台基线。它不是 libliui 的
+代码上游；libliui 沿用 Lyren 来源与自身新增代码，奇门盘面仍作为应用层的
+参考与原生切片存在。前期探索留下的是问题、方法和边界，见
+[`README.md`](../README.md) 开头与 [`PRINCIPLES.md`](PRINCIPLES.md)。

@@ -9,14 +9,19 @@
   中心；Canvas 是像，Agency 是义，Time 是脉，Grant 是礼。权威文档：
   `README.md`、`docs/PRINCIPLES.md`、`docs/ARCHITECTURE.md`、
   `docs/AGENCY-PROTOCOL.md`、`docs/CANVAS-CONTRACT.md`。
+- **当前叙事与阶段**：README 以“离为火，坎为水；景是离火烧出的真实投影”为
+  入口。景是随 libliui 共同成长、持续开发、可验证的真实应用段，不是 demo 或
+  第二产品线；项目长期优先添薪、打地基，不把更多视觉或更多应用当作进度本身。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
   同一个 World。投影模块是正式模块。
 - **历史位置**：路线图、长期清单、UI 调研、阶段决策和逐轮记录统一归档在
   `docs/history/`。当前架构文档只描述当前结构；需要历史背景时查归档。
-- 当前只做 Linux；Linux 完成后才处理 Windows。Windows 仅定义最低支持：
-  Windows 11 26H2、Windows SDK 26H2、Clang + libstdc++。
+- 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
+  仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
+  残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
+  macOS libc++ 生态不一致。
 - Linux：仅滚动发行版，当前验收基线 Arch Linux rolling；Wayland only，无 X11；
   systemd 262+（`sd-event` / `sd-bus`）；Vulkan 最低 1.3；不引入 Qt/GTK/SDL/
   GLFW/GLib/ImGui 或其他渲染回退。
@@ -27,8 +32,8 @@
 - 许可证 MIT。Lyren（huxint，MIT）是架构参考和部分源码来源；已按固定提交导入
   的代码及其修改记录在 `src/core/detail/LYREN-EXTRACT.md`。之后再导入代码必须
   同时更新 `NOTICE.md`、`docs/PROVENANCE.md`，并保留版权/许可证。
-- 开发方式是**事件驱动、需求型**：保留可扩展基础，按真实 issue/PR 和奇门 App
-  的缺口增量开发；进入 core/ui 的功能必须通用化。见 `docs/DEVELOPMENT.md`。
+- 开发方式是**事件驱动、需求型**：保留可扩展基础，按真实 issue/PR 和景、奇门等
+  真实应用的缺口增量开发；进入 core/ui 的功能必须通用化。见 `docs/DEVELOPMENT.md`。
 - 项目处于开发期；允许为架构统一调整公共 C ABI、头文件路径和模块命名，但每次
   变更都要同步更新 ABI 快照、契约、示例、测试和文档。
 

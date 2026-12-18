@@ -2,7 +2,8 @@
 
 > 状态：首版垂直切片、Light 三栏界面、会话恢复、实时 shell 流与 World/Agency
 > 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
-> 可选 `libliui_unix` 之上的原生应用。
+> 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续开发、
+> 可验证的真实应用段，是离火照出的第一块真实投影，不是 demo 或第二条产品线。
 
 ## 1. 定位
 
@@ -16,6 +17,8 @@
   不为每个程序重新造一个工具类；
 - 模型看到的是原生 Linux/UNIX 环境提示词与真实探测到的能力；
 - 景本身可以被外部 Agent 通过 World/Agency 观察和操作。
+- 景随 libliui 共同成长：景的需求先回到公共法则，经过抽象与验证后再进入
+  框架；景专属的界面、业务和视觉留在应用层。
 
 开发方式是**愿望式开发**：每一轮完成一个用户看得见、可以实际验证的愿望
 切片，而不是先追求完整框架。首版目标是一个本地可用的垂直闭环。
@@ -196,13 +199,14 @@ Session 真正可用的能力。
 - 不为每个系统工具建立固定工具类或包装库；
 - 不让 `libliui_core`/`libliui_ui` 依赖 `libliui_unix`；
 - 不把 `libliui_agency` 当系统调用传输层；
-- 首版不做 X11、Windows、网络服务端、桌面全局输入。
+- 不提供 X11、Windows 或 macOS 支持；不做网络服务端、桌面全局输入。
 
 ## 8. 工程位置
 
-首版在 libliui 仓库内以 `examples/jing` 落地，构建目标名 `libliui_jing`，
-这样可以复用仓库内的即时模式 UI 与现有 ABI/测试体系。稳定后的应用可以
-抽离为独立的 jing 项目，届时只依赖公开 libliui 包与 `libliui_unix`。
+景在 libliui 仓库内以 `examples/jing` 落地，构建目标名 `libliui_jing`，
+这样可以复用仓库内的即时模式 UI 与现有 ABI/测试体系。景在相当长一段时间
+内与 libliui 共同开发、共同验证；即使未来需要独立发布，也只依赖公开
+libliui 包与 `libliui_unix`，景专属能力仍留在应用层，不反向进入 core。
 
 ## 9. 运行首版
 

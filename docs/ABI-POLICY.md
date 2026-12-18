@@ -129,8 +129,9 @@ libliui_core_window_create(libliui_core_app *app,
 - 每次公共 ABI 改动都要在决策/迁移记录中说明影响；
 - 可选用 `abi-compliance-checker`、`libabigail` 或自定义符号/布局检查工具，
   但工具不是唯一依据；必须有可复核的基线记录；
-- Windows 后端未来加入时仍遵循同一 C ABI 规则；平台差异只影响后端实现和
-  平台导出约定，不改变公共接口语义。
+- 若未来评估 Windows 并加入后端，仍遵循同一 C ABI 规则；平台差异只影响后端
+  实现和平台导出约定，不改变公共接口语义。macOS 无限期延后，不进入当前 ABI
+  支持承诺。
 
 ## 8. 静态链接
 

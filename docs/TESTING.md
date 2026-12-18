@@ -4,9 +4,9 @@
 
 ## 1. 基线
 
-- Linux 第一平台：Clang 23+、C++26、systemd、Wayland、Vulkan；
+- Linux 唯一支持目标与硬基线：Clang 23+、C++26、systemd、Wayland、Vulkan；
 - 唯一验收环境为 Arch Linux rolling、x86-64-v3；非滚动发行版和更老 CPU 不在测试范围；
-- 不把 X11、Windows 或旧编译器当成测试路径；
+- 不把 X11、Windows/macOS 或旧编译器当成测试路径；
 - 无头测试使用独立的 headless 后端，不冒充用户可见窗口后端；
 - 测试与库实现同样使用 Clang，保持同一编译基线。
 
@@ -65,7 +65,7 @@
 
 ## 5. 暂不覆盖
 
-- Windows、macOS 后端（当前未实现）；
+- Windows、macOS 后端（当前不支持；Windows 仅保留评估，macOS 无限期延后）；
 - 可访问性/屏幕阅读器；
 - 动态插件 ABI（初期不做）；
 - 32 位目标及低于 x86-64-v3 的 CPU（不支持）。

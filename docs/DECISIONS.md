@@ -48,6 +48,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | A-28 | 旧核心原地改造，不另起炉灶：现有 `libliui_core` / `libliui_ui` 不抛弃，继续作为工程本体，World/Canvas/Agency 通过原地改造和增量模块落地；现有控件、Notepad、奇门、UI 预览是首批真实应用与验收载体，不是待绕开的兼容包袱；仍不以 Notepad 为唯一设计中心 | 用户（2026-12-17）澄清；补充/修订 A-24 中“旧默认控件降为参考套件”的弃置含义 |
 | A-29 | 快速 UI 元素层参考 HeroUI v3 的组合/渐进式披露、语义变体、样式与行为分离、Agent 友好文档经验；只做设计参考，不移植其代码、React/Tailwind/CSS、React context 或组件树；现有 UI 继续作为真实应用与验收载体 | 用户（2026-12-17）要求调研 hero3（HeroUI v3）；详见 docs/history/UI-ELEMENT-REFERENCE-2026.md；A-28 |
 | A-30 | 开发期允许为架构自洽进行公共头路径和模块命名的破坏性调整；当前文档统一为现在时的架构 / 契约 / 模块叙事，历史路线图、长期清单、调研与逐轮记录统一归档 | 用户（2026-12-17）确认；B-406 |
+| A-31 | 平台定位与 `yinpanqimen-qt` 一致并收紧：Linux（Arch rolling、Wayland、systemd、Vulkan、C++26/libstdc++、x86-64-v3）是唯一支持目标与硬基线；Windows 仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与 macOS libc++ 生态不一致 | 用户（2026-12-18）明确；补充/收紧 A-02、A-11、A-12 的对外表述 |
+| A-32 | 景定位为随 libliui 共同成长、持续开发、可验证的真实应用段与当前落地窗口，是离火烧出的真实投影；不是 demo 或第二产品线，景专属界面/业务保留在应用层，通用需求回灌 libliui。README 以“离为火，坎为水；景是离火投影”为叙事，吸收前期 `yinpanqimen-qt` 的规则可验证、许愿式编程、硬平台基线与中文文档观，项目长期优先添薪、打地基 | 用户（2026-12-18）；README/PRINCIPLES/JING 同步 |
 
 ## 2. Agent 决定（用户已授权）
 

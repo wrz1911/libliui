@@ -3,12 +3,13 @@
 这里是当前设计、契约与实现的地图。libliui 由公共机制层
 `libliui_core` / `libliui_ui`、可选 World 内核 `libliui_agency`、World
 投影模块与 `libliui_agency_host` 组合根组成；Agent、AT-SPI、Canvas 与 UI 共享
-同一个 World。
+同一个 World。景（jing）是 libliui 当前持续开发、可验证的真实应用段，也是
+离火烧出的第一块真实投影；它不是框架核心的一部分。
 
 ## 先读什么
 
-1. [`PRINCIPLES.md`](PRINCIPLES.md)：离为火；一个 World，两扇门；法由框架，
-   形由应用；Agent 友好就是无障碍；Canvas 完备性。
+1. [`PRINCIPLES.md`](PRINCIPLES.md)：离为火，坎为水；一个 World，两扇门；法由
+   框架，形由应用；Agent 友好就是无障碍；Canvas 完备性；景与地基的关系。
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md)：当前模块拓扑、公共接口、运行时与
    状态归属。
 3. [`AGENCY-PROTOCOL.md`](AGENCY-PROTOCOL.md)：World / Node / Command /
@@ -25,7 +26,8 @@
   无障碍边界；
 - [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md)：公共 ABI
   与调用风格；
-- [`PLATFORMS.md`](PLATFORMS.md)：Linux 第一平台、Wayland/systemd/Vulkan 基线；
+- [`PLATFORMS.md`](PLATFORMS.md)：Linux 硬基线、Wayland/systemd/Vulkan/C++26，
+  Windows 仅评估，macOS 无限期延后；
 - [`THEMING.md`](THEMING.md)：主题 token；
 - [`INPUT-STATE.md`](INPUT-STATE.md)：输入、焦点、IME 与覆盖层状态；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述；
@@ -39,7 +41,8 @@
 
 ## 应用与域文档
 
-- [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口与所需模块；
+- [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口、libliui 的真实
+  应用段与所需模块；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
   SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与
