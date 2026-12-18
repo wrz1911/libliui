@@ -100,6 +100,20 @@ struct BackupLink {
     std::int64_t created_at = 0;
 };
 
+struct JobInfo {
+    std::string id;
+    std::string kind;
+    std::string status;
+    std::string request;
+    std::string result;
+    std::string error;
+    std::string session_id;
+    std::string call_id;
+    std::int64_t created_at = 0;
+    std::int64_t started_at = 0;
+    std::int64_t finished_at = 0;
+};
+
 struct ArtifactInfo {
     std::string id;
     std::uint64_t size = 0;
@@ -189,6 +203,9 @@ public:
     operation(std::string_view call_id) const;
     [[nodiscard]] std::optional<Operation>
     operation_by_id(std::uint64_t id) const;
+    [[nodiscard]] std::optional<Operation>
+    latest_operation(std::string_view session_id,
+                     std::uint64_t max_event_seq = 0) const;
     [[nodiscard]] std::vector<Operation>
     search_operations(std::string_view query,
                       std::string_view workspace,
@@ -222,6 +239,16 @@ public:
                               std::string_view detail);
     bool mark_backup_deleted(std::uint64_t backup_id,
                              std::string_view note);
+    [[nodiscard]] std::string create_job(
+        std::string_view kind, std::string_view request,
+        std::string_view session_id, std::string_view call_id);
+    bool start_job(std::string_view id);
+    bool finish_job(std::string_view id, bool ok,
+                    std::string_view result,
+                    std::string_view error = {});
+    [[nodiscard]] std::optional<JobInfo>
+    job(std::string_view id) const;
+    void fail_interrupted_jobs();
     [[nodiscard]] std::optional<BackupInfo>
     latest_backup(std::string_view kind) const;
     [[nodiscard]] std::optional<BackupInfo>

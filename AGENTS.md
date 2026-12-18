@@ -209,6 +209,14 @@
     阻断 btrfs subvolume delete、helper delete/prune；operations
     command/args 做常见秘密脱敏（事件日志原始文本仍在）。`jing.retention`
     验证时间桶策略。
+  - 异步任务（2026-12-18）：jobs 表保存 queued/running/succeeded/failed
+    job；`job_service.cpp` 单 worker 执行 backup/recovery/verify，Agent 的
+    backup_run/recovery_apply/backup_verify 返回 job_id，用 job_poll 查询。
+    进程重启把未完成 job 标 failed；`jing.jobs` 验证 Git 备份、恢复、验证
+    异步链路。自动快照另有 `btrfs_auto_min_interval_seconds`（默认 300）
+    最小间隔；自动 Git/btrfs/状态备份在 turn 锚点挂 `turn_backup` 到最后一个
+    operation。注意程序整体停止时当前运行 job 会等待完成，队列中未开始的
+    标 interrupted by shutdown。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

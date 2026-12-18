@@ -477,6 +477,10 @@
   guard 阻断 shell/写路径触碰备份库/快照根/状态备份及 helper delete/
   prune；快照删除写 deleted_at；operations command/args 常见秘密脱敏；
   `jing.retention` 验收策略；
+- 异步 job：jobs 表 + 单 worker；backup_run/recovery_apply/backup_verify
+  返回 job_id，job_poll 查询；自动备份按 turn 锚点以 turn_backup 关联最后
+  一个 operation；自动快照最小间隔；`jing.jobs` 验证 Git 备份、恢复和验证
+  的异步链路；
 - DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
   OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
   优先使用 `x-dsh-auth-token`，否则回退 API key；

@@ -12,7 +12,10 @@ AI 可以检查和恢复 Git/btrfs 备份、检查状态备份并创建三类备
 `operations_fts`、turn 锚点和 `backup_verify`；随后又补了自动 btrfs
 时间桶保留、Git maintenance、状态 blobs 去重、操作级 Git checkpoint、
 受保护路径 guard、快照删除审计与 operations 秘密脱敏；异步 job、常驻
-helper、操作级 checkpoint 的 btrfs 后端与冷归档仍待后续阶段。
+helper、操作级 checkpoint 的 btrfs 后端与冷归档仍待后续阶段。随后又
+落地 jobs 异步 backup/recovery/verify、job_poll、自动快照最小间隔与
+auto turn_backup 关联；常驻 helper、旧备份分页/搜索、恢复演练和冷归档
+仍待后续。
 
 ## 0. 结论摘要
 

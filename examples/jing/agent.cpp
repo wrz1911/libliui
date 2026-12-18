@@ -660,11 +660,13 @@ nlohmann::json tools_description() {
         nlohmann::json::array({"backup_id"}));
     nlohmann::json recovery_apply_tool = function_tool(
         "recovery_apply",
-        "Restore selected files or all files from a Git or btrfs backup "
-        "into the current backup source. Creates a pre-restore safety "
-        "backup first; never deletes files added later. State backups "
-        "must be restored offline with Jing stopped. Deletion of backups "
-        "is not available. Requires workspace-write permission.",
+        "Submit an asynchronous restore of selected files or all files "
+        "from a Git or btrfs backup into the current backup source. "
+        "Returns job_id; use job_poll to see progress/result. The job "
+        "creates a pre-restore safety backup first and never deletes "
+        "files added later. State backups must be restored offline "
+        "with Jing stopped. Deletion is not available. Requires "
+        "workspace-write permission.",
         {{"backup_id",
           {{"type", "integer"},
            {"description", "Backup id from backup_status."}}},
@@ -680,12 +682,13 @@ nlohmann::json tools_description() {
         nlohmann::json::array({"backup_id"}));
     nlohmann::json backup_run_tool = function_tool(
         "backup_run",
-        "Create a new backup now: kind=git commits the current backup "
-        "source to the configured external Git repository; kind=btrfs "
-        "creates a read-only btrfs snapshot through Jing's Polkit "
-        "helper; kind=state creates a selective SQLite+blobs+tools state "
-        "backup. Deletion is not available. btrfs creation may require "
-        "Polkit authentication.",
+        "Submit an asynchronous backup job and return job_id; use "
+        "job_poll for progress/result. kind=git commits the current "
+        "backup source to the configured external Git repository; "
+        "kind=btrfs creates a read-only btrfs snapshot through Jing's "
+        "Polkit helper; kind=state creates a selective "
+        "SQLite+blobs+tools state backup. Deletion is not available. "
+        "btrfs creation may require Polkit authentication.",
         {{"kind",
           {{"type", "string"},
            {"enum", {"git", "btrfs", "state"}},
@@ -726,14 +729,28 @@ nlohmann::json tools_description() {
         nlohmann::json::array({"operation_id"}));
     nlohmann::json backup_verify_tool = function_tool(
         "backup_verify",
-        "Verify one backup/snapshot target: Git repository and commit "
-        "connectivity, btrfs subvolume readability, or state SQLite "
-        "quick_check. Records verified_at/verification in backups and "
-        "returns per-check details. Does not modify the backup.",
+        "Submit an asynchronous verification job and return job_id; use "
+        "job_poll for result. Checks one backup/snapshot target: Git "
+        "repository and commit connectivity, btrfs subvolume "
+        "readability, or state SQLite quick_check. Records "
+        "verified_at/verification in backups. Does not modify the "
+        "backup.",
         {{"backup_id",
           {{"type", "integer"},
            {"description", "Backup id from backup_status."}}}},
         nlohmann::json::array({"backup_id"}));
+    nlohmann::json job_poll_tool = function_tool(
+        "job_poll",
+        "Poll a background backup/recovery/verification job by job_id. "
+        "Returns status (queued/running/succeeded/failed), result, error "
+        "and timestamps. Poll until finished; jobs survive across "
+        "process restarts only as failed/interrupted records.",
+        {{"job_id",
+          {{"type", "string"},
+           {"description",
+            "Job id returned by backup_run, recovery_apply or "
+            "backup_verify."}}}},
+        nlohmann::json::array({"job_id"}));
 
     return nlohmann::json::array({
         {{"type", "function"}, {"function", shell}},
@@ -773,6 +790,7 @@ nlohmann::json tools_description() {
         std::move(memory_search_tool),
         std::move(operation_context_tool),
         std::move(backup_verify_tool),
+        std::move(job_poll_tool),
         std::move(web_search_tool),
     });
 }
@@ -4370,7 +4388,8 @@ std::string Agent::backup_run(std::string_view arguments,
     return settings_.backup_run(kind, call_id);
 }
 
-std::string Agent::backup_verify(std::string_view arguments) {
+std::string Agent::backup_verify(std::string_view arguments,
+                                 std::string_view call_id) {
     if (!settings_.backup_verify) {
         return "备份验证工具未配置";
     }
@@ -4390,7 +4409,30 @@ std::string Agent::backup_verify(std::string_view arguments) {
         return "backup_id 必须是正整数";
     }
     return settings_.backup_verify(
-        static_cast<std::uint64_t>(id));
+        static_cast<std::uint64_t>(id), call_id);
+}
+
+std::string Agent::job_poll(std::string_view arguments) {
+    if (!settings_.job_poll) {
+        return "异步任务查询未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 job_poll 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("job_id") ||
+        !parsed["job_id"].is_string()) {
+        return "job_poll 需要字符串参数 job_id";
+    }
+    const std::string job_id =
+        parsed["job_id"].get<std::string>();
+    if (job_id.empty()) {
+        return "job_id 不能为空";
+    }
+    return settings_.job_poll(job_id);
 }
 
 std::string Agent::memory_search(std::string_view arguments) {
@@ -4568,13 +4610,16 @@ std::string Agent::run_tool(std::string_view name,
         return backup_run(arguments, call_id);
     }
     if (name == "backup_verify") {
-        return backup_verify(arguments);
+        return backup_verify(arguments, call_id);
     }
     if (name == "memory_search") {
         return memory_search(arguments);
     }
     if (name == "operation_context") {
         return operation_context(arguments);
+    }
+    if (name == "job_poll") {
+        return job_poll(arguments);
     }
     if (name == "web_search") {
         return web_search(arguments);

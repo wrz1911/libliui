@@ -516,9 +516,13 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   新提交；恢复前创建的 `pre-restore` 备份也写入此表；自动/手动备份带
   `turn_anchor_seq` 关联到最近会话事件，`origin` 区分
   manual/auto/agent/pre_restore/checkpoint，`backup_links` 记录
-  operation call_id 与 backup 的 created/restored/pre_restore 关系，
+  operation call_id 与 backup 的 created/restored/pre_restore/checkpoint/
+  turn_backup 关系，
   `verified_at`/`verification` 保存最近一次健康检查结果，
   `deleted_at`/`deletion_note` 记录审阅后的删除；
+- `jobs` 保存异步 backup/recovery/verify 任务的 kind、status、request、
+  result/error、session/call_id 与时间；进程重启会把未完成的 queued/running
+  标为 failed（不自动恢复执行）；Agent 用 `job_poll` 查询；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
@@ -605,6 +609,8 @@ Polkit 认证（当前没有常驻 root 进程）。快照是本地、只读的�
 启用时按 `btrfs_auto_snapshot_cap`（默认 64）停止自动快照，避免无界增长。
 磁盘剩余低于 256 MiB 时跳过自动 Git/btrfs 备份。更新 helper 后需重新
 安装到 `/usr/local/libexec/libliui_jing_backup_helper` 才能启用自动清理。
+自动快照还有最小间隔（`btrfs_auto_min_interval_seconds`，默认 300 秒；
+设为 0 关闭）以减少重复 Polkit 交互；间隔未到时直接跳过。
 
 ### 用户主动恢复
 
@@ -685,6 +691,7 @@ recovery_preview(backup_id, limit?)            # 只读比较 Git/btrfs 备份
 recovery_apply(backup_id, paths?, all?)        # 恢复选中或全部文件
 backup_run(kind)                              # 创建 git/btrfs/state 备份
 backup_verify(backup_id)                      # 检查备份健康并记录验证时间
+job_poll(job_id)                              # 查询异步 backup/restore/verify
 journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
               priority?, query?, limit?)       # 按需查询 systemd journal
 web_search(queries[])                         # 联网搜索 1-5 个查询，合并最多 10 个来源
@@ -719,6 +726,9 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   可能弹出系统认证；
 - `backup_verify` 实际检查 Git 仓库/提交/连接性、btrfs 子卷可读性或状态
   SQLite `quick_check`，并把 `verified_at`/`verification` 写回 backups；
+- `backup_run`、`recovery_apply`、`backup_verify` 是异步 job：返回
+  `job_id`，用 `job_poll` 轮询到 `succeeded`/`failed`；任务持久化在
+  jobs 表，长备份/恢复/Polkit 不再阻塞模型回合；
 - 可能修改工作区的 Agent 操作（`fs_write`/`fs_truncate`、写 flags 的
   `fs_open`、非只读 shell、`shell_input`、未知自定义工具）会在执行前
   自动创建 Git checkpoint，写入 backups.origin=checkpoint，并以
@@ -743,8 +753,9 @@ backup:<backup_id>
 `memory_search` 同时查会话 FTS、operations_fts 和 backups；返回的这些引用
 可交给 `session_read`、`operation_context`、`backup_inspect` 展开。
 `operation_context` 会返回操作本身、邻近事件、通过 `backup_links` 显式
-关联的 created/restored/pre_restore 备份，以及按 boot_id/时间窗查询的
-journal；journal 内容仍是外部不可信数据。
+关联的 created/restored/pre_restore/checkpoint/turn_backup 备份，以及按
+boot_id/时间窗查询的 journal；自动 Git/btrfs/状态备份按 turn 锚点挂到该
+锚点前最后一个 operation。journal 内容仍是外部不可信数据。
 
 ## 11. 原生文件句柄
 

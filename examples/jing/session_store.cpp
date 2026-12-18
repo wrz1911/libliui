@@ -649,6 +649,21 @@ bool SessionStore::ensure_schema() {
             ON backup_links(session_id, call_id);
         CREATE INDEX IF NOT EXISTS backup_links_backup
             ON backup_links(backup_id);
+        CREATE TABLE IF NOT EXISTS jobs(
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            status TEXT NOT NULL,
+            request TEXT NOT NULL DEFAULT '',
+            result TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            session_id TEXT NOT NULL DEFAULT '',
+            call_id TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            started_at INTEGER NOT NULL DEFAULT 0,
+            finished_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS jobs_status_time
+            ON jobs(status, created_at);
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
@@ -1542,6 +1557,50 @@ SessionStore::operation_by_id(std::uint64_t id) const {
     return result;
 }
 
+std::optional<Operation>
+SessionStore::latest_operation(std::string_view session_id,
+                               std::uint64_t max_event_seq) const {
+    if (db_ == nullptr || session_id.empty()) {
+        return std::nullopt;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, session_id, call_id, tool, command, args, "
+        "workspace_root, cwd, started_at, finished_at, event_seq, "
+        "result_seq, boot_id, pid FROM operations "
+        "WHERE session_id = ? AND (? = 0 OR event_seq <= ?) "
+        "ORDER BY event_seq DESC, id DESC LIMIT 1");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, session_id);
+    statement.bind_int64(2, static_cast<std::int64_t>(max_event_seq));
+    statement.bind_int64(3, static_cast<std::int64_t>(max_event_seq));
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    Operation result;
+    result.id = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 0));
+    result.session_id = column_text(statement.get(), 1);
+    result.call_id = column_text(statement.get(), 2);
+    result.tool = column_text(statement.get(), 3);
+    result.command = column_text(statement.get(), 4);
+    result.args = column_text(statement.get(), 5);
+    result.workspace_root = column_text(statement.get(), 6);
+    result.cwd = column_text(statement.get(), 7);
+    result.started_at = sqlite3_column_int64(statement.get(), 8);
+    result.finished_at = sqlite3_column_int64(statement.get(), 9);
+    result.event_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 10));
+    result.result_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 11));
+    result.boot_id = column_text(statement.get(), 12);
+    result.pid = static_cast<std::int32_t>(
+        sqlite3_column_int64(statement.get(), 13));
+    return result;
+}
+
 std::vector<Operation>
 SessionStore::search_operations(std::string_view query,
                                 std::string_view workspace,
@@ -1813,6 +1872,128 @@ bool SessionStore::mark_backup_deleted(
         return false;
     }
     return sqlite3_changes(db_) > 0;
+}
+
+std::string SessionStore::create_job(
+    std::string_view kind, std::string_view request,
+    std::string_view session_id, std::string_view call_id) {
+    if (db_ == nullptr || kind.empty()) {
+        return {};
+    }
+    Statement id_statement(
+        db_, "SELECT lower(hex(randomblob(12)))");
+    if (!id_statement || !id_statement.step_row()) {
+        return {};
+    }
+    const std::string id =
+        "job-" + column_text(id_statement.get(), 0);
+    Statement statement(
+        db_,
+        "INSERT INTO jobs(id, kind, status, request, session_id, "
+        "call_id, created_at) VALUES(?, ?, 'queued', ?, ?, ?, ?)");
+    if (!statement) {
+        return {};
+    }
+    statement.bind_text(1, id);
+    statement.bind_text(2, kind);
+    statement.bind_text(3, request);
+    statement.bind_text(4, session_id);
+    statement.bind_text(5, call_id);
+    statement.bind_int64(6, now_ms());
+    if (!statement.step_done()) {
+        return {};
+    }
+    return id;
+}
+
+bool SessionStore::start_job(std::string_view id) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE jobs SET status = 'running', started_at = ?, "
+        "finished_at = 0, result = '', error = '' "
+        "WHERE id = ? AND status = 'queued'");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_int64(1, now_ms());
+    statement.bind_text(2, id);
+    if (!statement.step_done()) {
+        return false;
+    }
+    return sqlite3_changes(db_) > 0;
+}
+
+bool SessionStore::finish_job(
+    std::string_view id, bool ok, std::string_view result,
+    std::string_view error) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE jobs SET status = ?, result = ?, error = ?, "
+        "finished_at = ? WHERE id = ?");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, ok ? "succeeded" : "failed");
+    statement.bind_text(2, result);
+    statement.bind_text(3, error);
+    statement.bind_int64(4, now_ms());
+    statement.bind_text(5, id);
+    return statement.step_done();
+}
+
+std::optional<JobInfo>
+SessionStore::job(std::string_view id) const {
+    if (db_ == nullptr || id.empty()) {
+        return std::nullopt;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, kind, status, request, result, error, "
+        "session_id, call_id, created_at, started_at, finished_at "
+        "FROM jobs WHERE id = ?");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, id);
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    JobInfo result;
+    result.id = column_text(statement.get(), 0);
+    result.kind = column_text(statement.get(), 1);
+    result.status = column_text(statement.get(), 2);
+    result.request = column_text(statement.get(), 3);
+    result.result = column_text(statement.get(), 4);
+    result.error = column_text(statement.get(), 5);
+    result.session_id = column_text(statement.get(), 6);
+    result.call_id = column_text(statement.get(), 7);
+    result.created_at = sqlite3_column_int64(statement.get(), 8);
+    result.started_at = sqlite3_column_int64(statement.get(), 9);
+    result.finished_at = sqlite3_column_int64(statement.get(), 10);
+    return result;
+}
+
+void SessionStore::fail_interrupted_jobs() {
+    if (db_ == nullptr) {
+        return;
+    }
+    Statement statement(
+        db_,
+        "UPDATE jobs SET status = 'failed', "
+        "error = 'interrupted by process restart', "
+        "finished_at = ? "
+        "WHERE status IN ('queued', 'running')");
+    if (!statement) {
+        return;
+    }
+    statement.bind_int64(1, now_ms());
+    (void)statement.step_done();
 }
 
 std::optional<BackupInfo>

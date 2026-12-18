@@ -102,7 +102,8 @@ struct AgentSettings {
         recovery_apply;
     std::function<std::string(std::string_view, std::string_view)>
         backup_run;
-    std::function<std::string(std::uint64_t)> backup_verify;
+    std::function<std::string(std::uint64_t, std::string_view)>
+        backup_verify;
     std::function<std::string(std::string_view, std::size_t)>
         memory_search;
     std::function<std::string(std::uint64_t, std::size_t)>
@@ -110,6 +111,7 @@ struct AgentSettings {
     std::function<void(std::string_view, std::string_view,
                        std::string_view)>
         before_tool;
+    std::function<std::string(std::string_view)> job_poll;
     std::function<std::string(std::string_view)> check_shell_command;
     std::function<std::string(std::string_view)> check_write_path;
     std::uint32_t http_timeout_ms = 120000;
@@ -320,9 +322,11 @@ private:
                                              std::string_view call_id);
     [[nodiscard]] std::string backup_run(std::string_view arguments,
                                          std::string_view call_id);
-    [[nodiscard]] std::string backup_verify(std::string_view arguments);
+    [[nodiscard]] std::string backup_verify(std::string_view arguments,
+                                            std::string_view call_id);
     [[nodiscard]] std::string memory_search(std::string_view arguments);
     [[nodiscard]] std::string operation_context(std::string_view arguments);
+    [[nodiscard]] std::string job_poll(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();
