@@ -911,3 +911,13 @@ libliui_core_canvas_draw_icon
   沿用 30000ms；超时/取消沿用终止进程组语义；
 - C++ `libliui::native::shell_run_pty` 提供 std::function 封装；已有
   `shell_run*` 与 `libliui_unix_client_*` 接口不变。
+
+## 27. Vulkan 设备丢失后的公开资源语义（0.1.0 新增）
+
+- 设备丢失恢复不改变公共 ABI 形状；核心库内部重建逻辑设备、Renderer 资源
+  与窗口交换链，并自动重试触发的帧；
+- 恢复前创建的公开 `libliui_core_texture`、`libliui_core_image`、
+  `libliui_core_material`、`libliui_core_layer` 句柄失效：销毁仍然安全，
+  复用分别返回 INVALID_ARGUMENT/INVALID_STATE；应用如需继续使用必须重建；
+- 无法恢复的设备丢失或初始化失败通过现有 `libliui_core_application_run`
+  返回 LIBLIUI_RESULT_PLATFORM；不新增错误枚举或公共函数。

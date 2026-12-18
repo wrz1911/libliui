@@ -13,6 +13,21 @@
 static_assert(sizeof(libliui_core_application_desc) == 8,
               "the initial application desc ABI is two 32-bit fields");
 
+bool WaylandState::recover_gpu() {
+    try {
+        renderer.recover_device();
+        atlas.reset_after_device_loss();
+        path_masks.reset_after_device_loss();
+        return true;
+    } catch (const std::exception &error) {
+        libliui::log::error("Vulkan GPU recovery failed: {}", error.what());
+        return false;
+    } catch (...) {
+        libliui::log::error("Vulkan GPU recovery failed");
+        return false;
+    }
+}
+
 extern "C" libliui_result
 libliui_core_application_create(const libliui_core_application_desc *desc,
                                 libliui_core_application **out) {

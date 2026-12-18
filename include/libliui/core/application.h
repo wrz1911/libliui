@@ -42,6 +42,12 @@ LIBLIUI_API void libliui_core_application_destroy(libliui_core_application *app)
 /*
  * Runs the event loop until stop() is requested. Must be called once, from the
  * thread that created the application. Callbacks run on this thread.
+ *
+ * A lost Vulkan logical device is rebuilt internally when possible; a frame
+ * that hit it is retried after rebuilding targets and internal caches.
+ * Public GPU resource handles created before recovery (texture, image,
+ * material, layer) are stale afterwards and must be recreated. If recovery
+ * itself fails, run() ends with LIBLIUI_RESULT_PLATFORM.
  */
 LIBLIUI_API libliui_result libliui_core_application_run(libliui_core_application *app);
 

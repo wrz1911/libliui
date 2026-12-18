@@ -924,6 +924,7 @@ libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_OUT_OF_MEMORY;
     }
     texture->renderer = canvas->renderer;
+    texture->generation = canvas->renderer->generation();
     texture->width = width;
     texture->height = height;
     bool created = false;
@@ -963,7 +964,9 @@ libliui_core_canvas_draw_texture(libliui_core_canvas *canvas,
                                  libliui_rect rect, libliui_color tint,
                                  float radius, float angle) {
     if (!valid_canvas(canvas) || texture == nullptr ||
-        texture->renderer != canvas->renderer || !valid_rect(rect) ||
+        texture->renderer != canvas->renderer ||
+        texture->generation != canvas->renderer->generation() ||
+        !valid_rect(rect) ||
         !valid_color(tint) || !std::isfinite(radius) || radius < 0.0f ||
         !std::isfinite(angle)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -989,6 +992,7 @@ libliui_core_canvas_draw_texture_shadow(
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (texture == nullptr || texture->renderer != canvas->renderer ||
+        texture->generation != canvas->renderer->generation() ||
         !valid_rect(rect) || !valid_shadow(shadow) ||
         texture->alpha.empty()) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
@@ -1068,7 +1072,9 @@ libliui_core_texture_destroy(libliui_core_texture *texture) {
         return;
     }
     try {
-        if (texture->renderer != nullptr) {
+        if (texture->renderer != nullptr &&
+            texture->generation ==
+                texture->renderer->generation()) {
             for (const libliui_core_texture_shadow &shadow : texture->shadows) {
                 texture->renderer->destroy_texture(shadow.id);
             }

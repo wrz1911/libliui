@@ -43,6 +43,8 @@ namespace libliui::ui {
         // Evicts excess entries only before a frame starts, when none of the
         // current frame's primitives can still reference those textures.
         void begin_frame();
+        // Drops cached GPU textures after Renderer::recover_device().
+        void reset_after_device_loss();
 
     private:
         enum class Kind : std::uint8_t {

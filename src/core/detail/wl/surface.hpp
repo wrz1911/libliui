@@ -32,6 +32,14 @@ namespace libliui::wl {
         bool frame_pending() const {
             return frame_callback_ != nullptr;
         }
+        // Drops a pending frame callback without treating it as a frame done.
+        // Used when a failed presentation must be retried after recovery.
+        void cancel_frame() {
+            if (frame_callback_ != nullptr) {
+                wl_callback_destroy(frame_callback_);
+                frame_callback_ = nullptr;
+            }
+        }
 
         // Listener plumbing.
         void preferred_scale(uint32_t scale120);

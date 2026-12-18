@@ -89,7 +89,12 @@
   `libliui_core_paint.material_object` / C++ `paint_from_material`）在路径填充
   与描边时通过临时 Layer + 路径 mask 施加材质，shader 的 source 是白色路径
   覆盖/描边覆盖；可以在已有 Layer 内使用（临时层成为嵌套 Layer）。已有材质
-  pipeline 缓存与动态 UBO offset；尚无设备丢失重建策略；
+  pipeline 缓存与动态 UBO offset；设备丢失恢复会保留 `VkInstance`/物理设备，
+  重建逻辑设备、Renderer 资源与 Target 交换链，并自动重试触发丢失的帧
+  （最多 3 次），恢复前的公开 texture/image/material/layer 句柄失效；
+  依据 Vulkan 规范，丢失状态只属于逻辑设备，物理设备可能仍可用，需重建
+  逻辑设备（[Devices and Queues](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#10)、
+  [device-loss 经验](https://github.com/recursive-ai-oss/onegame/blob/main/docs/device-loss.md)）；
 - 像素回归：`core.canvas_core_offscreen` 用真实 Renderer 离屏渲染并读回 RGBA，
   断言 solid / linear / radial / image Paint、Layer alpha+mask、Layer blur
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
@@ -111,8 +116,7 @@
   Material/Text/UI 与 Layer/Paint blend、Paint blur、路径裁剪，并在真实捕获
   缩放下断言关键区域像素；`--agency SOCKET` 允许外部 Agent 设置 Paint blur
   节点并触发捕获；
-- **尚未实现**：Paint 的 shadow/color-matrix/glow 等其他 filter；Material 的
-  设备丢失重建策略；GPU stencil
+- **尚未实现**：Paint 的 shadow/color-matrix/glow 等其他 filter；GPU stencil
   填充，以及既有绘制函数的状态
   变换兼容和与 Agency 的
   对象身份关联。

@@ -155,7 +155,10 @@
   字素边界；
   Vulkan 错误模型已改为异常路径：`gfx::check` 抛 `VulkanError`，设备丢失抛
   `DeviceLostError`；`Context` 内存类型与 Renderer 纹理上限不再中止进程；
-  设备丢失的透明 GPU 资源重建仍在进行，公共 ABI 不变；
+  设备丢失时保留 instance/physical，重建逻辑设备、Renderer 资源与 Target
+  交换链，并自动重试触发的帧（最多 3 次）；atlas/path-mask 缓存随之重置，
+  恢复前的公开 texture/image/material/layer 句柄失效（销毁仍安全），
+  测试 `core.gfx_error`、`core.gfx_device_lost` 与离屏恢复测试；公共 ABI 不变；
   `libliui_core` / `libliui_ui` 是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 

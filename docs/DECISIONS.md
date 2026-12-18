@@ -524,6 +524,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-456 | 点击/拖拽阈值系统设置核实（B2b）：不接入系统读取。XDG portal Settings 的 `org.gnome.desktop.peripherals.mouse` 提供 GNOME schema 的 `double-click`/`drag-threshold`（本机实测 400ms/8px）；X11 使用 XSettings `Net/DoubleClickTime`/`Net/DndDragThreshold`，KDE 另有 `kdeglobals`，Wayland 没有跨桌面统一协议。保持现有 0.4s/6px 默认，Ui 不引入阻塞 D-Bus/GSettings 读取，不改变环境相关测试；将来需要时作为输入设置接口另行设计 | 执行 B-449 的 B2b 核实；验收明确不改变默认阈值，避免把桌面特定来源硬编码进 UI 层 |
 | B-457 | B5 文档事实校正：按源码/测试修正 `render.snapshot` 已接入、Notepad/UI preview/Qimen 已通过 `libliui_agency_host` 接入 `server_poll`、多输出 DPI 有 KWin 虚拟测试、真实模型 token 已验证、Agency Host 组合层已落地、KWin 虚拟 pointer/触控/跨窗口拖拽端到端与物理硬件未验证的区别；移除无实现的公开渲染统计声明；Material Paint/自定义顶点/UBO 标注为验收场景未覆盖而非未实现 | 清理稳定维护文档与实现/测试的事实矛盾；不改变代码、公共 ABI 或未完成功能的范围 |
 | B-458 | Vulkan 错误模型（B1 阶段一）：`gfx::check` 改为抛出 `gfx::VulkanError`，`VK_ERROR_DEVICE_LOST` 抛 `DeviceLostError`；`Context::memory_type` 与 Renderer 纹理上限不再 `std::abort`，分别抛出运行时错误；应用/窗口/公开 Canvas 创建路径已有 catch 边界，映射到 PLATFORM/INTERNAL；新增 `core.gfx_error` 无 GPU 测试 | 执行 B-449 的 B1；先消除可恢复 Vulkan 失败造成的进程中止，再继续设备丢失重建；不改变公共 ABI |
+| B-459 | Vulkan 设备丢失透明重建（B1 完成）：`Context::recreate_device` 保留 instance/physical 并重建逻辑设备；`Renderer::recover_device` 释放旧资源、保留 Target 对象并重建 Renderer 资源/交换链；`WaylandState` 重置 atlas/path-mask 缓存；`render_window` 捕获 `DeviceLostError`、取消挂起帧、重建后重试（最多 3 次）；公开 texture/image/material/layer 增加 Renderer 代际，恢复前的句柄失效且 destroy 安全；不改变公共 ABI | 执行 B-449 的 B1；Vulkan 规范说明 lost 状态属于逻辑设备、物理设备可能仍可用；恢复期间保留 surface/target 指针以避免上层重建窗口；公开句柄失效语义写入头文件与 CANVAS-CONTRACT |
 
 ## 3. 继承自 Lyren
 

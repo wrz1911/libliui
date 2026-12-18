@@ -44,6 +44,9 @@ typedef struct libliui_core_layer_state {
  * composites it at (0,0) with the layer alpha. Layers may be nested.
  * Parent transform is inherited for drawing but restored at end; parent clip
  * and alpha apply when the layer is composited, not while it records.
+ * A Vulkan device-loss recovery invalidates existing layers (their offscreen
+ * contents are lost); destroy remains safe, while using one returns
+ * INVALID_STATE.
  */
 LIBLIUI_API libliui_result
 libliui_core_layer_create(libliui_core_canvas *canvas,

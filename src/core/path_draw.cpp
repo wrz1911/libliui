@@ -245,7 +245,16 @@ namespace {
             libliui::gfx::Renderer *image_renderer =
                 paint.image_object != nullptr ? paint.image_object->renderer
                                               : paint.image->renderer;
-            if (image_renderer != canvas->renderer || image_id == 0) {
+            const std::uint64_t image_generation =
+                paint.image_object != nullptr
+                    ? paint.image_object->generation
+                    : 0;
+            if (image_renderer != canvas->renderer || image_id == 0 ||
+                (paint.image_object != nullptr &&
+                 image_generation != image_renderer->generation()) ||
+                (paint.image != nullptr &&
+                 paint.image->generation !=
+                     image_renderer->generation())) {
                 return false;
             }
             const libliui::geom::Affine &transform = canvas->transform;
@@ -294,7 +303,8 @@ namespace {
         if (!canvas_ready(canvas) || material == nullptr) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
-        if (material->renderer != canvas->renderer || material->id == 0) {
+        if (material->renderer != canvas->renderer || material->id == 0 ||
+            material->generation != canvas->renderer->generation()) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
         libliui_core_layer *layer = nullptr;

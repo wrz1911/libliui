@@ -44,6 +44,7 @@ libliui_core_image_create(libliui_core_canvas *canvas, std::uint32_t width,
     }
     auto image = std::make_unique<libliui_core_image>();
     image->renderer = canvas->renderer;
+    image->generation = canvas->renderer->generation();
     image->width = width;
     image->height = height;
     try {
@@ -71,7 +72,8 @@ extern "C" void libliui_core_image_destroy(libliui_core_image *image) {
     if (image == nullptr) {
         return;
     }
-    if (image->renderer != nullptr && image->id != 0) {
+    if (image->renderer != nullptr && image->id != 0 &&
+        image->generation == image->renderer->generation()) {
         image->renderer->destroy_texture(image->id);
     }
     delete image;

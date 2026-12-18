@@ -30,6 +30,18 @@ namespace libliui::text {
         }
     }
 
+    void Atlas::reset_after_device_loss() {
+        mono_ = Sheet{VK_FORMAT_R8_UNORM, 1024, 2048, 1.f / 1024.f};
+        color_ = Sheet{VK_FORMAT_B8G8R8A8_UNORM, 0, 1024, 0.f};
+        shadow_ = Sheet{VK_FORMAT_R8_UNORM, 0, 2048, 0.f};
+        icons_.clear();
+        shadow_glyphs_.clear();
+        scratch_.clear();
+        mono_.texture =
+            renderer_.create_texture(mono_.size, mono_.size, mono_.format, true);
+        reset_ = true;
+    }
+
     bool Atlas::Sheet::place(int w, int h, uint16_t &x, uint16_t &y) {
         Shelf *best = nullptr;
         for (auto &s : shelves) {

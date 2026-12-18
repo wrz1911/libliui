@@ -799,6 +799,9 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
         if (window->callbacks.frame != nullptr) {
             try {
                 window->callbacks.frame(window, &canvas, window->callbacks.frame_userdata);
+            } catch (const libliui::gfx::DeviceLostError &) {
+                canvas.active = false;
+                throw;
             } catch (const std::exception &error) {
                 canvas.active = false;
                 app->faulted.store(true, std::memory_order_release);
@@ -835,10 +838,27 @@ void render_window(libliui_core_application *app, libliui_core_window *window) n
         state.renderer.draw(*window->target, painter.prims(), clear, [window] {
             window->native->prepare_present();
         });
+        window->device_lost_retries = 0;
 
         if (window->dirty) {
             schedule_window_render(app, window->id);
         }
+    } catch (const libliui::gfx::DeviceLostError &error) {
+        libliui::log::error("window render device lost: {}", error.what());
+        if (window->device_lost_retries >= 3) {
+            app->faulted.store(true, std::memory_order_release);
+            app->loop->quit();
+            return;
+        }
+        ++window->device_lost_retries;
+        window->native->cancel_frame();
+        if (!state.recover_gpu()) {
+            app->faulted.store(true, std::memory_order_release);
+            app->loop->quit();
+            return;
+        }
+        window->dirty = true;
+        schedule_window_render(app, window->id);
     } catch (const std::bad_alloc &) {
         app->faulted.store(true, std::memory_order_release);
         app->loop->quit();

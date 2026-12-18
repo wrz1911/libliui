@@ -166,6 +166,12 @@ namespace libliui::gfx {
         }
 
         void wait_idle();
+        // Rebuilds the logical device and all Renderer-owned GPU resources
+        // after VK_ERROR_DEVICE_LOST. Existing Target* handles stay valid.
+        void recover_device();
+        std::uint64_t generation() const noexcept {
+            return generation_;
+        }
         // Releases idle pooled host staging buffers (called when UI is idle or hidden to tray).
         void trim();
 
@@ -256,6 +262,10 @@ namespace libliui::gfx {
         };
 
         void recreate(Target &t);
+        void initialize();
+        void release_resources(bool destroy_surfaces);
+        void abandon_device() noexcept;
+        void init_target_resources(Target &t);
         void release_swapchain(Target &t);
         void init_slot(Target::Slot &s, VkFenceCreateFlags flags);
         void release_slot(const Target::Slot &s);
@@ -324,6 +334,8 @@ namespace libliui::gfx {
         uint64_t submitted_ = 0, completed_ = 0;
         std::move_only_function<void(uint8_t *, uint32_t, uint32_t)> capture_;
         const Target *capture_target_ = nullptr;
+        bool initialized_ = false;
+        std::uint64_t generation_ = 0;
     };
 
 } // namespace libliui::gfx

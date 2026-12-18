@@ -83,6 +83,13 @@
   icon 注册/注销与参数校验；
 - `core.cpp_application`：C++26 `Application`/`Window` 封装、`std::expected`
   错误路径、跨线程 post 唤醒、完成后 post 返回无效状态；
+- `core.gfx_error`（无需 GPU）：`gfx::check` 把 `VK_ERROR_DEVICE_LOST` 映射为
+  `DeviceLostError`、其他负结果为 `VulkanError`，非负结果不抛异常；
+- `core.gfx_device_lost`（需要 Wayland）：通过窗口帧回调注入
+  `DeviceLostError`，验证自动重建逻辑设备与 Target、取消挂起帧、重试成功和
+  Renderer 代际递增；无 Wayland 时打印 SKIP；
+- `core.canvas_core_offscreen` 同时覆盖渲染器设备重建、Target 交换链重建、
+  旧 texture/layer 句柄失效与恢复后的离屏重绘；
 - `core.static_c_abi` 与 `core.static_cpp_application`（仅
   `LIBLIUI_BUILD_STATIC=ON`）：用 C 与 C++ 分别链接自包含
   `liblibliui_core.a`，验证公共 ABI 和 headless C++ 封装；C 目标显式使用

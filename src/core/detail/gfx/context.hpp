@@ -51,6 +51,11 @@ namespace libliui::gfx {
         Context(const Context &) = delete;
         Context &operator=(const Context &) = delete;
 
+        // Destroys the logical device and creates a fresh one from the same
+        // instance/physical device. Renderer-owned resources must be dropped
+        // before calling this.
+        void recreate_device();
+
         std::optional<uint32_t> try_memory_type(uint32_t bits, VkMemoryPropertyFlags want) const;
         uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want) const;
         VkDeviceMemory allocate(const VkMemoryRequirements &req, VkMemoryPropertyFlags flags, bool device_address = false) const;
@@ -67,6 +72,7 @@ namespace libliui::gfx {
         bool swapchain_colorspace = false;
 
     private:
+        void create_device();
         VkPhysicalDeviceMemoryProperties mem_props_{};
         VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
         std::atomic<unsigned> validation_errors_{0};

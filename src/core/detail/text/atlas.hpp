@@ -91,6 +91,9 @@ namespace libliui::text {
         void begin_frame() {
             reset_ = false;
         }
+        // Recreate all GPU sheet textures after Renderer::recover_device().
+        // Cached glyph rectangles are discarded; later frames rasterize again.
+        void reset_after_device_loss();
         bool reset() const {
             return reset_;
         }

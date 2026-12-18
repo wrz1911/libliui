@@ -39,7 +39,9 @@ typedef struct libliui_core_material libliui_core_material;
  * creation requires an active Canvas. A Material must outlive the render
  * passes that reference it; Layer stores a MaterialId, so destroying the
  * Material before a pending Layer filter silently drops that filter. Destroy
- * waits for the renderer before releasing the pipeline.
+ * waits for the renderer before releasing the pipeline. A Vulkan device-loss
+ * recovery invalidates existing material handles; destroy remains safe, while
+ * setters return INVALID_STATE.
  */
 LIBLIUI_API libliui_result
 libliui_core_material_create(libliui_core_canvas *canvas,

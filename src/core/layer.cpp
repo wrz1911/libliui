@@ -12,6 +12,7 @@
 
 struct libliui_core_layer {
     libliui::gfx::Renderer *renderer = nullptr;
+    std::uint64_t generation = 0;
     libliui::gfx::TextureId texture = 0;
     std::uint32_t pixel_width = 0;
     std::uint32_t pixel_height = 0;
@@ -33,7 +34,8 @@ struct libliui_core_layer {
     std::optional<libliui::geom::Path> mask_path;
 
     ~libliui_core_layer() {
-        if (renderer != nullptr) {
+        if (renderer != nullptr &&
+            generation == renderer->generation()) {
             // A frame callback may destroy a layer before the renderer has
             // submitted its render jobs. Keep the textures alive until the
             // draw that consumes them has been submitted.
@@ -52,6 +54,11 @@ namespace {
         return canvas != nullptr && canvas->active &&
                canvas->painter != nullptr && canvas->renderer != nullptr;
     }
+
+    bool layer_current(const libliui_core_layer *layer) {
+        return layer != nullptr && layer->renderer != nullptr &&
+               layer->generation == layer->renderer->generation();
+    }
 } // namespace
 
 extern "C" libliui_result
@@ -69,6 +76,7 @@ libliui_core_layer_create(libliui_core_canvas *canvas,
     try {
         auto layer = std::make_unique<libliui_core_layer>();
         layer->renderer = canvas->renderer;
+        layer->generation = canvas->renderer->generation();
         layer->width = canvas->width;
         layer->height = canvas->height;
         layer->scale = canvas->scale;
@@ -96,6 +104,9 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha) {
     if (layer == nullptr) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (!layer_current(layer)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
     if (!std::isfinite(alpha) || alpha < 0.0f || alpha > 1.0f) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
@@ -106,6 +117,9 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha) {
 extern "C" libliui_result
 libliui_core_layer_set_blur(libliui_core_layer *layer, float radius) {
     if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!layer_current(layer)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (!std::isfinite(radius) || radius < 0.0f) {
@@ -119,6 +133,9 @@ extern "C" libliui_result
 libliui_core_layer_set_blend(libliui_core_layer *layer,
                              libliui_core_layer_blend mode) {
     if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!layer_current(layer)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (mode < LIBLIUI_CORE_LAYER_BLEND_NORMAL ||
@@ -135,6 +152,9 @@ libliui_core_layer_get_state(const libliui_core_layer *layer,
     if (layer == nullptr || out_state == nullptr ||
         out_state->struct_size < sizeof(*out_state)) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (!layer_current(layer)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
     }
     out_state->bounds = libliui_rect{layer->x, layer->y, layer->width,
                                      layer->height};
@@ -160,11 +180,15 @@ libliui_core_layer_set_material(libliui_core_layer *layer,
     if (layer == nullptr) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
+    if (!layer_current(layer)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
     if (material == nullptr) {
         layer->material_id = 0;
         return LIBLIUI_RESULT_OK;
     }
-    if (material->renderer != layer->renderer || material->id == 0) {
+    if (material->renderer != layer->renderer || material->id == 0 ||
+        material->generation != material->renderer->generation()) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     layer->material_id = material->id;
@@ -175,6 +199,9 @@ extern "C" libliui_result
 libliui_core_layer_set_mask(libliui_core_layer *layer,
                             const libliui_core_path *mask) {
     if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!layer_current(layer)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     try {
@@ -197,6 +224,9 @@ libliui_result libliui_core_layer_configure_transform(
     if (layer == nullptr || material_id == 0) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
+    if (!layer_current(layer)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
     layer->material_id = material_id;
     layer->material_uniforms = uniforms;
     layer->has_material_uniforms = true;
@@ -208,7 +238,9 @@ namespace {
                                     libliui_core_layer *layer, float x,
                                     float y, float width, float height) {
         if (!valid_canvas(canvas) || layer == nullptr ||
-            layer->renderer != canvas->renderer || canvas->painter == nullptr) {
+            layer->renderer != canvas->renderer ||
+            layer->generation != layer->renderer->generation() ||
+            canvas->painter == nullptr) {
             return LIBLIUI_RESULT_INVALID_STATE;
         }
         for (const libliui_core_canvas::LayerFrame &frame :

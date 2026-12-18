@@ -67,6 +67,10 @@ namespace libliui::gfx {
 
     Renderer::Renderer(Context &ctx)
     : ctx_(ctx) {
+        initialize();
+    }
+
+    void Renderer::initialize() {
         VkDevice dev = ctx_.device;
         VkCommandPoolCreateInfo pci{
             .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = ctx_.queue_family};
@@ -176,17 +180,42 @@ namespace libliui::gfx {
             .pushConstantRangeCount = 1,
             .pPushConstantRanges = &filter_pcr};
         check(vkCreatePipelineLayout(dev, &filter_pli, nullptr, &filter_layout_));
+        initialized_ = true;
     }
 
     Renderer::~Renderer() {
-        wait_idle();
+        if (initialized_) {
+            release_resources(true);
+        }
+    }
+
+    void Renderer::release_resources(bool destroy_surfaces) {
+        (void)vkDeviceWaitIdle(ctx_.device);
         VkDevice dev = ctx_.device;
-        while (!targets_.empty()) {
-            destroy_target(targets_.back().get());
+        if (destroy_surfaces) {
+            while (!targets_.empty()) {
+                destroy_target(targets_.back().get());
+            }
+        } else {
+            for (auto &t : targets_) {
+                release_swapchain(*t);
+                if (t->swapchain) {
+                    vkDestroySwapchainKHR(dev, t->swapchain, nullptr);
+                }
+                t->swapchain = VK_NULL_HANDLE;
+                for (auto &s : t->slots) {
+                    release_slot(s);
+                }
+                t->slots = {};
+                t->slot = 0;
+                t->width = 0;
+                t->height = 0;
+                t->stale = true;
+            }
         }
         completed_ = submitted_;
         for (const auto &r : retired_staging_) {
-            recycle_staging(r.staging);
+            destroy_staging(r.staging);
         }
         retired_staging_.clear();
         for (const auto &r : retired_textures_) {
@@ -249,6 +278,75 @@ namespace libliui::gfx {
         vkDestroySampler(dev, nearest_, nullptr);
         vkDestroySampler(dev, linear_, nullptr);
         vkDestroyCommandPool(dev, pool_, nullptr);
+    }
+
+    void Renderer::abandon_device() noexcept {
+        release_resources(false);
+        for (auto &t : targets_) {
+            t->swapchain = VK_NULL_HANDLE;
+            t->images.clear();
+            t->views.clear();
+            t->rendered.clear();
+            for (auto &s : t->slots) {
+                s = Target::Slot{};
+            }
+            t->slot = 0;
+            t->width = 0;
+            t->height = 0;
+            t->stale = true;
+        }
+        textures_.clear();
+        free_slots_.clear();
+        deferred_textures_.clear();
+        retired_textures_.clear();
+        jobs_.clear();
+        copies_.clear();
+        upload_regions_.clear();
+        upload_barriers_.clear();
+        staging_chunks_.clear();
+        staging_pool_.clear();
+        retired_staging_.clear();
+        mem_blocks_.clear();
+        pipelines_.clear();
+        material_programs_.clear();
+        materials_.clear();
+        material_uniform_used_.clear();
+        legacy_transform_material_ = 0;
+        capture_ = {};
+        capture_target_ = nullptr;
+        pool_ = VK_NULL_HANDLE;
+        set_layout_ = VK_NULL_HANDLE;
+        material_set_layout_ = VK_NULL_HANDLE;
+        desc_pool_ = VK_NULL_HANDLE;
+        material_desc_pool_ = VK_NULL_HANDLE;
+        set_ = VK_NULL_HANDLE;
+        material_ubo_set_ = VK_NULL_HANDLE;
+        material_uniform_buffer_ = VK_NULL_HANDLE;
+        material_uniform_memory_ = VK_NULL_HANDLE;
+        material_uniform_map_ = nullptr;
+        material_uniform_stride_ = 0;
+        layout_ = VK_NULL_HANDLE;
+        filter_layout_ = VK_NULL_HANDLE;
+        nearest_ = VK_NULL_HANDLE;
+        linear_ = VK_NULL_HANDLE;
+        submitted_ = completed_ = 0;
+        ++texture_version_;
+        initialized_ = false;
+        ++generation_;
+    }
+
+    void Renderer::recover_device() {
+        if (ctx_.device == VK_NULL_HANDLE) {
+            throw std::runtime_error(
+                "libliui: no Vulkan device to recover");
+        }
+        abandon_device();
+        ctx_.recreate_device();
+        initialize();
+        for (auto &target : targets_) {
+            init_target_resources(*target);
+            recreate(*target);
+        }
     }
 
     VkPipeline Renderer::pipeline_for(VkFormat format, uint32_t blend_mode) {
@@ -734,14 +832,18 @@ namespace libliui::gfx {
         auto t = std::make_unique<Target>();
         VkWaylandSurfaceCreateInfoKHR ci{.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR, .display = display, .surface = surface};
         check(vkCreateWaylandSurfaceKHR(ctx_.instance, &ci, nullptr, &t->surface));
-        for (auto &s : t->slots) {
+        init_target_resources(*t);
+        Target *raw = t.get();
+        targets_.push_back(std::move(t));
+        return raw;
+    }
+
+    void Renderer::init_target_resources(Target &t) {
+        for (auto &s : t.slots) {
             init_slot(s, VK_FENCE_CREATE_SIGNALED_BIT);
             VkSemaphoreCreateInfo sci{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
             check(vkCreateSemaphore(ctx_.device, &sci, nullptr, &s.acquired));
         }
-        Target *raw = t.get();
-        targets_.push_back(std::move(t));
-        return raw;
     }
 
     void Renderer::init_slot(Target::Slot &s, VkFenceCreateFlags flags) {

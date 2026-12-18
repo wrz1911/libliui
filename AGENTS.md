@@ -91,8 +91,9 @@
   [gpui-kit input state](https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/state.rs)
   与
   [buiy editing-and-ime](https://github.com/intendednull/buiy/blob/main/docs/specs/2026-06-09-buiy-text-rendering-design/editing-and-ime.md)。
-- 设备丢失重建、GPU stencil、Paint 其余 filter 与更细粒度授权属于后续可靠性
-  和完备性工作。
+- GPU stencil、Paint 其余 filter 与更细粒度授权属于后续可靠性和完备性工作；
+  设备丢失重建已实现（重建逻辑设备/交换链与内部缓存；恢复前的公开 GPU 句柄
+  失效）。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
   `libliui_unix`。`libliui_unix` 已提供环境探测、能力清单、shell 执行与 PTY
   命令执行 C ABI；

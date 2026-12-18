@@ -194,6 +194,11 @@ namespace libliui::gfx {
         }
         vkGetPhysicalDeviceMemoryProperties(physical, &mem_props_);
 
+        create_device();
+        log::info("GPU: {} ({}){}", device_name, driver_name, validation ? ", validation on" : "");
+    }
+
+    void Context::create_device() {
         std::array device_exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
         VkPhysicalDeviceVulkan12Features f12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
@@ -218,11 +223,23 @@ namespace libliui::gfx {
                                .ppEnabledExtensionNames = device_exts.data()};
         check(vkCreateDevice(physical, &dci, nullptr, &device));
         vkGetDeviceQueue(device, queue_family, 0, &queue);
-        log::info("GPU: {} ({}){}", device_name, driver_name, validation ? ", validation on" : "");
+    }
+
+    void Context::recreate_device() {
+        if (device != VK_NULL_HANDLE) {
+            (void)vkDeviceWaitIdle(device);
+            vkDestroyDevice(device, nullptr);
+            device = VK_NULL_HANDLE;
+            queue = VK_NULL_HANDLE;
+        }
+        create_device();
+        log::info("GPU device recreated");
     }
 
     Context::~Context() {
-        vkDestroyDevice(device, nullptr);
+        if (device != VK_NULL_HANDLE) {
+            vkDestroyDevice(device, nullptr);
+        }
         if (messenger_) {
             auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
             destroy(instance, messenger_, nullptr);

@@ -19,8 +19,7 @@
 - 文件选择器采用 XDG portal 还是自绘方案；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
-- 设备丢失后的透明 GPU 资源重建（错误模型已改为异常；重建仍在进行）、
-  GPU stencil、Paint 的 shadow/color-matrix/glow filter、自定义顶点/UBO 的
+- GPU stencil、Paint 的 shadow/color-matrix/glow filter、自定义顶点/UBO 的
   更多一致性和验证。
 
 ## 2. 未来平台工作（不阻塞 Linux）

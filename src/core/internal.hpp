@@ -52,6 +52,10 @@ struct WaylandState {
       shaper(fonts),
       atlas(renderer, fonts),
       path_masks(renderer) {}
+
+    // Rebuilds the Vulkan device and internal GPU caches after a device-loss
+    // event. Public GPU handles created before recovery become stale.
+    bool recover_gpu();
 };
 
 struct libliui_core_canvas {
@@ -96,6 +100,7 @@ struct libliui_core_texture_shadow {
 
 struct libliui_core_texture {
     libliui::gfx::Renderer *renderer = nullptr;
+    std::uint64_t generation = 0;
     libliui::gfx::TextureId id = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -147,6 +152,7 @@ struct libliui_core_window {
     void *capture_userdata = nullptr;
     bool dirty = true;
     bool render_scheduled = false;
+    unsigned device_lost_retries = 0;
     bool ready = false;
     std::uint32_t last_click_count = 0;
     std::uint32_t last_click_time = 0;

@@ -15,6 +15,12 @@ namespace {
         return canvas != nullptr && canvas->active &&
                canvas->painter != nullptr && canvas->renderer != nullptr;
     }
+
+    bool current(const libliui_core_material *material) {
+        return material != nullptr && material->renderer != nullptr &&
+               material->generation ==
+                   material->renderer->generation();
+    }
 } // namespace
 
 namespace {
@@ -50,6 +56,7 @@ namespace {
             try {
                 auto material = std::make_unique<libliui_core_material>();
                 material->renderer = canvas->renderer;
+                material->generation = canvas->renderer->generation();
                 material->id = id;
                 *out_material = material.release();
                 return LIBLIUI_RESULT_OK;
@@ -99,7 +106,7 @@ libliui_core_material_set_params(libliui_core_material *material,
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
     }
-    return material->renderer != nullptr &&
+    return current(material) &&
                    material->renderer->set_material_params(
                        material->id, {params[0], params[1], params[2],
                                       params[3]})
@@ -118,7 +125,7 @@ libliui_core_material_set_extra_params(libliui_core_material *material,
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
     }
-    return material->renderer != nullptr &&
+    return current(material) &&
                    material->renderer->set_material_extra_params(
                        material->id, {params[0], params[1], params[2]})
                ? LIBLIUI_RESULT_OK
@@ -137,7 +144,7 @@ libliui_core_material_set_uniform(libliui_core_material *material,
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
     }
-    return material->renderer != nullptr &&
+    return current(material) &&
                    material->renderer->set_material_uniform(
                        material->id, slot,
                        {values[0], values[1], values[2], values[3]})
@@ -158,7 +165,7 @@ libliui_core_material_set_uniform_buffer(libliui_core_material *material,
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
     }
-    if (material->renderer == nullptr) {
+    if (!current(material)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     return material->renderer->set_material_uniform_buffer(
@@ -175,11 +182,12 @@ libliui_core_material_set_texture(libliui_core_material *material,
     if (material == nullptr || slot >= 4u) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
-    if (material->renderer == nullptr) {
+    if (!current(material)) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (image != nullptr &&
-        (image->renderer != material->renderer || image->id == 0)) {
+        (image->renderer != material->renderer || image->id == 0 ||
+         image->generation != image->renderer->generation())) {
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     const libliui::gfx::TextureId texture =
@@ -195,7 +203,7 @@ libliui_core_material_destroy(libliui_core_material *material) {
     if (material == nullptr) {
         return;
     }
-    if (material->renderer != nullptr && material->id != 0) {
+    if (current(material) && material->id != 0) {
         // A filter pipeline may still be referenced by an in-flight command
         // buffer; wait for the renderer before destroying the pipeline.
         material->renderer->wait_idle();

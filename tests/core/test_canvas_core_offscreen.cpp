@@ -204,6 +204,60 @@ int main() {
         helper.scale = 1.0f;
         helper.active = true;
 
+        const std::uint8_t recovery_pixels[16]{255, 0, 0, 255, 0, 255, 0, 255,
+                                               0, 0, 255, 255, 255, 255, 255,
+                                               255};
+        libliui_core_texture *recovery_texture = nullptr;
+        check(libliui_core_canvas_create_texture(
+                  &helper, 2, 2, recovery_pixels, 0, &recovery_texture) ==
+                      LIBLIUI_RESULT_OK &&
+                  recovery_texture != nullptr,
+              "recovery fixture texture can be created");
+        libliui_core_layer *recovery_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &recovery_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  recovery_layer != nullptr,
+              "recovery fixture layer can be created");
+        wl_surface *probe_surface =
+            wl_compositor_create_surface(display.compositor);
+        libliui::gfx::Target *probe_target =
+            probe_surface != nullptr
+                ? renderer.create_target(display.display, probe_surface)
+                : nullptr;
+        check(probe_target != nullptr, "recovery target can be created");
+        const std::uint64_t initial_generation = renderer.generation();
+        renderer.recover_device();
+        atlas.reset_after_device_loss();
+        masks.reset_after_device_loss();
+        check(renderer.generation() == initial_generation + 1,
+              "device recovery advances the renderer generation");
+        check(gpu.device != VK_NULL_HANDLE,
+              "device recovery creates a new logical device");
+        check(probe_target != nullptr &&
+                  probe_target->surface != VK_NULL_HANDLE &&
+                  probe_target->swapchain != VK_NULL_HANDLE,
+              "device recovery recreates a live target");
+        check(libliui_core_canvas_draw_texture(
+                  &helper, recovery_texture,
+                  libliui_rect{0.0f, 0.0f, 2.0f, 2.0f},
+                  libliui_color{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.0f) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "pre-recovery texture is rejected after device recovery");
+        if (recovery_layer != nullptr) {
+            check(libliui_core_canvas_begin_layer(
+                      &helper, recovery_layer) ==
+                      LIBLIUI_RESULT_INVALID_STATE,
+                  "pre-recovery layer is rejected after device recovery");
+        }
+        libliui_core_texture_destroy(recovery_texture);
+        libliui_core_layer_destroy(recovery_layer);
+        if (probe_target != nullptr) {
+            renderer.destroy_target(probe_target);
+        }
+        if (probe_surface != nullptr) {
+            wl_surface_destroy(probe_surface);
+        }
+
         libliui_agency_world_desc world_desc{};
         world_desc.struct_size = static_cast<std::uint32_t>(
             sizeof(world_desc));

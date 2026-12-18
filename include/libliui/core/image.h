@@ -23,7 +23,8 @@ typedef enum libliui_core_image_filter {
  * libliui_core_texture remains a compatibility resource. Creation requires an
  * active Canvas because the renderer owns the GPU texture. The image must
  * outlive all draw calls that reference it. pitch is bytes per row; 0 means
- * width*4.
+ * width*4. A Vulkan device-loss recovery invalidates existing image handles;
+ * destroy remains safe, while using one returns INVALID_STATE/INVALID_ARGUMENT.
  */
 LIBLIUI_API libliui_result
 libliui_core_image_create(libliui_core_canvas *canvas, uint32_t width,

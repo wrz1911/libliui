@@ -39,6 +39,10 @@ namespace libliui::ui {
         }
     }
 
+    void PathMaskCache::reset_after_device_loss() {
+        entries_.clear();
+    }
+
     void PathMaskCache::erase_oldest() {
         if (entries_.empty()) {
             return;

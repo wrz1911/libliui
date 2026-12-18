@@ -274,6 +274,9 @@ libliui_core_canvas_draw_shadow_cutout(libliui_core_canvas *canvas,
  * Create a texture from premultiplied RGBA8 pixels (pitch in bytes; 0 means
  * width*4). The texture must be destroyed with libliui_core_texture_destroy
  * before its core application is destroyed. It can be drawn in later frames.
+ * A recovery from Vulkan device loss invalidates previously created texture
+ * handles: destroy remains safe, while drawing with them returns
+ * INVALID_ARGUMENT.
  */
 LIBLIUI_API libliui_result
 libliui_core_canvas_create_texture(libliui_core_canvas *canvas,
