@@ -384,7 +384,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 后续仍需补：
 
-- 触发式 44×44 命中目标等更宽触控策略尚未参数化；焦点环/键盘导航接入控件层；
+- 28px 默认命中目标可通过 `with_hit_target(item, target)` 传入 44×44 等更宽
+  目标；按输入类型自动切换的触控策略尚未接入；焦点环/键盘导航接入控件层；
 
 ## 9. 自适应 / 响应式
 
@@ -404,7 +405,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 
 1. **最小命中目标与可达性**：布局提供 `with_min_hit_target` 直接提升下限，
    以及 `with_hit_target` 让 `flow`/`grid` 对标记过的交互项自动应用 28px
-   约束；指针 hover/press 仍以逻辑坐标命中，和布局矩形一致。
+   默认约束，也可传入 44×44 等更宽目标；指针 hover/press 仍以逻辑坐标
+   命中，和布局矩形一致。
 2. **焦点导航**：`layout::focus_move` 提供几何导航，Ui 已接入基础 Tab/方向
    导航、Enter/Space 激活、指针聚焦、焦点环、模态焦点恢复、裁剪项过滤、
    滚动内容自动滚动与 tabs/segmented roving focus；popover 已有可选焦点

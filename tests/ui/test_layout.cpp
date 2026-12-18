@@ -424,8 +424,18 @@ int main() {
     const Item already_large = with_min_hit_target(fixed(80, 40), 20.0f);
     check(near(already_large.min_width, 20.0f) && near(already_large.min_height, 20.0f),
           "hit target keeps existing larger sizes");
+    const Item touch_min = with_min_hit_target(fixed(12, 12), 44.0f);
+    check(near(touch_min.min_width, 44.0f) && near(touch_min.min_height, 44.0f),
+          "minimum hit target accepts a wider touch target");
     const Item auto_hit = with_hit_target(fixed(12, 12));
     check(near(auto_hit.hit_target, 28.0f), "automatic hit target marker");
+    const Item touch_hit = with_hit_target(fixed(12, 12), 44.0f);
+    const std::vector<Item> touch_hit_items{touch_hit};
+    const Result touch_hit_flow =
+        flow(Rect{0, 0, 300, 300}, touch_hit_items, FlowOptions{});
+    check(near(touch_hit_flow.rects[0].w, 44.0f) &&
+              near(touch_hit_flow.rects[0].h, 44.0f),
+          "flow enforces a parameterized 44x44 touch target");
     const std::vector<Item> auto_hit_items{auto_hit};
     const Result auto_hit_flow = flow(Rect{0, 0, 300, 300}, auto_hit_items, FlowOptions{});
     check(near(auto_hit_flow.rects[0].w, 28.0f) && near(auto_hit_flow.rects[0].h, 28.0f),

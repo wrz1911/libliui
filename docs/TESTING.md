@@ -170,6 +170,7 @@
   命中目标约束与网格测量宽度，浮动定位的下方/翻转/平移/收缩，
   断点宽度分类与自定义阈值，wrapped flow/grid 黄金布局快照，
   next/previous/方向键焦点导航，以及
+  `with_hit_target` 显式传入 44×44 触控目标，
   `flow_measured`/`grid_measured` 的测量上下文、结果和静态回退，flow 压缩后
   二次测量与行/列方向的交叉轴高度/宽度重算，以及 grid 行高二次测量传播；
 - `ui.measure`（无需 GPU）：空文本、字号缩放、CJK 可测量、换行行数与高度、
