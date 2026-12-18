@@ -12,8 +12,8 @@
   收敛仍待后续设计；
 - World 权威边界已确认为 B-464：应用/UI 是焦点、文本、选区与 Canvas 状态
   的唯一写入者，World 保存共享语义快照并路由动作；
-- 授权粒度：在连接级 allow/deny 之外，是否以及如何在 `session.hello` 时按
-  请求的 Profile/capability 授权，以及运行期授权界面；
+- 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
+  裁剪（B-484）；运行期用户授权界面仍待；
 - 公共 UI 交互 API：文本编辑状态与离屏视觉布局/光标/选区几何已分别由
   `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`

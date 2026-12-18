@@ -2179,3 +2179,20 @@ ctest --test-dir build -R '^(core\.agency_world|agency\.atspi)$' \
   `core.agency_world` 断言 time.control 响应带整数 `seq`；
 - 2026-12-19 实测两项测试通过；文档链接 47 文件/313 链接/0 missing；
   `git diff --check` 通过。
+
+## 77. Agency v0 session.hello 能力裁剪（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_agency_internal \
+  libliui_agency_world_test
+ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
+```
+
+- `session.hello` 可选 `capabilities` 数组只请求能力子集；未知名称返回
+  `-32602`；实际能力 = Profile 固有范围 ∩ Session grant ∩ 请求集合；
+  请求范围外的能力位被静默裁掉，客户端以响应 `capabilities` 为准；
+- `core.agency_world` 新增 grant 限制下的 observe/command 请求、AT Profile
+  请求 input 被裁掉、未知 capability 拒绝三类用例；
+- 2026-12-19 实测 `core.agency_world` 通过；全 15 个公共预设通过且计数
+  不变；文档链接 47 文件/313 链接/0 missing；`git diff --check` 通过。

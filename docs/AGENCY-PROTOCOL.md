@@ -204,6 +204,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 {"jsonrpc":"2.0","id":1,"method":"session.hello","params":{
   "protocol":"libliui-agency/0.1",
   "profile":"agent",
+  "capabilities":["observe","act"],
   "client":{"name":"example-agent","version":"0.1"}
 }}
 ```
@@ -216,7 +217,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   "session":"s-17",
   "mode":"live",
   "profile":"agent",
-  "capabilities":["observe","act","input","command","time","render"],
+  "capabilities":["observe","act"],
   "app":{"name":"notepad","version":"0.1"}
 }}
 ```
@@ -230,6 +231,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   `capabilities`：Profile 必须是 grant 允许的 `agent`/`at` 之一；实际能力是
   Profile 固有范围与 grant 能力位的交集。`session.hello` 之后不能切换 Profile，
   未 `hello` 前除 `session.close` 外的方法被拒绝。
+- `session.hello` 可带可选 `capabilities` 数组，客户端只请求这些能力；未知
+  名称返回 `-32602`。实际能力是 Profile 固有范围、Session grant 与请求集合的
+  交集；请求了 Profile/grant 不提供的能力位会被静默裁掉，客户端以响应的
+  `capabilities` 为准。
 - 方法缺少所需能力时返回 `-32001`；例如 AT Profile 即使拿到 grant 的全部位，
   也没有原始 input。`session_create` 是开发者全权限入口；
   `session_create_with_grant` 用于用户授权后的运行期 Session。

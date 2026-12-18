@@ -34,6 +34,22 @@ const libliui::agency::Json *find_node(const libliui::agency::Json &snapshot,
     return nullptr;
 }
 
+bool has_capability(const libliui::agency::Json &hello,
+                    std::string_view capability) {
+    if (!hello.contains("result") ||
+        !hello["result"].contains("capabilities") ||
+        !hello["result"]["capabilities"].is_array()) {
+        return false;
+    }
+    for (const auto &entry : hello["result"]["capabilities"]) {
+        if (entry.is_string() &&
+            entry.get<std::string>() == capability) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 int main() {
@@ -435,6 +451,50 @@ int main() {
     check(at_input.contains("error") &&
               at_input["error"].value("code", 0) == -32001,
           "AT profile cannot use raw input injection");
+    Grant limited;
+    limited.profiles = kProfileAgent;
+    limited.capabilities =
+        kCapabilityObserve | kCapabilityAct | kCapabilityInput;
+    Protocol limited_protocol(world, "s-limited", limited);
+    Json limited_hello = limited_protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 22},
+        {"method", "session.hello"},
+        {"params", Json{{"protocol", "libliui-agency/0.1"},
+                        {"profile", "agent"},
+                        {"capabilities",
+                         Json::array({"observe", "command"})}}},
+    });
+    check(has_capability(limited_hello, "observe") &&
+              !has_capability(limited_hello, "command") &&
+              !has_capability(limited_hello, "act"),
+          "session.hello intersects requested capabilities with the grant");
+    Protocol at_limited(world, "s-at-limited");
+    Json at_limited_hello = at_limited.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 23},
+        {"method", "session.hello"},
+        {"params", Json{{"protocol", "libliui-agency/0.1"},
+                        {"profile", "at"},
+                        {"capabilities",
+                         Json::array({"observe", "input"})}}},
+    });
+    check(has_capability(at_limited_hello, "observe") &&
+              !has_capability(at_limited_hello, "input"),
+          "requested capabilities cannot exceed the profile");
+    Protocol bad_caps(world, "s-bad-caps");
+    Json bad_caps_hello = bad_caps.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 24},
+        {"method", "session.hello"},
+        {"params", Json{{"protocol", "libliui-agency/0.1"},
+                        {"profile", "agent"},
+                        {"capabilities",
+                         Json::array({"observe", "telepathy"})}}},
+    });
+    check(bad_caps_hello.contains("error") &&
+              bad_caps_hello["error"].value("code", 0) == -32602,
+          "unknown requested capabilities are rejected");
 
     Json bad_render = protocol.handle(Json{
         {"jsonrpc", "2.0"},

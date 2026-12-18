@@ -497,6 +497,8 @@
     顺序/过期；`agency.server` / `agency.server_poll` 用共享 `bump` 命令回归。
   - `time.control` 响应同样带 `seq`；Agency 的 `generic` 角色映射到 UI a11y
     generic/AT-SPI unknown，不再当 grouping；`agency.atspi` 用真实客户端断言。
+  - `session.hello` 的 `capabilities` 可只请求子集；未知名称 -32602，实际能力
+    是 Profile 固有 ∩ grant ∩ 请求，响应 `capabilities` 为准；运行期授权界面仍待。
   - 景的会话归档：`sessions.archived`、`SessionStore::set_archived()`；
     侧栏按“当前会话/已归档”分组，右键会话行弹出归档/取消归档菜单；
     归档只隐藏分组、不删除事件/历史/artifact；真实删除由用户自行操作数据库。

@@ -15,6 +15,28 @@ namespace libliui::agency {
                                 "input.inject", "command", "time.control",
                                 "render.snapshot", "session.close"});
         }
+
+        std::uint32_t capability_bit(std::string_view name) {
+            if (name == "observe") {
+                return kCapabilityObserve;
+            }
+            if (name == "act") {
+                return kCapabilityAct;
+            }
+            if (name == "input") {
+                return kCapabilityInput;
+            }
+            if (name == "command") {
+                return kCapabilityCommand;
+            }
+            if (name == "time") {
+                return kCapabilityTime;
+            }
+            if (name == "render") {
+                return kCapabilityRender;
+            }
+            return 0;
+        }
     } // namespace
 
     Protocol::Protocol(World &world, std::string session_id, Grant grant)
@@ -119,7 +141,34 @@ namespace libliui::agency {
                     profile_ == "agent"
                         ? kCapabilityAll
                         : (kCapabilityObserve | kCapabilityAct);
-                capabilities_ = intrinsic & grant_.capabilities;
+                std::uint32_t requested = intrinsic;
+                if (params.contains("capabilities")) {
+                    if (!params["capabilities"].is_array()) {
+                        return has_id
+                                   ? error(id, -32602,
+                                           "capabilities must be an array")
+                                   : Json();
+                    }
+                    requested = 0;
+                    for (const Json &entry : params["capabilities"]) {
+                        if (!entry.is_string()) {
+                            return has_id
+                                       ? error(id, -32602,
+                                               "capability names must be strings")
+                                       : Json();
+                        }
+                        const std::string name = entry.get<std::string>();
+                        const std::uint32_t bit = capability_bit(name);
+                        if (bit == 0) {
+                            return has_id
+                                       ? error(id, -32602,
+                                               "unknown capability: " + name)
+                                       : Json();
+                        }
+                        requested |= bit;
+                    }
+                }
+                capabilities_ = intrinsic & grant_.capabilities & requested;
                 initialized_ = true;
                 return has_id
                            ? result(id,

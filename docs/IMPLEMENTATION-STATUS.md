@@ -288,6 +288,9 @@
 - Agency v0 时间/AT 映射收尾：`time.control` 响应包含 `seq`；Agency
   `generic` 角色映射为 UI a11y generic（AT-SPI unknown），不再误作
   grouping；`agency.atspi` 真实客户端断言该角色（B-483）；
+- Agency v0 Session 能力裁剪：`session.hello` 可带 `capabilities` 数组；
+  未知名称返回 `-32602`；实际能力为 Profile 固有范围 ∩ grant ∩ 请求集合，
+  `core.agency_world` 覆盖按请求/grant/Profile 裁剪与未知名称拒绝（B-484）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
