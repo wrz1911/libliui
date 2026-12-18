@@ -15,6 +15,7 @@
 #include <exception>
 #include <expected>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -34,6 +36,7 @@
 #include "deepseek_account.hpp"
 #include "session_recall.hpp"
 #include "session_store.hpp"
+#include "storage_capabilities.hpp"
 #include "libliui/agency/agency.h"
 #include "libliui/agency_host/host.h"
 #include "libliui/core/application.hpp"
@@ -164,6 +167,7 @@ enum class SettingsTab {
     account,
     workspace,
     backup,
+    snapshots,
 };
 
 enum class PathPickerTarget {
@@ -185,6 +189,20 @@ struct GitBackupOutcome {
     std::string target;
     std::string message;
     std::string session_id;
+};
+
+enum class SnapshotOperation {
+    initialize_subvolume,
+    create,
+    remove,
+};
+
+struct SnapshotOutcome {
+    SnapshotOperation operation = SnapshotOperation::create;
+    bool ok = false;
+    std::string snapshot;
+    std::string source;
+    std::string message;
 };
 
 struct ScrollBarMetrics {
@@ -334,7 +352,7 @@ Rect sidebar_settings_rect() {
 
 Rect account_panel_rect() {
     const float width = std::min(560.0f, window_width - 32.0f);
-    const float height = std::min(460.0f, window_height - 32.0f);
+    const float height = std::min(520.0f, window_height - 32.0f);
     return Rect{(window_width - width) * 0.5f,
                 (window_height - height) * 0.5f, width, height};
 }
@@ -380,6 +398,40 @@ Rect git_backup_run_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 24.0f, panel.y + 308.0f, 190.0f,
                 34.0f};
+}
+
+Rect btrfs_init_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 202.0f, 180.0f,
+                34.0f};
+}
+
+Rect btrfs_create_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 216.0f, panel.y + 202.0f, 180.0f,
+                34.0f};
+}
+
+Rect btrfs_toggle_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 408.0f, panel.y + 202.0f, 128.0f,
+                34.0f};
+}
+
+Rect snapshot_row_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f,
+                panel.y + 294.0f +
+                    static_cast<float>(index) * 34.0f,
+                300.0f, 30.0f};
+}
+
+Rect snapshot_delete_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + panel.width - 124.0f,
+                panel.y + 294.0f +
+                    static_cast<float>(index) * 34.0f,
+                100.0f, 30.0f};
 }
 
 Rect sidebar_new_chat_rect() {
@@ -971,6 +1023,43 @@ std::string choose_directory_dialog() {
         result.pop_back();
     }
     return result;
+}
+
+#ifndef JING_BACKUP_HELPER_PATH
+#define JING_BACKUP_HELPER_PATH \
+    "/usr/local/libexec/libliui_jing_backup_helper"
+#endif
+
+std::expected<std::string, std::string> resolve_backup_helper() {
+    std::string helper = env_or("JING_BACKUP_HELPER");
+    if (helper.empty()) {
+        helper = JING_BACKUP_HELPER_PATH;
+    }
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(helper, error) || error) {
+        return std::unexpected(
+            "未找到 root 快照 helper：" + helper +
+            "（安装后重试）");
+    }
+    struct stat status {};
+    if (::stat(helper.c_str(), &status) != 0) {
+        return std::unexpected("不能检查 root 快照 helper");
+    }
+    if (status.st_uid != 0 ||
+        (status.st_mode & (S_IWGRP | S_IWOTH)) != 0 ||
+        (status.st_mode & S_IXUSR) == 0) {
+        return std::unexpected(
+            "root 快照 helper 必须是 root 拥有且不可被普通用户写入");
+    }
+    return helper;
+}
+
+std::string pkexec_program() {
+    std::error_code error;
+    if (std::filesystem::is_regular_file("/usr/bin/pkexec", error)) {
+        return "/usr/bin/pkexec";
+    }
+    return {};
 }
 
 std::string session_root() {
@@ -3310,6 +3399,10 @@ public:
             git_backup_thread_.request_stop();
             git_backup_thread_.join();
         }
+        if (snapshot_thread_.joinable()) {
+            snapshot_thread_.request_stop();
+            snapshot_thread_.join();
+        }
         if (agent) {
             agent->cancel();
         }
@@ -3516,6 +3609,26 @@ public:
                        .value_or("0") == "1";
     }
 
+    bool btrfs_snapshot_enabled() const {
+        return session_store &&
+               session_store
+                       ->app_setting("btrfs_snapshot_enabled")
+                       .value_or("0") == "1";
+    }
+
+    void toggle_btrfs_snapshot_enabled() {
+        if (!session_store) {
+            return;
+        }
+        const bool enabled = !btrfs_snapshot_enabled();
+        (void)session_store->set_app_setting(
+            "btrfs_snapshot_enabled", enabled ? "1" : "0");
+        snapshot_note_ = enabled
+                             ? "每轮结束自动创建 btrfs 快照已开启"
+                             : "每轮结束自动创建 btrfs 快照已关闭";
+        request_frame();
+    }
+
     std::string backup_source_path() const {
         if (session_store) {
             if (const auto saved =
@@ -3643,6 +3756,199 @@ public:
             "Git 备份完成 · " + short_commit +
             (outcome.changed ? std::string{} : "（无变化）");
         status = "Git 备份完成";
+        request_frame();
+    }
+
+    std::filesystem::path snapshot_root_path() const {
+        if (!session_store) {
+            return {};
+        }
+        return session_store->root() / "snapshots";
+    }
+
+    std::vector<std::string> snapshot_names() const {
+        std::vector<std::string> names;
+        if (!session_store) {
+            return names;
+        }
+        std::error_code error;
+        const auto root = snapshot_root_path();
+        if (!std::filesystem::is_directory(root, error) || error) {
+            return names;
+        }
+        for (std::filesystem::directory_iterator iterator(
+                 root, error),
+             end;
+             !error && iterator != end; iterator.increment(error)) {
+            const std::string name =
+                iterator->path().filename().string();
+            if (!name.starts_with("jing-")) {
+                continue;
+            }
+            if (iterator->is_directory(error) && !error) {
+                names.push_back(name);
+            }
+        }
+        std::sort(names.begin(), names.end(),
+                  std::greater<std::string>());
+        return names;
+    }
+
+    void start_snapshot_operation(SnapshotOperation operation,
+                                  std::string snapshot_name = {}) {
+        if (snapshot_busy_.load() || !session_store || busy_) {
+            return;
+        }
+        const std::string source = backup_source_path();
+        if (source.empty()) {
+            snapshot_note_ = "没有可用的快照源";
+            request_frame();
+            return;
+        }
+        if (operation == SnapshotOperation::create &&
+            !jing::is_btrfs_subvolume_root(source)) {
+            snapshot_note_ =
+                "工作区尚不是 btrfs 子卷，请先初始化";
+            request_frame();
+            return;
+        }
+        auto helper = resolve_backup_helper();
+        if (!helper) {
+            snapshot_note_ = helper.error();
+            request_frame();
+            return;
+        }
+        const std::string pkexec = pkexec_program();
+        if (pkexec.empty()) {
+            snapshot_note_ = "未找到 pkexec";
+            request_frame();
+            return;
+        }
+        std::vector<std::string> arguments = {pkexec, *helper};
+        switch (operation) {
+            case SnapshotOperation::initialize_subvolume:
+                arguments.push_back("ensure-subvolume");
+                arguments.push_back(source);
+                break;
+            case SnapshotOperation::create:
+                arguments.push_back("snapshot");
+                arguments.push_back(source);
+                arguments.push_back(
+                    snapshot_root_path().string());
+                arguments.push_back("manual");
+                break;
+            case SnapshotOperation::remove:
+                if (snapshot_name.empty()) {
+                    return;
+                }
+                arguments.push_back("delete");
+                arguments.push_back(
+                    snapshot_root_path().string());
+                arguments.push_back(snapshot_name);
+                break;
+        }
+        if (snapshot_thread_.joinable()) {
+            snapshot_thread_.join();
+        }
+        snapshot_busy_.store(true);
+        {
+            std::lock_guard lock(snapshot_mutex_);
+            snapshot_result_.reset();
+        }
+        snapshot_note_ = "等待 Polkit 授权…";
+        request_frame();
+        snapshot_thread_ = std::jthread(
+            [this, operation, arguments, source,
+             snapshot_name](std::stop_token) {
+                SnapshotOutcome outcome;
+                outcome.operation = operation;
+                outcome.source = source;
+                outcome.snapshot = snapshot_name;
+                try {
+                    const auto result =
+                        jing::run_process(arguments);
+                    if (!result) {
+                        outcome.message = result.error();
+                    } else {
+                        const std::string output =
+                            trim_copy(result->output);
+                        if (result->exit_code == 0) {
+                            outcome.ok = true;
+                            if (operation ==
+                                    SnapshotOperation::create &&
+                                !output.empty()) {
+                                outcome.snapshot = output;
+                            }
+                        } else if (!output.empty()) {
+                            outcome.message = output;
+                        } else {
+                            outcome.message =
+                                "Polkit 授权取消或操作失败";
+                        }
+                    }
+                } catch (const std::exception &error) {
+                    outcome.message = error.what();
+                } catch (...) {
+                    outcome.message = "快照操作发生未知错误";
+                }
+                {
+                    std::lock_guard lock(snapshot_mutex_);
+                    snapshot_result_ = std::move(outcome);
+                }
+                wake_ui();
+            });
+    }
+
+    void apply_snapshot_outcome(const SnapshotOutcome &outcome) {
+        snapshot_busy_.store(false);
+        if (!outcome.ok) {
+            snapshot_note_ =
+                truncate_text("快照操作失败: " + outcome.message, 120);
+            status = "快照操作失败";
+            request_frame();
+            return;
+        }
+        switch (outcome.operation) {
+            case SnapshotOperation::initialize_subvolume: {
+                snapshot_note_ = "工作区已初始化为 btrfs 子卷";
+                if (agent &&
+                    agent->workspace_root().string() ==
+                        outcome.source) {
+                    std::error_code error;
+                    std::filesystem::current_path(
+                        outcome.source, error);
+                    if (error) {
+                        snapshot_note_ +=
+                            "（但无法切换当前目录）";
+                    }
+                }
+                status = "工作区 btrfs 子卷已初始化";
+                break;
+            }
+            case SnapshotOperation::create: {
+                const std::string name =
+                    std::filesystem::path(outcome.snapshot)
+                        .filename()
+                        .string();
+                snapshot_note_ =
+                    "快照已创建: " +
+                    (name.empty() ? outcome.snapshot : name);
+                if (session_store && !outcome.snapshot.empty()) {
+                    (void)session_store->add_backup(
+                        "btrfs", outcome.snapshot, outcome.source,
+                        name, "btrfs snapshot",
+                        session_store->current_id());
+                }
+                status = "btrfs 快照已创建";
+                break;
+            }
+            case SnapshotOperation::remove:
+                snapshot_note_ =
+                    "快照已删除: " + outcome.snapshot;
+                status = "btrfs 快照已删除";
+                break;
+        }
+        snapshot_delete_pending_.clear();
         request_frame();
     }
 
@@ -4014,15 +4320,16 @@ public:
         (void)canvas.draw_text(panel.x + 24.0f, panel.y + 42.0f,
                                "设置", TextRole::title,
                                ThemeColor::text);
-        static constexpr std::array<std::string_view, 3> tabs = {
-            "账号", "工作区", "备份"};
+        static constexpr std::array<std::string_view, 4> tabs = {
+            "账号", "工作区", "备份", "快照"};
         for (std::size_t index = 0; index < tabs.size(); ++index) {
             const Rect tab = settings_tab_rect(
                 static_cast<int>(index));
             const bool active =
                 (index == 0 && settings_tab_ == SettingsTab::account) ||
                 (index == 1 && settings_tab_ == SettingsTab::workspace) ||
-                (index == 2 && settings_tab_ == SettingsTab::backup);
+                (index == 2 && settings_tab_ == SettingsTab::backup) ||
+                (index == 3 && settings_tab_ == SettingsTab::snapshots);
             (void)canvas.draw_text(
                 tab.x + 10.0f, tab.y + 20.0f, tabs[index],
                 TextRole::label,
@@ -4207,6 +4514,132 @@ public:
                     panel.x + 24.0f, panel.y + 362.0f,
                     truncate_text(backup_note, 78),
                     TextRole::caption, ThemeColor::text_dim);
+                break;
+            }
+            case SettingsTab::snapshots: {
+                const std::string source = backup_source_path();
+                const bool is_subvolume =
+                    !source.empty() &&
+                    jing::is_btrfs_subvolume_root(source);
+                const auto helper = resolve_backup_helper();
+                const auto snapshots = snapshot_names();
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 122.0f,
+                    "快照源", TextRole::label,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 150.0f,
+                    truncate_text(source, 72), TextRole::body,
+                    ThemeColor::text);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 178.0f,
+                    is_subvolume
+                        ? "btrfs 子卷已就绪"
+                        : "工作区不是 btrfs 子卷，需要先初始化",
+                    TextRole::caption,
+                    is_subvolume ? ThemeColor::accent
+                                 : ThemeColor::danger);
+                libliui::ui::ButtonDesc initialize;
+                initialize.label = is_subvolume
+                                       ? "已是 btrfs 子卷"
+                                       : "初始化工作区子卷";
+                initialize.kind =
+                    is_subvolume
+                        ? libliui::ui::ButtonKind::secondary
+                        : libliui::ui::ButtonKind::primary;
+                initialize.height = 34.0f;
+                if (is_subvolume || snapshot_busy_.load() || busy_ ||
+                    !helper) {
+                    initialize.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, btrfs_init_rect(), initialize);
+                libliui::ui::ButtonDesc create;
+                create.label = snapshot_busy_.load()
+                                   ? "等待 Polkit…"
+                                   : "创建 btrfs 快照";
+                create.kind = libliui::ui::ButtonKind::primary;
+                create.height = 34.0f;
+                if (!is_subvolume || snapshot_busy_.load() ||
+                    busy_ || !helper) {
+                    create.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, btrfs_create_rect(), create);
+                libliui::ui::ButtonDesc automatic_snapshot;
+                const std::string automatic_snapshot_label =
+                    std::string("自动快照：") +
+                    (btrfs_snapshot_enabled() ? "开" : "关");
+                automatic_snapshot.label =
+                    automatic_snapshot_label;
+                automatic_snapshot.kind =
+                    libliui::ui::ButtonKind::secondary;
+                automatic_snapshot.height = 34.0f;
+                if (!is_subvolume || snapshot_busy_.load() ||
+                    busy_ || !helper) {
+                    automatic_snapshot.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, btrfs_toggle_rect(),
+                    automatic_snapshot);
+                std::string note = snapshot_note_;
+                if (note.empty() && !helper) {
+                    note = helper.error();
+                }
+                if (note.empty()) {
+                    note = "手动快照经 Polkit 授权；快照为只读。";
+                }
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 246.0f,
+                    truncate_text(note, 78), TextRole::caption,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 278.0f,
+                    "快照列表 · " +
+                        std::to_string(snapshots.size()),
+                    TextRole::label, ThemeColor::text_dim);
+                if (snapshots.empty()) {
+                    (void)canvas.draw_text(
+                        panel.x + 24.0f, panel.y + 316.0f,
+                        "尚无快照", TextRole::caption,
+                        ThemeColor::text_dim);
+                }
+                const std::size_t visible =
+                    std::min<std::size_t>(snapshots.size(), 4);
+                for (std::size_t index = 0; index < visible;
+                     ++index) {
+                    const Rect row = snapshot_row_rect(
+                        static_cast<int>(index));
+                    (void)canvas.draw_text(
+                        row.x, row.y + 20.0f,
+                        truncate_text(
+                            snapshots[index], 38),
+                        TextRole::caption, ThemeColor::text);
+                    const bool pending =
+                        snapshot_delete_pending_ ==
+                        snapshots[index];
+                    libliui::ui::ButtonDesc remove;
+                    remove.label =
+                        pending ? "确认删除" : "删除";
+                    remove.kind =
+                        pending
+                            ? libliui::ui::ButtonKind::danger
+                            : libliui::ui::ButtonKind::secondary;
+                    remove.height = 30.0f;
+                    if (snapshot_busy_.load() || busy_ ||
+                        !helper) {
+                        remove.state =
+                            libliui::ui::ButtonState::disabled;
+                    }
+                    (void)libliui::ui::draw_button(
+                        canvas,
+                        snapshot_delete_rect(
+                            static_cast<int>(index)),
+                        remove);
+                }
                 break;
             }
         }
@@ -4663,10 +5096,11 @@ public:
                 event.button == PointerButton::left) {
                 if (contains(account_close_rect(), event.x, event.y)) {
                     account_panel_open_ = false;
+                    snapshot_delete_pending_.clear();
                 } else if (contains(account_panel_rect(), event.x,
                                     event.y)) {
                     bool switched_tab = false;
-                    for (int index = 0; index < 3; ++index) {
+                    for (int index = 0; index < 4; ++index) {
                         if (!contains(settings_tab_rect(index), event.x,
                                       event.y)) {
                             continue;
@@ -4674,9 +5108,14 @@ public:
                         settings_tab_ =
                             index == 0 ? SettingsTab::account
                             : index == 1 ? SettingsTab::workspace
-                                         : SettingsTab::backup;
+                                         : index == 2
+                                               ? SettingsTab::backup
+                                               : SettingsTab::snapshots;
                         switched_tab = true;
                         break;
+                    }
+                    if (switched_tab) {
+                        snapshot_delete_pending_.clear();
                     }
                     if (!switched_tab &&
                         settings_tab_ == SettingsTab::account &&
@@ -4715,10 +5154,63 @@ public:
                                         event.y) &&
                                !busy_ && !git_backup_busy_.load()) {
                         start_git_backup();
+                    } else if (!switched_tab &&
+                               settings_tab_ ==
+                                   SettingsTab::snapshots &&
+                               contains(btrfs_init_rect(), event.x,
+                                        event.y) &&
+                               !busy_ && !snapshot_busy_.load()) {
+                        snapshot_delete_pending_.clear();
+                        start_snapshot_operation(
+                            SnapshotOperation::initialize_subvolume);
+                    } else if (!switched_tab &&
+                               settings_tab_ ==
+                                   SettingsTab::snapshots &&
+                               contains(btrfs_create_rect(), event.x,
+                                        event.y) &&
+                               !busy_ && !snapshot_busy_.load()) {
+                        snapshot_delete_pending_.clear();
+                        start_snapshot_operation(
+                            SnapshotOperation::create);
+                    } else if (!switched_tab &&
+                               settings_tab_ ==
+                                   SettingsTab::snapshots &&
+                               contains(btrfs_toggle_rect(), event.x,
+                                        event.y) &&
+                               !snapshot_busy_.load()) {
+                        snapshot_delete_pending_.clear();
+                        toggle_btrfs_snapshot_enabled();
+                    } else if (!switched_tab &&
+                               settings_tab_ ==
+                                   SettingsTab::snapshots &&
+                               !snapshot_busy_.load() && !busy_) {
+                        const auto snapshots = snapshot_names();
+                        for (int index = 0; index < 4; ++index) {
+                            if (!contains(snapshot_delete_rect(index),
+                                          event.x, event.y) ||
+                                index >= static_cast<int>(
+                                             snapshots.size())) {
+                                continue;
+                            }
+                            const std::string &name =
+                                snapshots[static_cast<std::size_t>(
+                                    index)];
+                            if (snapshot_delete_pending_ == name) {
+                                snapshot_delete_pending_.clear();
+                                start_snapshot_operation(
+                                    SnapshotOperation::remove, name);
+                            } else {
+                                snapshot_delete_pending_ = name;
+                                snapshot_note_ =
+                                    "再次点击确认删除: " + name;
+                            }
+                            break;
+                        }
                     }
                 } else if (!contains(account_panel_rect(), event.x,
                                      event.y)) {
                     account_panel_open_ = false;
+                    snapshot_delete_pending_.clear();
                 }
                 request_frame();
             }
@@ -7199,6 +7691,17 @@ private:
         if (backup_outcome) {
             apply_git_backup_outcome(*backup_outcome);
         }
+        std::optional<SnapshotOutcome> snapshot_outcome;
+        {
+            std::lock_guard lock(snapshot_mutex_);
+            if (snapshot_result_) {
+                snapshot_outcome = std::move(*snapshot_result_);
+                snapshot_result_.reset();
+            }
+        }
+        if (snapshot_outcome) {
+            apply_snapshot_outcome(*snapshot_outcome);
+        }
         std::deque<QueuedEvent> events;
         {
             std::lock_guard lock(queue_mutex_);
@@ -7615,6 +8118,17 @@ private:
                             start_git_backup(false);
                         }
                     }
+                    if (!shutting_down_.load() &&
+                        btrfs_snapshot_enabled() && session_store &&
+                        !snapshot_busy_.load()) {
+                        const std::string source =
+                            backup_source_path();
+                        if (!source.empty() &&
+                            jing::is_btrfs_subvolume_root(source)) {
+                            start_snapshot_operation(
+                                SnapshotOperation::create);
+                        }
+                    }
                     break;
                 }
             }
@@ -7785,6 +8299,12 @@ private:
     std::mutex git_backup_mutex_;
     std::optional<GitBackupOutcome> git_backup_result_;
     std::string backup_note_;
+    std::jthread snapshot_thread_;
+    std::atomic_bool snapshot_busy_{false};
+    std::mutex snapshot_mutex_;
+    std::optional<SnapshotOutcome> snapshot_result_;
+    std::string snapshot_note_;
+    std::string snapshot_delete_pending_;
     bool model_menu_open_ = false;
     bool permission_menu_open_ = false;
     bool account_panel_open_ = false;

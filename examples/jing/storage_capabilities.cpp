@@ -114,6 +114,8 @@ bool probe_reflink(const std::filesystem::path &directory) {
     return supported;
 }
 
+} // namespace
+
 bool is_btrfs_subvolume_root(const std::filesystem::path &directory) {
     const int fd = ::open(directory.c_str(),
                           O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -143,8 +145,6 @@ bool is_btrfs_subvolume_root(const std::filesystem::path &directory) {
     return run_quiet("btrfs", {"btrfs", "subvolume", "show",
                                 directory.string()}) == 0;
 }
-
-} // namespace
 
 std::expected<StorageCapabilities, std::string>
 detect_storage_capabilities(const std::filesystem::path &directory) {

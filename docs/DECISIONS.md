@@ -490,6 +490,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-422 | `AgentEvent` 增加 call_id；景新增 `operations` 表，以 session+call_id 记录 tool/command/args/workspace_root/cwd 起止时间和 tool_call/tool_result 事件序号；UI 与 RPC 共用同一落库路径，RPC 事件附带 call_id | 为“回忆某次具体指令”建立结构化操作来源；不必解析/复制事件正文，后续再接入检索、备份引用和轨迹 UI，B-421、B-417 |
 | B-423 | 设置面板扩展为账号/工作区/备份三页签；工作区与 Git 备份目录通过原生 kdialog（缺省回退 zenity）异步选择；切换工作区时 chdir、更新 Agent workspace_root 与 app_settings，并在 backup_source 等于旧工作区时同步；Git 备份目录写入 app_settings.git_backup_path | 把 B-421 的默认路径落地为可操作入口；不引入文本输入框、路径校验框架或自定义文件对话框，目录选择交给原生系统工具，B-421、B-422 |
 | B-424 | 外部 Git 备份用标准 `git --git-dir=<bare> --work-tree=<source> add/commit`（无源目录内 `.git`，Git 路径由 `run_process` 直接 argv 调用）；手动按钮和每轮结束的自动备份共用同一实现，开关存 `git_backup_enabled`，`backups` 表记录提交引用；备份库不能位于备份源内，无变化不建新提交 | 复用原生 Git 而非定义私有备份格式；备份目标和范围可配置，默认源仍是 `~/jing`，避免项目内 `.git` 和家目录敏感文件被意外纳入，B-421、B-423 |
+| B-425 | btrfs 工作区快照用独立 root helper + `pkexec`（Polkit/PAM），不写任意 root shell；helper 白名单 ensure-subvolume/snapshot/delete/list 并校验调用者 UID、家目录、子卷/权限/名称；空的工作区目录可由 helper 原地转换为子卷；快照目录为状态目录下 `snapshots/`，UI 删除需两次点击确认；自动快照为 opt-in | `~/jing` 初始不是子卷而快照不包含嵌套子卷，必须提供一次初始化；本地只读快照保留敏感历史且不是异地备份，所以不自动开启、删除提权并保留人工确认，B-421、B-424 |
 
 ## 3. 继承自 Lyren
 

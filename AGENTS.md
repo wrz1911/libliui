@@ -100,6 +100,17 @@
     root helper 必须白名单 operation、校验路径与调用者 UID，不能暴露任意
     root shell；删除快照要用户主动确认。参考 kernel.org btrfs 邮件列表
     “using snapshot for backup: best practise?” 与 ArchWiki Security。
+    设置面板有“快照”页签：快照源/是否子卷/helper 可用性、初始化工作区
+    子卷、创建只读快照、自动快照开关、快照列表与两次点击确认删除。
+    `backup_helper.cpp` 编成 `libliui_jing_backup_helper`，默认安装到
+    `${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper`（当前
+    `/usr/local/libexec/`，`JING_BACKUP_HELPER` 可覆盖）；应用只调用
+    root 拥有且 group/other 不可写的 helper，经 `pkexec` 走 Polkit/PAM。
+    helper 白名单 `ensure-subvolume/snapshot/delete/list`，校验 PKEXEC_UID、
+    家目录、源子卷、root 所有 0755 快照目录和 `jing-` 名称；快照目录是
+    状态目录下 `snapshots/`。`jing.backup_helper` 在用户命名空间验证
+    初始化/快照/列表（跳过无 userns 或非 btrfs 环境）；真实删除需
+    root/Polkit，未在自动测试中覆盖。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用

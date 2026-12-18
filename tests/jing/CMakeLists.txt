@@ -33,4 +33,11 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_rpc.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.rpc PROPERTIES TIMEOUT 30)
+    if(TARGET libliui_jing_backup_helper)
+        add_test(NAME jing.backup_helper
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test_backup_helper.py
+                $<TARGET_FILE:libliui_jing_backup_helper>)
+        set_tests_properties(jing.backup_helper PROPERTIES TIMEOUT 40)
+    endif()
 endif()

@@ -1880,6 +1880,17 @@ if(LIBLIUI_BUILD_JING)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)
+    target_compile_definitions(libliui_jing PRIVATE
+        JING_BACKUP_HELPER_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper")
+
+    add_executable(libliui_jing_backup_helper
+        examples/jing/backup_helper.cpp
+        examples/jing/backup.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_backup_helper PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    install(TARGETS libliui_jing_backup_helper
+        RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 
     add_executable(libliui_jing_session_test
         tests/jing/session_store_test.cpp

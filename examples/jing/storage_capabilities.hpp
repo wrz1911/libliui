@@ -22,6 +22,9 @@ struct StorageCapabilities {
 [[nodiscard]] std::expected<StorageCapabilities, std::string>
 detect_storage_capabilities(const std::filesystem::path &directory);
 
+[[nodiscard]] bool is_btrfs_subvolume_root(
+    const std::filesystem::path &directory);
+
 /*
  * Create a read-only snapshot of the state directory. Only available when
  * snapshot_supported is true; the caller must quiesce writes/checkpoint WAL

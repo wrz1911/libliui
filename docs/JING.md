@@ -265,7 +265,7 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 工作区路径保存在 `app_settings.workspace_root`，默认备份范围
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
 工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
-和选择 Git 备份目录；自动 Git 备份已接入，btrfs 快照管理与恢复操作尚未接入。
+和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理已接入，恢复操作尚未接入。
 
 外部 Agent 控制：
 
@@ -503,7 +503,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
   tool_result 事件序号；目前只写入和查询，尚未接入操作回忆 UI；
-- `backups` 记录外部 Git 提交或后续 btrfs 快照的 source、target、ref、
+- `backups` 记录外部 Git 提交和 btrfs 快照的 source、target、ref、
   session_id、时间和消息；Git 备份使用标准 git 命令，把外部裸仓库作为
   GIT_DIR、备份源作为 work-tree，不会在备份源中创建 `.git`。手动备份和每轮
   结束后的自动备份（`git_backup_enabled`）共用同一路径，无新变化时不创建
@@ -551,6 +551,39 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 普通文件系统走 SQLite WAL 的完整可靠路径；检测到 btrfs 时额外提供子卷
 快照和 reflink 能力。本机实际验证使用 `/mnt/data/jing-log` 子卷：自动快照
 创建成功且 `ro=true`；删除快照仍需要相应的 btrfs 管理权限。
+
+### 工作区 btrfs 快照 helper
+
+设置面板的“快照”页签显示快照源、是否为 btrfs 子卷、快照数量和快照列表，
+并提供“初始化工作区子卷 / 创建 btrfs 快照 / 自动快照 / 删除”入口。默认
+工作区 `~/jing` 初始是普通目录；btrfs 快照要求源是子卷，且快照不包含嵌套
+子卷，所以先在空工作区上执行一次“初始化工作区子卷”（只允许空目录，不移动
+已有文件）。默认快照目录是状态目录下的 `snapshots/`，由 helper 创建为
+root 所有、0755，快照本身由 btrfs 创建为只读子卷。
+
+提权通过 `pkexec` 调用 root helper，使用系统 Polkit/PAM 原生认证对话框；
+helper 的源文件是 `examples/jing/backup_helper.cpp`，构建/安装：
+
+```sh
+cmake --build build --target libliui_jing_backup_helper
+sudo install -D -o root -g root -m 0755 \
+  build/libliui_jing_backup_helper \
+  /usr/local/libexec/libliui_jing_backup_helper
+```
+
+应用默认查找 `${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper`
+（当前构建配置为 `/usr/local/libexec/...`），也可用 `JING_BACKUP_HELPER`
+指向其他 root 拥有且 group/other 不可写的路径。helper 只接受
+`ensure-subvolume`、`snapshot`、`delete`、`list` 白名单命令，不执行 shell；
+它从 `PKEXEC_UID` 取得调用者、要求路径位于调用者家目录、校验源目录归属与
+btrfs 子卷属性、快照目录权限和快照名格式，删除只允许 `jing-` 前缀的目标。
+UI 删除快照需要两次点击确认（按钮变为“确认删除”），helper 再校验目标。
+
+“自动快照”默认关闭；开启后每轮 Agent 结束尝试创建快照，每次操作仍会经过
+Polkit 认证（当前没有常驻 root 进程）。快照是本地、只读的历史版本，会保留
+已删除的敏感数据，也不替代异地备份。`jing.backup_helper` 在支持用户命名空间
+和 btrfs 家目录测试时验证子卷初始化、只读快照创建与列表；删除真实快照
+需要 root/Polkit，未在自动测试中执行。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以
