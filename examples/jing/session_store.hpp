@@ -137,6 +137,10 @@ public:
     search(std::string_view query,
            std::optional<std::string_view> session_id = std::nullopt,
            std::size_t limit = 20) const;
+    [[nodiscard]] std::expected<std::string, std::string>
+    export_jsonl(std::string_view session_id) const;
+    [[nodiscard]] std::expected<std::string, std::string>
+    export_html(std::string_view session_id) const;
     [[nodiscard]] std::vector<Entry>
     read_entries(std::string_view session_id, std::uint64_t after_seq = 0,
                  std::size_t limit = 50) const;
@@ -170,6 +174,8 @@ private:
     bool reload_sessions();
     void update_current_summary();
     bool load_current(std::string_view id, std::size_t entry_window = 1000);
+    std::expected<std::vector<Entry>, std::string>
+    read_entries_with_artifacts(std::string_view session_id) const;
 
     std::filesystem::path root_;
     std::filesystem::path sessions_dir_;

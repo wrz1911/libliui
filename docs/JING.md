@@ -62,7 +62,7 @@
 | `libliui_jing`（`examples/jing`） | Light 三栏景窗口：会话栏、Agent 推理/对话、系统 I/O、fake/HTTP 模型路径、shell 作业、原生文件句柄与 web_search 工具 |
 | DeepSeek 账号与模型设置 | `examples/jing/deepseek_account.*`：浏览器 OAuth/PKCE 登录、账号 token 持久化；左栏设置面板、发送按钮左侧的会话模型/思考强度选择 |
 | 景的自定义工具 | `examples/jing/tool_store.*`：Agent 写入的 manifest + bash 脚本工具，动态进入模型工具列表并保留版本 |
-| 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复与 JSONL 迁移 |
+| 景的会话存储 | `examples/jing/session_store.*`：SQLite WAL 事件日志、FTS5 trigram 中文检索、会话元数据、Agent 历史恢复、JSONL 迁移、会话分支与 JSONL/HTML 导出 |
 | 景的会话检索 | `examples/jing/session_recall.*` + Agent/World 工具：`session_search`、`session_read`、`artifact_read`、`session.search`、`session.read`、`artifact.read` |
 | 文件事件 | Agent 的 `fs_watch`/`fs_watch_poll`/`fs_watch_close`，底层使用 Linux inotify |
 | 进程观测 | Agent 的 `process_list`/`process_inspect`/`process_tree`，读取本机 `/proc` |
@@ -267,7 +267,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 ```
 
 `--agency` 会提供 `wish.submit`、`approval.allow`、`approval.deny`、
-`session.new`、`session.list`、`session.open`、`session.fork` 命令和 `jing.wish` 的
+`session.new`、`session.list`、`session.open`、`session.fork`、`session.export`
+命令和 `jing.wish` 的
 `set_text` action；`--atspi` 可为同一 World 注册 AT-SPI 投影。
 
 通过 `libliui-unixd` 执行系统能力：
@@ -350,9 +351,10 @@ tests/integration/ssh_unixd.sh build
   较早历史交给模型生成摘要，以前的摘要、近期消息和摘要后的上下文继续进入
   下一次请求；原始会话事件仍保留在 SQLite 中，可用 `session_search` 回查。
   压缩完成会在右侧系统栏记录“上下文 · 压缩”，底部用量在下一轮响应后下降。
-- 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“分支”按钮，
-  复制当前会话创建一个独立分支，新会话记录 `parent_id`；会话行以 `↳`
-  标出分支并显示“分支 · 消息数量 · 时间”，当前会话高亮；
+- 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“导出”和“分支”
+  按钮；“分支”复制当前会话创建一个独立分支，新会话记录 `parent_id`；“导出”
+  把当前会话写到 `$JING_STATE_DIR/exports/<id>.jsonl` 与 `.html`；会话行以
+  `↳` 标出分支并显示“分支 · 消息数量 · 时间”，当前会话高亮；
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入，工具执行不会混入对话正文；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
@@ -398,6 +400,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   分支当前从“当前状态”克隆，完整消息编辑式历史分支留待后续；
+- `SessionStore::export_jsonl()` / `export_html()` 导出当前会话的可见事件；
+  超过内联阈值的正文会从 artifact 还原；HTML 带独立样式并转义文本，
+  `session.export` 返回 JSONL/HTML 文件路径；
 - 超过 16 KiB 的事件正文自动存入 `blobs/<id>`，事件只保存
   `artifact_id + 预览`；`SessionStore::read_artifact()` 可按范围读回原文；
   FTS5 索引保存完整正文，因此检索和 snippet 不只覆盖预览；

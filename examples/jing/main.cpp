@@ -277,6 +277,11 @@ Rect sidebar_fork_rect() {
                 sidebar.y + 130.0f, 64.0f, 26.0f};
 }
 
+Rect sidebar_export_rect() {
+    const Rect fork = sidebar_fork_rect();
+    return Rect{fork.x - 8.0f - 64.0f, fork.y, 64.0f, 26.0f};
+}
+
 Rect sidebar_session_viewport() {
     const Rect sidebar = sidebar_rect();
     return Rect{sidebar.x + 10.0f, sidebar.y + 164.0f,
@@ -1542,6 +1547,67 @@ public:
         return true;
     }
 
+    bool export_conversation(std::string *jsonl_path = nullptr,
+                             std::string *html_path = nullptr) {
+        if (!session_store || !session_store->has_current()) {
+            status = "会话存储不可用";
+            request_frame();
+            return false;
+        }
+        const std::string id = session_store->current_id();
+        const auto jsonl = session_store->export_jsonl(id);
+        if (!jsonl) {
+            status = "会话导出失败: " + jsonl.error();
+            request_frame();
+            return false;
+        }
+        const auto html = session_store->export_html(id);
+        if (!html) {
+            status = "会话导出失败: " + html.error();
+            request_frame();
+            return false;
+        }
+        const std::filesystem::path directory =
+            session_store->root() / "exports";
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
+        if (error) {
+            status = "不能创建导出目录: " + error.message();
+            request_frame();
+            return false;
+        }
+        const std::filesystem::path jsonl_file =
+            directory / (id + ".jsonl");
+        const std::filesystem::path html_file =
+            directory / (id + ".html");
+        const auto write_file = [](const std::filesystem::path &path,
+                                   std::string_view data) {
+            std::ofstream stream(path, std::ios::binary |
+                                           std::ios::trunc);
+            if (!stream) {
+                return false;
+            }
+            stream.write(data.data(),
+                         static_cast<std::streamsize>(data.size()));
+            return stream.good();
+        };
+        if (!write_file(jsonl_file, *jsonl) ||
+            !write_file(html_file, *html)) {
+            status = "写入会话导出文件失败";
+            request_frame();
+            return false;
+        }
+        if (jsonl_path != nullptr) {
+            *jsonl_path = jsonl_file.string();
+        }
+        if (html_path != nullptr) {
+            *html_path = html_file.string();
+        }
+        status = "已导出会话 JSONL/HTML";
+        request_frame();
+        return true;
+    }
+
     bool open_conversation(std::string_view id) {
         if (busy_ || !session_store || !agent) {
             status = busy_ ? "当前任务运行中，完成后再切换会话" : "会话存储不可用";
@@ -1753,6 +1819,14 @@ public:
                 .description = "Open a prior conversation session",
                 .arguments_json = kIdArgs,
                 .example_json = "{\"id\":\"...\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "session.export",
+                .description = "Export the current session as JSONL and HTML",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
             libliui_agency_command_desc{
                 .struct_size =
                     static_cast<std::uint32_t>(
@@ -2510,6 +2584,10 @@ public:
             (void)fork_conversation();
             return;
         }
+        if (contains(sidebar_export_rect(), event.x, event.y)) {
+            (void)export_conversation();
+            return;
+        }
         if (busy_ && agent &&
             contains(system_action_rect(), event.x, event.y)) {
             agent->stop_all_shells();
@@ -2823,6 +2901,18 @@ public:
         (void)canvas.draw_text(sidebar.x + 18.0f, sidebar.y + 146.0f,
                                "会话", TextRole::label,
                                ThemeColor::text_dim);
+        {
+            libliui::ui::ButtonDesc export_button;
+            export_button.label = "导出";
+            export_button.kind = libliui::ui::ButtonKind::secondary;
+            export_button.height = 26.0f;
+            export_button.state =
+                (busy_ || !session_store)
+                    ? libliui::ui::ButtonState::disabled
+                    : libliui::ui::ButtonState::none;
+            (void)libliui::ui::draw_button(
+                canvas, sidebar_export_rect(), export_button);
+        }
         {
             libliui::ui::ButtonDesc fork_button;
             fork_button.label = "分支";
@@ -3266,6 +3356,15 @@ private:
                 }
                 result["id"] = app->session_store->current_id();
                 result["title"] = app->session_store->current_title();
+            } else if (std::strcmp(name, "session.export") == 0) {
+                std::string jsonl_path;
+                std::string html_path;
+                if (!app->export_conversation(&jsonl_path,
+                                              &html_path)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                result["jsonl"] = jsonl_path;
+                result["html"] = html_path;
             } else if (std::strcmp(name, "session.open") == 0) {
                 const nlohmann::json args =
                     nlohmann::json::parse(args_json != nullptr

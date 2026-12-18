@@ -462,6 +462,9 @@
 - 景的会话分支：`sessions.parent_id`、`SessionStore::fork_current()`、
   侧栏“分支”按钮与 `session.fork` World 命令；当前从当前状态克隆完整事件、
   Agent 历史与会话设置，原会话保持不变，列表显示 `↳` 和分支来源；
+- 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 生成完整
+  可见事件（还原 artifact）；侧栏“导出”按钮与 `session.export` 命令写入
+  `$JING_STATE_DIR/exports/<id>.jsonl` 和 `.html`；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
 - 可选 `libliui_icons`：基于已 vendored nanosvg 的 SVG 栅格化、预乘 RGBA8
   输出、独立共享/静态 target、C ABI/C++26 封装与 `icons.abi_*` 基线；

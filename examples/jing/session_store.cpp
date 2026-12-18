@@ -283,6 +283,34 @@ std::string artifact_preview(std::string_view text,
     return preview;
 }
 
+std::string escape_html(std::string_view text) {
+    std::string result;
+    result.reserve(text.size());
+    for (const char character : text) {
+        switch (character) {
+            case '&':
+                result += "&amp;";
+                break;
+            case '<':
+                result += "&lt;";
+                break;
+            case '>':
+                result += "&gt;";
+                break;
+            case '"':
+                result += "&quot;";
+                break;
+            case '\'':
+                result += "&#39;";
+                break;
+            default:
+                result.push_back(character);
+                break;
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 std::expected<SessionStore, std::string>
@@ -1270,6 +1298,168 @@ std::vector<Entry> SessionStore::read_entries(
         entries.push_back(std::move(entry));
     }
     return entries;
+}
+
+std::expected<std::vector<Entry>, std::string>
+SessionStore::read_entries_with_artifacts(
+    std::string_view session_id) const {
+    std::vector<Entry> all;
+    std::uint64_t after_seq = 0;
+    for (;;) {
+        const std::vector<Entry> batch =
+            read_entries(session_id, after_seq, 200);
+        if (batch.empty()) {
+            break;
+        }
+        for (const Entry &entry : batch) {
+            Entry expanded = entry;
+            if (!entry.artifact_id.empty()) {
+                const auto full = read_artifact(
+                    entry.artifact_id, 0, 16u * 1024u * 1024u);
+                if (full) {
+                    expanded.text = *full;
+                }
+            }
+            all.push_back(std::move(expanded));
+            after_seq = std::max(after_seq, entry.id);
+        }
+        if (batch.size() < 200) {
+            break;
+        }
+    }
+    return all;
+}
+
+std::expected<std::string, std::string>
+SessionStore::export_jsonl(std::string_view session_id) const {
+    if (db_ == nullptr || session_id.empty()) {
+        return std::unexpected("会话数据库未打开或会话 id 为空");
+    }
+    Statement session(
+        db_,
+        "SELECT title, created_at, updated_at, parent_id "
+        "FROM sessions WHERE id = ?");
+    if (!session) {
+        return std::unexpected("不能读取会话元数据");
+    }
+    session.bind_text(1, session_id);
+    if (!session.step_row()) {
+        return std::unexpected("会话不存在");
+    }
+    const std::string title = column_text(session.get(), 0);
+    const std::int64_t created_at =
+        sqlite3_column_int64(session.get(), 1);
+    const std::int64_t updated_at =
+        sqlite3_column_int64(session.get(), 2);
+    const std::string parent_id = column_text(session.get(), 3);
+    auto entries = read_entries_with_artifacts(session_id);
+    if (!entries) {
+        return std::unexpected(entries.error());
+    }
+    const auto dump = [](const nlohmann::json &value) {
+        return value.dump(-1, ' ', false,
+                          nlohmann::json::error_handler_t::replace);
+    };
+    std::string output;
+    output += dump({
+        {"type", "session"},
+        {"format", "libliui-jing-session"},
+        {"version", 1},
+        {"id", std::string(session_id)},
+        {"title", title},
+        {"parent_id", parent_id},
+        {"created_at", created_at},
+        {"updated_at", updated_at},
+    });
+    output += '\n';
+    for (const Entry &entry : *entries) {
+        output += dump({
+            {"type", "entry"},
+            {"seq", entry.id},
+            {"channel", channel_name(entry.channel)},
+            {"kind", kind_name(entry.kind)},
+            {"title", entry.title},
+            {"text", entry.text},
+        });
+        output += '\n';
+    }
+    return output;
+}
+
+std::expected<std::string, std::string>
+SessionStore::export_html(std::string_view session_id) const {
+    if (db_ == nullptr || session_id.empty()) {
+        return std::unexpected("会话数据库未打开或会话 id 为空");
+    }
+    Statement session(
+        db_,
+        "SELECT title, created_at, updated_at, parent_id "
+        "FROM sessions WHERE id = ?");
+    if (!session) {
+        return std::unexpected("不能读取会话元数据");
+    }
+    session.bind_text(1, session_id);
+    if (!session.step_row()) {
+        return std::unexpected("会话不存在");
+    }
+    const std::string title = column_text(session.get(), 0);
+    const std::int64_t created_at =
+        sqlite3_column_int64(session.get(), 1);
+    const std::int64_t updated_at =
+        sqlite3_column_int64(session.get(), 2);
+    const std::string parent_id = column_text(session.get(), 3);
+    auto entries = read_entries_with_artifacts(session_id);
+    if (!entries) {
+        return std::unexpected(entries.error());
+    }
+    std::string html;
+    html.reserve(8192);
+    html += "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n"
+            "<meta charset=\"utf-8\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n"
+            "<title>";
+    html += escape_html(title.empty() ? "景会话" : title);
+    html += "</title>\n<style>"
+            "body{max-width:920px;margin:40px auto;padding:0 20px;"
+            "font-family:system-ui,sans-serif;line-height:1.55;color:#222}"
+            "h1{font-size:1.5rem;margin-bottom:4px}"
+            ".meta{color:#777;font-size:.9rem;word-break:break-all}"
+            "section{border-top:1px solid #ddd;padding:14px 0}"
+            "section h2{font-size:.95rem;margin:0 0 8px;color:#666}"
+            "pre{white-space:pre-wrap;overflow-wrap:anywhere;"
+            "font:inherit;margin:0}"
+            ".system{color:#666}.error{color:#b00020}"
+            "</style>\n</head>\n<body>\n<h1>";
+    html += escape_html(title.empty() ? "景会话" : title);
+    html += "</h1>\n<p class=\"meta\">id: ";
+    html += escape_html(session_id);
+    if (!parent_id.empty()) {
+        html += " · parent: ";
+        html += escape_html(parent_id);
+    }
+    html += " · created: ";
+    html += std::to_string(created_at);
+    html += " · updated: ";
+    html += std::to_string(updated_at);
+    html += "</p>\n";
+    for (const Entry &entry : *entries) {
+        html += "<section class=\"";
+        html += channel_name(entry.channel);
+        if (entry.kind == Entry::Kind::error) {
+            html += " error";
+        }
+        html += "\">\n<h2>";
+        html += escape_html(entry.title);
+        html += " <small>";
+        html += escape_html(kind_name(entry.kind));
+        html += " · #";
+        html += std::to_string(entry.id);
+        html += "</small></h2>\n<pre>";
+        html += escape_html(entry.text);
+        html += "</pre>\n</section>\n";
+    }
+    html += "</body>\n</html>\n";
+    return html;
 }
 
 bool SessionStore::has_older_entries() const {

@@ -108,6 +108,9 @@
   - 景的会话分支：`SessionStore::fork_current()` 复制当前事件/Agent 历史/
     设置到带 `parent_id` 的新会话，侧栏有“分支”按钮和 `session.fork`；
     目前是当前状态克隆，尚未做从单条用户消息回退编辑的树状分叉。
+  - 景的会话导出：`SessionStore::export_jsonl()` / `export_html()` 和侧栏
+    “导出”按钮、`session.export` 命令写入状态目录的 exports/，导出可见事件
+    并从 artifact 还原大正文。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

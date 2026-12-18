@@ -275,6 +275,16 @@ int main() {
                   "older entries are exhausted");
             check(store.read_entries(id, 0, 100).size() == 10,
                   "full history remains readable by range");
+            const auto exported_jsonl = store.export_jsonl(id);
+            check(exported_jsonl &&
+                      exported_jsonl->find("\"line 9\"") !=
+                          std::string::npos,
+                  "session JSONL export contains conversation entries");
+            const auto exported_html = store.export_html(id);
+            check(exported_html &&
+                      exported_html->find("line 9") !=
+                          std::string::npos,
+                  "session HTML export contains conversation entries");
             const std::string source_id = store.current_id();
             const std::size_t source_entries = store.entries().size();
             check(store.fork_current(),
