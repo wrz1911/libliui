@@ -233,6 +233,8 @@
     `backup_agent` 的字段歧义，保留旧字段兼容。
     jobs 增加 owner_boot_id/owner_pid/owner_started_at，启动清理不再误失败
     其他存活实例的任务；`jing.jobs` 覆盖存活/stale owner。
+    `operation_context` 的 RPC 路径改为短锁取 operation，journal 查询在锁外，
+    再短锁组装；新增 `operation_journal_json` 与预计算 journal 入口。
     真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
     仍需重新安装，目前测试只检查帮助输出，真实删除未自动验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、

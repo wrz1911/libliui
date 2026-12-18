@@ -128,6 +128,89 @@ nlohmann::json backup_json(const BackupInfo &backup) {
     };
 }
 
+nlohmann::json operation_context_core_json(
+    const SessionStore &store, const Operation &operation) {
+    nlohmann::json events = nlohmann::json::array();
+    if (!operation.session_id.empty()) {
+        const std::uint64_t after =
+            operation.event_seq > 1 ? operation.event_seq - 1 : 0;
+        const std::size_t limit =
+            std::clamp<std::size_t>(
+                operation.result_seq > operation.event_seq
+                    ? operation.result_seq - operation.event_seq + 3
+                    : 8,
+                1, 20);
+        for (const auto &entry : store.read_entries(
+                 operation.session_id, after, limit)) {
+            events.push_back(nlohmann::json{
+                {"ref", "event:" + operation.session_id + ":" +
+                            std::to_string(entry.id)},
+                {"seq", entry.id},
+                {"timestamp", entry.timestamp},
+                {"channel", channel_name(entry.channel)},
+                {"kind", kind_name(entry.kind)},
+                {"title", entry.title},
+                {"text", truncate_utf8(entry.text, 2000)},
+                {"text_truncated", entry.text.size() > 2000},
+                {"artifact_id",
+                 entry.artifact_id.empty()
+                     ? nlohmann::json(nullptr)
+                     : nlohmann::json(entry.artifact_id)},
+            });
+        }
+    }
+    nlohmann::json backups = nlohmann::json::array();
+    for (const auto &link : store.backup_links(
+             operation.session_id, operation.call_id)) {
+        if (const auto backup = store.backup(link.backup_id)) {
+            backups.push_back(nlohmann::json{
+                {"role", link.role},
+                {"linked_at", link.created_at},
+                {"backup", backup_json(*backup)},
+            });
+        }
+    }
+    return nlohmann::json{
+        {"ok", true},
+        {"operation", operation_json(operation)},
+        {"events", std::move(events)},
+        {"backups", std::move(backups)},
+    };
+}
+
+nlohmann::json operation_context_journal_json(
+    const Operation &operation, std::size_t journal_limit) {
+    const std::size_t capped =
+        std::clamp<std::size_t>(journal_limit, 1, 100);
+    JournalQuery query;
+    query.scope = "all";
+    query.boot = operation.boot_id.empty()
+                     ? "current"
+                     : operation.boot_id;
+    const std::int64_t started = operation.started_at;
+    const std::int64_t finished =
+        operation.finished_at > 0 ? operation.finished_at
+                                  : now_ms();
+    if (started > 0) {
+        query.since = std::to_string(
+            std::max<std::int64_t>(0, started - 2000));
+    }
+    query.until =
+        std::to_string(std::max<std::int64_t>(started, finished) +
+                       2000);
+    query.limit = capped;
+    auto queried = query_journal(query);
+    if (queried) {
+        try {
+            return nlohmann::json::parse(
+                journal_result_json(*queried));
+        } catch (const std::exception &error) {
+            return nlohmann::json{{"error", error.what()}};
+        }
+    }
+    return nlohmann::json{{"error", queried.error()}};
+}
+
 } // namespace
 
 std::string memory_search_json(const SessionStore &store,
@@ -189,88 +272,40 @@ std::string operation_context_json(const SessionStore &store,
     if (!operation) {
         return error_json("找不到该操作");
     }
-    nlohmann::json events = nlohmann::json::array();
-    if (!operation->session_id.empty()) {
-        const std::uint64_t after =
-            operation->event_seq > 1
-                ? operation->event_seq - 1
-                : 0;
-        const std::size_t limit =
-            std::clamp<std::size_t>(
-                operation->result_seq > operation->event_seq
-                    ? operation->result_seq -
-                              operation->event_seq + 3
-                    : 8,
-                1, 20);
-        for (const auto &entry : store.read_entries(
-                 operation->session_id, after, limit)) {
-            events.push_back(nlohmann::json{
-                {"ref", "event:" + operation->session_id + ":" +
-                            std::to_string(entry.id)},
-                {"seq", entry.id},
-                {"timestamp", entry.timestamp},
-                {"channel", channel_name(entry.channel)},
-                {"kind", kind_name(entry.kind)},
-                {"title", entry.title},
-                {"text", truncate_utf8(entry.text, 2000)},
-                {"text_truncated", entry.text.size() > 2000},
-                {"artifact_id",
-                 entry.artifact_id.empty()
-                     ? nlohmann::json(nullptr)
-                     : nlohmann::json(entry.artifact_id)},
-            });
-        }
+    auto result = operation_context_core_json(store, *operation);
+    result["journal"] =
+        operation_context_journal_json(*operation, journal_limit);
+    return dump_json(result);
+}
+
+std::string operation_context_json(const SessionStore &store,
+                                   std::uint64_t operation_id,
+                                   std::size_t journal_limit,
+                                   std::string_view journal_json) {
+    const auto operation = store.operation_by_id(operation_id);
+    if (!operation) {
+        return error_json("找不到该操作");
     }
-    nlohmann::json backups = nlohmann::json::array();
-    for (const auto &link : store.backup_links(
-             operation->session_id, operation->call_id)) {
-        if (const auto backup = store.backup(link.backup_id)) {
-            backups.push_back(nlohmann::json{
-                {"role", link.role},
-                {"linked_at", link.created_at},
-                {"backup", backup_json(*backup)},
-            });
-        }
-    }
-    nlohmann::json journal;
-    const std::size_t capped_journal =
-        std::clamp<std::size_t>(journal_limit, 1, 100);
-    JournalQuery query;
-    query.scope = "all";
-    query.boot = operation->boot_id.empty()
-                     ? "current"
-                     : operation->boot_id;
-    const std::int64_t started = operation->started_at;
-    const std::int64_t finished =
-        operation->finished_at > 0 ? operation->finished_at
-                                   : now_ms();
-    if (started > 0) {
-        query.since = std::to_string(
-            std::max<std::int64_t>(0, started - 2000));
-    }
-    query.until =
-        std::to_string(std::max<std::int64_t>(started, finished) +
-                       2000);
-    query.limit = capped_journal;
-    auto queried = query_journal(query);
-    if (queried) {
-        try {
-            journal = nlohmann::json::parse(
-                journal_result_json(*queried));
-        } catch (const std::exception &error) {
-            journal = nlohmann::json{
-                {"error", error.what()}};
-        }
+    auto result = operation_context_core_json(store, *operation);
+    if (journal_json.empty()) {
+        result["journal"] =
+            operation_context_journal_json(*operation, journal_limit);
     } else {
-        journal = nlohmann::json{{"error", queried.error()}};
+        try {
+            result["journal"] =
+                nlohmann::json::parse(journal_json);
+        } catch (const std::exception &error) {
+            result["journal"] =
+                nlohmann::json{{"error", error.what()}};
+        }
     }
-    return dump_json(nlohmann::json{
-        {"ok", true},
-        {"operation", operation_json(*operation)},
-        {"events", std::move(events)},
-        {"backups", std::move(backups)},
-        {"journal", std::move(journal)},
-    });
+    return dump_json(result);
+}
+
+std::string operation_journal_json(const Operation &operation,
+                                   std::size_t journal_limit) {
+    return dump_json(
+        operation_context_journal_json(operation, journal_limit));
 }
 
 } // namespace jing

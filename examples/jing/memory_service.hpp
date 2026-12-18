@@ -8,6 +8,7 @@
 namespace jing {
 
 class SessionStore;
+struct Operation;
 
 /*
  * Unified read-only recall over session events, structured operations and
@@ -27,6 +28,21 @@ memory_search_json(const SessionStore &store, std::string_view query,
 [[nodiscard]] std::string
 operation_context_json(const SessionStore &store,
                        std::uint64_t operation_id,
+                       std::size_t journal_limit = 20);
+
+/*
+ * Same context with a journal payload computed by the caller. The four
+ * argument form lets callers release the store lock before querying the
+ * systemd journal.
+ */
+[[nodiscard]] std::string
+operation_context_json(const SessionStore &store,
+                       std::uint64_t operation_id,
+                       std::size_t journal_limit,
+                       std::string_view journal_json);
+
+[[nodiscard]] std::string
+operation_journal_json(const Operation &operation,
                        std::size_t journal_limit = 20);
 
 } // namespace jing

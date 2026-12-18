@@ -110,6 +110,17 @@ int main() {
               "operation context includes linked backup");
         check(context.contains("journal"),
               "operation context includes journal");
+        const std::string journal =
+            jing::operation_journal_json(*operation, 5);
+        const auto precomputed = parse(
+            jing::operation_context_json(
+                store, operation->id, 5, journal));
+        check(precomputed.value("ok", false) &&
+                  precomputed.contains("journal") &&
+                  precomputed["backups"].size() == 1 &&
+                  precomputed["operation"].value("call_id", "") ==
+                      "call-memory",
+              "operation context accepts precomputed journal");
     }
     const auto missing = parse(
         jing::operation_context_json(store, 999999, 5));

@@ -10089,9 +10089,21 @@ int run_rpc_mode(jing::AgentSettings settings) {
     settings.operation_context =
         [&](std::uint64_t operation_id,
             std::size_t journal_limit) -> std::string {
+        std::optional<jing::Operation> operation;
+        {
+            std::lock_guard lock(store_mutex);
+            operation = store.operation_by_id(operation_id);
+        }
+        if (!operation) {
+            std::lock_guard lock(store_mutex);
+            return jing::operation_context_json(
+                store, operation_id, journal_limit);
+        }
+        const std::string journal =
+            jing::operation_journal_json(*operation, journal_limit);
         std::lock_guard lock(store_mutex);
         return jing::operation_context_json(
-            store, operation_id, journal_limit);
+            store, operation_id, journal_limit, journal);
     };
 
     std::atomic<bool> running{false};

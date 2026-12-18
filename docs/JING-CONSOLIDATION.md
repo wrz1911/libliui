@@ -104,6 +104,12 @@
    - 由 `jing.jobs` 覆盖：同一存活 owner 的 running job 保留，stale owner
      的 job 被标 failed。
 
+6. **operation_context 持锁查询 systemd journal**
+   - RPC 回调现在先短锁取出 operation，释放锁后调用
+     `operation_journal_json`，再短锁组装上下文；不再在持有 store mutex
+     时跑 journal 查询。
+   - `jing.memory` 验证预计算 journal 的上下文入口。
+
 ### 3.2 仍需优先加固
 
 | 风险 | 建议 |
@@ -113,7 +119,6 @@
 | checkpoint 分类启发式 | 只读/写 shell 分类是保守启发式，可能误判/漏判；自定义工具默认当写操作为安全，但不能承诺精确 |
 | guard 不是沙箱 | shell 可通过相对路径/间接命令绕过；事件日志仍保存原始工具参数，脱敏只覆盖 operations |
 | jobs/操作结果体积 | job result 直接存 SQLite；大结果没有截断/外置策略，长期可能膨胀 |
-| operation_context 性能 | RPC 路径在持有 store mutex 时查询 journal；应改为可超时、可关闭或查询后释放锁 |
 | 自动备份与 turn 关联 | 只关联到 turn 锚点前最后一个 operation；一个 turn 多个操作时看不到同一 turn 的所有备份 |
 | 并发测试 | 旧库列迁移已补回归；“空 string_view”、会话索引顺序等说明还需要更多并发、锁和空值回归测试 |
 | schema 版本 | 目前靠列探测迁移，没有 `user_version`/原子迁移；未来新增列需要统一迁移流程 |
@@ -148,9 +153,8 @@
 ### P1
 
 1. operation_context 补同一 turn 的所有备份或明确只关联 last operation。
-2. operation_context 的 journal 查询移出 store 长期锁，补超时/可关闭。
-3. 增加自动验证/演练调度与失败可见性。
-4. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。
+2. 增加自动验证/演练调度与失败可见性。
+3. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。
 
 ### P2（只有需求明确后才做）
 
