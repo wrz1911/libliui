@@ -19,6 +19,18 @@ set_tests_properties(core.cpp_application PROPERTIES TIMEOUT 15)
 set_tests_properties(core.cpp_application PROPERTIES ENVIRONMENT
     "WAYLAND_DISPLAY=libliui-unit-test-no-socket;XDG_RUNTIME_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
+add_executable(libliui_core_gfx_error_test test_gfx_error.cpp)
+target_link_libraries(libliui_core_gfx_error_test PRIVATE libliui_core_internal)
+target_include_directories(libliui_core_gfx_error_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_core_gfx_error_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+add_test(NAME core.gfx_error COMMAND libliui_core_gfx_error_test)
+set_tests_properties(core.gfx_error PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_core_input_wayland_test test_input_wayland.cpp)
 target_link_libraries(libliui_core_input_wayland_test PRIVATE libliui_core libliui_core_internal)
 target_include_directories(libliui_core_input_wayland_test PRIVATE

@@ -153,6 +153,9 @@
   `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文；
   `libliui_core_text_grapheme_next/prev/floor/ceil` 提供公共 UAX #29
   字素边界；
+  Vulkan 错误模型已改为异常路径：`gfx::check` 抛 `VulkanError`，设备丢失抛
+  `DeviceLostError`；`Context` 内存类型与 Renderer 纹理上限不再中止进程；
+  设备丢失的透明 GPU 资源重建仍在进行，公共 ABI 不变；
   `libliui_core` / `libliui_ui` 是当前主构建。
 - 依赖：Agency Core 使用系统 `nlohmann_json`（构建期头文件依赖，MIT）。
 

@@ -1378,7 +1378,8 @@ namespace libliui::gfx {
         } else {
             if (textures_.size() >= max_textures) {
                 log::error("renderer texture limit ({}) exceeded", max_textures);
-                std::abort();
+                throw std::runtime_error(
+                    "libliui: renderer texture limit exceeded");
             }
             id = TextureId(textures_.size());
             textures_.emplace_back();

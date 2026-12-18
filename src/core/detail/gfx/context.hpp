@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <optional>
 #include <source_location>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #include <vulkan/vulkan.h>
 
@@ -15,6 +18,26 @@ namespace libliui::gfx {
     enum class GpuChoice : uint8_t {
         integrated,
         discrete
+    };
+
+    // A negative Vulkan result report. Callers can catch DeviceLostError
+    // separately and rebuild the GPU state without aborting the process.
+    class VulkanError : public std::runtime_error {
+    public:
+        VulkanError(VkResult result, std::string message)
+        : std::runtime_error(std::move(message)), result_(result) {}
+        VkResult result() const noexcept {
+            return result_;
+        }
+
+    private:
+        VkResult result_;
+    };
+
+    class DeviceLostError : public VulkanError {
+    public:
+        explicit DeviceLostError(std::string message)
+        : VulkanError(VK_ERROR_DEVICE_LOST, std::move(message)) {}
     };
 
     // Must run before the first Vulkan call: loads only the chosen GPU's driver and no implicit layers, so the

@@ -16,10 +16,23 @@
 namespace libliui::gfx {
 
     void check(VkResult r, std::source_location origin) {
-        if (r < 0) {
-            log::error("Vulkan call failed: VkResult {} at {}:{} ({})", static_cast<int>(r), origin.file_name(), origin.line(), origin.function_name());
-            std::abort();
+        if (r >= 0) {
+            return;
         }
+        std::string message = "Vulkan call failed: VkResult ";
+        message += std::to_string(static_cast<int>(r));
+        message += " at ";
+        message += origin.file_name();
+        message += ":";
+        message += std::to_string(origin.line());
+        message += " (";
+        message += origin.function_name();
+        message += ")";
+        log::error("{}", message);
+        if (r == VK_ERROR_DEVICE_LOST) {
+            throw DeviceLostError(std::move(message));
+        }
+        throw VulkanError(r, std::move(message));
     }
 
     static std::string read_line(const std::string &path) {
@@ -231,7 +244,7 @@ namespace libliui::gfx {
             return *idx;
         }
         log::error("no Vulkan memory type with flags {:#x}", want);
-        std::abort();
+        throw std::runtime_error("libliui: no Vulkan memory type with requested flags");
     }
 
     VkDeviceMemory Context::allocate(const VkMemoryRequirements &req, VkMemoryPropertyFlags flags, bool device_address) const {
