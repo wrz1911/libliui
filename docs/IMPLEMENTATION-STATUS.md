@@ -498,6 +498,11 @@
   最近 24h 全部保留，其余按 14d 每日/8w 每周/6m 每月时间桶清理；启动、Agent
   状态备份、UI 状态备份后的异步维护任务都触发；删除 `jing-state-*`
   目录后才标记 deleted_at；`jing.retention`/`jing.backup_agent` 覆盖；
+- Git 历史保留：`git_history_retention_enabled` 默认开；活动裸仓按
+  2000 提交/180 天轮换到 `<repo>.archives/<timestamp>/`，原提交哈希保留；
+  旧归档只清理 auto/checkpoint-only 且非最新存活备份，manual/agent/
+  pre_restore 保护整个归档；启动、Agent Git 备份和 UI Git 备份维护任务
+  执行；`jing.backup_agent`/`jing.jobs` 覆盖；
 - 远端归因研究：`JING-REMOTE-ATTRIBUTION-RESEARCH.md` 记录现状、外部
   约束和建议（machine-id+boot_id、远端 pid 传播、operator host 字段、
   journal fail-closed）；本轮只研究，不改运行时；

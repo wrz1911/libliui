@@ -1,6 +1,7 @@
 #include "job_service.hpp"
 
 #include "backup_agent.hpp"
+#include "git_history.hpp"
 #include "session_store.hpp"
 
 #include <chrono>
@@ -216,6 +217,15 @@ std::string AsyncBackupJobs::submit_state_retention(
         std::string(call_id), std::move(task));
 }
 
+std::string AsyncBackupJobs::submit_git_history_retention(
+    std::string_view call_id) {
+    Task task;
+    task.locks = {"git"};
+    return submit(
+        TaskType::git_history_retention, "backup.git.history", "{}",
+        std::string(call_id), std::move(task));
+}
+
 std::string AsyncBackupJobs::poll(std::string_view job_id) {
     if (job_id.empty()) {
         return error_json("job_id 不能为空");
@@ -413,6 +423,10 @@ void AsyncBackupJobs::run() {
                     break;
                 case TaskType::state_retention:
                     result = prune_state_backups_json(store_);
+                    break;
+                case TaskType::git_history_retention:
+                    result =
+                        retain_git_history_json(store_, task.config);
                     break;
             }
         } catch (const std::exception &exception) {

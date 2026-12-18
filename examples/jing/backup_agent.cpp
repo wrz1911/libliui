@@ -2,6 +2,7 @@
 
 #include "backup.hpp"
 #include "backup_helper_protocol.hpp"
+#include "git_history.hpp"
 #include "recovery.hpp"
 #include "retention.hpp"
 #include "session_store.hpp"
@@ -1258,6 +1259,7 @@ std::string backup_run_json(SessionStore &store,
                 (void)store.link_backup(
                     session_id, call_id, *created_id, "created");
             }
+            (void)retain_git_history_json(store, config);
             const auto saved =
                 created_id
                     ? store.backup(*created_id)
@@ -2058,6 +2060,12 @@ std::vector<std::filesystem::path> protected_roots(
     std::vector<std::filesystem::path> roots;
     if (!config.git_repository.empty()) {
         roots.push_back(config.git_repository);
+        if (!config.git_repository.filename().empty()) {
+            roots.push_back(
+                config.git_repository.parent_path() /
+                (config.git_repository.filename().string() +
+                 ".archives"));
+        }
     }
     if (!config.snapshot_root.empty()) {
         roots.push_back(config.snapshot_root);

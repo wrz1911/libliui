@@ -397,6 +397,23 @@ int main() {
                   "state retention job succeeds");
         }
     }
+    {
+        jing::AsyncBackupJobs retention_jobs(
+            store, [&] { return config; });
+        const auto submitted = parse(
+            retention_jobs.submit_git_history_retention(
+                "call-git-history-retention"));
+        check(submitted.value("ok", false),
+              "submit Git history retention job");
+        if (submitted.value("ok", false)) {
+            const auto retained = wait_job(
+                retention_jobs,
+                submitted.value("job_id", std::string{}));
+            check(retained["job"].value("status", "") ==
+                      "succeeded",
+                  "Git history retention job succeeds");
+        }
+    }
 
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;

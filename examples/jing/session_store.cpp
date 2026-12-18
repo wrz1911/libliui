@@ -2343,6 +2343,99 @@ SessionStore::latest_backup(std::string_view kind) const {
     return result;
 }
 
+namespace {
+
+BackupInfo backup_from_row(sqlite3_stmt *statement) {
+    BackupInfo backup;
+    backup.id = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement, 0));
+    backup.kind = column_text(statement, 1);
+    backup.source = column_text(statement, 2);
+    backup.target = column_text(statement, 3);
+    backup.ref = column_text(statement, 4);
+    backup.message = column_text(statement, 5);
+    backup.session_id = column_text(statement, 6);
+    backup.created_at = sqlite3_column_int64(statement, 7);
+    backup.origin = column_text(statement, 8);
+    backup.turn_anchor_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement, 9));
+    backup.verified_at = sqlite3_column_int64(statement, 10);
+    backup.verification = column_text(statement, 11);
+    backup.deleted_at = sqlite3_column_int64(statement, 12);
+    backup.deletion_note = column_text(statement, 13);
+    return backup;
+}
+
+} // namespace
+
+std::optional<BackupInfo>
+SessionStore::latest_live_backup(std::string_view kind) const {
+    if (db_ == nullptr || kind.empty()) {
+        return std::nullopt;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, kind, source, target, ref, message, session_id, "
+        "created_at, origin, turn_anchor_seq, verified_at, verification, "
+        "deleted_at, deletion_note "
+        "FROM backups WHERE kind = ? AND deleted_at = 0 "
+        "ORDER BY created_at DESC, id DESC LIMIT 1");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, kind);
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    return backup_from_row(statement.get());
+}
+
+std::vector<BackupInfo>
+SessionStore::backups_for_target(std::string_view target,
+                                 std::string_view kind) const {
+    std::vector<BackupInfo> results;
+    if (db_ == nullptr || target.empty()) {
+        return results;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, kind, source, target, ref, message, session_id, "
+        "created_at, origin, turn_anchor_seq, verified_at, verification, "
+        "deleted_at, deletion_note "
+        "FROM backups WHERE target = ? AND (? = '' OR kind = ?) "
+        "ORDER BY created_at DESC, id DESC");
+    if (!statement) {
+        return results;
+    }
+    statement.bind_text(1, target);
+    statement.bind_text(2, kind);
+    statement.bind_text(3, kind);
+    while (statement.step_row()) {
+        results.push_back(backup_from_row(statement.get()));
+    }
+    return results;
+}
+
+bool SessionStore::repoint_backups(std::string_view kind,
+                                   std::string_view old_target,
+                                   std::string_view new_target) {
+    if (db_ == nullptr || old_target.empty() ||
+        new_target.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE backups SET target = ? "
+        "WHERE kind = ? AND target = ?");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, new_target);
+    statement.bind_text(2, kind);
+    statement.bind_text(3, old_target);
+    return statement.step_done();
+}
+
 std::optional<BackupInfo>
 SessionStore::backup(std::uint64_t id) const {
     if (db_ == nullptr || id == 0) {

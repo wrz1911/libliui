@@ -1871,6 +1871,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/backup.cpp
         examples/jing/backup_agent.cpp
         examples/jing/deepseek_account.cpp
+        examples/jing/git_history.cpp
         examples/jing/job_service.cpp
         examples/jing/journal_query.cpp
         examples/jing/memory_service.cpp
@@ -1960,6 +1961,7 @@ if(LIBLIUI_BUILD_JING)
         tests/jing/backup_agent_test.cpp
         examples/jing/backup.cpp
         examples/jing/backup_agent.cpp
+        examples/jing/git_history.cpp
         examples/jing/recovery.cpp
         examples/jing/retention.cpp
         examples/jing/session_store.cpp
@@ -2000,6 +2002,7 @@ if(LIBLIUI_BUILD_JING)
         tests/jing/job_service_test.cpp
         examples/jing/backup.cpp
         examples/jing/backup_agent.cpp
+        examples/jing/git_history.cpp
         examples/jing/job_service.cpp
         examples/jing/recovery.cpp
         examples/jing/retention.cpp

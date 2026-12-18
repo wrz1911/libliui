@@ -305,7 +305,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 - 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份 / 快照 / 恢复 / 状态”
   六个页签；账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录
   选择器指定 `workspace_root` 与 `git_backup_path`；备份页签还可开关自动
-  Git 备份和立即执行一次 Git 备份；恢复页签用于只读比较和用户主动恢复；
+  Git 备份、Git 历史轮换和立即执行一次 Git 备份；恢复页签用于只读比较和
+  用户主动恢复；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
@@ -568,7 +569,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
 - `app_settings` 保存全局设置（`workspace_root`、`backup_source`、
   `git_backup_path`、`git_backup_enabled`、`btrfs_snapshot_enabled`、
-  `state_backup_path`、`state_retention_enabled` 等），与单会话的
+  `git_history_retention_enabled`、`state_backup_path`、
+  `state_retention_enabled` 等），与单会话的
   `session_settings` 分离；
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
@@ -716,6 +718,34 @@ btrfs helper 操作由 `pkexec` 单独认证一次。
 安装到 `/usr/local/libexec/libliui_jing_backup_helper` 才能启用自动清理。
 自动快照还有最小间隔（`btrfs_auto_min_interval_seconds`，默认 300 秒；
 设为 0 关闭）以减少重复 Polkit 交互；间隔未到时直接跳过。
+
+### Git 备份历史轮换与归档
+
+Git 提交是线性祖先链，不能像 btrfs 那样直接删除中间提交。景不重写提交
+哈希；备份页签的“Git 历史轮换”默认开启（`git_history_retention_enabled`），
+在以下时机运行（`retain_git_history_json`）：
+
+- 景启动时；
+- Agent 的 Git 备份任务中；
+- UI Git 备份完成后的异步 `backup.git.history` 任务。
+
+活动裸仓达到下列任一阈值时，会原地轮换为
+`<repo>.archives/<YYYYmmdd-HHMMSS>/`，并重新初始化活动裸仓：
+
+- `git_history_rotation_max_commits` 默认 2000；
+- `git_history_rotation_max_age_days` 默认 180（最老提交年龄）；
+
+轮换前建立归档目录、成功后把旧 `backups.target` 记录改指向归档路径；
+原提交哈希不改变，仍可直接用 `git show`/恢复。新活动仓暂时为空，下一个
+Git 备份会创建新基线提交。归档根也纳入备份写路径 guard，Agent shell
+不能直接删除它。
+
+归档超过 `git_history_archive_retention_days`（默认 180）后可自动清理，
+但只删除其全部存活备份记录都是 `origin=auto` 或 `origin=checkpoint` 的
+归档；只要包含 manual、agent 或 pre_restore 备份，整个归档保留。最新存活
+Git 备份所在归档也始终保留。删除目录成功后才把相关备份记录标记
+`deleted_at` / `git history retention`。检查点提交不会单独触发轮换，会
+随下一次 Git 备份或下次启动纳入轮换。
 
 ### 用户主动恢复
 

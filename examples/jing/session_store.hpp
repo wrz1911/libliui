@@ -264,6 +264,14 @@ public:
     [[nodiscard]] std::optional<BackupInfo>
     latest_backup(std::string_view kind) const;
     [[nodiscard]] std::optional<BackupInfo>
+    latest_live_backup(std::string_view kind) const;
+    [[nodiscard]] std::vector<BackupInfo>
+    backups_for_target(std::string_view target,
+                       std::string_view kind = {}) const;
+    bool repoint_backups(std::string_view kind,
+                         std::string_view old_target,
+                         std::string_view new_target);
+    [[nodiscard]] std::optional<BackupInfo>
     backup(std::uint64_t id) const;
     [[nodiscard]] std::vector<BackupInfo>
     recent_backups(std::size_t limit = 32) const;

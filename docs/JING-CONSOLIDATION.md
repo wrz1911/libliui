@@ -55,6 +55,7 @@
 | 选择性状态备份，排除账号/设备凭据 | 完成 | `state_backup.cpp`、`jing.state_backup` |
 | 状态备份时间桶自动保留 | 完成 | `retention.cpp`、`prune_state_backups_json`、B-441 |
 | 备份授权缓存（TTL root helper serve） | 完成；真实 Polkit 启动未自动测 | `backup_helper.cpp`、`backup_agent.cpp`、B-439 |
+| Git 历史轮换归档与自动/检查点归档清理 | 完成 | `git_history.cpp`、`retain_git_history_json`、B-442 |
 | 操作↔备份显式链接、`backup_links` | 完成 | `backup_links`、恢复/工具测试 |
 | 操作上下文聚合操作/事件/备份/journal | 完成 | `memory_service.cpp`、真实 AI 交互 |
 | 旧备份分页/搜索 | 完成 | `backup_search`、`jing.backup_agent` |
@@ -73,7 +74,7 @@
 | 真实 root/Polkit 删除 | 真实 root 删除和 PAM 认证没有自动化测试；用户命名空间只能验证创建/列表，删除受权限限制 |
 | btrfs 操作级 checkpoint | 不采纳：B-440 决定统一用 Git checkpoint + btrfs 自动快照 |
 | 常驻 root helper 服务 | B-439 已实现 1800 秒 TTL 授权缓存 helper（默认关）；没有永久 systemd unit |
-| Git 历史自动保留 | Git 备份仍只靠 maintenance/无变化不提交，不做历史裁剪；长期会随工作区变更增长 |
+| Git 历史自动保留 | 已实现轮换归档与受保护 origin 的归档清理；活动仓过阈值后重建，原提交哈希保留；见 B-442 |
 | 状态备份自动保留 | 已实现时间桶清理（最新必留，manual/agent 均参与，开关默认开）；见 B-441 |
 | 定时验证/演练 | 不做（B-440）：`backup_verify`/`backup_drill` 仍由 Agent/用户触发 |
 | 异地/加密 | 暂缓/不做（B-440）：无 btrfs send 异地、无加密状态/Git 备份 |

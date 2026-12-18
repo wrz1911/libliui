@@ -125,6 +125,12 @@
     状态页签 `state_retention_enabled` 默认开：状态备份保留最新一份和最近
     24h 全部，其余按 14d 每日/8w 每周/6m 每月时间桶自动清理（手动/Agent 都参与；目录需为
     `jing-state-*` 普通目录），启动、Agent 状态备份和 UI 维护任务触发。
+    备份页签 `git_history_retention_enabled` 默认开：活动 Git 裸仓达到
+    2000 提交/180 天阈值时移到 `<repo>.archives/<timestamp>/` 并重建，
+    原提交哈希保留，旧 backups.target 改指归档；旧归档只清理全部存活记录
+    为 auto/checkpoint 的归档，manual/agent/pre_restore 和最新存活 Git
+    备份保护整个归档。启动、Agent Git 备份和 UI `backup.git.history`
+    任务执行；归档根本身加入写路径 guard。
     远端 unixd 归因研究见 `docs/JING-REMOTE-ATTRIBUTION-RESEARCH.md`：
     hello 需未来增加 host_id/boot_id，operation 需执行 host 字段，journal
     对跨主机必须 fail-closed；当前只研究未实现。

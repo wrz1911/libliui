@@ -48,6 +48,8 @@ public:
                     std::string_view call_id);
     [[nodiscard]] std::string
     submit_state_retention(std::string_view call_id = {});
+    [[nodiscard]] std::string
+    submit_git_history_retention(std::string_view call_id = {});
     [[nodiscard]] std::string poll(std::string_view job_id);
     [[nodiscard]] std::string cancel(std::string_view job_id);
 
@@ -58,6 +60,7 @@ private:
         drill,
         recovery,
         state_retention,
+        git_history_retention,
     };
     struct Task {
         TaskType type = TaskType::backup;

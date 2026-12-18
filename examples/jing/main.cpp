@@ -37,6 +37,7 @@
 #include "backup_agent.hpp"
 #include "backup.hpp"
 #include "deepseek_account.hpp"
+#include "git_history.hpp"
 #include "job_service.hpp"
 #include "memory_service.hpp"
 #include "recovery.hpp"
@@ -454,6 +455,12 @@ Rect git_backup_run_rect() {
 Rect git_helper_cache_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 230.0f, panel.y + 308.0f, 190.0f,
+                34.0f};
+}
+
+Rect git_history_retention_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 230.0f, panel.y + 224.0f, 190.0f,
                 34.0f};
 }
 
@@ -4041,6 +4048,29 @@ public:
         request_frame();
     }
 
+    bool git_history_retention_enabled() const {
+        return session_store &&
+               session_store
+                       ->app_setting(
+                           "git_history_retention_enabled")
+                       .value_or(std::string("1")) != "0";
+    }
+
+    void toggle_git_history_retention() {
+        if (!session_store) {
+            return;
+        }
+        const bool enabled = !git_history_retention_enabled();
+        (void)session_store->set_app_setting(
+            "git_history_retention_enabled",
+            enabled ? "1" : "0");
+        backup_note_ =
+            enabled
+                ? "Git 历史轮换已开启：下一次 Git 备份或重启后执行"
+                : "Git 历史轮换已关闭";
+        request_frame();
+    }
+
     std::string backup_source_path() const {
         if (session_store) {
             if (const auto saved =
@@ -4188,6 +4218,9 @@ public:
                 link_turn_backup(*backup_id, outcome.session_id,
                                  outcome.turn_anchor_seq,
                                  outcome.turn_start_seq);
+            }
+            if (backup_jobs) {
+                (void)backup_jobs->submit_git_history_retention();
             }
         }
         backup_note_ =
@@ -5687,6 +5720,22 @@ public:
                 }
                 (void)libliui::ui::draw_button(
                     canvas, git_backup_toggle_rect(), automatic);
+                libliui::ui::ButtonDesc history_retention;
+                const std::string history_retention_label =
+                    std::string("Git 历史轮换：") +
+                    (git_history_retention_enabled() ? "开" : "关");
+                history_retention.label = history_retention_label;
+                history_retention.kind =
+                    libliui::ui::ButtonKind::secondary;
+                history_retention.height = 34.0f;
+                if (git_backup.empty() || git_backup_busy_.load() ||
+                    busy_) {
+                    history_retention.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, git_history_retention_rect(),
+                    history_retention);
                 libliui::ui::ButtonDesc run;
                 run.label = git_backup_busy_.load()
                                 ? "正在 Git 备份…"
@@ -5748,6 +5797,12 @@ public:
                 (void)canvas.draw_text(
                     panel.x + 24.0f, panel.y + 402.0f,
                     truncate_text(helper_note, 78),
+                    TextRole::caption, ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 444.0f,
+                    git_history_retention_enabled()
+                        ? "Git 历史按阈值轮换归档；仅自动/检查点历史可被清理，手动/Agent/恢复前保留。"
+                        : "Git 历史轮换关闭：不会自动归档或清理历史。",
                     TextRole::caption, ThemeColor::text_dim);
                 break;
             }
@@ -6690,6 +6745,12 @@ public:
                                         event.x, event.y) &&
                                !git_backup_busy_.load()) {
                         toggle_git_backup_enabled();
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::backup &&
+                               contains(git_history_retention_rect(),
+                                        event.x, event.y) &&
+                               !git_backup_busy_.load() && !busy_) {
+                        toggle_git_history_retention();
                     } else if (!switched_tab &&
                                settings_tab_ == SettingsTab::backup &&
                                contains(git_backup_run_rect(), event.x,
@@ -10094,6 +10155,8 @@ int run_rpc_mode(jing::AgentSettings settings) {
         append_workspace_guidance(settings, store);
     }
     (void)jing::prune_state_backups_json(store);
+    (void)jing::retain_git_history_json(
+        store, make_backup_agent_config(store, settings.workspace_root));
     auto account = jing::DeepSeekAccount::open(session_root());
     const std::string base_model = settings.model;
     const std::string base_effort = settings.reasoning_effort;
@@ -11002,6 +11065,12 @@ int main(int argc, char **argv) {
         append_workspace_guidance(settings, *app.session_store);
     }
     (void)jing::prune_state_backups_json(*app.session_store);
+    {
+        const auto history_config = make_backup_agent_config(
+            *app.session_store, settings.workspace_root);
+        (void)jing::retain_git_history_json(
+            *app.session_store, history_config);
+    }
     app.account = jing::DeepSeekAccount::open(session_root());
     app.default_model = settings.model;
     app.default_reasoning_effort = settings.reasoning_effort;

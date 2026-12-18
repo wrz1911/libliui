@@ -1,5 +1,6 @@
 #include "backup.hpp"
 #include "backup_agent.hpp"
+#include "git_history.hpp"
 #include "session_store.hpp"
 #include "state_backup.hpp"
 
@@ -338,6 +339,11 @@ int main() {
                .empty(),
           "git repository path is protected");
     check(!jing::backup_guard_write_path(
+               config,
+               (repository.string() + ".archives/example").c_str())
+               .empty(),
+          "git archive root path is protected");
+    check(!jing::backup_guard_write_path(
                config, (root / "state-backups" / "README.txt")
                            .string())
                .empty(),
@@ -443,6 +449,168 @@ int main() {
         check(first && first->deleted_at != 0 &&
                   !std::filesystem::exists(retention_paths.front()),
               "old state backup is marked deleted and removed");
+    }
+
+    {
+        const auto history_workspace = root / "history-workspace";
+        const auto history_repository = root / "history-repository";
+        std::filesystem::create_directories(history_workspace);
+        (void)store.set_app_setting(
+            "git_history_rotation_max_commits", "2");
+        (void)store.set_app_setting(
+            "git_history_rotation_max_age_days", "0");
+        (void)store.set_app_setting(
+            "git_history_archive_retention_days", "1");
+        jing::BackupAgentConfig history_config = config;
+        history_config.git_repository = history_repository;
+        std::vector<std::uint64_t> history_ids;
+        std::vector<std::string> history_commits;
+        for (int index = 0; index < 3; ++index) {
+            write_file(history_workspace /
+                           ("file-" + std::to_string(index)),
+                       "content " + std::to_string(index) + "\n");
+            const auto created = jing::create_git_backup(
+                history_workspace, history_repository,
+                "history " + std::to_string(index));
+            check(created.has_value(),
+                  "create Git history commit");
+            if (!created) {
+                break;
+            }
+            history_commits.push_back(created->commit);
+            const auto id = store.add_backup_record(
+                "git", history_repository.string(),
+                history_workspace.string(), created->commit,
+                "history", store.current_id(),
+                store.newest_entry_id(), "auto");
+            check(id.has_value(), "record Git history backup");
+            if (id) {
+                history_ids.push_back(*id);
+            }
+        }
+        if (history_ids.size() == 3 &&
+            history_commits.size() == 3) {
+            const std::time_t archive_now =
+                std::time(nullptr) - 2 * 86400;
+            const auto rotated = parse(
+                jing::retain_git_history_json(
+                    store, history_config, archive_now));
+            const std::string archive =
+                rotated.value("archive", std::string{});
+            check(rotated.value("ok", false) &&
+                      rotated.value("rotated", false) &&
+                      !archive.empty() &&
+                      std::filesystem::is_directory(archive) &&
+                      std::filesystem::is_regular_file(
+                          history_repository / "HEAD"),
+                  "Git history rotates into an archive");
+            for (const auto id : history_ids) {
+                const auto backup = store.backup(id);
+                check(backup && backup->target == archive,
+                      "Git archive rotation repoints records");
+            }
+            for (const auto &commit : history_commits) {
+                const auto found = jing::run_process(
+                    {"git", "--git-dir=" + archive,
+                     "cat-file", "-e", commit});
+                check(found && found->exit_code == 0,
+                      "Git archive keeps original commit hashes");
+            }
+            write_file(history_workspace / "file-new.txt",
+                       "new history\n");
+            const auto newer = jing::create_git_backup(
+                history_workspace, history_repository,
+                "new history");
+            check(newer.has_value() && newer->changed,
+                  "create a commit in the fresh active repository");
+            if (newer) {
+                const auto newer_id = store.add_backup_record(
+                    "git", history_repository.string(),
+                    history_workspace.string(), newer->commit,
+                    "new history", store.current_id(),
+                    store.newest_entry_id(), "auto");
+                check(newer_id.has_value(),
+                      "record new active Git backup");
+                const auto pruned = parse(
+                    jing::retain_git_history_json(
+                        store, history_config));
+                check(pruned.value("ok", false),
+                      "prune automatic Git archive succeeds");
+                check(!std::filesystem::exists(archive),
+                      "old automatic-only Git archive is removed");
+                for (const auto id : history_ids) {
+                    const auto backup = store.backup(id);
+                    check(backup && backup->deleted_at != 0,
+                          "pruned Git archive records are marked deleted");
+                }
+                if (newer_id) {
+                    const auto kept = store.backup(*newer_id);
+                    check(kept && kept->deleted_at == 0 &&
+                              std::filesystem::is_regular_file(
+                                  history_repository / "HEAD"),
+                          "newest active Git backup is retained");
+                }
+                write_file(history_workspace / "file-protected.txt",
+                           "protected history\n");
+                const auto protected_commit = jing::create_git_backup(
+                    history_workspace, history_repository,
+                    "protected history");
+                check(protected_commit.has_value(),
+                      "create a manual Git history commit");
+                if (protected_commit) {
+                    const auto manual_id = store.add_backup_record(
+                        "git", history_repository.string(),
+                        history_workspace.string(),
+                        protected_commit->commit, "manual history",
+                        store.current_id(),
+                        store.newest_entry_id(), "manual");
+                    check(manual_id.has_value(),
+                          "record manual Git history backup");
+                    const auto rotated2 = parse(
+                        jing::retain_git_history_json(
+                            store, history_config,
+                            std::time(nullptr) - 2 * 86400));
+                    const std::string archive2 =
+                        rotated2.value("archive", std::string{});
+                    check(rotated2.value("ok", false) &&
+                              rotated2.value("rotated", false) &&
+                              !archive2.empty() &&
+                              std::filesystem::is_directory(archive2),
+                          "rotate repository containing protected history");
+                    write_file(
+                        history_workspace / "file-after-protected.txt",
+                        "after protected\n");
+                    const auto after = jing::create_git_backup(
+                        history_workspace, history_repository,
+                        "after protected");
+                    check(after.has_value(),
+                          "create new commit after protected rotation");
+                    if (after) {
+                        const auto after_id = store.add_backup_record(
+                            "git", history_repository.string(),
+                            history_workspace.string(), after->commit,
+                            "after protected", store.current_id(),
+                            store.newest_entry_id(), "auto");
+                        check(after_id.has_value(),
+                              "record commit after protected rotation");
+                        const auto protected_prune = parse(
+                            jing::retain_git_history_json(
+                                store, history_config));
+                        check(protected_prune.value("ok", false) &&
+                                  std::filesystem::is_directory(archive2),
+                              "archive containing manual history is kept");
+                        if (manual_id) {
+                            const auto manual =
+                                store.backup(*manual_id);
+                            check(manual &&
+                                      manual->deleted_at == 0 &&
+                                      manual->target == archive2,
+                                  "manual backup in protected archive stays live");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     std::filesystem::remove_all(root, error);
