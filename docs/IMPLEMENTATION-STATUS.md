@@ -234,11 +234,14 @@
   `libliui_core_image_create_ex` 与 C++ `Canvas::create_texture_ex`/
   `Image::create_ex` 接收预乘 RGBA8/RGBA16F 与 SRGB、SCRGB_LINEAR、
   BT2100_PQ、DISPLAY_P3、LINEAR_BT2020 源颜色空间；采样时转换到当前工作
-  空间，SDR 路径裁剪到 sRGB，HDR 路径保留线性 BT.2020 工作空间范围
-  （B-469）；
+  空间，HDR 路径保留线性 BT.2020 工作空间范围，最终 sRGB 目标裁剪（B-469）；
 - HDR 原始输出验证：内部工具通过 `Renderer::capture_next_raw` 读取实际
   RGBA16F 交换链原始像素，校验 scrgb/PQ/P3 白色与 0.5 灰的编码值和名义
   亮度（203/43.45 cd/m²），覆盖 KWin 虚拟会话下的六组组合（B-470）；
+- 默认 SDR 统一线性工作空间：所有窗口（含 DEFAULT/CUSTOM/ICC）使用预乘
+  线性 BT.2020 工作空间、每交换链槽位 RGBA16F 中间帧和最终合成；默认
+  SDR 目标最终编码回 sRGB；图层、材质、mask 与 offscreen 辅助均在线性
+  工作空间混合，UI 图形回归基线更新（B-471）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
@@ -313,9 +316,9 @@
   sRGB 工作空间下的 HDR/宽色域输出格式与编码已实现（B-467）；内置
   HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成已实现（B-468）；
   非 sRGB Texture/Image 公共入口已实现（B-469）；实际交换链原始像素/
-  名义亮度软件校验已实现（B-470）；默认 SDR 的线性工作空间、真实显示器
-  亮度/色彩测量与 tone mapping、重新栅格化策略和 color-representation
-  扩展仍开放；
+  名义亮度软件校验已实现（B-470）；默认 SDR 的线性工作空间已实现
+  （B-471）；真实显示器亮度/色彩测量与 tone mapping、重新栅格化策略和
+  color-representation 扩展仍开放；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

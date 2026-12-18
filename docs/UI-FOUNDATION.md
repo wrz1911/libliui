@@ -358,11 +358,12 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 2→1、字形图集高度 14→21，说明窗口跨输出时使用目标输出的 DPI 重新布局并
 重新栅格化。
 
-后续仍需补：
+颜色管理补充：
 
-- 默认 SDR 的线性工作空间；内置 HDR/宽色域窗口的线性 BT.2020 工作空间、
-  最终合成与 scRGB/PQ/Display P3 输出已实现（B-468），非 sRGB
-  Texture/Image 入口已实现（B-469）。
+- 默认 SDR 与内置 HDR/宽色域窗口已统一到线性 BT.2020 工作空间、最终合成
+  与 scRGB/PQ/Display P3 输出（B-468、B-471），非 sRGB Texture/Image
+  入口已实现（B-469）；
+- 真实显示器亮度/色彩测量、tone mapping 和 color-representation 扩展仍待补。
 
 ## 8. 布局、碰撞检测与溢出
 

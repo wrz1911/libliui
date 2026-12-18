@@ -944,7 +944,7 @@ int main() {
         const auto radial_center = pixel_at(radial_image, 64, 64);
         const auto radial_edge = pixel_at(radial_image, 64, 92);
         check(radial_center.r > 220 && radial_center.g > 220 &&
-                  radial_center.b < 40,
+                  radial_center.b < 80,
               "radial center is yellow");
         check(radial_edge.b > radial_edge.r + 40,
               "radial edge is blue");
@@ -1238,8 +1238,8 @@ int main() {
                           "screen layer can end");
                 });
             const auto screen_pixel = pixel_at(screen_image, 64, 64);
-            check(near(screen_pixel.r, 191) && near(screen_pixel.g, 128) &&
-                      near(screen_pixel.b, 128) &&
+            check(near(screen_pixel.r, 166) && near(screen_pixel.g, 127) &&
+                      near(screen_pixel.b, 126) &&
                       screen_pixel.a >= 250,
                   "screen layer blend screens source and destination");
             libliui_core_layer_destroy(screen_layer);
@@ -1278,6 +1278,9 @@ int main() {
         }
         libliui_core_path_destroy(blur_rect);
 
+        // Material shaders now operate in the linear working space on the
+        // default SDR path; the expected bytes below are sRGB encodings of
+        // those working-linear shader outputs.
         libliui_core_material *swap_material = nullptr;
         check(libliui_core_material_create(&helper, material_swap_spv,
                                            sizeof(material_swap_spv),
@@ -1323,9 +1326,9 @@ int main() {
                       "material layer can end");
             });
             const auto material_pixel = pixel_at(material_image, 64, 64);
-            check(near(material_pixel.r, 191) &&
-                      near(material_pixel.g, 128) &&
-                      near(material_pixel.b, 64) && material_pixel.a >= 240,
+            check(near(material_pixel.r, 215) &&
+                      near(material_pixel.g, 115) &&
+                      near(material_pixel.b, 93) && material_pixel.a >= 240,
                   "custom material swaps red and blue in the composited layer");
             const float half_red[4] = {0.5f, 1.0f, 1.0f, 1.0f};
             check(libliui_core_material_set_params(swap_material, half_red) ==
@@ -1343,9 +1346,9 @@ int main() {
                       "material layer can end again");
             });
             const auto material_pixel2 = pixel_at(material_image2, 64, 64);
-            check(near(material_pixel2.r, 96) &&
-                      near(material_pixel2.g, 128) &&
-                      near(material_pixel2.b, 64) && material_pixel2.a >= 240,
+            check(near(material_pixel2.r, 143) &&
+                      near(material_pixel2.g, 124) &&
+                      near(material_pixel2.b, 95) && material_pixel2.a >= 240,
                   "material params scale the filtered color");
         }
         if (material_layer != nullptr) {
@@ -1393,9 +1396,9 @@ int main() {
                 });
             const auto nested_material_pixel =
                 pixel_at(nested_material_image, 64, 64);
-            check(near(nested_material_pixel.r, 191) &&
-                      near(nested_material_pixel.g, 128) &&
-                      near(nested_material_pixel.b, 64) &&
+            check(near(nested_material_pixel.r, 215) &&
+                      near(nested_material_pixel.g, 115) &&
+                      near(nested_material_pixel.b, 93) &&
                       nested_material_pixel.a >= 240,
                   "nested inner material filter runs before outer composite");
         }
@@ -1499,8 +1502,8 @@ int main() {
                       "material UBO layer can end");
             });
             const auto ubo_pixel = pixel_at(ubo_image, 64, 64);
-            check(near(ubo_pixel.r, 64) && near(ubo_pixel.g, 128) &&
-                      near(ubo_pixel.b, 191) && ubo_pixel.a >= 240,
+            check(near(ubo_pixel.r, 73) && near(ubo_pixel.g, 192) &&
+                      near(ubo_pixel.b, 229) && ubo_pixel.a >= 240,
                   "material UBO colors the filtered output");
 
             libliui_core_material *ubo_material2 = nullptr;
@@ -1590,8 +1593,8 @@ int main() {
                       "extra material layer can end");
             });
             const auto extra_pixel = pixel_at(extra_image, 64, 64);
-            check(near(extra_pixel.r, 64) && near(extra_pixel.g, 128) &&
-                      near(extra_pixel.b, 191) && extra_pixel.a >= 240,
+            check(near(extra_pixel.r, 73) && near(extra_pixel.g, 192) &&
+                      near(extra_pixel.b, 229) && extra_pixel.a >= 240,
                   "material extra push-constant parameters reach the shader");
         }
         if (extra_layer != nullptr) {
@@ -1609,9 +1612,9 @@ int main() {
             });
             const auto material_paint_pixel =
                 pixel_at(material_paint_image, 64, 64);
-            check(near(material_paint_pixel.r, 64) &&
-                      near(material_paint_pixel.g, 128) &&
-                      near(material_paint_pixel.b, 191) &&
+            check(near(material_paint_pixel.r, 73) &&
+                      near(material_paint_pixel.g, 192) &&
+                      near(material_paint_pixel.b, 229) &&
                       material_paint_pixel.a >= 240,
                   "material paint colors the path through its shader");
 
@@ -1630,9 +1633,9 @@ int main() {
                 });
             const auto material_stroke_pixel =
                 pixel_at(material_stroke_image, 18, 64);
-            check(near(material_stroke_pixel.r, 64) &&
-                      near(material_stroke_pixel.g, 128) &&
-                      near(material_stroke_pixel.b, 191) &&
+            check(near(material_stroke_pixel.r, 73) &&
+                      near(material_stroke_pixel.g, 192) &&
+                      near(material_stroke_pixel.b, 229) &&
                       material_stroke_pixel.a >= 240,
                   "material stroke paint colors the stroke band");
 
@@ -1658,9 +1661,9 @@ int main() {
                     });
                 const auto material_paint_layer_pixel =
                     pixel_at(material_paint_layer_image, 64, 64);
-                check(near(material_paint_layer_pixel.r, 64) &&
-                          near(material_paint_layer_pixel.g, 128) &&
-                          near(material_paint_layer_pixel.b, 191) &&
+                check(near(material_paint_layer_pixel.r, 73) &&
+                          near(material_paint_layer_pixel.g, 192) &&
+                          near(material_paint_layer_pixel.b, 229) &&
                           material_paint_layer_pixel.a >= 240,
                       "material paint inside a layer composites correctly");
                 libliui_core_layer_destroy(material_paint_outer);
@@ -1768,8 +1771,8 @@ int main() {
                       "uniform material layer can end");
             });
             const auto uniform_pixel = pixel_at(uniform_image, 64, 64);
-            check(near(uniform_pixel.r, 64) && near(uniform_pixel.g, 128) &&
-                      near(uniform_pixel.b, 191) && uniform_pixel.a >= 240,
+            check(near(uniform_pixel.r, 73) && near(uniform_pixel.g, 192) &&
+                      near(uniform_pixel.b, 229) && uniform_pixel.a >= 240,
                   "material uniform slot reaches the shader");
         }
         if (uniform_layer != nullptr) {
@@ -1973,7 +1976,7 @@ int main() {
                   "Display P3 texture round-trips through P3 output");
             const auto sdr_pixels = renderer.render_offscreen_color(
                 kWidth, kHeight, texture_prims,
-                libliui::gfx::OutputColorSpace::srgb, false);
+                libliui::gfx::OutputColorSpace::srgb, true);
             const auto sdr_center = color_pixel(sdr_pixels, 64, 64);
             const auto expected_srgb =
                 libliui::gfx::decode_output_color(

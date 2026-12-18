@@ -94,9 +94,9 @@
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
   用户在 B2 颜色管理主线后选择按顺序推进 HDR 原始输出/名义亮度验证、
-  默认 SDR 的线性工作空间和应用级重新栅格化，B4 暂缓。B2 仍需处理默认
-  SDR 线性工作空间、真实显示器亮度/色彩测量与 tone mapping、
-  color-representation 扩展和应用级重新栅格化策略。
+  默认 SDR 的线性工作空间和应用级重新栅格化，B4 暂缓。B2 仍需处理真实
+  显示器亮度/色彩测量与 tone mapping、color-representation 扩展和应用级
+  重新栅格化策略。
 - B2 HDR 输出首阶段（B-467）：保持预乘 sRGB 工作空间；内置 scRGB、BT.2100
   PQ、Display P3 交换链改用 `R16G16B16A16_SFLOAT` +
   `VK_COLOR_SPACE_PASS_THROUGH_EXT`，`ui.frag` 做最终输出编码；HDR 参考白
@@ -104,21 +104,27 @@
   阶段一限制已被阶段二A 的 HDR 线性路径替换。
 - B2 HDR 线性工作空间（B-468）：内置 HDR/宽色域窗口启用线性 BT.2020
   工作空间（1.0=203 cd/m²），每交换链槽位一个 RGBA16F 中间帧，经最终
-  合成 pass 编码到 scRGB/PQ/Display P3；默认 SDR 保持 sRGB 路径。HDR
+  合成 pass 编码到 scRGB/PQ/Display P3；当时默认 SDR 保持 sRGB 路径，
+  后续由 B-471 统一。HDR
   路径转换 sRGB 图元与 sRGB 图像/纹理样本；图层/material 中间结果属于
   工作空间；窗口捕获逆变换回 SDR sRGB；不新增公共 ABI。非 sRGB 公共纹理
-  创建 API 已由 B-469 补齐；默认 SDR 仍未切线性工作空间。
+  创建 API 已由 B-469 补齐。
 - B2 非 sRGB Texture/Image（B-469）：`canvas.h`/`image.h` 追加源颜色空间、
   像素格式、扩展描述符和 `*_create_ex`；支持预乘 RGBA8/RGBA16F 与
   SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020；Painter 通过
-  Prim 位域把源颜色空间传到 shader，HDR 路径转线性 BT.2020 工作空间，
-  SDR 路径转 sRGB 并裁剪。旧 `*_create` 保持 sRGB/RGBA8 快捷语义；C++
+  Prim 位域把源颜色空间传到 shader，统一转线性 BT.2020 工作空间，最终
+  sRGB 目标再裁剪。旧 `*_create` 保持 sRGB/RGBA8 快捷语义；C++
   `Canvas::create_texture_ex`/`Image::create_ex` 同步；不改已有 ABI。
 - B2 HDR 原始输出验证（B-470）：`Renderer::capture_next_raw` 读取实际 RGBA16F
   交换链原始像素；`tests/integration/hdr_raw_verify.cpp` +
   `tests/integration/hdr_raw_wayland.sh` 在 KWin 虚拟会话校验
   scrgb/bt2100/display-p3 白色/0.5 灰的编码值和名义亮度（203/43.45 nits）；
   工具仅软件层验证，真实显示亮度/色彩测量与 tone mapping 仍需硬件。
+- B2 默认 SDR 线性工作空间（B-471）：所有窗口统一线性 BT.2020（1.0=
+  203 nits）、每槽位 RGBA16F 中间帧和最终合成；DEFAULT/CUSTOM/ICC 8-bit
+  目标最终 sRGB 编码；图层/material/mask/offscreen 也在线性工作空间混合，
+  material shader 参数与输出按工作空间语义；offscreen CPU 编码 sRGB，
+  UI 图形回归基线更新；`hdr_raw_verify` 的 HDR 模式路径不变；不改公共 ABI。
 - HDR 色彩调研：[Wayland color-management protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml)
   明确 Windows-scRGB 允许负值/>1、需浮点格式，1.0≈80 cd/m²、参考白建议
   2.5375≈203 cd/m²；Windows-BT.2100 参考白同为 203 cd/m²。Vulkan WSI 的

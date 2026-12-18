@@ -1065,8 +1065,8 @@ libliui_core_canvas_draw_icon
 - 原有 `libliui_core_canvas_create_texture`/`libliui_core_image_create`
   保持 sRGB/RGBA8 语义并委托新实现；RGBA16F 为 IEEE-754 binary16 RGBA，
   行内预乘；
-- `ui.frag` 按 Prim 高位的源颜色空间标志在采样时转换：HDR/宽色域窗口
-  转到线性 BT.2020 工作空间，默认 SDR 窗口转到 sRGB 并裁剪；RGBA16F
+- `ui.frag` 按 Prim 高位的源颜色空间标志在采样时转换：所有窗口转到
+  统一线性 BT.2020 工作空间，最终 sRGB 目标再编码并裁剪；RGBA16F
   的 legacy Texture alpha 仍被提取用于既有阴影路径；
 - C++26 `Canvas::create_texture_ex` 与 `Image::create_ex` 只做源码级封装；
   新符号进入 core 符号/头快照，未改变已有符号、枚举或结构布局。

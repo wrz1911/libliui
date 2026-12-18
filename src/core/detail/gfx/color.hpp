@@ -14,6 +14,7 @@ namespace libliui::gfx {
         scrgb_linear = 1,
         bt2100_pq = 2,
         display_p3 = 3,
+        linear_working = 4, // internal intermediate pass: no output encoding
     };
 
     enum class SourceColorSpace : std::uint32_t {
@@ -213,6 +214,8 @@ namespace libliui::gfx {
         }
         case OutputColorSpace::srgb:
             break;
+        case OutputColorSpace::linear_working:
+            return straight_srgb;
         }
         return straight_srgb;
     }
@@ -222,6 +225,10 @@ namespace libliui::gfx {
         OutputColorSpace color_space) noexcept {
         if (color_space == OutputColorSpace::srgb) {
             return encoded;
+        }
+        if (color_space == OutputColorSpace::linear_working) {
+            return linear_to_srgb(
+                linear_bt2020_to_srgb(encoded));
         }
         std::array<float, 3> linear{};
         switch (color_space) {
@@ -253,6 +260,9 @@ namespace libliui::gfx {
         }
         case OutputColorSpace::srgb:
             break;
+        case OutputColorSpace::linear_working:
+            return linear_to_srgb(
+                linear_bt2020_to_srgb(encoded));
         }
         return linear_to_srgb(linear);
     }
@@ -290,6 +300,8 @@ namespace libliui::gfx {
                     std::pow(std::max(p3[1], 0.0f), 1.0f / 2.2f),
                     std::pow(std::max(p3[2], 0.0f), 1.0f / 2.2f)};
         }
+        case OutputColorSpace::linear_working:
+            return linear_bt2020;
         }
         return linear_bt2020;
     }
@@ -328,6 +340,11 @@ namespace libliui::gfx {
                     0.0792869f * linear[2]) *
                    sdr_reference_white_nits;
         }
+        case OutputColorSpace::linear_working:
+            return (0.2627002f * encoded[0] +
+                    0.6779981f * encoded[1] +
+                    0.0593017f * encoded[2]) *
+                   sdr_reference_white_nits;
         }
         return 0.0f;
     }

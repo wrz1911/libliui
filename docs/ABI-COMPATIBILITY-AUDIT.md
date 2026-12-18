@@ -192,3 +192,9 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
   裁剪仍按本阶段限制记录。
 - 后续 B-470 只增加内部 `Renderer::capture_next_raw` 与验证工具目标，未
   新增公共符号或公共头，公共 ABI/库存数量不变。
+- 后续 B-471 将默认 SDR 窗口统一到线性 BT.2020 工作空间与最终 sRGB
+  编码，只调整内部渲染路径和离屏辅助（新增内部
+  `OutputColorSpace::linear_working` 与 CPU readback storage），未新增
+  公共符号或公共头；
+  公共 C 头仍为 119 个、共享 target 仍为 30 个。默认 8-bit 交换链格式
+  与捕获输出编码不变；UI 图形回归基线随线性混合更新。

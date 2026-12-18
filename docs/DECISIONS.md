@@ -536,6 +536,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-468 | B2 HDR 线性工作空间：用户选择先为内置 HDR/宽色域窗口启用线性 BT.2020 工作空间（1.0=203 cd/m²），默认 SDR 保持 sRGB；每交换链槽位 RGBA16F 中间帧经最终合成分支编码到 scRGB/PQ/Display P3；HDR 路径将 sRGB 图元与图像/纹理转换到工作空间；捕获转换回 SDR sRGB | 用户选择先覆盖 HDR/宽色域窗口以避免改变默认 SDR 的像素基线与性能；非 sRGB 公共纹理入口、默认 SDR 线性工作空间和 tone mapping 留后续；不新增公共 ABI；B-467、B-466 |
 | B-469 | B2 非 sRGB Texture/Image：新增 `libliui_core_color_space`/`libliui_core_pixel_format`、Texture/Image 扩展描述符与 `create_ex` 入口；支持预乘 RGBA8/RGBA16F 及 SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020 源颜色空间；采样转换到当前工作空间，SDR 裁剪到 sRGB，HDR 保留线性 BT.2020；旧 create 函数保持 sRGB/RGBA8 快捷语义；C++ 封装同步 | 用户允许 B2 兼容追加；补齐非 sRGB 纹理入口；不修改已有 ABI 符号/结构布局；color-representation 和默认 SDR 线性工作空间留后续；B-467、B-468 |
 | B-470 | B2 HDR 原始输出验证：增加内部 `Renderer::capture_next_raw` 与 `libliui_hdr_raw_verify_test`，在 KWin 虚拟会话读取实际 RGBA16F 交换链像素，校验 scrgb/PQ/P3 白色/0.5 灰的编码与名义亮度；脚本 `tests/integration/hdr_raw_wayland.sh` | 用户选择按顺序推进 HDR 原始输出验证、默认 SDR 线性工作空间和应用级重栅格化，B4 暂缓；原始交换链读取是软件验证工具，不新增公共 ABI；真实显示器亮度/色彩测量与 tone mapping 仍需硬件条件；B-469 |
+| B-471 | B2 默认 SDR 线性工作空间：所有窗口统一到线性 BT.2020 工作空间（1.0=203 cd/m²）、RGBA16F 中间帧与最终合成；DEFAULT/CUSTOM/ICC 目标最终编码 sRGB 8-bit；图层、材质、mask 与 offscreen 路径统一线性混合；源图元颜色/纹理转换；默认 8-bit 捕获直接读取最终 sRGB 像素，HDR 捕获仍逆变换；不新增公共 ABI | 用户在 B2 颜色管理主线后选择按顺序推进 HDR 原始输出验证、默认 SDR 线性工作空间和应用级重栅格化；接受默认 SDR 像素基线、性能和 UI 图形回归基线变化；真实显示器亮度/色彩测量、tone mapping、color-representation 留后续；B-468、B-470 |
 
 ## 3. 继承自 Lyren
 

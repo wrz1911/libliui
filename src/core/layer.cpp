@@ -438,7 +438,9 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
             } else {
                 parent->image(layer_rect, composite_texture, 0.0f, tint,
                               {0.0f, 0.0f, 1.0f, 1.0f}, false, 0.0f, false,
-                              layer->blend_mode);
+                              layer->blend_mode,
+                              static_cast<std::uint32_t>(
+                                  libliui::gfx::SourceColorSpace::linear_bt2020));
             }
         }
         return LIBLIUI_RESULT_OK;

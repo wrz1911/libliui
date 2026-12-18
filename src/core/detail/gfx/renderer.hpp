@@ -64,6 +64,7 @@ namespace libliui::gfx {
 
     using TextureId = uint32_t;
     using MaterialId = uint32_t;
+    inline constexpr TextureId no_linear_frame = 0xFFFFFFFFu;
 
     // An offscreen RGBA8 transfer buffer. Its mapping can move to an encoder once the GPU fence has signalled.
     struct Readback {
@@ -75,8 +76,13 @@ namespace libliui::gfx {
         };
         uint32_t w = 0, h = 0;
         std::unique_ptr<uint8_t[], Release> data;
+        std::vector<std::uint8_t> cpu;
 
         std::span<uint8_t> pixels() const {
+            if (!cpu.empty()) {
+                return {const_cast<std::uint8_t *>(cpu.data()),
+                        cpu.size()};
+            }
             return {data.get(), data ? static_cast<size_t>(w) * h * 4 : 0};
         }
     };
@@ -99,7 +105,8 @@ namespace libliui::gfx {
         VkFormat format = VK_FORMAT_UNDEFINED;
         VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         OutputColorSpace output_color_space = OutputColorSpace::srgb;
-        std::array<TextureId, 2> linear_frames{};
+        std::array<TextureId, 2> linear_frames{no_linear_frame,
+                                               no_linear_frame};
         uint32_t linear_frame_width = 0;
         uint32_t linear_frame_height = 0;
         uint32_t width = 0, height = 0;
@@ -136,7 +143,8 @@ namespace libliui::gfx {
         void set_output_color_space(Target &t, OutputColorSpace color_space);
         // Renders and presents. before_present runs between submit and present (the present commits the surface).
         void draw(Target &t, std::span<const Prim> prims, const std::array<float, 4> &clear, std::function_ref<void()> before_present);
-        // Renders primitives into an offscreen premultiplied RGBA8 image.
+        // Renders primitives into an offscreen premultiplied RGBA8 image,
+        // blended in linear BT.2020 and encoded sRGB.
         Readback render_offscreen(uint32_t width, uint32_t height, std::span<const Prim> prims, const std::array<float, 4> &clear = {});
         // Internal color-pipeline check: renders premultiplied RGBA16F values
         // using the requested output encoding.

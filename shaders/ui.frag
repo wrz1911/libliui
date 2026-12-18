@@ -191,7 +191,10 @@ vec4 source_to_working_space(vec4 c, uint space) {
 }
 
 vec4 encode_output(vec4 c) {
-    if (k_output_color_space == 0u) {
+    if (k_output_color_space == 4u) {
+        return c;
+    }
+    if (k_output_color_space == 0u && !k_working_linear) {
         return c;
     }
     const float a = c.a;
@@ -300,15 +303,18 @@ float glyph_coverage(uint texture_index, vec2 uv, vec2 duvdx, vec2 duvdy,
 
 void main() {
     Prim p = pc.prims.p[v_index];
+    uint kind = p.info.x;
     if (k_working_linear) {
         p.color = working_from_srgb3(p.color);
-        p.color2 = working_from_srgb3(p.color2);
+        // Filtered-layer color2.x carries the blur radius, not a color.
+        if (kind != KIND_FILTERED_LAYER) {
+            p.color2 = working_from_srgb3(p.color2);
+        }
     }
     vec2 v_uv_dx = dFdx(v_uv);
     vec2 v_uv_dy = dFdy(v_uv);
     vec2 half_size = p.rect.zw * 0.5;
     vec2 local = v_pos - p.rect.xy - half_size;
-    uint kind = p.info.x;
     if ((kind == KIND_RECT || kind == KIND_SHADOW || kind == KIND_IMAGE) && p.params.w != 0.0) {
         local = vec2(v_extra.x * local.x + v_extra.y * local.y, -v_extra.y * local.x + v_extra.x * local.y);
     }

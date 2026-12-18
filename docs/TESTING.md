@@ -1786,7 +1786,7 @@ bash tests/integration/color_wayland.sh build
 
 - 内置 scRGB/BT.2100 PQ/Display P3 窗口改用线性 BT.2020 工作空间
   （1.0=203 cd/m²）、每交换链槽位 RGBA16F 中间帧和最终合成；默认 SDR
-  仍走 sRGB 路径；
+  当时仍走 sRGB 路径，后续由 B-471 统一；
 - `core.cpp_application` 新增 CPU 校验
   `encode_linear_working_color(working_from_srgb(x))` 与 sRGB 工作空间输出
   一致；
@@ -1795,8 +1795,8 @@ bash tests/integration/color_wayland.sh build
 - `tests/integration/color_e2e.cpp` 在 0.25 sRGB 灰色背景上居中绘制
   0.5 sRGB 灰色纹理，再叠加 0.5 alpha 黑色覆盖；HDR 线性工作路径必须把
   纹理转换到工作空间、做线性混合并经过最终合成，捕获中心回到约 92
-  （SDR/custom 路径约 64；若图像未转换或未线性混合会明显偏亮）；四种
-  模式通过；
+  （阶段二A 时 SDR/custom 旧路径约 64；若图像未转换或未线性混合会明显
+  偏亮）；四种模式通过；
 - HDR 线性路径的 sRGB 图像/纹理转换已验证；非 sRGB Texture/Image 的公共
   入口见第 62 节；
 - 全 15 个公共预设通过（计数与 B-467 后基线相同）；ASan/UBSan 为
@@ -1820,9 +1820,9 @@ bash tests/integration/color_wayland.sh build
 
 - `core.canvas_core_offscreen` 通过公开 C 描述符创建 Display P3 Texture，
   用 `libliui_core_canvas_draw_texture` 生成 Prim，并通过
-  `render_offscreen_color` 验证：P3 工作空间输出返回原编码值，默认 SDR
-  输出与 CPU 逆转换一致；再创建 Display P3 Image 并通过 Paint 在 SDR 中
-  验证转换；同时检查 RGBA16F 纹理创建和非法描述符拒绝；
+  `render_offscreen_color` 验证：P3 工作空间输出返回原编码值，最终 sRGB
+  输出与 CPU 逆转换一致；再创建 Display P3 Image 并通过 Paint 在默认
+  SDR 路径中验证转换；同时检查 RGBA16F 纹理创建和非法描述符拒绝；
 - `libliui_core_canvas_create_texture`/`libliui_core_image_create` 仍保持
   sRGB/RGBA8 快捷语义；`Canvas::create_texture_ex`/`Image::create_ex` 提供
   C++ 封装；
@@ -1859,3 +1859,39 @@ bash tests/integration/hdr_raw_wayland.sh build
 - 全 15 个公共预设通过且计数不变；ASan/UBSan 为 `asan` 72/72、
   `media-asan` 128/128；安装消费者烟测通过；`color_wayland.sh` 四模式
   通过；`git diff --check` 与文档链接检查通过。
+
+## 64. 默认 SDR 统一线性工作空间（B2 阶段二C，2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_canvas_core_offscreen_test \
+  libliui_core_cpp_test libliui_color_e2e_test libliui_ui_graphic_regression_test
+ctest --test-dir build -R '^core\.(cpp_application|canvas_wayland)$' \
+  --output-on-failure
+# 需要真实 Wayland 会话
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+bash tests/integration/color_wayland.sh build
+bash tests/integration/graphic_regression.sh build
+```
+
+- 所有窗口目标（DEFAULT、CUSTOM/ICC、scrgb、bt2100、display-p3）都分配
+  RGBA16F 线性工作中间帧并通过最终合成分支输出；默认/CUSTOM/ICC 的
+  8-bit 目标最终编码 sRGB，HDR/宽色域目标保持 scRGB/PQ/P3 编码；
+- 内部新增 `OutputColorSpace::linear_working` 作为中间 pass 的不编码
+  输出空间；shader 的 `encode_output` 对默认 sRGB 目标在
+  `working_linear=true` 时执行线性 BT.2020→sRGB 编码，中间 pass 直通；
+- 图层纹理在合成时按线性 BT.2020 源空间处理，`KIND_FILTERED_LAYER` 的
+  `color2.x`（模糊半径）不再被误当作颜色做 sRGB→线性转换；材质 shader
+  的参数/输出按线性工作空间约定，测试期望已按 sRGB 编码后的值更新；
+- `Renderer::render_offscreen` 现在走 RGBA16F 线性工作 pass 并在 CPU
+  编码 sRGB；`Readback` 支持 CPU 存储。`tests/ui/expected_graphic_signature.txt`
+  按新线性基线更新（32×18 格，576 格）；
+- `tests/integration/color_e2e.cpp` 的 custom 旧 SDR 预期 64 改为 92，
+  与 scrgb/bt2100/display-p3 一致；`tests/integration/hdr_raw_wayland.sh`
+  的 HDR 模式路径不变；
+- 2026-12-18 实测：`core.canvas_core_offscreen` 通过、`core.canvas_wayland`
+  通过、`color_wayland.sh` 四模式通过、`graphic_regression.sh` 通过；
+  UI 图形回归签名差异 430 个 channel-cell 已由新基线吸收；
+- 全 15 个公共预设通过且计数不变；ASan/UBSan 为 `asan` 72/72、
+  `media-asan` 128/128；`static`、`media-static`、`file-picker-static`
+  安装消费者烟测通过；`git diff --check` 与文档链接检查通过。

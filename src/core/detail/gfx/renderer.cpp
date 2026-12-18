@@ -250,7 +250,7 @@ namespace libliui::gfx {
                 t->slot = 0;
                 t->width = 0;
                 t->height = 0;
-                t->linear_frames.fill(0);
+                t->linear_frames.fill(no_linear_frame);
                 t->linear_frame_width = 0;
                 t->linear_frame_height = 0;
                 t->stale = true;
@@ -951,9 +951,9 @@ namespace libliui::gfx {
         wait_idle();
         VkDevice dev = ctx_.device;
         for (TextureId &frame : t->linear_frames) {
-            if (frame != 0) {
+            if (frame != no_linear_frame) {
                 destroy_texture(frame);
-                frame = 0;
+                frame = no_linear_frame;
             }
         }
         if (t->linear_frame_width != 0 || t->linear_frame_height != 0) {
@@ -1121,21 +1121,21 @@ namespace libliui::gfx {
             VkSemaphoreCreateInfo sci{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
             check(vkCreateSemaphore(dev, &sci, nullptr, &t.rendered.emplace_back()));
         }
-        if (t.output_color_space == OutputColorSpace::srgb) {
+        if (t.width == 0 || t.height == 0) {
             for (TextureId &frame : t.linear_frames) {
-                if (frame != 0) {
+                if (frame != no_linear_frame) {
                     destroy_texture(frame);
-                    frame = 0;
+                    frame = no_linear_frame;
                 }
             }
             t.linear_frame_width = 0;
             t.linear_frame_height = 0;
-        } else if (t.linear_frames[0] == 0 ||
-                   t.linear_frames[1] == 0 ||
+        } else if (t.linear_frames[0] == no_linear_frame ||
+                   t.linear_frames[1] == no_linear_frame ||
                    t.linear_frame_width != t.width ||
                    t.linear_frame_height != t.height) {
             for (TextureId &frame : t.linear_frames) {
-                if (frame != 0) {
+                if (frame != no_linear_frame) {
                     destroy_texture(frame);
                 }
             }
@@ -1145,10 +1145,12 @@ namespace libliui::gfx {
                 t.width, t.height, VK_FORMAT_R16G16B16A16_SFLOAT);
             t.linear_frame_width = t.width;
             t.linear_frame_height = t.height;
-            if (t.linear_frames[0] == 0 || t.linear_frames[1] == 0) {
+            if (t.linear_frames[0] == no_linear_frame ||
+                t.linear_frames[1] == no_linear_frame) {
                 log::error(
-                    "renderer: failed to allocate linear HDR frame "
-                    "target");
+                    "renderer: failed to allocate linear working frame "
+                    "target for {}x{}",
+                    t.width, t.height);
             }
         }
         t.stale = false;
@@ -1253,7 +1255,8 @@ namespace libliui::gfx {
                       VK_IMAGE_LAYOUT_UNDEFINED,
                       fresh ? VK_PIPELINE_STAGE_2_NONE
                             : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                      OutputColorSpace::srgb, working_linear_);
+                      OutputColorSpace::linear_working,
+                      working_linear_);
             image_barrier(cmd, t.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             t.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -1352,14 +1355,13 @@ namespace libliui::gfx {
         }
         check(vkResetFences(dev, 1, &s.fence));
 
-        const bool linear_working =
-            t.output_color_space != OutputColorSpace::srgb;
+        const bool linear_working = true;
         working_linear_ = linear_working;
         const TextureId linear_frame =
-            linear_working ? t.linear_frames[slot_index] : 0;
+            linear_working ? t.linear_frames[slot_index] : no_linear_frame;
         std::array<Prim, 1> present_prim{};
         std::span<const Prim> extra;
-        if (linear_frame != 0) {
+        if (linear_frame != no_linear_frame) {
             present_prim[0].rect = {0.0f, 0.0f,
                                     static_cast<float>(t.width),
                                     static_cast<float>(t.height)};
@@ -1384,11 +1386,11 @@ namespace libliui::gfx {
         VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
         vkBeginCommandBuffer(cmd, &bi);
         bool uploaded = !copies_.empty();
-        if (linear_frame != 0) {
+        if (linear_frame != no_linear_frame) {
             Texture &frame = textures_[linear_frame];
             record_pass(cmd, frame.image, frame.view, frame.format, t.width,
                         t.height, s.prims_addr, prims, clear,
-                        OutputColorSpace::srgb, true);
+                        OutputColorSpace::linear_working, true);
             image_barrier(
                 cmd, frame.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -1545,45 +1547,33 @@ namespace libliui::gfx {
         if (!width || !height) {
             return {};
         }
-        working_linear_ = false;
-        constexpr VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
-        VkDevice dev = ctx_.device;
-        Target::Slot slot;
-        init_slot(slot, 0);
-        std::experimental::scope_exit release_frame([&] {
-            release_slot(slot);
-        });
-        if (write_prims(slot, prims) != VK_SUCCESS) {
+        const auto linear = render_offscreen_color(
+            width, height, prims, OutputColorSpace::linear_working, true,
+            clear);
+        if (linear.size() != static_cast<std::size_t>(width) * height * 4) {
             return {};
         }
-        const auto target = create_image(width, height, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-        std::experimental::scope_exit release_target([&] {
-            release_image(target);
-        });
-        auto cmd = slot.cmd;
-        VkCommandBufferBeginInfo bi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-        check(vkBeginCommandBuffer(cmd, &bi));
-        record_pass(cmd, target.image, target.view, format, width, height,
-                    slot.prims_addr, prims, clear);
-        auto [readback, memory] = copy_to_host(cmd, target.image, width, height);
-        std::experimental::scope_exit release_readback([&] {
-            vkDestroyBuffer(dev, readback, nullptr);
-            vkFreeMemory(dev, memory, nullptr);
-        });
-        check(vkEndCommandBuffer(cmd));
-        VkCommandBufferSubmitInfo cbi{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = cmd};
-        VkSubmitInfo2 si{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1, .pCommandBufferInfos = &cbi};
-        check(vkQueueSubmit2(ctx_.queue, 1, &si, slot.fence));
-        check(vkWaitForFences(dev, 1, &slot.fence, VK_TRUE, UINT64_MAX));
-        release_staging_chunks();
-        poll_completed();
-        void *map;
-        if (vkMapMemory(dev, memory, 0, VK_WHOLE_SIZE, 0, &map) != VK_SUCCESS) {
-            return {};
+        Readback readback;
+        readback.w = width;
+        readback.h = height;
+        readback.cpu.resize(linear.size());
+        for (std::size_t index = 0; index < linear.size(); index += 4) {
+            const float alpha =
+                std::clamp(libliui::gfx::finite_or_zero(linear[index + 3]),
+                           0.0f, 1.0f);
+            std::array<float, 3> straight{};
+            if (alpha > 0.0f) {
+                straight = {linear[index] / alpha, linear[index + 1] / alpha,
+                            linear[index + 2] / alpha};
+            }
+            const auto srgb = libliui::gfx::encode_linear_working_color(
+                straight, OutputColorSpace::srgb);
+            readback.cpu[index] = to_unorm8(srgb[0] * alpha);
+            readback.cpu[index + 1] = to_unorm8(srgb[1] * alpha);
+            readback.cpu[index + 2] = to_unorm8(srgb[2] * alpha);
+            readback.cpu[index + 3] = to_unorm8(alpha);
         }
-        flush_deferred_textures();
-        release_readback.release();
-        return {width, height, {static_cast<uint8_t *>(map), {dev, readback, memory}}};
+        return readback;
     }
 
     std::vector<float> Renderer::render_offscreen_color(

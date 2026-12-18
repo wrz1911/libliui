@@ -110,7 +110,9 @@ int main(int argc, char **argv) {
                                      width +
                                  width / 2) *
                                 4;
-                            const int expected = custom ? 64 : 92;
+                            // Default/custom SDR now share linear working and
+                            // encode sRGB at the final present pass.
+                            const int expected = 92;
                             for (std::size_t channel = 0;
                                  channel < 3; ++channel) {
                                 ok = ok &&
