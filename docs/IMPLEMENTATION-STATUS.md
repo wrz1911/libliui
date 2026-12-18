@@ -401,7 +401,8 @@
   shell 工具；Agent 可用 `tool_create`/`tool_update` 持久化并迭代
   manifest + bash 脚本工具，动态进入工具列表；可选
   `--agency` World 投影（愿望/状态/审批/会话/对话与系统消息节点、Tab 节点、
-  `focus`/`set_text`/`set_text_selection` action、`input.inject` 原生输入、
+  滚动节点、`focus`/`set_text`/`set_text_selection`/`scroll` action、
+  `input.inject` 原生输入、
   `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency` 与

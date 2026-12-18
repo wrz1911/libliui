@@ -92,9 +92,13 @@ class ModelServer:
                         ],
                     }
                 else:
+                    content = "愿望已经执行。\n" + "\n".join(
+                        f"完成记录 {index}"
+                        for index in range(1, 81)
+                    )
                     message = {
                         "role": "assistant",
-                        "content": "愿望已经执行。",
+                        "content": content,
                     }
                 body = json.dumps(
                     {"choices": [{"message": message}]}
@@ -373,7 +377,6 @@ def main() -> int:
                 time.monotonic() + 8,
                 "semantic tab selection",
             )
-
             manifest = agent.call("describe")["result"]
             command_names = {
                 command.get("name")
@@ -433,12 +436,99 @@ def main() -> int:
                 agent.snapshot,
                 lambda value: any(
                     str(node.get("id", "")).startswith("jing.message.")
-                    and node.get("value") == "愿望已经执行。"
+                    and str(node.get("value", "")).startswith(
+                        "愿望已经执行。"
+                    )
                     for node in value
                 ),
                 time.monotonic() + 8,
                 "assistant completion",
             )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.chat"
+                    and node.get("numeric", {}).get("max", 0) > 0
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "scrollable chat node",
+            )
+            chat = next(
+                node for node in nodes
+                if node.get("id") == "jing.chat"
+            )
+            chat_bounds = chat["bounds"]
+            chat_x = chat_bounds[0] + chat_bounds[2] * 0.5
+            chat_y = chat_bounds[1] + chat_bounds[3] * 0.5
+            scroll_before = chat["numeric"]["value"]
+            agent.call(
+                "input.inject",
+                {
+                    "event": {
+                        "type": "pointer",
+                        "phase": "scroll",
+                        "x": chat_x,
+                        "y": chat_y,
+                        "scroll_y": -48.0,
+                        "wheel": True,
+                    }
+                },
+            )
+            nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.chat"
+                    and node.get("numeric", {}).get("value", 0)
+                    < scroll_before
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "wheel scroll injection",
+            )
+            scroll_after_wheel = next(
+                node["numeric"]["value"]
+                for node in nodes
+                if node.get("id") == "jing.chat"
+            )
+            agent.call(
+                "act",
+                {
+                    "node": "jing.chat",
+                    "action": "scroll",
+                    "args": {"type": 4},
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.chat"
+                    and node.get("numeric", {}).get("value", 0)
+                    < scroll_after_wheel
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "page-up scroll action",
+            )
+            agent.call(
+                "act",
+                {
+                    "node": "jing.chat",
+                    "action": "scroll",
+                    "args": {"type": 5},
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.chat"
+                    and node.get("numeric", {}).get("value", 0) > 0
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "page-down scroll action",
+            )
+
             if not output_path.exists():
                 print("approved shell command did not run", file=sys.stderr)
                 return 1

@@ -4454,7 +4454,6 @@ public:
         window_height = size->height;
         theme_ = &theme;
         libliui::ui::Canvas canvas(base, theme);
-        sync_world();
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
                           ThemeColor::bg);
         const Rect sidebar = sidebar_rect();
@@ -4905,6 +4904,7 @@ public:
         if (account_panel_open_) {
             draw_account_panel(canvas);
         }
+        sync_world();
     }
 
 
@@ -5284,6 +5284,60 @@ private:
             app->sync_world();
             return LIBLIUI_RESULT_OK;
         }
+        if ((std::strcmp(node, "jing.chat") == 0 ||
+             std::strcmp(node, "jing.log") == 0) &&
+            std::strcmp(action, "scroll") == 0) {
+            try {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() || !args.contains("type") ||
+                    !args["type"].is_number_integer()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const int type = args["type"].get<int>();
+                if (type != 0 && type != 1 && type != 4 && type != 5) {
+                    return LIBLIUI_RESULT_UNSUPPORTED;
+                }
+                float *target = nullptr;
+                float maximum = 0.0f;
+                float viewport = 0.0f;
+                if (std::strcmp(node, "jing.log") == 0) {
+                    target = &app->system_scroll_target_;
+                    maximum = app->system_max_scroll();
+                    viewport = system_rect().height;
+                } else if (app->center_tab_ ==
+                           CenterTab::trajectory) {
+                    target = &app->trajectory_scroll_target_;
+                    maximum = app->trajectory_max_scroll();
+                    viewport =
+                        app->conversation_viewport_rect().height;
+                } else {
+                    target = &app->conversation_scroll_target_;
+                    maximum = app->conversation_max_scroll();
+                    viewport =
+                        app->conversation_viewport_rect().height;
+                }
+                float delta = 48.0f;
+                if (type == 4 || type == 5) {
+                    delta = std::max(48.0f, viewport * 0.85f);
+                }
+                if (type == 0 || type == 4) {
+                    delta = -delta;
+                }
+                const float previous = *target;
+                *target = std::clamp(previous + delta, 0.0f, maximum);
+                if (*target != previous) {
+                    app->start_scroll_animation();
+                }
+                app->request_frame();
+                app->sync_world();
+                return LIBLIUI_RESULT_OK;
+            } catch (...) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+        }
         if (std::strcmp(node, "jing.approval") == 0 &&
             (std::strcmp(action, "allow") == 0 ||
              std::strcmp(action, "deny") == 0)) {
@@ -5536,6 +5590,60 @@ private:
             tab_node.action_count = 1;
             set_node(tab_node);
         }
+
+        static const char *scroll_actions[] = {"scroll"};
+        const bool trajectory =
+            center_tab_ == CenterTab::trajectory;
+        libliui_agency_node_desc chat_scroll_node{};
+        chat_scroll_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(chat_scroll_node));
+        chat_scroll_node.id = "jing.chat";
+        chat_scroll_node.parent = "jing.window";
+        chat_scroll_node.role = "scroll_pane";
+        chat_scroll_node.name = "会话";
+        chat_scroll_node.description =
+            trajectory ? "当前轨迹视口" : "当前聊天视口";
+        const Rect chat_viewport = conversation_viewport_rect();
+        chat_scroll_node.bounds[0] = chat_viewport.x;
+        chat_scroll_node.bounds[1] = chat_viewport.y;
+        chat_scroll_node.bounds[2] = chat_viewport.width;
+        chat_scroll_node.bounds[3] = chat_viewport.height;
+        chat_scroll_node.flags =
+            LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
+        chat_scroll_node.numeric_value =
+            trajectory ? trajectory_scroll_target_
+                       : conversation_scroll_target_;
+        chat_scroll_node.numeric_min = 0.0;
+        chat_scroll_node.numeric_max =
+            trajectory ? trajectory_max_scroll()
+                       : conversation_max_scroll();
+        chat_scroll_node.numeric_increment = 48.0;
+        chat_scroll_node.actions = scroll_actions;
+        chat_scroll_node.action_count = 1;
+        set_node(chat_scroll_node);
+
+        libliui_agency_node_desc log_scroll_node{};
+        log_scroll_node.struct_size =
+            static_cast<std::uint32_t>(sizeof(log_scroll_node));
+        log_scroll_node.id = "jing.log";
+        log_scroll_node.parent = "jing.window";
+        log_scroll_node.role = "scroll_pane";
+        log_scroll_node.name = "控制流";
+        log_scroll_node.description = "右侧系统控制流视口";
+        const Rect log_viewport = system_rect();
+        log_scroll_node.bounds[0] = log_viewport.x;
+        log_scroll_node.bounds[1] = log_viewport.y;
+        log_scroll_node.bounds[2] = log_viewport.width;
+        log_scroll_node.bounds[3] = log_viewport.height;
+        log_scroll_node.flags =
+            LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
+        log_scroll_node.numeric_value = system_scroll_target_;
+        log_scroll_node.numeric_min = 0.0;
+        log_scroll_node.numeric_max = system_max_scroll();
+        log_scroll_node.numeric_increment = 48.0;
+        log_scroll_node.actions = scroll_actions;
+        log_scroll_node.action_count = 1;
+        set_node(log_scroll_node);
 
         libliui_agency_node_desc status_node{};
         status_node.struct_size =

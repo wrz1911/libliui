@@ -273,7 +273,9 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 `jing.tab.trajectory` 也暴露 `invoke` action。World 的 `input.inject` 已接入
 景窗口：指针（含按压/释放/滚轮和中键）、键盘、文本与 IME 事件经
 `libliui::core::Window::inject_*` 走与真实输入相同的窗口回调；`--atspi`
-可为同一 World 注册 AT-SPI 投影。
+可为同一 World 注册 AT-SPI 投影。`jing.chat` 与 `jing.log` 是 `scroll_pane`
+节点，暴露 `scroll` action（`type` 0 上、1 下、4 翻页上、5 翻页下），
+`numeric` 给出当前滚动偏移与最大范围；滚轮注入与语义滚动都会更新它。
 
 通过 `libliui-unixd` 执行系统能力：
 

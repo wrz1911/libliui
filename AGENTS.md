@@ -117,6 +117,10 @@
     支持 pointer（含滚轮/中键）、key、text、ime；`jing.wish` 暴露
     `focus`/`set_text`/`set_text_selection`，`jing.tab.chat` 与
     `jing.tab.trajectory` 暴露 `invoke`，测试见 `jing.agency`。
+  - 景的 `jing.chat` / `jing.log` 是 `scroll_pane`，暴露标准 `scroll` action
+    （type 0/1 行滚动、4/5 翻页）和 numeric 偏移/范围；`sync_world()` 在 `draw`
+    末尾执行，使滚动最大值与消息高度同一帧可见；`jing.agency` 同时验证
+    `input.inject` 滚轮与语义 scroll。
   - 景的模型请求走 Chat Completions SSE：`libliui_net_http_stream` 提供分块回调，
     Agent 累积 reasoning/content/tool_calls 并发 `model_started`/`*_delta` 事件，
     聊天区用实时过程面板显示思考、文件操作和命令状态；最终回答前还会把本轮

@@ -472,6 +472,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | B-411 | 公共 `libliui::core::Window` 增加 `inject_pointer/key/text_input` C++ 封装；景接入 World `input.inject`，并暴露 `jing.wish` 的 focus/set_text_selection 与 `jing.tab.*` 的 invoke 动作 | 让外部 Agent 经同一输入/World 路径调试和驱动原生窗口；减少 C ABI 直调，不改公开 C ABI，B-409、B-407 |
 
+| B-412 | 景新增 `jing.chat` / `jing.log` 的 `scroll_pane` 节点：标准 `scroll` action（0/1 行、4/5 翻页）与 numeric 偏移/范围；`input.inject` 滚轮走同一滚动目标；World 同步移到 `draw` 末尾 | 让 Agent 可观察并驱动滚动，避免缓存最大范围比消息内容晚一帧；`jing.agency` 用滚轮注入和语义滚动验收，B-411 |
+
 ## 3. 继承自 Lyren
 
 | ID | 决定 | 依据 |
