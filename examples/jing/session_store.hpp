@@ -210,7 +210,8 @@ public:
                      std::uint64_t max_event_seq = 0) const;
     [[nodiscard]] std::vector<Operation>
     operations_in_current_turn(std::string_view session_id,
-                               std::uint64_t turn_anchor_seq) const;
+                               std::uint64_t turn_anchor_seq,
+                               std::uint64_t turn_start_seq = 0) const;
     [[nodiscard]] std::vector<Operation>
     search_operations(std::string_view query,
                       std::string_view workspace,

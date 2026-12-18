@@ -237,6 +237,8 @@
     再短锁组装；新增 `operation_journal_json` 与预计算 journal 入口。
     自动备份 `turn_backup` 改为挂本轮（最后一条 user 事件后）全部
     operation，无 user 事件时退回最后一个；`operations_in_current_turn`。
+    UI 回合在 send_wish 记录用户消息 event seq，作为 turn_start_seq 随
+    backup outcome 传递；operations_in_current_turn 支持显式起点。
     shell guard 识别受保护根的相对路径、`~`/`$HOME` 变体和 helper
     basename；仍只是 best-effort，不是沙箱。
     新写入的 tool 类事件文本复用 operations 脱敏；Agent 历史、用户/助手

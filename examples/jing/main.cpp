@@ -203,6 +203,7 @@ struct GitBackupOutcome {
     std::string message;
     std::string session_id;
     std::uint64_t turn_anchor_seq = 0;
+    std::uint64_t turn_start_seq = 0;
     std::string origin = "manual";
 };
 
@@ -219,6 +220,7 @@ struct SnapshotOutcome {
     std::string source;
     std::string message;
     std::uint64_t turn_anchor_seq = 0;
+    std::uint64_t turn_start_seq = 0;
     std::string origin = "manual";
     std::vector<std::string> pruned;
 };
@@ -251,6 +253,7 @@ struct StateBackupOutcome {
     std::string path;
     std::string message;
     std::uint64_t turn_anchor_seq = 0;
+    std::uint64_t turn_start_seq = 0;
 };
 
 struct ScrollBarMetrics {
@@ -1986,6 +1989,7 @@ public:
         if (!agent || !session_store) {
             return;
         }
+        turn_start_seq_ = 0;
         const std::string model = session_store->model_setting().empty()
                                       ? default_model
                                       : session_store->model_setting();
@@ -3517,6 +3521,7 @@ public:
         const std::uint64_t entry_id = append_entry(
             Entry::Channel::conversation, Entry::Kind::user, "你",
             wish);
+        turn_start_seq_ = entry_id;
         if (entry_id != 0 && agent && session_store) {
             (void)session_store->save_user_checkpoint(
                 entry_id, agent->history());
@@ -3849,11 +3854,13 @@ public:
         const std::string source = session_store->root().string();
         const std::uint64_t turn_anchor_seq =
             session_store->newest_entry_id();
+        const std::uint64_t turn_start_seq = turn_start_seq_;
         state_backup_thread_ = std::jthread(
             [this, source, destination,
-             turn_anchor_seq](std::stop_token) {
+             turn_anchor_seq, turn_start_seq](std::stop_token) {
                 StateBackupOutcome outcome;
                 outcome.turn_anchor_seq = turn_anchor_seq;
+                outcome.turn_start_seq = turn_start_seq;
                 try {
                     const auto result =
                         jing::create_state_backup(source,
@@ -3901,7 +3908,8 @@ public:
                 outcome.turn_anchor_seq, "manual");
             if (backup_id) {
                 link_turn_backup(*backup_id, session_id,
-                                 outcome.turn_anchor_seq);
+                                 outcome.turn_anchor_seq,
+                                 outcome.turn_start_seq);
             }
         }
         state_backup_note_ =
@@ -4041,9 +4049,10 @@ public:
                     .count());
         const std::uint64_t turn_anchor_seq =
             session_store->newest_entry_id();
+        const std::uint64_t turn_start_seq = turn_start_seq_;
         git_backup_thread_ = std::jthread(
             [this, source, target, message,
-             session_id, turn_anchor_seq,
+             session_id, turn_anchor_seq, turn_start_seq,
              automatic](std::stop_token) {
                 GitBackupOutcome outcome;
                 outcome.source = source;
@@ -4051,6 +4060,7 @@ public:
                 outcome.message = message;
                 outcome.session_id = session_id;
                 outcome.turn_anchor_seq = turn_anchor_seq;
+                outcome.turn_start_seq = turn_start_seq;
                 outcome.origin =
                     automatic ? "auto" : "manual";
                 try {
@@ -4102,7 +4112,8 @@ public:
             }
             if (backup_id) {
                 link_turn_backup(*backup_id, outcome.session_id,
-                                 outcome.turn_anchor_seq);
+                                 outcome.turn_anchor_seq,
+                                 outcome.turn_start_seq);
             }
         }
         backup_note_ =
@@ -4149,14 +4160,15 @@ public:
 
     void link_turn_backup(std::uint64_t backup_id,
                           std::string_view session_id,
-                          std::uint64_t turn_anchor_seq) {
+                          std::uint64_t turn_anchor_seq,
+                          std::uint64_t turn_start_seq = 0) {
         if (!session_store || backup_id == 0 ||
             session_id.empty()) {
             return;
         }
         const auto operations =
             session_store->operations_in_current_turn(
-                session_id, turn_anchor_seq);
+                session_id, turn_anchor_seq, turn_start_seq);
         if (!operations.empty()) {
             for (const auto &operation : operations) {
                 (void)session_store->link_backup(
@@ -4438,15 +4450,17 @@ public:
         request_frame();
         const std::uint64_t turn_anchor_seq =
             session_store->newest_entry_id();
+        const std::uint64_t turn_start_seq = turn_start_seq_;
         snapshot_thread_ = std::jthread(
             [this, operation, arguments, source,
-             snapshot_name, turn_anchor_seq,
+             snapshot_name, turn_anchor_seq, turn_start_seq,
              automatic, prune_names](std::stop_token) {
                 SnapshotOutcome outcome;
                 outcome.operation = operation;
                 outcome.source = source;
                 outcome.snapshot = snapshot_name;
                 outcome.turn_anchor_seq = turn_anchor_seq;
+                outcome.turn_start_seq = turn_start_seq;
                 outcome.origin =
                     automatic ? "auto" : "manual";
                 try {
@@ -4572,7 +4586,8 @@ public:
                         outcome.turn_anchor_seq, outcome.origin);
                     if (backup_id) {
                         link_turn_backup(*backup_id, session_id,
-                                         outcome.turn_anchor_seq);
+                                         outcome.turn_anchor_seq,
+                                         outcome.turn_start_seq);
                     }
                 }
                 if (session_store) {
@@ -9771,6 +9786,7 @@ private:
     float scroll_drag_grab_ = 0.0f;
     bool busy_ = false;
     bool turn_cancelled_ = false;
+    std::uint64_t turn_start_seq_ = 0;
     float conversation_scroll_ = 0.0f;
     float system_scroll_ = 0.0f;
     float sidebar_scroll_ = 0.0f;

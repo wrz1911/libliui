@@ -143,6 +143,11 @@ int main() {
                       first_turn[0].call_id == "call-turn-1" &&
                       first_turn[1].call_id == "call-turn-2",
                   "turn helper returns all operations in a turn");
+            const auto explicit_turn =
+                store.operations_in_current_turn(
+                    store.current_id(), first_anchor, 1);
+            check(explicit_turn.size() == 2,
+                  "turn helper accepts an explicit start seq");
 
             check(store.append(jing::Entry::Channel::conversation,
                                jing::Entry::Kind::user, "你",

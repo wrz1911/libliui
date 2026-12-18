@@ -1712,14 +1712,15 @@ SessionStore::latest_operation(std::string_view session_id,
 std::vector<Operation>
 SessionStore::operations_in_current_turn(
     std::string_view session_id,
-    std::uint64_t turn_anchor_seq) const {
+    std::uint64_t turn_anchor_seq,
+    std::uint64_t turn_start_seq) const {
     std::vector<Operation> results;
     if (db_ == nullptr || session_id.empty() ||
         turn_anchor_seq == 0) {
         return results;
     }
-    std::uint64_t last_user_seq = 0;
-    {
+    std::uint64_t lower_bound = turn_start_seq;
+    if (lower_bound == 0) {
         Statement user(
             db_,
             "SELECT COALESCE(MAX(seq), 0) FROM events "
@@ -1733,10 +1734,10 @@ SessionStore::operations_in_current_turn(
         if (!user.step_row()) {
             return results;
         }
-        last_user_seq = static_cast<std::uint64_t>(
+        lower_bound = static_cast<std::uint64_t>(
             sqlite3_column_int64(user.get(), 0));
     }
-    if (last_user_seq == 0) {
+    if (lower_bound == 0 || lower_bound > turn_anchor_seq) {
         return results;
     }
     Statement statement(
@@ -1751,7 +1752,7 @@ SessionStore::operations_in_current_turn(
     }
     statement.bind_text(1, session_id);
     statement.bind_int64(
-        2, static_cast<std::int64_t>(last_user_seq));
+        2, static_cast<std::int64_t>(lower_bound));
     statement.bind_int64(
         3, static_cast<std::int64_t>(turn_anchor_seq));
     while (statement.step_row()) {

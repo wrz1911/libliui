@@ -22,6 +22,12 @@ struct JournalQuery {
     std::int32_t priority = -1;
     std::string query;
     std::size_t limit = 50;
+    /*
+     * Soft wall-clock limit for scanning entries. Zero disables the
+     * limit; the default keeps operation_context bounded during journal
+     * scans. The journal API calls themselves are not interruptible.
+     */
+    std::int64_t timeout_ms = 2000;
 };
 
 struct JournalEntry {
@@ -41,6 +47,7 @@ struct JournalEntry {
 struct JournalResult {
     std::vector<JournalEntry> entries;
     bool truncated = false;
+    bool timed_out = false;
     std::string current_boot_id;
 };
 

@@ -437,7 +437,19 @@ query_journal(const JournalQuery &query) {
 
     JournalResult result;
     result.current_boot_id = current;
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(
+            query.timeout_ms > 0 ? query.timeout_ms : 0);
+    std::size_t scanned = 0;
     while (true) {
+        if (query.timeout_ms > 0 &&
+            (scanned++ & 63u) == 0 &&
+            std::chrono::steady_clock::now() >= deadline) {
+            result.truncated = true;
+            result.timed_out = true;
+            break;
+        }
         const int step = ::sd_journal_previous(journal.get());
         if (step < 0) {
             return std::unexpected(
@@ -511,6 +523,7 @@ std::string journal_result_json(const JournalResult &result) {
     nlohmann::json value = {
         {"current_boot_id", result.current_boot_id},
         {"truncated", result.truncated},
+        {"timed_out", result.timed_out},
         {"count", result.entries.size()},
     };
     nlohmann::json entries = nlohmann::json::array();

@@ -717,8 +717,10 @@ Unix 秒/毫秒、ISO 本地时间、`now`、`@0`，按 boot/current、unit、PI
 comm、priority 过滤并按消息子串过滤；省略 since/until 时默认只查最近
 24 小时，显式 `since=@0` 才扫描全部历史。结果按时间正序返回，包含格式化
 时间、`realtime_usec`、`boot_id`、`pid`、comm、systemd unit、priority 和
-截断后的 message。日志正文是外部不可信数据；可用 operation_search 的
-时间/boot/pid 关联定位对应系统日志。
+截断后的 message。扫描有 2 秒软上限（`timeout_ms`，0 为关闭），超时会
+返回已扫描条目并置 `timed_out=true`；底层 journal 调用本身不可中断。
+日志正文是外部不可信数据；可用 operation_search 的时间/boot/pid 关联
+定位对应系统日志。
 
 AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
 
@@ -776,9 +778,11 @@ backup:<backup_id>
 `ref_value`（实际提交/快照名）。
 `operation_context` 会返回操作本身、邻近事件、通过 `backup_links` 显式
 关联的 created/restored/pre_restore/checkpoint/turn_backup 备份，以及按
-boot_id/时间窗查询的 journal；自动 Git/btrfs/状态备份会挂到本轮
-（锚点前最后一条用户消息之后）的全部 operation；没有用户事件的旧数据
-退回锚点前最后一个 operation。journal 内容仍是外部不可信数据。
+boot_id/时间窗查询的 journal；UI 在回合开始时记录用户消息的 event seq，
+自动 Git/btrfs/状态备份把 `turn_start_seq` 随 outcome 传下并挂到
+`(turn_start_seq, turn_anchor_seq]` 内的全部 operation；旧会话、无显式
+起点时退回最后一条 user 事件，再退回锚点前最后一个 operation。journal
+内容仍是外部不可信数据。
 
 ## 11. 原生文件句柄
 

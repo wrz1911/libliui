@@ -92,6 +92,8 @@ int main() {
                   "journal JSON includes message");
             check(json.find("\"boot_id\"") != std::string::npos,
                   "journal JSON includes boot id");
+            check(json.find("\"timed_out\"") != std::string::npos,
+                  "journal JSON includes timeout state");
         }
     }
     return failures == 0 ? 0 : 1;

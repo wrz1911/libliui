@@ -108,11 +108,14 @@
      `operation_journal_json`，再短锁组装上下文；不再在持有 store mutex
      时跑 journal 查询。
    - `jing.memory` 验证预计算 journal 的上下文入口。
+   - journal 查询增加 2 秒软上限；超时返回部分结果并带 `timed_out`。
 
 7. **自动备份只关联 turn 的最后一个 operation**
    - 现在按“锚点前最后一条 user 事件”截取本轮，并链接本轮全部
      operation；没有 user 事件时仍退回最后一个 operation。
-   - `jing.sessions` 覆盖同一轮两个 operation 与跨轮隔离。
+   - UI 已在回合开始时记录用户消息 event seq，并通过
+     turn_start_seq/outcome 传入；旧会话仍走上述兼容回退。
+   - `jing.sessions` 覆盖显式起点、同一轮两个 operation 与跨轮隔离。
 
 8. **shell guard 只匹配绝对路径/helper 全路径**
    - 现在保护命令令牌还会包含工作区相对路径、家目录相对路径的
