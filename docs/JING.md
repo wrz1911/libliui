@@ -2,8 +2,10 @@
 
 > 状态：首版垂直切片、Light 三栏界面、会话恢复、实时 shell 流与 World/Agency
 > 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
-> 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续开发、
+> 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续维护、
 > 可验证的真实应用段，是离火照出的第一块真实投影，不是 demo 或第二条产品线。
+> libliui 当前处于稳定维护阶段（B-448）：不再新增功能，景只做缺陷、性能、
+> 稳定性、测试、文档与兼容维护。
 
 > 当前实现状态见 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)；
 > 历史调研与同类对照见 [`JING-RESEARCH.md`](JING-RESEARCH.md)。

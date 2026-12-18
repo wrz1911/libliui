@@ -3,7 +3,8 @@
 这里是当前设计、契约与实现的地图。libliui 由公共机制层
 `libliui_core` / `libliui_ui`、可选 World 内核 `libliui_agency`、World
 投影模块与 `libliui_agency_host` 组合根组成；Agent、AT-SPI、Canvas 与 UI 共享
-同一个 World。景（jing）是 libliui 当前持续开发、可验证的真实应用段，也是
+同一个 World。项目当前处于稳定维护阶段（B-448），不再新增功能。景（jing）是
+libliui 当前持续维护、可验证的真实应用段，也是
 离火烧出的第一块真实投影；它不是框架核心的一部分。
 
 文档状态：`canonical` 是当前口径，`contract` 是技术契约，`research` 是

@@ -5,6 +5,7 @@
 
 **硬基线：** Arch Linux rolling · Wayland · systemd · Vulkan · C++26/libstdc++ · x86-64-v3<br>
 **平台边界：** Linux 是当前唯一支持目标；Windows 仅保留评估，macOS 无限期延后。见「平台：硬基线，不是兼容性产品」。
+**阶段：** 稳定维护（B-448，2026-12）——不新增功能；只做缺陷修复、性能/稳定性、测试、文档与兼容维护。
 
 > **使用前须知：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、
 > 命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分
@@ -67,7 +68,7 @@ Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事
 
 景（jing）是 libliui 目前最真实的一扇窗，也是这个项目“落在地上的窗口”。在奇门里，景门属离宫；在 libliui 里，“景”让这个意象第一次有了一个持续运行、持续被使用的窗口。
 
-它不是为展示 API 而存在的空壳，也不是一个随时可以被删掉的示例。景是一个持续开发、持续使用、持续被验证的真实应用段：用户在愿望输入框里说出愿望，模型理解它，Agent 通过真实的文件、进程、shell、会话和网络工具去执行；输入、IME、滚动、焦点、权限、审批、会话恢复、流式过程、工具结果，全部在原生 Linux 桌面上发生。
+它不是为展示 API 而存在的空壳，也不是一个随时可以被删掉的示例。景是一个持续维护、持续使用、持续被验证的真实应用段：用户在愿望输入框里说出愿望，模型理解它，Agent 通过真实的文件、进程、shell、会话和网络工具去执行；输入、IME、滚动、焦点、权限、审批、会话恢复、流式过程、工具结果，全部在原生 Linux 桌面上发生。
 
 它把 libliui 的法第一次连成真实回路：
 
@@ -78,7 +79,7 @@ Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事
 
 景不是 libliui 之外的第二个产品线，也不是把框架能力反向塞进 core 的理由。景的需求先回到公共法则，经过抽象与验证，再以通用能力回到框架；景专属的界面、业务和视觉留在景的应用层。
 
-在相当长一段时间里，景会作为 libliui 持续开发、可验证的真实应用段，随框架一起成长，也会把下一步的基础缺口暴露出来——它是火，也是试火的柴。景不是最终产品边界，也不替 libliui 决定目标。
+在稳定维护阶段，景继续作为 libliui 可验证的真实应用段被使用和维护；它不再以新增功能为进度，也不把自身业务扩张当作框架目标。景不是最终产品边界，也不替 libliui 决定目标。
 
 **景是离火烧出的真实投影；坎水是投影下面看不见的地基。**
 
@@ -215,7 +216,7 @@ macOS 不进入当前范围，无限期延后，也不设时间表。
 
 ## 当前状态
 
-libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
+libliui 当前处于稳定维护阶段（B-448）；不再新增功能，只做缺陷修复、性能/稳定性、安全、测试、文档与兼容维护。架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
 
 - 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
 - `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已使用。
@@ -223,9 +224,9 @@ libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 
 - `libliui-unixd` 是可选本地 UDS 能力服务，使用 `SO_PEERCRED` 认证，支持环境、shell 与流式输出；景可用 `--unix-socket` 切换到服务端能力，远程通过 SSH/PAM 转发同一个 socket。它不承担 Agent/UI 语义。
 - UI 与 Canvas 通过 `libliui_ui_agency`、`libliui_canvas_agency` 投影到 World；AT-SPI 通过 `libliui_agency_atspi` 连接同一个 World。
 - Agent、AT-SPI、Canvas 与 UI 共享节点身份、语义、动作、时间与授权；Notepad、奇门、UI preview 和 Canvas acceptance 是公开机制与投影的参考应用。
-- 公共接口遵循 ABI-POLICY；开发期允许调整边界，但每次变更同时更新 ABI 快照、契约和文档。
+- 公共接口遵循 ABI-POLICY；维护阶段保持现有 ABI/API 稳定，确需破坏性变更须用户明确确认，并同时更新 ABI 快照、契约和文档。
 
-景已经是可以真实运行、持续开发的应用段：它提供多行愿望输入、聊天/轨迹 Tab、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与轨迹定位、消息级分支树、Light 三栏界面、会话恢复、模型对话、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、SQLite 会话存储与 `web_search`；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
+景已经是可以真实运行的应用段：它提供多行愿望输入、聊天/轨迹 Tab、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与轨迹定位、消息级分支树、Light 三栏界面、会话恢复、模型对话、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、SQLite 会话存储与 `web_search`；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 
 现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**；景的调研证据见 **[景调研](docs/JING-RESEARCH.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 

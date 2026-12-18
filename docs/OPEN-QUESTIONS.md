@@ -4,7 +4,7 @@
 见 [`DECISIONS.md`](DECISIONS.md)，当前模块和契约见
 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 
-## 1. 当前开发期仍需决定
+## 1. 当前仍需决定
 
 - Agency Host / 应用组合层：如何统一 World、投影模块、server/AT-SPI、时间
   推进、handler 路由和 UI 线程生命周期；

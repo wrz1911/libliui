@@ -134,6 +134,7 @@ constexpr std::uint32_t key_mod_ctrl = 2u;
 constexpr std::uint32_t key_mod_alt = 4u;
 constexpr std::uint32_t key_mod_super = 8u;
 constexpr float scrollbar_thickness = 12.0f;
+constexpr std::chrono::milliseconds layout_background_budget{2};
 
 struct InputPrefixPosition {
     std::size_t offset = 0;
@@ -1544,10 +1545,13 @@ struct EntryViewCache {
     float width = 0.0f;
     bool include_all_channels = false;
     bool show_channel = false;
+    Entry::Channel entry_channel = Entry::Channel::conversation;
     std::size_t processed = 0;
     std::vector<std::size_t> indices;
     std::vector<float> heights;
     std::vector<float> offsets;
+    std::vector<std::uint8_t> fresh;
+    std::size_t stale = 0;
     float total_height = 0.0f;
     float last_content_height = 0.0f;
 
@@ -1556,8 +1560,102 @@ struct EntryViewCache {
         indices.clear();
         heights.clear();
         offsets.clear();
+        fresh.clear();
+        stale = 0;
         total_height = 0.0f;
         last_content_height = 0.0f;
+    }
+
+    [[nodiscard]] float measure_entry(
+        const libliui::ui::Canvas &canvas,
+        const Entry &entry) const {
+        DocumentBuilder builder;
+        add_entry_blocks(
+            builder, entry,
+            include_all_channels ? entry.channel : entry_channel,
+            show_channel);
+        std::vector<libliui::ui::DocumentBlock> blocks;
+        const auto document = builder.make(blocks);
+        const auto layout =
+            libliui::ui::measure_document(canvas, document, width);
+        return layout ? std::max(1.0f, layout->height) : 1.0f;
+    }
+
+    void measure_slot(const libliui::ui::Canvas &canvas,
+                      const std::vector<Entry> &entries,
+                      std::size_t slot) {
+        if (slot >= indices.size() || fresh[slot] != 0) {
+            return;
+        }
+        const Entry &entry = entries[indices[slot]];
+        const float height = measure_entry(canvas, entry);
+        const float delta = height - heights[slot];
+        heights[slot] = height;
+        fresh[slot] = 1;
+        --stale;
+        if (delta != 0.0f) {
+            total_height += delta;
+            for (std::size_t next = slot + 1; next < offsets.size();
+                 ++next) {
+                offsets[next] += delta;
+            }
+        }
+    }
+
+    void ensure_visible(const libliui::ui::Canvas &canvas,
+                        const std::vector<Entry> &entries,
+                        float scroll, float viewport_height) {
+        if (indices.empty() || stale == 0) {
+            return;
+        }
+        const float target =
+            std::max(0.0f, scroll) + std::max(1.0f, viewport_height);
+        for (std::size_t slot = 0; slot < indices.size(); ++slot) {
+            if (fresh[slot] == 0) {
+                measure_slot(canvas, entries, slot);
+            }
+            if (offsets[slot] + heights[slot] >= target) {
+                break;
+            }
+        }
+    }
+
+    void ensure_all(const libliui::ui::Canvas &canvas,
+                    const std::vector<Entry> &entries) {
+        if (stale == 0) {
+            return;
+        }
+        for (std::size_t slot = 0; slot < indices.size(); ++slot) {
+            if (fresh[slot] == 0) {
+                measure_slot(canvas, entries, slot);
+            }
+        }
+    }
+
+    [[nodiscard]] bool has_pending() const {
+        return stale != 0;
+    }
+
+    bool advance_background(const libliui::ui::Canvas &canvas,
+                            const std::vector<Entry> &entries,
+                            std::chrono::milliseconds budget) {
+        if (stale == 0) {
+            return false;
+        }
+        // The caller has already made the visible prefix exact, so every
+        // remaining stale entry is below the viewport. Measuring them here
+        // cannot move content the user is looking at.
+        const auto start = std::chrono::steady_clock::now();
+        for (std::size_t slot = 0; slot < indices.size(); ++slot) {
+            if (fresh[slot] != 0) {
+                continue;
+            }
+            measure_slot(canvas, entries, slot);
+            if (std::chrono::steady_clock::now() - start >= budget) {
+                break;
+            }
+        }
+        return has_pending();
     }
 
     void update(const libliui::ui::Canvas &canvas,
@@ -1566,36 +1664,38 @@ struct EntryViewCache {
                 std::string_view new_session_id,
                 bool all_channels = false,
                 bool show_channel_prefix = false) {
-        if (session_id != new_session_id || width != new_width ||
+        if (session_id != new_session_id ||
             include_all_channels != all_channels ||
             show_channel != show_channel_prefix ||
+            entry_channel != channel ||
             entries.size() < processed) {
             session_id = std::string(new_session_id);
             width = new_width;
             include_all_channels = all_channels;
             show_channel = show_channel_prefix;
+            entry_channel = channel;
             clear();
+        } else if (width != new_width) {
+            // Keep the previous heights as estimates for this frame. Only the
+            // visible prefix is remeasured synchronously; the rest is filled
+            // in by background frames so resizing does not stall on the whole
+            // session.
+            width = new_width;
+            fresh.assign(fresh.size(), 0);
+            stale = fresh.size();
         }
         for (std::size_t index = processed; index < entries.size();
              ++index) {
             const Entry &entry = entries[index];
-            if (!include_all_channels && entry.channel != channel) {
+            if (!include_all_channels &&
+                entry.channel != entry_channel) {
                 continue;
             }
-            DocumentBuilder builder;
-            add_entry_blocks(
-                builder, entry,
-                include_all_channels ? entry.channel : channel,
-                show_channel);
-            std::vector<libliui::ui::DocumentBlock> blocks;
-            const auto document = builder.make(blocks);
-            const auto layout =
-                libliui::ui::measure_document(canvas, document, new_width);
-            const float height =
-                layout ? std::max(1.0f, layout->height) : 1.0f;
+            const float height = measure_entry(canvas, entry);
             indices.push_back(index);
             heights.push_back(height);
             offsets.push_back(total_height);
+            fresh.push_back(1);
             total_height += height;
         }
         processed = entries.size();
@@ -1900,6 +2000,13 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
         std::max(1.0f, viewport.width - scrollbar_thickness);
     cache.update(canvas, entries, channel, content_width, session_id,
                  include_all_channels, show_channel_prefix);
+    if (scroll_to_bottom) {
+        cache.ensure_all(canvas, entries);
+    } else {
+        cache.ensure_visible(canvas, entries, scroll, viewport.height);
+    }
+    (void)cache.advance_background(
+        canvas, entries, layout_background_budget);
     DocumentBuilder builder;
     builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
     std::vector<libliui::ui::DocumentBlock> empty_blocks;
@@ -8209,6 +8316,9 @@ public:
                               trajectory_scroll_to_bottom_,
                               current_session, &text_selection_,
                               &trajectory_scroll_target_, true, true);
+            if (trajectory_jump_seq_ != 0) {
+                trajectory_view_cache_.ensure_all(canvas, entries);
+            }
             resolve_trajectory_jump(entries);
         } else {
             draw_entries_view(canvas, entries, conversation_view_cache_,
@@ -8402,6 +8512,14 @@ public:
         }
         sync_text_input_state();
         sync_world();
+        const bool layout_pending =
+            center_tab_ == CenterTab::trajectory
+                ? trajectory_view_cache_.has_pending()
+                : conversation_view_cache_.has_pending() ||
+                      system_view_cache_.has_pending();
+        if (layout_pending) {
+            request_frame();
+        }
     }
 
 

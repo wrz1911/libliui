@@ -10,8 +10,10 @@
   `README.md`、`docs/PRINCIPLES.md`、`docs/ARCHITECTURE.md`、
   `docs/AGENCY-PROTOCOL.md`、`docs/CANVAS-CONTRACT.md`。
 - **当前叙事与阶段**：README 以“离为火，坎为水；景是离火烧出的真实投影”为
-  入口。景是随 libliui 共同成长、持续开发、可验证的真实应用段，不是 demo 或
+  入口。景是随 libliui 共同成长、持续维护、可验证的真实应用段，不是 demo 或
   第二产品线；项目长期优先添薪、打地基，不把更多视觉或更多应用当作进度本身。
+  项目自 2026-12 进入稳定维护阶段（B-448）：不新增功能，只做缺陷修复、性能/
+  稳定性、安全、测试、文档与兼容维护；现有模块边界与公共 ABI 保持稳定。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
@@ -32,8 +34,16 @@
   二分查找；短段整段快速测量；长单样式段落用一次整段 shaping 估算换行点，
   随后必须用旧 `build_line` 精确校验每条及下一候选，失败回退精确搜索。
   不要退回“每个候选都重新 build_line/shape 前缀”的实现，否则最大化和
-  选区会再次卡顿。景的最大化仍会触发全量条目重排；发布/日常使用优先考虑
-  Release 构建。
+  选区会再次卡顿。
+- 增量布局（B-447）：`EntryViewCache` 在宽度变化时保留旧高度并标记条目失效，
+  同步只重排可见前缀，其余由 `advance_background` 在后续帧按预算补齐；
+  `scroll_to_bottom` 和轨迹跳转需要显式全量。不要把全量重排放回 `update`
+  或每帧 `ensure_visible`。视口位置较深时，视口以上条目仍需同步测量，最大化
+  仍可能接近全量重排；后台完成前后台剩余条目的总高/滚动条是旧高度估算。
+  发布/日常使用优先考虑 Release 构建。
+- 阶段与边界（B-448）：项目已进入稳定维护阶段；不要新增功能、顺手重构或扩展
+  公共接口。只做缺陷、性能/稳定性、安全、测试、文档和工具链兼容维护；破坏性
+  公共 ABI/API 变更须用户明确确认。新增功能须用户明确要求。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
@@ -48,12 +58,16 @@
 - 许可证 MIT。Lyren（huxint，MIT）是架构参考和部分源码来源；已按固定提交导入
   的代码及其修改记录在 `src/core/detail/LYREN-EXTRACT.md`。之后再导入代码必须
   同时更新 `NOTICE.md`、`docs/PROVENANCE.md`，并保留版权/许可证。
-- 开发方式是**事件驱动、需求型**：保留可扩展基础，按真实 issue/PR 和景、奇门等
-  真实应用的缺口增量开发；进入 core/ui 的功能必须通用化。见 `docs/DEVELOPMENT.md`。
-- 项目处于开发期；允许为架构统一调整公共 C ABI、头文件路径和模块命名，但每次
-  变更都要同步更新 ABI 快照、契约、示例、测试和文档。
+- 维护方式是**事件驱动**：优先真实缺陷、性能退化和兼容性问题；修复进入
+  core/ui 时必须保持通用，不为景夹带专属逻辑，也不借维护顺手新增功能。
+  见 `docs/DEVELOPMENT.md`。
+- 稳定维护阶段保持现有公共 C ABI、头文件路径和模块命名稳定；确需破坏性调整时
+  必须先取得用户明确确认，并同步更新 ABI 快照、契约、示例、测试和文档。
 
 ## 当前演进方向
+
+> 维护阶段不再推进新增功能；以下记录当前结构、可靠性和已知边界，不代表近期
+> 功能承诺（B-448）。
 
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World

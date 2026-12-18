@@ -157,7 +157,8 @@ bounds、角色和状态描述。
 - Arch Linux rolling、Clang、C++26、libstdc++、x86-64-v3；
 - 公共边界使用 C ABI，C++26 封装是主要调用方式；详细规则见
   [ABI-POLICY.md](ABI-POLICY.md) 和 [API-STYLE.md](API-STYLE.md)；
-- 当前开发期允许在更新 ABI 快照、契约和迁移说明后调整公共边界；
+- 当前处于稳定维护阶段（B-448），保持现有公共边界稳定；确需调整时必须先取得
+  用户明确确认，并同步更新 ABI 快照、契约和迁移说明；
 - 平台细节见 [PLATFORMS.md](PLATFORMS.md)。
 
 ## 7. 源目录
