@@ -383,7 +383,8 @@ int main() {
               "first wish becomes the session title");
         check(store.append(jing::Entry::Channel::system,
                            jing::Entry::Kind::tool, "shell · 命令",
-                           "printf hello"),
+                           "curl -H \"Authorization: Bearer supersecret\" "
+                           "--password=hunter2"),
               "append system entry");
         check(store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::assistant, "景", "完成"),
@@ -414,6 +415,13 @@ int main() {
                   store.entries()[1].channel ==
                       jing::Entry::Channel::system,
               "session channels restored");
+        check(store.entries()[1].text.find("supersecret") ==
+                      std::string::npos &&
+                  store.entries()[1].text.find("hunter2") ==
+                      std::string::npos &&
+                  store.entries()[1].text.find("***") !=
+                      std::string::npos,
+              "tool event text redacts secrets");
         check(store.entries().front().timestamp > 0 &&
                   store.entries().front().timestamp <=
                       store.entries().back().timestamp,

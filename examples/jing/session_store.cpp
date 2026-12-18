@@ -2746,6 +2746,9 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     entry.timestamp = timestamp > 0 ? timestamp : now_ms();
     entry.title = std::move(title);
     entry.text = std::move(text);
+    if (kind == Entry::Kind::tool) {
+        entry.text = redact_sensitive(entry.text);
+    }
     const bool had_title = current_title_ == "新对话";
     if (had_title && kind == Entry::Kind::user && !entry.text.empty()) {
         current_title_ = session_title_from(entry.text);

@@ -748,9 +748,10 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   `${HOME}` 变体，并在出现 helper 文件名时拒绝 delete/prune；
   `btrfs subvolume delete` 也会被拒绝。这是 best-effort 工具层边界，
   仍可通过间接命令/编码绕过，不是文件系统沙箱；
-- operations 的 command/args 写入前会对常见 password/token/secret/
-  Authorization/Bearer/api_key 等值脱敏；事件日志中的原始工具文本仍
-  单独存在；
+- operations 的 command/args 以及新写入的 tool 类事件文本会对常见
+  password/token/secret/Authorization/Bearer/api_key 等值脱敏；用户/
+  助手消息、process/error 事件和 Agent 的运行时/持久化历史仍可能保留
+  原始文本；已存在的事件与 artifact 不会追溯重写；
 - **Agent 不提供删除备份/快照的工具**；删除仍只能通过设置面板由用户主动
   两次确认；快照删除/自动清理会在 backups 记录 deleted_at/deletion_note。
 

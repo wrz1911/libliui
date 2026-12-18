@@ -239,6 +239,8 @@
     operation，无 user 事件时退回最后一个；`operations_in_current_turn`。
     shell guard 识别受保护根的相对路径、`~`/`$HOME` 变体和 helper
     basename；仍只是 best-effort，不是沙箱。
+    新写入的 tool 类事件文本复用 operations 脱敏；Agent 历史、用户/助手
+    消息和 process/error 事件仍保留原始文本。
     真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
     仍需重新安装，目前测试只检查帮助输出，真实删除未自动验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
