@@ -159,6 +159,22 @@ enum class TextContextMenuTarget {
     input,
 };
 
+enum class SettingsTab {
+    account,
+    workspace,
+    backup,
+};
+
+enum class PathPickerTarget {
+    workspace,
+    git_backup,
+};
+
+struct PathPickerResult {
+    PathPickerTarget target = PathPickerTarget::workspace;
+    std::string path;
+};
+
 struct ScrollBarMetrics {
     Rect track;
     float thumb_size = 0.0f;
@@ -305,9 +321,10 @@ Rect sidebar_settings_rect() {
 }
 
 Rect account_panel_rect() {
-    const float width = std::min(540.0f, window_width - 32.0f);
+    const float width = std::min(560.0f, window_width - 32.0f);
+    const float height = std::min(460.0f, window_height - 32.0f);
     return Rect{(window_width - width) * 0.5f,
-                (window_height - 320.0f) * 0.5f, width, 320.0f};
+                (window_height - height) * 0.5f, width, height};
 }
 
 Rect account_action_rect() {
@@ -320,6 +337,25 @@ Rect account_close_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + panel.width - 124.0f,
                 panel.y + panel.height - 68.0f, 100.0f, 40.0f};
+}
+
+Rect settings_tab_rect(int index) {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f +
+                    static_cast<float>(index) * 112.0f,
+                panel.y + 58.0f, 104.0f, 30.0f};
+}
+
+Rect workspace_pick_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 190.0f, 190.0f,
+                38.0f};
+}
+
+Rect git_backup_pick_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 246.0f, 190.0f,
+                38.0f};
 }
 
 Rect sidebar_new_chat_rect() {
@@ -881,6 +917,36 @@ std::string process_text_for_entry(std::string_view text) {
 std::string env_or(const char *name) {
     const char *value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string();
+}
+
+std::string choose_directory_dialog() {
+    std::string command;
+    if (std::filesystem::exists("/usr/bin/kdialog")) {
+        command =
+            "kdialog --title \"Select directory\" "
+            "--getexistingdirectory \"$HOME\" 2>/dev/null";
+    } else if (std::filesystem::exists("/usr/bin/zenity")) {
+        command =
+            "zenity --file-selection --directory "
+            "--title=\"Select directory\" 2>/dev/null";
+    } else {
+        return {};
+    }
+    FILE *pipe = ::popen(command.c_str(), "r");
+    if (pipe == nullptr) {
+        return {};
+    }
+    std::string result;
+    char buffer[4096];
+    while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        result += buffer;
+    }
+    (void)::pclose(pipe);
+    while (!result.empty() &&
+           (result.back() == '\n' || result.back() == '\r')) {
+        result.pop_back();
+    }
+    return result;
 }
 
 std::string session_root() {
@@ -3190,6 +3256,10 @@ public:
             scroll_pump_.request_stop();
             scroll_pump_.join();
         }
+        if (path_picker_thread_.joinable()) {
+            path_picker_thread_.request_stop();
+            path_picker_thread_.join();
+        }
         if (agent) {
             agent->cancel();
         }
@@ -3274,6 +3344,115 @@ public:
                 account_busy_.store(false);
                 notify_account_changed();
             });
+    }
+
+    void start_directory_picker(PathPickerTarget target) {
+        if (path_picker_busy_.load()) {
+            return;
+        }
+        if (path_picker_thread_.joinable()) {
+            path_picker_thread_.join();
+        }
+        path_picker_busy_.store(true);
+        {
+            std::lock_guard lock(path_picker_mutex_);
+            path_picker_result_.reset();
+        }
+        status = "正在选择目录…";
+        request_frame();
+        path_picker_thread_ = std::jthread(
+            [this, target](std::stop_token) {
+                std::string path = choose_directory_dialog();
+                {
+                    std::lock_guard lock(path_picker_mutex_);
+                    path_picker_result_ =
+                        PathPickerResult{target, std::move(path)};
+                }
+                wake_ui();
+            });
+    }
+
+    bool set_workspace_root_path(const std::string &path) {
+        if (busy_) {
+            status = "当前任务运行中，完成后再切换工作区";
+            request_frame();
+            return false;
+        }
+        std::error_code error;
+        if (!std::filesystem::is_directory(path, error)) {
+            status = "工作区目录不存在";
+            request_frame();
+            return false;
+        }
+        const auto absolute =
+            std::filesystem::absolute(path, error).lexically_normal();
+        if (error) {
+            status = "不能解析工作区路径";
+            request_frame();
+            return false;
+        }
+        std::string previous;
+        if (agent) {
+            previous = agent->workspace_root().string();
+        }
+        std::filesystem::current_path(absolute, error);
+        if (error) {
+            status = "不能切换工作区: " + error.message();
+            request_frame();
+            return false;
+        }
+        if (agent) {
+            agent->set_workspace_root(absolute);
+        }
+        if (session_store) {
+            (void)session_store->set_app_setting(
+                "workspace_root", absolute.string());
+            const auto backup_source =
+                session_store->app_setting("backup_source");
+            if (!backup_source || backup_source->empty() ||
+                *backup_source == previous) {
+                (void)session_store->set_app_setting(
+                    "backup_source", absolute.string());
+            }
+        }
+        status = "工作区已切换为 " + absolute.string();
+        request_frame();
+        return true;
+    }
+
+    bool set_git_backup_path(const std::string &path) {
+        std::error_code error;
+        if (!std::filesystem::is_directory(path, error)) {
+            status = "Git 备份目录不存在";
+            request_frame();
+            return false;
+        }
+        const auto absolute =
+            std::filesystem::absolute(path, error).lexically_normal();
+        if (error || !session_store) {
+            status = "不能解析 Git 备份目录";
+            request_frame();
+            return false;
+        }
+        (void)session_store->set_app_setting(
+            "git_backup_path", absolute.string());
+        status = "Git 备份目录已设置为 " + absolute.string();
+        request_frame();
+        return true;
+    }
+
+    void apply_path_picker_result(const PathPickerResult &result) {
+        path_picker_busy_.store(false);
+        if (result.path.empty()) {
+            status = "已取消选择目录";
+            request_frame();
+            return;
+        }
+        if (result.target == PathPickerTarget::workspace) {
+            (void)set_workspace_root_path(result.path);
+        } else {
+            (void)set_git_backup_path(result.path);
+        }
     }
 
     void select_model_settings(std::string model, std::string effort) {
@@ -3642,10 +3821,32 @@ public:
         (void)canvas.fill(panel, 20.0f, ThemeColor::elevated);
         (void)canvas.stroke(panel, 20.0f, 1.0f, ThemeColor::border);
         (void)canvas.draw_text(panel.x + 24.0f, panel.y + 42.0f,
-                               "账号管理", TextRole::title,
+                               "设置", TextRole::title,
                                ThemeColor::text);
+        static constexpr std::array<std::string_view, 3> tabs = {
+            "账号", "工作区", "备份"};
+        for (std::size_t index = 0; index < tabs.size(); ++index) {
+            const Rect tab = settings_tab_rect(
+                static_cast<int>(index));
+            const bool active =
+                (index == 0 && settings_tab_ == SettingsTab::account) ||
+                (index == 1 && settings_tab_ == SettingsTab::workspace) ||
+                (index == 2 && settings_tab_ == SettingsTab::backup);
+            (void)canvas.draw_text(
+                tab.x + 10.0f, tab.y + 20.0f, tabs[index],
+                TextRole::label,
+                active ? ThemeColor::accent : ThemeColor::text_dim);
+            if (active) {
+                (void)canvas.fill(
+                    Rect{tab.x + 8.0f, tab.y + tab.height - 2.0f,
+                         tab.width - 16.0f, 2.0f},
+                    1.0f, ThemeColor::accent);
+            }
+        }
+        switch (settings_tab_) {
+            case SettingsTab::account: {
         const bool logged_in = account && account->logged_in();
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 88.0f,
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 122.0f,
                                "DeepSeek 账号", TextRole::label,
                                ThemeColor::text_dim);
         std::string status = logged_in ? "已连接" : "尚未连接";
@@ -3662,10 +3863,10 @@ public:
         if (account_busy_.load()) {
             status = "正在处理 DeepSeek 账号…";
         }
-        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 116.0f,
+        (void)canvas.draw_text(panel.x + 24.0f, panel.y + 150.0f,
                                status, TextRole::body, ThemeColor::text);
         (void)canvas.draw_text(
-            panel.x + 24.0f, panel.y + 148.0f,
+            panel.x + 24.0f, panel.y + 182.0f,
             "登录使用 DeepSeek 公开账号登录；模型请求将优先使用账号凭据。",
             TextRole::caption, ThemeColor::text_dim);
         std::string error;
@@ -3674,7 +3875,7 @@ public:
             error = account_error_;
         }
         if (!error.empty()) {
-            (void)canvas.draw_text(panel.x + 24.0f, panel.y + 176.0f,
+            (void)canvas.draw_text(panel.x + 24.0f, panel.y + 210.0f,
                                    truncate_text(error, 90),
                                    TextRole::caption,
                                    ThemeColor::danger);
@@ -3690,6 +3891,91 @@ public:
         }
         (void)libliui::ui::draw_button(canvas, account_action_rect(),
                                        action);
+                break;
+            }
+            case SettingsTab::workspace: {
+                const std::string workspace =
+                    agent ? agent->workspace_root().string()
+                          : (session_store
+                                 ? session_store
+                                       ->app_setting("workspace_root")
+                                       .value_or(
+                                           default_workspace_root())
+                                 : default_workspace_root());
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 122.0f,
+                    "默认工作区", TextRole::label,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 150.0f,
+                    truncate_text(workspace, 72), TextRole::body,
+                    ThemeColor::text);
+                libliui::ui::ButtonDesc pick;
+                pick.label = path_picker_busy_
+                                 ? "正在选择目录…"
+                                 : "选择工作区目录";
+                pick.kind = libliui::ui::ButtonKind::secondary;
+                pick.height = 38.0f;
+                if (path_picker_busy_) {
+                    pick.state = libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, workspace_pick_rect(), pick);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 250.0f,
+                    "默认 ~/jing；修改后会切换 Agent 的工作目录。",
+                    TextRole::caption, ThemeColor::text_dim);
+                break;
+            }
+            case SettingsTab::backup: {
+                const std::string backup_source =
+                    session_store
+                        ? session_store
+                              ->app_setting("backup_source")
+                              .value_or(default_workspace_root())
+                        : default_workspace_root();
+                const std::string git_backup =
+                    session_store
+                        ? session_store
+                              ->app_setting("git_backup_path")
+                              .value_or(std::string{})
+                        : std::string{};
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 122.0f,
+                    "默认备份范围", TextRole::label,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 150.0f,
+                    truncate_text(backup_source, 72), TextRole::body,
+                    ThemeColor::text);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 186.0f,
+                    "Git 备份目录", TextRole::label,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 214.0f,
+                    git_backup.empty()
+                        ? std::string("未设置")
+                        : truncate_text(git_backup, 72),
+                    TextRole::body, ThemeColor::text);
+                libliui::ui::ButtonDesc pick;
+                pick.label = path_picker_busy_
+                                 ? "正在选择目录…"
+                                 : "选择 Git 备份目录";
+                pick.kind = libliui::ui::ButtonKind::secondary;
+                pick.height = 38.0f;
+                if (path_picker_busy_) {
+                    pick.state = libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, git_backup_pick_rect(), pick);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 300.0f,
+                    "Git 备份目录应与工作区分离；快照与自动备份待接入。",
+                    TextRole::caption, ThemeColor::text_dim);
+                break;
+            }
+        }
         libliui::ui::ButtonDesc close;
         close.label = "关闭";
         close.kind = libliui::ui::ButtonKind::secondary;
@@ -4143,13 +4429,46 @@ public:
                 event.button == PointerButton::left) {
                 if (contains(account_close_rect(), event.x, event.y)) {
                     account_panel_open_ = false;
-                } else if (contains(account_action_rect(), event.x,
-                                    event.y) &&
-                           !account_busy_.load() && account) {
-                    if (account->logged_in()) {
-                        start_account_logout();
-                    } else {
-                        start_account_login();
+                } else if (contains(account_panel_rect(), event.x,
+                                    event.y)) {
+                    bool switched_tab = false;
+                    for (int index = 0; index < 3; ++index) {
+                        if (!contains(settings_tab_rect(index), event.x,
+                                      event.y)) {
+                            continue;
+                        }
+                        settings_tab_ =
+                            index == 0 ? SettingsTab::account
+                            : index == 1 ? SettingsTab::workspace
+                                         : SettingsTab::backup;
+                        switched_tab = true;
+                        break;
+                    }
+                    if (!switched_tab &&
+                        settings_tab_ == SettingsTab::account &&
+                        contains(account_action_rect(), event.x,
+                                 event.y) &&
+                        !account_busy_.load() && account) {
+                        if (account->logged_in()) {
+                            start_account_logout();
+                        } else {
+                            start_account_login();
+                        }
+                    } else if (!switched_tab &&
+                               settings_tab_ ==
+                                   SettingsTab::workspace &&
+                               contains(workspace_pick_rect(), event.x,
+                                        event.y) &&
+                               !path_picker_busy_.load()) {
+                        start_directory_picker(
+                            PathPickerTarget::workspace);
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::backup &&
+                               contains(git_backup_pick_rect(), event.x,
+                                        event.y) &&
+                               !path_picker_busy_.load()) {
+                        start_directory_picker(
+                            PathPickerTarget::git_backup);
                     }
                 } else if (!contains(account_panel_rect(), event.x,
                                      event.y)) {
@@ -6612,6 +6931,17 @@ private:
     }
 
     void drain_events() {
+        std::optional<PathPickerResult> picked_directory;
+        {
+            std::lock_guard lock(path_picker_mutex_);
+            if (path_picker_result_) {
+                picked_directory = std::move(*path_picker_result_);
+                path_picker_result_.reset();
+            }
+        }
+        if (picked_directory) {
+            apply_path_picker_result(*picked_directory);
+        }
         std::deque<QueuedEvent> events;
         {
             std::lock_guard lock(queue_mutex_);
@@ -7179,9 +7509,14 @@ private:
     std::atomic_bool account_busy_{false};
     std::mutex account_state_mutex_;
     std::string account_error_;
+    std::jthread path_picker_thread_;
+    std::atomic_bool path_picker_busy_{false};
+    std::mutex path_picker_mutex_;
+    std::optional<PathPickerResult> path_picker_result_;
     bool model_menu_open_ = false;
     bool permission_menu_open_ = false;
     bool account_panel_open_ = false;
+    SettingsTab settings_tab_ = SettingsTab::account;
     bool live_process_active_ = false;
     bool live_process_has_work_ = false;
     bool live_command_running_ = false;

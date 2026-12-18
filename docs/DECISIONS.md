@@ -488,6 +488,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-420 | 景的 `set_text_input` 改为追踪真实光标矩形：按折行、纵向滚动和 preedit 计算 x/y/w/h，并同步 surrounding、cursor、anchor；单行搜索框同样跟随其光标；不再用整个输入框矩形充当候选窗锚点 | 输入法候选窗应跟随文本光标而非控件边框；Wayland 的 `set_cursor_rectangle` 必须随光标/预编辑变化更新，B-419、B-411 |
 | B-421 | 景默认工作区改为 `$HOME/jing`（启动时创建并 chdir），`app_settings` 持久化 `workspace_root`/`backup_source`，`JING_WORKSPACE` 可覆盖；默认备份范围与工作区相同；设置页路径/备份管理仍待后续实现 | 用户确认默认工作目录与备份范围应为 `~/jing`，而不是整个家目录或状态目录；为备份/操作账本提供稳定的 workspace 身份，B-419、B-420 |
 | B-422 | `AgentEvent` 增加 call_id；景新增 `operations` 表，以 session+call_id 记录 tool/command/args/workspace_root/cwd 起止时间和 tool_call/tool_result 事件序号；UI 与 RPC 共用同一落库路径，RPC 事件附带 call_id | 为“回忆某次具体指令”建立结构化操作来源；不必解析/复制事件正文，后续再接入检索、备份引用和轨迹 UI，B-421、B-417 |
+| B-423 | 设置面板扩展为账号/工作区/备份三页签；工作区与 Git 备份目录通过原生 kdialog（缺省回退 zenity）异步选择；切换工作区时 chdir、更新 Agent workspace_root 与 app_settings，并在 backup_source 等于旧工作区时同步；Git 备份目录写入 app_settings.git_backup_path | 把 B-421 的默认路径落地为可操作入口；不引入文本输入框、路径校验框架或自定义文件对话框，目录选择交给原生系统工具，B-421、B-422 |
 
 ## 3. 继承自 Lyren
 

@@ -237,7 +237,9 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 
 也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
 
-- 左侧栏底部“设置”打开账号管理；
+- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份”三个页签；
+  账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录选择器指定
+  `workspace_root` 与 `git_backup_path`；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
@@ -261,7 +263,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 权限设置写入 `session_settings.permission_mode`，切换会话时恢复。
 工作区路径保存在 `app_settings.workspace_root`，默认备份范围
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
-工作区。当前设置页中的工作区/备份路径入口尚未完成。
+工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
+和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复操作尚未接入。
 
 外部 Agent 控制：
 
