@@ -1,0 +1,147 @@
+# v0.1 ABI/API 兼容性审计（B3）
+
+状态：**首轮审计完成（2026-12-18）**；**v0.1 ABI 尚未冻结**。B-464 选择先完成
+完整兼容性审计，再单独确认冻结；本报告记录冻结前的基线证据、发现和修复。
+
+## 1. 范围与基线
+
+- 审计对象：当前 `0.1.0` 的公共 C ABI、公共 C++26 封装、可选模块、共享/
+  静态构建、安装前缀和外部消费者；
+- 基线：A6 提交 `5bd7513`。B3 审计本身不改变公共 C ABI 符号或结构体布局；
+  `include/libliui/agency/agency.h` 仅补充输出指针所有权注释；
+- 仓库当前没有历史 release tag，因此这是首个冻结前基线，不是与旧发布的
+  二进制差异审计；
+- 不在范围：内部 `libliui_ui_internal`/`libliui_ui_atspi`、不安装的 internal
+  target、C++ 二进制 ABI、Windows/macOS；
+- 交互与无障碍边界按 [PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md) 和 B-464
+  执行；本轮只记录评估，不实现新的公共事件分发 ABI。
+
+## 2. 结论
+
+当前 `0.1.0` 公共 ABI 的兼容性审计通过：
+
+- 118 个公共 C 头全部由 11 份头快照覆盖；
+- 30 个公共共享库 target 全部有同名 `expected_*_abi.txt` 符号基线；
+- 全部公共预设构建与测试通过，安装前缀上的共享/静态外部消费者通过，
+  ASan/UBSan 回归通过；
+- 审计发现并修复了测试预设、CMake 包组件标记、静态 pkg-config、CI/安装覆盖
+  和测试泄漏等缺口（见第 6 节）；
+- **未发现需要修改现有公共 C ABI 符号或结构体布局的兼容性问题**。
+
+v0.1 ABI 冻结尚未宣布；若在冻结前加入通用事件分发 API，需要把它纳入同一
+符号/头/安装审计后再冻结。
+
+## 3. 公共表面清单
+
+- 公共 C 头：`include/libliui/*/*.h` 共 118 个，分布在 11 份
+  `expected_*_abi_headers.txt` 中；新增的 `core.abi_inventory` 自动检查
+  “每个公共头恰好属于一个头快照”和“每个共享库 target 都有符号基线”；
+- 公共共享库：30 个 target 与 30 份时点符号清单匹配；
+- 公共 C++26 头：101 个 `.hpp` 均被仓库测试/示例直接或间接包含编译；C++
+  封装仍是源码级 API，不承诺跨编译器二进制 ABI（见 ABI-POLICY 第 6 节）；
+- 公共 ABI 头快照与实际 C11 编译检查包括函数签名、typedef、枚举值、结构体
+  大小/对齐/字段偏移和版本宏。
+
+## 4. 构建与测试矩阵
+
+执行命令（无 Wayland）：
+
+```sh
+env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR \
+  LIBLIUI_CI_PRESETS='dev static image image-static net net-static icons icons-static media media-static jing calendar calendar-static file-picker file-picker-static' \
+  bash scripts/ci.sh
+```
+
+`calendar`/`calendar-static` 需要外部 tyme CMake 包；本轮用带 PIC 的 tyme
+安装前缀重新配置后补跑。结果：
+
+| 预设 | 测试结果 |
+|---|---|
+| `dev` | 98/98 |
+| `static` | 86/86 |
+| `image` | 75/75 |
+| `image-static` | 92/92 |
+| `net` | 74/74 |
+| `net-static` | 90/90 |
+| `icons` | 74/74 |
+| `icons-static` | 90/90 |
+| `media` | 127/127 |
+| `media-static` | 160/160 |
+| `jing` | 98/98 |
+| `calendar` | 75/75 |
+| `calendar-static` | 92/92 |
+| `file-picker` | 74/74 |
+| `file-picker-static` | 89/89 |
+
+Sanitizer 回归（`asan`/`media-asan`，含 ASan、UBSan、LeakSanitizer）：
+
+```sh
+env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR \
+  LIBLIUI_CI_PRESETS='asan media-asan' bash scripts/ci.sh
+```
+
+| 预设 | 测试结果 |
+|---|---|
+| `asan` | 71/71 |
+| `media-asan` | 127/127 |
+
+另将 `LIBLIUI_BUILD_UI_FILE_PICKER=ON` 加入本地 `asan` 配置后，
+`ui.file_picker` 与文件选择器 ABI 测试 3/3 通过；该额外模块不改变默认
+`asan` 预设。
+
+## 5. 安装、包配置与 pkg-config
+
+安装烟测：
+
+```sh
+bash scripts/install_smoke.sh static media-static file-picker-static
+```
+
+三个前缀的共享/静态外部 CMake 消费者全部通过：`static` 为 3/3（shared）和
+5/5（static），`media-static` 为 4/4 和 7/7，`file-picker-static` 为 4/4
+和 7/7。`tests/install` 现在包含 `libliui::ui_file_picker` 的共享/静态
+消费者，并断言 `libliui_ui_file_picker(_static)_FOUND` 由包配置设置。
+
+`pkg-config` 直接消费也通过：共享和静态 `libliui_ui_file_picker` 消费者均
+编译运行成功，静态消费者不依赖 `liblibliui_ui_file_picker.so` 等 libliui
+共享库。
+
+## 6. 审计发现与修复
+
+| 发现 | 影响 | 修复 |
+|---|---|---|
+| `file-picker`/`file-picker-static` 缺少 `testPresets` | `ctest --preset file-picker` 不可用 | 在 `CMakePresets.json` 补齐测试预设 |
+| `libliui_ui_file_picker(_static)_FOUND`、`libliui_unixd_FOUND` 未设置 | CMake 组件查询/组合消费缺少一致的 FOUND 标记 | 在 `cmake/libliuiConfig.cmake.in` 补上，并在安装消费者中断言文件选择器标记 |
+| `libliui_ui_file_picker_static.pc` 使用 `-llibliui_ui_file_picker` | `pkg-config --libs` 会优先选择共享库，静态消费失败 | 改为静态归档路径，补 `-pthread -lstdc++ -lm`；手工共享/静态消费验证通过 |
+| 没有跨模块的公共头/符号基线库存检查 | 新增公共头或共享目标可能漏出 ABI 快照 | 新增 `tests/core/check_abi_inventory.py` 与 `core.abi_inventory` 测试 |
+| CI/安装烟测未覆盖文件选择器 | 新可选模块的测试预设和包消费没有持续回归 | 加入 `scripts/ci.sh`、`scripts/install_smoke.sh` 和 `tests/install` 消费者 |
+| ASan 发现 `agency.c_abi` 在订阅后复用的 `notifications` 输出泄漏 | 测试基线在 LeakSanitizer 下失败 | 测试在每个 JSON-RPC 调用后释放并清空 `notifications`；`agency.h` 明确调用方必须将输出指针初始化为 NULL 并在复用前释放；ASan 复测通过 |
+| 文档仍称公开 UI 为 draw-only、World 先拥有焦点等 | 与 A4/A7/A6 和 B-464 决策矛盾 | 更新 `PUBLIC-UI-CONTRACT.md`、`ABI-POLICY.md`、`UI-FOUNDATION.md`、`OPEN-QUESTIONS.md`、`IMPLEMENTATION-STATUS.md`、`AGENTS.md` 等 |
+| ABI major 与项目 major 的包检查表述过度承诺 | 当前两者均为 0，`SameMajorVersion` 实际校验项目 major | 改为准确描述；明确未来分离 ABI major 时必须增加显式检查并重新审计 |
+
+审计后新增的 `core.abi_inventory` 报告：
+
+```text
+ABI header inventory matches: 118 headers covered by 11 snapshots; 30 shared targets have symbol baselines
+```
+
+## 7. 剩余风险与冻结前条件
+
+- 当前没有 v0.1 之前的发布 tag；本轮建立的是首个可对比基线，不能替代将来的
+  二进制兼容性回归；
+- 本机未安装 `abi-compliance-checker`/`abidiff`（libabigail）。未来发布后应保留
+  旧安装前缀和导出符号/头基线，并用这些工具做跨版本对比；当前审计以仓库内
+  符号/头快照、全预设构建测试和安装消费者为证据；
+- `calendar`/`calendar-static` 依赖外部 tyme 包，未加入 CI 默认预设；本轮已在
+  本地带 PIC 的 tyme 前缀上通过，但 CI 覆盖仍需依赖可用时补充；
+- B-464 已确认的公共 UI 通用事件分发目前只是方向，具体 C ABI 与首批适配
+  尚未实现；若在冻结前加入，需重新执行本审计的符号/头/安装/测试部分；
+- v0.1 ABI 冻结等待用户确认。
+
+## 8. 外部参考
+
+- [llama.cpp PR #28579：API/ABI compatibility check](https://github.com/ggml-org/llama.cpp/pull/28579)
+  总结为 API 源兼容用 `abi-compliance-checker`、ELF 二进制兼容用
+  abigail-tools；对应本项目的“头快照 + 共享库符号基线 + 未来跨版本工具”分层；
+- [libabigail](https://sourceware.org/libabigail/) 提供 ELF/DWARF ABI
+  对比工具；本项目当前没有历史发布可对比，故留待后续发布批次。

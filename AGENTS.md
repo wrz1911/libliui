@@ -74,7 +74,21 @@
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
   仍是唯一语义中心。
-- 第一个 World 权威域：焦点；随后再推进文本、选区与 Canvas 状态。
+- World 权威边界（B-464）：应用/UI 是焦点、文本、选区与 Canvas 状态的唯一
+  写入者；World 保存共享语义快照并路由 action/command/input，不强制单焦点；
+  `libliui_agency_host` 只做组合根，不拥有事件循环、handler 或状态路由。
+- 公共 UI 交互/无障碍（B-464）：公开 UI 将增加通用事件分发，但全局焦点、
+  键盘遍历、默认取消、浮层焦点陷阱与 roving focus 仍由应用/World 持有；
+  公共节点/快照与可选 World 投影是当前无障碍边界；具体事件 ABI 尚未实现。
+  首轮完整兼容性审计已完成（`docs/ABI-COMPATIBILITY-AUDIT.md`），v0.1 ABI
+  冻结仍待用户确认。
+- ABI 审计经验（B-464）：没有历史发布 tag 时，以公共头/符号快照、全预设
+  构建测试、安装消费者和 sanitizer 矩阵作为首版基线；未来发布后保留旧安装
+  前缀并做跨版本对比。外部经验建议 API 源兼容用 abi-compliance-checker、
+  ELF ABI 用 libabigail/abidiff（参考
+  [llama.cpp PR #28579](https://github.com/ggml-org/llama.cpp/pull/28579) 与
+  [libabigail 文档](https://sourceware.org/libabigail/)；本机当前未安装这些
+  工具）。
 - 公共帧外文本与 Document 布局：`libliui_core_text_context_*` 提供无 Canvas
   的文本 measure/hit/position/selection；`libliui_ui_document_hit_tester_*` 与
   C++26 `DocumentHitTester` 借用主题并复用该上下文，支持 Document

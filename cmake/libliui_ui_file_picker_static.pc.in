@@ -7,5 +7,5 @@ Name: libliui_ui_file_picker_static
 Description: libliui optional self-drawn file picker UI module (static)
 Version: @PROJECT_VERSION@
 Requires: libliui_ui_static
-Libs: -L${libdir} -llibliui_ui_file_picker
+Libs: ${libdir}/liblibliui_ui_file_picker.a -pthread -lstdc++ -lm
 Cflags: -I${includedir}

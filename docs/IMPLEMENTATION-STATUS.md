@@ -285,6 +285,12 @@
   `ui::FilePicker`，支持打开多选/保存/选择目录、路径/过滤/文件名输入、
   懒加载目录树、键盘/IME 文本输入和 pointer/key/text-input 事件；同步扫描
   目录，不接入 XDG portal 或 flatpak Document portal；
+- B3 状态：应用/UI 是焦点、文本、选区与 Canvas 状态的写入者，World 只保存
+  共享语义快照并路由动作；公开 UI 的通用事件分发方向已确认但具体 ABI 尚未
+  实现，全局焦点/遍历/浮层仍由应用或 World 持有；首轮完整 ABI/API 兼容性
+  审计已通过，v0.1 ABI 冻结待用户确认；见
+  [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) 与
+  [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

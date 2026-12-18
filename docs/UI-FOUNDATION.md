@@ -504,12 +504,15 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   B-112、B-115、B-117、B-119、B-120、B-121、B-122、B-123、B-124、B-125、
   B-126、B-127、B-128、B-129、B-130、B-131、B-132、B-134、B-137、B-138、
   B-143）；
-  当前内部控件均已提供 draw-only 公开子集；交互/无障碍语义尚未冻结；公开
-  `libliui_ui_public_demo` 使用公开 UI Canvas/Button/Theme/Locale；
+  当前内部控件均已提供 draw-only 公开子集，另有 `TextEdit`、`TextLayout`、
+  `DocumentFlow` 和可选 `FilePicker` 等显式有状态控制器；交互/无障碍边界
+  见 [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，v0.1 冻结尚未宣布；
+  公开 `libliui_ui_public_demo` 使用公开 UI Canvas/Button/Theme/Locale；
 - 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
   接口，以及 `libliui_ui` 的本地化、主题、布局、Canvas 与
   Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/
-  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog API。
+  Spinner/Skeleton/Menu/Tooltip/Toast/Dialog API，以及 TextEdit/TextLayout/
+  DocumentFlow 与可选 UI 模块的公开边界。
 - 公开布局子集仅包含不依赖 GPU/文字测量的纯几何算法：flow、grid、宽度
   分类、浮层定位、像素吸附、重叠判定与最小命中目标；`hit_target` 沿用
   28 逻辑像素默认值，带测量回调的 `flow_measured`/`grid_measured` 仍在

@@ -153,6 +153,9 @@
   typedef、枚举值、版本宏和结构体字段/偏移/大小/对齐快照，与
   `tests/core/expected_core_abi_headers.txt` 精确比较；需要 Python3 与
   Clang 的 Python 绑定；
+- `core.abi_inventory`：检查全部 `include/libliui/*/*.h` 恰好被一个 ABI 头
+  快照覆盖，并检查每个公共共享库 target 都有同名 `expected_*_abi.txt` 符号
+  基线；防止新增公共头或目标被遗漏在 ABI 快照之外；
 - `ui.abi_symbols`：用 `nm -D --defined-only` 读取 `libliui_ui` 导出符号，
   与 `tests/ui/expected_ui_abi.txt` 精确比较；
 - `ui.abi_headers`：用同一 libclang 工具和 `--surface ui` 快照
@@ -475,8 +478,9 @@ Vulkan/ICU 仍为动态依赖。
 
 安装到临时前缀后的外部 CMake 消费工程分别用 C（启用 CXX 语言）与 C++ 链接
 `libliui::core_static` 的验证现已自动化：`scripts/install_smoke.sh` 安装
-`static` 与 `media-static` 后，用 `find_package(libliui CONFIG REQUIRED)`
-构建共享/静态外部消费者（core C/C++、UI C++、media metadata C++）；
+`static`、`media-static` 与 `file-picker-static` 后，用
+`find_package(libliui CONFIG REQUIRED)` 构建共享/静态外部消费者（core
+C/C++、UI C++、unix C++、media metadata C++、ui_file_picker C++）；
 历史手工验证中 pkg-config 的 `libliui_core`（共享）与
 `libliui_core_static`（静态）消费命令也均成功。
 静态归档导出 30 个公共 `libliui_core_*` 符号，内部对象以 hidden visibility
@@ -1664,3 +1668,31 @@ ctest --test-dir build-file-picker -R \
   创建与目录读取；
 - 模块 ABI 符号与公共 UI 头快照同步；不测试 XDG portal、flatpak Document
   portal 授权或实际窗口外观；目录扫描当前为同步实现。
+
+## 57. v0.1 ABI/API 兼容性审计（B3，2026-12-18）
+
+完整记录见 [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)：
+
+```sh
+cmake --preset dev
+ctest --test-dir build -R '^core\.abi_inventory$' --output-on-failure
+
+bash scripts/install_smoke.sh static media-static file-picker-static
+
+LIBLIUI_CI_PRESETS='asan media-asan' bash scripts/ci.sh
+```
+
+- `core.abi_inventory` 检查 118 个公共 C 头恰好被 11 份头快照覆盖，并检查
+  30 个公共共享库 target 都有符号基线；
+- `dev`、`static`、`image`、`image-static`、`net`、`net-static`、`icons`、
+  `icons-static`、`media`、`media-static`、`jing`、`calendar`、
+  `calendar-static`、`file-picker`、`file-picker-static` 全部通过；
+  `calendar*` 需要外部 tyme CMake 包；
+- 安装烟测的外部共享/静态消费者全部通过，覆盖 core、UI、unix、media
+  metadata 与 `libliui::ui_file_picker`；文件选择器共享/静态 `pkg-config`
+  直接消费也通过；
+- ASan/UBSan：`asan` 71/71、`media-asan` 127/127 通过；期间修复
+  `agency.c_abi` 输出指针复用泄漏并澄清 `libliui_agency_session_handle_json`
+  的输出生命周期；
+- 审计发现并修复文件选择器测试预设、CMake 组件 FOUND、静态 pkg-config、
+  CI/安装覆盖和 ABI 库存检查等缺口；未发现需修改现有公共 C ABI 布局的问题。

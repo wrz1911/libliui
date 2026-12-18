@@ -27,19 +27,31 @@ include/libliui/net/*.h       可选 net 模块稳定 C ABI
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
 include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
+include/libliui/agency/*.h    Agency World/协议/AT-SPI 投影稳定 C ABI
+include/libliui/agency/*.hpp  Agency C++26 封装
+include/libliui/agency_host/*.h   Agency Host 组合层稳定 C ABI
+include/libliui/agency_host/*.hpp Agency Host C++26 封装
+include/libliui/ui_agency/*.h    UI → World 投影稳定 C ABI
+include/libliui/canvas_agency/*.h Canvas → World 投影稳定 C ABI
+include/libliui/unix/*.h     可选 unix 能力模块稳定 C ABI
+include/libliui/unix/*.hpp   可选 unix 能力模块 C++26 封装
 include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块稳定 C ABI
 include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C++26 封装
 ```
 
 `libliui_core`、`libliui_ui` 与可选 `libliui_image`/`libliui_net`/
-`libliui_icons`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover`/`libliui_media_library`/`libliui_media_metadata` 的 C ABI
+`libliui_icons`/`libliui_agency`/`libliui_agency_atspi`/`libliui_agency_host`/`libliui_ui_agency`/`libliui_canvas_agency`/`libliui_unix`/`libliui_media_core`/`libliui_media_audio_decode`/`libliui_media_player`/`libliui_media_local`/`libliui_media_audio_output`/`libliui_media_ui`/`libliui_media_providers`/`libliui_media_net`/`libliui_media_accounts`/`libliui_media_accounts_keyring`/`libliui_media_oauth`/`libliui_media_oauth_accounts`/`libliui_media_lyrics`/`libliui_media_playlist`/`libliui_media_cover`/`libliui_media_library`/`libliui_media_metadata` 的 C ABI
 前缀分别为 `libliui_core_`、`libliui_ui_`、`libliui_image_`、
+`libliui_agency_`、`libliui_agency_atspi_`、`libliui_agency_host_`、
+`libliui_ui_agency_`、`libliui_canvas_agency_`、`libliui_unix_`、
 `libliui_net_`、`libliui_icons_`、`libliui_media_core_`、
 `libliui_media_audio_decode_`、`libliui_media_player_` 和
 `libliui_media_local_`、`libliui_media_audio_output_` 和
 `libliui_media_ui_`、`libliui_media_providers_`、`libliui_media_net_` 和
 `libliui_media_accounts_`、`libliui_media_accounts_keyring_`、`libliui_media_oauth_`、`libliui_media_oauth_accounts_`、`libliui_media_lyrics_`、`libliui_media_playlist_`、`libliui_media_cover_`、`libliui_media_library_`、`libliui_media_metadata_`；共享基础类型使用
 `libliui_` 前缀。C ABI 函数使用 `extern "C"` 和明确的导出宏。
+可选 `ui_calendar` 与 `ui_file_picker` 的头文件位于 `include/libliui/ui/`
+下，前缀分别为 `libliui_ui_calendar_` 与 `libliui_ui_file_picker_`。
 
 ## 2. C ABI 对象与调用方式
 
@@ -92,13 +104,17 @@ libliui_core_window_create(libliui_core_app *app,
 
 ## 4. 版本与兼容性
 
-- 项目版本使用语义化版本；C ABI 有独立的大版本号；
+- 项目版本使用语义化版本；C ABI 主版本由 `LIBLIUI_CORE_ABI_MAJOR` 与
+  共享库 SONAME major 表达；当前 0.1.0 两者均为 0，与项目 major 同步；
 - 同一大版本内：只追加函数、字段、枚举值和扩展接口；
 - 不删除、不重命名、不修改已有符号或结构体的含义；
 - 行为修复若会改变既有输入的结果/错误语义，必须在发布说明中记录；重大行为
   变化视为不兼容变更；
 - 破坏性变更只进入下一个 ABI major，先提供弃用路径和迁移说明；
-- `libliui_ui` 依赖同批发布的 `libliui_core`，包配置拒绝不匹配的 ABI major；
+- `libliui_ui` 依赖同批发布的 `libliui_core`，包配置用 CMake
+  `SameMajorVersion` 校验项目 major；在 C ABI major 与项目 major 分离前，
+  该检查同时覆盖 ABI major；若未来分离，必须在包配置中增加显式 ABI major
+  校验并重新审计（当前审计发现项）；
 - 同一个发布批次中的 core/ui 版本对齐；可选模块可以有不同的构建开关，但使用
   同一套 ABI 规则；
 - 已有枚举值不重复使用；未知枚举值必须能被安全地拒绝或忽略，调用方不应依赖
@@ -124,11 +140,13 @@ libliui_core_window_create(libliui_core_app *app,
 ## 7. ABI 基线管理
 
 - 公共 C 头是接口唯一真源；文档由头文件或人工同步维护；
-- 在 v0.1 冻结前建立 ABI baseline：导出符号清单、公共结构体布局、常量值、
-  头文件编译测试；
+- ABI baseline 已建立：30 个公共共享库 target 均有 `expected_*_abi.txt` 符号
+  基线，118 个公共 C 头由 11 份头快照覆盖，`core.abi_inventory` 防止遗漏；
+  当前没有历史发布 tag，因此这是首个冻结前基线，而非与旧发布的对比；
 - 每次公共 ABI 改动都要在决策/迁移记录中说明影响；
 - 可选用 `abi-compliance-checker`、`libabigail` 或自定义符号/布局检查工具，
-  但工具不是唯一依据；必须有可复核的基线记录；
+  但工具不是唯一依据；本机当前未安装前两者，未来发布后保留旧安装前缀再做
+  跨版本对比；当前以符号/头快照和构建/安装矩阵作为可复核基线；
 - 若未来评估 Windows 并加入后端，仍遵循同一 C ABI 规则；平台差异只影响后端
   实现和平台导出约定，不改变公共接口语义。macOS 无限期延后，不进入当前 ABI
   支持承诺。
@@ -725,19 +743,29 @@ libliui_core_canvas_draw_icon
 
 ## 10. v0.1 冻结复核
 
-公开 `libliui_ui` 当前是 draw-only 子集（测量/绘制）；交互、焦点、命中测试
-和无障碍语义由应用层负责，属于独立后续阶段。完整边界、应用责任和未来公开
-交互层的前置条件见
+状态：**v0.1 ABI 尚未冻结**。B-464 已确认先完成完整兼容性审计，再单独确认
+冻结；首轮审计与证据见
+[`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)（2026-12-18）。
+
+当前公开 UI 不再限于 draw-only：公开 `TextEdit`、`TextLayout`、`DocumentFlow`
+和可选 `FilePicker` 是显式有状态控制器；全局焦点、键盘遍历、默认取消和浮层
+焦点语义仍由应用/World 持有。B-464 确定公共 UI 增加通用事件分发，但其具体
+C ABI 与首批适配尚未实现；完整边界见
 [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)。
 
-在 v0.1 冻结前至少保留以下证据：
+在 v0.1 冻结前至少保留以下证据（2026-12-18 审计结果）：
 
-- C ABI 导出符号与公共头快照；
-- C11/C++26 头文件编译、共享/静态链接和安装后外部消费者 smoke；
-- 每个可选模块的独立开关与静态支持；
-- ASan/UBSan 与坏输入/ABI 边界回归；
-- 运行时压力与性能基线；
-- 公开 UI 交互/无障碍边界的明确决策。
+- [x] C ABI 导出符号与公共头快照（30 个共享 target、118 个 C 头、11 份头快照）；
+- [x] C11/C++26 头文件编译、共享/静态链接和安装后外部消费者 smoke；
+- [x] 每个可选模块的独立开关与静态支持；
+- [x] ASan/UBSan 与坏输入/ABI 边界回归；
+- [x] 运行时压力与性能基线；
+- [x] 公开 UI 交互/无障碍边界的明确决策（B-464）；
+- [x] 完整 ABI/API 兼容性审计（首轮，见审计报告）；
+- [ ] v0.1 ABI 冻结的用户确认，以及在冻结前加入事件分发 ABI（若选择）后的
+  增量复核。
+
+结论：当前公开 `0.1.0` C ABI 的兼容性审计通过，但**冻结尚未宣布**。
 
 ## 11. 文本布局与只读文档（0.1.0 新增）
 

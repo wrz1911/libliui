@@ -28,6 +28,18 @@ if(TARGET libliui::unix)
     add_test(NAME smoke_unix_cpp_shared COMMAND smoke_unix_cpp_shared)
 endif()
 
+if(TARGET libliui::ui_file_picker)
+    if(NOT libliui_ui_file_picker_FOUND)
+        message(FATAL_ERROR
+            "libliuiConfig did not mark libliui_ui_file_picker_FOUND")
+    endif()
+    add_executable(smoke_ui_file_picker_cpp_shared ui_file_picker_cpp.cpp)
+    target_link_libraries(smoke_ui_file_picker_cpp_shared PRIVATE
+        libliui::ui_file_picker)
+    add_test(NAME smoke_ui_file_picker_cpp_shared
+        COMMAND smoke_ui_file_picker_cpp_shared)
+endif()
+
 if(TARGET libliui::media_metadata)
     add_executable(smoke_media_cpp_shared media_cpp.cpp)
     target_link_libraries(smoke_media_cpp_shared PRIVATE
@@ -46,6 +58,18 @@ if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::ui_static)
     add_executable(smoke_ui_cpp_static ui_cpp.cpp)
     target_link_libraries(smoke_ui_cpp_static PRIVATE libliui::ui_static)
     add_test(NAME smoke_ui_cpp_static COMMAND smoke_ui_cpp_static)
+endif()
+
+if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::ui_file_picker_static)
+    if(NOT libliui_ui_file_picker_static_FOUND)
+        message(FATAL_ERROR
+            "libliuiConfig did not mark libliui_ui_file_picker_static_FOUND")
+    endif()
+    add_executable(smoke_ui_file_picker_cpp_static ui_file_picker_cpp.cpp)
+    target_link_libraries(smoke_ui_file_picker_cpp_static PRIVATE
+        libliui::ui_file_picker_static)
+    add_test(NAME smoke_ui_file_picker_cpp_static
+        COMMAND smoke_ui_file_picker_cpp_static)
 endif()
 
 if(LIBLIUI_SMOKE_STATIC AND TARGET libliui::media_metadata_static)

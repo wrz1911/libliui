@@ -6,19 +6,23 @@
 
 ## 1. 当前仍需决定
 
-- Agency Host / 应用组合层的剩余边界：`libliui_agency_host` 已统一 World、
-  可选 server/AT-SPI、时间推进与 UI 线程 tick（B-407/B-408）；尚未决定的是
-  是否进一步拥有 UI 事件循环/线程生命周期与 handler 安装，以及应用侧状态/
-  命令路由如何收敛；
-- World 权威边界：哪些语义域由 World 直接拥有，首批候选为焦点，其次是文本、
-  选区与 Canvas 状态；
+- Agency Host / 应用组合层：`libliui_agency_host` 已统一 World、可选
+  server/AT-SPI、时间推进与 UI 线程 tick（B-407/B-408）；B-464 已确认 Host
+  不拥有应用事件循环、handler 安装或状态路由，应用侧状态/命令路由的进一步
+  收敛仍待后续设计；
+- World 权威边界已确认为 B-464：应用/UI 是焦点、文本、选区与 Canvas 状态
+  的唯一写入者，World 保存共享语义快照并路由动作；
 - 授权粒度：在连接级 allow/deny 之外，是否以及如何在 `session.hello` 时按
   请求的 Profile/capability 授权，以及运行期授权界面；
 - 公共 UI 交互 API：文本编辑状态与离屏视觉布局/光标/选区几何已分别由
   `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`
-  覆盖（见 B-461）；焦点、键盘导航与浮层语义是否继续公开，或保持由
-  应用/World 持有；
+  覆盖（见 B-461）；B-464 已确认增加通用事件分发，但全局焦点、键盘遍历与
+  浮层语义继续由应用/World 持有；通用事件分发的具体 ABI 形态与首批适配
+  范围仍待设计确认；
+- v0.1 ABI 冻结已确认推迟到完整 ABI/API 兼容性审计之后（B-464）；首轮审计
+  已完成并见 [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)，
+  v0.1 冻结确认仍待用户决定；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；

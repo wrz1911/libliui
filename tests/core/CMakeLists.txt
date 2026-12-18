@@ -274,6 +274,11 @@ if(Python3_Interpreter_FOUND)
             --clang ${CMAKE_C_COMPILER}
             --check ${CMAKE_CURRENT_SOURCE_DIR}/expected_core_abi_headers.txt)
     set_tests_properties(core.abi_headers PROPERTIES TIMEOUT 20)
+    add_test(NAME core.abi_inventory
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_inventory.py
+            --root ${PROJECT_SOURCE_DIR})
+    set_tests_properties(core.abi_inventory PROPERTIES TIMEOUT 10)
 else()
     message(STATUS "Python3 not found; core.abi_headers snapshot test disabled")
 endif()

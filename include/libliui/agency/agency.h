@@ -291,7 +291,8 @@ libliui_agency_session_last_error(const libliui_agency_session *session);
 /*
  * Handles one JSON-RPC request. response_json is NULL for notifications; an
  * empty notifications_json is returned as NULL. Both outputs are owned by the
- * library.
+ * library. The caller must set *response_json and *notifications_json to NULL
+ * before each call and free any returned strings before reusing the outputs.
  */
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_session_handle_json(libliui_agency_session *session,

@@ -462,6 +462,20 @@
       "output": {
         "outputOnFailure": true
       }
+    },
+    {
+      "name": "file-picker",
+      "configurePreset": "file-picker",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "file-picker-static",
+      "configurePreset": "file-picker-static",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }

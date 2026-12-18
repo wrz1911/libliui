@@ -375,6 +375,9 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
   `libliui_ui_calendar_static`；`calendar` 预设通过 36/36、
   `calendar-static` 预设通过 53/53 测试（需要 tyme）；Wayland 测试无会话时
   SKIP，KWin 虚拟会话手动运行为 `calendar ui: drawn`；
+- `file-picker-static` 预设的共享/静态安装消费者通过；共享/静态
+  `pkg-config` 直接消费 `libliui_ui_file_picker` 也编译运行通过，静态消费者
+  不依赖 `liblibliui_ui_file_picker.so`/`liblibliui_ui.so`/`liblibliui_core.so`；
 - 静态测试可执行文件不依赖 `liblibliui_core.so`，系统依赖仍显示在动态依赖中；
 - 安装到临时前缀后，独立 CMake C 和 C++ 消费工程均链接
   `libliui::core_static` 并通过；
@@ -384,7 +387,7 @@ ABI 的字段追加和 `struct_size` 规则仍然适用于源码/行为兼容，
 - 默认 `LIBLIUI_BUILD_STATIC=OFF` 构建仍保持 32 项共享测试通过；
 - 安装到临时前缀后，独立 CMake 消费工程链接 `libliui::ui_static` 通过，
   `ldd` 不出现 `liblibliui_ui.so`/`liblibliui_core.so`；
-- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集与 `libliui_image` 有静态 target；
+- 公开 `libliui_ui` 当前本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集与 `libliui_image` 有静态 target；`libliui_ui_file_picker` 也提供 `libliui_ui_file_picker_static`；
   完整控件 API 与其余可选模块的静态 target 仍待后续；`libliui_ui_calendar_static`
   的静态 pkg-config 仍要求 tyme 归档位于链接器默认搜索路径或在命令行补充 `-L`。
 

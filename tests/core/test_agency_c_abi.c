@@ -21,6 +21,13 @@ static int failures;
         }                                                                                          \
     } while (0)
 
+static void free_notifications(char **notifications) {
+    if (notifications != NULL && *notifications != NULL) {
+        libliui_agency_string_free(*notifications);
+        *notifications = NULL;
+    }
+}
+
 static libliui_result on_action(void *userdata, const char *node,
                                  const char *action, const char *args_json) {
     (void)userdata;
@@ -415,6 +422,7 @@ int main(void) {
           g_command_calls == 1);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
     CHECK(libliui_agency_world_remove_command_handler(
               world, command_accept_token) == LIBLIUI_RESULT_OK);
     CHECK(libliui_agency_session_handle_json(
@@ -427,6 +435,7 @@ int main(void) {
           g_command_calls == 2);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
     CHECK(libliui_agency_world_remove_command_handler(
               world, command_decline_token) == LIBLIUI_RESULT_OK);
     uint64_t command_result_token = 0;
@@ -443,6 +452,7 @@ int main(void) {
     CHECK(g_command_result_calls == 1 && g_command_calls == 2);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
     CHECK(libliui_agency_world_remove_command_handler(
               world, command_result_token) == LIBLIUI_RESULT_OK);
 
@@ -455,6 +465,7 @@ int main(void) {
     CHECK(g_input_calls == 1);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
 
     uint64_t input_decline_token = 0;
     uint64_t input_accept_token = 0;
@@ -474,6 +485,7 @@ int main(void) {
           g_input_calls == 1);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
     CHECK(libliui_agency_world_remove_input_handler(
               world, input_accept_token) == LIBLIUI_RESULT_OK);
     CHECK(libliui_agency_session_handle_json(
@@ -486,6 +498,7 @@ int main(void) {
           g_input_calls == 2);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
     CHECK(libliui_agency_world_remove_input_handler(
               world, input_decline_token) == LIBLIUI_RESULT_OK);
 
@@ -512,6 +525,7 @@ int main(void) {
           libliui_agency_world_time(world) < 16.01);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
 
     CHECK(libliui_agency_session_handle_json(
               session,
@@ -520,6 +534,7 @@ int main(void) {
     CHECK(response != NULL && strstr(response, "-32601") != NULL);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
 
     CHECK(libliui_agency_session_handle_json(session, "{", &response,
                                              &notifications) ==
@@ -527,6 +542,7 @@ int main(void) {
     CHECK(response != NULL && strstr(response, "-32700") != NULL);
     libliui_agency_string_free(response);
     response = NULL;
+    free_notifications(&notifications);
 
     libliui_agency_grant at_grant = {0};
     at_grant.struct_size = (uint32_t)sizeof(at_grant);
@@ -547,6 +563,7 @@ int main(void) {
         CHECK(response != NULL && strstr(response, "-32001") != NULL);
         libliui_agency_string_free(response);
         response = NULL;
+        free_notifications(&notifications);
 
         CHECK(libliui_agency_session_handle_json(
                   at_session,
@@ -559,6 +576,7 @@ int main(void) {
         CHECK(response != NULL && strstr(response, "\"input\"") == NULL);
         libliui_agency_string_free(response);
         response = NULL;
+        free_notifications(&notifications);
 
         CHECK(libliui_agency_session_handle_json(
                   at_session,
