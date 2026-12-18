@@ -486,6 +486,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-418 | 公共 core 文本 ABI 追加 `libliui_core_text_grapheme_next/prev/floor/ceil`，用 UTF-8 字节偏移暴露 UAX #29 边界；调用方借用文本指针，偏移越界钳制 | 公共文本控件需要与内部 TextEdit 一致的字素语义，但不能调用隐藏的 core 内部符号；同步 core ABI 快照，B-24、B-409 |
 | B-419 | 公共 UI 增加有状态 `libliui_ui_text_edit_*` 与 C++26 `ui::TextEdit`（opaque handle、描述结构体、`struct_size`、UTF-8 字节偏移、create/destroy），管理文本、grapheme 选区、撤销/重做、IME preedit、按键文本回退和多行/单行插入；`apply_text_input` 按协议顺序处理 delete→commit→preedit 并合并为单个撤销快照；不包含布局、主题、窗口或键位映射 | 把景私有的多行编辑器状态和 IME/undo 逻辑下沉到公共 libui，同时保留应用对视觉换行、滚动和快捷键的所有权；公共 C ABI 作为稳定边界，B-417、B-418、B-17 |
 | B-420 | 景的 `set_text_input` 改为追踪真实光标矩形：按折行、纵向滚动和 preedit 计算 x/y/w/h，并同步 surrounding、cursor、anchor；单行搜索框同样跟随其光标；不再用整个输入框矩形充当候选窗锚点 | 输入法候选窗应跟随文本光标而非控件边框；Wayland 的 `set_cursor_rectangle` 必须随光标/预编辑变化更新，B-419、B-411 |
+| B-421 | 景默认工作区改为 `$HOME/jing`（启动时创建并 chdir），`app_settings` 持久化 `workspace_root`/`backup_source`，`JING_WORKSPACE` 可覆盖；默认备份范围与工作区相同；设置页路径/备份管理仍待后续实现 | 用户确认默认工作目录与备份范围应为 `~/jing`，而不是整个家目录或状态目录；为备份/操作账本提供稳定的 workspace 身份，B-419、B-420 |
 
 ## 3. 继承自 Lyren
 

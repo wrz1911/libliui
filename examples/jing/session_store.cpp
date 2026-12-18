@@ -459,6 +459,11 @@ bool SessionStore::ensure_schema() {
             media_type TEXT NOT NULL,
             created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS app_settings(
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
@@ -994,6 +999,43 @@ bool SessionStore::set_archived(std::string_view id, bool archived) {
         }
     }
     return true;
+}
+
+std::optional<std::string>
+SessionStore::app_setting(std::string_view key) const {
+    if (db_ == nullptr || key.empty()) {
+        return std::nullopt;
+    }
+    Statement statement(db_,
+                        "SELECT value FROM app_settings WHERE key = ?");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, key);
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    return column_text(statement.get(), 0);
+}
+
+bool SessionStore::set_app_setting(std::string_view key,
+                                   std::string_view value) {
+    if (db_ == nullptr || key.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "INSERT INTO app_settings(key, value, updated_at) "
+        "VALUES(?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET "
+        "value = excluded.value, updated_at = excluded.updated_at");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, key);
+    statement.bind_text(2, value);
+    statement.bind_int64(3, now_ms());
+    return statement.step_done();
 }
 
 bool SessionStore::load_current(std::string_view id,

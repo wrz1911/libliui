@@ -38,6 +38,11 @@ int main() {
         }
         jing::SessionStore store = std::move(*opened);
         check(store.create_new(), "create first session");
+        check(store.set_app_setting("workspace_root", "/home/test/jing"),
+              "store app setting");
+        check(store.app_setting("workspace_root") ==
+                  std::optional<std::string>("/home/test/jing"),
+              "read app setting");
         first_id = store.current_id();
         check(store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::user, "你", "第一个愿望"),
@@ -120,6 +125,9 @@ int main() {
             return 1;
         }
         jing::SessionStore store = std::move(*reopened);
+        check(store.app_setting("workspace_root") ==
+                  std::optional<std::string>("/home/test/jing"),
+              "app setting persists across reopen");
         check(store.sessions().size() == 2,
               "sessions persist across reopen");
         check(store.switch_to(first_id),

@@ -1873,13 +1873,14 @@ bool Agent::within_workspace(std::string_view path) const {
 }
 
 void Agent::emit(AgentEventKind kind, std::string title,
-                 std::string text, nlohmann::json history) const {
+                 std::string text, nlohmann::json history,
+                 std::string call_id) const {
     if (!event_) {
         return;
     }
     std::lock_guard lock(event_mutex_);
     event_(AgentEvent{kind, std::move(title), std::move(text),
-                      std::move(history)});
+                      std::move(history), std::move(call_id)});
 }
 
 void Agent::stop_all_shells() {
@@ -4075,7 +4076,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 }
             }
             emit(AgentEventKind::tool_call, name.empty() ? "tool" : name,
-                 arguments);
+                 arguments, {}, call_id);
             const std::string result = run_tool(name, arguments);
             history_.push_back({
                 {"role", "tool"},
@@ -4083,7 +4084,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
                 {"content", result},
             });
             emit(AgentEventKind::tool_result,
-                 name.empty() ? "tool" : name, result);
+                 name.empty() ? "tool" : name, result, {}, call_id);
             if (stop_requested()) {
                 emit_turn_cancelled();
                 return false;

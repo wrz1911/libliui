@@ -105,7 +105,10 @@
     保存 token；模型请求优先用 `x-dsh-auth-token`，否则回退 API key。
     账号面板在左栏“设置”；发送钮左侧管理当前会话的模型/思考强度。
   - 发送钮左侧还有权限模式（`read_only`/`workspace_write`/`full_access`），
-    按会话保存；工作区取进程启动目录，完全权限跳过 shell/文件写入审批。
+    按会话保存；工作区默认是 `$HOME/jing`（启动时创建并切换进程工作目录），
+    路径存 `app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖；默认备份
+    范围 `app_settings.backup_source` 初始化为同一路径；完全权限跳过
+    shell/文件写入审批。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

@@ -114,6 +114,7 @@ struct AgentEvent {
     std::string title;
     std::string text;
     nlohmann::json history;
+    std::string call_id;
 };
 
 using ApprovalFn = std::function<bool(std::string_view command)>;
@@ -216,6 +217,11 @@ public:
     void set_permission_mode(PermissionMode mode) {
         settings_.permission_mode = mode;
     }
+    void set_workspace_root(std::filesystem::path root) {
+        if (!root.empty()) {
+            settings_.workspace_root = std::move(root);
+        }
+    }
     void set_account_token(std::string token) {
         settings_.account_token = std::move(token);
     }
@@ -237,13 +243,18 @@ public:
     [[nodiscard]] PermissionMode permission_mode() const noexcept {
         return settings_.permission_mode;
     }
+    [[nodiscard]] const std::filesystem::path &
+    workspace_root() const noexcept {
+        return settings_.workspace_root;
+    }
 
 private:
     struct ShellJob;
     struct WatchJob;
 
     void emit(AgentEventKind kind, std::string title, std::string text,
-              nlohmann::json history = {}) const;
+              nlohmann::json history = {},
+              std::string call_id = {}) const;
     [[nodiscard]] bool run_turn_impl(std::string_view wish);
     [[nodiscard]] std::string run_tool(std::string_view name,
                                        std::string_view arguments);

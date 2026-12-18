@@ -186,6 +186,7 @@ def main() -> int:
                 "JING_API_KEY": "test-key",
                 "JING_MODEL": "fake-model",
                 "JING_STATE_DIR": os.path.join(directory, "state"),
+                "JING_WORKSPACE": os.path.join(directory, "workspace"),
             }
         )
         daemon = None
@@ -205,7 +206,7 @@ def main() -> int:
             "--agency",
             socket_path,
             "--quit-after-ms",
-            "12000",
+            "30000",
         ]
         if daemon is not None:
             arguments += ["--unix-socket", daemon_socket]

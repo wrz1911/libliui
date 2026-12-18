@@ -132,6 +132,9 @@ public:
     [[nodiscard]] std::optional<nlohmann::json>
     user_checkpoint(std::uint64_t entry_seq) const;
     bool set_archived(std::string_view id, bool archived);
+    [[nodiscard]] std::optional<std::string>
+    app_setting(std::string_view key) const;
+    bool set_app_setting(std::string_view key, std::string_view value);
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text,

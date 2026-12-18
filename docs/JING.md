@@ -252,13 +252,16 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 
 - `可查看`：文件和会话只读；`fs_open` 只接受读模式，写文件、修改工具和
   shell 都被拒绝，不弹审批；
-- `工作区内修改`：工作区是启动景时进程的当前目录；`fs_open` 读操作直接
+- `工作区内修改`：工作区默认为 `$HOME/jing`（尚未存在时启动时创建，
+  `JING_WORKSPACE` 可覆盖）；`fs_open` 读操作直接
   放行，工作区内文件写入直接放行，工作区外写入仍弹审批；shell 命令仍由
   用户确认（任意 shell 命令无法在无沙箱环境中保证不越过工作区）；
 - `完全权限`：文件读写与 shell 命令都不再弹审批。
 
 权限设置写入 `session_settings.permission_mode`，切换会话时恢复。
-工作区默认等于启动目录；可从该目录启动景来改变工作区。
+工作区路径保存在 `app_settings.workspace_root`，默认备份范围
+`app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
+工作区。当前设置页中的工作区/备份路径入口尚未完成。
 
 外部 Agent 控制：
 
@@ -485,11 +488,13 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 
 ```text
 jing.sqlite3               SQLite WAL：sessions / events / session_state /
-                           user_checkpoints / FTS5
+                           user_checkpoints / app_settings / FTS5
 sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
+- `app_settings` 保存全局设置（如 `workspace_root`、备份目录/开关），
+  与单会话的 `session_settings` 分离；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、

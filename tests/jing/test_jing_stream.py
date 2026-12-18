@@ -70,6 +70,7 @@ def main() -> int:
             "JING_API_KEY": "test-key",
             "JING_MODEL": "fake-model",
             "JING_STATE_DIR": state.name,
+            "JING_WORKSPACE": os.path.join(state.name, "workspace"),
         }
     )
     try:

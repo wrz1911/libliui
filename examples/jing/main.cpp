@@ -864,6 +864,73 @@ std::string session_root() {
     return "/tmp/libliui-jing";
 }
 
+std::string default_workspace_root() {
+    const std::string home = env_or("HOME");
+    if (!home.empty()) {
+        return home + "/jing";
+    }
+    return "jing";
+}
+
+std::string resolve_workspace_root(const jing::SessionStore &store) {
+    if (const std::string override_root = env_or("JING_WORKSPACE");
+        !override_root.empty()) {
+        return override_root;
+    }
+    if (const auto saved = store.app_setting("workspace_root");
+        saved && !saved->empty()) {
+        return *saved;
+    }
+    return default_workspace_root();
+}
+
+bool apply_workspace_root(jing::AgentSettings &settings,
+                          jing::SessionStore &store,
+                          std::string *error = nullptr) {
+    std::string root = resolve_workspace_root(store);
+    std::filesystem::path path(root);
+    std::error_code filesystem_error;
+    if (path.is_relative()) {
+        const auto base = std::filesystem::current_path(filesystem_error);
+        if (!filesystem_error) {
+            path = base / path;
+        }
+    }
+    path = path.lexically_normal();
+    std::filesystem::create_directories(path, filesystem_error);
+    if (filesystem_error) {
+        if (error != nullptr) {
+            *error = "无法创建默认工作区: " + filesystem_error.message();
+        }
+        return false;
+    }
+    const auto absolute =
+        std::filesystem::absolute(path, filesystem_error);
+    if (filesystem_error) {
+        if (error != nullptr) {
+            *error = "无法解析默认工作区: " + filesystem_error.message();
+        }
+        return false;
+    }
+    settings.workspace_root = absolute;
+    if (env_or("JING_WORKSPACE").empty()) {
+        (void)store.set_app_setting("workspace_root",
+                                    absolute.string());
+        if (!store.app_setting("backup_source")) {
+            (void)store.set_app_setting("backup_source",
+                                        absolute.string());
+        }
+    }
+    std::filesystem::current_path(absolute, filesystem_error);
+    if (filesystem_error) {
+        if (error != nullptr) {
+            *error = "无法进入默认工作区: " + filesystem_error.message();
+        }
+        return false;
+    }
+    return true;
+}
+
 std::string environment_text() {
     const auto description =
         libliui::native::environment_description();
@@ -7135,6 +7202,14 @@ int run_rpc_mode(jing::AgentSettings settings) {
     } else {
         (void)store.switch_to(store.sessions().front().id);
     }
+    {
+        std::string workspace_error;
+        if (!apply_workspace_root(settings, store, &workspace_error)) {
+            std::fprintf(stderr, "workspace failed: %s\n",
+                         workspace_error.c_str());
+            return 1;
+        }
+    }
     auto account = jing::DeepSeekAccount::open(session_root());
     const std::string base_model = settings.model;
     const std::string base_effort = settings.reasoning_effort;
@@ -7872,6 +7947,15 @@ int main(int argc, char **argv) {
     }
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
+    {
+        std::string workspace_error;
+        if (!apply_workspace_root(settings, *app.session_store,
+                                  &workspace_error)) {
+            std::fprintf(stderr, "workspace failed: %s\n",
+                         workspace_error.c_str());
+            return 1;
+        }
+    }
     app.account = jing::DeepSeekAccount::open(session_root());
     app.default_model = settings.model;
     app.default_reasoning_effort = settings.reasoning_effort;
