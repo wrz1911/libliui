@@ -295,11 +295,12 @@ std::string readme_text(
         "Created: " + std::string(timestamp) + "\n"
         "Source state: " + state_root.string() + "\n"
         "Backup directory: " + backup_root.string() + "\n\n"
-        "Included: jing.sqlite3 (SQLite online backup), blobs/, tools/.\n"
+        "Included: jing.sqlite3 (SQLite online backup), archive/, "
+        "blobs/, tools/.\n"
         "Excluded: deepseek-account.json, deepseek-device.json, exports/, "
         "snapshots/, keys and any unknown files.\n\n"
-        "Restore offline with Jing stopped: copy jing.sqlite3, blobs/ "
-        "and tools/ back to the state directory. Do not replace the "
+        "Restore offline with Jing stopped: copy jing.sqlite3, archive/, "
+        "blobs/ and tools/ back to the state directory. Do not replace the "
         "live database while Jing is running.\n";
 }
 
@@ -360,6 +361,42 @@ create_state_backup(const std::filesystem::path &state_root,
         !copy_tree(source / "tools", backup / "tools", failure)) {
         cleanup();
         return std::unexpected(failure);
+    }
+    {
+        const auto archive_source = source / "archive";
+        if (std::filesystem::is_directory(archive_source, error)) {
+            const auto archive_destination = backup / "archive";
+            std::filesystem::create_directories(
+                archive_destination, error);
+            if (error) {
+                cleanup();
+                return std::unexpected(
+                    "不能创建状态归档副本: " + error.message());
+            }
+            const auto archive_database =
+                archive_source / "jing-archive.sqlite3";
+            if (std::filesystem::is_regular_file(
+                    archive_database, error)) {
+                if (!backup_sqlite(
+                        archive_database,
+                        archive_destination /
+                            "jing-archive.sqlite3",
+                        failure)) {
+                    cleanup();
+                    return std::unexpected(failure);
+                }
+            }
+            if (!copy_blobs(
+                    archive_source / "blobs",
+                    archive_destination / "blobs",
+                    previous.empty()
+                        ? std::filesystem::path{}
+                        : previous / "archive" / "blobs",
+                    failure)) {
+                cleanup();
+                return std::unexpected(failure);
+            }
+        }
     }
     {
         std::ofstream readme(backup / "README.txt",

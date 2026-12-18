@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <ctime>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -74,6 +75,11 @@ struct StorageStats {
     std::uint64_t artifact_count = 0;
     std::uint64_t artifact_bytes = 0;
     std::uint64_t artifact_limit_bytes = 0;
+    std::uint64_t archive_database_bytes = 0;
+    std::uint64_t archive_blob_bytes = 0;
+    std::uint64_t archived_sessions = 0;
+    std::uint64_t archived_events = 0;
+    std::uint64_t archived_operations = 0;
     std::uint64_t free_bytes = 0;
     bool database_over_limit = false;
     bool artifacts_over_limit = false;
@@ -341,6 +347,16 @@ public:
     put_artifact(std::string_view data,
                  std::string_view media_type = "text/plain");
     [[nodiscard]] StorageStats storage_stats() const;
+    /*
+     * Move old non-current sessions' events/operations to the cold archive
+     * database (and their blobs to archive/blobs). The session rows remain
+     * hot so the sidebar keeps them; switch_to() thaws an archived session
+     * back into the hot database. With capacity_pressure=true the age
+     * threshold is ignored and the oldest non-current sessions are archived
+     * until the hot database drops below memory_db_limit_bytes.
+     */
+    std::size_t archive_idle_sessions(
+        std::time_t now = 0, bool capacity_pressure = false);
     [[nodiscard]] std::expected<std::string, std::string>
     read_artifact(std::string_view id, std::uint64_t offset = 0,
                   std::uint64_t max_bytes = 1048576) const;
@@ -350,6 +366,9 @@ private:
 
     bool ensure_schema();
     bool migrate_legacy();
+    bool ensure_archive();
+    bool archive_one_session(std::string_view session_id);
+    bool thaw_archived_session(std::string_view session_id);
     [[nodiscard]] std::uint64_t database_usage_bytes() const;
     [[nodiscard]] std::uint64_t artifact_usage_bytes() const;
     [[nodiscard]] std::uint64_t limit_bytes(
@@ -379,6 +398,7 @@ private:
     std::string model_;
     std::string reasoning_effort_;
     std::string permission_mode_;
+    bool archive_in_progress_ = false;
 };
 
 } // namespace jing

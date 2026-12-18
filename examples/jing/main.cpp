@@ -9810,6 +9810,11 @@ private:
                     live_assistant_.clear();
                     persist_agent_history();
                     if (session_store) {
+                        (void)session_store->archive_idle_sessions();
+                        (void)session_store->archive_idle_sessions(
+                            0, true);
+                    }
+                    if (session_store) {
                         auto snapshot =
                             session_store->automatic_snapshot(7);
                         if (!snapshot) {
@@ -10148,6 +10153,8 @@ int run_rpc_mode(jing::AgentSettings settings) {
     } else {
         (void)store.switch_to(store.sessions().front().id);
     }
+    (void)store.archive_idle_sessions();
+    (void)store.archive_idle_sessions(0, true);
     {
         std::string workspace_error;
         if (!apply_workspace_root(settings, store, &workspace_error)) {
@@ -10496,6 +10503,8 @@ int run_rpc_mode(jing::AgentSettings settings) {
                     break;
                 case jing::AgentEventKind::turn_finished:
                     (void)store.save_agent_history();
+                    (void)store.archive_idle_sessions();
+                    (void)store.archive_idle_sessions(0, true);
                     running.store(false);
                     break;
                 default:
@@ -11059,6 +11068,8 @@ int main(int argc, char **argv) {
     } else {
         (void)initial_store.create_new();
     }
+    (void)initial_store.archive_idle_sessions();
+    (void)initial_store.archive_idle_sessions(0, true);
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
     {

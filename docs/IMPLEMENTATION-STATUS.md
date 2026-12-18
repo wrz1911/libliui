@@ -507,7 +507,14 @@
   `memory_status`；`memory_db_limit_bytes` 默认 1 GiB、
   `memory_blob_limit_bytes` 默认 512 MiB；超限时 artifact 写入拒绝并
   明确报错，大事件回退为带标记的 2 KiB 预览；`jing.session`/
-  `jing.memory` 覆盖。冷归档仍未实现；
+  `jing.memory` 覆盖；
+- 冷归档：`archive/jing-archive.sqlite3` + `archive/blobs/`；启动和每轮
+  按 `memory_archive_days`（默认 90）迁移非当前会话，热库超过
+  `memory_db_limit_bytes` 时按最旧优先继续迁移；迁移 events/operations/
+  session_state/user_checkpoints；热冷联合检索、session_read/
+  operation_by_id/read_artifact 回退，`switch_to` 解冻；迁移后
+  checkpoint+VACUUM；`state_backup` 采用在线备份复制 archive 数据库；
+  `jing.sessions`/`jing.state_backup`/`jing.memory` 覆盖；
 - 远端归因研究：`JING-REMOTE-ATTRIBUTION-RESEARCH.md` 记录现状、外部
   约束和建议（machine-id+boot_id、远端 pid 传播、operator host 字段、
   journal fail-closed）；本轮只研究，不改运行时；

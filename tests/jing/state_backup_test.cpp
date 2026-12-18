@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -47,6 +48,21 @@ int main() {
                        jing::Entry::Kind::user, "你",
                        "state backup test"),
           "append source event");
+    const std::string archived_session = store.current_id();
+    (void)store.set_agent_history(
+        nlohmann::json::array({{{"role", "user"},
+                                {"content", "state backup test"}}}));
+    check(store.save_agent_history(),
+          "save source agent history");
+    check(store.create_new(),
+          "create second session for state archive");
+    check(store.append(jing::Entry::Channel::conversation,
+                       jing::Entry::Kind::user, "你",
+                       "current session"),
+          "append second session event");
+    check(store.archive_idle_sessions(
+              std::time(nullptr) + 100 * 86400) == 1,
+          "archive old session before state backup");
     std::filesystem::create_directories(state / "tools" / "nested");
     write_file(state / "tools" / "nested" / "tool.sh", "echo ok\n");
     std::filesystem::create_directories(state / "blobs");
@@ -69,6 +85,9 @@ int main() {
         check(std::filesystem::is_regular_file(backup / "README.txt"),
               "state backup contains readme");
         check(std::filesystem::is_regular_file(
+                  backup / "archive" / "jing-archive.sqlite3"),
+              "state backup contains cold archive database");
+        check(std::filesystem::is_regular_file(
                   backup / "tools" / "nested" / "tool.sh"),
               "state backup contains tools");
         check(std::filesystem::is_regular_file(
@@ -90,6 +109,10 @@ int main() {
         if (restored) {
             check(!restored->sessions().empty(),
                   "backed up database has sessions");
+            check(restored->storage_stats().archived_sessions == 1,
+                  "backed up database keeps archived session");
+            check(!restored->read_entries(archived_session).empty(),
+                  "backed up archive keeps cold events");
         }
     }
     const auto second = jing::create_state_backup(

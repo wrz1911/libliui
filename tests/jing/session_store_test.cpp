@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <ctime>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -620,6 +621,136 @@ int main() {
                   "memory stats reflect artifact quota");
         }
         std::filesystem::remove_all(quota_root, error);
+    }
+
+    {
+        const std::filesystem::path cold_root =
+            std::filesystem::temp_directory_path() /
+            ("libliui-jing-cold-archive-test-" +
+             std::to_string(static_cast<long long>(::getpid())));
+        std::filesystem::remove_all(cold_root, error);
+        auto opened = jing::SessionStore::open(cold_root.string());
+        check(opened.has_value(), "open cold archive store");
+        if (opened) {
+            jing::SessionStore store = std::move(*opened);
+            check(store.create_new(),
+                  "create cold archive source session");
+            const std::string archive_session = store.current_id();
+            const std::string large =
+                "cold-archive-prefix " +
+                std::string(40000, 'c') + " cold-archive-tail";
+            check(store.append(jing::Entry::Channel::system,
+                               jing::Entry::Kind::tool,
+                               "cold archive output", large),
+                  "append large cold archive entry");
+            const std::string small = "small cold archive event";
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "small",
+                               small),
+                  "append small cold archive entry");
+            check(store.begin_operation(
+                      "call-cold", "shell", "printf cold-archive",
+                      R"({"command":"printf cold-archive"})",
+                      "/home/test/cold", "/home/test/cold", 9),
+                  "begin cold archive operation");
+            check(store.finish_operation("call-cold", 11, 4321),
+                  "finish cold archive operation");
+            (void)store.set_agent_history(
+                nlohmann::json::array(
+                    {{{"role", "user"},
+                      {"content", "cold archive history"}}}));
+            check(store.save_agent_history(),
+                  "save cold archive agent history");
+            check(store.save_user_checkpoint(
+                      2, nlohmann::json::array(
+                             {{{"value", "cold checkpoint"}}})),
+                  "save cold archive user checkpoint");
+            check(store.create_new(),
+                  "create current session after archive candidate");
+            const std::string current = store.current_id();
+            check(store.append(jing::Entry::Channel::conversation,
+                               jing::Entry::Kind::user, "current",
+                               "current session event"),
+                  "append current session event");
+            const std::size_t archived = store.archive_idle_sessions(
+                std::time(nullptr) + 100 * 86400);
+            check(archived == 1,
+                  "old non-current session is archived");
+            const auto stats = store.storage_stats();
+            check(stats.archived_sessions == 1 &&
+                      stats.archived_events >= 2 &&
+                      stats.archived_operations >= 1,
+                  "storage stats include archived counts");
+            const auto archived_entries =
+                store.read_entries(archive_session, 0, 50);
+            std::string artifact_id;
+            bool saw_large = false;
+            for (const auto &entry : archived_entries) {
+                if (!entry.artifact_id.empty()) {
+                    artifact_id = entry.artifact_id;
+                }
+                if (entry.title == "cold archive output") {
+                    saw_large = true;
+                }
+            }
+            check(saw_large && !artifact_id.empty(),
+                  "read_entries merges archived rows");
+            if (!artifact_id.empty()) {
+                const auto bytes =
+                    store.read_artifact(artifact_id, 0, 100000);
+                check(bytes && *bytes == large,
+                      "read_artifact falls back to archive blobs");
+            }
+            check(!store.search("cold-archive-tail").empty(),
+                  "event search includes archived FTS");
+            check(!store.search("cold-archive-tail",
+                                archive_session, 10)
+                       .empty() &&
+                      store.search("cold-archive-tail", current, 10)
+                          .empty(),
+                  "archived event search honors session filter");
+            const auto operations = store.search_operations(
+                "call-cold", "/home/test/cold", 0, 0, 10);
+            check(operations.size() == 1 &&
+                      operations[0].call_id == "call-cold",
+                  "operation search includes archived operations");
+            if (!operations.empty()) {
+                const auto operation =
+                    store.operation_by_id(operations[0].id);
+                check(operation &&
+                          operation->call_id == "call-cold",
+                      "operation lookup falls back to archive");
+            }
+            const auto latest =
+                store.latest_operation(archive_session);
+            check(latest && latest->call_id == "call-cold",
+                  "latest operation falls back to archive");
+            check(store.switch_to(archive_session),
+                  "switching to an archived session thaws it");
+            check(store.current_id() == archive_session &&
+                      store.storage_stats().archived_sessions == 0,
+                  "thaw restores session rows to hot storage");
+            check(store.agent_history().size() == 1 &&
+                      store.user_checkpoint(2).has_value(),
+                  "thaw restores session state and checkpoints");
+            check(!store.entries().empty() &&
+                      store.entries().front().title ==
+                          "cold archive output",
+                  "thawed entries load as current session");
+            if (!artifact_id.empty()) {
+                const auto bytes =
+                    store.read_artifact(artifact_id, 0, 100000);
+                check(bytes && *bytes == large,
+                      "thawed artifact remains readable");
+            }
+            check(store.switch_to(current),
+                  "switch back to current session");
+            (void)store.set_app_setting(
+                "memory_db_limit_bytes", "1");
+            check(store.archive_idle_sessions(0, true) == 1,
+                  "capacity pressure archives oldest non-current session");
+        }
+        std::filesystem::remove_all(cold_root, error);
     }
 
     {

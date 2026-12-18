@@ -134,7 +134,12 @@
     热库容量：Agent `memory_status` 读 `SessionStore::storage_stats`；
     `memory_db_limit_bytes` 默认 1GiB、`memory_blob_limit_bytes` 默认
     512MiB。超限时 `put_artifact` 明确拒绝，大事件回退为带“存储降级”
-    标记的 2KiB UTF-8 预览且事件不丢；冷归档/旧数据迁移仍未实现。
+    标记的 2KiB UTF-8 预览且事件不丢。
+    冷归档：非当前会话按 `memory_archive_days`（默认 90）或热库超限时
+    迁移到 `archive/jing-archive.sqlite3`（events/operations/FTS）与
+    `archive/blobs/`，含 session_state/user_checkpoints；搜索/读取/
+    operation_by_id/read_artifact 联合冷库；`switch_to` 解冻；迁移后
+    checkpoint+VACUUM；state_backup 包含 archive/。
     远端 unixd 归因研究见 `docs/JING-REMOTE-ATTRIBUTION-RESEARCH.md`：
     hello 需未来增加 host_id/boot_id，operation 需执行 host 字段，journal
     对跨主机必须 fail-closed；当前只研究未实现。

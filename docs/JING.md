@@ -562,7 +562,9 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 ```text
 jing.sqlite3               SQLite WAL：sessions / events / session_state /
                            user_checkpoints / app_settings / operations /
-                           backups / FTS5
+                           backups / archived_sessions / FTS5
+archive/jing-archive.sqlite3  冷归档 events / operations / FTS5
+archive/blobs/<id>         冷归档 artifact 文件
 sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
@@ -571,7 +573,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `git_backup_path`、`git_backup_enabled`、`btrfs_snapshot_enabled`、
   `git_history_retention_enabled`、`state_backup_path`、
   `state_retention_enabled`、`memory_db_limit_bytes`、
-  `memory_blob_limit_bytes` 等），与单会话的
+  `memory_blob_limit_bytes`、`memory_archive_enabled`、
+  `memory_archive_days` 等），与单会话的
   `session_settings` 分离；
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
@@ -796,6 +799,8 @@ kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话�
 
 - `jing.sqlite3`：通过 SQLite online backup API 生成一致副本，不复制运行中
   的 WAL/SHM 文件；
+- `archive/jing-archive.sqlite3` 与 `archive/blobs/`：同样用在线备份/按
+  目录复制；
 - `blobs/` 与 `tools/`：按目录递归复制。
 
 默认排除 `deepseek-account.json`、`deepseek-device.json`、`exports/`、
@@ -828,9 +833,31 @@ operations、artifact 的行数与文本字节，以及磁盘剩余空间；Agen
 当超过热库或 blob 限制时，`put_artifact` 返回明确错误；普通事件写入仍继续。
 若 >16 KiB 的事件本应写入 artifact，`append` 会降级为前 2 KiB 的有效 UTF-8
 预览并附加“存储降级：完整内容未保存”标记，事件不会丢失，FTS 只索引这份
-预览；`memory_status` 的 `degraded` 反映当前是否处于超限状态。这是容量
-背压，不是冷归档：当前没有自动移动旧事件/操作/artifact 到冷库，达到限制后
-旧数据不会自动删除或迁移。
+预览；`memory_status` 的 `degraded` 反映当前是否处于超限状态。写入背压
+与冷归档是两条独立路径：即使 artifact 写入被截断，已有旧数据仍会按下面
+的冷归档规则迁移。
+
+### 冷归档（events / operations / blobs）
+
+冷库是状态目录下的 `archive/jing-archive.sqlite3`，包含
+`archived_events`、`archived_operations` 及各自的 FTS5 表；被移走的
+artifact 文件位于 `archive/blobs/<id>`。热库仍保留 `sessions` 行，所以
+侧栏会话列表和最老事件引用不会消失。
+
+- `memory_archive_enabled` 默认开，`memory_archive_days` 默认 90；景启动
+  和 Agent 每轮结束时，把非当前会话中 `updated_at` 超过阈值的整会话
+  events/operations（以及 session_state、user_checkpoints）移到冷库；
+- 如果热库超过 `memory_db_limit_bytes`，同样的维护会忽略年龄阈值，按
+  `updated_at` 从旧到新迁移非当前会话，直到热库回到限制以下；
+- 当前会话永不归档；整会话迁移前保留原始事件/操作 id 与 seq；仅当某个
+  artifact 不再被任何热事件引用时才把它移到 `archive/blobs/`；
+- `session_search`/`memory_search`/`operation_search` 同时查热库与冷库
+  FTS；`session_read`、`operation_by_id`、`read_artifact` 有冷库回退；
+- `switch_to` 打开一个已归档会话时会把它的事件/操作移回热库（保留 id/
+  seq），从而继续编辑和追加；已移动的 blob 仍可经归档路径读取；
+- 冷归档文件是单个 SQLite 文件，不是月度分片；归档本身当前不自动删除。
+  `state_backup` 会通过 SQLite online backup 复制归档数据库并复制
+  `archive/blobs/`，因此离线状态备份包含冷数据。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以

@@ -56,7 +56,8 @@
 | 状态备份时间桶自动保留 | 完成 | `retention.cpp`、`prune_state_backups_json`、B-441 |
 | 备份授权缓存（TTL root helper serve） | 完成；真实 Polkit 启动未自动测 | `backup_helper.cpp`、`backup_agent.cpp`、B-439 |
 | Git 历史轮换归档与自动/检查点归档清理 | 完成 | `git_history.cpp`、`retain_git_history_json`、B-442 |
-| 热库容量观测与 artifact 写入降级 | 部分完成：`memory_status`、配额与预览回退；冷归档未做 | `storage_stats`、`memory_status_json`、B-443 |
+| 热库容量观测与 artifact 写入降级 | 完成：`memory_status`、配额与预览回退；冷归档见 B-444 | `storage_stats`、`memory_status_json`、B-443 |
+| 冷归档 events/operations/blobs/session_state/checkpoints | 完成：单归档 SQLite + archive/blobs，热冷联合检索，切换解冻，状态备份包含 archive | `session_store.cpp`、`archive_idle_sessions`、B-444 |
 | 操作↔备份显式链接、`backup_links` | 完成 | `backup_links`、恢复/工具测试 |
 | 操作上下文聚合操作/事件/备份/journal | 完成 | `memory_service.cpp`、真实 AI 交互 |
 | 旧备份分页/搜索 | 完成 | `backup_search`、`jing.backup_agent` |
@@ -79,7 +80,7 @@
 | 状态备份自动保留 | 已实现时间桶清理（最新必留，manual/agent 均参与，开关默认开）；见 B-441 |
 | 定时验证/演练 | 不做（B-440）：`backup_verify`/`backup_drill` 仍由 Agent/用户触发 |
 | 异地/加密 | 暂缓/不做（B-440）：无 btrfs send 异地、无加密状态/Git 备份 |
-| 冷归档/容量配额 | `memory_status` 与 blob/热库阈值、artifact 预览降级已实现；sessions/events/operations 的冷归档、自动迁移/删除仍未实现 |
+| 冷归档/容量配额 | 已实现热库/blob 阈值、写入降级与单归档冷库；归档自身不自动清理，sessions 行保留热库以维持侧栏，未做按月分片 |
 | 远端 journal 关联 | 研究完成（`JING-REMOTE-ATTRIBUTION-RESEARCH.md`）：建议 unixd hello 增加 machine-id/boot_id/hostname，operation 增加执行 host 字段，journal fail-closed；运行时代码未改 |
 | 在线恢复状态 | 保留离线恢复（B-440），不做在线替换 |
 | 语义回忆 | 暂缓（B-440）：摘要/向量/图索引不做 |
