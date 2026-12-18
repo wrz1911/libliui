@@ -60,7 +60,6 @@
 | 常驻 root helper 服务 | 自动 btrfs 仍经 `pkexec`；批量 prune 和最小间隔只是受控削减，不是常驻授权 |
 | Git 历史自动保留 | Git 备份仍只靠 maintenance/无变化不提交，不做历史裁剪；长期会随工作区变更增长 |
 | 状态备份自动保留 | 状态备份只有 blobs 硬链接去重，没有 state backup 数量/时间桶清理 |
-| jobs 生命周期 | 已加保留最近 2000 条 finished job，但还有多实例共用状态目录时互标中断的风险 |
 | 定时验证/演练 | `backup_verify`/`backup_drill` 仍需 Agent/用户触发，没有周期调度与告警 |
 | 异地/加密 | 无 btrfs send 异地、无加密状态/Git 备份；本地快照不替代异地备份 |
 | 冷归档/容量配额 | sessions/events/operations/blobs 没有冷归档、大小阈值或自动降级 |
