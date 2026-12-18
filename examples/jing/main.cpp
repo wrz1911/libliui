@@ -38,6 +38,7 @@
 #include "recovery.hpp"
 #include "session_recall.hpp"
 #include "session_store.hpp"
+#include "state_backup.hpp"
 #include "storage_capabilities.hpp"
 #include "libliui/agency/agency.h"
 #include "libliui/agency_host/host.h"
@@ -172,12 +173,14 @@ enum class SettingsTab {
     backup,
     snapshots,
     recovery,
+    state,
 };
 
 enum class PathPickerTarget {
     workspace,
     git_backup,
     recovery_export,
+    state_backup,
 };
 
 struct PathPickerResult {
@@ -230,6 +233,12 @@ struct RecoveryOutcome {
     bool pre_restore_changed = false;
     std::string exported_artifact;
     std::string restore_script;
+};
+
+struct StateBackupOutcome {
+    bool ok = false;
+    std::string path;
+    std::string message;
 };
 
 struct ScrollBarMetrics {
@@ -399,8 +408,8 @@ Rect account_close_rect() {
 Rect settings_tab_rect(int index) {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 24.0f +
-                    static_cast<float>(index) * 112.0f,
-                panel.y + 58.0f, 104.0f, 30.0f};
+                    static_cast<float>(index) * 100.0f,
+                panel.y + 58.0f, 92.0f, 30.0f};
 }
 
 Rect workspace_pick_rect() {
@@ -499,6 +508,18 @@ Rect recovery_export_rect() {
     const Rect panel = account_panel_rect();
     return Rect{panel.x + 474.0f, panel.y + 426.0f, 140.0f,
                 38.0f};
+}
+
+Rect state_pick_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 246.0f, 180.0f,
+                34.0f};
+}
+
+Rect state_run_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 216.0f, panel.y + 246.0f, 180.0f,
+                34.0f};
 }
 
 Rect sidebar_new_chat_rect() {
@@ -3504,6 +3525,10 @@ public:
             recovery_thread_.request_stop();
             recovery_thread_.join();
         }
+        if (state_backup_thread_.joinable()) {
+            state_backup_thread_.request_stop();
+            state_backup_thread_.join();
+        }
         if (agent) {
             agent->cancel();
         }
@@ -3690,6 +3715,120 @@ public:
         return true;
     }
 
+    std::string state_backup_path() const {
+        if (!session_store) {
+            return {};
+        }
+        return session_store->app_setting("state_backup_path")
+            .value_or(std::string{});
+    }
+
+    bool set_state_backup_path(const std::string &path) {
+        std::error_code error;
+        if (!std::filesystem::is_directory(path, error) ||
+            !session_store) {
+            status = "状态备份目录不存在";
+            request_frame();
+            return false;
+        }
+        const auto absolute =
+            std::filesystem::absolute(path, error).lexically_normal();
+        if (error) {
+            status = "不能解析状态备份目录";
+            request_frame();
+            return false;
+        }
+        if (jing::path_is_within(session_store->root(), absolute)) {
+            status = "状态备份目录不能位于状态目录内";
+            request_frame();
+            return false;
+        }
+        (void)session_store->set_app_setting(
+            "state_backup_path", absolute.string());
+        state_backup_note_ = "状态备份目录已设置为 " +
+                             absolute.string();
+        status = state_backup_note_;
+        request_frame();
+        return true;
+    }
+
+    void start_state_backup() {
+        if (state_backup_busy_.load() || !session_store) {
+            return;
+        }
+        if (busy_ || git_backup_busy_.load() ||
+            snapshot_busy_.load() || recovery_busy_.load() ||
+            path_picker_busy_.load()) {
+            state_backup_note_ =
+                "当前有任务或其他备份操作，完成后再备份状态";
+            request_frame();
+            return;
+        }
+        const std::string destination = state_backup_path();
+        if (destination.empty()) {
+            state_backup_note_ = "请先设置状态备份目录";
+            request_frame();
+            return;
+        }
+        if (state_backup_thread_.joinable()) {
+            state_backup_thread_.join();
+        }
+        state_backup_busy_.store(true);
+        state_backup_note_ = "正在备份景状态…";
+        request_frame();
+        const std::string source = session_store->root().string();
+        state_backup_thread_ = std::jthread(
+            [this, source, destination](std::stop_token) {
+                StateBackupOutcome outcome;
+                try {
+                    const auto result =
+                        jing::create_state_backup(source,
+                                                  destination);
+                    if (result) {
+                        outcome.ok = true;
+                        outcome.path = result->path;
+                    } else {
+                        outcome.message = result.error();
+                    }
+                } catch (const std::exception &error) {
+                    outcome.message = error.what();
+                } catch (...) {
+                    outcome.message = "状态备份发生未知错误";
+                }
+                {
+                    std::lock_guard lock(state_backup_mutex_);
+                    state_backup_result_ = std::move(outcome);
+                }
+                wake_ui();
+            });
+    }
+
+    void apply_state_backup_outcome(
+        const StateBackupOutcome &outcome) {
+        state_backup_busy_.store(false);
+        if (!outcome.ok) {
+            state_backup_note_ = truncate_text(
+                "状态备份失败: " + outcome.message, 120);
+            status = "状态备份失败";
+            request_frame();
+            return;
+        }
+        const std::string source =
+            session_store ? session_store->root().string() : "";
+        const std::string name =
+            std::filesystem::path(outcome.path).filename().string();
+        if (session_store) {
+            (void)session_store->add_backup(
+                "state", outcome.path, source, name,
+                "selective state backup",
+                session_store->current_id());
+        }
+        state_backup_note_ =
+            "状态备份完成: " + outcome.path;
+        status = "状态备份完成";
+        request_frame();
+    }
+
     void apply_path_picker_result(const PathPickerResult &result) {
         path_picker_busy_.store(false);
         if (result.path.empty()) {
@@ -3706,6 +3845,9 @@ public:
                 break;
             case PathPickerTarget::recovery_export:
                 start_recovery_export(result.path);
+                break;
+            case PathPickerTarget::state_backup:
+                (void)set_state_backup_path(result.path);
                 break;
         }
     }
@@ -4852,8 +4994,8 @@ public:
         (void)canvas.draw_text(panel.x + 24.0f, panel.y + 42.0f,
                                "设置", TextRole::title,
                                ThemeColor::text);
-        static constexpr std::array<std::string_view, 5> tabs = {
-            "账号", "工作区", "备份", "快照", "恢复"};
+        static constexpr std::array<std::string_view, 6> tabs = {
+            "账号", "工作区", "备份", "快照", "恢复", "状态"};
         for (std::size_t index = 0; index < tabs.size(); ++index) {
             const Rect tab = settings_tab_rect(
                 static_cast<int>(index));
@@ -4862,7 +5004,8 @@ public:
                 (index == 1 && settings_tab_ == SettingsTab::workspace) ||
                 (index == 2 && settings_tab_ == SettingsTab::backup) ||
                 (index == 3 && settings_tab_ == SettingsTab::snapshots) ||
-                (index == 4 && settings_tab_ == SettingsTab::recovery);
+                (index == 4 && settings_tab_ == SettingsTab::recovery) ||
+                (index == 5 && settings_tab_ == SettingsTab::state);
             (void)canvas.draw_text(
                 tab.x + 10.0f, tab.y + 20.0f, tabs[index],
                 TextRole::label,
@@ -5366,6 +5509,95 @@ public:
                     export_offline);
                 break;
             }
+            case SettingsTab::state: {
+                const std::string state_root =
+                    session_store ? session_store->root().string()
+                                  : std::string{};
+                const std::string destination = state_backup_path();
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 122.0f,
+                    "状态数据目录", TextRole::label,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 150.0f,
+                    truncate_text(state_root, 78), TextRole::body,
+                    ThemeColor::text);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 186.0f,
+                    "状态备份目录", TextRole::label,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 214.0f,
+                    destination.empty()
+                        ? std::string("未设置")
+                        : truncate_text(destination, 78),
+                    TextRole::body, ThemeColor::text);
+                libliui::ui::ButtonDesc pick;
+                pick.label = path_picker_busy_.load()
+                                 ? "正在选择目录…"
+                                 : "选择状态备份目录";
+                pick.kind = libliui::ui::ButtonKind::secondary;
+                pick.height = 34.0f;
+                if (path_picker_busy_.load() ||
+                    state_backup_busy_.load() ||
+                    recovery_busy_.load()) {
+                    pick.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, state_pick_rect(), pick);
+                libliui::ui::ButtonDesc run;
+                run.label = state_backup_busy_.load()
+                                ? "正在备份状态…"
+                                : "立即备份景状态";
+                run.kind = libliui::ui::ButtonKind::primary;
+                run.height = 34.0f;
+                if (state_backup_busy_.load() || busy_ ||
+                    destination.empty() ||
+                    git_backup_busy_.load() ||
+                    snapshot_busy_.load() ||
+                    recovery_busy_.load() ||
+                    path_picker_busy_.load()) {
+                    run.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, state_run_rect(), run);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 292.0f,
+                    "纳入：jing.sqlite3、blobs/、tools/",
+                    TextRole::caption, ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 316.0f,
+                    "排除：账号凭据、exports/、snapshots/ 与未知文件",
+                    TextRole::caption, ThemeColor::text_dim);
+                std::string note = state_backup_note_;
+                if (note.empty() && session_store) {
+                    const auto latest =
+                        session_store->latest_backup("state");
+                    if (latest) {
+                        note = "最近状态备份: " +
+                               std::filesystem::path(
+                                   latest->target)
+                                   .filename()
+                                   .string() +
+                               " · " +
+                               entry_time_label(latest->created_at);
+                    }
+                }
+                if (note.empty()) {
+                    note = "状态备份需在停止景后离线恢复。";
+                }
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 352.0f,
+                    truncate_text(note, 90), TextRole::caption,
+                    ThemeColor::text_dim);
+                (void)canvas.draw_text(
+                    panel.x + 24.0f, panel.y + 386.0f,
+                    "使用 SQLite 在线备份；不复制账号/设备凭据。",
+                    TextRole::caption, ThemeColor::text_dim);
+                break;
+            }
         }
         libliui::ui::ButtonDesc close;
         close.label = "关闭";
@@ -5824,7 +6056,7 @@ public:
                 } else if (contains(account_panel_rect(), event.x,
                                     event.y)) {
                     bool switched_tab = false;
-                    for (int index = 0; index < 5; ++index) {
+                    for (int index = 0; index < 6; ++index) {
                         if (!contains(settings_tab_rect(index), event.x,
                                       event.y)) {
                             continue;
@@ -5836,7 +6068,9 @@ public:
                                                ? SettingsTab::backup
                                                : index == 3
                                                      ? SettingsTab::snapshots
-                                                     : SettingsTab::recovery;
+                                                     : index == 4
+                                                           ? SettingsTab::recovery
+                                                           : SettingsTab::state;
                         switched_tab = true;
                         break;
                     }
@@ -5996,6 +6230,18 @@ public:
                                 }
                                 break;
                             }
+                        }
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::state &&
+                               !state_backup_busy_.load()) {
+                        if (contains(state_pick_rect(), event.x,
+                                     event.y) &&
+                            !path_picker_busy_.load()) {
+                            start_directory_picker(
+                                PathPickerTarget::state_backup);
+                        } else if (contains(state_run_rect(), event.x,
+                                            event.y)) {
+                            start_state_backup();
                         }
                     }
                 } else if (!contains(account_panel_rect(), event.x,
@@ -8521,6 +8767,18 @@ private:
         if (recovery_outcome) {
             apply_recovery_outcome(*recovery_outcome);
         }
+        std::optional<StateBackupOutcome> state_backup_outcome;
+        {
+            std::lock_guard lock(state_backup_mutex_);
+            if (state_backup_result_) {
+                state_backup_outcome =
+                    std::move(*state_backup_result_);
+                state_backup_result_.reset();
+            }
+        }
+        if (state_backup_outcome) {
+            apply_state_backup_outcome(*state_backup_outcome);
+        }
         std::deque<QueuedEvent> events;
         {
             std::lock_guard lock(queue_mutex_);
@@ -9134,6 +9392,11 @@ private:
     std::mutex recovery_mutex_;
     std::optional<RecoveryOutcome> recovery_result_;
     std::uint64_t recovery_operation_counter_ = 0;
+    std::jthread state_backup_thread_;
+    std::atomic_bool state_backup_busy_{false};
+    std::mutex state_backup_mutex_;
+    std::optional<StateBackupOutcome> state_backup_result_;
+    std::string state_backup_note_;
     bool model_menu_open_ = false;
     bool permission_menu_open_ = false;
     bool account_panel_open_ = false;

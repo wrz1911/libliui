@@ -468,7 +468,7 @@
   `$HOME/jing`（`app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖，
   启动时创建并切换进程工作目录），读文件免审批，工作区内写入免审批，
   工作区外写入和普通 shell 仍需审批；完全权限不弹审批；模式随会话持久化；
-- 设置面板：账号/工作区/备份/快照/恢复五个页签；原生目录选择器修改工作区与 Git
+- 设置面板：账号/工作区/备份/快照/恢复/状态六个页签；原生目录选择器修改工作区与 Git
   备份目录，工作区切换现行更新 cwd/Agent/设置；备份页签可开关自动 Git
   备份与立即备份（外部裸仓、标准 git、无变化不提交），`backups` 记录引用；
   快照页签支持初始化工作区子卷、创建/自动快照、列表与确认删除（root
@@ -476,6 +476,10 @@
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；真实删除和
   离线恢复包导出（Git bundle / btrfs 目录副本 + 恢复脚本已验证）；真实
   删除、root/Polkit 与系统级自动恢复仍待验证；
+- 选择性状态备份：状态页签选择状态备份目录并立即备份；SQLite online
+  backup API 复制 jing.sqlite3，只复制 blobs/、tools/，排除账号凭据、
+  exports/、snapshots/ 与未知文件；写 README 并记 backups kind=state；
+  `jing.state_backup` 和 `jing.recovery_ui` 验收；
 - 景的三栏布局：无外圈卡片/栏间空隙，1px 细线隔开侧栏、会话和系统栏；
   栏宽随窗口与全屏缩放，会话列/输入卡分别限制为 880px/912px 并保持居中对齐；
 - 景的轨迹 Tab：中间栏增加“聊天/轨迹”Tab，默认“聊天”；轨迹按当前 session 的

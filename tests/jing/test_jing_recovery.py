@@ -137,7 +137,7 @@ def main() -> int:
 
             # Default settings window geometry and tab positions.
             click(100.0, 725.0, 1.0)
-            click(794.0, 173.0, 0.8)
+            click(740.0, 173.0, 0.8)
             click(300.0, 287.0, 1.0)
             click(300.0, 287.0, 0.5)
             click(384.0, 545.0, 1.0)
@@ -174,6 +174,71 @@ def main() -> int:
                 print(
                     f"recovery ledger/safety backup missing: "
                     f"{operations!r} {pre_restore!r}",
+                    file=sys.stderr,
+                )
+                return 1
+
+            state_backup_root = root / "state-backups"
+            state_backup_root.mkdir()
+            (state / "blobs").mkdir(exist_ok=True)
+            (state / "blobs" / "state-blob").write_text(
+                "state blob\n", encoding="utf-8"
+            )
+            (state / "tools").mkdir(exist_ok=True)
+            (state / "tools" / "state-tool.sh").write_text(
+                "echo state\n", encoding="utf-8"
+            )
+            (state / "deepseek-account.json").write_text(
+                '{"token":"not-backed-up"}\n', encoding="utf-8"
+            )
+            settings_database = sqlite3.connect(
+                str(state / "jing.sqlite3")
+            )
+            try:
+                now = int(time.time() * 1000)
+                settings_database.execute(
+                    "INSERT INTO app_settings(key, value, updated_at) "
+                    "VALUES('state_backup_path', ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET "
+                    "value = excluded.value, updated_at = excluded.updated_at",
+                    (str(state_backup_root), now),
+                )
+                settings_database.commit()
+            finally:
+                settings_database.close()
+            # State tab and its "immediately back up state" button.
+            click(840.0, 173.0, 0.8)
+            click(576.0, 363.0, 1.0)
+            state_backup = None
+            state_deadline = time.monotonic() + 10
+            while time.monotonic() < state_deadline:
+                query_database = sqlite3.connect(
+                    "file:" + str(state / "jing.sqlite3") + "?mode=ro",
+                    uri=True,
+                )
+                try:
+                    state_backup = query_database.execute(
+                        "SELECT target FROM backups "
+                        "WHERE kind = 'state' ORDER BY id DESC LIMIT 1"
+                    ).fetchone()
+                finally:
+                    query_database.close()
+                if state_backup is not None:
+                    break
+                time.sleep(0.1)
+            if state_backup is None:
+                print("state backup was not created", file=sys.stderr)
+                return 1
+            state_backup_path = Path(state_backup[0])
+            if (
+                not (state_backup_path / "jing.sqlite3").is_file()
+                or not (state_backup_path / "README.txt").is_file()
+                or not (state_backup_path / "blobs" / "state-blob").is_file()
+                or not (state_backup_path / "tools" / "state-tool.sh").is_file()
+                or (state_backup_path / "deepseek-account.json").exists()
+            ):
+                print(
+                    f"state backup contents mismatch: {state_backup_path}",
                     file=sys.stderr,
                 )
                 return 1

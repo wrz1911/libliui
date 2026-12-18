@@ -1,0 +1,100 @@
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+
+#include "session_store.hpp"
+#include "state_backup.hpp"
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+void write_file(const std::filesystem::path &path,
+                const std::string &content) {
+    std::ofstream output(path, std::ios::binary);
+    output.write(content.data(),
+                 static_cast<std::streamsize>(content.size()));
+}
+
+} // namespace
+
+int main() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() /
+        ("libliui-jing-state-backup-test-" +
+         std::to_string(static_cast<long long>(::getpid())));
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    std::filesystem::create_directories(root / "state");
+    const auto state = root / "state";
+    auto opened = jing::SessionStore::open(state.string());
+    check(opened.has_value(), "open source state store");
+    if (!opened) {
+        return 1;
+    }
+    jing::SessionStore store = std::move(*opened);
+    check(store.create_new(), "create session");
+    check(store.append(jing::Entry::Channel::conversation,
+                       jing::Entry::Kind::user, "你",
+                       "state backup test"),
+          "append source event");
+    std::filesystem::create_directories(state / "tools" / "nested");
+    write_file(state / "tools" / "nested" / "tool.sh", "echo ok\n");
+    std::filesystem::create_directories(state / "blobs");
+    write_file(state / "blobs" / "blob-1", "blob content\n");
+    write_file(state / "deepseek-account.json", "{\"token\":\"secret\"}\n");
+    write_file(state / "deepseek-device.json", "{\"id\":\"secret\"}\n");
+    write_file(state / "unknown.txt", "not included\n");
+    std::filesystem::create_directories(state / "exports");
+    write_file(state / "exports" / "report.html", "export\n");
+    std::filesystem::create_directories(state / "snapshots");
+    write_file(state / "snapshots" / "snap", "snapshot\n");
+
+    const auto result =
+        jing::create_state_backup(state, root / "state-backups");
+    check(result.has_value(), "create selective state backup");
+    if (result) {
+        const std::filesystem::path backup = result->path;
+        check(std::filesystem::is_regular_file(backup / "jing.sqlite3"),
+              "state backup contains database");
+        check(std::filesystem::is_regular_file(backup / "README.txt"),
+              "state backup contains readme");
+        check(std::filesystem::is_regular_file(
+                  backup / "tools" / "nested" / "tool.sh"),
+              "state backup contains tools");
+        check(std::filesystem::is_regular_file(
+                  backup / "blobs" / "blob-1"),
+              "state backup contains blobs");
+        check(!std::filesystem::exists(backup / "deepseek-account.json"),
+              "state backup excludes account token");
+        check(!std::filesystem::exists(backup / "deepseek-device.json"),
+              "state backup excludes device token");
+        check(!std::filesystem::exists(backup / "exports"),
+              "state backup excludes exports");
+        check(!std::filesystem::exists(backup / "snapshots"),
+              "state backup excludes snapshots");
+        check(!std::filesystem::exists(backup / "unknown.txt"),
+              "state backup excludes unknown files");
+        auto restored =
+            jing::SessionStore::open(backup.string());
+        check(restored.has_value(), "open backed up database");
+        if (restored) {
+            check(!restored->sessions().empty(),
+                  "backed up database has sessions");
+        }
+    }
+    const auto nested = jing::create_state_backup(
+        state, state / "inside");
+    check(!nested.has_value(), "reject state backup inside state dir");
+    std::filesystem::remove_all(root, error);
+    return failures == 0 ? 0 : 1;
+}

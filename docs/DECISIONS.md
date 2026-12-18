@@ -494,6 +494,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-426 | 恢复页签先做只读差异比较（Git diff / btrfs rsync dry-run），支持勾选单文件或恢复全部；恢复前强制创建 Git `pre-restore` 提交或 btrfs `pre-restore` 只读快照，失败即中止；恢复只覆盖备份内文件、不删除新增文件；恢复记录写入 `operations`（tool=restore，事件序号 0）且无 Agent 恢复命令 | 满足“用户主动、分层恢复、恢复前安全备份、账本可追溯”；保留用户恢复后的新文件避免不可逆删除，并让系统级/离线恢复留在后续阶段，B-421、B-422、B-425 |
 | B-427 | 用 libsystemd `sd-journal` 直接查询 journal，不复制进 SQLite；`journal_query` 支持时间/boot/unit/comm/pid/priority/消息过滤，默认只查最近 24 小时；`operation_search` 读取结构化账本；操作增加 boot_id 和从 shell 结果解析的 pid | systemd journal 是外部、会轮转的日志源，按需查询避免重复保存；默认窗口防止无界扫描；boot_id/pid/时间让操作账本可关联系统日志，B-422、B-424、B-426 |
 | B-428 | 恢复页签增加“导出离线包”：Git 用 `git bundle`（HEAD 历史，选中提交须为祖先）生成 .bundle/.txt/.sh；btrfs 用 rsync -a 复制快照为目录并生成 .txt/.sh；脚本接受目标目录，不自动执行 root/系统级恢复 | 提供可脱离景的离线/系统级恢复物，同时保持“用户主动”边界；不自动挂载/覆盖根文件系统，也不引入新的私有压缩格式，B-426 |
+| B-429 | 状态页签按白名单选择性备份：SQLite online backup API 复制 jing.sqlite3，递归复制 blobs/ 与 tools/；不复制账号/设备凭据、exports/、snapshots/ 或未知文件；目标写入唯一 `jing-state-*` 目录和 README，记录 backups kind=state；状态恢复需停景后离线复制 | 状态数据与工作区备份范围不同，凭据不能被 btrfs 全目录快照或 Git 工作区备份意外带走；手工触发和离线恢复避免运行中替换 SQLite，B-421、B-426、B-428 |
 
 ## 3. 继承自 Lyren
 

@@ -124,6 +124,11 @@
     .bundle/.txt/.sh，btrfs 用 rsync -a 复制快照目录并写 .txt/.sh；脚本
     接受目标目录，供 live/离线环境主动恢复。`jing.recovery` 验导出与脚本；
     btrfs 快照真实恢复与 root/Polkit 流程仍未全验。
+  - 选择性状态备份：状态页签选择 `state_backup_path`，手动“立即备份景状态”
+    用 SQLite online backup API 复制 jing.sqlite3，并只递归复制 blobs/ 与
+    tools/；不复制 deepseek-account/device.json、exports/、snapshots/ 和未知
+    文件，写 README，backups 记 kind=state；状态恢复需停景后离线复制；
+    `jing.state_backup` 验数据库/白名单/排除项。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
@@ -139,7 +144,7 @@
     路径存 `app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖；默认备份
     范围 `app_settings.backup_source` 初始化为同一路径；完全权限跳过
     shell/文件写入审批。
-    设置面板含账号/工作区/备份/快照/恢复页签，使用 kdialog（或 zenity）原生目录选择器；
+    设置面板含账号/工作区/备份/快照/恢复/状态页签，使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
     仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，
     自动 Git 备份开关存 `git_backup_enabled`。备份页签可手动/每轮结束自动

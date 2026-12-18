@@ -237,8 +237,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 
 也可以在界面内使用公开的 DeepSeek 账号登录，不需要手工填写 API key：
 
-- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份 / 快照 / 恢复”
-  五个页签；账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录
+- 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份 / 快照 / 恢复 / 状态”
+  六个页签；账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录
   选择器指定 `workspace_root` 与 `git_backup_path`；备份页签还可开关自动
   Git 备份和立即执行一次 Git 备份；恢复页签用于只读比较和用户主动恢复；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
@@ -498,8 +498,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
-- `app_settings` 保存全局设置（如 `workspace_root`、备份目录/开关），
-  与单会话的 `session_settings` 分离；
+- `app_settings` 保存全局设置（`workspace_root`、`backup_source`、
+  `git_backup_path`、`git_backup_enabled`、`btrfs_snapshot_enabled`、
+  `state_backup_path`），与单会话的 `session_settings` 分离；
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
   tool_result 事件序号，另有 `boot_id` 与解析出的 `pid`；Agent 通过
@@ -628,6 +629,22 @@ kind/ref、选中路径（或 `all`）、开始/结束时间；它不写会话�
 和导出物本身是普通用户拥有的文件，系统级/离线恢复由用户在 live 环境或
 故障恢复环境挂载目标文件系统后主动运行；景不自动执行系统级/根文件系统
 恢复。`jing.recovery` 验证 bundle 导出、快照副本导出及两个恢复脚本。
+
+### 选择性状态备份
+
+“状态”页签用于备份景自己的状态，默认只纳入：
+
+- `jing.sqlite3`：通过 SQLite online backup API 生成一致副本，不复制运行中
+  的 WAL/SHM 文件；
+- `blobs/` 与 `tools/`：按目录递归复制。
+
+默认排除 `deepseek-account.json`、`deepseek-device.json`、`exports/`、
+`snapshots/` 以及任何未列入白名单的文件。用户选择状态备份目录后点击
+“立即备份景状态”，会在该目录下生成唯一的
+`jing-state-YYYYMMDD-HHMMSS/`，并写入 `README.txt`、数据库、blobs 和
+tools；备份记录写入 `backups`（`kind=state`）。备份目录不能位于状态目录
+内。状态恢复需要先停止景，再按备份目录中的 README 离线复制数据库、blobs
+和 tools；景不自动替换运行中的数据库。
 
 外部 Agent 可以通过 World 的 `session.new/list/open` 命令调用同一套会话路径；
 `jing.session` 节点提供当前会话 id/标题。右侧系统消息以

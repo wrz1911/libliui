@@ -1874,6 +1874,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/recovery.cpp
         examples/jing/session_recall.cpp
         examples/jing/session_store.cpp
+        examples/jing/state_backup.cpp
         examples/jing/storage_capabilities.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing PRIVATE
@@ -1935,6 +1936,19 @@ if(LIBLIUI_BUILD_JING)
         PkgConfig::SYSTEMD)
     add_test(NAME jing.journal COMMAND libliui_jing_journal_test)
     set_tests_properties(jing.journal PROPERTIES TIMEOUT 30)
+
+    add_executable(libliui_jing_state_backup_test
+        tests/jing/state_backup_test.cpp
+        examples/jing/backup.cpp
+        examples/jing/session_store.cpp
+        examples/jing/state_backup.cpp
+        examples/jing/storage_capabilities.cpp)
+    target_include_directories(libliui_jing_state_backup_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+    target_link_libraries(libliui_jing_state_backup_test PRIVATE
+        nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
+    add_test(NAME jing.state_backup COMMAND libliui_jing_state_backup_test)
+    set_tests_properties(jing.state_backup PROPERTIES TIMEOUT 32)
 
     add_executable(libliui_jing_storage_test
         tests/jing/storage_capabilities_test.cpp
