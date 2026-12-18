@@ -742,7 +742,7 @@
 - 菜单、popover、模态关闭后均恢复打开前焦点与焦点可见性；
 - 菜单支持递归子菜单：`MenuItem::children` 与多层焦点/滚动状态，Right/Enter
   打开子菜单、Left 返回父项，子菜单内独立导航与 typeahead，指针点击父子
-  菜单项；
+  菜单项；指针悬停在可激活父项时自动打开子菜单，沿用同一焦点/滚动路径；
 - 内部无障碍语义：可选的逐帧语义节点（按钮、标签、输入、开关、滑块、
   chip、link、tabs 与菜单项的角色、名称、值、焦点与状态），dialog/menu/
   tab list/segmented/scroll 带父子层级；内部 AT-SPI 投影基础

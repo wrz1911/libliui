@@ -830,6 +830,52 @@ int main() {
     check(menu_nested_pointer_alpha && !menu_nested_pointer_ui.menu_open(),
           "pointer click activates a submenu item and closes the menu");
 
+    Ui menu_hover_ui;
+    FrameInput menu_hover_input;
+    menu_hover_ui.set_accessibility_enabled(true);
+    auto menu_hover_begin = [&](double now) {
+        painter.begin(1.0f, 0.0f, 0.0f);
+        menu_hover_ui.begin(painter, theme, 400.0f, 300.0f, now,
+                            menu_hover_input);
+    };
+    menu_hover_input = FrameInput{};
+    menu_hover_begin(0.0);
+    menu_hover_ui.end();
+    menu_hover_input = FrameInput{};
+    menu_hover_begin(0.1);
+    std::vector<MenuItem> hover_more;
+    hover_more.push_back(MenuItem{.label = "Alpha", .action = [] {}});
+    std::vector<MenuItem> hover_items;
+    hover_items.push_back(MenuItem{.label = "One", .action = [] {}});
+    hover_items.push_back(
+        MenuItem{.label = "More", .children = std::move(hover_more)});
+    menu_hover_ui.open_menu(100.0f, 100.0f, std::move(hover_items));
+    menu_hover_ui.end();
+    const Id hover_more_id = menu_hover_ui.id(0x6d656e75ull + 1);
+    const Id hover_alpha_id = sub_id(hover_more_id, 0);
+    Rect hover_more_rect{};
+    for (const AccessibleNode &node : menu_hover_ui.accessibility()) {
+        if (node.id == hover_more_id) {
+            hover_more_rect = node.rect;
+            break;
+        }
+    }
+    check(hover_more_rect.w > 0.0f, "hover submenu parent has a rect");
+    auto menu_hover_frame = [&](double now, Rect r) {
+        menu_hover_input = FrameInput{};
+        menu_hover_input.inside = true;
+        menu_hover_input.x = r.x + r.w / 2;
+        menu_hover_input.y = r.y + r.h / 2;
+        menu_hover_begin(now);
+        menu_hover_ui.end();
+    };
+    menu_hover_frame(0.2, hover_more_rect);
+    check(menu_hover_ui.focus == hover_alpha_id,
+          "hovering a submenu parent opens its submenu");
+    menu_hover_frame(0.3, hover_more_rect);
+    check(menu_hover_ui.focus == hover_alpha_id && menu_hover_ui.menu_open(),
+          "hovering an already-open submenu parent is idempotent");
+
     Ui menu_type_ui;
     FrameInput menu_type_input;
     auto menu_type_begin = [&](double now) {

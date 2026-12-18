@@ -1629,8 +1629,16 @@ namespace libliui::ui {
             if (item.disabled || item.children.empty()) {
                 return;
             }
-            menu_levels_.resize(level + 1);
             const Id item_id = menu_item_id(static_cast<int>(level), index);
+            if (menu_levels_.size() > level + 1 &&
+                menu_levels_[level + 1].parent_item == item_id) {
+                if (menu_levels_.size() > level + 2) {
+                    menu_levels_.resize(level + 2);
+                    redraw_ = true;
+                }
+                return;
+            }
+            menu_levels_.resize(level + 1);
             menu_levels_.push_back(MenuLevel{&item.children, item_id, item.label});
             scroll_to(menu_scroll_id(static_cast<int>(menu_levels_.size()) - 1), 0,
                       false);
@@ -1719,6 +1727,9 @@ namespace libliui::ui {
                              t.accent);
                 }
                 rows[item_id] = row;
+                if (open && it.hovered && actionable && has_children) {
+                    open_submenu(level, i, m);
+                }
                 if (it.clicked && actionable) {
                     if (has_children) {
                         open_submenu(level, i, m);

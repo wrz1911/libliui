@@ -519,6 +519,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-451 | 公开 UI 扁平菜单无状态辅助（A3）：新增 `libliui_ui_menu_item_rect`/`item_at` 与 C++ `menu_item_rect`/`hit_menu`；条目/分隔线几何与 `menu_draw` 一致，仅非分隔项可命中，定位继续使用 `libliui_ui_layout_place_floating`；不保存 open/focus/hover 或外点关闭状态 | 执行 B-449 的 A3；景和奇门都在应用层重复计算菜单条目命中，公共 Menu 只有 measure/draw；先补扁平菜单几何，分组标题/滚动菜单和完整交互另设计 |
 | B-452 | `libliui_unix` PTY C ABI（A5）：新增 `libliui_unix_shell_run_pty`、`libliui_unix_pty_started_fn` 与 C++ `shell_run_pty`；新建 POSIX PTY、合并 stdout/stderr、回调 pid 与 borrowed master fd，调用方复制 master 写入输入；`$SHELL` 回退 `/bin/sh`，rows/cols 0→24/80；景 `shell_tty` 的本地 libliui_unix 路径改用该 C++ 封装 | 执行 B-449 的 A5；景与 unixd 已各自实现 PTY，本地路径从 `examples/jing` 回收；远端 unixd `shell.start tty:true` 保持同一 shell/终端语义；景应用不再直接依赖 `posix_openpt` |
 | B-453 | `grid_measured` 行高二次测量传播（B2a）：首轮按 cell 宽度/内容高度测量并定位，第二轮把分配的 cell 宽度与行高再次传给每个测量回调，再用更新后的高度重新排版；不改变静态 `grid`、不新增公共 ABI；测量回调保持纯函数、可调用两次 | 执行 B-449 的 B2a；此前 `grid_measured` 只测量一次，文本等依赖行高的测量无法反映最终行分配；与 `flow_measured` 的两轮语义对齐 |
+| B-454 | 子菜单指针悬停展开（B2c）：`draw_menu` 在可激活的父项行被悬停时复用现有 `open_submenu`，打开其子菜单并沿用焦点/滚动/无障碍路径；重复悬停已打开父项不重复压栈，只剩更深层时截断；不新增定时器或完整菜单状态机 | 执行 B-449 的 B2c；此前子菜单只能由 Right/Enter 或指针点击打开；指针悬停是现有菜单模型的自然入口，保持现有 `open_submenu` 语义 |
 
 ## 3. 继承自 Lyren
 
