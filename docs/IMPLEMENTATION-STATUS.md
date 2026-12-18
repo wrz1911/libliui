@@ -959,6 +959,12 @@ Git/btrfs/状态备份、离线恢复、journal 查询、Agent 记忆工具、�
 Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实现和测试。
 细节以 [`JING.md`](JING.md) 与 [`JING-RESEARCH.md`](JING-RESEARCH.md) 为准。
 
+文本布局性能（B-446）：`wrap_paragraph` 先收集换行候选，再用指数探测+
+二分查找最长可容纳前缀；短段整段快速测量；长单样式段用一次整段 shaping
+估算换行点，再用 `build_line` 精确校验每条及下一候选，失败回退精确搜索。
+本机 494 事件会话实测：最大化相关缓存布局约 2.6s→0.36s（Debug）/约 0.2s
+（Release），左键拖选时帧约 80ms→9ms；测试仍覆盖长单样式和长多样式换行。
+
 当前仍需区分的边界与缺口：
 
 - helper 的常驻授权缓存（1800 秒 TTL）协议测试覆盖 `ping`/`list`/`shutdown`；

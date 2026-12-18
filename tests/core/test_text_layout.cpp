@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "internal.hpp"
@@ -95,6 +96,45 @@ int text_layout_failures() {
           "measure wrapped");
     check(wrapped_layout.line_count > 1, "long text wraps");
     check(wrapped_layout.height > layout.height, "wrapped is taller");
+
+    std::string long_single_style;
+    for (int i = 0; i < 120; ++i) {
+        long_single_style += "alpha beta gamma delta ";
+    }
+    libliui_core_text_run long_single_run[] = {
+        run(long_single_style.c_str(), body, 31),
+    };
+    libliui_core_text_layout long_single_layout{};
+    long_single_layout.struct_size = sizeof(long_single_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, long_single_run, 1, 180.0f,
+              &long_single_layout) == LIBLIUI_RESULT_OK,
+          "measure long single-style paragraph");
+    check(long_single_layout.line_count > 20,
+          "long single-style paragraph wraps into many lines");
+    check(long_single_layout.width <= 180.0f + 1e-3f,
+          "long single-style lines respect width");
+
+    std::string long_mixed_left;
+    std::string long_mixed_right;
+    for (int i = 0; i < 80; ++i) {
+        long_mixed_left += "first part ";
+        long_mixed_right += "second part ";
+    }
+    libliui_core_text_run long_mixed[] = {
+        run(long_mixed_left.c_str(), body, 32),
+        run(long_mixed_right.c_str(), underline, 33),
+    };
+    libliui_core_text_layout long_mixed_layout{};
+    long_mixed_layout.struct_size = sizeof(long_mixed_layout);
+    check(libliui_core_canvas_measure_text_runs(
+              &canvas, long_mixed, 2, 200.0f,
+              &long_mixed_layout) == LIBLIUI_RESULT_OK,
+          "measure long mixed-style paragraph");
+    check(long_mixed_layout.line_count > 20,
+          "long mixed-style paragraph wraps");
+    check(long_mixed_layout.width <= 200.0f + 1e-3f,
+          "long mixed-style lines respect width");
 
     libliui_core_text_run hard_break[] = {
         run("first\nsecond", body, 4),

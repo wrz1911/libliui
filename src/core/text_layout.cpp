@@ -139,6 +139,67 @@ bool allowed_break_after(const std::vector<char> &breaks,
             breaks[next_byte - 1] == LINEBREAK_MUSTBREAK);
 }
 
+bool quick_single_style_wrap(
+    libliui::ui::Painter &painter, std::string_view text,
+    const std::vector<Span> &spans, const std::vector<char> &breaks,
+    std::size_t begin, std::size_t end, float max_width,
+    std::vector<std::size_t> &out_ends) {
+    // Estimate line boundaries from one full-paragraph shaping. The caller
+    // builds and checks every resulting line before accepting the estimate,
+    // so this is an optimization for large single-style paragraphs rather
+    // than an alternative layout contract. RTL/visual-order clusters fall
+    // back to the exact search below.
+    if (spans.size() != 1 || spans[0].begin > begin ||
+        spans[0].end < end) {
+        return false;
+    }
+    const RunStyle &run_style = spans[0].style;
+    const float size = run_style.style.size;
+    const std::string_view paragraph =
+        text.substr(begin, end - begin);
+    const libliui::text::Shaped &shaped =
+        painter.shape(paragraph, run_style.style);
+    if (shaped.glyphs.empty()) {
+        return false;
+    }
+    for (std::size_t i = 1; i < shaped.glyphs.size(); ++i) {
+        if (shaped.glyphs[i].cluster <
+            shaped.glyphs[i - 1].cluster) {
+            return false;
+        }
+    }
+
+    out_ends.clear();
+    if (shaped.width * size <= max_width + 1e-4f) {
+        out_ends.push_back(end);
+        return true;
+    }
+
+    const auto &glyphs = shaped.glyphs;
+    std::size_t start = 0;
+    std::size_t candidate = 0;
+    std::uint32_t previous_cluster = glyphs[0].cluster;
+    for (std::size_t i = 1; i < glyphs.size(); ++i) {
+        const std::uint32_t cluster = glyphs[i].cluster;
+        if (cluster != previous_cluster) {
+            if (allowed_break_after(breaks, begin + cluster)) {
+                candidate = i;
+            }
+            previous_cluster = cluster;
+        }
+        const float line_width =
+            ((i + 1 < glyphs.size() ? glyphs[i + 1].x : shaped.width) -
+             glyphs[start].x) *
+            size;
+        if (line_width > max_width + 1e-4f && candidate > start) {
+            out_ends.push_back(begin + glyphs[candidate].cluster);
+            start = candidate;
+        }
+    }
+    out_ends.push_back(end);
+    return true;
+}
+
 bool same_shaping(const TextStyle &a, const TextStyle &b) noexcept {
     return a.size == b.size && a.features == b.features && a.face == b.face;
 }
@@ -242,34 +303,126 @@ std::vector<Line> wrap_paragraph(libliui::ui::Painter &painter,
         lines.push_back(build_line(painter, text, spans, begin, end, fallback));
         return lines;
     }
+    std::vector<std::size_t> candidates;
+    // Every allowed break (plus the paragraph end) is a candidate line end.
+    // Searching this list with an exponential probe followed by binary
+    // search avoids the old O(line length) prefix shaping at every line.
+    candidates.reserve(end - begin);
+    for (std::size_t candidate = begin + 1; candidate <= end;
+         ++candidate) {
+        if (candidate < end &&
+            !allowed_break_after(breaks, candidate)) {
+            continue;
+        }
+        candidates.push_back(candidate);
+    }
+
+    if (end - begin > 512) {
+        // One full-paragraph shaping is cheaper than probing many long
+        // prefixes. Short lines already benefit from the fit fast path below.
+        std::vector<std::size_t> quick_ends;
+        if (quick_single_style_wrap(painter, text, spans, breaks, begin,
+                                    end, max_width, quick_ends)) {
+            std::vector<Line> quick_lines;
+            quick_lines.reserve(quick_ends.size());
+            std::size_t line_start = begin;
+            bool valid = !quick_ends.empty();
+            for (const std::size_t line_end : quick_ends) {
+                if (line_end <= line_start || line_end > end ||
+                    !std::binary_search(candidates.begin(),
+                                        candidates.end(), line_end)) {
+                    valid = false;
+                    break;
+                }
+                Line line = build_line(painter, text, spans, line_start,
+                                       line_end, fallback);
+                if (line.width > max_width + 1e-4f) {
+                    valid = false;
+                    break;
+                }
+                if (line_end < end) {
+                    const auto next = std::upper_bound(
+                        candidates.begin(), candidates.end(), line_end);
+                    if (next != candidates.end()) {
+                        const Line next_line =
+                            build_line(painter, text, spans, line_start,
+                                       *next, fallback);
+                        if (next_line.width <= max_width + 1e-4f) {
+                            valid = false;
+                            break;
+                        }
+                    }
+                }
+                quick_lines.push_back(std::move(line));
+                line_start = line_end;
+            }
+            if (valid && line_start == end) {
+                return quick_lines;
+            }
+        }
+    }
+
     std::size_t start = begin;
     while (start < end) {
-        std::size_t best = start;
-        std::size_t first_break = end;
-        bool first_seen = false;
-        for (std::size_t candidate = start + 1; candidate <= end;
-             ++candidate) {
-            if (candidate < end &&
-                !allowed_break_after(breaks, candidate)) {
-                continue;
-            }
-            if (!first_seen) {
-                first_break = candidate;
-                first_seen = true;
-            }
-            Line candidate_line =
-                build_line(painter, text, spans, start, candidate, fallback);
-            if (candidate_line.width <= max_width + 1e-4f) {
-                best = candidate;
-            } else {
+        // Most document blocks are short source lines; try them whole before
+        // searching individual break candidates.
+        if (end - start <= 512) {
+            Line whole =
+                build_line(painter, text, spans, start, end, fallback);
+            if (whole.width <= max_width + 1e-4f) {
+                lines.push_back(std::move(whole));
                 break;
             }
         }
-        if (best == start) {
-            best = first_break > start ? first_break : end;
+
+        const auto first = std::lower_bound(
+            candidates.begin(), candidates.end(), start + 1);
+        if (first == candidates.end()) {
+            break;
         }
-        lines.push_back(build_line(painter, text, spans, start, best, fallback));
-        start = best;
+        const std::size_t first_index =
+            static_cast<std::size_t>(first - candidates.begin());
+
+        Line first_line = build_line(
+            painter, text, spans, start, candidates[first_index], fallback);
+        if (first_line.width > max_width + 1e-4f) {
+            lines.push_back(std::move(first_line));
+            start = candidates[first_index] > start
+                        ? candidates[first_index]
+                        : end;
+            continue;
+        }
+
+        Line best_line = std::move(first_line);
+        std::size_t lower = first_index;
+        std::size_t upper = candidates.size();
+        std::size_t step = 1;
+        while (lower + step < candidates.size()) {
+            const std::size_t probe = lower + step;
+            Line candidate = build_line(
+                painter, text, spans, start, candidates[probe], fallback);
+            if (candidate.width <= max_width + 1e-4f) {
+                lower = probe;
+                best_line = std::move(candidate);
+                step *= 2;
+            } else {
+                upper = probe;
+                break;
+            }
+        }
+        while (lower + 1 < upper) {
+            const std::size_t middle = lower + (upper - lower) / 2;
+            Line candidate = build_line(
+                painter, text, spans, start, candidates[middle], fallback);
+            if (candidate.width <= max_width + 1e-4f) {
+                lower = middle;
+                best_line = std::move(candidate);
+            } else {
+                upper = middle;
+            }
+        }
+        lines.push_back(std::move(best_line));
+        start = candidates[lower];
     }
     return lines;
 }

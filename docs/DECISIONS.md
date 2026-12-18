@@ -511,6 +511,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-443 | 热库容量与降级：`SessionStore::storage_stats` + `memory_status` 只读工具；`memory_db_limit_bytes` 默认 1 GiB、`memory_blob_limit_bytes` 默认 512 MiB（0 表示不限制）；超限时 `put_artifact` 明确拒绝，`append` 对大事件回退为带“存储降级”标记的 2 KiB UTF-8 预览且不丢失事件；冷归档/旧数据自动移动由 B-444 实现 | 先把容量观测和写入背压落地，避免配额耗尽时静默丢事件或静默超限；降级保留事件存在与可检索前缀，但明确告知完整 artifact 未保存；冷归档/旧数据迁移作为后续独立阶段，不与本次写入降级混为一谈 |
 | B-444 | 冷归档：`archive/jing-archive.sqlite3` 保存 archived_events/archived_operations 及 FTS5，blobs 移至 `archive/blobs`；`memory_archive_enabled` 默认开、`memory_archive_days` 默认 90；启动/每轮按年龄迁移非当前会话，热库超过 `memory_db_limit_bytes` 时按最旧优先继续迁移；整会话迁移 events/operations/session_state/user_checkpoints；热冷联合检索、session_read/operation_by_id/read_artifact 回退；`switch_to` 解冻已归档会话；清理后 checkpoint/VACUUM；state_backup 包含 archive/ | 让热库有界、旧机器记忆迁移后仍可检索/恢复，同时不删除会话元数据且当前会话不归档；保留原始 id/seq 便于引用；解冻让旧会话重新成为可编辑当前会话；单归档文件不按月分片，归档本身当前不自动删除；B-443/B-436 |
 | B-445 | 合规产品边界（用户决定）：景不提供首次运行法律告知/同意入口；不提供数据主体请求（查阅/复制/更正/删除）或全链路删除工具；状态目录 btrfs 自动快照可能包含账号凭据文件，维持现状，不将“所有备份都不含账号凭据”作为统一承诺。文档仍须说明这些事实，部署者按适用法律自行提供告知、同意、权利响应、删除/留存等流程 | 用户明确不把景扩展为合规/隐私产品；上游不是当然的个人信息处理者，法定流程不能由免责声明替代，但也不需要由景内置；保留透明披露与部署者义务，B-436/B-440 |
+| B-446 | 文本布局性能：`wrap_paragraph` 一次收集全部可换行点，用指数探测+二分找最长可容纳前缀，避免对每个候选重复测量；短段落（≤512 字节）整段快速测量；长单样式段落用一次整段 shaping 估算换行点，再按旧 `build_line` 精确校验每条及下一候选，失败则回退精确搜索；保留字体回退、多段/多样式、bidi 与选区契约 | 景的长 JSON/日志行在最大化重排和选区命中时反复重塑前缀，造成明显卡顿；把优化放在 core 文本布局可同时加速绘制、命中、测高和 UI 复用者；精确校验保证不会改变最终换行；2026-12 本机 494 事件会话：最大化相关缓存布局约 2.6s→0.36s（Debug）/约 0.2s（Release），选区拖动帧约 80ms→9ms；无新 API/ABI |
 
 ## 3. 继承自 Lyren
 
