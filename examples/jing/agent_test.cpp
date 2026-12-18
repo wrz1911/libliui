@@ -42,6 +42,11 @@ nlohmann::json assistant_text_response(std::string text) {
     nlohmann::json response;
     response["choices"] =
         nlohmann::json::array({nlohmann::json{{"message", message}}});
+    response["usage"] = {
+        {"prompt_tokens", 120},
+        {"completion_tokens", 10},
+        {"total_tokens", 130},
+    };
     return response;
 }
 
@@ -144,6 +149,7 @@ int main() {
     bool saw_tool_result = false;
     bool saw_tool_output = false;
     bool saw_assistant = false;
+    bool saw_usage = false;
     bool saw_finished = false;
     for (const auto &item : events) {
         saw_tool_result =
@@ -154,6 +160,8 @@ int main() {
         saw_assistant =
             saw_assistant ||
             item.kind == jing::AgentEventKind::assistant_message;
+        saw_usage =
+            saw_usage || item.kind == jing::AgentEventKind::usage;
         saw_finished =
             saw_finished ||
             item.kind == jing::AgentEventKind::turn_finished;
@@ -161,7 +169,42 @@ int main() {
     check(saw_tool_result, "agent emitted tool result");
     check(saw_tool_output, "agent emitted live tool output");
     check(saw_assistant, "agent emitted assistant text");
+    check(saw_usage, "agent emitted usage");
     check(saw_finished, "agent emitted turn completion");
+
+    {
+        int queue_calls = 0;
+        jing::Agent *queue_agent = nullptr;
+        auto queue_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++queue_calls;
+            if (queue_calls == 1) {
+                check(queue_agent != nullptr,
+                      "queue test has agent pointer");
+                check(queue_agent->enqueue_message("追加的愿望"),
+                      "agent accepts a queued message");
+                return assistant_text_response("先处理原始愿望");
+            }
+            bool saw_queued = false;
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "user" &&
+                    message.value("content", "") == "追加的愿望") {
+                    saw_queued = true;
+                }
+            }
+            check(saw_queued, "queued message enters the next request");
+            return assistant_text_response("追加愿望已处理");
+        };
+        jing::Agent queued_agent(settings, queue_model, approval,
+                                 event);
+        queue_agent = &queued_agent;
+        check(queued_agent.run_turn("原始愿望"),
+              "queued turn completes");
+        check(queue_calls == 2,
+              "queued message continues the same turn");
+        check(queued_agent.history().size() == 4,
+              "queued message is recorded in history");
+    }
 
     {
         jing::AgentSettings bounded_settings = settings;

@@ -3750,6 +3750,19 @@ bool Agent::run_turn(std::string_view wish) {
     return result;
 }
 
+std::vector<std::string> Agent::take_queued_messages() {
+    std::vector<std::string> messages;
+    {
+        std::lock_guard lock(queue_mutex_);
+        messages.reserve(queued_messages_.size());
+        while (!queued_messages_.empty()) {
+            messages.push_back(std::move(queued_messages_.front()));
+            queued_messages_.pop_front();
+        }
+    }
+    return messages;
+}
+
 bool Agent::run_turn_impl(std::string_view wish) {
     if (cancelled_.load()) {
         emit(AgentEventKind::error, "景", "操作已取消");
@@ -3763,6 +3776,10 @@ bool Agent::run_turn_impl(std::string_view wish) {
             emit(AgentEventKind::error, "景", "操作已取消");
             emit(AgentEventKind::turn_finished, "景", {});
             return false;
+        }
+        for (std::string &message : take_queued_messages()) {
+            history_.push_back(
+                {{"role", "user"}, {"content", std::move(message)}});
         }
         if (tool_store_) {
             (void)tool_store_->reload();
@@ -3793,6 +3810,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             {"tools", tools},
             {"tool_choice", "auto"},
             {"stream", true},
+            {"stream_options", {{"include_usage", true}}},
         };
         if (!settings_.reasoning_effort.empty()) {
             request["reasoning_effort"] = settings_.reasoning_effort;
@@ -3820,6 +3838,12 @@ bool Agent::run_turn_impl(std::string_view wish) {
         }
         const nlohmann::json &message =
             (*response)["choices"][0]["message"];
+        if (response->contains("usage") &&
+            (*response)["usage"].is_object()) {
+            nlohmann::json usage = (*response)["usage"];
+            usage["context_window"] = settings_.context_window_tokens;
+            emit(AgentEventKind::usage, "用量", usage.dump());
+        }
         history_.push_back(message);
         const std::string content = response_content(message);
         if (!content.empty()) {
@@ -3840,6 +3864,15 @@ bool Agent::run_turn_impl(std::string_view wish) {
                             "或者使用 shell_stop 停止后再结束本轮。";
                 history_.push_back(
                     {{"role", "user"}, {"content", reminder}});
+                continue;
+            }
+            const std::vector<std::string> queued =
+                take_queued_messages();
+            if (!queued.empty()) {
+                for (const std::string &message : queued) {
+                    history_.push_back(
+                        {{"role", "user"}, {"content", message}});
+                }
                 continue;
             }
             emit(AgentEventKind::turn_finished, "景", {});

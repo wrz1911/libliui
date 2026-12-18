@@ -3,6 +3,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <expected>
 #include <functional>
 #include <map>
@@ -83,6 +84,7 @@ struct AgentSettings {
         read_artifact;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
+    std::uint64_t context_window_tokens = 1048576;
 };
 
 enum class AgentEventKind {
@@ -90,6 +92,7 @@ enum class AgentEventKind {
     assistant_delta,
     reasoning_delta,
     tool_call_delta,
+    usage,
     model_started,
     tool_call,
     tool_output,
@@ -199,6 +202,14 @@ public:
     void set_account_token(std::string token) {
         settings_.account_token = std::move(token);
     }
+    bool enqueue_message(std::string message) {
+        if (message.empty()) {
+            return false;
+        }
+        std::lock_guard lock(queue_mutex_);
+        queued_messages_.push_back(std::move(message));
+        return true;
+    }
     [[nodiscard]] const std::string &model() const noexcept {
         return settings_.model;
     }
@@ -245,6 +256,7 @@ private:
     [[nodiscard]] std::string session_read(std::string_view arguments);
     [[nodiscard]] std::string artifact_read(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
+    std::vector<std::string> take_queued_messages();
     [[nodiscard]] std::string run_self_tool(const SelfTool &tool,
                                             std::string_view arguments);
     [[nodiscard]] std::shared_ptr<ShellJob>
@@ -264,6 +276,8 @@ private:
     EventFn event_;
     ShellRunner shell_;
     mutable std::mutex event_mutex_;
+    mutable std::mutex queue_mutex_;
+    std::deque<std::string> queued_messages_;
     nlohmann::json history_ = nlohmann::json::array();
     std::atomic_bool cancelled_{false};
     std::mutex jobs_mutex_;

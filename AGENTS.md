@@ -99,6 +99,9 @@
   - 景的 `web_search` 工具调用 DeepSeek Search API，使用当前账号 token 或
     API key；查询由模型给出，结果由景合并并作为外部资料返回，不是模型自带
     的联网能力。测试时可用 `JING_SEARCH_ENDPOINT` 指向假搜索服务。
+  - 景的底部显示上下文用量（Chat Completions prompt token / 1,048,576
+    上下文窗口）；运行中可通过输入框追加消息，`Agent::enqueue_message`
+    在当前模型步骤或工具结束后注入同一轮历史。
   - UI 条目视图按条目缓存高度、只绘制可见项；切换会话/改变宽度会重建缓存，
     会话切换默认只加载最近 1000 条到 UI/World；PageUp 每次向前加载 500 条；
     Agent 历史单独全量恢复。

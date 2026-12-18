@@ -357,6 +357,21 @@ std::string truncate_text(std::string_view text, std::size_t limit) {
     return result;
 }
 
+std::string compact_token_count(std::uint64_t value) {
+    char buffer[32];
+    if (value < 1000) {
+        std::snprintf(buffer, sizeof(buffer), "%llu",
+                      static_cast<unsigned long long>(value));
+    } else if (value < 1000000) {
+        std::snprintf(buffer, sizeof(buffer), "%.1fK",
+                      static_cast<double>(value) / 1000.0);
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%.1fM",
+                      static_cast<double>(value) / 1000000.0);
+    }
+    return buffer;
+}
+
 std::string base64_encode_main(std::string_view input) {
     static constexpr char alphabet[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1420,7 +1435,7 @@ public:
     }
 
     bool submit_wish(std::string_view text) {
-        if (busy_ || !agent) {
+        if (!agent) {
             return false;
         }
         std::string wish = trim_copy(text);
@@ -1444,6 +1459,9 @@ public:
             input_clear_state();
             conversation_scroll_ = 0.0f;
             system_scroll_ = 0.0f;
+            context_usage_valid_ = false;
+            context_tokens_ = 0;
+            context_window_tokens_ = 0;
             status = "新对话";
             set_input_focus(true);
             return true;
@@ -1471,6 +1489,9 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        context_usage_valid_ = false;
+        context_tokens_ = 0;
+        context_window_tokens_ = 0;
         status = "新对话";
         set_input_focus(true);
         return true;
@@ -1504,6 +1525,9 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        context_usage_valid_ = false;
+        context_tokens_ = 0;
+        context_window_tokens_ = 0;
         status = "已打开会话";
         set_input_focus(true);
         return true;
@@ -1729,11 +1753,23 @@ public:
     }
 
     void send_wish() {
-        if (busy_ || !agent) {
+        if (!agent) {
             return;
         }
         std::string wish = trim_copy(input_);
         if (wish.empty()) {
+            return;
+        }
+        if (busy_) {
+            if (!agent->enqueue_message(wish)) {
+                return;
+            }
+            input_clear_state();
+            append_entry(Entry::Channel::conversation, Entry::Kind::user,
+                         "你", wish);
+            conversation_scroll_to_bottom_ = true;
+            status = "已排队，当前步骤后继续";
+            request_frame();
             return;
         }
         if (worker_.joinable()) {
@@ -2873,9 +2909,9 @@ public:
         (void)libliui::ui::draw_button(canvas, model_settings_button_rect(),
                                        model_button);
         libliui::ui::ButtonDesc send;
-        send.label = busy_ ? "思考中" : "发送";
+        send.label = busy_ ? "追加" : "发送";
         send.kind = libliui::ui::ButtonKind::primary;
-        send.state = (busy_ || !has_non_space(input_))
+        send.state = (!has_non_space(input_))
                          ? libliui::ui::ButtonState::disabled
                          : libliui::ui::ButtonState::none;
         send.height = composer_toolbar_height;
@@ -2893,10 +2929,37 @@ public:
             (session_store && session_store->has_older_entries()
                  ? "PageUp 加载更早 · "
                  : std::string{}) +
-            "Enter 发送 · " + approval_hint;
+            (busy_ ? "Enter 追加 · " : "Enter 发送 · ") +
+            approval_hint;
         (void)canvas.draw_text(panel.x + 4.0f,
                                panel.y + panel.height + 18.0f, footer,
                                TextRole::caption, ThemeColor::text_dim);
+        if (context_usage_valid_ && context_window_tokens_ > 0) {
+            const double ratio =
+                static_cast<double>(context_tokens_) /
+                static_cast<double>(context_window_tokens_);
+            const int percent = static_cast<int>(
+                std::lround(std::clamp(ratio, 0.0, 1.0) * 100.0));
+            const std::string usage =
+                "上下文 " + std::to_string(percent) + "% · " +
+                compact_token_count(context_tokens_) + " / " +
+                compact_token_count(context_window_tokens_);
+            libliui::ui::LabelDesc usage_desc;
+            usage_desc.text = usage;
+            usage_desc.role = TextRole::caption;
+            usage_desc.color = percent >= 90
+                                   ? ThemeColor::danger
+                                   : ThemeColor::text_dim;
+            const auto measured =
+                libliui::ui::measure_label(canvas, usage_desc);
+            if (measured &&
+                measured->width < panel.width - 24.0f) {
+                (void)canvas.draw_text(
+                    panel.x + panel.width - measured->width - 4.0f,
+                    panel.y + panel.height + 18.0f, usage,
+                    TextRole::caption, usage_desc.color);
+            }
+        }
 
         (void)canvas.draw_text(right.x + 18.0f, right.y + 42.0f, "系统",
                                TextRole::title, ThemeColor::text);
@@ -3484,6 +3547,32 @@ private:
             }
             const jing::AgentEvent &event = queued.agent;
             switch (event.kind) {
+                case jing::AgentEventKind::usage:
+                {
+                    try {
+                        const nlohmann::json usage =
+                            nlohmann::json::parse(event.text);
+                        if (usage.is_object() &&
+                            usage.contains("prompt_tokens") &&
+                            usage["prompt_tokens"].is_number_integer() &&
+                            usage.contains("context_window") &&
+                            usage["context_window"].is_number_integer()) {
+                            const std::int64_t prompt =
+                                usage["prompt_tokens"].get<std::int64_t>();
+                            const std::int64_t window =
+                                usage["context_window"].get<std::int64_t>();
+                            if (prompt >= 0 && window > 0) {
+                                context_tokens_ =
+                                    static_cast<std::uint64_t>(prompt);
+                                context_window_tokens_ =
+                                    static_cast<std::uint64_t>(window);
+                                context_usage_valid_ = true;
+                            }
+                        }
+                    } catch (...) {
+                    }
+                    break;
+                }
                 case jing::AgentEventKind::model_started:
                     if (!live_process_active_) {
                         conversation_scroll_to_bottom_ = true;
@@ -3859,6 +3948,9 @@ private:
     std::string live_assistant_;
     std::string turn_process_log_;
     std::vector<std::string> turn_process_labels_;
+    bool context_usage_valid_ = false;
+    std::uint64_t context_tokens_ = 0;
+    std::uint64_t context_window_tokens_ = 0;
 
     libliui_agency_host *host_ = nullptr;
     libliui_agency_world *world_ = nullptr;
