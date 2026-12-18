@@ -1928,7 +1928,10 @@ Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
              EventFn event, ShellRunner shell)
     : settings_(std::move(settings)), model_(std::move(model)),
       approval_(std::move(approval)), event_(std::move(event)),
-      shell_(std::move(shell)) {
+      shell_(std::move(shell)),
+      file_provider_(settings_.file_provider
+                         ? settings_.file_provider
+                         : std::make_shared<LocalFileProvider>()) {
     if (!settings_.tools_dir.empty()) {
         auto store = ToolStore::open(settings_.tools_dir);
         if (store) {
@@ -1947,32 +1950,29 @@ Agent::~Agent() {
 }
 
 bool Agent::within_workspace(std::string_view path) const {
-    if (settings_.workspace_root.empty() || path.empty()) {
+    const std::filesystem::path root =
+        settings_.file_workspace_root.has_value()
+            ? *settings_.file_workspace_root
+            : settings_.workspace_root;
+    if (root.empty() || path.empty() || !file_provider_) {
         return false;
     }
-    std::error_code error;
-    const auto root = std::filesystem::weakly_canonical(
-        settings_.workspace_root, error);
-    if (error) {
+    const auto root_text =
+        file_provider_->canonical_path(root.string());
+    if (!root_text) {
         return false;
     }
-    std::filesystem::path target(path);
-    if (target.is_relative()) {
-        const auto cwd = std::filesystem::current_path(error);
-        if (error) {
-            return false;
-        }
-        target = cwd / target;
-    }
-    const auto resolved =
-        std::filesystem::weakly_canonical(target, error);
-    if (error) {
+    const auto target_text =
+        file_provider_->canonical_path(std::string(path));
+    if (!target_text) {
         return false;
     }
-    auto root_it = root.begin();
-    auto target_it = resolved.begin();
-    for (; root_it != root.end(); ++root_it, ++target_it) {
-        if (target_it == resolved.end() || *root_it != *target_it) {
+    const std::filesystem::path root_path(*root_text);
+    const std::filesystem::path target_path(*target_text);
+    auto root_it = root_path.begin();
+    auto target_it = target_path.begin();
+    for (; root_it != root_path.end(); ++root_it, ++target_it) {
+        if (target_it == target_path.end() || *root_it != *target_it) {
             return false;
         }
     }
@@ -2636,16 +2636,14 @@ std::string Agent::fs_open(std::string_view arguments) {
     if (stop_requested()) {
         return "操作已取消。";
     }
-    auto file = libliui::native::File::open(path, options);
+    auto file = file_provider_->open(path, options);
     if (!file) {
         return "文件打开失败: " + file.error().message;
     }
     const std::string handle =
         "file-" + std::to_string(next_file_id_++);
-    const auto info = file->stat();
-    files_.emplace(
-        handle,
-        std::make_unique<libliui::native::File>(std::move(*file)));
+    const auto info = (*file)->stat();
+    files_.emplace(handle, std::move(*file));
     nlohmann::json result = nlohmann::json::object();
     result["handle"] = handle;
     result["path"] = path;
@@ -2864,38 +2862,25 @@ std::string Agent::fs_list(std::string_view arguments) {
         limit = static_cast<std::uint32_t>(value);
     }
     const std::string path = parsed["path"].get<std::string>();
-    auto directory = libliui::native::Directory::open(path);
-    if (!directory) {
-        return "目录打开失败: " + directory.error().message;
+    auto listing = file_provider_->list(path, limit);
+    if (!listing) {
+        return "目录读取失败: " + listing.error().message;
     }
     nlohmann::json entries = nlohmann::json::array();
-    bool truncated = false;
-    for (;;) {
-        const auto entry = directory->next();
-        if (!entry) {
-            return "目录读取失败: " + entry.error().message;
-        }
-        if (!*entry) {
-            break;
-        }
-        if (entries.size() >= limit) {
-            truncated = true;
-            break;
-        }
+    for (const jing::DirectoryEntry &entry : listing->entries) {
         nlohmann::json item = nlohmann::json::object();
-        item["kind"] = file_kind_name((*entry)->kind);
-        if (valid_utf8((*entry)->name)) {
-            item["name"] = (*entry)->name;
+        item["kind"] = file_kind_name(entry.kind);
+        if (valid_utf8(entry.name)) {
+            item["name"] = entry.name;
         } else {
-            item["name_base64"] =
-                base64_encode((*entry)->name);
+            item["name_base64"] = base64_encode(entry.name);
         }
         entries.push_back(std::move(item));
     }
     nlohmann::json result = nlohmann::json::object();
     result["path"] = path;
     result["entries"] = std::move(entries);
-    result["truncated"] = truncated;
+    result["truncated"] = listing->truncated;
     return result.dump();
 }
 
@@ -2934,6 +2919,9 @@ std::string Agent::fs_sync(std::string_view arguments) {
 }
 
 std::string Agent::fs_watch(std::string_view arguments) {
+    if (file_provider_ && !file_provider_->supports_watch()) {
+        return "当前文件 provider 不支持 fs_watch（远端文件事件尚未实现）";
+    }
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(arguments);

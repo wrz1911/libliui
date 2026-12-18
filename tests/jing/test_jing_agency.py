@@ -58,8 +58,12 @@ class Agent:
 
 
 class ModelServer:
-    def __init__(self, command: str) -> None:
+    def __init__(self, command: str, file_path: str = "",
+                 file_dir: str = "") -> None:
         self.command = command
+        self.file_path = file_path
+        self.file_dir = file_dir
+        self.file_test_stage = 0
         self.requests: list[dict] = []
         self.lock = threading.Lock()
         outer = self
@@ -80,7 +84,82 @@ class ModelServer:
                 with outer.lock:
                     outer.requests.append(request)
                     count = len(outer.requests)
-                if "取消测试" in last_user:
+                def tool_message(call_id: str, name: str,
+                                 arguments: dict) -> dict:
+                    return {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": call_id,
+                                "type": "function",
+                                "function": {
+                                    "name": name,
+                                    "arguments": json.dumps(arguments),
+                                },
+                            }
+                        ],
+                    }
+
+                file_stage = None
+                if "远端文件测试" in last_user:
+                    with outer.lock:
+                        file_stage = outer.file_test_stage
+                        outer.file_test_stage += 1
+                if file_stage == 0:
+                    message = tool_message(
+                        "call-jing-remote-file-open",
+                        "fs_open",
+                        {
+                            "path": outer.file_path,
+                            "read": True,
+                            "write": True,
+                            "create": True,
+                            "truncate": True,
+                        },
+                    )
+                elif file_stage == 1:
+                    message = tool_message(
+                        "call-jing-remote-file-write",
+                        "fs_write",
+                        {
+                            "handle": "file-1",
+                            "offset": 0,
+                            "data": "remote-provider-ok",
+                        },
+                    )
+                elif file_stage == 2:
+                    message = tool_message(
+                        "call-jing-remote-file-read",
+                        "fs_read",
+                        {
+                            "handle": "file-1",
+                            "offset": 0,
+                            "length": 64,
+                        },
+                    )
+                elif file_stage == 3:
+                    message = tool_message(
+                        "call-jing-remote-file-list",
+                        "fs_list",
+                        {"path": outer.file_dir, "limit": 10},
+                    )
+                elif file_stage is not None:
+                    tool_text = "\n".join(
+                        str(item.get("content", ""))
+                        for item in request.get("messages", [])
+                        if item.get("role") == "tool"
+                    )
+                    message = {
+                        "role": "assistant",
+                        "content": (
+                            "远端文件测试完成"
+                            if "remote-provider-ok" in tool_text
+                            and "remote-file.txt" in tool_text
+                            else "远端文件测试失败"
+                        ),
+                    }
+                elif "取消测试" in last_user:
                     message = {
                         "role": "assistant",
                         "content": "",
@@ -179,7 +258,8 @@ def main() -> int:
         daemon_socket = os.path.join(directory, "unixd.sock")
         output_path = Path(directory) / "tool-result"
         command = f"printf e2e-ok; printf e2e-ok > {output_path}"
-        model = ModelServer(command)
+        remote_file = os.path.join(directory, "remote-file.txt")
+        model = ModelServer(command, remote_file, directory)
         environment = os.environ.copy()
         environment.update(
             {
@@ -197,6 +277,7 @@ def main() -> int:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                cwd=directory,
             )
             probe = connect_with_retry(
                 daemon_socket, time.monotonic() + 8
@@ -1233,6 +1314,49 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 1
+            if daemon is not None:
+                response = agent.call(
+                    "command",
+                    {
+                        "name": "wish.submit",
+                        "args": {"text": "远端文件测试"},
+                    },
+                )
+                if not response.get("result", {}).get("result", {}).get(
+                    "submitted"
+                ):
+                    print(
+                        f"remote file wish failed: {response}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                file_deadline = time.monotonic() + 10
+                while time.monotonic() < file_deadline:
+                    if (
+                        Path(remote_file).exists()
+                        and Path(remote_file).read_text(encoding="utf-8")
+                        == "remote-provider-ok"
+                    ):
+                        break
+                    time.sleep(0.05)
+                else:
+                    print(
+                        "remote unixd file tools did not create the file",
+                        file=sys.stderr,
+                    )
+                    return 1
+                wait_for(
+                    agent.snapshot,
+                    lambda value: any(
+                        str(node.get("id", "")).startswith(
+                            "jing.message."
+                        )
+                        and node.get("value") == "远端文件测试完成"
+                        for node in value
+                    ),
+                    time.monotonic() + 8,
+                    "remote file tool completion",
+                )
         finally:
             if agent is not None:
                 agent.close()

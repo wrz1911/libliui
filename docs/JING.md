@@ -182,7 +182,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `wish.submit` → 模型 tool call → `jing.approval` → `approval.allow` →
   真实 shell 执行 → 流式输出与结果回显 → 会话新建/恢复；
 - `jing.agency_remote` 在同样的闭环中额外启动 `libliui-unixd`，让景通过
-  `--unix-socket` 在真实服务中执行 shell；
+  `--unix-socket` 在真实服务中执行 shell，并验证 `fs_open`/`fs_write`/
+  `fs_read`/`fs_list` 经远端文件 provider 读写服务端工作区；
 - `jing.atspi` 在 Wayland 与无障碍总线可用时启动 `--atspi`，经真实
   AT-SPI 客户端触发“设置”按钮并切换“工作区”页签，验证 World 到 AT-SPI
   的节点/动作闭环；不可用时打印 SKIP；
@@ -1210,10 +1211,13 @@ World 消息投影。
   `/proc`；shell 的运行中结果会带 `pid`，便于和进程观测对应。
 - 不为每个系统命令再造包装工具，系统命令的生态就是能力库。
 
-当前景的 `fs_*` 工具仍使用本机 `libliui_unix` 原生文件/目录句柄；
-`--unix-socket` 的远端 `libliui-unixd` 已提供 shell 能力，`libliui_unix`
-也已提供远端文件/目录句柄 C ABI 与 C++ `RemoteFile`/`RemoteDirectory`，
-但景尚未把远端 provider 接入工作区与审批路径。
+未指定 `--unix-socket` 时，景的 `fs_*` 工具使用本机 `libliui_unix`
+原生文件/目录句柄。指定 `--unix-socket` 时，shell 与 `fs_*` 都通过远端
+`libliui-unixd`：景用 `libliui_unix` 的远端文件 provider 完成
+open/read/write/stat/sync/list，远端文件工作区根取 unixd 进程当前目录
+（来自环境文本的 `cwd:`）。本机工作区仍用于本地备份、状态和备份保护；
+工作区外写入审批按远端工作区根判断。远端模式暂不支持 `fs_watch`
+（inotify 是本机机制），会返回明确错误；`process_*` 仍只观测本机。
 
 ## 12. Agent 自编辑工具
 
@@ -1254,4 +1258,4 @@ JSONL 命令，stdout 写入 JSONL 事件、响应和审批请求；它复用 Ag
 保存 Agent 历史。`abort` 中断当前回合并返回未消费的排队消息，`turn_cancelled`
 记录中止；`session.fork`/`session.fork_from`/`session.export` 与窗口模式共用
 同一套存储实现。
-当前 RPC 的 shell 使用本机能力，不转发到 `--unix-socket` 远端。
+当前 RPC 的 shell 与 fs_* 使用本机能力，不转发到 `--unix-socket` 远端。

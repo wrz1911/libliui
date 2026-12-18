@@ -1361,6 +1361,37 @@ bool handle_directory_close(int fd, RemoteFileSet &state,
     return send_result(fd, nlohmann::json::object());
 }
 
+bool handle_file_canonical(int fd, const nlohmann::json &request) {
+    std::string path;
+    if (!remote_path(request, path)) {
+        return send_error(fd, "file.canonical requires path",
+                          LIBLIUI_RESULT_INVALID_ARGUMENT);
+    }
+    try {
+        std::filesystem::path resolved(path);
+        std::error_code error;
+        if (resolved.is_relative()) {
+            resolved = std::filesystem::absolute(resolved, error);
+            if (error) {
+                return send_file_error(
+                    fd, "file.canonical failed",
+                    LIBLIUI_RESULT_PLATFORM, error.value());
+            }
+        }
+        resolved = std::filesystem::weakly_canonical(resolved, error);
+        if (error) {
+            return send_file_error(fd, "file.canonical failed",
+                                   LIBLIUI_RESULT_PLATFORM,
+                                   error.value());
+        }
+        return send_result(fd,
+                           nlohmann::json{{"path", resolved.string()}});
+    } catch (...) {
+        return send_error(fd, "file.canonical failed",
+                          LIBLIUI_RESULT_PLATFORM);
+    }
+}
+
 bool handle_hello(int fd, const nlohmann::json &request) {
     if (request.contains("protocol")) {
         if (!request["protocol"].is_string() ||
@@ -1382,7 +1413,8 @@ bool handle_hello(int fd, const nlohmann::json &request) {
              "shell.start", "shell.poll", "shell.input",
              "shell.signal", "shell.stop", "file.open", "file.read",
              "file.write", "file.truncate", "file.stat", "file.sync",
-             "file.close", "directory.open", "directory.next",
+             "file.close", "file.canonical", "directory.open",
+             "directory.next",
              "directory.close"});
     response["result"] = std::move(value);
     return send_line(fd, response);
@@ -1443,6 +1475,9 @@ bool handle_request(int fd, RemoteFileSet &files,
     }
     if (op == "file.close") {
         return handle_file_close(fd, files, request);
+    }
+    if (op == "file.canonical") {
+        return handle_file_canonical(fd, request);
     }
     if (op == "directory.open") {
         return handle_directory_open(fd, files, request);

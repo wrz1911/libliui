@@ -184,15 +184,17 @@
   模型账号 token 已在独立临时 RPC 实例中验证（模型调用、备份/恢复/演练与
   operation_context）；`libliui_unix` 已有声明式能力描述，系统工具按 PATH
   探测后进入提示词；`libliui_unix` 已提供远端 unixd 文件/目录句柄
-  provider（C ABI 与 `RemoteFile`/`RemoteDirectory`），景的 fs_* 仍未接入
-  该 provider、继续使用本地句柄；景现在是默认 Light 三栏界面（会话栏/推理对话/实时系统
+  provider（C ABI 与 `RemoteFile`/`RemoteDirectory`）；景在
+  `--unix-socket` 时把 `fs_*` 接入该 provider，远端文件工作区根取 unixd
+  cwd，本机工作区仍用于本地备份/状态，远端 `fs_watch` 返回不支持；景现在是默认 Light 三栏界面（会话栏/推理对话/实时系统
   I/O），会话使用追加日志与 Agent 历史恢复，`examples/jing/session_store.*`；
   右侧 shell 流来自 `libliui_unix_shell_run_stream` 与
   `shell.run.stream`；Agent 的 shell 是任务式执行，模型用
   `shell_poll`/`shell_stop` 在命令结束前监控和中断，`shell_input`/`shell_signal`
   提供本地 stdin 与进程组信号，UI 有同一停止入口；
   文件操作改用 `fs_open`/`fs_read`/`fs_write`/`fs_truncate`/`fs_stat`/`fs_sync`/
-  `fs_close` 的原生 fd 句柄，目录遍历使用 `fs_list` 原生目录句柄，不再提供
+  `fs_close` 的原生 fd 句柄（本地 provider；`--unix-socket` 窗口模式走远端
+  provider），目录遍历使用 `fs_list` 原生目录句柄，不再提供
   传统整文件读写工具；低频复杂操作仍复用 shell 系统工具；Agent 还可用
   `tool_create`/`tool_update` 创建并迭代自己的 manifest + bash 工具。
   会话存储已迁移到 SQLite WAL + FTS5 trigram，保留旧 JSONL 导入；文件系统

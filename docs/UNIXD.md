@@ -58,6 +58,7 @@ unit 文件见
 {"op":"file.stat","handle":1}
 {"op":"file.sync","handle":1,"data_only":true}
 {"op":"file.close","handle":1}
+{"op":"file.canonical","path":"/home/user/../user/project.txt"}
 {"op":"directory.open","path":"/home/user"}
 {"op":"directory.next","handle":2}
 {"op":"directory.close","handle":2}
@@ -112,7 +113,9 @@ WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`
 目录使用 `directory.open`/`directory.next`/`directory.close`，`next` 返回
 base64 名称和 kind，`done: true` 表示结束。文件与目录句柄都按连接隔离；
 连接关闭时服务端释放该连接的全部句柄。文件/目录操作的系统错误响应还会
-携带数值 `errno`，客户端用它设置 `errno`。
+携带数值 `errno`，客户端用它设置 `errno`。`file.canonical` 不接受句柄，
+按服务端进程 cwd 解析相对路径并做 `weakly_canonical`，返回绝对 `path`；
+景的远端文件 provider 用它比较工作区根与目标路径。
 
 协议面向本机 UDS；它不是直接暴露到局域网的认证协议。
 
@@ -199,8 +202,10 @@ libliui_unix_client_directory_close(client, handle);
 比远端句柄活得更久。`ServiceClient::native_handle()` 只提供非拥有句柄，
 便于 C++ 与 C ABI 混用。单次远程读写载荷上限为 8 MiB。
 
-当前景的原生 `fs_*` 工具仍使用本地文件/目录句柄；上述远端 provider 尚未
-接入景的工作区与审批路径，接入时需另行确定远端工作区根。
+景在未指定 `--unix-socket` 时使用本地 `fs_*` 句柄；指定后 `fs_*` 改用
+上述远端 provider，远端文件工作区根取 unixd 进程 cwd（环境文本的
+`cwd:`）。`fs_watch` 仍在远端模式下返回 unsupported，`process_*` 仍只
+观测本机；本机工作区继续用于本地备份和状态。
 
 有状态 session 的原始操作通过：
 
@@ -251,6 +256,7 @@ libliui_unix_client_shell_run_stream(client, command, command_length,
 - socket 创建与 0600 权限；
 - `hello`、`environment`、`shell.run`；
 - 文件 open/read/write/truncate/stat/sync/close 与目录 open/next/close；
+- `file.canonical` 的 cwd 相对解析与 `weakly_canonical`；
 - 文件/目录句柄按连接隔离，另一连接不能使用已打开的句柄；
 - `shell.run.stream` 的事件行与最终结果；
 - `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；

@@ -21,6 +21,7 @@
 
 #include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
+#include "file_provider.hpp"
 #include "tool_store.hpp"
 
 namespace jing {
@@ -63,6 +64,8 @@ struct AgentSettings {
     std::string reasoning_effort = "high";
     PermissionMode permission_mode = PermissionMode::workspace_write;
     std::filesystem::path workspace_root;
+    std::optional<std::filesystem::path> file_workspace_root;
+    std::shared_ptr<FileProvider> file_provider;
     std::string account_token;
     std::string account_client_version = "0.3.0-rc.2";
     std::string api_key;
@@ -219,6 +222,10 @@ public:
     void request_abort();
     void cancel() noexcept { cancelled_.store(true); }
     void stop_all_shells();
+    [[nodiscard]] const std::shared_ptr<FileProvider> &
+    file_provider() const noexcept {
+        return file_provider_;
+    }
     [[nodiscard]] bool abort_requested() const noexcept {
         return abort_requested_.load();
     }
@@ -362,6 +369,7 @@ private:
     ApprovalFn approval_;
     EventFn event_;
     ShellRunner shell_;
+    std::shared_ptr<FileProvider> file_provider_;
     mutable std::mutex event_mutex_;
     mutable std::mutex queue_mutex_;
     std::deque<std::string> queued_messages_;
@@ -373,8 +381,7 @@ private:
     std::uint64_t next_job_id_ = 1;
     std::map<std::string, std::shared_ptr<WatchJob>> watches_;
     std::uint64_t next_watch_id_ = 1;
-    std::map<std::string, std::unique_ptr<libliui::native::File>>
-        files_;
+    std::map<std::string, std::unique_ptr<FileHandle>> files_;
     std::uint64_t next_file_id_ = 1;
     std::optional<ToolStore> tool_store_;
     std::string tool_store_error_;

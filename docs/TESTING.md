@@ -2017,3 +2017,31 @@ ctest --test-dir build -R '^(core\.abi_symbols|core\.abi_headers)$'
 - 2026-12-19 实测三个 Wayland 测试与 core ABI 测试通过；全 15 个公共预设
   计数不变；ASan/UBSan 为 `asan` 72/72、`media-asan` 128/128；
   `scripts/check_docs_links.py` 与 `git diff --check` 通过。
+
+## 70. 景远端文件 provider 接入（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_unixd libliui_jing \
+  libliui_jing_agent_test
+# 需要真实 Wayland 会话
+ctest --test-dir build -R \
+  '^(unixd\.protocol|jing\.agent|jing\.agency|jing\.agency_remote)$' \
+  --output-on-failure
+```
+
+- 新增 `examples/jing/file_provider.*`：`FileProvider`/`FileHandle` 抽象、
+  本地实现和远端实现；远端每次 open/list/canonical 使用独立
+  `ServiceClient` 连接，文件句柄由连接和服务端句柄共同持有；
+- unixd 追加不依赖句柄的 `file.canonical`，按服务端 cwd 解析相对路径并
+  `weakly_canonical`；`unixd.protocol` 验证 capability 与规范化结果；
+- 景窗口模式 `--unix-socket` 时设置 `RemoteFileProvider`，远端文件工作区取环境
+  文本的 `cwd:`；`fs_open/read/write/truncate/stat/sync/close/list` 走
+  远端 provider，`within_workspace` 通过 provider 规范化根与目标；本地
+  工作区继续用于本地备份/状态；远端 `fs_watch` 明确返回不支持，进程工具
+  仍本机；
+- `jing.agency_remote` 在真实 unixd 上执行模型工具序列
+  `fs_open → fs_write → fs_read → fs_list`，并检查读取/列出的结果与本地
+  文件落盘一致；`jing.agent` 与 `jing.agency` 覆盖本地 provider 回归；
+- 2026-12-19 实测四个目标测试通过；全 15 个公共预设通过且计数不变；
+  `scripts/check_docs_links.py` 与 `git diff --check` 通过。

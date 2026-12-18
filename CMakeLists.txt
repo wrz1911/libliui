@@ -1911,6 +1911,7 @@ if(LIBLIUI_BUILD_JING)
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
         examples/jing/agent.cpp
+        examples/jing/file_provider.cpp
         examples/jing/journal_query.cpp
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing_agent_test PRIVATE
@@ -1925,6 +1926,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/backup.cpp
         examples/jing/backup_agent.cpp
         examples/jing/deepseek_account.cpp
+        examples/jing/file_provider.cpp
         examples/jing/git_history.cpp
         examples/jing/job_service.cpp
         examples/jing/journal_query.cpp

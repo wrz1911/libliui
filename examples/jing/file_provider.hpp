@@ -1,0 +1,101 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "libliui/unix/file.hpp"
+
+namespace jing {
+
+using FileError = libliui::native::FileError;
+using FileOpenOptions = libliui::native::FileOpenOptions;
+using FileReadResult = libliui::native::FileReadResult;
+using FileStat = libliui::native::FileStat;
+using DirectoryEntry = libliui::native::DirectoryEntry;
+
+class FileHandle {
+public:
+    virtual ~FileHandle() = default;
+
+    [[nodiscard]] virtual std::expected<FileReadResult, FileError>
+    read(std::uint64_t offset, std::uint32_t capacity) const = 0;
+
+    [[nodiscard]] virtual std::expected<std::uint32_t, FileError>
+    write(std::uint64_t offset,
+          std::span<const std::uint8_t> bytes) const = 0;
+
+    [[nodiscard]] virtual std::expected<void, FileError>
+    truncate(std::uint64_t length) const = 0;
+
+    [[nodiscard]] virtual std::expected<FileStat, FileError>
+    stat() const = 0;
+
+    [[nodiscard]] virtual std::expected<void, FileError>
+    sync(bool data_only) const = 0;
+};
+
+struct DirectoryListing {
+    std::vector<DirectoryEntry> entries;
+    bool truncated = false;
+};
+
+class FileProvider {
+public:
+    virtual ~FileProvider() = default;
+
+    [[nodiscard]] virtual std::expected<
+        std::unique_ptr<FileHandle>, FileError>
+    open(std::string_view path, FileOpenOptions options) const = 0;
+
+    [[nodiscard]] virtual std::expected<DirectoryListing, FileError>
+    list(std::string_view path, std::uint32_t limit) const = 0;
+
+    [[nodiscard]] virtual std::expected<std::string, FileError>
+    canonical_path(std::string_view path) const = 0;
+
+    [[nodiscard]] virtual bool supports_watch() const noexcept {
+        return true;
+    }
+};
+
+class LocalFileProvider final : public FileProvider {
+public:
+    [[nodiscard]] std::expected<std::unique_ptr<FileHandle>, FileError>
+    open(std::string_view path, FileOpenOptions options) const override;
+
+    [[nodiscard]] std::expected<DirectoryListing, FileError>
+    list(std::string_view path, std::uint32_t limit) const override;
+
+    [[nodiscard]] std::expected<std::string, FileError>
+    canonical_path(std::string_view path) const override;
+};
+
+class RemoteFileProvider final : public FileProvider {
+public:
+    explicit RemoteFileProvider(std::string socket_path)
+        : socket_path_(std::move(socket_path)) {}
+
+    [[nodiscard]] std::expected<std::unique_ptr<FileHandle>, FileError>
+    open(std::string_view path, FileOpenOptions options) const override;
+
+    [[nodiscard]] std::expected<DirectoryListing, FileError>
+    list(std::string_view path, std::uint32_t limit) const override;
+
+    [[nodiscard]] std::expected<std::string, FileError>
+    canonical_path(std::string_view path) const override;
+
+    [[nodiscard]] bool supports_watch() const noexcept override {
+        return false;
+    }
+
+private:
+    std::string socket_path_;
+};
+
+} // namespace jing

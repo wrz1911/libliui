@@ -250,8 +250,7 @@
   truncate/stat/sync/close` 与 `directory.open/next/close`，句柄按连接隔离；
   `libliui_unix` 增加对应 `libliui_unix_client_file_*`/
   `libliui_unix_client_directory_*` C ABI 与 `RemoteFile`/`RemoteDirectory`
-  C++ 封装，单次读写 8 MiB，系统错误携带 errno（B-473）；景的 `fs_*`
-  仍未接入该 provider；
+  C++ 封装，单次读写 8 MiB，系统错误携带 errno（B-473）；
 - SSH 密码/PAM 代码路径验收：新增私有 user+mount namespace 中的临时
   `pam_permit` + `sshd` 密码登录/转发脚本，验证 OpenSSH 密码认证、PAM
   会话与 streamlocal forwarding；不改宿主 PAM/账号，不验证真实系统密码
@@ -261,6 +260,11 @@
   touch 并接入现有 `TouchPointer`；UI preview 合并输入时先应用 pointer
   再应用 touch，避免触摸状态被鼠标状态覆盖；景与奇门仍未接入触摸
   （B-476）；
+- 景的远端文件 provider 接入：新增 `FileProvider`/`FileHandle` 与本地/
+  远端实现、unixd `file.canonical`；`--unix-socket` 时 `fs_open/read/write/
+  truncate/stat/sync/close/list` 走远端，远端工作区根为 unixd cwd；本机
+  工作区继续用于本地备份/状态；远端模式拒绝 `fs_watch`，`process_*` 仍本机
+  （B-477）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

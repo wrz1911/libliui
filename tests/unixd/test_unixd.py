@@ -87,6 +87,7 @@ def main() -> int:
             if "environment" not in hello.get("capabilities", []) or (
                 "shell.run" not in hello.get("capabilities", [])
                 or "file.open" not in hello.get("capabilities", [])
+                or "file.canonical" not in hello.get("capabilities", [])
                 or "directory.open" not in hello.get("capabilities", [])
             ):
                 print(f"capabilities missing: {hello}", file=sys.stderr)
@@ -97,6 +98,25 @@ def main() -> int:
             mode = stat.S_IMODE(os.stat(path).st_mode)
             if mode != 0o600:
                 print(f"unexpected socket mode: {oct(mode)}", file=sys.stderr)
+                return 1
+
+            canonical_target = os.path.join(
+                directory, "canonical-target"
+            )
+            canonical = call(
+                sock,
+                {
+                    "op": "file.canonical",
+                    "path": os.path.join(
+                        directory, ".", "canonical-target"
+                    ),
+                },
+            )["result"]["path"]
+            if canonical != os.path.realpath(canonical_target):
+                print(
+                    f"file.canonical wrong: {canonical}",
+                    file=sys.stderr,
+                )
                 return 1
 
             environment = call(sock, {"op": "environment"})["result"]["text"]

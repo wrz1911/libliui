@@ -38,6 +38,7 @@
 #include "backup_agent.hpp"
 #include "backup.hpp"
 #include "deepseek_account.hpp"
+#include "file_provider.hpp"
 #include "git_history.hpp"
 #include "job_service.hpp"
 #include "memory_service.hpp"
@@ -1343,7 +1344,23 @@ jing::BackupAgentConfig make_backup_agent_config(
 void append_workspace_guidance(jing::AgentSettings &settings,
                                const jing::SessionStore &store) {
     settings.system_prompt +=
-        "\n\n当前工作区：" + settings.workspace_root.string() + "。\n";
+        settings.file_workspace_root.has_value()
+            ? "\n\n本机工作区（本地备份与状态）："
+            : "\n\n当前工作区：";
+    settings.system_prompt += settings.workspace_root.string() + "。\n";
+    if (settings.file_workspace_root.has_value()) {
+        settings.system_prompt += "远端文件工作区：";
+        if (settings.file_workspace_root->empty()) {
+            settings.system_prompt +=
+                "未知（远端写入按工作区外处理，需要审批）";
+        } else {
+            settings.system_prompt +=
+                settings.file_workspace_root->string();
+        }
+        settings.system_prompt +=
+            "。shell 与 fs_* 工具作用于远端 unixd；本地工作区仍用于本机"
+            "备份与状态。\n";
+    }
     const std::string backup_source =
         store.app_setting("backup_source")
             .value_or(settings.workspace_root.string());
@@ -1370,6 +1387,27 @@ std::string environment_text() {
     }
     return "环境探测失败: " +
            std::string(description.error().message);
+}
+
+std::string environment_cwd(std::string_view environment) {
+    std::size_t start = 0;
+    while (start <= environment.size()) {
+        const std::size_t end = environment.find('\n', start);
+        const std::size_t length =
+            end == std::string_view::npos
+                ? environment.size() - start
+                : end - start;
+        const std::string_view line =
+            environment.substr(start, length);
+        if (line.starts_with("cwd: ")) {
+            return std::string(line.substr(5));
+        }
+        if (end == std::string_view::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+    return {};
 }
 
 std::string build_system_prompt(const std::string &environment) {
@@ -11840,7 +11878,7 @@ int main(int argc, char **argv) {
         unix_client.emplace(std::move(*connected));
     }
     std::string environment;
-    if (unix_client) {
+    if (unix_client && mode != "rpc") {
         auto remote_environment = unix_client->environment();
         if (!remote_environment) {
             std::fprintf(stderr, "unixd environment failed: %.*s\n",
@@ -11875,6 +11913,12 @@ int main(int argc, char **argv) {
     }
     settings.system_prompt = build_system_prompt(environment);
     settings.tools_dir = session_root() + "/tools";
+    if (unix_client) {
+        settings.file_provider =
+            std::make_shared<jing::RemoteFileProvider>(unix_socket);
+        settings.file_workspace_root =
+            std::filesystem::path(environment_cwd(environment));
+    }
     {
         std::error_code workspace_error;
         const auto cwd =
