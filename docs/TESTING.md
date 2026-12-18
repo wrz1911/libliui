@@ -2045,3 +2045,30 @@ ctest --test-dir build -R \
   文件落盘一致；`jing.agent` 与 `jing.agency` 覆盖本地 provider 回归；
 - 2026-12-19 实测四个目标测试通过；全 15 个公共预设通过且计数不变；
   `scripts/check_docs_links.py` 与 `git diff --check` 通过。
+
+## 71. Agency v0 键名映射（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_jing libliui_notepad_demo \
+  libliui_ui_preview_demo
+# Qimen 可选宿主另需 Qimen/tyme 前缀后构建 libliui_qimen_native_slice
+# 需要真实 Wayland 会话
+ctest --test-dir build -R \
+  '^(jing\.agency|ui_agency\.notepad|ui_agency\.preview)$' \
+  --output-on-failure
+ctest --test-dir build-qimen -R '^qimen\.agency$' \
+  --output-on-failure
+```
+
+- 四个宿主（景/Notepad/UI preview/Qimen）的 `input.inject` key 事件支持
+  `key` 字符串；仅在数字 `keysym` 为 0 或缺失时用 xkbcommon
+  `xkb_keysym_from_name` 解析，大小写不敏感；非法名称返回 invalid
+  argument，数字 `keysym` 非 0 时保持优先；
+- 各宿主显式链接 xkbcommon（此前仅通过 UI/internal 依赖传递）；不新增
+  公共 C ABI；
+- 测试改用键名：`jing.agency` 用 Escape 关闭设置面板，
+  `ui_agency.notepad` 用 Ctrl+N 清空编辑器，`qimen.agency` 用 h 键切换
+  导出/隐藏状态；`ui_agency.preview` 继续覆盖指针/触摸/文本/IME；
+- 2026-12-19 实测四个目标测试与 Qimen 可选测试通过；全 15 个公共预设
+  通过且计数不变；`scripts/check_docs_links.py` 与 `git diff --check` 通过。

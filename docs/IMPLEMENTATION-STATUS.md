@@ -265,6 +265,10 @@
   truncate/stat/sync/close/list` 走远端，远端工作区根为 unixd cwd；本机
   工作区继续用于本地备份/状态；远端模式拒绝 `fs_watch`，`process_*` 仍本机
   （B-477）；
+- Agency `input.inject` 键名映射：景、Notepad、UI preview、Qimen 在
+  `keysym` 为 0/缺失时解析 `key` 字符串（xkbcommon、大小写不敏感）；
+  `ui_agency.notepad` 的 Ctrl+N、`qimen.agency` 的 h 与 `jing.agency` 的
+  Escape 使用键名验收（B-478）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

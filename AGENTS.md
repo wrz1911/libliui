@@ -437,6 +437,9 @@
     支持 pointer（含滚轮/中键）、key、text、ime；`jing.wish` 暴露
     `focus`/`set_text`/`set_text_selection`，`jing.tab.chat` 与
     `jing.tab.trajectory` 暴露 `invoke`，测试见 `jing.agency`。
+  - 四个 Agency 宿主（景/Notepad/UI preview/Qimen）的 key 注入在数字
+    `keysym` 为 0/缺失时接受 XKB keysym 名称字符串 `key`（xkbcommon、
+    大小写不敏感）；测试分别用 Escape/Ctrl+N/h 键名验证。
   - 公共中心窗口另有 `libliui_core_window_inject_touch` / C++ `inject_touch`；
     Notepad/UI preview 的 Agency `input.inject` 支持 touch 并接入
     `TouchPointer`（景/奇门仍不支持 touch）；UI preview 必须按

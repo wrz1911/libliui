@@ -543,6 +543,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-475 | B4 SSH 密码/PAM 路径验收：新增 `tests/integration/ssh_unixd_password.sh`，在私有 user+mount namespace 中映射当前用户为 root、临时 bind mount 使用 `pam_permit` 的 PAM 服务，启动 `sshd` 的 `UsePAM yes`/`PasswordAuthentication yes` 路径，经 `sshpass` 建立 streamlocal forwarding 并运行远端客户端测试 | 用户此前允许 B4 后续功能；在不修改宿主 sshd/PAM/账号且不索取真实密码的前提下验证 OpenSSH 密码认证与 PAM 会话/转发代码路径；不验证真实系统账号密码、宿主 PAM 策略或密码变更；测试夹具只在子命名空间生效；B-474、B-448 |
 | B-476 | B4 Agency v0 触摸输入：公共 core 追加 `libliui_core_window_inject_touch` 与 C++ `Window::inject_touch`；Notepad/UI preview 的 Agency `input.inject` 接收 touch 并接入现有 `TouchPointer`；修正 UI preview 的 `pointer_input.apply`/`touch_pointer.apply` 顺序；测试覆盖公共注入与两个宿主的触摸操作 | 用户允许继续 B4 后续功能；触摸走与 compositor 输入一致的窗口回调，不新建输入状态机；本轮只在已有触摸语义的 Notepad/UI preview 接入，景与奇门仍返回 unsupported；v0.1 ABI 只做兼容追加；B-475、B-465 |
 | B-477 | B4 景远端文件工具：新增 `FileProvider`/`FileHandle` 与本地/远端实现；unixd 追加 `file.canonical`；景 `--unix-socket` 时把 `fs_open/read/write/truncate/stat/sync/close/list` 接到远端 provider，远端文件工作区根取 unixd 环境 `cwd:`，本机工作区继续用于本地备份/状态；远端模式 `fs_watch` 返回不支持，`process_*` 仍本机 | 用户允许继续 B4 后续功能；为避免新增远端工作区产品选项，采用 unixd 当前目录作为远端文件根，并保持本地工作区/备份语义；`fs_watch` 依赖 inotify，本轮不伪装远端监听；不新增公共 C ABI，只追加内部协议 `file.canonical`；B-476、B-473 |
+| B-478 | B4 Agency v0 键名映射：景、Notepad、UI preview、Qimen 的 `input.inject` key 事件在 `keysym` 为 0/缺失时接受 `key` 字符串，经 xkbcommon `xkb_keysym_from_name`（大小写不敏感）解析；各宿主显式链接 xkbcommon；Notepad Ctrl+N、Qimen h、景 Escape 测试改用键名 | 用户允许继续 B4 后续功能；键名映射沿用 xkbcommon 与系统键盘语义，不新建第二套键表；数值 `keysym` 非 0 时保持优先；不新增公共 C ABI；B-476、B-448 |
 
 ## 3. 继承自 Lyren
 

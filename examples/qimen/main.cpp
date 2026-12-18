@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <xkbcommon/xkbcommon.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "libliui/core/application.hpp"
@@ -1919,7 +1920,19 @@ libliui_result LIBLIUI_CALL qimen_input(
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
             key.pressed = phase == "press";
-            key.keysym = event.value("keysym", 0u);
+            std::uint32_t keysym = event.value("keysym", 0u);
+            if (keysym == 0 && event.contains("key")) {
+                if (!event["key"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                keysym = xkb_keysym_from_name(
+                    event["key"].get<std::string>().c_str(),
+                    XKB_KEYSYM_CASE_INSENSITIVE);
+                if (keysym == XKB_KEY_NoSymbol) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+            }
+            key.keysym = keysym;
             key.mods = event.value("mods", 0u);
             key.serial = event.value("serial", 0u);
             key.repeat = event.value("repeat", false);

@@ -177,7 +177,7 @@ def main() -> int:
                     "event": {
                         "type": "key",
                         "phase": "press",
-                        "keysym": 0x68,
+                        "key": "h",
                     }
                 },
             )
@@ -196,7 +196,7 @@ def main() -> int:
                     "event": {
                         "type": "key",
                         "phase": "press",
-                        "keysym": 0x68,
+                        "key": "h",
                     }
                 },
             )

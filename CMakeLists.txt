@@ -1816,7 +1816,8 @@ endif()
 add_executable(libliui_ui_preview_demo examples/ui-preview/main.cpp)
 target_link_libraries(libliui_ui_preview_demo PRIVATE
     libliui_ui_internal libliui_agency libliui_agency_host libliui_ui_agency
-    libliui_agency_atspi nlohmann_json::nlohmann_json Threads::Threads)
+    libliui_agency_atspi nlohmann_json::nlohmann_json
+    PkgConfig::XKBCOMMON Threads::Threads)
 target_compile_options(libliui_ui_preview_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
@@ -1825,7 +1826,8 @@ target_compile_options(libliui_ui_preview_demo PRIVATE
 add_executable(libliui_notepad_demo examples/notepad/main.cpp)
 target_link_libraries(libliui_notepad_demo PRIVATE
     libliui_ui_internal libliui_agency libliui_agency_host libliui_ui_agency
-    libliui_agency_atspi nlohmann_json::nlohmann_json Threads::Threads)
+    libliui_agency_atspi nlohmann_json::nlohmann_json
+    PkgConfig::XKBCOMMON Threads::Threads)
 target_compile_options(libliui_notepad_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
@@ -1878,7 +1880,7 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_ui_agency libliui_agency_atspi Qimen::Core
         nlohmann_json::nlohmann_json
-        Threads::Threads)
+        PkgConfig::XKBCOMMON Threads::Threads)
     target_compile_options(libliui_qimen_native_slice PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers
@@ -1942,7 +1944,7 @@ if(LIBLIUI_BUILD_JING)
         libliui_ui libliui_core libliui_agency libliui_agency_host
         libliui_unix libliui_net
         nlohmann_json::nlohmann_json SQLite::SQLite3
-        PkgConfig::SYSTEMD Threads::Threads)
+        PkgConfig::SYSTEMD PkgConfig::XKBCOMMON Threads::Threads)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)

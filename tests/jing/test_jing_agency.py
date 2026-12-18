@@ -421,6 +421,32 @@ def main() -> int:
                 time.monotonic() + 8,
                 "settings panel close",
             )
+            agent.call(
+                "act",
+                {"node": "jing.settings", "action": "invoke"},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.settings_panel"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "settings panel reopen",
+            )
+            agent.call(
+                "input.inject",
+                {"event": {"type": "key", "phase": "press", "key": "Escape"}},
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: not any(
+                    node.get("id") == "jing.settings_panel"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "settings panel key-name Escape",
+            )
             for node_id, mode, label in (
                 ("jing.permission", "read_only", "可查看"),
                 ("jing.permission", "workspace_write", "工作区内修改"),

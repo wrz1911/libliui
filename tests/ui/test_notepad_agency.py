@@ -315,7 +315,7 @@ def main() -> int:
                     "event": {
                         "type": "key",
                         "phase": "press",
-                        "keysym": 0x6e,
+                        "key": "n",
                         "mods": 2,
                     }
                 },
