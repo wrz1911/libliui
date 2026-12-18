@@ -167,16 +167,26 @@
     helper/最近备份）、`backup_inspect`（Git/btrfs/state 备份文件列表或内容）、
     `recovery_preview`（Git/btrfs 只读比较）、`recovery_apply`（恢复选中/
     全部，恢复前自动 pre-restore；只读权限拒绝）和 `backup_run`
-    （创建 git/btrfs/state 备份）。Agent 没有删除备份/快照的工具；状态备份
+    （创建 git/btrfs/state 备份），另有 `backup_verify`（Git
+    rev-parse/commit/fsck、btrfs 子卷、状态 SQLite quick_check，写回
+    verified_at/verification）。Agent 没有删除备份/快照的工具；状态备份
     只能检查、离线恢复；btrfs 创建与 pre-restore 经 pkexec helper。
+    `memory_search` 统一搜索 events/operations/backups 并返回
+    event:/operation:/backup: 引用；`operation_context` 返回操作、邻近事件、
+    通过 `backup_links` 关联的备份和 journal 窗口。
     `jing.agent` 验证参数转发，`jing.backup_agent` 验证列表/读取/预览/Git
-    恢复/pre-restore/创建与状态限制。
+    恢复/pre-restore/创建/验证与状态限制；`jing.memory` 验证统一检索、
+    operation_context 与链接。
+  - operations 检索：`operations_fts`（FTS5 trigram）加触发器；搜索词
+    至少 3 个码点时走 FTS，短词/特殊查询回退原 instr 扫描。备份通过
+    `add_backup_record` 保留 `turn_anchor_seq`；Agent/UI restore 以
+    operation call_id 记 created/restored/pre_restore 链接；`backups`
+    另有 verified_at/verification。
   - 记忆/备份打通研究（2026-12-18）：见
-    `docs/JING-MEMORY-SYSTEM-RESEARCH.md`。已实现备份读取/恢复/创建工具，
-    剩余重点：统一 `memory_search`/`operation_context`、backup_links 与
-    operation FTS、异步 job、长期保留/冷归档；向量检索继续暂缓。实测当前
-    状态库约 3.1 MiB（337 events/2 operations/3 backups），但 operations
-    检索仍是全表扫描，自动 btrfs/Git 与状态备份没有完整 retention/去重。
+    `docs/JING-MEMORY-SYSTEM-RESEARCH.md`。已实现备份读取/恢复/创建/验证、
+    统一 memory_search、operation_context、backup_links 与 operation FTS；
+    剩余重点：异步 job、长期保留/冷归档、操作级 checkpoint；向量检索继续
+    暂缓。自动 btrfs/Git 与状态备份仍没有完整 retention/去重。
   - 同类实现对照（2026-12-18）：见
     `docs/JING-MEMORY-COMPARISON.md`。结论：checkpoint（Claude Code/
     Cursor/Aider）、memory（Mem0/Letta/Zep/OpenHands）、审计

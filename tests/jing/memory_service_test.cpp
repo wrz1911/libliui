@@ -1,0 +1,114 @@
+#include "memory_service.hpp"
+#include "session_store.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <system_error>
+#include <unistd.h>
+
+#include <nlohmann/json.hpp>
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char *message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+nlohmann::json parse(const std::string &text) {
+    try {
+        return nlohmann::json::parse(text);
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "BAD JSON: %s\n%s\n", error.what(),
+                     text.c_str());
+        ++failures;
+        return nlohmann::json{};
+    }
+}
+
+} // namespace
+
+int main() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() /
+        ("libliui-jing-memory-test-" +
+         std::to_string(static_cast<long long>(::getpid())));
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    auto opened = jing::SessionStore::open(root.string());
+    check(opened.has_value(), "open state store");
+    if (!opened) {
+        return 1;
+    }
+    jing::SessionStore store = std::move(*opened);
+    check(store.create_new(), "create session");
+    check(store.append(jing::Entry::Channel::system,
+                       jing::Entry::Kind::tool, "shell",
+                       "printf hello"),
+          "append tool event");
+    check(store.begin_operation(
+              "call-memory", "shell", "printf hello",
+              R"({"command":"printf hello"})", "/tmp/work",
+              "/tmp/work", 1),
+          "begin operation");
+    check(store.finish_operation("call-memory", 2, 1234),
+          "finish operation");
+    const auto operation = store.operation("call-memory");
+    check(operation.has_value(), "read operation");
+    const auto backup_id = store.add_backup_record(
+        "git", "/tmp/backup.git", "/tmp/work", "abc123",
+        "printf backup", store.current_id());
+    check(backup_id.has_value(), "add backup");
+    if (backup_id && operation) {
+        check(store.link_backup(
+                  store.current_id(), operation->call_id,
+                  *backup_id, "created"),
+              "link backup");
+        const auto memory = parse(
+            jing::memory_search_json(store, "printf", 10));
+        check(memory.value("ok", false),
+              "memory search returns ok");
+        check(!memory["events"].empty(),
+              "memory search finds event");
+        check(!memory["operations"].empty(),
+              "memory search finds operation");
+        check(!memory["backups"].empty(),
+              "memory search finds backup");
+        check(memory["events"][0].value("ref", "").starts_with(
+                  "event:"),
+              "event has stable ref");
+        check(memory["operations"][0].value("ref", "").starts_with(
+                  "operation:"),
+              "operation has stable ref");
+        check(memory["backups"][0].value("ref", "").starts_with(
+                  "backup:"),
+              "backup has stable ref");
+
+        const auto context = parse(
+            jing::operation_context_json(store, operation->id, 5));
+        check(context.value("ok", false),
+              "operation context returns ok");
+        check(context["operation"].value("call_id", "") ==
+                  "call-memory",
+              "operation context includes operation");
+        check(!context["events"].empty(),
+              "operation context includes events");
+        check(context["backups"].size() == 1 &&
+                  context["backups"][0].value("role", "") ==
+                      "created",
+              "operation context includes linked backup");
+        check(context.contains("journal"),
+              "operation context includes journal");
+    }
+    const auto missing = parse(
+        jing::operation_context_json(store, 999999, 5));
+    check(!missing.value("ok", true),
+          "unknown operation is rejected");
+    std::filesystem::remove_all(root, error);
+    return failures == 0 ? 0 : 1;
+}

@@ -781,6 +781,7 @@ int main() {
 
     {
         jing::AgentSettings backup_settings = settings;
+        backup_settings.max_steps = 12;
         std::size_t status_limit = 0;
         std::uint64_t inspect_id = 0;
         std::string inspect_path;
@@ -790,7 +791,14 @@ int main() {
         std::uint64_t apply_id = 0;
         std::vector<std::string> apply_paths;
         bool apply_all = true;
+        std::string apply_call_id;
         std::string run_kind;
+        std::string run_call_id;
+        std::string memory_query;
+        std::size_t memory_limit = 0;
+        std::uint64_t context_id = 0;
+        std::size_t context_journal_limit = 0;
+        std::uint64_t verify_id = 0;
         backup_settings.backup_status =
             [&](std::size_t limit) -> std::string {
             status_limit = limit;
@@ -813,16 +821,38 @@ int main() {
         backup_settings.recovery_apply =
             [&](std::uint64_t id,
                 const std::vector<std::string> &paths,
-                bool all) -> std::string {
+                bool all, std::string_view call_id) -> std::string {
             apply_id = id;
             apply_paths = paths;
             apply_all = all;
+            apply_call_id = std::string(call_id);
             return R"({"ok":true})";
         };
         backup_settings.backup_run =
-            [&](std::string_view kind) -> std::string {
+            [&](std::string_view kind,
+                std::string_view call_id) -> std::string {
             run_kind = std::string(kind);
+            run_call_id = std::string(call_id);
             return R"({"ok":true})";
+        };
+        backup_settings.memory_search =
+            [&](std::string_view query,
+                std::size_t limit) -> std::string {
+            memory_query = std::string(query);
+            memory_limit = limit;
+            return R"({"ok":true,"events":[],"operations":[],"backups":[]})";
+        };
+        backup_settings.operation_context =
+            [&](std::uint64_t id,
+                std::size_t journal_limit) -> std::string {
+            context_id = id;
+            context_journal_limit = journal_limit;
+            return R"({"ok":true,"operation":{},"events":[],"backups":[],"journal":{}})";
+        };
+        backup_settings.backup_verify =
+            [&](std::uint64_t id) -> std::string {
+            verify_id = id;
+            return R"({"ok":true,"healthy":true})";
         };
         int backup_calls = 0;
         auto backup_model = [&](const nlohmann::json &request)
@@ -859,6 +889,23 @@ int main() {
                     "call-backup-run", "backup_run",
                     nlohmann::json{{"kind", "state"}});
             }
+            if (backup_calls == 6) {
+                return assistant_tool_response(
+                    "call-memory-search", "memory_search",
+                    nlohmann::json{{"query", "printf"},
+                                   {"limit", 9}});
+            }
+            if (backup_calls == 7) {
+                return assistant_tool_response(
+                    "call-operation-context", "operation_context",
+                    nlohmann::json{{"operation_id", 11},
+                                   {"journal_limit", 6}});
+            }
+            if (backup_calls == 8) {
+                return assistant_tool_response(
+                    "call-backup-verify", "backup_verify",
+                    nlohmann::json{{"backup_id", 77}});
+            }
             return assistant_text_response("备份工具调用完成。");
         };
         jing::Agent backup_agent(
@@ -867,7 +914,7 @@ int main() {
             [](const jing::AgentEvent &) {});
         check(backup_agent.run_turn("检查并恢复备份"),
               "backup tools turn completes");
-        check(backup_calls == 6,
+        check(backup_calls == 9,
               "backup tool sequence completed");
         check(status_limit == 7 && inspect_id == 42 &&
                   inspect_path == "a.txt" &&
@@ -875,7 +922,14 @@ int main() {
                   preview_id == 42 && preview_limit == 5 &&
                   apply_id == 42 && apply_all == false &&
                   apply_paths == std::vector<std::string>{"a.txt"} &&
-                  run_kind == "state",
+                  apply_call_id == "call-recovery-apply" &&
+                  run_kind == "state" &&
+                  run_call_id == "call-backup-run" &&
+                  memory_query == "printf" &&
+                  memory_limit == 9 &&
+                  context_id == 11 &&
+                  context_journal_limit == 6 &&
+                  verify_id == 77,
               "backup tools forward arguments");
     }
 

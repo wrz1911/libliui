@@ -8,8 +8,9 @@
 进展（2026-12-18）：第 3.3 节的备份工具已首先落地为 `backup_status`、
 `backup_inspect`、`recovery_preview`、`recovery_apply` 和 `backup_run`；
 AI 可以检查和恢复 Git/btrfs 备份、检查状态备份并创建三类备份，但没有删除
-工具。统一 `memory_search`、`operation_context`、`backup_links`、operation
-FTS、异步 job 和冷归档仍待后续阶段。
+工具。随后已落地 `memory_search`、`operation_context`、`backup_links`、
+`operations_fts`、turn 锚点和 `backup_verify`；异步 job、操作级 checkpoint、
+长期保留/冷归档仍待后续阶段。
 
 ## 0. 结论摘要
 

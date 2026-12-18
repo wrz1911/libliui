@@ -86,6 +86,15 @@ struct BackupInfo {
     std::string message;
     std::string session_id;
     std::int64_t created_at = 0;
+    std::uint64_t turn_anchor_seq = 0;
+    std::int64_t verified_at = 0;
+    std::string verification;
+};
+
+struct BackupLink {
+    std::uint64_t backup_id = 0;
+    std::string role;
+    std::int64_t created_at = 0;
 };
 
 struct ArtifactInfo {
@@ -175,6 +184,8 @@ public:
                           std::int32_t pid = 0);
     [[nodiscard]] std::optional<Operation>
     operation(std::string_view call_id) const;
+    [[nodiscard]] std::optional<Operation>
+    operation_by_id(std::uint64_t id) const;
     [[nodiscard]] std::vector<Operation>
     search_operations(std::string_view query,
                       std::string_view workspace,
@@ -187,6 +198,24 @@ public:
                     std::string_view ref,
                     std::string_view message = {},
                     std::string_view session_id = {});
+    [[nodiscard]] std::optional<std::uint64_t>
+    add_backup_record(std::string_view kind,
+                      std::string_view target,
+                      std::string_view source,
+                      std::string_view ref,
+                      std::string_view message = {},
+                      std::string_view session_id = {},
+                      std::uint64_t turn_anchor_seq = 0);
+    bool link_backup(std::string_view session_id,
+                     std::string_view call_id,
+                     std::uint64_t backup_id,
+                     std::string_view role);
+    [[nodiscard]] std::vector<BackupLink>
+    backup_links(std::string_view session_id,
+                 std::string_view call_id) const;
+    bool mark_backup_verified(std::uint64_t backup_id,
+                              bool ok,
+                              std::string_view detail);
     [[nodiscard]] std::optional<BackupInfo>
     latest_backup(std::string_view kind) const;
     [[nodiscard]] std::optional<BackupInfo>

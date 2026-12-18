@@ -155,12 +155,19 @@ def main() -> int:
             )
             try:
                 operations = database.execute(
-                    "SELECT tool, command, args, finished_at "
+                    "SELECT tool, command, args, finished_at, "
+                    "call_id, session_id "
                     "FROM operations WHERE tool = 'restore'"
                 ).fetchall()
                 pre_restore = database.execute(
                     "SELECT kind, ref FROM backups "
                     "WHERE message = 'pre-restore'"
+                ).fetchall()
+                backup_links = database.execute(
+                    "SELECT role FROM backup_links "
+                    "WHERE call_id = ? AND session_id = ?",
+                    (operations[0][4], operations[0][5])
+                    if operations else ("", ""),
                 ).fetchall()
             finally:
                 database.close()
@@ -168,12 +175,15 @@ def main() -> int:
                 not operations
                 or operations[0][0] != "restore"
                 or not operations[0][3]
+                or {row[0] for row in backup_links}
+                != {"restored", "pre_restore"}
                 or not pre_restore
                 or pre_restore[0][0] != "git"
             ):
                 print(
                     f"recovery ledger/safety backup missing: "
-                    f"{operations!r} {pre_restore!r}",
+                    f"{operations!r} {pre_restore!r} "
+                    f"{backup_links!r}",
                     file=sys.stderr,
                 )
                 return 1

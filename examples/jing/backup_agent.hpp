@@ -43,11 +43,18 @@ recovery_preview_json(const SessionStore &store,
 recovery_apply_json(SessionStore &store,
                     const BackupAgentConfig &config,
                     std::uint64_t backup_id,
-                    const std::vector<std::string> &paths, bool all);
+                    const std::vector<std::string> &paths, bool all,
+                    std::string_view call_id = {});
 
 [[nodiscard]] std::string
 backup_run_json(SessionStore &store,
                 const BackupAgentConfig &config,
-                std::string_view kind);
+                std::string_view kind,
+                std::string_view call_id = {});
+
+[[nodiscard]] std::string
+backup_verify_json(SessionStore &store,
+                   const BackupAgentConfig &config,
+                   std::uint64_t backup_id);
 
 } // namespace jing

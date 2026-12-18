@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <sqlite3.h>
 
 namespace jing {
 namespace {
@@ -350,6 +351,9 @@ nlohmann::json backup_json(const BackupInfo &backup) {
         {"message", backup.message},
         {"session_id", backup.session_id},
         {"created_at", backup.created_at},
+        {"turn_anchor_seq", backup.turn_anchor_seq},
+        {"verified_at", backup.verified_at},
+        {"verification", backup.verification},
         {"target_exists", target_exists},
     };
 }
@@ -624,8 +628,10 @@ std::string recovery_preview_json(const SessionStore &store,
 
 std::string backup_run_json(SessionStore &store,
                             const BackupAgentConfig &config,
-                            std::string_view kind) {
+                            std::string_view kind,
+                            std::string_view call_id) {
     try {
+        const std::string session_id = store.current_id();
         if (kind == "git") {
             const std::string source =
                 source_root(store, config, BackupInfo{});
@@ -640,17 +646,27 @@ std::string backup_run_json(SessionStore &store,
             }
             const auto latest =
                 store.latest_backup("git");
+            std::optional<std::uint64_t> created_id;
             if (result->changed || !latest ||
                 latest->ref != result->commit) {
-                if (!store.add_backup(
+                created_id = store.add_backup_record(
                         "git", config.git_repository.string(),
                         source, result->commit, "AI Git backup",
-                        store.current_id())) {
+                        session_id);
+                if (!created_id) {
                     return error_json("无法记录 Git 备份");
                 }
+            } else if (latest) {
+                created_id = latest->id;
+            }
+            if (created_id && !call_id.empty()) {
+                (void)store.link_backup(
+                    session_id, call_id, *created_id, "created");
             }
             const auto saved =
-                store.latest_backup("git");
+                created_id
+                    ? store.backup(*created_id)
+                    : store.latest_backup("git");
             nlohmann::json result_json{
                 {"ok", true},
                 {"kind", "git"},
@@ -676,14 +692,17 @@ std::string backup_run_json(SessionStore &store,
                 std::filesystem::path(result->path)
                     .filename()
                     .string();
-            if (!store.add_backup(
-                    "state", result->path, store.root().string(),
-                    ref, "AI selective state backup",
-                    store.current_id())) {
+            const auto created_id = store.add_backup_record(
+                "state", result->path, store.root().string(),
+                ref, "AI selective state backup", session_id);
+            if (!created_id) {
                 return error_json("无法记录状态备份");
             }
-            const auto saved =
-                store.latest_backup("state");
+            if (!call_id.empty()) {
+                (void)store.link_backup(
+                    session_id, call_id, *created_id, "created");
+            }
+            const auto saved = store.backup(*created_id);
             nlohmann::json result_json{
                 {"ok", true},
                 {"kind", "state"},
@@ -706,14 +725,17 @@ std::string backup_run_json(SessionStore &store,
                 std::filesystem::path(*created)
                     .filename()
                     .string();
-            if (!store.add_backup(
-                    "btrfs", *created, source, ref,
-                    "AI btrfs snapshot",
-                    store.current_id())) {
+            const auto created_id = store.add_backup_record(
+                "btrfs", *created, source, ref,
+                "AI btrfs snapshot", session_id);
+            if (!created_id) {
                 return error_json("无法记录 btrfs 快照");
             }
-            const auto saved =
-                store.latest_backup("btrfs");
+            if (!call_id.empty()) {
+                (void)store.link_backup(
+                    session_id, call_id, *created_id, "created");
+            }
+            const auto saved = store.backup(*created_id);
             nlohmann::json result_json{
                 {"ok", true},
                 {"kind", "btrfs"},
@@ -736,7 +758,7 @@ std::string backup_run_json(SessionStore &store,
 std::string recovery_apply_json(
     SessionStore &store, const BackupAgentConfig &config,
     std::uint64_t backup_id, const std::vector<std::string> &paths,
-    bool all) {
+    bool all, std::string_view call_id) {
     const auto backup = store.backup(backup_id);
     if (!backup) {
         return error_json("找不到该备份");
@@ -775,6 +797,7 @@ std::string recovery_apply_json(
         }
     }
     try {
+        const std::string session_id = store.current_id();
         nlohmann::json pre_restore;
         const std::string message =
             "pre-restore " + std::to_string(now_ms());
@@ -786,11 +809,17 @@ std::string recovery_apply_json(
                     "恢复前 Git 安全备份失败: " + pre.error());
             }
             if (pre->changed) {
-                if (!store.add_backup(
-                        "git", backup->target, source, pre->commit,
-                        "pre-restore", store.current_id())) {
+                const auto pre_id = store.add_backup_record(
+                    "git", backup->target, source, pre->commit,
+                    "pre-restore", session_id);
+                if (!pre_id) {
                     return error_json(
                         "无法记录恢复前 Git 安全备份");
+                }
+                if (!call_id.empty()) {
+                    (void)store.link_backup(
+                        session_id, call_id, *pre_id,
+                        "pre_restore");
                 }
             }
             pre_restore = {
@@ -808,11 +837,17 @@ std::string recovery_apply_json(
                 std::filesystem::path(*pre)
                     .filename()
                     .string();
-            if (!store.add_backup(
-                    "btrfs", *pre, source, ref,
-                    "pre-restore", store.current_id())) {
+            const auto pre_id = store.add_backup_record(
+                "btrfs", *pre, source, ref,
+                "pre-restore", session_id);
+            if (!pre_id) {
                 return error_json(
                     "无法记录恢复前 btrfs 安全快照");
+            }
+            if (!call_id.empty()) {
+                (void)store.link_backup(
+                    session_id, call_id, *pre_id,
+                    "pre_restore");
             }
             pre_restore = {
                 {"kind", "btrfs"},
@@ -831,6 +866,10 @@ std::string recovery_apply_json(
         if (!restored) {
             return error_json(restored.error());
         }
+        if (!call_id.empty()) {
+            (void)store.link_backup(
+                session_id, call_id, backup->id, "restored");
+        }
         nlohmann::json result{
             {"ok", true},
             {"backup", backup_json(*backup)},
@@ -844,6 +883,171 @@ std::string recovery_apply_json(
     } catch (...) {
         return error_json("恢复发生未知错误");
     }
+}
+
+std::string backup_verify_json(SessionStore &store,
+                               const BackupAgentConfig &,
+                               std::uint64_t backup_id) {
+    const auto backup = store.backup(backup_id);
+    if (!backup) {
+        return error_json("找不到该备份");
+    }
+    nlohmann::json checks = nlohmann::json::array();
+    bool healthy = true;
+    auto add_check = [&](std::string_view name, bool ok,
+                         std::string_view detail = {}) {
+        checks.push_back(
+            nlohmann::json{{"name", name},
+                           {"ok", ok},
+                           {"detail", detail}});
+        if (!ok) {
+            healthy = false;
+        }
+    };
+    std::string failure;
+    try {
+        std::error_code error;
+        const bool target_exists =
+            !backup->target.empty() &&
+            std::filesystem::exists(backup->target, error) &&
+            !error;
+        add_check("target_exists", target_exists,
+                  target_exists ? "" : "target missing");
+        if (target_exists) {
+            if (backup->kind == "git") {
+                auto bare = git_run(
+                    *backup,
+                    {"rev-parse", "--is-bare-repository"});
+                const bool is_bare =
+                    bare && trim_copy(*bare) == "true";
+                add_check("git_bare_repository", is_bare,
+                          bare ? trim_copy(*bare)
+                               : bare.error());
+                auto commit = git_run(
+                    *backup,
+                    {"cat-file", "-e",
+                     backup->ref + "^{commit}"});
+                add_check("commit_exists", commit.has_value(),
+                          commit ? "" : commit.error());
+                auto fsck = run_process(
+                    {"git",
+                     "--git-dir=" + backup->target,
+                     "fsck", "--no-progress",
+                     "--connectivity-only"});
+                if (!fsck) {
+                    add_check("git_fsck", false, fsck.error());
+                } else {
+                    const std::string output =
+                        trim_copy(fsck->output);
+                    add_check(
+                        "git_fsck", fsck->exit_code == 0,
+                        fsck->exit_code == 0
+                            ? ""
+                            : (output.empty()
+                                   ? "git fsck failed"
+                                   : output.substr(
+                                         0,
+                                         std::min<std::size_t>(
+                                             output.size(), 500))));
+                }
+            } else if (backup->kind == "btrfs") {
+                const bool subvolume =
+                    is_btrfs_subvolume_root(backup->target);
+                add_check("btrfs_subvolume", subvolume,
+                          subvolume ? "" : "not a btrfs subvolume");
+                std::filesystem::directory_iterator iterator(
+                    backup->target, error);
+                add_check("readable", !error,
+                          error ? error.message() : "");
+            } else if (backup->kind == "state") {
+                const auto database =
+                    std::filesystem::path(backup->target) /
+                    "jing.sqlite3";
+                const bool database_exists =
+                    std::filesystem::is_regular_file(
+                        database, error) &&
+                    !error;
+                add_check("state_database", database_exists,
+                          database_exists ? ""
+                                          : "jing.sqlite3 missing");
+                if (database_exists) {
+                    sqlite3 *db = nullptr;
+                    const int opened = ::sqlite3_open_v2(
+                        database.c_str(), &db,
+                        SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX,
+                        nullptr);
+                    if (opened != SQLITE_OK || db == nullptr) {
+                        add_check(
+                            "sqlite_quick_check", false,
+                            db != nullptr
+                                ? ::sqlite3_errmsg(db)
+                                : "open failed");
+                    } else {
+                        ::sqlite3_busy_timeout(db, 5000);
+                        sqlite3_stmt *statement = nullptr;
+                        const int prepared = ::sqlite3_prepare_v2(
+                            db, "PRAGMA quick_check;", -1,
+                            &statement, nullptr);
+                        std::string check_result;
+                        bool check_ok = false;
+                        if (prepared == SQLITE_OK &&
+                            statement != nullptr) {
+                            const int stepped =
+                                ::sqlite3_step(statement);
+                            if (stepped == SQLITE_ROW) {
+                                const char *text =
+                                    reinterpret_cast<const char *>(
+                                        ::sqlite3_column_text(
+                                            statement, 0));
+                                check_result =
+                                    text == nullptr ? "" : text;
+                                check_ok =
+                                    check_result == "ok";
+                            } else {
+                                check_result =
+                                    ::sqlite3_errmsg(db);
+                            }
+                            (void)::sqlite3_finalize(statement);
+                        } else {
+                            check_result =
+                                ::sqlite3_errmsg(db);
+                        }
+                        add_check("sqlite_quick_check", check_ok,
+                                  check_ok ? "" : check_result);
+                    }
+                    if (db != nullptr) {
+                        ::sqlite3_close(db);
+                    }
+                }
+            } else {
+                add_check("kind_supported", false,
+                          "unsupported backup kind");
+            }
+        }
+    } catch (const std::exception &error) {
+        healthy = false;
+        failure = error.what();
+    } catch (...) {
+        healthy = false;
+        failure = "verification failed";
+    }
+    if (!failure.empty()) {
+        add_check("exception", false, failure);
+    }
+    const std::string verification =
+        healthy ? "ok" : "verification failed";
+    const bool marked = store.mark_backup_verified(
+        backup->id, healthy, verification);
+    const auto updated =
+        marked ? store.backup(backup->id) : std::nullopt;
+    return dump_json(nlohmann::json{
+        {"ok", true},
+        {"healthy", healthy},
+        {"verification", verification},
+        {"checks", std::move(checks)},
+        {"backup",
+         backup_json(updated ? *updated : *backup)},
+    });
 }
 
 } // namespace jing

@@ -505,12 +505,18 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
   tool_result 事件序号，另有 `boot_id` 与解析出的 `pid`；Agent 通过
   `operation_search` 跨本地会话检索（大 args 会被截断），尚无独立操作
-  回忆 UI；远端 unixd shell 当前不返回 PID，因此该项可能为空；
+  回忆 UI；远端 unixd shell 当前不返回 PID，因此该项可能为空。
+  `operations_fts` 使用 FTS5 trigram 索引 tool/command/args/workspace/
+  cwd/call_id，与 operations 由触发器同步；存量 operation 在 schema
+  迁移时重建索引；
 - `backups` 记录外部 Git 提交和 btrfs 快照的 source、target、ref、
   session_id、时间和消息；Git 备份使用标准 git 命令，把外部裸仓库作为
   GIT_DIR、备份源作为 work-tree，不会在备份源中创建 `.git`。手动备份和每轮
   结束后的自动备份（`git_backup_enabled`）共用同一路径，无新变化时不创建
-  新提交；恢复前创建的 `pre-restore` 备份也写入此表；
+  新提交；恢复前创建的 `pre-restore` 备份也写入此表；自动/手动备份带
+  `turn_anchor_seq` 关联到最近会话事件，`backup_links` 记录
+  operation call_id 与 backup 的 created/restored/pre_restore 关系，
+  `verified_at`/`verification` 保存最近一次健康检查结果；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
@@ -658,11 +664,15 @@ session_read(session_id, after_seq?, limit?)  # 按 seq 读取事件窗口
 artifact_read(artifact_id, offset?, max_bytes?) # 读取大内容范围
 operation_search(query?, workspace?, since_ms?, until_ms?, limit?)
                                               # 结构化操作账本
+memory_search(query, limit?)                   # 会话/操作/备份统一检索
+operation_context(operation_id, journal_limit?)
+                                              # 操作+事件+备份+journal
 backup_status(limit?)                          # 当前配置/helper/最近备份引用
 backup_inspect(backup_id, path?, max_bytes?)   # 列出或读取备份内容
 recovery_preview(backup_id, limit?)            # 只读比较 Git/btrfs 备份
 recovery_apply(backup_id, paths?, all?)        # 恢复选中或全部文件
 backup_run(kind)                              # 创建 git/btrfs/state 备份
+backup_verify(backup_id)                      # 检查备份健康并记录验证时间
 journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
               priority?, query?, limit?)       # 按需查询 systemd journal
 web_search(queries[])                         # 联网搜索 1-5 个查询，合并最多 10 个来源
@@ -695,8 +705,24 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   或 full-access 权限；状态备份只能在停止景后离线恢复；
 - `backup_run` 可以创建 Git、btrfs 或状态备份；btrfs 创建经 Polkit helper，
   可能弹出系统认证；
+- `backup_verify` 实际检查 Git 仓库/提交/连接性、btrfs 子卷可读性或状态
+  SQLite `quick_check`，并把 `verified_at`/`verification` 写回 backups；
 - **Agent 不提供删除备份/快照的工具**；删除仍只能通过设置面板由用户主动
   两次确认。
+
+AI 的回溯闭环按稳定引用连接：
+
+```text
+event:<session_id>:<seq>
+operation:<operation_id>
+backup:<backup_id>
+```
+
+`memory_search` 同时查会话 FTS、operations_fts 和 backups；返回的这些引用
+可交给 `session_read`、`operation_context`、`backup_inspect` 展开。
+`operation_context` 会返回操作本身、邻近事件、通过 `backup_links` 显式
+关联的 created/restored/pre_restore 备份，以及按 boot_id/时间窗查询的
+journal；journal 内容仍是外部不可信数据。
 
 ## 11. 原生文件句柄
 

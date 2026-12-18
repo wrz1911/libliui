@@ -154,7 +154,8 @@ int main() {
                   preview["files"][0].value("path", "") == "a.txt",
               "git preview reports changed file");
         const auto applied = parse(jing::recovery_apply_json(
-            store, config, git_backup->id, {"a.txt"}, false));
+            store, config, git_backup->id, {"a.txt"}, false,
+            "call-restore"));
         check(applied.value("ok", false), "git restore ok");
         check(read_file(workspace / "a.txt") == "one\n",
               "git restore writes old content");
@@ -165,6 +166,21 @@ int main() {
             }
         }
         check(found_pre_restore, "git restore records pre-restore");
+        bool found_restored = false;
+        bool found_pre_restore_link = false;
+        for (const auto &link : store.backup_links(
+                 store.current_id(), "call-restore")) {
+            if (link.role == "restored" &&
+                link.backup_id == git_backup->id) {
+                found_restored = true;
+            }
+            if (link.role == "pre_restore") {
+                found_pre_restore_link = true;
+            }
+        }
+        check(found_restored, "restore records restored link");
+        check(found_pre_restore_link,
+              "restore records pre-restore link");
     }
 
     if (snapshot_backup) {
@@ -197,8 +213,17 @@ int main() {
     }
 
     const auto git_run =
-        parse(jing::backup_run_json(store, config, "git"));
+        parse(jing::backup_run_json(store, config, "git",
+                                    "call-git-backup"));
     check(git_run.value("ok", false), "agent git backup run ok");
+    bool found_created = false;
+    for (const auto &link : store.backup_links(
+             store.current_id(), "call-git-backup")) {
+        if (link.role == "created") {
+            found_created = true;
+        }
+    }
+    check(found_created, "backup run records created link");
     const auto state_run =
         parse(jing::backup_run_json(store, config, "state"));
     check(state_run.value("ok", false), "agent state backup run ok");
@@ -206,6 +231,35 @@ int main() {
         parse(jing::backup_run_json(store, config, "btrfs"));
     check(!btrfs_run.value("ok", true),
           "btrfs without helper is refused");
+
+    if (git_backup) {
+        const auto verification = parse(
+            jing::backup_verify_json(store, config,
+                                     git_backup->id));
+        check(verification.value("ok", false) &&
+                  verification.value("healthy", false),
+              "git backup verification succeeds");
+        const auto verified = store.backup(git_backup->id);
+        check(verified && verified->verified_at > 0 &&
+                  verified->verification == "ok",
+              "git verification is recorded");
+    }
+    if (state_record) {
+        const auto verification = parse(
+            jing::backup_verify_json(store, config,
+                                     state_record->id));
+        check(verification.value("ok", false) &&
+                  verification.value("healthy", false),
+              "state backup verification succeeds");
+    }
+    if (snapshot_backup) {
+        const auto verification = parse(
+            jing::backup_verify_json(store, config,
+                                     snapshot_backup->id));
+        check(verification.value("ok", false) &&
+                  !verification.value("healthy", true),
+              "non-subvolume snapshot verification fails");
+    }
 
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;

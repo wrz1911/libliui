@@ -517,15 +517,63 @@ bool SessionStore::ensure_schema() {
             ref TEXT NOT NULL,
             message TEXT NOT NULL DEFAULT '',
             session_id TEXT,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            turn_anchor_seq INTEGER NOT NULL DEFAULT 0,
+            verified_at INTEGER NOT NULL DEFAULT 0,
+            verification TEXT NOT NULL DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS backups_kind_time
             ON backups(kind, created_at);
+        CREATE TABLE IF NOT EXISTS backup_links(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL DEFAULT '',
+            call_id TEXT NOT NULL,
+            backup_id INTEGER NOT NULL REFERENCES backups(id) ON DELETE CASCADE,
+            role TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE(session_id, call_id, backup_id, role)
+        );
+        CREATE INDEX IF NOT EXISTS backup_links_call
+            ON backup_links(session_id, call_id);
+        CREATE INDEX IF NOT EXISTS backup_links_backup
+            ON backup_links(backup_id);
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
             tokenize='trigram'
         );
+        CREATE VIRTUAL TABLE IF NOT EXISTS operations_fts USING fts5(
+            tool,
+            command,
+            args,
+            workspace_root,
+            cwd,
+            call_id,
+            tokenize='trigram'
+        );
+        CREATE TRIGGER IF NOT EXISTS operations_fts_insert
+        AFTER INSERT ON operations BEGIN
+            INSERT INTO operations_fts(
+                rowid, tool, command, args, workspace_root, cwd, call_id
+            ) VALUES (
+                new.id, new.tool, new.command, new.args,
+                new.workspace_root, new.cwd, new.call_id
+            );
+        END;
+        CREATE TRIGGER IF NOT EXISTS operations_fts_delete
+        AFTER DELETE ON operations BEGIN
+            DELETE FROM operations_fts WHERE rowid = old.id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS operations_fts_update
+        AFTER UPDATE ON operations BEGIN
+            DELETE FROM operations_fts WHERE rowid = old.id;
+            INSERT INTO operations_fts(
+                rowid, tool, command, args, workspace_root, cwd, call_id
+            ) VALUES (
+                new.id, new.tool, new.command, new.args,
+                new.workspace_root, new.cwd, new.call_id
+            );
+        END;
     )SQL";
     if (!exec_sql(db_, schema, &error)) {
         return false;
@@ -637,6 +685,81 @@ bool SessionStore::ensure_schema() {
                 &error)) {
             return false;
         }
+    }
+    Statement backup_columns(db_, "PRAGMA table_info(backups)");
+    if (!backup_columns) {
+        return false;
+    }
+    bool has_turn_anchor = false;
+    bool has_verified_at = false;
+    bool has_verification = false;
+    while (backup_columns.step_row()) {
+        const std::string name =
+            column_text(backup_columns.get(), 1);
+        if (name == "turn_anchor_seq") {
+            has_turn_anchor = true;
+        } else if (name == "verified_at") {
+            has_verified_at = true;
+        } else if (name == "verification") {
+            has_verification = true;
+        }
+    }
+    if (!has_turn_anchor) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE backups ADD COLUMN turn_anchor_seq "
+                "INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_verified_at) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE backups ADD COLUMN verified_at "
+                "INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_verification) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE backups ADD COLUMN verification "
+                "TEXT NOT NULL DEFAULT '';",
+                &error)) {
+            return false;
+        }
+    }
+    std::int64_t operations = 0;
+    std::int64_t indexed = 0;
+    {
+        Statement operation_count(
+            db_, "SELECT COUNT(*) FROM operations");
+        if (!operation_count || !operation_count.step_row()) {
+            return false;
+        }
+        operations =
+            sqlite3_column_int64(operation_count.get(), 0);
+    }
+    {
+        Statement fts_count(
+            db_, "SELECT COUNT(*) FROM operations_fts");
+        if (!fts_count || !fts_count.step_row()) {
+            return false;
+        }
+        indexed = sqlite3_column_int64(fts_count.get(), 0);
+    }
+    if (operations != indexed &&
+        !exec_sql(
+            db_,
+            "DELETE FROM operations_fts; "
+            "INSERT INTO operations_fts(rowid, tool, command, args, "
+            "workspace_root, cwd, call_id) "
+            "SELECT id, tool, command, args, workspace_root, cwd, "
+            "call_id FROM operations;",
+            &error)) {
+        return false;
     }
     return true;
 }
@@ -1232,6 +1355,45 @@ SessionStore::operation(std::string_view call_id) const {
     return result;
 }
 
+std::optional<Operation>
+SessionStore::operation_by_id(std::uint64_t id) const {
+    if (db_ == nullptr || id == 0) {
+        return std::nullopt;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, session_id, call_id, tool, command, args, "
+        "workspace_root, cwd, started_at, finished_at, event_seq, "
+        "result_seq, boot_id, pid FROM operations WHERE id = ?");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_int64(1, static_cast<std::int64_t>(id));
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    Operation result;
+    result.id = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 0));
+    result.session_id = column_text(statement.get(), 1);
+    result.call_id = column_text(statement.get(), 2);
+    result.tool = column_text(statement.get(), 3);
+    result.command = column_text(statement.get(), 4);
+    result.args = column_text(statement.get(), 5);
+    result.workspace_root = column_text(statement.get(), 6);
+    result.cwd = column_text(statement.get(), 7);
+    result.started_at = sqlite3_column_int64(statement.get(), 8);
+    result.finished_at = sqlite3_column_int64(statement.get(), 9);
+    result.event_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 10));
+    result.result_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 11));
+    result.boot_id = column_text(statement.get(), 12);
+    result.pid = static_cast<std::int32_t>(
+        sqlite3_column_int64(statement.get(), 13));
+    return result;
+}
+
 std::vector<Operation>
 SessionStore::search_operations(std::string_view query,
                                 std::string_view workspace,
@@ -1243,27 +1405,57 @@ SessionStore::search_operations(std::string_view query,
         return results;
     }
     std::string sql =
-        "SELECT id, session_id, call_id, tool, command, args, "
-        "workspace_root, cwd, started_at, finished_at, event_seq, "
-        "result_seq, boot_id, pid FROM operations";
+        "SELECT operations.id, operations.session_id, "
+        "operations.call_id, operations.tool, operations.command, "
+        "operations.args, operations.workspace_root, operations.cwd, "
+        "operations.started_at, operations.finished_at, "
+        "operations.event_seq, operations.result_seq, "
+        "operations.boot_id, operations.pid FROM operations";
+    std::string fts_query;
+    std::size_t query_codepoints = 0;
+    for (const unsigned char byte : query) {
+        if ((byte & 0xC0u) != 0x80u) {
+            ++query_codepoints;
+        }
+    }
+    const bool use_fts =
+        !query.empty() && query_codepoints >= 3 &&
+        query.find('\0') == std::string_view::npos;
+    if (use_fts) {
+        fts_query = "\"";
+        for (const char character : query) {
+            if (character == '"') {
+                fts_query += "\"\"";
+            } else {
+                fts_query.push_back(character);
+            }
+        }
+        fts_query.push_back('"');
+        sql += " JOIN operations_fts ON operations_fts.rowid = "
+               "operations.id";
+    }
     std::vector<std::string> conditions;
     if (!workspace.empty()) {
-        conditions.push_back("workspace_root = ?");
+        conditions.push_back("operations.workspace_root = ?");
     }
     if (since_ms > 0) {
-        conditions.push_back("started_at >= ?");
+        conditions.push_back("operations.started_at >= ?");
     }
     if (until_ms > 0) {
-        conditions.push_back("started_at <= ?");
+        conditions.push_back("operations.started_at <= ?");
     }
     if (!query.empty()) {
-        conditions.push_back(
-            "(instr(lower(tool), lower(?)) > 0 OR "
-            "instr(lower(command), lower(?)) > 0 OR "
-            "instr(lower(args), lower(?)) > 0 OR "
-            "instr(lower(workspace_root), lower(?)) > 0 OR "
-            "instr(lower(cwd), lower(?)) > 0 OR "
-            "instr(lower(call_id), lower(?)) > 0)");
+        if (use_fts) {
+            conditions.push_back("operations_fts MATCH ?");
+        } else {
+            conditions.push_back(
+                "(instr(lower(tool), lower(?)) > 0 OR "
+                "instr(lower(command), lower(?)) > 0 OR "
+                "instr(lower(args), lower(?)) > 0 OR "
+                "instr(lower(workspace_root), lower(?)) > 0 OR "
+                "instr(lower(cwd), lower(?)) > 0 OR "
+                "instr(lower(call_id), lower(?)) > 0)");
+        }
     }
     if (!conditions.empty()) {
         sql += " WHERE ";
@@ -1275,7 +1467,8 @@ SessionStore::search_operations(std::string_view query,
             sql += conditions[index];
         }
     }
-    sql += " ORDER BY started_at DESC, id DESC LIMIT ?";
+    sql += " ORDER BY operations.started_at DESC, "
+           "operations.id DESC LIMIT ?";
     Statement statement(db_, sql.c_str());
     if (!statement) {
         return results;
@@ -1290,7 +1483,9 @@ SessionStore::search_operations(std::string_view query,
     if (until_ms > 0) {
         statement.bind_int64(bind_index++, until_ms);
     }
-    if (!query.empty()) {
+    if (!query.empty() && use_fts) {
+        statement.bind_text(bind_index++, fts_query);
+    } else if (!query.empty()) {
         for (int repeat = 0; repeat < 6; ++repeat) {
             statement.bind_text(bind_index++, query);
         }
@@ -1332,16 +1527,30 @@ bool SessionStore::add_backup(std::string_view kind,
                               std::string_view ref,
                               std::string_view message,
                               std::string_view session_id) {
+    return add_backup_record(kind, target, source, ref, message,
+                             session_id)
+        .has_value();
+}
+
+std::optional<std::uint64_t>
+SessionStore::add_backup_record(std::string_view kind,
+                                std::string_view target,
+                                std::string_view source,
+                                std::string_view ref,
+                                std::string_view message,
+                                std::string_view session_id,
+                                std::uint64_t turn_anchor_seq) {
     if (db_ == nullptr || kind.empty() || target.empty() ||
         ref.empty()) {
-        return false;
+        return std::nullopt;
     }
     Statement statement(
         db_,
         "INSERT INTO backups(kind, source, target, ref, message, "
-        "session_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)");
+        "session_id, created_at, turn_anchor_seq) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
     if (!statement) {
-        return false;
+        return std::nullopt;
     }
     statement.bind_text(1, kind);
     statement.bind_text(2, source);
@@ -1350,7 +1559,88 @@ bool SessionStore::add_backup(std::string_view kind,
     statement.bind_text(5, message);
     statement.bind_text(6, session_id);
     statement.bind_int64(7, now_ms());
+    statement.bind_int64(
+        8, static_cast<std::int64_t>(turn_anchor_seq));
+    if (!statement.step_done()) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint64_t>(
+        sqlite3_last_insert_rowid(db_));
+}
+
+bool SessionStore::link_backup(std::string_view session_id,
+                               std::string_view call_id,
+                               std::uint64_t backup_id,
+                               std::string_view role) {
+    if (db_ == nullptr || call_id.empty() || backup_id == 0 ||
+        role.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "INSERT OR IGNORE INTO backup_links(session_id, call_id, "
+        "backup_id, role, created_at) VALUES(?, ?, ?, ?, ?)");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, session_id);
+    statement.bind_text(2, call_id);
+    statement.bind_int64(3,
+                         static_cast<std::int64_t>(backup_id));
+    statement.bind_text(4, role);
+    statement.bind_int64(5, now_ms());
     return statement.step_done();
+}
+
+std::vector<BackupLink>
+SessionStore::backup_links(std::string_view session_id,
+                           std::string_view call_id) const {
+    std::vector<BackupLink> links;
+    if (db_ == nullptr || call_id.empty()) {
+        return links;
+    }
+    Statement statement(
+        db_,
+        "SELECT backup_id, role, created_at FROM backup_links "
+        "WHERE session_id = ? AND call_id = ? ORDER BY id");
+    if (!statement) {
+        return links;
+    }
+    statement.bind_text(1, session_id);
+    statement.bind_text(2, call_id);
+    while (statement.step_row()) {
+        BackupLink link;
+        link.backup_id = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 0));
+        link.role = column_text(statement.get(), 1);
+        link.created_at =
+            sqlite3_column_int64(statement.get(), 2);
+        links.push_back(std::move(link));
+    }
+    return links;
+}
+
+bool SessionStore::mark_backup_verified(
+    std::uint64_t backup_id, bool ok,
+    std::string_view detail) {
+    if (db_ == nullptr || backup_id == 0) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE backups SET verified_at = ?, verification = ? "
+        "WHERE id = ?");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_int64(1, now_ms());
+    statement.bind_text(2, ok ? "ok" : detail);
+    statement.bind_int64(3,
+                         static_cast<std::int64_t>(backup_id));
+    if (!statement.step_done()) {
+        return false;
+    }
+    return sqlite3_changes(db_) > 0;
 }
 
 std::optional<BackupInfo>
@@ -1361,7 +1651,8 @@ SessionStore::latest_backup(std::string_view kind) const {
     Statement statement(
         db_,
         "SELECT id, kind, source, target, ref, message, session_id, "
-        "created_at FROM backups WHERE kind = ? "
+        "created_at, turn_anchor_seq, verified_at, verification "
+        "FROM backups WHERE kind = ? "
         "ORDER BY created_at DESC, id DESC LIMIT 1");
     if (!statement) {
         return std::nullopt;
@@ -1380,6 +1671,10 @@ SessionStore::latest_backup(std::string_view kind) const {
     result.message = column_text(statement.get(), 5);
     result.session_id = column_text(statement.get(), 6);
     result.created_at = sqlite3_column_int64(statement.get(), 7);
+    result.turn_anchor_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 8));
+    result.verified_at = sqlite3_column_int64(statement.get(), 9);
+    result.verification = column_text(statement.get(), 10);
     return result;
 }
 
@@ -1391,7 +1686,8 @@ SessionStore::backup(std::uint64_t id) const {
     Statement statement(
         db_,
         "SELECT id, kind, source, target, ref, message, session_id, "
-        "created_at FROM backups WHERE id = ? LIMIT 1");
+        "created_at, turn_anchor_seq, verified_at, verification "
+        "FROM backups WHERE id = ? LIMIT 1");
     if (!statement) {
         return std::nullopt;
     }
@@ -1409,6 +1705,10 @@ SessionStore::backup(std::uint64_t id) const {
     result.message = column_text(statement.get(), 5);
     result.session_id = column_text(statement.get(), 6);
     result.created_at = sqlite3_column_int64(statement.get(), 7);
+    result.turn_anchor_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 8));
+    result.verified_at = sqlite3_column_int64(statement.get(), 9);
+    result.verification = column_text(statement.get(), 10);
     return result;
 }
 
@@ -1421,7 +1721,8 @@ SessionStore::recent_backups(std::size_t limit) const {
     Statement statement(
         db_,
         "SELECT id, kind, source, target, ref, message, session_id, "
-        "created_at FROM backups ORDER BY created_at DESC, id DESC "
+        "created_at, turn_anchor_seq, verified_at, verification "
+        "FROM backups ORDER BY created_at DESC, id DESC "
         "LIMIT ?");
     if (!statement) {
         return results;
@@ -1440,6 +1741,11 @@ SessionStore::recent_backups(std::size_t limit) const {
         backup.message = column_text(statement.get(), 5);
         backup.session_id = column_text(statement.get(), 6);
         backup.created_at = sqlite3_column_int64(statement.get(), 7);
+        backup.turn_anchor_seq = static_cast<std::uint64_t>(
+            sqlite3_column_int64(statement.get(), 8));
+        backup.verified_at =
+            sqlite3_column_int64(statement.get(), 9);
+        backup.verification = column_text(statement.get(), 10);
         results.push_back(std::move(backup));
     }
     return results;

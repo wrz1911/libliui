@@ -97,9 +97,16 @@ struct AgentSettings {
     std::function<std::string(std::uint64_t, std::size_t)>
         recovery_preview;
     std::function<std::string(std::uint64_t,
-                              const std::vector<std::string> &, bool)>
+                              const std::vector<std::string> &, bool,
+                              std::string_view)>
         recovery_apply;
-    std::function<std::string(std::string_view)> backup_run;
+    std::function<std::string(std::string_view, std::string_view)>
+        backup_run;
+    std::function<std::string(std::uint64_t)> backup_verify;
+    std::function<std::string(std::string_view, std::size_t)>
+        memory_search;
+    std::function<std::string(std::uint64_t, std::size_t)>
+        operation_context;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
     std::uint64_t context_window_tokens = 1048576;
@@ -270,7 +277,8 @@ private:
               std::string call_id = {}) const;
     [[nodiscard]] bool run_turn_impl(std::string_view wish);
     [[nodiscard]] std::string run_tool(std::string_view name,
-                                       std::string_view arguments);
+                                       std::string_view arguments,
+                                       std::string_view call_id);
     [[nodiscard]] std::string run_shell(std::string_view arguments);
     [[nodiscard]] std::string shell_tty(std::string_view arguments);
     [[nodiscard]] std::string poll_shell(std::string_view arguments);
@@ -303,8 +311,13 @@ private:
     [[nodiscard]] std::string backup_status(std::string_view arguments);
     [[nodiscard]] std::string backup_inspect(std::string_view arguments);
     [[nodiscard]] std::string recovery_preview(std::string_view arguments);
-    [[nodiscard]] std::string recovery_apply(std::string_view arguments);
-    [[nodiscard]] std::string backup_run(std::string_view arguments);
+    [[nodiscard]] std::string recovery_apply(std::string_view arguments,
+                                             std::string_view call_id);
+    [[nodiscard]] std::string backup_run(std::string_view arguments,
+                                         std::string_view call_id);
+    [[nodiscard]] std::string backup_verify(std::string_view arguments);
+    [[nodiscard]] std::string memory_search(std::string_view arguments);
+    [[nodiscard]] std::string operation_context(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();

@@ -463,6 +463,12 @@
   备份并创建三类备份；恢复前自动 pre-restore，恢复需要 workspace-write；
   没有删除备份/快照的 Agent 工具；状态备份只能离线恢复；`jing.agent`
   和 `jing.backup_agent` 验收；
+- 记忆闭环与索引：`memory_search` 统一检索 events/operations/backups，
+  `operation_context` 聚合操作、邻近事件、显式备份链接和 journal 窗口；
+  `operations_fts`（FTS5 trigram + 触发器）与短查询回退；备份记录
+  `turn_anchor_seq`、`backup_links`（created/restored/pre_restore）、
+  `verified_at`/`verification`；`backup_verify` 检查 Git/btrfs/状态备份；
+  `jing.memory`、`jing.backup_agent` 验收；
 - DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
   OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
   优先使用 `x-dsh-auth-token`，否则回退 API key；

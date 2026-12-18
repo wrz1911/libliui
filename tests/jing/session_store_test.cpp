@@ -67,6 +67,11 @@ int main() {
                   operations[0].call_id == "call-test" &&
                   operations[0].session_id == store.current_id(),
               "search operations");
+        const auto punctuation = store.search_operations(
+            "call-test", "", 0, 0, 10);
+        check(punctuation.size() == 1 &&
+                  punctuation[0].call_id == "call-test",
+              "search operations with punctuation");
         check(store.add_backup("git", "/tmp/backup.git",
                                "/home/test/jing", "abc123",
                                "test backup", store.current_id()),
@@ -84,6 +89,15 @@ int main() {
         check(recent.size() == 2 && recent[0].kind == "btrfs" &&
                   recent[1].kind == "git",
               "recent backups are newest first");
+        const auto anchored = store.add_backup_record(
+            "state", "/tmp/state-backup", "/home/test/jing",
+            "state-1", "anchored", store.current_id(), 42);
+        check(anchored.has_value(), "add anchored backup");
+        if (anchored) {
+            const auto saved = store.backup(*anchored);
+            check(saved && saved->turn_anchor_seq == 42,
+                  "backup keeps turn anchor");
+        }
         first_id = store.current_id();
         check(store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::user, "你", "第一个愿望"),
