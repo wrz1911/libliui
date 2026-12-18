@@ -303,6 +303,15 @@ int main() {
     check(mutating.value("ok", false) &&
               mutating.value("checkpointed", false),
           "redirecting shell command gets checkpoint");
+    for (const char *tool : {"job_poll", "backup_search",
+                             "backup_drill"}) {
+        const auto skipped = parse(
+            jing::operation_checkpoint_json(
+                store, config, tool, "{}", "call-read-tool"));
+        check(skipped.value("ok", false) &&
+                  !skipped.value("checkpointed", true),
+              "read-only backup tool skips checkpoint");
+    }
 
     check(jing::backup_guard_write_path(
               config, (workspace / "a.txt").string())

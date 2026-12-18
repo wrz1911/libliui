@@ -1458,7 +1458,8 @@ bool tool_requires_checkpoint(std::string_view tool,
         "operation_search", "journal_query", "web_search",
         "memory_search", "operation_context",
         "backup_status", "backup_inspect", "recovery_preview",
-        "backup_verify", "backup_run", "recovery_apply",
+        "backup_search", "backup_verify", "backup_run",
+        "backup_drill", "recovery_apply", "job_poll",
     };
     return std::find(std::begin(read_only), std::end(read_only),
                      tool) == std::end(read_only);
