@@ -252,6 +252,9 @@
   像素吸附、重叠判定、最小命中目标与非法参数；
 - `ui.static_layout_c`/`ui.static_layout_cpp`（仅 `LIBLIUI_BUILD_STATIC=ON`）：
   同一布局测试分别链接 `libliui_ui_static`；
+- `ui.scroll_geometry`（无需 GPU）：公开 Scrollbar/ScrollArea 无状态几何、
+  轨道命中与拖动值换算，覆盖垂直/水平滚动条、thumb/track/miss、钳制与
+  无溢出布局；
 - `ui.canvas_c`/`ui.canvas_cpp`（无需 GPU）：公开 UI Canvas 文本样式角色
   （display/body/micro 等）、主题颜色 token、非法角色/颜色/空参数，以及无
   core canvas 的视图对 fill/stroke/text/measure/focus-ring/separator/icon 的

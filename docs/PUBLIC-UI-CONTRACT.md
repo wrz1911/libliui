@@ -11,7 +11,8 @@
 - 公开 API 不接收输入事件，不维护控件状态机，不提供焦点遍历、键盘导航、
   默认取消、浮层焦点陷阱或 roving focus；
 - 公开 API 提供少量**无状态几何/命中辅助**（Splitter、List、
-  DocumentTable、DateTimePicker、文本/文档位置与选择），结果由调用方保存；
+  DocumentTable、DateTimePicker、Scrollbar、ScrollArea、文本/文档位置与
+  选择），结果由调用方保存；
 - `libliui_ui_a11y_*` 提供可选的**扁平无障碍节点快照接口**（应用提供
   节点/角色/名称/矩形/状态，库负责 AT-SPI 节点发布，并可经回调取出 DoAction 节点 id、normalized Value 与 Text 选择/滚动请求）；它不
   接管应用焦点、键盘或控件状态，也不替代应用层交互模型。

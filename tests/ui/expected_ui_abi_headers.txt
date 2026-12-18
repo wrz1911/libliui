@@ -1063,6 +1063,10 @@ header libliui/ui/rating.h
   function libliui_ui_rating_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_rating_desc *, libliui_rect)
   function libliui_ui_rating_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_rating_desc *, float *, float *)
 header libliui/ui/scroll_area.h
+  enum libliui_ui_scroll_area_axis underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SCROLL_AREA_AXIS_NONE = 0
+    LIBLIUI_UI_SCROLL_AREA_AXIS_VERTICAL = 1
+    LIBLIUI_UI_SCROLL_AREA_AXIS_HORIZONTAL = 2
   struct libliui_ui_scroll_area_desc size=48 align=8
     field struct_size : uint32_t @byte=0
     field content_width : float @byte=4
@@ -1073,14 +1077,31 @@ header libliui/ui/scroll_area.h
     field height : float @byte=24
     field content : libliui_ui_scroll_area_content_fn @byte=32
     field userdata : void * @byte=40
+  struct libliui_ui_scroll_area_geometry size=72 align=4
+    field struct_size : uint32_t @byte=0
+    field flags : uint32_t @byte=4
+    field viewport : libliui_rect @byte=8
+    field vertical_bar : libliui_rect @byte=24
+    field horizontal_bar : libliui_rect @byte=40
+    field offset_x : float @byte=56
+    field offset_y : float @byte=60
+    field max_offset_x : float @byte=64
+    field max_offset_y : float @byte=68
+  typedef libliui_ui_scroll_area_axis = enum libliui_ui_scroll_area_axis
   typedef libliui_ui_scroll_area_content_fn = void (*)(void *, libliui_ui_canvas *, libliui_rect)
   typedef libliui_ui_scroll_area_desc = struct libliui_ui_scroll_area_desc
+  typedef libliui_ui_scroll_area_geometry = struct libliui_ui_scroll_area_geometry
   function libliui_ui_scroll_area_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_scroll_area_desc *, libliui_rect)
+  function libliui_ui_scroll_area_layout : libliui_result (const libliui_ui_scroll_area_desc *, libliui_rect, libliui_ui_scroll_area_geometry *)
   function libliui_ui_scroll_area_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_scroll_area_desc *, float *, float *)
 header libliui/ui/scrollbar.h
   enum libliui_ui_scrollbar_orientation underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SCROLLBAR_VERTICAL = 0
     LIBLIUI_UI_SCROLLBAR_HORIZONTAL = 1
+  enum libliui_ui_scrollbar_part underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_SCROLLBAR_PART_NONE = 0
+    LIBLIUI_UI_SCROLLBAR_PART_TRACK = 1
+    LIBLIUI_UI_SCROLLBAR_PART_THUMB = 2
   enum libliui_ui_scrollbar_state underlying=unsigned int size=4 align=4
     LIBLIUI_UI_SCROLLBAR_STATE_NONE = 0
     LIBLIUI_UI_SCROLLBAR_STATE_HOVERED = 1
@@ -1094,10 +1115,29 @@ header libliui/ui/scrollbar.h
     field thickness : float @byte=16
     field value : float @byte=20
     field extent : float @byte=24
+  struct libliui_ui_scrollbar_geometry size=52 align=4
+    field struct_size : uint32_t @byte=0
+    field track : libliui_rect @byte=4
+    field thumb : libliui_rect @byte=20
+    field value : float @byte=36
+    field extent : float @byte=40
+    field thumb_size : float @byte=44
+    field travel : float @byte=48
+  struct libliui_ui_scrollbar_hit_info size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field part : uint32_t @byte=4
+    field grab : float @byte=8
+    field value : float @byte=12
   typedef libliui_ui_scrollbar_desc = struct libliui_ui_scrollbar_desc
+  typedef libliui_ui_scrollbar_geometry = struct libliui_ui_scrollbar_geometry
+  typedef libliui_ui_scrollbar_hit_info = struct libliui_ui_scrollbar_hit_info
   typedef libliui_ui_scrollbar_orientation = enum libliui_ui_scrollbar_orientation
+  typedef libliui_ui_scrollbar_part = enum libliui_ui_scrollbar_part
   typedef libliui_ui_scrollbar_state = enum libliui_ui_scrollbar_state
+  function libliui_ui_scrollbar_drag_value : libliui_result (const libliui_ui_scrollbar_desc *, libliui_rect, float, float, float, float *)
   function libliui_ui_scrollbar_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_scrollbar_desc *, libliui_rect)
+  function libliui_ui_scrollbar_hit : libliui_result (const libliui_ui_scrollbar_desc *, libliui_rect, float, float, libliui_ui_scrollbar_hit_info *)
+  function libliui_ui_scrollbar_layout : libliui_result (const libliui_ui_scrollbar_desc *, libliui_rect, libliui_ui_scrollbar_geometry *)
   function libliui_ui_scrollbar_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_scrollbar_desc *, float *, float *)
 header libliui/ui/search_field.h
   enum libliui_ui_search_field_state underlying=unsigned int size=4 align=4

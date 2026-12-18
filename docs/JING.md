@@ -636,6 +636,8 @@ session.fork_from / session.list
   光标矩形，并同步 surrounding、cursor、anchor；侧栏搜索框也跟随自己的
   光标，而不是把整个输入框矩形当作候选窗位置；
 - 会话/系统面板的竖向滚动条支持点击轨道跳转和拖动滑块，滚轮滚动仍然可用；
+  滚动条轨道/滑块几何、命中与拖动值换算复用公开
+  `libliui_ui_scrollbar_layout`/`hit`/`drag_value`；
   会话和系统区正文都可以用鼠标拖选，选区以半透明高亮显示；右键选区弹出
   “复制”菜单，复制的是选中的文字片段，无选区时复制项禁用；两个面板复用
   同一套公开 `DocumentHitTester` 离屏命中与剪贴板路径；景不链接

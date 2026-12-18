@@ -84,6 +84,11 @@ target_link_libraries(libliui_ui_public_layout_test PRIVATE libliui_ui)
 add_test(NAME ui.layout_cpp COMMAND libliui_ui_public_layout_test)
 set_tests_properties(ui.layout_cpp PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_scroll_geometry_test test_scroll_geometry.cpp)
+target_link_libraries(libliui_ui_scroll_geometry_test PRIVATE libliui_ui)
+add_test(NAME ui.scroll_geometry COMMAND libliui_ui_scroll_geometry_test)
+set_tests_properties(ui.scroll_geometry PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_canvas_c_test test_canvas_c.c)
 target_link_libraries(libliui_ui_canvas_c_test PRIVATE libliui_ui)
 add_test(NAME ui.canvas_c COMMAND libliui_ui_canvas_c_test)

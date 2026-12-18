@@ -26,6 +26,29 @@ struct ScrollAreaSize {
     float height = 0.0f;
 };
 
+enum class ScrollAreaAxis : std::uint32_t {
+    none = LIBLIUI_UI_SCROLL_AREA_AXIS_NONE,
+    vertical = LIBLIUI_UI_SCROLL_AREA_AXIS_VERTICAL,
+    horizontal = LIBLIUI_UI_SCROLL_AREA_AXIS_HORIZONTAL,
+};
+
+constexpr ScrollAreaAxis operator|(ScrollAreaAxis a,
+                                   ScrollAreaAxis b) noexcept {
+    return static_cast<ScrollAreaAxis>(
+        static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+
+struct ScrollAreaGeometry {
+    ScrollAreaAxis axes = ScrollAreaAxis::none;
+    core::Rect viewport;
+    core::Rect vertical_bar;
+    core::Rect horizontal_bar;
+    float offset_x = 0.0f;
+    float offset_y = 0.0f;
+    float max_offset_x = 0.0f;
+    float max_offset_y = 0.0f;
+};
+
 namespace detail {
 struct ScrollAreaState {
     Canvas *canvas = nullptr;
@@ -77,6 +100,43 @@ measure_scroll_area(const Canvas &canvas, const ScrollAreaDesc &desc) {
         return std::unexpected(make_error(result));
     }
     return ScrollAreaSize{width, height};
+}
+
+/*
+ * Stateless geometry for a ScrollAreaDesc at the supplied area rectangle.
+ * The content callback is ignored; the caller keeps all scroll state.
+ */
+inline std::expected<ScrollAreaGeometry, Error>
+scroll_area_layout(const ScrollAreaDesc &desc, core::Rect rect) {
+    libliui_ui_scroll_area_desc public_desc{};
+    public_desc.struct_size = sizeof(public_desc);
+    public_desc.content_width = desc.content_width;
+    public_desc.content_height = desc.content_height;
+    public_desc.offset_x = desc.offset_x;
+    public_desc.offset_y = desc.offset_y;
+    public_desc.width = desc.width;
+    public_desc.height = desc.height;
+    libliui_ui_scroll_area_geometry geometry{};
+    geometry.struct_size = sizeof(geometry);
+    const libliui_result result = libliui_ui_scroll_area_layout(
+        &public_desc,
+        libliui_rect{rect.x, rect.y, rect.width, rect.height}, &geometry);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return ScrollAreaGeometry{
+        static_cast<ScrollAreaAxis>(geometry.flags),
+        core::Rect{geometry.viewport.x, geometry.viewport.y,
+                   geometry.viewport.width, geometry.viewport.height},
+        core::Rect{geometry.vertical_bar.x, geometry.vertical_bar.y,
+                   geometry.vertical_bar.width,
+                   geometry.vertical_bar.height},
+        core::Rect{geometry.horizontal_bar.x, geometry.horizontal_bar.y,
+                   geometry.horizontal_bar.width,
+                   geometry.horizontal_bar.height},
+        geometry.offset_x, geometry.offset_y, geometry.max_offset_x,
+        geometry.max_offset_y,
+    };
 }
 
 inline std::expected<void, Error>

@@ -358,7 +358,8 @@ libliui_core_canvas_draw_icon
   `TextAreaState`、`TextAreaSize`、`SelectDesc`、`SelectState`、
   `SelectSize`、`LabelDesc`、`LabelAlign`、`LabelSize`，以及可选 icons 的
   `Raster`、`ScrollbarDesc`、`ScrollbarOrientation`、`ScrollbarState`、
-  `ScrollbarSize`、`ProgressDesc`、`ProgressState`、`ProgressSize`；
+  `ScrollbarSize`、`ScrollbarPart`、`ScrollbarGeometry`、`ScrollbarHit`、
+  `ProgressDesc`、`ProgressState`、`ProgressSize`；
   `BadgeDesc`、`BadgeTone`、`BadgeSize`、`RadioDesc`、`RadioState`、
   `RadioSize`、`AvatarDesc`、`AvatarTone`、`AvatarSize`、`BannerDesc`、
   `BannerTone`、`BannerSize`、`IconDesc`、`IconSize`、`CalendarCell`、
@@ -382,7 +383,8 @@ libliui_core_canvas_draw_icon
   `MenuBarDesc`、`MenuBarSize`、`SplitButtonDesc`、`SplitButtonSize`、
   `StatusBarDesc`、`StatusBarSize`、`AppBarDesc`、`AppBarSize`，
   `SearchFieldDesc`、`SearchFieldState`、`SearchFieldSize`，
-  `ScrollAreaDesc`、`ScrollAreaSize`，`ImageDesc`、`ImageSize`，
+  `ScrollAreaDesc`、`ScrollAreaSize`、`ScrollAreaAxis`、
+  `ScrollAreaGeometry`，`ImageDesc`、`ImageSize`，
   以及可选
   media_core 的
   `Session`、`Track`、`PlaybackState`，
@@ -469,7 +471,8 @@ libliui_core_canvas_draw_icon
   左/中/右；Label 只做绘制/测量；
 - `libliui_ui_scrollbar_desc` 以 `struct_size` 版本化；orientation 为
   垂直/水平，state 为 hovered/dragging/disabled 位掩码，value/extent 为
-  [0,1] 比例（extent 钳制 [0.05,1]）；Scrollbar 只做绘制/测量；
+  [0,1] 比例（extent 钳制 [0.05,1]）；Scrollbar 只做绘制/测量，并额外
+  提供无状态几何、命中与拖动值换算辅助，不保存滚动或拖拽状态；
 - `libliui_ui_progress_desc` 以 `struct_size` 版本化；state 仅含 disabled
   位，value 绘制时钳制 [0,1]，width/height<=0 用 240/8；Progress 只做
   确定值绘制/测量；
@@ -563,7 +566,8 @@ libliui_core_canvas_draw_icon
   可空、width<=0 用 240px、高 40px；SearchField 只做绘制/测量；
 - `libliui_ui_scroll_area_desc` 以 `struct_size` 版本化；content 回调非空，
   width/height<=0 用 240×160，offset 钳制到 content-viewport；ScrollArea
-  只做绘制/测量并绘制主题 scrollbar；
+  只做绘制/测量并绘制主题 scrollbar；`libliui_ui_scroll_area_layout`
+  可单独返回 viewport、滚动条轨道、偏移与最大偏移，不需要 content 回调；
 - `libliui_ui_calendar_datetime`/`lunar`/`bazi_chart`/`almanac_day` 及
   `extra_*` 以 `struct_size` 版本化；字符串为固定 UTF-8 缓冲区；黄历列表
   固定容量并在超限时置 `lists_truncated`；`compute_extra` 的 provider 为

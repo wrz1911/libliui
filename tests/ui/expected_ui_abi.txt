@@ -53,6 +53,9 @@ libliui_ui_icon_measure
 libliui_ui_label_draw
 libliui_ui_label_measure
 libliui_ui_scrollbar_draw
+libliui_ui_scrollbar_drag_value
+libliui_ui_scrollbar_hit
+libliui_ui_scrollbar_layout
 libliui_ui_scrollbar_measure
 libliui_ui_progress_draw
 libliui_ui_progress_measure
@@ -169,6 +172,7 @@ libliui_ui_app_bar_measure
 libliui_ui_search_field_draw
 libliui_ui_search_field_measure
 libliui_ui_scroll_area_draw
+libliui_ui_scroll_area_layout
 libliui_ui_scroll_area_measure
 libliui_ui_a11y_create
 libliui_ui_a11y_destroy

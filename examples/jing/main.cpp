@@ -58,6 +58,7 @@
 #include "libliui/ui/document.hpp"
 #include "libliui/ui/label.hpp"
 #include "libliui/ui/scroll_area.hpp"
+#include "libliui/ui/scrollbar.hpp"
 #include "libliui/ui/text_edit.hpp"
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
@@ -76,6 +77,9 @@ using libliui::ui::TextRole;
 using libliui::ui::Theme;
 using libliui::ui::ThemeColor;
 using libliui::ui::DocumentHitTester;
+using libliui::ui::ScrollbarDesc;
+using libliui::ui::ScrollbarOrientation;
+using libliui::ui::ScrollbarPart;
 using libliui::ui::TextEdit;
 
 using Entry = jing::Entry;
@@ -258,31 +262,31 @@ struct StateBackupOutcome {
     std::uint64_t turn_start_seq = 0;
 };
 
-struct ScrollBarMetrics {
+struct ScrollDragGeometry {
+    ScrollbarDesc scrollbar;
     Rect track;
-    float thumb_size = 0.0f;
-    float travel = 0.0f;
     float max_scroll = 0.0f;
 };
 
-ScrollBarMetrics vertical_scrollbar_metrics(Rect viewport,
-                                            float content_height) {
-    ScrollBarMetrics metrics;
-    metrics.max_scroll =
+ScrollDragGeometry vertical_scroll_drag_geometry(Rect viewport,
+                                                 float content_height,
+                                                 float scroll) {
+    ScrollDragGeometry geometry;
+    geometry.max_scroll =
         std::max(0.0f, content_height - viewport.height);
-    metrics.track = Rect{viewport.x + viewport.width - scrollbar_thickness,
-                         viewport.y, scrollbar_thickness,
-                         viewport.height};
-    const float extent =
+    geometry.track =
+        Rect{viewport.x + viewport.width - scrollbar_thickness,
+             viewport.y, scrollbar_thickness, viewport.height};
+    geometry.scrollbar.orientation = ScrollbarOrientation::vertical;
+    geometry.scrollbar.value =
+        geometry.max_scroll > 0.0f
+            ? std::clamp(scroll / geometry.max_scroll, 0.0f, 1.0f)
+            : 0.0f;
+    geometry.scrollbar.extent =
         content_height > 0.0f
-            ? std::clamp(viewport.height / content_height, 0.05f, 1.0f)
+            ? viewport.height / content_height
             : 1.0f;
-    metrics.thumb_size = std::clamp(
-        std::max(24.0f, extent * viewport.height), 1.0f,
-        viewport.height);
-    metrics.travel =
-        std::max(0.0f, viewport.height - metrics.thumb_size);
-    return metrics;
+    return geometry;
 }
 
 Rect input_panel_rect() {
@@ -2741,28 +2745,17 @@ public:
             if (content_height <= viewport.height) {
                 return false;
             }
-            const ScrollBarMetrics metrics =
-                vertical_scrollbar_metrics(viewport, content_height);
-            if (!contains(metrics.track, x, y)) {
+            const ScrollDragGeometry geometry =
+                vertical_scroll_drag_geometry(viewport, content_height,
+                                              scroll);
+            const auto hit = libliui::ui::hit_scrollbar(
+                geometry.scrollbar, geometry.track, x, y);
+            if (!hit || hit->part == ScrollbarPart::none) {
                 return false;
             }
-            const float value =
-                metrics.max_scroll > 0.0f
-                    ? std::clamp(scroll / metrics.max_scroll, 0.0f, 1.0f)
-                    : 0.0f;
-            const float thumb_top =
-                metrics.track.y + value * metrics.travel;
-            if (y >= thumb_top &&
-                y <= thumb_top + metrics.thumb_size) {
-                scroll_drag_grab_ = y - thumb_top;
-            } else {
-                scroll_drag_grab_ = metrics.thumb_size * 0.5f;
-                if (metrics.travel > 0.0f) {
-                    const float top = std::clamp(
-                        y - metrics.track.y - scroll_drag_grab_,
-                        0.0f, metrics.travel);
-                    scroll = top / metrics.travel * metrics.max_scroll;
-                }
+            scroll_drag_grab_ = hit->grab;
+            if (hit->part == ScrollbarPart::track) {
+                scroll = hit->value * geometry.max_scroll;
             }
             scroll_drag_target_ = target;
             if (target == ScrollDragTarget::conversation) {
@@ -2829,15 +2822,16 @@ public:
             scroll_drag_target_ = ScrollDragTarget::none;
             return;
         }
-        const ScrollBarMetrics metrics =
-            vertical_scrollbar_metrics(viewport, content_height);
-        if (metrics.travel <= 0.0f) {
+        const ScrollDragGeometry geometry =
+            vertical_scroll_drag_geometry(viewport, content_height,
+                                          *scroll);
+        const auto value = libliui::ui::scrollbar_drag_value(
+            geometry.scrollbar, geometry.track, scroll_drag_grab_,
+            geometry.track.x, y);
+        if (!value) {
             return;
         }
-        const float top = std::clamp(
-            y - scroll_drag_grab_ - metrics.track.y, 0.0f,
-            metrics.travel);
-        *scroll = top / metrics.travel * metrics.max_scroll;
+        *scroll = *value * geometry.max_scroll;
         if (scroll_drag_target_ == ScrollDragTarget::conversation) {
             conversation_scroll_target_ = conversation_scroll_;
         } else if (scroll_drag_target_ ==
@@ -9892,7 +9886,7 @@ private:
             state.h = std::max(
                 1, static_cast<std::int32_t>(
                        std::lround(caret.height)));
-            state.surrounding = std::string(search_text());
+            state.surrounding = search_text();
             if (search_edit_) {
                 state.cursor = static_cast<std::int32_t>(
                     search_edit_->cursor());

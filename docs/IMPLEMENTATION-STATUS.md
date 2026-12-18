@@ -306,7 +306,9 @@
 - 公开 UI Label 绘制：text role/theme color、左/中/右对齐、显式换行、测量
   与 clip；
 - 公开 UI Scrollbar 绘制：垂直/水平、value/extent、hover/dragging/
-  disabled、轨道与滑块几何；
+  disabled、轨道与滑块几何；新增无状态
+  `libliui_ui_scrollbar_layout`/`hit`/`drag_value` 几何、命中与拖动值换算，
+  由调用方保存滚动状态；
 - 公开 UI Progress 绘制：确定值进度、轨道/填充与 disabled；
 - 公开 UI Badge 绘制：neutral/accent/danger tone、20px 高、居中 label、
   胶囊背景；
@@ -359,7 +361,8 @@
   九宫盘面、Document 详情、DocumentTable 四柱和 Splitter；见
   [`QIMEN-NATIVE-SLICE.md`](QIMEN-NATIVE-SLICE.md)；
 - 公开 UI ScrollArea 绘制：内容回调、viewport 裁切、纵横 scrollbar、
-  偏移钳制与嵌套使用；
+  偏移钳制与嵌套使用；新增无状态 `libliui_ui_scroll_area_layout`，返回
+  viewport、纵横滚动条轨道与钳制后的偏移范围；
 - 公开 UI Image 绘制：公开 core 纹理、默认纹理尺寸、圆角与着色；
 - 公开 UI CalendarGrid 绘制：7 列月网格、公历/农历双行标签、today/selected/
   disabled、周起始日、336×288 测量；
@@ -605,6 +608,8 @@
   response、Agent event 与 approval_request；复用 Agent 循环、SessionStore、
   DeepSeek 凭据、压缩和审批，并持久化用户/助手/工具事件；
 - 会话与系统滚动条可点击轨道跳转、拖动滑块，修正了纵向溢出时误显示横向滚动条；
+  滚动条几何、命中与拖动值换算复用公开 Scrollbar 无状态辅助，景只保存滚动
+  目标和拖动状态；
 - 会话与系统文本选区：拖选正文、选区高亮，右键菜单“复制”复制选中片段；
   无选区时复制项禁用；
 - 滚动体验：滚轮直接消费像素增量（不再乘 48 倍），会话/系统/侧栏用独立
