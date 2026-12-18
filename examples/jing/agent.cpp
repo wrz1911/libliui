@@ -766,14 +766,28 @@ nlohmann::json tools_description() {
     nlohmann::json job_poll_tool = function_tool(
         "job_poll",
         "Poll a background backup/recovery/verification job by job_id. "
-        "Returns status (queued/running/succeeded/failed), result, error "
-        "and timestamps. Poll until finished; jobs survive across "
-        "process restarts only as failed/interrupted records.",
+        "Returns status (queued/running/succeeded/failed/cancelled), "
+        "progress, cancel_requested, result, error and timestamps. Poll "
+        "until finished; jobs survive across process restarts only as "
+        "failed/interrupted records.",
         {{"job_id",
           {{"type", "string"},
            {"description",
             "Job id returned by backup_run, recovery_apply or "
             "backup_verify."}}}},
+        nlohmann::json::array({"job_id"}));
+    nlohmann::json job_cancel_tool = function_tool(
+        "job_cancel",
+        "Request cancellation of a queued or running background job. "
+        "Queued jobs are cancelled immediately. Running jobs stop at the "
+        "next safe stage checkpoint; an in-flight btrfs/pkexec, Git or "
+        "rsync command may still finish. Poll job_poll for cancelled or "
+        "finished status.",
+        {{"job_id",
+          {{"type", "string"},
+           {"description",
+            "Job id returned by backup_run, recovery_apply, "
+            "backup_verify or backup_drill."}}}},
         nlohmann::json::array({"job_id"}));
     nlohmann::json backup_drill_tool = function_tool(
         "backup_drill",
@@ -827,6 +841,7 @@ nlohmann::json tools_description() {
         std::move(operation_context_tool),
         std::move(backup_verify_tool),
         std::move(job_poll_tool),
+        std::move(job_cancel_tool),
         std::move(backup_drill_tool),
         std::move(web_search_tool),
     });
@@ -4552,6 +4567,29 @@ std::string Agent::job_poll(std::string_view arguments) {
     return settings_.job_poll(job_id);
 }
 
+std::string Agent::job_cancel(std::string_view arguments) {
+    if (!settings_.job_cancel) {
+        return "异步任务取消失败：未配置";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 job_cancel 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("job_id") ||
+        !parsed["job_id"].is_string()) {
+        return "job_cancel 需要字符串参数 job_id";
+    }
+    const std::string job_id =
+        parsed["job_id"].get<std::string>();
+    if (job_id.empty()) {
+        return "job_id 不能为空";
+    }
+    return settings_.job_cancel(job_id);
+}
+
 std::string Agent::memory_search(std::string_view arguments) {
     if (!settings_.memory_search) {
         return "统一记忆检索未配置";
@@ -4743,6 +4781,9 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "job_poll") {
         return job_poll(arguments);
+    }
+    if (name == "job_cancel") {
+        return job_cancel(arguments);
     }
     if (name == "web_search") {
         return web_search(arguments);

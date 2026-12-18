@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -75,13 +76,38 @@ nlohmann::json wait_job(jing::AsyncBackupJobs &jobs,
         const auto response = parse(jobs.poll(job_id));
         const auto &job = response["job"];
         const std::string status = job.value("status", "");
-        if (status == "succeeded" || status == "failed") {
+        if (status == "succeeded" || status == "failed" ||
+            status == "cancelled") {
             return response;
         }
         std::this_thread::sleep_for(
             std::chrono::milliseconds(20));
     }
     return nlohmann::json{};
+}
+
+std::string find_in_path(std::string_view name) {
+    const char *path = std::getenv("PATH");
+    if (path == nullptr) {
+        return {};
+    }
+    std::string_view remaining(path);
+    while (!remaining.empty()) {
+        const auto separator = remaining.find(':');
+        const auto part = remaining.substr(0, separator);
+        if (!part.empty()) {
+            const auto candidate =
+                std::filesystem::path(part) / name;
+            if (::access(candidate.c_str(), X_OK) == 0) {
+                return candidate.string();
+            }
+        }
+        if (separator == std::string_view::npos) {
+            break;
+        }
+        remaining.remove_prefix(separator + 1);
+    }
+    return {};
 }
 
 } // namespace
@@ -179,6 +205,127 @@ int main() {
         jobs.poll("job-does-not-exist"));
     check(!missing.value("ok", true),
           "unknown job id is rejected");
+
+    {
+        const std::string real_git = find_in_path("git");
+        const char *old_path_value = std::getenv("PATH");
+        const std::string old_path =
+            old_path_value != nullptr ? old_path_value : "";
+        const auto fake_bin = root / "fake-bin";
+        std::filesystem::create_directories(fake_bin);
+        const auto fake_git = fake_bin / "git";
+        write_file(
+            fake_git,
+            "#!/bin/sh\nsleep 0.4\nexec " + real_git +
+                " \"$@\"\n");
+        std::filesystem::permissions(
+            fake_git,
+            std::filesystem::perms::owner_exec |
+                std::filesystem::perms::owner_write |
+                std::filesystem::perms::owner_read,
+            std::filesystem::perm_options::add, error);
+        check(!real_git.empty() &&
+                  !error,
+              "prepare slow git wrapper");
+        const std::string path =
+            fake_bin.string() + ":" + old_path;
+        (void)::setenv("PATH", path.c_str(), 1);
+
+        const auto slow = parse(
+            jobs.submit_backup("git", "call-slow-git"));
+        const std::string slow_id = slow.value("job_id", "");
+        bool saw_progress = false;
+        for (int attempt = 0; attempt < 100; ++attempt) {
+            const auto job_response = parse(jobs.poll(slow_id));
+            const auto &job = job_response["job"];
+            if (job.is_object() &&
+                job.value("status", "") == "running") {
+                const auto progress = job.value(
+                    "progress", nlohmann::json{});
+                if (progress.is_object() &&
+                    progress.contains("stage") &&
+                    progress.contains("percent")) {
+                    saw_progress = true;
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(10));
+        }
+        check(saw_progress,
+              "running job exposes stage progress");
+
+        const auto parallel = parse(
+            jobs.submit_backup("state", "call-parallel-state"));
+        const auto queued = parse(
+            jobs.submit_backup("git", "call-queued-cancel"));
+        const auto cancel_response = parse(
+            jobs.cancel(queued.value("job_id", "")));
+        check(cancel_response.value("ok", false) &&
+                  cancel_response.value("status", "") ==
+                      "cancelled",
+              "queued git job cancels immediately");
+
+        const auto parallel_result = wait_job(
+            jobs, parallel.value("job_id", ""));
+        check(parallel_result["job"].value("status", "") ==
+                  "succeeded",
+              "state backup job runs while git job is active");
+        const auto slow_after = parse(jobs.poll(slow_id));
+        check(slow_after["job"].is_object() &&
+                  slow_after["job"].value("status", "") ==
+                      "running",
+              "slow git job is still running after state completion");
+        const auto slow_result = wait_job(jobs, slow_id);
+        check(slow_result["job"].value("status", "") ==
+                  "succeeded",
+              "slow git job eventually completes");
+
+        if (latest) {
+            write_file(workspace / "a.txt", "changed\n");
+            const auto recovery = parse(jobs.submit_recovery(
+                latest->id, {"a.txt"}, false,
+                "call-cancel-recovery"));
+            const std::string recovery_id =
+                recovery.value("job_id", "");
+            bool saw_pre_restore = false;
+            for (int attempt = 0; attempt < 200; ++attempt) {
+                const auto response =
+                    parse(jobs.poll(recovery_id));
+                const auto &job = response["job"];
+                if (job.is_object()) {
+                    const auto progress = job.value(
+                        "progress", nlohmann::json{});
+                    if (progress.is_object() &&
+                        progress.value("stage", "") ==
+                            "pre-restore") {
+                        saw_pre_restore = true;
+                        break;
+                    }
+                    if (job.value("status", "") != "running" &&
+                        job.value("status", "") != "queued") {
+                        break;
+                    }
+                }
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(10));
+            }
+            check(saw_pre_restore,
+                  "recovery exposes pre-restore progress");
+            const auto cancel = parse(
+                jobs.cancel(recovery_id));
+            check(cancel.value("ok", false) &&
+                      cancel.value("cancel_requested", false),
+                  "running recovery accepts cancellation request");
+            const auto stopped = wait_job(jobs, recovery_id);
+            check(stopped["job"].value("status", "") ==
+                      "cancelled",
+                  "running recovery stops at a safe stage");
+            check(read_file(workspace / "a.txt") == "changed\n",
+                  "cancelled recovery does not overwrite workspace");
+        }
+        (void)::setenv("PATH", old_path.c_str(), 1);
+    }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const auto old_job = store.create_job(

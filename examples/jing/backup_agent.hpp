@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,11 @@ struct BackupAgentConfig {
     std::string helper_path;
     std::string helper_error;
     std::string pkexec_path;
+};
+
+struct JobObserver {
+    std::function<void(std::string_view stage, int percent)> progress;
+    std::function<bool()> cancelled;
 };
 
 [[nodiscard]] std::string
@@ -51,18 +57,21 @@ recovery_apply_json(SessionStore &store,
                     const BackupAgentConfig &config,
                     std::uint64_t backup_id,
                     const std::vector<std::string> &paths, bool all,
-                    std::string_view call_id = {});
+                    std::string_view call_id = {},
+                    JobObserver *observer = nullptr);
 
 [[nodiscard]] std::string
 backup_run_json(SessionStore &store,
                 const BackupAgentConfig &config,
                 std::string_view kind,
-                std::string_view call_id = {});
+                std::string_view call_id = {},
+                JobObserver *observer = nullptr);
 
 [[nodiscard]] std::string
 backup_verify_json(SessionStore &store,
                    const BackupAgentConfig &config,
-                   std::uint64_t backup_id);
+                   std::uint64_t backup_id,
+                   JobObserver *observer = nullptr);
 
 /*
  * Restore one backup into a temporary directory, verify it there, and
@@ -71,7 +80,8 @@ backup_verify_json(SessionStore &store,
 [[nodiscard]] std::string
 backup_drill_json(SessionStore &store,
                   const BackupAgentConfig &config,
-                  std::uint64_t backup_id);
+                  std::uint64_t backup_id,
+                  JobObserver *observer = nullptr);
 
 /*
  * Create a pre-operation Git checkpoint for potentially mutating Agent

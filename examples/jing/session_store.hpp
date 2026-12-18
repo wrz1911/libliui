@@ -112,6 +112,8 @@ struct JobInfo {
     std::int64_t created_at = 0;
     std::int64_t started_at = 0;
     std::int64_t finished_at = 0;
+    std::string progress;
+    bool cancel_requested = false;
 };
 
 struct ArtifactInfo {
@@ -252,6 +254,11 @@ public:
     [[nodiscard]] std::optional<JobInfo>
     job(std::string_view id) const;
     void fail_interrupted_jobs();
+    bool set_job_progress(std::string_view id,
+                          std::string_view progress);
+    bool request_job_cancel(std::string_view id);
+    bool finish_job_cancelled(std::string_view id,
+                              std::string_view error = {});
     bool prune_finished_jobs(std::size_t keep);
     [[nodiscard]] std::optional<BackupInfo>
     latest_backup(std::string_view kind) const;

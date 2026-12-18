@@ -45,6 +45,26 @@ std::string error_json(std::string_view message) {
         nlohmann::json{{"ok", false}, {"error", message}});
 }
 
+std::string cancelled_json() {
+    return dump_json(nlohmann::json{
+        {"ok", false},
+        {"cancelled", true},
+        {"error", "任务已取消"},
+    });
+}
+
+void report_job(JobObserver *observer, std::string_view stage,
+                int percent) {
+    if (observer != nullptr && observer->progress) {
+        observer->progress(stage, percent);
+    }
+}
+
+bool job_cancelled(JobObserver *observer) {
+    return observer != nullptr && observer->cancelled &&
+           observer->cancelled();
+}
+
 std::string trim_copy(std::string_view input) {
     std::size_t begin = 0;
     std::size_t end = input.size();
@@ -759,14 +779,23 @@ std::string recovery_preview_json(const SessionStore &store,
 std::string backup_run_json(SessionStore &store,
                             const BackupAgentConfig &config,
                             std::string_view kind,
-                            std::string_view call_id) {
+                            std::string_view call_id,
+                            JobObserver *observer) {
     try {
         const std::string session_id = store.current_id();
+        report_job(observer, "starting", 5);
+        if (job_cancelled(observer)) {
+            return cancelled_json();
+        }
         if (kind == "git") {
             const std::string source =
                 source_root(store, config, BackupInfo{});
             if (source.empty() || config.git_repository.empty()) {
                 return error_json("没有设置工作区或 Git 备份目录");
+            }
+            report_job(observer, "git-backup", 20);
+            if (job_cancelled(observer)) {
+                return cancelled_json();
             }
             auto result = create_git_backup(
                 source, config.git_repository,
@@ -774,6 +803,7 @@ std::string backup_run_json(SessionStore &store,
             if (!result) {
                 return error_json(result.error());
             }
+            report_job(observer, "recording", 80);
             const auto latest =
                 store.latest_backup("git");
             std::optional<std::uint64_t> created_id;
@@ -813,12 +843,17 @@ std::string backup_run_json(SessionStore &store,
             if (config.state_backup_directory.empty()) {
                 return error_json("没有设置状态备份目录");
             }
+            report_job(observer, "state-backup", 20);
+            if (job_cancelled(observer)) {
+                return cancelled_json();
+            }
             auto result = create_state_backup(
                 store.root(),
                 config.state_backup_directory);
             if (!result) {
                 return error_json(result.error());
             }
+            report_job(observer, "recording", 80);
             const std::string ref =
                 std::filesystem::path(result->path)
                     .filename()
@@ -846,11 +881,16 @@ std::string backup_run_json(SessionStore &store,
             return dump_json(result_json);
         }
         if (kind == "btrfs") {
+            report_job(observer, "btrfs-snapshot", 20);
+            if (job_cancelled(observer)) {
+                return cancelled_json();
+            }
             auto created =
                 helper_snapshot(config, "ai");
             if (!created) {
                 return error_json(created.error());
             }
+            report_job(observer, "recording", 80);
             const std::string source =
                 config.backup_source.string();
             const std::string ref =
@@ -891,7 +931,7 @@ std::string backup_run_json(SessionStore &store,
 std::string recovery_apply_json(
     SessionStore &store, const BackupAgentConfig &config,
     std::uint64_t backup_id, const std::vector<std::string> &paths,
-    bool all, std::string_view call_id) {
+    bool all, std::string_view call_id, JobObserver *observer) {
     const auto backup = store.backup(backup_id);
     if (!backup) {
         return error_json("找不到该备份");
@@ -931,9 +971,17 @@ std::string recovery_apply_json(
     }
     try {
         const std::string session_id = store.current_id();
+        report_job(observer, "preparing", 5);
+        if (job_cancelled(observer)) {
+            return cancelled_json();
+        }
         nlohmann::json pre_restore;
         const std::string message =
             "pre-restore " + std::to_string(now_ms());
+        report_job(observer, "pre-restore", 20);
+        if (job_cancelled(observer)) {
+            return cancelled_json();
+        }
         if (backup->kind == "git") {
             auto pre = create_git_backup(
                 source, backup->target, message);
@@ -990,6 +1038,10 @@ std::string recovery_apply_json(
                 {"ref", ref},
             };
         }
+        report_job(observer, "restore", 50);
+        if (job_cancelled(observer)) {
+            return cancelled_json();
+        }
         std::expected<void, std::string> restored;
         if (backup->kind == "git") {
             restored = restore_git_files(
@@ -1001,6 +1053,7 @@ std::string recovery_apply_json(
         if (!restored) {
             return error_json(restored.error());
         }
+        report_job(observer, "recording", 90);
         if (!call_id.empty()) {
             (void)store.link_backup(
                 session_id, call_id, backup->id, "restored");
@@ -1022,10 +1075,15 @@ std::string recovery_apply_json(
 
 std::string backup_verify_json(SessionStore &store,
                                const BackupAgentConfig &,
-                               std::uint64_t backup_id) {
+                               std::uint64_t backup_id,
+                               JobObserver *observer) {
     const auto backup = store.backup(backup_id);
     if (!backup) {
         return error_json("找不到该备份");
+    }
+    report_job(observer, "checking", 20);
+    if (job_cancelled(observer)) {
+        return cancelled_json();
     }
     nlohmann::json checks = nlohmann::json::array();
     bool healthy = true;
@@ -1187,7 +1245,8 @@ std::string backup_verify_json(SessionStore &store,
 
 std::string backup_drill_json(SessionStore &store,
                               const BackupAgentConfig &,
-                              std::uint64_t backup_id) {
+                              std::uint64_t backup_id,
+                              JobObserver *observer) {
     const auto backup = store.backup(backup_id);
     if (!backup) {
         return error_json("找不到该备份");
@@ -1213,6 +1272,10 @@ std::string backup_drill_json(SessionStore &store,
     }
     DrillDirectory cleanup{*directory};
     try {
+        report_job(observer, "extracting", 20);
+        if (job_cancelled(observer)) {
+            return cancelled_json();
+        }
         std::size_t restored_files = 0;
         std::string method;
         if (backup->kind == "git") {
@@ -1258,6 +1321,10 @@ std::string backup_drill_json(SessionStore &store,
                 return error_json(
                     "Git 恢复演练解包失败: " + detail);
             }
+            report_job(observer, "verifying", 70);
+            if (job_cancelled(observer)) {
+                return cancelled_json();
+            }
             restored_files = count_regular_files(checkout);
             method = "git-archive";
         } else if (backup->kind == "btrfs" ||
@@ -1288,12 +1355,17 @@ std::string backup_drill_json(SessionStore &store,
             } else {
                 method = "rsync-snapshot";
             }
+            report_job(observer, "verifying", 70);
+            if (job_cancelled(observer)) {
+                return cancelled_json();
+            }
             restored_files = count_regular_files(*directory);
         } else {
             return error_json("不支持的备份类型");
         }
         (void)store.mark_backup_verified(
             backup->id, true, "restore drill ok");
+        report_job(observer, "recording", 90);
         const auto updated = store.backup(backup->id);
         return dump_json(nlohmann::json{
             {"ok", true},
@@ -1457,7 +1529,7 @@ bool tool_requires_checkpoint(std::string_view tool,
         "memory_search", "operation_context",
         "backup_status", "backup_inspect", "recovery_preview",
         "backup_search", "backup_verify", "backup_run",
-        "backup_drill", "recovery_apply", "job_poll",
+        "backup_drill", "recovery_apply", "job_poll", "job_cancel",
     };
     return std::find(std::begin(read_only), std::end(read_only),
                      tool) == std::end(read_only);

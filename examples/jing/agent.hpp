@@ -117,6 +117,7 @@ struct AgentSettings {
                        std::string_view)>
         before_tool;
     std::function<std::string(std::string_view)> job_poll;
+    std::function<std::string(std::string_view)> job_cancel;
     std::function<std::string(std::string_view)> check_shell_command;
     std::function<std::string(std::string_view)> check_write_path;
     std::uint32_t http_timeout_ms = 120000;
@@ -335,6 +336,7 @@ private:
     [[nodiscard]] std::string memory_search(std::string_view arguments);
     [[nodiscard]] std::string operation_context(std::string_view arguments);
     [[nodiscard]] std::string job_poll(std::string_view arguments);
+    [[nodiscard]] std::string job_cancel(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();

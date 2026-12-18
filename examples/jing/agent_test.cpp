@@ -806,6 +806,7 @@ int main() {
         std::uint64_t searched_before = 0;
         std::uint64_t drill_id = 0;
         std::string drill_call_id;
+        std::string cancelled_job;
         std::vector<std::string> before_tools;
         backup_settings.backup_status =
             [&](std::size_t limit) -> std::string {
@@ -884,6 +885,11 @@ int main() {
             polled_job = std::string(job_id);
             return R"({"ok":true,"job":{"id":"job-test","status":"succeeded"}})";
         };
+        backup_settings.job_cancel =
+            [&](std::string_view job_id) -> std::string {
+            cancelled_job = std::string(job_id);
+            return R"({"ok":true,"job_id":"job-test","status":"cancelled"})";
+        };
         backup_settings.before_tool =
             [&](std::string_view tool, std::string_view,
                 std::string_view) {
@@ -957,6 +963,11 @@ int main() {
                     "call-backup-drill", "backup_drill",
                     nlohmann::json{{"backup_id", 88}});
             }
+            if (backup_calls == 12) {
+                return assistant_tool_response(
+                    "call-job-cancel", "job_cancel",
+                    nlohmann::json{{"job_id", "job-test"}});
+            }
             return assistant_text_response("备份工具调用完成。");
         };
         jing::Agent backup_agent(
@@ -965,7 +976,7 @@ int main() {
             [](const jing::AgentEvent &) {});
         check(backup_agent.run_turn("检查并恢复备份"),
               "backup tools turn completes");
-        check(backup_calls == 12,
+        check(backup_calls == 13,
               "backup tool sequence completed");
         check(status_limit == 7 && inspect_id == 42 &&
                   inspect_path == "a.txt" &&
@@ -986,9 +997,10 @@ int main() {
                   searched_kind == "btrfs" &&
                   searched_before == 123 &&
                   drill_id == 88 &&
-                  drill_call_id == "call-backup-drill",
+                  drill_call_id == "call-backup-drill" &&
+                  cancelled_job == "job-test",
               "backup tools forward arguments");
-        check(before_tools.size() == 11 &&
+        check(before_tools.size() == 12 &&
                   std::find(before_tools.begin(), before_tools.end(),
                             "fs_write") == before_tools.end() &&
                   std::find(before_tools.begin(), before_tools.end(),

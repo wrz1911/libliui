@@ -690,7 +690,9 @@ bool SessionStore::ensure_schema() {
             finished_at INTEGER NOT NULL DEFAULT 0,
             owner_boot_id TEXT NOT NULL DEFAULT '',
             owner_pid INTEGER NOT NULL DEFAULT 0,
-            owner_started_at INTEGER NOT NULL DEFAULT 0
+            owner_started_at INTEGER NOT NULL DEFAULT 0,
+            progress TEXT NOT NULL DEFAULT '',
+            cancel_requested INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS jobs_status_time
             ON jobs(status, created_at);
@@ -931,6 +933,8 @@ bool SessionStore::ensure_schema() {
     bool has_owner_boot_id = false;
     bool has_owner_pid = false;
     bool has_owner_started_at = false;
+    bool has_progress = false;
+    bool has_cancel_requested = false;
     while (job_columns.step_row()) {
         const std::string name =
             column_text(job_columns.get(), 1);
@@ -940,6 +944,10 @@ bool SessionStore::ensure_schema() {
             has_owner_pid = true;
         } else if (name == "owner_started_at") {
             has_owner_started_at = true;
+        } else if (name == "progress") {
+            has_progress = true;
+        } else if (name == "cancel_requested") {
+            has_cancel_requested = true;
         }
     }
     if (!has_owner_boot_id) {
@@ -964,6 +972,24 @@ bool SessionStore::ensure_schema() {
         if (!exec_sql(
                 db_,
                 "ALTER TABLE jobs ADD COLUMN owner_started_at "
+                "INTEGER NOT NULL DEFAULT 0;",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_progress) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE jobs ADD COLUMN progress "
+                "TEXT NOT NULL DEFAULT '';",
+                &error)) {
+            return false;
+        }
+    }
+    if (!has_cancel_requested) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE jobs ADD COLUMN cancel_requested "
                 "INTEGER NOT NULL DEFAULT 0;",
                 &error)) {
             return false;
@@ -2119,7 +2145,8 @@ SessionStore::job(std::string_view id) const {
     Statement statement(
         db_,
         "SELECT id, kind, status, request, result, error, "
-        "session_id, call_id, created_at, started_at, finished_at "
+        "session_id, call_id, created_at, started_at, finished_at, "
+        "progress, cancel_requested "
         "FROM jobs WHERE id = ?");
     if (!statement) {
         return std::nullopt;
@@ -2140,6 +2167,9 @@ SessionStore::job(std::string_view id) const {
     result.created_at = sqlite3_column_int64(statement.get(), 8);
     result.started_at = sqlite3_column_int64(statement.get(), 9);
     result.finished_at = sqlite3_column_int64(statement.get(), 10);
+    result.progress = column_text(statement.get(), 11);
+    result.cancel_requested =
+        sqlite3_column_int(statement.get(), 12) != 0;
     return result;
 }
 
@@ -2202,15 +2232,67 @@ void SessionStore::fail_interrupted_jobs() {
     }
 }
 
+bool SessionStore::set_job_progress(
+    std::string_view id, std::string_view progress) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE jobs SET progress = ? "
+        "WHERE id = ? AND status IN ('queued', 'running')");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, progress);
+    statement.bind_text(2, id);
+    return statement.step_done() && sqlite3_changes(db_) > 0;
+}
+
+bool SessionStore::request_job_cancel(std::string_view id) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE jobs SET cancel_requested = 1 "
+        "WHERE id = ? AND status IN ('queued', 'running')");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, id);
+    return statement.step_done() && sqlite3_changes(db_) > 0;
+}
+
+bool SessionStore::finish_job_cancelled(
+    std::string_view id, std::string_view error) {
+    if (db_ == nullptr || id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE jobs SET status = 'cancelled', error = ?, "
+        "finished_at = ? "
+        "WHERE id = ? AND status IN ('queued', 'running')");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, error);
+    statement.bind_int64(2, now_ms());
+    statement.bind_text(3, id);
+    return statement.step_done() && sqlite3_changes(db_) > 0;
+}
+
 bool SessionStore::prune_finished_jobs(std::size_t keep) {
     if (db_ == nullptr) {
         return false;
     }
     Statement statement(
         db_,
-        "DELETE FROM jobs WHERE status IN ('succeeded', 'failed') "
+        "DELETE FROM jobs WHERE status IN ('succeeded', 'failed', "
+        "'cancelled') "
         "AND id NOT IN (SELECT id FROM jobs "
-        "WHERE status IN ('succeeded', 'failed') "
+        "WHERE status IN ('succeeded', 'failed', 'cancelled') "
         "ORDER BY created_at DESC, id DESC LIMIT ?)");
     if (!statement) {
         return false;

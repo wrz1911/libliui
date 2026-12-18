@@ -521,12 +521,13 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   turn_backup 关系，
   `verified_at`/`verification` 保存最近一次健康检查结果，
   `deleted_at`/`deletion_note` 记录审阅后的删除；
-- `jobs` 保存异步 backup/recovery/verify 任务的 kind、status、request、
+- `jobs` 保存异步 backup/recovery/verify/drill 任务的 kind、status、request、
   result/error、session/call_id 与时间；进程重启会把未完成的 queued/running
   标为 failed（不自动恢复执行）；启动清理只处理 owner_boot_id 不同、或
   owner_pid 已退出/启动时刻不匹配的任务，owner 仍在运行的同 boot 实例
-  任务保留；Agent 用 `job_poll` 查询；只保留最近 2000 条 finished job，
-  queued/running 不清理；
+  任务保留；Agent 用 `job_poll` 查询；jobs 另有 `progress`（JSON 阶段）、
+  `cancel_requested` 与 `cancelled` 终结状态；只保留最近 2000 条 finished
+  job，queued/running 不清理；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、
@@ -696,7 +697,8 @@ recovery_preview(backup_id, limit?)            # 只读比较 Git/btrfs 备份
 recovery_apply(backup_id, paths?, all?)        # 恢复选中或全部文件
 backup_run(kind)                              # 创建 git/btrfs/state 备份
 backup_verify(backup_id)                      # 检查备份健康并记录验证时间
-job_poll(job_id)                              # 查询异步 backup/restore/verify
+job_poll(job_id)                              # 查询异步任务状态/阶段进度
+job_cancel(job_id)                            # 排队立即取消；运行中安全阶段停止
 backup_drill(backup_id)                       # 临时目录真实恢复演练（异步）
 journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
               priority?, query?, limit?)       # 按需查询 systemd journal
@@ -738,8 +740,12 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
   临时目录由 `mkdtemp` 以 0700 创建，完成后删除临时副本，不触碰当前
   工作区；它也是异步 job；
 - `backup_run`、`recovery_apply`、`backup_verify`、`backup_drill` 是异步
-  job：返回 `job_id`，用 `job_poll` 轮询到 `succeeded`/`failed`；任务
-  持久化在 jobs 表，长备份/恢复/Polkit 不再阻塞模型回合；
+  job：返回 `job_id`，用 `job_poll` 轮询到 `succeeded`/`failed`/
+  `cancelled`；任务持久化在 jobs 表，长备份/恢复/Polkit 不再阻塞模型
+  回合。默认 3 个 worker，用 `git`/`btrfs`/`state` 资源锁隔离同类操作，
+  `recovery` 同时持有三类锁；不同类备份可以并行，同类操作和恢复互斥。
+  `job_cancel` 对排队任务立即取消，对运行中任务只在安全阶段边界生效；
+  `job_poll` 返回 `progress` 和 `cancel_requested`；
 - 可能修改工作区的 Agent 操作（`fs_write`/`fs_truncate`、写 flags 的
   `fs_open`、非只读 shell、`shell_input`、未知自定义工具）会在执行前
   自动创建 Git checkpoint，写入 backups.origin=checkpoint，并以

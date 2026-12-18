@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <exception>
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -41,6 +42,17 @@ std::string job_response(const JobInfo &job) {
                              : nlohmann::json(nullptr)},
         {"error", job.error},
     };
+    value["cancel_requested"] = job.cancel_requested;
+    if (!job.progress.empty()) {
+        try {
+            value["progress"] =
+                nlohmann::json::parse(job.progress);
+        } catch (...) {
+            value["progress"] = job.progress;
+        }
+    } else {
+        value["progress"] = nullptr;
+    }
     if (!job.result.empty()) {
         try {
             value["result"] =
@@ -58,11 +70,17 @@ std::string job_response(const JobInfo &job) {
 } // namespace
 
 AsyncBackupJobs::AsyncBackupJobs(SessionStore &store,
-                                 ConfigFactory config_factory)
+                                 ConfigFactory config_factory,
+                                 std::size_t worker_count)
     : store_(store), config_factory_(std::move(config_factory)) {
     store_.fail_interrupted_jobs();
     (void)store_.prune_finished_jobs(2000);
-    worker_ = std::thread([this] { run(); });
+    const std::size_t count =
+        std::max<std::size_t>(1, worker_count);
+    workers_.reserve(count);
+    for (std::size_t index = 0; index < count; ++index) {
+        workers_.emplace_back([this] { run(); });
+    }
 }
 
 AsyncBackupJobs::~AsyncBackupJobs() {
@@ -71,8 +89,10 @@ AsyncBackupJobs::~AsyncBackupJobs() {
         stopping_ = true;
         cv_.notify_all();
     }
-    if (worker_.joinable()) {
-        worker_.join();
+    for (std::thread &worker : workers_) {
+        if (worker.joinable()) {
+            worker.join();
+        }
     }
     std::deque<Task> remaining;
     {
@@ -109,7 +129,7 @@ std::string AsyncBackupJobs::submit(
         }
         queue_.push_back(std::move(task));
     }
-    cv_.notify_one();
+    cv_.notify_all();
     return dump_json(nlohmann::json{
         {"ok", true},
         {"job_id", id},
@@ -124,6 +144,7 @@ std::string AsyncBackupJobs::submit_backup(
     }
     Task task;
     task.backup_kind = std::string(kind);
+    task.locks.push_back(std::string(kind));
     return submit(
         TaskType::backup, "backup." + std::string(kind),
         nlohmann::json{{"kind", kind}}.dump(),
@@ -137,6 +158,9 @@ std::string AsyncBackupJobs::submit_verify(
     }
     Task task;
     task.backup_id = backup_id;
+    if (const auto backup = store_.backup(backup_id)) {
+        task.locks.push_back(backup->kind);
+    }
     return submit(
         TaskType::verify, "backup.verify",
         nlohmann::json{{"backup_id", backup_id}}.dump(),
@@ -150,6 +174,9 @@ std::string AsyncBackupJobs::submit_drill(
     }
     Task task;
     task.backup_id = backup_id;
+    if (const auto backup = store_.backup(backup_id)) {
+        task.locks.push_back(backup->kind);
+    }
     return submit(
         TaskType::drill, "backup.drill",
         nlohmann::json{{"backup_id", backup_id}}.dump(),
@@ -169,6 +196,7 @@ std::string AsyncBackupJobs::submit_recovery(
     task.backup_id = backup_id;
     task.paths = std::move(paths);
     task.all = all;
+    task.locks = {"git", "btrfs", "state"};
     nlohmann::json request{
         {"backup_id", backup_id},
         {"paths", task.paths},
@@ -190,23 +218,158 @@ std::string AsyncBackupJobs::poll(std::string_view job_id) {
     return job_response(*job);
 }
 
+std::string AsyncBackupJobs::cancel(std::string_view job_id) {
+    if (job_id.empty()) {
+        return error_json("job_id 不能为空");
+    }
+    const auto job = store_.job(job_id);
+    if (!job) {
+        return error_json("找不到该任务");
+    }
+    if (job->status != "queued" && job->status != "running") {
+        return dump_json(nlohmann::json{
+            {"ok", true},
+            {"job_id", std::string(job_id)},
+            {"status", job->status},
+            {"cancel_requested", job->cancel_requested},
+            {"already_finished", true},
+        });
+    }
+    if (job->status == "queued") {
+        bool removed = false;
+        {
+            std::lock_guard lock(mutex_);
+            for (auto iterator = queue_.begin();
+                 iterator != queue_.end(); ++iterator) {
+                if (iterator->job_id == job_id) {
+                    queue_.erase(iterator);
+                    removed = true;
+                    break;
+                }
+            }
+        }
+        if (removed) {
+            (void)store_.request_job_cancel(job_id);
+            (void)store_.finish_job_cancelled(
+                job_id, "cancelled by request");
+            return dump_json(nlohmann::json{
+                {"ok", true},
+                {"job_id", std::string(job_id)},
+                {"status", "cancelled"},
+                {"cancel_requested", true},
+            });
+        }
+    }
+    (void)store_.request_job_cancel(job_id);
+    cv_.notify_all();
+    const auto updated = store_.job(job_id);
+    return dump_json(nlohmann::json{
+        {"ok", true},
+        {"job_id", std::string(job_id)},
+        {"status",
+         updated ? updated->status : std::string(job->status)},
+        {"cancel_requested", true},
+        {"already_finished", false},
+    });
+}
+
 void AsyncBackupJobs::run() {
     for (;;) {
         Task task;
         {
             std::unique_lock lock(mutex_);
             cv_.wait(lock, [&] {
-                return stopping_ || !queue_.empty();
+                if (stopping_) {
+                    return true;
+                }
+                for (const Task &candidate : queue_) {
+                    bool available = true;
+                    for (const std::string &key : candidate.locks) {
+                        if (busy_locks_.contains(key)) {
+                            available = false;
+                            break;
+                        }
+                    }
+                    if (available) {
+                        return true;
+                    }
+                }
+                return false;
             });
             if (stopping_) {
                 return;
             }
-            task = std::move(queue_.front());
-            queue_.pop_front();
+            auto selected = queue_.end();
+            for (auto iterator = queue_.begin();
+                 iterator != queue_.end(); ++iterator) {
+                bool available = true;
+                for (const std::string &key : iterator->locks) {
+                    if (busy_locks_.contains(key)) {
+                        available = false;
+                        break;
+                    }
+                }
+                if (available) {
+                    selected = iterator;
+                    break;
+                }
+            }
+            if (selected == queue_.end()) {
+                continue;
+            }
+            task = std::move(*selected);
+            queue_.erase(selected);
+            for (const std::string &key : task.locks) {
+                busy_locks_.insert(key);
+            }
+        }
+        struct Lease {
+            AsyncBackupJobs *self = nullptr;
+            std::vector<std::string> keys;
+            ~Lease() {
+                if (self == nullptr) {
+                    return;
+                }
+                std::lock_guard lock(self->mutex_);
+                for (const std::string &key : keys) {
+                    self->busy_locks_.erase(key);
+                }
+                self->cv_.notify_all();
+            }
+        } lease{this, task.locks};
+        if (const auto current = store_.job(task.job_id);
+            current && current->cancel_requested) {
+            (void)store_.finish_job_cancelled(
+                task.job_id, "cancelled before start");
+            continue;
         }
         if (!store_.start_job(task.job_id)) {
             continue;
         }
+        if (const auto current = store_.job(task.job_id);
+            current && current->cancel_requested) {
+            (void)store_.finish_job_cancelled(
+                task.job_id, "cancelled before work");
+            continue;
+        }
+        JobObserver observer;
+        observer.progress =
+            [this, &task](std::string_view stage, int percent) {
+                nlohmann::json progress{
+                    {"stage", stage},
+                    {"percent", percent},
+                };
+                (void)store_.set_job_progress(
+                    task.job_id, progress.dump());
+            };
+        observer.cancelled = [this, &task]() {
+            const auto current = store_.job(task.job_id);
+            return current && current->cancel_requested;
+        };
+        (void)store_.set_job_progress(
+            task.job_id,
+            nlohmann::json{{"stage", "running"}, {"percent", 5}}
+                .dump());
         std::string result;
         std::string error;
         bool ok = true;
@@ -215,20 +378,23 @@ void AsyncBackupJobs::run() {
                 case TaskType::backup:
                     result = backup_run_json(
                         store_, task.config, task.backup_kind,
-                        task.call_id);
+                        task.call_id, &observer);
                     break;
                 case TaskType::verify:
                     result = backup_verify_json(
-                        store_, task.config, task.backup_id);
+                        store_, task.config, task.backup_id,
+                        &observer);
                     break;
                 case TaskType::drill:
                     result = backup_drill_json(
-                        store_, task.config, task.backup_id);
+                        store_, task.config, task.backup_id,
+                        &observer);
                     break;
                 case TaskType::recovery:
                     result = recovery_apply_json(
                         store_, task.config, task.backup_id,
-                        task.paths, task.all, task.call_id);
+                        task.paths, task.all, task.call_id,
+                        &observer);
                     break;
             }
         } catch (const std::exception &exception) {
@@ -238,9 +404,14 @@ void AsyncBackupJobs::run() {
             ok = false;
             error = "异步任务发生未知错误";
         }
-        if (ok && !result.empty()) {
+        bool cancelled = false;
+        if (!result.empty()) {
             try {
                 const auto parsed = nlohmann::json::parse(result);
+                if (parsed.is_object()) {
+                    cancelled =
+                        parsed.value("cancelled", false);
+                }
                 if (parsed.is_object() && parsed.contains("ok") &&
                     parsed["ok"].is_boolean() &&
                     !parsed["ok"].get<bool>()) {
@@ -250,7 +421,13 @@ void AsyncBackupJobs::run() {
             } catch (...) {
             }
         }
-        (void)store_.finish_job(task.job_id, ok, result, error);
+        if (cancelled) {
+            (void)store_.finish_job_cancelled(
+                task.job_id,
+                error.empty() ? std::string("任务已取消") : error);
+        } else {
+            (void)store_.finish_job(task.job_id, ok, result, error);
+        }
         (void)store_.prune_finished_jobs(2000);
     }
 }

@@ -49,6 +49,8 @@
   景与 Agent checkpoint、长期记忆、审计、快照/备份实现的对照；
 - [`JING-CONSOLIDATION.md`](JING-CONSOLIDATION.md)：
   景现有备份/记忆/恢复目标的完成、未完成、加固与不足清单；
+- [`JING-JOB-CONTROL-RESEARCH.md`](JING-JOB-CONTROL-RESEARCH.md)：
+  异步 job 并发、进度与取消的调研及项目结论；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
   SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与

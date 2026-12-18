@@ -1,10 +1,12 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <condition_variable>
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -26,7 +28,8 @@ class AsyncBackupJobs {
 public:
     using ConfigFactory = std::function<BackupAgentConfig()>;
 
-    AsyncBackupJobs(SessionStore &store, ConfigFactory config_factory);
+    AsyncBackupJobs(SessionStore &store, ConfigFactory config_factory,
+                    std::size_t worker_count = 3);
     ~AsyncBackupJobs();
     AsyncBackupJobs(const AsyncBackupJobs &) = delete;
     AsyncBackupJobs &operator=(const AsyncBackupJobs &) = delete;
@@ -44,6 +47,7 @@ public:
                     std::vector<std::string> paths, bool all,
                     std::string_view call_id);
     [[nodiscard]] std::string poll(std::string_view job_id);
+    [[nodiscard]] std::string cancel(std::string_view job_id);
 
 private:
     enum class TaskType {
@@ -61,9 +65,9 @@ private:
         bool all = false;
         std::string call_id;
         BackupAgentConfig config;
+        std::vector<std::string> locks;
     };
 
-    void enqueue(Task task);
     void run();
     [[nodiscard]] std::string submit(
         TaskType type, std::string kind, std::string request,
@@ -74,8 +78,9 @@ private:
     std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<Task> queue_;
+    std::set<std::string> busy_locks_;
     bool stopping_ = false;
-    std::thread worker_;
+    std::vector<std::thread> workers_;
 };
 
 } // namespace jing

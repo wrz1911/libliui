@@ -319,7 +319,7 @@ int main() {
               mutating.value("checkpointed", false),
           "redirecting shell command gets checkpoint");
     for (const char *tool : {"job_poll", "backup_search",
-                             "backup_drill"}) {
+                             "job_cancel", "backup_drill"}) {
         const auto skipped = parse(
             jing::operation_checkpoint_json(
                 store, config, tool, "{}", "call-read-tool"));

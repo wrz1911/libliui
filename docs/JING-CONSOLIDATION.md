@@ -135,7 +135,7 @@
 
 | 风险 | 建议 |
 |---|---|
-| 单个 worker 长任务阻塞后续 job | 目前 btrfs 授权等待会占住整个队列；至少需要取消/超时/owner 策略，或给 UI 可见状态 |
+| jobs worker pool/取消/进度 | 已改为默认 3 worker + git/btrfs/state 资源锁；queued 立即取消，running 在安全阶段停止，进度按阶段写入 jobs。仍无跨进程 claim/lease、进程树强杀和结果体积上限 |
 | 自动快照时间桶和 helper 新命令 | 需要补 `snapshot-prune`/`prune` 的 helper 集成测试；旧 helper 降级路径已写但未自动验证 |
 | checkpoint 分类启发式 | 只读/写 shell 分类是保守启发式，可能误判/漏判；自定义工具默认当写操作为安全，但不能承诺精确 |
 | guard 不是沙箱 | 直接相对路径/home 变体已补，但间接命令、变量展开和编码仍可能绕过；tool 事件已脱敏，但 Agent 历史与非 tool 事件仍未全量脱敏 |
