@@ -43,6 +43,8 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`TESTING.md`](TESTING.md)、[`CI.md`](CI.md)、[`PERFORMANCE.md`](PERFORMANCE.md)：
   验证、回归门禁与性能基线；
+- [`MAINTENANCE.md`](MAINTENANCE.md)：稳定维护阶段已批准的长期地基目标、
+  允许的公共接口范围与暂缓事项（B-449）；
 - [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md)：只读公开契约的 Canvas/UI
   验收场景与真实帧检查；
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程；

@@ -14,6 +14,8 @@
   第二产品线；项目长期优先添薪、打地基，不把更多视觉或更多应用当作进度本身。
   项目自 2026-12 进入稳定维护阶段（B-448）：不新增功能，只做缺陷修复、性能/
   稳定性、安全、测试、文档与兼容维护；现有模块边界与公共 ABI 保持稳定。
+  用户批准的长期地基目标、允许的少量公共 ABI 变化与暂缓事项见
+  `docs/MAINTENANCE.md`（B-449）；只执行表中已批准范围，不自行扩大。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
