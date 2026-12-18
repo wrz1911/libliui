@@ -32,6 +32,24 @@ typedef struct libliui_core_text_layout {
     uint32_t line_count;
 } libliui_core_text_layout;
 
+typedef enum libliui_core_text_affinity {
+    LIBLIUI_CORE_TEXT_AFFINITY_NEXT = 0,
+    LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS = 1
+} libliui_core_text_affinity;
+
+/*
+ * Caret geometry relative to the paragraph's top-left. width is 1 logical
+ * pixel; y/height are the containing line box. The byte offset is clamped to
+ * the concatenated run text. At a soft-wrap boundary NEXT selects the next
+ * line and PREVIOUS selects the previous line; at a hard '\n' the caret before
+ * the newline stays on the preceding line. line is zero-based.
+ */
+typedef struct libliui_core_text_caret_info {
+    uint32_t struct_size; /* sizeof(libliui_core_text_caret_info) */
+    libliui_rect rect;
+    uint32_t line;
+} libliui_core_text_caret_info;
+
 typedef void (LIBLIUI_CALL *libliui_core_text_rect_fn)(void *userdata,
                                                        libliui_rect rect);
 
@@ -95,6 +113,19 @@ libliui_core_canvas_text_runs_selection(
     uint32_t end_byte, libliui_core_text_rect_fn on_rect, void *userdata);
 
 /*
+ * Returns caret geometry for a UTF-8 byte offset and affinity
+ * (libliui_core_text_affinity). out_caret must be initialized with its
+ * struct_size; unknown affinity is rejected.
+ */
+LIBLIUI_API libliui_result
+libliui_core_canvas_text_runs_caret(libliui_core_canvas *canvas,
+                                    const libliui_core_text_run *runs,
+                                    uint32_t run_count, float max_width,
+                                    uint32_t byte_offset,
+                                    uint32_t affinity,
+                                    libliui_core_text_caret_info *out_caret);
+
+/*
  * Reusable offscreen text context. It owns default font fallback and shaping
  * state but no Window, GPU surface, or Canvas. Use it to measure, hit-test,
  * position, and select wrapped runs outside a frame callback. Calls are not
@@ -127,6 +158,11 @@ libliui_core_text_context_text_runs_selection(
     libliui_core_text_context *context, const libliui_core_text_run *runs,
     uint32_t run_count, float max_width, uint32_t start_byte,
     uint32_t end_byte, libliui_core_text_rect_fn on_rect, void *userdata);
+LIBLIUI_API libliui_result
+libliui_core_text_context_text_runs_caret(
+    libliui_core_text_context *context, const libliui_core_text_run *runs,
+    uint32_t run_count, float max_width, uint32_t byte_offset,
+    uint32_t affinity, libliui_core_text_caret_info *out_caret);
 
 #ifdef __cplusplus
 }

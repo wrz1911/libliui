@@ -219,6 +219,22 @@ libliui_core_text_selection(const libliui_core_text *text,
 }
 
 extern "C" libliui_result
+libliui_core_text_caret(const libliui_core_text *text,
+                        libliui_core_canvas *canvas, std::uint32_t byte_offset,
+                        std::uint32_t affinity,
+                        libliui_core_text_caret_info *out_caret) {
+    if (text == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        const auto views = make_views(text->runs);
+        return libliui_core_canvas_text_runs_caret(
+            canvas, views.data(), static_cast<std::uint32_t>(views.size()),
+            text->max_width, byte_offset, affinity, out_caret);
+    });
+}
+
+extern "C" libliui_result
 libliui_core_text_grapheme_next(const char *utf8, std::uint32_t length,
                                 std::uint32_t offset,
                                 std::uint32_t *out_offset) {

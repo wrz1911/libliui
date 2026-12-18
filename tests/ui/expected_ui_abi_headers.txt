@@ -59,6 +59,7 @@ headers:
   libliui/ui/text_area.h
   libliui/ui/text_edit.h
   libliui/ui/text_field.h
+  libliui/ui/text_layout.h
   libliui/ui/theme.h
   libliui/ui/timeline.h
   libliui/ui/toast.h
@@ -1402,6 +1403,22 @@ header libliui/ui/text_field.h
   typedef libliui_ui_text_field_state = enum libliui_ui_text_field_state
   function libliui_ui_text_field_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_field_desc *, libliui_rect)
   function libliui_ui_text_field_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_text_field_desc *, float *, float *)
+header libliui/ui/text_layout.h
+  struct libliui_ui_text_layout incomplete
+  struct libliui_ui_text_layout_metrics size=16 align=4
+    field struct_size : uint32_t @byte=0
+    field width : float @byte=4
+    field height : float @byte=8
+    field line_count : uint32_t @byte=12
+  typedef libliui_ui_text_layout = struct libliui_ui_text_layout
+  typedef libliui_ui_text_layout_metrics = struct libliui_ui_text_layout_metrics
+  typedef libliui_ui_text_layout_rect_fn = void (*)(void *, libliui_rect)
+  function libliui_ui_text_layout_caret : libliui_result (const libliui_ui_text_layout *, const libliui_ui_text_edit *, uint32_t, float, uint32_t, libliui_rect *)
+  function libliui_ui_text_layout_create : libliui_result (const libliui_ui_theme *, libliui_ui_text_layout **)
+  function libliui_ui_text_layout_destroy : void (libliui_ui_text_layout *)
+  function libliui_ui_text_layout_measure : libliui_result (const libliui_ui_text_layout *, const libliui_ui_text_edit *, uint32_t, float, libliui_ui_text_layout_metrics *)
+  function libliui_ui_text_layout_position_at : libliui_result (const libliui_ui_text_layout *, const libliui_ui_text_edit *, uint32_t, float, float, float, _Bool *, uint32_t *, uint32_t *)
+  function libliui_ui_text_layout_selection : libliui_result (const libliui_ui_text_layout *, const libliui_ui_text_edit *, uint32_t, float, libliui_ui_text_layout_rect_fn, void *)
 header libliui/ui/theme.h
   enum libliui_ui_theme_color_token underlying=unsigned int size=4 align=4
     LIBLIUI_UI_THEME_COLOR_BG = 0

@@ -38,6 +38,12 @@ public:
         }
     }
 
+    // Non-owning handle for interoperating with the C API (for example
+    // ui::TextLayout). Do not destroy or outlive the TextEdit.
+    [[nodiscard]] libliui_ui_text_edit *native_handle() const noexcept {
+        return handle_;
+    }
+
     static std::expected<TextEdit, Error>
     create(bool multiline = true, std::uint32_t max_undo = 0) {
         libliui_ui_text_edit_desc desc{};

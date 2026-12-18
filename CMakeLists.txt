@@ -556,6 +556,7 @@ set(LIBLIUI_UI_PUBLIC_SOURCES
     src/ui/public/tabs.cpp
     src/ui/public/text_area.cpp
     src/ui/public/text_edit.cpp
+    src/ui/public/text_layout.cpp
     src/ui/public/text_field.cpp
     src/ui/public/toast.cpp
     src/ui/public/theme.cpp

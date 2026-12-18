@@ -3,10 +3,13 @@
 #include <expected>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "libliui/core/text.h"
 #include "libliui/core/text.hpp"
 #include "libliui/ui/text_edit.hpp"
+#include "libliui/ui/text_layout.hpp"
+#include "libliui/ui/theme.hpp"
 
 namespace {
 
@@ -182,6 +185,123 @@ int main() {
                   std::string_view(text, length) == "raw",
               "raw get text");
         libliui_ui_text_edit_destroy(raw);
+    }
+
+    {
+        using libliui::ui::TextLayout;
+        using libliui::ui::TextRole;
+        using libliui::ui::Theme;
+        using libliui::ui::ThemeKind;
+        auto theme = Theme::create(ThemeKind::light);
+        check(theme.has_value(), "create layout theme");
+        if (theme) {
+            auto layout = TextLayout::create(*theme);
+            check(layout.has_value(), "create text layout");
+            if (layout) {
+                expect_ok(edit.set_text("hello world"),
+                          "layout text setup");
+                expect_ok(edit.set_selection(0, 0),
+                          "layout caret start");
+                const auto wrapped =
+                    layout->measure(edit, TextRole::body, 60.0f);
+                check(wrapped && wrapped->line_count > 1 &&
+                          wrapped->width > 0.0f &&
+                          wrapped->height > 0.0f,
+                      "layout wraps multiline text");
+                const auto caret =
+                    layout->caret_rect(edit, TextRole::body, 60.0f);
+                check(caret && caret->width == 1.0f &&
+                          caret->height > 0.0f &&
+                          caret->x >= 0.0f,
+                      "layout exposes caret geometry");
+
+                expect_ok(edit.set_text("first\nsecond"),
+                          "hard line layout setup");
+                expect_ok(edit.set_selection(6, 6),
+                          "second line caret setup");
+                const auto second_line_caret =
+                    layout->caret_rect(edit, TextRole::body, 400.0f);
+                check(second_line_caret && second_line_caret->y > 0.0f,
+                      "hard newline caret moves to next line");
+                expect_ok(edit.set_selection(0, 5),
+                          "selection geometry setup");
+                const auto selection =
+                    layout->selection_rects(edit, TextRole::body, 400.0f);
+                check(selection && !selection->empty() &&
+                          (*selection)[0].height > 0.0f,
+                      "layout exposes selection geometry");
+
+                expect_ok(edit.set_text("abc"), "position layout setup");
+                expect_ok(edit.set_selection(0, 0),
+                          "position caret setup");
+                const auto position =
+                    layout->position_at(edit, TextRole::body, 400.0f,
+                                        1.0f, 1.0f);
+                check(position && position->hit &&
+                          position->byte_offset == 0,
+                      "layout maps a point to a text offset");
+
+                expect_ok(edit.set_text("ab"), "preedit layout setup");
+                expect_ok(edit.set_selection(1, 1),
+                          "preedit cursor setup");
+                const auto without_preedit =
+                    layout->measure(edit, TextRole::body, 400.0f);
+                const auto caret_without_preedit =
+                    layout->caret_rect(edit, TextRole::body, 400.0f);
+                expect_ok(edit.set_preedit("XXXX", 1),
+                          "preedit set");
+                const auto with_preedit =
+                    layout->measure(edit, TextRole::body, 400.0f);
+                const auto caret_with_preedit =
+                    layout->caret_rect(edit, TextRole::body, 400.0f);
+                check(without_preedit && with_preedit &&
+                          with_preedit->width > without_preedit->width,
+                      "preedit participates in layout");
+                check(caret_without_preedit && caret_with_preedit &&
+                          caret_with_preedit->x >
+                              caret_without_preedit->x,
+                      "preedit caret follows the composed text");
+                if (caret_with_preedit) {
+                    const auto preedit_position = layout->position_at(
+                        edit, TextRole::body, 400.0f,
+                        caret_with_preedit->x,
+                        caret_with_preedit->y +
+                            caret_with_preedit->height * 0.5f);
+                    check(preedit_position && preedit_position->hit &&
+                              preedit_position->byte_offset == 1,
+                          "preedit hit maps to the insertion cursor");
+                }
+                expect_ok(edit.clear_preedit(), "preedit clear");
+                expect_ok(edit.set_text("\xD7\x90 123 \xD7\x91"),
+                          "bidi layout setup");
+                expect_ok(edit.set_selection(3, 3),
+                          "bidi caret setup");
+                const auto bidi_next = layout->caret_rect(
+                    edit, TextRole::body, 400.0f,
+                    libliui::ui::TextAffinity::next);
+                const auto bidi_previous = layout->caret_rect(
+                    edit, TextRole::body, 400.0f,
+                    libliui::ui::TextAffinity::previous);
+                check(bidi_next && bidi_previous &&
+                          bidi_previous->x > bidi_next->x,
+                      "layout keeps bidi caret affinity");
+                if (bidi_previous) {
+                    const auto bidi_position = layout->position_at(
+                        edit, TextRole::body, 400.0f, bidi_previous->x,
+                        bidi_previous->y +
+                            bidi_previous->height * 0.5f);
+                    check(bidi_position && bidi_position->hit &&
+                              bidi_position->byte_offset == 3 &&
+                              bidi_position->affinity ==
+                                  libliui::ui::TextAffinity::previous,
+                          "layout position reports bidi affinity");
+                }
+                const auto invalid =
+                    layout->measure(edit, TextRole::body, 0.0f);
+                check(!invalid.has_value(),
+                      "layout rejects a non-positive width");
+            }
+        }
     }
 
     return failures == 0 ? 0 : 1;

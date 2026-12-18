@@ -921,3 +921,24 @@ libliui_core_canvas_draw_icon
   复用分别返回 INVALID_ARGUMENT/INVALID_STATE；应用如需继续使用必须重建；
 - 无法恢复的设备丢失或初始化失败通过现有 `libliui_core_application_run`
   返回 LIBLIUI_RESULT_PLATFORM；不新增错误枚举或公共函数。
+
+## 28. 多行文本 caret 几何与 TextEdit 离屏布局（0.1.0 新增）
+
+- 新增 `libliui_core_text_affinity`（NEXT/PREVIOUS）与
+  `libliui_core_text_caret_info`（struct_size、rect、line）；
+  `libliui_core_canvas_text_runs_caret`、`libliui_core_text_context_text_runs_caret`
+  与 `libliui_core_text_caret` 返回相对段落左上角的 caret 矩形（宽 1 逻辑
+  像素、高度为所在行高）和零基行号；字节偏移越界时钳制到文本末尾；
+- caret 查询复用公开 core 文本布局的 bidi/grapheme、软换行和显式 `\n`
+  语义；在软换行边界，NEXT 选择下一行、PREVIOUS 选择上一行；硬换行前的
+  caret 留在上一行；未知 affinity 返回 INVALID_ARGUMENT；
+- 新增 `libliui_ui_text_layout_*`：opaque 离屏对象借用主题、持有 shaping
+  上下文，读取 `ui::TextEdit` 的当前文本/选区/IME preedit，提供 measure、
+  caret、selection rects、position_at；几何相对布局左上角，调用方自行加
+  滚动偏移；布局不绘制、不保存滚动/焦点，也不修改编辑状态；
+- preedit 按编辑光标插入显示文本并参与 measure/caret；选择矩形不包含
+  preedit-only 文本；position_at 返回 base-text 字节偏移，落在 preedit 内的
+  点映射到插入光标，并按视觉 caret 距离返回 affinity；
+- C++26 封装新增 `ui::TextLayout` 与 `TextLayoutMetrics/TextPosition/
+  TextAffinity`；`TextEdit` 增加 `native_handle()` 供跨对象查询。以上均为
+  追加接口，同步 ABI 符号/头快照与测试，不改变 `ui::TextEdit` 状态语义。

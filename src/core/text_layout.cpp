@@ -6,16 +6,20 @@
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include <harfbuzz/hb-ot.h>
 #include <linebreak.h>
 
 #include "core/utf8.hpp"
 #include "libliui/core/text_layout.h"
 #include "text/bidi.hpp"
+#include "text/fonts.hpp"
+#include "text/grapheme.hpp"
 #include "text/selection.hpp"
 #include "ui/painter.hpp"
 
@@ -49,12 +53,15 @@ struct Group {
     std::size_t end = 0;
     float x = 0.0f;
     float width = 0.0f;
+    bool rtl = false;
     TextStyle shape_style;
     std::vector<SubSpan> spans;
     Shaped shaped;
 };
 
 struct Line {
+    std::size_t begin = 0;
+    std::size_t end = 0;
     float top = 0.0f;
     float ascent = 0.0f;
     float descent = 0.0f;
@@ -209,6 +216,8 @@ Line build_line(libliui::ui::Painter &painter,
                 std::size_t begin, std::size_t end,
                 const RunStyle &fallback) {
     Line line;
+    line.begin = begin;
+    line.end = end;
     if (begin == end) {
         const RunStyle style = style_at(spans, begin, fallback);
         line.ascent = painter.ascent(style.style.size);
@@ -248,6 +257,7 @@ Line build_line(libliui::ui::Painter &painter,
                 Group group;
                 group.begin = a;
                 group.end = b;
+                group.rtl = rtl;
                 group.shape_style = span.style.style;
                 logical.push_back(std::move(group));
             } else {
@@ -453,6 +463,208 @@ BuiltLayout build_layout(libliui::ui::Painter &painter,
         paragraph_begin = newline + 1;
     }
     return result;
+}
+
+std::vector<std::size_t> group_grapheme_boundaries(
+    std::string_view text, std::size_t begin, std::size_t end) {
+    std::vector<std::size_t> boundaries;
+    if (begin >= end || end > text.size()) {
+        return boundaries;
+    }
+    for (std::size_t at = libliui::text::grapheme::next(text, begin);
+         at > begin && at < end;
+         at = libliui::text::grapheme::next(text, at)) {
+        boundaries.push_back(at);
+    }
+    return boundaries;
+}
+
+std::optional<float> group_font_caret_x(
+    const Group &group, std::string_view piece, std::size_t glyph_first,
+    std::size_t glyph_next, std::uint32_t cluster,
+    std::uint32_t cluster_end, float left, float right, std::size_t byte,
+    libliui::text::Fonts *fonts) {
+    if (fonts == nullptr || glyph_next != glyph_first + 1 ||
+        byte <= cluster || byte >= cluster_end) {
+        return std::nullopt;
+    }
+    const auto boundaries =
+        group_grapheme_boundaries(piece, cluster, cluster_end);
+    if (boundaries.empty()) {
+        return std::nullopt;
+    }
+    const libliui::text::Glyph &glyph = group.shaped.glyphs[glyph_first];
+    libliui::text::Face &face = fonts->face(glyph.face);
+    if (face.hb == nullptr) {
+        return std::nullopt;
+    }
+    const hb_direction_t direction =
+        group.rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR;
+    unsigned capacity = 0;
+    const unsigned total = hb_ot_layout_get_ligature_carets(
+        face.hb, direction, glyph.gid, 0, &capacity, nullptr);
+    if (total == 0) {
+        return std::nullopt;
+    }
+    std::vector<hb_position_t> raw(total);
+    capacity = total;
+    hb_ot_layout_get_ligature_carets(face.hb, direction, glyph.gid, 0,
+                                     &capacity, raw.data());
+    const float scale =
+        1.0f / (face.upem > 0.0f ? face.upem : 1000.0f);
+    const float width = right - left;
+    float previous = 0.0f;
+    for (const hb_position_t position : raw) {
+        const float caret = static_cast<float>(position) * scale;
+        if (width <= 0.0f || caret < previous || caret > width + 0.001f) {
+            return std::nullopt;
+        }
+        previous = caret;
+    }
+    if (raw.size() != boundaries.size()) {
+        return std::nullopt;
+    }
+    const auto it = std::ranges::find(boundaries, byte);
+    if (it == boundaries.end()) {
+        return std::nullopt;
+    }
+    const std::size_t index =
+        static_cast<std::size_t>(it - boundaries.begin());
+    const std::size_t caret_index =
+        group.rtl ? boundaries.size() - 1 - index : index;
+    return left + static_cast<float>(raw[caret_index]) *
+                      scale;
+}
+
+float group_caret_x(const Group &group, std::string_view line_text,
+                    std::size_t byte, libliui::text::Fonts *fonts) {
+    if (byte <= group.begin) {
+        return group.rtl ? group.x + group.width : group.x;
+    }
+    if (byte >= group.end) {
+        return group.rtl ? group.x : group.x + group.width;
+    }
+    const std::string_view piece =
+        line_text.substr(group.begin, group.end - group.begin);
+    const std::size_t local = byte - group.begin;
+    const auto &glyphs = group.shaped.glyphs;
+    const float size = group.shape_style.size;
+    const float end_em = group.shaped.width;
+    if (glyphs.empty()) {
+        return group.x;
+    }
+    if (!group.rtl) {
+        for (std::size_t i = 0; i < glyphs.size();) {
+            std::size_t next = i + 1;
+            while (next < glyphs.size() &&
+                   glyphs[next].cluster == glyphs[i].cluster) {
+                ++next;
+            }
+            const std::uint32_t cluster = glyphs[i].cluster;
+            const std::uint32_t cluster_end =
+                next < glyphs.size() ? glyphs[next].cluster
+                                     : static_cast<std::uint32_t>(piece.size());
+            const float left = glyphs[i].x;
+            const float right =
+                next < glyphs.size() ? glyphs[next].x : end_em;
+            if (local >= cluster && local < cluster_end) {
+                if (const auto caret = group_font_caret_x(
+                        group, piece, i, next, cluster, cluster_end, left,
+                        right, local, fonts)) {
+                    return group.x + *caret * size;
+                }
+                const float fraction =
+                    static_cast<float>(local - cluster) /
+                    static_cast<float>(cluster_end - cluster);
+                return group.x + (left + fraction * (right - left)) * size;
+            }
+            i = next;
+        }
+        return group.x + end_em * size;
+    }
+    std::size_t previous_group = 0;
+    bool have_previous = false;
+    for (std::size_t i = 0; i < glyphs.size();) {
+        std::size_t next = i + 1;
+        while (next < glyphs.size() &&
+               glyphs[next].cluster == glyphs[i].cluster) {
+            ++next;
+        }
+        const std::uint32_t cluster = glyphs[i].cluster;
+        const std::uint32_t cluster_end =
+            have_previous
+                ? glyphs[previous_group].cluster
+                : static_cast<std::uint32_t>(piece.size());
+        const float left = glyphs[i].x;
+        const float right = next < glyphs.size() ? glyphs[next].x : end_em;
+        if (local >= cluster && local < cluster_end) {
+            if (const auto caret = group_font_caret_x(
+                    group, piece, i, next, cluster, cluster_end, left,
+                    right, local, fonts)) {
+                return group.x + *caret * size;
+            }
+            const float fraction =
+                static_cast<float>(local - cluster) /
+                static_cast<float>(cluster_end - cluster);
+            return group.x +
+                   (right - fraction * (right - left)) * size;
+        }
+        have_previous = true;
+        previous_group = i;
+        i = next;
+    }
+    return group.x;
+}
+
+std::size_t caret_group(const Line &line, std::size_t byte, bool previous) {
+    if (line.groups.empty()) {
+        return line.groups.size();
+    }
+    std::size_t probe = byte;
+    if (previous) {
+        if (byte > line.begin) {
+            probe = byte - 1;
+        }
+    } else if (byte >= line.end && line.end > line.begin) {
+        probe = byte - 1;
+    }
+    for (std::size_t i = 0; i < line.groups.size(); ++i) {
+        if (probe >= line.groups[i].begin &&
+            probe < line.groups[i].end) {
+            return i;
+        }
+    }
+    if (previous) {
+        return 0;
+    }
+    return line.groups.size() - 1;
+}
+
+std::size_t caret_line(const BuiltLayout &layout, std::size_t byte,
+                       bool previous) {
+    if (layout.lines.empty()) {
+        return 0;
+    }
+    for (std::size_t i = 0; i < layout.lines.size(); ++i) {
+        const Line &line = layout.lines[i];
+        if (byte < line.end) {
+            return i;
+        }
+        if (byte == line.end) {
+            const bool soft = i + 1 < layout.lines.size() &&
+                              layout.lines[i + 1].begin == line.end;
+            if (soft && !previous) {
+                return i + 1;
+            }
+            return i;
+        }
+    }
+    return layout.lines.size() - 1;
+}
+
+bool valid_affinity(std::uint32_t affinity) noexcept {
+    return affinity == LIBLIUI_CORE_TEXT_AFFINITY_NEXT ||
+           affinity == LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS;
 }
 
 struct ParsedRuns {
@@ -834,6 +1046,50 @@ libliui_core_canvas_text_runs_selection(
                 }
             }
         }
+        return LIBLIUI_RESULT_OK;
+    });
+}
+
+extern "C" libliui_result
+libliui_core_canvas_text_runs_caret(
+    libliui_core_canvas *canvas, const libliui_core_text_run *runs,
+    std::uint32_t run_count, float max_width, std::uint32_t byte_offset,
+    std::uint32_t affinity, libliui_core_text_caret_info *out_caret) {
+    if (!valid_canvas(canvas) || out_caret == nullptr ||
+        out_caret->struct_size < sizeof(*out_caret) ||
+        !std::isfinite(max_width) || max_width <= 0.0f ||
+        !valid_affinity(affinity)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return guarded([&] {
+        ParsedRuns parsed;
+        if (!parse_runs(runs, run_count, parsed)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        const BuiltLayout layout = build_layout(
+            *canvas->painter, parsed.text, parsed.spans, max_width,
+            parsed.fallback);
+        if (layout.lines.empty()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+        const std::size_t offset =
+            std::min<std::size_t>(byte_offset, parsed.text.size());
+        const bool previous =
+            affinity == LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS;
+        const std::size_t line_index =
+            caret_line(layout, offset, previous);
+        const Line &line = layout.lines[line_index];
+        float x = 0.0f;
+        if (!line.groups.empty()) {
+            const std::size_t group_index =
+                caret_group(line, offset, previous);
+            if (group_index < line.groups.size()) {
+                x = group_caret_x(line.groups[group_index], parsed.text,
+                                  offset, &canvas->painter->fonts());
+            }
+        }
+        out_caret->rect = libliui_rect{x, line.top, 1.0f, line.height};
+        out_caret->line = static_cast<std::uint32_t>(line_index);
         return LIBLIUI_RESULT_OK;
     });
 }

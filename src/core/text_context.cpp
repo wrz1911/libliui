@@ -100,3 +100,16 @@ libliui_core_text_context_text_runs_selection(
         &context->canvas, runs, run_count, max_width, start_byte, end_byte,
         on_rect, userdata);
 }
+
+extern "C" libliui_result
+libliui_core_text_context_text_runs_caret(
+    libliui_core_text_context *context, const libliui_core_text_run *runs,
+    std::uint32_t run_count, float max_width, std::uint32_t byte_offset,
+    std::uint32_t affinity, libliui_core_text_caret_info *out_caret) {
+    if (context == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    return libliui_core_canvas_text_runs_caret(
+        &context->canvas, runs, run_count, max_width, byte_offset, affinity,
+        out_caret);
+}

@@ -24,6 +24,16 @@ struct TextLayout {
     std::uint32_t line_count = 0;
 };
 
+enum class TextAffinity : std::uint32_t {
+    next = LIBLIUI_CORE_TEXT_AFFINITY_NEXT,
+    previous = LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS,
+};
+
+struct TextCaret {
+    core::Rect rect;
+    std::uint32_t line = 0;
+};
+
 struct TextHit {
     bool hit = false;
     std::uint32_t tag = 0;
@@ -124,6 +134,29 @@ hit_test_text_runs(const Canvas &canvas, std::span<const TextRun> runs,
         return std::unexpected(make_error(result));
     }
     return TextHit{hit, tag};
+}
+
+inline std::expected<TextCaret, Error>
+text_caret_at(const Canvas &canvas, std::span<const TextRun> runs,
+              float max_width, std::uint32_t byte_offset,
+              TextAffinity affinity = TextAffinity::next) {
+    auto public_runs = detail::public_text_runs(runs);
+    if (!public_runs) {
+        return std::unexpected(public_runs.error());
+    }
+    libliui_core_text_caret_info caret{};
+    caret.struct_size = sizeof(caret);
+    const libliui_result result = libliui_core_canvas_text_runs_caret(
+        canvas.native_handle(), public_runs->data(),
+        static_cast<std::uint32_t>(public_runs->size()), max_width,
+        byte_offset, static_cast<std::uint32_t>(affinity), &caret);
+    if (result != LIBLIUI_RESULT_OK) {
+        return std::unexpected(make_error(result));
+    }
+    return TextCaret{
+        core::Rect{caret.rect.x, caret.rect.y, caret.rect.width,
+                   caret.rect.height},
+        caret.line};
 }
 
 inline std::expected<TextPosition, Error>

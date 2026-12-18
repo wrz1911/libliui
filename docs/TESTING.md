@@ -159,7 +159,8 @@
   `include/libliui/ui/*.h`，与 `tests/ui/expected_ui_abi_headers.txt` 精确比较；
 - `ui.text_edit`：公共 `ui::TextEdit` 的单行/多行插入、grapheme 删除、
   选区/选词、撤销/重做边界、IME preedit 与 commit 批次、按键回退合并和
-  公共 core 字素边界 API；
+  公共 core 字素边界 API；离屏 `TextLayout` 的 measure/caret/selection/
+  position、bidi 亲和与 preedit 几何；
 - `ui.core_state`：迁移的 easing/spring、Paper/Obsidian 主题、主题规模层级、
   focus ring 颜色/宽度/偏移 token、高对比度主题变换、
   `TextEdit` 插入/选择/删除、UTF-8 边界与单词边界、通用快捷键解析/格式化/
@@ -1603,3 +1604,22 @@ build-qimen/libliui_qimen_native_slice --quit-after-ms 1500
 - Notepad 阴影面板：格式 → 阴影... 打开可拖动浮层；字号/超采样/文本阴影开关/预览；内部 text_area 阴影只作用于正文；AT-SPI 开关与 4x 文本截图确认。
 - 文本阴影性能：4× 正文 + 编辑器阴影，面板字号逐值变化；阴影 mask 目标分辨率，开关阴影的 CPU 成本接近空阴影；整数字号吸附。
 - 默认外观过渡：`ui.input` 覆盖 `Ui::appearance` 首次直取目标、后者从当前值插值、`theme.motion=0` 立即完成；阴影开关的 alpha/blur/offset 走该路径。
+
+## 54. 公共多行文本布局与 caret 几何（2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4
+ctest --test-dir build -R \
+  '^(core\.cpp_application|ui\.text_edit|core\.abi_symbols|ui\.abi_symbols|core\.abi_headers|ui\.abi_headers)$' \
+  --output-on-failure
+```
+
+- 核心 caret 几何：段落起点/末尾、硬换行前后、软换行 NEXT/PREVIOUS 行选择、
+  RTL 混合文本的 bidi 亲和、canvas/context 一致性、未知 affinity 与空输出
+  拒绝；
+- 公共 `ui::TextLayout`：measure 折行、caret、选区矩形、position_at 及
+  affinity、IME preedit 参与 measure 与 caret 位置、C++26 包装与错误返回；
+- ABI 符号/头快照覆盖新增的 core caret 与 `libliui_ui_text_layout_*` 符号；
+- 不验证实际窗口渲染、滚动或焦点管理：布局对象只提供离屏几何，输入/滚动
+  状态仍由应用持有。

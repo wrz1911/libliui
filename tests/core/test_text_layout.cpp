@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "internal.hpp"
+#include "libliui/core/text.h"
 #include "libliui/core/text_layout.h"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
@@ -242,6 +243,92 @@ int text_layout_failures() {
               &collector) == LIBLIUI_RESULT_INVALID_ARGUMENT,
           "selection out of range rejected");
 
+    libliui_core_text_caret_info caret{};
+    caret.struct_size = sizeof(caret);
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, simple, 2, 400.0f, 0,
+              LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &caret) ==
+              LIBLIUI_RESULT_OK,
+          "caret at paragraph start");
+    check(caret.line == 0 && std::fabs(caret.rect.y) < 0.001f &&
+              caret.rect.height > 0.0f && caret.rect.width == 1.0f,
+          "caret reports its line box");
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, simple, 2, 400.0f, 11,
+              LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &caret) ==
+              LIBLIUI_RESULT_OK &&
+              caret.rect.x > 0.0f,
+          "caret at paragraph end moves past glyphs");
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, hard_break, 1, 400.0f, 5,
+              LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &caret) ==
+              LIBLIUI_RESULT_OK &&
+              caret.line == 0,
+          "caret before hard newline stays on the preceding line");
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, hard_break, 1, 400.0f, 6,
+              LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &caret) ==
+              LIBLIUI_RESULT_OK &&
+              caret.line == 1 && caret.rect.y > 0.0f,
+          "caret after hard newline moves to the next line");
+
+    const std::uint32_t wrapped_length = static_cast<std::uint32_t>(
+        std::strlen("one two three four five six seven eight"));
+    std::uint32_t soft_boundary = 0;
+    for (std::uint32_t byte = 0; byte <= wrapped_length; ++byte) {
+        if (libliui_core_canvas_text_runs_caret(
+                &canvas, wrapped, 1, 60.0f, byte,
+                LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &caret) ==
+                LIBLIUI_RESULT_OK &&
+            caret.line > 0) {
+            soft_boundary = byte;
+            break;
+        }
+    }
+    libliui_core_text_caret_info soft_previous{};
+    soft_previous.struct_size = sizeof(soft_previous);
+    libliui_core_text_caret_info soft_next{};
+    soft_next.struct_size = sizeof(soft_next);
+    check(soft_boundary > 0 &&
+              libliui_core_canvas_text_runs_caret(
+                  &canvas, wrapped, 1, 60.0f, soft_boundary,
+                  LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &soft_next) ==
+                  LIBLIUI_RESULT_OK &&
+              libliui_core_canvas_text_runs_caret(
+                  &canvas, wrapped, 1, 60.0f, soft_boundary,
+                  LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS, &soft_previous) ==
+                  LIBLIUI_RESULT_OK &&
+              soft_next.line == 1 && soft_previous.line == 0,
+          "soft wrap affinity selects the adjacent line");
+
+    const char *rtl_text = "\xD7\x90 123 \xD7\x91";
+    libliui_core_text_run rtl[] = {
+        run(rtl_text, body, 9),
+    };
+    libliui_core_text_caret_info rtl_next{};
+    rtl_next.struct_size = sizeof(rtl_next);
+    libliui_core_text_caret_info rtl_previous{};
+    rtl_previous.struct_size = sizeof(rtl_previous);
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, rtl, 1, 400.0f, 3,
+              LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &rtl_next) ==
+              LIBLIUI_RESULT_OK &&
+              libliui_core_canvas_text_runs_caret(
+                  &canvas, rtl, 1, 400.0f, 3,
+                  LIBLIUI_CORE_TEXT_AFFINITY_PREVIOUS, &rtl_previous) ==
+                  LIBLIUI_RESULT_OK &&
+              rtl_previous.rect.x > rtl_next.rect.x,
+          "bidi affinity distinguishes visual sides in RTL text");
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, simple, 2, 400.0f, 0, 2, &caret) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "invalid caret affinity rejected");
+    check(libliui_core_canvas_text_runs_caret(
+              &canvas, simple, 2, 400.0f, 0,
+              LIBLIUI_CORE_TEXT_AFFINITY_NEXT, nullptr) ==
+              LIBLIUI_RESULT_INVALID_ARGUMENT,
+          "null caret output rejected");
+
     libliui_core_text_context *context = nullptr;
     check(libliui_core_text_context_create(&context) ==
               LIBLIUI_RESULT_OK &&
@@ -275,11 +362,38 @@ int text_layout_failures() {
                   &collector) == LIBLIUI_RESULT_OK &&
                   !collector.rects.empty(),
               "context selection");
+        libliui_core_text_caret_info context_caret{};
+        context_caret.struct_size = sizeof(context_caret);
+        check(libliui_core_text_context_text_runs_caret(
+                  context, simple, 2, 400.0f, 5,
+                  LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &context_caret) ==
+                  LIBLIUI_RESULT_OK &&
+                  context_caret.line == 0 &&
+                  context_caret.rect.height > 0.0f,
+              "context caret geometry");
         check(libliui_core_text_context_measure(
                   nullptr, simple, 2, 400.0f, &context_layout) ==
                   LIBLIUI_RESULT_INVALID_ARGUMENT,
               "context null rejected");
         libliui_core_text_context_destroy(context);
+    }
+
+    libliui_core_text *stored = nullptr;
+    check(libliui_core_text_create(simple, 2, 400.0f, &stored) ==
+              LIBLIUI_RESULT_OK &&
+              stored != nullptr,
+          "create stored text");
+    if (stored != nullptr) {
+        libliui_core_text_caret_info stored_caret{};
+        stored_caret.struct_size = sizeof(stored_caret);
+        check(libliui_core_text_caret(
+                  stored, &canvas, 5,
+                  LIBLIUI_CORE_TEXT_AFFINITY_NEXT, &stored_caret) ==
+                  LIBLIUI_RESULT_OK &&
+                  stored_caret.line == 0 &&
+                  stored_caret.rect.height > 0.0f,
+              "stored text caret geometry");
+        libliui_core_text_destroy(stored);
     }
 
     return failures;

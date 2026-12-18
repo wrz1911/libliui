@@ -150,7 +150,9 @@
   嵌套子层 Material filter；新增离屏像素回归
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有
   text-runs 操作）已实现；新增无 Canvas 的
-  `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文；
+  `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文和
+  `libliui_core_canvas_text_runs_caret` 等 caret 几何（bidi 亲和、软换行
+  边界与行号）；
   `libliui_core_text_grapheme_next/prev/floor/ceil` 提供公共 UAX #29
   字素边界；
   Vulkan 错误模型已改为异常路径：`gfx::check` 抛 `VulkanError`，设备丢失抛
@@ -277,7 +279,11 @@
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；
-  景的输入框与搜索框已迁移（搜索框为单行），布局/滚动/键位仍在应用层；
+  景的输入框与搜索框已迁移（搜索框为单行），滚动/键位仍在应用层；
+- 公开 UI 多行文本离屏布局：`libliui_ui_text_layout_*` 与 C++26
+  `ui::TextLayout`，借用主题、读取 `ui::TextEdit` 的文本/选区/IME preedit，
+  提供 measure、caret、selection rects、position_at；支持 bidi 亲和并与
+  核心文本布局共用字形/换行语义；不绘制、不保存滚动或焦点状态；
 - 公开 UI Button 子集：`libliui_ui_button_measure`/`draw` 与 C++26
   `measure_button`/`draw_button`，支持 primary/secondary/ghost、状态与图标；
 - 公开 UI Toggle 子集：`libliui_ui_toggle_measure`/`draw` 与 C++26

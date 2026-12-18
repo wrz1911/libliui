@@ -57,6 +57,11 @@ libliui_core_text_selection(const libliui_core_text *text,
                             libliui_core_canvas *canvas, uint32_t start_byte,
                             uint32_t end_byte, libliui_core_text_rect_fn on_rect,
                             void *userdata);
+LIBLIUI_API libliui_result
+libliui_core_text_caret(const libliui_core_text *text,
+                        libliui_core_canvas *canvas, uint32_t byte_offset,
+                        uint32_t affinity,
+                        libliui_core_text_caret_info *out_caret);
 
 /*
  * UAX #29 extended grapheme boundaries in UTF-8 byte offsets. Offsets are
