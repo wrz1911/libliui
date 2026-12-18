@@ -77,6 +77,10 @@ int main() {
                   store.entries()[1].channel ==
                       jing::Entry::Channel::system,
               "session channels restored");
+        check(store.entries().front().timestamp > 0 &&
+                  store.entries().front().timestamp <=
+                      store.entries().back().timestamp,
+              "entries keep second-precision timestamps");
         check(store.agent_history().size() == 1,
               "Agent history restored");
         check(store.sessions().size() == 2,
@@ -287,12 +291,27 @@ int main() {
                   "session HTML export contains conversation entries");
             const std::string source_id = store.current_id();
             const std::size_t source_entries = store.entries().size();
+            std::vector<std::int64_t> source_timestamps;
+            source_timestamps.reserve(source_entries);
+            for (const jing::Entry &entry : store.entries()) {
+                source_timestamps.push_back(entry.timestamp);
+            }
             check(store.fork_current(),
                   "fork the current session");
             check(store.current_id() != source_id,
                   "fork creates a new session id");
             check(store.entries().size() == source_entries,
                   "fork copies conversation entries");
+            bool timestamps_preserved = true;
+            for (std::size_t index = 0;
+                 index < store.entries().size(); ++index) {
+                timestamps_preserved =
+                    timestamps_preserved &&
+                    store.entries()[index].timestamp ==
+                        source_timestamps[index];
+            }
+            check(timestamps_preserved,
+                  "fork preserves source event timestamps");
             check(store.current_title().find("分支") !=
                       std::string::npos,
                   "fork title carries the branch marker");

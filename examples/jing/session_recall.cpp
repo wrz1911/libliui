@@ -154,6 +154,7 @@ std::string session_read_json(const SessionStore &store,
          store.read_entries(session_id, after_seq, limit)) {
         nlohmann::json item = nlohmann::json::object();
         item["seq"] = entry.id;
+        item["timestamp"] = entry.timestamp;
         item["channel"] = channel_name(entry.channel);
         item["kind"] = kind_name(entry.kind);
         item["title"] = entry.title;

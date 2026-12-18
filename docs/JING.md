@@ -340,9 +340,18 @@ stdin/stdout JSONL：
   标题区也用同一条水平细线与内容分开；
 - 左右栏宽度随窗口宽度按比例伸缩并带上下限；中间会话列最大 880px，
   输入卡最大 912px，二者共享同一条居中轴，窗口全屏时保持 DSH 式阅读宽度；
+- 中间栏顶部增加“轨迹/聊天”Tab 栏，默认选中“轨迹”；“聊天”保留原会话流，
+  “轨迹”是当前会话的 SQLite 事件投影：按事件顺序展示聊天与控制流全部条目，
+  标题包含通道前缀、`MM-DD HH:MM:SS` 时间和附件标记；Tab 右侧 caption 显示
+  `SQLite`、session id、分支/归档状态与总条目数；
+- 轨迹不复制 DSH 的 turn/step 分组、时间概览、token/TTFT 检查器、虚拟化分页
+  或 Host tool-results 服务；不新增表或事件服务，复用现有 `events`/`artifacts`、
+  session 分支/归档与导出数据；
 - 输入卡为两行布局：上方是加高的多行输入框（约 3–4 行可见，长文本自动
   换行并随光标纵向滚动），下方右侧是权限、模型/思考强度选择和发送按钮；
   卡片下方保留 Enter/Shift+Enter/工具确认提示；
+- 聊天、控制流和轨迹的事件标题均显示本地时区 `MM-DD HH:MM:SS` 精确时间；
+  分支复制事件时保留原事件时间；
 - 卡片下方右侧显示当前上下文占用：`上下文 42% · 12.3K / 1.0M`，数据来自
   Chat Completions 的 prompt token 用量与 `context_window_tokens`（默认
   1,048,576）；新会话或切换会话时清空显示，下一次模型响应后更新；
@@ -392,6 +401,27 @@ stdin/stdout JSONL：
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板。
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
   只测量新增条目，不再每帧为整段会话重建文档。
+
+### 轨迹研究与取舍
+
+调研对象：DSH `0.3.0-rc.2` 的
+`@deepseek-ai/dsh-client-ui-trajectory`（已安装于
+`/usr/lib/deepseek-harness/node_modules/@deepseek-ai/dsh-client-ui-trajectory`，
+参考其 `README.zh.md`、`src/client/trajectory-record.ts` 与
+`src/client/trajectory-contract.ts`；上游仓库
+[deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)）。DSH 的
+Trajectory 是 Session 对话视图环中的独立 target 投影：从共享 Session event
+window 组装 snapshot，按 turn/step 记录 system/user/context/compacted/message/
+tool/subtool，并附带时间概览、TTFT/耗时、token/输入输出检查器、附件图库、
+虚拟化分页；Host 侧 tool-results 服务只在活跃 Session 内存中保留结果，不是
+持久日志。
+
+景只保留最有用的一层：当前 Session 的扁平事件记录。数据直接来自现有 SQLite
+`events`（秒级 `ts`）和 `artifacts`，不建投影引擎、新表或新服务；行标题显示
+时间、通道与附件标记，Tab caption 显示 session id、分支/归档状态和事件总数。
+“按 Session 看事件”保留；“turn/step 分组、时间概览、token/TTFT 检查器、
+工具嵌套分组、虚拟化分页”不复制。因此轨迹天然跟随现有会话的分支、归档、
+导出和数据库备份，不需要第二套轨迹文件。
 
 ### Agent 的实时控制
 

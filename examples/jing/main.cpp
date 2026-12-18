@@ -136,6 +136,7 @@ struct TextPoint {
 
 struct TextSelection {
     bool active = false;
+    bool all_channels = false;
     Entry::Channel channel = Entry::Channel::conversation;
     TextPoint anchor;
     TextPoint cursor;
@@ -203,18 +204,26 @@ enum class ScrollDragTarget {
     none,
     conversation,
     system,
+    trajectory,
 };
 
 enum class ContentPanTarget {
     none,
     conversation,
     system,
+    trajectory,
+};
+
+enum class CenterTab {
+    trajectory,
+    chat,
 };
 
 enum class TextContextMenuTarget {
     none,
     conversation,
     system,
+    trajectory,
     input,
 };
 
@@ -260,9 +269,21 @@ Rect conversation_rect() {
     const Rect composer = input_panel_rect();
     const float width = std::max(
         280.0f, std::min(center.width - 32.0f, 880.0f));
-    const float top = center.y + 84.0f;
+    const float top = center.y + 118.0f;
     return Rect{center.x + (center.width - width) * 0.5f, top, width,
                 std::max(120.0f, composer.y - 14.0f - top)};
+}
+
+Rect center_tab_bar_rect() {
+    const Rect center = center_rect();
+    return Rect{center.x + 20.0f, center.y + 78.0f,
+                center.width - 40.0f, 30.0f};
+}
+
+Rect center_tab_rect(std::size_t index) {
+    const Rect bar = center_tab_bar_rect();
+    return Rect{bar.x + 4.0f + static_cast<float>(index) * 76.0f,
+                bar.y + 2.0f, 72.0f, 26.0f};
 }
 
 Rect input_field_rect() {
@@ -922,6 +943,7 @@ struct DocumentBuilder {
 
     std::vector<libliui::ui::DocumentRun> runs;
     std::vector<Paragraph> paragraphs;
+    std::deque<std::string> owned_text;
 
     void add(std::string_view text, TextRole role, ThemeColor color,
              float before = 0.0f, float after = 0.0f) {
@@ -947,6 +969,12 @@ struct DocumentBuilder {
         }
     }
 
+    void add_owned(std::string text, TextRole role, ThemeColor color,
+                   float before = 0.0f, float after = 0.0f) {
+        owned_text.push_back(std::move(text));
+        add(owned_text.back(), role, color, before, after);
+    }
+
     libliui::ui::DocumentDesc make(
         std::vector<libliui::ui::DocumentBlock> &blocks) const {
         blocks.clear();
@@ -963,12 +991,32 @@ struct DocumentBuilder {
     }
 };
 
+std::string entry_time_label(std::int64_t milliseconds) {
+    if (milliseconds <= 0) {
+        return {};
+    }
+    const std::time_t time =
+        static_cast<std::time_t>(milliseconds / 1000);
+    std::tm local{};
+    if (::localtime_r(&time, &local) == nullptr) {
+        return {};
+    }
+    char buffer[32];
+    if (std::strftime(buffer, sizeof(buffer), "%m-%d %H:%M:%S",
+                      &local) == 0) {
+        return {};
+    }
+    return buffer;
+}
+
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
-                      Entry::Channel channel);
+                      Entry::Channel channel, bool show_channel = false);
 
 struct EntryViewCache {
     std::string session_id;
     float width = 0.0f;
+    bool include_all_channels = false;
+    bool show_channel = false;
     std::size_t processed = 0;
     std::vector<std::size_t> indices;
     std::vector<float> heights;
@@ -988,21 +1036,30 @@ struct EntryViewCache {
     void update(const libliui::ui::Canvas &canvas,
                 const std::vector<Entry> &entries,
                 Entry::Channel channel, float new_width,
-                std::string_view new_session_id) {
+                std::string_view new_session_id,
+                bool all_channels = false,
+                bool show_channel_prefix = false) {
         if (session_id != new_session_id || width != new_width ||
+            include_all_channels != all_channels ||
+            show_channel != show_channel_prefix ||
             entries.size() < processed) {
             session_id = std::string(new_session_id);
             width = new_width;
+            include_all_channels = all_channels;
+            show_channel = show_channel_prefix;
             clear();
         }
         for (std::size_t index = processed; index < entries.size();
              ++index) {
             const Entry &entry = entries[index];
-            if (entry.channel != channel) {
+            if (!include_all_channels && entry.channel != channel) {
                 continue;
             }
             DocumentBuilder builder;
-            add_entry_blocks(builder, entry, channel);
+            add_entry_blocks(
+                builder, entry,
+                include_all_channels ? entry.channel : channel,
+                show_channel);
             std::vector<libliui::ui::DocumentBlock> blocks;
             const auto document = builder.make(blocks);
             const auto layout =
@@ -1019,7 +1076,7 @@ struct EntryViewCache {
 };
 
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
-                      Entry::Channel channel) {
+                      Entry::Channel channel, bool show_channel) {
     const ThemeColor title_color =
         entry.kind == Entry::Kind::error
             ? ThemeColor::danger
@@ -1029,7 +1086,20 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
                   ? ThemeColor::text_dim
                   : ThemeColor::accent;
     const ThemeColor text_color = ThemeColor::text;
-    builder.add(entry.title, TextRole::label, title_color, 12.0f, 2.0f);
+    std::string title;
+    if (show_channel) {
+        title += channel == Entry::Channel::system ? "[控制流] "
+                                                   : "[聊天] ";
+    }
+    if (entry.timestamp > 0) {
+        title += entry_time_label(entry.timestamp) + " · ";
+    }
+    title += entry.title;
+    if (!entry.artifact_id.empty()) {
+        title += " · 附件";
+    }
+    builder.add_owned(std::move(title), TextRole::label, title_color,
+                      12.0f, 2.0f);
     builder.add(entry.text, TextRole::body, text_color, 0.0f, 8.0f);
 }
 
@@ -1047,9 +1117,14 @@ std::optional<libliui::ui::DocumentSelection>
 document_selection_for_entry(const TextSelection &selection,
                              std::size_t entry_index,
                              Entry::Channel channel,
-                             const Entry &entry) {
-    if (!selection.active || selection.channel != channel ||
-        entry.channel != channel) {
+                             const Entry &entry,
+                             bool all_channels = false,
+                             bool show_channel = false) {
+    if (!selection.active) {
+        return std::nullopt;
+    }
+    if (!all_channels &&
+        (selection.channel != channel || entry.channel != channel)) {
         return std::nullopt;
     }
     TextPoint start = selection.anchor;
@@ -1065,7 +1140,8 @@ document_selection_for_entry(const TextSelection &selection,
         return std::nullopt;
     }
     DocumentBuilder builder;
-    add_entry_blocks(builder, entry, channel);
+    add_entry_blocks(builder, entry, all_channels ? entry.channel : channel,
+                     show_channel);
     if (builder.paragraphs.empty()) {
         return std::nullopt;
     }
@@ -1159,11 +1235,13 @@ std::string selected_text_for(const TextSelection &selection,
     std::string text;
     for (std::size_t index = start.entry; index <= end.entry;
          ++index) {
-        if (entries[index].channel != selection.channel) {
+        if (!selection.all_channels &&
+            entries[index].channel != selection.channel) {
             continue;
         }
         const auto range = document_selection_for_entry(
-            selection, index, selection.channel, entries[index]);
+            selection, index, selection.channel, entries[index],
+            selection.all_channels, selection.all_channels);
         if (!range) {
             continue;
         }
@@ -1288,11 +1366,13 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                        bool &scroll_to_bottom,
                        std::string_view session_id,
                        const TextSelection *selection = nullptr,
-                       float *scroll_target = nullptr) {
+                       float *scroll_target = nullptr,
+                       bool include_all_channels = false,
+                       bool show_channel_prefix = false) {
     const float content_width =
         std::max(1.0f, viewport.width - scrollbar_thickness);
-    cache.update(canvas, entries, channel,
-                 content_width, session_id);
+    cache.update(canvas, entries, channel, content_width, session_id,
+                 include_all_channels, show_channel_prefix);
     DocumentBuilder builder;
     builder.add(empty_text, TextRole::body, ThemeColor::text_dim);
     std::vector<libliui::ui::DocumentBlock> empty_blocks;
@@ -1348,7 +1428,10 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                cache.offsets[index] < scroll + viewport.height) {
             const Entry &entry = entries[cache.indices[index]];
             DocumentBuilder entry_builder;
-            add_entry_blocks(entry_builder, entry, channel);
+            add_entry_blocks(
+                entry_builder, entry,
+                include_all_channels ? entry.channel : channel,
+                show_channel_prefix);
             std::vector<libliui::ui::DocumentBlock> entry_blocks;
             const libliui::ui::DocumentDesc entry_document =
                 entry_builder.make(entry_blocks);
@@ -1359,7 +1442,8 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                 selection != nullptr
                     ? document_selection_for_entry(
                           *selection, cache.indices[index], channel,
-                          entry)
+                          entry, include_all_channels,
+                          show_channel_prefix)
                     : std::nullopt;
             if (entry_selection) {
                 (void)libliui::ui::draw_document_selection(
@@ -1946,6 +2030,12 @@ public:
                       system_rect().height);
     }
 
+    float trajectory_max_scroll() const {
+        return std::max(
+            0.0f, trajectory_view_cache_.last_content_height -
+                      conversation_viewport_rect().height);
+    }
+
     float sidebar_max_scroll() const {
         if (!session_store) {
             return 0.0f;
@@ -1964,6 +2054,7 @@ public:
         conversation_scroll_target_ = conversation_scroll_;
         system_scroll_target_ = system_scroll_;
         sidebar_scroll_target_ = sidebar_scroll_;
+        trajectory_scroll_target_ = trajectory_scroll_;
         scroll_animation_active_.store(false);
     }
 
@@ -2016,6 +2107,9 @@ public:
         sidebar_scroll_target_ =
             std::clamp(sidebar_scroll_target_, 0.0f,
                        sidebar_max_scroll());
+        trajectory_scroll_target_ =
+            std::clamp(trajectory_scroll_target_, 0.0f,
+                       trajectory_max_scroll());
         conversation_scroll_ =
             std::clamp(conversation_scroll_, 0.0f,
                        conversation_max_scroll());
@@ -2023,6 +2117,9 @@ public:
             std::clamp(system_scroll_, 0.0f, system_max_scroll());
         sidebar_scroll_ =
             std::clamp(sidebar_scroll_, 0.0f, sidebar_max_scroll());
+        trajectory_scroll_ =
+            std::clamp(trajectory_scroll_, 0.0f,
+                       trajectory_max_scroll());
         const auto now = std::chrono::steady_clock::now();
         const float dt = std::clamp(
             std::chrono::duration<float>(now - scroll_animation_last_)
@@ -2042,23 +2139,34 @@ public:
                  0.35f);
         approach(system_scroll_, system_scroll_target_, 0.35f);
         approach(sidebar_scroll_, sidebar_scroll_target_, 0.35f);
+        approach(trajectory_scroll_, trajectory_scroll_target_,
+                 0.35f);
         const bool settled =
             std::abs(conversation_scroll_ -
                      conversation_scroll_target_) <= 0.35f &&
             std::abs(system_scroll_ - system_scroll_target_) <= 0.35f &&
-            std::abs(sidebar_scroll_ - sidebar_scroll_target_) <= 0.35f;
+            std::abs(sidebar_scroll_ - sidebar_scroll_target_) <= 0.35f &&
+            std::abs(trajectory_scroll_ -
+                     trajectory_scroll_target_) <= 0.35f;
         if (settled) {
             conversation_scroll_ = conversation_scroll_target_;
             system_scroll_ = system_scroll_target_;
             sidebar_scroll_ = sidebar_scroll_target_;
+            trajectory_scroll_ = trajectory_scroll_target_;
             scroll_animation_active_.store(false);
         }
     }
 
     bool begin_content_pan(float x, float y) {
         if (contains(conversation_viewport_rect(), x, y) &&
-            conversation_max_scroll() > 0.0f) {
-            content_pan_target_ = ContentPanTarget::conversation;
+            ((center_tab_ == CenterTab::trajectory &&
+              trajectory_max_scroll() > 0.0f) ||
+             (center_tab_ == CenterTab::chat &&
+              conversation_max_scroll() > 0.0f))) {
+            content_pan_target_ =
+                center_tab_ == CenterTab::trajectory
+                    ? ContentPanTarget::trajectory
+                    : ContentPanTarget::conversation;
             content_pan_last_y_ = y;
             if (window != nullptr) {
                 (void)window->set_cursor(
@@ -2085,7 +2193,14 @@ public:
         }
         const float delta = content_pan_last_y_ - y;
         content_pan_last_y_ = y;
-        if (content_pan_target_ == ContentPanTarget::conversation) {
+        if (content_pan_target_ == ContentPanTarget::trajectory) {
+            trajectory_scroll_ = std::clamp(
+                trajectory_scroll_ + delta, 0.0f,
+                trajectory_max_scroll());
+            trajectory_scroll_target_ = trajectory_scroll_;
+            trajectory_scroll_to_bottom_ = false;
+        } else if (content_pan_target_ ==
+                   ContentPanTarget::conversation) {
             conversation_scroll_ = std::clamp(
                 conversation_scroll_ + delta, 0.0f,
                 conversation_max_scroll());
@@ -2145,17 +2260,29 @@ public:
                 conversation_scroll_target_ = conversation_scroll_;
             } else if (target == ScrollDragTarget::system) {
                 system_scroll_target_ = system_scroll_;
+            } else if (target == ScrollDragTarget::trajectory) {
+                trajectory_scroll_target_ = trajectory_scroll_;
             }
             scroll_to_bottom = false;
             request_frame();
             return true;
         };
-        if (attempt(conversation_viewport_rect(),
-                    conversation_view_cache_.last_content_height,
-                    conversation_scroll_,
-                    conversation_scroll_to_bottom_,
-                    ScrollDragTarget::conversation)) {
-            return true;
+        if (center_tab_ == CenterTab::trajectory) {
+            if (attempt(conversation_viewport_rect(),
+                        trajectory_view_cache_.last_content_height,
+                        trajectory_scroll_,
+                        trajectory_scroll_to_bottom_,
+                        ScrollDragTarget::trajectory)) {
+                return true;
+            }
+        } else {
+            if (attempt(conversation_viewport_rect(),
+                        conversation_view_cache_.last_content_height,
+                        conversation_scroll_,
+                        conversation_scroll_to_bottom_,
+                        ScrollDragTarget::conversation)) {
+                return true;
+            }
         }
         return attempt(system_rect(),
                        system_view_cache_.last_content_height,
@@ -2174,6 +2301,13 @@ public:
                 conversation_view_cache_.last_content_height;
             scroll = &conversation_scroll_;
             scroll_to_bottom = &conversation_scroll_to_bottom_;
+        } else if (scroll_drag_target_ ==
+                   ScrollDragTarget::trajectory) {
+            viewport = conversation_viewport_rect();
+            content_height =
+                trajectory_view_cache_.last_content_height;
+            scroll = &trajectory_scroll_;
+            scroll_to_bottom = &trajectory_scroll_to_bottom_;
         } else if (scroll_drag_target_ == ScrollDragTarget::system) {
             viewport = system_rect();
             content_height = system_view_cache_.last_content_height;
@@ -2200,6 +2334,9 @@ public:
         } else if (scroll_drag_target_ ==
                    ScrollDragTarget::system) {
             system_scroll_target_ = system_scroll_;
+        } else if (scroll_drag_target_ ==
+                   ScrollDragTarget::trajectory) {
+            trajectory_scroll_target_ = trajectory_scroll_;
         }
         *scroll_to_bottom = false;
         request_frame();
@@ -2234,6 +2371,8 @@ public:
             input_clear_state();
             conversation_scroll_ = 0.0f;
             system_scroll_ = 0.0f;
+            trajectory_scroll_ = 0.0f;
+            trajectory_scroll_to_bottom_ = false;
             settle_scroll_animation();
             context_usage_valid_ = false;
             context_tokens_ = 0;
@@ -2265,6 +2404,8 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        trajectory_scroll_ = 0.0f;
+        trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
         context_usage_valid_ = false;
         context_tokens_ = 0;
@@ -2305,6 +2446,8 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        trajectory_scroll_ = 0.0f;
+        trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
         context_usage_valid_ = false;
         context_tokens_ = 0;
@@ -2425,6 +2568,8 @@ public:
             conversation_scroll_ = 0.0f;
             system_scroll_ = 0.0f;
             sidebar_scroll_ = 0.0f;
+            trajectory_scroll_ = 0.0f;
+            trajectory_scroll_to_bottom_ = false;
             settle_scroll_animation();
             context_usage_valid_ = false;
             context_tokens_ = 0;
@@ -2466,6 +2611,8 @@ public:
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
         sidebar_scroll_ = 0.0f;
+        trajectory_scroll_ = 0.0f;
+        trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
         context_usage_valid_ = false;
         context_tokens_ = 0;
@@ -2485,9 +2632,12 @@ public:
         }
         conversation_view_cache_.clear();
         system_view_cache_.clear();
+        trajectory_view_cache_.clear();
         clear_published_messages();
         conversation_scroll_ = 0.0f;
         system_scroll_ = 0.0f;
+        trajectory_scroll_ = 0.0f;
+        trajectory_scroll_to_bottom_ = false;
         settle_scroll_animation();
         conversation_scroll_to_bottom_ = false;
         system_scroll_to_bottom_ = false;
@@ -3325,10 +3475,25 @@ public:
                                TextRole::body, ThemeColor::text);
     }
 
-    std::string selected_text_for_channel(
-        Entry::Channel channel) const {
-        if (!session_store || !text_selection_.active ||
-            text_selection_.channel != channel) {
+    std::string selected_text_for_target(
+        TextContextMenuTarget target) const {
+        if (!session_store || !text_selection_.active) {
+            return {};
+        }
+        bool matches = false;
+        if (target == TextContextMenuTarget::trajectory) {
+            matches = text_selection_.all_channels;
+        } else if (target ==
+                   TextContextMenuTarget::conversation) {
+            matches = !text_selection_.all_channels &&
+                      text_selection_.channel ==
+                          Entry::Channel::conversation;
+        } else if (target == TextContextMenuTarget::system) {
+            matches = !text_selection_.all_channels &&
+                      text_selection_.channel ==
+                          Entry::Channel::system;
+        }
+        if (!matches) {
             return {};
         }
         return selected_text_for(text_selection_,
@@ -3336,25 +3501,28 @@ public:
     }
 
     bool text_position_at(Entry::Channel channel, float x, float y,
-                          TextPoint &point) {
+                          TextPoint &point, bool trajectory = false) {
         if (!session_store) {
             return false;
         }
         const Rect viewport =
-            channel == Entry::Channel::conversation
+            trajectory ||
+                    channel == Entry::Channel::conversation
                 ? conversation_viewport_rect()
                 : system_rect();
         if (!contains(viewport, x, y)) {
             return false;
         }
         const EntryViewCache &cache =
-            channel == Entry::Channel::conversation
-                ? conversation_view_cache_
-                : system_view_cache_;
+            trajectory ? trajectory_view_cache_
+                       : (channel == Entry::Channel::conversation
+                              ? conversation_view_cache_
+                              : system_view_cache_);
         const float scroll =
-            channel == Entry::Channel::conversation
-                ? conversation_scroll_
-                : system_scroll_;
+            trajectory ? trajectory_scroll_
+                       : (channel == Entry::Channel::conversation
+                              ? conversation_scroll_
+                              : system_scroll_);
         const float local_y = y - viewport.y + scroll;
         const auto &entries = session_store->entries();
         for (std::size_t index = 0;
@@ -3372,8 +3540,10 @@ public:
                 hit_tester_ = std::make_unique<DocumentHitTester>();
             }
             DocumentBuilder builder;
-            add_entry_blocks(builder, entries[entry_index],
-                             channel);
+            add_entry_blocks(
+                builder, entries[entry_index],
+                trajectory ? entries[entry_index].channel : channel,
+                trajectory);
             std::vector<libliui::ui::DocumentBlock> blocks;
             const libliui::ui::DocumentDesc document =
                 builder.make(blocks);
@@ -3402,11 +3572,16 @@ public:
         const Entry::Channel channel =
             in_conversation ? Entry::Channel::conversation
                             : Entry::Channel::system;
+        const bool all_channels =
+            in_conversation &&
+            center_tab_ == CenterTab::trajectory;
         TextPoint point;
         text_selection_ = TextSelection{};
         text_selection_dragging_ = false;
-        if (text_position_at(channel, event.x, event.y, point)) {
+        if (text_position_at(channel, event.x, event.y, point,
+                             all_channels)) {
             text_selection_.active = true;
+            text_selection_.all_channels = all_channels;
             text_selection_.channel = channel;
             text_selection_.anchor = point;
             text_selection_.cursor = point;
@@ -3426,7 +3601,8 @@ public:
         if (event.type == PointerEventType::move) {
             TextPoint point;
             if (text_position_at(text_selection_.channel, event.x,
-                                 event.y, point)) {
+                                 event.y, point,
+                                 text_selection_.all_channels)) {
                 text_selection_.cursor = point;
             }
             request_frame();
@@ -3472,21 +3648,11 @@ public:
     }
 
     bool text_context_menu_enabled(int index) const {
-        if (text_context_menu_target_ ==
-            TextContextMenuTarget::conversation) {
-            return !selected_text_for_channel(
-                        Entry::Channel::conversation)
-                        .empty();
-        }
-        if (text_context_menu_target_ ==
-            TextContextMenuTarget::system) {
-            return !selected_text_for_channel(
-                        Entry::Channel::system)
-                        .empty();
-        }
         if (text_context_menu_target_ !=
             TextContextMenuTarget::input) {
-            return false;
+            return !selected_text_for_target(
+                        text_context_menu_target_)
+                        .empty();
         }
         switch (index) {
             case 0:
@@ -3587,13 +3753,9 @@ public:
                     break;
             }
         } else if (index == 0 && window != nullptr) {
-            const Entry::Channel channel =
-                text_context_menu_target_ ==
-                        TextContextMenuTarget::system
-                    ? Entry::Channel::system
-                    : Entry::Channel::conversation;
             const std::string text =
-                selected_text_for_channel(channel);
+                selected_text_for_target(
+                    text_context_menu_target_);
             if (!text.empty()) {
                 (void)window->copy_text(text);
                 status = "已复制选区";
@@ -3822,7 +3984,9 @@ public:
                                 event.x, event.y)) {
                 session_context_menu_open_ = false;
                 text_context_menu_target_ =
-                    TextContextMenuTarget::conversation;
+                    center_tab_ == CenterTab::trajectory
+                        ? TextContextMenuTarget::trajectory
+                        : TextContextMenuTarget::conversation;
                 text_context_menu_x_ = event.x;
                 text_context_menu_y_ = event.y;
                 if (input_focused_) {
@@ -3903,13 +4067,26 @@ public:
                 }
             } else if (contains(conversation_viewport_rect(), event.x,
                                 event.y)) {
-                const float previous = conversation_scroll_target_;
-                conversation_scroll_target_ = std::clamp(
-                    conversation_scroll_target_ + event.scroll_y, 0.0f,
-                    conversation_max_scroll());
-                conversation_scroll_to_bottom_ = false;
-                if (conversation_scroll_target_ != previous) {
-                    start_scroll_animation();
+                if (center_tab_ == CenterTab::trajectory) {
+                    const float previous =
+                        trajectory_scroll_target_;
+                    trajectory_scroll_target_ = std::clamp(
+                        trajectory_scroll_target_ + event.scroll_y,
+                        0.0f, trajectory_max_scroll());
+                    trajectory_scroll_to_bottom_ = false;
+                    if (trajectory_scroll_target_ != previous) {
+                        start_scroll_animation();
+                    }
+                } else {
+                    const float previous =
+                        conversation_scroll_target_;
+                    conversation_scroll_target_ = std::clamp(
+                        conversation_scroll_target_ + event.scroll_y,
+                        0.0f, conversation_max_scroll());
+                    conversation_scroll_to_bottom_ = false;
+                    if (conversation_scroll_target_ != previous) {
+                        start_scroll_animation();
+                    }
                 }
             } else if (contains(right_rect(), event.x, event.y)) {
                 const float previous = system_scroll_target_;
@@ -3937,6 +4114,21 @@ public:
             return;
         }
         if (begin_scroll_drag(event.x, event.y)) {
+            return;
+        }
+        for (std::size_t index = 0; index < 2; ++index) {
+            if (!contains(center_tab_rect(index), event.x,
+                          event.y)) {
+                continue;
+            }
+            const CenterTab target =
+                index == 0 ? CenterTab::trajectory
+                           : CenterTab::chat;
+            if (center_tab_ != target) {
+                center_tab_ = target;
+                clear_text_selection();
+                request_frame();
+            }
             return;
         }
         if (handle_text_selection_press(event)) {
@@ -4507,14 +4699,82 @@ public:
             session_store ? session_store->entries() : empty_entries;
         const std::string current_session =
             session_store ? session_store->current_id() : std::string{};
-        draw_entries_view(canvas, entries, conversation_view_cache_,
-                          Entry::Channel::conversation,
-                          conversation_viewport_rect(),
-                          "说出你的愿望，景会在这里推理并回答。",
-                          conversation_scroll_,
-                          conversation_scroll_to_bottom_,
-                          current_session, &text_selection_,
-                          &conversation_scroll_target_);
+        {
+            const Rect tab_bar = center_tab_bar_rect();
+            for (std::size_t index = 0; index < 2; ++index) {
+                const Rect tab = center_tab_rect(index);
+                const bool active =
+                    (index == 0 && center_tab_ ==
+                                       CenterTab::trajectory) ||
+                    (index == 1 && center_tab_ == CenterTab::chat);
+                const std::string_view label =
+                    index == 0 ? "轨迹" : "聊天";
+                (void)canvas.draw_text(
+                    tab.x + 10.0f, tab.y + 19.0f, label,
+                    TextRole::label,
+                    active ? ThemeColor::accent
+                           : ThemeColor::text_dim);
+                if (active) {
+                    (void)canvas.fill(
+                        Rect{tab.x + 8.0f, tab.y + tab.height - 2.0f,
+                             tab.width - 16.0f, 2.0f},
+                        1.0f, ThemeColor::accent);
+                }
+            }
+            if (center_tab_ == CenterTab::trajectory) {
+                std::string caption =
+                    "SQLite · 会话 " + current_session;
+                std::size_t total_entries = entries.size();
+                if (session_store) {
+                    for (const jing::SessionSummary &summary :
+                         session_store->sessions()) {
+                        if (summary.id != current_session) {
+                            continue;
+                        }
+                        if (!summary.parent_id.empty()) {
+                            caption += " · 分支";
+                        }
+                        if (summary.archived) {
+                            caption += " · 已归档";
+                        }
+                        total_entries = summary.entry_count;
+                        break;
+                    }
+                }
+                caption += " · " +
+                           std::to_string(total_entries) + " 条";
+                caption = truncate_text(caption, 80);
+                libliui::ui::LabelDesc detail;
+                detail.text = caption;
+                detail.role = TextRole::caption;
+                detail.color = ThemeColor::text_dim;
+                detail.align = libliui::ui::LabelAlign::right;
+                (void)libliui::ui::draw_label(
+                    canvas,
+                    {tab_bar.x + 160.0f, tab_bar.y + 4.0f,
+                     std::max(0.0f, tab_bar.width - 164.0f), 22.0f},
+                    detail);
+            }
+        }
+        if (center_tab_ == CenterTab::trajectory) {
+            draw_entries_view(canvas, entries, trajectory_view_cache_,
+                              Entry::Channel::conversation,
+                              conversation_viewport_rect(),
+                              "还没有轨迹事件。",
+                              trajectory_scroll_,
+                              trajectory_scroll_to_bottom_,
+                              current_session, &text_selection_,
+                              &trajectory_scroll_target_, true, true);
+        } else {
+            draw_entries_view(canvas, entries, conversation_view_cache_,
+                              Entry::Channel::conversation,
+                              conversation_viewport_rect(),
+                              "说出你的愿望，景会在这里推理并回答。",
+                              conversation_scroll_,
+                              conversation_scroll_to_bottom_,
+                              current_session, &text_selection_,
+                              &conversation_scroll_target_);
+        }
         draw_live_process_panel(canvas);
 
         const Rect panel = input_panel_rect();
@@ -4705,6 +4965,7 @@ private:
             (void)session_store->append(channel, kind, std::move(title),
                                         std::move(text));
         }
+        trajectory_scroll_to_bottom_ = true;
         world_dirty_ = true;
     }
 
@@ -5607,6 +5868,10 @@ private:
     float conversation_scroll_target_ = 0.0f;
     float system_scroll_target_ = 0.0f;
     float sidebar_scroll_target_ = 0.0f;
+    float trajectory_scroll_ = 0.0f;
+    float trajectory_scroll_target_ = 0.0f;
+    bool trajectory_scroll_to_bottom_ = false;
+    CenterTab center_tab_ = CenterTab::trajectory;
     ContentPanTarget content_pan_target_ = ContentPanTarget::none;
     float content_pan_last_y_ = 0.0f;
     std::atomic<bool> scroll_animation_active_{false};
@@ -5614,6 +5879,7 @@ private:
     std::jthread scroll_pump_;
     EntryViewCache conversation_view_cache_;
     EntryViewCache system_view_cache_;
+    EntryViewCache trajectory_view_cache_;
     bool conversation_scroll_to_bottom_ = false;
     bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;

@@ -33,6 +33,7 @@ struct Entry {
     Kind kind = Kind::assistant;
     Channel channel = Channel::conversation;
     std::uint64_t id = 0;
+    std::int64_t timestamp = 0;
     std::string title;
     std::string text;
     std::string artifact_id;
@@ -125,7 +126,8 @@ public:
     bool set_archived(std::string_view id, bool archived);
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
-                std::string title, std::string text);
+                std::string title, std::string text,
+                std::int64_t timestamp = 0);
     bool set_agent_history(nlohmann::json history);
     bool save_agent_history();
     bool checkpoint();

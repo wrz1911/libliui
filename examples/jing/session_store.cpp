@@ -659,7 +659,7 @@ bool SessionStore::fork_current() {
                 }
             }
             if (!append(entry.channel, entry.kind, entry.title,
-                        std::move(text))) {
+                        std::move(text), entry.timestamp)) {
                 return false;
             }
             after_seq = std::max(after_seq, entry.id);
@@ -780,6 +780,7 @@ bool SessionStore::load_current(std::string_view id,
         Entry entry;
         entry.id = static_cast<std::uint64_t>(
             sqlite3_column_int64(events.get(), 0));
+        entry.timestamp = sqlite3_column_int64(events.get(), 1);
         entry.channel =
             parse_channel(column_text(events.get(), 2));
         entry.kind = parse_kind(column_text(events.get(), 3));
@@ -1048,7 +1049,8 @@ SessionStore::read_artifact(std::string_view id,
 }
 
 bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
-                          std::string title, std::string text) {
+                          std::string title, std::string text,
+                          std::int64_t timestamp) {
     if (current_id_.empty()) {
         return false;
     }
@@ -1056,6 +1058,7 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
     entry.id = next_entry_id_;
     entry.channel = channel;
     entry.kind = kind;
+    entry.timestamp = timestamp > 0 ? timestamp : now_ms();
     entry.title = std::move(title);
     entry.text = std::move(text);
     const bool had_title = current_title_ == "新对话";
@@ -1085,7 +1088,7 @@ bool SessionStore::append(Entry::Channel channel, Entry::Kind kind,
         }
         insert.bind_text(1, current_id_);
         insert.bind_int64(2, static_cast<std::int64_t>(entry.id));
-        insert.bind_int64(3, updated);
+        insert.bind_int64(3, entry.timestamp);
         insert.bind_text(4, channel_name(entry.channel));
         insert.bind_text(5, kind_name(entry.kind));
         insert.bind_text(6, entry.title);
@@ -1345,6 +1348,7 @@ std::vector<Entry> SessionStore::read_entries(
         Entry entry;
         entry.id = static_cast<std::uint64_t>(
             sqlite3_column_int64(statement.get(), 0));
+        entry.timestamp = sqlite3_column_int64(statement.get(), 1);
         entry.channel =
             parse_channel(column_text(statement.get(), 2));
         entry.kind = parse_kind(column_text(statement.get(), 3));
@@ -1432,6 +1436,7 @@ SessionStore::export_jsonl(std::string_view session_id) const {
         output += dump({
             {"type", "entry"},
             {"seq", entry.id},
+            {"timestamp", entry.timestamp},
             {"channel", channel_name(entry.channel)},
             {"kind", kind_name(entry.kind)},
             {"title", entry.title},
@@ -1556,6 +1561,7 @@ std::size_t SessionStore::load_previous_entries(std::size_t limit) {
         Entry entry;
         entry.id = static_cast<std::uint64_t>(
             sqlite3_column_int64(statement.get(), 0));
+        entry.timestamp = sqlite3_column_int64(statement.get(), 1);
         entry.channel =
             parse_channel(column_text(statement.get(), 2));
         entry.kind = parse_kind(column_text(statement.get(), 3));
@@ -1630,6 +1636,8 @@ bool SessionStore::migrate_legacy() {
                         parse_kind(view_string(value, "kind"));
                     item.id = value.value(
                         "id", std::uint64_t{entries.size() + 1});
+                    item.timestamp = value.value(
+                        "timestamp", updated);
                     item.title = view_string(value, "title");
                     item.text = view_string(value, "text");
                     entries.push_back(std::move(item));
@@ -1666,7 +1674,7 @@ bool SessionStore::migrate_legacy() {
                 }
                 insert.bind_text(1, id);
                 insert.bind_int64(2, static_cast<std::int64_t>(item.id));
-                insert.bind_int64(3, updated);
+                insert.bind_int64(3, item.timestamp);
                 insert.bind_text(4, channel_name(item.channel));
                 insert.bind_text(5, kind_name(item.kind));
                 insert.bind_text(6, item.title);

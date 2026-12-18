@@ -440,6 +440,10 @@
   审批；完全权限不弹审批；模式随会话持久化；
 - 景的三栏布局：无外圈卡片/栏间空隙，1px 细线隔开侧栏、会话和系统栏；
   栏宽随窗口与全屏缩放，会话列/输入卡分别限制为 880px/912px 并保持居中对齐；
+- 景的轨迹 Tab：中间栏增加“轨迹/聊天”Tab，默认“轨迹”；轨迹按当前 session 的
+  SQLite events 顺序展示全部通道，事件标题显示 `MM-DD HH:MM:SS`，caption 显示
+  SQLite、session id、分支/归档和总事件数；不引入 DSH 式 turn/时间概览/
+  检查器/虚拟化；
 - 输入框自由编辑：加高的多行输入框、自动换行和纵向滚动；Enter 发送、
   Shift+Enter 换行、方向键上下跨行、Home/End 行首行尾、Ctrl+Home/End 文档
   首尾、Shift 选择、Ctrl+方向键、Backspace/Delete、Ctrl+Backspace/Delete、
