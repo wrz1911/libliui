@@ -107,6 +107,12 @@
   `PASS_THROUGH_EXT` 可避免与协议重复创建 surface color 对象；本机 Mesa
   在 `PASS_THROUGH_EXT` 下广告 16F/10-bit 格式，KWin 虚拟会话已通过四种
   模式的图像描述与捕获往返验证。
+- 线性工作空间调研：[Skia color correctness](https://skia.googlesource.com/skia/+show/chrome/3469/site/user/sample/color.md?autodive=0%2F%2F)
+  指出预乘、滤波、混合等线性操作需要在线性空间进行；[Flutter Impeller 纹理转换](https://github.com/flutter/flutter/pull/2217)
+  按 render target 颜色空间转换输入纹理，而 render-target 纹理保持工作空间
+  identity。B2 阶段二需要决定是统一线性 BT.2020 工作空间，还是先在
+  HDR/宽色域窗口启用线性路径；`docs/MAINTENANCE.md` 记录的 203 cd/m²
+  参考白可作为线性 BT.2020 工作空间的 1.0。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
