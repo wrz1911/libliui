@@ -252,6 +252,10 @@
   `libliui_unix_client_directory_*` C ABI 与 `RemoteFile`/`RemoteDirectory`
   C++ 封装，单次读写 8 MiB，系统错误携带 errno（B-473）；景的 `fs_*`
   仍未接入该 provider；
+- SSH 密码/PAM 代码路径验收：新增私有 user+mount namespace 中的临时
+  `pam_permit` + `sshd` 密码登录/转发脚本，验证 OpenSSH 密码认证、PAM
+  会话与 streamlocal forwarding；不改宿主 PAM/账号，不验证真实系统密码
+  或宿主 PAM 策略（B-475）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

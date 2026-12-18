@@ -276,4 +276,18 @@ tests/integration/ssh_unixd.sh build
 该脚本生成临时 host/client key，在当前用户下启动临时 sshd（`UsePAM yes`），
 通过 SSH streamlocal forwarding 连接 `libliui-unixd`，再运行
 `libliui_unix_client_test`。它验证的是 SSH 密钥登录下的 SSH/PAM 账号会话
-路径；没有验证密码登录，也没有修改系统账号或 `/etc/ssh`。
+路径；没有修改系统账号或 `/etc/ssh`。
+
+SSH 密码/PAM 代码路径的自动验收（同样不修改宿主 sshd/PAM/账号）：
+
+```sh
+tests/integration/ssh_unixd_password.sh build
+```
+
+脚本在私有 user+mount namespace 中把当前用户映射为 namespace root，临时
+bind mount 一个使用 `pam_permit` 的 PAM 服务并启动 `sshd`（`UsePAM yes`、
+`PasswordAuthentication yes`、`PermitRootLogin yes`），再用 `sshpass` 通过
+密码认证建立 streamlocal forwarding，最后运行同一个
+`libliui_unix_client_test`。它验证 OpenSSH 密码认证 + PAM 会话 + 转发的
+代码路径和临时命名空间测试夹具，不验证真实系统账号密码、宿主 PAM 策略或
+密码变更流程；bind mount 只存在于子命名空间。

@@ -1970,3 +1970,25 @@ ctest --test-dir build -R '^jing\.(agency|agency_remote|atspi)$' \
   通过，其中 dev 与 jing 由 99 增为 100，其余预设计数不变；
   ASan/UBSan 为 `asan` 72/72、`media-asan` 128/128；
   `scripts/check_docs_links.py` 与 `git diff --check` 通过。
+
+## 68. SSH 密码/PAM 转发路径（B4，2026-12-19）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 --target libliui_unixd libliui_unix_client_test
+tests/integration/ssh_unixd_password.sh build
+```
+
+- 脚本要求 `sshd`、`ssh`、`ssh-keygen`、`ssh-keyscan`、`sshpass`、
+  `unshare`、`mount`、`newuidmap`/`newgidmap`、`pam_permit.so` 与可用的
+  `subuid`/`subgid` 范围；不满足时以错误退出（本脚本不注册进 CTest）；
+- 在私有 user+mount namespace 中映射当前用户为 namespace root，临时
+  bind mount `pam_permit` PAM 服务和空目录，启动 `sshd` 的
+  `UsePAM yes`/`PasswordAuthentication yes` 路径；`sshpass` 携带测试密码
+  建立 streamlocal forwarding，运行 `libliui_unix_client_test`；
+- 验证 OpenSSH 密码认证、PAM 会话与 SSH streamlocal forwarding 到
+  `libliui-unixd` 的代码路径；不验证真实系统账号密码、宿主 PAM 策略、
+  密码变更或公钥登录；宿主 `/etc/pam.d`、`/run`、`/usr/share/empty.sshd`
+  不被修改，bind mount 仅存在于子命名空间，退出后清理 sshd、unixd 与 tunnel；
+- 2026-12-19 实测脚本通过；`libliui_unix_client_test` 同时覆盖该转发链路上的
+  远端文件/目录句柄。

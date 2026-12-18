@@ -540,6 +540,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-472 | B2 应用级重新栅格化：图标注册表维护内部栅格版本，替换/注销后 `Atlas::icon` 丢弃图标缓存并在下次绘制重新栅格化；字形/图标缓存键包含物理尺寸，scale 变化自然重建；景在 `Theme` 对象变化时清理 `EntryViewCache`、`DocumentHitTester` 与输入布局缓存；文档化应用自有栅格缓存按 scale/主题/资源版本失效；不新增公共 ABI | 评估确认景没有应用级保留栅格纹理缓存，条目仍按帧绘制；核心栅格缓存在 scale/资源变化下需正确失效，主题颜色与覆盖度分离且内置主题度量为常量。引入保留渲染条目纹理需要新的公共离屏图像/纹理缓存 API 与产品决策，留待后续；B-466、B-471 |
 | B-473 | B4 远端 unixd 文件句柄 provider：`libliui-unixd` 追加 `file.open/read/write/truncate/stat/sync/close` 与 `directory.open/next/close`，句柄按连接隔离并在断连时释放，单次读写 8 MiB，系统错误响应携带 `errno`；`libliui_unix` 追加 `libliui_unix_client_file_*`/`_directory_*` C ABI 与 `RemoteFile`/`RemoteDirectory` C++ 封装；更新 ABI 符号/头快照、协议测试和文档 | 用户选择 B4 先做远端文件句柄 provider；沿用 UDS/SO_PEERCRED/SSH 边界，不新增密码或网络协议；本次只提供 provider，景的 `fs_*` 远端路由和远端工作区/审批语义留待后续；不改变既有 C 符号或结构布局；B-472、B-448 |
 | B-474 | B4 景 World/AT-SPI 扩展：景投影侧栏、设置、权限、模型、发送/停止按钮，会话列表与搜索结果，权限/模型菜单项和设置页签；动态节点按 UI 可见性增删；新增 `permission.set` 与 `model.set` 命令；新增 `jing.atspi` 真实 AT-SPI 验收（不可用环境 SKIP） | 用户选择 B4 先做远端文件句柄 provider 与景 World/AT-SPI 扩展；沿用现有 World 是唯一权威状态和 AT-SPI 同源投影，不新建第二套语义树；动态节点只反映当前 UI 可见控件，动作仍由 UI 线程处理；不新增公共 C ABI；B-473、B-448 |
+| B-475 | B4 SSH 密码/PAM 路径验收：新增 `tests/integration/ssh_unixd_password.sh`，在私有 user+mount namespace 中映射当前用户为 root、临时 bind mount 使用 `pam_permit` 的 PAM 服务，启动 `sshd` 的 `UsePAM yes`/`PasswordAuthentication yes` 路径，经 `sshpass` 建立 streamlocal forwarding 并运行远端客户端测试 | 用户此前允许 B4 后续功能；在不修改宿主 sshd/PAM/账号且不索取真实密码的前提下验证 OpenSSH 密码认证与 PAM 会话/转发代码路径；不验证真实系统账号密码、宿主 PAM 策略或密码变更；测试夹具只在子命名空间生效；B-474、B-448 |
 
 ## 3. 继承自 Lyren
 

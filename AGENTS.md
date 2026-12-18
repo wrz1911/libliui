@@ -178,7 +178,9 @@
   景首版窗口、Agent Loop 与 `--agency` World 控制面已在 `examples/jing`
   落地；`libliui-unixd` 首版 UDS 服务和协议测试已落地，远程经 SSH/PAM
   转发；景已可用 `--unix-socket` 切换到服务端能力；SSH 密钥登录下的
-  `UsePAM yes` 会话已由临时 sshd 集成脚本验证（密码登录仍未验证）；真实
+  `UsePAM yes` 会话已由临时 sshd 集成脚本验证；密码认证/PAM 代码路径另有
+  私有 user namespace + `pam_permit` 自动脚本验证（真实系统账号密码与宿主
+  PAM 策略仍未验证）；真实
   模型账号 token 已在独立临时 RPC 实例中验证（模型调用、备份/恢复/演练与
   operation_context）；`libliui_unix` 已有声明式能力描述，系统工具按 PATH
   探测后进入提示词；`libliui_unix` 已提供远端 unixd 文件/目录句柄

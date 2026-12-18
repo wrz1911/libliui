@@ -203,11 +203,12 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `libliui_unix` 已提供服务客户端 C ABI/C++ 封装，景可用 `--unix-socket`
   把环境和 shell 切换到该服务；SSH/PAM 接入边界见
   [`UNIXD.md`](UNIXD.md)；临时 sshd + `UsePAM=yes` + SSH streamlocal 转发
-  路径已用密钥登录验证，密码登录路径尚未验证。
+  路径已用密钥登录验证；密码认证 + PAM 会话路径已用私有 user namespace +
+  `pam_permit` 测试夹具验证，真实系统账号密码与宿主 PAM 策略仍未验证。
 
 后续阶段：
 
-1. 验证 SSH 密码登录路径与更多远程部署场景；
+1. 验证真实系统账号密码/PAM 策略与更多远程部署场景；
 2. `libliui_unix_plugins`、桌面前台输入/屏幕捕获等后续能力；
 3. 记忆/备份的长期保留、冷归档与容量降级已实现（B-443/B-444）；定时验证
    与恢复演练继续由用户显式触发，btrfs 操作级 checkpoint 不单独实现
@@ -566,6 +567,7 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
 
 ```sh
 tests/integration/ssh_unixd.sh build
+tests/integration/ssh_unixd_password.sh build
 ```
 
 也支持 `DEEPSEEK_API_KEY` 作为 API key 的后备来源。模型认为需要执行命令时，
