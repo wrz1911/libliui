@@ -521,6 +521,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-453 | `grid_measured` 行高二次测量传播（B2a）：首轮按 cell 宽度/内容高度测量并定位，第二轮把分配的 cell 宽度与行高再次传给每个测量回调，再用更新后的高度重新排版；不改变静态 `grid`、不新增公共 ABI；测量回调保持纯函数、可调用两次 | 执行 B-449 的 B2a；此前 `grid_measured` 只测量一次，文本等依赖行高的测量无法反映最终行分配；与 `flow_measured` 的两轮语义对齐 |
 | B-454 | 子菜单指针悬停展开（B2c）：`draw_menu` 在可激活的父项行被悬停时复用现有 `open_submenu`，打开其子菜单并沿用焦点/滚动/无障碍路径；重复悬停已打开父项不重复压栈，只剩更深层时截断；不新增定时器或完整菜单状态机 | 执行 B-449 的 B2c；此前子菜单只能由 Right/Enter 或指针点击打开；指针悬停是现有菜单模型的自然入口，保持现有 `open_submenu` 语义 |
 | B-455 | 44×44 命中目标已参数化（B2d）：`with_min_hit_target(item, target)` 与 `with_hit_target(item, target)` 本来即接受任意正目标，flow/grid/测量版本使用 `Item::hit_target`；补 44×44 测试并明确 28px 只是默认值 | 执行 B-449 的 B2d；避免误以为需要新增公共 API；自动按输入类型切换触控目标属于更大策略，不在本轮 |
+| B-456 | 点击/拖拽阈值系统设置核实（B2b）：不接入系统读取。XDG portal Settings 的 `org.gnome.desktop.peripherals.mouse` 提供 GNOME schema 的 `double-click`/`drag-threshold`（本机实测 400ms/8px）；X11 使用 XSettings `Net/DoubleClickTime`/`Net/DndDragThreshold`，KDE 另有 `kdeglobals`，Wayland 没有跨桌面统一协议。保持现有 0.4s/6px 默认，Ui 不引入阻塞 D-Bus/GSettings 读取，不改变环境相关测试；将来需要时作为输入设置接口另行设计 | 执行 B-449 的 B2b 核实；验收明确不改变默认阈值，避免把桌面特定来源硬编码进 UI 层 |
 
 ## 3. 继承自 Lyren
 

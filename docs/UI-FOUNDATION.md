@@ -198,9 +198,19 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   显式标记、拖拽阈值、嵌套滚动滚轮路由，以及 `TouchPointer` 的单指
   tap/drag/cancel、同帧 tap 与双指滚动。
 
+输入阈值系统设置已核实（B2b/B-456）：XDG portal Settings 的
+`org.gnome.desktop.peripherals.mouse` 提供 GNOME schema 的 `double-click`/
+`drag-threshold`（本机实测 400ms/8px）；X11 走 XSettings 的
+`Net/DoubleClickTime`/`Net/DndDragThreshold`，KDE 另有 `kdeglobals`；
+Wayland 没有跨桌面统一协议。当前保持 0.4s/6px 默认，不接入阻塞的
+D-Bus/GSettings 读取。来源：
+[GTK Settings](https://docs.gtk.org/gtk4/class.Settings.html)、
+[XSettings registry](https://freedesktop.org/wiki/Specifications/XSettingsRegistry/)、
+[GNOME double-click 讨论](https://discourse.gnome.org/t/what-should-i-use-to-get-the-double-click-time/19917)、
+[KDE GTK Configurator](https://invent.kde.org/plasma/kde-gtk-config)。
+
 仍缺：
 
-- 点击阈值系统设置；
 - 真实 pointer lock/confine 与跨窗口/越界普通拖拽端到端、真实触控设备/
   compositor 与数位板硬件端到端验证、真实拖放端到端验证；
 
