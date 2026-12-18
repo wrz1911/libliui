@@ -43,6 +43,22 @@ int main() {
         check(store.app_setting("workspace_root") ==
                   std::optional<std::string>("/home/test/jing"),
               "read app setting");
+        check(store.begin_operation(
+                  "call-test", "shell", "printf hello", R"({"command":"printf hello"})",
+                  "/home/test/jing", "/home/test/jing", 7),
+              "begin operation");
+        auto operation = store.operation("call-test");
+        check(operation && operation->tool == "shell" &&
+                  operation->command == "printf hello" &&
+                  operation->workspace_root == "/home/test/jing" &&
+                  operation->event_seq == 7,
+              "read operation");
+        check(store.finish_operation("call-test", 9),
+              "finish operation");
+        operation = store.operation("call-test");
+        check(operation && operation->result_seq == 9 &&
+                  operation->finished_at > 0,
+              "finished operation");
         first_id = store.current_id();
         check(store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::user, "你", "第一个愿望"),
@@ -140,6 +156,10 @@ int main() {
               "persisted title restored");
         check(store.agent_history().size() == 1,
               "persisted Agent history restored");
+        const auto operation = store.operation("call-test");
+        check(operation && operation->tool == "shell" &&
+                  operation->command == "printf hello",
+              "operation persists across reopen");
     }
 
     {

@@ -827,6 +827,42 @@ std::string tool_step_label(std::string_view tool,
     return label;
 }
 
+std::string operation_command_from_arguments(std::string_view arguments) {
+    try {
+        const nlohmann::json parsed = nlohmann::json::parse(arguments);
+        if (!parsed.is_object()) {
+            return {};
+        }
+        if (parsed.contains("command") && parsed["command"].is_string()) {
+            return parsed["command"].get<std::string>();
+        }
+        if (parsed.contains("path") && parsed["path"].is_string()) {
+            return parsed["path"].get<std::string>();
+        }
+        if (parsed.contains("query") && parsed["query"].is_string()) {
+            return parsed["query"].get<std::string>();
+        }
+        if (parsed.contains("queries") && parsed["queries"].is_array()) {
+            std::string result;
+            for (const auto &query : parsed["queries"]) {
+                if (!query.is_string()) {
+                    continue;
+                }
+                if (!result.empty()) {
+                    result += "; ";
+                }
+                result += query.get<std::string>();
+            }
+            return result;
+        }
+        if (parsed.contains("job_id") && parsed["job_id"].is_string()) {
+            return parsed["job_id"].get<std::string>();
+        }
+    } catch (...) {
+    }
+    return {};
+}
+
 std::string process_text_for_entry(std::string_view text) {
     std::string output = trim_copy(text);
     if (output.size() <= process_text_limit) {
@@ -5617,6 +5653,39 @@ private:
         return entry_id;
     }
 
+    void record_operation_start(const jing::AgentEvent &event,
+                                std::uint64_t entry_seq) {
+        if (!session_store || event.call_id.empty() ||
+            entry_seq == 0) {
+            return;
+        }
+        std::string workspace;
+        if (agent) {
+            workspace = agent->workspace_root().string();
+        } else if (const auto saved =
+                       session_store->app_setting("workspace_root")) {
+            workspace = *saved;
+        }
+        std::error_code cwd_error;
+        const auto cwd =
+            std::filesystem::current_path(cwd_error);
+        (void)session_store->begin_operation(
+            event.call_id, event.title,
+            operation_command_from_arguments(event.text), event.text,
+            workspace, cwd_error ? std::string{} : cwd.string(),
+            entry_seq);
+    }
+
+    void record_operation_end(const jing::AgentEvent &event,
+                              std::uint64_t result_seq) {
+        if (!session_store || event.call_id.empty() ||
+            result_seq == 0) {
+            return;
+        }
+        (void)session_store->finish_operation(event.call_id,
+                                              result_seq);
+    }
+
     void flush_turn_process() {
         if (turn_process_log_.empty()) {
             turn_process_labels_.clear();
@@ -6770,10 +6839,10 @@ private:
                         }
                     } catch (...) {
                     }
-                    append_entry(Entry::Channel::system,
-                                 Entry::Kind::tool,
-                                 call_title,
-                                 display);
+                    const std::uint64_t entry_id = append_entry(
+                        Entry::Channel::system, Entry::Kind::tool,
+                        call_title, display);
+                    record_operation_start(event, entry_id);
                     system_scroll_to_bottom_ = true;
                     {
                         const std::string step_label =
@@ -6842,10 +6911,10 @@ private:
                     } else if (event.title == "web_search") {
                         result_title = "网络 · 搜索结果";
                     }
-                    append_entry(Entry::Channel::system,
-                                 Entry::Kind::tool,
-                                 result_title,
-                                 event.text);
+                    const std::uint64_t result_entry = append_entry(
+                        Entry::Channel::system, Entry::Kind::tool,
+                        result_title, event.text);
+                    record_operation_end(event, result_entry);
                     system_scroll_to_bottom_ = true;
                     {
                         if (!turn_process_log_.empty() &&
@@ -7343,15 +7412,31 @@ int run_rpc_mode(jing::AgentSettings settings) {
                                        "景", value.text);
                     break;
                 case jing::AgentEventKind::tool_call:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::tool,
-                                       value.title, value.text);
+                    if (store.append(jing::Entry::Channel::system,
+                                     jing::Entry::Kind::tool,
+                                     value.title, value.text) &&
+                        !value.call_id.empty()) {
+                        std::error_code cwd_error;
+                        const auto cwd =
+                            std::filesystem::current_path(cwd_error);
+                        (void)store.begin_operation(
+                            value.call_id, value.title,
+                            operation_command_from_arguments(value.text),
+                            value.text,
+                            settings.workspace_root.string(),
+                            cwd_error ? std::string{} : cwd.string(),
+                            store.newest_entry_id());
+                    }
                     break;
                 case jing::AgentEventKind::tool_result:
-                    (void)store.append(jing::Entry::Channel::system,
-                                       jing::Entry::Kind::tool,
-                                       value.title + " · 结果",
-                                       value.text);
+                    if (store.append(jing::Entry::Channel::system,
+                                     jing::Entry::Kind::tool,
+                                     value.title + " · 结果",
+                                     value.text) &&
+                        !value.call_id.empty()) {
+                        (void)store.finish_operation(
+                            value.call_id, store.newest_entry_id());
+                    }
                     break;
                 case jing::AgentEventKind::tool_output:
                     (void)store.append(jing::Entry::Channel::system,
@@ -7394,10 +7479,16 @@ int run_rpc_mode(jing::AgentSettings settings) {
                     break;
             }
         }
-        emit({{"type", "event"},
-              {"event", rpc_event_name(value.kind)},
-              {"title", value.title},
-              {"text", value.text}});
+        nlohmann::json event_payload = {
+            {"type", "event"},
+            {"event", rpc_event_name(value.kind)},
+            {"title", value.title},
+            {"text", value.text},
+        };
+        if (!value.call_id.empty()) {
+            event_payload["call_id"] = value.call_id;
+        }
+        emit(event_payload);
     };
     {
         std::lock_guard lock(store_mutex);

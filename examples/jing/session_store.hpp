@@ -60,6 +60,20 @@ struct SessionSearchHit {
     double score = 0.0;
 };
 
+struct Operation {
+    std::uint64_t id = 0;
+    std::string call_id;
+    std::string tool;
+    std::string command;
+    std::string args;
+    std::string workspace_root;
+    std::string cwd;
+    std::int64_t started_at = 0;
+    std::int64_t finished_at = 0;
+    std::uint64_t event_seq = 0;
+    std::uint64_t result_seq = 0;
+};
+
 struct ArtifactInfo {
     std::string id;
     std::uint64_t size = 0;
@@ -135,6 +149,17 @@ public:
     [[nodiscard]] std::optional<std::string>
     app_setting(std::string_view key) const;
     bool set_app_setting(std::string_view key, std::string_view value);
+    bool begin_operation(std::string_view call_id,
+                         std::string_view tool,
+                         std::string_view command,
+                         std::string_view args,
+                         std::string_view workspace_root,
+                         std::string_view cwd,
+                         std::uint64_t event_seq);
+    bool finish_operation(std::string_view call_id,
+                          std::uint64_t result_seq);
+    [[nodiscard]] std::optional<Operation>
+    operation(std::string_view call_id) const;
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text,

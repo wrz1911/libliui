@@ -449,6 +449,10 @@
 - 景的会话搜索界面：左侧 FTS 搜索框、当前/全部范围切换、结果列表、Enter/
   点击结果打开会话与轨迹定位；`jing.search` World 节点暴露查询和结果数量，
   `jing.agency` 通过输入注入查询与点击结果验收；
+- 景的操作账本：`operations` 表通过 `call_id` 配对 UI/RPC 的
+  tool_call/tool_result，记录 tool/command/args/workspace_root/cwd、起止
+  时间与事件序号；`jing.agency` 与 `jing.rpc` 校验 shell 操作落库；路径/
+  备份引用/回忆查询与设置界面仍待后续；
 - DeepSeek 账号管理：左栏“设置”打开账号面板，系统浏览器走公开
   OAuth/PKCE 登录，token 保存为 0600 的 `deepseek-account.json`；模型请求
   优先使用 `x-dsh-auth-token`，否则回退 API key；

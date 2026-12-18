@@ -109,6 +109,9 @@
     路径存 `app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖；默认备份
     范围 `app_settings.backup_source` 初始化为同一路径；完全权限跳过
     shell/文件写入审批。
+  - 景的操作账本：`operations` 表用 `call_id` 配对 tool_call/tool_result，
+    记录 tool、command、args、workspace_root、cwd、起止时间与事件序号；
+    UI/RPC 两条事件路径都写入；尚未做回忆查询/备份引用。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

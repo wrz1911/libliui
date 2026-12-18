@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -309,6 +310,25 @@ def main() -> int:
         with open(exported["data"]["jsonl"], encoding="utf-8") as handle:
             if "RPC OK" not in handle.read():
                 raise RuntimeError("exported JSONL does not contain assistant answer")
+        database = sqlite3.connect(
+            "file:" + os.path.join(state.name, "jing.sqlite3") + "?mode=ro",
+            uri=True,
+        )
+        try:
+            operation = database.execute(
+                "SELECT tool, command, workspace_root, result_seq "
+                "FROM operations WHERE command = 'printf rpc-shell' "
+                "ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        finally:
+            database.close()
+        if (
+            operation is None
+            or operation[0] != "shell"
+            or operation[2] != os.path.join(state.name, "workspace")
+            or not operation[3]
+        ):
+            raise RuntimeError(f"RPC operation ledger missing: {operation!r}")
 
         send({"id": 7, "type": "shutdown"})
         shutdown = response_for(7)

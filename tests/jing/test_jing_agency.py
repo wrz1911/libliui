@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -583,6 +584,37 @@ def main() -> int:
 
             if not output_path.exists():
                 print("approved shell command did not run", file=sys.stderr)
+                return 1
+            operation = None
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                database = sqlite3.connect(
+                    "file:"
+                    + os.path.join(directory, "state", "jing.sqlite3")
+                    + "?mode=ro",
+                    uri=True,
+                )
+                try:
+                    operation = database.execute(
+                        "SELECT tool, command, workspace_root, result_seq "
+                        "FROM operations ORDER BY id DESC LIMIT 1"
+                    ).fetchone()
+                finally:
+                    database.close()
+                if operation is not None and operation[3]:
+                    break
+                time.sleep(0.05)
+            if (
+                operation is None
+                or operation[0] != "shell"
+                or operation[1] != command
+                or operation[2] != os.path.join(directory, "workspace")
+                or not operation[3]
+            ):
+                print(
+                    f"operation ledger mismatch: {operation!r}",
+                    file=sys.stderr,
+                )
                 return 1
             with model.lock:
                 if len(model.requests) != 2:

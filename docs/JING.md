@@ -488,13 +488,17 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 
 ```text
 jing.sqlite3               SQLite WAL：sessions / events / session_state /
-                           user_checkpoints / app_settings / FTS5
+                           user_checkpoints / app_settings / operations / FTS5
 sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
 - 会话事件是 append-only 的 `events` 行，按 `seq` 排序；
 - `app_settings` 保存全局设置（如 `workspace_root`、备份目录/开关），
   与单会话的 `session_settings` 分离；
+- `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
+  command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
+  tool_result 事件序号；目前只写入和查询，尚未接入操作回忆 UI、备份引用或
+  Git/btrfs 状态；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、

@@ -464,6 +464,25 @@ bool SessionStore::ensure_schema() {
             value TEXT NOT NULL,
             updated_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS operations(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            call_id TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            command TEXT NOT NULL DEFAULT '',
+            args TEXT NOT NULL DEFAULT '',
+            workspace_root TEXT NOT NULL DEFAULT '',
+            cwd TEXT NOT NULL DEFAULT '',
+            started_at INTEGER NOT NULL,
+            finished_at INTEGER,
+            event_seq INTEGER NOT NULL DEFAULT 0,
+            result_seq INTEGER,
+            UNIQUE(session_id, call_id)
+        );
+        CREATE INDEX IF NOT EXISTS operations_session_time
+            ON operations(session_id, started_at);
+        CREATE INDEX IF NOT EXISTS operations_workspace_time
+            ON operations(workspace_root, started_at);
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
@@ -1036,6 +1055,97 @@ bool SessionStore::set_app_setting(std::string_view key,
     statement.bind_text(2, value);
     statement.bind_int64(3, now_ms());
     return statement.step_done();
+}
+
+bool SessionStore::begin_operation(std::string_view call_id,
+                                   std::string_view tool,
+                                   std::string_view command,
+                                   std::string_view args,
+                                   std::string_view workspace_root,
+                                   std::string_view cwd,
+                                   std::uint64_t event_seq) {
+    if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "INSERT INTO operations(session_id, call_id, tool, command, "
+        "args, workspace_root, cwd, started_at, event_seq) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(session_id, call_id) DO UPDATE SET "
+        "tool = excluded.tool, command = excluded.command, "
+        "args = excluded.args, workspace_root = excluded.workspace_root, "
+        "cwd = excluded.cwd, started_at = excluded.started_at, "
+        "finished_at = NULL, result_seq = NULL, "
+        "event_seq = excluded.event_seq");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, current_id_);
+    statement.bind_text(2, call_id);
+    statement.bind_text(3, tool);
+    statement.bind_text(4, command);
+    statement.bind_text(5, args);
+    statement.bind_text(6, workspace_root);
+    statement.bind_text(7, cwd);
+    statement.bind_int64(8, now_ms());
+    statement.bind_int64(9, static_cast<std::int64_t>(event_seq));
+    return statement.step_done();
+}
+
+bool SessionStore::finish_operation(std::string_view call_id,
+                                    std::uint64_t result_seq) {
+    if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "UPDATE operations SET finished_at = ?, result_seq = ? "
+        "WHERE session_id = ? AND call_id = ?");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_int64(1, now_ms());
+    statement.bind_int64(2, static_cast<std::int64_t>(result_seq));
+    statement.bind_text(3, current_id_);
+    statement.bind_text(4, call_id);
+    return statement.step_done();
+}
+
+std::optional<Operation>
+SessionStore::operation(std::string_view call_id) const {
+    if (db_ == nullptr || current_id_.empty() || call_id.empty()) {
+        return std::nullopt;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, call_id, tool, command, args, workspace_root, cwd, "
+        "started_at, finished_at, event_seq, result_seq "
+        "FROM operations WHERE session_id = ? AND call_id = ?");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, current_id_);
+    statement.bind_text(2, call_id);
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    Operation result;
+    result.id = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 0));
+    result.call_id = column_text(statement.get(), 1);
+    result.tool = column_text(statement.get(), 2);
+    result.command = column_text(statement.get(), 3);
+    result.args = column_text(statement.get(), 4);
+    result.workspace_root = column_text(statement.get(), 5);
+    result.cwd = column_text(statement.get(), 6);
+    result.started_at = sqlite3_column_int64(statement.get(), 7);
+    result.finished_at = sqlite3_column_int64(statement.get(), 8);
+    result.event_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 9));
+    result.result_seq = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 10));
+    return result;
 }
 
 bool SessionStore::load_current(std::string_view id,
