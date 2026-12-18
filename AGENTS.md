@@ -18,6 +18,13 @@
   同一个 World。投影模块是正式模块。
 - **历史位置**：路线图、长期清单、UI 调研、阶段决策和逐轮记录统一归档在
   `docs/history/`。当前架构文档只描述当前结构；需要历史背景时查归档。
+- **文档口径**：景的当前行为、数据与法律边界以 `docs/JING.md` 为准；
+  当前实现与测试证据以 `docs/IMPLEMENTATION-STATUS.md` 为准；调研、对比和
+  阶段结论统一见 `docs/JING-RESEARCH.md`；历史决策见 `docs/DECISIONS.md`。
+  AGENTS.md 只保留跨轮操作记忆，不是用户协议或合规声明。
+- 景的法律/用户知情边界默认以中国法为参照，规范表述在 `docs/JING.md` §6。
+  “不保证信息安全”只是限定产品能力，不是对法定安全/告知/留存/事件报告/
+  合规审计义务的免除；不要在文档或宣传中写成合规或保密承诺。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
@@ -140,7 +147,7 @@
     `archive/blobs/`，含 session_state/user_checkpoints；搜索/读取/
     operation_by_id/read_artifact 联合冷库；`switch_to` 解冻；迁移后
     checkpoint+VACUUM；state_backup 包含 archive/。
-    远端 unixd 归因研究见 `docs/JING-REMOTE-ATTRIBUTION-RESEARCH.md`：
+    远端 unixd 归因研究见 `docs/JING-RESEARCH.md` §5：
     hello 需未来增加 host_id/boot_id，operation 需执行 host 字段，journal
     对跨主机必须 fail-closed；当前只研究未实现。
   - 设置面板“恢复”页签：从 `backups` 中过滤目标仍存在的 Git/btrfs 备份，
@@ -218,11 +225,10 @@
     `add_backup_record` 保留 `turn_anchor_seq`；Agent/UI restore 以
     operation call_id 记 created/restored/pre_restore 链接；`backups`
     另有 verified_at/verification。
-  - 记忆/备份打通研究（2026-12-18）：见
-    `docs/JING-MEMORY-SYSTEM-RESEARCH.md`。已实现备份读取/恢复/创建/验证、
-    统一 memory_search、operation_context、backup_links 与 operation FTS；
-    剩余重点：异步 job、长期保留/冷归档、操作级 checkpoint；向量检索继续
-    暂缓。自动 btrfs/Git 与状态备份仍没有完整 retention/去重。
+  - 记忆/备份打通研究（2026-12-18）：见 `docs/JING-RESEARCH.md` §1。已实现
+    备份读取/恢复/创建/验证、统一 memory_search、operation_context、
+    backup_links 与 operation FTS；异步 job、长期保留/冷归档与操作级
+    checkpoint 后续也已落地（B-438..B-444）。向量检索继续暂缓。
   - 记忆定位（2026-12-18）：日志、操作账本、备份、artifact、jobs 和
     journal 引用是景本体的拓展/机器记忆，只为回顾、恢复和溯源；这是
     存储安全（完整性、可恢复、删除可审计），不是信息泄露安全。项目
@@ -230,7 +236,7 @@
     防篡改档案；现有 guard/脱敏/审批仅降低误操作与运营风险。详见
     `docs/JING.md` §6.1 与 `docs/DECISIONS.md` B-436。
   - 同类实现对照（2026-12-18）：见
-    `docs/JING-MEMORY-COMPARISON.md`。结论：checkpoint（Claude Code/
+    `docs/JING-RESEARCH.md` §2。结论：checkpoint（Claude Code/
     Cursor/Aider）、memory（Mem0/Letta/Zep/OpenHands）、审计
     （agent-ledger-guard/Langfuse/OTel）和系统备份（Snapper/btrbk/restic/
     borg）各有成熟单点；把外部 Git/btrfs/选择性状态备份、操作账本、
@@ -267,8 +273,9 @@
     Git archive/tar、btrfs/state rsync、状态 SQLite quick_check 到临时
     目录，成功后写 verified_at=restore drill ok 并清理；`jing.backup_agent`
     和 `jing.jobs` 覆盖。
-  - 巩固阶段（2026-12-18）：冻结新特性，按
-    `docs/JING-CONSOLIDATION.md` 对照文档目标分层。已修 jobs 长期增长
+  - 巩固阶段（2026-12-18）：冻结新特性，按当前状态文档与
+    `docs/JING-RESEARCH.md` 对照文档目标分层；原巩固清单已移入
+    `docs/history/JING-CONSOLIDATION-2026-12.md`。已修 jobs 长期增长
     （finished job 保留最近 2000，worker 完成/启动时清理）与 SQLite
     `string_view` 空值被绑定为 NULL 的问题（`SessionStore::bind_text`）。
     旧库 migration 回归补入 `jing.sessions`：补 `sessions_parent` 索引
@@ -292,9 +299,10 @@
     backup_drill 临时目录改用 mkdtemp（0700），不再按 PID+时间戳预测。
     jobs 改为默认 3 worker + git/btrfs/state 资源锁（recovery 持三类锁），
     jobs 增加 progress/cancel_requested/cancelled；job_cancel 对 queued 立即、
-    running 仅安全阶段边界生效；调研见 docs/JING-JOB-CONTROL-RESEARCH.md。
-    真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
-    仍需重新安装，目前测试只检查帮助输出，真实删除未自动验证。
+    running 仅安全阶段边界生效；调研见 `docs/JING-RESEARCH.md` §3。
+    真实景 AI 测试暴露的只读工具误 checkpoint 已修。用户已确认重新安装
+    helper 并实测真实 Polkit 启动；当前测试只检查协议与帮助输出，真实
+    root 删除未自动验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

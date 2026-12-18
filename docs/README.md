@@ -6,6 +6,12 @@
 同一个 World。景（jing）是 libliui 当前持续开发、可验证的真实应用段，也是
 离火烧出的第一块真实投影；它不是框架核心的一部分。
 
+文档状态：`canonical` 是当前口径，`contract` 是技术契约，`research` 是
+历史调研与证据，`history` 是已归档材料。景的当前叙事与法律边界以
+[`JING.md`](JING.md) 为准，当前实现状态以
+[`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 为准；调研、对比与
+阶段结论统一见 [`JING-RESEARCH.md`](JING-RESEARCH.md)，不替代当前契约。
+
 ## 先读什么
 
 1. [`PRINCIPLES.md`](PRINCIPLES.md)：离为火，坎为水；一个 World，两扇门；法由
@@ -17,7 +23,9 @@
 4. [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)：Canvas Core 完备性契约；
    Path / Paint / Layer / Image / Text / Material 与对象模型。
 5. [`MODULES.md`](MODULES.md)：公共层、语义内核、World 投影模块和可选模块。
-6. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
+6. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
+   用户须知与法律边界；先读 §6 的“用户须知：数据、法律与安全边界”。
+7. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
    构建/测试命令、模块与示例入口。
 
 ## 契约与实现文档
@@ -44,22 +52,14 @@
 > 景文档的当前口径以 [`JING.md`](JING.md) 与
 > [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 为准；
 > [`DECISIONS.md`](DECISIONS.md) 是历史决策记录，后出的 B 条目会更新前面的
-> 口径；研究、对比和巩固清单保留阶段性背景，不替代当前实现说明。
+> 口径；研究、对比和阶段结论统一收录在
+> [`JING-RESEARCH.md`](JING-RESEARCH.md)，不替代当前实现说明。
 
-- [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口、libliui 的真实
-  应用段与所需模块；
-- [`JING-MEMORY-SYSTEM-RESEARCH.md`](JING-MEMORY-SYSTEM-RESEARCH.md)：
-  景的备份/操作账本/回溯打通、性能与长期数据增长研究；
-- [`JING-MEMORY-COMPARISON.md`](JING-MEMORY-COMPARISON.md)：
-  景与 Agent checkpoint、长期记忆、审计、快照/备份实现的对照；
-- [`JING-CONSOLIDATION.md`](JING-CONSOLIDATION.md)：
-  景现有备份/记忆/恢复目标的完成、未完成、加固与不足清单；
-- [`JING-JOB-CONTROL-RESEARCH.md`](JING-JOB-CONTROL-RESEARCH.md)：
-  异步 job 并发、进度与取消的调研及项目结论；
-- [`JING-HELPER-AUTH-RESEARCH.md`](JING-HELPER-AUTH-RESEARCH.md)：
-  备份 helper 常驻授权、Polkit 与本地 socket 的调研及结论；
-- [`JING-REMOTE-ATTRIBUTION-RESEARCH.md`](JING-REMOTE-ATTRIBUTION-RESEARCH.md)：
-  远端 unixd 的 host/boot_id/PID 与 journal 归因调研；
+- [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口、数据与
+  机器记忆、备份/恢复、容量/冷归档，以及 §6 的法律/用户知情与安全边界；
+- [`JING-RESEARCH.md`](JING-RESEARCH.md)：景的五篇旧调研合并稿——记忆/备份/
+  回溯系统、同类实现对照、异步 job、helper 授权、远端 unixd 归因——以及
+  法律/用户知情调研；`research` 状态，历史证据而非当前规范；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
   SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与
@@ -72,7 +72,9 @@
 ## 历史与来源
 
 - [`DECISIONS.md`](DECISIONS.md)：用户与 Agent 的决定记录；其中包含项目早期的
-  背景信息，当前架构以 [`ARCHITECTURE.md`](ARCHITECTURE.md) 为准。
+  背景信息，当前架构以 [`ARCHITECTURE.md`](ARCHITECTURE.md) 为准；
+- [`history/JING-CONSOLIDATION-2026-12.md`](history/JING-CONSOLIDATION-2026-12.md)：
+  旧景巩固清单；当前状态已并入 `IMPLEMENTATION-STATUS.md`；
 - [`PROVENANCE.md`](PROVENANCE.md)：来源、作者决定与许可；
 - [`history/README.md`](history/README.md)：已归档的路线图、长期清单、外部
   设计调研和逐轮实现记录。归档内容不是当前架构或契约的权威来源。

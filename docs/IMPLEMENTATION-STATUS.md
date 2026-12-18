@@ -481,8 +481,9 @@
   `verified_at`/`verification`；`backup_verify` 检查 Git/btrfs/状态备份；
   `jing.memory`、`jing.backup_agent` 验收；
 - 备份治理与操作级恢复：backups 增加 origin/deleted_at/
-  deletion_note；自动 btrfs 快照按时间桶保留（需更新 root helper 的
-  snapshot-prune），旧 helper 超过 cap 停止自动快照；Git 首次才
+  deletion_note；自动 btrfs 快照按时间桶保留（新 helper 的
+  snapshot-prune），旧 helper 仍保留超过 cap 停止自动快照的降级路径；
+  Git 首次才
   init、结束后 maintenance；状态备份 blobs 用上一份硬链接去重；
   Agent 写类操作前建 Git checkpoint 并链接 operation；受保护路径
   guard 阻断 shell/写路径触碰备份库/快照根/状态备份及 helper delete/
@@ -492,8 +493,8 @@
   新增 `serve`，通过 `pkexec systemd-run` 启动 1800 秒 TTL 的临时 root
   服务，uid 专属抽象 socket + SO_PEERCRED，请求经白名单 helper 子进程
   执行；缓存关闭/TTL 到期退出，不改 Polkit 规则；`jing.backup_helper`
-  验证用户命名空间下的 ping/list/shutdown；真实 systemd-run/Polkit
-  启动仍需本机重新安装 helper 后验证；
+  验证用户命名空间下的 ping/list/shutdown；用户已确认重新安装 helper
+  并实测真实 systemd-run/Polkit 启动；
 - 状态备份自动保留：`state_retention_enabled` 默认开；保留最新一份，
   最近 24h 全部保留，其余按 14d 每日/8w 每周/6m 每月时间桶清理；启动、Agent
   状态备份、UI 状态备份后的异步维护任务都触发；删除 `jing-state-*`
@@ -515,7 +516,7 @@
   operation_by_id/read_artifact 回退，`switch_to` 解冻；迁移后
   checkpoint+VACUUM；`state_backup` 采用在线备份复制 archive 数据库；
   `jing.sessions`/`jing.state_backup`/`jing.memory` 覆盖；
-- 远端归因研究：`JING-REMOTE-ATTRIBUTION-RESEARCH.md` 记录现状、外部
+- 远端归因研究：[`JING-RESEARCH.md`](JING-RESEARCH.md) §5 记录现状、外部
   约束和建议（machine-id+boot_id、远端 pid 传播、operator host 字段、
   journal fail-closed）；本轮只研究，不改运行时；
 - 异步 job：jobs 表 + 默认 3 worker 与 git/btrfs/state 资源锁；
@@ -543,9 +544,9 @@
   快照页签支持初始化工作区子卷、创建/自动快照、列表与确认删除（root
   helper + pkexec/Polkit/PAM 认证）；恢复页签支持只读差异比较、单文件/
   全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
-  （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。本机已手工安装过
-  root helper 并观察到 btrfs 手动快照记录；真实 root/Polkit 删除和系统级
-  自动恢复未在自动测试中覆盖；
+  （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。用户已确认重新安装
+  helper 并实测真实 Polkit 启动，也观察到 btrfs 手动快照记录；真实
+  root/Polkit 删除和系统级自动恢复仍未在自动测试中覆盖；
 - 选择性状态备份：状态页签选择状态备份目录并立即备份；SQLite online
   backup API 复制 jing.sqlite3，只复制 blobs/、tools/，排除账号凭据、
   exports/、snapshots/ 与未知文件；写 README 并记 backups kind=state；
@@ -948,3 +949,33 @@ Cache GetItems/增量信号，供 libatspi 屏幕阅读器客户端批量同步�
 x86-64-v3 + libsystemd 262+。`dev` preset 已固定使用 Clang/Clang++ 与 Ninja；
 CMake 会拒绝非 Linux、非 Clang、非 x86-64-v3、非 C++26/libstdc++ 或不满足
 systemd 版本的配置。
+
+## 景：记忆、备份与恢复的巩固状态（2026-12）
+
+本节合并并取代了原 `JING-CONSOLIDATION.md`；旧清单归档于
+[`history/JING-CONSOLIDATION-2026-12.md`](history/JING-CONSOLIDATION-2026-12.md)。
+景的记忆、备份与恢复主线已经闭环：会话/事件/操作账本/FTS/artifact、
+Git/btrfs/状态备份、离线恢复、journal 查询、Agent 记忆工具、异步 jobs、
+Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实现和测试。
+细节以 [`JING.md`](JING.md) 与 [`JING-RESEARCH.md`](JING-RESEARCH.md) 为准。
+
+当前仍需区分的边界与缺口：
+
+- helper 的常驻授权缓存（1800 秒 TTL）协议测试覆盖 `ping`/`list`/`shutdown`；
+  用户已确认重新安装 helper 并实测真实 Polkit 启动。真实 root
+  delete/`snapshot-prune`/`prune` 的系统级路径仍不纳入自动回归；
+- jobs 仍没有跨进程 claim/lease、进程树强杀和大结果体积上限；job result
+  直接存入 SQLite，长期仍需观察；
+- schema 迁移主要依赖列探测，没有 `user_version` 和统一原子迁移框架；
+- checkpoint 的只读/写分类仍是启发式；backup guard 和日志/事件脱敏是
+  best-effort，不能当沙箱、DLP 或隐私保证；
+- 定时验证、失败告警、异地备份、加密、在线状态恢复和语义回忆明确不做或
+  暂缓（B-440）；恢复演练仍由用户/Agent 显式触发；
+- 冷归档目前是单归档 SQLite，不是月度分片；sessions 行保留热库，归档本身
+  不自动删除；
+- 当前界面/示例代码没有独立的法律告知、同意记录或数据主体请求入口；法律
+  定位与部署者义务见 [`JING.md`](JING.md) §6。
+
+验证基线仍为全量测试（排除依赖外部 Wayland 主选区预置的
+`core.primary_selection`）和文档链接检查；最后一次冷归档提交为
+`245b566`，后续文档合并会继续更新本文与 [`JING-RESEARCH.md`](JING-RESEARCH.md)。

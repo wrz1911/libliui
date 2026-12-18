@@ -6,6 +6,14 @@
 **硬基线：** Arch Linux rolling · Wayland · systemd · Vulkan · C++26/libstdc++ · x86-64-v3<br>
 **平台边界：** Linux 是当前唯一支持目标；Windows 仅保留评估，macOS 无限期延后。见「平台：硬基线，不是兼容性产品」。
 
+> **使用前须知：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、
+> 命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分
+> 内容会发送给你配置的模型、搜索或远端服务。删除工作区或会话不等于删除历史
+> 备份。若用它处理他人的个人信息、秘密、员工数据或受监管数据，请先按适用
+> 法律完成告知、同意、权利响应和留存/删除评估。详见
+> [景的“用户须知：数据、法律与安全边界”](docs/JING.md) §6（默认以中国法为
+> 主要参照）。
+
 libliui 不是一个带着预设按钮、菜单和视觉规范的 UI 库。它从一个更早的问题出发：
 
 > 程序如何成为一个图像能够成立、任何心智都能够看见并进入的世界？
@@ -219,7 +227,7 @@ libliui 当前处于开发期；架构以 World、Canvas Core、Agency Core 和 
 
 景已经是可以真实运行、持续开发的应用段：它提供多行愿望输入、聊天/轨迹 Tab、秒级事件时间、会话/控制流选区复制、平滑滚轮与中键拖动、会话搜索与轨迹定位、消息级分支树、Light 三栏界面、会话恢复、模型对话、流式推理与工具过程、工具审批、过程保存、原生文件/进程/shell 工具、SQLite 会话存储与 `web_search`；外部 Agent 可以通过 `--agency` 观察和控制，也可以通过 `--mode rpc` 连接无窗口的 JSONL 会话接口。项目定义、首版边界和运行方式见 [docs/JING.md](docs/JING.md)。
 
-现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
+现有实现清单、完整构建/测试命令、可选模块和示例入口统一见 **[Implementation Status](docs/IMPLEMENTATION-STATUS.md)**；景的调研证据见 **[景调研](docs/JING-RESEARCH.md)**。技术文档索引见 **[docs/README.md](docs/README.md)**。
 
 ## 构建当前代码
 
@@ -260,7 +268,9 @@ cmake --build --preset jing -j 4
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
 | 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |
 | 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
-| 景的定义、工具与运行方式 | [JING](docs/JING.md) |
+| 景的定义、数据、工具与运行方式 | [JING](docs/JING.md) |
+| 景的用户知情、法律与安全边界 | [JING §6](docs/JING.md) |
+| 景的调研、对比与取舍 | [JING-RESEARCH](docs/JING-RESEARCH.md) |
 | 平台、ABI、API 风格 | [Platforms](docs/PLATFORMS.md)、[ABI Policy](docs/ABI-POLICY.md)、[API Style](docs/API-STYLE.md) |
 | 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
 | 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |

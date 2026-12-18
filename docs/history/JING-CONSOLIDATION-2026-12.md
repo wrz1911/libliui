@@ -1,5 +1,10 @@
 # 景：备份/记忆/恢复的巩固清单
 
+> 历史归档（2026-12）：本清单已被
+> [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md) 的“景：记忆、
+> 备份与恢复的巩固状态”取代；研究证据见
+> [`../JING-RESEARCH.md`](../JING-RESEARCH.md)。
+
 日期：2026-12-18
 范围：对照 `JING.md`、`IMPLEMENTATION-STATUS.md`、`DECISIONS.md`、
 `JING-MEMORY-SYSTEM-RESEARCH.md`、`JING-MEMORY-COMPARISON.md`、最近的提交
