@@ -207,7 +207,7 @@ def main() -> int:
             "--agency",
             socket_path,
             "--quit-after-ms",
-            "30000",
+            "60000",
         ]
         if daemon is not None:
             arguments += ["--unix-socket", daemon_socket]
@@ -947,6 +947,89 @@ def main() -> int:
             ):
                 print(
                     f"message fork parent missing: {fork_summary}",
+                    file=sys.stderr,
+                )
+                return 1
+
+            backup_target = os.path.join(directory, "git-backup.git")
+            (Path(directory) / "workspace").mkdir(
+                parents=True, exist_ok=True
+            )
+            (Path(directory) / "workspace" / "backup-test.txt").write_text(
+                "automatic backup\n", encoding="utf-8"
+            )
+            settings_database = sqlite3.connect(
+                os.path.join(directory, "state", "jing.sqlite3")
+            )
+            try:
+                now = int(time.time() * 1000)
+                for key, value in (
+                    ("git_backup_path", backup_target),
+                    ("git_backup_enabled", "1"),
+                ):
+                    settings_database.execute(
+                        "INSERT INTO app_settings(key, value, updated_at) "
+                        "VALUES(?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                        "value = excluded.value, "
+                        "updated_at = excluded.updated_at",
+                        (key, value, now),
+                    )
+                settings_database.commit()
+            finally:
+                settings_database.close()
+            agent.call(
+                "command",
+                {
+                    "name": "wish.submit",
+                    "args": {"text": "自动备份测试"},
+                },
+            )
+            backup = None
+            backup_deadline = time.monotonic() + 10
+            while time.monotonic() < backup_deadline:
+                backup_database = sqlite3.connect(
+                    "file:"
+                    + os.path.join(directory, "state", "jing.sqlite3")
+                    + "?mode=ro",
+                    uri=True,
+                )
+                try:
+                    backup = backup_database.execute(
+                        "SELECT kind, target, source, ref FROM backups "
+                        "WHERE kind = 'git' ORDER BY id DESC LIMIT 1"
+                    ).fetchone()
+                finally:
+                    backup_database.close()
+                if backup is not None:
+                    break
+                time.sleep(0.05)
+            if (
+                backup is None
+                or backup[1] != backup_target
+                or backup[2] != os.path.join(directory, "workspace")
+                or not backup[3]
+            ):
+                print(
+                    f"automatic git backup missing: {backup!r}",
+                    file=sys.stderr,
+                )
+                return 1
+            inspected = subprocess.run(
+                [
+                    "git",
+                    "--git-dir=" + backup_target,
+                    "show",
+                    backup[3] + ":backup-test.txt",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if (
+                inspected.returncode != 0
+                or "automatic backup" not in inspected.stdout
+            ):
+                print(
+                    f"git backup content missing: {inspected.stderr}",
                     file=sys.stderr,
                 )
                 return 1

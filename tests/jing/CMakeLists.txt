@@ -9,14 +9,14 @@ if(Python3_Interpreter_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_agency.py
             $<TARGET_FILE:libliui_jing>)
-    set_tests_properties(jing.agency PROPERTIES TIMEOUT 30)
+    set_tests_properties(jing.agency PROPERTIES TIMEOUT 60)
     if(TARGET libliui_unixd)
     add_test(NAME jing.agency_remote
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_agency.py
                 $<TARGET_FILE:libliui_jing>
                 $<TARGET_FILE:libliui_unixd>)
-        set_tests_properties(jing.agency_remote PROPERTIES TIMEOUT 30)
+        set_tests_properties(jing.agency_remote PROPERTIES TIMEOUT 60)
     endif()
     add_test(NAME jing.stream
         COMMAND ${Python3_EXECUTABLE}

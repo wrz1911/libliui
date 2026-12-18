@@ -59,6 +59,15 @@ int main() {
         check(operation && operation->result_seq == 9 &&
                   operation->finished_at > 0,
               "finished operation");
+        check(store.add_backup("git", "/tmp/backup.git",
+                               "/home/test/jing", "abc123",
+                               "test backup", store.current_id()),
+              "add backup reference");
+        const auto backup = store.latest_backup("git");
+        check(backup && backup->ref == "abc123" &&
+                  backup->source == "/home/test/jing" &&
+                  backup->target == "/tmp/backup.git",
+              "read latest backup");
         first_id = store.current_id();
         check(store.append(jing::Entry::Channel::conversation,
                            jing::Entry::Kind::user, "你", "第一个愿望"),
@@ -160,6 +169,9 @@ int main() {
         check(operation && operation->tool == "shell" &&
                   operation->command == "printf hello",
               "operation persists across reopen");
+        check(store.latest_backup("git") &&
+                  store.latest_backup("git")->ref == "abc123",
+              "backup reference persists across reopen");
     }
 
     {

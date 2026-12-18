@@ -111,7 +111,10 @@
     shell/文件写入审批。
     设置面板含账号/工作区/备份页签，使用 kdialog（或 zenity）原生目录选择器；
     工作区切换会 chdir、更新 Agent 的 workspace_root，并在 backup_source
-    仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`。
+    仍指向旧工作区时同步更新；Git 备份目录存 `app_settings.git_backup_path`，
+    自动 Git 备份开关存 `git_backup_enabled`。备份页签可手动/每轮结束自动
+    用标准 git 在外部裸仓提交，外部仓不能在备份源内；`backups` 表记录
+    kind/source/target/ref/session_id/time，无变化不产生新提交。
   - 景的操作账本：`operations` 表用 `call_id` 配对 tool_call/tool_result，
     记录 tool、command、args、workspace_root、cwd、起止时间与事件序号；
     UI/RPC 两条事件路径都写入；尚未做回忆查询/备份引用。

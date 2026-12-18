@@ -239,7 +239,8 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 
 - 左侧栏底部“设置”打开设置面板，含“账号 / 工作区 / 备份”三个页签；
   账号页签管理 DeepSeek 登录，工作区/备份页签使用系统原生目录选择器指定
-  `workspace_root` 与 `git_backup_path`；
+  `workspace_root` 与 `git_backup_path`；备份页签还可开关自动 Git 备份和
+  立即执行一次 Git 备份；
 - “连接 DeepSeek 账号”使用系统浏览器打开 DeepSeek 登录页；
 - 登录回调写入本地 `deepseek-account.json`（0600）；
 - 登录后模型请求使用 `x-dsh-auth-token`，并附带客户端身份头；
@@ -264,7 +265,7 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 工作区路径保存在 `app_settings.workspace_root`，默认备份范围
 `app_settings.backup_source` 初始化为同一路径；启动时会切换进程工作目录到
 工作区。设置面板可以直接切换工作区（同时更新被显式设为同一路径的备份范围）
-和选择 Git 备份目录；自动 Git 备份、btrfs 快照管理与恢复操作尚未接入。
+和选择 Git 备份目录；自动 Git 备份已接入，btrfs 快照管理与恢复操作尚未接入。
 
 外部 Agent 控制：
 
@@ -491,7 +492,8 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 
 ```text
 jing.sqlite3               SQLite WAL：sessions / events / session_state /
-                           user_checkpoints / app_settings / operations / FTS5
+                           user_checkpoints / app_settings / operations /
+                           backups / FTS5
 sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 ```
 
@@ -500,8 +502,12 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   与单会话的 `session_settings` 分离；
 - `operations` 以工具调用的 `call_id` 为键记录一次工具执行：工具名、
   command、args、workspace_root、cwd、开始/结束时间和对应的 tool_call/
-  tool_result 事件序号；目前只写入和查询，尚未接入操作回忆 UI、备份引用或
-  Git/btrfs 状态；
+  tool_result 事件序号；目前只写入和查询，尚未接入操作回忆 UI；
+- `backups` 记录外部 Git 提交或后续 btrfs 快照的 source、target、ref、
+  session_id、时间和消息；Git 备份使用标准 git 命令，把外部裸仓库作为
+  GIT_DIR、备份源作为 work-tree，不会在备份源中创建 `.git`。手动备份和每轮
+  结束后的自动备份（`git_backup_enabled`）共用同一路径，无新变化时不创建
+  新提交；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、

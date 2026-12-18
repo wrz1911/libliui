@@ -489,6 +489,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-421 | 景默认工作区改为 `$HOME/jing`（启动时创建并 chdir），`app_settings` 持久化 `workspace_root`/`backup_source`，`JING_WORKSPACE` 可覆盖；默认备份范围与工作区相同；设置页路径/备份管理仍待后续实现 | 用户确认默认工作目录与备份范围应为 `~/jing`，而不是整个家目录或状态目录；为备份/操作账本提供稳定的 workspace 身份，B-419、B-420 |
 | B-422 | `AgentEvent` 增加 call_id；景新增 `operations` 表，以 session+call_id 记录 tool/command/args/workspace_root/cwd 起止时间和 tool_call/tool_result 事件序号；UI 与 RPC 共用同一落库路径，RPC 事件附带 call_id | 为“回忆某次具体指令”建立结构化操作来源；不必解析/复制事件正文，后续再接入检索、备份引用和轨迹 UI，B-421、B-417 |
 | B-423 | 设置面板扩展为账号/工作区/备份三页签；工作区与 Git 备份目录通过原生 kdialog（缺省回退 zenity）异步选择；切换工作区时 chdir、更新 Agent workspace_root 与 app_settings，并在 backup_source 等于旧工作区时同步；Git 备份目录写入 app_settings.git_backup_path | 把 B-421 的默认路径落地为可操作入口；不引入文本输入框、路径校验框架或自定义文件对话框，目录选择交给原生系统工具，B-421、B-422 |
+| B-424 | 外部 Git 备份用标准 `git --git-dir=<bare> --work-tree=<source> add/commit`（无源目录内 `.git`，Git 路径由 `run_process` 直接 argv 调用）；手动按钮和每轮结束的自动备份共用同一实现，开关存 `git_backup_enabled`，`backups` 表记录提交引用；备份库不能位于备份源内，无变化不建新提交 | 复用原生 Git 而非定义私有备份格式；备份目标和范围可配置，默认源仍是 `~/jing`，避免项目内 `.git` 和家目录敏感文件被意外纳入，B-421、B-423 |
 
 ## 3. 继承自 Lyren
 

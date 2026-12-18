@@ -30,6 +30,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "agent.hpp"
+#include "backup.hpp"
 #include "deepseek_account.hpp"
 #include "session_recall.hpp"
 #include "session_store.hpp"
@@ -173,6 +174,17 @@ enum class PathPickerTarget {
 struct PathPickerResult {
     PathPickerTarget target = PathPickerTarget::workspace;
     std::string path;
+};
+
+struct GitBackupOutcome {
+    bool ok = false;
+    bool changed = false;
+    std::string commit;
+    std::string error;
+    std::string source;
+    std::string target;
+    std::string message;
+    std::string session_id;
 };
 
 struct ScrollBarMetrics {
@@ -354,8 +366,20 @@ Rect workspace_pick_rect() {
 
 Rect git_backup_pick_rect() {
     const Rect panel = account_panel_rect();
-    return Rect{panel.x + 24.0f, panel.y + 246.0f, 190.0f,
-                38.0f};
+    return Rect{panel.x + 24.0f, panel.y + 224.0f, 190.0f,
+                34.0f};
+}
+
+Rect git_backup_toggle_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 266.0f, 190.0f,
+                34.0f};
+}
+
+Rect git_backup_run_rect() {
+    const Rect panel = account_panel_rect();
+    return Rect{panel.x + 24.0f, panel.y + 308.0f, 190.0f,
+                34.0f};
 }
 
 Rect sidebar_new_chat_rect() {
@@ -1031,6 +1055,28 @@ bool apply_workspace_root(jing::AgentSettings &settings,
         return false;
     }
     return true;
+}
+
+void append_workspace_guidance(jing::AgentSettings &settings,
+                               const jing::SessionStore &store) {
+    settings.system_prompt +=
+        "\n\n当前工作区：" + settings.workspace_root.string() + "。\n";
+    const std::string backup_source =
+        store.app_setting("backup_source")
+            .value_or(settings.workspace_root.string());
+    settings.system_prompt +=
+        "默认备份范围：" + backup_source + "。\n";
+    const auto git_backup = store.app_setting("git_backup_path");
+    if (git_backup && !git_backup->empty()) {
+        settings.system_prompt +=
+            "外部 Git 备份库：" + *git_backup +
+            "。需要文件级备份时，使用标准 git 命令以该裸仓库作为 "
+            "GIT_DIR、工作目录作为 work-tree，不要依赖或改写项目自身的 "
+            ".git；未经用户明确确认不要删除备份。\n";
+    } else {
+        settings.system_prompt +=
+            "外部 Git 备份库尚未设置；可在设置的备份页签选择目录。\n";
+    }
 }
 
 std::string environment_text() {
@@ -3260,6 +3306,10 @@ public:
             path_picker_thread_.request_stop();
             path_picker_thread_.join();
         }
+        if (git_backup_thread_.joinable()) {
+            git_backup_thread_.request_stop();
+            git_backup_thread_.join();
+        }
         if (agent) {
             agent->cancel();
         }
@@ -3434,6 +3484,11 @@ public:
             request_frame();
             return false;
         }
+        if (jing::path_is_within(backup_source_path(), absolute)) {
+            status = "Git 备份目录不能位于备份范围内";
+            request_frame();
+            return false;
+        }
         (void)session_store->set_app_setting(
             "git_backup_path", absolute.string());
         status = "Git 备份目录已设置为 " + absolute.string();
@@ -3453,6 +3508,142 @@ public:
         } else {
             (void)set_git_backup_path(result.path);
         }
+    }
+
+    bool git_backup_enabled() const {
+        return session_store &&
+               session_store->app_setting("git_backup_enabled")
+                       .value_or("0") == "1";
+    }
+
+    std::string backup_source_path() const {
+        if (session_store) {
+            if (const auto saved =
+                    session_store->app_setting("backup_source");
+                saved && !saved->empty()) {
+                return *saved;
+            }
+        }
+        if (agent) {
+            return agent->workspace_root().string();
+        }
+        return {};
+    }
+
+    void toggle_git_backup_enabled() {
+        if (!session_store) {
+            return;
+        }
+        const bool enabled = !git_backup_enabled();
+        (void)session_store->set_app_setting(
+            "git_backup_enabled", enabled ? "1" : "0");
+        backup_note_ = enabled ? "自动 Git 备份已开启"
+                               : "自动 Git 备份已关闭";
+        request_frame();
+    }
+
+    void start_git_backup(bool announce = true) {
+        if (git_backup_busy_.load() || !session_store || busy_) {
+            return;
+        }
+        const std::string source = backup_source_path();
+        const std::string target =
+            session_store->app_setting("git_backup_path")
+                .value_or(std::string{});
+        const std::string session_id = session_store->current_id();
+        if (source.empty() || target.empty()) {
+            backup_note_ = "请先设置 Git 备份目录";
+            if (announce) {
+                status = backup_note_;
+            }
+            request_frame();
+            return;
+        }
+        if (jing::path_is_within(source, target)) {
+            backup_note_ = "Git 备份目录不能位于备份范围内";
+            if (announce) {
+                status = backup_note_;
+            }
+            request_frame();
+            return;
+        }
+        if (git_backup_thread_.joinable()) {
+            git_backup_thread_.join();
+        }
+        git_backup_busy_.store(true);
+        {
+            std::lock_guard lock(git_backup_mutex_);
+            git_backup_result_.reset();
+        }
+        backup_note_ = "正在创建 Git 备份…";
+        if (announce) {
+            status = backup_note_;
+        }
+        request_frame();
+        const std::string message =
+            "jing backup " +
+            std::to_string(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now()
+                        .time_since_epoch())
+                    .count());
+        git_backup_thread_ = std::jthread(
+            [this, source, target, message,
+             session_id](std::stop_token) {
+                GitBackupOutcome outcome;
+                outcome.source = source;
+                outcome.target = target;
+                outcome.message = message;
+                outcome.session_id = session_id;
+                try {
+                    const auto result = jing::create_git_backup(
+                        source, target, message);
+                    if (result) {
+                        outcome.ok = true;
+                        outcome.changed = result->changed;
+                        outcome.commit = result->commit;
+                    } else {
+                        outcome.error = result.error();
+                    }
+                } catch (const std::exception &error) {
+                    outcome.error = error.what();
+                } catch (...) {
+                    outcome.error = "Git 备份发生未知错误";
+                }
+                {
+                    std::lock_guard lock(git_backup_mutex_);
+                    git_backup_result_ = std::move(outcome);
+                }
+                wake_ui();
+            });
+    }
+
+    void apply_git_backup_outcome(const GitBackupOutcome &outcome) {
+        git_backup_busy_.store(false);
+        if (!outcome.ok) {
+            backup_note_ =
+                truncate_text("Git 备份失败: " + outcome.error, 120);
+            status = "Git 备份失败";
+            request_frame();
+            return;
+        }
+        const std::string short_commit = outcome.commit.substr(
+            0, std::min<std::size_t>(outcome.commit.size(), 12));
+        if (session_store) {
+            const auto latest =
+                session_store->latest_backup("git");
+            if (!latest || latest->ref != outcome.commit) {
+                (void)session_store->add_backup(
+                    "git", outcome.target, outcome.source,
+                    outcome.commit, outcome.message,
+                    outcome.session_id);
+            }
+        }
+        backup_note_ =
+            "Git 备份完成 · " + short_commit +
+            (outcome.changed ? std::string{} : "（无变化）");
+        status = "Git 备份完成";
+        request_frame();
     }
 
     void select_model_settings(std::string model, std::string effort) {
@@ -3963,15 +4154,58 @@ public:
                                  ? "正在选择目录…"
                                  : "选择 Git 备份目录";
                 pick.kind = libliui::ui::ButtonKind::secondary;
-                pick.height = 38.0f;
+                pick.height = 34.0f;
                 if (path_picker_busy_) {
                     pick.state = libliui::ui::ButtonState::disabled;
                 }
                 (void)libliui::ui::draw_button(
                     canvas, git_backup_pick_rect(), pick);
+                libliui::ui::ButtonDesc automatic;
+                const std::string automatic_label =
+                    std::string("自动 Git 备份：") +
+                    (git_backup_enabled() ? "开" : "关");
+                automatic.label = automatic_label;
+                automatic.kind = libliui::ui::ButtonKind::secondary;
+                automatic.height = 34.0f;
+                if (git_backup_busy_.load()) {
+                    automatic.state =
+                        libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, git_backup_toggle_rect(), automatic);
+                libliui::ui::ButtonDesc run;
+                run.label = git_backup_busy_.load()
+                                ? "正在 Git 备份…"
+                                : "立即 Git 备份";
+                run.kind = libliui::ui::ButtonKind::primary;
+                run.height = 34.0f;
+                if (git_backup_busy_.load() || git_backup.empty() ||
+                    busy_) {
+                    run.state = libliui::ui::ButtonState::disabled;
+                }
+                (void)libliui::ui::draw_button(
+                    canvas, git_backup_run_rect(), run);
+                std::string backup_note = backup_note_;
+                if (backup_note.empty() && session_store) {
+                    const auto latest =
+                        session_store->latest_backup("git");
+                    if (latest) {
+                        backup_note =
+                            "最近 Git 备份 · " +
+                            latest->ref.substr(
+                                0, std::min<std::size_t>(
+                                       latest->ref.size(), 12)) +
+                            " · " +
+                            entry_time_label(latest->created_at);
+                    }
+                }
+                if (backup_note.empty()) {
+                    backup_note =
+                        "Git 备份目录应与工作区分离。";
+                }
                 (void)canvas.draw_text(
-                    panel.x + 24.0f, panel.y + 300.0f,
-                    "Git 备份目录应与工作区分离；快照与自动备份待接入。",
+                    panel.x + 24.0f, panel.y + 362.0f,
+                    truncate_text(backup_note, 78),
                     TextRole::caption, ThemeColor::text_dim);
                 break;
             }
@@ -4469,6 +4703,18 @@ public:
                                !path_picker_busy_.load()) {
                         start_directory_picker(
                             PathPickerTarget::git_backup);
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::backup &&
+                               contains(git_backup_toggle_rect(),
+                                        event.x, event.y) &&
+                               !git_backup_busy_.load()) {
+                        toggle_git_backup_enabled();
+                    } else if (!switched_tab &&
+                               settings_tab_ == SettingsTab::backup &&
+                               contains(git_backup_run_rect(), event.x,
+                                        event.y) &&
+                               !busy_ && !git_backup_busy_.load()) {
+                        start_git_backup();
                     }
                 } else if (!contains(account_panel_rect(), event.x,
                                      event.y)) {
@@ -6942,6 +7188,17 @@ private:
         if (picked_directory) {
             apply_path_picker_result(*picked_directory);
         }
+        std::optional<GitBackupOutcome> backup_outcome;
+        {
+            std::lock_guard lock(git_backup_mutex_);
+            if (git_backup_result_) {
+                backup_outcome = std::move(*git_backup_result_);
+                git_backup_result_.reset();
+            }
+        }
+        if (backup_outcome) {
+            apply_git_backup_outcome(*backup_outcome);
+        }
         std::deque<QueuedEvent> events;
         {
             std::lock_guard lock(queue_mutex_);
@@ -7348,6 +7605,16 @@ private:
                             status = "当前回合已停止";
                         }
                     }
+                    if (!shutting_down_.load() &&
+                        git_backup_enabled() && session_store &&
+                        !git_backup_busy_.load()) {
+                        const auto target =
+                            session_store->app_setting(
+                                "git_backup_path");
+                        if (target && !target->empty()) {
+                            start_git_backup(false);
+                        }
+                    }
                     break;
                 }
             }
@@ -7513,6 +7780,11 @@ private:
     std::atomic_bool path_picker_busy_{false};
     std::mutex path_picker_mutex_;
     std::optional<PathPickerResult> path_picker_result_;
+    std::jthread git_backup_thread_;
+    std::atomic_bool git_backup_busy_{false};
+    std::mutex git_backup_mutex_;
+    std::optional<GitBackupOutcome> git_backup_result_;
+    std::string backup_note_;
     bool model_menu_open_ = false;
     bool permission_menu_open_ = false;
     bool account_panel_open_ = false;
@@ -7613,6 +7885,7 @@ int run_rpc_mode(jing::AgentSettings settings) {
                          workspace_error.c_str());
             return 1;
         }
+        append_workspace_guidance(settings, store);
     }
     auto account = jing::DeepSeekAccount::open(session_root());
     const std::string base_model = settings.model;
@@ -8381,6 +8654,7 @@ int main(int argc, char **argv) {
                          workspace_error.c_str());
             return 1;
         }
+        append_workspace_guidance(settings, *app.session_store);
     }
     app.account = jing::DeepSeekAccount::open(session_root());
     app.default_model = settings.model;

@@ -483,6 +483,18 @@ bool SessionStore::ensure_schema() {
             ON operations(session_id, started_at);
         CREATE INDEX IF NOT EXISTS operations_workspace_time
             ON operations(workspace_root, started_at);
+        CREATE TABLE IF NOT EXISTS backups(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT '',
+            target TEXT NOT NULL,
+            ref TEXT NOT NULL,
+            message TEXT NOT NULL DEFAULT '',
+            session_id TEXT,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS backups_kind_time
+            ON backups(kind, created_at);
         CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
             title,
             text,
@@ -1145,6 +1157,63 @@ SessionStore::operation(std::string_view call_id) const {
         sqlite3_column_int64(statement.get(), 9));
     result.result_seq = static_cast<std::uint64_t>(
         sqlite3_column_int64(statement.get(), 10));
+    return result;
+}
+
+bool SessionStore::add_backup(std::string_view kind,
+                              std::string_view target,
+                              std::string_view source,
+                              std::string_view ref,
+                              std::string_view message,
+                              std::string_view session_id) {
+    if (db_ == nullptr || kind.empty() || target.empty() ||
+        ref.empty()) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "INSERT INTO backups(kind, source, target, ref, message, "
+        "session_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_text(1, kind);
+    statement.bind_text(2, source);
+    statement.bind_text(3, target);
+    statement.bind_text(4, ref);
+    statement.bind_text(5, message);
+    statement.bind_text(6, session_id);
+    statement.bind_int64(7, now_ms());
+    return statement.step_done();
+}
+
+std::optional<BackupInfo>
+SessionStore::latest_backup(std::string_view kind) const {
+    if (db_ == nullptr || kind.empty()) {
+        return std::nullopt;
+    }
+    Statement statement(
+        db_,
+        "SELECT id, kind, source, target, ref, message, session_id, "
+        "created_at FROM backups WHERE kind = ? "
+        "ORDER BY created_at DESC, id DESC LIMIT 1");
+    if (!statement) {
+        return std::nullopt;
+    }
+    statement.bind_text(1, kind);
+    if (!statement.step_row()) {
+        return std::nullopt;
+    }
+    BackupInfo result;
+    result.id = static_cast<std::uint64_t>(
+        sqlite3_column_int64(statement.get(), 0));
+    result.kind = column_text(statement.get(), 1);
+    result.source = column_text(statement.get(), 2);
+    result.target = column_text(statement.get(), 3);
+    result.ref = column_text(statement.get(), 4);
+    result.message = column_text(statement.get(), 5);
+    result.session_id = column_text(statement.get(), 6);
+    result.created_at = sqlite3_column_int64(statement.get(), 7);
     return result;
 }
 

@@ -74,6 +74,17 @@ struct Operation {
     std::uint64_t result_seq = 0;
 };
 
+struct BackupInfo {
+    std::uint64_t id = 0;
+    std::string kind;
+    std::string source;
+    std::string target;
+    std::string ref;
+    std::string message;
+    std::string session_id;
+    std::int64_t created_at = 0;
+};
+
 struct ArtifactInfo {
     std::string id;
     std::uint64_t size = 0;
@@ -160,6 +171,14 @@ public:
                           std::uint64_t result_seq);
     [[nodiscard]] std::optional<Operation>
     operation(std::string_view call_id) const;
+    bool add_backup(std::string_view kind,
+                    std::string_view target,
+                    std::string_view source,
+                    std::string_view ref,
+                    std::string_view message = {},
+                    std::string_view session_id = {});
+    [[nodiscard]] std::optional<BackupInfo>
+    latest_backup(std::string_view kind) const;
     bool switch_to(std::string_view id, std::size_t entry_window = 1000);
     bool append(Entry::Channel channel, Entry::Kind kind,
                 std::string title, std::string text,
