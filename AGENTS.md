@@ -94,6 +94,12 @@
     `jing.storage_snapshot` 用 fake `btrfs` 验证路径/保留逻辑，真实快照
     已在 `/mnt/data/jing-log` 子卷验证创建成功且 `ro=true`；会话状态目录
     需要指向该子卷，且删除旧快照需要 btrfs 管理权限。
+    btrfs 快照调研（2026-12-18）：快照不包含嵌套子卷；`/home` 是 `@home`
+    子卷，但 `~/jing` 当前只是空目录而不是子卷，因此面向工作区的快照需要
+    先创建独立子卷。快照会保留已删除的敏感数据（见 ArchWiki Security#Snapshots），
+    root helper 必须白名单 operation、校验路径与调用者 UID，不能暴露任意
+    root shell；删除快照要用户主动确认。参考 kernel.org btrfs 邮件列表
+    “using snapshot for backup: best practise?” 与 ArchWiki Security。
   - 进程观测用 `process_list`/`process_inspect`/`process_tree` 读取本机
     `/proc`；这些工具不跨 unixd 远端主机。
   - 终端语义用 `shell_tty`（POSIX PTY，独立会话/控制终端）；stdin 管道用
