@@ -109,6 +109,7 @@ nlohmann::json backup_json(const BackupInfo &backup) {
         std::filesystem::exists(backup.target, error) && !error;
     return nlohmann::json{
         {"ref", "backup:" + std::to_string(backup.id)},
+        {"stable_ref", "backup:" + std::to_string(backup.id)},
         {"id", backup.id},
         {"kind", backup.kind},
         {"ref_value", backup.ref},

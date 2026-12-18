@@ -759,7 +759,9 @@ backup:<backup_id>
 ```
 
 `memory_search` 同时查会话 FTS、operations_fts 和 backups；返回的这些引用
-可交给 `session_read`、`operation_context`、`backup_inspect` 展开。
+可交给 `session_read`、`operation_context`、`backup_inspect` 展开。备份对象
+保留 `ref` 兼容字段，同时提供无歧义的 `stable_ref`（`backup:<id>`）和
+`ref_value`（实际提交/快照名）。
 `operation_context` 会返回操作本身、邻近事件、通过 `backup_links` 显式
 关联的 created/restored/pre_restore/checkpoint/turn_backup 备份，以及按
 boot_id/时间窗查询的 journal；自动 Git/btrfs/状态备份按 turn 锚点挂到该

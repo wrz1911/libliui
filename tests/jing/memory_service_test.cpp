@@ -88,6 +88,12 @@ int main() {
         check(memory["backups"][0].value("ref", "").starts_with(
                   "backup:"),
               "backup has stable ref");
+        check(memory["backups"][0].value("stable_ref", "") ==
+                      memory["backups"][0].value("ref", "") &&
+                  !memory["backups"][0]
+                       .value("ref_value", "")
+                       .empty(),
+              "backup has unambiguous reference fields");
 
         const auto context = parse(
             jing::operation_context_json(store, operation->id, 5));

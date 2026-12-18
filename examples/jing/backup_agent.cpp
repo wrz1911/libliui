@@ -443,6 +443,8 @@ nlohmann::json backup_json(const BackupInfo &backup) {
         {"id", backup.id},
         {"kind", backup.kind},
         {"ref", backup.ref},
+        {"ref_value", backup.ref},
+        {"stable_ref", "backup:" + std::to_string(backup.id)},
         {"source", backup.source},
         {"target", backup.target},
         {"message", backup.message},

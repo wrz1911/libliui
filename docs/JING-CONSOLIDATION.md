@@ -92,6 +92,12 @@
    - 由 `jing.sessions` 的旧 SQLite schema 回归测试覆盖（先删新列，
      再重开检查列和数据恢复）。
 
+4. **备份 JSON 引用字段歧义**
+   - `backup_agent` 的 `ref` 是实际提交/快照名，`memory_service` 的 `ref`
+     是稳定引用、`ref_value` 才是实际值。
+   - 修复：两处都额外提供 `stable_ref` 与 `ref_value`，保留旧字段以兼容
+     已接入的调用；`jing.memory`/`jing.backup_agent` 覆盖。
+
 ### 3.2 仍需优先加固
 
 | 风险 | 建议 |
@@ -101,11 +107,10 @@
 | 自动快照时间桶和 helper 新命令 | 需要补 `snapshot-prune`/`prune` 的 helper 集成测试；旧 helper 降级路径已写但未自动验证 |
 | checkpoint 分类启发式 | 只读/写 shell 分类是保守启发式，可能误判/漏判；自定义工具默认当写操作为安全，但不能承诺精确 |
 | guard 不是沙箱 | shell 可通过相对路径/间接命令绕过；事件日志仍保存原始工具参数，脱敏只覆盖 operations |
-| `backup_type` 等 JSON 字段不一致 | `memory_service` 的 backup JSON 用 `ref` 表示稳定引用、`ref_value` 表示提交/快照名；`backup_agent` 用 `ref` 表示实际引用，文档和 AI 消费要统一 |
 | jobs/操作结果体积 | job result 直接存 SQLite；大结果没有截断/外置策略，长期可能膨胀 |
 | operation_context 性能 | RPC 路径在持有 store mutex 时查询 journal；应改为可超时、可关闭或查询后释放锁 |
 | 自动备份与 turn 关联 | 只关联到 turn 锚点前最后一个 operation；一个 turn 多个操作时看不到同一 turn 的所有备份 |
-| 迁移/并发测试 | 旧库迁移只能手工验证；`bind_text`/jobs 这类问题说明需要更多并发、锁和空值回归测试 |
+| 并发测试 | 旧库列迁移已补回归；“空 string_view”、会话索引顺序等说明还需要更多并发、锁和空值回归测试 |
 | schema 版本 | 目前靠列探测迁移，没有 `user_version`/原子迁移；未来新增列需要统一迁移流程 |
 
 ## 4. 能力不足（与设计目标或同类相比）
@@ -138,8 +143,7 @@
 ### P1
 
 1. jobs 多实例 owner/heartbeat 或启动清理范围限定。
-2. JSON backup 引用字段统一；operation_context 补同一 turn 的所有备份或明确
-   只关联 last operation。
+2. operation_context 补同一 turn 的所有备份或明确只关联 last operation。
 3. operation_context 的 journal 查询移出 store 长期锁，补超时/可关闭。
 4. 增加自动验证/演练调度与失败可见性。
 5. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。

@@ -127,6 +127,13 @@ int main() {
         check(status["backups"].is_array() &&
                   !status["backups"].empty(),
               "backup status lists backups");
+        if (!status["backups"].empty()) {
+            check(status["backups"][0].value("stable_ref", "")
+                          .starts_with("backup:") &&
+                      status["backups"][0].value("ref_value", "") ==
+                          status["backups"][0].value("ref", ""),
+                  "backup status exposes unambiguous reference fields");
+        }
         check(!status.value("deletion_available", true),
               "agent deletion is disabled");
 

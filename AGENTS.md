@@ -229,6 +229,8 @@
     `string_view` 空值被绑定为 NULL 的问题（`SessionStore::bind_text`）。
     旧库 migration 回归补入 `jing.sessions`：补 `sessions_parent` 索引
     必须等 `parent_id` 列存在；jobs 重启中断/清理补入 `jing.jobs`。
+    备份 JSON 增加 `stable_ref`/`ref_value` 消除 `memory_service` 与
+    `backup_agent` 的字段歧义，保留旧字段兼容。
     真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
     仍需重新安装，目前测试只检查帮助输出，真实删除未自动验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
