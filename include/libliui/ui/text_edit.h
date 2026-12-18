@@ -7,6 +7,7 @@
 #include "libliui/core/export.h"
 #include "libliui/core/input.h"
 #include "libliui/ui/export.h"
+#include "libliui/ui/event.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -131,6 +132,16 @@ libliui_ui_text_edit_apply_text_input(
     libliui_ui_text_edit *edit,
     const libliui_core_text_input_event *event,
     bool *out_text_changed);
+
+/*
+ * Adapter for common UI event dispatch. It handles TEXT_INPUT and pressed KEY
+ * events carrying printable text, using insert_key_text for the latter. Other
+ * keys and pointer events are reported unhandled; focus and special-key
+ * mapping remain with the caller. The edit must outlive the target.
+ */
+LIBLIUI_UI_API libliui_result
+libliui_ui_text_edit_event_target(libliui_ui_text_edit *edit,
+                                  libliui_ui_event_target *out_target);
 
 #ifdef __cplusplus
 }

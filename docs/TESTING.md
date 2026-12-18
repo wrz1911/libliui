@@ -1682,7 +1682,7 @@ bash scripts/install_smoke.sh static media-static file-picker-static
 LIBLIUI_CI_PRESETS='asan media-asan' bash scripts/ci.sh
 ```
 
-- `core.abi_inventory` 检查 118 个公共 C 头恰好被 11 份头快照覆盖，并检查
+- `core.abi_inventory` 检查 119 个公共 C 头恰好被 11 份头快照覆盖，并检查
   30 个公共共享库 target 都有符号基线；
 - `dev`、`static`、`image`、`image-static`、`net`、`net-static`、`icons`、
   `icons-static`、`media`、`media-static`、`jing`、`calendar`、
@@ -1691,8 +1691,30 @@ LIBLIUI_CI_PRESETS='asan media-asan' bash scripts/ci.sh
 - 安装烟测的外部共享/静态消费者全部通过，覆盖 core、UI、unix、media
   metadata 与 `libliui::ui_file_picker`；文件选择器共享/静态 `pkg-config`
   直接消费也通过；
-- ASan/UBSan：`asan` 71/71、`media-asan` 127/127 通过；期间修复
+- ASan/UBSan：`asan` 72/72、`media-asan` 128/128 通过；另启用
+  `LIBLIUI_BUILD_UI_FILE_PICKER=ON` 后事件分发与文件选择器相关测试 4/4 通过；
+  期间修复
   `agency.c_abi` 输出指针复用泄漏并澄清 `libliui_agency_session_handle_json`
   的输出生命周期；
 - 审计发现并修复文件选择器测试预设、CMake 组件 FOUND、静态 pkg-config、
   CI/安装覆盖和 ABI 库存检查等缺口；未发现需修改现有公共 C ABI 布局的问题。
+
+## 58. 公共 UI 通用事件分发（2026-12-18）
+
+```sh
+cmake --preset file-picker
+cmake --build build-file-picker -j 4
+ctest --test-dir build-file-picker -R \
+  '^(ui\.event|ui\.file_picker|ui\.abi_symbols|ui\.abi_headers|ui_file_picker\.abi_(symbols|headers))$' \
+  --output-on-failure
+```
+
+- `ui.event` 验证事件信封校验、目标顺序、首个 handled 停止、非 OK 错误中止、
+  无目标调用、非法 struct_size/空 handler/未知类型拒绝；
+- `TextEdit` 适配器验证 TEXT_INPUT、可打印 KEY 文本回退、特殊键/Ctrl 组合键
+  和 pointer 事件留给应用；`FilePicker` 适配器通过通用分发完成 pointer 与
+  Enter 接受路径；
+- C++26 `event.hpp`/`TextEdit::event_target()`/`FilePicker::event_target()`
+  的编译与分发路径也在测试中覆盖；焦点、Tab 遍历和浮层仍由应用持有；
+- ABI 符号/头快照与 `core.abi_inventory` 同步更新（新增公共 C 头后为 119 个
+  公共 C 头）。

@@ -6,6 +6,7 @@
 #include "libliui/core/error.h"
 #include "libliui/core/input.h"
 #include "libliui/ui/canvas.h"
+#include "libliui/ui/event.h"
 #include "libliui/ui/export.h"
 
 #ifdef __cplusplus
@@ -98,6 +99,16 @@ LIBLIUI_UI_FILE_PICKER_API libliui_result
 libliui_ui_file_picker_text_input(
     libliui_ui_file_picker *picker,
     const libliui_core_text_input_event *event, bool *out_handled);
+
+/*
+ * Adapter for common public-UI event dispatch. It forwards pointer, key and
+ * text-input events to the picker and still leaves focus, target order and
+ * pointer capture to the application.
+ */
+LIBLIUI_UI_FILE_PICKER_API libliui_result
+libliui_ui_file_picker_event_target(
+    libliui_ui_file_picker *picker,
+    libliui_ui_event_target *out_target);
 
 LIBLIUI_UI_FILE_PICKER_API libliui_result
 libliui_ui_file_picker_set_directory(libliui_ui_file_picker *picker,

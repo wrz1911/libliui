@@ -2305,3 +2305,59 @@ libliui_ui_file_picker_get_path(const libliui_ui_file_picker *picker,
     *out_length = static_cast<std::uint32_t>(path.size());
     return LIBLIUI_RESULT_OK;
 }
+
+namespace {
+
+libliui_result file_picker_event_handler(
+    void *userdata, const libliui_ui_event *event, bool *out_handled) {
+    if (userdata == nullptr || event == nullptr ||
+        out_handled == nullptr ||
+        event->struct_size < sizeof(libliui_ui_event)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_handled = false;
+    auto *picker = static_cast<libliui_ui_file_picker *>(userdata);
+    switch (event->type) {
+        case LIBLIUI_UI_EVENT_POINTER:
+            if (event->pointer == nullptr ||
+                event->pointer->struct_size <
+                    sizeof(libliui_core_pointer_event)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_ui_file_picker_pointer(
+                picker, event->pointer, out_handled);
+        case LIBLIUI_UI_EVENT_KEY:
+            if (event->key == nullptr ||
+                event->key->struct_size <
+                    sizeof(libliui_core_key_event)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_ui_file_picker_key(
+                picker, event->key, out_handled);
+        case LIBLIUI_UI_EVENT_TEXT_INPUT:
+            if (event->text_input == nullptr ||
+                event->text_input->struct_size <
+                    sizeof(libliui_core_text_input_event)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_ui_file_picker_text_input(
+                picker, event->text_input, out_handled);
+        default:
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_ui_file_picker_event_target(
+    libliui_ui_file_picker *picker,
+    libliui_ui_event_target *out_target) {
+    if (picker == nullptr || out_target == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_target->struct_size = sizeof(libliui_ui_event_target);
+    out_target->handler = file_picker_event_handler;
+    out_target->userdata = picker;
+    return LIBLIUI_RESULT_OK;
+}

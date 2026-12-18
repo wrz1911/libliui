@@ -530,6 +530,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-462 | A7 阶段二：景的 `EntryViewCache` 改为公共 `DocumentFlow` 适配器：保持会话/通道过滤映射 `indices`，通过共享 `DocumentHitTester` 回调提供条目测量与 pointer hit，绘制和轨迹跳转读取 flow 的缓存高度/偏移；景现有的应用层滚动动画与跨通道 `TextSelection` 仍由应用持有（公共 flow 已提供对应状态/API） | 验证公共多条目流能承接唯一消费者并删除景本地的高度/偏移/失效/预算算法；不把景的会话通道过滤和滚动动画细节塞进公共库；应用层跨通道选区带 channel/all_channels 语义，保持现有行为，B-461、B-448 |
 | B-463 | A6 文件选择器：用户选择自绘方案；新增可选 `libliui_ui_file_picker` 模块（C ABI 与 C++ `ui::FilePicker`），应用在窗口内绘制并转发 pointer/key/text-input；支持打开多选、保存、选择目录、路径/过滤/保存文件名输入、懒加载目录树、目录导航与键盘/IME 文本编辑；同步扫描目录；不使用 XDG portal，不处理 flatpak Document portal 授权；删除不存在的 `libliui_portal`/`LIBLIUI_BUILD_PORTAL` 文档声明 | 用户明确选择公共 UI 自绘文件选择器；保持可选模块和公共 UI 边界，不依赖 portal/GTK 或外部 kdialog/zenity 进程；文档必须与真实目标一致，B-448 |
 | B-464 | B3 方向确认：应用/UI 持有焦点、文本、选区与 Canvas 状态并作为唯一写入者同步进 World；World 只保存共享语义快照、节点/命令/事件/时间/授权并路由 action/command/input；Agency Host 保持组合根，不拥有事件循环、handler 安装或状态路由；公共 UI 增加通用事件分发，但全局焦点、键盘遍历和浮层焦点语义仍由应用/World 持有；无障碍保持公共节点/动作快照与可选 World 投影边界；v0.1 ABI 冻结推迟到完整兼容性审计之后 | 用户于 2026-12-18 在 B3 评审中选择“应用/UI 持有状态，World 只做共享语义与路由”“公开事件分发但焦点由应用持有”，并要求先做完整兼容性审计再冻结；不把内部即时模式 UI 的焦点/浮层状态机直接暴露为冻结 ABI，B-448、A4、A7、A6 |
+| B-465 | B3 收尾：实现公共 UI 通用事件分发 `libliui_ui_event_*`、有序目标分发、TextEdit/FilePicker 事件适配器；首轮兼容性审计与事件分发增量审计通过，v0.1 ABI 于 2026-12-18 冻结（0.1.0 / SOVERSION 0）；后续只允许兼容追加 | 用户确认先实现事件分发首版并增量重跑 ABI/测试审计后再冻结；事件分发不拥有焦点，特殊键位映射/焦点遍历/浮层仍由应用或 World 持有；B-464、ABI-COMPATIBILITY-AUDIT.md |
 
 ## 3. 继承自 Lyren
 

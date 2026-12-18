@@ -893,3 +893,72 @@ libliui_ui_text_edit_apply_text_input(
         return LIBLIUI_RESULT_INTERNAL;
     }
 }
+
+namespace {
+
+libliui_result text_edit_event_handler(
+    void *userdata, const libliui_ui_event *event, bool *out_handled) {
+    if (userdata == nullptr || event == nullptr ||
+        out_handled == nullptr ||
+        event->struct_size < sizeof(libliui_ui_event)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_handled = false;
+    auto *edit = static_cast<libliui_ui_text_edit *>(userdata);
+    switch (event->type) {
+        case LIBLIUI_UI_EVENT_TEXT_INPUT: {
+            if (event->text_input == nullptr ||
+                event->text_input->struct_size <
+                    sizeof(libliui_core_text_input_event)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            bool changed = false;
+            const libliui_result result =
+                libliui_ui_text_edit_apply_text_input(
+                    edit, event->text_input, &changed);
+            if (result == LIBLIUI_RESULT_OK) {
+                *out_handled = true;
+            }
+            return result;
+        }
+        case LIBLIUI_UI_EVENT_KEY: {
+            const libliui_core_key_event *key = event->key;
+            if (key == nullptr ||
+                key->struct_size < sizeof(libliui_core_key_event)) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            if (!key->pressed || key->text_length == 0 ||
+                key->text == nullptr ||
+                (key->mods & (LIBLIUI_CORE_MODIFIER_CTRL |
+                              LIBLIUI_CORE_MODIFIER_ALT |
+                              LIBLIUI_CORE_MODIFIER_SUPER)) != 0) {
+                return LIBLIUI_RESULT_OK;
+            }
+            const libliui_result result =
+                libliui_ui_text_edit_insert_key_text(
+                    edit, key->text, key->text_length);
+            if (result == LIBLIUI_RESULT_OK) {
+                *out_handled = true;
+            }
+            return result;
+        }
+        case LIBLIUI_UI_EVENT_POINTER:
+            return LIBLIUI_RESULT_OK;
+        default:
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+}
+
+} // namespace
+
+extern "C" libliui_result
+libliui_ui_text_edit_event_target(libliui_ui_text_edit *edit,
+                                  libliui_ui_event_target *out_target) {
+    if (edit == nullptr || out_target == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    out_target->struct_size = sizeof(libliui_ui_event_target);
+    out_target->handler = text_edit_event_handler;
+    out_target->userdata = edit;
+    return LIBLIUI_RESULT_OK;
+}

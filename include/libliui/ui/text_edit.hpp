@@ -10,6 +10,7 @@
 
 #include "libliui/core/input.hpp"
 #include "libliui/ui/error.hpp"
+#include "libliui/ui/event.hpp"
 #include "libliui/ui/text_edit.h"
 
 namespace libliui::ui {
@@ -42,6 +43,17 @@ public:
     // ui::TextLayout). Do not destroy or outlive the TextEdit.
     [[nodiscard]] libliui_ui_text_edit *native_handle() const noexcept {
         return handle_;
+    }
+
+    [[nodiscard]] std::expected<EventTarget, Error>
+    event_target() const {
+        EventTarget target{};
+        const libliui_result result =
+            libliui_ui_text_edit_event_target(handle_, &target);
+        if (result != LIBLIUI_RESULT_OK) {
+            return std::unexpected(make_error(result));
+        }
+        return target;
     }
 
     static std::expected<TextEdit, Error>

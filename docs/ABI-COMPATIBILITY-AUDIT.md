@@ -1,43 +1,45 @@
 # v0.1 ABI/API 兼容性审计（B3）
 
-状态：**首轮审计完成（2026-12-18）**；**v0.1 ABI 尚未冻结**。B-464 选择先完成
-完整兼容性审计，再单独确认冻结；本报告记录冻结前的基线证据、发现和修复。
+状态：**审计完成（2026-12-18）**；**v0.1 ABI 已冻结**（B-465）。B-464 选择
+先完成完整兼容性审计，再单独确认冻结；公共 UI 通用事件分发随后按用户确认
+实现并完成增量审计。本报告记录冻结前的基线证据、发现和修复。
 
 ## 1. 范围与基线
 
 - 审计对象：当前 `0.1.0` 的公共 C ABI、公共 C++26 封装、可选模块、共享/
   静态构建、安装前缀和外部消费者；
-- 基线：A6 提交 `5bd7513`。B3 审计本身不改变公共 C ABI 符号或结构体布局；
+- 基线：A6 提交 `5bd7513`、B3 首轮审计提交 `ae470e6`；随后追加公共 UI 通用
+  事件分发 ABI 并执行增量审计。B3 未改变已有公共 C ABI 符号或结构体布局，
   `include/libliui/agency/agency.h` 仅补充输出指针所有权注释；
 - 仓库当前没有历史 release tag，因此这是首个冻结前基线，不是与旧发布的
   二进制差异审计；
 - 不在范围：内部 `libliui_ui_internal`/`libliui_ui_atspi`、不安装的 internal
   target、C++ 二进制 ABI、Windows/macOS；
 - 交互与无障碍边界按 [PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md) 和 B-464
-  执行；本轮只记录评估，不实现新的公共事件分发 ABI。
+  执行；通用事件分发首版已实现并纳入本次增量审计。
 
 ## 2. 结论
 
 当前 `0.1.0` 公共 ABI 的兼容性审计通过：
 
-- 118 个公共 C 头全部由 11 份头快照覆盖；
+- 119 个公共 C 头全部由 11 份头快照覆盖（事件分发加入后；首轮为 118）；
 - 30 个公共共享库 target 全部有同名 `expected_*_abi.txt` 符号基线；
 - 全部公共预设构建与测试通过，安装前缀上的共享/静态外部消费者通过，
-  ASan/UBSan 回归通过；
+  ASan/UBSan 回归通过；事件分发加入后的全矩阵与增量 ABI 测试再次通过；
 - 审计发现并修复了测试预设、CMake 包组件标记、静态 pkg-config、CI/安装覆盖
   和测试泄漏等缺口（见第 6 节）；
-- **未发现需要修改现有公共 C ABI 符号或结构体布局的兼容性问题**。
+- **未发现需要修改已有公共 C ABI 符号或结构体布局的兼容性问题**；
 
-v0.1 ABI 冻结尚未宣布；若在冻结前加入通用事件分发 API，需要把它纳入同一
-符号/头/安装审计后再冻结。
+公共 UI 通用事件分发作为冻结前最终追加已通过增量审计；v0.1 ABI 于
+2026-12-18 冻结（B-465），后续只允许追加。
 
 ## 3. 公共表面清单
 
-- 公共 C 头：`include/libliui/*/*.h` 共 118 个，分布在 11 份
+- 公共 C 头：`include/libliui/*/*.h` 共 119 个，分布在 11 份
   `expected_*_abi_headers.txt` 中；新增的 `core.abi_inventory` 自动检查
   “每个公共头恰好属于一个头快照”和“每个共享库 target 都有符号基线”；
 - 公共共享库：30 个 target 与 30 份时点符号清单匹配；
-- 公共 C++26 头：101 个 `.hpp` 均被仓库测试/示例直接或间接包含编译；C++
+- 公共 C++26 头：102 个 `.hpp` 均被仓库测试/示例直接或间接包含编译；C++
   封装仍是源码级 API，不承诺跨编译器二进制 ABI（见 ABI-POLICY 第 6 节）；
 - 公共 ABI 头快照与实际 C11 编译检查包括函数签名、typedef、枚举值、结构体
   大小/对齐/字段偏移和版本宏。
@@ -57,21 +59,21 @@ env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR \
 
 | 预设 | 测试结果 |
 |---|---|
-| `dev` | 98/98 |
-| `static` | 86/86 |
-| `image` | 75/75 |
-| `image-static` | 92/92 |
-| `net` | 74/74 |
-| `net-static` | 90/90 |
-| `icons` | 74/74 |
-| `icons-static` | 90/90 |
-| `media` | 127/127 |
-| `media-static` | 160/160 |
-| `jing` | 98/98 |
-| `calendar` | 75/75 |
-| `calendar-static` | 92/92 |
-| `file-picker` | 74/74 |
-| `file-picker-static` | 89/89 |
+| `dev` | 99/99 |
+| `static` | 87/87 |
+| `image` | 76/76 |
+| `image-static` | 93/93 |
+| `net` | 75/75 |
+| `net-static` | 91/91 |
+| `icons` | 75/75 |
+| `icons-static` | 91/91 |
+| `media` | 128/128 |
+| `media-static` | 161/161 |
+| `jing` | 99/99 |
+| `calendar` | 76/76 |
+| `calendar-static` | 93/93 |
+| `file-picker` | 75/75 |
+| `file-picker-static` | 90/90 |
 
 Sanitizer 回归（`asan`/`media-asan`，含 ASan、UBSan、LeakSanitizer）：
 
@@ -82,12 +84,12 @@ env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR \
 
 | 预设 | 测试结果 |
 |---|---|
-| `asan` | 71/71 |
-| `media-asan` | 127/127 |
+| `asan` | 72/72 |
+| `media-asan` | 128/128 |
 
 另将 `LIBLIUI_BUILD_UI_FILE_PICKER=ON` 加入本地 `asan` 配置后，
-`ui.file_picker` 与文件选择器 ABI 测试 3/3 通过；该额外模块不改变默认
-`asan` 预设。
+`ui.event`、`ui.file_picker` 与文件选择器 ABI 测试 4/4 通过；该额外模块不
+改变默认 `asan` 预设。
 
 ## 5. 安装、包配置与 pkg-config
 
@@ -122,10 +124,10 @@ bash scripts/install_smoke.sh static media-static file-picker-static
 审计后新增的 `core.abi_inventory` 报告：
 
 ```text
-ABI header inventory matches: 118 headers covered by 11 snapshots; 30 shared targets have symbol baselines
+ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared targets have symbol baselines
 ```
 
-## 7. 剩余风险与冻结前条件
+## 7. 剩余风险与冻结后约束
 
 - 当前没有 v0.1 之前的发布 tag；本轮建立的是首个可对比基线，不能替代将来的
   二进制兼容性回归；
@@ -134,9 +136,9 @@ ABI header inventory matches: 118 headers covered by 11 snapshots; 30 shared tar
   符号/头快照、全预设构建测试和安装消费者为证据；
 - `calendar`/`calendar-static` 依赖外部 tyme 包，未加入 CI 默认预设；本轮已在
   本地带 PIC 的 tyme 前缀上通过，但 CI 覆盖仍需依赖可用时补充；
-- B-464 已确认的公共 UI 通用事件分发目前只是方向，具体 C ABI 与首批适配
-  尚未实现；若在冻结前加入，需重新执行本审计的符号/头/安装/测试部分；
-- v0.1 ABI 冻结等待用户确认。
+- 公共 UI 通用事件分发（事件信封、目标回调、有序分发链、TextEdit/
+  FilePicker 适配器）已实现并纳入本次增量审计；v0.1 ABI 于 2026-12-18
+  冻结（B-465），后续新增接口只允许兼容追加。
 
 ## 8. 外部参考
 

@@ -64,6 +64,11 @@ target_link_libraries(libliui_ui_text_edit_test PRIVATE libliui_ui)
 add_test(NAME ui.text_edit COMMAND libliui_ui_text_edit_test)
 set_tests_properties(ui.text_edit PROPERTIES TIMEOUT 15)
 
+add_executable(libliui_ui_event_test test_event.cpp)
+target_link_libraries(libliui_ui_event_test PRIVATE libliui_ui)
+add_test(NAME ui.event COMMAND libliui_ui_event_test)
+set_tests_properties(ui.event PROPERTIES TIMEOUT 15)
+
 add_executable(libliui_ui_document_flow_test test_document_flow.cpp)
 target_link_libraries(libliui_ui_document_flow_test PRIVATE libliui_ui)
 add_test(NAME ui.document_flow COMMAND libliui_ui_document_flow_test)

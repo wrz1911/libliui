@@ -17,12 +17,9 @@
 - 公共 UI 交互 API：文本编辑状态与离屏视觉布局/光标/选区几何已分别由
   `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`
-  覆盖（见 B-461）；B-464 已确认增加通用事件分发，但全局焦点、键盘遍历与
-  浮层语义继续由应用/World 持有；通用事件分发的具体 ABI 形态与首批适配
-  范围仍待设计确认；
-- v0.1 ABI 冻结已确认推迟到完整 ABI/API 兼容性审计之后（B-464）；首轮审计
-  已完成并见 [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)，
-  v0.1 冻结确认仍待用户决定；
+  覆盖（见 B-461）；通用事件分发首版已实现（`libliui_ui_event_*`，B-464），
+  但全局焦点、特殊键位映射、键盘遍历与浮层语义继续由应用/World 持有；
+  后续若要把这些语义公开，需另立设计与公共 ABI 阶段；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；

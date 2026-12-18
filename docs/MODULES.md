@@ -522,7 +522,8 @@ option(LIBLIUI_BUILD_UI_CALENDAR "Build optional traditional calendar module (re
   `libliui_ui_file_picker_static`；
 - 公共边界：`include/libliui/ui/file_picker.h`/`.hpp`，C ABI
   `libliui_ui_file_picker_*` 与 C++26 `FilePicker`/`FilePickerOptions`/
-  `FilePickerResult`；
+  `FilePickerResult`；并提供 `libliui_ui_file_picker_event_target` 接入公共
+  UI 通用事件分发；
 - 语义：应用在窗口内提供 bounds 并转发 pointer/key/text-input；支持打开
   多选、保存、选择目录、路径输入、过滤输入、保存文件名、懒加载目录树、
   目录导航、键盘/IME 文本输入和指针选择；结果是 accepted/cancelled 及

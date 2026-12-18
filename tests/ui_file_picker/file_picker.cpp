@@ -11,6 +11,7 @@
 
 #include "internal.hpp"
 #include "libliui/ui/canvas.h"
+#include "libliui/ui/event.h"
 #include "libliui/ui/file_picker.h"
 #include "libliui/ui/file_picker.hpp"
 #include "libliui/ui/theme.h"
@@ -360,6 +361,57 @@ int main() {
         libliui_ui_file_picker_destroy(picker);
     }
 
+    desc.mode = LIBLIUI_UI_FILE_PICKER_OPEN_FILES;
+    desc.file_name = nullptr;
+    desc.file_name_length = 0;
+    picker = nullptr;
+    check(libliui_ui_file_picker_create(&desc, &picker) ==
+              LIBLIUI_RESULT_OK &&
+              picker != nullptr,
+          "create event-target picker");
+    if (picker != nullptr) {
+        bool handled = false;
+        libliui_ui_event_target target{};
+        check(libliui_ui_file_picker_draw(
+                  &canvas, picker, {0.0f, 0.0f, 800.0f, 600.0f}) ==
+                  LIBLIUI_RESULT_OK &&
+                  libliui_ui_file_picker_event_target(picker, &target) ==
+                      LIBLIUI_RESULT_OK,
+              "file picker event target");
+        libliui_core_pointer_event click =
+            pointer_event(LIBLIUI_CORE_POINTER_PRESS, 300.0f, 173.0f, 1);
+        libliui_ui_event event{};
+        event.struct_size = sizeof(event);
+        event.type = LIBLIUI_UI_EVENT_POINTER;
+        event.pointer = &click;
+        check(libliui_ui_event_dispatch(&target, 1, &event, &handled) ==
+                  LIBLIUI_RESULT_OK &&
+                  handled,
+              "dispatch pointer to picker");
+        libliui_core_key_event enter = key_event(XKB_KEY_Return);
+        event = {};
+        event.struct_size = sizeof(event);
+        event.type = LIBLIUI_UI_EVENT_KEY;
+        event.key = &enter;
+        check(libliui_ui_event_dispatch(&target, 1, &event, &handled) ==
+                  LIBLIUI_RESULT_OK &&
+                  handled,
+              "dispatch key to picker");
+        libliui_ui_file_picker_result result{};
+        result.struct_size = sizeof(result);
+        check(libliui_ui_file_picker_get_result(picker, &result) ==
+                  LIBLIUI_RESULT_OK &&
+                  result.status ==
+                      LIBLIUI_UI_FILE_PICKER_STATUS_ACCEPTED &&
+                  result.path_count == 1 &&
+                  path_text(picker, 0) == accepted,
+              "event-target picker result");
+        check(libliui_ui_file_picker_event_target(nullptr, nullptr) ==
+                  LIBLIUI_RESULT_INVALID_ARGUMENT,
+              "null file picker event target");
+        libliui_ui_file_picker_destroy(picker);
+    }
+
     {
         libliui::ui::FilePickerOptions options;
         options.directory = root_text;
@@ -369,6 +421,9 @@ int main() {
             const auto directory = wrapped->directory();
             check(directory && *directory == root_text,
                   "C++ wrapper directory");
+            const auto target = wrapped->event_target();
+            check(target.has_value(),
+                  "C++ wrapper event target");
         }
     }
 

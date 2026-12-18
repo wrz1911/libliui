@@ -22,6 +22,7 @@ headers:
   libliui/ui/document.h
   libliui/ui/document_flow.h
   libliui/ui/document_table.h
+  libliui/ui/event.h
   libliui/ui/export.h
   libliui/ui/file_picker.h
   libliui/ui/i18n.h
@@ -715,6 +716,26 @@ header libliui/ui/document_table.h
   function libliui_ui_document_table_draw : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_rect)
   function libliui_ui_document_table_link_at : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, float, float, _Bool *, const char **, uint32_t *)
   function libliui_ui_document_table_measure : libliui_result (const libliui_ui_canvas *, const libliui_ui_document_table_desc *, libliui_ui_document_table_layout *)
+header libliui/ui/event.h
+  enum libliui_ui_event_type underlying=unsigned int size=4 align=4
+    LIBLIUI_UI_EVENT_POINTER = 1
+    LIBLIUI_UI_EVENT_KEY = 2
+    LIBLIUI_UI_EVENT_TEXT_INPUT = 3
+  struct libliui_ui_event size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field type : uint32_t @byte=4
+    field pointer : const libliui_core_pointer_event * @byte=8
+    field key : const libliui_core_key_event * @byte=16
+    field text_input : const libliui_core_text_input_event * @byte=24
+  struct libliui_ui_event_target size=24 align=8
+    field struct_size : uint32_t @byte=0
+    field handler : libliui_ui_event_handler_fn @byte=8
+    field userdata : void * @byte=16
+  typedef libliui_ui_event = struct libliui_ui_event
+  typedef libliui_ui_event_handler_fn = libliui_result (*)(void *, const libliui_ui_event *, _Bool *)
+  typedef libliui_ui_event_target = struct libliui_ui_event_target
+  typedef libliui_ui_event_type = enum libliui_ui_event_type
+  function libliui_ui_event_dispatch : libliui_result (const libliui_ui_event_target *, uint32_t, const libliui_ui_event *, _Bool *)
 header libliui/ui/export.h
   macro LIBLIUI_UI_FILE_PICKER_API = __attribute__((visibility("default")))
   macro LIBLIUI_UI_FILE_PICKER_API = __declspec(dllexport)
@@ -759,6 +780,7 @@ header libliui/ui/file_picker.h
   function libliui_ui_file_picker_create : libliui_result (const libliui_ui_file_picker_desc *, libliui_ui_file_picker **)
   function libliui_ui_file_picker_destroy : void (libliui_ui_file_picker *)
   function libliui_ui_file_picker_draw : libliui_result (const libliui_ui_canvas *, libliui_ui_file_picker *, libliui_rect)
+  function libliui_ui_file_picker_event_target : libliui_result (libliui_ui_file_picker *, libliui_ui_event_target *)
   function libliui_ui_file_picker_get_directory : libliui_result (const libliui_ui_file_picker *, const char **, uint32_t *)
   function libliui_ui_file_picker_get_path : libliui_result (const libliui_ui_file_picker *, uint32_t, const char **, uint32_t *)
   function libliui_ui_file_picker_get_result : libliui_result (const libliui_ui_file_picker *, libliui_ui_file_picker_result *)
@@ -1480,6 +1502,7 @@ header libliui/ui/text_edit.h
   function libliui_ui_text_edit_destroy : void (libliui_ui_text_edit *)
   function libliui_ui_text_edit_discard_key_fallback : libliui_result (libliui_ui_text_edit *, const char *, uint32_t)
   function libliui_ui_text_edit_erase_selection : libliui_result (libliui_ui_text_edit *, _Bool *)
+  function libliui_ui_text_edit_event_target : libliui_result (libliui_ui_text_edit *, libliui_ui_event_target *)
   function libliui_ui_text_edit_get_preedit : libliui_result (const libliui_ui_text_edit *, const char **, uint32_t *, int32_t *)
   function libliui_ui_text_edit_get_selection : libliui_result (const libliui_ui_text_edit *, uint32_t *, uint32_t *)
   function libliui_ui_text_edit_get_text : libliui_result (const libliui_ui_text_edit *, const char **, uint32_t *)

@@ -1,6 +1,7 @@
 # ABI 策略
 
-> 状态：设计草案。公共 ABI 在 v0.1 冻结前仍可修订。
+> 状态：v0.1 ABI 已冻结（2026-12-18，B-465，0.1.0 / SOVERSION 0）。
+> 冻结后只允许兼容追加；破坏性变更进入下一个 ABI major。
 
 `libliui` 用 Clang 作为唯一编译器基线，但这不等于可以使用 C++ 二进制 ABI 作为
 长期契约：Linux 使用 Itanium C++ ABI，Windows 使用 Microsoft C++ ABI，二者不是同一
@@ -141,7 +142,7 @@ libliui_core_window_create(libliui_core_app *app,
 
 - 公共 C 头是接口唯一真源；文档由头文件或人工同步维护；
 - ABI baseline 已建立：30 个公共共享库 target 均有 `expected_*_abi.txt` 符号
-  基线，118 个公共 C 头由 11 份头快照覆盖，`core.abi_inventory` 防止遗漏；
+  基线，119 个公共 C 头由 11 份头快照覆盖，`core.abi_inventory` 防止遗漏；
   当前没有历史发布 tag，因此这是首个冻结前基线，而非与旧发布的对比；
 - 每次公共 ABI 改动都要在决策/迁移记录中说明影响；
 - 可选用 `abi-compliance-checker`、`libabigail` 或自定义符号/布局检查工具，
@@ -743,29 +744,32 @@ libliui_core_canvas_draw_icon
 
 ## 10. v0.1 冻结复核
 
-状态：**v0.1 ABI 尚未冻结**。B-464 已确认先完成完整兼容性审计，再单独确认
-冻结；首轮审计与证据见
+状态：**v0.1 ABI 已冻结（2026-12-18，B-465）**。B-464 已确认先完成完整
+兼容性审计，再单独确认冻结；公共 UI 事件分发随后按用户确认实现并完成增量
+审计。审计与证据见
 [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)（2026-12-18）。
 
 当前公开 UI 不再限于 draw-only：公开 `TextEdit`、`TextLayout`、`DocumentFlow`
 和可选 `FilePicker` 是显式有状态控制器；全局焦点、键盘遍历、默认取消和浮层
-焦点语义仍由应用/World 持有。B-464 确定公共 UI 增加通用事件分发，但其具体
-C ABI 与首批适配尚未实现；完整边界见
+焦点语义仍由应用/World 持有。B-464 确定公共 UI 增加通用事件分发；其
+`libliui_ui_event_*` 首版及 TextEdit/FilePicker 适配器已在冻结前实现；完整
+边界见
 [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)。
 
 在 v0.1 冻结前至少保留以下证据（2026-12-18 审计结果）：
 
-- [x] C ABI 导出符号与公共头快照（30 个共享 target、118 个 C 头、11 份头快照）；
+- [x] C ABI 导出符号与公共头快照（30 个共享 target、119 个 C 头、11 份头快照）；
 - [x] C11/C++26 头文件编译、共享/静态链接和安装后外部消费者 smoke；
 - [x] 每个可选模块的独立开关与静态支持；
 - [x] ASan/UBSan 与坏输入/ABI 边界回归；
 - [x] 运行时压力与性能基线；
 - [x] 公开 UI 交互/无障碍边界的明确决策（B-464）；
 - [x] 完整 ABI/API 兼容性审计（首轮，见审计报告）；
-- [ ] v0.1 ABI 冻结的用户确认，以及在冻结前加入事件分发 ABI（若选择）后的
-  增量复核。
+- [x] 冻结前事件分发 ABI 的增量复核；
+- [x] v0.1 ABI 冻结的用户确认（B-465）。
 
-结论：当前公开 `0.1.0` C ABI 的兼容性审计通过，但**冻结尚未宣布**。
+结论：当前公开 `0.1.0` C ABI 已完成兼容性审计并**冻结**；后续只允许兼容
+追加。
 
 ## 11. 文本布局与只读文档（0.1.0 新增）
 
@@ -1011,3 +1015,22 @@ C ABI 与首批适配尚未实现；完整边界见
   portal 授权，也不绘制模态背景或接管应用焦点；
 - 以上为追加 ABI；模块符号/头快照与 `ui.file_picker` 测试同步，公共
   `libliui_ui` 头快照包含新增的公共 C 头。
+
+## 31. 公共 UI 事件分发（0.1.0 新增，冻结前最终追加）
+
+- 新增 `include/libliui/ui/event.h` / `event.hpp` 与 `libliui_ui_event_*`：
+  `libliui_ui_event` 以 `struct_size` 版本化，`type` 选择 pointer/key/
+  text-input 并引用相应 core 事件；`libliui_ui_event_target` 是
+  `handler + userdata` 回调；`libliui_ui_event_dispatch` 在调用前校验全部
+  目标，按调用方顺序转发，首个设置 `handled` 的目标停止分发，非 OK 错误
+  立即返回；
+- 事件指针、目标列表、焦点与指针捕获都由调用方持有；分发对象不保存焦点、
+  不执行 Tab 遍历、不实现浮层/模态焦点陷阱、不默认处理 Escape/Enter；
+- `libliui_ui_text_edit_event_target` 处理 TEXT_INPUT 和按下且带可打印文本
+  的 KEY（使用 `insert_key_text`）；不新增特殊键映射。可选模块新增
+  `libliui_ui_file_picker_event_target` 转发 pointer/key/text-input；
+  `DocumentFlow` 继续复用已有 pointer/selection API；
+- 事件分发为追加 C ABI；`ui.event`、`ui.file_picker` 与 ABI 头/符号快照
+  同步，C++26 `event.hpp`、`TextEdit::event_target()` 和
+  `FilePicker::event_target()` 只做源码级封装；
+- 本接口加入后执行增量兼容性审计；v0.1 冻结包含此接口。

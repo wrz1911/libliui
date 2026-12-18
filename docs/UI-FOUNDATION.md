@@ -506,7 +506,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   B-143）；
   当前内部控件均已提供 draw-only 公开子集，另有 `TextEdit`、`TextLayout`、
   `DocumentFlow` 和可选 `FilePicker` 等显式有状态控制器；交互/无障碍边界
-  见 [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，v0.1 冻结尚未宣布；
+  见 [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，v0.1 ABI 已冻结；
   公开 `libliui_ui_public_demo` 使用公开 UI Canvas/Button/Theme/Locale；
 - 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
   接口，以及 `libliui_ui` 的本地化、主题、布局、Canvas 与
@@ -660,6 +660,10 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   多选、保存、选择目录、路径/过滤/文件名输入、懒加载目录树和键盘/IME
   文本输入；应用负责绘制矩形和事件转发，不打开独立窗口、不接入 XDG
   portal，也不处理 flatpak Document portal 授权；
+- 公开 `libliui_ui_event_*` 提供通用事件信封、目标回调和按调用方顺序分发；
+  `TextEdit` 适配器处理 text-input 与可打印键文本回退（不新增特殊键映射），
+  可选 `FilePicker` 适配器转发全部三类事件；焦点、目标选择、指针捕获、
+  Tab 遍历和浮层仍由应用/World 持有；
 - 可选 `libliui_ui_calendar`（tyme 集成）：公历/农历、月网格数据、四柱/
   五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
   日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时

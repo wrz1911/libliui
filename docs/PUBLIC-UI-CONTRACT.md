@@ -1,9 +1,8 @@
 # 公开 UI 交互与无障碍边界
 
-状态：当前公开边界说明（B-464，2026-12-18）。**v0.1 ABI 冻结尚未宣布**；
-首轮完整 ABI/API 兼容性审计已完成（见
-[`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)），冻结仍需用户
-确认。
+状态：当前公开边界说明（B-464/B-465，2026-12-18）。**v0.1 ABI 已冻结**；
+完整兼容性审计与事件分发增量审计已完成（见
+[`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)）。
 
 ## 1. 当前公开边界
 
@@ -42,13 +41,15 @@
   机所有者；World 保存共享语义快照并路由 action/command/input；
   `libliui_agency_host` 只作为 World/server/AT-SPI/tick 的组合根，不拥有应用
   事件循环、handler 安装或状态路由（B-464）；
-- **公共 UI 事件分发**：公开 UI 将增加通用事件分发能力，但全局焦点、键盘
-  遍历和浮层语义仍由应用/World 持有；事件分发只把调用方选定的目标/顺序
-  转发给组件，不定义焦点状态机（B-464）；
+- **公共 UI 事件分发**：已增加 `libliui_ui_event_*` 通用事件分发（B-464）：
+  `libliui_ui_event` 信封携带 core pointer/key/text-input 指针，
+  `libliui_ui_event_target` 是处理回调，`libliui_ui_event_dispatch` 按调用方
+  给定的目标顺序分发；`TextEdit` 与可选 `FilePicker` 提供事件适配器。全局
+  焦点、键盘遍历和浮层语义仍由应用/World 持有，分发不定义焦点状态机；
 - **无障碍**：继续以公共节点/动作/Value/Text 请求快照和可选 World 投影为
   公开边界；内部即时模式 UI 的 AT-SPI 实现不进入冻结 ABI；
-- **v0.1 ABI 冻结**：先完成完整 ABI/API 兼容性审计，再单独确认冻结；当前
-  尚未冻结。
+- **v0.1 ABI 冻结**：完整 ABI/API 兼容性审计和事件分发增量审计已完成；
+  v0.1 ABI 于 2026-12-18 冻结（B-465），后续只允许兼容追加。
 
 ## 3. 应用层目前负责什么
 
@@ -64,9 +65,27 @@
 DocumentFlow 的 pointer selection、FilePicker 的 pointer/key/text-input），
 但不会因为收到事件而自行取得全局焦点或改变其他控件状态。
 
-## 4. 公共事件分发的预期边界
+## 4. 公共事件分发（已实现首版）
 
-通用事件分发的具体 C ABI 形态与首批适配组件仍待设计确认。已确定的边界：
+首版公开 API 在 `libliui/ui/event.h` / `event.hpp`：
+
+- `libliui_ui_event` 以 `struct_size` 版本化，`type` 选择 pointer/key/text-input，
+  并通过相应指针引用公共 core 事件；调用期间由调用方保证事件存活；
+- `libliui_ui_event_target` 包含 `handler` 与 `userdata`；回调返回 OK 并设置
+  `handled`，返回 false 则交给下一个目标，非 OK 结果停止分发并返回；
+- `libliui_ui_event_dispatch` 先校验目标和事件，再按调用方顺序调用；
+  `target_count == 0` 合法；不保存目标列表或焦点；
+- 首批适配器：
+  - `libliui_ui_text_edit_event_target` 处理 TEXT_INPUT 和按下且带可打印文本
+    的 KEY（通过 `insert_key_text`）；不新增方向/Home/End/Backspace/Delete/
+    撤销重做等特殊键映射，这些键和指针事件报告未处理；
+  - `libliui_ui_file_picker_event_target` 转发 pointer/key/text-input 到已有
+    文件选择器处理函数；
+  - `DocumentFlow` 不提供事件适配器，继续使用已有的 pointer/selection API；
+- 焦点、目标选择、指针捕获、Tab 遍历和浮层焦点陷阱继续由应用/World 持有；
+  事件分发不默认接管 Escape/Enter。
+
+已确定的边界：
 
 1. 事件以公共 core 的 pointer/key/text-input 类型为语义基础；公共 UI 只
    定义转发/目标约定，不复制输入设备状态；
@@ -88,9 +107,9 @@ DocumentFlow 的 pointer selection、FilePicker 的 pointer/key/text-input），
 - [x] ASan/UBSan、坏输入和公开枚举边界回归；
 - [x] 运行时压力/性能基线记录；
 - [x] 明确公开 UI 交互/无障碍的边界决策（B-464）；
-- [x] 完整 ABI/API 兼容性审计（首轮，见审计报告）；
-- [ ] 冻结发布前的用户确认、最终兼容性评审和迁移说明。
+- [x] 完整 ABI/API 兼容性审计（首轮及事件分发增量，见审计报告）；
+- [x] 冻结发布前的用户确认、最终兼容性评审和迁移说明。
 
-结论：**当前 ABI 审计通过，v0.1 冻结尚未宣布。** 当前公开边界以本文件和
+结论：**当前 ABI 审计通过，v0.1 ABI 已冻结（B-465）。** 当前公开边界以本文件和
 `include/libliui/*/*.h` 为准；内部 UI/A11y 状态机、未公开事件分发细节和
 未交付的 World 投影能力不在冻结范围内。

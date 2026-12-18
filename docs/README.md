@@ -32,9 +32,9 @@ libliui 当前持续维护、可验证的真实应用段，也是
 ## 契约与实现文档
 
 - [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：公开 UI 的测量、绘制、
-  有状态控制器、事件分发方向与无障碍边界；
+  有状态控制器、事件分发实现与无障碍边界；
 - [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)：v0.1 ABI/API
-  兼容性审计证据、发现与冻结前条件；
+  兼容性审计证据、发现与冻结后约束；
 - [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md)：公共 ABI
   与调用风格；
 - [`PLATFORMS.md`](PLATFORMS.md)：Linux 硬基线、Wayland/systemd/Vulkan/C++26，
