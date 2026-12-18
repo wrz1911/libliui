@@ -223,6 +223,12 @@
     Git archive/tar、btrfs/state rsync、状态 SQLite quick_check 到临时
     目录，成功后写 verified_at=restore drill ok 并清理；`jing.backup_agent`
     和 `jing.jobs` 覆盖。
+  - 巩固阶段（2026-12-18）：冻结新特性，按
+    `docs/JING-CONSOLIDATION.md` 对照文档目标分层。已修 jobs 长期增长
+    （finished job 保留最近 2000，worker 完成/启动时清理）与 SQLite
+    `string_view` 空值被绑定为 NULL 的问题（`SessionStore::bind_text`）。
+    真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
+    仍需重新安装并补自动化验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、
     Shift 选择、Home/End 行首行尾、Ctrl+方向键/词删除、Ctrl+Z/Y 撤销重做、
     鼠标定位/拖动/双击选词/三击选行；右键菜单有撤销/重做/剪切/复制/粘贴/全选。

@@ -152,8 +152,9 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `load_previous_entries` 分页前插，以及 `read_entries` 仍可读取完整历史；
 - `jing.storage_snapshot` 在 HOME 为 btrfs 时使用 fake `btrfs` 验证
   `automatic_snapshot` 的路径与保留逻辑；非 btrfs 自动跳过；
-- 当前尚未用真实模型 API key 验证；需要设置 `JING_API_KEY` 或
-  `DEEPSEEK_API_KEY`；
+- 已使用真实 DeepSeek 账号 token 在独立临时 RPC 实例中验证模型调用、
+  备份/恢复/演练工具和 `operation_context`；`JING_API_KEY` /
+  `DEEPSEEK_API_KEY` 仍可作为替代认证；
 - `libliui-unixd` 首版 UDS 服务已完成，协议和 `SO_PEERCRED` 认证有测试；
   `libliui_unix` 已提供服务客户端 C ABI/C++ 封装，景可用 `--unix-socket`
   把环境和 shell 切换到该服务；SSH/PAM 接入边界见
@@ -522,7 +523,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `deleted_at`/`deletion_note` 记录审阅后的删除；
 - `jobs` 保存异步 backup/recovery/verify 任务的 kind、status、request、
   result/error、session/call_id 与时间；进程重启会把未完成的 queued/running
-  标为 failed（不自动恢复执行）；Agent 用 `job_poll` 查询；
+  标为 failed（不自动恢复执行）；Agent 用 `job_poll` 查询；只保留最近
+  2000 条 finished job，queued/running 不清理；
 - `sessions` 记录可选 `parent_id`；`SessionStore::fork_current()` 复制当前
   会话的事件、Agent 历史、模型/思考强度与权限设置到新会话，原会话不变。
   `SessionStore::fork_from_entry()` 从指定用户消息之前分叉：复制此前事件、

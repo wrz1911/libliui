@@ -304,7 +304,8 @@ public:
     }
 
     void bind_text(int index, std::string_view value) {
-        sqlite3_bind_text(statement_, index, value.data(),
+        sqlite3_bind_text(statement_, index,
+                          value.empty() ? "" : value.data(),
                           static_cast<int>(value.size()),
                           SQLITE_TRANSIENT);
     }
@@ -1994,6 +1995,25 @@ void SessionStore::fail_interrupted_jobs() {
     }
     statement.bind_int64(1, now_ms());
     (void)statement.step_done();
+}
+
+bool SessionStore::prune_finished_jobs(std::size_t keep) {
+    if (db_ == nullptr) {
+        return false;
+    }
+    Statement statement(
+        db_,
+        "DELETE FROM jobs WHERE status IN ('succeeded', 'failed') "
+        "AND id NOT IN (SELECT id FROM jobs "
+        "WHERE status IN ('succeeded', 'failed') "
+        "ORDER BY created_at DESC, id DESC LIMIT ?)");
+    if (!statement) {
+        return false;
+    }
+    statement.bind_int64(
+        1, static_cast<std::int64_t>(
+               std::min<std::size_t>(keep, 100000)));
+    return statement.step_done();
 }
 
 std::optional<BackupInfo>

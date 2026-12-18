@@ -249,6 +249,7 @@ public:
     [[nodiscard]] std::optional<JobInfo>
     job(std::string_view id) const;
     void fail_interrupted_jobs();
+    bool prune_finished_jobs(std::size_t keep);
     [[nodiscard]] std::optional<BackupInfo>
     latest_backup(std::string_view kind) const;
     [[nodiscard]] std::optional<BackupInfo>

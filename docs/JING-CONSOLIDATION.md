@@ -1,0 +1,154 @@
+# 景：备份/记忆/恢复的巩固清单
+
+日期：2026-12-18
+范围：对照 `JING.md`、`IMPLEMENTATION-STATUS.md`、`DECISIONS.md`、
+`JING-MEMORY-SYSTEM-RESEARCH.md`、`JING-MEMORY-COMPARISON.md`、最近的提交
+记录和真实交互测试，整理已有设计目标的完成状态。**不新增面向用户的新特性**；
+只修既有契约、验证缺口、安全边界、生命周期和文档偏差。
+
+## 0. 当前结论
+
+主线闭环已经存在，并且经过了真实景聊天 AI 的独立验证：
+
+- 默认 `~/jing` 工作区、`backup_source`、设置持久化；
+- 会话事件/FTS5、operations 操作账本、backup 引用；
+- 外部 Git 备份、btrfs helper、状态选择性备份、恢复/离线包；
+- systemd journal 按需查询；
+- `memory_search` / `operation_context` / `backup_*` Agent 工具；
+- 异步 jobs、`job_poll`、`backup_drill`；
+- 备份保留/容量边界的初步实现；
+- AI 无删除工具、状态备份离线恢复边界。
+
+但现在应该进入**巩固阶段**，重点不再是继续加工具，而是：
+
+1. 让文档与真实状态一致；
+2. 给已实现的边界补可重复验证；
+3. 清理新引入表/文件的长期增长；
+4. 标出不能宣称已经完成的部分。
+
+## 1. 已完成且有证据
+
+| 设计目标 | 状态 | 证据/位置 |
+|---|---|---|
+| 默认工作区与备份范围为 `~/jing`，设置持久化 | 完成 | `JING.md`、`app_settings`、`jing.sessions` |
+| 会话事件 SQLite WAL + FTS5 + artifact | 完成 | `SessionStore`、`jing.sessions` |
+| 操作账本 + `operation_search` + operations FTS | 完成 | `operations_fts`、`jing.memory`、`jing.agent` |
+| 查看/恢复/创建备份的 Agent 工具 | 完成 | `backup_agent.cpp`、`jing.backup_agent` |
+| 外部 Git 裸仓备份 + 无变化不提交 | 完成 | `backup.cpp`、`jing.backup` |
+| btrfs helper 初始化/快照/列表 | 完成；真实 root 删除未自动测试 | `backup_helper.cpp`、本机已观察到手工快照记录 |
+| 用户主动分层恢复 + 恢复前安全备份 | 完成 | `recovery.cpp`、`jing.recovery`、`jing.recovery_ui` |
+| 离线恢复包与恢复脚本 | 完成 | Git bundle / btrfs 目录副本测试 |
+| systemd journal 按需查询 | 完成 | `journal_query.cpp`、`jing.journal` |
+| 选择性状态备份，排除账号/设备凭据 | 完成 | `state_backup.cpp`、`jing.state_backup` |
+| 操作↔备份显式链接、`backup_links` | 完成 | `backup_links`、恢复/工具测试 |
+| 操作上下文聚合操作/事件/备份/journal | 完成 | `memory_service.cpp`、真实 AI 交互 |
+| 旧备份分页/搜索 | 完成 | `backup_search`、`jing.backup_agent` |
+| 恢复演练（临时目录，不改 live 工作区） | 完成；btrfs drill 未单独端到端验证 | `backup_drill`、`jing.jobs` |
+| 异步 backup/recovery/verify/drill jobs | 完成 | `job_service.*`、`jobs`、`jing.jobs` |
+| 自动备份关联到 operation | 完成（关联 turn 锚点前最后一个 operation） | `turn_backup`、`operation_context` |
+| 操作级 Git checkpoint | 完成 | `before_tool`、`origin=checkpoint`、真实 AI 测试 |
+| 受保护路径 guard/删除审计/operations 脱敏 | 完成，但属于 best-effort | `backup_guard_*`、`deleted_at`、秘密脱敏测试 |
+| 真实模型/工具交互 | 完成 | 独立临时景 RPC 实例 + 真实账号 token；见提交 `7b2b825` |
+
+## 2. 尚未完成（不能宣称完成）
+
+| 项目 | 缺口 |
+|---|---|
+| 新版 root helper 安装 | 本机安装的 helper 可能仍是旧版本；`snapshot-prune`/`prune` 自动清理需要重新安装后才生效 |
+| 真实 root/Polkit 删除 | 真实 root 删除和 PAM 认证没有自动化测试；用户命名空间只能验证创建/列表，删除受权限限制 |
+| btrfs 操作级 checkpoint | 操作级恢复目前只有 Git checkpoint；btrfs 后端未实现 |
+| 常驻 root helper 服务 | 自动 btrfs 仍经 `pkexec`；批量 prune 和最小间隔只是受控削减，不是常驻授权 |
+| Git 历史自动保留 | Git 备份仍只靠 maintenance/无变化不提交，不做历史裁剪；长期会随工作区变更增长 |
+| 状态备份自动保留 | 状态备份只有 blobs 硬链接去重，没有 state backup 数量/时间桶清理 |
+| jobs 生命周期 | 已加保留最近 2000 条 finished job，但还有多实例共用状态目录时互标中断的风险 |
+| 定时验证/演练 | `backup_verify`/`backup_drill` 仍需 Agent/用户触发，没有周期调度与告警 |
+| 异地/加密 | 无 btrfs send 异地、无加密状态/Git 备份；本地快照不替代异地备份 |
+| 冷归档/容量配额 | sessions/events/operations/blobs 没有冷归档、大小阈值或自动降级 |
+| 远端 journal 关联 | 远端 unixd 的 boot_id/PID 不一定是目标主机值；operation 目前没有 host/remote 字段，journal 关联可能误归因 |
+| 在线恢复状态 | 状态备份只能停景后离线恢复（这是当前安全边界，不应当假装在线） |
+| 语义回忆 | 没有摘要/向量/图索引；向量检索按此前决定继续暂缓 |
+
+## 3. 需要加固
+
+### 3.1 刚发现并已经修掉的真实问题
+
+1. **只读备份工具被误当成写操作**
+   - 真实景 AI 一轮里调用 `job_poll`、`backup_search`、`backup_drill` 时，
+     创建了多余的 Git checkpoint 和重复 `checkpoint` 链接。
+   - 修复：这些工具加入只读分类；提交 `7b2b825`。
+   - 复测：同一个临时景实例再次执行 `backup_drill → job_poll → backup_search`，
+     备份数和链接数保持不变。
+
+2. **空 `string_view` 绑定成 SQLite NULL**
+   - `finish_job(..., error = {})` 使用默认空 `string_view` 时，
+     `sqlite3_bind_text` 可能绑定 NULL，而 `jobs.error` 是 NOT NULL。
+   - 修复：`bind_text` 对空输入统一绑定 `""`。
+   - 由 `jing.jobs` 的 jobs 清理测试覆盖。
+
+### 3.2 仍需优先加固
+
+| 风险 | 建议 |
+|---|---|
+| jobs 多实例共用同一 state 目录 | 启动时 `fail_interrupted_jobs` 会把另一实例仍在运行的任务标失败；应加实例 owner/heartbeat 或只清理过期 owner |
+| 单个 worker 长任务阻塞后续 job | 目前 btrfs 授权等待会占住整个队列；至少需要取消/超时/owner 策略，或给 UI 可见状态 |
+| 自动快照时间桶和 helper 新命令 | 需要补 `snapshot-prune`/`prune` 的 helper 集成测试；旧 helper 降级路径已写但未自动验证 |
+| checkpoint 分类启发式 | 只读/写 shell 分类是保守启发式，可能误判/漏判；自定义工具默认当写操作为安全，但不能承诺精确 |
+| guard 不是沙箱 | shell 可通过相对路径/间接命令绕过；事件日志仍保存原始工具参数，脱敏只覆盖 operations |
+| `backup_type` 等 JSON 字段不一致 | `memory_service` 的 backup JSON 用 `ref` 表示稳定引用、`ref_value` 表示提交/快照名；`backup_agent` 用 `ref` 表示实际引用，文档和 AI 消费要统一 |
+| jobs/操作结果体积 | job result 直接存 SQLite；大结果没有截断/外置策略，长期可能膨胀 |
+| operation_context 性能 | RPC 路径在持有 store mutex 时查询 journal；应改为可超时、可关闭或查询后释放锁 |
+| 自动备份与 turn 关联 | 只关联到 turn 锚点前最后一个 operation；一个 turn 多个操作时看不到同一 turn 的所有备份 |
+| 迁移/并发测试 | 旧库迁移只能手工验证；`bind_text`/jobs 这类问题说明需要更多并发、锁和空值回归测试 |
+| schema 版本 | 目前靠列探测迁移，没有 `user_version`/原子迁移；未来新增列需要统一迁移流程 |
+
+## 4. 能力不足（与设计目标或同类相比）
+
+- **操作粒度**：没有 Claude Code/Cursor 那种每次文件编辑的 checkpoint；
+  目前是操作前 Git checkpoint、轮级/自动快照和手动备份。
+- **层级化记忆**：没有 turn/session 摘要、来源链摘要或向量索引；只有 FTS
+  和结构化字段。当前这是有意权衡，但长期召回体验仍不足。
+- **状态恢复**：状态备份不能在线恢复，必须停景；AI 不能自动替换运行中的数据库。
+- **删除边界**：Agent 没有删除备份工具；这是正确边界。但通用 shell/完全权限
+  仍是另一层问题，guard 只能算工具层 best-effort。
+- **备份完整性**：Git/btrfs/state 校验和 drill 可以手动/异步执行，但缺少定时
+  验证、失败告警和恢复 SLA；btrfs drill 未单独端到端。
+- **跨机与异地**：没有 remote host 记账、btrfs send、异地增量、加密备份。
+- **存储生命周期**：Git 历史、State 备份、事件库、blobs、jobs 保留策略不统一；
+  当前有 jobs 最近 2000 条清理，但不覆盖 Git/State/events 的长期归档。
+
+## 5. 巩固顺序（不新增特性）
+
+### P0
+
+1. 重新安装更新后的 root helper 并验证 `snapshot-prune`/`prune`；在此之前
+   保留旧 helper 降级逻辑。
+2. 自动化验证：旧数据库迁移、jobs 重启中断、jobs 清理、helper 批量 prune。
+3. 修正文档与真实状态不一致处（已同步：真实模型账号 token 已验证；本机
+   helper 手动安装/快照观察与自动化测试边界）。
+
+### P1
+
+1. jobs 多实例 owner/heartbeat 或启动清理范围限定。
+2. JSON backup 引用字段统一；operation_context 补同一 turn 的所有备份或明确
+   只关联 last operation。
+3. operation_context 的 journal 查询移出 store 长期锁，补超时/可关闭。
+4. 增加自动验证/演练调度与失败可见性。
+5. 为 shell guard/相对路径/脱敏边界补测试和文档，不伪装成沙箱。
+
+### P2（只有需求明确后才做）
+
+- 冷归档、事件/操作/备份保留策略；
+- btrfs send/异地、状态备份加密、更多去重；
+- turn/session summarization、向量索引；
+- 更细的操作级 btrfs checkpoint（需要常驻 helper 和保留策略）。
+
+## 6. 验证基线
+
+- 全量 `ctest`：**91/91 通过**（排除依赖外部 Wayland 主选区预置的
+  `core.primary_selection`）。
+- 文档链接检查通过。
+- 真实独立景实例交互：创建 Git 备份 → 预览/恢复 → 恢复演练 →
+  `backup_search` → `operation_context`；没有删除工具，也没有执行删除。
+
+本次真实交互记录：`/tmp/jing-peer-ai-transcript.jsonl`（临时实例路径；
+不含账号 token；验证后账号副本已清理）。

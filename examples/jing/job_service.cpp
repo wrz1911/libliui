@@ -61,6 +61,7 @@ AsyncBackupJobs::AsyncBackupJobs(SessionStore &store,
                                  ConfigFactory config_factory)
     : store_(store), config_factory_(std::move(config_factory)) {
     store_.fail_interrupted_jobs();
+    (void)store_.prune_finished_jobs(2000);
     worker_ = std::thread([this] { run(); });
 }
 
@@ -250,6 +251,7 @@ void AsyncBackupJobs::run() {
             }
         }
         (void)store_.finish_job(task.job_id, ok, result, error);
+        (void)store_.prune_finished_jobs(2000);
     }
 }
 

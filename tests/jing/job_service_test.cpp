@@ -159,6 +159,28 @@ int main() {
     check(!missing.value("ok", true),
           "unknown job id is rejected");
 
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto old_job = store.create_job(
+        "test", "{}", store.current_id(), "call-prune-old");
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const auto new_job = store.create_job(
+        "test", "{}", store.current_id(), "call-prune-new");
+    check(!old_job.empty() && !new_job.empty(),
+          "create job records for pruning");
+    const bool started_old = store.start_job(old_job);
+    const bool finished_old = started_old &&
+        store.finish_job(old_job, true, "{}");
+    const bool started_new = store.start_job(new_job);
+    const bool finished_new = started_new &&
+        store.finish_job(new_job, true, "{}");
+    check(finished_old && finished_new,
+          "finish jobs before pruning");
+    check(store.prune_finished_jobs(1),
+          "prune finished jobs");
+    check(store.job(new_job).has_value() &&
+              !store.job(old_job).has_value(),
+          "pruning retains only the newest finished job");
+
     std::filesystem::remove_all(root, error);
     return failures == 0 ? 0 : 1;
 }

@@ -500,9 +500,10 @@
   备份与立即备份（外部裸仓、标准 git、无变化不提交），`backups` 记录引用；
   快照页签支持初始化工作区子卷、创建/自动快照、列表与确认删除（root
   helper + pkexec/Polkit/PAM 认证）；恢复页签支持只读差异比较、单文件/
-  全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；真实删除和
-  离线恢复包导出（Git bundle / btrfs 目录副本 + 恢复脚本已验证）；真实
-  删除、root/Polkit 与系统级自动恢复仍待验证；
+  全部文件恢复、恢复前 Git/btrfs 安全备份、操作账本记录；离线恢复包导出
+  （Git bundle / btrfs 目录副本 + 恢复脚本已验证）。本机已手工安装过
+  root helper 并观察到 btrfs 手动快照记录；真实 root/Polkit 删除和系统级
+  自动恢复未在自动测试中覆盖；
 - 选择性状态备份：状态页签选择状态备份目录并立即备份；SQLite online
   backup API 复制 jing.sqlite3，只复制 blobs/、tools/，排除账号凭据、
   exports/、snapshots/ 与未知文件；写 README 并记 backups kind=state；
