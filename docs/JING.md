@@ -735,7 +735,8 @@ AI 也可以直接使用备份/恢复能力（无需打开设置面板）：
 - `backup_search` 支持按 query/kind 过滤和 `before_id` 向下分页，覆盖
   recent window 之外的旧备份；`backup_drill` 把 Git/btrfs/状态备份实际恢复
   到隔离临时目录并核对（Git archive/tar、rsync、SQLite quick_check），
-  完成后删除临时副本，不触碰当前工作区；它也是异步 job；
+  临时目录由 `mkdtemp` 以 0700 创建，完成后删除临时副本，不触碰当前
+  工作区；它也是异步 job；
 - `backup_run`、`recovery_apply`、`backup_verify`、`backup_drill` 是异步
   job：返回 `job_id`，用 `job_poll` 轮询到 `succeeded`/`failed`；任务
   持久化在 jobs 表，长备份/恢复/Polkit 不再阻塞模型回合；

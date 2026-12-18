@@ -243,6 +243,7 @@
     消息和 process/error 事件仍保留原始文本。
     `jing.backup_agent` 已覆盖 btrfs 夹具的 backup_drill（Git/state 原有）；
     真实 root 删除仍不在自动测试范围。
+    backup_drill 临时目录改用 mkdtemp（0700），不再按 PID+时间戳预测。
     真实景 AI 测试暴露的只读工具误 checkpoint 已修；helper 新 prune 命令
     仍需重新安装，目前测试只检查帮助输出，真实删除未自动验证。
   - 景的输入框是自绘多行编辑器：自动换行、纵向滚动、Shift+Enter 换行、

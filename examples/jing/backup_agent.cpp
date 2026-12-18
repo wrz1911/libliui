@@ -8,9 +8,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -72,24 +74,17 @@ make_drill_directory(std::string_view prefix) {
     if (error) {
         return std::unexpected("不能定位临时目录");
     }
-    const std::string stem =
-        std::string(prefix) + std::to_string(::getpid()) + "-" +
-        std::to_string(now_ms());
-    for (int suffix = 0; suffix < 100; ++suffix) {
-        const auto directory =
-            base / (suffix == 0
-                        ? stem
-                        : stem + "-" + std::to_string(suffix));
-        if (std::filesystem::create_directory(directory, error)) {
-            return directory;
-        }
-        if (error) {
-            return std::unexpected(
-                "不能创建恢复演练临时目录: " +
-                error.message());
-        }
+    const std::string pattern =
+        (base / (std::string(prefix) + "XXXXXX")).string();
+    std::vector<char> buffer(pattern.begin(), pattern.end());
+    buffer.push_back('\0');
+    const char *created = ::mkdtemp(buffer.data());
+    if (created == nullptr) {
+        return std::unexpected(
+            "不能创建恢复演练临时目录: " +
+            std::string(std::strerror(errno)));
     }
-    return std::unexpected("不能生成唯一的恢复演练临时目录");
+    return std::filesystem::path(created);
 }
 
 std::size_t count_regular_files(
