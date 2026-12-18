@@ -33,6 +33,8 @@ void main() {
         }
     } else if (kind == KIND_MASK_SHADOW) {
         // The mask-shadow primitive already includes its blur padding.
+    } else if (kind == KIND_PRESENT) {
+        // The final present primitive covers the full target exactly.
     } else if (kind != KIND_GLYPH) {
         r += vec4(-1.0, -1.0, 2.0, 2.0);
     }

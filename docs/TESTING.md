@@ -1758,13 +1758,48 @@ bash tests/integration/color_wayland.sh build
 - `core.canvas_core_offscreen` 在 Wayland 会话中通过 `Renderer` 的 RGBA16F
   离屏路径校验 shader 输出：sRGB 不变、scRGB 中灰约 0.5431294、PQ 约
   0.4270190、P3 约 0.4962272，以及 scRGB 预乘 alpha；
-- `tests/integration/color_e2e.cpp` 在 `APPLIED` 后请求下一次渲染捕获，
-  画面为 0.5 sRGB 灰色；KWin 虚拟会话的 scrgb/bt2100/display-p3/custom 四种
-  模式必须把捕获结果转换回约 128 的 BGRA 灰色并保持 alpha 255；
+- `tests/integration/color_e2e.cpp` 在 `APPLIED` 后请求下一次渲染捕获；
+  阶段二A 后该用例改为 0.25 灰色背景上的 0.5 sRGB 灰色纹理中心，见第 61
+  节；KWin 虚拟会话的 scrgb/bt2100/display-p3/custom 四种模式必须把捕获
+  结果与对应工作空间的预期值比较并保持 alpha 255；
 - 本轮验证：CPU 颜色测试通过；真实 Wayland 会话下的 GPU shader 用例通过；
   `color_wayland.sh` 四种模式通过。`core.canvas_core_offscreen` 在无显示
   CI 中仍按原机制 SKIP，因此 HDR 交换链格式需要 Wayland/KWin 集成环境验证；
 - 全 15 个公共预设通过（计数与 B-466 后基线相同）；ASan/UBSan 为
+  `asan` 72/72、`media-asan` 128/128；`static`、`media-static`、
+  `file-picker-static` 安装消费者烟测通过；`git diff --check` 与文档链接
+  检查通过。
+
+## 61. HDR 线性 BT.2020 工作空间（B2 阶段二A，2026-12-18）
+
+```sh
+cmake --preset dev
+cmake --build build -j 4 \
+  --target libliui_core_cpp_test libliui_canvas_core_offscreen_test \
+           libliui_color_e2e_test
+ctest --test-dir build -R '^core\.cpp_application$' --output-on-failure
+# 需要真实 Wayland 会话；无显示时 core.canvas_core_offscreen 会 SKIP
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' \
+  --output-on-failure
+bash tests/integration/color_wayland.sh build
+```
+
+- 内置 scRGB/BT.2100 PQ/Display P3 窗口改用线性 BT.2020 工作空间
+  （1.0=203 cd/m²）、每交换链槽位 RGBA16F 中间帧和最终合成；默认 SDR
+  仍走 sRGB 路径；
+- `core.cpp_application` 新增 CPU 校验
+  `encode_linear_working_color(working_from_srgb(x))` 与 sRGB 工作空间输出
+  一致；
+- `core.canvas_core_offscreen` 新增 `working_linear=true` 的 GPU 用例，验证
+  线性工作空间到 scRGB/PQ/Display P3 的输出与 sRGB 工作空间结果一致；
+- `tests/integration/color_e2e.cpp` 在 0.25 sRGB 灰色背景上居中绘制
+  0.5 sRGB 灰色纹理，再叠加 0.5 alpha 黑色覆盖；HDR 线性工作路径必须把
+  纹理转换到工作空间、做线性混合并经过最终合成，捕获中心回到约 92
+  （SDR/custom 路径约 64；若图像未转换或未线性混合会明显偏亮）；四种
+  模式通过；
+- 暂未新增非 sRGB 公共纹理 API；当前只验证 sRGB 图像/纹理在 HDR 线性
+  路径中的转换；
+- 全 15 个公共预设通过（计数与 B-467 后基线相同）；ASan/UBSan 为
   `asan` 72/72、`media-asan` 128/128；`static`、`media-static`、
   `file-picker-static` 安装消费者烟测通过；`git diff --check` 与文档链接
   检查通过。

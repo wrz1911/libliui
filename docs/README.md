@@ -41,7 +41,7 @@ libliui 当前持续维护、可验证的真实应用段，也是
   Windows 仅评估，macOS 无限期延后；
 - [`THEMING.md`](THEMING.md)：主题 token；
 - [`INPUT-STATE.md`](INPUT-STATE.md)：输入、焦点、IME 与覆盖层状态；
-- [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述与输出编码；
+- [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述、输出编码与线性工作空间；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`TESTING.md`](TESTING.md)、[`CI.md`](CI.md)、[`PERFORMANCE.md`](PERFORMANCE.md)：
   验证、回归门禁与性能基线；

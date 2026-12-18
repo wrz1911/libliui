@@ -1,4 +1,5 @@
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -54,16 +55,36 @@ int main(int argc, char **argv) {
     std::atomic<bool> saw_failed{false};
     std::atomic<bool> saw_capture{false};
     std::atomic<bool> capture_ok{true};
+    std::optional<libliui::core::Texture> pattern;
     std::optional<libliui::core::Window> window;
     libliui::core::Window::Callbacks callbacks;
-    callbacks.frame = [](libliui::core::Canvas &canvas) {
+    callbacks.frame = [&](libliui::core::Canvas &canvas) {
         const auto size = canvas.size();
-        if (size) {
-            (void)canvas.fill_rect(
-                libliui::core::Rect{0.0f, 0.0f, size->width,
-                                    size->height},
-                libliui::core::Color{0.5f, 0.5f, 0.5f, 1.0f}, 0.0f);
+        if (!size) {
+            return;
         }
+        (void)canvas.fill_rect(
+            libliui::core::Rect{0.0f, 0.0f, size->width, size->height},
+            libliui::core::Color{0.25f, 0.25f, 0.25f, 1.0f}, 0.0f);
+        if (!pattern) {
+            constexpr std::array<std::uint8_t, 16> pixels{
+                128, 128, 128, 255, 128, 128, 128, 255,
+                128, 128, 128, 255, 128, 128, 128, 255};
+            auto created = canvas.create_texture(2, 2, pixels);
+            if (created) {
+                pattern.emplace(std::move(*created));
+            }
+        }
+        if (pattern) {
+            (void)canvas.draw_texture(
+                libliui::core::Rect{size->width * 0.5f - 60.0f,
+                                    size->height * 0.5f - 60.0f, 120.0f,
+                                    120.0f},
+                *pattern);
+        }
+        (void)canvas.fill_rect(
+            libliui::core::Rect{0.0f, 0.0f, size->width, size->height},
+            libliui::core::Color{0.0f, 0.0f, 0.0f, 0.5f}, 0.0f);
     };
     callbacks.color = [&](const libliui::core::ColorEvent &event) {
         std::fprintf(stderr, "color mode=%u type=%u cause=%u\n",
@@ -87,12 +108,13 @@ int main(int argc, char **argv) {
                                      width +
                                  width / 2) *
                                 4;
+                            const int expected = custom ? 64 : 92;
                             for (std::size_t channel = 0;
                                  channel < 3; ++channel) {
                                 ok = ok &&
                                      std::abs(static_cast<int>(
                                                   bgra[offset + channel]) -
-                                              128) <= 12;
+                                              expected) <= 10;
                             }
                             ok = ok && bgra[offset + 3] >= 250;
                         }
@@ -151,7 +173,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "application run failed\n");
         return 1;
     }
-    if (!saw_applied.load() || saw_failed.load() ||
+    if (!pattern || !saw_applied.load() || saw_failed.load() ||
         !saw_capture.load() || !capture_ok.load()) {
         std::fprintf(stderr,
                      "color mode validation failed: applied=%d failed=%d "

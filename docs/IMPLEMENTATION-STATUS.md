@@ -227,8 +227,9 @@
   color feedback；支持 named primaries/transfer + 可选 luminances 的自定义
   参数化描述与 ICC profile API（KWin 尚未支持，Weston 15.0.1 成功路径已验证），详见
   [`docs/COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)；内置 HDR/P3 模式现在
-  使用 RGBA16F 输出并做 sRGB 工作空间到目标编码的转换（HDR 参考白
-  203 cd/m²），非默认模式捕获会转换回 SDR sRGB（B-467）；
+  使用线性 BT.2020 工作空间、RGBA16F 中间帧和最终合成，输出到
+  scRGB/BT.2100 PQ/Display P3（HDR 参考白 203 cd/m²）；非默认模式捕获会
+  转换回 SDR sRGB（B-468）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
@@ -300,9 +301,10 @@
   [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) 与
   [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)；
 - B2 状态：用户选择的应用级滚动锚定/深度视口局部重排已实现（B-466）；
-  sRGB 工作空间下的 HDR/宽色域输出格式与编码已实现（B-467）；非 sRGB
-  纹理、线性宽色域工作空间、HDR 亮度/像素验证和应用级重新栅格化策略仍
-  开放；
+  sRGB 工作空间下的 HDR/宽色域输出格式与编码已实现（B-467）；内置
+  HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成已实现（B-468）；
+  非 sRGB 公共纹理入口、HDR 亮度/像素验证和默认 SDR 的线性工作空间/
+  重新栅格化策略仍开放；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

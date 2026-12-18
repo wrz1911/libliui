@@ -90,6 +90,11 @@ int color_pipeline_failures() {
             const auto decoded = decode_output_color(encoded, space);
             check(near_rgb(decoded, sample, 0.002f),
                   "output encode/decode round trip");
+            const auto working_encoded =
+                libliui::gfx::encode_linear_working_color(
+                    libliui::gfx::working_from_srgb(sample), space);
+            check(near_rgb(working_encoded, encoded, 0.002f),
+                  "linear working output matches sRGB working output");
         }
     }
     return failures;

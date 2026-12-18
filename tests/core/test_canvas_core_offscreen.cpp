@@ -1840,7 +1840,8 @@ int main() {
         }
 
         auto render_color = [&](libliui::gfx::OutputColorSpace space,
-                                libliui_color color) {
+                                libliui_color color,
+                                bool working_linear = false) {
             std::vector<libliui::gfx::Prim> prims;
             painter.capture(
                 prims, 1.0f, [&](libliui::ui::Painter &p) {
@@ -1861,7 +1862,7 @@ int main() {
                           "color pipeline fill succeeds");
                 });
             return renderer.render_offscreen_color(
-                kWidth, kHeight, prims, space);
+                kWidth, kHeight, prims, space, working_linear);
         };
         auto color_pixel = [](const std::vector<float> &pixels, int x,
                               int y) {
@@ -1901,6 +1902,24 @@ int main() {
         check(std::abs(alpha_pixel[0] - 0.2715647f) < 0.002f &&
                   std::abs(alpha_pixel[3] - 0.5f) < 0.002f,
               "scRGB output keeps premultiplied alpha");
+        const auto linear_scrgb_pixel = color_pixel(
+            render_color(libliui::gfx::OutputColorSpace::scrgb_linear,
+                         gray, true),
+            64, 64);
+        check(std::abs(linear_scrgb_pixel[0] - 0.5431294f) < 0.002f,
+              "linear working space produces scRGB output");
+        const auto linear_pq_pixel = color_pixel(
+            render_color(libliui::gfx::OutputColorSpace::bt2100_pq,
+                         gray, true),
+            64, 64);
+        check(std::abs(linear_pq_pixel[0] - 0.4270190f) < 0.002f,
+              "linear working space produces BT.2100 PQ output");
+        const auto linear_p3_pixel = color_pixel(
+            render_color(libliui::gfx::OutputColorSpace::display_p3,
+                         gray, true),
+            64, 64);
+        check(std::abs(linear_p3_pixel[0] - 0.4962272f) < 0.002f,
+              "linear working space produces Display P3 output");
 
         libliui_core_path_destroy(rect);
     } catch (const std::exception &error) {

@@ -6,6 +6,7 @@
 
 layout(constant_id = 0) const bool k_dither = true;
 layout(constant_id = 1) const uint k_output_color_space = 0u;
+layout(constant_id = 2) const bool k_working_linear = false;
 layout(set = 0, binding = 0) uniform sampler2D textures[];
 
 layout(location = 0) in vec2 v_pos;
@@ -93,21 +94,60 @@ vec3 pq_encode3(vec3 l) {
     return pow((c1 + c2 * p) / (1.0 + c3 * p), vec3(m2));
 }
 
+vec3 linear_bt2020_to_linear_srgb3(vec3 c) {
+    return vec3(dot(c, vec3(1.6604910, -0.5876411, -0.0728499)),
+                dot(c, vec3(-0.1245505, 1.1328999, -0.0083494)),
+                dot(c, vec3(-0.0181508, -0.1005789, 1.1187297)));
+}
+
+vec3 linear_bt2020_to_display_p3_3(vec3 c) {
+    return vec3(dot(c, vec3(1.3435783, -0.2821797, -0.0613986)),
+                dot(c, vec3(-0.0652975, 1.0757879, -0.0104905)),
+                dot(c, vec3(0.0028218, -0.0195985, 1.0167767)));
+}
+
+vec3 linear_srgb_encode3(vec3 c) {
+    return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055,
+               step(vec3(0.0031308), c));
+}
+
+vec4 working_from_srgb3(vec4 c) {
+    const float a = c.a;
+    const vec3 straight = a > 1e-5 ? c.rgb / a : vec3(0.0);
+    const vec3 linear = srgb_to_linear3(clamp(straight, 0.0, 1.0));
+    const vec3 working = linear_srgb_to_bt2020(linear);
+    return vec4(working * a, a);
+}
+
 vec4 encode_output(vec4 c) {
     if (k_output_color_space == 0u) {
         return c;
     }
     const float a = c.a;
     const vec3 straight = a > 1e-5 ? c.rgb / a : vec3(0.0);
-    const vec3 linear = srgb_to_linear3(clamp(straight, 0.0, 1.0));
-    vec3 result = linear;
-    if (k_output_color_space == 1u) {
-        result = linear * 2.5375;
-    } else if (k_output_color_space == 2u) {
-        result = pq_encode3(linear_srgb_to_bt2020(linear) * 0.0203);
-    } else if (k_output_color_space == 3u) {
-        result = pow(max(linear_srgb_to_display_p3(linear), vec3(0.0)),
-                     vec3(1.0 / 2.2));
+    vec3 result = straight;
+    if (k_working_linear) {
+        if (k_output_color_space == 1u) {
+            result = linear_bt2020_to_linear_srgb3(straight) * 2.5375;
+        } else if (k_output_color_space == 2u) {
+            result = pq_encode3(straight * 0.0203);
+        } else if (k_output_color_space == 3u) {
+            result = pow(max(linear_bt2020_to_display_p3_3(straight),
+                             vec3(0.0)), vec3(1.0 / 2.2));
+        } else {
+            result = linear_srgb_encode3(
+                linear_bt2020_to_linear_srgb3(straight));
+        }
+    } else {
+        const vec3 linear = srgb_to_linear3(clamp(straight, 0.0, 1.0));
+        if (k_output_color_space == 1u) {
+            result = linear * 2.5375;
+        } else if (k_output_color_space == 2u) {
+            result = pq_encode3(linear_srgb_to_bt2020(linear) * 0.0203);
+        } else if (k_output_color_space == 3u) {
+            result = pow(max(linear_srgb_to_display_p3(linear), vec3(0.0)),
+                         vec3(1.0 / 2.2));
+        }
     }
     return vec4(result * a, a);
 }
@@ -189,6 +229,10 @@ float glyph_coverage(uint texture_index, vec2 uv, vec2 duvdx, vec2 duvdy,
 
 void main() {
     Prim p = pc.prims.p[v_index];
+    if (k_working_linear) {
+        p.color = working_from_srgb3(p.color);
+        p.color2 = working_from_srgb3(p.color2);
+    }
     vec2 v_uv_dx = dFdx(v_uv);
     vec2 v_uv_dy = dFdy(v_uv);
     vec2 half_size = p.rect.zw * 0.5;
@@ -239,6 +283,11 @@ void main() {
             float gamma = v_extra.x;
             if ((p.info.z & FLAG_GRADIENT) != 0u) {
                 vec3 fg = clamp(c.rgb / max(c.a, 1e-4), 0.0, 1.0);
+                if (k_working_linear) {
+                    fg = clamp(linear_srgb_encode3(
+                                   linear_bt2020_to_linear_srgb3(fg)),
+                               0.0, 1.0);
+                }
                 gamma = mix(0.96, 1.22, dot(fg, vec3(0.2126, 0.7152, 0.0722)));
             }
             o = c * pow(cov, gamma);
@@ -360,6 +409,9 @@ void main() {
                        step(max(iuv.x, iuv.y), 1.0);
         vec4 image = texture(textures[nonuniformEXT(p.info.w)],
                              clamp(iuv, vec2(0.0), vec2(1.0)));
+        if (k_working_linear) {
+            image = working_from_srgb3(image);
+        }
         o = image * inside * p.color * alpha;
         if (p.color.a < 0.95) {
             o = dither(o, alpha);
@@ -427,6 +479,8 @@ void main() {
         if (p.color.a < 0.95) {
             o = dither(o, cov);
         }
+    } else if (kind == KIND_PRESENT) {
+        o = texture(textures[nonuniformEXT(p.info.y)], v_uv);
     } else {
         float cov = clamp(0.5 - sd_rrect(local, half_size, p.radii), 0.0, 1.0);
         vec2 sz = max(p.rect.zw, vec2(1.0));
@@ -437,6 +491,9 @@ void main() {
             // Coverage textures carry white RGB plus alpha coverage; convert
             // them to premultiplied rgba before tinting.
             sampled = vec4(sampled.rgb * sampled.a, sampled.a);
+        }
+        if (k_working_linear) {
+            sampled = working_from_srgb3(sampled);
         }
         o = sampled * p.color * cov;
         if (p.color.a < 0.95 || (p.info.z & FLAG_GRADIENT) != 0u) {

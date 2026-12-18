@@ -93,14 +93,19 @@
 - B2 重排（B-466）：`DocumentFlow` 追加 `update_anchored`/
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
-  B2 仍需处理非 sRGB 纹理/线性宽色域工作空间、HDR 亮度/像素验证和应用级
-  重新栅格化策略。
+  B2 仍需处理非 sRGB 公共纹理入口、默认 SDR 的线性工作空间、HDR 亮度/
+  像素验证和应用级重新栅格化策略。
 - B2 HDR 输出首阶段（B-467）：保持预乘 sRGB 工作空间；内置 scRGB、BT.2100
   PQ、Display P3 交换链改用 `R16G16B16A16_SFLOAT` +
   `VK_COLOR_SPACE_PASS_THROUGH_EXT`，`ui.frag` 做最终输出编码；HDR 参考白
   203 cd/m²；窗口捕获按逆变换回 SDR sRGB；`CUSTOM`/`ICC` 仍仅图像描述。
-  阶段限制是非 sRGB 纹理、线性宽色域工作空间、PQ/P3 输出编码后的混合和
-  color-representation 扩展尚未接入。
+  阶段一限制已被阶段二A 的 HDR 线性路径替换。
+- B2 HDR 线性工作空间（B-468）：内置 HDR/宽色域窗口启用线性 BT.2020
+  工作空间（1.0=203 cd/m²），每交换链槽位一个 RGBA16F 中间帧，经最终
+  合成 pass 编码到 scRGB/PQ/Display P3；默认 SDR 保持 sRGB 路径。HDR
+  路径转换 sRGB 图元与 sRGB 图像/纹理样本；图层/material 中间结果属于
+  工作空间；窗口捕获逆变换回 SDR sRGB；不新增公共 ABI。尚未提供非 sRGB
+  公共纹理创建 API，默认 SDR 也未切线性工作空间。
 - HDR 色彩调研：[Wayland color-management protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/color-management/color-management-v1.xml)
   明确 Windows-scRGB 允许负值/>1、需浮点格式，1.0≈80 cd/m²、参考白建议
   2.5375≈203 cd/m²；Windows-BT.2100 参考白同为 203 cd/m²。Vulkan WSI 的
@@ -110,9 +115,9 @@
 - 线性工作空间调研：[Skia color correctness](https://skia.googlesource.com/skia/+show/chrome/3469/site/user/sample/color.md?autodive=0%2F%2F)
   指出预乘、滤波、混合等线性操作需要在线性空间进行；[Flutter Impeller 纹理转换](https://github.com/flutter/flutter/pull/2217)
   按 render target 颜色空间转换输入纹理，而 render-target 纹理保持工作空间
-  identity。B2 阶段二需要决定是统一线性 BT.2020 工作空间，还是先在
-  HDR/宽色域窗口启用线性路径；`docs/MAINTENANCE.md` 记录的 203 cd/m²
-  参考白可作为线性 BT.2020 工作空间的 1.0。
+  identity。用户选择先在 HDR/宽色域窗口启用线性 BT.2020 路径、默认 SDR
+  保持 sRGB；`docs/MAINTENANCE.md` 记录的 203 cd/m² 参考白作为线性
+  BT.2020 工作空间的 1.0。彩色缓存/图层切换 color mode 时必须失效或重建。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

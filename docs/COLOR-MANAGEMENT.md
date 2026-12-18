@@ -141,49 +141,58 @@ compositor，Vulkan 交换链在支持时使用 `VK_COLOR_SPACE_PASS_THROUGH_EXT
 `wp_color_management_surface_v1`。Weston 的 color manager v1 通过已兼容的
 `ready` 事件回报。
 
-## 6. GPU 输出色彩空间（B2 首阶段，2026-12-18）
+## 6. GPU 输出色彩空间与 HDR 线性工作空间（B2 阶段一/二A，2026-12-18）
 
 此前 `set_color_mode` 只提交图像描述，GPU 交换链固定为 8-bit UNORM 且
 shader 始终输出 sRGB 编码，HDR/宽色域模式的像素含义与图像描述不一致。
-B2 首阶段补齐了 sRGB 工作空间下的输出编码：
+B2 阶段一补齐了 sRGB 工作空间下的输出编码；阶段二A 随后为内置
+HDR/宽色域窗口启用线性 BT.2020 工作空间。当前行为：
 
 - `DEFAULT` 保持原有 sRGB 8-bit 路径；`SCRGB_LINEAR`、`BT2100_PQ` 和
   `DISPLAY_P3` 选择 `VK_FORMAT_R16G16B16A16_SFLOAT` 交换链格式
   （`VK_COLOR_SPACE_PASS_THROUGH_EXT`，图像描述仍由
   `wp_color_management_surface_v1` 设置）；
-- `ui.frag` 增加输出编码特化：sRGB → 线性 scRGB（sRGB 白映射到
-  Windows-scRGB 的 2.5375，即 203 cd/m²）、sRGB → BT.2020 线性 + ST.2084
-  PQ（白照度 203 cd/m²）、sRGB → Display P3 线性 + gamma 2.2；非 sRGB
-  输出禁用 8-bit UNORM dither；
-- 窗口当前已应用的 color mode 在每次渲染时映射到上述输出编码；`APPLIED`
-  回调仍触发一帧重绘。`CUSTOM`/`ICC` 目前仍只设置图像描述，不自动变换
-  Canvas 内容；
+- 内置非默认窗口使用 **线性 BT.2020 工作空间**（预乘 alpha，
+  1.0 = 203 cd/m² 参考白），为每个交换链槽位准备 RGBA16F 中间帧目标；
+  `ui.frag` 在该路径把图元颜色和 sRGB 图像/纹理样本转换到工作空间，
+  图层与 material 中间结果保持工作空间，最后通过最终合成分支编码到
+  scRGB（线性 sRGB × 2.5375）、BT.2100 PQ（线性 BT.2020 × 203/10000）或
+  Display P3（线性 P3 + gamma 2.2）；
+- `DEFAULT` 和 `CUSTOM`/`ICC` 目标保持 sRGB 工作空间；`CUSTOM`/`ICC`
+  仍只设置图像描述，不自动变换 Canvas 内容；
+- 窗口当前已应用的 color mode 在每次渲染时映射到对应路径；`APPLIED`
+  回调仍触发一帧重绘；
 - 非默认内置模式的窗口捕获会按同一逆变换转换回 SDR sRGB 的预乘 BGRA8；
   参考白与输出模式相同（HDR 为 203 cd/m²）；
-- 阶段限制：PQ/P3 的片元颜色在输出编码后混合，尚未建立线性宽色域工作
-  空间；sRGB 内容仍被限制在 sRGB 色域/亮度的输入范围；非 sRGB 纹理、
-  tone mapping 和 color-representation 扩展尚未接入。若 WSI 不提供
+- 阶段限制：默认 SDR 仍以 sRGB 混合；切换 color mode 时复用应用持有的
+  图层/material 结果需要应用自行失效或重建（其内容属于旧工作空间），
+  material 自定义 shader 在 HDR 路径收到线性工作空间数据；
+  `CUSTOM`/`ICC`、tone mapping、非 sRGB 公共纹理入口和
+  color-representation 扩展尚未接入。若 WSI 不提供
   `R16G16B16A16_SFLOAT` + `PASS_THROUGH_EXT`，renderer 会记录错误并回退
-  sRGB 路径。
+  sRGB 路径；若中间帧目标分配失败，则该帧回退为直接输出编码路径。
 
 验证入口：
 
 - `tests/integration/color_wayland.sh` 在 KWin 虚拟会话中对 scrgb、bt2100、
-  display-p3 和 custom 设置颜色描述，并在 `APPLIED` 后捕获 0.5 灰色帧检查
-  往返 sRGB 值；本轮四种模式均通过；
+  display-p3 和 custom 设置颜色描述，并在 `APPLIED` 后捕获 0.25 灰色背景
+  上的 0.5 sRGB 灰色纹理，再叠加 0.5 alpha 黑色，检查线性工作空间中的
+  纹理转换、线性混合以及往返 sRGB 捕获；本轮四种模式均通过；
 - `tests/core/test_color_pipeline.cpp` 校验 sRGB/scRGB/BT.2100/Display P3
-  的正逆转换与 203 cd/m² 参考白；GPU 侧在
-  `core.canvas_core_offscreen` 的 Wayland 用例中检查 sRGB、线性 scRGB、
-  PQ 与 P3 的 shader 输出及预乘 alpha。
+  的正逆转换、203 cd/m² 参考白，以及 sRGB↔线性 BT.2020 工作空间转换；
+  GPU 侧在 `core.canvas_core_offscreen` 的 Wayland 用例中检查 sRGB、线性
+  scRGB、PQ 与 P3 的 sRGB 工作/线性工作 shader 输出及预乘 alpha。
 
 ## 7. 未覆盖
 
 - 色调映射与亮度测量、输出 HDR 信号的逐像素验证；
-- 非 sRGB 纹理/GPU 纹理色彩空间、线性宽色域工作空间与
-  color-representation 扩展集成。
+- 非 sRGB 纹理的公开创建/像素格式 API、纹理色彩空间元数据，以及
+  color-representation 扩展集成；
+- 默认 SDR 窗口统一到线性工作空间（当前仅内置 HDR/宽色域窗口启用）。
 
 因此长期目标中的 HDR 项已完成“窗口内容图像描述与 compositor 接受”、
 “输出图像描述查询/窗口 preferred feedback/自定义参数化 image
-description/ICC 创建 API”以及 sRGB 工作空间下的 GPU 输出编码/格式子集；
-真实 HDR/宽色域显示器会话与 Weston ICC 成功路径均已验证，色彩精确/亮度
-测量、线性宽色域合成和非 sRGB 纹理仍标记未验证。
+description/ICC 创建 API”、sRGB 工作空间的输出编码，以及内置
+HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成子集；真实 HDR/宽色域
+显示器会话与 Weston ICC 成功路径均已验证，色彩精确/亮度测量、非 sRGB
+公共纹理入口和默认 SDR 的线性工作空间仍标记未验证。

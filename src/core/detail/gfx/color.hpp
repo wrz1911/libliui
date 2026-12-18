@@ -96,6 +96,18 @@ namespace libliui::gfx {
         };
     }
 
+    inline std::array<float, 3> linear_bt2020_to_display_p3(
+        const std::array<float, 3> &rgb) noexcept {
+        return {
+            1.3435783f * rgb[0] - 0.2821797f * rgb[1] -
+                0.0613986f * rgb[2],
+            -0.0652975f * rgb[0] + 1.0757879f * rgb[1] -
+                0.0104905f * rgb[2],
+            0.0028218f * rgb[0] - 0.0195985f * rgb[1] +
+                1.0167767f * rgb[2],
+        };
+    }
+
     inline float pq_encode_component(float linear) noexcept {
         linear = std::max(finite_or_zero(linear), 0.0f);
         constexpr float m1 = 0.1593017578125f;
@@ -199,6 +211,43 @@ namespace libliui::gfx {
             break;
         }
         return linear_to_srgb(linear);
+    }
+
+    inline std::array<float, 3> working_from_srgb(
+        const std::array<float, 3> &srgb) noexcept {
+        return linear_srgb_to_bt2020(srgb_to_linear(srgb));
+    }
+
+    inline std::array<float, 3> encode_linear_working_color(
+        const std::array<float, 3> &linear_bt2020,
+        OutputColorSpace color_space) noexcept {
+        switch (color_space) {
+        case OutputColorSpace::srgb:
+            return linear_to_srgb(
+                linear_bt2020_to_srgb(linear_bt2020));
+        case OutputColorSpace::scrgb_linear: {
+            const std::array<float, 3> linear_srgb =
+                linear_bt2020_to_srgb(linear_bt2020);
+            return {linear_srgb[0] * scrgb_sdr_white,
+                    linear_srgb[1] * scrgb_sdr_white,
+                    linear_srgb[2] * scrgb_sdr_white};
+        }
+        case OutputColorSpace::bt2100_pq: {
+            const float scale =
+                sdr_reference_white_nits / 10000.0f;
+            return {pq_encode_component(linear_bt2020[0] * scale),
+                    pq_encode_component(linear_bt2020[1] * scale),
+                    pq_encode_component(linear_bt2020[2] * scale)};
+        }
+        case OutputColorSpace::display_p3: {
+            const std::array<float, 3> p3 =
+                linear_bt2020_to_display_p3(linear_bt2020);
+            return {std::pow(std::max(p3[0], 0.0f), 1.0f / 2.2f),
+                    std::pow(std::max(p3[1], 0.0f), 1.0f / 2.2f),
+                    std::pow(std::max(p3[2], 0.0f), 1.0f / 2.2f)};
+        }
+        }
+        return linear_bt2020;
     }
 
 } // namespace libliui::gfx

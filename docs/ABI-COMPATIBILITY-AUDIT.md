@@ -167,3 +167,6 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - 后续 B2 HDR 输出首阶段（B-467）未新增公共符号或公共头；只调整内置
   scRGB/BT.2100 PQ/Display P3 的输出格式/编码与窗口捕获语义，公共头注释
   更新而声明快照不变；非 sRGB 纹理和线性宽色域工作空间仍待后续。
+- B2 阶段二A（B-468）同样未新增公共符号或公共头；只把内置 HDR/宽色域
+  窗口切换到线性 BT.2020 工作空间、RGBA16F 中间帧和最终合成，默认 SDR
+  路径不变；公共头声明快照不变。

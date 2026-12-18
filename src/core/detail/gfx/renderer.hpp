@@ -28,7 +28,8 @@ namespace libliui::gfx {
         mask_radial_gradient = 8,
         mask_image = 9,
         masked_layer = 10,
-        filtered_layer = 11
+        filtered_layer = 11,
+        present = 12
     };
     enum Flag : uint32_t {
         flag_gradient = 1,
@@ -96,6 +97,9 @@ namespace libliui::gfx {
         VkFormat format = VK_FORMAT_UNDEFINED;
         VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         OutputColorSpace output_color_space = OutputColorSpace::srgb;
+        std::array<TextureId, 2> linear_frames{};
+        uint32_t linear_frame_width = 0;
+        uint32_t linear_frame_height = 0;
         uint32_t width = 0, height = 0;
         uint32_t want_width = 0, want_height = 0;
         std::vector<VkImage> images;
@@ -129,6 +133,7 @@ namespace libliui::gfx {
         std::vector<float> render_offscreen_color(
             uint32_t width, uint32_t height, std::span<const Prim> prims,
             OutputColorSpace output_color_space,
+            bool working_linear = false,
             const std::array<float, 4> &clear = {});
 
         // Bindless textures. Uploads and offscreen sub-passes are queued now and run at the start of the next draw.
@@ -232,6 +237,7 @@ namespace libliui::gfx {
             VkFormat format = VK_FORMAT_UNDEFINED;
             uint32_t blend_mode = 0;
             OutputColorSpace output_color_space = OutputColorSpace::srgb;
+            bool working_linear = false;
             VkPipeline pipeline = VK_NULL_HANDLE;
         };
         struct MaterialProgram {
@@ -281,7 +287,9 @@ namespace libliui::gfx {
         void release_swapchain(Target &t);
         void init_slot(Target::Slot &s, VkFenceCreateFlags flags);
         void release_slot(const Target::Slot &s);
-        VkResult write_prims(Target::Slot &s, std::span<const Prim> prims);
+        VkResult write_prims(
+            Target::Slot &s, std::span<const Prim> prims,
+            std::span<const Prim> extra = {});
         DeviceAlloc alloc_device(const VkMemoryRequirements &req);
         void free_device(const DeviceAlloc &a);
         Texture create_image(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage);
@@ -294,10 +302,12 @@ namespace libliui::gfx {
         void draw_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, std::span<const Prim> prims,
                        const std::array<float, 4> &clear, VkImageLayout old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
                        VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                       OutputColorSpace output_color_space = OutputColorSpace::srgb);
+                       OutputColorSpace output_color_space = OutputColorSpace::srgb,
+                       bool working_linear = false);
         void record_pass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkFormat format, uint32_t width, uint32_t height, VkDeviceAddress prims_addr, std::span<const Prim> prims,
                          const std::array<float, 4> &clear,
-                         OutputColorSpace output_color_space = OutputColorSpace::srgb);
+                         OutputColorSpace output_color_space = OutputColorSpace::srgb,
+                         bool working_linear = false);
         void record_renders(VkCommandBuffer cmd, VkDeviceAddress prims_addr, size_t prim_offset);
         void record_material_job(VkCommandBuffer cmd, const RenderJob &job);
         void record_uploads(VkCommandBuffer cmd);
@@ -309,7 +319,8 @@ namespace libliui::gfx {
         void mark_all_completed();
         void poll_completed();
         VkPipeline pipeline_for(VkFormat format, uint32_t blend_mode,
-                                OutputColorSpace output_color_space);
+                                OutputColorSpace output_color_space,
+                                bool working_linear);
         bool create_material_uniform(Material &material);
         void release_material_uniform(Material &material);
 
@@ -351,6 +362,7 @@ namespace libliui::gfx {
         uint64_t submitted_ = 0, completed_ = 0;
         std::move_only_function<void(uint8_t *, uint32_t, uint32_t)> capture_;
         const Target *capture_target_ = nullptr;
+        bool working_linear_ = false;
         bool initialized_ = false;
         std::uint64_t generation_ = 0;
     };

@@ -91,9 +91,10 @@ typedef void (LIBLIUI_CALL *libliui_core_window_pointer_constraint_fn)(
  * BT2100_PQ selects Windows-BT.2100 (BT.2020 primaries + ST.2084 PQ);
  * DISPLAY_P3 selects Display P3 primaries with gamma 2.2. The three built-in
  * non-default modes also select an RGBA16F window buffer and encode rendered
- * sRGB content for that description; HDR modes use 203 cd/m² as sRGB white.
- * CUSTOM and ICC API calls currently set the image description only; content
- * must already match that description.
+ * content for that description through a linear BT.2020 working space and a
+ * final composition pass; HDR modes use 203 cd/m² as sRGB white. CUSTOM and
+ * ICC API calls currently set the image description only; content must already
+ * match that description.
  */
 typedef enum libliui_core_color_mode {
     LIBLIUI_CORE_COLOR_MODE_DEFAULT = 0,
