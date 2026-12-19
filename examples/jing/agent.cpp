@@ -25,6 +25,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 #include <signal.h>
@@ -41,6 +42,38 @@ namespace {
 
 constexpr std::size_t max_tool_output_chars = 24000;
 constexpr std::uint64_t context_compaction_percent = 80;
+constexpr std::size_t context_bytes_per_token = 3;
+constexpr std::size_t fallback_context_byte_budget = 3000000;
+
+bool model_error_retryable(std::string_view error) {
+    if (error.empty() ||
+        error.find("已取消") != std::string_view::npos) {
+        return false;
+    }
+    if (error.find("模型请求失败") != std::string_view::npos) {
+        return true;
+    }
+    const std::size_t marker = error.find("HTTP ");
+    if (marker == std::string_view::npos) {
+        return false;
+    }
+    std::size_t position = marker + 5;
+    int code = 0;
+    bool digits = false;
+    while (position < error.size() && error[position] >= '0' &&
+           error[position] <= '9') {
+        digits = true;
+        if (code < 1000) {
+            code = code * 10 + (error[position] - '0');
+        }
+        ++position;
+    }
+    if (!digits) {
+        return false;
+    }
+    return code == 408 || code == 409 || code == 425 || code == 429 ||
+           (code >= 500 && code <= 599);
+}
 
 bool valid_utf8(std::string_view text);
 std::string ensure_utf8(std::string_view text);
@@ -3492,10 +3525,11 @@ nlohmann::json Agent::dynamic_tools() {
     return tools;
 }
 
-nlohmann::json Agent::context_history(bool &truncated) const {
+nlohmann::json Agent::context_history(bool &truncated,
+                                      std::size_t budget) const {
     truncated = false;
     nlohmann::json result = nlohmann::json::array();
-    if (settings_.context_byte_budget == 0 || history_.empty()) {
+    if (budget == 0 || history_.empty()) {
         for (const auto &message : history_) {
             result.push_back(message);
         }
@@ -3507,7 +3541,7 @@ nlohmann::json Agent::context_history(bool &truncated) const {
         const auto &message = history_[index - 1];
         const std::size_t estimate = safe_dump(message).size() + 8;
         if (start < history_.size() &&
-            used + estimate > settings_.context_byte_budget) {
+            used + estimate > budget) {
             break;
         }
         used += estimate;
@@ -3537,15 +3571,15 @@ nlohmann::json Agent::context_history(bool &truncated) const {
     return result;
 }
 
-bool Agent::compact_context() {
+bool Agent::compact_context(std::size_t budget) {
     if (!settings_.compaction_enabled ||
-        settings_.context_byte_budget == 0 ||
+        budget == 0 ||
         history_.size() < 2) {
         return false;
     }
     const std::size_t keep_chars = std::min(
         settings_.compaction_keep_recent_bytes,
-        settings_.context_byte_budget / 2);
+        budget / 2);
     if (keep_chars == 0) {
         return false;
     }
@@ -5039,20 +5073,37 @@ bool Agent::run_turn_impl(std::string_view wish) {
             } catch (...) {
             }
         }
+        const std::size_t fixed_bytes =
+            safe_dump(messages).size() + safe_dump(tools).size() + 1024;
+        std::size_t history_budget = settings_.context_byte_budget;
+        if (history_budget == 0) {
+            if (settings_.context_window_tokens > 0) {
+                const std::size_t total = static_cast<std::size_t>(
+                    settings_.context_window_tokens *
+                    context_compaction_percent / 100u *
+                    context_bytes_per_token);
+                history_budget =
+                    total > fixed_bytes ? total - fixed_bytes : 1;
+            } else {
+                history_budget = fallback_context_byte_budget;
+            }
+        }
         if (settings_.compaction_enabled &&
             settings_.context_window_tokens > 0 &&
             last_prompt_tokens_ * 100 >=
                 settings_.context_window_tokens *
                     context_compaction_percent) {
-            if (compact_context()) {
+            if (compact_context(history_budget)) {
                 last_prompt_tokens_ = 0;
             }
         }
         bool context_truncated = false;
-        nlohmann::json context = context_history(context_truncated);
+        nlohmann::json context =
+            context_history(context_truncated, history_budget);
         if (context_truncated && settings_.compaction_enabled) {
-            if (compact_context()) {
-                context = context_history(context_truncated);
+            if (compact_context(history_budget)) {
+                context = context_history(context_truncated,
+                                          history_budget);
             }
         }
         if (context_truncated) {
@@ -5078,7 +5129,39 @@ bool Agent::run_turn_impl(std::string_view wish) {
             request["reasoning_effort"] = settings_.reasoning_effort;
         }
         emit(AgentEventKind::model_started, "景", {});
-        auto response = model_(request);
+        std::expected<nlohmann::json, std::string> response =
+            std::unexpected(std::string("模型请求失败"));
+        for (std::uint32_t attempt = 0;; ++attempt) {
+            response = model_(request);
+            if (response || stop_requested() ||
+                attempt >= settings_.model_retry_limit ||
+                !model_error_retryable(response.error())) {
+                break;
+            }
+            const std::uint64_t delay_ms =
+                static_cast<std::uint64_t>(
+                    settings_.model_retry_backoff_ms)
+                << std::min<std::uint32_t>(attempt, 10u);
+            emit(AgentEventKind::model_retry, "景",
+                 "模型请求失败，准备第 " +
+                     std::to_string(attempt + 1) + "/" +
+                     std::to_string(settings_.model_retry_limit) +
+                     " 次重试（等待 " + std::to_string(delay_ms) +
+                     " ms）：" + response.error());
+            const auto deadline =
+                std::chrono::steady_clock::now() +
+                std::chrono::milliseconds(delay_ms);
+            while (std::chrono::steady_clock::now() < deadline) {
+                if (stop_requested()) {
+                    break;
+                }
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(20));
+            }
+            if (stop_requested()) {
+                break;
+            }
+        }
         if (stop_requested()) {
             emit_turn_cancelled();
             return false;

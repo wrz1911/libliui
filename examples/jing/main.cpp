@@ -3025,6 +3025,8 @@ public:
         agent->set_permission_mode(
             jing::parse_permission_mode(mode_key).value_or(
                 jing::PermissionMode::workspace_write));
+        agent->set_last_prompt_tokens(
+            session_store->prompt_tokens_setting());
     }
 
     void notify_account_changed() {
@@ -14407,6 +14409,12 @@ private:
                                 context_window_tokens_ =
                                     static_cast<std::uint64_t>(window);
                                 context_usage_valid_ = true;
+                                if (session_store &&
+                                    session_store->has_current()) {
+                                    (void)session_store->set_prompt_tokens(
+                                        static_cast<std::uint64_t>(
+                                            prompt));
+                                }
                             }
                         }
                     } catch (...) {
@@ -14417,6 +14425,9 @@ private:
                     append_entry(Entry::Channel::system,
                                  Entry::Kind::process, "上下文 · 压缩",
                                  event.text);
+                    if (session_store && session_store->has_current()) {
+                        (void)session_store->set_prompt_tokens(0);
+                    }
                     system_scroll_to_bottom_ = true;
                     request_frame();
                     break;
@@ -14426,6 +14437,14 @@ private:
                         conversation_scroll_to_bottom_ = true;
                     }
                     status = "景正在思考…";
+                    break;
+                case jing::AgentEventKind::model_retry:
+                    status = "模型请求失败，正在重试…";
+                    append_entry(Entry::Channel::system,
+                                 Entry::Kind::process, "模型 · 重试",
+                                 event.text);
+                    system_scroll_to_bottom_ = true;
+                    request_frame();
                     break;
                 case jing::AgentEventKind::reasoning_delta:
                     turn_process_log_.append(event.text);
@@ -15074,6 +15093,8 @@ std::string rpc_event_name(jing::AgentEventKind kind) {
             return "compaction";
         case jing::AgentEventKind::model_started:
             return "model_started";
+        case jing::AgentEventKind::model_retry:
+            return "model_retry";
         case jing::AgentEventKind::tool_call:
             return "tool_call";
         case jing::AgentEventKind::tool_output:
@@ -15463,6 +15484,32 @@ int run_rpc_mode(jing::AgentSettings settings) {
                     (void)store.append(jing::Entry::Channel::system,
                                        jing::Entry::Kind::process,
                                        "上下文 · 压缩", value.text);
+                    (void)store.set_prompt_tokens(0);
+                    break;
+                case jing::AgentEventKind::usage:
+                {
+                    try {
+                        const nlohmann::json usage =
+                            nlohmann::json::parse(value.text);
+                        if (usage.is_object() &&
+                            usage.contains("prompt_tokens") &&
+                            usage["prompt_tokens"].is_number_integer()) {
+                            const std::int64_t prompt =
+                                usage["prompt_tokens"]
+                                    .get<std::int64_t>();
+                            if (prompt >= 0) {
+                                (void)store.set_prompt_tokens(
+                                    static_cast<std::uint64_t>(prompt));
+                            }
+                        }
+                    } catch (...) {
+                    }
+                    break;
+                }
+                case jing::AgentEventKind::model_retry:
+                    (void)store.append(jing::Entry::Channel::system,
+                                       jing::Entry::Kind::process,
+                                       "模型 · 重试", value.text);
                     break;
                 case jing::AgentEventKind::turn_finished:
                     (void)store.save_agent_history();
@@ -15524,6 +15571,8 @@ int run_rpc_mode(jing::AgentSettings settings) {
         agent->set_reasoning_effort(settings.reasoning_effort);
         agent->set_permission_mode(settings.permission_mode);
         agent->set_history(store.agent_history());
+        agent->set_last_prompt_tokens(
+            store.prompt_tokens_setting());
     };
     apply_session_settings();
 

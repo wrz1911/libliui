@@ -701,10 +701,20 @@ session.fork_from / session.list
   在被 Agent 消费时才写入聊天历史；若当前回合被中断，未消费的排队消息退回
   输入框，不会留下重复的用户条目。
 - 上下文达到 `context_window_tokens`（默认 1,048,576）的 80%（来自
-  `usage.prompt_tokens`），或超过字节兜底 `context_byte_budget`（默认
-  3,000,000 字节）、即将按旧策略裁掉较早消息时，Agent 会把较早历史交给模型
-  生成摘要，以前的摘要、近期消息和摘要后的上下文继续进入下一次请求；原始会话事件仍保留在 SQLite 中，可用 `session_search` 回查。
+  `usage.prompt_tokens`，该值随会话保存在
+  `session_settings.prompt_tokens`，恢复/分支会话后首轮即可预检），或超过
+  字节预算、即将按旧策略裁掉较早消息时，Agent 会把较早历史交给模型生成
+  摘要，以前的摘要、近期消息和摘要后的上下文继续进入下一次请求；原始会话
+  事件仍保留在 SQLite 中，可用 `session_search` 回查。
+  `context_byte_budget` 默认 0 表示从 `context_window_tokens` 自动推导
+  （80% × 3 字节/token），并扣除 system prompt 与裁剪后的工具 schema 实际
+  字节；显式非 0 值时按该字节数限制历史。
   压缩完成会在右侧系统栏记录“上下文 · 压缩”，底部用量在下一轮响应后下降。
+- 模型请求失败自动重试：HTTP 408/409/425/429/5xx 与传输失败（超时、连接
+  重置等）按指数退避重试 `model_retry_limit`（默认 2）次，起始
+  `model_retry_backoff_ms`（默认 800ms，每次翻倍）；每次重试发出
+  `model_retry` 事件并在右侧系统栏记录“模型 · 重试”，取消当前回合会中断
+  等待；HTTP 400/401/403 等确定性错误不重试。
 - 左侧栏：景品牌、“新对话”按钮和会话列表；会话标题右侧有“导出”和“分支”
   按钮；“分支”复制当前会话创建一个独立分支，新会话记录 `parent_id`；右键
   用户消息还有“从此消息分支”，复制该消息之前的事件、恢复当时 Agent 历史并把
@@ -858,11 +868,13 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `artifact_id + 预览`（`process` 思考过程条目例外，保持完整正文内联）；
   `SessionStore::read_artifact()` 可按范围读回原文；FTS5 索引保存完整正文，
   因此检索和 snippet 不只覆盖预览；
-- Agent 以字节预算 `context_byte_budget`（默认 3,000,000 字节）兜底
-  限制模型请求上下文，以 `usage.prompt_tokens` 达到 `context_window_tokens`
-  的 80% 作为主触发点做摘要压缩（保留最近 `compaction_keep_recent_bytes`，
-  默认 400,000 字节）；超限时保留最近消息和完整工具调用对，并附加“较早消息
-  已省略”的系统提示；完整历史仍在 SQLite/artifact 中；
+- Agent 以 `context_byte_budget` 限制模型请求上下文：默认 0 表示从
+  `context_window_tokens` 自动推导（80% × 3 字节/token，扣除 system prompt
+  与裁剪后的工具 schema 字节），显式非 0 时直接作为历史字节预算；主触发点
+  仍是 `usage.prompt_tokens` 达到窗口 80%（上次值随会话保存，恢复后首轮即可
+  预检）做摘要压缩（保留最近 `compaction_keep_recent_bytes`，默认 400,000
+  字节）；超限时保留最近消息和完整工具调用对，并附加“较早消息已省略”的
+  系统提示；完整历史仍在 SQLite/artifact 中；
 - 内部 Agent 每次模型请求会按当前任务/授权状态裁剪工具 schema：例如普通
   对话不携带桌面、备份、进程和 shell 交互工具；桌面工具在屏幕与键鼠控制
   已授权且消息/历史相关时才出现；备份、工具创建、文件监控也按关键词或

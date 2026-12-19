@@ -705,7 +705,8 @@ bool SessionStore::ensure_schema() {
             model TEXT NOT NULL,
             reasoning_effort TEXT NOT NULL,
             permission_mode TEXT NOT NULL DEFAULT 'workspace_write',
-            goal TEXT NOT NULL DEFAULT ''
+            goal TEXT NOT NULL DEFAULT '',
+            prompt_tokens INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS archived_sessions(
             session_id TEXT PRIMARY KEY,
@@ -953,6 +954,26 @@ bool SessionStore::ensure_schema() {
                 db_,
                 "ALTER TABLE session_settings ADD COLUMN goal "
                 "TEXT NOT NULL DEFAULT '';",
+                &error)) {
+            return false;
+        }
+    }
+    Statement prompt_columns(db_, "PRAGMA table_info(session_settings)");
+    if (!prompt_columns) {
+        return false;
+    }
+    bool has_prompt_tokens = false;
+    while (prompt_columns.step_row()) {
+        if (column_text(prompt_columns.get(), 1) == "prompt_tokens") {
+            has_prompt_tokens = true;
+            break;
+        }
+    }
+    if (!has_prompt_tokens) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE session_settings ADD COLUMN prompt_tokens "
+                "INTEGER NOT NULL DEFAULT 0;",
                 &error)) {
             return false;
         }
@@ -1361,6 +1382,7 @@ bool SessionStore::create_new() {
     model_.clear();
     reasoning_effort_.clear();
     permission_mode_.clear();
+    prompt_tokens_ = 0;
     {
         std::lock_guard lock(*goal_mutex_);
         goal_.clear();
@@ -1395,6 +1417,7 @@ bool SessionStore::fork_current() {
     const std::string source_model = model_;
     const std::string source_effort = reasoning_effort_;
     const std::string source_permission = permission_mode_;
+    const std::uint64_t source_prompt_tokens = prompt_tokens_;
     const nlohmann::json source_history = history_;
     std::map<std::uint64_t, std::string> source_checkpoints;
     {
@@ -1468,6 +1491,9 @@ bool SessionStore::fork_current() {
     }
     if (!source_permission.empty()) {
         (void)set_permission_mode(source_permission);
+    }
+    if (source_prompt_tokens != 0) {
+        (void)set_prompt_tokens(source_prompt_tokens);
     }
     const std::string title =
         source_title.empty() ? "新对话 · 分支"
@@ -2977,6 +3003,7 @@ bool SessionStore::load_current(std::string_view id,
     model_.clear();
     reasoning_effort_.clear();
     permission_mode_.clear();
+    prompt_tokens_ = 0;
     {
         std::lock_guard lock(*goal_mutex_);
         goal_.clear();
@@ -2984,7 +3011,8 @@ bool SessionStore::load_current(std::string_view id,
     {
         Statement settings(
             db_,
-            "SELECT model, reasoning_effort, permission_mode, goal "
+            "SELECT model, reasoning_effort, permission_mode, goal, "
+            "prompt_tokens "
             "FROM session_settings "
             "WHERE session_id = ?");
         if (settings) {
@@ -2997,6 +3025,10 @@ bool SessionStore::load_current(std::string_view id,
                     std::lock_guard lock(*goal_mutex_);
                     goal_ = column_text(settings.get(), 3);
                 }
+                const std::int64_t tokens =
+                    sqlite3_column_int64(settings.get(), 4);
+                prompt_tokens_ =
+                    tokens > 0 ? static_cast<std::uint64_t>(tokens) : 0;
             }
         }
     }
@@ -3541,6 +3573,44 @@ bool SessionStore::set_permission_mode(std::string permission_mode) {
         return false;
     }
     permission_mode_ = std::move(permission_mode);
+    return true;
+}
+
+bool SessionStore::set_prompt_tokens(std::uint64_t tokens) {
+    if (db_ == nullptr || current_id_.empty()) {
+        return false;
+    }
+    const std::string model =
+        model_.empty() ? "deepseek-flash" : model_;
+    const std::string effort =
+        reasoning_effort_.empty() ? "high" : reasoning_effort_;
+    const std::string permission =
+        permission_mode_.empty() ? "workspace_write"
+                                 : permission_mode_;
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_settings(session_id, model, "
+            "reasoning_effort, permission_mode, prompt_tokens) "
+            "VALUES(?, ?, ?, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET "
+            "prompt_tokens = excluded.prompt_tokens");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_text(2, model);
+        statement.bind_text(3, effort);
+        statement.bind_text(4, permission);
+        statement.bind_int64(5,
+                             static_cast<std::int64_t>(tokens));
+        if (!statement.step_done()) {
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
+    prompt_tokens_ = tokens;
     return true;
 }
 

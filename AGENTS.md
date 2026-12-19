@@ -951,9 +951,18 @@
     上下文窗口）；运行中可通过输入框追加消息，`Agent::enqueue_message`
     在当前模型步骤或工具结束后注入同一轮历史。
   - 景的上下文压缩由 `usage.prompt_tokens` 达到 `context_window_tokens`
-    的 80% 或超过字节兜底 `context_byte_budget` 触发：较早历史生成摘要
-    系统消息，保留近期消息，原始事件仍在 SQLite；摘要失败回退到裁剪，
-    可通过 `AgentSettings.summarize` 注入测试摘要器。
+    的 80% 或超过字节预算触发：较早历史生成摘要系统消息，保留近期消息，
+    原始事件仍在 SQLite；摘要失败回退到裁剪，可通过
+    `AgentSettings.summarize` 注入测试摘要器。`context_byte_budget` 默认 0
+    表示从 `context_window_tokens` 推导（80% × 3 字节/token，扣除 system
+    prompt 与裁剪后工具 schema 字节）；显式值直接作为历史字节预算。上次
+    `prompt_tokens` 随会话保存在 `session_settings.prompt_tokens`
+    （`SessionStore::set_prompt_tokens`，fork 复制），恢复/分支后由
+    `Agent::set_last_prompt_tokens` 恢复，首轮即可触发预检。
+  - 景的模型请求失败重试：HTTP 408/409/425/429/5xx 与传输失败（超时等）
+    按指数退避重试 `model_retry_limit`（默认 2）次、起始
+    `model_retry_backoff_ms`（默认 800ms），每次发出 `model_retry` 事件；
+    HTTP 400/401/403 等不重试；`jing.agent` 测试覆盖。
   - 景的会话分支：`SessionStore::fork_current()` 复制当前事件/Agent 历史/
     设置到带 `parent_id` 的新会话，侧栏有“分支”按钮和 `session.fork`；
     `fork_from_entry()` + `user_checkpoints` 支持从历史用户消息之前分叉：

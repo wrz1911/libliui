@@ -343,9 +343,13 @@ public:
     [[nodiscard]] const std::string &permission_mode_setting() const noexcept {
         return permission_mode_;
     }
+    [[nodiscard]] std::uint64_t prompt_tokens_setting() const noexcept {
+        return prompt_tokens_;
+    }
     bool set_model_settings(std::string model,
                             std::string reasoning_effort);
     bool set_permission_mode(std::string permission_mode);
+    bool set_prompt_tokens(std::uint64_t tokens);
     [[nodiscard]] std::string goal_setting() const;
     bool set_goal(std::string_view goal);
 
@@ -410,6 +414,7 @@ private:
     std::string model_;
     std::string reasoning_effort_;
     std::string permission_mode_;
+    std::uint64_t prompt_tokens_ = 0;
     std::string goal_;
     std::shared_ptr<std::mutex> goal_mutex_ =
         std::make_shared<std::mutex>();

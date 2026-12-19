@@ -104,8 +104,11 @@ int main() {
 
     {
         const jing::AgentSettings defaults;
-        check(defaults.context_byte_budget == 3000000,
-              "default context byte budget is 3,000,000");
+        check(defaults.context_byte_budget == 0,
+              "default context byte budget derives from the window");
+        check(defaults.model_retry_limit == 2 &&
+                  defaults.model_retry_backoff_ms == 800,
+              "default model retry policy is 2 retries from 800ms");
         check(defaults.compaction_keep_recent_bytes == 400000,
               "default compaction keeps the recent 400,000 bytes");
         check(defaults.context_window_tokens == 1048576,
@@ -440,6 +443,204 @@ int main() {
               "prompt token usage triggers compaction once");
         check(usage_compacted,
               "usage compaction request carries the summary");
+    }
+
+    {
+        jing::AgentSettings retry_settings = settings;
+        retry_settings.model_retry_limit = 2;
+        retry_settings.model_retry_backoff_ms = 1;
+        int retry_attempts = 0;
+        int retry_events = 0;
+        auto retry_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++retry_attempts;
+            if (retry_attempts == 1) {
+                return std::unexpected(std::string(
+                    "模型 API 返回 HTTP 429: rate limited"));
+            }
+            if (retry_attempts == 2) {
+                return std::unexpected(std::string(
+                    "模型请求失败: timeout"));
+            }
+            return assistant_text_response("重试后成功。");
+        };
+        jing::Agent retry_agent(
+            retry_settings, retry_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &event) {
+                if (event.kind ==
+                    jing::AgentEventKind::model_retry) {
+                    ++retry_events;
+                }
+            });
+        check(retry_agent.run_turn("重试测试"),
+              "retried model request eventually succeeds");
+        check(retry_attempts == 3,
+              "model request retries 429 and transport failures");
+        check(retry_events == 2,
+              "each retry emits a model_retry event");
+    }
+
+    {
+        jing::AgentSettings bad_settings = settings;
+        bad_settings.model_retry_limit = 2;
+        bad_settings.model_retry_backoff_ms = 1;
+        int bad_attempts = 0;
+        auto bad_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++bad_attempts;
+            return std::unexpected(std::string(
+                "模型 API 返回 HTTP 400: bad request"));
+        };
+        jing::Agent bad_agent(
+            bad_settings, bad_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(!bad_agent.run_turn("不可重试错误"),
+              "non-retryable HTTP 400 fails the turn");
+        check(bad_attempts == 1,
+              "HTTP 400 is not retried");
+    }
+
+    {
+        jing::AgentSettings exhausted_settings = settings;
+        exhausted_settings.model_retry_limit = 1;
+        exhausted_settings.model_retry_backoff_ms = 1;
+        int exhausted_attempts = 0;
+        auto exhausted_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++exhausted_attempts;
+            return std::unexpected(std::string(
+                "模型 API 返回 HTTP 503: busy"));
+        };
+        jing::Agent exhausted_agent(
+            exhausted_settings, exhausted_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(!exhausted_agent.run_turn("耗尽重试"),
+              "exhausted retries fail the turn");
+        check(exhausted_attempts == 2,
+              "retry limit allows one extra attempt");
+    }
+
+    {
+        jing::AgentSettings restore_settings = settings;
+        restore_settings.context_byte_budget = 1000000;
+        restore_settings.compaction_keep_recent_bytes = 100;
+        restore_settings.context_window_tokens = 1000;
+        int restore_summaries = 0;
+        restore_settings.summarize =
+            [&](const nlohmann::json &)
+            -> std::expected<std::string, std::string> {
+            ++restore_summaries;
+            return "恢复摘要";
+        };
+        bool restore_summary_seen = false;
+        auto restore_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find(
+                        "【较早对话摘要】") != std::string::npos) {
+                    restore_summary_seen = true;
+                }
+            }
+            return assistant_text_response("恢复后继续");
+        };
+        jing::Agent restore_agent(
+            restore_settings, restore_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json restore_history = nlohmann::json::array();
+        for (int index = 0; index < 8; ++index) {
+            restore_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(200, 'r')}});
+        }
+        check(restore_agent.set_history(restore_history),
+              "set history before token precheck");
+        check(restore_agent.last_prompt_tokens() == 0,
+              "set_history clears the previous prompt tokens");
+        restore_agent.set_last_prompt_tokens(900);
+        check(restore_agent.last_prompt_tokens() == 900,
+              "restored prompt tokens are visible");
+        check(restore_agent.run_turn("恢复会话后的第一步"),
+              "restored session turn completes");
+        check(restore_summaries == 1 && restore_summary_seen,
+              "restored prompt tokens trigger compaction on the first request");
+    }
+
+    {
+        jing::AgentSettings derived_settings = settings;
+        derived_settings.context_byte_budget = 0;
+        derived_settings.compaction_enabled = false;
+        derived_settings.context_window_tokens = 100000;
+        bool derived_truncated = false;
+        auto derived_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find(
+                        "较早的消息已从当前模型上下文中省略") !=
+                        std::string::npos) {
+                    derived_truncated = true;
+                }
+            }
+            return assistant_text_response("推导预算测试完成");
+        };
+        jing::Agent derived_agent(
+            derived_settings, derived_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json derived_history = nlohmann::json::array();
+        for (int index = 0; index < 20; ++index) {
+            derived_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(20000, 'b')}});
+        }
+        check(derived_agent.set_history(derived_history),
+              "set history for derived budget");
+        check(derived_agent.run_turn("推导预算测试"),
+              "derived budget turn completes");
+        check(derived_truncated,
+              "derived budget truncates history over the window budget");
+    }
+
+    {
+        jing::AgentSettings sys_settings = settings;
+        sys_settings.context_byte_budget = 0;
+        sys_settings.compaction_enabled = false;
+        sys_settings.context_window_tokens = 100000;
+        sys_settings.system_prompt = std::string(300000, 's');
+        bool sys_truncated = false;
+        auto sys_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            for (const auto &message : request.at("messages")) {
+                if (message.value("role", "") == "system" &&
+                    message.value("content", "").find(
+                        "较早的消息已从当前模型上下文中省略") !=
+                        std::string::npos) {
+                    sys_truncated = true;
+                }
+            }
+            return assistant_text_response("系统提示词计入预算");
+        };
+        jing::Agent sys_agent(
+            sys_settings, sys_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        nlohmann::json sys_history = nlohmann::json::array();
+        for (int index = 0; index < 4; ++index) {
+            sys_history.push_back(
+                {{"role", index % 2 == 0 ? "user" : "assistant"},
+                 {"content", std::string(5000, 'p')}});
+        }
+        check(sys_agent.set_history(sys_history),
+              "set history for system prompt budget");
+        check(sys_agent.run_turn("计入系统提示词"),
+              "system prompt budget turn completes");
+        check(sys_truncated,
+              "system prompt bytes count against the derived budget");
     }
 
     {

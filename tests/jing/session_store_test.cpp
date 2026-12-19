@@ -243,6 +243,7 @@ int main() {
             "ALTER TABLE sessions DROP COLUMN archived;"
             "ALTER TABLE events DROP COLUMN artifact_id;"
             "ALTER TABLE session_settings DROP COLUMN permission_mode;"
+            "ALTER TABLE session_settings DROP COLUMN prompt_tokens;"
             "ALTER TABLE operations DROP COLUMN boot_id;"
             "ALTER TABLE operations DROP COLUMN pid;"
             "ALTER TABLE backups DROP COLUMN origin;"
@@ -278,6 +279,8 @@ int main() {
             check(store.permission_mode_setting() ==
                       "workspace_write",
                   "schema migration restores permission mode");
+            check(store.prompt_tokens_setting() == 0,
+                  "schema migration defaults prompt tokens to zero");
             check(store.entries().size() == 1 &&
                       store.entries().front().artifact_id.empty(),
                   "schema migration preserves events");
@@ -293,6 +296,7 @@ int main() {
                      {"sessions", "parent_id"},
                      {"sessions", "archived"},
                      {"session_settings", "permission_mode"},
+                     {"session_settings", "prompt_tokens"},
                      {"operations", "boot_id"},
                      {"operations", "pid"},
                      {"backups", "origin"},
@@ -924,6 +928,10 @@ int main() {
                   "save per-session permission mode");
             check(store.permission_mode_setting() == "full_access",
                   "per-session permission mode is readable");
+            check(store.set_prompt_tokens(900),
+                  "save per-session prompt tokens");
+            check(store.prompt_tokens_setting() == 900,
+                  "per-session prompt tokens are readable");
             check(store.switch_to(id, 5),
                   "switch with a five-entry window");
             check(store.entries().size() == 5,
@@ -942,6 +950,8 @@ int main() {
                   "per-session model settings survive reload");
             check(store.permission_mode_setting() == "full_access",
                   "per-session permission mode survives reload");
+            check(store.prompt_tokens_setting() == 900,
+                  "per-session prompt tokens survive reload");
             check(store.load_previous_entries(3) == 3,
                   "load previous entries page");
             check(store.entries().size() == 8 &&
@@ -990,6 +1000,8 @@ int main() {
             check(store.current_title().find("分支") !=
                       std::string::npos,
                   "fork title carries the branch marker");
+            check(store.prompt_tokens_setting() == 900,
+                  "fork copies the last prompt tokens");
             const auto branch_summary = std::find_if(
                 store.sessions().begin(), store.sessions().end(),
                 [&](const jing::SessionSummary &summary) {

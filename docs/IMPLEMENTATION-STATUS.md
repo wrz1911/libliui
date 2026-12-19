@@ -852,7 +852,8 @@
   条目重排拉回顶部；超过 16 KiB 的事件正文自动转为 `artifact_id + preview`
   （`process` 思考过程条目保持正文内联，窗口完整显示不截断）；
   Agent 模型上下文有 `context_byte_budget` 和 `context_window_tokens`；
-  测试 `jing.sessions`、`jing.storage`；
+  `session_settings.prompt_tokens` 保存上次 usage 的 prompt_tokens，供恢复/
+  分支会话首轮预检；测试 `jing.sessions`、`jing.storage`；
 - 景的会话检索：Agent 工具 `session_search`/`session_read`/`artifact_read`
   和 World 命令 `session.search`/`session.read`/`artifact.read`，复用同一
   SQLite FTS5/artifact 数据；测试 `jing.agent`、`jing.agency`；
@@ -998,9 +999,15 @@
   进度回调中止；发出 `turn_cancelled` 后仍可开始新回合，未消费的排队消息
   退回输入或 RPC abort 响应；`jing.agent`、`jing.agency` 与 `jing.rpc` 覆盖；
 - 景的上下文压缩：`usage.prompt_tokens` 达到 `context_window_tokens` 的
-  80%（或超过 `context_byte_budget`，默认 3,000,000 字节）时把较早消息生成
-  摘要系统条目，保留近期消息并继续同一轮 Agent 循环；摘要失败回退到原有裁剪；原始 SQLite
-  事件不删除，Agent 发出 `compaction` 事件并在系统栏记录；
+  80%（或超过字节预算）时把较早消息生成摘要系统条目，保留近期消息并继续
+  同一轮 Agent 循环；`context_byte_budget` 默认 0 时从窗口推导并计入
+  system prompt 与工具 schema 字节；上次 `prompt_tokens` 随会话保存，恢复/
+  分支后首轮也能预检；摘要失败回退到原有裁剪；原始 SQLite 事件不删除，
+  Agent 发出 `compaction` 事件并在系统栏记录；
+- 景的模型请求重试：HTTP 408/409/425/429/5xx 与传输失败（超时等）按指数
+  退避重试 `model_retry_limit`（默认 2）次、起始 `model_retry_backoff_ms`
+  （默认 800ms）；发出 `model_retry` 事件并在系统栏记录“模型 · 重试”；
+  400/401/403 不重试；`jing.agent` 覆盖；
 - 景的会话分支：`sessions.parent_id`、`SessionStore::fork_current()`、
   `fork_from_entry()` 与 `user_checkpoints` 保存/恢复每条用户消息之前的
   Agent 历史；侧栏“分支”按钮、`session.fork`、`session.fork_from`、

@@ -77,7 +77,11 @@ struct AgentSettings {
     std::uint32_t shell_observe_ms = 400;
     std::uint32_t shell_poll_wait_ms = 500;
     std::string tools_dir;
-    std::size_t context_byte_budget = 3000000;
+    // 0 derives the history budget from context_window_tokens
+    // (context_compaction_percent * context_bytes_per_token bytes),
+    // subtracting the system prompt and filtered tool schema. A positive
+    // value sets an explicit history budget in UTF-8 bytes.
+    std::size_t context_byte_budget = 0;
     std::size_t compaction_keep_recent_bytes = 400000;
     bool compaction_enabled = true;
     std::function<std::expected<std::string, std::string>(
@@ -149,6 +153,12 @@ struct AgentSettings {
     AgentModelMediaSupport model_media;
     AgentMediaEncoder media_encoder;
     std::uint32_t http_timeout_ms = 120000;
+    // Retry policy for failed model requests: HTTP 408/409/425/429/5xx
+    // and transport failures (timeouts, resets) are retried
+    // model_retry_limit extra times with exponential backoff starting at
+    // model_retry_backoff_ms.
+    std::uint32_t model_retry_limit = 2;
+    std::uint32_t model_retry_backoff_ms = 800;
     // 0 means no fixed per-turn step budget. Jing intentionally mirrors the
     // DSH agent-loop model: a turn continues while the model requests tools
     // or steering, until the host stops it. Set a positive value only when
@@ -165,6 +175,7 @@ enum class AgentEventKind {
     usage,
     compaction,
     model_started,
+    model_retry,
     tool_call,
     tool_output,
     tool_result,
@@ -286,6 +297,12 @@ public:
         return history_;
     }
     bool set_history(const nlohmann::json &history);
+    void set_last_prompt_tokens(std::uint64_t tokens) noexcept {
+        last_prompt_tokens_ = tokens;
+    }
+    [[nodiscard]] std::uint64_t last_prompt_tokens() const noexcept {
+        return last_prompt_tokens_;
+    }
     void set_model(std::string model) {
         if (!model.empty()) {
             settings_.model = std::move(model);
@@ -404,7 +421,7 @@ private:
         std::string_view arguments);
     [[nodiscard]] std::string desktop_activate_window(
         std::string_view arguments);
-    [[nodiscard]] bool compact_context();
+    [[nodiscard]] bool compact_context(std::size_t budget);
     std::vector<std::string> take_queued_messages();
     bool append_pending_messages();
     void emit_turn_cancelled() const;
@@ -418,7 +435,8 @@ private:
     void cleanup_tool_runs();
     void cleanup_watches();
     nlohmann::json dynamic_tools();
-    nlohmann::json context_history(bool &truncated) const;
+    nlohmann::json context_history(bool &truncated,
+                                   std::size_t budget) const;
     [[nodiscard]] bool within_workspace(std::string_view path) const;
 
     AgentSettings settings_;
