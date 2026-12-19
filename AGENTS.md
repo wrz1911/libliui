@@ -848,3 +848,5 @@
 - Layer 离屏颜色空间（B-578）：`libliui_core_layer_set_color_space` 设置
   SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020；EndLayer 按空间编码，
   合成解码回工作空间；blur/masked 采样先解码；Material filter 要求 LINEAR_BT2020。
+- 自定义顶点 / UBO（B-579）：Material 的 custom vertex 读取 per-material
+  UBO 并有下一 pass 生效回归；uniform buffer 参数验证与 64-float 上限有测试。

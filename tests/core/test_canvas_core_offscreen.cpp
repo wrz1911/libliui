@@ -58,6 +58,9 @@ namespace {
     alignas(4) static const unsigned char material_lod_spv[] = {
 #embed "material_lod.frag.spv"
     };
+    alignas(4) static const unsigned char material_vertex_ubo_spv[] = {
+#embed "material_vertex_ubo.vert.spv"
+    };
     constexpr int kWidth = 128;
     constexpr int kHeight = 128;
 
@@ -1635,6 +1638,105 @@ int main() {
         }
         if (mirror_material != nullptr) {
             libliui_core_material_destroy(mirror_material);
+        }
+
+        libliui_core_material *vertex_ubo_material = nullptr;
+        libliui_core_layer *vertex_ubo_layer = nullptr;
+        check(libliui_core_material_create_with_vertex(
+                  &helper, material_vertex_ubo_spv,
+                  sizeof(material_vertex_ubo_spv), material_sample_frag_spv,
+                  sizeof(material_sample_frag_spv), &vertex_ubo_material) ==
+                      LIBLIUI_RESULT_OK &&
+                  vertex_ubo_material != nullptr &&
+                  libliui_core_layer_create(&helper, &vertex_ubo_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  vertex_ubo_layer != nullptr,
+              "custom vertex material with UBO can be created");
+        if (vertex_ubo_material != nullptr && vertex_ubo_layer != nullptr) {
+            libliui_core_path *left_half = make_rect(0.0f, 0.0f, 64.0f, 128.0f);
+            libliui_core_path *right_half =
+                make_rect(64.0f, 0.0f, 64.0f, 128.0f);
+            const auto red = solid_paint(1.0f, 0.0f, 0.0f, 1.0f);
+            const auto blue = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+            check(left_half != nullptr && right_half != nullptr,
+                  "custom vertex UBO source paths can be created");
+            if (left_half != nullptr && right_half != nullptr) {
+                check(libliui_core_material_set_uniform_buffer(
+                          vertex_ubo_material, nullptr, 1) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT,
+                      "uniform buffer rejects a null pointer with count");
+                float oversized[65]{};
+                check(libliui_core_material_set_uniform_buffer(
+                          vertex_ubo_material, oversized, 65) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT,
+                      "uniform buffer rejects more than 64 floats");
+                const float finite_check[4] = {
+                    1.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f,
+                    1.0f};
+                check(libliui_core_material_set_uniform_buffer(
+                          vertex_ubo_material, finite_check, 4) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT,
+                      "uniform buffer rejects non-finite values");
+                check(libliui_core_material_set_uniform_buffer(
+                          vertex_ubo_material, nullptr, 0) ==
+                          LIBLIUI_RESULT_OK,
+                      "uniform buffer can be cleared with a zero-length prefix");
+                const float mirror_ubo[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+                check(libliui_core_material_set_uniform_buffer(
+                          vertex_ubo_material, mirror_ubo, 4) ==
+                          LIBLIUI_RESULT_OK &&
+                      libliui_core_layer_set_material(
+                          vertex_ubo_layer, vertex_ubo_material) ==
+                          LIBLIUI_RESULT_OK,
+                      "custom vertex UBO can be set and attached");
+                const auto mirrored_vertex_image =
+                    render([&](libliui_core_canvas &canvas) {
+                        (void)libliui_core_canvas_begin_layer(
+                            &canvas, vertex_ubo_layer);
+                        (void)libliui_core_canvas_fill_path_paint(
+                            &canvas, left_half, &red);
+                        (void)libliui_core_canvas_fill_path_paint(
+                            &canvas, right_half, &blue);
+                        (void)libliui_core_canvas_end_layer(&canvas);
+                    });
+                const auto mirrored_left =
+                    pixel_at(mirrored_vertex_image, 32, 64);
+                const auto mirrored_right =
+                    pixel_at(mirrored_vertex_image, 96, 64);
+                check(near(mirrored_left.b, 255) &&
+                          near(mirrored_left.r, 0) &&
+                          near(mirrored_right.r, 255) &&
+                          near(mirrored_right.b, 0),
+                      "custom vertex reads the per-material UBO");
+                const float normal_ubo[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                check(libliui_core_material_set_uniform_buffer(
+                          vertex_ubo_material, normal_ubo, 4) ==
+                          LIBLIUI_RESULT_OK,
+                      "custom vertex UBO can change the geometry decision");
+                const auto normal_vertex_image =
+                    render([&](libliui_core_canvas &canvas) {
+                        (void)libliui_core_canvas_begin_layer(
+                            &canvas, vertex_ubo_layer);
+                        (void)libliui_core_canvas_fill_path_paint(
+                            &canvas, left_half, &red);
+                        (void)libliui_core_canvas_fill_path_paint(
+                            &canvas, right_half, &blue);
+                        (void)libliui_core_canvas_end_layer(&canvas);
+                    });
+                const auto normal_left =
+                    pixel_at(normal_vertex_image, 32, 64);
+                const auto normal_right =
+                    pixel_at(normal_vertex_image, 96, 64);
+                check(near(normal_left.r, 255) &&
+                          near(normal_left.b, 0) &&
+                          near(normal_right.b, 255) &&
+                          near(normal_right.r, 0),
+                      "custom vertex UBO updates take effect on the next pass");
+            }
+            libliui_core_path_destroy(left_half);
+            libliui_core_path_destroy(right_half);
+            libliui_core_layer_destroy(vertex_ubo_layer);
+            libliui_core_material_destroy(vertex_ubo_material);
         }
 
         libliui_core_material *ubo_material = nullptr;

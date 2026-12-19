@@ -103,7 +103,8 @@
   （中心不透明、路径外扩散）与 Material filter（自定义 shader 交换 R/B，
   params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样，
   uniform0 vec4 可独立着色，Material Paint 可填充与描边路径，自定义顶点
-  shader 可镜像 uv，UBO 可着色，Layer additive/multiply/screen、Paint additive
+  shader 可镜像 uv，UBO 可着色且 vertex/fragment 共享；自定义顶点读取 UBO 与
+  更新时机已有回归，Layer additive/multiply/screen、Paint additive
   与 Paint blur filter（fill/stroke 扩散）、旧 fill_rect 旋转缩放与旧
   draw_texture 平移缩放、旧 push_clip 旋转裁切）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；

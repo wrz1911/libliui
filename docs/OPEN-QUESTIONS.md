@@ -35,7 +35,7 @@
   名义亮度验证（B-470）、默认 SDR 线性工作空间（B-471）与应用级重新
   栅格化策略（B-472）已完成；
 - 若未来评估 Windows：ABI 路线如何组合 Clang + libstdc++ 与 Windows SDK 26H2；
-- GPU stencil、自定义顶点/UBO 的更多一致性和验证。
+- GPU stencil。
 
 ## 2. 未来平台工作（不阻塞 Linux）
 

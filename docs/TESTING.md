@@ -3460,3 +3460,14 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
 - `libliui_core_layer_set_color_space` 的状态可由 `libliui_core_layer_get_state` 读回；
 - sRGB Layer 的 blur 路径在解码到工作空间后过滤；
 - 测试覆盖 Layer color_space 的 ABI 追加与 C++ `LayerState`。
+
+
+## 152. 自定义顶点 / UBO 一致性（B-579，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+```
+
+- 自定义 vertex shader 读取 Material UBO，按 UBO 值决定是否镜像 UV；
+- 同一 Material 更新 UBO 后，下一次 Layer filter pass 使用新值；
+- 覆盖 uniform buffer 的 null+count、超过 64 floats、非有限值与零长度清空。
