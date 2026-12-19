@@ -1,7 +1,7 @@
 # 待决定事项
 
 本文件只保留尚未决定、但会影响当前实现或未来平台工作的事项。已经确定的约束
-见 [`DECISIONS.md`](DECISIONS.md)，当前模块和契约见
+见 [`DECISIONS.md`](history/DECISIONS.md)，当前模块和契约见
 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 
 ## 1. 当前仍需决定

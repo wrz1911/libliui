@@ -1,9 +1,17 @@
 # 历史归档
 
-本目录保存 libliui 曾经使用过的路线图、长期清单、外部 UI 调研和阶段决策
-记录。它们不是当前架构、当前契约或当前实现状态的权威来源；当前文档请从
+本目录保存 libliui 曾经使用过的路线图、长期清单、外部 UI 调研、阶段决策、
+ABI 冻结审计、调研附录和 UI 基础记录。它们不是当前架构、当前契约或当前
+实现状态的权威来源；当前文档请从
 [`../README.md`](../README.md) 开始阅读。
 
+- [ABI-COMPATIBILITY-AUDIT](ABI-COMPATIBILITY-AUDIT.md)：2026-12-18 的
+  v0.1 ABI/API 兼容性审计证据；其冻结结论已被作者 2026-12-20 推翻，审计与
+  sanitizer/ABI 快照方法继续保留；
+- [DECISIONS](DECISIONS.md)：用户与 Agent 的历史决策记录；包含被作者推翻的
+  稳定维护/ABI 冻结前提的实验性历史；
+- [JING-RESEARCH](JING-RESEARCH.md)：景的历史调研附录；
+- [UI-FOUNDATION](UI-FOUNDATION.md)：原生 UI 基础阶段的实现记录；
 - [ROADMAP-2026](ROADMAP-2026.md)：阶段路线图；
 - [LONG-TERM-GOALS-2026](LONG-TERM-GOALS-2026.md)：基础 UI 长期目标和完成清单；
 - [UI-ELEMENT-REFERENCE-2026](UI-ELEMENT-REFERENCE-2026.md)：HeroUI v3 设计调研记录；
@@ -11,6 +19,6 @@
 - [JING-CONSOLIDATION-2026-12](JING-CONSOLIDATION-2026-12.md)：景备份/记忆/
   恢复的旧巩固清单；当前状态已并入
   [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md)，研究证据在
-  [`../JING-RESEARCH.md`](../JING-RESEARCH.md)。
+  [`JING-RESEARCH.md`](JING-RESEARCH.md)。
 
 归档文件的相对链接仍按历史路径保留；如果目标已经迁移，以当前文档地图为准。

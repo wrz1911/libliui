@@ -98,7 +98,7 @@ Notepad、UI preview、Qimen 与 Canvas acceptance 均使用它作为组合根�
 
 ## 3. 公共接口与内部实现
 
-公共 C ABI 和 C++26 封装是库的稳定边界：
+公共 C ABI 和 C++26 封装是库的公共边界（当前 ABI 为实验性）：
 
 - `libliui_core` 导出窗口、Canvas、输入、文本、图像、图层与材质接口，
   内部由 `src/core/detail` 的 Wayland、Vulkan、文本和绘制实现提供；
@@ -164,8 +164,10 @@ bounds、角色和状态描述。
 - Arch Linux rolling、Clang、C++26、libstdc++、x86-64-v3；
 - 公共边界使用 C ABI，C++26 封装是主要调用方式；详细规则见
   [ABI-POLICY.md](ABI-POLICY.md) 和 [API-STYLE.md](API-STYLE.md)；
-- 当前处于稳定维护阶段（B-448），保持现有公共边界稳定；确需调整时必须先取得
-  用户明确确认，并同步更新 ABI 快照、契约和迁移说明；
+- 当前公共 ABI/API 为实验性（作者 wrz 于 2026-12-20 推翻 v0.1 ABI 冻结并
+  认定该决策错误）；0.1.0 不是兼容承诺。实验期允许必要的接口调整，但必须
+  同步更新 ABI 快照、契约、示例、测试和迁移说明；只有作者确认真正“完美”
+  后才考虑冻结；
 - 平台细节见 [PLATFORMS.md](PLATFORMS.md)。
 
 ## 7. 源目录

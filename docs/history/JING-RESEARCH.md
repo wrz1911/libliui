@@ -1,8 +1,12 @@
 # 景：研究与调研附录
 
+> 归档说明（2026-12-20）：本文已移入 `docs/history/`；它是历史调研附录，
+> 不是当前设计规范或安全承诺。当前行为以 [`../JING.md`](../JING.md) 与
+> [`../IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md) 为准。
+
 > 状态：research appendix。本文是 2026-12 的历史调研、假设与证据，
-> 不是当前设计规范或安全承诺。当前行为以 [`JING.md`](JING.md) 和
-> [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 为准；本文中
+> 不是当前设计规范或安全承诺。当前行为以 [`JING.md`](../JING.md) 和
+> [`IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md) 为准；本文中
 > 的“尚未”“下一步”可能已被后来的 B 决策和实现取代。
 >
 > 第 1–5 章由五篇旧调研文档合并；原始文件保留在 Git 历史中。各章保留
@@ -1326,7 +1330,7 @@ exec_pid             local/remote pid
 ## 6. 法律、用户知情与安全边界研究
 
 > 状态：2026-12 的调研底稿，默认以中国法为主要参照，不是法律意见。用户
-> 可见的规范表述在 [`JING.md`](JING.md) §6；法源链接也在 §6.9。这里保留
+> 可见的规范表述在 [`JING.md`](../JING.md) §6；法源链接也在 §6.9。这里保留
 > 研判过程、实现事实和后续需要由部署者/产品补足的部分。
 
 ### 6.1 研判结论
@@ -1415,7 +1419,7 @@ exec_pid             local/remote pid
 
 ### 6.5 调研来源
 
-法源链接与生效时间见 [`JING.md`](JING.md) §6.9。法律会变化；具体是否适用
+法源链接与生效时间见 [`JING.md`](../JING.md) §6.9。法律会变化；具体是否适用
 应由部署者结合业务、数据类型、处理规模和法域咨询合规/法律人员。本文档不
 构成法律意见。
 

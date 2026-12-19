@@ -1,8 +1,14 @@
 # 决策记录
 
+> 归档说明（2026-12-20）：本文已归档为历史决策记录。作者（wrz）于
+> 2026-12-20 明确推翻 B-448/B-449 中将稳定维护建立在 ABI 冻结前提上的部分，
+> 以及 B-465 的 v0.1 ABI 冻结，并认定此前过早冻结是错误决策。当前 ABI 为
+> 实验性；0.1.0 不构成兼容承诺。ABI 快照、ASan/UBSan、安装 smoke 等方法
+> 继续保留为测试门禁。
+
 > 说明：本文是 libliui 的决策记录，包含项目演进过程中的历史表述（如早期的
 > “改造期”“桥接层”等）。当前模块拓扑与术语以
-> [`ARCHITECTURE.md`](ARCHITECTURE.md) 和 [`README.md`](README.md) 为准。
+> [`ARCHITECTURE.md`](../ARCHITECTURE.md) 和 [`README.md`](../README.md) 为准。
 
 本文件记录已经确定的高层决定。来源分为：
 
@@ -10,8 +16,8 @@
 - **Agent（用户授权）**：用户授权 Agent 按“清晰、可读、可维护、可扩展”的原则决定；
 - **继承**：Lyren 原作者已经采用的架构决定，`libliui` 沿用并保留归属。
 
-Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需在实现阶段
-补齐的细节见 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md)。本文件不再把已确定的
+Lyren 来源和具体文件依据见 [`PROVENANCE.md`](../PROVENANCE.md)；仍需在实现阶段
+补齐的细节见 [`OPEN-QUESTIONS.md`](../OPEN-QUESTIONS.md)。本文件不再把已确定的
 事项列成待确认问题。
 
 ## 1. 用户决定
@@ -56,12 +62,12 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 
 | ID | 决定 | 说明 |
 |---|---|---|
-| B-01 | 公共二进制边界采用稳定 C ABI，C++26 封装作为主要调用方式；两个公共层分别导出 `libliui_core_*` / `libliui_ui_*` C ABI，命名空间为 `libliui::core` / `libliui::ui` | 细节见 [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md) |
+| B-01 | 公共二进制边界采用稳定 C ABI，C++26 封装作为主要调用方式；两个公共层分别导出 `libliui_core_*` / `libliui_ui_*` C ABI，命名空间为 `libliui::core` / `libliui::ui` | 细节见 [`ABI-POLICY.md`](../ABI-POLICY.md)、[`API-STYLE.md`](../API-STYLE.md) |
 | B-02 | 公共 ABI 使用不透明句柄、`struct_size`/版本化结构体、回调 + `user_data`、UTF-8 `(指针, 长度)`、固定宽度类型和只追加扩展；不把 STL 类型或虚表放进 C ABI | 细节见 ABI 策略 |
 | B-03 | Linux 事件循环由 libliui 自己持有 systemd `sd-event`，D-Bus 使用 `sd-bus`；v0.1 不提供调用方注入外部事件循环，后续如需嵌入作为扩展接口追加 | 不阻塞扩展性；简单实现优先 |
-| B-04 | 主题模型使用语义 token，Light/Dark 的原始色值分别取 Paper/Obsidian；不把封面取色、歌词/舞台配色或 TOML 主题加载放进 core；其余派生 token 在实现时补齐 | 见 [`THEMING.md`](THEMING.md) |
+| B-04 | 主题模型使用语义 token，Light/Dark 的原始色值分别取 Paper/Obsidian；不把封面取色、歌词/舞台配色或 TOML 主题加载放进 core；其余派生 token 在实现时补齐 | 见 [`THEMING.md`](../THEMING.md) |
 | B-05 | 工具链和构建基线：Clang 23+、C++26、CMake 4.x、Ninja、LLD；默认编译目标为 x86-64-v3 | 仅作为开发基线，不增加旧编译器路径 |
-| B-06 | 模块 target/选项/预设采用 [`MODULES.md`](MODULES.md) 中的结构；UI 默认构建，可选模块默认关闭；v0.1 不做动态插件 ABI | 模块边界可扩展 |
+| B-06 | 模块 target/选项/预设采用 [`MODULES.md`](../MODULES.md) 中的结构；UI 默认构建，可选模块默认关闭；v0.1 不做动态插件 ABI | 模块边界可扩展 |
 | B-07 | Vulkan 1.3 的具体基线沿用 Lyren 已验证的现代特性（dynamic rendering、synchronization2、descriptor indexing、BDA 等）；1.4 特性以后仅作为可选增强 | 对应 A-09 |
 | B-08 | 首个实现阶段只用 Linux；Windows 仅在文档中定义基线，等 Linux 完成后再立项实现和测试 | 对应 A-02、A-11 |
 | B-09 | 公开 API/ABI 的具体函数清单、错误码、字符串生命周期、回调线程模型等由 Agent 按本文档规则在头文件冻结时决定并记录，不阻塞当前设计 | 用户已授权 |
@@ -86,7 +92,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-28 | 多击输入第二批：Ui 生成 1–3 click count，三击在单行全选、多行选当前显示行；保留平台提供计数；指针捕获/触控后续补 | 让文本选择具备桌面常见的多击语义 |
 | B-29 | focus/activation 补 slider 键盘：Tab 聚焦、方向键调整、Shift 细调、Home/End 端点；后续补 radiogroup/roving focus 与浮层陷阱 | 补齐通用控件的键盘可达性 |
 | B-30 | 焦点与滚动联动：滚动容器内离屏停靠点保留在焦点链，焦点进入时按视口调整滚动偏移；非滚动完全裁剪停靠点仍过滤；嵌套滚动和持久清理后续补 | 让键盘焦点能到达滚动内容并自动可见 |
-| B-31 | 核心可选静态链接：`LIBLIUI_BUILD_STATIC` 默认关闭；内部核心改为对象库，共享与静态 core 复用对象；静态归档自包含项目代码，系统库保持动态；安装 `libliui::core_static` 与 `libliui_core_static.pc`，包配置重建 pkg-config 依赖；C 消费方需 C++ 链接器/运行时；同进程禁止混用静态与共享核心 | 对应用户 A-23；详见 [`STATIC-LINKING.md`](STATIC-LINKING.md) |
+| B-31 | 核心可选静态链接：`LIBLIUI_BUILD_STATIC` 默认关闭；内部核心改为对象库，共享与静态 core 复用对象；静态归档自包含项目代码，系统库保持动态；安装 `libliui::core_static` 与 `libliui_core_static.pc`，包配置重建 pkg-config 依赖；C 消费方需 C++ 链接器/运行时；同进程禁止混用静态与共享核心 | 对应用户 A-23；详见 [`STATIC-LINKING.md`](../STATIC-LINKING.md) |
 | B-32 | 嵌套滚动焦点自动滚动：Focusable 记录完整滚动栈；聚焦时从最内层到最外层逐层调整偏移，并同步更新焦点项在祖先滚动容器中的位置；滚轮/触摸在嵌套容器间的传播另行验证 | 让键盘焦点能到达嵌套滚动内容；A-22/B-17 基础项 |
 | B-33 | flow 完整二次测量：grow/shrink/换行后的最终主轴尺寸传回纯测量回调重算交叉轴（行传宽度、列传高度）；grid 仍按 cell 宽度测量一次，行高约束传播后续补 | 解决单行压缩文本高度不更新的约束断点；A-22/B-17 基础项 |
 | B-34 | 焦点可见性与焦点环 token：Ui 暴露 focus_visible()/focus_visible(id)；Theme 增加 focus_ring、focus_ring_width、focus_ring_offset，通用焦点环使用 token；部分裁剪细节仍留待滚动/浮层处理 | 让自定义绘制控件能响应键盘焦点可见性；A-22/B-17 无障碍基础 |

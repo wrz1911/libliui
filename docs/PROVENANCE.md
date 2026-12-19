@@ -111,11 +111,11 @@ GUI 核心只保留两套通用主题（Light = Paper、Dark = Obsidian）和通
 
 ## 5. 本项目的原创决定
 
-`libliui` 在 Lyren 之上新增的设计——两层公共 API、C ABI 稳定边界、
+`libliui` 在 Lyren 之上新增的设计——两层公共 API、公共 C ABI 边界（实验性）、
 Clang/C++26 统一基线、Linux Wayland/systemd/Vulkan 硬基线、Windows 仅评估与
 macOS 无限期延后、模块开关、
 Light/Dark 主题、systemd `sd-event` 循环和公开文档体系——由本项目负责，不
-冒充 Lyren 原作者的决定。完整清单见 [`DECISIONS.md`](DECISIONS.md)。
+冒充 Lyren 原作者的决定。完整清单见 [`DECISIONS.md`](history/DECISIONS.md)。
 
 ## 6. 许可与代码导入规则
 

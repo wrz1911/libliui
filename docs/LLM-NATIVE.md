@@ -4,6 +4,8 @@
 > [Principles](PRINCIPLES.md)、[Canvas Contract](CANVAS-CONTRACT.md)、
 > [Canvas Usage](CANVAS-USAGE.md) 与 [Agency Protocol](AGENCY-PROTOCOL.md)；
 > 本文只规定“怎样让 LLM 把 libliui 用得自然”，不新增第二套运行时或协议。
+> 公共 ABI/API 当前是实验性（作者 wrz，2026-12-20 推翻 v0.1 ABI 冻结并认定
+> 其错误）；0.1.0 不构成冻结承诺，测试与 sanitizer 方法仍保留。
 
 ## 1. 目标
 
@@ -176,7 +178,8 @@ World。需要同一 Session 的授权、订阅或动作链时，用 `lap sessio
 4. **可观察性**：结果可由 LAP 的语义快照、渲染帧或公开测试检查；
 5. **可纠错性**：失败返回具体错误，说明对象/参数/顺序问题，而不是只返回
    `INTERNAL`；
-6. **边界**：不破坏 World 所有权、ABI、授权或既有渲染语义。
+6. **边界**：不破坏 World 所有权、授权或既有渲染语义；当前 ABI 是实验性
+   的，允许必要调整，但必须同步头文件、ABI 快照、测试与文档。
 7. **成本**：静态资源不要求每帧重建；帧作用域资源的生命周期正确；不引入
    隐藏的每帧整屏 capture、重复 sync 或大面积临时 Layer；
 8. **错误语义**：能区分永久错误与可重试的 `not ready`，错误文本能指导

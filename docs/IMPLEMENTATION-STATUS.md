@@ -274,7 +274,7 @@
 | macOS | 无限期延后；当前 libstdc++/GNU C++26 基线与 macOS libc++ 生态不一致 |
 | 公共层 | `libliui_core`（库层）与 `libliui_ui`（UI 层） |
 | UI 模型 | 即时模式；保留对象只用于应用、窗口等资源生命周期 |
-| ABI | 稳定 C ABI + C++26 封装；句柄和版本化选项 |
+| ABI | 实验性 C ABI + C++26 封装；句柄和版本化选项（0.1.0 不冻结） |
 | ABI 回归 | 符号基线 + Python3/libclang 公共 C 头快照（`core.abi_*`、`ui.abi_*`、`image.abi_*`、`net.abi_*`、`unix.abi_*`、`icons.abi_*`、`media.abi_*`、`media.audio_decode.abi_*`、`media.player.abi_*`、`media.local.abi_*`、`media.audio_output.abi_*`、`media_ui.abi_*`、`media.providers.abi_*`、`media.net.abi_*`、`media.accounts.abi_*`、`media.accounts_keyring.abi_*`、`media.oauth.abi_*`、`media.oauth_accounts.abi_*`、`media.lyrics.abi_*`、`media.playlist.abi_*`、`media.cover.abi_*`、`media.library.abi_*`、`media.metadata.abi_*`） |
 | 链接 | 默认共享库；`LIBLIUI_BUILD_STATIC=ON` 额外安装 `liblibliui_core.a` 与公开 UI 本地化/主题/布局/Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集 `liblibliui_ui.a`，系统依赖仍动态 |
 | 主题 | 仅内置 Light（Paper）、Dark（Obsidian） |
@@ -606,10 +606,11 @@
   应用/World 持有，C++26 封装为 `event.hpp`；
 - B3 状态：应用/UI 是焦点、文本、选区与 Canvas 状态的写入者，World 只保存
   共享语义快照并路由动作；公开 UI 的通用事件分发首版已实现，全局焦点/遍历/
-  浮层仍由应用或 World 持有；首轮完整 ABI/API 兼容性审计与增量审计已通过，
-  v0.1 ABI 已于 2026-12-18 冻结；见
+  浮层仍由应用或 World 持有；首轮完整 ABI/API 兼容性审计与增量审计已通过。
+  当时的 v0.1 ABI 冻结（B-465）已被作者于 2026-12-20 明确推翻并认定为错误
+  决策，当前公共 ABI/API 为实验性；见
   [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md) 与
-  [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)；
+  [`ABI-COMPATIBILITY-AUDIT.md`](history/ABI-COMPATIBILITY-AUDIT.md)；
 - B2 状态：用户选择的应用级滚动锚定/深度视口局部重排已实现（B-466）；
   sRGB 工作空间下的 HDR/宽色域输出格式与编码已实现（B-467）；内置
   HDR/宽色域窗口的线性 BT.2020 工作空间和最终合成已实现（B-468）；
@@ -875,7 +876,7 @@
 - 记忆/日志定位：日志、操作账本、备份、artifact、jobs 和 journal 引用
   是机器记忆，只服务于回顾、恢复和溯源；项目关注存储安全与可恢复性，
   不把隐私/信息泄露防护、全面脱敏、加密存储、沙箱或防篡改档案作为
-  设计目标（`JING.md` §6.1、`DECISIONS.md` B-436）；
+  设计目标（`JING.md` §6.1、`history/DECISIONS.md` B-436）；
 - 记忆闭环与索引：`memory_search` 统一检索 events/operations/backups，
   `operation_context` 聚合操作、邻近事件、显式备份链接和 journal 窗口；
   `operations_fts`（FTS5 trigram + 触发器）与短查询回退；备份记录
@@ -918,7 +919,7 @@
   operation_by_id/read_artifact 回退，`switch_to` 解冻；迁移后
   checkpoint+VACUUM；`state_backup` 采用在线备份复制 archive 数据库；
   `jing.sessions`/`jing.state_backup`/`jing.memory` 覆盖；
-- 远端归因研究：[`JING-RESEARCH.md`](JING-RESEARCH.md) §5 记录现状、外部
+- 远端归因研究：[`JING-RESEARCH.md`](history/JING-RESEARCH.md) §5 记录现状、外部
   约束和建议（machine-id+boot_id、远端 pid 传播、operator host 字段、
   journal fail-closed）；本轮只研究，不改运行时；
 - 异步 job：jobs 表 + 默认 3 worker 与 git/btrfs/state 资源锁；
@@ -1197,7 +1198,7 @@
   `preferred_scale(180)`，1120×680 逻辑窗口得到 1680×1020 物理窗口，截图
   1800×1200，字体/图标清晰且无重叠。
 
-详见 [`docs/UI-FOUNDATION.md`](UI-FOUNDATION.md)。
+详见 [`UI-FOUNDATION.md`](history/UI-FOUNDATION.md)。
 
 ![窄窗口自适应预览](images/stage2-ui-adaptive-narrow.png)
 
@@ -1365,7 +1366,7 @@ systemd 版本的配置。
 景的记忆、备份与恢复主线已经闭环：会话/事件/操作账本/FTS/artifact、
 Git/btrfs/状态备份、离线恢复、journal 查询、Agent 记忆工具、异步 jobs、
 Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实现和测试。
-细节以 [`JING.md`](JING.md) 与 [`JING-RESEARCH.md`](JING-RESEARCH.md) 为准。
+细节以 [`JING.md`](JING.md) 与 [`JING-RESEARCH.md`](history/JING-RESEARCH.md) 为准。
 
 文本布局性能（B-446）：`wrap_paragraph` 先收集换行候选，再用指数探测+
 二分查找最长可容纳前缀；短段整段快速测量；长单样式段用一次整段 shaping
@@ -1399,8 +1400,10 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 
 验证基线仍为全量测试（排除依赖外部 Wayland 主选区预置的
 `core.primary_selection`）和文档链接检查；最后一次冷归档提交为
-`245b566`，后续文档合并会继续更新本文与 [`JING-RESEARCH.md`](JING-RESEARCH.md)。
+`245b566`，后续文档合并会继续更新本文与 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)。
 
-Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力；
-其他模块继续按稳定维护（B-448）处理。现有公共 ABI/API 保持兼容追加。用户
-批准的长期地基目标与暂缓范围见 [`MAINTENANCE.md`](MAINTENANCE.md)（B-449）。
+Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力。
+公共 ABI/API 当前为实验性：作者（wrz）于 2026-12-20 推翻 v0.1 ABI 冻结，
+并认定过早冻结是错误决策；0.1.0 不是兼容承诺，只有作者确认真正“完美”后
+才考虑冻结。旧的维护目标清单见实验性 [`MAINTENANCE.md`](MAINTENANCE.md)；
+ABI 快照、ASan/UBSan 与全预设回归仍保留为测试门禁。

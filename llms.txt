@@ -3,6 +3,11 @@
 > 2026-12-19. libliui is a native Linux (Wayland/Vulkan, C++26) Canvas, World,
 > Agency and UI foundation. This file is a compact entry for an LLM that needs
 > to draw or build a program. Long-form contracts remain authoritative.
+> Public ABI/API is experimental (author: wrz, 2026-12-20): the old v0.1 ABI
+> freeze and stable-maintenance premise were explicitly overturned; 0.1.0 is
+> not a compatibility promise. ABI freeze is reconsidered only when the author
+> judges the interface truly ready. Keep ABI snapshot, install-smoke and
+> ASan/UBSan tests intact.
 
 ## Start here
 
@@ -106,4 +111,4 @@
 - Canvas contract and usage: `docs/CANVAS-CONTRACT.md`, `docs/CANVAS-USAGE.md`
 - Canvas roadmap: `docs/CANVAS-ROADMAP.md`
 - Public UI boundary: `docs/PUBLIC-UI-CONTRACT.md`
-- Decision records: `docs/DECISIONS.md`
+- Decision records: `docs/history/DECISIONS.md`

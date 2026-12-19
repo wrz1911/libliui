@@ -969,7 +969,7 @@
 - 用户（2026-12-16）要求：在公开 UI API 复杂化之前先把原生 GUI 基础做稳，
   支持 HiDPI、碰撞检测、控件不拥挤、自适应等；Agent 补充尺寸约束/溢出、
   最小命中目标、焦点/输入一致性、CJK 文本与调试能力。见 A-22 与
-  `docs/UI-FOUNDATION.md`。
+  `docs/history/UI-FOUNDATION.md`。
 - 2026-12-16：新增内部布局基础 `src/ui/detail/ui/layout.*`（`layout::flow`、
   `overlaps`/`find_overlap`、`snap_to_pixel`）。`ui.layout` 测试覆盖换行、
   grow/shrink、约束、溢出、列方向、碰撞和 1x–2x 像素吸附；全部 `ctest`

@@ -1,4 +1,10 @@
-# 原生 UI 基础（进行中）
+# 原生 UI 基础（历史记录）
+
+> 归档说明（2026-12-20）：本文是原生 UI 基础阶段的实现记录，已归档为历史
+> 材料；当前公开 UI 边界以 [`../PUBLIC-UI-CONTRACT.md`](../PUBLIC-UI-CONTRACT.md)
+> 为准。作者已在 2026-12-20 推翻 v0.1 ABI 冻结并认定其错误决策；文中“已冻结/
+> 当前”等表述仅作为当时记录，不代表当前 ABI 承诺。ABI 快照与 ASan/UBSan
+> 等方法继续作为测试保留。
 
 按用户 2026-12-16 的要求，在公开 UI API 变复杂之前，先把原生 GUI 基础做稳：
 HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局，并保证控件不会
@@ -148,7 +154,7 @@ HiDPI/分数缩放、非重叠布局与碰撞检测、自适应/响应式布局�
   真实 compositor 的端到端仍待；
 - 模态/菜单打开（以及关闭）时取消当前活动指针按压，覆盖层关闭后不会把
   残留按压释放为底层控件点击；状态转换表见
-  [`INPUT-STATE.md`](INPUT-STATE.md)；
+  [`INPUT-STATE.md`](../INPUT-STATE.md)；
 - 主选区：绑定 `zwp_primary_selection_device_manager_v1`，公开
   `copy_text_primary` / `request_paste_text_primary`；paste 事件追加 source
   区分 regular/primary；Clipboard 独立维护主选区 offer、source 和异步读取；
@@ -429,7 +435,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 内部预览已改为自适应布局：窗口宽度足够时两个主题面板并排，`--width 900`
 时面板由网格自动变成上下两行，窗口高度同步从 680 增加到 1262；实测退出码
 0，窗口物理边界 900×1262，控件与文本无重叠。截图见
-[`images/stage2-ui-adaptive-narrow.png`](images/stage2-ui-adaptive-narrow.png)。
+[`images/stage2-ui-adaptive-narrow.png`](../images/stage2-ui-adaptive-narrow.png)。
 
 ## 10. Agent 补充的基础项
 
@@ -523,7 +529,7 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   B-143）；
   当前内部控件均已提供 draw-only 公开子集，另有 `TextEdit`、`TextLayout`、
   `DocumentFlow` 和可选 `FilePicker` 等显式有状态控制器；交互/无障碍边界
-  见 [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)，v0.1 ABI 已冻结；
+  见 [`PUBLIC-UI-CONTRACT.md`](../PUBLIC-UI-CONTRACT.md)，v0.1 ABI 已冻结；
   公开 `libliui_ui_public_demo` 使用公开 UI Canvas/Button/Theme/Locale；
 - 当前公开稳定边界是 core 的窗口、Canvas、输入/IME、cursor、剪贴板、图标
   接口，以及 `libliui_ui` 的本地化、主题、布局、Canvas 与
@@ -685,4 +691,4 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
   五柱（含刻柱）、独立农历月网格、年上取月/日上取时/时上取刻候选、
   日级黄历数据、黄历卡片与九宫八卦扩展计算钩子；依赖 tyme，关闭开关时
   基础 UI 不受影响。
-  详细设计与未验证项见 [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)。
+  详细设计与未验证项见 [`TRADITIONAL-CALENDAR.md`](../TRADITIONAL-CALENDAR.md)。

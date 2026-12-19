@@ -40,6 +40,7 @@ LIBLIUI_CI_PRESETS="dev static media-static" bash scripts/ci.sh
 ## 适用范围
 
 - CI 目前覆盖构建、C ABI/头快照、静态归档、单元/属性测试和文档链接；
+  ABI 快照与 ASan/UBSan 是测试门禁，不是 ABI 冻结承诺；
 - KWin/Wayland、颜色、AT-SPI、触控、拖放等 `tests/integration/*.sh`
   依赖真实或虚拟 Wayland 会话，暂不纳入无 GPU 的 GitHub 容器；仍按
   [`TESTING.md`](TESTING.md) 手工运行；

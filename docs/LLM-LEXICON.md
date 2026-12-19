@@ -4,6 +4,8 @@
 > [Canvas Contract](CANVAS-CONTRACT.md)、[Canvas Usage](CANVAS-USAGE.md)、
 > [Public UI Contract](PUBLIC-UI-CONTRACT.md) 和
 > [Agency Protocol](AGENCY-PROTOCOL.md) 为准。
+> 当前公共 ABI/API 是实验性的：作者（wrz）于 2026-12-20 推翻 v0.1 ABI 冻结，
+> 0.1.0 不是兼容承诺；ABI 快照与 ASan/UBSan 测试继续保留。
 
 ## 1. 世界与观察
 

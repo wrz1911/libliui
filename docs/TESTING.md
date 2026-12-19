@@ -1669,9 +1669,11 @@ ctest --test-dir build-file-picker -R \
 - 模块 ABI 符号与公共 UI 头快照同步；不测试 XDG portal、flatpak Document
   portal 授权或实际窗口外观；目录扫描当前为同步实现。
 
-## 57. v0.1 ABI/API 兼容性审计（B3，2026-12-18）
+## 57. v0.1 ABI/API 兼容性审计方法（历史审计，2026-12-18；冻结结论已推翻）
 
-完整记录见 [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)：
+历史记录见 [`ABI-COMPATIBILITY-AUDIT.md`](history/ABI-COMPATIBILITY-AUDIT.md)。
+作者已于 2026-12-20 推翻该审计所支持的 v0.1 ABI 冻结并认定为错误决策；
+下列方法与门禁继续保留，不因取消冻结而删减：
 
 ```sh
 cmake --preset dev

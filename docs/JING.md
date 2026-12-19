@@ -4,11 +4,12 @@
 > 控制面已可运行。景不是 libliui 核心的一部分；它是建立在 `libliui_ui` 与
 > 可选 `libliui_unix` 之上的原生应用。更重要的是，景是 libliui 目前持续维护、
 > 可验证的真实应用段，是离火照出的第一块真实投影，不是 demo 或第二条产品线。
-> libliui 的 Canvas 进入功能推进阶段（A-33）；景自身继续按稳定维护
-> （B-448）处理：只做缺陷、性能、稳定性、测试、文档与兼容维护。
+> libliui 的 Canvas 进入功能推进阶段（A-33）；公共 ABI/API 为实验性，旧的
+> v0.1 ABI 冻结与稳定维护前提已由作者于 2026-12-20 推翻。景自身仍以持续
+> 维护、可验证的真实应用段为定位；ABI/阶段边界以 README 与 ABI-POLICY 为准。
 
 > 当前实现状态见 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)；
-> 历史调研与同类对照见 [`JING-RESEARCH.md`](JING-RESEARCH.md)。
+> 历史调研与同类对照见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md)。
 
 > **使用前必读：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、
 > 命令、文件内容、操作、快照、备份和冷归档留在本机，默认不加密；部分内容
@@ -799,7 +800,7 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `operation_search` 跨本地会话检索（大 args 会被截断），尚无独立操作
   回忆 UI；远端 unixd 的 `shell.poll` 已返回远端 pid，但景当前尚未把
   它写回 Agent job，也未记录执行 host，因此远端操作的 pid 可能为空、
-  boot_id 是本机值（见 [`JING-RESEARCH.md`](JING-RESEARCH.md) §5）。
+  boot_id 是本机值（见 [`JING-RESEARCH.md`](history/JING-RESEARCH.md) §5）。
   `operations_fts` 使用 FTS5 trigram 索引 tool/command/args/workspace/
   cwd/call_id，与 operations 由触发器同步；存量 operation 在 schema
   迁移时重建索引；

@@ -342,7 +342,8 @@ Agent；未来 DeepSeek 原生多模态 adapter 可以重新把 artifact 变成
 `libliui_desktop_encoded_image_free` 释放；
 OCR 提供 `libliui_desktop_frame_ocr` / `ocr_bgra8`，语言串如
 `chi_sim+eng`，文本由 `libliui_desktop_string_free` 释放；
-输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
+输入函数在 P2 阶段以实验性接口追加；当前公共 ABI 整体未冻结，0.1.0 不是
+兼容承诺。
 
 ### 4.2 线程模型与调用节奏
 

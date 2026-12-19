@@ -3,16 +3,20 @@
 这里是当前设计、契约与实现的地图。libliui 由公共机制层
 `libliui_core` / `libliui_ui`、可选 World 内核 `libliui_agency`、World
 投影模块与 `libliui_agency_host` 组合根组成；Agent、AT-SPI、Canvas 与 UI 共享
-同一个 World。Canvas 当前处于功能推进阶段（A-33），其他模块继续按稳定维护
-（B-448）处理。景（jing）是
+同一个 World。Canvas 当前处于功能推进阶段（A-33）。公共 ABI/API 现为
+**实验性**：作者（wrz）于 2026-12-20 明确推翻 v0.1 ABI 冻结决定并认定其
+为错误决策；0.1.0 不构成兼容承诺，只有作者确认接口真正“完美”后才考虑冻结。
+景（jing）是
 libliui 当前持续维护、可验证的真实应用段，也是
 离火烧出的第一块真实投影；它不是框架核心的一部分。
 
-文档状态：`canonical` 是当前口径，`contract` 是技术契约，`research` 是
-历史调研与证据，`history` 是已归档材料。景的当前叙事与法律边界以
+文档状态：`canonical` 是当前口径，`contract` 是技术契约，`experimental`
+是当前仍可调整的实验性边界（尤其公共 ABI/API），`research` 是历史调研与
+证据，`history` 是已归档材料。景的当前叙事与法律边界以
 [`JING.md`](JING.md) 为准，当前实现状态以
 [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 为准；调研、对比与
-阶段结论统一见 [`JING-RESEARCH.md`](JING-RESEARCH.md)，不替代当前契约。
+阶段结论归档在 [`history/JING-RESEARCH.md`](history/JING-RESEARCH.md)，
+不替代当前契约。
 
 ## 先读什么
 
@@ -37,12 +41,11 @@ libliui 当前持续维护、可验证的真实应用段，也是
 
 ## 契约与实现文档
 
-- [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：公开 UI 的测量、绘制、
-  有状态控制器、事件分发实现与无障碍边界；
-- [`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)：v0.1 ABI/API
-  兼容性审计证据、发现与冻结后约束；
-- [`ABI-POLICY.md`](ABI-POLICY.md)、[`API-STYLE.md`](API-STYLE.md)：公共 ABI
-  与调用风格；
+- [`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)：**实验性**公开 UI 测量、
+  绘制、有状态控制器、事件分发实现与无障碍边界；
+- [`ABI-POLICY.md`](ABI-POLICY.md)：**实验性**公共 ABI 策略；v0.1 ABI 不冻结，
+  旧冻结审计已归档；
+- [`API-STYLE.md`](API-STYLE.md)：**实验性**调用风格草案；
 - [`PLATFORMS.md`](PLATFORMS.md)：Linux 硬基线、Wayland/systemd/Vulkan/C++26，
   Windows 仅评估，macOS 无限期延后；
 - [`THEMING.md`](THEMING.md)：主题 token；
@@ -54,8 +57,8 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`TESTING.md`](TESTING.md)、[`CI.md`](CI.md)、[`PERFORMANCE.md`](PERFORMANCE.md)：
   验证、回归门禁与性能基线；
-- [`MAINTENANCE.md`](MAINTENANCE.md)：稳定维护阶段已批准的长期地基目标、
-  允许的公共接口范围与暂缓事项（B-449）；
+- [`MAINTENANCE.md`](MAINTENANCE.md)：**实验性**旧维护目标清单（B-449）；
+  作者已推翻其 ABI 冻结前提，仅供复核；
 - [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md)：只读公开契约的 Canvas/UI
   验收场景与真实帧检查；
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)：事件驱动、需求型开发流程；
@@ -65,15 +68,12 @@ libliui 当前持续维护、可验证的真实应用段，也是
 
 > 景文档的当前口径以 [`JING.md`](JING.md) 与
 > [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) 为准；
-> [`DECISIONS.md`](DECISIONS.md) 是历史决策记录，后出的 B 条目会更新前面的
+> [`DECISIONS.md`](history/DECISIONS.md) 是历史决策记录，后出的 B 条目会更新前面的
 > 口径；研究、对比和阶段结论统一收录在
-> [`JING-RESEARCH.md`](JING-RESEARCH.md)，不替代当前实现说明。
+> [`JING-RESEARCH.md`](history/JING-RESEARCH.md)，不替代当前实现说明。
 
 - [`JING.md`](JING.md)：景（jing）——实现愿望的原生 Agent 窗口、数据与
   机器记忆、备份/恢复、容量/冷归档，以及 §6 的法律/用户知情与安全边界；
-- [`JING-RESEARCH.md`](JING-RESEARCH.md)：景的五篇旧调研合并稿——记忆/备份/
-  回溯系统、同类实现对照、异步 job、helper 授权、远端 unixd 归因——以及
-  法律/用户知情调研；`research` 状态，历史证据而非当前规范；
 - [`UNIXD.md`](UNIXD.md)：`libliui-unixd` 本地能力服务、协议、systemd 与
   SSH/PAM 远程接入边界；
 - [`TRADITIONAL-CALENDAR.md`](TRADITIONAL-CALENDAR.md)：农历/四柱/刻柱与
@@ -81,12 +81,18 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`QIMEN-NATIVE-SLICE.md`](QIMEN-NATIVE-SLICE.md)：奇门原生切片；
 - [`QIMEN-NATIVE-APP.md`](QIMEN-NATIVE-APP.md)：奇门原生 App 的长期目标；
 - [`NOTEPAD.md`](NOTEPAD.md)：Notepad 参考 App；
-- [`UI-FOUNDATION.md`](UI-FOUNDATION.md)：即时模式 UI 基础与布局记录。
 
 ## 历史与来源
 
-- [`DECISIONS.md`](DECISIONS.md)：用户与 Agent 的决定记录；其中包含项目早期的
+- [`DECISIONS.md`](history/DECISIONS.md)：用户与 Agent 的决定记录；其中包含项目早期的
   背景信息，当前架构以 [`ARCHITECTURE.md`](ARCHITECTURE.md) 为准；
+- [`ABI-COMPATIBILITY-AUDIT.md`](history/ABI-COMPATIBILITY-AUDIT.md)：v0.1
+  ABI/API 兼容性审计证据；其冻结结论已被作者推翻，ABI 验证方法保留；
+- [`JING-RESEARCH.md`](history/JING-RESEARCH.md)：景的历史调研附录——记忆/
+  备份/回溯系统、同类实现对照、异步 job、helper 授权、远端 unixd 归因——
+  以及法律/用户知情调研；历史证据而非当前规范；
+- [`UI-FOUNDATION.md`](history/UI-FOUNDATION.md)：原生 UI 基础阶段的实现
+  记录；
 - [`history/JING-CONSOLIDATION-2026-12.md`](history/JING-CONSOLIDATION-2026-12.md)：
   旧景巩固清单；当前状态已并入 `IMPLEMENTATION-STATUS.md`；
 - [`PROVENANCE.md`](PROVENANCE.md)：来源、作者决定与许可；

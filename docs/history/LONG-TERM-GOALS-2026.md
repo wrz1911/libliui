@@ -6,7 +6,7 @@
 > 更新本文件、跑构建/测试、提交并推送。
 
 本清单对应 A-22（先做稳基础 UI，再冻结公开 UI ABI）与 B-17；核心与内部
-`libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](../UI-FOUNDATION.md)，阶段计划见
+`libliui_ui` 已有能力见 [`UI-FOUNDATION.md`](UI-FOUNDATION.md)，阶段计划见
 [`ROADMAP-2026.md`](ROADMAP-2026.md)。公开 `libliui_ui` 已建立并先冻结本地化/主题/布局/
 Canvas/Button/Toggle/Slider/Chip/Checkbox/TextField/Link/Tabs/Segmented/Spinner/Skeleton/Menu/Tooltip/Toast/Dialog/TextArea/Select/Label/Scrollbar/Progress/Badge/Radio/Avatar/Banner/Icon/IconButton/CalendarGrid/PillarStrip/DateTimePicker/List/Table/Breadcrumb/Pagination/Accordion/Popover/NumberInput/Stepper/ProgressRing/Rating/ColorSwatch/Card/Timeline/TreeView/RangeSlider/MenuButton/ColorPalette/MenuBar/SplitButton/StatusBar/AppBar/SearchField/ScrollArea/Image 子集；当前内部控件均已提供 draw-only 公开子集，交互/无障碍语义列为延后 TODO。
 

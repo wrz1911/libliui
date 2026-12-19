@@ -1,7 +1,13 @@
 # ABI 策略
 
-> 状态：v0.1 ABI 已冻结（2026-12-18，B-465，0.1.0 / SOVERSION 0）。
-> 冻结后只允许兼容追加；破坏性变更进入下一个 ABI major。
+> 状态：**实验性**（作者：wrz，2026-12-20）。
+> 作者明确推翻 2026-12-18 的 v0.1 ABI 冻结（B-465），以及将稳定维护建立在
+> ABI 冻结前提上的部分（B-448/B-449 相关表述），并认定当时过早冻结是错误
+> 决策。当前没有其他应用依赖 0.1 API；0.1.0 / SOVERSION 0 只是实验性基线，
+> 不构成兼容承诺，接口、结构、符号仍可调整。只有作者确认 API、语义、实现、
+> 测试和真实使用真正“完美”后，才重新考虑 ABI 冻结。ABI 符号/头快照、全预设
+> 回归、安装消费者 smoke 与 ASan/UBSan 方法继续保留并照常作为测试门禁，不因
+> 取消冻结而删减。
 
 `libliui` 用 Clang 作为唯一编译器基线，但这不等于可以使用 C++ 二进制 ABI 作为
 长期契约：Linux 使用 Itanium C++ ABI，Windows 使用 Microsoft C++ ABI，二者不是同一
@@ -18,25 +24,25 @@
 每个公开库提供两类头文件：
 
 ```text
-include/libliui/core/*.h      稳定 C ABI（可被 C/C++ 引用）
+include/libliui/core/*.h      C ABI（实验性，可被 C/C++ 引用）
 include/libliui/core/*.hpp    C++26 封装
-include/libliui/ui/*.h        UI 层稳定 C ABI
+include/libliui/ui/*.h        UI 层 C ABI（实验性）
 include/libliui/ui/*.hpp      UI 层 C++26 封装
-include/libliui/image/*.h     可选 image 模块稳定 C ABI
+include/libliui/image/*.h     可选 image 模块 C ABI（实验性）
 include/libliui/image/*.hpp   可选 image 模块 C++26 封装
-include/libliui/net/*.h       可选 net 模块稳定 C ABI
+include/libliui/net/*.h       可选 net 模块 C ABI（实验性）
 include/libliui/net/*.hpp     可选 net 模块 C++26 封装
-include/libliui/icons/*.h     可选 icons 模块稳定 C ABI
+include/libliui/icons/*.h     可选 icons 模块 C ABI（实验性）
 include/libliui/icons/*.hpp   可选 icons 模块 C++26 封装
-include/libliui/agency/*.h    Agency World/协议/AT-SPI 投影稳定 C ABI
+include/libliui/agency/*.h    Agency World/协议/AT-SPI 投影 C ABI（实验性）
 include/libliui/agency/*.hpp  Agency C++26 封装
-include/libliui/agency_host/*.h   Agency Host 组合层稳定 C ABI
+include/libliui/agency_host/*.h   Agency Host 组合层 C ABI（实验性）
 include/libliui/agency_host/*.hpp Agency Host C++26 封装
-include/libliui/ui_agency/*.h    UI → World 投影稳定 C ABI
-include/libliui/canvas_agency/*.h Canvas → World 投影稳定 C ABI
-include/libliui/unix/*.h     可选 unix 能力模块稳定 C ABI
+include/libliui/ui_agency/*.h    UI → World 投影 C ABI（实验性）
+include/libliui/canvas_agency/*.h Canvas → World 投影 C ABI（实验性）
+include/libliui/unix/*.h     可选 unix 能力模块 C ABI（实验性）
 include/libliui/unix/*.hpp   可选 unix 能力模块 C++26 封装
-include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块稳定 C ABI
+include/libliui/media/*.h     可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C ABI（实验性）
 include/libliui/media/*.hpp   可选 media_core/audio_decode/player/local/audio_output/media_ui/providers/media_net/media_accounts/media_accounts_keyring/media_oauth/media_oauth_accounts/media_lyrics/media_playlist/media_cover/media_library/media_metadata 模块 C++26 封装
 ```
 
@@ -101,23 +107,26 @@ libliui_core_window_create(libliui_core_app *app,
 - 跨线程调用默认禁止；以后需要时通过显式 `post` 接口投递到主线程，不隐式加锁；
 - 对象销毁后，未完成的回调不得再访问该对象；调用方必须在销毁前移除依赖。
 
-错误码、错误信息的生命周期和具体命名在实现前进一步冻结。
+错误码、错误信息的生命周期和具体命名在接口完整前仍可调整；冻结时机由作者
+决定，不把“已冻结”当作阻止修正的理由。
 
 ## 4. 版本与兼容性
 
-- 项目版本使用语义化版本；C ABI 主版本由 `LIBLIUI_CORE_ABI_MAJOR` 与
-  共享库 SONAME major 表达；当前 0.1.0 两者均为 0，与项目 major 同步；
-- 同一大版本内：只追加函数、字段、枚举值和扩展接口；
-- 不删除、不重命名、不修改已有符号或结构体的含义；
-- 行为修复若会改变既有输入的结果/错误语义，必须在发布说明中记录；重大行为
-  变化视为不兼容变更；
-- 破坏性变更只进入下一个 ABI major，先提供弃用路径和迁移说明；
+- 0.y.z 是实验阶段；当前 0.1.0 / SOVERSION 0 不是兼容性承诺。作者只在确认
+  接口、语义、实现、测试和真实使用真正“完美”后才考虑 ABI 冻结；
+- 在冻结前允许删除、重命名、重排或修改已有符号/结构体，但每次变更必须同步
+  更新公共头、ABI 符号/头快照、契约、示例、测试与迁移/决策记录；不得用旧
+  的“已冻结”文档阻止必要修正；
+- 实验期仍优先采用 `struct_size`、字段追加、不透明句柄等可演化模式；这些
+  是设计选择，不是冻结承诺；
+- 行为修复若会改变既有输入的结果/错误语义，必须记录；冻结后按语义化版本
+  只做兼容追加，破坏性变更进入新的 ABI major；
 - `libliui_ui` 依赖同批发布的 `libliui_core`，包配置用 CMake
   `SameMajorVersion` 校验项目 major；在 C ABI major 与项目 major 分离前，
   该检查同时覆盖 ABI major；若未来分离，必须在包配置中增加显式 ABI major
   校验并重新审计（当前审计发现项）；
 - 同一个发布批次中的 core/ui 版本对齐；可选模块可以有不同的构建开关，但使用
-  同一套 ABI 规则；
+  同一套 ABI 规则（当前仍处于实验阶段）；
 - 已有枚举值不重复使用；未知枚举值必须能被安全地拒绝或忽略，调用方不应依赖
   库内部枚举穷尽性。
 
@@ -141,10 +150,10 @@ libliui_core_window_create(libliui_core_app *app,
 ## 7. ABI 基线管理
 
 - 公共 C 头是接口唯一真源；文档由头文件或人工同步维护；
-- ABI baseline 已建立：30 个公共共享库 target 均有 `expected_*_abi.txt` 符号
-  基线，119 个公共 C 头由 11 份头快照覆盖，`core.abi_inventory` 防止遗漏；
-  当前没有历史发布 tag，因此这是首个冻结前基线，而非与旧发布的对比；
-- 每次公共 ABI 改动都要在决策/迁移记录中说明影响；
+- ABI 快照已建立：32 个公共共享库 target 均有 `expected_*_abi.txt` 符号
+  快照，124 个公共 C 头由 13 份头快照覆盖，`core.abi_inventory` 防止遗漏；
+  这些快照是实验阶段的可见性/回归工具，不是冻结承诺；有意修改时同步更新；
+- 每次公开接口改动都要在决策/迁移记录中说明影响；
 - 可选用 `abi-compliance-checker`、`libabigail` 或自定义符号/布局检查工具，
   但工具不是唯一依据；本机当前未安装前两者，未来发布后保留旧安装前缀再做
   跨版本对比；当前以符号/头快照和构建/安装矩阵作为可复核基线；
@@ -740,37 +749,28 @@ libliui_core_canvas_draw_icon
   无 Wayland 会话时创建应用返回 `LIBLIUI_RESULT_PLATFORM`；
 - Window 和 Canvas 句柄在对应回调生命期内有效；Canvas 只能在帧回调内使用；
 - C++26 封装是头文件，不承诺 C++ 二进制 ABI；
-- 当前 ABI 基线为 0.1.0，正式 1.0 前仍按本文件的兼容性规则处理，删除/重排
-  已有 ABI 需要提升 major 并提供迁移说明。
+- 当前实验性基线为 0.1.0；实验期允许破坏性调整，冻结后删除/重排已有 ABI
+  需要提升 major 并提供迁移说明。
 
-## 10. v0.1 冻结复核
+## 10. v0.1 状态：实验性（作者推翻 2026-12-18 冻结）
 
-状态：**v0.1 ABI 已冻结（2026-12-18，B-465）**。B-464 已确认先完成完整
-兼容性审计，再单独确认冻结；公共 UI 事件分发随后按用户确认实现并完成增量
-审计。审计与证据见
-[`ABI-COMPATIBILITY-AUDIT.md`](ABI-COMPATIBILITY-AUDIT.md)（2026-12-18）。
+作者（wrz）于 2026-12-20 明确推翻 B-465 的 v0.1 ABI 冻结，并认定当时过早
+冻结是错误决策；B-448/B-449 中由此引出的稳定维护/兼容提前承诺同样不再作为
+当前约束。当前没有其他应用依赖 0.1 API，`0.1.0` / SOVERSION 0 仅作为实验性
+基线，不构成冻结或兼容承诺。
 
-当前公开 UI 不再限于 draw-only：公开 `TextEdit`、`TextLayout`、`DocumentFlow`
-和可选 `FilePicker` 是显式有状态控制器；全局焦点、键盘遍历、默认取消和浮层
-焦点语义仍由应用/World 持有。B-464 确定公共 UI 增加通用事件分发；其
-`libliui_ui_event_*` 首版及 TextEdit/FilePicker 适配器已在冻结前实现；完整
-边界见
-[`PUBLIC-UI-CONTRACT.md`](PUBLIC-UI-CONTRACT.md)。
+原冻结审计作为历史证据归档在
+[`history/ABI-COMPATIBILITY-AUDIT.md`](history/ABI-COMPATIBILITY-AUDIT.md)。
+其中验证方法仍保留：公共符号/头快照、C11/C++26 头编译、共享/静态链接、
+安装后消费者 smoke、独立模块开关、ASan/UBSan/LeakSanitizer 矩阵、运行时压力
+与性能基线。它们继续作为测试与回归门禁，不因取消冻结而删减。只有作者确认
+接口、语义、实现、测试和真实使用真正“完美”后，才重新评估 ABI 冻结。
 
-在 v0.1 冻结前至少保留以下证据（2026-12-18 审计结果）：
-
-- [x] C ABI 导出符号与公共头快照（30 个共享 target、119 个 C 头、11 份头快照）；
-- [x] C11/C++26 头文件编译、共享/静态链接和安装后外部消费者 smoke；
-- [x] 每个可选模块的独立开关与静态支持；
-- [x] ASan/UBSan 与坏输入/ABI 边界回归；
-- [x] 运行时压力与性能基线；
-- [x] 公开 UI 交互/无障碍边界的明确决策（B-464）；
-- [x] 完整 ABI/API 兼容性审计（首轮，见审计报告）；
-- [x] 冻结前事件分发 ABI 的增量复核；
-- [x] v0.1 ABI 冻结的用户确认（B-465）。
-
-结论：当前公开 `0.1.0` C ABI 已完成兼容性审计并**冻结**；后续只允许兼容
-追加。
+研究依据：[Semantic Versioning 2.0.0](https://semver.org/) 明确
+`0.y.z` 是初始开发阶段、公共 API 不应视为稳定；[Rust RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html)
+把 1.0.0 作为稳定性承诺的起点；[Gabby ADR 0009](https://github.com/undreamt-oss/GabbyAI/blob/1ba6fa439124b430ab6fca115341cb728722adbd/docs/architecture/adr/0009-pre-1-0-extension-api-policy.md)
+记录“过早承诺兼容会冻结不完整的接口”。本项目当前没有其他应用依赖 0.1
+API，因此采用作者决定：0.1 仅作实验性基线，测试与 sanitizer 方法保留。
 
 ## 11. 文本布局与只读文档（0.1.0 新增）
 
@@ -1017,7 +1017,7 @@ libliui_core_canvas_draw_icon
 - 以上为追加 ABI；模块符号/头快照与 `ui.file_picker` 测试同步，公共
   `libliui_ui` 头快照包含新增的公共 C 头。
 
-## 31. 公共 UI 事件分发（0.1.0 新增，冻结前最终追加）
+## 31. 公共 UI 事件分发（0.1.0 实验性阶段新增）
 
 - 新增 `include/libliui/ui/event.h` / `event.hpp` 与 `libliui_ui_event_*`：
   `libliui_ui_event` 以 `struct_size` 版本化，`type` 选择 pointer/key/
@@ -1034,9 +1034,10 @@ libliui_core_canvas_draw_icon
 - 事件分发为追加 C ABI；`ui.event`、`ui.file_picker` 与 ABI 头/符号快照
   同步，C++26 `event.hpp`、`TextEdit::event_target()` 和
   `FilePicker::event_target()` 只做源码级封装；
-- 本接口加入后执行增量兼容性审计；v0.1 冻结包含此接口。
+- 本接口加入后执行增量兼容性审计；当时记录了 v0.1 冻结结论，该结论已由作者
+  于 2026-12-20 推翻。
 
-## 32. DocumentFlow 滚动锚定与局部重排（0.1.0 冻结后兼容追加）
+## 32. DocumentFlow 滚动锚定与局部重排（0.1.0 实验性阶段追加）
 
 - `libliui_ui_document_flow_update_anchored` 在更新前捕获视口顶部条目及其
   偏移，并按普通 `update` 语义更新条目/宽度；`clear_scroll_anchor` 清除
@@ -1048,13 +1049,13 @@ libliui_core_canvas_draw_icon
   `clear` 清除锚点；`set_viewport_height`、`invalidate`、`measure_all` 和
   选择操作保留锚点。模型只按索引保持锚点，调用方不应在锚点前插入/删除条目
   后再使用同一锚点；
-- 这是 v0.1 冻结后的兼容追加：未修改已有符号或结构体布局，新增函数进入
+- 这是 0.1.0 实验性阶段的追加：未修改已有符号或结构体布局，新增函数进入
   UI 符号/头快照；C++26 `DocumentFlow::update_anchored()` 与
   `clear_scroll_anchor()` 同步；
 - 景的 `EntryViewCache` 在宽度变化时调用锚定更新并同步 `DocumentFlow` 的
   scroll；用户滚动和跳到底部仍走显式滚动路径，随后清除锚点。
 
-## 33. Texture/Image 源颜色空间与像素格式（0.1.0 冻结后兼容追加）
+## 33. Texture/Image 源颜色空间与像素格式（0.1.0 实验性阶段追加）
 
 - `canvas.h` 追加 `libliui_core_color_space`（SRGB、SCRGB_LINEAR、
   BT2100_PQ、DISPLAY_P3、LINEAR_BT2020）与 `libliui_core_pixel_format`
@@ -1072,7 +1073,7 @@ libliui_core_canvas_draw_icon
 - C++26 `Canvas::create_texture_ex` 与 `Image::create_ex` 只做源码级封装；
   新符号进入 core 符号/头快照，未改变已有符号、枚举或结构布局。
 
-## 34. 远端 unixd 文件句柄（0.1.0 冻结后兼容追加）
+## 34. 远端 unixd 文件句柄（0.1.0 实验性阶段追加）
 
 - `file.h` 追加 `libliui_unix_client_file_open/read/write/truncate/
   get_stat/sync/close` 与 `libliui_unix_client_directory_open/next/close`；
@@ -1087,7 +1088,7 @@ libliui_core_canvas_draw_icon
   `unixd.protocol` 测试同步。本次只提供 provider，景的 fs_* 远端路由与
   远端工作区语义不在本追加内。
 
-## 35. 公共窗口触摸注入（0.1.0 冻结后兼容追加）
+## 35. 公共窗口触摸注入（0.1.0 实验性阶段追加）
 
 - `window.h` 追加 `libliui_core_window_inject_touch`：校验 `struct_size`、
   down/move/up/cancel 类型与有限坐标，经与 compositor 输入相同的窗口

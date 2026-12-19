@@ -14,20 +14,23 @@
   第二产品线；项目长期优先添薪、打地基，不把更多视觉或更多应用当作进度本身。
   项目自 2026-12-19 进入 Canvas 功能推进（A-33）：不做 Qt/GTK 式控件或
   布局库，ImGui 只在即时绘制/设计层面构成参照，不引入依赖；Canvas 继续补齐
-  路径、绘制、合成、文字与 GPU 材质能力并优化性能。其他模块继续按 2026-12
-  稳定维护（B-448）处理：不新增功能，只做缺陷、性能/稳定性、安全、测试、
-  文档与兼容维护；现有模块边界与公共 ABI 保持稳定。
-  用户批准的长期地基目标、允许的少量公共 ABI 变化与暂缓事项见
-  `docs/MAINTENANCE.md`（B-449）；只执行表中已批准范围，不自行扩大。
+  路径、绘制、合成、文字与 GPU 材质能力并优化性能。公共 ABI/API 现为
+  **实验性**：作者（wrz）于 2026-12-20 明确推翻 B-465 的 v0.1 ABI 冻结并
+  认定其为错误决策，也推翻 B-448/B-449 中把稳定维护建立在 ABI 冻结前提上
+  的部分。当前没有其他应用依赖 0.1 API；0.1.0 不构成兼容承诺，只有作者
+  确认接口真正“完美”后才考虑冻结。旧的稳定维护/冻结材料为实验性或历史
+  记录（`docs/MAINTENANCE.md`、`docs/history/`）；功能范围仍按作者目标，
+  不要借 ABI 实验性自行扩大模块功能。
 - **当前模块架构**：公共机制层是 `libliui_core` / `libliui_ui`；World 由独立
   语义内核 `libliui_agency` 提供；UI、Canvas 与 AT-SPI 通过
   `libliui_ui_agency`、`libliui_canvas_agency`、`libliui_agency_atspi` 接入
   同一个 World。投影模块是正式模块。
-- **历史位置**：路线图、长期清单、UI 调研、阶段决策和逐轮记录统一归档在
+- **历史位置**：路线图、长期清单、UI 调研、阶段决策、ABI 冻结审计、调研
+  附录、UI 基础记录和逐轮记录统一归档在
   `docs/history/`。当前架构文档只描述当前结构；需要历史背景时查归档。
 - **文档口径**：景的当前行为、数据与法律边界以 `docs/JING.md` 为准；
   当前实现与测试证据以 `docs/IMPLEMENTATION-STATUS.md` 为准；调研、对比和
-  阶段结论统一见 `docs/JING-RESEARCH.md`；历史决策见 `docs/DECISIONS.md`。
+  阶段结论统一见 `docs/history/JING-RESEARCH.md`；历史决策见 `docs/history/DECISIONS.md`。
   AGENTS.md 只保留跨轮操作记忆，不是用户协议或合规声明。
 - 景的法律/用户知情边界默认以中国法为参照，规范表述在 `docs/JING.md` §6。
   “不保证信息安全”只是限定产品能力，不是对法定安全/告知/留存/事件报告/
@@ -46,15 +49,17 @@
   或每帧 `ensure_visible`。视口位置较深时，视口以上条目仍需同步测量，最大化
   仍可能接近全量重排；后台完成前后台剩余条目的总高/滚动条是旧高度估算。
   发布/日常使用优先考虑 Release 构建。
-- 阶段与边界（A-33/B-448）：Canvas 按 A-33 继续补齐功能与性能；其他模块
-  按 B-448 稳定维护。不要做 Qt/GTK 式控件/布局库，也不要把 ImGui 当依赖或
-  复刻对象；Canvas 公共 ABI 以兼容追加为主。非 Canvas 模块不要新增功能、
-  顺手重构或扩展公共接口。破坏性公共 ABI/API 变更须用户明确确认。
+- 阶段与边界（A-33 + 2026-12-20 ABI 实验性决定）：Canvas 按 A-33 继续补齐
+  功能与性能；公共 ABI/API 未冻结，0.1.0 是实验性基线。实验期允许必要的
+  不兼容调整，但必须同步头文件、ABI 符号/头快照、契约、示例、测试和文档；
+  不要用旧的冻结声明阻止设计修正，也不要借机自行扩大非 Canvas 模块功能。
+  不要做 Qt/GTK 式控件/布局库，也不要把 ImGui 当依赖或复刻对象。
 - LLM-native 语言层（B-599）：把 LLM 当作一等使用者；LAP（Agency Protocol）
   是统一观察/操作入口，`scripts/lap` 只是本地客户端，不是第二协议。
   `llms.txt`、`docs/LLM-NATIVE.md`、`docs/LLM-LEXICON.md`、
   `docs/LLM-RECIPES.md` 是入口；新增能力按 LLM-first checklist（可说、正交、
-  可组合、可观察、可纠错、守 ABI）。不在库里做自然语言解析器，不把 recipe
+  可组合、可观察、可纠错、明确 ABI 状态（当前实验性，冻结后守兼容性））。
+  不在库里做自然语言解析器，不把 recipe
   做成不可拆的控件树，不把 debug 模块塞进稳定核心 ABI。
 - 统一与自由（B-600）：LAP、World 语义、身份/时间/授权、ABI 与可验证原则统一；
   配色、字体、布局、控件长相、recipe 的视觉呈现不统一，属于应用/创作者/LLM
@@ -76,8 +81,9 @@
   立即销毁。Fresh-Agent 曾因此触发 `VK_ERROR_DEVICE_LOST`；用帧作用域 arena
   或跨帧缓存，并把陷阱写进 recipe。详见 `AGENT-ACCEPTANCE` 第三轮记录。
   B-611 已把 Gradient/Image/Texture/Layer 的实际 GPU 销毁延迟到帧边界，
-  上述局部销毁模式得到内核级修复；CPU 句柄销毁后仍不可再用，`Material`
-  仍需活到绘制提交。
+  上述局部销毁模式得到内核级修复；B-625 起 `Material` 句柄也可在最后一次
+  绘制调用后销毁，uniform slot 按帧提交完成延迟释放；CPU 句柄销毁后仍不可
+  再用，复用 Layer 前要清除/替换其 MaterialId。
 - 冷启动/热运行（B-603）：真实景拥有完整会话和工程记忆，清缓存只用于
   “冷启动”自足性验收；日常是热运行，在同一 state/work 上继续迭代，不要用
   清缓存代替上下文/记忆管理。第四轮保持同一 state/work，验证了
@@ -210,8 +216,8 @@
   产品做出来。具体发行版适配、其他桌面环境/硬件矩阵和跨环境 CI 留到后期，
   现在不要提前做发行版抽象、容器/兼容层或多环境测试矩阵，也不要改动这条
   基线。
-- 编译基线：Clang 23+、C++26、libstdc++、x86-64-v3；公共 ABI 边界是 C ABI，
-  C++26 封装是主要调用方式。细节以 `docs/DECISIONS.md`、
+- 编译基线：Clang 23+、C++26、libstdc++、x86-64-v3；公共 ABI 边界是实验性
+  C ABI，C++26 封装是主要调用方式。细节以 `docs/history/DECISIONS.md`、
   `docs/ABI-POLICY.md`、`docs/PLATFORMS.md` 为准。
 - 内置主题只有 Light=Paper、Dark=Obsidian。
 - 许可证 MIT。Lyren（huxint，MIT）是架构参考和部分源码来源；已按固定提交导入
@@ -220,17 +226,17 @@
 - 维护方式是**事件驱动**：优先真实缺陷、性能退化和兼容性问题；修复进入
   core/ui 时必须保持通用，不为景夹带专属逻辑，也不借维护顺手新增功能。
   见 `docs/DEVELOPMENT.md`。
-- 现有公共 C ABI、头文件路径和模块命名保持稳定；Canvas 功能推进与其他维护都
-  以兼容追加为主，确需破坏性调整时必须先取得用户明确确认，并同步更新 ABI
-  快照、契约、示例、测试和文档。
+- 公共 C ABI、头文件路径和模块命名目前是实验性边界，不把 0.1.0 当作冻结
+  承诺；实验期允许必要的不兼容调整，但必须同步更新 ABI 符号/头快照、契约、
+  示例、测试和文档。ABI 快照、全预设回归、安装消费者 smoke 与 ASan/UBSan
+  方法继续保留为测试门禁，不因取消冻结而删减。
 - MCP 边界（B-582）：不实现 MCP server；Agent/AT 通过 World/Agency 的公开协议
   进入。MCP 客户端（让 Agent 使用外部 MCP 工具，作为手和脚）以后再做，当前不实现，
   也不为它预留协议或 ABI；不要让 MCP server 成为第二套语义入口。
 
 ## 当前演进方向
 
-> 维护阶段不再推进新增功能；以下记录当前结构、可靠性和已知边界，不代表近期
-> 功能承诺（B-448）。
+> 以下记录当前结构、可靠性和已知边界，不代表 ABI 冻结或近期功能承诺。
 
 - 组合层：`libliui_agency_host` 已提供 World、可选 server、可选 AT-SPI 与单一
   UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已迁移。World
@@ -242,8 +248,9 @@
   键盘遍历、默认取消、浮层焦点陷阱与 roving focus 仍由应用/World 持有；
   公共节点/快照与可选 World 投影是当前无障碍边界。通用事件分发首版
   （`libliui_ui_event_*`、目标回调、有序分发链、TextEdit/FilePicker 适配器）
-  已实现；首轮兼容性审计与增量审计完成（`docs/ABI-COMPATIBILITY-AUDIT.md`），
-  v0.1 ABI 已于 2026-12-18 冻结（B-465），后续只允许兼容追加。
+  已实现；首轮兼容性审计与增量审计完成（`docs/history/ABI-COMPATIBILITY-AUDIT.md`）。
+  当时的 v0.1 ABI 冻结（B-465）已被作者于 2026-12-20 推翻并认定为错误
+  决策；当前公共 UI 边界是实验性的。
 - ABI 审计经验（B-464）：没有历史发布 tag 时，以公共头/符号快照、全预设
   构建测试、安装消费者和 sanitizer 矩阵作为首版基线；未来发布后保留旧安装
   前缀并做跨版本对比。外部经验建议 API 源兼容用 abi-compliance-checker、
@@ -251,6 +258,14 @@
   [llama.cpp PR #28579](https://github.com/ggml-org/llama.cpp/pull/28579) 与
   [libabigail 文档](https://sourceware.org/libabigail/)；本机当前未安装这些
   工具）。
+- ABI 实验性（2026-12-20，作者 wrz）：明确推翻 B-465 的 v0.1 ABI 冻结及
+  B-448/B-449 中把稳定维护建立在 ABI 冻结前提上的部分，并认定过早冻结是
+  错误决策；当前没有其他应用依赖 0.1 API，0.1.0 不是兼容承诺，只有作者
+  确认接口真正“完美”后才考虑冻结。研究依据：[SemVer 2.0.0](https://semver.org/)
+  （0.y.z 允许随时变化）、[Rust RFC 1105](https://rust-lang.github.io/rfcs/1105-api-evolution.html)
+  （1.0 才是稳定性承诺起点）、[Gabby ADR 0009](https://github.com/undreamt-oss/GabbyAI/blob/1ba6fa439124b430ab6fca115341cb728722adbd/docs/architecture/adr/0009-pre-1-0-extension-api-policy.md)
+  （过早承诺兼容会冻结不完整接口）。ASan/UBSan、ABI 快照、安装 smoke 与
+  全预设回归继续保留并照常测试。
 - B2 重排（B-466）：`DocumentFlow` 追加 `update_anchored`/
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
@@ -670,7 +685,7 @@
     `archive/blobs/`，含 session_state/user_checkpoints；搜索/读取/
     operation_by_id/read_artifact 联合冷库；`switch_to` 解冻；迁移后
     checkpoint+VACUUM；state_backup 包含 archive/。
-    远端 unixd 归因研究见 `docs/JING-RESEARCH.md` §5：
+    远端 unixd 归因研究见 `docs/history/JING-RESEARCH.md` §5：
     hello 需未来增加 host_id/boot_id，operation 需执行 host 字段，journal
     对跨主机必须 fail-closed；当前只研究未实现。
   - 设置面板“恢复”页签：从 `backups` 中过滤目标仍存在的 Git/btrfs 备份，
@@ -749,18 +764,18 @@
     `add_backup_record` 保留 `turn_anchor_seq`；Agent/UI restore 以
     operation call_id 记 created/restored/pre_restore 链接；`backups`
     另有 verified_at/verification。
-  - 记忆/备份打通研究（2026-12-18）：见 `docs/JING-RESEARCH.md` §1。已实现
+  - 记忆/备份打通研究（2026-12-18）：见 `docs/history/JING-RESEARCH.md` §1。已实现
     备份读取/恢复/创建/验证、统一 memory_search、operation_context、
     backup_links 与 operation FTS；异步 job、长期保留/冷归档与操作级
     checkpoint 后续也已落地（B-438..B-444）。向量检索继续暂缓。
   - 四层记忆/CPU cache/NPU/ROCm 调研（2026-12-19，待决策）：见
-    `docs/JING-RESEARCH.md` §7。结论：L1 上下文、L2 进程内热工作集、
+    `docs/history/JING-RESEARCH.md` §7。结论：L1 上下文、L2 进程内热工作集、
     L3 RAM/mmap、L4 持久日志可行；CPU L1/L2/L3 cache 是透明硬件层，
     不可当作可分配/可寻址/持久化的第二层；NPU/ROCm 是计算加速器不是
     存储层。GPU 已可用（RX 9070 XT 16 GiB，torch/HIP 可枚举）；
     NPU 只有 `intel_vpu` 驱动/设备节点，OpenVINO/NPU 用户态未装。
     不要为了加速器先引入向量索引；先做可观测的 L2/L3 缓存 prototype。
-    高频优化优先级（见 `JING-RESEARCH.md` §7.7）：先裁工具 schema（r7
+    高频优化优先级（见 `docs/history/JING-RESEARCH.md` §7.7）：先裁工具 schema（r7
     实测每次 50 个工具/约 30.9k 字符）、压缩工具结果与引用化、OCR 结果
     缓存、本机检查替代模型检查；再考虑 ROCm/NPU 的 embedding/rerank；
     最后才做语义索引。
@@ -769,9 +784,9 @@
     存储安全（完整性、可恢复、删除可审计），不是信息泄露安全。项目
     不承诺隐私/保密，不做沙箱、全面脱敏、字段级访问控制、加密存储或
     防篡改档案；现有 guard/脱敏/审批仅降低误操作与运营风险。详见
-    `docs/JING.md` §6.1 与 `docs/DECISIONS.md` B-436。
+    `docs/JING.md` §6.1 与 `docs/history/DECISIONS.md` B-436。
   - 同类实现对照（2026-12-18）：见
-    `docs/JING-RESEARCH.md` §2。结论：checkpoint（Claude Code/
+    `docs/history/JING-RESEARCH.md` §2。结论：checkpoint（Claude Code/
     Cursor/Aider）、memory（Mem0/Letta/Zep/OpenHands）、审计
     （agent-ledger-guard/Langfuse/OTel）和系统备份（Snapper/btrbk/restic/
     borg）各有成熟单点；把外部 Git/btrfs/选择性状态备份、操作账本、
@@ -808,8 +823,8 @@
     Git archive/tar、btrfs/state rsync、状态 SQLite quick_check 到临时
     目录，成功后写 verified_at=restore drill ok 并清理；`jing.backup_agent`
     和 `jing.jobs` 覆盖。
-  - 巩固阶段（2026-12-18）：冻结新特性，按当前状态文档与
-    `docs/JING-RESEARCH.md` 对照文档目标分层；原巩固清单已移入
+  - 巩固阶段（2026-12-18，历史记录）：当时冻结新特性，按当前状态文档与
+    `docs/history/JING-RESEARCH.md` 对照文档目标分层；原巩固清单已移入
     `docs/history/JING-CONSOLIDATION-2026-12.md`。已修 jobs 长期增长
     （finished job 保留最近 2000，worker 完成/启动时清理）与 SQLite
     `string_view` 空值被绑定为 NULL 的问题（`SessionStore::bind_text`）。
@@ -834,7 +849,7 @@
     backup_drill 临时目录改用 mkdtemp（0700），不再按 PID+时间戳预测。
     jobs 改为默认 3 worker + git/btrfs/state 资源锁（recovery 持三类锁），
     jobs 增加 progress/cancel_requested/cancelled；job_cancel 对 queued 立即、
-    running 仅安全阶段边界生效；调研见 `docs/JING-RESEARCH.md` §3。
+    running 仅安全阶段边界生效；调研见 `docs/history/JING-RESEARCH.md` §3。
     真实景 AI 测试暴露的只读工具误 checkpoint 已修。用户已确认重新安装
     helper 并实测真实 Polkit 启动；当前测试只检查协议与帮助输出，真实
     root 删除未自动验证。
@@ -1022,7 +1037,8 @@
 - **Canvas 路线（A-33）**：定位为不做 Qt/GTK 式控件/布局库，ImGui 只在即时
   绘制/设计层面构成参照，不引入依赖；Canvas 能力审计与下一批优先级见
   `docs/CANVAS-ROADMAP.md`。Canvas 功能推进属于 A-33，不受 B-448 的
-  “不新增功能”限制；其他模块仍按 B-448 稳定维护。
+  “不新增功能”限制；其他模块的功能范围以作者明确目标为准，旧 B-448 稳定
+  维护前提和 v0.1 ABI 冻结已被 2026-12-20 作者决定降为实验性/历史记录。
 - 真实显示器测量（B-585）：明确不做亮度/色彩仪器测量。当前没有测量设备，
   精确亮度和色准无法作出独立验证；不把硬件测量保留成待办或验收门槛。
   以 B-470 的软件层编码/名义亮度校验和用户实际运行的主观观察为准，不声称
