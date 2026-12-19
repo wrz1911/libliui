@@ -24,6 +24,7 @@ struct LayerState {
     bool has_mask = false;
     bool has_material = false;
     bool has_texture = false;
+    ColorSpace color_space = ColorSpace::linear_bt2020;
 };
 
 class Layer {
@@ -75,6 +76,12 @@ public:
     }
 
     [[nodiscard]] std::expected<void, Error>
+    set_color_space(ColorSpace space) const {
+        return to_expected(libliui_core_layer_set_color_space(
+            handle_, static_cast<libliui_core_color_space>(space)));
+    }
+
+    [[nodiscard]] std::expected<void, Error>
     set_blend(LayerBlend mode) const {
         return to_expected(libliui_core_layer_set_blend(
             handle_, static_cast<libliui_core_layer_blend>(mode)));
@@ -97,7 +104,8 @@ public:
             static_cast<LayerBlend>(state.blend_mode),
             (state.flags & LIBLIUI_CORE_LAYER_STATE_HAS_MASK) != 0,
             (state.flags & LIBLIUI_CORE_LAYER_STATE_HAS_MATERIAL) != 0,
-            (state.flags & LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE) != 0};
+            (state.flags & LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE) != 0,
+            static_cast<ColorSpace>(state.color_space)};
     }
 
     [[nodiscard]] std::expected<void, Error> set_mask(const Path &path) const {

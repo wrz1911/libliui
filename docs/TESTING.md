@@ -3448,3 +3448,15 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
 - glow 使用相同颜色/模糊但忽略偏移；
 - 测试验证中心内容颜色、偏移阴影与外侧 glow 像素；
 - `Paint::set_shadow`/`set_glow` 设置 3-bit filter flags。
+
+
+## 151. Layer 离屏颜色空间（B-578，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+```
+
+- 五种 `libliui_core_color_space` 在 Layer 内容绘制、离屏编码、合成解码后与直接绘制基线一致；
+- `libliui_core_layer_set_color_space` 的状态可由 `libliui_core_layer_get_state` 读回；
+- sRGB Layer 的 blur 路径在解码到工作空间后过滤；
+- 测试覆盖 Layer color_space 的 ABI 追加与 C++ `LayerState`。

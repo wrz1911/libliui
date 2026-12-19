@@ -173,7 +173,10 @@ namespace libliui::gfx {
                           uint32_t w, uint32_t h, const void *pixels,
                           uint32_t pitch);
         // The queue owns the primitives through submission. Reuse each render texture's storage on later frames.
-        std::vector<Prim> &render_texture(TextureId tex);
+        std::vector<Prim> &render_texture(
+            TextureId tex,
+            OutputColorSpace output_color_space = OutputColorSpace::linear_working,
+            bool working_linear = true);
         // Material v0: a custom fragment shader (SPIR-V) used as an offscreen
         // filter. The built-in fullscreen vertex stage supplies v_uv; the
         // shader samples the bindless texture array with pc.source_index.
@@ -278,6 +281,8 @@ namespace libliui::gfx {
             MaterialId material = 0;
             std::array<std::array<float, 4>, 4> uniforms{};
             bool has_uniforms = false;
+            OutputColorSpace output_color_space = OutputColorSpace::linear_working;
+            bool working_linear = true;
         };
         struct PipelineEntry {
             VkFormat format = VK_FORMAT_UNDEFINED;

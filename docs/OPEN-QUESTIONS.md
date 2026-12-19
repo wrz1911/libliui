@@ -71,8 +71,8 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
-- **公共 ABI 增量**：`arcTo`、Paint color-matrix/shadow/glow 与 Image
-  wrap/mipmap 已落地（B-572、B-575–B-577）；显式离屏颜色空间和 GPU stencil
+- **公共 ABI 增量**：`arcTo`、Paint color-matrix/shadow/glow、Image
+  wrap/mipmap 与 Layer 离屏颜色空间已落地（B-572、B-575–B-578）；GPU stencil
   仍需新增公共 API；
 - **自动投影范围**：Ui accessibility 的自动投影已落地（B-574）；Canvas
   语义对象、Qimen/Jing 自定义 World 节点仍需应用声明，若要把这些也自动投影

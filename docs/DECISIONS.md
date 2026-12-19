@@ -643,6 +643,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-575 | Paint color-matrix filter：`libliui_core_paint` 追加 4×5 行主序矩阵（`color_matrix[20]`），`PaintFilter::color_matrix` / `Paint::set_color_matrix`；工作空间 straight RGBA 上应用、clamp、再预乘；内建 color_matrix.frag Material，临时 Layer 合成，材质延迟销毁 | 补齐 Paint filter 契约中的颜色矩阵；矩阵不新增全局坐标系，直接复用 Layer/Material 合成和 C++ 类型接口；只实现 color-matrix，shadow/glow 仍待；B-374、B-573 |
 | B-576 | Image wrap/mipmap：`libliui_core_image_desc` 追加 `wrap`/`mipmap`，新增 `ImageWrap` 与 C++ `Image::create_ex` 参数；Renderer 增加 clamp/repeat/mirror 采样器、mipmap 链创建与逐级上传；无 mipmap/旧描述符保持兼容 | 补齐 Image 采样契约；wrap 由采样器控制，mipmap 在 CPU 侧生成预乘链并按 level 上传；先覆盖 Image 资源，Canvas Texture 仍保持 clamp 单级；B-575 |
 | B-577 | Paint shadow/glow：`libliui_core_paint` 追加 `libliui_shadow`，filter 位扩展为 bits 2..4；`PaintFilter::shadow/glow` 与 `set_shadow/set_glow`；shadow 以内容 alpha 经 color-matrix 染色后做 Layer blur，再叠回内容后方，glow 忽略偏移 | 复用已有 color-matrix 与 Layer blur 实现低风险阴影/发光；filter 字段扩展到 3 bit 容纳 5 种 filter；内容与效果在临时外层 Layer 中一次合成，保持 blend 语义；B-575 |
+| B-578 | Layer 显式离屏颜色空间：`libliui_core_layer_set_color_space` 与 `LayerState` 追加 `color_space`；EndLayer 按目标空间选择 working/输出编码，合成经 SourceColorSpace 解码；blur/masked 合成采样先解码到工作空间；Material filter 要求 LINEAR_BT2020 | 补齐契约中“离屏目标颜色空间显式给出”；复用 Renderer/Agency 既有颜色空间编码与 `source_to_working_space`；颜色空间与 Material 的交叉语义先保守拒绝，C++ Layer API 同步；B-471、B-469 |
 
 ## 3. 继承自 Lyren
 

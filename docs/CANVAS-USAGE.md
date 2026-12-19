@@ -195,3 +195,16 @@ location/push_constant 约定此前只在头文件注释和内部经验里，本
 
 这些是 API/文档闭合问题，不是新增功能；`Path::create`、typed Paint/Layer
 已补齐（B-573）。
+
+
+Layer 可以选择离屏编码空间：
+
+```cpp
+auto layer = Layer::create(canvas);
+if (layer) {
+    (void)layer->set_color_space(ColorSpace::srgb);
+}
+```
+
+`LayerState::color_space` 回报当前空间；blur/mask 合成会解码回工作空间，
+Material filter 要求 `linear_bt2020`。

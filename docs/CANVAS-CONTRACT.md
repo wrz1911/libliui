@@ -203,14 +203,17 @@ Canvas Core 的最小模型由以下同级对象组成：
 - 应用使用逻辑坐标；Canvas 明确记录帧缓冲像素比例和 DPR；
 - 测量、布局、命中和绘制使用同一套坐标语义；
 - 高 DPI、分数 DPI、多显示器切换不隐式改变应用状态；
-- 离屏目标的尺寸、比例、颜色空间必须由调用方显式给出。
+- 离屏目标的尺寸、比例、颜色空间必须由调用方显式给出；Layer 的
+  `color_space` 默认 LINEAR_BT2020，使用 `set_color_space` 选择；
 
 ### 3.2 颜色
 
 - 窗口输出编码由应用通过 `Window::set_color_mode` 选择；所有窗口使用预乘
   线性 BT.2020 工作空间和最终合成（B-468、B-471），默认/SDR 目标最终
   编码到 sRGB；非 sRGB Texture/Image 通过带 color_space 与 pixel_format
-  的扩展描述符创建（B-469），显式离屏目标颜色空间仍未公开；
+  的扩展描述符创建（B-469）；Layer 通过
+  `libliui_core_layer_set_color_space` 显式设置离屏目标编码空间，合成时
+  解码回工作空间（B-578）；
 - sRGB/线性空间、alpha 预乘约定、宽色域/hdr 能力应在公共契约中明确；
 - 渐变色带、透明度与低分辨率图层的 banding 允许通过 dither 处理，但必须
   是可见的、可关闭的策略，而不是随机混入像素。
@@ -289,7 +292,10 @@ Layer 是离屏绘制目标：
 - 分组透明度/混合；
 - 遮罩、裁剪与后处理；
 - 可嵌套，但生命周期与资源必须显式；
-- 离屏目标可作为 `render.snapshot`/Agent 的观察对象。
+- 离屏目标可作为 `render.snapshot`/Agent 的观察对象；
+- 离屏色彩空间：支持 SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020；
+  blur 与 masked 合成会在工作空间过滤；Material filter 目前要求
+  LINEAR_BT2020。
 
 Layer 不是“控件容器”，也不引入树形布局语义。需要保留对象、布局和
 命中结构的应用应使用 World 与自有结构。

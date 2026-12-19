@@ -503,8 +503,12 @@ void main() {
                               vec2(0.0), vec2(1.0));
         vec4 layer = vec4(0.0);
         float blur = max(p.color2.x, 0.0);
+        const uint layer_space =
+            (p.info.z >> FLAG_SOURCE_COLOR_SPACE_SHIFT) & 7u;
         if (blur < 0.5) {
-            layer = texture(textures[nonuniformEXT(p.info.w)], layer_uv);
+            layer = source_to_working_space(
+                texture(textures[nonuniformEXT(p.info.w)], layer_uv),
+                layer_space);
         } else {
             vec2 step_uv = vec2(blur * 0.25) /
                            max(p.rect.zw, vec2(1.0));
@@ -515,8 +519,9 @@ void main() {
                     vec2 sample_uv = clamp(
                         layer_uv + vec2(float(x), float(y)) * step_uv,
                         vec2(0.0), vec2(1.0));
-                    layer += texture(textures[nonuniformEXT(p.info.w)],
-                                     sample_uv) * w;
+                    layer += source_to_working_space(
+                        texture(textures[nonuniformEXT(p.info.w)],
+                                sample_uv), layer_space) * w;
                     weight_sum += w;
                 }
             }
@@ -551,8 +556,12 @@ void main() {
         float mask = texture(textures[nonuniformEXT(p.info.y)],
                              clamp(mask_uv, vec2(0.0), vec2(1.0))).a *
                      mask_inside;
-        o = texture(textures[nonuniformEXT(p.info.w)], layer_uv) * mask *
-            p.color * cov;
+        const uint layer_space =
+            (p.info.z >> FLAG_SOURCE_COLOR_SPACE_SHIFT) & 7u;
+        vec4 layer = source_to_working_space(
+            texture(textures[nonuniformEXT(p.info.w)], layer_uv),
+            layer_space);
+        o = layer * mask * p.color * cov;
         if (p.color.a < 0.95) {
             o = dither(o, cov);
         }

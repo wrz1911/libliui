@@ -34,6 +34,8 @@ typedef struct libliui_core_layer_state {
     float blur;
     libliui_core_layer_blend blend_mode;
     uint32_t flags; /* libliui_core_layer_state_flag */
+    /* Appended: color space encoded into the offscreen texture. */
+    uint32_t color_space; /* libliui_core_color_space */
 } libliui_core_layer_state;
 
 
@@ -60,6 +62,16 @@ libliui_core_layer_set_alpha(libliui_core_layer *layer, float alpha);
  */
 LIBLIUI_API libliui_result
 libliui_core_layer_set_blur(libliui_core_layer *layer, float radius);
+/*
+ * Sets the color space encoded into the offscreen texture. The default is
+ * LINEAR_BT2020 (the working space). sRGB content is rendered as sRGB and
+ * decoded on composite; HDR spaces are encoded and decoded on composite.
+ * Material filters require LINEAR_BT2020; blur converts samples to working
+ * space before filtering.
+ */
+LIBLIUI_API libliui_result
+libliui_core_layer_set_color_space(libliui_core_layer *layer,
+                                   libliui_core_color_space color_space);
 /*
  * Sets the layer composite blend mode. Mode is applied when the layer is
  * drawn into its parent; it also applies to mask/blur/material composite

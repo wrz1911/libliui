@@ -24,6 +24,7 @@ struct libliui_core_layer {
     float alpha = 1.0f;
     float blur = 0.0f;
     libliui_core_layer_blend blend_mode = LIBLIUI_CORE_LAYER_BLEND_NORMAL;
+    uint32_t color_space = LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020;
     libliui::gfx::MaterialId material_id = 0;
     std::array<std::array<float, 4>, 4> material_uniforms{};
     bool has_material_uniforms = false;
@@ -130,6 +131,27 @@ libliui_core_layer_set_blur(libliui_core_layer *layer, float radius) {
 }
 
 extern "C" libliui_result
+libliui_core_layer_set_color_space(libliui_core_layer *layer,
+                                   libliui_core_color_space color_space) {
+    if (layer == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (!layer_current(layer)) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (color_space < LIBLIUI_CORE_COLOR_SPACE_SRGB ||
+        color_space > LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (color_space != LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020 &&
+        layer->material_id != 0) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    layer->color_space = static_cast<uint32_t>(color_space);
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
 libliui_core_layer_set_blend(libliui_core_layer *layer,
                              libliui_core_layer_blend mode) {
     if (layer == nullptr) {
@@ -149,8 +171,10 @@ libliui_core_layer_set_blend(libliui_core_layer *layer,
 extern "C" libliui_result
 libliui_core_layer_get_state(const libliui_core_layer *layer,
                              libliui_core_layer_state *out_state) {
+    constexpr std::size_t kStateBaseSize =
+        offsetof(libliui_core_layer_state, color_space);
     if (layer == nullptr || out_state == nullptr ||
-        out_state->struct_size < sizeof(*out_state)) {
+        out_state->struct_size < kStateBaseSize) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     if (!layer_current(layer)) {
@@ -171,6 +195,9 @@ libliui_core_layer_get_state(const libliui_core_layer *layer,
     if (layer->texture != 0) {
         out_state->flags |= LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE;
     }
+    if (out_state->struct_size >= sizeof(*out_state)) {
+        out_state->color_space = layer->color_space;
+    }
     return LIBLIUI_RESULT_OK;
 }
 
@@ -190,6 +217,9 @@ libliui_core_layer_set_material(libliui_core_layer *layer,
     if (material->renderer != layer->renderer || material->id == 0 ||
         material->generation != material->renderer->generation()) {
         return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (layer->color_space != LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020) {
+        return LIBLIUI_RESULT_UNSUPPORTED;
     }
     layer->material_id = material->id;
     return LIBLIUI_RESULT_OK;
@@ -356,7 +386,29 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
     libliui::ui::Painter *parent = canvas->parent_painter;
     try {
         const auto prims = layer->painter->prims();
-        auto &dest = layer->renderer->render_texture(layer->texture);
+        libliui::gfx::OutputColorSpace output_space =
+            libliui::gfx::OutputColorSpace::linear_working;
+        bool working_linear = true;
+        switch (layer->color_space) {
+            case LIBLIUI_CORE_COLOR_SPACE_SRGB:
+                output_space = libliui::gfx::OutputColorSpace::srgb;
+                working_linear = false;
+                break;
+            case LIBLIUI_CORE_COLOR_SPACE_SCRGB_LINEAR:
+                output_space = libliui::gfx::OutputColorSpace::scrgb_linear;
+                break;
+            case LIBLIUI_CORE_COLOR_SPACE_BT2100_PQ:
+                output_space = libliui::gfx::OutputColorSpace::bt2100_pq;
+                break;
+            case LIBLIUI_CORE_COLOR_SPACE_DISPLAY_P3:
+                output_space = libliui::gfx::OutputColorSpace::display_p3;
+                break;
+            case LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020:
+            default:
+                break;
+        }
+        auto &dest = layer->renderer->render_texture(
+            layer->texture, output_space, working_linear);
         dest.assign(prims.begin(), prims.end());
         if (dest.empty()) {
             // A render texture only gets a clear pass when it has primitives;
@@ -427,20 +479,19 @@ libliui_core_canvas_end_layer(libliui_core_canvas *canvas) {
                 if (!wants_mask || mask_texture != 0) {
                     parent->filtered_layer(layer_rect, composite_texture,
                                            mask_texture, mask_rect, tint,
-                                           layer->blur, layer->blend_mode);
+                                           layer->blur, layer->blend_mode,
+                                           layer->color_space);
                 }
             } else if (wants_mask) {
                 if (mask_texture != 0) {
                     parent->masked_layer(layer_rect, composite_texture,
                                          mask_texture, mask_rect, tint,
-                                         layer->blend_mode);
+                                         layer->blend_mode, layer->color_space);
                 }
             } else {
                 parent->image(layer_rect, composite_texture, 0.0f, tint,
                               {0.0f, 0.0f, 1.0f, 1.0f}, false, 0.0f, false,
-                              layer->blend_mode,
-                              static_cast<std::uint32_t>(
-                                  libliui::gfx::SourceColorSpace::linear_bt2020));
+                              layer->blend_mode, layer->color_space);
             }
         }
         return LIBLIUI_RESULT_OK;

@@ -845,3 +845,6 @@
 - Paint shadow/glow（B-577）：`libliui_core_paint.shadow` 提供颜色/偏移/模糊；
   shadow 经内容 alpha 的 color-matrix 染色与 Layer blur，glow 忽略偏移；
   filter flags 使用 bits 2..4。
+- Layer 离屏颜色空间（B-578）：`libliui_core_layer_set_color_space` 设置
+  SRGB/SCRGB_LINEAR/BT2100_PQ/DISPLAY_P3/LINEAR_BT2020；EndLayer 按空间编码，
+  合成解码回工作空间；blur/masked 采样先解码；Material filter 要求 LINEAR_BT2020。

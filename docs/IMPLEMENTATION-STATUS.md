@@ -181,7 +181,8 @@
   Layer v0 已实现 full-content/局部 bounds 离屏组、
   full/局部区域捕获、alpha 合成、路径 alpha mask、blur filter、路径裁剪与嵌套、
   normal/additive/multiply/screen 混合模式，且 Renderer 统一有序 job 队列支持
-  嵌套子层 Material filter；新增离屏像素回归
+  嵌套子层 Material filter；Layer 支持显式离屏颜色空间 SRGB/SCRGB_LINEAR/
+  BT2100_PQ/DISPLAY_P3/LINEAR_BT2020（B-578）；新增离屏像素回归
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有
   text-runs 操作）已实现；新增无 Canvas 的
   `libliui_core_text_context_*` 离屏文本测量/命中/定位/选区上下文和

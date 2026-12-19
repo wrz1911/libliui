@@ -1175,6 +1175,89 @@ int main() {
             libliui_core_layer_destroy(layer);
         }
 
+        const auto color_space_baseline =
+            render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                      "layer color-space baseline can be drawn");
+            });
+        const auto color_space_expected = pixel_at(color_space_baseline, 64, 64);
+        const std::array<std::uint32_t, 5> layer_color_spaces = {
+            LIBLIUI_CORE_COLOR_SPACE_SRGB,
+            LIBLIUI_CORE_COLOR_SPACE_SCRGB_LINEAR,
+            LIBLIUI_CORE_COLOR_SPACE_BT2100_PQ,
+            LIBLIUI_CORE_COLOR_SPACE_DISPLAY_P3,
+            LIBLIUI_CORE_COLOR_SPACE_LINEAR_BT2020};
+        for (const std::uint32_t space : layer_color_spaces) {
+            libliui_core_layer *color_layer = nullptr;
+            check(libliui_core_layer_create(&helper, &color_layer) ==
+                          LIBLIUI_RESULT_OK &&
+                      color_layer != nullptr,
+                  "layer color-space layer can be created");
+            if (color_layer == nullptr) {
+                continue;
+            }
+            check(libliui_core_layer_set_color_space(
+                      color_layer,
+                      static_cast<libliui_core_color_space>(space)) ==
+                      LIBLIUI_RESULT_OK,
+                  "layer color space can be set");
+            libliui_core_layer_state color_state{};
+            color_state.struct_size = sizeof(color_state);
+            check(libliui_core_layer_get_state(color_layer, &color_state) ==
+                          LIBLIUI_RESULT_OK &&
+                      color_state.color_space == space,
+                  "layer state reports the color space");
+            const auto color_layer_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_begin_layer(&canvas,
+                                                          color_layer) ==
+                              LIBLIUI_RESULT_OK,
+                          "layer color-space layer can begin");
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                          "layer color-space content can be drawn");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "layer color-space layer can end");
+                });
+            const auto color_pixel = pixel_at(color_layer_image, 64, 64);
+            check(near(color_pixel.r, color_space_expected.r, 3) &&
+                      near(color_pixel.g, color_space_expected.g, 3) &&
+                      near(color_pixel.b, color_space_expected.b, 3) &&
+                      near(color_pixel.a, color_space_expected.a, 3),
+                  "layer color space round-trips to the working canvas");
+            libliui_core_layer_destroy(color_layer);
+        }
+
+        libliui_core_layer *srgb_blur_layer = nullptr;
+        check(libliui_core_layer_create(&helper, &srgb_blur_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  srgb_blur_layer != nullptr,
+              "sRGB blur layer can be created");
+        if (srgb_blur_layer != nullptr) {
+            check(libliui_core_layer_set_color_space(
+                      srgb_blur_layer, LIBLIUI_CORE_COLOR_SPACE_SRGB) ==
+                          LIBLIUI_RESULT_OK &&
+                      libliui_core_layer_set_blur(srgb_blur_layer, 2.0f) ==
+                          LIBLIUI_RESULT_OK,
+                  "sRGB blur layer can be configured");
+            const auto srgb_blur_image =
+                render([&](libliui_core_canvas &canvas) {
+                    (void)libliui_core_canvas_begin_layer(&canvas,
+                                                          srgb_blur_layer);
+                    (void)libliui_core_canvas_fill_path_paint(
+                        &canvas, rect, &solid);
+                    (void)libliui_core_canvas_end_layer(&canvas);
+                });
+            const auto srgb_blur_pixel = pixel_at(srgb_blur_image, 64, 64);
+            check(near(srgb_blur_pixel.r, color_space_expected.r, 4) &&
+                      near(srgb_blur_pixel.g, color_space_expected.g, 4) &&
+                      near(srgb_blur_pixel.b, color_space_expected.b, 4),
+                  "sRGB layer blur decodes to working space before filtering");
+            libliui_core_layer_destroy(srgb_blur_layer);
+        }
+
         libliui_core_layer *nested_outer = nullptr;
         libliui_core_layer *nested_inner = nullptr;
         check(libliui_core_layer_create(&helper, &nested_outer) ==

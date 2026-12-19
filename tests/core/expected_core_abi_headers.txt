@@ -513,13 +513,14 @@ header libliui/core/layer.h
     LIBLIUI_CORE_LAYER_STATE_HAS_MATERIAL = 2
     LIBLIUI_CORE_LAYER_STATE_HAS_TEXTURE = 4
   struct libliui_core_layer incomplete
-  struct libliui_core_layer_state size=36 align=4
+  struct libliui_core_layer_state size=40 align=4
     field struct_size : uint32_t @byte=0
     field bounds : libliui_rect @byte=4
     field alpha : float @byte=20
     field blur : float @byte=24
     field blend_mode : libliui_core_layer_blend @byte=28
     field flags : uint32_t @byte=32
+    field color_space : uint32_t @byte=36
   typedef libliui_core_layer = struct libliui_core_layer
   typedef libliui_core_layer_blend = enum libliui_core_layer_blend
   typedef libliui_core_layer_state = struct libliui_core_layer_state
@@ -533,6 +534,7 @@ header libliui/core/layer.h
   function libliui_core_layer_set_alpha : libliui_result (libliui_core_layer *, float)
   function libliui_core_layer_set_blend : libliui_result (libliui_core_layer *, libliui_core_layer_blend)
   function libliui_core_layer_set_blur : libliui_result (libliui_core_layer *, float)
+  function libliui_core_layer_set_color_space : libliui_result (libliui_core_layer *, libliui_core_color_space)
   function libliui_core_layer_set_mask : libliui_result (libliui_core_layer *, const libliui_core_path *)
   function libliui_core_layer_set_material : libliui_result (libliui_core_layer *, const libliui_core_material *)
 header libliui/core/material.h

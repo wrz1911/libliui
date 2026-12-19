@@ -1299,8 +1299,8 @@ namespace libliui::gfx {
                       VK_IMAGE_LAYOUT_UNDEFINED,
                       fresh ? VK_PIPELINE_STAGE_2_NONE
                             : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                      OutputColorSpace::linear_working,
-                      working_linear_);
+                      job.output_color_space,
+                      job.working_linear);
             image_barrier(cmd, t.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             t.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -1896,16 +1896,22 @@ namespace libliui::gfx {
         return allocate_texture(width, height, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, true, WrapMode::clamp, 1);
     }
 
-    std::vector<Prim> &Renderer::render_texture(TextureId tex) {
+    std::vector<Prim> &Renderer::render_texture(TextureId tex,
+                                                OutputColorSpace output_color_space,
+                                                bool working_linear) {
         ++texture_version_;
         for (RenderJob &job : jobs_) {
             if (!job.material_pass && job.tex == tex) {
                 job.prims.clear();
+                job.output_color_space = output_color_space;
+                job.working_linear = working_linear;
                 return job.prims;
             }
         }
         RenderJob job;
         job.tex = tex;
+        job.output_color_space = output_color_space;
+        job.working_linear = working_linear;
         jobs_.push_back(std::move(job));
         return jobs_.back().prims;
     }

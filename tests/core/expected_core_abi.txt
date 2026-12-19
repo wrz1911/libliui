@@ -68,6 +68,7 @@ libliui_core_image_get_size
 libliui_core_layer_create
 libliui_core_layer_destroy
 libliui_core_layer_get_state
+libliui_core_layer_set_color_space
 libliui_core_layer_set_alpha
 libliui_core_layer_set_blend
 libliui_core_layer_set_blur
