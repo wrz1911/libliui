@@ -266,8 +266,11 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   LAP 应用间复用的极端情况仍需更完整的身份/状态文件；
 - UNIX 模块的 fd/信号卫生（B-610）已补：socket 不再进入 shell 子进程、
   stdin 原 fd 在子进程关闭、spawn 清空信号屏蔽并重置 `SIGPIPE`、unixd 不
-  抢占 live socket；仍未解决的是 unix client 单次请求无超时与 unixd 线程
-  detach 后的关机回收；
+  抢占 live socket；会话/传输生命周期又补了 owner 断开清理、daemon 退出
+  停止会话、finished session TTL、单客户端及 lap 客户端输入/输出边界、
+  本地 connect/accept 的 EINTR 重试（B-614..B-624）。仍未解决：unix client
+  单次请求无超时、unixd accept 线程退出时未显式 join（session worker 由
+  live_sessions 等待）；
 - 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与
   错误/成本词，长尾入口仍可能漏检。
 
