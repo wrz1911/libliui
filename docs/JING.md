@@ -846,6 +846,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
 - 历史/记忆/日志工具（session_search/session_read/operation_search/
   journal_query/memory_search/operation_context）也按当前消息或继续回合
   懒加载；`artifact_read`、`memory_status` 留在核心工具中；
+- 工具组策略按当前历史状态缓存，同一次模型请求不会对每个工具重复扫描
+  历史关键词和最近工具；
 - 大型工具结果（超过 8 KiB）在模型历史中改为紧凑预览 + artifact 引用：
   完整结果仍作为工具结果事件写入会话日志，模型需要时用 `artifact_read`
   读取；artifact 写入失败时回退完整结果；

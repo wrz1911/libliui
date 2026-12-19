@@ -2936,3 +2936,18 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   - 修复前：`text/plain` artifact 2 个；
   - 修复后：`text/plain` artifact 1 个，事件与模型引用同一 ID；
 - session_store 新增相同文本 artifact 复用断言；相关测试通过。
+
+## 120. 工具策略缓存（B-533，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+```
+
+- `agent_tool_allowed` 按 `Agent::history` 大小/数据指针和桌面授权状态
+  缓存工具组策略；
+- 同一次模型请求里 50 个工具的过滤复用同一份历史扫描结果；
+- 真实隔离景 + fake model 复测：
+  - 普通消息 17 工具/7,077 字符；
+  - 备份消息 25 工具/12,162 字符；
+- 工具分组语义不变；本轮未做单次过滤的微秒级基准，只确认结果和
+  请求构建通过。

@@ -4960,14 +4960,22 @@ public:
         return context;
     }
 
-    bool agent_tool_allowed(std::string_view name) const {
+    bool agent_tool_allowed(std::string_view name) {
         if (!agent) {
             return true;
         }
-        const std::string context = agent_tool_context();
-        std::string last_user;
-        {
-            const nlohmann::json &history = agent->history();
+        const nlohmann::json &history = agent->history();
+        const void *history_data =
+            history.is_array() && !history.empty()
+                ? static_cast<const void *>(&history.front())
+                : nullptr;
+        const std::uint32_t desktop_state =
+            desktop_public_state_.load();
+        if (history.size() != agent_tool_policy_history_size_ ||
+            history_data != agent_tool_policy_history_data_ ||
+            desktop_state != agent_tool_policy_desktop_state_) {
+            const std::string context = agent_tool_context();
+            std::string last_user;
             for (auto it = history.rbegin(); it != history.rend();
                  ++it) {
                 if (it->is_object() &&
@@ -4983,107 +4991,122 @@ public:
                         character - 'A' + 'a');
                 }
             }
-        }
-        const bool follow_up =
-            last_user.find("继续") != std::string::npos ||
-            last_user.find("接着") != std::string::npos ||
-            last_user.find("然后") != std::string::npos ||
-            last_user.find("下一步") != std::string::npos ||
-            last_user.find("再来") != std::string::npos ||
-            last_user == "ok" || last_user == "okay" ||
-            last_user == "continue" || last_user == "go on" ||
-            last_user == "next" || last_user == "yes" ||
-            last_user == "好" || last_user == "可以";
-        const auto contains_any = [&](std::initializer_list<
-                                          std::string_view>
-                                          words) {
-            for (const std::string_view word : words) {
-                if (last_user.find(word) != std::string::npos) {
-                    return true;
+            const bool follow_up =
+                last_user.find("继续") != std::string::npos ||
+                last_user.find("接着") != std::string::npos ||
+                last_user.find("然后") != std::string::npos ||
+                last_user.find("下一步") != std::string::npos ||
+                last_user.find("再来") != std::string::npos ||
+                last_user == "ok" || last_user == "okay" ||
+                last_user == "continue" || last_user == "go on" ||
+                last_user == "next" || last_user == "yes" ||
+                last_user == "好" || last_user == "可以";
+            const auto contains_any = [&](std::initializer_list<
+                                              std::string_view>
+                                              words) {
+                for (const std::string_view word : words) {
+                    if (last_user.find(word) != std::string::npos) {
+                        return true;
+                    }
                 }
-            }
-            return false;
-        };
-        const auto recent = [&](std::string_view prefix) {
-            return follow_up &&
-                   context.find(prefix) != std::string::npos;
-        };
+                return false;
+            };
+            const auto recent = [&](std::string_view prefix) {
+                return follow_up &&
+                       context.find(prefix) != std::string::npos;
+            };
+            AgentToolPolicy policy;
+            policy.desktop =
+                desktop_state == LIBLIUI_DESKTOP_SESSION_READY &&
+                (contains_any({
+                     "桌面", "屏幕", "窗口", "键鼠", "鼠标", "键盘",
+                     "点击", "按键", "截图", "ocr", "kwrite", "激活",
+                     "最小化", "托盘", "快捷键", "打开", "desktop",
+                     "screen", "window", "mouse", "keyboard", "click",
+                     "screenshot", "activate", "minimize", "tray",
+                 }) ||
+                 recent("desktop_windows") ||
+                 recent("desktop_observe") ||
+                 recent("desktop_input") ||
+                 recent("desktop_activate_window"));
+            policy.backup =
+                contains_any({
+                    "备份", "恢复", "还原", "回滚", "快照", "backup",
+                    "restore", "recovery", "snapshot", "rollback",
+                    "btrfs",
+                }) ||
+                recent("backup_") || recent("recovery_");
+            policy.tool =
+                contains_any({
+                    "自定义工具", "创建工具", "工具定义", "自建工具",
+                    "插件", "tool_create", "tool_update", "tool_list",
+                    "tool_inspect",
+                }) ||
+                recent("tool_create") || recent("tool_update") ||
+                recent("tool_list") || recent("tool_inspect");
+            policy.process =
+                contains_any({
+                    "进程", "process", "pid", "端口",
+                }) ||
+                recent("process_list") || recent("process_inspect") ||
+                recent("process_tree");
+            policy.fs_watch =
+                contains_any({
+                    "监听文件", "监控文件", "文件变化", "watch",
+                }) ||
+                recent("fs_watch");
+            policy.shell_advanced =
+                contains_any({
+                    "tty", "交互式", "输入密码", "密码输入",
+                    "发送信号", "中断命令", "stdin", "signal",
+                }) ||
+                recent("shell_tty") || recent("shell_input") ||
+                recent("shell_signal");
+            policy.history =
+                contains_any({
+                    "之前", "上次", "刚才", "历史", "记忆", "会话",
+                    "日志", "操作记录", "操作账本", "回忆", "回顾",
+                    "审计", "查询记录", "session", "memory",
+                    "history", "journal", "operation", "previous",
+                    "earlier", "audit",
+                }) ||
+                recent("session_") || recent("operation_") ||
+                recent("journal_") || recent("memory_");
+            agent_tool_policy_ = policy;
+            agent_tool_policy_history_size_ = history.size();
+            agent_tool_policy_history_data_ = history_data;
+            agent_tool_policy_desktop_state_ = desktop_state;
+        }
+        const AgentToolPolicy &policy = agent_tool_policy_;
         if (name == "desktop_control_status") {
             return true;
         }
         if (name.starts_with("desktop_")) {
-            const bool authorized =
-                desktop_public_state_.load() ==
-                LIBLIUI_DESKTOP_SESSION_READY;
-            return authorized &&
-                   (contains_any({
-                       "桌面", "屏幕", "窗口", "键鼠", "鼠标", "键盘",
-                       "点击", "按键", "截图", "ocr", "kwrite", "激活",
-                       "最小化", "托盘", "快捷键", "打开", "desktop",
-                       "screen", "window", "mouse", "keyboard", "click",
-                       "screenshot", "activate", "minimize", "tray",
-                    }) ||
-                    recent("desktop_windows") ||
-                    recent("desktop_observe") ||
-                    recent("desktop_input") ||
-                    recent("desktop_activate_window"));
+            return policy.desktop;
         }
         if (name.starts_with("backup_") ||
             name.starts_with("recovery_")) {
-            return contains_any({
-                       "备份", "恢复", "还原", "回滚", "快照", "backup",
-                       "restore", "recovery", "snapshot", "rollback",
-                       "btrfs",
-                   }) ||
-                   recent("backup_") || recent("recovery_");
+            return policy.backup;
         }
         if (name.starts_with("tool_")) {
-            return contains_any({
-                       "自定义工具", "创建工具", "工具定义", "自建工具",
-                       "插件", "tool_create", "tool_update", "tool_list",
-                       "tool_inspect",
-                   }) ||
-                   recent("tool_create") || recent("tool_update") ||
-                   recent("tool_list") || recent("tool_inspect");
+            return policy.tool;
         }
         if (name.starts_with("process_")) {
-            return contains_any({
-                       "进程", "process", "pid", "端口",
-                   }) ||
-                   recent("process_list") || recent("process_inspect") ||
-                   recent("process_tree");
+            return policy.process;
         }
         if (name == "fs_watch" || name == "fs_watch_poll" ||
             name == "fs_watch_close") {
-            return contains_any({
-                       "监听文件", "监控文件", "文件变化", "watch",
-                   }) ||
-                   recent("fs_watch");
+            return policy.fs_watch;
         }
         if (name == "shell_tty" || name == "shell_input" ||
             name == "shell_signal") {
-            return contains_any({
-                       "tty", "交互式", "输入密码", "密码输入",
-                       "发送信号", "中断命令", "stdin", "signal",
-                   }) ||
-                   recent("shell_tty") || recent("shell_input") ||
-                   recent("shell_signal");
+            return policy.shell_advanced;
         }
         if (name == "session_search" || name == "session_read" ||
             name == "operation_search" || name == "journal_query" ||
             name == "memory_search" ||
             name == "operation_context") {
-            return contains_any({
-                       "之前", "上次", "刚才", "历史", "记忆", "会话",
-                       "日志", "操作记录", "操作账本", "回忆", "回顾",
-                       "审计", "查询记录", "session", "memory",
-                       "history", "journal", "operation", "previous",
-                       "earlier", "audit",
-                   }) ||
-                   recent("session_") ||
-                   recent("operation_") ||
-                   recent("journal_") ||
-                   recent("memory_");
+            return policy.history;
         }
         return true;
     }
@@ -13959,6 +13982,20 @@ private:
     std::atomic<std::uint64_t> desktop_frame_unchanged_count_{0};
     std::atomic<std::uint64_t> tool_result_preview_count_{0};
     std::atomic<std::uint64_t> tool_result_preview_chars_saved_{0};
+    struct AgentToolPolicy {
+        bool desktop = false;
+        bool backup = false;
+        bool tool = false;
+        bool process = false;
+        bool fs_watch = false;
+        bool shell_advanced = false;
+        bool history = false;
+    };
+    std::size_t agent_tool_policy_history_size_ =
+        std::numeric_limits<std::size_t>::max();
+    const void *agent_tool_policy_history_data_ = nullptr;
+    std::uint32_t agent_tool_policy_desktop_state_ = 0;
+    AgentToolPolicy agent_tool_policy_;
     std::uint32_t last_desktop_state_ = 0;
     std::atomic<std::uint32_t> desktop_public_state_{
         LIBLIUI_DESKTOP_SESSION_CLOSED};

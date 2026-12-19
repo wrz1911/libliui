@@ -417,6 +417,8 @@
   基准 89.95→36.83ms；完整尺寸 PNG 保持原压缩；
 - 文本 artifact 去重（B-532）：同内容/媒体类型复用同一 blob；大型
   工具结果的 preview 与完整事件从两份 artifact 合并为一份；
+- 工具策略缓存（B-533）：每步工具过滤只计算一次历史关键词/最近工具/
+  桌面授权策略，工具数量结果不变；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

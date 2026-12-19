@@ -323,6 +323,8 @@
 - 文本 artifact 去重（B-532）：`put_artifact` 对 `text/*` 用 128 位内容
   hash 复用已有 blob/ID；工具结果 preview 与完整事件共用同一 artifact；
   真实 fs_list 大结果从 2 个 artifact 降为 1 个。
+- 工具策略缓存（B-533）：工具过滤按 history 大小/数据指针和桌面授权
+  状态缓存组策略；一次模型请求只扫描一次历史，不再 50 个工具各扫一遍。
 - 本地资源度量（B-521）：`memory_status` 的 `local` 报告 OCR/帧/结果预览
   计数、CPU 缓存/RAM，以及 ROCm/NPU 设备与运行时探测；当前
   `semantic_backend=false`，只探测不依赖；真实隔离景探测到 ROCm
