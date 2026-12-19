@@ -496,6 +496,17 @@ cmake --preset jing
 cmake --build --preset jing -j 4
 ```
 
+日常使用跑优化版（Release，`-O3 -march=x86-64-v3`）：
+
+```sh
+cmake --preset jing-release
+cmake --build --preset jing-release -j 8
+./build-jing-release/libliui_jing
+```
+
+`scripts/install-jing-desktop.sh` 会自动优先指向 `build-jing-release/libliui_jing`。
+`dev`/`jing` 是 Debug 构建，只用于开发与测试，界面文本重排会慢一个量级。
+
 当前要求 `LIBLIUI_BUILD_NET=ON`、`LIBLIUI_BUILD_UNIX=ON`、
 `LIBLIUI_BUILD_DESKTOP=ON`、`LIBLIUI_BUILD_TRAY=ON`、`LIBLIUI_BUILD_JING=ON`。
 

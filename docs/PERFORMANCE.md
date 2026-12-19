@@ -361,7 +361,11 @@ nodes  updates  events   before_ms  after_ms
    `Debug`，桌面入口 `Exec=build/libliui_jing` 也是 Debug 二进制。所有
    UI/文本/布局路径都未优化（-O0、断言、无内联）。
    本次新增 `jing-release` configure/build preset（`build-jing-release`，
-   Release + Clang）。同一份大状态库的 Release 实例 idle 主线程 CPU 为 0%。
+   Release + Clang；CMakeLists 已全局加 `-march=x86-64-v3`，Release 默认
+   `-O3 -DNDEBUG`，即全线基准的 `-O3 x86-64-v3`）。同一份大状态库的
+   Release 实例 idle 主线程 CPU 为 0%。
+   `scripts/install-jing-desktop.sh` 现在优先选 `build-jing-release/libliui_jing`
+   写入桌面入口（Debug 构建留给测试/开发），重启后桌面会话即跑优化版。
 2. **每行都跑 FriBidi 且分配 8 个临时向量**（`bidi::analyze_line`，
    `src/core/detail/text/bidi.cpp`）：`build_line` 对每一行调用它（
    `Shaper::shape` 也调用），即使文本是纯 ASCII/CJK。每行、每次测量都要

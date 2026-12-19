@@ -16,15 +16,24 @@ for argument in "$@"; do
         *) binary="$argument" ;;
     esac
 done
+# Prefer the optimized (Release, -O3 x86-64-v3) build when it exists; the
+# Debug builds are for tests/development, not the desktop session.
 if [[ -z "$binary" ]]; then
-    if [[ -x "$root/build/libliui_jing" ]]; then
-        binary="$root/build/libliui_jing"
-    elif command -v libliui_jing >/dev/null 2>&1; then
-        binary=$(command -v libliui_jing)
-    else
-        echo "install-jing-desktop: cannot find libliui_jing; pass its path" >&2
-        exit 1
-    fi
+    for candidate in \
+        "$root/build-jing-release/libliui_jing" \
+        "$root/build/libliui_jing"; do
+        if [[ -x "$candidate" ]]; then
+            binary="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$binary" ]] && command -v libliui_jing >/dev/null 2>&1; then
+    binary=$(command -v libliui_jing)
+fi
+if [[ -z "$binary" ]]; then
+    echo "install-jing-desktop: cannot find libliui_jing; pass its path" >&2
+    exit 1
 fi
 if [[ ! -x "$binary" ]]; then
     echo "install-jing-desktop: $binary is not executable" >&2
