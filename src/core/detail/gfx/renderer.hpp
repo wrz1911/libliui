@@ -30,7 +30,8 @@ namespace libliui::gfx {
         mask_image = 9,
         masked_layer = 10,
         filtered_layer = 11,
-        present = 12
+        present = 12,
+        mask_conic_gradient = 13
     };
     enum Flag : uint32_t {
         flag_gradient = 1,

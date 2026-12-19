@@ -256,3 +256,16 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
   头快照仍为 13 份、共享 target 仍为 32；`core.canvas_core_offscreen` 覆盖多 stop
   linear/radial、sRGB 非工作路径、全局 alpha、非法 stop，以及旧
   Image Paint 尺寸兼容。
+
+
+## 15. 冻结后兼容追加：Conic 渐变（B-588）
+
+- `libliui_core_paint_kind` 末尾追加 `LIBLIUI_CORE_PAINT_CONIC_GRADIENT = 6`；
+  `libliui_core_paint` 末尾追加 `start_angle`（byte 216，结构体 216→224）；
+  旧 `struct_size` 不包含该字段时不会读取，线性/径向和旧两色渐变保持兼容；
+- 新增内部 Prim kind `mask_conic_gradient = 13`、Painter
+  `mask_conic_gradient` / `mask_conic_gradient_lut` 和 shader 分支；无新增
+  公共符号或公共 C 头，公共 C 头仍为 124、头快照 13 份、共享 target 32；
+- `core.abi_headers` 快照更新；`core.canvas_core_offscreen` 覆盖 conic 多 stop
+  的 +x/+y/-x/-y 方向、start angle 旋转、两色 conic，以及 C++ Wayland 测试中
+  的 `Paint::conic_gradient` 构造；`core.abi_symbols` 不变。

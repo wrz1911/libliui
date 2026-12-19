@@ -3548,3 +3548,18 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|co
   资源生命周期与真实窗口绘制；
 - `core.abi_headers` / `core.abi_symbols` / `core.abi_inventory` 覆盖新增头/
   符号与旧 Image Paint 尺寸兼容；旧两色 Paint 渐变测试保持通过。
+
+
+## 158. Conic 渐变（B-588，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|core\.abi_headers)$' --output-on-failure
+```
+
+- `libliui_core_paint` 追加 `start_angle`，`libliui_core_paint_kind` 追加
+  `LIBLIUI_CORE_PAINT_CONIC_GRADIENT`；C++ 增加两色与 Gradient 两个
+  `conic_gradient` 构造器；
+- `core.canvas_core_offscreen` 用 5-stop Gradient 验证 conic 的 +x/+y/-x/-y
+  方向，并验证两色 conic 的 `start_angle` 旋转；
+- `core.canvas_wayland` 覆盖 C++ `Paint::conic_gradient`；
+- `core.abi_headers` 快照更新 struct size/字段偏移和枚举值；公共符号基线不变。

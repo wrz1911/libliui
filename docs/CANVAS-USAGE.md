@@ -123,7 +123,7 @@ libliui::core::stroke_path_style(canvas, path, color, style);
 `Gradient` 是可复用的不可变 stop 集合，由活动 `Canvas` 创建；创建时复制
 stop 并按其 offset 稳定排序，offset 必须在 `[0, 1]`，至少需要两个 stop。
 首 stop 之前取首 stop 颜色，末 stop 之后取末 stop 颜色。线性/径向 Paint
-的端点、中心和半径仍在 path-local 坐标：
+的端点、中心和半径，以及 conic 的中心与 `start_angle`，仍在 path-local 坐标：
 
 ```c
 libliui_core_gradient_stop stops[] = {
@@ -166,13 +166,20 @@ if (gradient) {
     auto paint = libliui::core::Paint::linear_gradient(
         *gradient, 0.0f, 0.0f, 80.0f, 0.0f);
     libliui::core::fill_path_paint(canvas, path, paint);
+
+    // 以 (64, 64) 为中心、从 +x 顺时针 0 弧度开始。
+    auto conic = libliui::core::Paint::conic_gradient(
+        *gradient, 64.0f, 64.0f, 0.0f);
+    libliui::core::fill_path_paint(canvas, path, conic);
 }
 ```
 
 `Paint::gradient_object`（C++ 字段同名）存在时忽略 `color`/`color2`；没有它时
-保持原两色渐变。当前只覆盖 linear/radial；锥形渐变仍待实现。渐变颜色在引擎
-工作空间内插值，当前按预乘 alpha 处理，与 Canvas 2D 的不预乘插值要求仍有
-明确差距。
+保持原两色渐变。当前支持 linear、radial 与 conic；conic 用 `x0`/`y0` 作为
+中心、`start_angle` 作为从 +x 顺时针的 path-local 弧度。也可以不创建
+Gradient，使用两色重载 `Paint::conic_gradient(Color start, Color end, cx, cy, start_angle)`。
+渐变颜色在引擎工作空间内插值，当前按预乘 alpha 处理，与 Canvas 2D 的不预乘
+插值要求仍有明确差距。
 
 ## 5. Paint flags
 

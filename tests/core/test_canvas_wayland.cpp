@@ -57,6 +57,7 @@ struct Results {
     bool paint_stroke = false;
     bool radial_paint = false;
     bool multi_gradient_paint = false;
+    bool conic_gradient_paint = false;
     bool image_paint = false;
     bool legacy_paint_size = false;
     bool layer_create = false;
@@ -365,6 +366,12 @@ int main(int argc, char **argv) {
                 libliui::core::fill_path_paint(canvas, transformed_path,
                                                multi_paint)
                     .has_value();
+            const auto conic_paint = libliui::core::Paint::conic_gradient(
+                *multi_gradient, 0.0f, 0.0f, 0.0f);
+            results.conic_gradient_paint =
+                libliui::core::fill_path_paint(canvas, transformed_path,
+                                               conic_paint)
+                    .has_value();
         }
         if (texture) {
             const auto image_paint = libliui::core::Paint::from_image(
@@ -509,6 +516,7 @@ int main(int argc, char **argv) {
     CHECK(results.paint_stroke);
     CHECK(results.radial_paint);
     CHECK(results.multi_gradient_paint);
+    CHECK(results.conic_gradient_paint);
     CHECK(results.image_paint);
     CHECK(results.legacy_paint_size);
     CHECK(results.layer_create);

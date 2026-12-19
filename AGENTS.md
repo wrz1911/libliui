@@ -885,7 +885,7 @@
   旧 `struct_size` 保持实线；缓存键包含虚线模式。
 - 多 stop 渐变（B-587）：新增 `libliui_core_gradient` / C++ `Gradient`，
   `Paint` 末尾追加 `gradient_object`，旧两色渐变保持兼容；linear/radial
-  多 stop 已落地，conic 尚未实现。stop 创建时复制并稳定排序，内部
+  多 stop 已落地（conic 由 B-588 补齐）。stop 创建时复制并稳定排序，内部
   2049×2 RGBA16F LUT 同时覆盖工作空间与 sRGB 非工作路径；
   `image_object` 版本检查已改为字段级，避免追加字段误伤旧 Image Paint。
   Gradient 是 Paint 资源，不自动投影到 World；需要 Agent/AT 语义时由应用
@@ -894,3 +894,10 @@
   Paint 一致而按预乘工作空间插值，已记录为后续对齐项，不要宣称浏览器
   完全一致（研究来源：WHATWG Canvas 2D gradient 说明，链接见
   `docs/CANVAS-ROADMAP.md` §5）。
+- Conic 渐变（B-588）：`libliui_core_paint_kind` 追加
+  `LIBLIUI_CORE_PAINT_CONIC_GRADIENT`（C++ `PaintKind::conic_gradient`），
+  `Paint` 末尾追加 `start_angle`（byte 216，结构体 224）；`x0`/`y0` 为中心，`start_angle`
+  是 path-local 中从 +x 顺时针的弧度。shader 用 `atan(y,x)-start_angle`
+  除以 2π 取小数，支持两色与 Gradient 多 stop，复用同一 LUT/path mask/
+  全局 alpha；参考 Chromium `createConicGradient` 与 WebRender conic shader
+  （链接见 `docs/CANVAS-ROADMAP.md` §5）。旧 `struct_size` 不读取新字段。

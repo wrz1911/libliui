@@ -73,14 +73,17 @@ typedef enum libliui_core_paint_kind {
     LIBLIUI_CORE_PAINT_LINEAR_GRADIENT = 2,
     LIBLIUI_CORE_PAINT_RADIAL_GRADIENT = 3,
     LIBLIUI_CORE_PAINT_IMAGE = 4,
-    LIBLIUI_CORE_PAINT_MATERIAL = 5
+    LIBLIUI_CORE_PAINT_MATERIAL = 5,
+    LIBLIUI_CORE_PAINT_CONIC_GRADIENT = 6
 } libliui_core_paint_kind;
 
 /*
- * Paint value shared by Canvas Core fills/strokes. Gradient endpoints and
- * radial centers/radii are in path-local logical coordinates and are
- * transformed with the current Canvas state. `radius` was appended for radial
- * gradients and `image` for image paint; older callers may pass a smaller
+ * Paint value shared by Canvas Core fills/strokes. Gradient endpoints,
+ * radial centers/radii, and conic centers are in path-local logical
+ * coordinates and are transformed with the current Canvas state; conic
+ * `start_angle` is in radians clockwise from +x in that local frame. `radius`
+ * was appended for radial gradients and `image` for image paint; older callers
+ * may pass a smaller
  * struct_size for the features they use. flags low 2 bits select the blend mode
  * (libliui_core_paint_blend); bits 2..4 select the filter mode
  * (libliui_core_paint_filter); higher bits are reserved. filter_radius is the
@@ -113,11 +116,14 @@ typedef struct libliui_core_paint {
     /* Appended: shadow/glow parameters. color alpha scales the effect; blur is
      * logical pixels; offsets are logical pixels (ignored by GLOW). */
     libliui_shadow shadow;
-    /* Appended: optional gradient stop set for LINEAR/RADIAL gradient paints.
-     * When present, gradient stops replace color/color2 and the start/end
-     * fields keep selecting the gradient geometry. The gradient must outlive
-     * every draw call that references it. */
+    /* Appended: optional gradient stop set for LINEAR/RADIAL/CONIC gradient
+     * paints. When present, gradient stops replace color/color2 and the
+     * start/end fields keep selecting the gradient geometry. The gradient must
+     * outlive every draw call that references it. */
     const libliui_core_gradient *gradient_object;
+    /* Appended: start angle in radians for CONIC gradient paints, measured
+     * clockwise from the positive x-axis in the path-local frame. */
+    float start_angle;
 } libliui_core_paint;
 
 /*

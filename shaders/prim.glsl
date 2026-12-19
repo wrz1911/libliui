@@ -15,6 +15,7 @@ const uint KIND_MASK_IMAGE = 9u;
 const uint KIND_MASKED_LAYER = 10u;
 const uint KIND_FILTERED_LAYER = 11u;
 const uint KIND_PRESENT = 12u;
+const uint KIND_MASK_CONIC_GRADIENT = 13u;
 const uint FLAG_GRADIENT = 1u;
 const uint FLAG_CUTOUT = 2u;
 const uint FLAG_HGRADIENT = 4u;

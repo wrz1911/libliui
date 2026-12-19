@@ -117,6 +117,18 @@ namespace libliui::ui {
             Rect r, gfx::TextureId mask, gfx::TextureId gradient, float cx,
             float cy, float radius, float inv_xx, float inv_xy, float inv_yx,
             float inv_yy, std::uint32_t blend_mode = 0);
+        // Mask alpha times a conic gradient. The center is window-space and
+        // start_angle is in path-local radians clockwise from +x.
+        void mask_conic_gradient(Rect r, gfx::TextureId mask, Color start,
+                                 Color end, float cx, float cy,
+                                 float start_angle, float inv_xx,
+                                 float inv_xy, float inv_yx, float inv_yy,
+                                 std::uint32_t blend_mode = 0);
+        // Mask alpha times a multi-stop conic gradient LUT.
+        void mask_conic_gradient_lut(
+            Rect r, gfx::TextureId mask, gfx::TextureId gradient, float cx,
+            float cy, float start_angle, float inv_xx, float inv_xy,
+            float inv_yx, float inv_yy, std::uint32_t blend_mode = 0);
         // Mask alpha times an image placed in path-local space. origin_x/y is
         // the window-space position of path-local (0,0); the inverse map
         // converts buffer deltas to local deltas.

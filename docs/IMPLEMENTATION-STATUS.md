@@ -170,8 +170,9 @@
   Paint v0 支持
   solid、linear-gradient 与
   radial-gradient（Path-local 端点/中心/半径、mask shader 合成、radial 精确
-  逆仿射）、Gradient 多 stop 线性/径向资源（B-587；不可变 LUT、stop 稳定
-  排序、旧两色 Paint 保持兼容）与 image（复用 `libliui_core_texture`，第二
+  逆仿射）、Gradient 多 stop 线性/径向/锥形资源（B-587/B-588；不可变 LUT、
+  stop 稳定排序、conic 复用同一 LUT、旧两色 Paint 保持兼容）与 image
+  （复用 `libliui_core_texture`，第二
   texture slot）；测试
   `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 已支持
   normal/additive/multiply/screen blend 与 Paint blur filter（v0），

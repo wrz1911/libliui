@@ -449,6 +449,61 @@ namespace libliui::ui {
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
     }
 
+    void Painter::mask_conic_gradient(Rect r, gfx::TextureId mask,
+                                      Color start, Color end, float cx,
+                                      float cy, float start_angle,
+                                      float inv_xx, float inv_xy, float inv_yx,
+                                      float inv_yy,
+                                      std::uint32_t blend_mode) {
+        if (r.w <= 0 || r.h <= 0 ||
+            std::max(start.a, end.a) * alpha_ <= 1.f / 512.f) {
+            return;
+        }
+        const float rx0 = (r.x + ox_) * scale_;
+        const float ry0 = (r.y + oy_) * scale_;
+        const float rx1 = (r.right() + ox_) * scale_;
+        const float ry1 = (r.bottom() + oy_) * scale_;
+        if (clipped_out(rx0, ry0, rx1, ry1)) {
+            return;
+        }
+        auto &p = emit(gfx::Kind::mask_conic_gradient, rx0, ry0, rx1, ry1);
+        premul(p.color, start);
+        premul(p.color2, end);
+        p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
+        p.info[1] = mask;
+        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        p.radii = {(cx + ox_) * scale_, (cy + oy_) * scale_, start_angle,
+                   0.0f};
+        p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
+    }
+
+    void Painter::mask_conic_gradient_lut(
+        Rect r, gfx::TextureId mask, gfx::TextureId gradient, float cx,
+        float cy, float start_angle, float inv_xx, float inv_xy, float inv_yx,
+        float inv_yy, std::uint32_t blend_mode) {
+        if (r.w <= 0 || r.h <= 0 || alpha_ <= 1.f / 512.f) {
+            return;
+        }
+        const float rx0 = (r.x + ox_) * scale_;
+        const float ry0 = (r.y + oy_) * scale_;
+        const float rx1 = (r.right() + ox_) * scale_;
+        const float ry1 = (r.bottom() + oy_) * scale_;
+        if (clipped_out(rx0, ry0, rx1, ry1)) {
+            return;
+        }
+        auto &p = emit(gfx::Kind::mask_conic_gradient, rx0, ry0, rx1, ry1);
+        // LUT already carries stop alpha; p.color.a supplies Canvas alpha.
+        p.color = {0.0f, 0.0f, 0.0f, alpha_};
+        p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
+        p.info[1] = mask;
+        p.info[3] = gradient;
+        p.info[2] |= gfx::flag_gradient_lut;
+        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        p.radii = {(cx + ox_) * scale_, (cy + oy_) * scale_, start_angle,
+                   0.0f};
+        p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
+    }
+
     void Painter::mask_image(Rect r, gfx::TextureId mask, gfx::TextureId image,
                              Color tint, float image_x0, float image_y0,
                              float image_x1, float image_y1, float origin_x,

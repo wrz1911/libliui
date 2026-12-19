@@ -205,6 +205,26 @@ namespace {
         }
         return gradient;
     }
+
+    libliui_core_gradient *make_conic_gradient(libliui_core_canvas *canvas) {
+        const libliui_core_gradient_stop stops[] = {
+            {0.0f, libliui_color{1.0f, 0.0f, 0.0f, 1.0f}},
+            {0.25f, libliui_color{0.0f, 1.0f, 0.0f, 1.0f}},
+            {0.5f, libliui_color{0.0f, 0.0f, 1.0f, 1.0f}},
+            {0.75f, libliui_color{1.0f, 1.0f, 0.0f, 1.0f}},
+            {1.0f, libliui_color{1.0f, 0.0f, 0.0f, 1.0f}}};
+        libliui_core_gradient_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.stops = stops;
+        desc.stop_count = 5;
+        libliui_core_gradient *gradient = nullptr;
+        if (libliui_core_gradient_create(canvas, &desc, &gradient) !=
+                LIBLIUI_RESULT_OK ||
+            gradient == nullptr) {
+            return nullptr;
+        }
+        return gradient;
+    }
 } // namespace
 
 int main() {
@@ -1249,6 +1269,70 @@ int main() {
                       gradient_outer.r < 20,
                   "multi-stop radial gradient follows its stop offsets");
             libliui_core_gradient_destroy(radial_stops);
+        }
+
+        libliui_core_gradient *conic_stops = nullptr;
+        const auto conic_image = render([&](libliui_core_canvas &canvas) {
+            conic_stops = make_conic_gradient(&canvas);
+            check(conic_stops != nullptr,
+                  "multi-stop conic gradient can be created");
+            if (conic_stops == nullptr) {
+                return;
+            }
+            libliui_core_paint paint{};
+            paint.struct_size = sizeof(paint);
+            paint.kind = LIBLIUI_CORE_PAINT_CONIC_GRADIENT;
+            paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            paint.color2 = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            paint.x0 = 64.0f;
+            paint.y0 = 64.0f;
+            paint.start_angle = 0.0f;
+            paint.gradient_object = conic_stops;
+            check(libliui_core_canvas_fill_path_paint(
+                      &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                  "multi-stop conic gradient fill succeeds");
+        });
+        if (conic_stops != nullptr) {
+            const auto conic_right = pixel_at(conic_image, 88, 64);
+            const auto conic_bottom = pixel_at(conic_image, 64, 88);
+            const auto conic_left = pixel_at(conic_image, 40, 64);
+            const auto conic_top = pixel_at(conic_image, 64, 40);
+            check(conic_right.r > 220 && conic_right.g < 80 &&
+                      conic_right.b < 80,
+                  "conic 0 radians points to +x");
+            check(conic_bottom.g > 200 && conic_bottom.r < 100 &&
+                      conic_bottom.b < 100,
+                  "conic pi/2 points to +y");
+            check(conic_left.b > 200 && conic_left.r < 80 &&
+                      conic_left.g < 120,
+                  "conic pi points to -x");
+            check(conic_top.r > 200 && conic_top.g > 200 &&
+                      conic_top.b < 80,
+                  "conic 3pi/2 points to -y");
+            libliui_core_gradient_destroy(conic_stops);
+        }
+
+        {
+            const auto two_color_conic = render(
+                [&](libliui_core_canvas &canvas) {
+                    libliui_core_paint paint{};
+                    paint.struct_size = sizeof(paint);
+                    paint.kind = LIBLIUI_CORE_PAINT_CONIC_GRADIENT;
+                    paint.color = libliui_color{1.0f, 0.0f, 0.0f, 1.0f};
+                    paint.color2 = libliui_color{0.0f, 0.0f, 1.0f, 1.0f};
+                    paint.x0 = 64.0f;
+                    paint.y0 = 64.0f;
+                    paint.start_angle = 1.57079632679f;
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                          "two-color conic gradient fill succeeds");
+                });
+            const auto conic_down = pixel_at(two_color_conic, 60, 88);
+            const auto conic_right = pixel_at(two_color_conic, 88, 64);
+            check(conic_down.r > 200 && conic_down.b < 80,
+                  "conic start_angle rotates the gradient");
+            check(conic_right.b > 200 && conic_right.r < 160,
+                  "two-color conic gradient interpolates between colors");
         }
 
         {

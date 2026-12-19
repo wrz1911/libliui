@@ -29,7 +29,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
 | Path | 直线/二次/三次 Bézier/arcTo、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边已补；布尔运算、路径变形、便捷圆/椭圆/圆角矩形构造仍未提供 |
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
-| Paint | solid、两色 linear/radial、Gradient 多 stop linear/radial、image、Material；blur、color-matrix、shadow/glow | conic 渐变、重复 pattern、更多混合模式；stop 插值仍按引擎预乘工作空间语义 |
+| Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow | 重复 pattern、更多混合模式；stop 插值仍按引擎预乘工作空间语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样 | 图像源裁剪/重复图案仍主要由 Paint 矩形语义表达 |
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret | BuiltLayout 缓存、文本轮廓 Path、更多装饰/遮罩的复用 |
@@ -72,18 +72,21 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 复用现有 caps/joins、CPU 掩码回退和路径缓存键；
 - 旧 `struct_size` 保持实线行为。
 
-### P1：渐变完备（linear/radial 多 stop 已完成，B-587；conic 待做）
+### P1：渐变完备（linear/radial/conic 多 stop 已完成，B-587/B-588）
 
-- 已落地的 linear/radial 多 stop：新增不可变 `libliui_core_gradient` /
-  C++ `Gradient` 资源，stop 在创建时复制并稳定排序，首个/末个 stop 之外保持
-  端点颜色；`Paint` 末尾追加 `gradient_object`，旧 struct_size 继续走两色
-  渐变；内部 2049×2 RGBA16F LUT 分别覆盖工作空间和 sRGB 非工作路径；
+- 已落地的 linear/radial/conic 多 stop：新增不可变
+  `libliui_core_gradient` / C++ `Gradient` 资源，stop 在创建时复制并稳定
+  排序，首个/末个 stop 之外保持端点颜色；`Paint` 末尾追加
+  `gradient_object`，旧 struct_size 继续走两色渐变；内部 2049×2 RGBA16F
+  LUT 分别覆盖工作空间和 sRGB 非工作路径；
+- conic 使用 `x0`/`y0` 作为 path-local 中心、`start_angle`（追加到 Paint
+  末尾）作为从 +x 顺时针的弧度；两色 conic 与 Gradient 多 stop conic 都支持；
 - 选择资源对象而不是内联借用数组，是为了让 GPU 纹理生命周期、引用关系和
   ABI 与 Image/Material 一致；Gradient 不自动投影到 World，应用需要时在
   语义对象上显式绑定；
 - 渐变仍使用 path-local 几何，不变成另一套坐标系；
-- 尚未完成：conic 渐变；与 Canvas 2D “不预乘 alpha 插值”规范的逐项对齐
-  （当前延续引擎既有预乘插值语义）；真实帧上的 LUT 采样成本验证。
+- 尚未完成：与 Canvas 2D “不预乘 alpha 插值”规范的逐项对齐（当前延续引擎
+  既有预乘插值语义）；真实帧上的 LUT 采样成本验证。
 
 ### P2：即时绘制便利性
 
@@ -120,5 +123,9 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - [WHATWG Canvas 2D gradient 插值说明](https://html.spec.whatwg.org/multipage/canvas.html#8)
   （stop 之间在 context 颜色空间内插值；规范要求不预乘 alpha；确认 B-587 的
   预乘插值不是完整浏览器对齐，已列为后续事项）；
+- [Chromium `createConicGradient`](https://chromium.googlesource.com/chromium/src/+/f1dfcc81678e50c8cb80df91e08fc20a7ac9ab70/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc#5)
+  与 [WebRender conic gradient shader](https://searchfox.org/firefox-main/rev/dfb3c31222bd60c925efb62a6f568e2d9f9112b2/gfx/wr/webrender/res/brush_conic_gradient.glsl#1)
+  （startAngle 0 从 +x 轴起；shader 用 atan(y,x) 求角并转为 [0,1) 参数；
+  对应 B-588 的 path-local atan 方案与方向测试）；
 - [HTML Canvas 2D `setLineDash` 与 line dash offset](https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-setlinedash)
   （奇数 dash 列表规范化、subpath 级 dashing 语义）。

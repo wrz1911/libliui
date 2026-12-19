@@ -492,6 +492,38 @@ void main() {
                 o = dither(o, alpha);
             }
         }
+    } else if (kind == KIND_MASK_CONIC_GRADIENT) {
+        // A tinted path mask plus a conic gradient in path-local space.
+        // radii.xy is the buffer-space center, radii.z the start angle in
+        // radians (clockwise from +x), params.xy/zw the inverse linear map.
+        vec2 sz = max(p.rect.zw, vec2(1.0));
+        vec2 uv = mix(p.uv.xy, p.uv.zw,
+                      clamp((local + half_size) / sz, vec2(0.0), vec2(1.0)));
+        float alpha = texture(textures[nonuniformEXT(p.info.y)], uv).a;
+        vec2 delta = v_pos - p.radii.xy;
+        vec2 local_pos = vec2(p.params.x * delta.x + p.params.y * delta.y,
+                              p.params.z * delta.x + p.params.w * delta.y);
+        float angle = length(local_pos) > 1e-6
+                          ? atan(local_pos.y, local_pos.x)
+                          : p.radii.z;
+        float t = fract((angle - p.radii.z) / 6.28318530718);
+        // LUT is 2049x2 RGBA16F: row 0 working, row 1 sRGB; p.color.a is
+        // Canvas global alpha. Stops are already premultiplied in the LUT.
+        if ((p.info.z & FLAG_GRADIENT_LUT) != 0u) {
+            vec4 c = texture(textures[nonuniformEXT(p.info.w)],
+                             vec2(t, k_working_linear ? 0.25 : 0.75));
+            c *= p.color.a;
+            o = c * alpha;
+            if (c.a < 0.95) {
+                o = dither(o, alpha);
+            }
+        } else {
+            vec4 c = mix(p.color, p.color2, t);
+            o = c * alpha;
+            if (p.color.a < 0.95 || p.color2.a < 0.95) {
+                o = dither(o, alpha);
+            }
+        }
     } else if (kind == KIND_MASK_IMAGE) {
         // A tinted path mask plus a user-space image. uv.xy is the buffer
         // origin of path-local (0,0); radii.xy/zw are the local image rect;

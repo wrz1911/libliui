@@ -180,7 +180,8 @@ enum class PaintKind : std::uint32_t {
     linear_gradient = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT,
     radial_gradient = LIBLIUI_CORE_PAINT_RADIAL_GRADIENT,
     image = LIBLIUI_CORE_PAINT_IMAGE,
-    material = LIBLIUI_CORE_PAINT_MATERIAL
+    material = LIBLIUI_CORE_PAINT_MATERIAL,
+    conic_gradient = LIBLIUI_CORE_PAINT_CONIC_GRADIENT
 };
 
 enum class PaintBlend : std::uint32_t {
@@ -210,9 +211,11 @@ struct Paint {
     const libliui_core_texture *image = nullptr;
     const libliui_core_image *image_object = nullptr;
     const libliui_core_material *material_object = nullptr;
-    // Optional multi-stop gradient resource for linear/radial Paint values.
+    // Optional multi-stop gradient resource for linear/radial/conic Paint values.
     // The Gradient must outlive every draw that uses this Paint.
     const Gradient *gradient_object = nullptr;
+    // Conic start angle in radians, clockwise from +x in path-local space.
+    float start_angle = 0.0f;
     PaintBlend blend = PaintBlend::normal;
     PaintFilter filter = PaintFilter::none;
     float filter_radius = 0.0f;
@@ -313,6 +316,29 @@ struct Paint {
         return paint;
     }
 
+    static Paint conic_gradient(Color start, Color end, float cx, float cy,
+                                float start_angle) {
+        Paint paint;
+        paint.kind = PaintKind::conic_gradient;
+        paint.color = start;
+        paint.color2 = end;
+        paint.x0 = cx;
+        paint.y0 = cy;
+        paint.start_angle = start_angle;
+        return paint;
+    }
+
+    static Paint conic_gradient(const Gradient &gradient, float cx, float cy,
+                                float start_angle) {
+        Paint paint;
+        paint.kind = PaintKind::conic_gradient;
+        paint.gradient_object = &gradient;
+        paint.x0 = cx;
+        paint.y0 = cy;
+        paint.start_angle = start_angle;
+        return paint;
+    }
+
     // The texture must outlive every draw that uses this Paint. The image is
     // placed in path-local coordinates and clipped to rect; outside rect is
     // transparent.
@@ -365,6 +391,7 @@ inline libliui_core_paint to_public_paint(const Paint &paint) {
     out.gradient_object = paint.gradient_object != nullptr
                               ? paint.gradient_object->native_handle()
                               : nullptr;
+    out.start_angle = paint.start_angle;
     out.filter_radius = paint.filter_radius;
     for (std::size_t i = 0; i < paint.color_matrix.size(); ++i) {
         out.color_matrix[i] = paint.color_matrix[i];

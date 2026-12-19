@@ -19,7 +19,7 @@
   缓存式 CPU 覆盖率掩码（4x 垂直超采样 + 水平解析覆盖）；按几何内容/
   fill-rule/scale/变换缓存，不同 Path 对象的相同 authored 几何共享掩码；
 - Paint v0：`libliui_core_paint` / C++26 `Paint`，支持 solid、linear-gradient、
-  radial-gradient 与 image；渐变端点/中心/半径与 image 矩形在 path-local 坐标，
+  radial-gradient、conic-gradient 与 image；渐变端点/中心/半径与 image 矩形在 path-local 坐标，
   随 Canvas 变换；mask texture 提供覆盖率，shader 在同一 pass 中组合颜色与 mask
   alpha；radial 用逆线性矩阵在 path-local 空间求半径；image 使用第二个
   texture slot（`info.w`）与逆仿射 UV，矩形外透明；新 Image 对象与旧
@@ -28,10 +28,11 @@
   线性/径向渐变；未包含该字段的旧 `struct_size` 继续按 `color`/`color2` 两色
   渐变工作；
 - Gradient v0：公开 `libliui_core_gradient` / C++ `Gradient`，由活动 Canvas
-  创建不可变资源，复制并稳定排序 stop，支持 linear/radial Paint 的多 stop
-  渐变；stop offset 限制在 [0, 1]，首 stop 之前和末 stop 之后保持端点颜色；
-  锥形渐变尚未实现。多 stop 由内部 RGBA16F LUT 采样，仍使用 path-local 几何，
-  不建立第二套坐标系；
+  创建不可变资源，复制并稳定排序 stop，支持 linear/radial/conic Paint 的多
+  stop 渐变；stop offset 限制在 [0, 1]，首 stop 之前和末 stop 之后保持端点
+  颜色。conic 使用 `x0`/`y0` 为中心、`start_angle` 为 path-local 中从 +x
+  顺时针的弧度；两色 conic 也受支持。多 stop 由内部 RGBA16F LUT 采样，仍使用
+  path-local 几何，不建立第二套坐标系；
 - Image v0：公开 `libliui_core_image` / C++ `Image`，由活动 Canvas 创建不可变
   预乘 RGBA8/RGBA16F 图像，支持 nearest/linear、clamp/repeat/mirror 与可选
   mipmap 链；`Paint` 末尾追加 `image_object` 字段并保留旧 `image` texture 字段；
@@ -280,7 +281,7 @@ Path 构成，不应变成互相独立的底层类别。
 Paint 是可复用、可组合的绘制属性：
 
 - 纯色；
-- 线性、径向渐变（通过 Gradient 资源支持任意数量 stop；锥形渐变仍待实现）；
+- 线性、径向、锥形渐变（通过 Gradient 资源支持任意数量 stop）；
 - 图片/纹理图案；
 - 混合模式；
 - 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur、color-matrix、

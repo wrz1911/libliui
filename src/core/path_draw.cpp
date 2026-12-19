@@ -22,6 +22,7 @@ namespace {
     struct PaintData {
         bool gradient = false;
         bool radial = false;
+        bool conic = false;
         libliui_color color{};
         libliui_color color2{};
         float x0 = 0.0f;
@@ -29,6 +30,7 @@ namespace {
         float x1 = 0.0f;
         float y1 = 0.0f;
         float radius = 0.0f;
+        float start_angle = 0.0f;
         const libliui_core_texture *image = nullptr;
         const libliui_core_image *image_object = nullptr;
         const libliui_core_material *material = nullptr;
@@ -56,6 +58,7 @@ namespace {
         }
         out.blend = paint->flags & 3u;
         out.filter = (paint->flags >> 2) & 7u;
+        out.conic = false;
         if (out.filter > LIBLIUI_CORE_PAINT_FILTER_GLOW) {
             return false;
         }
@@ -112,7 +115,8 @@ namespace {
         }
         if (out.gradient_object != nullptr &&
             paint->kind != LIBLIUI_CORE_PAINT_LINEAR_GRADIENT &&
-            paint->kind != LIBLIUI_CORE_PAINT_RADIAL_GRADIENT) {
+            paint->kind != LIBLIUI_CORE_PAINT_RADIAL_GRADIENT &&
+            paint->kind != LIBLIUI_CORE_PAINT_CONIC_GRADIENT) {
             return false;
         }
         switch (paint->kind) {
@@ -162,10 +166,36 @@ namespace {
                 out.radius = paint->radius;
                 out.gradient = true;
                 out.radial = true;
+                out.conic = false;
                 out.image = nullptr;
                 out.image_object = nullptr;
                 out.material = nullptr;
                 return true;
+            case LIBLIUI_CORE_PAINT_CONIC_GRADIENT: {
+                constexpr std::size_t kPaintConicSize =
+                    offsetof(libliui_core_paint, start_angle) +
+                    sizeof(paint->start_angle);
+                if (paint->struct_size < kPaintConicSize ||
+                    !valid_color(paint->color) ||
+                    !valid_color(paint->color2) ||
+                    !std::isfinite(paint->x0) ||
+                    !std::isfinite(paint->y0) ||
+                    !std::isfinite(paint->start_angle)) {
+                    return false;
+                }
+                out.color = paint->color;
+                out.color2 = paint->color2;
+                out.x0 = paint->x0;
+                out.y0 = paint->y0;
+                out.start_angle = paint->start_angle;
+                out.gradient = true;
+                out.radial = false;
+                out.conic = true;
+                out.image = nullptr;
+                out.image_object = nullptr;
+                out.material = nullptr;
+                return true;
+            }
             case LIBLIUI_CORE_PAINT_MATERIAL: {
                 constexpr std::size_t kPaintMaterialSize =
                     offsetof(libliui_core_paint, material_object) +
@@ -327,7 +357,7 @@ namespace {
             }
             use_gradient_lut = true;
         }
-        if (paint.gradient && paint.radial) {
+        if (paint.gradient && (paint.radial || paint.conic)) {
             const libliui::geom::Affine &transform = canvas->transform;
             const double det = transform.xx * transform.yy -
                                transform.xy * transform.yx;
@@ -342,7 +372,27 @@ namespace {
             const double inv_yy = transform.xx / det * inv_scale;
             const libliui::geom::Point center = transform.apply(
                 libliui::geom::Point{paint.x0, paint.y0});
-            if (use_gradient_lut) {
+            if (paint.conic) {
+                if (use_gradient_lut) {
+                    canvas->painter->mask_conic_gradient_lut(
+                        rect, mask.texture, gradient_lut,
+                        static_cast<float>(center.x),
+                        static_cast<float>(center.y), paint.start_angle,
+                        static_cast<float>(inv_xx),
+                        static_cast<float>(inv_xy),
+                        static_cast<float>(inv_yx),
+                        static_cast<float>(inv_yy), paint.blend);
+                } else {
+                    canvas->painter->mask_conic_gradient(
+                        rect, mask.texture, start, end,
+                        static_cast<float>(center.x),
+                        static_cast<float>(center.y), paint.start_angle,
+                        static_cast<float>(inv_xx),
+                        static_cast<float>(inv_xy),
+                        static_cast<float>(inv_yx),
+                        static_cast<float>(inv_yy), paint.blend);
+                }
+            } else if (use_gradient_lut) {
                 canvas->painter->mask_radial_gradient_lut(
                     rect, mask.texture, gradient_lut,
                     static_cast<float>(center.x),
