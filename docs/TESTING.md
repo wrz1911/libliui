@@ -3814,3 +3814,18 @@ taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_observe_bench 1024
 - 本轮同时把 `World::snapshot` 的 children 构造改为一次线性映射；输出字段与
   顺序由 `core.agency_world` 回归覆盖；
 - 数值受机器和分配器影响，不是 CI 阈值。
+
+
+## 176. LAP replay 重建基准（B-609，2026-12-20）
+
+```sh
+cmake --preset bench-local
+cmake --build --preset bench-local --target libliui_agency_replay_bench
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_replay_bench 1024 2000 10
+```
+
+- `libliui_agency_replay_bench` 通过公开 Session 的 `handle_json` 调用
+  `time.control replay`，只返回最后一个事件但强制 `snapshot_at` 重建全部日志；
+- 输出节点数、更新次数、事件数、中位数/p95 与响应字节数；
+- `core.agency_world` 增加历史删除后 replay 的移位节点查询测试；
+- 数值受机器和分配器影响，不是 CI 阈值。

@@ -681,6 +681,8 @@ namespace {
     Json World::snapshot_at(std::uint64_t target_seq) const {
         std::vector<Node> nodes;
         std::vector<Command> commands;
+        std::unordered_map<std::string, std::size_t> node_index;
+        std::unordered_map<std::string, std::size_t> command_index;
         double replay_time = 0.0;
         for (const Event &event : events_) {
             if (event.seq > target_seq) {
@@ -697,22 +699,24 @@ namespace {
                 if (node.id.empty()) {
                     continue;
                 }
-                auto found = std::ranges::find_if(
-                    nodes, [&](const Node &candidate) {
-                        return candidate.id == node.id;
-                    });
-                if (found == nodes.end()) {
+                const auto found = node_index.find(node.id);
+                if (found == node_index.end()) {
                     nodes.push_back(std::move(node));
+                    node_index.emplace(nodes.back().id, nodes.size() - 1);
                 } else {
-                    *found = std::move(node);
+                    nodes[found->second] = std::move(node);
                 }
             } else if (event.type == "node.removed") {
-                const auto found = std::ranges::find_if(
-                    nodes, [&](const Node &candidate) {
-                        return candidate.id == event.target;
-                    });
-                if (found != nodes.end()) {
-                    nodes.erase(found);
+                const auto found = node_index.find(event.target);
+                if (found != node_index.end()) {
+                    const std::size_t index = found->second;
+                    nodes.erase(nodes.begin() +
+                                static_cast<std::ptrdiff_t>(index));
+                    node_index.erase(found);
+                    for (std::size_t shifted = index;
+                         shifted < nodes.size(); ++shifted) {
+                        node_index[nodes[shifted].id] = shifted;
+                    }
                 }
             } else if (event.type == "command.added" ||
                        event.type == "command.changed") {
@@ -725,14 +729,13 @@ namespace {
                 if (command.name.empty()) {
                     continue;
                 }
-                auto found = std::ranges::find_if(
-                    commands, [&](const Command &candidate) {
-                        return candidate.name == command.name;
-                    });
-                if (found == commands.end()) {
+                const auto found = command_index.find(command.name);
+                if (found == command_index.end()) {
                     commands.push_back(std::move(command));
+                    command_index.emplace(commands.back().name,
+                                          commands.size() - 1);
                 } else {
-                    *found = std::move(command);
+                    commands[found->second] = std::move(command);
                 }
             }
         }

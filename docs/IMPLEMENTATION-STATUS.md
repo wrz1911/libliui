@@ -34,6 +34,10 @@
 - observe 快照基准（B-608）：新增 `libliui_agency_observe_bench`；`World::snapshot`
   的 children 构造从逐节点全表扫描改为每次线性映射，1025/2049 节点从约
   4.77/10.71 ms 降到 4.26/8.45 ms；剩余成本主要在 JSON 构建。
+- replay 重建基准（B-609）：新增 `libliui_agency_replay_bench`；`snapshot_at`
+  的事件回放改为节点/命令局部索引，删除后维护移位索引。1025 节点、
+  2000/8000 次更新的 replay 约从 7.19/10.82 ms 降到 6.08/9.93 ms；
+  剩余成本主要是事件 payload 解析和 JSON 构建。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
   位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
   可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。

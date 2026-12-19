@@ -675,6 +675,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-606 | 地基审计与健壮性：`lap` 只重试明确 `not ready` 的 `-32000`；`lap run` 清理 stale socket；`lap stop` 校验 `--agency`；不透明 1440x900 BGRA→PNG 从约 0.65s 降到约 0.05s；`core.lap_robustness`；公开 Gradient/Image 生命周期示例改为帧外持有/帧作用域资源，资源必须活到 renderer 提交 | 用户要求找性能/源语缺口、健壮性优先且不增加功能；修复可复现的无效重试、重复手动 rm、stale PID、PNG 转换成本和误教立即销毁 Gradient 的文档；未决项见 LLM-NATIVE §8 |
 | B-607 | 真实窗口 CanvasAgency 同步基准与 World 节点索引：新增 `tests/benchmark/canvas_agency_bench.cpp` 与 `scripts/bench-canvas-agency.sh`；World 内部节点索引使 set_node/node 不再全表扫描，删除维护移位索引；45 帧 1024/2048 对象 sync 从 1.921/4.794ms 降到 0.666/1.424ms，90 帧 `world_seq_delta=0`；按 frame pacing 限制记录测量口径 | 用户确认先做真实窗口帧基准与 CanvasAgency 每帧同步成本；同步调用曾随节点数近似平方增长且每帧无 World 变更时也做全量比较；内部索引不改变公开 ABI/World 语义；frame callback 不是 GPU 耗时，故不把 interval 当路径渲染成本 |
 | B-608 | LAP observe 快照基准与 children 构造优化：新增 `libliui_agency_observe_bench`；`World::snapshot` 先线性构建 parent→children 映射，删除逐节点全表扫描的 `children_json`。绑定 CPU 2、50 次迭代：1025 节点 4.769→4.258ms，2049 节点 10.712→8.451ms；65/257 节点基本不变。剩余成本主要是 JSON 构建/序列化；`snapshot_at` replay 仍逐事件线性查找，待测 | 用户目标包含 LAP 观察与小大节点的实际落地成本；快照每次 observe 都可能是 Agent 的高频路径；children 扫描是明确的平方复杂度，内部改动不改变字段/顺序/ABI；不以新功能替代成本修复 |
+| B-609 | LAP replay 重建基准与快照回放索引：新增 `libliui_agency_replay_bench`；`snapshot_at` 为历史节点/命令建立局部索引，删除维护移位索引。绑定 CPU 2、10 次迭代：1025 节点 + 2000/8000 次更新 replay 从 7.185/10.821ms 降到 6.082/9.926ms；65/257 节点基本不变；新增历史删除后 replay 测试 | 用户目标要求 LAP 透明性和成本；time.control replay 每次重建日志时逐事件线性查找节点，重日志下成本不可忽略；内部索引不改变公开 ABI/回放语义；剩余成本在事件 payload 解析与 JSON，不把索引缺失误判为唯一问题 |
 
 ## 3. 继承自 Lyren
 

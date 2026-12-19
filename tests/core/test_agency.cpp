@@ -842,6 +842,56 @@ int main() {
     }
 
     {
+        World removal_world(WorldDesc{.app_name = "replay-removal",
+                                      .app_version = "0.1",
+                                      .headless = true});
+        Node root;
+        root.id = "root";
+        root.role = "window";
+        Node a;
+        a.id = "a";
+        a.parent = "root";
+        Node b;
+        b.id = "b";
+        b.parent = "root";
+        b.value = "before";
+        Node c;
+        c.id = "c";
+        c.parent = "root";
+        removal_world.set_node(root);
+        removal_world.set_node(a);
+        removal_world.set_node(b);
+        removal_world.set_node(c);
+        removal_world.remove_node("a");
+        b.value = "after";
+        removal_world.set_node(b);
+
+        Protocol removal_protocol(removal_world);
+        removal_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 1},
+                 {"method", "session.hello"},
+                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                                  {"profile", "agent"}}}});
+        const std::uint64_t last_seq = removal_world.seq();
+        const Json replay = removal_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 2},
+                 {"method", "time.control"},
+                 {"params", Json{{"action", "replay"},
+                                  {"from_seq", last_seq},
+                                  {"limit", 1}}}});
+        const Json &snapshot = replay["result"]["replay"]["snapshot"];
+        const Json *replayed_b = find_node(snapshot, "b");
+        check(find_node(snapshot, "a") == nullptr,
+              "replay omits a node removed before the target sequence");
+        check(replayed_b != nullptr &&
+                  replayed_b->value("value", std::string()) == "after" &&
+                  find_node(snapshot, "c") != nullptr,
+              "replay keeps shifted nodes after a historical removal");
+    }
+
+    {
         World indexed(WorldDesc{.app_name = "agency-index",
                                 .app_version = "0.1",
                                 .headless = true});

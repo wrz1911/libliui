@@ -107,8 +107,14 @@
   扫描 children 改为每次一次 parent 映射。绑定 CPU 2、50 次迭代的中位数：
   1025 节点 4.77→4.26 ms，2049 节点 10.71→8.45 ms；65/257 节点基本不变。
   主要剩余成本是 JSON 构建/序列化（2049 节点约 646KB），不是 children
-  查找。下一步应测 `node_json`/缓存与 `snapshot_at` replay 的线性查找，
-  不要继续在同一条已线性化的路径上做微优化。
+  查找。下一步应测 `node_json`/缓存，不要继续在同一条已线性化的路径上做
+  微优化；`snapshot_at` replay 的线性查找由 B-609 接续处理。
+- LAP replay 重建基准（B-609）：新增公开 Session 的
+  `libliui_agency_replay_bench`；`snapshot_at` 的事件回放为 node/command
+  建局部索引，删除维护移位索引。绑定 CPU 2、10 次迭代：1025 节点 +
+  2000/8000 次更新，replay 约 7.19/10.82ms→6.08/9.93ms；剩余成本是
+  `node_from_json` 与快照 JSON，不再把线性查找当主因。未决项：路径/GPU
+  真实窗口基准、`node_json` 缓存/复用、UNIX 模块可靠性审计。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

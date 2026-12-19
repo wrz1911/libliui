@@ -259,3 +259,35 @@ nodes  before_ms  after_ms  JSON bytes
 大节点的剩余时间主要是 `node_json` 与 JSON 序列化（1025 节点约 321KB），
 不是扫描 children；因此下一步若继续优化，应该测 `node_json`/序列化缓存与
 `time.control replay` 的重建路径，而不是继续改 children 查找。
+
+## LAP time.control replay（B-609）
+
+`tests/benchmark/agency_replay_bench.cpp` 通过公开 Session 的
+`handle_json` 调用 `time.control replay`。它从 `from_seq = world.seq()`、
+`limit = 1` 开始，只返回最后一个事件，但 `snapshot_at(last_seq)` 仍会重放
+整个事件日志；这样测得的是历史重建 + 快照 JSON，而不是事件列表本身。
+
+运行：
+
+```sh
+cmake --preset bench-local
+cmake --build --preset bench-local --target libliui_agency_replay_bench
+taskset -c 2 build-bench-local/tests/benchmark/libliui_agency_replay_bench 1024 2000 10
+```
+
+2026-12-20，Release `bench-local`、绑定 CPU 2、预热 3 次、测量 10 次，
+公开 `session.handle_json` 路径（含响应字符串复制，不含 socket 传输）：
+
+```text
+nodes  updates  events   before_ms  after_ms
+65     2000     2065      1.534      1.561
+257    2000     2257      2.515      2.450
+1025   2000     3025      7.185      6.082
+1025   8000     9025     10.821      9.926
+```
+
+`snapshot_at` 的事件回放原先对每个 node/command 事件线性查找目标，现改为
+局部节点/命令索引；删除后维护移位索引。1025 节点的纯 observe 快照约
+4.26ms，所以回放还剩约 1.8–5.7ms 的 node_from_json/重建成本；8000 次更新
+时这一成本仍会增长。下一步若要继续，应测事件 payload 解析和快照 JSON 缓存，
+而不是重复优化已经索引化的查找。
