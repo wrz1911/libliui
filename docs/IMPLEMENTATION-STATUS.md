@@ -301,8 +301,9 @@
   暴露 `session_open/close/get_state/granted_capabilities/error`；景底部
   “屏幕和键鼠控制”默认关闭，点击后等待 portal 授权，状态写入 World
   `jing.desktop_control`，内部 Agent 可用 `desktop_control_status` 读取
-  （B-487）；开关位于工具行最左，默认纯文字，授权成功后右端显示绿色状态
-  点。当前不消费 PipeWire 帧、不发送 EIS 输入；测试为 mock portal
+  （B-487）；开关位于工具行最左，使用与相邻控件相同的普通按钮样式，
+  默认只显示标签文字，授权成功后按钮内部右端显示绿色状态点。当前不消费
+  PipeWire 帧、不发送 EIS 输入；测试为 mock portal
   的成功/取消/部分授权/主动关闭与景入口集成；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
