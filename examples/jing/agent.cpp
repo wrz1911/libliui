@@ -818,9 +818,9 @@ nlohmann::json tools_description() {
         "available/implemented/reason and cache hit/age/ttl. Choose an "
         "available and implemented mechanism from the report; do not assume "
         "an unimplemented or unauthorized path. enabled/authorization=granted "
-        "is only the portal permission; data_plane=unavailable and "
-        "ready=false mean the capture/input data path is not connected yet, "
-        "so do not claim that you can see or control the desktop.",
+        "is only the portal permission; data_plane/capture_ready/input_ready "
+        "report runtime readiness, so do not claim that you can see or "
+        "control the desktop unless they are ready.",
         nlohmann::json::object(),
         nlohmann::json::array());
     nlohmann::json desktop_hide_window_tool = function_tool(

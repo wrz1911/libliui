@@ -286,15 +286,17 @@ stream，不枚举其他节点。
   `pipewire_remote` 与 `connect_to_eis`；
 - `mechanisms`：`portal_pipewire`、`portal_eis`、`kwin_direct`、`dma_buf`，
   每项带 `available`、`implemented`、`reason`（以及适用的 sources/devices）；
-- `implementation`：当前已实现的 capture/input/DMA；P1/P2 完成前必须
-  如实为 false；
+- `implementation`：当前已实现的 capture/input/DMA；当前
+  capture/input 为已实现、DMA 为 false；运行期是否真的出帧或已有 EIS
+  设备仍由 session 的 data-plane readiness 单独报告；
 - `cache`：`hit`、`age_ms`、`ttl_ms`。
 
 缓存为进程级：成功探测默认 5 分钟，portal 不可用等失败结果 30 秒；
 `LIBLIUI_DESKTOP_PROBE_REFRESH` 可强制刷新。缓存只保存环境/协议能力，
 不保存帧、凭据或授权 token；环境变量变化会使缓存失效。当前
-`portal_pipewire`/`portal_eis` 可以报告协议 available，但 `implemented`
-在 P1/P2 之前为 false，Agent 不能把它们当成可执行的数据面。
+`portal_pipewire`/`portal_eis` 报告协议 available 且当前代码
+implemented；Agent 还必须读取 session 的 `capture_ready`/`input_ready`
+或 data-plane readiness，不能仅凭 implemented 认为当前已有帧或输入。
 
 ## 5. 会话流程
 
@@ -430,7 +432,8 @@ RemoteDesktop.CreateSession
 `libliui_desktop_probe_capabilities_json` / `libliui_desktop_string_free`；
 捕获帧为 `libliui_desktop_session_observe` / `wait_frame` /
 `frame_release` / `frame_get_info` / `frame_pixels`；P2 模块层输入为
-pointer absolute/relative、button、scroll 与 keycode 函数。
+pointer absolute/relative、button、scroll 与 keycode 函数；运行期数据面
+readiness 为 `libliui_desktop_session_data_plane_capabilities`。
 下面仍是后续目标 API 的评审边界：
 
 当前景的 Agent/World 状态会把“portal 授权”和“数据面就绪”分开：
@@ -551,8 +554,9 @@ core 没有 `xdg-foreign` 导出路径，所以 P1 允许空字符串，将来�
 部分授权、portal 主动关闭；不消费 PipeWire 帧/不发送输入。
 
 已落地能力探测层：开关打开时自动探测 KWin/portal/PipeWire/EIS/DMA
-协议可用性并缓存（B-496）；报告明确区分协议 available 与实现
-implemented，当前 P1/P2/DMA 实现仍为 false；Agent 从报告选择机制。
+协议可用性并缓存（B-496）；报告明确区分协议 available、实现
+implemented 与运行期 readiness；当前 capture/input 已实现、DMA 为 false，
+Agent 从报告和 agent status 选择机制。
 
 **P1**：在现有权限会话上接入 PipeWire，交付 ScreenCast 帧观察；经
 Agency `observe` 的桌面来源对齐现有观察语义（`wait_frame` 供宿主/backend

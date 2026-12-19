@@ -382,9 +382,9 @@ def main() -> int:
                     time.monotonic() + 8,
                 )
                 node = desktop_node(nodes)
-                if "尚未接入" not in node.get("description", ""):
+                if "数据面" not in node.get("description", ""):
                     raise RuntimeError(
-                        f"desktop authorization-only description missing: {node}"
+                        f"desktop data-plane description missing: {node}"
                     )
                 capability_nodes = wait_for(
                     agent.snapshot,
@@ -405,6 +405,18 @@ def main() -> int:
                 if (
                     capability_report.get("schema") != 1
                     or not capability_report.get("mechanisms")
+                    or capability_report.get("implementation", {}).get(
+                        "capture"
+                    )
+                    is not True
+                    or capability_report.get("implementation", {}).get(
+                        "input"
+                    )
+                    is not True
+                    or capability_report.get("implementation", {}).get(
+                        "dma_buf"
+                    )
+                    is not False
                     or capability_report.get("cache", {}).get("hit")
                     is not True
                 ):

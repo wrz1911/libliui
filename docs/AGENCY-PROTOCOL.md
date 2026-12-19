@@ -533,8 +533,9 @@ observe 的并行来源，桌面输入是 input 的并行来源，与当前应�
 两道授权门槛必须同时成立：Agency grant 允许 `observe`/`input`，且用户
 通过 portal 显式授予本次桌面 source 的捕获/输入权限。portal 授权只作用于
 本次桌面 source，不自动扩大为 World 权限或持久后台权限。`libliui_desktop`
-是低层实现 backend；Agent 侧的协议入口仍由 Agency 持有。当前数据面尚未
-接入，桌面状态只暴露授权，`data_plane` 仍为 `unavailable`。
+是低层实现 backend；Agent 侧的协议入口仍由 Agency 持有。桌面观察/输入
+已通过 `observe.desktop` / `input.desktop` 暴露；会话运行期是否真有帧或
+已恢复的 EIS 设备由 status 的 `capture_ready` / `input_ready` 报告。
 
 宿主可把桌面后端探测报告作为普通 World 节点（景为
 `jing.desktop.capabilities`）和 Agent 工具状态暴露；它报告机制

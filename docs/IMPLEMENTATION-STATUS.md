@@ -341,14 +341,17 @@
 - 桌面能力探测层（B-496）：打开开关时自动探测当前环境的 KWin/
   portal/PipeWire/EIS/DMA 机制，输出 `available`/`implemented`/`reason`
   与 cache 报告；`desktop_control_status.capabilities_report` 和 World
-  `jing.desktop.capabilities` 已接入；P1/P2 数据面仍为未实现；
+  `jing.desktop.capabilities` 已接入；P1/P2 数据面由 B-497 落地；
 - 桌面数据面模块层（B-497）：`libliui_desktop` 已加入 PipeWire
   捕获最新帧 API 和 libei/EIS 输入 API；Agency observe/input 桌面来源
-  与真实验收尚未完成，报告 implementation 仍为 false；
+  已由 B-498 接入，实现标志由 B-499 翻转；
 - Agency 桌面协议接入（B-498）：新增 `observe.desktop` / `input.desktop`
   与 World desktop provider 回调；景 provider 转发到 `libliui_desktop`
-  帧/EIS；核心协议测试通过，真实 KWin/EIS 验收与 `implementation` 翻转
-  仍待完成；
+  帧/EIS；核心协议测试通过，`implementation` 由 B-499 翻转；真实
+  KWin/EIS 验收仍待完成；
+- 桌面运行期真值（B-499）：数据面 readiness API 与景 status 的
+  `data_plane`/`capture_ready`/`input_ready`/`capabilities` 已实时化；
+  能力报告 capture/input implemented 翻为 true，DMA 保持 false；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

@@ -1702,8 +1702,9 @@ std::string build_system_prompt(const std::string &environment) {
         "implementation 报告 portal、KWin、PipeWire/EIS 与未来 DMA 等"
         "机制的真实可用性和实现状态（含 cache 的 hit/age/ttl）。你应根据"
         "当前报告选择 available 且 implemented 的机制，不要假设未实现或"
-        "未授权的能力；用户不需要选择后端。当前 P1/P2 数据面未接入时，"
-        "data_plane=unavailable、ready=false，不能声称已经能看屏幕或操作"
+        "未授权的能力；用户不需要选择后端。status 的 data_plane、"
+        "capture_ready、input_ready 与 capabilities 表示当前运行期数据面"
+        "是否真的就绪；为 unavailable/false 时不能声称已经能看屏幕或操作"
         "键鼠。enabled/authorization=granted 只表示用户已授予 portal 权限。"
         "只有 enabled 为 true 后才能调用 desktop_hide_window。如果景窗口会"
         "遮挡目标任务，可先隐藏到系统托盘，完成屏幕操作或命令后调用 "
@@ -4194,13 +4195,23 @@ public:
                    LIBLIUI_DESKTOP_SESSION_READY;
     }
 
+    std::uint32_t desktop_data_plane_capabilities() const {
+        std::lock_guard<std::recursive_mutex> lock(
+            desktop_session_mutex_);
+        if (desktop_session_ == nullptr) {
+            return 0u;
+        }
+        return libliui_desktop_session_data_plane_capabilities(
+            desktop_session_);
+    }
+
     std::string desktop_control_description() const {
         const auto state =
             desktop_session_ != nullptr
                 ? libliui_desktop_session_get_state(desktop_session_)
                 : LIBLIUI_DESKTOP_SESSION_CLOSED;
         if (state == LIBLIUI_DESKTOP_SESSION_READY) {
-            return "Wayland 屏幕与键鼠授权已授予；采集/控制通道尚未接入";
+            return "Wayland 屏幕与键鼠授权已授予；数据面见 capabilities/status";
         }
         if (state == LIBLIUI_DESKTOP_SESSION_OPENING) {
             return "等待 Wayland 屏幕与键鼠控制授权";
@@ -4244,8 +4255,7 @@ public:
             status = "等待 Wayland 屏幕与键鼠控制授权…";
             break;
         case LIBLIUI_DESKTOP_SESSION_READY:
-            status =
-                "屏幕和键鼠控制已授权（采集/控制通道尚未接入）";
+            status = "屏幕和键鼠控制已授权（数据面见 status）";
             break;
         case LIBLIUI_DESKTOP_SESSION_CANCELLED:
             status = "屏幕和键鼠控制授权已取消";
@@ -4698,18 +4708,48 @@ public:
                 {"schema", 1},
                 {"error", "desktop capability report is invalid"}};
         }
+        const std::uint32_t data_bits =
+            desktop_data_plane_capabilities();
+        nlohmann::json ready_capabilities =
+            nlohmann::json::array();
+        if ((data_bits & LIBLIUI_DESKTOP_CAPTURE) != 0) {
+            ready_capabilities.push_back("capture");
+        }
+        if ((data_bits & LIBLIUI_DESKTOP_INPUT_POINTER) != 0) {
+            ready_capabilities.push_back("pointer");
+        }
+        if ((data_bits & LIBLIUI_DESKTOP_INPUT_KEYBOARD) != 0) {
+            ready_capabilities.push_back("keyboard");
+        }
+        if ((data_bits & LIBLIUI_DESKTOP_INPUT_TOUCH) != 0) {
+            ready_capabilities.push_back("touch");
+        }
+        const bool input_ready =
+            (data_bits & (LIBLIUI_DESKTOP_INPUT_POINTER |
+                          LIBLIUI_DESKTOP_INPUT_KEYBOARD |
+                          LIBLIUI_DESKTOP_INPUT_TOUCH)) != 0;
+        const bool capture_ready =
+            (data_bits & LIBLIUI_DESKTOP_CAPTURE) != 0;
+        std::string data_plane = "unavailable";
+        if (data_bits != 0) {
+            data_plane =
+                granted != 0 && (data_bits & granted) == granted
+                    ? "ready"
+                    : "partial";
+        }
         return nlohmann::json{{"enabled",
                                state == static_cast<std::uint32_t>(
                                             LIBLIUI_DESKTOP_SESSION_READY)},
                               {"state", label},
                               {"authorization", authorization},
-                              {"data_plane", "unavailable"},
-                              {"ready", false},
-                              {"capabilities", nlohmann::json::array()},
+                              {"data_plane", data_plane},
+                              {"ready", data_bits != 0},
+                              {"capabilities",
+                               std::move(ready_capabilities)},
                               {"authorized_capabilities",
                                std::move(authorized_capabilities)},
-                              {"capture_ready", false},
-                              {"input_ready", false},
+                              {"capture_ready", capture_ready},
+                              {"input_ready", input_ready},
                               {"capabilities_report",
                                std::move(capabilities_report)},
                               {"window", window_minimized_.load() ? "tray"

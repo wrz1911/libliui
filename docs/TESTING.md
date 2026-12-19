@@ -2399,7 +2399,7 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   调用 `cache.hit=true`（TTL 300000ms）；
 - `jing.desktop_control` 在授权 READY 后断言 World
   `jing.desktop.capabilities` 存在且内容是 schema=1、机制列表非空、
-  `implementation.capture/input/dma_buf=false`、缓存命中；
+  `implementation.capture/input=true`、`dma_buf=false`（B-499 后）、缓存命中；
 - `desktop.portal_*` 既有授权/取消/部分/关闭测试、`desktop.abi_*` 与
   `jing.desktop_control` 全部通过；
 - 2026-12-19 实测 7 个 `desktop.*` / `jing.desktop_control` 测试通过；
@@ -2422,4 +2422,23 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - ABI 追加 `libliui_agency_world_set_desktop_observe_handler` /
   `libliui_agency_world_set_desktop_input_handler`，快照通过；
 - 2026-12-19 实测 13 个 agency/jing 相关测试通过；`implementation.capture`
-  与 `implementation.input` 尚未翻转。
+  与 `implementation.input` 随后在 B-499 翻转。
+
+## 89. 数据面运行期 readiness 与 implementation 翻转（B-499，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(desktop\.|jing\.desktop_control$|jing\.agent$|jing\.agency$)' --output-on-failure
+```
+
+- `libliui_desktop_session_data_plane_capabilities` 按首帧到达/EIS 设备
+  resume 报告运行期 readiness；景 status 的
+  `data_plane`/`ready`/`capabilities`/`capture_ready`/`input_ready` 改为
+  实时值；能力报告 `implementation.capture/input=true`、DMA=false；
+- `jing.desktop_control` 的 mock portal 不会真正出帧/恢复 EIS 设备，因此
+  运行期 readiness 仍为 unavailable/false；World
+  `jing.desktop.capabilities` 断言 implementation capture/input=true、
+  dma_buf=false 且缓存命中；
+- 2026-12-19 实测 9 个 desktop/jing 相关测试通过；真实 KWin/EIS 手动验收
+  仍是后续验证项。

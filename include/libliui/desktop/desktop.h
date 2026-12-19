@@ -101,6 +101,16 @@ libliui_desktop_session_granted_capabilities(
     const libliui_desktop_session *session);
 
 /*
+ * Runtime data-plane readiness bits (capture + granted input point/keyboard/
+ * touch), not just portal authorization. Capture becomes ready after the
+ * first normalized frame; input bits become ready after the matching EIS
+ * device is resumed.
+ */
+LIBLIUI_DESKTOP_API uint32_t
+libliui_desktop_session_data_plane_capabilities(
+    const libliui_desktop_session *session);
+
+/*
  * Copies the last error message into buffer (NUL-terminated). Returns
  * LIBLIUI_RESULT_OK when copied, INVALID_ARGUMENT for an invalid buffer.
  */

@@ -91,6 +91,7 @@ struct libliui_desktop_session {
     std::shared_ptr<const DesktopFrameData> latest_frame;
     std::uint64_t next_frame_seq = 1;
     std::atomic<bool> capture_started{false};
+    std::atomic<bool> capture_ready{false};
     std::mutex capture_mutex;
     std::string capture_error;
     pw_thread_loop *pw_loop = nullptr;
@@ -102,6 +103,7 @@ struct libliui_desktop_session {
     std::uint32_t capture_height = 0;
     enum spa_video_format capture_format = SPA_VIDEO_FORMAT_UNKNOWN;
     std::atomic<bool> eis_active{false};
+    std::atomic<std::uint32_t> input_ready_bits{0};
     std::atomic<bool> eis_stop{false};
     std::mutex eis_mutex;
     std::deque<DesktopInputEvent> input_queue;
@@ -381,7 +383,7 @@ Json build_probe_report() {
             {{"id", "portal_pipewire"},
              {"kind", "capture"},
              {"available", capture_protocol},
-             {"implemented", false},
+             {"implemented", true},
              {"requires_user_authorization", true},
              {"source_types",
               report["portal"]["screen_cast"]["source_types"]},
@@ -389,18 +391,20 @@ Json build_probe_report() {
               report["portal"]["screen_cast"]["cursor_modes"]},
              {"reason",
               capture_protocol
-                  ? "P1 PipeWire capture data plane is not implemented"
+                  ? "portal PipeWire capture is implemented; "
+                    "requires user authorization"
                   : "portal ScreenCast is unavailable"}},
             {{"id", "portal_eis"},
              {"kind", "input"},
              {"available", eis_protocol},
-             {"implemented", false},
+             {"implemented", true},
              {"requires_user_authorization", true},
              {"device_types",
               report["portal"]["remote_desktop"]["device_types"]},
              {"reason",
               eis_protocol
-                  ? "P2 EIS input data plane is not implemented"
+                  ? "portal EIS input is implemented; "
+                    "requires user authorization"
                   : "portal RemoteDesktop EIS is unavailable"}},
             {{"id", "kwin_direct"},
              {"kind", "capture_input"},
@@ -418,8 +422,8 @@ Json build_probe_report() {
               "DMA-BUF capture/transport is not implemented"}},
         });
     report["implementation"] = {
-        {"capture", false},
-        {"input", false},
+        {"capture", true},
+        {"input", true},
         {"dma_buf", false},
     };
     return report;
@@ -1209,6 +1213,7 @@ void capture_process(void *data) {
         session->latest_frame = frame;
     }
     session->frame_cv.notify_all();
+    session->capture_ready.store(true);
 }
 
 const pw_stream_events capture_stream_events{
@@ -1220,6 +1225,7 @@ const pw_stream_events capture_stream_events{
 
 void stop_capture(libliui_desktop_session *session) {
     const bool started = session->capture_started.exchange(false);
+    session->capture_ready.store(false);
     pw_thread_loop *loop = session->pw_loop;
     pw_stream *stream = session->pw_stream;
     pw_context *context = session->pw_context;
@@ -1402,6 +1408,37 @@ void remove_eis_device(libliui_desktop_session *session,
     session->emulating_sequence.erase(device);
 }
 
+void update_eis_ready_bits(libliui_desktop_session *session) {
+    std::uint32_t bits = 0;
+    bool pointer = false;
+    bool keyboard = false;
+    bool touch = false;
+    for (ei_device *device : session->ready_devices) {
+        if (ei_device_has_capability(
+                device, EI_DEVICE_CAP_POINTER) ||
+            ei_device_has_capability(
+                device, EI_DEVICE_CAP_POINTER_ABSOLUTE)) {
+            pointer = true;
+        }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_KEYBOARD)) {
+            keyboard = true;
+        }
+        if (ei_device_has_capability(device, EI_DEVICE_CAP_TOUCH)) {
+            touch = true;
+        }
+    }
+    if (pointer) {
+        bits |= LIBLIUI_DESKTOP_INPUT_POINTER;
+    }
+    if (keyboard) {
+        bits |= LIBLIUI_DESKTOP_INPUT_KEYBOARD;
+    }
+    if (touch) {
+        bits |= LIBLIUI_DESKTOP_INPUT_TOUCH;
+    }
+    session->input_ready_bits.store(bits);
+}
+
 void eis_handle_event(libliui_desktop_session *session,
                       ei_event *event) {
     if (session == nullptr || event == nullptr) {
@@ -1447,6 +1484,7 @@ void eis_handle_event(libliui_desktop_session *session,
         }
         session->ready_devices.insert(device);
         ei_device_start_emulating(device, sequence);
+        update_eis_ready_bits(session);
         return;
     }
     if (type == EI_EVENT_DEVICE_PAUSED) {
@@ -1454,16 +1492,19 @@ void eis_handle_event(libliui_desktop_session *session,
         if (device != nullptr) {
             session->ready_devices.erase(device);
             ei_device_stop_emulating(device);
+            update_eis_ready_bits(session);
         }
         return;
     }
     if (type == EI_EVENT_DEVICE_REMOVED) {
         remove_eis_device(session, ei_event_get_device(event));
+        update_eis_ready_bits(session);
         return;
     }
     if (type == EI_EVENT_DISCONNECT) {
         session->eis_active.store(false);
         session->eis_stop.store(true);
+        session->input_ready_bits.store(0);
     }
 }
 
@@ -1598,6 +1639,7 @@ bool start_eis_input(libliui_desktop_session *session,
 void stop_eis_input(libliui_desktop_session *session) {
     session->eis_stop.store(true);
     session->eis_active.store(false);
+    session->input_ready_bits.store(0);
     if (session->eis_thread.joinable()) {
         session->eis_thread.join();
     }
@@ -1877,6 +1919,29 @@ extern "C" std::uint32_t
 libliui_desktop_session_granted_capabilities(
     const libliui_desktop_session *session) {
     return session == nullptr ? 0u : session->granted.load();
+}
+
+extern "C" std::uint32_t
+libliui_desktop_session_data_plane_capabilities(
+    const libliui_desktop_session *session) {
+    if (session == nullptr) {
+        return 0u;
+    }
+    std::uint32_t result = 0u;
+    if (session->capture_ready.load()) {
+        result |= LIBLIUI_DESKTOP_CAPTURE;
+    }
+    const std::uint32_t input = session->input_ready_bits.load();
+    if ((input & LIBLIUI_DESKTOP_INPUT_POINTER) != 0) {
+        result |= LIBLIUI_DESKTOP_INPUT_POINTER;
+    }
+    if ((input & LIBLIUI_DESKTOP_INPUT_KEYBOARD) != 0) {
+        result |= LIBLIUI_DESKTOP_INPUT_KEYBOARD;
+    }
+    if ((input & LIBLIUI_DESKTOP_INPUT_TOUCH) != 0) {
+        result |= LIBLIUI_DESKTOP_INPUT_TOUCH;
+    }
+    return result;
 }
 
 extern "C" libliui_result

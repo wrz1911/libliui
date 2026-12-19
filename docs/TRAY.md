@@ -83,13 +83,13 @@ xdg-shell 没有通用的 `hide`/`unminimize` 请求。当前实现用
 
 ## 4. Agent：自己决定是否缩进托盘
 
-景在 `desktop_control_status` 中返回（当前数据面尚未接入）：
+景在 `desktop_control_status` 中返回（下面示例为已授权但当前还没有可用帧/输入设备的运行状态）：
 
 ```json
 {"enabled":true,"state":"已授权","authorization":"granted","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":["capture","pointer","keyboard"],"capture_ready":false,"input_ready":false,"window":"visible"}
 ```
 
-- `enabled`/`authorization=granted` 只表示 portal 授权已授予；`data_plane=unavailable` 和 `ready=false` 表示采集/输入通道尚未接入，`capabilities` 仅列数据面已就绪能力，当前为空；
+- `enabled`/`authorization=granted` 只表示 portal 授权已授予；`data_plane` 为 `unavailable`/`partial`/`ready`，`capture_ready`/`input_ready` 表示当前运行时是否真有帧或已恢复的 EIS 设备，`capabilities` 只列已就绪的数据面能力；
 - `desktop_hide_window`：要求 tray 可用且 `enabled` 为 true；由 UI 线程执行
   景窗口最小化，并记住这是 Agent 发起；
 - `desktop_restore_window`：恢复窗口并清除 Agent 发起标记；
