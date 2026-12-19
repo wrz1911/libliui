@@ -1,11 +1,20 @@
 #include <cstdio>
+#include <string>
+#include <string_view>
 
 #include "libliui/agency/agency.h"
 
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: %s SOCKET_PATH\n", argv[0]);
+    const bool large_output =
+        argc == 3 && std::string_view(argv[2]) == "--large-output";
+    if (argc != 2 && !large_output) {
+        std::fprintf(stderr, "usage: %s SOCKET_PATH [--large-output]\n",
+                     argv[0]);
         return 2;
+    }
+    std::string large_value;
+    if (large_output) {
+        large_value.assign(4u * 1024u * 1024u + 1024u, 'x');
     }
     libliui_agency_world_desc world_desc = {};
     world_desc.struct_size = sizeof(world_desc);
@@ -42,6 +51,21 @@ int main(int argc, char **argv) {
     if (libliui_agency_world_set_node(world, &text) != LIBLIUI_RESULT_OK) {
         libliui_agency_world_destroy(world);
         return 1;
+    }
+    if (large_output) {
+        libliui_agency_node_desc large = {};
+        large.struct_size = sizeof(large);
+        large.id = "large";
+        large.parent = "root";
+        large.role = "text_area";
+        large.name = "Large";
+        large.value = large_value.c_str();
+        large.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+        if (libliui_agency_world_set_node(world, &large) !=
+            LIBLIUI_RESULT_OK) {
+            libliui_agency_world_destroy(world);
+            return 1;
+        }
     }
 
     libliui_agency_session *session = nullptr;

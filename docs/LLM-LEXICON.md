@@ -134,7 +134,10 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 - 失败时先看错误文本，不要把“没有 render provider”藏进一个很长的超时重试。
 - `observe.snapshot` 的 `seq` 用于判断 World 是否真的前进；`time.control` 的
   `ms` 单位是 World 时间；`render.snapshot` 可能返回上一次缓存帧。状态变化
-  先看 `observe`，再用轮询的帧或 `frame_changed` 验证视觉变化。
+ 先看 `observe`，再用轮询的帧或 `frame_changed` 验证视觉变化。
+- LAP 单客户端输入超过 1 MiB 会返回 `INVALID_ARGUMENT` 并关闭服务；响应/
+  通知超过 4 MiB 返回 `-32002 response exceeds server output limit` 并保持
+  连接。不要据此无限重试大请求，先用 `observe`/artifact 缩小观察范围。
 - `Gradient`/`Image`/`Texture`/`Layer` 的 GPU 销毁已经延迟到帧边界；仍不能
   在销毁后继续使用 CPU 句柄。`Material` 仍需要活到绘制提交；不要用已经失效
   的句柄做 LAP/CanvasAgency 同步。

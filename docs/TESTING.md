@@ -4008,3 +4008,17 @@ ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
   `unknown shell session`；
 - 运行中 session 的 signal/poll/owner 断开、服务退出清理用例保持通过；
 - 0 禁用 TTL，非法值由 daemon 忽略并使用默认值。
+
+
+## 189. LAP 单客户端输出边界（B-622，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^(agency\.unix|agency\.stdio)$' --output-on-failure
+```
+
+- fixture 的 `--large-output` 模式创建 4 MiB+ 文本节点，使
+  `observe.snapshot` 响应超过 4 MiB 输出上限；
+- `agency.unix` 和 `agency.stdio` 都断言 `observe.snapshot` 返回 `-32002`
+  且错误文本包含 `output limit`；
+- 超限后同一连接继续执行 `time.control` 并得到 result，证明连接未被关闭；
+- 正常 UDS/stdio 请求、输入上限和 Unix socket 清理检查保持通过。

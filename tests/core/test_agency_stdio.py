@@ -75,6 +75,35 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+
+    large = subprocess.run(
+        [sys.argv[1], "--large-output"],
+        input="".join(json.dumps(request) + "\n"
+                      for request in requests[:3]),
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if large.returncode != 0:
+        print(large.stderr, file=sys.stderr)
+        return 1
+    large_responses = [
+        json.loads(line) for line in large.stdout.splitlines() if line.strip()
+    ]
+    if len(large_responses) != 3:
+        print(
+            f"expected 3 stdio responses, got {len(large_responses)}",
+            file=sys.stderr,
+        )
+        return 1
+    if large_responses[1].get("error", {}).get("code") != -32002:
+        print("large stdio observe response was not capped", file=sys.stderr)
+        return 1
+    if "result" not in large_responses[2]:
+        print("stdio connection did not survive output limit",
+              file=sys.stderr)
+        return 1
     print("Agency stdio transport test passed")
     return 0
 

@@ -160,39 +160,6 @@ namespace {
         return true;
     }
 
-    bool deliver_raw_payloads(int fd, char *response, char *notifications) {
-        bool ok = true;
-        if (response != nullptr) {
-            std::string line(response);
-            line.push_back('\n');
-            ok = write_all(fd, line);
-        }
-        if (ok && notifications != nullptr) {
-            try {
-                const Json array = Json::parse(notifications);
-                if (array.is_array()) {
-                    for (const Json &notification : array) {
-                        std::string line = notification.dump();
-                        line.push_back('\n');
-                        if (!write_all(fd, line)) {
-                            ok = false;
-                            break;
-                        }
-                    }
-                }
-            } catch (const std::exception &) {
-                ok = false;
-            }
-        }
-        if (response != nullptr) {
-            libliui_agency_string_free(response);
-        }
-        if (notifications != nullptr) {
-            libliui_agency_string_free(notifications);
-        }
-        return ok;
-    }
-
     constexpr std::size_t kServerInputLimit = 1u << 20;
     constexpr std::size_t kServerOutputLimit = 4u << 20;
     constexpr std::uint32_t kServerDefaultClients = 8;
@@ -233,6 +200,26 @@ namespace {
         }
         out.append(pending);
         return true;
+    }
+
+    std::string output_limit_error_line(std::string_view request_line) {
+        Json id = nullptr;
+        try {
+            const Json request = Json::parse(request_line);
+            if (request.is_object() && request.contains("id")) {
+                id = request["id"];
+            }
+        } catch (const std::exception &) {
+        }
+        std::string line =
+            Json{{"jsonrpc", "2.0"},
+                 {"id", id},
+                 {"error",
+                  {{"code", -32002},
+                   {"message", "response exceeds server output limit"}}}}
+                .dump();
+        line.push_back('\n');
+        return line;
     }
 
     void drain_event_fd(int fd) {
@@ -2293,21 +2280,12 @@ libliui_result libliui_agency_session_serve_stdio(
                     std::free(notifications);
                     continue;
                 }
-                if (response != nullptr) {
-                    std::cout << response << '\n';
-                    libliui_agency_string_free(response);
-                }
-                if (notifications != nullptr) {
-                    try {
-                        const Json array = Json::parse(notifications);
-                        if (array.is_array()) {
-                            for (const Json &notification : array) {
-                                std::cout << notification.dump() << '\n';
-                            }
-                        }
-                    } catch (const std::exception &) {
-                    }
-                    libliui_agency_string_free(notifications);
+                std::string output;
+                if (append_raw_payload_lines(
+                        output, response, notifications)) {
+                    std::cout << output;
+                } else {
+                    std::cout << output_limit_error_line(line);
                 }
                 std::cout.flush();
             }
@@ -2409,7 +2387,11 @@ libliui_result libliui_agency_session_serve_unix(
             libliui_agency_string_free(notifications);
             return false;
         }
-        return deliver_raw_payloads(client_fd, response, notifications);
+        std::string output;
+        if (append_raw_payload_lines(output, response, notifications)) {
+            return write_all(client_fd, output);
+        }
+        return write_all(client_fd, output_limit_error_line(line));
     };
 
     while (ok) {

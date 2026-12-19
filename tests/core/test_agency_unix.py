@@ -151,6 +151,87 @@ def main() -> int:
             if oversize.poll() is None:
                 oversize.kill()
                 oversize.wait(timeout=5)
+
+        large_path = os.path.join(directory, "large.sock")
+        large = subprocess.Popen(
+            [sys.argv[1], large_path, "--large-output"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not os.path.exists(large_path):
+                if large.poll() is not None:
+                    print("large-output fixture exited early", file=sys.stderr)
+                    return 1
+                if time.monotonic() > deadline:
+                    print("timed out waiting for large-output fixture",
+                          file=sys.stderr)
+                    return 1
+                time.sleep(0.02)
+            sock = connect_with_retry(large_path, time.monotonic() + 5)
+            try:
+                requests = [
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "session.hello",
+                        "params": {
+                            "protocol": "libliui-agency/0.1",
+                            "profile": "agent",
+                        },
+                    },
+                    {"jsonrpc": "2.0", "id": 2, "method": "observe.snapshot"},
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "time.control",
+                        "params": {"action": "step", "ms": 1.0},
+                    },
+                ]
+                sock.sendall(
+                    "".join(
+                        json.dumps(request) + "\n" for request in requests
+                    ).encode("utf-8")
+                )
+                stream = sock.makefile("r", encoding="utf-8", newline="\n")
+                try:
+                    responses = [
+                        json.loads(stream.readline()) for _ in requests
+                    ]
+                finally:
+                    stream.close()
+                if responses[0]["result"]["session"] != "unix-fixture":
+                    print("large-output hello failed", file=sys.stderr)
+                    return 1
+                large_error = responses[1].get("error", {})
+                if (
+                    large_error.get("code") != -32002
+                    or "output limit" not in str(large_error.get("message", ""))
+                ):
+                    print(
+                        f"large observe response was not capped: "
+                        f"{responses[1].keys()}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                if abs(responses[2]["result"]["time"] - 1.0) > 0.0001:
+                    print(
+                        "connection did not survive output limit",
+                        file=sys.stderr,
+                    )
+                    return 1
+            finally:
+                sock.close()
+            if large.wait(timeout=5) != 0:
+                print("large-output fixture exited with an error",
+                      file=sys.stderr)
+                return 1
+        finally:
+            if large.poll() is None:
+                large.kill()
+                large.wait(timeout=5)
     print("Agency Unix socket transport test passed")
     return 0
 

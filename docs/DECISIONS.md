@@ -676,6 +676,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-619 | unixd 服务退出停止会话：SIGTERM/SIGINT 后关闭 listener，停止所有 session 并等待活动 session 结束（最多 3 秒）；引入 live_sessions 计数，覆盖 owner 断开后已从任务表移除但仍由 worker 持有的会话；拒绝关机开始后的新 session | 用户目标要求 UNIX 运行生命周期可靠；此前 daemon 退出后 detached worker 来不及清理，持久 session 的 sleep 等子进程会变成孤儿；关闭时统一终止才符合 systemd/service 停止语义；不新增协议/ABI |
 | B-620 | LAP 单客户端输入边界：`session_serve_unix` 的未终止缓冲和 `session_serve_stdio` 的单行限制为 1 MiB；超限返回 `LIBLIUI_RESULT_INVALID_ARGUMENT` 并关闭/停止服务，不再等待换行或 EOF；`agency.unix`/`agency.stdio` 增加超限回归 | 用户目标要求 LAP 错误与运行生命周期可靠；多客户端 server 已有 1 MiB 输入上限，但公开的单客户端 UDS/stdio 路径可被任意长无换行输入耗尽内存；上限与多客户端一致，不改变正常 JSON 请求；不新增协议字段/ABI |
 | B-621 | unixd 已完成 session 保留上限：默认 5 分钟内无人 poll 的 finished session 由主循环清理；`LIBLIUI_UNIXD_SESSION_TTL_MS` 覆盖（0 禁用）；运行中 session 不受影响；`unixd.protocol` 以 100ms TTL 验证 owner 仍存活时旧 job_id 最终 unknown shell session | 用户目标要求 UNIX 运行生命周期和资源有界；owner 连接存活但长期不 poll 时，已结束的 session 及其事件/结果会永久占用内存；给完成态设置上限并保留运行中任务的控制能力；不改变公开协议/ABI |
+| B-622 | LAP 单客户端输出边界：`session_serve_unix`/`session_serve_stdio` 使用与多客户端 server 相同的 4 MiB 输出拼装限制；响应/通知超限返回 JSON-RPC `-32002 response exceeds server output limit` 并保持连接；fixture 可构造 4 MiB+ World 节点，`agency.unix`/`agency.stdio` 验证超限后连接仍可请求 | 用户目标要求 LAP 错误与运行生命周期可靠；单客户端 UDS/stdio 此前可写任意大响应/通知，客户端可触发无界内存和阻塞；与多客户端上限及 `-32002` 语义对齐；不改变正常响应/协议/ABI |
 
 ## 3. 继承自 Lyren
 
