@@ -37,6 +37,16 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_stream.py
             $<TARGET_FILE:libliui_jing>)
     set_tests_properties(jing.stream PROPERTIES TIMEOUT 30)
+    add_test(NAME jing.goal
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_goal.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.goal PROPERTIES TIMEOUT 30)
+    add_test(NAME jing.ask
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_ask.py
+            $<TARGET_FILE:libliui_jing>)
+    set_tests_properties(jing.ask PROPERTIES TIMEOUT 30)
     add_test(NAME jing.web_search
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_jing_web_search.py

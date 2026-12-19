@@ -820,99 +820,13 @@ def main() -> int:
                 "wish ime commit",
             )
 
-            nodes = wait_for(
-                agent.snapshot,
-                lambda value: any(
-                    node.get("id") == "jing.tab.trajectory"
-                    for node in value
-                ),
-                time.monotonic() + 8,
-                "tab nodes",
-            )
-            trajectory = next(
-                node
+            nodes = agent.snapshot()
+            if any(
+                str(node.get("id", "")).startswith("jing.tab.")
                 for node in nodes
-                if node.get("id") == "jing.tab.trajectory"
-            )
-            bounds = trajectory["bounds"]
-            tab_x = bounds[0] + bounds[2] * 0.5
-            tab_y = bounds[1] + bounds[3] * 0.5
-            for phase, payload in (
-                ("move", {}),
-                ("press", {"button": "left"}),
-                ("release", {"button": "left"}),
             ):
-                agent.call(
-                    "input.inject",
-                    {
-                        "event": {
-                            "type": "pointer",
-                            "phase": phase,
-                            "x": tab_x,
-                            "y": tab_y,
-                            **payload,
-                        }
-                    },
-                )
-            wait_for(
-                agent.snapshot,
-                lambda value: any(
-                    node.get("id") == "jing.tab.trajectory"
-                    and node.get("state", {}).get("selected") is True
-                    for node in value
-                ),
-                time.monotonic() + 8,
-                "pointer tab selection",
-            )
-            chat_tab = next(
-                node for node in nodes
-                if node.get("id") == "jing.tab.chat"
-            )
-            chat_bounds = chat_tab["bounds"]
-            touch_x = chat_bounds[0] + chat_bounds[2] * 0.5
-            touch_y = chat_bounds[1] + chat_bounds[3] * 0.5
-            for phase, serial, timestamp in (
-                ("down", 7001, 7000),
-                ("up", 7002, 7010),
-            ):
-                agent.call(
-                    "input.inject",
-                    {
-                        "event": {
-                            "type": "touch",
-                            "phase": phase,
-                            "id": 12,
-                            "x": touch_x,
-                            "y": touch_y,
-                            "serial": serial,
-                            "time": timestamp,
-                        }
-                    },
-                )
-            wait_for(
-                agent.snapshot,
-                lambda value: any(
-                    node.get("id") == "jing.tab.chat"
-                    and node.get("state", {}).get("selected") is True
-                    for node in value
-                ),
-                time.monotonic() + 8,
-                "touch tab selection",
-            )
-            agent.call(
-                "act",
-                {"node": "jing.tab.chat", "action": "invoke"},
-            )
-            wait_for(
-                agent.snapshot,
-                lambda value: any(
-                    node.get("id") == "jing.tab.chat"
-                    and node.get("state", {}).get("selected") is True
-                    for node in value
-                ),
-                time.monotonic() + 8,
-                "semantic tab selection",
-            )
+                print("legacy tab nodes are still present", file=sys.stderr)
+                return 1
             manifest = agent.call("describe")["result"]
             command_names = {
                 command.get("name")
@@ -1361,12 +1275,15 @@ def main() -> int:
                     str(node.get("id", "")).startswith(
                         "jing.search_result."
                     )
-                    and "轨迹 · 事件"
-                    in node.get("description", "")
+                    and any(
+                        channel + " · 事件"
+                        in node.get("description", "")
+                        for channel in ("聊天", "控制流")
+                    )
                     for node in value
                 ),
                 time.monotonic() + 8,
-                "search result describes trajectory target",
+                "search result describes channel target",
             )
             search_node = next(
                 node for node in search_nodes
@@ -1392,16 +1309,6 @@ def main() -> int:
                         }
                     },
                 )
-            wait_for(
-                agent.snapshot,
-                lambda value: any(
-                    node.get("id") == "jing.tab.trajectory"
-                    and node.get("state", {}).get("selected") is True
-                    for node in value
-                ),
-                time.monotonic() + 8,
-                "search trajectory jump",
-            )
             wait_for(
                 agent.snapshot,
                 lambda value: any(

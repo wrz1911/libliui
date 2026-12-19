@@ -2316,8 +2316,10 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   的 value/active 测试通过。手动用 KWin 关闭再真实激活（把窗口设为
   activeWindow）验证：World 从“托盘/非活跃”恢复为“显示/活跃”；仅设
   `minimized=false` 而不激活没有 xdg-shell 通知，记录为协议限制；
-- F-005：搜索结果 UI 和 World 描述统一改为“轨迹 · 事件 N”，
-  `jing.agency` 的搜索结果断言与点击后 `jing.tab.trajectory` 一致；
+- F-005（历史）：搜索结果 UI 和 World 描述当时统一为“轨迹 · 事件 N”，
+  `jing.agency` 断言点击后进入 `jing.tab.trajectory`。2026-12-20 已移除
+  聊天/轨迹页签，搜索命中按频道滚动到主聊天或控制流，旧页签节点断言改为
+  确认不存在；
 - 2026-12-19 实测 `jing.agent`、`jing.desktop_control`、`jing.agency`
   及全部 `jing.*` 测试通过；完整 `jing.*` 与托盘测试通过。`jing.desktop_control`
   现在还断言隐藏时 `jing.window.state.active=false`、恢复后为 true。

@@ -623,6 +623,8 @@ SessionStore::SessionStore(SessionStore &&other) noexcept
       model_(std::move(other.model_)),
       reasoning_effort_(std::move(other.reasoning_effort_)),
       permission_mode_(std::move(other.permission_mode_)),
+      goal_(std::move(other.goal_)),
+      goal_mutex_(std::move(other.goal_mutex_)),
       archive_in_progress_(other.archive_in_progress_) {}
 
 SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
@@ -647,6 +649,8 @@ SessionStore &SessionStore::operator=(SessionStore &&other) noexcept {
         model_ = std::move(other.model_);
         reasoning_effort_ = std::move(other.reasoning_effort_);
         permission_mode_ = std::move(other.permission_mode_);
+        goal_ = std::move(other.goal_);
+        goal_mutex_ = std::move(other.goal_mutex_);
         archive_in_progress_ = other.archive_in_progress_;
     }
     return *this;
@@ -700,7 +704,8 @@ bool SessionStore::ensure_schema() {
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
             model TEXT NOT NULL,
             reasoning_effort TEXT NOT NULL,
-            permission_mode TEXT NOT NULL DEFAULT 'workspace_write'
+            permission_mode TEXT NOT NULL DEFAULT 'workspace_write',
+            goal TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS archived_sessions(
             session_id TEXT PRIMARY KEY,
@@ -928,6 +933,26 @@ bool SessionStore::ensure_schema() {
                 db_,
                 "ALTER TABLE session_settings ADD COLUMN permission_mode "
                 "TEXT NOT NULL DEFAULT 'workspace_write';",
+                &error)) {
+            return false;
+        }
+    }
+    Statement goal_columns(db_, "PRAGMA table_info(session_settings)");
+    if (!goal_columns) {
+        return false;
+    }
+    bool has_goal = false;
+    while (goal_columns.step_row()) {
+        if (column_text(goal_columns.get(), 1) == "goal") {
+            has_goal = true;
+            break;
+        }
+    }
+    if (!has_goal) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE session_settings ADD COLUMN goal "
+                "TEXT NOT NULL DEFAULT '';",
                 &error)) {
             return false;
         }
@@ -1336,6 +1361,10 @@ bool SessionStore::create_new() {
     model_.clear();
     reasoning_effort_.clear();
     permission_mode_.clear();
+    {
+        std::lock_guard lock(*goal_mutex_);
+        goal_.clear();
+    }
     next_entry_id_ = 1;
     Statement statement(
         db_,
@@ -2949,9 +2978,13 @@ bool SessionStore::load_current(std::string_view id,
     reasoning_effort_.clear();
     permission_mode_.clear();
     {
+        std::lock_guard lock(*goal_mutex_);
+        goal_.clear();
+    }
+    {
         Statement settings(
             db_,
-            "SELECT model, reasoning_effort, permission_mode "
+            "SELECT model, reasoning_effort, permission_mode, goal "
             "FROM session_settings "
             "WHERE session_id = ?");
         if (settings) {
@@ -2960,6 +2993,10 @@ bool SessionStore::load_current(std::string_view id,
                 model_ = column_text(settings.get(), 0);
                 reasoning_effort_ = column_text(settings.get(), 1);
                 permission_mode_ = column_text(settings.get(), 2);
+                {
+                    std::lock_guard lock(*goal_mutex_);
+                    goal_ = column_text(settings.get(), 3);
+                }
             }
         }
     }
@@ -3504,6 +3541,54 @@ bool SessionStore::set_permission_mode(std::string permission_mode) {
         return false;
     }
     permission_mode_ = std::move(permission_mode);
+    return true;
+}
+
+std::string SessionStore::goal_setting() const {
+    if (!goal_mutex_) {
+        return {};
+    }
+    std::lock_guard lock(*goal_mutex_);
+    return goal_;
+}
+
+bool SessionStore::set_goal(std::string_view goal) {
+    if (db_ == nullptr || current_id_.empty()) {
+        return false;
+    }
+    const std::string model =
+        model_.empty() ? "deepseek-flash" : model_;
+    const std::string effort =
+        reasoning_effort_.empty() ? "high" : reasoning_effort_;
+    const std::string permission =
+        permission_mode_.empty() ? "workspace_write"
+                                 : permission_mode_;
+    try {
+        Statement statement(
+            db_,
+            "INSERT INTO session_settings(session_id, model, "
+            "reasoning_effort, permission_mode, goal) "
+            "VALUES(?, ?, ?, ?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET "
+            "goal = excluded.goal");
+        if (!statement) {
+            return false;
+        }
+        statement.bind_text(1, current_id_);
+        statement.bind_text(2, model);
+        statement.bind_text(3, effort);
+        statement.bind_text(4, permission);
+        statement.bind_text(5, goal);
+        if (!statement.step_done()) {
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
+    if (goal_mutex_) {
+        std::lock_guard lock(*goal_mutex_);
+        goal_ = std::string(goal);
+    }
     return true;
 }
 

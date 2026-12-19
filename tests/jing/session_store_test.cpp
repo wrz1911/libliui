@@ -1102,6 +1102,22 @@ int main() {
             check(!store.fork_from_entry(2, ignored) &&
                       store.current_id() == branch_id,
                   "assistant event cannot be a branch point");
+
+            const std::string goal_session = store.current_id();
+            const std::string goal_json =
+                R"({"id":"goal-test","objective":"持久化目标","status":"active","blocked_reason":"","round":1,"max_rounds":3,"revision":2,"created_at":1,"updated_at":2})";
+            check(store.set_goal(goal_json), "goal can be stored");
+            check(store.goal_setting() == goal_json,
+                  "goal round-trips in the current session");
+            check(store.create_new(), "create a new session after goal");
+            check(store.goal_setting().empty(),
+                  "new session starts without a goal");
+            check(store.switch_to(goal_session),
+                  "switch back to the goal session");
+            check(store.goal_setting() == goal_json,
+                  "goal is restored on session switch");
+            store.set_goal({});
+            check(store.goal_setting().empty(), "goal can be cleared");
         }
         std::filesystem::remove_all(branch_root, error);
     }

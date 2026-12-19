@@ -1955,5 +1955,108 @@ int main() {
               "preview hook does not add model steps");
     }
 
+    {
+        int calls = 0;
+        bool asked = false;
+        jing::UserQuestion seen;
+        auto ask_model =
+            [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            if (calls == 1) {
+                nlohmann::json arguments;
+                arguments["question"] = "选择分支";
+                arguments["options"] = nlohmann::json::array(
+                    {nlohmann::json{{"label", "A"},
+                                    {"description", "走 A"}},
+                     nlohmann::json{{"label", "B"}}});
+                return assistant_tool_response(
+                    "ask-1", "ask_user_question", arguments);
+            }
+            check(tool_content(request).find("\"selected\":\"A\"") !=
+                      std::string::npos,
+                  "ask_user_question result reaches the model");
+            return assistant_text_response("选择完成");
+        };
+        auto question =
+            [&](const jing::UserQuestion &value)
+            -> std::optional<jing::UserQuestionAnswer> {
+            asked = true;
+            seen = value;
+            jing::UserQuestionAnswer answer;
+            answer.selected = "A";
+            return answer;
+        };
+        jing::Agent ask_agent(
+            settings, ask_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {}, {}, question);
+        check(ask_agent.run_turn("请选择"),
+              "ask_user_question turn completes");
+        check(asked && seen.question == "选择分支" &&
+                  seen.options.size() == 2 &&
+                  seen.options.front().label == "A",
+              "ask_user_question callback receives the question");
+        check(calls == 2,
+              "ask_user_question uses one follow-up model step");
+    }
+
+    {
+        int calls = 0;
+        std::vector<std::string> goal_calls;
+        jing::AgentSettings goal_settings = settings;
+        goal_settings.goal_tool =
+            [&](std::string_view name,
+                std::string_view) -> std::string {
+            goal_calls.emplace_back(name);
+            if (name == "get_goal") {
+                return R"({"ok":true,"goal":null})";
+            }
+            if (name == "create_goal") {
+                return R"({"ok":true,"goal":{"id":"g1","objective":"目标","status":"active","round":0,"max_rounds":2,"revision":1}})";
+            }
+            return R"({"ok":true})";
+        };
+        auto goal_model =
+            [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            if (calls == 1) {
+                const nlohmann::json tools =
+                    request.value("tools", nlohmann::json::array());
+                const bool offered = std::any_of(
+                    tools.begin(), tools.end(),
+                    [](const nlohmann::json &tool) {
+                        return tool.value(
+                                   "function",
+                                   nlohmann::json::object())
+                                       .value("name", "") ==
+                               "create_goal";
+                    });
+                check(offered, "goal tools are offered when configured");
+                nlohmann::json arguments;
+                arguments["objective"] = "目标";
+                arguments["max_goal_rounds"] = 2;
+                return assistant_tool_response(
+                    "goal-1", "create_goal", arguments);
+            }
+            check(tool_content(request).find("\"ok\":true") !=
+                      std::string::npos,
+                  "goal tool result reaches the model");
+            return assistant_text_response("目标已建立");
+        };
+        jing::Agent goal_agent(
+            goal_settings, goal_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(goal_agent.run_turn("建立目标"),
+              "goal tool turn completes");
+        check(std::find(goal_calls.begin(), goal_calls.end(),
+                        "get_goal") != goal_calls.end() &&
+                  std::find(goal_calls.begin(), goal_calls.end(),
+                            "create_goal") != goal_calls.end(),
+              "goal tools dispatch through the configured callback");
+    }
+
     return failures == 0 ? 0 : 1;
 }

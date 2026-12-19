@@ -45,7 +45,7 @@
   选区会再次卡顿。
 - 增量布局（B-447）：`EntryViewCache` 在宽度变化时保留旧高度并标记条目失效，
   同步只重排可见前缀，其余由 `advance_background` 在后续帧按预算补齐；
-  `scroll_to_bottom` 和轨迹跳转需要显式全量。不要把全量重排放回 `update`
+  `scroll_to_bottom` 和搜索跳转需要显式全量。不要把全量重排放回 `update`
   或每帧 `ensure_visible`。视口位置较深时，视口以上条目仍需同步测量，最大化
   仍可能接近全量重排；后台完成前后台剩余条目的总高/滚动条是旧高度估算。
   发布/日常使用优先考虑 Release 构建。
@@ -359,8 +359,8 @@
   `ready=false`/`capabilities=[]` 表示 PipeWire/EIS 尚未接入；不要把
   `authorized_capabilities` 说成可用能力。`jing.window` 的 value/active
   要与真实焦点/激活同步；xdg-shell 只在激活时带来信号，纯
-  `w:minimized=false` 而不激活的合成器脚本不可观测。搜索结果实际落到
-  轨迹页时，UI 与世界描述都必须写“轨迹”。
+  `w:minimized=false` 而不激活的合成器脚本不可观测。搜索结果按命中频道
+  定位到主聊天或控制流，UI 与世界描述也写对应频道。
 - World 可操作性（B-492）：设置面板必须在当前页发布真实控件节点（值、
   checked、disabled、动作），不能只发布 tab；审批弹窗的允许/拒绝需要有
   `jing.approval.allow` / `jing.approval.deny` 按钮节点并保留 dialog
@@ -868,34 +868,35 @@
   - 景的滚轮值本身是像素距离（滚轮一格 48px），不要再乘 48；会话/系统/侧栏
     用目标值 + 16ms 滚动泵平滑逼近。中键按住在会话或控制流背景拖动可平移内容，
     使用抓取光标；滚动条拖动也同步目标值。
-  - 中间栏有“聊天/轨迹”Tab，默认“聊天”；轨迹是当前 session 的扁平 SQLite
-    `events` 投影（含聊天+控制流），事件标题有 `MM-DD HH:MM:SS` 时间与通道/
-    附件标记；caption 显示 SQLite、session id、分支/归档和总条目数。事件时间
-    来自 `Entry::timestamp`（`events.ts`），fork 时保留原时间。DSH 0.3.0-rc.2 的
-    `@deepseek-ai/dsh-client-ui-trajectory` 是独立 target 投影（turn/step、
-    时间概览、token/TTFT 检查器、虚拟化分页、Host 内存 tool-results），景只
-    保留按 session 看事件这一层，不建新表/投影服务。
-  - 景应用层显示（2026-12-20 已落地一部分）：聊天、系统 IO 和轨迹都走
+  - 景已移除“聊天/轨迹”页签和轨迹窗口：中间栏只保留主对话/过程/目标/输入，
+    右侧栏是系统控制流；搜索命中按频道分别滚动到主聊天或控制流。历史事件
+    仍在 SQLite `events`，分支、归档、导出与备份不变。`jing.tab.*` World 节点
+    和页面已删除；`center_tab_` 等旧内部状态若仍存在，只是待清理代码，不应
+    重新暴露页签。事件标题仍保留 `MM-DD HH:MM:SS`（`Entry::timestamp`，fork
+    保留原时间）。
+  - 景应用层显示（2026-12-20 已落地一部分）：聊天与系统 IO 都走
     `add_entry_blocks` → `DocumentBuilder`，按 Channel 过滤，不改数据库
     schema、不抹掉 Entry 原文。已实现显示层清理 ANSI/回车/制表符，shell
     结果的 exit/pid/job/信号/超时摘要与 stdout/stderr 分区，工具结果 JSON
     缩进，以及按 Kind 区分标题/正文颜色与代码块缩进。推理/工具过程/流式
     回答不再用独立 live panel，而是临时追加到主对话流尾部，随会话滚动；
     turn 结束后由现有 `process`/`assistant` 持久条目替换。
-  - 显示层仍可继续做：连续 `shell · stdout`/`stderr` chunk 在显示层去重或
-    分组，降低右侧系统 IO 的碎片化。`tool_output` 目前事件不带 call_id/job_id；
-    精确归属需在 AgentEvent 运行时补元数据，旧历史回退按连续同标题分组。
-    来源/现状见 `examples/jing/main.cpp`、`agent.cpp`、`agent.hpp`。
-  - 同一研究确认：景当前没有持久 goal 对象/自动续轮，也没有通用的多选提问
-    对话框。`wish` 只是一次 `Agent::run_turn`；`AgentEventKind` 无
-    goal/question，UI 只有 approval 的 allow/deny 模态框和会话“分支”
-    （fork 历史）。DSH 0.3.0-rc.2 的 `create_goal`/`get_goal`/`update_goal`
-    是跨自动延续 Round 的目标；`ask_user_question` 支持 options/multi-select/
-    skip。若要补，先复用 approval 的阻塞/UI 队列模式做 ask_user 对话框；
-    goal 生命周期和自动续轮可用现有 session_state 或独立运行器，暂不新增表。
-    来源：DSH 0.3.0-rc.2 `docs/tool-catalog.zh.md`（L770、L1839）及
-    `dsh-client-ui-goal`/`dsh-client-ui-user-questions`/`dsh-client-ui-trajectory`
-    README；项目现状见 `examples/jing/main.cpp`、`agent.cpp`、`agent.hpp`。
+  - 系统 IO 的连续同标题 `shell · stdout`/`stderr` chunk 已在显示层合并标题：
+    后续块不重复标题与时间（`compact_streams` / `stream_continuation_at`），
+    选区复制也按同一布局计算。`tool_output` 事件仍不带 call_id/job_id；跨并发
+    任务的精确归属仍需运行时补元数据，当前按相邻同标题分组。
+  - 景的 goal 与 ask 已实现（2026-12-20）：会话级 goal JSON 存在
+    `session_settings.goal`（字段对象 id/objective/status/round/max_rounds/
+    revision/created_at/updated_at/blocked_reason），Agent 通过
+    `create_goal`/`get_goal`/`update_goal` 工具访问；每个模型请求附带当前
+    goal 状态，active goal 在回合结束后自动续轮，达到 max_rounds 转 blocked；
+    用户点击“停止”会暂停 active goal；中间栏目标条带可暂停/继续/清除。
+    `ask_user_question` 支持单题、1–8 个带说明选项，复用 approval 的阻塞/
+    UI 队列做模态框，数字键/点击选择，Esc/跳过返回 skipped；它不替代常规
+    工具审批。`jing.goal`/`jing.ask` 测试覆盖自动续轮与模态选择；Agent 测试
+    覆盖两个工具回调，SessionStore 测试覆盖 goal 持久化。来源仍为 DSH 0.3.0-rc.2
+    `docs/tool-catalog.zh.md`（L770、L1839）及 `dsh-client-ui-goal`/
+    `dsh-client-ui-user-questions` README。
   - 景的 `--agency` grant 含 `input`；`input.inject` 经公共 C++
     `libliui::core::Window::inject_pointer/key/text_input` 注入真实窗口回调，
     支持 pointer（含滚轮/中键）、key、text、ime；`jing.wish` 暴露
@@ -944,7 +945,7 @@
     侧栏按父子深度缩进成树。
   - 景的搜索界面：侧栏自带单行搜索框（Ctrl+F/Esc、IME、选择/剪贴板），
     查询当前或全部会话的 FTS5 结果并按事件批量加载；结果点击/Enter 打开
-    会话、切轨迹 Tab、load older 后按 seq 滚动定位；`jing.search` World 节点
+    会话，按命中频道 load older 后滚动定位到主聊天或控制流；`jing.search` World 节点
     暴露焦点/文本和结果数量，测试在 `jing.agency`。
   - 景的 World 还投影侧栏/设置/权限/模型/发送/停止按钮、会话列表、
     搜索结果、权限/模型菜单与设置页签；动态节点按 UI 可见性增删，按钮/

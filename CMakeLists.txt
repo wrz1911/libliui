@@ -2059,6 +2059,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/deepseek_account.cpp
         examples/jing/file_provider.cpp
         examples/jing/git_history.cpp
+        examples/jing/goal.cpp
         examples/jing/job_service.cpp
         examples/jing/journal_query.cpp
         examples/jing/memory_service.cpp

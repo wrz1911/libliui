@@ -414,7 +414,7 @@
   portal 授权与数据面，当前 `data_plane=unavailable`/`ready=false`/
   `capabilities=[]`，`authorized_capabilities` 单列授权能力；景窗口
   `value/active` 随隐藏、focus、configure 激活同步，真实任务栏激活可恢复
-  “显示/活跃”；搜索结果 UI/World 描述改为“轨迹 · 事件 N”；
+  “显示/活跃”；搜索结果 UI/World 描述按命中频道写“聊天/控制流 · 事件 N”；
 - World 可操作性补齐（B-492）：设置面板六个页签都会发布当前页的字段、
   按钮、开关、复选框和列表项（含值、checked、disabled、bounds、动作）；
   目录选择、Git 备份、btrfs 快照/删除确认、恢复、状态备份均走 World
@@ -854,7 +854,8 @@
   和 World 命令 `session.search`/`session.read`/`artifact.read`，复用同一
   SQLite FTS5/artifact 数据；测试 `jing.agent`、`jing.agency`；
 - 景的会话搜索界面：左侧 FTS 搜索框、当前/全部范围切换、结果列表、Enter/
-  点击结果打开会话与轨迹定位；`jing.search` World 节点暴露查询和结果数量，
+  点击结果打开会话，并按命中频道滚动到主聊天或控制流；`jing.search` World
+  节点暴露查询和结果数量，
   `jing.agency` 通过输入注入查询与点击结果验收；
 - 景的操作账本：`operations` 表通过 `call_id` 配对 UI/RPC 的
   tool_call/tool_result，记录 tool/command/args/workspace_root/cwd、起止
@@ -956,10 +957,14 @@
   `jing.state_backup` 和 `jing.recovery_ui` 验收；
 - 景的三栏布局：无外圈卡片/栏间空隙，1px 细线隔开侧栏、会话和系统栏；
   栏宽随窗口与全屏缩放，会话列/输入卡分别限制为 880px/912px 并保持居中对齐；
-- 景的轨迹 Tab：中间栏增加“聊天/轨迹”Tab，默认“聊天”；轨迹按当前 session 的
-  SQLite events 顺序展示全部通道，事件标题显示 `MM-DD HH:MM:SS`，caption 显示
-  SQLite、session id、分支/归档和总事件数；不引入 DSH 式 turn/时间概览/
-  检查器/虚拟化；
+- 景已移除“聊天/轨迹”Tab 和独立轨迹窗口：主聊天、目标条带与右侧控制流
+  分别承载原轨迹内容；搜索命中按频道滚动定位；历史事件仍在 SQLite events，
+  分支/归档/导出/备份不变；
+- 景的会话目标与询问：`session_settings.goal` 持久化会话目标；
+  `create_goal`/`get_goal`/`update_goal` 跨自动续轮工作，目标条带支持
+  暂停/继续/清除；`ask_user_question` 弹出单项选择模态框（1–8 个选项、
+  Esc/跳过），结果返回模型；用户停止回合会把 active 目标暂停；测试
+  `jing.goal`、`jing.ask`；
 - 输入框自由编辑：加高的多行输入框、自动换行和纵向滚动；Enter 发送、
   Shift+Enter 换行、方向键上下跨行、Home/End 行首行尾、Ctrl+Home/End 文档
   首尾、Shift 选择、Ctrl+方向键、Backspace/Delete、Ctrl+Backspace/Delete、
@@ -1376,7 +1381,7 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 
 增量布局（B-447）：`EntryViewCache` 在宽度变化时保留旧高度作为估算并标记
 条目失效；每帧只同步测量当前可见前缀，其余条目由后台按 2ms/帧预算补测并
-请求下一帧；`scroll_to_bottom` 和轨迹跳转显式全量测量。包含视口、选区与
+请求下一帧；`scroll_to_bottom` 和搜索跳转显式全量测量。包含视口、选区与
 命中测试的前缀总是精确，后台完成前总高/滚动条仍沿用旧高度估算。本机 494 事件 Debug 会话：从顶部最大化首帧约
 28ms（随后后台补 87 个对话与 383 个系统条目）；视口在对话较深位置时首帧
 约 182ms，因为视口以上条目仍需同步测量。没有公共 ABI/API 变化。

@@ -4,6 +4,8 @@
 #include <ctime>
 #include <expected>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -344,6 +346,8 @@ public:
     bool set_model_settings(std::string model,
                             std::string reasoning_effort);
     bool set_permission_mode(std::string permission_mode);
+    [[nodiscard]] std::string goal_setting() const;
+    bool set_goal(std::string_view goal);
 
     [[nodiscard]] std::expected<ArtifactInfo, std::string>
     put_artifact(std::string_view data,
@@ -406,6 +410,9 @@ private:
     std::string model_;
     std::string reasoning_effort_;
     std::string permission_mode_;
+    std::string goal_;
+    std::shared_ptr<std::mutex> goal_mutex_ =
+        std::make_shared<std::mutex>();
     bool archive_in_progress_ = false;
 };
 

@@ -638,17 +638,15 @@ session.fork_from / session.list
   标题区也用同一条水平细线与内容分开；
 - 左右栏宽度随窗口宽度按比例伸缩并带上下限；中间会话列最大 880px，
   输入卡最大 912px，二者共享同一条居中轴，窗口全屏时保持 DSH 式阅读宽度；
-- 中间栏顶部增加“聊天/轨迹”Tab 栏，默认选中“聊天”；“聊天”保留原会话流，
-  “轨迹”是当前会话的 SQLite 事件投影：按事件顺序展示聊天与控制流全部条目，
-  标题包含通道前缀、`MM-DD HH:MM:SS` 时间和附件标记；Tab 右侧 caption 显示
-  `SQLite`、session id、分支/归档状态与总条目数；
-- 轨迹不复制 DSH 的 turn/step 分组、时间概览、token/TTFT 检查器、虚拟化分页
-  或 Host tool-results 服务；不新增表或事件服务，复用现有 `events`/`artifacts`、
-  session 分支/归档与导出数据；
+- 中间栏不再有“聊天/轨迹”页签；聊天、推理过程、目标条带和右侧系统控制流
+  分栏承载原来轨迹页签的内容，启动后不再需要切换视图；
+- 会话级目标存在时，中间栏顶部显示目标条带：目标文本、状态、当前/最大轮次，
+  以及“暂停/继续/清除”按钮；退出当前回合时 stop 会把 active 目标暂停，避免
+  自动续轮绕过用户停止；
 - 输入卡为两行布局：上方是加高的多行输入框（约 3–4 行可见，长文本自动
   换行并随光标纵向滚动），下方右侧是权限、模型/思考强度选择和发送按钮；
   卡片下方保留 Enter/Shift+Enter/工具确认提示；
-- 聊天、控制流和轨迹的事件标题均显示本地时区 `MM-DD HH:MM:SS` 精确时间；
+- 聊天与控制流的事件标题均显示本地时区 `MM-DD HH:MM:SS` 精确时间；
   分支复制事件时保留原事件时间；
 - 卡片下方右侧显示当前上下文占用：`上下文 42% · 12.3K / 1.0M`，数据来自
   Chat Completions 的 prompt token 用量与 `context_window_tokens`（默认
@@ -706,38 +704,45 @@ session.fork_from / session.list
   并显示“分支 · 消息数量 · 时间”，当前会话高亮；
 - 左侧栏会话列表上方有会话搜索框（`Ctrl+F` 聚焦，Esc 离开）；输入实时查询
   当前会话或全部会话（右侧“当前/全部”切换），结果列表显示会话标题、事件
-  标题、通道、时间和 FTS 片段；点击结果（或按 Enter）会打开对应会话、切换到
-  轨迹 Tab，并在需要时继续加载更早事件后滚动定位到该事件；查询文本、选区
-  与 IME 状态由单行 `ui::TextEdit` 维护；
+  标题、通道、时间和 FTS 片段；点击结果（或按 Enter）会打开对应会话，按命中
+  的频道分别滚动到主聊天区或右侧控制流，并在需要时继续加载更早事件；查询
+  文本、选区与 IME 状态由单行 `ui::TextEdit` 维护；
 - 中间栏：当前会话的 Agent 推理/对话与愿望输入；推理、工具步骤与回答增量
-  进入主对话流，工具细节不伪装成助手回答；
+  进入主对话流，工具细节不伪装成助手回答；目标条带位于消息流顶部；
 - 右侧栏：系统控制与 shell I/O；命令、stdout/stderr 片段和结果实时进入面板；
   显示层会清理 ANSI/回车/制表符，把 shell 退出码、pid、job、信号和超时等
-  折叠为摘要行，stdout/stderr 分区显示，工具结果中的 JSON 做缩进；原始事件
-  文本与 SQLite 内容不变。
+  折叠为摘要行，stdout/stderr 分区显示，工具结果中的 JSON 做缩进；连续同标题
+  的 stdout/stderr chunk 在显示层沿用首个标题与时间；原始事件文本与 SQLite
+  内容不变。
 - 会话渲染按条目缓存测量高度，滚动区域只绘制当前可见的条目；流式追加
-  只测量新增条目，不再每帧为整段会话重建文档。
+  只测量新增条目，不再每帧为整段会话重建文档；尾部临时流式条目通过
+  `DocumentFlow::invalidate` 局部重算，不重排整段历史。
 
-### 轨迹研究与取舍
+### 轨迹页签的移除
 
-调研对象：DSH `0.3.0-rc.2` 的
-`@deepseek-ai/dsh-client-ui-trajectory`（已安装于
-`/usr/lib/deepseek-harness/node_modules/@deepseek-ai/dsh-client-ui-trajectory`，
-参考其 `README.zh.md`、`src/client/trajectory-record.ts` 与
-`src/client/trajectory-contract.ts`；上游仓库
-[deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)）。DSH 的
-Trajectory 是 Session 对话视图环中的独立 target 投影：从共享 Session event
-window 组装 snapshot，按 turn/step 记录 system/user/context/compacted/message/
-tool/subtool，并附带时间概览、TTFT/耗时、token/输入输出检查器、附件图库、
-虚拟化分页；Host 侧 tool-results 服务只在活跃 Session 内存中保留结果，不是
-持久日志。
+景最初按 DSH 的模式保留了独立的 Trajectory 页签，但实际使用后确认：它承载
+的事件流已经由中间主对话和右侧控制流完整覆盖，额外页签只会增加一次切换。
+中间栏现在只显示对话、过程、目标和输入；右侧栏显示系统调用、shell 输出、
+工具结果和搜索/控制流定位；会话搜索按事件频道直接跳转到对应栏。历史事件
+仍保存在 `events`，导出、分支、归档和备份语义不变。
 
-景只保留最有用的一层：当前 Session 的扁平事件记录。数据直接来自现有 SQLite
-`events`（秒级 `ts`）和 `artifacts`，不建投影引擎、新表或新服务；行标题显示
-时间、通道与附件标记，Tab caption 显示 session id、分支/归档状态和事件总数。
-“按 Session 看事件”保留；“turn/step 分组、时间概览、token/TTFT 检查器、
-工具嵌套分组、虚拟化分页”不复制。因此轨迹天然跟随现有会话的分支、归档、
-导出和数据库备份，不需要第二套轨迹文件。
+### 目标与询问
+
+景提供 DSH 风格但更简化的会话级目标：
+
+- Agent 工具 `create_goal`、`get_goal`、`update_goal`；
+- 目标保存在 `session_settings.goal` JSON 中，字段包括 objective、status
+  （active/paused/completed/blocked）、round、max_rounds、revision 和
+  blocked_reason；
+- 每个模型请求都会附带当前目标上下文；`active` 目标在回合结束后自动进入
+  下一轮，直到完成、阻塞、暂停或达到轮次上限；轮次耗尽时目标转为
+  `blocked`，可在界面恢复或让模型调整上限；
+- 中间栏目标条带提供暂停/继续/清除；用户停止当前回合会把 active 目标
+  暂停。
+
+Agent 工具 `ask_user_question` 用于真正的分支决策：一次调用包含一个问题、
+1–8 个带可选说明的选项；景弹出模态框，数字键或点击选择，Esc 跳过。工具结果
+是 `{"selected":"..."}` 或 `{"skipped":true}`。它不替代 shell/文件审批。
 
 ### Agent 的实时控制
 

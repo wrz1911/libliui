@@ -851,6 +851,35 @@ nlohmann::json build_tools_description() {
           {{"type", "integer"},
            {"description", "Wait for frame seq > this."}}}},
         nlohmann::json::array());
+    nlohmann::json ask_user_tool = function_tool(
+        "ask_user_question",
+        "Ask the user to choose between explicit alternatives before "
+        "continuing. Use this for a real branching decision rather than "
+        "routine shell or file approval. Returns JSON with the selected "
+        "label, or skipped=true. Ask one question per call.",
+        {{"header",
+          {{"type", "string"},
+           {"description", "Optional short heading."}}},
+         {"question",
+          {{"type", "string"},
+           {"description", "The decision to put to the user."}}},
+         {"options",
+          {{"type", "array"},
+           {"description", "Choice labels and optional explanations."},
+           {"minItems", 1},
+           {"maxItems", 8},
+           {"items",
+            {{"type", "object"},
+             {"properties",
+              {{"label",
+                {{"type", "string"},
+                 {"description", "Short option label."}}},
+               {"description",
+                {{"type", "string"},
+                 {"description",
+                  "Optional consequence or tradeoff."}}}}},
+             {"required", nlohmann::json::array({"label"})}}}}}},
+        nlohmann::json::array({"question", "options"}));
     nlohmann::json desktop_input_tool = function_tool(
         "desktop_input",
         "Send desktop input via EIS. Requires input_ready. Types: key "
@@ -951,6 +980,7 @@ nlohmann::json build_tools_description() {
         std::move(desktop_observe_tool),
         std::move(desktop_input_tool),
         std::move(web_search_tool),
+        std::move(ask_user_tool),
     });
 }
 
@@ -1989,10 +2019,10 @@ struct Agent::WatchJob {
 };
 
 Agent::Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
-             EventFn event, ShellRunner shell)
+             EventFn event, ShellRunner shell, QuestionFn question)
     : settings_(std::move(settings)), model_(std::move(model)),
-      approval_(std::move(approval)), event_(std::move(event)),
-      shell_(std::move(shell)),
+      approval_(std::move(approval)), question_(std::move(question)),
+      event_(std::move(event)), shell_(std::move(shell)),
       file_provider_(settings_.file_provider
                          ? settings_.file_provider
                          : std::make_shared<LocalFileProvider>()) {
@@ -3401,6 +3431,50 @@ void Agent::cleanup_tool_runs() {
 
 nlohmann::json Agent::dynamic_tools() {
     nlohmann::json tools = nlohmann::json::array();
+    if (settings_.goal_tool) {
+        tools.push_back(function_tool(
+            "create_goal",
+            "Create a persistent objective that this session will keep "
+            "working toward across automatically continued rounds. Use "
+            "for a long-running direct human goal, not a single turn.",
+            {{"objective",
+              {{"type", "string"},
+               {"description",
+                "The concrete completion objective inferred from the "
+                "direct human request."}}},
+             {"max_goal_rounds",
+              {{"type", "integer"},
+               {"description",
+                "Optional automatic continuation round limit (1..50, "
+                "default 5)."}}}},
+            nlohmann::json::array({"objective"})));
+        tools.push_back(function_tool(
+            "get_goal",
+            "Read the current session goal, including status, round and "
+            "revision.",
+            nlohmann::json::object(),
+            nlohmann::json::array()));
+        tools.push_back(function_tool(
+            "update_goal",
+            "Update the current goal. edit changes objective or round "
+            "limit; pause/resume controls automatic continuation; "
+            "complete closes it; blocked records a concrete blocker.",
+            {{"action",
+              {{"type", "string"},
+               {"enum", nlohmann::json::array(
+                            {"edit", "pause", "resume", "complete",
+                             "blocked"})}}},
+             {"objective",
+              {{"type", "string"},
+               {"description", "Replacement objective for edit."}}},
+             {"max_goal_rounds",
+              {{"type", "integer"},
+               {"description", "Replacement limit for edit."}}},
+             {"blocked_reason",
+              {{"type", "string"},
+               {"description", "Required for blocked."}}}},
+            nlohmann::json::array({"action"})));
+    }
     if (!tool_store_) {
         return tools;
     }
@@ -3814,6 +3888,66 @@ std::string Agent::session_search(std::string_view arguments) {
     }
     return settings_.search_sessions(
         parsed["query"].get<std::string>(), session_id, limit);
+}
+
+std::string Agent::ask_user_question(std::string_view arguments) {
+    if (!question_) {
+        return "当前模式不支持向用户提问";
+    }
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(arguments);
+    } catch (const std::exception &error) {
+        return std::string("无效的 ask_user_question 参数: ") +
+               error.what();
+    }
+    if (!parsed.is_object() || !parsed.contains("question") ||
+        !parsed["question"].is_string() ||
+        !parsed.contains("options") ||
+        !parsed["options"].is_array()) {
+        return "ask_user_question 需要字符串参数 question 和 options 数组";
+    }
+    const std::string question =
+        ensure_utf8(parsed["question"].get<std::string>());
+    if (question.empty()) {
+        return "ask_user_question 的 question 不能为空";
+    }
+    const auto &options = parsed["options"];
+    if (options.empty() || options.size() > 8) {
+        return "ask_user_question 的 options 需要 1 到 8 项";
+    }
+    UserQuestion request;
+    request.question = question;
+    if (parsed.contains("header") && parsed["header"].is_string()) {
+        request.header =
+            ensure_utf8(parsed["header"].get<std::string>());
+    }
+    request.options.reserve(options.size());
+    for (const auto &option : options) {
+        if (!option.is_object() || !option.contains("label") ||
+            !option["label"].is_string()) {
+            return "ask_user_question 的每个选项都需要字符串 label";
+        }
+        UserQuestionOption entry;
+        entry.label =
+            ensure_utf8(option["label"].get<std::string>());
+        if (entry.label.empty()) {
+            return "ask_user_question 的选项 label 不能为空";
+        }
+        if (option.contains("description") &&
+            option["description"].is_string()) {
+            entry.description =
+                ensure_utf8(option["description"].get<std::string>());
+        }
+        request.options.push_back(std::move(entry));
+    }
+    const std::optional<UserQuestionAnswer> answer = question_(request);
+    if (!answer || answer->skipped) {
+        return nlohmann::json{{"skipped", true}}.dump();
+    }
+    return nlohmann::json{{"selected", answer->selected},
+                          {"skipped", false}}
+        .dump();
 }
 
 std::string Agent::web_search(std::string_view arguments) {
@@ -4740,6 +4874,16 @@ std::string Agent::run_tool(std::string_view name,
     if (name == "web_search") {
         return web_search(arguments);
     }
+    if (name == "ask_user_question") {
+        return ask_user_question(arguments);
+    }
+    if (name == "create_goal" || name == "get_goal" ||
+        name == "update_goal") {
+        if (!settings_.goal_tool) {
+            return "当前模式不支持目标工具";
+        }
+        return settings_.goal_tool(name, arguments);
+    }
     if (name == "desktop_control_status") {
         return desktop_control_status(arguments);
     }
@@ -4853,6 +4997,46 @@ bool Agent::run_turn_impl(std::string_view wish) {
         nlohmann::json messages = nlohmann::json::array();
         messages.push_back({{"role", "system"},
                             {"content", settings_.system_prompt}});
+        if (settings_.goal_tool) {
+            try {
+                const nlohmann::json state = nlohmann::json::parse(
+                    settings_.goal_tool("get_goal", "{}"));
+                if (state.value("ok", false) &&
+                    state.contains("goal") &&
+                    state["goal"].is_object()) {
+                    const auto &goal = state["goal"];
+                    const std::string status =
+                        goal.value("status", "active");
+                    if (status != "completed") {
+                        std::string content =
+                            "当前会话目标（工具状态）：" +
+                            goal.value("objective", std::string{}) +
+                            "\n状态：" + status +
+                            " · 第 " +
+                            std::to_string(
+                                goal.value("round", 0)) +
+                            "/" +
+                            std::to_string(
+                                goal.value("max_rounds", 5)) +
+                            " 轮。";
+                        const std::string blocked =
+                            goal.value("blocked_reason",
+                                       std::string{});
+                        if (!blocked.empty()) {
+                            content += " 阻塞原因：" + blocked;
+                        }
+                        content +=
+                            "\n完成时调用 update_goal(action=\"complete\")；"
+                            "无法推进时调用 update_goal(action=\"blocked\", "
+                            "blocked_reason=\"...\")。";
+                        messages.push_back(
+                            {{"role", "system"},
+                             {"content", std::move(content)}});
+                    }
+                }
+            } catch (...) {
+            }
+        }
         bool context_truncated = false;
         nlohmann::json context = context_history(context_truncated);
         if (context_truncated && settings_.compaction_enabled) {

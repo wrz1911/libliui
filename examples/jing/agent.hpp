@@ -110,6 +110,8 @@ struct AgentSettings {
         recovery_apply;
     std::function<std::string(std::string_view, std::string_view)>
         backup_run;
+    std::function<std::string(std::string_view, std::string_view)>
+        goal_tool;
     std::function<std::string(std::uint64_t, std::string_view)>
         backup_verify;
     std::function<std::string(std::uint64_t, std::string_view)>
@@ -181,6 +183,24 @@ struct AgentEvent {
 };
 
 using ApprovalFn = std::function<bool(std::string_view command)>;
+struct UserQuestionOption {
+    std::string label;
+    std::string description;
+};
+
+struct UserQuestion {
+    std::string header;
+    std::string question;
+    std::vector<UserQuestionOption> options;
+};
+
+struct UserQuestionAnswer {
+    bool skipped = false;
+    std::string selected;
+};
+
+using QuestionFn =
+    std::function<std::optional<UserQuestionAnswer>(const UserQuestion &)>;
 using EventFn = std::function<void(AgentEvent event)>;
 using ModelFn = std::function<std::expected<nlohmann::json, std::string>(
     const nlohmann::json &request)>;
@@ -237,7 +257,8 @@ perform_openai_stream(const AgentSettings &settings,
 class Agent {
 public:
     Agent(AgentSettings settings, ModelFn model, ApprovalFn approval,
-          EventFn event, ShellRunner shell = {});
+          EventFn event, ShellRunner shell = {},
+          QuestionFn question = {});
 
     Agent(const Agent &) = delete;
     Agent &operator=(const Agent &) = delete;
@@ -367,6 +388,8 @@ private:
     [[nodiscard]] std::string job_poll(std::string_view arguments);
     [[nodiscard]] std::string job_cancel(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
+    [[nodiscard]] std::string ask_user_question(
+        std::string_view arguments);
     [[nodiscard]] std::string desktop_control_status(
         std::string_view arguments);
     [[nodiscard]] std::string desktop_hide_window(
@@ -401,6 +424,7 @@ private:
     AgentSettings settings_;
     ModelFn model_;
     ApprovalFn approval_;
+    QuestionFn question_;
     EventFn event_;
     ShellRunner shell_;
     std::shared_ptr<FileProvider> file_provider_;

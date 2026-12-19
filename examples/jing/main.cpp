@@ -49,6 +49,7 @@
 #include "deepseek_account.hpp"
 #include "file_provider.hpp"
 #include "git_history.hpp"
+#include "goal.hpp"
 #include "job_service.hpp"
 #include "memory_service.hpp"
 #include "recovery.hpp"
@@ -168,6 +169,7 @@ Rect right_rect() {
 constexpr float composer_height = 164.0f;
 constexpr float composer_bottom_margin = 28.0f;
 constexpr float composer_toolbar_height = 34.0f;
+constexpr float goal_strip_height = 52.0f;
 constexpr std::size_t process_text_limit = 15000;
 constexpr std::uint32_t key_mod_shift = 1u;
 constexpr std::uint32_t key_mod_ctrl = 2u;
@@ -340,21 +342,9 @@ Rect conversation_rect() {
     const Rect composer = input_panel_rect();
     const float width = std::max(
         280.0f, std::min(center.width - 32.0f, 880.0f));
-    const float top = center.y + 118.0f;
+    const float top = center.y + 84.0f;
     return Rect{center.x + (center.width - width) * 0.5f, top, width,
                 std::max(120.0f, composer.y - 14.0f - top)};
-}
-
-Rect center_tab_bar_rect() {
-    const Rect center = center_rect();
-    return Rect{center.x + 20.0f, center.y + 78.0f,
-                center.width - 40.0f, 30.0f};
-}
-
-Rect center_tab_rect(std::size_t index) {
-    const Rect bar = center_tab_bar_rect();
-    return Rect{bar.x + 4.0f + static_cast<float>(index) * 76.0f,
-                bar.y + 2.0f, 72.0f, 26.0f};
 }
 
 Rect input_field_rect() {
@@ -776,6 +766,40 @@ Rect approval_deny_rect() {
                 panel.y + panel.height - 58.0f, 88.0f, 40.0f};
 }
 
+float question_row_height(const jing::UserQuestion &question) {
+    const bool has_description = std::any_of(
+        question.options.begin(), question.options.end(),
+        [](const jing::UserQuestionOption &option) {
+            return !option.description.empty();
+        });
+    return has_description ? 58.0f : 46.0f;
+}
+
+Rect question_panel_rect(const jing::UserQuestion &question) {
+    const float width = std::min(680.0f, window_width - 32.0f);
+    const float height = std::min(
+        window_height - 32.0f,
+        138.0f + question_row_height(question) * question.options.size() +
+            76.0f);
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect question_option_rect(const jing::UserQuestion &question,
+                          std::size_t index) {
+    const Rect panel = question_panel_rect(question);
+    return Rect{panel.x + 24.0f,
+                panel.y + 138.0f +
+                    question_row_height(question) * index,
+                panel.width - 48.0f, 38.0f};
+}
+
+Rect question_skip_rect(const jing::UserQuestion &question) {
+    const Rect panel = question_panel_rect(question);
+    return Rect{panel.x + 24.0f, panel.y + panel.height - 52.0f,
+                96.0f, 36.0f};
+}
+
 bool contains(const Rect &rect, float x, float y) {
     return x >= rect.x && x < rect.x + rect.width && y >= rect.y &&
            y < rect.y + rect.height;
@@ -1154,6 +1178,15 @@ std::string live_tool_title(std::string_view tool,
     }
     if (tool == "web_search") {
         return "正在搜索网络";
+    }
+    if (tool == "ask_user_question") {
+        return "正在询问用户";
+    }
+    if (tool == "create_goal" || tool == "update_goal") {
+        return "正在处理目标";
+    }
+    if (tool == "get_goal") {
+        return "正在查看目标";
     }
     return "正在调用工具";
 }
@@ -1623,6 +1656,14 @@ std::string build_system_prompt(const std::string &environment) {
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
+        "遇到必须由用户在明确分支之间做决定、而无法通过检查或验证自行"
+        "判断的情况，使用 ask_user_question 给出清晰选项；不要把它用于"
+        "常规 shell/文件审批，也不要在能自行验证时滥用。\n\n"
+        "如果用户提出需要多轮持续推进的长期目标，并且适合在多个自动"
+        "回合中继续，使用 create_goal 建立会话目标；用 get_goal 查看状态，"
+        "用 update_goal 编辑、暂停、恢复、标记完成或报告阻塞。宿主会在一个"
+        "回合结束后自动继续 active 目标，直到完成、阻塞或达到轮次上限。"
+        "单轮请求不要创建目标。\n\n"
         "当前环境：\n";
     prompt += environment;
     return prompt;
@@ -1632,11 +1673,13 @@ struct QueuedEvent {
     enum class Kind {
         agent,
         approval,
+        question,
     };
 
     Kind kind = Kind::agent;
     jing::AgentEvent agent;
     std::string command;
+    jing::UserQuestion question;
 };
 
 struct DocumentBuilder {
@@ -1719,7 +1762,15 @@ std::string entry_time_label(std::int64_t milliseconds) {
 }
 
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
-                      Entry::Channel channel, bool show_channel = false);
+                      Entry::Channel channel, bool show_channel = false,
+                      bool stream_continuation = false);
+
+bool is_shell_stream_entry(const Entry &entry) {
+    return entry.kind == Entry::Kind::tool &&
+           entry.channel == Entry::Channel::system &&
+           (entry.title == "shell · stdout" ||
+            entry.title == "shell · stderr");
+}
 
 struct EntryViewCache {
     std::optional<libliui::ui::DocumentFlow> flow;
@@ -1734,6 +1785,7 @@ struct EntryViewCache {
     std::vector<std::size_t> indices;
     float last_content_height = 0.0f;
     std::vector<Entry> live_entries;
+    bool compact_streams = false;
 
     static bool same_entry(const Entry &left, const Entry &right) {
         return left.kind == right.kind &&
@@ -1799,6 +1851,19 @@ struct EntryViewCache {
         return indices[slot];
     }
 
+    [[nodiscard]] bool stream_continuation_at(
+        std::size_t slot) const {
+        if (!compact_streams || slot == 0) {
+            return false;
+        }
+        const Entry *previous = entry_for_slot(slot - 1);
+        const Entry *current = entry_for_slot(slot);
+        return previous != nullptr && current != nullptr &&
+               is_shell_stream_entry(*previous) &&
+               is_shell_stream_entry(*current) &&
+               previous->title == current->title;
+    }
+
     [[nodiscard]] std::expected<float, libliui::ui::Error>
     measure_flow(std::uint32_t slot, float content_width) const {
         const Entry *entry = entry_for_slot(slot);
@@ -1810,7 +1875,7 @@ struct EntryViewCache {
         add_entry_blocks(
             builder, *entry,
             include_all_channels ? entry->channel : entry_channel,
-            show_channel);
+            show_channel, stream_continuation_at(slot));
         std::vector<libliui::ui::DocumentBlock> blocks;
         const auto document = builder.make(blocks);
         const auto layout = tester->measure(document, content_width);
@@ -1833,7 +1898,7 @@ struct EntryViewCache {
         add_entry_blocks(
             builder, *entry,
             include_all_channels ? entry->channel : entry_channel,
-            show_channel);
+            show_channel, stream_continuation_at(slot));
         std::vector<libliui::ui::DocumentBlock> blocks;
         const auto document = builder.make(blocks);
         const auto position =
@@ -1982,6 +2047,9 @@ struct EntryViewCache {
         }
         source = &entries;
         tester = document_tester;
+        compact_streams =
+            channel == Entry::Channel::system && !all_channels &&
+            !show_channel_prefix;
         for (std::size_t index = processed; index < entries.size();
              ++index) {
             const Entry &entry = entries[index];
@@ -2435,7 +2503,8 @@ void add_shell_display_blocks(DocumentBuilder &builder,
 }
 
 void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
-                      Entry::Channel channel, bool show_channel) {
+                      Entry::Channel channel, bool show_channel,
+                      bool stream_continuation) {
     ThemeColor title_color = ThemeColor::text_dim;
     if (entry.kind == Entry::Kind::error) {
         title_color = ThemeColor::danger;
@@ -2450,20 +2519,22 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
     } else {
         title_color = ThemeColor::accent;
     }
-    std::string title;
-    if (show_channel) {
-        title += channel == Entry::Channel::system ? "[控制流] "
-                                                   : "[聊天] ";
+    if (!stream_continuation) {
+        std::string title;
+        if (show_channel) {
+            title += channel == Entry::Channel::system ? "[控制流] "
+                                                       : "[聊天] ";
+        }
+        if (entry.timestamp > 0) {
+            title += entry_time_label(entry.timestamp) + " · ";
+        }
+        title += entry.title;
+        if (!entry.artifact_id.empty()) {
+            title += " · 附件";
+        }
+        builder.add_owned(std::move(title), TextRole::label, title_color,
+                          12.0f, 2.0f);
     }
-    if (entry.timestamp > 0) {
-        title += entry_time_label(entry.timestamp) + " · ";
-    }
-    title += entry.title;
-    if (!entry.artifact_id.empty()) {
-        title += " · 附件";
-    }
-    builder.add_owned(std::move(title), TextRole::label, title_color,
-                      12.0f, 2.0f);
     if (const auto shell = parse_shell_display(entry)) {
         add_shell_display_blocks(builder, *shell);
         return;
@@ -2488,7 +2559,8 @@ void add_entry_blocks(DocumentBuilder &builder, const Entry &entry,
             ? ThemeColor::text_dim
             : ThemeColor::text;
     add_display_text(builder, entry.text, TextRole::body, body_color,
-                     0.0f, code_blocks);
+                     0.0f, code_blocks,
+                     stream_continuation ? 2.0f : 8.0f);
 }
 
 bool text_point_before(const TextPoint &left, const TextPoint &right) {
@@ -2507,7 +2579,8 @@ document_selection_for_entry(const TextSelection &selection,
                              Entry::Channel channel,
                              const Entry &entry,
                              bool all_channels = false,
-                             bool show_channel = false) {
+                             bool show_channel = false,
+                             bool stream_continuation = false) {
     if (!selection.active) {
         return std::nullopt;
     }
@@ -2529,7 +2602,7 @@ document_selection_for_entry(const TextSelection &selection,
     }
     DocumentBuilder builder;
     add_entry_blocks(builder, entry, all_channels ? entry.channel : channel,
-                     show_channel);
+                     show_channel, stream_continuation);
     if (builder.paragraphs.empty()) {
         return std::nullopt;
     }
@@ -2606,6 +2679,26 @@ std::string extract_document_selection(
     return text;
 }
 
+bool stream_continuation_in_entries(const std::vector<Entry> &entries,
+                                    std::size_t index,
+                                    Entry::Channel channel,
+                                    bool all_channels,
+                                    bool show_channel) {
+    if (all_channels || show_channel ||
+        channel != Entry::Channel::system || index >= entries.size() ||
+        !is_shell_stream_entry(entries[index])) {
+        return false;
+    }
+    for (std::size_t previous = index; previous-- > 0;) {
+        if (entries[previous].channel != channel) {
+            continue;
+        }
+        return is_shell_stream_entry(entries[previous]) &&
+               entries[previous].title == entries[index].title;
+    }
+    return false;
+}
+
 std::string selected_text_for(const TextSelection &selection,
                               const std::vector<Entry> &entries) {
     if (!selection.active || entries.empty()) {
@@ -2627,15 +2720,20 @@ std::string selected_text_for(const TextSelection &selection,
             entries[index].channel != selection.channel) {
             continue;
         }
+        const bool stream_continuation = stream_continuation_in_entries(
+            entries, index, selection.channel, selection.all_channels,
+            selection.all_channels);
         const auto range = document_selection_for_entry(
             selection, index, selection.channel, entries[index],
-            selection.all_channels, selection.all_channels);
+            selection.all_channels, selection.all_channels,
+            stream_continuation);
         if (!range) {
             continue;
         }
         DocumentBuilder builder;
         add_entry_blocks(builder, entries[index],
-                         selection.channel);
+                         selection.channel, false,
+                         stream_continuation);
         const std::string part =
             extract_document_selection(builder, *range);
         if (part.empty()) {
@@ -2842,11 +2940,13 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                 break;
             }
             const Entry &entry = *entry_ptr;
+            const bool stream_continuation =
+                cache.stream_continuation_at(index);
             DocumentBuilder entry_builder;
             add_entry_blocks(
                 entry_builder, entry,
                 include_all_channels ? entry.channel : channel,
-                show_channel_prefix);
+                show_channel_prefix, stream_continuation);
             std::vector<libliui::ui::DocumentBlock> entry_blocks;
             const libliui::ui::DocumentDesc entry_document =
                 entry_builder.make(entry_blocks);
@@ -2860,7 +2960,7 @@ void draw_entries_view(libliui::ui::Canvas &canvas,
                     ? document_selection_for_entry(
                           *selection, *source_index, channel,
                           entry, include_all_channels,
-                          show_channel_prefix)
+                          show_channel_prefix, stream_continuation)
                     : std::nullopt;
             if (entry_selection) {
                 (void)libliui::ui::draw_document_selection(
@@ -3322,7 +3422,40 @@ public:
     }
 
     Rect conversation_viewport_rect() const {
-        return conversation_rect();
+        Rect viewport = conversation_rect();
+        if (goal_) {
+            const float reserved = goal_strip_height + 8.0f;
+            viewport.y += reserved;
+            viewport.height =
+                std::max(80.0f, viewport.height - reserved);
+        }
+        return viewport;
+    }
+
+    Rect goal_strip_rect() const {
+        if (!goal_) {
+            return {};
+        }
+        const Rect base = conversation_rect();
+        return Rect{base.x, base.y, base.width, goal_strip_height};
+    }
+
+    Rect goal_toggle_rect() const {
+        if (!goal_) {
+            return {};
+        }
+        const Rect strip = goal_strip_rect();
+        return Rect{strip.x + strip.width - 148.0f,
+                    strip.y + 13.0f, 66.0f, 26.0f};
+    }
+
+    Rect goal_clear_rect() const {
+        if (!goal_) {
+            return {};
+        }
+        const Rect strip = goal_strip_rect();
+        return Rect{strip.x + strip.width - 76.0f,
+                    strip.y + 13.0f, 64.0f, 26.0f};
     }
 
     float conversation_max_scroll() const {
@@ -4037,10 +4170,11 @@ public:
             request_frame();
             return false;
         }
-        center_tab_ = CenterTab::trajectory;
         clear_text_selection();
-        trajectory_jump_seq_ = hit.seq;
-        trajectory_scroll_to_bottom_ = false;
+        search_jump_seq_ = hit.seq;
+        search_jump_channel_ =
+            hit.channel == "system" ? Entry::Channel::system
+                                    : Entry::Channel::conversation;
         status = "正在定位搜索命中…";
         request_frame();
         return true;
@@ -4070,6 +4204,47 @@ public:
             trajectory_scroll_to_bottom_ = false;
             settle_scroll_animation();
             trajectory_jump_seq_ = 0;
+            status = "已定位到搜索结果";
+            request_frame();
+            return;
+        }
+    }
+
+    void resolve_search_jump(libliui::ui::Canvas &canvas,
+                             const std::vector<Entry> &entries) {
+        if (search_jump_seq_ == 0) {
+            return;
+        }
+        const bool system =
+            search_jump_channel_ == Entry::Channel::system;
+        EntryViewCache &cache =
+            system ? system_view_cache_ : conversation_view_cache_;
+        cache.ensure_all(canvas, entries);
+        for (std::size_t index = 0; index < cache.indices.size();
+             ++index) {
+            const std::size_t entry_index = cache.indices[index];
+            if (entry_index >= entries.size() ||
+                entries[entry_index].id != search_jump_seq_) {
+                continue;
+            }
+            float offset = 0.0f;
+            float height = 0.0f;
+            if (!cache.entry_metrics(index, offset, height)) {
+                continue;
+            }
+            const float target = std::max(0.0f, offset - 16.0f);
+            if (system) {
+                system_scroll_ = target;
+                system_scroll_target_ = target;
+                system_scroll_to_bottom_ = false;
+            } else {
+                conversation_scroll_ = target;
+                conversation_scroll_target_ = target;
+                conversation_scroll_to_bottom_ = false;
+                conversation_follow_live_ = false;
+            }
+            settle_scroll_animation();
+            search_jump_seq_ = 0;
             status = "已定位到搜索结果";
             request_frame();
             return;
@@ -4152,6 +4327,149 @@ public:
         approval_command_.reset();
         approval_cv_.notify_all();
         request_frame();
+    }
+
+    std::optional<jing::UserQuestionAnswer> request_question(
+        const jing::UserQuestion &question) {
+        if (shutting_down_.load()) {
+            return std::nullopt;
+        }
+        {
+            std::lock_guard lock(question_mutex_);
+            if (agent && agent->stop_requested()) {
+                return std::nullopt;
+            }
+            question_waiting_ = true;
+            question_answer_.reset();
+        }
+        {
+            std::lock_guard lock(queue_mutex_);
+            events_.push_back(QueuedEvent{
+                .kind = QueuedEvent::Kind::question,
+                .question = question});
+        }
+        wake_ui();
+        std::unique_lock lock(question_mutex_);
+        if (agent && agent->stop_requested()) {
+            question_waiting_ = false;
+            return std::nullopt;
+        }
+        question_cv_.wait(lock, [&] {
+            return !question_waiting_ || shutting_down_.load() ||
+                   (agent && agent->stop_requested());
+        });
+        if (shutting_down_.load() ||
+            (agent && agent->stop_requested())) {
+            question_waiting_ = false;
+            question_answer_.reset();
+            return std::nullopt;
+        }
+        auto answer = question_answer_;
+        question_waiting_ = false;
+        return answer;
+    }
+
+    void resolve_question(bool skipped, std::size_t index) {
+        if (!pending_question_) {
+            return;
+        }
+        jing::UserQuestionAnswer answer;
+        if (skipped) {
+            answer.skipped = true;
+        } else if (index < pending_question_->options.size()) {
+            answer.selected =
+                pending_question_->options[index].label;
+        } else {
+            return;
+        }
+        {
+            std::lock_guard lock(question_mutex_);
+            question_answer_ = std::move(answer);
+            question_waiting_ = false;
+        }
+        pending_question_.reset();
+        question_cv_.notify_all();
+        status = busy_ ? "景正在思考…" : "待命";
+        request_frame();
+    }
+
+    void cancel_question() {
+        {
+            std::lock_guard lock(question_mutex_);
+            question_waiting_ = false;
+            question_answer_.reset();
+        }
+        pending_question_.reset();
+        question_cv_.notify_all();
+        request_frame();
+    }
+
+    void refresh_goal() {
+        if (!session_store) {
+            goal_.reset();
+            return;
+        }
+        goal_ = jing::read_goal(*session_store);
+    }
+
+    void toggle_goal() {
+        if (!session_store) {
+            return;
+        }
+        auto goal = jing::read_goal(*session_store);
+        if (!goal || goal->status == "completed") {
+            return;
+        }
+        if (goal->status == "active") {
+            goal->status = "paused";
+        } else {
+            goal->status = "active";
+            goal->blocked_reason.clear();
+            if (goal->round >= goal->max_rounds) {
+                goal->max_rounds = goal->round + 1;
+            }
+        }
+        goal->revision += 1;
+        goal->updated_at = jing::goal_now_ms();
+        if (!jing::write_goal(*session_store, *goal)) {
+            status = "目标保存失败";
+            request_frame();
+            return;
+        }
+        goal_ = goal;
+        if (goal->status == "active") {
+            (void)maybe_continue_goal();
+        }
+        request_frame();
+    }
+
+    void clear_goal() {
+        if (!session_store) {
+            return;
+        }
+        if (!session_store->set_goal({})) {
+            status = "目标清除失败";
+            request_frame();
+            return;
+        }
+        goal_.reset();
+        request_frame();
+    }
+
+    void pause_goal_for_stop() {
+        if (!session_store) {
+            return;
+        }
+        auto goal = jing::read_goal(*session_store);
+        if (!goal || goal->status != "active") {
+            return;
+        }
+        goal->status = "paused";
+        goal->revision += 1;
+        goal->updated_at = jing::goal_now_ms();
+        if (jing::write_goal(*session_store, *goal)) {
+            goal_ = goal;
+        }
     }
 
     bool shutting_down() const noexcept { return shutting_down_.load(); }
@@ -4446,9 +4764,15 @@ public:
         }
         conversation_scroll_to_bottom_ = true;
         request_frame();
-        if (agent) {
-            agent->set_account_token(account ? account->token() : "");
+        launch_worker(std::move(wish));
+    }
+
+    void launch_worker(std::string wish) {
+        if (!agent) {
+            return;
         }
+        worker_finished_.store(false);
+        agent->set_account_token(account ? account->token() : "");
         worker_ = std::thread([this, wish = std::move(wish)] {
             try {
                 (void)agent->run_turn(wish);
@@ -4471,15 +4795,80 @@ public:
                     .title = "景",
                     .text = {}});
             }
+            worker_finished_.store(true);
+            wake_ui();
         });
+    }
+
+    bool start_goal_round(const jing::Goal &goal) {
+        if (!agent || !session_store || busy_) {
+            return false;
+        }
+        model_menu_open_ = false;
+        permission_menu_open_ = false;
+        live_assistant_.clear();
+        live_conversation_entries_.clear();
+        turn_process_log_.clear();
+        turn_process_labels_.clear();
+        busy_ = true;
+        turn_cancelled_ = false;
+        conversation_follow_live_ = true;
+        status = "目标 · 第 " + std::to_string(goal.round) + "/" +
+                 std::to_string(goal.max_rounds) + " 轮";
+        const std::uint64_t entry_id = append_entry(
+            Entry::Channel::conversation, Entry::Kind::process,
+            "目标 · 继续",
+            "继续推进目标：\n" + goal.objective);
+        turn_start_seq_ = entry_id;
+        conversation_scroll_to_bottom_ = true;
+        request_frame();
+        launch_worker(jing::goal_continuation_prompt(goal));
+        return true;
+    }
+
+    bool maybe_continue_goal() {
+        if (shutting_down() || busy_ || worker_.joinable() || !agent ||
+            !session_store) {
+            return false;
+        }
+        auto goal = jing::read_goal(*session_store);
+        if (!goal || goal->status != "active") {
+            return false;
+        }
+        if (goal->round >= goal->max_rounds) {
+            goal->status = "blocked";
+            goal->blocked_reason =
+                "已达到最大轮次 " +
+                std::to_string(goal->max_rounds);
+            goal->revision += 1;
+            goal->updated_at = jing::goal_now_ms();
+            if (jing::write_goal(*session_store, *goal)) {
+                goal_ = goal;
+                status = "目标已达到最大轮次";
+            }
+            request_frame();
+            return false;
+        }
+        goal->round += 1;
+        goal->revision += 1;
+        goal->updated_at = jing::goal_now_ms();
+        if (!jing::write_goal(*session_store, *goal)) {
+            status = "目标保存失败";
+            request_frame();
+            return false;
+        }
+        goal_ = goal;
+        return start_goal_round(*goal);
     }
 
     bool cancel_current_turn() {
         if (!agent || !busy_) {
             return false;
         }
+        pause_goal_for_stop();
         agent->request_abort();
         resolve_approval(false);
+        cancel_question();
         status = "正在停止当前回合…";
         request_frame();
         return true;
@@ -4498,6 +4887,13 @@ public:
             approval_granted_ = false;
         }
         approval_cv_.notify_all();
+        {
+            std::lock_guard lock(question_mutex_);
+            question_waiting_ = false;
+            question_answer_.reset();
+        }
+        pending_question_.reset();
+        question_cv_.notify_all();
         if (agency_pump_.joinable()) {
             agency_pump_.request_stop();
             agency_pump_.join();
@@ -8705,6 +9101,28 @@ public:
     }
 
     void handle_pointer(const PointerEvent &event) {
+        if (pending_question_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                const std::size_t option_count =
+                    pending_question_->options.size();
+                for (std::size_t index = 0; index < option_count;
+                     ++index) {
+                    if (contains(question_option_rect(
+                                     *pending_question_, index),
+                                 event.x, event.y)) {
+                        resolve_question(false, index);
+                        return;
+                    }
+                }
+                if (pending_question_ &&
+                    contains(question_skip_rect(*pending_question_),
+                             event.x, event.y)) {
+                    resolve_question(true, 0);
+                }
+            }
+            return;
+        }
         if (approval_command_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
@@ -8716,6 +9134,23 @@ public:
                 }
             }
             return;
+        }
+        if (goal_ && !account_panel_open_ && !model_menu_open_ &&
+            !permission_menu_open_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                if (contains(goal_toggle_rect(), event.x, event.y)) {
+                    toggle_goal();
+                    return;
+                }
+                if (contains(goal_clear_rect(), event.x, event.y)) {
+                    clear_goal();
+                    return;
+                }
+                if (contains(goal_strip_rect(), event.x, event.y)) {
+                    return;
+                }
+            }
         }
         if (account_panel_open_) {
             if (event.type == PointerEventType::press &&
@@ -9295,21 +9730,6 @@ public:
         if (begin_scroll_drag(event.x, event.y)) {
             return;
         }
-        for (std::size_t index = 0; index < 2; ++index) {
-            if (!contains(center_tab_rect(index), event.x,
-                          event.y)) {
-                continue;
-            }
-            const CenterTab target =
-                index == 0 ? CenterTab::chat
-                           : CenterTab::trajectory;
-            if (center_tab_ != target) {
-                center_tab_ = target;
-                clear_text_selection();
-                request_frame();
-            }
-            return;
-        }
         if (handle_text_selection_press(event)) {
             return;
         }
@@ -9420,6 +9840,19 @@ public:
             input_modifiers_ = event.mods;
         }
         if (!event.pressed) {
+            return;
+        }
+        if (pending_question_) {
+            if (event.keysym == XKB_KEY_Escape) {
+                resolve_question(true, 0);
+            } else if (event.keysym >= XKB_KEY_1 &&
+                       event.keysym <= XKB_KEY_9) {
+                const std::size_t index = static_cast<std::size_t>(
+                    event.keysym - XKB_KEY_1);
+                if (index < pending_question_->options.size()) {
+                    resolve_question(false, index);
+                }
+            }
             return;
         }
         if (approval_command_) {
@@ -9805,6 +10238,7 @@ public:
             reset_appearance_caches();
         }
         theme_ = &theme;
+        refresh_goal();
         auto *document_tester = document_hit_tester();
         libliui::ui::Canvas canvas(base, theme);
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
@@ -10017,7 +10451,7 @@ public:
                     const std::string meta =
                         (time.empty() ? std::string{}
                                       : time + " · ") +
-                        "轨迹";
+                        (hit.channel == "system" ? "控制流" : "聊天");
                     (void)canvas.draw_text(
                         row.x + 8.0f, row.y + 36.0f,
                         ellipsize_utf8(meta, 22), TextRole::caption,
@@ -10142,90 +10576,66 @@ public:
             session_store ? session_store->entries() : empty_entries;
         const std::string current_session =
             session_store ? session_store->current_id() : std::string{};
-        {
-            const Rect tab_bar = center_tab_bar_rect();
-            for (std::size_t index = 0; index < 2; ++index) {
-                const Rect tab = center_tab_rect(index);
-                const bool active =
-                    (index == 0 && center_tab_ ==
-                                       CenterTab::chat) ||
-                    (index == 1 && center_tab_ ==
-                                       CenterTab::trajectory);
-                const std::string_view label =
-                    index == 0 ? "聊天" : "轨迹";
-                (void)canvas.draw_text(
-                    tab.x + 10.0f, tab.y + 19.0f, label,
-                    TextRole::label,
-                    active ? ThemeColor::accent
+        if (goal_) {
+            const jing::Goal &goal = *goal_;
+            const Rect strip = goal_strip_rect();
+            (void)canvas.fill(strip, 12.0f, ThemeColor::elevated);
+            (void)canvas.stroke(strip, 12.0f, 1.0f,
+                                ThemeColor::border);
+            std::string status_text;
+            if (goal.status == "active") {
+                status_text = "进行中";
+            } else if (goal.status == "paused") {
+                status_text = "已暂停";
+            } else if (goal.status == "completed") {
+                status_text = "已完成";
+            } else if (goal.status == "blocked") {
+                status_text = "已阻塞";
+            } else {
+                status_text = goal.status;
+            }
+            const ThemeColor goal_color =
+                goal.status == "blocked"
+                    ? ThemeColor::danger
+                    : (goal.status == "active"
+                           ? ThemeColor::accent
                            : ThemeColor::text_dim);
-                if (active) {
-                    (void)canvas.fill(
-                        Rect{tab.x + 8.0f, tab.y + tab.height - 2.0f,
-                             tab.width - 16.0f, 2.0f},
-                        1.0f, ThemeColor::accent);
-                }
+            (void)canvas.draw_text(
+                strip.x + 12.0f, strip.y + 20.0f,
+                "目标 · " + status_text + " · 第 " +
+                    std::to_string(goal.round) + "/" +
+                    std::to_string(goal.max_rounds) + " 轮",
+                TextRole::label, goal_color);
+            (void)canvas.draw_text(
+                strip.x + 12.0f, strip.y + 40.0f,
+                ellipsize_utf8(goal.objective, 40),
+                TextRole::body, ThemeColor::text_dim);
+            if (goal.status != "completed") {
+                libliui::ui::ButtonDesc toggle;
+                toggle.label =
+                    goal.status == "active" ? "暂停" : "继续";
+                toggle.kind = libliui::ui::ButtonKind::secondary;
+                toggle.height = 26.0f;
+                (void)libliui::ui::draw_button(
+                    canvas, goal_toggle_rect(), toggle);
             }
-            if (center_tab_ == CenterTab::trajectory) {
-                std::string caption =
-                    "SQLite · 会话 " + current_session;
-                std::size_t total_entries = entries.size();
-                if (session_store) {
-                    for (const jing::SessionSummary &summary :
-                         session_store->sessions()) {
-                        if (summary.id != current_session) {
-                            continue;
-                        }
-                        if (!summary.parent_id.empty()) {
-                            caption += " · 分支";
-                        }
-                        if (summary.archived) {
-                            caption += " · 已归档";
-                        }
-                        total_entries = summary.entry_count;
-                        break;
-                    }
-                }
-                caption += " · " +
-                           std::to_string(total_entries) + " 条";
-                caption = truncate_text(caption, 80);
-                libliui::ui::LabelDesc detail;
-                detail.text = caption;
-                detail.role = TextRole::caption;
-                detail.color = ThemeColor::text_dim;
-                detail.align = libliui::ui::LabelAlign::right;
-                (void)libliui::ui::draw_label(
-                    canvas,
-                    {tab_bar.x + 160.0f, tab_bar.y + 4.0f,
-                     std::max(0.0f, tab_bar.width - 164.0f), 22.0f},
-                    detail);
-            }
+            libliui::ui::ButtonDesc clear;
+            clear.label = "清除";
+            clear.kind = libliui::ui::ButtonKind::secondary;
+            clear.height = 26.0f;
+            (void)libliui::ui::draw_button(
+                canvas, goal_clear_rect(), clear);
         }
-        if (center_tab_ == CenterTab::trajectory) {
-            draw_entries_view(canvas, entries, trajectory_view_cache_,
-                              document_tester,
-                              Entry::Channel::conversation,
-                              conversation_viewport_rect(),
-                              "还没有轨迹事件。",
-                              trajectory_scroll_,
-                              trajectory_scroll_to_bottom_,
-                              current_session, &text_selection_,
-                              &trajectory_scroll_target_, true, true);
-            if (trajectory_jump_seq_ != 0) {
-                trajectory_view_cache_.ensure_all(canvas, entries);
-            }
-            resolve_trajectory_jump(entries);
-        } else {
-            draw_entries_view(canvas, entries, conversation_view_cache_,
-                              document_tester,
-                              Entry::Channel::conversation,
-                              conversation_viewport_rect(),
-                              "说出你的愿望，景会在这里推理并回答。",
-                              conversation_scroll_,
-                              conversation_scroll_to_bottom_,
-                              current_session, &text_selection_,
-                              &conversation_scroll_target_, false, false,
-                              &live_conversation_entries_);
-        }
+        draw_entries_view(canvas, entries, conversation_view_cache_,
+                          document_tester,
+                          Entry::Channel::conversation,
+                          conversation_viewport_rect(),
+                          "说出你的愿望，景会在这里推理并回答。",
+                          conversation_scroll_,
+                          conversation_scroll_to_bottom_,
+                          current_session, &text_selection_,
+                          &conversation_scroll_target_, false, false,
+                          &live_conversation_entries_);
 
         const Rect panel = input_panel_rect();
         (void)canvas.fill(panel, 16.0f, ThemeColor::elevated);
@@ -10364,6 +10774,7 @@ public:
                           system_scroll_, system_scroll_to_bottom_,
                           current_session, &text_selection_,
                           &system_scroll_target_);
+        resolve_search_jump(canvas, entries);
 
         if (approval_command_) {
             (void)canvas.base().fill_rect(
@@ -10407,20 +10818,79 @@ public:
                 "Enter 允许执行 · Esc 拒绝", TextRole::caption,
                 ThemeColor::text_dim);
         }
-        if (permission_menu_open_ && !account_panel_open_) {
+        if (pending_question_) {
+            const jing::UserQuestion &question = *pending_question_;
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            const Rect dialog = question_panel_rect(question);
+            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
+            (void)canvas.draw_text(
+                dialog.x + 24.0f, dialog.y + 40.0f,
+                question.header.empty() ? "需要你的选择"
+                                        : question.header,
+                TextRole::title, ThemeColor::text);
+            DocumentBuilder question_builder;
+            add_display_text(question_builder, question.question,
+                             TextRole::body, ThemeColor::text_dim,
+                             0.0f, false);
+            std::vector<libliui::ui::DocumentBlock> question_blocks;
+            const libliui::ui::DocumentDesc question_document =
+                question_builder.make(question_blocks);
+            (void)libliui::ui::draw_document(
+                canvas,
+                Rect{dialog.x + 24.0f, dialog.y + 58.0f,
+                     dialog.width - 48.0f, 68.0f},
+                question_document);
+            for (std::size_t index = 0;
+                 index < question.options.size(); ++index) {
+                const Rect row = question_option_rect(question, index);
+                libliui::ui::ButtonDesc option;
+                const std::string option_label =
+                    std::to_string(index + 1) + ". " +
+                    question.options[index].label;
+                option.label = option_label;
+                option.kind =
+                    libliui::ui::ButtonKind::secondary;
+                option.height = row.height;
+                (void)libliui::ui::draw_button(canvas, row, option);
+                if (!question.options[index].description.empty()) {
+                    (void)canvas.draw_text(
+                        row.x + 2.0f, row.y + 52.0f,
+                        ellipsize_utf8(
+                            question.options[index].description, 52),
+                        TextRole::caption, ThemeColor::text_dim);
+                }
+            }
+            libliui::ui::ButtonDesc skip;
+            skip.label = "跳过";
+            skip.kind = libliui::ui::ButtonKind::secondary;
+            skip.height = 36.0f;
+            (void)libliui::ui::draw_button(
+                canvas, question_skip_rect(question), skip);
+            (void)canvas.draw_text(
+                dialog.x + dialog.width - 240.0f,
+                dialog.y + dialog.height - 28.0f,
+                "数字键选择 · Esc 跳过", TextRole::caption,
+                ThemeColor::text_dim);
+        }
+        if (permission_menu_open_ && !account_panel_open_ &&
+            !pending_question_) {
             draw_permission_menu(canvas);
         }
         if (model_menu_open_ && !account_panel_open_ &&
-            !permission_menu_open_) {
+            !permission_menu_open_ && !pending_question_) {
             draw_model_menu(canvas);
         }
         if (session_context_menu_open_ && !approval_command_ &&
-            !account_panel_open_) {
+            !account_panel_open_ && !pending_question_) {
             draw_session_context_menu(canvas);
         }
         if (text_context_menu_target_ !=
                 TextContextMenuTarget::none &&
-            !approval_command_ && !account_panel_open_) {
+            !approval_command_ && !account_panel_open_ &&
+            !pending_question_) {
             draw_text_context_menu(canvas);
         }
         if (account_panel_open_) {
@@ -10996,6 +11466,47 @@ private:
                     node_view == "jing.approval.allow");
                 return finish();
             }
+            if (node_view == "jing.question.skip") {
+                if (!app->pending_question_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->resolve_question(true, 0);
+                return finish();
+            }
+            if (node_view.starts_with("jing.question.option.")) {
+                if (!app->pending_question_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string_view suffix =
+                    node_view.substr(
+                        std::string_view("jing.question.option.")
+                            .size());
+                std::size_t index = 0;
+                const auto parsed = std::from_chars(
+                    suffix.data(), suffix.data() + suffix.size(),
+                    index);
+                if (parsed.ec != std::errc() ||
+                    parsed.ptr != suffix.data() + suffix.size() ||
+                    index >= app->pending_question_->options.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                app->resolve_question(false, index);
+                return finish();
+            }
+            if (node_view == "jing.goal.toggle") {
+                if (!app->goal_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->toggle_goal();
+                return finish();
+            }
+            if (node_view == "jing.goal.clear") {
+                if (!app->goal_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->clear_goal();
+                return finish();
+            }
             if (node_view == "jing.stop") {
                 if (!app->cancel_current_turn()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -11285,20 +11796,6 @@ private:
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
             }
         }
-        if (std::strncmp(node, "jing.tab.", 9) == 0 &&
-            std::strcmp(action, "invoke") == 0) {
-            if (std::strcmp(node, "jing.tab.chat") == 0) {
-                app->center_tab_ = CenterTab::chat;
-            } else if (std::strcmp(node, "jing.tab.trajectory") == 0) {
-                app->center_tab_ = CenterTab::trajectory;
-            } else {
-                return LIBLIUI_RESULT_INVALID_ARGUMENT;
-            }
-            app->clear_text_selection();
-            app->request_frame();
-            app->sync_world();
-            return LIBLIUI_RESULT_OK;
-        }
         if ((std::strcmp(node, "jing.chat") == 0 ||
              std::strcmp(node, "jing.log") == 0) &&
             std::strcmp(action, "scroll") == 0) {
@@ -11322,12 +11819,6 @@ private:
                     target = &app->system_scroll_target_;
                     maximum = app->system_max_scroll();
                     viewport = system_rect().height;
-                } else if (app->center_tab_ ==
-                           CenterTab::trajectory) {
-                    target = &app->trajectory_scroll_target_;
-                    maximum = app->trajectory_max_scroll();
-                    viewport =
-                        app->conversation_viewport_rect().height;
                 } else {
                     target = &app->conversation_scroll_target_;
                     maximum = app->conversation_max_scroll();
@@ -12570,37 +13061,7 @@ private:
         wish_node.action_count = 3;
         set_node(wish_node);
 
-        static const char *tab_actions[] = {"invoke"};
-        for (std::size_t index = 0; index < 2; ++index) {
-            libliui_agency_node_desc tab_node{};
-            tab_node.struct_size =
-                static_cast<std::uint32_t>(sizeof(tab_node));
-            const bool active =
-                (index == 0 && center_tab_ == CenterTab::chat) ||
-                (index == 1 && center_tab_ == CenterTab::trajectory);
-            tab_node.id =
-                index == 0 ? "jing.tab.chat" : "jing.tab.trajectory";
-            tab_node.parent = "jing.window";
-            tab_node.role = "tab";
-            tab_node.name = index == 0 ? "聊天" : "轨迹";
-            tab_node.description =
-                index == 0 ? "当前会话的聊天记录" : "当前会话的 SQLite 轨迹";
-            const Rect tab = center_tab_rect(index);
-            tab_node.bounds[0] = tab.x;
-            tab_node.bounds[1] = tab.y;
-            tab_node.bounds[2] = tab.width;
-            tab_node.bounds[3] = tab.height;
-            tab_node.flags =
-                (active ? LIBLIUI_AGENCY_NODE_SELECTED : 0u) |
-                LIBLIUI_AGENCY_NODE_FOCUSABLE;
-            tab_node.actions = tab_actions;
-            tab_node.action_count = 1;
-            set_node(tab_node);
-        }
-
         static const char *scroll_actions[] = {"scroll"};
-        const bool trajectory =
-            center_tab_ == CenterTab::trajectory;
         libliui_agency_node_desc chat_scroll_node{};
         chat_scroll_node.struct_size =
             static_cast<std::uint32_t>(sizeof(chat_scroll_node));
@@ -12608,8 +13069,7 @@ private:
         chat_scroll_node.parent = "jing.window";
         chat_scroll_node.role = "scroll_pane";
         chat_scroll_node.name = "会话";
-        chat_scroll_node.description =
-            trajectory ? "当前轨迹视口" : "当前聊天视口";
+        chat_scroll_node.description = "当前聊天视口";
         const Rect chat_viewport = conversation_viewport_rect();
         chat_scroll_node.bounds[0] = chat_viewport.x;
         chat_scroll_node.bounds[1] = chat_viewport.y;
@@ -12617,13 +13077,9 @@ private:
         chat_scroll_node.bounds[3] = chat_viewport.height;
         chat_scroll_node.flags =
             LIBLIUI_AGENCY_NODE_HAS_NUMERIC;
-        chat_scroll_node.numeric_value =
-            trajectory ? trajectory_scroll_target_
-                       : conversation_scroll_target_;
+        chat_scroll_node.numeric_value = conversation_scroll_target_;
         chat_scroll_node.numeric_min = 0.0;
-        chat_scroll_node.numeric_max =
-            trajectory ? trajectory_max_scroll()
-                       : conversation_max_scroll();
+        chat_scroll_node.numeric_max = conversation_max_scroll();
         chat_scroll_node.numeric_increment = 48.0;
         chat_scroll_node.actions = scroll_actions;
         chat_scroll_node.action_count = 1;
@@ -12769,6 +13225,121 @@ private:
                 "jing.approval.deny", approval_deny_rect(),
                 "拒绝", "拒绝当前等待确认的系统操作");
         }
+        if (pending_question_) {
+            const jing::UserQuestion &question = *pending_question_;
+            const std::string header =
+                question.header.empty() ? "需要你的选择"
+                                        : question.header;
+            libliui_agency_node_desc dialog{};
+            dialog.struct_size =
+                static_cast<std::uint32_t>(sizeof(dialog));
+            dialog.id = "jing.question";
+            dialog.parent = "jing.window";
+            dialog.role = "dialog";
+            dialog.name = header.c_str();
+            dialog.description = "需要用户选择的决策";
+            dialog.value = question.question.c_str();
+            const Rect panel = question_panel_rect(question);
+            dialog.bounds[0] = panel.x;
+            dialog.bounds[1] = panel.y;
+            dialog.bounds[2] = panel.width;
+            dialog.bounds[3] = panel.height;
+            dialog.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+            set_dynamic_node(dialog);
+            for (std::size_t index = 0;
+                 index < question.options.size(); ++index) {
+                const std::string id =
+                    "jing.question.option." +
+                    std::to_string(index);
+                const std::string label =
+                    std::to_string(index + 1) + ". " +
+                    question.options[index].label;
+                const Rect rect =
+                    question_option_rect(question, index);
+                libliui_agency_node_desc button{};
+                button.struct_size =
+                    static_cast<std::uint32_t>(sizeof(button));
+                button.id = id.c_str();
+                button.parent = "jing.question";
+                button.role = "button";
+                button.name = label.c_str();
+                button.description =
+                    question.options[index].description.c_str();
+                button.bounds[0] = rect.x;
+                button.bounds[1] = rect.y;
+                button.bounds[2] = rect.width;
+                button.bounds[3] = rect.height;
+                button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                button.actions = invoke_actions;
+                button.action_count = 1;
+                set_dynamic_node(button);
+            }
+            const Rect skip = question_skip_rect(question);
+            libliui_agency_node_desc skip_button{};
+            skip_button.struct_size =
+                static_cast<std::uint32_t>(sizeof(skip_button));
+            skip_button.id = "jing.question.skip";
+            skip_button.parent = "jing.question";
+            skip_button.role = "button";
+            skip_button.name = "跳过";
+            skip_button.description = "跳过这个问题并继续";
+            skip_button.bounds[0] = skip.x;
+            skip_button.bounds[1] = skip.y;
+            skip_button.bounds[2] = skip.width;
+            skip_button.bounds[3] = skip.height;
+            skip_button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+            skip_button.actions = invoke_actions;
+            skip_button.action_count = 1;
+            set_dynamic_node(skip_button);
+        }
+        if (goal_) {
+            const jing::Goal &goal = *goal_;
+            const Rect strip = goal_strip_rect();
+            libliui_agency_node_desc goal_node{};
+            goal_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(goal_node));
+            goal_node.id = "jing.goal";
+            goal_node.parent = "jing.window";
+            goal_node.role = "label";
+            goal_node.name = "目标";
+            goal_node.description = goal.status.c_str();
+            goal_node.value = goal.objective.c_str();
+            goal_node.bounds[0] = strip.x;
+            goal_node.bounds[1] = strip.y;
+            goal_node.bounds[2] = strip.width;
+            goal_node.bounds[3] = strip.height;
+            goal_node.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+            set_dynamic_node(goal_node);
+            const auto add_goal_button =
+                [&](const char *id, const Rect &rect,
+                    const char *name, const char *description) {
+                    libliui_agency_node_desc button{};
+                    button.struct_size =
+                        static_cast<std::uint32_t>(sizeof(button));
+                    button.id = id;
+                    button.parent = "jing.goal";
+                    button.role = "button";
+                    button.name = name;
+                    button.description = description;
+                    button.bounds[0] = rect.x;
+                    button.bounds[1] = rect.y;
+                    button.bounds[2] = rect.width;
+                    button.bounds[3] = rect.height;
+                    button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    button.actions = invoke_actions;
+                    button.action_count = 1;
+                    set_dynamic_node(button);
+                };
+            if (goal.status != "completed") {
+                add_goal_button(
+                    "jing.goal.toggle", goal_toggle_rect(),
+                    goal.status == "active" ? "暂停" : "继续",
+                    goal.status == "active" ? "暂停目标自动推进"
+                                            : "继续目标自动推进");
+            }
+            add_goal_button("jing.goal.clear", goal_clear_rect(),
+                            "清除", "清除当前目标");
+        }
 
         const Rect sidebar_view = sidebar_session_viewport();
         const std::vector<jing::SessionSummary> empty_sessions;
@@ -12868,7 +13439,9 @@ private:
                     session_title_for(hit.session_id) + " · " +
                     event_title;
                 const std::string description =
-                    std::string("轨迹 · 事件 ") +
+                    std::string(hit.channel == "system" ? "控制流"
+                                                         : "聊天") +
+                    " · 事件 " +
                     std::to_string(hit.seq);
                 libliui_agency_node_desc hit_node{};
                 hit_node.struct_size =
@@ -13774,6 +14347,30 @@ private:
                 set_input_focus(false);
                 continue;
             }
+            if (queued.kind == QueuedEvent::Kind::question) {
+                bool question_waiting = false;
+                {
+                    std::lock_guard lock(question_mutex_);
+                    question_waiting = question_waiting_;
+                }
+                if (!question_waiting ||
+                    (agent && agent->stop_requested()) ||
+                    shutting_down_.load()) {
+                    continue;
+                }
+                if (search_focused_) {
+                    set_search_focus(false);
+                }
+                model_menu_open_ = false;
+                permission_menu_open_ = false;
+                session_context_menu_open_ = false;
+                account_panel_open_ = false;
+                pending_question_ = std::move(queued.question);
+                status = "等待你的选择";
+                set_input_focus(false);
+                request_frame();
+                continue;
+            }
             const jing::AgentEvent &event = queued.agent;
             switch (event.kind) {
                 case jing::AgentEventKind::usage:
@@ -13875,6 +14472,16 @@ private:
                     if (event.title == "web_search") {
                         call_title = "网络 · 搜索";
                     }
+                    if (event.title == "ask_user_question") {
+                        call_title = "询问";
+                    }
+                    if (event.title == "create_goal") {
+                        call_title = "目标 · 创建";
+                    } else if (event.title == "get_goal") {
+                        call_title = "目标 · 查看";
+                    } else if (event.title == "update_goal") {
+                        call_title = "目标 · 更新";
+                    }
                     try {
                         const nlohmann::json arguments =
                             nlohmann::json::parse(event.text);
@@ -13901,6 +14508,12 @@ private:
                                           arguments["job_id"]
                                               .get<std::string>();
                             }
+                        } else if (event.title == "ask_user_question" &&
+                                   arguments.is_object() &&
+                                   arguments.contains("question") &&
+                                   arguments["question"].is_string()) {
+                            display =
+                                arguments["question"].get<std::string>();
                         } else if (arguments.is_object() &&
                             arguments.contains("command") &&
                             arguments["command"].is_string()) {
@@ -14007,6 +14620,12 @@ private:
                             file_tool_label(event.title) + "结果";
                     } else if (event.title == "web_search") {
                         result_title = "网络 · 搜索结果";
+                    } else if (event.title == "ask_user_question") {
+                        result_title = "询问 · 回答";
+                    } else if (event.title == "create_goal" ||
+                               event.title == "get_goal" ||
+                               event.title == "update_goal") {
+                        result_title = "目标 · 结果";
                     }
                     const std::uint64_t result_entry = append_entry(
                         Entry::Channel::system, Entry::Kind::tool,
@@ -14123,6 +14742,10 @@ private:
                     break;
                 }
             }
+        }
+        if (worker_finished_.exchange(false) && worker_.joinable()) {
+            worker_.join();
+            (void)maybe_continue_goal();
         }
         request_frame();
     }
@@ -14249,6 +14872,9 @@ private:
     bool search_focused_ = false;
     bool search_current_only_ = false;
     std::uint64_t trajectory_jump_seq_ = 0;
+    std::uint64_t search_jump_seq_ = 0;
+    Entry::Channel search_jump_channel_ =
+        Entry::Channel::conversation;
     ScrollDragTarget scroll_drag_target_ = ScrollDragTarget::none;
     float scroll_drag_grab_ = 0.0f;
     bool busy_ = false;
@@ -14276,7 +14902,10 @@ private:
     bool conversation_follow_live_ = false;
     bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;
+    std::optional<jing::UserQuestion> pending_question_;
+    std::optional<jing::Goal> goal_;
     std::thread worker_;
+    std::atomic<bool> worker_finished_{false};
     std::jthread agency_pump_;
     libliui_desktop_session *desktop_session_ = nullptr;
     mutable std::recursive_mutex desktop_session_mutex_;
@@ -14408,6 +15037,10 @@ private:
     std::condition_variable approval_cv_;
     bool approval_waiting_ = false;
     bool approval_granted_ = false;
+    std::mutex question_mutex_;
+    std::condition_variable question_cv_;
+    bool question_waiting_ = false;
+    std::optional<jing::UserQuestionAnswer> question_answer_;
     std::atomic_bool shutting_down_{false};
 };
 
@@ -14512,6 +15145,13 @@ int run_rpc_mode(jing::AgentSettings settings) {
                 store, settings.workspace_root);
         });
     std::mutex store_mutex;
+    settings.goal_tool =
+        [&store, &store_mutex](std::string_view name,
+                               std::string_view arguments)
+            -> std::string {
+        std::lock_guard lock(store_mutex);
+        return jing::goal_tool_call(store, name, arguments);
+    };
     settings.search_sessions =
         [&](std::string_view query, std::string_view session_id,
             std::size_t limit) -> std::string {
@@ -15710,6 +16350,15 @@ int main(int argc, char **argv) {
     settings.tool_filter = [&app](std::string_view name) {
         return app.agent_tool_allowed(name);
     };
+    settings.goal_tool =
+        [&app](std::string_view name, std::string_view arguments)
+            -> std::string {
+        if (!app.session_store) {
+            return R"({"ok":false,"error":"session store unavailable"})";
+        }
+        return jing::goal_tool_call(*app.session_store, name,
+                                    arguments);
+    };
     settings.tool_result_preview =
         [&app](std::string_view name, std::string_view result) {
         return app.agent_tool_result_preview(name, result);
@@ -15932,7 +16581,11 @@ int main(int argc, char **argv) {
         [&app](jing::AgentEvent event) {
             app.enqueue_agent(std::move(event));
         },
-        std::move(shell_runner));
+        std::move(shell_runner),
+        [&app](const jing::UserQuestion &question)
+            -> std::optional<jing::UserQuestionAnswer> {
+            return app.request_question(question);
+        });
     (void)app.agent->set_history(app.session_store->agent_history());
     app.apply_session_settings();
 
