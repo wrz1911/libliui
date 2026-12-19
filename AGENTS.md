@@ -75,6 +75,10 @@
   活到引用它的绘制提交；渲染器在帧回调返回后提交，不要在辅助函数里创建后
   立即销毁。Fresh-Agent 曾因此触发 `VK_ERROR_DEVICE_LOST`；用帧作用域 arena
   或跨帧缓存，并把陷阱写进 recipe。详见 `AGENT-ACCEPTANCE` 第三轮记录。
+- 冷启动/热运行（B-603）：真实景拥有完整会话和工程记忆，清缓存只用于
+  “冷启动”自足性验收；日常是热运行，在同一 state/work 上继续迭代，不要用
+  清缓存代替上下文/记忆管理。第四轮保持同一 state/work，验证了
+  command/input/time 与时间动画；验收需同时覆盖两种形态。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

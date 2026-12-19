@@ -201,6 +201,38 @@ JSON-RPC/socket 客户端，也不允许通过 `importlib` 复用 `scripts/lap`*
 
 资源生命周期这个陷阱已经补进 [LLM-RECIPES.md](LLM-RECIPES.md) 的渐变 recipe。
 
+## LLM-native 热运行验收（2026-12-19）
+
+按项目所有者说明，真实景拥有完整会话和工程记忆；因此这一轮不清空
+`state4` 或 `/work`，而是在同一会话、同一程序上继续扩展。任务是在已有
+动作界面上接通 `command`、`input.inject`、`time.control`：
+
+- grant 增加 COMMAND、INPUT、TIME；最终 capabilities 为
+  `observe/act/input/command/time/render`；
+- 注册 LAP command `scene.reset`（可由 `describe` 发现），把按钮从 done
+  重置为 idle；
+- 注册 World input handler，把 pointer 事件通过公开
+  `Window::inject_pointer` 注入真实窗口指针回调，点击热区触发同一状态机；
+- 用 World time 驱动卡片上方光条动画，验证 pause/step/resume；
+- 使用同一个持久 LAP Session 验证完整链路：
+  - 初始 seq 12：`run-button=运行/idle`；
+  - `act press` → seq 14：`已完成/done`；
+  - `command scene.reset {}` → seq 16：`运行/idle`；
+  - `input.inject` pointer press+release（330,392）→ seq 18：
+    `已完成/done`；独立复核也得到同样的 seq/value；
+  - 再次 reset → seq 20：`运行/idle`；
+  - 热区按下后移出、再在热区外抬起，以及取消释放，都保持 idle；
+  - `time.control pause` 冻结在 10275.666199ms，两次截图像素完全一致；
+    `step 600` 推进到 10875.666199ms，变化仅限动画光条区域；
+    `resume` 后时间继续推进；
+- 最终程序 1157 行；`lap run`/`lap session`/`lap stop` 都来自正式入口，
+  没有自定义 socket 客户端；应用日志无残留错误，无残留进程。
+
+本轮证明景可以在**不丢记忆**的情况下持续迭代同一作品，并把新能力接进
+同一个 World、同一个 LAP 会话和同一条渲染路径。证据保存在
+`/work/out/final_steps.jsonl`、`/work/out/final_session_out.jsonl` 和
+`/work/out/final_proof.md`。
+
 ## 当前边界
 
 - 固定验收场景证明公开 API 能组合出复杂场景并读回真实像素；受控

@@ -669,6 +669,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-600 | LLM-native 的“统一/自由”边界：LAP 协议、World 语义、身份/时间/授权、ABI 与可验证原则统一；视觉风格、控件长相、布局、recipe 的具体呈现不统一，属于应用/创作者/LLM 的作品。`libliui_ui` 控件与 `draw_*` 快速入口明确为 demo/reference，不是强制控件库；保持最大灵活性和创造力 | 用户明确强调不要成为 Qt/GTK 式预设风格库：统一协议和原则，让每个程序有自己的个性视觉；框架给法，应用给形；LLM 生成不是统一审美复制；写入 LLM-NATIVE §1.1、LLM-RECIPES、llms.txt/README；无 API/ABI 变化 |
 | B-601 | 可选 debug sidecar：`scripts/lap debug --pid PID [--socket SOCKET] [--capture PNG]` 读取 /proc 基本信息，可选复用 LAP observe/render，再调用 GDB `-batch -p PID -ex "thread apply all bt"`；输出结构化 JSON，GDB 缺失或 ptrace 被拒时记录错误但不影响主路径；不要求应用链接、不改核心 ABI/协议 | 补齐 LAP 结构化观察不足时的低层调试入口（崩溃/线程/GPU/驱动），同时保持“LAP 是主观察路径、GDB 是最后手段、debug 可选”的边界；测试覆盖进程信息、snapshot、PNG 与 GDB 回溯；B-599、B-600 |
 | B-602 | 持久 LAP 入口：`scripts/lap run` 启动并保留应用/World（socket/PID/log）；`lap session` 在一条 LAP Session 中执行 JSONL 方法（`render.snapshot` 可用 `capture` 步骤落盘）；`lap capture`/`lap call` 每次新 Session 但仍操作同一 World；`lap stop` 收尾。无协议/核心 ABI 变化 | 解决动作链验证必须由 Agent 自己写 JSON-RPC/socket 客户端的问题；让 LLM 用结构化 CLI 完成多步 observe→act→observe；每次调用自动申请静态 grant 的 session；需要同一 Session 授权时用 `lap session`；`core.lap_persistent` 覆盖 run/session/capture/stop；B-599、B-601 |
+| B-603 | 冷启动与热运行双轨：冷启动清空会话/缓存/工作区、只给当前公开材料，验证新 Agent 的自足重现；热运行保留完整会话与工程，在同一作品上继续迭代，反映真实景的完整记忆；清缓存只是测试仪器，不作为日常模式。第四轮在同一 state/work 上验证 command/input/time 与时间动画 | 用户明确“真实的景拥有完整记忆，反过来”；避免把重置记忆误当正常使用；验收需同时覆盖可重现与持续协作；LLM-NATIVE §3.1、AGENT-ACCEPTANCE 热运行记录；不改变运行时/ABI |
 
 ## 3. 继承自 Lyren
 
