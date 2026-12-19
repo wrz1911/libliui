@@ -1,0 +1,216 @@
+// Real-window Path benchmark: persistent paths, recreated same geometry, and
+// new geometry per frame. It times the frame callback recording only; frame
+// intervals are scheduling context, not GPU completion. See PERFORMANCE.md.
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "libliui/core/application.hpp"
+#include "libliui/core/canvas.hpp"
+#include "libliui/core/path.hpp"
+#include "libliui/core/window.hpp"
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double milliseconds(Clock::duration duration) {
+    return std::chrono::duration<double, std::milli>(duration).count();
+}
+
+double percentile(std::vector<double> values, double fraction) {
+    if (values.empty()) {
+        return 0.0;
+    }
+    std::sort(values.begin(), values.end());
+    const std::size_t index = std::min(
+        values.size() - 1,
+        static_cast<std::size_t>(static_cast<double>(values.size()) * fraction));
+    return values[index];
+}
+
+bool fill_paths(libliui::core::Canvas &canvas,
+                const std::vector<libliui::core::Path> &paths) {
+    for (const libliui::core::Path &path : paths) {
+        if (!libliui::core::fill_path(
+                canvas, path,
+                libliui::core::Color{0.85f, 0.38f, 0.18f, 1.0f})) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool build_paths(std::size_t count, float offset,
+                 std::vector<libliui::core::Path> &paths) {
+    paths.clear();
+    paths.reserve(count);
+    for (std::size_t index = 0; index < count; ++index) {
+        auto created = libliui::core::Path::create();
+        if (!created) {
+            return false;
+        }
+        const float x = 20.0f +
+                        static_cast<float>(index % 8u) * 112.0f +
+                        offset;
+        const float y = 20.0f +
+                        static_cast<float>(index / 8u) * 72.0f +
+                        offset * 0.5f;
+        if (!created->rounded_rect(
+                libliui::core::Rect{x, y, 92.0f, 64.0f}, 14.0f)) {
+            return false;
+        }
+        paths.push_back(std::move(*created));
+    }
+    return true;
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    const std::string_view mode = argc > 1 ? argv[1] : "reuse";
+    if (mode != "reuse" && mode != "recreate" && mode != "new") {
+        std::fprintf(stderr,
+                     "usage: %s reuse|recreate|new [paths] [frames]\n",
+                     argv[0]);
+        return 2;
+    }
+    int path_count = argc > 2 ? std::atoi(argv[2]) : 64;
+    int frame_count = argc > 3 ? std::atoi(argv[3]) : 60;
+    if (path_count < 0 || path_count > 512 || frame_count < 1 ||
+        frame_count > 600) {
+        std::fprintf(stderr, "invalid paths/frames\n");
+        return 2;
+    }
+    if (std::getenv("WAYLAND_DISPLAY") == nullptr &&
+        std::getenv("WAYLAND_SOCKET") == nullptr) {
+        std::printf("SKIP: no Wayland session\n");
+        return 0;
+    }
+
+    auto application =
+        libliui::core::Application::create(libliui::core::Backend::Wayland);
+    if (!application) {
+        std::fprintf(stderr, "benchmark: application creation failed\n");
+        return 1;
+    }
+
+    std::vector<libliui::core::Path> persistent_paths;
+    if (mode == "reuse" &&
+        !build_paths(static_cast<std::size_t>(path_count), 0.0f,
+                     persistent_paths)) {
+        std::fprintf(stderr, "benchmark: persistent path creation failed\n");
+        return 1;
+    }
+
+    std::optional<libliui::core::Window> window;
+    std::vector<double> record_ms;
+    std::vector<double> frame_interval_ms;
+    constexpr std::size_t warmup_frames = 5;
+    const std::size_t total_frames =
+        warmup_frames + static_cast<std::size_t>(frame_count);
+    std::size_t frame_index = 0;
+    bool failed = false;
+    std::optional<Clock::time_point> previous_start;
+
+    libliui::core::Window::Callbacks callbacks;
+    callbacks.frame = [&](libliui::core::Canvas &canvas) {
+        if (failed || frame_index >= total_frames) {
+            return;
+        }
+        const Clock::time_point start = Clock::now();
+        if (previous_start && frame_index >= warmup_frames) {
+            frame_interval_ms.push_back(
+                milliseconds(start - *previous_start));
+        }
+        previous_start = start;
+
+        const Clock::time_point draw_start = Clock::now();
+        bool drawn = false;
+        if (mode == "reuse") {
+            drawn = fill_paths(canvas, persistent_paths);
+        } else {
+            std::vector<libliui::core::Path> frame_paths;
+            const float offset =
+                mode == "new"
+                    ? static_cast<float>(frame_index) * 0.25f
+                    : 0.0f;
+            drawn = build_paths(static_cast<std::size_t>(path_count), offset,
+                                frame_paths) &&
+                    fill_paths(canvas, frame_paths);
+        }
+        const Clock::time_point draw_end = Clock::now();
+        if (!drawn) {
+            failed = true;
+            (void)application->stop();
+            return;
+        }
+        if (frame_index >= warmup_frames) {
+            record_ms.push_back(milliseconds(draw_end - draw_start));
+        }
+        ++frame_index;
+
+        if (frame_index >= total_frames) {
+            (void)application->stop();
+            return;
+        }
+        if (!window || !window->request_frame()) {
+            failed = true;
+            (void)application->stop();
+        }
+    };
+
+    auto created = libliui::core::Window::create(
+        *application,
+        libliui::core::Window::Options{
+            .width = 960, .height = 600,
+            .title = "libliui window canvas benchmark"},
+        std::move(callbacks));
+    if (!created) {
+        std::fprintf(stderr, "benchmark: window creation failed\n");
+        return 1;
+    }
+    window.emplace(std::move(*created));
+
+    std::jthread watchdog([&](std::stop_token stop) {
+        const auto deadline = Clock::now() + std::chrono::seconds(60);
+        while (!stop.stop_requested() && Clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (!stop.stop_requested()) {
+            (void)application->stop();
+        }
+    });
+    const auto run_result = application->run();
+    watchdog.request_stop();
+    watchdog.join();
+    window.reset();
+
+    const bool enough =
+        record_ms.size() == static_cast<std::size_t>(frame_count);
+    if (!run_result || failed || !enough) {
+        std::fprintf(
+            stderr,
+            "benchmark: incomplete (records=%zu/%d failed=%d)\n",
+            record_ms.size(), frame_count, failed ? 1 : 0);
+        return 1;
+    }
+    std::printf(
+        "window canvas: mode=%-8s paths=%-3d frames=%-3d warmup=%zu "
+        "record_median_ms=%.4f record_p95_ms=%.4f "
+        "interval_median_ms=%.4f\n",
+        std::string(mode).c_str(), path_count, frame_count, warmup_frames,
+        percentile(record_ms, 0.5), percentile(record_ms, 0.95),
+        percentile(frame_interval_ms, 0.5));
+    return 0;
+}

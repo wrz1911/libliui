@@ -250,8 +250,10 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   GPU texture 销毁延迟到帧边界，临时资源可在最后一次绘制后丢弃；CPU 句柄
   销毁后仍不可再用，Material 仍需活到绘制提交。LLM 生成程序仍可能每帧重建
   静态渐变/图片，成本需要真实帧基准来量化；
-- Canvas P4 的真实窗口路径/GPU 成本基准仍缺；本轮的窗口基准只测 CPU sync
-  和调度，不能代替 GPU 绘制成本；
+- Canvas P4 的真实窗口路径基准已补（B-612）：64 条路径复用/每帧重建同几何
+  约 0.034/0.057ms，每帧新几何约 20.8ms；它测的是 frame callback 记录成本，
+  不是完整 GPU timestamp。逐帧 `capture_next` 读回在本机约 323ms/帧（0 条
+  路径也如此），不能作为成本指标，已排除；
 - `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；
   1025/2049 节点快照约 4.26/8.45 ms，剩余成本主要是 JSON 构建。
   `snapshot_at` 回放也已为 node/command 建立局部索引；1025 节点、2000/8000

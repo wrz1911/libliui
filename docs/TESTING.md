@@ -3868,3 +3868,19 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - 修复方式是 `defer_destroy_texture`：GPU texture 在帧提交/读回后释放，
   CPU 句柄生命周期仍需遵守；`Material` 仍是等待 idle 的严格路径；
 - 测试依赖 Wayland 与 RADV 环境，不作为纯 CPU 测试运行。
+
+
+## 179. 真实窗口 Canvas 路径基准（B-612，2026-12-20）
+
+```sh
+bash scripts/bench-window-canvas.sh
+```
+
+- `libliui_window_canvas_bench` 在真实 Wayland 窗口逐帧绘制 reuse/recreate/new
+  三种 Path 场景，输出 record median/p95 与帧间隔中位数；
+- 默认 `LIBLIUI_WINDOW_BENCH_PATHS=64`、`LIBLIUI_WINDOW_BENCH_FRAMES=30`，带
+  5 帧预热；可用环境变量覆盖规模；
+- 结果不是 CTest 门槛：需要真实 Wayland/GPU，且帧间隔受合成器和环境调度影响；
+- 逐帧 `capture_next` 会在本机引入约 323ms/帧的读回/呈现开销，已从基准中
+  排除，不作为 GPU 成本口径；
+- `canvas_stencil_bench` 仍负责受控的 GPU path-mask 成本测量。

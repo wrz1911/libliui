@@ -226,6 +226,46 @@ objects=2048  sync_median_ms=1.3890  sync_p95_ms=1.4403
 真实窗口的路径填充 GPU 成本仍需时间戳查询、present timing 或单独受控的
 GPU 测量；现有 `canvas_stencil_bench` 和本基准都只覆盖各自的一侧。
 
+## 真实窗口 Canvas 路径记录（B-612）
+
+`tests/benchmark/window_canvas_bench.cpp` 在真实 Wayland `Window` 中画 960x600
+的路径场景，比较三种方式：
+
+- `reuse`：Path 对象在窗口启动前创建并反复绘制；
+- `recreate`：每帧创建相同几何的 Path 并绘制；
+- `new`：每帧创建不同几何的 Path 并绘制。
+
+统计 `record_median_ms` / `record_p95_ms`（`callbacks.frame` 内 Path 创建与
+绘制调用的 CPU 时间，含同步路径掩码生成）和 `interval_median_ms`（帧回调
+起点间隔，仅作调度观察）。
+
+运行：
+
+```sh
+bash scripts/bench-window-canvas.sh
+# 或直接指定规模：
+taskset -c 2 build-bench-local/tests/benchmark/libliui_window_canvas_bench new 64 30
+```
+
+2026-12-20，Release `bench-local`、RADV Intel ARL、960x600、5 帧预热 +
+30 帧测量、64 条路径（一次运行）：
+
+```text
+mode      record_median_ms  record_p95_ms  interval_median_ms
+reuse           0.0343          0.0597            2.5311
+recreate        0.0565          0.1126            2.4245
+new            20.8228         35.3004           23.1689
+```
+
+相同几何即使每帧新建 Path 也走内容键掩码缓存，成本与复用对象同量级；真新
+几何的同步掩码生成成为主要成本，真实窗口的帧间隔也随之上升。这证明 P4 中
+“每帧新几何”确实值得继续优化，但本次只建立测量，不改渲染架构。
+
+测量边界：`Window::capture_next` 的逐帧读回不适合作为成本指标；本机即使
+0 条 Path 也观察到约 323 ms/帧的读回/呈现节拍，远大于路径成本。因此本基准
+不提供 capture-synchronized 数值；真实 GPU path cost 仍由
+`canvas_stencil_bench` 的受控微基准补充，逐帧 capture 口径不纳入。
+
 ## LAP observe 的 JSON 快照（B-608）
 
 `tests/benchmark/agency_observe_bench.cpp` 用公开 C ABI 创建一个 headless

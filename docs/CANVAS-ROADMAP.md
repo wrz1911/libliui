@@ -143,6 +143,11 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   批量/异步生成或文本布局缓存；
 - 不因微基准单独扩大公共 ABI 或重写渲染架构。
 
+2026-12-20（B-612）：真实窗口 Path 回调记录基准已落地：64 条路径的
+reuse/recreate 同几何约 0.03–0.06ms，每帧新几何约 20ms；GPU timestamp /
+present-timing 口径仍未补，`capture_next` 的逐帧读回在本机约 323ms/帧，
+不能用作该口径。
+
 ### P5：LLM 语言层（跨阶段）
 
 - 已落首批基础：`llms.txt`、`LLM-NATIVE`（原则与验收清单）、`LLM-LEXICON`

@@ -135,6 +135,13 @@
   销毁后仍不可使用，`Material` 仍必须活到绘制提交。公开文档已同步这一语义；
   静态资源仍应缓存以省成本。测试 `core.canvas_core_offscreen` 覆盖瞬态
   Gradient/Image/Texture，`core.canvas_wayland` 覆盖真实窗口瞬态 Gradient。
+- 真实窗口路径基准（B-612）：新增
+  `tests/benchmark/window_canvas_bench.cpp` 与
+  `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate
+  同几何约 0.034/0.057ms，每帧新几何约 20.8ms。真实窗口路径成本明显落在
+  同步 mask 生成；帧间隔只能作调度参考。逐帧 `capture_next` 在本机即使
+  0 条路径也约 323ms/帧，不能用作成本指标，已排除。未决：GPU timestamp /
+  present timing 口径、路径掩码异步化是否值得。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

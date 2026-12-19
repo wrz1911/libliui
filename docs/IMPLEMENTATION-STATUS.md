@@ -26,6 +26,11 @@
 - LAP 地基加固：只重试明确的 `render provider is not ready`；`run` 清理
   stale socket；`stop` 校验进程命令行含 `--agency`；不透明帧 BGRA→PNG 快路径；
   `core.lap_robustness` 覆盖错误分类和像素转换。
+- 真实窗口路径基准（B-612）：新增
+  `tests/benchmark/window_canvas_bench.cpp` 与
+  `scripts/bench-window-canvas.sh`；reuse/recreate 同几何的路径记录约
+  0.03–0.06ms，64 条每帧新几何约 20.8ms（5 帧预热 + 30 帧）；逐帧
+  capture/readback 在本机约 323ms/帧，明确不纳入成本口径。
 - 真实窗口同步基准（B-607）：新增
   `tests/benchmark/canvas_agency_bench.cpp` 与
   `scripts/bench-canvas-agency.sh`；World 节点查找改为内部哈希索引，节点
