@@ -2241,7 +2241,8 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `0x7`、用户取消 CANCELLED、部分授权 ERROR、portal Session.Closed 后
   CLOSED；仍不消费 PipeWire 帧、不发送 EIS 输入；
 - `desktop.abi_symbols` / `desktop.abi_headers` 固定首版 C ABI；景底部
-  “屏幕和键鼠控制”默认关闭，点击/World `act` 触发 portal 授权，状态写入
+  “屏幕和键鼠控制”位于工具行最左，默认显示纯文字且无背景，点击/World
+  `act` 触发 portal 授权；READY 时按钮右端显示绿色圆点，状态仍写入
   World `jing.desktop_control`（value/checked/description）；内部 Agent
   工具 `desktop_control_status` 读取同一状态（`jing.agent` 覆盖）；
 - `jing.desktop_control` 在独立 `dbus-run-session` 中由 mock portal 驱动

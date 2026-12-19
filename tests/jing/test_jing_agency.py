@@ -369,11 +369,17 @@ def main() -> int:
                 node for node in nodes
                 if node.get("id") == "jing.desktop_control"
             )
+            permission_control = next(
+                node for node in nodes
+                if node.get("id") == "jing.permission"
+            )
             if (
                 desktop_control.get("name") != "屏幕和键鼠控制"
                 or desktop_control.get("value") != "关闭"
                 or desktop_control.get("state", {}).get("checked") is not False
                 or "invoke" not in desktop_control.get("actions", [])
+                or desktop_control["bounds"][0]
+                >= permission_control["bounds"][0]
             ):
                 print(
                     f"desktop control default state missing: {desktop_control}",

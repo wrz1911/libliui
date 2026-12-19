@@ -358,8 +358,7 @@ constexpr std::array<std::string_view, 6> kSettingsTabLabels{
 
 Rect desktop_control_button_rect() {
     const Rect panel = input_panel_rect();
-    const Rect send = send_button_rect();
-    return Rect{send.x - 8.0f - 200.0f,
+    return Rect{panel.x + 12.0f,
                 panel.y + composer_height - 12.0f -
                     composer_toolbar_height,
                 200.0f, composer_toolbar_height};
@@ -367,8 +366,8 @@ Rect desktop_control_button_rect() {
 
 Rect model_settings_button_rect() {
     const Rect panel = input_panel_rect();
-    const Rect desktop = desktop_control_button_rect();
-    return Rect{desktop.x - 8.0f - 200.0f,
+    const Rect send = send_button_rect();
+    return Rect{send.x - 8.0f - 200.0f,
                 panel.y + composer_height - 12.0f -
                     composer_toolbar_height,
                 200.0f, composer_toolbar_height};
@@ -8733,17 +8732,40 @@ public:
         permission_button.height = composer_toolbar_height;
         (void)libliui::ui::draw_button(
             canvas, permission_settings_button_rect(), permission_button);
-        libliui::ui::ButtonDesc desktop_button;
-        desktop_button.label =
-            "屏幕和键鼠控制 · " + desktop_control_state_text();
-        desktop_button.kind = libliui::ui::ButtonKind::secondary;
-        desktop_button.state =
-            desktop_control_opening()
-                ? libliui::ui::ButtonState::disabled
-                : libliui::ui::ButtonState::none;
-        desktop_button.height = composer_toolbar_height;
-        (void)libliui::ui::draw_button(
-            canvas, desktop_control_button_rect(), desktop_button);
+        {
+            // The desktop control is intentionally plain text at the far
+            // left of the composer row. A green dot is the only active
+            // indicator; the full state remains available in World.
+            const Rect rect = desktop_control_button_rect();
+            const auto style = canvas.text_style(
+                TextRole::label,
+                desktop_control_opening() ? ThemeColor::faint
+                                          : ThemeColor::text);
+            if (style) {
+                const auto metrics =
+                    canvas.base().text_metrics(*style);
+                const float line_height =
+                    metrics && metrics->line_height > 0.0f
+                        ? metrics->line_height
+                        : 22.0f;
+                const float ascent =
+                    metrics ? metrics->ascent : 0.0f;
+                const float baseline =
+                    rect.y + (rect.height - line_height) * 0.5f +
+                    ascent;
+                (void)canvas.base().draw_text(
+                    rect.x + 4.0f, baseline, "屏幕和键鼠控制", *style);
+            }
+            if (desktop_control_ready()) {
+                constexpr float dot_size = 8.0f;
+                (void)canvas.base().fill_rect(
+                    Rect{rect.x + rect.width - 18.0f,
+                         rect.y + (rect.height - dot_size) * 0.5f,
+                         dot_size, dot_size},
+                    libliui::core::Color{0.16f, 0.72f, 0.34f, 1.0f},
+                    dot_size * 0.5f);
+            }
+        }
         model_button.label = model_button_label;
         model_button.kind = libliui::ui::ButtonKind::secondary;
         model_button.state = busy_ ? libliui::ui::ButtonState::disabled
