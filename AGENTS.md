@@ -69,6 +69,12 @@
   LAP Session 中执行 JSONL 方法（可含 `{"capture":"path.png"}`）；`lap call`/
   `capture` 每次新 Session 但操作同一 World；`lap stop` 收尾。用于多步
   observe→act→observe，避免让 Agent 自己写 socket 客户端；不改变协议或核心 ABI。
+  `capture` 每次新 Session 但操作同一 World；`lap stop` 收尾。用于多步
+  observe→act→observe，避免让 Agent 自己写 socket 客户端；不改变协议或核心 ABI。
+- 资源生命周期陷阱（第三轮隔离验收）：`Gradient`/`Image`/`Layer` 等资源必须
+  活到引用它的绘制提交；渲染器在帧回调返回后提交，不要在辅助函数里创建后
+  立即销毁。Fresh-Agent 曾因此触发 `VK_ERROR_DEVICE_LOST`；用帧作用域 arena
+  或跨帧缓存，并把陷阱写进 recipe。详见 `AGENT-ACCEPTANCE` 第三轮记录。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

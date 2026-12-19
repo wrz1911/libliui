@@ -118,6 +118,12 @@ if (gradient) {
 }
 ```
 
+> 生命周期陷阱：如果每帧创建 `Gradient`，不要只在辅助函数里持有并在
+> `fill_path_paint` 返回后立即销毁；渲染器会在帧回调返回后才提交本帧绘制，
+> 资源必须活到这次提交完成。可以用帧作用域 arena（如 `std::deque<Gradient>`）
+> 或跨帧缓存。第三轮隔离测试中，局部 Gradient 曾导致 Vulkan
+> `VK_ERROR_DEVICE_LOST`，修复后才成功。
+
 坐标、stop 排序、预乘插值等细则见 [Canvas Usage §4.2](CANVAS-USAGE.md)
 和 [Canvas Contract](CANVAS-CONTRACT.md)。
 

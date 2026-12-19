@@ -171,6 +171,36 @@ CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这�
    动作后的视觉结果，必须先在 World 里读状态，再轮询帧直到内容变化；这应成为
    公开 recipe 的显式步骤。
 
+上述两项已在后续的 `lap run`/`session`/`capture`/`stop`（B-602）中处理。
+
+## LLM-native 持久入口隔离验收（2026-12-19）
+
+第三轮前清空景的会话状态、缓存和 `/work`，用当前公开文档（不含前两轮
+LLM-native 验收记录）、公开头和新的持久 LAP 入口重新隔离。任务仍是动作界面，
+但现在要求用 `lap run`/`session`/`capture`/`stop` 完成验证，**不允许自己写
+JSON-RPC/socket 客户端，也不允许通过 `importlib` 复用 `scripts/lap`**。
+
+- 初始运行的 80 步内，Agent 已经用上 `lap run` 和 `lap session`，但生成的
+  绘制辅助函数把 `Gradient` 放在局部变量中，在 `fill_path_paint` 返回后立即
+  销毁；渲染器延迟到帧尾提交，导致 `VK_ERROR_DEVICE_LOST`，`render.snapshot`
+  一直 `-32000` 重试，并达到工具步数上限；
+- 使用同一会话和同一工作区续跑后，Agent 定位并修复了资源生命周期：改为
+  帧作用域 `FrameResources` arena，并修复了卡片/按钮阴影参数和失败后停帧问题；
+- 续跑验证：
+  - `lap run` 启动一次，能力为 `observe/act/render`；
+  - `lap session --script steps.jsonl` 在一条连接内执行
+    describe → observe → capture before → act press → observe → capture after，
+    退出码 0；
+  - before seq 11：`scene:object:run-button` name=`运行`、value=`idle`；
+    after seq 13：name=`已完成`、value=`done`、active=`true`；
+  - 两张 1440×900 PNG 已生成；`lap stop --pid-file` 返回 `stopped: true`；
+    独立模式运行退出码 0，无残留进程；
+- 本轮未写自定义 Python 客户端；最终程序约 759 行，仍由 starter 提供 LAP
+  host/CanvasAgency/render 接线，未覆盖 `input.inject`、`time.control`、
+  `command` 与真实指针输入。
+
+资源生命周期这个陷阱已经补进 [LLM-RECIPES.md](LLM-RECIPES.md) 的渐变 recipe。
+
 ## 当前边界
 
 - 固定验收场景证明公开 API 能组合出复杂场景并读回真实像素；受控
