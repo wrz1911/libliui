@@ -122,6 +122,7 @@ struct libliui_desktop_session {
     enum spa_video_format capture_format = SPA_VIDEO_FORMAT_UNKNOWN;
     std::atomic<bool> eis_active{false};
     std::atomic<std::uint32_t> input_ready_bits{0};
+    std::uint64_t eis_last_frame_timestamp = 0;
     std::atomic<bool> eis_stop{false};
     std::mutex eis_mutex;
     std::deque<DesktopInputEvent> input_queue;
@@ -1643,7 +1644,12 @@ void eis_process_queue(libliui_desktop_session *session) {
         std::lock_guard lock(session->eis_mutex);
         queue.swap(session->input_queue);
     }
+    bool paced = false;
     for (const DesktopInputEvent &event : queue) {
+        if (paced) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        paced = true;
         ei_device *device = nullptr;
         switch (event.kind) {
         case DesktopInputKind::pointer_absolute:
@@ -1730,7 +1736,12 @@ void eis_process_queue(libliui_desktop_session *session) {
             break;
         }
         if (device != nullptr && session->eis != nullptr) {
-            ei_device_frame(device, ei_now(session->eis));
+            std::uint64_t timestamp = ei_now(session->eis);
+            if (timestamp <= session->eis_last_frame_timestamp) {
+                timestamp = session->eis_last_frame_timestamp + 1;
+            }
+            session->eis_last_frame_timestamp = timestamp;
+            ei_device_frame(device, timestamp);
         }
     }
 }
@@ -1789,6 +1800,7 @@ bool start_eis_input(libliui_desktop_session *session,
         return false;
     }
     session->eis = eis;
+    session->eis_last_frame_timestamp = 0;
     session->eis_stop.store(false);
     session->eis_active.store(true);
     try {
@@ -1811,6 +1823,7 @@ void stop_eis_input(libliui_desktop_session *session) {
     if (session->eis_thread.joinable()) {
         session->eis_thread.join();
     }
+    session->eis_last_frame_timestamp = 0;
     if (session->eis != nullptr) {
         ei_disconnect(session->eis);
         ei_unref(session->eis);
@@ -2726,6 +2739,24 @@ std::string normalize_window_id(std::string_view value) {
     return result;
 }
 
+std::uint32_t letter_keycode(char lower) {
+    static constexpr std::uint32_t keys[] = {
+        KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H,
+        KEY_I, KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P,
+        KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X,
+        KEY_Y, KEY_Z,
+    };
+    return keys[static_cast<std::uint32_t>(lower - 'a')];
+}
+
+std::uint32_t digit_keycode(char digit) {
+    static constexpr std::uint32_t keys[] = {
+        KEY_0, KEY_1, KEY_2, KEY_3, KEY_4,
+        KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
+    };
+    return keys[static_cast<std::uint32_t>(digit - '0')];
+}
+
 std::optional<std::uint32_t> keycode_for_name(std::string_view input) {
     std::string name;
     name.reserve(input.size());
@@ -2741,12 +2772,10 @@ std::optional<std::uint32_t> keycode_for_name(std::string_view input) {
     if (name.size() == 1) {
         const char character = name[0];
         if (character >= 'a' && character <= 'z') {
-            return KEY_A +
-                   static_cast<std::uint32_t>(character - 'a');
+            return letter_keycode(character);
         }
         if (character >= '0' && character <= '9') {
-            return KEY_0 +
-                   static_cast<std::uint32_t>(character - '0');
+            return digit_keycode(character);
         }
         switch (character) {
         case '-':
@@ -2825,16 +2854,17 @@ std::optional<std::uint32_t> keycode_for_name(std::string_view input) {
 bool ascii_key(char character, std::uint32_t &code, bool &shift) {
     shift = false;
     if (character >= 'a' && character <= 'z') {
-        code = KEY_A + static_cast<std::uint32_t>(character - 'a');
+        code = letter_keycode(character);
         return true;
     }
     if (character >= 'A' && character <= 'Z') {
-        code = KEY_A + static_cast<std::uint32_t>(character - 'A');
+        code = letter_keycode(static_cast<char>(
+            character - 'A' + 'a'));
         shift = true;
         return true;
     }
     if (character >= '0' && character <= '9') {
-        code = KEY_0 + static_cast<std::uint32_t>(character - '0');
+        code = digit_keycode(character);
         return true;
     }
     switch (character) {

@@ -29,6 +29,11 @@ void expect_name(const char *name, std::uint32_t expected) {
 int main() {
     expect_name("a", KEY_A);
     expect_name("A", KEY_A);
+    expect_name("b", KEY_B);
+    expect_name("s", KEY_S);
+    expect_name("z", KEY_Z);
+    expect_name("1", KEY_1);
+    expect_name("9", KEY_9);
     expect_name("enter", KEY_ENTER);
     expect_name("Return", KEY_ENTER);
     expect_name("ctrl", KEY_LEFTCTRL);

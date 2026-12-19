@@ -307,6 +307,7 @@
   `set_history` 全部经 `ensure_utf8`；`context_history`/模型请求/摘要用
   `dump(..., error_handler_t::replace)`。`tail -c` 截断多字节字符会产生
   非法 UTF-8，不能让它进入 history 后使 `message.dump()` 抛 316。
+- 键码映射（B-516）：Linux 字母/数字 keycode **不是** `KEY_A + offset` / `KEY_0 + offset`；必须用显式表。此前 `keycombo ctrl+s` 实际发的是 ctrl+B，ASCII text 也会乱码；EIS 同批事件加严格递增时间戳与 2ms 节奏。真实 KWrite keycombo 保存已通过。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

@@ -2682,3 +2682,20 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   断言；
 - 2026-12-19 实测 `jing.agent` 通过；真实主景重启后的“继续”恢复仍需
   人工确认。
+
+## 105. 键码映射与 keycombo 保存修复（B-516，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_desktop_keys_test libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^desktop\.keys$' --output-on-failure
+```
+
+- r7 报告唯一失败项为 `keycombo ctrl+s` accepted 但 KWrite 文件未保存；
+- 根因是 Linux keycode 非字母连续，旧实现 `KEY_A + offset` /
+  `KEY_0 + offset` 让 `s` 实际发送 KEY_B，ASCII text 也产生乱码；
+- 改为显式字母/数字 keycode 表；EIS 同批事件使用严格递增时间戳并在
+  事件间留 2ms；
+- 真实隔离景 + 真实 portal + KWrite 手动脚本验证：`keycombo save test 123`
+  ASCII 文本后发送 `keycombo ctrl+s`，文件落盘 23 字节且内容正确；
+- 2026-12-19 实测 `desktop.keys` 通过；人工 keycombo 测试脚本在 `/tmp/jing-keycombo-test/`，不入 CI。

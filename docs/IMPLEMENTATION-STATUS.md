@@ -384,6 +384,8 @@
   工具循环；观察默认 OCR + JPEG artifact，不把图像字节放进文本上下文；
 - UTF-8 容错（B-515）：工具/shell 输出和 Agent 历史在边界处清洗非法
   UTF-8；修复 `tail -c` 截断导致 `context_history` 抛 316、回合停止的问题；
+- 键码/输入时序（B-516）：显式字母数字 keycode 表修复 ASCII text 乱码和
+  ctrl+s 被当成 ctrl+b；EIS 同批事件严格递增时间戳并留 2ms 节奏；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
