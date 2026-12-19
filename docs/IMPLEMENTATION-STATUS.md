@@ -419,6 +419,7 @@
   工具结果的 preview 与完整事件从两份 artifact 合并为一份；
 - 工具策略缓存（B-533）：每步工具过滤只计算一次历史关键词/最近工具/
   桌面授权策略，工具数量结果不变；
+- 静态工具目录（B-534）：内置工具 JSON 只构建一次，过滤后按需复制；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

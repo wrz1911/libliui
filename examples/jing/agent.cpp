@@ -117,7 +117,7 @@ nlohmann::json function_tool(std::string name, std::string description,
     return {{"type", "function"}, {"function", std::move(function)}};
 }
 
-nlohmann::json tools_description() {
+nlohmann::json build_tools_description() {
     nlohmann::json shell;
     shell["name"] = "shell";
     shell["description"] =
@@ -952,6 +952,11 @@ nlohmann::json tools_description() {
         std::move(desktop_input_tool),
         std::move(web_search_tool),
     });
+}
+
+const nlohmann::json &tools_description() {
+    static const nlohmann::json tools = build_tools_description();
+    return tools;
 }
 
 std::string response_content(const nlohmann::json &message) {
@@ -4879,21 +4884,20 @@ bool Agent::run_turn_impl(std::string_view wish) {
         if (tool_store_) {
             (void)tool_store_->reload();
         }
-        nlohmann::json tools = tools_description();
-        for (nlohmann::json &tool : dynamic_tools()) {
-            tools.push_back(std::move(tool));
-        }
-        if (settings_.tool_filter) {
-            nlohmann::json filtered = nlohmann::json::array();
-            for (nlohmann::json &tool : tools) {
-                const std::string name =
-                    tool.value("function", nlohmann::json::object())
-                        .value("name", std::string{});
-                if (settings_.tool_filter(name)) {
-                    filtered.push_back(std::move(tool));
-                }
+        nlohmann::json tools = nlohmann::json::array();
+        const auto append_tool = [&](const nlohmann::json &tool) {
+            const std::string name =
+                tool.value("function", nlohmann::json::object())
+                    .value("name", std::string{});
+            if (!settings_.tool_filter || settings_.tool_filter(name)) {
+                tools.push_back(tool);
             }
-            tools = std::move(filtered);
+        };
+        for (const nlohmann::json &tool : tools_description()) {
+            append_tool(tool);
+        }
+        for (const nlohmann::json &tool : dynamic_tools()) {
+            append_tool(tool);
         }
         nlohmann::json messages = nlohmann::json::array();
         messages.push_back({{"role", "system"},

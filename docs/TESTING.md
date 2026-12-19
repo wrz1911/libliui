@@ -2951,3 +2951,17 @@ cmake --build build --target libliui_jing -j 4
   - 备份消息 25 工具/12,162 字符；
 - 工具分组语义不变；本轮未做单次过滤的微秒级基准，只确认结果和
   请求构建通过。
+
+## 121. 静态内置工具目录（B-534，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^jing\.agent$' --output-on-failure
+```
+
+- `tools_description()` 改为首次调用时构建静态 JSON 目录；
+- `run_turn_impl` 先按过滤结果决定工具，只把允许项复制进请求数组，
+  不再每步构造并深拷贝完整 50 工具目录；
+- 真实隔离景 + fake model 请求仍为普通消息 17 工具/7,077 字符；
+- `jing.agent` 通过；本轮没有单独的微秒级基准，只确认行为与数量不变。

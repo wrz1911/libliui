@@ -599,6 +599,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-531 | PNG 预览快速压缩：缩小的 PNG 预览使用 libpng `PNG_IMAGE_FLAG_FAST`，完整尺寸 PNG 仍用默认压缩；`observe.desktop`/`desktop_frame_encode` 的 `max_width/max_height` 预览因此更快但字节更大 | 预览是高频中间结果，速度和往返比最终压缩率更重要；本机 2560x1440→1280x720 合成帧基准 PNG 89.95→36.83ms，字节 5,393→27,750；完整尺寸保持原压缩；B-510、B-529 |
 | B-532 | 文本 artifact 内容去重：`put_artifact` 对 `text/*` 计算 128 位内容 hash，同 media_type/size/hash 且 blob 存在时复用已有 artifact；artifacts 表增加 `content_hash` 与迁移/索引；工具结果 preview 改为 `text/plain`，使完整 tool_result 事件复用同一个 artifact；补 session_store 单元测试 | 大型工具结果原先在 preview artifact 与 event artifact 各存一份；真实 fs_list 用例从 2 个 `text/plain` artifact 变为 1 个，事件引用同一 ID；只对 text/* 计算，避免图像额外 hash；B-520、§7.7 |
 | B-533 | 工具策略缓存：宿主按 history 大小/数据指针和桌面授权状态缓存工具组策略，单次模型请求的 50 个工具过滤只扫描一次历史，不再逐个工具重算 last_user/最近工具/关键词 | r7 类长回合中 tool_filter 每步要对每个工具重复扫描历史；工具组结果与 B-523 一致，改后仍是普通消息 17 工具/7,077 字符、备份消息 25 工具/12,162 字符；属于本机 CPU 热路径优化；B-517、B-523 |
+| B-534 | 静态工具目录：`tools_description()`（50 个内置工具 JSON）只在首次请求构建并静态缓存；模型请求按工具过滤结果逐个复制允许项，不再每步重建并深拷贝整个 50 工具目录 | 工具目录结构固定、每轮重复构造无必要；过滤结果和工具顺序不变；减少每步的 JSON 构造/复制工作；B-517、B-533 |
 
 ## 3. 继承自 Lyren
 
