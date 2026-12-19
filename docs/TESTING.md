@@ -2363,3 +2363,24 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   非空；窗口隐藏/恢复时托盘菜单 label 在“显示窗口”和“隐藏到托盘”之间
   切换；动态菜单通过 `libliui_tray_set_menu` 走 DBusMenu；
 - 2026-12-19 实测全部 `jing.*` / `tray.*` 测试通过；文档链接检查通过。
+
+## 86. 托盘复验残余（B-495，2026-12-19）
+
+```sh
+cmake --build build --target libliui_tray libliui_tray_test libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(tray\.|jing\.desktop_control$)' --output-on-failure
+```
+
+- `jing.desktop_control` 的 mock SNI 现在验证 `ToolTip` 包含 title“景”和
+  description“点击恢复窗口”，并验证 `IconName=libliui-jing`、`IconPixmap`
+  非空；
+- mock `org.freedesktop.Notifications` 记录 `Notify`；测试会在首次用户
+  隐藏到托盘后断言 app_icon=`libliui-jing`、summary=`景仍在后台运行`、
+  body=`点击托盘图标恢复窗口`；
+- Agent 回合进行中托盘“退出”的二次确认由 B-495 实现；首次点击改成
+  “确认退出”，回合结束由 turn_finished 清除确认状态，不自动退出；
+- 手动 KDE 探针（隔离实例、真实 watcher、假模型阻塞当前回合）验证：点击
+  “退出”后菜单 label 变为“确认退出”且进程仍存活；再次点击后正常退出；
+- 2026-12-19 实测 `tray.*` 与 `jing.desktop_control` 通过，完整
+  `jing.*` / `tray.*` 25 项通过；文档链接检查通过。

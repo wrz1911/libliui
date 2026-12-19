@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <systemd/sd-bus.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <thread>
@@ -938,6 +939,61 @@ std::vector<std::uint8_t> make_jing_tray_icon(std::uint32_t size) {
         }
     }
     return output;
+}
+
+void send_tray_background_notification() {
+    sd_bus *bus = nullptr;
+    if (sd_bus_open_user(&bus) < 0 || bus == nullptr) {
+        return;
+    }
+    (void)sd_bus_set_method_call_timeout(bus, 1'000'000);
+    sd_bus_message *message = nullptr;
+    int result = sd_bus_message_new_method_call(
+        bus, &message, "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications", "Notify");
+    if (result >= 0) {
+        result = sd_bus_message_append(message, "s", "景");
+    }
+    if (result >= 0) {
+        result = sd_bus_message_append(message, "u", 0u);
+    }
+    if (result >= 0) {
+        result = sd_bus_message_append(message, "s", "libliui-jing");
+    }
+    if (result >= 0) {
+        result = sd_bus_message_append(
+            message, "s", "景仍在后台运行");
+    }
+    if (result >= 0) {
+        result = sd_bus_message_append(
+            message, "s", "点击托盘图标恢复窗口");
+    }
+    if (result >= 0) {
+        result = sd_bus_message_open_container(message, 'a', "s");
+    }
+    if (result >= 0) {
+        result = sd_bus_message_close_container(message);
+    }
+    if (result >= 0) {
+        result = sd_bus_message_open_container(
+            message, 'a', "{sv}");
+    }
+    if (result >= 0) {
+        result = sd_bus_message_close_container(message);
+    }
+    if (result >= 0) {
+        result = sd_bus_message_append(message, "i", -1);
+    }
+    if (result >= 0) {
+        sd_bus_error error = SD_BUS_ERROR_NULL;
+        sd_bus_message *reply = nullptr;
+        (void)sd_bus_call(bus, message, 1'000'000, &error, &reply);
+        sd_bus_error_free(&error);
+        sd_bus_message_unref(reply);
+    }
+    sd_bus_message_unref(message);
+    sd_bus_flush_close_unref(bus);
 }
 
 std::string base64_encode_main(std::string_view input) {
@@ -4052,6 +4108,10 @@ public:
             state_backup_thread_.request_stop();
             state_backup_thread_.join();
         }
+        if (tray_notification_thread_.joinable()) {
+            tray_notification_thread_.request_stop();
+            tray_notification_thread_.join();
+        }
         if (tray_ != nullptr) {
             libliui_tray_destroy(tray_);
             tray_ = nullptr;
@@ -4300,7 +4360,9 @@ public:
             window_minimized_.load() ? "显示窗口" : "隐藏到托盘";
         items[0].flags = LIBLIUI_TRAY_MENU_ENABLED;
         items[1].id = tray_exit_item_id;
-        items[1].label = "退出";
+        items[1].label =
+            tray_exit_confirmation_pending_.load() ? "确认退出"
+                                                   : "退出";
         items[1].flags = LIBLIUI_TRAY_MENU_ENABLED;
         (void)libliui_tray_set_menu(tray_, items, 2);
     }
@@ -4360,6 +4422,8 @@ public:
             tray_available_.store(true);
             update_tray_icon();
             update_tray_menu();
+            (void)libliui_tray_set_tooltip(
+                tray_, "景", "点击恢复窗口");
         }
     }
 
@@ -4374,6 +4438,19 @@ public:
         }
     }
 
+    void notify_tray_background_once() {
+        if (tray_notification_sent_.exchange(true)) {
+            return;
+        }
+        if (tray_notification_thread_.joinable()) {
+            tray_notification_thread_.join();
+        }
+        tray_notification_thread_ = std::jthread(
+            [](std::stop_token) {
+                send_tray_background_notification();
+            });
+    }
+
     void hide_window_to_tray(bool by_agent) {
         if (window == nullptr) {
             return;
@@ -4384,6 +4461,8 @@ public:
         update_tray_menu();
         if (by_agent) {
             agent_hidden_window_.store(true);
+        } else {
+            notify_tray_background_once();
         }
         status = "已缩到系统托盘";
         request_frame();
@@ -11924,11 +12003,20 @@ private:
 
     void drain_events() {
         if (tray_exit_requested_.exchange(false)) {
-            shutdown();
-            if (application != nullptr) {
-                (void)application->stop();
+            if (busy_ &&
+                !tray_exit_confirmation_pending_.exchange(true)) {
+                status =
+                    "Agent 回合进行中；再次点击托盘菜单的“确认退出”";
+                update_tray_menu();
+                request_frame();
+            } else {
+                tray_exit_confirmation_pending_.store(false);
+                shutdown();
+                if (application != nullptr) {
+                    (void)application->stop();
+                }
+                return;
             }
-            return;
         }
         if (tray_restore_requested_.exchange(false)) {
             restore_window_from_tray();
@@ -12362,6 +12450,9 @@ private:
                     turn_cancelled_ = false;
                     flush_turn_process();
                     busy_ = false;
+                    if (tray_exit_confirmation_pending_.exchange(false)) {
+                        update_tray_menu();
+                    }
                     status = "待命";
                     if (agent_hidden_window_.exchange(false)) {
                         restore_window_from_tray();
@@ -12597,12 +12688,15 @@ private:
     std::atomic<std::uint32_t> desktop_public_granted_{0};
     libliui_tray *tray_ = nullptr;
     std::atomic<bool> tray_available_{false};
+    std::atomic<bool> tray_notification_sent_{false};
+    std::jthread tray_notification_thread_;
     std::atomic<bool> window_minimized_{false};
     std::atomic<bool> window_active_{false};
     std::atomic<bool> agent_hidden_window_{false};
     std::atomic<bool> tray_restore_requested_{false};
     std::atomic<bool> tray_toggle_requested_{false};
     std::atomic<bool> tray_exit_requested_{false};
+    std::atomic<bool> tray_exit_confirmation_pending_{false};
     std::atomic<int> window_action_request_{
         static_cast<int>(AgentWindowAction::none)};
     std::atomic<int> window_action_result_{

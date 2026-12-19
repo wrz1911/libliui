@@ -41,3 +41,4 @@ header libliui/tray/tray.h
   function libliui_tray_destroy : void (libliui_tray *)
   function libliui_tray_set_icon_pixmaps : libliui_result (libliui_tray *, const libliui_tray_pixmap *, uint32_t)
   function libliui_tray_set_menu : libliui_result (libliui_tray *, const libliui_tray_menu_item *, uint32_t)
+  function libliui_tray_set_tooltip : libliui_result (libliui_tray *, const char *, const char *)

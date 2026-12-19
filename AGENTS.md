@@ -198,6 +198,10 @@
   可见性在“隐藏到托盘/显示窗口”间动态切换。`libliui_tray_set_menu`
   必须发 `LayoutUpdated`，`libliui_tray_set_icon_pixmaps` 发 `NewIcon`；
   动态接口保持追加 ABI，不得破坏既有 create/items 调用。
+- 托盘复验残余（B-495）：SNI 必须提供 ToolTip；首次用户隐藏到托盘发送
+  一次 `org.freedesktop.Notifications.Notify`（Agent 自隐藏不发），桌面
+  通知服务缺席时静默失败；Agent 回合进行中点击
+  托盘退出第一次只改为“确认退出”，第二次才退出，回合结束复位确认。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

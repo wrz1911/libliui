@@ -335,6 +335,9 @@
   `libliui-jing`，SNI `IconPixmap` 非空）；菜单随窗口可见性动态切换
   “隐藏到托盘/显示窗口”；`libliui_tray_set_menu`（LayoutUpdated）与
   `libliui_tray_set_icon_pixmaps`（NewIcon）已追加；
+- 托盘复验残余（B-495）：SNI `ToolTip`（景/点击恢复窗口）已提供；
+  首次用户隐藏到托盘发送一次性 `org.freedesktop.Notifications.Notify`
+  后台运行通知；Agent 回合进行中托盘退出改为“确认退出”二次确认；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

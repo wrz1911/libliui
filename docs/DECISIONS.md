@@ -560,6 +560,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-492 | World 可操作性补齐（F-001/F-004）：设置面板六个页签发布当前值、按钮、开关、复选框、列表项、禁用/选中状态与 invoke 动作；目录选择、自动备份开关、Git 备份、快照、恢复、状态备份都经 World action 路由；删除快照保留二次确认；审批弹窗新增 `jing.approval.allow/deny` 可点击按钮节点，保留 dialog allow/deny 与键盘快捷键 | 交互体验报告 F-001/F-004；设置与审批不能只在自绘层可见，否则外部 Agent 无法判断与操作；控件节点只在当前页签/审批存在，关闭或切换后由动态节点清理移除；不改变底层备份、删除和权限保护；B-491 |
 | B-493 | 桌面捕获/输入并入 Agency 协议：不再另设独立 desktop capability/session；桌面观察、桌面输入分别复用 LAP 的 `observe`/`input`，与现有应用 World 来源作为同一协议中的并行来源；`libliui_desktop` 保持低层实现 backend，外部 Agent 走 Agency；Agency grant 的 observe/input 与用户 portal 显式授权仍是两道独立门槛，portal 授权不扩大为 World 或其他后台权限 | 用户明确否定 `DESKTOP.md` 中“未来不把桌面捕获/输入复用为 Agency observe/input”的开放问题，要求按项目原目标合并为协议内平行能力；保留可审计授权与 backend 隔离；数据面本身仍在 P1/P2 增量内；B-487、B-491 |
 | B-494 | 景托盘体验（F-006/F-007）：托盘改用内建 64/32/22 RGB 像素品牌图标（太阳与山景）并经 SNI `IconPixmap` 提供，IconName 改为 `libliui-jing`；托盘菜单支持窗口可见性变化时从“隐藏到托盘”/“显示窗口”动态切换；`libliui_tray` 追加 `libliui_tray_set_menu`（发 LayoutUpdated）与 `libliui_tray_set_icon_pixmaps`（发 NewIcon），新 API/结构按兼容追加进入头文件与 ABI 快照 | 复验报告 F-006/F-007；SNI 图标不能依赖未安装的主题图标，像素回退更可靠；静态菜单无法反映窗口状态；动态更新只改挂在同一 session 上的菜单/图标，不增加权限或系统接口；B-488 |
+| B-495 | 托盘复验残余（F-006/F-007）：SNI 增加 ToolTip（title=景，description=点击恢复窗口）并提供 `libliui_tray_set_tooltip`/NewToolTip；首次用户隐藏到托盘通过 `org.freedesktop.Notifications.Notify` 发送一次性后台运行通知（Agent 自隐藏不发）；Agent 回合进行中首次点击托盘退出改为“确认退出”二次确认，回合结束清除确认状态，再次点击才真正退出 | `20261219-1242-tray-verify` 报告指出 ToolTip/首次关闭通知缺失和退出确认可选未实现；一次性通知避免重复骚扰，二次确认让误触不会中断正在运行的 Agent 回合；通知失败不影响托盘隐藏 | B-494 |
 
 ## 3. 继承自 Lyren
 

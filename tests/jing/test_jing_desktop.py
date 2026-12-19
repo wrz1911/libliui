@@ -146,6 +146,29 @@ def main() -> int:
         "org.kde.StatusNotifierWatcher"
     )
     notifier_items: list[str] = []
+    notifications_node = Gio.DBusNodeInfo.new_for_xml(
+        """
+        <node>
+          <interface name="org.freedesktop.Notifications">
+            <method name="Notify">
+              <arg type="s" direction="in"/>
+              <arg type="u" direction="in"/>
+              <arg type="s" direction="in"/>
+              <arg type="s" direction="in"/>
+              <arg type="s" direction="in"/>
+              <arg type="as" direction="in"/>
+              <arg type="a{sv}" direction="in"/>
+              <arg type="i" direction="in"/>
+              <arg type="u" direction="out"/>
+            </method>
+          </interface>
+        </node>
+        """
+    )
+    notifications_interface = notifications_node.lookup_interface(
+        "org.freedesktop.Notifications"
+    )
+    notify_calls: list[tuple] = []
 
     def on_notifier_registration(
         _connection, _sender, _path, _interface, _method, parameters,
@@ -158,6 +181,19 @@ def main() -> int:
         "/StatusNotifierWatcher",
         watcher_interface,
         on_notifier_registration,
+        None,
+        None,
+    )
+
+    def on_notify(_connection, _sender, _path, _interface, _method,
+                  parameters, invocation):
+        notify_calls.append(parameters.unpack())
+        invocation.return_value(GLib.Variant("(u)", (1,)))
+
+    connection.register_object(
+        "/org/freedesktop/Notifications",
+        notifications_interface,
+        on_notify,
         None,
         None,
     )
@@ -249,6 +285,17 @@ def main() -> int:
         "org.freedesktop.DBus",
         "RequestName",
         GLib.Variant("(su)", ("org.freedesktop.portal.Desktop", 0)),
+        None,
+        Gio.DBusCallFlags.NONE,
+        -1,
+        None,
+    )
+    connection.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "RequestName",
+        GLib.Variant("(su)", ("org.freedesktop.Notifications", 0)),
         None,
         Gio.DBusCallFlags.NONE,
         -1,
@@ -352,6 +399,22 @@ def main() -> int:
                     time.sleep(0.05)
                 if not notifier_items:
                     raise RuntimeError("Jing did not register a tray item")
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline and not notify_calls:
+                    time.sleep(0.05)
+                if not notify_calls:
+                    raise RuntimeError(
+                        "first hide did not send a tray notification"
+                    )
+                notification = notify_calls[-1]
+                if (
+                    notification[2] != "libliui-jing"
+                    or notification[3] != "景仍在后台运行"
+                    or notification[4] != "点击托盘图标恢复窗口"
+                ):
+                    raise RuntimeError(
+                        f"unexpected tray notification: {notification}"
+                    )
                 service = notifier_items[-1].split("/")[0]
                 deadline = time.monotonic() + 8
                 while time.monotonic() < deadline:
@@ -359,6 +422,9 @@ def main() -> int:
                     if (
                         properties.get("IconName") == "libliui-jing"
                         and properties.get("IconPixmap")
+                        and "景" in str(properties.get("ToolTip"))
+                        and "点击恢复窗口"
+                        in str(properties.get("ToolTip"))
                     ):
                         break
                     time.sleep(0.05)

@@ -2,3 +2,4 @@ libliui_tray_create
 libliui_tray_destroy
 libliui_tray_set_icon_pixmaps
 libliui_tray_set_menu
+libliui_tray_set_tooltip

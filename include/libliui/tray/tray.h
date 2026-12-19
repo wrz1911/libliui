@@ -89,6 +89,15 @@ libliui_tray_set_icon_pixmaps(libliui_tray *tray,
                               uint32_t pixmap_count);
 
 /*
+ * Set the SNI ToolTip title and description. A null or empty title falls back
+ * to the tray title. The update is applied by the tray worker and emits
+ * NewToolTip.
+ */
+LIBLIUI_TRAY_API libliui_result
+libliui_tray_set_tooltip(libliui_tray *tray, const char *title,
+                         const char *description);
+
+/*
  * Unregister and destroy the tray item. Must not be called from a tray
  * callback. Waits for the worker thread to finish.
  */

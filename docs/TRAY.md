@@ -42,6 +42,8 @@ GLib 事件循环带进可选模块。
 - `libliui_tray_set_menu` 在运行期替换菜单项并发出 DBusMenu
   `LayoutUpdated`；`libliui_tray_set_icon_pixmaps` 用 ARGB32 网络字节序
   像素替换 SNI `IconPixmap` 并发出 `NewIcon`；
+- SNI 提供 `ToolTip`（当前 title=景、description=点击恢复窗口）；
+  `libliui_tray_set_tooltip` 可在运行期更新并发出 `NewToolTip`；
 - `activate`（左键点击）与 `menu`（菜单项点击）回调从 tray worker 线程触发，
   宿主负责转发到自己的 UI 线程；回调里不能调用 `libliui_tray_destroy`，
   也不能从回调里调用动态更新函数。
@@ -55,10 +57,12 @@ DBusMenu 内部节点 ID 从 1 开始，根节点 ID 为 0；宿主 `id` 字段�
 
 1. 窗口创建后调用 `initialize_tray()`；tray 创建成功才启用关闭到托盘；
 2. 标题栏关闭请求进入 `handle_window_close()`：
-   - 有 tray：隐藏到托盘，不结束进程；
+   - 有 tray：隐藏到托盘，不结束进程；首次用户隐藏会发送一次性
+     `org.freedesktop.Notifications.Notify` 后台运行通知，Agent 自隐藏不通知；
    - 没有 tray（例如没有 StatusNotifierWatcher）：保持原来的关闭退出行为；
 3. tray 左键请求恢复；菜单项按当前窗口状态显示“显示窗口”或“隐藏到托盘”
-   并切换窗口，菜单项“退出”请求 shutdown；
+   并切换窗口，菜单项“退出”请求 shutdown；Agent 回合进行中首次点击
+   “退出”只切换为“确认退出”，再次点击才真正退出，回合结束会清除确认态；
 4. 恢复窗口调用 `libliui_core_window_request_activation`；当前实现在景上
    验证了 KWin 的“最小化 → 激活恢复”路径。
 

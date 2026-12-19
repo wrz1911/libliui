@@ -290,6 +290,10 @@ struct libliui_tray {
     std::vector<TrayPixmap> pixmaps;
     std::vector<TrayPixmap> pending_pixmaps;
     bool icon_update_pending = false;
+    std::mutex tooltip_mutex;
+    std::string tooltip_title;
+    std::string tooltip_description;
+    std::atomic<bool> tooltip_update_pending{false};
 
     const TrayMenuItem *find_menu_item(std::uint32_t item_id) const {
         if (item_id == 0 || item_id > items.size()) {
@@ -333,6 +337,15 @@ struct libliui_tray {
             "NewIcon", "");
     }
 
+    void apply_pending_tooltip() {
+        if (!tooltip_update_pending.exchange(false)) {
+            return;
+        }
+        (void)sd_bus_emit_signal(
+            bus, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
+            "NewToolTip", "");
+    }
+
     void run() {
         while (!closing.load()) {
             int result = sd_bus_process(bus, nullptr);
@@ -341,6 +354,7 @@ struct libliui_tray {
             }
             apply_pending_menu();
             apply_pending_icon();
+            apply_pending_tooltip();
             if (result > 0) {
                 continue;
             }
@@ -401,6 +415,35 @@ int get_icon_pixmap(sd_bus *, const char *, const char *, const char *,
                     sd_bus_message *reply, void *userdata, sd_bus_error *) {
     auto *tray = static_cast<libliui_tray *>(userdata);
     return append_icon_pixmaps(reply, tray->pixmaps);
+}
+
+int get_tooltip(sd_bus *, const char *, const char *, const char *,
+                sd_bus_message *reply, void *userdata, sd_bus_error *) {
+    auto *tray = static_cast<libliui_tray *>(userdata);
+    std::string title;
+    std::string description;
+    {
+        std::lock_guard lock(tray->tooltip_mutex);
+        title = tray->tooltip_title;
+        description = tray->tooltip_description;
+    }
+    int result = sd_bus_message_open_container(
+        reply, 'r', "sa(iiay)ss");
+    if (result >= 0) {
+        result = sd_bus_message_append(
+            reply, "s", tray->icon_name.c_str());
+    }
+    if (result >= 0) {
+        result = append_icon_pixmaps(reply, tray->pixmaps);
+    }
+    if (result >= 0) {
+        result = sd_bus_message_append(
+            reply, "ss", title.c_str(), description.c_str());
+    }
+    if (result >= 0) {
+        result = sd_bus_message_close_container(reply);
+    }
+    return result;
 }
 
 int sni_activate(sd_bus_message *message, void *userdata,
@@ -899,6 +942,7 @@ const sd_bus_vtable sni_vtable[] = {
     SD_BUS_PROPERTY("IconName", "s", get_icon_name, 0, 0),
     SD_BUS_PROPERTY("IconThemePath", "as", get_icon_theme_path, 0, 0),
     SD_BUS_PROPERTY("IconPixmap", "a(iiay)", get_icon_pixmap, 0, 0),
+    SD_BUS_PROPERTY("ToolTip", "(sa(iiay)ss)", get_tooltip, 0, 0),
     SD_BUS_PROPERTY("Menu", "o", get_menu_path, 0, 0),
     SD_BUS_PROPERTY("ItemIsMenu", "b", get_item_is_menu, 0, 0),
     SD_BUS_METHOD("Activate", "ii", "", sni_activate,
@@ -910,6 +954,7 @@ const sd_bus_vtable sni_vtable[] = {
     SD_BUS_METHOD("Scroll", "ib", "", sni_scroll,
                   SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_SIGNAL("NewIcon", "", 0),
+    SD_BUS_SIGNAL("NewToolTip", "", 0),
     SD_BUS_VTABLE_END,
 };
 
@@ -975,6 +1020,7 @@ libliui_tray_create(const libliui_tray_options *options,
         auto tray = std::make_unique<libliui_tray>();
         tray->id = copy_string(options->id, "libliui");
         tray->title = copy_string(options->title, tray->id);
+        tray->tooltip_title = tray->title;
         tray->icon_name = copy_string(options->icon_name,
                                       "application-x-executable");
         tray->activate = options->activate;
@@ -1070,6 +1116,19 @@ libliui_tray_set_icon_pixmaps(libliui_tray *tray,
         tray->pending_pixmaps = std::move(next);
         tray->icon_update_pending = true;
     }
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_tray_set_tooltip(libliui_tray *tray, const char *title,
+                         const char *description) {
+    if (tray == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::lock_guard lock(tray->tooltip_mutex);
+    tray->tooltip_title = copy_string(title, tray->title);
+    tray->tooltip_description = copy_string(description);
+    tray->tooltip_update_pending.store(true);
     return LIBLIUI_RESULT_OK;
 }
 
