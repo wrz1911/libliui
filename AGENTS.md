@@ -993,6 +993,17 @@
     `job->stop_requested || cancelled_`（不再看全局 abort 标志），否则旧后台
     作业会被新回合的 abort 误杀。不要再恢复“仍有运行中的 shell 任务”的
     强制续轮提醒，也不要把 `stop_all_shells()` 放回 `request_abort()`。
+  - 景的单实例与桌面入口：`main.cpp` 的 `acquire_instance_lock()` 对
+    `session_root()/jing.lock` 做 `flock(LOCK_EX|LOCK_NB)`（`O_CLOEXEC`，
+    失败打印“景已在运行”并返回 3），在 `main()` 参数校验后、rpc/窗口分支
+    之前持有到进程退出；`jing.instance` 测试覆盖。桌面入口模板
+    `assets/libliui-jing.desktop.in` 与 `assets/libliui-jing-autostart.desktop.in`
+    由 CMake `configure_file` 生成（变量 `JING_BIN`，不是
+    `JING_INSTALL_BIN`），并安装二进制/desktop 到标准目录；
+    `scripts/install-jing-desktop.sh [--autostart]` 写用户目录。
+    `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
+    最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
+    `notify` 默认 true，不要破坏 by_agent 行为。
   - 景的会话分支：`SessionStore::fork_current()` 复制当前事件/Agent 历史/
     设置到带 `parent_id` 的新会话，侧栏有“分支”按钮和 `session.fork`；
     `fork_from_entry()` + `user_checkpoints` 支持从历史用户消息之前分叉：

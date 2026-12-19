@@ -29,6 +29,8 @@
 #include <string_view>
 #include <system_error>
 #include <systemd/sd-bus.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <thread>
@@ -1319,6 +1321,55 @@ std::string session_root() {
         return env_or("HOME") + "/.local/state/libliui/jing";
     }
     return "/tmp/libliui-jing";
+}
+
+// One Jing instance owns a state directory at a time. The lock is an
+// advisory flock on <state>/jing.lock held for the process lifetime; the
+// descriptor is close-on-exec so shell children never inherit it.
+struct InstanceLock {
+    int fd = -1;
+    InstanceLock() = default;
+    InstanceLock(const InstanceLock &) = delete;
+    InstanceLock &operator=(const InstanceLock &) = delete;
+    ~InstanceLock() {
+        if (fd >= 0) {
+            (void)::close(fd);
+        }
+    }
+};
+
+bool acquire_instance_lock(const std::string &state_root,
+                           InstanceLock &lock) {
+    std::error_code error;
+    std::filesystem::create_directories(state_root, error);
+    const std::string path = state_root + "/jing.lock";
+    const int fd = ::open(path.c_str(),
+                          O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        std::fprintf(stderr, "cannot open state lock %s: %s\n",
+                     path.c_str(), std::strerror(errno));
+        return false;
+    }
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        const int error_code = errno;
+        (void)::close(fd);
+        if (error_code == EWOULDBLOCK || error_code == EAGAIN) {
+            std::fprintf(stderr,
+                         "景已在运行：状态目录 %s 已被另一个景实例锁定\n",
+                         state_root.c_str());
+        } else {
+            std::fprintf(stderr, "cannot lock %s: %s\n", path.c_str(),
+                         std::strerror(error_code));
+        }
+        return false;
+    }
+    // Record the owner pid for diagnostics (best effort; the lock is flock).
+    const std::string pid_text =
+        std::to_string(static_cast<long long>(::getpid())) + "\n";
+    (void)::ftruncate(fd, 0);
+    (void)::write(fd, pid_text.data(), pid_text.size());
+    lock.fd = fd;
+    return true;
 }
 
 std::string default_workspace_root() {
@@ -5296,7 +5347,7 @@ public:
             });
     }
 
-    void hide_window_to_tray(bool by_agent) {
+    void hide_window_to_tray(bool by_agent, bool notify = true) {
         if (window == nullptr) {
             return;
         }
@@ -5306,7 +5357,7 @@ public:
         update_tray_menu();
         if (by_agent) {
             agent_hidden_window_.store(true);
-        } else {
+        } else if (notify) {
             notify_tray_background_once();
         }
         status = "已缩到系统托盘";
@@ -15914,6 +15965,7 @@ int main(int argc, char **argv) {
     std::optional<std::size_t> max_steps_override;
     bool atspi_requested = false;
     bool fullscreen_requested = false;
+    bool autostart_requested = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--quit-after-ms" && i + 1 < argc) {
@@ -15963,6 +16015,10 @@ int main(int argc, char **argv) {
             fullscreen_requested = true;
             continue;
         }
+        if (argument == "--autostart" || argument == "--hidden") {
+            autostart_requested = true;
+            continue;
+        }
         if (argument == "--unix-socket" && i + 1 < argc) {
             unix_socket = std::string(argv[++i]);
             continue;
@@ -15991,7 +16047,8 @@ int main(int argc, char **argv) {
                          "[--search-endpoint URL] "
                          "[--mode rpc] "
                          "[--agency SOCKET] [--atspi] "
-                         "[--fullscreen] [--unix-socket PATH] "
+                         "[--fullscreen] [--autostart] "
+                         "[--unix-socket PATH] "
                          "[--screenshot PATH] [--max-steps N]\n",
                          argv[0]);
             return 0;
@@ -16004,6 +16061,11 @@ int main(int argc, char **argv) {
     if (!mode.empty() && mode != "rpc") {
         std::fprintf(stderr, "unsupported mode: %s\n", mode.c_str());
         return 2;
+    }
+
+    InstanceLock instance_lock;
+    if (!acquire_instance_lock(session_root(), instance_lock)) {
+        return 3;
     }
 
     std::optional<libliui::native::ServiceClient> unix_client;
@@ -16744,6 +16806,9 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "jing Agency unavailable\n");
             return 1;
         }
+    }
+    if (autostart_requested) {
+        app.hide_window_to_tray(false, false);
     }
     if (initial_wish) {
         app.set_input_text(*initial_wish);

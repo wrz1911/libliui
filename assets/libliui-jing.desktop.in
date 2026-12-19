@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=景
+Name[zh_CN]=景
+GenericName=实现愿望的窗口
+Comment=景 · 实现愿望的窗口
+Exec=@JING_BIN@
+TryExec=@JING_BIN@
+Icon=libliui-jing
+Terminal=false
+Categories=Utility;
+StartupWMClass=libliui-jing

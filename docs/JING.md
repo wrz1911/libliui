@@ -172,6 +172,10 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   后台完成发 `job_finished` 事件，以及 `request_abort` 只中止当前回合作业、
   不杀早前后台作业；并检查所有 offered tools 都有顶层 `function.name`，
   `shell_jobs` 没有二次包装；
+- `jing.instance` 验证同一状态目录的第二个景实例被拒绝（退出码 3 +
+  “已在运行”），首实例退出后锁释放可再次启动；`jing.icon` 验证 Canvas
+  生成的图标 PNG；`jing.agent` 检查所有 offered tools 都有顶层
+  `function.name`；
 - `jing.agent` 还验证 `fs_open`/`fs_read`/`fs_write`/`fs_stat`/`fs_sync`/
   `fs_close` 直接操作原生文件句柄，以及 `fs_list` 使用原生目录遍历；
 - `jing.agent` 验证 Agent 创建自定义工具、自动出现在下一轮工具列表、
@@ -481,6 +485,23 @@ cmake --build --preset jing -j 4
 
 当前要求 `LIBLIUI_BUILD_NET=ON`、`LIBLIUI_BUILD_UNIX=ON`、
 `LIBLIUI_BUILD_DESKTOP=ON`、`LIBLIUI_BUILD_TRAY=ON`、`LIBLIUI_BUILD_JING=ON`。
+
+单实例：景启动时对 `$JING_STATE_DIR/jing.lock` 加 `flock(LOCK_EX|LOCK_NB)`
+（fd 带 `O_CLOEXEC`，shell 子进程不继承），锁随进程生命周期持有；状态目录
+已被另一个景占用时打印“景已在运行”并以退出码 3 结束。`--mode rpc` 与窗口
+模式共用同一把锁。`jing.instance` 测试用临时状态目录验证第二实例被拒绝、
+首实例退出后新实例可重新获取。
+
+桌面入口与自启动：仓库提供 `assets/libliui-jing.desktop.in` 与
+`assets/libliui-jing-autostart.desktop.in`，CMake 配置后把
+`libliui-jing.desktop` 安装到 `${CMAKE_INSTALL_DATADIR}/applications`，
+并把 `libliui_jing` 安装到 `${CMAKE_INSTALL_BINDIR}`；
+`scripts/install-jing-desktop.sh [--autostart] [JING_BIN]` 写入当前用户的
+`~/.local/share/applications/libliui-jing.desktop`（`--autostart` 时同时写
+`~/.config/autostart/libliui-jing.desktop`）。`--autostart`（别名
+`--hidden`）启动后直接最小化到托盘且不发前台通知；桌面入口的
+`Icon=libliui-jing` 与窗口/托盘图标同源（见 `assets/jing-icon/`）。
+
 模型配置：
 
 ```sh

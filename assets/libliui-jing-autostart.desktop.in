@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=景
+Name[zh_CN]=景
+GenericName=实现愿望的窗口
+Comment=景 · 开机自启动（最小化到托盘）
+Exec=@JING_BIN@ --autostart
+TryExec=@JING_BIN@
+Icon=libliui-jing
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+StartupWMClass=libliui-jing

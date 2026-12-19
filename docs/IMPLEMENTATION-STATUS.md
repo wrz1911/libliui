@@ -820,8 +820,8 @@
   `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
-  `jing.agency_remote`、`jing.scroll` 与 `jing.icon`，`jing.atspi` 通过
-  真实 AT-SPI 客户端覆盖设置/页签；
+  `jing.agency_remote`、`jing.scroll`、`jing.icon` 与 `jing.instance`，
+  `jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
@@ -1022,6 +1022,12 @@
   system prompt 与工具 schema 字节；上次 `prompt_tokens` 随会话保存，恢复/
   分支后首轮也能预检；摘要失败回退到原有裁剪；原始 SQLite 事件不删除，
   Agent 发出 `compaction` 事件并在系统栏记录；
+- 景的单实例与桌面集成：启动时对 `<state>/jing.lock` 加 `flock`
+  （`LOCK_EX|LOCK_NB`，锁 fd `O_CLOEXEC`），重复实例打印提示并以退出码 3
+  结束，`--mode rpc` 同样受锁保护（`jing.instance` 覆盖）；CMake 安装
+  `libliui_jing` 二进制、`libliui-jing.desktop` 到 applications；
+  `scripts/install-jing-desktop.sh [--autostart]` 写用户桌面/自启动入口；
+  `--autostart`/`--hidden` 启动后最小化到托盘且不弹通知；
 - 景的模型请求重试：HTTP 408/409/425/429/5xx 与传输失败（超时等）按指数
   退避重试 `model_retry_limit`（默认 2）次、起始 `model_retry_backoff_ms`
   （默认 800ms）；发出 `model_retry` 事件并在系统栏记录“模型 · 重试”；

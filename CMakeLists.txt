@@ -2093,6 +2093,19 @@ if(LIBLIUI_BUILD_JING)
             ${XXHASH_LIBRARY})
     endif()
 
+    install(TARGETS libliui_jing RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    set(JING_BIN "${CMAKE_INSTALL_FULL_BINDIR}/libliui_jing")
+    configure_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/libliui-jing.desktop.in
+        ${CMAKE_CURRENT_BINARY_DIR}/libliui-jing.desktop @ONLY)
+    configure_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/assets/libliui-jing-autostart.desktop.in
+        ${CMAKE_CURRENT_BINARY_DIR}/libliui-jing-autostart.desktop @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui-jing.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui-jing-autostart.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/libliui/jing)
+
     add_executable(libliui_jing_icon
         examples/jing-icon/main.cpp)
     target_link_libraries(libliui_jing_icon PRIVATE
