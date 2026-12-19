@@ -1,0 +1,2 @@
+libliui_tray_create
+libliui_tray_destroy

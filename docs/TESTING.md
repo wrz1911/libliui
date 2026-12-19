@@ -2251,3 +2251,32 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 2026-12-19 实测上述测试通过；`dev`/`jing` 预设测试数各由 100 增至
   107（其余预设计数不变），15 个公共预设全部通过；文档链接 49 文件/
   322 链接/0 missing。
+
+## 81. 托盘模式与 Agent 自隐藏（2026-12-19）
+
+```sh
+cmake -S . -B build -DLIBLIUI_BUILD_DESKTOP=ON -DLIBLIUI_BUILD_TRAY=ON
+cmake --build build -j 4 --target libliui_tray libliui_tray_test \
+  libliui_jing libliui_jing_agent_test
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(tray\.|jing\.)' --output-on-failure
+```
+
+- `libliui_tray`（`LIBLIUI_BUILD_TRAY`，默认 OFF）用 sd-bus 实现
+  StatusNotifierItem 与 `com.canonical.dbusmenu`；依赖 systemd/线程，不引入
+  GLib/Qt；C ABI 为 `libliui_tray_create` / `libliui_tray_destroy`；
+- `tray.sni` 在独立 `dbus-run-session` 中用 Gio mock watcher/host 注册
+  SNI，验证 `Activate`、`GetLayout` 和菜单 `Event` 回调；
+  `tray.abi_symbols` / `tray.abi_headers` 固定首版 C ABI；
+- 景关闭默认隐藏到托盘；手动 KDE/Plasma 会话用 KWin 脚本触发
+  `closeWindow`，确认进程仍存活、窗口从画面消失并保留托盘项；tray 菜单
+  “退出”结束进程；最小化/恢复路径做了截图对比；`tray.sni` 验证
+  `Activate` 回调被调用；
+- `jing.desktop_control` 额外创建 mock StatusNotifierWatcher，验证景注册
+  tray item，以及 World `jing.window` 的 `hide_to_tray` /
+  `restore_from_tray` 把窗口节点 `value` 从“显示”切到“托盘”再切回；
+- `jing.agent` 验证 `desktop_hide_window` / `desktop_restore_window` 工具
+  向模型提供并能分派；
+- 2026-12-19 实测上述测试通过；`dev`/`jing` 预设测试数由 107 增至 110
+  （其余预设计数不变），15 个公共预设全部通过；文档链接 50 文件/
+  329 链接/0 missing。

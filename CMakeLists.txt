@@ -60,6 +60,7 @@ option(LIBLIUI_BUILD_NET "Build the optional HTTP network module" OFF)
 option(LIBLIUI_BUILD_UNIX "Build the optional native UNIX capability module" OFF)
 option(LIBLIUI_BUILD_UNIXD "Build the optional libliui-unixd capability service" OFF)
 option(LIBLIUI_BUILD_DESKTOP "Build the optional Wayland desktop control module" OFF)
+option(LIBLIUI_BUILD_TRAY "Build the optional StatusNotifierItem tray module" OFF)
 option(LIBLIUI_BUILD_JING "Build the native Jing Agent application and tests" OFF)
 option(LIBLIUI_BUILD_ICONS "Build the optional SVG icon rasterization module" OFF)
 option(LIBLIUI_BUILD_MEDIA "Build the optional media core module" OFF)
@@ -987,6 +988,32 @@ if(LIBLIUI_BUILD_DESKTOP)
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/desktop/libliui_desktop.map")
     set_property(TARGET libliui_desktop APPEND PROPERTY
         LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/desktop/libliui_desktop.map")
+endif()
+
+if(LIBLIUI_BUILD_TRAY)
+    add_library(libliui_tray SHARED
+        src/tray/tray.cpp)
+    add_library(libliui::tray ALIAS libliui_tray)
+    set_target_properties(libliui_tray PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        EXPORT_NAME tray
+        OUTPUT_NAME libliui_tray
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+    target_compile_features(libliui_tray PUBLIC cxx_std_26)
+    target_compile_definitions(libliui_tray PRIVATE
+        LIBLIUI_TRAY_BUILD=1)
+    target_include_directories(libliui_tray
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(libliui_tray PRIVATE
+        PkgConfig::SYSTEMD Threads::Threads)
+    target_link_options(libliui_tray PRIVATE
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/tray/libliui_tray.map")
+    set_property(TARGET libliui_tray APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/tray/libliui_tray.map")
 endif()
 
 if(LIBLIUI_BUILD_ICONS)
@@ -1933,9 +1960,9 @@ endif()
 
 if(LIBLIUI_BUILD_JING)
     if(NOT LIBLIUI_BUILD_NET OR NOT LIBLIUI_BUILD_UNIX OR
-       NOT LIBLIUI_BUILD_DESKTOP)
+       NOT LIBLIUI_BUILD_DESKTOP OR NOT LIBLIUI_BUILD_TRAY)
         message(FATAL_ERROR
-            "LIBLIUI_BUILD_JING requires LIBLIUI_BUILD_NET, LIBLIUI_BUILD_UNIX and LIBLIUI_BUILD_DESKTOP")
+            "LIBLIUI_BUILD_JING requires LIBLIUI_BUILD_NET, LIBLIUI_BUILD_UNIX, LIBLIUI_BUILD_DESKTOP and LIBLIUI_BUILD_TRAY")
     endif()
     find_package(SQLite3 REQUIRED)
     add_executable(libliui_jing_agent_test
@@ -1970,7 +1997,7 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/tool_store.cpp)
     target_link_libraries(libliui_jing PRIVATE
         libliui_ui libliui_core libliui_agency libliui_agency_host
-        libliui_unix libliui_net libliui_desktop
+        libliui_unix libliui_net libliui_desktop libliui_tray
         nlohmann_json::nlohmann_json SQLite::SQLite3
         PkgConfig::SYSTEMD PkgConfig::XKBCOMMON Threads::Threads)
     target_compile_options(libliui_jing PRIVATE
@@ -2152,6 +2179,9 @@ if(LIBLIUI_BUILD_UNIX)
 endif()
 if(LIBLIUI_BUILD_DESKTOP)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_desktop)
+endif()
+if(LIBLIUI_BUILD_TRAY)
+    list(APPEND LIBLIUI_INSTALL_TARGETS libliui_tray)
 endif()
 if(LIBLIUI_BUILD_UNIXD)
     list(APPEND LIBLIUI_INSTALL_TARGETS libliui_unixd)
@@ -2405,6 +2435,11 @@ endif()
 if(LIBLIUI_BUILD_DESKTOP)
     configure_file(cmake/libliui_desktop.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_desktop.pc @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_desktop.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+endif()
+if(LIBLIUI_BUILD_TRAY)
+    configure_file(cmake/libliui_tray.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libliui_tray.pc @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libliui_tray.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 endif()
 if(LIBLIUI_BUILD_ICONS)

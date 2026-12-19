@@ -125,6 +125,8 @@ struct AgentSettings {
     std::function<std::string(std::string_view)> check_shell_command;
     std::function<std::string(std::string_view)> check_write_path;
     std::function<std::string()> desktop_control_status;
+    std::function<std::string()> desktop_hide_window;
+    std::function<std::string()> desktop_restore_window;
     std::uint32_t http_timeout_ms = 120000;
     std::size_t max_steps = 8;
     std::uint64_t context_window_tokens = 1048576;
@@ -349,6 +351,10 @@ private:
     [[nodiscard]] std::string job_cancel(std::string_view arguments);
     [[nodiscard]] std::string web_search(std::string_view arguments);
     [[nodiscard]] std::string desktop_control_status(
+        std::string_view arguments);
+    [[nodiscard]] std::string desktop_hide_window(
+        std::string_view arguments);
+    [[nodiscard]] std::string desktop_restore_window(
         std::string_view arguments);
     [[nodiscard]] bool compact_context();
     std::vector<std::string> take_queued_messages();

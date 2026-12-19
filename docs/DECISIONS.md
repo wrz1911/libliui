@@ -553,6 +553,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-485 | B4 Agency v0 时间控制边界：`time.control` 的 `step.ms` 与 `set_rate.rate` 必须有限非负，否则 `-32602`；非法请求不推进 World 时间；测试覆盖负值拒绝 | 用户允许继续 B4 后续功能；把静默忽略/NaN 传播改为显式协议错误；不新增公共 ABI；B-484 |
 | B-486 | B4 Agency AT Profile 映射边界：新增 `docs/AGENCY-AT-MAPPING.md`，逐字段记录 World→AT-SPI2 映射、角色表、单动作限制与测试入口；当前平台只支持 Linux AT-SPI，Windows UIA/macOS AX 明确留待未来平台立项 | 用户允许继续 B4 后续功能；以文档固定 Linux 映射边界，不把单动作桥限制误写成 World 缺动作；跨平台映射属于未来平台工作，当前 Linux-only 约束不改变；B-483 |
 | B-487 | B4 桌面捕获/输入首批落地：新增可选 `libliui_desktop` 模块与 `libliui_desktop_*` C ABI；首版通过同一个 RemoteDesktop session 调用 ScreenCast `SelectSources` 和 RemoteDesktop `SelectDevices`/`Start`，暴露权限/状态；景底部“屏幕和键鼠控制”默认关闭开关触发 portal 授权、显示状态并通过 World 节点与内部 Agent 工具可读；不做 PipeWire 帧消费/EIS 输入 | 用户明确要求以 Agent 为唯一目标、先落地景入口；当前切片只完成授权与会话状态，不改 Agency 现有 input 语义；模块独立于 core/UI/Agent；不引入 uinput/私有合成器协议；后续再接入 PipeWire 帧与 EIS 输入 |
+| B-488 | 托盘模式：新增可选 `libliui_tray`（StatusNotifierItem + DBusMenu，sd-bus，无 GLib/Qt）；景关闭默认隐藏到托盘，托盘可恢复/退出；Agent 通过 `desktop_hide_window`/`desktop_restore_window` 在捕获授权后自行隐藏并在回合结束自动恢复；World 的 `jing.window` 暴露 `hide_to_tray`/`restore_from_tray`；首版隐藏采用 xdg-shell `set_minimized` + `xdg_activation`，不保证任务栏条目移除 | 用户要求 libui 增加 tray 模式、景作为高频工具默认不退出并支持 Agent 自主避让；Wayland 无通用 hide/unminimize，不以 KWin 私有接口或窗口重建作为首版默认；托盘模块独立于 core/UI/Agent，不引入 GLib/Qt；B-487 |
+| B-489 | 桌面免干扰与 root 边界：不新增 root/uinput/私有 fake-input 后端，也不把“其他窗口不干扰”解释为可绕过 portal 的独占控制；通过 Agent 自隐藏、ScreenCast window source、stream/mapping_id 与焦点校验降低干扰，彻底隔离需用户主动使用独立会话/合成器/VM；`docs/DESKTOP.md` §2.3 记录 | 用户询问是否合理；root/uinput 不改变 Wayland 聚焦/顶层关系，却绕过用户同意并破坏安全边界；portal RemoteDesktop 授予权限而非独占桌面；当前目标是安全可审计的 Agent 入口；B-487、B-488 |
 
 ## 3. 继承自 Lyren
 

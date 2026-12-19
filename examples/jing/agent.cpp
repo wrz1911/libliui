@@ -809,9 +809,25 @@ nlohmann::json tools_description() {
     nlohmann::json desktop_control_status_tool = function_tool(
         "desktop_control_status",
         "Read the current Wayland screen capture and pointer/keyboard "
-        "control switch state for this Jing session. Read-only. Returns "
-        "{enabled, state, capabilities}; enabled is true only after the "
-        "user granted the desktop portal permission.",
+        "control switch state and whether Jing's own window is hidden in "
+        "the tray. Read-only. Returns {enabled, state, capabilities, "
+        "window}; enabled is true only after the user granted the desktop "
+        "portal permission.",
+        nlohmann::json::object(),
+        nlohmann::json::array());
+    nlohmann::json desktop_hide_window_tool = function_tool(
+        "desktop_hide_window",
+        "Hide Jing's own window to the system tray so it does not cover "
+        "the target of screen capture and desktop control. Requires "
+        "desktop_control_status to report enabled and a working tray. "
+        "Call desktop_restore_window after the screen interaction or "
+        "command completes; Jing also restores automatically at turn end.",
+        nlohmann::json::object(),
+        nlohmann::json::array());
+    nlohmann::json desktop_restore_window_tool = function_tool(
+        "desktop_restore_window",
+        "Restore Jing's own window from the system tray. Call this after "
+        "desktop_hide_window is no longer needed.",
         nlohmann::json::object(),
         nlohmann::json::array());
 
@@ -859,6 +875,8 @@ nlohmann::json tools_description() {
         std::move(job_cancel_tool),
         std::move(backup_drill_tool),
         std::move(desktop_control_status_tool),
+        std::move(desktop_hide_window_tool),
+        std::move(desktop_restore_window_tool),
         std::move(web_search_tool),
     });
 }
@@ -3835,9 +3853,25 @@ std::string Agent::web_search(std::string_view arguments) {
 std::string Agent::desktop_control_status(std::string_view arguments) {
     (void)arguments;
     if (!settings_.desktop_control_status) {
-        return R"({"enabled":false,"state":"不可用","capabilities":[]})";
+        return R"({"enabled":false,"state":"不可用","capabilities":[],"window":"visible"})";
     }
     return settings_.desktop_control_status();
+}
+
+std::string Agent::desktop_hide_window(std::string_view arguments) {
+    (void)arguments;
+    if (!settings_.desktop_hide_window) {
+        return R"({"ok":false,"error":"系统托盘未配置","window":"visible"})";
+    }
+    return settings_.desktop_hide_window();
+}
+
+std::string Agent::desktop_restore_window(std::string_view arguments) {
+    (void)arguments;
+    if (!settings_.desktop_restore_window) {
+        return R"({"ok":false,"error":"系统托盘未配置","window":"visible"})";
+    }
+    return settings_.desktop_restore_window();
 }
 
 std::string Agent::session_read(std::string_view arguments) {
@@ -4623,6 +4657,12 @@ std::string Agent::run_tool(std::string_view name,
     }
     if (name == "desktop_control_status") {
         return desktop_control_status(arguments);
+    }
+    if (name == "desktop_hide_window") {
+        return desktop_hide_window(arguments);
+    }
+    if (name == "desktop_restore_window") {
+        return desktop_restore_window(arguments);
     }
     if (tool_store_) {
         if (const auto tool = tool_store_->find(name)) {

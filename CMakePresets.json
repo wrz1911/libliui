@@ -116,6 +116,7 @@
         "LIBLIUI_BUILD_UNIX": "ON",
         "LIBLIUI_BUILD_UNIXD": "ON",
         "LIBLIUI_BUILD_DESKTOP": "ON",
+        "LIBLIUI_BUILD_TRAY": "ON",
         "LIBLIUI_BUILD_JING": "ON"
       }
     },

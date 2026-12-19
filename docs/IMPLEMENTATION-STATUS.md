@@ -305,6 +305,15 @@
   默认只显示标签文字，授权成功后按钮内部右端显示绿色状态点。当前不消费
   PipeWire 帧、不发送 EIS 输入；测试为 mock portal
   的成功/取消/部分授权/主动关闭与景入口集成；
+- 托盘模式：可选模块 `libliui_tray` 用 sd-bus 实现 SNI + DBusMenu，不依赖
+  GLib/Qt；景关闭默认隐藏到托盘，托盘菜单提供“显示窗口/退出”，左键激活
+  恢复；Agent 在桌面控制授权后可用 `desktop_hide_window`/
+  `desktop_restore_window` 自行隐藏/恢复，回合结束自动兜底恢复；World
+  `jing.window` 暴露 `hide_to_tray`/`restore_from_tray`（B-488）。首版窗口
+  隐藏是 xdg-shell 最小化 + 激活恢复，任务栏条目可能仍存在；
+- 桌面免干扰/root 结论：不增加 root/uinput 后端；portal 授予权限而非独占
+  桌面，root 不解决焦点/叠放且绕过用户同意；以后续自隐藏、window source、
+  mapping/focus 校验和用户主动的独立会话作为替代（B-489）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

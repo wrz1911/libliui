@@ -155,6 +155,21 @@
   ScreenCast 权限会话；景底部“屏幕和键鼠控制”默认关闭，开启经 portal
   授权，状态在 World `jing.desktop_control` 与内部 Agent 工具
   `desktop_control_status` 可读；帧/输入数据面尚未实现（B-487）。
+- 托盘/关闭到托盘（B-488）：可选 `libliui_tray` 用 sd-bus 实现
+  StatusNotifierItem + DBusMenu；景关闭默认最小化到托盘，菜单恢复/退出；
+  Agent 在 desktop control READY 后通过 `desktop_hide_window`/
+  `desktop_restore_window` 自行避让，回合结束自动恢复。Wayland 没有通用
+  unmap/unminimize：当前用 `xdg_toplevel.set_minimized` + `xdg_activation`，
+  不保证移除任务栏条目；不要为此默认引入 KWin 私有接口。参考：
+  [SNI](https://freedesktop.org/wiki/Specifications/StatusNotifierItem/)、
+  [DBusMenu](https://sources.debian.org/src/libdbusmenu-qt/0.9.2-1/src/com.canonical.dbusmenu.xml/)、
+  [xdg-shell 隐藏讨论](https://github.com/expo/exact/issues/2660)。实现见
+  [`docs/TRAY.md`](docs/TRAY.md)。
+- 桌面免干扰/root（B-489）：portal 授予的是权限，不是独占桌面；
+  root/uinput 不改变 Wayland 的焦点/叠放，且绕过用户同意，因此不加入默认
+  后端。替代路径是 Agent 自隐藏、ScreenCast window source、stream
+  `mapping_id`/焦点校验；彻底隔离需用户主动进入独立会话/合成器/VM。详见
+  [`docs/DESKTOP.md`](docs/DESKTOP.md) §2.3。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

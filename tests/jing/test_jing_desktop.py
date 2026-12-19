@@ -88,6 +88,13 @@ def desktop_node(nodes):
     )
 
 
+def window_node(nodes):
+    return next(
+        (node for node in nodes if node.get("id") == "jing.window"),
+        None,
+    )
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: test_jing_desktop.py <jing>", file=sys.stderr)
@@ -103,6 +110,36 @@ def main() -> int:
     screen_cast = load_interface(
         "/usr/share/dbus-1/interfaces/org.freedesktop.portal.ScreenCast.xml",
         "org.freedesktop.portal.ScreenCast",
+    )
+    watcher_node = Gio.DBusNodeInfo.new_for_xml(
+        """
+        <node>
+          <interface name="org.kde.StatusNotifierWatcher">
+            <method name="RegisterStatusNotifierItem">
+              <arg type="s" direction="in"/>
+            </method>
+          </interface>
+        </node>
+        """
+    )
+    watcher_interface = watcher_node.lookup_interface(
+        "org.kde.StatusNotifierWatcher"
+    )
+    notifier_items: list[str] = []
+
+    def on_notifier_registration(
+        _connection, _sender, _path, _interface, _method, parameters,
+        invocation,
+    ):
+        notifier_items.append(parameters.unpack()[0])
+        invocation.return_value(None)
+
+    connection.register_object(
+        "/StatusNotifierWatcher",
+        watcher_interface,
+        on_notifier_registration,
+        None,
+        None,
     )
 
     def emit_response(request_path: str, response: int, results: dict):
@@ -197,6 +234,17 @@ def main() -> int:
         -1,
         None,
     )
+    connection.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "RequestName",
+        GLib.Variant("(su)", ("org.kde.StatusNotifierWatcher", 0)),
+        None,
+        Gio.DBusCallFlags.NONE,
+        -1,
+        None,
+    )
 
     with tempfile.TemporaryDirectory(prefix="libliui-jing-desktop-") as directory:
         socket_path = os.path.join(directory, "jing.sock")
@@ -269,6 +317,26 @@ def main() -> int:
                     )
                 agent.call(
                     "act",
+                    {"node": "jing.window", "action": "hide_to_tray"},
+                )
+                wait_for(
+                    agent.snapshot,
+                    lambda value: (window_node(value) or {}).get("value")
+                    == "托盘",
+                    time.monotonic() + 8,
+                )
+                agent.call(
+                    "act",
+                    {"node": "jing.window", "action": "restore_from_tray"},
+                )
+                wait_for(
+                    agent.snapshot,
+                    lambda value: (window_node(value) or {}).get("value")
+                    == "显示",
+                    time.monotonic() + 8,
+                )
+                agent.call(
+                    "act",
                     {"node": "jing.desktop_control", "action": "invoke"},
                 )
                 wait_for(
@@ -319,6 +387,9 @@ def main() -> int:
             print("desktop control test timed out", file=sys.stderr)
             if stderr:
                 print(stderr, file=sys.stderr)
+            return 1
+        if not notifier_items:
+            print("Jing did not register a tray item", file=sys.stderr)
             return 1
     return 0
 

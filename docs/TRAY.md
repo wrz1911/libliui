@@ -1,0 +1,113 @@
+# libliui 托盘模式与景的后台运行
+
+状态：**首版实现**。新增可选 `libliui_tray` 模块，并为景接入关闭到托盘、
+托盘恢复/退出和 Agent 窗口隐藏/恢复。
+
+## 1. 目标
+
+托盘是应用在窗口不可见时仍能保持后台运行的入口，不是 GUI 核心能力：
+
+- 景是高频工具，关闭按钮默认不应结束进程；
+- 关闭后用户仍能通过系统托盘恢复窗口或明确退出；
+- 景执行桌面捕获/键鼠操作时，Agent 可以判断自己的窗口是否遮挡目标，
+  在工作期间缩进托盘，工作完成后恢复；
+- 托盘不新增 root/uinput 或合成器私有输入通道，桌面控制权限仍由 portal
+  授权。
+
+## 2. 模块边界
+
+| 项 | 值 |
+| --- | --- |
+| 目标 | `libliui_tray`（可选共享库） |
+| CMake 选项 | `LIBLIUI_BUILD_TRAY`，默认 `OFF` |
+| 公共头文件 | [`include/libliui/tray/tray.h`](../include/libliui/tray/tray.h) |
+| 后端 | StatusNotifierItem + `com.canonical.dbusmenu`，通过 sd-bus 实现 |
+| 依赖 | `libsystemd`、线程；不依赖 GLib、Qt、GTK |
+| 不负责 | 窗口隐藏、最小化、退出应用、桌面捕获授权 |
+
+选择 SNI 而不是 XEmbed：当前目标环境是 Wayland；KDE Plasma 的
+StatusNotifierWatcher/Host 直接支持 SNI，GNOME 通常经 AppIndicator 扩展
+支持；XEmbed 需要 X11/XWayland 或合成器兼容层，不是 Wayland 的系统托盘
+协议。实现没有引入 libayatana-appindicator 或 libdbusmenu-glib，避免把
+GLib 事件循环带进可选模块。
+
+### 2.1 C API
+
+- `libliui_tray_create(options, &tray)`：同步导出 SNI 对象、注册 watcher，并
+  启动内部 D-Bus worker；没有 watcher 时返回
+  `LIBLIUI_RESULT_UNSUPPORTED`，宿主应回退到普通关闭行为；
+- `libliui_tray_destroy(tray)`：注销并等待 worker 结束；
+- 选项提供 `id`、`title`、`icon_name`、`activate` 和静态菜单项
+  （`id`/`label`/`flags`）；
+- `activate`（左键点击）与 `menu`（菜单项点击）回调从 tray worker 线程触发，
+  宿主负责转发到自己的 UI 线程；回调里不能调用 `libliui_tray_destroy`。
+
+DBusMenu 内部节点 ID 从 1 开始，根节点 ID 为 0；宿主 `id` 字段只用于回调，
+由宿主自行定义。`GetLayout`、`GetGroupProperties`、`Event`、`EventGroup`、
+`AboutToShow(Group)`、`GetProperty` 已实现。菜单目前是静态快照，修改菜单
+需要重建 tray；动态更新留到后续。
+
+## 3. 景的关闭、恢复与退出
+
+1. 窗口创建后调用 `initialize_tray()`；tray 创建成功才启用关闭到托盘；
+2. 标题栏关闭请求进入 `handle_window_close()`：
+   - 有 tray：隐藏到托盘，不结束进程；
+   - 没有 tray（例如没有 StatusNotifierWatcher）：保持原来的关闭退出行为；
+3. tray 左键或菜单“显示窗口”请求恢复；菜单“退出”请求 shutdown；
+4. 恢复窗口调用 `libliui_core_window_request_activation`；当前实现在景上
+   验证了 KWin 的“最小化 → 激活恢复”路径。
+
+### 3.1 Wayland 的限制
+
+xdg-shell 没有通用的 `hide`/`unminimize` 请求。当前实现用
+`xdg_toplevel_set_minimized` 隐藏窗口，再用 `xdg_activation_v1` 请求恢复；
+这是跨 Wayland 合成器最容易实现的做法，但**不保证从任务栏彻底移除条目**。
+如果要求“关闭后任务栏完全没有景”，可选方案只有：
+
+- 销毁并在恢复时重建 xdg 窗口（会失去原窗口身份/位置）；
+- 使用合成器私有窗口管理接口或 KWin 脚本（KDE 专用，需用户安装/启用）；
+- 将整个桌面控制放进独立会话或独立合成器（隔离最强，但不是托盘窗口的
+  轻量语义）。
+
+本项目首版选择最小化 + 托盘，不把 KWin 私有接口带进 libui；任务栏条目
+是否隐藏由合成器/桌面设置决定。
+
+## 4. Agent：自己决定是否缩进托盘
+
+景在 `desktop_control_status` 中返回：
+
+```json
+{"enabled":true,"state":"开启","capabilities":["capture","pointer","keyboard"],"window":"visible"}
+```
+
+- `desktop_hide_window`：要求 tray 可用且 `enabled` 为 true；由 UI 线程执行
+  景窗口最小化，并记住这是 Agent 发起；
+- `desktop_restore_window`：恢复窗口并清除 Agent 发起标记；
+- Agent 的回合结束（`turn_finished`，包括取消）时，如果窗口仍是 Agent 隐藏
+  的，宿主自动恢复；用户手动关闭到托盘的窗口不会被自动弹出；
+- World 的 `jing.window` 节点提供 `hide_to_tray` / `restore_from_tray` 动作，
+  外部 Agent 也走同一路径；内部 Agent 工具走同步的 UI 动作请求，避免在
+  worker 线程直接操作 Wayland 窗口。
+
+设计意图：捕获授权是能否隐藏的前置条件；隐藏不是权限绕过，而是 Agent
+为了不遮挡目标窗口而使用的窗口管理动作。
+
+## 5. 后续
+
+- 托盘图标改为应用品牌图标（当前用通用图标名作为占位）；
+- 动态菜单、数字/开关菜单属性、watcher 重启后的重新注册；
+- 如果确实需要任务栏完全消失，再评估“窗口重建”模式，默认保留最小化语义；
+- 真实 KDE/Plasma 托盘菜单与通知的交互测试。
+
+## 6. 参考
+
+- StatusNotifierItem 规范：
+  <https://freedesktop.org/wiki/Specifications/StatusNotifierItem/>
+- StatusNotifierWatcher 规范：
+  <https://freedesktop.org/wiki/Specifications/StatusNotifierItem/StatusNotifierWatcher/>
+- DBusMenu 接口：
+  <https://sources.debian.org/src/libdbusmenu-qt/0.9.2-1/src/com.canonical.dbusmenu.xml/>
+- xdg-shell 最小化/激活讨论与 Wayland 限制：
+  <https://github.com/expo/exact/issues/2660>
+- KWin minimize-to-tray 脚本（合成器侧而非应用侧实现）：
+  <https://github.com/luisbocanegra/kwin-minimize2tray>

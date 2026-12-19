@@ -17,6 +17,11 @@
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地首版 portal 权限
   会话与景的“屏幕和键鼠控制”入口；见 [`DESKTOP.md`](DESKTOP.md)。捕获帧、
   RemoteDesktop/EIS 输入数据面、公共 ABI 细节与 DMA-BUF 时间点仍待定；
+- 托盘模式：`libliui_tray` 与景关闭到托盘已落地（B-488），首版用
+  xdg-shell 最小化 + 激活恢复，不保证从任务栏彻底移除；若要彻底移除，
+  需要后续评估窗口重建或合成器特定路径，见 [`TRAY.md`](TRAY.md)；
+- 桌面免干扰：已确定不采用 root/uinput（B-489）；window source 选择与
+  焦点/`mapping_id` 校验仍待实现；
 - 公共 UI 交互 API：文本编辑状态与离屏视觉布局/光标/选区几何已分别由
   `ui::TextEdit` 与 `ui::TextLayout` 覆盖（见 B-419、B-460）；多条目文档
   流的缓存、滚动、pointer hit 和跨条目选择状态已由 `ui::DocumentFlow`

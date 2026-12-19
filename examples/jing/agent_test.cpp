@@ -1027,6 +1027,67 @@ int main() {
     }
 
     {
+        jing::AgentSettings tray_settings = settings;
+        int hide_calls = 0;
+        int restore_calls = 0;
+        tray_settings.desktop_hide_window = [&]() -> std::string {
+            ++hide_calls;
+            return R"({"ok":true,"window":"tray"})";
+        };
+        tray_settings.desktop_restore_window = [&]() -> std::string {
+            ++restore_calls;
+            return R"({"ok":true,"window":"visible"})";
+        };
+        int tray_calls = 0;
+        auto tray_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++tray_calls;
+            if (tray_calls == 1) {
+                bool has_hide = false;
+                bool has_restore = false;
+                for (const auto &tool :
+                     request.value("tools", nlohmann::json::array())) {
+                    const auto name =
+                        tool.value("function", nlohmann::json::object())
+                            .value("name", "");
+                    if (name == "desktop_hide_window") {
+                        has_hide = true;
+                    }
+                    if (name == "desktop_restore_window") {
+                        has_restore = true;
+                    }
+                }
+                check(has_hide && has_restore,
+                      "tray window tools are offered to the model");
+                return assistant_tool_response(
+                    "call-hide-window", "desktop_hide_window",
+                    nlohmann::json::object());
+            }
+            if (tray_calls == 2) {
+                check(tool_content(request).find("\"window\":\"tray\"") !=
+                          std::string::npos,
+                      "desktop hide result is visible to the model");
+                return assistant_tool_response(
+                    "call-restore-window", "desktop_restore_window",
+                    nlohmann::json::object());
+            }
+            check(tool_content(request).find("\"window\":\"visible\"") !=
+                      std::string::npos,
+                  "desktop restore result is visible to the model");
+            return assistant_text_response("窗口已恢复。");
+        };
+        jing::Agent tray_agent(
+            tray_settings, tray_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(tray_agent.run_turn("隐藏到托盘再恢复"),
+              "tray window tools turn completes");
+        check(hide_calls == 1 && restore_calls == 1,
+              "tray window tools dispatch");
+        check(tray_calls == 3, "tray window tool sequence completed");
+    }
+
+    {
         jing::AgentSettings stop_settings = settings;
         stop_settings.shell_observe_ms = 50;
         int stop_calls = 0;
