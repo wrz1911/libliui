@@ -799,6 +799,17 @@ session.fork_from / session.list
   历史/缩小历史窗口并重试（第 N/M 次）”）。上下文重试不消耗普通重试的
   `model_retry_limit` 计数；`compaction_enabled=false` 或重试用尽时按普通
   错误处理。普通 HTTP 400（与上下文无关）不重试；
+- 模型 fallback：`AgentSettings.fallback_models`（`JING_FALLBACK_MODELS`
+  逗号分隔，去空去重）列出备用模型。一步的模型请求先在当前活跃模型上做
+  上下文压缩重试与指数退避重试；仍失败且错误不是“已取消”时，按顺序切换
+  到下一个候选模型（候选顺序 = 当前活跃模型 → `settings.model` → 备用
+  列表，去重），每次切换发 `model_retry` 事件（“模型 X 请求失败，切换到
+  备用模型 Y：…”）；切换成功后该备用模型在本回合剩余步骤中保持活跃，下一
+  回合从 `settings.model` 重新开始；`usage` 事件带 `model` 字段说明本步实际
+  使用的模型。全部候选都失败时以最后一个错误结束回合；`已取消` 不触发
+  切换；`JING_MODEL_RETRY_LIMIT`（0..10）与 `JING_MODEL_RETRY_BACKOFF_MS`
+  （0..60000）可调整普通重试参数，`jing.fallback` 用假服务验证 503 主模型
+  切到 `backup-model` 并记录切换过程；
 - 每轮预算（`AgentSettings`，0 为不限，默认都不限制）：
   `max_tool_calls_per_turn`（`JING_MAX_TOOL_CALLS`）统计本回合已执行的
   工具调用数，超过即报“已达到每轮工具调用预算（N 次…）”并结束回合；

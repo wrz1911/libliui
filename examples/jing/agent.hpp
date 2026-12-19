@@ -182,6 +182,11 @@ struct AgentSettings {
     // model_retry_backoff_ms.
     std::uint32_t model_retry_limit = 2;
     std::uint32_t model_retry_backoff_ms = 800;
+    // Fallback model names tried in order (after the primary `model` and
+    // its retries are exhausted) when a model request still fails. Once a
+    // fallback succeeds it stays active for the remaining steps of the
+    // current turn; the next turn starts from `model` again.
+    std::vector<std::string> fallback_models;
     // 0 means no fixed per-turn step budget. Jing intentionally mirrors the
     // DSH agent-loop model: a turn continues while the model requests tools
     // or steering, until the host stops it. Set a positive value only when

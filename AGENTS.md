@@ -1018,6 +1018,25 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的模型 fallback（`agent.cpp`/`main.cpp`）：`AgentSettings.fallback_models`
+    （`std::vector<std::string>`，默认空）；`run_turn_impl` 在 step 循环外有
+    `std::string active_model = settings_.model;`，request 的 `"model"`
+    用 active_model。每次模型请求外再包一层候选循环
+    `for (std::size_t candidate_index = 0;; ++candidate_index)`：候选列表
+    由 `model_candidates{active_model}` + `add_candidate(settings_.model)`
+    + 每个 `fallback_models`（去空去重）组成，每次新的候选把
+    `request["model"]` 设为该候选并更新 `active_model`；内层仍是原来的
+    context-overflow 重试 + 指数退避循环（`attempt` 每候选独立从 0 开始）；
+    内层结束后若 `!response && !stop_requested` 且还有下一个候选且错误不含
+    “已取消”，发 `model_retry` 事件“模型 X 请求失败，切换到备用模型 Y：…”
+    并 `continue` 外层。`usage` 事件加 `usage["model"] = active_model`。
+    main.cpp 解析 `JING_MODEL_RETRY_LIMIT`（<=10）、
+    `JING_MODEL_RETRY_BACKOFF_MS`（<=60000）、`JING_FALLBACK_MODELS`（逗号
+    分隔，两端空白要 trim），非法值退出码 2。注意：`model_` 回调在 main.cpp
+    里用捕获的 `settings` 副本（含 model）与 request 一起决定 endpoint/key，
+    重写 request["model"] 对假模型与真实端点都生效；`active_model` 是每回合
+    局部变量（不是 settings_），不要改 `settings_.model`，否则 UI 模型菜单会
+    漂移。测试 `jing.fallback` 需把 `JING_MODEL_RETRY_LIMIT=0` 避免等退避。
   - 景的每轮预算与 400 上下文超长重试（`agent.cpp`）：`run_turn_impl`
     顶部记录 `turn_started`、`turn_tool_calls`、`turn_tokens`；每步开始前
     检查 `turn_time_budget_ms`（`chrono::steady_clock`）与 `turn_token_budget`

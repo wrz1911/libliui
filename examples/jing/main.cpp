@@ -16732,6 +16732,53 @@ int main(int argc, char **argv) {
         }
         settings.turn_token_budget = parsed;
     }
+    if (const std::string value = env_or("JING_MODEL_RETRY_LIMIT");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) || parsed > 10) {
+            std::fprintf(stderr,
+                         "invalid JING_MODEL_RETRY_LIMIT value\n");
+            return 2;
+        }
+        settings.model_retry_limit = static_cast<std::uint32_t>(parsed);
+    }
+    if (const std::string value = env_or("JING_MODEL_RETRY_BACKOFF_MS");
+        !value.empty()) {
+        unsigned long long parsed = 0;
+        if (!parse_unsigned_env(value, parsed) || parsed > 60000) {
+            std::fprintf(
+                stderr, "invalid JING_MODEL_RETRY_BACKOFF_MS value\n");
+            return 2;
+        }
+        settings.model_retry_backoff_ms =
+            static_cast<std::uint32_t>(parsed);
+    }
+    if (const std::string value = env_or("JING_FALLBACK_MODELS");
+        !value.empty()) {
+        std::size_t start = 0;
+        while (start <= value.size()) {
+            const std::size_t comma = value.find(',', start);
+            std::string name = value.substr(
+                start, comma == std::string::npos
+                           ? std::string::npos
+                           : comma - start);
+            while (!name.empty() &&
+                   (name.front() == ' ' || name.front() == '\t')) {
+                name.erase(name.begin());
+            }
+            while (!name.empty() &&
+                   (name.back() == ' ' || name.back() == '\t')) {
+                name.pop_back();
+            }
+            if (!name.empty()) {
+                settings.fallback_models.push_back(std::move(name));
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            start = comma + 1;
+        }
+    }
     settings.tools_dir = session_root() + "/tools";
     if (unix_client) {
         settings.file_provider =

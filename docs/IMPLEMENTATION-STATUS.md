@@ -414,6 +414,13 @@
   `max_tool_calls_per_turn`（`JING_MAX_TOOL_CALLS`）、
   `turn_time_budget_ms`（`JING_TURN_BUDGET_MS`）、`turn_token_budget`
   （`JING_TURN_TOKEN_BUDGET`），默认 0 不限，`jing.agent` 各有用例；
+- 模型 fallback：`AgentSettings.fallback_models` +
+  `JING_FALLBACK_MODELS`（逗号分隔）；主模型重试耗尽且非“已取消”时按候选
+  顺序切换备用模型，切换成功后在当前回合保持活跃，`model_retry` 事件说明
+  切换，`usage` 事件带实际 `model`；`JING_MODEL_RETRY_LIMIT` /
+  `JING_MODEL_RETRY_BACKOFF_MS` 可调重试参数；`jing.agent` 覆盖切换/粘滞/
+  主模型正常不切换/全失败/取消不切换，`jing.fallback` 在真实窗口里用假
+  服务验证 503 切到 `backup-model`；
 - HTTP 400 上下文超长重试：`model_error_context_overflow()` 识别
   `context_length_exceeded` 等文案；命中后 `compact_context()` 压缩历史，
   压不动则历史字节预算减半再截断，重建 `request["messages"]` 后重试同一步，
@@ -831,8 +838,8 @@
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
   `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance`、
-  `jing.notify`、`jing.timer` 与 `jing.jobs_view`，`jing.atspi` 通过真实
-  AT-SPI 客户端覆盖设置/页签；
+  `jing.notify`、`jing.timer`、`jing.jobs_view` 与 `jing.fallback`，
+  `jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据

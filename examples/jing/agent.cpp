@@ -6011,6 +6011,9 @@ bool Agent::run_turn_impl(std::string_view wish) {
     const auto turn_started = std::chrono::steady_clock::now();
     std::size_t turn_tool_calls = 0;
     std::uint64_t turn_tokens = 0;
+    // Model actually used in this turn; switches when a fallback model
+    // takes over and stays sticky for the rest of the turn.
+    std::string active_model = settings_.model;
     for (std::size_t step = 0;
          settings_.max_steps == 0 ||
          step < settings_.max_steps;
@@ -6164,7 +6167,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             return rebuilt;
         };
         nlohmann::json request = {
-            {"model", settings_.model},
+            {"model", active_model},
             {"messages", rebuild_messages(true)},
             {"tools", tools},
             {"tool_choice", "auto"},
@@ -6175,64 +6178,104 @@ bool Agent::run_turn_impl(std::string_view wish) {
             request["reasoning_effort"] = settings_.reasoning_effort;
         }
         emit(AgentEventKind::model_started, "景", {});
+        // Candidate models: the active one first, then the primary and the
+        // configured fallbacks (deduplicated, empty entries skipped).
+        std::vector<std::string> model_candidates{active_model};
+        const auto add_candidate = [&](const std::string &name) {
+            if (!name.empty() &&
+                std::find(model_candidates.begin(),
+                          model_candidates.end(),
+                          name) == model_candidates.end()) {
+                model_candidates.push_back(name);
+            }
+        };
+        add_candidate(settings_.model);
+        for (const std::string &name : settings_.fallback_models) {
+            add_candidate(name);
+        }
         std::expected<nlohmann::json, std::string> response =
             std::unexpected(std::string("模型请求失败"));
-        std::uint32_t context_retries = 0;
-        for (std::uint32_t attempt = 0;;) {
-            response = model_(request);
+        for (std::size_t candidate_index = 0;; ++candidate_index) {
+            const std::string candidate = model_candidates[candidate_index];
+            if (candidate != active_model) {
+                request["model"] = candidate;
+                active_model = candidate;
+            }
+            response =
+                std::unexpected(std::string("模型请求失败"));
+            std::uint32_t context_retries = 0;
+            for (std::uint32_t attempt = 0;;) {
+                response = model_(request);
+                if (response || stop_requested()) {
+                    break;
+                }
+                const std::string error = response.error();
+                if (model_error_context_overflow(error) &&
+                    settings_.compaction_enabled &&
+                    context_retries <
+                        settings_.context_overflow_retry_limit) {
+                    ++context_retries;
+                    const bool compacted =
+                        compact_context(effective_budget);
+                    if (!compacted) {
+                        effective_budget = std::max<std::size_t>(
+                            effective_budget / 2, 512);
+                    }
+                    last_prompt_tokens_ = 0;
+                    request["messages"] = rebuild_messages(false);
+                    emit(AgentEventKind::model_retry, "景",
+                         "模型上下文超长（context_length_exceeded），已" +
+                             std::string(compacted ? "压缩历史"
+                                                   : "缩小历史窗口") +
+                             "并重试（第 " +
+                             std::to_string(context_retries) + "/" +
+                             std::to_string(
+                                 settings_
+                                     .context_overflow_retry_limit) +
+                             " 次）：" + truncate_text(error, 300));
+                    continue;
+                }
+                if (attempt >= settings_.model_retry_limit ||
+                    !model_error_retryable(error)) {
+                    break;
+                }
+                ++attempt;
+                const std::uint64_t delay_ms =
+                    static_cast<std::uint64_t>(
+                        settings_.model_retry_backoff_ms)
+                    << std::min<std::uint32_t>(attempt - 1, 10u);
+                emit(AgentEventKind::model_retry, "景",
+                     "模型请求失败，准备第 " +
+                         std::to_string(attempt) + "/" +
+                         std::to_string(settings_.model_retry_limit) +
+                         " 次重试（等待 " + std::to_string(delay_ms) +
+                         " ms）：" + error);
+                const auto deadline =
+                    std::chrono::steady_clock::now() +
+                    std::chrono::milliseconds(delay_ms);
+                while (std::chrono::steady_clock::now() < deadline) {
+                    if (stop_requested()) {
+                        break;
+                    }
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(20));
+                }
+                if (stop_requested()) {
+                    break;
+                }
+            }
             if (response || stop_requested()) {
                 break;
             }
             const std::string error = response.error();
-            if (model_error_context_overflow(error) &&
-                settings_.compaction_enabled &&
-                context_retries < settings_.context_overflow_retry_limit) {
-                ++context_retries;
-                const bool compacted = compact_context(effective_budget);
-                if (!compacted) {
-                    effective_budget =
-                        std::max<std::size_t>(effective_budget / 2, 512);
-                }
-                last_prompt_tokens_ = 0;
-                request["messages"] = rebuild_messages(false);
-                emit(AgentEventKind::model_retry, "景",
-                     "模型上下文超长（context_length_exceeded），已" +
-                         std::string(compacted ? "压缩历史" : "缩小历史窗口") +
-                         "并重试（第 " + std::to_string(context_retries) +
-                         "/" +
-                         std::to_string(
-                             settings_.context_overflow_retry_limit) +
-                         " 次）：" + truncate_text(error, 300));
-                continue;
-            }
-            if (attempt >= settings_.model_retry_limit ||
-                !model_error_retryable(error)) {
+            if (candidate_index + 1 >= model_candidates.size() ||
+                error.find("已取消") != std::string::npos) {
                 break;
             }
-            ++attempt;
-            const std::uint64_t delay_ms =
-                static_cast<std::uint64_t>(
-                    settings_.model_retry_backoff_ms)
-                << std::min<std::uint32_t>(attempt - 1, 10u);
             emit(AgentEventKind::model_retry, "景",
-                 "模型请求失败，准备第 " +
-                     std::to_string(attempt) + "/" +
-                     std::to_string(settings_.model_retry_limit) +
-                     " 次重试（等待 " + std::to_string(delay_ms) +
-                     " ms）：" + error);
-            const auto deadline =
-                std::chrono::steady_clock::now() +
-                std::chrono::milliseconds(delay_ms);
-            while (std::chrono::steady_clock::now() < deadline) {
-                if (stop_requested()) {
-                    break;
-                }
-                std::this_thread::sleep_for(
-                    std::chrono::milliseconds(20));
-            }
-            if (stop_requested()) {
-                break;
-            }
+                 "模型 " + candidate + " 请求失败，切换到备用模型 " +
+                     model_candidates[candidate_index + 1] + "：" +
+                     truncate_text(error, 300));
         }
         if (stop_requested()) {
             emit_turn_cancelled();
@@ -6300,6 +6343,7 @@ bool Agent::run_turn_impl(std::string_view wish) {
             }
             usage["context_window"] = settings_.context_window_tokens;
             usage["turn_tokens"] = turn_tokens;
+            usage["model"] = active_model;
             emit(AgentEventKind::usage, "用量", usage.dump());
         }
         history_.push_back(message);

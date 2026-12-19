@@ -3335,5 +3335,151 @@ int main() {
         check(saw_token_error, "token budget error reports used tokens");
     }
 
+
+    {
+        // Model fallback: the primary model fails after its retries, the
+        // fallback model answers, and it stays active for later steps of
+        // the same turn.
+        jing::AgentSettings fallback_settings = settings;
+        fallback_settings.model = "primary-model";
+        fallback_settings.fallback_models = {"", "backup-model",
+                                             "primary-model",
+                                             "backup-model"};
+        fallback_settings.model_retry_limit = 1;
+        fallback_settings.model_retry_backoff_ms = 1;
+        std::vector<std::string> fallback_models_seen;
+        std::vector<jing::AgentEvent> fallback_events;
+        int fallback_calls = 0;
+        auto fallback_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++fallback_calls;
+            const std::string model =
+                request.value("model", std::string{});
+            fallback_models_seen.push_back(model);
+            if (model == "primary-model") {
+                return std::unexpected(
+                    "模型 API 返回 HTTP 503: service unavailable");
+            }
+            if (fallback_calls == 2) {
+                return assistant_shell_response("call-fb", "printf fb");
+            }
+            return assistant_text_response("备用模型完成。");
+        };
+        jing::Agent fallback_agent(
+            fallback_settings, fallback_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                fallback_events.push_back(value);
+            });
+        check(fallback_agent.run_turn("备用模型测试"),
+              "fallback turn completes");
+        check(fallback_models_seen.size() >= 3,
+              "fallback makes primary attempts then backup attempts");
+        if (fallback_models_seen.size() >= 3) {
+            check(fallback_models_seen[0] == "primary-model",
+                  "first request uses the primary model");
+            check(fallback_models_seen[1] == "primary-model",
+                  "primary model is retried before falling back");
+            check(fallback_models_seen[2] == "backup-model",
+                  "fallback model is tried after primary retries");
+        }
+        // The fallback stays active for the following step of the turn.
+        check(!fallback_models_seen.empty() &&
+                  fallback_models_seen.back() == "backup-model",
+              "fallback model stays active for the rest of the turn");
+        bool saw_switch = false;
+        bool saw_backup_usage = false;
+        for (const auto &value : fallback_events) {
+            if (value.kind == jing::AgentEventKind::model_retry &&
+                value.text.find("切换到备用模型 backup-model") !=
+                    std::string::npos) {
+                saw_switch = true;
+            }
+            if (value.kind == jing::AgentEventKind::usage &&
+                value.text.find("\"model\":\"backup-model\"") !=
+                    std::string::npos) {
+                saw_backup_usage = true;
+            }
+        }
+        check(saw_switch, "fallback emits a model_retry switch event");
+        check(saw_backup_usage,
+              "usage event reports the active fallback model");
+    }
+
+    {
+        // No fallback when the primary succeeds; no fallback when all
+        // candidates fail (error surfaces) or when cancelled.
+        jing::AgentSettings ok_settings = settings;
+        ok_settings.model = "primary-model";
+        ok_settings.fallback_models = {"backup-model"};
+        int ok_calls = 0;
+        std::vector<std::string> ok_models;
+        auto ok_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++ok_calls;
+            ok_models.push_back(
+                request.value("model", std::string{}));
+            return assistant_text_response("主模型正常。");
+        };
+        jing::Agent ok_agent(
+            ok_settings, ok_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(ok_agent.run_turn("主模型正常"),
+              "healthy primary turn completes");
+        check(ok_calls == 1 && ok_models.front() == "primary-model",
+              "fallback is not used when the primary succeeds");
+
+        jing::AgentSettings fail_settings = settings;
+        fail_settings.model = "primary-model";
+        fail_settings.fallback_models = {"backup-model"};
+        fail_settings.model_retry_limit = 0;
+        int fail_calls = 0;
+        auto fail_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++fail_calls;
+            return std::unexpected(
+                "模型 API 返回 HTTP 503: down");
+        };
+        std::vector<jing::AgentEvent> fail_events;
+        jing::Agent fail_agent(
+            fail_settings, fail_model,
+            [](std::string_view) { return true; },
+            [&](const jing::AgentEvent &value) {
+                fail_events.push_back(value);
+            });
+        check(!fail_agent.run_turn("全部失败"),
+              "all models failing fails the turn");
+        check(fail_calls == 2,
+              "each candidate model is tried once");
+        bool saw_error = false;
+        for (const auto &value : fail_events) {
+            if (value.kind == jing::AgentEventKind::error &&
+                value.text.find("HTTP 503") != std::string::npos) {
+                saw_error = true;
+            }
+        }
+        check(saw_error, "final error from the last candidate surfaces");
+
+        jing::AgentSettings cancel_settings = settings;
+        cancel_settings.model = "primary-model";
+        cancel_settings.fallback_models = {"backup-model"};
+        cancel_settings.model_retry_limit = 0;
+        int cancel_calls = 0;
+        auto cancel_model = [&](const nlohmann::json &)
+            -> std::expected<nlohmann::json, std::string> {
+            ++cancel_calls;
+            return std::unexpected(std::string("已取消"));
+        };
+        jing::Agent cancel_agent(
+            cancel_settings, cancel_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(!cancel_agent.run_turn("取消不切换"),
+              "cancelled primary fails the turn");
+        check(cancel_calls == 1,
+              "cancelled request does not fall back to another model");
+    }
+
     return failures == 0 ? 0 : 1;
 }
