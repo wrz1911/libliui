@@ -9,6 +9,7 @@
 
 #include "image_internal.hpp"
 #include "gfx/color.hpp"
+#include "gradient_internal.hpp"
 #include "geom/stroke.hpp"
 #include "material_internal.hpp"
 #include "libliui/core/layer.h"
@@ -31,6 +32,7 @@ namespace {
         const libliui_core_texture *image = nullptr;
         const libliui_core_image *image_object = nullptr;
         const libliui_core_material *material = nullptr;
+        const libliui_core_gradient *gradient_object = nullptr;
         std::uint32_t blend = 0;
         std::uint32_t filter = 0;
         float filter_radius = 0.0f;
@@ -99,6 +101,19 @@ namespace {
             out.shadow_offset_x = paint->shadow.offset_x;
             out.shadow_offset_y = paint->shadow.offset_y;
             out.shadow_blur = paint->shadow.blur;
+        }
+        constexpr std::size_t kPaintGradientSize =
+            offsetof(libliui_core_paint, gradient_object) +
+            sizeof(paint->gradient_object);
+        if (paint->struct_size >= kPaintGradientSize) {
+            out.gradient_object = paint->gradient_object;
+        } else {
+            out.gradient_object = nullptr;
+        }
+        if (out.gradient_object != nullptr &&
+            paint->kind != LIBLIUI_CORE_PAINT_LINEAR_GRADIENT &&
+            paint->kind != LIBLIUI_CORE_PAINT_RADIAL_GRADIENT) {
+            return false;
         }
         switch (paint->kind) {
             case LIBLIUI_CORE_PAINT_SOLID:
@@ -178,7 +193,10 @@ namespace {
                 }
                 const libliui_core_image *image_object = nullptr;
                 const libliui_core_texture *image = paint->image;
-                if (paint->struct_size >= sizeof(libliui_core_paint) &&
+                constexpr std::size_t kPaintImageObjectSize =
+                    offsetof(libliui_core_paint, image_object) +
+                    sizeof(paint->image_object);
+                if (paint->struct_size >= kPaintImageObjectSize &&
                     paint->image_object != nullptr) {
                     image_object = paint->image_object;
                     image = nullptr;
@@ -277,6 +295,19 @@ namespace {
                canvas->painter != nullptr && canvas->path_masks != nullptr;
     }
 
+    bool gradient_ready(const libliui_core_canvas *canvas,
+                        const libliui_core_gradient *gradient,
+                        libliui::gfx::TextureId &texture) {
+        if (canvas == nullptr || canvas->renderer == nullptr ||
+            gradient == nullptr || gradient->renderer != canvas->renderer ||
+            !gradient->texture_ready ||
+            gradient->generation != canvas->renderer->generation()) {
+            return false;
+        }
+        texture = gradient->texture;
+        return true;
+    }
+
     bool draw_mask(libliui_core_canvas *canvas,
                    const libliui::ui::PathMaskTexture &mask,
                    const PaintData &paint) {
@@ -287,6 +318,15 @@ namespace {
                                        paint.color.b, paint.color.a};
         const libliui::ui::Color end{paint.color2.r, paint.color2.g,
                                      paint.color2.b, paint.color2.a};
+        bool use_gradient_lut = false;
+        libliui::gfx::TextureId gradient_lut = 0;
+        if (paint.gradient_object != nullptr) {
+            if (!gradient_ready(canvas, paint.gradient_object,
+                                gradient_lut)) {
+                return false;
+            }
+            use_gradient_lut = true;
+        }
         if (paint.gradient && paint.radial) {
             const libliui::geom::Affine &transform = canvas->transform;
             const double det = transform.xx * transform.yy -
@@ -302,12 +342,25 @@ namespace {
             const double inv_yy = transform.xx / det * inv_scale;
             const libliui::geom::Point center = transform.apply(
                 libliui::geom::Point{paint.x0, paint.y0});
-            canvas->painter->mask_radial_gradient(
-                rect, mask.texture, start, end,
-                static_cast<float>(center.x), static_cast<float>(center.y),
-                paint.radius, static_cast<float>(inv_xx),
-                static_cast<float>(inv_xy), static_cast<float>(inv_yx),
-                static_cast<float>(inv_yy), paint.blend);
+            if (use_gradient_lut) {
+                canvas->painter->mask_radial_gradient_lut(
+                    rect, mask.texture, gradient_lut,
+                    static_cast<float>(center.x),
+                    static_cast<float>(center.y), paint.radius,
+                    static_cast<float>(inv_xx),
+                    static_cast<float>(inv_xy),
+                    static_cast<float>(inv_yx),
+                    static_cast<float>(inv_yy), paint.blend);
+            } else {
+                canvas->painter->mask_radial_gradient(
+                    rect, mask.texture, start, end,
+                    static_cast<float>(center.x),
+                    static_cast<float>(center.y), paint.radius,
+                    static_cast<float>(inv_xx),
+                    static_cast<float>(inv_xy),
+                    static_cast<float>(inv_yx),
+                    static_cast<float>(inv_yy), paint.blend);
+            }
         } else if (paint.image_object != nullptr || paint.image != nullptr) {
             const libliui::gfx::TextureId image_id =
                 paint.image_object != nullptr ? paint.image_object->id
@@ -357,11 +410,19 @@ namespace {
                 libliui::geom::Point{paint.x0, paint.y0});
             const libliui::geom::Point to = canvas->transform.apply(
                 libliui::geom::Point{paint.x1, paint.y1});
-            canvas->painter->mask_gradient(
-                rect, mask.texture, start, end,
-                static_cast<float>(from.x), static_cast<float>(from.y),
-                static_cast<float>(to.x), static_cast<float>(to.y),
-                paint.blend);
+            if (use_gradient_lut) {
+                canvas->painter->mask_gradient_lut(
+                    rect, mask.texture, gradient_lut,
+                    static_cast<float>(from.x), static_cast<float>(from.y),
+                    static_cast<float>(to.x), static_cast<float>(to.y),
+                    paint.blend);
+            } else {
+                canvas->painter->mask_gradient(
+                    rect, mask.texture, start, end,
+                    static_cast<float>(from.x), static_cast<float>(from.y),
+                    static_cast<float>(to.x), static_cast<float>(to.y),
+                    paint.blend);
+            }
         } else {
             canvas->painter->image(rect, mask.texture, 0.0f, start,
                                    {0.0f, 0.0f, 1.0f, 1.0f}, false, 0.0f,

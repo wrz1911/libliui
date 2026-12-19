@@ -13,6 +13,7 @@
 #include "libliui/core/window.hpp"
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/path.hpp"
+#include "libliui/core/gradient.hpp"
 #include "libliui/core/image.hpp"
 #include "libliui/core/layer.hpp"
 #include "libliui/core/text.hpp"
@@ -48,7 +49,7 @@ auto window = Window::create(
 ```
 
 - `Canvas` 只在帧回调内有效；
-- `Image`、`Material`、`Layer` 的公开创建函数需要当前活动 `Canvas`；
+- `Image`、`Gradient`、`Material`、`Layer` 的公开创建函数需要当前活动 `Canvas`；
 - 资源必须存活到最后一次使用；帧回调内创建的临时对象在帧后销毁；
 - `Layer` 在 `begin_layer`/`end_layer`（或对应 C++ helper）之间使用；销毁前
   不能仍被未提交的合成引用。
@@ -60,6 +61,7 @@ auto window = Window::create(
 | Canvas | `libliui::core::Canvas` | 帧内绘制、变换、clip、状态栈 |
 | Path | `libliui::core::Path` + `fill_path` / `fill_path_paint` / `stroke_path*` | 路径本身可提前构造；绘制函数是自由函数 |
 | Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
+| Gradient | `Gradient::create(canvas, stops)` | Paint 的多 stop 渐变色标资源；需要活动 Canvas，必须活到引用它的绘制完成 |
 | Layer | `Layer::create`、`begin_layer`/`end_layer` | 离屏组、alpha、blend、blur、mask、clip |
 | Image | `Image::create(canvas, width, height, premultiplied_rgba, ...)`、`Image::create_ex` | 需要活动 Canvas；输入为预乘像素；`create_ex` 可设置颜色空间、wrap 与 mipmap |
 | Text | `Text::create(...)`、`Text::draw(canvas, x, y)` | `create` 不需要 Canvas；`draw` 需要 Canvas |
@@ -115,6 +117,62 @@ libliui::core::stroke_path_style(canvas, path, color, style);
 
 `dashes` 只在该次调用期间借用；旧 `struct_size` 不包含这些字段时保持实线。
 虚线描边复用同一套 cap/join 几何；闭合轮廓跨接缝的虚线段会合并。
+
+### 4.2 多 stop 渐变
+
+`Gradient` 是可复用的不可变 stop 集合，由活动 `Canvas` 创建；创建时复制
+stop 并按其 offset 稳定排序，offset 必须在 `[0, 1]`，至少需要两个 stop。
+首 stop 之前取首 stop 颜色，末 stop 之后取末 stop 颜色。线性/径向 Paint
+的端点、中心和半径仍在 path-local 坐标：
+
+```c
+libliui_core_gradient_stop stops[] = {
+    {0.0f, {1.0f, 0.0f, 0.0f, 1.0f}},
+    {0.5f, {0.0f, 1.0f, 0.0f, 1.0f}},
+    {1.0f, {0.0f, 0.0f, 1.0f, 1.0f}},
+};
+libliui_core_gradient_desc gradient_desc = {
+    .struct_size = sizeof(gradient_desc),
+    .stops = stops,
+    .stop_count = 3,
+};
+libliui_core_gradient *gradient = NULL;
+libliui_core_gradient_create(canvas, &gradient_desc, &gradient);
+
+libliui_core_paint paint = {
+    .struct_size = sizeof(paint),
+    .kind = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT,
+    .x0 = 0.0f, .y0 = 0.0f, .x1 = 80.0f, .y1 = 0.0f,
+    .gradient_object = gradient,
+};
+libliui_core_canvas_fill_path_paint(canvas, path, &paint);
+/* paint 仍被后续绘制使用时，不要在此销毁 gradient。 */
+libliui_core_gradient_destroy(gradient);
+```
+
+C++ 使用同一资源：
+
+```cpp
+#include <array>
+#include "libliui/core/gradient.hpp"
+
+std::array<libliui::core::GradientStop, 3> stops{{
+    {0.0f, {1.0f, 0.0f, 0.0f, 1.0f}},
+    {0.5f, {0.0f, 1.0f, 0.0f, 1.0f}},
+    {1.0f, {0.0f, 0.0f, 1.0f, 1.0f}},
+}};
+auto gradient = libliui::core::Gradient::create(canvas, stops);
+if (gradient) {
+    auto paint = libliui::core::Paint::linear_gradient(
+        *gradient, 0.0f, 0.0f, 80.0f, 0.0f);
+    libliui::core::fill_path_paint(canvas, path, paint);
+}
+```
+
+`Paint::gradient_object`（C++ 字段同名）存在时忽略 `color`/`color2`；没有它时
+保持原两色渐变。当前只覆盖 linear/radial；锥形渐变仍待实现。渐变颜色在引擎
+工作空间内插值，当前按预乘 alpha 处理，与 Canvas 2D 的不预乘插值要求仍有
+明确差距。
 
 ## 5. Paint flags
 

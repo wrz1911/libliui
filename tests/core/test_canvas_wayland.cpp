@@ -1,3 +1,4 @@
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -10,6 +11,7 @@
 #include "internal.hpp"
 #include "libliui/core/application.hpp"
 #include "libliui/core/canvas.hpp"
+#include "libliui/core/gradient.hpp"
 #include "libliui/core/layer.hpp"
 #include "libliui/core/path.hpp"
 #include "libliui/core/window.hpp"
@@ -54,6 +56,7 @@ struct Results {
     bool paint_fill = false;
     bool paint_stroke = false;
     bool radial_paint = false;
+    bool multi_gradient_paint = false;
     bool image_paint = false;
     bool legacy_paint_size = false;
     bool layer_create = false;
@@ -104,6 +107,7 @@ int main(int argc, char **argv) {
     }
 
     Results results;
+    std::optional<libliui::core::Gradient> multi_gradient;
     std::optional<Texture> texture;
     std::optional<Layer> layer;
     std::optional<Layer> nested_layer;
@@ -347,6 +351,21 @@ int main(int argc, char **argv) {
             libliui::core::fill_path_paint(canvas, transformed_path,
                                            radial_paint)
                 .has_value();
+        const std::array<libliui::core::GradientStop, 3> gradient_stops{{
+            {0.0f, Color{0.95f, 0.3f, 0.2f, 0.9f}},
+            {0.5f, Color{0.2f, 0.8f, 0.4f, 0.9f}},
+            {1.0f, Color{0.2f, 0.4f, 0.95f, 0.9f}},
+        }};
+        if (auto created = libliui::core::Gradient::create(
+                canvas, gradient_stops)) {
+            multi_gradient.emplace(std::move(*created));
+            const auto multi_paint = libliui::core::Paint::linear_gradient(
+                *multi_gradient, 0.0f, 0.0f, 60.0f, 40.0f);
+            results.multi_gradient_paint =
+                libliui::core::fill_path_paint(canvas, transformed_path,
+                                               multi_paint)
+                    .has_value();
+        }
         if (texture) {
             const auto image_paint = libliui::core::Paint::from_image(
                 *texture, {0.0f, 0.0f, 60.0f, 40.0f},
@@ -449,6 +468,7 @@ int main(int argc, char **argv) {
     bounded_layer.reset();
     layer.reset();
     texture.reset();
+    multi_gradient.reset();
     if (!run) {
         std::fprintf(stderr, "application run failed\n");
         return 1;
@@ -488,6 +508,7 @@ int main(int argc, char **argv) {
     CHECK(results.paint_fill);
     CHECK(results.paint_stroke);
     CHECK(results.radial_paint);
+    CHECK(results.multi_gradient_paint);
     CHECK(results.image_paint);
     CHECK(results.legacy_paint_size);
     CHECK(results.layer_create);

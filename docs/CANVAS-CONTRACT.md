@@ -24,6 +24,14 @@
   alpha；radial 用逆线性矩阵在 path-local 空间求半径；image 使用第二个
   texture slot（`info.w`）与逆仿射 UV，矩形外透明；新 Image 对象与旧
   `libliui_core_texture` 都可用，`fill_path_paint` / `stroke_path_paint` 已接入；
+  `Paint` 末尾追加 `gradient_object` 引用 Gradient 资源，用于任意数量 stop 的
+  线性/径向渐变；未包含该字段的旧 `struct_size` 继续按 `color`/`color2` 两色
+  渐变工作；
+- Gradient v0：公开 `libliui_core_gradient` / C++ `Gradient`，由活动 Canvas
+  创建不可变资源，复制并稳定排序 stop，支持 linear/radial Paint 的多 stop
+  渐变；stop offset 限制在 [0, 1]，首 stop 之前和末 stop 之后保持端点颜色；
+  锥形渐变尚未实现。多 stop 由内部 RGBA16F LUT 采样，仍使用 path-local 几何，
+  不建立第二套坐标系；
 - Image v0：公开 `libliui_core_image` / C++ `Image`，由活动 Canvas 创建不可变
   预乘 RGBA8/RGBA16F 图像，支持 nearest/linear、clamp/repeat/mirror 与可选
   mipmap 链；`Paint` 末尾追加 `image_object` 字段并保留旧 `image` texture 字段；
@@ -192,6 +200,7 @@ Canvas Core 的最小模型由以下同级对象组成：
 | **Canvas** | 绘制目标、坐标/DPI、颜色空间、状态栈、保存/恢复 |
 | **Path** | 几何路径、填充规则、描边、裁剪、命中测试 |
 | **Paint** | 纯色、渐变、图片/图案、混合、滤波 |
+| **Gradient** | 可复用的多 stop 渐变色标资源，供 Paint 引用 |
 | **Layer** | 离屏目标、分组透明度、遮罩、后处理 |
 | **Image** | 光栅资源、纹理采样、色彩空间与缓存 |
 | **Text** | shaping、布局、字形、文字样式与文本 run |
@@ -199,6 +208,10 @@ Canvas Core 的最小模型由以下同级对象组成：
 
 这些对象不是更多控件的别名。它们只回答“像如何成立”；按钮、图表、图表
 编辑器等是应用在这些对象上生成的形。
+
+Gradient 是 Paint 的资源，不自动投影为 World 节点。需要让 Agent/AT 理解
+其语义时，应用应在自己声明的语义对象上显式绑定，不能从 GPU 资源或绘制命令
+反推第二份状态。
 
 ## 3. 状态与语义
 
@@ -267,7 +280,7 @@ Path 构成，不应变成互相独立的底层类别。
 Paint 是可复用、可组合的绘制属性：
 
 - 纯色；
-- 线性、径向、锥形渐变；
+- 线性、径向渐变（通过 Gradient 资源支持任意数量 stop；锥形渐变仍待实现）；
 - 图片/纹理图案；
 - 混合模式；
 - 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur、color-matrix、
@@ -277,6 +290,10 @@ Paint 是可复用、可组合的绘制属性：
 渐变和滤波不得各有一套独立的坐标系；它们附着在 Canvas 当前状态上。
 阴影等低频派生效果可以有自己的缓存分辨率，但这必须是 Paint/Material 的
 策略，不是全局倍率。
+
+当前多 stop 渐变与既有两色 Paint 渐变一致，在引擎工作空间内按预乘 alpha
+插值。Canvas 2D 规范要求 stop 颜色按不预乘 alpha 的 RGBA 插值；这是明确的
+后续对齐项，不把当前实现宣称为与浏览器完全一致。
 
 ## 6. 图像与图层
 
@@ -345,8 +362,8 @@ Canvas 的完备性因此不是“再加十种形状”，而是让应用和 Age
 
 ## 10. 最小实现顺序
 
-1. **范式冻结**：本文件；Canvas / Path / Paint / Layer / Image / Text /
-   Material 的对象语义与状态模型。
+1. **范式冻结**：本文件；Canvas / Path / Paint / Gradient / Layer / Image /
+   Text / Material 的对象语义与状态模型。
 2. **状态与几何**：状态栈、变换、clip、Path、填充、描边、命中。
 3. **绘制与图像**：Paint、渐变、Image、Text、基础滤波。
 4. **合成**：Layer、离屏、分组透明度/混合、遮罩。

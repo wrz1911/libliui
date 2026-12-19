@@ -149,9 +149,10 @@ host-only、输入过滤、独立窗口或 portal 都只是具体宿主在具体
 3. **Agent 可学习闭包**：一个只读到公开规范、示例和测试的 Agent，能生成并
    验证复杂绘图程序，不需要知道隐藏约定。
 
-最小内核由同级对象组成：Canvas、Path、Paint、Layer、Image、Text、
-Material。`Material` 是“Vulkan 而非传统 2D”的关键；没有应用可定义 GPU
-材质与管线的路径，Canvas 再丰富也只是固定 2D 图元库。
+最小内核由同级对象组成：Canvas、Path、Paint、Gradient、Layer、Image、
+Text、Material。`Gradient` 是 Paint 的不可变渐变色标资源；`Material` 是
+“Vulkan 而非传统 2D”的关键；没有应用可定义 GPU 材质与管线的路径，Canvas
+再丰富也只是固定 2D 图元库。
 
 “一句话做出复杂绘图程序”是规范验收目标，不是营销承诺：若一个全新的 Agent
 仅凭公开文档无法生成带图形、文字、图片、选区、变换、图层与导出的绘图程序，

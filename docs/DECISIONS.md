@@ -653,6 +653,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-584 | PathMaskCache 内容键与 LRU：新增 `geom::Path::geometry_signature()`；掩码键改为 authored 几何内容，不同 Path 对象相同几何共享掩码；缓存满时按 `last_used` 淘汰；基准新增重建 Path 命中项 | 基准显示 Canvas 场景常在每帧重建 Path，身份键让缓存无法复用；内容键保持绘制语义，LRU 避免按签名排序误淘汰；内部改动无公共 ABI；B-580、B-583 |
 | B-585 | 真实显示器亮度/色彩测量明确不做：没有测量设备，不做绝对亮度/色准仪器验证；以 B-470 软件层编码/名义亮度校验和用户实际运行的主观观察为准，不声称仪器级校准；tone mapping 和 color-representation 扩展仍待决定 | 用户于 2026-12-19 明确无设备并决定不做真实显示器测量；用户实际运行中观察未发现问题；避免把无设备测量保留成永久待办或制造虚假精确度；B-470、B-471 |
 | B-586 | Path 虚线描边：`libliui_core_stroke_style` 末尾追加 `dashes`/`dash_count`/`dash_offset`；奇数模式自动重复为偶数，逐 subpath 应用 offset；闭合轮廓跨接缝时合并或保持闭合；描边几何在展平后切段，复用 caps/joins；C++ `StrokeStyle` 增加 `std::vector<float> dashes` 与 `dash_offset`；缓存键包含虚线模式 | 补齐 CANVAS-CONTRACT §4 的虚线/偏移第一-phase 缺口；旧 `struct_size` 保持实线兼容；无新增符号；C ABI 头快照更新；A-33、B-322 |
+| B-587 | 多 stop 渐变资源：新增 `gradient.h`/`libliui_core_gradient` 与 C++ `Gradient`，创建时复制并稳定排序 stop，生成 2049×2 RGBA16F LUT（工作空间 + sRGB 非工作路径两行）；`Paint` 末尾追加 `gradient_object`，旧 `struct_size` 继续两色渐变；linear/radial 支持多 stop，conic 尚未实现；内部预乘 alpha 插值延续既有渐变语义 | 补齐 Canvas 路线 P1 的多 stop 线性/径向渐变；选择不可变资源使纹理生命周期、引用与 ABI 和 Image/Material 一致；Image 旧尺寸检查改为字段级，避免追加字段后误伤旧 Image Paint；调研发现 Canvas 2D 规范要求不预乘 alpha 插值（见 ROADMAP 来源），该差异作为后续对齐项而非假装一致；A-33、B-585、B-586 |
 
 ## 3. 继承自 Lyren
 

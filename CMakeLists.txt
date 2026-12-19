@@ -401,6 +401,7 @@ target_sources(libliui_core PRIVATE
     src/core/layer.cpp
     src/core/material.cpp
     src/core/image.cpp
+    src/core/gradient.cpp
     src/core/text.cpp
     src/core/path.cpp
     src/core/path_draw.cpp
@@ -426,6 +427,7 @@ if(LIBLIUI_BUILD_STATIC)
         src/core/layer.cpp
         src/core/material.cpp
         src/core/image.cpp
+        src/core/gradient.cpp
         src/core/text.cpp
         src/core/text_context.cpp
         src/core/path.cpp

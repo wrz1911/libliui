@@ -3532,3 +3532,19 @@ ctest --test-dir build -R '^(core\.path|core\.canvas_core_offscreen|core\.abi_he
 - 闭合轮廓跨接缝的可见段合并，整段可见时保持闭合描边；
 - 公共 Canvas 测试验证虚线可见/空隙像素、非法 dash 数组拒绝；
 - 断言与 ABI 快照更新见 `core.path` 与 `core.abi_headers`。
+
+
+## 157. 多 stop 渐变资源（B-587，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|core\.abi_symbols|core\.abi_headers|core\.abi_inventory)$' --output-on-failure
+```
+
+- 新增 `libliui_core_gradient` 与 C++ `Gradient`，创建时复制 stop 并稳定
+  排序，生成 2049×2 RGBA16F LUT；
+- `core.canvas_core_offscreen` 覆盖三 stop 线性/径向渐变的 stop 位置、
+  乱序输入、sRGB 非工作路径、Canvas 全局 alpha 与至少两 stop 的校验；
+- `core.canvas_wayland` 覆盖 C++ `Gradient` + `Paint::linear_gradient`
+  资源生命周期与真实窗口绘制；
+- `core.abi_headers` / `core.abi_symbols` / `core.abi_inventory` 覆盖新增头/
+  符号与旧 Image Paint 尺寸兼容；旧两色 Paint 渐变测试保持通过。

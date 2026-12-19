@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "libliui/core/canvas.hpp"
+#include "libliui/core/gradient.hpp"
 #include "libliui/core/image.hpp"
 #include "libliui/core/path.h"
 
@@ -209,6 +210,9 @@ struct Paint {
     const libliui_core_texture *image = nullptr;
     const libliui_core_image *image_object = nullptr;
     const libliui_core_material *material_object = nullptr;
+    // Optional multi-stop gradient resource for linear/radial Paint values.
+    // The Gradient must outlive every draw that uses this Paint.
+    const Gradient *gradient_object = nullptr;
     PaintBlend blend = PaintBlend::normal;
     PaintFilter filter = PaintFilter::none;
     float filter_radius = 0.0f;
@@ -274,12 +278,35 @@ struct Paint {
         return paint;
     }
 
+    static Paint linear_gradient(const Gradient &gradient, float x0,
+                                 float y0, float x1, float y1) {
+        Paint paint;
+        paint.kind = PaintKind::linear_gradient;
+        paint.gradient_object = &gradient;
+        paint.x0 = x0;
+        paint.y0 = y0;
+        paint.x1 = x1;
+        paint.y1 = y1;
+        return paint;
+    }
+
     static Paint radial_gradient(Color start, Color end, float cx, float cy,
                                  float radius) {
         Paint paint;
         paint.kind = PaintKind::radial_gradient;
         paint.color = start;
         paint.color2 = end;
+        paint.x0 = cx;
+        paint.y0 = cy;
+        paint.radius = radius;
+        return paint;
+    }
+
+    static Paint radial_gradient(const Gradient &gradient, float cx, float cy,
+                                 float radius) {
+        Paint paint;
+        paint.kind = PaintKind::radial_gradient;
+        paint.gradient_object = &gradient;
         paint.x0 = cx;
         paint.y0 = cy;
         paint.radius = radius;
@@ -335,6 +362,9 @@ inline libliui_core_paint to_public_paint(const Paint &paint) {
     out.image = paint.image;
     out.image_object = paint.image_object;
     out.material_object = paint.material_object;
+    out.gradient_object = paint.gradient_object != nullptr
+                              ? paint.gradient_object->native_handle()
+                              : nullptr;
     out.filter_radius = paint.filter_radius;
     for (std::size_t i = 0; i < paint.color_matrix.size(); ++i) {
         out.color_matrix[i] = paint.color_matrix[i];

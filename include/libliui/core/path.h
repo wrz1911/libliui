@@ -6,6 +6,7 @@
 #include "libliui/core/canvas.h"
 #include "libliui/core/error.h"
 #include "libliui/core/export.h"
+#include "libliui/core/gradient.h"
 #include "libliui/core/image.h"
 #include "libliui/core/material.h"
 
@@ -112,6 +113,11 @@ typedef struct libliui_core_paint {
     /* Appended: shadow/glow parameters. color alpha scales the effect; blur is
      * logical pixels; offsets are logical pixels (ignored by GLOW). */
     libliui_shadow shadow;
+    /* Appended: optional gradient stop set for LINEAR/RADIAL gradient paints.
+     * When present, gradient stops replace color/color2 and the start/end
+     * fields keep selecting the gradient geometry. The gradient must outlive
+     * every draw call that references it. */
+    const libliui_core_gradient *gradient_object;
 } libliui_core_paint;
 
 /*

@@ -446,10 +446,22 @@ void main() {
         vec2 axis = p.radii.zw;
         float len2 = max(dot(axis, axis), 1e-5);
         float t = clamp(dot(v_pos - p.radii.xy, axis) / len2, 0.0, 1.0);
-        vec4 c = mix(p.color, p.color2, t);
-        o = c * alpha;
-        if (p.color.a < 0.95 || p.color2.a < 0.95) {
-            o = dither(o, alpha);
+        // LUT is 2049x2 RGBA16F: row 0 working, row 1 sRGB; p.color.a is
+        // Canvas global alpha. Stops are already premultiplied in the LUT.
+        if ((p.info.z & FLAG_GRADIENT_LUT) != 0u) {
+            vec4 c = texture(textures[nonuniformEXT(p.info.w)],
+                             vec2(t, k_working_linear ? 0.25 : 0.75));
+            c *= p.color.a;
+            o = c * alpha;
+            if (c.a < 0.95) {
+                o = dither(o, alpha);
+            }
+        } else {
+            vec4 c = mix(p.color, p.color2, t);
+            o = c * alpha;
+            if (p.color.a < 0.95 || p.color2.a < 0.95) {
+                o = dither(o, alpha);
+            }
         }
     } else if (kind == KIND_MASK_RADIAL_GRADIENT) {
         // A tinted path mask plus a radial gradient evaluated in path-local
@@ -463,10 +475,22 @@ void main() {
         vec2 local_pos = vec2(p.params.x * delta.x + p.params.y * delta.y,
                               p.params.z * delta.x + p.params.w * delta.y);
         float t = clamp(length(local_pos) / max(p.radii.z, 1e-5), 0.0, 1.0);
-        vec4 c = mix(p.color, p.color2, t);
-        o = c * alpha;
-        if (p.color.a < 0.95 || p.color2.a < 0.95) {
-            o = dither(o, alpha);
+        // LUT is 2049x2 RGBA16F: row 0 working, row 1 sRGB; p.color.a is
+        // Canvas global alpha. Stops are already premultiplied in the LUT.
+        if ((p.info.z & FLAG_GRADIENT_LUT) != 0u) {
+            vec4 c = texture(textures[nonuniformEXT(p.info.w)],
+                             vec2(t, k_working_linear ? 0.25 : 0.75));
+            c *= p.color.a;
+            o = c * alpha;
+            if (c.a < 0.95) {
+                o = dither(o, alpha);
+            }
+        } else {
+            vec4 c = mix(p.color, p.color2, t);
+            o = c * alpha;
+            if (p.color.a < 0.95 || p.color2.a < 0.95) {
+                o = dither(o, alpha);
+            }
         }
     } else if (kind == KIND_MASK_IMAGE) {
         // A tinted path mask plus a user-space image. uv.xy is the buffer

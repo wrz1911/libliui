@@ -16,6 +16,7 @@
 #include "libliui/agency/agency.h"
 #include "libliui/core/canvas.h"
 #include "libliui/canvas_agency/projection.h"
+#include "libliui/core/gradient.h"
 #include "libliui/core/image.h"
 #include "libliui/core/image.hpp"
 #include "libliui/core/layer.h"
@@ -185,6 +186,24 @@ namespace {
         paint.y0 = cy;
         paint.radius = radius;
         return paint;
+    }
+
+    libliui_core_gradient *make_rgb_gradient(libliui_core_canvas *canvas) {
+        const libliui_core_gradient_stop stops[] = {
+            {1.0f, libliui_color{0.0f, 0.0f, 1.0f, 1.0f}},
+            {0.0f, libliui_color{1.0f, 0.0f, 0.0f, 1.0f}},
+            {0.5f, libliui_color{0.0f, 1.0f, 0.0f, 1.0f}}};
+        libliui_core_gradient_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.stops = stops;
+        desc.stop_count = 3;
+        libliui_core_gradient *gradient = nullptr;
+        if (libliui_core_gradient_create(canvas, &desc, &gradient) !=
+                LIBLIUI_RESULT_OK ||
+            gradient == nullptr) {
+            return nullptr;
+        }
+        return gradient;
     }
 } // namespace
 
@@ -1140,6 +1159,173 @@ int main() {
         check(radial_edge.b > radial_edge.r + 40,
               "radial edge is blue");
 
+        libliui_core_gradient *linear_stops = nullptr;
+        const auto multi_linear_image =
+            render([&](libliui_core_canvas &canvas) {
+                linear_stops = make_rgb_gradient(&canvas);
+                check(linear_stops != nullptr,
+                      "multi-stop gradient can be created");
+                if (linear_stops == nullptr) {
+                    return;
+                }
+                libliui_core_paint paint{};
+                paint.struct_size = sizeof(paint);
+                paint.kind = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT;
+                paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.color2 = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.x0 = 16.0f;
+                paint.y0 = 64.0f;
+                paint.x1 = 112.0f;
+                paint.y1 = 64.0f;
+                paint.gradient_object = linear_stops;
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                      "multi-stop linear gradient fill succeeds");
+            });
+        if (linear_stops != nullptr) {
+            const auto gradient_left = pixel_at(multi_linear_image, 24, 64);
+            const auto gradient_mid = pixel_at(multi_linear_image, 64, 64);
+            const auto gradient_right = pixel_at(multi_linear_image, 104, 64);
+            check(gradient_left.r > 180 && gradient_left.b < 20 &&
+                      gradient_mid.g > 220 && gradient_mid.r < 20 &&
+                      gradient_mid.b < 60 && gradient_right.b > 220 &&
+                      gradient_right.r < 20,
+                  "multi-stop linear gradient follows its stop offsets");
+            const auto alpha_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_set_alpha(&canvas, 0.5f) ==
+                          LIBLIUI_RESULT_OK,
+                      "canvas alpha can be set for a gradient");
+                libliui_core_paint paint{};
+                paint.struct_size = sizeof(paint);
+                paint.kind = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT;
+                paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.color2 = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.x0 = 16.0f;
+                paint.y0 = 64.0f;
+                paint.x1 = 112.0f;
+                paint.y1 = 64.0f;
+                paint.gradient_object = linear_stops;
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                      "gradient fill with canvas alpha succeeds");
+            });
+            check(near(pixel_at(alpha_image, 64, 64).a, 128, 8),
+                  "gradient respects canvas global alpha");
+            libliui_core_gradient_destroy(linear_stops);
+        }
+
+        libliui_core_gradient *radial_stops = nullptr;
+        const auto multi_radial_image =
+            render([&](libliui_core_canvas &canvas) {
+                radial_stops = make_rgb_gradient(&canvas);
+                check(radial_stops != nullptr,
+                      "multi-stop radial gradient can be created");
+                if (radial_stops == nullptr) {
+                    return;
+                }
+                libliui_core_paint paint{};
+                paint.struct_size = sizeof(paint);
+                paint.kind = LIBLIUI_CORE_PAINT_RADIAL_GRADIENT;
+                paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.color2 = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.x0 = 64.0f;
+                paint.y0 = 64.0f;
+                paint.radius = 48.0f;
+                paint.gradient_object = radial_stops;
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                      "multi-stop radial gradient fill succeeds");
+            });
+        if (radial_stops != nullptr) {
+            const auto gradient_center =
+                pixel_at(multi_radial_image, 64, 64);
+            const auto gradient_mid =
+                pixel_at(multi_radial_image, 88, 64);
+            const auto gradient_outer =
+                pixel_at(multi_radial_image, 108, 64);
+            check(gradient_center.r > 220 && gradient_center.g < 80 &&
+                      gradient_mid.g > 220 && gradient_mid.r < 20 &&
+                      gradient_mid.b < 80 && gradient_outer.b > 220 &&
+                      gradient_outer.r < 20,
+                  "multi-stop radial gradient follows its stop offsets");
+            libliui_core_gradient_destroy(radial_stops);
+        }
+
+        {
+            libliui_core_gradient *srgb_stops = make_rgb_gradient(&helper);
+            check(srgb_stops != nullptr,
+                  "gradient for non-working path can be created");
+            if (srgb_stops != nullptr) {
+                std::vector<libliui::gfx::Prim> prims;
+                painter.capture(prims, 1.0f,
+                                [&](libliui::ui::Painter &p) {
+                    libliui_core_canvas canvas{};
+                    canvas.painter = &p;
+                    canvas.renderer = &renderer;
+                    canvas.path_masks = &masks;
+                    canvas.width = static_cast<float>(kWidth);
+                    canvas.height = static_cast<float>(kHeight);
+                    canvas.scale = 1.0f;
+                    canvas.active = true;
+                    libliui_core_paint paint{};
+                    paint.struct_size = sizeof(paint);
+                    paint.kind = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT;
+                    paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                    paint.color2 = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                    paint.x0 = 16.0f;
+                    paint.y0 = 64.0f;
+                    paint.x1 = 112.0f;
+                    paint.y1 = 64.0f;
+                    paint.gradient_object = srgb_stops;
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                          "sRGB-path gradient fill succeeds");
+                });
+                const auto pixels = renderer.render_offscreen_color(
+                    kWidth, kHeight, prims,
+                    libliui::gfx::OutputColorSpace::srgb, false);
+                const std::size_t index =
+                    (static_cast<std::size_t>(64) * kWidth + 64) * 4u;
+                check(pixels.size() > index + 2 &&
+                          pixels[index + 1] > 0.8f &&
+                          pixels[index] < 0.1f &&
+                          pixels[index + 2] < 0.2f,
+                      "multi-stop gradient LUT supports the non-working path");
+                libliui_core_gradient_destroy(srgb_stops);
+            }
+        }
+
+        {
+            const libliui_core_gradient_stop one_stop[] = {
+                {0.0f, libliui_color{1.0f, 0.0f, 0.0f, 1.0f}}};
+            libliui_core_gradient_desc invalid{};
+            invalid.struct_size = sizeof(invalid);
+            invalid.stops = one_stop;
+            invalid.stop_count = 1;
+            libliui_core_gradient *gradient = nullptr;
+            check(libliui_core_gradient_create(&helper, &invalid,
+                                               &gradient) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT &&
+                      gradient == nullptr,
+                  "multi-stop gradient requires at least two stops");
+        }
+
+        {
+            const libliui_core_gradient_stop outside[] = {
+                {-0.1f, libliui_color{1.0f, 0.0f, 0.0f, 1.0f}},
+                {1.1f, libliui_color{0.0f, 0.0f, 1.0f, 1.0f}}};
+            libliui_core_gradient_desc invalid{};
+            invalid.struct_size = sizeof(invalid);
+            invalid.stops = outside;
+            invalid.stop_count = 2;
+            libliui_core_gradient *gradient = nullptr;
+            check(libliui_core_gradient_create(&helper, &invalid,
+                                               &gradient) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT &&
+                      gradient == nullptr,
+                  "multi-stop gradient offsets must be in [0, 1]");
+        }
+
         libliui_core_texture *image_texture = nullptr;
         const std::vector<std::uint8_t> image_pixels{
             255, 0, 0, 255, 255, 0, 0, 255,
@@ -1239,6 +1425,25 @@ int main() {
             check(object_pixel.r >= 240 && object_pixel.g < 20 &&
                       object_pixel.b < 20 && object_pixel.a >= 240,
                   "new Image samples the red texture");
+            libliui_core_paint legacy_image_paint{};
+            legacy_image_paint.struct_size = static_cast<std::uint32_t>(
+                offsetof(libliui_core_paint, gradient_object));
+            legacy_image_paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+            legacy_image_paint.color =
+                libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+            legacy_image_paint.image_object = new_image;
+            legacy_image_paint.x0 = 16.0f;
+            legacy_image_paint.y0 = 16.0f;
+            legacy_image_paint.x1 = 112.0f;
+            legacy_image_paint.y1 = 112.0f;
+            const auto legacy_image_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &legacy_image_paint) ==
+                              LIBLIUI_RESULT_OK,
+                          "pre-gradient Image paint size remains valid");
+                });
+            (void)legacy_image_image;
             libliui_core_image_destroy(new_image);
         }
 

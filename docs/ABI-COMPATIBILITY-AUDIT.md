@@ -235,3 +235,24 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
   追加 `std::vector<float> dashes` 与 `dash_offset` 属于源码级追加；
 - `core.abi_headers` 快照更新；`core.path` 覆盖虚线/offset/奇数重复，
   `core.canvas_core_offscreen` 覆盖公共 Canvas 虚线绘制与非法数组拒绝。
+
+
+## 14. 冻结后兼容追加：多 stop 渐变资源（B-587）
+
+- 新增公共 C 头 `libliui/core/gradient.h`：不透明
+  `libliui_core_gradient`、`libliui_core_gradient_stop`、
+  `libliui_core_gradient_desc`，以及
+  `libliui_core_gradient_create` / `libliui_core_gradient_destroy` 两个新
+  符号；现有符号和结构体布局未修改；
+- `libliui_core_paint` 末尾追加 `gradient_object`（byte 208，结构体
+  208→216）；旧 `struct_size` 不包含该字段时继续按 `color`/`color2` 两色
+  渐变工作。`image_object` 的版本判断同步改为字段级，避免追加字段后把
+  旧 Image Paint 误判为未提供对象；
+- 新增 C++26 `Gradient` / `GradientStop` 与
+  `Paint::linear_gradient(const Gradient&, ...)` /
+  `Paint::radial_gradient(const Gradient&, ...)`；C++ 源码级追加，不进入
+  C 符号基线；
+- C ABI 头快照与 `core.abi_symbols` 已更新；公共 C 头从 123 增至 124，
+  头快照仍为 13 份、共享 target 仍为 32；`core.canvas_core_offscreen` 覆盖多 stop
+  linear/radial、sRGB 非工作路径、全局 alpha、非法 stop，以及旧
+  Image Paint 尺寸兼容。
