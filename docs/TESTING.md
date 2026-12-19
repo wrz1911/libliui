@@ -2560,3 +2560,20 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   frame artifact 的 `put_artifact` 与 `retain_artifacts`；
 - `jing.sessions` 继续覆盖最近 2 条保留与删除路径；并发 observe 的真实
   多客户端场景仍依赖人工/后续验证。
+
+## 98. Portal host app 注册（B-509，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^desktop\.' --output-on-failure
+```
+
+- 第六轮报告确认只安装 `libliui-jing.desktop` 时 KDE 对话框仍显示
+  “地铁：最后的曙光 重制版”，因为 portal 的 host app id 为空；
+- 新增 `libliui_desktop` 在 session bus 连接上、首次 portal 请求前调用
+  `org.freedesktop.host.portal.Registry.Register("libliui-jing", {})`；
+- mock portal 注册 Registry 接口并断言调用与 app_id；真实 D-Bus 探针
+  已验证 `Register` 返回成功；
+- 2026-12-19 实测 7 个 desktop 测试通过；真实 portal 对话框显示“景”
+  仍需人工复验。

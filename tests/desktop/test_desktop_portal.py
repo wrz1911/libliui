@@ -45,7 +45,18 @@ def main() -> int:
         "/usr/share/dbus-1/interfaces/org.freedesktop.portal.ScreenCast.xml",
         "org.freedesktop.portal.ScreenCast",
     )
+    registry = Gio.DBusNodeInfo.new_for_xml(
+        """<node>
+          <interface name="org.freedesktop.host.portal.Registry">
+            <method name="Register">
+              <arg type="s" name="app_id" direction="in"/>
+              <arg type="a{sv}" name="options" direction="in"/>
+            </method>
+          </interface>
+        </node>"""
+    ).lookup_interface("org.freedesktop.host.portal.Registry")
     sessions: dict[str, str] = {}
+    registry_registered = False
 
     def emit_response(request_path: str, response: int, results: dict):
         def emit():
@@ -69,7 +80,18 @@ def main() -> int:
         parameters,
         invocation,
     ):
+        nonlocal registry_registered
         unpacked = parameters.unpack()
+        if interface == "org.freedesktop.host.portal.Registry" and method == "Register":
+            if unpacked[0] != "libliui-jing":
+                invocation.return_dbus_error(
+                    "org.freedesktop.DBus.Error.InvalidArgs",
+                    "unexpected host app id",
+                )
+                return
+            registry_registered = True
+            invocation.return_value(GLib.Variant("()", ()))
+            return
         if method in ("OpenPipeWireRemote", "ConnectToEIS"):
             if mode == "fd":
                 import os
@@ -84,12 +106,6 @@ def main() -> int:
                     "org.freedesktop.DBus.Error.NotSupported",
                     "mock captures no frames",
                 )
-            return
-        if method in ("OpenPipeWireRemote", "ConnectToEIS"):
-            invocation.return_dbus_error(
-                "org.freedesktop.DBus.Error.NotSupported",
-                "mock captures no frames",
-            )
             return
         if method == "CreateSession":
             options = unpacked[0]
@@ -168,6 +184,13 @@ def main() -> int:
         None,
         None,
     )
+    connection.register_object(
+        "/org/freedesktop/portal/desktop",
+        registry,
+        method_call,
+        None,
+        None,
+    )
     connection.call_sync(
         "org.freedesktop.DBus",
         "/org/freedesktop/DBus",
@@ -212,6 +235,9 @@ def main() -> int:
         or "无法复制 EIS fd" in output
     ):
         print("fd transfer did not reach capture/EIS setup", file=sys.stderr)
+        return 1
+    if not registry_registered:
+        print("host portal registry was not called", file=sys.stderr)
         return 1
     return process.returncode if process.returncode is not None else 1
 

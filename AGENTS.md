@@ -272,6 +272,11 @@
 - 保留硬化（B-508）：`retain_artifacts` 用 `rowid` 而非墙钟
   `created_at` 决定先后；景在 frame artifact put+retain 外层加 App
   互斥锁，串行化多客户端 `observe.desktop` 的写入与裁剪。
+- portal 身份（B-509）：`libliui_desktop` 必须在同一 session bus 连接上、
+  首次 portal 调用前 `org.freedesktop.host.portal.Registry.Register("libliui-jing", {})`；
+  只安装 `libliui-jing.desktop` 不够，xdg-desktop-portal 1.22 从 systemd
+  user unit 推导 app id（直接启动为空，`app-libliui-jing@…` 解析成 jing）。
+  当前模块沿用景的 app id；通用 app_id 配置留待后续。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

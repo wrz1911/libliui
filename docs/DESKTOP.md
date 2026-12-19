@@ -238,6 +238,16 @@ stream，不枚举其他节点。
 这只是本机能力探测，不等价于端到端授权测试；实际授权必须在真实 portal
 对话框中由用户确认。测试计划见 §10。
 
+### 3.8 Host app 身份
+
+portal 对话框的申请者名称不能只靠 `app_id`/desktop 文件：xdg-desktop-portal
+1.22 从 systemd user unit 名推导 host app id，直接启动或
+`app-libliui-jing@…` launcher 单元会得到空 id 或截断的 `jing`。
+景在打开会话的同一条 D-Bus 连接上、第一次 portal 请求之前调用
+`org.freedesktop.host.portal.Registry.Register("libliui-jing", {})`；
+同时用户级 `~/.local/share/applications/libliui-jing.desktop`（Name=景）
+必须可被 desktop 数据库找到。当前 `libliui_desktop` 仍以景为 host 应用。
+
 ## 4. 模块与构建边界
 
 ### 4.1 目标与依赖

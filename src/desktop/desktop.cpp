@@ -139,6 +139,9 @@ constexpr const char *remote_desktop_interface =
     "org.freedesktop.portal.RemoteDesktop";
 constexpr const char *screen_cast_interface =
     "org.freedesktop.portal.ScreenCast";
+constexpr const char *portal_registry_interface =
+    "org.freedesktop.host.portal.Registry";
+constexpr const char *portal_host_app_id = "libliui-jing";
 
 struct PortalResults {
     std::string session_handle;
@@ -1827,6 +1830,35 @@ void close_portal_session(libliui_desktop_session *session) {
     sd_bus_error_free(&error);
 }
 
+bool register_host_application(libliui_desktop_session *session) {
+    if (session == nullptr || session->bus == nullptr) {
+        return false;
+    }
+    sd_bus_message *call = nullptr;
+    sd_bus_message *reply = nullptr;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    int result = sd_bus_message_new_method_call(
+        session->bus, &call, portal_service, portal_path,
+        portal_registry_interface, "Register");
+    if (result >= 0) {
+        result = sd_bus_message_append(call, "s", portal_host_app_id);
+    }
+    if (result >= 0) {
+        result = sd_bus_message_open_container(call, 'a', "{sv}");
+    }
+    if (result >= 0) {
+        result = sd_bus_message_close_container(call);
+    }
+    if (result >= 0) {
+        result = sd_bus_call(session->bus, call, 5'000'000, &error,
+                             &reply);
+    }
+    sd_bus_message_unref(call);
+    sd_bus_message_unref(reply);
+    sd_bus_error_free(&error);
+    return result >= 0;
+}
+
 void worker_main(libliui_desktop_session *session) {
     if (sd_bus_open_user(&session->bus) < 0 || session->bus == nullptr) {
         set_error(session, "无法连接用户 D-Bus 会话");
@@ -1842,6 +1874,11 @@ void worker_main(libliui_desktop_session *session) {
         session->bus = nullptr;
         return;
     }
+    // Register on the exact portal connection before the first request.
+    // The desktop file alone is not sufficient: xdg-desktop-portal derives
+    // host app ids from systemd user units, which is empty for direct or
+    // app-libliui-jing@... launches.
+    (void)register_host_application(session);
     const bool want_capture =
         (session->requested & LIBLIUI_DESKTOP_CAPTURE) != 0;
     const bool want_input = (session->requested &

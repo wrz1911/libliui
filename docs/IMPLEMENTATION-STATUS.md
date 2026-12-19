@@ -368,6 +368,8 @@
   景只保留最近 2 个 frame artifact 并清理旧 blob；
 - 第四轮验收（B-506）：artifact 保留从进程内队列改为 SessionStore
   持久裁剪（启动与每次 observe 后），跨重启仍只留最近 2 帧；
+- 第五/六轮验收（B-508/B-509）：保留排序改用 rowid 并串行化并发
+  observe；portal 会话在同一 D-Bus 连接上注册 host app `libliui-jing`；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及
