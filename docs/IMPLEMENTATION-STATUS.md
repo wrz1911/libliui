@@ -113,11 +113,16 @@
   `LIBLIUI_BUILD_QIMEN_EXAMPLE` 构建注册；同一 World 也投影到 AT-SPI，
   `qimen.atspi` 覆盖真实客户端 Value 写入；根窗口节点 parent 修正为 0，
   使 World root 可被 AT-SPI adapter 识别；
-- render provider：Notepad、UI preview、Qimen、Canvas acceptance 已通过共享
+- render provider：Notepad、UI preview、Qimen、Canvas acceptance、景已通过共享
   `examples/common/agency_frame_snapshot.hpp` 注册参数化 provider，按需刷新帧、
   按请求选择 `bgra8`/`png` 与 `inline`/`artifact`；`LIBLIUI_BUILD_IMAGE=ON`
-  时参考应用链接 `libliui_image`，否则 PNG 请求返回 unsupported；景尚未注册
-  自己的 provider；`agency-window-render` 仍是最小公开样例；
+  时 Notepad/UI preview/Qimen/Canvas acceptance 链接 `libliui_image`，否则 PNG
+  请求返回 unsupported；景当前没有可选 PNG 路径；`agency-window-render` 仍是
+  最小公开样例；
+- 运行时覆盖：`tests/integration/test_world_coverage_runtime.py` / CTest
+  `world.runtime_coverage` 启动真实参考应用，按 `WORLD-COVERAGE.json` 的
+  runtime 字段校验 capabilities、commands、必需节点动作、input、time 和
+  render artifact/blob；无 Wayland 时 SKIP；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏

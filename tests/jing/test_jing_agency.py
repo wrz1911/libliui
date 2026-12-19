@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import socket
@@ -234,6 +235,39 @@ class ModelServer:
         self.server.server_close()
 
 
+def wait_for_render_artifact(agent: Agent, deadline: float) -> dict:
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            result = agent.call(
+                "render.snapshot",
+                {"target": "window", "format": "bgra8", "transport": "artifact"},
+            )["result"]
+        except RuntimeError as error:
+            last_error = error
+            time.sleep(0.05)
+            continue
+        artifact = result.get("artifact")
+        if result.get("transport") != "artifact" or not isinstance(artifact, dict):
+            last_error = RuntimeError(f"render.snapshot returned no artifact: {result}")
+            time.sleep(0.05)
+            continue
+        chunk = agent.call(
+            "blob.read",
+            {"id": artifact.get("id", ""), "offset": 0, "max_bytes": 256 * 1024},
+        )["result"]
+        part = base64.b64decode(chunk.get("data_base64", ""), validate=True)
+        if (int(chunk.get("size", 0)) == len(part) and part
+                and int(result.get("width", 0)) > 0
+                and int(result.get("height", 0)) > 0
+                and int(artifact.get("size", 0)) ==
+                int(result["width"]) * int(result["height"]) * 4):
+            return result
+        last_error = RuntimeError(f"blob.read returned an invalid chunk: {chunk}")
+        time.sleep(0.05)
+    raise TimeoutError(f"render artifact did not complete: {last_error}")
+
+
 def wait_for(nodes_fn, predicate, deadline, description):
     while time.monotonic() < deadline:
         nodes = nodes_fn()
@@ -315,9 +349,13 @@ def main() -> int:
                 "act",
                 "input",
                 "command",
+                "time",
+                "render",
             ]:
                 print(f"unexpected grant: {hello}", file=sys.stderr)
                 return 1
+
+            wait_for_render_artifact(agent, time.monotonic() + 8)
 
             nodes = wait_for(
                 agent.snapshot,

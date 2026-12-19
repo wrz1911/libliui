@@ -87,11 +87,14 @@
 - 输入：World input handler；桌面输入另通过 `observe.desktop`/
   `input.desktop` 并行来源，不把它伪装成 World 节点。
 - 时间：滚动动画在 World 存在时使用 `libliui_agency_world_time`，无 Agency
-  时回退到 steady clock；`time.control` 的暂停/步进会冻结或推进该动画。
-  其他后台线程的调度/超时仍使用墙钟，不属于可暂停的 UI 时间。
-- render：未注册 `render.snapshot` provider；外部 Agent 可见的桌面帧走
-  `observe.desktop`/artifact，而不是自己的窗口帧。
-- 测试：`jing.agency`、`jing.agency_remote`、`jing.atspi`。
+  时回退到 steady clock；grant 现含 `time`，`time.control` 的暂停/步进会
+  冻结或推进该动画。其他后台线程的调度/超时仍使用墙钟，不属于可暂停的 UI
+  时间。
+- render：通过共享 provider 注册 `render.snapshot`；按需 bgra8/artifact。
+  景当前不链接可选 image 模块，因此没有 PNG 编码路径；外部 Agent 可见的
+  桌面帧仍走 `observe.desktop`/artifact。
+- 测试：`jing.agency`、`jing.agency_remote`、`jing.atspi`；运行时覆盖见
+  `world.runtime_coverage`。
 
 ### Agency window render example
 
@@ -104,11 +107,16 @@
 
 ## 已知覆盖缺口
 
-- **render.snapshot**：Notepad、UI preview、Qimen、Canvas acceptance 现在
-  都通过共享 provider 提供按需 `render.snapshot`；Jing 仍未注册自己的
-  provider。大帧走 `artifact` + `blob.read` 分段读取，或请求可选 PNG。
+- **render.snapshot**：Notepad、UI preview、Qimen、Canvas acceptance、Jing
+  都通过共享 provider 提供按需 `render.snapshot`；大帧走
+  `artifact` + `blob.read` 分段读取，或请求可选 PNG。按需 provider 在
+  首次缓存前返回可重试的就绪错误，并刷新下一帧。
 - **PNG 可选性**：PNG 编码要求参考应用在 `LIBLIUI_BUILD_IMAGE=ON` 时链接
   `libliui_image`；未启用时 `format:"png"` 返回错误，不静默伪造 PNG。
+  景当前没有接入这个可选 PNG 链接路径。
+- **运行时验收**：`world.runtime_coverage` 启动真实参考应用，按本清单的
+  `runtime` 字段校验 capabilities、commands、必需节点/动作、input、
+  time.control、render artifact 与 blob.read；静态 marker 检查不能替代它。
 - **时间**：Notepad/UI preview/Qimen/Jing 的 UI 计时已接入 World time；
   Canvas acceptance 仍未接入。Jing 的后台线程调度/超时仍使用墙钟，不能
   声称 `time.control` 会暂停所有后台工作。

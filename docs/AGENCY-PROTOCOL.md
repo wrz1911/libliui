@@ -624,6 +624,10 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 Agency 仍不内置 PNG 编码或离屏渲染器；PNG/artifact 策略由宿主 provider 决定。
 Provider 未注册时返回 `-32000 renderer is not attached to this world`；
 Provider 失败、无 JSON、非法 JSON 或非对象结果同样返回 `-32000`。
+参考应用的按需 provider 在尚无缓存帧时返回
+`-32000 render provider is not ready; retry request`，同时安排下一帧捕获；
+有缓存时返回最近一次捕获帧并刷新下一帧，因此不保证响应恰好是请求瞬间的
+当前帧。客户端应在收到就绪错误时重试。
 
 ### `blob.read`
 

@@ -78,6 +78,8 @@
 #include "libliui/ui/theme.hpp"
 #include "libliui/unix/unix.hpp"
 
+#include "../common/agency_frame_snapshot.hpp"
+
 namespace {
 
 using libliui::core::Canvas;
@@ -2471,6 +2473,7 @@ public:
     std::string default_permission_mode = "workspace_write";
     std::string status;
     unsigned frame_count = 0;
+    libliui_example::AgencyFrameSnapshot frame_snapshot;
 
     void apply_session_settings() {
         if (!agent || !session_store) {
@@ -3740,7 +3743,9 @@ public:
         grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                              LIBLIUI_AGENCY_CAPABILITY_ACT |
                              LIBLIUI_AGENCY_CAPABILITY_INPUT |
-                             LIBLIUI_AGENCY_CAPABILITY_COMMAND;
+                             LIBLIUI_AGENCY_CAPABILITY_COMMAND |
+                             LIBLIUI_AGENCY_CAPABILITY_TIME |
+                             LIBLIUI_AGENCY_CAPABILITY_RENDER;
         const std::string socket_path(socket);
         libliui_agency_server_desc server{};
         if (!socket_path.empty()) {
@@ -3772,6 +3777,10 @@ public:
             libliui_agency_host_destroy(host_);
             host_ = nullptr;
             return false;
+        }
+        if (!socket_path.empty()) {
+            (void)frame_snapshot.attach(world_);
+            frame_snapshot.set_refresh([this] { request_frame(); });
         }
         static constexpr char kWishArgs[] =
             "{\"type\":\"object\",\"properties\":{\"text\":"
@@ -4122,6 +4131,7 @@ public:
             worker_.join();
         }
         persist_agent_history();
+        frame_snapshot.detach();
         if (host_ != nullptr) {
             libliui_agency_host_destroy(host_);
             host_ = nullptr;
@@ -15580,6 +15590,18 @@ int main(int argc, char **argv) {
             [&](Canvas &canvas) {
                 ++app.frame_count;
                 app.draw(canvas, *theme);
+                if (app.frame_snapshot.attached() &&
+                    app.frame_snapshot.take_want() && app.window != nullptr) {
+                    auto requested = app.window->capture_next(
+                        [snapshot = &app.frame_snapshot](
+                            std::uint32_t width, std::uint32_t height,
+                            std::span<const std::uint8_t> pixels) {
+                            snapshot->set_frame(pixels.data(), width, height);
+                        });
+                    if (!requested) {
+                        app.frame_snapshot.mark();
+                    }
+                }
             },
         .close =
             [&] {

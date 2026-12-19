@@ -1239,8 +1239,10 @@ libliui_result libliui_agency_world_set_render_handler(
                         if (json != nullptr) {
                             std::free(json);
                         }
-                        error = "render handler failed: " +
-                                result_message(value);
+                        error = value == LIBLIUI_RESULT_INVALID_STATE
+                                    ? "render provider is not ready; retry request"
+                                    : "render handler failed: " +
+                                          result_message(value);
                         return false;
                     }
                     if (json == nullptr) {
@@ -1300,8 +1302,10 @@ libliui_result libliui_agency_world_set_render_handler_ex(
                         if (json != nullptr) {
                             std::free(json);
                         }
-                        error = "render handler failed: " +
-                                result_message(value);
+                        error = value == LIBLIUI_RESULT_INVALID_STATE
+                                    ? "render provider is not ready; retry request"
+                                    : "render handler failed: " +
+                                          result_message(value);
                         return false;
                     }
                     if (json == nullptr) {

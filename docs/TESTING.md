@@ -3291,3 +3291,19 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 非 image 构建的 PNG 请求应返回 unsupported，不伪造成功；
 - `core.agency_world` 覆盖 provider params、blob 存储/分块读取/未知 blob；
 - C ABI 测试覆盖 `set_render_handler_ex` 与 `put_blob`。
+
+
+## 140. 运行时 World 投影覆盖验收（B-556/B-557，2026-12-19）
+
+```sh
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^world\.runtime_coverage$' --output-on-failure
+```
+
+- `tests/integration/test_world_coverage_runtime.py` 启动真实参考应用（可用则
+  包含 Qimen/Jing），通过 Agency 校验 `WORLD-COVERAGE.json` 的 runtime
+  capabilities/commands/必需节点动作，并实际调用 `input.inject`、`time.control`、
+  `render.snapshot` artifact 与 `blob.read`；
+- `ui_agency.notepad` / `ui_agency.preview` 以及 image 构建的 PNG 路径继续
+  保留各自的细粒度验收；
+- 无 Wayland 时脚本输出 SKIP。

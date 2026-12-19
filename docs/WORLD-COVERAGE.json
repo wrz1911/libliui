@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "principle": "B-550",
-  "note": "Static coverage manifest for reference applications. It verifies wiring markers and named tests; it is not a runtime oracle. Update this file when projection or command coverage changes.",
+  "note": "Static coverage manifest for reference applications. It verifies wiring markers and named tests; runtime expectations are under each app.runtime and are checked by tests/integration/test_world_coverage_runtime.py. Update this file when projection, commands or tests change.",
   "apps": [
     {
       "id": "notepad",
@@ -29,7 +29,33 @@
       ],
       "render": [
         "frame_snapshot.attach"
-      ]
+      ],
+      "runtime": {
+        "app_name": "libliui Notepad",
+        "capabilities": [
+          "observe",
+          "act",
+          "input",
+          "command",
+          "time",
+          "render"
+        ],
+        "required_nodes": [
+          {
+            "role": "text_area",
+            "actions": [
+              "focus",
+              "set_text_selection",
+              "scroll",
+              "set_text"
+            ]
+          },
+          {
+            "role": "button",
+            "name": "帮助"
+          }
+        ]
+      }
     },
     {
       "id": "ui-preview",
@@ -54,7 +80,35 @@
       ],
       "render": [
         "frame_snapshot.attach"
-      ]
+      ],
+      "runtime": {
+        "app_name": "libliui UI preview",
+        "capabilities": [
+          "observe",
+          "act",
+          "input",
+          "time",
+          "render"
+        ],
+        "required_nodes": [
+          {
+            "role": "slider",
+            "actions": [
+              "focus",
+              "set_value"
+            ]
+          },
+          {
+            "role": "text_area",
+            "actions": [
+              "focus",
+              "set_text_selection",
+              "scroll",
+              "set_text"
+            ]
+          }
+        ]
+      }
     },
     {
       "id": "qimen",
@@ -83,7 +137,32 @@
       ],
       "render": [
         "frame_snapshot.attach"
-      ]
+      ],
+      "runtime": {
+        "app_name": "libliui Qimen",
+        "capabilities": [
+          "observe",
+          "act",
+          "input",
+          "command",
+          "time",
+          "render"
+        ],
+        "required_nodes": [
+          {
+            "role": "slider",
+            "name": "主分栏"
+          },
+          {
+            "role": "text_field",
+            "name": "年",
+            "actions": [
+              "focus",
+              "set_text"
+            ]
+          }
+        ]
+      }
     },
     {
       "id": "canvas-acceptance",
@@ -108,7 +187,32 @@
       ],
       "render": [
         "frame_snapshot.attach"
-      ]
+      ],
+      "runtime": {
+        "app_name": "libliui canvas acceptance",
+        "capabilities": [
+          "observe",
+          "act",
+          "input",
+          "render"
+        ],
+        "required_nodes": [
+          {
+            "id": "acceptance.paint_blur",
+            "role": "slider",
+            "actions": [
+              "set_value"
+            ]
+          },
+          {
+            "id": "acceptance:object:blur",
+            "name": "Blur sample",
+            "actions": [
+              "set_value"
+            ]
+          }
+        ]
+      }
     },
     {
       "id": "jing",
@@ -150,6 +254,33 @@
         "jing.agency",
         "jing.agency_remote",
         "jing.atspi"
+      ],
+      "runtime": {
+        "app_name": "景",
+        "capabilities": [
+          "observe",
+          "act",
+          "input",
+          "command",
+          "time",
+          "render"
+        ],
+        "required_nodes": [
+          {
+            "id": "jing.window",
+            "role": "window"
+          },
+          {
+            "id": "jing.chat",
+            "role": "scroll_pane",
+            "actions": [
+              "scroll"
+            ]
+          }
+        ]
+      },
+      "render": [
+        "frame_snapshot.attach"
       ]
     },
     {

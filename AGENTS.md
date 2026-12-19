@@ -794,3 +794,7 @@
 - render 传输（B-554/B-555）：参数化 provider 用 `set_render_handler_ex`，
   大帧走 `put_blob`/`blob.read`；`format=png` 依赖 image 模块，按需编码。
   不要在默认 dev 构建中假设 PNG 可用；参考应用的 provider 用请求触发刷新。
+- 运行时 World 覆盖（B-557）：`world.runtime_coverage` 启动真实应用，校验
+  capabilities/commands/必需节点动作/input/time/render artifact/blob；静态
+  清单只做源码接线检查，不能替代它。景的 render 用请求触发刷新，首次无缓存
+  时返回可重试就绪错误（B-556）。
