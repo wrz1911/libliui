@@ -6,14 +6,18 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include <nlohmann/json.hpp>
 #include <systemd/sd-bus.h>
 #include <unistd.h>
 
@@ -117,6 +121,248 @@ std::string dbus_failure(const sd_bus_error &error, int result) {
         return error.name;
     }
     return std::strerror(-result);
+}
+
+using Json = nlohmann::json;
+
+constexpr std::uint32_t probe_success_ttl_ms = 300'000;
+constexpr std::uint32_t probe_failure_ttl_ms = 30'000;
+
+std::string environment_value(const char *name) {
+    const char *value = std::getenv(name);
+    return value != nullptr ? value : "";
+}
+
+std::string probe_environment_key() {
+    return environment_value("XDG_SESSION_TYPE") + "\n" +
+           environment_value("XDG_CURRENT_DESKTOP") + "\n" +
+           environment_value("XDG_SESSION_DESKTOP") + "\n" +
+           environment_value("WAYLAND_DISPLAY") + "\n" +
+           environment_value("KDE_SESSION_VERSION");
+}
+
+bool read_portal_u32(sd_bus *bus, const char *interface,
+                     const char *property, std::uint32_t &value) {
+    if (bus == nullptr) {
+        return false;
+    }
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    std::uint32_t read = 0;
+    const int result = sd_bus_get_property_trivial(
+        bus, portal_service, portal_path, interface, property, &error, 'u',
+        &read);
+    sd_bus_error_free(&error);
+    if (result < 0) {
+        return false;
+    }
+    value = read;
+    return true;
+}
+
+std::string support_information_value(const std::string &text,
+                                      std::string_view label) {
+    const auto position = text.find(label);
+    if (position == std::string::npos) {
+        return {};
+    }
+    std::size_t begin = position + label.size();
+    while (begin < text.size() &&
+           (text[begin] == ' ' || text[begin] == '\t')) {
+        ++begin;
+    }
+    std::size_t end = text.find('\n', begin);
+    if (end == std::string::npos) {
+        end = text.size();
+    }
+    while (end > begin &&
+           (text[end - 1] == '\r' || text[end - 1] == ' ' ||
+            text[end - 1] == '\t')) {
+        --end;
+    }
+    return text.substr(begin, end - begin);
+}
+
+bool read_kwin(sd_bus *bus, std::string &version, std::string &mode) {
+    if (bus == nullptr) {
+        return false;
+    }
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const int result = sd_bus_call_method(
+        bus, "org.kde.KWin", "/KWin", "org.kde.KWin",
+        "supportInformation", &error, &reply, nullptr);
+    sd_bus_error_free(&error);
+    if (result < 0 || reply == nullptr) {
+        if (reply != nullptr) {
+            sd_bus_message_unref(reply);
+        }
+        return false;
+    }
+    const char *text = nullptr;
+    const int read = sd_bus_message_read(reply, "s", &text);
+    sd_bus_message_unref(reply);
+    if (read < 0 || text == nullptr) {
+        return false;
+    }
+    const std::string information(text);
+    version = support_information_value(information, "KWin version:");
+    mode = support_information_value(information, "Operation Mode:");
+    return !version.empty();
+}
+
+Json type_names(std::uint32_t bits,
+                const std::vector<std::pair<std::uint32_t, const char *>>
+                    &names) {
+    Json result = Json::array();
+    for (const auto &[flag, name] : names) {
+        if ((bits & flag) != 0) {
+            result.push_back(name);
+        }
+    }
+    return result;
+}
+
+Json build_probe_report() {
+    std::uint32_t screen_cast_version = 0;
+    std::uint32_t source_types = 0;
+    std::uint32_t cursor_modes = 0;
+    std::uint32_t remote_desktop_version = 0;
+    std::uint32_t device_types = 0;
+    bool screen_cast = false;
+    bool remote_desktop = false;
+    bool kwin = false;
+    std::string kwin_version;
+    std::string kwin_mode;
+
+    sd_bus *bus = nullptr;
+    if (sd_bus_open_user(&bus) >= 0 && bus != nullptr) {
+        (void)sd_bus_set_method_call_timeout(bus, 500'000);
+        screen_cast = read_portal_u32(bus, screen_cast_interface,
+                                      "version", screen_cast_version);
+        if (screen_cast) {
+            (void)read_portal_u32(bus, screen_cast_interface,
+                                  "AvailableSourceTypes", source_types);
+            (void)read_portal_u32(bus, screen_cast_interface,
+                                  "AvailableCursorModes", cursor_modes);
+        }
+        remote_desktop = read_portal_u32(
+            bus, remote_desktop_interface, "version",
+            remote_desktop_version);
+        if (remote_desktop) {
+            (void)read_portal_u32(bus, remote_desktop_interface,
+                                  "AvailableDeviceTypes",
+                                  device_types);
+        }
+        kwin = read_kwin(bus, kwin_version, kwin_mode);
+        sd_bus_flush_close_unref(bus);
+    }
+
+    const bool portal_available = screen_cast || remote_desktop;
+    const bool capture_protocol = screen_cast && screen_cast_version > 0;
+    const bool eis_protocol =
+        remote_desktop && remote_desktop_version >= 2;
+    Json report;
+    report["schema"] = 1;
+    report["environment"] = {
+        {"session_type", environment_value("XDG_SESSION_TYPE")},
+        {"desktop", environment_value("XDG_CURRENT_DESKTOP")},
+        {"wayland_display", environment_value("WAYLAND_DISPLAY")},
+        {"compositor",
+         {{"name", kwin ? "kwin" : "unknown"},
+          {"available", kwin},
+          {"version", kwin_version},
+          {"mode", kwin_mode}}},
+    };
+    report["portal"] = {
+        {"available", portal_available},
+        {"screen_cast",
+         {{"available", screen_cast},
+          {"version", screen_cast_version},
+          {"source_types",
+           type_names(
+               source_types,
+               {{LIBLIUI_DESKTOP_SOURCE_MONITOR, "monitor"},
+                {LIBLIUI_DESKTOP_SOURCE_WINDOW, "window"},
+                {LIBLIUI_DESKTOP_SOURCE_VIRTUAL, "virtual"}})},
+          {"cursor_modes",
+           type_names(
+               cursor_modes,
+               {{LIBLIUI_DESKTOP_CURSOR_HIDDEN, "hidden"},
+                {LIBLIUI_DESKTOP_CURSOR_EMBEDDED, "embedded"},
+                {LIBLIUI_DESKTOP_CURSOR_METADATA, "metadata"}})},
+          {"pipewire_remote", capture_protocol}}},
+        {"remote_desktop",
+         {{"available", remote_desktop},
+          {"version", remote_desktop_version},
+          {"device_types",
+           type_names(
+               device_types,
+               {{1u, "keyboard"},
+                {2u, "pointer"},
+                {4u, "touchscreen"}})},
+          {"connect_to_eis", eis_protocol}}},
+    };
+    report["mechanisms"] = Json::array(
+        {
+            {{"id", "portal_pipewire"},
+             {"kind", "capture"},
+             {"available", capture_protocol},
+             {"implemented", false},
+             {"requires_user_authorization", true},
+             {"source_types",
+              report["portal"]["screen_cast"]["source_types"]},
+             {"cursor_modes",
+              report["portal"]["screen_cast"]["cursor_modes"]},
+             {"reason",
+              capture_protocol
+                  ? "P1 PipeWire capture data plane is not implemented"
+                  : "portal ScreenCast is unavailable"}},
+            {{"id", "portal_eis"},
+             {"kind", "input"},
+             {"available", eis_protocol},
+             {"implemented", false},
+             {"requires_user_authorization", true},
+             {"device_types",
+              report["portal"]["remote_desktop"]["device_types"]},
+             {"reason",
+              eis_protocol
+                  ? "P2 EIS input data plane is not implemented"
+                  : "portal RemoteDesktop EIS is unavailable"}},
+            {{"id", "kwin_direct"},
+             {"kind", "capture_input"},
+             {"available", kwin},
+             {"implemented", false},
+             {"reason",
+              kwin ? "compositor-private protocols are not enabled; "
+                     "portal is the supported authorization path"
+                   : "KWin is not active"}},
+            {{"id", "dma_buf"},
+             {"kind", "transport"},
+             {"available", false},
+             {"implemented", false},
+             {"reason",
+              "DMA-BUF capture/transport is not implemented"}},
+        });
+    report["implementation"] = {
+        {"capture", false},
+        {"input", false},
+        {"dma_buf", false},
+    };
+    return report;
+}
+
+struct ProbeCache {
+    std::mutex mutex;
+    bool valid = false;
+    std::string environment_key;
+    Json report;
+    std::chrono::steady_clock::time_point probed_at{};
+    std::uint32_t ttl_ms = probe_success_ttl_ms;
+};
+
+ProbeCache &probe_cache() {
+    static ProbeCache cache;
+    return cache;
 }
 
 int parse_results(sd_bus_message *message, PortalResults &results) {
@@ -877,4 +1123,75 @@ libliui_desktop_session_error(const libliui_desktop_session *session,
     std::memcpy(buffer, session->error.data(), size);
     buffer[size] = '\0';
     return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_desktop_probe_capabilities_json(std::uint32_t flags,
+                                        char **out_json) {
+    if (out_json == nullptr ||
+        (flags & ~static_cast<std::uint32_t>(
+                      LIBLIUI_DESKTOP_PROBE_REFRESH)) != 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_json = nullptr;
+    try {
+        ProbeCache &cache = probe_cache();
+        std::lock_guard lock(cache.mutex);
+        const auto now = std::chrono::steady_clock::now();
+        const std::string key = probe_environment_key();
+        const bool cache_valid =
+            cache.valid && cache.environment_key == key &&
+            now - cache.probed_at <
+                std::chrono::milliseconds(cache.ttl_ms);
+        Json report;
+        bool hit = false;
+        std::uint32_t ttl_ms = cache.ttl_ms;
+        std::uint32_t age_ms = 0;
+        if ((flags & LIBLIUI_DESKTOP_PROBE_REFRESH) == 0 &&
+            cache_valid) {
+            report = cache.report;
+            hit = true;
+            age_ms = static_cast<std::uint32_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now - cache.probed_at)
+                    .count());
+        } else {
+            report = build_probe_report();
+            const auto portal = report.find("portal");
+            const bool portal_available =
+                portal != report.end() && portal->is_object() &&
+                portal->value("available", false);
+            ttl_ms = portal_available ? probe_success_ttl_ms
+                                      : probe_failure_ttl_ms;
+            cache.valid = true;
+            cache.environment_key = key;
+            cache.report = report;
+            cache.probed_at = now;
+            cache.ttl_ms = ttl_ms;
+        }
+        report["cache"] = {
+            {"hit", hit},
+            {"age_ms", age_ms},
+            {"ttl_ms", ttl_ms},
+        };
+        const std::string text = report.dump();
+        char *buffer =
+            static_cast<char *>(std::malloc(text.size() + 1));
+        if (buffer == nullptr) {
+            return LIBLIUI_RESULT_OUT_OF_MEMORY;
+        }
+        std::memcpy(buffer, text.data(), text.size());
+        buffer[text.size()] = '\0';
+        *out_json = buffer;
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+extern "C" void
+libliui_desktop_string_free(char *value) {
+    std::free(value);
 }

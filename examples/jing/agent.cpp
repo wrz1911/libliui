@@ -812,8 +812,13 @@ nlohmann::json tools_description() {
         "control switch state and whether Jing's own window is hidden in "
         "the tray. Read-only. Returns {enabled, state, authorization, "
         "data_plane, ready, capabilities, authorized_capabilities, "
-        "capture_ready, input_ready, window}. enabled/authorization=granted "
-        "means the portal permission is active; data_plane=unavailable and "
+        "capture_ready, input_ready, capabilities_report, window}. "
+        "capabilities_report reports automatically probed and cached backend "
+        "mechanisms (portal, KWin, PipeWire/EIS, future DMA), with "
+        "available/implemented/reason and cache hit/age/ttl. Choose an "
+        "available and implemented mechanism from the report; do not assume "
+        "an unimplemented or unauthorized path. enabled/authorization=granted "
+        "is only the portal permission; data_plane=unavailable and "
         "ready=false mean the capture/input data path is not connected yet, "
         "so do not claim that you can see or control the desktop.",
         nlohmann::json::object(),
@@ -3858,7 +3863,7 @@ std::string Agent::web_search(std::string_view arguments) {
 std::string Agent::desktop_control_status(std::string_view arguments) {
     (void)arguments;
     if (!settings_.desktop_control_status) {
-        return R"({"enabled":false,"state":"不可用","authorization":"inactive","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":[],"capture_ready":false,"input_ready":false,"window":"visible"})";
+        return R"({"enabled":false,"state":"不可用","authorization":"inactive","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":[],"capture_ready":false,"input_ready":false,"capabilities_report":{},"window":"visible"})";
     }
     return settings_.desktop_control_status();
 }

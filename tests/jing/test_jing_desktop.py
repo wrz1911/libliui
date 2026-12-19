@@ -380,6 +380,32 @@ def main() -> int:
                     raise RuntimeError(
                         f"desktop authorization-only description missing: {node}"
                     )
+                capability_nodes = wait_for(
+                    agent.snapshot,
+                    lambda value: any(
+                        node.get("id") == "jing.desktop.capabilities"
+                        for node in value
+                    ),
+                    time.monotonic() + 8,
+                )
+                capability_node = next(
+                    node
+                    for node in capability_nodes
+                    if node.get("id") == "jing.desktop.capabilities"
+                )
+                capability_report = json.loads(
+                    capability_node.get("value", "{}")
+                )
+                if (
+                    capability_report.get("schema") != 1
+                    or not capability_report.get("mechanisms")
+                    or capability_report.get("cache", {}).get("hit")
+                    is not True
+                ):
+                    raise RuntimeError(
+                        "desktop capability report was not cached: "
+                        f"{capability_report}"
+                    )
                 agent.call(
                     "act",
                     {"node": "jing.window", "action": "hide_to_tray"},

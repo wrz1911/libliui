@@ -338,6 +338,10 @@
 - 托盘复验残余（B-495）：SNI `ToolTip`（景/点击恢复窗口）已提供；
   首次用户隐藏到托盘发送一次性 `org.freedesktop.Notifications.Notify`
   后台运行通知；Agent 回合进行中托盘退出改为“确认退出”二次确认；
+- 桌面能力探测层（B-496）：打开开关时自动探测当前环境的 KWin/
+  portal/PipeWire/EIS/DMA 机制，输出 `available`/`implemented`/`reason`
+  与 cache 报告；`desktop_control_status.capabilities_report` 和 World
+  `jing.desktop.capabilities` 已接入；P1/P2 数据面仍为未实现；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

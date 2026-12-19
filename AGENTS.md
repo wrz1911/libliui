@@ -202,6 +202,12 @@
   一次 `org.freedesktop.Notifications.Notify`（Agent 自隐藏不发），桌面
   通知服务缺席时静默失败；Agent 回合进行中点击
   托盘退出第一次只改为“确认退出”，第二次才退出，回合结束复位确认。
+- 桌面能力层（B-496）：开关打开时桌面模块自动探测 KWin/portal/
+  PipeWire/EIS/DMA 等后端并缓存；报告必须区分 protocol available 与
+  implementation implemented，不能把未实现的 P1/P2/DMA 报成可用；
+  `desktop_control_status` 的 `capabilities_report` 和 World
+  `jing.desktop.capabilities` 是 Agent 决策输入；缓存 5 分钟（失败 30 秒），
+  不再每次开关重新探测，Agent 只选 available 且 implemented 的路径。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

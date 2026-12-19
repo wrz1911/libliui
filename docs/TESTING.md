@@ -2384,3 +2384,23 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   “退出”后菜单 label 变为“确认退出”且进程仍存活；再次点击后正常退出；
 - 2026-12-19 实测 `tray.*` 与 `jing.desktop_control` 通过，完整
   `jing.*` / `tray.*` 25 项通过；文档链接检查通过。
+
+## 87. 桌面自动能力探测与缓存（B-496，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(desktop\.|jing\.desktop_control$)' --output-on-failure
+```
+
+- `libliui_desktop_probe_capabilities_json` 只读探测 portal/KWin，不弹
+  session 授权；真实会话手动验证报告含 KWin 6.8.4、ScreenCast 6、
+  RemoteDesktop 2、EIS/PipeWire 协议标志、DMA implemented=false，第二次
+  调用 `cache.hit=true`（TTL 300000ms）；
+- `jing.desktop_control` 在授权 READY 后断言 World
+  `jing.desktop.capabilities` 存在且内容是 schema=1、机制列表非空、
+  `implementation.capture/input/dma_buf=false`、缓存命中；
+- `desktop.portal_*` 既有授权/取消/部分/关闭测试、`desktop.abi_*` 与
+  `jing.desktop_control` 全部通过；
+- 2026-12-19 实测 7 个 `desktop.*` / `jing.desktop_control` 测试通过；
+  ABI header inventory 与文档链接检查通过。

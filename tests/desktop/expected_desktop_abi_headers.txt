@@ -13,6 +13,8 @@ header libliui/desktop/desktop.h
     LIBLIUI_DESKTOP_CURSOR_HIDDEN = 1
     LIBLIUI_DESKTOP_CURSOR_EMBEDDED = 2
     LIBLIUI_DESKTOP_CURSOR_METADATA = 4
+  enum libliui_desktop_probe_flag underlying=unsigned int size=4 align=4
+    LIBLIUI_DESKTOP_PROBE_REFRESH = 1
   enum libliui_desktop_session_state underlying=unsigned int size=4 align=4
     LIBLIUI_DESKTOP_SESSION_CLOSED = 0
     LIBLIUI_DESKTOP_SESSION_OPENING = 1
@@ -37,12 +39,15 @@ header libliui/desktop/desktop.h
   typedef libliui_desktop_capability = enum libliui_desktop_capability
   typedef libliui_desktop_cursor_mode = enum libliui_desktop_cursor_mode
   typedef libliui_desktop_open_options = struct libliui_desktop_open_options
+  typedef libliui_desktop_probe_flag = enum libliui_desktop_probe_flag
   typedef libliui_desktop_session = struct libliui_desktop_session
   typedef libliui_desktop_session_state = enum libliui_desktop_session_state
   typedef libliui_desktop_source_type = enum libliui_desktop_source_type
   typedef libliui_desktop_state_fn = void (*)(void *, uint32_t, uint32_t)
+  function libliui_desktop_probe_capabilities_json : libliui_result (uint32_t, char **)
   function libliui_desktop_session_close : void (libliui_desktop_session *)
   function libliui_desktop_session_error : libliui_result (const libliui_desktop_session *, char *, uint32_t)
   function libliui_desktop_session_get_state : libliui_desktop_session_state (const libliui_desktop_session *)
   function libliui_desktop_session_granted_capabilities : uint32_t (const libliui_desktop_session *)
   function libliui_desktop_session_open : libliui_result (const libliui_desktop_open_options *, libliui_desktop_session **)
+  function libliui_desktop_string_free : void (char *)

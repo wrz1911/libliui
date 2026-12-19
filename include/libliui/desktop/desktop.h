@@ -11,6 +11,10 @@ extern "C" {
 
 typedef struct libliui_desktop_session libliui_desktop_session;
 
+typedef enum libliui_desktop_probe_flag {
+    LIBLIUI_DESKTOP_PROBE_REFRESH = 1u << 0
+} libliui_desktop_probe_flag;
+
 typedef enum libliui_desktop_capability {
     LIBLIUI_DESKTOP_CAPTURE = 1u << 0,
     LIBLIUI_DESKTOP_INPUT_POINTER = 1u << 1,
@@ -84,6 +88,23 @@ libliui_desktop_session_granted_capabilities(
 LIBLIUI_DESKTOP_API libliui_result
 libliui_desktop_session_error(const libliui_desktop_session *session,
                               char *buffer, uint32_t buffer_size);
+
+/*
+ * Probe backend capabilities without opening a portal session or showing a
+ * dialog. The JSON report is process-cached (short TTL); pass
+ * LIBLIUI_DESKTOP_PROBE_REFRESH to force a new probe. The report separates
+ * protocol/environment availability from implementation readiness, so an
+ * Agent can choose a mechanism without pretending an unimplemented path
+ * works. Schema version is in the report's "schema" field.
+ *
+ * out_json must point to a NULL pointer initially; release the returned
+ * string with libliui_desktop_string_free.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_probe_capabilities_json(uint32_t flags, char **out_json);
+
+LIBLIUI_DESKTOP_API void
+libliui_desktop_string_free(char *value);
 
 #ifdef __cplusplus
 }

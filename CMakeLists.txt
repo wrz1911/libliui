@@ -983,7 +983,8 @@ if(LIBLIUI_BUILD_DESKTOP)
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_link_libraries(libliui_desktop PRIVATE
-        PkgConfig::SYSTEMD Threads::Threads)
+        PkgConfig::SYSTEMD Threads::Threads
+        nlohmann_json::nlohmann_json)
     target_link_options(libliui_desktop PRIVATE
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/desktop/libliui_desktop.map")
     set_property(TARGET libliui_desktop APPEND PROPERTY

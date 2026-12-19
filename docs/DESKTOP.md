@@ -247,14 +247,14 @@ stream，不枚举其他节点。
 | 目标 | `libliui_desktop`（可选静态归档后续按模块惯例评估） |
 | 公共头文件 | `include/libliui/desktop/desktop.h`（C++ 封装后续评估） |
 | C 前缀 | `libliui_desktop_` |
-| 当前依赖 | `libsystemd`（sd-bus/sd-event） |
+| 当前依赖 | `libsystemd`（sd-bus/sd-event）、`nlohmann_json`（能力报告 JSON，私有） |
 | 捕获数据面追加依赖 | `libpipewire-0.3` |
 | 输入数据面追加依赖 | `libei-1.0`（仅输入阶段；是否需要可选子开关待定） |
 | 不依赖 | `libliui_core`、`libliui_ui`、`libliui_agency`、GLib/Qt/GTK |
 
 `portal` 是内部 backend；公共 API 不出现 `portal` 专有类型名或 D-Bus
-对象路径。当前公共 API 只包含 session 生命周期与授权状态；捕获观察在
-P1 追加，输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
+对象路径。当前公共 API 包含 session 生命周期、授权状态与只读能力探测；
+捕获观察在 P1 追加，输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
 
 ### 4.2 线程模型与调用节奏
 
@@ -270,6 +270,30 @@ P1 追加，输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
 - 不做全局单例；每个 session 独立，不同 session 不共享 World 或帧；
 - `observe`/`wait_frame` 返回的帧是**不可变、引用计数快照**，不把
   PipeWire 的可回收 buffer 裸指针暴露给调用方；显式 `frame_release`。
+
+### 4.3 能力探测与缓存（已落地）
+
+`libliui_desktop_probe_capabilities_json(flags, &json)` 只读探测环境，不
+打开 portal session、不弹授权框。开关打开时景会主动调用它，报告给
+`desktop_control_status.capabilities_report` 与 World
+`jing.desktop.capabilities`；Agent 据报告选择机制，用户不需要选择后端。
+
+报告分为：
+
+- `environment`：Wayland/桌面、KWin 名称/版本/模式；
+- `portal`：ScreenCast、RemoteDesktop 的版本、来源/光标/设备能力、
+  `pipewire_remote` 与 `connect_to_eis`；
+- `mechanisms`：`portal_pipewire`、`portal_eis`、`kwin_direct`、`dma_buf`，
+  每项带 `available`、`implemented`、`reason`（以及适用的 sources/devices）；
+- `implementation`：当前已实现的 capture/input/DMA；P1/P2 完成前必须
+  如实为 false；
+- `cache`：`hit`、`age_ms`、`ttl_ms`。
+
+缓存为进程级：成功探测默认 5 分钟，portal 不可用等失败结果 30 秒；
+`LIBLIUI_DESKTOP_PROBE_REFRESH` 可强制刷新。缓存只保存环境/协议能力，
+不保存帧、凭据或授权 token；环境变量变化会使缓存失效。当前
+`portal_pipewire`/`portal_eis` 可以报告协议 available，但 `implemented`
+在 P1/P2 之前为 false，Agent 不能把它们当成可执行的数据面。
 
 ## 5. 会话流程
 
@@ -401,7 +425,9 @@ RemoteDesktop.CreateSession
 `libliui_desktop_session_close`、
 `libliui_desktop_session_get_state`、
 `libliui_desktop_session_granted_capabilities` 和
-`libliui_desktop_session_error`。下面仍是后续目标 API 的评审边界：
+`libliui_desktop_session_error`；能力探测为
+`libliui_desktop_probe_capabilities_json` / `libliui_desktop_string_free`。
+下面仍是后续目标 API 的评审边界：
 
 当前景的 Agent/World 状态会把“portal 授权”和“数据面就绪”分开：
 `enabled`/`authorization=granted` 只说明用户授予了权限；`data_plane`
@@ -519,6 +545,10 @@ core 没有 `xdg-foreign` 导出路径，所以 P1 允许空字符串，将来�
 （RemoteDesktop + ScreenCast `SelectSources`）、景的“屏幕和键鼠控制”
 开关、World 节点和内部 Agent 状态工具；mock portal 覆盖授权成功、取消、
 部分授权、portal 主动关闭；不消费 PipeWire 帧/不发送输入。
+
+已落地能力探测层：开关打开时自动探测 KWin/portal/PipeWire/EIS/DMA
+协议可用性并缓存（B-496）；报告明确区分协议 available 与实现
+implemented，当前 P1/P2/DMA 实现仍为 false；Agent 从报告选择机制。
 
 **P1**：在现有权限会话上接入 PipeWire，交付 ScreenCast 帧观察；经
 Agency `observe` 的桌面来源对齐现有观察语义（`wait_frame` 供宿主/backend

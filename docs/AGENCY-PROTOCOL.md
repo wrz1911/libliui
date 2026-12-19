@@ -506,6 +506,11 @@ observe 的并行来源，桌面输入是 input 的并行来源，与当前应�
 是低层实现 backend；Agent 侧的协议入口仍由 Agency 持有。当前数据面尚未
 接入，桌面状态只暴露授权，`data_plane` 仍为 `unavailable`。
 
+宿主可把桌面后端探测报告作为普通 World 节点（景为
+`jing.desktop.capabilities`）和 Agent 工具状态暴露；它报告机制
+available/implemented 与缓存，不新增权限也不改变 observe/input 的
+协议归属。Agent 只应选择 available 且 implemented 的机制。
+
 ### `session.close`
 
 关闭 Session。应用应撤销该 Session 的授权、清除其订阅，不改变其他 Session
