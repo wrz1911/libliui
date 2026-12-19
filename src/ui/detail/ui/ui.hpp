@@ -212,6 +212,15 @@ namespace libliui::ui {
         const std::vector<AccessibleNode> &accessibility() const {
             return accessible_nodes_;
         }
+        // Optional frame-end observer. It receives the public accessibility
+        // snapshot after every end() without callers re-exporting and syncing
+        // it manually. The pointer borrows storage owned by this Ui and is only
+        // valid for the duration of the callback.
+        using AccessibilityObserver = std::function<void(
+            const libliui_ui_a11y_node *, std::uint32_t)>;
+        void set_accessibility_observer(AccessibilityObserver observer) {
+            accessibility_observer_ = std::move(observer);
+        }
         void accessibility_node(Id id, Rect rect, AccessibleRole role,
                                 std::string_view name, std::string_view value = {},
                                 bool checked = false, bool selected = false,
@@ -769,6 +778,7 @@ namespace libliui::ui {
         std::vector<MenuLevel> menu_levels_;
         int menu_drawing_level_ = 0;
         std::vector<AccessibleNode> accessible_nodes_;
+        AccessibilityObserver accessibility_observer_;
         Id accessible_parent_ = 0;
         std::vector<Id> accessible_scroll_parents_;
         bool accessibility_enabled_ = false;

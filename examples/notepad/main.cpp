@@ -26,6 +26,7 @@
 #include "core/loop.hpp"
 #include "libliui/agency/agency.h"
 #include "libliui/agency_host/host.h"
+#include "libliui/ui_agency/auto_projection.hpp"
 #include "libliui/ui_agency/projection.h"
 #include "gfx/context.hpp"
 #include "gfx/renderer.hpp"
@@ -180,8 +181,11 @@ struct NotepadAgencyRuntime {
     std::function<void()> save_document;
     std::function<void()> new_document;
     libliui_example::AgencyFrameSnapshot frame_snapshot;
+    std::optional<libliui::ui_agency::AutoProjection<libliui::ui::Ui>>
+        automatic_projection;
 
     ~NotepadAgencyRuntime() {
+        automatic_projection.reset();
         frame_snapshot.detach();
         if (bridge != nullptr) {
             libliui_ui_agency_destroy(bridge);
@@ -1852,13 +1856,6 @@ int main(int argc, char **argv) {
                                 theme.text_dim));
             }
             ui.end();
-            if (agency) {
-                auto public_nodes =
-                    libliui::ui::export_public_accessibility(ui.accessibility());
-                (void)libliui_ui_agency_sync(
-                    agency->bridge, public_nodes.nodes.data(),
-                    static_cast<std::uint32_t>(public_nodes.nodes.size()));
-            }
             if (ui.copy) {
                 if (display.clipboard) {
                     (void)display.clipboard->set_text(
@@ -1992,6 +1989,10 @@ int main(int argc, char **argv) {
                 if (world != nullptr) {
                     libliui_ui_agency_create(world, &bridge_desc,
                                              &runtime->bridge);
+                    if (runtime->bridge != nullptr && runtime->ui != nullptr) {
+                        runtime->automatic_projection.emplace(
+                            *runtime->ui, runtime->bridge);
+                    }
                 }
                 if (world != nullptr && runtime->bridge != nullptr) {
                     static constexpr const char *kNoArgs = "{}";

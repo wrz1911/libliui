@@ -25,6 +25,7 @@
 #include "gfx/context.hpp"
 #include "libliui/agency/agency.h"
 #include "libliui/agency_host/host.h"
+#include "libliui/ui_agency/auto_projection.hpp"
 #include "libliui/ui_agency/projection.h"
 #include "gfx/renderer.hpp"
 #include "text/atlas.hpp"
@@ -161,8 +162,11 @@ struct PreviewAgencyRuntime {
     Ui *ui = nullptr;
     std::function<void()> *schedule_render = nullptr;
     libliui_example::AgencyFrameSnapshot frame_snapshot;
+    std::optional<libliui::ui_agency::AutoProjection<Ui>>
+        automatic_projection;
 
     ~PreviewAgencyRuntime() {
+        automatic_projection.reset();
         frame_snapshot.detach();
         if (bridge != nullptr) {
             libliui_ui_agency_destroy(bridge);
@@ -706,13 +710,6 @@ int main(int argc, char **argv) {
             draw_panel(ui, dark, left, ui.id("left"), left_state, "Dark · Obsidian", true);
             draw_panel(ui, light, right, ui.id("right"), right_state, "Light · Paper", false);
             ui.end();
-            if (agency) {
-                auto public_nodes =
-                    ui::export_public_accessibility(ui.accessibility());
-                (void)libliui_ui_agency_sync(
-                    agency->bridge, public_nodes.nodes.data(),
-                    static_cast<std::uint32_t>(public_nodes.nodes.size()));
-            }
 
             if (agency && agency->frame_snapshot.attached() &&
                 agency->frame_snapshot.take_want()) {
@@ -806,6 +803,10 @@ int main(int argc, char **argv) {
                 if (world != nullptr) {
                     libliui_ui_agency_create(world, &bridge_desc,
                                             &runtime->bridge);
+                    if (runtime->bridge != nullptr && runtime->ui != nullptr) {
+                        runtime->automatic_projection.emplace(
+                            *runtime->ui, runtime->bridge);
+                    }
                 }
                 if (world != nullptr && runtime->bridge != nullptr) {
                     if (agency_socket) {

@@ -3402,3 +3402,15 @@ ctest --test-dir build -R '^core\.path$' --output-on-failure
 - `Paint::set_blend`/`set_filter` 与 `c_flags()` 生成与 C ABI 相同的 bit；
 - 示例和离屏测试改用类型化 Paint/Layer 字段与 `LayerBlend`；
 - `Layer::state()` 返回 `LayerState`（bounds/alpha/blur/blend/has_mask/material/texture）。
+
+
+## 147. Ui 自动投影（B-574，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^ui_agency\.projection$' --output-on-failure
+```
+
+- `Ui` 帧尾观察者自动导出公共无障碍节点；
+- `AutoProjection<Ui>` 安装后，无需逐帧调用 `libliui_ui_agency_sync`；
+- 测试渲染新一帧并改变按钮名称，World 快照自动更新；
+- 参考应用 Notepad、UI preview 已迁移；Qimen/Jing 自定义节点仍显式投影。

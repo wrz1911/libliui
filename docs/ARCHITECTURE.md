@@ -80,8 +80,9 @@ Agent 场景；它也可以独立于具体窗口或渲染后端运行。
 - 不拥有 UI/Canvas 状态，不安装 action/command/input handler，也不替代各投影
   模块的同步与回写语义。
 
-Notepad、UI preview、Qimen 与 Canvas acceptance 均使用它作为组合根。应用仍然
-注册自己的语义 handler，并负责从 UI/Canvas 状态到投影的同步。
+Notepad、UI preview、Qimen 与 Canvas acceptance 均使用它作为组合根。Ui 的
+无障碍投影可通过 `AutoProjection` 在每帧 `Ui::end()` 自动同步；Canvas 语义
+对象、Qimen/Jing 自定义 World 节点仍由应用声明并同步。
 
 ### 2.5 可选系统能力与 Agent 应用
 

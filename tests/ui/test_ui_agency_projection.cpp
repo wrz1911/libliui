@@ -6,6 +6,7 @@
 
 #include "libliui/agency/agency.h"
 #include "libliui/ui/accessibility.h"
+#include "libliui/ui_agency/auto_projection.hpp"
 #include "libliui/ui_agency/projection.h"
 #include "text/fonts.hpp"
 #include "text/shaper.hpp"
@@ -292,6 +293,28 @@ int main() {
               action_state.ui_id == toggle_id &&
               action_state.action == "toggle",
           "switch action routes back with the toggle name");
+
+    {
+        libliui::ui_agency::AutoProjection<Ui> automatic(ui, bridge);
+        FrameInput automatic_input;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        ui.begin(painter, theme, 400.0f, 300.0f, 0.0,
+                 automatic_input);
+        ui.button(button_id, Rect{16.0f, 16.0f, 140.0f, 36.0f},
+                  "Agency Button Automatic");
+        ui.end();
+        char *automatic_snapshot = nullptr;
+        check(libliui_agency_world_snapshot_json(
+                  world, &automatic_snapshot) == LIBLIUI_RESULT_OK &&
+                  automatic_snapshot != nullptr,
+              "World snapshot can be read after automatic projection");
+        if (automatic_snapshot != nullptr) {
+            const std::string text(automatic_snapshot);
+            check(contains(text, "\"name\":\"Agency Button Automatic\""),
+                  "Ui::end automatically syncs the accessibility snapshot");
+            libliui_agency_string_free(automatic_snapshot);
+        }
+    }
 
     libliui_ui_agency_destroy(bridge);
     libliui_agency_world_destroy(world);

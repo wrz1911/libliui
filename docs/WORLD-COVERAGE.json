@@ -8,7 +8,7 @@
       "label": "Notepad",
       "source": "examples/notepad/main.cpp",
       "projection": [
-        "libliui_ui_agency_sync"
+        "AutoProjection"
       ],
       "host": [
         "libliui_agency_host_create"
@@ -62,7 +62,7 @@
       "label": "UI preview",
       "source": "examples/ui-preview/main.cpp",
       "projection": [
-        "libliui_ui_agency_sync"
+        "AutoProjection"
       ],
       "host": [
         "libliui_agency_host_create"

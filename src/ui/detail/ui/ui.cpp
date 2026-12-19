@@ -1091,6 +1091,13 @@ namespace libliui::ui {
                 return kv.first != focus && kv.second.seen + 1024 < frame_;
             });
         }
+        if (accessibility_observer_) {
+            const PublicAccessibility snapshot =
+                export_public_accessibility(accessible_nodes_);
+            accessibility_observer_(
+                snapshot.nodes.empty() ? nullptr : snapshot.nodes.data(),
+                static_cast<std::uint32_t>(snapshot.nodes.size()));
+        }
     }
 
     Layer Ui::layer_at(float x, float y) const {

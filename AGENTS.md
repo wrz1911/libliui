@@ -832,3 +832,7 @@
   `PaintBlend`/`PaintFilter` 字段和 `set_blend`/`set_filter`/`c_flags()`；
   Layer 使用 `LayerBlend`/`LayerState`；不要再让 C++ 调用方手工拼 Paint flags
   或直接操作 C enum/state 结构。
+- Ui 自动投影（B-574）：`Ui::end()` 可调用已安装的 accessibility observer，
+  自动把公共无障碍快照同步到 World；`include/libliui/ui_agency/auto_projection.hpp`
+  的 `AutoProjection<Ui>` 一次接线后自动运行。自动投影只覆盖 Ui 无障碍树；
+  Canvas 语义对象和 Qimen/Jing 自定义节点仍由应用显式声明/同步。

@@ -75,8 +75,9 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 - **公共 ABI 增量**：`arcTo` 已作为公共 ABI/API 落地（B-572）；Paint 的
   shadow/glow/color-matrix、Image wrap/mipmap、显式离屏颜色空间和 GPU
   stencil 仍需新增公共 API；
-- **自动投影**：运行时覆盖验收已有（B-557）；目前 World 投影仍由应用手工
-  接线，是否增加自动投影仍需设计决定；
+- **自动投影范围**：Ui accessibility 的自动投影已落地（B-574）；Canvas
+  语义对象、Qimen/Jing 自定义 World 节点仍需应用声明，若要把这些也自动投影
+  需要另立语义设计；
 - **原生多模态**：DeepSeek 视觉/视频/音频接入和 Agent Media adapter 的
   产品范围与验证方式；
 - **Agent 可学习性验收标准**：Fresh-Agent 验收是否作为发布门槛、允许的

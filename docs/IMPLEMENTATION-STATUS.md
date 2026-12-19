@@ -68,6 +68,10 @@
   （UI internal）转换为公共快照；真实 Ui 控件→World→动作回写测试
   `ui_agency.projection` 已覆盖，并进一步验证 Agent Session 通过
   `observe.snapshot`/`act` 操作真实 Ui，动作在下一帧触发控件激活；
+- Ui 自动投影：`Ui::end()` 的 accessibility observer 会自动导出公共节点；
+  `libliui::ui_agency::AutoProjection<Ui>` 一次接线后，Notepad/UI preview 不再
+  手工调用 `libliui_ui_agency_sync`；Canvas 对象与 Qimen/Jing 自定义节点仍是
+  显式语义（B-574）；
 - 公开窗口帧捕获：`libliui_core_window_capture_next` / C++ `Window::capture_next`
   请求下一帧的一次性 BGRA8 读回；为 Agent 验收与 `render.snapshot` 提供像素基础；
 - Material push constant 增加 `extra0/1/2` 三个标量参数（`libliui_core_material_

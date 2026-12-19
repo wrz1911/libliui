@@ -830,6 +830,10 @@ available/implemented 与缓存，不新增权限也不改变 observe/input 的
 - 现有的内部 `Ui::accessibility()` 树可以通过内部转换辅助
   `export_public_accessibility()` 转成公共节点快照后同步；公开 ABI 仍以
   `libliui_ui_a11y_node` 为边界。
+- `Ui`/`AutoProjection` 自动投影：`Ui` 的帧尾观察者可自动导出公共无障碍快照并
+  调用 `libliui_ui_agency_sync`；`libliui::ui_agency::AutoProjection<Ui>` 提供
+  一次接线。它只同步节点，不安装 World action handler；Canvas 语义对象与
+  自定义 World 节点仍由宿主显式声明。
 - 真实 Ui 集成测试 `ui_agency.projection` 覆盖完整闭环：内部 Ui 节点 →
   World → Agent Session 的 `observe.snapshot` 与 `act` → 宿主 action handler
   → UI id → `Ui::request_activate` → 下一帧真实控件激活。

@@ -24,7 +24,9 @@
 
 - 来源：`examples/notepad/main.cpp`
 - 对象：UI accessibility 节点树（窗口、编辑器、按钮、菜单、对话框等）通过
-  `libliui_ui_agency_sync` 进入 World；不是像素级 World 对象。
+  `AutoProjection` 自动进入 World：`Ui::end()` 触发观察者，由
+  `libliui_ui_agency_sync` 同步；应用不再手工逐帧调用同步；不是像素级 World
+  对象。
 - 动作：UI projection 提供的 `invoke`、`toggle`、`set_value`、
   `set_text_selection`、`scroll`、`set_text`，按节点声明的 action 暴露。
 - 命令：`document.new`、`document.save`。
@@ -38,7 +40,8 @@
 ### UI preview
 
 - 来源：`examples/ui-preview/main.cpp`
-- 对象：UI accessibility 节点树，经 UI projection。
+- 对象：UI accessibility 节点树，经 `AutoProjection` 在每帧 `Ui::end()`
+  自动同步。
 - 动作：同上。
 - 命令：无。
 - 输入：World input handler → 应用 UI。
@@ -120,6 +123,9 @@
 - **时间**：Notepad/UI preview/Qimen/Jing 的 UI 计时已接入 World time；
   Canvas acceptance 仍未接入。Jing 的后台线程调度/超时仍使用墙钟，不能
   声称 `time.control` 会暂停所有后台工作。
+- **自动投影范围**：`AutoProjection` 覆盖 `Ui` 的无障碍节点树；应用自定义
+  World 节点（Qimen、Jing）和 Canvas 语义对象仍需应用声明/同步，因为它们的
+  语义不能从绘制调用自动推断。
 - **Canvas 对象**：Canvas 对象进入 World 依赖应用显式声明；不是所有绘制
   对象自动成为语义对象。
 - **输入**：Canvas acceptance 现在有最小 World input handler（pointer 映射到
