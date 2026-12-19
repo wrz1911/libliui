@@ -2562,5 +2562,42 @@ int main() {
               "goal tools dispatch through the configured callback");
     }
 
+    {
+        int calls = 0;
+        auto schema_model =
+            [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            const auto &tools = request.at("tools");
+            bool valid = tools.is_array() && !tools.empty();
+            bool has_jobs = false;
+            for (const auto &tool : tools) {
+                const auto function =
+                    tool.value("function", nlohmann::json::object());
+                const std::string name =
+                    function.value("name", std::string{});
+                if (name.empty()) {
+                    valid = false;
+                }
+                if (name == "shell_jobs") {
+                    has_jobs = true;
+                }
+            }
+            check(valid,
+                  "every offered tool has a top-level function name");
+            check(has_jobs,
+                  "shell_jobs is offered without double wrapping");
+            return assistant_text_response("工具 schema 正常。");
+        };
+        jing::Agent schema_agent(
+            settings, schema_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(schema_agent.run_turn("检查工具 schema"),
+              "tool schema turn completes");
+        check(calls == 1,
+              "tool schema check uses one model request");
+    }
+
     return failures == 0 ? 0 : 1;
 }

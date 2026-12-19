@@ -833,7 +833,8 @@
   `shell_poll`/`shell_stop`；后台作业完成发 `job_finished` 事件（系统栏
   “shell · 后台完成”，窗口不在前台时桌面通知）；`request_abort` 只停止
   当前回合的作业，`cancel()`/析构才全部停止；`jing.agent` 覆盖
-  `timeout_ms`、后台作业跨回合收取、`shell_jobs` 与中止语义；
+  `timeout_ms`、后台作业跨回合收取、`shell_jobs` 与中止语义，并校验每个
+  offered tool 都有顶层 `function.name`（`shell_jobs` 不得二次包装）；
 - 本地 shell 作业支持 `shell_input`（stdin，`stdin: true`）和
   `shell_signal`（进程组 INT/TERM/KILL 等）；native ABI 新增
   `libliui_unix_shell_run_stream_io`；unixd 通过持久 session 支持 stdio

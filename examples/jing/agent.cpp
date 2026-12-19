@@ -990,7 +990,7 @@ nlohmann::json build_tools_description() {
         {{"type", "function"}, {"function", stop}},
         {{"type", "function"}, {"function", input}},
         {{"type", "function"}, {"function", signal}},
-        {{"type", "function"}, {"function", jobs_tool}},
+        std::move(jobs_tool),
         std::move(fs_open_tool),
         std::move(fs_read_tool),
         std::move(fs_write_tool),
@@ -5168,6 +5168,9 @@ bool Agent::run_turn_impl(std::string_view wish) {
             const std::string name =
                 tool.value("function", nlohmann::json::object())
                     .value("name", std::string{});
+            if (name.empty()) {
+                return;
+            }
             if (!settings_.tool_filter || settings_.tool_filter(name)) {
                 tools.push_back(tool);
             }

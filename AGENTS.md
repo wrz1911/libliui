@@ -982,7 +982,12 @@
     仍在运行且未被 stop 的作业标 `background`，worker 完成时发
     `AgentEventKind::job_finished` 事件（`main.cpp` 记“shell · 后台完成”，
     窗口不在前台时发桌面通知）；`shell_jobs` 工具列出 jobs_（含 finished
-    未收取）。`request_abort()` 只调用 `stop_current_turn_shells()`（按
+    未收取）。`shell_jobs` 本身是完整的 `function_tool`，返回工具数组时
+    直接 `std::move(jobs_tool)`，不能再包一层 `{"function", jobs_tool}`；
+    否则请求里会出现 `function.function` 且外层缺 `name`，模型 API 直接
+    422。Agent 现在也会跳过 `function.name` 为空的工具，`jing.agent` 检查
+    所有 offered tools 都有顶层 name 且 shell_jobs 没有二次包装。
+    `request_abort()` 只调用 `stop_current_turn_shells()`（按
     `ShellJob::turn == current_turn_` 过滤），`cancel()`/析构用
     `cleanup_jobs()` 全部停止；job worker 的 stream/continue_run 只检查
     `job->stop_requested || cancelled_`（不再看全局 abort 标志），否则旧后台

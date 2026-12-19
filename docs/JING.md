@@ -170,7 +170,8 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   的 `timeout_ms` 上限（到期 `timed_out: true`）、回合结束后仍在运行的作业
   转为后台继续运行并在下一回合经 `shell_jobs` + `shell_poll` 收取结果、
   后台完成发 `job_finished` 事件，以及 `request_abort` 只中止当前回合作业、
-  不杀早前后台作业；
+  不杀早前后台作业；并检查所有 offered tools 都有顶层 `function.name`，
+  `shell_jobs` 没有二次包装；
 - `jing.agent` 还验证 `fs_open`/`fs_read`/`fs_write`/`fs_stat`/`fs_sync`/
   `fs_close` 直接操作原生文件句柄，以及 `fs_list` 使用原生目录遍历；
 - `jing.agent` 验证 Agent 创建自定义工具、自动出现在下一轮工具列表、
