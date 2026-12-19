@@ -88,17 +88,17 @@ bash scripts/bench-local.sh
 Release，`taskset -c 0`，一次运行）：
 
 ```text
-base64.encode_1MiB                 iterations=30     1.095 ms/iter
+base64.encode_1MiB                 iterations=30     1.082 ms/iter
 base64.decode_1MiB                 iterations=30     1.143 ms/iter
-desktop.jpeg_preview_1280          iterations=10    15.522 ms/iter
-desktop.png_preview_1280           iterations=10    12.929 ms/iter
-desktop.jpeg_full                  iterations=5     38.469 ms/iter
-desktop.png_full                   iterations=2    129.913 ms/iter
-image.png_encode_1024              iterations=5     47.279 ms/iter
-image.png_decode_1024              iterations=5     15.466 ms/iter
-artifact.put_new_1MiB              iterations=1      2.025 ms/iter
+desktop.jpeg_preview_1280          iterations=10    15.500 ms/iter
+desktop.png_preview_1280           iterations=10    12.923 ms/iter
+desktop.jpeg_full                  iterations=5     38.367 ms/iter
+desktop.png_full                   iterations=2      9.192 ms/iter
+image.png_encode_1024              iterations=5     15.227 ms/iter
+image.png_decode_1024              iterations=5      6.528 ms/iter
+artifact.put_new_1MiB              iterations=1      2.012 ms/iter
 artifact.dedup_1MiB                iterations=30     0.058 ms/iter
-artifact.read_1MiB                 iterations=10     0.074 ms/iter
+artifact.read_1MiB                 iterations=10     0.073 ms/iter
 ```
 
 这组数据用于后续同环境趋势比较，不是 CI 绝对门槛。

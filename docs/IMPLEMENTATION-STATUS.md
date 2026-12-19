@@ -445,6 +445,8 @@
   不再做 size-query 压缩遍，image encode 约 1.9 倍、desktop full 约 2 倍；
 - PNG level 4（B-548）：完整尺寸 PNG 使用 libpng 完整写入路径和
   compression level 4；预览 fast 不变；
+- PNG Sub 过滤器（B-549）：完整 PNG 使用固定 Sub；真实截图编码
+  2-4 倍加速，体积变化在实测样本 -4.8%~+7.4%；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

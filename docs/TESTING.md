@@ -3156,6 +3156,27 @@ ctest --test-dir build-bench-local \
   （约 +2.2%）；这是压缩级别带来的速度/体积取舍；
 - image 的 c/cpp/ABI 测试和 desktop.encode 通过。
 
+## 137. PNG 完整尺寸 Sub 过滤器（B-549，2026-12-19）
+
+```sh
+bash scripts/bench-local.sh
+ctest --test-dir build-bench-local \
+  -R '^(image\.(c|cpp|abi_symbols|abi_headers)|desktop\.encode)$' \
+  --output-on-failure
+```
+
+- 共享完整 PNG 写入路径设置 `PNG_FILTER_SUB`，仍使用 level 4；
+- 合成 Release 基准：
+  - `image.png_encode_1024`：47.28→15.23ms；
+  - `desktop.png_full`：129.91→9.19ms；
+  - image decode：15.47→6.53ms；
+- 真实截图用同一 libpng 写入器（level 4，只切换过滤器）对比：
+  - 1547x1207：302.92→86.35ms，541,441→581,270 字节；
+  - 2560x1440：218.70→84.61ms，2,086,365→1,985,662 字节；
+  - 2560x1440 复杂图：341.92→183.59ms，4,946,238→5,062,967 字节；
+- 过滤器对体积的影响随图片内容变化（-4.8%~+7.4%），因此仍需真实图片
+  样本做后续验证；预览 fast 路径不变。
+
 ## 132. artifact hash 新旧兼容（B-545，2026-12-19）
 
 ```sh

@@ -1644,3 +1644,5 @@ B-547 消除 PNG 内存编码的 size-query 双遍压缩：image encode
 104.60→54.45ms，desktop 完整 PNG 260.52→131.90ms。
 B-548 将完整尺寸 PNG 压缩级别调为 4：image encode 54.45→47.28ms，
 desktop 完整 PNG 131.90→129.91ms，文件约大 2.2%。
+B-549 把完整 PNG 固定为 Sub filter：合成 image encode 47.28→15.23ms、
+desktop full 129.91→9.19ms；真实截图编码 2-4 倍加速，体积 -4.8%~+7.4%。

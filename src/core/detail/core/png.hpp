@@ -75,6 +75,7 @@ inline bool encode_rgba8_png_level4(
     }
     png_set_write_fn(png, &writer, png_write_memory, png_flush_memory);
     png_set_compression_level(png, 4);
+    png_set_filter(png, PNG_FILTER_TYPE_BASE, PNG_FILTER_SUB);
     png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGBA,
                  PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
                  PNG_FILTER_TYPE_DEFAULT);

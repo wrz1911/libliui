@@ -376,6 +376,9 @@
 - PNG 完整尺寸压缩（B-548）：共享头增加 libpng 完整写入路径，
   非预览 PNG 使用 level 4；image encode 54.45→47.28ms、desktop
   full 131.90→129.91ms；文件约大 2.2%（合成 1024 图），预览 fast 不变。
+- PNG 过滤器（B-549）：完整 PNG 固定 `PNG_FILTER_SUB`；合成基准
+  image encode 47.28→15.23ms、desktop full 129.91→9.19ms；真实截图
+  测试 2-4 倍编码加速，体积 -4.8%~+7.4%。
 - 文本 artifact hash（B-544）：`session_store.cpp` 优先用头文件内联
   XXH3_128bits，缺失回退 FNV-1a；74,779 字节约 0.626→0.016ms；
   新 XXH3 记录带 `xxh3:` 前缀（B-545）；查询兼容无前缀 XXH3 与旧
