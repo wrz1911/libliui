@@ -363,6 +363,9 @@ public:
     bool delete_artifact(std::string_view id);
     std::size_t retain_artifacts(std::string_view media_type,
                                  std::size_t keep);
+    std::size_t retain_artifacts(
+        const std::vector<std::string_view> &media_types,
+        std::size_t keep);
 
 private:
     SessionStore() = default;

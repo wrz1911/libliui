@@ -370,6 +370,9 @@
   持久裁剪（启动与每次 observe 后），跨重启仍只留最近 2 帧；
 - 第五/六轮验收（B-508/B-509）：保留排序改用 rowid 并串行化并发
   observe；portal 会话在同一 D-Bus 连接上注册 host app `libliui-jing`；
+- 帧编码预览（B-510）：`libliui_desktop` 新增 PNG/JPEG 编码和等比缩放
+  预览 API；`observe.desktop` 支持 encoding/max 尺寸/quality，frame
+  artifact 保留按三种图像类型共享最近 2 帧；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

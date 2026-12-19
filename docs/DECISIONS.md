@@ -575,6 +575,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-507 | 当前阶段基线锁定：只依赖并验收本机 Arch Linux / KDE Plasma / KWin 6.8.4 / Wayland；目标是先把产品做出来；具体发行版、其他桌面/硬件环境和跨环境测试留到后期 | 用户 2026-12-19 明确要求当前基线不能改；不提前做发行版抽象、容器/兼容层或多环境测试矩阵；真实 portal/EIS 等人工验收继续保留为人工验证，不加入 CI；B-503–B-506 |
 | B-508 | 持久保留硬化：`retain_artifacts` 改为按 SQLite `rowid` 排序，避免墙钟回拨影响先后；`observe.desktop` 的 put_artifact + retain_artifacts 在同一 App 互斥锁内执行，避免多客户端并发 observe 交错裁剪 | 第五轮报告确认跨重启保留通过，同时指出 created_at wall clock 与多客户端并发未覆盖；rowid 是插入顺序的稳定代理，App 锁只包围 frame artifact 的写入和裁剪，不扩大 SessionStore 全局锁范围；B-506 |
 | B-509 | portal host app 身份：`libliui_desktop` 在 session bus 连接建立后、首次 portal 请求前，通过同一连接调用 `org.freedesktop.host.portal.Registry.Register("libliui-jing", {})`；用户级 `libliui-jing.desktop` 仍需存在；探针用真实 D-Bus 验证 Register 成功，mock portal 增加 Register 断言 | 第六轮报告证明仅靠 desktop 文件无效：xdg-desktop-portal 1.22 从 systemd user unit 推导 app id，直接启动为空、`app-libliui-jing@…` 会被解析成 jing，空 id 还会回退到隐藏的 `.desktop`；Register 是标准修复且必须与 portal 请求同一连接；当前模块以景为 host，通用 app_id 选项留待后续；B-507 |
+| B-510 | 帧编码与预览：`libliui_desktop` 新增 PNG/JPEG 编码 API（`frame_encode`/`encode_bgra8`/`encoded_image_free`），支持 `max_width`/`max_height` 等比 box 降采样、JPEG quality；`observe.desktop` 增加 `encoding`/`max_width`/`max_height`/`quality`，返回 `media.kind=image`、`media.mime`、编码后尺寸与 `source_width/source_height`，仍按 2 MiB 阈值自动 inline/artifact；frame artifact 保留预算按 bgra8/png/jpeg 三类共享最近 2 帧 | 第六轮真实试点显示 2560x1440 裸 BGRA8 每帧 14.7MB、15 次 artifact.read 约 9.3s/帧；先落实低层 PNG/JPEG 和缩放预览，默认仍保持 bgra8 兼容，调用方显式请求编码；B-502、B-504、B-508 |
 
 ## 3. 继承自 Lyren
 

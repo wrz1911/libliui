@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -25,6 +26,7 @@
 
 #include <libei.h>
 #include <nlohmann/json.hpp>
+#include <png.h>
 #include <pipewire/context.h>
 #include <pipewire/core.h>
 #include <pipewire/pipewire.h>
@@ -35,6 +37,7 @@
 #include <spa/param/video/raw-utils.h>
 #include <spa/pod/builder.h>
 #include <systemd/sd-bus.h>
+#include <turbojpeg.h>
 #include <unistd.h>
 
 struct DesktopFrameData {
@@ -2337,6 +2340,239 @@ libliui_desktop_frame_pixels(const libliui_desktop_frame *frame) {
 
 namespace {
 
+struct PreviewOptions {
+    std::uint32_t encoding = LIBLIUI_DESKTOP_IMAGE_ENCODING_PNG;
+    std::uint32_t max_width = 0;
+    std::uint32_t max_height = 0;
+    std::uint32_t quality = 85;
+};
+
+bool parse_preview_options(
+    const libliui_desktop_encode_options *options,
+    PreviewOptions &parsed) {
+    if (options == nullptr) {
+        return true;
+    }
+    if (options->struct_size < sizeof(*options)) {
+        return false;
+    }
+    parsed.encoding = options->encoding == 0
+                          ? LIBLIUI_DESKTOP_IMAGE_ENCODING_PNG
+                          : options->encoding;
+    if (parsed.encoding != LIBLIUI_DESKTOP_IMAGE_ENCODING_PNG &&
+        parsed.encoding != LIBLIUI_DESKTOP_IMAGE_ENCODING_JPEG) {
+        return false;
+    }
+    if (options->quality > 100) {
+        return false;
+    }
+    parsed.max_width = options->max_width;
+    parsed.max_height = options->max_height;
+    parsed.quality = options->quality == 0 ? 85 : options->quality;
+    return true;
+}
+
+std::optional<std::vector<std::uint8_t>>
+scale_bgra_to_rgba(const std::uint8_t *pixels, std::uint32_t width,
+                   std::uint32_t height, std::uint32_t stride,
+                   std::uint32_t max_width, std::uint32_t max_height,
+                   std::uint32_t &out_width, std::uint32_t &out_height) {
+    if (pixels == nullptr || width == 0 || height == 0 ||
+        stride < static_cast<std::uint64_t>(width) * 4u) {
+        return std::nullopt;
+    }
+    double scale = 1.0;
+    if (max_width != 0 && width > max_width) {
+        scale = std::min(scale,
+                         static_cast<double>(max_width) / width);
+    }
+    if (max_height != 0 && height > max_height) {
+        scale = std::min(scale,
+                         static_cast<double>(max_height) / height);
+    }
+    std::uint32_t target_width = width;
+    std::uint32_t target_height = height;
+    if (scale < 1.0) {
+        target_width = static_cast<std::uint32_t>(
+            std::max<long long>(
+                1, std::llround(static_cast<double>(width) * scale)));
+        target_height = static_cast<std::uint32_t>(
+            std::max<long long>(
+                1, std::llround(static_cast<double>(height) * scale)));
+        target_width = std::min(target_width, width);
+        target_height = std::min(target_height, height);
+    }
+    std::vector<std::uint8_t> rgba(
+        static_cast<std::size_t>(target_width) * target_height * 4u);
+    if (target_width == width && target_height == height) {
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const std::uint8_t *src =
+                pixels + static_cast<std::size_t>(y) * stride;
+            std::uint8_t *dst =
+                rgba.data() + static_cast<std::size_t>(y) *
+                                  target_width * 4u;
+            for (std::uint32_t x = 0; x < width; ++x) {
+                dst[x * 4u] = src[x * 4u + 2u];
+                dst[x * 4u + 1u] = src[x * 4u + 1u];
+                dst[x * 4u + 2u] = src[x * 4u];
+                dst[x * 4u + 3u] = src[x * 4u + 3u];
+            }
+        }
+    } else {
+        for (std::uint32_t y = 0; y < target_height; ++y) {
+            const std::uint64_t y0 =
+                static_cast<std::uint64_t>(y) * height / target_height;
+            const std::uint64_t y1 =
+                std::max<std::uint64_t>(
+                    y0 + 1,
+                    (static_cast<std::uint64_t>(y + 1) * height) /
+                        target_height);
+            for (std::uint32_t x = 0; x < target_width; ++x) {
+                const std::uint64_t x0 =
+                    static_cast<std::uint64_t>(x) * width / target_width;
+                const std::uint64_t x1 =
+                    std::max<std::uint64_t>(
+                        x0 + 1,
+                        (static_cast<std::uint64_t>(x + 1) * width) /
+                            target_width);
+                std::uint64_t sums[4] = {};
+                for (std::uint64_t sy = y0; sy < y1; ++sy) {
+                    const std::uint8_t *src =
+                        pixels + sy * stride;
+                    for (std::uint64_t sx = x0; sx < x1; ++sx) {
+                        const std::uint8_t *pixel = src + sx * 4u;
+                        sums[0] += pixel[2];
+                        sums[1] += pixel[1];
+                        sums[2] += pixel[0];
+                        sums[3] += pixel[3];
+                    }
+                }
+                const std::uint64_t count =
+                    (x1 - x0) * (y1 - y0);
+                std::uint8_t *dst =
+                    rgba.data() +
+                    (static_cast<std::size_t>(y) * target_width + x) *
+                        4u;
+                for (int channel = 0; channel < 4; ++channel) {
+                    dst[channel] = static_cast<std::uint8_t>(
+                        sums[channel] / count);
+                }
+            }
+        }
+    }
+    out_width = target_width;
+    out_height = target_height;
+    return rgba;
+}
+
+bool encode_png(const std::vector<std::uint8_t> &rgba,
+                std::uint32_t width, std::uint32_t height,
+                std::uint8_t *&out_data, std::uint64_t &out_size) {
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = width;
+    image.height = height;
+    image.format = PNG_FORMAT_RGBA;
+    png_alloc_size_t needed = 0;
+    if (!png_image_write_to_memory(&image, nullptr, &needed, 0,
+                                   rgba.data(), 0, nullptr) ||
+        needed == 0) {
+        png_image_free(&image);
+        return false;
+    }
+    void *buffer = std::malloc(static_cast<std::size_t>(needed));
+    if (buffer == nullptr) {
+        png_image_free(&image);
+        return false;
+    }
+    png_alloc_size_t written = needed;
+    if (!png_image_write_to_memory(&image, buffer, &written, 0,
+                                   rgba.data(), 0, nullptr)) {
+        std::free(buffer);
+        png_image_free(&image);
+        return false;
+    }
+    png_image_free(&image);
+    out_data = static_cast<std::uint8_t *>(buffer);
+    out_size = static_cast<std::uint64_t>(written);
+    return true;
+}
+
+bool encode_jpeg(const std::vector<std::uint8_t> &rgba,
+                 std::uint32_t width, std::uint32_t height,
+                 std::uint32_t quality, std::uint8_t *&out_data,
+                 std::uint64_t &out_size) {
+    tjhandle handle = tjInitCompress();
+    if (handle == nullptr) {
+        return false;
+    }
+    unsigned char *buffer = nullptr;
+    unsigned long size = 0;
+    const int result = tjCompress2(
+        handle, rgba.data(), static_cast<int>(width),
+        static_cast<int>(width * 4u), static_cast<int>(height),
+        TJPF_RGBA, &buffer, &size, TJSAMP_420,
+        static_cast<int>(quality), TJFLAG_ACCURATEDCT);
+    tjDestroy(handle);
+    if (result != 0 || buffer == nullptr || size == 0) {
+        if (buffer != nullptr) {
+            tjFree(buffer);
+        }
+        return false;
+    }
+    auto *copy = static_cast<std::uint8_t *>(std::malloc(size));
+    if (copy == nullptr) {
+        tjFree(buffer);
+        return false;
+    }
+    std::memcpy(copy, buffer, size);
+    tjFree(buffer);
+    out_data = copy;
+    out_size = static_cast<std::uint64_t>(size);
+    return true;
+}
+
+libliui_result encode_bgra8(
+    const std::uint8_t *pixels, std::uint32_t width,
+    std::uint32_t height, std::uint32_t stride,
+    const libliui_desktop_encode_options *options,
+    libliui_desktop_encoded_image *out_image) {
+    if (pixels == nullptr || out_image == nullptr ||
+        out_image->struct_size < sizeof(*out_image) ||
+        (out_image->data != nullptr || out_image->size != 0)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    PreviewOptions parsed;
+    if (!parse_preview_options(options, parsed)) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::uint32_t scaled_width = 0;
+    std::uint32_t scaled_height = 0;
+    auto rgba = scale_bgra_to_rgba(
+        pixels, width, height, stride, parsed.max_width,
+        parsed.max_height, scaled_width, scaled_height);
+    if (!rgba) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::uint8_t *data = nullptr;
+    std::uint64_t size = 0;
+    const bool encoded =
+        parsed.encoding == LIBLIUI_DESKTOP_IMAGE_ENCODING_JPEG
+            ? encode_jpeg(*rgba, scaled_width, scaled_height,
+                          parsed.quality, data, size)
+            : encode_png(*rgba, scaled_width, scaled_height, data,
+                         size);
+    if (!encoded) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    out_image->width = scaled_width;
+    out_image->height = scaled_height;
+    out_image->encoding = parsed.encoding;
+    out_image->size = size;
+    out_image->data = data;
+    return LIBLIUI_RESULT_OK;
+}
+
 libliui_result enqueue_input(libliui_desktop_session *session,
                              DesktopInputEvent event) {
     if (session == nullptr) {
@@ -2351,6 +2587,39 @@ libliui_result enqueue_input(libliui_desktop_session *session,
 }
 
 } // namespace
+
+extern "C" libliui_result
+libliui_desktop_encode_bgra8(const std::uint8_t *pixels,
+                             std::uint32_t width, std::uint32_t height,
+                             std::uint32_t stride,
+                             const libliui_desktop_encode_options *options,
+                             libliui_desktop_encoded_image *out_image) {
+    return encode_bgra8(pixels, width, height, stride, options,
+                        out_image);
+}
+
+extern "C" libliui_result
+libliui_desktop_frame_encode(const libliui_desktop_frame *frame,
+                             const libliui_desktop_encode_options *options,
+                             libliui_desktop_encoded_image *out_image) {
+    if (frame == nullptr || frame->data == nullptr ||
+        frame->data->pixels.empty()) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const libliui_desktop_frame_info &info = frame->data->info;
+    return encode_bgra8(frame->data->pixels.data(), info.width,
+                        info.height, info.stride, options, out_image);
+}
+
+extern "C" void
+libliui_desktop_encoded_image_free(libliui_desktop_encoded_image *image) {
+    if (image == nullptr) {
+        return;
+    }
+    std::free(image->data);
+    image->data = nullptr;
+    image->size = 0;
+}
 
 extern "C" libliui_result
 libliui_desktop_session_pointer_motion_absolute(

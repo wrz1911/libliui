@@ -10443,6 +10443,10 @@ private:
         std::uint64_t after_seq = 0;
         std::int32_t timeout_ms = 0;
         std::string transport = "auto";
+        std::string encoding = "bgra8";
+        std::uint32_t max_width = 0;
+        std::uint32_t max_height = 0;
+        std::uint32_t quality = 0;
         try {
             if (args_json != nullptr && args_json[0] != '\0') {
                 const nlohmann::json args =
@@ -10458,6 +10462,55 @@ private:
                     if (args["kind"].get<std::string>() != "video") {
                         return LIBLIUI_RESULT_UNSUPPORTED;
                     }
+                }
+                if (args.contains("encoding")) {
+                    if (!args["encoding"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    encoding = args["encoding"].get<std::string>();
+                    if (encoding != "bgra8" && encoding != "png" &&
+                        encoding != "jpeg") {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                }
+                const auto read_dimension = [&](const char *key,
+                                                std::uint32_t &out) {
+                    if (!args.contains(key)) {
+                        return true;
+                    }
+                    if (!args[key].is_number_integer()) {
+                        return false;
+                    }
+                    const long long value =
+                        args[key].get<long long>();
+                    if (value < 0 || value > 16384) {
+                        return false;
+                    }
+                    out = static_cast<std::uint32_t>(value);
+                    return true;
+                };
+                if (!read_dimension("max_width", max_width) ||
+                    !read_dimension("max_height", max_height)) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (args.contains("quality")) {
+                    if (!args["quality"].is_number_integer()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    const long long value =
+                        args["quality"].get<long long>();
+                    if (value < 0 || value > 100) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    quality = static_cast<std::uint32_t>(value);
+                }
+                if (encoding == "bgra8" &&
+                    (max_width != 0 || max_height != 0 ||
+                     quality != 0)) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (encoding != "jpeg" && quality != 0) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 if (args.contains("transport")) {
                     if (!args["transport"].is_string()) {
@@ -10517,10 +10570,53 @@ private:
             return LIBLIUI_RESULT_INVALID_STATE;
         }
         try {
-            const std::size_t bytes =
+            const std::size_t source_bytes =
                 static_cast<std::size_t>(info.stride) * info.height;
             constexpr std::size_t inline_limit = 2u << 20;
-            const std::size_t base64_size = ((bytes + 2u) / 3u) * 4u;
+            struct EncodedHolder {
+                libliui_desktop_encoded_image image{};
+                EncodedHolder() {
+                    image.struct_size = sizeof(image);
+                }
+                ~EncodedHolder() {
+                    libliui_desktop_encoded_image_free(&image);
+                }
+            } encoded;
+            const std::uint8_t *payload = pixels;
+            std::size_t payload_size = source_bytes;
+            std::uint32_t image_width = info.width;
+            std::uint32_t image_height = info.height;
+            std::string mime = "image/bgra8";
+            std::string media_kind = "video";
+            const bool encoded_request = encoding != "bgra8";
+            if (encoded_request) {
+                libliui_desktop_encode_options options{};
+                options.struct_size = sizeof(options);
+                options.encoding =
+                    encoding == "jpeg"
+                        ? LIBLIUI_DESKTOP_IMAGE_ENCODING_JPEG
+                        : LIBLIUI_DESKTOP_IMAGE_ENCODING_PNG;
+                options.max_width = max_width;
+                options.max_height = max_height;
+                options.quality = quality;
+                const libliui_result result =
+                    libliui_desktop_frame_encode(
+                        frame, &options, &encoded.image);
+                if (result != LIBLIUI_RESULT_OK) {
+                    libliui_desktop_frame_release(frame);
+                    return result;
+                }
+                payload = encoded.image.data;
+                payload_size =
+                    static_cast<std::size_t>(encoded.image.size);
+                image_width = encoded.image.width;
+                image_height = encoded.image.height;
+                mime = encoding == "jpeg" ? "image/jpeg"
+                                          : "image/png";
+                media_kind = "image";
+            }
+            const std::size_t base64_size =
+                ((payload_size + 2u) / 3u) * 4u;
             const bool inline_fits = base64_size <= inline_limit;
             if (transport == "inline" && !inline_fits) {
                 libliui_desktop_frame_release(frame);
@@ -10540,51 +10636,63 @@ private:
                     app_ref->desktop_frame_artifact_mutex_);
                 const auto stored = app_ref->session_store->put_artifact(
                     std::string_view(
-                        reinterpret_cast<const char *>(pixels), bytes),
-                    "image/bgra8");
+                        reinterpret_cast<const char *>(payload),
+                        payload_size),
+                    mime);
                 if (!stored) {
                     libliui_desktop_frame_release(frame);
                     return LIBLIUI_RESULT_INTERNAL;
                 }
                 (void)app_ref->session_store->retain_artifacts(
-                    "image/bgra8", 2);
+                    std::vector<std::string_view>{
+                        "image/bgra8", "image/png", "image/jpeg"},
+                    2);
                 artifact = {
                     {"id", stored->id},
                     {"size", stored->size},
                     {"media_type", stored->media_type},
-                    {"encoding", "bgra8"},
+                    {"encoding", encoding},
                 };
             }
             nlohmann::json result = {
                 {"source", "desktop"},
                 {"media",
                  {
-                     {"kind", "video"},
-                     {"mime", "image/bgra8"},
+                     {"kind", media_kind},
+                     {"mime", mime},
+                     {"encoding", encoding},
                      {"transport", use_artifact ? "artifact" : "cpu"},
                      {"inline_base64", !use_artifact},
                      {"seq", info.seq},
                      {"timestamp_ns", info.timestamp_ns},
-                     {"width", info.width},
-                     {"height", info.height},
-                     {"stride", info.stride},
+                     {"width", image_width},
+                     {"height", image_height},
+                     {"source_width", info.width},
+                     {"source_height", info.height},
                  }},
                 {"seq", info.seq},
                 {"stream_index", info.stream_index},
-                {"width", info.width},
-                {"height", info.height},
-                {"stride", info.stride},
-                {"format", "bgra8"},
+                {"width", image_width},
+                {"height", image_height},
+                {"source_width", info.width},
+                {"source_height", info.height},
+                {"source_stride", info.stride},
+                {"stride", encoded_request ? 0u : info.stride},
+                {"format", encoding},
                 {"timestamp_ns", info.timestamp_ns},
                 {"dropped", info.dropped},
             };
+            if (!encoded_request) {
+                result["media"]["stride"] = info.stride;
+            }
             if (use_artifact) {
                 result["media"]["artifact"] = artifact;
                 result["artifact_id"] = artifact["id"];
             } else {
                 result["image_base64"] =
                     base64_encode_main(std::string_view(
-                        reinterpret_cast<const char *>(pixels), bytes));
+                        reinterpret_cast<const char *>(payload),
+                        payload_size));
             }
             const std::string text = result.dump();
             char *buffer =
@@ -13284,7 +13392,10 @@ int run_rpc_mode(jing::AgentSettings settings) {
     }
     (void)store.archive_idle_sessions();
     (void)store.archive_idle_sessions(0, true);
-    (void)store.retain_artifacts("image/bgra8", 2);
+    (void)store.retain_artifacts(
+        std::vector<std::string_view>{"image/bgra8", "image/png",
+                                      "image/jpeg"},
+        2);
     {
         std::string workspace_error;
         if (!apply_workspace_root(settings, store, &workspace_error)) {
@@ -14235,7 +14346,10 @@ int main(int argc, char **argv) {
     }
     (void)initial_store.archive_idle_sessions();
     (void)initial_store.archive_idle_sessions(0, true);
-    (void)initial_store.retain_artifacts("image/bgra8", 2);
+    (void)initial_store.retain_artifacts(
+        std::vector<std::string_view>{"image/bgra8", "image/png",
+                                      "image/jpeg"},
+        2);
     app.session_store =
         std::make_unique<jing::SessionStore>(std::move(initial_store));
     {

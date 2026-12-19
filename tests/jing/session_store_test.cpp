@@ -626,6 +626,25 @@ int main() {
                               store.read_artifact(frame_ids[2], 0, 64),
                           "newest frame artifacts remain readable");
                 }
+                const auto png_frame =
+                    store.put_artifact("png-frame", "image/png");
+                const auto jpeg_frame =
+                    store.put_artifact("jpeg-frame", "image/jpeg");
+                check(png_frame && jpeg_frame,
+                      "put encoded frame artifacts");
+                if (png_frame && jpeg_frame) {
+                    check(store.retain_artifacts(
+                              std::vector<std::string_view>{
+                                  "image/bgra8", "image/png",
+                                  "image/jpeg"},
+                              2) == 2,
+                          "frame retention spans all image encodings");
+                    check(!store.read_artifact(frame_ids[1], 0, 64) &&
+                              !store.read_artifact(frame_ids[2], 0, 64) &&
+                              store.read_artifact(png_frame->id, 0, 64) &&
+                              store.read_artifact(jpeg_frame->id, 0, 64),
+                          "newest encoded frames win the shared budget");
+                }
             }
         }
         std::filesystem::remove_all(artifact_root, error);

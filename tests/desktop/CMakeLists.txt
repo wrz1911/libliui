@@ -4,6 +4,16 @@ target_compile_options(libliui_desktop_test PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)
 
+add_executable(libliui_desktop_encode_test test_desktop_encode.cpp)
+target_link_libraries(libliui_desktop_encode_test PRIVATE
+    libliui_desktop PkgConfig::DESKTOP_PNG
+    PkgConfig::DESKTOP_TURBOJPEG)
+target_compile_options(libliui_desktop_encode_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_test(NAME desktop.encode COMMAND libliui_desktop_encode_test)
+set_tests_properties(desktop.encode PROPERTIES TIMEOUT 20)
+
 find_program(DBUS_RUN_SESSION dbus-run-session)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(DBUS_RUN_SESSION AND Python3_Interpreter_FOUND)

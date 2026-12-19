@@ -164,6 +164,53 @@ libliui_desktop_frame_get_info(const libliui_desktop_frame *frame,
 LIBLIUI_DESKTOP_API const uint8_t *
 libliui_desktop_frame_pixels(const libliui_desktop_frame *frame);
 
+typedef enum libliui_desktop_image_encoding {
+    LIBLIUI_DESKTOP_IMAGE_ENCODING_PNG = 1u,
+    LIBLIUI_DESKTOP_IMAGE_ENCODING_JPEG = 2u
+} libliui_desktop_image_encoding;
+
+/*
+ * Encoded preview options. encoding 0 means PNG; max_width/max_height 0
+ * means no limit (the image is never upscaled); quality is for JPEG and
+ * 0 means the default (85).
+ */
+typedef struct libliui_desktop_encode_options {
+    uint32_t struct_size; /* sizeof(libliui_desktop_encode_options) */
+    uint32_t encoding;
+    uint32_t max_width;
+    uint32_t max_height;
+    uint32_t quality;
+} libliui_desktop_encode_options;
+
+typedef struct libliui_desktop_encoded_image {
+    uint32_t struct_size; /* sizeof(libliui_desktop_encoded_image) */
+    uint32_t width;
+    uint32_t height;
+    uint32_t encoding;
+    uint64_t size;
+    uint8_t *data;
+} libliui_desktop_encoded_image;
+
+/*
+ * Encode one BGRA8 frame (or raw BGRA8 pixels) to PNG/JPEG. The encoded
+ * bytes own a malloc buffer released with
+ * libliui_desktop_encoded_image_free. Downscaling uses a box filter and
+ * preserves aspect ratio. These functions do not touch portal state.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_frame_encode(const libliui_desktop_frame *frame,
+                             const libliui_desktop_encode_options *options,
+                             libliui_desktop_encoded_image *out_image);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_encode_bgra8(const uint8_t *pixels, uint32_t width,
+                             uint32_t height, uint32_t stride,
+                             const libliui_desktop_encode_options *options,
+                             libliui_desktop_encoded_image *out_image);
+
+LIBLIUI_DESKTOP_API void
+libliui_desktop_encoded_image_free(libliui_desktop_encoded_image *image);
+
 /*
  * P2 input through the portal EIS connection. Coordinates are logical
  * pixels relative to the selected stream; button and keycode values use

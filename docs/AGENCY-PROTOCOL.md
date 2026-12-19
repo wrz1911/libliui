@@ -439,7 +439,8 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 参数（可选）：
 
 ```json
-{"after_seq": 42, "timeout_ms": 1000, "kind": "video", "transport": "auto"}
+{"after_seq": 42, "timeout_ms": 1000, "kind": "video", "transport": "auto",
+ "encoding": "png", "max_width": 1280, "max_height": 720, "quality": 85}
 ```
 
 返回最新帧对象，至少包含：
@@ -479,6 +480,15 @@ provider、未授权或没有帧时返回错误，不能伪造空帧。`media` �
 INVALID_ARGUMENT），不是静默断连；`auto` 始终会自动改走 artifact。
 景跨重启也只保留最近 2 帧由 `observe.desktop` 生成的 frame artifact
 （启动时与新帧写入后都会裁剪），更早的 `artifact_id` 可能已被清理。
+
+`encoding` 可选 `bgra8`（默认）、`png`、`jpeg`；`max_width`/`max_height`
+为 0 或省略表示不缩放，编码预览按等比 box 过滤，不会放大；`quality`
+仅用于 JPEG，省略或 0 表示 85。编码后 `format`/`media.mime` 为
+`png`/`jpeg`，`media.kind=image`；顶层和 `media` 的 `width`/`height`
+是返回图像尺寸，`source_width`/`source_height` 是原始帧尺寸。缩放后的
+大帧同样按 2 MiB base64 阈值自动 inline/artifact；JPEG/PNG artifact 的
+`media_type` 分别是 `image/jpeg`/`image/png`。预览帧与 BGRA8 共用最近
+2 帧的总保留预算。
 
 ### `input.desktop`
 

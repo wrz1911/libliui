@@ -2577,3 +2577,23 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   已验证 `Register` 返回成功；
 - 2026-12-19 实测 7 个 desktop 测试通过；真实 portal 对话框显示“景”
   仍需人工复验。
+
+## 99. 帧编码与缩放预览（B-510，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_desktop_encode_test libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(desktop\.|jing\.sessions$|jing\.desktop_control$|jing\.agency$)' --output-on-failure
+```
+
+- `libliui_desktop` 新 API：`libliui_desktop_frame_encode`、
+  `libliui_desktop_encode_bgra8`、`libliui_desktop_encoded_image_free`，
+  支持 PNG/JPEG 与 `max_width`/`max_height` 等比 box 降采样；
+- `desktop.encode` 用合成 BGRA8 验证 PNG 缩放 2x2、像素方向、JPEG 头部
+  尺寸和非法 stride 拒绝；
+- `observe.desktop` 支持 `encoding`/`max_width`/`max_height`/`quality`；
+  编码结果走既有 2 MiB inline/artifact 阈值；frame artifact 保留预算
+  按 bgra8/png/jpeg 共享最近 2 帧；
+- `jing.sessions` 增加跨编码类型共享保留预算断言；
+- 2026-12-19 实测 23 个 desktop/jing 相关测试通过；真实 KWin 编码预览与
+  JPEG 画质仍需人工验收。

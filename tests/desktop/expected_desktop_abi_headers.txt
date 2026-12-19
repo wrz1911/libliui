@@ -15,6 +15,9 @@ header libliui/desktop/desktop.h
     LIBLIUI_DESKTOP_CURSOR_METADATA = 4
   enum libliui_desktop_frame_format underlying=unsigned int size=4 align=4
     LIBLIUI_DESKTOP_FRAME_BGRA8 = 1
+  enum libliui_desktop_image_encoding underlying=unsigned int size=4 align=4
+    LIBLIUI_DESKTOP_IMAGE_ENCODING_PNG = 1
+    LIBLIUI_DESKTOP_IMAGE_ENCODING_JPEG = 2
   enum libliui_desktop_probe_flag underlying=unsigned int size=4 align=4
     LIBLIUI_DESKTOP_PROBE_REFRESH = 1
   enum libliui_desktop_session_state underlying=unsigned int size=4 align=4
@@ -32,6 +35,19 @@ header libliui/desktop/desktop.h
     LIBLIUI_DESKTOP_TOUCH_MOVE = 1
     LIBLIUI_DESKTOP_TOUCH_UP = 2
     LIBLIUI_DESKTOP_TOUCH_CANCEL = 3
+  struct libliui_desktop_encode_options size=20 align=4
+    field struct_size : uint32_t @byte=0
+    field encoding : uint32_t @byte=4
+    field max_width : uint32_t @byte=8
+    field max_height : uint32_t @byte=12
+    field quality : uint32_t @byte=16
+  struct libliui_desktop_encoded_image size=32 align=8
+    field struct_size : uint32_t @byte=0
+    field width : uint32_t @byte=4
+    field height : uint32_t @byte=8
+    field encoding : uint32_t @byte=12
+    field size : uint64_t @byte=16
+    field data : uint8_t * @byte=24
   struct libliui_desktop_frame incomplete
   struct libliui_desktop_frame_info size=64 align=8
     field struct_size : uint32_t @byte=0
@@ -58,9 +74,12 @@ header libliui/desktop/desktop.h
   struct libliui_desktop_session incomplete
   typedef libliui_desktop_capability = enum libliui_desktop_capability
   typedef libliui_desktop_cursor_mode = enum libliui_desktop_cursor_mode
+  typedef libliui_desktop_encode_options = struct libliui_desktop_encode_options
+  typedef libliui_desktop_encoded_image = struct libliui_desktop_encoded_image
   typedef libliui_desktop_frame = struct libliui_desktop_frame
   typedef libliui_desktop_frame_format = enum libliui_desktop_frame_format
   typedef libliui_desktop_frame_info = struct libliui_desktop_frame_info
+  typedef libliui_desktop_image_encoding = enum libliui_desktop_image_encoding
   typedef libliui_desktop_open_options = struct libliui_desktop_open_options
   typedef libliui_desktop_probe_flag = enum libliui_desktop_probe_flag
   typedef libliui_desktop_session = struct libliui_desktop_session
@@ -68,6 +87,9 @@ header libliui/desktop/desktop.h
   typedef libliui_desktop_source_type = enum libliui_desktop_source_type
   typedef libliui_desktop_state_fn = void (*)(void *, uint32_t, uint32_t)
   typedef libliui_desktop_touch_phase = enum libliui_desktop_touch_phase
+  function libliui_desktop_encode_bgra8 : libliui_result (const uint8_t *, uint32_t, uint32_t, uint32_t, const libliui_desktop_encode_options *, libliui_desktop_encoded_image *)
+  function libliui_desktop_encoded_image_free : void (libliui_desktop_encoded_image *)
+  function libliui_desktop_frame_encode : libliui_result (const libliui_desktop_frame *, const libliui_desktop_encode_options *, libliui_desktop_encoded_image *)
   function libliui_desktop_frame_get_info : libliui_result (const libliui_desktop_frame *, libliui_desktop_frame_info *)
   function libliui_desktop_frame_pixels : const uint8_t *(const libliui_desktop_frame *)
   function libliui_desktop_frame_release : void (libliui_desktop_frame *)

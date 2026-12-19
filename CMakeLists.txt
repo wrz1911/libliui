@@ -969,6 +969,9 @@ if(LIBLIUI_BUILD_DESKTOP)
     pkg_check_modules(DESKTOP_PIPEWIRE REQUIRED IMPORTED_TARGET
         libpipewire-0.3>=1.0)
     pkg_check_modules(DESKTOP_EI REQUIRED IMPORTED_TARGET libei-1.0)
+    pkg_check_modules(DESKTOP_PNG REQUIRED IMPORTED_TARGET libpng)
+    pkg_check_modules(DESKTOP_TURBOJPEG REQUIRED IMPORTED_TARGET
+        libturbojpeg)
     add_library(libliui_desktop SHARED
         src/desktop/desktop.cpp)
     add_library(libliui::desktop ALIAS libliui_desktop)
@@ -989,7 +992,8 @@ if(LIBLIUI_BUILD_DESKTOP)
     target_link_libraries(libliui_desktop PRIVATE
         PkgConfig::SYSTEMD Threads::Threads
         nlohmann_json::nlohmann_json PkgConfig::DESKTOP_PIPEWIRE
-        PkgConfig::DESKTOP_EI)
+        PkgConfig::DESKTOP_EI PkgConfig::DESKTOP_PNG
+        PkgConfig::DESKTOP_TURBOJPEG)
     target_link_options(libliui_desktop PRIVATE
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/desktop/libliui_desktop.map")
     set_property(TARGET libliui_desktop APPEND PROPERTY

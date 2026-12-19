@@ -3824,18 +3824,34 @@ bool SessionStore::delete_artifact(std::string_view id) {
 
 std::size_t SessionStore::retain_artifacts(std::string_view media_type,
                                           std::size_t keep) {
-    if (db_ == nullptr) {
+    return retain_artifacts(std::vector<std::string_view>{media_type},
+                            keep);
+}
+
+std::size_t SessionStore::retain_artifacts(
+    const std::vector<std::string_view> &media_types,
+    std::size_t keep) {
+    if (db_ == nullptr || media_types.empty()) {
         return 0;
     }
-    Statement old(
-        db_,
-        "SELECT id FROM artifacts WHERE media_type = ? "
-        "ORDER BY rowid DESC LIMIT -1 OFFSET ?");
+    std::string query =
+        "SELECT id FROM artifacts WHERE media_type IN (";
+    for (std::size_t index = 0; index < media_types.size(); ++index) {
+        if (index != 0) {
+            query += ',';
+        }
+        query += '?';
+    }
+    query += ") ORDER BY rowid DESC LIMIT -1 OFFSET ?";
+    Statement old(db_, query.c_str());
     if (!old) {
         return 0;
     }
-    old.bind_text(1, media_type);
-    old.bind_int64(2, static_cast<std::int64_t>(keep));
+    for (std::size_t index = 0; index < media_types.size(); ++index) {
+        old.bind_text(index + 1, media_types[index]);
+    }
+    old.bind_int64(static_cast<int>(media_types.size()) + 1,
+                   static_cast<std::int64_t>(keep));
     std::vector<std::string> ids;
     while (old.step_row()) {
         ids.push_back(column_text(old.get(), 0));

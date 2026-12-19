@@ -100,6 +100,9 @@ DeepSeek 原生视频/音频前，不把未验证媒体放进模型请求。
 
 - 视频捕获：已实现模块层和 `observe.desktop`；大帧以原始 BGRA8
   artifact 引用返回（需要 command capability 才能用 artifact.read）；
+- 帧预览编码：`libliui_desktop` 已支持 PNG/JPEG 与等比缩放 box 预览，
+  `observe.desktop` 可用 `encoding`/`max_width`/`max_height`/`quality`
+  请求；默认仍为 BGRA8；
 - Agent 原生视频输入：未实现，只有内部描述和 adapter 预留；
 - 原生音频：未实现，能力报告 `modalities.audio=false`、`pipewire_audio`
   implemented=false；

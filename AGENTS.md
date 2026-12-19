@@ -277,6 +277,12 @@
   只安装 `libliui-jing.desktop` 不够，xdg-desktop-portal 1.22 从 systemd
   user unit 推导 app id（直接启动为空，`app-libliui-jing@…` 解析成 jing）。
   当前模块沿用景的 app id；通用 app_id 配置留待后续。
+- 帧编码预览（B-510）：`libliui_desktop` 新增 PNG/JPEG 编码与等比 box
+  降采样 API（`frame_encode`/`encode_bgra8`/`encoded_image_free`），私有
+  依赖 libpng/libturbojpeg；`observe.desktop` 支持 `encoding`/`max_width`/
+  `max_height`/`quality`，默认仍 bgra8，编码后 `media.kind=image`、
+  顶层与 media 尺寸为编码后尺寸、`source_width/source_height` 为原帧；
+  bgra8/png/jpeg frame artifact 共享最近 2 帧保留预算。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

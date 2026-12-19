@@ -1,3 +1,6 @@
+libliui_desktop_encode_bgra8
+libliui_desktop_encoded_image_free
+libliui_desktop_frame_encode
 libliui_desktop_frame_get_info
 libliui_desktop_frame_pixels
 libliui_desktop_frame_release
