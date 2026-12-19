@@ -1945,6 +1945,15 @@ target_compile_options(libliui_llm_recipes_demo PRIVATE
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
 
+add_executable(libliui_lap_starter examples/lap-starter/main.cpp)
+target_link_libraries(libliui_lap_starter PRIVATE
+    libliui_agency libliui_agency_host libliui_canvas_agency
+    libliui_core libliui_ui nlohmann_json::nlohmann_json Threads::Threads)
+target_compile_options(libliui_lap_starter PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)
+
 add_executable(libliui_agent_canvas_acceptance
     examples/canvas-acceptance/main.cpp)
 target_link_libraries(libliui_agent_canvas_acceptance PRIVATE

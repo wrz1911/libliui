@@ -44,6 +44,23 @@ scripts/lap probe --app build/libliui_llm_recipes_demo \
 `recipe:object:recipe-button`（button）；`render.snapshot` 可以被 `lap`
 转成 PNG。CTest `core.lap_recipe` 覆盖这条闭环。
 
+### 1.2 最小 LAP starter
+
+[`examples/lap-starter/README.md`](../examples/lap-starter/README.md) 是更小的起点：
+保留 LAP host、CanvasAgency、render provider，画布和语义对象留空，**不规定视觉
+风格**。它面向“有一个景愿，然后落成自己的程序”的场景，而不是让所有人使用
+同一套控件或配色。
+
+```sh
+cmake --build build --target libliui_lap_starter
+scripts/lap probe --app build/libliui_lap_starter \
+    --capture /tmp/lap-starter.png --pretty
+```
+
+要在同一个应用/World 上做多步 observe → act → observe，继续使用
+`lap run`/`session`/`capture`/`stop`。CTest `core.lap_starter` 验证这个最小
+起点能被 `lap probe` 观察、渲染和截图。
+
 ## 2. Recipe：用 Canvas 画一张圆角卡片
 
 **意图**：画一块深色圆角卡片，带投影。

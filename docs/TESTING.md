@@ -3758,3 +3758,15 @@ ctest --test-dir build -R '^core\\.lap_persistent$' --output-on-failure
 - 该入口只改变客户端生命周期：`lap session` 保持同一 LAP Session，
   `lap call`/`capture` 每次新建 Session 但仍对同一个 World 操作；不新增协议方法
   或核心 ABI。
+
+
+## 172. 最小公开 LAP starter（B-605，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\.lap_starter$' --output-on-failure
+```
+
+- `examples/lap-starter/` 公开了最小 LAP host/CanvasAgency/render provider starter；
+- `core.lap_starter` 通过 `scripts/lap probe` 验证 starter 可观察、可渲染并可
+  截图；不规定视觉风格；
+- 该 target 与 starter 只使用公开头；无核心 ABI/头变化。

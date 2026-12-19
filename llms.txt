@@ -8,7 +8,9 @@
 
 1. Read `docs/LLM-NATIVE.md` for the design principle and acceptance checklist.
 2. Use `docs/LLM-LEXICON.md` for canonical Chinese/English/API vocabulary.
-3. Copy or adapt a minimum program from `docs/LLM-RECIPES.md`.
+3. Copy or adapt a minimum program from `docs/LLM-RECIPES.md`; the smallest
+   LAP scaffold is `examples/lap-starter/README.md` (target
+   `libliui_lap_starter`).
 4. For an already running reference app, use LAP:
    `scripts/lap probe --app build/libliui_ui_preview_demo --capture /tmp/preview.png --pretty`
    and inspect the returned `describe`, `snapshot`, and `capture` fields.

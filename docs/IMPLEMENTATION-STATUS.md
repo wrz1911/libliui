@@ -23,8 +23,9 @@
   `lap session` 在同一条 LAP 连接中执行 JSONL 步骤（可含 `capture`），
   `lap call`/`capture` 每次新建 Session 但操作同一 World，`lap stop` 收尾；
   `core.lap_persistent` 覆盖 run/session/capture/stop。
-- 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；可选 debug sidecar
-  为 `scripts/lap debug --pid ...`；本批不新增核心 C ABI。
+- 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
+  位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
+  可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。
 
 ## Agency、Canvas 与投影实现状态
 

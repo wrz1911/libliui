@@ -225,6 +225,7 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 
 - 词表：[LLM-LEXICON.md](LLM-LEXICON.md)
 - 可执行 recipe 索引：[LLM-RECIPES.md](LLM-RECIPES.md)
+- 最小 LAP starter：[examples/lap-starter/README.md](../examples/lap-starter/README.md)
 - 顶层压缩入口：[llms.txt](../llms.txt)
 - LAP 契约：[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)
 - LAP 本地客户端：[scripts/lap](../scripts/lap)

@@ -84,6 +84,10 @@
   迭代。把“越学越聪明”当目标/假设，不当自动事实；需检索、复用、纠错、
   上下文保真和 warm/cold 量化。第四轮热运行证明连续工作可行，但尚未证明
   学习效率提升。
+- 公开最小 LAP starter（B-605）：`examples/lap-starter/` 只提供 LAP host、
+  CanvasAgency、render provider 和空白场景；不规定视觉风格。target
+  `libliui_lap_starter`，`core.lap_starter` 覆盖 probe/observe/render；它把
+  验收用的临时脚手架变成“景愿的落点”，让真实景无需外部 starter 就能开工。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

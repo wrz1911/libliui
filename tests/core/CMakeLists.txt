@@ -299,6 +299,12 @@ if(Python3_Interpreter_FOUND)
             ${PROJECT_SOURCE_DIR}/scripts/lap
             $<TARGET_FILE:libliui_ui_preview_demo>)
     set_tests_properties(core.lap_client PROPERTIES TIMEOUT 60)
+    add_test(NAME core.lap_starter
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_client.py
+            ${PROJECT_SOURCE_DIR}/scripts/lap
+            $<TARGET_FILE:libliui_lap_starter>)
+    set_tests_properties(core.lap_starter PROPERTIES TIMEOUT 60)
     add_test(NAME core.lap_recipe
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_client.py
