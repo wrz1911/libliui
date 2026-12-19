@@ -1195,6 +1195,19 @@ def main() -> int:
                 time.monotonic() + 8,
                 "search result World nodes",
             )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    str(node.get("id", "")).startswith(
+                        "jing.search_result."
+                    )
+                    and "轨迹 · 事件"
+                    in node.get("description", "")
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "search result describes trajectory target",
+            )
             search_node = next(
                 node for node in search_nodes
                 if node.get("id") == "jing.search"

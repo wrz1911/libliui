@@ -301,7 +301,7 @@ def main() -> int:
                 nodes = wait_for(
                     agent.snapshot,
                     lambda value: (desktop_node(value) or {}).get("value")
-                    == "开启"
+                    == "已授权"
                     and (desktop_node(value) or {}).get("state", {}).get(
                         "checked"
                     )
@@ -309,11 +309,9 @@ def main() -> int:
                     time.monotonic() + 8,
                 )
                 node = desktop_node(nodes)
-                if "capture" not in node.get("description", "") and (
-                    "屏幕捕获" not in node.get("description", "")
-                ):
+                if "尚未接入" not in node.get("description", ""):
                     raise RuntimeError(
-                        f"desktop grant description missing: {node}"
+                        f"desktop authorization-only description missing: {node}"
                     )
                 agent.call(
                     "act",
@@ -322,7 +320,11 @@ def main() -> int:
                 wait_for(
                     agent.snapshot,
                     lambda value: (window_node(value) or {}).get("value")
-                    == "托盘",
+                    == "托盘"
+                    and (window_node(value) or {}).get("state", {}).get(
+                        "active"
+                    )
+                    is False,
                     time.monotonic() + 8,
                 )
                 agent.call(
@@ -332,7 +334,11 @@ def main() -> int:
                 wait_for(
                     agent.snapshot,
                     lambda value: (window_node(value) or {}).get("value")
-                    == "显示",
+                    == "显示"
+                    and (window_node(value) or {}).get("state", {}).get(
+                        "active"
+                    )
+                    is True,
                     time.monotonic() + 8,
                 )
                 agent.call(

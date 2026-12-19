@@ -2293,3 +2293,28 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `agent_test` 的 inotify overflow 用例改用默认 0，覆盖超过旧 8 步的
   40+ 次工具调用；有界备份用例仍显式设置 16 步；
 - 2026-12-19 实测 `jing.agent` 及相应测试通过。
+
+## 83. Agent 可信化第一批（F-002/F-003/F-005，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(jing\.|tray\.)' --output-on-failure
+```
+
+- F-002：`desktop_control_status`/World/UI 把 portal 授权和数据面分开，
+  授权成功后按钮和 `jing.desktop_control` 的 value 为“已授权”，
+  description 明确“采集/控制通道尚未接入”；Agent JSON 返回
+  `authorization=granted`、`data_plane=unavailable`、`ready=false`、
+  `capabilities=[]`、`authorized_capabilities=[capture,pointer,keyboard]`；
+  数据面未接入前不把授权能力报成可用能力；
+- F-003：`jing.window.state.active` 跟随 hide/focus/configure activated
+  同步，隐藏为托盘时 active=false；World `hide_to_tray` / `restore_from_tray`
+  的 value/active 测试通过。手动用 KWin 关闭再真实激活（把窗口设为
+  activeWindow）验证：World 从“托盘/非活跃”恢复为“显示/活跃”；仅设
+  `minimized=false` 而不激活没有 xdg-shell 通知，记录为协议限制；
+- F-005：搜索结果 UI 和 World 描述统一改为“轨迹 · 事件 N”，
+  `jing.agency` 的搜索结果断言与点击后 `jing.tab.trajectory` 一致；
+- 2026-12-19 实测 `jing.agent`、`jing.desktop_control`、`jing.agency`
+  及全部 `jing.*` 测试通过；完整 `jing.*` 与托盘测试通过。`jing.desktop_control`
+  现在还断言隐藏时 `jing.window.state.active=false`、恢复后为 true。

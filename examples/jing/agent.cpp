@@ -810,16 +810,21 @@ nlohmann::json tools_description() {
         "desktop_control_status",
         "Read the current Wayland screen capture and pointer/keyboard "
         "control switch state and whether Jing's own window is hidden in "
-        "the tray. Read-only. Returns {enabled, state, capabilities, "
-        "window}; enabled is true only after the user granted the desktop "
-        "portal permission.",
+        "the tray. Read-only. Returns {enabled, state, authorization, "
+        "data_plane, ready, capabilities, authorized_capabilities, "
+        "capture_ready, input_ready, window}. enabled/authorization=granted "
+        "means the portal permission is active; data_plane=unavailable and "
+        "ready=false mean the capture/input data path is not connected yet, "
+        "so do not claim that you can see or control the desktop.",
         nlohmann::json::object(),
         nlohmann::json::array());
     nlohmann::json desktop_hide_window_tool = function_tool(
         "desktop_hide_window",
         "Hide Jing's own window to the system tray so it does not cover "
         "the target of screen capture and desktop control. Requires "
-        "desktop_control_status to report enabled and a working tray. "
+        "desktop_control_status to report enabled (portal authorization) "
+        "and a working tray; hiding the window does not imply capture/input "
+        "data-plane readiness. "
         "Call desktop_restore_window after the screen interaction or "
         "command completes; Jing also restores automatically at turn end.",
         nlohmann::json::object(),
@@ -3853,7 +3858,7 @@ std::string Agent::web_search(std::string_view arguments) {
 std::string Agent::desktop_control_status(std::string_view arguments) {
     (void)arguments;
     if (!settings_.desktop_control_status) {
-        return R"({"enabled":false,"state":"不可用","capabilities":[],"window":"visible"})";
+        return R"({"enabled":false,"state":"不可用","authorization":"inactive","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":[],"capture_ready":false,"input_ready":false,"window":"visible"})";
     }
     return settings_.desktop_control_status();
 }

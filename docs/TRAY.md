@@ -74,12 +74,13 @@ xdg-shell 没有通用的 `hide`/`unminimize` 请求。当前实现用
 
 ## 4. Agent：自己决定是否缩进托盘
 
-景在 `desktop_control_status` 中返回：
+景在 `desktop_control_status` 中返回（当前数据面尚未接入）：
 
 ```json
-{"enabled":true,"state":"开启","capabilities":["capture","pointer","keyboard"],"window":"visible"}
+{"enabled":true,"state":"已授权","authorization":"granted","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":["capture","pointer","keyboard"],"capture_ready":false,"input_ready":false,"window":"visible"}
 ```
 
+- `enabled`/`authorization=granted` 只表示 portal 授权已授予；`data_plane=unavailable` 和 `ready=false` 表示采集/输入通道尚未接入，`capabilities` 仅列数据面已就绪能力，当前为空；
 - `desktop_hide_window`：要求 tray 可用且 `enabled` 为 true；由 UI 线程执行
   景窗口最小化，并记住这是 Agent 发起；
 - `desktop_restore_window`：恢复窗口并清除 Agent 发起标记；
@@ -90,7 +91,20 @@ xdg-shell 没有通用的 `hide`/`unminimize` 请求。当前实现用
   worker 线程直接操作 Wayland 窗口。
 
 设计意图：捕获授权是能否隐藏的前置条件；隐藏不是权限绕过，而是 Agent
-为了不遮挡目标窗口而使用的窗口管理动作。
+为了不遮挡目标窗口而使用的窗口管理动作。按钮的绿色状态点当前只表示
+portal 授权已激活，不代表帧捕获/输入数据面已经可用。
+
+### 4.1 窗口状态同步
+
+`jing.window` 的 `value`（显示/托盘）来自景自己的隐藏状态；`state.active`
+来自窗口焦点和 configure 的 `activated` 状态。关闭到托盘时两者都会同步
+为隐藏/非活跃；真实的托盘/任务栏激活会通过焦点/configure 恢复为显示/活跃。
+
+Wayland 的 xdg-shell 不暴露“被合成器取消最小化但没有激活”的事件：如果
+外部脚本只把窗口 `minimized` 设为 false 而不激活它，客户端可能收不到任何
+通知，World 无法凭空知道窗口已经可见。这是协议层限制；真实任务栏点击
+会激活窗口，走上述同步路径。如果产品要求连无语义事件的无焦点恢复也同步，
+需要合成器私有窗口管理接口，不作为默认依赖。
 
 ## 5. 后续
 

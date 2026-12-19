@@ -317,6 +317,11 @@
 - 景 Agent 步数：`AgentSettings.max_steps` 默认改为 0（无固定步数），与
   DSH `agent-loop` 的“无内置 turn budget”一致；`--max-steps` /
   `JING_MAX_STEPS` 可显式设置上限，测试中的有界用例仍使用正数（B-490）；
+- Agent 可信化第一批（B-491）：`desktop_control_status` 与 World 拆分
+  portal 授权与数据面，当前 `data_plane=unavailable`/`ready=false`/
+  `capabilities=[]`，`authorized_capabilities` 单列授权能力；景窗口
+  `value/active` 随隐藏、focus、configure 激活同步，真实任务栏激活可恢复
+  “显示/活跃”；搜索结果 UI/World 描述改为“轨迹 · 事件 N”；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

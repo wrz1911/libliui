@@ -394,6 +394,13 @@ RemoteDesktop.CreateSession
 `libliui_desktop_session_granted_capabilities` 和
 `libliui_desktop_session_error`。下面仍是后续目标 API 的评审边界：
 
+当前景的 Agent/World 状态会把“portal 授权”和“数据面就绪”分开：
+`enabled`/`authorization=granted` 只说明用户授予了权限；`data_plane`
+当前固定为 `unavailable`，`ready=false`，`capabilities` 为空，
+`authorized_capabilities` 才列出用户授权的 capture/pointer/keyboard。
+在 P1/P2 数据面接入前，任何 Agent 都不得把这些授权能力当成可用的屏幕
+观察或输入能力。
+
 ```c
 typedef enum libliui_desktop_capability {
     LIBLIUI_DESKTOP_CAPTURE = 1u << 0,

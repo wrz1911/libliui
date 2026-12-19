@@ -893,7 +893,7 @@ int main() {
         };
         backup_settings.desktop_control_status = [&]() -> std::string {
             ++desktop_status_calls;
-            return R"({"enabled":true,"state":"开启","capabilities":["capture","pointer","keyboard"]})";
+            return R"({"enabled":true,"state":"已授权","authorization":"granted","data_plane":"unavailable","ready":false,"capabilities":[],"authorized_capabilities":["capture","pointer","keyboard"],"capture_ready":false,"input_ready":false,"window":"visible"})";
         };
         backup_settings.before_tool =
             [&](std::string_view tool, std::string_view,
@@ -979,8 +979,10 @@ int main() {
                     "desktop_control_status", nlohmann::json::object());
             }
             if (backup_calls == 14) {
-                check(observation.find("\"state\":\"开启\"") !=
-                          std::string::npos,
+                check(observation.find("\"authorization\":\"granted\"") !=
+                          std::string::npos &&
+                          observation.find("\"data_plane\":\"unavailable\"") !=
+                              std::string::npos,
                       "desktop control status is visible to the Agent");
                 return assistant_text_response("备份工具调用完成。");
             }

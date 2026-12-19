@@ -176,6 +176,13 @@
   `AgentSettings.max_steps` 默认为 0（无固定步数）；需要受控上限时才用
   `--max-steps` 或 `JING_MAX_STEPS`。不要把 8 步之类的临时上限重新变成
   默认行为。
+- Agent 可信化（B-491）：桌面控制状态必须区分 portal 授权与数据面：
+  `enabled/authorization=granted` 只是权限，`data_plane=unavailable`/
+  `ready=false`/`capabilities=[]` 表示 PipeWire/EIS 尚未接入；不要把
+  `authorized_capabilities` 说成可用能力。`jing.window` 的 value/active
+  要与真实焦点/激活同步；xdg-shell 只在激活时带来信号，纯
+  `w:minimized=false` 而不激活的合成器脚本不可观测。搜索结果实际落到
+  轨迹页时，UI 与世界描述都必须写“轨迹”。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除
