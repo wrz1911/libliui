@@ -26,6 +26,11 @@
 - LAP 地基加固：只重试明确的 `render provider is not ready`；`run` 清理
   stale socket；`stop` 校验进程命令行含 `--agency`；不透明帧 BGRA→PNG 快路径；
   `core.lap_robustness` 覆盖错误分类和像素转换。
+- 真实窗口同步基准（B-607）：新增
+  `tests/benchmark/canvas_agency_bench.cpp` 与
+  `scripts/bench-canvas-agency.sh`；World 节点查找改为内部哈希索引，节点
+  删除后维护移位索引。1024/2048 对象同步约 0.65/1.39 ms，无虚假 seq；
+  该基准只测 CPU sync，不把 frame callback 间隔当作 GPU 绘制成本。
 - 可执行 recipe 示例位于 `examples/llm-recipes/main.cpp`；最小公开 starter
   位于 `examples/lap-starter/`（target `libliui_lap_starter`，`core.lap_starter`）；
   可选 debug sidecar 为 `scripts/lap debug --pid ...`；不新增核心 C ABI。

@@ -184,3 +184,44 @@ fallback 与 max_width 缓存 BuiltLayout（线程局部 16 项 LRU）；窗口�
 文本、2000 次测量；改变 tag 强制未命中）：同键命中约 18.8 µs/iter，强制
 未命中约 4.9 ms/iter。该探针未提交，仅用于确认缓存路径确实生效，不是 CI
 阈值或正式基线。
+
+## CanvasAgency 每帧同步（真实窗口回调，B-607）
+
+`tests/benchmark/canvas_agency_bench.cpp` 在真实 Wayland `Window` 的
+`callbacks.frame` 中每帧调用一次 `libliui_canvas_agency_sync`，并统计：
+
+- `sync_median_ms` / `sync_p95_ms`：只测同步调用本身的 CPU 时间；
+- `frame_interval_median_ms`：相邻帧回调起点的间隔，作为调度观察；
+- `world_seq_delta`：测量期间 World 序号是否前进。
+
+运行：
+
+```sh
+bash scripts/bench-canvas-agency.sh 0 16 64 256 1024 2048
+```
+
+2026-12-20，本机 Release `bench-local`、RADV Intel ARL，10 帧预热 + 90 帧
+测量（`world_seq_delta` 均为 0）：
+
+```text
+objects=0     sync_median_ms=0.0070  sync_p95_ms=0.0178
+objects=16    sync_median_ms=0.0161  sync_p95_ms=0.0439
+objects=64    sync_median_ms=0.0456  sync_p95_ms=0.1021
+objects=256   sync_median_ms=0.1648  sync_p95_ms=0.1993
+objects=1024  sync_median_ms=0.6544  sync_p95_ms=0.6805
+objects=2048  sync_median_ms=1.3890  sync_p95_ms=1.4403
+```
+
+同一组对象若每帧没有内容变化，`world_seq_delta=0`；这说明同步没有制造
+假事件。此前 `World::set_node` 每次线性扫描节点，节点插入后的维护成本近似
+平方增长。改为内部节点索引后，同一主机、45 帧测量的 1024/2048 对象同步
+从 1.921/4.794 ms 降到 0.666/1.424 ms；该索引不改变公开 C ABI 或 World
+语义。
+
+测量口径提醒：[Vulkan Swapchain Present Timing](https://docs.vulkan.org/samples/latest/samples/api/swapchain_present_timing/README.html)
+与 [Wayland frame-pacing 示例](https://github.com/PetarKirov/sparkles/blob/main/docs/research/window-system-integration/os-apis/wayland/examples/f04-frame-pacing/app.d#L1)
+都表明 `wl_surface.frame` 的完成时间是合成器给的 pacing 信号，不等于渲染
+完成或 GPU 耗时；FIFO 还会把低于刷新周期的成本隐藏掉。因此上面的
+`frame_interval_median_ms` 只能作调度参考，不能拿它代替路径/GPU 绘制基准。
+真实窗口的路径填充 GPU 成本仍需时间戳查询、present timing 或单独受控的
+GPU 测量；现有 `canvas_stencil_bench` 和本基准都只覆盖各自的一侧。

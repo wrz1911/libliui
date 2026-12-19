@@ -23,3 +23,11 @@ target_compile_options(libliui_canvas_stencil_bench PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
+
+add_executable(libliui_canvas_agency_bench canvas_agency_bench.cpp)
+target_link_libraries(libliui_canvas_agency_bench PRIVATE
+    libliui_core libliui_agency libliui_canvas_agency Threads::Threads)
+target_compile_options(libliui_canvas_agency_bench PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)

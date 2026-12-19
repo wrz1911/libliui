@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -215,6 +216,10 @@ namespace libliui::agency {
         bool paused_ = true;
         double rate_ = 1.0;
         std::vector<Node> nodes_;
+        // Secondary lookup index: set_node/sync and node() must not scan the
+        // whole node list for every update. Erasure still refreshes the
+        // shifted suffix because snapshots keep the insertion order.
+        std::unordered_map<std::string, std::size_t> node_index_;
         std::vector<Command> commands_;
         std::vector<Event> events_;
         struct Blob {

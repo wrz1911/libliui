@@ -841,6 +841,55 @@ int main() {
               "replay rejects invalid limits");
     }
 
+    {
+        World indexed(WorldDesc{.app_name = "agency-index",
+                                .app_version = "0.1",
+                                .headless = true});
+        Node first;
+        first.id = "first";
+        first.name = "First";
+        Node second;
+        second.id = "second";
+        second.parent = "first";
+        second.name = "Second";
+        Node third;
+        third.id = "third";
+        third.name = "Third";
+        check(indexed.set_node(first), "index test adds first");
+        check(indexed.set_node(second), "index test adds second");
+        check(indexed.set_node(third), "index test adds third");
+        check(indexed.node("second") != nullptr &&
+                  indexed.node("second")->name == "Second",
+              "indexed lookup finds a middle node");
+
+        Node changed = first;
+        changed.value = "changed";
+        check(indexed.set_node(changed), "index test updates first");
+        check(!indexed.set_node(changed),
+              "indexed no-op update is still a no-op");
+        check(indexed.remove_node("first"), "index test removes first");
+        check(!indexed.remove_node("first"),
+              "removing an absent node is a no-op");
+        check(indexed.node("first") == nullptr &&
+                  indexed.node("second") != nullptr &&
+                  indexed.node("third") != nullptr,
+              "shifted nodes remain indexed after removal");
+
+        Node second_changed = second;
+        second_changed.value = "later";
+        check(indexed.set_node(second_changed),
+              "index test updates a shifted node");
+        check(indexed.node("second") != nullptr &&
+                  indexed.node("second")->value == "later",
+              "shifted node update is visible through node()");
+        check(indexed.remove_node("second"), "index test removes second");
+        check(indexed.node("second") == nullptr &&
+                  indexed.node("third") != nullptr,
+              "remaining tail node stays indexed after removal");
+        check(indexed.snapshot()["nodes"].size() == 1,
+              "indexed removals leave the expected snapshot size");
+    }
+
     if (failures != 0) {
         return 1;
     }

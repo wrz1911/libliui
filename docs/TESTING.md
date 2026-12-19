@@ -3784,3 +3784,18 @@ ctest --test-dir build -R '^core\\.lap_robustness$' --output-on-failure
   文件会被拒绝；
 - 不透明 1440x900 的 BGRA→PNG 单次转换在本机从约 0.65s 降到约 0.05s
   （一次性探针，不是 CI 阈值）。
+
+
+## 174. CanvasAgency 真实窗口同步基准（B-607，2026-12-20）
+
+```sh
+bash scripts/bench-canvas-agency.sh 0 16 64 256 1024 2048
+```
+
+- `scripts/bench-canvas-agency.sh` 构建 Release `bench-local` 的
+  `libliui_canvas_agency_bench`，依次启动真实 Wayland 窗口；
+- 每帧在 `callbacks.frame` 内调用 `libliui_canvas_agency_sync`，输出 sync
+  median/p95、调度间隔与 `world_seq_delta`；
+- 该基准不是 CTest：需要 Wayland/真实窗口，且数值依赖 GPU、合成器与机器；
+- `core.agency_world` 额外覆盖带索引后的 set_node、remove_node、移位节点
+  查询与 no-op 更新。

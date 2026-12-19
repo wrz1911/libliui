@@ -243,11 +243,15 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 
 - `lap` 已做到：永久 render 错误不误重试、stale socket 可清理、`stop` 拒绝
   非 LAP 进程、非透明/透明帧共用正确的 BGRA→PNG 路径，不透明帧走快路径；
-- `CanvasAgency` 每帧 sync 仍会遍历并比较节点；World 会去重，不会无故推进
-  seq，但高频对象集的全量比较成本尚无真实帧基准；
+- `CanvasAgency` 已有真实窗口回调同步基准；World 节点查找改为内部索引，
+  1024/2048 对象同步约 0.65/1.39 ms，`seq` 不无故推进。其余成本仍看真实
+  路径/GPU 基准；
 - LLM 生成的程序容易把静态渐变/图片每帧重建。文档现在区分静态资源与帧作用域
   资源；仍需要真实窗口帧基准来量化“缓存 vs 帧 arena”的差别；
-- Canvas P4 的真实窗口帧基准仍缺；现有微基准不能直接代表实际界面成本；
+- Canvas P4 的真实窗口路径/GPU 成本基准仍缺；本轮的窗口基准只测 CPU sync
+  和调度，不能代替 GPU 绘制成本；
+- `World::snapshot` 仍按节点逐个扫描全部节点构造 children；大量节点的 LAP
+  `observe.snapshot` 成本尚未测量，可能是下一个 LAP 成本热点；
 - `lap run` 的 socket/log 临时文件和 PID 身份只做了基础保护；PID 在另一个
   LAP 应用间复用的极端情况仍需更完整的身份/状态文件；
 - 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与

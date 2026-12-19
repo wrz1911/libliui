@@ -93,6 +93,15 @@
   或帧作用域资源，文档明确 renderer 在帧回调后才提交。未决项：CanvasAgency
   每帧 sync 分配、LLM 生成代码的静态资源缓存、真实窗口帧基准、socket/log
   清理。不要用新渲染功能代替这些成本/生命周期修复。
+- 真实窗口同步基准与节点索引（B-607）：新增真实窗口
+  `tests/benchmark/canvas_agency_bench.cpp` 与
+  `scripts/bench-canvas-agency.sh`；World 用内部节点索引替代每次
+  `set_node`/`node` 的全表扫描，删除时维护移位索引。1024/2048 对象同步约
+  从 1.92/4.79 ms 降到 0.67/1.42 ms，`world_seq_delta=0`。测量口径：
+  `wl_surface.frame` 是合成器 pacing，不是 GPU 完成时间（Vulkan present
+  timing / Wayland frame-pacing 示例），所以 frame interval 不能代替路径
+  GPU 基准；路径 GPU 成本仍需时间戳/present timing 或受控测量。未决项：
+  路径/GPU 真实窗口基准、`World::snapshot` 的 children 全表扫描。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

@@ -345,38 +345,49 @@ namespace {
         if (node.id.empty()) {
             return false;
         }
-        auto it = std::ranges::find_if(
-            nodes_, [&](const Node &existing) { return existing.id == node.id; });
-        if (it == nodes_.end()) {
+        const auto found = node_index_.find(node.id);
+        if (found == node_index_.end()) {
             const bool emit = !node.host_only;
             nodes_.push_back(std::move(node));
+            try {
+                node_index_.emplace(nodes_.back().id, nodes_.size() - 1);
+            } catch (...) {
+                nodes_.pop_back();
+                throw;
+            }
             if (emit) {
                 emit_event("node.added", nodes_.back().id,
                            {{"node", node_json(nodes_.back())}});
             }
             return true;
         }
-        if (*it == node) {
+        Node &existing = nodes_[found->second];
+        if (existing == node) {
             return false;
         }
         const bool emit = !node.host_only;
-        *it = std::move(node);
+        existing = std::move(node);
         if (emit) {
-            emit_event("node.changed", it->id,
-                       {{"node", node_json(*it)}});
+            emit_event("node.changed", existing.id,
+                       {{"node", node_json(existing)}});
         }
         return true;
     }
 
     bool World::remove_node(std::string_view id) {
-        auto it = std::ranges::find_if(
-            nodes_, [&](const Node &existing) { return existing.id == id; });
-        if (it == nodes_.end()) {
+        const auto found = node_index_.find(std::string{id});
+        if (found == node_index_.end()) {
             return false;
         }
-        const std::string removed_id = it->id;
-        const bool emit = !it->host_only;
-        nodes_.erase(it);
+        const std::size_t index = found->second;
+        const Node &existing = nodes_[index];
+        const std::string removed_id = existing.id;
+        const bool emit = !existing.host_only;
+        nodes_.erase(nodes_.begin() + static_cast<std::ptrdiff_t>(index));
+        node_index_.erase(found);
+        for (std::size_t shifted = index; shifted < nodes_.size(); ++shifted) {
+            node_index_[nodes_[shifted].id] = shifted;
+        }
         if (emit) {
             emit_event("node.removed", removed_id);
         }
@@ -384,9 +395,8 @@ namespace {
     }
 
     const Node *World::node(std::string_view id) const {
-        const auto it = std::ranges::find_if(
-            nodes_, [&](const Node &existing) { return existing.id == id; });
-        return it == nodes_.end() ? nullptr : &*it;
+        const auto found = node_index_.find(std::string{id});
+        return found == node_index_.end() ? nullptr : &nodes_[found->second];
     }
 
     bool World::add_command(Command command) {
