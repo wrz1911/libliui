@@ -357,6 +357,12 @@
 - 数据面 fd 生命周期（B-501）：修复 portal fd 在复制前被 reply 释放的
   EBADF 阻塞；新增 capture/input 错误查询和景 status 错误字段；部分
   授权按实际 granted 子集进入 READY；新增 `desktop.portal_fd` 回归；
+- ScreenCast 协议协商（B-503）：捕获 stream 改用 portal remote core、
+  四像素格式/尺寸范围协商和 Buffers 参数；真实 KWin 探针已出 2560x1440
+  帧，Agency observe 曾因 4 MiB 输出上限静默断连；
+- 大帧传输（B-504）：`observe.desktop` auto 传输超过 2 MiB base64 的帧走
+  artifact；Agency 超大响应返回 `-32002` 并保持连接；真实大帧 artifact
+  读取待复验；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

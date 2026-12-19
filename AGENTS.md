@@ -249,6 +249,12 @@
   来源：https://raw.githubusercontent.com/mozilla-firefox/firefox/acb8d341ccc3275e6b4c6afdddfa04aaef724378/third_party/libwebrtc/modules/desktop_capture/linux/wayland/shared_screencast_stream.cc ，
   https://raw.githubusercontent.com/mozilla-firefox/firefox/acb8d341ccc3275e6b4c6afdddfa04aaef724378/third_party/libwebrtc/modules/desktop_capture/linux/wayland/screencast_stream_utils.cc ，
   https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1131141
+- 大帧传输（B-504）：`observe.desktop` 的 auto 传输在 base64 >2 MiB 时把
+  原始 BGRA8 写成 artifact，返回 `media.transport=artifact` 和
+  `artifact_id`，大帧不返回 `image_base64`；读取走 `command artifact.read`
+  （需要 command capability，单次建议 ≤1 MiB）。Agency server 输出超过
+  4 MiB 时返回 `-32002 response exceeds server output limit` 而不是静默断连；
+  输入超限仍断开。artifact 生命周期与压缩尚未实现。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

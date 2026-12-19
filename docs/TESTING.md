@@ -2490,3 +2490,23 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   remote core；格式枚举 BGRA/RGBA/BGRx/RGBx；尺寸使用 choice range
   1x1..UINT32_MAX；format 后更新 Buffers（MemFd/MemPtr）；
 - 2026-12-19 实测 8 个 desktop/jing 测试通过；真实 KWin 捕获复验尚未执行。
+
+## 94. 大帧 artifact 与 Agency 输出上限（B-504，2026-12-19）
+
+```sh
+cmake --build build --target libliui_agency libliui_agency_server_fixture libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(agency\.server$|agency\.server_poll$|jing\.desktop_control$|jing\.agency$|jing\.agent$|desktop\.)' \
+  --output-on-failure
+```
+
+- 第二轮真实报告确认捕获/输入数据面可用，但 2560x1440 内联 base64
+  约 19.7 MiB 超过 Agency 4 MiB 输出上限并导致静默断连；
+- `observe.desktop` 现在支持 `transport=auto|inline|artifact`；auto 在
+  base64 >2 MiB 时存储原始 BGRA8 artifact，返回 `media.transport=artifact`
+  与 `artifact_id`，不返回 `image_base64`；读取走 `command artifact.read`
+  （需 command capability，建议每次 ≤1 MiB）；
+- Agency server 超大响应现返回 `-32002 response exceeds server output limit`
+  并保持连接；`agency_server_fixture` 注册 5 MiB provider，两种 server
+  测试都验证该错误后可继续请求；
+- 2026-12-19 实测 20 个相关测试通过；真实桌面大帧 artifact 读取仍需复验。

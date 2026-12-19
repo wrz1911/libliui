@@ -195,18 +195,19 @@ namespace {
 
     bool append_raw_payload_lines(std::string &out, char *response,
                                   char *notifications) {
+        std::string pending;
         bool ok = true;
         if (response != nullptr) {
-            out.append(response);
-            out.push_back('\n');
+            pending.append(response);
+            pending.push_back('\n');
         }
         if (notifications != nullptr) {
             try {
                 const Json array = Json::parse(notifications);
                 if (array.is_array()) {
                     for (const Json &notification : array) {
-                        out.append(notification.dump());
-                        out.push_back('\n');
+                        pending.append(notification.dump());
+                        pending.push_back('\n');
                     }
                 } else {
                     ok = false;
@@ -221,7 +222,12 @@ namespace {
         if (notifications != nullptr) {
             libliui_agency_string_free(notifications);
         }
-        return ok && out.size() <= kServerOutputLimit;
+        if (!ok || out.size() > kServerOutputLimit ||
+            pending.size() > kServerOutputLimit - out.size()) {
+            return false;
+        }
+        out.append(pending);
+        return true;
     }
 
     void drain_event_fd(int fd) {
@@ -636,8 +642,28 @@ namespace {
                     "\"message\":\"internal error\"}}\n");
                 return false;
             }
-            return append_raw_payload_lines(client.output, response,
-                                            notifications);
+            if (append_raw_payload_lines(client.output, response,
+                                         notifications)) {
+                return true;
+            }
+            Json id = nullptr;
+            try {
+                const Json request = Json::parse(line);
+                if (request.is_object() && request.contains("id")) {
+                    id = request["id"];
+                }
+            } catch (const std::exception &) {
+            }
+            client.output.append(
+                Json{{"jsonrpc", "2.0"},
+                     {"id", id},
+                     {"error",
+                      {{"code", -32002},
+                       {"message",
+                        "response exceeds server output limit"}}}}
+                    .dump());
+            client.output.push_back('\n');
+            return client.output.size() <= kServerOutputLimit;
         };
 
         const auto read_client = [&](libliui_agency_server_client &client) -> bool {
@@ -672,9 +698,9 @@ namespace {
                     std::string line =
                         client.input.substr(processed, newline - processed);
                     processed = newline + 1;
-                    if (!process_line(client, std::move(line))) {
-                        return false;
-                    }
+            if (!process_line(client, std::move(line))) {
+                return false;
+            }
                     if (client.output.size() > kServerOutputLimit) {
                         return false;
                     }

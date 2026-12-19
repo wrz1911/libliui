@@ -127,7 +127,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   多个客户端各自获得独立 Session，共享同一个 World；`server_desc.grant` 为空
   时沿用开发期全权路径，非空时每个 Session 使用该 Grant；默认最多 8 个客户端
   （上限 128，字段可省略）；每连接独立 NDJSON 输入/输出缓冲，单行/输入上限
-  1 MiB、输出缓冲上限 4 MiB，超过则断开；启动时探测并清理失效 socket，退出
+  1 MiB、输出缓冲上限 4 MiB；响应/通知超过上限时返回 JSON-RPC
+  `-32002 response exceeds server output limit` 并保持连接，输入超限仍断开；
+  启动时探测并清理失效 socket，退出
   时删除 socket 路径；`stop()` 可跨线程唤醒阻塞的 `serve()`；
 - Canvas Agency 对象可携带 `libliui_core_text` 或 `libliui_core_layer`：文本对象
   自动测量布局并发布 value/caret/anchor；Layer 对象自动读取 layer state，发布
@@ -437,7 +439,7 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 参数（可选）：
 
 ```json
-{"after_seq": 42, "timeout_ms": 1000, "kind": "video"}
+{"after_seq": 42, "timeout_ms": 1000, "kind": "video", "transport": "auto"}
 ```
 
 返回最新帧对象，至少包含：
@@ -455,6 +457,23 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 provider、未授权或没有帧时返回错误，不能伪造空帧。`media` 是未来原生
 视频/音频的统一描述；旧顶层字段保留兼容，详见
 [`MULTIMODAL.md`](MULTIMODAL.md)。
+
+`transport` 可选 `auto`（默认）、`inline`、`artifact`。`auto` 在 base64
+不超过 2 MiB 时内联，超过时把原始帧写入本地 artifact 并返回引用：
+
+```json
+{"source":"desktop","media":{"kind":"video","mime":"image/bgra8",
+ "transport":"artifact","inline_base64":false,
+ "width":2560,"height":1440,"stride":10240,
+ "artifact":{"id":"...","size":14745600,"media_type":"image/bgra8"}},
+ "artifact_id":"..."}
+```
+
+大帧不返回 `image_base64`。客户端用 `command` 调用 `artifact.read`
+（需要 command capability）分段读取；单次建议 `max_bytes <= 1048576`，
+避免再次超过输出上限。artifact 的媒体类型是原始 BGRA8，读回的二进制
+片段由客户端按 `width`/`height`/`stride` 重建；artifact 生命周期与配额
+仍遵循景的存储配额。
 
 ### `input.desktop`
 
@@ -652,7 +671,7 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 ## 10. v0 未决项
 
-- 大帧图像与 artifact/blob 的传输、压缩和生命周期；
+- 大帧图像与 artifact/blob 的压缩、生命周期和跨会话清理；
 - `time.control` 的 replay/记录格式和确定性边界；
 - 其他平台（Windows UI Automation / macOS AX）的 AT 映射尚未立项；当前
   Linux AT-SPI 字段映射见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)；

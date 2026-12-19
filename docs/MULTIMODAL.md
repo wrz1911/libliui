@@ -27,9 +27,11 @@ metadata
 ```
 
 当前 `BGRA8` 帧对应 `kind=video`、`mime=image/bgra8`、
-`transport=cpu`、`inline_base64=true`。`DMA-BUF`、音频源和 artifact
-传输都需要后续实现；能力报告中的 `dma_buf`、`audio` 字段在此之前
-保持 false。
+`transport=cpu`、`inline_base64=true`。`observe.desktop` 对超过 2 MiB
+base64 的帧已走 `transport=artifact`，把原始 BGRA8 存入本地 artifact
+并由客户端用 `command artifact.read` 分段读取；`DMA-BUF`、音频源和
+完整媒体压缩/生命周期仍待后续实现；能力报告中的 `dma_buf`、`audio`
+字段在此之前保持 false。
 
 ### Agency / World 协议
 
@@ -59,8 +61,9 @@ metadata
 unsupported。未来音频和原生视频使用同一媒体描述方向，但需要各自
 的实现、授权和测试后才能把对应 `kind` 标为可用。
 
-`render.snapshot` 和桌面媒体的大载荷保留 artifact/blob 引用方向；不把
-完整视频/音频流写入 World、日志或每次模型上下文。
+`render.snapshot` 和桌面媒体的大载荷保留 artifact/blob 引用方向；当前
+`observe.desktop` 的大帧已经使用 artifact 引用，不把完整视频/音频流写
+入 World、日志或每次模型上下文。
 
 ### Agent / 模型适配
 
@@ -95,9 +98,11 @@ DeepSeek 原生视频/音频前，不把未验证媒体放进模型请求。
 
 ## 3. 当前真实状态
 
-- 视频捕获：已实现模块层和 `observe.desktop`；
+- 视频捕获：已实现模块层和 `observe.desktop`；大帧以原始 BGRA8
+  artifact 引用返回（需要 command capability 才能用 artifact.read）；
 - Agent 原生视频输入：未实现，只有内部描述和 adapter 预留；
 - 原生音频：未实现，能力报告 `modalities.audio=false`、`pipewire_audio`
   implemented=false；
-- DMA-BUF/artifact 传输：未实现；
+- DMA-BUF：未实现；artifact 引用传输：已在大帧观察路径实现，压缩与
+  artifact 生命周期清理仍待后续；
 - ChatGPT/OpenAI 专有字段：不作为内部协议或未来依赖。

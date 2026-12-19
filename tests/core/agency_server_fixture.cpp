@@ -27,6 +27,26 @@ struct FixtureState {
     unsigned bumps = 0;
 };
 
+static libliui_result LIBLIUI_CALL desktop_observe_oversize(
+    void *, const char *, char **out_json) {
+    if (out_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_json = nullptr;
+    std::string json = "{\"source\":\"desktop\",\"image_base64\":\"";
+    json.append(5u << 20, 'A');
+    json += "\"}";
+    char *buffer =
+        static_cast<char *>(std::malloc(json.size() + 1));
+    if (buffer == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    std::memcpy(buffer, json.data(), json.size());
+    buffer[json.size()] = '\0';
+    *out_json = buffer;
+    return LIBLIUI_RESULT_OK;
+}
+
 static libliui_result LIBLIUI_CALL run_command(void *userdata,
                                                const char *name,
                                                const char *) {
@@ -86,6 +106,12 @@ int main(int argc, char **argv) {
     editor.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT |
                    LIBLIUI_AGENCY_NODE_EDITABLE;
     if (libliui_agency_world_set_node(world, &editor) !=
+        LIBLIUI_RESULT_OK) {
+        libliui_agency_world_destroy(world);
+        return 1;
+    }
+    if (libliui_agency_world_set_desktop_observe_handler(
+            world, desktop_observe_oversize, nullptr) !=
         LIBLIUI_RESULT_OK) {
         libliui_agency_world_destroy(world);
         return 1;

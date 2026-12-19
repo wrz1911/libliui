@@ -90,6 +90,30 @@ def main() -> int:
                 print("unexpected profile", file=sys.stderr)
                 return 1
 
+            # An oversized provider payload must produce an explicit
+            # JSON-RPC error instead of silently closing the connection.
+            first.sendall(
+                (json.dumps({"jsonrpc": "2.0", "id": 31,
+                             "method": "observe.desktop"}) + "\n").encode("utf-8")
+            )
+            oversize = recv_lines(first, 1)[0]
+            if (
+                oversize.get("id") != 31
+                or oversize.get("error", {}).get("code") != -32002
+            ):
+                print("oversized response was not reported", oversize,
+                      file=sys.stderr)
+                return 1
+            first.sendall(
+                (json.dumps({"jsonrpc": "2.0", "id": 32,
+                             "method": "observe.snapshot"}) + "\n").encode("utf-8")
+            )
+            still_open = recv_lines(first, 1)[0]
+            if "result" not in still_open:
+                print("server closed after oversized response", still_open,
+                      file=sys.stderr)
+                return 1
+
             # Shared World: one client's time.control is visible to the other.
             step = {
                 "jsonrpc": "2.0",

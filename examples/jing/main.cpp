@@ -10442,6 +10442,7 @@ private:
         *out_json = nullptr;
         std::uint64_t after_seq = 0;
         std::int32_t timeout_ms = 0;
+        std::string transport = "auto";
         try {
             if (args_json != nullptr && args_json[0] != '\0') {
                 const nlohmann::json args =
@@ -10456,6 +10457,17 @@ private:
                     }
                     if (args["kind"].get<std::string>() != "video") {
                         return LIBLIUI_RESULT_UNSUPPORTED;
+                    }
+                }
+                if (args.contains("transport")) {
+                    if (!args["transport"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    transport = args["transport"].get<std::string>();
+                    if (transport != "auto" &&
+                        transport != "inline" &&
+                        transport != "artifact") {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
                     }
                 }
                 const auto timeout = args.value(
@@ -10507,14 +10519,46 @@ private:
         try {
             const std::size_t bytes =
                 static_cast<std::size_t>(info.stride) * info.height;
+            constexpr std::size_t inline_limit = 2u << 20;
+            const std::size_t base64_size = ((bytes + 2u) / 3u) * 4u;
+            const bool inline_fits = base64_size <= inline_limit;
+            if (transport == "inline" && !inline_fits) {
+                libliui_desktop_frame_release(frame);
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            const bool use_artifact =
+                transport == "artifact" ||
+                (transport == "auto" && !inline_fits);
+            App *const app_ref = app;
+            if (use_artifact && !app_ref->session_store) {
+                libliui_desktop_frame_release(frame);
+                return LIBLIUI_RESULT_INVALID_STATE;
+            }
+            nlohmann::json artifact;
+            if (use_artifact) {
+                const auto stored = app_ref->session_store->put_artifact(
+                    std::string_view(
+                        reinterpret_cast<const char *>(pixels), bytes),
+                    "image/bgra8");
+                if (!stored) {
+                    libliui_desktop_frame_release(frame);
+                    return LIBLIUI_RESULT_INTERNAL;
+                }
+                artifact = {
+                    {"id", stored->id},
+                    {"size", stored->size},
+                    {"media_type", stored->media_type},
+                    {"encoding", "bgra8"},
+                };
+            }
             nlohmann::json result = {
                 {"source", "desktop"},
                 {"media",
                  {
                      {"kind", "video"},
                      {"mime", "image/bgra8"},
-                     {"transport", "cpu"},
-                     {"inline_base64", true},
+                     {"transport", use_artifact ? "artifact" : "cpu"},
+                     {"inline_base64", !use_artifact},
                      {"seq", info.seq},
                      {"timestamp_ns", info.timestamp_ns},
                      {"width", info.width},
@@ -10529,10 +10573,15 @@ private:
                 {"format", "bgra8"},
                 {"timestamp_ns", info.timestamp_ns},
                 {"dropped", info.dropped},
-                {"image_base64",
-                 base64_encode_main(std::string_view(
-                     reinterpret_cast<const char *>(pixels), bytes))},
             };
+            if (use_artifact) {
+                result["media"]["artifact"] = artifact;
+                result["artifact_id"] = artifact["id"];
+            } else {
+                result["image_base64"] =
+                    base64_encode_main(std::string_view(
+                        reinterpret_cast<const char *>(pixels), bytes));
+            }
             const std::string text = result.dump();
             char *buffer =
                 static_cast<char *>(std::malloc(text.size() + 1));

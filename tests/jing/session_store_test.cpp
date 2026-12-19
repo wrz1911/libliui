@@ -582,6 +582,27 @@ int main() {
                               "utf8",
                       "artifact JSON helper returns range metadata");
             }
+            constexpr char binary_bytes[] =
+                "\x00\xff\x10\x80libliui-frame";
+            const std::string binary(
+                binary_bytes, sizeof(binary_bytes) - 1);
+            const auto saved =
+                store.put_artifact(binary, "image/bgra8");
+            check(saved.has_value(), "put binary media artifact");
+            if (saved) {
+                const auto read =
+                    store.read_artifact(saved->id, 0, binary.size());
+                check(read && *read == binary,
+                      "binary artifact round-trips raw bytes");
+                const auto binary_json = jing::artifact_read_json(
+                    store, saved->id, 0, binary.size());
+                const auto parsed_binary =
+                    nlohmann::json::parse(binary_json);
+                check(parsed_binary.value("encoding", "") ==
+                          "base64" &&
+                          parsed_binary.contains("data_base64"),
+                      "binary artifact JSON uses base64");
+            }
         }
         std::filesystem::remove_all(artifact_root, error);
     }
