@@ -460,29 +460,17 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-371 | AT-SPI 文本写回验收：真实总线客户端分别调用 Value、Text.AddSelection 与 Text.ScrollSubstringTo，验证 adapter 构造 args 并命中 World action；fixture 用节点更新回读状态 | 关闭 B-367 仅实现未验证的缺口；证明 AT 文本操作与 Agent 共用 World action 语义；B-367 |
 | B-368 | Notepad `--atspi` 切换到 Agency World 投影：移除内部 UI AtspiBridge 路径，创建 World/UI bridge/AT-SPI adapter；16ms 定时器同时处理 server_poll 与 atspi_process；每帧 sync UI bridge 后 sync adapter | 让真实应用的无障碍路径汇入同一 World；AT 写回（Value/文本/激活）复用 World action；B-367、B-362 |
 | B-369 | UI preview `--atspi` 切换到 Agency World 投影：移除内部 UI AtspiBridge 路径；与 `--agency` 共享 World、UI bridge、atspi adapter 和 16ms timer | 让两个已接入 World 的真实应用都使用统一的无障碍投影；保留旧 UI AtspiBridge 仅作为测试/内部遗留路径；B-368、B-367 |
-
 | B-406 | World 投影模块正式化：`ui_agency/bridge.h` → `ui_agency/projection.h`，`canvas_agency/bridge.h` → `canvas_agency/projection.h`，源文件与测试同步改名，ABI 头快照重建；历史规划/调研/AGENTS 轮次归档到 docs/history；主文档改为当前架构 | 消除“桥接层/改造期”的过渡叙事，统一模块表达；投影模块仍保持可选依赖方向；B-397、B-402、A-30 |
-
 | B-407 | 新增可选模块 `libliui_agency_host`：创建并拥有 World、可选 server 与 AT-SPI，提供 UI 线程 tick（推进 World 时间、server_poll、AT-SPI sync/process）；Notepad 与 UI preview 迁移，移除各自 World/server/AT-SPI 所有权与重复 poll；host 不安装 handler、不拥有语义状态 | 将应用侧组合根公共化，减少跨应用接线漂移；host 依赖 agency_atspi，因此是可选的 GUI 组合模块，core/ui/agency 不反向依赖 host；B-399、B-397、A-30 |
-
 | B-408 | Qimen 与 Canvas acceptance 迁移到 `libliui_agency_host`；四个真实应用（Notepad、UI preview、Qimen、Canvas acceptance）统一使用 Host 的 World、server/AT-SPI 与 tick；`libliui_agency_window_render_demo` 仍直接使用 Agency render provider | 完成组合根的统一落地，消除四个应用重复的 server/AT-SPI/时间接线；render demo 是 provider 示例，仍直接使用 Agency 内核 | B-407、A-30 |
-
 | B-409 | 新增 `libliui_core_text_context_*`：拥有默认字体回退与 shaping 状态、但不依赖 Window/GPU/Canvas 的可复用离屏文本上下文，提供 measure/hit/position/selection；C++ `DocumentHitTester` 通过它实现帧外命中 | 让文本布局与命中可以在事件处理阶段复用真实字体/排版逻辑，不再要求临时自建 Canvas；不改变原有 Canvas 文本 API，B-408、A-30 |
-
 | B-410 | 新增 `libliui_ui_document_hit_tester_*` 与 C++26 `DocumentHitTester`：借用主题、持有核心离屏文本上下文，提供 measure/position_at/link_at；景的会话/控制流选区改用该公共对象，并移除其对 `libliui_core_internal` 的直接链接 | 把景验证过的 Document 布局/命中能力下沉到公共 libui，减少应用内部依赖；不把 Document 绘制移出 Canvas，B-409、B-408 |
-
 | B-411 | 公共 `libliui::core::Window` 增加 `inject_pointer/key/text_input` C++ 封装；景接入 World `input.inject`，并暴露 `jing.wish` 的 focus/set_text_selection 与 `jing.tab.*` 的 invoke 动作 | 让外部 Agent 经同一输入/World 路径调试和驱动原生窗口；减少 C ABI 直调，不改公开 C ABI，B-409、B-407 |
-
 | B-412 | 景新增 `jing.chat` / `jing.log` 的 `scroll_pane` 节点：标准 `scroll` action（0/1 行、4/5 翻页）与 numeric 偏移/范围；`input.inject` 滚轮走同一滚动目标；World 同步移到 `draw` 末尾 | 让 Agent 可观察并驱动滚动，避免缓存最大范围比消息内容晚一帧；`jing.agency` 用滚轮注入和语义滚动验收，B-411 |
-
 | B-413 | Agent 新增可重置的 `abort_requested_`、`request_abort()`、`turn_cancelled` 与 `queued_message` 事件；排队消息在被消费时进入历史/UI；UI 停止/World `wish.cancel` 与 RPC `abort` 走同一路径，未消费队列退回输入或 abort 响应 | 让停止当前轮与关闭 Agent 解耦，且排队消息不会写入半截会话后丢失；保留当前轮已产生的历史，不新增持久表；B-412、B-411、B-409 |
-
 | B-414 | `libliui_net_request` 追加可选 cancel 回调（旧 struct_size 仍接受）；C++ `Request.cancelled`、libcurl 进度回调与 Agent `perform_openai_stream` 取消参数贯通 | 让模型流式请求可被当前轮 abort 及时中断，而非等待超时；B-413 |
-
 | B-415 | 新增 `user_checkpoints` 表与 `save_user_checkpoint`/`fork_from_entry`；每条用户消息保存进入历史前的 Agent 快照，`AgentEvent.history` 携带排队消息的检查点；`session.fork_from`、消息右键菜单与 RPC 共用；`fork_current` 复制检查点 | 从历史用户消息之前分叉并恢复可继续的 Agent 历史，同时保持完整分支可用；原会话不变，不新建树状事件库；B-413、B-411 |
-
 | B-416 | 景侧栏会话列表按 `parent_id` 生成父子森林、按更新时间排序并缩进；`sessions_parent` 索引；消息右键菜单增加“从此消息分支”，分支前把原消息退回输入 | 在现有 SQLite `parent_id` 上呈现真正的分支树，并把消息级分支接到同一存储/Agent 路径；B-415、B-410 |
-
 | B-417 | 景侧栏新增单行会话搜索框与范围切换，复用 `SessionStore::search` 的 FTS5/trigram 与短查询 LIKE 回退；结果点击/Enter 打开会话、加载更早事件并切换到轨迹定位；`jing.search` World 节点同步查询和结果数 | 把已有会话检索能力接进界面与可测试控制面，不复制索引或新建搜索服务；输入仍走现有窗口回调，B-416、B-408 |
 | B-418 | 公共 core 文本 ABI 追加 `libliui_core_text_grapheme_next/prev/floor/ceil`，用 UTF-8 字节偏移暴露 UAX #29 边界；调用方借用文本指针，偏移越界钳制 | 公共文本控件需要与内部 TextEdit 一致的字素语义，但不能调用隐藏的 core 内部符号；同步 core ABI 快照，B-24、B-409 |
 | B-419 | 公共 UI 增加有状态 `libliui_ui_text_edit_*` 与 C++26 `ui::TextEdit`（opaque handle、描述结构体、`struct_size`、UTF-8 字节偏移、create/destroy），管理文本、grapheme 选区、撤销/重做、IME preedit、按键文本回退和多行/单行插入；`apply_text_input` 按协议顺序处理 delete→commit→preedit 并合并为单个撤销快照；不包含布局、主题、窗口或键位映射 | 把景私有的多行编辑器状态和 IME/undo 逻辑下沉到公共 libui，同时保留应用对视觉换行、滚动和快捷键的所有权；公共 C ABI 作为稳定边界，B-417、B-418、B-17 |
@@ -680,8 +668,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-611 | 资源 GPU 延迟销毁：`Gradient`/`Image`/旧式 `Texture`/`Layer` 的 C 销毁入口改用 `defer_destroy_texture`，把 GPU texture 实际释放推迟到帧提交/读回之后；离屏瞬态 Gradient 回归在修复前可复现 `VK_ERROR_DEVICE_LOST`，修复后通过；真实窗口瞬态 Gradient 也通过。公开 Canvas/LLM 文档改述“句柄最后一次绘制调用后可销毁，但销毁后不可用；Material 仍需活到提交”；静态资源缓存仍是性能建议 | 用户目标要求检查资源生命周期与砖块可靠性；Layer 已延迟销毁而 Gradient/Image/Texture 仍立即销毁，真实/离屏回调中丢弃句柄会造成未提交绘制引用已释放纹理；保持公开 ABI/协议，不把源码陷阱留给 Agent；性能上仍需缓存静态资源 |
 | B-612 | 真实窗口 Canvas 路径基准：新增 `libliui_window_canvas_bench`/`bench-window-canvas.sh`，对比 reuse/recreate/new；64 条路径、960x600、5 帧预热 + 30 帧，记录中位数约为 0.034/0.057/20.8ms；逐帧 capture_next 读回在 0 路径也约 323ms/帧，排除在成本口径外 | 用户目标要求用真实窗口帧基准发现成本；已有 canvas_stencil 微基准不覆盖真实窗口回调，同步 mask 生成在每帧新几何下仍可能是主要成本；只用 record callback 与调度间隔，诚实标注不是完整 GPU timestamp；不因此直接改渲染架构 |
 | B-613 | shell/PTY 等待错误：`waitpid` 失败（特别是宿主忽略 SIGCHLD 导致 ECHILD）不再把 status 0 当作成功；`run_shell`/`run_pty` 返回 `LIBLIUI_RESULT_PLATFORM`，最终 wait 路径处理 EINTR 并报告失败；`unix.shell` 增加 shell 与 PTY 在 SIGCHLD 忽略下的错误回归 | 用户目标要求 UNIX 运行生命周期可靠性；实际复现中 `SIGCHLD` 被忽略时 `exit 7` 会被当前实现报成成功；不能伪造退出状态；不改变正常路径与公开 ABI，只收紧错误语义 |
-
 | B-614 | unixd PTY 默认超时与线程安全：`shell.start` 在 `timeout_ms: 0` 时先规范为 30000ms，修复 tty 路径立即超时；PTY master 创建即 O_NONBLOCK，slave 用 ptsname_r；unixd PTY 子进程清空信号屏蔽；`unixd.protocol` 新增 tty + timeout_ms=0 回归（修复前复现 timed_out=true） | 用户目标要求 UNIX 服务协议一致与运行可靠性；文档约定 timeout_ms=0 使用默认值，但 PTY 路径直接按 0 截止；并发 PTY 的 ptsname 静态缓冲和发布前 master 阻塞也是实际风险；不新增协议/API |
+| B-615 | unixd session 输出上限：`shell.output` 队列最多 256 个事件，队列满时设置 `session output queue exceeded` 并终止进程组；PTY 最终 stdout 捕获上限 4 MiB 并设置 `truncated`；`unixd.protocol` 增加普通与 PTY 的持续输出回归 | 用户目标要求 UNIX 服务可靠和资源有界；持久 session 的事件队列和 PTY `output` 在客户端不轮询/持续写入时可无限增长；上限只约束异常积压，正常小输出和轮询路径不变；不新增协议字段 |
 
 ## 3. 继承自 Lyren
 

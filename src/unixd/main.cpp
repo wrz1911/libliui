@@ -55,6 +55,8 @@ constexpr std::string_view protocol_name = "libliui-unix/0.1";
 constexpr std::size_t max_frame_bytes = 16u * 1024u * 1024u;
 constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
 constexpr std::uint32_t default_timeout_ms = 30000;
+constexpr std::size_t max_session_events = 256;
+constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
 
 volatile std::sig_atomic_t stop_requested = 0;
 
@@ -199,6 +201,24 @@ std::mutex sessions_mutex;
 std::map<std::string, std::shared_ptr<ShellSession>> sessions;
 std::uint64_t next_session_id = 1;
 
+bool queue_session_event(ShellSession &session, nlohmann::json event) {
+    bool queued = true;
+    {
+        std::lock_guard lock(session.mutex);
+        if (session.events.size() >= max_session_events) {
+            if (session.error.empty()) {
+                session.error = "session output queue exceeded";
+            }
+            session.stop = true;
+            queued = false;
+        } else {
+            session.events.push_back(std::move(event));
+        }
+    }
+    session.cv.notify_all();
+    return queued;
+}
+
 bool LIBLIUI_CALL session_stream(
     void *userdata, libliui_unix_stream_kind stream,
     const char *data, std::uint32_t length) {
@@ -212,12 +232,7 @@ bool LIBLIUI_CALL session_stream(
         stream == LIBLIUI_UNIX_STREAM_STDERR ? "stderr" : "stdout";
     event["data_base64"] = base64_encode(
         std::string_view(data, static_cast<std::size_t>(length)));
-    {
-        std::lock_guard lock(session->mutex);
-        session->events.push_back(std::move(event));
-    }
-    session->cv.notify_all();
-    return true;
+    return queue_session_event(*session, std::move(event));
 }
 
 bool LIBLIUI_CALL session_continue(void *userdata) {
@@ -318,6 +333,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         (void)::fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
     }
     std::string output;
+    bool truncated = false;
     bool timed_out = false;
     bool cancelled = false;
     bool reaped = false;
@@ -328,24 +344,33 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         std::chrono::steady_clock::now() +
         std::chrono::milliseconds(timeout_ms);
     auto kill_deadline = deadline;
+    const auto record_output = [&](const char *data, std::size_t count) {
+        const std::size_t room =
+            output.size() < max_session_result_bytes
+                ? max_session_result_bytes - output.size()
+                : 0;
+        const std::size_t take = std::min(room, count);
+        output.append(data, take);
+        if (take < count) {
+            truncated = true;
+        }
+        nlohmann::json event;
+        event["event"] = "shell.output";
+        event["stream"] = "stdout";
+        event["data_base64"] = base64_encode(std::string_view(data, count));
+        return queue_session_event(*session, std::move(event));
+    };
     while (!reaped) {
         std::array<char, 8192> buffer{};
         for (;;) {
             const ssize_t count =
                 ::read(master_fd, buffer.data(), buffer.size());
             if (count > 0) {
-                const std::string_view chunk(
-                    buffer.data(), static_cast<std::size_t>(count));
-                output.append(chunk);
-                nlohmann::json event;
-                event["event"] = "shell.output";
-                event["stream"] = "stdout";
-                event["data_base64"] = base64_encode(chunk);
-                {
-                    std::lock_guard lock(session->mutex);
-                    session->events.push_back(std::move(event));
+                if (!record_output(
+                        buffer.data(),
+                        static_cast<std::size_t>(count))) {
+                    break;
                 }
-                session->cv.notify_all();
                 continue;
             }
             if (count < 0 && errno == EINTR) {
@@ -389,18 +414,10 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         const ssize_t count =
             ::read(master_fd, buffer.data(), buffer.size());
         if (count > 0) {
-            const std::string_view chunk(
-                buffer.data(), static_cast<std::size_t>(count));
-            output.append(chunk);
-            nlohmann::json event;
-            event["event"] = "shell.output";
-            event["stream"] = "stdout";
-            event["data_base64"] = base64_encode(chunk);
-            {
-                std::lock_guard lock(session->mutex);
-                session->events.push_back(std::move(event));
+            if (!record_output(buffer.data(),
+                               static_cast<std::size_t>(count))) {
+                break;
             }
-            session->cv.notify_all();
             continue;
         }
         if (count < 0 && errno == EINTR) {
@@ -424,7 +441,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         result["term_signal"] =
             WIFSIGNALED(status) ? WTERMSIG(status) : 0;
         result["timed_out"] = timed_out;
-        result["truncated"] = false;
+        result["truncated"] = truncated;
         result["stdout_base64"] = base64_encode(output);
         result["stderr_base64"] = "";
         session->result = std::move(result);

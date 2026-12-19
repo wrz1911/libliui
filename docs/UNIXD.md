@@ -105,6 +105,12 @@ unit 文件见
 （合并 stdout/stderr、Ctrl-D、窗口大小）；景的远端 `shell_tty` 已接到该
 模式。
 
+会话输出有内存上限：`shell.output` 事件队列最多保留 256 个事件（每个底层
+read chunk 一个事件）。客户端长期不轮询导致队列满时，服务端设置
+`session output queue exceeded` 错误并终止命令，而不是无限增长内存。PTY 的
+最终 stdout 捕获另有 4 MiB 上限，超出时结果 `truncated: true`；普通管道
+路径复用 `libliui_unix` 的 4 MiB 捕获上限。
+
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
 WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
@@ -289,6 +295,8 @@ PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
 - `shell.run.stream` 的事件行与最终结果；
 - `shell.start`/`shell.poll`/`shell.input`/`shell.signal` 的 stdin 与信号；
 - `shell.start` 的 PTY `timeout_ms: 0` 使用默认超时，而不是立即超时；
+- 普通与 PTY session 在客户端不轮询、输出量超过 256 个 chunk 时终止并返回
+  `session output queue exceeded`；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；

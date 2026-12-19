@@ -3913,3 +3913,17 @@ ctest --test-dir build -R '^(unix\.shell|unixd\.protocol)$' --output-on-failure
   信号屏蔽；这些改动不改变公开 ABI/协议；
 - 测试日志中的 `SyntaxWarning`（Python 对 `finally` 中 `return` 的提示）
   是既有夹具提示，不影响结果。
+
+
+## 182. unixd session 输出上限（B-615，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
+```
+
+- `unixd.protocol` 分别以普通和 `tty: true` 的 `shell.start` 运行持续输出
+  `yes`，在客户端不轮询的情况下等待队列填满；
+- 服务端必须终止命令，并在快照结果中返回包含 `queue` 的错误；两条路径都必须
+  在测试超时前结束；
+- PTY 最终 stdout 捕获上限 4 MiB、`truncated` 的设置通过同一实现路径维护；
+- 输出上限只限制异常积压，不改变小输出/正常轮询协议。

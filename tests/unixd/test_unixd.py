@@ -424,6 +424,53 @@ def main() -> int:
                 )
                 return 1
 
+            for capped_tty in (False, True):
+                capped_started = call(
+                    sock,
+                    {
+                        "op": "shell.start",
+                        "command": "yes",
+                        "timeout_ms": 5000,
+                        "tty": capped_tty,
+                        **({"stdin": False} if not capped_tty else {}),
+                    },
+                )["result"]
+                capped_id = capped_started.get("job_id")
+                if not capped_id:
+                    print(
+                        f"shell.start output-cap job returned no job_id: "
+                        f"{capped_started}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                # Leave the output queued without polling so the service must
+                # apply the queue bound and stop the runaway producer.
+                time.sleep(0.5)
+                capped_finished = None
+                for _ in range(100):
+                    polled = call(
+                        sock,
+                        {
+                            "op": "shell.poll",
+                            "job_id": capped_id,
+                            "wait_ms": 100,
+                            "max_events": 1000,
+                        },
+                    )["result"]
+                    if polled.get("finished"):
+                        capped_finished = polled
+                        break
+                if (
+                    capped_finished is None
+                    or "queue" not in str(capped_finished.get("error", ""))
+                ):
+                    print(
+                        f"session output queue was not bounded "
+                        f"(tty={capped_tty}): {capped_finished}",
+                        file=sys.stderr,
+                    )
+                    return 1
+
             timed = call(
                 sock,
                 {
