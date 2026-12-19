@@ -294,6 +294,10 @@
   KWin 可用时工作；点击内容用 `client_geometry`，scale 用
   `active_output.device_pixel_ratio`；不引入 `ext-foreign-toplevel-list`
   依赖。
+- 高层输入（B-513）：键名映射、`session_key`、`session_keycombo`、`session_text`；
+  ASCII 用 US 布局 + 自动 Shift；非 ASCII 走 Klipper 剪贴板 + Ctrl+V，
+  是 KDE 特有 Unicode 插入，不是 IME composition，且覆盖剪贴板；
+  `input.desktop` 支持 `key`/`keycombo`/`text`，原 keycode 兼容。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

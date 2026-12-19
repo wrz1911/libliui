@@ -2630,3 +2630,19 @@ cmake --build build --target libliui_desktop libliui_jing -j 4
   窗口返回 `ok=true` 并清理临时脚本；
 - 窗口枚举/激活依赖本机 KWin scripting，不加入跨环境 CI；对普通应用窗口
   的实际激活仍需人工验证。
+
+## 102. 高层键盘/文本输入（B-513，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_desktop_keys_test libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^desktop\.keys$' --output-on-failure
+```
+
+- `libliui_desktop_keycode_from_name`/`session_key`/`session_keycombo`/
+  `session_text` 已加入；`desktop.keys` 验证键名/别名/null 输入；
+- ASCII 文本走 US 布局与自动 Shift；clipboard 模式经 Klipper D-Bus
+  `setClipboardContents` + Ctrl+V 插入任意 UTF-8；
+- `input.desktop` 支持 `key`/`keycombo`/`text` 高层事件，保留原 keycode；
+- 2026-12-19 实测 Klipper 可用、真实剪贴板读写验证；真实 KWrite 中文
+  插入与 `keycombo` 端到端仍需人工验收，不加入 CI。

@@ -378,6 +378,8 @@
 - KWin 窗口管理（B-512）：`windows_json`/`activate_window_json` 与景
   `desktop.windows`/`desktop.activate_window` 命令已加入；真实 KWin
   探针验证窗口列表、逻辑几何、DPR 和激活事务；
+- 高层键盘/文本（B-513）：键名映射、组合键、ASCII 文本和 Klipper
+  剪贴板 UTF-8 插入已加入；真实 IME 组合状态仍未接管；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

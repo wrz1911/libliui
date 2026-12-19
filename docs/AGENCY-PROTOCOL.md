@@ -501,8 +501,20 @@ INVALID_ARGUMENT），不是静默断连；`auto` 始终会自动改走 artifact
 `input` capability 的桌面来源。参数与 `input.inject` 一样使用 `event`
 对象，但 provider 把它交给 EIS/libei 桌面输入；当前支持 pointer
 move/press/release/scroll、key（evdev `keycode`）与 touch
-down/move/up/cancel（id + x/y）。它同样需要 `input` grant 和 portal
-授权，不另设 desktop capability。
+down/move/up/cancel（id + x/y）。另外支持高层键盘动作：
+
+```json
+{"type":"key","key":"enter","phase":"press"}
+{"type":"keycombo","combo":"ctrl+s"}
+{"type":"text","text":"hello","mode":"keyboard"}
+{"type":"text","text":"你好","mode":"clipboard"}
+```
+
+`key` 名字支持 Linux 键名/别名和单字符；`keycombo` 按 `+` 分隔并逆序
+释放；`text` 的 `keyboard` 模式仅支持 ASCII（US 布局），`clipboard`
+模式通过 Klipper 设置剪贴板并 Ctrl+V 插入任意 UTF-8，不是输入法组合
+状态，且会覆盖用户剪贴板。原始 `keycode` 事件保持兼容。它同样需要
+`input` grant 和 portal 授权，不另设 desktop capability。
 
 ### 多 handler 路由
 

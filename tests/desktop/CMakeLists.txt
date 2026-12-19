@@ -25,6 +25,14 @@ add_test(NAME desktop.ocr
         ${CMAKE_CURRENT_SOURCE_DIR}/ocr-hello.png)
 set_tests_properties(desktop.ocr PROPERTIES TIMEOUT 30)
 
+add_executable(libliui_desktop_keys_test test_desktop_keys.cpp)
+target_link_libraries(libliui_desktop_keys_test PRIVATE libliui_desktop)
+target_compile_options(libliui_desktop_keys_test PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers)
+add_test(NAME desktop.keys COMMAND libliui_desktop_keys_test)
+set_tests_properties(desktop.keys PROPERTIES TIMEOUT 20)
+
 find_program(DBUS_RUN_SESSION dbus-run-session)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(DBUS_RUN_SESSION AND Python3_Interpreter_FOUND)

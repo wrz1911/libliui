@@ -277,6 +277,26 @@ Wayland 没有通用的跨客户端窗口枚举/激活协议，本机 KWin 6.8.4
 `UNSUPPORTED`。能力报告中的 `kwin_windows` 机制当前 `available=true,
 implemented=true`。
 
+### 3.10 高层键盘与文本输入
+
+在原始 evdev keycode 之上追加：
+
+- `libliui_desktop_keycode_from_name`：把 `enter`/`ctrl`/`shift`/`f12`/
+  单字符/标点等名字映射为物理 keycode；
+- `libliui_desktop_session_key`：按名字发送 press/release；
+- `libliui_desktop_session_keycombo`：解析 `ctrl+shift+a` 一类组合，按
+  修饰键、主键、逆序释放执行；
+- `libliui_desktop_session_text`：
+  - `KEYBOARD` 模式按 US 布局输入 ASCII（大小写和常见符号自动处理
+    Shift），非 ASCII 返回 `UNSUPPORTED`；
+  - `CLIPBOARD` 模式通过 KDE Klipper D-Bus 设置剪贴板并发送 `Ctrl+V`，
+    可插入任意 UTF-8（含中文）；这是 KDE 特有的 Unicode 文本插入路径，
+    不是输入法组合（IME composition），并且会覆盖用户剪贴板。
+
+文本输入要求 EIS 键盘设备已 ready；`input.desktop` 也接受
+`key`、`keycombo`、`text` 三种高层事件。真正的输入法候选/组合状态仍
+由目标应用与输入法控制，不在本模块内伪造。
+
 ## 4. 模块与构建边界
 
 ### 4.1 目标与依赖

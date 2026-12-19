@@ -29,6 +29,7 @@
 #include <vector>
 
 #include <libei.h>
+#include <linux/input-event-codes.h>
 #include <nlohmann/json.hpp>
 #include <png.h>
 #include <pipewire/context.h>
@@ -2725,6 +2726,267 @@ std::string normalize_window_id(std::string_view value) {
     return result;
 }
 
+std::optional<std::uint32_t> keycode_for_name(std::string_view input) {
+    std::string name;
+    name.reserve(input.size());
+    for (const char character : input) {
+        if (!std::isspace(static_cast<unsigned char>(character))) {
+            name.push_back(static_cast<char>(
+                std::tolower(static_cast<unsigned char>(character))));
+        }
+    }
+    if (name.empty()) {
+        return std::nullopt;
+    }
+    if (name.size() == 1) {
+        const char character = name[0];
+        if (character >= 'a' && character <= 'z') {
+            return KEY_A +
+                   static_cast<std::uint32_t>(character - 'a');
+        }
+        if (character >= '0' && character <= '9') {
+            return KEY_0 +
+                   static_cast<std::uint32_t>(character - '0');
+        }
+        switch (character) {
+        case '-':
+            return KEY_MINUS;
+        case '=':
+            return KEY_EQUAL;
+        case '[':
+            return KEY_LEFTBRACE;
+        case ']':
+            return KEY_RIGHTBRACE;
+        case '\\':
+            return KEY_BACKSLASH;
+        case ';':
+            return KEY_SEMICOLON;
+        case '\'':
+            return KEY_APOSTROPHE;
+        case '`':
+            return KEY_GRAVE;
+        case ',':
+            return KEY_COMMA;
+        case '.':
+            return KEY_DOT;
+        case '/':
+            return KEY_SLASH;
+        default:
+            return std::nullopt;
+        }
+    }
+    static constexpr std::pair<std::string_view, std::uint32_t> names[] = {
+        {"enter", KEY_ENTER},          {"return", KEY_ENTER},
+        {"esc", KEY_ESC},              {"escape", KEY_ESC},
+        {"tab", KEY_TAB},              {"space", KEY_SPACE},
+        {"backspace", KEY_BACKSPACE},  {"delete", KEY_DELETE},
+        {"del", KEY_DELETE},           {"insert", KEY_INSERT},
+        {"home", KEY_HOME},            {"end", KEY_END},
+        {"pageup", KEY_PAGEUP},        {"pagedown", KEY_PAGEDOWN},
+        {"up", KEY_UP},                {"down", KEY_DOWN},
+        {"left", KEY_LEFT},            {"right", KEY_RIGHT},
+        {"shift", KEY_LEFTSHIFT},      {"leftshift", KEY_LEFTSHIFT},
+        {"rightshift", KEY_RIGHTSHIFT},
+        {"ctrl", KEY_LEFTCTRL},        {"control", KEY_LEFTCTRL},
+        {"leftctrl", KEY_LEFTCTRL},    {"rightctrl", KEY_RIGHTCTRL},
+        {"alt", KEY_LEFTALT},          {"leftalt", KEY_LEFTALT},
+        {"rightalt", KEY_RIGHTALT},
+        {"meta", KEY_LEFTMETA},        {"super", KEY_LEFTMETA},
+        {"win", KEY_LEFTMETA},         {"leftmeta", KEY_LEFTMETA},
+        {"rightmeta", KEY_RIGHTMETA},
+        {"capslock", KEY_CAPSLOCK},    {"numlock", KEY_NUMLOCK},
+        {"pause", KEY_PAUSE},          {"print", KEY_SYSRQ},
+        {"menu", KEY_MENU},            {"compose", KEY_COMPOSE},
+    };
+    for (const auto &[candidate, code] : names) {
+        if (name == candidate) {
+            return code;
+        }
+    }
+    if (name.size() >= 2 && name.size() <= 3 && name[0] == 'f') {
+        int number = 0;
+        for (std::size_t index = 1; index < name.size(); ++index) {
+            if (name[index] < '0' || name[index] > '9') {
+                return std::nullopt;
+            }
+            number = number * 10 + (name[index] - '0');
+        }
+        static constexpr std::uint32_t function_keys[] = {
+            KEY_F1,  KEY_F2,  KEY_F3,  KEY_F4,  KEY_F5,  KEY_F6,
+            KEY_F7,  KEY_F8,  KEY_F9,  KEY_F10, KEY_F11, KEY_F12,
+        };
+        if (number >= 1 && number <= 12) {
+            return function_keys[number - 1];
+        }
+    }
+    return std::nullopt;
+}
+
+bool ascii_key(char character, std::uint32_t &code, bool &shift) {
+    shift = false;
+    if (character >= 'a' && character <= 'z') {
+        code = KEY_A + static_cast<std::uint32_t>(character - 'a');
+        return true;
+    }
+    if (character >= 'A' && character <= 'Z') {
+        code = KEY_A + static_cast<std::uint32_t>(character - 'A');
+        shift = true;
+        return true;
+    }
+    if (character >= '0' && character <= '9') {
+        code = KEY_0 + static_cast<std::uint32_t>(character - '0');
+        return true;
+    }
+    switch (character) {
+    case ' ':
+        code = KEY_SPACE;
+        return true;
+    case '\n':
+        code = KEY_ENTER;
+        return true;
+    case '\t':
+        code = KEY_TAB;
+        return true;
+    case '-':
+        code = KEY_MINUS;
+        return true;
+    case '=':
+        code = KEY_EQUAL;
+        return true;
+    case '[':
+        code = KEY_LEFTBRACE;
+        return true;
+    case ']':
+        code = KEY_RIGHTBRACE;
+        return true;
+    case '\\':
+        code = KEY_BACKSLASH;
+        return true;
+    case ';':
+        code = KEY_SEMICOLON;
+        return true;
+    case '\'':
+        code = KEY_APOSTROPHE;
+        return true;
+    case '`':
+        code = KEY_GRAVE;
+        return true;
+    case ',':
+        code = KEY_COMMA;
+        return true;
+    case '.':
+        code = KEY_DOT;
+        return true;
+    case '/':
+        code = KEY_SLASH;
+        return true;
+    case '!':
+        code = KEY_1;
+        shift = true;
+        return true;
+    case '@':
+        code = KEY_2;
+        shift = true;
+        return true;
+    case '#':
+        code = KEY_3;
+        shift = true;
+        return true;
+    case '$':
+        code = KEY_4;
+        shift = true;
+        return true;
+    case '%':
+        code = KEY_5;
+        shift = true;
+        return true;
+    case '^':
+        code = KEY_6;
+        shift = true;
+        return true;
+    case '&':
+        code = KEY_7;
+        shift = true;
+        return true;
+    case '*':
+        code = KEY_8;
+        shift = true;
+        return true;
+    case '(':
+        code = KEY_9;
+        shift = true;
+        return true;
+    case ')':
+        code = KEY_0;
+        shift = true;
+        return true;
+    case '_':
+        code = KEY_MINUS;
+        shift = true;
+        return true;
+    case '+':
+        code = KEY_EQUAL;
+        shift = true;
+        return true;
+    case '{':
+        code = KEY_LEFTBRACE;
+        shift = true;
+        return true;
+    case '}':
+        code = KEY_RIGHTBRACE;
+        shift = true;
+        return true;
+    case '|':
+        code = KEY_BACKSLASH;
+        shift = true;
+        return true;
+    case ':':
+        code = KEY_SEMICOLON;
+        shift = true;
+        return true;
+    case '"':
+        code = KEY_APOSTROPHE;
+        shift = true;
+        return true;
+    case '~':
+        code = KEY_GRAVE;
+        shift = true;
+        return true;
+    case '<':
+        code = KEY_COMMA;
+        shift = true;
+        return true;
+    case '>':
+        code = KEY_DOT;
+        shift = true;
+        return true;
+    case '?':
+        code = KEY_SLASH;
+        shift = true;
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool klipper_set_clipboard(std::string_view text) {
+    sd_bus *bus = nullptr;
+    if (sd_bus_open_user(&bus) < 0 || bus == nullptr) {
+        return false;
+    }
+    (void)sd_bus_set_method_call_timeout(bus, 3'000'000);
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    const std::string value(text);
+    const int result = sd_bus_call_method(
+        bus, "org.kde.klipper", "/klipper", "org.kde.klipper.klipper",
+        "setClipboardContents", &error, &reply, "s", value.c_str());
+    sd_bus_message_unref(reply);
+    sd_bus_error_free(&error);
+    sd_bus_flush_close_unref(bus);
+    return result >= 0;
+}
+
 std::string window_list_script(std::string_view service_name,
                                std::string_view object_path,
                                std::string_view plugin_name) {
@@ -3325,6 +3587,173 @@ libliui_desktop_session_keycode(libliui_desktop_session *session,
     event.code = keycode;
     event.pressed = pressed != 0;
     return enqueue_input(session, event);
+}
+
+extern "C" libliui_result
+libliui_desktop_keycode_from_name(const char *name,
+                                  std::uint32_t *out_keycode) {
+    if (name == nullptr || out_keycode == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    const auto code = keycode_for_name(name);
+    if (!code) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_keycode = *code;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_desktop_session_key(libliui_desktop_session *session,
+                            const char *name, int pressed) {
+    std::uint32_t code = 0;
+    const libliui_result result =
+        libliui_desktop_keycode_from_name(name, &code);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    return libliui_desktop_session_keycode(session, code, pressed);
+}
+
+extern "C" libliui_result
+libliui_desktop_session_keycombo(libliui_desktop_session *session,
+                                 const char *combo) {
+    if (session == nullptr || combo == nullptr || combo[0] == '\0') {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::vector<std::uint32_t> codes;
+    std::string_view remaining(combo);
+    while (true) {
+        const std::size_t separator = remaining.find('+');
+        const std::string_view token = remaining.substr(0, separator);
+        const auto code = keycode_for_name(token);
+        if (!code) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+        codes.push_back(*code);
+        if (separator == std::string_view::npos) {
+            break;
+        }
+        remaining = remaining.substr(separator + 1);
+        if (remaining.empty()) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    }
+    if (codes.empty()) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    for (std::size_t index = 0; index + 1 < codes.size(); ++index) {
+        const libliui_result result = libliui_desktop_session_keycode(
+            session, codes[index], 1);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+    }
+    const libliui_result press = libliui_desktop_session_keycode(
+        session, codes.back(), 1);
+    if (press != LIBLIUI_RESULT_OK) {
+        return press;
+    }
+    const libliui_result release = libliui_desktop_session_keycode(
+        session, codes.back(), 0);
+    for (std::size_t index = codes.size() - 1; index > 0; --index) {
+        (void)libliui_desktop_session_keycode(
+            session, codes[index - 1], 0);
+    }
+    return release;
+}
+
+extern "C" libliui_result
+libliui_desktop_session_text(libliui_desktop_session *session,
+                             const char *utf8, std::uint32_t mode) {
+    if (session == nullptr || utf8 == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (mode == 0) {
+        mode = LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD;
+    }
+    if (mode != LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD &&
+        mode != LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (utf8[0] == '\0') {
+        return LIBLIUI_RESULT_OK;
+    }
+    if ((session->input_ready_bits.load() &
+         LIBLIUI_DESKTOP_INPUT_KEYBOARD) == 0) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (mode == LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD) {
+        if (!klipper_set_clipboard(utf8)) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        libliui_result result = libliui_desktop_session_keycode(
+            session, KEY_LEFTCTRL, 1);
+        if (result != LIBLIUI_RESULT_OK) {
+            return result;
+        }
+        result = libliui_desktop_session_keycode(session, KEY_V, 1);
+        if (result == LIBLIUI_RESULT_OK) {
+            result = libliui_desktop_session_keycode(session, KEY_V, 0);
+        }
+        (void)libliui_desktop_session_keycode(
+            session, KEY_LEFTCTRL, 0);
+        return result;
+    }
+    std::vector<std::pair<std::uint32_t, bool>> actions;
+    for (const unsigned char *cursor =
+             reinterpret_cast<const unsigned char *>(utf8);
+         *cursor != 0; ++cursor) {
+        if (*cursor >= 0x80u) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        const char character = static_cast<char>(*cursor);
+        if (character == '\r') {
+            continue;
+        }
+        std::uint32_t code = 0;
+        bool shift = false;
+        if (!ascii_key(character, code, shift)) {
+            return LIBLIUI_RESULT_UNSUPPORTED;
+        }
+        actions.emplace_back(code, shift);
+    }
+    for (const auto &[code, shift] : actions) {
+        if (shift) {
+            const libliui_result result =
+                libliui_desktop_session_keycode(
+                    session, KEY_LEFTSHIFT, 1);
+            if (result != LIBLIUI_RESULT_OK) {
+                return result;
+            }
+        }
+        const libliui_result press =
+            libliui_desktop_session_keycode(session, code, 1);
+        if (press != LIBLIUI_RESULT_OK) {
+            if (shift) {
+                (void)libliui_desktop_session_keycode(
+                    session, KEY_LEFTSHIFT, 0);
+            }
+            return press;
+        }
+        const libliui_result release =
+            libliui_desktop_session_keycode(session, code, 0);
+        if (shift) {
+            const libliui_result shift_release =
+                libliui_desktop_session_keycode(
+                    session, KEY_LEFTSHIFT, 0);
+            if (release == LIBLIUI_RESULT_OK) {
+                if (shift_release != LIBLIUI_RESULT_OK) {
+                    return shift_release;
+                }
+            }
+        }
+        if (release != LIBLIUI_RESULT_OK) {
+            return release;
+        }
+    }
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result

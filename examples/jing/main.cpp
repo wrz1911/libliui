@@ -10845,6 +10845,20 @@ private:
         }
         libliui_desktop_session *session = app->desktop_session_;
         if (type == "key") {
+            if (event.contains("key") && event["key"].is_string()) {
+                if (!event.contains("phase") ||
+                    !event["phase"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string phase =
+                    event["phase"].get<std::string>();
+                if (phase != "press" && phase != "release") {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                return libliui_desktop_session_key(
+                    session, event["key"].get<std::string>().c_str(),
+                    phase == "press" ? 1 : 0);
+            }
             if (!event.contains("keycode") ||
                 !event["keycode"].is_number_integer() ||
                 !event.contains("phase") ||
@@ -10858,6 +10872,38 @@ private:
             return libliui_desktop_session_keycode(
                 session, event["keycode"].get<std::uint32_t>(),
                 phase == "press" ? 1 : 0);
+        }
+        if (type == "keycombo") {
+            if (!event.contains("combo") ||
+                !event["combo"].is_string()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            return libliui_desktop_session_keycombo(
+                session, event["combo"].get<std::string>().c_str());
+        }
+        if (type == "text") {
+            if (!event.contains("text") ||
+                !event["text"].is_string()) {
+                return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            std::uint32_t mode = LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD;
+            if (event.contains("mode")) {
+                if (!event["mode"].is_string()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                const std::string name =
+                    event["mode"].get<std::string>();
+                if (name == "keyboard") {
+                    mode = LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD;
+                } else if (name == "clipboard") {
+                    mode = LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD;
+                } else {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+            }
+            return libliui_desktop_session_text(
+                session, event["text"].get<std::string>().c_str(),
+                mode);
         }
         if (type == "touch") {
             if (!event.contains("id") ||

@@ -272,6 +272,42 @@ LIBLIUI_DESKTOP_API libliui_result
 libliui_desktop_session_keycode(libliui_desktop_session *session,
                                 uint32_t keycode, int pressed);
 
+typedef enum libliui_desktop_text_mode {
+    LIBLIUI_DESKTOP_TEXT_MODE_KEYBOARD = 1u,
+    LIBLIUI_DESKTOP_TEXT_MODE_CLIPBOARD = 2u
+} libliui_desktop_text_mode;
+
+/*
+ * Key names use Linux input key names/aliases such as "a", "enter",
+ * "ctrl", "shift", "f12", or punctuation. keycode_from_name returns the
+ * physical keycode without applying modifiers. session_key maps a name and
+ * forwards a press/release; session_keycombo handles names like
+ * "ctrl+shift+a" by pressing modifiers, the last key, then releasing in
+ * reverse. These APIs require the portal keyboard grant and a resumed EIS
+ * keyboard device for delivery.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_keycode_from_name(const char *name,
+                                  uint32_t *out_keycode);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_key(libliui_desktop_session *session,
+                            const char *name, int pressed);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_keycombo(libliui_desktop_session *session,
+                                 const char *combo);
+
+/*
+ * Insert text. KEYBOARD mode types ASCII using a US layout; non-ASCII
+ * returns UNSUPPORTED. CLIPBOARD mode sets the KDE Klipper clipboard and
+ * sends Ctrl+V, so it accepts UTF-8 (including Chinese) but overwrites the
+ * user clipboard and is Klipper-specific. mode 0 means KEYBOARD.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_text(libliui_desktop_session *session,
+                             const char *utf8, uint32_t mode);
+
 LIBLIUI_DESKTOP_API libliui_result
 libliui_desktop_session_touch(libliui_desktop_session *session,
                               uint32_t id, double x, double y,
