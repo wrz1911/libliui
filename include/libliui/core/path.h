@@ -51,7 +51,9 @@ typedef enum libliui_core_paint_blend {
 typedef enum libliui_core_paint_filter {
     LIBLIUI_CORE_PAINT_FILTER_NONE = 0,
     LIBLIUI_CORE_PAINT_FILTER_BLUR = 1,
-    LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX = 2
+    LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX = 2,
+    LIBLIUI_CORE_PAINT_FILTER_SHADOW = 3,
+    LIBLIUI_CORE_PAINT_FILTER_GLOW = 4
 } libliui_core_paint_filter;
 
 typedef enum libliui_core_paint_kind {
@@ -68,7 +70,7 @@ typedef enum libliui_core_paint_kind {
  * transformed with the current Canvas state. `radius` was appended for radial
  * gradients and `image` for image paint; older callers may pass a smaller
  * struct_size for the features they use. flags low 2 bits select the blend mode
- * (libliui_core_paint_blend); bits 2..3 select the filter mode
+ * (libliui_core_paint_blend); bits 2..4 select the filter mode
  * (libliui_core_paint_filter); higher bits are reserved. filter_radius is the
  * Gaussian blur radius in logical pixels (filter == BLUR); older callers may
  * omit it and keep struct_size without filter_radius.
@@ -96,6 +98,9 @@ typedef struct libliui_core_paint {
      * Used only when filter == LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX; the
      * caller must include these fields in struct_size for that filter. */
     float color_matrix[20];
+    /* Appended: shadow/glow parameters. color alpha scales the effect; blur is
+     * logical pixels; offsets are logical pixels (ignored by GLOW). */
+    libliui_shadow shadow;
 } libliui_core_paint;
 
 /*

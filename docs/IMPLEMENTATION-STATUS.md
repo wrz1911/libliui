@@ -171,8 +171,8 @@
   逆仿射）与 image（复用 `libliui_core_texture`，第二 texture slot）；测试
   `core.path` 与真实 KWin/Wayland Canvas 测试；Paint 已支持
   normal/additive/multiply/screen blend 与 Paint blur filter（v0），
-  Paint color-matrix filter 已实现（B-575）；Paint shadow/glow filter 与完整
-  Material 仍未完成
+  Paint color-matrix filter 已实现（B-575）；Paint shadow/glow filter 已实现
+  （B-577）；完整 Material 仍未完成
   （Material v0 已支持 Layer 上的自定义 SPIR-V fragment
   filter、自定义 4 顶点 triangle-strip 顶点 shader、共享 dynamic UBO arena
   （每材质 256B 槽）与按 SPIR-V 字节缓存的 pipeline）；Image v0 已实现不可变

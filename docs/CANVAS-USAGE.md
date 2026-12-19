@@ -109,6 +109,19 @@ paint.set_color_matrix({
 每一行是 `(r,g,b,a,offset)`；矩阵作用于工作空间（线性 BT.2020）的 straight
 RGBA，clamp 后重新预乘。
 
+阴影/发光使用 `Shadow` 参数（颜色、偏移、模糊半径）：
+
+```cpp
+Paint paint = Paint::solid({0.0f, 0.0f, 1.0f, 1.0f});
+Shadow shadow{};
+shadow.color = {1.0f, 0.0f, 0.0f, 0.5f};
+shadow.offset_x = 8.0f;
+shadow.blur = 4.0f;
+paint.set_shadow(shadow); // 或 paint.set_glow(shadow)，偏移被忽略
+```
+
+glow 和 shadow 都先形成染色轮廓，再通过 Layer blur 合成到内容后方。
+
 ## 6. 窗口捕获
 
 公共 C ABI 的捕获约定见 `window.h`：

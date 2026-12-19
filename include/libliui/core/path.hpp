@@ -186,7 +186,9 @@ enum class PaintBlend : std::uint32_t {
 enum class PaintFilter : std::uint32_t {
     none = LIBLIUI_CORE_PAINT_FILTER_NONE,
     blur = LIBLIUI_CORE_PAINT_FILTER_BLUR,
-    color_matrix = LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX
+    color_matrix = LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX,
+    shadow = LIBLIUI_CORE_PAINT_FILTER_SHADOW,
+    glow = LIBLIUI_CORE_PAINT_FILTER_GLOW
 };
 
 struct Paint {
@@ -211,6 +213,7 @@ struct Paint {
         0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
         0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
         0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+    Shadow shadow{};
 
     constexpr Paint &set_blend(PaintBlend mode) noexcept {
         blend = mode;
@@ -228,9 +231,21 @@ struct Paint {
         return *this;
     }
 
+    Paint &set_shadow(const Shadow &value) noexcept {
+        shadow = value;
+        filter = PaintFilter::shadow;
+        return *this;
+    }
+
+    Paint &set_glow(const Shadow &value) noexcept {
+        shadow = value;
+        filter = PaintFilter::glow;
+        return *this;
+    }
+
     [[nodiscard]] constexpr std::uint32_t c_flags() const noexcept {
         return (static_cast<std::uint32_t>(blend) & 0x3u) |
-               ((static_cast<std::uint32_t>(filter) & 0x3u) << 2);
+               ((static_cast<std::uint32_t>(filter) & 0x7u) << 2);
     }
 
     static Paint solid(Color color) {
@@ -318,6 +333,7 @@ inline libliui_core_paint to_public_paint(const Paint &paint) {
     for (std::size_t i = 0; i < paint.color_matrix.size(); ++i) {
         out.color_matrix[i] = paint.color_matrix[i];
     }
+    out.shadow = public_shadow(paint.shadow);
     return out;
 }
 } // namespace detail

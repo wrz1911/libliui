@@ -422,7 +422,7 @@
   [gpui-kit input state](https://github.com/longbridge/gpui-kit/blob/main/crates/base/src/input/base/state.rs)
   与
   [buiy editing-and-ime](https://github.com/intendednull/buiy/blob/main/docs/specs/2026-06-09-buiy-text-rendering-design/editing-and-ime.md)。
-- GPU stencil、Paint 其余 filter 与更细粒度授权属于后续可靠性和完备性工作；
+- GPU stencil 与更细粒度授权属于后续可靠性和完备性工作；Paint blur、color-matrix、shadow、glow 已实现。
   设备丢失重建已实现（重建逻辑设备/交换链与内部缓存；恢复前的公开 GPU 句柄
   失效）。
 - **景（jing）项目**：实现愿望的原生 Agent 窗口，基于 `libliui_ui` 和可选的
@@ -838,7 +838,10 @@
   Canvas 语义对象和 Qimen/Jing 自定义节点仍由应用显式声明/同步。
 - Paint color-matrix（B-575）：`libliui_core_paint.color_matrix[20]` 与
   `Paint::set_color_matrix` 已实现；矩阵是 4×5 行主序，作用于工作空间
-  straight RGBA、clamp、再预乘；shadow/glow 仍未实现。
+  straight RGBA、clamp、再预乘。
 - Image wrap/mipmap（B-576）：`image_desc` 追加 `wrap`/`mipmap`；renderer 有
   clamp/repeat/mirror 采样器与 CPU mipmap 链；`Image::create_ex` 可设置；
   Canvas legacy Texture 仍为 clamp 单级。
+- Paint shadow/glow（B-577）：`libliui_core_paint.shadow` 提供颜色/偏移/模糊；
+  shadow 经内容 alpha 的 color-matrix 染色与 Layer blur，glow 忽略偏移；
+  filter flags 使用 bits 2..4。

@@ -122,10 +122,11 @@
 - Paint 已支持 color-matrix filter：`libliui_core_paint.color_matrix[20]` /
   `Paint::set_color_matrix()`，行主序 4×5，作用于工作空间 straight RGBA，
   clamp 后再乘 alpha；`PaintFilter::color_matrix` 与 C flags 兼容。
-- **尚未实现**：Paint 的 shadow/glow 等其他 filter；GPU stencil
-  填充，以及既有绘制函数的状态
-  变换兼容和与 Agency 的
-  对象身份关联。
+- Paint 已支持 shadow/glow filter：`libliui_core_paint.shadow` 提供颜色、偏移、
+  模糊半径；`Paint::set_shadow()`/`set_glow()` 走相同的类型化接口。内容先以
+  color-matrix 变成阴影色轮廓，再经 Layer blur 合成到内容后方；glow 忽略偏移。
+- **尚未实现**：GPU stencil 填充，以及既有绘制函数的状态变换兼容和与 Agency
+  的对象身份关联。
 
 Path 已支持 Canvas-2D 风格的 `arcTo` 圆角（`libliui_core_path_arc_to` /
 `Path::arc_to`）：它把角弧按不超过 90° 的椭圆弧段近似成三次 Bézier，保留

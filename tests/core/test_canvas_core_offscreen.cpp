@@ -894,6 +894,54 @@ int main() {
                   color_matrix_pixel.a >= 250,
               "paint color-matrix filter scales working-space color");
 
+        const auto shadow_paint = [&] {
+            auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+            paint.flags =
+                static_cast<std::uint32_t>(
+                    LIBLIUI_CORE_PAINT_FILTER_SHADOW) << 2;
+            paint.shadow.struct_size = sizeof(paint.shadow);
+            paint.shadow.color = libliui_color{1.0f, 0.0f, 0.0f, 1.0f};
+            paint.shadow.offset_x = 8.0f;
+            paint.shadow.offset_y = 0.0f;
+            paint.shadow.blur = 2.0f;
+            return paint;
+        }();
+        const auto shadow_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_path_paint(
+                      &canvas, rect, &shadow_paint) ==
+                      LIBLIUI_RESULT_OK,
+                  "paint shadow filter fill succeeds");
+        });
+        const auto shadow_center = pixel_at(shadow_image, 64, 64);
+        const auto shadow_right = pixel_at(shadow_image, 116, 64);
+        check(near(shadow_center.b, 255) && shadow_center.r < 20 &&
+                  shadow_right.r > 120 && shadow_right.b < 180,
+              "paint shadow draws a colored offset copy behind the content");
+
+        const auto glow_paint = [&] {
+            auto paint = solid_paint(0.0f, 0.0f, 1.0f, 1.0f);
+            paint.flags =
+                static_cast<std::uint32_t>(
+                    LIBLIUI_CORE_PAINT_FILTER_GLOW) << 2;
+            paint.shadow.struct_size = sizeof(paint.shadow);
+            paint.shadow.color = libliui_color{1.0f, 0.0f, 0.0f, 1.0f};
+            paint.shadow.offset_x = 8.0f;
+            paint.shadow.offset_y = 0.0f;
+            paint.shadow.blur = 6.0f;
+            return paint;
+        }();
+        const auto glow_image = render([&](libliui_core_canvas &canvas) {
+            check(libliui_core_canvas_fill_path_paint(
+                      &canvas, rect, &glow_paint) ==
+                      LIBLIUI_RESULT_OK,
+                  "paint glow filter fill succeeds");
+        });
+        const auto glow_center = pixel_at(glow_image, 64, 64);
+        const auto glow_edge = pixel_at(glow_image, 12, 64);
+        check(near(glow_center.b, 255) && glow_center.r < 20 &&
+                  glow_edge.r > 20,
+              "paint glow blends a blurred colored halo behind the content");
+
         libliui_core_stroke_style blur_style{};
         blur_style.struct_size = sizeof(blur_style);
         blur_style.width = 8.0f;

@@ -7,6 +7,7 @@
 #include <span>
 
 #include "image_internal.hpp"
+#include "gfx/color.hpp"
 #include "geom/stroke.hpp"
 #include "material_internal.hpp"
 #include "libliui/core/layer.h"
@@ -33,6 +34,10 @@ namespace {
         std::uint32_t filter = 0;
         float filter_radius = 0.0f;
         std::array<float, 20> color_matrix{};
+        libliui_color shadow_color{};
+        float shadow_offset_x = 0.0f;
+        float shadow_offset_y = 0.0f;
+        float shadow_blur = 0.0f;
     };
 
     bool valid_color(libliui_color color) {
@@ -47,8 +52,8 @@ namespace {
             return false;
         }
         out.blend = paint->flags & 3u;
-        out.filter = (paint->flags >> 2) & 3u;
-        if (out.filter > LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX) {
+        out.filter = (paint->flags >> 2) & 7u;
+        if (out.filter > LIBLIUI_CORE_PAINT_FILTER_GLOW) {
             return false;
         }
         if (out.filter == LIBLIUI_CORE_PAINT_FILTER_BLUR) {
@@ -75,6 +80,24 @@ namespace {
                 }
                 out.color_matrix[i] = paint->color_matrix[i];
             }
+        }
+        if (out.filter == LIBLIUI_CORE_PAINT_FILTER_SHADOW ||
+            out.filter == LIBLIUI_CORE_PAINT_FILTER_GLOW) {
+            constexpr std::size_t kPaintShadowSize =
+                offsetof(libliui_core_paint, shadow) +
+                sizeof(paint->shadow);
+            if (paint->struct_size < kPaintShadowSize ||
+                !valid_color(paint->shadow.color) ||
+                !std::isfinite(paint->shadow.offset_x) ||
+                !std::isfinite(paint->shadow.offset_y) ||
+                !std::isfinite(paint->shadow.blur) ||
+                paint->shadow.blur < 0.0f) {
+                return false;
+            }
+            out.shadow_color = paint->shadow.color;
+            out.shadow_offset_x = paint->shadow.offset_x;
+            out.shadow_offset_y = paint->shadow.offset_y;
+            out.shadow_blur = paint->shadow.blur;
         }
         switch (paint->kind) {
             case LIBLIUI_CORE_PAINT_SOLID:
@@ -364,6 +387,94 @@ namespace {
                                       Draw &&draw) {
         if (paint.filter == LIBLIUI_CORE_PAINT_FILTER_NONE) {
             return draw(paint);
+        }
+        if (paint.filter == LIBLIUI_CORE_PAINT_FILTER_SHADOW ||
+            paint.filter == LIBLIUI_CORE_PAINT_FILTER_GLOW) {
+            libliui_core_layer *outer = nullptr;
+            libliui_result result =
+                libliui_core_layer_create(canvas, &outer);
+            if (result != LIBLIUI_RESULT_OK || outer == nullptr) {
+                return result == LIBLIUI_RESULT_OK
+                           ? LIBLIUI_RESULT_INVALID_STATE
+                           : result;
+            }
+            bool outer_active = false;
+            if (paint.blend != 0) {
+                result = libliui_core_layer_set_blend(
+                    outer,
+                    static_cast<libliui_core_layer_blend>(paint.blend));
+            }
+            if (result == LIBLIUI_RESULT_OK) {
+                result = libliui_core_canvas_begin_layer(canvas, outer);
+                outer_active = result == LIBLIUI_RESULT_OK;
+            }
+            libliui_core_layer *shadow = nullptr;
+            if (result == LIBLIUI_RESULT_OK) {
+                result = libliui_core_layer_create(canvas, &shadow);
+                if (result == LIBLIUI_RESULT_OK && shadow == nullptr) {
+                    result = LIBLIUI_RESULT_INVALID_STATE;
+                }
+            }
+            bool shadow_active = false;
+            if (result == LIBLIUI_RESULT_OK &&
+                paint.shadow_blur > 0.0f) {
+                result = libliui_core_layer_set_blur(
+                    shadow, paint.shadow_blur);
+            }
+            if (result == LIBLIUI_RESULT_OK) {
+                result = libliui_core_canvas_begin_layer(canvas, shadow);
+                shadow_active = result == LIBLIUI_RESULT_OK;
+            }
+            if (result == LIBLIUI_RESULT_OK &&
+                paint.filter == LIBLIUI_CORE_PAINT_FILTER_SHADOW &&
+                (paint.shadow_offset_x != 0.0f ||
+                 paint.shadow_offset_y != 0.0f)) {
+                result = libliui_core_canvas_translate(
+                    canvas, paint.shadow_offset_x,
+                    paint.shadow_offset_y);
+            }
+            if (result == LIBLIUI_RESULT_OK) {
+                PaintData colored = paint;
+                colored.blend = 0;
+                colored.filter = LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX;
+                colored.filter_radius = 0.0f;
+                const std::array<float, 3> working =
+                    libliui::gfx::working_from_srgb(
+                        {paint.shadow_color.r, paint.shadow_color.g,
+                         paint.shadow_color.b});
+                colored.color_matrix = {
+                    0.0f, 0.0f, 0.0f, 0.0f, working[0],
+                    0.0f, 0.0f, 0.0f, 0.0f, working[1],
+                    0.0f, 0.0f, 0.0f, 0.0f, working[2],
+                    0.0f, 0.0f, 0.0f, paint.shadow_color.a, 0.0f};
+                result = draw(colored);
+            }
+            if (shadow_active) {
+                const libliui_result ended =
+                    libliui_core_canvas_end_layer(canvas);
+                if (result == LIBLIUI_RESULT_OK) {
+                    result = ended;
+                }
+            }
+            if (shadow != nullptr) {
+                libliui_core_layer_destroy(shadow);
+            }
+            if (result == LIBLIUI_RESULT_OK) {
+                PaintData original = paint;
+                original.blend = 0;
+                original.filter = LIBLIUI_CORE_PAINT_FILTER_NONE;
+                original.filter_radius = 0.0f;
+                result = draw(original);
+            }
+            if (outer_active) {
+                const libliui_result ended =
+                    libliui_core_canvas_end_layer(canvas);
+                if (result == LIBLIUI_RESULT_OK) {
+                    result = ended;
+                }
+            }
+            libliui_core_layer_destroy(outer);
+            return result;
         }
         if (paint.filter != LIBLIUI_CORE_PAINT_FILTER_BLUR &&
             paint.filter != LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX) {

@@ -126,6 +126,22 @@ int main() {
                    (LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX << 2)) &&
               typed_paint.color_matrix[1] == 1.0f,
           "typed Paint color matrix sets the filter and C flag bits");
+    libliui::core::Shadow shadow{};
+    shadow.color = {0.0f, 0.0f, 0.0f, 0.5f};
+    shadow.blur = 4.0f;
+    typed_paint.set_shadow(shadow);
+    check(typed_paint.filter == libliui::core::PaintFilter::shadow &&
+              typed_paint.c_flags() ==
+                  (LIBLIUI_CORE_PAINT_BLEND_ADD |
+                   (LIBLIUI_CORE_PAINT_FILTER_SHADOW << 2)) &&
+              typed_paint.shadow.blur == 4.0f,
+          "typed Paint shadow/glow setters set filter bits");
+    typed_paint.set_glow(shadow);
+    check(typed_paint.filter == libliui::core::PaintFilter::glow &&
+              typed_paint.c_flags() ==
+                  (LIBLIUI_CORE_PAINT_BLEND_ADD |
+                   (LIBLIUI_CORE_PAINT_FILTER_GLOW << 2)),
+          "typed Paint glow uses the 3-bit filter field");
 
     Path rounded;
     check(rounded.move_to(20.0f, 0.0f).has_value(),

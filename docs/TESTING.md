@@ -3436,3 +3436,15 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
 - 2×2 四色 Image 在 repeat/clamp 采样器下得到不同的边缘像素与角像素；
 - 4×4 红蓝棋盘 mipmap 链在 LOD 1 采样时得到平均后的紫色；
 - `libliui_core_image_desc` 的 `wrap`/`mipmap` 字段可被 C ABI 与 C++ 创建。
+
+
+## 150. Paint shadow/glow（B-577，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+```
+
+- shadow 使用偏移、颜色与 blur 生成内容后方的轮廓，内容仍绘制在最上方；
+- glow 使用相同颜色/模糊但忽略偏移；
+- 测试验证中心内容颜色、偏移阴影与外侧 glow 像素；
+- `Paint::set_shadow`/`set_glow` 设置 3-bit filter flags。
