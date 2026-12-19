@@ -2697,5 +2697,99 @@ int main() {
               "only the mutating command asked for approval");
     }
 
+
+    {
+        // Pending shell output is bounded: a command flooding stdout while
+        // nobody polls keeps only the newest bytes and reports dropped
+        // byte counts.
+        jing::AgentSettings flood_settings = settings;
+        flood_settings.shell_observe_ms = 300;
+        flood_settings.shell_pending_limit_bytes = 4096;
+        int flood_calls = 0;
+        std::string flood_job;
+        auto flood_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++flood_calls;
+            const std::string observation = tool_content(request);
+            if (flood_calls == 1) {
+                return assistant_shell_response(
+                    "call-flood",
+                    "head -c 400000 /dev/zero | tr '\\0' x; sleep 1.5");
+            }
+            if (flood_calls == 2) {
+                check(observation.find("status: running") !=
+                          std::string::npos,
+                      "flooding command is still running");
+                check(observation.find("stdout_dropped_bytes:") !=
+                          std::string::npos,
+                      "flooded pending output reports dropped bytes");
+                const auto position = observation.find("job_id: ");
+                if (position != std::string::npos) {
+                    const auto end = observation.find('\n', position + 8);
+                    flood_job = observation.substr(
+                        position + 8,
+                        end == std::string::npos
+                            ? std::string::npos
+                            : end - (position + 8));
+                }
+                check(!flood_job.empty(),
+                      "flooding job id is observable");
+                nlohmann::json arguments;
+                arguments["job_id"] = flood_job;
+                return assistant_tool_response("call-flood-stop",
+                                               "shell_stop", arguments);
+            }
+            check(observation.find("cancelled") != std::string::npos ||
+                      observation.find("exit_code:") != std::string::npos,
+                  "flooding job stopped");
+            return assistant_text_response("输出上限完成。");
+        };
+        jing::Agent flood_agent(
+            flood_settings, flood_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(flood_agent.run_turn("输出洪泛"),
+              "flood turn completes");
+        check(flood_calls == 3, "flood sequence completed");
+    }
+
+    {
+        // cgroup v2 limits: a shell job that tries to allocate far beyond
+        // shell_memory_limit_bytes is killed instead of dragging the machine
+        // down. Skipped when the delegated cgroup tree is unavailable.
+        if (!jing::shell_cgroup_supported()) {
+            std::fprintf(stderr,
+                         "skip: cgroup v2 delegated tree not writable\n");
+        } else {
+            jing::AgentSettings cg_settings = settings;
+            cg_settings.shell_memory_limit_bytes = 64ull << 20;
+            cg_settings.shell_pids_limit = 0;
+            cg_settings.shell_observe_ms = 2000;
+            int cg_calls = 0;
+            auto cg_model = [&](const nlohmann::json &request)
+                -> std::expected<nlohmann::json, std::string> {
+                ++cg_calls;
+                const std::string observation = tool_content(request);
+                if (cg_calls == 1) {
+                    return assistant_shell_response(
+                        "call-cgroup",
+                        "python3 -c 'x = bytearray(300*1024*1024); "
+                        "print(len(x))'");
+                }
+                check(observation.find("exit_code: 0") ==
+                          std::string::npos,
+                      "memory-capped command fails instead of allocating");
+                return assistant_text_response("cgroup 完成。");
+            };
+            jing::Agent cg_agent(
+                cg_settings, cg_model,
+                [](std::string_view) { return true; },
+                [](const jing::AgentEvent &) {});
+            check(cg_agent.run_turn("内存限制"),
+                  "cgroup turn completes");
+            check(cg_calls == 2, "cgroup sequence completed");
+        }
+    }
+
     return failures == 0 ? 0 : 1;
 }

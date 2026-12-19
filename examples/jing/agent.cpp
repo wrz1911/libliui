@@ -298,6 +298,236 @@ bool split_readonly_segments(
     return !segments.empty();
 }
 
+
+// ---- shell output backpressure + cgroup limits ----------------------------
+
+void append_bounded(std::string &buffer, std::uint64_t &dropped,
+                    std::string_view chunk, std::size_t limit) {
+    if (limit == 0) {
+        buffer.append(chunk);
+        return;
+    }
+    buffer.append(chunk);
+    // Hysteresis: only trim once the buffer exceeds 125% of the limit so
+    // flooding commands do not memmove the whole window on every chunk.
+    if (buffer.size() > limit + limit / 4) {
+        const std::size_t excess = buffer.size() - limit;
+        buffer.erase(0, excess);
+        dropped += excess;
+    }
+}
+
+std::string read_cgroup_text(const std::filesystem::path &path) {
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) {
+        return {};
+    }
+    std::string text;
+    std::getline(stream, text, '\0');
+    return text;
+}
+
+bool write_cgroup_text(const std::filesystem::path &path,
+                       std::string_view value) {
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    const ssize_t written =
+        ::write(fd, value.data(), value.size());
+    (void)::close(fd);
+    return written == static_cast<ssize_t>(value.size());
+}
+
+std::filesystem::path current_cgroup_relative() {
+    std::ifstream stream("/proc/self/cgroup");
+    if (!stream) {
+        return {};
+    }
+    std::string line;
+    while (std::getline(stream, line)) {
+        if (line.starts_with("0::")) {
+            return std::filesystem::path(line.substr(3));
+        }
+    }
+    return {};
+}
+
+// Walk up from the current cgroup to find the closest writable cgroup whose
+// subtree_control enables memory or pids, i.e. one where a child cgroup gets
+// resource files.
+std::filesystem::path shell_cgroup_parent() {
+    std::filesystem::path relative = current_cgroup_relative();
+    if (relative.empty()) {
+        return {};
+    }
+    if (relative.is_absolute()) {
+        relative = relative.relative_path();
+    }
+    std::filesystem::path directory =
+        std::filesystem::path("/sys/fs/cgroup") / relative;
+    for (int depth = 0; depth < 8 && !directory.empty(); ++depth) {
+        const std::string control =
+            read_cgroup_text(directory / "cgroup.subtree_control");
+        const bool has_memory =
+            control.find("memory") != std::string::npos;
+        const bool has_pids =
+            control.find("pids") != std::string::npos;
+        if ((has_memory || has_pids) &&
+            ::access(directory.c_str(), W_OK) == 0) {
+            return directory;
+        }
+        const std::filesystem::path parent = directory.parent_path();
+        if (parent == directory) {
+            break;
+        }
+        directory = parent;
+    }
+    return {};
+}
+
+std::filesystem::path create_shell_cgroup(
+    const AgentSettings &settings) {
+    if (settings.shell_memory_limit_bytes == 0 &&
+        settings.shell_pids_limit == 0) {
+        return {};
+    }
+    const std::filesystem::path parent = shell_cgroup_parent();
+    if (parent.empty()) {
+        return {};
+    }
+    static std::atomic<std::uint64_t> counter{0};
+    std::filesystem::path created;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        std::error_code error;
+        const std::filesystem::path candidate =
+            parent / ("jing-shell-" +
+                      std::to_string(static_cast<long long>(::getpid())) +
+                      "-" + std::to_string(counter.fetch_add(1)));
+        if (std::filesystem::create_directory(candidate, error) &&
+            !error) {
+            created = candidate;
+            break;
+        }
+    }
+    if (created.empty()) {
+        return {};
+    }
+    bool ok = true;
+    const auto limit_file = [&](const char *name,
+                                std::uint64_t value) {
+        const std::filesystem::path path = created / name;
+        std::error_code error;
+        if (!std::filesystem::exists(path, error)) {
+            return true;
+        }
+        return write_cgroup_text(path, std::to_string(value));
+    };
+    if (settings.shell_memory_limit_bytes > 0) {
+        ok = ok && limit_file(
+                       "memory.max",
+                       settings.shell_memory_limit_bytes) &&
+             limit_file("memory.swap.max", 0);
+    }
+    if (settings.shell_pids_limit > 0) {
+        ok = ok &&
+             limit_file("pids.max", settings.shell_pids_limit);
+    }
+    if (std::getenv("JING_DEBUG_CGROUP") != nullptr) {
+        std::fprintf(stderr, "cgroup create %s ok=%d\n",
+                     created.c_str(), ok ? 1 : 0);
+    }
+    if (!ok) {
+        std::error_code error;
+        std::filesystem::remove(created, error);
+        return {};
+    }
+    return created;
+}
+
+// The shell is spawned and then moved into its cgroup; in the tiny window
+// before the move the shell may already have forked the command. Those
+// children share the shell's process group, so sweep /proc for pgid == pid
+// and migrate them too. Children forked after this point inherit the cgroup
+// from the already-migrated shell.
+void shell_cgroup_migrate_group(const std::filesystem::path &path,
+                                std::int32_t pgid) {
+    std::error_code error;
+    std::filesystem::directory_iterator iterator("/proc", error);
+    if (error) {
+        return;
+    }
+    const std::string pgid_text = std::to_string(pgid);
+    for (const auto &entry : iterator) {
+        const std::string name = entry.path().filename().string();
+        if (name.empty() ||
+            name.find_first_not_of("0123456789") !=
+                std::string::npos ||
+            name == std::to_string(static_cast<long long>(::getpid()))) {
+            continue;
+        }
+        std::ifstream stat_file(entry.path() / "stat",
+                                std::ios::binary);
+        if (!stat_file) {
+            continue;
+        }
+        std::string stat_line;
+        std::getline(stat_file, stat_line);
+        const std::size_t close = stat_line.rfind(')');
+        if (close == std::string::npos ||
+            close + 2 >= stat_line.size()) {
+            continue;
+        }
+        // Fields after ") ": state ppid pgrp ...
+        std::istringstream fields(stat_line.substr(close + 2));
+        std::string state;
+        std::string ppid;
+        std::string pgrp;
+        if (!(fields >> state >> ppid >> pgrp) || pgrp != pgid_text) {
+            continue;
+        }
+        (void)write_cgroup_text(path / "cgroup.procs", name);
+    }
+}
+
+bool shell_cgroup_attach(const std::filesystem::path &path,
+                         std::int32_t pid) {
+    if (path.empty() || pid <= 0) {
+        return false;
+    }
+    const bool attached = write_cgroup_text(
+        path / "cgroup.procs", std::to_string(pid));
+    shell_cgroup_migrate_group(path, pid);
+    if (std::getenv("JING_DEBUG_CGROUP") != nullptr) {
+        std::fprintf(stderr, "cgroup attach %s pid=%d ok=%d\n",
+                     path.c_str(), pid, attached ? 1 : 0);
+    }
+    return attached;
+}
+
+void release_shell_cgroup(const std::filesystem::path &path) {
+    if (path.empty()) {
+        return;
+    }
+    // Processes the command left behind still belong to this job's resource
+    // domain; kill them so the domain can be removed and nothing leaks.
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+        return;
+    }
+    const std::string procs = read_cgroup_text(path / "cgroup.procs");
+    if (procs.find_first_not_of(" \t\r\n") != std::string::npos) {
+        (void)write_cgroup_text(path / "cgroup.kill", "1");
+    }
+    error.clear();
+    std::filesystem::remove(path, error);
+    if (error) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::error_code retry;
+        std::filesystem::remove(path, retry);
+    }
+}
+
 bool model_error_retryable(std::string_view error) {
     if (error.empty() ||
         error.find("已取消") != std::string_view::npos) {
@@ -374,12 +604,22 @@ std::string shell_result_text(
 std::string running_job_text(std::string_view job_id,
                              std::string_view stdout_text,
                              std::string_view stderr_text,
-                             std::int32_t pid = 0) {
+                             std::int32_t pid = 0,
+                             std::uint64_t stdout_dropped = 0,
+                             std::uint64_t stderr_dropped = 0) {
     std::string text = "status: running\njob_id: ";
     text += job_id;
     if (pid > 0) {
         text += "\npid: ";
         text += std::to_string(pid);
+    }
+    if (stdout_dropped > 0) {
+        text += "\nstdout_dropped_bytes: ";
+        text += std::to_string(stdout_dropped);
+    }
+    if (stderr_dropped > 0) {
+        text += "\nstderr_dropped_bytes: ";
+        text += std::to_string(stderr_dropped);
     }
     text += "\nstdout:\n";
     text += truncate_text(stdout_text, max_tool_output_chars);
@@ -470,7 +710,9 @@ nlohmann::json build_tools_description() {
     poll["name"] = "shell_poll";
     poll["description"] =
         "Poll a running shell job for new stdout/stderr and status; "
-        "returns final output on exit.";
+        "pending output is bounded (newest bytes kept) and the result "
+        "reports stdout_dropped_bytes/stderr_dropped_bytes when older "
+        "output was discarded; returns final output on exit.";
     poll["parameters"] = {
         {"type", "object"},
         {"properties",
@@ -544,7 +786,8 @@ nlohmann::json build_tools_description() {
     nlohmann::json jobs_tool = function_tool(
         "shell_jobs",
         "List the shell jobs of this session: job_id, status (running or "
-        "finished-uncollected), pid, tty and the command. Running jobs "
+        "finished-uncollected), pid, tty, optional cgroup and pending "
+        "dropped byte counts, and the command. Running jobs "
         "continue across turns; poll with shell_poll or stop with "
         "shell_stop.",
         nlohmann::json::object(), nlohmann::json::array());
@@ -1763,6 +2006,8 @@ build_model_request(const AgentSettings &settings,
 
 } // namespace
 
+bool shell_cgroup_supported() { return !shell_cgroup_parent().empty(); }
+
 bool shell_command_read_only(std::string_view command) {
     std::size_t begin = 0;
     std::size_t end = command.size();
@@ -2336,6 +2581,9 @@ struct Agent::ShellJob {
     std::condition_variable cv;
     std::string pending_stdout;
     std::string pending_stderr;
+    std::uint64_t pending_stdout_dropped = 0;
+    std::uint64_t pending_stderr_dropped = 0;
+    std::string cgroup;
     std::int32_t pid = 0;
     int stdin_write_fd = -1;
     bool tty = false;
@@ -2666,6 +2914,13 @@ std::string Agent::run_shell(std::string_view arguments) {
          control = job->control, use_stdin, tty_rows, tty_cols,
          effective_timeout_ms]() {
         ShellJob *job = raw;
+        const std::filesystem::path cgroup =
+            shell_ ? std::filesystem::path{}
+                   : create_shell_cgroup(settings_);
+        if (!cgroup.empty()) {
+            std::lock_guard lock(job->mutex);
+            job->cgroup = cgroup.filename().string();
+        }
         const auto stream =
             [this, job](bool stderr, std::string_view chunk) -> bool {
                 if (chunk.empty()) {
@@ -2676,8 +2931,17 @@ std::string Agent::run_shell(std::string_view arguments) {
                     if (job->stop_requested || cancelled_.load()) {
                         return false;
                     }
-                    (stderr ? job->pending_stderr : job->pending_stdout)
-                        .append(chunk);
+                    const std::size_t limit = static_cast<std::size_t>(
+                        settings_.shell_pending_limit_bytes);
+                    if (stderr) {
+                        append_bounded(job->pending_stderr,
+                                       job->pending_stderr_dropped,
+                                       chunk, limit);
+                    } else {
+                        append_bounded(job->pending_stdout,
+                                       job->pending_stdout_dropped,
+                                       chunk, limit);
+                    }
                 }
                 job->cv.notify_all();
                 emit(AgentEventKind::tool_output,
@@ -2688,18 +2952,28 @@ std::string Agent::run_shell(std::string_view arguments) {
             std::lock_guard lock(job->mutex);
             return !job->stop_requested && !cancelled_.load();
         };
-        const auto started = [job](std::int32_t pid) {
-            std::lock_guard lock(job->mutex);
-            job->pid = pid;
+        const auto started = [job, cgroup](std::int32_t pid) {
+            {
+                std::lock_guard lock(job->mutex);
+                job->pid = pid;
+            }
+            if (!cgroup.empty()) {
+                (void)shell_cgroup_attach(cgroup, pid);
+            }
         };
-        const auto pty_started = [job](std::int32_t pid,
-                                       std::int32_t master_fd) {
-            std::lock_guard lock(job->mutex);
-            job->pid = pid;
-            const int write_fd = ::dup(master_fd);
-            if (write_fd >= 0) {
-                (void)::fcntl(write_fd, F_SETFD, FD_CLOEXEC);
-                job->stdin_write_fd = write_fd;
+        const auto pty_started = [job, cgroup](std::int32_t pid,
+                                               std::int32_t master_fd) {
+            {
+                std::lock_guard lock(job->mutex);
+                job->pid = pid;
+                const int write_fd = ::dup(master_fd);
+                if (write_fd >= 0) {
+                    (void)::fcntl(write_fd, F_SETFD, FD_CLOEXEC);
+                    job->stdin_write_fd = write_fd;
+                }
+            }
+            if (!cgroup.empty()) {
+                (void)shell_cgroup_attach(cgroup, pid);
             }
         };
         std::expected<libliui::native::RunResult, std::string> result;
@@ -2733,6 +3007,7 @@ std::string Agent::run_shell(std::string_view arguments) {
                 result = std::move(*local);
             }
         }
+        release_shell_cgroup(cgroup);
         {
             std::lock_guard lock(job->mutex);
             job->result = std::move(result);
@@ -2798,8 +3073,15 @@ std::string Agent::run_shell(std::string_view arguments) {
     std::string err = std::move(job->pending_stderr);
     job->pending_stderr.clear();
     const std::int32_t pid = job->pid;
+    const std::uint64_t out_dropped =
+        job->pending_stdout_dropped;
+    const std::uint64_t err_dropped =
+        job->pending_stderr_dropped;
+    job->pending_stdout_dropped = 0;
+    job->pending_stderr_dropped = 0;
     lock.unlock();
-    return running_job_text(job->id, out, err, pid);
+    return running_job_text(job->id, out, err, pid, out_dropped,
+                            err_dropped);
 }
 
 std::string Agent::poll_shell(std::string_view arguments) {
@@ -2855,8 +3137,15 @@ std::string Agent::poll_shell(std::string_view arguments) {
     std::string err = std::move(job->pending_stderr);
     job->pending_stderr.clear();
     const std::int32_t pid = job->pid;
+    const std::uint64_t out_dropped =
+        job->pending_stdout_dropped;
+    const std::uint64_t err_dropped =
+        job->pending_stderr_dropped;
+    job->pending_stdout_dropped = 0;
+    job->pending_stderr_dropped = 0;
     lock.unlock();
-    return running_job_text(job_id, out, err, pid);
+    return running_job_text(job_id, out, err, pid, out_dropped,
+                            err_dropped);
 }
 
 std::string Agent::stop_shell(std::string_view arguments) {
@@ -5370,6 +5659,17 @@ std::string Agent::list_shell_jobs(std::string_view arguments) {
             }
             if (job->tty) {
                 item["tty"] = true;
+            }
+            if (!job->cgroup.empty()) {
+                item["cgroup"] = job->cgroup;
+            }
+            if (job->pending_stdout_dropped > 0) {
+                item["pending_stdout_dropped_bytes"] =
+                    job->pending_stdout_dropped;
+            }
+            if (job->pending_stderr_dropped > 0) {
+                item["pending_stderr_dropped_bytes"] =
+                    job->pending_stderr_dropped;
             }
             if (job->finished) {
                 if (job->result) {

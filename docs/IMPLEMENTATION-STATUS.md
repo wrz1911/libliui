@@ -960,6 +960,13 @@
 - 当前会话模型/思考强度：发送按钮左侧模型按钮支持
   `deepseek-flash`/`deepseek-v4-pro` 与 `none`/`low`/`high`/`max`，设置
   存入 `session_settings` 并随会话切换恢复；
+- 景的 shell 资源边界与背压：每个作业的 pending stdout/stderr 受
+  `shell_pending_limit_bytes`（默认 1 MiB，超 125% 裁剪保留最新字节）限制，
+  running 结果与 `shell_jobs` 报告丢弃字节数；本地 shell 作业创建 cgroup v2
+  子组并设置 `memory.max`（默认 4 GiB，`memory.swap.max=0`）与 `pids.max`
+  （默认 512），迁移 shell 进程与已 fork 的同组子进程，结束时 `cgroup.kill`
+  残留并 rmdir；`jing.agent` 覆盖洪水输出丢弃计数与 64 MiB 内存上限下
+  `bytearray(300MiB)` 被 OOM 杀死（cgroup 不可用时打印 skip）；
 - 当前会话权限模式：`可查看`/`工作区内修改`/`完全权限`；默认工作区是
   `$HOME/jing`（`app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖，
   启动时创建并切换进程工作目录），读文件免审批，工作区内写入免审批，

@@ -833,10 +833,27 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   把 0（不限时）映射为 `libliui_unix`/unixd 可接受的最大超时值（底层 0 仍
   表示 30 秒默认）；
 - 回合结束时仍在运行的作业不会被终止，而是转为后台作业继续运行：
-  `shell_jobs` 列出本会话的作业（job_id、status、pid、tty、command，含已结束
-  未收取的）；后续回合可用同一个 `job_id` 继续 `shell_poll` 收取结果或
-  `shell_stop` 停止；Agent 不再向历史追加“仍有运行中的 shell 任务”的强制
-  续轮提醒；
+  `shell_jobs` 列出本会话的作业（job_id、status、pid、tty、可选 cgroup 与
+  pending 丢弃字节数、command，含已结束未收取的）；后续回合可用同一个
+  `job_id` 继续 `shell_poll` 收取结果或 `shell_stop` 停止；Agent 不再向历史
+  追加“仍有运行中的 shell 任务”的强制续轮提醒；
+- 待取输出有上限（背压）：每个作业的 `pending_stdout`/`pending_stderr` 最多
+  保留最新 `shell_pending_limit_bytes`（默认 1 MiB，0 为不限），洪水输出
+  未 poll 时丢弃最旧字节并累计丢弃计数；超出 125% 才裁剪一次以避免每块
+  都搬移整个窗口；`shell_poll`/`shell` 的 running 结果带
+  `stdout_dropped_bytes:`/`stderr_dropped_bytes:`，`shell_jobs` 也显示
+  `pending_*_dropped_bytes`。库层 `RunResult` 本身有 `max_stream_bytes`
+  截断（`truncated: true`）；
+- 本地 shell 作业受 cgroup v2 限制：`shell_memory_limit_bytes`（默认 4 GiB，
+  写 `memory.max` 并设 `memory.swap.max=0`）与 `shell_pids_limit`（默认 512，
+  写 `pids.max`），0 关闭对应限制。作业启动后在当前用户 cgroup v2 委派树中
+  找最近的可写父 cgroup（`subtree_control` 含 memory/pids）创建
+  `jing-shell-<pid>-<n>`，把 shell 进程写入 `cgroup.procs` 并扫描 `/proc`
+  把同进程组（`pgid == shell pid`）已 fork 的子进程一并迁入；作业结束时若
+  cgroup 内仍有残留进程写 `cgroup.kill` 杀干净再 rmdir（不留孤儿 cgroup）。
+  委派树不可写时静默跳过限制；`JING_DEBUG_CGROUP=1` 打印 cgroup 创建/迁移
+  调试信息；`shell_cgroup_supported()` 供测试判断；远端 `unixd` shell 不加
+  本地 cgroup（资源限制属于远端主机）；
 - 后台作业完成时 Agent 发出 `job_finished` 事件：系统栏记录“shell · 后台
   完成”，窗口最小化或不在前台时发桌面通知
   （`org.freedesktop.Notifications`）；

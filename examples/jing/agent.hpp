@@ -92,6 +92,16 @@ struct AgentSettings {
     // shell_command_read_only() skip the approval prompt. Set false to
     // require approval for every shell command.
     bool readonly_shell_auto_approve = true;
+    // Per-stream ceiling for buffered shell output that shell_poll has not
+    // drained yet. When a command floods stdout/stderr without polling, only
+    // the newest bytes are kept and the dropped count is reported. 0 means
+    // unlimited.
+    std::uint64_t shell_pending_limit_bytes = 1u << 20;
+    // cgroup v2 limits applied to local shell jobs: memory.max in bytes and
+    // pids.max in tasks. 0 disables that limit; when the current user's
+    // cgroup tree is not writable the limits are skipped silently.
+    std::uint64_t shell_memory_limit_bytes = 4ull << 30;
+    std::uint32_t shell_pids_limit = 512;
     std::function<std::expected<std::string, std::string>(
         const nlohmann::json &)>
         summarize;
@@ -279,6 +289,12 @@ perform_openai_stream(const AgentSettings &settings,
  * git --output, rg --pre, ...) are rejected.
  */
 [[nodiscard]] bool shell_command_read_only(std::string_view command);
+
+/*
+ * True when this process can create child cgroups under the delegated
+ * cgroup v2 tree (used by shell_memory_limit_bytes / shell_pids_limit).
+ */
+[[nodiscard]] bool shell_cgroup_supported();
 
 /*
  * Synchronous minimal Agent loop. It is intended to run on a worker thread;

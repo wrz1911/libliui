@@ -1018,6 +1018,30 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的 shell 背压与 cgroup 限制（`agent.cpp`）：`append_bounded()` 在
+    `stream` lambda 里写 `pending_stdout/pending_stderr`，限
+    `settings_.shell_pending_limit_bytes`（默认 1 MiB、0 不限），超
+    limit+limit/4 才 `erase(0, excess)` 并累加 `pending_*_dropped`；
+    `running_job_text()` 多两个 dropped 参数并输出
+    `stdout_dropped_bytes:`/`stderr_dropped_bytes:`，`shell_jobs` 显示
+    `cgroup` 与 `pending_*_dropped_bytes`。cgroup 辅助：
+    `shell_cgroup_parent()` 从 `/proc/self/cgroup`（`0::`）向上找
+    `cgroup.subtree_control` 含 memory/pids 且 `access(W_OK)` 的目录，
+    `create_shell_cgroup()` 建 `jing-shell-<pid>-<n>` 并写 `memory.max`/
+    `memory.swap.max=0`/`pids.max`（文件不存在则跳过，写失败清理并返回空），
+    `shell_cgroup_attach()` 写 `cgroup.procs` 后调用
+    `shell_cgroup_migrate_group()` 扫 `/proc/<pid>/stat`（找最后一个 `)`
+    后第 3 个字段 = pgrp）迁入同进程组子进程 —— 这一步不能省，否则 shell
+    在 attach 前 fork 出的子进程不受限（测试曾偶发失败）；
+    `release_shell_cgroup()` 在 worker 标记 `finished` 之前调用：cgroup.procs
+    非空就写 `cgroup.kill`，再 rmdir（失败睡 30ms 重试一次）。远端 `shell_`
+    分支不建 cgroup。`shell_cgroup_supported()`（头文件导出）供 `jing.agent`
+    决定 skip；`JING_DEBUG_CGROUP=1` 打印 create/attach 行。默认值在
+    `AgentSettings`：`shell_pending_limit_bytes = 1<<20`、
+    `shell_memory_limit_bytes = 4 GiB`、`shell_pids_limit = 512`。测试注意
+    `shell_pending_limit_bytes=4096` 时洪水命令需持续运行（`; sleep 1.5`）
+    并在结果里查 `stdout_dropped_bytes:`；cgroup 内存用例 2 秒 observe
+    足够 OOM。
   - 景的只读命令免审批：`examples/jing/agent.cpp` 的
     `shell_command_read_only()`（声明在 agent.hpp）把命令按引号规则切成
     `|`/`&&`/`||`/`;`/换行分隔的简单命令段，每段必须命中白名单程序且不带
