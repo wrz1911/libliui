@@ -10,6 +10,7 @@
 #include <ranges>
 
 #include <linebreak.h>
+#include <harfbuzz/hb-ot.h>
 
 #include "core/utf8.hpp"
 
@@ -956,27 +957,80 @@ namespace libliui::ui {
 
     void Painter::text_decorations(float x0, float x1, float baseline,
                                    const TextStyle &style, bool underline,
-                                   bool strikethrough, bool overline) {
+                                   bool strikethrough, bool overline,
+                                   std::uint16_t face_index) {
         if (x0 == x1 || (!underline && !strikethrough && !overline)) {
             return;
         }
         const float left = std::min(x0, x1);
         const float width = std::abs(x1 - x0);
-        const float thickness =
+        const float base_thickness =
             std::max(1.0f, 1.0f / std::max(1.0f, scale_));
-        const auto line = [&](float y) {
+        float underline_y = baseline + descent(style.size) * 0.45f;
+        float underline_thickness = base_thickness;
+        float strike_y = baseline - style.size * (6.0f / 21.0f);
+        float strike_thickness = base_thickness;
+        float overline_y = baseline - ascent(style.size);
+        float overline_thickness = base_thickness;
+        if (face_index == text::no_face) {
+            face_index = style.face;
+        }
+        if (face_index == text::no_face) {
+            face_index = fonts_.face_for(U'H', style.features, false);
+        }
+        if (face_index != text::no_face) {
+            text::Face &font_face = fonts_.face(face_index);
+            FT_Face metrics = font_face.ft;
+            const float upem =
+                font_face.upem > 0.0f ? font_face.upem : 1000.0f;
+            const float scale = style.size / upem;
+            if (metrics != nullptr) {
+                if (metrics->underline_thickness > 0) {
+                    underline_y =
+                        baseline -
+                        static_cast<float>(metrics->underline_position) *
+                            scale;
+                    underline_thickness = std::max(
+                        1.0f,
+                        static_cast<float>(metrics->underline_thickness) *
+                            scale);
+                    overline_thickness = underline_thickness;
+                }
+                if (metrics->ascender > 0) {
+                    overline_y =
+                        baseline -
+                        static_cast<float>(metrics->ascender) * scale;
+                }
+            }
+            if (font_face.hb != nullptr) {
+                hb_position_t strike_offset = 0;
+                hb_position_t strike_size = 0;
+                if (hb_ot_metrics_get_position(
+                        font_face.hb, HB_OT_METRICS_TAG_STRIKEOUT_OFFSET,
+                        &strike_offset) &&
+                    hb_ot_metrics_get_position(
+                        font_face.hb, HB_OT_METRICS_TAG_STRIKEOUT_SIZE,
+                        &strike_size) &&
+                    strike_size > 0) {
+                    strike_y =
+                        baseline -
+                        static_cast<float>(strike_offset) * scale;
+                    strike_thickness = std::max(
+                        1.0f, static_cast<float>(strike_size) * scale);
+                }
+            }
+        }
+        const auto line = [&](float y, float thickness) {
             rect({left, y, width, thickness}, style.color);
         };
         if (underline) {
-            line(baseline + descent(style.size) * 0.45f);
+            line(underline_y, underline_thickness);
         }
         if (strikethrough) {
-            // The 6/21 em offset matches common single-line strike-through
-            // placement; decoration positions are UA-defined.
-            line(baseline - style.size * (6.0f / 21.0f));
+            line(strike_y, strike_thickness);
         }
         if (overline) {
-            line(baseline - ascent(style.size));
+            line(overline_y, overline_thickness);
         }
     }
 

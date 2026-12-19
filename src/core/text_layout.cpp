@@ -1128,7 +1128,8 @@ libliui_core_canvas_draw_text_runs(libliui_core_canvas *canvas, float x,
                         canvas->painter->text_decorations(
                             x0, x1, baseline, style, span->style.underline,
                             span->style.strikethrough,
-                            span->style.overline);
+                            span->style.overline,
+                            group.shaped.glyphs[first].face);
                     }
                     first = last;
                 }

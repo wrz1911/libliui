@@ -3701,3 +3701,16 @@ ctest --test-dir build -R '^(core\.path|core\.canvas_core_offscreen|core\.abi_sy
 - `core.path` 覆盖 C++ `Paint::image_tile_x/y` 与 `c_flags()`；
 - 新增 2 个 C 宏进入 `core.abi_headers` 快照，符号基线/头数量/target 数量
   保持不变。
+
+
+## 168. Text 装饰字体度量（B-598，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|core\.cpp_application|core\.abi_symbols|core\.abi_headers|core\.abi_inventory)$' --output-on-failure
+```
+
+- 离屏测试按实际 glyph face 的 FreeType underline/HarfBuzz strikeout/
+  ascender 计算期望位置，验证 legacy text 与 Text 对象的 underline、
+  strikethrough、overline 像素；
+- 无字体度量时的旧公式仍保留为 fallback；
+- 无公共头/符号变化，ABI 快照与库存不变。

@@ -253,9 +253,10 @@ auto text = libliui::core::Text::create("decorated", style, 320.0f);
 C ABI 使用 `LIBLIUI_TEXT_STYLE_STRIKETHROUGH` 和
 `LIBLIUI_TEXT_STYLE_OVERLINE`，与已有的 `LIBLIUI_TEXT_STYLE_BOLD`、
 `LIBLIUI_TEXT_STYLE_UNDERLINE` 组合。装饰线属于视觉样式：不改变
-measure/hit-test/selection/caret，也不扩展布局高度。当前位置为近似值：
-underline 在 baseline 下方 `0.45*descent`，strikethrough 在 baseline 上方
-`size*6/21`，overline 在 baseline 上方 `ascent`；没有逐字体装饰线表。
+measure/hit-test/selection/caret，也不扩展布局高度。渲染位置优先使用 glyph
+字体的度量：underline 取 FreeType `underline_position/thickness`，strikethrough
+取 HarfBuzz OS/2 strikeout offset/size，overline 取字体 ascender；字体缺少对应
+度量时回退到 `0.45*descent`、`size*6/21`、`ascent`。
 
 ### 4.6 文本轮廓 Path
 

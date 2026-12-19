@@ -32,7 +32,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；完整 Porter-Duff 13 模式（B-591、B-596；8..12 自动全画布 Layer） | 重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material；blend 支持 source-in/out、destination-in/atop、copy（B-595） | 无独立 layer tree；符合不引入布局/控件树的边界；后五种只在层合成区域生效 |
 | Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 与按轴 tile X/Y（B-590、B-597） | 重复图案已支持显式 tile 矩形 + Image wrap 及 repeat-x/y；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform |
-| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592）；Text outline Path（B-593）；BuiltLayout 缓存（B-594） | 更多装饰/遮罩复用与逐字体装饰线表、颜色/位图字形轮廓 |
+| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592、B-598 逐字体度量）；Text outline Path（B-593）；BuiltLayout 缓存（B-594） | 更多装饰/遮罩复用、颜色/位图字形轮廓 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
 | 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
@@ -124,16 +124,15 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   第二扩展 blend 位；
 - 尚未完成：CanvasPattern 式的隐式原点锚定/不缩放与独立 pattern transform；
 - Text run 视觉样式已补齐 bold/underline/strikethrough/overline（B-592）；
-  装饰线位置用近似度量（underline=descent*0.45、strike=size*6/21、
-  overline=ascent），不影响测量/命中/选区/光标；
+  装饰线位置优先使用 glyph 字体度量（FreeType underline、HarfBuzz strikeout、
+  字体 ascender），缺失时回退近似公式（B-598）；不影响测量/命中/选区/光标；
 - Text 轮廓 Path 已新增（B-593）：`libliui_core_text_outline` / C++
   `Text::outline` 复用 layout/shaping/fonts，输出 non-zero 填充规则的矢量
   glyph 轮廓；颜色/位图字形返回 UNSUPPORTED，装饰/阴影不在轮廓内；
 - Text 布局缓存已补（B-594）：`text_layout.cpp` 的 BuiltLayout 以 Fonts
   实例 ID、完整文本、run 样式/装饰/tag、fallback 与 max_width 为键做线程
   局部 16 项 LRU；跨 Painter/帧复用，布局不存 atlas UV；无公共 ABI 变化；
-- 尚未完成：逐字体装饰线表、装饰颜色/厚度等扩展、颜色/位图字形的轮廓替代
-  路径；
+- 尚未完成：装饰颜色/自定义厚度等进一步扩展、颜色/位图字形的轮廓替代路径；
 - 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
   不推断私有状态。
 
@@ -166,11 +165,11 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - [HTML Canvas 2D `setLineDash` 与 line dash offset](https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-setlinedash)
   （奇数 dash 列表规范化、subpath 级 dashing 语义）；
 - [CSS Text Decoration Level 3](https://drafts.csswg.org/css-text-decor-3/#line-decoration)
-  （line-through 位置由 UA 决定，可参考字体度量；B-592 因此把装饰线定位标为
-  近似而非逐字体精确值）；
+  （line-through 位置由 UA 决定，可参考字体度量；B-592 因而先采用近似公式，
+  B-598 改为优先使用字体度量）；
 - [Android Skia Canvas 装饰常量](https://android.googlesource.com/platform/frameworks/base.git/+/c57fc4787f5aadb129686e904b86d343c8ae3541/libs/hwui/Canvas.cpp#1)
-  （strike-through 偏移使用 -6/21 em；B-592 的 strikethrough 位置采用同一
-  常见常量）；
+  （strike-through 偏移使用 -6/21 em；B-592 把它作为回退常量，B-598 在
+  字体提供 OS/2 strikeout 度量时改用真实值）；
 - [FreeType Outline Processing](https://freetype.org/freetype2/docs/reference/ft2-outline_processing.html)
   与 [FreeType Base Interface `FT_LOAD_NO_SCALE`](https://freetype.org/freetype2/docs/reference/ft2-base_interface.html#ft_load_no_scale)
   （B-593 使用 FT_Outline_Decompose 读取 unscaled 矢量轮廓，并把 y-up 字体
@@ -194,4 +193,8 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - [HTML Canvas 2D Context `createPattern`](https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createpattern)
   与 [Chromium `ImagePattern`](https://chromium.googlesource.com/chromium/src/+/ff6a026519f18379d30dab0cb289c71257eea1bc/third_party/blink/renderer/platform/graphics/image_pattern.cc)
   （repeat-x/repeat-y 只在一个轴重复，未被图案覆盖的像素为透明；B-597 的
-  按轴 `IMAGE_TILE_X/Y` 因此让未选择轴裁剪并透明，但仍保留显式 image 矩形）。
+  按轴 `IMAGE_TILE_X/Y` 因此让未选择轴裁剪并透明，但仍保留显式 image 矩形）；
+- [FreeType `FT_FaceRec`](https://freetype.org/freetype2/docs/reference/ft2-base_interface.html#ft_facerec)
+  与 [HarfBuzz OT metrics](https://harfbuzz.github.io/harfbuzz-hb-ot-metrics.html)
+  （B-598 读取字体 underline_position/thickness 和 OS/2 strikeout offset/size，
+  在字体无度量时保留 B-592 的近似公式）。

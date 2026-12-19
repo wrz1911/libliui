@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include <harfbuzz/hb-ot.h>
+
 #include "core/loop.hpp"
 #include "gfx/context.hpp"
 #include "gfx/renderer.hpp"
@@ -2942,6 +2944,48 @@ int main() {
                           LIBLIUI_RESULT_OK &&
                       decorated_metrics.ascent > 0.0f,
                   "decorated text metrics are available");
+            const std::uint16_t decoration_face_index =
+                fonts.face_for(U'H', 0, false);
+            libliui::text::Face &decoration_face =
+                fonts.face(decoration_face_index);
+            const float decoration_font_scale =
+                decorated.size /
+                (decoration_face.upem > 0.0f ? decoration_face.upem
+                                             : 1000.0f);
+            float underline_offset =
+                decorated_metrics.descent * 0.45f;
+            float strikethrough_offset =
+                -decorated.size * (6.0f / 21.0f);
+            float overline_offset = -decorated_metrics.ascent;
+            if (decoration_face.ft != nullptr &&
+                decoration_face.ft->underline_thickness > 0) {
+                underline_offset =
+                    -static_cast<float>(
+                        decoration_face.ft->underline_position) *
+                    decoration_font_scale;
+            }
+            if (decoration_face.ft != nullptr &&
+                decoration_face.ft->ascender > 0) {
+                overline_offset =
+                    -static_cast<float>(decoration_face.ft->ascender) *
+                    decoration_font_scale;
+            }
+            if (decoration_face.hb != nullptr) {
+                hb_position_t strike_offset = 0;
+                hb_position_t strike_size = 0;
+                if (hb_ot_metrics_get_position(
+                        decoration_face.hb,
+                        HB_OT_METRICS_TAG_STRIKEOUT_OFFSET,
+                        &strike_offset) &&
+                    hb_ot_metrics_get_position(
+                        decoration_face.hb,
+                        HB_OT_METRICS_TAG_STRIKEOUT_SIZE, &strike_size) &&
+                    strike_size > 0) {
+                    strikethrough_offset =
+                        -static_cast<float>(strike_offset) *
+                        decoration_font_scale;
+                }
+            }
             float decorated_width = 0.0f;
             check(libliui_core_canvas_measure_text(
                       &helper, " ", 1, &decorated, &decorated_width) ==
@@ -2968,15 +3012,12 @@ int main() {
                 }
                 return false;
             };
-            check(has_decoration_pixel(
-                      80.0f + decorated_metrics.descent * 0.45f),
-                  "underline decoration is drawn below the baseline");
-            check(has_decoration_pixel(
-                      80.0f - decorated.size * (6.0f / 21.0f)),
-                  "strikethrough decoration is drawn through the text");
-            check(has_decoration_pixel(
-                      80.0f - decorated_metrics.ascent),
-                  "overline decoration is drawn above the ascent");
+            check(has_decoration_pixel(80.0f + underline_offset),
+                  "underline decoration uses font metrics when available");
+            check(has_decoration_pixel(80.0f + strikethrough_offset),
+                  "strikethrough decoration uses font metrics when available");
+            check(has_decoration_pixel(80.0f + overline_offset),
+                  "overline decoration uses font metrics when available");
 
             libliui_core_text_run decorated_run{};
             decorated_run.struct_size = sizeof(decorated_run);
@@ -3026,13 +3067,12 @@ int main() {
                 };
                 const float baseline = 20.0f + decorated_metrics.ascent;
                 check(has_text_decoration_pixel(
-                          baseline + decorated_metrics.descent * 0.45f) &&
+                          baseline + underline_offset) &&
                           has_text_decoration_pixel(
-                              baseline -
-                              decorated.size * (6.0f / 21.0f)) &&
+                              baseline + strikethrough_offset) &&
                           has_text_decoration_pixel(
-                              baseline - decorated_metrics.ascent),
-                      "text object draws underline, strikethrough and overline");
+                              baseline + overline_offset),
+                      "text object decorations follow per-font metrics");
                 libliui_core_text_destroy(decorated_text_object);
             }
         }

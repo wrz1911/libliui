@@ -367,10 +367,11 @@ Layer 不是“控件容器”，也不引入树形布局语义。需要保留�
 - 文本内容、选区、光标、IME、可编辑性属于 World/Agency；
 - 同一份文本状态不能为视觉和语义各存一份；
 - Canvas 至少需要 shaped run、测量、字形绘制、阴影与超采样；
-- 当前 run 样式支持 bold、underline、strikethrough、overline；装饰线位置是
-  近似值（underline 依据 descent，strikethrough 用 6/21 em，overline 依据
-  ascent），没有逐字体装饰线表；装饰只影响绘制，不参与测量、命中、选区或
-  光标；
+- 当前 run 样式支持 bold、underline、strikethrough、overline；装饰线位置优先
+  取字体自身度量（underline 用 FreeType `underline_position/thickness`，
+  strikethrough 用 HarfBuzz OS/2 strikeout offset/size，overline 用字体
+  ascender），缺失时回退到 descent*0.45、size*6/21、ascent；装饰只影响绘制，
+  不参与测量、命中、选区或光标；
 - 文本轮廓 Path 已提供（B-593）：`libliui_core_text_outline` / C++
   `Text::outline` 复用同一 shaping/字体资源，把矢量 glyph 轮廓写入 Path；
   路径设置为 non-zero 填充规则；颜色字形、位图字形、装饰与阴影不在轮廓内，

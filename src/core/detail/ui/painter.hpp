@@ -165,7 +165,8 @@ namespace libliui::ui {
         // Draws decoration lines over the logical span [x0, x1].
         void text_decorations(float x0, float x1, float baseline,
                               const TextStyle &style, bool underline,
-                              bool strikethrough, bool overline);
+                              bool strikethrough, bool overline,
+                              std::uint16_t face = text::no_face);
         // Draws one already-shaped line with its baseline at y, ellipsized to max_width.
         float text_shaped(float x, float baseline, std::string_view s, const text::Shaped &shaped, const TextStyle &style,
                           float max_width = std::numeric_limits<float>::infinity());

@@ -929,10 +929,11 @@
   `STRIKETHROUGH`/`OVERLINE`，C++ `TextStyle` 增加同名 bool；
   `Painter::text_decorations` 统一绘制 underline/strikethrough/overline，
   legacy draw_text 与 Text-runs 共用；装饰只影响绘制，不改变测量/命中/
-  选区/光标。位置是近似度量（underline=descent*0.45、
-  strike=size*6/21、overline=ascent），不是逐字体装饰线表；研究口径见
-  CSS Text Decoration 与 Android Skia 常量（ROADMAP §5）。无新增符号或
-  公共头，头快照新增两个 flag 宏。
+  选区/光标。B-592 初始使用近似度量；B-598 改为优先取 glyph 字体的
+  underline_position/thickness、HarfBuzz strikeout offset/size 与字体 ascender，
+  无度量时才回退（underline=descent*0.45、strike=size*6/21、overline=ascent）。
+  研究口径见 CSS Text Decoration、Android Skia 常量与 FreeType/HarfBuzz 文档
+  （ROADMAP §5）。无新增符号或公共头，头快照新增两个 flag 宏。
 - Text outline Path（B-593）：新增 `libliui_core_text_outline` 与 C++
   `Text::outline`；复用现有 layout/shaping/fonts，通过 FreeType
   `FT_Outline_Decompose` 取 glyph 轮廓并转为 path-local y-down；成功时替换
@@ -966,3 +967,8 @@
   旧 `IMAGE_TILE` 仍是两轴 tile；这不提供 CanvasPattern 的隐式原点锚定/独立
   transform。参考 WHATWG createPattern 与 Chromium ImagePattern 的透明
   非重复像素（ROADMAP §5）。无新增符号，头快照增加两个宏。
+- Text 装饰字体度量（B-598）：`Painter::text_decorations` 接收 layout 的
+  glyph face；underline 用 FreeType `underline_position/thickness`，
+  strikethrough 用 HarfBuzz `STRIKEOUT_OFFSET/SIZE`，overline 用字体
+  ascender；无度量时回退 B-592 公式。无公共 ABI/头变化；参考 FreeType
+  FT_FaceRec 与 HarfBuzz OT metrics（ROADMAP §5）。
