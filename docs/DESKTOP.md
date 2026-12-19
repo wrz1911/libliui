@@ -248,6 +248,35 @@ portal 对话框的申请者名称不能只靠 `app_id`/desktop 文件：xdg-des
 同时用户级 `~/.local/share/applications/libliui-jing.desktop`（Name=景）
 必须可被 desktop 数据库找到。当前 `libliui_desktop` 仍以景为 host 应用。
 
+### 3.9 KWin 窗口枚举与激活
+
+Wayland 没有通用的跨客户端窗口枚举/激活协议，本机 KWin 6.8.4 也没有
+`ext-foreign-toplevel-list`；因此窗口管理走 KWin scripting D-Bus：
+临时生成 JS，在 `org.kde.kwin.Scripting.loadScript/start` 中读取
+`workspace.windowList()`，通过临时 D-Bus callback 把 JSON 送回库，随后
+`unloadScript` 并删除临时文件。
+
+公共 API：
+
+- `libliui_desktop_windows_json(char **out_json)`；
+- `libliui_desktop_activate_window_json(const char *window_id, char **out_json)`。
+
+窗口报告包含：
+
+- `desktop`：`virtualScreenGeometry` 逻辑矩形；
+- `screens[]` / `active_output`：输出名、逻辑 geometry、
+  `device_pixel_ratio`；
+- `active_window_id` 与 `windows[]`；
+- 每个窗口的 `id`（KWin UUID）、`internal_id`、标题、`app_id`/`wm_class`、
+  PID、`active`/`minimized`/`normal`/`dock`/`desktop_window`/`skip_taskbar`、
+  `frame_geometry`、`client_geometry`、`buffer_geometry`。
+
+几何全部是 KWin **逻辑坐标**；`active_output.device_pixel_ratio` 是逻辑到
+物理的 scale。点击节点/窗口内容时应使用 `client_geometry` 原点 + 内容
+坐标；`frame_geometry` 包含标题栏。没有 KWin scripting 时返回
+`UNSUPPORTED`。能力报告中的 `kwin_windows` 机制当前 `available=true,
+implemented=true`。
+
 ## 4. 模块与构建边界
 
 ### 4.1 目标与依赖
@@ -303,7 +332,7 @@ OCR 提供 `libliui_desktop_frame_ocr` / `ocr_bgra8`，语言串如
 - `portal`：ScreenCast、RemoteDesktop 的版本、来源/光标/设备能力、
   `pipewire_remote` 与 `connect_to_eis`；
 - `mechanisms`：`portal_pipewire`、`portal_eis`、`kwin_direct`、
-  `pipewire_audio`、`dma_buf`，每项带 `available`、`implemented`、
+  `kwin_windows`、`pipewire_audio`、`dma_buf`，每项带 `available`、`implemented`、
   `reason`（以及适用的 sources/devices）；`pipewire_audio` 当前是未来
   音频源的保留项，available/implemented 均为 false；
 - `modalities`：当前 video=true、audio=false；

@@ -3947,6 +3947,26 @@ public:
                 .struct_size =
                     static_cast<std::uint32_t>(
                         sizeof(libliui_agency_command_desc)),
+                .name = "desktop.windows",
+                .description =
+                    "List KWin windows with logical geometry and scale",
+                .arguments_json = kNoArgs,
+                .example_json = kNoArgs},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
+                .name = "desktop.activate_window",
+                .description = "Activate a KWin window by window_id",
+                .arguments_json =
+                    "{\"type\":\"object\",\"properties\":{"
+                    "\"window_id\":{\"type\":\"string\"}},"
+                    "\"required\":[\"window_id\"]}",
+                .example_json = "{\"window_id\":\"{...}\"}"},
+            libliui_agency_command_desc{
+                .struct_size =
+                    static_cast<std::uint32_t>(
+                        sizeof(libliui_agency_command_desc)),
                 .name = "approval.deny",
                 .description = "Deny the pending shell command",
                 .arguments_json = kNoArgs,
@@ -9984,6 +10004,43 @@ private:
                         *app->session_store,
                         args["artifact_id"].get<std::string>(), offset,
                         max_bytes));
+            } else if (std::strcmp(name, "desktop.windows") == 0) {
+                char *json = nullptr;
+                const libliui_result value =
+                    libliui_desktop_windows_json(&json);
+                if (value != LIBLIUI_RESULT_OK || json == nullptr) {
+                    libliui_desktop_string_free(json);
+                    return value == LIBLIUI_RESULT_OK
+                               ? LIBLIUI_RESULT_INTERNAL
+                               : value;
+                }
+                result = nlohmann::json::parse(json);
+                libliui_desktop_string_free(json);
+            } else if (std::strcmp(name,
+                                   "desktop.activate_window") == 0) {
+                const nlohmann::json args =
+                    nlohmann::json::parse(args_json != nullptr
+                                              ? args_json
+                                              : "{}");
+                if (!args.is_object() ||
+                    !args.contains("window_id") ||
+                    !args["window_id"].is_string() ||
+                    args["window_id"].get<std::string>().empty()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                char *json = nullptr;
+                const libliui_result value =
+                    libliui_desktop_activate_window_json(
+                        args["window_id"].get<std::string>().c_str(),
+                        &json);
+                if (value != LIBLIUI_RESULT_OK || json == nullptr) {
+                    libliui_desktop_string_free(json);
+                    return value == LIBLIUI_RESULT_OK
+                               ? LIBLIUI_RESULT_INTERNAL
+                               : value;
+                }
+                result = nlohmann::json::parse(json);
+                libliui_desktop_string_free(json);
             } else {
                 return LIBLIUI_RESULT_UNSUPPORTED;
             }

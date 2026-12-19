@@ -227,6 +227,25 @@ libliui_desktop_ocr_bgra8(const uint8_t *pixels, uint32_t width,
                           const char *languages, char **out_text);
 
 /*
+ * KWin window management through the KWin scripting D-Bus bridge.
+ * Geometry and coordinates are KWin logical coordinates; compare the
+ * desktop geometry with the captured frame size to obtain the scale.
+ * The JSON result contains schema, backend, desktop, active_window_id and
+ * windows. Release it with libliui_desktop_string_free.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_windows_json(char **out_json);
+
+/*
+ * Activate a window previously returned by libliui_desktop_windows_json.
+ * Returns a JSON object with ok/error fields on a completed KWin script
+ * transaction; infrastructure failures use the usual result codes.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_activate_window_json(const char *window_id,
+                                     char **out_json);
+
+/*
  * P2 input through the portal EIS connection. Coordinates are logical
  * pixels relative to the selected stream; button and keycode values use
  * Linux evdev codes. Events are accepted only after the EIS device is

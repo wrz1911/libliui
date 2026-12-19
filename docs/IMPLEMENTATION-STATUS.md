@@ -375,6 +375,9 @@
   artifact 保留按三种图像类型共享最近 2 帧；
 - 内置 OCR（B-511）：`libliui_desktop` 新增 Tesseract OCR API；
   `observe.desktop` 可用 `ocr=true` 取原始帧文字，真实字体 fixture 测试通过；
+- KWin 窗口管理（B-512）：`windows_json`/`activate_window_json` 与景
+  `desktop.windows`/`desktop.activate_window` 命令已加入；真实 KWin
+  探针验证窗口列表、逻辑几何、DPR 和激活事务；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

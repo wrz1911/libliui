@@ -1,3 +1,4 @@
+libliui_desktop_activate_window_json
 libliui_desktop_encode_bgra8
 libliui_desktop_encoded_image_free
 libliui_desktop_frame_encode
@@ -24,3 +25,4 @@ libliui_desktop_session_pointer_scroll
 libliui_desktop_session_touch
 libliui_desktop_session_wait_frame
 libliui_desktop_string_free
+libliui_desktop_windows_json

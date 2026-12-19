@@ -2613,3 +2613,20 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   HELLO，并覆盖空白图、零宽、短 stride、空输出指针；
 - `observe.desktop` 支持 `ocr`/`ocr_languages`，返回 `ocr_text`；
 - 2026-12-19 实测 OCR 测试通过；真实屏幕 OCR 与中文语言质量仍需人工验收。
+
+## 101. KWin 窗口枚举/激活与逻辑几何（B-512，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+```
+
+- `libliui_desktop_windows_json` 通过 KWin scripting 返回 `desktop`、
+  `screens[]`/`active_output`（含 `device_pixel_ratio`）、
+  `active_window_id` 和窗口 UUID/标题/状态/frame/client/buffer 几何；
+- `libliui_desktop_activate_window_json` 通过同一 bridge 激活目标窗口；
+  景暴露 `desktop.windows` / `desktop.activate_window` World 命令；
+- 2026-12-19 真实 KWin 探针验证：当前桌面/输出逻辑几何
+  `1707x960`、DPR `1.5`、活动窗口 UUID、窗口 UUID 和几何；激活当前活动
+  窗口返回 `ok=true` 并清理临时脚本；
+- 窗口枚举/激活依赖本机 KWin scripting，不加入跨环境 CI；对普通应用窗口
+  的实际激活仍需人工验证。

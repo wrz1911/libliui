@@ -87,6 +87,7 @@ header libliui/desktop/desktop.h
   typedef libliui_desktop_source_type = enum libliui_desktop_source_type
   typedef libliui_desktop_state_fn = void (*)(void *, uint32_t, uint32_t)
   typedef libliui_desktop_touch_phase = enum libliui_desktop_touch_phase
+  function libliui_desktop_activate_window_json : libliui_result (const char *, char **)
   function libliui_desktop_encode_bgra8 : libliui_result (const uint8_t *, uint32_t, uint32_t, uint32_t, const libliui_desktop_encode_options *, libliui_desktop_encoded_image *)
   function libliui_desktop_encoded_image_free : void (libliui_desktop_encoded_image *)
   function libliui_desktop_frame_encode : libliui_result (const libliui_desktop_frame *, const libliui_desktop_encode_options *, libliui_desktop_encoded_image *)
@@ -113,3 +114,4 @@ header libliui/desktop/desktop.h
   function libliui_desktop_session_touch : libliui_result (libliui_desktop_session *, uint32_t, double, double, uint32_t)
   function libliui_desktop_session_wait_frame : libliui_result (libliui_desktop_session *, uint64_t, int32_t, libliui_desktop_frame **)
   function libliui_desktop_string_free : void (char *)
+  function libliui_desktop_windows_json : libliui_result (char **)

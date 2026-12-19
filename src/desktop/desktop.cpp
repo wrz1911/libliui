@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -11,6 +12,8 @@
 #include <cstring>
 #include <deque>
 #include <fcntl.h>
+#include <fstream>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -38,6 +41,7 @@
 #include <spa/param/video/raw-utils.h>
 #include <spa/pod/builder.h>
 #include <systemd/sd-bus.h>
+#include <systemd/sd-bus-vtable.h>
 #include <turbojpeg.h>
 #include <tesseract/capi.h>
 #include <unistd.h>
@@ -440,6 +444,14 @@ Json build_probe_report() {
              {"reason",
               kwin ? "compositor-private protocols are not enabled; "
                      "portal is the supported authorization path"
+                   : "KWin is not active"}},
+            {{"id", "kwin_windows"},
+             {"kind", "windows"},
+             {"available", kwin},
+             {"implemented", true},
+             {"reason",
+              kwin ? "KWin scripting D-Bus window enumeration and "
+                     "activation are implemented; geometry is logical"
                    : "KWin is not active"}},
             {{"id", "pipewire_audio"},
              {"kind", "audio"},
@@ -2643,6 +2655,471 @@ libliui_result ocr_bgra8(const std::uint8_t *pixels,
     return LIBLIUI_RESULT_OK;
 }
 
+constexpr const char *window_query_interface =
+    "org.libliui.DesktopWindowQuery";
+
+struct WindowScriptReply {
+    std::string payload;
+    bool received = false;
+};
+
+int window_script_report(sd_bus_message *message, void *userdata,
+                         sd_bus_error *) {
+    auto *reply = static_cast<WindowScriptReply *>(userdata);
+    const char *text = nullptr;
+    const int read = sd_bus_message_read(message, "s", &text);
+    if (read < 0) {
+        return read;
+    }
+    if (reply != nullptr) {
+        reply->payload = text != nullptr ? text : "";
+        reply->received = true;
+    }
+    return sd_bus_reply_method_return(message, nullptr);
+}
+
+const sd_bus_vtable window_query_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("Report", "s", "", window_script_report,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_VTABLE_END,
+};
+
+std::atomic<std::uint64_t> window_script_sequence{1};
+
+std::string replace_script_values(
+    std::string script, std::string_view service_name,
+    std::string_view object_path, std::string_view plugin_name,
+    std::string_view target) {
+    const auto replace = [&](std::string_view marker,
+                             std::string_view value) {
+        const std::string quoted = Json(value).dump();
+        std::size_t position = 0;
+        while ((position = script.find(marker, position)) !=
+               std::string::npos) {
+            script.replace(position, marker.size(), quoted);
+            position += quoted.size();
+        }
+    };
+    replace("@SERVICE@", service_name);
+    replace("@PATH@", object_path);
+    replace("@PLUGIN@", plugin_name);
+    replace("@TARGET@", target);
+    return script;
+}
+
+std::string normalize_window_id(std::string_view value) {
+    std::string result;
+    result.reserve(value.size());
+    for (const char character : value) {
+        if (std::isspace(static_cast<unsigned char>(character))) {
+            continue;
+        }
+        result.push_back(static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character))));
+    }
+    if (result.size() >= 2 && result.front() == '{' &&
+        result.back() == '}') {
+        result = result.substr(1, result.size() - 2);
+    }
+    return result;
+}
+
+std::string window_list_script(std::string_view service_name,
+                               std::string_view object_path,
+                               std::string_view plugin_name) {
+    constexpr std::string_view script = R"JS(
+(function() {
+    var serviceName = @SERVICE@;
+    var objectPath = @PATH@;
+    var pluginName = @PLUGIN@;
+    var callbackInterface = "org.libliui.DesktopWindowQuery";
+    function read(obj, key) {
+        try {
+            if (obj === null || obj === undefined) return null;
+            var value = obj[key];
+            if (value === null || value === undefined ||
+                typeof value === "function") return null;
+            if (typeof value === "string" || typeof value === "number" ||
+                typeof value === "boolean") return value;
+            try {
+                if (typeof value.toString === "function")
+                    return value.toString();
+            } catch (error) {}
+            return null;
+        } catch (error) { return null; }
+    }
+    function rect(obj) {
+        if (obj === null || obj === undefined) return null;
+        return {x: read(obj, "x"), y: read(obj, "y"),
+                width: read(obj, "width"), height: read(obj, "height")};
+    }
+    function geometry(window, key) {
+        try { return rect(window[key]); } catch (error) { return null; }
+    }
+    function listWindows() {
+        try {
+            if (typeof workspace.windowList === "function")
+                return workspace.windowList();
+        } catch (error) {}
+        try {
+            if (typeof workspace.clientList === "function")
+                return workspace.clientList();
+        } catch (error) {}
+        try {
+            if (workspace.stackingOrder &&
+                typeof workspace.stackingOrder.length === "number")
+                return workspace.stackingOrder;
+        } catch (error) {}
+        return [];
+    }
+    function send(payload) {
+        payload.backend = "kwin";
+        payload.plugin = pluginName;
+        callDBus(serviceName, objectPath, callbackInterface, "Report",
+                 JSON.stringify(payload));
+    }
+    try {
+        var activeWindow = null;
+        try {
+            activeWindow = ("activeWindow" in workspace)
+                ? workspace.activeWindow : workspace.activeClient;
+        } catch (error) {}
+        var activeId = null;
+        if (activeWindow !== null && activeWindow !== undefined) {
+            activeId = read(activeWindow, "uuid") ||
+                       read(activeWindow, "internalId");
+        }
+        var windows = listWindows().map(function(window) {
+            var uuid = read(window, "uuid");
+            var internalId = read(window, "internalId");
+            return {
+                id: uuid || internalId,
+                internal_id: internalId,
+                title: read(window, "caption"),
+                app_id: read(window, "desktopFileName") ||
+                        read(window, "desktopFile") ||
+                        read(window, "resourceClass"),
+                wm_class: read(window, "resourceClass") ||
+                          read(window, "windowClass") ||
+                          read(window, "resourceName"),
+                pid: read(window, "pid"),
+                active: read(window, "active") === true ||
+                        window === activeWindow,
+                minimized: read(window, "minimized") === true,
+                normal: read(window, "normalWindow") === true,
+                dock: read(window, "dock") === true,
+                desktop_window: read(window, "desktopWindow") === true,
+                skip_taskbar: read(window, "skipTaskbar") === true,
+                frame_geometry: geometry(window, "frameGeometry"),
+                client_geometry: geometry(window, "clientGeometry"),
+                buffer_geometry: geometry(window, "bufferGeometry")
+            };
+        });
+        var desktop = null;
+        try { desktop = rect(workspace.virtualScreenGeometry); }
+        catch (error) {}
+        var screens = [];
+        try {
+            if (workspace.screens) {
+                screens = workspace.screens.map(function(output) {
+                    return {
+                        name: read(output, "name"),
+                        geometry: geometry(output, "geometry"),
+                        device_pixel_ratio:
+                            read(output, "devicePixelRatio")
+                    };
+                });
+            }
+        } catch (error) {}
+        var activeOutput = null;
+        try {
+            var output = ("activeScreen" in workspace)
+                ? workspace.activeScreen
+                : (("activeOutput" in workspace)
+                    ? workspace.activeOutput : null);
+            if (output !== null && output !== undefined) {
+                activeOutput = {
+                    name: read(output, "name"),
+                    geometry: geometry(output, "geometry"),
+                    device_pixel_ratio:
+                        read(output, "devicePixelRatio")
+                };
+            }
+        } catch (error) {}
+        send({schema: 1, coordinate_space: "logical", error: null,
+              desktop: desktop, active_window_id: activeId,
+              screens: screens, active_output: activeOutput,
+              windows: windows});
+    } catch (error) {
+        send({schema: 1, coordinate_space: "logical",
+              error: String(error), windows: []});
+    }
+})();
+)JS";
+    return replace_script_values(std::string(script), service_name,
+                                 object_path, plugin_name, {});
+}
+
+std::string window_activate_script(std::string_view service_name,
+                                   std::string_view object_path,
+                                   std::string_view plugin_name,
+                                   std::string_view target) {
+    constexpr std::string_view script = R"JS(
+(function() {
+    var serviceName = @SERVICE@;
+    var objectPath = @PATH@;
+    var pluginName = @PLUGIN@;
+    var target = @TARGET@;
+    var callbackInterface = "org.libliui.DesktopWindowQuery";
+    function read(obj, key) {
+        try {
+            if (obj === null || obj === undefined) return null;
+            var value = obj[key];
+            if (value === null || value === undefined ||
+                typeof value === "function") return null;
+            if (typeof value === "string" || typeof value === "number" ||
+                typeof value === "boolean") return value;
+            try {
+                if (typeof value.toString === "function")
+                    return value.toString();
+            } catch (error) {}
+            return null;
+        } catch (error) { return null; }
+    }
+    function normalize(value) {
+        if (value === null || value === undefined) return null;
+        var text = String(value).trim().toLowerCase();
+        if (text.charAt(0) === "{" &&
+            text.charAt(text.length - 1) === "}") {
+            text = text.substring(1, text.length - 1);
+        }
+        return text.length > 0 ? text : null;
+    }
+    function listWindows() {
+        try {
+            if (typeof workspace.windowList === "function")
+                return workspace.windowList();
+        } catch (error) {}
+        try {
+            if (typeof workspace.clientList === "function")
+                return workspace.clientList();
+        } catch (error) {}
+        try {
+            if (workspace.stackingOrder &&
+                typeof workspace.stackingOrder.length === "number")
+                return workspace.stackingOrder;
+        } catch (error) {}
+        return [];
+    }
+    function send(payload) {
+        payload.backend = "kwin";
+        payload.plugin = pluginName;
+        callDBus(serviceName, objectPath, callbackInterface, "Report",
+                 JSON.stringify(payload));
+    }
+    try {
+        var windows = listWindows();
+        var targetWindow = null;
+        for (var i = 0; i < windows.length; ++i) {
+            if (normalize(read(windows[i], "uuid")) === target ||
+                normalize(read(windows[i], "internalId")) === target) {
+                targetWindow = windows[i];
+                break;
+            }
+        }
+        if (targetWindow === null)
+            throw new Error("window not found: " + target);
+        try { targetWindow.minimized = false; } catch (error) {}
+        try {
+            if (targetWindow.desktops && targetWindow.desktops.length > 0)
+                workspace.currentDesktop = targetWindow.desktops[0];
+        } catch (error) {}
+        var activated = false;
+        var activationError = null;
+        if ("activeWindow" in workspace) {
+            try {
+                workspace.activeWindow = targetWindow;
+                activated = true;
+            } catch (error) { activationError = String(error); }
+        }
+        if (!activated && "activeClient" in workspace) {
+            try {
+                workspace.activeClient = targetWindow;
+                activated = true;
+            } catch (error) { activationError = String(error); }
+        }
+        if (!activated)
+            throw new Error(activationError ||
+                            "window activation is unavailable");
+        send({schema: 1, ok: true, window_id: target, error: null});
+    } catch (error) {
+        send({schema: 1, ok: false, window_id: target,
+              error: String(error)});
+    }
+})();
+)JS";
+    return replace_script_values(std::string(script), service_name,
+                                 object_path, plugin_name, target);
+}
+
+using WindowScriptBuilder =
+    std::function<std::string(std::string_view, std::string_view,
+                              std::string_view)>;
+
+libliui_result run_kwin_script(const WindowScriptBuilder &builder,
+                               std::string &out_json) {
+    out_json.clear();
+    sd_bus *callback_bus = nullptr;
+    sd_bus *control_bus = nullptr;
+    sd_bus_slot *slot = nullptr;
+    sd_bus_message *reply = nullptr;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    WindowScriptReply script_reply;
+    std::string script_path;
+    bool loaded = false;
+    const std::uint64_t sequence =
+        window_script_sequence.fetch_add(1);
+    const std::string plugin_name =
+        "libliui_window_" + std::to_string(::getpid()) + "_" +
+        std::to_string(sequence);
+    const std::string object_path =
+        "/org/libliui/desktop/window_query/" +
+        std::to_string(::getpid()) + "_" + std::to_string(sequence);
+    auto finish = [&]() {
+        if (reply != nullptr) {
+            sd_bus_message_unref(reply);
+            reply = nullptr;
+        }
+        sd_bus_error_free(&error);
+        if (slot != nullptr) {
+            sd_bus_slot_unref(slot);
+            slot = nullptr;
+        }
+        if (callback_bus != nullptr) {
+            sd_bus_flush_close_unref(callback_bus);
+            callback_bus = nullptr;
+        }
+        if (control_bus != nullptr) {
+            if (loaded) {
+                sd_bus_message *unload = nullptr;
+                sd_bus_error unload_error = SD_BUS_ERROR_NULL;
+                (void)sd_bus_call_method(
+                    control_bus, "org.kde.KWin", "/Scripting",
+                    "org.kde.kwin.Scripting", "unloadScript",
+                    &unload_error, &unload, "s",
+                    script_path.empty() ? "" : plugin_name.c_str());
+                sd_bus_message_unref(unload);
+                sd_bus_error_free(&unload_error);
+            }
+            sd_bus_flush_close_unref(control_bus);
+            control_bus = nullptr;
+        }
+        if (!script_path.empty()) {
+            (void)::unlink(script_path.c_str());
+        }
+    };
+    if (sd_bus_open_user(&callback_bus) < 0 ||
+        callback_bus == nullptr) {
+        finish();
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    (void)sd_bus_set_method_call_timeout(callback_bus, 3'000'000);
+    const char *unique_name = nullptr;
+    if (sd_bus_get_unique_name(callback_bus, &unique_name) < 0 ||
+        unique_name == nullptr ||
+        sd_bus_add_object_vtable(
+            callback_bus, &slot, object_path.c_str(),
+            window_query_interface, window_query_vtable,
+            &script_reply) < 0) {
+        finish();
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    const std::string service_name(unique_name);
+    std::string script;
+    try {
+        script = builder(service_name, object_path, plugin_name);
+    } catch (...) {
+        finish();
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    script_path = "/tmp/" + plugin_name + ".js";
+    {
+        std::ofstream file(script_path,
+                           std::ios::binary | std::ios::trunc);
+        if (!file) {
+            finish();
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        file.write(script.data(),
+                   static_cast<std::streamsize>(script.size()));
+        if (!file) {
+            finish();
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+    }
+    if (sd_bus_open_user(&control_bus) < 0 ||
+        control_bus == nullptr) {
+        finish();
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    (void)sd_bus_set_method_call_timeout(control_bus, 3'000'000);
+    int result = sd_bus_call_method(
+        control_bus, "org.kde.KWin", "/Scripting",
+        "org.kde.kwin.Scripting", "loadScript", &error, &reply,
+        "ss", script_path.c_str(), plugin_name.c_str());
+    if (result < 0) {
+        finish();
+        return LIBLIUI_RESULT_UNSUPPORTED;
+    }
+    loaded = true;
+    sd_bus_message_unref(reply);
+    reply = nullptr;
+    sd_bus_error_free(&error);
+    error = SD_BUS_ERROR_NULL;
+    result = sd_bus_call_method(
+        control_bus, "org.kde.KWin", "/Scripting",
+        "org.kde.kwin.Scripting", "start", &error, &reply, nullptr);
+    if (result < 0) {
+        finish();
+        return LIBLIUI_RESULT_PLATFORM;
+    }
+    sd_bus_message_unref(reply);
+    reply = nullptr;
+    sd_bus_error_free(&error);
+    error = SD_BUS_ERROR_NULL;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!script_reply.received) {
+        const int processed = sd_bus_process(callback_bus, nullptr);
+        if (processed < 0) {
+            finish();
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        if (processed > 0) {
+            continue;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            finish();
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                deadline - now)
+                .count();
+        if (sd_bus_wait(callback_bus,
+                        static_cast<std::uint64_t>(
+                            std::max<std::int64_t>(remaining, 0))) < 0) {
+            finish();
+            return LIBLIUI_RESULT_PLATFORM;
+        }
+    }
+    out_json = script_reply.payload;
+    finish();
+    return LIBLIUI_RESULT_OK;
+}
+
 libliui_result enqueue_input(libliui_desktop_session *session,
                              DesktopInputEvent event) {
     if (session == nullptr) {
@@ -2718,6 +3195,83 @@ libliui_desktop_frame_ocr(const libliui_desktop_frame *frame,
     const libliui_desktop_frame_info &info = frame->data->info;
     return ocr_bgra8(frame->data->pixels.data(), info.width,
                      info.height, info.stride, languages, out_text);
+}
+
+extern "C" libliui_result
+libliui_desktop_windows_json(char **out_json) {
+    if (out_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_json = nullptr;
+    std::string json;
+    const libliui_result result = run_kwin_script(
+        [](std::string_view service_name, std::string_view object_path,
+           std::string_view plugin_name) {
+            return window_list_script(service_name, object_path,
+                                      plugin_name);
+        },
+        json);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    try {
+        const Json parsed = Json::parse(json);
+        if (!parsed.is_object()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    char *buffer = static_cast<char *>(std::malloc(json.size() + 1));
+    if (buffer == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    std::memcpy(buffer, json.data(), json.size());
+    buffer[json.size()] = '\0';
+    *out_json = buffer;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_desktop_activate_window_json(const char *window_id,
+                                     char **out_json) {
+    if (window_id == nullptr || window_id[0] == '\0' ||
+        out_json == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_json = nullptr;
+    const std::string target = normalize_window_id(window_id);
+    if (target.empty()) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    std::string json;
+    const libliui_result result = run_kwin_script(
+        [target](std::string_view service_name,
+                 std::string_view object_path,
+                 std::string_view plugin_name) {
+            return window_activate_script(service_name, object_path,
+                                          plugin_name, target);
+        },
+        json);
+    if (result != LIBLIUI_RESULT_OK) {
+        return result;
+    }
+    try {
+        const Json parsed = Json::parse(json);
+        if (!parsed.is_object()) {
+            return LIBLIUI_RESULT_INTERNAL;
+        }
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+    char *buffer = static_cast<char *>(std::malloc(json.size() + 1));
+    if (buffer == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    std::memcpy(buffer, json.data(), json.size());
+    buffer[json.size()] = '\0';
+    *out_json = buffer;
+    return LIBLIUI_RESULT_OK;
 }
 
 extern "C" libliui_result

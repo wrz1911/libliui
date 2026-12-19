@@ -287,6 +287,13 @@
   `frame_ocr`/`ocr_bgra8`（BGRA8→RGB，语言串如 `chi_sim+eng`），
   `observe.desktop` 增加 `ocr`/`ocr_languages` 并返回 `ocr_text`；
   默认仍不执行 OCR，真实帧 OCR 依赖本机 tessdata。
+- KWin 窗口（B-512）：`libliui_desktop` 用临时 JS + D-Bus callback +
+  `org.kde.kwin.Scripting` 提供 `windows_json`/`activate_window_json`；
+  返回逻辑 frame/client/buffer geometry、desktop、output DPR 和 UUID；
+  景 World 命令 `desktop.windows` / `desktop.activate_window`。只在本机
+  KWin 可用时工作；点击内容用 `client_geometry`，scale 用
+  `active_output.device_pixel_ratio`；不引入 `ext-foreign-toplevel-list`
+  依赖。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

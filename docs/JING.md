@@ -1103,7 +1103,8 @@ journal_query(since?, until?, scope?, boot?, unit?, comm?, pid?,
               priority?, query?, limit?)       # 按需查询 systemd journal
 web_search(queries[])                         # 联网搜索 1-5 个查询，合并最多 10 个来源
 
-World: session.search / session.read / artifact.read
+World: session.search / session.read / artifact.read /
+       desktop.windows / desktop.activate_window
 ```
 
 上下文被裁剪时，系统提示会告诉模型使用这些工具回查，而不是要求用户重述。
