@@ -650,6 +650,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-582 | 协议边界：libliui 不实现 MCP server；Agent/AT 通过 World/Agency（LAP）进入同一个世界。MCP 客户端属于 Agent 使用外部工具的“手和脚”，以后再做 | 用户明确要求；MCP server 不是第二条协议或第二个真源；客户端工具接入不等于 World 本体；A-25、B-550 |
 | B-583 | GPU stencil 基准：新增内部 `libliui_canvas_stencil_bench` 测量缓存命中、128/256/512/1024 新路径掩码生成与 CPU 回退参考；缓存命中约 1µs，满缓存下 512 新路径约 3.1ms、1024 约 14.3ms | 用户批准建立真实基线；当前无真实应用帧数据证明常见界面受影响，暂不异步化、资源池化或改 GPU 路径；基准仅作同环境趋势比较；B-580 |
 | B-584 | PathMaskCache 内容键与 LRU：新增 `geom::Path::geometry_signature()`；掩码键改为 authored 几何内容，不同 Path 对象相同几何共享掩码；缓存满时按 `last_used` 淘汰；基准新增重建 Path 命中项 | 基准显示 Canvas 场景常在每帧重建 Path，身份键让缓存无法复用；内容键保持绘制语义，LRU 避免按签名排序误淘汰；内部改动无公共 ABI；B-580、B-583 |
+| B-585 | 真实显示器亮度/色彩测量明确不做：没有测量设备，不做绝对亮度/色准仪器验证；以 B-470 软件层编码/名义亮度校验和用户实际运行的主观观察为准，不声称仪器级校准；tone mapping 和 color-representation 扩展仍待决定 | 用户于 2026-12-19 明确无设备并决定不做真实显示器测量；用户实际运行中观察未发现问题；避免把无设备测量保留成永久待办或制造虚假精确度；B-470、B-471 |
 
 ## 3. 继承自 Lyren
 

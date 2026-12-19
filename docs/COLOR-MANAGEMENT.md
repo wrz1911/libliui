@@ -205,8 +205,9 @@ HDR/宽色域窗口启用线性 BT.2020 工作空间；阶段二C 再把默认 S
 
 ## 7. 未覆盖
 
-- 真实显示器的亮度/色彩测量与 tone mapping；软件层的原始输出逐像素与
-  名义亮度校验已由 `libliui_hdr_raw_verify_test` 覆盖；
+- tone mapping；真实显示器的亮度/色彩测量明确不做（B-585；无测量设备，
+  以软件层的原始输出逐像素与名义亮度校验和用户实际观察为准，软件校验由
+  `libliui_hdr_raw_verify_test` 覆盖）；
 - color-representation 扩展集成；
 
 因此长期目标中的 HDR 项已完成“窗口内容图像描述与 compositor 接受”、
@@ -214,4 +215,5 @@ HDR/宽色域窗口启用线性 BT.2020 工作空间；阶段二C 再把默认 S
 description/ICC 创建 API”、统一线性 BT.2020 工作空间（所有窗口）、
 RGBA16F 中间帧和最终合成子集；真实 HDR/宽色域
 显示器会话与 Weston ICC 成功路径均已验证，色彩精确/亮度测量、tone
-mapping 和 color-representation 扩展仍标记未验证。
+mapping 和 color-representation 扩展仍标记未验证；其中真实显示器亮度/
+色彩测量已明确不做（B-585）。

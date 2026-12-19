@@ -102,8 +102,9 @@
   `clear_scroll_anchor`，锚点激活时从视口顶部条目局部测量，后台测量上方
   条目按高度差调整 scroll；景的 `EntryViewCache` 已接入并同步 flow scroll。
   用户在 B2 颜色管理主线后选择按顺序推进 HDR 原始输出/名义亮度验证、
-  默认 SDR 的线性工作空间和应用级重新栅格化，B4 暂缓。B2 仍需处理真实
-  显示器亮度/色彩测量与 tone mapping 和 color-representation 扩展。
+  默认 SDR 的线性工作空间和应用级重新栅格化，B4 暂缓。真实显示器亮度/
+  色彩测量明确不做（B-585，无测量设备；采用软件层编码/名义亮度校验与
+  用户实际观察）；tone mapping 和 color-representation 扩展仍待决定。
 - B2 HDR 输出首阶段（B-467）：保持预乘 sRGB 工作空间；内置 scRGB、BT.2100
   PQ、Display P3 交换链改用 `R16G16B16A16_SFLOAT` +
   `VK_COLOR_SPACE_PASS_THROUGH_EXT`，`ui.frag` 做最终输出编码；HDR 参考白
@@ -126,7 +127,8 @@
   交换链原始像素；`tests/integration/hdr_raw_verify.cpp` +
   `tests/integration/hdr_raw_wayland.sh` 在 KWin 虚拟会话校验
   scrgb/bt2100/display-p3 白色/0.5 灰的编码值和名义亮度（203/43.45 nits）；
-  工具仅软件层验证，真实显示亮度/色彩测量与 tone mapping 仍需硬件。
+  工具仅软件层验证；真实显示亮度/色彩测量明确不做（B-585），tone mapping
+  和 color-representation 扩展仍待决定。
 - B2 默认 SDR 线性工作空间（B-471）：所有窗口统一线性 BT.2020（1.0=
   203 nits）、每槽位 RGBA16F 中间帧和最终合成；DEFAULT/CUSTOM/ICC 8-bit
   目标最终 sRGB 编码；图层/material/mask/offscreen 也在线性工作空间混合，
@@ -864,3 +866,7 @@
   authored 几何内容为键，不同 Path 对象相同几何共享掩码；`begin_frame` 按
   `last_used` LRU 淘汰；基准的 `fill.recreated_path_hit_512` 覆盖每帧重建 Path。
   不要把缓存键改回仅 Path 指针/instance/generation。
+- 真实显示器测量（B-585）：明确不做亮度/色彩仪器测量。当前没有测量设备，
+  精确亮度和色准无法作出独立验证；不把硬件测量保留成待办或验收门槛。
+  以 B-470 的软件层编码/名义亮度校验和用户实际运行的主观观察为准，不声称
+  仪器级校准；tone mapping 和 color-representation 扩展仍按需另立。

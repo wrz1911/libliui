@@ -27,7 +27,7 @@
   后续若要把这些语义公开，需另立设计与公共 ABI 阶段；
 - 文件选择器已决定采用公共 UI 自绘方案（B-463），不接入 XDG portal；flatpak/Document portal 授权不在当前范围；
 - 默认字体、CJK 回退、字体打包和可访问性范围；
-- B2 大项剩余：真实显示器亮度/色彩测量与
+- B2 大项剩余：
   tone mapping 和 color-representation 扩展仍待
   决定；应用级滚动锚定/深度视口局部重排（B-466）、HDR 输出编码/格式
   （B-467）、内置 HDR/宽色域窗口的线性工作空间/最终合成（B-468）、
@@ -65,8 +65,8 @@
 
 Linux 唯一支持、Arch Linux rolling 基线、Wayland only、无 X11、systemd、
 C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT 许可、
-不使用 Qt/GTK/SDL/GLFW/GLib/ImGui、不实现 MCP server。这些都是已确定约束，
-不再列为开放问题。
+不使用 Qt/GTK/SDL/GLFW/GLib/ImGui、不实现 MCP server、不做真实显示器
+亮度/色彩仪器测量。这些都是已确定约束，不再列为开放问题。
 
 ## 4. 需要用户明确决定的延后项
 

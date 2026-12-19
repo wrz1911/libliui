@@ -562,7 +562,7 @@
   非 sRGB Texture/Image 公共入口已实现（B-469）；实际交换链原始像素/
   名义亮度软件校验已实现（B-470）；默认 SDR 的线性工作空间已实现
   （B-471）；应用级重新栅格化策略已实现（B-472）；真实显示器亮度/色彩
-  测量与 tone mapping 和 color-representation 扩展仍开放；
+  测量明确不做（B-585）；tone mapping 和 color-representation 扩展仍开放；
 - 公开 UI 多行 TextEdit 控制器：`libliui_ui_text_edit_*` 与 C++26
   `ui::TextEdit`，管理文本、grapheme 选区、撤销/重做、IME preedit、按键
   文本回退和单行/多行插入；`apply_text_input` 合并一次 IME 批次的撤销；

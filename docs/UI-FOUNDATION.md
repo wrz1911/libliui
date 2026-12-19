@@ -375,7 +375,8 @@ compositor 输出一致，set_size/set_min_size/toggle_maximize 成功，get_sta
 - 默认 SDR 与内置 HDR/宽色域窗口已统一到线性 BT.2020 工作空间、最终合成
   与 scRGB/PQ/Display P3 输出（B-468、B-471），非 sRGB Texture/Image
   入口已实现（B-469）；
-- 真实显示器亮度/色彩测量、tone mapping 和 color-representation 扩展仍待补。
+- 真实显示器亮度/色彩测量明确不做（B-585）；tone mapping 和
+  color-representation 扩展仍待补。
 
 ## 8. 布局、碰撞检测与溢出
 

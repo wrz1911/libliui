@@ -1854,8 +1854,9 @@ bash tests/integration/hdr_raw_wayland.sh build
   `display-p3` 白色 1.0000（203.00 nits）、灰色 0.4961（43.42 nits）；
   六组均返回 0；
 - 这是软件层的实际交换链原始输出与名义亮度验证；真实显示器的光度/色度
-  测量、tone mapping 和 visual HDR 画质评估仍需要硬件测量条件，不能由该
-  工具替代；工具不注册到 CTest，避免无显示 CI 失败，也不改变 CTest 计数。
+  测量明确不做（B-585；无测量设备，以用户实际运行观察为准）；tone mapping
+  和 visual HDR 画质评估仍不能由该工具替代；工具不注册到 CTest，避免无显示
+  CI 失败，也不改变 CTest 计数。
 - 全 15 个公共预设通过且计数不变；ASan/UBSan 为 `asan` 72/72、
   `media-asan` 128/128；安装消费者烟测通过；`color_wayland.sh` 四模式
   通过；`git diff --check` 与文档链接检查通过。
