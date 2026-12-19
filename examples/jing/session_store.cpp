@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fcntl.h>
@@ -37,6 +38,22 @@ constexpr const char *sqlite_cache_pragma =
     "PRAGMA cache_size=-65536;";
 constexpr const char *sqlite_mmap_pragma =
     "PRAGMA mmap_size=268435456;";
+
+std::string artifact_text_hash(std::string_view data) {
+    std::uint64_t first = 14695981039346656037ULL;
+    std::uint64_t second = 0x9e3779b97f4a7c15ULL;
+    for (const unsigned char byte : data) {
+        first ^= byte;
+        first *= 1099511628211ULL;
+        second ^= byte;
+        second *= 0xc2b2ae3d27d4eb4fULL;
+    }
+    char output[33] = {};
+    std::snprintf(output, sizeof(output), "%016llx%016llx",
+                  static_cast<unsigned long long>(first),
+                  static_cast<unsigned long long>(second));
+    return output;
+}
 
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -668,8 +685,11 @@ bool SessionStore::ensure_schema() {
             id TEXT PRIMARY KEY,
             size INTEGER NOT NULL,
             media_type TEXT NOT NULL,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            content_hash TEXT
         );
+        CREATE INDEX IF NOT EXISTS artifacts_content_hash
+            ON artifacts(content_hash);
         CREATE TABLE IF NOT EXISTS app_settings(
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL,
@@ -803,6 +823,30 @@ bool SessionStore::ensure_schema() {
         if (!exec_sql(db_,
                       "ALTER TABLE events ADD COLUMN artifact_id TEXT;",
                       &error)) {
+            return false;
+        }
+    }
+    Statement artifact_columns(db_, "PRAGMA table_info(artifacts)");
+    if (!artifact_columns) {
+        return false;
+    }
+    bool has_content_hash = false;
+    while (artifact_columns.step_row()) {
+        if (column_text(artifact_columns.get(), 1) == "content_hash") {
+            has_content_hash = true;
+            break;
+        }
+    }
+    if (!has_content_hash) {
+        if (!exec_sql(
+                db_,
+                "ALTER TABLE artifacts ADD COLUMN content_hash TEXT;",
+                &error) ||
+            !exec_sql(
+                db_,
+                "CREATE INDEX IF NOT EXISTS artifacts_content_hash "
+                "ON artifacts(content_hash);",
+                &error)) {
             return false;
         }
     }
@@ -3686,6 +3730,36 @@ SessionStore::put_artifact(std::string_view data,
     if (!artifact_storage_available(data.size(), quota_reason)) {
         return std::unexpected(quota_reason);
     }
+    std::string content_hash;
+    if (media_type.starts_with("text/")) {
+        content_hash = artifact_text_hash(data);
+        Statement existing(
+            db_,
+            "SELECT id, size, media_type, created_at FROM artifacts "
+            "WHERE content_hash = ? AND media_type = ? AND size = ? "
+            "ORDER BY rowid DESC LIMIT 1");
+        if (existing) {
+            existing.bind_text(1, content_hash);
+            existing.bind_text(2, media_type);
+            existing.bind_int64(3, static_cast<std::int64_t>(data.size()));
+            if (existing.step_row()) {
+                const std::string existing_id =
+                    column_text(existing.get(), 0);
+                std::error_code lookup_error;
+                if (std::filesystem::exists(
+                        root_ / "blobs" / existing_id, lookup_error)) {
+                    ArtifactInfo info;
+                    info.id = existing_id;
+                    info.size = static_cast<std::uint64_t>(
+                        sqlite3_column_int64(existing.get(), 1));
+                    info.media_type = column_text(existing.get(), 2);
+                    info.created_at =
+                        sqlite3_column_int64(existing.get(), 3);
+                    return info;
+                }
+            }
+        }
+    }
     std::string id;
     {
         Statement id_statement(
@@ -3743,8 +3817,8 @@ SessionStore::put_artifact(std::string_view data,
     const std::int64_t created = now_ms();
     Statement insert(
         db_,
-        "INSERT INTO artifacts(id, size, media_type, created_at) "
-        "VALUES(?, ?, ?, ?)");
+        "INSERT INTO artifacts(id, size, media_type, created_at, "
+        "content_hash) VALUES(?, ?, ?, ?, ?)");
     if (!insert) {
         std::filesystem::remove(final_path, error);
         return std::unexpected("不能记录 artifact 元数据");
@@ -3753,6 +3827,7 @@ SessionStore::put_artifact(std::string_view data,
     insert.bind_int64(2, static_cast<std::int64_t>(data.size()));
     insert.bind_text(3, media_type);
     insert.bind_int64(4, created);
+    insert.bind_text(5, content_hash);
     if (!insert.step_done()) {
         std::filesystem::remove(final_path, error);
         return std::unexpected("不能记录 artifact 元数据");

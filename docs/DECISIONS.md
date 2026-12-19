@@ -597,6 +597,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-529 | 桌面预览缩放优化：源/目标尺寸整除时走固定整数倍 box 快路径，2 的幂平均用移位，其他情况预计算 x/y 边界避免逐像素整数除法；不改变 box filter 结果 | `desktop.encode` 路径的高频预览之前每目标像素重复算 x0/x1/count 并做除法；真实隔离 encode 基准 2560x1440→1280x720 JPEG 42.52→38.49ms、PNG 94.90→89.95ms；B-528 后可继续用 AVX2/算法优化；B-510、B-528 |
 | B-530 | base64 修复与快路径：`examples/jing/base64.hpp` 提供预分配直接写入的标准 base64；景 main/agent/session_recall 和 unixd 改为使用/采用正确 padding，修复输入余 2 字节时多写一个 `=` 的问题；新增 `jing.base64` 单元测试 | 优化 base64 时发现多个实现都在余 2 字节时多写 `=`（输出长度错误）；预分配且直接索引写入的 1MiB 微基准约 6.95→2.69ms；该修复影响 artifact/图像/远端 shell 的 base64 数据正确性；B-528、B-529 |
 | B-531 | PNG 预览快速压缩：缩小的 PNG 预览使用 libpng `PNG_IMAGE_FLAG_FAST`，完整尺寸 PNG 仍用默认压缩；`observe.desktop`/`desktop_frame_encode` 的 `max_width/max_height` 预览因此更快但字节更大 | 预览是高频中间结果，速度和往返比最终压缩率更重要；本机 2560x1440→1280x720 合成帧基准 PNG 89.95→36.83ms，字节 5,393→27,750；完整尺寸保持原压缩；B-510、B-529 |
+| B-532 | 文本 artifact 内容去重：`put_artifact` 对 `text/*` 计算 128 位内容 hash，同 media_type/size/hash 且 blob 存在时复用已有 artifact；artifacts 表增加 `content_hash` 与迁移/索引；工具结果 preview 改为 `text/plain`，使完整 tool_result 事件复用同一个 artifact；补 session_store 单元测试 | 大型工具结果原先在 preview artifact 与 event artifact 各存一份；真实 fs_list 用例从 2 个 `text/plain` artifact 变为 1 个，事件引用同一 ID；只对 text/* 计算，避免图像额外 hash；B-520、§7.7 |
 
 ## 3. 继承自 Lyren
 

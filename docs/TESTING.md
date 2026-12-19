@@ -2751,14 +2751,14 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `AgentSettings.tool_result_preview` 将模型历史中的大型工具结果替换为
   `truncated`、`artifact_id`、`preview`、`full_chars` 和 tool 名的 JSON；
   完整结果仍发送到 UI 的 tool_result 事件并进入会话日志；
-- 景的宿主只对超过 8 KiB 的结果写 `text/x-jing-tool-result` artifact；
+- 景的宿主只对超过 8 KiB 的结果写 `text/plain` artifact；
   写入失败时保留原始完整结果，不因引用化丢数据；
 - `jing.agent` 新增断言：preview 回调收到工具名和完整结果，模型只看到
   preview/引用；
 - 2026-12-19 真实隔离景 + 本地 fake model：`fs_list` 产生 74,779 字符
   结果，模型历史只收到 2,374 字符的 preview/引用；artifact 元数据为
-  `text/x-jing-tool-result`；完整 tool_result 事件仍保存（事件存储另外
-  生成 `text/plain` artifact，当前会保留一份重复的大结果，后续可再合并）。
+  `text/plain`；完整 tool_result 事件仍保存；B-532 起相同文本 artifact
+  按内容 hash 复用，preview 与完整事件共享同一个 artifact，不再重复存储。
 
 ## 109. 本地资源与缓存度量（B-521，2026-12-19）
 
@@ -2917,3 +2917,22 @@ cmake --build build --target libliui_desktop libliui_jing -j 4
   - 字节 5,393→27,750；
 - 完整 PNG 不受影响；`desktop.encode`/`desktop.ocr` 测试通过；
 - 这是速度/文件大小取舍，仅用于预览，不改变解码后的像素语义。
+
+## 119. 文本 artifact 内容去重（B-532，2026-12-19）
+
+```sh
+cmake -S . -B build
+cmake --build build --target libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.sessions$|jing\.agent$)' --output-on-failure
+```
+
+- `artifacts` 新增 `content_hash` 与索引；旧库自动迁移；
+- `put_artifact` 只对 `text/*` 计算 128 位内容 hash，同内容/媒体类型/
+  大小时复用已有 artifact ID 和 blob；
+- 工具结果 preview 使用 `text/plain`，与后续完整 tool_result 事件复用
+  同一个 artifact；
+- 真实隔离景 + fake model 的 `fs_list` 大结果用例：
+  - 修复前：`text/plain` artifact 2 个；
+  - 修复后：`text/plain` artifact 1 个，事件与模型引用同一 ID；
+- session_store 新增相同文本 artifact 复用断言；相关测试通过。

@@ -415,6 +415,8 @@
   1MiB 微基准约 6.95→2.69ms，新增 `jing.base64`；
 - PNG 预览（B-531）：缩小预览启用 libpng fast 压缩，1280x720 合成
   基准 89.95→36.83ms；完整尺寸 PNG 保持原压缩；
+- 文本 artifact 去重（B-532）：同内容/媒体类型复用同一 blob；大型
+  工具结果的 preview 与完整事件从两份 artifact 合并为一份；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

@@ -5096,7 +5096,7 @@ public:
             return {};
         }
         const auto artifact = session_store->put_artifact(
-            result, "text/x-jing-tool-result");
+            result, "text/plain");
         if (!artifact) {
             return {};
         }

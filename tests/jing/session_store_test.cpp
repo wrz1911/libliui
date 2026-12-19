@@ -582,6 +582,22 @@ int main() {
                               "utf8",
                       "artifact JSON helper returns range metadata");
             }
+            {
+                const std::string duplicate_text =
+                    "dedup-text-payload";
+                const auto first = store.put_artifact(
+                    duplicate_text, "text/plain");
+                const auto second = store.put_artifact(
+                    duplicate_text, "text/plain");
+                check(first && second && first->id == second->id,
+                      "identical text artifacts reuse one blob");
+                if (first && second) {
+                    const auto read =
+                        store.read_artifact(first->id, 0, 64);
+                    check(read && *read == duplicate_text,
+                          "deduplicated text artifact remains readable");
+                }
+            }
             constexpr char binary_bytes[] =
                 "\x00\xff\x10\x80libliui-frame";
             const std::string binary(

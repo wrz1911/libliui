@@ -1620,3 +1620,5 @@ XXH3_64bits，14.7MB 帧微基准 FNV 15.045ms→XXH3 0.205ms，并保留 FNV
 多个 base64 实现余 2 字节时多写 `=` 的错误，并用预分配快路径把 1MiB
 编码基准从约 6.95ms 降到 2.69ms。B-531 缩短 PNG 预览使用 libpng
 fast 压缩，1280x720 合成基准 89.95→36.83ms（字节 5,393→27,750）。
+B-532 给文本 artifact 加内容 hash 去重；大工具结果的 preview 与完整
+事件共享一个 blob（真实 fs_list 用例 2→1 个 artifact）。
