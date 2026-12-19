@@ -328,6 +328,11 @@ libliui_agency_session_create(libliui_agency_world *world,
  * selected profile's intrinsic scope. Unknown bits are ignored for forward
  * compatibility. The Session must still be created by code that has obtained
  * the user's authorization.
+ *
+ * Agency exposes authorization primitives, not a standard consent UI or
+ * policy. Hosts choose their entry, presentation, default policy and stronger
+ * input isolation; the reference applications are demonstrations, not a
+ * normative standard.
  */
 LIBLIUI_AGENCY_API libliui_result
 libliui_agency_session_create_with_grant(libliui_agency_world *world,

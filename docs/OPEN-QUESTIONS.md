@@ -17,10 +17,11 @@
   （B-560），审批面板已做 host-only
   过滤（B-561）；Notepad 设置面板列出活跃连接并可逐个断开（B-562），逐连接
   审批与可缩减能力开关也已作为 demo 实现（B-563），并可用“记住设置”持久化
-  入口选择（B-564）。其余参考应用接线、逐连接授权持久化与更强的 OS 级边界仍待。
-  Host-only 只过滤 World 的 observe/act/event；设置/审批面板打开时 Agent 的
-  `input.inject` 被忽略，但这不是独立宿主窗口或 portal：拥有 `input` 的 Agent
-  仍可能在面板打开前尝试坐标输入，彻底边界需要独立窗口/进程或系统 portal；
+  入口选择（B-564）。其余参考应用是否接线、是否做逐连接授权持久化，由应用
+  自己决定；不纳入框架标准。Host-only 只过滤 World 的 observe/act/event；
+  设置/审批面板打开时 Agent 的 `input.inject` 被忽略。更强的物理输入隔离
+  属于具体宿主的选择，框架不要求独立窗口、进程或 portal，也不为此定义统一
+  标准；
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地 portal 权限会话、
   PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。
