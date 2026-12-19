@@ -253,8 +253,9 @@ stream，不枚举其他节点。
 | 不依赖 | `libliui_core`、`libliui_ui`、`libliui_agency`、GLib/Qt/GTK |
 
 `portal` 是内部 backend；公共 API 不出现 `portal` 专有类型名或 D-Bus
-对象路径。当前公共 API 包含 session 生命周期、授权状态与只读能力探测；
-捕获观察在 P1 追加，输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
+对象路径。当前公共 API 包含 session 生命周期、授权状态、只读能力探测
+与 P1 捕获帧观察（`*_observe`/`*_wait_frame`、BGRA8 快照、`frame_release`）；
+输入函数在 P2 兼容追加，因为模块还没有冻结 ABI。
 
 ### 4.2 线程模型与调用节奏
 
@@ -554,6 +555,10 @@ implemented，当前 P1/P2/DMA 实现仍为 false；Agent 从报告选择机制�
 Agency `observe` 的桌面来源对齐现有观察语义（`wait_frame` 供宿主/backend
 使用），不另设独立 desktop capability/session；默认 hidden cursor、
 无持久化。
+
+当前模块层已加入 PipeWire 捕获流与不可变 BGRA8 帧快照 API；Agency
+observe 桌面来源、真实 KWin portal 帧验收和 P1 的能力报告
+`implementation.capture=true` 仍在后续增量。
 
 **P2**：RemoteDesktop + `ConnectToEIS`/libei 输入（键盘/指针/touch）；
 经 Agency `input` 的桌面来源与现有输入语义平行；只走 EIS 事件平面，

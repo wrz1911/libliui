@@ -221,6 +221,12 @@ def main() -> int:
         invocation,
     ):
         unpacked = parameters.unpack()
+        if method == "OpenPipeWireRemote":
+            invocation.return_dbus_error(
+                "org.freedesktop.DBus.Error.NotSupported",
+                "mock captures no frames",
+            )
+            return
         if method == "CreateSession":
             options = unpacked[0]
         elif method == "Start":

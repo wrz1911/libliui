@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -18,8 +20,26 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <pipewire/context.h>
+#include <pipewire/core.h>
+#include <pipewire/pipewire.h>
+#include <pipewire/properties.h>
+#include <pipewire/stream.h>
+#include <pipewire/thread-loop.h>
+#include <spa/param/video/format-utils.h>
+#include <spa/param/video/raw-utils.h>
+#include <spa/pod/builder.h>
 #include <systemd/sd-bus.h>
 #include <unistd.h>
+
+struct DesktopFrameData {
+    libliui_desktop_frame_info info{};
+    std::vector<std::uint8_t> pixels;
+};
+
+struct libliui_desktop_frame {
+    std::shared_ptr<const DesktopFrameData> data;
+};
 
 struct libliui_desktop_session {
     std::atomic<bool> closing{false};
@@ -42,6 +62,22 @@ struct libliui_desktop_session {
     std::string session_path;
     std::string active_request_path;
     bool session_closed = false;
+    std::vector<std::uint32_t> stream_nodes;
+    std::mutex frame_mutex;
+    std::condition_variable frame_cv;
+    std::shared_ptr<const DesktopFrameData> latest_frame;
+    std::uint64_t next_frame_seq = 1;
+    std::atomic<bool> capture_started{false};
+    std::mutex capture_mutex;
+    std::string capture_error;
+    pw_thread_loop *pw_loop = nullptr;
+    pw_context *pw_context = nullptr;
+    pw_core *pw_core = nullptr;
+    pw_stream *pw_stream = nullptr;
+    bool pw_thread_started = false;
+    std::uint32_t capture_width = 0;
+    std::uint32_t capture_height = 0;
+    enum spa_video_format capture_format = SPA_VIDEO_FORMAT_UNKNOWN;
 };
 
 namespace {
@@ -61,6 +97,7 @@ struct PortalResults {
     bool has_devices = false;
     std::size_t streams = 0;
     bool has_streams = false;
+    std::vector<std::uint32_t> stream_nodes;
 };
 
 struct RequestWait {
@@ -418,8 +455,35 @@ int parse_results(sd_bus_message *message, PortalResults &results) {
                 return result;
             }
             std::size_t count = 0;
+            std::vector<std::uint32_t> stream_nodes;
+            const bool want_streams =
+                key != nullptr && std::string_view(key) == "streams";
             while (sd_bus_message_at_end(message, 0) == 0) {
-                result = sd_bus_message_skip(message, contents);
+                if (want_streams) {
+                    result = sd_bus_message_enter_container(
+                        message, 'r', "ua{sv}");
+                    if (result < 0) {
+                        return result;
+                    }
+                    std::uint32_t node = 0;
+                    result = sd_bus_message_read(
+                        message, "u", &node);
+                    if (result < 0) {
+                        return result;
+                    }
+                    result = sd_bus_message_skip(message, "a{sv}");
+                    if (result < 0) {
+                        return result;
+                    }
+                    result = sd_bus_message_exit_container(message);
+                    if (result < 0) {
+                        return result;
+                    }
+                    stream_nodes.push_back(node);
+                } else {
+                    result =
+                        sd_bus_message_skip(message, contents);
+                }
                 if (result < 0) {
                     return result;
                 }
@@ -429,9 +493,10 @@ int parse_results(sd_bus_message *message, PortalResults &results) {
             if (result < 0) {
                 return result;
             }
-            if (key != nullptr && std::string_view(key) == "streams") {
+            if (want_streams) {
                 results.streams = count;
                 results.has_streams = true;
+                results.stream_nodes = std::move(stream_nodes);
             }
         } else {
             std::string signature;
@@ -870,6 +935,312 @@ InvokeResult start_session(libliui_desktop_session *session,
     return invoked;
 }
 
+InvokeResult open_pipewire_remote(libliui_desktop_session *session,
+                                  int &out_fd, std::string &error) {
+    out_fd = -1;
+    sd_bus_message *message = new_portal_call(
+        session, screen_cast_interface, "OpenPipeWireRemote");
+    if (message == nullptr) {
+        error = "创建 portal OpenPipeWireRemote 消息失败";
+        return InvokeResult::error;
+    }
+    int result = sd_bus_message_append(
+        message, "o", session->session_path.c_str());
+    if (result >= 0) {
+        result = prepare_options(message);
+    }
+    if (result >= 0) {
+        result = finish_options(message);
+    }
+    if (result < 0) {
+        sd_bus_message_unref(message);
+        error = "构造 OpenPipeWireRemote 参数失败";
+        return InvokeResult::error;
+    }
+    sd_bus_error bus_error = SD_BUS_ERROR_NULL;
+    sd_bus_message *reply = nullptr;
+    result = sd_bus_call(
+        session->bus, message, 5'000'000, &bus_error, &reply);
+    sd_bus_message_unref(message);
+    if (result < 0) {
+        error = "OpenPipeWireRemote 失败: " +
+                dbus_failure(bus_error, result);
+        sd_bus_error_free(&bus_error);
+        sd_bus_message_unref(reply);
+        return InvokeResult::error;
+    }
+    int fd = -1;
+    result = sd_bus_message_read(reply, "h", &fd);
+    sd_bus_message_unref(reply);
+    sd_bus_error_free(&bus_error);
+    if (result < 0 || fd < 0) {
+        error = "OpenPipeWireRemote 未返回有效 fd";
+        return InvokeResult::error;
+    }
+    const int duplicate = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+    if (duplicate < 0) {
+        error = "无法复制 PipeWire remote fd";
+        return InvokeResult::error;
+    }
+    out_fd = duplicate;
+    return InvokeResult::ok;
+}
+
+std::once_flag pipewire_init_once;
+
+void init_pipewire() {
+    pw_init(nullptr, nullptr);
+    std::atexit([] { pw_deinit(); });
+}
+
+void capture_state_changed(void *data, enum pw_stream_state old,
+                           enum pw_stream_state state, const char *error) {
+    (void)old;
+    auto *session = static_cast<libliui_desktop_session *>(data);
+    if (state == PW_STREAM_STATE_ERROR && session != nullptr) {
+        std::lock_guard lock(session->capture_mutex);
+        session->capture_error =
+            error != nullptr && error[0] != '\0'
+                ? error
+                : "PipeWire capture stream error";
+    }
+}
+
+void capture_param_changed(void *data, std::uint32_t id,
+                           const spa_pod *param) {
+    if (id != SPA_PARAM_Format || param == nullptr) {
+        return;
+    }
+    auto *session = static_cast<libliui_desktop_session *>(data);
+    if (session == nullptr) {
+        return;
+    }
+    spa_video_info_raw info{};
+    if (spa_format_video_raw_parse(param, &info) < 0) {
+        return;
+    }
+    if (info.size.width == 0 || info.size.height == 0) {
+        return;
+    }
+    session->capture_width = info.size.width;
+    session->capture_height = info.size.height;
+    session->capture_format = info.format;
+}
+
+void capture_process(void *data) {
+    auto *session = static_cast<libliui_desktop_session *>(data);
+    if (session == nullptr || session->pw_stream == nullptr) {
+        return;
+    }
+    pw_buffer *buffer = pw_stream_dequeue_buffer(session->pw_stream);
+    if (buffer == nullptr) {
+        return;
+    }
+    if (buffer->buffer == nullptr || buffer->buffer->n_datas == 0) {
+        pw_stream_queue_buffer(session->pw_stream, buffer);
+        return;
+    }
+    spa_data *spa = &buffer->buffer->datas[0];
+    if (spa->data == nullptr || spa->chunk == nullptr ||
+        session->capture_width == 0 || session->capture_height == 0) {
+        pw_stream_queue_buffer(session->pw_stream, buffer);
+        return;
+    }
+    const std::uint32_t width = session->capture_width;
+    const std::uint32_t height = session->capture_height;
+    const std::uint32_t row_bytes = width * 4u;
+    const std::int32_t stride = spa->chunk->stride;
+    if (stride <= 0 ||
+        static_cast<std::uint32_t>(stride) < row_bytes ||
+        spa->chunk->size <
+            static_cast<std::uint32_t>(stride) * height ||
+        spa->chunk->offset + spa->chunk->size > spa->maxsize) {
+        pw_stream_queue_buffer(session->pw_stream, buffer);
+        return;
+    }
+    const std::uint8_t *source =
+        static_cast<const std::uint8_t *>(spa->data) +
+        spa->chunk->offset;
+    std::vector<std::uint8_t> pixels(
+        static_cast<std::size_t>(row_bytes) * height);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::uint8_t *src =
+            source + static_cast<std::size_t>(y) *
+                         static_cast<std::size_t>(stride);
+        std::uint8_t *dst =
+            pixels.data() + static_cast<std::size_t>(y) * row_bytes;
+        switch (session->capture_format) {
+        case SPA_VIDEO_FORMAT_BGRA:
+            std::memcpy(dst, src, row_bytes);
+            break;
+        case SPA_VIDEO_FORMAT_BGRx:
+            for (std::uint32_t x = 0; x < width; ++x) {
+                dst[x * 4u] = src[x * 4u];
+                dst[x * 4u + 1u] = src[x * 4u + 1u];
+                dst[x * 4u + 2u] = src[x * 4u + 2u];
+                dst[x * 4u + 3u] = 255u;
+            }
+            break;
+        case SPA_VIDEO_FORMAT_RGBA:
+        case SPA_VIDEO_FORMAT_RGBx:
+            for (std::uint32_t x = 0; x < width; ++x) {
+                dst[x * 4u] = src[x * 4u + 2u];
+                dst[x * 4u + 1u] = src[x * 4u + 1u];
+                dst[x * 4u + 2u] = src[x * 4u];
+                dst[x * 4u + 3u] =
+                    session->capture_format == SPA_VIDEO_FORMAT_RGBA
+                        ? src[x * 4u + 3u]
+                        : 255u;
+            }
+            break;
+        default:
+            pw_stream_queue_buffer(session->pw_stream, buffer);
+            return;
+        }
+    }
+    pw_stream_queue_buffer(session->pw_stream, buffer);
+    auto frame = std::make_shared<DesktopFrameData>();
+    frame->pixels = std::move(pixels);
+    frame->info.struct_size =
+        static_cast<std::uint32_t>(sizeof(frame->info));
+    frame->info.stream_index = 0;
+    frame->info.width = width;
+    frame->info.height = height;
+    frame->info.logical_width = width;
+    frame->info.logical_height = height;
+    frame->info.stride = row_bytes;
+    frame->info.format = LIBLIUI_DESKTOP_FRAME_BGRA8;
+    frame->info.timestamp_ns =
+        static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+    {
+        std::lock_guard lock(session->frame_mutex);
+        frame->info.seq = session->next_frame_seq++;
+        session->latest_frame = frame;
+    }
+    session->frame_cv.notify_all();
+}
+
+const pw_stream_events capture_stream_events{
+    .version = PW_VERSION_STREAM_EVENTS,
+    .state_changed = &capture_state_changed,
+    .param_changed = &capture_param_changed,
+    .process = &capture_process,
+};
+
+void stop_capture(libliui_desktop_session *session) {
+    const bool started = session->capture_started.exchange(false);
+    pw_thread_loop *loop = session->pw_loop;
+    pw_stream *stream = session->pw_stream;
+    pw_context *context = session->pw_context;
+    session->pw_loop = nullptr;
+    session->pw_stream = nullptr;
+    session->pw_context = nullptr;
+    session->pw_core = nullptr;
+    session->pw_thread_started = false;
+    if (loop != nullptr) {
+        pw_thread_loop_lock(loop);
+        if (stream != nullptr) {
+            pw_stream_destroy(stream);
+        }
+        if (context != nullptr) {
+            pw_context_destroy(context);
+        }
+        pw_thread_loop_unlock(loop);
+        if (started) {
+            pw_thread_loop_stop(loop);
+        }
+        pw_thread_loop_destroy(loop);
+    }
+    session->frame_cv.notify_all();
+}
+
+bool start_capture(libliui_desktop_session *session,
+                   std::uint32_t node_id, std::string &error) {
+    std::call_once(pipewire_init_once, init_pipewire);
+    pw_thread_loop *loop =
+        pw_thread_loop_new("libliui-desktop-capture", nullptr);
+    if (loop == nullptr) {
+        error = "无法创建 PipeWire thread loop";
+        return false;
+    }
+    pw_context *context = pw_context_new(
+        pw_thread_loop_get_loop(loop), nullptr, 0);
+    if (context == nullptr) {
+        pw_thread_loop_destroy(loop);
+        error = "无法创建 PipeWire context";
+        return false;
+    }
+    int fd = -1;
+    if (open_pipewire_remote(session, fd, error) != InvokeResult::ok) {
+        pw_context_destroy(context);
+        pw_thread_loop_destroy(loop);
+        return false;
+    }
+    pw_core *core = pw_context_connect_fd(context, fd, nullptr, 0);
+    if (core == nullptr) {
+        error = "无法连接 portal 提供的 PipeWire remote";
+        pw_context_destroy(context);
+        pw_thread_loop_destroy(loop);
+        return false;
+    }
+    pw_properties *properties = pw_properties_new(
+        PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture",
+        PW_KEY_MEDIA_ROLE, "Screen", nullptr);
+    pw_stream *stream = pw_stream_new_simple(
+        pw_thread_loop_get_loop(loop), "libliui-desktop-capture",
+        properties, &capture_stream_events, session);
+    if (stream == nullptr) {
+        error = "无法创建 PipeWire 捕获 stream";
+        pw_context_destroy(context);
+        pw_thread_loop_destroy(loop);
+        return false;
+    }
+    std::uint8_t parameter_buffer[1024];
+    spa_pod_builder builder = SPA_POD_BUILDER_INIT(
+        parameter_buffer, sizeof(parameter_buffer));
+    spa_video_info_raw video{};
+    video.format = SPA_VIDEO_FORMAT_BGRx;
+    video.size = SPA_RECTANGLE(1920, 1080);
+    video.framerate = SPA_FRACTION(0, 1);
+    const spa_pod *parameters[1] = {
+        spa_format_video_raw_build(&builder, SPA_PARAM_EnumFormat,
+                                   &video)};
+    pw_thread_loop_lock(loop);
+    const int connected = pw_stream_connect(
+        stream, PW_DIRECTION_INPUT, node_id,
+        static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT |
+                                     PW_STREAM_FLAG_MAP_BUFFERS),
+        parameters, 1);
+    if (connected < 0) {
+        error = "无法连接 PipeWire 捕获节点";
+        pw_stream_destroy(stream);
+        pw_context_destroy(context);
+        pw_thread_loop_unlock(loop);
+        pw_thread_loop_destroy(loop);
+        return false;
+    }
+    const int started = pw_thread_loop_start(loop);
+    if (started < 0) {
+        error = "无法启动 PipeWire 事件循环";
+        pw_stream_destroy(stream);
+        pw_context_destroy(context);
+        pw_thread_loop_unlock(loop);
+        pw_thread_loop_destroy(loop);
+        return false;
+    }
+    pw_thread_loop_unlock(loop);
+    session->pw_loop = loop;
+    session->pw_context = context;
+    session->pw_core = core;
+    session->pw_stream = stream;
+    session->pw_thread_started = true;
+    session->capture_started.store(true);
+    return true;
+}
+
 void close_portal_session(libliui_desktop_session *session) {
     if (session->bus == nullptr || session->session_path.empty() ||
         session->session_closed) {
@@ -982,6 +1353,15 @@ void worker_main(libliui_desktop_session *session) {
             goto cleanup;
         }
         publish_state(session, LIBLIUI_DESKTOP_SESSION_READY, granted);
+        if (want_capture && results.has_streams &&
+            !results.stream_nodes.empty()) {
+            std::string capture_error;
+            if (!start_capture(session, results.stream_nodes.front(),
+                               capture_error)) {
+                std::lock_guard lock(session->capture_mutex);
+                session->capture_error = capture_error;
+            }
+        }
         while (!session->closing.load() && !session->session_closed) {
             const int processed = sd_bus_process(session->bus, nullptr);
             if (processed < 0) {
@@ -1006,6 +1386,7 @@ void worker_main(libliui_desktop_session *session) {
         }
     }
 cleanup:
+    stop_capture(session);
     if (!session->session_path.empty()) {
         close_portal_session(session);
     }
@@ -1090,6 +1471,7 @@ libliui_desktop_session_close(libliui_desktop_session *session) {
         return;
     }
     session->closing.store(true);
+    session->frame_cv.notify_all();
     if (session->worker.joinable()) {
         session->worker.join();
     }
@@ -1194,4 +1576,91 @@ libliui_desktop_probe_capabilities_json(std::uint32_t flags,
 extern "C" void
 libliui_desktop_string_free(char *value) {
     std::free(value);
+}
+
+extern "C" libliui_result
+libliui_desktop_session_observe(libliui_desktop_session *session,
+                                libliui_desktop_frame **out_frame) {
+    if (session == nullptr || out_frame == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_frame = nullptr;
+    std::shared_ptr<const DesktopFrameData> latest;
+    {
+        std::lock_guard lock(session->frame_mutex);
+        latest = session->latest_frame;
+    }
+    if (latest == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    auto *frame = new (std::nothrow) libliui_desktop_frame();
+    if (frame == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    frame->data = std::move(latest);
+    *out_frame = frame;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" libliui_result
+libliui_desktop_session_wait_frame(libliui_desktop_session *session,
+                                   std::uint64_t after_seq,
+                                   std::int32_t timeout_ms,
+                                   libliui_desktop_frame **out_frame) {
+    if (session == nullptr || out_frame == nullptr || timeout_ms < 0) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_frame = nullptr;
+    std::unique_lock lock(session->frame_mutex);
+    const auto ready = [&] {
+        return session->closing.load() ||
+               (session->latest_frame != nullptr &&
+                session->latest_frame->info.seq > after_seq);
+    };
+    if (timeout_ms > 0) {
+        if (!session->frame_cv.wait_for(
+                lock, std::chrono::milliseconds(timeout_ms), ready)) {
+            return LIBLIUI_RESULT_INVALID_STATE;
+        }
+    } else if (!ready()) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    if (session->closing.load() ||
+        session->latest_frame == nullptr) {
+        return LIBLIUI_RESULT_INVALID_STATE;
+    }
+    auto *frame = new (std::nothrow) libliui_desktop_frame();
+    if (frame == nullptr) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    frame->data = session->latest_frame;
+    lock.unlock();
+    *out_frame = frame;
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" void
+libliui_desktop_frame_release(libliui_desktop_frame *frame) {
+    delete frame;
+}
+
+extern "C" libliui_result
+libliui_desktop_frame_get_info(const libliui_desktop_frame *frame,
+                               libliui_desktop_frame_info *out_info) {
+    if (frame == nullptr || frame->data == nullptr || out_info == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_info = frame->data->info;
+    out_info->struct_size =
+        static_cast<std::uint32_t>(sizeof(*out_info));
+    return LIBLIUI_RESULT_OK;
+}
+
+extern "C" const std::uint8_t *
+libliui_desktop_frame_pixels(const libliui_desktop_frame *frame) {
+    if (frame == nullptr || frame->data == nullptr ||
+        frame->data->pixels.empty()) {
+        return nullptr;
+    }
+    return frame->data->pixels.data();
 }

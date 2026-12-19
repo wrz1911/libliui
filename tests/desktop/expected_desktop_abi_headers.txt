@@ -13,6 +13,8 @@ header libliui/desktop/desktop.h
     LIBLIUI_DESKTOP_CURSOR_HIDDEN = 1
     LIBLIUI_DESKTOP_CURSOR_EMBEDDED = 2
     LIBLIUI_DESKTOP_CURSOR_METADATA = 4
+  enum libliui_desktop_frame_format underlying=unsigned int size=4 align=4
+    LIBLIUI_DESKTOP_FRAME_BGRA8 = 1
   enum libliui_desktop_probe_flag underlying=unsigned int size=4 align=4
     LIBLIUI_DESKTOP_PROBE_REFRESH = 1
   enum libliui_desktop_session_state underlying=unsigned int size=4 align=4
@@ -25,6 +27,19 @@ header libliui/desktop/desktop.h
     LIBLIUI_DESKTOP_SOURCE_MONITOR = 1
     LIBLIUI_DESKTOP_SOURCE_WINDOW = 2
     LIBLIUI_DESKTOP_SOURCE_VIRTUAL = 4
+  struct libliui_desktop_frame incomplete
+  struct libliui_desktop_frame_info size=64 align=8
+    field struct_size : uint32_t @byte=0
+    field seq : uint64_t @byte=8
+    field stream_index : uint32_t @byte=16
+    field width : uint32_t @byte=20
+    field height : uint32_t @byte=24
+    field logical_width : uint32_t @byte=28
+    field logical_height : uint32_t @byte=32
+    field stride : uint32_t @byte=36
+    field format : uint32_t @byte=40
+    field timestamp_ns : uint64_t @byte=48
+    field dropped : uint64_t @byte=56
   struct libliui_desktop_open_options size=56 align=8
     field struct_size : uint32_t @byte=0
     field capabilities : uint32_t @byte=4
@@ -38,16 +53,24 @@ header libliui/desktop/desktop.h
   struct libliui_desktop_session incomplete
   typedef libliui_desktop_capability = enum libliui_desktop_capability
   typedef libliui_desktop_cursor_mode = enum libliui_desktop_cursor_mode
+  typedef libliui_desktop_frame = struct libliui_desktop_frame
+  typedef libliui_desktop_frame_format = enum libliui_desktop_frame_format
+  typedef libliui_desktop_frame_info = struct libliui_desktop_frame_info
   typedef libliui_desktop_open_options = struct libliui_desktop_open_options
   typedef libliui_desktop_probe_flag = enum libliui_desktop_probe_flag
   typedef libliui_desktop_session = struct libliui_desktop_session
   typedef libliui_desktop_session_state = enum libliui_desktop_session_state
   typedef libliui_desktop_source_type = enum libliui_desktop_source_type
   typedef libliui_desktop_state_fn = void (*)(void *, uint32_t, uint32_t)
+  function libliui_desktop_frame_get_info : libliui_result (const libliui_desktop_frame *, libliui_desktop_frame_info *)
+  function libliui_desktop_frame_pixels : const uint8_t *(const libliui_desktop_frame *)
+  function libliui_desktop_frame_release : void (libliui_desktop_frame *)
   function libliui_desktop_probe_capabilities_json : libliui_result (uint32_t, char **)
   function libliui_desktop_session_close : void (libliui_desktop_session *)
   function libliui_desktop_session_error : libliui_result (const libliui_desktop_session *, char *, uint32_t)
   function libliui_desktop_session_get_state : libliui_desktop_session_state (const libliui_desktop_session *)
   function libliui_desktop_session_granted_capabilities : uint32_t (const libliui_desktop_session *)
+  function libliui_desktop_session_observe : libliui_result (libliui_desktop_session *, libliui_desktop_frame **)
   function libliui_desktop_session_open : libliui_result (const libliui_desktop_open_options *, libliui_desktop_session **)
+  function libliui_desktop_session_wait_frame : libliui_result (libliui_desktop_session *, uint64_t, int32_t, libliui_desktop_frame **)
   function libliui_desktop_string_free : void (char *)

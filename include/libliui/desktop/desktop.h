@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 typedef struct libliui_desktop_session libliui_desktop_session;
+typedef struct libliui_desktop_frame libliui_desktop_frame;
 
 typedef enum libliui_desktop_probe_flag {
     LIBLIUI_DESKTOP_PROBE_REFRESH = 1u << 0
@@ -41,6 +42,24 @@ typedef enum libliui_desktop_session_state {
     LIBLIUI_DESKTOP_SESSION_CANCELLED = 3,
     LIBLIUI_DESKTOP_SESSION_ERROR = 4
 } libliui_desktop_session_state;
+
+typedef enum libliui_desktop_frame_format {
+    LIBLIUI_DESKTOP_FRAME_BGRA8 = 1u
+} libliui_desktop_frame_format;
+
+typedef struct libliui_desktop_frame_info {
+    uint32_t struct_size; /* sizeof(libliui_desktop_frame_info) */
+    uint64_t seq;
+    uint32_t stream_index;
+    uint32_t width;
+    uint32_t height;
+    uint32_t logical_width;
+    uint32_t logical_height;
+    uint32_t stride;
+    uint32_t format;
+    uint64_t timestamp_ns;
+    uint64_t dropped;
+} libliui_desktop_frame_info;
 
 typedef void (LIBLIUI_CALL *libliui_desktop_state_fn)(
     void *userdata, uint32_t state, uint32_t granted_capabilities);
@@ -88,6 +107,32 @@ libliui_desktop_session_granted_capabilities(
 LIBLIUI_DESKTOP_API libliui_result
 libliui_desktop_session_error(const libliui_desktop_session *session,
                               char *buffer, uint32_t buffer_size);
+
+/*
+ * Latest-frame observation. observe returns the newest available frame;
+ * wait_frame waits until a frame with seq > after_seq arrives. Frames are
+ * immutable snapshots owned by the caller until frame_release. Pixel data
+ * is normalized BGRA8 with the stride reported in the frame info. Timeout
+ * or no frame returns LIBLIUI_RESULT_INVALID_STATE.
+ */
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_observe(libliui_desktop_session *session,
+                                libliui_desktop_frame **out_frame);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_session_wait_frame(libliui_desktop_session *session,
+                                   uint64_t after_seq, int32_t timeout_ms,
+                                   libliui_desktop_frame **out_frame);
+
+LIBLIUI_DESKTOP_API void
+libliui_desktop_frame_release(libliui_desktop_frame *frame);
+
+LIBLIUI_DESKTOP_API libliui_result
+libliui_desktop_frame_get_info(const libliui_desktop_frame *frame,
+                               libliui_desktop_frame_info *out_info);
+
+LIBLIUI_DESKTOP_API const uint8_t *
+libliui_desktop_frame_pixels(const libliui_desktop_frame *frame);
 
 /*
  * Probe backend capabilities without opening a portal session or showing a
