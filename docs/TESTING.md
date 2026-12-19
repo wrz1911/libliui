@@ -3066,6 +3066,20 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - session_store 测试断言：事件引用的 artifact 删除失败且仍可读取；
 - `jing.sessions`、`jing.agent` 通过。
 
+## 138. World 投影覆盖清单检查（B-551，2026-12-19）
+
+```sh
+python3 scripts/check-world-coverage.py
+```
+
+- 读取 [`WORLD-COVERAGE.json`](WORLD-COVERAGE.json)，检查参考应用源文件中的
+  projection/host/input/time/render 接线 marker、命令名和 CTest 测试名；
+- 覆盖 Notepad、UI preview、Qimen、Canvas acceptance、Jing 与
+  agency-window-render；
+- 仅做静态接线检查，不启动应用，不代替 `ui_agency.*`、`qimen.agency`/`qimen.atspi`、
+  `jing.agency`、`acceptance.*` 等运行时验收；
+- 同一检查已加入 `scripts/ci.sh` 的 docs 阶段。
+
 ## 133. artifact 引用边界审计（B-546，2026-12-19）
 
 - 强引用：`events.artifact_id` 与 `archived_events.artifact_id`；

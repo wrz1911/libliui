@@ -26,9 +26,10 @@ libliui 当前持续维护、可验证的真实应用段，也是
 5. [`CANVAS-USAGE.md`](CANVAS-USAGE.md)：公开 Canvas 入口、生命周期、
   坐标/文字、Material shader 最小接口与 Fresh-Agent 验收缺口。
 6. [`MODULES.md`](MODULES.md)：公共层、语义内核、World 投影模块和可选模块。
-7. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
+7. [`WORLD-COVERAGE.md`](WORLD-COVERAGE.md)：参考应用的 World 投影、动作、命令、输入、时间、render 覆盖清单与缺口。
+8. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
    用户须知与法律边界；先读 §6 的“用户须知：数据、法律与安全边界”。
-8. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
+9. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
    构建/测试命令、模块与示例入口。
 
 ## 契约与实现文档

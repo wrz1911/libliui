@@ -616,6 +616,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-548 | 完整 PNG 用 level 4：共享 PNG 头增加 libpng 完整写入路径，非预览 PNG 使用 compression level 4（带 setjmp/内存回调）；预览 fast 仍走原简化 API；B-548 只改变压缩级别，不改变像素格式/ABI | image PNG encode 54.45→47.28ms，desktop 完整 PNG 131.90→129.91ms；1024x1024 合成图 microbench 约 342,156→349,566 字节（约 +2.2%）；预览 PNG 不变；B-547、B-531 |
 | B-549 | 完整 PNG 使用 Sub 过滤器：共享 libpng 写入路径固定 `PNG_FILTER_SUB`，保留 level 4；真实截图对比显示 2-4 倍编码加速，体积变化约 -4.8%~+7.4%；合成 Release 基准 image encode 47.28→15.23ms、desktop full 129.91→9.19ms；预览 fast 路径不变 | 固定 Sub 对真实截图明显更快，但不同内容体积有升有降；这是过滤器策略取舍，需要继续用真实图片验证；1024 image decode 也因过滤链更简单降至 6.53ms；B-548 |
 | B-550 | World 原则 v0.2：用户选择修订原则表述而非迁移全部内部状态；明确每个状态只有一个所有者、每条公共动作/命令/输入只有一条路由；应用/UI/Canvas 持有细节状态，World 保存带 `seq` 的公共语义视图、会话、时间和授权并统一路由；AT/Agent 只能观察应用投影进 World 的对象，未投影状态不在公共覆盖范围内；World 构建上可选，接入即受此规则约束 | 解决 `PRINCIPLES` 的“一个 World，一份真理”与 B-464 的单所有者实现之间的口径冲突；不改变现有 ABI/实现，不改 World 为应用状态副本；同步 README、AGENCY-PROTOCOL、ARCHITECTURE、OPEN-QUESTIONS 和公开使用文档；B-464、B-541、B-549 |
+| B-551 | World 投影覆盖清单：新增 `docs/WORLD-COVERAGE.md`、`docs/WORLD-COVERAGE.json` 与 `scripts/check-world-coverage.py`，列明 Notepad、UI preview、Qimen、Canvas acceptance、Jing、agency-window-render 的对象来源、动作、命令、输入、时间、render 与测试；CI docs 阶段执行静态检查 | 原则 v0.2 只承诺已投影对象可见；需要把参考应用的实际覆盖和缺口写清楚，避免把手工投影当成全知；静态检查只验证接线 marker/命令名/测试名，不替代运行时 Agency/AT-SPI 验收；B-550、B-464 |
 
 ## 3. 继承自 Lyren
 

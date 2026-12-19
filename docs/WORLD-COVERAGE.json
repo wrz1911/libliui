@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "principle": "B-550",
+  "note": "Static coverage manifest for reference applications. It verifies wiring markers and named tests; it is not a runtime oracle. Update this file when projection or command coverage changes.",
+  "apps": [
+    {
+      "id": "notepad",
+      "label": "Notepad",
+      "source": "examples/notepad/main.cpp",
+      "projection": ["libliui_ui_agency_sync"],
+      "host": ["libliui_agency_host_create"],
+      "commands": ["document.new", "document.save"],
+      "input": ["libliui_agency_world_set_input_handler"],
+      "time": ["libliui_agency_world_time"],
+      "tests": ["ui_agency.notepad", "ui_agency.notepad_atspi"]
+    },
+    {
+      "id": "ui-preview",
+      "label": "UI preview",
+      "source": "examples/ui-preview/main.cpp",
+      "projection": ["libliui_ui_agency_sync"],
+      "host": ["libliui_agency_host_create"],
+      "commands": [],
+      "input": ["libliui_agency_world_set_input_handler"],
+      "time": ["libliui_agency_world_time"],
+      "tests": ["ui_agency.preview", "ui_agency.preview_atspi"]
+    },
+    {
+      "id": "qimen",
+      "label": "Qimen native slice",
+      "source": "examples/qimen/main.cpp",
+      "projection": ["libliui_ui_agency_sync"],
+      "host": ["libliui_agency_host_create"],
+      "commands": ["time.shift", "history.save"],
+      "input": ["libliui_agency_world_set_input_handler"],
+      "time": ["libliui_agency_world_time", "qimen_now"],
+      "tests": ["qimen.agency", "qimen.atspi"]
+    },
+    {
+      "id": "canvas-acceptance",
+      "label": "Canvas public acceptance",
+      "source": "examples/canvas-acceptance/main.cpp",
+      "projection": ["libliui_canvas_agency_sync", "libliui_canvas_agency_set_objects"],
+      "host": ["libliui_agency_host_create"],
+      "commands": [],
+      "input": [],
+      "time": [],
+      "tests": ["acceptance.canvas_public", "acceptance.canvas_agency", "acceptance.canvas_atspi"]
+    },
+    {
+      "id": "jing",
+      "label": "Jing",
+      "source": "examples/jing/main.cpp",
+      "projection": ["sync_world", "libliui_agency_world_set_node"],
+      "host": ["libliui_agency_host_create"],
+      "commands": ["wish.submit", "wish.cancel", "approval.allow", "approval.deny", "permission.set", "model.set", "session.new", "session.fork", "session.fork_from", "session.list", "session.open", "session.export", "session.search", "session.read", "artifact.read", "desktop.windows", "desktop.activate_window"],
+      "input": ["libliui_agency_world_set_input_handler"],
+      "time": [],
+      "tests": ["jing.agency", "jing.agency_remote", "jing.atspi"]
+    },
+    {
+      "id": "agency-window-render",
+      "label": "Agency window render example",
+      "source": "examples/agency-window-render/main.cpp",
+      "projection": [],
+      "host": [],
+      "commands": [],
+      "input": [],
+      "time": [],
+      "render": ["libliui_agency_world_set_render_handler"],
+      "tests": ["acceptance.agency_render"]
+    }
+  ]
+}
