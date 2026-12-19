@@ -1609,4 +1609,6 @@ OpenVINO 未装，语义后端仍 false）。B-522 把 fs 写入/截断/同步�
 stat，并在系统提示中要求优先使用本机 exit_code/stat/active 状态验证。
 B-523 进一步把历史/记忆工具懒加载，普通消息降到 17 工具/9,232 字符；
 B-524 给 OCR 缓存增加 1 MiB 文本预算。下一步：语义后端（需要本地
-embedding 模型/运行时决策）和更长周期的缓存策略。
+embedding 模型/运行时决策）和更长周期的缓存策略。B-525 已把热库
+SQLite page cache 设置为 64 MiB、mmap 设置为 256 MiB，并在
+`memory_status.database` 报告实际值。

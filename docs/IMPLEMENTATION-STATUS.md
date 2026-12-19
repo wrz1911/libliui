@@ -402,6 +402,8 @@
 - 历史工具懒加载（B-523）：普通消息 17 工具/9,232 字符，备份消息
   25 工具/14,317 字符；
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 双上限，度量 entries/bytes/limit；
+- SQLite L3（B-525）：热库配置 64 MiB page cache + 256 MiB mmap，并在
+  `memory_status.database` 报告；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

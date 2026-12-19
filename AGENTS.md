@@ -332,6 +332,8 @@
   历史/记忆/日志工具按当前消息或继续回合的最近使用暴露。
 - OCR 缓存预算（B-524）：8 条 + 1 MiB 文本上限，超限淘汰最旧；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit/capacity/hits/misses。
+- SQLite L3（B-525）：热库 `cache_size=-65536`（64 MiB）、
+  `mmap_size=268435456`（256 MiB）；`memory_status.database` 报告实际值。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

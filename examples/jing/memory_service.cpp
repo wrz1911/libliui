@@ -287,6 +287,8 @@ std::string memory_status_json(const SessionStore &store) {
           {"shm_bytes", stats.shm_bytes},
           {"total_bytes", stats.database_total_bytes},
           {"limit_bytes", stats.database_limit_bytes},
+          {"sqlite_cache_bytes", stats.sqlite_cache_bytes},
+          {"sqlite_mmap_bytes", stats.sqlite_mmap_bytes},
           {"over_limit", stats.database_over_limit}}},
         {"archive",
          {{"database_bytes", stats.archive_database_bytes},

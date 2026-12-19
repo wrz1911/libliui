@@ -590,6 +590,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-522 | 本机校验优先：`fs_write`/`fs_truncate`/`fs_sync` 结果增加 `stat`；系统提示明确 shell exit_code、文件 stat 和窗口 active 状态是本机验证结果，不应用 accepted 代替验证、不为同一结果重复增加模型回合 | 高频任务常为“确认保存/激活”多花一个模型回合；文件 handle 在 Agent 内可直接 stat，窗口激活已有真实 active 状态；这是把确定性验证前移，不改变写入语义；B-520、§7.7 |
 | B-523 | 历史/记忆工具组懒加载：`session_search`/`session_read`/`operation_search`/`journal_query`/`memory_search`/`operation_context` 仅在当前消息含历史/记忆/日志等关键词或继续回合最近使用过时暴露；`artifact_read`、`memory_status` 保持核心 | 进一步降低普通任务的固定 schema；真实隔离景普通消息从 23 工具/14,351 字符降到 17 工具/9,232 字符，备份消息降到 25 工具/14,317 字符；关键词覆盖不足时模型可依据可见工具/提示说明无法调用；B-517、§7.7 |
 | B-524 | OCR 缓存预算：OCR 缓存除 8 条上限外增加 1 MiB 文本字节上限，超限按最旧淘汰；`memory_status.local.cache.l2.ocr` 增加 `bytes`/`limit_bytes` | 避免 OCR 文本变大时只按条数限制占用；与 B-518 的缓存语义一致，仅增加容量治理和度量；B-518、B-521 |
+| B-525 | SQLite L3 缓存：热库连接设置 `cache_size=-65536`（64 MiB）和 `mmap_size=268435456`（256 MiB）；`memory_status.database` 报告 `sqlite_cache_bytes`/`sqlite_mmap_bytes` | 让 SQLite/FTS 的页缓存成为显式的 RAM 层，而不是只依赖默认小缓存；热库 80 MiB 量级可减少重复读页；当前只覆盖热库，归档连接未调；B-521、§7.7 |
 
 ## 3. 继承自 Lyren
 

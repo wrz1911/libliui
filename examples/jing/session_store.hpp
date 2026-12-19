@@ -67,6 +67,8 @@ struct StorageStats {
     std::uint64_t shm_bytes = 0;
     std::uint64_t database_total_bytes = 0;
     std::uint64_t database_limit_bytes = 0;
+    std::uint64_t sqlite_cache_bytes = 0;
+    std::uint64_t sqlite_mmap_bytes = 0;
     std::uint64_t session_count = 0;
     std::uint64_t event_count = 0;
     std::uint64_t event_text_bytes = 0;

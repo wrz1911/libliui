@@ -33,6 +33,10 @@ constexpr std::uint64_t default_database_limit_bytes =
     1024ull * 1024ull * 1024ull;
 constexpr std::uint64_t default_artifact_limit_bytes =
     512ull * 1024ull * 1024ull;
+constexpr const char *sqlite_cache_pragma =
+    "PRAGMA cache_size=-65536;";
+constexpr const char *sqlite_mmap_pragma =
+    "PRAGMA mmap_size=268435456;";
 
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -547,6 +551,8 @@ SessionStore::open(std::string_view root) {
     if (!exec_sql(store.db_, "PRAGMA journal_mode=WAL;", &sql_error) ||
         !exec_sql(store.db_, "PRAGMA synchronous=FULL;", &sql_error) ||
         !exec_sql(store.db_, "PRAGMA foreign_keys=ON;", &sql_error) ||
+        !exec_sql(store.db_, sqlite_cache_pragma, &sql_error) ||
+        !exec_sql(store.db_, sqlite_mmap_pragma, &sql_error) ||
         !store.ensure_schema() || !store.ensure_archive() ||
         !store.migrate_legacy()) {
         return std::unexpected("会话数据库初始化失败: " +
@@ -3530,6 +3536,25 @@ StorageStats SessionStore::storage_stats() const {
     }
     stats.database_total_bytes = stats.database_bytes +
                                  stats.wal_bytes + stats.shm_bytes;
+    {
+        Statement statement(db_, "PRAGMA cache_size");
+        if (statement && statement.step_row()) {
+            const std::int64_t value =
+                sqlite3_column_int64(statement.get(), 0);
+            if (value < 0) {
+                stats.sqlite_cache_bytes =
+                    static_cast<std::uint64_t>(-value) * 1024u;
+            }
+        }
+    }
+    {
+        Statement statement(db_, "PRAGMA mmap_size");
+        if (statement && statement.step_row()) {
+            stats.sqlite_mmap_bytes =
+                static_cast<std::uint64_t>(
+                    sqlite3_column_int64(statement.get(), 0));
+        }
+    }
     {
         Statement statement(db_, "SELECT count(*) FROM sessions");
         if (statement && statement.step_row()) {

@@ -2810,3 +2810,19 @@ cmake --build build --target libliui_jing -j 4
 - OCR 缓存增加 1 MiB 文本字节上限，与 8 条上限共同淘汰最旧条目；
   `memory_status.local.cache.l2.ocr` 报告 entries/bytes/limit_bytes；
 - 2026-12-19 构建与相关测试通过。
+
+## 112. SQLite L3 页缓存（B-525，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+```
+
+- 热库连接在 `SessionStore::open()` 设置：
+  - `PRAGMA cache_size=-65536`：64 MiB SQLite page cache；
+  - `PRAGMA mmap_size=268435456`：256 MiB mmap；
+- `StorageStats`/`memory_status.database` 实际查询并报告：
+  - `sqlite_cache_bytes=67108864`
+  - `sqlite_mmap_bytes=268435456`
+- 2026-12-19 真实隔离景 + fake model 调用 `memory_status` 验证上述字段；
+- 本轮只调热库连接；归档 SQLite 连接未调；没有做跨缓存命中率的
+  A/B 延迟测试，不声称性能倍数。
