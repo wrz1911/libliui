@@ -61,6 +61,8 @@ struct AccessibleNode {
     std::vector<Rect> text_rects;
     // Window nodes only: the top-level window currently claims active focus.
     bool active = false;
+    // Host-only UI is projected to AT-SPI but not to external Agent Sessions.
+    bool host_only = false;
 };
 
 const char *accessible_role_name(AccessibleRole role);

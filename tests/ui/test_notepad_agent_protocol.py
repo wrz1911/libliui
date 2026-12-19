@@ -54,26 +54,37 @@ def connect(path: str, deadline: float) -> socket.socket:
     raise TimeoutError(f"no Unix socket listener at {path}")
 
 
-def hello(sock: socket.socket) -> dict:
-    request = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "session.hello",
-        "params": {
-            "protocol": "libliui-agency/0.1",
-            "profile": "agent",
-            "capabilities": ["observe", "act"],
-        },
-    }
-    sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+def read_message(sock: socket.socket) -> dict:
     buffer = b""
     sock.settimeout(5)
     while b"\n" not in buffer:
         chunk = sock.recv(4096)
         if not chunk:
-            raise RuntimeError("hello closed the connection")
+            raise RuntimeError("request closed the connection")
         buffer += chunk
     return json.loads(buffer.split(b"\n", 1)[0].decode("utf-8"))
+
+
+def request(sock: socket.socket, request_id: int, method: str,
+            params: dict | None = None) -> dict:
+    payload = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        payload["params"] = params
+    sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+    return read_message(sock)
+
+
+def hello(sock: socket.socket) -> dict:
+    return request(
+        sock,
+        1,
+        "session.hello",
+        {
+            "protocol": "libliui-agency/0.1",
+            "profile": "agent",
+            "capabilities": ["observe", "act"],
+        },
+    )
 
 
 def main() -> int:
@@ -200,6 +211,24 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     return 1
+                snapshot = request(allowed_sock, 2, "observe.snapshot")
+                snapshot_nodes = snapshot.get("result", {}).get("nodes", [])
+                for node in snapshot_nodes:
+                    text = " ".join(
+                        str(node.get(field, ""))
+                        for field in ("name", "description")
+                    )
+                    if (
+                        "允许 Agent 协议接入" in text
+                        or "允许新的 Agent 会话接入 Notepad" in text
+                        or "关闭后会拒绝新连接" in text
+                    ):
+                        print(
+                            "Agent observed a host-only consent node: "
+                            f"{node}",
+                            file=sys.stderr,
+                        )
+                        return 1
                 switch = wait_for(
                     app,
                     lambda node: "Agent" in (node.get_description() or "")

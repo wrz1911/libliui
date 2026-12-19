@@ -38,6 +38,7 @@ namespace libliui::agency {
         bool checked = false;
         bool selected = false;
         bool active = false;
+        bool host_only = false;
         bool has_numeric = false;
         double numeric_value = 0.0;
         double numeric_min = 0.0;
@@ -145,7 +146,8 @@ namespace libliui::agency {
                                  std::string_view target, Json changes = {});
 
         bool invoke_action(std::string_view node, std::string_view action,
-                           const Json &args, Json &result, std::string &error);
+                           const Json &args, Json &result, std::string &error,
+                           bool include_host_only = true);
         bool invoke_command(std::string_view name, const Json &args,
                             Json &result, std::string &error);
         bool inject_input(const Json &event, std::string &error);
@@ -192,12 +194,13 @@ namespace libliui::agency {
         void advance(double elapsed_ms);
         void step(double ms);
 
-        Json snapshot() const;
-        Json describe() const;
+        Json snapshot(bool include_host_only = true) const;
+        Json describe(bool include_host_only = true) const;
 
     private:
         Json node_json(const Node &node) const;
-        Json children_json(std::string_view id) const;
+        Json children_json(std::string_view id,
+                           bool include_host_only = true) const;
         Json command_json(const Command &command) const;
 
         std::string app_name_;

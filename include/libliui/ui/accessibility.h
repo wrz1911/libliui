@@ -44,7 +44,10 @@ typedef enum libliui_ui_a11y_node_flags {
     LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC = 1u << 6,
     LIBLIUI_UI_A11Y_FLAG_HAS_TEXT = 1u << 7,
     LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE = 1u << 8,
-    LIBLIUI_UI_A11Y_FLAG_ACTIVE = 1u << 9
+    LIBLIUI_UI_A11Y_FLAG_ACTIVE = 1u << 9,
+    /* Host-owned UI (for example a consent/configuration surface) that is
+     * visible to AT-SPI but not exposed to external Agent Sessions. */
+    LIBLIUI_UI_A11Y_FLAG_HOST_ONLY = 1u << 10
 } libliui_ui_a11y_node_flags;
 
 /*

@@ -1342,6 +1342,8 @@ libliui_result libliui_agency_world_set_node(
         node.focus_visible =
             (desc->flags & LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE) != 0;
         node.active = (desc->flags & LIBLIUI_AGENCY_NODE_ACTIVE) != 0;
+        node.host_only =
+            (desc->flags & LIBLIUI_AGENCY_NODE_HOST_ONLY) != 0;
         if (desc->struct_size >=
             offsetof(libliui_agency_node_desc, help_text) +
                 sizeof(desc->help_text)) {

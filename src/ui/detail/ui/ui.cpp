@@ -106,6 +106,7 @@ namespace libliui::ui {
         node.focused = id != 0 && focus == id;
         node.focus_visible = node.focused && focus_visible_;
         node.disabled = disabled || disabled_override;
+        node.host_only = accessibility_host_only_;
         node.focusable = accessible_role_focusable(role);
         node.checked = checked;
         node.selected = selected;

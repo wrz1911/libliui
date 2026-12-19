@@ -78,6 +78,9 @@ namespace libliui::ui {
             if (source.active) {
                 node.flags |= LIBLIUI_UI_A11Y_FLAG_ACTIVE;
             }
+            if (source.host_only) {
+                node.flags |= LIBLIUI_UI_A11Y_FLAG_HOST_ONLY;
+            }
             node.numeric_value = source.numeric_value;
             node.numeric_min = source.numeric_min;
             node.numeric_max = source.numeric_max;

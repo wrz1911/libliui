@@ -193,7 +193,7 @@ namespace libliui::agency {
                 if (!allowed(kCapabilityObserve)) {
                     return has_id ? denied(id) : Json();
                 }
-                Json manifest = world_.describe();
+                Json manifest = world_.describe(false);
                 manifest["protocol"] = kProtocol;
                 manifest["methods"] = method_list();
                 manifest["profiles"] = Json::array({"at", "agent"});
@@ -203,7 +203,7 @@ namespace libliui::agency {
                 if (!allowed(kCapabilityObserve)) {
                     return has_id ? denied(id) : Json();
                 }
-                return has_id ? result(id, world_.snapshot()) : Json();
+                return has_id ? result(id, world_.snapshot(false)) : Json();
             }
             if (method == "observe.subscribe") {
                 if (!allowed(kCapabilityObserve)) {
@@ -256,7 +256,7 @@ namespace libliui::agency {
                 Json action_result = Json::object();
                 std::string failure;
                 if (!world_.invoke_action(node, action, args, action_result,
-                                          failure)) {
+                                          failure, false)) {
                     return has_id
                                ? error(id, -32001, failure,
                                        Json{{"node", node},

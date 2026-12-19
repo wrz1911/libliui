@@ -1407,6 +1407,7 @@ int main(int argc, char **argv) {
                     {settings_x, 40.0f, settings_panel_w,
                      settings_panel_h},
                     [&](libliui::ui::Ui &panel, Rect r) {
+                        panel.set_accessibility_host_only(true);
                         const Theme &t = panel.theme();
                         panel.painter().shadow(
                             {r.x, r.y + 6.0f, r.w, r.h}, 14.0f, 28.0f,
@@ -1468,6 +1469,7 @@ int main(int argc, char **argv) {
                              24.0f},
                             "关闭后会拒绝新连接，并断开已有 Agent 会话。",
                             caption);
+                        panel.set_accessibility_host_only(false);
                     },
                     true, true);
             }

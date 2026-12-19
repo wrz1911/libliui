@@ -215,10 +215,12 @@ namespace {
         return out;
     }
 
-    Json World::children_json(std::string_view id) const {
+    Json World::children_json(std::string_view id,
+                              bool include_host_only) const {
         Json out = Json::array();
         for (const Node &node : nodes_) {
-            if (node.parent == id) {
+            if (node.parent == id &&
+                (include_host_only || !node.host_only)) {
                 out.push_back(node.id);
             }
         }
@@ -243,16 +245,23 @@ namespace {
         auto it = std::ranges::find_if(
             nodes_, [&](const Node &existing) { return existing.id == node.id; });
         if (it == nodes_.end()) {
+            const bool emit = !node.host_only;
             nodes_.push_back(std::move(node));
-            emit_event("node.added", nodes_.back().id,
-                       {{"node", node_json(nodes_.back())}});
+            if (emit) {
+                emit_event("node.added", nodes_.back().id,
+                           {{"node", node_json(nodes_.back())}});
+            }
             return true;
         }
         if (*it == node) {
             return false;
         }
+        const bool emit = !node.host_only;
         *it = std::move(node);
-        emit_event("node.changed", it->id, {{"node", node_json(*it)}});
+        if (emit) {
+            emit_event("node.changed", it->id,
+                       {{"node", node_json(*it)}});
+        }
         return true;
     }
 
@@ -263,8 +272,11 @@ namespace {
             return false;
         }
         const std::string removed_id = it->id;
+        const bool emit = !it->host_only;
         nodes_.erase(it);
-        emit_event("node.removed", removed_id);
+        if (emit) {
+            emit_event("node.removed", removed_id);
+        }
         return true;
     }
 
@@ -319,9 +331,11 @@ namespace {
 
     bool World::invoke_action(std::string_view node_id,
                               std::string_view action, const Json &args,
-                              Json &result, std::string &error) {
+                              Json &result, std::string &error,
+                              bool include_host_only) {
         const Node *target_node = node(node_id);
-        if (target_node == nullptr) {
+        if (target_node == nullptr ||
+            (!include_host_only && target_node->host_only)) {
             error = "unknown node: " + std::string(node_id);
             return false;
         }
@@ -508,11 +522,14 @@ namespace {
         }
     }
 
-    Json World::snapshot() const {
+    Json World::snapshot(bool include_host_only) const {
         Json nodes = Json::array();
         std::string window;
         std::string focus;
         for (const Node &node : nodes_) {
+            if (!include_host_only && node.host_only) {
+                continue;
+            }
             if (window.empty() && node.parent.empty()) {
                 window = node.id;
             }
@@ -520,7 +537,7 @@ namespace {
                 focus = node.id;
             }
             Json out = node_json(node);
-            out["children"] = children_json(node.id);
+            out["children"] = children_json(node.id, include_host_only);
             nodes.push_back(std::move(out));
         }
         Json out = Json::object();
@@ -542,9 +559,12 @@ namespace {
         return out;
     }
 
-    Json World::describe() const {
+    Json World::describe(bool include_host_only) const {
         std::set<std::string> roles;
         for (const Node &node : nodes_) {
+            if (!include_host_only && node.host_only) {
+                continue;
+            }
             roles.insert(node.role);
         }
         Json role_list = Json::array();

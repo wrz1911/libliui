@@ -50,7 +50,10 @@ typedef enum libliui_agency_node_flag {
     LIBLIUI_AGENCY_NODE_EDITABLE = 1u << 6,
     LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE = 1u << 7,
     LIBLIUI_AGENCY_NODE_ACTIVE = 1u << 8,
-    LIBLIUI_AGENCY_NODE_HAS_NUMERIC = 1u << 9
+    LIBLIUI_AGENCY_NODE_HAS_NUMERIC = 1u << 9,
+    /* Host-owned node: it remains in the World for AT-SPI but Agent
+     * Sessions do not see it in snapshots and may not invoke its actions. */
+    LIBLIUI_AGENCY_NODE_HOST_ONLY = 1u << 10
 } libliui_agency_node_flag;
 
 typedef struct libliui_agency_world_desc {

@@ -82,6 +82,7 @@ header libliui/ui/accessibility.h
     LIBLIUI_UI_A11Y_FLAG_HAS_TEXT = 128
     LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE = 256
     LIBLIUI_UI_A11Y_FLAG_ACTIVE = 512
+    LIBLIUI_UI_A11Y_FLAG_HOST_ONLY = 1024
   enum libliui_ui_a11y_role underlying=unsigned int size=4 align=4
     LIBLIUI_UI_A11Y_ROLE_GENERIC = 0
     LIBLIUI_UI_A11Y_ROLE_WINDOW = 1

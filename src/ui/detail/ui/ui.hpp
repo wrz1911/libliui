@@ -203,6 +203,12 @@ namespace libliui::ui {
         bool accessibility_enabled() const {
             return accessibility_enabled_;
         }
+        // Marks subsequently recorded accessibility nodes as host-only.
+        // Callers toggle this around host-owned surfaces such as a consent
+        // panel; the flag is read by the Agent projection filter.
+        void set_accessibility_host_only(bool host_only) {
+            accessibility_host_only_ = host_only;
+        }
         const std::vector<AccessibleNode> &accessibility() const {
             return accessible_nodes_;
         }
@@ -766,6 +772,7 @@ namespace libliui::ui {
         Id accessible_parent_ = 0;
         std::vector<Id> accessible_scroll_parents_;
         bool accessibility_enabled_ = false;
+        bool accessibility_host_only_ = false;
         bool focus_visible_ = false;
         bool activate_pending_ = false;
         Id activate_by_id_ = 0;

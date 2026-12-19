@@ -73,7 +73,8 @@ constexpr std::uint32_t known_flags =
     LIBLIUI_UI_A11Y_FLAG_DISABLED | LIBLIUI_UI_A11Y_FLAG_FOCUSABLE |
     LIBLIUI_UI_A11Y_FLAG_CHECKED | LIBLIUI_UI_A11Y_FLAG_SELECTED |
     LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC | LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
-    LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE | LIBLIUI_UI_A11Y_FLAG_ACTIVE;
+    LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE | LIBLIUI_UI_A11Y_FLAG_ACTIVE |
+    LIBLIUI_UI_A11Y_FLAG_HOST_ONLY;
 
 bool valid_text(const char *text, std::uint32_t length) noexcept {
     return length == 0 || text != nullptr;
@@ -228,6 +229,8 @@ libliui_ui_a11y_update(libliui_ui_a11y *bridge,
             }
             node.active =
                 (source.flags & LIBLIUI_UI_A11Y_FLAG_ACTIVE) != 0;
+            node.host_only =
+                (source.flags & LIBLIUI_UI_A11Y_FLAG_HOST_ONLY) != 0;
             converted.push_back(std::move(node));
         }
         bridge->bridge.update(converted);

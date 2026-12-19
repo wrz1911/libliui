@@ -13,9 +13,11 @@
 - 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
   裁剪（B-484）；hello 级 pending 授权队列/`next_authorization`/
   `decide_authorization` 已提供（B-558）；Notepad 用设置开关提供了最小运行期
-  入口（B-559），关闭开关会断开已有 Session（B-560）；其余参考应用接线、
-  逐连接审批 UI、活跃授权列表、持久化授权，以及把审批开关从 Agent 可操作的
-  World 中隔离，仍待设计；
+  入口（B-559），关闭开关会断开已有 Session（B-560），审批面板已做 host-only
+  过滤（B-561）；其余参考应用接线、逐连接审批 UI、活跃授权列表与持久化授权
+  仍待设计。Host-only 只过滤 World 的 observe/act/event；拥有 `input` 能力的
+  Agent 仍可能通过坐标输入点击审批控件，若要更强的边界需要独立宿主窗口或
+  系统 portal；
 - 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地 portal 权限会话、
   PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
   Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。

@@ -30,6 +30,7 @@ header libliui/agency/agency.h
     LIBLIUI_AGENCY_NODE_FOCUS_VISIBLE = 128
     LIBLIUI_AGENCY_NODE_ACTIVE = 256
     LIBLIUI_AGENCY_NODE_HAS_NUMERIC = 512
+    LIBLIUI_AGENCY_NODE_HOST_ONLY = 1024
   enum libliui_agency_profile underlying=unsigned int size=4 align=4
     LIBLIUI_AGENCY_PROFILE_AGENT = 1
     LIBLIUI_AGENCY_PROFILE_AT = 2

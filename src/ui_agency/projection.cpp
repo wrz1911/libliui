@@ -29,7 +29,8 @@ namespace {
         LIBLIUI_UI_A11Y_FLAG_HAS_NUMERIC |
         LIBLIUI_UI_A11Y_FLAG_HAS_TEXT |
         LIBLIUI_UI_A11Y_FLAG_TEXT_EDITABLE |
-        LIBLIUI_UI_A11Y_FLAG_ACTIVE;
+        LIBLIUI_UI_A11Y_FLAG_ACTIVE |
+        LIBLIUI_UI_A11Y_FLAG_HOST_ONLY;
 
     bool valid_text(const char *text, std::uint32_t length) noexcept {
         return length == 0 || text != nullptr;
@@ -189,6 +190,9 @@ namespace {
         }
         if ((flags & LIBLIUI_UI_A11Y_FLAG_ACTIVE) != 0u) {
             out |= LIBLIUI_AGENCY_NODE_ACTIVE;
+        }
+        if ((flags & LIBLIUI_UI_A11Y_FLAG_HOST_ONLY) != 0u) {
+            out |= LIBLIUI_AGENCY_NODE_HOST_ONLY;
         }
         return out;
     }

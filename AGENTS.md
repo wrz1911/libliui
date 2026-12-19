@@ -803,4 +803,6 @@
   `--agent-protocol SOCKET` + 设置“允许 Agent 协议接入”开关是最小真实入口
   （B-559）；关闭开关会调用 `disconnect_all` 断开已有 Session（B-560）。
   不要把 `server_desc.authorize` 的连接级预授权说成完整运行期用户授权；
-  当前授权层次见 `docs/AGENCY-PROTOCOL.md` §4.1。
+  当前授权层次见 `docs/AGENCY-PROTOCOL.md` §4.1。审批面板用 `HOST_ONLY`
+  标记：Agent 的 snapshot/describe/act/event 过滤，AT-SPI 仍可见（B-561）；
+  拥有 `input` 的 Agent 仍可能按坐标点击，这是当前已知边界。

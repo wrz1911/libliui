@@ -661,6 +661,70 @@ int main() {
               desktop_input_called,
           "input.desktop forwards the event to the desktop provider");
 
+    {
+        World guarded(WorldDesc{.app_name = "guard-test",
+                                .app_version = "0.1",
+                                .headless = true});
+        Node root;
+        root.id = "root";
+        root.role = "window";
+        root.name = "Guarded";
+        guarded.set_node(root);
+        Node secret;
+        secret.id = "secret";
+        secret.parent = "root";
+        secret.role = "button";
+        secret.name = "Host-only consent";
+        secret.host_only = true;
+        secret.actions = {"click"};
+        check(guarded.set_node(secret),
+              "host-only node is stored in the World");
+        check(find_node(guarded.snapshot(), secret.id) != nullptr &&
+                  find_node(guarded.snapshot(), secret.id)
+                          ->value("name", std::string()) ==
+                      "Host-only consent",
+              "host-owned snapshot includes host-only nodes");
+        check(find_node(guarded.snapshot(false), secret.id) == nullptr,
+              "Agent snapshot filters host-only nodes");
+        Protocol guarded_protocol(guarded);
+        guarded_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 1},
+                 {"method", "session.hello"},
+                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                                  {"profile", "agent"}}}});
+        Json agent_snapshot = guarded_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 2},
+                 {"method", "observe.snapshot"}});
+        check(find_node(agent_snapshot["result"], secret.id) == nullptr,
+              "Agent Session cannot observe host-only nodes");
+        bool invoked = false;
+        guarded.set_action_handler(
+            [&](std::string_view, std::string_view, const Json &, Json &,
+                std::string &) -> bool {
+                invoked = true;
+                return true;
+            });
+        Json host_action;
+        std::string host_error;
+        check(guarded.invoke_action(secret.id, "click", Json::object(),
+                                    host_action, host_error),
+              "host-owned action path can invoke a host-only node");
+        invoked = false;
+        Json agent_action = guarded_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 3},
+                 {"method", "act"},
+                 {"params", Json{{"node", secret.id},
+                                  {"action", "click"}}}});
+        check(!invoked && agent_action.contains("error") &&
+                  agent_action["error"].value("code", 0) == -32001,
+              "Agent Session cannot invoke a host-only node action");
+        check(find_node(guarded.snapshot(), secret.id) != nullptr,
+              "host-owned snapshot still contains the host-only node");
+    }
+
     if (failures != 0) {
         return 1;
     }

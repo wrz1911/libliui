@@ -25,8 +25,9 @@
   `libliui_agency_host_next_authorization` / `decide_authorization` 是对应
   Host 包装。`agency.authorize_hello` 覆盖 poll 与 serve 两种驱动；
   Notepad 已用 `--agent-protocol SOCKET` + 设置面板开关接入该流程（B-559）；
-  开关关闭时通过 `disconnect_all` 断开已有 Session（B-560）；其余参考应用仍
-  使用开发期静态 grant；
+  开关关闭时通过 `disconnect_all` 断开已有 Session（B-560）；审批面板使用
+  `LIBLIUI_AGENCY_NODE_HOST_ONLY` 标记，Agent Session 不可见也不可 act，AT-SPI
+  仍可见（B-561）；其余参考应用仍使用开发期静态 grant；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到 AT-SPI 投影；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
@@ -158,8 +159,10 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   `AUTHORIZE_AT_HELLO` 创建多客户端 server；设置面板提供“允许 Agent 协议
   接入”开关（B-559）。开关关闭时 pending hello 自动返回
   `-32001 authorization denied`，并调用 `libliui_agency_host_disconnect_all`
-  断开已有 Session（B-560）；开启时按 Agent 请求的能力自动批准。`--agency
-  SOCKET` 仍是开发期静态全权路径，两者不能同时使用；
+  断开已有 Session（B-560）；开启时按 Agent 请求的能力自动批准。设置面板
+  节点标记为 host-only（B-561）：AT-SPI 能看到并操作，Agent 的 snapshot /
+  describe / act / event 都过滤它们。`--agency SOCKET` 仍是开发期静态全权
+  路径，两者不能同时使用；
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
   `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /
@@ -311,6 +314,9 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   可用于视觉操作与 AT Component。
 - `actions` 是此节点显式支持的动作，不从角色猜测；
 - `extensions` 保留应用私有数据，AT/Agent 可以忽略；
+- host-only 节点（`LIBLIUI_AGENCY_NODE_HOST_ONLY`）存放在同一 World 中，只供
+  宿主/AT-SPI 使用；Agent Session 的 snapshot、describe、act 与事件投影会
+  把它们过滤掉。当前 Notepad 用它隔离设置里的审批开关（B-561）；
 - 文本节点支持 `caret`、`anchor`、`editable`；文本内容与视觉样式来自同一份
   状态。
 - `state.focus_visible` 与 `state.active` 是独立语义；`numeric` 仅在节点声明
