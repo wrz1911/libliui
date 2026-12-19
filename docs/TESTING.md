@@ -3714,3 +3714,16 @@ ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|co
   strikethrough、overline 像素；
 - 无字体度量时的旧公式仍保留为 fallback；
 - 无公共头/符号变化，ABI 快照与库存不变。
+
+
+## 169. LLM 语言层与 lap 本地客户端（B-599，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.lap_client$' --output-on-failure
+```
+
+- `core.lap_client` 通过 `scripts/lap probe` 启动 `libliui_ui_preview_demo`
+  （Wayland 下），验证 `session.hello`、`observe`/`render` capability、
+  `describe`、`observe.snapshot`、真实窗口帧和 PNG 输出；
+- 无 Wayland 时测试 SKIP；客户端本身仅使用 Python 标准库；
+- 本批没有核心 ABI/头变化，ABI 快照与库存不变。

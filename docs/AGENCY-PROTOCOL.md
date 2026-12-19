@@ -91,6 +91,11 @@
 入口；stdio/UDS 是当前的无头与本地开发传输。协议文档仍是 v0 约束，实现会按
 上述顺序补齐。
 
+本地 LLM 入口使用 `scripts/lap`（Python 标准库）：`lap probe --app ...`
+负责启动/连接、`session.hello`、`describe`/`observe.snapshot` 与可选 PNG
+捕获；`lap call METHOD` 可调用其他 LAP 方法。它只是客户端，不是新的传输或
+第二协议；协议语义、Grant 与 World 仍归本文件与 `libliui_agency`。
+
 ## 1. 目标
 
 LAP 让一个程序从第一天就暴露自己的 **World**：

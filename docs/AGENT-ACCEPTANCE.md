@@ -4,6 +4,11 @@
 > 内部头文件，也能生成并运行一个较复杂的 Canvas/UI 程序，并从真实窗口帧
 > 验证结果。
 
+> **LLM 入口：** 设计原则、稳定词表与可执行 recipe 索引见
+> [`LLM-NATIVE.md`](LLM-NATIVE.md)、[`LLM-LEXICON.md`](LLM-LEXICON.md)、
+> [`LLM-RECIPES.md`](LLM-RECIPES.md)；本地 LAP 客户端是
+> [`scripts/lap`](../scripts/lap)。先读 `describe`，再观察和操作。
+
 ## 验收程序
 
 - 源码：`examples/canvas-acceptance/main.cpp`

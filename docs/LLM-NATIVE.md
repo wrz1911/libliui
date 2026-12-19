@@ -1,0 +1,149 @@
+# LLM-native 语言层
+
+> 状态：设计原则（2026-12-19）。底层依据仍是
+> [Principles](PRINCIPLES.md)、[Canvas Contract](CANVAS-CONTRACT.md)、
+> [Canvas Usage](CANVAS-USAGE.md) 与 [Agency Protocol](AGENCY-PROTOCOL.md)；
+> 本文只规定“怎样让 LLM 把 libliui 用得自然”，不新增第二套运行时或协议。
+
+## 1. 目标
+
+人用自然语言说出想要的效果，LLM 把它翻译成 libliui 程序，程序运行后通过
+**LAP（libliui Agency Protocol）**给出语义快照、窗口帧和可操作入口，LLM
+据此自纠错。最终体验应当是：
+
+```text
+说 → 选词 → 写最小的程序 → 运行 → 看 World / 帧 → 修正
+```
+
+这不是“多加一个聊天框”。它要求库本身提供一套**可被语言精确描述、可组合、
+可验证的词**。GTK/Qt 的 API 不是为这种使用方式设计的；libliui 已经有
+Canvas、World、Agency、LAP 和测试基础，现在补的是它们之上的语言层。
+
+## 2. 三个不可混淆的层
+
+### 2.1 词：本体与入口
+
+一个“词”不是只有函数名，它必须有：
+
+- 规范名与中文意图的对应；
+- 所属层（World / Canvas / UI / LAP）；
+- 单位和坐标空间；
+- 所有者、生命周期与可复制/可移动边界；
+- 默认值、可组合项与失败语义；
+- 一个最小可用示例。
+
+例如“裁剪”不是一个含糊的开关：它可能是
+`Canvas::push_clip(rect)`（矩形裁剪）、`Canvas::push_clip_path(path)`（路径
+裁剪）或 `Layer::set_mask(path)`（合成遮罩）。词表必须区分它们的语义，而不是
+让模型靠猜测选择。
+
+### 2.2 用法：recipe
+
+recipe 是意图到最小程序之间的固定片段：它说明应使用哪些词、推荐顺序、
+预期视觉结果以及如何用 LAP 观察。recipe 不是不可拆的控件，也不是框架的
+隐式布局；简单路径用高层次入口，复杂路径可以下降到底层原语。
+
+`draw_card` 的一行用法和手写 `Path`/`Paint`/`Layer` 都是有效用法；区别是
+前者服务常见意图，后者保留完全控制。不要把 recipe 做成第二套对象系统。
+
+### 2.3 看：LAP 反馈
+
+LAP 已经提供：
+
+- `describe`：协议、角色、命令、方法、schema；
+- `observe.snapshot`：World 的语义状态与节点；
+- `render.snapshot`：窗口帧（BGRA8 或宿主支持的 PNG）；
+- `act` / `input.inject` / `time.control`：动作、输入和时间；
+- `command`：应用自己的动词。
+
+`scripts/lap` 只是本地客户端，不是新的协议。它负责启动应用、连接 socket、
+握手、收集 JSON、把窗口帧保存为 PNG。协议本身、授权和 World 语义仍以
+[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 为准。
+
+## 3. 从“说话”到“行动”的闭环
+
+推荐的 LLM 工作顺序：
+
+1. 先读 [llms.txt](../llms.txt)，按任务读
+   [LLM-LEXICON.md](LLM-LEXICON.md) 和
+   [LLM-RECIPES.md](LLM-RECIPES.md)；
+2. 先调用 LAP 的 `describe`，确认当前应用实际暴露的命令、方法和能力，
+   不靠猜；
+3. 用最小公共 API 程序实现 recipe，不引入内部头文件；
+4. 运行后取 `observe.snapshot` 和 `render.snapshot`；需要交互时再使用
+   `act`、`input.inject`、`time.control`；
+5. 用像素、World 节点、错误和文本/几何结果核对；失败时先回到最近的
+   可观察差异，而不是盲改。
+
+本地快速入口：
+
+```sh
+# 启动 UI preview、握手、取 describe/observe，并保存一帧 PNG
+scripts/lap probe --app build/libliui_ui_preview_demo \
+    --capture /tmp/libliui-preview.png --pretty
+
+# 只取某个应用的 describe
+scripts/lap call describe --app build/libliui_ui_preview_demo --pretty
+
+# 接入已经用 --agency SOCKET 启动的进程
+scripts/lap call observe.snapshot --socket /tmp/app.sock --pretty
+```
+
+`lap probe` 的 JSON 顶层包含 `protocol`、`app`、`capabilities`、`describe`、
+`snapshot` 和（请求截图时的）`capture`。截图是把窗口捕获的预乘 BGRA8 解码
+为直通 alpha 后写出的 PNG；不依赖 Python 第三方库。
+
+## 4. 新能力的 LLM-first 验收
+
+每次增加 Canvas/UI/World 能力，除原有 ABI、协议和性能要求外，再检查：
+
+1. **可说性**：用户能用一句自然语言描述它，词表中有一个规范入口；
+2. **词的正交性**：它复用已有概念，不产生同义 API 或隐含的第二套状态；
+3. **可组合性**：能放进 minimal recipe，并被低层原语拆解；
+4. **可观察性**：结果可由 LAP 的语义快照、渲染帧或公开测试检查；
+5. **可纠错性**：失败返回具体错误，说明对象/参数/顺序问题，而不是只返回
+   `INTERNAL`；
+6. **边界**：不破坏 World 所有权、ABI、授权或既有渲染语义。
+
+如果做不到第 4 项，至少要为它提供确定性测试；没有观察手段的能力不进入
+“LLM 可用”的清单。
+
+## 5. Debug：可选的眼睛，不是核心 ABI
+
+LAP 是正常观察路径。只有在结构化快照还不够时才需要更深的眼睛：
+
+- 生命周期/内存/线程/GPU 同步问题；
+- 驱动、字体、Vulkan 或 Wayland 层的异常；
+- 无法通过 `observe`/`render` 定位的崩溃。
+
+因此 debug 模块应是**可选的 sidecar**：
+
+- 独立构建开关、独立目标与头文件；
+- 默认生产构建不依赖它，不改变核心 ABI；
+- 输出结构化快照、帧、事件或时间线，优先服务机器阅读；
+- GDB/LLDB 脚本作为最后手段；
+- 本地开发默认授权，生产环境由使用者决定是否开放。
+
+不要把 GDB 会话变成每个任务的必经步骤；也不要把调试能力塞进
+`libliui_core` 的稳定公共契约。
+
+## 6. 反模式
+
+- 不在库里实现自然语言解析器；模型就是语言层。
+- 不把 recipe 做成不可拆的 widget/状态树。
+- 不让 LLM 靠猜隐藏默认值、生命周期或坐标空间。
+- 不为“方便”复制一份语义状态；World 仍是公共语义的唯一真源。
+- 不新增 MCP server 或其他第二协议；LAP 是进入 World 的公共入口。
+- 不把调试接口永久暴露在生产核心 ABI 中。
+- 不把“功能更多”当作“LLM 更好用”；减少歧义、降低反馈成本同样重要。
+
+## 7. 当前入口
+
+- 词表：[LLM-LEXICON.md](LLM-LEXICON.md)
+- 可执行 recipe 索引：[LLM-RECIPES.md](LLM-RECIPES.md)
+- 顶层压缩入口：[llms.txt](../llms.txt)
+- LAP 契约：[AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md)
+- LAP 本地客户端：[scripts/lap](../scripts/lap)
+- 公开 Canvas 入口：[CANVAS-USAGE.md](CANVAS-USAGE.md)
+- 公开 UI 边界：[PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md)
+- 新 Agent 验收：[AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)

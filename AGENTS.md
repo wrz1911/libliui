@@ -50,6 +50,12 @@
   按 B-448 稳定维护。不要做 Qt/GTK 式控件/布局库，也不要把 ImGui 当依赖或
   复刻对象；Canvas 公共 ABI 以兼容追加为主。非 Canvas 模块不要新增功能、
   顺手重构或扩展公共接口。破坏性公共 ABI/API 变更须用户明确确认。
+- LLM-native 语言层（B-599）：把 LLM 当作一等使用者；LAP（Agency Protocol）
+  是统一观察/操作入口，`scripts/lap` 只是本地客户端，不是第二协议。
+  `llms.txt`、`docs/LLM-NATIVE.md`、`docs/LLM-LEXICON.md`、
+  `docs/LLM-RECIPES.md` 是入口；新增能力按 LLM-first checklist（可说、正交、
+  可组合、可观察、可纠错、守 ABI）。不在库里做自然语言解析器，不把 recipe
+  做成不可拆的控件树，不把 debug 模块塞进稳定核心 ABI。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
@@ -972,3 +978,8 @@
   strikethrough 用 HarfBuzz `STRIKEOUT_OFFSET/SIZE`，overline 用字体
   ascender；无度量时回退 B-592 公式。无公共 ABI/头变化；参考 FreeType
   FT_FaceRec 与 HarfBuzz OT metrics（ROADMAP §5）。
+- LLM-native 语言层（B-599）：首批落地 `scripts/lap` 本地 LAP 客户端
+  （`probe`/`call`，真实 UI preview 验证）、`llms.txt`、
+  `docs/LLM-NATIVE.md`、`docs/LLM-LEXICON.md`、`docs/LLM-RECIPES.md`；
+  LAP 仍是唯一观察/操作协议；后续按需落地可执行 recipe runner 与可选
+  debug 模块。无新增核心 ABI；`core.lap_client` 用真实应用验证客户端。

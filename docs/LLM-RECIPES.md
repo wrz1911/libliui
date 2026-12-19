@@ -1,0 +1,176 @@
+# LLM 可执行 recipe 索引
+
+> 目标是给模型一组“从意图到最小程序”的可复制起点，而不是再建一个组件库。
+> 每个 recipe 都应能用公开头文件编译，并能用 LAP 或公开测试观察结果。
+> 现有完整示例和测试是这些片段的真源。
+
+## 1. 先跑通观察闭环
+
+不需要先写程序：用现有 reference app 验证 LAP 客户端和环境。
+
+```sh
+# 启动、握手、describe、observe，并保存真实窗口帧
+scripts/lap probe --app build/libliui_ui_preview_demo \
+    --capture /tmp/libliui-preview.png --pretty
+
+# 查看应用口头提供的接口（角色、命令、方法与 schema）
+scripts/lap call describe --app build/libliui_ui_preview_demo --pretty
+
+# 已有 --agency SOCKET 的进程：只观察
+scripts/lap call observe.snapshot --socket /tmp/app.sock --pretty
+```
+
+`probe` 返回的 JSON 包含：
+
+```text
+protocol / app / capabilities / describe / snapshot / capture
+```
+
+若 `capture` 存在，`/tmp/libliui-preview.png` 就是该窗口的直通 alpha PNG。
+应用没有 `render` capability 时，不要请求 capture。
+
+## 2. Recipe：用 Canvas 画一张圆角卡片
+
+**意图**：画一块深色圆角卡片，带投影。
+
+**规范词**：`Path::rounded_rect`、`Paint::solid`、`Shadow`、
+`Paint::set_shadow`、`fill_path_paint`。
+
+_在帧回调内、`Canvas &canvas` 已有效的上下文中：_
+
+```cpp
+auto card = libliui::core::Path::create();
+if (card) {
+    (void)card->rounded_rect(
+        libliui::core::Rect{24.0f, 24.0f, 320.0f, 180.0f}, 16.0f);
+    auto paint = libliui::core::Paint::solid(
+        {0.07f, 0.09f, 0.14f, 1.0f});
+    paint.set_shadow(libliui::core::Shadow{
+        .color = {0.0f, 0.0f, 0.0f, 0.35f},
+        .offset_x = 4.0f,
+        .offset_y = 8.0f,
+        .blur = 18.0f});
+    (void)libliui::core::fill_path_paint(canvas, *card, paint);
+}
+```
+
+更完整的同层 recipe 见
+[`examples/canvas-acceptance/main.cpp`](../examples/canvas-acceptance/main.cpp)；
+它同时覆盖渐变、Path、Material、Layer、Text 与真实窗口捕获。
+
+## 3. Recipe：用 UI 快速元素画按钮/卡片
+
+**意图**：在主题化界面中放一个按钮和一张卡片，而不是手写每个颜色。
+
+```cpp
+libliui::ui::Canvas ui(canvas, theme);
+(void)libliui::ui::draw_button(
+    ui, {24.0f, 24.0f, 140.0f, 40.0f}, "保存",
+    libliui::ui::ButtonKind::primary);
+const libliui::ui::CardDesc card{
+    .title = "卡片", .message = "正文", .footer = "底部"};
+if (const auto size = libliui::ui::measure_card(ui, card)) {
+    (void)libliui::ui::draw_card(
+        ui, {24.0f, 88.0f, size->width, size->height}, card);
+}
+```
+
+完整控件集合见
+[`examples/ui-gallery/main.cpp`](../examples/ui-gallery/main.cpp)；可交互的
+同源记录见
+[`examples/ui-preview/main.cpp`](../examples/ui-preview/main.cpp)。
+
+## 4. Recipe：多 stop 渐变背景
+
+```cpp
+const libliui::core::GradientStop stops[] = {
+    {0.0f, libliui::core::Color{0.05f, 0.08f, 0.18f, 1.0f}},
+    {0.6f, libliui::core::Color{0.18f, 0.10f, 0.32f, 1.0f}},
+    {1.0f, libliui::core::Color{0.75f, 0.25f, 0.20f, 1.0f}}};
+auto gradient = libliui::core::Gradient::create(canvas, stops);
+if (gradient) {
+    auto paint = libliui::core::Paint::linear_gradient(
+        *gradient, 0.0f, 0.0f, 960.0f, 640.0f);
+    auto rect = libliui::core::Path::create();
+    if (rect) {
+        (void)rect->rect({0.0f, 0.0f, 960.0f, 640.0f});
+        (void)libliui::core::fill_path_paint(canvas, *rect, paint);
+    }
+}
+```
+
+坐标、stop 排序、预乘插值等细则见 [Canvas Usage §4.2](CANVAS-USAGE.md)
+和 [Canvas Contract](CANVAS-CONTRACT.md)。
+
+## 5. Recipe：Image tile 与 repeat-x/repeat-y
+
+```cpp
+auto image = libliui::core::Image::create_ex(
+    canvas, width, height, pixels, pitch,
+    libliui::core::ImageFilter::linear,
+    libliui::core::ColorSpace::srgb,
+    libliui::core::PixelFormat::rgba8,
+    libliui::core::ImageWrap::repeat);
+if (image) {
+    auto paint = libliui::core::Paint::from_image(
+        *image, {0.0f, 0.0f, 2.0f, 2.0f});
+    paint.set_image_tile_x(); // 或 set_image_tile() / set_image_tile_y()
+    (void)libliui::core::fill_path_paint(canvas, path, paint);
+}
+```
+
+`image_tile` 让两轴 tile；`image_tile_x/y` 只让所选轴 tile，未选择轴保持
+裁剪且外侧透明。tile 轴按 Image 的 wrap 模式采样。
+
+## 6. Recipe：给一段文字测量、装饰并转轮廓
+
+```cpp
+auto text = libliui::core::Text::create(
+    "Hello", libliui::core::TextStyle{
+        .size = 48.0f,
+        .color = {1.0f, 1.0f, 1.0f, 1.0f},
+        .strikethrough = true,
+        .overline = true},
+    320.0f);
+if (text) {
+    if (auto measure = text->measure(canvas)) {
+        // 用 measure->width / height 做布局
+    }
+    (void)text->draw(canvas, 40.0f, 80.0f);
+    if (auto outline = text->outline(canvas, 40.0f, 80.0f)) {
+        // outline 是 Path，可继续 fill_path_paint / stroke_path_paint
+    }
+}
+```
+
+文字装饰位置优先使用 glyph 字体度量；颜色/位图字形无法生成轮廓，会返回
+`UNSUPPORTED`。
+
+## 7. Recipe：由 LAP 观察、动作、时间
+
+1. 启动支持 Agency 的参考应用：
+
+```sh
+WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 \
+  build/libliui_ui_preview_demo --agency /tmp/preview.sock
+```
+
+2. 用同一个客户端执行：
+
+```sh
+scripts/lap call describe --socket /tmp/preview.sock --pretty
+scripts/lap call observe.snapshot --socket /tmp/preview.sock --pretty
+```
+
+3. 先读 `describe` 中公开的方法/命令和节点 `actions`，再调用 `act`、
+   `input.inject`、`time.control` 或 `command`。不要根据截图坐标猜节点
+   id；截图用于验证，不是唯一的语义来源。
+
+## 8. 验收方式
+
+- Canvas/UI 片段：优先落到公开测试，如 `core.canvas_core_offscreen`、
+  `acceptance.canvas_public`；
+- 窗口/LAP 片段：`core.lap_client`（`scripts/lap probe` 对 UI preview 做
+  真实握手、snapshot 和 PNG 捕获）；
+- 不要为了 recipe 新增内部头依赖；需要新增公开 API 时，按
+  [LLM-native 验收](LLM-NATIVE.md) 和 ABI 兼容规则处理。

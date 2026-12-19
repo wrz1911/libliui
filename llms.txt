@@ -1,0 +1,82 @@
+# libliui — LLM entry point
+
+> 2026-12-19. libliui is a native Linux (Wayland/Vulkan, C++26) Canvas, World,
+> Agency and UI foundation. This file is a compact entry for an LLM that needs
+> to draw or build a program. Long-form contracts remain authoritative.
+
+## Start here
+
+1. Read `docs/LLM-NATIVE.md` for the design principle and acceptance checklist.
+2. Use `docs/LLM-LEXICON.md` for canonical Chinese/English/API vocabulary.
+3. Copy or adapt a minimum program from `docs/LLM-RECIPES.md`.
+4. For an already running reference app, use LAP:
+   `scripts/lap probe --app build/libliui_ui_preview_demo --capture /tmp/preview.png --pretty`
+   and inspect the returned `describe`, `snapshot`, and `capture` fields.
+5. Read `docs/AGENCY-PROTOCOL.md` before calling `act`, `input.inject`,
+   `time.control`, or `command` through `scripts/lap call`.
+
+## One World, two doors
+
+- `World` owns public semantic state and identity. Canvas and UI own their
+  private drawing/interaction state and project confirmed semantics into it.
+- `Canvas` draws the image (Path, Paint, Gradient, Image, Layer, Material, Text).
+- `Agency` / LAP observes and acts on the same World:
+  `describe`, `observe.snapshot`, `render.snapshot`, `act`, `input.inject`,
+  `time.control`, `command`, plus `blob.read` for captured frames.
+- `scripts/lap` is a local client for LAP, not a second protocol.
+
+## Core words
+
+- Shape: `Path` (`rect`, `rounded_rect`, `ellipse`, `circle`, `arc`,
+  `move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`, `close`).
+- Paint: `Paint` (solid, linear/radial/conic gradient, image, material;
+  filters blur/color-matrix/shadow/glow; all 13 Porter-Duff blend modes).
+- Group: `Layer` (alpha, blend, blur, mask, color space, material).
+- Image: `Image` (premultiplied RGBA8/RGBA16F, wrap, mipmap);
+  Image Paint supports `image_tile`, `image_tile_x`, `image_tile_y`.
+- Text: `Text` (immutable paragraph), `TextStyle` (bold, underline,
+  strikethrough, overline, shadow), `measure`/`draw`/`hit_test`/
+  `position_at`/`selection_rects`/`outline`.
+- Clipping: `Canvas::push_clip`/`pop_clip` for rectangles; free
+  `push_clip_path(canvas, path)` / `pop_clip_path(canvas)` for paths
+  (declared in `path.hpp`).
+- UI: theme-aware `libliui::ui::Canvas` and fast entries such as
+  `draw_button`, `draw_card`, `draw_label`, `draw_toggle`, `draw_progress`.
+- LAP: `describe` first, then observe/act; never guess node IDs or command
+  schemas.
+
+## Units and ownership
+
+- Canvas coordinates are logical window pixels unless a path-local coordinate
+  space is stated. Gradient/image Paint geometry and conic center are
+  path-local; Canvas state transforms apply when drawing.
+- `Text::draw(canvas, x, y)` uses paragraph top-left; legacy
+  `Canvas::draw_text(x, baseline, ...)` uses baseline.
+- `Image`, `Gradient`, `Layer`, and `Material` creation needs an active Canvas
+  and must outlive every draw that references them. Path and Text can be built
+  ahead of time and drawn later.
+- Window captures are premultiplied BGRA8 at physical pixels; LAP
+  `render.snapshot` can return BGRA8 or PNG depending on the host.
+
+## Do not assume
+
+- No Qt/GTK-style widget tree, CSS, layout engine, or forced visual language.
+- Paint modes 8..12 use a temporary full-canvas Layer; Layer modes 8..12 only
+  cover the layer's composite region.
+- CanvasPattern implicit origin/no-scale/independent pattern transform is not
+  implemented; Image Paint uses an explicit path-local image rect plus Image
+  wrap.
+- Color/bitmap glyphs cannot produce `Text::outline` (returns UNSUPPORTED).
+- Do not use private headers for public examples.
+
+## Repository routes
+
+- Design principle: `docs/LLM-NATIVE.md`
+- Vocabulary: `docs/LLM-LEXICON.md`
+- Recipes: `docs/LLM-RECIPES.md`
+- LAP protocol: `docs/AGENCY-PROTOCOL.md`
+- Agent acceptance: `docs/AGENT-ACCEPTANCE.md`
+- Canvas contract and usage: `docs/CANVAS-CONTRACT.md`, `docs/CANVAS-USAGE.md`
+- Canvas roadmap: `docs/CANVAS-ROADMAP.md`
+- Public UI boundary: `docs/PUBLIC-UI-CONTRACT.md`
+- Decision records: `docs/DECISIONS.md`

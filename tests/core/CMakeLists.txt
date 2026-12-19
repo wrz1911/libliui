@@ -293,6 +293,12 @@ if(Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/check_abi_inventory.py
             --root ${PROJECT_SOURCE_DIR})
     set_tests_properties(core.abi_inventory PROPERTIES TIMEOUT 10)
+    add_test(NAME core.lap_client
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/test_lap_client.py
+            ${PROJECT_SOURCE_DIR}/scripts/lap
+            $<TARGET_FILE:libliui_ui_preview_demo>)
+    set_tests_properties(core.lap_client PROPERTIES TIMEOUT 60)
 else()
     message(STATUS "Python3 not found; core.abi_headers snapshot test disabled")
 endif()

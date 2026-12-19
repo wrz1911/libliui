@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""Local LAP client for libliui reference programs.
+
+LAP is the libliui Agency Protocol. This script is only a small client:
+it launches an application with ``--agency SOCKET`` (or attaches to an
+existing socket), performs ``session.hello``, and can probe describe /
+observe / render or call an arbitrary LAP method.
+
+Examples:
+
+    scripts/lap probe --app build/libliui_ui_preview_demo \\
+        --capture /tmp/preview.png --pretty
+
+    scripts/lap call observe.snapshot --app build/libliui_notepad_demo
+
+    scripts/lap call describe --socket /tmp/app.sock --pretty
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+from pathlib import Path
+from typing import Any
+
+
+PROTOCOL = "libliui-agency/0.1"
+RENDER_CHUNK = 2 * 1024 * 1024
+
+
+class LapError(RuntimeError):
+    pass
+
+
+class JsonRpcError(LapError):
+    def __init__(self, code: int | None, message: str, data: Any = None):
+        self.code = code
+        self.data = data
+        text = message or "JSON-RPC error"
+        if code is not None:
+            text = f"{text} (code {code})"
+        super().__init__(text)
+
+
+class LapClient:
+    def __init__(self, sock: socket.socket, timeout: float):
+        self.sock = sock
+        self.sock.settimeout(timeout)
+        self.stream = sock.makefile("r", encoding="utf-8", newline="\n")
+        self.next_id = 1
+
+    def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        request: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": self.next_id,
+            "method": method,
+        }
+        self.next_id += 1
+        if params is not None:
+            request["params"] = params
+        self.sock.sendall(
+            (json.dumps(request, separators=(",", ":")) + "\n").encode("utf-8")
+        )
+        line = self.stream.readline()
+        if not line:
+            raise LapError("LAP connection closed")
+        try:
+            response = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise LapError(f"invalid JSON-RPC response: {line!r}") from error
+        if "error" in response:
+            error = response["error"]
+            if isinstance(error, dict):
+                raise JsonRpcError(
+                    error.get("code"),
+                    str(error.get("message", "JSON-RPC error")),
+                    error.get("data"),
+                )
+            raise JsonRpcError(None, str(error))
+        return response.get("result")
+
+    def close(self) -> None:
+        try:
+            self.call("session.close")
+        except (LapError, OSError):
+            pass
+        try:
+            self.stream.close()
+        finally:
+            self.sock.close()
+
+
+def connect_with_retry(
+    path: str, deadline: float, process: subprocess.Popen[str] | None
+) -> socket.socket:
+    last_error: OSError | None = None
+    while time.monotonic() < deadline:
+        if process is not None and process.poll() is not None:
+            raise LapError(
+                f"application exited before opening LAP socket ({process.returncode})"
+            )
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(path)
+            return sock
+        except OSError as error:
+            last_error = error
+            sock.close()
+            time.sleep(0.03)
+    raise LapError(f"no LAP socket at {path}: {last_error}")
+
+
+def resolve_app(app: str) -> str:
+    candidate = Path(app)
+    if candidate.exists():
+        return str(candidate.resolve())
+    found = shutil.which(app)
+    if found is None:
+        raise LapError(f"application not found: {app}")
+    return found
+
+
+def launch_app(
+    app: str, app_args: list[str], socket_path: str
+) -> subprocess.Popen[str]:
+    command = [resolve_app(app), "--agency", socket_path, *app_args]
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def terminate_process(process: subprocess.Popen[str]) -> None:
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=2)
+
+
+def process_stderr(process: subprocess.Popen[str]) -> str:
+    if process.stderr is None:
+        return ""
+    try:
+        if process.poll() is None:
+            return ""
+        return process.stderr.read().strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    body = kind + data
+    return (
+        struct.pack(">I", len(data))
+        + body
+        + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    )
+
+
+def write_bgra_png(path: str, width: int, height: int, bgra: bytes) -> None:
+    expected = width * height * 4
+    if width <= 0 or height <= 0 or len(bgra) != expected:
+        raise LapError(
+            f"render frame bytes mismatch: {len(bgra)} != {width}x{height}x4"
+        )
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        start = y * width * 4
+        for x in range(width):
+            offset = start + x * 4
+            blue, green, red, alpha = bgra[offset:offset + 4]
+            if alpha != 0:
+                red = min(255, (red * 255 + alpha // 2) // alpha)
+                green = min(255, (green * 255 + alpha // 2) // alpha)
+                blue = min(255, (blue * 255 + alpha // 2) // alpha)
+            rows.extend((red, green, blue, alpha))
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(
+            b"IHDR",
+            struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0),
+        )
+        + png_chunk(b"IDAT", zlib.compress(bytes(rows), 6))
+        + png_chunk(b"IEND", b"")
+    )
+    Path(path).write_bytes(png)
+
+
+def blob_read(client: LapClient, blob_id: str, total: int) -> bytes:
+    parts: list[bytes] = []
+    offset = 0
+    while offset < total:
+        result = client.call(
+            "blob.read",
+            {"id": blob_id, "offset": offset, "max_bytes": RENDER_CHUNK},
+        )
+        if not isinstance(result, dict):
+            raise LapError("blob.read did not return an object")
+        chunk = base64.b64decode(result.get("data_base64", ""), validate=True)
+        if not chunk:
+            raise LapError("blob.read returned an empty chunk")
+        parts.append(chunk)
+        offset += len(chunk)
+        total = max(total, int(result.get("total", total)))
+    return b"".join(parts)
+
+
+def render_snapshot(
+    client: LapClient, deadline: float, *, target: str = "window"
+) -> tuple[dict[str, Any], bytes, int, int]:
+    last_error: LapError | None = None
+    while time.monotonic() < deadline:
+        try:
+            result = client.call(
+                "render.snapshot",
+                {
+                    "target": target,
+                    "format": "bgra8",
+                    "transport": "auto",
+                },
+            )
+        except JsonRpcError as error:
+            if error.code == -32000:
+                last_error = error
+                time.sleep(0.05)
+                continue
+            raise
+        if not isinstance(result, dict):
+            raise LapError("render.snapshot did not return an object")
+        width = int(result.get("width", 0))
+        height = int(result.get("height", 0))
+        encoding = result.get("encoding", "bgra8")
+        if result.get("transport") == "artifact":
+            artifact = result.get("artifact")
+            if not isinstance(artifact, dict):
+                raise LapError("render.snapshot artifact is missing")
+            blob_id = artifact.get("id")
+            if not isinstance(blob_id, str) or not blob_id:
+                raise LapError("render.snapshot artifact id is missing")
+            total = int(artifact.get("size", width * height * 4))
+            data = blob_read(client, blob_id, total)
+        else:
+            data = base64.b64decode(
+                result.get("image_base64", ""), validate=True
+            )
+        if encoding == "png":
+            if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise LapError("render.snapshot png data has no PNG signature")
+            return result, data, width, height
+        if encoding != "bgra8":
+            raise LapError(f"unsupported render encoding: {encoding}")
+        return result, data, width, height
+    raise LapError(f"render snapshot did not become ready: {last_error}")
+
+
+def parse_params(value: str | None) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if value.startswith("@"):
+        value = Path(value[1:]).read_text(encoding="utf-8")
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise LapError(f"invalid --params JSON: {error}") from error
+    if not isinstance(parsed, dict):
+        raise LapError("--params must be a JSON object")
+    return parsed
+
+
+def open_session(
+    args: argparse.Namespace,
+) -> tuple[LapClient, subprocess.Popen[str] | None, str, dict[str, Any]]:
+    deadline = time.monotonic() + args.timeout
+    process: subprocess.Popen[str] | None = None
+    tmpdir: str | None = None
+    if args.socket:
+        socket_path = args.socket
+    else:
+        tmpdir = tempfile.mkdtemp(prefix="libliui-lap-")
+        socket_path = os.path.join(tmpdir, "agency.sock")
+        process = launch_app(args.app, args.app_args, socket_path)
+    try:
+        sock = connect_with_retry(socket_path, deadline, process)
+        client = LapClient(sock, args.timeout)
+        try:
+            hello = client.call(
+                "session.hello",
+                {"protocol": PROTOCOL, "profile": "agent"},
+            )
+        except Exception:
+            client.close()
+            raise
+        if not isinstance(hello, dict):
+            client.close()
+            raise LapError("session.hello did not return an object")
+        return client, process, tmpdir or "", hello
+    except Exception:
+        if process is not None:
+            terminate_process(process)
+            stderr = process_stderr(process)
+            if stderr:
+                print(stderr, file=sys.stderr)
+        if tmpdir is not None:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        raise
+
+
+def close_session(
+    client: LapClient | None,
+    process: subprocess.Popen[str] | None,
+    tmpdir: str,
+) -> None:
+    if client is not None:
+        client.close()
+    if process is not None:
+        exited_before_cleanup = process.poll() is not None
+        terminate_process(process)
+        if exited_before_cleanup:
+            stderr = process_stderr(process)
+            if stderr:
+                print(stderr, file=sys.stderr)
+    if tmpdir:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def print_json(value: Any, pretty: bool) -> None:
+    if pretty:
+        print(json.dumps(value, ensure_ascii=False, indent=2))
+    else:
+        print(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
+def command_probe(args: argparse.Namespace) -> int:
+    client: LapClient | None = None
+    process: subprocess.Popen[str] | None = None
+    tmpdir = ""
+    try:
+        client, process, tmpdir, hello = open_session(args)
+        capabilities = hello.get("capabilities", [])
+        output: dict[str, Any] = {
+            "protocol": hello.get("protocol", PROTOCOL),
+            "app": hello.get("app"),
+            "capabilities": capabilities,
+        }
+        if "observe" in capabilities:
+            output["describe"] = client.call("describe")
+            output["snapshot"] = client.call("observe.snapshot")
+        if args.capture:
+            if "render" not in capabilities and capabilities:
+                raise LapError("LAP session has no render capability")
+            render_result, data, width, height = render_snapshot(
+                client, time.monotonic() + args.timeout
+            )
+            if render_result.get("encoding") == "png":
+                Path(args.capture).write_bytes(data)
+            else:
+                write_bgra_png(args.capture, width, height, data)
+            output["capture"] = {
+                "path": args.capture,
+                "width": width,
+                "height": height,
+                "encoding": "png",
+                "raw_bytes": len(data),
+            }
+        print_json(output, args.pretty)
+        return 0
+    except LapError as error:
+        print(f"lap: {error}", file=sys.stderr)
+        return 1
+    finally:
+        close_session(client, process, tmpdir)
+
+
+def command_call(args: argparse.Namespace) -> int:
+    client: LapClient | None = None
+    process: subprocess.Popen[str] | None = None
+    tmpdir = ""
+    try:
+        client, process, tmpdir, _ = open_session(args)
+        params = parse_params(args.params)
+        result = client.call(args.method, params)
+        print_json({"method": args.method, "result": result}, args.pretty)
+        return 0
+    except LapError as error:
+        print(f"lap: {error}", file=sys.stderr)
+        return 1
+    finally:
+        close_session(client, process, tmpdir)
+
+
+def add_target_arguments(parser: argparse.ArgumentParser) -> None:
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--app", help="application executable to launch")
+    target.add_argument("--socket", help="attach to an existing LAP socket")
+    parser.add_argument(
+        "--timeout", type=float, default=15.0, help="seconds to wait"
+    )
+    parser.add_argument(
+        "--pretty", action="store_true", help="pretty-print JSON output"
+    )
+    parser.add_argument(
+        "--app-arg",
+        action="append",
+        default=[],
+        help="extra argument passed to --app (repeatable)",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Local libliui Agency Protocol (LAP) client"
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    probe = subparsers.add_parser(
+        "probe", help="launch/attach, then collect describe, snapshot, capture"
+    )
+    add_target_arguments(probe)
+    probe.add_argument(
+        "--capture", metavar="PNG", help="save a window frame as PNG"
+    )
+    probe.set_defaults(handler=command_probe)
+
+    call = subparsers.add_parser("call", help="call one LAP method")
+    call.add_argument("method", help="LAP method, e.g. observe.snapshot")
+    call.add_argument("--params", help="JSON object or @file.json")
+    add_target_arguments(call)
+    call.set_defaults(handler=command_call)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    app_args: list[str] = []
+    if "--" in raw:
+        separator = raw.index("--")
+        app_args = raw[separator + 1 :]
+        raw = raw[:separator]
+    parser = build_parser()
+    args = parser.parse_args(raw)
+    args.app_args = list(args.app_arg) + app_args
+    return args.handler(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,6 +6,19 @@
 [AGENCY-PROTOCOL.md](AGENCY-PROTOCOL.md) 与
 [CANVAS-CONTRACT.md](CANVAS-CONTRACT.md)。
 
+## LLM 语言层与 LAP 本地入口
+
+- `scripts/lap` 是 LAP 的本地客户端（Python stdlib，无第三方依赖）：
+  `probe` 启动/连接应用、`session.hello`、取 `describe`/`observe.snapshot`，
+  可把窗口帧转存为直通 alpha PNG；`call` 可调用任意 LAP 方法并输出 JSON。
+  它不是新协议；LAP 的协议、Grant、World 语义仍归 `libliui_agency`。
+- 首批入口文档：`llms.txt`、`docs/LLM-NATIVE.md`（原则与验收清单）、
+  `docs/LLM-LEXICON.md`（规范词表）、`docs/LLM-RECIPES.md`（可执行 recipe
+  索引）。
+- 已用 `core.lap_client` 对真实 `libliui_ui_preview_demo` 验证：LAP 握手、
+  capability 检查、World snapshot、渲染帧和 PNG 捕获。可选 debug sidecar
+  与独立 recipe runner 仍在后续阶段；本批不新增核心 C ABI。
+
 ## Agency、Canvas 与投影实现状态
 
 - 组合层：`libliui_agency_host` 提供 World 所有权、可选 server、可选 AT-SPI 与

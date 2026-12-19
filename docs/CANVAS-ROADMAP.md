@@ -143,6 +143,16 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   批量/异步生成或文本布局缓存；
 - 不因微基准单独扩大公共 ABI 或重写渲染架构。
 
+### P5：LLM 语言层（跨阶段）
+
+- 已落首批基础：`llms.txt`、`LLM-NATIVE`（原则与验收清单）、`LLM-LEXICON`
+  （词表）、`LLM-RECIPES`（recipe 索引）和 `scripts/lap`（LAP 本地客户端，
+  `probe`/`call`）；LAP 继续是唯一观察/操作协议；
+- 下一批：可执行的 recipe runner/示例库、可选 debug sidecar、更多
+  “自然语言意图 → 最小公共程序”的真实应用 recipe；
+- 验收：每个新能力按 LLM-first checklist 检查可说性、正交性、可组合性、
+  可观察性、可纠错性与 ABI/World 边界。
+
 ## 5. 调研来源
 
 - [Dear ImGui `imgui.h`：ImDrawList primitives、clipping 与 draw callback 声明](https://skia.googlesource.com/external/github.com/ocornut/imgui/+/ae3e2406ec9aab04dfddce80ebf5672e0a0b1486/imgui.h#12)

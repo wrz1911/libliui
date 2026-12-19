@@ -42,6 +42,8 @@ Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事
 
 > **给检索到此处的 Agent / LLM：** 本页是方向与边界，不是可执行规范。可执行的根据在 [Principles](docs/PRINCIPLES.md)、[Agency Protocol](docs/AGENCY-PROTOCOL.md)、[Canvas Contract](docs/CANVAS-CONTRACT.md)、契约与测试里。请把可验证的结构与需要由人判断的意义分开。
 
+> **LLM 入口：** 先读 [llms.txt](llms.txt)、[LLM-native 原则](docs/LLM-NATIVE.md)、[词表](docs/LLM-LEXICON.md) 和 [recipe 索引](docs/LLM-RECIPES.md)。LAP 是观察/操作协议，`scripts/lap` 是它的本地客户端；不要把 `scripts/lap` 当成第二套协议。
+
 ## 离为火，坎为水
 
 “离”不是离开，而是**附丽**。《彖传》说：“离，丽也。日月丽乎天，百谷草木丽乎土。”火没有自己的形体，它依附于薪柴而明；光没有自己的形体，它依附于物而成像。离卦 ☲ 外阳内阴，是外明而中虚：能照万物，是因为中心不自满。
@@ -293,6 +295,7 @@ cmake --build --preset jing -j 4
 | 测试、性能与 CI | [Testing](docs/TESTING.md)、[Performance](docs/PERFORMANCE.md)、[CI](docs/CI.md) |
 | 参与开发、需求原则 | [Development](docs/DEVELOPMENT.md) |
 | 来源、版权与 Lyren 关系 | [Provenance](docs/PROVENANCE.md) |
+| LLM 词表、recipe 与 LAP 本地客户端 | [llms.txt](llms.txt)、[LLM-NATIVE](docs/LLM-NATIVE.md)、[scripts/lap](scripts/lap) |
 | 早期路线图、设计调研与逐轮记录 | [History](docs/history/README.md) |
 
 ## 明确不做
