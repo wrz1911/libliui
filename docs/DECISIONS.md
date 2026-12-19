@@ -613,6 +613,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-545 | artifact hash 格式兼容：新 XXH3 记录使用 `xxh3:` 前缀；查询时依次匹配当前格式、B-544 的未加前缀 XXH3、B-532 的裸 FNV-1a-128；旧 FNV 行继续参与去重；补 legacy FNV 行复用测试 | B-544 切换算法后旧行失去去重；仅打标签并不能兼容无标签旧行；现在新写入优先 XXH3，旧 FNV/裸 XXH3 行可被复用，找不到时才写新 blob；旧算法兼容查询只在当前格式未命中时计算；B-532、B-544 |
 | B-546 | artifact 引用模型审计结论：`events.artifact_id`/`archived_events.artifact_id` 是强引用，删除保护覆盖；桌面 frame image artifact 是按 B-505/B-506/B-508 的有界缓存，事件 JSON 中的旧 frame id 可能因“只保留最近 2 帧”失效，调用方需重新 observe；文本 artifact 被事件引用时持久保留 | 审计发现 frame 保留是有意淘汰，不应改成无限保留；需要把“强引用”和“缓存引用”边界写清楚，避免把 JSON 里的 frame id 当永久可读；B-540、B-505、B-506、B-508 |
 | B-547 | PNG 单遍内存编码：新增 `src/core/detail/core/png.hpp`，用压缩上界一次调用 `png_image_write_to_memory`，移除桌面/image 编码前为查询大小而做的整遍压缩；上界不足时按 libpng 返回的所需大小重试一次 | 1024x1024 image PNG encode 104.60→54.45ms；desktop PNG 预览 15.95→12.98ms、完整 PNG 260.52→131.90ms；像素/文件格式不变；PNG 预览 fast 压缩仍按标志保留；B-531、B-542 |
+| B-548 | 完整 PNG 用 level 4：共享 PNG 头增加 libpng 完整写入路径，非预览 PNG 使用 compression level 4（带 setjmp/内存回调）；预览 fast 仍走原简化 API；B-548 只改变压缩级别，不改变像素格式/ABI | image PNG encode 54.45→47.28ms，desktop 完整 PNG 131.90→129.91ms；1024x1024 合成图 microbench 约 342,156→349,566 字节（约 +2.2%）；预览 PNG 不变；B-547、B-531 |
 
 ## 3. 继承自 Lyren
 

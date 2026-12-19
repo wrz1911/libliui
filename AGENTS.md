@@ -373,6 +373,9 @@
 - PNG 单遍编码（B-547）：`src/core/detail/core/png.hpp` 用压缩上界
   一次写入，避免 libpng size-query 再压缩一遍；image encode
   104.60→54.45ms、desktop 完整 PNG 260.52→131.90ms。
+- PNG 完整尺寸压缩（B-548）：共享头增加 libpng 完整写入路径，
+  非预览 PNG 使用 level 4；image encode 54.45→47.28ms、desktop
+  full 131.90→129.91ms；文件约大 2.2%（合成 1024 图），预览 fast 不变。
 - 文本 artifact hash（B-544）：`session_store.cpp` 优先用头文件内联
   XXH3_128bits，缺失回退 FNV-1a；74,779 字节约 0.626→0.016ms；
   新 XXH3 记录带 `xxh3:` 前缀（B-545）；查询兼容无前缀 XXH3 与旧

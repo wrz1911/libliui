@@ -443,6 +443,8 @@
   FTS/blob 生命周期；frame artifact 仍是最近 2 帧缓存，JSON 旧 id 不保证；
 - PNG 单遍编码（B-547）：image/desktop 共用一个压缩上界内存编码；
   不再做 size-query 压缩遍，image encode 约 1.9 倍、desktop full 约 2 倍；
+- PNG level 4（B-548）：完整尺寸 PNG 使用 libpng 完整写入路径和
+  compression level 4；预览 fast 不变；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

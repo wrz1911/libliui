@@ -3136,6 +3136,26 @@ ctest --test-dir build-bench-local \
 - image 的 c/cpp/ABI 测试和 desktop.encode 通过；
 - 1024x1024 的 image benchmark 仍是合成数据，真实图片端到端验证留待后续。
 
+## 136. PNG 完整尺寸 compression level 4（B-548，2026-12-19）
+
+```sh
+bash scripts/bench-local.sh
+ctest --test-dir build-bench-local \
+  -R '^(image\.(c|cpp|abi_symbols|abi_headers)|desktop\.encode)$' \
+  --output-on-failure
+```
+
+- `src/core/detail/core/png.hpp` 增加 libpng 完整写入路径，使用
+  `png_set_compression_level(png, 4)`；非预览 PNG 走此路径；
+- 预览 PNG 继续走简化 API 的 `PNG_IMAGE_FLAG_FAST`；
+- 基准结果：
+  - `image.png_encode_1024`：54.45→47.28ms；
+  - `desktop.png_full`：131.90→129.91ms；
+  - `desktop.png_preview_1280`：12.98→12.93ms（基本不变）；
+- 合成 1024x1024 图的 PNG microbench 大小约 342,156→349,566 字节
+  （约 +2.2%）；这是压缩级别带来的速度/体积取舍；
+- image 的 c/cpp/ABI 测试和 desktop.encode 通过。
+
 ## 132. artifact hash 新旧兼容（B-545，2026-12-19）
 
 ```sh

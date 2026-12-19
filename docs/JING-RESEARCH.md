@@ -1642,3 +1642,5 @@ B-546 记录 artifact 强引用/缓存引用边界：frame 只保留最近 2 帧
 不保证可读，调用方需重新 observe。
 B-547 消除 PNG 内存编码的 size-query 双遍压缩：image encode
 104.60→54.45ms，desktop 完整 PNG 260.52→131.90ms。
+B-548 将完整尺寸 PNG 压缩级别调为 4：image encode 54.45→47.28ms，
+desktop 完整 PNG 131.90→129.91ms，文件约大 2.2%。
