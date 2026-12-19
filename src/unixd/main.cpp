@@ -57,10 +57,12 @@ constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
 constexpr std::uint32_t default_timeout_ms = 30000;
 constexpr std::size_t max_session_events = 256;
 constexpr std::size_t max_session_result_bytes = 4u * 1024u * 1024u;
+constexpr std::uint64_t default_session_ttl_ms = 5u * 60u * 1000u;
 
 volatile std::sig_atomic_t stop_requested = 0;
 std::atomic<bool> shutting_down{false};
 std::atomic<std::size_t> live_sessions{0};
+std::uint64_t session_ttl_ms = default_session_ttl_ms;
 
 void on_signal(int) { stop_requested = 1; }
 
@@ -198,6 +200,7 @@ struct ShellSession {
     int owner_fd = -1;
     std::string error;
     nlohmann::json result;
+    std::chrono::steady_clock::time_point finished_at{};
 
     ~ShellSession() {
         live_sessions.fetch_sub(1, std::memory_order_relaxed);
@@ -303,6 +306,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
         std::lock_guard lock(session->mutex);
         session->error = "pty fork failed";
         session->finished = true;
+        session->finished_at = std::chrono::steady_clock::now();
         session->input_fd = -1;
         (void)::close(master_fd);
         session->cv.notify_all();
@@ -465,6 +469,7 @@ void run_pty_session(std::shared_ptr<ShellSession> session,
             session->result = std::move(result);
         }
         session->finished = true;
+        session->finished_at = std::chrono::steady_clock::now();
         session->input_fd = -1;
     }
     (void)::close(master_fd);
@@ -624,6 +629,7 @@ bool handle_session_start(int fd, const nlohmann::json &request) {
                         run_result_json(result));
                 }
                 session->finished = true;
+                session->finished_at = std::chrono::steady_clock::now();
                 if (session->input_fd >= 0) {
                     (void)::close(session->input_fd);
                     session->input_fd = -1;
@@ -922,6 +928,32 @@ void shutdown_all_sessions() {
             return;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+}
+
+void sweep_finished_sessions() {
+    if (session_ttl_ms == 0) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const auto ttl = std::chrono::milliseconds(
+        static_cast<std::chrono::milliseconds::rep>(session_ttl_ms));
+    std::lock_guard lock(sessions_mutex);
+    for (auto it = sessions.begin(); it != sessions.end();) {
+        auto session = it->second;
+        bool expired = false;
+        if (session != nullptr) {
+            std::lock_guard session_lock(session->mutex);
+            if (session->finished &&
+                now - session->finished_at >= ttl) {
+                expired = true;
+            }
+        }
+        if (expired) {
+            it = sessions.erase(it);
+        } else {
+            ++it;
+        }
     }
 }
 
@@ -1636,6 +1668,30 @@ std::string default_socket_path() {
            "/libliui/unix.sock";
 }
 
+void configure_session_ttl() {
+    const char *value =
+        std::getenv("LIBLIUI_UNIXD_SESSION_TTL_MS");
+    if (value == nullptr || *value == '\0') {
+        return;
+    }
+    errno = 0;
+    char *end = nullptr;
+    const unsigned long long parsed =
+        std::strtoull(value, &end, 10);
+    const unsigned long long max_ttl = static_cast<unsigned long long>(
+        std::chrono::milliseconds::max().count());
+    if (value[0] == '-' || errno != 0 || end == value ||
+        *end != '\0' || parsed > max_ttl) {
+        std::fprintf(
+            stderr,
+            "unixd: ignoring invalid "
+            "LIBLIUI_UNIXD_SESSION_TTL_MS=%s\n",
+            value);
+        return;
+    }
+    session_ttl_ms = static_cast<std::uint64_t>(parsed);
+}
+
 int create_listener(const std::string &path) {
     const std::filesystem::path socket_path(path);
     const std::filesystem::path parent = socket_path.parent_path();
@@ -1749,6 +1805,7 @@ int main(int argc, char **argv) {
     if (socket_path.empty()) {
         socket_path = default_socket_path();
     }
+    configure_session_ttl();
     install_signal_handlers();
     const int listen_fd = create_listener(socket_path);
     if (listen_fd < 0) {
@@ -1757,6 +1814,7 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "libliui-unixd listening on %s\n",
                  socket_path.c_str());
     while (stop_requested == 0) {
+        sweep_finished_sessions();
         struct pollfd poll_fd {};
         poll_fd.fd = listen_fd;
         poll_fd.events = POLLIN;

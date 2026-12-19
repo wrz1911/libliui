@@ -177,6 +177,10 @@
   `session_serve_stdio` 现在都限制未终止输入缓冲/单行 1 MiB，超限返回
   `INVALID_ARGUMENT`，不再等待换行或 EOF 时无限增长；`agency.unix` 保持
   连接不 EOF 验证服务端主动关闭，`agency.stdio` 发送超限输入验证退出错误。
+- unixd 已完成 session 保留上限（B-621）：已结束且无人 poll 的 session 默认
+  保留 5 分钟，由主循环过期清理；`LIBLIUI_UNIXD_SESSION_TTL_MS` 可覆盖
+  （0 禁用），运行中 session 不受影响；`unixd.protocol` 用 100ms TTL 验证
+  owner 仍在时 finished session 最终返回 unknown shell session。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

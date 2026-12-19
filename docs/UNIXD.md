@@ -120,6 +120,11 @@ unixd 收到 `SIGTERM`/`SIGINT` 退出时也会停止所有 session，并等待�
 结束（最多 3 秒）；因此服务重启或 systemd 停止不会把运行中的 shell 命令组
 留成孤儿。
 
+已结束但无人 `shell.poll` 的 session 默认保留 5 分钟；超过后主循环清理该
+session，之后对旧 `job_id` 的 poll 返回 `unknown shell session`。可用环境
+变量 `LIBLIUI_UNIXD_SESSION_TTL_MS` 覆盖（毫秒；0 禁用过期），运行中的
+session 不受此 TTL 影响。
+
 `file.open` 的 `flags` 与 `libliui_unix_file_open_flags` 相同（READ=1、
 WRITE=2、CREATE=4、TRUNCATE=8）；成功返回连接内唯一的 `handle`。`file.read`
 按 `offset`、`capacity` 读取，返回 base64 数据和 `eof`；`file.write` 接收 base64
@@ -313,6 +318,8 @@ PTY master 的创建即非阻塞和 `ptsname_r` 的可重入选择依据
   `shell wait failed`；
 - 发起 session 的连接断开后，该 session 的进程被停止且无法再被 poll；
 - SIGTERM 停止 unixd 时，运行中的 session 子进程必须随服务一起退出；
+- 已完成但不再被 poll 的 session 在 TTL 后被清理，运行中 session 仍可被
+  poll/input/signal；
 - 流式客户端取消与静默命令的进程组终止；
 - shell 真实输出、退出码、超时与逐段 stdout/stderr；
 - `SIGCHLD` 被忽略时 shell/PTY 返回等待失败，而不是假成功；

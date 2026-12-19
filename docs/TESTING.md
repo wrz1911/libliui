@@ -3995,3 +3995,16 @@ ctest --test-dir build -R '^(agency\.unix|agency\.stdio)$' --output-on-failure
   `serve_stdio failed`；
 - 正常 session.hello/observe/time.control 与 Unix 权限/清理检查保持通过；
 - 多客户端 server 的 1 MiB 输入上限语义与单客户端一致。
+
+
+## 188. unixd 已完成 session 保留上限（B-621，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^unixd\.protocol$' --output-on-failure
+```
+
+- 测试用 `LIBLIUI_UNIXD_SESSION_TTL_MS=100` 启动独立 unixd；
+- owner 连接保持打开，启动 `true` 后不 poll，等待 800ms 再 poll，必须得到
+  `unknown shell session`；
+- 运行中 session 的 signal/poll/owner 断开、服务退出清理用例保持通过；
+- 0 禁用 TTL，非法值由 daemon 忽略并使用默认值。

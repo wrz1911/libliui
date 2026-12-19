@@ -231,6 +231,77 @@ def check_shutdown_cleans_sessions(
                 pass
 
 
+def check_finished_session_ttl(
+    daemon: str, directory: str
+) -> bool:
+    """An unpolled finished session must expire while its owner is alive."""
+    path = os.path.join(directory, "unixd-ttl.sock")
+    env = os.environ.copy()
+    env["LIBLIUI_UNIXD_SESSION_TTL_MS"] = "100"
+    process = None
+    sock = None
+    try:
+        process = subprocess.Popen(
+            [daemon, "--socket", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        sock = connect_with_retry(path, time.monotonic() + 5)
+        call(sock, {"op": "hello", "protocol": "libliui-unix/0.1"})
+        started = call(
+            sock,
+            {
+                "op": "shell.start",
+                "command": "true",
+                "timeout_ms": 5000,
+                "stdin": False,
+            },
+        )["result"]
+        job_id = started.get("job_id")
+        if not job_id:
+            print(f"TTL shell.start failed: {started}", file=sys.stderr)
+            return False
+        # Do not poll it: finish + TTL + at least one sweep must expire it.
+        time.sleep(0.8)
+        try:
+            call(
+                sock,
+                {
+                    "op": "shell.poll",
+                    "job_id": job_id,
+                    "wait_ms": 0,
+                    "max_events": 1000,
+                },
+            )
+        except RuntimeError as error:
+            if "unknown shell session" in str(error):
+                return True
+            print(f"TTL poll failed unexpectedly: {error}",
+                  file=sys.stderr)
+            return False
+        print(
+            f"finished session {job_id} survived its TTL",
+            file=sys.stderr,
+        )
+        return False
+    except (OSError, RuntimeError, TimeoutError) as error:
+        print(f"TTL regression failed: {error}", file=sys.stderr)
+        return False
+    finally:
+        if sock is not None:
+            sock.close()
+        if process is not None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3):
         print(
@@ -778,6 +849,10 @@ def main() -> int:
             if not check_sigchld_ignored(sys.argv[1], directory):
                 return 1
             if not check_shutdown_cleans_sessions(
+                sys.argv[1], directory
+            ):
+                return 1
+            if not check_finished_session_ttl(
                 sys.argv[1], directory
             ):
                 return 1

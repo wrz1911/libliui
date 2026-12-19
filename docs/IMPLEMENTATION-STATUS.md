@@ -784,6 +784,8 @@
   等待 worker 结束；SIGTERM 不会留下运行中的 shell 子进程；
 - LAP 单客户端输入边界（B-620）：`serve_unix`/`serve_stdio` 对未终止输入
   和单行限制 1 MiB，超限返回 `INVALID_ARGUMENT`；
+- unixd 已完成 session 保留上限（B-621）：默认 5 分钟 TTL，主循环清理
+  无人 poll 的 finished session；`LIBLIUI_UNIXD_SESSION_TTL_MS` 覆盖；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
