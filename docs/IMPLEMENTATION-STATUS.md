@@ -963,7 +963,11 @@
 - 当前会话权限模式：`可查看`/`工作区内修改`/`完全权限`；默认工作区是
   `$HOME/jing`（`app_settings.workspace_root`，`JING_WORKSPACE` 可覆盖，
   启动时创建并切换进程工作目录），读文件免审批，工作区内写入免审批，
-  工作区外写入和普通 shell 仍需审批；完全权限不弹审批；模式随会话持久化；
+  工作区外写入和普通 shell 仍需审批；`workspace_write` 下
+  `shell_command_read_only()` 白名单的只读检查命令（ls/cat/rg/git status/
+  find/sed -n 等，拒绝重定向、命令替换、sed -i、find -exec/-delete、
+  git --output 等）免审批，`readonly_shell_auto_approve` 可关闭；完全权限
+  不弹审批；模式随会话持久化；
 - 设置面板：账号/工作区/备份/快照/恢复/状态六个页签；原生目录选择器修改工作区与 Git
   备份目录，工作区切换现行更新 cwd/Agent/设置；备份页签可开关自动 Git
   备份与立即备份（外部裸仓、标准 git、无变化不提交），`backups` 记录引用；

@@ -543,7 +543,20 @@ DeepSeek Search API（`/v1/tools/search`）并合并、去重最多 10 个来源
 - `工作区内修改`：工作区默认为 `$HOME/jing`（尚未存在时启动时创建，
   `JING_WORKSPACE` 可覆盖）；`fs_open` 读操作直接
   放行，工作区内文件写入直接放行，工作区外写入仍弹审批；shell 命令仍由
-  用户确认（任意 shell 命令无法在无沙箱环境中保证不越过工作区）；
+  用户确认（任意 shell 命令无法在无沙箱环境中保证不越过工作区），但保守的
+  只读检查命令白名单**免审批**：`Agent::shell_command_read_only()` 只接受
+  白名单程序（`ls`/`cat`/`head`/`tail`/`wc`/`stat`/`file`/`pwd`/`id`/
+  `uname`/`df`/`du`/`free`/`grep`/`rg`/`strings`/`od`/`hexdump`/`xxd`/
+  `md5sum`/`sha256sum` 等校验和/`cmp`/`diff`/`tree`/`sort`/`uniq`/`cut`/
+  `tr`/`seq`/`sed`（拒绝 `-i`）/`find`（拒绝 `-delete`/`-exec*`/`-ok*`/
+  `-fprint*`）/`git`（只读子命令 `status`/`log`/`show`/`diff`/`rev-parse`/
+  `ls-files`/`describe`/`blame`/`cat-file`/`shortlog`/`name-rev`，以及仅
+  列表形式的 `branch`/`tag`/`remote`–v，拒绝 `-c` 与 `--output`）/`ps`/
+  `ss`/`lsof`/`journalctl`/`which`/`whereis`/`type`），允许 `|`、`&&`、`||`、
+  `;` 串联；任何重定向（`>`/`<`）、命令替换（`$(...)`/反引号）、后台 `&`、
+  子 shell `( )`/`{ }`、带路径的程序名与 `awk`/`echo`/`printf`/`curl` 等都
+  不在白名单内，仍走审批；`AgentSettings.readonly_shell_auto_approve`
+  （默认 true）可整体关闭该免审批；`jing.agent` 覆盖分类器与免审批行为；
 - `完全权限`：文件读写与 shell 命令都不再弹审批。
 
 权限设置写入 `session_settings.permission_mode`，切换会话时恢复。

@@ -88,6 +88,10 @@ struct AgentSettings {
     std::size_t context_byte_budget = 0;
     std::size_t compaction_keep_recent_bytes = 400000;
     bool compaction_enabled = true;
+    // In workspace_write mode, shell commands that pass
+    // shell_command_read_only() skip the approval prompt. Set false to
+    // require approval for every shell command.
+    bool readonly_shell_auto_approve = true;
     std::function<std::expected<std::string, std::string>(
         const nlohmann::json &)>
         summarize;
@@ -265,6 +269,16 @@ perform_openai_stream(const AgentSettings &settings,
                       const nlohmann::json &request,
                       const ModelDeltaFn &on_delta,
                       std::function<bool()> cancelled = {});
+
+/*
+ * Conservative read-only shell command classifier used by workspace_write
+ * mode to skip the approval prompt for inspection commands. Only
+ * allowlisted programs (ls/cat/rg/git status/...), pipelines and && / || / ;
+ * chains are accepted; redirection, command substitution, backgrounding,
+ * subshells and write/exec flags (find -delete/-exec, sed -i, sort -o,
+ * git --output, rg --pre, ...) are rejected.
+ */
+[[nodiscard]] bool shell_command_read_only(std::string_view command);
 
 /*
  * Synchronous minimal Agent loop. It is intended to run on a worker thread;

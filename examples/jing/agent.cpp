@@ -45,6 +45,259 @@ constexpr std::uint64_t context_compaction_percent = 80;
 constexpr std::size_t context_bytes_per_token = 3;
 constexpr std::size_t fallback_context_byte_budget = 3000000;
 
+
+bool readonly_program_allowlisted(std::string_view program) {
+    static constexpr std::string_view programs[] = {
+        "ls", "stat", "file", "pwd", "whoami", "id", "uname",
+        "hostname", "date", "uptime", "df", "du", "free", "wc",
+        "head", "tail", "cat", "nl", "basename", "dirname",
+        "realpath", "readlink", "grep", "rg", "strings", "od",
+        "hexdump", "xxd", "md5sum", "sha1sum", "sha256sum",
+        "sha512sum", "b2sum", "cmp", "diff", "tree", "sort",
+        "uniq", "cut", "tr", "seq", "sed", "find", "git",
+        "journalctl", "ss", "lsof", "which", "whereis", "type", "ps",
+    };
+    return std::find(std::begin(programs), std::end(programs),
+                     program) != std::end(programs);
+}
+
+bool readonly_simple_command(const std::vector<std::string> &words) {
+    if (words.empty()) {
+        return true;
+    }
+    const std::string &program = words[0];
+    if (program.empty() ||
+        program.find('/') != std::string::npos ||
+        !readonly_program_allowlisted(program)) {
+        return false;
+    }
+    const auto has_word = [&](std::string_view needle) {
+        for (std::size_t index = 1; index < words.size(); ++index) {
+            if (words[index] == needle) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto has_prefix = [&](std::string_view prefix) {
+        for (std::size_t index = 1; index < words.size(); ++index) {
+            if (words[index].starts_with(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (program == "sort") {
+        if (has_word("-o") || has_prefix("--output") ||
+            has_prefix("--compress-program")) {
+            return false;
+        }
+        return true;
+    }
+    if (program == "sed") {
+        for (std::size_t index = 1; index < words.size(); ++index) {
+            const std::string &word = words[index];
+            if (word == "--in-place" ||
+                word.starts_with("--in-place=")) {
+                return false;
+            }
+            if (word.size() > 1 && word[0] == '-' &&
+                word.find('i') != std::string::npos &&
+                !word.starts_with("--")) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (program == "find") {
+        static constexpr std::string_view forbidden[] = {
+            "-delete", "-exec", "-execdir", "-ok", "-okdir",
+            "-fls", "-fprint", "-fprint0", "-fprintf"};
+        for (const std::string &word : words) {
+            if (std::find(std::begin(forbidden), std::end(forbidden),
+                          word) != std::end(forbidden)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (program == "rg") {
+        if (has_word("--pre") || has_prefix("--pre=") ||
+            has_word("--hostname-bin") ||
+            has_prefix("--hostname-bin=")) {
+            return false;
+        }
+        return true;
+    }
+    if (program == "git") {
+        std::size_t index = 1;
+        while (index < words.size() && words[index].starts_with('-')) {
+            const std::string &word = words[index];
+            if (word == "-c") {
+                return false;
+            }
+            if (word.starts_with("--output")) {
+                return false;
+            }
+            if (word == "-C" || word == "--git-dir" ||
+                word == "--work-tree" || word == "--namespace") {
+                ++index;
+            }
+            ++index;
+        }
+        if (index >= words.size()) {
+            return true;
+        }
+        const std::string &sub = words[index];
+        if (sub == "branch" || sub == "tag") {
+            for (std::size_t next = index + 1; next < words.size();
+                 ++next) {
+                if (!words[next].starts_with('-')) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (sub == "remote") {
+            for (std::size_t next = index + 1; next < words.size();
+                 ++next) {
+                const std::string &word = words[next];
+                if (word == "-v" || word == "--verbose" ||
+                    word == "show" || word == "get-url") {
+                    continue;
+                }
+                return false;
+            }
+            return true;
+        }
+        static constexpr std::string_view allowed[] = {
+            "status", "log", "show", "diff", "rev-parse",
+            "ls-files", "describe", "blame", "cat-file",
+            "shortlog", "name-rev"};
+        if (std::find(std::begin(allowed), std::end(allowed), sub) ==
+            std::end(allowed)) {
+            return false;
+        }
+        for (std::size_t next = index + 1; next < words.size();
+             ++next) {
+            if (words[next] == "--output" ||
+                words[next].starts_with("--output=")) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return true;
+}
+
+bool split_readonly_segments(
+    std::string_view command,
+    std::vector<std::vector<std::string>> &segments) {
+    segments.clear();
+    std::vector<std::string> words;
+    std::string word;
+    bool in_word = false;
+    const auto flush_word = [&]() {
+        if (in_word) {
+            words.push_back(word);
+            word.clear();
+            in_word = false;
+        }
+    };
+    const auto flush_segment = [&]() {
+        flush_word();
+        if (!words.empty()) {
+            segments.push_back(words);
+            words.clear();
+        }
+    };
+    char quote = 0;
+    for (std::size_t index = 0; index < command.size(); ++index) {
+        const char character = command[index];
+        const bool has_next = index + 1 < command.size();
+        if (quote != 0) {
+            if (character == quote) {
+                quote = 0;
+                continue;
+            }
+            if (quote == '"' && character == '\\' && has_next) {
+                ++index;
+                word.push_back(command[index]);
+                in_word = true;
+                continue;
+            }
+            if (character == '`') {
+                return false;
+            }
+            if (quote == '"' && character == '$' && has_next &&
+                command[index + 1] == '(') {
+                return false;
+            }
+            word.push_back(character);
+            in_word = true;
+            continue;
+        }
+        if (character == '\'' || character == '"') {
+            quote = character;
+            in_word = true;
+            continue;
+        }
+        if (character == '\\') {
+            if (!has_next) {
+                return false;
+            }
+            ++index;
+            word.push_back(command[index]);
+            in_word = true;
+            continue;
+        }
+        if (character == '`') {
+            return false;
+        }
+        if (character == '$' && has_next && command[index + 1] == '(') {
+            return false;
+        }
+        if (character == ' ' || character == '\t' ||
+            character == '\r') {
+            flush_word();
+            continue;
+        }
+        if (character == '\n' || character == ';') {
+            flush_segment();
+            continue;
+        }
+        if (character == '&') {
+            if (has_next && command[index + 1] == '&') {
+                flush_segment();
+                ++index;
+                continue;
+            }
+            return false;
+        }
+        if (character == '|') {
+            if (has_next && command[index + 1] == '|') {
+                flush_segment();
+                ++index;
+                continue;
+            }
+            flush_segment();
+            continue;
+        }
+        if (character == '>' || character == '<' || character == '(' ||
+            character == ')' || character == '{' ||
+            character == '}') {
+            return false;
+        }
+        word.push_back(character);
+        in_word = true;
+    }
+    if (quote != 0) {
+        return false;
+    }
+    flush_segment();
+    return !segments.empty();
+}
+
 bool model_error_retryable(std::string_view error) {
     if (error.empty() ||
         error.find("已取消") != std::string_view::npos) {
@@ -1510,6 +1763,33 @@ build_model_request(const AgentSettings &settings,
 
 } // namespace
 
+bool shell_command_read_only(std::string_view command) {
+    std::size_t begin = 0;
+    std::size_t end = command.size();
+    while (begin < end &&
+           std::isspace(static_cast<unsigned char>(command[begin]))) {
+        ++begin;
+    }
+    while (end > begin &&
+           std::isspace(static_cast<unsigned char>(command[end - 1]))) {
+        --end;
+    }
+    if (begin >= end) {
+        return false;
+    }
+    std::vector<std::vector<std::string>> segments;
+    if (!split_readonly_segments(command.substr(begin, end - begin),
+                                 segments)) {
+        return false;
+    }
+    for (const auto &words : segments) {
+        if (!readonly_simple_command(words)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::expected<nlohmann::json, std::string>
 perform_openai(const AgentSettings &settings,
                const nlohmann::json &request) {
@@ -2339,8 +2619,13 @@ std::string Agent::run_shell(std::string_view arguments) {
         return "当前权限为“可查看”，不能执行 shell 命令。";
     }
     if (settings_.permission_mode == PermissionMode::workspace_write &&
-        approval_ && !approval_(command)) {
-        return "用户拒绝执行此命令。";
+        approval_) {
+        const bool readonly_auto =
+            settings_.readonly_shell_auto_approve &&
+            shell_command_read_only(command);
+        if (!readonly_auto && !approval_(command)) {
+            return "用户拒绝执行此命令。";
+        }
     }
     if (stop_requested()) {
         return "操作已取消。";

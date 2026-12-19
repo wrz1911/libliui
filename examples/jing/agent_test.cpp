@@ -2599,5 +2599,103 @@ int main() {
               "tool schema check uses one model request");
     }
 
+
+    {
+        // Conservative read-only shell classifier.
+        const char *allowed[] = {
+            "ls -la",
+            "cat foo.txt | head -n 5",
+            "rg needle src && wc -l out.txt",
+            "git status",
+            "git -C /tmp/repo log --oneline -5",
+            "git diff --stat",
+            "git branch",
+            "git branch -a --list",
+            "git remote -v",
+            "find . -name '*.cpp'",
+            "sed -n '1,5p' file.txt",
+            "sort file.txt",
+            "ps aux",
+        };
+        for (const char *command : allowed) {
+            check(jing::shell_command_read_only(command),
+                  "read-only command is allowed");
+        }
+        const char *denied[] = {
+            "ls > out.txt",
+            "cat foo < in.txt",
+            "ls; rm -rf /tmp/x",
+            "cat a && rm b",
+            "echo $(id)",
+            "ls `id`",
+            "echo \"$(id)\"",
+            "find . -delete",
+            "find . -exec rm {} ;",
+            "sed -i s/a/b/ f.txt",
+            "sed -ni s/a/b/ f.txt",
+            "sort -o out in",
+            "git branch newbranch",
+            "git tag v1",
+            "git -c core.pager=cat log",
+            "git log --output=out.txt",
+            "rg --pre sh pattern",
+            "ls &",
+            "ls | sh",
+            "/bin/ls",
+            "printf 'hello'",
+            "awk '{print}' file",
+            "curl http://example.com",
+        };
+        for (const char *command : denied) {
+            check(!jing::shell_command_read_only(command),
+                  "non-read-only command is rejected");
+        }
+        check(!jing::shell_command_read_only("  "),
+              "blank command is not read-only");
+    }
+
+    {
+        // workspace_write: an allowlisted read-only command runs without
+        // approval; a mutating command still asks.
+        jing::AgentSettings readonly_settings = settings;
+        readonly_settings.permission_mode =
+            jing::PermissionMode::workspace_write;
+        readonly_settings.shell_observe_ms = 3000;
+        std::vector<std::string> asked;
+        int deny_calls = 0;
+        auto deny_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++deny_calls;
+            const std::string observation = tool_content(request);
+            if (deny_calls == 1) {
+                return assistant_shell_response("call-ro", "ls -la");
+            }
+            if (deny_calls == 2) {
+                check(observation.find("exit_code: 0") !=
+                          std::string::npos,
+                      "allowlisted read-only command runs");
+                return assistant_shell_response("call-rw",
+                                                "mkdir /tmp/jing-ro-test");
+            }
+            check(observation.find("拒绝") != std::string::npos,
+                  "non-read-only command still asks and can be denied");
+            return assistant_text_response("完成。");
+        };
+        jing::Agent deny_agent(
+            readonly_settings, deny_model,
+            [&](std::string_view command) {
+                asked.emplace_back(command);
+                return false;
+            },
+            [](const jing::AgentEvent &) {});
+        check(deny_agent.run_turn("只读免审批测试"),
+              "readonly auto-approve turn completes");
+        check(deny_calls == 3,
+              "readonly auto-approve sequence completed");
+        check(asked.size() == 1 &&
+                  asked.front() == "mkdir /tmp/jing-ro-test",
+              "only the mutating command asked for approval");
+    }
+
     return failures == 0 ? 0 : 1;
 }

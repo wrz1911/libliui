@@ -1018,6 +1018,20 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的只读命令免审批：`examples/jing/agent.cpp` 的
+    `shell_command_read_only()`（声明在 agent.hpp）把命令按引号规则切成
+    `|`/`&&`/`||`/`;`/换行分隔的简单命令段，每段必须命中白名单程序且不带
+    写/执行参数；拒绝重定向 `>`/`<`、命令替换 `$(`/反引号、后台 `&`、子 shell
+    `( )`/`{ }`、带 `/` 的程序名；`sed` 拒绝 `-i`（含 `-ni` 等短选项组合）与
+    `--in-place`，`find` 拒绝 `-delete/-exec/-execdir/-ok/-okdir/-fls/
+    -fprint*`，`sort` 拒绝 `-o/--output/--compress-program`，`rg` 拒绝
+    `--pre/--hostname-bin`，`git` 仅允许只读子命令与仅列出的
+    `branch/tag`、`remote -v/show/get-url`，拒绝 `-c` 与 `--output`。
+    `run_shell` 在 workspace_write 下若 `settings_.readonly_shell_auto_approve`
+    （默认 true）且分类为只读则跳过 `approval_`；`jing.agent` 有分类器用例与
+    “只读免审批、mkdir 仍被拒”的端到端用例（注意给 `shell_observe_ms` 足够
+    观察时间，否则 ls 可能返回 status: running）。不要往白名单加
+    echo/printf/awk/curl：基础 shell 审批测试依赖 `printf 'hello'` 弹审批。
   - 景的会话分支：`SessionStore::fork_current()` 复制当前事件/Agent 历史/
     设置到带 `parent_id` 的新会话，侧栏有“分支”按钮和 `session.fork`；
     `fork_from_entry()` + `user_checkpoints` 支持从历史用户消息之前分叉：
