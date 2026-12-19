@@ -678,6 +678,7 @@ int main(int argc, char **argv) {
             }
         }
         if (agent_protocol_ask_requested) {
+            state.agent_protocol_enabled = true;
             state.agent_protocol_ask = true;
         }
         std::string error;
@@ -1574,76 +1575,76 @@ int main(int argc, char **argv) {
                                     t.text_dim);
 
                         panel.label(
-                            {r.x + 16.0f, r.y + 48.0f, r.w - 104.0f,
-                             24.0f},
-                            "允许 Agent 协议接入", body);
-                        const bool was_on =
-                            state.agent_protocol_enabled;
-                        bool protocol_on =
-                            state.agent_protocol_available &&
-                            state.agent_protocol_enabled;
-                        if (panel.toggle(
-                                panel.id("notepad-agent-protocol-toggle"),
-                                {r.right() - 64.0f, r.y + 48.0f, 48.0f,
-                                 24.0f},
-                                protocol_on)) {
-                            if (state.agent_protocol_available) {
-                                state.agent_protocol_enabled =
-                                    protocol_on;
-                                changed = true;
-                                if (!protocol_on) {
-                                    state.agent_prompt.reset();
-                                    if (was_on) {
-                                        if (agency) {
-                                            (void)libliui_agency_host_disconnect_all(
-                                                agency->host);
-                                        }
-                                    }
+                            {r.x + 16.0f, r.y + 44.0f, r.w - 32.0f,
+                             22.0f},
+                            "Agent 协议授权", body);
+                        const int current_mode =
+                            !state.agent_protocol_enabled
+                                ? 0
+                                : (state.agent_protocol_ask ? 2 : 1);
+                        int selected_mode = current_mode;
+                        static constexpr std::array<std::string_view, 3>
+                            policy_labels{"关闭", "自动允许", "逐连接"};
+                        if (panel.segmented(
+                                panel.id("notepad-agent-policy"),
+                                {r.x + 16.0f, r.y + 72.0f, r.w - 32.0f,
+                                 28.0f},
+                                policy_labels, selected_mode) &&
+                            selected_mode != current_mode) {
+                            if (selected_mode == 0) {
+                                state.agent_protocol_enabled = false;
+                                state.agent_protocol_ask = false;
+                                state.agent_prompt.reset();
+                                if (current_mode != 0 && agency) {
+                                    (void)libliui_agency_host_disconnect_all(
+                                        agency->host);
                                 }
-                                save_agent_protocol_config(state);
+                            } else if (selected_mode == 1) {
+                                state.agent_protocol_enabled = true;
+                                state.agent_protocol_ask = false;
+                                if (state.agent_prompt.has_value()) {
+                                    const libliui_agency_authorization &auth =
+                                        state.agent_prompt->authorization;
+                                    if (agency) {
+                                        (void)libliui_agency_host_decide_authorization(
+                                            agency->host, auth.request_id,
+                                            LIBLIUI_AGENCY_AUTHORIZATION_ALLOW,
+                                            state.agent_prompt
+                                                ->selected_capabilities);
+                                    }
+                                    state.agent_prompt.reset();
+                                }
+                            } else {
+                                state.agent_protocol_enabled = true;
+                                state.agent_protocol_ask = true;
                             }
-                        }
-                        panel.accessibility_description(
-                            "允许新的 Agent 会话接入 Notepad；关闭时会断开已有会话");
-                        panel.label(
-                            {r.x + 16.0f, r.y + 78.0f, r.w - 32.0f,
-                             24.0f},
-                            state.agent_protocol_available
-                                ? "总开关；关闭会拒绝新连接并断开已有 Agent 会话。"
-                                : "未提供 Agent 协议通道；开发者可用 --agent-protocol SOCKET 启动。",
-                            caption);
-
-                        panel.label(
-                            {r.x + 16.0f, r.y + 108.0f, r.w - 104.0f,
-                             24.0f},
-                            "逐连接审批", body);
-                        bool ask_on = state.agent_protocol_ask;
-                        if (panel.toggle(
-                                panel.id("notepad-agent-ask-toggle"),
-                                {r.right() - 64.0f, r.y + 108.0f, 48.0f,
-                                 24.0f},
-                                ask_on)) {
-                            state.agent_protocol_ask = ask_on;
                             changed = true;
                             save_agent_protocol_config(state);
                         }
-                        panel.accessibility_description(
-                            "逐连接审批：新连接等待用户允许或拒绝");
                         panel.label(
-                            {r.x + 16.0f, r.y + 138.0f, r.w - 32.0f,
+                            {r.x + 16.0f, r.y + 108.0f, r.w - 32.0f,
                              24.0f},
-                            "开启后，新连接会在本面板等待允许或拒绝，并可缩减能力。",
+                            state.agent_protocol_available
+                                ? "关闭：拒绝新连接并断开已有会话。自动允许：直接批准 hello 请求。"
+                                : "当前未提供 Agent 协议通道（--agent-protocol SOCKET）。",
+                            caption);
+                        panel.label(
+                            {r.x + 16.0f, r.y + 134.0f, r.w - 32.0f,
+                             24.0f},
+                            state.agent_protocol_available
+                                ? "逐连接：每个请求在本面板等待允许或拒绝，并可缩减能力。"
+                                : "仍可选择策略并保存，但当前不会启动服务。",
                             caption);
 
                         panel.label(
-                            {r.x + 16.0f, r.y + 168.0f, r.w - 104.0f,
+                            {r.x + 16.0f, r.y + 164.0f, r.w - 104.0f,
                              24.0f},
                             "记住设置", body);
                         bool remember_on =
                             state.agent_protocol_remember;
                         if (panel.toggle(
                                 panel.id("notepad-agent-remember-toggle"),
-                                {r.right() - 64.0f, r.y + 168.0f, 48.0f,
+                                {r.right() - 64.0f, r.y + 164.0f, 48.0f,
                                  24.0f},
                                 remember_on)) {
                             state.agent_protocol_remember = remember_on;
@@ -1653,7 +1654,7 @@ int main(int argc, char **argv) {
                         panel.accessibility_description(
                             "记住这些开关到下次启动");
                         panel.label(
-                            {r.x + 16.0f, r.y + 198.0f, r.w - 32.0f,
+                            {r.x + 16.0f, r.y + 194.0f, r.w - 32.0f,
                              24.0f},
                             "只记住这些开关；逐连接授权本身不保存。",
                             caption);

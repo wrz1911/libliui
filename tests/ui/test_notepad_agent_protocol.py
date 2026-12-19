@@ -196,14 +196,14 @@ def main() -> int:
             if settings is None or not settings.do_action(0):
                 print("Notepad AT-SPI Settings action failed", file=sys.stderr)
                 return 1
-            switch = wait_for(
+            auto_allow = wait_for(
                 app,
-                lambda node: (node.get_role_name() or "")
-                in ("toggle button", "switch", "check box")
-                and "Agent" in (node.get_description() or ""),
+                lambda node: (node.get_name() or "") == "自动允许"
+                and (node.get_role_name() or "")
+                in ("radio button", "radio_button"),
             )
-            if switch is None or not switch.do_action(0):
-                print("Notepad Agent protocol switch action failed", file=sys.stderr)
+            if auto_allow is None or not auto_allow.do_action(0):
+                print("Notepad Agent protocol granularity action failed", file=sys.stderr)
                 return 1
 
             allowed_sock = connect(socket_path, time.monotonic() + 5)
@@ -224,9 +224,9 @@ def main() -> int:
                         for field in ("name", "description")
                     )
                     if (
-                        "允许 Agent 协议接入" in text
-                        or "允许新的 Agent 会话接入 Notepad" in text
-                        or "关闭后会拒绝新连接" in text
+                        "Agent 协议授权" in text
+                        or "自动允许：直接批准" in text
+                        or "逐连接：每个请求" in text
                     ):
                         print(
                             "Agent observed a host-only consent node: "
@@ -282,13 +282,13 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     return 1
-                switch = wait_for(
+                close_mode = wait_for(
                     app,
-                    lambda node: "Agent" in (node.get_description() or "")
+                    lambda node: (node.get_name() or "") == "关闭"
                     and (node.get_role_name() or "")
-                    in ("toggle button", "switch", "check box"),
+                    in ("radio button", "radio_button"),
                 )
-                if switch is None or not switch.do_action(0):
+                if close_mode is None or not close_mode.do_action(0):
                     print(
                         "Notepad Agent protocol switch-off action failed",
                         file=sys.stderr,

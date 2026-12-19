@@ -151,32 +151,6 @@ def main() -> int:
                 print("Notepad AT-SPI window missing", file=sys.stderr)
                 return 1
 
-            view_button = wait_for(
-                window,
-                lambda node: (node.get_name() or "") == "查看"
-                and node.get_role_name() == "button",
-            )
-            if view_button is None or not view_button.do_action(0):
-                print("Notepad AT-SPI View menu action failed", file=sys.stderr)
-                return 1
-            settings = wait_for(
-                app,
-                lambda node: (node.get_name() or "") == "设置..."
-                and node.get_role_name() in ("menu item", "menu_item"),
-            )
-            if settings is None or not settings.do_action(0):
-                print("Notepad AT-SPI Settings action failed", file=sys.stderr)
-                return 1
-            master = wait_for(
-                app,
-                lambda node: "Agent" in (node.get_description() or "")
-                and (node.get_role_name() or "")
-                in ("toggle button", "switch", "check box"),
-            )
-            if master is None or not master.do_action(0):
-                print("Notepad Agent protocol master switch failed", file=sys.stderr)
-                return 1
-
             sock = connect(socket_path, time.monotonic() + 5)
             try:
                 sock.sendall(

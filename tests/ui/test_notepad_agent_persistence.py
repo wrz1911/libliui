@@ -183,14 +183,14 @@ def main() -> int:
             if settings is None or not settings.do_action(0):
                 print("notepad Settings action failed", file=sys.stderr)
                 return 1
-            master = wait_for(
+            auto_allow = wait_for(
                 app,
-                lambda node: "Agent" in (node.get_description() or "")
+                lambda node: (node.get_name() or "") == "自动允许"
                 and (node.get_role_name() or "")
-                in ("toggle button", "switch", "check box"),
+                in ("radio button", "radio_button"),
             )
-            if master is None or not master.do_action(0):
-                print("notepad master switch failed", file=sys.stderr)
+            if auto_allow is None or not auto_allow.do_action(0):
+                print("notepad granularity action failed", file=sys.stderr)
                 return 1
             remember = wait_for(
                 app,

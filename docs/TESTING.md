@@ -3334,15 +3334,14 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 
 - `--agent-protocol SOCKET` 创建带 `AUTHORIZE_AT_HELLO` 的运行期 server；
   `--agency SOCKET` 保持开发期静态授权，两者不能组合；
-- 通过真实 AT-SPI 点击“查看”→“设置...”，再点击“允许 Agent 协议接入”
-  开关；
-- 开关关闭时 hello 返回 `-32001 authorization denied`；开启后返回请求的
+- 通过真实 AT-SPI 打开“查看”→“设置...”，把三档颗粒度选择切到“自动允许”；
+- 关闭档位时 hello 返回 `-32001 authorization denied`；开启后返回请求的
   observe/act capability；
-- 再关闭开关时，已建立的 Agent 连接应被服务器断开（`disconnect_all`）；
-- 设置面板节点标记为 host-only：Agent 的 `observe.snapshot` 不包含审批开关
-  与说明文字，AT-SPI 仍能操作开关；
+- 再切回“关闭”时，已建立的 Agent 连接应被服务器断开（`disconnect_all`）；
+- 设置面板节点标记为 host-only：Agent 的 `observe.snapshot` 不包含选择器
+  与说明文字，AT-SPI 仍能操作；
 - 设置面板显示当前连接（PID/profile/能力）；点击“断开”只断开该连接，
-  再关闭总开关会断开第二个连接；
+  再切到“关闭”会断开第二个连接；
 - 底层 `core.agency_world` 断言 host-only 节点在宿主快照中可见、Agent 快照
   被过滤、Agent `act` 被拒绝。
 
@@ -3355,13 +3354,15 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   --output-on-failure
 ```
 
-- `ui_agency.notepad_agent_prompt`：以 `--agent-protocol-ask` 启动，设置面板
-  打开总开关；Agent 连接后不自动批准，设置面板出现“待授权 Agent 请求”；
+- `ui_agency.notepad_agent_prompt`：以 `--agent-protocol-ask` 启动（启动时即
+  为“逐连接”档）；Agent 连接后不自动批准，设置面板出现“待授权 Agent 请求”；
   通过 AT-SPI 关闭 `act` 能力开关后点击“允许”，hello 返回的能力只剩
   `observe`；
-- `ui_agency.notepad_agent_persistence`：在临时 `XDG_CONFIG_HOME` 下打开总
-  开关和“记住设置”并重启；第二次启动无需任何点击即可批准 hello；
+- `ui_agency.notepad_agent_persistence`：在临时 `XDG_CONFIG_HOME` 下把三档
+  选择切到“自动允许”、打开“记住设置”并重启；第二次启动无需任何点击即可
+  批准 hello；
 - “记住设置”只写 `$XDG_CONFIG_HOME/libliui/notepad-agent-protocol.conf`
   （或 `~/.config/...`）中的总开关/审批模式，不持久化逐连接授权；
 - 设置/审批面板打开时 Agent 的 `input.inject` 被忽略；真实输入与 AT-SPI 不受
-  影响。独立宿主窗口或系统 portal 仍是更强的后续边界。
+  影响。独立宿主窗口或系统 portal 仍是更强的后续边界；
+- `ui.accessibility` 覆盖 `Ui::segmented` 消费 AT 激活请求、切到未选中项。

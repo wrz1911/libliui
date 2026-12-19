@@ -477,6 +477,19 @@ namespace libliui::ui {
         const Theme &t = *theme_;
         const size_t n = labels.size();
         bool changed = roving_keys(id, selected, static_cast<int>(n), 0, true);
+        for (std::size_t i = 0; i < n; ++i) {
+            const Id candidate = sub_id(id, 0x100 + i);
+            const auto activation = std::ranges::find(
+                frame_activations_, candidate);
+            if (activation != frame_activations_.end()) {
+                frame_activations_.erase(activation);
+                if (selected != static_cast<int>(i)) {
+                    selected = static_cast<int>(i);
+                    changed = true;
+                }
+                break;
+            }
+        }
         p_->rect(r, t.text.with_alpha(t.dark ? 0.07f : 0.055f), t.round(r.h));
         accessibility_node(id, r, AccessibleRole::grouping, {});
         const Id previous_accessible_parent = accessible_parent_;

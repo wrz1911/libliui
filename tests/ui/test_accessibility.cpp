@@ -620,6 +620,30 @@ int main() {
                   0.01f,
           "empty preedit clears text area composition");
 
+    {
+        Ui segmented_ui;
+        FrameInput segmented_input;
+        segmented_ui.set_accessibility_enabled(true);
+        std::array<std::string_view, 2> labels{"Left", "Right"};
+        int selected = 0;
+        Id id = 0;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        segmented_ui.begin(painter, theme, 400.0f, 300.0f, 0.0,
+                           segmented_input);
+        id = segmented_ui.id("a11y-segment-activation");
+        segmented_ui.segmented(id, Rect{0, 0, 200, 32}, labels, selected);
+        segmented_ui.end();
+        segmented_ui.request_activate(sub_id(id, 0x101));
+        FrameInput activated_input;
+        painter.begin(1.0f, 0.0f, 0.0f);
+        segmented_ui.begin(painter, theme, 400.0f, 300.0f, 1.0 / 60.0,
+                           activated_input);
+        segmented_ui.segmented(id, Rect{0, 0, 200, 32}, labels, selected);
+        segmented_ui.end();
+        check(selected == 1,
+              "segmented accepts accessibility activation");
+    }
+
     if (failures != 0) {
         return 1;
     }

@@ -630,6 +630,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-562 | 连接可见性与单断连：新增 `libliui_agency_server_list_clients`（pending/active、peer、profile、capabilities 快照）与 `disconnect_client`，Host 包装同名；Notepad 设置面板列出连接并逐个“断开”，总开关关闭仍断开全部；真实 AT-SPI 测试覆盖 | 让应用级开关具备可见授权状态；不把连接列表放进 Agent 可操作的 World；快照在 server 线程更新、跨线程读取加锁；B-560、B-561 |
 | B-563 | Notepad 逐连接审批 demo：`--agent-protocol-ask` + 设置面板“待授权 Agent 请求”，显示 PID/profile/请求能力，六项能力开关可缩减后允许/拒绝；审批面板 host-only，设置/审批面板打开时 Agent `input.inject` 被忽略；真实 AT-SPI 测试 `ui_agency.notepad_agent_prompt`；`--agency` 默认允许不变 | 把“用户逐个决定、可缩减”落到真实应用；同时验证 pending 队列到 UI 的完整路径；不把审批控件放进 Agent World。坐标输入完全隔离仍需要独立窗口/系统 portal；B-559、B-562 |
 | B-564 | Notepad 授权设置持久化：设置面板“记住设置”显式保存总开关/逐连接审批模式到 `$XDG_CONFIG_HOME/libliui/notepad-agent-protocol.conf`（文件 0600）；启动时仅在 remember=1 时恢复；不持久化逐连接授权；`ui_agency.notepad_agent_persistence` 覆盖重启恢复 | 持久化必须显式选择、可见、可撤销；默认关闭；只保存宿主策略，不把逐连接同意永久化；B-563、B-562 |
+| B-565 | Notepad 授权入口收成一个三档颗粒度选择（关闭/自动允许/逐连接），`--agent-protocol-ask` 启动即进入逐连接档；UI `segmented` 消费 AT-SPI 激活请求，使未选中单选项可通过无障碍动作切换 | 复杂授权层保留在底层，用户入口收敛为一个设置面板；三档选择直接映射停用/自动批准/逐请求；分段控件此前 AT 只能点已选中项，属于无障碍缺陷；B-559、B-560、B-563、B-564 |
 
 ## 3. 继承自 Lyren
 

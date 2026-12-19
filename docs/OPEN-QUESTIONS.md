@@ -13,10 +13,11 @@
 - 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
   裁剪（B-484）；hello 级 pending 授权队列/`next_authorization`/
   `decide_authorization` 已提供（B-558）；Notepad 用设置开关提供了最小运行期
-  入口（B-559），关闭开关会断开已有 Session（B-560），审批面板已做 host-only
+  入口（B-559），入口现在是三档颗粒度选择（B-565），关闭会断开已有 Session
+  （B-560），审批面板已做 host-only
   过滤（B-561）；Notepad 设置面板列出活跃连接并可逐个断开（B-562），逐连接
   审批与可缩减能力开关也已作为 demo 实现（B-563），并可用“记住设置”持久化
-  开关（B-564）。其余参考应用接线、逐连接授权持久化与更强的 OS 级边界仍待。
+  入口选择（B-564）。其余参考应用接线、逐连接授权持久化与更强的 OS 级边界仍待。
   Host-only 只过滤 World 的 observe/act/event；设置/审批面板打开时 Agent 的
   `input.inject` 被忽略，但这不是独立宿主窗口或 portal：拥有 `input` 的 Agent
   仍可能在面板打开前尝试坐标输入，彻底边界需要独立窗口/进程或系统 portal；
