@@ -255,6 +255,10 @@ struct Paint {
     const libliui_core_material *material_object = nullptr;
     // When true, image Paint samples outside its rect using Image wrap.
     bool image_tile = false;
+    // Axis-specific tiling; tile axes sample with Image wrap, other axes are
+    // clipped to the image rect. image_tile tiles both axes.
+    bool image_tile_x = false;
+    bool image_tile_y = false;
     // Optional multi-stop gradient resource for linear/radial/conic Paint values.
     // The Gradient must outlive every draw that uses this Paint.
     const Gradient *gradient_object = nullptr;
@@ -309,11 +313,23 @@ struct Paint {
                ((blend_bits & 0x8u) ? LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2
                                     : 0u) |
                ((static_cast<std::uint32_t>(filter) & 0x7u) << 2) |
-               (image_tile ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE : 0u);
+               (image_tile ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE : 0u) |
+               (image_tile_x ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X : 0u) |
+               (image_tile_y ? LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y : 0u);
     }
 
     constexpr Paint &set_image_tile(bool enabled = true) noexcept {
         image_tile = enabled;
+        return *this;
+    }
+
+    constexpr Paint &set_image_tile_x(bool enabled = true) noexcept {
+        image_tile_x = enabled;
+        return *this;
+    }
+
+    constexpr Paint &set_image_tile_y(bool enabled = true) noexcept {
+        image_tile_y = enabled;
         return *this;
     }
 

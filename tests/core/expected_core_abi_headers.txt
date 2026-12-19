@@ -578,6 +578,8 @@ header libliui/core/path.h
   macro LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH = (1u << 6)
   macro LIBLIUI_CORE_PAINT_FLAG_BLEND_HIGH2 = (1u << 7)
   macro LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE = (1u << 5)
+  macro LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X = (1u << 8)
+  macro LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y = (1u << 9)
   enum libliui_core_paint_blend underlying=unsigned int size=4 align=4
     LIBLIUI_CORE_PAINT_BLEND_NORMAL = 0
     LIBLIUI_CORE_PAINT_BLEND_ADD = 1

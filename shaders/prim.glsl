@@ -23,6 +23,8 @@ const uint FLAG_SHIMMER = 8u;
 const uint FLAG_ALPHA_MASK = 16u;
 const uint FLAG_GRADIENT_LUT = 2048u;
 const uint FLAG_IMAGE_TILE = 4096u;
+const uint FLAG_IMAGE_TILE_X = 16384u;
+const uint FLAG_IMAGE_TILE_Y = 32768u;
 const uint FLAG_SOURCE_COLOR_SPACE_SHIFT = 8u;
 
 struct Prim {

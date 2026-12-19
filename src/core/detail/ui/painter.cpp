@@ -517,7 +517,8 @@ namespace libliui::ui {
                              float origin_y, float inv_xx, float inv_xy,
                              float inv_yx, float inv_yy,
                              std::uint32_t blend_mode,
-                             std::uint32_t image_color_space, bool tile) {
+                             std::uint32_t image_color_space, bool tile,
+                             bool tile_x, bool tile_y) {
         if (r.w <= 0 || r.h <= 0 || tint.a * alpha_ <= 1.f / 512.f ||
             image_x1 <= image_x0 || image_y1 <= image_y0) {
             return;
@@ -542,6 +543,12 @@ namespace libliui::ui {
         }
         if (tile) {
             p.info[2] |= gfx::flag_image_tile;
+        }
+        if (tile_x) {
+            p.info[2] |= gfx::flag_image_tile_x;
+        }
+        if (tile_y) {
+            p.info[2] |= gfx::flag_image_tile_y;
         }
         p.radii = {image_x0, image_y0, image_x1, image_y1};
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};

@@ -367,3 +367,17 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.abi_headers` 快照新增 enum/宏；`core.path` 覆盖 C++ flags 编码；
   `core.canvas_core_offscreen` 覆盖五个 Paint 模式的中心/角点像素与未知
   blend 值拒绝。
+
+
+## 23. 冻结后兼容追加：Image Paint 按轴 tile（B-597）
+
+- `path.h` 追加 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X`（bit 8）和
+  `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y`（bit 9）；既有 `IMAGE_TILE`（bit 5）、
+  `libliui_core_paint` 布局与其他 flags 语义不变；公共 C 头仍为 124、头快照
+  13 份、共享 target 32；
+- C++26 `Paint` 追加 `image_tile_x/y` 与 `set_image_tile_x/y()` 源码级字段/
+  方法；无新增 C 符号；
+- shader 对未选择轴保持裁剪并透明，tile 轴继续按 Image wrap 采样；旧两轴
+  tile 行为不变；
+- `core.abi_headers` 快照新增两个宏；`core.path` 覆盖 C++ flags 编码；
+  `core.canvas_core_offscreen` 覆盖 x-only/y-only 的重复与非重复轴透明像素。

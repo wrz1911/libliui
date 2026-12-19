@@ -100,6 +100,15 @@ typedef enum libliui_core_paint_kind {
 #define LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE (1u << 5)
 
 /*
+ * Axis-specific Image Paint tiling. IMAGE_TILE tiles both axes; TILE_X and
+ * TILE_Y restrict tiling to one axis and leave the other axis clipped to the
+ * image rect. Tile axes sample outside the rect using the Image wrap mode, so
+ * use Image wrap repeat/mirror to obtain a repeating pattern.
+ */
+#define LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X (1u << 8)
+#define LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y (1u << 9)
+
+/*
  * Paint blend modes 4..7 (destination-over, destination-out, source-atop,
  * xor) need the high blend bit in paint.flags: set the low two bits to
  * (mode & 3) and this flag when (mode & 4). C++ Paint::c_flags() encodes this
@@ -126,9 +135,10 @@ typedef enum libliui_core_paint_kind {
  * may pass a smaller
  * struct_size for the features they use. flags low 2 bits select the blend mode
  * (libliui_core_paint_blend); bits 2..4 select the filter mode
- * (libliui_core_paint_filter); bit 5 selects image tiling for image Paint;
- * bit 6 extends the blend mode to values 4..7; bit 7 extends it to values
- * 8..12; other higher bits are reserved.
+ * (libliui_core_paint_filter); bit 5 selects both-axis image tiling for image
+ * Paint; bits 8/9 select x-only/y-only image tiling; bit 6 extends the blend
+ * mode to values 4..7; bit 7 extends it to values 8..12; other higher bits are
+ * reserved.
  * filter_radius is the Gaussian blur radius in logical pixels (filter ==
  * BLUR); older callers may omit it and keep struct_size without filter_radius.
  */

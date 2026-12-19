@@ -31,7 +31,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 | Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
 | Paint | solid、两色/多 stop linear·radial·conic、image、Material；blur、color-matrix、shadow/glow；完整 Porter-Duff 13 模式（B-591、B-596；8..12 自动全画布 Layer） | 重复 pattern 独立 transform；stop 插值仍按引擎预乘语义 |
 | Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material；blend 支持 source-in/out、destination-in/atop、copy（B-595） | 无独立 layer tree；符合不引入布局/控件树的边界；后五种只在层合成区域生效 |
-| Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 标志（B-590） | 重复图案已支持显式 tile 矩形 + Image wrap；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform、repeat-x/y |
+| Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样；Image Paint tile 与按轴 tile X/Y（B-590、B-597） | 重复图案已支持显式 tile 矩形 + Image wrap 及 repeat-x/y；未实现 CanvasPattern 隐式原点锚定/不缩放/独立 transform |
 | Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret；bold/underline/strikethrough/overline（B-592）；Text outline Path（B-593）；BuiltLayout 缓存（B-594） | 更多装饰/遮罩复用与逐字体装饰线表、颜色/位图字形轮廓 |
 | Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
 | World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
@@ -102,13 +102,15 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - 本轮未包含 per-corner 圆角、旋转椭圆参数或椭圆弧部分；可用
   `arc_to` 与 Canvas 变换组合，等真实需求再决定是否扩展签名。
 
-### P3：合成、图像与文字（图像 tile、完整组合模式、文本装饰/轮廓与布局缓存已完成，B-590/B-591/B-592/B-593/B-594/B-595/B-596；其余待做）
+### P3：合成、图像与文字（图像 tile 按轴扩展、完整组合模式、文本装饰/轮廓与布局缓存已完成，B-590/B-591/B-592/B-593/B-594/B-595/B-596/B-597；其余待做）
 
 - Image Paint 已通过 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++
   `Paint::set_image_tile()`）支持 tile：忽略 image 矩形裁剪，按 Image 的
   wrap 模式在外部采样；repeat/mirror 形成重复图案，clamp 延伸边缘。tile
-  矩形仍由 Paint 的 path-local 矩形显式给出，尚不是 CanvasPattern 的隐式
-  坐标空间原点锚定/不缩放规则；
+  矩形仍由 Paint 的 path-local 矩形显式给出；B-597 追加
+  `IMAGE_TILE_X/Y` 按轴 tile，未选择轴保持裁剪并在外侧透明；
+- 尚未完成 CanvasPattern 的隐式坐标空间原点锚定/不缩放/独立 pattern
+  transform；
 - 组合模式已新增 destination-over、destination-out、source-atop、xor
   （B-591）：它们可在单个图元 quad 内用固定混合管线正确表达，且源 alpha 为
   0 时保留目标；Paint 的 4..7 模式通过 `paint.flags` bit 6 编码，C++
@@ -120,7 +122,7 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
 - Paint 也支持全部 13 个模式（B-596）：Paint 的 8..12 自动通过临时全画布
   Layer 合成，0..7 仍直接走逐图元固定混合；C ABI 用 `paint.flags` bit 7 作为
   第二扩展 blend 位；
-- 尚未完成：CanvasPattern 式独立 transform 与 repeat-x/y；
+- 尚未完成：CanvasPattern 式的隐式原点锚定/不缩放与独立 pattern transform；
 - Text run 视觉样式已补齐 bold/underline/strikethrough/overline（B-592）；
   装饰线位置用近似度量（underline=descent*0.45、strike=size*6/21、
   overline=ascent），不影响测量/命中/选区/光标；
@@ -188,4 +190,8 @@ Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数�
   B-591 的 destination-over/out、source-atop、xor 也采用同一组公式）；
 - [Vulkan spec：Framebuffer Blending](https://registry.khronos.org/vulkan/specs/latest/html/vkspec.html#framebuffer-blending)
   （固定管线 blend factor 的源/目标因子按通道定义；B-595 的 Layer 高位
-  blend 位扩展和 13 个模式共享同一 pipeline）。
+  blend 位扩展和 13 个模式共享同一 pipeline）；
+- [HTML Canvas 2D Context `createPattern`](https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createpattern)
+  与 [Chromium `ImagePattern`](https://chromium.googlesource.com/chromium/src/+/ff6a026519f18379d30dab0cb289c71257eea1bc/third_party/blink/renderer/platform/graphics/image_pattern.cc)
+  （repeat-x/repeat-y 只在一个轴重复，未被图案覆盖的像素为透明；B-597 的
+  按轴 `IMAGE_TILE_X/Y` 因此让未选择轴裁剪并透明，但仍保留显式 image 矩形）。

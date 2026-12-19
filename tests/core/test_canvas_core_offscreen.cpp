@@ -2751,6 +2751,38 @@ int main() {
                       tile_white.a >= 250 && near(tile_white.r, 255) &&
                       near(tile_white.g, 255) && near(tile_white.b, 255),
                   "tiled Image Paint repeats using Image wrap mode");
+
+            libliui_core_paint tile_x_image = image_paint;
+            tile_x_image.flags |= LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X;
+            tile_x_image.y0 = 0.0f;
+            tile_x_image.y1 = 20.0f;
+            const auto tile_x_pattern =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &tile_x_image) ==
+                              LIBLIUI_RESULT_OK,
+                          "x-only tiled Image Paint fill succeeds");
+                });
+            check(pixel_at(tile_x_pattern, 18, 18).a >= 250,
+                  "x-only tiling repeats horizontally beyond the image rect");
+            check(pixel_at(tile_x_pattern, 18, 64).a < 20,
+                  "x-only tiling clips the non-tiled vertical axis");
+
+            libliui_core_paint tile_y_image = image_paint;
+            tile_y_image.flags |= LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y;
+            tile_y_image.x0 = 0.0f;
+            tile_y_image.x1 = 20.0f;
+            const auto tile_y_pattern =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &tile_y_image) ==
+                              LIBLIUI_RESULT_OK,
+                          "y-only tiled Image Paint fill succeeds");
+                });
+            check(pixel_at(tile_y_pattern, 18, 18).a >= 250,
+                  "y-only tiling repeats vertically beyond the image rect");
+            check(pixel_at(tile_y_pattern, 64, 18).a < 20,
+                  "y-only tiling clips the non-tiled horizontal axis");
         }
         if (wrap_clamp != nullptr) {
             libliui_core_image_destroy(wrap_clamp);

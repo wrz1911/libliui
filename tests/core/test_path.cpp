@@ -179,6 +179,22 @@ int main() {
               (typed_paint.c_flags() &
                LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE) != 0,
           "typed Paint image tiling maps to the C flag bit");
+    auto axis_tile = libliui::core::Paint::solid(
+        libliui::core::Color{0.0f, 0.0f, 1.0f, 1.0f});
+    axis_tile.set_image_tile_x();
+    check(axis_tile.image_tile_x && !axis_tile.image_tile_y &&
+              (axis_tile.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X) != 0 &&
+              (axis_tile.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y) == 0,
+          "typed Paint x-only tiling maps to the C x-tile flag");
+    axis_tile.set_image_tile_y();
+    check(axis_tile.image_tile_x && axis_tile.image_tile_y &&
+              (axis_tile.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X) != 0 &&
+              (axis_tile.c_flags() &
+               LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_Y) != 0,
+          "typed Paint y-only tiling maps to the C y-tile flag");
     typed_paint.set_blend(libliui::core::PaintBlend::xor_mode);
     check((typed_paint.c_flags() & 0x3u) == 3u &&
               (typed_paint.c_flags() &

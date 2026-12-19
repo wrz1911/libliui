@@ -960,3 +960,9 @@
   `to_internal_paint` 解码 4 位并拒绝 >12。无 material 的 fill/stroke 在
   8..12 时创建临时 full-canvas Layer 完成后合成；0..7 保持逐图元快路径。
   材质/filter 路径复用 Layer blend。新增 C enum/宏值、更新头快照，无新增符号。
+- Image Paint 按轴 tile（B-597）：`paint.flags` bit 8/9 为
+  `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X/Y`，C++ `Paint::image_tile_x/y` 与
+  `set_image_tile_x/y()`；tile 轴按 Image wrap 采样，未选择轴裁剪且外侧透明。
+  旧 `IMAGE_TILE` 仍是两轴 tile；这不提供 CanvasPattern 的隐式原点锚定/独立
+  transform。参考 WHATWG createPattern 与 Chromium ImagePattern 的透明
+  非重复像素（ROADMAP §5）。无新增符号，头快照增加两个宏。

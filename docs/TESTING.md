@@ -3688,3 +3688,16 @@ ctest --test-dir build -R '^(core\.path|core\.canvas_core_offscreen|core\.abi_sy
 - C++ `PaintBlend` 新名称与 `c_flags()` 编码在 `core.path` 覆盖；
 - 新增 5 个 C enum 值和 bit 7 宏进入 `core.abi_headers` 快照，符号基线/
   头数量/target 数量保持不变。
+
+
+## 167. Image Paint 按轴 tile（B-597，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.path|core\.canvas_core_offscreen|core\.abi_symbols|core\.abi_headers|core\.abi_inventory)$' --output-on-failure
+```
+
+- 2×2 repeat-wrap Image 作为 Paint：`IMAGE_TILE_X` 在不重复的 y 轴矩形外
+  透明、tile 的 x 轴继续采样；`IMAGE_TILE_Y` 对称验证；
+- `core.path` 覆盖 C++ `Paint::image_tile_x/y` 与 `c_flags()`；
+- 新增 2 个 C 宏进入 `core.abi_headers` 快照，符号基线/头数量/target 数量
+  保持不变。

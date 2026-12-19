@@ -186,7 +186,8 @@
   filter、自定义 4 顶点 triangle-strip 顶点 shader、共享 dynamic UBO arena
   （每材质 256B 槽）与按 SPIR-V 字节缓存的 pipeline）；Image v0 已实现不可变
   GPU 图像、采样模式与 Paint image_object；Image wrap（clamp/repeat/mirror）、
-  Image Paint tile 标志（B-590，按 Image wrap 在 image 矩形外采样）与 CPU
+  Image Paint tile 标志（B-590，按 Image wrap 在 image 矩形外采样）与按轴
+  tile X/Y（B-597，非 tile 轴裁剪/透明）与 CPU
   预乘 mipmap 链已支持（B-576）；
   Layer v0 已实现 full-content/局部 bounds 离屏组、
   full/局部区域捕获、alpha 合成、路径 alpha mask、blur filter、路径裁剪与嵌套、

@@ -230,10 +230,14 @@ libliui::core::fill_path_paint(canvas, path, paint);
 - `ImageWrap::repeat` / `mirror_repeat` 形成重复图案；`clamp_to_edge` 则把
   边缘像素延伸到矩形外；
 - tile 的起点和逻辑尺寸由 Paint 的 image 矩形决定，并随 Canvas 变换；
+- `Paint::set_image_tile_x()` / `set_image_tile_y()` 或 C flags
+  `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE_X/Y` 只重复一个轴；未选择轴保持矩形
+  裁剪并在外侧透明，符合 repeat-x/repeat-y “非重复轴无像素” 的语义；
 - 这不是 CanvasPattern 的隐式坐标空间原点锚定/不缩放规则；要模拟后者，可把
   tile 矩形放在原点并使用图像像素尺寸；
 - C ABI 直接设置 `paint.flags |= LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`；旧
-  Texture 的采样器是 clamp，因此使用旧 Texture 时 tile 表现为边缘延伸。
+  Texture 的采样器是 clamp，因此使用旧 Texture 时 tile 表现为边缘延伸；
+  `IMAGE_TILE_X/Y` 同样要求 Image wrap 为 repeat/mirror 才形成重复图案。
 
 ### 4.5 文本装饰
 
