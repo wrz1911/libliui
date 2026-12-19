@@ -2,6 +2,7 @@
 
 #include "libliui/unix/unix.h"
 #include "libliui/unix/file.h"
+#include "core/base64.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -31,109 +32,12 @@ constexpr std::string_view protocol_name = "libliui-unix/0.1";
 constexpr std::size_t max_frame_bytes = 16u * 1024u * 1024u;
 constexpr std::size_t max_remote_file_io = 8u * 1024u * 1024u;
 
-int base64_value(unsigned char character) {
-    if (character >= 'A' && character <= 'Z') {
-        return character - 'A';
-    }
-    if (character >= 'a' && character <= 'z') {
-        return character - 'a' + 26;
-    }
-    if (character >= '0' && character <= '9') {
-        return character - '0' + 52;
-    }
-    if (character == '+') {
-        return 62;
-    }
-    if (character == '/') {
-        return 63;
-    }
-    return -1;
-}
-
 std::optional<std::string> base64_decode(std::string_view input) {
-    if (input.size() % 4 != 0) {
-        return std::nullopt;
-    }
-    std::string output;
-    output.resize(input.size() / 4 * 3);
-    std::size_t target = 0;
-    const std::size_t last = input.empty() ? 0 : input.size() - 4;
-    for (std::size_t index = 0; index < input.size(); index += 4) {
-        const char first = input[index];
-        const char second = input[index + 1];
-        const char third = input[index + 2];
-        const char fourth = input[index + 3];
-        if (first == '=' || second == '=') {
-            return std::nullopt;
-        }
-        if (index != last && (third == '=' || fourth == '=')) {
-            return std::nullopt;
-        }
-        const bool pad_third = third == '=';
-        const bool pad_fourth = fourth == '=';
-        if (pad_third && !pad_fourth) {
-            return std::nullopt;
-        }
-        const int a = base64_value(static_cast<unsigned char>(first));
-        const int b = base64_value(static_cast<unsigned char>(second));
-        const int c = pad_third
-                          ? 0
-                          : base64_value(static_cast<unsigned char>(third));
-        const int d = pad_fourth
-                          ? 0
-                          : base64_value(static_cast<unsigned char>(fourth));
-        if (a < 0 || b < 0 || c < 0 || d < 0) {
-            return std::nullopt;
-        }
-        output[target++] = static_cast<char>((a << 2) | (b >> 4));
-        if (!pad_third) {
-            output[target++] =
-                static_cast<char>(((b & 0x0f) << 4) | (c >> 2));
-        }
-        if (!pad_fourth && !pad_third) {
-            output[target++] =
-                static_cast<char>(((c & 0x03) << 6) | d);
-        }
-    }
-    output.resize(target);
-    return output;
+    return libliui::base64::decode(input);
 }
 
 std::string base64_encode(std::string_view input) {
-    static constexpr char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string output;
-    output.resize((input.size() + 2u) / 3u * 4u);
-    std::size_t index = 0;
-    std::size_t target = 0;
-    while (index + 2 < input.size()) {
-        const unsigned a = static_cast<unsigned char>(input[index++]);
-        const unsigned b = static_cast<unsigned char>(input[index++]);
-        const unsigned c = static_cast<unsigned char>(input[index++]);
-        output[target++] = alphabet[a >> 2];
-        output[target++] =
-            alphabet[((a & 3u) << 4) | (b >> 4)];
-        output[target++] =
-            alphabet[((b & 15u) << 2) | (c >> 6)];
-        output[target++] = alphabet[c & 63u];
-    }
-    if (index < input.size()) {
-        const unsigned a = static_cast<unsigned char>(input[index++]);
-        if (index < input.size()) {
-            const unsigned b = static_cast<unsigned char>(input[index++]);
-            output[target++] = alphabet[a >> 2];
-            output[target++] =
-                alphabet[((a & 3u) << 4) | (b >> 4)];
-            output[target++] = alphabet[(b & 15u) << 2];
-            output[target++] = '=';
-        } else {
-            output[target++] = alphabet[a >> 2];
-            output[target++] = alphabet[(a & 3u) << 4];
-            output[target++] = '=';
-            output[target++] = '=';
-        }
-    }
-    return output;
+    return libliui::base64::encode(input);
 }
 
 bool send_line(int fd, const nlohmann::json &value) {

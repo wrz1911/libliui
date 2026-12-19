@@ -359,9 +359,10 @@
 - 预览缩放（B-529）：整除比例走固定整数 box 快路径，2 的幂用移位；
   非整除预计算 x/y 边界；2560x1440→1280x720 JPEG 42.52→38.49ms、
   PNG 94.90→89.95ms；box 语义不变。
-- base64（B-530）：`examples/jing/base64.hpp` 预分配标准 base64；修复
-  main/agent/session_recall/unixd 余 2 字节多写 `=` 的 padding 错误；
-  1MiB 微基准约 6.95→2.69ms；`jing.base64` 覆盖标准向量。
+- base64（B-530/B-539）：实现已沉淀到
+  `src/core/detail/core/base64.hpp`，统一 `libliui::base64`；景、
+  unix/unixd、media oauth、agency-window-render 共用；1MiB 编码约
+  6.95→2.69ms、解码约 21.61→3.69ms；`jing.base64` 覆盖标准/URL 向量。
 - PNG 预览（B-531）：缩小预览用 `PNG_IMAGE_FLAG_FAST`，完整尺寸保持默认
   压缩；2560x1440→1280x720 合成基准 89.95→36.83ms、字节 5,393→27,750；
   是速度/大小取舍，不能用于需要最小 PNG 的交付。

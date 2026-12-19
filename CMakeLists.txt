@@ -956,7 +956,9 @@ if(LIBLIUI_BUILD_UNIX)
     target_include_directories(libliui_unix
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_unix PRIVATE
         nlohmann_json::nlohmann_json)
     target_link_options(libliui_unix PRIVATE
@@ -1511,7 +1513,9 @@ if(LIBLIUI_BUILD_MEDIA_OAUTH)
     target_include_directories(libliui_media_oauth
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_media_oauth
         PUBLIC libliui::media_core libliui::net)
     target_link_options(libliui_media_oauth PRIVATE
@@ -1535,7 +1539,9 @@ if(LIBLIUI_BUILD_MEDIA_OAUTH)
         target_include_directories(libliui_media_oauth_static
             PUBLIC
                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
         target_link_libraries(libliui_media_oauth_static
             PUBLIC libliui::media_core_static libliui::net_static)
     endif()
@@ -1926,6 +1932,8 @@ add_executable(libliui_agency_window_render_demo
     examples/agency-window-render/main.cpp)
 target_link_libraries(libliui_agency_window_render_demo PRIVATE
     libliui_agency libliui_core libliui_ui Threads::Threads)
+target_include_directories(libliui_agency_window_render_demo PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
 target_compile_options(libliui_agency_window_render_demo PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)
@@ -1986,13 +1994,16 @@ if(LIBLIUI_BUILD_JING)
     target_link_libraries(libliui_jing_agent_test PRIVATE
         libliui_unix libliui_net nlohmann_json::nlohmann_json
         PkgConfig::SYSTEMD Threads::Threads)
+    target_include_directories(libliui_jing_agent_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     add_test(NAME jing.agent COMMAND libliui_jing_agent_test)
     set_tests_properties(jing.agent PROPERTIES TIMEOUT 30)
 
     add_executable(libliui_jing_base64_test
         tests/jing/base64_test.cpp)
     target_include_directories(libliui_jing_base64_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     add_test(NAME jing.base64 COMMAND libliui_jing_base64_test)
     set_tests_properties(jing.base64 PROPERTIES TIMEOUT 10)
 
@@ -2019,6 +2030,8 @@ if(LIBLIUI_BUILD_JING)
         libliui_unix libliui_net libliui_desktop libliui_tray
         nlohmann_json::nlohmann_json SQLite::SQLite3
         PkgConfig::SYSTEMD PkgConfig::XKBCOMMON Threads::Threads)
+    target_include_directories(libliui_jing PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_compile_options(libliui_jing PRIVATE
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)
@@ -2048,7 +2061,8 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/session_store.cpp
         examples/jing/storage_capabilities.cpp)
     target_include_directories(libliui_jing_session_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_jing_session_test PRIVATE
         nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
     add_test(NAME jing.sessions COMMAND libliui_jing_session_test)
@@ -2106,7 +2120,8 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/state_backup.cpp
         examples/jing/storage_capabilities.cpp)
     target_include_directories(libliui_jing_backup_agent_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_jing_backup_agent_test PRIVATE
         nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
     add_test(NAME jing.backup_agent
@@ -2148,7 +2163,8 @@ if(LIBLIUI_BUILD_JING)
         examples/jing/state_backup.cpp
         examples/jing/storage_capabilities.cpp)
     target_include_directories(libliui_jing_job_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing)
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/jing
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_jing_job_test PRIVATE
         nlohmann_json::nlohmann_json SQLite::SQLite3 Threads::Threads)
     add_test(NAME jing.jobs COMMAND libliui_jing_job_test)
@@ -2179,6 +2195,8 @@ if(LIBLIUI_BUILD_UNIXD)
         message(FATAL_ERROR "LIBLIUI_BUILD_UNIXD requires LIBLIUI_BUILD_UNIX")
     endif()
     add_executable(libliui_unixd src/unixd/main.cpp)
+    target_include_directories(libliui_unixd PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core/detail)
     target_link_libraries(libliui_unixd PRIVATE
         libliui_unix nlohmann_json::nlohmann_json Threads::Threads)
     target_compile_options(libliui_unixd PRIVATE

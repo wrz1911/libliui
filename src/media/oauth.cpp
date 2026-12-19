@@ -1,4 +1,5 @@
 #include "libliui/media/oauth.h"
+#include "core/base64.hpp"
 
 #include <algorithm>
 #include <array>
@@ -172,27 +173,12 @@ std::array<std::uint8_t, 32> sha256(std::string_view data) {
 }
 
 std::string base64url(const std::uint8_t *data, std::size_t length) {
-    static constexpr char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    std::string out;
-    out.reserve((length * 4 + 2) / 3);
-    for (std::size_t i = 0; i < length; i += 3) {
-        const std::uint32_t a = data[i];
-        const std::uint32_t b =
-            i + 1 < length ? data[i + 1] : 0;
-        const std::uint32_t c =
-            i + 2 < length ? data[i + 2] : 0;
-        out.push_back(alphabet[(a >> 2) & 0x3f]);
-        out.push_back(alphabet[((a & 0x03) << 4) | ((b >> 4) & 0x0f)]);
-        if (i + 1 < length) {
-            out.push_back(
-                alphabet[((b & 0x0f) << 2) | ((c >> 6) & 0x03)]);
-        }
-        if (i + 2 < length) {
-            out.push_back(alphabet[c & 0x3f]);
-        }
+    if (data == nullptr || length == 0) {
+        return {};
     }
-    return out;
+    return libliui::base64::base64url_encode(
+        std::string_view(reinterpret_cast<const char *>(data),
+                         length));
 }
 
 bool random_bytes(std::uint8_t *out, std::size_t length) noexcept {

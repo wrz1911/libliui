@@ -1,4 +1,5 @@
 #include "deepseek_account.hpp"
+#include "core/base64.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -190,32 +191,7 @@ std::array<std::uint8_t, 32> random_bytes() {
 }
 
 std::string base64url(std::string_view input) {
-    static constexpr char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    std::string output;
-    output.reserve((input.size() + 2) / 3 * 4);
-    for (std::size_t index = 0; index < input.size(); index += 3) {
-        const unsigned a =
-            static_cast<unsigned char>(input[index]);
-        const unsigned b =
-            index + 1 < input.size()
-                ? static_cast<unsigned char>(input[index + 1])
-                : 0;
-        const unsigned c =
-            index + 2 < input.size()
-                ? static_cast<unsigned char>(input[index + 2])
-                : 0;
-        output.push_back(alphabet[a >> 2]);
-        output.push_back(alphabet[((a & 0x03u) << 4) | (b >> 4)]);
-        if (index + 1 < input.size()) {
-            output.push_back(
-                alphabet[((b & 0x0fu) << 2) | (c >> 6)]);
-        }
-        if (index + 2 < input.size()) {
-            output.push_back(alphabet[c & 0x3fu]);
-        }
-    }
-    return output;
+    return libliui::base64::base64url_encode(input);
 }
 
 std::string url_decode(std::string_view input) {

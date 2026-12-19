@@ -428,6 +428,8 @@
   padding 校验更严格；
 - unix base64 解码（B-538）：client/unixd 解码都去掉逐字节 push_back；
   远端 shell 测试通过；
+- 全局 base64（B-539）：预分配编码/严格解码/base64url 统一到
+  `src/core/detail/core/base64.hpp`，非 UI 层共用；删除 jing 私有头；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

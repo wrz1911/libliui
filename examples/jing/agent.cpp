@@ -1,5 +1,5 @@
 #include "agent.hpp"
-#include "base64.hpp"
+#include "core/base64.hpp"
 #include "journal_query.hpp"
 
 #include <algorithm>
@@ -968,11 +968,11 @@ std::string response_content(const nlohmann::json &message) {
 }
 
 std::string base64_encode(std::string_view input) {
-    return jing::base64_encode_fast(input);
+    return libliui::base64::encode(input);
 }
 
 std::optional<std::string> base64_decode(std::string_view input) {
-    return jing::base64_decode_fast(input);
+    return libliui::base64::decode(input);
 }
 
 bool valid_utf8(std::string_view text) {

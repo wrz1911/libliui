@@ -1,5 +1,5 @@
 #include "session_recall.hpp"
-#include "base64.hpp"
+#include "core/base64.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -12,7 +12,7 @@ namespace jing {
 namespace {
 
 std::string base64_encode(std::string_view input) {
-    return jing::base64_encode_fast(input);
+    return libliui::base64::encode(input);
 }
 
 bool valid_utf8(std::string_view text) {

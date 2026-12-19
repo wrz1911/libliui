@@ -7,6 +7,7 @@
 // forwarded socket.
 
 #include <nlohmann/json.hpp>
+#include "core/base64.hpp"
 
 #include <array>
 #include <algorithm>
@@ -130,44 +131,7 @@ bool send_error(int fd, std::string_view message,
 }
 
 std::string base64_encode(std::string_view input) {
-    static constexpr char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string output;
-    output.resize((input.size() + 2) / 3 * 4);
-    std::size_t index = 0;
-    std::size_t target = 0;
-    while (index + 2 < input.size()) {
-        const unsigned a =
-            static_cast<unsigned char>(input[index++]);
-        const unsigned b =
-            static_cast<unsigned char>(input[index++]);
-        const unsigned c =
-            static_cast<unsigned char>(input[index++]);
-        output[target++] = alphabet[a >> 2];
-        output[target++] =
-            alphabet[((a & 0x03u) << 4) | (b >> 4)];
-        output[target++] =
-            alphabet[((b & 0x0fu) << 2) | (c >> 6)];
-        output[target++] = alphabet[c & 0x3fu];
-    }
-    if (index < input.size()) {
-        const unsigned a =
-            static_cast<unsigned char>(input[index++]);
-        output[target++] = alphabet[a >> 2];
-        if (index < input.size()) {
-            const unsigned b =
-                static_cast<unsigned char>(input[index]);
-            output[target++] =
-                alphabet[((a & 0x03u) << 4) | (b >> 4)];
-            output[target++] = alphabet[(b & 0x0fu) << 2];
-            output[target++] = '=';
-        } else {
-            output[target++] = alphabet[(a & 0x03u) << 4];
-            output[target++] = '=';
-            output[target++] = '=';
-        }
-    }
-    return output;
+    return libliui::base64::encode(input);
 }
 
 int base64_value(unsigned char character) {
@@ -190,30 +154,8 @@ int base64_value(unsigned char character) {
 }
 
 std::string base64_decode(std::string_view input) {
-    std::string output;
-    output.resize(input.size() * 3 / 4 + 3);
-    std::size_t target = 0;
-    int accumulator = 0;
-    int bits = 0;
-    for (const char character : input) {
-        if (character == '=') {
-            break;
-        }
-        const int value = base64_value(
-            static_cast<unsigned char>(character));
-        if (value < 0) {
-            return {};
-        }
-        accumulator = (accumulator << 6) | value;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            output[target++] = static_cast<char>(
-                (accumulator >> bits) & 0xFF);
-        }
-    }
-    output.resize(target);
-    return output;
+    const auto decoded = libliui::base64::decode(input);
+    return decoded ? *decoded : std::string{};
 }
 
 std::string_view output_view(const char *text, std::uint32_t length) {

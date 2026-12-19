@@ -43,7 +43,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "agent.hpp"
-#include "base64.hpp"
+#include "core/base64.hpp"
 #include "backup_agent.hpp"
 #include "backup.hpp"
 #include "deepseek_account.hpp"
@@ -1003,11 +1003,11 @@ void send_tray_background_notification() {
 }
 
 std::string base64_encode_main(std::string_view input) {
-    return jing::base64_encode_fast(input);
+    return libliui::base64::encode(input);
 }
 
 std::optional<std::string> base64_decode_main(std::string_view input) {
-    return jing::base64_decode_fast(input);
+    return libliui::base64::decode(input);
 }
 
 std::size_t previous_codepoint(std::string_view text,

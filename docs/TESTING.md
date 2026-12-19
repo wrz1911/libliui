@@ -2898,7 +2898,8 @@ ctest --test-dir build -R '^jing\.base64$' --output-on-failure
   和 0xff 字节；
 - 修复前多个实现（main/agent/session_recall/unixd）在输入余 2 字节时
   输出 5 个字符（多一个 `=`）；单元测试可捕获；
-- `examples/jing/base64.hpp` 用预分配字符串和直接索引写入替代 push_back；
+- 当时 `examples/jing/base64.hpp`（B-539 已迁到
+  `src/core/detail/core/base64.hpp`）用预分配字符串和直接索引写入替代 push_back；
   1MiB 基准约 6.95→2.69ms；
 - `jing.base64` 通过；`jing.agent`、`jing.agency`、桌面/UNIX 相关测试通过；
 - 该修复改变了 artifact/图像/远端 shell 的 base64 编码输出，属于正确性修复，
@@ -2974,7 +2975,8 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   ctest -R '^(jing\.base64$|jing\.agent$|jing\.sessions$|jing\.agency_remote$|jing\.backup$|jing\.backup_helper$)' --output-on-failure
 ```
 
-- `backup_agent.cpp` 使用 `examples/jing/base64.hpp` 的共享快路径；
+- `backup_agent.cpp` 使用共享 base64 快路径（B-539 后位于
+  `src/core/detail/core/base64.hpp`）；
 - `src/unix/client.cpp` 从 push_back+reserve 改为预分配直接索引写入，
   正确保留余 1/2 字节的 padding；
 - 预期是 B-530 同样的约 2.6 倍编码提升，但未单独重跑 1MiB 基准；
@@ -3002,7 +3004,8 @@ cmake --build build --target libliui_jing_base64_test libliui_jing -j 4
 ctest --test-dir build -R '^jing\.base64$' --output-on-failure
 ```
 
-- `base64.hpp` 新增 `base64_decode_fast`：
+- 共享 `base64` 头（B-539 后为 `src/core/detail/core/base64.hpp`）新增
+  `base64_decode_fast`（现在名为 `decode`）：
   - 按输入长度预分配输出，直接索引写入；
   - 校验输入长度、字符值、padding 位置和 `=` 形式；
   - 拒绝 padding 出现在非最后一组或前两位的情况；
@@ -3026,3 +3029,23 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - `unix.shell`、`unix.abi_symbols`、`unix.abi_headers`、`jing.agency`、
   `jing.agency_remote` 5 个测试通过；
 - 本轮没有单独重跑 1MiB unix 解码基准。
+
+## 126. 全局 base64 共享（B-539，2026-12-19）
+
+```sh
+cmake -S . -B build
+cmake --build build --target libliui_jing libliui_unix libliui_unixd \
+  libliui_jing_base64_test libliui_jing_agent_test libliui_jing_session_test \
+  libliui_jing_backup_agent_test libliui_jing_job_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.base64$|jing\.agent$|jing\.sessions$|jing\.agency$|jing\.agency_remote$|jing\.backup_agent$|jing\.jobs$|unix\.|desktop\.)' --output-on-failure
+```
+
+- 共享实现移到 `src/core/detail/core/base64.hpp`，命名空间
+  `libliui::base64`；
+- 提供标准编码、严格标准解码、无 padding 的 base64url 编码；
+- 景、unix client、unixd、media oauth、agency-window-render 改用；
+- `examples/jing/base64.hpp` 删除；
+- `tests/jing/base64_test.cpp` 更新到共享头，并增加 base64url 标准向量；
+- 20 个相关测试通过；`libliui_media_oauth` 在启用 media/net/oauth 的
+  临时构建中成功编译，但未运行 oauth runtime 测试。

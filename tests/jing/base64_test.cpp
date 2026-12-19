@@ -1,4 +1,4 @@
-#include "base64.hpp"
+#include "core/base64.hpp"
 
 #include <cstdio>
 #include <string_view>
@@ -8,7 +8,7 @@ namespace {
 int failures = 0;
 
 void check(std::string_view input, std::string_view expected) {
-    const std::string actual = jing::base64_encode_fast(input);
+    const std::string actual = libliui::base64::encode(input);
     if (actual != expected) {
         std::fprintf(stderr, "base64 mismatch for %zu bytes: got '%s' expected '%s'\n",
                      input.size(), actual.c_str(), std::string(expected).c_str());
@@ -17,12 +17,21 @@ void check(std::string_view input, std::string_view expected) {
 }
 
 void check_decode(std::string_view input, std::string_view expected) {
-    const auto actual = jing::base64_decode_fast(input);
+    const auto actual = libliui::base64::decode(input);
     if (!actual || *actual != expected) {
         std::fprintf(stderr,
                      "base64 decode mismatch for '%s': got %s expected %zu bytes\n",
                      std::string(input).c_str(),
                      actual ? "value" : "nullopt", expected.size());
+        ++failures;
+    }
+}
+
+void check_url(std::string_view input, std::string_view expected) {
+    const std::string actual = libliui::base64::base64url_encode(input);
+    if (actual != expected) {
+        std::fprintf(stderr, "base64url mismatch for %zu bytes: got '%s' expected '%s'\n",
+                     input.size(), actual.c_str(), std::string(expected).c_str());
         ++failures;
     }
 }
@@ -48,9 +57,15 @@ int main() {
     check_decode("/w==", "\xff");
     check_decode("//8=", "\xff\xff");
     check_decode("////", "\xff\xff\xff");
-    if (jing::base64_decode_fast("Zg=") ||
-        jing::base64_decode_fast("Zg==Zg==") ||
-        jing::base64_decode_fast("Z===")) {
+    check_url("", "");
+    check_url("f", "Zg");
+    check_url("fo", "Zm8");
+    check_url("foo", "Zm9v");
+    check_url("\xff", "_w");
+    check_url("\xff\xff", "__8");
+    if (libliui::base64::decode("Zg=") ||
+        libliui::base64::decode("Zg==Zg==") ||
+        libliui::base64::decode("Z===")) {
         std::fprintf(stderr, "base64 decode accepted malformed input\n");
         ++failures;
     }

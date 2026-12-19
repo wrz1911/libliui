@@ -1,5 +1,5 @@
 #include "backup_agent.hpp"
-#include "base64.hpp"
+#include "core/base64.hpp"
 
 #include "backup.hpp"
 #include "backup_helper_protocol.hpp"
@@ -199,7 +199,7 @@ bool safe_relative_path(std::string_view path) {
 }
 
 std::string base64_encode(std::string_view input) {
-    return jing::base64_encode_fast(input);
+    return libliui::base64::encode(input);
 }
 
 bool valid_utf8(std::string_view text) {

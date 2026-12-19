@@ -1628,4 +1628,5 @@ B-535 将 backup_agent 和 unix client 的 base64 编码也改为预分配快路
 B-536 把 Agent 事件回调/App 队列改为移动语义，减少大工具结果的多层复制。
 B-537 用预分配解码替换 main/agent 的 base64 push_back 解码；
 1MiB 输入约 21.61→3.69ms。B-538 把 unix client/unixd 的解码也改为
-预分配并保持合法输入结果。
+预分配并保持合法输入结果；B-539 最终把编码、解码和 base64url 沉淀到
+`src/core/detail/core/base64.hpp`，避免重复实现再次分叉。
