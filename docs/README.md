@@ -23,10 +23,12 @@ libliui 当前持续维护、可验证的真实应用段，也是
    Profile / Session / Time / Grant / 投影协议。
 4. [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)：Canvas Core 完备性契约；
    Path / Paint / Layer / Image / Text / Material 与对象模型。
-5. [`MODULES.md`](MODULES.md)：公共层、语义内核、World 投影模块和可选模块。
-6. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
+5. [`CANVAS-USAGE.md`](CANVAS-USAGE.md)：公开 Canvas 入口、生命周期、
+  坐标/文字、Material shader 最小接口与 Fresh-Agent 验收缺口。
+6. [`MODULES.md`](MODULES.md)：公共层、语义内核、World 投影模块和可选模块。
+7. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
    用户须知与法律边界；先读 §6 的“用户须知：数据、法律与安全边界”。
-7. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
+8. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
    构建/测试命令、模块与示例入口。
 
 ## 契约与实现文档
@@ -42,7 +44,7 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`THEMING.md`](THEMING.md)：主题 token；
 - [`INPUT-STATE.md`](INPUT-STATE.md)：输入、焦点、IME 与覆盖层状态；
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述、输出编码、线性工作空间与纹理颜色空间；
-- [`DESKTOP.md`](DESKTOP.md)：原生 Wayland 桌面捕获与输入控制可选模块（`libliui_desktop` 为 backend；桌面能力已确认并入 Agency `observe`/`input` 并行来源，首版 portal 权限会话已落地，数据面待后续）；
+- [`DESKTOP.md`](DESKTOP.md)：原生 Wayland 桌面捕获与输入控制可选模块（portal、PipeWire 捕获、OCR、KWin 窗口与 EIS 输入已落地；DMA-BUF/音频仍待后续）；
 - [`TRAY.md`](TRAY.md)：`libliui_tray` 托盘模块、景关闭到托盘、动态菜单与品牌像素图标设计；
 - [`MULTIMODAL.md`](MULTIMODAL.md)：未来原生视频/音频多模态接口预留（Agent 媒体描述、artifact 传输、DeepSeek adapter 边界）；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；

@@ -4,6 +4,9 @@
 > 渲染路径仍按本契约推进。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。Canvas 是 World 的像之门；它与
 > Agency 同级，不是控件库，也不是一组固定图元函数的集合。
+>
+> 公开 C++ 使用顺序、坐标/文字差异、Material shader 最小接口和 Fresh-Agent
+> 验收缺口见 [CANVAS-USAGE.md](CANVAS-USAGE.md)。
 
 ## 实现状态（2026-12-17）
 

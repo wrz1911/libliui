@@ -1,0 +1,181 @@
+# Canvas 公开使用导航
+
+> 状态：公开使用说明（2026-12-19）。这不是契约；语义以
+> [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md) 为准。本文补足 Fresh-Agent
+> 验收中暴露的使用顺序、坐标与编译入口问题，不新增 API。
+
+## 1. 公开入口
+
+只包含公共头文件：
+
+```cpp
+#include "libliui/core/application.hpp"
+#include "libliui/core/window.hpp"
+#include "libliui/core/canvas.hpp"
+#include "libliui/core/path.hpp"
+#include "libliui/core/image.hpp"
+#include "libliui/core/layer.hpp"
+#include "libliui/core/text.hpp"
+#include "libliui/core/text_layout.hpp"
+#include "libliui/core/material.hpp"
+```
+
+调用方可以用 pkg-config 找到编译/链接参数：
+
+```sh
+clang++ -std=c++26 $(pkg-config --cflags libliui_core libliui_ui) \
+  scene.cpp $(pkg-config --libs libliui_core libliui_ui) -o scene
+```
+
+`examples/canvas-acceptance/main.cpp` 是完整的公开契约示例；它可以使用构建期
+`glslc` 编译自定义着色器，并读取真实窗口捕获。
+
+## 2. 生命周期顺序
+
+一个最小帧循环通常按下面的顺序建立：
+
+```cpp
+auto application = Application::create(Backend::Wayland);
+Window::Callbacks callbacks{};
+callbacks.frame = [&](Canvas &canvas) {
+    // 每帧在这里绘制；Path/Text 可以提前创建，Image/Material/Layer 需要在
+    // Canvas 存活期间创建并由调用方保存到后续帧。
+};
+auto window = Window::create(
+    *application, Window::Options{960, 640, "Canvas"}, std::move(callbacks));
+(void)window->request_frame();
+(void)application->run();
+```
+
+- `Canvas` 只在帧回调内有效；
+- `Image`、`Material`、`Layer` 的公开创建函数需要当前活动 `Canvas`；
+- 资源必须存活到最后一次使用；帧回调内创建的临时对象在帧后销毁；
+- `Layer` 在 `begin_layer`/`end_layer`（或对应 C++ helper）之间使用；销毁前
+  不能仍被未提交的合成引用。
+
+## 3. 对象与 C++ 入口对应
+
+| 契约对象 | 公开 C++ 入口 | 说明 |
+|---|---|---|
+| Canvas | `libliui::core::Canvas` | 帧内绘制、变换、clip、状态栈 |
+| Path | `libliui::core::Path` + `fill_path` / `fill_path_paint` / `stroke_path*` | 路径本身可提前构造；绘制函数是自由函数 |
+| Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
+| Layer | `Layer::create`、`begin_layer`/`end_layer` | 离屏组、alpha、blend、blur、mask、clip |
+| Image | `Image::create(canvas, width, height, premultiplied_rgba, ...)` | 需要活动 Canvas；输入为预乘 RGBA8 |
+| Text | `Text::create(...)`、`Text::draw(canvas, x, y)` | `create` 不需要 Canvas；`draw` 需要 Canvas |
+| Material | `Material::create(canvas, fragment_spirv)`、`create_with_vertex` | SPIR-V 由调用方编译或预编译；需要活动 Canvas |
+
+注意：C++ `Canvas` 类没有包装全部对象模型函数。Path/Paint 的绘制入口是
+`path.hpp` 中的自由函数和 helper，不是 `Canvas` 的成员。Layer 的若干
+C++ 方法仍直接使用 C 枚举/结构体（例如 `libliui_core_layer_blend`、
+`libliui_core_layer_state`），使用时应以头文件签名为准。
+
+## 4. 坐标与文字
+
+- Canvas 绘制使用窗口内容逻辑坐标；逻辑尺寸见 `Canvas::size()`，物理捕获
+  缓冲尺寸为逻辑尺寸乘以窗口 scale；
+- `Text::draw(canvas, x, y)` 的 `(x, y)` 是段落布局框左上角；
+- 旧式 `Canvas::draw_text(...)` 的 `y` 是文字基线；同一个场景混用两者时
+  需要显式换算；
+- 渐变端点、径向中心/半径、Image Paint 的矩形都在 **path-local** 坐标，
+  随当前 Canvas 变换；
+- `Paint::from_image(..., tint)` 的 tint 是乘色参数；矩形外透明。
+
+## 5. Paint flags
+
+`Paint::flags` 当前是裸位字段：
+
+```text
+blend：低 2 位
+filter：bit 2..3
+```
+
+C++ 侧没有对应枚举/辅助 setter；可读取 `include/libliui/core/path.h` 中的
+`libliui_core_paint_blend` / `libliui_core_paint_filter` 常量并按位组合。
+例：additive blend + blur：
+
+```cpp
+Paint paint = Paint::solid({1.0f, 1.0f, 1.0f, 1.0f});
+paint.flags = static_cast<std::uint32_t>(LIBLIUI_CORE_PAINT_BLEND_ADD) |
+              (static_cast<std::uint32_t>(LIBLIUI_CORE_PAINT_FILTER_BLUR) << 2);
+```
+
+这是当前公开 API 的已知风格缺口；若未来补充类型安全 helper，属于公共 ABI
+追加，需要先批准。
+
+## 6. 窗口捕获
+
+公共 C ABI 的捕获约定见 `window.h`：
+
+- 调用 `capture_next` 请求下一帧的一次性读回；
+- 回调收到的是**整窗口、紧密排列的预乘 BGRA8**；
+- 回调在线程拥有者上执行，`bgra` 指针仅在回调期间有效；
+- 已有一个 capture pending 或窗口尚未 ready 时返回 `INVALID_STATE`；
+- 非默认内置颜色模式下，捕获会先转换回 SDR sRGB。
+
+在真实 KWin/本机测试中，第一次 `capture_next` 可以从 frame 回调内发起，并在
+后续呈现后收到；仍建议保留 `INVALID_STATE` 重试逻辑。捕获缓冲的宽高要用
+`Canvas::size()` 的 scale 换算，不能直接当逻辑尺寸。
+
+## 7. Material shader 最小接口
+
+下面是最小 fragment shader，描述了公开文档之前缺少的 location/push
+constant 约定。`glslc --target-env=vulkan1.3 -fshader-stage=frag` 编译为
+SPIR-V 后传给 `Material::create(canvas, spirv)`：
+
+```glsl
+#version 460
+#extension GL_EXT_nonuniform_qualifier : require
+
+layout(set = 0, binding = 0) uniform sampler2D textures[];
+
+layout(push_constant) uniform Push {
+    vec4 params; uint source_index;
+    float extra0; float extra1; float extra2;
+    uint extra_texture0; uint extra_texture1;
+    uint extra_texture2; uint extra_texture3;
+    vec4 uniform0; vec4 uniform1; vec4 uniform2; vec4 uniform3;
+} pc;
+
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 out_color;
+
+void main() {
+    vec4 src = texture(textures[nonuniformEXT(pc.source_index)], v_uv);
+    out_color = vec4(src.bgr, src.a);
+}
+```
+
+- 默认顶点阶段已经把 UV 放在 location 0，片元输出在 location 0；
+- push_constant 按 `material.h` 的字段顺序和 std430 偏移读取；
+- `textures[]` 是绑定在 set 0 / binding 0 的未定长纹理数组；
+- 这仍是当前实现约定；若要支持其他语言或更方便的材质入口，需要新的公开
+  设计，不能从内部接口猜测。
+
+## 8. Fresh-Agent 验收记录
+
+2026-12-19 的一次受控验收中，一个全新的外部 Agent只拿到本文档写成的公开
+材料子集（`PRINCIPLES`、`CANVAS-CONTRACT`、`AGENT-ACCEPTANCE`、`API-STYLE`
+与公开头文件），未读取 `src/`、已有示例或测试，独立写出了一个约 1100 行的
+程序；它只使用公开头文件，链接公共库后在真实 Wayland 窗口运行，捕获
+1440x960 帧，21/21 项场景/像素检查通过，包含 Path/Paint/Layer/Image/Text/
+clip/transform 与一个自定义 Material。
+
+这次验收确认了基本可学习闭包；仍留下一个语义推断点：Material 的
+location/push_constant 约定此前只在头文件注释和内部经验里，本文档已补上
+最小公开声明。完整的 Fresh-Agent 程序没有进入仓库，以免把演示代码误当
+核心 API；验收方法和缺口记录见 [`AGENT-ACCEPTANCE.md`](AGENT-ACCEPTANCE.md)。
+
+## 9. 当前公开 API 已知缺口
+
+- `Path` 构造失败不可从构造本身观察；其他资源通常使用 `std::expected` 工厂；
+- C++ `Paint` 没有 typed blend/filter helper；
+- Layer 的部分 C++ API 暴露 C 枚举/结构；
+- 没有在公开材料中承诺 `capture_next` 可以在 frame 回调内首次发起，只是实测
+  可用；
+- 公开文档没有提供完整的“最小可编译示例”；本文和
+  `examples/canvas-acceptance` 补足基本导航，但完全零推断仍建议使用完整公开
+  示例。
+
+这些是 API/文档闭合问题，不是新增功能；前四项中的公共 ABI 形式需要后续
+决定。

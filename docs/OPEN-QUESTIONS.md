@@ -10,15 +10,17 @@
   server/AT-SPI、时间推进与 UI 线程 tick（B-407/B-408）；B-464 已确认 Host
   不拥有应用事件循环、handler 安装或状态路由，应用侧状态/命令路由的进一步
   收敛仍待后续设计；
-- World 权威边界已确认为 B-464：应用/UI 是焦点、文本、选区与 Canvas 状态
-  的唯一写入者，World 保存共享语义快照并路由动作；
+- World 权威模型存在文档口径冲突：`PRINCIPLES`/README 仍写“一个 World，
+  一份真理”，但已确认的 B-464 规定应用/UI 是焦点、文本、选区与 Canvas
+  状态唯一写入者，World 只保存共享语义快照并路由动作；需用户决定是修订
+  原始原则、还是规划把状态权威迁入 World。在决定前，不能把“World 是唯一
+  真源”当作已实现验收或 Agent 契约；
 - 授权粒度：连接级 allow/deny 之外，`session.hello` 已可按请求 capability
   裁剪（B-484）；运行期用户授权界面仍待；
-- 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地首版 portal 权限
-  会话与景的“屏幕和键鼠控制”入口；见 [`DESKTOP.md`](DESKTOP.md)。已确认
-  桌面捕获/输入复用 Agency `observe`/`input` 的并行来源，不另设 desktop
-  capability/session（B-493）；捕获帧、RemoteDesktop/EIS 数据面、source
-  选择形状与 DMA-BUF 时间点仍待定；
+- 原生 Wayland 桌面捕获/输入：`libliui_desktop` 已落地 portal 权限会话、
+  PipeWire 帧捕获、PNG/JPEG 预览、OCR、KWin 窗口与 EIS 输入，并接入
+  Agency `observe.desktop`/`input.desktop`；见 [`DESKTOP.md`](DESKTOP.md)。
+  DMA-BUF、其他 source 选择形状与更细粒度的运行期授权仍待定；
 - 托盘模式：`libliui_tray` 与景关闭到托盘已落地（B-488），首版用
   xdg-shell 最小化 + 激活恢复，不保证从任务栏彻底移除；若要彻底移除，
   需要后续评估窗口重建或合成器特定路径，见 [`TRAY.md`](TRAY.md)；
@@ -72,3 +74,24 @@
 Linux 唯一支持、Arch Linux rolling 基线、Wayland only、无 X11、systemd、
 C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT 许可、
 不使用 Qt/GTK/SDL/GLFW/GLib/ImGui。这些都是已确定约束，不再列为开放问题。
+
+## 4. 需要用户明确决定的延后项
+
+以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
+
+- **World 权威**：修订“一个 World，一份真理”的原则表述，还是规划把焦点、
+  文本、选区与 Canvas 状态迁入 World；两条路线影响后续 ABI 和应用架构；
+- **运行期 Grant**：为一般应用建立用户可见的 Agent/AT 授权流程，而不只是
+  C ABI、开发期 grant 或 socket 权限；
+- **Time replay**：`time.control` 是否仍以 replay/确定性回放为 v0 目标；
+  当前实现只有 pause/step/resume/set_rate；
+- **公共 ABI 增量**：Canvas 契约已有的 `arcTo`、Paint 的
+  shadow/glow/color-matrix、Image wrap/mipmap、显式离屏颜色空间和 GPU
+  stencil，若需要新增公共 API，必须先获得明确的 ABI 变更许可；
+- **公共 C++ API 一致性**：`Path` 构造失败不可观察、`Paint` blend/filter
+  flags 只能手工按位打包、Layer 的部分 C++ 接口暴露 C 枚举/结构；若补充
+  工厂或类型安全 helper，也属于公共 ABI/API 追加；
+- **原生多模态**：DeepSeek 视觉/视频/音频接入和 Agent Media adapter 的
+  产品范围与验证方式；
+- **Agent 可学习性验收标准**：Fresh-Agent 验收是否作为发布门槛、允许的
+  公开材料范围和失败处理方式。

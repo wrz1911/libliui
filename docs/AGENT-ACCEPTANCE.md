@@ -72,10 +72,33 @@ WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000   build/libliui_agency_
 CTest：`acceptance.agency_render`。无 Wayland 时普通运行会 SKIP。这个样例
 验证的是协议/编码/宿主投影；它使用 `bgra8` base64，不包含内置 PNG 编码。
 
+## Fresh-Agent 验收记录（2026-12-19）
+
+一次受控外部 Agent 验收已完成：
+
+- 新 Agent 只读到 `PRINCIPLES`、`CANVAS-CONTRACT`、`AGENT-ACCEPTANCE`、
+  `API-STYLE`、公开头和一份最小构建脚本，没有读取 `src/`、既有示例、测试
+  或 git 历史；
+- 独立写出约 1100 行的程序，只使用公开头文件；
+- 在真实 Wayland 窗口运行并捕获 1440×960 帧，21/21 项场景与像素检查通过：
+  Path 的 move/line/quad/cubic、填充与 styled stroke、纯色/线性/径向
+  Paint、Image（原始像素创建）、多 run Text、Path clip、变换栈、离屏 Layer
+  （alpha=0.86 + screen blend）以及自定义 Material filter；
+- 结果行：`FRESH_SCENE_RESULT ok=1 passed=21/21 ... material=used`；
+- 报告确认 Material 的 `location=0`/std430 push_constant 约定当时没有在
+  公开文档中逐字出现，Agent 用了常见 Vulkan 惯例推断；现已由
+  [`CANVAS-USAGE.md`](CANVAS-USAGE.md) 补齐最小公开说明。
+
+这证明“只读公开头/文档的 Agent 可以独立组合出一个受控复杂 Canvas 场景”，
+但仍不能替代任意新 Agent、任意程序的长期验收；完整验收方法和公开材料缺口
+见 [`CANVAS-USAGE.md`](CANVAS-USAGE.md)。生成的验收程序保留在临时验收
+目录，没有作为产品示例提交，以免把一次 Agent 运行误当核心 API。
+
 ## 当前边界
 
-- 这个验收证明公开 API 能组合出复杂场景并读回真实像素，不等于已证明任意
-  新 Agent 生成成功；后续应让外部 Agent 在仅给定公开文档/头文件的条件下重复。
+- 固定验收场景证明公开 API 能组合出复杂场景并读回真实像素；受控
+  Fresh-Agent 运行又证明上述场景可由只读公开材料的 Agent 独立生成。
+  这仍不等于已证明任意新 Agent 能生成任意程序；后续应持续重复此流程。
 - Agency `render.snapshot` 已接入；样例通过
   `libliui_agency_world_set_render_handler` 注册宿主 provider，用
   `render.snapshot` 取回同一帧；仍没有内置 PNG 编码，帧格式为 bgra8
