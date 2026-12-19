@@ -55,7 +55,7 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 混色 | `PaintBlend` / `LayerBlend` | 13 个值；Paint 8..12 自动全画布 Layer |
 | 阴影/发光 | `Shadow` + `Paint::set_shadow` / `set_glow` | 视觉派生效果，不改变布局 |
 | 裁剪 | `Canvas::push_clip` / `pop_clip`；自由函数 `push_clip_path(canvas, path)` / `pop_clip_path(canvas)` | 矩形裁剪 vs 路径裁剪；路径裁剪入口在 `path.hpp` |
-| 自定义着色 | `Material::create(canvas, fragment_spirv)` / `create_with_vertex`，`Paint` material | 需要 SPIR-V；材质资源同样要活到绘制提交 |
+| 自定义着色 | `Material::create(canvas, fragment_spirv)` / `create_with_vertex`，`Paint` material | 需要 SPIR-V；最后一次绘制后可销毁句柄，复用中的 Layer 要先清除/替换材质 |
 | 旧式纹理句柄 | `Canvas::create_texture` / `draw_texture` | 现成像素句柄；新程序优先 `Image` + Paint |
 | 变换 | `save`/`restore`、`translate`/`scale`/`rotate` | 在 Canvas 状态栈上生效 |
 
@@ -98,9 +98,10 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
   `Canvas::draw_text` 的 `y` 是基线。
 - **返回值**：`Text::draw` 成功返回 `expected<TextLayout>`，`Path` 构造和绘制
   函数返回 `expected`；不要默认它们是 `void`，也不要忽略错误。
-- **资源生命周期**：`Image`、`Gradient`、`Layer`、旧式 `Texture` 的公开创建
-  需要活动 Canvas；句柄在最后一次绘制调用返回后即可销毁，GPU texture 释放
-  延迟到帧边界，但销毁后不能再用句柄。`Material` 仍必须活到绘制提交。
+- **资源生命周期**：`Image`、`Gradient`、`Material`、`Layer`、旧式 `Texture`
+  的公开创建需要活动 Canvas；句柄在最后一次绘制调用返回后即可销毁，GPU
+  texture/uniform slot 释放延迟到帧完成，但销毁后不能再用句柄。`Layer` 若
+  之后还要绘制，必须先清除或替换它保存的 MaterialId。
 - **相机/捕获**：`capture_next` 回调收到整窗口、预乘 BGRA8；LAP
   `render.snapshot` 的帧由宿主提供。
 - **状态所有权**：应用/UI 拥有焦点、文本选区、Canvas 状态；World 持公共
@@ -140,17 +141,18 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
   连接。不要据此无限重试大请求，先用 `observe`/artifact 缩小观察范围。
   `scripts/lap` 客户端也使用同样的请求/响应边界，并把超限报告为明确的
   `LapError`。
-- `Gradient`/`Image`/`Texture`/`Layer` 的 GPU 销毁已经延迟到帧边界；仍不能
-  在销毁后继续使用 CPU 句柄。`Material` 仍需要活到绘制提交；不要用已经失效
-  的句柄做 LAP/CanvasAgency 同步。
+- `Gradient`/`Image`/`Texture`/`Layer`/`Material` 的 GPU 销毁已经延迟到
+  帧完成；仍不能在销毁后继续使用 CPU 句柄。`Layer` 若在下一帧继续绘制，
+  必须先清除或替换已销毁 Material 对应的材质；不要用已经失效的句柄做
+  LAP/CanvasAgency 同步。
 
 ### 8.2 成本与资源
 
 - 区分三类资源：**静态资源**（同一个 Canvas 生命周期内可复用的
   `Gradient`/`Image`/`Text`/`Material`）、**帧内一次性资源**（最后一次
   绘制调用之后即可销毁句柄）和**一次性绘制对象**（`Path` 等）。静态资源
-  不要每帧重建；`Gradient`/`Image`/`Texture`/`Layer` 的 GPU 销毁延迟到帧
-  边界，`Material` 仍需活到绘制提交。
+  不要每帧重建；`Gradient`/`Image`/`Texture`/`Layer`/`Material` 的 GPU 销毁
+  延迟到帧完成，Material 句柄可在最后一次绘制后丢弃。
 - 帧作用域 arena 不是生命周期安全伞，只是组织和复用方式：每帧清空并重建
   渐变等 GPU 资源仍会产生分配成本。能静态缓存的资源跨帧持有，否则先用
   真实帧基准测量。

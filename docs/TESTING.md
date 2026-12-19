@@ -4049,3 +4049,20 @@ ctest --test-dir build -R '^(agency\.unix|unixd\.protocol)$' --output-on-failure
 - 修复前 accept 返回 EINTR，fixture 以服务错误退出；
 - 本地 connect 的 EINTR 重试覆盖 unix client、Agency/unixd socket probe 与
   景备份 helper；正常 Unix socket/ABI 测试保持通过。
+
+
+## 192. Material 句柄延迟释放（B-625，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+```
+
+- 离屏测试在帧回调内创建 `material_extra` + Layer，完成 end_layer 后立即
+  destroy Material 和 Layer，再验证像素仍是材质变换后的
+  `(73,192,229)`；
+- 旧实现的帧提交前 null 材质会让 pending material job 被跳过；该用例在
+  旧实现下明确失败，修复后通过；
+- `core.gfx_device_lost`、`core.canvas_wayland` 同受影响头文件的测试需在
+  renderer 布局变化后重编译；重编译后均通过；
+- 内部 filter 材质仍在提交末尾释放，公开 Material 只按 GPU 完成序号退役，
+  不改变像素输出或公开 ABI。

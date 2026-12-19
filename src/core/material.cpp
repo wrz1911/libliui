@@ -204,10 +204,10 @@ libliui_core_material_destroy(libliui_core_material *material) {
         return;
     }
     if (current(material) && material->id != 0) {
-        // A filter pipeline may still be referenced by an in-flight command
-        // buffer; wait for the renderer before destroying the pipeline.
-        material->renderer->wait_idle();
-        material->renderer->destroy_material(material->id);
+        // A filter pipeline may still be referenced by the frame currently
+        // being recorded or submitted. The renderer releases its resources
+        // after that submission completes.
+        material->renderer->defer_destroy_material_late(material->id);
     }
     delete material;
 }

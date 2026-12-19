@@ -250,7 +250,9 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
   路径/GPU 基准；
 - 资源生命周期陷阱已补内核级修复（B-611）：Gradient/Image/Texture/Layer 的
   GPU texture 销毁延迟到帧边界，临时资源可在最后一次绘制后丢弃；CPU 句柄
-  销毁后仍不可再用，Material 仍需活到绘制提交。LLM 生成程序仍可能每帧重建
+  销毁后仍不可再用。B-625 起 Material 句柄也可在最后一次绘制后丢弃，uniform
+  slot 在 GPU 提交完成后释放；仍在复用的 Layer 必须先清除/替换材质。LLM
+  生成程序仍可能每帧重建
   静态渐变/图片，成本需要真实帧基准来量化；
 - Canvas P4 的真实窗口路径基准已补（B-612）：64 条路径复用/每帧重建同几何
   约 0.034/0.057ms，每帧新几何约 20.8ms；它测的是 frame callback 记录成本，

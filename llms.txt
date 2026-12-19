@@ -77,8 +77,11 @@
 - `Image`, `Gradient`, `Layer`, and `Material` creation needs an active Canvas.
   GPU texture destruction for Gradient/Image/Layer/Texture is deferred to the
   frame boundary, so a handle may be dropped after its last draw call in that
-  frame; do not use a handle after destroy. Material still must stay alive
-  until its draw is submitted. Path and Text can be built ahead of time.
+  frame; do not use a handle after destroy. Material handles may also be
+  dropped after their last draw call; their uniform slot is released when the
+  submission completes. A Layer that will be drawn again must clear or
+  replace its material before destroying that Material. Path and Text can be
+  built ahead of time.
 - Window captures are premultiplied BGRA8 at physical pixels; LAP
   `render.snapshot` can return BGRA8 or PNG depending on the host.
 

@@ -792,6 +792,8 @@
   4 MiB，错误为明确 `LapError`；
 - 本地 UDS EINTR 重试（B-624）：单客户端 Agency accept4 与各处本地 connect
   不再因普通信号打断而失败；
+- Material 延迟释放（B-625）：公开 Material 句柄最后一次绘制后可销毁，
+  uniform slot 按 GPU 完成序号释放；离屏瞬态 Material 回归通过；
 - 可选 `libliui_jing`（景）：libliui 当前持续维护、可验证的真实应用段与落地
   窗口；原生窗口、愿望输入、OpenAI-compatible 模型
   请求、Agent Loop、shell 审批与真实 `libliui_unix` 执行；默认 Light 三栏界面、
@@ -828,7 +830,7 @@
 - 资源 GPU 延迟销毁（B-611）：Gradient/Image/旧式 Texture/Layer 句柄销毁时
   通过 renderer 延迟到帧边界释放；离屏瞬态 Gradient 曾可复现
   `VK_ERROR_DEVICE_LOST`，现与瞬态 Image/Texture、真实窗口瞬态 Gradient
-  回归一起通过；`Material` 仍需活到绘制提交；
+  回归一起通过；B-625 起 Material 也延迟释放；
 - 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
   inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
   `jing.agent` 覆盖普通事件、递归和真实队列溢出；

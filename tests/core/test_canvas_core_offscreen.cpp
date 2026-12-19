@@ -2245,6 +2245,59 @@ int main() {
         if (material_layer != nullptr) {
             libliui_core_layer_destroy(material_layer);
         }
+        libliui_core_material *transient_material = nullptr;
+        libliui_core_layer *transient_layer = nullptr;
+        check(libliui_core_material_create(&helper, material_extra_spv,
+                                           sizeof(material_extra_spv),
+                                           &transient_material) ==
+                      LIBLIUI_RESULT_OK &&
+                  transient_material != nullptr,
+              "transient material can be created");
+        const float transient_extra[3] = {0.25f, 0.5f, 0.75f};
+        check(libliui_core_material_set_extra_params(transient_material,
+                                                      transient_extra) ==
+                      LIBLIUI_RESULT_OK,
+              "transient material extra params can be set");
+        check(libliui_core_layer_create(&helper, &transient_layer) ==
+                      LIBLIUI_RESULT_OK &&
+                  transient_layer != nullptr,
+              "transient material layer can be created");
+        if (transient_material != nullptr && transient_layer != nullptr) {
+            check(libliui_core_layer_set_material(transient_layer,
+                                                  transient_material) ==
+                      LIBLIUI_RESULT_OK,
+                  "transient material can be attached");
+            const auto transient_image =
+                render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_begin_layer(
+                              &canvas, transient_layer) ==
+                              LIBLIUI_RESULT_OK,
+                          "transient material layer can begin");
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &solid) == LIBLIUI_RESULT_OK,
+                          "transient material content can be drawn");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "transient material layer can end");
+                    libliui_core_material_destroy(transient_material);
+                    transient_material = nullptr;
+                    libliui_core_layer_destroy(transient_layer);
+                    transient_layer = nullptr;
+                });
+            const auto transient_pixel =
+                pixel_at(transient_image, 64, 64);
+            check(near(transient_pixel.r, 73) &&
+                      near(transient_pixel.g, 192) &&
+                      near(transient_pixel.b, 229) &&
+                      transient_pixel.a >= 240,
+                  "transient material handle survives until submit");
+        }
+        if (transient_layer != nullptr) {
+            libliui_core_layer_destroy(transient_layer);
+        }
+        if (transient_material != nullptr) {
+            libliui_core_material_destroy(transient_material);
+        }
         libliui_core_layer *nested_material_outer = nullptr;
         libliui_core_layer *nested_material_inner = nullptr;
         check(libliui_core_layer_create(&helper, &nested_material_outer) ==

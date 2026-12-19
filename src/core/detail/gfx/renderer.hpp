@@ -215,6 +215,10 @@ namespace libliui::gfx {
             std::span<const float> vertices, bool even_odd);
         // Destroys a material after the jobs that reference it have executed.
         void defer_destroy_material(MaterialId material);
+        // Defers a public material handle until its frame completion; the
+        // material id is never reused, so the handle can be dropped after the
+        // last draw that references it.
+        void defer_destroy_material_late(MaterialId material);
         bool set_material_texture(MaterialId material, std::uint32_t slot,
                                   TextureId texture);
         // Queues a filter pass: source render texture -> destination render
@@ -347,6 +351,10 @@ namespace libliui::gfx {
             Texture texture;
             TextureId id;
         };
+        struct RetiredMaterial {
+            uint64_t serial;
+            MaterialId id;
+        };
 
         void recreate(Target &t);
         void initialize();
@@ -391,6 +399,7 @@ namespace libliui::gfx {
         void release_staging_chunks();
         void flush_deferred_textures();
         void flush_deferred_materials();
+        void retire_deferred_materials();
         void mark_all_completed();
         void poll_completed();
         VkPipeline pipeline_for(VkFormat format, uint32_t blend_mode,
@@ -431,6 +440,7 @@ namespace libliui::gfx {
         std::vector<TextureId> free_slots_;
         std::vector<TextureId> deferred_textures_;
         std::vector<MaterialId> deferred_materials_;
+        std::vector<MaterialId> deferred_public_materials_;
         VkPipelineLayout path_mask_layout_ = VK_NULL_HANDLE;
         VkPipeline path_stencil_even_ = VK_NULL_HANDLE;
         VkPipeline path_stencil_nonzero_ = VK_NULL_HANDLE;
@@ -444,6 +454,7 @@ namespace libliui::gfx {
         std::vector<Staging> staging_pool_;
         std::vector<RetiredStaging> retired_staging_;
         std::vector<RetiredTexture> retired_textures_;
+        std::vector<RetiredMaterial> retired_materials_;
         uint64_t submitted_ = 0, completed_ = 0;
         std::move_only_function<void(uint8_t *, uint32_t, uint32_t)> capture_;
         const Target *capture_target_ = nullptr;

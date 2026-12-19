@@ -50,11 +50,13 @@ auto window = Window::create(
 
 - `Canvas` 只在帧回调内有效；
 - `Image`、`Gradient`、`Material`、`Layer` 的公开创建函数需要当前活动 `Canvas`；
-- GPU texture 销毁是延迟的：`Gradient`/`Image`/旧式 `Texture`/`Layer` 的句柄在
-  最后一次绘制调用返回后即可销毁，renderer 会把实际 texture 释放推迟到本帧
-  提交/读回之后；但销毁后不要再使用该 CPU 句柄。`Material` 仍必须活到引用
-  它的绘制提交（其销毁会等待 renderer idle）；静态资源跨帧复用仍是性能选择，
-  不是避免悬空引用的唯一方法；
+- GPU texture/材质资源销毁是延迟的：`Gradient`/`Image`/旧式 `Texture`/`Layer`
+  的句柄在最后一次绘制调用返回后即可销毁，renderer 会把实际 texture 释放推迟
+  到本帧提交/读回之后；但销毁后不要再使用该 CPU 句柄。`Material` 句柄也可以
+  在最后一次引用它的绘制调用后销毁，其 uniform slot 在 GPU 提交完成后释放；
+  `Layer` 保存的是 MaterialId，如果该 Layer 之后还要绘制，必须先清除或替换
+  材质再销毁 Material。静态资源跨帧复用仍是性能选择，不是避免悬空引用的唯一
+  方法；
 - `Layer` 在 `begin_layer`/`end_layer`（或对应 C++ helper）之间使用；销毁前
   不能提前丢弃正在 begin/end 中使用的句柄；`end_layer` 返回后可以销毁句柄，
   GPU texture 的实际释放会延迟到帧边界。

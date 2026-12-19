@@ -36,10 +36,12 @@ typedef struct libliui_core_material libliui_core_material;
  * textures[nonuniformEXT(pc.source_index)] (GL_EXT_nonuniform_qualifier).
  * fragment_spirv must be a valid SPIR-V module for the active Vulkan 1.3
  * device and compile for the R16G16B16A16_SFLOAT render target. Material
- * creation requires an active Canvas. A Material must outlive the render
- * passes that reference it; Layer stores a MaterialId, so destroying the
- * Material before a pending Layer filter silently drops that filter. Destroy
- * waits for the renderer before releasing the pipeline. A Vulkan device-loss
+ * creation requires an active Canvas. A Material handle may be destroyed after
+ * the draw call that uses it returns; its uniform slot is released only after
+ * that frame's submission completes, and the cached pipeline remains owned by
+ * the renderer. A Layer
+ * stores a MaterialId, so a layer that will be drawn again must clear or
+ * replace its material before the Material is destroyed. A Vulkan device-loss
  * recovery invalidates existing material handles; destroy remains safe, while
  * setters return INVALID_STATE.
  */

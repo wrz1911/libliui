@@ -121,7 +121,10 @@
   Pipeline 固定 RGBA16F；另支持 Material Paint（`LIBLIUI_CORE_PAINT_MATERIAL` /
   `libliui_core_paint.material_object` / C++ `paint_from_material`）在路径填充
   与描边时通过临时 Layer + 路径 mask 施加材质，shader 的 source 是白色路径
-  覆盖/描边覆盖；可以在已有 Layer 内使用（临时层成为嵌套 Layer）。已有材质
+  覆盖/描边覆盖；可以在已有 Layer 内使用（临时层成为嵌套 Layer）。Material
+  句柄在其最后一次引用它的绘制调用后即可销毁，renderer 按提交完成序号回收
+  材质 uniform slot，共享 pipeline 缓存继续由 renderer 持有；如果保存
+  MaterialId 的 Layer 之后还要绘制，必须先清除或替换该材质再销毁句柄。已有材质
   pipeline 缓存与动态 UBO offset；设备丢失恢复会保留 `VkInstance`/物理设备，
   重建逻辑设备、Renderer 资源与 Target 交换链，并自动重试触发丢失的帧
   （最多 3 次），恢复前的公开 texture/image/material/layer 句柄失效；

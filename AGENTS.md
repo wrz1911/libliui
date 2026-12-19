@@ -132,9 +132,14 @@
 - 资源 GPU 销毁延迟（B-611）：`Gradient`、`Image`、旧式 `Texture` 和 `Layer`
   的句柄销毁时改走 `Renderer::defer_destroy_texture`，在帧提交/读回后统一
   释放；修复了离屏瞬态 Gradient 触发的 `VK_ERROR_DEVICE_LOST`。CPU 句柄
-  销毁后仍不可使用，`Material` 仍必须活到绘制提交。公开文档已同步这一语义；
+  销毁后仍不可使用。B-625 起 `Material` 句柄也采用 GPU 完成后的延迟释放；
+  公开文档已同步这一语义；
   静态资源仍应缓存以省成本。测试 `core.canvas_core_offscreen` 覆盖瞬态
   Gradient/Image/Texture，`core.canvas_wayland` 覆盖真实窗口瞬态 Gradient。
+- Material 延迟释放（B-625）：公开 `Material` 句柄在最后一次绘制调用后即可
+  销毁；uniform slot 按提交完成序号延迟释放，pipeline 仍由 renderer 缓存。
+  `Layer` 保存 MaterialId，复用 Layer 前必须清除/替换材质。离屏瞬态
+  Material 测试在旧实现下失败，修复后通过。
 - 真实窗口路径基准（B-612）：新增
   `tests/benchmark/window_canvas_bench.cpp` 与
   `scripts/bench-window-canvas.sh`；64 条路径、5 帧预热 + 30 帧：reuse/recreate

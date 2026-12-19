@@ -301,6 +301,9 @@ namespace libliui::gfx {
             free_slots_.push_back(r.id);
         }
         retired_textures_.clear();
+        retired_materials_.clear();
+        deferred_materials_.clear();
+        deferred_public_materials_.clear();
         for (const auto &t : textures_) {
             release_image(t);
         }
@@ -393,7 +396,9 @@ namespace libliui::gfx {
         free_slots_.clear();
         deferred_textures_.clear();
         deferred_materials_.clear();
+        deferred_public_materials_.clear();
         retired_textures_.clear();
+        retired_materials_.clear();
         jobs_.clear();
         copies_.clear();
         upload_regions_.clear();
@@ -1318,6 +1323,12 @@ namespace libliui::gfx {
         }
     }
 
+    void Renderer::defer_destroy_material_late(MaterialId material_id) {
+        if (material_id != 0) {
+            deferred_public_materials_.push_back(material_id);
+        }
+    }
+
     bool Renderer::apply_material(TextureId dest, TextureId source,
                                   MaterialId material_id) {
         if (material_id == 0 || material_id > materials_.size() ||
@@ -2069,6 +2080,7 @@ namespace libliui::gfx {
         }
         flush_deferred_textures();
         flush_deferred_materials();
+        retire_deferred_materials();
     }
 
     std::pair<VkBuffer, VkDeviceMemory> Renderer::copy_to_host(
@@ -2199,6 +2211,8 @@ namespace libliui::gfx {
         }
         vkUnmapMemory(dev, memory);
         flush_deferred_textures();
+        retire_deferred_materials();
+        poll_completed();
         return result;
     }
 
@@ -2650,6 +2664,20 @@ namespace libliui::gfx {
         }
     }
 
+    void Renderer::retire_deferred_materials() {
+        if (deferred_public_materials_.empty()) {
+            return;
+        }
+        const std::vector<MaterialId> pending =
+            std::move(deferred_public_materials_);
+        deferred_public_materials_.clear();
+        for (const MaterialId id : pending) {
+            if (id != 0) {
+                retired_materials_.push_back({submitted_, id});
+            }
+        }
+    }
+
     void Renderer::poll_completed() {
         uint64_t min_pending = UINT64_MAX;
         for (const auto &t : targets_) {
@@ -2678,6 +2706,13 @@ namespace libliui::gfx {
             }
             release_image(r.texture);
             free_slots_.push_back(r.id);
+            return true;
+        });
+        std::erase_if(retired_materials_, [this](const RetiredMaterial &r) {
+            if (r.serial > completed_) {
+                return false;
+            }
+            destroy_material(r.id);
             return true;
         });
     }
