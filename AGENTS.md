@@ -806,4 +806,7 @@
   当前授权层次见 `docs/AGENCY-PROTOCOL.md` §4.1。审批面板用 `HOST_ONLY`
   标记：Agent 的 snapshot/describe/act/event 过滤，AT-SPI 仍可见（B-561）；
   拥有 `input` 的 Agent 仍可能按坐标点击，这是当前已知边界。Notepad 设置
-  面板可列 pending/active 连接并逐个断开（B-562）。
+  面板可列 pending/active 连接并逐个断开（B-562）；`--agent-protocol-ask`
+  提供逐连接审批和能力缩减，设置/审批面板打开时忽略 Agent `input.inject`
+  （B-563）；“记住设置”显式持久化总开关/审批模式（B-564），不保存逐连接
+  授权。

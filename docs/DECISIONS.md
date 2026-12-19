@@ -628,6 +628,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-560 | 授权层次与断连：新增 `libliui_agency_server_disconnect_all` 与 Host 包装，下一次 poll/serve 关闭所有已连接/待授权客户端并清理 pending；Notepad 关闭“允许 Agent 协议接入”时调用它。文档区分默认允许（景的静态 grant）、应用级开关（Notepad）与逐连接审批（pending API/demo 待做） | 开关关闭应当撤销，而不是只拦新连接；不同应用可选择不同授权入口，底层 Grant/队列不变；逐连接审批 UI 仍待，宿主专属投影由 B-561 补上；B-559、B-558 |
 | B-561 | Host-only 节点投影：UI/Agency 增加 `LIBLIUI_UI_A11Y_FLAG_HOST_ONLY` / `LIBLIUI_AGENCY_NODE_HOST_ONLY`，Notepad 审批设置面板标记为 host-only；Agent 的 snapshot/describe/act/event 过滤 host-only，AT-SPI 仍使用全量 World；`core.agency_world` 与 Notepad 真实开关测试覆盖 | 审批控件不应成为 Agent 可操作节点；AT 用户仍能到达；保留在同一 World 中以减少第二棵树。边界：拥有 input 的 Agent 仍可能通过坐标点击；独立宿主窗口/系统 portal 另做；B-559、B-560 |
 | B-562 | 连接可见性与单断连：新增 `libliui_agency_server_list_clients`（pending/active、peer、profile、capabilities 快照）与 `disconnect_client`，Host 包装同名；Notepad 设置面板列出连接并逐个“断开”，总开关关闭仍断开全部；真实 AT-SPI 测试覆盖 | 让应用级开关具备可见授权状态；不把连接列表放进 Agent 可操作的 World；快照在 server 线程更新、跨线程读取加锁；B-560、B-561 |
+| B-563 | Notepad 逐连接审批 demo：`--agent-protocol-ask` + 设置面板“待授权 Agent 请求”，显示 PID/profile/请求能力，六项能力开关可缩减后允许/拒绝；审批面板 host-only，设置/审批面板打开时 Agent `input.inject` 被忽略；真实 AT-SPI 测试 `ui_agency.notepad_agent_prompt`；`--agency` 默认允许不变 | 把“用户逐个决定、可缩减”落到真实应用；同时验证 pending 队列到 UI 的完整路径；不把审批控件放进 Agent World。坐标输入完全隔离仍需要独立窗口/系统 portal；B-559、B-562 |
+| B-564 | Notepad 授权设置持久化：设置面板“记住设置”显式保存总开关/逐连接审批模式到 `$XDG_CONFIG_HOME/libliui/notepad-agent-protocol.conf`（文件 0600）；启动时仅在 remember=1 时恢复；不持久化逐连接授权；`ui_agency.notepad_agent_persistence` 覆盖重启恢复 | 持久化必须显式选择、可见、可撤销；默认关闭；只保存宿主策略，不把逐连接同意永久化；B-563、B-562 |
 
 ## 3. 继承自 Lyren
 

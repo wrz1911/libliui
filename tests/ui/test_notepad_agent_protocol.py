@@ -120,6 +120,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="libliui-notepad-agent-") as directory:
         socket_path = os.path.join(directory, "agent.sock")
+        env["XDG_CONFIG_HOME"] = os.path.join(directory, "config")
         process = subprocess.Popen(
             [
                 sys.argv[1],
@@ -146,7 +147,11 @@ def main() -> int:
             while time.monotonic() < deadline:
                 for index in range(desktop.get_child_count()):
                     child = desktop.get_child_at_index(index)
-                    if child is not None and (child.get_name() or "") == "libliui notepad":
+                    if (
+                        child is not None
+                        and (child.get_name() or "") == "libliui notepad"
+                        and child.get_process_id() == process.pid
+                    ):
                         app = child
                         break
                 if app is not None:

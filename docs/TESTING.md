@@ -3345,3 +3345,23 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
   再关闭总开关会断开第二个连接；
 - 底层 `core.agency_world` 断言 host-only 节点在宿主快照中可见、Agent 快照
   被过滤、Agent `act` 被拒绝。
+
+
+## 143. Notepad 逐连接审批、能力缩减与持久化（B-563/B-564，2026-12-19）
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^ui_agency\.notepad_agent_(prompt|persistence)$' \
+  --output-on-failure
+```
+
+- `ui_agency.notepad_agent_prompt`：以 `--agent-protocol-ask` 启动，设置面板
+  打开总开关；Agent 连接后不自动批准，设置面板出现“待授权 Agent 请求”；
+  通过 AT-SPI 关闭 `act` 能力开关后点击“允许”，hello 返回的能力只剩
+  `observe`；
+- `ui_agency.notepad_agent_persistence`：在临时 `XDG_CONFIG_HOME` 下打开总
+  开关和“记住设置”并重启；第二次启动无需任何点击即可批准 hello；
+- “记住设置”只写 `$XDG_CONFIG_HOME/libliui/notepad-agent-protocol.conf`
+  （或 `~/.config/...`）中的总开关/审批模式，不持久化逐连接授权；
+- 设置/审批面板打开时 Agent 的 `input.inject` 被忽略；真实输入与 AT-SPI 不受
+  影响。独立宿主窗口或系统 portal 仍是更强的后续边界。

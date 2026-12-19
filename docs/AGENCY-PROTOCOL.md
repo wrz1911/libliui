@@ -29,7 +29,9 @@
   `LIBLIUI_AGENCY_NODE_HOST_ONLY` 标记，Agent Session 不可见也不可 act，AT-SPI
   仍可见（B-561）；宿主可通过 `libliui_agency_server_list_clients` 查看
   pending/active 连接，并通过 `disconnect_client` 断开单个连接（B-562）；
-  其余参考应用仍使用开发期静态 grant；
+  Notepad 另可设置“逐连接审批”在设置面板逐个允许/拒绝/缩减 hello 请求，并
+  可显式“记住设置”到下次启动（B-563/B-564）；其余参考应用仍使用开发期静态
+  grant；
 - AT-SPI 兼容投影：独立可选库 `libliui_agency_atspi`（`include/libliui/agency/
   atspi.h`、`src/agency/atspi.cpp`），把 World 快照映射到 AT-SPI 投影；
   支持节点/角色/状态/文本/动作映射、AT DoAction -> World action、Value ->
@@ -169,8 +171,12 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
   节点标记为 host-only（B-561）：AT-SPI 能看到并操作，Agent 的 snapshot /
   describe / act / event 都过滤它们。设置面板还列出当前 pending/active 连接
   （PID、profile、能力）并提供逐个“断开”，由 `list_clients` /
-  `disconnect_client` 驱动（B-562）。`--agency SOCKET` 仍是开发期静态全权
-  路径，两者不能同时使用；
+  `disconnect_client` 驱动（B-562）。`--agent-protocol-ask` 开启逐连接审批：
+  待授权请求在设置面板显示 peer/profile/请求能力，可用各能力开关缩减后允许
+  或拒绝；“记住设置”只持久化总开关/审批模式等宿主设置，不保存逐连接授权
+  （B-563/B-564）。设置面板打开或待授权请求存在时，Agent 的 `input.inject`
+  被忽略（真实用户输入与 AT-SPI 不受影响）。`--agency SOCKET` 仍是开发期
+  静态全权路径，两者不能同时使用；
 - 真实宿主接入：Notepad 新增 `--agency SOCKET`，用 `server_poll(0)` 在 UI 线程
   驱动多客户端 server，每帧把 `Ui` 无障碍树同步进 World，World action 通过
   `libliui_ui_agency_dispatch_action_args` 回到 `Ui::request_activate` /
@@ -289,7 +295,7 @@ Node 的 ID 必须在同一 World 的生命周期内稳定；同一对象在屏�
 |---|---|---|
 | 默认允许 | 服务端创建 Session 时直接给静态 Grant，不为连接请求发布 pending | 景的 `--agency SOCKET` 开发/默认允许路径 |
 | 应用级开关 | 服务端 `AUTHORIZE_AT_HELLO` 发布请求，应用按自身开关批准或拒绝；关闭时可断开已有 Session | Notepad 的 `--agent-protocol SOCKET` + 设置开关（B-559/B-560） |
-| 逐连接审批 | 服务端发布 pending hello，宿主按 peer/profile/capability 逐个决定 | `next_authorization` / `decide_authorization`；真实应用 demo 待做 |
+| 逐连接审批 | 服务端发布 pending hello，宿主按 peer/profile/capability 逐个决定，可缩减 | Notepad 的 `--agent-protocol-ask` + 设置面板逐请求“允许/拒绝”与能力开关（B-563） |
 
 默认允许不是“没有授权”，而是宿主在打开服务端/授予静态 Grant 时已经作出
 选择；开关与逐连接审批是更细的授权入口。

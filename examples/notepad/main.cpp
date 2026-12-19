@@ -56,6 +56,11 @@ using libliui::ui::Rect;
 using libliui::ui::TextStyle;
 using libliui::ui::Theme;
 
+struct AgentPendingPrompt {
+    libliui_agency_authorization authorization{};
+    std::uint32_t selected_capabilities = 0;
+};
+
 struct NotepadState {
     enum class Dialog { none, open, save_as, about, find };
 
@@ -78,8 +83,11 @@ struct NotepadState {
     bool initial_focus = false;
     bool agent_protocol_available = false;
     bool agent_protocol_enabled = false;
+    bool agent_protocol_ask = false;
+    bool agent_protocol_remember = false;
     bool settings_panel_open = false;
     std::vector<libliui_agency_client_info> agent_clients;
+    std::optional<AgentPendingPrompt> agent_prompt;
     bool shadow_panel_open = false;
     bool shadow_panel_dragging = false;
     float shadow_panel_x = 720.0f;
@@ -87,6 +95,80 @@ struct NotepadState {
     float shadow_panel_grab_x = 0.0f;
     float shadow_panel_grab_y = 0.0f;
 };
+
+struct AgentProtocolConfig {
+    bool remember = false;
+    bool enabled = false;
+    bool ask = false;
+};
+
+std::filesystem::path agent_protocol_config_path() {
+    const char *xdg = std::getenv("XDG_CONFIG_HOME");
+    if (xdg != nullptr && xdg[0] != '\0') {
+        return std::filesystem::path(xdg) / "libliui" /
+               "notepad-agent-protocol.conf";
+    }
+    const char *home = std::getenv("HOME");
+    if (home != nullptr && home[0] != '\0') {
+        return std::filesystem::path(home) / ".config" / "libliui" /
+               "notepad-agent-protocol.conf";
+    }
+    return {};
+}
+
+AgentProtocolConfig load_agent_protocol_config() {
+    AgentProtocolConfig config;
+    const std::filesystem::path path = agent_protocol_config_path();
+    if (path.empty()) {
+        return config;
+    }
+    std::ifstream input(path);
+    if (!input) {
+        return config;
+    }
+    std::string line;
+    while (std::getline(input, line)) {
+        if (line == "remember=1") {
+            config.remember = true;
+        } else if (line == "enabled=1") {
+            config.enabled = true;
+        } else if (line == "ask=1") {
+            config.ask = true;
+        }
+    }
+    return config;
+}
+
+void save_agent_protocol_config(const NotepadState &state) {
+    const std::filesystem::path path = agent_protocol_config_path();
+    if (path.empty()) {
+        return;
+    }
+    std::error_code error;
+    if (!state.agent_protocol_remember) {
+        std::filesystem::remove(path, error);
+        return;
+    }
+    if (!path.parent_path().empty()) {
+        std::filesystem::create_directories(path.parent_path(), error);
+        if (error) {
+            return;
+        }
+    }
+    std::ofstream output(path, std::ios::trunc);
+    if (!output) {
+        return;
+    }
+    output << "remember=1\n"
+           << "enabled=" << (state.agent_protocol_enabled ? 1 : 0)
+           << "\nask=" << (state.agent_protocol_ask ? 1 : 0) << "\n";
+    output.close();
+    std::filesystem::permissions(
+        path,
+        std::filesystem::perms::owner_read |
+            std::filesystem::perms::owner_write,
+        std::filesystem::perm_options::replace, error);
+}
 
 struct NotepadAgencyRuntime {
     libliui_agency_host *host = nullptr;
@@ -224,6 +306,13 @@ libliui_result LIBLIUI_CALL notepad_input(
     if (runtime == nullptr || runtime->window == nullptr ||
         event_json == nullptr) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    if (runtime->state != nullptr &&
+        (runtime->state->settings_panel_open ||
+         runtime->state->agent_prompt.has_value())) {
+        // Host-owned consent surfaces are not reachable through injected
+        // input. Real user input and AT-SPI continue on their own paths.
+        return LIBLIUI_RESULT_OK;
     }
     try {
         const nlohmann::json event = nlohmann::json::parse(event_json);
@@ -514,6 +603,7 @@ int main(int argc, char **argv) {
     bool atspi_requested = false;
     std::optional<std::string> agency_socket;
     std::optional<std::string> agent_protocol_socket;
+    bool agent_protocol_ask_requested = false;
     float initial_oversample = 2.0f;
     std::string initial_path = "notes.txt";
     for (int i = 1; i < argc; ++i) {
@@ -540,6 +630,10 @@ int main(int argc, char **argv) {
             agent_protocol_socket = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--agent-protocol-ask") {
+            agent_protocol_ask_requested = true;
+            continue;
+        }
         if (argument == "--text-oversample" && i + 1 < argc) {
             char *end = nullptr;
             const float value = std::strtof(argv[++i], &end);
@@ -555,7 +649,8 @@ int main(int argc, char **argv) {
             std::fprintf(stderr,
                          "usage: %s [--quit-after-ms N] [--atspi] "
                          "[--agency SOCKET] [--agent-protocol SOCKET] "
-                         "[--text-oversample 1..4] [file]\n",
+                         "[--agent-protocol-ask] [--text-oversample 1..4] "
+                         "[file]\n",
                          argv[0]);
             return 2;
         }
@@ -573,6 +668,18 @@ int main(int argc, char **argv) {
         state.oversample = initial_oversample;
         state.agent_protocol_available =
             agent_protocol_socket.has_value();
+        if (agent_protocol_socket) {
+            const AgentProtocolConfig persisted =
+                load_agent_protocol_config();
+            state.agent_protocol_remember = persisted.remember;
+            if (persisted.remember) {
+                state.agent_protocol_enabled = persisted.enabled;
+                state.agent_protocol_ask = persisted.ask;
+            }
+        }
+        if (agent_protocol_ask_requested) {
+            state.agent_protocol_ask = true;
+        }
         std::string error;
         if (std::filesystem::exists(state.path)) {
             if (read_file(state.path, state.text, error)) {
@@ -1422,12 +1529,16 @@ int main(int argc, char **argv) {
             }
 
             constexpr float settings_panel_w = 440.0f;
+            const bool has_prompt = state.agent_prompt.has_value();
             const std::size_t visible_clients = std::min<std::size_t>(
                 state.agent_clients.size(), 4);
+            const float clients_y = has_prompt ? 404.0f : 228.0f;
             const float settings_panel_h =
-                visible_clients == 0
-                    ? 200.0f
-                    : 170.0f + 32.0f * static_cast<float>(visible_clients);
+                clients_y + 24.0f +
+                (visible_clients == 0
+                     ? 24.0f
+                     : 32.0f * static_cast<float>(visible_clients)) +
+                8.0f;
             if (state.settings_panel_open) {
                 const float settings_x = std::clamp(
                     w - settings_panel_w - 16.0f, 8.0f,
@@ -1444,7 +1555,8 @@ int main(int argc, char **argv) {
                         panel.painter().rect(r, t.elevated, 14.0f,
                                              t.surface_edge(1.3f), 1.0f);
                         panel.label(
-                            {r.x + 16.0f, r.y + 8.0f, r.w - 64.0f, 24.0f},
+                            {r.x + 16.0f, r.y + 8.0f, r.w - 64.0f,
+                             24.0f},
                             "设置",
                             t.style(libliui::ui::type::heading, t.text));
                         if (panel.button(
@@ -1460,6 +1572,7 @@ int main(int argc, char **argv) {
                         const TextStyle caption =
                             t.style(libliui::ui::type::caption,
                                     t.text_dim);
+
                         panel.label(
                             {r.x + 16.0f, r.y + 48.0f, r.w - 104.0f,
                              24.0f},
@@ -1478,43 +1591,206 @@ int main(int argc, char **argv) {
                                 state.agent_protocol_enabled =
                                     protocol_on;
                                 changed = true;
-                                if (!protocol_on && was_on && agency) {
-                                    (void)libliui_agency_host_disconnect_all(
-                                        agency->host);
+                                if (!protocol_on) {
+                                    state.agent_prompt.reset();
+                                    if (was_on) {
+                                        if (agency) {
+                                            (void)libliui_agency_host_disconnect_all(
+                                                agency->host);
+                                        }
+                                    }
                                 }
+                                save_agent_protocol_config(state);
                             }
                         }
                         panel.accessibility_description(
                             "允许新的 Agent 会话接入 Notepad；关闭时会断开已有会话");
                         panel.label(
-                            {r.x + 16.0f, r.y + 82.0f, r.w - 32.0f,
+                            {r.x + 16.0f, r.y + 78.0f, r.w - 32.0f,
                              24.0f},
                             state.agent_protocol_available
-                                ? "开启后，新的 Agent 连接会在 session.hello 时自动获得本应用授予的能力。"
-                                : "当前启动未提供 Agent 协议通道；开发者可用 --agent-protocol SOCKET 启动。",
+                                ? "总开关；关闭会拒绝新连接并断开已有 Agent 会话。"
+                                : "未提供 Agent 协议通道；开发者可用 --agent-protocol SOCKET 启动。",
                             caption);
+
                         panel.label(
-                            {r.x + 16.0f, r.y + 112.0f, r.w - 32.0f,
+                            {r.x + 16.0f, r.y + 108.0f, r.w - 104.0f,
                              24.0f},
-                            "关闭后会拒绝新连接，并断开已有 Agent 会话。",
-                            caption);
+                            "逐连接审批", body);
+                        bool ask_on = state.agent_protocol_ask;
+                        if (panel.toggle(
+                                panel.id("notepad-agent-ask-toggle"),
+                                {r.right() - 64.0f, r.y + 108.0f, 48.0f,
+                                 24.0f},
+                                ask_on)) {
+                            state.agent_protocol_ask = ask_on;
+                            changed = true;
+                            save_agent_protocol_config(state);
+                        }
+                        panel.accessibility_description(
+                            "逐连接审批：新连接等待用户允许或拒绝");
                         panel.label(
-                            {r.x + 16.0f, r.y + 142.0f, r.w - 32.0f,
-                             20.0f},
-                            "当前 Agent 连接",
+                            {r.x + 16.0f, r.y + 138.0f, r.w - 32.0f,
+                             24.0f},
+                            "开启后，新连接会在本面板等待允许或拒绝，并可缩减能力。",
                             caption);
+
+                        panel.label(
+                            {r.x + 16.0f, r.y + 168.0f, r.w - 104.0f,
+                             24.0f},
+                            "记住设置", body);
+                        bool remember_on =
+                            state.agent_protocol_remember;
+                        if (panel.toggle(
+                                panel.id("notepad-agent-remember-toggle"),
+                                {r.right() - 64.0f, r.y + 168.0f, 48.0f,
+                                 24.0f},
+                                remember_on)) {
+                            state.agent_protocol_remember = remember_on;
+                            changed = true;
+                            save_agent_protocol_config(state);
+                        }
+                        panel.accessibility_description(
+                            "记住这些开关到下次启动");
+                        panel.label(
+                            {r.x + 16.0f, r.y + 198.0f, r.w - 32.0f,
+                             24.0f},
+                            "只记住这些开关；逐连接授权本身不保存。",
+                            caption);
+
+                        if (state.agent_prompt.has_value()) {
+                            AgentPendingPrompt &prompt =
+                                *state.agent_prompt;
+                            const libliui_agency_authorization &auth =
+                                prompt.authorization;
+                            panel.label(
+                                {r.x + 16.0f, r.y + 228.0f, r.w - 32.0f,
+                                 20.0f},
+                                "待授权 Agent 请求", body);
+                            const std::string request_summary =
+                                "PID " +
+                                std::to_string(auth.peer.pid) + " · " +
+                                (auth.profile[0] != 0
+                                     ? std::string(auth.profile)
+                                     : std::string("agent")) +
+                                " · 请求：" +
+                                capability_summary(
+                                    auth.requested_capabilities);
+                            panel.label(
+                                {r.x + 16.0f, r.y + 252.0f, r.w - 32.0f,
+                                 24.0f},
+                                request_summary, caption);
+                            static constexpr std::array<
+                                std::pair<std::uint32_t, const char *>, 6>
+                                capability_names{{
+                                    {LIBLIUI_AGENCY_CAPABILITY_OBSERVE,
+                                     "observe"},
+                                    {LIBLIUI_AGENCY_CAPABILITY_ACT, "act"},
+                                    {LIBLIUI_AGENCY_CAPABILITY_INPUT,
+                                     "input"},
+                                    {LIBLIUI_AGENCY_CAPABILITY_COMMAND,
+                                     "command"},
+                                    {LIBLIUI_AGENCY_CAPABILITY_TIME,
+                                     "time"},
+                                    {LIBLIUI_AGENCY_CAPABILITY_RENDER,
+                                     "render"},
+                                }};
+                            std::size_t shown = 0;
+                            for (const auto &[bit, name] :
+                                 capability_names) {
+                                if ((auth.requested_capabilities & bit) ==
+                                    0) {
+                                    continue;
+                                }
+                                const std::size_t column = shown % 2;
+                                const std::size_t row = shown / 2;
+                                const float cell_x =
+                                    r.x + 16.0f +
+                                    208.0f *
+                                        static_cast<float>(column);
+                                const float cell_y =
+                                    r.y + 280.0f +
+                                    28.0f * static_cast<float>(row);
+                                panel.label(
+                                    {cell_x, cell_y, 140.0f, 22.0f},
+                                    name, caption);
+                                bool selected =
+                                    (prompt.selected_capabilities & bit) !=
+                                    0;
+                                const std::string toggle_id =
+                                    "notepad-agent-cap-" +
+                                    std::string(name);
+                                if (panel.toggle(
+                                        panel.id(toggle_id),
+                                        {cell_x + 150.0f, cell_y, 44.0f,
+                                         20.0f},
+                                        selected)) {
+                                    if (selected) {
+                                        prompt.selected_capabilities |= bit;
+                                    } else {
+                                        prompt.selected_capabilities &= ~bit;
+                                    }
+                                    changed = true;
+                                }
+                                panel.accessibility_description(
+                                    "允许 " + std::string(name) +
+                                    " 能力");
+                                ++shown;
+                            }
+                            if (auth.requested_capabilities == 0) {
+                                panel.label(
+                                    {r.x + 16.0f, r.y + 280.0f,
+                                     r.w - 32.0f, 24.0f},
+                                    "请求不包含任何能力", caption);
+                            }
+                            const std::uint64_t request_id =
+                                auth.request_id;
+                            const std::uint32_t selected_capabilities =
+                                prompt.selected_capabilities;
+                            if (panel.button(
+                                    panel.id("notepad-agent-allow"),
+                                    {r.x + 16.0f, r.y + 368.0f, 88.0f,
+                                     28.0f},
+                                    "允许", ButtonKind::primary)) {
+                                if (agency) {
+                                    (void)libliui_agency_host_decide_authorization(
+                                        agency->host, request_id,
+                                        LIBLIUI_AGENCY_AUTHORIZATION_ALLOW,
+                                        selected_capabilities);
+                                }
+                                state.agent_prompt.reset();
+                                changed = true;
+                            } else if (panel.button(
+                                           panel.id("notepad-agent-deny"),
+                                           {r.x + 112.0f, r.y + 368.0f,
+                                            88.0f, 28.0f},
+                                           "拒绝", ButtonKind::ghost)) {
+                                if (agency) {
+                                    (void)libliui_agency_host_decide_authorization(
+                                        agency->host, request_id,
+                                        LIBLIUI_AGENCY_AUTHORIZATION_DENY,
+                                        0u);
+                                }
+                                state.agent_prompt.reset();
+                                changed = true;
+                            }
+                        }
+
+                        panel.label(
+                            {r.x + 16.0f, r.y + clients_y, r.w - 32.0f,
+                             24.0f},
+                            "当前 Agent 连接", caption);
                         if (visible_clients == 0) {
                             panel.label(
-                                {r.x + 16.0f, r.y + 168.0f,
+                                {r.x + 16.0f, r.y + clients_y + 24.0f,
                                  r.w - 32.0f, 24.0f},
-                                "当前没有 Agent 连接",
-                                caption);
+                                "当前没有 Agent 连接", caption);
                         }
                         for (std::size_t i = 0; i < visible_clients; ++i) {
                             const libliui_agency_client_info &client =
                                 state.agent_clients[i];
                             const float row_y =
-                                r.y + 168.0f +
+                                r.y + clients_y + 24.0f +
                                 32.0f * static_cast<float>(i);
                             std::string status;
                             if (client.state ==
@@ -1770,28 +2046,53 @@ int main(int argc, char **argv) {
                             const int paused_before =
                                 libliui_agency_world_is_paused(current);
                             (void)libliui_agency_host_tick(agency->host);
-                            for (;;) {
-                                libliui_agency_authorization *authorization =
-                                    nullptr;
-                                if (libliui_agency_host_next_authorization(
-                                        agency->host, &authorization) !=
-                                        LIBLIUI_RESULT_OK ||
-                                    authorization == nullptr) {
-                                    break;
+                            const auto drain_pending = [&](bool allow) {
+                                for (;;) {
+                                    libliui_agency_authorization
+                                        *authorization = nullptr;
+                                    if (libliui_agency_host_next_authorization(
+                                            agency->host, &authorization) !=
+                                            LIBLIUI_RESULT_OK ||
+                                        authorization == nullptr) {
+                                        break;
+                                    }
+                                    (void)libliui_agency_host_decide_authorization(
+                                        agency->host,
+                                        authorization->request_id,
+                                        allow
+                                            ? LIBLIUI_AGENCY_AUTHORIZATION_ALLOW
+                                            : LIBLIUI_AGENCY_AUTHORIZATION_DENY,
+                                        allow ? authorization
+                                                    ->requested_capabilities
+                                              : 0u);
+                                    libliui_agency_authorization_destroy(
+                                        authorization);
                                 }
-                                const bool allow =
-                                    state.agent_protocol_enabled;
-                                (void)libliui_agency_host_decide_authorization(
-                                    agency->host,
-                                    authorization->request_id,
-                                    allow
-                                        ? LIBLIUI_AGENCY_AUTHORIZATION_ALLOW
-                                        : LIBLIUI_AGENCY_AUTHORIZATION_DENY,
-                                    allow ? authorization
-                                                ->requested_capabilities
-                                          : 0u);
-                                libliui_agency_authorization_destroy(
-                                    authorization);
+                            };
+                            if (!state.agent_prompt.has_value()) {
+                                if (!state.agent_protocol_enabled) {
+                                    drain_pending(false);
+                                } else if (state.agent_protocol_ask) {
+                                    libliui_agency_authorization
+                                        *authorization = nullptr;
+                                    if (libliui_agency_host_next_authorization(
+                                            agency->host, &authorization) ==
+                                            LIBLIUI_RESULT_OK &&
+                                        authorization != nullptr) {
+                                        AgentPendingPrompt prompt;
+                                        prompt.authorization = *authorization;
+                                        prompt.selected_capabilities =
+                                            authorization
+                                                ->requested_capabilities;
+                                        state.agent_prompt = prompt;
+                                        libliui_agency_authorization_destroy(
+                                            authorization);
+                                        state.settings_panel_open = true;
+                                        schedule_render();
+                                    }
+                                } else {
+                                    drain_pending(true);
+                                }
                             }
                             if (state.settings_panel_open) {
                                 libliui_agency_client_info *clients = nullptr;
