@@ -853,6 +853,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   缓存，命中时跳过 Tesseract，并在响应中返回 `ocr_cache_hit=true`；
 - `observe.desktop` 还返回原始帧 `frame_hash` 与相对上一次成功观察的
   `frame_changed`，供内部 Agent/外部客户端复用不变画面；
+- `frame_hash` 在本机 libxxhash 可用时使用 XXH3（缺失回退 FNV-1a）；
+  它只是本地缓存/变化检测键，不是安全摘要或持久化 ID；
 - `memory_status` 在热库统计之外增加 `local`：L2 OCR/帧/工具结果预览
   命中计数、RAM 总量/可用量、CPU 缓存层级与线程数，以及只读探测的
   ROCm/NPU 设备/运行时状态；这些字段只表示探测结果，`semantic_backend`

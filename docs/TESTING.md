@@ -2840,6 +2840,23 @@ cmake --build build --target libliui_jing -j 4
   9,232→8,537 字符；
 - 该测量不包含未授权桌面组、历史工具组和备份工具组。
 
+## 115. 帧 hash 的 XXH3/AVX2 加速（B-528，2026-12-19）
+
+```sh
+cmake -S . -B build
+cmake --build build --target libliui_jing libliui_desktop -j 4
+```
+
+- CMake 可选查找 `libxxhash`；找到时定义 `JING_HAVE_XXHASH=1` 并链接；
+  缺失时保留 FNV-1a 回退；
+- `frame_hash` 仍输出 16 位十六进制，语义仍是本地内容键；
+- `/tmp/hashbench` 对 2560x1440 BGRA（14.7MB）测得：
+  - FNV-1a：15.045 ms/帧；
+  - XXH3_64bits：0.205 ms/帧；
+- 编码/OCR 测试通过；手写 AVX2 像素转换微基准没有明显收益
+  （约 2.43 vs 2.49 ms/帧），已不保留该额外实现；
+- 2026-12-19 构建与相关测试通过。
+
 ## 114. 核心工具 schema 二次压缩（B-527，2026-12-19）
 
 ```sh

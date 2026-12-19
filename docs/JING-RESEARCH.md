@@ -1613,4 +1613,6 @@ embedding 模型/运行时决策）和更长周期的缓存策略。B-525 已把
 SQLite page cache 设置为 64 MiB、mmap 设置为 256 MiB，并在
 `memory_status.database` 报告实际值。B-526 进一步压缩高频工具描述，
 核心 17 工具 schema 9,232→8,537 字符；B-527 再压缩到 7,077 字符，
-不删除工具、参数或约束。
+不删除工具、参数或约束。B-528 将 `frame_hash` 在 libxxhash 可用时改用
+XXH3_64bits，14.7MB 帧微基准 FNV 15.045ms→XXH3 0.205ms，并保留 FNV
+回退。

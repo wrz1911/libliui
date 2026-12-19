@@ -1976,6 +1976,7 @@ if(LIBLIUI_BUILD_JING)
             "LIBLIUI_BUILD_JING requires LIBLIUI_BUILD_NET, LIBLIUI_BUILD_UNIX, LIBLIUI_BUILD_DESKTOP and LIBLIUI_BUILD_TRAY")
     endif()
     find_package(SQLite3 REQUIRED)
+    find_library(XXHASH_LIBRARY NAMES xxhash)
     add_executable(libliui_jing_agent_test
         examples/jing/agent_test.cpp
         examples/jing/agent.cpp
@@ -2016,6 +2017,12 @@ if(LIBLIUI_BUILD_JING)
         -Wno-missing-designated-field-initializers)
     target_compile_definitions(libliui_jing PRIVATE
         JING_BACKUP_HELPER_PATH="${CMAKE_INSTALL_FULL_LIBEXECDIR}/libliui_jing_backup_helper")
+    if(XXHASH_LIBRARY)
+        target_compile_definitions(libliui_jing PRIVATE
+            JING_HAVE_XXHASH=1)
+        target_link_libraries(libliui_jing PRIVATE
+            ${XXHASH_LIBRARY})
+    endif()
 
     add_executable(libliui_jing_backup_helper
         examples/jing/backup_helper.cpp

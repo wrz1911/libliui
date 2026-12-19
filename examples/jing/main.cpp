@@ -36,6 +36,9 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#if defined(JING_HAVE_XXHASH)
+#include <xxhash.h>
+#endif
 #include <xkbcommon/xkbcommon.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -11141,6 +11144,10 @@ private:
                 static_cast<std::size_t>(info.stride) * info.height;
             const auto frame_hash = [](const std::uint8_t *data,
                                        std::size_t bytes) {
+#if defined(JING_HAVE_XXHASH)
+                return static_cast<std::uint64_t>(
+                    XXH3_64bits(data, bytes));
+#else
                 std::uint64_t hash = 14695981039346656037ULL;
                 for (std::size_t index = 0; index < bytes;
                      index += 8) {
@@ -11152,6 +11159,7 @@ private:
                     hash *= 1099511628211ULL;
                 }
                 return hash;
+#endif
             };
             const std::uint64_t content_hash =
                 frame_hash(pixels, source_bytes);

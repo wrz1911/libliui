@@ -593,6 +593,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-525 | SQLite L3 缓存：热库连接设置 `cache_size=-65536`（64 MiB）和 `mmap_size=268435456`（256 MiB）；`memory_status.database` 报告 `sqlite_cache_bytes`/`sqlite_mmap_bytes` | 让 SQLite/FTS 的页缓存成为显式的 RAM 层，而不是只依赖默认小缓存；热库 80 MiB 量级可减少重复读页；当前只覆盖热库，归档连接未调；B-521、§7.7 |
 | B-526 | 工具 schema 文本压缩：压缩 shell/桌面状态/桌面观察/桌面输入等高频工具的描述和参数说明，保留字段、语义和约束；核心 17 工具 schema 从 9,232 降到 8,537 字符 | 工具 schema 是每次请求固定成本；在不减少工具/参数的前提下压缩说明文字；测量基于真实隔离景 fake model 请求；B-517、B-523 |
 | B-527 | 进一步压缩 fs/web/job/memory 核心工具 schema 文本；仍不删除工具、参数或约束；核心 17 工具 schema 8,537→7,077 字符 | 继续降低每次请求固定字符开销；测量基于真实隔离景 fake model；B-526 |
+| B-528 | 帧内容 hash 改用 libxxhash 的 XXH3_64bits（CMake 可选探测；缺失时保留 FNV-1a 回退）；当前本机链接 libxxhash，仍输出 16 位十六进制 `frame_hash`，用于 OCR 缓存与帧变化检测 | 14.7MB 帧的串行 FNV 约 15ms/帧，XXH3 约 0.205ms/帧；这是真实高频观察热路径；hash 只作为本地内容键，不是持久化 ID 或安全摘要；B-518/B-519 |
 
 ## 3. 继承自 Lyren
 
