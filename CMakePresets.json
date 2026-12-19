@@ -200,6 +200,16 @@
       }
     },
     {
+      "name": "bench-local",
+      "inherits": "jing",
+      "displayName": "libliui local optimization benchmark (Release, Clang 23+)",
+      "binaryDir": "${sourceDir}/build-bench-local",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "LIBLIUI_BUILD_IMAGE": "ON"
+      }
+    },
+    {
       "name": "media-static",
       "displayName": "libliui development with media core/audio decode/player/local/audio output/media UI/providers and optional static archives (Clang 23+, Ninja)",
       "generator": "Ninja",
@@ -337,6 +347,10 @@
     {
       "name": "bench",
       "configurePreset": "bench"
+    },
+    {
+      "name": "bench-local",
+      "configurePreset": "bench-local"
     },
     {
       "name": "media-static",

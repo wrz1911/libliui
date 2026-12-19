@@ -12,6 +12,7 @@ build-media-static/
 build-asan/
 build-media-asan/
 build-bench/
+build-bench-local/
 build-qimen/
 build-calendar/
 build-calendar-static/

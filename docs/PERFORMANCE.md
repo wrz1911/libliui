@@ -64,3 +64,41 @@ application.create_headless iterations=200   2.141 us/iter
   真实大会话上重新记录端到端首帧计时；
 - 以上交互计时使用临时日志测得，日志已移除；这些数字用于观察退化方向，
   不是 CI 门槛。
+
+## 本地优化基准（2026-12-19）
+
+`tests/benchmark/local_opt_bench.cpp` 覆盖非 UI 底层中最近优化的路径：
+
+- base64 1MiB 编码/解码；
+- `libliui_desktop` 2560x1440 合成帧的 JPEG/PNG 预览与完整编码；
+- `libliui_image` 1024x1024 PNG 编解码；
+- `SessionStore` 1MiB 文本 artifact 的首次写入、去重查询和读取。
+
+运行：
+
+```sh
+bash scripts/bench-local.sh
+```
+
+`scripts/bench-local.sh` 使用 `bench-local` Release 预设（Jing + image），
+在有 `taskset` 时绑定 CPU 0。基准使用合成数据；PNG/JPEG 时间会随图像
+内容变化，不能直接外推到真实截图或最终交付图片。
+
+2026-12-19 基线（Intel Core Ultra 7 270K Plus，Arch Linux，Clang 23.1.7，
+Release，`taskset -c 0`，一次运行）：
+
+```text
+base64.encode_1MiB                 iterations=30     1.087 ms/iter
+base64.decode_1MiB                 iterations=30     1.145 ms/iter
+desktop.jpeg_preview_1280          iterations=10    15.517 ms/iter
+desktop.png_preview_1280           iterations=10    15.954 ms/iter
+desktop.jpeg_full                  iterations=5     38.243 ms/iter
+desktop.png_full                   iterations=2    260.524 ms/iter
+image.png_encode_1024              iterations=5    104.601 ms/iter
+image.png_decode_1024              iterations=5     14.518 ms/iter
+artifact.put_new_1MiB              iterations=1      1.921 ms/iter
+artifact.dedup_1MiB                iterations=30     0.061 ms/iter
+artifact.read_1MiB                 iterations=10     0.075 ms/iter
+```
+
+这组数据用于后续同环境趋势比较，不是 CI 绝对门槛。

@@ -3077,6 +3077,44 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 审计未发现需要在当前阶段修改契约的新增强引用；调用方看到旧 frame id
   时应重新 `observe.desktop`，而不是假定 artifact 永久存在。
 
+## 134. 本地底层优化回归流程（2026-12-19）
+
+本次优化涉及 base64、artifact、image 和桌面编码，回归分两层：
+
+```sh
+# 1. 受影响预设的构建与 CTest（Debug/可选模块/ABI）
+LIBLIUI_CI_PRESETS="dev jing image image-static media media-static" \
+  LIBLIUI_CI_JOBS=4 bash scripts/ci.sh
+
+# 2. Release 本地优化基准
+bash scripts/bench-local.sh
+```
+
+- `bench-local` 预设为 Release，继承 `jing` 并启用 image；
+- `tests/benchmark/local_opt_bench.cpp` 链接 desktop、image、
+  SessionStore 和共享 core detail base64；
+- 基准覆盖：
+  - base64 1MiB 编码/解码；
+  - 2560x1440 合成帧的 JPEG/PNG 预览与完整编码；
+  - 1024x1024 PNG image 编解码；
+  - 1MiB 文本 artifact 首次写入、去重和读取；
+- 基线数据与运行环境记录在
+  [`PERFORMANCE.md`](PERFORMANCE.md)；
+- 基准脚本默认用 `taskset` 绑到 CPU 0；没有 `taskset` 时直接运行；
+- `test_tools.py` 一类真实 Agent 请求测量仍由集成测试/人工脚本负责，
+  这个 Release 基准不启动模型或桌面会话。
+
+2026-12-19 运行结果：
+
+- `dev`：115/115；
+- `jing`：115/115；
+- `image`：77/77；
+- `image-static`：94/94；
+- `media`：129/129；
+- `media-static`：162/162；
+- 文档与空白检查通过；本地 Release 基准结果见
+  [`PERFORMANCE.md`](PERFORMANCE.md)。
+
 ## 132. artifact hash 新旧兼容（B-545，2026-12-19）
 
 ```sh
