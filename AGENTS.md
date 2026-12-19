@@ -875,6 +875,26 @@
     `@deepseek-ai/dsh-client-ui-trajectory` 是独立 target 投影（turn/step、
     时间概览、token/TTFT 检查器、虚拟化分页、Host 内存 tool-results），景只
     保留按 session 看事件这一层，不建新表/投影服务。
+  - 景应用层显示与 goal/决策研究（2026-12-20，只研究未实现）：聊天、系统 IO
+    和轨迹都走 `add_entry_blocks` → `DocumentBuilder`，分别按 Channel 过滤；
+    `Entry` 正文原样显示。右侧 shell 结果来自 `agent.cpp` 的
+    `shell_result_text`/`running_job_text`（含 `exit_code`/`stdout`/`stderr`
+    等字段），许多 `tool_result` 是 JSON 字符串；流式 `tool_output` 每个 chunk
+    都单独 `append_entry`，导致右侧条目碎片化。优先做纯显示格式化：清理
+    ANSI/回车/制表符，Shell 字段与 JSON 做紧凑/分区排版，连续流式块去重或
+    分组，按 `Entry::Kind` 区分颜色与缩进；不改数据库 schema、不抹掉 Entry
+    原文。流式块精确归属可在 AgentEvent 运行时补 call_id/job_id（当前
+    `tool_output` 没有），旧历史回退为连续同标题分组。
+  - 同一研究确认：景当前没有持久 goal 对象/自动续轮，也没有通用的多选提问
+    对话框。`wish` 只是一次 `Agent::run_turn`；`AgentEventKind` 无
+    goal/question，UI 只有 approval 的 allow/deny 模态框和会话“分支”
+    （fork 历史）。DSH 0.3.0-rc.2 的 `create_goal`/`get_goal`/`update_goal`
+    是跨自动延续 Round 的目标；`ask_user_question` 支持 options/multi-select/
+    skip。若要补，先复用 approval 的阻塞/UI 队列模式做 ask_user 对话框；
+    goal 生命周期和自动续轮可用现有 session_state 或独立运行器，暂不新增表。
+    来源：DSH 0.3.0-rc.2 `docs/tool-catalog.zh.md`（L770、L1839）及
+    `dsh-client-ui-goal`/`dsh-client-ui-user-questions`/`dsh-client-ui-trajectory`
+    README；项目现状见 `examples/jing/main.cpp`、`agent.cpp`、`agent.hpp`。
   - 景的 `--agency` grant 含 `input`；`input.inject` 经公共 C++
     `libliui::core::Window::inject_pointer/key/text_input` 注入真实窗口回调，
     支持 pointer（含滚轮/中键）、key、text、ime；`jing.wish` 暴露
