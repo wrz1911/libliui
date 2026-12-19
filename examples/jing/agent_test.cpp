@@ -1879,5 +1879,42 @@ int main() {
               "desktop tools are dispatched exactly once each");
     }
 
+    {
+        int calls = 0;
+        int filter_calls = 0;
+        jing::AgentSettings filtered_settings = settings;
+        filtered_settings.tool_filter =
+            [&](std::string_view name) {
+            ++filter_calls;
+            return name != "desktop_windows" &&
+                   name != "desktop_observe";
+        };
+        auto filtered_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++calls;
+            check(request.contains("tools") &&
+                      request["tools"].is_array(),
+                  "filtered request still has tools");
+            const bool has_desktop_windows = std::any_of(
+                request["tools"].begin(), request["tools"].end(),
+                [](const nlohmann::json &tool) {
+                    return tool.value("function", nlohmann::json::object())
+                               .value("name", std::string{}) ==
+                           "desktop_windows";
+                });
+            check(!has_desktop_windows,
+                  "tool_filter hides filtered tools from the request");
+            return assistant_text_response("工具过滤完成。");
+        };
+        jing::Agent filtered_agent(
+            filtered_settings, filtered_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(filtered_agent.run_turn("普通对话"),
+              "filtered tool turn completes");
+        check(calls == 1 && filter_calls > 0,
+              "tool_filter is called while building the request");
+    }
+
     return failures == 0 ? 0 : 1;
 }

@@ -308,9 +308,13 @@ implemented=true`。
 - `desktop_input`：`key`/`keycombo`/`text`/`pointer`/`touch` 高层事件。
 
 工具始终可在工具列表中发现，但必须先用 `desktop_control_status` 检查
-`capture_ready`/`input_ready`；未授权或数据面未就绪时由底层返回错误，
-不会伪造结果。`desktop_observe` 的默认参数针对当前文本 Agent；未来
-DeepSeek 原生多模态 adapter 可以重新把 artifact 变成真正的媒体输入。
+`capture_ready`/`input_ready`；未授权时内部 Agent 只暴露
+`desktop_control_status` 等基础工具，不会暴露无法使用的窗口/观察/输入
+工具；授权后按当前消息和相关历史裁剪。未授权或数据面未就绪时由底层
+返回错误，不会伪造结果。`desktop_observe` 的默认参数针对当前文本
+Agent；未来 DeepSeek 原生多模态 adapter 可以重新把 artifact 变成
+真正的媒体输入。`desktop_observe` 的 OCR 结果还会按原始帧内容 hash、
+尺寸和语言做进程内缓存，命中时返回 `ocr_cache_hit=true`。
 
 ## 4. 模块与构建边界
 

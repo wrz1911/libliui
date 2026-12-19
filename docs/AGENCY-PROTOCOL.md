@@ -494,7 +494,10 @@ INVALID_ARGUMENT），不是静默断连；`auto` 始终会自动改走 artifact
 `ocr` 为 true 时对**原始帧**执行 Tesseract OCR（不是缩放后的预览），
 响应增加 `ocr_text` 和 `ocr_languages`；`ocr_languages` 省略时景默认
 `chi_sim+eng`。OCR 失败使本次请求失败，不会用空文本伪装成功；成功但
-没有识别到文字时 `ocr_text` 为空字符串。
+没有识别到文字时 `ocr_text` 为空字符串。OCR 结果按会话 generation、
+原始帧内容 hash、原始尺寸和语言缓存（最近 8 条）；命中时响应增加
+`ocr_cache_hit=true`，不会再调用 Tesseract，也不会改变 `ocr_text`/语言的
+语义。缓存只在本进程内有效，桌面会话重启即失效。
 
 ### `input.desktop`
 

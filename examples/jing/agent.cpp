@@ -4953,6 +4953,18 @@ bool Agent::run_turn_impl(std::string_view wish) {
         for (nlohmann::json &tool : dynamic_tools()) {
             tools.push_back(std::move(tool));
         }
+        if (settings_.tool_filter) {
+            nlohmann::json filtered = nlohmann::json::array();
+            for (nlohmann::json &tool : tools) {
+                const std::string name =
+                    tool.value("function", nlohmann::json::object())
+                        .value("name", std::string{});
+                if (settings_.tool_filter(name)) {
+                    filtered.push_back(std::move(tool));
+                }
+            }
+            tools = std::move(filtered);
+        }
         nlohmann::json messages = nlohmann::json::array();
         messages.push_back({{"role", "system"},
                             {"content", settings_.system_prompt}});

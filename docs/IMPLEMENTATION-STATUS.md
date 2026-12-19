@@ -386,6 +386,9 @@
   UTF-8；修复 `tail -c` 截断导致 `context_history` 抛 316、回合停止的问题；
 - 键码/输入时序（B-516）：显式字母数字 keycode 表修复 ASCII text 乱码和
   ctrl+s 被当成 ctrl+b；EIS 同批事件严格递增时间戳并留 2ms 节奏；
+- 本地优先优化（B-517/B-518）：内部 Agent 工具 schema 按任务/授权裁剪，
+  实测普通消息 50→23 个工具，schema 30.9k→14.4k 字符；`observe.desktop`
+  的 OCR 结果按原始帧内容 hash 缓存，真实静态画面 2.354s→0.046s；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

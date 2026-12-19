@@ -1720,6 +1720,10 @@ std::string build_system_prompt(const std::string &environment) {
         "物理帧换算用 device_pixel_ratio；文本优先 keycombo/text，中文 "
         "text 用 clipboard 模式（会覆盖用户剪贴板），真正的 IME 组合状态仍"
         "由目标应用控制。\n\n"
+        "工具清单会按当前任务和授权状态裁剪：桌面窗口/观察/输入工具只在"
+        "屏幕和键鼠控制已授权时提供；未授权时使用 desktop_control_status "
+        "说明当前状态并请用户打开开关。不要假设未出现在工具清单里的工具"
+        "可以调用；确有必要时先用已有工具确认能力和状态。\n\n"
         "每次调用 shell 前，如果命令可能修改文件、启动进程或影响系统，"
         "先用自然语言说明意图。回答使用用户的语言；面对风险或权限不足时"
         "诚实说明，不要假装已经完成。\n\n"
@@ -4314,6 +4318,11 @@ public:
     void stop_desktop_control(bool update_status = true) {
         std::lock_guard<std::recursive_mutex> lock(
             desktop_session_mutex_);
+        desktop_session_generation_.fetch_add(1);
+        {
+            std::lock_guard cache_lock(desktop_ocr_cache_mutex_);
+            desktop_ocr_cache_.clear();
+        }
         if (desktop_session_ != nullptr) {
             libliui_desktop_session_close(desktop_session_);
             desktop_session_ = nullptr;
@@ -4334,6 +4343,11 @@ public:
             desktop_session_mutex_);
         if (desktop_session_ != nullptr) {
             return;
+        }
+        desktop_session_generation_.fetch_add(1);
+        {
+            std::lock_guard cache_lock(desktop_ocr_cache_mutex_);
+            desktop_ocr_cache_.clear();
         }
         {
             char *capabilities = nullptr;
@@ -4907,6 +4921,167 @@ public:
         return nlohmann::json{{"accepted", false},
                               {"code", static_cast<int>(result)}}
             .dump();
+    }
+
+    std::string agent_tool_context() const {
+        if (!agent) {
+            return {};
+        }
+        std::string context;
+        const nlohmann::json &history = agent->history();
+        std::size_t begin = 0;
+        int users_seen = 0;
+        for (std::size_t index = history.size(); index > 0; --index) {
+            const nlohmann::json &message = history[index - 1];
+            if (message.is_object() &&
+                message.value("role", std::string{}) == "user") {
+                ++users_seen;
+                if (users_seen >= 2) {
+                    begin = index - 1;
+                    break;
+                }
+            }
+        }
+        for (std::size_t index = begin; index < history.size();
+             ++index) {
+            const nlohmann::json &message = history[index];
+            if (!message.is_object()) {
+                continue;
+            }
+            if (message.contains("tool_calls") &&
+                message["tool_calls"].is_array()) {
+                for (const nlohmann::json &call :
+                     message["tool_calls"]) {
+                    if (!call.is_object()) {
+                        continue;
+                    }
+                    const nlohmann::json function =
+                        call.value("function", nlohmann::json::object());
+                    context +=
+                        function.value("name", std::string{});
+                    context.push_back('\n');
+                }
+            }
+        }
+        for (char &character : context) {
+            if (character >= 'A' && character <= 'Z') {
+                character = static_cast<char>(
+                    character - 'A' + 'a');
+            }
+        }
+        return context;
+    }
+
+    bool agent_tool_allowed(std::string_view name) const {
+        if (!agent) {
+            return true;
+        }
+        const std::string context = agent_tool_context();
+        std::string last_user;
+        {
+            const nlohmann::json &history = agent->history();
+            for (auto it = history.rbegin(); it != history.rend();
+                 ++it) {
+                if (it->is_object() &&
+                    it->value("role", std::string{}) == "user") {
+                    last_user =
+                        it->value("content", std::string{});
+                    break;
+                }
+            }
+            for (char &character : last_user) {
+                if (character >= 'A' && character <= 'Z') {
+                    character = static_cast<char>(
+                        character - 'A' + 'a');
+                }
+            }
+        }
+        const bool follow_up =
+            last_user.find("继续") != std::string::npos ||
+            last_user.find("接着") != std::string::npos ||
+            last_user.find("然后") != std::string::npos ||
+            last_user.find("下一步") != std::string::npos ||
+            last_user.find("再来") != std::string::npos ||
+            last_user == "ok" || last_user == "okay" ||
+            last_user == "continue" || last_user == "go on" ||
+            last_user == "next" || last_user == "yes" ||
+            last_user == "好" || last_user == "可以";
+        const auto contains_any = [&](std::initializer_list<
+                                          std::string_view>
+                                          words) {
+            for (const std::string_view word : words) {
+                if (last_user.find(word) != std::string::npos) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto recent = [&](std::string_view prefix) {
+            return follow_up &&
+                   context.find(prefix) != std::string::npos;
+        };
+        if (name == "desktop_control_status") {
+            return true;
+        }
+        if (name.starts_with("desktop_")) {
+            const bool authorized =
+                desktop_public_state_.load() ==
+                LIBLIUI_DESKTOP_SESSION_READY;
+            return authorized &&
+                   (contains_any({
+                       "桌面", "屏幕", "窗口", "键鼠", "鼠标", "键盘",
+                       "点击", "按键", "截图", "ocr", "kwrite", "激活",
+                       "最小化", "托盘", "快捷键", "打开", "desktop",
+                       "screen", "window", "mouse", "keyboard", "click",
+                       "screenshot", "activate", "minimize", "tray",
+                    }) ||
+                    recent("desktop_windows") ||
+                    recent("desktop_observe") ||
+                    recent("desktop_input") ||
+                    recent("desktop_activate_window"));
+        }
+        if (name.starts_with("backup_") ||
+            name.starts_with("recovery_")) {
+            return contains_any({
+                       "备份", "恢复", "还原", "回滚", "快照", "backup",
+                       "restore", "recovery", "snapshot", "rollback",
+                       "btrfs",
+                   }) ||
+                   recent("backup_") || recent("recovery_");
+        }
+        if (name.starts_with("tool_")) {
+            return contains_any({
+                       "自定义工具", "创建工具", "工具定义", "自建工具",
+                       "插件", "tool_create", "tool_update", "tool_list",
+                       "tool_inspect",
+                   }) ||
+                   recent("tool_create") || recent("tool_update") ||
+                   recent("tool_list") || recent("tool_inspect");
+        }
+        if (name.starts_with("process_")) {
+            return contains_any({
+                       "进程", "process", "pid", "端口",
+                   }) ||
+                   recent("process_list") || recent("process_inspect") ||
+                   recent("process_tree");
+        }
+        if (name == "fs_watch" || name == "fs_watch_poll" ||
+            name == "fs_watch_close") {
+            return contains_any({
+                       "监听文件", "监控文件", "文件变化", "watch",
+                   }) ||
+                   recent("fs_watch");
+        }
+        if (name == "shell_tty" || name == "shell_input" ||
+            name == "shell_signal") {
+            return contains_any({
+                       "tty", "交互式", "输入密码", "密码输入",
+                       "发送信号", "中断命令", "stdin", "signal",
+                   }) ||
+                   recent("shell_tty") || recent("shell_input") ||
+                   recent("shell_signal");
+        }
+        return true;
     }
 
     void start_account_login() {
@@ -10719,6 +10894,7 @@ private:
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         libliui_desktop_frame *frame = nullptr;
+        std::uint64_t session_generation = 0;
         {
             std::lock_guard<std::recursive_mutex> lock(
                 app->desktop_session_mutex_);
@@ -10737,6 +10913,8 @@ private:
             if (result != LIBLIUI_RESULT_OK) {
                 return result;
             }
+            session_generation =
+                app->desktop_session_generation_.load();
         }
         libliui_desktop_frame_info info{};
         const libliui_result info_result =
@@ -10770,6 +10948,7 @@ private:
             std::string mime = "image/bgra8";
             std::string media_kind = "video";
             std::string ocr_text;
+            bool ocr_cache_hit = false;
             const bool encoded_request = encoding != "bgra8";
             if (encoded_request) {
                 libliui_desktop_encode_options options{};
@@ -10798,17 +10977,67 @@ private:
                 media_kind = "image";
             }
             if (ocr) {
-                char *text = nullptr;
-                const libliui_result result =
-                    libliui_desktop_frame_ocr(
-                        frame, ocr_languages.c_str(), &text);
-                if (result != LIBLIUI_RESULT_OK) {
-                    libliui_desktop_frame_release(frame);
-                    return result;
+                const auto frame_hash = [](const std::uint8_t *data,
+                                           std::size_t bytes) {
+                    std::uint64_t hash = 14695981039346656037ULL;
+                    for (std::size_t index = 0; index < bytes;
+                         index += 8) {
+                        std::uint64_t word = 0;
+                        const std::size_t count =
+                            std::min<std::size_t>(8, bytes - index);
+                        std::memcpy(&word, data + index, count);
+                        hash ^= word;
+                        hash *= 1099511628211ULL;
+                    }
+                    return hash;
+                };
+                const std::uint64_t content_hash =
+                    frame_hash(pixels, source_bytes);
+                {
+                    std::lock_guard cache_lock(
+                        app->desktop_ocr_cache_mutex_);
+                    for (const auto &entry :
+                         app->desktop_ocr_cache_) {
+                        if (entry.generation == session_generation &&
+                            entry.frame_hash == content_hash &&
+                            entry.width == info.width &&
+                            entry.height == info.height &&
+                            entry.languages == ocr_languages) {
+                            ocr_text = entry.text;
+                            ocr_cache_hit = true;
+                            break;
+                        }
+                    }
                 }
-                if (text != nullptr) {
-                    ocr_text = text;
-                    libliui_desktop_string_free(text);
+                if (!ocr_cache_hit) {
+                    char *text = nullptr;
+                    const libliui_result result =
+                        libliui_desktop_frame_ocr(
+                            frame, ocr_languages.c_str(), &text);
+                    if (result != LIBLIUI_RESULT_OK) {
+                        libliui_desktop_frame_release(frame);
+                        return result;
+                    }
+                    if (text != nullptr) {
+                        ocr_text = text;
+                        libliui_desktop_string_free(text);
+                    }
+                    {
+                        std::lock_guard cache_lock(
+                            app->desktop_ocr_cache_mutex_);
+                        app->desktop_ocr_cache_.push_back(
+                            App::DesktopOcrCacheEntry{
+                                .generation = session_generation,
+                                .frame_hash = content_hash,
+                                .width = info.width,
+                                .height = info.height,
+                                .languages = ocr_languages,
+                                .text = ocr_text,
+                            });
+                        while (app->desktop_ocr_cache_.size() > 8) {
+                            app->desktop_ocr_cache_.pop_front();
+                        }
+                    }
                 }
             }
             const std::size_t base64_size =
@@ -10893,6 +11122,7 @@ private:
             if (ocr) {
                 result["ocr_text"] = ocr_text;
                 result["ocr_languages"] = ocr_languages;
+                result["ocr_cache_hit"] = ocr_cache_hit;
             }
             const std::string text = result.dump();
             char *buffer =
@@ -13486,6 +13716,17 @@ private:
     libliui_desktop_session *desktop_session_ = nullptr;
     mutable std::recursive_mutex desktop_session_mutex_;
     std::mutex desktop_frame_artifact_mutex_;
+    struct DesktopOcrCacheEntry {
+        std::uint64_t generation = 0;
+        std::uint64_t frame_hash = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::string languages;
+        std::string text;
+    };
+    std::atomic<std::uint64_t> desktop_session_generation_{0};
+    std::mutex desktop_ocr_cache_mutex_;
+    std::deque<DesktopOcrCacheEntry> desktop_ocr_cache_;
     std::uint32_t last_desktop_state_ = 0;
     std::atomic<std::uint32_t> desktop_public_state_{
         LIBLIUI_DESKTOP_SESSION_CLOSED};
@@ -14876,6 +15117,9 @@ int main(int argc, char **argv) {
     settings.desktop_activate_window =
         [&app](std::string_view arguments) -> std::string {
         return app.agent_desktop_activate_window(arguments);
+    };
+    settings.tool_filter = [&app](std::string_view name) {
+        return app.agent_tool_allowed(name);
     };
     app.status =
         "模型 " + settings.model +

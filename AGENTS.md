@@ -308,6 +308,12 @@
   `dump(..., error_handler_t::replace)`。`tail -c` 截断多字节字符会产生
   非法 UTF-8，不能让它进入 history 后使 `message.dump()` 抛 316。
 - 键码映射（B-516）：Linux 字母/数字 keycode **不是** `KEY_A + offset` / `KEY_0 + offset`；必须用显式表。此前 `keycombo ctrl+s` 实际发的是 ctrl+B，ASCII text 也会乱码；EIS 同批事件加严格递增时间戳与 2ms 节奏。真实 KWrite keycombo 保存已通过。
+- 本地优先优化（B-517/B-518，用户 2026-12-19 放行）：内部 Agent 用
+  `tool_filter` 按任务/授权裁剪 schema；普通消息 23 工具/14,351 字符，
+  备份消息 31 工具/19,436 字符（基线 50/30,921）；`observe.desktop`
+  OCR 按 session generation + 原始帧内容 hash + 尺寸 + 语言缓存，命中
+  `ocr_cache_hit=true`，真实静态画面 2.354s → 0.046s。隐藏工具只在
+  任务/继续回合/授权匹配时出现，不能假设未列出工具可用。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

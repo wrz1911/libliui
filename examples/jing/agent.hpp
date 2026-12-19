@@ -132,6 +132,10 @@ struct AgentSettings {
     std::function<std::string(std::string_view)> desktop_observe;
     std::function<std::string(std::string_view)> desktop_input;
     std::function<std::string(std::string_view)> desktop_activate_window;
+    // Optional per-session/per-turn tool exposure filter. A missing callback
+    // exposes every built-in tool; the host can omit irrelevant tool schemas
+    // to keep model requests small.
+    std::function<bool(std::string_view)> tool_filter;
     // Reserved native multimodal boundary. A future DeepSeek adapter sets
     // model_media + media_encoder; the current text-only loop leaves these
     // empty and does not inject media into requests.

@@ -2699,3 +2699,38 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 真实隔离景 + 真实 portal + KWrite 手动脚本验证：`keycombo save test 123`
   ASCII 文本后发送 `keycombo ctrl+s`，文件落盘 23 字节且内容正确；
 - 2026-12-19 实测 `desktop.keys` 通过；人工 keycombo 测试脚本在 `/tmp/jing-keycombo-test/`，不入 CI。
+
+## 106. 内部 Agent 工具 schema 裁剪（B-517，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_agent_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^jing\.agent$' --output-on-failure
+```
+
+- `AgentSettings::tool_filter` 按工具名过滤；景的宿主策略按当前消息、
+  最近工具名（只对“继续”类回合生效）、桌面授权状态裁剪桌面/备份/工具
+  创建/进程/文件监控/shell 交互工具；未授权桌面只保留
+  `desktop_control_status`；
+- `jing.agent` 新增过滤断言：被过滤工具不出现在请求工具数组里；
+- 2026-12-19 真实隔离景 + 本地 fake model 测得：
+  - 普通“你好”：50→23 个工具，schema 30,921→14,351 字符；
+  - 备份请求（授权前）：31 个工具、19,436 字符；
+  - 含 6 个桌面工具的桌面组测量：29 个工具、19,186 字符；当前未授权时
+    桌面组被隐藏，仍为 23 个工具；
+- 本轮只裁剪 schema，不改变工具实现和返回结构。
+
+## 107. OCR 结果缓存（B-518，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+```
+
+- `observe.desktop` 的 OCR 结果按桌面会话 generation + 原始帧内容 hash +
+  原始尺寸 + `ocr_languages` 缓存，最多 8 条；会话启动/关闭清空；
+- 成功命中时跳过 Tesseract，响应增加 `ocr_cache_hit=true`；不缓存失败；
+- 2026-12-19 真实隔离景 + 真实 portal + 静态桌面：
+  - 首次 OCR：2.354 秒，`ocr_cache_hit=false`，418 字符；
+  - 第二次：0.046 秒，`ocr_cache_hit=true`，418 字符；
+- 同时复验修复后的真实 KWrite `keycombo ctrl+s` 保存：23 字节内容正确；
+- 人工测试脚本在 `/tmp/jing-keycombo-test/`，不入 CI。
