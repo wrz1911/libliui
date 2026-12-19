@@ -170,6 +170,12 @@
   后端。替代路径是 Agent 自隐藏、ScreenCast window source、stream
   `mapping_id`/焦点校验；彻底隔离需用户主动进入独立会话/合成器/VM。详见
   [`docs/DESKTOP.md`](docs/DESKTOP.md) §2.3。
+- 景 Agent 步数策略（B-490）：DSH `dsh-agent-loop` 明确无内置 turn
+  budget（tool call/steering 可继续当前 turn，只有 goal 的
+  `maxGoalRounds` 计轮次；Agent loop 设置只有并行工具数），因此景的
+  `AgentSettings.max_steps` 默认为 0（无固定步数）；需要受控上限时才用
+  `--max-steps` 或 `JING_MAX_STEPS`。不要把 8 步之类的临时上限重新变成
+  默认行为。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

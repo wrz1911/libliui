@@ -4725,7 +4725,10 @@ bool Agent::run_turn_impl(std::string_view wish) {
     }
     history_.push_back({{"role", "user"},
                         {"content", std::string(wish)}});
-    for (std::size_t step = 0; step < settings_.max_steps; ++step) {
+    for (std::size_t step = 0;
+         settings_.max_steps == 0 ||
+         step < settings_.max_steps;
+         ++step) {
         if (stop_requested()) {
             emit_turn_cancelled();
             return false;

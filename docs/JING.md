@@ -463,7 +463,8 @@ cmake --preset jing
 cmake --build --preset jing -j 4
 ```
 
-当前要求 `LIBLIUI_BUILD_NET=ON`、`LIBLIUI_BUILD_UNIX=ON`、`LIBLIUI_BUILD_JING=ON`。
+当前要求 `LIBLIUI_BUILD_NET=ON`、`LIBLIUI_BUILD_UNIX=ON`、
+`LIBLIUI_BUILD_DESKTOP=ON`、`LIBLIUI_BUILD_TRAY=ON`、`LIBLIUI_BUILD_JING=ON`。
 模型配置：
 
 ```sh
@@ -584,6 +585,11 @@ tests/integration/ssh_unixd_password.sh build
 `--wish` 会在窗口启动后自动提交一个愿望；`--quit-after-ms` 用于限定运行时间。
 `--model NAME` 与 `--endpoint URL` 可覆盖环境变量。
 `--fullscreen` 以全屏方式启动，用于验证布局随窗口缩放。
+
+景的 Agent 默认**没有固定的每回合工具步数上限**，与 DSH `agent-loop`
+“无内置 turn budget”的行为一致；回合在模型不再请求工具或用户停止时结束。
+需要受控上限时设置 `JING_MAX_STEPS=N` 或传 `--max-steps N`（0 表示不限，
+命令行优先于环境变量）。
 
 `--mode rpc`（别名 `--rpc`）运行无 Wayland 的 JSONL 会话接口：它复用同一套
 Agent、SessionStore、DeepSeek 账号和本地 shell，只把 Agent 事件/命令改为

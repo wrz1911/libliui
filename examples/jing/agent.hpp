@@ -128,7 +128,11 @@ struct AgentSettings {
     std::function<std::string()> desktop_hide_window;
     std::function<std::string()> desktop_restore_window;
     std::uint32_t http_timeout_ms = 120000;
-    std::size_t max_steps = 8;
+    // 0 means no fixed per-turn step budget. Jing intentionally mirrors the
+    // DSH agent-loop model: a turn continues while the model requests tools
+    // or steering, until the host stops it. Set a positive value only when
+    // running with an explicit policy cap.
+    std::size_t max_steps = 0;
     std::uint64_t context_window_tokens = 1048576;
 };
 

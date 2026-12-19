@@ -12487,6 +12487,7 @@ int main(int argc, char **argv) {
     std::string agency_socket;
     std::string unix_socket;
     std::string screenshot_path;
+    std::optional<std::size_t> max_steps_override;
     bool atspi_requested = false;
     bool fullscreen_requested = false;
     for (int i = 1; i < argc; ++i) {
@@ -12546,6 +12547,19 @@ int main(int argc, char **argv) {
             screenshot_path = std::string(argv[++i]);
             continue;
         }
+        if (argument == "--max-steps" && i + 1 < argc) {
+            char *end = nullptr;
+            const std::string value(argv[++i]);
+            const unsigned long long parsed =
+                std::strtoull(value.c_str(), &end, 10);
+            if (value.empty() || value.front() == '-' ||
+                end == value.c_str() || *end != '\0') {
+                std::fprintf(stderr, "invalid --max-steps value\n");
+                return 2;
+            }
+            max_steps_override = static_cast<std::size_t>(parsed);
+            continue;
+        }
         if (argument == "--help") {
             std::fprintf(stderr,
                          "usage: %s [--quit-after-ms N] [--wish TEXT] "
@@ -12554,7 +12568,7 @@ int main(int argc, char **argv) {
                          "[--mode rpc] "
                          "[--agency SOCKET] [--atspi] "
                          "[--fullscreen] [--unix-socket PATH] "
-                         "[--screenshot PATH]\n",
+                         "[--screenshot PATH] [--max-steps N]\n",
                          argv[0]);
             return 0;
         }
@@ -12616,6 +12630,21 @@ int main(int argc, char **argv) {
         settings.api_key = env_or("DEEPSEEK_API_KEY");
     }
     settings.system_prompt = build_system_prompt(environment);
+    const std::string env_max_steps = env_or("JING_MAX_STEPS");
+    if (!env_max_steps.empty()) {
+        char *end = nullptr;
+        const unsigned long long parsed =
+            std::strtoull(env_max_steps.c_str(), &end, 10);
+        if (env_max_steps.front() == '-' || end == env_max_steps.c_str() ||
+            *end != '\0') {
+            std::fprintf(stderr, "invalid JING_MAX_STEPS value\n");
+            return 2;
+        }
+        settings.max_steps = static_cast<std::size_t>(parsed);
+    }
+    if (max_steps_override.has_value()) {
+        settings.max_steps = *max_steps_override;
+    }
     settings.tools_dir = session_root() + "/tools";
     if (unix_client) {
         settings.file_provider =

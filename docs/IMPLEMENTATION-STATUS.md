@@ -314,6 +314,9 @@
 - 桌面免干扰/root 结论：不增加 root/uinput 后端；portal 授予权限而非独占
   桌面，root 不解决焦点/叠放且绕过用户同意；以后续自隐藏、window source、
   mapping/focus 校验和用户主动的独立会话作为替代（B-489）；
+- 景 Agent 步数：`AgentSettings.max_steps` 默认改为 0（无固定步数），与
+  DSH `agent-loop` 的“无内置 turn budget”一致；`--max-steps` /
+  `JING_MAX_STEPS` 可显式设置上限，测试中的有界用例仍使用正数（B-490）；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

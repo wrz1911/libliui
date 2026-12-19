@@ -2280,3 +2280,16 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 2026-12-19 实测上述测试通过；`dev`/`jing` 预设测试数由 107 增至 110
   （其余预设计数不变），15 个公共预设全部通过；文档链接 50 文件/
   329 链接/0 missing。
+
+## 82. 景 Agent 步数策略对齐 DSH（2026-12-19）
+
+- 查阅 DSH `dsh-agent-loop`：它没有内置 turn budget，工具调用/steering
+  可继续当前 turn；设置页只控制 `maxParallelToolCalls`；goal 的
+  `maxGoalRounds` 只约束自动 goal round；
+- `AgentSettings.max_steps` 默认改为 `0`，表示不设固定每回合上限；循环
+  仅当显式 `max_steps>0` 时才在达到上限后报错结束；
+- 新增 `--max-steps N` 与 `JING_MAX_STEPS=N`（0 表示不限；非法值拒绝，
+  CLI 优先于环境变量）；
+- `agent_test` 的 inotify overflow 用例改用默认 0，覆盖超过旧 8 步的
+  40+ 次工具调用；有界备份用例仍显式设置 16 步；
+- 2026-12-19 实测 `jing.agent` 及相应测试通过。

@@ -1522,7 +1522,10 @@ int main() {
                 return assistant_text_response("未观察到溢出。");
             };
             jing::AgentSettings overflow_settings = settings;
-            overflow_settings.max_steps = 45;
+            // Default is unlimited (0); this test needs well over the old
+            // eight-step cap to observe the inotify overflow.
+            check(overflow_settings.max_steps == 0,
+                  "default step budget is unlimited");
             jing::Agent overflow_agent(
                 overflow_settings, overflow_model,
                 [](std::string_view) { return true; },
