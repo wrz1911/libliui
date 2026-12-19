@@ -1635,3 +1635,5 @@ B-541 把 base64 测试迁到 core，测试名改为 `core.base64`。
 B-542 给 image 模块的 premultiply/unpremultiply 增加 AVX2 快路径，
 保留标量回退并保持 alpha=0/255 语义。
 B-543 给共享 base64 解码增加 256 项查找表，同输入 A/B 约 2.07→1.14ms。
+B-544 把文本 artifact 的内容 hash 在可用时切到 XXH3 128，74,779 字节约
+0.626→0.016ms，并保留 FNV 回退。

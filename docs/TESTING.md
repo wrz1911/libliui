@@ -3111,3 +3111,20 @@ ctest --test-dir build -R '^core\.base64$' --output-on-failure
   - 分支版约 2.07ms；
   - 查找表版约 1.14ms；
 - `core.base64` 通过。
+
+## 131. 文本 artifact hash 加速（B-544，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.sessions$|jing\.agent$)' --output-on-failure
+```
+
+- `session_store.cpp` 在 `<xxhash.h>` 存在时用 `XXH_INLINE_ALL` +
+  `XXH3_128bits`，否则保留原 128 位 FNV-1a；
+- 独立微基准：
+  - 74,779 字节：0.626→0.016ms；
+  - 1MiB：4.495→0.043ms；
+- 旧库已有 FNV `content_hash` 行不重算；旧/新同内容 artifact 不自动
+  去重，但读取、删除保护和事件引用语义不变；
+- `jing.sessions`、`jing.agent` 通过。

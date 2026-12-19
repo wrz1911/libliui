@@ -370,6 +370,9 @@
   unpremultiply 有 AVX2 路径和标量回退；4096² RGBA 微基准
   premultiply 52.89→11.68ms、unpremultiply 40.02→27.20ms；
   alpha=0/255 用 65536 倒数保持无分支等价。
+- 文本 artifact hash（B-544）：`session_store.cpp` 优先用头文件内联
+  XXH3_128bits，缺失回退 FNV-1a；74,779 字节约 0.626→0.016ms；
+  旧 FNV content_hash 行不重算，旧/新同内容不自动去重但不影响正确性。
 - PNG 预览（B-531）：缩小预览用 `PNG_IMAGE_FLAG_FAST`，完整尺寸保持默认
   压缩；2560x1440→1280x720 合成基准 89.95→36.83ms、字节 5,393→27,750；
   是速度/大小取舍，不能用于需要最小 PNG 的交付。

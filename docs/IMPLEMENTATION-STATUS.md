@@ -436,6 +436,8 @@
   避免共享文本 blob 被其他引用误删；
 - image 像素变换（B-542）：PNG 编解码 premultiply/unpremultiply 增加
   AVX2 快路径，保留标量回退；
+- 文本 artifact hash（B-544）：XXH3 128 优先、FNV-128 回退；旧库
+  content_hash 行不重算，去重范围只覆盖同算法记录；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

@@ -9,6 +9,11 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#if __has_include(<xxhash.h>)
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+#define LIBLIUI_SESSION_STORE_HAVE_XXH3 1
+#endif
 #include <filesystem>
 #include <fcntl.h>
 #include <fstream>
@@ -40,6 +45,13 @@ constexpr const char *sqlite_mmap_pragma =
     "PRAGMA mmap_size=268435456;";
 
 std::string artifact_text_hash(std::string_view data) {
+    char output[33] = {};
+#if defined(LIBLIUI_SESSION_STORE_HAVE_XXH3)
+    const XXH128_hash_t digest = XXH3_128bits(data.data(), data.size());
+    std::snprintf(output, sizeof(output), "%016llx%016llx",
+                  static_cast<unsigned long long>(digest.high64),
+                  static_cast<unsigned long long>(digest.low64));
+#else
     std::uint64_t first = 14695981039346656037ULL;
     std::uint64_t second = 0x9e3779b97f4a7c15ULL;
     for (const unsigned char byte : data) {
@@ -48,10 +60,10 @@ std::string artifact_text_hash(std::string_view data) {
         second ^= byte;
         second *= 0xc2b2ae3d27d4eb4fULL;
     }
-    char output[33] = {};
     std::snprintf(output, sizeof(output), "%016llx%016llx",
                   static_cast<unsigned long long>(first),
                   static_cast<unsigned long long>(second));
+#endif
     return output;
 }
 
