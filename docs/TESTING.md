@@ -2318,3 +2318,29 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 2026-12-19 实测 `jing.agent`、`jing.desktop_control`、`jing.agency`
   及全部 `jing.*` 测试通过；完整 `jing.*` 与托盘测试通过。`jing.desktop_control`
   现在还断言隐藏时 `jing.window.state.active=false`、恢复后为 true。
+
+## 84. 景设置页与审批 World 可操作性（F-001/F-004，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(jing\.|tray\.)' --output-on-failure
+```
+
+- 设置面板打开时，当前页签发布字段、按钮、开关、复选框、列表项节点；
+  每个节点带当前 value、checked/selected、disabled、bounds 和 invoke
+  动作，关闭/切换页签后由动态节点清理移除；
+- 覆盖账号（状态/登录按钮）、工作区（路径/选择目录）、备份（备份源、
+  Git 目录、自动备份、历史轮换、立即备份、授权缓存）、快照（源状态、
+  初始化/创建、自动快照、列表项/删除二次确认）、恢复（备份列表、
+  文件复选、恢复选中/全部、返回、导出离线包）和状态（状态目录、
+  状态备份目录、选择/备份/自动保留）；
+- `jing.agency` 现在实际切换工作区/备份/快照/恢复/状态页签并断言控件
+  节点存在；还通过 World invoke 切换“自动 Git 备份”再恢复，验证 World
+  action 链路；
+- 审批弹窗新增 `jing.approval.allow` / `jing.approval.deny` 按钮节点
+  （role=button、actions=invoke）；`jing.agency` 通过 `jing.approval.allow`
+  的 World invoke 允许命令，保留 `jing.approval` dialog 的 allow/deny
+  与 Enter/Esc；
+- 2026-12-19 实测全部 25 个 `jing.*` / `tray.*` 测试通过；文档链接
+  50 文件/329 链接/0 missing。

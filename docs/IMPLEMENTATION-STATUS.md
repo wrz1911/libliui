@@ -322,6 +322,11 @@
   `capabilities=[]`，`authorized_capabilities` 单列授权能力；景窗口
   `value/active` 随隐藏、focus、configure 激活同步，真实任务栏激活可恢复
   “显示/活跃”；搜索结果 UI/World 描述改为“轨迹 · 事件 N”；
+- World 可操作性补齐（B-492）：设置面板六个页签都会发布当前页的字段、
+  按钮、开关、复选框和列表项（含值、checked、disabled、bounds、动作）；
+  目录选择、Git 备份、btrfs 快照/删除确认、恢复、状态备份均走 World
+  action；审批弹窗增加 `jing.approval.allow`/`jing.approval.deny` 两个可
+  invoke 的按钮节点，保留原有 dialog actions 与 Enter/Esc；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

@@ -183,6 +183,11 @@
   要与真实焦点/激活同步；xdg-shell 只在激活时带来信号，纯
   `w:minimized=false` 而不激活的合成器脚本不可观测。搜索结果实际落到
   轨迹页时，UI 与世界描述都必须写“轨迹”。
+- World 可操作性（B-492）：设置面板必须在当前页发布真实控件节点（值、
+  checked、disabled、动作），不能只发布 tab；审批弹窗的允许/拒绝需要有
+  `jing.approval.allow` / `jing.approval.deny` 按钮节点并保留 dialog
+  `allow`/`deny` 与快捷键；新增控件只在当前页或审批期间存在，由
+  `next_dynamic_nodes` 清理。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

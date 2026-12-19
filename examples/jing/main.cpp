@@ -25,6 +25,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <thread>
@@ -807,6 +808,25 @@ std::string truncate_text(std::string_view text, std::size_t limit) {
     std::string result(text.substr(0, cut));
     result += "…";
     return result;
+}
+
+std::optional<std::size_t> parse_index_suffix(
+    std::string_view text, std::string_view prefix) {
+    if (!text.starts_with(prefix)) {
+        return std::nullopt;
+    }
+    text.remove_prefix(prefix.size());
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    std::size_t value = 0;
+    const auto [end, error] = std::from_chars(
+        text.data(), text.data() + text.size(), value);
+    if (error != std::errc() ||
+        end != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    return value;
 }
 
 std::string compact_token_count(std::uint64_t value) {
@@ -9700,6 +9720,15 @@ private:
                 app->toggle_desktop_control();
                 return finish();
             }
+            if (node_view == "jing.approval.allow" ||
+                node_view == "jing.approval.deny") {
+                if (!app->approval_command_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->resolve_approval(
+                    node_view == "jing.approval.allow");
+                return finish();
+            }
             if (node_view == "jing.stop") {
                 if (!app->cancel_current_turn()) {
                     return LIBLIUI_RESULT_INVALID_STATE;
@@ -9875,6 +9904,12 @@ private:
                     return finish();
                 }
                 return LIBLIUI_RESULT_INVALID_ARGUMENT;
+            }
+            if (node_view.starts_with("jing.settings.")) {
+                if (!app->settings_action(node_view)) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                return finish();
             }
         }
         if (node_view == "jing.settings_panel" &&
@@ -10278,6 +10313,223 @@ private:
         (void)libliui_agency_host_tick(app->host_);
     }
 
+    bool settings_action(std::string_view node) {
+        if (!account_panel_open_) {
+            return false;
+        }
+        if (node == "jing.settings.close") {
+            account_panel_open_ = false;
+            snapshot_delete_pending_.clear();
+            return true;
+        }
+        if (node == "jing.settings.account.action") {
+            if (account_busy_.load() || !account) {
+                return false;
+            }
+            if (account->logged_in()) {
+                start_account_logout();
+            } else {
+                start_account_login();
+            }
+            return true;
+        }
+        if (node == "jing.settings.workspace.pick") {
+            if (path_picker_busy_.load()) {
+                return false;
+            }
+            start_directory_picker(PathPickerTarget::workspace);
+            return true;
+        }
+        if (node == "jing.settings.backup.pick") {
+            if (path_picker_busy_.load()) {
+                return false;
+            }
+            start_directory_picker(PathPickerTarget::git_backup);
+            return true;
+        }
+        if (node == "jing.settings.backup.auto") {
+            if (git_backup_busy_.load()) {
+                return false;
+            }
+            toggle_git_backup_enabled();
+            return true;
+        }
+        if (node == "jing.settings.backup.history") {
+            if (git_backup_busy_.load() || busy_) {
+                return false;
+            }
+            toggle_git_history_retention();
+            return true;
+        }
+        if (node == "jing.settings.backup.run") {
+            if (git_backup_busy_.load() || busy_) {
+                return false;
+            }
+            start_git_backup();
+            return true;
+        }
+        if (node == "jing.settings.backup.helper_cache") {
+            if (busy_ || snapshot_busy_.load() ||
+                !resolve_backup_helper()) {
+                return false;
+            }
+            toggle_helper_auth_cache();
+            return true;
+        }
+        if (node == "jing.settings.snapshots.initialize") {
+            if (busy_ || snapshot_busy_.load() ||
+                !resolve_backup_helper()) {
+                return false;
+            }
+            const std::string source = backup_source_path();
+            if (!source.empty() &&
+                jing::is_btrfs_subvolume_root(source)) {
+                return false;
+            }
+            snapshot_delete_pending_.clear();
+            start_snapshot_operation(
+                SnapshotOperation::initialize_subvolume);
+            return true;
+        }
+        if (node == "jing.settings.snapshots.create") {
+            if (busy_ || snapshot_busy_.load() ||
+                !resolve_backup_helper()) {
+                return false;
+            }
+            const std::string source = backup_source_path();
+            if (source.empty() ||
+                !jing::is_btrfs_subvolume_root(source)) {
+                return false;
+            }
+            snapshot_delete_pending_.clear();
+            start_snapshot_operation(SnapshotOperation::create);
+            return true;
+        }
+        if (node == "jing.settings.snapshots.auto") {
+            if (snapshot_busy_.load() ||
+                !resolve_backup_helper()) {
+                return false;
+            }
+            const std::string source = backup_source_path();
+            if (source.empty() ||
+                !jing::is_btrfs_subvolume_root(source)) {
+                return false;
+            }
+            snapshot_delete_pending_.clear();
+            toggle_btrfs_snapshot_enabled();
+            return true;
+        }
+        if (const auto index = parse_index_suffix(
+                node, "jing.settings.snapshots.delete.");
+            index.has_value()) {
+            if (busy_ || snapshot_busy_.load() ||
+                !resolve_backup_helper()) {
+                return false;
+            }
+            const auto snapshots = snapshot_names();
+            if (*index >= snapshots.size()) {
+                return false;
+            }
+            const std::string &name = snapshots[*index];
+            if (snapshot_delete_pending_ == name) {
+                snapshot_delete_pending_.clear();
+                start_snapshot_operation(
+                    SnapshotOperation::remove, name);
+            } else {
+                snapshot_delete_pending_ = name;
+                snapshot_note_ = "再次调用确认删除: " + name;
+            }
+            return true;
+        }
+        if (const auto index = parse_index_suffix(
+                node, "jing.settings.recovery.backup.");
+            index.has_value()) {
+            if (recovery_busy_.load()) {
+                return false;
+            }
+            const auto backups = recovery_backups();
+            if (*index >= backups.size()) {
+                return false;
+            }
+            start_recovery_compare(backups[*index]);
+            return true;
+        }
+        if (node == "jing.settings.recovery.back") {
+            if (recovery_busy_.load()) {
+                return false;
+            }
+            recovery_backup_.reset();
+            recovery_files_.clear();
+            recovery_selected_.clear();
+            recovery_scroll_ = 0;
+            recovery_note_.clear();
+            return true;
+        }
+        if (node == "jing.settings.recovery.restore_selected") {
+            if (recovery_busy_.load() || busy_) {
+                return false;
+            }
+            start_recovery_restore(false);
+            return true;
+        }
+        if (node == "jing.settings.recovery.restore_all") {
+            if (recovery_busy_.load() || busy_) {
+                return false;
+            }
+            start_recovery_restore(true);
+            return true;
+        }
+        if (node == "jing.settings.recovery.export") {
+            if (recovery_busy_.load() || path_picker_busy_.load() ||
+                git_backup_busy_.load() || snapshot_busy_.load()) {
+                return false;
+            }
+            start_directory_picker(PathPickerTarget::recovery_export);
+            return true;
+        }
+        if (const auto index = parse_index_suffix(
+                node, "jing.settings.recovery.file.");
+            index.has_value()) {
+            if (recovery_busy_.load() || busy_ ||
+                *index >= recovery_files_.size() ||
+                *index >= recovery_selected_.size()) {
+                return false;
+            }
+            recovery_selected_[*index] =
+                recovery_selected_[*index] == 0 ? 1 : 0;
+            return true;
+        }
+        if (node == "jing.settings.state.pick") {
+            if (path_picker_busy_.load() ||
+                state_backup_busy_.load() ||
+                recovery_busy_.load()) {
+                return false;
+            }
+            start_directory_picker(PathPickerTarget::state_backup);
+            return true;
+        }
+        if (node == "jing.settings.state.run") {
+            if (state_backup_busy_.load() || busy_ ||
+                git_backup_busy_.load() || snapshot_busy_.load() ||
+                recovery_busy_.load() ||
+                path_picker_busy_.load() ||
+                state_backup_path().empty()) {
+                return false;
+            }
+            start_state_backup();
+            return true;
+        }
+        if (node == "jing.settings.state.retention") {
+            if (state_backup_busy_.load() || busy_ ||
+                path_picker_busy_.load()) {
+                return false;
+            }
+            toggle_state_retention();
+            return true;
+        }
+        return false;
+    }
+
     void sync_world() {
         if (world_ == nullptr || !world_dirty_) {
             return;
@@ -10601,6 +10853,34 @@ private:
             approval_node.action_count = 2;
         }
         set_node(approval_node);
+        if (approval_command_) {
+            const auto add_approval_button =
+                [&](const char *id, const Rect &rect,
+                    const char *name, const char *description) {
+                    libliui_agency_node_desc button{};
+                    button.struct_size =
+                        static_cast<std::uint32_t>(sizeof(button));
+                    button.id = id;
+                    button.parent = "jing.approval";
+                    button.role = "button";
+                    button.name = name;
+                    button.description = description;
+                    button.bounds[0] = rect.x;
+                    button.bounds[1] = rect.y;
+                    button.bounds[2] = rect.width;
+                    button.bounds[3] = rect.height;
+                    button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                    button.actions = invoke_actions;
+                    button.action_count = 1;
+                    set_dynamic_node(button);
+                };
+            add_approval_button(
+                "jing.approval.allow", approval_allow_rect(),
+                "允许执行", "允许执行当前等待确认的系统操作");
+            add_approval_button(
+                "jing.approval.deny", approval_deny_rect(),
+                "拒绝", "拒绝当前等待确认的系统操作");
+        }
 
         const Rect sidebar_view = sidebar_session_viewport();
         const std::vector<jing::SessionSummary> empty_sessions;
@@ -10922,6 +11202,527 @@ private:
                 tab_node.action_count = 1;
                 set_dynamic_node(tab_node);
             }
+
+            const auto settings_label_rect =
+                [&](float top, float height = 24.0f) {
+                    const Rect area = account_panel_rect();
+                    return Rect{area.x + 24.0f, area.y + top,
+                                area.width - 48.0f, height};
+                };
+            const auto add_settings_node =
+                [&](const std::string &id, const Rect &bounds,
+                    std::string_view role, std::string_view name,
+                    std::string_view description,
+                    std::string_view value, std::uint32_t flags,
+                    bool disabled, const char *const *actions,
+                    std::uint32_t action_count) {
+                    const std::string name_text(name);
+                    const std::string description_text(description);
+                    const std::string value_text(value);
+                    libliui_agency_node_desc node{};
+                    node.struct_size =
+                        static_cast<std::uint32_t>(sizeof(node));
+                    node.id = id.c_str();
+                    node.parent = "jing.settings_panel";
+                    node.role = role.data();
+                    node.name = name_text.c_str();
+                    node.description = description_text.c_str();
+                    node.value = value_text.c_str();
+                    node.bounds[0] = bounds.x;
+                    node.bounds[1] = bounds.y;
+                    node.bounds[2] = bounds.width;
+                    node.bounds[3] = bounds.height;
+                    node.flags = flags |
+                                 (disabled
+                                      ? LIBLIUI_AGENCY_NODE_DISABLED
+                                      : 0u);
+                    node.actions = actions;
+                    node.action_count = action_count;
+                    set_dynamic_node(node);
+                };
+            const auto add_settings_label =
+                [&](const std::string &id, const Rect &bounds,
+                    std::string_view name,
+                    std::string_view description,
+                    std::string_view value) {
+                    add_settings_node(id, bounds, "label", name,
+                                      description, value, 0u, false,
+                                      nullptr, 0);
+                };
+            const auto add_settings_button =
+                [&](const std::string &id, const Rect &bounds,
+                    std::string_view name,
+                    std::string_view description,
+                    std::string_view value, bool disabled) {
+                    add_settings_node(
+                        id, bounds, "button", name, description, value,
+                        LIBLIUI_AGENCY_NODE_FOCUSABLE, disabled,
+                        invoke_actions, 1);
+                };
+            const auto add_settings_switch =
+                [&](const std::string &id, const Rect &bounds,
+                    std::string_view name,
+                    std::string_view description,
+                    std::string_view value, bool checked,
+                    bool disabled) {
+                    add_settings_node(
+                        id, bounds, "switch", name, description, value,
+                        LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                            (checked ? LIBLIUI_AGENCY_NODE_CHECKED : 0u),
+                        disabled, invoke_actions, 1);
+                };
+            const auto add_settings_checkbox =
+                [&](const std::string &id, const Rect &bounds,
+                    std::string_view name,
+                    std::string_view description,
+                    std::string_view value, bool checked,
+                    bool disabled) {
+                    add_settings_node(
+                        id, bounds, "checkbox", name, description, value,
+                        LIBLIUI_AGENCY_NODE_FOCUSABLE |
+                            (checked ? LIBLIUI_AGENCY_NODE_CHECKED : 0u),
+                        disabled, invoke_actions, 1);
+                };
+
+            switch (settings_tab_) {
+            case SettingsTab::account: {
+                const bool logged_in =
+                    account && account->logged_in();
+                std::string account_status =
+                    logged_in ? "已连接" : "尚未连接";
+                if (logged_in) {
+                    const std::string name = account->name();
+                    const std::string contact = account->contact();
+                    if (!name.empty()) {
+                        account_status += " · " + name;
+                    }
+                    if (!contact.empty()) {
+                        account_status += " · " + contact;
+                    }
+                }
+                if (account_busy_.load()) {
+                    account_status = "正在处理 DeepSeek 账号…";
+                }
+                add_settings_label(
+                    "jing.settings.account.status",
+                    settings_label_rect(128.0f),
+                    "DeepSeek 账号", "账号连接状态",
+                    account_status);
+                std::string account_error;
+                {
+                    std::lock_guard lock(account_state_mutex_);
+                    account_error = account_error_;
+                }
+                if (!account_error.empty()) {
+                    add_settings_label(
+                        "jing.settings.account.error",
+                        settings_label_rect(188.0f),
+                        "账号错误", "最近的账号错误",
+                        account_error);
+                }
+                add_settings_button(
+                    "jing.settings.account.action",
+                    account_action_rect(),
+                    logged_in ? "退出登录" : "连接 DeepSeek 账号",
+                    "切换 DeepSeek 账号登录状态", {},
+                    account_busy_.load());
+                break;
+            }
+            case SettingsTab::workspace: {
+                const std::string workspace =
+                    agent
+                        ? agent->workspace_root().string()
+                        : (session_store
+                               ? session_store
+                                     ->app_setting("workspace_root")
+                                     .value_or(
+                                         default_workspace_root())
+                               : default_workspace_root());
+                add_settings_label(
+                    "jing.settings.workspace.path",
+                    settings_label_rect(128.0f),
+                    "默认工作区", "当前 Agent 工作区路径",
+                    workspace);
+                add_settings_button(
+                    "jing.settings.workspace.pick",
+                    workspace_pick_rect(), "选择工作区目录",
+                    "打开系统目录选择器", {},
+                    path_picker_busy_.load());
+                break;
+            }
+            case SettingsTab::backup: {
+                const std::string backup_source =
+                    session_store
+                        ? session_store
+                              ->app_setting("backup_source")
+                              .value_or(default_workspace_root())
+                        : default_workspace_root();
+                const std::string git_backup =
+                    session_store
+                        ? session_store
+                              ->app_setting("git_backup_path")
+                              .value_or(std::string{})
+                        : std::string{};
+                const bool helper_available =
+                    static_cast<bool>(resolve_backup_helper());
+                add_settings_label(
+                    "jing.settings.backup.source",
+                    settings_label_rect(128.0f),
+                    "默认备份范围", "当前备份源路径",
+                    backup_source);
+                add_settings_label(
+                    "jing.settings.backup.git_path",
+                    settings_label_rect(192.0f),
+                    "Git 备份目录", "当前 Git 备份目录",
+                    git_backup.empty() ? "未设置" : git_backup);
+                add_settings_button(
+                    "jing.settings.backup.pick",
+                    git_backup_pick_rect(), "选择 Git 备份目录",
+                    "打开系统目录选择器", {},
+                    path_picker_busy_.load());
+                add_settings_switch(
+                    "jing.settings.backup.auto",
+                    git_backup_toggle_rect(),
+                    "自动 Git 备份", "自动 Git 备份开关",
+                    git_backup_enabled() ? "开" : "关",
+                    git_backup_enabled(),
+                    git_backup_busy_.load());
+                add_settings_switch(
+                    "jing.settings.backup.history",
+                    git_history_retention_rect(),
+                    "Git 历史轮换", "Git 历史自动归档开关",
+                    git_history_retention_enabled() ? "开" : "关",
+                    git_history_retention_enabled(),
+                    git_backup.empty() ||
+                        git_backup_busy_.load() || busy_);
+                add_settings_button(
+                    "jing.settings.backup.run",
+                    git_backup_run_rect(), "立即 Git 备份",
+                    "创建一次 Git 备份", {},
+                    git_backup_busy_.load() || git_backup.empty() ||
+                        busy_);
+                add_settings_switch(
+                    "jing.settings.backup.helper_cache",
+                    git_helper_cache_rect(),
+                    "备份授权缓存", "btrfs 授权缓存开关",
+                    helper_auth_cache_enabled() ? "开" : "关",
+                    helper_auth_cache_enabled(),
+                    !helper_available || snapshot_busy_.load() ||
+                        busy_);
+                std::string backup_note = backup_note_;
+                if (backup_note.empty() && session_store) {
+                    const auto latest =
+                        session_store->latest_backup("git");
+                    if (latest) {
+                        backup_note =
+                            "最近 Git 备份 · " +
+                            latest->ref.substr(
+                                0, std::min<std::size_t>(
+                                       latest->ref.size(), 12)) +
+                            " · " +
+                            entry_time_label(latest->created_at);
+                    }
+                }
+                if (backup_note.empty()) {
+                    backup_note =
+                        "Git 备份目录应与工作区分离。";
+                }
+                add_settings_label(
+                    "jing.settings.backup.note",
+                    settings_label_rect(344.0f),
+                    "Git 备份状态", "最近 Git 备份或提示",
+                    backup_note);
+                std::string helper_note = helper_auth_note_;
+                if (helper_note.empty()) {
+                    helper_note =
+                        helper_auth_cache_enabled()
+                            ? "授权缓存开启：下次 btrfs 授权后 30 分钟内免重复授权。"
+                            : "未开启授权缓存：btrfs 操作每次经 Polkit 授权。";
+                }
+                add_settings_label(
+                    "jing.settings.backup.helper_note",
+                    settings_label_rect(386.0f),
+                    "授权缓存状态", "btrfs helper 授权提示",
+                    helper_note);
+                add_settings_label(
+                    "jing.settings.backup.history_note",
+                    settings_label_rect(426.0f),
+                    "历史轮换状态", "Git 历史轮换说明",
+                    git_history_retention_enabled()
+                        ? "Git 历史按阈值轮换归档；仅自动/检查点历史可被清理，手动/Agent/恢复前保留。"
+                        : "Git 历史轮换关闭：不会自动归档或清理历史。");
+                break;
+            }
+            case SettingsTab::snapshots: {
+                const std::string source = backup_source_path();
+                const bool is_subvolume =
+                    !source.empty() &&
+                    jing::is_btrfs_subvolume_root(source);
+                const bool helper_available =
+                    static_cast<bool>(resolve_backup_helper());
+                const auto snapshots = snapshot_names();
+                add_settings_label(
+                    "jing.settings.snapshots.source",
+                    settings_label_rect(128.0f),
+                    "快照源", "当前 btrfs 快照源路径",
+                    source);
+                add_settings_label(
+                    "jing.settings.snapshots.status",
+                    settings_label_rect(160.0f),
+                    "快照源状态", "当前工作区是否 btrfs 子卷",
+                    is_subvolume
+                        ? "btrfs 子卷已就绪"
+                        : "工作区不是 btrfs 子卷，需要先初始化");
+                add_settings_button(
+                    "jing.settings.snapshots.initialize",
+                    btrfs_init_rect(), "初始化工作区子卷",
+                    "将工作区初始化为 btrfs 子卷", {},
+                    is_subvolume || snapshot_busy_.load() || busy_ ||
+                        !helper_available);
+                add_settings_button(
+                    "jing.settings.snapshots.create",
+                    btrfs_create_rect(), "创建 btrfs 快照",
+                    "创建一次 btrfs 快照", {},
+                    !is_subvolume || snapshot_busy_.load() || busy_ ||
+                        !helper_available);
+                add_settings_switch(
+                    "jing.settings.snapshots.auto",
+                    btrfs_toggle_rect(), "自动快照",
+                    "自动 btrfs 快照开关",
+                    btrfs_snapshot_enabled() ? "开" : "关",
+                    btrfs_snapshot_enabled(),
+                    !is_subvolume || snapshot_busy_.load() || busy_ ||
+                        !helper_available);
+                std::string note = snapshot_note_;
+                if (note.empty() && !helper_available) {
+                    const auto helper = resolve_backup_helper();
+                    note = helper ? std::string{}
+                                  : helper.error();
+                }
+                if (!note.empty()) {
+                    add_settings_label(
+                        "jing.settings.snapshots.note",
+                        settings_label_rect(224.0f), "快照状态",
+                        "最近快照操作提示", note);
+                }
+                add_settings_label(
+                    "jing.settings.snapshots.count",
+                    settings_label_rect(260.0f), "快照列表",
+                    "当前快照数量",
+                    std::to_string(snapshots.size()));
+                const std::size_t visible =
+                    std::min<std::size_t>(snapshots.size(), 4);
+                for (std::size_t index = 0; index < visible; ++index) {
+                    const std::string item_name =
+                        "jing.settings.snapshots.item." +
+                        std::to_string(index);
+                    const Rect row = snapshot_row_rect(
+                        static_cast<int>(index));
+                    add_settings_label(
+                        item_name, row, "快照",
+                        "btrfs 快照名称", snapshots[index]);
+                    const bool pending =
+                        snapshot_delete_pending_ == snapshots[index];
+                    add_settings_button(
+                        "jing.settings.snapshots.delete." +
+                            std::to_string(index),
+                        snapshot_delete_rect(
+                            static_cast<int>(index)),
+                        pending ? "确认删除" : "删除",
+                        "删除该 btrfs 快照（需二次确认）",
+                        snapshots[index],
+                        snapshot_busy_.load() || busy_ ||
+                            !helper_available);
+                }
+                break;
+            }
+            case SettingsTab::recovery: {
+                if (!recovery_backup_) {
+                    const auto backups = recovery_backups();
+                    add_settings_label(
+                        "jing.settings.recovery.hint",
+                        settings_label_rect(134.0f),
+                        "恢复", "恢复备份选择提示",
+                        backups.empty()
+                            ? "尚无可用备份记录"
+                            : "选择一行查看备份差异");
+                    const std::size_t visible =
+                        std::min<std::size_t>(backups.size(), 8);
+                    for (std::size_t index = 0;
+                         index < visible; ++index) {
+                        const auto &backup = backups[index];
+                        std::string label =
+                            (backup.kind == "git"
+                                 ? "Git"
+                                 : backup.kind == "btrfs"
+                                       ? "btrfs"
+                                       : backup.kind) +
+                            std::string(" · ") +
+                            truncate_text(backup.ref, 16) + " · " +
+                            entry_time_label(backup.created_at);
+                        if (!backup.source.empty()) {
+                            label += " · " +
+                                     std::filesystem::path(
+                                         backup.source)
+                                         .filename()
+                                         .string();
+                        }
+                        add_settings_button(
+                            "jing.settings.recovery.backup." +
+                                std::to_string(index),
+                            recovery_backup_row_rect(
+                                static_cast<int>(index)),
+                            truncate_text(label, 92),
+                            "打开该备份的恢复差异", backup.ref, false);
+                    }
+                } else {
+                    const auto &backup = *recovery_backup_;
+                    std::string header =
+                        "恢复 · " +
+                        (backup.kind == "git" ? "Git" : backup.kind) +
+                        " " + truncate_text(backup.ref, 20);
+                    add_settings_label(
+                        "jing.settings.recovery.header",
+                        settings_label_rect(128.0f),
+                        "恢复备份", "当前恢复比较的备份",
+                        header);
+                    std::string note = recovery_note_;
+                    if (note.empty()) {
+                        note = "恢复目标: " + backup_source_path() +
+                               "；恢复前自动创建安全备份";
+                    }
+                    add_settings_label(
+                        "jing.settings.recovery.note",
+                        settings_label_rect(158.0f),
+                        "恢复提示", "当前恢复操作提示", note);
+                    constexpr std::size_t visible_files = 7;
+                    for (std::size_t row_index = 0;
+                         row_index < visible_files; ++row_index) {
+                        const std::size_t file_index =
+                            recovery_scroll_ + row_index;
+                        if (file_index >= recovery_files_.size()) {
+                            break;
+                        }
+                        const jing::RecoveryFile &file =
+                            recovery_files_[file_index];
+                        std::string label = file.path;
+                        if (!file.exists_in_workspace) {
+                            label += "（当前缺失）";
+                        }
+                        add_settings_checkbox(
+                            "jing.settings.recovery.file." +
+                                std::to_string(file_index),
+                            recovery_file_row_rect(
+                                static_cast<int>(row_index)),
+                            label, "恢复文件选择",
+                            file.path,
+                            file_index < recovery_selected_.size() &&
+                                recovery_selected_[file_index] != 0,
+                            recovery_busy_.load() || busy_);
+                    }
+                    std::size_t selected_count = 0;
+                    for (const char selected : recovery_selected_) {
+                        if (selected != 0) {
+                            ++selected_count;
+                        }
+                    }
+                    add_settings_button(
+                        "jing.settings.recovery.restore_selected",
+                        recovery_restore_selected_rect(),
+                        "恢复选中 (" +
+                            std::to_string(selected_count) + ")",
+                        "恢复选中的文件", {},
+                        selected_count == 0 || recovery_busy_.load() ||
+                            busy_);
+                    add_settings_button(
+                        "jing.settings.recovery.restore_all",
+                        recovery_restore_all_rect(), "恢复全部",
+                        "恢复该备份中的全部文件", {},
+                        recovery_files_.empty() ||
+                            recovery_busy_.load() || busy_);
+                    add_settings_button(
+                        "jing.settings.recovery.back",
+                        recovery_back_rect(), "返回列表",
+                        "返回恢复备份列表", {},
+                        recovery_busy_.load());
+                    add_settings_button(
+                        "jing.settings.recovery.export",
+                        recovery_export_rect(), "导出离线包",
+                        "选择目录导出恢复离线包", {},
+                        recovery_busy_.load() ||
+                            path_picker_busy_.load() ||
+                            git_backup_busy_.load() ||
+                            snapshot_busy_.load());
+                }
+                break;
+            }
+            case SettingsTab::state: {
+                const std::string state_root =
+                    session_store ? session_store->root().string()
+                                  : std::string{};
+                const std::string destination = state_backup_path();
+                add_settings_label(
+                    "jing.settings.state.root",
+                    settings_label_rect(128.0f),
+                    "状态数据目录", "当前状态数据库目录",
+                    state_root);
+                add_settings_label(
+                    "jing.settings.state.destination",
+                    settings_label_rect(192.0f),
+                    "状态备份目录", "当前状态备份目标",
+                    destination.empty() ? "未设置" : destination);
+                add_settings_button(
+                    "jing.settings.state.pick",
+                    state_pick_rect(), "选择状态备份目录",
+                    "打开系统目录选择器", {},
+                    path_picker_busy_.load() ||
+                        state_backup_busy_.load() ||
+                        recovery_busy_.load());
+                add_settings_button(
+                    "jing.settings.state.run",
+                    state_run_rect(), "立即备份景状态",
+                    "创建一次状态备份", {},
+                    state_backup_busy_.load() || busy_ ||
+                        destination.empty() || git_backup_busy_.load() ||
+                        snapshot_busy_.load() ||
+                        recovery_busy_.load() ||
+                        path_picker_busy_.load());
+                add_settings_switch(
+                    "jing.settings.state.retention",
+                    state_retention_rect(), "状态自动保留",
+                    "状态备份自动保留开关",
+                    state_retention_enabled() ? "开" : "关",
+                    state_retention_enabled(),
+                    state_backup_busy_.load() || busy_ ||
+                        path_picker_busy_.load());
+                std::string note = state_backup_note_;
+                if (note.empty() && session_store) {
+                    const auto latest =
+                        session_store->latest_backup("state");
+                    if (latest) {
+                        note = "最近状态备份: " +
+                               std::filesystem::path(
+                                   latest->target)
+                                   .filename()
+                                   .string() +
+                               " · " +
+                               entry_time_label(latest->created_at);
+                    }
+                }
+                if (note.empty()) {
+                    note = "状态备份需在停止景后离线恢复。";
+                }
+                add_settings_label(
+                    "jing.settings.state.note",
+                    settings_label_rect(334.0f),
+                    "状态备份提示", "最近状态备份或提示",
+                    note);
+                break;
+            }
+            }
+            add_settings_button(
+                "jing.settings.close", account_close_rect(),
+                "关闭", "关闭设置面板", {}, false);
         }
 
         const Rect chat = conversation_viewport_rect();

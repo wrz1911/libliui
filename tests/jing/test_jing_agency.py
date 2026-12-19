@@ -430,6 +430,108 @@ def main() -> int:
                 time.monotonic() + 8,
                 "settings tab action",
             )
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.settings.workspace.path"
+                    and node.get("value")
+                    for node in value
+                )
+                and any(
+                    node.get("id") == "jing.settings.workspace.pick"
+                    and "invoke" in node.get("actions", [])
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "workspace settings World controls",
+            )
+            agent.call(
+                "act",
+                {
+                    "node": "jing.settings.tab.backup",
+                    "action": "invoke",
+                },
+            )
+            backup_nodes = wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.settings.backup.auto"
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "backup settings World controls",
+            )
+            backup_auto = next(
+                node
+                for node in backup_nodes
+                if node.get("id") == "jing.settings.backup.auto"
+            )
+            original_auto = backup_auto.get("value")
+            agent.call(
+                "act",
+                {
+                    "node": "jing.settings.backup.auto",
+                    "action": "invoke",
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: next(
+                    (
+                        node
+                        for node in value
+                        if node.get("id")
+                        == "jing.settings.backup.auto"
+                    ),
+                    {},
+                ).get("value")
+                != original_auto,
+                time.monotonic() + 8,
+                "backup auto switch action",
+            )
+            agent.call(
+                "act",
+                {
+                    "node": "jing.settings.backup.auto",
+                    "action": "invoke",
+                },
+            )
+            wait_for(
+                agent.snapshot,
+                lambda value: next(
+                    (
+                        node
+                        for node in value
+                        if node.get("id")
+                        == "jing.settings.backup.auto"
+                    ),
+                    {},
+                ).get("value")
+                == original_auto,
+                time.monotonic() + 8,
+                "backup auto switch restore",
+            )
+            for tab_key, node_id in (
+                ("snapshots", "jing.settings.snapshots.create"),
+                ("recovery", "jing.settings.recovery.hint"),
+                ("state", "jing.settings.state.root"),
+            ):
+                agent.call(
+                    "act",
+                    {
+                        "node": "jing.settings.tab." + tab_key,
+                        "action": "invoke",
+                    },
+                )
+                wait_for(
+                    agent.snapshot,
+                    lambda value, expected_node_id=node_id: any(
+                        node.get("id") == expected_node_id
+                        for node in value
+                    ),
+                    time.monotonic() + 8,
+                    tab_key + " settings World controls",
+                )
             agent.call(
                 "act",
                 {"node": "jing.settings_panel", "action": "close"},
@@ -816,7 +918,27 @@ def main() -> int:
                 time.monotonic() + 8,
                 "approval request",
             )
-            agent.call("command", {"name": "approval.allow"})
+            wait_for(
+                agent.snapshot,
+                lambda value: any(
+                    node.get("id") == "jing.approval.allow"
+                    and node.get("role") == "button"
+                    and "invoke" in node.get("actions", [])
+                    for node in value
+                )
+                and any(
+                    node.get("id") == "jing.approval.deny"
+                    and node.get("role") == "button"
+                    and "invoke" in node.get("actions", [])
+                    for node in value
+                ),
+                time.monotonic() + 8,
+                "approval World buttons",
+            )
+            agent.call(
+                "act",
+                {"node": "jing.approval.allow", "action": "invoke"},
+            )
             wait_for(
                 agent.snapshot,
                 lambda value: any(
