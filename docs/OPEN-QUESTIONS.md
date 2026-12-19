@@ -86,10 +86,6 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
   工厂或类型安全 helper，也属于公共 ABI/API 追加；
 - **自动投影 / 运行时覆盖**：当前由应用手工接线，B-551 只做静态清单检查；
   是否增加自动投影或运行时快照对照，仍需设计决定；
-- **render.snapshot 大帧传输**：Notepad/UI preview/Qimen 的窗口 BGRA8 base64
-  超过 `libliui_agency_server` 的 4 MiB 输出上限；目前只有小窗口的
-  agency-window-render 样例可用。需要决定使用 artifact/blob、引入可选 PNG
-  编码，还是调整输出上限；在决定前不把大窗口 provider 硬接到 bgra8 响应；
 - **原生多模态**：DeepSeek 视觉/视频/音频接入和 Agent Media adapter 的
   产品范围与验证方式；
 - **Agent 可学习性验收标准**：Fresh-Agent 验收是否作为发布门槛、允许的

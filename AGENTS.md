@@ -791,3 +791,6 @@
 - 2026-12 的逐轮记录、调研笔记与阶段判断见
   [`docs/history/AGENTS-ROUNDS-2026.md`](docs/history/AGENTS-ROUNDS-2026.md)。
 - 路线图、长期清单、外部 UI 调研见 [`docs/history/README.md`](docs/history/README.md)。
+- render 传输（B-554/B-555）：参数化 provider 用 `set_render_handler_ex`，
+  大帧走 `put_blob`/`blob.read`；`format=png` 依赖 image 模块，按需编码。
+  不要在默认 dev 构建中假设 PNG 可用；参考应用的 provider 用请求触发刷新。

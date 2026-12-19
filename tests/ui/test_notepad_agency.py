@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import socket
@@ -57,6 +58,86 @@ class Agent:
         self.sock.close()
 
 
+def wait_for_render_artifact(agent: Agent, deadline: float) -> dict:
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            result = agent.call(
+                "render.snapshot",
+                {
+                    "target": "window",
+                    "format": "bgra8",
+                    "transport": "artifact",
+                },
+            )["result"]
+        except RuntimeError as error:
+            last_error = error
+            time.sleep(0.05)
+            continue
+        artifact = result.get("artifact")
+        if result.get("transport") != "artifact" or not isinstance(artifact, dict):
+            last_error = RuntimeError(f"render.snapshot returned no artifact: {result}")
+            time.sleep(0.05)
+            continue
+        total = int(artifact.get("size", 0))
+        width = int(result.get("width", 0))
+        height = int(result.get("height", 0))
+        chunk = agent.call(
+            "blob.read",
+            {
+                "id": artifact.get("id", ""),
+                "offset": 0,
+                "max_bytes": 256 * 1024,
+            },
+        )["result"]
+        part = base64.b64decode(chunk.get("data_base64", ""), validate=True)
+        size = int(chunk.get("size", 0))
+        if size == len(part) and size > 0 and width > 0 and height > 0 and total == width * height * 4:
+            return result
+        last_error = RuntimeError(f"blob.read returned an invalid chunk: {chunk}")
+        time.sleep(0.05)
+    raise TimeoutError(f"render.snapshot artifact did not produce a frame: {last_error}")
+
+
+def wait_for_render_png(agent: Agent, deadline: float) -> None:
+    if os.environ.get("LIBLIUI_EXPECT_PNG") != "1":
+        return
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            result = agent.call(
+                "render.snapshot",
+                {
+                    "target": "window",
+                    "format": "png",
+                    "transport": "artifact",
+                },
+            )["result"]
+        except RuntimeError as error:
+            last_error = error
+            time.sleep(0.05)
+            continue
+        artifact = result.get("artifact")
+        if result.get("encoding") != "png" or not isinstance(artifact, dict):
+            last_error = RuntimeError(f"render.snapshot returned no PNG: {result}")
+            time.sleep(0.05)
+            continue
+        chunk = agent.call(
+            "blob.read",
+            {
+                "id": artifact.get("id", ""),
+                "offset": 0,
+                "max_bytes": 256 * 1024,
+            },
+        )["result"]
+        data = base64.b64decode(chunk.get("data_base64", ""), validate=True)
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return
+        last_error = RuntimeError("render.snapshot PNG does not start with PNG signature")
+        time.sleep(0.05)
+    raise TimeoutError(f"PNG render snapshot did not complete: {last_error}")
+
+
 def wait_for(nodes_fn, predicate, deadline):
     while time.monotonic() < deadline:
         nodes = nodes_fn()
@@ -100,9 +181,15 @@ def main() -> int:
             if hello["result"]["app"]["name"] != "libliui Notepad":
                 print(f"unexpected app: {hello}", file=sys.stderr)
                 return 1
-            if hello["result"]["capabilities"] != ["observe", "act", "input", "command", "time"]:
+            if hello["result"]["capabilities"] != ["observe", "act", "input", "command", "time", "render"]:
                 print(f"unexpected grant capabilities: {hello}", file=sys.stderr)
                 return 1
+
+            rendered = wait_for_render_artifact(agent, time.monotonic() + 5)
+            if rendered.get("encoding") != "bgra8":
+                print(f"unexpected render encoding: {rendered}", file=sys.stderr)
+                return 1
+            wait_for_render_png(agent, time.monotonic() + 5)
 
             manifest = agent.call("describe")["result"]
             command_names = {

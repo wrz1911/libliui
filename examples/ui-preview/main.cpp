@@ -41,6 +41,8 @@
 #include "wl/display.hpp"
 #include "wl/window.hpp"
 
+#include "../common/agency_frame_snapshot.hpp"
+
 namespace {
 
 using namespace libliui;
@@ -158,8 +160,10 @@ struct PreviewAgencyRuntime {
     libliui_ui_agency *bridge = nullptr;
     Ui *ui = nullptr;
     std::function<void()> *schedule_render = nullptr;
+    libliui_example::AgencyFrameSnapshot frame_snapshot;
 
     ~PreviewAgencyRuntime() {
+        frame_snapshot.detach();
         if (bridge != nullptr) {
             libliui_ui_agency_destroy(bridge);
         }
@@ -710,6 +714,16 @@ int main(int argc, char **argv) {
                     static_cast<std::uint32_t>(public_nodes.nodes.size()));
             }
 
+            if (agency && agency->frame_snapshot.attached() &&
+                agency->frame_snapshot.take_want()) {
+                renderer.capture_next(
+                    *target,
+                    [snapshot = &agency->frame_snapshot](
+                        std::uint8_t *pixels, std::uint32_t width,
+                        std::uint32_t height) {
+                        snapshot->set_frame(pixels, width, height);
+                    });
+            }
             input.consumed();
             const std::array<float, 4> clear{0.0f, 0.0f, 0.0f, 1.0f};
             renderer.draw(*target, painter.prims(), clear, [&] {
@@ -759,7 +773,8 @@ int main(int argc, char **argv) {
                 LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                 LIBLIUI_AGENCY_CAPABILITY_ACT |
                 LIBLIUI_AGENCY_CAPABILITY_INPUT |
-                LIBLIUI_AGENCY_CAPABILITY_TIME;
+                LIBLIUI_AGENCY_CAPABILITY_TIME |
+                LIBLIUI_AGENCY_CAPABILITY_RENDER;
             libliui_agency_server_desc server_desc{};
             if (agency_socket) {
                 server_desc.struct_size =
@@ -793,6 +808,11 @@ int main(int argc, char **argv) {
                                             &runtime->bridge);
                 }
                 if (world != nullptr && runtime->bridge != nullptr) {
+                    if (agency_socket) {
+                        (void)runtime->frame_snapshot.attach(world);
+                        runtime->frame_snapshot.set_refresh(
+                            [&] { schedule_render(); });
+                    }
                     (void)libliui_agency_world_set_action_handler(
                         world, preview_world_action, runtime.get());
                     (void)libliui_agency_world_set_input_handler(

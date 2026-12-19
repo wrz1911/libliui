@@ -7,7 +7,10 @@
 
 namespace libliui::agency {
 
-    namespace {
+namespace {
+
+    constexpr std::size_t kMaxBlobBytes = 64u << 20;
+    constexpr std::size_t kMaxBlobCount = 32;
 
         bool schema_type_matches(const Json &value, std::string_view type) {
             if (type == "object") {
@@ -368,12 +371,13 @@ namespace libliui::agency {
         return true;
     }
 
-    bool World::render_snapshot(Json &result, std::string &error) {
+    bool World::render_snapshot(const Json &args, Json &result,
+                                std::string &error) {
         if (!render_handler_) {
             error = "renderer is not attached to this world";
             return false;
         }
-        if (!render_handler_(result, error)) {
+        if (!render_handler_(args, result, error)) {
             if (error.empty()) {
                 error = "render failed";
             }
@@ -383,6 +387,59 @@ namespace libliui::agency {
             error = "render handler must return a JSON object";
             return false;
         }
+        return true;
+    }
+
+    std::string World::put_blob(std::string_view media_type,
+                                const void *data, std::size_t size) {
+        if (data == nullptr || size == 0 || size > kMaxBlobBytes) {
+            return {};
+        }
+        while (!blobs_.empty() &&
+               (blobs_.size() >= kMaxBlobCount ||
+                blob_bytes_ > kMaxBlobBytes - size)) {
+            blob_bytes_ -= blobs_.front().data.size();
+            blobs_.erase(blobs_.begin());
+        }
+        Blob blob;
+        blob.id = "blob-" + std::to_string(++blob_serial_);
+        blob.media_type = media_type.empty()
+                              ? std::string("application/octet-stream")
+                              : std::string(media_type);
+        const auto *bytes = static_cast<const std::uint8_t *>(data);
+        blob.data.assign(bytes, bytes + size);
+        blob_bytes_ += blob.data.size();
+        std::string id = blob.id;
+        blobs_.push_back(std::move(blob));
+        return id;
+    }
+
+    bool World::read_blob(std::string_view id, std::size_t offset,
+                          std::size_t max_bytes,
+                          std::vector<std::uint8_t> &out, std::size_t &total,
+                          std::string &media_type,
+                          std::string &error) const {
+        const auto it = std::ranges::find_if(
+            blobs_, [id](const Blob &blob) { return blob.id == id; });
+        if (it == blobs_.end()) {
+            error = "unknown blob: " + std::string(id);
+            return false;
+        }
+        if (offset > it->data.size()) {
+            error = "blob offset is out of range";
+            return false;
+        }
+        if (max_bytes == 0) {
+            error = "blob read max_bytes must be positive";
+            return false;
+        }
+        total = it->data.size();
+        media_type = it->media_type;
+        const std::size_t count =
+            std::min(max_bytes, total - offset);
+        out.assign(it->data.begin() + static_cast<std::ptrdiff_t>(offset),
+                   it->data.begin() +
+                       static_cast<std::ptrdiff_t>(offset + count));
         return true;
     }
 

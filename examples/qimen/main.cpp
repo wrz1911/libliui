@@ -41,6 +41,8 @@
 #include "libliui/ui/text_field.hpp"
 #include "libliui/ui/theme.hpp"
 
+#include "../common/agency_frame_snapshot.hpp"
+
 #include "qimen/engine/chart_data_factory.h"
 #include "qimen/engine/xinpan.h"
 #include "qimen/analysis/mingli_view.h"
@@ -1698,8 +1700,10 @@ struct QimenAgencyRuntime {
     libliui_ui_agency *bridge = nullptr;
     AppState *state = nullptr;
     std::optional<libliui::core::Window> *window = nullptr;
+    libliui_example::AgencyFrameSnapshot frame_snapshot;
 
     ~QimenAgencyRuntime() {
+        frame_snapshot.detach();
         if (bridge != nullptr) {
             libliui_ui_agency_destroy(bridge);
         }
@@ -5005,6 +5009,18 @@ int main(int argc, char **argv) {
                 draw(canvas, state.dark ? *dark_theme : *light_theme, state);
                 update_window_title(state, window);
                 publish_a11y(state, agency ? agency->bridge : nullptr);
+                if (agency && agency->frame_snapshot.attached() &&
+                    agency->frame_snapshot.take_want() && window) {
+                    auto requested = window->capture_next(
+                        [snapshot = &agency->frame_snapshot](
+                            std::uint32_t width, std::uint32_t height,
+                            std::span<const std::uint8_t> pixels) {
+                            snapshot->set_frame(pixels.data(), width, height);
+                        });
+                    if (!requested) {
+                        agency->frame_snapshot.mark();
+                    }
+                }
             },
         .close = {},
         .pointer =
@@ -5606,7 +5622,8 @@ int main(int argc, char **argv) {
                              LIBLIUI_AGENCY_CAPABILITY_ACT |
                              LIBLIUI_AGENCY_CAPABILITY_INPUT |
                              LIBLIUI_AGENCY_CAPABILITY_COMMAND |
-                             LIBLIUI_AGENCY_CAPABILITY_TIME;
+                             LIBLIUI_AGENCY_CAPABILITY_TIME |
+                             LIBLIUI_AGENCY_CAPABILITY_RENDER;
         libliui_agency_server_desc server_desc{};
         if (agency_socket) {
             server_desc.struct_size =
@@ -5629,6 +5646,14 @@ int main(int argc, char **argv) {
             runtime->host != nullptr) {
             libliui_agency_world *world =
                 libliui_agency_host_world(runtime->host);
+            if (world != nullptr && agency_socket) {
+                (void)runtime->frame_snapshot.attach(world);
+                runtime->frame_snapshot.set_refresh([&window] {
+                    if (window) {
+                        (void)window->request_frame();
+                    }
+                });
+            }
             if (world != nullptr) {
                 libliui_ui_agency_desc bridge_desc{};
                 bridge_desc.struct_size =

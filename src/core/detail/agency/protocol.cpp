@@ -1,9 +1,13 @@
 #include "agency/protocol.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <string>
+
+#include "core/base64.hpp"
 
 namespace libliui::agency {
 
@@ -15,7 +19,7 @@ namespace libliui::agency {
                                 "observe.snapshot", "observe.subscribe",
                                 "observe.desktop", "act", "input.inject",
                                 "input.desktop", "command", "time.control",
-                                "render.snapshot", "session.close"});
+                                "render.snapshot", "blob.read", "session.close"});
         }
 
         std::uint32_t capability_bit(std::string_view name) {
@@ -398,7 +402,7 @@ namespace libliui::agency {
                 }
                 Json snapshot;
                 std::string render_error;
-                if (!world_.render_snapshot(snapshot, render_error)) {
+                if (!world_.render_snapshot(params, snapshot, render_error)) {
                     return has_id
                                ? error(id, -32000, render_error.empty()
                                                        ? "render failed"
@@ -406,6 +410,73 @@ namespace libliui::agency {
                                : Json();
                 }
                 return has_id ? result(id, std::move(snapshot)) : Json();
+            }
+            if (method == "blob.read") {
+                if (!allowed(kCapabilityRender)) {
+                    return has_id ? denied(id) : Json();
+                }
+                if (!params.contains("id") || !params["id"].is_string()) {
+                    return has_id ? error(id, -32602, "id is required")
+                                  : Json();
+                }
+                const std::string id = params["id"].get<std::string>();
+                const auto non_negative = [](const Json &value,
+                                             std::uint64_t &out) {
+                    if (value.is_number_unsigned()) {
+                        out = value.get<std::uint64_t>();
+                        return true;
+                    }
+                    if (value.is_number_integer()) {
+                        const auto number = value.get<std::int64_t>();
+                        if (number < 0) {
+                            return false;
+                        }
+                        out = static_cast<std::uint64_t>(number);
+                        return true;
+                    }
+                    return false;
+                };
+                std::uint64_t offset = 0;
+                if (params.contains("offset") &&
+                    !non_negative(params["offset"], offset)) {
+                    return has_id ? error(id, -32602,
+                                          "offset must be a non-negative integer")
+                                  : Json();
+                }
+                std::uint64_t max_bytes = 1u << 20;
+                if (params.contains("max_bytes") &&
+                    !non_negative(params["max_bytes"], max_bytes)) {
+                    return has_id ? error(id, -32602,
+                                          "max_bytes must be a positive integer")
+                                  : Json();
+                }
+                if (max_bytes == 0) {
+                    return has_id ? error(id, -32602,
+                                          "max_bytes must be positive")
+                                  : Json();
+                }
+                max_bytes = std::min<std::uint64_t>(max_bytes, 2u << 20);
+                std::vector<std::uint8_t> bytes;
+                std::size_t total = 0;
+                std::string media_type;
+                std::string failure;
+                if (!world_.read_blob(id, static_cast<std::size_t>(offset),
+                                      static_cast<std::size_t>(max_bytes),
+                                      bytes, total, media_type, failure)) {
+                    return has_id ? error(id, -32602, failure) : Json();
+                }
+                const std::string encoded = libliui::base64::encode(
+                    std::string_view(reinterpret_cast<const char *>(bytes.data()),
+                                     bytes.size()));
+                return has_id
+                           ? result(id,
+                                    Json{{"id", id},
+                                         {"offset", offset},
+                                         {"size", bytes.size()},
+                                         {"total", total},
+                                         {"media_type", media_type},
+                                         {"data_base64", encoded}})
+                           : Json();
             }
             if (method == "session.close") {
                 closed_ = true;

@@ -120,6 +120,10 @@ add_test(NAME acceptance.canvas_agency
         ${CMAKE_CURRENT_SOURCE_DIR}/test_canvas_acceptance_agency.py
         $<TARGET_FILE:libliui_agent_canvas_acceptance>)
 set_tests_properties(acceptance.canvas_agency PROPERTIES TIMEOUT 30)
+if(TARGET libliui_image)
+    set_tests_properties(acceptance.canvas_agency
+        PROPERTIES ENVIRONMENT "LIBLIUI_EXPECT_PNG=1")
+endif()
 add_test(NAME acceptance.canvas_atspi
     COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_canvas_acceptance_atspi.py

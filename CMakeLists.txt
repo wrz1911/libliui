@@ -1910,6 +1910,15 @@ target_compile_options(libliui_notepad_demo PRIVATE
     -Wno-missing-designated-field-initializers
     -Wno-keyword-macro)
 
+if(TARGET libliui_image)
+    foreach(_libliui_png_example IN ITEMS
+            libliui_notepad_demo libliui_ui_preview_demo)
+        target_link_libraries(${_libliui_png_example} PRIVATE libliui_image)
+        target_compile_definitions(${_libliui_png_example}
+            PRIVATE LIBLIUI_EXAMPLE_IMAGE_PNG=1)
+    endforeach()
+endif()
+
 add_executable(libliui_wayland_text_public_demo examples/wayland-text-public/main.c)
 target_link_libraries(libliui_wayland_text_public_demo PRIVATE libliui_core Threads::Threads)
 
@@ -1927,12 +1936,18 @@ add_executable(libliui_agent_canvas_acceptance
     examples/canvas-acceptance/main.cpp)
 target_link_libraries(libliui_agent_canvas_acceptance PRIVATE
     libliui_agency libliui_agency_host libliui_agency_atspi
-    libliui_canvas_agency libliui_core libliui_ui Threads::Threads)
+    libliui_canvas_agency libliui_core libliui_ui
+    nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(libliui_agent_canvas_acceptance PRIVATE
     -Wno-missing-field-initializers
     -Wno-missing-designated-field-initializers)
 add_shaders(libliui_agent_canvas_acceptance
     examples/shaders/acceptance_swap.frag)
+if(TARGET libliui_image)
+    target_link_libraries(libliui_agent_canvas_acceptance PRIVATE libliui_image)
+    target_compile_definitions(libliui_agent_canvas_acceptance
+        PRIVATE LIBLIUI_EXAMPLE_IMAGE_PNG=1)
+endif()
 
 add_executable(libliui_agency_window_render_demo
     examples/agency-window-render/main.cpp)
@@ -1964,6 +1979,11 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers
         -Wno-keyword-macro)
+    if(TARGET libliui_image)
+        target_link_libraries(libliui_qimen_native_slice PRIVATE libliui_image)
+        target_compile_definitions(libliui_qimen_native_slice
+            PRIVATE LIBLIUI_EXAMPLE_IMAGE_PNG=1)
+    endif()
     add_executable(libliui_qimen_storage_test
         examples/qimen/storage_test.cpp
         examples/qimen/storage.cpp)
@@ -1981,6 +2001,10 @@ if(LIBLIUI_BUILD_QIMEN_EXAMPLE)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/qimen/test_qimen_atspi.py
             $<TARGET_FILE:libliui_qimen_native_slice>)
     set_tests_properties(qimen.atspi PROPERTIES TIMEOUT 30)
+    if(TARGET libliui_image)
+        set_tests_properties(qimen.agency
+            PROPERTIES ENVIRONMENT "LIBLIUI_EXPECT_PNG=1")
+    endif()
 endif()
 
 if(LIBLIUI_BUILD_JING)

@@ -81,9 +81,12 @@
   `acceptance.canvas_agency`；
   场景并捕获真实帧；CTest `acceptance.canvas_public`；详见
   [AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)；
-- Agency `render.snapshot`：通过 `libliui_agency_world_set_render_handler` 注册
-  宿主 provider，返回 `width/height/encoding/image_base64` 等 JSON；未注册、
-  失败或非法结果返回 `-32000`；帧编码/离屏挂接仍由宿主负责；
+- Agency `render.snapshot`：旧的 `libliui_agency_world_set_render_handler` 与
+  参数化的 `libliui_agency_world_set_render_handler_ex` 并存；params 会传给
+  参数化 provider，未注册、失败或非法结果返回 `-32000`；`put_blob` /
+  `blob.read` 提供 per-World 有界 artifact 分段读取（32 个/64 MiB，最旧淘汰，
+  `render` capability）；参考应用可请求 `bgra8`/可选 `png` 与
+  `inline`/`artifact`；Agency 仍不内置 PNG 编码或离屏挂接；
 - 端到端 render 样例：`examples/agency-window-render` 只用公开 API 验证
   “真实窗口帧捕获 → 宿主 provider → Agency render.snapshot → 同一 base64 帧”；
   CTest `acceptance.agency_render`；
@@ -110,9 +113,11 @@
   `LIBLIUI_BUILD_QIMEN_EXAMPLE` 构建注册；同一 World 也投影到 AT-SPI，
   `qimen.atspi` 覆盖真实客户端 Value 写入；根窗口节点 parent 修正为 0，
   使 World root 可被 AT-SPI adapter 识别；
-- 仍未实现：内置 PNG 编码与离屏挂接；Notepad、UI preview、Qimen、Canvas
-  acceptance 已通过 `libliui_agency_host` 的 UI 线程 tick 接入
-  `server_poll`，`agency-window-render` 只作为 render provider 样例；
+- render provider：Notepad、UI preview、Qimen、Canvas acceptance 已通过共享
+  `examples/common/agency_frame_snapshot.hpp` 注册参数化 provider，按需刷新帧、
+  按请求选择 `bgra8`/`png` 与 `inline`/`artifact`；`LIBLIUI_BUILD_IMAGE=ON`
+  时参考应用链接 `libliui_image`，否则 PNG 请求返回 unsupported；景尚未注册
+  自己的 provider；`agency-window-render` 仍是最小公开样例；
 - Canvas 路径裁剪 v0：`push_clip_path`/`pop_clip_path` 用临时 Layer + Path mask；
   可置于已有 Layer 内，也支持路径裁剪嵌套；Renderer 延迟释放被 Layer 拥有且
   仍被当前 draw 引用的纹理，修复在帧回调内销毁 Layer 后合成丢失的问题；离屏

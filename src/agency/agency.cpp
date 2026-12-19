@@ -313,12 +313,14 @@ struct libliui_agency_world {
     libliui_agency_command_fn command_handler = nullptr;
     libliui_agency_input_fn input_handler = nullptr;
     libliui_agency_render_fn render_handler = nullptr;
+    libliui_agency_render_ex_fn render_ex_handler = nullptr;
     libliui_agency_desktop_observe_fn desktop_observe_handler = nullptr;
     libliui_agency_desktop_input_fn desktop_input_handler = nullptr;
     void *action_userdata = nullptr;
     void *command_userdata = nullptr;
     void *input_userdata = nullptr;
     void *render_userdata = nullptr;
+    void *render_ex_userdata = nullptr;
     void *desktop_observe_userdata = nullptr;
     void *desktop_input_userdata = nullptr;
     std::vector<ActionRoute> action_routes;
@@ -1217,12 +1219,15 @@ libliui_result libliui_agency_world_set_render_handler(
     }
     world->render_handler = handler;
     world->render_userdata = userdata;
+    world->render_ex_handler = nullptr;
+    world->render_ex_userdata = nullptr;
     try {
         if (handler == nullptr) {
             world->model.set_render_handler(libliui::agency::RenderHandler{});
         } else {
             world->model.set_render_handler(
-                [world](Json &result, std::string &error) -> bool {
+                [world](const Json &, Json &result,
+                        std::string &error) -> bool {
                     if (world->render_handler == nullptr) {
                         error = "no render handler";
                         return false;
@@ -1264,6 +1269,93 @@ libliui_result libliui_agency_world_set_render_handler(
         world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
         return LIBLIUI_RESULT_INTERNAL;
     }
+}
+
+libliui_result libliui_agency_world_set_render_handler_ex(
+    libliui_agency_world *world, libliui_agency_render_ex_fn handler,
+    void *userdata) {
+    if (world == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    world->render_handler = nullptr;
+    world->render_userdata = nullptr;
+    world->render_ex_handler = handler;
+    world->render_ex_userdata = userdata;
+    try {
+        if (handler == nullptr) {
+            world->model.set_render_handler(libliui::agency::RenderHandler{});
+        } else {
+            world->model.set_render_handler(
+                [world](const Json &args, Json &result,
+                        std::string &error) -> bool {
+                    if (world->render_ex_handler == nullptr) {
+                        error = "no render handler";
+                        return false;
+                    }
+                    const std::string params = args.dump();
+                    char *json = nullptr;
+                    const libliui_result value = world->render_ex_handler(
+                        world->render_ex_userdata, params.c_str(), &json);
+                    if (value != LIBLIUI_RESULT_OK) {
+                        if (json != nullptr) {
+                            std::free(json);
+                        }
+                        error = "render handler failed: " +
+                                result_message(value);
+                        return false;
+                    }
+                    if (json == nullptr) {
+                        error = "render handler returned no JSON";
+                        return false;
+                    }
+                    try {
+                        Json parsed = Json::parse(json);
+                        std::free(json);
+                        if (!parsed.is_object()) {
+                            error = "render handler must return a JSON object";
+                            return false;
+                        }
+                        result = std::move(parsed);
+                        return true;
+                    } catch (const std::exception &exception) {
+                        std::free(json);
+                        error = std::string("invalid render JSON: ") +
+                                exception.what();
+                        return false;
+                    }
+                });
+        }
+        return LIBLIUI_RESULT_OK;
+    } catch (const std::exception &exception) {
+        world->fail(LIBLIUI_RESULT_INTERNAL, exception.what());
+        return LIBLIUI_RESULT_INTERNAL;
+    }
+}
+
+libliui_result libliui_agency_world_put_blob(
+    libliui_agency_world *world, const void *data, size_t size,
+    const char *media_type, char **out_id) {
+    if (world == nullptr || out_id == nullptr) {
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    *out_id = nullptr;
+    const std::string id = world->model.put_blob(
+        media_type != nullptr ? std::string_view(media_type)
+                              : std::string_view(),
+        data, size);
+    if (id.empty()) {
+        world->fail(LIBLIUI_RESULT_INVALID_ARGUMENT,
+                    "blob is empty, too large, or data is null");
+        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    }
+    char *copy = static_cast<char *>(std::malloc(id.size() + 1));
+    if (copy == nullptr) {
+        world->fail(LIBLIUI_RESULT_OUT_OF_MEMORY, "out of memory");
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    std::memcpy(copy, id.c_str(), id.size() + 1);
+    *out_id = copy;
+    return LIBLIUI_RESULT_OK;
 }
 
 libliui_result libliui_agency_world_set_desktop_observe_handler(

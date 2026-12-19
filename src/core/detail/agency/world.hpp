@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -82,7 +83,7 @@ namespace libliui::agency {
                                               std::string &error)>;
     using InputHandler = std::function<bool(const Json &event,
                                             std::string &error)>;
-    using RenderHandler = std::function<bool(Json &result,
+    using RenderHandler = std::function<bool(const Json &args, Json &result,
                                              std::string &error)>;
     using DesktopObserveHandler = std::function<libliui_result(
         const Json &args, Json &result, std::string &error)>;
@@ -148,7 +149,14 @@ namespace libliui::agency {
         bool invoke_command(std::string_view name, const Json &args,
                             Json &result, std::string &error);
         bool inject_input(const Json &event, std::string &error);
-        bool render_snapshot(Json &result, std::string &error);
+        bool render_snapshot(const Json &args, Json &result,
+                             std::string &error);
+        std::string put_blob(std::string_view media_type, const void *data,
+                             std::size_t size);
+        bool read_blob(std::string_view id, std::size_t offset,
+                       std::size_t max_bytes, std::vector<std::uint8_t> &out,
+                       std::size_t &total, std::string &media_type,
+                       std::string &error) const;
         libliui_result observe_desktop(const Json &args, Json &result,
                                        std::string &error);
         bool input_desktop(const Json &event, std::string &error);
@@ -202,6 +210,14 @@ namespace libliui::agency {
         std::vector<Node> nodes_;
         std::vector<Command> commands_;
         std::vector<Event> events_;
+        struct Blob {
+            std::string id;
+            std::string media_type;
+            std::vector<std::uint8_t> data;
+        };
+        std::vector<Blob> blobs_;
+        std::size_t blob_bytes_ = 0;
+        std::uint64_t blob_serial_ = 0;
 
         ActionHandler action_handler_;
         CommandHandler command_handler_;

@@ -293,6 +293,11 @@ add_test(NAME ui_agency.preview_atspi
         $<TARGET_FILE:libliui_ui_preview_demo>)
 set_tests_properties(ui_agency.preview_atspi PROPERTIES TIMEOUT 30)
 
+if(TARGET libliui_image)
+    set_tests_properties(ui_agency.notepad ui_agency.preview
+        PROPERTIES ENVIRONMENT "LIBLIUI_EXPECT_PNG=1")
+endif()
+
 add_executable(libliui_ui_atspi_bridge_test test_atspi_bridge.cpp)
 target_link_libraries(libliui_ui_atspi_bridge_test PRIVATE
     libliui_ui_atspi PkgConfig::SYSTEMD Threads::Threads)

@@ -95,6 +95,7 @@ header libliui/agency/agency.h
   typedef libliui_agency_node_flag = enum libliui_agency_node_flag
   typedef libliui_agency_peer = struct libliui_agency_peer
   typedef libliui_agency_profile = enum libliui_agency_profile
+  typedef libliui_agency_render_ex_fn = libliui_result (*)(void *, const char *, char **)
   typedef libliui_agency_render_fn = libliui_result (*)(void *, char **)
   typedef libliui_agency_server = struct libliui_agency_server
   typedef libliui_agency_server_desc = struct libliui_agency_server_desc
@@ -129,6 +130,7 @@ header libliui/agency/agency.h
   function libliui_agency_world_is_paused : int (const libliui_agency_world *)
   function libliui_agency_world_last_error : const char *(const libliui_agency_world *)
   function libliui_agency_world_pause : libliui_result (libliui_agency_world *)
+  function libliui_agency_world_put_blob : libliui_result (libliui_agency_world *, const void *, size_t, const char *, char **)
   function libliui_agency_world_rate : double (const libliui_agency_world *)
   function libliui_agency_world_remove_action_handler : libliui_result (libliui_agency_world *, uint64_t)
   function libliui_agency_world_remove_command_handler : libliui_result (libliui_agency_world *, uint64_t)
@@ -144,6 +146,7 @@ header libliui/agency/agency.h
   function libliui_agency_world_set_node : libliui_result (libliui_agency_world *, const libliui_agency_node_desc *)
   function libliui_agency_world_set_rate : libliui_result (libliui_agency_world *, double)
   function libliui_agency_world_set_render_handler : libliui_result (libliui_agency_world *, libliui_agency_render_fn, void *)
+  function libliui_agency_world_set_render_handler_ex : libliui_result (libliui_agency_world *, libliui_agency_render_ex_fn, void *)
   function libliui_agency_world_snapshot_json : libliui_result (libliui_agency_world *, char **)
   function libliui_agency_world_step : libliui_result (libliui_agency_world *, double)
   function libliui_agency_world_time : double (const libliui_agency_world *)

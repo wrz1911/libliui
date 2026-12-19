@@ -5,7 +5,7 @@
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。本文把“Agent 友好”和“无障碍”统一为
 > 同一个 **World**，而不是写两套接口。
 
-## 实现状态（2026-12-17）
+## 实现状态（2026-12-19）
 
 内部模型与公共入口已落地：
 
@@ -59,9 +59,12 @@
 - 端到端样例：`examples/agency-window-render` 用公开 API 捕获真实窗口帧，
   经宿主 provider 返回 base64 BGRA8，再经 `render.snapshot` 取回并核对同一
   帧；CTest `acceptance.agency_render`；
-- 仍未实现：内置 PNG 编码与离屏渲染器挂接；Notepad、UI preview、Qimen、
-  Canvas acceptance 已通过 `libliui_agency_host` 的 UI 线程 tick 接入
-  `server_poll`，`agency-window-render` 只作为 render provider 样例；
+- render 参数与 blob 传输：`libliui_agency_world_set_render_handler_ex`
+  把 `render.snapshot` 的 params JSON 传给宿主；`libliui_agency_world_put_blob`
+  写入 per-World blob，render 能力下的 `blob.read` 支持分块读取；Notepad、UI preview、
+  Qimen、Canvas acceptance 已注册按需 provider，支持 `inline`/`artifact` 传输；
+  选择 `png` 时，只有构建启用 `LIBLIUI_BUILD_IMAGE` 的参考应用会编码 PNG；
+  Agency 本身仍不内置 PNG 编码或离屏渲染器。景尚未接入自己的 render provider；
 - AT-SPI 投影：角色/状态/文本/动作以及 Description、HelpText、Value 属性已映射；
   激活请求路由到 World 的 click/toggle 类动作；Value 写入从 AT 归一化值映射到
   节点 numeric 范围后走 `set_value`，文本选区/滚动走 `set_text_selection`/
@@ -582,12 +585,64 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 }
 ```
 
-`encoding` 可为 `png` 或 `bgra8`（后者是预乘 BGRA8 原始帧）；大图或连续帧
-应改用可配置的本地 artifact/blob 通道。Provider 未注册时返回
-`-32000 renderer is not attached to this world`；Provider 失败、无 JSON、非法
-JSON 或非对象结果同样返回 `-32000`。Agency 本身不负责图像编码：宿主可以把
-`libliui_core_window_capture_next` 的帧编码后交给 provider。无头实例只有在
-应用提供离屏渲染器时才支持此方法。
+`params` 现在会原样（作为紧凑 JSON）交给参数化 provider；旧
+`libliui_agency_world_set_render_handler` 仍可用，但会忽略 params。
+参数化 provider 由 `libliui_agency_world_set_render_handler_ex` 注册。
+
+参考应用的请求参数约定：
+
+```json
+{
+  "target": "window",
+  "format": "bgra8",
+  "transport": "artifact"
+}
+```
+
+- `format`：`bgra8` 或 `png`。`png` 需要宿主在
+  `LIBLIUI_BUILD_IMAGE=ON` 时链接 `libliui_image`；
+- `transport`：`inline`、`artifact` 或 `auto`。`artifact` 把帧写入
+  `libliui_agency_world_put_blob`，响应返回：
+
+```json
+{
+  "width": 1680,
+  "height": 1020,
+  "encoding": "bgra8",
+  "transport": "artifact",
+  "artifact": {
+    "id": "blob-1",
+    "size": 6854400,
+    "media_type": "image/bgra8"
+  },
+  "artifact_id": "blob-1"
+}
+```
+
+客户端随后用 `blob.read` 分块读取 `artifact_id`。`inline` 仍返回
+`image_base64`；`auto` 对 base64 超过 2 MiB 的帧自动改用 artifact。
+Agency 仍不内置 PNG 编码或离屏渲染器；PNG/artifact 策略由宿主 provider 决定。
+Provider 未注册时返回 `-32000 renderer is not attached to this world`；
+Provider 失败、无 JSON、非法 JSON 或非对象结果同样返回 `-32000`。
+
+### `blob.read`
+
+`blob.read` 需要 `render` capability，用于读取 provider 通过
+`libliui_agency_world_put_blob` 存入的 blob：
+
+```json
+{"jsonrpc":"2.0","id":14,"method":"blob.read","params":{
+  "id":"blob-1",
+  "offset":0,
+  "max_bytes":2097152
+}}
+```
+
+返回 `id`、`offset`、`size`、`total`、`media_type` 和 `data_base64`；
+`max_bytes` 默认 1 MiB、上限 2 MiB（避免再次触及 4 MiB 服务端输出上限）。
+Blob 是 per-World 的，最多 32 个、总预算 64 MiB；超预算按最旧优先淘汰，
+客户端应在取得 artifact 后及时读取。Blob 不跨 World/Session 持久化，也不
+进入 snapshot/事件；完整帧的压缩和长期 artifact 生命周期仍由具体应用负责。
 
 ### 桌面来源（规划；方向已确认）
 
@@ -714,7 +769,8 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 ## 10. v0 未决项
 
-- 大帧图像与 artifact/blob 的压缩、生命周期和跨会话清理；
+- 大帧 artifact/blob 的压缩、长期生命周期和跨会话清理；当前只有 per-World
+  有界 blob（32 个/64 MiB，最旧淘汰）与分块 `blob.read`；
 - `time.control` 的 replay/记录格式和确定性边界；
 - 其他平台（Windows UI Automation / macOS AX）的 AT 映射尚未立项；当前
   Linux AT-SPI 字段映射见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)；

@@ -10,6 +10,7 @@ static int g_action_calls;
 static int g_command_calls;
 static int g_input_calls;
 static int g_render_calls;
+static int g_render_ex_calls;
 
 static int failures;
 
@@ -167,6 +168,24 @@ static libliui_result on_render(void *userdata, char **out_json) {
     const char *json =
         "{\"width\":320,\"height\":200,\"encoding\":\"bgra8\","
         "\"image_base64\":\"AAAA\"}";
+    const size_t length = strlen(json);
+    char *copy = malloc(length + 1);
+    if (copy == NULL) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    }
+    memcpy(copy, json, length + 1);
+    *out_json = copy;
+    return LIBLIUI_RESULT_OK;
+}
+
+static libliui_result on_render_ex(void *userdata, const char *params_json,
+                                    char **out_json) {
+    (void)userdata;
+    (void)params_json;
+    ++g_render_ex_calls;
+    const char *json =
+        "{\"width\":320,\"height\":200,\"encoding\":\"bgra8\","
+        "\"image_base64\":\"BBBB\",\"ex\":true}";
     const size_t length = strlen(json);
     char *copy = malloc(length + 1);
     if (copy == NULL) {
@@ -513,6 +532,42 @@ int main(void) {
     if (notifications != NULL) {
         libliui_agency_string_free(notifications);
         notifications = NULL;
+    }
+
+    CHECK(libliui_agency_world_set_render_handler_ex(
+              world, on_render_ex, NULL) == LIBLIUI_RESULT_OK);
+    CHECK(libliui_agency_session_handle_json(
+              session,
+              "{\"jsonrpc\":\"2.0\",\"id\":91,\"method\":\"render.snapshot\","
+              "\"params\":{\"target\":\"window\",\"format\":\"png\"}}",
+              &response, &notifications) == LIBLIUI_RESULT_OK);
+    CHECK(response != NULL && strstr(response, "\"ex\":true") != NULL);
+    CHECK(g_render_ex_calls == 1 && g_render_calls == 1);
+    libliui_agency_string_free(response);
+    response = NULL;
+    free_notifications(&notifications);
+
+    char *blob_id = NULL;
+    CHECK(libliui_agency_world_put_blob(
+              world, "hello", 5, "image/bgra8", &blob_id) ==
+          LIBLIUI_RESULT_OK);
+    CHECK(blob_id != NULL);
+    if (blob_id != NULL) {
+        char request[256];
+        snprintf(request, sizeof(request),
+                 "{\"jsonrpc\":\"2.0\",\"id\":92,\"method\":\"blob.read\","
+                 "\"params\":{\"id\":\"%s\",\"offset\":0,"
+                 "\"max_bytes\":5}}",
+                 blob_id);
+        CHECK(libliui_agency_session_handle_json(
+                  session, request, &response, &notifications) ==
+              LIBLIUI_RESULT_OK);
+        CHECK(response != NULL &&
+              strstr(response, "\"data_base64\":\"aGVsbG8=\"") != NULL);
+        libliui_agency_string_free(response);
+        response = NULL;
+        free_notifications(&notifications);
+        libliui_agency_string_free(blob_id);
     }
 
     CHECK(libliui_agency_session_handle_json(

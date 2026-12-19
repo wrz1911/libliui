@@ -3272,3 +3272,22 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 旧库已有 FNV `content_hash` 行不重算；旧/新同内容 artifact 不自动
   去重，但读取、删除保护和事件引用语义不变；
 - `jing.sessions`、`jing.agent` 通过。
+
+## 139. render.snapshot 参数、artifact 与可选 PNG（B-554/B-555，2026-12-19）
+
+```sh
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(ui_agency\.(notepad|preview)|acceptance\.canvas_agency)$' \
+  --output-on-failure
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build-qimen -R '^qimen\.agency$' --output-on-failure
+```
+
+- `render.snapshot` 参数传给 provider；参考应用请求 `bgra8` + `artifact`，
+  客户端用 `blob.read` 按 256 KiB 分块验证。覆盖 Notepad、UI preview、
+  Qimen、Canvas acceptance；
+- `image` 预设下同一批测试设置 `LIBLIUI_EXPECT_PNG=1`，额外请求
+  `format=png` + `artifact` 并校验 PNG 签名；
+- 非 image 构建的 PNG 请求应返回 unsupported，不伪造成功；
+- `core.agency_world` 覆盖 provider params、blob 存储/分块读取/未知 blob；
+- C ABI 测试覆盖 `set_render_handler_ex` 与 `put_blob`。

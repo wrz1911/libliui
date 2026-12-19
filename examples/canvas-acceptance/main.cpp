@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,6 +30,8 @@
 #include "libliui/core/path.hpp"
 #include "libliui/core/text.hpp"
 #include "libliui/core/window.hpp"
+
+#include "../common/agency_frame_snapshot.hpp"
 #include "libliui/ui/button.hpp"
 #include "libliui/ui/progress.hpp"
 #include "libliui/ui/link.hpp"
@@ -135,8 +138,10 @@ struct AcceptanceAgency {
     Window *window = nullptr;
     Capture *capture = nullptr;
     float *blur_radius = nullptr;
+    libliui_example::AgencyFrameSnapshot frame_snapshot;
 
     ~AcceptanceAgency() {
+        frame_snapshot.detach();
         if (canvas_bridge != nullptr) {
             libliui_canvas_agency_destroy(canvas_bridge);
         }
@@ -344,6 +349,8 @@ int run_acceptance(bool require_wayland, const std::string &output,
         255, 255, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255,
         255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255,
         0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 255, 0, 0, 255};
+
+    std::function<void()> maybe_capture_frame;
 
     Window::Callbacks callbacks;
     callbacks.frame = [&](Canvas &canvas) {
@@ -619,6 +626,9 @@ int run_acceptance(bool require_wayland, const std::string &output,
         if (frame_canvas_bridge != nullptr) {
             (void)libliui_canvas_agency_sync(frame_canvas_bridge, canvas.native_handle());
         }
+        if (maybe_capture_frame) {
+            maybe_capture_frame();
+        }
     };
 
     auto window = Window::create(
@@ -645,7 +655,8 @@ int run_acceptance(bool require_wayland, const std::string &output,
         grant.profiles = LIBLIUI_AGENCY_PROFILE_AGENT;
         grant.capabilities = LIBLIUI_AGENCY_CAPABILITY_OBSERVE |
                              LIBLIUI_AGENCY_CAPABILITY_ACT |
-                             LIBLIUI_AGENCY_CAPABILITY_INPUT;
+                             LIBLIUI_AGENCY_CAPABILITY_INPUT |
+                             LIBLIUI_AGENCY_CAPABILITY_RENDER;
         libliui_agency_server_desc server_desc{};
         if (!agency_socket.empty()) {
             server_desc.struct_size =
@@ -674,6 +685,14 @@ int run_acceptance(bool require_wayland, const std::string &output,
         if (world == nullptr) {
             fail("acceptance Agency world creation failed");
             return 1;
+        }
+        if (!agency_socket.empty()) {
+            (void)runtime->frame_snapshot.attach(world);
+            runtime->frame_snapshot.set_refresh([&] {
+                if (window) {
+                    (void)window->request_frame();
+                }
+            });
         }
         set_acceptance_blur_node(world, blur_radius);
         libliui_canvas_agency_desc canvas_bridge_desc{};
@@ -717,6 +736,20 @@ int run_acceptance(bool require_wayland, const std::string &output,
         agency = std::move(runtime);
         agency_pump.emplace();
         agency_pump->start(*application, agency.get());
+        maybe_capture_frame = [&] {
+            if (agency && agency->frame_snapshot.attached() &&
+                agency->frame_snapshot.take_want()) {
+                auto requested = window->capture_next(
+                    [snapshot = &agency->frame_snapshot](
+                        std::uint32_t width, std::uint32_t height,
+                        std::span<const std::uint8_t> pixels) {
+                        snapshot->set_frame(pixels.data(), width, height);
+                    });
+                if (!requested) {
+                    agency->frame_snapshot.mark();
+                }
+            }
+        };
     } else {
         AcceptanceAgency direct;
         direct.window = &*window;

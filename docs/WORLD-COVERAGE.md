@@ -31,7 +31,8 @@
 - 输入：`libliui_agency_world_set_input_handler` 接收 Agent 输入并走应用
   输入路径；Agency host / AT-SPI 与 UI 共享 World tick。
 - 时间：frame 时钟使用 `libliui_agency_world_time`。
-- render：未注册 `render.snapshot` provider。
+- render：通过共享 provider 注册 `render.snapshot`；支持按请求选择
+  `bgra8`/可选 `png` 与 `inline`/`artifact`，PNG 编码和 blob 存储按需发生。
 - 测试：`ui_agency.notepad`、`ui_agency.notepad_atspi`。
 
 ### UI preview
@@ -42,7 +43,7 @@
 - 命令：无。
 - 输入：World input handler → 应用 UI。
 - 时间：World time 作为 frame 时钟。
-- render：未注册。
+- render：通过共享 provider 注册 `render.snapshot`；按需 PNG/artifact。
 - 测试：`ui_agency.preview`、`ui_agency.preview_atspi`。
 
 ### Qimen 原生切片（可选构建）
@@ -53,7 +54,7 @@
 - 命令：`time.shift`、`history.save`。
 - 输入：World input handler；应用动画/菜单时间使用 `qimen_now()`，
   Agency 存在时取 World time。
-- render：未注册。
+- render：通过共享 provider 注册 `render.snapshot`；按需 PNG/artifact。
 - 测试：`qimen.agency`、`qimen.atspi`（需启用 Qimen 构建）。
 
 ### Canvas public acceptance
@@ -68,7 +69,8 @@
   press 映射为 blur slider 值；它是公开 Canvas/World 验收程序，不宣称
   完整的人机输入状态机。
 - 时间：没有把 Canvas 场景动画接到 World time。
-- render：没有注册 Agency render provider；场景用公开窗口捕获做像素验收。
+- render：通过共享 provider 注册 `render.snapshot`；按需 PNG/artifact；
+  场景自身的像素验收仍用公开窗口捕获。
 - 测试：`acceptance.canvas_public`、`acceptance.canvas_agency`、
   `acceptance.canvas_atspi`。
 
@@ -102,12 +104,11 @@
 
 ## 已知覆盖缺口
 
-- **render.snapshot**：只有 `agency-window-render` 样例注册 provider；
-  Notepad、UI preview、Qimen、Canvas acceptance、Jing 都不提供自己的
-  `render.snapshot`。这与 Agent Profile 中的帧读取承诺存在覆盖差距。
-  进一步实测发现 Notepad/UI preview/Qimen 的窗口 BGRA8 base64 超过
-  `libliui_agency_server` 的 4 MiB 输出上限；要接 provider 必须先决定
-  artifact/blob、可选 PNG 编码或输出上限策略。
+- **render.snapshot**：Notepad、UI preview、Qimen、Canvas acceptance 现在
+  都通过共享 provider 提供按需 `render.snapshot`；Jing 仍未注册自己的
+  provider。大帧走 `artifact` + `blob.read` 分段读取，或请求可选 PNG。
+- **PNG 可选性**：PNG 编码要求参考应用在 `LIBLIUI_BUILD_IMAGE=ON` 时链接
+  `libliui_image`；未启用时 `format:"png"` 返回错误，不静默伪造 PNG。
 - **时间**：Notepad/UI preview/Qimen/Jing 的 UI 计时已接入 World time；
   Canvas acceptance 仍未接入。Jing 的后台线程调度/超时仍使用墙钟，不能
   声称 `time.control` 会暂停所有后台工作。

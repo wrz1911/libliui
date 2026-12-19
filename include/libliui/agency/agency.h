@@ -116,6 +116,8 @@ typedef libliui_result (LIBLIUI_CALL *libliui_agency_command_result_fn)(
     char **out_result_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_render_fn)(
     void *userdata, char **out_json);
+typedef libliui_result (LIBLIUI_CALL *libliui_agency_render_ex_fn)(
+    void *userdata, const char *params_json, char **out_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_desktop_observe_fn)(
     void *userdata, const char *args_json, char **out_json);
 typedef libliui_result (LIBLIUI_CALL *libliui_agency_desktop_input_fn)(
@@ -230,6 +232,31 @@ LIBLIUI_AGENCY_API libliui_result
 libliui_agency_world_set_render_handler(libliui_agency_world *world,
                                         libliui_agency_render_fn handler,
                                         void *userdata);
+
+/*
+ * Argument-aware variant of the render snapshot provider. params_json is the
+ * compact JSON object supplied to render.snapshot (for example
+ * {"target":"window","format":"png","transport":"artifact"}). The handler
+ * owns the returned malloc-allocated JSON string on success; Agency frees it.
+ * Setting an argument-aware handler replaces any handler installed by
+ * libliui_agency_world_set_render_handler, and vice versa. Passing NULL
+ * detaches either form.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_set_render_handler_ex(libliui_agency_world *world,
+                                           libliui_agency_render_ex_fn handler,
+                                           void *userdata);
+
+/*
+ * Stores an opaque, bounded blob in the World. The returned id is
+ * malloc-allocated and released by libliui_agency_string_free. Blobs are
+ * observable through the render capability's blob.read method and are
+ * evicted oldest-first when the per-World budget is exceeded.
+ */
+LIBLIUI_AGENCY_API libliui_result
+libliui_agency_world_put_blob(libliui_agency_world *world,
+                              const void *data, size_t size,
+                              const char *media_type, char **out_id);
 
 /*
  * Desktop sources are exposed through the observe/input capabilities as

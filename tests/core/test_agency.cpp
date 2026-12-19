@@ -524,7 +524,10 @@ int main() {
               bad_render["error"].value("code", 0) == -32000,
           "render.snapshot reports an unattached renderer");
 
-    world.set_render_handler([&](Json &result, std::string &error) -> bool {
+    Json seen_render_args;
+    world.set_render_handler([&](const Json &args, Json &result,
+                                 std::string &error) -> bool {
+        seen_render_args = args;
         if (error == "fail-render") {
             return false;
         }
@@ -538,14 +541,22 @@ int main() {
         {"jsonrpc", "2.0"},
         {"id", 15},
         {"method", "render.snapshot"},
+        {"params", Json{{"target", "window"},
+                        {"format", "png"},
+                        {"transport", "artifact"}}},
     });
+    check(seen_render_args.value("format", std::string()) == "png" &&
+              seen_render_args.value("transport", std::string()) ==
+                  "artifact",
+          "render.snapshot forwards its params to the provider");
     check(rendered.contains("result") &&
               rendered["result"].value("width", 0) == 320 &&
               rendered["result"].value("height", 0) == 200 &&
               rendered["result"].value("encoding", std::string()) == "bgra8" &&
               rendered["result"].value("image_base64", std::string()) == "AAAA",
           "render.snapshot returns the host-provided frame");
-    world.set_render_handler([](Json &result, std::string &) -> bool {
+    world.set_render_handler([](const Json &, Json &result,
+                                std::string &) -> bool {
         result = Json::array();
         return true;
     });
@@ -557,6 +568,34 @@ int main() {
     check(bad_shape.contains("error") &&
               bad_shape["error"].value("code", 0) == -32000,
           "render.snapshot validates the provider result shape");
+
+    const std::string blob_id = world.put_blob(
+        "image/bgra8", "artifact-bytes", 14);
+    check(!blob_id.empty(), "world stores a render blob");
+    Json blob = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 18},
+        {"method", "blob.read"},
+        {"params", Json{{"id", blob_id},
+                        {"offset", 0},
+                        {"max_bytes", 5}}},
+    });
+    check(blob.contains("result") &&
+              blob["result"].value("size", 0) == 5 &&
+              blob["result"].value("total", 0) == 14 &&
+              blob["result"].value("data_base64", std::string()) ==
+                  "YXJ0aWY=",
+          "blob.read returns bounded base64 chunks");
+    Json missing_blob = protocol.handle(Json{
+        {"jsonrpc", "2.0"},
+        {"id", 19},
+        {"method", "blob.read"},
+        {"params", Json{{"id", "blob-missing"},
+                        {"offset", 0}}},
+    });
+    check(missing_blob.contains("error") &&
+              missing_blob["error"].value("code", 0) == -32602,
+          "blob.read rejects unknown blobs");
 
     Json no_desktop_observe = protocol.handle(Json{
         {"jsonrpc", "2.0"},
