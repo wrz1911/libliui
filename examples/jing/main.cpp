@@ -10450,6 +10450,14 @@ private:
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 after_seq = args.value("after_seq", 0ULL);
+                if (args.contains("kind")) {
+                    if (!args["kind"].is_string()) {
+                        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                    }
+                    if (args["kind"].get<std::string>() != "video") {
+                        return LIBLIUI_RESULT_UNSUPPORTED;
+                    }
+                }
                 const auto timeout = args.value(
                     "timeout_ms", nlohmann::json(0));
                 if (!timeout.is_number_integer()) {
@@ -10501,6 +10509,18 @@ private:
                 static_cast<std::size_t>(info.stride) * info.height;
             nlohmann::json result = {
                 {"source", "desktop"},
+                {"media",
+                 {
+                     {"kind", "video"},
+                     {"mime", "image/bgra8"},
+                     {"transport", "cpu"},
+                     {"inline_base64", true},
+                     {"seq", info.seq},
+                     {"timestamp_ns", info.timestamp_ns},
+                     {"width", info.width},
+                     {"height", info.height},
+                     {"stride", info.stride},
+                 }},
                 {"seq", info.seq},
                 {"stream_index", info.stream_index},
                 {"width", info.width},

@@ -285,11 +285,16 @@ stream，不枚举其他节点。
 - `environment`：Wayland/桌面、KWin 名称/版本/模式；
 - `portal`：ScreenCast、RemoteDesktop 的版本、来源/光标/设备能力、
   `pipewire_remote` 与 `connect_to_eis`；
-- `mechanisms`：`portal_pipewire`、`portal_eis`、`kwin_direct`、`dma_buf`，
-  每项带 `available`、`implemented`、`reason`（以及适用的 sources/devices）；
-- `implementation`：当前已实现的 capture/input/DMA；当前
-  capture/input 为已实现、DMA 为 false；运行期是否真的出帧或已有 EIS
-  设备仍由 session 的 data-plane readiness 单独报告；
+- `mechanisms`：`portal_pipewire`、`portal_eis`、`kwin_direct`、
+  `pipewire_audio`、`dma_buf`，每项带 `available`、`implemented`、
+  `reason`（以及适用的 sources/devices）；`pipewire_audio` 当前是未来
+  音频源的保留项，available/implemented 均为 false；
+- `modalities`：当前 video=true、audio=false；
+- `transports`：cpu=true、dma_buf=false、artifact=false（保留未来原生
+  媒体传输）；
+- `implementation`：当前已实现的 capture/input/audio/DMA；当前
+  capture/input 为已实现、audio/DMA 为 false；运行期是否真的出帧或已有
+  EIS 设备仍由 session 的 data-plane readiness 单独报告；
 - `cache`：`hit`、`age_ms`、`ttl_ms`。
 
 缓存为进程级：成功探测默认 5 分钟，portal 不可用等失败结果 30 秒；

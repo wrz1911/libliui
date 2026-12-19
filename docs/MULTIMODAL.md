@@ -1,0 +1,103 @@
+# 原生视频/音频多模态接口预留
+
+状态：**只预留边界，当前 Agent 仍是纯文本**。本文件固定未来的媒体
+描述、传输和模型适配方向；不代表当前已经支持原生音频或视频模型输入。
+本项目的未来目标是 DeepSeek 的原生多模态能力，不把 ChatGPT/OpenAI
+的专有字段作为内部格式。
+
+## 1. 三层边界
+
+### 媒体数据面
+
+`libliui_desktop` 当前只实现视频捕获的 `BGRA8` 最新帧 API：
+
+- `libliui_desktop_session_observe` / `wait_frame`
+- `libliui_desktop_frame_info` / 像素与释放
+
+未来媒体源不把音频硬塞进 `image_base64`。预留的媒体描述字段为：
+
+```text
+kind: image | video | audio | file
+mime, seq, timestamp_ns, duration_ns
+width, height, stride           # 视频/图像
+sample_rate, channels           # 音频
+transport: inline_base64 | artifact | cpu_handle | dma_buf
+artifact_id, data_base64
+metadata
+```
+
+当前 `BGRA8` 帧对应 `kind=video`、`mime=image/bgra8`、
+`transport=cpu`、`inline_base64=true`。`DMA-BUF`、音频源和 artifact
+传输都需要后续实现；能力报告中的 `dma_buf`、`audio` 字段在此之前
+保持 false。
+
+### Agency / World 协议
+
+`observe.desktop` 保留旧的顶层 `image_base64` 兼容字段，同时返回
+`media` 对象：
+
+```json
+{
+  "source": "desktop",
+  "media": {
+    "kind": "video",
+    "mime": "image/bgra8",
+    "transport": "cpu",
+    "inline_base64": true,
+    "seq": 43,
+    "timestamp_ns": 0,
+    "width": 1920,
+    "height": 1080,
+    "stride": 7680
+  },
+  "seq": 43,
+  "image_base64": "..."
+}
+```
+
+`observe.desktop` 接受可选 `kind`，当前只接受 `video`，其它值返回
+unsupported。未来音频和原生视频使用同一媒体描述方向，但需要各自
+的实现、授权和测试后才能把对应 `kind` 标为可用。
+
+`render.snapshot` 和桌面媒体的大载荷保留 artifact/blob 引用方向；不把
+完整视频/音频流写入 World、日志或每次模型上下文。
+
+### Agent / 模型适配
+
+`examples/jing/agent_media.hpp` 定义供应商无关的内部类型：
+
+- `AgentMediaKind`
+- `AgentMediaTransport`
+- `AgentMediaDescriptor`
+- `AgentContentPart`（text / media）
+- `AgentModelMediaSupport`
+- `AgentMediaEncoder`
+
+`AgentSettings` 预留：
+
+- `model_media`：当前模型是否支持 native image/video/audio；
+- `media_encoder`：把 `AgentMediaDescriptor` 翻译为模型供应商的内容
+  格式；未来由 DeepSeek 多模态 adapter 设置。
+
+当前 Agent 的 `run_turn` 仍只发送字符串 `content`，`model_media` 和
+`media_encoder` 没有接入请求构造。这是刻意保留的边界：在真正实现
+DeepSeek 原生视频/音频前，不把未验证媒体放进模型请求。
+
+## 2. 未来迭代方向
+
+1. 媒体数据面增加音频流、多个 stream、DMA-BUF 和明确的传输状态；
+2. 把媒体发布到 artifact/blob，不内联大视频/音频；
+3. Agent 工具返回 `media` 描述而不是直接塞 base64；
+4. DeepSeek adapter 按模型能力选择图片/视频片段/音频片段，并做
+   时间抽帧、时长/字节预算和降采样；
+5. 只有真实端到端验证通过后，才把能力报告的对应 `modalities`、
+   `transports`、`implementation` 翻为 true。
+
+## 3. 当前真实状态
+
+- 视频捕获：已实现模块层和 `observe.desktop`；
+- Agent 原生视频输入：未实现，只有内部描述和 adapter 预留；
+- 原生音频：未实现，能力报告 `modalities.audio=false`、`pipewire_audio`
+  implemented=false；
+- DMA-BUF/artifact 传输：未实现；
+- ChatGPT/OpenAI 专有字段：不作为内部协议或未来依赖。

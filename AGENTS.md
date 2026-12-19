@@ -231,6 +231,12 @@
   `ConnectToEIS` 的 fd 会先被关闭，后续 fcntl 必得 EBADF。部分授权
   按实际授予能力进入 READY，只绑定/启动 granted 的子集；景请求 touch
   能力并由 status 暴露 `capture_error`/`input_error`。
+- 多模态预留（B-502）：当前 Agent 仍文本；`agent_media.hpp` 定义
+  provider-neutral 的 media/transport/content part 和 `AgentSettings`
+  的 `model_media`/`media_encoder` 边界；`observe.desktop` 新增 `media`
+  描述但保留旧 `image_base64`，当前只接受 kind=video；能力报告
+  modalities/transports 明确 audio/artifact/dma_buf 仍未实现。不要引入
+  ChatGPT/OpenAI 专有格式，未来适配目标是 DeepSeek 原生多模态。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

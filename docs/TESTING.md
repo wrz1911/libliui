@@ -2457,3 +2457,21 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 景 `input.desktop` 接受 `type=touch` 事件并转发到该 API；
 - desktop ABI 快照已更新；2026-12-19 实测 8 个 desktop/jing 相关测试
   通过；真实 EIS 触摸注入验收仍待后续。
+
+## 92. 多模态接口预留（B-502，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest --test-dir build -R '^(desktop\.|jing\.desktop_control$)' --output-on-failure
+```
+
+- `jing.desktop_control` 断言能力报告包含 `modalities.video=true`、
+  `modalities.audio=false`、`transports.cpu=true`、`transports.dma_buf=false`；
+  报告新增保留机制 `pipewire_audio`（false/false）；
+- `observe.desktop` 输出在旧顶层帧字段外增加 `media` 描述，当前
+  `kind=video`、`transport=cpu`、`inline_base64=true`；可选 `kind` 仅
+  接受 video；
+- 内部 `agent_media.hpp` / `AgentSettings.model_media` /
+  `media_encoder` 当前未注入请求，文本 Agent 行为不变；不引入 ChatGPT
+  或 OpenAI 专有字段。

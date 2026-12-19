@@ -358,6 +358,15 @@ Json build_probe_report() {
           {"version", kwin_version},
           {"mode", kwin_mode}}},
     };
+    report["modalities"] = {
+        {"video", true},
+        {"audio", false},
+    };
+    report["transports"] = {
+        {"cpu", true},
+        {"dma_buf", false},
+        {"artifact", false},
+    };
     report["portal"] = {
         {"available", portal_available},
         {"screen_cast",
@@ -423,6 +432,12 @@ Json build_probe_report() {
               kwin ? "compositor-private protocols are not enabled; "
                      "portal is the supported authorization path"
                    : "KWin is not active"}},
+            {{"id", "pipewire_audio"},
+             {"kind", "audio"},
+             {"available", false},
+             {"implemented", false},
+             {"reason",
+              "audio capture source is not implemented"}},
             {{"id", "dma_buf"},
              {"kind", "transport"},
              {"available", false},
@@ -433,6 +448,7 @@ Json build_probe_report() {
     report["implementation"] = {
         {"capture", true},
         {"input", true},
+        {"audio", false},
         {"dma_buf", false},
     };
     return report;

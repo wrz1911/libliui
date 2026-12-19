@@ -417,6 +417,22 @@ def main() -> int:
                         "dma_buf"
                     )
                     is not False
+                    or capability_report.get("modalities", {}).get(
+                        "video"
+                    )
+                    is not True
+                    or capability_report.get("modalities", {}).get(
+                        "audio"
+                    )
+                    is not False
+                    or capability_report.get("transports", {}).get(
+                        "cpu"
+                    )
+                    is not True
+                    or capability_report.get("transports", {}).get(
+                        "dma_buf"
+                    )
+                    is not False
                     or capability_report.get("cache", {}).get("hit")
                     is not True
                 ):

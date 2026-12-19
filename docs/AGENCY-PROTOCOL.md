@@ -437,18 +437,24 @@ desktop capability/session，仍需 `observe` grant 和用户的 portal 显式
 参数（可选）：
 
 ```json
-{"after_seq": 42, "timeout_ms": 1000}
+{"after_seq": 42, "timeout_ms": 1000, "kind": "video"}
 ```
 
 返回最新帧对象，至少包含：
 
 ```json
 {"source":"desktop","seq":43,"width":1920,"height":1080,
- "stride":7680,"format":"bgra8","image_base64":"..."}
+ "stride":7680,"format":"bgra8","image_base64":"...",
+ "media":{"kind":"video","mime":"image/bgra8","transport":"cpu",
+          "inline_base64":true,"seq":43,"width":1920,"height":1080,
+          "stride":7680,"timestamp_ns":0}}
 ```
 
 `timeout_ms=0` 且 `after_seq=0` 时返回当前最新帧；否则按 after_seq 等待
-下一帧。没有桌面 provider、未授权或没有帧时返回错误，不能伪造空帧。
+下一帧。当前 `kind` 只接受 `video`，其它值返回 unsupported；没有桌面
+provider、未授权或没有帧时返回错误，不能伪造空帧。`media` 是未来原生
+视频/音频的统一描述；旧顶层字段保留兼容，详见
+[`MULTIMODAL.md`](MULTIMODAL.md)。
 
 ### `input.desktop`
 

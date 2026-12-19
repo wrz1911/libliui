@@ -44,6 +44,7 @@ libliui 当前持续维护、可验证的真实应用段，也是
 - [`COLOR-MANAGEMENT.md`](COLOR-MANAGEMENT.md)：宽色域/HDR 图像描述、输出编码、线性工作空间与纹理颜色空间；
 - [`DESKTOP.md`](DESKTOP.md)：原生 Wayland 桌面捕获与输入控制可选模块（`libliui_desktop` 为 backend；桌面能力已确认并入 Agency `observe`/`input` 并行来源，首版 portal 权限会话已落地，数据面待后续）；
 - [`TRAY.md`](TRAY.md)：`libliui_tray` 托盘模块、景关闭到托盘、动态菜单与品牌像素图标设计；
+- [`MULTIMODAL.md`](MULTIMODAL.md)：未来原生视频/音频多模态接口预留（Agent 媒体描述、artifact 传输、DeepSeek adapter 边界）；
 - [`STATIC-LINKING.md`](STATIC-LINKING.md)：静态归档边界；
 - [`TESTING.md`](TESTING.md)、[`CI.md`](CI.md)、[`PERFORMANCE.md`](PERFORMANCE.md)：
   验证、回归门禁与性能基线；

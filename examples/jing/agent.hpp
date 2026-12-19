@@ -21,6 +21,7 @@
 
 #include "libliui/unix/file.hpp"
 #include "libliui/unix/unix.hpp"
+#include "agent_media.hpp"
 #include "file_provider.hpp"
 #include "tool_store.hpp"
 
@@ -127,6 +128,11 @@ struct AgentSettings {
     std::function<std::string()> desktop_control_status;
     std::function<std::string()> desktop_hide_window;
     std::function<std::string()> desktop_restore_window;
+    // Reserved native multimodal boundary. A future DeepSeek adapter sets
+    // model_media + media_encoder; the current text-only loop leaves these
+    // empty and does not inject media into requests.
+    AgentModelMediaSupport model_media;
+    AgentMediaEncoder media_encoder;
     std::uint32_t http_timeout_ms = 120000;
     // 0 means no fixed per-turn step budget. Jing intentionally mirrors the
     // DSH agent-loop model: a turn continues while the model requests tools
