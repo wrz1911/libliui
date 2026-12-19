@@ -3656,3 +3656,19 @@ ctest --test-dir build -R '^(core\.cpp_application|core\.canvas_core_offscreen|c
   组合；
 - 无新增公共 C 头/符号，`core.abi_symbols`/`core.abi_headers` 与
   `core.abi_inventory` 保持不变。
+
+
+## 165. Layer Porter-Duff 模式（B-595，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland|core\.abi_symbols|core\.abi_headers|core\.abi_inventory)$' --output-on-failure
+```
+
+- full-canvas Layer 的 source-in/source-out、destination-in/destination-atop、
+  copy 通过中心与角点像素验证：中心按固定 blend factor 合成，角点在源 alpha
+  为 0 时清除背景；
+- 非法 Layer blend 值 13 返回 `INVALID_ARGUMENT`；
+- C++ `LayerBlend::source_in/source_out/destination_in/destination_atop/copy`
+  在 `core.canvas_wayland` 中检查 setter；
+- 新增 5 个 C enum 值进入 `core.abi_headers` 快照，符号基线/头数量/target
+  数量保持不变。

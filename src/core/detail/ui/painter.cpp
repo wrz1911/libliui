@@ -17,6 +17,13 @@ namespace libliui::ui {
 
     namespace {
 
+        void encode_blend_mode(std::uint32_t &flags, std::uint32_t mode) {
+            flags |= (mode & 7u) << gfx::flag_blend_shift;
+            if ((mode & 8u) != 0u) {
+                flags |= gfx::flag_blend_high;
+            }
+        }
+
         std::vector<char> line_break_opportunities(std::string_view s) {
             std::vector<char> result(s.size(), LINEBREAK_NOBREAK);
             if (!s.empty()) {
@@ -339,7 +346,7 @@ namespace libliui::ui {
         if (alpha_mask) {
             p.info[2] |= gfx::flag_alpha_mask;
         }
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         if (color_space != 0) {
             p.info[2] |=
                 (color_space & 7u) << gfx::flag_source_color_shift;
@@ -365,7 +372,7 @@ namespace libliui::ui {
         premul(p.color2, end);
         p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
         p.info[1] = mask;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.radii = {(x0 + ox_) * scale_, (y0 + oy_) * scale_,
                    (x1 - x0) * scale_, (y1 - y0) * scale_};
     }
@@ -392,7 +399,7 @@ namespace libliui::ui {
         premul(p.color2, end);
         p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
         p.info[1] = mask;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.radii = {(cx + ox_) * scale_, (cy + oy_) * scale_, radius, 0.0f};
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
     }
@@ -418,7 +425,7 @@ namespace libliui::ui {
         p.info[1] = mask;
         p.info[3] = gradient;
         p.info[2] |= gfx::flag_gradient_lut;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.radii = {(x0 + ox_) * scale_, (y0 + oy_) * scale_,
                    (x1 - x0) * scale_, (y1 - y0) * scale_};
     }
@@ -444,7 +451,7 @@ namespace libliui::ui {
         p.info[1] = mask;
         p.info[3] = gradient;
         p.info[2] |= gfx::flag_gradient_lut;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.radii = {(cx + ox_) * scale_, (cy + oy_) * scale_, radius, 0.0f};
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
     }
@@ -471,7 +478,7 @@ namespace libliui::ui {
         premul(p.color2, end);
         p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
         p.info[1] = mask;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.radii = {(cx + ox_) * scale_, (cy + oy_) * scale_, start_angle,
                    0.0f};
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
@@ -498,7 +505,7 @@ namespace libliui::ui {
         p.info[1] = mask;
         p.info[3] = gradient;
         p.info[2] |= gfx::flag_gradient_lut;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.radii = {(cx + ox_) * scale_, (cy + oy_) * scale_, start_angle,
                    0.0f};
         p.params = {inv_xx, inv_xy, inv_yx, inv_yy};
@@ -528,7 +535,7 @@ namespace libliui::ui {
                 0.0f};
         p.info[1] = mask;
         p.info[3] = image;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         if (image_color_space != 0) {
             p.info[2] |=
                 (image_color_space & 7u) << gfx::flag_source_color_shift;
@@ -561,7 +568,7 @@ namespace libliui::ui {
         p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
         p.info[1] = mask_texture;
         p.info[3] = layer_texture;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.info[2] |= (color_space & 7u) << gfx::flag_source_color_shift;
         p.radii.fill(0.0f);
         p.color2 = {blur * scale_, 0.0f, 0.0f, 0.0f};
@@ -600,7 +607,7 @@ namespace libliui::ui {
         p.uv = {0.0f, 0.0f, 1.0f, 1.0f};
         p.info[1] = mask_texture;
         p.info[3] = layer_texture;
-        p.info[2] |= (blend_mode & 7u) << gfx::flag_blend_shift;
+        encode_blend_mode(p.info[2], blend_mode);
         p.info[2] |= (color_space & 7u) << gfx::flag_source_color_shift;
         p.radii.fill(0.0f);
         p.params = {mx0, my0, mx1 - mx0, my1 - my0};

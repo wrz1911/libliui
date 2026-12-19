@@ -1917,6 +1917,78 @@ int main() {
             libliui_core_layer_destroy(destination_over_layer);
         }
 
+        const auto check_layer_blend =
+            [&](libliui_core_layer_blend mode, libliui_color background,
+                libliui_color source, int expected_r, int expected_g,
+                int expected_b, int expected_a, const char *description) {
+                libliui_core_layer *layer = nullptr;
+                check(libliui_core_layer_create(&helper, &layer) ==
+                              LIBLIUI_RESULT_OK &&
+                          layer != nullptr,
+                      "full-canvas Porter-Duff layer can be created");
+                if (layer == nullptr) {
+                    return;
+                }
+                check(libliui_core_layer_set_blend(
+                          layer,
+                          static_cast<libliui_core_layer_blend>(13)) ==
+                          LIBLIUI_RESULT_INVALID_ARGUMENT,
+                      "unknown Layer blend mode is rejected");
+                check(libliui_core_layer_set_blend(layer, mode) ==
+                          LIBLIUI_RESULT_OK,
+                      "full-canvas Porter-Duff layer blend can be set");
+                const auto image = render([&](libliui_core_canvas &canvas) {
+                    check(libliui_core_canvas_fill_rect(
+                              &canvas,
+                              libliui_rect{0.0f, 0.0f, 128.0f, 128.0f},
+                              background, 0.0f) == LIBLIUI_RESULT_OK,
+                          "Porter-Duff layer background can be drawn");
+                    check(libliui_core_canvas_begin_layer(
+                              &canvas, layer) == LIBLIUI_RESULT_OK,
+                          "Porter-Duff layer can begin");
+                    const auto paint = solid_paint(
+                        source.r, source.g, source.b, source.a);
+                    check(libliui_core_canvas_fill_path_paint(
+                              &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                          "Porter-Duff layer source can be drawn");
+                    check(libliui_core_canvas_end_layer(&canvas) ==
+                              LIBLIUI_RESULT_OK,
+                          "Porter-Duff layer can end");
+                });
+                const auto center = pixel_at(image, 64, 64);
+                const auto corner = pixel_at(image, 4, 4);
+                check(near(center.r, expected_r) &&
+                          near(center.g, expected_g) &&
+                          near(center.b, expected_b) &&
+                          near(center.a, expected_a) &&
+                          corner.a < 20,
+                      description);
+                libliui_core_layer_destroy(layer);
+            };
+        const libliui_color blend_background{1.0f, 0.0f, 0.0f, 0.75f};
+        const libliui_color blend_source{0.0f, 0.0f, 1.0f, 1.0f};
+
+        check_layer_blend(
+            LIBLIUI_CORE_LAYER_BLEND_SOURCE_IN, blend_background,
+            blend_source, 0, 0, 191, 191,
+            "source-in layer multiplies source by destination alpha and clears outside");
+        check_layer_blend(
+            LIBLIUI_CORE_LAYER_BLEND_SOURCE_OUT, blend_background,
+            blend_source, 0, 0, 64, 64,
+            "source-out layer keeps source where destination is transparent and clears outside");
+        check_layer_blend(
+            LIBLIUI_CORE_LAYER_BLEND_DESTINATION_IN, blend_background,
+            blend_source, 191, 0, 0, 191,
+            "destination-in layer keeps destination under source alpha and clears outside");
+        check_layer_blend(
+            LIBLIUI_CORE_LAYER_BLEND_DESTINATION_ATOP, blend_background,
+            blend_source, 225, 0, 137, 255,
+            "destination-atop layer keeps destination under source and clears outside");
+        check_layer_blend(
+            LIBLIUI_CORE_LAYER_BLEND_COPY, blend_background,
+            blend_source, 0, 0, 255, 255,
+            "copy layer replaces the full composite region");
+
         libliui_core_path *blur_rect = make_rect(48.0f, 48.0f, 32.0f, 32.0f);
         libliui_core_layer *blur_layer = nullptr;
         check(libliui_core_layer_create(&helper, &blur_layer) ==

@@ -301,9 +301,12 @@ paint.set_blend(PaintBlend::destination_over);
 
 支持 normal、additive、multiply、screen，以及 destination-over、
 destination-out、source-atop、xor（C++ 枚举名为 `PaintBlend::xor_mode`，
-避免 C++ 关键字冲突）；`LayerBlend` 有同样的 8 个值。它们使用固定混合管线，
-只有在单个图元 quad 内、源 alpha 为 0 时保留目标的算子；source-in/source-out/
-destination-in/destination-atop/copy 等尚不支持。
+避免 C++ 关键字冲突）；它们使用固定混合管线，适用于单个图元 quad 内。
+`LayerBlend` 除这 8 个值外还支持 source-in/source-out/destination-in/
+destination-atop/copy（B-595），使用固定混合因子完成 Porter-Duff 组合；
+这些模式只在 Layer 的合成区域生效，若要得到 Canvas 级“清理源外目标”的
+语义，请用 `begin_layer` 的 full-content Layer。`PaintBlend` 仍不支持这 5 种；
+`libliui_core_paint.flags` 的布局和取值不变。
 
 C ABI 的 `libliui_core_paint.flags` 低 2 位是 blend 低两位、bits 2..4 是
 filter、bit 5 是 Image tile（`LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`）、bit 6

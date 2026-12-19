@@ -574,6 +574,40 @@ namespace libliui::gfx {
                 blend.dstAlphaBlendFactor =
                     VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
                 break;
+            case 8: // source-in
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
+                blend.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
+                blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+                break;
+            case 9: // source-out
+                blend.srcColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+                blend.srcAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+                break;
+            case 10: // destination-in
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+                blend.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+                blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+                break;
+            case 11: // destination-atop
+                blend.srcColorBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+                blend.srcAlphaBlendFactor =
+                    VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+                blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+                break;
+            case 12: // copy
+                blend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+                blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+                blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+                break;
             default:
                 break;
         }
@@ -1734,10 +1768,10 @@ namespace libliui::gfx {
             std::size_t begin = 0;
             while (begin < prims.size()) {
                 const std::uint32_t blend =
-                    (prims[begin].info[2] >> gfx::flag_blend_shift) & 7u;
+                    gfx::blend_mode_from_flags(prims[begin].info[2]);
                 std::size_t end = begin + 1;
                 while (end < prims.size() &&
-                       ((prims[end].info[2] >> gfx::flag_blend_shift) & 7u) ==
+                       gfx::blend_mode_from_flags(prims[end].info[2]) ==
                            blend) {
                     ++end;
                 }

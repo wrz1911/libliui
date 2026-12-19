@@ -922,9 +922,9 @@
   高位，C++ `c_flags()` 编码、`to_internal_paint` 解码；C++ `xor` 因关键字
   冲突叫 `xor_mode`。只实现单个图元 quad 内、源 alpha 为 0 时保留目标的
   固定管线模式；source-in/out、destination-in/atop、copy 等会清理源外目标，
-  不能用逐图元固定混合正确表达，留待全画布层/状态化合成。研究口径：
-  Canvas Composite/Porter-Duff 公式与 Impeller 的预乘颜色内建 blend 说明
-  （链接见 `docs/CANVAS-ROADMAP.md` §5）。
+  不能用逐图元固定混合正确表达，留待全画布层/状态化合成（B-595 已把
+  这五种加入 Layer）。研究口径：Canvas Composite/Porter-Duff 公式与
+  Impeller 的预乘颜色内建 blend 说明（链接见 `docs/CANVAS-ROADMAP.md` §5）。
 - 文本装饰（B-592）：`libliui_text_style.flags` 增加
   `STRIKETHROUGH`/`OVERLINE`，C++ `TextStyle` 增加同名 bool；
   `Painter::text_decorations` 统一绘制 underline/strikethrough/overline，
@@ -946,3 +946,11 @@
   宽度或换 Fonts 会 miss；运行时修改字体回退配置必须更换 Fonts 实例。
   调研口径：Skia ParagraphCache 随字体环境重置、JDK-8398570 漏键问题、
   ADR 0143 的布局/字形缓存边界（ROADMAP §5）。无公共头/符号变化。
+- 全画布 Porter-Duff（B-595）：`LayerBlend` 追加 source-in/source-out、
+  destination-in/destination-atop、copy（8..12）；Renderer 用固定 Vulkan
+  blend factor 实现，Layer 合成图元以 `info[2]` bit 13 表示 blend 高位；
+  Paint 仍只支持 0..7，因为逐图元无法清理源外目标。Layer 的这五种模式
+  只在层合成区域生效；需要 Canvas 级语义时使用 full-content Layer。
+  `layer_set_blend` 接受 0..12；新增 enum 值、更新 C 头快照，无新增符号。
+  研究口径：W3C Compositing/Porter-Duff、Java AlphaComposite 系数与 Vulkan
+  blend factor（ROADMAP §5）。

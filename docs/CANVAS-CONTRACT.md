@@ -65,9 +65,12 @@
   局部坐标给出，按当前 transform 变成窗口 AABB 并复用该区域的子 Painter 原点；
   `layer_set_alpha` 为组透明度；`layer_set_mask` 绑定路径 alpha mask（begin 时坐标，
   复制几何）；`layer_set_blur` 在合成时施加 Gaussian blur（逻辑像素，9×9 2D 近似，
-  不改层内容）；`layer_set_blend` 支持 normal/additive/multiply/screen 以及
-  destination-over/destination-out/source-atop/xor 组合模式（B-591）
-  （Renderer 按连续图元段切换混合 pipeline）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
+  不改层内容）；`layer_set_blend` 支持 normal/additive/multiply/screen、
+  destination-over/destination-out/source-atop/xor（B-591），以及
+  source-in/source-out/destination-in/destination-atop/copy（B-595）；
+  后五种为 full-content Porter-Duff，只在层的合成区域生效，需要 Canvas 级
+  “清源外目标”语义时必须使用 full-content Layer（Renderer 按连续图元段
+  切换混合 pipeline）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
   在层内继承并在 end 恢复；Layer 支持嵌套（Canvas 用 Layer 状态栈恢复父 painter/
   transform/clip）；Renderer 按每帧层结束的顺序执行 render-texture job 与
   material job，因此嵌套子层 Material filter 也保持依赖顺序；Layer 必须活到
@@ -129,7 +132,8 @@
   params 可倍率着色，extra0/1/2 可独立着色，额外 Image 纹理槽可采样，
   uniform0 vec4 可独立着色，Material Paint 可填充与描边路径，自定义顶点
   shader 可镜像 uv，UBO 可着色且 vertex/fragment 共享；自定义顶点读取 UBO 与
-  更新时机已有回归，Layer additive/multiply/screen、Paint additive
+  更新时机已有回归，Layer additive/multiply/screen 与
+  source-in/source-out/destination-in/destination-atop/copy、Paint additive
   与 Paint blur filter（fill/stroke 扩散）、旧 fill_rect 旋转缩放与旧
   draw_texture 平移缩放、旧 push_clip 旋转裁切）的像素；
   Wayland 环境下运行，缺少会话时 SKIP；
@@ -306,7 +310,8 @@ Paint 是可复用、可组合的绘制属性：
   wrap 采样（B-590）；当前未实现 CanvasPattern 的隐式坐标空间原点锚定与
   不缩放规则，tile 矩形由 Paint 的 path-local 矩形显式给出；
 - 混合/组合模式：normal、additive、multiply、screen，以及 destination-over、
-  destination-out、source-atop、xor；
+  destination-out、source-atop、xor；需要 source-in/out、destination-in/atop、
+  copy 等会清理源外目标的算子时使用全画布 Layer（B-595）；Paint 仍只支持前 8 种；
 - 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur、color-matrix、
   shadow/glow；
 - 由 Material 表达的自定义效果。
@@ -315,10 +320,11 @@ Paint 是可复用、可组合的绘制属性：
 阴影等低频派生效果可以有自己的缓存分辨率，但这必须是 Paint/Material 的
 策略，不是全局倍率。
 
-当前组合模式只包含可在单个图元 quad 内用固定混合管线正确表达、且源 alpha
-为 0 时保留目标的模式。source-in、source-out、destination-in、
-destination-atop、copy 等需要清理源区域外目标的算子仍不提供；它们需要额外
-的全画布临时层或状态化合成，不把逐图元固定混合冒充完整 Canvas 组合语义。
+当前 Paint 组合模式只包含可在单个图元 quad 内用固定混合管线正确表达、
+且源 alpha 为 0 时保留目标的模式。source-in、source-out、destination-in、
+destination-atop、copy 由 Layer 模式提供（B-595），但只作用于 Layer 的合成
+区域；Paint 仍不提供这五种逐图元模式，不把逐图元固定混合冒充完整 Canvas
+组合语义。
 
 当前多 stop 渐变与既有两色 Paint 渐变一致，在引擎工作空间内按预乘 alpha
 插值。Canvas 2D 规范要求 stop 颜色按不预乘 alpha 的 RGBA 插值；这是明确的

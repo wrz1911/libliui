@@ -22,7 +22,12 @@ typedef enum libliui_core_layer_blend {
     LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OVER = 4,
     LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OUT = 5,
     LIBLIUI_CORE_LAYER_BLEND_SOURCE_ATOP = 6,
-    LIBLIUI_CORE_LAYER_BLEND_XOR = 7
+    LIBLIUI_CORE_LAYER_BLEND_XOR = 7,
+    LIBLIUI_CORE_LAYER_BLEND_SOURCE_IN = 8,
+    LIBLIUI_CORE_LAYER_BLEND_SOURCE_OUT = 9,
+    LIBLIUI_CORE_LAYER_BLEND_DESTINATION_IN = 10,
+    LIBLIUI_CORE_LAYER_BLEND_DESTINATION_ATOP = 11,
+    LIBLIUI_CORE_LAYER_BLEND_COPY = 12
 } libliui_core_layer_blend;
 
 typedef enum libliui_core_layer_state_flag {
@@ -79,7 +84,10 @@ libliui_core_layer_set_color_space(libliui_core_layer *layer,
 /*
  * Sets the layer composite blend mode. Mode is applied when the layer is
  * drawn into its parent; it also applies to mask/blur/material composite
- * paths. Normal uses premultiplied source-over.
+ * paths. Normal uses premultiplied source-over. Modes 8..12 are full-content
+ * Porter-Duff operations (source-in/out, destination-in/atop, copy) and
+ * affect only the layer's composite region: use a full-canvas layer for
+ * Canvas-wide clear-outside-source semantics.
  */
 LIBLIUI_API libliui_result
 libliui_core_layer_set_blend(libliui_core_layer *layer,

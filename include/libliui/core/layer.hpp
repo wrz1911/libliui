@@ -17,7 +17,12 @@ enum class LayerBlend : std::uint32_t {
     destination_over = LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OVER,
     destination_out = LIBLIUI_CORE_LAYER_BLEND_DESTINATION_OUT,
     source_atop = LIBLIUI_CORE_LAYER_BLEND_SOURCE_ATOP,
-    xor_mode = LIBLIUI_CORE_LAYER_BLEND_XOR
+    xor_mode = LIBLIUI_CORE_LAYER_BLEND_XOR,
+    source_in = LIBLIUI_CORE_LAYER_BLEND_SOURCE_IN,
+    source_out = LIBLIUI_CORE_LAYER_BLEND_SOURCE_OUT,
+    destination_in = LIBLIUI_CORE_LAYER_BLEND_DESTINATION_IN,
+    destination_atop = LIBLIUI_CORE_LAYER_BLEND_DESTINATION_ATOP,
+    copy = LIBLIUI_CORE_LAYER_BLEND_COPY
 };
 
 struct LayerState {

@@ -336,3 +336,19 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.abi_headers` / `core.abi_symbols` 快照更新；`core.canvas_core_offscreen`
   覆盖轮廓几何范围、段落框内位置和可填充像素；`core.canvas_wayland` 覆盖
   C++ `Text::outline`。
+
+
+## 21. 冻结后兼容追加：Layer Porter-Duff 模式（B-595）
+
+- `layer.h` 的 `libliui_core_layer_blend` 在末尾追加 source-in/source-out、
+  destination-in/destination-atop、copy（8..12）；既有枚举值、结构体布局、
+  `layer_state` 字段均不变；公共 C 头仍为 124、头快照 13 份、共享 target 32；
+- C++26 `LayerBlend` 同步追加源码级枚举值；`libliui_core_layer_set_blend`
+  接受 0..12 并对 13 返回 INVALID_ARGUMENT；
+- 这些模式只在 Layer 合成区域生效；full-content Layer 才提供 Canvas 级
+  清理源外目标语义；Paint 仍只支持逐图元 0..7；
+- Renderer 用固定 Vulkan blend factor 实现五种模式，并将 `info[2]` bit 13
+  作为 blend 高位；连续图元分组也按完整 4 位 blend 键；
+- `core.abi_headers` 快照新增 5 个 enum 值，`core.abi_symbols` 不变；
+  `core.canvas_core_offscreen` 覆盖 full-canvas Layer 五个模式的中心/角点
+  像素，`core.canvas_wayland` 覆盖 C++ `LayerBlend` 名称与 setter。

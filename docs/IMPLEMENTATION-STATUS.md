@@ -189,8 +189,9 @@
   预乘 mipmap 链已支持（B-576）；
   Layer v0 已实现 full-content/局部 bounds 离屏组、
   full/局部区域捕获、alpha 合成、路径 alpha mask、blur filter、路径裁剪与嵌套、
-  normal/additive/multiply/screen 以及 destination-over/destination-out/
-  source-atop/xor 混合模式，且 Renderer 统一有序 job 队列支持
+  normal/additive/multiply/screen、destination-over/destination-out/
+  source-atop/xor 以及 source-in/source-out/destination-in/destination-atop/
+  copy（B-595，Layer 合成区域语义）混合模式，且 Renderer 统一有序 job 队列支持
   嵌套子层 Material filter；Layer 支持显式离屏颜色空间 SRGB/SCRGB_LINEAR/
   BT2100_PQ/DISPLAY_P3/LINEAR_BT2020（B-578）；新增离屏像素回归
   `core.canvas_core_offscreen`；Text v0（不可变 runs/max_width 对象、现有

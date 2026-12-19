@@ -161,7 +161,7 @@ libliui_core_layer_set_blend(libliui_core_layer *layer,
         return LIBLIUI_RESULT_INVALID_STATE;
     }
     if (mode < LIBLIUI_CORE_LAYER_BLEND_NORMAL ||
-        mode > LIBLIUI_CORE_LAYER_BLEND_XOR) {
+        mode > LIBLIUI_CORE_LAYER_BLEND_COPY) {
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     layer->blend_mode = mode;

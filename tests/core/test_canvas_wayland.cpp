@@ -24,6 +24,7 @@ using libliui::core::Backend;
 using libliui::core::Canvas;
 using libliui::core::Color;
 using libliui::core::Layer;
+using libliui::core::LayerBlend;
 using libliui::core::Rect;
 using libliui::core::Path;
 using libliui::core::TextStyle;
@@ -68,6 +69,7 @@ struct Results {
     bool layer_nesting = false;
     bool layer_fill = false;
     bool layer_end = false;
+    bool layer_blend = false;
     bool layer_bounds = false;
     bool layer_mask = false;
     bool state_stack = false;
@@ -255,6 +257,13 @@ int main(int argc, char **argv) {
                     .has_value();
             results.layer_end =
                 libliui::core::end_layer(canvas).has_value();
+            results.layer_blend =
+                created_layer->set_blend(LayerBlend::source_in).has_value() &&
+                created_layer->set_blend(LayerBlend::source_out).has_value() &&
+                created_layer->set_blend(LayerBlend::destination_in).has_value() &&
+                created_layer->set_blend(LayerBlend::destination_atop).has_value() &&
+                created_layer->set_blend(LayerBlend::copy).has_value() &&
+                created_layer->set_blend(LayerBlend::normal).has_value();
             layer.emplace(std::move(*created_layer));
         }
 
@@ -546,6 +555,7 @@ int main(int argc, char **argv) {
     CHECK(results.layer_nesting);
     CHECK(results.layer_fill);
     CHECK(results.layer_end);
+    CHECK(results.layer_blend);
     CHECK(results.layer_bounds);
     CHECK(results.layer_mask);
     CHECK(results.state_stack);

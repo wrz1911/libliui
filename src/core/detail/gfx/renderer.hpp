@@ -40,11 +40,16 @@ namespace libliui::gfx {
         flag_shimmer = 8,
         flag_alpha_mask = 16,
         flag_gradient_lut = 1u << 11,
-        flag_image_tile = 1u << 12
+        flag_image_tile = 1u << 12,
+        flag_blend_high = 1u << 13
     };
     constexpr uint32_t flag_blend_shift = 5;
     constexpr uint32_t flag_source_color_shift = 8;
     constexpr uint32_t flag_source_color_mask = 7u << flag_source_color_shift;
+    constexpr uint32_t blend_mode_from_flags(uint32_t flags) {
+        return ((flags >> flag_blend_shift) & 7u) |
+               ((flags & flag_blend_high) != 0u ? 8u : 0u);
+    }
 
     // One instanced quad; layout matches shaders/prim.glsl. Coordinates are buffer pixels, colours premultiplied.
     // Vertex-stage fields (rect, clip, uv, info) sit in the first 64-byte cache line.
