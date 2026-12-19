@@ -1,0 +1,188 @@
+// Measures the path-fill mask path added by GPU stencil:
+// cache hits, new mask generation, and the CPU fallback for comparison.
+// This is an internal benchmark; it does not add public API or ABI.
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <memory>
+#include <vector>
+
+#include "core/loop.hpp"
+#include "geom/path.hpp"
+#include "geom/path_mask.hpp"
+#include "gfx/context.hpp"
+#include "gfx/renderer.hpp"
+#include "ui/path_mask.hpp"
+#include "wl/display.hpp"
+
+namespace {
+
+    int benchmark_scale = 1;
+
+    void fail(const char *message) {
+        std::fprintf(stderr, "benchmark failed: %s\n", message);
+        std::exit(1);
+    }
+
+    template <typename Fn>
+    void measure(const char *name, int iterations, Fn &&fn, int warmup = 0) {
+        iterations *= benchmark_scale;
+        for (int index = 0; index < warmup; ++index) {
+            fn(index);
+        }
+        const auto start = std::chrono::steady_clock::now();
+        for (int index = 0; index < iterations; ++index) {
+            fn(index);
+        }
+        const auto end = std::chrono::steady_clock::now();
+        const double ms =
+            std::chrono::duration<double, std::milli>(end - start).count();
+        std::printf("%-36s iterations=%-4d %9.3f ms/iter\n", name,
+                    iterations, ms / iterations);
+    }
+
+    std::unique_ptr<libliui::geom::Path> make_polygon(double extent,
+                                                       int segments) {
+        auto path = std::make_unique<libliui::geom::Path>();
+        const double center = extent * 0.5;
+        const double radius = extent * 0.4;
+        constexpr double tau = 6.28318530717958647692;
+        for (int index = 0; index < segments; ++index) {
+            const double angle =
+                tau * static_cast<double>(index) / static_cast<double>(segments);
+            const double x = center + std::cos(angle) * radius;
+            const double y = center + std::sin(angle) * radius;
+            const bool ok = index == 0 ? path->move_to(x, y)
+                                       : path->line_to(x, y);
+            if (!ok) {
+                fail("cannot construct benchmark path");
+            }
+        }
+        if (!path->close()) {
+            fail("cannot close benchmark path");
+        }
+        return path;
+    }
+
+    std::vector<std::unique_ptr<libliui::geom::Path>> make_paths(
+        double extent, int segments, int count) {
+        std::vector<std::unique_ptr<libliui::geom::Path>> paths;
+        paths.reserve(static_cast<std::size_t>(count));
+        for (int index = 0; index < count; ++index) {
+            paths.push_back(make_polygon(extent, segments));
+        }
+        return paths;
+    }
+
+    void require_gpu_stencil(libliui::gfx::Renderer &renderer) {
+        // A single triangle with an outside origin exercises the same
+        // stencil/cover path used by PathMaskCache.
+        const std::vector<float> vertices{
+            -1.0f, 1.0f, 1.0f, 1.0f, 0.0f, -1.0f};
+        const auto texture =
+            renderer.render_stencil_mask(32, 32, vertices, false);
+        if (!texture.has_value()) {
+            fail("GPU stencil mask rendering unavailable");
+        }
+        renderer.destroy_texture(*texture);
+    }
+
+} // namespace
+
+int main(int argc, char **argv) {
+    if (argc > 1) {
+        const int value = std::atoi(argv[1]);
+        if (value > 0) {
+            benchmark_scale = value;
+        }
+    }
+    if (std::getenv("WAYLAND_DISPLAY") == nullptr &&
+        std::getenv("WAYLAND_SOCKET") == nullptr) {
+        std::printf("SKIP: no Wayland session\n");
+        return 0;
+    }
+    try {
+        libliui::Loop loop;
+        libliui::wl::Display display(loop);
+        libliui::gfx::Context gpu(display.display);
+        libliui::gfx::Renderer renderer(gpu);
+        require_gpu_stencil(renderer);
+        libliui::ui::PathMaskCache masks{renderer};
+
+        std::printf("libliui GPU stencil path-mask benchmark\n");
+        std::printf("%-36s %s\n", "metric", "result");
+
+        constexpr int segments = 64;
+        const int miss_count = 64 * benchmark_scale;
+        const auto paths_128 = make_paths(128.0, segments, miss_count);
+        const auto paths_256 = make_paths(256.0, segments, miss_count);
+        const auto paths_512 = make_paths(512.0, segments, miss_count);
+        const auto paths_1024 =
+            make_paths(1024.0, segments, 32 * benchmark_scale);
+        const auto cached = make_polygon(512.0, segments);
+        const auto cache_fill = make_paths(128.0, segments, 64);
+
+        // A cache hit only carries the path key lookup; it must not touch the
+        // GPU or allocate a mask.
+        if (!masks.get(*cached, 1.0).has_value()) {
+            fail("cache warm-up failed");
+        }
+        measure("fill.cache_hit_512", 1000,
+                [&](int) {
+                    if (!masks.get(*cached, 1.0).has_value()) {
+                        fail("cache hit failed");
+                    }
+                });
+
+        // Fill the 64-entry cache so every measured miss also exercises the
+        // begin_frame eviction path, matching a long-lived cache in a frame.
+        for (const auto &path : cache_fill) {
+            if (!masks.get(*path, 1.0).has_value()) {
+                fail("cache fill failed");
+            }
+        }
+
+        const auto measure_new_paths =
+            [&](const char *name, int iterations,
+                const std::vector<std::unique_ptr<libliui::geom::Path>>
+                    &paths) {
+                measure(name, iterations, [&](int index) {
+                    masks.begin_frame();
+                    if (!masks.get(*paths[static_cast<std::size_t>(index)],
+                                   1.0)
+                             .has_value()) {
+                        fail("GPU fill mask generation failed");
+                    }
+                });
+            };
+        measure_new_paths("fill.gpu_new_path_128", 64, paths_128);
+        measure_new_paths("fill.gpu_new_path_256", 64, paths_256);
+        measure_new_paths("fill.gpu_new_path_512", 64, paths_512);
+        measure_new_paths("fill.gpu_new_path_1024", 32, paths_1024);
+
+        // CPU fallback reference for the same geometry (not the production
+        // path while GPU stencil is available).
+        measure("fill.cpu_fallback_512", 8,
+                [&](int index) {
+                    if (!libliui::geom::rasterize_fill(
+                             *paths_512[static_cast<std::size_t>(index)], 1.0)
+                             .has_value()) {
+                        fail("CPU fill rasterization failed");
+                    }
+                });
+
+        if (gpu.validation_errors() != 0) {
+            std::fprintf(stderr, "validation errors: %u\n",
+                         gpu.validation_errors());
+            return 1;
+        }
+        return 0;
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "benchmark exception: %s\n", error.what());
+        return 1;
+    }
+}

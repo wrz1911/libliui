@@ -648,6 +648,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-580 | GPU stencil-then-cover 路径填充：Renderer 增加 4x MSAA stencil/cover 管线与 GPU 路径掩码生成；填充使用外部原点的边三角形、side-based stencil（nonzero/even-odd），`PathMaskCache` 优先 GPU 并保留 CPU 回退；新增孔洞/even-odd 回归 | 完成 Canvas 契约中的 GPU stencil 路径；CPU 几何/描边仍保留，GPU 结果可回退；实测需要修正 Vulkan NDC Y 方向与 mipmap 上传多级布局屏障；B-320、B-471、B-578 |
 | B-581 | 自动投影范围定界：Ui accessibility 由 `AutoProjection` 自动同步；Canvas 语义对象、Qimen/Jing 自定义 World 节点继续由应用显式声明 | 自动投影不能替代所有者语义；World 原则要求对象由所有者投影，猜语义会制造第二真源；B-574、B-550 |
 | B-582 | 协议边界：libliui 不实现 MCP server；Agent/AT 通过 World/Agency（LAP）进入同一个世界。MCP 客户端属于 Agent 使用外部工具的“手和脚”，以后再做 | 用户明确要求；MCP server 不是第二条协议或第二个真源；客户端工具接入不等于 World 本体；A-25、B-550 |
+| B-583 | GPU stencil 基准：新增内部 `libliui_canvas_stencil_bench` 测量缓存命中、128/256/512/1024 新路径掩码生成与 CPU 回退参考；缓存命中约 1µs，满缓存下 512 新路径约 3.1ms、1024 约 14.3ms | 用户批准建立真实基线；当前无真实应用帧数据证明常见界面受影响，暂不异步化、资源池化或改 GPU 路径；基准仅作同环境趋势比较；B-580 |
 
 ## 3. 继承自 Lyren
 

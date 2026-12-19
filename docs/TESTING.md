@@ -3482,3 +3482,21 @@ ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
 - 三角形填充由 GPU stencil-then-cover 生成 AA 掩码，边界外透明；
 - 相反 winding 的双轮廓 non-zero 填充保留孔洞；even-odd 同样保留；
 - CPU 覆盖率掩码作为 GPU 失败或描边路径的回退保留。
+
+
+## 154. GPU stencil 性能基准（B-583，2026-12-19）
+
+```sh
+bash scripts/bench-canvas.sh 4
+```
+
+- 基准目标 `libliui_canvas_stencil_bench` 使用内部 `PathMaskCache` 和
+  `Renderer::render_stencil_mask`，不新增公共 ABI；
+- 覆盖缓存命中、满缓存下 64 段多边形在不同 extent 的首次 GPU 掩码生成，
+  以及 512 路径的 CPU 覆盖率栅格化参考；
+- 需要 Wayland；没有 `WAYLAND_DISPLAY`/`WAYLAND_SOCKET` 时脚本直接失败，
+  不产生假基准；
+- 2026-12-19 本机 Release 结果见 [PERFORMANCE.md](PERFORMANCE.md) 的
+  “Canvas 路径掩码（GPU stencil，B-583）”一节；
+- 结论：缓存命中约 1µs；新 1024 掩码约 14ms。暂不异步化/资源池化，
+  等真实应用帧数据再决定。

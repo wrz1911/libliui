@@ -13,3 +13,13 @@ if(LIBLIUI_BUILD_DESKTOP AND LIBLIUI_BUILD_IMAGE)
         -Wno-missing-field-initializers
         -Wno-missing-designated-field-initializers)
 endif()
+
+add_executable(libliui_canvas_stencil_bench canvas_stencil_bench.cpp)
+target_link_libraries(libliui_canvas_stencil_bench PRIVATE
+    libliui_core libliui_core_internal)
+target_include_directories(libliui_canvas_stencil_bench PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core/detail)
+target_compile_options(libliui_canvas_stencil_bench PRIVATE
+    -Wno-missing-field-initializers
+    -Wno-missing-designated-field-initializers
+    -Wno-keyword-macro)

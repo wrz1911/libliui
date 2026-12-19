@@ -102,3 +102,41 @@ artifact.read_1MiB                 iterations=10     0.073 ms/iter
 ```
 
 这组数据用于后续同环境趋势比较，不是 CI 绝对门槛。
+
+## Canvas 路径掩码（GPU stencil，B-583）
+
+`tests/benchmark/canvas_stencil_bench.cpp` 测量 `PathMaskCache` 的路径填充
+掩码路径：
+
+- `fill.cache_hit_512`：同一 Path 重复查询，验证缓存命中；
+- `fill.gpu_new_path_{128,256,512,1024}`：64 段多边形、新 Path 首次查询，
+  包含几何展平、GPU stencil、同步提交、掩码纹理及满缓存下的 `begin_frame`
+  淘汰；
+- `fill.cpu_fallback_512`：同一几何直接走 CPU 覆盖率栅格化的参考值，
+  不包含纹理上传。
+
+运行（需要 Wayland）：
+
+```sh
+bash scripts/bench-canvas.sh 4
+```
+
+该脚本使用 `bench-local` Release 预设，不绑定 CPU；`4` 为迭代倍率。基准
+不会启动真实窗口帧，也不等于应用帧时间。
+
+2026-12-19 基线（Intel Core Ultra 7 270K Plus，Arch Linux，Clang 23.1.7，
+Release，`bench-local`，RADV Intel ARL；一次 `bash scripts/bench-canvas.sh 4`）：
+
+```text
+fill.cache_hit_512                   iterations=4000     0.001 ms/iter
+fill.gpu_new_path_128                iterations=256      0.529 ms/iter
+fill.gpu_new_path_256                iterations=256      0.602 ms/iter
+fill.gpu_new_path_512                iterations=256      3.102 ms/iter
+fill.gpu_new_path_1024               iterations=128     14.251 ms/iter
+fill.cpu_fallback_512                iterations=32       6.381 ms/iter
+```
+
+缓存命中是微秒级；首次生成的成本随掩码面积增长，1024×1024 路径约
+14ms。这个数字值得在真实应用出现“每帧新路径”时继续观察，但当前没有
+真实帧数据证明常见界面受影响，因此不先做异步化或资源池化。基准数字
+不是 CI 阈值，需在同一环境用同一命令比较趋势。

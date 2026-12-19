@@ -855,3 +855,9 @@
   UBO 并有下一 pass 生效回归；uniform buffer 参数验证与 64-float 上限有测试。
 - GPU stencil（B-580）：Path fill 使用 4x MSAA stencil-then-cover，CPU 掩码保留
   回退；描边仍用 CPU 掩码。修改时注意 Vulkan NDC Y 方向与 mipmap 多级上传屏障。
+- GPU stencil 基准（B-583）：`tests/benchmark/canvas_stencil_bench.cpp` +
+  `scripts/bench-canvas.sh` 测量 `PathMaskCache` 命中与满缓存下的新掩码生成；
+  2026-12-19 本机缓存命中约 1µs，满缓存下 512 新路径约 3.1ms、1024 约 14.3ms。
+  当前暂不
+  异步化/资源池化，等真实应用帧数据再决定；基准数字只用于同环境趋势，不是 CI
+  阈值。
