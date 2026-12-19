@@ -175,6 +175,11 @@ namespace libliui::gfx {
                                   const std::array<float, 4> &values);
         bool set_material_uniform_buffer(MaterialId material,
                                          std::span<const float> values);
+        // Built-in color-matrix filter material. The matrix is uploaded with
+        // set_material_uniform_buffer as four row vectors followed by offset.
+        MaterialId create_color_matrix_material();
+        // Destroys a material after the jobs that reference it have executed.
+        void defer_destroy_material(MaterialId material);
         bool set_material_texture(MaterialId material, std::uint32_t slot,
                                   TextureId texture);
         // Queues a filter pass: source render texture -> destination render
@@ -342,6 +347,7 @@ namespace libliui::gfx {
         void recycle_staging(Staging st);
         void release_staging_chunks();
         void flush_deferred_textures();
+        void flush_deferred_materials();
         void mark_all_completed();
         void poll_completed();
         VkPipeline pipeline_for(VkFormat format, uint32_t blend_mode,
@@ -376,6 +382,7 @@ namespace libliui::gfx {
         std::vector<Texture> textures_;
         std::vector<TextureId> free_slots_;
         std::vector<TextureId> deferred_textures_;
+        std::vector<MaterialId> deferred_materials_;
         uint64_t texture_version_ = 0;
         std::vector<Copy> copies_;
         std::vector<RenderJob> jobs_;

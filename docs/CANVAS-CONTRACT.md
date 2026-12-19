@@ -119,7 +119,10 @@
   Material/Text/UI 与 Layer/Paint blend、Paint blur、路径裁剪，并在真实捕获
   缩放下断言关键区域像素；`--agency SOCKET` 允许外部 Agent 设置 Paint blur
   节点并触发捕获；
-- **尚未实现**：Paint 的 shadow/color-matrix/glow 等其他 filter；GPU stencil
+- Paint 已支持 color-matrix filter：`libliui_core_paint.color_matrix[20]` /
+  `Paint::set_color_matrix()`，行主序 4×5，作用于工作空间 straight RGBA，
+  clamp 后再乘 alpha；`PaintFilter::color_matrix` 与 C flags 兼容。
+- **尚未实现**：Paint 的 shadow/glow 等其他 filter；GPU stencil
   填充，以及既有绘制函数的状态
   变换兼容和与 Agency 的
   对象身份关联。
@@ -259,7 +262,8 @@ Paint 是可复用、可组合的绘制属性：
 - 线性、径向、锥形渐变；
 - 图片/纹理图案；
 - 混合模式；
-- 滤波/效果（阴影、模糊、颜色矩阵、发光等）；
+- 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur 与
+  color-matrix；
 - 由 Material 表达的自定义效果。
 
 渐变和滤波不得各有一套独立的坐标系；它们附着在 Canvas 当前状态上。

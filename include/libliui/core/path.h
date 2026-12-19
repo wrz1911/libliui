@@ -50,7 +50,8 @@ typedef enum libliui_core_paint_blend {
 
 typedef enum libliui_core_paint_filter {
     LIBLIUI_CORE_PAINT_FILTER_NONE = 0,
-    LIBLIUI_CORE_PAINT_FILTER_BLUR = 1
+    LIBLIUI_CORE_PAINT_FILTER_BLUR = 1,
+    LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX = 2
 } libliui_core_paint_filter;
 
 typedef enum libliui_core_paint_kind {
@@ -90,6 +91,11 @@ typedef struct libliui_core_paint {
     const libliui_core_image *image_object; /* preferred Image object */
     const libliui_core_material *material_object; /* material Paint (fill only) */
     float filter_radius; /* Paint filter blur radius, logical pixels */
+    /* Appended: 4x5 row-major color matrix; rows are (r,g,b,a,offset), applied
+     * to straight working-space RGBA, clamped to [0,1], then premultiplied.
+     * Used only when filter == LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX; the
+     * caller must include these fields in struct_size for that filter. */
+    float color_matrix[20];
 } libliui_core_paint;
 
 /*

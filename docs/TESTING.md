@@ -3414,3 +3414,14 @@ ctest --test-dir build -R '^ui_agency\.projection$' --output-on-failure
 - `AutoProjection<Ui>` 安装后，无需逐帧调用 `libliui_ui_agency_sync`；
 - 测试渲染新一帧并改变按钮名称，World 快照自动更新；
 - 参考应用 Notepad、UI preview 已迁移；Qimen/Jing 自定义节点仍显式投影。
+
+
+## 148. Paint color-matrix（B-575，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.canvas_core_offscreen$' --output-on-failure
+```
+
+- 4×5 行主序矩阵通过临时 Layer + 内建 Material 应用到工作空间；
+- 白色 Paint 经 0.5 对角矩阵后在离屏 sRGB readback 中得到约 (188,188,188)；
+- `Paint::set_color_matrix` 设置 `PaintFilter::color_matrix` 与对应 C flags。

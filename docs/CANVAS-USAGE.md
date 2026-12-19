@@ -95,6 +95,20 @@ C ABI 的 `libliui_core_paint.flags` 仍是低 2 位 blend、bit 2..3 filter；
 `Paint::c_flags()` 生成同样的位模式。需要直接传 C 结构时，可按 C 头文件
 注释手算 flags。
 
+颜色矩阵使用行主序 4×5 矩阵：
+
+```cpp
+Paint paint = Paint::solid({1.0f, 1.0f, 1.0f, 1.0f});
+paint.set_color_matrix({
+    0.5f, 0.0f, 0.0f, 0.0f, 0.0f,
+    0.0f, 0.5f, 0.0f, 0.0f, 0.0f,
+    0.0f, 0.0f, 0.5f, 0.0f, 0.0f,
+    0.0f, 0.0f, 0.0f, 1.0f, 0.0f});
+```
+
+每一行是 `(r,g,b,a,offset)`；矩阵作用于工作空间（线性 BT.2020）的 straight
+RGBA，clamp 后重新预乘。
+
 ## 6. 窗口捕获
 
 公共 C ABI 的捕获约定见 `window.h`：

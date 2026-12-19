@@ -26,6 +26,9 @@ namespace libliui::gfx {
     alignas(4) static const unsigned char legacy_transform_spv[] = {
 #embed "legacy_transform.frag.spv"
     };
+    alignas(4) static const unsigned char color_matrix_spv[] = {
+#embed "color_matrix.frag.spv"
+    };
 
     constexpr uint32_t max_textures = 1024;
     constexpr uint32_t max_materials = 256;
@@ -341,6 +344,7 @@ namespace libliui::gfx {
         textures_.clear();
         free_slots_.clear();
         deferred_textures_.clear();
+        deferred_materials_.clear();
         retired_textures_.clear();
         jobs_.clear();
         copies_.clear();
@@ -761,6 +765,18 @@ namespace libliui::gfx {
             material->pipeline = VK_NULL_HANDLE;
         }
         material.reset();
+    }
+
+    MaterialId Renderer::create_color_matrix_material() {
+        return create_material(
+            std::span<const std::uint8_t>(color_matrix_spv,
+                                          sizeof color_matrix_spv));
+    }
+
+    void Renderer::defer_destroy_material(MaterialId material_id) {
+        if (material_id != 0) {
+            deferred_materials_.push_back(material_id);
+        }
     }
 
     bool Renderer::apply_material(TextureId dest, TextureId source,
@@ -1513,6 +1529,7 @@ namespace libliui::gfx {
             vkFreeMemory(dev, readback_mem, nullptr);
         }
         flush_deferred_textures();
+        flush_deferred_materials();
     }
 
     std::pair<VkBuffer, VkDeviceMemory> Renderer::copy_to_host(
@@ -2037,6 +2054,17 @@ namespace libliui::gfx {
             if (id < textures_.size() && textures_[id].image != VK_NULL_HANDLE) {
                 destroy_texture(id);
             }
+        }
+    }
+
+    void Renderer::flush_deferred_materials() {
+        if (deferred_materials_.empty()) {
+            return;
+        }
+        const std::vector<MaterialId> pending = std::move(deferred_materials_);
+        deferred_materials_.clear();
+        for (const MaterialId id : pending) {
+            destroy_material(id);
         }
     }
 

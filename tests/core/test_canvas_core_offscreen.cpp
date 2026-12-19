@@ -858,6 +858,35 @@ int main() {
         check(near(blur_center.b, 255) && blur_center.r < 20 &&
                   blur_edge.b > 10,
               "paint blur filter spreads the painted result");
+        const auto color_matrix_paint = [&] {
+            auto paint = solid_paint(1.0f, 1.0f, 1.0f, 1.0f);
+            paint.flags =
+                static_cast<std::uint32_t>(
+                    LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX) << 2;
+            const float matrix[20] = {
+                0.5f, 0.0f, 0.0f, 0.0f, 0.0f,
+                0.0f, 0.5f, 0.0f, 0.0f, 0.0f,
+                0.0f, 0.0f, 0.5f, 0.0f, 0.0f,
+                0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+            for (std::size_t i = 0; i < 20; ++i) {
+                paint.color_matrix[i] = matrix[i];
+            }
+            return paint;
+        }();
+        const auto color_matrix_image =
+            render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &color_matrix_paint) ==
+                          LIBLIUI_RESULT_OK,
+                      "paint color-matrix filter fill succeeds");
+            });
+        const auto color_matrix_pixel =
+            pixel_at(color_matrix_image, 64, 64);
+        check(near(color_matrix_pixel.r, 188, 2) &&
+                  near(color_matrix_pixel.g, 188, 2) &&
+                  near(color_matrix_pixel.b, 188, 2) &&
+                  color_matrix_pixel.a >= 250,
+              "paint color-matrix filter scales working-space color");
 
         libliui_core_stroke_style blur_style{};
         blur_style.struct_size = sizeof(blur_style);

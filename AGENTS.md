@@ -836,3 +836,6 @@
   自动把公共无障碍快照同步到 World；`include/libliui/ui_agency/auto_projection.hpp`
   的 `AutoProjection<Ui>` 一次接线后自动运行。自动投影只覆盖 Ui 无障碍树；
   Canvas 语义对象和 Qimen/Jing 自定义节点仍由应用显式声明/同步。
+- Paint color-matrix（B-575）：`libliui_core_paint.color_matrix[20]` 与
+  `Paint::set_color_matrix` 已实现；矩阵是 4×5 行主序，作用于工作空间
+  straight RGBA、clamp、再预乘；shadow/glow 仍未实现。

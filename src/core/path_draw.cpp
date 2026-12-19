@@ -1,8 +1,10 @@
 #include "internal.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <new>
+#include <span>
 
 #include "image_internal.hpp"
 #include "geom/stroke.hpp"
@@ -30,6 +32,7 @@ namespace {
         std::uint32_t blend = 0;
         std::uint32_t filter = 0;
         float filter_radius = 0.0f;
+        std::array<float, 20> color_matrix{};
     };
 
     bool valid_color(libliui_color color) {
@@ -45,7 +48,7 @@ namespace {
         }
         out.blend = paint->flags & 3u;
         out.filter = (paint->flags >> 2) & 3u;
-        if (out.filter > LIBLIUI_CORE_PAINT_FILTER_BLUR) {
+        if (out.filter > LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX) {
             return false;
         }
         if (out.filter == LIBLIUI_CORE_PAINT_FILTER_BLUR) {
@@ -58,6 +61,20 @@ namespace {
                 return false;
             }
             out.filter_radius = paint->filter_radius;
+        }
+        if (out.filter == LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX) {
+            constexpr std::size_t kPaintColorMatrixSize =
+                offsetof(libliui_core_paint, color_matrix) +
+                sizeof(paint->color_matrix);
+            if (paint->struct_size < kPaintColorMatrixSize) {
+                return false;
+            }
+            for (std::size_t i = 0; i < out.color_matrix.size(); ++i) {
+                if (!std::isfinite(paint->color_matrix[i])) {
+                    return false;
+                }
+                out.color_matrix[i] = paint->color_matrix[i];
+            }
         }
         switch (paint->kind) {
             case LIBLIUI_CORE_PAINT_SOLID:
@@ -348,7 +365,8 @@ namespace {
         if (paint.filter == LIBLIUI_CORE_PAINT_FILTER_NONE) {
             return draw(paint);
         }
-        if (paint.filter != LIBLIUI_CORE_PAINT_FILTER_BLUR) {
+        if (paint.filter != LIBLIUI_CORE_PAINT_FILTER_BLUR &&
+            paint.filter != LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX) {
             return LIBLIUI_RESULT_INVALID_ARGUMENT;
         }
         libliui_core_layer *layer = nullptr;
@@ -357,8 +375,42 @@ namespace {
             return result == LIBLIUI_RESULT_OK ? LIBLIUI_RESULT_INVALID_STATE
                                                : result;
         }
-        if (result == LIBLIUI_RESULT_OK) {
+        libliui::gfx::MaterialId material_id = 0;
+        struct MaterialCleanup {
+            libliui::gfx::Renderer *renderer = nullptr;
+            libliui::gfx::MaterialId id = 0;
+            ~MaterialCleanup() {
+                if (renderer != nullptr && id != 0) {
+                    renderer->defer_destroy_material(id);
+                }
+            }
+        } material_cleanup{canvas->renderer, 0};
+        if (paint.filter == LIBLIUI_CORE_PAINT_FILTER_BLUR) {
             result = libliui_core_layer_set_blur(layer, paint.filter_radius);
+        } else {
+            material_id = canvas->renderer->create_color_matrix_material();
+            if (material_id == 0) {
+                result = LIBLIUI_RESULT_INVALID_STATE;
+            }
+            if (result == LIBLIUI_RESULT_OK) {
+                material_cleanup.id = material_id;
+                const auto &m = paint.color_matrix;
+                const std::array<float, 20> ubo{
+                    m[0], m[1], m[2], m[3], m[5], m[6], m[7], m[8],
+                    m[10], m[11], m[12], m[13], m[15], m[16], m[17],
+                    m[18], m[4], m[9], m[14], m[19]};
+                if (!canvas->renderer->set_material_uniform_buffer(
+                        material_id, std::span<const float>(ubo))) {
+                    result = LIBLIUI_RESULT_INVALID_STATE;
+                }
+            }
+            if (result == LIBLIUI_RESULT_OK) {
+                libliui_core_material material{};
+                material.renderer = canvas->renderer;
+                material.generation = canvas->renderer->generation();
+                material.id = material_id;
+                result = libliui_core_layer_set_material(layer, &material);
+            }
         }
         if (result == LIBLIUI_RESULT_OK && paint.blend != 0) {
             result = libliui_core_layer_set_blend(

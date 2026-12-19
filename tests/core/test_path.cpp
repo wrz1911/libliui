@@ -114,6 +114,18 @@ int main() {
                   (LIBLIUI_CORE_PAINT_BLEND_ADD |
                    (LIBLIUI_CORE_PAINT_FILTER_BLUR << 2)),
           "typed Paint blend/filter helpers produce the C flag bits");
+    typed_paint.set_color_matrix(
+        {0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
+         1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+         0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+         0.0f, 0.0f, 0.0f, 1.0f, 0.0f});
+    check(typed_paint.filter ==
+              libliui::core::PaintFilter::color_matrix &&
+              typed_paint.c_flags() ==
+                  (LIBLIUI_CORE_PAINT_BLEND_ADD |
+                   (LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX << 2)) &&
+              typed_paint.color_matrix[1] == 1.0f,
+          "typed Paint color matrix sets the filter and C flag bits");
 
     Path rounded;
     check(rounded.move_to(20.0f, 0.0f).has_value(),

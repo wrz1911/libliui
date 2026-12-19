@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <utility>
@@ -184,7 +185,8 @@ enum class PaintBlend : std::uint32_t {
 
 enum class PaintFilter : std::uint32_t {
     none = LIBLIUI_CORE_PAINT_FILTER_NONE,
-    blur = LIBLIUI_CORE_PAINT_FILTER_BLUR
+    blur = LIBLIUI_CORE_PAINT_FILTER_BLUR,
+    color_matrix = LIBLIUI_CORE_PAINT_FILTER_COLOR_MATRIX
 };
 
 struct Paint {
@@ -202,6 +204,13 @@ struct Paint {
     PaintBlend blend = PaintBlend::normal;
     PaintFilter filter = PaintFilter::none;
     float filter_radius = 0.0f;
+    // Row-major 4x5 matrix: rows are (r,g,b,a,offset), applied in
+    // working-space straight RGBA and re-premultiplied.
+    std::array<float, 20> color_matrix{
+        1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 
     constexpr Paint &set_blend(PaintBlend mode) noexcept {
         blend = mode;
@@ -210,6 +219,12 @@ struct Paint {
 
     constexpr Paint &set_filter(PaintFilter mode) noexcept {
         filter = mode;
+        return *this;
+    }
+
+    Paint &set_color_matrix(const std::array<float, 20> &matrix) noexcept {
+        color_matrix = matrix;
+        filter = PaintFilter::color_matrix;
         return *this;
     }
 
@@ -281,6 +296,32 @@ struct Paint {
 
 };
 
+namespace detail {
+inline libliui_core_paint to_public_paint(const Paint &paint) {
+    libliui_core_paint out{};
+    out.struct_size = sizeof(out);
+    out.kind = static_cast<std::uint32_t>(paint.kind);
+    out.color = libliui_color{paint.color.r, paint.color.g, paint.color.b,
+                              paint.color.a};
+    out.color2 = libliui_color{paint.color2.r, paint.color2.g,
+                               paint.color2.b, paint.color2.a};
+    out.x0 = paint.x0;
+    out.y0 = paint.y0;
+    out.x1 = paint.x1;
+    out.y1 = paint.y1;
+    out.flags = paint.c_flags();
+    out.radius = paint.radius;
+    out.image = paint.image;
+    out.image_object = paint.image_object;
+    out.material_object = paint.material_object;
+    out.filter_radius = paint.filter_radius;
+    for (std::size_t i = 0; i < paint.color_matrix.size(); ++i) {
+        out.color_matrix[i] = paint.color_matrix[i];
+    }
+    return out;
+}
+} // namespace detail
+
 // Canvas::fill_path is intentionally a free helper for now; the C++ Canvas
 // wrapper remains header-only and path.hpp is the header that knows both
 // objects without creating a header cycle.
@@ -293,21 +334,7 @@ fill_path(const Canvas &canvas, const Path &path, Color color) {
 
 [[nodiscard]] inline std::expected<void, Error>
 fill_path_paint(const Canvas &canvas, const Path &path, const Paint &paint) {
-    const libliui_core_paint public_paint{
-        sizeof(libliui_core_paint),
-        static_cast<std::uint32_t>(paint.kind),
-        {paint.color.r, paint.color.g, paint.color.b, paint.color.a},
-        {paint.color2.r, paint.color2.g, paint.color2.b, paint.color2.a},
-        paint.x0,
-        paint.y0,
-        paint.x1,
-        paint.y1,
-        paint.c_flags(),
-        paint.radius,
-        paint.image,
-        paint.image_object,
-        paint.material_object,
-        paint.filter_radius};
+    const libliui_core_paint public_paint = detail::to_public_paint(paint);
     return to_expected(libliui_core_canvas_fill_path_paint(
         canvas.native_handle(), path.native_handle(), &public_paint));
 }
@@ -337,21 +364,7 @@ stroke_path_style(const Canvas &canvas, const Path &path, Color color,
 [[nodiscard]] inline std::expected<void, Error>
 stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
                   const StrokeStyle &style) {
-    const libliui_core_paint public_paint{
-        sizeof(libliui_core_paint),
-        static_cast<std::uint32_t>(paint.kind),
-        {paint.color.r, paint.color.g, paint.color.b, paint.color.a},
-        {paint.color2.r, paint.color2.g, paint.color2.b, paint.color2.a},
-        paint.x0,
-        paint.y0,
-        paint.x1,
-        paint.y1,
-        paint.c_flags(),
-        paint.radius,
-        paint.image,
-        paint.image_object,
-        paint.material_object,
-        paint.filter_radius};
+    const libliui_core_paint public_paint = detail::to_public_paint(paint);
     const libliui_core_stroke_style public_style{
         sizeof(libliui_core_stroke_style),
         style.width,
