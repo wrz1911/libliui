@@ -53,6 +53,11 @@
 - Linux：仅滚动发行版，当前验收基线 Arch Linux rolling；Wayland only，无 X11；
   systemd 262+（`sd-event` / `sd-bus`）；Vulkan 最低 1.3；不引入 Qt/GTK/SDL/
   GLFW/GLib/ImGui 或其他渲染回退。
+- 阶段基线（用户 2026-12-19 确认，不可改）：当前只依赖并验收本机
+  Arch Linux / KDE Plasma / KWin 6.8.4 / Wayland 环境；目标是先把
+  产品做出来。具体发行版适配、其他桌面环境/硬件矩阵和跨环境 CI 留到后期，
+  现在不要提前做发行版抽象、容器/兼容层或多环境测试矩阵，也不要改动这条
+  基线。
 - 编译基线：Clang 23+、C++26、libstdc++、x86-64-v3；公共 ABI 边界是 C ABI，
   C++26 封装是主要调用方式。细节以 `docs/DECISIONS.md`、
   `docs/ABI-POLICY.md`、`docs/PLATFORMS.md` 为准。
