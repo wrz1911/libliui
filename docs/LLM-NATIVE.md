@@ -175,6 +175,10 @@ World。需要同一 Session 的授权、订阅或动作链时，用 `lap sessio
 5. **可纠错性**：失败返回具体错误，说明对象/参数/顺序问题，而不是只返回
    `INTERNAL`；
 6. **边界**：不破坏 World 所有权、ABI、授权或既有渲染语义。
+7. **成本**：静态资源不要求每帧重建；帧作用域资源的生命周期正确；不引入
+   隐藏的每帧整屏 capture、重复 sync 或大面积临时 Layer；
+8. **错误语义**：能区分永久错误与可重试的 `not ready`，错误文本能指导
+   Agent 修正，而不是只让客户端盲重试。
 
 如果做不到第 4 项，至少要为它提供确定性测试；没有观察手段的能力不进入
 “LLM 可用”的清单。
@@ -232,3 +236,21 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 - 公开 Canvas 入口：[CANVAS-USAGE.md](CANVAS-USAGE.md)
 - 公开 UI 边界：[PUBLIC-UI-CONTRACT.md](PUBLIC-UI-CONTRACT.md)
 - 新 Agent 验收：[AGENT-ACCEPTANCE.md](AGENT-ACCEPTANCE.md)
+
+## 8. 地基审计与未决项（2026-12-20）
+
+这一轮按“健壮性与成本优先”做了审计，先记录仍需要观察的项：
+
+- `lap` 已做到：永久 render 错误不误重试、stale socket 可清理、`stop` 拒绝
+  非 LAP 进程、非透明/透明帧共用正确的 BGRA→PNG 路径，不透明帧走快路径；
+- `CanvasAgency` 每帧 sync 仍会遍历并比较节点；World 会去重，不会无故推进
+  seq，但高频对象集的全量比较成本尚无真实帧基准；
+- LLM 生成的程序容易把静态渐变/图片每帧重建。文档现在区分静态资源与帧作用域
+  资源；仍需要真实窗口帧基准来量化“缓存 vs 帧 arena”的差别；
+- Canvas P4 的真实窗口帧基准仍缺；现有微基准不能直接代表实际界面成本；
+- `lap run` 的 socket/log 临时文件和 PID 身份只做了基础保护；PID 在另一个
+  LAP 应用间复用的极端情况仍需更完整的身份/状态文件；
+- 词表仍不是全部公开 API 的自动生成索引；本次补了运行入口、材质、纹理与
+  错误/成本词，长尾入口仍可能漏检。
+
+这些是下一轮地基层的输入，不应靠新增渲染功能来掩盖。

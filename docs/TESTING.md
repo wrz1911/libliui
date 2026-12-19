@@ -3770,3 +3770,17 @@ ctest --test-dir build -R '^core\.lap_starter$' --output-on-failure
 - `core.lap_starter` 通过 `scripts/lap probe` 验证 starter 可观察、可渲染并可
   截图；不规定视觉风格；
 - 该 target 与 starter 只使用公开头；无核心 ABI/头变化。
+
+
+## 173. LAP 地基健壮性（B-606，2026-12-20）
+
+```sh
+ctest --test-dir build -R '^core\\.lap_robustness$' --output-on-failure
+```
+
+- `core.lap_robustness` 验证永久 render 错误立即失败、`not ready` 才重试，
+  以及不透明/混合 alpha 的 BGRA→PNG 转换；
+- 手工验证：同一 socket 在 stop 后可重新 `lap run`；非 LAP 进程的 PID
+  文件会被拒绝；
+- 不透明 1440x900 的 BGRA→PNG 单次转换在本机从约 0.65s 降到约 0.05s
+  （一次性探针，不是 CI 阈值）。

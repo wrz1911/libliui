@@ -39,6 +39,8 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 
 | 用户可能说 | 规范入口 | 关键语义 |
 |---|---|---|
+| 程序、事件循环 | `Application::create(Backend::Wayland)`、`run`/`stop` | 宿主入口；窗口与 Canvas 由应用拥有 |
+| 窗口、帧回调、捕获 | `Window::create`、`callbacks.frame`、`request_frame`、`capture_next`、`inject_pointer` | 帧回调内 Canvas 有效；捕获为预乘 BGRA8；注入走真实窗口回调 |
 | 画布、窗口内容 | `libliui::core::Canvas` | 帧内有效；逻辑窗口坐标 |
 | 路径、形状 | `Path::create()` + `rect`/`rounded_rect`/`ellipse`/`circle`/`arc`/`move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`/`close` | Path 可提前构造；几何是逻辑坐标 |
 | 填充路径 | `fill_path(canvas, path, color)`、`fill_path_paint(canvas, path, paint)` | `path.hpp` 中自由函数 |
@@ -53,6 +55,8 @@ World。它只做客户端连接，不改变 LAP 的服务端语义。
 | 混色 | `PaintBlend` / `LayerBlend` | 13 个值；Paint 8..12 自动全画布 Layer |
 | 阴影/发光 | `Shadow` + `Paint::set_shadow` / `set_glow` | 视觉派生效果，不改变布局 |
 | 裁剪 | `Canvas::push_clip` / `pop_clip`；自由函数 `push_clip_path(canvas, path)` / `pop_clip_path(canvas)` | 矩形裁剪 vs 路径裁剪；路径裁剪入口在 `path.hpp` |
+| 自定义着色 | `Material::create(canvas, fragment_spirv)` / `create_with_vertex`，`Paint` material | 需要 SPIR-V；材质资源同样要活到绘制提交 |
+| 旧式纹理句柄 | `Canvas::create_texture` / `draw_texture` | 现成像素句柄；新程序优先 `Image` + Paint |
 | 变换 | `save`/`restore`、`translate`/`scale`/`rotate` | 在 Canvas 状态栈上生效 |
 
 不要把这个表当成全部 API；它列出最常用的规范词和容易混淆的边界。
@@ -92,6 +96,8 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
   坐标中；Canvas 变换在绘制时作用。
 - **文字坐标**：`Text::draw` 是段落 top-left；旧式
   `Canvas::draw_text` 的 `y` 是基线。
+- **返回值**：`Text::draw` 成功返回 `expected<TextLayout>`，`Path` 构造和绘制
+  函数返回 `expected`；不要默认它们是 `void`，也不要忽略错误。
 - **资源生命周期**：`Image`、`Gradient`、`Layer`、`Material` 的公开创建
   需要活动 Canvas，必须活到引用它的最后一次绘制；临时对象不要跨帧借用。
 - **相机/捕获**：`capture_next` 回调收到整窗口、预乘 BGRA8；LAP
@@ -115,3 +121,33 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 4. 用户说“看画得对不对”：先 `observe.snapshot`，再
    `render.snapshot`/`lap probe --capture`；
 5. 只有结构观察不够时，才考虑可选 debug 模块与 GDB。
+
+## 8. 地基词：错误、重试、时间与成本
+
+### 8.1 错误与重试
+
+- JSON-RPC 的 `-32000` 不是“都重试”。`render provider is not ready; retry
+  request` 是可等待的瞬时状态；`renderer is not attached to this world`、
+  `render handler failed: ...`、非法结果等是永久错误，应先修复能力/provider
+  或放弃。`lap` 只对可重试的 `not ready` 自动等待。
+- 失败时先看错误文本，不要把“没有 render provider”藏进一个很长的超时重试。
+- `observe.snapshot` 的 `seq` 用于判断 World 是否真的前进；`time.control` 的
+  `ms` 单位是 World 时间；`render.snapshot` 可能返回上一次缓存帧。状态变化
+  先看 `observe`，再用轮询的帧或 `frame_changed` 验证视觉变化。
+- 资源声明正确并不等于生命周期安全；生命周期错误可能延迟表现为
+  `VK_ERROR_DEVICE_LOST`，而不是普通参数错误。
+
+### 8.2 成本与资源
+
+- 区分三类资源：**静态资源**（同一个 Canvas 生命周期内可复用的
+  `Gradient`/`Image`/`Text`/`Material`）、**帧作用域资源**（必须活到本帧
+  提交完成）和**一次性绘制对象**（`Path` 等）。静态资源不要每帧重建；
+  帧作用域资源不能只活在 helper 的局部变量里。
+- 帧作用域 arena 是安全伞，不是性能优化：每帧清空并重建渐变等 GPU 资源
+  仍会产生分配成本。能静态缓存的资源跨帧持有，否则先用真实帧基准测量。
+- `CanvasAgency` 每帧 sync 一次；World 会对相同节点内容去重（不会无故
+  bump seq），但 sync 仍会遍历并比较节点。不要在同一个帧中重复 sync。
+- 窗口捕获、BGRA→PNG 编码都是 I/O 成本；只在需要时 `render.snapshot`/
+  capture。`lap` 对不透明帧有快速路径，透明帧才逐像素反预乘。
+- 复杂绘制的成本：Paint 8..12 会建临时整画布 Layer；Paint filter、路径
+  掩码、Layer blur/mask 的成本随区域增长，不能假设是免费的。

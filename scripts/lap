@@ -182,12 +182,26 @@ def write_bgra_png(path: str, width: int, height: int, bgra: bytes) -> None:
             f"render frame bytes mismatch: {len(bgra)} != {width}x{height}x4"
         )
     rows = bytearray()
+    stride = width * 4
+    view = memoryview(bgra)
+    opaque_row = b"\xff" * width
     for y in range(height):
+        row = view[y * stride:(y + 1) * stride]
+        # Most UI captures are opaque; swapping channels with slices avoids a
+        # per-pixel Python loop, which dominates large frame conversion.
+        if bytes(row[3::4]) == opaque_row:
+            rgba = bytearray(stride)
+            rgba[0::4] = row[2::4]
+            rgba[1::4] = row[1::4]
+            rgba[2::4] = row[0::4]
+            rgba[3::4] = row[3::4]
+            rows.append(0)
+            rows.extend(rgba)
+            continue
         rows.append(0)
-        start = y * width * 4
         for x in range(width):
-            offset = start + x * 4
-            blue, green, red, alpha = bgra[offset:offset + 4]
+            offset = x * 4
+            blue, green, red, alpha = row[offset:offset + 4]
             if alpha != 0:
                 red = min(255, (red * 255 + alpha // 2) // alpha)
                 green = min(255, (green * 255 + alpha // 2) // alpha)
@@ -239,7 +253,11 @@ def render_snapshot(
                 },
             )
         except JsonRpcError as error:
-            if error.code == -32000:
+            # -32000 is also used for permanent provider failures (no provider,
+            # invalid result, handler failure). Only "not ready" authorizes a
+            # timed retry; retrying everything would turn a clear failure into a
+            # long stall.
+            if error.code == -32000 and "not ready" in str(error).lower():
                 last_error = error
                 time.sleep(0.05)
                 continue
@@ -368,6 +386,32 @@ def read_pid_file(path: str) -> int:
     return int(text)
 
 
+def socket_is_live(path: str) -> bool:
+    candidate = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    candidate.settimeout(0.2)
+    try:
+        candidate.connect(path)
+    except (ConnectionRefusedError, FileNotFoundError):
+        return False
+    except OSError:
+        # EAGAIN, EACCES, etc. do not prove the endpoint is stale. Prefer
+        # refusing to start over unlinking a live or protected socket.
+        return True
+    finally:
+        candidate.close()
+    return True
+
+
+def process_cmdline(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\0", b" ").decode(
+        "utf-8", errors="replace"
+    ).strip()
+
+
 def log_tail(path: str, limit: int = 2000) -> str:
     try:
         text = Path(path).read_text(
@@ -430,9 +474,16 @@ def command_run(args: argparse.Namespace) -> int:
         tmpdir = tempfile.mkdtemp(prefix="libliui-lap-")
         socket_path = os.path.join(tmpdir, "agency.sock")
     if os.path.lexists(socket_path):
-        print(f"lap: socket path already exists: {socket_path}",
-              file=sys.stderr)
-        return 1
+        if not Path(socket_path).is_socket() or socket_is_live(socket_path):
+            print(f"lap: socket path is already in use: {socket_path}",
+                  file=sys.stderr)
+            return 1
+        try:
+            Path(socket_path).unlink()
+        except OSError as error:
+            print(f"lap: cannot remove stale socket {socket_path}: {error}",
+                  file=sys.stderr)
+            return 1
     pid_file = args.pid_file or socket_path + ".pid"
     log_path = args.log or socket_path + ".log"
     Path(pid_file).parent.mkdir(parents=True, exist_ok=True)
@@ -491,6 +542,11 @@ def command_stop(args: argparse.Namespace) -> int:
                 args.pretty,
             )
             return 0
+        if "--agency" not in process_cmdline(pid):
+            raise LapError(
+                f"process {pid} does not look like a LAP application; "
+                "refusing to stop it"
+            )
         try:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:

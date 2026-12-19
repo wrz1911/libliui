@@ -50,7 +50,10 @@ auto window = Window::create(
 
 - `Canvas` 只在帧回调内有效；
 - `Image`、`Gradient`、`Material`、`Layer` 的公开创建函数需要当前活动 `Canvas`；
-- 资源必须存活到最后一次使用；帧回调内创建的临时对象在帧后销毁；
+- 资源必须存活到 renderer 真正提交本帧绘制之后（不是到 fill/stroke 调用返回）：
+  renderer 在帧回调返回后才提交。帧回调内创建的 `Gradient`/`Image`/`Layer`/
+  `Material` 如果被本帧绘制引用，必须由帧外对象或帧作用域 arena 持有；只在
+  帧回调内创建并随局部变量离开作用域的 GPU 资源会造成悬空引用；
 - `Layer` 在 `begin_layer`/`end_layer`（或对应 C++ helper）之间使用；销毁前
   不能仍被未提交的合成引用。
 
@@ -61,7 +64,7 @@ auto window = Window::create(
 | Canvas | `libliui::core::Canvas` | 帧内绘制、变换、clip、状态栈 |
 | Path | `libliui::core::Path` + `fill_path` / `fill_path_paint` / `stroke_path*` | 路径本身可提前构造；绘制函数是自由函数 |
 | Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
-| Gradient | `Gradient::create(canvas, stops)` | Paint 的多 stop 渐变色标资源；需要活动 Canvas，必须活到引用它的绘制完成 |
+| Gradient | `Gradient::create(canvas, stops)` | Paint 的多 stop 渐变色标资源；需要活动 Canvas，必须活到本帧绘制提交，不是只到绘制调用返回 |
 | Layer | `Layer::create`、`begin_layer`/`end_layer` | 离屏组、alpha、blend、blur、mask、clip |
 | Image | `Image::create(canvas, width, height, premultiplied_rgba, ...)`、`Image::create_ex` | 需要活动 Canvas；输入为预乘像素；`create_ex` 可设置颜色空间、wrap 与 mipmap |
 | Text | `Text::create(...)`、`Text::draw(canvas, x, y)` | `create` 不需要 Canvas；`draw` 需要 Canvas |
@@ -146,32 +149,46 @@ libliui_core_paint paint = {
     .gradient_object = gradient,
 };
 libliui_core_canvas_fill_path_paint(canvas, path, &paint);
-/* paint 仍被后续绘制使用时，不要在此销毁 gradient。 */
-libliui_core_gradient_destroy(gradient);
+/* gradient 的 GPU LUT 会在本帧提交阶段继续被使用。不要在这里立即销毁；
+   下面的示例假设 gradient 由帧外对象持有，销毁放在帧提交完成之后。 */
 ```
 
-C++ 使用同一资源：
+C++ 使用同一资源。`gradient` 必须由帧外对象（例如下面的 `Background`）持有，
+或者放在帧作用域 arena 中；不要把它声明成帧回调的局部变量：
 
 ```cpp
 #include <array>
+#include <optional>
 #include "libliui/core/gradient.hpp"
 
-std::array<libliui::core::GradientStop, 3> stops{{
-    {0.0f, {1.0f, 0.0f, 0.0f, 1.0f}},
-    {0.5f, {0.0f, 1.0f, 0.0f, 1.0f}},
-    {1.0f, {0.0f, 0.0f, 1.0f, 1.0f}},
-}};
-auto gradient = libliui::core::Gradient::create(canvas, stops);
-if (gradient) {
-    auto paint = libliui::core::Paint::linear_gradient(
-        *gradient, 0.0f, 0.0f, 80.0f, 0.0f);
-    libliui::core::fill_path_paint(canvas, path, paint);
+struct Background {
+    std::optional<libliui::core::Gradient> gradient;
+
+    void draw(libliui::core::Canvas &canvas,
+              const libliui::core::Path &path) {
+        if (!gradient) {
+            static constexpr std::array<libliui::core::GradientStop, 3>
+                stops{{
+                    {0.0f, {1.0f, 0.0f, 0.0f, 1.0f}},
+                    {0.5f, {0.0f, 1.0f, 0.0f, 1.0f}},
+                    {1.0f, {0.0f, 0.0f, 1.0f, 1.0f}},
+                }};
+            auto created = libliui::core::Gradient::create(canvas, stops);
+            if (!created) {
+                return;
+            }
+            gradient.emplace(std::move(*created));
+        }
+        auto paint = libliui::core::Paint::linear_gradient(
+            *gradient, 0.0f, 0.0f, 80.0f, 0.0f);
+        libliui::core::fill_path_paint(canvas, path, paint);
 
     // 以 (64, 64) 为中心、从 +x 顺时针 0 弧度开始。
-    auto conic = libliui::core::Paint::conic_gradient(
-        *gradient, 64.0f, 64.0f, 0.0f);
-    libliui::core::fill_path_paint(canvas, path, conic);
-}
+        auto conic = libliui::core::Paint::conic_gradient(
+            *gradient, 64.0f, 64.0f, 0.0f);
+        libliui::core::fill_path_paint(canvas, path, conic);
+    }
+};
 ```
 
 `Paint::gradient_object`（C++ 字段同名）存在时忽略 `color`/`color2`；没有它时
@@ -214,17 +231,34 @@ Image Paint 默认只在 `x0,y0,x1,y1` 指定的 path-local 矩形内采样。�
 `LIBLIUI_CORE_PAINT_FLAG_IMAGE_TILE`（C++ `Paint::set_image_tile()`）后，
 忽略该矩形的裁剪，矩形外按 Image 自身的 wrap 采样：
 
+（下面的 `TileScene` 由帧外对象持有；`width`/`height`/`pixels`/`pitch` 来自
+资源所有者的像素数据。）
+
 ```cpp
-auto image = libliui::core::Image::create_ex(
-    canvas, width, height, pixels, pitch,
-    libliui::core::ImageFilter::linear,
-    libliui::core::ColorSpace::srgb,
-    libliui::core::PixelFormat::rgba8,
-    libliui::core::ImageWrap::repeat);
-auto paint = libliui::core::Paint::from_image(
-    *image, {0.0f, 0.0f, width, height});
-paint.set_image_tile();
-libliui::core::fill_path_paint(canvas, path, paint);
+struct TileScene {
+    std::optional<libliui::core::Image> image;
+
+    bool draw(libliui::core::Canvas &canvas,
+              const libliui::core::Path &path) {
+        if (!image) {
+            auto created = libliui::core::Image::create_ex(
+                canvas, width, height, pixels, pitch,
+                libliui::core::ImageFilter::linear,
+                libliui::core::ColorSpace::srgb,
+                libliui::core::PixelFormat::rgba8,
+                libliui::core::ImageWrap::repeat);
+            if (!created) {
+                return false;
+            }
+            image.emplace(std::move(*created));
+        }
+        auto paint = libliui::core::Paint::from_image(
+            *image, {0.0f, 0.0f, width, height});
+        paint.set_image_tile();
+        return libliui::core::fill_path_paint(canvas, path, paint)
+            .has_value();
+    }
+};
 ```
 
 - `ImageWrap::repeat` / `mirror_repeat` 形成重复图案；`clamp_to_edge` 则把

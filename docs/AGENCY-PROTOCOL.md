@@ -743,6 +743,9 @@ Provider 失败、无 JSON、非法 JSON 或非对象结果同样返回 `-32000`
 `-32000 render provider is not ready; retry request`，同时安排下一帧捕获；
 有缓存时返回最近一次捕获帧并刷新下一帧，因此不保证响应恰好是请求瞬间的
 当前帧。客户端应在收到就绪错误时重试。
+`-32000` 的 message 是错误分类的一部分：只有明确的 `not ready; retry request`
+才适合定时重试；未挂接 provider、handler 失败或返回非法 JSON 等是永久错误，
+应修复或放弃，不应盲目重试到超时。
 
 ### `blob.read`
 

@@ -119,50 +119,82 @@ if (const auto size = libliui::ui::measure_card(ui, card)) {
 ## 4. Recipe：多 stop 渐变背景
 
 ```cpp
-const libliui::core::GradientStop stops[] = {
-    {0.0f, libliui::core::Color{0.05f, 0.08f, 0.18f, 1.0f}},
-    {0.6f, libliui::core::Color{0.18f, 0.10f, 0.32f, 1.0f}},
-    {1.0f, libliui::core::Color{0.75f, 0.25f, 0.20f, 1.0f}}};
-auto gradient = libliui::core::Gradient::create(canvas, stops);
-if (gradient) {
-    auto paint = libliui::core::Paint::linear_gradient(
-        *gradient, 0.0f, 0.0f, 960.0f, 640.0f);
-    auto rect = libliui::core::Path::create();
-    if (rect) {
-        (void)rect->rect({0.0f, 0.0f, 960.0f, 640.0f});
-        (void)libliui::core::fill_path_paint(canvas, *rect, paint);
+// Background 由帧外对象持有；Canvas/GPU 设备重建时 gradient 需要重建。
+struct Background {
+    std::optional<libliui::core::Gradient> gradient;
+
+    bool draw(libliui::core::Canvas &canvas) {
+        if (!gradient) {
+            const libliui::core::GradientStop stops[] = {
+                {0.0f, libliui::core::Color{0.05f, 0.08f, 0.18f, 1.0f}},
+                {0.6f, libliui::core::Color{0.18f, 0.10f, 0.32f, 1.0f}},
+                {1.0f, libliui::core::Color{0.75f, 0.25f, 0.20f, 1.0f}}};
+            auto created = libliui::core::Gradient::create(canvas, stops);
+            if (!created) {
+                return false;
+            }
+            gradient.emplace(std::move(*created));
+        }
+        auto paint = libliui::core::Paint::linear_gradient(
+            *gradient, 0.0f, 0.0f, 960.0f, 640.0f);
+        auto rect = libliui::core::Path::create();
+        if (!rect) {
+            return false;
+        }
+        if (!rect->rect({0.0f, 0.0f, 960.0f, 640.0f})) {
+            return false;
+        }
+        return libliui::core::fill_path_paint(canvas, *rect, paint)
+            .has_value();
     }
-}
+};
 ```
 
-> 生命周期陷阱：如果每帧创建 `Gradient`，不要只在辅助函数里持有并在
-> `fill_path_paint` 返回后立即销毁；渲染器会在帧回调返回后才提交本帧绘制，
-> 资源必须活到这次提交完成。可以用帧作用域 arena（如 `std::deque<Gradient>`）
-> 或跨帧缓存。第三轮隔离测试中，局部 Gradient 曾导致 Vulkan
-> `VK_ERROR_DEVICE_LOST`，修复后才成功。
+> 生命周期与性能：`Gradient` 不能只活在帧回调局部或 helper 中；渲染器在帧回调
+> 返回后才提交。静态背景应跨帧缓存（如上例），逐帧变化的资源可放帧作用域
+> arena（如 `std::deque<Gradient>`），但每帧重建 GPU 资源有成本。第三轮隔离
+> 测试中，局部 Gradient 曾导致 Vulkan `VK_ERROR_DEVICE_LOST`，修复后才成功。
 
 坐标、stop 排序、预乘插值等细则见 [Canvas Usage §4.2](CANVAS-USAGE.md)
 和 [Canvas Contract](CANVAS-CONTRACT.md)。
 
 ## 5. Recipe：Image tile 与 repeat-x/repeat-y
 
+下面的 `TileScene` 应由帧外对象持有；`width`/`height`/`pixels`/`pitch` 来自
+资源所有者的像素数据。
+
 ```cpp
-auto image = libliui::core::Image::create_ex(
-    canvas, width, height, pixels, pitch,
-    libliui::core::ImageFilter::linear,
-    libliui::core::ColorSpace::srgb,
-    libliui::core::PixelFormat::rgba8,
-    libliui::core::ImageWrap::repeat);
-if (image) {
-    auto paint = libliui::core::Paint::from_image(
-        *image, {0.0f, 0.0f, 2.0f, 2.0f});
-    paint.set_image_tile_x(); // 或 set_image_tile() / set_image_tile_y()
-    (void)libliui::core::fill_path_paint(canvas, path, paint);
-}
+struct TileScene {
+    std::optional<libliui::core::Image> image;
+
+    bool draw(libliui::core::Canvas &canvas,
+              const libliui::core::Path &path) {
+        if (!image) {
+            auto created = libliui::core::Image::create_ex(
+                canvas, width, height, pixels, pitch,
+                libliui::core::ImageFilter::linear,
+                libliui::core::ColorSpace::srgb,
+                libliui::core::PixelFormat::rgba8,
+                libliui::core::ImageWrap::repeat);
+            if (!created) {
+                return false;
+            }
+            image.emplace(std::move(*created));
+        }
+        auto paint = libliui::core::Paint::from_image(
+            *image, {0.0f, 0.0f, 2.0f, 2.0f});
+        paint.set_image_tile_x(); // 或 set_image_tile() / set_image_tile_y()
+        return libliui::core::fill_path_paint(canvas, path, paint)
+            .has_value();
+    }
+};
 ```
 
 `image_tile` 让两轴 tile；`image_tile_x/y` 只让所选轴 tile，未选择轴保持
 裁剪且外侧透明。tile 轴按 Image 的 wrap 模式采样。
+
+`Image` 同样是 GPU 资源：应缓存到帧外的资源对象，不能在帧回调里创建后随
+局部作用域销毁；否则 renderer 提交本帧时可能引用已释放的纹理。
 
 ## 6. Recipe：给一段文字测量、装饰并转轮廓
 

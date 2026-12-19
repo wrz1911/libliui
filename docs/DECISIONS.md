@@ -672,6 +672,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-603 | 冷启动与热运行双轨：冷启动清空会话/缓存/工作区、只给当前公开材料，验证新 Agent 的自足重现；热运行保留完整会话与工程，在同一作品上继续迭代，反映真实景的完整记忆；清缓存只是测试仪器，不作为日常模式。第四轮在同一 state/work 上验证 command/input/time 与时间动画 | 用户明确“真实的景拥有完整记忆，反过来”；避免把重置记忆误当正常使用；验收需同时覆盖可重现与持续协作；LLM-NATIVE §3.1、AGENT-ACCEPTANCE 热运行记录；不改变运行时/ABI |
 | B-604 | 目标模型基线为能力强的模型；冷启动是盲测下限，真实景是保留完整记忆的热运行与持续学习；“越学越聪明”是目标/假设而非自动保证，需记忆检索、复用、纠错、上下文保真和 warm/cold 量化；不以照顾弱模型牺牲词的密度与表达力 | 用户明确程序以强模型为基准、冷启动只是盲测，真实景拥有完整记忆且理论上会越学越聪明；LLM-NATIVE §3.2、AGENT-ACCEPTANCE 热运行记录；不改变运行时可给弱模型的兼容性承诺 |
 | B-605 | 公开最小 LAP starter：新增 `examples/lap-starter/`（target `libliui_lap_starter`），只提供 LAP host、CanvasAgency、render provider、空白场景与 starter README；不规定控件/视觉；由 `core.lap_starter` 验证 probe/observe/render。验收阶段临时 starter 收敛为可复用公开入口；无新协议/核心 ABI | 用户确认第一步可做、项目不是以生产工具为标准而是把“景愿变成实际落地”的哲学概念落地；第一步把验收脚手架清洗成公开起点，让真实景可自行开工；B-599、B-604 |
+| B-606 | 地基审计与健壮性：`lap` 只重试明确 `not ready` 的 `-32000`；`lap run` 清理 stale socket；`lap stop` 校验 `--agency`；不透明 1440x900 BGRA→PNG 从约 0.65s 降到约 0.05s；`core.lap_robustness`；公开 Gradient/Image 生命周期示例改为帧外持有/帧作用域资源，资源必须活到 renderer 提交 | 用户要求找性能/源语缺口、健壮性优先且不增加功能；修复可复现的无效重试、重复手动 rm、stale PID、PNG 转换成本和误教立即销毁 Gradient 的文档；未决项见 LLM-NATIVE §8 |
 
 ## 3. 继承自 Lyren
 

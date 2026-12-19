@@ -88,6 +88,11 @@
   CanvasAgency、render provider 和空白场景；不规定视觉风格。target
   `libliui_lap_starter`，`core.lap_starter` 覆盖 probe/observe/render；它把
   验收用的临时脚手架变成“景愿的落点”，让真实景无需外部 starter 就能开工。
+- 地基审计与加固（B-606）：LAP 的 `-32000` 错误分类、stale socket、非 LAP
+  PID 保护、不透明帧 PNG 快路径已加固；公开 Gradient/Image 示例改为帧外持有
+  或帧作用域资源，文档明确 renderer 在帧回调后才提交。未决项：CanvasAgency
+  每帧 sync 分配、LLM 生成代码的静态资源缓存、真实窗口帧基准、socket/log
+  清理。不要用新渲染功能代替这些成本/生命周期修复。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与
