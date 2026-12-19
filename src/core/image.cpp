@@ -264,7 +264,9 @@ extern "C" void libliui_core_image_destroy(libliui_core_image *image) {
     }
     if (image->renderer != nullptr && image->id != 0 &&
         image->generation == image->renderer->generation()) {
-        image->renderer->destroy_texture(image->id);
+        // The frame callback may drop an image before the renderer submits the
+        // draw that references its texture.
+        image->renderer->defer_destroy_texture(image->id);
     }
     delete image;
 }

@@ -165,7 +165,10 @@ libliui_core_gradient_destroy(libliui_core_gradient *gradient) {
     }
     if (gradient->renderer != nullptr && gradient->texture_ready &&
         gradient->generation == gradient->renderer->generation()) {
-        gradient->renderer->destroy_texture(gradient->texture);
+        // The frame callback may drop a gradient before the renderer submits
+        // the draw that uses its LUT. Keep the texture alive through that
+        // submission; destroy_texture already handles in-flight frames.
+        gradient->renderer->defer_destroy_texture(gradient->texture);
     }
     delete gradient;
 }

@@ -1356,6 +1356,36 @@ int main() {
             libliui_core_gradient_destroy(linear_stops);
         }
 
+        const auto transient_gradient_image =
+            render([&](libliui_core_canvas &canvas) {
+                libliui_core_gradient *transient =
+                    make_rgb_gradient(&canvas);
+                check(transient != nullptr,
+                      "transient gradient can be created");
+                if (transient == nullptr) {
+                    return;
+                }
+                libliui_core_paint paint{};
+                paint.struct_size = sizeof(paint);
+                paint.kind = LIBLIUI_CORE_PAINT_LINEAR_GRADIENT;
+                paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.color2 = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.x0 = 16.0f;
+                paint.y0 = 64.0f;
+                paint.x1 = 112.0f;
+                paint.y1 = 64.0f;
+                paint.gradient_object = transient;
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                      "transient gradient fill succeeds");
+                // Destroyed before render_offscreen submits the recorded draw.
+                libliui_core_gradient_destroy(transient);
+            });
+        check(pixel_at(transient_gradient_image, 24, 64).r > 180 &&
+                  pixel_at(transient_gradient_image, 64, 64).g > 220 &&
+                  pixel_at(transient_gradient_image, 104, 64).b > 220,
+              "transient gradient survives until the frame boundary");
+
         libliui_core_gradient *radial_stops = nullptr;
         const auto multi_radial_image =
             render([&](libliui_core_canvas &canvas) {
@@ -1596,6 +1626,69 @@ int main() {
                   "legacy draw_texture follows Canvas state transform");
             libliui_core_texture_destroy(image_texture);
         }
+
+        const auto transient_image_image =
+            render([&](libliui_core_canvas &canvas) {
+                libliui_core_image *image = nullptr;
+                check(libliui_core_image_create(
+                          &canvas, 2, 2, image_pixels.data(), 0,
+                          LIBLIUI_CORE_IMAGE_FILTER_NEAREST, &image) ==
+                              LIBLIUI_RESULT_OK &&
+                          image != nullptr,
+                      "transient Image can be created");
+                if (image == nullptr) {
+                    return;
+                }
+                libliui_core_paint paint{};
+                paint.struct_size = sizeof(paint);
+                paint.kind = LIBLIUI_CORE_PAINT_IMAGE;
+                paint.color = libliui_color{1.0f, 1.0f, 1.0f, 1.0f};
+                paint.image_object = image;
+                paint.x0 = 16.0f;
+                paint.y0 = 16.0f;
+                paint.x1 = 112.0f;
+                paint.y1 = 112.0f;
+                check(libliui_core_canvas_fill_path_paint(
+                          &canvas, rect, &paint) == LIBLIUI_RESULT_OK,
+                      "transient Image fill succeeds");
+                // Destroyed before render_offscreen submits the recorded draw.
+                libliui_core_image_destroy(image);
+            });
+        const auto transient_image_pixel =
+            pixel_at(transient_image_image, 64, 64);
+        check(transient_image_pixel.r >= 240 &&
+                  transient_image_pixel.g < 20 &&
+                  transient_image_pixel.b < 20 &&
+                  transient_image_pixel.a >= 240,
+              "transient Image survives until the frame boundary");
+
+        const auto transient_texture_image =
+            render([&](libliui_core_canvas &canvas) {
+                libliui_core_texture *texture = nullptr;
+                check(libliui_core_canvas_create_texture(
+                          &canvas, 2, 2, image_pixels.data(), 0,
+                          &texture) == LIBLIUI_RESULT_OK &&
+                          texture != nullptr,
+                      "transient legacy Texture can be created");
+                if (texture == nullptr) {
+                    return;
+                }
+                check(libliui_core_canvas_draw_texture(
+                          &canvas, texture,
+                          libliui_rect{16.0f, 16.0f, 96.0f, 96.0f},
+                          libliui_color{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
+                          0.0f) == LIBLIUI_RESULT_OK,
+                      "transient legacy Texture draw succeeds");
+                // Destroyed before render_offscreen submits the recorded draw.
+                libliui_core_texture_destroy(texture);
+            });
+        const auto transient_texture_pixel =
+            pixel_at(transient_texture_image, 64, 64);
+        check(transient_texture_pixel.r >= 240 &&
+                  transient_texture_pixel.g < 20 &&
+                  transient_texture_pixel.b < 20 &&
+                  transient_texture_pixel.a >= 240,
+              "transient legacy Texture survives until the frame boundary");
 
         libliui_core_image *new_image = nullptr;
         check(libliui_core_image_create(&helper, 2, 2, image_pixels.data(), 0,

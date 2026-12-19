@@ -74,9 +74,11 @@
   path-local; Canvas state transforms apply when drawing.
 - `Text::draw(canvas, x, y)` uses paragraph top-left; legacy
   `Canvas::draw_text(x, baseline, ...)` uses baseline.
-- `Image`, `Gradient`, `Layer`, and `Material` creation needs an active Canvas
-  and must outlive every draw that references them. Path and Text can be built
-  ahead of time and drawn later.
+- `Image`, `Gradient`, `Layer`, and `Material` creation needs an active Canvas.
+  GPU texture destruction for Gradient/Image/Layer/Texture is deferred to the
+  frame boundary, so a handle may be dropped after its last draw call in that
+  frame; do not use a handle after destroy. Material still must stay alive
+  until its draw is submitted. Path and Text can be built ahead of time.
 - Window captures are premultiplied BGRA8 at physical pixels; LAP
   `render.snapshot` can return BGRA8 or PNG depending on the host.
 

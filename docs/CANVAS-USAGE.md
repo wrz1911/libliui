@@ -50,12 +50,14 @@ auto window = Window::create(
 
 - `Canvas` 只在帧回调内有效；
 - `Image`、`Gradient`、`Material`、`Layer` 的公开创建函数需要当前活动 `Canvas`；
-- 资源必须存活到 renderer 真正提交本帧绘制之后（不是到 fill/stroke 调用返回）：
-  renderer 在帧回调返回后才提交。帧回调内创建的 `Gradient`/`Image`/`Layer`/
-  `Material` 如果被本帧绘制引用，必须由帧外对象或帧作用域 arena 持有；只在
-  帧回调内创建并随局部变量离开作用域的 GPU 资源会造成悬空引用；
+- GPU texture 销毁是延迟的：`Gradient`/`Image`/旧式 `Texture`/`Layer` 的句柄在
+  最后一次绘制调用返回后即可销毁，renderer 会把实际 texture 释放推迟到本帧
+  提交/读回之后；但销毁后不要再使用该 CPU 句柄。`Material` 仍必须活到引用
+  它的绘制提交（其销毁会等待 renderer idle）；静态资源跨帧复用仍是性能选择，
+  不是避免悬空引用的唯一方法；
 - `Layer` 在 `begin_layer`/`end_layer`（或对应 C++ helper）之间使用；销毁前
-  不能仍被未提交的合成引用。
+  不能提前丢弃正在 begin/end 中使用的句柄；`end_layer` 返回后可以销毁句柄，
+  GPU texture 的实际释放会延迟到帧边界。
 
 ## 3. 对象与 C++ 入口对应
 
@@ -64,7 +66,7 @@ auto window = Window::create(
 | Canvas | `libliui::core::Canvas` | 帧内绘制、变换、clip、状态栈 |
 | Path | `libliui::core::Path` + `fill_path` / `fill_path_paint` / `stroke_path*` | 路径本身可提前构造；绘制函数是自由函数 |
 | Paint | `libliui::core::Paint`，`Paint::solid` / `linear_gradient` / `radial_gradient` / `from_image` | 可通过 `fill_path_paint`、`stroke_path_paint` 使用 |
-| Gradient | `Gradient::create(canvas, stops)` | Paint 的多 stop 渐变色标资源；需要活动 Canvas，必须活到本帧绘制提交，不是只到绘制调用返回 |
+| Gradient | `Gradient::create(canvas, stops)` | Paint 的多 stop 渐变色标资源；需要活动 Canvas，绘制调用返回后句柄即可销毁，GPU texture 释放延迟到帧边界 |
 | Layer | `Layer::create`、`begin_layer`/`end_layer` | 离屏组、alpha、blend、blur、mask、clip |
 | Image | `Image::create(canvas, width, height, premultiplied_rgba, ...)`、`Image::create_ex` | 需要活动 Canvas；输入为预乘像素；`create_ex` 可设置颜色空间、wrap 与 mipmap |
 | Text | `Text::create(...)`、`Text::draw(canvas, x, y)` | `create` 不需要 Canvas；`draw` 需要 Canvas |
@@ -149,12 +151,13 @@ libliui_core_paint paint = {
     .gradient_object = gradient,
 };
 libliui_core_canvas_fill_path_paint(canvas, path, &paint);
-/* gradient 的 GPU LUT 会在本帧提交阶段继续被使用。不要在这里立即销毁；
-   下面的示例假设 gradient 由帧外对象持有，销毁放在帧提交完成之后。 */
+/* 可以在这里销毁句柄；GPU LUT 的实际释放会延迟到本帧提交之后。
+   销毁后不要再使用 gradient。 */
+libliui_core_gradient_destroy(gradient);
 ```
 
-C++ 使用同一资源。`gradient` 必须由帧外对象（例如下面的 `Background`）持有，
-或者放在帧作用域 arena 中；不要把它声明成帧回调的局部变量：
+C++ 使用同一资源。下面用帧外 `Background` 演示跨帧缓存；如果只在本帧使用，
+最后一次绘制调用之后销毁句柄也是安全的（销毁后不要再用）：
 
 ```cpp
 #include <array>

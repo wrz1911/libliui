@@ -794,6 +794,10 @@
 - 远端 session PTY：unixd `shell.start` 的 `tty: true` 走服务端 POSIX PTY，
   景的 `--unix-socket` shell_tty 已接入；协议测试覆盖 PTY 输入、Ctrl-D 与
   输出；
+- 资源 GPU 延迟销毁（B-611）：Gradient/Image/旧式 Texture/Layer 句柄销毁时
+  通过 renderer 延迟到帧边界释放；离屏瞬态 Gradient 曾可复现
+  `VK_ERROR_DEVICE_LOST`，现与瞬态 Image/Texture、真实窗口瞬态 Gradient
+  回归一起通过；`Material` 仍需活到绘制提交；
 - 文件事件：`fs_watch`/`fs_watch_poll`/`fs_watch_close` 基于 Linux
   inotify，支持 recursive、事件队列缓冲与 overflow 标记；测试
   `jing.agent` 覆盖普通事件、递归和真实队列溢出；

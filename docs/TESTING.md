@@ -3849,3 +3849,22 @@ ctest --test-dir build-media -R '^media\.oauth$' --output-on-failure
   的对照，因此没有把不可靠的 shell 命令测试加入 CI；
 - `media.oauth` 在启用 OAuth 的 `build-media` 中验证 loopback 代码路径；
   本轮不改变公开 ABI。
+
+
+## 178. 瞬态 GPU 资源销毁回归（B-611，2026-12-20）
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  ctest --test-dir build -R '^(core\.canvas_core_offscreen|core\.canvas_wayland)$' \
+  --output-on-failure
+```
+
+- `core.canvas_core_offscreen` 在帧回调内创建 Gradient/Image/Texture 并立即
+  销毁，随后调用 render_offscreen；修复前 Gradient 用例可复现
+  `VK_ERROR_DEVICE_LOST`，修复后像素断言通过；
+- `core.canvas_wayland` 在真实窗口帧回调中创建并销毁瞬态 Gradient，覆盖
+  真实 WSI 路径；
+- 修复方式是 `defer_destroy_texture`：GPU texture 在帧提交/读回后释放，
+  CPU 句柄生命周期仍需遵守；`Material` 仍是等待 idle 的严格路径；
+- 测试依赖 Wayland 与 RADV 环境，不作为纯 CPU 测试运行。

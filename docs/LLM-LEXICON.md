@@ -98,8 +98,9 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
   `Canvas::draw_text` 的 `y` 是基线。
 - **返回值**：`Text::draw` 成功返回 `expected<TextLayout>`，`Path` 构造和绘制
   函数返回 `expected`；不要默认它们是 `void`，也不要忽略错误。
-- **资源生命周期**：`Image`、`Gradient`、`Layer`、`Material` 的公开创建
-  需要活动 Canvas，必须活到引用它的最后一次绘制；临时对象不要跨帧借用。
+- **资源生命周期**：`Image`、`Gradient`、`Layer`、旧式 `Texture` 的公开创建
+  需要活动 Canvas；句柄在最后一次绘制调用返回后即可销毁，GPU texture 释放
+  延迟到帧边界，但销毁后不能再用句柄。`Material` 仍必须活到绘制提交。
 - **相机/捕获**：`capture_next` 回调收到整窗口、预乘 BGRA8；LAP
   `render.snapshot` 的帧由宿主提供。
 - **状态所有权**：应用/UI 拥有焦点、文本选区、Canvas 状态；World 持公共
@@ -134,17 +135,20 @@ UI 的快速元素不是 Canvas 的替代品；它们是主题和语义默认值
 - `observe.snapshot` 的 `seq` 用于判断 World 是否真的前进；`time.control` 的
   `ms` 单位是 World 时间；`render.snapshot` 可能返回上一次缓存帧。状态变化
   先看 `observe`，再用轮询的帧或 `frame_changed` 验证视觉变化。
-- 资源声明正确并不等于生命周期安全；生命周期错误可能延迟表现为
-  `VK_ERROR_DEVICE_LOST`，而不是普通参数错误。
+- `Gradient`/`Image`/`Texture`/`Layer` 的 GPU 销毁已经延迟到帧边界；仍不能
+  在销毁后继续使用 CPU 句柄。`Material` 仍需要活到绘制提交；不要用已经失效
+  的句柄做 LAP/CanvasAgency 同步。
 
 ### 8.2 成本与资源
 
 - 区分三类资源：**静态资源**（同一个 Canvas 生命周期内可复用的
-  `Gradient`/`Image`/`Text`/`Material`）、**帧作用域资源**（必须活到本帧
-  提交完成）和**一次性绘制对象**（`Path` 等）。静态资源不要每帧重建；
-  帧作用域资源不能只活在 helper 的局部变量里。
-- 帧作用域 arena 是安全伞，不是性能优化：每帧清空并重建渐变等 GPU 资源
-  仍会产生分配成本。能静态缓存的资源跨帧持有，否则先用真实帧基准测量。
+  `Gradient`/`Image`/`Text`/`Material`）、**帧内一次性资源**（最后一次
+  绘制调用之后即可销毁句柄）和**一次性绘制对象**（`Path` 等）。静态资源
+  不要每帧重建；`Gradient`/`Image`/`Texture`/`Layer` 的 GPU 销毁延迟到帧
+  边界，`Material` 仍需活到绘制提交。
+- 帧作用域 arena 不是生命周期安全伞，只是组织和复用方式：每帧清空并重建
+  渐变等 GPU 资源仍会产生分配成本。能静态缓存的资源跨帧持有，否则先用
+  真实帧基准测量。
 - `CanvasAgency` 每帧 sync 一次；World 会对相同节点内容去重（不会无故
   bump seq），但 sync 仍会遍历并比较节点。不要在同一个帧中重复 sync。
 - 窗口捕获、BGRA→PNG 编码都是 I/O 成本；只在需要时 `render.snapshot`/

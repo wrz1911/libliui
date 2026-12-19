@@ -63,6 +63,7 @@ struct Results {
     bool multi_gradient_paint = false;
     bool conic_gradient_paint = false;
     bool image_paint = false;
+    bool temporary_gradient_draw = false;
     bool legacy_paint_size = false;
     bool layer_create = false;
     bool layer_begin = false;
@@ -469,6 +470,23 @@ int main(int argc, char **argv) {
             canvas.measure_text("decor", decorated_style).has_value() &&
             canvas.draw_text(180.0f, 270.0f, "decor", decorated_style)
                 .has_value();
+        // The resource is deliberately destroyed inside the frame callback,
+        // before the renderer submits the recorded draw. The renderer must
+        // defer GPU texture destruction to the frame boundary.
+        if (auto temporary_gradient =
+                libliui::core::Gradient::create(canvas, gradient_stops)) {
+            if (auto temporary_path =
+                    Path::create()) {
+                (void)temporary_path->rect({300.0f, 240.0f, 60.0f, 30.0f});
+                const auto temporary_paint =
+                    libliui::core::Paint::linear_gradient(
+                        *temporary_gradient, 0.0f, 0.0f, 60.0f, 0.0f);
+                results.temporary_gradient_draw =
+                    libliui::core::fill_path_paint(
+                        canvas, *temporary_path, temporary_paint)
+                        .has_value();
+            }
+        }
     };
 
     auto window = Window::create(
@@ -549,6 +567,7 @@ int main(int argc, char **argv) {
     CHECK(results.multi_gradient_paint);
     CHECK(results.conic_gradient_paint);
     CHECK(results.image_paint);
+    CHECK(results.temporary_gradient_draw);
     CHECK(results.legacy_paint_size);
     CHECK(results.layer_create);
     CHECK(results.layer_begin);

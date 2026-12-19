@@ -1157,9 +1157,9 @@ libliui_core_texture_destroy(libliui_core_texture *texture) {
             texture->generation ==
                 texture->renderer->generation()) {
             for (const libliui_core_texture_shadow &shadow : texture->shadows) {
-                texture->renderer->destroy_texture(shadow.id);
+                texture->renderer->defer_destroy_texture(shadow.id);
             }
-            texture->renderer->destroy_texture(texture->id);
+            texture->renderer->defer_destroy_texture(texture->id);
         }
     } catch (...) {
     }

@@ -150,10 +150,12 @@ struct Background {
 };
 ```
 
-> 生命周期与性能：`Gradient` 不能只活在帧回调局部或 helper 中；渲染器在帧回调
-> 返回后才提交。静态背景应跨帧缓存（如上例），逐帧变化的资源可放帧作用域
-> arena（如 `std::deque<Gradient>`），但每帧重建 GPU 资源有成本。第三轮隔离
-> 测试中，局部 Gradient 曾导致 Vulkan `VK_ERROR_DEVICE_LOST`，修复后才成功。
+> 生命周期与性能：`Gradient` 在最后一次绘制调用返回后即可销毁句柄，renderer
+> 会把实际 GPU texture 销毁推迟到帧边界（B-611）；销毁后不能再使用该句柄。
+> 静态背景仍应跨帧缓存（如上例），逐帧变化的资源可放帧作用域 arena（如
+> `std::deque<Gradient>`），因为每帧重建 GPU 资源有成本。第三轮隔离测试曾用
+> 局部 Gradient 触发 `VK_ERROR_DEVICE_LOST`，该模式现由延迟 texture 销毁和
+> 离屏瞬态资源回归覆盖。
 
 坐标、stop 排序、预乘插值等细则见 [Canvas Usage §4.2](CANVAS-USAGE.md)
 和 [Canvas Contract](CANVAS-CONTRACT.md)。
@@ -193,8 +195,9 @@ struct TileScene {
 `image_tile` 让两轴 tile；`image_tile_x/y` 只让所选轴 tile，未选择轴保持
 裁剪且外侧透明。tile 轴按 Image 的 wrap 模式采样。
 
-`Image` 同样是 GPU 资源：应缓存到帧外的资源对象，不能在帧回调里创建后随
-局部作用域销毁；否则 renderer 提交本帧时可能引用已释放的纹理。
+`Image` 同样是 GPU 资源：在最后一次绘制调用返回后即可销毁句柄，GPU texture
+实际释放会延迟到帧边界；销毁后不要继续使用句柄。频繁重复的静态图片仍应跨帧
+缓存，以减少重复分配。
 
 ## 6. Recipe：给一段文字测量、装饰并转轮廓
 

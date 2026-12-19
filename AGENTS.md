@@ -75,6 +75,9 @@
   活到引用它的绘制提交；渲染器在帧回调返回后提交，不要在辅助函数里创建后
   立即销毁。Fresh-Agent 曾因此触发 `VK_ERROR_DEVICE_LOST`；用帧作用域 arena
   或跨帧缓存，并把陷阱写进 recipe。详见 `AGENT-ACCEPTANCE` 第三轮记录。
+  B-611 已把 Gradient/Image/Texture/Layer 的实际 GPU 销毁延迟到帧边界，
+  上述局部销毁模式得到内核级修复；CPU 句柄销毁后仍不可再用，`Material`
+  仍需活到绘制提交。
 - 冷启动/热运行（B-603）：真实景拥有完整会话和工程记忆，清缓存只用于
   “冷启动”自足性验收；日常是热运行，在同一 state/work 上继续迭代，不要用
   清缓存代替上下文/记忆管理。第四轮保持同一 state/work，验证了
@@ -126,6 +129,12 @@
   OAuth 只在媒体预设跑了 `media.oauth` 回归（未做 fd 继承专项测试）。调研来源见
   `docs/UNIXD.md` 安全边界（POSIX posix_spawn、accept4 CLOEXEC、SIGPIPE
   继承案例）。
+- 资源 GPU 销毁延迟（B-611）：`Gradient`、`Image`、旧式 `Texture` 和 `Layer`
+  的句柄销毁时改走 `Renderer::defer_destroy_texture`，在帧提交/读回后统一
+  释放；修复了离屏瞬态 Gradient 触发的 `VK_ERROR_DEVICE_LOST`。CPU 句柄
+  销毁后仍不可使用，`Material` 仍必须活到绘制提交。公开文档已同步这一语义；
+  静态资源仍应缓存以省成本。测试 `core.canvas_core_offscreen` 覆盖瞬态
+  Gradient/Image/Texture，`core.canvas_wayland` 覆盖真实窗口瞬态 Gradient。
 - 平台定位与 `yinpanqimen-qt` 一致：Linux 是唯一支持目标与硬基线；Windows
   仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有
   残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与

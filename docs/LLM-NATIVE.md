@@ -246,8 +246,10 @@ scripts/lap debug --pid PID --socket /tmp/app.sock \
 - `CanvasAgency` 已有真实窗口回调同步基准；World 节点查找改为内部索引，
   1024/2048 对象同步约 0.65/1.39 ms，`seq` 不无故推进。其余成本仍看真实
   路径/GPU 基准；
-- LLM 生成的程序容易把静态渐变/图片每帧重建。文档现在区分静态资源与帧作用域
-  资源；仍需要真实窗口帧基准来量化“缓存 vs 帧 arena”的差别；
+- 资源生命周期陷阱已补内核级修复（B-611）：Gradient/Image/Texture/Layer 的
+  GPU texture 销毁延迟到帧边界，临时资源可在最后一次绘制后丢弃；CPU 句柄
+  销毁后仍不可再用，Material 仍需活到绘制提交。LLM 生成程序仍可能每帧重建
+  静态渐变/图片，成本需要真实帧基准来量化；
 - Canvas P4 的真实窗口路径/GPU 成本基准仍缺；本轮的窗口基准只测 CPU sync
   和调度，不能代替 GPU 绘制成本；
 - `World::snapshot` 的 children 全表扫描已改为每次线性构建 parent 映射；

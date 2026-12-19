@@ -74,8 +74,9 @@
   切换混合 pipeline）；空层会触发清屏；父 Canvas 的 clip/alpha 在合成时生效，父 transform
   在层内继承并在 end 恢复；Layer 支持嵌套（Canvas 用 Layer 状态栈恢复父 painter/
   transform/clip）；Renderer 按每帧层结束的顺序执行 render-texture job 与
-  material job，因此嵌套子层 Material filter 也保持依赖顺序；Layer 必须活到
-  合成帧结束且使用前需已有 Active Canvas。
+  material job，因此嵌套子层 Material filter 也保持依赖顺序；Layer 句柄必须在
+  其 begin/end 使用期间存活，GPU texture 的实际释放延迟到合成帧边界，且创建
+  前需已有 Active Canvas。
 - Canvas 状态可观察并可由 Agent/AT 两扇门操作：公开验收同时验证 UDS Agent
   与 AT-SPI 客户端通过同一 World 读取/写回语义对象；
 - Canvas 状态可观察：`libliui_core_canvas_get_layer_depth` /
