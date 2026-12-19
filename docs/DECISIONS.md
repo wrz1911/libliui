@@ -610,6 +610,8 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-542 | image 像素变换 AVX2：PNG 解码的 premultiply 和编码的 unpremultiply 增加 AVX2 快路径，非 AVX2 保留标量回退；unpremultiply 的倒数表把 alpha=0/255 设为 65536，使标量/向量共用无分支公式 | 4096x4096 RGBA 独立微基准 premultiply 52.89→11.68ms、unpremultiply 40.02→27.20ms；PNG 编解码是图像模块热路径；不改变像素结果和公共 ABI；`image.c`/`image.cpp` 通过；B-528 |
 | B-543 | 共享 base64 解码查找表：把 `libliui::base64::decode` 的 ASCII 分支判断换成 256 项静态表（非法字节为 -1），仍保留严格 padding 校验和预分配输出 | 同输入（1MiB 原始数据编码后约 1.4MiB）同进程 A/B：约 2.07→1.14ms；查找表使核心解码更少分支；全局 base64 路径共用；B-528、B-539 |
 | B-544 | 文本 artifact 内容 hash 改用 XXH3 128：`session_store.cpp` 在 `<xxhash.h>` 可用时用 `XXH_INLINE_ALL` 的 `XXH3_128bits`，缺失保留原 128 位 FNV-1a 回退；hash 只用于本地 artifact 去重 | 74,779 字节文本 hash 约 0.626→0.016ms，1MiB 约 4.495→0.043ms；旧库已有 FNV content_hash 行不会重新计算，因而旧行与新写入的同内容 artifact 不自动去重，但不影响读取/删除保护；B-532 |
+| B-545 | artifact hash 格式兼容：新 XXH3 记录使用 `xxh3:` 前缀；查询时依次匹配当前格式、B-544 的未加前缀 XXH3、B-532 的裸 FNV-1a-128；旧 FNV 行继续参与去重；补 legacy FNV 行复用测试 | B-544 切换算法后旧行失去去重；仅打标签并不能兼容无标签旧行；现在新写入优先 XXH3，旧 FNV/裸 XXH3 行可被复用，找不到时才写新 blob；旧算法兼容查询只在当前格式未命中时计算；B-532、B-544 |
+| B-546 | artifact 引用模型审计结论：`events.artifact_id`/`archived_events.artifact_id` 是强引用，删除保护覆盖；桌面 frame image artifact 是按 B-505/B-506/B-508 的有界缓存，事件 JSON 中的旧 frame id 可能因“只保留最近 2 帧”失效，调用方需重新 observe；文本 artifact 被事件引用时持久保留 | 审计发现 frame 保留是有意淘汰，不应改成无限保留；需要把“强引用”和“缓存引用”边界写清楚，避免把 JSON 里的 frame id 当永久可读；B-540、B-505、B-506、B-508 |
 
 ## 3. 继承自 Lyren
 

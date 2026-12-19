@@ -854,6 +854,9 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   读取；artifact 写入失败时回退完整结果；
 - 文本 artifact 按内容 hash 去重；大型工具结果的 preview 与完整事件
   共享同一 artifact/blob，不再重复存储；
+- `artifact_id` 有两种生命周期：事件表 `artifact_id` 是强引用，删除会被
+  保护；桌面帧图片只保留最近 2 帧（bgra8/png/jpeg 共享预算），事件 JSON
+  里的旧帧 id 是缓存引用，可能已失效，需要重新 `observe.desktop`；
 - `desktop_observe` 的 OCR 文本按原始帧内容 hash、尺寸和语言在本进程内
   缓存，命中时跳过 Tesseract，并在响应中返回 `ocr_cache_hit=true`；
 - `observe.desktop` 还返回原始帧 `frame_hash` 与相对上一次成功观察的

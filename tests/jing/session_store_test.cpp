@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdint>
 #include <ctime>
 #include <cstdio>
 #include <filesystem>
@@ -43,6 +44,22 @@ bool exec_sql(const std::filesystem::path &database,
     }
     ::sqlite3_close(db);
     return result == SQLITE_OK;
+}
+
+std::string fnv1a_128_hex(std::string_view data) {
+    std::uint64_t first = 14695981039346656037ULL;
+    std::uint64_t second = 0x9e3779b97f4a7c15ULL;
+    for (const unsigned char byte : data) {
+        first ^= byte;
+        first *= 1099511628211ULL;
+        second ^= byte;
+        second *= 0xc2b2ae3d27d4eb4fULL;
+    }
+    char output[33] = {};
+    std::snprintf(output, sizeof(output), "%016llx%016llx",
+                  static_cast<unsigned long long>(first),
+                  static_cast<unsigned long long>(second));
+    return output;
 }
 
 bool has_column(const std::filesystem::path &database,
@@ -587,6 +604,33 @@ int main() {
                           !store.delete_artifact(referenced_id) &&
                           store.read_artifact(referenced_id, 0, 64),
                       "referenced artifact cannot be deleted");
+            }
+            {
+                const std::string legacy_text =
+                    "legacy-fnv-dedup-payload";
+                const std::filesystem::path blob_dir =
+                    artifact_root / "blobs";
+                std::filesystem::create_directories(blob_dir, error);
+                std::ofstream blob(blob_dir / "legacy-fnv-id",
+                                   std::ios::binary);
+                blob.write(legacy_text.data(),
+                           static_cast<std::streamsize>(
+                               legacy_text.size()));
+                blob.close();
+                const std::string insertion =
+                    "INSERT INTO artifacts(id, size, media_type, "
+                    "created_at, content_hash) VALUES("
+                    "'legacy-fnv-id', " +
+                    std::to_string(legacy_text.size()) +
+                    ", 'text/plain', 1, '" +
+                    fnv1a_128_hex(legacy_text) + "');";
+                check(exec_sql(artifact_root / "jing.sqlite3",
+                               insertion),
+                      "insert legacy FNV artifact row");
+                const auto legacy =
+                    store.put_artifact(legacy_text, "text/plain");
+                check(legacy && legacy->id == "legacy-fnv-id",
+                      "legacy FNV content hash is reused");
             }
             {
                 const std::string duplicate_text =

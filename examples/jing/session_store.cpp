@@ -44,14 +44,15 @@ constexpr const char *sqlite_cache_pragma =
 constexpr const char *sqlite_mmap_pragma =
     "PRAGMA mmap_size=268435456;";
 
-std::string artifact_text_hash(std::string_view data) {
+std::string format_hash128(std::uint64_t high, std::uint64_t low) {
     char output[33] = {};
-#if defined(LIBLIUI_SESSION_STORE_HAVE_XXH3)
-    const XXH128_hash_t digest = XXH3_128bits(data.data(), data.size());
     std::snprintf(output, sizeof(output), "%016llx%016llx",
-                  static_cast<unsigned long long>(digest.high64),
-                  static_cast<unsigned long long>(digest.low64));
-#else
+                  static_cast<unsigned long long>(high),
+                  static_cast<unsigned long long>(low));
+    return output;
+}
+
+std::string artifact_fnv1a_128_hex(std::string_view data) {
     std::uint64_t first = 14695981039346656037ULL;
     std::uint64_t second = 0x9e3779b97f4a7c15ULL;
     for (const unsigned char byte : data) {
@@ -60,11 +61,23 @@ std::string artifact_text_hash(std::string_view data) {
         second ^= byte;
         second *= 0xc2b2ae3d27d4eb4fULL;
     }
-    std::snprintf(output, sizeof(output), "%016llx%016llx",
-                  static_cast<unsigned long long>(first),
-                  static_cast<unsigned long long>(second));
+    return format_hash128(first, second);
+}
+
+#if defined(LIBLIUI_SESSION_STORE_HAVE_XXH3)
+std::string artifact_xxh3_128_hex(std::string_view data) {
+    const XXH128_hash_t digest =
+        XXH3_128bits(data.data(), data.size());
+    return format_hash128(digest.high64, digest.low64);
+}
 #endif
-    return output;
+
+std::string artifact_text_hash(std::string_view data) {
+#if defined(LIBLIUI_SESSION_STORE_HAVE_XXH3)
+    return "xxh3:" + artifact_xxh3_128_hex(data);
+#else
+    return artifact_fnv1a_128_hex(data);
+#endif
 }
 
 std::int64_t now_ms() {
@@ -3745,32 +3758,54 @@ SessionStore::put_artifact(std::string_view data,
     std::string content_hash;
     if (media_type.starts_with("text/")) {
         content_hash = artifact_text_hash(data);
-        Statement existing(
-            db_,
-            "SELECT id, size, media_type, created_at FROM artifacts "
-            "WHERE content_hash = ? AND media_type = ? AND size = ? "
-            "ORDER BY rowid DESC LIMIT 1");
-        if (existing) {
-            existing.bind_text(1, content_hash);
+        const auto find_existing =
+            [&](std::string_view hash) -> std::optional<ArtifactInfo> {
+            Statement existing(
+                db_,
+                "SELECT id, size, media_type, created_at FROM artifacts "
+                "WHERE content_hash = ? AND media_type = ? AND size = ? "
+                "ORDER BY rowid DESC LIMIT 1");
+            if (!existing) {
+                return std::nullopt;
+            }
+            existing.bind_text(1, hash);
             existing.bind_text(2, media_type);
             existing.bind_int64(3, static_cast<std::int64_t>(data.size()));
-            if (existing.step_row()) {
-                const std::string existing_id =
-                    column_text(existing.get(), 0);
-                std::error_code lookup_error;
-                if (std::filesystem::exists(
-                        root_ / "blobs" / existing_id, lookup_error)) {
-                    ArtifactInfo info;
-                    info.id = existing_id;
-                    info.size = static_cast<std::uint64_t>(
-                        sqlite3_column_int64(existing.get(), 1));
-                    info.media_type = column_text(existing.get(), 2);
-                    info.created_at =
-                        sqlite3_column_int64(existing.get(), 3);
-                    return info;
-                }
+            if (!existing.step_row()) {
+                return std::nullopt;
             }
+            const std::string existing_id =
+                column_text(existing.get(), 0);
+            std::error_code lookup_error;
+            if (!std::filesystem::exists(
+                    root_ / "blobs" / existing_id, lookup_error)) {
+                return std::nullopt;
+            }
+            ArtifactInfo info;
+            info.id = existing_id;
+            info.size = static_cast<std::uint64_t>(
+                sqlite3_column_int64(existing.get(), 1));
+            info.media_type = column_text(existing.get(), 2);
+            info.created_at =
+                sqlite3_column_int64(existing.get(), 3);
+            return info;
+        };
+        if (const auto found = find_existing(content_hash)) {
+            return *found;
         }
+#if defined(LIBLIUI_SESSION_STORE_HAVE_XXH3)
+        // Compatibility with rows written before the xxh3: tag and with
+        // the brief untagged XXH3 format.
+        if (const auto found = find_existing(
+                artifact_xxh3_128_hex(data))) {
+            return *found;
+        }
+        // Legacy content_hash rows use bare FNV-1a-128.
+        if (const auto found = find_existing(
+                artifact_fnv1a_128_hex(data))) {
+            return *found;
+        }
+#endif
     }
     std::string id;
     {

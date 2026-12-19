@@ -3047,8 +3047,10 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
 - 景、unix client、unixd、media oauth、agency-window-render 改用；
 - `examples/jing/base64.hpp` 删除；
 - `tests/jing/base64_test.cpp` 更新到共享头，并增加 base64url 标准向量；
-- 20 个相关测试通过；`libliui_media_oauth` 在启用 media/net/oauth 的
-  临时构建中成功编译，但未运行 oauth runtime 测试。
+- 20 个相关测试通过；在启用 media/net/oauth 的临时构建中，
+  `media.core`、`media.oauth`、`media.oauth.abi_symbols`、
+  `media.oauth.abi_headers`、`media.abi_symbols`、`media.abi_headers`
+  6 个测试也通过（2026-12-19 补跑）。
 
 ## 127. 共享 artifact 删除保护（B-540，2026-12-19）
 
@@ -3062,6 +3064,34 @@ XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
   `artifact_id` 引用；
 - 有引用时返回 false 并保留 blob，未引用时保持原删除行为；
 - session_store 测试断言：事件引用的 artifact 删除失败且仍可读取；
+- `jing.sessions`、`jing.agent` 通过。
+
+## 133. artifact 引用边界审计（B-546，2026-12-19）
+
+- 强引用：`events.artifact_id` 与 `archived_events.artifact_id`；
+  `delete_artifact` 遇到任一引用即拒绝删除（B-540 测试覆盖）。
+- 桌面帧引用：`image/bgra8`、`image/png`、`image/jpeg` 共享
+  “最近 2 帧”预算（B-505/B-506/B-508）；旧帧 blob 被裁剪后，历史事件
+  JSON 里的 frame id 可能不可读，这是有界缓存的预期语义，不改成永久保留。
+- 文本 artifact：事件引用时持久保留；B-532 去重后多个事件可共享同一 blob。
+- 审计未发现需要在当前阶段修改契约的新增强引用；调用方看到旧 frame id
+  时应重新 `observe.desktop`，而不是假定 artifact 永久存在。
+
+## 132. artifact hash 新旧兼容（B-545，2026-12-19）
+
+```sh
+cmake --build build --target libliui_jing libliui_jing_session_test -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(jing\.sessions$|jing\.agent$)' --output-on-failure
+```
+
+- 新 XXH3 `content_hash` 使用 `xxh3:<hex>`，FNV 回退仍是无前缀 hex；
+- `put_artifact` 对 text artifact 依次尝试：
+  1. 当前格式；
+  2. B-544 的未加前缀 XXH3；
+  3. B-532 的裸 FNV-1a-128；
+- 旧 FNV 行可直接复用；测试手动插入一个带裸 FNV hash 和 blob 的
+  legacy artifact，`put_artifact` 返回同一个 id；
 - `jing.sessions`、`jing.agent` 通过。
 
 ## 128. base64 测试迁到 core（B-541，2026-12-19）
@@ -3095,8 +3125,8 @@ ctest --test-dir /tmp/libliui-image-build -R '^image\.(c|cpp)$' --output-on-fail
 - 独立 4096x4096 RGBA 微基准：
   - premultiply 52.89→11.68 ms；
   - unpremultiply 40.02→27.20 ms；
-- `image.c`/`image.cpp` 通过；主构建当前 `LIBLIUI_BUILD_IMAGE=OFF`，
-  本次在临时 image 构建中验证。
+- `image.c`/`image.cpp`/`image.abi_symbols`/`image.abi_headers` 通过；
+  主构建当前 `LIBLIUI_BUILD_IMAGE=OFF`，本次在临时 image 构建中验证。
 
 ## 130. base64 解码查找表（B-543，2026-12-19）
 

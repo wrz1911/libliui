@@ -372,7 +372,11 @@
   alpha=0/255 用 65536 倒数保持无分支等价。
 - 文本 artifact hash（B-544）：`session_store.cpp` 优先用头文件内联
   XXH3_128bits，缺失回退 FNV-1a；74,779 字节约 0.626→0.016ms；
-  旧 FNV content_hash 行不重算，旧/新同内容不自动去重但不影响正确性。
+  新 XXH3 记录带 `xxh3:` 前缀（B-545）；查询兼容无前缀 XXH3 与旧
+  FNV-1a-128 行，旧库去重继续可用。
+- artifact 引用边界（B-546）：事件 `artifact_id` 是强引用并受删除保护；
+  桌面 frame artifact 是“只保留最近 2 帧”的缓存，事件 JSON 中旧 frame
+  id 可能失效，需要重新 observe；不要把 frame id 当持久引用。
 - PNG 预览（B-531）：缩小预览用 `PNG_IMAGE_FLAG_FAST`，完整尺寸保持默认
   压缩；2560x1440→1280x720 合成基准 89.95→36.83ms、字节 5,393→27,750；
   是速度/大小取舍，不能用于需要最小 PNG 的交付。

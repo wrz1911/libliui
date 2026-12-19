@@ -1637,3 +1637,6 @@ B-542 给 image 模块的 premultiply/unpremultiply 增加 AVX2 快路径，
 B-543 给共享 base64 解码增加 256 项查找表，同输入 A/B 约 2.07→1.14ms。
 B-544 把文本 artifact 的内容 hash 在可用时切到 XXH3 128，74,779 字节约
 0.626→0.016ms，并保留 FNV 回退。
+B-545 给 XXH3 记录加格式标签，并让查询兼容旧的裸 FNV-128 与裸 XXH3。
+B-546 记录 artifact 强引用/缓存引用边界：frame 只保留最近 2 帧，旧 id
+不保证可读，调用方需重新 observe。
