@@ -301,6 +301,7 @@ def main() -> int:
                 "JING_API_KEY": "test-key",
                 "JING_MODEL": "deepseek-flash",
                 "JING_STATE_DIR": os.path.join(directory, "state"),
+                "JING_DESKTOP_NOTIFY": "0",
                 "JING_WORKSPACE": os.path.join(directory, "workspace"),
             }
         )

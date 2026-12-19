@@ -940,7 +940,8 @@ std::vector<std::uint8_t> make_jing_tray_icon(std::uint32_t size) {
 }
 
 void send_desktop_notification(const std::string &summary,
-                               const std::string &body) {
+                               const std::string &body,
+                               std::uint8_t urgency = 1) {
     sd_bus *bus = nullptr;
     if (sd_bus_open_user(&bus) < 0 || bus == nullptr) {
         return;
@@ -976,6 +977,52 @@ void send_desktop_notification(const std::string &summary,
         result = sd_bus_message_open_container(
             message, 'a', "{sv}");
     }
+    const auto append_byte_hint = [&](const char *key,
+                                      std::uint8_t value) {
+        if (result < 0) {
+            return;
+        }
+        result = sd_bus_message_open_container(message, 'e', "sv");
+        if (result >= 0) {
+            result = sd_bus_message_append(message, "s", key);
+        }
+        if (result >= 0) {
+            result = sd_bus_message_open_container(message, 'v', "y");
+        }
+        if (result >= 0) {
+            result = sd_bus_message_append(message, "y", value);
+        }
+        if (result >= 0) {
+            result = sd_bus_message_close_container(message);
+        }
+        if (result >= 0) {
+            result = sd_bus_message_close_container(message);
+        }
+    };
+    const auto append_string_hint = [&](const char *key,
+                                        const char *value) {
+        if (result < 0) {
+            return;
+        }
+        result = sd_bus_message_open_container(message, 'e', "sv");
+        if (result >= 0) {
+            result = sd_bus_message_append(message, "s", key);
+        }
+        if (result >= 0) {
+            result = sd_bus_message_open_container(message, 'v', "s");
+        }
+        if (result >= 0) {
+            result = sd_bus_message_append(message, "s", value);
+        }
+        if (result >= 0) {
+            result = sd_bus_message_close_container(message);
+        }
+        if (result >= 0) {
+            result = sd_bus_message_close_container(message);
+        }
+    };
+    append_byte_hint("urgency", urgency);
+    append_string_hint("desktop-entry", "libliui-jing");
     if (result >= 0) {
         result = sd_bus_message_close_container(message);
     }
@@ -5321,17 +5368,42 @@ public:
         }
     }
 
-    void notify_shell_job_finished(const std::string &text) {
-        std::string body = text;
+    // System notifications fire only when the user is not looking at the
+    // window (minimized to tray or not the active window). Tests set
+    // JING_DESKTOP_NOTIFY=0 so they never poke the live session bus.
+    bool desktop_notify_enabled() const {
+        const char *setting = std::getenv("JING_DESKTOP_NOTIFY");
+        if (setting == nullptr) {
+            return true;
+        }
+        const std::string_view value(setting);
+        return !(value == "0" || value == "off" || value == "false" ||
+                 value == "no");
+    }
+
+    bool window_unattended() const {
+        return window_minimized_.load() || !window_active_.load();
+    }
+
+    void notify_desktop(std::string summary, std::string body,
+                        std::uint8_t urgency = 1) {
+        if (!desktop_notify_enabled()) {
+            return;
+        }
         for (char &character : body) {
-            if (character == '\n') {
+            if (character == '\n' || character == '\r') {
                 character = ' ';
             }
         }
         body = truncate_text(body, 200);
-        std::thread([body = std::move(body)] {
-            send_desktop_notification("后台命令完成", body);
+        std::thread([summary = std::move(summary),
+                     body = std::move(body), urgency] {
+            send_desktop_notification(summary, body, urgency);
         }).detach();
+    }
+
+    void notify_shell_job_finished(const std::string &text) {
+        notify_desktop("后台命令完成", text);
     }
 
     void notify_tray_background_once() {
@@ -14396,6 +14468,11 @@ private:
                 approval_command_ = std::move(queued.command);
                 status = "等待你的确认";
                 set_input_focus(false);
+                if (window_unattended() && approval_command_) {
+                    notify_desktop(
+                        "景等待你的确认",
+                        "需要批准的命令：" + *approval_command_, 2);
+                }
                 continue;
             }
             if (queued.kind == QueuedEvent::Kind::question) {
@@ -14419,6 +14496,10 @@ private:
                 pending_question_ = std::move(queued.question);
                 status = "等待你的选择";
                 set_input_focus(false);
+                if (window_unattended() && pending_question_) {
+                    notify_desktop("景等待你的选择",
+                                   pending_question_->question, 2);
+                }
                 request_frame();
                 continue;
             }
@@ -14507,6 +14588,7 @@ private:
                     append_entry(Entry::Channel::conversation,
                                  Entry::Kind::assistant, "景",
                                  event.text);
+                    last_assistant_reply_ = event.text;
                     live_assistant_.clear();
                     if (conversation_follow_live_) {
                         conversation_scroll_to_bottom_ = true;
@@ -14723,6 +14805,9 @@ private:
                                  event.text);
                     conversation_scroll_to_bottom_ = true;
                     status = "出错";
+                    if (window_unattended()) {
+                        notify_desktop("景遇到错误", event.text, 2);
+                    }
                     break;
                 case jing::AgentEventKind::turn_cancelled:
                     turn_cancelled_ = true;
@@ -14748,9 +14833,19 @@ private:
                 case jing::AgentEventKind::turn_finished:
                 {
                     const bool cancelled = turn_cancelled_;
+                    const bool unattended = window_unattended();
+                    const std::string reply =
+                        std::move(last_assistant_reply_);
+                    last_assistant_reply_.clear();
                     turn_cancelled_ = false;
                     flush_turn_process();
                     busy_ = false;
+                    if (!cancelled && unattended) {
+                        notify_desktop(
+                            "景已完成回合",
+                            reply.empty() ? std::string("回合已结束")
+                                          : reply);
+                    }
                     if (tray_exit_confirmation_pending_.exchange(false)) {
                         update_tray_menu();
                     }
@@ -15084,6 +15179,7 @@ private:
     SettingsTab settings_tab_ = SettingsTab::account;
     std::vector<Entry> live_conversation_entries_;
     std::string live_assistant_;
+    std::string last_assistant_reply_;
     std::string turn_process_log_;
     std::vector<std::string> turn_process_labels_;
     bool context_usage_valid_ = false;

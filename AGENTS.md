@@ -993,6 +993,20 @@
     `job->stop_requested || cancelled_`（不再看全局 abort 标志），否则旧后台
     作业会被新回合的 abort 误杀。不要再恢复“仍有运行中的 shell 任务”的
     强制续轮提醒，也不要把 `stop_all_shells()` 放回 `request_abort()`。
+  - 景的系统通知：`main.cpp` 的 `send_desktop_notification(summary,
+    body, urgency=1)` 发 `org.freedesktop.Notifications.Notify`，hints 带
+    `urgency` 与 `desktop-entry=libliui-jing`；App 的 `notify_desktop()`
+    只在 `window_unattended()`（最小化或窗口不活跃）且
+    `desktop_notify_enabled()`（`JING_DESKTOP_NOTIFY` 未设为
+    0/off/false/no）时发，detached 线程调用。触发点：审批请求
+    “景等待你的确认”、询问“景等待你的选择”、`turn_finished` 非取消时
+    “景已完成回合”（正文取 `last_assistant_reply_`，在 assistant_message
+    处更新并在 turn_finished 清空）、error “景遇到错误”（均 urgency=2）、
+    `job_finished` “后台命令完成”（urgency=1）。测试要在 env 里设
+    `JING_DESKTOP_NOTIFY=0`（所有会启动 UI 的 test_jing_*.py 已加）；
+    `jing.notify` 用私有 `dbus-run-session` + `dbus-monitor` 跑 `--autostart`
+    验证通知与静默开关。不要把 `window_unattended()` 去掉，否则每次测试和
+    前台对话都会弹通知。
   - 景的单实例与桌面入口：`main.cpp` 的 `acquire_instance_lock()` 对
     `session_root()/jing.lock` 做 `flock(LOCK_EX|LOCK_NB)`（`O_CLOEXEC`，
     失败打印“景已在运行”并返回 3），在 `main()` 参数校验后、rpc/窗口分支

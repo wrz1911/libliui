@@ -65,6 +65,7 @@ def main() -> int:
         environment.update(
             {
                 "JING_STATE_DIR": str(state),
+                "JING_DESKTOP_NOTIFY": "0",
                 "JING_WORKSPACE": str(workspace),
                 "JING_ENDPOINT": "http://127.0.0.1:1/unused",
                 "JING_API_KEY": "test",

@@ -75,6 +75,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="libliui-jing-atspi-") as directory:
         env["JING_STATE_DIR"] = os.path.join(directory, "state")
+        env["JING_DESKTOP_NOTIFY"] = "0"
         env["JING_WORKSPACE"] = os.path.join(directory, "workspace")
         env["JING_MODEL"] = "fake-model"
         process = subprocess.Popen(

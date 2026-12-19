@@ -32,6 +32,7 @@ def main() -> int:
         env.update(
             {
                 "JING_STATE_DIR": state,
+                "JING_DESKTOP_NOTIFY": "0",
                 "JING_WORKSPACE": os.path.join(folder, "workspace"),
                 "JING_MODEL": "fake-model",
                 "JING_API_KEY": "test-key",

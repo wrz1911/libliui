@@ -820,8 +820,8 @@
   `wish.submit`/`approval.allow`/`approval.deny`/`session.new`/
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
-  `jing.agency_remote`、`jing.scroll`、`jing.icon` 与 `jing.instance`，
-  `jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
+  `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance` 与
+  `jing.notify`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
@@ -1022,6 +1022,11 @@
   system prompt 与工具 schema 字节；上次 `prompt_tokens` 随会话保存，恢复/
   分支后首轮也能预检；摘要失败回退到原有裁剪；原始 SQLite 事件不删除，
   Agent 发出 `compaction` 事件并在系统栏记录；
+- 景的系统通知：`send_desktop_notification` 支持 urgency 与
+  `desktop-entry` hint；窗口不活跃或最小化时，审批/询问（urgency=2）、
+  回合完成、错误与后台命令完成发 `org.freedesktop.Notifications.Notify`；
+  `JING_DESKTOP_NOTIFY=0|off|false|no` 关闭；`jing.notify` 用私有
+  dbus-run-session + dbus-monitor 覆盖 `--autostart` 回合完成通知与静默开关；
 - 景的单实例与桌面集成：启动时对 `<state>/jing.lock` 加 `flock`
   （`LOCK_EX|LOCK_NB`，锁 fd `O_CLOEXEC`），重复实例打印提示并以退出码 3
   结束，`--mode rpc` 同样受锁保护（`jing.instance` 覆盖）；CMake 安装

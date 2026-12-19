@@ -827,6 +827,14 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
 - 后台作业完成时 Agent 发出 `job_finished` 事件：系统栏记录“shell · 后台
   完成”，窗口最小化或不在前台时发桌面通知
   （`org.freedesktop.Notifications`）；
+- 系统通知（`org.freedesktop.Notifications.Notify`，带 `urgency` 与
+  `desktop-entry=libliui-jing` 提示）：只有当窗口不活跃或最小化到托盘时
+  才发——审批请求“景等待你的确认”（urgency=2，正文带命令）、询问
+  “景等待你的选择”（urgency=2）、回合完成“景已完成回合”（正文为最后一条
+  回答，取消的回合不发）、错误“景遇到错误”（urgency=2）与后台命令完成；
+  `JING_DESKTOP_NOTIFY=0`（或 `off`/`false`/`no`）完全关闭系统通知，测试
+  都用它避免打扰真实桌面；`jing.notify` 在私有 `dbus-run-session` 中用
+  `dbus-monitor` 验证 `--autostart` 隐藏窗口回合完成会发通知、`=0` 时不发；
 - 中断/停止当前回合（`request_abort`、停止按钮）只终止当前回合启动的
   shell 作业；之前回合的后台作业继续运行，直到被 `shell_stop` 或在
   Agent 关闭/`cancel()` 时统一终止；
