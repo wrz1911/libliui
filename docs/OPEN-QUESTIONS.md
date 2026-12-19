@@ -72,8 +72,6 @@ C++26/Clang、libstdc++、Vulkan 1.3、x86-64-v3、Light/Dark 两主题、MIT �
 
 以下事项涉及原则取舍、公共 ABI 或产品边界，当前不自动推进：
 
-- **Time replay**：`time.control` 是否仍以 replay/确定性回放为 v0 目标；
-  当前实现只有 pause/step/resume/set_rate；
 - **公共 ABI 增量**：Canvas 契约已有的 `arcTo`、Paint 的
   shadow/glow/color-matrix、Image wrap/mipmap、显式离屏颜色空间和 GPU
   stencil，若需要新增公共 API，必须先获得明确的 ABI 变更许可；

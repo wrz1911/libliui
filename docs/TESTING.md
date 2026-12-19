@@ -3366,3 +3366,16 @@ XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
 - 设置/审批面板打开时 Agent 的 `input.inject` 被忽略；真实输入与 AT-SPI 不受
   影响。独立宿主窗口或系统 portal 仍是更强的后续边界；
 - `ui.accessibility` 覆盖 `Ui::segmented` 消费 AT 激活请求、切到未选中项。
+
+
+## 144. Time replay：公开 World 时间线回放（B-571，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^core\.agency_world$' --output-on-failure
+```
+
+- `time.control {"action":"replay","from_seq":2,"limit":2}` 返回按 `seq`
+  排序的历史事件，并返回 `last_seq`、`has_more`、`next_seq`；
+- 响应 `replay.snapshot` 由事件日志重建，反映历史节点值而非当前值；
+- 回放不改变当前 World 的节点、时间或 `seq`；
+- 测试同时覆盖最后一页快照和非法 `limit` 拒绝。

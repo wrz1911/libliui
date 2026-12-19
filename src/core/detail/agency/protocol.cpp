@@ -383,6 +383,95 @@ namespace libliui::agency {
                                    : Json();
                     }
                     world_.set_rate(rate);
+                } else if (action == "replay") {
+                    const auto read_u64 =
+                        [](const Json &value, std::uint64_t &out) {
+                            if (value.is_number_unsigned()) {
+                                out = value.get<std::uint64_t>();
+                                return true;
+                            }
+                            if (value.is_number_integer()) {
+                                const std::int64_t signed_value =
+                                    value.get<std::int64_t>();
+                                if (signed_value < 0) {
+                                    return false;
+                                }
+                                out = static_cast<std::uint64_t>(
+                                    signed_value);
+                                return true;
+                            }
+                            return false;
+                        };
+                    std::uint64_t from_seq = 0;
+                    if (params.contains("from_seq") &&
+                        !read_u64(params["from_seq"], from_seq)) {
+                        return has_id
+                                   ? error(id, -32602,
+                                           "from_seq must be a non-negative "
+                                           "integer")
+                                   : Json();
+                    }
+                    std::uint64_t limit = 20;
+                    if (params.contains("limit") &&
+                        (!read_u64(params["limit"], limit) ||
+                         limit == 0 || limit > 200)) {
+                        return has_id
+                                   ? error(id, -32602,
+                                           "limit must be between 1 and 200")
+                                   : Json();
+                    }
+                    std::uint64_t to_seq = 0;
+                    const bool has_to = params.contains("to_seq");
+                    if (has_to && !read_u64(params["to_seq"], to_seq)) {
+                        return has_id
+                                   ? error(id, -32602,
+                                           "to_seq must be a non-negative "
+                                           "integer")
+                                   : Json();
+                    }
+                    Json replay_events = Json::array();
+                    std::uint64_t last_seq = 0;
+                    std::uint64_t next_seq = 0;
+                    bool has_more = false;
+                    for (const Event &event : world_.events()) {
+                        if (event.seq < from_seq) {
+                            continue;
+                        }
+                        if (has_to && event.seq > to_seq) {
+                            break;
+                        }
+                        if (replay_events.size() >= limit) {
+                            has_more = true;
+                            next_seq = event.seq;
+                            break;
+                        }
+                        replay_events.push_back(
+                            Json{{"seq", event.seq},
+                                 {"time", event.time_ms},
+                                 {"type", event.type},
+                                 {"target", event.target},
+                                 {"changes", event.changes}});
+                        last_seq = event.seq;
+                    }
+                    Json replay = Json::object();
+                    replay["from_seq"] = from_seq;
+                    replay["events"] = std::move(replay_events);
+                    replay["has_more"] = has_more;
+                    if (last_seq != 0) {
+                        replay["last_seq"] = last_seq;
+                        if (has_more) {
+                            replay["next_seq"] = next_seq;
+                        }
+                        replay["snapshot"] =
+                            world_.snapshot_at(last_seq);
+                    }
+                    Json response = Json{{"time", world_.time_ms()},
+                                         {"paused", world_.paused()},
+                                         {"rate", world_.rate()},
+                                         {"seq", world_.seq()}};
+                    response["replay"] = std::move(replay);
+                    return has_id ? result(id, std::move(response))
+                                  : Json();
                 } else {
                     return has_id
                                ? error(id, -32001, "unknown time action")

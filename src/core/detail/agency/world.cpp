@@ -169,6 +169,109 @@ namespace {
             return true;
         }
 
+        std::uint64_t json_u64(const Json &object, const char *key,
+                               std::uint64_t fallback = 0) {
+            if (!object.is_object() || !object.contains(key)) {
+                return fallback;
+            }
+            const Json &value = object[key];
+            if (value.is_number_unsigned()) {
+                return value.get<std::uint64_t>();
+            }
+            if (value.is_number_integer()) {
+                const std::int64_t signed_value = value.get<std::int64_t>();
+                return signed_value < 0
+                           ? fallback
+                           : static_cast<std::uint64_t>(signed_value);
+            }
+            return fallback;
+        }
+
+        Node node_from_json(const Json &source) {
+            Node node;
+            if (!source.is_object()) {
+                return node;
+            }
+            node.id = source.value("id", std::string());
+            node.parent = source.value("parent", std::string());
+            node.role = source.value("role", std::string("generic"));
+            node.name = source.value("name", std::string());
+            node.description = source.value("description", std::string());
+            node.value = source.value("value", std::string());
+            if (source.contains("bounds") && source["bounds"].is_array() &&
+                source["bounds"].size() == 4) {
+                for (std::size_t i = 0; i < 4; ++i) {
+                    const Json &value = source["bounds"][i];
+                    node.bounds[i] = value.is_number()
+                                         ? value.get<double>()
+                                         : 0.0;
+                }
+            }
+            if (source.contains("state") && source["state"].is_object()) {
+                const Json &state = source["state"];
+                node.focused = state.value("focused", false);
+                node.focus_visible =
+                    state.value("focus_visible", false);
+                node.disabled = state.value("disabled", false);
+                node.focusable = state.value("focusable", false);
+                node.checked = state.value("checked", false);
+                node.selected = state.value("selected", false);
+                node.active = state.value("active", false);
+            }
+            if (source.contains("numeric") &&
+                source["numeric"].is_object()) {
+                const Json &numeric = source["numeric"];
+                node.has_numeric = true;
+                node.numeric_value =
+                    numeric.value("value", 0.0);
+                node.numeric_min = numeric.value("min", 0.0);
+                node.numeric_max = numeric.value("max", 1.0);
+                node.numeric_increment =
+                    numeric.value("increment", 0.01);
+            }
+            node.help_text =
+                source.value("help_text", std::string());
+            if (source.contains("actions") &&
+                source["actions"].is_array()) {
+                for (const Json &action : source["actions"]) {
+                    if (action.is_string()) {
+                        node.actions.push_back(
+                            action.get<std::string>());
+                    }
+                }
+            }
+            if (source.contains("text") && source["text"].is_object()) {
+                const Json &text = source["text"];
+                node.has_text = true;
+                node.caret = json_u64(text, "caret");
+                node.anchor = json_u64(text, "anchor");
+                node.editable = text.value("editable", false);
+            }
+            if (source.contains("extensions") &&
+                source["extensions"].is_object()) {
+                node.extensions = source["extensions"];
+            }
+            return node;
+        }
+
+        Command command_from_json(const Json &source) {
+            Command command;
+            if (!source.is_object()) {
+                return command;
+            }
+            command.name = source.value("name", std::string());
+            command.description =
+                source.value("description", std::string());
+            if (source.contains("arguments") &&
+                source["arguments"].is_object()) {
+                command.arguments = source["arguments"];
+            }
+            if (source.contains("example")) {
+                command.example = source["example"];
+            }
+            return command;
+        }
+
     } // namespace
 
     World::World(WorldDesc desc)
@@ -553,6 +656,104 @@ namespace {
         out["nodes"] = std::move(nodes);
         Json command_list = Json::array();
         for (const Command &command : commands_) {
+            command_list.push_back(command_json(command));
+        }
+        out["commands"] = std::move(command_list);
+        return out;
+    }
+
+    Json World::snapshot_at(std::uint64_t target_seq) const {
+        std::vector<Node> nodes;
+        std::vector<Command> commands;
+        double replay_time = 0.0;
+        for (const Event &event : events_) {
+            if (event.seq > target_seq) {
+                break;
+            }
+            replay_time = event.time_ms;
+            if (event.type == "node.added" ||
+                event.type == "node.changed") {
+                if (!event.changes.is_object() ||
+                    !event.changes.contains("node")) {
+                    continue;
+                }
+                Node node = node_from_json(event.changes["node"]);
+                if (node.id.empty()) {
+                    continue;
+                }
+                auto found = std::ranges::find_if(
+                    nodes, [&](const Node &candidate) {
+                        return candidate.id == node.id;
+                    });
+                if (found == nodes.end()) {
+                    nodes.push_back(std::move(node));
+                } else {
+                    *found = std::move(node);
+                }
+            } else if (event.type == "node.removed") {
+                const auto found = std::ranges::find_if(
+                    nodes, [&](const Node &candidate) {
+                        return candidate.id == event.target;
+                    });
+                if (found != nodes.end()) {
+                    nodes.erase(found);
+                }
+            } else if (event.type == "command.added" ||
+                       event.type == "command.changed") {
+                if (!event.changes.is_object() ||
+                    !event.changes.contains("command")) {
+                    continue;
+                }
+                Command command =
+                    command_from_json(event.changes["command"]);
+                if (command.name.empty()) {
+                    continue;
+                }
+                auto found = std::ranges::find_if(
+                    commands, [&](const Command &candidate) {
+                        return candidate.name == command.name;
+                    });
+                if (found == commands.end()) {
+                    commands.push_back(std::move(command));
+                } else {
+                    *found = std::move(command);
+                }
+            }
+        }
+
+        Json nodes_json = Json::array();
+        std::string window;
+        std::string focus;
+        for (const Node &node : nodes) {
+            if (window.empty() && node.parent.empty()) {
+                window = node.id;
+            }
+            if (focus.empty() && node.focused) {
+                focus = node.id;
+            }
+            Json out = node_json(node);
+            Json children = Json::array();
+            for (const Node &child : nodes) {
+                if (child.parent == node.id) {
+                    children.push_back(child.id);
+                }
+            }
+            out["children"] = std::move(children);
+            nodes_json.push_back(std::move(out));
+        }
+        Json out = Json::object();
+        out["seq"] = target_seq;
+        out["time"] = replay_time;
+        out["mode"] = headless_ ? "headless" : "live";
+        if (!window.empty()) {
+            out["window"] = window;
+        }
+        if (!focus.empty()) {
+            out["focus"] = focus;
+        }
+        out["nodes"] = std::move(nodes_json);
+        Json command_list = Json::array();
+        for (const Command &command : commands) {
             command_list.push_back(command_json(command));
         }
         out["commands"] = std::move(command_list);

@@ -195,6 +195,10 @@ namespace libliui::agency {
         void step(double ms);
 
         Json snapshot(bool include_host_only = true) const;
+        // Reconstruct the public World state at an event sequence from the
+        // event journal. Host-only nodes are absent because their events are
+        // not journaled. This is read-only: the live World is not rewound.
+        Json snapshot_at(std::uint64_t seq) const;
         Json describe(bool include_host_only = true) const;
 
     private:

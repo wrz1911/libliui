@@ -725,6 +725,122 @@ int main() {
               "host-owned snapshot still contains the host-only node");
     }
 
+    {
+        World replay_world(WorldDesc{.app_name = "replay-test",
+                                     .app_version = "0.1",
+                                     .headless = true});
+        Node root;
+        root.id = "root";
+        root.role = "window";
+        root.name = "Replay";
+        replay_world.set_node(root);
+        Node item;
+        item.id = "item";
+        item.parent = "root";
+        item.role = "text_area";
+        item.name = "Item";
+        item.value = "one";
+        item.actions = {"set"};
+        replay_world.set_node(item);
+        replay_world.set_action_handler(
+            [&](std::string_view node_id, std::string_view action,
+                const Json &args, Json &result,
+                std::string &) -> bool {
+                if (node_id != "item" || action != "set") {
+                    return false;
+                }
+                const Node *current = replay_world.node("item");
+                if (current == nullptr) {
+                    return false;
+                }
+                Node next = *current;
+                next.value = args.value("value", std::string());
+                replay_world.set_node(next);
+                result["value"] = next.value;
+                return true;
+            });
+        Protocol replay_protocol(replay_world);
+        replay_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 1},
+                 {"method", "session.hello"},
+                 {"params", Json{{"protocol", "libliui-agency/0.1"},
+                                  {"profile", "agent"}}}});
+        replay_world.step(10.0);
+        (void)replay_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 2},
+                 {"method", "act"},
+                 {"params", Json{{"node", "item"},
+                                  {"action", "set"},
+                                  {"args", Json{{"value", "two"}}}}}});
+        replay_world.step(10.0);
+        (void)replay_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 3},
+                 {"method", "act"},
+                 {"params", Json{{"node", "item"},
+                                  {"action", "set"},
+                                  {"args", Json{{"value", "three"}}}}}});
+        check(replay_world.node("item") != nullptr &&
+                  replay_world.node("item")->value == "three",
+              "replay test live value is three");
+        const Json replay = replay_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 4},
+                 {"method", "time.control"},
+                 {"params", Json{{"action", "replay"},
+                                  {"from_seq", 2},
+                                  {"limit", 2}}}});
+        const Json &replay_result = replay["result"]["replay"];
+        check(replay_result.value("from_seq", 0) == 2 &&
+                  replay_result.value("has_more", false) &&
+                  replay_result.value("last_seq", 0) == 3 &&
+                  replay_result.value("next_seq", 0) == 4 &&
+                  replay_result["events"].size() == 2,
+              "time.control replay returns a deterministic paged event range");
+        if (replay_result.contains("events") &&
+            replay_result["events"].size() == 2) {
+            check(replay_result["events"][0].value("seq", 0) == 2 &&
+                      replay_result["events"][1].value("seq", 0) == 3 &&
+                      replay_result["events"][1].value("time", 0.0) ==
+                          10.0,
+                  "replay events preserve sequence and historical time");
+        }
+        const Json *historical =
+            find_node(replay_result["snapshot"], "item");
+        check(historical != nullptr &&
+                  historical->value("value", std::string()) == "two",
+              "replay snapshot reconstructs the historical public state");
+        check(replay_world.node("item") != nullptr &&
+                  replay_world.node("item")->value == "three" &&
+                  replay_world.time_ms() == 20.0 &&
+                  replay_world.seq() == 4,
+              "replay is read-only for the live World");
+        const Json last_page = replay_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 5},
+                 {"method", "time.control"},
+                 {"params", Json{{"action", "replay"},
+                                  {"from_seq", 4},
+                                  {"limit", 1}}}});
+        const Json &last_replay = last_page["result"]["replay"];
+        check(last_replay.value("has_more", true) == false &&
+                  last_replay["events"].size() == 1 &&
+                  find_node(last_replay["snapshot"], "item")
+                          ->value("value", std::string()) == "three",
+              "replay returns the final historical snapshot");
+        const Json invalid_limit = replay_protocol.handle(
+            Json{{"jsonrpc", "2.0"},
+                 {"id", 6},
+                 {"method", "time.control"},
+                 {"params", Json{{"action", "replay"},
+                                  {"limit", 0}}}});
+        check(invalid_limit.contains("error") &&
+                  invalid_limit["error"].value("code", 0) == -32602,
+              "replay rejects invalid limits");
+    }
+
     if (failures != 0) {
         return 1;
     }

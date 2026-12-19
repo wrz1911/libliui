@@ -627,13 +627,46 @@ Agency 释放，NULL 表示空对象）；UNSUPPORTED 同样继续路由。
 }}
 ```
 
-动作：`pause`、`resume`、`step`、`set_rate`、`replay`（v0 至少支持前三个）。
+动作：`pause`、`resume`、`step`、`set_rate`、`replay`。
 `step` 参数为 `{"ms":16}` 或 `{"frames":1}`。暂停时所有计时器、动画、过渡、
 延迟事件与输入播放都使用 World 的虚拟时钟；`render.snapshot` 观察当前帧。
 无头实例默认从暂停状态开始；运行实例默认随事件循环运行。
 `step` 的 `ms` 与 `set_rate` 的 `rate` 必须是有限非负数，否则返回 `-32602`。
 响应包含 `time`、`paused`、`rate` 与 `seq`；`seq` 与其他请求响应一致，用于
 多 Session 下的请求排序与状态过期判断。
+
+`replay` 是对 **World 公共语义时间线**的只读确定性回放，不会回退应用的
+内部状态，也不会修改当前 World：
+
+```json
+{"jsonrpc":"2.0","id":13,"method":"time.control","params":{
+  "action":"replay","from_seq":1,"limit":20
+}}
+```
+
+- `from_seq`（默认 0）是包含的第一个事件序号；`to_seq` 可选；`limit` 默认 20、
+  上限 200；
+- 响应在 `result.replay` 中返回按 `seq` 排序的 `events`，以及基于事件日志
+  重建的 `snapshot`（截至最后一个返回事件）；`has_more` 和 `next_seq` 用于
+  继续翻页；
+- 回放覆盖 World 的事件、节点、命令与生命周期；应用内部状态和渲染帧不由
+  协议保存，因此不在 `replay` 中回退；
+- 事件日志是公开语义的唯一根据，回放不依赖墙钟或当前 World 状态，因此
+  Agent 可以在任意时刻重看同一段执行步骤。
+
+### `time.control` 的 replay 结果
+
+```json
+{"jsonrpc":"2.0","id":13,"result":{
+  "time":1280.5,"paused":true,"rate":1.0,"seq":42,
+  "replay":{
+    "from_seq":1,"has_more":false,"last_seq":7,
+    "events":[{"seq":7,"time":250.0,"type":"node.changed",
+               "target":"editor","changes":{"node":{}}}],
+    "snapshot":{"seq":7,"time":250.0,"nodes":[]}
+  }
+}}
+```
 
 ### `render.snapshot`
 
@@ -847,7 +880,6 @@ Agent 是“无体之心”；AT 是“不同的身体”；两者共享同一�
 
 - 大帧 artifact/blob 的压缩、长期生命周期和跨会话清理；当前只有 per-World
   有界 blob（32 个/64 MiB，最旧淘汰）与分块 `blob.read`；
-- `time.control` 的 replay/记录格式和确定性边界；
 - 其他平台（Windows UI Automation / macOS AX）的 AT 映射尚未立项；当前
   Linux AT-SPI 字段映射见 [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)；
 

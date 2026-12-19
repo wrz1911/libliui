@@ -315,7 +315,9 @@
   未知名称返回 `-32602`；实际能力为 Profile 固有范围 ∩ grant ∩ 请求集合，
   `core.agency_world` 覆盖按请求/grant/Profile 裁剪与未知名称拒绝（B-484）；
 - Agency v0 时间控制边界：`time.control` 的 `step.ms` 与 `set_rate.rate`
-  必须有限非负，非法值返回 `-32602` 且不推进时间（B-485）；
+  必须有限非负，非法值返回 `-32602` 且不推进时间（B-485）；`time.control
+  replay` 提供公共 World 时间线的只读确定性回放：按 `from_seq`/`limit`/
+  `to_seq` 分页返回事件，并按事件日志重建最后一个事件的公开快照（B-571）；
 - Agency AT 映射文档：新增
   [`AGENCY-AT-MAPPING.md`](AGENCY-AT-MAPPING.md)，固定 World→AT-SPI2
   字段/角色映射、单动作桥限制和跨平台边界（B-486）；
