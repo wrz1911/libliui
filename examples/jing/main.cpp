@@ -750,6 +750,38 @@ Rect system_action_rect() {
                 30.0f};
 }
 
+constexpr std::size_t jobs_panel_max_rows = 6;
+
+Rect jobs_button_rect() {
+    const Rect panel = right_rect();
+    return Rect{panel.x + panel.width - 172.0f, panel.y + 20.0f, 74.0f,
+                30.0f};
+}
+
+Rect jobs_panel_rect(std::size_t rows) {
+    const float width = std::min(620.0f, window_width - 32.0f);
+    const std::size_t clamped =
+        std::min(rows == 0 ? std::size_t{1} : rows, jobs_panel_max_rows);
+    const float height = std::min(
+        window_height - 32.0f, 108.0f + 58.0f * static_cast<float>(clamped) +
+                                   64.0f);
+    return Rect{(window_width - width) * 0.5f,
+                (window_height - height) * 0.5f, width, height};
+}
+
+Rect jobs_row_stop_rect(std::size_t row, std::size_t rows) {
+    const Rect panel = jobs_panel_rect(rows);
+    return Rect{panel.x + panel.width - 104.0f,
+                panel.y + 108.0f + 58.0f * static_cast<float>(row) + 8.0f,
+                80.0f, 34.0f};
+}
+
+Rect jobs_close_rect(std::size_t rows) {
+    const Rect panel = jobs_panel_rect(rows);
+    return Rect{panel.x + 24.0f, panel.y + panel.height - 50.0f, 96.0f,
+                34.0f};
+}
+
 Rect approval_panel_rect() {
     const float width = std::min(620.0f, window_width - 32.0f);
     return Rect{(window_width - width) * 0.5f,
@@ -9296,6 +9328,34 @@ public:
     }
 
     void handle_pointer(const PointerEvent &event) {
+        if (jobs_panel_open_ && !pending_question_ && !approval_command_) {
+            if (event.type == PointerEventType::press &&
+                event.button == PointerButton::left) {
+                const std::size_t rows = jobs_snapshot_.size();
+                if (contains(jobs_close_rect(rows), event.x, event.y)) {
+                    jobs_panel_open_ = false;
+                    request_frame();
+                    return;
+                }
+                for (std::size_t index = 0;
+                     index < rows && index < jobs_panel_max_rows;
+                     ++index) {
+                    if (!jobs_snapshot_[index].finished &&
+                        contains(jobs_row_stop_rect(index, rows),
+                                 event.x, event.y)) {
+                        if (agent) {
+                            (void)agent->request_stop_job(
+                                jobs_snapshot_[index].id);
+                            status = "正在停止 " +
+                                     jobs_snapshot_[index].id;
+                        }
+                        request_frame();
+                        return;
+                    }
+                }
+            }
+            return;
+        }
         if (pending_question_) {
             if (event.type == PointerEventType::press &&
                 event.button == PointerButton::left) {
@@ -9948,6 +10008,18 @@ public:
             (void)export_conversation();
             return;
         }
+        if (contains(jobs_button_rect(), event.x, event.y)) {
+            if (!jobs_snapshot_.empty() || jobs_panel_open_) {
+                jobs_panel_open_ = !jobs_panel_open_;
+                if (jobs_panel_open_) {
+                    model_menu_open_ = false;
+                    permission_menu_open_ = false;
+                    session_context_menu_open_ = false;
+                }
+                request_frame();
+            }
+            return;
+        }
         if (busy_ && agent &&
             contains(system_action_rect(), event.x, event.y)) {
             (void)cancel_current_turn();
@@ -10058,6 +10130,11 @@ public:
             } else if (event.keysym == XKB_KEY_Escape) {
                 resolve_approval(false);
             }
+            return;
+        }
+        if (jobs_panel_open_ && event.keysym == XKB_KEY_Escape) {
+            jobs_panel_open_ = false;
+            request_frame();
             return;
         }
         if (account_panel_open_ && event.keysym == XKB_KEY_Escape) {
@@ -10434,6 +10511,7 @@ public:
         }
         theme_ = &theme;
         refresh_goal();
+        refresh_jobs_snapshot();
         auto *document_tester = document_hit_tester();
         libliui::ui::Canvas canvas(base, theme);
         (void)canvas.fill({0.0f, 0.0f, size->width, size->height}, 0.0f,
@@ -10942,6 +11020,29 @@ public:
         (void)canvas.draw_text(right.x + 18.0f, right.y + 62.0f,
                                "控制 · shell I/O", TextRole::caption,
                                ThemeColor::text_dim);
+        {
+            std::size_t running_jobs = 0;
+            for (const auto &job : jobs_snapshot_) {
+                if (!job.finished) {
+                    ++running_jobs;
+                }
+            }
+            libliui::ui::ButtonDesc jobs_button;
+            jobs_button.label =
+                running_jobs > 0
+                    ? "作业 " + std::to_string(running_jobs)
+                    : std::string("作业");
+            jobs_button.kind = libliui::ui::ButtonKind::secondary;
+            jobs_button.state =
+                (jobs_snapshot_.empty() && !jobs_panel_open_)
+                    ? libliui::ui::ButtonState::disabled
+                    : (jobs_panel_open_
+                           ? libliui::ui::ButtonState::focused
+                           : libliui::ui::ButtonState::none);
+            jobs_button.height = 30.0f;
+            (void)libliui::ui::draw_button(canvas, jobs_button_rect(),
+                                           jobs_button);
+        }
         if (busy_ && agent) {
             libliui::ui::ButtonDesc stop;
             stop.label = "停止";
@@ -11068,6 +11169,94 @@ public:
                 dialog.x + dialog.width - 240.0f,
                 dialog.y + dialog.height - 28.0f,
                 "数字键选择 · Esc 跳过", TextRole::caption,
+                ThemeColor::text_dim);
+        }
+        if (jobs_panel_open_ && !pending_question_ && !approval_command_) {
+            const std::size_t rows = jobs_snapshot_.size();
+            (void)canvas.base().fill_rect(
+                Rect{0.0f, 0.0f, size->width, size->height},
+                libliui::core::Color{0.0f, 0.0f, 0.0f, 0.58f}, 0.0f);
+            const Rect dialog = jobs_panel_rect(rows);
+            (void)canvas.fill(dialog, 20.0f, ThemeColor::elevated);
+            (void)canvas.stroke(dialog, 20.0f, 1.0f, ThemeColor::border);
+            (void)canvas.draw_text(dialog.x + 24.0f, dialog.y + 40.0f,
+                                   "shell 作业", TextRole::title,
+                                   ThemeColor::text);
+            (void)canvas.draw_text(
+                dialog.x + 24.0f, dialog.y + 68.0f,
+                rows == 0 ? std::string("当前没有 shell 作业")
+                          : "共 " + std::to_string(rows) +
+                                " 个作业 · 回合结束后仍可后台运行",
+                TextRole::caption, ThemeColor::text_dim);
+            const std::int64_t now_ms = main_now_unix_ms();
+            for (std::size_t index = 0;
+                 index < rows && index < jobs_panel_max_rows; ++index) {
+                const jing::Agent::ShellJobInfo &job =
+                    jobs_snapshot_[index];
+                const float row_y =
+                    dialog.y + 108.0f + 58.0f * static_cast<float>(index);
+                std::string state_text = job.finished
+                                             ? std::string("已结束")
+                                             : std::string("运行中 · ") +
+                                                   std::to_string(
+                                                       std::max<
+                                                           std::int64_t>(
+                                                           0,
+                                                           (now_ms -
+                                                            job.started_unix_ms) /
+                                                               1000)) +
+                                                   "s";
+                if (job.finished && job.has_exit_code) {
+                    state_text +=
+                        " · exit " + std::to_string(job.exit_code);
+                }
+                if (job.stop_requested && !job.finished) {
+                    state_text += " · 正在停止";
+                }
+                std::string headline = job.id + " · " + state_text;
+                if (job.tty) {
+                    headline += " · tty";
+                }
+                if (job.pid > 0) {
+                    headline += " · pid " + std::to_string(job.pid);
+                }
+                (void)canvas.draw_text(dialog.x + 24.0f,
+                                       row_y + 20.0f, headline,
+                                       TextRole::body, ThemeColor::text);
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f, row_y + 42.0f,
+                    ellipsize_utf8(job.command, 58), TextRole::caption,
+                    ThemeColor::text_dim);
+                if (!job.finished) {
+                    libliui::ui::ButtonDesc stop;
+                    stop.label = "停止";
+                    stop.kind = libliui::ui::ButtonKind::secondary;
+                    stop.height = 34.0f;
+                    (void)libliui::ui::draw_button(
+                        canvas, jobs_row_stop_rect(index, rows), stop);
+                }
+            }
+            if (rows > jobs_panel_max_rows) {
+                (void)canvas.draw_text(
+                    dialog.x + 24.0f,
+                    dialog.y + 108.0f +
+                        58.0f * static_cast<float>(jobs_panel_max_rows) +
+                        14.0f,
+                    "…还有 " +
+                        std::to_string(rows - jobs_panel_max_rows) +
+                        " 个作业未显示",
+                    TextRole::caption, ThemeColor::text_dim);
+            }
+            libliui::ui::ButtonDesc close;
+            close.label = "关闭";
+            close.kind = libliui::ui::ButtonKind::secondary;
+            close.height = 34.0f;
+            (void)libliui::ui::draw_button(canvas, jobs_close_rect(rows),
+                                           close);
+            (void)canvas.draw_text(
+                dialog.x + dialog.width - 220.0f,
+                dialog.y + dialog.height - 26.0f,
+                "Esc 关闭 · 点击“停止”结束作业", TextRole::caption,
                 ThemeColor::text_dim);
         }
         if (permission_menu_open_ && !account_panel_open_ &&
@@ -11686,6 +11875,51 @@ private:
                     return LIBLIUI_RESULT_INVALID_ARGUMENT;
                 }
                 app->resolve_question(false, index);
+                return finish();
+            }
+            if (node_view == "jing.jobs") {
+                if (app->jobs_snapshot_.empty() &&
+                    !app->jobs_panel_open_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->jobs_panel_open_ = !app->jobs_panel_open_;
+                if (app->jobs_panel_open_) {
+                    app->model_menu_open_ = false;
+                    app->permission_menu_open_ = false;
+                    app->session_context_menu_open_ = false;
+                }
+                return finish();
+            }
+            if (node_view == "jing.jobs.close") {
+                if (!app->jobs_panel_open_) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                app->jobs_panel_open_ = false;
+                return finish();
+            }
+            if (node_view.starts_with("jing.jobs.stop.")) {
+                if (!app->jobs_panel_open_ || !app->agent) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                const std::string_view suffix =
+                    node_view.substr(
+                        std::string_view("jing.jobs.stop.").size());
+                std::size_t index = 0;
+                const auto parsed = std::from_chars(
+                    suffix.data(), suffix.data() + suffix.size(),
+                    index);
+                if (parsed.ec != std::errc() ||
+                    parsed.ptr != suffix.data() + suffix.size() ||
+                    index >= app->jobs_snapshot_.size()) {
+                    return LIBLIUI_RESULT_INVALID_ARGUMENT;
+                }
+                if (app->jobs_snapshot_[index].finished) {
+                    return LIBLIUI_RESULT_INVALID_STATE;
+                }
+                (void)app->agent->request_stop_job(
+                    app->jobs_snapshot_[index].id);
+                app->status = "正在停止 " +
+                              app->jobs_snapshot_[index].id;
                 return finish();
             }
             if (node_view == "jing.goal.toggle") {
@@ -13088,11 +13322,23 @@ private:
         return false;
     }
 
+    void refresh_jobs_snapshot() {
+        if (!agent) {
+            jobs_snapshot_.clear();
+            return;
+        }
+        jobs_snapshot_ = agent->shell_job_snapshot();
+        if (jobs_snapshot_.empty()) {
+            jobs_panel_open_ = false;
+        }
+    }
+
     void sync_world() {
         if (world_ == nullptr || !world_dirty_) {
             return;
         }
         world_dirty_ = false;
+        refresh_jobs_snapshot();
         const auto set_node = [&](const libliui_agency_node_desc &node) {
             (void)libliui_agency_world_set_node(world_, &node);
         };
@@ -13230,6 +13476,137 @@ private:
             stop_node.actions = invoke_actions;
             stop_node.action_count = 1;
             set_dynamic_node(stop_node);
+        }
+
+        {
+            std::size_t running_jobs = 0;
+            std::string jobs_description;
+            for (const auto &job : jobs_snapshot_) {
+                if (!job.finished) {
+                    ++running_jobs;
+                }
+                if (!jobs_description.empty()) {
+                    jobs_description += "; ";
+                }
+                jobs_description += job.id + " ";
+                jobs_description += job.finished ? "已结束" : "运行中";
+                jobs_description += " · " + job.command;
+            }
+            libliui_agency_node_desc jobs_node{};
+            jobs_node.struct_size =
+                static_cast<std::uint32_t>(sizeof(jobs_node));
+            jobs_node.id = "jing.jobs";
+            jobs_node.parent = "jing.window";
+            jobs_node.role = "button";
+            jobs_node.name = "作业";
+            jobs_node.description =
+                jobs_description.empty() ? "当前没有 shell 作业"
+                                         : jobs_description.c_str();
+            const std::string jobs_value =
+                jobs_snapshot_.empty()
+                    ? std::string("0")
+                    : std::to_string(running_jobs) + "/" +
+                          std::to_string(jobs_snapshot_.size());
+            jobs_node.value = jobs_value.c_str();
+            const Rect bounds = jobs_button_rect();
+            jobs_node.bounds[0] = bounds.x;
+            jobs_node.bounds[1] = bounds.y;
+            jobs_node.bounds[2] = bounds.width;
+            jobs_node.bounds[3] = bounds.height;
+            jobs_node.flags =
+                (jobs_panel_open_ ? LIBLIUI_AGENCY_NODE_CHECKED : 0u) |
+                (jobs_snapshot_.empty() && !jobs_panel_open_
+                     ? LIBLIUI_AGENCY_NODE_DISABLED
+                     : 0u);
+            jobs_node.actions = invoke_actions;
+            jobs_node.action_count = 1;
+            set_dynamic_node(jobs_node);
+            if (jobs_panel_open_) {
+                const std::size_t rows = jobs_snapshot_.size();
+                const Rect panel = jobs_panel_rect(rows);
+                libliui_agency_node_desc panel_node{};
+                panel_node.struct_size =
+                    static_cast<std::uint32_t>(sizeof(panel_node));
+                panel_node.id = "jing.jobs.panel";
+                panel_node.parent = "jing.window";
+                panel_node.role = "dialog";
+                panel_node.name = "shell 作业";
+                panel_node.description = "后台 shell 作业列表";
+                panel_node.value = jobs_value.c_str();
+                panel_node.bounds[0] = panel.x;
+                panel_node.bounds[1] = panel.y;
+                panel_node.bounds[2] = panel.width;
+                panel_node.bounds[3] = panel.height;
+                set_dynamic_node(panel_node);
+                for (std::size_t index = 0;
+                     index < rows && index < jobs_panel_max_rows;
+                     ++index) {
+                    const jing::Agent::ShellJobInfo &job =
+                        jobs_snapshot_[index];
+                    libliui_agency_node_desc row{};
+                    row.struct_size =
+                        static_cast<std::uint32_t>(sizeof(row));
+                    const std::string row_id =
+                        "jing.jobs.row." + std::to_string(index);
+                    row.id = row_id.c_str();
+                    row.parent = "jing.jobs.panel";
+                    row.role = "label";
+                    row.name = job.id.c_str();
+                    row.description = job.command.c_str();
+                    const std::string row_value =
+                        job.id +
+                        (job.finished
+                             ? std::string(" 已结束")
+                             : std::string(" 运行中"));
+                    row.value = row_value.c_str();
+                    const Rect row_rect = jobs_row_stop_rect(index, rows);
+                    row.bounds[0] = panel.x + 24.0f;
+                    row.bounds[1] = row_rect.y - 8.0f;
+                    row.bounds[2] = panel.width - 150.0f;
+                    row.bounds[3] = 50.0f;
+                    row.flags = LIBLIUI_AGENCY_NODE_HAS_TEXT;
+                    set_dynamic_node(row);
+                    if (!job.finished) {
+                        libliui_agency_node_desc stop_button{};
+                        stop_button.struct_size =
+                            static_cast<std::uint32_t>(
+                                sizeof(stop_button));
+                        const std::string stop_id =
+                            "jing.jobs.stop." + std::to_string(index);
+                        stop_button.id = stop_id.c_str();
+                        stop_button.parent = row_id.c_str();
+                        stop_button.role = "button";
+                        stop_button.name = "停止";
+                        stop_button.description = "停止这个作业";
+                        stop_button.bounds[0] = row_rect.x;
+                        stop_button.bounds[1] = row_rect.y;
+                        stop_button.bounds[2] = row_rect.width;
+                        stop_button.bounds[3] = row_rect.height;
+                        stop_button.flags =
+                            LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                        stop_button.actions = invoke_actions;
+                        stop_button.action_count = 1;
+                        set_dynamic_node(stop_button);
+                    }
+                }
+                libliui_agency_node_desc close_button{};
+                close_button.struct_size =
+                    static_cast<std::uint32_t>(sizeof(close_button));
+                close_button.id = "jing.jobs.close";
+                close_button.parent = "jing.jobs.panel";
+                close_button.role = "button";
+                close_button.name = "关闭";
+                close_button.description = "关闭作业面板";
+                const Rect close_rect = jobs_close_rect(rows);
+                close_button.bounds[0] = close_rect.x;
+                close_button.bounds[1] = close_rect.y;
+                close_button.bounds[2] = close_rect.width;
+                close_button.bounds[3] = close_rect.height;
+                close_button.flags = LIBLIUI_AGENCY_NODE_FOCUSABLE;
+                close_button.actions = invoke_actions;
+                close_button.action_count = 1;
+                set_dynamic_node(close_button);
+            }
         }
 
         static const char *wish_actions[] = {
@@ -15161,6 +15538,8 @@ private:
     bool system_scroll_to_bottom_ = false;
     std::optional<std::string> approval_command_;
     std::optional<jing::UserQuestion> pending_question_;
+    bool jobs_panel_open_ = false;
+    std::vector<jing::Agent::ShellJobInfo> jobs_snapshot_;
     std::optional<jing::Goal> goal_;
     std::thread worker_;
     std::atomic<bool> worker_finished_{false};

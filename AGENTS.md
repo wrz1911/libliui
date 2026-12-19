@@ -1018,6 +1018,30 @@
     `--autostart`/`--hidden` 启动后调用 `hide_window_to_tray(false, false)`
     最小化到托盘且不发通知；注意 `hide_window_to_tray` 的第三个参数
     `notify` 默认 true，不要破坏 by_agent 行为。
+  - 景的 shell 作业视图（`agent.cpp`/`main.cpp`）：`Agent::ShellJobInfo`
+    （公共嵌套结构：id/command/pid/tty/finished/background/stop_requested/
+    started_unix_ms/pending_*_bytes/exit_code/has_exit_code）、
+    `shell_job_snapshot()`（锁 jobs_mutex_ 后逐作业锁 mutex；无 const）、
+    `request_stop_job(id)`（只置 stop_requested + notify，绝不能在 UI 线程
+    调会等 2s 的 `stop_shell`）；ShellJob 新增 `started_unix_ms`（创建时填
+    system_clock ms）。main.cpp：`jobs_button_rect()`（右栏标题行，位于
+    `system_action_rect()` 左侧，x = panel.x+panel.width-172, y+20, 74x30）、
+    `jobs_panel_rect(rows)`/`jobs_row_stop_rect(row, rows)`/
+    `jobs_close_rect(rows)`、`jobs_panel_max_rows = 6`；App 成员
+    `jobs_panel_open_`、`jobs_snapshot_` 与 `refresh_jobs_snapshot()`（在
+    `draw()` 开头与 `sync_world()` 开头调用；快照为空会自动关面板）。
+    交互：handle_pointer 最前面拦截打开的面板（关闭/停止按钮），
+    handle_key 在 account_panel 之前处理 Esc；作业按钮点击切换面板。
+    World 节点：`jing.jobs`（button，value `运行中/总数` 或 `0`，空且未打开
+    时 DISABLED、打开时 CHECKED）、`jing.jobs.panel`、`jing.jobs.row.<i>`、
+    `jing.jobs.stop.<i>`、`jing.jobs.close`；world_action 的 invoke 分支处理
+    `jing.jobs`/`jing.jobs.close`/`jing.jobs.stop.<i>`。注意 `ButtonState`
+    没有 active，用 `focused` 表示打开态。测试 `jing.jobs_view` 必须等
+    `jing.status` 为“待命”后再点面板：`shell` 工具的 observe_ms 窗口内
+    作业已在 jobs_ 里但工具调用尚未返回（曾因 agency 动作比 150ms 观察还快
+    导致误判“停止后作业消失”——实际是 run_shell 在 observe 结束看到
+    finished 后按正常路径 erase）。`jing.permission` 节点的 value 是中文
+    标签“完全权限”，不是 key。
   - 景的跨轮 watch 与定时器（`agent.cpp`/`main.cpp`）：
     `run_turn()` 不再调用 `cleanup_watches()`（只在 `~Agent()` 调用），
     `fs_watch` 的 tool 描述写明跨回合保持打开，新增 `fs_watch_list`（列出

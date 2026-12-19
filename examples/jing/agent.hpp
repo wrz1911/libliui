@@ -387,6 +387,27 @@ public:
         return settings_.workspace_root;
     }
 
+    // Lightweight snapshot of a shell job for the UI job view and the
+    // agency world; shell_job_snapshot() returns these in job-id order.
+    struct ShellJobInfo {
+        std::string id;
+        std::string command;
+        std::int32_t pid = 0;
+        bool tty = false;
+        bool finished = false;
+        bool background = false;
+        bool stop_requested = false;
+        std::int64_t started_unix_ms = 0;
+        std::uint64_t pending_stdout_bytes = 0;
+        std::uint64_t pending_stderr_bytes = 0;
+        std::int32_t exit_code = 0;
+        bool has_exit_code = false;
+    };
+    [[nodiscard]] std::vector<ShellJobInfo> shell_job_snapshot();
+    // Ask a running job to stop without waiting for it (safe on the UI
+    // thread); returns false for an unknown job id.
+    bool request_stop_job(std::string_view job_id);
+
     // One-shot timer scheduled by the schedule_timer tool. The host removes
     // a due timer with take_due_timer() and starts a fresh turn using its
     // prompt text.

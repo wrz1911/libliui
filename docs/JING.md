@@ -186,6 +186,10 @@ Agent Loop 首版已在景应用内实现。只有出现第二个复用者时，
   `session.read`；
 - `jing.agent` 验证 `fs_watch` 创建后新文件产生的事件、`fs_watch_poll`
   返回路径/事件名和 `fs_watch_close` 释放；
+- `jing.agent` 验证 `shell_job_snapshot()` 返回运行中作业的 id/命令/启动
+  时间、未知 id 的 `request_stop_job` 返回 false、`request_stop_job` 让作业
+  结束并在快照里变成 finished；`jing.jobs_view` 验证作业视图 World 节点与
+  面板交互；
 - `jing.agent` 验证 `fs_watch` 跨回合存活：第一回合建立的 watch 在第二回合
   仍出现在 `fs_watch_list` 并继续报告新事件，`fs_watch_close` 才释放；
 - `jing.agent` 验证定时器：`schedule_timer` 返回 `timer-1`/`timer-2`、
@@ -602,6 +606,12 @@ World 还暴露界面上的可操作控件，节点 ID 与布局同步：
 - `jing.new_chat`、`jing.fork`、`jing.export`、`jing.settings`、
   `jing.permission`、`jing.model`、`jing.send` 是按钮，提供 `invoke` action；
   `jing.stop` 只在本回合运行中出现；
+- `jing.jobs` 是右栏标题行的“作业”按钮（value `运行中/总数`，description
+  列出每个作业的 id、状态与命令，无作业时 disabled），`invoke` 打开/关闭
+  作业面板；面板打开时出现 `jing.jobs.panel`（dialog）、
+  `jing.jobs.row.<i>`（label，value 带“运行中/已结束”）与每个未结束作业的
+  `jing.jobs.stop.<i>` 按钮（`invoke` 只标记停止，不阻塞界面）、
+  `jing.jobs.close`；面板最多显示 6 行；
 - `jing.sessions` 是会话列表分组，子节点 `jing.session.<id>` 提供 `invoke`
   action 打开会话并带当前会话的 `selected` 状态；搜索激活时改为
   `jing.search_results` 与 `jing.search_result.<session_id>.<seq>`；
@@ -846,6 +856,15 @@ shell 不再等于“阻塞到命令结束”。`shell` 工具先启动任务，
   pending 丢弃字节数、command，含已结束未收取的）；后续回合可用同一个
   `job_id` 继续 `shell_poll` 收取结果或 `shell_stop` 停止；Agent 不再向历史
   追加“仍有运行中的 shell 任务”的强制续轮提醒；
+- 作业视图：右栏标题行有“作业”按钮（有运行中作业时显示 `作业 N`，
+  否则在无作业时禁用）；点击打开模态面板（`shell 作业`）列出每个作业的
+  id、运行中/已结束（含耗时、pid、tty、exit code、正在停止）与命令，运行中
+  的行带“停止”按钮（`Agent::request_stop_job()` 只置 `stop_requested` 并
+  notify，不在 UI 线程等待），Esc 或“关闭”收起；`Agent::shell_job_snapshot()`
+  给界面与 agency World 提供轻量快照（id/command/pid/tty/finished/background/
+  stop_requested/started_unix_ms/pending 字节数/exit_code），App 在每帧与
+  `sync_world()` 刷新；`jing.jobs_view` 通过 agency socket 在真实窗口里验证
+  节点出现、打开面板、点“停止”让作业结束并变成“已结束”、关闭面板；
 - 待取输出有上限（背压）：每个作业的 `pending_stdout`/`pending_stderr` 最多
   保留最新 `shell_pending_limit_bytes`（默认 1 MiB，0 为不限），洪水输出
   未 poll 时丢弃最旧字节并累计丢弃计数；超出 125% 才裁剪一次以避免每块

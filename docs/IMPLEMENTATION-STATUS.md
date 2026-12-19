@@ -821,8 +821,8 @@
   `session.list`/`session.open`/`permission.set`/`model.set` 命令）；首版在 `examples/jing`，测试
   `jing.agent`、`jing.sessions`、`jing.ui_smoke`、`jing.agency`、
   `jing.agency_remote`、`jing.scroll`、`jing.icon`、`jing.instance`、
-  `jing.notify` 与 `jing.timer`，`jing.atspi` 通过真实 AT-SPI 客户端覆盖
-  设置/页签；
+  `jing.notify`、`jing.timer` 与 `jing.jobs_view`，`jing.atspi` 通过真实
+  AT-SPI 客户端覆盖设置/页签；
 - 与工具壳式 Agent 的最大区别：景把系统能力原生链接进 Agent 进程，默认
   本地不额外起 Node/DSH 工具运行时或 HTTP 桥；shell/PTY 任务、原生文件
   句柄和流式输出在进程内保持。性能取向是减少重复启动、跨层往返和数据
@@ -970,6 +970,13 @@
 - 当前会话模型/思考强度：发送按钮左侧模型按钮支持
   `deepseek-flash`/`deepseek-v4-pro` 与 `none`/`low`/`high`/`max`，设置
   存入 `session_settings` 并随会话切换恢复；
+- 景的 shell 作业视图：右栏标题行“作业”按钮（运行中数量）+ 模态作业
+  面板（id/状态/耗时/pid/tty/退出码/命令 + 每行“停止” + 关闭/Esc）；
+  `Agent::shell_job_snapshot()`（含 started_unix_ms）与
+  `Agent::request_stop_job()` 非阻塞停止；agency World 暴露 `jing.jobs`、
+  `jing.jobs.panel`、`jing.jobs.row.<i>`、`jing.jobs.stop.<i>`、
+  `jing.jobs.close`；`jing.agent` 覆盖快照/停止 API，`jing.jobs_view` 在真实
+  窗口里用 agency socket 走完打开→停止→已结束→关闭；
 - 景的 shell 资源边界与背压：每个作业的 pending stdout/stderr 受
   `shell_pending_limit_bytes`（默认 1 MiB，超 125% 裁剪保留最新字节）限制，
   running 结果与 `shell_jobs` 报告丢弃字节数；本地 shell 作业创建 cgroup v2

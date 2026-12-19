@@ -2988,5 +2988,87 @@ int main() {
               "refused timer is not stored");
     }
 
+
+    {
+        // shell_job_snapshot()/request_stop_job(): the UI job view's data
+        // source. A running job appears with its command and start time; a
+        // stop request ends it without blocking; unknown ids return false.
+        jing::AgentSettings snapshot_settings = settings;
+        snapshot_settings.shell_observe_ms = 100;
+        int snapshot_calls = 0;
+        std::string job_id;
+        std::vector<jing::Agent::ShellJobInfo> running_snapshot;
+        bool stop_requested_ok = false;
+        int after_stop_calls = 0;
+        auto snapshot_model = [&](const nlohmann::json &request)
+            -> std::expected<nlohmann::json, std::string> {
+            ++snapshot_calls;
+            const std::string observation = tool_content(request);
+            if (snapshot_calls == 1) {
+                return assistant_shell_response(
+                    "call-snapshot", "sleep 30");
+            }
+            if (snapshot_calls == 2) {
+                check(observation.find("status: running") !=
+                          std::string::npos,
+                      "snapshot job is running");
+                const auto position = observation.find("job_id: ");
+                if (position != std::string::npos) {
+                    const auto end = observation.find('\n', position + 8);
+                    job_id = observation.substr(
+                        position + 8,
+                        end == std::string::npos
+                            ? std::string::npos
+                            : end - (position + 8));
+                }
+                return assistant_text_response("作业已运行。");
+            }
+            ++after_stop_calls;
+            return assistant_text_response("作业已停止。");
+        };
+        auto snapshot_agent = std::make_unique<jing::Agent>(
+            snapshot_settings, snapshot_model,
+            [](std::string_view) { return true; },
+            [](const jing::AgentEvent &) {});
+        check(snapshot_agent->run_turn("启动后台作业"),
+              "snapshot job turn completes");
+        check(!job_id.empty(), "snapshot job id observed");
+        running_snapshot = snapshot_agent->shell_job_snapshot();
+        bool found_running = false;
+        for (const auto &info : running_snapshot) {
+            if (info.id == job_id) {
+                found_running = !info.finished && info.command == "sleep 30" &&
+                                info.started_unix_ms > 0;
+            }
+        }
+        check(found_running,
+              "shell_job_snapshot shows the running job with command and "
+              "start time");
+        check(!snapshot_agent->request_stop_job("shell-404"),
+              "request_stop_job rejects unknown job ids");
+        stop_requested_ok = snapshot_agent->request_stop_job(job_id);
+        check(stop_requested_ok,
+              "request_stop_job accepts a running job");
+        // Wait until the job finishes (the worker observes stop_requested).
+        bool finished_seen = false;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < deadline) {
+            const auto snapshot = snapshot_agent->shell_job_snapshot();
+            for (const auto &info : snapshot) {
+                if (info.id == job_id && info.finished) {
+                    finished_seen = true;
+                }
+            }
+            if (finished_seen) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        check(finished_seen,
+              "request_stop_job ends the job and the snapshot says finished");
+        snapshot_agent.reset();
+    }
+
     return failures == 0 ? 0 : 1;
 }

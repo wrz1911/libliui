@@ -2593,6 +2593,7 @@ struct Agent::ShellJob {
     std::string pending_stderr;
     std::uint64_t pending_stdout_dropped = 0;
     std::uint64_t pending_stderr_dropped = 0;
+    std::int64_t started_unix_ms = 0;
     std::string cgroup;
     std::int32_t pid = 0;
     int stdin_write_fd = -1;
@@ -2892,6 +2893,10 @@ std::string Agent::run_shell(std::string_view arguments) {
     job->id = "shell-" + std::to_string(next_job_id_++);
     job->command = command;
     job->turn = current_turn_.load();
+    job->started_unix_ms = static_cast<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count());
     int stdin_read = -1;
     if (tty) {
         job->tty = true;
@@ -3190,7 +3195,7 @@ std::string Agent::stop_shell(std::string_view arguments) {
     lock.unlock();
     {
         std::lock_guard jobs_lock(jobs_mutex_);
-        jobs_.erase(job->id);
+            jobs_.erase(job->id);
     }
     if (!result) {
         return "shell 执行失败: " + result.error();
@@ -5897,6 +5902,45 @@ std::string Agent::list_shell_jobs(std::string_view arguments) {
     nlohmann::json result = nlohmann::json::object();
     result["jobs"] = std::move(jobs);
     return result.dump(2);
+}
+
+std::vector<Agent::ShellJobInfo> Agent::shell_job_snapshot() {
+    std::vector<ShellJobInfo> snapshot;
+    std::lock_guard lock(jobs_mutex_);
+    snapshot.reserve(jobs_.size());
+    for (const auto &[id, job] : jobs_) {
+        ShellJobInfo info;
+        info.id = id;
+        info.command = truncate_text(job->command, 300);
+        info.background = job->background;
+        std::lock_guard job_lock(job->mutex);
+        info.pid = job->pid;
+        info.tty = job->tty;
+        info.finished = job->finished;
+        info.stop_requested = job->stop_requested;
+        info.started_unix_ms = job->started_unix_ms;
+        info.pending_stdout_bytes = job->pending_stdout.size();
+        info.pending_stderr_bytes = job->pending_stderr.size();
+        if (job->finished && job->result) {
+            info.exit_code = job->result->exit_code;
+            info.has_exit_code = true;
+        }
+        snapshot.push_back(std::move(info));
+    }
+    return snapshot;
+}
+
+bool Agent::request_stop_job(std::string_view job_id) {
+    auto job = find_job(job_id);
+    if (!job) {
+        return false;
+    }
+    {
+        std::lock_guard lock(job->mutex);
+        job->stop_requested = true;
+    }
+    job->cv.notify_all();
+    return true;
 }
 
 std::vector<std::string> Agent::take_queued_messages() {
