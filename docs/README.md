@@ -3,7 +3,8 @@
 这里是当前设计、契约与实现的地图。libliui 由公共机制层
 `libliui_core` / `libliui_ui`、可选 World 内核 `libliui_agency`、World
 投影模块与 `libliui_agency_host` 组合根组成；Agent、AT-SPI、Canvas 与 UI 共享
-同一个 World。项目当前处于稳定维护阶段（B-448），不再新增功能。景（jing）是
+同一个 World。Canvas 当前处于功能推进阶段（A-33），其他模块继续按稳定维护
+（B-448）处理。景（jing）是
 libliui 当前持续维护、可验证的真实应用段，也是
 离火烧出的第一块真实投影；它不是框架核心的一部分。
 
@@ -24,12 +25,14 @@ libliui 当前持续维护、可验证的真实应用段，也是
 4. [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md)：Canvas Core 完备性契约；
    Path / Paint / Layer / Image / Text / Material 与对象模型。
 5. [`CANVAS-USAGE.md`](CANVAS-USAGE.md)：公开 Canvas 入口、生命周期、
-  坐标/文字、Material shader 最小接口与 Fresh-Agent 验收缺口。
-6. [`MODULES.md`](MODULES.md)：公共层、语义内核、World 投影模块和可选模块。
-7. [`WORLD-COVERAGE.md`](WORLD-COVERAGE.md)：参考应用的 World 投影、动作、命令、输入、时间、render 覆盖清单与缺口。
-8. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
+   坐标/文字、Material shader 最小接口与 Fresh-Agent 验收缺口。
+6. [`CANVAS-ROADMAP.md`](CANVAS-ROADMAP.md)：Canvas 能力审计、ImGui/Canvas-2D
+   对照、下一批功能优先级与调研来源。
+7. [`MODULES.md`](MODULES.md)：公共层、语义内核、World 投影模块和可选模块。
+8. [`WORLD-COVERAGE.md`](WORLD-COVERAGE.md)：参考应用的 World 投影、动作、命令、输入、时间、render 覆盖清单与缺口。
+9. [`JING.md`](JING.md)：景的完整主书——定位、运行、机器记忆、备份、
    用户须知与法律边界；先读 §6 的“用户须知：数据、法律与安全边界”。
-9. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
+10. [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md)：当前代码基线、
    构建/测试命令、模块与示例入口。
 
 ## 契约与实现文档

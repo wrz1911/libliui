@@ -595,12 +595,15 @@ header libliui/core/path.h
     field color_matrix : float[20] @byte=92
     field shadow : libliui_shadow @byte=172
   struct libliui_core_path incomplete
-  struct libliui_core_stroke_style size=20 align=4
+  struct libliui_core_stroke_style size=40 align=8
     field struct_size : uint32_t @byte=0
     field width : float @byte=4
     field cap : uint32_t @byte=8
     field join : uint32_t @byte=12
     field miter_limit : float @byte=16
+    field dashes : const float * @byte=24
+    field dash_count : uint32_t @byte=32
+    field dash_offset : float @byte=36
   typedef libliui_core_paint = struct libliui_core_paint
   typedef libliui_core_paint_blend = enum libliui_core_paint_blend
   typedef libliui_core_paint_filter = enum libliui_core_paint_filter

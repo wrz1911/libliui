@@ -322,6 +322,8 @@ int main(int argc, char **argv) {
         style.cap = libliui::core::StrokeCap::square;
         style.join = libliui::core::StrokeJoin::miter;
         style.miter_limit = 4.0f;
+        style.dashes = {6.0f, 4.0f};
+        style.dash_offset = 1.0f;
         results.styled_stroke =
             libliui::core::stroke_path_style(
                 canvas, transformed_path, Color{0.4f, 0.2f, 0.9f, 0.7f},

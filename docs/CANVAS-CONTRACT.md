@@ -1,7 +1,7 @@
 # libliui Canvas Core 契约 v0
 
-> 状态：设计契约 0.1（2026-12-17）。Path 几何内核已有 v0 实现，其余对象与
-> 渲染路径仍按本契约推进。
+> 状态：设计契约 0.1（2026-12-19）。Path 几何内核与主要绘制路径已有实现，
+> 其余能力按本契约与 [CANVAS-ROADMAP.md](CANVAS-ROADMAP.md) 推进。
 > 总纲见 [PRINCIPLES.md](PRINCIPLES.md)。Canvas 是 World 的像之门；它与
 > Agency 同级，不是控件库，也不是一组固定图元函数的集合。
 >
@@ -34,7 +34,9 @@
   shaping 环境决定；当前尚未缓存字形或 BuiltLayout；
 - 路径描边：`libliui_core_canvas_stroke_path` / C++26 `stroke_path` 以及
   styled `stroke_path_style`；支持 butt/round/square cap、miter/round/bevel
-  join、miter limit；用局部坐标的“线段四边形 + cap/join 多边形”并集再按
+  join、miter limit、虚线模式与 dash offset（B-586：`dashes`/`dash_count`/
+  `dash_offset`；奇数列表重复为偶数，逐 subpath 重置，闭合轮廓跨接缝合并/保持
+  闭合）；用局部坐标的“线段四边形 + cap/join 多边形”并集再按
   non-zero 填充，闭合轮廓保持内部镂空，仿射变换作为整体作用于描边几何；
 - Layer v0：`libliui_core_layer_*` / C++ `Layer`；`begin_layer`/`begin_layer_bounds`/
   `end_layer` 将后续绘制捕获到离屏 render texture，再以 image/masked-layer/
@@ -127,7 +129,7 @@
 - Paint 已支持 shadow/glow filter：`libliui_core_paint.shadow` 提供颜色、偏移、
   模糊半径；`Paint::set_shadow()`/`set_glow()` 走相同的类型化接口。内容先以
   color-matrix 变成阴影色轮廓，再经 Layer blur 合成到内容后方；glow 忽略偏移。
-- **尚未实现**：既有绘制函数的状态变换兼容和与 Agency 的对象身份关联。
+- **尚未实现**：既有 draw* 与 Agency 对象身份的关联（既有变换兼容已落地）。
 
 Path 已支持 Canvas-2D 风格的 `arcTo` 圆角（`libliui_core_path_arc_to` /
 `Path::arc_to`）：它把角弧按不超过 90° 的椭圆弧段近似成三次 Bézier，保留
@@ -252,7 +254,7 @@ Path 构成，不应变成互相独立的底层类别。
 - 多子路径（contour）；
 - 填充规则：非零环绕、奇偶；
 - 描边：线宽、连接（miter/round/bevel）、端点（butt/round/square）、
-  虚线/偏移（cap/join/dash 的基础形式）；
+  虚线/偏移（cap/join/dash 的基础形式；虚线/offset 已实现，B-586）；
 - 裁剪：以 Path 作为 clip；
 - 命中测试：点/区域与填充/描边的命中查询；
 - flatten/tessellation 的结果不被应用依赖为 ABI，但测量与命中必须与绘制
@@ -268,8 +270,8 @@ Paint 是可复用、可组合的绘制属性：
 - 线性、径向、锥形渐变；
 - 图片/纹理图案；
 - 混合模式；
-- 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur 与
-  color-matrix；
+- 滤波/效果（阴影、模糊、颜色矩阵、发光等）；当前已实现 blur、color-matrix、
+  shadow/glow；
 - 由 Material 表达的自定义效果。
 
 渐变和滤波不得各有一套独立的坐标系；它们附着在 Canvas 当前状态上。

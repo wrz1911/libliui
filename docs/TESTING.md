@@ -3518,3 +3518,17 @@ bash scripts/bench-canvas.sh 4
 - `fill.recreated_path_hit_512` 覆盖每帧重建 Path 的命中路径；
 - 性能数据见 [PERFORMANCE.md](PERFORMANCE.md) 的“Canvas 路径掩码（内容键，
   B-584）”一节。
+
+
+## 156. Path 虚线描边（B-586，2026-12-19）
+
+```sh
+ctest --test-dir build -R '^(core\.path|core\.canvas_core_offscreen|core\.abi_headers)$' --output-on-failure
+```
+
+- `libliui_core_stroke_style` 追加 `dashes`/`dash_count`/`dash_offset`，旧
+  `struct_size` 保持实线；C++ `StrokeStyle` 增加 `dashes`/`dash_offset`；
+- 虚线模式支持奇数次重复为偶数、逐 subpath 起点和偏移、正/负 offset；
+- 闭合轮廓跨接缝的可见段合并，整段可见时保持闭合描边；
+- 公共 Canvas 测试验证虚线可见/空隙像素、非法 dash 数组拒绝；
+- 断言与 ABI 快照更新见 `core.path` 与 `core.abi_headers`。

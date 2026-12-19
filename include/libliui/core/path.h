@@ -39,6 +39,17 @@ typedef struct libliui_core_stroke_style {
     uint32_t join;
     /* Maximum miter length / stroke width; >= 1; over limit falls back to bevel. */
     float miter_limit;
+    /*
+     * Appended dash pattern, in logical pixels. `dashes` is borrowed for the
+     * duration of the draw call only. A nonempty pattern contains finite
+     * positive lengths and alternates dash/gap; an odd count is repeated to
+     * make an even pattern. `dash_offset` may be negative and finite. The
+     * pattern and offset restart at each subpath. Structs whose struct_size
+     * stops at miter_limit keep the previous solid-stroke behavior.
+     */
+    const float *dashes;
+    uint32_t dash_count;
+    float dash_offset;
 } libliui_core_stroke_style;
 
 typedef enum libliui_core_paint_blend {
@@ -159,16 +170,16 @@ libliui_core_path_contains(const libliui_core_path *path, float x, float y,
                            float tolerance, bool *out_hit);
 
 /*
- * Fills path into an active window canvas using its fill rule. The first
- * implementation rasterizes an antialiased coverage mask and composites it
- * through the image pipeline, caching the mask per path/generation/scale.
- * Paths are logical-pixel geometry; color alpha is the fill alpha.
+ * Fills path into an active window canvas using its fill rule. Fill masks are
+ * cached by authored geometry, fill rule, scale and transform; equal geometry
+ * in distinct Path objects shares a mask. Paths are logical-pixel geometry;
+ * color alpha is the fill alpha.
  */
 LIBLIUI_API libliui_result
 libliui_core_canvas_fill_path(libliui_core_canvas *canvas,
                               const libliui_core_path *path,
                               libliui_color color);
-/* Paint variant of fill_path; supports solid and path-local linear gradients. */
+/* Paint variant of fill_path; supports solid, gradient, image and Material. */
 LIBLIUI_API libliui_result
 libliui_core_canvas_fill_path_paint(libliui_core_canvas *canvas,
                                     const libliui_core_path *path,
@@ -184,9 +195,10 @@ libliui_core_canvas_stroke_path(libliui_core_canvas *canvas,
                                 libliui_color color, float width);
 
 /*
- * Styled stroke. Width is in path-local logical units; caps/joins are
+ * Styled stroke. Width is in path-local logical units; caps/joins/dashes are
  * transformed with the path under the current Canvas transform. miter_limit
  * is the maximum miter length / stroke width and falls back to bevel above it.
+ * Dashes are optional; see libliui_core_stroke_style.
  */
 LIBLIUI_API libliui_result
 libliui_core_canvas_stroke_path_style(libliui_core_canvas *canvas,

@@ -224,3 +224,14 @@ ABI header inventory matches: 119 headers covered by 11 snapshots; 30 shared tar
 - `core.input_wayland` 验证公共注入的 down/move/up 序列与坐标；Notepad 用
   触摸触发帮助菜单，UI preview 用触摸移动滑块；`core.abi_symbols`/
   `core.abi_headers` 已更新并通过。
+
+
+## 13. 冻结后兼容追加：Path 虚线样式（B-586）
+
+- `libliui_core_stroke_style` 在原有前缀之后追加 `dashes`、`dash_count` 和
+  `dash_offset`；旧调用方按原 `struct_size` 只包含前 20 字节时继续保持实线
+  语义，新结构体大小为 40、指针字段位于 byte 24；
+- 未新增公共符号或头文件，公共 C 头与共享 target 数量不变；C++ `StrokeStyle`
+  追加 `std::vector<float> dashes` 与 `dash_offset` 属于源码级追加；
+- `core.abi_headers` 快照更新；`core.path` 覆盖虚线/offset/奇数重复，
+  `core.canvas_core_offscreen` 覆盖公共 Canvas 虚线绘制与非法数组拒绝。

@@ -158,8 +158,8 @@
 - Canvas Core 已开始：Path 几何/填充命中/精确边界、`libliui_core_path_*` 与
   C++26 `Path`；Path 填充使用 GPU stencil-then-cover（4x MSAA，CPU 掩码回退），
   填充掩码按 authored 几何内容缓存（不同 Path 对象相同几何共享），
-  styled 描边（butt/round/square caps，miter/round/bevel joins）保留缓存式 CPU
-  掩码接入 GPU 图像管线；Canvas
+  styled 描边（butt/round/square caps，miter/round/bevel joins，虚线/dash offset）
+  保留缓存式 CPU 掩码接入 GPU 图像管线；Canvas
   `save/restore`、变换、clip、alpha 状态栈已实现，Path 绘制跟随状态；既有
   draw* 函数在非单位变换下经临时 Layer + 内置仿射 Material 统一跟随变换；
   `push_clip` 矩形也接入 Path clip 层并由 clip 类型栈匹配，单位变换仍走快路径；
@@ -1311,6 +1311,6 @@ Git 历史轮换、状态备份保留、热库容量背压与冷归档均有实�
 `core.primary_selection`）和文档链接检查；最后一次冷归档提交为
 `245b566`，后续文档合并会继续更新本文与 [`JING-RESEARCH.md`](JING-RESEARCH.md)。
 
-项目当前处于稳定维护阶段（B-448）：不再新增功能；只做缺陷修复、性能/
-稳定性、安全、测试、文档与兼容维护，现有公共 ABI/API 保持稳定。用户批准的
-长期地基目标与暂缓范围见 [`MAINTENANCE.md`](MAINTENANCE.md)（B-449）。
+Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力；
+其他模块继续按稳定维护（B-448）处理。现有公共 ABI/API 保持兼容追加。用户
+批准的长期地基目标与暂缓范围见 [`MAINTENANCE.md`](MAINTENANCE.md)（B-449）。

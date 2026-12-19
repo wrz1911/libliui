@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <new>
 #include <span>
+#include <vector>
 
 #include "image_internal.hpp"
 #include "gfx/color.hpp"
@@ -204,8 +205,11 @@ namespace {
 
     bool to_internal_style(const libliui_core_stroke_style *style,
                            libliui::geom::StrokeStyle &out) {
+        constexpr std::size_t base_size =
+            offsetof(libliui_core_stroke_style, miter_limit) +
+            sizeof(float);
         if (style == nullptr ||
-            style->struct_size < sizeof(libliui_core_stroke_style) ||
+            style->struct_size < base_size ||
             !std::isfinite(style->width) || style->width <= 0.0f ||
             !std::isfinite(style->miter_limit) ||
             style->miter_limit < 1.0f) {
@@ -239,6 +243,32 @@ namespace {
         }
         out.width = style->width;
         out.miter_limit = style->miter_limit;
+        out.dashes.clear();
+        out.dash_offset = 0.0;
+        if (style->struct_size >= sizeof(libliui_core_stroke_style)) {
+            if (!std::isfinite(style->dash_offset)) {
+                return false;
+            }
+            out.dash_offset = style->dash_offset;
+            if (style->dash_count > 0) {
+                if (style->dashes == nullptr) {
+                    return false;
+                }
+                out.dashes.reserve(style->dash_count);
+                for (std::uint32_t i = 0; i < style->dash_count; ++i) {
+                    const float value = style->dashes[i];
+                    if (!std::isfinite(value) || value <= 0.0f) {
+                        return false;
+                    }
+                    out.dashes.push_back(static_cast<double>(value));
+                }
+                if (out.dashes.size() % 2u != 0u) {
+                    const std::vector<double> copy = out.dashes;
+                    out.dashes.insert(out.dashes.end(), copy.begin(),
+                                      copy.end());
+                }
+            }
+        }
         return true;
     }
 
@@ -683,8 +713,14 @@ libliui_core_canvas_stroke_path_style(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     libliui::geom::StrokeStyle internal;
-    if (!to_internal_style(style, internal)) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    try {
+        if (!to_internal_style(style, internal)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
     }
     return stroke_impl(canvas, path, solid_paint(color), internal);
 }
@@ -699,8 +735,14 @@ libliui_core_canvas_stroke_path_paint(libliui_core_canvas *canvas,
         return LIBLIUI_RESULT_INVALID_ARGUMENT;
     }
     libliui::geom::StrokeStyle internal_style;
-    if (!to_internal_style(style, internal_style)) {
-        return LIBLIUI_RESULT_INVALID_ARGUMENT;
+    try {
+        if (!to_internal_style(style, internal_style)) {
+            return LIBLIUI_RESULT_INVALID_ARGUMENT;
+        }
+    } catch (const std::bad_alloc &) {
+        return LIBLIUI_RESULT_OUT_OF_MEMORY;
+    } catch (...) {
+        return LIBLIUI_RESULT_INTERNAL;
     }
     return stroke_impl(canvas, path, internal_paint, internal_style);
 }

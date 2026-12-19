@@ -107,10 +107,10 @@ typedef struct libliui_core_text_metrics {
 } libliui_core_text_metrics;
 
 /*
- * Canvas Core state stack. save/restore cover the affine transform and the
- * Painter clip + global alpha state. Legacy rectangle/text/image functions
- * currently honor clip/alpha but not the affine transform; Path fill/stroke
- * honor all three.
+ * Canvas Core state stack. save/restore cover the affine transform, the
+ * Painter clip and global alpha. Legacy rectangle/text/image functions follow
+ * the same transform through a temporary Layer + built-in affine Material;
+ * Path fill/stroke honor all three directly.
  */
 LIBLIUI_API libliui_result libliui_core_canvas_save(libliui_core_canvas *canvas);
 LIBLIUI_API libliui_result libliui_core_canvas_restore(libliui_core_canvas *canvas);

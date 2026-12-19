@@ -16,11 +16,13 @@ namespace libliui::ui {
 
     bool PathMaskCache::Key::operator<(const Key &other) const {
         return std::tie(geometry_signature, fill_rule, scale, transform, kind,
-                        stroke_width, stroke_cap, stroke_join, miter_limit) <
+                        stroke_width, stroke_cap, stroke_join, miter_limit,
+                        dashes, dash_offset) <
                std::tie(other.geometry_signature, other.fill_rule,
                         other.scale, other.transform, other.kind,
                         other.stroke_width, other.stroke_cap,
-                        other.stroke_join, other.miter_limit);
+                        other.stroke_join, other.miter_limit,
+                        other.dashes, other.dash_offset);
     }
 
     PathMaskCache::PathMaskCache(gfx::Renderer &renderer)
@@ -78,6 +80,10 @@ namespace libliui::ui {
             style == nullptr ? 0u : static_cast<std::uint32_t>(style->join);
         const double miter_limit =
             style == nullptr ? 0.0 : style->miter_limit;
+        const std::vector<double> dashes =
+            style == nullptr ? std::vector<double>{} : style->dashes;
+        const double dash_offset =
+            style == nullptr ? 0.0 : style->dash_offset;
         const Key key{path.geometry_signature(),
                       static_cast<std::uint32_t>(path.fill_rule()),
                       scale,
@@ -86,7 +92,9 @@ namespace libliui::ui {
                       stroke_width,
                       stroke_cap,
                       stroke_join,
-                      miter_limit};
+                      miter_limit,
+                      dashes,
+                      dash_offset};
         const auto found = entries_.find(key);
         if (found != entries_.end()) {
             found->second.last_used = ++access_clock_;

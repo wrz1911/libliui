@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <utility>
+#include <vector>
 
 #include "libliui/core/canvas.hpp"
 #include "libliui/core/image.hpp"
@@ -166,6 +167,11 @@ struct StrokeStyle {
     StrokeCap cap = StrokeCap::round;
     StrokeJoin join = StrokeJoin::round;
     float miter_limit = 4.0f;
+    // Appended dash pattern, in logical pixels. Empty means a solid stroke;
+    // odd counts are repeated to make an alternating dash/gap list. The
+    // pattern and offset restart at each subpath.
+    std::vector<float> dashes;
+    float dash_offset = 0.0f;
 };
 
 enum class PaintKind : std::uint32_t {
@@ -336,6 +342,20 @@ inline libliui_core_paint to_public_paint(const Paint &paint) {
     out.shadow = public_shadow(paint.shadow);
     return out;
 }
+
+inline libliui_core_stroke_style
+to_public_stroke_style(const StrokeStyle &style) {
+    libliui_core_stroke_style out{};
+    out.struct_size = sizeof(out);
+    out.width = style.width;
+    out.cap = static_cast<std::uint32_t>(style.cap);
+    out.join = static_cast<std::uint32_t>(style.join);
+    out.miter_limit = style.miter_limit;
+    out.dashes = style.dashes.empty() ? nullptr : style.dashes.data();
+    out.dash_count = static_cast<std::uint32_t>(style.dashes.size());
+    out.dash_offset = style.dash_offset;
+    return out;
+}
 } // namespace detail
 
 // Canvas::fill_path is intentionally a free helper for now; the C++ Canvas
@@ -366,12 +386,8 @@ stroke_path(const Canvas &canvas, const Path &path, Color color,
 [[nodiscard]] inline std::expected<void, Error>
 stroke_path_style(const Canvas &canvas, const Path &path, Color color,
                   const StrokeStyle &style) {
-    const libliui_core_stroke_style public_style{
-        sizeof(libliui_core_stroke_style),
-        style.width,
-        static_cast<std::uint32_t>(style.cap),
-        static_cast<std::uint32_t>(style.join),
-        style.miter_limit};
+    const libliui_core_stroke_style public_style =
+        detail::to_public_stroke_style(style);
     return to_expected(libliui_core_canvas_stroke_path_style(
         canvas.native_handle(), path.native_handle(),
         libliui_color{color.r, color.g, color.b, color.a}, &public_style));
@@ -381,12 +397,8 @@ stroke_path_style(const Canvas &canvas, const Path &path, Color color,
 stroke_path_paint(const Canvas &canvas, const Path &path, const Paint &paint,
                   const StrokeStyle &style) {
     const libliui_core_paint public_paint = detail::to_public_paint(paint);
-    const libliui_core_stroke_style public_style{
-        sizeof(libliui_core_stroke_style),
-        style.width,
-        static_cast<std::uint32_t>(style.cap),
-        static_cast<std::uint32_t>(style.join),
-        style.miter_limit};
+    const libliui_core_stroke_style public_style =
+        detail::to_public_stroke_style(style);
     return to_expected(libliui_core_canvas_stroke_path_paint(
         canvas.native_handle(), path.native_handle(), &public_paint,
         &public_style));

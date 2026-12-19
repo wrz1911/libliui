@@ -404,6 +404,68 @@ int main() {
               "closed contour stroke covers its edge band");
     }
 
+    libliui::geom::Path dashed_line;
+    dashed_line.move_to(0.0, 10.0);
+    dashed_line.line_to(40.0, 10.0);
+    libliui::geom::StrokeStyle dash_style;
+    dash_style.width = 2.0;
+    dash_style.cap = libliui::geom::StrokeCap::butt;
+    dash_style.join = libliui::geom::StrokeJoin::bevel;
+    dash_style.dashes = {10.0, 5.0};
+    auto dashed_stroke =
+        libliui::geom::rasterize_stroke(dashed_line, dash_style, 1.0);
+    check(dashed_stroke.has_value(),
+          "dashed line produces a stroke mask");
+    if (dashed_stroke.has_value()) {
+        check(alpha_at(*dashed_stroke, 5.0, 10.0) > 200 &&
+                  alpha_at(*dashed_stroke, 12.0, 10.0) == 0,
+              "dash pattern alternates opaque and gap segments");
+        check(alpha_at(*dashed_stroke, 17.0, 10.0) > 200 &&
+                  alpha_at(*dashed_stroke, 27.0, 10.0) == 0,
+              "dash pattern repeats along the path");
+    }
+
+    dash_style.dash_offset = 5.0;
+    auto offset_dash =
+        libliui::geom::rasterize_stroke(dashed_line, dash_style, 1.0);
+    check(offset_dash.has_value(),
+          "dash offset produces a stroke mask");
+    if (offset_dash.has_value()) {
+        check(alpha_at(*offset_dash, 2.0, 10.0) > 200 &&
+                  alpha_at(*offset_dash, 7.0, 10.0) == 0 &&
+                  alpha_at(*offset_dash, 15.0, 10.0) > 200,
+              "positive dash offset shifts the pattern phase");
+    }
+
+    dash_style.dash_offset = 0.0;
+    dash_style.dashes = {10.0};
+    auto odd_dash =
+        libliui::geom::rasterize_stroke(dashed_line, dash_style, 1.0);
+    check(odd_dash.has_value(), "odd dash count produces a stroke mask");
+    if (odd_dash.has_value()) {
+        check(alpha_at(*odd_dash, 5.0, 10.0) > 200 &&
+                  alpha_at(*odd_dash, 15.0, 10.0) == 0 &&
+                  alpha_at(*odd_dash, 25.0, 10.0) > 200,
+              "odd dash counts repeat to form an even pattern");
+    }
+
+    libliui::geom::StrokeStyle seam_style;
+    seam_style.width = 4.0;
+    seam_style.cap = libliui::geom::StrokeCap::butt;
+    seam_style.join = libliui::geom::StrokeJoin::miter;
+    seam_style.dashes = {15.0, 5.0};
+    seam_style.dash_offset = 5.0;
+    auto seam_stroke = libliui::geom::rasterize_stroke(
+        closed_square, seam_style, 1.0);
+    check(seam_stroke.has_value(),
+          "closed dashed stroke crossing the seam produces a mask");
+    if (seam_stroke.has_value()) {
+        check(alpha_at(*seam_stroke, 3.0, 0.0) > 200 &&
+                  alpha_at(*seam_stroke, 0.0, 3.0) > 200 &&
+                  alpha_at(*seam_stroke, -1.5, -1.5) > 0,
+              "closed dashed seam keeps its join across the start point");
+    }
+
     if (failures != 0) {
         return 1;
     }

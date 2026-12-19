@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include "geom/path.hpp"
 
 namespace libliui::geom {
@@ -22,6 +24,10 @@ namespace libliui::geom {
         StrokeJoin join = StrokeJoin::round;
         // Maximum miter length / stroke width; >= 1. Fallback is bevel.
         double miter_limit = 4.0;
+        // Alternating dash/gap lengths in logical pixels; empty means solid.
+        // An odd count is repeated to make an even pattern by the builder.
+        std::vector<double> dashes;
+        double dash_offset = 0.0;
     };
 
     // Builds a local-coordinate outline made of consistently oriented segment

@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "geom/path.hpp"
 #include "geom/stroke.hpp"
@@ -68,6 +69,8 @@ namespace libliui::ui {
             std::uint32_t stroke_cap = 0;
             std::uint32_t stroke_join = 0;
             double miter_limit = 0.0;
+            std::vector<double> dashes;
+            double dash_offset = 0.0;
 
             bool operator<(const Key &other) const;
         };

@@ -1,0 +1,115 @@
+# Canvas 功能推进路线
+
+> 状态：工作路线（2026-12-19）。上级定位决定为 A-33；对象语义与边界仍以
+> [`CANVAS-CONTRACT.md`](CANVAS-CONTRACT.md) 和
+> [`PRINCIPLES.md`](PRINCIPLES.md) 为准。本文记录能力审计、对照结论与下一批
+> 优先级，不是新增公共契约。
+
+## 1. 定位
+
+libliui 不做 Qt/GTK 式的控件库、布局库或应用框架。与 ImGui 的交集只在“每帧
+直接提交绘制”的组织方式：它说明绘图 API 可以如何服务即时模式应用，而不是
+说明 libliui 要复刻它的窗口、控件、停靠或对象树。
+
+Canvas 的身份仍由三件事决定：
+
+- **表达闭包**：Path/Paint/Layer/Image/Text/Material 能组合出目标图像；
+- **扩展闭包**：应用能通过 Material 定义框架没有预想的 GPU 效果；
+- **Agent 可学习闭包**：只凭公开文档、示例与测试即可生成并验证绘图程序。
+
+Canvas 已经拥有比 ImGui 的 draw list 更完整的对象模型：Path 的曲线/填充规则、
+GPU stencil 掩码、离屏 Layer、颜色空间和 Material 自定义管线都不是 ImGui
+draw list 的内建能力。下一阶段的重点不是改成另一个 UI 工具包，而是补齐
+Canvas 自身的功能缺口、降低即时使用的样板，并用真实帧数据决定性能优化。
+
+## 2. 当前能力审计（2026-12-19）
+
+| 能力 | 现状 | 主要缺口 |
+|---|---|---|
+| Canvas 状态 | save/restore 覆盖变换、clip、全局 alpha；legacy draw* 经临时 Layer 跟随变换 | 没有全局 blend/Paint/文字样式状态；当前风格由每次调用给出 |
+| Path | 直线/二次/三次 Bézier/arcTo、closed、nonzero/even-odd、精确 bounds/contains | 虚线描边已补；布尔运算、路径变形、便捷圆/椭圆/圆角矩形构造仍未提供 |
+| Stroke | 宽度、butt/round/square cap、miter/round/bevel join、miter limit | 虚线/offset 已补；几何级描边仍在 CPU 展平后生成掩码 |
+| Paint | solid、两色 linear/radial、image、Material；blur、color-matrix、shadow/glow | 多 stop 渐变、conic 渐变、重复 pattern、更多混合模式 |
+| Layer | 全画布/局部离屏、嵌套、alpha、mask、blur、blend、color space、Material | 无独立 layer tree；符合不引入布局/控件树的边界 |
+| Image | RGBA8/RGBA16F、源颜色空间、wrap、mipmap、采样 | 图像源裁剪/重复图案仍主要由 Paint 矩形语义表达 |
+| Text | 不可变 paragraph/runs、measure/draw/hit/selection/caret | BuiltLayout 缓存、文本轮廓 Path、更多装饰/遮罩的复用 |
+| Material | 自定义 vertex/fragment、UBO、纹理槽、pipeline 缓存、Material Paint/filter | 无 ImGui 式任意用户 draw callback；以 Material/Layer 为受控扩展入口 |
+| World | Canvas 状态/对象与 Agency 投影 | 旧式立即 draw* 与 Agency 对象身份的自动关联尚未完成 |
+| 性能 | GPU fill mask、内容键缓存、LRU、微基准 | 真正新几何的掩码仍同步生成；缺真实窗口帧级基准 |
+
+## 3. 对照结论
+
+### ImGui 值得借鉴的部分
+
+- **即时提交**：每帧按键鼠/窗口状态直接提交绘制，不要求应用维护控件树；
+- **低样板原语**：draw list 提供 line/rect/ellipse/circle/bezier/image/text 等
+  常用入口，并直接支持裁剪栈；
+- **批处理意识**：ImGui 的 draw list 是命令/顶点批的抽象，官方注释明确提醒
+  primitives 不自动做高层面裁剪，调用方要为大量图元做粗裁剪；一 command
+  在无 callback 时通常对应一个 GPU draw call；
+- **扩展出口**：提供 custom draw callback，但其语义是用户接管某段命令的
+  GPU 渲染，不能直接成为 libliui 的公共 ABI（那会泄漏渲染后端与命令顺序）。
+
+### Canvas 2D 值得补齐的能力
+
+- 多 stop 线性/径向渐变与 conic 渐变；
+- 虚线模式和 dash offset（本次 B-586 已落地）；
+- 重复图像 pattern、更多合成/混合模式；
+- 文本的完整布局、轮廓与更多样式。
+
+### libliui 不照搬的部分
+
+- 不做 Qt/GTK 式控件、布局、停靠、菜单树和应用框架；
+- 不把 ImGui 作为依赖或模板，不公开原始 Vulkan draw callback；
+- 不为每一个便捷形状增加独立的底层对象类别；Path 仍是几何的唯一来源。
+
+## 4. 下一批优先级
+
+### P0：路径虚线描边（已完成，B-586）
+
+- `libliui_core_stroke_style` 追加 `dashes` / `dash_count` / `dash_offset`；
+- 支持奇数模式重复、逐 subpath 重置、闭合轮廓接缝合并/闭合；
+- 复用现有 caps/joins、CPU 掩码回退和路径缓存键；
+- 旧 `struct_size` 保持实线行为。
+
+### P1：渐变完备
+
+- 支持任意数量和位置的 stop，先覆盖 linear/radial，再补 conic；
+- 需要先决定是扩展 Paint 的内联/借用 stop 数组，还是新增可复用的 Gradient
+  对象；指针生命周期、缓存键、着色器/LUT 资源和 ABI 快照必须一并设计；
+- 不让渐变成为另一套坐标系；端点和 stop 仍在 path-local/Canvas 状态内。
+
+### P2：即时绘制便利性
+
+- 给 Path 增加可组合的便捷构造（例如椭圆、中心圆弧、圆角矩形），让
+  immediate-mode 调用不必每次手写辅助函数；
+- 保持“法由框架，形由应用”：便利构造仍生成 Path，不新增独立的椭圆/矩形
+  底层渲染类别；
+- 任何公共 API 追加都先核对现有消费者、state ownership 和 ABI 策略。
+
+### P3：合成、图像与文字
+
+- 图像 repetition/pattern 与更完整的 Canvas 合成模式；
+- Text 的 BuiltLayout 缓存、文本轮廓 Path、装饰/遮罩复用同一 shaping/字体资源；
+- 旧式 draw* 与 World/Agency 对象身份的关联，必须在所有者声明的范围内做，
+  不推断私有状态。
+
+### P4：性能
+
+- 先补真实窗口帧基准：持久复用 Path、每帧重建相同几何、每帧不同几何；
+- 只有真实帧数据证明成本值得时，再优化新几何的同步掩码生成、临时资源复用、
+  批量/异步生成或文本布局缓存；
+- 不因微基准单独扩大公共 ABI 或重写渲染架构。
+
+## 5. 调研来源
+
+- [Dear ImGui `imgui.h`：ImDrawList primitives、clipping 与 draw callback 声明](https://skia.googlesource.com/external/github.com/ocornut/imgui/+/ae3e2406ec9aab04dfddce80ebf5672e0a0b1486/imgui.h#12)
+  （“primitives are always added and not culled”；draw command 与 callback 的
+  说明）；
+- [Dear ImGui Issue #9098：drawing interface / temporal coherence 讨论](https://github.com/ocornut/imgui/issues/9098#1)
+  （高层 batch 缓存、局部更新和 MultiDrawElements 的可能性；尚未成为 ImGui
+  内建保证）；
+- [HTML Canvas 2D 规范：context/state/styles/paths/images/compositing 入口](https://html.spec.whatwg.org/multipage/canvas.html#2)
+  （linear/radial/conic gradient、CanvasPattern、dash、text 等标准形状）；
+- [HTML Canvas 2D `setLineDash` 与 line dash offset](https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-setlinedash)
+  （奇数 dash 列表规范化、subpath 级 dashing 语义）。

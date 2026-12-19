@@ -1055,6 +1055,61 @@ int main() {
             libliui_core_path_destroy(holed);
         }
 
+        libliui_core_path *dashed_line = nullptr;
+        check(libliui_core_path_create(&dashed_line) == LIBLIUI_RESULT_OK &&
+                  dashed_line != nullptr &&
+                  libliui_core_path_move_to(dashed_line, 16.0f, 64.0f) ==
+                      LIBLIUI_RESULT_OK &&
+                  libliui_core_path_line_to(dashed_line, 112.0f, 64.0f) ==
+                      LIBLIUI_RESULT_OK,
+              "dashed line path can be constructed");
+        if (dashed_line != nullptr) {
+            const float dash_values[] = {16.0f, 16.0f};
+            libliui_core_stroke_style dash_style{};
+            dash_style.struct_size = sizeof(dash_style);
+            dash_style.width = 6.0f;
+            dash_style.cap = LIBLIUI_CORE_STROKE_CAP_BUTT;
+            dash_style.join = LIBLIUI_CORE_STROKE_JOIN_BEVEL;
+            dash_style.miter_limit = 4.0f;
+            dash_style.dashes = dash_values;
+            dash_style.dash_count = 2;
+            dash_style.dash_offset = 0.0f;
+            const auto dashed_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_stroke_path_style(
+                          &canvas, dashed_line,
+                          libliui_color{1.0f, 1.0f, 1.0f, 1.0f},
+                          &dash_style) == LIBLIUI_RESULT_OK,
+                      "dashed stroke succeeds");
+                libliui_core_stroke_style invalid = dash_style;
+                invalid.dash_count = 1;
+                invalid.dashes = nullptr;
+                check(libliui_core_canvas_stroke_path_style(
+                          &canvas, dashed_line,
+                          libliui_color{1.0f, 1.0f, 1.0f, 1.0f},
+                          &invalid) == LIBLIUI_RESULT_INVALID_ARGUMENT,
+                      "dashed stroke rejects a missing dash array");
+            });
+            check(pixel_at(dashed_image, 24, 64).a >= 250 &&
+                      pixel_at(dashed_image, 40, 64).a == 0 &&
+                      pixel_at(dashed_image, 56, 64).a >= 250,
+                  "public dashed stroke alternates painted segments and gaps");
+            libliui_core_stroke_style legacy_style = dash_style;
+            legacy_style.struct_size =
+                sizeof(std::uint32_t) + sizeof(float) +
+                sizeof(std::uint32_t) + sizeof(std::uint32_t) +
+                sizeof(float);
+            const auto legacy_image = render([&](libliui_core_canvas &canvas) {
+                check(libliui_core_canvas_stroke_path_style(
+                          &canvas, dashed_line,
+                          libliui_color{1.0f, 1.0f, 1.0f, 1.0f},
+                          &legacy_style) == LIBLIUI_RESULT_OK,
+                      "legacy stroke style size remains valid");
+            });
+            check(pixel_at(legacy_image, 40, 64).a >= 250,
+                  "legacy stroke style keeps the solid-stroke behavior");
+            libliui_core_path_destroy(dashed_line);
+        }
+
         const auto linear = linear_paint(1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
                                          1.0f, 1.0f, 16.0f, 64.0f, 112.0f,
                                          64.0f);

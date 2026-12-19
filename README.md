@@ -5,7 +5,7 @@
 
 **硬基线：** Arch Linux rolling · Wayland · systemd · Vulkan · C++26/libstdc++ · x86-64-v3<br>
 **平台边界：** Linux 是当前唯一支持目标；Windows 仅保留评估，macOS 无限期延后。见「平台：硬基线，不是兼容性产品」。
-**阶段：** 稳定维护（B-448，2026-12）——不新增功能；只做缺陷修复、性能/稳定性、测试、文档与兼容维护。已批准的长期地基目标见 [MAINTENANCE.md](docs/MAINTENANCE.md)。
+**阶段：** Canvas 功能推进（A-33，2026-12）——不做 Qt/GTK 式控件或布局库；ImGui 只在即时绘制/设计层面构成参照；Canvas 继续补齐路径、绘制、合成、文字与 GPU 材质能力并优化性能。其他模块继续按稳定维护（B-448）处理。已批准的长期地基目标见 [MAINTENANCE.md](docs/MAINTENANCE.md)。
 
 > **使用前须知：** 景是本地机器记忆工具，不是保密或合规产品。它会把对话、
 > 命令、文件内容、操作记录、快照、备份和冷归档留在本机，默认不加密；部分
@@ -84,7 +84,7 @@ Wayland/Vulkan/systemd 把它压进原生桌面。那次探索留下了三件事
 
 景不是 libliui 之外的第二个产品线，也不是把框架能力反向塞进 core 的理由。景的需求先回到公共法则，经过抽象与验证，再以通用能力回到框架；景专属的界面、业务和视觉留在景的应用层。
 
-在稳定维护阶段，景继续作为 libliui 可验证的真实应用段被使用和维护；它不再以新增功能为进度，也不把自身业务扩张当作框架目标。景不是最终产品边界，也不替 libliui 决定目标。
+景继续作为 libliui 可验证的真实应用段被使用和维护；它不再以新增功能为进度，也不把自身业务扩张当作框架目标。景不是最终产品边界，也不替 libliui 决定目标。
 
 **景是离火烧出的真实投影；坎水是投影下面看不见的地基。**
 
@@ -150,6 +150,12 @@ Agent 与无障碍共享同一组基本条件：稳定身份、语义状态、�
 ## Canvas 要真正完备
 
 Canvas 不是不断变长的 draw 函数列表，而是要让图像表达真正闭包的对象模型：
+
+它与 ImGui 的交集只在即时模式的绘制与设计组织方式：ImGui 是参照，不是依赖，
+也不是要复刻的控件体系。libliui 不做 Qt/GTK 式的按钮、菜单、停靠窗口或布局
+框架；Canvas 的完备性仍由 Path/Paint/Layer/Image/Text/Material 的表达闭包、
+Material/GPU 的扩展闭包和 World/Agency 的可学习闭包决定。功能与性能继续推进，
+路线见 [CANVAS-ROADMAP.md](docs/CANVAS-ROADMAP.md)。
 
 - Canvas：目标、坐标、DPI、颜色空间与状态栈；
 - Path：路径、填充、描边、裁剪与命中；
@@ -226,7 +232,7 @@ macOS 不进入当前范围，无限期延后，也不设时间表。
 
 ## 当前状态
 
-libliui 当前处于稳定维护阶段（B-448）；不再新增功能，只做缺陷修复、性能/稳定性、安全、测试、文档与兼容维护。架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
+libliui 的 Canvas 当前处于功能推进阶段（A-33）：继续补齐绘图功能、性能与扩展能力；其他模块继续按稳定维护（B-448）处理。架构以 World、Canvas Core、Agency Core 和 World 投影模块为中心。
 
 - 公共机制层是 `libliui_core` 与 `libliui_ui`；World 由独立语义内核 `libliui_agency` 提供。
 - `libliui_agency_host` 是可选的组合根，拥有 World、可选 server 与 AT-SPI，并提供单一的 UI 线程 tick；Notepad、UI preview、Qimen 与 Canvas acceptance 均已使用。
@@ -278,6 +284,7 @@ cmake --build --preset jing -j 4
 | 模块清单与可选模块 | [Modules](docs/MODULES.md) |
 | Agent 与无障碍如何共用一个原生世界 | [Agency Protocol](docs/AGENCY-PROTOCOL.md) |
 | 绘图能力如何做到完备、如何扩展 | [Canvas Contract](docs/CANVAS-CONTRACT.md) |
+| Canvas 下一批功能、ImGui/Canvas-2D 对照与优先级 | [Canvas Roadmap](docs/CANVAS-ROADMAP.md) |
 | 现有代码到底实现到了哪里 | [Implementation Status](docs/IMPLEMENTATION-STATUS.md) |
 | 景的定义、数据、工具与运行方式 | [JING](docs/JING.md) |
 | 景的用户知情、法律与安全边界 | [JING §6](docs/JING.md) |

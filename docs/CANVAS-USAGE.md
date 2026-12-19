@@ -82,6 +82,40 @@ auto window = Window::create(
   随当前 Canvas 变换；
 - `Paint::from_image(..., tint)` 的 tint 是乘色参数；矩形外透明。
 
+### 4.1 虚线描边
+
+C ABI 的 `libliui_core_stroke_style` 末尾追加 `dashes`、`dash_count` 和
+`dash_offset`。`dashes` 指向调用期间有效的正有限长度数组，奇数次数组按
+Canvas 2D 习惯重复成偶数模式，offset 在每个 subpath 开头重新生效：
+
+```c
+const float dashes[] = {10.0f, 5.0f};
+libliui_core_stroke_style style = {
+    .struct_size = sizeof(style),
+    .width = 2.0f,
+    .cap = LIBLIUI_CORE_STROKE_CAP_BUTT,
+    .join = LIBLIUI_CORE_STROKE_JOIN_MITER,
+    .miter_limit = 4.0f,
+    .dashes = dashes,
+    .dash_count = 2,
+    .dash_offset = 0.0f};
+libliui_core_canvas_stroke_path_style(canvas, path, color, &style);
+```
+
+C++ 直接使用 `StrokeStyle::dashes` / `dash_offset`：
+
+```cpp
+libliui::core::StrokeStyle style;
+style.width = 2.0f;
+style.cap = libliui::core::StrokeCap::butt;
+style.dashes = {10.0f, 5.0f};
+style.dash_offset = 0.0f;
+libliui::core::stroke_path_style(canvas, path, color, style);
+```
+
+`dashes` 只在该次调用期间借用；旧 `struct_size` 不包含这些字段时保持实线。
+虚线描边复用同一套 cap/join 几何；闭合轮廓跨接缝的虚线段会合并。
+
 ## 5. Paint flags
 
 C++ `Paint` 用类型化字段和 setter 表达 blend/filter：
@@ -91,7 +125,7 @@ Paint paint = Paint::solid({1.0f, 1.0f, 1.0f, 1.0f});
 paint.set_blend(PaintBlend::add).set_filter(PaintFilter::blur);
 ```
 
-C ABI 的 `libliui_core_paint.flags` 仍是低 2 位 blend、bit 2..3 filter；
+C ABI 的 `libliui_core_paint.flags` 仍是低 2 位 blend、bits 2..4 filter；
 `Paint::c_flags()` 生成同样的位模式。需要直接传 C 结构时，可按 C 头文件
 注释手算 flags。
 

@@ -50,6 +50,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | A-30 | 开发期允许为架构自洽进行公共头路径和模块命名的破坏性调整；当前文档统一为现在时的架构 / 契约 / 模块叙事，历史路线图、长期清单、调研与逐轮记录统一归档 | 用户（2026-12-17）确认；B-406 |
 | A-31 | 平台定位与 `yinpanqimen-qt` 一致并收紧：Linux（Arch rolling、Wayland、systemd、Vulkan、C++26/libstdc++、x86-64-v3）是唯一支持目标与硬基线；Windows 仅保留评估，不承诺支持、时间表、二进制或功能等价，未来即使探索也可能只有残缺的 UI/Canvas 移植；macOS 无限期延后，当前 libstdc++/GNU C++26 基线与 macOS libc++ 生态不一致 | 用户（2026-12-18）明确；补充/收紧 A-02、A-11、A-12 的对外表述 |
 | A-32 | 景定位为随 libliui 共同成长、持续开发、可验证的真实应用段与当前落地窗口，是离火烧出的真实投影；不是 demo 或第二产品线，景专属界面/业务保留在应用层，通用需求回灌 libliui。README 以“离为火，坎为水；景是离火投影”为叙事，吸收前期 `yinpanqimen-qt` 的规则可验证、许愿式编程、硬平台基线与中文文档观，项目长期优先添薪、打地基 | 用户（2026-12-18）；README/PRINCIPLES/JING 同步 |
+| A-33 | Canvas 功能推进与定位：libliui 不做 Qt/GTK 式控件库、布局库或应用框架；ImGui 只在即时模式绘制与设计的组织方式上构成参照，不引入其依赖；Canvas 继续补齐路径、绘制、合成、文字与 GPU 材质功能并优化性能；其他模块继续按 B-448 稳定维护 | 用户（2026-12-19）明确“我们根本就不做传统的 Qt 了，GTK 的形式……跟项目有点交点的就是 imgui 的那种……功能性上我们还需要继续优化赶超”；B-448 的“不新增功能”不再约束 Canvas 能力推进 |
 
 ## 2. Agent 决定（用户已授权）
 
@@ -651,6 +652,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-583 | GPU stencil 基准：新增内部 `libliui_canvas_stencil_bench` 测量缓存命中、128/256/512/1024 新路径掩码生成与 CPU 回退参考；缓存命中约 1µs，满缓存下 512 新路径约 3.1ms、1024 约 14.3ms | 用户批准建立真实基线；当前无真实应用帧数据证明常见界面受影响，暂不异步化、资源池化或改 GPU 路径；基准仅作同环境趋势比较；B-580 |
 | B-584 | PathMaskCache 内容键与 LRU：新增 `geom::Path::geometry_signature()`；掩码键改为 authored 几何内容，不同 Path 对象相同几何共享掩码；缓存满时按 `last_used` 淘汰；基准新增重建 Path 命中项 | 基准显示 Canvas 场景常在每帧重建 Path，身份键让缓存无法复用；内容键保持绘制语义，LRU 避免按签名排序误淘汰；内部改动无公共 ABI；B-580、B-583 |
 | B-585 | 真实显示器亮度/色彩测量明确不做：没有测量设备，不做绝对亮度/色准仪器验证；以 B-470 软件层编码/名义亮度校验和用户实际运行的主观观察为准，不声称仪器级校准；tone mapping 和 color-representation 扩展仍待决定 | 用户于 2026-12-19 明确无设备并决定不做真实显示器测量；用户实际运行中观察未发现问题；避免把无设备测量保留成永久待办或制造虚假精确度；B-470、B-471 |
+| B-586 | Path 虚线描边：`libliui_core_stroke_style` 末尾追加 `dashes`/`dash_count`/`dash_offset`；奇数模式自动重复为偶数，逐 subpath 应用 offset；闭合轮廓跨接缝时合并或保持闭合；描边几何在展平后切段，复用 caps/joins；C++ `StrokeStyle` 增加 `std::vector<float> dashes` 与 `dash_offset`；缓存键包含虚线模式 | 补齐 CANVAS-CONTRACT §4 的虚线/偏移第一-phase 缺口；旧 `struct_size` 保持实线兼容；无新增符号；C ABI 头快照更新；A-33、B-322 |
 
 ## 3. 继承自 Lyren
 

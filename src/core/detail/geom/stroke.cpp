@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace libliui::geom {
@@ -206,6 +207,197 @@ namespace libliui::geom {
             }
             return cleaned;
         }
+
+        void append_unique_point(std::vector<Point> &points, Point point) {
+            if (points.empty() || !near_zero(subtract(point, points.back()))) {
+                points.push_back(point);
+            }
+        }
+
+        std::vector<double> normalized_dash_pattern(
+            const std::vector<double> &dashes) {
+            std::vector<double> pattern;
+            if (dashes.empty()) {
+                return pattern;
+            }
+            pattern.reserve(dashes.size());
+            for (const double value : dashes) {
+                if (!std::isfinite(value) || value <= 0.0) {
+                    return {};
+                }
+                pattern.push_back(value);
+            }
+            if (pattern.size() % 2u != 0u) {
+                const std::vector<double> copy = pattern;
+                pattern.insert(pattern.end(), copy.begin(), copy.end());
+            }
+            return pattern;
+        }
+
+        void append_dash_range(const std::vector<Segment> &segments,
+                               double start, double end,
+                               std::vector<Point> &out) {
+            if (!(end > start + kEpsilon)) {
+                return;
+            }
+            double position = 0.0;
+            for (const Segment &segment : segments) {
+                const double length =
+                    std::hypot(segment.b.x - segment.a.x,
+                               segment.b.y - segment.a.y);
+                if (length <= kEpsilon) {
+                    continue;
+                }
+                const double next = position + length;
+                if (next <= start + kEpsilon) {
+                    position = next;
+                    continue;
+                }
+                if (position >= end - kEpsilon) {
+                    break;
+                }
+                const double from = std::max(start, position);
+                const double to = std::min(end, next);
+                if (to > from + kEpsilon) {
+                    const Point delta = subtract(segment.b, segment.a);
+                    const double t0 = (from - position) / length;
+                    const double t1 = (to - position) / length;
+                    append_unique_point(
+                        out, add(segment.a, scale(delta, t0)));
+                    append_unique_point(
+                        out, add(segment.a, scale(delta, t1)));
+                }
+                position = next;
+            }
+        }
+
+        std::vector<Contour> dash_contours(
+            const std::vector<Contour> &contours,
+            const std::vector<double> &pattern, double dash_offset) {
+            std::vector<Contour> result;
+            if (pattern.empty()) {
+                return result;
+            }
+            double pattern_length = 0.0;
+            for (const double value : pattern) {
+                pattern_length += value;
+            }
+            if (!(pattern_length > kEpsilon) ||
+                !std::isfinite(pattern_length)) {
+                return result;
+            }
+            double phase = std::fmod(dash_offset, pattern_length);
+            if (!std::isfinite(phase)) {
+                phase = 0.0;
+            }
+            if (phase < 0.0) {
+                phase += pattern_length;
+            }
+            for (const Contour &contour : contours) {
+                const std::vector<Point> points =
+                    cleaned_points(contour.points, contour.closed);
+                if (points.size() < 2) {
+                    continue;
+                }
+                const std::vector<Segment> segments =
+                    segments_for(points, contour.closed);
+                if (segments.empty()) {
+                    continue;
+                }
+                double length = 0.0;
+                for (const Segment &segment : segments) {
+                    length += std::hypot(segment.b.x - segment.a.x,
+                                         segment.b.y - segment.a.y);
+                }
+                if (!(length > kEpsilon)) {
+                    continue;
+                }
+
+                std::size_t index = 0;
+                double remaining = pattern[0];
+                bool visible = true;
+                double skip = phase;
+                while (skip > kEpsilon) {
+                    if (skip + kEpsilon >= remaining) {
+                        skip -= remaining;
+                        index = (index + 1u) % pattern.size();
+                        visible = !visible;
+                        remaining = pattern[index];
+                    } else {
+                        remaining -= skip;
+                        skip = 0.0;
+                    }
+                }
+
+                std::vector<std::pair<double, double>> intervals;
+                double position = 0.0;
+                while (position < length - kEpsilon) {
+                    const double step =
+                        std::min(remaining, length - position);
+                    if (step <= kEpsilon) {
+                        break;
+                    }
+                    if (visible) {
+                        if (!intervals.empty() &&
+                            std::abs(intervals.back().second - position) <=
+                                kEpsilon) {
+                            intervals.back().second = position + step;
+                        } else {
+                            intervals.emplace_back(position, position + step);
+                        }
+                    }
+                    position += step;
+                    remaining -= step;
+                    if (remaining <= kEpsilon) {
+                        index = (index + 1u) % pattern.size();
+                        visible = !visible;
+                        remaining = pattern[index];
+                    }
+                }
+                if (intervals.empty()) {
+                    continue;
+                }
+
+                const bool first_at_start =
+                    intervals.front().first <= kEpsilon;
+                const bool last_at_end =
+                    intervals.back().second >= length - kEpsilon;
+                if (contour.closed && first_at_start && last_at_end) {
+                    if (intervals.size() == 1u) {
+                        result.push_back(Contour{points, true});
+                        continue;
+                    }
+                    std::vector<Point> merged;
+                    append_dash_range(segments, intervals.back().first,
+                                      length, merged);
+                    append_dash_range(segments, 0.0,
+                                      intervals.front().second, merged);
+                    if (merged.size() >= 2) {
+                        result.push_back(Contour{std::move(merged), false});
+                    }
+                    for (std::size_t i = 1; i + 1u < intervals.size(); ++i) {
+                        std::vector<Point> points_out;
+                        append_dash_range(segments, intervals[i].first,
+                                          intervals[i].second, points_out);
+                        if (points_out.size() >= 2) {
+                            result.push_back(
+                                Contour{std::move(points_out), false});
+                        }
+                    }
+                    continue;
+                }
+
+                for (const auto &[start, end] : intervals) {
+                    std::vector<Point> points_out;
+                    append_dash_range(segments, start, end, points_out);
+                    if (points_out.size() >= 2) {
+                        result.push_back(
+                            Contour{std::move(points_out), false});
+                    }
+                }
+            }
+            return result;
+        }
     } // namespace
 
     Path build_stroke_outline(const Path &path, const StrokeStyle &style,
@@ -217,7 +409,14 @@ namespace libliui::geom {
             half_width <= 0.0) {
             return outline;
         }
-        for (const Contour &contour : path.flatten(tolerance)) {
+        std::vector<Contour> contours = path.flatten(tolerance);
+        if (!style.dashes.empty()) {
+            const std::vector<double> pattern =
+                normalized_dash_pattern(style.dashes);
+            contours =
+                dash_contours(contours, pattern, style.dash_offset);
+        }
+        for (const Contour &contour : contours) {
             const std::vector<Point> points =
                 cleaned_points(contour.points, contour.closed);
             if (points.size() < 2) {
