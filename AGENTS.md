@@ -341,6 +341,9 @@
 - 帧 hash 加速（B-528）：`frame_hash` 在 libxxhash 可用时用
   `XXH3_64bits`，否则 FNV-1a；真实 14.7MB 微基准 FNV 15.045ms vs
   XXH3 0.205ms；只用于本地 OCR/变化缓存，不是持久化 ID。
+- 预览缩放（B-529）：整除比例走固定整数 box 快路径，2 的幂用移位；
+  非整除预计算 x/y 边界；2560x1440→1280x720 JPEG 42.52→38.49ms、
+  PNG 94.90→89.95ms；box 语义不变。
 - 滚动锚定参考（[CSS Scroll Anchoring Level 1](https://drafts.csswg.org/css-scroll-anchoring-1/)）：
   锚点节点移动时按其相对视口的位移补偿 scroll，显式滚动会使锚点失效并
   重新选择，且可关闭锚定。本项目对应条目级锚点、显式滚动/底部跳转清除

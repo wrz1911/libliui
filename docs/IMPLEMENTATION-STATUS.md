@@ -409,6 +409,8 @@
 - 工具描述二次压缩（B-527）：核心 17 工具 schema 8,537→7,077 字符；
 - 帧 hash 加速（B-528）：libxxhash 可用时用 XXH3，缺失回退 FNV；
   14.7MB 帧微基准 FNV 15.045ms、XXH3 0.205ms；
+- 预览缩放（B-529）：整除比例 box 快路径与 span 预计算；
+  1280x720 JPEG 42.52→38.49ms、PNG 94.90→89.95ms；
 - C++26 封装：`Application`、`Window`/`WindowState`、`Canvas`、`PointerEvent`/
   `KeyEvent`/`TextInputEvent`/`TextInputState`/`PasteEvent`/`Cursor`、
   `register_icon`/`unregister_icon` 以及

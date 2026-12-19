@@ -855,6 +855,8 @@ sessions/<id>.*            旧版 JSONL，仅用于首次迁移
   `frame_changed`，供内部 Agent/外部客户端复用不变画面；
 - `frame_hash` 在本机 libxxhash 可用时使用 XXH3（缺失回退 FNV-1a）；
   它只是本地缓存/变化检测键，不是安全摘要或持久化 ID；
+- 桌面预览的 box 缩放对整除比例使用固定块/移位快路径，非整除比例预计算
+  边界；输出像素语义与原 box filter 一致；
 - `memory_status` 在热库统计之外增加 `local`：L2 OCR/帧/工具结果预览
   命中计数、RAM 总量/可用量、CPU 缓存层级与线程数，以及只读探测的
   ROCm/NPU 设备/运行时状态；这些字段只表示探测结果，`semantic_backend`

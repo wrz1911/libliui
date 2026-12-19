@@ -2868,3 +2868,20 @@ cmake --build build --target libliui_jing -j 4
 - 真实隔离景 + fake model 测得核心 17 工具 schema：
   8,537→7,077 字符；
 - 该测量不包含未授权桌面组、历史工具组和备份工具组。
+
+## 116. 桌面预览缩放优化（B-529，2026-12-19）
+
+```sh
+cmake --build build --target libliui_desktop libliui_jing -j 4
+```
+
+- 源尺寸能被目标尺寸整除时，使用固定整数倍 box 快路径；块平均数为
+  2 的幂时用移位，其他情况保留除法；
+- 非整除比例预计算 x/y 边界，避免每个目标像素重复做整数除法；
+- 真实 2560x1440 BGRA 编码基准（本机，10 次平均）：
+  - JPEG 1280x720：42.52→38.49 ms；
+  - PNG 1280x720：94.90→89.95 ms；
+  - full 尺寸结果不受影响；
+- 独立 2x2 box 缩放微基准：24.46→6.77 ms；
+- `desktop.encode`/`desktop.ocr`/`jing.desktop_control` 测试通过；
+- 输出 box filter 语义未改变。

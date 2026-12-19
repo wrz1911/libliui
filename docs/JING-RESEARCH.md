@@ -1615,4 +1615,5 @@ SQLite page cache 设置为 64 MiB、mmap 设置为 256 MiB，并在
 核心 17 工具 schema 9,232→8,537 字符；B-527 再压缩到 7,077 字符，
 不删除工具、参数或约束。B-528 将 `frame_hash` 在 libxxhash 可用时改用
 XXH3_64bits，14.7MB 帧微基准 FNV 15.045ms→XXH3 0.205ms，并保留 FNV
-回退。
+回退。B-529 让 box 缩放的整除比例走固定块快路径、非整除预计算边界；
+2560x1440→1280x720 JPEG 42.52→38.49ms、PNG 94.90→89.95ms。

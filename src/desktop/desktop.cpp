@@ -2446,23 +2446,75 @@ scale_bgra_to_rgba(const std::uint8_t *pixels, std::uint32_t width,
                 dst[x * 4u + 3u] = src[x * 4u + 3u];
             }
         }
-    } else {
+    } else if (width % target_width == 0 &&
+               height % target_height == 0 &&
+               static_cast<std::uint64_t>(width / target_width) *
+                       (height / target_height) <=
+                   16000000u) {
+        const std::uint32_t ratio_x = width / target_width;
+        const std::uint32_t ratio_y = height / target_height;
+        const std::uint32_t count = ratio_x * ratio_y;
+        const bool use_shift = count != 0 &&
+                               (count & (count - 1u)) == 0;
+        unsigned shift = 0;
+        if (use_shift) {
+            std::uint32_t value = count;
+            while (value > 1u) {
+                value >>= 1;
+                ++shift;
+            }
+        }
         for (std::uint32_t y = 0; y < target_height; ++y) {
-            const std::uint64_t y0 =
-                static_cast<std::uint64_t>(y) * height / target_height;
-            const std::uint64_t y1 =
-                std::max<std::uint64_t>(
-                    y0 + 1,
-                    (static_cast<std::uint64_t>(y + 1) * height) /
-                        target_height);
+            const std::uint8_t *row =
+                pixels + static_cast<std::size_t>(y) * ratio_y *
+                             stride;
             for (std::uint32_t x = 0; x < target_width; ++x) {
-                const std::uint64_t x0 =
-                    static_cast<std::uint64_t>(x) * width / target_width;
+                const std::uint8_t *base =
+                    row + static_cast<std::size_t>(x) * ratio_x * 4u;
+                std::uint32_t sums[4] = {};
+                for (std::uint32_t sy = 0; sy < ratio_y; ++sy) {
+                    const std::uint8_t *source =
+                        base + static_cast<std::size_t>(sy) * stride;
+                    for (std::uint32_t sx = 0; sx < ratio_x; ++sx) {
+                        const std::uint8_t *pixel = source + sx * 4u;
+                        sums[0] += pixel[2];
+                        sums[1] += pixel[1];
+                        sums[2] += pixel[0];
+                        sums[3] += pixel[3];
+                    }
+                }
+                std::uint8_t *dst =
+                    rgba.data() +
+                    (static_cast<std::size_t>(y) * target_width + x) *
+                        4u;
+                for (int channel = 0; channel < 4; ++channel) {
+                    dst[channel] = use_shift
+                                       ? static_cast<std::uint8_t>(
+                                             sums[channel] >> shift)
+                                       : static_cast<std::uint8_t>(
+                                             sums[channel] / count);
+                }
+            }
+        }
+    } else {
+        std::vector<std::uint64_t> x_offsets(target_width + 1);
+        std::vector<std::uint64_t> y_offsets(target_height + 1);
+        for (std::uint32_t x = 0; x <= target_width; ++x) {
+            x_offsets[x] =
+                static_cast<std::uint64_t>(x) * width / target_width;
+        }
+        for (std::uint32_t y = 0; y <= target_height; ++y) {
+            y_offsets[y] =
+                static_cast<std::uint64_t>(y) * height / target_height;
+        }
+        for (std::uint32_t y = 0; y < target_height; ++y) {
+            const std::uint64_t y0 = y_offsets[y];
+            const std::uint64_t y1 =
+                std::max<std::uint64_t>(y0 + 1, y_offsets[y + 1]);
+            for (std::uint32_t x = 0; x < target_width; ++x) {
+                const std::uint64_t x0 = x_offsets[x];
                 const std::uint64_t x1 =
-                    std::max<std::uint64_t>(
-                        x0 + 1,
-                        (static_cast<std::uint64_t>(x + 1) * width) /
-                            target_width);
+                    std::max<std::uint64_t>(x0 + 1, x_offsets[x + 1]);
                 std::uint64_t sums[4] = {};
                 for (std::uint64_t sy = y0; sy < y1; ++sy) {
                     const std::uint8_t *src =
