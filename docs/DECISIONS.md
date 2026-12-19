@@ -603,6 +603,7 @@ Lyren 来源和具体文件依据见 [`PROVENANCE.md`](PROVENANCE.md)；仍需�
 | B-535 | 剩余 base64 编码快路径：`backup_agent.cpp` 接入共享 `base64_encode_fast`；`src/unix/client.cpp` 改为预分配直接索引写入；保持各路径原有 padding 语义 | 备份/远端 shell 的 base64 数据仍走 push_back 旧实现；B-530 的预分配模式在 1MiB 上约 2.6 倍；补齐后主要 base64 编码路径一致；B-530 |
 | B-536 | Agent 事件移动语义：`EventFn` 改为按值接收 `AgentEvent`，景的 App 事件回调把事件 move 进队列；`emit` 使用 `ensure_utf8_owned` 避免已清洗文本再复制；工具结果直接 move 进事件/历史 | 大型工具结果在 Agent 回调、App 队列、事件清理层存在多次完整字符串复制；B-520 只减少模型上下文，不消除这些 I/O 后路径的复制；B-520、B-533 |
 | B-537 | base64 解码快路径：共享 `base64_decode_fast` 预分配输出、直接索引写入，拒绝 padding 出现在非最后一组/前两位；景 main/agent 的 base64 解码改用它；`jing.base64` 增加解码与 malformed 向量 | 1MiB base64 输入的串行 push_back 解码约 21.61ms，预分配约 3.69ms；同时收紧非标准 padding 接受行为；B-530、B-535 |
+| B-538 | unix 侧 base64 解码快路径：`src/unix/client.cpp` 预分配输出、直接写入并拒绝非末尾 padding；`src/unixd/main.cpp` 流式解码预分配并最终 resize；不改变合法数据的解码结果 | 远端 shell 的 stdout/stderr、fs 二进制和 artifact 响应都会走 base64 解码；B-537 的快路径覆盖到核心景后，补齐 unix 两端；B-537 |
 
 ## 3. 继承自 Lyren
 

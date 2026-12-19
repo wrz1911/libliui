@@ -3011,3 +3011,18 @@ ctest --test-dir build -R '^jing\.base64$' --output-on-failure
   - 旧 push_back：21.61 ms；
   - 新预分配：3.69 ms；
 - `jing.base64` 覆盖编码/解码标准向量和 malformed padding；本次测试通过。
+
+## 125. unix 侧 base64 解码快路径（B-538，2026-12-19）
+
+```sh
+cmake --build build --target libliui_unix libliui_unixd libliui_jing -j 4
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-1 \
+  ctest -R '^(unix\.|jing\.agency_remote$|jing\.agency$)' --output-on-failure
+```
+
+- `src/unix/client.cpp` 解码改为预分配 + 直接索引，并拒绝非末尾 padding；
+- `src/unixd/main.cpp` 的流式解码先预分配上限，合法输入解码后缩到实际长度；
+- 远端 shell 的 stdout/stderr、base64 数据响应验证通过；
+- `unix.shell`、`unix.abi_symbols`、`unix.abi_headers`、`jing.agency`、
+  `jing.agency_remote` 5 个测试通过；
+- 本轮没有单独重跑 1MiB unix 解码基准。

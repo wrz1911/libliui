@@ -191,6 +191,8 @@ int base64_value(unsigned char character) {
 
 std::string base64_decode(std::string_view input) {
     std::string output;
+    output.resize(input.size() * 3 / 4 + 3);
+    std::size_t target = 0;
     int accumulator = 0;
     int bits = 0;
     for (const char character : input) {
@@ -206,10 +208,11 @@ std::string base64_decode(std::string_view input) {
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
-            output.push_back(static_cast<char>(
-                (accumulator >> bits) & 0xFF));
+            output[target++] = static_cast<char>(
+                (accumulator >> bits) & 0xFF);
         }
     }
+    output.resize(target);
     return output;
 }
 

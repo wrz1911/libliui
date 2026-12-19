@@ -55,12 +55,20 @@ std::optional<std::string> base64_decode(std::string_view input) {
         return std::nullopt;
     }
     std::string output;
-    output.reserve(input.size() / 4 * 3);
+    output.resize(input.size() / 4 * 3);
+    std::size_t target = 0;
+    const std::size_t last = input.empty() ? 0 : input.size() - 4;
     for (std::size_t index = 0; index < input.size(); index += 4) {
         const char first = input[index];
         const char second = input[index + 1];
         const char third = input[index + 2];
         const char fourth = input[index + 3];
+        if (first == '=' || second == '=') {
+            return std::nullopt;
+        }
+        if (index != last && (third == '=' || fourth == '=')) {
+            return std::nullopt;
+        }
         const bool pad_third = third == '=';
         const bool pad_fourth = fourth == '=';
         if (pad_third && !pad_fourth) {
@@ -77,16 +85,17 @@ std::optional<std::string> base64_decode(std::string_view input) {
         if (a < 0 || b < 0 || c < 0 || d < 0) {
             return std::nullopt;
         }
-        output.push_back(static_cast<char>((a << 2) | (b >> 4)));
+        output[target++] = static_cast<char>((a << 2) | (b >> 4));
         if (!pad_third) {
-            output.push_back(
-                static_cast<char>(((b & 0x0f) << 4) | (c >> 2)));
+            output[target++] =
+                static_cast<char>(((b & 0x0f) << 4) | (c >> 2));
         }
         if (!pad_fourth && !pad_third) {
-            output.push_back(
-                static_cast<char>(((c & 0x03) << 6) | d));
+            output[target++] =
+                static_cast<char>(((c & 0x03) << 6) | d);
         }
     }
+    output.resize(target);
     return output;
 }
 
